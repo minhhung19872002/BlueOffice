@@ -1359,6 +1359,21 @@
       "fillColor": "Màu nền",
       "noFill": "Không tô nền"
     },
+    "numBox": {
+      "general": "Chung",
+      "number": "Số",
+      "currencyVnd": "Tiền tệ",
+      "accounting": "Kế toán",
+      "date": "Ngày ngắn",
+      "dateLong": "Ngày dài",
+      "time": "Giờ",
+      "percent": "Phần trăm",
+      "fraction": "Phân số",
+      "scientific": "Khoa học",
+      "text": "Văn bản",
+      "special": "Đặc biệt",
+      "custom": "Tuỳ chỉnh"
+    },
     "numFmt": {
       "general": "Chung",
       "number": "Số (1.234,56)",
@@ -5511,7 +5526,24 @@
   "legacy": {
     "converted": "Đã chuyển {{count}} đoạn chữ phông TCVN3/VNI sang Unicode (Times New Roman)",
     "sheetConverted": "Đã chuyển {{count}} ô chữ phông TCVN3/VNI sang Unicode (Times New Roman)",
-    "undo": "Hoàn tác chuyển đổi"
+    "undo": "Hoàn tác chuyển đổi",
+    "lost": {
+      "notice": "Sổ tính này có phần BlueSheet chưa hiển thị được: {{parts}}.",
+      "title": "Lưu thiếu một số phần",
+      "message": "Tệp lưu ra sẽ không còn các phần này của bản gốc: {{parts}}. Hãy giữ tệp gốc nếu còn cần.",
+      "conditionalFormats": "định dạng có điều kiện",
+      "validation": "kiểm tra dữ liệu nhập",
+      "filters": "bộ lọc",
+      "protection": "bảo vệ trang tính",
+      "pictures": "hình ảnh",
+      "charts": "biểu đồ",
+      "shapes": "hình vẽ",
+      "controls": "nút điều khiển",
+      "pivotTables": "bảng tổng hợp",
+      "tables": "bảng",
+      "notes": "ghi chú",
+      "macroSheets": "trang macro"
+    }
   },
   "sign": {
     "title": "Ký số tài liệu",
@@ -11750,6 +11782,8 @@
     "notes": "Ghi chú",
     "sheets": "Trang tính",
     "statsTitle": "Thống kê sổ làm việc",
+    "objects": "Đối tượng",
+    "workbookList": "Sổ làm việc:",
     "currentSheet": "Trang tính hiện tại:",
     "workbook": "Sổ làm việc",
     "merged": "Ô đã gộp",
@@ -18964,6 +18998,7 @@
   },
   "sheetRibbon": {
     "circular": "Tham chiếu vòng: {{cell}}",
+    "editNote": "Sửa ghi chú",
     "unprotectSheet": "Bỏ bảo vệ trang tính",
     "unprotectWorkbook": "Bỏ bảo vệ sổ tính",
     "pageWidth": "Rộng:",
@@ -19248,6 +19283,7 @@
         "spellingDialog": "Soát chính tả và ngữ pháp…",
         "spelling": "Kiểm tra chính tả khi gõ",
         "thesaurus": "Từ đồng nghĩa",
+        "workbookStats": "Thống kê sổ làm việc",
         "checkDocument": "Kiểm tra tài liệu",
         "translate": "Dịch",
         "translateCells": "Dịch ô chọn sang cột mới",

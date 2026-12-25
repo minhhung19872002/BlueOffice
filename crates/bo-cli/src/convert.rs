@@ -290,11 +290,10 @@ pub fn ods_sheet_to_worksheet(s: &bo_odf::Sheet) -> Worksheet {
                     O::Boolean(b) => B::Bool(*b),
                 },
                 formula: c.formula.clone(),
-                number_format: None,
-                quote_prefix: false,
+                ..bo_binary::Cell::default()
             })
             .collect(),
-        notes: Vec::new(),
+        ..Worksheet::default()
     }
 }
 
@@ -346,19 +345,17 @@ mod tests {
                         col: 0,
                         value: bo_binary::CellValue::Number(1.5),
                         formula: None,
-                        number_format: None,
-                        quote_prefix: false,
+                        ..bo_binary::Cell::default()
                     },
                     bo_binary::Cell {
                         row: 1,
                         col: 1,
                         value: bo_binary::CellValue::Text("a,\"b\"".into()),
                         formula: Some("A1".into()),
-                        number_format: None,
-                        quote_prefix: false,
+                        ..bo_binary::Cell::default()
                     },
                 ],
-                notes: Vec::new(),
+                ..Worksheet::default()
             }],
             ..Workbook::default()
         };

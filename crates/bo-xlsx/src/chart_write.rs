@@ -8,7 +8,7 @@
 
 use crate::chart_format as cf;
 use crate::xml::fmt_f64;
-use bo_model::chart_style::ChartFormat;
+use bo_model::chart_style::{ChartFormat, SeriesFill};
 use bo_model::sheet::{
     CellRef, Chart, ChartAnchor, ChartColor, ChartKind, ChartPlot, ChartSeries, Workbook,
 };
@@ -203,10 +203,21 @@ fn series(out: &mut String, p: &ChartPlot, s: &ChartSeries, idx: usize, fmt: &Ch
         kind,
         ChartKind::Line | ChartKind::Scatter | ChartKind::Radar
     );
+    // §21.2.2.197 spPr absent: the colour goes by the place of the series.
+    let auto = |own: bool| {
+        let plain = fmt.series_fill == SeriesFill::Solid && fmt.outline.is_none() && !fmt.shadow;
+        !own && fmt.auto_series && fmt.palette.is_empty() && plain
+    };
+    let auto_series = auto(s.fill.is_some() || s.line.is_some());
     if *kind == ChartKind::Stock {
         // Stock series draw only their high–low lines and ticks (§21.2.2.198).
         out.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>");
-    } else if !pie {
+    } else if auto_series && *kind == ChartKind::Scatter {
+        // A line with a width and no colour is one that is not drawn.
+        if let Some(w) = s.line_w.or(fmt.line_w) {
+            let _ = write!(out, "<c:spPr><a:ln w=\"{w}\"><a:noFill/></a:ln></c:spPr>");
+        }
+    } else if !pie && (!auto_series || s.line_w.is_some()) {
         out.push_str(&cf::series_sp_pr_w(&color, fmt, line_like, s.line_w));
     }
     match (kind, &s.marker) {
@@ -216,6 +227,8 @@ fn series(out: &mut String, p: &ChartPlot, s: &ChartSeries, idx: usize, fmt: &Ch
         (ChartKind::Line | ChartKind::Radar | ChartKind::Scatter, Some(m)) => {
             out.push_str(&cf::own_marker(&color, m));
         }
+        (ChartKind::Line | ChartKind::Radar, None) if auto_series && fmt.markers => {}
+        (ChartKind::Scatter, None) if auto_series => {}
         (ChartKind::Line | ChartKind::Radar, None) => out.push_str(&cf::marker(&color, fmt)),
         (ChartKind::Scatter, None) => {
             out.push_str("<c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/></c:marker>");
@@ -229,11 +242,11 @@ fn series(out: &mut String, p: &ChartPlot, s: &ChartSeries, idx: usize, fmt: &Ch
     if pie {
         // Per-point colours (§21.2.2.52 dPt): the file's or the palette.
         for i in 0..s.values.len() {
-            let fill = s
-                .point_fills
-                .iter()
-                .find(|(k, _)| *k == i)
-                .map_or_else(|| auto_color(fmt, i), |(_, c)| c.clone());
+            let own = s.point_fills.iter().find(|(k, _)| *k == i);
+            if auto(own.is_some()) {
+                continue;
+            }
+            let fill = own.map_or_else(|| auto_color(fmt, i), |(_, c)| c.clone());
             let _ = write!(
                 out,
                 "<c:dPt><c:idx val=\"{i}\"/><c:bubble3D val=\"0\"/>{}</c:dPt>",

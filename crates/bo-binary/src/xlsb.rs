@@ -6,19 +6,22 @@
 //! part per worksheet (BrtRowHdr + BrtCell* / BrtFmla* records).
 
 use crate::bytes::{f64_at, slice, u16_at, u32_at, u8_at, utf16};
+use crate::look::{SharedText, MAX_BLANKS, MAX_RUNS};
 use crate::sheet::{
-    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Workbook, Worksheet,
+    error_text, rk_to_f64, Cell, CellValue, DefinedName, Lost, Workbook, Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text_with, ptg_exp, Dialect, FormulaCtx};
+use crate::xlsb_look::{read_frame, read_styles, Look};
 use crate::{malformed, BinaryError, Result};
-use bo_opc::{Limits, Package};
-use std::collections::HashMap;
+use bo_model::sheet::{CellRef, Comment, SheetState, TextRun};
+use bo_opc::{Limits, Package, Relationship, TargetMode};
+use std::collections::HashSet;
 
 /// Maximum number of cells read from one workbook.
 pub const MAX_CELLS: usize = 20_000_000;
 
 // [MS-XLSB] §2.3 record types.
-const BRT_ROW_HDR: u32 = 0;
+pub(crate) const BRT_ROW_HDR: u32 = 0;
 const BRT_CELL_BLANK: u32 = 1;
 const BRT_CELL_RK: u32 = 2;
 const BRT_CELL_ERROR: u32 = 3;
@@ -32,15 +35,18 @@ const BRT_FMLA_BOOL: u32 = 10;
 const BRT_FMLA_ERROR: u32 = 11;
 const BRT_SST_ITEM: u32 = 19;
 const BRT_NAME: u32 = 39;
-const BRT_FMT: u32 = 44;
-const BRT_XF: u32 = 47;
+pub(crate) const BRT_FMT: u32 = 44;
+pub(crate) const BRT_XF: u32 = 47;
 const BRT_WB_PROP: u32 = 153;
 const BRT_BUNDLE_SH: u32 = 156;
 const BRT_EXTERN_SHEET: u32 = 362;
 const BRT_ARR_FMLA: u32 = 426;
 const BRT_SHR_FMLA: u32 = 427;
-const BRT_BEGIN_CELL_XFS: u32 = 617;
-const BRT_END_CELL_XFS: u32 = 618;
+const BRT_CELL_R_STRING: u32 = 62;
+const BRT_BOOK_VIEW: u32 = 158;
+const BRT_COMMENT_AUTHOR: u32 = 632;
+const BRT_BEGIN_COMMENT: u32 = 635;
+const BRT_COMMENT_TEXT: u32 = 637;
 
 /// One BIFF12 record.
 #[derive(Debug, Clone, Copy)]
@@ -78,7 +84,7 @@ pub(crate) fn records(b: &[u8]) -> impl Iterator<Item = Rec<'_>> + '_ {
 }
 
 /// §2.5.166 XLWideString: cch (4 bytes) + UTF-16 characters. Returns (text, bytes used).
-fn wide_string(d: &[u8], off: usize) -> Result<(String, usize)> {
+pub(crate) fn wide_string(d: &[u8], off: usize) -> Result<(String, usize)> {
     let cch = u32_at(d, off)? as usize;
     if cch == 0xFFFF_FFFF {
         // XLNullableWideString null value
@@ -125,9 +131,10 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
         ..Workbook::default()
     };
     let mut ctx = FormulaCtx::default();
-    // (name, hidden, part name)
-    let mut sheets: Vec<(String, bool, Option<String>)> = Vec::new();
+    // (name, state, part name, chart sheet)
+    let mut sheets: Vec<(String, u32, Option<String>, bool)> = Vec::new();
     let mut raw_names: Vec<RawName> = Vec::new();
+    let mut guard = crate::protect::BookProtection::default();
     for rec in records(wb_data) {
         let d = rec.data;
         match rec.typ {
@@ -138,8 +145,16 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
                 let hs = u32_at(d, 0)?;
                 let (rel_id, used) = wide_string(d, 8)?;
                 let (name, _) = wide_string(d, 8 + used)?;
-                sheets.push((name, hs != 0, target_of(&rel_id)));
+                let is_chart =
+                    (rels.iter()).any(|r| r.id == rel_id && r.rel_type.ends_with("/chartsheet"));
+                sheets.push((name, hs, target_of(&rel_id), is_chart));
             }
+            // BrtBookProtection, BrtBookProtectionIso
+            534 | 677 => {
+                let _ = guard.xlsb(rec.typ, d);
+            }
+            // BrtBookView: the window (16 bytes), the width of the tabs, first tab, active tab.
+            BRT_BOOK_VIEW => wb.active = u32_at(d, 24).unwrap_or(0),
             // §2.4.? BrtExternSheet: cXti then Xti (iSupBook, firstSheet, lastSheet)
             BRT_EXTERN_SHEET => {
                 let n = u32_at(d, 0)? as usize;
@@ -155,7 +170,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             // §2.4.? BrtName: flags (4), chKey (1), itab (4), name, NameParsedFormula
             BRT_NAME => match parse_name(d) {
                 Ok(n) => {
-                    ctx.names.push(n.0.clone());
+                    ctx.names.push(n.name.clone());
                     raw_names.push(n);
                 }
                 Err(_) => ctx.names.push("#NAME?".into()),
@@ -165,73 +180,203 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     }
     ctx.sheet_names = sheets.iter().map(|s| s.0.clone()).collect();
 
-    let sst: Vec<String> = by_type("/sharedStrings")
+    let sst: Vec<SharedText> = by_type("/sharedStrings")
         .map(|p| {
             records(&p.data)
                 .filter(|r| r.typ == BRT_SST_ITEM)
-                // §2.5.121 RichStr: flags (1) + XLWideString
-                .map(|r| wide_string(r.data, 1).map(|s| s.0).unwrap_or_default())
+                .map(|r| rich_str(r.data, 0).unwrap_or_default())
                 .collect()
         })
         .unwrap_or_default();
-    let (formats, xf_fmt) = by_type("/styles")
-        .map(|p| styles(&p.data))
-        .unwrap_or_default();
-    let quoted = |style: u32| xf_fmt.get(style as usize).is_some_and(|x| x.1);
-    let number_format = |style: u32| -> Option<String> {
-        let ifmt = xf_fmt.get(style as usize)?.0;
-        if ifmt == 0 {
-            return None;
-        }
-        formats
-            .get(&ifmt)
-            .cloned()
-            .or_else(|| builtin_format(ifmt).map(str::to_owned))
-    };
+    let look = read_styles(by_type("/styles").map_or(&[][..], |p| &p.data));
+    wb.theme = by_type("/theme").map(|p| p.data.clone());
+    wb.persons = by_type("/person").map(|p| p.data.clone());
 
-    let mut total = 0usize;
-    for (name, hidden, target) in sheets {
+    let mut budget = Budget {
+        cells: MAX_CELLS,
+        blanks: MAX_BLANKS,
+        runs: MAX_RUNS,
+    };
+    let types = pkg.content_types().unwrap_or_default();
+    let mut seen = HashSet::new();
+    for (name, state, target, is_chart) in sheets {
         let mut ws = Worksheet {
             name,
-            hidden,
-            cells: Vec::new(),
-            notes: Vec::new(),
+            hidden: state != 0,
+            ..Worksheet::default()
         };
         // Chart sheets and missing parts produce an empty sheet.
-        if let Some(part) = target.as_deref().and_then(|t| pkg.part(t)) {
-            if let Ok(cells) = parse_sheet(
-                &part.data,
-                &ctx,
-                &sst,
-                &number_format,
-                &quoted,
-                MAX_CELLS - total,
-            ) {
-                total += cells.len();
+        let part = (target.as_deref()).filter(|t| !is_chart && seen.insert((*t).to_owned()));
+        if let Some(part) = part.and_then(|t| pkg.part(t)) {
+            let sheet_rels = pkg.relationships(&part.name).unwrap_or_default();
+            let (frame, lost) = read_frame(&part.data, &sheet_rels, &look, &ctx);
+            ws.frame = frame;
+            wb.lost.extend(lost);
+            wb.lost.extend(lost_parts(&sheet_rels));
+            let drawing = sheet_rels
+                .iter()
+                .find(|r| r.rel_type.ends_with("/drawing") && r.mode == TargetMode::Internal);
+            if let Some(r) = drawing {
+                let name = bo_opc::resolve_target(&part.name, &r.target);
+                ws.drawing = crate::xlsb_parts::drawing(pkg, &types, &name);
+            }
+            let related = |kind: &str| {
+                let of = |r: &&Relationship| {
+                    r.rel_type.ends_with(kind) && r.mode == TargetMode::Internal
+                };
+                let r = sheet_rels.iter().find(of)?;
+                pkg.part(&bo_opc::resolve_target(&part.name, &r.target))
+            };
+            if let Some(p) = related("/comments") {
+                ws.frame.comments = read_comments(&p.data, &look, &mut budget);
+                ws.note_boxes = related("/vmlDrawing").map(|p| p.data.clone());
+                ws.threads = related("/threadedComment").map(|p| p.data.clone());
+            }
+            if let Ok(cells) = parse_sheet(&part.data, &ctx, &sst, &look, &mut budget) {
                 ws.cells = cells;
             }
         }
+        if is_chart {
+            wb.lost.insert(Lost::Charts);
+        }
+        ws.frame.state = match state {
+            0 => SheetState::Visible,
+            2 => SheetState::VeryHidden,
+            _ => SheetState::Hidden,
+        };
         wb.sheets.push(ws);
     }
-    for (name, sheet, rgce, rgcb) in raw_names {
+    for n in raw_names {
+        // fFunc, fProc: a function or a macro.
+        if n.flags & 0x0A != 0 || n.name.starts_with("_xlfn") {
+            continue;
+        }
         wb.names.push(DefinedName {
-            formula: formula_to_text_with(Dialect::Biff12, &rgce, &rgcb, &ctx, (0, 0)).ok(),
-            name,
-            sheet,
+            formula: formula_to_text_with(Dialect::Biff12, &n.rgce, &n.rgcb, &ctx, (0, 0)).ok(),
+            name: n.name,
+            sheet: n.sheet,
+            builtin: n.flags & 0x20 != 0,
+            hidden: n.flags & 0x01 != 0,
         });
     }
+    wb.protection = guard.finish();
+    wb.styles = look.styles;
     Ok(wb)
 }
 
-type RawName = (String, Option<u32>, Vec<u8>, Vec<u8>);
+/// What the parts of a sheet hold that is not read.
+fn lost_parts(rels: &[Relationship]) -> Vec<Lost> {
+    let mut out = Vec::new();
+    for r in rels {
+        let kind = r.rel_type.rsplit('/').next().unwrap_or_default();
+        match kind {
+            "pivotTable" => out.push(Lost::PivotTables),
+            "table" => out.push(Lost::Tables),
+            "control" | "ctrlProp" => out.push(Lost::Controls),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// What may still be read from a workbook.
+struct Budget {
+    cells: usize,
+    blanks: usize,
+    runs: usize,
+}
+
+/// §2.5.121 RichStr: flags, the text, then where fonts begin (position and font, 4 bytes each).
+fn rich_str(d: &[u8], off: usize) -> Result<SharedText> {
+    let flags = u8_at(d, off)?;
+    let (text, used) = wide_string(d, off + 1)?;
+    let at = off + 1 + used;
+    let count = if flags & 1 != 0 {
+        u32_at(d, at).unwrap_or(0).min(32_768) as usize
+    } else {
+        0
+    };
+    let cuts = (0..count)
+        .map_while(|k| {
+            let at = at + 4 + 4 * k;
+            Some((u16_at(d, at).ok()?, u16_at(d, at + 2).ok()?))
+        })
+        .collect();
+    Ok(SharedText { text, cuts })
+}
+
+/// The notes of a sheet: BrtCommentAuthor (§2.4.325), then of each note BrtBeginComment (author,
+/// the cell as an UncheckedRfX) and BrtCommentText (RichStr). A damaged one is left out.
+fn read_comments(b: &[u8], look: &Look, budget: &mut Budget) -> Vec<Comment> {
+    let mut authors: Vec<String> = Vec::new();
+    let mut out: Vec<Comment> = Vec::new();
+    let mut open: Option<(String, CellRef)> = None;
+    for Rec { typ, data: d } in records(b) {
+        match typ {
+            BRT_COMMENT_AUTHOR => {
+                let name = wide_string(d, 0).map(|s| s.0);
+                authors.push(name.unwrap_or_default());
+            }
+            BRT_BEGIN_COMMENT => {
+                let read = || -> Result<(String, CellRef)> {
+                    let author = authors.get(u32_at(d, 0)? as usize);
+                    let (row, col) = (u32_at(d, 4)?, u32_at(d, 12)?);
+                    if row >= 1_048_576 || col >= 16_384 {
+                        return Err(malformed("a note outside the sheet"));
+                    }
+                    Ok((author.cloned().unwrap_or_default(), CellRef::new(row, col)))
+                };
+                open = read().ok();
+            }
+            BRT_COMMENT_TEXT => {
+                let (Some((author, cell)), Ok(text)) = (open.take(), rich_str(d, 0)) else {
+                    continue;
+                };
+                let Some(left) = budget.cells.checked_sub(1) else {
+                    break;
+                };
+                budget.cells = left;
+                let font = |f| look.styles.fonts.get(usize::from(f));
+                let mut runs = text.runs(&mut budget.runs, font);
+                if runs.is_empty() {
+                    runs.push(TextRun {
+                        text: text.text,
+                        font: None,
+                    });
+                }
+                out.push(Comment {
+                    cell,
+                    author,
+                    text: runs,
+                    note: None,
+                });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// BrtName as in the file.
+struct RawName {
+    name: String,
+    flags: u32,
+    sheet: Option<u32>,
+    rgce: Vec<u8>,
+    rgcb: Vec<u8>,
+}
 
 fn parse_name(d: &[u8]) -> Result<RawName> {
     let flags = u32_at(d, 0)?;
     let itab = u32_at(d, 5)?;
     let (raw, used) = wide_string(d, 9)?;
     let name = if flags & 0x20 != 0 {
-        let code = raw.chars().next().map_or(0xFF, |c| c as u32 as u8);
-        builtin_name(code).to_owned()
+        // The whole name, or one character with its number as in .xls.
+        let mut chars = raw.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) if c < ' ' => builtin_name(c as u8).to_owned(),
+            _ => raw.trim_start_matches("_xlnm.").to_owned(),
+        }
     } else {
         raw
     };
@@ -244,32 +389,13 @@ fn parse_name(d: &[u8]) -> Result<RawName> {
             .unwrap_or_default(),
         Err(_) => Vec::new(),
     };
-    Ok((name, (itab != 0xFFFF_FFFF).then_some(itab), rgce, rgcb))
-}
-
-/// §2.4.? BrtFmt and the cell XFs of the styles part: number format, f123Prefix.
-fn styles(b: &[u8]) -> (HashMap<u16, String>, Vec<(u16, bool)>) {
-    let mut formats = HashMap::new();
-    let mut xfs = Vec::new();
-    let mut in_cell_xfs = false;
-    for rec in records(b) {
-        match rec.typ {
-            BRT_FMT => {
-                if let (Ok(id), Ok((s, _))) = (u16_at(rec.data, 0), wide_string(rec.data, 2)) {
-                    formats.insert(id, s);
-                }
-            }
-            BRT_BEGIN_CELL_XFS => in_cell_xfs = true,
-            BRT_END_CELL_XFS => in_cell_xfs = false,
-            // BrtXF: ixfeParent (2), iFmt (2), …, flags (4, bit 15 f123Prefix) at 12.
-            BRT_XF if in_cell_xfs => xfs.push((
-                u16_at(rec.data, 2).unwrap_or(0),
-                u16_at(rec.data, 12).is_ok_and(|flags| flags & 0x8000 != 0),
-            )),
-            _ => {}
-        }
-    }
-    (formats, xfs)
+    Ok(RawName {
+        name,
+        flags,
+        sheet: (itab != 0xFFFF_FFFF).then_some(itab),
+        rgce,
+        rgcb,
+    })
 }
 
 /// A rectangle from BrtShrFmla / BrtArrFmla (RfX: rwFirst, rwLast, colFirst, colLast).
@@ -296,10 +422,9 @@ fn parsed_formula(d: &[u8], off: usize) -> Result<(&[u8], &[u8])> {
 fn parse_sheet(
     b: &[u8],
     ctx: &FormulaCtx,
-    sst: &[String],
-    number_format: &dyn Fn(u32) -> Option<String>,
-    quoted: &dyn Fn(u32) -> bool,
-    budget: usize,
+    sst: &[SharedText],
+    look: &Look,
+    budget: &mut Budget,
 ) -> Result<Vec<Cell>> {
     let mut cells: Vec<Cell> = Vec::new();
     let mut row = 0u32;
@@ -327,21 +452,34 @@ fn parse_sheet(
             }
             continue;
         }
-        if !(BRT_CELL_BLANK..=BRT_FMLA_ERROR).contains(&rec.typ) {
+        if !(BRT_CELL_BLANK..=BRT_FMLA_ERROR).contains(&rec.typ) && rec.typ != BRT_CELL_R_STRING {
             continue;
         }
         // §2.5.9 Cell: column (4) + iStyleRef (24 bits) + flags (8 bits)
         let col = u32_at(d, 0)?;
         let style = u32_at(d, 4)? & 0x00FF_FFFF;
+        let mut runs = Vec::new();
+        let mut shared_text = |s: &SharedText| {
+            runs = s.runs(&mut budget.runs, |f| look.styles.fonts.get(usize::from(f)));
+            CellValue::Text(s.text.clone())
+        };
         let (value, formula_at) = match rec.typ {
-            BRT_CELL_BLANK => continue,
+            BRT_CELL_BLANK => {
+                let Some(left) = budget.blanks.checked_sub(1) else {
+                    continue;
+                };
+                budget.blanks = left;
+                (CellValue::Empty, None)
+            }
+            BRT_CELL_R_STRING => (shared_text(&rich_str(d, 8)?), None),
             BRT_CELL_RK => (CellValue::Number(rk_to_f64(u32_at(d, 8)?)), None),
             BRT_CELL_ERROR => (CellValue::Error(error_text(u8_at(d, 8)?)), None),
             BRT_CELL_BOOL => (CellValue::Bool(u8_at(d, 8)? != 0), None),
             BRT_CELL_REAL => (CellValue::Number(f64_at(d, 8)?), None),
             BRT_CELL_ST => (CellValue::Text(wide_string(d, 8)?.0), None),
             BRT_CELL_ISST => (
-                CellValue::Text(sst.get(u32_at(d, 8)? as usize).cloned().unwrap_or_default()),
+                (sst.get(u32_at(d, 8)? as usize))
+                    .map_or_else(|| CellValue::Text(String::new()), shared_text),
                 None,
             ),
             BRT_FMLA_STRING => {
@@ -352,16 +490,14 @@ fn parse_sheet(
             BRT_FMLA_BOOL => (CellValue::Bool(u8_at(d, 8)? != 0), Some(11)),
             _ => (CellValue::Error(error_text(u8_at(d, 8)?)), Some(11)),
         };
-        if cells.len() >= budget {
-            return Err(malformed("too many cells"));
-        }
+        budget.cells = (budget.cells.checked_sub(1)).ok_or_else(|| malformed("too many cells"))?;
         let mut cell = Cell {
             row,
             col,
             value,
             formula: None,
-            number_format: number_format(style),
-            quote_prefix: quoted(style),
+            style: look.style(style),
+            runs,
         };
         if let Some(off) = formula_at {
             if let Ok((rgce, rgcb)) = parsed_formula(d, off) {
@@ -464,14 +600,14 @@ pub(crate) mod tests {
         let mut f = 170u16.to_le_bytes().to_vec();
         f.extend(ws("#,##0.0"));
         sty.extend(brt(BRT_FMT, &f));
-        sty.extend(brt(BRT_BEGIN_CELL_XFS, &1u32.to_le_bytes()));
+        sty.extend(brt(617, &1u32.to_le_bytes()));
         for ifmt in [0u16, 170] {
             let mut x = 0u16.to_le_bytes().to_vec();
             x.extend(ifmt.to_le_bytes());
             x.extend([0u8; 12]);
             sty.extend(brt(BRT_XF, &x));
         }
-        sty.extend(brt(BRT_END_CELL_XFS, &[]));
+        sty.extend(brt(618, &[]));
 
         let mut sh = brt(BRT_ROW_HDR, &[0; 17]);
         let mut c = cell(0, 1);
@@ -535,11 +671,11 @@ pub(crate) mod tests {
 
     #[test]
     fn record_header_encoding() {
-        let mut b = brt(BRT_BEGIN_CELL_XFS, &[9; 200]);
+        let mut b = brt(617, &[9; 200]);
         b.extend(brt(3, &[]));
         let recs: Vec<_> = records(&b).collect();
         assert_eq!(recs.len(), 2);
-        assert_eq!(recs[0].typ, BRT_BEGIN_CELL_XFS);
+        assert_eq!(recs[0].typ, 617);
         assert_eq!(recs[0].data.len(), 200);
         assert_eq!(recs[1].typ, 3);
         // truncated stream ends the iteration
@@ -559,7 +695,7 @@ pub(crate) mod tests {
         let s = &wb.sheets[0];
         let get = |r, c| s.cells.iter().find(|x| x.row == r && x.col == c).unwrap();
         assert_eq!(get(0, 0).value, CellValue::Number(1234.5));
-        assert_eq!(get(0, 0).number_format.as_deref(), Some("#,##0.0"));
+        assert_eq!(wb.number_format(get(0, 0)), Some("#,##0.0"));
         assert_eq!(get(0, 1).value, CellValue::Text("xin chào".into()));
         assert_eq!(get(0, 2).value, CellValue::Number(7.0));
         assert_eq!(get(4, 0).value, CellValue::Bool(true));
@@ -575,8 +711,8 @@ pub(crate) mod tests {
         #[test]
         fn random_records_never_panic(data in proptest::collection::vec(proptest::num::u8::ANY, 0..2048)) {
             let ctx = FormulaCtx::default();
-            let _ = parse_sheet(&data, &ctx, &[], &|_| None, &|_| false, 1000);
-            let _ = styles(&data);
+            let mut budget = Budget { cells: 1000, blanks: 1000, runs: 1000 };
+            let _ = parse_sheet(&data, &ctx, &[], &read_styles(&data), &mut budget);
             let _ = read_xlsb(&data);
         }
     }

@@ -89,7 +89,7 @@ impl SheetEngine {
                             &chart,
                             w,
                             h,
-                            &bo_sheet::chart::default_color,
+                            &bo_sheet::chart::book_color(wb),
                         );
                         Some(json!({
                             "kind": rec.kind, "score": rec.score, "reason": rec.reason, "svg": svg,

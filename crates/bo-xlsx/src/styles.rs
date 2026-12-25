@@ -30,6 +30,71 @@ const STYLESHEET_SCHEMA: &[&str] = &[
 
 pub(crate) const SML_NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
+/// §18.8.27 indexedColors: the workbook's own palette, empty when it has none.
+fn own_palette(ss: &Stylesheet) -> Vec<SheetColor> {
+    let colors = ss.unknown.iter().find(|u| u.xml.contains("indexedColors"));
+    let Some(dom) = colors.and_then(|u| crate::chart::parse_dom(u.xml.as_bytes(), "styles")) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    dom.descendants("rgbColor", &mut found);
+    (found.iter().take(64))
+        .map(|c| {
+            let rgb = c.attr("rgb").unwrap_or_default();
+            // The first two digits are no opacity here: they are usually 00.
+            SheetColor::rgb(rgb.get(rgb.len().saturating_sub(6)..).unwrap_or_default())
+        })
+        .collect()
+}
+
+/// `c` as a colour of `palette`; numbers 0 to 7 are the same in every workbook.
+fn from_palette(c: &mut SheetColor, palette: &[SheetColor]) {
+    let own = (c.indexed.filter(|i| *i >= 8)).and_then(|i| palette.get(i as usize));
+    if let Some(own) = own {
+        *c = SheetColor {
+            tint: c.tint,
+            ..own.clone()
+        };
+    }
+}
+
+/// Numbered colours of a workbook with its own palette become the colours they stand for.
+fn use_palette(ss: &mut Stylesheet) {
+    let palette = own_palette(ss);
+    if palette.is_empty() {
+        return;
+    }
+    let (mut fonts, mut fills, mut borders) = (Vec::new(), Vec::new(), Vec::new());
+    for d in &mut ss.dxfs {
+        fonts.extend(d.font.as_mut());
+        fills.extend(d.fill.as_mut());
+        borders.extend(d.border.as_mut());
+    }
+    let mut colors: Vec<&mut SheetColor> = Vec::new();
+    for f in ss.fonts.iter_mut().chain(fonts) {
+        colors.extend(f.color.as_mut());
+    }
+    for f in ss.fills.iter_mut().chain(fills) {
+        match f {
+            Fill::Pattern(p) => colors.extend(p.fg.as_mut().into_iter().chain(p.bg.as_mut())),
+            Fill::Gradient(g) => colors.extend(g.stops.iter_mut().map(|s| &mut s.1)),
+        }
+    }
+    for b in ss.borders.iter_mut().chain(borders) {
+        let sides = [
+            &mut b.left,
+            &mut b.right,
+            &mut b.top,
+            &mut b.bottom,
+            &mut b.diagonal,
+        ];
+        colors.extend(sides.into_iter().filter_map(|e| e.color.as_mut()));
+    }
+    for c in colors {
+        from_palette(c, &palette);
+    }
+}
+
 /// Parse the styles part.
 pub(crate) fn read_styles(data: &[u8], part: &str) -> Result<Stylesheet> {
     let mut r = XmlReader::new(data, part);
@@ -127,6 +192,7 @@ pub(crate) fn read_styles(data: &[u8], part: &str) -> Result<Stylesheet> {
         prev = name;
         Ok(())
     })?;
+    use_palette(&mut ss);
     ss.frame_styles = frame_styles(&ss);
     ss.table_styles = table_styles(&ss);
     ss.default_table_style = default_table_style(&ss);

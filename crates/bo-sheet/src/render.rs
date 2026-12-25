@@ -278,6 +278,24 @@ pub fn render_viewport(
     page
 }
 
+/// The nearest cells with something in them left and right of the columns `cols`, when they
+/// hold a text (the only kind that runs over the empty cells beside it).
+fn texts_beside<'w>(
+    ws: &'w Worksheet,
+    geom: &SheetGeometry,
+    row: u32,
+    cols: &std::ops::Range<u32>,
+) -> [Option<(CellRef, &'w Cell)>; 2] {
+    let full = |(_, c): &(&(u32, u32), &Cell)| !matches!(c.value, CellValue::Empty);
+    let text = |(&(r, c), cell): (&(u32, u32), &'w Cell)| {
+        let text = matches!(cell.value, CellValue::Text(_) | CellValue::RichText(_));
+        (text && geom.col_width(c) > 0.0).then_some((CellRef::new(r, c), cell))
+    };
+    let left = ws.cells.range((row, 0)..(row, cols.start)).rev().find(full);
+    let right = ws.cells.range((row, cols.end)..(row + 1, 0)).find(full);
+    [left.and_then(text), right.and_then(text)]
+}
+
 struct Renderer<'a> {
     wb: &'a Workbook,
     ws: &'a Worksheet,
@@ -567,6 +585,20 @@ impl Renderer<'_> {
                 continue;
             }
             self.cell_text(p, at, cell, &merges);
+        }
+        // Texts that start outside the pane and run into it: beyond a freeze line, or
+        // scrolled away.
+        for row in p.rows.clone() {
+            if self.geom.row_height(row) <= 0.0 {
+                continue;
+            }
+            for (at, cell) in texts_beside(self.ws, self.geom, row, &p.cols)
+                .into_iter()
+                .flatten()
+                .filter(|(at, _)| self.geom.merge_at(*at).is_none())
+            {
+                self.cell_text(p, at, cell, &merges);
+            }
         }
         // Table style borders (§18.5.1.5) under the cells' own borders.
         self.table_borders(p, &merges);
@@ -1889,8 +1921,30 @@ impl Renderer<'_> {
                     clip.w += rect.x - left;
                     clip.x = left;
                 }
+                HAlign::Center
+                    if matches!(cell.value, CellValue::Text(_) | CellValue::RichText(_)) =>
+                {
+                    let over = (width0 - rect.w) / 2.0;
+                    let (mut left, mut right) = (0.0, 0.0);
+                    let mut c = at.col;
+                    while c > 0 && left < over && !row_cells(c - 1) {
+                        c -= 1;
+                        left += self.geom.col_width(c);
+                    }
+                    let mut c = at.col + 1;
+                    while c < p.cols.end && right < over && !row_cells(c) {
+                        right += self.geom.col_width(c);
+                        c += 1;
+                    }
+                    clip.x -= left;
+                    clip.w += left + right;
+                }
                 HAlign::Center => {}
             }
+        }
+        let outside = !p.cols.contains(&at.col) && self.geom.merge_at(at).is_none();
+        if outside && (clip.x + clip.w <= p.screen.x || clip.x >= p.screen.x + p.screen.w) {
+            return;
         }
         self.out.push(Command::PushClip {
             x: f(clip.x),
@@ -2244,6 +2298,44 @@ mod tests {
         assert_eq!(buttons(&wb), 2);
         wb.sheets[0].tables[0].auto_filter = None;
         assert_eq!(buttons(&wb), 0);
+    }
+
+    /// A text runs over the empty cells beside it also where it starts outside the pane: beyond
+    /// a freeze line, or scrolled away (black-box: the desktop reference shows the rest of it).
+    #[test]
+    fn a_text_runs_into_the_pane_from_outside() {
+        use bo_model::sheet::{Pane, PaneState, SheetView};
+        let long = "A title long enough for quite a few columns of the sheet";
+        let texts = |wb: &Workbook, col: u32| {
+            let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+            let mut vp = Viewport::new(800.0, 300.0);
+            vp.scroll_x = geom.col_x(col);
+            render_viewport(wb, 0, &geom, &vp, &RenderOptions::default(), &mut fonts())
+                .commands
+                .iter()
+                .filter(|c| matches!(c, Command::Glyphs { text, .. } if text == long))
+                .count()
+        };
+        let mut wb = workbook();
+        wb.sheets[0].cells.clear();
+        wb.sheets[0].set_cell(0, 0, Cell::new(CellValue::Text(long.into())));
+        assert_eq!(texts(&wb, 0), 1);
+        assert_eq!(texts(&wb, 2), 1);
+        assert_eq!(texts(&wb, 20), 0);
+        // Both panes of a frozen first column draw their part.
+        wb.sheets[0].views = vec![SheetView {
+            pane: Some(Pane {
+                x_split: 1.0,
+                state: PaneState::Frozen,
+                ..Pane::default()
+            }),
+            ..SheetView::default()
+        }];
+        assert_eq!(texts(&wb, 0), 2);
+        wb.sheets[0].views.clear();
+        // Another cell stops it.
+        wb.sheets[0].set_cell(0, 1, Cell::new(CellValue::Number(1.0)));
+        assert_eq!(texts(&wb, 2), 0);
     }
 
     #[test]

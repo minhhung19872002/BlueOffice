@@ -25,6 +25,7 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     hasWorkbook: true,
     frameSelected: false,
     sheetProtected: false,
+    hasNote: false,
     structureLocked: false,
     frozen: false,
     windows: { title: 'Book1.xlsx', peers: [], switchTo: () => undefined },
@@ -182,6 +183,9 @@ describe('ribbon tabs after Home', () => {
       label: 'Unfreeze Panes',
     });
     expect(find('review.protectSheet', { sheetProtected: true }).label).toBe('Unprotect Sheet');
+    expect(find('review.newNote', {}).label).toBe('New Note');
+    const note = find('review.newNote', { hasNote: true });
+    expect([note.label, note.menu?.[0]?.label]).toEqual(['Edit Note', 'Edit Note']);
   });
 
   it('View has what the desktop spreadsheet has there; the rest is in its menus', () => {

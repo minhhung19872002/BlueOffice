@@ -204,3 +204,30 @@ fn a_protected_sheet_keeps_its_notes() {
     }
     assert_eq!(notes(&mut e)[0]["text"], "a");
 }
+
+/// Written by the reference application: [MS-XLS] §2.4.329 TxO has the runs of the text.
+#[test]
+fn notes_of_a_binary_workbook_keep_the_look_of_their_text() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/notes.xls");
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.open(&std::fs::read(path).unwrap(), "notes.xls").unwrap();
+    let looks = |e: &SheetEngine, row, col| -> Vec<(String, bool)> {
+        let ws = &e.workbook().unwrap().sheets[0];
+        let at = bo_model::sheet::CellRef::new(row, col);
+        let c = ws.comments.iter().find(|c| c.cell == at).unwrap();
+        (c.text.iter())
+            .map(|r| (r.text.clone(), r.font.as_ref().is_some_and(|f| f.bold)))
+            .collect()
+    };
+    let part = |text: &str, bold| (text.to_owned(), bold);
+    let coloured = [part("Bold", true), part(" part and colours", false)];
+    assert_eq!(looks(&e, 2, 5), coloured);
+    let shown = [part("Always shown, moved and sized", true)];
+    assert_eq!(looks(&e, 5, 1), shown);
+    // And in the file it is saved to.
+    let bytes = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::with_bundled_fonts();
+    back.open(&bytes, "notes.xlsx").unwrap();
+    assert_eq!(looks(&back, 2, 5), coloured);
+    assert_eq!(looks(&back, 5, 1), shown);
+}

@@ -1,7 +1,11 @@
 //! Intermediate spreadsheet types shared by the `.xls` and `.xlsb` readers.
 //!
 //! These are deliberately simple; mapping onto the BlueSheet model is done by
-//! the integration layer.
+//! the integration layer. How cells look is already in the terms of the model.
+
+use crate::xls_draw::Drawn;
+use bo_model::sheet::{OpaquePart, RawXml, Stylesheet, TextRun, Worksheet as Frame};
+use std::collections::BTreeSet;
 
 /// A workbook.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -14,17 +18,96 @@ pub struct Workbook {
     pub names: Vec<DefinedName>,
     /// The file carries VBA or XLM macros (preserved, never executed).
     pub has_macros: bool,
+    /// Formats of cells ([`Cell::style`]) and cell styles.
+    pub styles: Stylesheet,
+    /// The theme part (DrawingML), when the file has one.
+    pub theme: Option<Vec<u8>>,
+    /// Index of the sheet shown first.
+    pub active: u32,
+    /// The part with the people of comments ([MS-XLSX]), when the file has one.
+    pub persons: Option<Vec<u8>>,
+    /// `workbookProtection`.
+    pub protection: Option<RawXml>,
+    /// Pictures of a `.xls`: the parts [`Object::Element`] names.
+    ///
+    /// [`Object::Element`]: crate::Object::Element
+    pub images: Vec<(String, Vec<u8>)>,
+    /// What the file has and the readers leave out.
+    pub lost: BTreeSet<Lost>,
+}
+
+/// Contents of a sheet that are not read: saving the workbook drops them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Lost {
+    /// Conditional formats.
+    ConditionalFormats,
+    /// Rules for what may be typed.
+    Validation,
+    /// AutoFilter.
+    Filters,
+    /// Sheet protection.
+    Protection,
+    /// Pictures.
+    Pictures,
+    /// Charts and chart sheets.
+    Charts,
+    /// Shapes and text boxes.
+    Shapes,
+    /// Buttons, check boxes and other controls.
+    Controls,
+    /// Pivot tables.
+    PivotTables,
+    /// Tables.
+    Tables,
+    /// Notes and comments.
+    Notes,
+    /// Sheets of Excel 4.0 macros.
+    MacroSheets,
+}
+
+impl Lost {
+    /// Its name for the user interface.
+    pub fn key(self) -> &'static str {
+        match self {
+            Lost::ConditionalFormats => "conditionalFormats",
+            Lost::Validation => "validation",
+            Lost::Filters => "filters",
+            Lost::Protection => "protection",
+            Lost::Pictures => "pictures",
+            Lost::Charts => "charts",
+            Lost::Shapes => "shapes",
+            Lost::Controls => "controls",
+            Lost::PivotTables => "pivotTables",
+            Lost::Tables => "tables",
+            Lost::Notes => "notes",
+            Lost::MacroSheets => "macroSheets",
+        }
+    }
+}
+
+impl Workbook {
+    /// Number format code of a cell when not "General".
+    pub fn number_format(&self, cell: &Cell) -> Option<&str> {
+        let id = self.styles.cell_xfs.get(cell.style as usize)?.num_fmt_id;
+        (self.styles.num_fmts.iter().find(|f| f.id == id))
+            .map(|f| f.code.as_str())
+            .or_else(|| builtin_format(u16::try_from(id).ok()?))
+    }
 }
 
 /// A defined name ([MS-XLS] §2.4.150 Lbl / [MS-XLSB] BrtName).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DefinedName {
-    /// Name as written in the file.
+    /// Name as written in the file; a built-in one without `_xlnm.`.
     pub name: String,
     /// Formula text without `=`, when it could be decoded.
     pub formula: Option<String>,
     /// 0-based sheet index for sheet-scoped names.
     pub sheet: Option<u32>,
+    /// One of the names Excel gives a meaning, such as the print area.
+    pub builtin: bool,
+    /// Not shown to the user.
+    pub hidden: bool,
 }
 
 /// A worksheet (chart sheets and macro sheets are skipped).
@@ -38,10 +121,20 @@ pub struct Worksheet {
     pub cells: Vec<Cell>,
     /// Notes of cells ([MS-XLS] §2.4.179 Note).
     pub notes: Vec<Note>,
+    /// The boxes of the notes of a `.xlsb`: its VML drawing. The notes are in `frame`.
+    pub note_boxes: Option<Vec<u8>>,
+    /// Comments with their answers of a `.xlsb`: the part of an `.xlsx`.
+    pub threads: Option<Vec<u8>>,
+    /// Its drawing (the first part) with charts and pictures, as parts of an `.xlsx`.
+    pub drawing: Vec<OpaquePart>,
+    /// Pictures, shapes and charts of a `.xls`, the lowest first.
+    pub drawn: Vec<Drawn>,
+    /// Columns, rows, merged cells, view, links and page setup; no cells.
+    pub frame: Frame,
 }
 
 /// A note of a cell.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Note {
     /// 0-based row.
     pub row: u32,
@@ -51,6 +144,8 @@ pub struct Note {
     pub author: String,
     /// Its text, lines ended by `\n`.
     pub text: String,
+    /// The same text in pieces of one look each; empty when the file does not say.
+    pub runs: Vec<TextRun>,
     /// Always shown.
     pub visible: bool,
     /// Its box, when the file has one.
@@ -122,7 +217,7 @@ impl Worksheet {
 }
 
 /// A cell (0-based row/column).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Cell {
     /// 0-based row index.
     pub row: u32,
@@ -132,16 +227,17 @@ pub struct Cell {
     pub value: CellValue,
     /// Formula text without the leading `=` (A1 style), when available.
     pub formula: Option<String>,
-    /// Number format code when not "General".
-    pub number_format: Option<String>,
-    /// The text was typed after an apostrophe.
-    pub quote_prefix: bool,
+    /// Index of its format in the `cell_xfs` of [`Workbook::styles`].
+    pub style: u32,
+    /// The text in pieces of one look each; empty when it has only the look of the cell.
+    pub runs: Vec<TextRun>,
 }
 
 /// A cell value.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub enum CellValue {
     /// No value.
+    #[default]
     Empty,
     /// Numeric value (dates are serial numbers).
     Number(f64),

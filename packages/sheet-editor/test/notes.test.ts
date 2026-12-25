@@ -1,8 +1,15 @@
 import type { SheetHost } from '@blueoffice/platform';
 import { describe, expect, it } from 'vitest';
-import { besideCell, boxChange, findNote } from '../src/notes';
+import { besideCell, boxChange, findNote, noteFontPx } from '../src/notes';
 
 describe('notes', () => {
+  it('have text of whole pixels of the screen', () => {
+    expect(noteFontPx(10, 4 / 3, 1.25)).toBeCloseTo(17 / 1.25);
+    expect(noteFontPx(10, 4 / 3, 1)).toBe(13);
+    expect(noteFontPx(9, 4 / 3, 1)).toBe(12);
+    expect(noteFontPx(1, 0.1, 1)).toBe(1);
+  });
+
   it('an edge moves the side it is on', () => {
     expect(boxChange(null, 4, -3)).toEqual({ by: [4, -3], size: [0, 0] });
     expect(boxChange([1, 1], 4, -3)).toEqual({ by: [0, 0], size: [4, -3] });

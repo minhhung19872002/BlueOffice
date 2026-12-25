@@ -538,6 +538,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `review.viewFinal` | Lucide (ISC) `Eye` |
 | `review.viewMarkup` | Lucide (ISC) `Eye` |
 | `review.viewOriginal` | Lucide (ISC) `Eye` |
+| `review.workbookStats` | Lucide (ISC) `ChartColumn` |
 | `script.run` | Lucide (ISC) `Play` |
 | `sheet.add` | Lucide (ISC) `Plus` |
 | `sheet.ai.pane` | Bluestar — tự vẽ (`custom.tsx` ColorSheetAi) |
@@ -602,6 +603,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.review.thesaurus` | Bluestar — tự vẽ (`custom.tsx` ColorThesaurus) |
 | `sheet.review.translate` | Bluestar — tự vẽ (`custom.tsx` ColorTranslate) |
 | `sheet.review.versions` | Bluestar — tự vẽ (`custom.tsx` ColorShowChanges) |
+| `sheet.review.workbookStats` | Bluestar — tự vẽ (`custom.tsx` ColorWorkbookStats) |
 | `sheet.script.convertVba` | Bluestar — tự vẽ (`custom.tsx` ColorConvertMacro) |
 | `sheet.script.editor` | Bluestar — tự vẽ (`custom.tsx` ColorScriptEditor) |
 | `sheet.script.record` | Bluestar — tự vẽ (`custom.tsx` ColorRecordActions) |

@@ -8,8 +8,8 @@ use super::shapes_cmd::DrawingView;
 use super::{SheetEngine, ViewRequest};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
-    CellRange, CellRef, Comment, ControlAnchor, Font, NoteBox, SheetColor, TextRun, Workbook,
-    Worksheet,
+    CellRange, CellRef, Comment, ControlAnchor, ControlPlacement, Font, NoteBox, SheetColor,
+    TextRun, Workbook, Worksheet,
 };
 use bo_render::{Command, Paint, PathSeg, Rgba};
 use bo_sheet::geometry::{Rect, SheetGeometry};
@@ -163,6 +163,33 @@ pub(super) fn from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
             note: Some(shape),
         });
     }
+}
+
+/// The box of a note of a binary workbook.
+pub(super) fn xls_box(n: &bo_binary::Note, cell: CellRef, geom: &SheetGeometry) -> NoteBox {
+    let mut out = NoteBox::beside(cell);
+    out.visible = n.visible;
+    if let Some(s) = &n.shape {
+        #[allow(clippy::cast_possible_truncation)]
+        let px = |points: f64| (points / 0.75).round() as i64 * PX;
+        let corner = |a: &[u16]| {
+            let c = CellRef::new(u32::from(a[2]), u32::from(a[0]));
+            let part = |v: u16, of: f64, size: f64| f64::from(v) / of * size;
+            let x = part(a[1], 1024.0, geom.col_width(c.col));
+            let y = part(a[3], 256.0, geom.row_height(c.row));
+            (c, (px(x), px(y)))
+        };
+        let a = &mut out.anchor;
+        (a.from, a.from_off) = corner(&s.anchor[..4]);
+        (a.to, a.to_off) = corner(&s.anchor[4..]);
+        out.placement = match (s.keeps_place, s.keeps_size) {
+            (true, _) => ControlPlacement::Fixed,
+            (false, true) => ControlPlacement::Move,
+            (false, false) => ControlPlacement::MoveAndSize,
+        };
+        out.fill.clone_from(&s.fill);
+    }
+    out
 }
 
 /// Notes and threads → `office:annotation`.

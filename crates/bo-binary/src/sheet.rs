@@ -53,6 +53,22 @@ pub struct Note {
     pub text: String,
     /// Always shown.
     pub visible: bool,
+    /// Its box, when the file has one.
+    pub shape: Option<NoteShape>,
+}
+
+/// The box of a note ([MS-XLS] §2.5.193 OfficeArtClientAnchorSheet).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NoteShape {
+    /// First column, 1/1024 of its width, first row, 1/256 of its height; then the same of the
+    /// last column and row.
+    pub anchor: [u16; 8],
+    /// Keeps its place when cells move.
+    pub keeps_place: bool,
+    /// Keeps its size when cells are resized.
+    pub keeps_size: bool,
+    /// Fill as `RRGGBB`; `None`: the colour of notes.
+    pub fill: Option<String>,
 }
 
 impl Worksheet {

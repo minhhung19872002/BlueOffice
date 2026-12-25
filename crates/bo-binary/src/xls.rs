@@ -6,7 +6,8 @@
 
 use crate::bytes::{f64_at, latin1, slice, u16_at, u32_at, u8_at, utf16};
 use crate::sheet::{
-    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Note, Workbook, Worksheet,
+    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Note, NoteShape, Workbook,
+    Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
 use crate::{malformed, BinaryError, Cfb, Result};
@@ -46,6 +47,7 @@ const SHRFMLA: u16 = 0x04BC;
 const ARRAY: u16 = 0x0221;
 const NOTE: u16 = 0x001C;
 const OBJ: u16 = 0x005D;
+const MSO_DRAWING: u16 = 0x00EC;
 const TXO: u16 = 0x01B6;
 
 /// Read an `.xls` (BIFF8) workbook.
@@ -446,6 +448,8 @@ fn parse_lbl(d: &[u8]) -> Result<RawName> {
 fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
     let mut texts: HashMap<u16, String> = HashMap::new();
     let mut notes: Vec<(u16, Note)> = Vec::new();
+    let mut shapes: HashMap<u16, NoteShape> = HashMap::new();
+    let mut drawn = None;
     let mut object = None;
     let mut depth = 0usize;
     let mut it = records(stream, pos).peekable();
@@ -456,11 +460,17 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
             EOF if depth <= 1 => break,
             EOF => depth -= 1,
             _ if depth != 1 => {}
+            // The shape comes before its object.
+            MSO_DRAWING => drawn = note_shape(d).or(drawn),
             // §2.5.143 FtCmo: ft (0x15), cb, ot (0x19: note), id.
             OBJ => {
+                let shape = drawn.take();
                 object = (u16_at(d, 0).ok() == Some(0x15) && u16_at(d, 4).ok() == Some(0x19))
                     .then(|| u16_at(d, 6).ok())
                     .flatten();
+                if let (Some(id), Some(shape)) = (object, shape) {
+                    shapes.insert(id, shape);
+                }
             }
             TXO => {
                 let cch = u16_at(d, 10).map_or(0, usize::from);
@@ -491,6 +501,7 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
                             visible: u16_at(d, 4)? & 0x0002 != 0,
                             author: xl_unicode_string(d, 8)?.0,
                             text: String::new(),
+                            shape: None,
                         },
                     ))
                 };
@@ -502,9 +513,52 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
     (notes.into_iter())
         .map(|(id, mut n)| {
             n.text = texts.remove(&id).unwrap_or_default();
+            n.shape = shapes.remove(&id);
             n
         })
         .collect()
+}
+
+/// The anchor and fill of the last shape of an MsoDrawing record ([MS-XLS] §2.4.170; records of
+/// [MS-ODRAW] §2.2.1: containers are entered, the others passed over).
+fn note_shape(d: &[u8]) -> Option<NoteShape> {
+    const FOPT: u16 = 0xF00B;
+    const CLIENT_ANCHOR: u16 = 0xF010;
+    const FILL_COLOR: u16 = 0x0181;
+    let (mut at, mut fill, mut found) = (0, None, None);
+    while let (Ok(head), Ok(typ), Ok(len)) = (u16_at(d, at), u16_at(d, at + 2), u32_at(d, at + 4)) {
+        at += 8;
+        if head & 0xF == 0xF {
+            continue;
+        }
+        let Some(body) = d.get(at..).and_then(|r| r.get(..len as usize)) else {
+            break;
+        };
+        match typ {
+            // [MS-ODRAW] §2.3.7.2 fillColor: RGB unless a flag of its last byte says otherwise.
+            FOPT => {
+                fill = (body.chunks_exact(6).take(usize::from(head >> 4)))
+                    .find(|p| u16_at(p, 0).is_ok_and(|id| id & 0x3FFF == FILL_COLOR) && p[5] == 0)
+                    .map(|p| format!("{:02X}{:02X}{:02X}", p[2], p[3], p[4]));
+            }
+            CLIENT_ANCHOR if body.len() >= 18 => {
+                let mut anchor = [0; 8];
+                for (k, v) in anchor.iter_mut().enumerate() {
+                    *v = u16_at(body, 2 + 2 * k).unwrap_or(0);
+                }
+                let flags = u16_at(body, 0).unwrap_or(3);
+                found = Some(NoteShape {
+                    anchor,
+                    keeps_place: flags & 1 != 0,
+                    keeps_size: flags & 2 != 0,
+                    fill: fill.take(),
+                });
+            }
+            _ => {}
+        }
+        at += len as usize;
+    }
+    found
 }
 
 /// A formula cell waiting for a SHRFMLA / ARRAY record.
@@ -920,6 +974,14 @@ pub(crate) mod tests {
             d.extend([16, 0, 0, 0, 0, 0]);
             rec(TXO, &d)
         };
+        // The drawing record of the note: a container, its properties (one is the fill) and its
+        // anchor.
+        let mut d = vec![0x0F, 0, 0x04, 0xF0, 0, 0, 0, 0];
+        d.extend([0x23, 0, 0x0B, 0xF0, 12, 0, 0, 0]);
+        d.extend([0xBF, 0, 8, 0, 8, 0, 0x81, 1, 0xA0, 0xE0, 0xC0, 0]);
+        d.extend([0, 0, 0x10, 0xF0, 18, 0, 0, 0]);
+        d.extend([2, 0, 3, 0, 192, 0, 1, 0, 139, 0, 4, 0, 77, 2, 6, 0, 117, 0]);
+        s.extend(rec(MSO_DRAWING, &d));
         s.extend(obj(0x19, 7));
         s.extend(txo(5));
         // The text goes on in a second record with another width.
@@ -940,6 +1002,10 @@ pub(crate) mod tests {
         assert_eq!((got[0].row, got[0].col, got[0].visible), (4, 2, true));
         assert_eq!(got[0].author, "Lan");
         assert_eq!(got[0].text, "Lan\n\u{1ED1}");
+        let shape = got[0].shape.as_ref().unwrap();
+        assert_eq!(shape.anchor, [3, 192, 1, 139, 4, 589, 6, 117]);
+        assert_eq!((shape.keeps_place, shape.keeps_size), (false, true));
+        assert_eq!(shape.fill.as_deref(), Some("A0E0C0"));
     }
 
     #[test]

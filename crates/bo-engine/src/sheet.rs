@@ -851,6 +851,8 @@ fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
             });
             ws.cells.insert((c.row, c.col), cell);
         }
+        let mut fonts = bo_text::FontManager::new();
+        let geom = bo_sheet::geometry::SheetGeometry::new(&ws, &wb.styles, &mut fonts);
         ws.comments = (ls.notes.iter())
             .map(|n| {
                 let cell = CellRef::new(n.row, n.col);
@@ -858,10 +860,7 @@ fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
                     cell,
                     author: n.author.clone(),
                     text: notes_cmd::new_runs(&n.text, &n.author),
-                    note: Some(bo_model::sheet::NoteBox {
-                        visible: n.visible,
-                        ..bo_model::sheet::NoteBox::beside(cell)
-                    }),
+                    note: Some(notes_cmd::xls_box(n, cell, &geom)),
                 }
             })
             .collect();

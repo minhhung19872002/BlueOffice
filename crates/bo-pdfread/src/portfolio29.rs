@@ -38,10 +38,13 @@ pub struct FolioFolder {
     pub id: u32,
     /// The folder it is in.
     pub parent: u32,
+    /// Its name.
     pub name: String,
+    /// What the user wrote about it.
     pub description: String,
     /// `YYYY-MM-DD HH:MM`, empty when unknown.
     pub created: String,
+    /// The last change, written the same way.
     pub modified: String,
 }
 
@@ -59,8 +62,11 @@ pub struct FolioFile {
 /// A line of the table of contents.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentsLine {
+    /// How many folders it is in.
     pub depth: usize,
+    /// Name of the file or folder.
     pub text: String,
+    /// It is a folder.
     pub folder: bool,
 }
 
@@ -420,20 +426,19 @@ impl PdfDocument {
             steps += 1;
         }
         let fit = ((PAGE.1 - TOP - EDGE) / ROW) as usize;
-        let mut at = 1.min(self.pages.len());
+        let first = 1.min(self.pages.len());
         let empty: [&[ContentsLine]; 1] = [&[]];
         let parts: Vec<&[ContentsLine]> = if lines.is_empty() {
             empty.to_vec()
         } else {
             lines.chunks(fit).collect()
         };
-        for part in parts {
+        for (at, part) in (first..).zip(parts) {
             self.insert_blank_page(at, PAGE.0, PAGE.1)?;
             self.begin("contents");
             let r = self.folio_page(at, title, part);
             self.commit();
             r?;
-            at += 1;
             steps += 2;
         }
         self.merge_last_steps(steps);

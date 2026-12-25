@@ -453,7 +453,7 @@ impl PdfDocument {
                 let mut gs = Dictionary::new();
                 gs.set("Type", Object::Name(b"ExtGState".to_vec()));
                 gs.set("BM", Object::Name(b"Multiply".to_vec()));
-                gs.set("ca", Object::Real(0.4 * opacity));
+                gs.set("ca", Object::Real(opacity));
                 let mut ext = Dictionary::new();
                 ext.set("GS0", gs);
                 res.set("ExtGState", ext);

@@ -269,16 +269,11 @@ impl ReaderWindow {
             return;
         }
         if self.profile.is_none() && !self.draw.reader_defaults {
-            // The reference reader's tool defaults (measured, round 10): yellow highlight,
-            // pure red rectangle; the drawing tools in reader_draw_win.rs.
+            // The reference reader's tool defaults (measured, round 10): pure red rectangle; the drawing tools in reader_draw_win.rs.
             self.draw.reader_defaults = true;
-            for (k, c) in [
-                (AnnotKind::Highlight, [255, 255, 0]),
-                (AnnotKind::Square, [255, 0, 0]),
-            ] {
-                if self.nine.default_color(k).is_none() {
-                    self.nine.set_default_color(k, c);
-                }
+            let (k, c) = (AnnotKind::Square, [255, 0, 0]);
+            if self.nine.default_color(k).is_none() {
+                self.nine.set_default_color(k, c);
             }
         }
         self.refresh10();

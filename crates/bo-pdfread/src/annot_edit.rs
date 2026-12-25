@@ -140,7 +140,7 @@ impl PdfDocument {
                 if !quads.is_empty() {
                     probe.set("QuadPoints", crate::annot::nums(&quads));
                 }
-                if let Some((content, alpha)) =
+                if let Some((content, _)) =
                     crate::annot::fallback_appearance(&self.doc, &probe, rect)
                 {
                     let mut res = Dictionary::new();
@@ -149,7 +149,7 @@ impl PdfDocument {
                         let mut gs = Dictionary::new();
                         gs.set("Type", Object::Name(b"ExtGState".to_vec()));
                         gs.set("BM", Object::Name(b"Multiply".to_vec()));
-                        gs.set("ca", Object::Real(alpha.max(0.4) * opacity));
+                        gs.set("ca", Object::Real(opacity));
                         let mut ext = Dictionary::new();
                         ext.set("GS0", gs);
                         res.set("ExtGState", ext);

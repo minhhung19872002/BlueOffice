@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 /** User choice: light, dark, high contrast, or follow the system (`auto`). */
 export type ThemeSetting = 'light' | 'dark' | 'hc' | 'auto';
@@ -23,14 +23,19 @@ function useMedia(query: string): boolean {
     () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(query) : null),
     [query],
   );
-  const [matches, setMatches] = useState(mql?.matches ?? false);
-  useEffect(() => {
-    if (!mql) return;
-    const f = (e: MediaQueryListEvent) => setMatches(e.matches);
-    mql.addEventListener('change', f);
-    return () => mql.removeEventListener('change', f);
-  }, [mql]);
-  return matches;
+  // Reads the state again once it listens: a change between the first render and the
+  // subscription is not missed.
+  return useSyncExternalStore(
+    useCallback(
+      (changed: () => void) => {
+        mql?.addEventListener('change', changed);
+        return () => mql?.removeEventListener('change', changed);
+      },
+      [mql],
+    ),
+    () => mql?.matches ?? false,
+    () => false,
+  );
 }
 
 /** Resolve `auto` with the OS preferences and keep it in sync. */

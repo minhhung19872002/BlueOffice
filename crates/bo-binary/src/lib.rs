@@ -24,6 +24,7 @@ pub mod doc;
 mod look;
 pub mod ppt;
 mod ppt_draw;
+mod rules;
 pub mod sheet;
 pub mod vba;
 // The project writer builds generated test and corpus files; the browser build

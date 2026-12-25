@@ -3,10 +3,13 @@
 
 use crate::bytes::{f64_at, i16_at, i32_at, u16_at, u32_at, u8_at};
 use crate::look::{
-    corner, edge, first_fills, font_scheme, from_palette, gradient_fill, pane, pattern_fill,
-    protection, rgb, select, tint, twips, underline, vertical_position, Align, MAX_COLS, MAX_ROWS,
+    corner, edge, first_fills, font_scheme, from_palette, gradient_fill, palette_in_dxf, pane,
+    pattern_fill, protection, rgb, select, tint, twips, underline, vertical_position, Align,
+    MAX_COLS, MAX_ROWS,
 };
+use crate::rules::{dxf_of_props, XlsbRules};
 use crate::sheet::Lost;
+use crate::xls_formula::FormulaCtx;
 use crate::xls_look::{
     col_info, fit, header_footer_flags, margins, number_formats, settle_columns, settle_page,
     PageNumbers,
@@ -26,6 +29,7 @@ const BRT_FILL: u32 = 45;
 const BRT_BORDER: u32 = 46;
 const BRT_STYLE: u32 = 48;
 const BRT_COL_INFO: u32 = 60;
+const BRT_DVAL: u32 = 64;
 const BRT_BEGIN_WS_VIEW: u32 = 137;
 const BRT_WS_PROP: u32 = 147;
 const BRT_PANE: u32 = 151;
@@ -35,7 +39,6 @@ const BRT_MERGE_CELL: u32 = 176;
 const BRT_BEGIN_RW_BRK: u32 = 392;
 const BRT_BEGIN_COL_BRK: u32 = 394;
 const BRT_BRK: u32 = 396;
-const BRT_BEGIN_CONDITIONAL_FORMATTING: u32 = 461;
 const BRT_INDEXED_COLOR: u32 = 475;
 const BRT_MARGINS: u32 = 476;
 const BRT_PRINT_OPTIONS: u32 = 477;
@@ -44,7 +47,7 @@ const BRT_BEGIN_HEADER_FOOTER: u32 = 479;
 const BRT_WS_FMT_INFO: u32 = 485;
 const BRT_HLINK: u32 = 494;
 const BRT_SHEET_PROTECTION: u32 = 535;
-const BRT_BEGIN_DVALS: u32 = 573;
+const BRT_DXF: u32 = 507;
 const BRT_BEGIN_CELL_XFS: u32 = 617;
 const BRT_END_CELL_XFS: u32 = 618;
 const BRT_BEGIN_CELL_STYLE_XFS: u32 = 626;
@@ -231,6 +234,11 @@ pub(crate) fn read_styles(b: &[u8]) -> Look {
                 }
                 _ => {}
             },
+            BRT_DXF if out.dxfs.len() < MAX_LIST => {
+                let mut dxf = dxf_of_props(d, 2);
+                palette_in_dxf(&mut dxf, &palette);
+                out.dxfs.push(dxf);
+            }
             BRT_STYLE => {
                 if let (Ok(xf_id), Ok(flags), Ok((name, _))) =
                     (u32_at(d, 0), u16_at(d, 4), wide_string(d, 8))
@@ -296,7 +304,7 @@ fn settle(s: &mut Stylesheet) {
 }
 
 /// First and last row, first and last column.
-fn rfx(d: &[u8], off: usize) -> Option<CellRange> {
+pub(crate) fn rfx(d: &[u8], off: usize) -> Option<CellRange> {
     let at = |k: usize| u32_at(d, off + 4 * k).ok();
     let (r1, r2, c1, c2) = (at(0)?, at(1)?, at(2)?, at(3)?);
     (r1 <= r2 && r2 < MAX_ROWS && c1 <= c2 && c2 < MAX_COLS)
@@ -308,12 +316,25 @@ pub(crate) fn read_frame(
     b: &[u8],
     rels: &[Relationship],
     look: &Look,
+    ctx: &FormulaCtx,
 ) -> (Worksheet, BTreeSet<Lost>) {
     let mut ws = Worksheet::default();
     let mut state = State::default();
+    let mut rules = XlsbRules::default();
+    let dxfs = look.styles.dxfs.len();
     for rec in records(b) {
         let _ = state.record(rec, rels, look, &mut ws);
+        // A rule that cannot be read is told, not passed over.
+        let rule = rules.record(rec.typ, rec.data, ctx, &look.palette, dxfs);
+        if rule.is_err() {
+            state.lost.insert(if rec.typ == BRT_DVAL {
+                Lost::Validation
+            } else {
+                Lost::ConditionalFormats
+            });
+        }
     }
+    (ws.conditional_formats, ws.data_validations) = rules.finish();
     settle_columns(&mut ws);
     if let Some((wide, tall)) = state.fit {
         fit(&mut ws.page_setup, wide, tall);
@@ -513,12 +534,6 @@ impl State {
                 if list.len() < MAX_LIST {
                     list.extend(at);
                 }
-            }
-            BRT_BEGIN_CONDITIONAL_FORMATTING => {
-                self.lost.insert(Lost::ConditionalFormats);
-            }
-            BRT_BEGIN_DVALS => {
-                self.lost.insert(Lost::Validation);
             }
             BRT_BEGIN_A_FILTER => {
                 self.lost.insert(Lost::Filters);

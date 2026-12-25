@@ -278,6 +278,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
     };
     // Sheets that point at the same records must not make the work grow with their number.
     let mut bytes = stream.len().saturating_mul(4);
+    let mut dxfs = Vec::new();
     // Place of each sheet of the file among those that are kept.
     let mut kept: Vec<Option<u32>> = Vec::new();
     for bs in &g.sheets {
@@ -312,8 +313,9 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         if let Some(left) = bytes.checked_sub(size) {
             bytes = left;
             ws.notes = read_notes(stream, pos, &g.look);
-            let (frame, lost) = read_frame(stream, pos, &g.look);
+            let (frame, lost) = read_frame(stream, pos, &g.look, &g.ctx, &mut dxfs);
             ws.frame = frame;
+            crate::rules::at_home(&mut ws.frame.conditional_formats, &ws.name);
             wb.lost.extend(lost);
             // A damaged sheet substream yields an empty sheet rather than failing the book.
             if let Ok(cells) = parse_sheet(stream, pos, &g, &mut budget) {
@@ -348,6 +350,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         });
     }
     wb.styles = g.look.styles;
+    wb.styles.dxfs = dxfs;
     wb.theme = g.look.theme;
     Ok(wb)
 }

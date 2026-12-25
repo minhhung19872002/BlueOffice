@@ -256,6 +256,105 @@ fn listing(wb: &Workbook) -> Vec<String> {
     out
 }
 
+/// A list of ranges in one order.
+fn cells(list: &[bo_model::sheet::CellRange]) -> String {
+    let mut v: Vec<String> = list.iter().map(ToString::to_string).collect();
+    v.sort();
+    v.join(" ")
+}
+
+/// The conditional formats and rules for typing, a line each property.
+fn rules(wb: &Workbook) -> Vec<String> {
+    let theme = wb.theme.as_ref();
+    let mut out = Vec::new();
+    for ws in &wb.sheets {
+        for f in &ws.conditional_formats {
+            for r in &f.rules {
+                // The first cell of the format is the one its formulas are written for.
+                let name = format!("{} {} #{}", ws.name, cells(&f.sqref), r.priority);
+                let mut add = |what: &str, v: String| out.push(format!("{name} | {what}: {v}"));
+                add("kind", format!("{} {:?}", r.kind, r.operator));
+                add("stop", r.stop_if_true.to_string());
+                add("text", format!("{:?}", r.text));
+                add("formulas", format!("{:?}", r.formulas));
+                let mut attrs = r.attrs.clone();
+                attrs.sort();
+                add("more", format!("{attrs:?}"));
+                let (mut scale, mut bar) = (r.color_scale.clone(), r.data_bar.clone());
+                for c in scale.iter_mut().flat_map(|s| &mut s.colors) {
+                    plain(c, theme);
+                }
+                if let Some(b) = &mut bar {
+                    b.x14 = None;
+                    if let Some(c) = &mut b.color {
+                        plain(c, theme);
+                    }
+                }
+                add("scale", format!("{scale:?}"));
+                add("bar", format!("{bar:?}"));
+                add("icons", format!("{:?}", r.icon_set));
+                let dxf = r.dxf_id.map(|i| &wb.styles.dxfs[i as usize]);
+                let Some(d) = dxf else {
+                    add("format", "none".into());
+                    continue;
+                };
+                add(
+                    "font",
+                    format!("{:?}", d.font.as_ref().map(|f| font(f, theme))),
+                );
+                add(
+                    "fill",
+                    format!("{:?}", d.fill.as_ref().map(|f| fill(f, theme))),
+                );
+                add(
+                    "border",
+                    border(&d.border.clone().unwrap_or_default(), theme),
+                );
+                add(
+                    "number",
+                    format!("{:?}", d.num_fmt.as_ref().map(|n| &n.code)),
+                );
+                add("rest", format!("{:?} {:?}", d.alignment, d.protection));
+            }
+        }
+        for v in &ws.data_validations {
+            let name = format!("{} {}", ws.name, cells(&v.sqref));
+            let v = bo_model::sheet::DataValidation {
+                sqref: Vec::new(),
+                attrs: Vec::new(),
+                ..v.clone()
+            };
+            for line in format!("{v:#?}").lines() {
+                out.push(format!("{name} | typing: {}", line.trim()));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_binary_formats_give_the_rules_of_the_xlsx() {
+    let expected = rules(opened("parts.xlsx").workbook().unwrap());
+    assert!(expected.len() > 300);
+    let mut all = String::new();
+    for ext in ["xls", "xlsb"] {
+        let mut e = opened(&format!("parts.{ext}"));
+        let got = rules(e.workbook().unwrap());
+        let diff = differences(&expected, &got);
+        if !diff.is_empty() {
+            let _ = writeln!(all, "== parts.{ext}\n{diff}");
+        }
+        let saved = e.save("xlsx", 0).unwrap();
+        let after = rules(&bo_xlsx::read_xlsx(&saved).unwrap());
+        assert_eq!(differences(&got, &after), "", "{ext}");
+        if let Ok(dir) = std::env::var("BO_WRITE_SAMPLES") {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(format!("{dir}/parts-{ext}.xlsx"), saved).unwrap();
+        }
+    }
+    assert!(all.is_empty(), "{all}");
+}
+
 /// Lines only one of the two has.
 fn differences(a: &[String], b: &[String]) -> String {
     let mut out = String::new();
@@ -336,15 +435,7 @@ fn the_look_is_still_there_after_saving() {
 #[test]
 fn what_is_not_read_is_told() {
     const NOTHING: [&str; 0] = [];
-    let all = [
-        "conditionalFormats",
-        "validation",
-        "filters",
-        "protection",
-        "pictures",
-        "charts",
-        "shapes",
-    ];
+    let all = ["filters", "protection", "pictures", "charts", "shapes"];
     for ext in ["xls", "xlsb"] {
         let mut e = opened(&format!("parts.{ext}"));
         assert_eq!(e.info().unwrap().lost, all, "{ext}");

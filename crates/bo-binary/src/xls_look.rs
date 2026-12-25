@@ -9,14 +9,16 @@ use crate::look::{
     corner, edge, first_fills, font_scheme, from_palette, gradient_fill, intern, pane,
     pattern_fill, protection, rgb, select, tint, twips, underline, vertical_position, Align,
 };
+use crate::rules::XlsRules;
 use crate::sheet::{builtin_format, Lost};
 use crate::xls::{
     records, short_xl_unicode_string, xl_unicode_string, Rec, BOF, CONTINUE, EOF, FONT, OBJ, XF,
 };
+use crate::xls_formula::FormulaCtx;
 use crate::Result;
 use bo_model::sheet::{
-    Border, CellRange, CellRef, CellStyle, CellXf, ColInfo, Font, Hyperlink, NumFmt, PageMargins,
-    PageSetup, PaneState, RowInfo, SheetColor, SheetView, Stylesheet, Worksheet,
+    Border, CellRange, CellRef, CellStyle, CellXf, ColInfo, Dxf, Font, Hyperlink, NumFmt,
+    PageMargins, PageSetup, PaneState, RowInfo, SheetColor, SheetView, Stylesheet, Worksheet,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -57,11 +59,14 @@ const WINDOW2: u16 = 0x023E;
 const SHEET_EXT: u16 = 0x0862;
 const HEADER_FOOTER: u16 = 0x089C;
 const PLV: u16 = 0x088B;
-// Records of parts that are not read yet.
+// Records of rules, and of parts that are not read yet.
 const AUTO_FILTER_INFO: u16 = 0x009D;
 const SX_VIEW: u16 = 0x00B0;
 const COND_FMT: u16 = 0x01B0;
 const COND_FMT12: u16 = 0x0879;
+const CF: u16 = 0x01B1;
+const CF12: u16 = 0x087A;
+const CF_EX: u16 = 0x087B;
 const DV: u16 = 0x01BE;
 const PROTECT: u16 = 0x0012;
 const FEATURE11: u16 = 0x0872;
@@ -231,12 +236,11 @@ fn ext_gradient(d: &[u8]) -> Option<bo_model::sheet::Fill> {
     Some(gradient_fill(kind, v(0)?, sides, stops))
 }
 
-/// §2.4.355 XFExt: the format it belongs to and its properties.
-fn read_ext(d: &[u8]) -> Option<(u16, Vec<Ext>)> {
-    let ixfe = u16_at(d, 14).ok()?;
-    let count = u16_at(d, 18).ok()?;
+/// The ExtProps of a record: their count, then kind, size and value of each.
+fn ext_props(d: &[u8], off: usize) -> Vec<Ext> {
+    let count = u16_at(d, off).unwrap_or(0);
     let mut out = Vec::new();
-    let mut at = 20;
+    let mut at = off + 2;
     for _ in 0..count.min(64) {
         let (Ok(kind), Ok(cb)) = (u16_at(d, at), u16_at(d, at + 2)) else {
             break;
@@ -256,7 +260,23 @@ fn read_ext(d: &[u8]) -> Option<(u16, Vec<Ext>)> {
         });
         at += 4 + len;
     }
-    Some((ixfe, out))
+    out
+}
+
+/// The colours among the ExtProps at `off`.
+pub(crate) fn ext_colors(d: &[u8], off: usize) -> Vec<(u16, SheetColor)> {
+    let props = ext_props(d, off).into_iter();
+    props
+        .filter_map(|p| match p {
+            Ext::Color(kind, c) => Some((kind, c)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// §2.4.355 XFExt: the format it belongs to and its properties.
+fn read_ext(d: &[u8]) -> Option<(u16, Vec<Ext>)> {
+    Some((u16_at(d, 14).ok()?, ext_props(d, 18)))
 }
 
 /// Names of the built-in styles of §2.4.269 Style that have no StyleExt.
@@ -545,7 +565,7 @@ fn theme_part(package: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The cells of a Ref8U: first and last row, first and last column.
-fn ref8(d: &[u8], off: usize) -> Result<CellRange> {
+pub(crate) fn ref8(d: &[u8], off: usize) -> Result<CellRange> {
     let (r1, r2) = (u16_at(d, off)?, u16_at(d, off + 2)?);
     let (c1, c2) = (u16_at(d, off + 4)?, u16_at(d, off + 6)?);
     let col = |c: u16| u32::from(c).min(COLS - 1);
@@ -557,24 +577,59 @@ fn ref8(d: &[u8], off: usize) -> Result<CellRange> {
 
 /// Reads the frame of the sheet whose substream begins at `pos`: all but cells and notes.
 /// A damaged record is passed over.
-pub(crate) fn read_frame(stream: &[u8], pos: usize, look: &Look) -> (Worksheet, BTreeSet<Lost>) {
+pub(crate) fn read_frame(
+    stream: &[u8],
+    pos: usize,
+    look: &Look,
+    ctx: &FormulaCtx,
+    dxfs: &mut Vec<Dxf>,
+) -> (Worksheet, BTreeSet<Lost>) {
     let mut ws = Worksheet::default();
     let mut lost = BTreeSet::new();
     let mut view = SheetView::default();
     let mut frame = Frame::default();
+    let mut rules = XlsRules::new(ctx, dxfs, &look.palette);
     let mut depth = 0usize;
     for rec in records(stream, pos) {
-        match rec.typ {
-            BOF => depth += 1,
+        let d = rec.data;
+        // A rule that cannot be read is told, not passed over.
+        let rule = match rec.typ {
+            BOF => {
+                depth += 1;
+                continue;
+            }
             EOF if depth <= 1 => break,
-            EOF => depth -= 1,
-            _ if depth != 1 => {}
+            EOF => {
+                depth -= 1;
+                continue;
+            }
+            _ if depth != 1 => continue,
+            COND_FMT => rules.begin(d, 0),
+            COND_FMT12 => rules.begin(d, 12),
+            CF => rules.cf(d),
+            CF12 => rules.cf12(d),
+            CF_EX => rules.cf_ex(d),
+            DV => {
+                if rules.validation(d).is_err() {
+                    lost.insert(Lost::Validation);
+                }
+                continue;
+            }
             _ => {
                 let _ = frame.record(rec, look, &mut ws, &mut view, &mut lost);
+                continue;
             }
+        };
+        if rule.is_err() {
+            lost.insert(Lost::ConditionalFormats);
         }
     }
-    if frame.combo && !lost.contains(&Lost::Filters) && !lost.contains(&Lost::Validation) {
+    let incomplete;
+    (ws.conditional_formats, ws.data_validations, incomplete) = rules.finish();
+    if incomplete {
+        lost.insert(Lost::ConditionalFormats);
+    }
+    if frame.combo && !lost.contains(&Lost::Filters) && !frame.list(&ws) {
         lost.insert(Lost::Controls);
     }
     frame.finish(&mut ws, view);
@@ -594,6 +649,12 @@ struct Frame {
 }
 
 impl Frame {
+    /// The arrow button can be that of a list of values.
+    fn list(&self, ws: &Worksheet) -> bool {
+        let mut rules = ws.data_validations.iter();
+        rules.any(|v| v.kind.as_deref() == Some("list"))
+    }
+
     fn record(
         &mut self,
         rec: Rec<'_>,
@@ -798,12 +859,6 @@ impl Frame {
                 } else {
                     p.col_breaks = breaks;
                 }
-            }
-            COND_FMT | COND_FMT12 => {
-                lost.insert(Lost::ConditionalFormats);
-            }
-            DV => {
-                lost.insert(Lost::Validation);
             }
             SX_VIEW => {
                 lost.insert(Lost::PivotTables);

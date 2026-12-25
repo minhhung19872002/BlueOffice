@@ -199,7 +199,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
         let part = (target.as_deref()).filter(|t| !is_chart && seen.insert((*t).to_owned()));
         if let Some(part) = part.and_then(|t| pkg.part(t)) {
             let sheet_rels = pkg.relationships(&part.name).unwrap_or_default();
-            let (frame, lost) = read_frame(&part.data, &sheet_rels, &look);
+            let (frame, lost) = read_frame(&part.data, &sheet_rels, &look, &ctx);
             ws.frame = frame;
             wb.lost.extend(lost);
             wb.lost.extend(lost_parts(pkg, &part.name, &sheet_rels));

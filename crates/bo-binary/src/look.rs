@@ -2,8 +2,8 @@
 //! patterns, lines, alignments and colours, as the words of the BlueSheet model.
 
 use bo_model::sheet::{
-    BorderEdge, CellAlignment, CellProtection, Fill, GradientFill, Pane, PaneState, PatternFill,
-    SheetColor, SheetView, TextRun,
+    BorderEdge, CellAlignment, CellProtection, Dxf, Fill, GradientFill, Pane, PaneState,
+    PatternFill, SheetColor, SheetView, TextRun,
 };
 
 /// Rows and columns of a sheet.
@@ -85,6 +85,11 @@ pub(crate) fn first_fills() -> Vec<Fill> {
             })
         })
         .to_vec()
+}
+
+/// Name of a pattern.
+pub(crate) fn pattern_name(fls: u32) -> Option<String> {
+    PATTERNS.get(fls as usize).map(|p| (*p).to_owned())
 }
 
 pub(crate) fn pattern_fill(fls: u32, fg: Option<SheetColor>, bg: Option<SheetColor>) -> Fill {
@@ -261,6 +266,27 @@ pub(crate) fn from_palette(c: SheetColor, palette: &[SheetColor]) -> SheetColor 
             ..own.clone()
         },
         None => c,
+    }
+}
+
+/// [`from_palette`] for every colour of a format of rules.
+pub(crate) fn palette_in_dxf(dxf: &mut Dxf, palette: &[SheetColor]) {
+    if palette.is_empty() {
+        return;
+    }
+    let mut colors: Vec<&mut SheetColor> = Vec::new();
+    colors.extend(dxf.font.as_mut().and_then(|f| f.color.as_mut()));
+    match &mut dxf.fill {
+        Some(Fill::Pattern(p)) => colors.extend(p.fg.as_mut().into_iter().chain(p.bg.as_mut())),
+        Some(Fill::Gradient(g)) => colors.extend(g.stops.iter_mut().map(|s| &mut s.1)),
+        None => {}
+    }
+    if let Some(b) = &mut dxf.border {
+        let sides = [&mut b.left, &mut b.right, &mut b.top, &mut b.bottom];
+        colors.extend(sides.into_iter().filter_map(|e| e.color.as_mut()));
+    }
+    for c in colors {
+        *c = from_palette(std::mem::take(c), palette);
     }
 }
 

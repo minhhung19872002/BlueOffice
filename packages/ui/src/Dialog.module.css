@@ -25,6 +25,13 @@
   font-size: 13px;
 }
 
+/* Beside a page that goes on working: below its commands. */
+.modeless {
+  top: 200px;
+  max-height: calc(100vh - 216px);
+  transform: translateX(-50%);
+}
+
 .titleBar {
   display: flex;
   align-items: flex-start;

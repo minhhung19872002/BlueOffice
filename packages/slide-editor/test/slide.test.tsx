@@ -1693,15 +1693,15 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.click(screen.getByTestId('chart-add-row'));
     fireEvent.click(screen.getByTestId('chart-data-ok'));
     await waitFor(() =>
-      expect(cmds()).toContainEqual(
-        expect.objectContaining({ cmd: 'setChart', title: 'Doanh thu' }),
-      ),
+      expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setChart', id: 7 })),
     );
     const ins = cmds().find((c) => c.cmd === 'setChart') as Extract<
       SlideCommand,
       { cmd: 'setChart' }
     >;
-    // The grid shows the chart of the engine (here the fake one), with the new row.
+    // The grid shows the chart of the engine (here the fake one, which has that title already:
+    // only what changed is sent), with the new row.
+    expect(ins.title).toBeUndefined();
     expect(ins.data?.categories).toEqual(['Q1', 'Q2', '3']);
     expect(ins.data?.series[0]!.values[0]).toBe(7.5);
     expect(ins.data?.series[0]!.values[2]).toBeNull();
@@ -1710,11 +1710,18 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.click(await screen.findByText('Sửa dữ liệu'));
     await screen.findByTestId('chart-data-dialog');
     expect((screen.getByTestId('chart-title') as HTMLInputElement).value).toBe('Doanh thu');
+    // Switch Row/Column and Refresh Data work on the open data window only.
+    const cells = () =>
+      ['chart.switchRowColumn', 'chart.refreshData'].map((id) =>
+        document.querySelector(`button[data-command="${id}"]`)?.getAttribute('aria-disabled'),
+      );
+    await waitFor(() => expect(cells()).toEqual(['false', 'false']));
     fireEvent.change(screen.getByTestId('chart-legend'), { target: { value: 'none' } });
     fireEvent.click(screen.getByTestId('chart-data-ok'));
     await waitFor(() =>
       expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setChart', legend: 'none' })),
     );
+    await waitFor(() => expect(cells()).toEqual(['true', 'true']));
   });
 
   it('offers chartex and volume stock charts in the chart dialog', async () => {
@@ -1725,7 +1732,7 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.click(await screen.findByText('Biểu đồ'));
     await screen.findByTestId('chart-dialog');
     fireEvent.click(screen.getByRole('radio', { name: 'Chứng khoán' }));
-    screen.getByRole('radio', { name: 'Chứng khoán: khối lượng–mở–cao–thấp–đóng' });
+    screen.getByRole('radio', { name: 'Khối lượng–mở cửa–cao–thấp–đóng cửa' });
     // A category starts with its first kind.
     expect(screen.getByTestId('chart-kind').dataset.value).toBe('stock');
     expect(screen.getByTestId('chart-group-funnel')).toBeTruthy();

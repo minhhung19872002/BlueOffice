@@ -77,6 +77,57 @@
   overflow: auto;
 }
 
+.hint {
+  margin: 0 0 8px;
+}
+
+.more summary {
+  min-height: 24px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
+/* The series of a combination, each with its type and axis. */
+.comboWrap {
+  flex: none;
+  max-height: 150px;
+  margin-top: 8px;
+  overflow: auto;
+}
+
+.combo {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.combo caption {
+  padding-bottom: 4px;
+  text-align: start;
+}
+
+.combo th,
+.combo td {
+  padding: 2px 8px;
+  border: 1px solid var(--bo-border);
+  font-weight: 400;
+  text-align: start;
+}
+
+.combo thead th {
+  background: var(--bo-surface-2);
+}
+
+.combo select {
+  width: 100%;
+  min-height: 24px;
+}
+
+.combo input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+
 .kindName {
   margin: 10px 0 8px;
   font-size: 15px;

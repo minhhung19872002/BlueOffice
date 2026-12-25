@@ -1637,6 +1637,8 @@ export type DocChartCommand =
   | {
       cmd: 'insertChart';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       legend?: SlideLegend;
@@ -1652,6 +1654,8 @@ export type DocChartCommand =
   | ({
       cmd: 'setChart';
       kind?: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       /** Empty = no title. */
       title?: string;
       /** `none` = no legend. */
@@ -1666,6 +1670,8 @@ export type DocChartCommand =
   | {
       cmd: 'chartPreview';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       template?: import('./chartDesign').ChartTemplate;
@@ -1679,6 +1685,8 @@ export type DocChartCommand =
 /** The chart at the selection of a document (mirrors `bo_engine::doc_chart::DocChart`). */
 export interface DocChartInfo {
   kind: SlideChartKind | 'other';
+  /** Types and axes of the series of a combination. */
+  combo?: SlideComboSeries[] | null;
   title: string | null;
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
@@ -2703,6 +2711,8 @@ export type SlideCommand =
   | {
       cmd: 'insertChart';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       legend?: SlideLegend;
@@ -2715,6 +2725,8 @@ export type SlideCommand =
   | {
       cmd: 'chartPreview';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       template?: import('./chartDesign').ChartTemplate;
@@ -2779,6 +2791,8 @@ export type SlideCommand =
       cmd: 'setChart';
       id?: number;
       kind?: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       /** Empty = no title. */
       title?: string;
       /** `none` = no legend. */
@@ -3275,7 +3289,32 @@ export type SlideChartKind =
   | 'histogram'
   | 'pareto'
   | 'boxWhisker'
-  | 'funnel';
+  | 'funnel'
+  | 'surfaceWireframe3D'
+  | 'lineMarker'
+  | 'stackedLineMarker'
+  | 'percentLineMarker'
+  | 'scatter'
+  | 'scatterSmoothMarker'
+  | 'scatterSmooth'
+  | 'scatterLinesMarker'
+  | 'scatterLines'
+  | 'bubble'
+  | 'combo'
+  | 'comboSecondary'
+  | 'comboAreaColumn'
+  | 'comboCustom';
+
+/** The types a series of a combination can have. */
+export type SlideComboKind =
+  'column' | 'stackedColumn' | 'line' | 'lineMarker' | 'area' | 'stackedArea';
+
+/** Type and axis of one series of a combination (mirrors `chart_kinds::ComboSeries`). */
+export interface SlideComboSeries {
+  kind: SlideComboKind;
+  /** On the secondary value axis. */
+  secondary: boolean;
+}
 export type SlideLegend = 'none' | 'r' | 'l' | 't' | 'b' | 'tr';
 
 /** Data grid of a chart: categories down, series across. */
@@ -3359,6 +3398,10 @@ export interface SlideSmartArtInfo {
 export interface SlideChartInfo {
   id: number;
   kind: SlideChartKind | 'other';
+  /** Types and axes of the series of a combination. */
+  combo?: SlideComboSeries[] | null;
+  /** Its chart style; none when it was changed by hand. */
+  style?: string | null;
   title: string | null;
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;

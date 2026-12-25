@@ -144,3 +144,37 @@ fn formula_field_in_a_cell() {
     // 1200 + 3400 = 4600, shown with a thousands separator.
     assert_eq!(cell(t, 2, 0), "4,600");
 }
+
+/// Cells merged downwards leave empty paragraphs behind: the ones after the table keep their
+/// own lines (the caret at the end of the document had none, and clicks went one too far up).
+#[test]
+fn paragraphs_after_merged_cells_keep_their_caret() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("a.docx").unwrap();
+    cmd(&mut e, r#"{"cmd":"insertTable","rows":3,"cols":2}"#);
+    cmd(
+        &mut e,
+        r#"{"cmd":"setSelection","selection":{"anchor":{"p":0,"o":0},"focus":{"p":4,"o":0}}}"#,
+    );
+    cmd(&mut e, r#"{"cmd":"tableEdit","edit":{"kind":"mergeCells"}}"#);
+    cmd(&mut e, r#"{"cmd":"move","motion":"docEnd","extend":false}"#);
+    let r = cmd(&mut e, r#"{"cmd":"insertText","text":"one\ntwo\nthree"}"#);
+    let last = r["selection"]["focus"]["p"].as_u64().unwrap();
+    assert!(r["caret"].is_object(), "no caret at the end: {r}");
+    // Each paragraph lies below the one before it, and a click in it stays in it.
+    let mut above = 0.0;
+    for p in last - 2..=last {
+        let at = format!(
+            r#"{{"cmd":"setSelection","selection":{{"anchor":{{"p":{p},"o":1}},"focus":{{"p":{p},"o":1}}}}}}"#
+        );
+        let c = cmd(&mut e, &at)["caret"].clone();
+        let (x, y) = (c["x"].as_f64().unwrap(), c["y"].as_f64().unwrap());
+        assert!(y > above, "paragraph {p}");
+        above = y;
+        let click = format!(
+            r#"{{"cmd":"click","page":0,"x":{x},"y":{},"count":1}}"#,
+            y + 5.0
+        );
+        assert_eq!(cmd(&mut e, &click)["selection"]["focus"]["p"], p);
+    }
+}

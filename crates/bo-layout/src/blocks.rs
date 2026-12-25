@@ -2109,6 +2109,12 @@ pub(crate) fn layout_table(
                 ctx.background = Some(fill);
             }
             let stack = if continued {
+                // Merged into the cell above: nothing to lay out, but its paragraphs keep
+                // their numbers, or every later one would take its neighbour's.
+                ctx.next_id += cell_blocks
+                    .iter()
+                    .map(crate::hidden15::para_count)
+                    .sum::<u32>();
                 Stack::default()
             } else if rot != 0 {
                 vlen = match row.props.height {

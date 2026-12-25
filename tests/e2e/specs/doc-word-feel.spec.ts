@@ -344,3 +344,23 @@ test('Insert › Table opens the size grid with the table commands', async ({ pa
   await page.keyboard.insertText('B');
   await expect(page.getByTestId('status-words')).toHaveText('2 words');
 });
+
+test('Ctrl+End scrolls to the end of a document with merged table cells', async ({ page }) => {
+  await newDocument(page);
+  await tab(page, 'Insert').click();
+  await page.getByTestId('insert.table-menu').click();
+  await page.getByTestId('table-grid').locator('[data-cell="2x3"]').click();
+  await expect(tab(page, 'Table Design')).toBeVisible();
+  await page.keyboard.press('Shift+ArrowDown');
+  await tab(page, 'Table Layout').click();
+  await page.locator('[data-command="table.mergeCells"]').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(Array.from({ length: 90 }, (_, i) => `Line ${i}`).join('\n'));
+  await page.keyboard.press('Control+Home');
+  await expect(page.getByTestId('status-page')).toHaveText(/^Page 1 of [2-9]/);
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(' END');
+  const caret = page.getByTestId('caret');
+  await expect(caret).toBeInViewport();
+  await expect(page.getByTestId('status-page')).toHaveText(/^Page ([2-9]) of \1$/);
+});

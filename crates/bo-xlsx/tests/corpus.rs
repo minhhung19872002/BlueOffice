@@ -517,8 +517,13 @@ Ghi chú số {k}</t></r></text></comment>"#,
     let comments = format!(
         r#"{DECL}<comments xmlns="{NS_MAIN}"><authors><author>Kế toán</author><author>Kiểm soát</author></authors><commentList>{list}</commentList></comments>"#
     );
+    // Every comment has its shape: a file with one missing is damaged for the desktop spreadsheet.
+    let mut shapes = String::new();
+    for r in 0..i {
+        write!(shapes, r##"<v:shape id="_x0000_s{}" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>{r}</x:Row><x:Column>1</x:Column></x:ClientData></v:shape>"##, 1025 + r).unwrap();
+    }
     let vml = format!(
-        r##"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shape id="_x0000_s1025" type="#_x0000_t202"><x:ClientData ObjectType="Note"><x:Row>{i}</x:Row><x:Column>1</x:Column></x:ClientData></v:shape></xml>"##
+        r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">{shapes}</xml>"#
     );
     let body = format!(
         r#"<sheetData>{}</sheetData><legacyDrawing r:id="rId2"/>"#,
@@ -712,7 +717,12 @@ fn tables(i: usize) -> Book {
     if i == 3 {
         let body = format!(
             r#"<sheetData>{}</sheetData><tableParts count="1"><tablePart r:id="rId1"/></tableParts>"#,
-            rows(4, 2, 0.0)
+            // The header cells hold the names of the columns, as text.
+            rows(4, 2, 0.0).replacen(
+                r#"<c r="A1"><v>10</v></c><c r="B1"><v>11</v></c>"#,
+                r#"<c r="A1" t="inlineStr"><is><t>Cột1</t></is></c><c r="B1" t="inlineStr"><is><t>Cột2</t></is></c>"#,
+                1
+            )
         );
         let mut s2 = sheet("Bảng 2", &body);
         s2.rels = vec![(
@@ -750,7 +760,7 @@ fn chart_xml(kind: usize) -> String {
             ser(1, 'C')
         ),
         2 => format!(
-            r#"<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/>{}<c:overlap val="100"/><c:axId val="1"/><c:axId val="2"/></c:barChart><c:lineChart><c:grouping val="standard"/>{}<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>"#,
+            r#"<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/>{}<c:overlap val="100"/><c:axId val="1"/><c:axId val="2"/></c:barChart><c:lineChart><c:grouping val="standard"/>{}<c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="1"/></c:valAx>"#,
             ser(0, 'B'),
             ser(1, 'C')
         ),
@@ -1337,7 +1347,7 @@ fn extensions(i: usize) -> Book {
         }
     };
     let body = format!(
-        r#"<sheetPr codeName="Sheet{i}"/><dimension ref="A1:C5"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/><sheetData><row r="1" spans="1:3" x14ac:dyDescent="0.25"><c r="A1"><v>1</v></c></row>{}</sheetData><sheetProtection algorithmName="SHA-512" hashValue="QUJD{i}w==" saltValue="eHl6" spinCount="100000" sheet="1" objects="1" scenarios="1"/>{filter}<mc:AlternateContent><mc:Choice Requires="x14"><controls><mc:AlternateContent><mc:Choice Requires="x14"><control shapeId="1025" r:id="rId9" name="Nút {i}"/></mc:Choice></mc:AlternateContent></controls></mc:Choice></mc:AlternateContent><ignoredErrors><ignoredError sqref="A1:C5" numberStoredAsText="1"/></ignoredErrors><extLst><ext uri="{{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:dataValidation type="list" allowBlank="1"><x14:formula1><xm:f>Ẩn!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>B1:B5</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>"#,
+        r#"<sheetPr codeName="Sheet{i}"/><dimension ref="A1:C5"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15" x14ac:dyDescent="0.25"/><sheetData><row r="1" spans="1:3" x14ac:dyDescent="0.25"><c r="A1"><v>1</v></c></row>{}</sheetData><sheetProtection algorithmName="SHA-512" hashValue="QUJD{i}w==" saltValue="eHl6" spinCount="100000" sheet="1" objects="1" scenarios="1"/>{filter}<ignoredErrors><ignoredError sqref="A1:C5" numberStoredAsText="1"/></ignoredErrors><mc:AlternateContent><mc:Choice Requires="x14"><controls><mc:AlternateContent><mc:Choice Requires="x14"><control shapeId="1025" r:id="rId9" name="Nút {i}"/></mc:Choice></mc:AlternateContent></controls></mc:Choice></mc:AlternateContent><extLst><ext uri="{{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dataValidations count="1" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:dataValidation type="list" allowBlank="1"><x14:formula1><xm:f>Ẩn!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>B1:B5</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>"#,
         rows(5, 3, 0.0).replacen(r#"<row r="1"><c r="A1"><v>10</v></c><c r="B1"><v>11</v></c><c r="C1"><v>12</v></c></row>"#, "", 1)
     );
     let xml = format!(
@@ -2908,7 +2918,7 @@ fn writer_pivots(i: usize) -> m::Workbook {
                 1,
                 m::CellRef::new(2, 1),
                 PivotSpec {
-                    rows: vec![1, 0],
+                    rows: vec![1],
                     values: vec![
                         value(3, m::PivotFunction::Sum, "Tổng Doanh thu"),
                         value(4, m::PivotFunction::Average, "TB Số lượng"),
@@ -3834,10 +3844,7 @@ fn writer_pivot_slicers(i: usize) -> m::Workbook {
     wb
 }
 
-/// A custom slicer style and a custom timeline style in the styles part as [MS-XLSX] lays them
-/// out: a §18.8.40 `tableStyle` per style (`wholeTable` / `headerRow` formats in §18.8.15 `dxfs`)
-/// and the `x14:slicerStyles` / `x15:timelineStyles` extensions whose element formats are in the
-/// `x14:dxfs` extension. Returns (slicer style, timeline style) names.
+/// Adds a custom slicer style and a custom timeline style. Returns their names.
 fn add_frame_styles(wb: &mut m::Workbook) -> (&'static str, &'static str) {
     let dxf = |font: Option<(&str, bool)>, fill: Option<&str>, border: Option<&str>| m::Dxf {
         font: font.map(|(rgb, bold)| m::Font {
@@ -3867,58 +3874,26 @@ fn add_frame_styles(wb: &mut m::Workbook) -> (&'static str, &'static str) {
         }),
         ..m::Dxf::default()
     };
-    let base = wb.styles.dxfs.len();
-    // Slicer: whole frame (border), header (dark blue bold); timeline: whole, header.
-    wb.styles.dxfs.extend([
-        dxf(None, Some("F2F7FC"), Some("1F4E79")),
-        dxf(Some(("1F4E79", true)), None, None),
-        dxf(None, Some("FFF8E5"), Some("BF8F00")),
-        dxf(Some(("7F6000", true)), None, None),
-    ]);
     let (s, t) = ("Kiểu bộ lọc Bluestar", "Kiểu dòng thời gian Bluestar");
-    wb.styles.unknown.push(m::RawXml {
-        after: "tableStyles".into(),
-        xml: format!(
-            concat!(
-                r#"<tableStyles count="2" defaultTableStyle="TableStyleMedium2" defaultPivotStyle="PivotStyleLight16">"#,
-                r#"<tableStyle name="{s}" pivot="0" table="0" count="2"><tableStyleElement type="wholeTable" dxfId="{a}"/><tableStyleElement type="headerRow" dxfId="{b}"/></tableStyle>"#,
-                r#"<tableStyle name="{t}" pivot="0" table="0" count="2"><tableStyleElement type="wholeTable" dxfId="{c}"/><tableStyleElement type="headerRow" dxfId="{d}"/></tableStyle>"#,
-                r#"</tableStyles>"#
-            ),
-            s = s,
-            t = t,
-            a = base,
-            b = base + 1,
-            c = base + 2,
-            d = base + 3
-        ),
-    });
-    // x14:dxfs: 0 selected slicer item, 1 unselected slicer item, 2 selected time block.
-    wb.styles.unknown.push(m::RawXml {
-        after: "extLst".into(),
-        xml: format!(
-            concat!(
-                r#"<extLst>"#,
-                r#"<ext uri="{{EB79DEF2-80B8-43e5-95BD-54CBDDF9020C}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
-                r#"<x14:slicerStyles defaultSlicerStyle="SlicerStyleLight1"><x14:slicerStyle name="{s}"><x14:slicerStyleElements>"#,
-                r#"<x14:slicerStyleElement type="unselectedItemWithData" dxfId="1"/><x14:slicerStyleElement type="selectedItemWithData" dxfId="0"/>"#,
-                r#"</x14:slicerStyleElements></x14:slicerStyle></x14:slicerStyles></ext>"#,
-                r#"<ext uri="{{9260A510-F301-46a8-8635-F512D64BE5F5}}" xmlns:x15="http://schemas.microsoft.com/office/spreadsheetml/2010/11/main">"#,
-                r#"<x15:timelineStyles defaultTimelineStyle="TimeSlicerStyleLight1"><x15:timelineStyle name="{t}"><x15:timelineStyleElements>"#,
-                r#"<x15:timelineStyleElement type="selectedTimeBlock" dxfId="2"/>"#,
-                r#"</x15:timelineStyleElements></x15:timelineStyle></x15:timelineStyles></ext>"#,
-                r#"<ext uri="{{46F421CA-312F-682f-3DD2-61675219B42D}}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main">"#,
-                r#"<x14:dxfs count="3">"#,
-                r#"<dxf><font><b/><color rgb="FFFFFFFF"/></font><fill><patternFill><bgColor rgb="FF2E75B6"/></patternFill></fill></dxf>"#,
-                r#"<dxf><font><color rgb="FF595959"/></font><fill><patternFill><bgColor rgb="FFDDEBF7"/></patternFill></fill></dxf>"#,
-                r#"<dxf><fill><patternFill><bgColor rgb="FFC55A11"/></patternFill></fill></dxf>"#,
-                r#"</x14:dxfs></ext></extLst>"#
-            ),
-            s = s,
-            t = t
-        ),
-    });
-    wb.styles.frame_styles = bo_xlsx::frame_styles(&wb.styles);
+    let slicer = m::FrameStyleParts {
+        name: s.into(),
+        timeline: false,
+        whole: Some(dxf(None, Some("F2F7FC"), Some("1F4E79"))),
+        header: Some(dxf(Some(("1F4E79", true)), None, None)),
+        selected: Some(dxf(Some(("FFFFFF", true)), Some("2E75B6"), None)),
+        unselected: Some(dxf(Some(("595959", false)), Some("DDEBF7"), None)),
+    };
+    let timeline = m::FrameStyleParts {
+        name: t.into(),
+        timeline: true,
+        whole: Some(dxf(None, Some("FFF8E5"), Some("BF8F00"))),
+        header: Some(dxf(Some(("7F6000", true)), None, None)),
+        selected: Some(dxf(None, Some("C55A11"), None)),
+        unselected: None,
+    };
+    for style in [&slicer, &timeline] {
+        bo_xlsx::add_frame_style(&mut wb.styles, style).unwrap();
+    }
     (s, t)
 }
 
@@ -4431,7 +4406,7 @@ fn corpus_pivots_are_summarized() {
                 assert_eq!(pt.filters[0].selected, vec![m::CellValue::Number(2024.0)]);
             }
             _ => {
-                assert_eq!(pt.rows, vec![1, 0]);
+                assert_eq!(pt.rows, vec![1]);
                 assert_eq!(pt.values.len(), 4);
                 assert_eq!(pt.values[1].function, m::PivotFunction::Average);
                 assert_eq!(pt.filters[0].selected.len(), 2);

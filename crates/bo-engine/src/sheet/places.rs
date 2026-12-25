@@ -203,11 +203,10 @@ mod tests {
     use super::*;
 
     fn book() -> Workbook {
-        let mut wb = Workbook {
+        Workbook {
             sheets: ["A", "B", "C"].map(Worksheet::new).to_vec(),
             ..Workbook::default()
-        };
-        wb
+        }
     }
 
     #[test]

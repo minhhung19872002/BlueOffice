@@ -81,7 +81,7 @@ impl Default for NoteStyle {
         // The reference starts with the speech-bubble icon in yellow at 100 %.
         Self {
             icon: 0,
-            colour: NOTE_COLOURS[0],
+            colour: [255, 255, 0],
             opacity: 100,
         }
     }

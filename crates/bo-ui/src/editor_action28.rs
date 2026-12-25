@@ -199,8 +199,11 @@ enum Line29 {
 pub(crate) const FILE29: &str = "file29";
 
 /// Actions as text: a line per action (`A`) followed by one per step.
+/// Line of a stored list that has had all built-in actions offered.
+const MADE30: &str = "V\t30";
+
 fn to_text(list: &[Action28]) -> String {
-    let mut s = String::from("# BlueEditor actions (round 28)\n");
+    let mut s = format!("# BlueEditor actions (round 28)\n{MADE30}\n");
     for a in list {
         s.push_str(&format!("A\t{}\n", esc(&a.name)));
         if a.adds > 0 {
@@ -289,13 +292,14 @@ impl EditorWindow {
         }
         self.act28.loaded = true;
         let kept = actions_file().and_then(|f| std::fs::read_to_string(f).ok());
+        let make = |key: &str, cmds: &[&'static str]| Action28 {
+            name: self.t(key),
+            steps: cmds.iter().map(|c| step(c)).collect(),
+            ..Action28::default()
+        };
+        let scanned = || make("pdfRound29.aScanned", &["act29.scan", "file.save"]);
         self.act28.list = kept.map_or_else(
             || {
-                let make = |key: &str, cmds: &[&'static str]| Action28 {
-                    name: self.t(key),
-                    steps: cmds.iter().map(|c| step(c)).collect(),
-                    ..Action28::default()
-                };
                 vec![
                     make(
                         "pdfRound28.aDistribute",
@@ -319,14 +323,22 @@ impl EditorWindow {
                             "file.save",
                         ],
                     ),
-                    make("pdfRound29.aScanned", &["act29.scan", "file.save"]),
+                    scanned(),
                     make(
                         "pdfRound28.aArchive",
                         &["org8.add.headerFooter", "file.reduceSize"],
                     ),
                 ]
             },
-            |s| from_text(&s),
+            |s| {
+                let mut list = from_text(&s);
+                // A list stored before this action came: once, after the three before it.
+                let new = scanned();
+                if !s.lines().any(|l| l == MADE30) && !list.iter().any(|a| a.name == new.name) {
+                    list.insert(list.len().min(3), new);
+                }
+                list
+            },
         );
         self.names28();
     }
@@ -534,7 +546,14 @@ impl EditorWindow {
             Ctl::Box {
                 r: [556.0, 87.0, 355.0, 688.0],
             },
-            label(569.0, 107.0, t("pdfRound28.filesToProcess")),
+            Ctl::Strong {
+                x: 569.0,
+                y: 106.0,
+                text: t("pdfRound28.filesToProcess")
+                    .trim_end_matches(':')
+                    .to_owned(),
+                band: Some([557.0, 88.0, 353.0, 36.0]),
+            },
             Ctl::ListBox {
                 id: "files29",
                 r: [569.0, 128.0, 328.0, 25.0 * shown as f32 + 3.0],
@@ -550,7 +569,12 @@ impl EditorWindow {
                 label: String::new(),
                 on: on(!files.is_empty()),
             },
-            label(569.0, 217.0 + dy, t("pdfRound29.defaultOption")),
+            Ctl::Strong {
+                x: 569.0,
+                y: 217.0 + dy,
+                text: t("pdfRound29.defaultOption"),
+                band: None,
+            },
             combo(
                 "adds29",
                 [582.0, 239.0 + dy, 303.0, 37.0],
@@ -589,6 +613,7 @@ impl EditorWindow {
         ];
         if let Some((f, _)) = self.form8.last_mut() {
             f.ctls = c;
+            f.white = true;
             for (id, height, rows) in [
                 ("tools28", 24.0, tree),
                 ("lines29", 37.0, step_rows),
@@ -663,6 +688,7 @@ impl EditorWindow {
             }
             Dlg28::Optimize | Dlg28::Portfolio => self.files_fill28(),
             Dlg28::Index => self.index_refill28(),
+            Dlg28::Embedded => self.embed_fill30(),
             _ => {}
         }
     }

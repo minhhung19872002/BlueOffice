@@ -101,7 +101,9 @@ fn files_are_shown_sorted_previewed_and_drawn() {
     for t in ["Name", "Created", "Compressed Size", "Order", "11 Bytes"] {
         assert!(has(&rec, t), "{t}: {:?}", rec.texts);
     }
-    assert!(has(&rec, "Select a file to preview."));
+    // The first file is chosen and shown at once.
+    assert_eq!(view(&w).picked(), Some(Entry29::File(0)));
+    assert!(matches!(&w.folio29.preview, Preview29::Doc(d) if d.view.page_count() == 3));
     assert_eq!(view(&w).files[0].name, "a.pdf");
     // Descending by name: the text file first.
     let r = hit(&w, Hit29::Column(0));
@@ -260,4 +262,33 @@ fn a_menu_over_the_list_takes_its_clicks() {
     assert_eq!(view(&w).picked(), before);
     click(&mut w, row[0] + 60.0, row[1] + 5.0);
     assert_ne!(view(&w).picked(), before);
+}
+
+#[test]
+fn the_preview_has_the_column_of_the_window() {
+    let mut w = open();
+    frame(&mut w);
+    assert!(w.r.control_rect("nav.pages").is_none(), "moved");
+    let r = hit(&w, Hit29::Rail(1));
+    let pages = w.folio29.frame[2];
+    press(&mut w, [r[0] - 35.0, r[1], r[2], r[3]], 1);
+    let rec = frame(&mut w);
+    assert!(has(&rec, "Pages") && w.folio29.frame[2] < pages);
+    let r = hit(&w, Hit29::RailRow(1));
+    press(&mut w, r, 1);
+    frame(&mut w);
+    assert!(matches!(&w.folio29.preview, Preview29::Doc(d) if d.view.current_page() == 1));
+    // An empty panel says so; the edge closes it.
+    let r = hit(&w, Hit29::Rail(2));
+    press(&mut w, [r[0] - 35.0, r[1], r[2], r[3]], 1);
+    let rec = frame(&mut w);
+    assert!(has(&rec, "Comments") && has(&rec, "Nothing to show."));
+    let r = hit(&w, Hit29::RailEdge);
+    press(&mut w, [r[0] - 36.0, r[1], r[2], r[3]], 1);
+    frame(&mut w);
+    assert!(w.folio29.rail.open.is_none());
+    // The cover sheet is the document itself: the window has its column back.
+    w.run("folio29.cover", &Fixed);
+    frame(&mut w);
+    assert!(w.r.control_rect("nav.pages").is_some());
 }

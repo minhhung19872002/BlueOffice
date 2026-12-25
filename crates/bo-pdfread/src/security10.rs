@@ -21,7 +21,7 @@ impl PdfDocument {
     /// The encryption of the file as opened, `None` when it is not encrypted.
     pub fn security_info(&self) -> Option<SecurityInfo> {
         let doc = &self.doc;
-        let enc = doc.trailer.get(b"Encrypt").ok()?;
+        let enc = doc.trailer_ref().get(b"Encrypt").ok()?;
         let d = crate::resolve(doc, enc).as_dict().ok()?;
         let int = |k: &[u8]| d.get(k).ok().and_then(|o| o.as_i64().ok());
         let v = int(b"V").unwrap_or(0);
@@ -107,6 +107,59 @@ mod tests {
             info.permissions & (1 << 4) == 0,
             "copy {:b}",
             info.permissions
+        );
+    }
+
+    #[test]
+    fn forty_bit_files_open_on_demand_without_asking() {
+        // As Adobe writes them: `/V 1 /R 3 /Length 40`, a key length that does not belong to
+        // version 1 but does no harm; an owner password only.
+        let made = |user: &str| {
+            let mut d = lopdf::Document::load_mem(&pdf()).expect("loads");
+            let id = lopdf::Object::string_literal("0123456789abcdef");
+            d.trailer.set("ID", vec![id.clone(), id]);
+            let mut info = lopdf::Dictionary::new();
+            info.set("Title", lopdf::Object::string_literal("Secret title"));
+            let title = d.add_object(info);
+            d.trailer.set("Info", title);
+            let v = lopdf::EncryptionVersion::V2 {
+                document: &d,
+                owner_password: "o",
+                user_password: user,
+                key_length: 40,
+                permissions: lopdf::Permissions::all(),
+            };
+            let state = lopdf::EncryptionState::try_from(v).expect("key");
+            d.encrypt(&state).expect("encrypts");
+            let id = d
+                .trailer
+                .get(b"Encrypt")
+                .and_then(lopdf::Object::as_reference);
+            let e = d.get_object_mut(id.expect("indirect")).expect("dictionary");
+            e.as_dict_mut().expect("dictionary").set("V", 1);
+            let mut out = Vec::new();
+            d.save_to(&mut out).expect("writes");
+            out
+        };
+        let bytes = made("");
+        assert!(!PdfDocument::needs_password(&bytes));
+        let mut d = PdfDocument::open(bytes, standard_fonts()).expect("opens");
+        assert_eq!(d.title().as_deref(), Some("Secret title"));
+        assert!(d.is_encrypted() && !d.fully_loaded());
+        // Edited and saved it stays encrypted, and reads back.
+        d.set_info("Title", "Other").expect("edits");
+        let saved = d.save().expect("saves");
+        let e = PdfDocument::open(saved, standard_fonts()).expect("opens again");
+        assert!(e.is_encrypted());
+        assert_eq!(e.title().as_deref(), Some("Other"));
+        // With a user password it asks, at once, and takes either password.
+        let bytes = made("u");
+        assert!(PdfDocument::needs_password(&bytes));
+        let with = |p: &str| PdfDocument::open_with_password(bytes.clone(), standard_fonts(), p);
+        assert!(with("x").is_err());
+        assert_eq!(
+            with("u").expect("opens").title().as_deref(),
+            Some("Secret title")
         );
     }
 }

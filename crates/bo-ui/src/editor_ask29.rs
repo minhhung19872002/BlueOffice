@@ -14,6 +14,8 @@ pub(crate) enum Dlg29 {
     Names,
     /// Leave an action that is not complete?
     Leave,
+    /// Something to know.
+    Notice,
     /// Optimize Scanned PDF.
     Scan,
     /// Set Open Options.
@@ -128,7 +130,7 @@ impl EditorWindow {
             self.t("pdfEditor8.insertPagesTitle"),
             (799.0, 202.0),
             vec![
-                Ctl::Warn { x: 45.0, y: 83.0 },
+                Ctl::Question { x: 45.0, y: 83.0 },
                 label(80.0, 83.0, text),
                 button(
                     "ok",
@@ -172,6 +174,23 @@ impl EditorWindow {
             ],
         );
         self.form8.push((f, FormWhat::D29(what)));
+    }
+
+    /// Something to know, with OK.
+    pub(crate) fn show_notice30(&mut self, text: String) {
+        let width = (crate::editor_form8::text_w(&text, 14.4) + 110.0).max(420.0);
+        let ok = [width - 152.0, 137.0, 123.0, 33.0];
+        let mut f = Form::new(
+            self.t("pdfRound30.embedded"),
+            (width, 190.0),
+            vec![
+                Ctl::Info { x: 45.0, y: 83.0 },
+                label(80.0, 83.0, text),
+                button("ok", ok, self.t("pdfReader.ok"), On::Always),
+            ],
+        );
+        f.default = "ok";
+        self.form8.push((f, FormWhat::D29(Dlg29::Notice)));
     }
 
     /// Buttons of the round's dialogs; false when another dialog is on top.
@@ -230,7 +249,7 @@ impl EditorWindow {
             radio("range", 2, 44.0, 187.0, t("pdfEditor8.pagesColon")),
             edit("pages", [184.0, 172.0, 285.0, 33.0], On::If("range", 2)),
             Ctl::Info { x: 494.0, y: 191.0 },
-            group(t("pdfRound29.optimization"), [21.0, 235.0, 591.0, 170.0]),
+            group(t("pdfRound29.optimization"), [21.0, 235.0, 591.0, 217.0]),
             label(44.0, 278.0, t("pdfRound29.colorGray")),
             combo(
                 "color",
@@ -255,23 +274,32 @@ impl EditorWindow {
                 ],
                 On::Always,
             ),
+            label(44.0, 421.0, t("pdfRound30.deskew")),
+            combo(
+                "deskew",
+                [184.0, 402.0, 370.0, 33.0],
+                vec![t("pdfRound30.off"), t("pdfRound30.on")],
+                On::Always,
+            ),
             button(
                 "ok",
-                [267.0, 426.0, 123.0, 33.0],
+                [267.0, 472.0, 123.0, 33.0],
                 t("pdfReader.ok"),
                 On::Always,
             ),
             button(
                 "cancel",
-                [467.0, 426.0, 123.0, 33.0],
+                [467.0, 472.0, 123.0, 33.0],
                 t("pdfReader.cancel"),
                 On::Always,
             ),
         ];
-        let f = Form::new(t("pdfRound29.scanTitle"), (635.0, 485.0), c)
+        let mut f = Form::new(t("pdfRound29.scanTitle"), (635.0, 531.0), c)
             .with("range", Val::Pick(1))
+            .with("deskew", Val::Pick(1))
             .with("pages", Val::Text(format!("1-{n}")))
             .with("quality", Val::Text("50%".into()));
+        f.white = true;
         self.form8.push((f, FormWhat::D29(Dlg29::Scan)));
     }
 
@@ -309,6 +337,7 @@ impl EditorWindow {
             fonts: false,
             subset: false,
             pages,
+            deskew: f.pick("deskew") == 1,
             ..Optimize10::default()
         });
     }

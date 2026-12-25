@@ -14,8 +14,12 @@ const QUICK: usize = 0;
 const KEYBOARD: usize = 1;
 const RIBBON: usize = 2;
 
+/// The reader's Typewriter; the editor has its own.
+const TYPEWRITER: &str = "tool.textbox";
+
 /// Commands offered first on the Ribbon page.
-const POPULAR: [&str; 11] = [
+const POPULAR: [&str; 13] = [
+    "search.advanced",
     "file.close",
     "tool.highlight",
     "file.open",
@@ -23,6 +27,7 @@ const POPULAR: [&str; 11] = [
     "rotate.left",
     "rotate.right",
     "file.saveAs",
+    TYPEWRITER,
     "edit.undo",
     "edit.redo",
     "zoom.in",
@@ -305,6 +310,7 @@ impl ReaderWindow {
             .with("tabsOf", Val::Pick(0))
             .with("below", Val::Pick(usize::from(self.quick_below27())));
         f.icons = self.icon_fn26();
+        f.white = true;
         f.tick = Some(self.theme.accent);
         f.tab_y = 50.0;
         f
@@ -485,7 +491,13 @@ impl ReaderWindow {
         let all = self.all_commands28();
         match k {
             0 => {
-                let find = |id: &&str| all.iter().find(|c| c.id == *id).cloned();
+                let find = |id: &&str| {
+                    let id = match (*id, self.profile.is_some()) {
+                        (TYPEWRITER, true) => "cm.typewriter",
+                        _ => *id,
+                    };
+                    all.iter().find(|c| c.id == id).cloned()
+                };
                 POPULAR.iter().filter_map(find).collect()
             }
             1 => {

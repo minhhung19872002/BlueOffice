@@ -15,6 +15,10 @@ use crate::{annot::nums, fallback, filters, resolve, text_string, FormField, Pdf
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use std::fmt::Write as _;
 
+#[path = "typing30.rs"]
+mod typing30;
+pub use typing30::{Typed, TypedLine};
+
 /// Line height of variable text, in em.
 const LEADING: f32 = 1.115;
 /// Height of the first line's baseline below its top, in em (Helvetica's ascent).
@@ -323,14 +327,33 @@ fn rgb(c: [f32; 3], op: &str) -> String {
 
 /// Text broken into lines no wider than `width` (at size 1 × `size`), at spaces where possible.
 fn wrap(text: &str, width: f32, size: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
-    let mut out = Vec::new();
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    wrap_kept(&text, width, size, measure)
+        .into_iter()
+        .map(|(_, l)| l.trim_end().to_owned())
+        .collect()
+}
+
+/// [`wrap`] with the index of each line's first character, spaces at the ends kept.
+fn wrap_kept(
+    text: &str,
+    width: f32,
+    size: f32,
+    measure: &dyn Fn(&str) -> f32,
+) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    let mut at = 0;
+    let mut push = |line: String, at: &mut usize| {
+        let n = line.chars().count();
+        out.push((*at, line));
+        *at += n;
+        out.len()
+    };
     for para in text.split('\n') {
         let mut line = String::new();
         for word in para.split_inclusive(' ') {
             if !line.is_empty() && measure((line.clone() + word).trim_end()) * size > width {
-                out.push(line.trim_end().to_owned());
-                line.clear();
+                push(std::mem::take(&mut line), &mut at);
             }
             line.push_str(word);
             // A word wider than the box breaks between characters.
@@ -344,13 +367,14 @@ fn wrap(text: &str, width: f32, size: f32, measure: &dyn Fn(&str) -> f32) -> Vec
                 });
                 let Some(cut) = cut else { break };
                 let rest = line.split_off(cut);
-                out.push(std::mem::replace(&mut line, rest));
+                push(std::mem::replace(&mut line, rest), &mut at);
             }
         }
-        out.push(line.trim_end().to_owned());
-        if out.len() > 5000 {
+        if push(line, &mut at) > 5000 {
             break;
         }
+        // The line break.
+        at += 1;
     }
     out
 }

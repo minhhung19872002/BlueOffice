@@ -109,6 +109,8 @@ pub(crate) enum Ctl {
     },
     /// Slider bound to spin box `id` (0–100).
     Slider { id: &'static str, r: [f32; 4] },
+    /// Progress bar, `done` of 1 (round 30).
+    Progress { r: [f32; 4], done: f32 },
     /// Information mark (blue disc with an "i").
     Info { x: f32, y: f32 },
     /// White box framed in grey (previews).
@@ -136,6 +138,15 @@ pub(crate) enum Ctl {
     },
     /// Round 10: a warning mark (our own drawing: amber triangle with "!").
     Warn { x: f32, y: f32 },
+    /// Bold text, on a pale band across when it heads a part.
+    Strong {
+        x: f32,
+        y: f32,
+        text: String,
+        band: Option<[f32; 4]>,
+    },
+    /// The mark of a question.
+    Question { x: f32, y: f32 },
     /// Round 10: a panel frame, 1 px #DCDCDC on white (the reference's PDF Optimizer).
     Box { r: [f32; 4] },
     /// Round 20: an entry of a side bar; clicking gives button `side` (value `side` is `k`).
@@ -308,6 +319,9 @@ pub(crate) struct Form {
     /// Round 11: the field Properties look (measured): drop-down lists #FDFDFD in #D2D2D2,
     /// list boxes framed #828790, Close the default button.
     pub light: bool,
+    /// Drop-down lists are white (most dialogs of the reference; those made of the system's own
+    /// boxes have grey ones).
+    pub white: bool,
     /// Round 20: stands at the right edge and leaves the document in reach.
     pub side: bool,
     /// Round 20: the button Enter presses.
@@ -413,6 +427,7 @@ impl Form {
             all: false,
             nullable: Vec::new(),
             light: false,
+            white: false,
             side: false,
             default: "ok",
             secret: Vec::new(),
@@ -1192,6 +1207,9 @@ impl Form {
                     p.fill_rect(g[0], g[1] + g[3], g[2] + 1.0, 1.0, GROUP_EDGE);
                     p.fill_rect(g[0], g[1], 1.0, g[3], GROUP_EDGE);
                     p.fill_rect(g[0] + g[2], g[1], 1.0, g[3], GROUP_EDGE);
+                    if label.is_empty() {
+                        continue;
+                    }
                     p.fill_rect(
                         g[0] + q(6.0),
                         g[1] - th / 2.0,
@@ -1420,7 +1438,7 @@ impl Form {
                     let b = at(*r);
                     let edge = if hot && on {
                         FOCUS
-                    } else if self.light {
+                    } else if self.light || self.white {
                         Rgba(0xD2, 0xD2, 0xD2, 255)
                     } else {
                         Rgba(0x99, 0x99, 0x99, 255)
@@ -1431,7 +1449,7 @@ impl Form {
                         b[1] + 1.0,
                         b[2] - 2.0,
                         b[3] - 2.0,
-                        if on && self.light {
+                        if on && (self.light || self.white) {
                             Rgba(0xFD, 0xFD, 0xFD, 255)
                         } else if on {
                             Rgba(0xE2, 0xE2, 0xE2, 255)
@@ -1870,6 +1888,44 @@ impl Form {
                     let b = at(*r);
                     p.fill_rect(b[0], b[1], b[2], b[3], GROUP_EDGE);
                     p.fill_rect(b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0, WHITE);
+                }
+                Ctl::Strong { x, y, text, band } => {
+                    if let Some(b) = band {
+                        let b = at(*b);
+                        p.fill_rect(b[0], b[1], b[2], b[3], Rgba(0xF0, 0xF0, 0xF0, 255));
+                        p.fill_rect(b[0], b[1] + b[3] - 1.0, b[2], 1.0, GROUP_EDGE);
+                    }
+                    let st = TextStyle {
+                        size: (14.4 * s).round(),
+                        bold: true,
+                    };
+                    let ty = (y0 + q(*y) - st.size * 0.665).round();
+                    p.text(text, x0 + q(*x), ty, st, INK);
+                }
+                Ctl::Progress { r, done } => {
+                    let b = at(*r);
+                    p.fill_rect(b[0], b[1], b[2], b[3], Rgba(0xBC, 0xBC, 0xBC, 255));
+                    let (w, h) = (b[2] - 2.0, b[3] - 2.0);
+                    p.fill_rect(b[0] + 1.0, b[1] + 1.0, w, h, Rgba(0xE6, 0xE6, 0xE6, 255));
+                    let w = (w * done.clamp(0.0, 1.0)).round();
+                    p.fill_rect(b[0] + 1.0, b[1] + 1.0, w, h, Rgba(0x0B, 0x82, 0x17, 255));
+                }
+                Ctl::Question { x, y } => {
+                    // A blue disc with a white question mark.
+                    let (cx, cy, r) = (x0 + q(*x), y0 + q(*y), q(17.0));
+                    p.path(&circle(cx, cy, r), Some(Rgba(0x2F, 0x7B, 0xD0, 255)), None);
+                    let st = TextStyle {
+                        size: (22.0 * s).round(),
+                        bold: true,
+                    };
+                    let w = text_w("?", st.size);
+                    p.text(
+                        "?",
+                        (cx - w / 2.0).round(),
+                        (cy - st.size * 0.665).round(),
+                        st,
+                        WHITE,
+                    );
                 }
                 Ctl::Warn { x, y } => {
                     // A rounded amber triangle with a dark "!" (our own mark).

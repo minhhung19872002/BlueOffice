@@ -198,3 +198,17 @@ fn a_long_note_scrolls_with_the_caret() {
     key(&mut w, Key::Home, false, true);
     assert_eq!(w.ten.caret.top, 0);
 }
+
+#[test]
+fn a_note_opened_to_type_in_closes_when_left() {
+    // As the reference (round 30): a click elsewhere hides it; the file keeps it closed.
+    let mut w = window("one");
+    assert_eq!(w.ten.notes.iter().filter(|n| n.open).count(), 1);
+    put(&mut w, "!");
+    press(&mut w, (700.0, 1000.0), 1, false);
+    release(&mut w, (700.0, 1000.0));
+    assert!(w.ten.editing.is_none() && w.ten.notes.iter().all(|n| !n.open));
+    let d = w.view().expect("view").doc();
+    assert_eq!(d.annotations()[0].contents, "one!");
+    assert!(!d.popup_notes()[0].open);
+}

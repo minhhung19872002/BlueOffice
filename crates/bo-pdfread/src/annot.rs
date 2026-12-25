@@ -453,7 +453,7 @@ impl PdfDocument {
                 let mut gs = Dictionary::new();
                 gs.set("Type", Object::Name(b"ExtGState".to_vec()));
                 gs.set("BM", Object::Name(b"Multiply".to_vec()));
-                gs.set("ca", Object::Real(0.4 * opacity));
+                gs.set("ca", Object::Real(opacity));
                 let mut ext = Dictionary::new();
                 ext.set("GS0", gs);
                 res.set("ExtGState", ext);
@@ -554,7 +554,9 @@ impl PdfDocument {
         );
         d.set("Rect", nums(&rect));
         d.set("C", nums(&[r, g, b]));
-        d.set("F", 4);
+        // Print; a note keeps its size and stands upright too (§12.5.6.4: text annotations
+        // behave as if NoZoom and NoRotate were set).
+        d.set("F", if a.kind == AnnotKind::Note { 28 } else { 4 });
         d.set("P", Object::Reference(info.id));
         d.set("T", text_obj(&a.author));
         d.set("Contents", text_obj(&a.contents));

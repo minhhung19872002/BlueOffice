@@ -87,6 +87,8 @@ pub enum DocChartCommand {
     },
     /// The chart at the selection.
     ChartInfo,
+    /// Picture of the chart `insertChart` would insert (in the result's `chartPreview`).
+    ChartPreview(sc::PreviewSpec),
     /// Chart Design gallery of the chart at the selection (previews `width` × `height` points).
     ChartGallery {
         /// Preview width in points.
@@ -102,7 +104,10 @@ impl DocChartCommand {
     /// Parses a JSON command when it is a BlueDoc chart command.
     pub fn parse(v: &serde_json::Value) -> Option<DocChartCommand> {
         let c = v.get("cmd")?.as_str()?;
-        if !matches!(c, "insertChart" | "setChart" | "chartInfo" | "chartGallery") {
+        if !matches!(
+            c,
+            "insertChart" | "setChart" | "chartInfo" | "chartGallery" | "chartPreview"
+        ) {
             return None;
         }
         serde_json::from_value(v.clone()).ok()
@@ -420,6 +425,7 @@ impl crate::Engine {
         let accents = self.doc_accents();
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
         let mut gallery = None;
+        let mut preview = None;
         let res: std::result::Result<(), String> = match cmd {
             DocChartCommand::ChartInfo => Ok(()),
             DocChartCommand::ChartGallery { width, height } => (|| {
@@ -433,6 +439,9 @@ impl crate::Engine {
                 ));
                 Ok(())
             })(),
+            DocChartCommand::ChartPreview(spec) => sc::preview(spec, &accents, sc::document_look)
+                .map(|svg| preview = Some(svg))
+                .map_err(|e| e.to_string()),
             _ if read_only => Err(crate::security::READ_ONLY.into()),
             DocChartCommand::InsertChart {
                 kind,
@@ -561,6 +570,9 @@ impl crate::Engine {
             );
             if let Some(g) = gallery {
                 o.insert("chartGallery".into(), g);
+            }
+            if let Some(p) = preview {
+                o.insert("chartPreview".into(), p.into());
             }
         }
         Ok(v)

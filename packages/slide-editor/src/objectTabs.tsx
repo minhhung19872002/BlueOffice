@@ -43,15 +43,6 @@ export function transposed(d: SlideChartData): SlideChartData {
   };
 }
 
-/** Chart types of Change Chart Type, with the icon of each. */
-export const CHART_TYPES = {
-  column: 'chart.type.column',
-  bar: 'chart.type.bar',
-  line: 'chart.type.line',
-  area: 'chart.type.area',
-  pie: 'chart.type.pie',
-} as const;
-
 export interface ObjectTabOptions {
   language: string;
   /** Size of the one selected object, points. */
@@ -395,18 +386,7 @@ export function chartTabs(c: RibbonContext, o: ChartTabOptions): RibbonTab[] {
         {
           id: 'chartType',
           label: t('slideObject.type'),
-          items: [
-            drop(
-              'chart.changeType',
-              t('slideObject.changeType'),
-              'insert.chart',
-              Object.entries(CHART_TYPES).map(([k, iconName]) => ({
-                ...item(`chart.type.${k}`, t(`slideEditor.chartKinds.${k}`), null),
-                iconName,
-                checked: edit?.chart?.kind === k,
-              })),
-            ),
-          ],
+          items: [big('chart.changeType', t('slideObject.changeType'), 'insert.chart')],
         },
         {
           id: 'chartTemplates',

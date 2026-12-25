@@ -658,7 +658,7 @@ describe('Add chart element', () => {
     const tabs = docChartTabs({
       t,
       item: (id, labelKey) => ({ id, label: t(labelKey), onSelect: () => {} }),
-      icons: { edit: null, types: {}, wrap: null },
+      icons: { edit: null, changeType: null, types: {}, wrap: null },
       shown: true,
       load: async () => null,
       apply: () => {},

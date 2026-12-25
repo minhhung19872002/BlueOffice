@@ -20,7 +20,8 @@ import type {
 import type { RibbonGroup, RibbonItem, RibbonTab } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
 import type { CommandRegistry } from '../commands';
-import type { ChartDraft } from './ChartDialog';
+import type { ChartDialogMode, ChartDraft } from './ChartDialog';
+import { newChartDraft } from './chartDraft';
 import { chartDesignGroups, layoutTexts } from './chartDesign';
 import { chartElementsGroup, registerChartElementCommands } from './chartElements';
 
@@ -45,23 +46,6 @@ export interface ChartState {
   edit?: Pick<EditResult, 'format' | 'chart'> | null;
 }
 
-/** Fields of a new chart: a column chart of localized sample data. */
-export function newChartDraft(t: T): ChartDraft {
-  return {
-    kind: 'column',
-    title: '',
-    legend: 'b',
-    data: {
-      categories: [1, 2, 3, 4].map((n) => t('slideEditor.chartDefaultCategory', { n })),
-      series: [
-        [4.3, 2.5, 3.5, 4.5],
-        [2.4, 4.4, 1.8, 2.8],
-        [2, 2, 3, 5],
-      ].map((values, j) => ({ name: t('slideEditor.chartSeries', { n: j + 1 }), values })),
-    },
-  };
-}
-
 /** Dialog fields of an existing chart. */
 export function chartDraftOf(c: DocChartInfo): ChartDraft {
   return {
@@ -73,11 +57,14 @@ export function chartDraftOf(c: DocChartInfo): ChartDraft {
 }
 
 /** The engine command a dialog result applies (`insertChart` or `setChart`). */
-export function chartCommand(mode: 'insert' | 'edit', d: ChartDraft, t: T): EditCommand {
+export function chartCommand(mode: ChartDialogMode, d: ChartDraft, t: T): EditCommand {
   // A chosen chart template brings its type and formatting.
   const tpl = d.template ? { template: d.template, texts: layoutTexts(t) } : {};
-  const fields = { kind: d.kind, title: d.title, legend: d.legend, data: d.data, ...tpl };
-  return mode === 'insert' ? { cmd: 'insertChart', ...fields } : { cmd: 'setChart', ...fields };
+  if (mode === 'type') return { cmd: 'setChart', kind: d.kind, ...tpl };
+  const fields = { kind: d.kind, title: d.title, data: d.data, ...tpl };
+  // The engine places the legend of a new chart.
+  if (mode === 'insert') return { cmd: 'insertChart', ...fields };
+  return { cmd: 'setChart', legend: d.legend, ...fields };
 }
 
 export interface DocChartDeps {
@@ -85,7 +72,7 @@ export interface DocChartDeps {
   /** Runs an engine command through the document controller. */
   run: (c: EditCommand) => Promise<EditResult | null | undefined>;
   /** Opens the chart dialog. */
-  open: (mode: 'insert' | 'edit', initial: ChartDraft) => void;
+  open: (mode: ChartDialogMode, initial: ChartDraft) => void;
   /** The Format chart pane (CORE-CHART-005): shows or hides it. */
   pane?: { toggle: () => void };
 }
@@ -113,14 +100,19 @@ export function registerDocChartCommands<S extends ChartState>(
     isEnabled: hasDoc,
     run: () => open('insert', newChartDraft(t)),
   });
-  r.register({
-    id: 'chart.edit',
-    isEnabled: chart,
-    run: async () => {
-      const c = (await run({ cmd: 'chartInfo' }))?.chart;
-      if (c) open('edit', chartDraftOf(c));
-    },
-  });
+  for (const [id, mode] of [
+    ['chart.edit', 'edit'],
+    ['chart.changeType', 'type'],
+  ] as const) {
+    r.register({
+      id,
+      isEnabled: chart,
+      run: async () => {
+        const c = (await run({ cmd: 'chartInfo' }))?.chart;
+        if (c) open(mode, chartDraftOf(c));
+      },
+    });
+  }
   for (const kind of DOC_CHART_TYPES) {
     r.register({
       id: `chart.type.${kind}`,
@@ -168,7 +160,12 @@ export function docChartTabs({
 }: {
   t: T;
   item: ItemFn;
-  icons: { edit: ReactNode; types: Record<string, ReactNode>; wrap: ReactNode };
+  icons: {
+    edit: ReactNode;
+    changeType: ReactNode;
+    types: Record<string, ReactNode>;
+    wrap: ReactNode;
+  };
   shown: boolean;
   load: () => Promise<ChartGallery | null>;
   apply: (spec: ChartDesignSpec) => void;
@@ -192,9 +189,12 @@ export function docChartTabs({
     {
       id: 'chartType',
       label: t('slideEditor.chartType'),
-      items: DOC_CHART_TYPES.map((k) =>
-        item(`chart.type.${k}`, `slideEditor.chartKinds.${k}`, icons.types[k], 'small'),
-      ),
+      items: [
+        item('chart.changeType', 'slideObject.changeType', icons.changeType),
+        ...DOC_CHART_TYPES.map((k) =>
+          item(`chart.type.${k}`, `slideEditor.chartKinds.${k}`, icons.types[k], 'small'),
+        ),
+      ],
     },
     ...chartDesignGroups({ t, load, apply, enabled: shown, onSaveTemplate }),
     {

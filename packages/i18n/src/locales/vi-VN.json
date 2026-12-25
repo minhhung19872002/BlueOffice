@@ -4001,6 +4001,15 @@
     "chartRemoveSeries": "Bớt chuỗi",
     "chartSeries": "Chuỗi {{n}}",
     "chartDefaultCategory": "Mục {{n}}",
+    "chartQuarters": {
+      "1": "Quý 1",
+      "2": "Quý 2",
+      "3": "Quý 3",
+      "4": "Quý 4"
+    },
+    "chartSales": "Doanh số",
+    "chartPreview": "Xem trước: {{kind}}",
+    "chartDataTitle": "Dữ liệu biểu đồ",
     "playMedia": "Phát",
     "stopMedia": "Dừng",
     "mediaUnsupported": "Không phát được định dạng này — hiển thị ảnh đại diện",
@@ -4922,6 +4931,7 @@
     "templateSaved": "Đã lưu mẫu biểu đồ \"{{name}}\"",
     "fromTemplate": "Từ mẫu: {{name}}",
     "templates": "Mẫu của tôi",
+    "templatesPage": "Mẫu",
     "noTemplates": "Chưa có mẫu nào được lưu",
     "noTemplate": "Không dùng mẫu (giữ định dạng)",
     "removeTemplate": "Xoá mẫu",

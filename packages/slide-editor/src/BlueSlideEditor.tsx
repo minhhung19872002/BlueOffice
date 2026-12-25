@@ -235,7 +235,14 @@ import {
   useRemotePresenting,
 } from './remotePresenting';
 import { AudienceView } from './AudienceView';
-import { ChartDialog, type ChartDraft } from './ChartDialog';
+import {
+  ChartDialog,
+  chartPreviewCommand,
+  newChartDraft,
+  sameDraft,
+  type ChartDialogMode,
+  type ChartDraft,
+} from './ChartDialog';
 import { chartSwitch } from './chartSource';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
@@ -904,7 +911,7 @@ function SlideEditorInner({
   const [zoomDialog, setZoomDialog] = useState<ZoomInsertKind | null>(null);
   const [selectData, setSelectData] = useState(false);
   const [chartDialog, setChartDialog] = useState<{
-    mode: 'insert' | 'edit';
+    mode: ChartDialogMode;
     initial: ChartDraft;
     /** The empty placeholder it goes into. */
     placeholder?: number;
@@ -2121,22 +2128,9 @@ function SlideEditorInner({
     [fileName, t],
   );
 
-  /** Grid of a new chart (localized sample data). */
-  const newChart = useCallback(
-    (): ChartDraft => ({
-      kind: 'column',
-      title: t('sheetChart.chartTitle'),
-      legend: 'b',
-      data: {
-        categories: [1, 2, 3, 4].map((n) => t('slideEditor.chartDefaultCategory', { n })),
-        series: [
-          [4.3, 2.5, 3.5, 4.5],
-          [2.4, 4.4, 1.8, 2.8],
-          [2, 2, 3, 5],
-        ].map((values, j) => ({ name: t('slideEditor.chartSeries', { n: j + 1 }), values })),
-      },
-    }),
-    [t],
+  const previewChart = useCallback(
+    async (d: ChartDraft) => (await ctrl.query(chartPreviewCommand(d, t)))?.chartPreview ?? null,
+    [ctrl, t],
   );
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     async (colors, style) =>
@@ -2285,7 +2279,7 @@ function SlideEditorInner({
     (what: PromptInsert, placeholder: number, button: DOMRect) => {
       if (what === 'picture') insertPictureFile(placeholder).catch(fail);
       else if (what === 'chart')
-        setChartDialog({ mode: 'insert', initial: newChart(), placeholder });
+        setChartDialog({ mode: 'insert', initial: newChartDraft(t), placeholder });
       else if (what === 'diagram')
         setSmartArtDialog({ mode: 'insert', initial: newDiagram(), placeholder });
       else if (what === 'icon') setIconsOpen({ placeholder });
@@ -2298,7 +2292,7 @@ function SlideEditorInner({
           .catch(fail);
       else setTablePick({ x: button.left, y: button.bottom + 2, placeholder });
     },
-    [fail, insertPictureFile, newChart, newDiagram, insertInto, ctrl, platform],
+    [fail, insertPictureFile, t, newDiagram, insertInto, ctrl, platform],
   );
   /** Picture of a shape's fill. */
   const pickPictureData = useCallback(async () => {
@@ -2311,10 +2305,13 @@ function SlideEditorInner({
     if (!c?.image) setStatus(t('slideFormat.noClipboardPicture'));
     return c?.image ? pictureBase64(c.image) : null;
   }, [platform, setStatus, t]);
-  const openChart = useCallback(() => {
-    const c = ctrl.last?.chart;
-    if (c) setChartDialog({ mode: 'edit', initial: chartDraftOf(c) });
-  }, [ctrl]);
+  const openChart = useCallback(
+    (mode: ChartDialogMode = 'edit') => {
+      const c = ctrl.last?.chart;
+      if (c) setChartDialog({ mode, initial: chartDraftOf(c) });
+    },
+    [ctrl],
+  );
   // One element change of the selected chart = one `setChart` command (one undo step).
   /** Height and Width of the ribbon: the box of the selected object. */
   const resizeObject = useCallback(
@@ -2341,17 +2338,22 @@ function SlideEditorInner({
       // A chosen chart template brings its type and formatting.
       const tpl = d.template ? { template: d.template, texts: layoutTexts(t) } : {};
       if (mode === 'insert') {
-        void insertInto('chart', chartDialog?.placeholder, () =>
-          ctrl.run({
-            cmd: 'insertChart',
-            kind: d.kind,
-            title: d.title,
-            legend: d.legend,
-            data: d.data,
-            ...tpl,
-          }),
-        );
-      } else {
+        void insertInto(
+          'chart',
+          chartDialog?.placeholder,
+          () =>
+            ctrl.run({
+              cmd: 'insertChart',
+              kind: d.kind,
+              title: d.title,
+              data: d.data,
+              ...tpl,
+            }),
+          // Its data is edited once it is there.
+        ).then(() => openChart());
+      } else if (mode === 'type') {
+        run({ cmd: 'setChart', kind: d.kind, ...tpl });
+      } else if (!chartDialog || !sameDraft(d, chartDialog.initial)) {
         run({
           cmd: 'setChart',
           kind: d.kind,
@@ -2362,7 +2364,7 @@ function SlideEditorInner({
         });
       }
     },
-    [chartDialog, ctrl, insertInto, run, t],
+    [chartDialog, ctrl, insertInto, openChart, run, t],
   );
 
   const exportVideo = useCallback(
@@ -3992,10 +3994,11 @@ function SlideEditorInner({
     reg.register({
       id: 'insert.chart',
       isEnabled: deck,
-      run: () => setChartDialog({ mode: 'insert', initial: newChart() }),
+      run: () => setChartDialog({ mode: 'insert', initial: newChartDraft(t) }),
     });
     const chart = (s: SlideEditorState) => !!s.isChart;
-    reg.register({ id: 'chart.edit', isEnabled: chart, run: openChart });
+    reg.register({ id: 'chart.edit', isEnabled: chart, run: () => openChart() });
+    reg.register({ id: 'chart.changeType', isEnabled: chart, run: () => openChart('type') });
     reg.register({
       id: 'chart.switchRowColumn',
       isEnabled: chart,
@@ -4184,7 +4187,6 @@ function SlideEditorInner({
     toggleReuse,
     reusePaneOpen,
     scriptOpen,
-    newChart,
     newDiagram,
     openSmartArt,
     smartApi,
@@ -6853,6 +6855,7 @@ function SlideEditorInner({
           initial={chartDialog.initial}
           onClose={() => setChartDialog(null)}
           onApply={applyChart}
+          preview={previewChart}
         />
       )}
       {saveTemplate && (

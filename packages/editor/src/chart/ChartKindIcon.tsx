@@ -464,3 +464,14 @@ export function ChartKindIcon({ kind, width = W }: { kind: SlideChartKind; width
     </svg>
   );
 }
+
+/** Saved templates: a page holding a chart, our own drawing. */
+export function TemplatesIcon() {
+  return (
+    <svg width={24} height={(24 * H) / W} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <path d="M10 1.5h20l8 8v24.5H10z" fill="#fff" stroke={DARK[0]} strokeWidth={2} />
+      <path d="M30 1.5v8h8" fill="none" stroke={DARK[0]} strokeWidth={2} />
+      <path d="M16 29V20h4v9zM22 29V14h4v15zM28 29v-6h4v6z" fill={C[0]} />
+    </svg>
+  );
+}

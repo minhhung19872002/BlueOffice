@@ -4001,6 +4001,15 @@
     "chartRemoveSeries": "Remove series",
     "chartSeries": "Series {{n}}",
     "chartDefaultCategory": "Category {{n}}",
+    "chartQuarters": {
+      "1": "1st Qtr",
+      "2": "2nd Qtr",
+      "3": "3rd Qtr",
+      "4": "4th Qtr"
+    },
+    "chartSales": "Sales",
+    "chartPreview": "Preview: {{kind}}",
+    "chartDataTitle": "Chart data",
     "playMedia": "Play",
     "stopMedia": "Stop",
     "mediaUnsupported": "This format cannot be played here — showing the poster frame",
@@ -4922,6 +4931,7 @@
     "templateSaved": "Chart template \"{{name}}\" saved",
     "fromTemplate": "From template: {{name}}",
     "templates": "My templates",
+    "templatesPage": "Templates",
     "noTemplates": "No saved templates yet",
     "noTemplate": "None (keep the formatting)",
     "removeTemplate": "Delete template",

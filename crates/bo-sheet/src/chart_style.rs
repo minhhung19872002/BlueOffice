@@ -714,6 +714,65 @@ pub fn preview_svg(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> String {
     commands_svg(&cmds, sw, sh)
 }
 
+/// Chart `c` drawn at its full size as an SVG of `w × h` points with its real text: the large
+/// preview of the Insert Chart window. The text is set by the viewer's own fonts.
+#[must_use]
+pub fn picture_svg(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> String {
+    let wb = Workbook::default();
+    let mut cmds = Vec::new();
+    let mut texts = String::new();
+    let mut label = |text: &str,
+                     [l, t, r, b]: [f64; 4],
+                     align: chart::Align,
+                     size: f64,
+                     Rgba(cr, cg, cb, _): Rgba,
+                     _: &mut Vec<Command>| {
+        let (x, anchor) = match align {
+            chart::Align::Left => (l, "start"),
+            chart::Align::Center => (f64::midpoint(l, r), "middle"),
+            chart::Align::Right => (r, "end"),
+        };
+        // The base line of a line of text centred in its box.
+        let y = f64::midpoint(t, b) + size * 0.33;
+        let _ = write!(
+            texts,
+            "<text x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\" font-size=\"{size}\" \
+             fill=\"#{cr:02X}{cg:02X}{cb:02X}\">{}</text>",
+            escape(text)
+        );
+    };
+    chart::draw_chart_with(
+        &wb,
+        0,
+        c,
+        w,
+        h,
+        &crate::numfmt::Locale::default(),
+        color,
+        false,
+        &mut label,
+        &mut cmds,
+    );
+    let svg = commands_svg(&cmds, w, h);
+    let body = svg.strip_suffix("</svg>").unwrap_or(&svg);
+    format!("{body}<g font-family=\"Calibri, Carlito, sans-serif\">{texts}</g></svg>")
+}
+
+/// Character data of an XML element.
+fn escape(s: &str) -> String {
+    s.chars()
+        .filter(|c| !c.is_control())
+        .fold(String::new(), |mut out, c| {
+            match c {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                c => out.push(c),
+            }
+            out
+        })
+}
+
 fn preview_commands(c: &Chart, w: f64, h: f64, color: &ColorFn<'_>) -> Vec<Command> {
     let wb = Workbook::default();
     let mut cmds = Vec::new();
@@ -781,6 +840,16 @@ mod tests {
             }],
             ..Chart::default()
         }
+    }
+
+    #[test]
+    fn the_large_preview_has_real_text() {
+        let mut c = sample();
+        c.title = Some("A & <B>".into());
+        let svg = picture_svg(&c, 400.0, 260.0, &chart::default_color);
+        assert!(svg.contains(">A &amp; &lt;B&gt;</text>"), "{svg}");
+        assert!(svg.contains(">HCM</text>"), "{svg}");
+        assert!(svg.ends_with("</svg>"));
     }
 
     #[test]

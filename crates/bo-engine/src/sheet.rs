@@ -859,7 +859,7 @@ fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
                 bo_model::sheet::Comment {
                     cell,
                     author: n.author.clone(),
-                    text: notes_cmd::new_runs(&n.text, &n.author),
+                    text: notes_cmd::xls_runs(n),
                     note: Some(notes_cmd::xls_box(n, cell, &geom)),
                 }
             })

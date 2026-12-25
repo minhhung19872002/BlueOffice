@@ -6,8 +6,8 @@
 
 use crate::bytes::{f64_at, latin1, slice, u16_at, u32_at, u8_at, utf16};
 use crate::sheet::{
-    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Note, NoteShape, Workbook,
-    Worksheet,
+    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Note, NoteFont, NoteRun,
+    NoteShape, Workbook, Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
 use crate::{malformed, BinaryError, Cfb, Result};
@@ -27,6 +27,7 @@ const CONTINUE: u16 = 0x003C;
 const FILEPASS: u16 = 0x002F;
 const BOUNDSHEET8: u16 = 0x0085;
 const SST: u16 = 0x00FC;
+const FONT: u16 = 0x0031;
 const FORMAT: u16 = 0x041E;
 const XF: u16 = 0x00E0;
 const DATE1904: u16 = 0x0022;
@@ -246,6 +247,7 @@ struct RawName {
 struct Globals {
     sheets: Vec<BoundSheet>,
     sst: Vec<String>,
+    fonts: Vec<NoteFont>,
     formats: HashMap<u16, String>,
     xf_fmt: Vec<u16>,
     /// f123Prefix of each XF.
@@ -291,7 +293,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             name: bs.name.clone(),
             hidden: bs.hidden,
             cells: Vec::new(),
-            notes: read_notes(stream, bs.pos as usize),
+            notes: read_notes(stream, bs.pos as usize, &g.fonts),
         };
         // A damaged sheet substream yields an empty sheet rather than failing the book.
         if let Ok(cells) = parse_sheet(stream, bs.pos as usize, &g, MAX_CELLS - total_cells) {
@@ -353,6 +355,7 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
                 }
                 g.sst = parse_sst(segs)?;
             }
+            FONT => g.fonts.push(read_font(d)),
             // §2.4.126 Format
             FORMAT => {
                 if let (Ok(id), Ok((s, _))) = (u16_at(d, 0), xl_unicode_string(d, 2)) {
@@ -445,8 +448,8 @@ fn parse_lbl(d: &[u8]) -> Result<RawName> {
 
 /// The notes of a sheet substream: §2.4.179 Note names the cell and the object, §2.4.329 TxO
 /// after the object's §2.4.181 Obj has the text. A damaged note is left out.
-fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
-    let mut texts: HashMap<u16, String> = HashMap::new();
+fn read_notes(stream: &[u8], pos: usize, fonts: &[NoteFont]) -> Vec<Note> {
+    let mut texts: HashMap<u16, Vec<NoteRun>> = HashMap::new();
     let mut notes: Vec<(u16, Note)> = Vec::new();
     let mut shapes: HashMap<u16, NoteShape> = HashMap::new();
     let mut drawn = None;
@@ -487,7 +490,10 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
                 let high = s.segs.first().and_then(|x| x.first()).map(|f| f & 1 != 0);
                 if let (Some(id), Some(high)) = (object.take(), high) {
                     if let Ok(text) = s.chars(cch, high) {
-                        texts.insert(id, text.replace("\r\n", "\n").replace('\r', "\n"));
+                        // The runs begin in a record of their own after the text.
+                        let bytes = s.segs.get(s.si + 1..).unwrap_or_default().concat();
+                        let size = u16_at(d, 12).map_or(0, usize::from).min(bytes.len());
+                        texts.insert(id, note_runs(&text, &bytes[..size], fonts));
                     }
                 }
             }
@@ -501,6 +507,7 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
                             visible: u16_at(d, 4)? & 0x0002 != 0,
                             author: xl_unicode_string(d, 8)?.0,
                             text: String::new(),
+                            runs: Vec::new(),
                             shape: None,
                         },
                     ))
@@ -512,9 +519,57 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
     }
     (notes.into_iter())
         .map(|(id, mut n)| {
-            n.text = texts.remove(&id).unwrap_or_default();
+            n.runs = texts.remove(&id).unwrap_or_default();
+            n.text = n.runs.iter().map(|r| r.text.as_str()).collect();
             n.shape = shapes.remove(&id);
             n
+        })
+        .collect()
+}
+
+/// §2.4.122 Font; what a damaged record lacks keeps its default.
+fn read_font(d: &[u8]) -> NoteFont {
+    let at = |off| u16_at(d, off).unwrap_or(0);
+    let flags = at(2);
+    NoteFont {
+        name: short_xl_unicode_string(d, 14).unwrap_or_default(),
+        size: f64::from(at(0)) / 20.0,
+        italic: flags & 0x02 != 0,
+        strike: flags & 0x08 != 0,
+        // §2.5.161 Icv: 0x7FFF is the automatic colour.
+        color: Some(u32::from(at(4))).filter(|c| *c != 0x7FFF),
+        bold: at(6) >= 600,
+        underline: u8_at(d, 10).is_ok_and(|u| u != 0),
+    }
+}
+
+/// `text` cut at the §2.5.272 Run structures in `bytes`: the first character and the font of
+/// each piece, 8 bytes; the last structure only ends the list.
+fn note_runs(text: &str, bytes: &[u8], fonts: &[NoteFont]) -> Vec<NoteRun> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut cuts = vec![(0, None)];
+    for run in bytes.chunks_exact(8) {
+        let (Ok(from), Ok(ifnt)) = (u16_at(run, 0), u16_at(run, 2)) else {
+            break;
+        };
+        let from = usize::from(from);
+        if from >= units.len() || from < cuts.last().map_or(0, |c| c.0) {
+            break;
+        }
+        // §2.5.129 FontIndex: there is no font 4.
+        let index = usize::from(ifnt) - usize::from(ifnt > 4);
+        cuts.push((from, fonts.get(index).cloned()));
+    }
+    let ends: Vec<usize> = (cuts.iter().skip(1).map(|c| c.0))
+        .chain([units.len()])
+        .collect();
+    (cuts.into_iter().zip(ends))
+        .filter(|((from, _), to)| from < to)
+        .map(|((from, font), to)| NoteRun {
+            text: String::from_utf16_lossy(&units[from..to])
+                .replace("\r\n", "\n")
+                .replace('\r', "\n"),
+            font,
         })
         .collect()
 }
@@ -971,7 +1026,7 @@ pub(crate) mod tests {
         let txo = |cch: u16| {
             let mut d = vec![0; 10];
             d.extend(cch.to_le_bytes());
-            d.extend([16, 0, 0, 0, 0, 0]);
+            d.extend([24, 0, 0, 0, 0, 0]);
             rec(TXO, &d)
         };
         // The drawing record of the note: a container, its properties (one is the fill) and its
@@ -987,7 +1042,17 @@ pub(crate) mod tests {
         // The text goes on in a second record with another width.
         s.extend(rec(CONTINUE, b"\0Lan"));
         s.extend(rec(CONTINUE, &[1, b'\n', 0, 0xD1, 0x1E]));
-        s.extend(rec(CONTINUE, &[0; 16]));
+        // "Lan" in the first font, the rest in the one after the missing number 4.
+        s.extend(rec(
+            CONTINUE,
+            &[
+                0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 5, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0,
+            ],
+        ));
+        let mut font = vec![180, 0, 0x0A, 0, 81, 0, 0xBC, 2, 0, 0, 1, 0, 0, 0, 6, 0];
+        font.extend(b"Tahoma");
+        let mut fonts = vec![NoteFont::default(); 4];
+        fonts.push(read_font(&font));
         // The text of a box that is no note.
         s.extend(obj(0x06, 8));
         s.extend(txo(1));
@@ -997,11 +1062,23 @@ pub(crate) mod tests {
         s.extend(rec(NOTE, &note));
         s.extend(rec(NOTE, &[1, 0]));
         s.extend(rec(EOF, &[]));
-        let got = read_notes(&s, 0);
+        let got = read_notes(&s, 0, &fonts);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].row, got[0].col, got[0].visible), (4, 2, true));
         assert_eq!(got[0].author, "Lan");
         assert_eq!(got[0].text, "Lan\n\u{1ED1}");
+        let runs: Vec<_> = got[0].runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(runs, ["Lan", "\n\u{1ED1}"]);
+        let font = NoteFont {
+            name: "Tahoma".into(),
+            size: 9.0,
+            bold: true,
+            italic: true,
+            underline: true,
+            strike: true,
+            color: Some(81),
+        };
+        assert_eq!(got[0].runs[1].font.as_ref(), Some(&font));
         let shape = got[0].shape.as_ref().unwrap();
         assert_eq!(shape.anchor, [3, 192, 1, 139, 4, 589, 6, 117]);
         assert_eq!((shape.keeps_place, shape.keeps_size), (false, true));

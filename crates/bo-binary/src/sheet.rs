@@ -41,7 +41,7 @@ pub struct Worksheet {
 }
 
 /// A note of a cell.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Note {
     /// 0-based row.
     pub row: u32,
@@ -51,10 +51,40 @@ pub struct Note {
     pub author: String,
     /// Its text, lines ended by `\n`.
     pub text: String,
+    /// The same text in pieces of one look each; empty when the file does not say.
+    pub runs: Vec<NoteRun>,
     /// Always shown.
     pub visible: bool,
     /// Its box, when the file has one.
     pub shape: Option<NoteShape>,
+}
+
+/// A piece of the text of a note and its font.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NoteRun {
+    /// The characters.
+    pub text: String,
+    /// Their font; `None`: not in the file.
+    pub font: Option<NoteFont>,
+}
+
+/// A font of a binary workbook ([MS-XLS] §2.4.122 Font).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NoteFont {
+    /// Font name.
+    pub name: String,
+    /// Size in points.
+    pub size: f64,
+    /// Bold.
+    pub bold: bool,
+    /// Italic.
+    pub italic: bool,
+    /// Underlined (any kind).
+    pub underline: bool,
+    /// Struck through.
+    pub strike: bool,
+    /// Colour of the indexed palette; `None`: automatic.
+    pub color: Option<u32>,
 }
 
 /// The box of a note ([MS-XLS] §2.5.193 OfficeArtClientAnchorSheet).

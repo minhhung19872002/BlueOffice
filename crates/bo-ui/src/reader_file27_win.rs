@@ -862,14 +862,14 @@ mod tests {
     #[test]
     fn folders_come_once_and_in_order() {
         let recent = [
-            r"D:\a\one.pdf",
-            r"D:\b\two.pdf",
-            r"d:\A\three.pdf",
+            "D:/a/one.pdf",
+            "D:/b/two.pdf",
+            "d:/A/three.pdf",
             "loose.pdf",
         ]
         .map(PathBuf::from);
         let got = folders(&recent);
-        assert_eq!(got, [PathBuf::from(r"D:\a"), PathBuf::from(r"D:\b")]);
+        assert_eq!(got, [PathBuf::from("D:/a"), PathBuf::from("D:/b")]);
     }
 
     #[test]

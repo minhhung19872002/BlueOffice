@@ -71,6 +71,7 @@ import type {
   SheetHost,
   SheetObjects,
   SheetRange,
+  SheetNote,
   SheetThreadInfo,
   SheetView,
   StylePatch,
@@ -283,6 +284,7 @@ import { cycleReference } from './formulaRef';
 import { editableInput, isArrayEntry } from './arrayFormula';
 import { EditLinksDialog } from './links';
 import { EditRangesDialog } from './editRanges';
+import { findNote, NotesLayer, NotesLink, type NoteState } from './notes';
 import {
   FormulaLink,
   argumentHint,
@@ -1185,6 +1187,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (ids.includes('comments')) setCommentsOpen(true);
   });
   const [threads, setThreads] = useState<SheetThreadInfo[]>([]);
+  /** The notes of the sheet, for the commands; their boxes are read by `NotesLayer`. */
+  const [notes, setNotes] = useState<readonly NoteState[]>([]);
+  const [notesLink] = useState(() => new NotesLink());
   /** Symbol picker panel (insert into the cell being edited, else the active cell). */
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   const [iconsOpen, setIconsOpen] = useState(false);
@@ -2542,6 +2547,24 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       cancelled = true;
     };
   }, [host, sheet, hasBook, revision, threadsRev]);
+  useEffect(() => {
+    if (!host || !hasBook) return;
+    let live = true;
+    void host
+      .exec<SheetNote[]>({ cmd: 'notes', sheet })
+      .then((all) => {
+        const next = all.map(({ row, col, visible }) => ({ row, col, visible }));
+        if (live) setNotes((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [host, sheet, hasBook, revision]);
+  const activeNote = notes.find(
+    (n) => n.row === selection.active.row && n.col === selection.active.col,
+  );
+  const allNotesShown = notes.length > 0 && notes.every((n) => n.visible);
   /** Runs a comment command (one undo step) and reloads the threads. */
   const commentCmd = useCallback(
     async (cmd: SheetCommand) => {
@@ -4006,6 +4029,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         range: toRange(r),
       }));
       await exec(cmds.length === 1 ? cmds[0]! : { cmd: 'batch', cmds });
+      if (notes.length)
+        await exec({ cmd: 'deleteNotes', sheet: s.sheet, ranges: s.ranges.map(toRange) });
       if (since !== undefined) await s.host.exec({ cmd: 'mergeHistory', since });
     });
     // Protection (§18.3.1.85, §18.2.29) and encryption ([MS-OFFCRYPTO])
@@ -4246,6 +4271,46 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       }
       goToRange({ sheet: to.sheet, r0: to.row, c0: to.col, r1: to.row, c1: to.col });
     };
+    // Notes (§18.7.3 comment without a thread)
+    const noThread = (s: SheetEditorState) => s.hasWorkbook && activeThread === null;
+    add('review.newNote', async (s) => notesLink.edit(s.selection.active), {
+      isEnabled: noThread,
+      shortcut: 'Shift+F2',
+    });
+    add(
+      'review.deleteNote',
+      async (s) => {
+        await exec({ cmd: 'deleteNotes', sheet: s.sheet, ranges: s.ranges.map(toRange) });
+      },
+      { isEnabled: () => activeNote !== undefined },
+    );
+    add(
+      'review.showNote',
+      async (s) => {
+        const { row, col } = s.selection.active;
+        const visible = !activeNote?.visible;
+        await exec({ cmd: 'showNotes', sheet: s.sheet, at: [row, col], visible });
+      },
+      { isEnabled: () => activeNote !== undefined, isChecked: () => !!activeNote?.visible },
+    );
+    add(
+      'review.showAllNotes',
+      async (s) => {
+        await exec({ cmd: 'showNotes', sheet: s.sheet, visible: !allNotesShown });
+      },
+      { ...has, isChecked: () => allNotesShown },
+    );
+    const toNote = (forward: boolean) => async (s: SheetEditorState) => {
+      const at = { sheet: s.sheet, ...s.selection.active };
+      const to = await findNote(s.host, info?.sheets.length ?? 1, at, forward);
+      if (!to) {
+        setStatus(t('sheetNotes.none'));
+        return;
+      }
+      goToRange({ sheet: to.sheet, r0: to.row, c0: to.col, r1: to.row, c1: to.col });
+    };
+    add('review.prevNote', toNote(false), has);
+    add('review.nextNote', toNote(true), has);
     add('review.prevComment', toComment(false), has);
     add('review.nextComment', toComment(true), has);
     add('review.versions', async () => setVersionsOpen((o) => !o), {
@@ -4386,7 +4451,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         const locked =
           input.startsWith('=') ||
           (input !== '' && Number.isFinite(Number(input.replace(',', '.'))));
-        setDialog({ kind: 'link', row, col, link, text: input, locked });
+        // The dialog shows the text, without the apostrophe that marks it as one.
+        setDialog({ kind: 'link', row, col, link, text: input.replace(/^'/, ''), locked });
       },
       { shortcut: 'Ctrl+K', ...has },
     );
@@ -5488,6 +5554,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     headingsShown,
     goToRange,
     activeThread,
+    activeNote,
+    allNotesShown,
+    notes.length,
+    notesLink,
     commentCmd,
     toggleQueries,
     queriesOpen,
@@ -8520,6 +8590,20 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   toScreen={px}
                   width={size.w}
                   height={size.h}
+                />
+              )}
+              {host && (
+                <NotesLayer
+                  host={host}
+                  view={view}
+                  revision={revision}
+                  scale={scale}
+                  toScreen={px}
+                  threads={threads}
+                  author={platform.auth?.user?.name ?? ''}
+                  link={notesLink}
+                  exec={exec}
+                  onDone={focusInput}
                 />
               )}
               {host && (

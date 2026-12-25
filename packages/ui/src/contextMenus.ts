@@ -119,6 +119,11 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'format.cells',
     'data.validation',
     'insert.pictureInCell',
+    '-',
+    'review.newNote',
+    'review.deleteNote',
+    'review.showNote',
+    'review.newComment',
   ],
   rowHeader: [
     ...CLIPBOARD,

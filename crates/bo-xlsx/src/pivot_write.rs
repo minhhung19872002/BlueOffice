@@ -63,7 +63,7 @@ fn item_index(items: &[CellValue]) -> HashMap<PivotItemKey, usize> {
 }
 
 /// One shared item / inline record value (§18.10.1.90 children).
-fn item_xml(out: &mut String, v: &CellValue) {
+fn item_xml(out: &mut String, v: &CellValue, calculated: bool) {
     match v {
         CellValue::Empty => out.push_str("<m/>"),
         CellValue::Number(n) => {
@@ -80,7 +80,9 @@ fn item_xml(out: &mut String, v: &CellValue) {
         }
         other => {
             let t = other.as_text().unwrap_or_default();
-            let _ = write!(out, "<s v=\"{}\"/>", escape(&t));
+            // §18.10.1.85 s/@f: a calculated item; its pivot table does not open without the mark.
+            let f = if calculated { " f=\"1\"" } else { "" };
+            let _ = write!(out, "<s v=\"{}\"{f}/>", escape(&t));
         }
     }
 }
@@ -98,7 +100,7 @@ fn as_dates(items: &[CellValue], date1904: bool) -> Vec<CellValue> {
 }
 
 /// `sharedItems` (§18.10.1.90) with the type flags of its items.
-fn shared_items_xml(out: &mut String, items: &[CellValue]) {
+fn shared_items_xml(out: &mut String, items: &[CellValue], calculated: &[PivotItemKey]) {
     let mut numbers = 0usize;
     let mut dates = 0usize;
     let mut integers = true;
@@ -168,7 +170,8 @@ fn shared_items_xml(out: &mut String, items: &[CellValue]) {
     }
     let _ = write!(out, " count=\"{}\">", items.len());
     for v in items {
-        item_xml(out, v);
+        let calc = !calculated.is_empty() && calculated.contains(&PivotItemKey::of(v));
+        item_xml(out, v, calc);
     }
     out.push_str("</sharedItems>");
 }
@@ -218,7 +221,7 @@ fn field_group_xml(out: &mut String, g: &PivotFieldGroup, date1904: bool) {
     if !g.items.is_empty() {
         let _ = write!(out, "<groupItems count=\"{}\">", g.items.len());
         for v in &g.items {
-            item_xml(out, v);
+            item_xml(out, v, false);
         }
         out.push_str("</groupItems>");
     }
@@ -232,6 +235,11 @@ fn date_base(f: &PivotCacheField, i: usize) -> bool {
     })
 }
 
+/// Version of a pivot table and its cache (§18.10.1.67, §18.10.1.73 `createdVersion`): the
+/// desktop spreadsheet drops slicers of a table older than 4 and timelines of one older than 5
+/// without a word.
+pub(crate) const VERSION: &str = "6";
+
 /// The `pivotCacheDefinition` part; `records_rid` is the relationship id of the
 /// records part. `date1904`: the workbook's date system (`workbookPr/@date1904`),
 /// in which the serials of the cache are counted.
@@ -244,8 +252,8 @@ pub fn cache_definition_xml(cache: &PivotCache, records_rid: &str, date1904: boo
     if !cache.model {
         a(&mut out, "refreshOnLoad", "1");
     }
-    a(&mut out, "createdVersion", "3");
-    a(&mut out, "refreshedVersion", "3");
+    a(&mut out, "createdVersion", VERSION);
+    a(&mut out, "refreshedVersion", VERSION);
     a(&mut out, "minRefreshableVersion", "3");
     a(&mut out, "recordCount", &cache.records.len().to_string());
     out.push_str("><cacheSource type=\"worksheet\"><worksheetSource");
@@ -276,10 +284,14 @@ pub fn cache_definition_xml(cache: &PivotCache, records_rid: &str, date1904: boo
         }
         out.push('>');
         if !f.derived {
+            let calculated: Vec<PivotItemKey> = (cache.calculated_items.iter())
+                .filter(|c| c.field as usize == i)
+                .map(|c| PivotItemKey::of(&CellValue::Text(c.name.clone())))
+                .collect();
             if date_base(f, i) {
-                shared_items_xml(&mut out, &as_dates(&f.items, date1904));
+                shared_items_xml(&mut out, &as_dates(&f.items, date1904), &calculated);
             } else {
-                shared_items_xml(&mut out, &f.items);
+                shared_items_xml(&mut out, &f.items, &calculated);
             }
         }
         if let Some(g) = &f.group {
@@ -410,7 +422,7 @@ pub fn cache_records_xml(cache: &PivotCache) -> String {
                 Some(x) if !f.items.is_empty() => {
                     let _ = write!(out, "<x v=\"{x}\"/>");
                 }
-                _ => item_xml(&mut out, v),
+                _ => item_xml(&mut out, v, false),
             }
         }
         out.push_str("</r>");
@@ -554,9 +566,6 @@ fn filter_xml(out: &mut String, f: &PivotFieldFilter, id: usize) {
 
 /// The `pivotTableDefinition` part of `pt` over `cache`.
 pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
-    let x14 =
-        pt.values.iter().any(|d| d.show_as.is_x14()) || pt.fields.iter().any(|f| f.repeat_labels);
-    let version = if x14 { "4" } else { "3" };
     let mut out = String::from(XML_DECL);
     out.push_str("<pivotTableDefinition");
     a(&mut out, "xmlns", SML_NS);
@@ -578,9 +587,9 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
     if !pt.col_grand_totals {
         a(&mut out, "colGrandTotals", "0");
     }
-    a(&mut out, "updatedVersion", version);
+    a(&mut out, "updatedVersion", VERSION);
     a(&mut out, "minRefreshableVersion", "3");
-    a(&mut out, "createdVersion", version);
+    a(&mut out, "createdVersion", VERSION);
     let o = &pt.options;
     if o.autofit {
         a(&mut out, "useAutoFormatting", "1");
@@ -653,8 +662,12 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
     a(&mut out, "firstHeaderRow", &pt.first_header_row.to_string());
     a(&mut out, "firstDataRow", &pt.first_data_row.to_string());
     a(&mut out, "firstDataCol", &pt.first_data_col.to_string());
-    if !pt.filters.is_empty() {
-        a(&mut out, "rowPageCount", &pt.filters.len().to_string());
+    // A field is on one axis only: a filter of a row or column field is written as the items the
+    // field hides, a second place for the field makes the file unreadable elsewhere.
+    let on_axis = |f: u32| pt.rows.contains(&f) || pt.cols.contains(&f);
+    let pages: Vec<_> = pt.filters.iter().filter(|p| !on_axis(p.field)).collect();
+    if !pages.is_empty() {
+        a(&mut out, "rowPageCount", &pages.len().to_string());
         a(&mut out, "colPageCount", "1");
     }
     out.push_str("/>");
@@ -692,8 +705,9 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
             }
         }
         let filter = pt.filters.iter().find(|p| p.field == i);
-        let multi = filter.is_some_and(|p| p.selected.len() > 1);
-        if multi {
+        let least = usize::from(!on_axis(i));
+        let multi = filter.is_some_and(|p| p.selected.len() > least);
+        if multi && !on_axis(i) {
             a(&mut out, "multipleItemSelectionAllowed", "1");
         }
         if !opts.show_all {
@@ -732,12 +746,13 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
                 .filter(|_| multi)
                 .map(|p| p.selected.iter().map(PivotItemKey::of).collect())
                 .unwrap_or_default();
-            let hidden: Vec<PivotItemKey> = if filter.is_some() {
+            let hidden: Vec<PivotItemKey> = if filter.is_some() && !on_axis(i) {
                 Vec::new()
             } else {
                 opts.hidden.iter().map(PivotItemKey::of).collect()
             };
-            let subtotal = opts.subtotal && axis != Some("axisPage");
+            // Page fields have the default item too: without it the report is "repaired".
+            let subtotal = opts.subtotal;
             let n = values.len() + usize::from(subtotal);
             // §18.10.1.45 items / §18.10.1.43 item
             let _ = write!(out, "<items count=\"{n}\">");
@@ -804,9 +819,9 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
         data_axis && !pt.data_on_rows,
     );
     axis_items_xml(&mut out, "colItems", &pt.col_items);
-    if !pt.filters.is_empty() {
-        let _ = write!(out, "<pageFields count=\"{}\">", pt.filters.len());
-        for p in &pt.filters {
+    if !pages.is_empty() {
+        let _ = write!(out, "<pageFields count=\"{}\">", pages.len());
+        for p in pages {
             out.push_str("<pageField");
             a(&mut out, "fld", &p.field.to_string());
             if let [one] = p.selected.as_slice() {

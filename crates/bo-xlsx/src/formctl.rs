@@ -70,7 +70,7 @@ pub(crate) struct Tag {
 }
 
 impl Tag {
-    fn qname<'a>(&self, xml: &'a str) -> &'a str {
+    pub(crate) fn qname<'a>(&self, xml: &'a str) -> &'a str {
         &xml[self.name.0..self.name.1]
     }
 
@@ -208,7 +208,7 @@ pub(crate) fn attr_of(tag: &str, name: &str) -> Option<String> {
 }
 
 /// The start tag with attribute `name` set to `value` (or removed for `None`).
-fn set_attr(tag: &str, name: &str, value: Option<&str>) -> String {
+pub(crate) fn set_attr(tag: &str, name: &str, value: Option<&str>) -> String {
     match (attr_span(tag, name), value) {
         (Some((_, vs, ve)), Some(v)) => format!("{}{}{}", &tag[..vs], escape(v), &tag[ve..]),
         (Some((s, _, ve)), None) => format!("{}{}", &tag[..s], &tag[ve + 1..]),
@@ -228,13 +228,13 @@ fn set_attr(tag: &str, name: &str, value: Option<&str>) -> String {
 
 /// A VML `v:shape` with its `x:ClientData`.
 #[derive(Debug, Clone, Default)]
-struct VmlShape {
+pub(crate) struct VmlShape {
     /// Byte span of the shape element.
-    span: (usize, usize),
+    pub(crate) span: (usize, usize),
     /// The number of `_x0000_s<n>` (`o:spid`, else `id`).
-    id: u32,
+    pub(crate) id: u32,
     /// `x:ClientData/@ObjectType`.
-    object_type: Option<String>,
+    pub(crate) object_type: Option<String>,
     /// `x:ClientData` children: (local name, unescaped text).
     tags: Vec<(String, String)>,
     /// Caption (`v:textbox` text).
@@ -279,7 +279,7 @@ fn textbox_text(inner: &str) -> String {
 }
 
 /// The shapes of a VML drawing.
-fn vml_shapes(xml: &str) -> Vec<VmlShape> {
+pub(crate) fn vml_shapes(xml: &str) -> Vec<VmlShape> {
     let ts = tags(xml);
     let mut out = Vec::new();
     let mut k = 0;
@@ -352,7 +352,7 @@ fn vml_shapes(xml: &str) -> Vec<VmlShape> {
 }
 
 impl VmlShape {
-    fn tag(&self, name: &str) -> Option<&str> {
+    pub(crate) fn tag(&self, name: &str) -> Option<&str> {
         self.tags
             .iter()
             .find(|(n, _)| n.eq_ignore_ascii_case(name))
@@ -361,7 +361,7 @@ impl VmlShape {
 
     /// `x:Anchor`: LeftColumn, LeftOffset, TopRow, TopOffset, RightColumn, RightOffset,
     /// BottomRow, BottomOffset (offsets in pixels).
-    fn anchor(&self) -> Option<ControlAnchor> {
+    pub(crate) fn anchor(&self) -> Option<ControlAnchor> {
         let v: Vec<i64> = self
             .tag("Anchor")?
             .split(',')
@@ -735,7 +735,7 @@ pub(crate) fn file_controls(
 // ------------------------------------------------------------------ writing
 
 /// `$B$2`-style marker text of the anchor.
-fn vml_anchor(a: &ControlAnchor) -> String {
+pub(crate) fn vml_anchor(a: &ControlAnchor) -> String {
     format!(
         "{}, {}, {}, {}, {}, {}, {}, {}",
         a.from.col,
@@ -1120,7 +1120,7 @@ pub(crate) struct WriteCtx<'a> {
 }
 
 impl WriteCtx<'_> {
-    fn current(&self, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn current(&self, name: &str) -> Option<Vec<u8>> {
         self.overrides.get(name).cloned().or_else(|| {
             self.opaque
                 .iter()

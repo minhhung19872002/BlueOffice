@@ -284,6 +284,8 @@ impl SheetEngine {
                         text: text.clone(),
                         font: None,
                     }],
+                    // Without a box the desktop spreadsheet drops the comments as damaged.
+                    note: Some(bo_model::sheet::NoteBox::beside(cell)),
                 });
             }
             Ok(id)

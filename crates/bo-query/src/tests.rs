@@ -622,7 +622,4 @@ fn definitions_part_and_connections() {
     let again = persist::connections_part(Some(&stripped), &[w]).unwrap();
     assert!(again.contains(other) && again.contains("webPr"));
     assert!(!again.contains("textPr"));
-    let qt = persist::query_table_xml(&sales, 3, &[(1, "Mã".into()), (2, "Ngày".into())]);
-    assert!(qt.contains("connectionId=\"3\"") && qt.contains("tableColumnId=\"2\""));
-    assert!(persist::is_own_query_table(qt.as_bytes()));
 }

@@ -77,6 +77,7 @@ describe('grid', () => {
       ['1', '2'],
       ['3', '4'],
     ]);
+    expect(pasteCells({ row: 0, col: 0 }, [["'001"]])).toEqual([[0, 0, "''001"]]);
     expect(pasteCells({ row: 5, col: 1 }, [['a', 'b']])).toEqual([
       [5, 1, 'a'],
       [5, 2, 'b'],

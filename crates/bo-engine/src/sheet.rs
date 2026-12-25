@@ -42,6 +42,7 @@ mod links_cmd;
 mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
+mod notes_cmd;
 mod ods_cond;
 mod ole_cmd;
 mod paste_arith;
@@ -808,7 +809,7 @@ fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
     if wb.styles.cell_xfs.is_empty() {
         wb.styles.cell_xfs.push(base_xf.clone());
     }
-    let mut style_of = std::collections::HashMap::<String, u32>::new();
+    let mut style_of = std::collections::HashMap::<(String, bool), u32>::new();
     for (i, ls) in src.sheets.iter().enumerate() {
         let mut ws = Worksheet::new(&ls.name);
         ws.sheet_id = u32::try_from(i + 1).unwrap_or(u32::MAX);
@@ -823,20 +824,24 @@ fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
                 L::Bool(b) => CellValue::Bool(*b),
                 L::Error(e) => CellValue::Error(bo_model::sheet::CellError::parse(e)),
             };
-            let style = match &c.number_format {
-                Some(code) => *style_of.entry(code.clone()).or_insert_with(|| {
-                    let id = 164 + u32::try_from(wb.styles.num_fmts.len()).unwrap_or(0);
-                    wb.styles.num_fmts.push(bo_model::sheet::NumFmt {
-                        id,
-                        code: code.clone(),
-                    });
-                    let mut xf = base_xf.clone();
-                    xf.num_fmt_id = id;
-                    xf.apply_number_format = Some(true);
-                    wb.styles.cell_xfs.push(xf);
-                    u32::try_from(wb.styles.cell_xfs.len() - 1).unwrap_or(0)
-                }),
-                None => 0,
+            let style = match (&c.number_format, c.quote_prefix) {
+                (None, false) => 0,
+                (None, true) => quoted_style(&mut wb.styles, 0),
+                (Some(code), quoted) => {
+                    *style_of.entry((code.clone(), quoted)).or_insert_with(|| {
+                        let id = 164 + u32::try_from(wb.styles.num_fmts.len()).unwrap_or(0);
+                        wb.styles.num_fmts.push(bo_model::sheet::NumFmt {
+                            id,
+                            code: code.clone(),
+                        });
+                        let mut xf = base_xf.clone();
+                        xf.num_fmt_id = id;
+                        xf.apply_number_format = Some(true);
+                        xf.quote_prefix = quoted;
+                        wb.styles.cell_xfs.push(xf);
+                        u32::try_from(wb.styles.cell_xfs.len() - 1).unwrap_or(0)
+                    })
+                }
             };
             let mut cell = Cell::new(value);
             cell.style = style;
@@ -846,6 +851,20 @@ fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
             });
             ws.cells.insert((c.row, c.col), cell);
         }
+        let mut fonts = bo_text::FontManager::new();
+        let geom = bo_sheet::geometry::SheetGeometry::new(&ws, &wb.styles, &mut fonts);
+        ws.comments = (ls.notes.iter())
+            .map(|n| {
+                let cell = CellRef::new(n.row, n.col);
+                bo_model::sheet::Comment {
+                    cell,
+                    author: n.author.clone(),
+                    text: notes_cmd::new_runs(&n.text, &n.author),
+                    note: Some(notes_cmd::xls_box(n, cell, &geom)),
+                }
+            })
+            .collect();
+        ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
         wb.sheets.push(ws);
     }
     if wb.sheets.is_empty() {
@@ -986,6 +1005,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         pictures_from_ods(src, os, &wb, &mut ws, &mut picture_no);
         charts_from_ods(os, &wb, &mut ws);
         shapes_from_ods(os, &wb, &mut ws, &mut picture_no);
+        notes_cmd::from_ods(os, &wb, &mut ws);
         validations_from_ods(src, os, &mut ws);
         if let Some(p) = &os.page {
             page_from_ods(p, &mut ws);
@@ -3395,16 +3415,6 @@ fn ods_axes_to_sheet(os: &bo_odf::Sheet, ws: &mut Worksheet) {
         }
     }
     outline_from_ods(os, ws);
-    // §14.1 office:annotation → §18.7.3 comment.
-    ws.comments
-        .extend(os.comments.iter().map(|n| bo_model::sheet::Comment {
-            cell: CellRef::new(n.row, n.col),
-            author: n.author.clone(),
-            text: vec![bo_model::sheet::TextRun {
-                text: n.text.clone(),
-                font: None,
-            }],
-        }));
     if os.hidden {
         ws.state = bo_model::sheet::SheetState::Hidden;
     }
@@ -3504,16 +3514,6 @@ fn sheet_axes_to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
             }),
         }
     }
-    out.comments = ws
-        .comments
-        .iter()
-        .map(|c| bo_odf::CellComment {
-            row: c.cell.row,
-            col: c.cell.col,
-            author: c.author.clone(),
-            text: c.text.iter().map(|r| r.text.as_str()).collect(),
-        })
-        .collect();
     out.hidden = ws.state != bo_model::sheet::SheetState::Visible;
     // §18.3.1.66 pane with state="frozen": xSplit columns, ySplit rows.
     out.freeze = ws
@@ -3571,6 +3571,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         sheet_axes_to_ods(wb, ws, &mut sheet);
         pictures_to_ods(wb, si, &mut doc, &mut sheet);
         charts_to_ods(wb, si, &mut sheet);
+        notes_cmd::to_ods(wb, ws, &mut sheet);
         shapes_to_ods(wb, si, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
         sheet.page = page_to_ods(ws);
@@ -4064,6 +4065,37 @@ fn date_style(styles: &mut bo_model::sheet::Stylesheet, style: u32, fmt: &TypedF
     };
     xf.apply_number_format = Some(true);
     styles.add_xf(xf)
+}
+
+/// Cell `old` holding `text` as it is.
+fn text_cell(text: &str, old: Option<&Cell>) -> Cell {
+    Cell {
+        value: CellValue::Text(text.to_owned()),
+        formula: None,
+        vm: None,
+        image: None,
+        ..old.cloned().unwrap_or_default()
+    }
+}
+
+/// `style` with §18.8.45 `quotePrefix`: the text was typed after an apostrophe.
+fn quoted_style(styles: &mut bo_model::sheet::Stylesheet, style: u32) -> u32 {
+    let xf = styles.xf(style).cloned().unwrap_or_default();
+    if xf.quote_prefix {
+        return style;
+    }
+    styles.add_xf(bo_model::sheet::CellXf {
+        quote_prefix: true,
+        ..xf
+    })
+}
+
+/// Whether the text of `cell` is edited with its apostrophe. The format keeps the mark when a
+/// number is typed over the text; it says something of texts only.
+fn is_quoted(styles: &bo_model::sheet::Stylesheet, cell: &Cell) -> bool {
+    cell.formula.as_ref().is_none_or(|f| f.text.is_empty())
+        && matches!(cell.value, CellValue::Text(_) | CellValue::RichText(_))
+        && styles.xf(cell.style).is_some_and(|x| x.quote_prefix)
 }
 
 /// Turns what the user typed into a cell (keeping the cell's style).
@@ -4987,6 +5019,11 @@ impl SheetEngine {
             (_, CellValue::Error(e)) => e.as_str().to_owned(),
             (_, _) => String::new(),
         };
+        let input = if is_quoted(&wb.styles, cell) {
+            format!("'{input}")
+        } else {
+            input
+        };
         Ok(CellDetails {
             address,
             input,
@@ -5213,9 +5250,15 @@ impl SheetEngine {
             let text_fmt = prev
                 .as_ref()
                 .and_then(|c| styles.xf(c.style))
-                .is_some_and(|x| x.num_fmt_id == 49);
-            let (cell, mut date_fmt) = if text_fmt {
-                (input_to_cell(input, prev.as_ref(), &locale), None)
+                .is_some_and(|x| {
+                    x.num_fmt_id == 49 || styles.custom_num_fmt(x.num_fmt_id) == Some("@")
+                });
+            // A leading apostrophe makes a text of anything, whatever the format.
+            let as_text = input
+                .strip_prefix('\'')
+                .or_else(|| (text_fmt && !input.is_empty()).then_some(input.as_str()));
+            let (cell, mut date_fmt) = if let Some(text) = as_text {
+                (Some(text_cell(text, prev.as_ref())), None)
             } else {
                 input_to_cell_typed(input, prev.as_ref(), &locale, date1904, now)
             };
@@ -5226,6 +5269,9 @@ impl SheetEngine {
             }
             match cell {
                 Some(mut c) => {
+                    if input.starts_with('\'') {
+                        c.style = quoted_style(styles, c.style);
+                    }
                     if let Some(f) = &date_fmt {
                         c.style = date_style(styles, c.style, f);
                     }

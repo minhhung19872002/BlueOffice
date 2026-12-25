@@ -204,6 +204,8 @@ pub struct Clip {
     pub cut: bool,
     /// Merged ranges inside the copied range, relative to its top-left cell.
     pub merges: Vec<CellRange>,
+    /// Notes of the copied cells, where they were.
+    pub notes: Vec<bo_model::sheet::Comment>,
 }
 
 /// A cell address in any sheet.
@@ -286,6 +288,58 @@ pub enum SheetCommand {
     Comments {
         /// 0-based sheet index.
         sheet: usize,
+    },
+    /// Notes of a sheet in cell order (ECMA-376 Part 1, §18.7.3 `comment`).
+    Notes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the boxes are for; without it there are none.
+        #[serde(default)]
+        view: Option<DrawingView>,
+    },
+    /// Writes the note of a cell, a new one where there is none.
+    SetNote {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row.
+        row: u32,
+        /// 0-based column.
+        col: u32,
+        /// Its text, lines ended by `\n`.
+        text: String,
+        /// Who writes it (new notes).
+        #[serde(default)]
+        author: String,
+    },
+    /// Deletes the notes of the cells of `ranges`.
+    DeleteNotes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The cells.
+        ranges: Vec<Rng>,
+    },
+    /// Shows notes always or only under the pointer: of the cell `at`, else of the workbook.
+    ShowNotes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// `[row, col]`.
+        #[serde(default)]
+        at: Option<[u32; 2]>,
+        /// Always shown.
+        visible: bool,
+    },
+    /// Moves (`by`) and resizes (`size`) the box of a note by points.
+    MoveNote {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row of its cell.
+        row: u32,
+        /// 0-based column of its cell.
+        col: u32,
+        /// Points to the right and down.
+        by: [f64; 2],
+        /// Points added to the width and height.
+        size: [f64; 2],
     },
     /// New thread on a cell, or a reply to thread `parent`.
     AddComment {
@@ -3305,7 +3359,10 @@ impl SheetEngine {
             | C::UngroupShapes { sheet, .. }
             | C::SetShapeProps { sheet, .. }
             | C::PutDrawing { sheet, .. }
-            | C::DeleteShape { sheet, .. } => check(ws(*sheet)?, A::Objects),
+            | C::DeleteShape { sheet, .. }
+            | C::SetNote { sheet, .. }
+            | C::DeleteNotes { sheet, .. }
+            | C::MoveNote { sheet, .. } => check(ws(*sheet)?, A::Objects),
             C::FormatShapes { sheet, command, .. } if super::shape_format::edits(command) => {
                 check(ws(*sheet)?, A::Objects)
             }
@@ -3550,6 +3607,28 @@ impl SheetEngine {
                 self.resolve_comment(sheet, &id, done)?;
                 Ok(json!({ "ok": true }))
             }
+            C::Notes { sheet, view } => self.notes_list(sheet, view),
+            C::SetNote {
+                sheet,
+                row,
+                col,
+                text,
+                author,
+            } => self.set_note(sheet, CellRef::new(row, col), &text, &author),
+            C::DeleteNotes { sheet, ranges } => {
+                let ranges: Vec<CellRange> = ranges.iter().map(|r| r.range()).collect();
+                self.delete_notes(sheet, &ranges)
+            }
+            C::ShowNotes { sheet, at, visible } => {
+                self.show_notes(sheet, at.map(|[r, c]| CellRef::new(r, c)), visible)
+            }
+            C::MoveNote {
+                sheet,
+                row,
+                col,
+                by,
+                size,
+            } => self.move_note(sheet, CellRef::new(row, col), by, size),
             C::DeleteComment { sheet, id } => {
                 self.delete_comment(sheet, &id)?;
                 Ok(json!({ "ok": true }))
@@ -6514,8 +6593,11 @@ impl SheetEngine {
                     let (s, n) = replace_text(&input, query, with, match_case);
                     (n > 0).then_some(s)
                 };
-                if let Some(n) = new {
+                if let Some(mut n) = new {
                     count += 1;
+                    if super::is_quoted(&wb.styles, cell) {
+                        n.insert(0, '\'');
+                    }
                     by_sheet.entry(t.sheet).or_default().push((t.row, t.col, n));
                 }
             }
@@ -6603,12 +6685,14 @@ impl SheetEngine {
         } else {
             Vec::new()
         };
+        let notes = super::notes_cmd::notes_in(self.sheet(sheet)?, &range);
         self.clip = Some(super::Clip {
             sheet,
             range,
             cells,
             cut,
             merges,
+            notes,
         });
         Ok(json!({ "text": text }))
     }
@@ -6862,6 +6946,17 @@ impl SheetEngine {
                         }
                     }
                 }
+            }
+            if remerge && mode == PasteMode::All {
+                super::notes_cmd::paste_notes(
+                    wb,
+                    sheet,
+                    target,
+                    &clip,
+                    (h, w),
+                    transpose,
+                    skip_blanks,
+                );
             }
             super::paste_opts::apply(wb, sheet, target, extras);
             Ok(json!({ "range": Rng::of(target) }))

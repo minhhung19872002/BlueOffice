@@ -1,0 +1,94 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The corner of a cell with a note. */
+.mark,
+.threadMark {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-top: 6px solid var(--bo-note-mark, #e00000);
+  border-left: 6px solid transparent;
+}
+
+.threadMark {
+  border-top-width: 8px;
+  border-left-width: 8px;
+  border-top-color: var(--bo-thread-mark, #7a3fb0);
+}
+
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.lines line {
+  stroke: #000;
+}
+
+/* A note is a piece of paper: black on light in both themes, as it prints. */
+.box,
+.editor {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid #000;
+  background: #ffffe1;
+  color: #000;
+  font-family: Tahoma, 'Segoe UI', sans-serif;
+  line-height: 1.2;
+}
+
+.box {
+  overflow: hidden;
+  padding: 1px 3px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.box[data-fixed] {
+  pointer-events: auto;
+  cursor: text;
+}
+
+.editor {
+  pointer-events: auto;
+}
+
+.editor textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 1px 3px;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.edge {
+  position: absolute;
+  inset: -6px;
+  border: 6px solid rgb(120 120 120 / 35%);
+  cursor: move;
+}
+
+.handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1px solid #555;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, -50%);
+}

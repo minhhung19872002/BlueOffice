@@ -144,6 +144,23 @@ fn late_joiner_gets_the_workbook() {
     assert_eq!(a.view(), b.view());
 }
 
+/// §18.8.45 `quotePrefix`: the other side edits the text with its apostrophe too.
+#[test]
+fn text_typed_after_an_apostrophe_stays_text() {
+    let (mut a, mut b) = pair(&[(0, 0, "'00123")]);
+    assert_eq!(b.input_at(0, 0, 0), "'00123");
+    a.input(0, 1, 0, "'=A1+1");
+    settle(&mut a, &mut b);
+    for row in 0..2 {
+        let shown = b.input_at(0, row, 0);
+        b.input(0, row, 0, &shown);
+    }
+    settle(&mut a, &mut b);
+    assert_eq!(a.engine.cell(0, 0, 0).unwrap().display, "00123");
+    assert_eq!(a.input_at(0, 1, 0), "'=A1+1");
+    assert_eq!(a.view(), b.view());
+}
+
 #[test]
 fn row_insert_and_concurrent_formula_converge() {
     let (mut a, mut b) = pair(&[(0, 0, "1"), (1, 0, "2"), (2, 0, "3"), (4, 0, "=SUM(A1:A3)")]);

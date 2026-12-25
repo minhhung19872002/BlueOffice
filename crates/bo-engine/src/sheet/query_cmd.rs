@@ -1150,7 +1150,6 @@ pub(crate) fn sync_ecma_parts(wb: &mut Workbook) {
     let mut next_id = stripped.as_ref().map_or(0, |c| c.max_id) + 1;
     let mut names: Vec<String> = stripped.as_ref().map_or_else(Vec::new, |c| c.names.clone());
     let mut ours = Vec::new();
-    let mut qt_no = 1;
     for q in &defs {
         if !persist::has_connection(q) {
             continue;
@@ -1179,41 +1178,6 @@ pub(crate) fn sync_ecma_parts(wb: &mut Workbook) {
         next_id += 1;
         names.push(cname);
         ours.push(xml);
-        let mut part = format!("/xl/queryTables/queryTable{qt_no}.xml");
-        while wb
-            .opaque
-            .parts
-            .iter()
-            .any(|p| p.name.eq_ignore_ascii_case(&part))
-        {
-            qt_no += 1;
-            part = format!("/xl/queryTables/queryTable{qt_no}.xml");
-        }
-        qt_no += 1;
-        let t = &mut wb.sheets[s].tables[ti];
-        let fields: Vec<(u32, String)> = t.columns.iter().map(|c| (c.id, c.name.clone())).collect();
-        t.attrs.retain(|(k, _)| k != "tableType");
-        t.attrs.push(("tableType".into(), "queryTable".into()));
-        for (k, c) in t.columns.iter_mut().enumerate() {
-            c.attrs.retain(|(a, _)| a != "queryTableFieldId");
-            c.attrs
-                .push(("queryTableFieldId".into(), (k + 1).to_string()));
-        }
-        let mut rid = 1;
-        while t.rels.iter().any(|r| r.id == format!("rId{rid}")) {
-            rid += 1;
-        }
-        t.rels.push(OpaqueRel {
-            id: format!("rId{rid}"),
-            rel_type: persist::REL_QUERY_TABLE.into(),
-            target: part.clone(),
-            external: false,
-        });
-        wb.opaque.parts.push(OpaquePart {
-            name: part,
-            content_type: Some(persist::CT_QUERY_TABLE.into()),
-            data: persist::query_table_xml(q, id, &fields).into_bytes(),
-        });
     }
     // 3. Write (or drop) the connections part.
     match (

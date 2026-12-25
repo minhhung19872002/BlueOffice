@@ -673,6 +673,10 @@ pub struct CellComment {
     pub author: String,
     /// Paragraphs joined by `\n`.
     pub text: String,
+    /// `office:display`: shown at all times.
+    pub visible: bool,
+    /// Place and size over the sheet, in points: `svg:x`, `svg:y`, `svg:width`, `svg:height`.
+    pub rect: Option<[f64; 4]>,
 }
 
 /// Name of the automatic table style that hides a sheet.
@@ -1422,6 +1426,18 @@ impl TableReader<'_> {
                             .map(paragraph_text)
                             .unwrap_or_default(),
                         text: paragraphs_text(note),
+                        visible: note.attr(OFFICE, "display") == Some("true"),
+                        rect: {
+                            let of = |name| {
+                                note.attr(crate::ns::SVG, name)
+                                    .and_then(crate::units::parse_length)
+                                    .map(|t| f64::from(t.0) / 20.0)
+                            };
+                            of("x")
+                                .zip(of("y"))
+                                .zip(of("width").zip(of("height")))
+                                .map(|((x, y), (w, h))| [x, y, w, h])
+                        },
                     });
                 }
             }
@@ -2105,7 +2121,16 @@ enum Slot<'a> {
 
 /// §14.1 `office:annotation`.
 fn write_note(out: &mut String, n: &CellComment) {
-    out.push_str("<office:annotation>");
+    out.push_str("<office:annotation");
+    if n.visible {
+        out.push_str(" office:display=\"true\"");
+    }
+    if let Some([x, y, w, h]) = n.rect {
+        for (name, v) in [("x", x), ("y", y), ("width", w), ("height", h)] {
+            out.push_str(&format!(" svg:{name}=\"{}\"", pt(v)));
+        }
+    }
+    out.push('>');
     if !n.author.is_empty() {
         out.push_str("<dc:creator>");
         out.push_str(&escape(&n.author));
@@ -2982,12 +3007,15 @@ mod tests {
                             col: 1,
                             author: "Kế toán".into(),
                             text: "Lương gộp".into(),
+                            visible: true,
+                            rect: Some([60.0, 1.5, 120.0, 72.0]),
                         },
                         CellComment {
                             row: 10,
                             col: 2,
                             author: String::new(),
                             text: "trong vùng gộp".into(),
+                            ..CellComment::default()
                         },
                     ],
                     columns: vec![
@@ -3247,6 +3275,7 @@ mod tests {
                             col: 3,
                             author: "Nguyễn Văn A".into(),
                             text: "Dòng 1\nDòng  2 <&>".into(),
+                            ..CellComment::default()
                         },
                     ],
                     ..Sheet::default()

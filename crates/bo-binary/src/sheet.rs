@@ -36,6 +36,39 @@ pub struct Worksheet {
     pub hidden: bool,
     /// Cells in file order (row-major in practice).
     pub cells: Vec<Cell>,
+    /// Notes of cells ([MS-XLS] §2.4.179 Note).
+    pub notes: Vec<Note>,
+}
+
+/// A note of a cell.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Note {
+    /// 0-based row.
+    pub row: u32,
+    /// 0-based column.
+    pub col: u32,
+    /// Who wrote it.
+    pub author: String,
+    /// Its text, lines ended by `\n`.
+    pub text: String,
+    /// Always shown.
+    pub visible: bool,
+    /// Its box, when the file has one.
+    pub shape: Option<NoteShape>,
+}
+
+/// The box of a note ([MS-XLS] §2.5.193 OfficeArtClientAnchorSheet).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NoteShape {
+    /// First column, 1/1024 of its width, first row, 1/256 of its height; then the same of the
+    /// last column and row.
+    pub anchor: [u16; 8],
+    /// Keeps its place when cells move.
+    pub keeps_place: bool,
+    /// Keeps its size when cells are resized.
+    pub keeps_size: bool,
+    /// Fill as `RRGGBB`; `None`: the colour of notes.
+    pub fill: Option<String>,
 }
 
 impl Worksheet {
@@ -101,6 +134,8 @@ pub struct Cell {
     pub formula: Option<String>,
     /// Number format code when not "General".
     pub number_format: Option<String>,
+    /// The text was typed after an apostrophe.
+    pub quote_prefix: bool,
 }
 
 /// A cell value.

@@ -167,19 +167,15 @@ fn csv_query_load_refresh_undo_and_round_trip() {
     let conns = part(&parts, "xl/connections.xml").unwrap();
     assert!(conns.contains("type=\"6\"") && conns.contains("sourceFile=\"sales.csv\""));
     assert!(conns.contains("semicolon=\"1\"") || conns.contains("delimiter="));
-    let qt = parts
-        .iter()
-        .find(|(n, _)| n.starts_with("xl/queryTables/"))
-        .unwrap();
-    assert!(String::from_utf8_lossy(&qt.1).contains("connectionId=\"1\""));
+    // Excel opens neither a text connection without fields nor a table that hangs on one.
+    assert!(conns.contains("<textFields><textField/></textFields>"));
+    assert!(!parts.iter().any(|(n, _)| n.starts_with("xl/queryTables/")));
     let table = parts
         .iter()
         .find(|(n, _)| n.starts_with("xl/tables/table") && n.ends_with(".xml"))
         .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
         .unwrap();
-    assert!(table.contains("tableType=\"queryTable\""));
-    assert!(table.contains("queryTableFieldId=\"5\""));
-    assert!(parts.iter().any(|(n, _)| n.starts_with("xl/tables/_rels/")));
+    assert!(!table.contains("queryTable"));
     let defs = parts
         .iter()
         .find(|(n, d)| {
@@ -192,13 +188,6 @@ fn csv_query_load_refresh_undo_and_round_trip() {
     let again = e.save("xlsx", 0).unwrap();
     let parts2 = wb_parts(&again);
     assert_eq!(part(&parts2, "xl/connections.xml").unwrap(), conns);
-    assert_eq!(
-        parts2
-            .iter()
-            .filter(|(n, _)| n.starts_with("xl/queryTables/"))
-            .count(),
-        1
-    );
 
     let mut f = SheetEngine::new();
     f.open(&bytes, "q.xlsx").unwrap();
@@ -226,7 +215,7 @@ fn csv_query_load_refresh_undo_and_round_trip() {
         .collect();
     assert_eq!(before, after);
     assert_eq!(input(&f, 0, "A1"), "=SUM(Doanh_số[Số lượng])");
-    // Saving the reopened file keeps one connection and one query table.
+    // Saving the reopened file keeps one connection.
     let third = wb_parts(&f.save("xlsx", 0).unwrap());
     assert_eq!(
         part(&third, "xl/connections.xml")

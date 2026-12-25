@@ -433,7 +433,7 @@ fn deleting_one_of_two_file_slicers_keeps_the_other() {
     let workbook = part_text(&bytes, "/xl/workbook.xml").unwrap();
     assert_eq!(
         workbook
-            .matches("{46F421CA-312F-682f-3DD2-61675219B42D}")
+            .matches("{46BE6895-7355-4a93-B00E-2C351335B9C9}")
             .count(),
         1
     );

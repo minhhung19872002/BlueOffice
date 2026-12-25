@@ -465,7 +465,10 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
                     };
                     let mut fresh = |p: &str, ext: &str| names.fresh(|n| format!("{p}{n}.{ext}"));
                     let mut alloc = || ids.alloc();
-                    crate::formctl::write_controls(ws, unknown, &mut ctx, &mut fresh, &mut alloc)
+                    let unknown = crate::formctl::write_controls(
+                        ws, unknown, &mut ctx, &mut fresh, &mut alloc,
+                    );
+                    crate::notes::write_boxes(ws, unknown, &mut ctx, &mut fresh, &mut alloc)
                 };
                 let with_changes;
                 let ws_out = if unknown == ws.unknown {
@@ -683,6 +686,7 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
         let data = overrides.remove(&p.name).unwrap_or_else(|| p.data.clone());
         pkg.put_part(&p.name, data);
     }
+    crate::repair::sliced_pivots(&mut pkg);
     bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
 }

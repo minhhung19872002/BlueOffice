@@ -161,7 +161,7 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
     ws.comments = std::mem::take(&mut ws.comments)
         .into_iter()
         .filter_map(|mut c| {
-            c.cell = m.cell(c.cell)?;
+            c.move_to(m.cell(c.cell)?);
             Some(c)
         })
         .collect();
@@ -467,7 +467,7 @@ pub fn shift_cells(
             .into_iter()
             .filter_map(|mut c| {
                 if in_band(c.cell) {
-                    c.cell = m.cell(c.cell)?;
+                    c.move_to(m.cell(c.cell)?);
                 }
                 Some(c)
             })

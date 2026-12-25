@@ -41,7 +41,12 @@ const PALETTE: [&str; 8] = [
 
 const CAT_AX: u32 = 50_010;
 const VAL_AX: u32 = 50_020;
-const SER_AX: u32 = 50_030;
+/// `c:axId` of the series axis, and the axis itself (§21.2.2.175 serAx).
+pub(crate) const SER_AXIS_ID: &str = "<c:axId val=\"50030\"/>";
+pub(crate) const SER_AXIS: &str = "<c:serAx><c:axId val=\"50030\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:majorTickMark val=\"out\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"50020\"/><c:crosses val=\"autoZero\"/></c:serAx>";
+/// §21.2.2.228 view3D of a contour chart: seen from above. Without it the desktop spreadsheet
+/// draws a 3-D surface.
+pub(crate) const SURFACE_VIEW: &str = "<c:view3D><c:rotX val=\"90\"/><c:rotY val=\"0\"/><c:rAngAx val=\"0\"/><c:perspective val=\"0\"/></c:view3D>";
 /// Axes of the groups on the secondary value axis (a hidden category axis and a value axis at the
 /// right).
 const CAT_AX2: u32 = 50_040;
@@ -405,15 +410,15 @@ fn group_axis_ids(out: &mut String, secondary: bool) {
     }
 }
 
-/// Does a 3-D group need a series axis (§21.2.2.175 serAx)? Line and surface groups always have one,
-/// bar and area groups when their series stand one behind the other (`standard` grouping).
+/// Does a group need a series axis (§21.2.2.175 serAx)? Surface groups always, flat ones too (the
+/// desktop spreadsheet does not open a file without it), 3-D line groups always, 3-D bar and area groups when their series stand one behind the other (`standard` grouping).
 fn needs_ser_ax(p: &ChartPlot) -> bool {
-    p.three_d
-        && match p.kind {
-            ChartKind::Line | ChartKind::Surface => true,
-            ChartKind::Bar | ChartKind::Area => p.grouping.as_deref() == Some("standard"),
-            _ => false,
-        }
+    match p.kind {
+        ChartKind::Surface => true,
+        ChartKind::Line => p.three_d,
+        ChartKind::Bar | ChartKind::Area => p.three_d && p.grouping.as_deref() == Some("standard"),
+        _ => false,
+    }
 }
 
 /// A 3-D group: §21.2.2.15 bar3DChart, §21.2.2.96 line3DChart, §21.2.2.4 area3DChart,
@@ -422,7 +427,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, gap: u32) -> Option<bool
     let ids = |out: &mut String| {
         axis_ids(out);
         if needs_ser_ax(p) {
-            let _ = write!(out, "<c:axId val=\"{SER_AX}\"/>");
+            out.push_str(SER_AXIS_ID);
         }
     };
     let g = p.grouping.as_deref();
@@ -627,6 +632,7 @@ fn plot(
                 u8::from(p.flag)
             );
             group_axis_ids(out, secondary);
+            out.push_str(SER_AXIS_ID);
             out.push_str("</c:surfaceChart>");
         }
         // §21.2.2.126 ofPieChart (ofPieType pie | bar).
@@ -912,6 +918,8 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             u8::from(v.r_ang_ax),
             v.perspective.min(240)
         );
+    } else if chart.plots.iter().any(|p| p.kind == ChartKind::Surface) {
+        out.push_str(SURFACE_VIEW);
     }
     out.push_str("<c:plotArea><c:layout/>");
     let mut axes = false;
@@ -1040,10 +1048,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
         }
         // §21.2.2.175 serAx: the depth axis of a 3-D chart whose series stand one behind the other.
         if chart.plots.iter().any(needs_ser_ax) {
-            let _ = write!(
-                out,
-                "<c:serAx><c:axId val=\"{SER_AX}\"/><c:scaling><c:orientation val=\"minMax\"/></c:scaling><c:delete val=\"0\"/><c:axPos val=\"b\"/><c:majorTickMark val=\"out\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/><c:crossAx val=\"{VAL_AX}\"/><c:crosses val=\"autoZero\"/></c:serAx>"
-            );
+            out.push_str(SER_AXIS);
         }
         // §21.2.2.54 dTable.
         if chart.axes.data_table {

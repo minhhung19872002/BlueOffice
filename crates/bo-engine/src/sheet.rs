@@ -49,6 +49,7 @@ mod ole_cmd;
 mod paste_arith;
 mod paste_opts;
 mod pivot_cmd;
+mod places;
 mod png;
 mod print;
 mod print_cmd;

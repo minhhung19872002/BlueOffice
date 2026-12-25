@@ -70,6 +70,7 @@ import type {
   SheetHit,
   SheetHost,
   SheetObjects,
+  SheetPlaces,
   SheetRange,
   SheetNote,
   SheetThreadInfo,
@@ -285,6 +286,7 @@ import { cycleReference } from './formulaRef';
 import { editableInput, isArrayEntry } from './arrayFormula';
 import { EditLinksDialog } from './links';
 import { EditRangesDialog } from './editRanges';
+import { usePlaces } from './places';
 import { findNote, NotesLayer, NotesLink, type NoteState } from './notes';
 import {
   FormulaLink,
@@ -988,7 +990,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   }, [selection]);
   const [scroll, setScroll] = useState({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 800, h: 500 });
-  const [content, setContent] = useState({ w: 2000, h: 4000 });
+  const [content, setContent] = useState<{ w: number; h: number; sheet: number | null }>({
+    w: 2000,
+    h: 4000,
+    sheet: null,
+  });
   const [zoom, setZoom] = useState(1);
   const [edit, setEdit] = useState<EditState | null>(null);
   const [barText, setBarText] = useState('');
@@ -1317,10 +1323,34 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [t],
   );
 
+  const {
+    enter: enterSheet,
+    opened: openedPlaces,
+    store: storePlaces,
+  } = usePlaces({
+    host,
+    info,
+    sheet,
+    selection,
+    scroll,
+    scale,
+    scroller: scrollerRef,
+    laidOut: content.sheet,
+  });
+  /** The workbook as a file, with the places its sheets are at. */
+  const fileBytes = useCallback(
+    async (format: Parameters<SheetHost['save']>[0]) => {
+      if (!host) throw new Error('no workbook');
+      await storePlaces().catch(() => {});
+      return host.save(format, sheet);
+    },
+    [host, sheet, storePlaces],
+  );
+
   // ------------------------------------------------------------- loading
 
   const loaded = useCallback(
-    (wb: WorkbookInfo, name: string) => {
+    (wb: WorkbookInfo, name: string, places: SheetPlaces | null) => {
       // Pictures of the previous workbook (media part names repeat across files).
       cellImages?.clear();
       setInfo(wb);
@@ -1328,8 +1358,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       setLostNotice(wb.lost ?? []);
       setLostAsk(!!wb.lost?.length);
       setFileName(name);
-      setSheet(0);
-      setSelection(single({ row: 0, col: 0 }));
+      // Its size is that of the workbook before.
+      setContent((c) => ({ ...c, sheet: null }));
+      const first = openedPlaces(wb, places);
+      setSheet(first.sheet);
+      setSelection(first.selection);
       setScroll({ x: 0, y: 0 });
       setPainter(null);
       setLastCopy(null);
@@ -1341,7 +1374,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages, copied],
+    [platform, t, cellImages, copied, openedPlaces],
   );
 
   /**
@@ -1363,14 +1396,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         await null;
         setLoading(true);
         const wb = await start();
+        // The sheet the file shows first, and where each one was left.
+        const places = await host?.exec<SheetPlaces>({ cmd: 'places' }).catch(() => null);
         const latest = loadTicket.isLatest(ticket);
-        if (latest) loaded(wb, name);
+        if (latest) loaded(wb, name, places ?? null);
         return latest;
       } finally {
         if (loadTicket.isLatest(ticket)) setLoading(false);
       }
     },
-    [loaded, loadTicket],
+    [host, loaded, loadTicket],
   );
 
   /** Opens a file; an encrypted one ([MS-OFFCRYPTO]) asks for its password. */
@@ -1459,7 +1494,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (!host || !info) return;
     void host
       .contentSize(sheet)
-      .then(([w, h]) => setContent({ w, h }))
+      .then(([w, h]) => setContent({ w, h, sheet }))
       .catch(() => {});
   }, [host, info, sheet, revision]);
 
@@ -3461,7 +3496,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           );
           const saved = await saveState.file.save(
             platform.files,
-            await host.save('ods', sheet),
+            await fileBytes('ods'),
             name,
             mimeFor(name),
             { as: true },
@@ -3479,7 +3514,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         await refreshInfo();
         const saved = await saveState.file.save(
           platform.files,
-          await host.save('xlsx', sheet),
+          await fileBytes('xlsx'),
           name,
           mimeFor(name),
           { as: true },
@@ -3492,7 +3527,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         fail(e);
       }
     },
-    [host, fileName, t, refreshInfo, platform, sheet, fail, saveState, showSaved],
+    [host, fileName, t, refreshInfo, platform, fileBytes, fail, saveState, showSaved],
   );
   const saveAsTypeChosen = (ext: string) => saveOrAsk(() => writeAsType(ext));
 
@@ -3506,7 +3541,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     getFile: async () => {
       if (!host || !info) return null;
       return {
-        bytes: await host.save('xlsx', sheet),
+        bytes: await fileBytes('xlsx'),
         name: `${(fileName || info.name).replace(/\.[^.]+$/, '')}.xlsx`,
       };
     },
@@ -3662,7 +3697,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         return;
       }
       const ods = variant === undefined && saveState.ods;
-      const bytes = await s.host.save(ods ? 'ods' : 'xlsx', s.sheet);
+      const bytes = await fileBytes(ods ? 'ods' : 'xlsx');
       const name = ods
         ? withExtension(baseName(), 'ods')
         : saveName(baseName(), variant ?? info?.variant, 'xlsx');
@@ -4221,7 +4256,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       for (let i = s.sheet + by; i >= 0 && i < sheets.length; i += by) {
         if (sheets[i]?.hidden) continue;
         setSheet(i);
-        setSelection(single({ row: 0, col: 0 }));
+        setSelection(enterSheet(i));
         clearShape();
         return;
       }
@@ -9590,7 +9625,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   e.preventDefault();
                   if (i !== sheet) {
                     setSheet(i);
-                    setSelection(single({ row: 0, col: 0 }));
+                    setSelection(enterSheet(i));
                   }
                   sheetMenu.open({ x: e.clientX, y: e.clientY - 4, context: 'sheetTab', sheet: i });
                 }}
@@ -9603,10 +9638,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     pointSheet(i);
                     return;
                   }
-                  setSheet(i);
-                  setSelection(single({ row: 0, col: 0 }));
+                  if (i !== sheet) {
+                    setSheet(i);
+                    setSelection(enterSheet(i));
+                  }
                   clearShape();
-                  scrollerRef.current?.scrollTo(0, 0);
                   // The second click of a double click leaves the focus to the name box
                   // that opens (its deferred focus would close the rename at once).
                   if (e.detail < 2) focusInput();

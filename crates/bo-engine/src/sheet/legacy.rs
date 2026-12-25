@@ -139,7 +139,7 @@ fn draw(
                 z,
                 ..(**c).clone()
             };
-            bo_xlsx::normalise_series(&mut chart);
+            bo_xlsx::normalise_chart(&mut chart);
             ws.charts.push(chart);
         }
         bo_binary::Object::Element(xml) => {

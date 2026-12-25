@@ -4,8 +4,8 @@
 
 use bo_engine::sheet::SheetEngine;
 use bo_model::sheet::{
-    Border, CellValue, ColumnFilter, Fill, Font, SheetColor, Stylesheet, TextRun, ThemeColors,
-    Workbook,
+    Border, CellValue, ChartKind, ColumnFilter, Fill, Font, SheetColor, Stylesheet, TextRun,
+    ThemeColors, Workbook,
 };
 use std::fmt::Write as _;
 
@@ -583,6 +583,17 @@ fn drawn(wb: &Workbook) -> Vec<String> {
             let mut c = c.clone();
             c.part = String::new();
             (c.from_off, c.to_off) = ((0, 0), (0, 0));
+            for p in &mut c.plots {
+                let pie = matches!(p.kind, ChartKind::Pie | ChartKind::Doughnut);
+                for s in &mut p.series {
+                    // The usual width, said or not.
+                    s.line_w = s.line_w.filter(|w| *w != 28_575);
+                    // Only the labels of pies have lines.
+                    if let Some(l) = s.labels.as_mut().filter(|_| !pie) {
+                        l.leader_lines = None;
+                    }
+                }
+            }
             let name = c.z.unwrap_or_default();
             let lines = format!("{c:#?}");
             out.extend(lines.lines().map(|l| format!("chart {name}: {l}")));
@@ -688,8 +699,11 @@ fn an_xlsb_keeps_its_notes_and_comments() {
 #[test]
 fn what_is_not_read_is_told() {
     for ext in ["xls", "xlsb"] {
-        let mut e = opened(&format!("parts.{ext}"));
+        let e = opened(&format!("parts.{ext}"));
         assert_eq!(e.info().unwrap().lost, NOTHING, "{ext}");
+        // A chart sheet and a pivot table.
+        let mut e = opened(&format!("lost.{ext}"));
+        assert_eq!(e.info().unwrap().lost, ["charts", "pivotTables"], "{ext}");
         // The next workbook starts anew.
         e.new_workbook("new.xlsx").unwrap();
         assert_eq!(e.info().unwrap().lost, NOTHING);
@@ -697,4 +711,23 @@ fn what_is_not_read_is_told() {
         assert_eq!(e.info().unwrap().lost, NOTHING);
     }
     assert_eq!(opened("parts.xlsx").info().unwrap().lost, NOTHING);
+}
+
+#[test]
+fn every_format_keeps_the_places_of_its_sheets() {
+    let places = |e: &mut SheetEngine| e.exec_json(r#"{"cmd":"places"}"#).unwrap();
+    let want = places(&mut opened("look.xlsx"));
+    for ext in ["xls", "xlsb"] {
+        let mut e = opened(&format!("look.{ext}"));
+        assert_eq!(places(&mut e), want, "{ext}");
+        let set = r#"{"cmd":"setPlaces","active":0,"sheets":[
+            {"sheet":0,"active":[7,2],"range":[5,1,7,2],"topLeft":[4,1]}]}"#;
+        e.exec_json(set).unwrap();
+        let now = places(&mut e);
+        assert_ne!(now, want);
+        let saved = e.save("xlsx", 0).unwrap();
+        let mut back = SheetEngine::new();
+        back.open(&saved, "back.xlsx").unwrap();
+        assert_eq!(places(&mut back), now);
+    }
 }

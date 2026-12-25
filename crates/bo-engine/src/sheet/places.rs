@@ -29,14 +29,21 @@ const TAB: &str = "activeTab=\"";
 /// The start tag of the first window of the workbook: which unknown element, and its bytes there.
 fn window(wb: &Workbook) -> Option<(usize, std::ops::Range<usize>)> {
     wb.unknown.iter().enumerate().find_map(|(k, u)| {
-        let from = u.xml.find("<workbookView").filter(|_| u.xml.starts_with("<bookViews"))?;
+        let from = u
+            .xml
+            .find("<workbookView")
+            .filter(|_| u.xml.starts_with("<bookViews"))?;
         let len = u.xml[from..].find('>')?;
         Some((k, from..from + len))
     })
 }
 
 fn active_tab(wb: &Workbook) -> usize {
-    let shown = |i: &usize| wb.sheets.get(*i).is_some_and(|s| s.state == SheetState::Visible);
+    let shown = |i: &usize| {
+        wb.sheets
+            .get(*i)
+            .is_some_and(|s| s.state == SheetState::Visible)
+    };
     window(wb)
         .and_then(|(k, tag)| {
             let value = wb.unknown[k].xml[tag].split(TAB).nth(1)?;
@@ -64,7 +71,10 @@ fn set_active_tab(wb: &mut Workbook, active: usize) {
             let after = rest.split_once('"').map_or("", |r| r.1);
             format!("{before}{TAB}{active}\"{after}")
         }
-        None => format!("<workbookView {TAB}{active}\"{}", &old["<workbookView".len()..]),
+        None => format!(
+            "<workbookView {TAB}{active}\"{}",
+            &old["<workbookView".len()..]
+        ),
     };
     xml.replace_range(tag, &new);
 }

@@ -56,7 +56,7 @@ mod xmlpatch;
 
 pub use attach::attach_drawing;
 pub use autofilter::{auto_filter_xml, parse_auto_filter_xml};
-pub use chart::normalise_series;
+pub use chart::normalise as normalise_chart;
 pub use csv::{read_csv, write_csv, CsvOptions};
 pub use notes::attach_notes;
 pub use read::{read_xlsx, read_xlsx_with_limits, theme_colors};

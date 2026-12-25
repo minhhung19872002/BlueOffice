@@ -166,6 +166,9 @@ struct Exact {
     fill: Option<ChartColor>,
     line: Option<ChartColor>,
     width: Option<u32>,
+    /// It is said that there is no fill, and no line.
+    no_fill: bool,
+    no_line: bool,
     /// Nothing is said: all of it is automatic.
     plain: bool,
 }
@@ -218,6 +221,8 @@ fn exact_of(xml: &[u8]) -> Option<Exact> {
                 let w = value(b"w").and_then(|w| w.trim().parse::<u32>().ok());
                 out.width = w.filter(|w| *w <= 20_116_800);
             }
+            "noFill" if path.len() == 1 => out.no_fill = true,
+            "noFill" if path.len() == 2 && path[1] == "ln" => out.no_line = true,
             "srgbClr" => {
                 let v = value(b"val").and_then(|v| u32::from_str_radix(v.trim(), 16).ok());
                 if let Some(v) = v {
@@ -269,15 +274,24 @@ fn put(path: &[String], c: ChartColor, out: &mut Exact) {
 struct Stroke {
     color: Option<ChartColor>,
     width: Option<u32>,
+    /// It is said that there is none.
+    none: bool,
+}
+
+impl From<Exact> for Stroke {
+    fn from(x: Exact) -> Stroke {
+        Stroke {
+            color: x.line,
+            width: x.width,
+            none: x.no_line,
+        }
+    }
 }
 
 /// LineFormat, unless the file has the exact one.
 fn stroke(n: &Node<'_>) -> Stroke {
     if let Some(x) = exact(n, 0) {
-        return Stroke {
-            color: x.line,
-            width: x.width,
-        };
+        return x.into();
     }
     n.get(LINE_FORMAT).map(line_format).unwrap_or_default()
 }
@@ -285,7 +299,10 @@ fn stroke(n: &Node<'_>) -> Stroke {
 fn line_format(f: &Node<'_>) -> Stroke {
     // lns 5: no line.
     if f.word(4) == 5 {
-        return Stroke::default();
+        return Stroke {
+            none: true,
+            ..Stroke::default()
+        };
     }
     let width = match i16_at(f.data, 6).unwrap_or(0) {
         -1 => 3175,
@@ -296,6 +313,7 @@ fn line_format(f: &Node<'_>) -> Stroke {
     Stroke {
         color: long_rgb(f.data, 0),
         width: Some(width),
+        none: false,
     }
 }
 
@@ -317,6 +335,19 @@ fn fill(n: &Node<'_>) -> Option<ChartColor> {
         (p[5] & 0x19 == 0).then(|| long_rgb(p, 2))?
     });
     gel.or_else(|| long_rgb(f.data, 0))
+}
+
+/// Whether the fill of `n` is automatic, and whether there is none.
+fn fill_said(n: &Node<'_>) -> (bool, bool) {
+    if let Some(x) = exact(n, 0) {
+        return (x.fill.is_none() && !x.no_fill, x.no_fill);
+    }
+    // fAuto, fls 0
+    let f = n.get(AREA_FORMAT);
+    (
+        f.is_none_or(|f| f.word(10) & 1 != 0),
+        f.is_some_and(|f| f.word(8) == 0),
+    )
 }
 
 /// MarkerFormat.
@@ -387,6 +418,8 @@ fn trend(n: &Node<'_>) -> Trendline {
 
 /// A series and the group it is drawn with.
 struct Series {
+    /// Nothing is said about how it looks.
+    plain: bool,
     group: u16,
     series: ChartSeries,
 }
@@ -457,7 +490,14 @@ fn series(
                 }
             }
         }
-        out.push(Some(Series { group, series: s }));
+        // Older files say all the colours.
+        let look = n.all(DATA_FORMAT).find(|f| f.word(0) == 0xFFFF);
+        let plain = look.and_then(|f| exact(f, 0)).is_none_or(|x| x.plain);
+        out.push(Some(Series {
+            plain,
+            group,
+            series: s,
+        }));
     }
     out.into_iter().flatten().collect()
 }
@@ -634,10 +674,7 @@ fn axis(n: &Node<'_>) -> Axis {
             let which = what.take();
             // The exact lines come later, named by the same numbers.
             let line = match which.and_then(|k| exact(n, k)) {
-                Some(x) => Stroke {
-                    color: x.line,
-                    width: x.width,
-                },
+                Some(x) => x.into(),
                 None => line_format(r),
             };
             match which {
@@ -649,9 +686,11 @@ fn axis(n: &Node<'_>) -> Axis {
                         o.deleted = true;
                         (o.major_tick, o.label_pos) = (None, None);
                     }
+                    out.options.line = Some(!line.none || out.options.deleted);
                     out.line = Some(line);
                 }
-                Some(1) => out.grid = Some(line),
+                // Gridlines without a line are none.
+                Some(1) => out.grid = Some(line).filter(|l| !l.none),
                 Some(2) => out.options.minor_grid = true,
                 _ => {}
             }
@@ -734,14 +773,24 @@ pub(crate) fn read(
     }
     if let Some(f) = chart.get(FRAME) {
         out.format.chart_fill = fill(f);
-        out.format.chart_line = stroke(f).color;
+        out.format.chart_no_fill = fill_said(f).1;
+        let line = stroke(f);
+        out.format.chart_line = line.color;
+        out.format.chart_no_line = line.none;
     }
     out.format.classic = unformatted(chart);
     let gap = groups.iter().find_map(|g| g.gap);
     out.format.gap_width = gap.filter(|g| *g != 150);
     for s in series(chart, &groups, ctx, lost) {
         let at = groups.iter().position(|g| g.index == s.group).unwrap_or(0);
-        let mut s = s.series;
+        let (plain, mut s) = (s.plain, s.series);
+        let kind = &groups[at].plot.kind;
+        let pie = matches!(
+            kind,
+            ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie
+        );
+        let bare = s.fill.is_none() && s.line.is_none();
+        out.format.auto_series |= pie || bare && (plain || *kind == ChartKind::Scatter);
         let points = s.point_labels.iter_mut().map(|l| &mut l.1);
         for l in s.labels.iter_mut().chain(points) {
             // On unless it is said that there are none.
@@ -796,8 +845,20 @@ fn axes(parent: &Node<'_>, secondary: bool, out: &mut Chart) {
     }
     // The frame after PlotArea is that of the plot.
     let plot = parent.inner.iter().skip_while(|n| n.typ != PLOT_AREA);
-    if let Some(f) = plot.skip(1).find(|n| n.typ == FRAME) {
-        out.format.plot_fill = fill(f);
+    let frame = plot.skip(1).find(|n| n.typ == FRAME);
+    out.format.plot_fill = frame.and_then(fill);
+    out.format.plot_auto = frame.is_none_or(|f| fill_said(f).0);
+    if parent.get(AXIS).is_none() {
+        return;
+    }
+    // The values cross between the categories, or in the middle of one (fBetween).
+    let cats = parent.all(AXIS).find_map(|n| n.get(CAT_SER_RANGE));
+    let mid = cats.is_none_or(|c| c.word(6) & 1 == 0);
+    if secondary {
+        out.axes.val2.cross_mid = mid;
+    } else {
+        out.axes.val.cross_mid = mid;
+        out.axes.cat.cross_mid = cats.is_none();
     }
 }
 

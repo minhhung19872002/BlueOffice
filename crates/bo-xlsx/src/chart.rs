@@ -458,8 +458,23 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     }
     // Shape and text properties of the chart's elements (CORE-CHART-007).
     out.format = crate::chart_format::read_format(&dom, chart);
-    normalise_lines(&mut out);
-    normalise_series(&mut out);
+    let plain = |p: &ChartPlot, g: &Node| {
+        let pie = matches!(
+            p.kind,
+            ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie
+        );
+        let mut ser = g.children.iter().filter(|c| c.name == "ser");
+        match p.kind {
+            _ if pie => (p.series.iter()).any(|s| s.point_fills.len() < s.values.len()),
+            ChartKind::Scatter => (p.series.iter()).any(|s| s.fill.is_none() && s.line.is_none()),
+            _ => ser.any(|s| s.child("spPr").is_none()),
+        }
+    };
+    let groups = chart.child("plotArea").map(|pa| pa.children.iter());
+    let groups = groups.into_iter().flatten();
+    let groups = groups.filter(|c| c.name.ends_with("Chart"));
+    out.format.auto_series = out.plots.iter().zip(groups).any(|(p, g)| plain(p, g));
+    normalise(&mut out);
     // §21.2.2.93 legend
     if let Some(l) = chart.child("legend") {
         out.legend = Some(l.val_of("legendPos").unwrap_or_else(|| "r".into()));
@@ -559,9 +574,15 @@ fn normalise_lines(c: &mut Chart) {
     }
 }
 
+/// Keeps what the writer derives from the chart format only where it differs from it.
+pub fn normalise(c: &mut Chart) {
+    normalise_lines(c);
+    normalise_series(c);
+}
+
 /// Series options the writer derives from the chart format (line width, markers) are kept on a
 /// series only where they differ from it.
-pub fn normalise_series(c: &mut Chart) {
+fn normalise_series(c: &mut Chart) {
     let fmt = &c.format;
     for p in &mut c.plots {
         let line_like = matches!(

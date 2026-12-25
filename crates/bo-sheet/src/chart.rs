@@ -1327,6 +1327,43 @@ pub fn default_color(c: Option<&ChartColor>, i: usize) -> Rgba {
     }
 }
 
+/// The colours of a chart on a sheet of `wb`: those of its theme (§20.1.6.2 clrScheme), also for
+/// series without a colour, else [`default_color`].
+pub fn book_color(wb: &Workbook) -> impl Fn(Option<&ChartColor>, usize) -> Rgba {
+    let theme: Option<Vec<u32>> = wb.theme.as_ref().and_then(|t| {
+        let hex = |c: &String| u32::from_str_radix(c.trim(), 16).ok();
+        t.colors.iter().take(10).map(hex).collect()
+    });
+    let theme = theme.filter(|t| t.len() == 10);
+    move |c, i| {
+        let Some(theme) = &theme else {
+            return default_color(c, i);
+        };
+        let named = |name: &str| match name {
+            "tx1" | "dk1" => Some(theme[0]),
+            "bg1" | "lt1" => Some(theme[1]),
+            "tx2" | "dk2" => Some(theme[2]),
+            "bg2" | "lt2" => Some(theme[3]),
+            _ => {
+                let n = name.strip_prefix("accent")?.parse::<usize>().ok()?;
+                theme[4..].get(n.checked_sub(1)?).copied()
+            }
+        };
+        let v = match c {
+            None => Some(theme[4 + i % 6]),
+            Some(ChartColor::Rgb(_)) => None,
+            Some(ChartColor::Scheme(name)) => named(name),
+            Some(ChartColor::SchemeMod(name, mods)) => {
+                named(name).map(|v| bo_model::sheet::apply_color_mods(v, mods))
+            }
+        };
+        v.map_or_else(
+            || default_color(c, i),
+            |v| Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255),
+        )
+    }
+}
+
 /// Default text of an automatic chart title with several series (§21.2.2.210 title without
 /// text), as the reference draws it with an en-US interface.
 pub const AUTO_TITLE: &str = "Chart Title";
@@ -1375,7 +1412,7 @@ pub fn draw_chart(
         w,
         h,
         locale,
-        &default_color,
+        &book_color(wb),
         true,
         label,
         out,
@@ -5132,6 +5169,29 @@ mod tests {
 
     use super::*;
     use bo_model::sheet::Cell;
+
+    #[test]
+    fn a_chart_has_the_colours_of_the_theme() {
+        let mut wb = Workbook::default();
+        let rgb = |v: u32| Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255);
+        assert_eq!(book_color(&wb)(None, 1), PALETTE[1]);
+        wb.theme = Some(bo_model::sheet::ThemeColors {
+            colors: (0..12).map(|i| format!("0000{i:02X}")).collect(),
+        });
+        let color = book_color(&wb);
+        let scheme = |n: &str| ChartColor::Scheme(n.into());
+        assert_eq!(color(None, 0), rgb(4));
+        assert_eq!(color(None, 7), rgb(5));
+        assert_eq!(color(Some(&scheme("accent6")), 0), rgb(9));
+        assert_eq!(color(Some(&scheme("bg1")), 0), rgb(1));
+        assert_eq!(
+            color(Some(&scheme("accent7")), 0),
+            default_color(Some(&scheme("accent7")), 0)
+        );
+        assert_eq!(color(Some(&ChartColor::Rgb(0x12_3456)), 0), rgb(0x12_3456));
+        let grey = ChartColor::SchemeMod("accent6".into(), vec![("lumMod".into(), 50_000)]);
+        assert_ne!(color(Some(&grey), 0), rgb(9));
+    }
 
     fn wb() -> Workbook {
         let mut wb = Workbook::new();

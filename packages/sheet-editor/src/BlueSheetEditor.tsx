@@ -8209,7 +8209,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       {lostNotice.length > 0 && (
         <div className={styles.macroBar} role="status" data-testid="lost-notice">
           <span>{t('legacy.lost.notice', { parts: lostNames(lostNotice) })}</span>
-          <button type="button" onClick={() => setLostNotice([])}>
+          <button
+            type="button"
+            onClick={() => {
+              setLostNotice([]);
+              // The button goes away: the keys go to the cells again.
+              focusInput();
+            }}
+          >
             {t('security.dismiss')}
           </button>
         </div>
@@ -8226,7 +8233,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           >
             {t('legacy.undo')}
           </button>
-          <button type="button" onClick={() => setLegacyNotice(0)}>
+          <button
+            type="button"
+            onClick={() => {
+              setLegacyNotice(0);
+              focusInput();
+            }}
+          >
             {t('security.dismiss')}
           </button>
         </div>

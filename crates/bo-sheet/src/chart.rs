@@ -2196,9 +2196,10 @@ fn draw_xy(
 }
 
 /// Room of one label line of a value axis in ems: closer gridlines take the next coarser unit.
-/// Measured through the reference's object model on 378 line and column charts (18 maxima
-/// 4.3 – 900, plots 64 – 588 pt high, 8 / 12 / 18 pt labels): 1.315 em is refused, 1.348 em taken.
-const VALUE_LINE_EM: f64 = 1.33;
+/// Measured through the object model of the three reference applications on 948 line and column
+/// charts (15 maxima 4.3 – 900, plots 64 – 588 pt high, 8 / 12 / 18 pt labels): 1.330 em is
+/// refused, 1.348 em taken, by the same rule in all three.
+const VALUE_LINE_EM: f64 = 1.34;
 
 /// The reference's automatic value scale for data `lo..=hi` on a plot `ph` points high with
 /// `font`-point labels: `(min, max, unit)` (see `draw_xy_plain`). The unit is the spreadsheet's
@@ -2230,7 +2231,23 @@ fn classic_scale(lo: f64, hi: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)
     } else {
         b
     };
-    let mut step = excel_unit(pb - pa);
+    fit_unit(pa, pb, excel_unit(pb - pa), ph, font)
+}
+
+/// The scale of a 100 % stacked chart, whose shares run over `lo..=hi` percent: no room beyond the
+/// data and a tenth of the axis as the finest unit (measured with [`classic_scale`]: 0 – 100 % by
+/// 10, by 20 when 10 leaves under 1.34 em; shares down to −55 % give −60 – 100 % by 20).
+fn percent_scale(lo: f64, hi: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)> {
+    if !(lo.is_finite() && hi.is_finite()) || hi <= lo {
+        return None;
+    }
+    // The shares add up to 100 but for rounding: the unit is that of a span just under it.
+    let (lo, hi) = (lo + 1e-7, hi - 1e-7);
+    fit_unit(lo, hi, excel_unit(hi - lo), ph, font)
+}
+
+/// The bounds and the unit, from `step` on, that leave a label line between the gridlines.
+fn fit_unit(pa: f64, pb: f64, mut step: f64, ph: f64, font: f64) -> Option<(f64, f64, f64)> {
     for _ in 0..40 {
         let (l, h) = ((pa / step).floor() * step, (pb / step).ceil() * step);
         if ph * step / (h - l) >= VALUE_LINE_EM * font || (h - l) / step <= 1.0 {
@@ -2473,13 +2490,27 @@ fn draw_xy_plain(
         .flat_map(|(_, s)| s.iter().flat_map(|s| s.vals.iter().flatten().copied()))
         .filter(|v| *v > 0.0)
         .fold(f64::MAX, f64::min);
+    // The value axis of 100 % stacked plots runs over shares: here 0..100, in the file 0..1.
+    let shares = plots.iter().any(|(p, _)| !p.secondary)
+        && plots
+            .iter()
+            .filter(|(p, _)| !p.secondary)
+            .all(|(p, _)| percent_of(p));
+    let in_shares = |v: Option<f64>| v.map(|v| if shares { v * 100.0 } else { v });
+    let val_text = |v: f64| {
+        if shares {
+            elements::fmt_share(v, &axes.val, locale)
+        } else {
+            elements::fmt_tick(v, &axes.val, locale)
+        }
+    };
     let mut scale1 = elements::val_scale(
         vmin,
         vmax,
         positive_min,
-        (axes.min, axes.max),
+        (in_shares(axes.min), in_shares(axes.max)),
         axes.log_base,
-        axes.val.major_unit,
+        in_shares(axes.val.major_unit),
     );
     // The reference's automatic scale (Look::use_classic): the data's range (zero kept out
     // when the spread is under a sixth of the largest value), padded as the spreadsheet does
@@ -2488,8 +2519,8 @@ fn draw_xy_plain(
     // step by 5). Other charts take the coarser unit only when their labels do not fit.
     let ph = (b - (1.486 * font + 8.66) - t).max(1.0);
     let crowded = ph * scale1.step < VALUE_LINE_EM * font * (scale1.hi - scale1.lo);
-    if (look.classic || crowded)
-        && !horizontal
+    if (look.classic || crowded || shares)
+        && (!horizontal || shares)
         && !scatter
         && axes.min.is_none()
         && axes.max.is_none()
@@ -2507,7 +2538,13 @@ fn draw_xy_plain(
                 .flat_map(|(_, ss)| ss.iter().flat_map(|s| s.vals.iter().flatten().copied()))
                 .fold(vmax, f64::min)
         };
-        if let Some((lo, hi, step)) = classic_scale(dmin, vmax, ph, font) {
+        let fitted = match (shares, horizontal) {
+            // Labels side by side need the width, not the height: the finest unit.
+            (true, true) => percent_scale(vmin, vmax, f64::INFINITY, font),
+            (true, false) => percent_scale(vmin, vmax, ph, font),
+            _ => classic_scale(dmin, vmax, ph, font),
+        };
+        if let Some((lo, hi, step)) = fitted {
             scale1 =
                 elements::val_scale(lo, hi, positive_min, (Some(lo), Some(hi)), None, Some(step));
         }
@@ -2624,13 +2661,7 @@ fn draw_xy_plain(
         scale1
             .ticks()
             .into_iter()
-            .map(|tv| {
-                text_width(
-                    label,
-                    &elements::fmt_tick(untf(tv), &axes.val, locale),
-                    font,
-                )
-            })
+            .map(|tv| text_width(label, &val_text(untf(tv)), font))
             .fold(0.0, f64::max)
             + 0.85 * font
     } else {
@@ -2731,7 +2762,7 @@ fn draw_xy_plain(
     }
     // minorGridlines of the value axis, under the major ones.
     if axes.val.minor_grid {
-        for f in scale1.minor(axes.val.minor_unit) {
+        for f in scale1.minor(in_shares(axes.val.minor_unit)) {
             out.push(if horizontal {
                 vline(pl + f * pw, pt, pb, elements::GRID_MINOR, 0.35)
             } else {
@@ -2743,7 +2774,7 @@ fn draw_xy_plain(
     for tv in scale1.ticks() {
         let v = untf(tv);
         let f = scale1.frac(tv);
-        let text = elements::fmt_tick(v, &axes.val, locale);
+        let text = val_text(v);
         if horizontal {
             let x = pl + f * pw;
             if look.val_grid {
@@ -2809,7 +2840,7 @@ fn draw_xy_plain(
     }
     // minorTickMark of the value axis.
     if axes.val.minor_tick.is_some() {
-        for f in scale1.minor(axes.val.minor_unit) {
+        for f in scale1.minor(in_shares(axes.val.minor_unit)) {
             let (at, along_x, inward) = if horizontal {
                 ((pl + f * pw, pb), true, -1.0)
             } else {
@@ -5138,11 +5169,31 @@ mod tests {
             (4.3, 138.91, 12.0, 5.0, 1.0),
             (4.3, 78.91, 12.0, 6.0, 2.0),
             (4.3, 64.11, 18.0, 5.0, 5.0),
+            (47.0, 79.8, 12.0, 60.0, 20.0),
         ] {
             let (lo, top, step) = super::classic_scale(0.0, hi, ph, font).unwrap();
             assert!(
                 lo == 0.0 && (top - max).abs() < 1e-9 && (step - unit).abs() < 1e-9,
                 "{hi} on {ph} pt at {font} pt: {lo}..{top} by {step}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_share_axis_ends_at_the_whole() {
+        // Read from the reference: smallest share, plot height, label size → axis, unit.
+        for (lo, ph, font, min, unit) in [
+            (0.0, 208.91, 12.0, 0.0, 10.0),
+            (0.0, 578.91, 12.0, 0.0, 10.0),
+            (0.0, 138.91, 12.0, 0.0, 20.0),
+            (0.0, 78.91, 12.0, 0.0, 50.0),
+            (-54.7, 155.35, 12.0, -60.0, 20.0),
+            (-54.7, 95.35, 12.0, -100.0, 50.0),
+        ] {
+            let (a, b, step) = super::percent_scale(lo, 100.0, ph, font).unwrap();
+            assert!(
+                (a - min).abs() < 1e-9 && (b - 100.0).abs() < 1e-9 && (step - unit).abs() < 1e-9,
+                "{lo} on {ph} pt at {font} pt: {a}..{b} by {step}"
             );
         }
     }

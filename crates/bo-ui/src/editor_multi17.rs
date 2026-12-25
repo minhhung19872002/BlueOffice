@@ -38,7 +38,7 @@ pub(crate) struct Multi17 {
     pub annot_tool: bool,
     pub sel: Vec<Annot>,
     /// Tab and edit count the selection was read at.
-    key: Option<(usize, u32)>,
+    pub(crate) key: Option<(usize, u32)>,
     drag: Option<Dragging>,
 }
 

@@ -5639,7 +5639,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     openModel,
     modelPivot,
     runAutoSum,
-    zoom,
     showSaved,
     tellLost,
   ]);

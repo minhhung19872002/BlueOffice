@@ -1079,8 +1079,15 @@ pub fn anchor_xml(chart: &Chart, shape_id: u32, rel_id: &str) -> String {
     let mut out = String::new();
     let _ = write!(
         out,
-        "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>",
-        chart.from.col, chart.from.row, to.col, to.row
+        "<xdr:twoCellAnchor editAs=\"oneCell\"><xdr:from><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:from><xdr:to><xdr:col>{}</xdr:col><xdr:colOff>{}</xdr:colOff><xdr:row>{}</xdr:row><xdr:rowOff>{}</xdr:rowOff></xdr:to>",
+        chart.from.col,
+        chart.from_off.0,
+        chart.from.row,
+        chart.from_off.1,
+        to.col,
+        chart.to_off.0,
+        to.row,
+        chart.to_off.1
     );
     if chart.plots.first().is_some_and(|p| p.kind.is_ex()) {
         // A chartex frame is an mc:AlternateContent choice (ECMA-376 Part 3, §10.2.1) for the
@@ -1171,7 +1178,7 @@ pub fn add_relationships(
 fn chart_anchor(wb: &Workbook, sheet: usize, index: usize) -> Option<(String, String)> {
     let ws = wb.sheets.get(sheet)?;
     let chart = ws.charts.get(index)?;
-    if chart.part.is_empty() {
+    if chart.part.is_empty() || chart.unplaced {
         return None;
     }
     for rel in ws
@@ -1295,8 +1302,7 @@ type Frame<'a> = (
 
 /// The drawing anchors of the file charts of `sheet` whose cells no longer
 /// match the model (rows or columns inserted / deleted, §20.5.2.15 from,
-/// §20.5.2.32 to): only the `col` / `row` values change, offsets and the rest
-/// of the drawing part stay as read. Patched drawings go to `overrides`.
+/// §20.5.2.32 to): only the markers change, the rest of the drawing part stays as read. Patched drawings go to `overrides`.
 pub(crate) fn sync_anchors(
     wb: &Workbook,
     sheet: usize,
@@ -1306,7 +1312,11 @@ pub(crate) fn sync_anchors(
         return;
     };
     for (i, ch) in ws.charts.iter().enumerate() {
-        if ch.part.is_empty() || ch.dirty || ch.anchor == ChartAnchor::Absolute {
+        if ch.part.is_empty()
+            || ch.unplaced
+            || ch.in_group.is_some()
+            || ch.anchor == ChartAnchor::Absolute
+        {
             continue;
         }
         let Some((drawing, rel_id)) = chart_anchor(wb, sheet, i) else {
@@ -1324,8 +1334,11 @@ pub(crate) fn sync_anchors(
         let Some(text) = text else { continue };
         let to = (ch.anchor == ChartAnchor::TwoCell)
             .then_some(ch.to)
-            .flatten();
-        if let Some(patched) = sync_anchor(&text, &rel_id, ch.from, to) {
+            .flatten()
+            .map(|to| (to, Some(ch.to_off)));
+        let at = text.find(&format!(":id=\"{rel_id}\""));
+        let from = (ch.from, Some(ch.from_off));
+        if let Some(patched) = at.and_then(|at| sync_anchor_at(&text, at, from, to)) {
             overrides.insert(drawing, patched.into_bytes());
         }
     }
@@ -1371,7 +1384,7 @@ pub(crate) fn sync_anchors(
             if must.is_some_and(|m| !text[s..e].contains(m)) {
                 continue;
             }
-            if let Some(p) = sync_anchor_at(&text, at, *from, *to) {
+            if let Some(p) = sync_anchor_at(&text, at, (*from, None), to.map(|to| (to, None))) {
                 text = p;
                 changed = true;
             }
@@ -1382,12 +1395,6 @@ pub(crate) fn sync_anchors(
     }
 }
 
-/// `text` with the `from` (and `to`) cell of the anchor of `rel_id` set to the
-/// given cells; `None` when they already match.
-fn sync_anchor(text: &str, rel_id: &str, from: CellRef, to: Option<CellRef>) -> Option<String> {
-    sync_anchor_at(text, text.find(&format!(":id=\"{rel_id}\""))?, from, to)
-}
-
 /// `text` with the cells of the SmartArt frame whose `dgm:relIds@r:dm` is `rel_dm` (§21.4.2.6)
 /// set to `from` / `to`; `None` when they already match.
 pub(crate) fn sync_diagram_anchor(
@@ -1396,31 +1403,43 @@ pub(crate) fn sync_diagram_anchor(
     from: CellRef,
     to: Option<CellRef>,
 ) -> Option<String> {
-    sync_anchor_at(text, text.find(&format!(":dm=\"{rel_dm}\""))?, from, to)
+    let at = text.find(&format!(":dm=\"{rel_dm}\""))?;
+    sync_anchor_at(text, at, (from, None), to.map(|to| (to, None)))
 }
 
-/// [`sync_anchor`] for the anchor holding byte `at`.
-fn sync_anchor_at(text: &str, at: usize, from: CellRef, to: Option<CellRef>) -> Option<String> {
+/// A cell and the offset into it; without one the offset of the file stays.
+type Marker = (CellRef, Option<(i64, i64)>);
+
+/// `text` with the `from` (and `to`) marker of the anchor holding byte `at` set to the given
+/// ones; `None` when they already match.
+fn sync_anchor_at(text: &str, at: usize, from: Marker, to: Option<Marker>) -> Option<String> {
     let (s, e, qname) = anchor_span_at(text, at)?;
     let prefix = qname
         .rsplit_once(':')
         .map_or(String::new(), |(p, _)| format!("{p}:"));
     let mut anchor = text[s..e].to_owned();
     let mut changed = false;
-    for (tag, cell) in [("from", Some(from)), ("to", to)] {
-        let Some(cell) = cell else { continue };
+    for (tag, marker) in [("from", Some(from)), ("to", to)] {
+        let Some((cell, off)) = marker else { continue };
         let Some((a, b)) = element_span(&anchor, &prefix, tag) else {
             continue;
         };
         let mut el = anchor[a..b].to_owned();
-        for (child, v) in [("col", cell.col), ("row", cell.row)] {
+        let parts = [
+            ("col", Some(i64::from(cell.col))),
+            ("colOff", off.map(|o| o.0)),
+            ("row", Some(i64::from(cell.row))),
+            ("rowOff", off.map(|o| o.1)),
+        ];
+        for (child, v) in parts {
+            let Some(v) = v else { continue };
             let Some((ca, cb)) = element_span(&el, &prefix, child) else {
                 continue;
             };
             let open = format!("<{prefix}{child}>");
             let close = format!("</{prefix}{child}>");
             let cur = el[ca + open.len()..cb - close.len()].trim();
-            if cur.parse::<u32>().ok() != Some(v) {
+            if cur.parse::<i64>().ok() != Some(v) {
                 el.replace_range(ca..cb, &format!("{open}{v}{close}"));
                 changed = true;
             }
@@ -1444,8 +1463,8 @@ fn replace_empty(anchor: &mut String, prefix: &str, name: &str, with: &str) -> b
 }
 
 /// Move / resize chart `index` of `sheet` to the cell anchors `from`..`to`
-/// (zero-based; `to` is the cell holding the bottom-right corner). Charts read
-/// from the file get their drawing anchor rewritten: §20.5.2.15 from /
+/// (zero-based, each with the offset into the cell in EMU; `to` holds the bottom-right corner).
+/// One in a group is where the group has it. Charts read from the file get their drawing anchor rewritten: §20.5.2.15 from /
 /// §20.5.2.32 to of a two-cell anchor; `from` and §20.5.2.14 ext of a one-cell
 /// anchor; §20.5.2.25 pos and ext of an absolute anchor. `emu` is the target
 /// rectangle `(x, y, cx, cy)` in EMU, needed by one-cell and absolute anchors.
@@ -1454,14 +1473,17 @@ pub fn move_chart(
     wb: &mut Workbook,
     sheet: usize,
     index: usize,
-    from: CellRef,
-    to: CellRef,
+    from: (CellRef, (i64, i64)),
+    to: (CellRef, (i64, i64)),
     emu: Option<(i64, i64, i64, i64)>,
 ) -> bool {
     let Some(chart) = wb.sheets.get(sheet).and_then(|s| s.charts.get(index)) else {
         return false;
     };
-    if !chart.part.is_empty() {
+    if chart.in_group.is_some() {
+        return false;
+    }
+    if !chart.part.is_empty() && !chart.unplaced {
         let Some((drawing, rel_id)) = chart_anchor(wb, sheet, index) else {
             return false;
         };
@@ -1478,10 +1500,10 @@ pub fn move_chart(
             .rsplit_once(':')
             .map_or(String::new(), |(p, _)| format!("{p}:"));
         let mut anchor = text[s..e].to_owned();
-        let cell = |tag: &str, at: CellRef| {
+        let cell = |tag: &str, (at, off): (CellRef, (i64, i64))| {
             format!(
-                "<{prefix}{tag}><{prefix}col>{}</{prefix}col><{prefix}colOff>0</{prefix}colOff><{prefix}row>{}</{prefix}row><{prefix}rowOff>0</{prefix}rowOff></{prefix}{tag}>",
-                at.col, at.row
+                "<{prefix}{tag}><{prefix}col>{}</{prefix}col><{prefix}colOff>{}</{prefix}colOff><{prefix}row>{}</{prefix}row><{prefix}rowOff>{}</{prefix}rowOff></{prefix}{tag}>",
+                at.col, off.0, at.row, off.1
             )
         };
         let absolute = qname.ends_with("absoluteAnchor");
@@ -1518,8 +1540,8 @@ pub fn move_chart(
         part.data = out.into_bytes();
     }
     let chart = &mut wb.sheets[sheet].charts[index];
-    chart.from = from;
-    chart.to = Some(to);
+    (chart.from, chart.from_off) = from;
+    (chart.to, chart.to_off) = (Some(to.0), to.1);
     if let Some((x, y, cx, cy)) = emu {
         if chart.anchor == ChartAnchor::Absolute {
             chart.pos = Some((x.max(0), y.max(0)));
@@ -1535,16 +1557,46 @@ pub fn move_chart(
 /// anchor and relationship are removed, together with the chart part and the
 /// parts only it referenced (style / colour parts). Returns `false` when not found.
 pub fn remove_chart(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
-    let Some(chart) = wb.sheets.get(sheet).and_then(|s| s.charts.get(index)) else {
+    let Some(chart) = detach_chart(wb, sheet, index) else {
         return false;
     };
     if !chart.part.is_empty() {
-        let part_name = chart.part.clone();
-        let Some((drawing, rel_id)) = chart_anchor(wb, sheet, index) else {
-            return false;
-        };
-        // Drawing: drop the anchor.
-        if let Some(p) = wb.opaque.parts.iter_mut().find(|p| p.name == drawing) {
+        // The chart part, its relationships and the parts only they reference.
+        let chart_rels = bo_opc::rels_part_name(&chart.part);
+        let owned = own_parts(wb, &chart.part);
+        wb.opaque
+            .parts
+            .retain(|p| p.name != chart.part && p.name != chart_rels && !owned.contains(&p.name));
+    }
+    true
+}
+
+/// The parts chart part `part` refers to in the folder of the charts (style / colour parts).
+fn own_parts(wb: &Workbook, part: &str) -> Vec<String> {
+    let rels = bo_opc::rels_part_name(part);
+    (wb.opaque.parts.iter())
+        .find(|p| p.name == rels)
+        .and_then(|p| std::str::from_utf8(&p.data).ok())
+        .map(|t| {
+            relationship_targets(t)
+                .into_iter()
+                .map(|(_, target)| bo_opc::resolve_target(part, &target))
+                .filter(|target| target.contains("/charts/"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Take chart `index` out of `sheet`: its anchor and relationship go, its part stays in the
+/// package for where the chart is put next ([`Chart::unplaced`]).
+pub fn detach_chart(wb: &mut Workbook, sheet: usize, index: usize) -> Option<Chart> {
+    let chart = wb.sheets.get(sheet)?.charts.get(index)?;
+    if !chart.part.is_empty() && !chart.unplaced {
+        let grouped = chart.in_group.is_some();
+        let (drawing, rel_id) = chart_anchor(wb, sheet, index)?;
+        // Drawing: drop the anchor (that of a group goes with the group).
+        let drawn = (wb.opaque.parts.iter_mut()).find(|p| p.name == drawing && !grouped);
+        if let Some(p) = drawn {
             if let Ok(text) = std::str::from_utf8(&p.data) {
                 if let Some((s, e, _)) = anchor_span(text, &rel_id) {
                     let mut t = text.to_owned();
@@ -1566,29 +1618,86 @@ pub fn remove_chart(wb: &mut Workbook, sheet: usize, index: usize) -> bool {
                 p.data = t.into_bytes();
             }
         }
-        // The chart part, its relationships and the parts only they reference.
-        let chart_rels = bo_opc::rels_part_name(&part_name);
-        let owned: Vec<String> = wb
-            .opaque
-            .parts
-            .iter()
-            .find(|p| p.name == chart_rels)
-            .and_then(|p| std::str::from_utf8(&p.data).ok().map(str::to_owned))
-            .map(|t| {
-                relationship_targets(&t)
-                    .into_iter()
-                    .map(|(_, target)| bo_opc::resolve_target(&part_name, &target))
-                    .filter(|target| target.contains("/charts/"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        wb.opaque
-            .parts
-            .retain(|p| p.name != part_name && p.name != chart_rels && !owned.contains(&p.name));
     }
-    wb.sheets[sheet].charts.remove(index);
-    true
+    let mut chart = wb.sheets[sheet].charts.remove(index);
+    chart.unplaced = !chart.part.is_empty();
+    Some(chart)
 }
+
+/// The parts of a chart for a copy of it: the chart part first, then those of its look, each
+/// with its content type.
+pub type ChartParts = Vec<(String, Option<String>, Vec<u8>)>;
+
+/// The parts of `chart` as they are in the package. `None`: it has none, or refers to something
+/// that does not go with it, so that a copy is written from the model.
+pub fn chart_parts(wb: &Workbook, chart: &Chart) -> Option<ChartParts> {
+    let get = |name: &str| {
+        let p = wb.opaque.parts.iter().find(|p| p.name == name)?;
+        Some((p.name.clone(), p.content_type.clone(), p.data.clone()))
+    };
+    let mut out = vec![get(&chart.part)?];
+    let own = own_parts(wb, &chart.part);
+    let rels = bo_opc::rels_part_name(&chart.part);
+    if let Some(p) = wb.opaque.parts.iter().find(|p| p.name == rels) {
+        let all = relationship_targets(std::str::from_utf8(&p.data).ok()?);
+        if all.len() != own.len() {
+            return None;
+        }
+        out.push(get(&rels)?);
+    }
+    for name in own {
+        out.push(get(&name)?);
+    }
+    Some(out)
+}
+
+/// Put a copy of `parts` ([`chart_parts`]) into the package under free names; the name of the
+/// chart part.
+pub fn add_chart_parts(wb: &mut Workbook, parts: &ChartParts) -> Option<String> {
+    let (first, rest) = parts.split_first()?;
+    let old_rels = bo_opc::rels_part_name(&first.0);
+    let free = |wb: &Workbook, name: &str| -> Option<String> {
+        let (stem, ext) = name.rsplit_once('.')?;
+        let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+        (1..=u32::MAX)
+            .map(|n| format!("{stem}{n}.{ext}"))
+            .find(|n| wb.opaque.parts.iter().all(|p| p.name != *n))
+    };
+    let part = free(wb, &first.0)?;
+    let push = |wb: &mut Workbook, name: &str, ct: &Option<String>, data: Vec<u8>| {
+        wb.opaque.parts.push(bo_model::sheet::OpaquePart {
+            name: name.to_owned(),
+            content_type: ct.clone(),
+            data,
+        });
+    };
+    push(wb, &part, &first.1, first.2.clone());
+    let mut rels = None;
+    let mut renamed = Vec::new();
+    for (name, ct, data) in rest {
+        if *name == old_rels {
+            rels = Some((ct, std::str::from_utf8(data).ok()?.to_owned()));
+            continue;
+        }
+        let new = free(wb, name)?;
+        push(wb, &new, ct, data.clone());
+        renamed.push((name.clone(), new));
+    }
+    if let Some((ct, mut text)) = rels {
+        for (_, target) in relationship_targets(&text) {
+            let was = bo_opc::resolve_target(&first.0, &target);
+            let (_, new) = renamed.iter().find(|(n, _)| *n == was)?;
+            text = text.replacen(
+                &format!("Target=\"{}\"", escape(&target)),
+                &format!("Target=\"{}\"", escape(new)),
+                1,
+            );
+        }
+        push(wb, &bo_opc::rels_part_name(&part), ct, text.into_bytes());
+    }
+    Some(part)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1782,8 +1891,8 @@ mod tests {
             &mut back,
             0,
             0,
-            CellRef::new(3, 2),
-            CellRef::new(10, 7),
+            (CellRef::new(3, 2), (12_700, 25_400)),
+            (CellRef::new(10, 7), (0, 38_100)),
             None
         ));
         let moved = crate::read_xlsx(&crate::write_xlsx(&back).unwrap()).unwrap();
@@ -1792,6 +1901,7 @@ mod tests {
             (c.from, c.to),
             (CellRef::new(3, 2), Some(CellRef::new(10, 7)))
         );
+        assert_eq!((c.from_off, c.to_off), ((12_700, 25_400), (0, 38_100)));
         assert_eq!(moved.sheets[0].charts[1].from, CellRef::new(20, 4));
         // Delete it: anchor, relationship and part go away.
         let mut del = moved.clone();
@@ -1811,8 +1921,8 @@ mod tests {
             &mut fresh,
             0,
             0,
-            CellRef::new(0, 0),
-            CellRef::new(5, 5),
+            (CellRef::new(0, 0), (0, 0)),
+            (CellRef::new(5, 5), (0, 0)),
             None
         ));
         assert_eq!(fresh.sheets[0].charts[0].to, Some(CellRef::new(5, 5)));

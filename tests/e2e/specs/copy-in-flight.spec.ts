@@ -83,3 +83,36 @@ test('BlueSlide: Ctrl+V right after Ctrl+C pastes the copied shape', async ({ pa
   await expect(page.getByTestId('paste-options')).toBeVisible({ timeout: 10_000 });
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Hộp chữ');
 });
+
+test('BlueSheet: Ctrl+V right after Ctrl+C pastes the copied cell or object', async ({ page }) => {
+  await slowClipboard(page);
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  const name = page.getByLabel(/^Name [Bb]ox$/);
+  const goTo = async (ref: string) => {
+    await name.click();
+    await name.fill(ref);
+    await name.press('Enter');
+  };
+  await goTo('A1');
+  await page.keyboard.type('=1+2');
+  await page.keyboard.press('Enter');
+  await seed(page, 'old');
+  await goTo('A1');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Control+v');
+  // The cell itself with its formula, not the older text.
+  const bar = page.getByLabel('Formula bar', { exact: true });
+  await expect(bar).toHaveValue('=1+2');
+  await expect(name).toHaveValue('A2');
+
+  // A chart: a second one comes beside it.
+  await goTo('A1:A2');
+  await page.keyboard.press('Alt+F1');
+  await expect(name).toHaveValue('Chart 1');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await expect(name).toHaveValue('Chart 2');
+});

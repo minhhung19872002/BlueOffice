@@ -18900,7 +18900,21 @@
     "banner": "Banner",
     "draw": "Draw text box"
   },
+  "editRanges": {
+    "title": "Allow Users to Edit Ranges",
+    "hint": "Ranges unlocked by a password when the sheet is protected",
+    "list": "Ranges",
+    "name": "Title",
+    "cells": "Refers to cells",
+    "password": "Range password (optional)",
+    "newName": "Range{{n}}",
+    "new": "New…",
+    "add": "Add",
+    "delete": "Delete",
+    "protect": "Protect Sheet…"
+  },
   "sheetRibbon": {
+    "circular": "Circular Reference: {{cell}}",
     "unprotectSheet": "Unprotect Sheet",
     "unprotectWorkbook": "Unprotect Workbook",
     "pageWidth": "Width:",
@@ -19114,7 +19128,16 @@
         "calcOptions": "Calculation Options",
         "calcNow": "Calculate Now",
         "calcSheet": "Calculate Sheet",
-        "calcFull": "Recalculate All"
+        "calcFull": "Recalculate All",
+        "useInFormula": "Use in Formula",
+        "removePrecedentArrows": "Remove Precedent Arrows",
+        "removeDependentArrows": "Remove Dependent Arrows",
+        "traceError": "Trace Error",
+        "calcMode": {
+          "auto": "Automatic",
+          "autoNoTable": "Automatic Except for Data Tables",
+          "manual": "Manual"
+        }
       },
       "data": {
         "getData": "Get Data",
@@ -19183,6 +19206,7 @@
         "comments": "Show Comments",
         "protectSheet": "Protect Sheet",
         "protectWorkbook": "Protect Workbook",
+        "allowEditRanges": "Allow Edit Ranges",
         "savePassword": "Save with Password",
         "readAloud": "Read Aloud",
         "newComment": "New Comment",

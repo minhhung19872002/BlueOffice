@@ -2380,34 +2380,6 @@ fn frame_to_ods(
     }
 }
 
-/// The top-left cell of a frame and the cell edge nearest its bottom-right corner (at least one
-/// cell further in each direction).
-fn frame_cells(geo: &SheetGeometry, img: &bo_odf::SheetImage) -> (CellRef, CellRef) {
-    let rect = frame_rect(geo, img);
-    let from = match img.cell {
-        Some((r, c)) => CellRef::new(r.min(MAX_ROWS - 1), c.min(MAX_COLS - 1)),
-        None => geo.hit_test(rect.x, rect.y),
-    };
-    // The bottom-right corner, rounded to the nearest cell edge.
-    let corner = (rect.x + rect.w, rect.y + rect.h);
-    let c = geo.hit_test(corner.0, corner.1);
-    let col = if corner.0 - geo.col_x(c.col) > geo.col_width(c.col) / 2.0 {
-        c.col + 1
-    } else {
-        c.col
-    };
-    let row = if corner.1 - geo.row_y(c.row) > geo.row_height(c.row) / 2.0 {
-        c.row + 1
-    } else {
-        c.row
-    };
-    let to = CellRef::new(
-        row.max(from.row + 1).min(MAX_ROWS - 1),
-        col.max(from.col + 1).min(MAX_COLS - 1),
-    );
-    (from, to)
-}
-
 /// ODF `chart:class` of a plot (`None`: a kind ODF 1.3 has no class for).
 fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
     use bo_model::sheet::ChartKind as K;
@@ -2450,26 +2422,13 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
         let Some(class) = ods_chart_class(first) else {
             continue;
         };
-        let emu = |v: i64| v as f64 / 12_700.0;
-        let (x, y) = match (c.anchor, c.pos) {
-            (bo_model::sheet::ChartAnchor::Absolute, Some((px, py))) => (emu(px), emu(py)),
-            _ => (geo.col_x(c.from.col), geo.row_y(c.from.row)),
-        };
-        let (w, h) = match (c.to, c.ext) {
-            (Some(to), _) if c.anchor == bo_model::sheet::ChartAnchor::TwoCell => {
-                (geo.col_x(to.col) - x, geo.row_y(to.row) - y)
-            }
-            (_, Some((cx, cy))) => (emu(cx), emu(cy)),
-            (Some(to), None) => (geo.col_x(to.col) - x, geo.row_y(to.row) - y),
-            (None, None) => (360.0, 216.0),
-        };
-        let (w, h) = (w.max(1.0), h.max(1.0));
         let placement = match c.anchor {
             bo_model::sheet::ChartAnchor::Absolute => bo_model::sheet::ControlPlacement::Fixed,
             bo_model::sheet::ChartAnchor::OneCell => bo_model::sheet::ControlPlacement::Move,
             bo_model::sheet::ChartAnchor::TwoCell => bo_model::sheet::ControlPlacement::MoveAndSize,
         };
-        let at = bo_sheet::geometry::Rect { x, y, w, h };
+        let mut at = bo_sheet::shapes::chart_rect(ws, c, &geo);
+        (at.w, at.h) = (at.w.max(1.0), at.h.max(1.0));
         let xy = matches!(
             first.kind,
             bo_model::sheet::ChartKind::Scatter | bo_model::sheet::ChartKind::Bubble
@@ -2643,10 +2602,13 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
         if plots.is_empty() {
             continue;
         }
-        let (from, to) = frame_cells(&geo, &oc.frame);
+        let at = frame_rect(&geo, &oc.frame);
+        let ((from, from_off), (to, to_off)) = bo_sheet::shapes::markers_of(&geo, at);
         ws.charts.push(Chart {
             from,
+            from_off,
             to: Some(to),
+            to_off,
             title: oc.title.clone(),
             x_title: oc.x_title.clone(),
             y_title: oc.y_title.clone(),
@@ -4820,7 +4782,7 @@ impl SheetEngine {
     /// AutoFilter buttons and charts included).
     pub fn hit_test(&mut self, req: &ViewRequest, x: f64, y: f64) -> Result<HitInfo> {
         const EDGE: f64 = 3.0;
-        let (objects, shapes, filter) = {
+        let (objects, shapes, charts, filter) = {
             let ws = self.sheet(req.sheet)?;
             let objects: Vec<_> = ws
                 .drawings()
@@ -4832,7 +4794,13 @@ impl SheetEngine {
             let shapes: Vec<_> = (ws.shape_groups.iter())
                 .map(|g| (!g.hidden).then(|| shapes_cmd::HitArea::new(g)))
                 .collect();
-            (objects, shapes, ws.auto_filter.as_ref().map(|a| a.range))
+            let charts: Vec<_> = ws.charts.iter().map(shapes_cmd::anchor_of).collect();
+            (
+                objects,
+                shapes,
+                charts,
+                ws.auto_filter.as_ref().map(|a| a.range),
+            )
         };
         let (layout, geom) = self.layout(req)?;
         let hit = layout.hit_test(geom, x, y);
@@ -4853,6 +4821,19 @@ impl SheetEngine {
                     }
                     continue;
                 }
+                if let (DrawingKind::Chart, Some(c)) = (r.kind, charts.get(r.index)) {
+                    let Some(at) = layout.cell_screen_rect(geom, from.row, from.col) else {
+                        continue;
+                    };
+                    let b = bo_sheet::shapes::chart_box(c, geom);
+                    let dx = x - at.x + geom.col_x(from.col) - b.x;
+                    let dy = y - at.y + geom.row_y(from.row) - b.y;
+                    if (0.0..b.w).contains(&dx) && (0.0..b.h).contains(&dy) {
+                        let (index, row, col) = (r.index, under.row, under.col);
+                        return Ok(HitInfo::Chart { index, row, col });
+                    }
+                    continue;
+                }
                 let (Some(a), Some(b)) = (
                     layout.cell_screen_rect(geom, from.row, from.col),
                     layout.cell_screen_rect(geom, to.row, to.col),
@@ -4861,11 +4842,7 @@ impl SheetEngine {
                 };
                 if x >= a.x && x < b.x && y >= a.y && y < b.y {
                     let (index, row, col) = (r.index, under.row, under.col);
-                    return Ok(if r.kind == DrawingKind::Chart {
-                        HitInfo::Chart { index, row, col }
-                    } else {
-                        HitInfo::SmartArt { index, row, col }
-                    });
+                    return Ok(HitInfo::SmartArt { index, row, col });
                 }
             }
         }

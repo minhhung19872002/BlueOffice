@@ -16,7 +16,7 @@ const tab = (page: Page, id: string) => page.locator(`[role="tab"][data-tab="${i
 // A window 1602 px wide on a 125 % screen, with text at its normal size and at 110 %.
 for (const [scale, width, level] of [
   [1.25, 1282, 'full'],
-  [1.375, 1165, 'compact'],
+  [1.375, 1165, 'full'],
 ] as const)
   test.describe(`a ${width} px wide window`, () => {
     test.use({ deviceScaleFactor: scale, viewport: { width, height: 780 } });

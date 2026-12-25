@@ -803,6 +803,8 @@ export interface SheetDrawing {
   rotation?: number;
   /** A group of several objects. */
   group?: boolean;
+  /** Whether it can be turned: not a chart, nor a group with one. */
+  turns?: boolean;
   /** A shape that may have text. */
   takesText?: boolean;
   /** Sizing from a corner keeps the proportions. */
@@ -810,6 +812,13 @@ export interface SheetDrawing {
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
   rect?: ScreenRect | null;
 }
+
+/** Objects of a sheet by their places in its lists (an alias: see `commandShape.test.ts`). */
+export type SheetObjects = {
+  /** Pictures, shapes and groups. */
+  indexes: readonly number[];
+  charts?: readonly number[];
+};
 
 /** Where `alignShapes` puts objects. */
 export type SheetShapeAlign =
@@ -1108,17 +1117,27 @@ export type SheetCommand =
       by: [number, number];
       size: [number, number];
     }
+  /** The same for a chart. */
+  | {
+      cmd: 'moveChartBy';
+      sheet: number;
+      index: number;
+      by: [number, number];
+      size: [number, number];
+    }
   | { cmd: 'deleteShape'; sheet: number; index: number }
+  /** Pictures, shapes, groups and charts in one step. */
+  | ({ cmd: 'deleteObjects'; sheet: number } & SheetObjects)
   /** Objects for a clipboard (answer: `{ data, text }`); `cut` takes them away. */
-  | { cmd: 'copyShapes'; sheet: number; indexes: readonly number[]; cut?: boolean }
-  /** Copied objects at cell `at` or where they were (answer: `{ indexes }`). */
+  | ({ cmd: 'copyShapes'; sheet: number; cut?: boolean } & SheetObjects)
+  /** Copied objects at cell `at` or where they were (answer: `SheetObjects`). */
   | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
-  /** Copies beside the objects, or `by` points away (answer: `{ indexes }`). */
-  | { cmd: 'duplicateShapes'; sheet: number; indexes: readonly number[]; by?: [number, number] }
+  /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
+  | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
   /** Answer: `SheetShapeText`, `null` for an object without text. */
   | { cmd: 'shapeText'; sheet: number; index: number }
   | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
-  | { cmd: 'alignShapes'; sheet: number; indexes: readonly number[]; to: SheetShapeAlign }
+  | ({ cmd: 'alignShapes'; sheet: number; to: SheetShapeAlign } & SheetObjects)
   /** Turns by or to degrees, mirrors left to right and top to bottom. */
   | {
       cmd: 'turnShapes';
@@ -1128,8 +1147,8 @@ export type SheetCommand =
       to?: number;
       flip?: [boolean, boolean];
     }
-  /** Answer: `{ indexes }` of the group, or of what was in the groups. */
-  | { cmd: 'groupShapes' | 'ungroupShapes'; sheet: number; indexes: readonly number[] }
+  /** Answer: `SheetObjects`: the group, or what was in the groups. */
+  | ({ cmd: 'groupShapes' | 'ungroupShapes'; sheet: number } & SheetObjects)
   | {
       cmd: 'setShapeProps';
       sheet: number;

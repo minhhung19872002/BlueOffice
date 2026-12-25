@@ -492,7 +492,11 @@ impl SheetEngine {
         });
         let out = self.one_step(|e| {
             let out = e.exec_json(&insert.to_string())?;
-            e.delete_shapes(sheet, &indexes)?;
+            let gone = super::shape_arrange::Picks {
+                shapes: &indexes,
+                ..Default::default()
+            };
+            e.delete_shapes(sheet, gone)?;
             Ok(out)
         })?;
         serde_json::from_str(&out).map_err(|e| bad(e.to_string()))

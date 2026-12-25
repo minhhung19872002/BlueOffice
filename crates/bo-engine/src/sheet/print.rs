@@ -397,10 +397,17 @@ fn print_areas(
     let frames = ws
         .charts
         .iter()
+        .filter(|c| c.in_group.is_none())
         .map(|c| {
             (
                 c.from,
-                c.to.unwrap_or(CellRef::new(c.from.row + 15, c.from.col + 8)),
+                c.to.map_or(CellRef::new(c.from.row + 15, c.from.col + 8), |t| {
+                    // The cell its edge is in, when it reaches into it.
+                    CellRef::new(
+                        t.row + u32::from(c.to_off.1 > 0),
+                        t.col + u32::from(c.to_off.0 > 0),
+                    )
+                }),
             )
         })
         .chain(ws.slicers.iter().map(|s| {

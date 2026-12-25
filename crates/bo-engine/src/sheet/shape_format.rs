@@ -605,13 +605,16 @@ fn put_back(
     let mut new = g.clone();
     new.grp_sp = xml;
     if g.in_file {
-        if !bo_xlsx::group::remove_shape(wb, sheet, index) {
+        if !bo_xlsx::group::take_shape(wb, sheet, index) {
             return Err(missing());
         }
         new.in_file = false;
         new.shape_id = None;
         new.key = new_key(wb);
-        wb.sheets[sheet].shape_groups.insert(index, new);
+        let key = new.key.clone();
+        let ws = &mut wb.sheets[sheet];
+        ws.shape_groups.insert(index, new);
+        bo_xlsx::group::link_charts(ws, &key);
     } else {
         *wb.sheets[sheet]
             .shape_groups

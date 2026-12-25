@@ -8,6 +8,7 @@ import {
   ArtisticPanel,
   PictureBorderPanel,
   PictureEffectsPanel,
+  ObjectsSize,
   PictureSize,
   QuickStylesStrip,
   pictureTabLabels,
@@ -450,6 +451,25 @@ export interface ShapeFormat {
 }
 
 /** The two tabs, their dialogs and the Format Shape pane for the selected objects. */
+/** One side of several objects made `points` long, each from its own corner; the other side follows
+ * where the object keeps its proportions. */
+export function sizeCommands(
+  sheet: number,
+  objects: readonly Pick<SheetDrawing, 'kind' | 'index' | 'rect' | 'lockAspect'>[],
+  side: 'w' | 'h',
+  points: number,
+): SheetCommand[] {
+  return objects.flatMap(({ kind, index, rect, lockAspect }) => {
+    if (!rect || !rect[side]) return [];
+    const other = side === 'w' ? rect.h : rect.w;
+    const own = points - rect[side];
+    const follows = lockAspect ? (other * own) / rect[side] : 0;
+    const size: [number, number] = side === 'w' ? [own, follows] : [follows, own];
+    const cmd = kind === 'chart' ? 'moveChartBy' : 'moveShape';
+    return [{ cmd, sheet, index, by: [0, 0], size }];
+  });
+}
+
 export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
   const { t, item, host, sheet, shapes, objects, language, revision, exec, execId, hub } = o;
   const { pickFile, fail } = o;
@@ -511,6 +531,7 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
 
   const one = objects.length === 1 ? objects[0] : undefined;
   const box = one?.rect;
+  const several = objects.length > 1 ? objects.flatMap((x) => x.rect ?? []) : [];
   /** The last size asked for, and of what. */
   const sized = useRef('');
   const edit = useMemo(
@@ -603,25 +624,45 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
         id: 'shape.size',
         label: t('pictureTools.groupSize'),
         onSelect: () => undefined,
-        enabled: !!box,
+        enabled: !!box || several.length > 1,
         render: (
           // Enter takes the size and goes back to the sheet.
           <div onKeyDown={(e) => e.key === 'Enter' && o.focusGrid()}>
-            <PictureSize
-              size={box ? { width: box.w, height: box.h } : null}
-              language={language}
-              free={!one?.lockAspect}
-              onResize={(width, height) => {
-                if (!one || !box) return;
-                // Enter and leaving the field both tell the size: the second one is no change.
-                const told = [one.index, box.w, box.h, width, height].join();
-                if (sized.current === told) return;
-                sized.current = told;
-                const by: [number, number] = [0, 0];
-                const change: [number, number] = [width - box.w, height - box.h];
-                void exec({ cmd: 'moveShape', sheet, index: one.index, by, size: change });
-              }}
-            />
+            {several.length > 1 ? (
+              <ObjectsSize
+                sizes={several}
+                language={language}
+                onSide={(side, points) => {
+                  const told = [
+                    revision,
+                    picked,
+                    side,
+                    points,
+                    ...several.map((s) => s[side]),
+                  ].join();
+                  if (sized.current === told) return;
+                  sized.current = told;
+                  void exec({ cmd: 'batch', cmds: sizeCommands(sheet, objects, side, points) });
+                }}
+              />
+            ) : (
+              <PictureSize
+                size={box ? { width: box.w, height: box.h } : null}
+                language={language}
+                free={!one?.lockAspect}
+                onResize={(width, height) => {
+                  if (!one || !box) return;
+                  // Enter and leaving the field both tell the size: the second one is no change.
+                  // (Undone, the same size can be asked for again: another revision.)
+                  const told = [revision, one.index, box.w, box.h, width, height].join();
+                  if (sized.current === told) return;
+                  sized.current = told;
+                  const by: [number, number] = [0, 0];
+                  const change: [number, number] = [width - box.w, height - box.h];
+                  void exec({ cmd: 'moveShape', sheet, index: one.index, by, size: change });
+                }}
+              />
+            )}
           </div>
         ),
       },
@@ -636,6 +677,8 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
       loadStyles,
       text,
     );
+    // Several charts only: they are arranged here, their look is in their own pane.
+    const drawn = { enabled: indexes.length > 0 };
     const change = (id: string) => item(`shape.change.${id}`, shapeLabel(t, id), null, 'small');
     const wordArt = art?.items[0];
     const arts = wordArt?.menu ?? [];
@@ -666,18 +709,31 @@ export function useShapeFormat(o: ShapeFormatOptions): ShapeFormat {
           launcher,
           items: [
             ...(look?.items ?? []),
-            drop('shape.fill', t('slideRibbon.shapeFill'), 'slide.fill', (close) =>
-              colors(t('slideEditor.noFill'), (color) => {
-                close();
-                run({ cmd: 'setShapeFill', fill: solid(color) });
-              }),
+            drop(
+              'shape.fill',
+              t('slideRibbon.shapeFill'),
+              'slide.fill',
+              (close) =>
+                colors(t('slideEditor.noFill'), (color) => {
+                  close();
+                  run({ cmd: 'setShapeFill', fill: solid(color) });
+                }),
+              drawn,
             ),
-            drop('shape.outline', t('slideRibbon.shapeOutline'), 'slide.outline', (close) =>
-              outline(close, (line) => run({ cmd: 'setShapeLine', line })),
+            drop(
+              'shape.outline',
+              t('slideRibbon.shapeOutline'),
+              'slide.outline',
+              (close) => outline(close, (line) => run({ cmd: 'setShapeLine', line })),
+              drawn,
             ),
-            drop('shape.effects', t('slideRibbon.shapeEffects'), 'slide.effects', (close) => (
-              <ShapeEffectsMenu label={effectLabel} exec={execId} close={close} />
-            )),
+            drop(
+              'shape.effects',
+              t('slideRibbon.shapeEffects'),
+              'slide.effects',
+              (close) => <ShapeEffectsMenu label={effectLabel} exec={execId} close={close} />,
+              drawn,
+            ),
           ],
         },
         {

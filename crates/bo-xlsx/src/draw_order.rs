@@ -58,7 +58,11 @@ pub(crate) fn anchors(data: &[u8]) -> Option<Vec<Anchor>> {
                         .filter(|e| e.local == local)
                         .find_map(|e| e.attr(attr))
                 };
+                // A chart in a group that is read is an object of the group.
+                let group = (inside.iter()).any(|e| e.parent == Some(i) && e.local == "grpSp")
+                    && inside.iter().all(|e| e.local != "AlternateContent");
                 let key = named("chart", "id")
+                    .filter(|_| !group)
                     .map(Key::Chart)
                     .or_else(|| named("relIds", "dm").map(Key::Diagram))
                     .or_else(|| named("slicer", "name").map(Key::Slicer))
@@ -178,7 +182,9 @@ pub(crate) fn new_places(ws: &Worksheet, frames: usize) -> Vec<Option<i64>> {
         v.sort_unstable();
         v.into_iter().map(|(_, z)| Some(z)).collect::<Vec<_>>()
     };
-    let mut out = of(DrawingKind::Chart, &|i| ws.charts[i].part.is_empty());
+    let mut out = of(DrawingKind::Chart, &|i| {
+        ws.charts[i].part.is_empty() || ws.charts[i].unplaced
+    });
     out.extend((0..frames).map(|_| None));
     out.extend(of(DrawingKind::SmartArt, &|i| {
         ws.diagrams[i].rel_dm.is_empty()

@@ -18900,7 +18900,21 @@
     "banner": "Băng tiêu đề",
     "draw": "Vẽ hộp chữ"
   },
+  "editRanges": {
+    "title": "Cho phép người dùng sửa các vùng",
+    "hint": "Các vùng mở được bằng mật khẩu khi trang tính được bảo vệ",
+    "list": "Các vùng",
+    "name": "Tên",
+    "cells": "Các ô",
+    "password": "Mật khẩu của vùng (không bắt buộc)",
+    "newName": "Vung{{n}}",
+    "new": "Tạo mới…",
+    "add": "Thêm",
+    "delete": "Xoá",
+    "protect": "Bảo vệ trang tính…"
+  },
   "sheetRibbon": {
+    "circular": "Tham chiếu vòng: {{cell}}",
     "unprotectSheet": "Bỏ bảo vệ trang tính",
     "unprotectWorkbook": "Bỏ bảo vệ sổ tính",
     "pageWidth": "Rộng:",
@@ -19114,7 +19128,16 @@
         "calcOptions": "Tuỳ chọn tính toán",
         "calcNow": "Tính ngay",
         "calcSheet": "Tính trang tính",
-        "calcFull": "Tính lại toàn bộ"
+        "calcFull": "Tính lại toàn bộ",
+        "useInFormula": "Dùng trong công thức",
+        "removePrecedentArrows": "Xoá mũi tên ô nguồn",
+        "removeDependentArrows": "Xoá mũi tên ô phụ thuộc",
+        "traceError": "Truy nguồn lỗi",
+        "calcMode": {
+          "auto": "Tự động",
+          "autoNoTable": "Tự động, trừ bảng dữ liệu",
+          "manual": "Thủ công"
+        }
       },
       "data": {
         "getData": "Lấy dữ liệu",
@@ -19183,6 +19206,7 @@
         "comments": "Bình luận",
         "protectSheet": "Bảo vệ trang tính",
         "protectWorkbook": "Bảo vệ sổ tính",
+        "allowEditRanges": "Vùng được phép sửa",
         "savePassword": "Lưu kèm mật khẩu",
         "readAloud": "Đọc to",
         "newComment": "Bình luận mới",

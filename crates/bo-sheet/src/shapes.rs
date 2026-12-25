@@ -4,7 +4,9 @@
 
 use crate::geometry::{Rect, SheetGeometry, SheetMetrics};
 use crate::shift::AnchorMode;
-use bo_model::sheet::{CellRef, ControlAnchor, ControlPlacement, SheetShapeGroup, Worksheet};
+use bo_model::sheet::{
+    CellRef, Chart, ChartAnchor, ControlAnchor, ControlPlacement, SheetShapeGroup, Worksheet,
+};
 
 /// EMU per point (§20.1.2.1).
 const EMU: f64 = 12_700.0;
@@ -90,6 +92,67 @@ pub fn place_shape(g: &mut SheetShapeGroup, geom: &SheetGeometry, r: Rect) {
     let (to, to_off) = marker_at(geom, x + r.w, y + r.h);
     g.to = Some(to);
     g.to_off = to_off;
+}
+
+/// The box of a chart in points of the sheet.
+#[must_use]
+pub fn chart_box(c: &Chart, geom: &SheetGeometry) -> Rect {
+    let (x, y) = match (c.anchor, c.pos) {
+        (ChartAnchor::Absolute, Some((x, y))) => (pt(x), pt(y)),
+        _ => marker(geom, c.from, c.from_off),
+    };
+    if let (true, Some((cx, cy))) = (c.anchor != ChartAnchor::TwoCell, c.ext) {
+        let (w, h) = (pt(cx).max(0.0), pt(cy).max(0.0));
+        return Rect { x, y, w, h };
+    }
+    let (to, off) = match c.to {
+        Some(to) => (to, c.to_off),
+        None => (
+            CellRef::new(c.from.row.saturating_add(15), c.from.col.saturating_add(8)),
+            (0, 0),
+        ),
+    };
+    let (x1, y1) = marker(geom, to, off);
+    Rect {
+        x,
+        y,
+        w: (x1 - x).max(0.0),
+        h: (y1 - y).max(0.0),
+    }
+}
+
+/// The box of a chart of `ws` in points of the sheet, also in a group.
+#[must_use]
+pub fn chart_rect(ws: &Worksheet, c: &Chart, geom: &SheetGeometry) -> Rect {
+    let group = c.in_group.as_ref().and_then(|at| {
+        let g = ws.shape_groups.iter().find(|g| g.key == at.key)?;
+        Some((shape_box(g, geom), at.rect))
+    });
+    group.map_or_else(
+        || chart_box(c, geom),
+        |(b, [x, y, w, h])| Rect {
+            x: b.x + x * b.w,
+            y: b.y + y * b.h,
+            w: w * b.w,
+            h: h * b.h,
+        },
+    )
+}
+
+/// A marker: the cell and the offset into it (EMU).
+pub type Marker = (CellRef, (i64, i64));
+
+/// The markers of the corners of `r`.
+#[must_use]
+pub fn markers_of(geom: &SheetGeometry, r: Rect) -> (Marker, Marker) {
+    let (x, y) = (r.x.max(0.0), r.y.max(0.0));
+    (marker_at(geom, x, y), marker_at(geom, x + r.w, y + r.h))
+}
+
+/// `r` in EMU: `(x, y, cx, cy)`.
+#[must_use]
+pub fn rect_emu(r: Rect) -> (i64, i64, i64, i64) {
+    (emu(r.x.max(0.0)), emu(r.y.max(0.0)), emu(r.w), emu(r.h))
 }
 
 /// `g` after rows or columns were inserted or deleted (§20.5.3.2 ST_EditAs).

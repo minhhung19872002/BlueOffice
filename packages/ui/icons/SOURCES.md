@@ -405,6 +405,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `formulas.removeArrows` | Bluestar — tự vẽ (`custom.tsx` ColorRemoveArrows) |
 | `formulas.traceDependents` | Bluestar — tự vẽ (`custom.tsx` ColorTraceDependents) |
 | `formulas.tracePrecedents` | Bluestar — tự vẽ (`custom.tsx` ColorTracePrecedents) |
+| `formulas.useInFormula` | Bluestar — tự vẽ (`custom.tsx` ColorUseInFormula) |
 | `formulas.watch` | Bluestar — tự vẽ (`custom.tsx` ColorWatch) |
 | `insert.action` | Bluestar — tự vẽ (`custom.tsx` ColorSlideAction) |
 | `insert.arrow` | Lucide (ISC) `ArrowRight` |
@@ -587,6 +588,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.pivot.subtotals` | Bluestar — tự vẽ (`custom.tsx` ColorPivotSubtotals) |
 | `sheet.pivot.ungroupSelection` | Bluestar — tự vẽ (`custom.tsx` ColorPivotUngroup) |
 | `sheet.rename` | Lucide (ISC) `Table2` |
+| `sheet.review.allowEditRanges` | Bluestar — tự vẽ (`custom.tsx` ColorEditRanges) |
 | `sheet.review.checkDocument` | Bluestar — tự vẽ (`custom.tsx` ColorCheckWorkbook) |
 | `sheet.review.comments` | Bluestar — tự vẽ (`custom.tsx` ColorShowComments) |
 | `sheet.review.deleteComment` | Bluestar — tự vẽ (`custom.tsx` ColorDeleteComment) |

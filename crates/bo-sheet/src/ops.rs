@@ -9,8 +9,8 @@
 use crate::calc::{Dimension, FormulaAdjuster, StructuralChange};
 use crate::shift::{lost_ref, AnchorMode, RefShift};
 use bo_model::sheet::{
-    CellRef, ChartAnchor, ColInfo, ControlPlacement, PaneState, TableColumn, Workbook, Worksheet,
-    MAX_COLS, MAX_ROWS,
+    CellRef, ChartAnchor, ColInfo, ControlAnchor, ControlPlacement, PaneState, TableColumn,
+    Workbook, Worksheet, MAX_COLS, MAX_ROWS,
 };
 use std::collections::BTreeMap;
 
@@ -261,7 +261,17 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
             ChartAnchor::OneCell => AnchorMode::Move,
             ChartAnchor::Absolute => AnchorMode::Fixed,
         };
-        (ch.from, ch.to) = m.cells_anchor(ch.from, ch.to, mode);
+        let a = m.anchor(
+            &ControlAnchor {
+                from: ch.from,
+                from_off: ch.from_off,
+                to: ch.to.unwrap_or(ch.from),
+                to_off: ch.to_off,
+            },
+            mode,
+        );
+        (ch.from, ch.from_off, ch.to_off) = (a.from, a.from_off, a.to_off);
+        ch.to = ch.to.map(|_| a.to);
     }
     // Slicer, timeline and SmartArt frames (§20.5.2.33 twoCellAnchor; [MS-XLSX]
     // `sle:slicer` / `tsle:timeslicer` frames): moved and sized with their cells.

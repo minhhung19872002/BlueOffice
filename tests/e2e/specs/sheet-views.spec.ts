@@ -32,7 +32,7 @@ test('BlueSheet: workbook views — formulas, page breaks, page layout, custom v
   await page.keyboard.press('Enter');
 
   // Show formulas: ribbon toggle and Ctrl+`.
-  await viewTab(page).click();
+  await page.getByRole('tab', { name: 'Công thức', exact: true }).click();
   await cmd(page, 'view.showFormulas').click();
   await expect(cmd(page, 'view.showFormulas')).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Ô đang nhập').focus();
@@ -120,6 +120,7 @@ test('BlueSheet: workbook views — formulas, page breaks, page layout, custom v
   await expect(page.getByLabel('Hộp tên')).toHaveValue('A5');
 
   // Temporary view: kept for the session, shown again from another cell.
+  await page.getByTestId('view.customViews-menu').click();
   await cmd(page, 'view.tempViews').click();
   const temp = page.getByTestId('temp-views');
   await temp.getByTestId('temp-view-name').fill('Của tôi');
@@ -127,6 +128,7 @@ test('BlueSheet: workbook views — formulas, page breaks, page layout, custom v
   await expect(temp.getByTestId('temp-view-item-0')).toContainText('Của tôi');
   await page.keyboard.press('Escape');
   await goTo(page, 'C9');
+  await page.getByTestId('view.customViews-menu').click();
   await cmd(page, 'view.tempViews').click();
   await temp.getByTestId('temp-view-show-0').click();
   await expect(page.getByLabel('Hộp tên')).toHaveValue('A5');

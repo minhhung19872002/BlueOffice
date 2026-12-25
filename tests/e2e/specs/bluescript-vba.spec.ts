@@ -27,6 +27,7 @@ test('BlueSheet: macro VBA is converted to a draft that the user reviews and run
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   await page.getByRole('tab', { name: 'Xem', exact: true }).click();
+  await page.getByTestId('script.viewMacros-menu').click();
   await cmd(page, 'script.convertVba').click();
 
   const pane = page.getByTestId('script-pane');

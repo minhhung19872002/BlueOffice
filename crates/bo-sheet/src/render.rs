@@ -582,6 +582,16 @@ impl Renderer<'_> {
                 DrawingKind::Chart if self.opts.charts => self.chart(p, r.index),
                 DrawingKind::ShapeGroup | DrawingKind::SmartArt if self.opts.charts => {
                     self.diagram(p, r);
+                    // The charts in a group, over its shapes.
+                    let group = (r.kind == DrawingKind::ShapeGroup)
+                        .then(|| self.ws.shape_groups.get(r.index))
+                        .flatten();
+                    for (i, c) in self.ws.charts.iter().enumerate() {
+                        let own = c.in_group.as_ref().zip(group);
+                        if own.is_some_and(|(at, g)| at.key == g.key && !g.hidden) {
+                            self.chart(p, i);
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -1075,14 +1085,8 @@ impl Renderer<'_> {
         let Some(chart) = self.ws.charts.get(index) else {
             return;
         };
-        let x0 = self.geom.col_x(chart.from.col);
-        let y0 = self.geom.row_y(chart.from.row);
-        let to = chart.to.unwrap_or(CellRef::new(
-            chart.from.row.saturating_add(15),
-            chart.from.col.saturating_add(8),
-        ));
-        let (x1, y1) = (self.geom.col_x(to.col), self.geom.row_y(to.row));
-        let (w, h) = ((x1 - x0).max(60.0), (y1 - y0).max(40.0));
+        let b = crate::shapes::chart_rect(self.ws, chart, self.geom);
+        let (x0, y0, w, h) = (b.x, b.y, b.w.max(60.0), b.h.max(40.0));
         let sx = p.to_screen_x(x0);
         let sy = p.to_screen_y(y0);
         let s = p.screen;

@@ -7,7 +7,16 @@ import styles from './SheetEditor.module.css';
 
 type T = RibbonTools['t'];
 
-function Names({ host, t, onPick }: { host: SheetHost; t: T; onPick: (name: string) => void }) {
+/** The names and tables of the workbook as a menu. */
+export function Names({
+  host,
+  t,
+  onPick,
+}: {
+  host: SheetHost;
+  t: T;
+  onPick: (name: string) => void;
+}) {
   const [names, setNames] = useState<string[] | null>(null);
   useEffect(() => {
     let live = true;

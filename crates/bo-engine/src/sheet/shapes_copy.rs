@@ -1,19 +1,23 @@
-//! Copy, cut, paste and duplicate of the pictures, shapes and groups over the cells
+//! Copy, cut, paste and duplicate of the pictures, shapes, groups and charts over the cells
 //! (ECMA-376 Part 1, §20.5.2.33 anchors). A copy names its images, so it can be put on another
 //! sheet or into another workbook.
 
 use super::cmd::Recalc;
 use super::drawing_insert::image_ext;
+use super::shape_arrange::{chart_link, place_chart, Picks};
 use super::shape_xml;
 use super::smartart_cmd::image_bytes;
 use super::SheetEngine;
 use crate::{EngineError, Result};
 use base64::Engine as _;
-use bo_model::sheet::{CellRef, ControlPlacement, SheetShapeGroup, Workbook};
+use bo_model::sheet::{
+    CellRef, Chart, ChartAnchor, ChartInGroup, ControlPlacement, SheetShapeGroup, Workbook,
+};
 use bo_model::slide::XmlElement;
 use bo_opc::xml::{escape, unescape};
 use bo_sheet::geometry::{Rect, SheetGeometry};
-use bo_sheet::shapes::{place_shape, shape_box};
+use bo_sheet::shapes::{chart_box, place_shape, shape_box};
+use bo_xlsx::chart_write::{add_chart_parts, chart_parts};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -28,13 +32,64 @@ fn bad(msg: &str) -> EngineError {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Copied {
-    /// Its element; images by part name.
+    /// Its element; images by part name. Empty: a chart.
     xml: String,
     /// Left, top, width and height on its sheet (points).
     rect: [f64; 4],
     placement: ControlPlacement,
     /// Image parts by name, base64.
     images: Vec<(String, String)>,
+    /// The chart, or those in the group.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    charts: Vec<CopiedChart>,
+}
+
+/// A chart on the clipboard.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CopiedChart {
+    chart: Chart,
+    /// Its parts by name with their content types, base64; empty: written from the model.
+    #[serde(default)]
+    parts: Vec<(String, Option<String>, String)>,
+}
+
+fn b64() -> &'static base64::engine::GeneralPurpose {
+    &base64::engine::general_purpose::STANDARD
+}
+
+impl CopiedChart {
+    fn new(wb: &Workbook, chart: &Chart) -> CopiedChart {
+        CopiedChart {
+            chart: chart.clone(),
+            parts: (chart_parts(wb, chart).unwrap_or_default().into_iter())
+                .map(|(n, ct, data)| (n, ct, b64().encode(data)))
+                .collect(),
+        }
+    }
+
+    /// The copy as a new chart of `wb`, not yet in a sheet.
+    fn made(&self, wb: &mut Workbook) -> Option<Chart> {
+        let parts = (self.parts.iter())
+            .map(|(n, ct, data)| Some((n.clone(), ct.clone(), b64().decode(data).ok()?)))
+            .collect::<Option<Vec<_>>>()?;
+        let known = |n: &str| n.starts_with("/xl/charts/");
+        let part = if !parts.is_empty() && parts.iter().all(|(n, ..)| known(n)) {
+            add_chart_parts(wb, &parts)
+        } else {
+            None
+        };
+        Some(Chart {
+            z: None,
+            dirty: self.chart.dirty || part.is_none(),
+            unplaced: part.is_some(),
+            part: part.unwrap_or_default(),
+            in_group: None,
+            anchor: ChartAnchor::TwoCell,
+            pos: None,
+            ext: None,
+            ..self.chart.clone()
+        })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -115,7 +170,7 @@ fn free_step(there: &[Rect], r: Rect) -> f64 {
 }
 
 impl SheetEngine {
-    fn clip(&mut self, sheet: usize, indexes: &[usize]) -> Result<Clip> {
+    fn clip(&mut self, sheet: usize, picks: Picks<'_>) -> Result<Clip> {
         self.geometry(sheet)?;
         let geom = (self.geometry.get(sheet))
             .and_then(Option::as_ref)
@@ -123,42 +178,56 @@ impl SheetEngine {
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = &wb.sheets[sheet];
         let mut list = Vec::new();
-        for &i in indexes {
+        for &i in picks.shapes {
             let g = (ws.shape_groups.get(i)).ok_or_else(|| bad("no such object"))?;
-            list.push((g.z, i, g));
+            let r = shape_box(g, geom);
+            let charts = (ws.charts.iter())
+                .filter(|c| c.in_group.as_ref().is_some_and(|at| at.key == g.key))
+                .map(|c| CopiedChart::new(wb, c))
+                .collect();
+            let copy = Copied {
+                xml: g.grp_sp.clone(),
+                rect: [r.x, r.y, r.w, r.h],
+                placement: g.placement,
+                images: (parts(&g.grp_sp).into_iter())
+                    .filter_map(|n| Some((b64().encode(image_bytes(wb, &n)?), n)))
+                    .map(|(data, n)| (n, data))
+                    .collect(),
+                charts,
+            };
+            list.push((g.z, i, copy));
+        }
+        for &i in picks.charts {
+            let c = (ws.charts.get(i).filter(|c| c.in_group.is_none()))
+                .ok_or_else(|| bad("no such object"))?;
+            let r = chart_box(c, geom);
+            let copy = Copied {
+                xml: String::new(),
+                rect: [r.x, r.y, r.w, r.h],
+                placement: ControlPlacement::MoveAndSize,
+                images: Vec::new(),
+                charts: vec![CopiedChart::new(wb, c)],
+            };
+            list.push((c.z, i, copy));
         }
         if list.is_empty() {
             return Err(bad("no such object"));
         }
         // Bottom first: the copies keep their order.
         list.sort_by_key(|(z, i, _)| (z.is_none(), *z, *i));
-        let b64 = &base64::engine::general_purpose::STANDARD;
-        let shapes = list
-            .into_iter()
-            .map(|(_, _, g)| {
-                let r = shape_box(g, geom);
-                Copied {
-                    xml: g.grp_sp.clone(),
-                    rect: [r.x, r.y, r.w, r.h],
-                    placement: g.placement,
-                    images: (parts(&g.grp_sp).into_iter())
-                        .filter_map(|n| Some((b64.encode(image_bytes(wb, &n)?), n)))
-                        .map(|(data, n)| (n, data))
-                        .collect(),
-                }
-            })
-            .collect();
-        Ok(Clip { shapes })
+        Ok(Clip {
+            shapes: list.into_iter().map(|(_, _, copy)| copy).collect(),
+        })
     }
 
-    /// Objects `indexes` as text for a clipboard; `cut` takes them away.
+    /// Objects `picks` as text for a clipboard; `cut` takes them away.
     pub(super) fn copy_shapes(
         &mut self,
         sheet: usize,
-        indexes: &[usize],
+        picks: Picks<'_>,
         cut: bool,
     ) -> Result<Value> {
-        let clip = self.clip(sheet, indexes)?;
+        let clip = self.clip(sheet, picks)?;
         let data = serde_json::to_string(&clip).map_err(|e| bad(&e.to_string()))?;
         // What another program pastes: the texts of the shapes, else their names.
         let read = |f: &dyn Fn(&XmlElement) -> Option<String>| -> String {
@@ -172,18 +241,37 @@ impl SheetEngine {
         if text.is_empty() {
             text = read(&|e| shape_xml::name(e).map(str::to_owned));
         }
+        if text.is_empty() {
+            let titles = clip.shapes.iter().flat_map(|s| &s.charts);
+            text = (titles.filter_map(|c| c.chart.title.clone()))
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
         if cut {
-            self.delete_shapes(sheet, indexes)?;
+            self.delete_shapes(sheet, picks)?;
         }
         Ok(json!({ "data": data, "text": text.replace(shape_xml::LINE, "\n") }))
     }
 
-    /// Deletes objects `indexes` as one undo step.
-    pub(super) fn delete_shapes(&mut self, sheet: usize, indexes: &[usize]) -> Result<Value> {
-        let mut list = indexes.to_vec();
-        list.sort_unstable();
-        list.dedup();
+    /// Deletes objects `picks` as one undo step.
+    pub(super) fn delete_shapes(&mut self, sheet: usize, picks: Picks<'_>) -> Result<Value> {
+        let sorted = |list: &[usize]| {
+            let mut list = list.to_vec();
+            list.sort_unstable();
+            list.dedup();
+            list
+        };
+        let (list, charts) = (sorted(picks.shapes), sorted(picks.charts));
         self.edit(sheet, Recalc::No, |wb, _| {
+            // Before the groups, whose charts are in the same list.
+            for &i in charts.iter().rev() {
+                let own = wb.sheets[sheet].charts.get(i);
+                if own.is_none_or(|c| c.in_group.is_some())
+                    || !bo_xlsx::chart_write::remove_chart(wb, sheet, i)
+                {
+                    return Err(bad("no such object"));
+                }
+            }
             for &i in list.iter().rev() {
                 if !bo_xlsx::group::remove_shape(wb, sheet, i) {
                     return Err(bad("no such object"));
@@ -202,13 +290,16 @@ impl SheetEngine {
     ) -> Result<Value> {
         let clip: Clip = serde_json::from_str(data).map_err(|_| bad("not objects of a sheet"))?;
         let ok = |s: &Copied| {
-            s.rect.iter().all(|v| v.is_finite() && *v >= 0.0)
-                && shape_xml::parse(&s.xml).is_some_and(|e| {
-                    matches!(
-                        e.name.as_str(),
-                        "xdr:grpSp" | "xdr:sp" | "xdr:pic" | "xdr:cxnSp"
-                    )
-                })
+            let at = s.rect.iter().all(|v| v.is_finite() && *v >= 0.0);
+            if s.xml.is_empty() {
+                return at && s.charts.len() == 1;
+            }
+            at && shape_xml::parse(&s.xml).is_some_and(|e| {
+                matches!(
+                    e.name.as_str(),
+                    "xdr:grpSp" | "xdr:sp" | "xdr:pic" | "xdr:cxnSp"
+                )
+            })
         };
         if clip.shapes.is_empty() || !clip.shapes.iter().all(ok) {
             return Err(bad("not objects of a sheet"));
@@ -227,17 +318,17 @@ impl SheetEngine {
         self.add_copies(sheet, &clip.shapes, by, true)
     }
 
-    /// Copies of objects `indexes`, `by` points away or the usual step.
+    /// Copies of objects `picks`, `by` points away or the usual step.
     pub(super) fn duplicate_shapes(
         &mut self,
         sheet: usize,
-        indexes: &[usize],
+        picks: Picks<'_>,
         by: Option<[f64; 2]>,
     ) -> Result<Value> {
         if by.is_some_and(|b| b.iter().any(|v| !v.is_finite())) {
             return Err(bad("bad distance"));
         }
-        let clip = self.clip(sheet, indexes)?;
+        let clip = self.clip(sheet, picks)?;
         self.add_copies(sheet, &clip.shapes, by.unwrap_or_default(), by.is_none())
     }
 
@@ -249,8 +340,11 @@ impl SheetEngine {
         step: bool,
     ) -> Result<Value> {
         let geom: SheetGeometry = self.geometry(sheet)?.clone();
-        let there: Vec<Rect> = (self.sheet(sheet)?.shape_groups.iter())
+        let ws = self.sheet(sheet)?;
+        let charts = ws.charts.iter().filter(|c| c.in_group.is_none());
+        let there: Vec<Rect> = (ws.shape_groups.iter())
             .map(|g| shape_box(g, &geom))
+            .chain(charts.map(|c| chart_box(c, &geom)))
             .collect();
         let at = |s: &Copied, d: f64| Rect {
             x: s.rect[0] + dx + d,
@@ -262,16 +356,24 @@ impl SheetEngine {
             Some(s) if step => free_step(&there, at(s, 0.0)),
             _ => 0.0,
         };
-        let b64 = &base64::engine::general_purpose::STANDARD;
         self.edit(sheet, Recalc::No, |wb, _| {
+            let not = || bad("not objects of a sheet");
             let mut added = Vec::new();
+            let mut charts = Vec::new();
             for s in shapes {
+                if s.xml.is_empty() {
+                    let copy = s.charts.first().ok_or_else(not)?;
+                    let c = copy.made(wb).ok_or_else(not)?;
+                    let i = wb.sheets[sheet].charts.len();
+                    wb.sheets[sheet].charts.push(c);
+                    place_chart(wb, sheet, i, &geom, at(s, d))?;
+                    charts.push(i);
+                    continue;
+                }
                 let mut xml = s.xml.clone();
                 let mut images = Vec::new();
                 for (name, data) in &s.images {
-                    let bytes = b64
-                        .decode(data)
-                        .map_err(|_| bad("not objects of a sheet"))?;
+                    let bytes = b64().decode(data).map_err(|_| not())?;
                     let new = image_name(wb, name, &bytes)?;
                     if new != *name {
                         let attr = |n: &str| format!(" r:embed=\"{}\"", escape(n));
@@ -281,22 +383,37 @@ impl SheetEngine {
                         images.push((new, bytes));
                     }
                 }
+                for copy in &s.charts {
+                    let Some(was) = &copy.chart.in_group else {
+                        return Err(not());
+                    };
+                    let mut c = copy.made(wb).ok_or_else(not)?;
+                    let link = chart_link(wb, &c);
+                    let attr = |n: &str| format!(" r:id=\"{}\"", escape(n));
+                    xml = xml.replace(&attr(&was.id), &attr(&link));
+                    c.in_group = Some(ChartInGroup {
+                        id: link,
+                        ..ChartInGroup::default()
+                    });
+                    wb.sheets[sheet].charts.push(c);
+                }
                 let key = new_key(wb);
                 let ws = &mut wb.sheets[sheet];
                 let id = last_id(&ws.shape_groups) + 1;
                 let mut g = SheetShapeGroup {
                     to: Some(CellRef::default()),
                     placement: s.placement,
-                    key,
-                    grp_sp: renamed(&xml, id).ok_or_else(|| bad("not objects of a sheet"))?,
+                    key: key.clone(),
+                    grp_sp: renamed(&xml, id).ok_or_else(not)?,
                     images,
                     ..SheetShapeGroup::default()
                 };
                 place_shape(&mut g, &geom, at(s, d));
                 added.push(ws.shape_groups.len());
                 ws.shape_groups.push(g);
+                bo_xlsx::group::link_charts(ws, &key);
             }
-            Ok(json!({ "indexes": added }))
+            Ok(json!({ "indexes": added, "charts": charts }))
         })
     }
 }

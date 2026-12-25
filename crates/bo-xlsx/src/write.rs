@@ -740,8 +740,13 @@ fn write_charts(
             }
         }
     }
-    let new: Vec<&bo_model::sheet::Chart> =
-        ws.charts.iter().filter(|c| c.part.is_empty()).collect();
+    // Those with an anchor of their own first, then those in new groups.
+    let to_place = |grouped: bool| {
+        (ws.charts.iter())
+            .filter(move |c| (c.part.is_empty() || c.unplaced) && c.in_group.is_some() == grouped)
+    };
+    let new: Vec<&bo_model::sheet::Chart> = to_place(false).chain(to_place(true)).collect();
+    let free = to_place(false).count();
     // New SmartArt frames (CORE-SMART-005); edited file diagrams are rewritten in place.
     crate::diagram_write::write_edited(wb, ws, overrides, out_parts);
     let new_diagrams = crate::diagram_write::new_diagrams(ws);
@@ -775,17 +780,20 @@ fn write_charts(
         return None;
     }
     let is_ex = |c: &bo_model::sheet::Chart| c.plots.first().is_some_and(|p| p.kind.is_ex());
+    let in_package = |c: &bo_model::sheet::Chart| c.unplaced && opaque(&c.part).is_some();
     let paths: Vec<String> = new
         .iter()
         .map(|c| {
-            if is_ex(c) {
+            if in_package(c) {
+                c.part.clone()
+            } else if is_ex(c) {
                 names.fresh(|n| format!("/xl/charts/chartEx{n}.xml"))
             } else {
                 names.fresh(|n| format!("/xl/charts/chart{n}.xml"))
             }
         })
         .collect();
-    for (c, p) in new.iter().zip(&paths) {
+    for (c, p) in new.iter().zip(&paths).filter(|(c, _)| !in_package(c)) {
         let ct = if is_ex(c) {
             crate::chartex::CT_CHARTEX
         } else {
@@ -823,7 +831,7 @@ fn write_charts(
     } else {
         1000 + 10 * ws.charts.len() as u32
     };
-    let mut anchors: String = new
+    let mut anchors: String = new[..free]
         .iter()
         .zip(&chart_ids)
         .enumerate()
@@ -842,6 +850,12 @@ fn write_charts(
         rels_bytes,
         &dpath,
         &new_groups,
+        &|key, id| {
+            let of = |c: &&bo_model::sheet::Chart| {
+                (c.in_group.as_ref()).is_some_and(|g| g.key == key && g.id == id)
+            };
+            chart_ids.get(new.iter().position(of)?).cloned()
+        },
         base_id + new.len() as u32 + 100 + 10 * new_diagrams.len() as u32,
         &|name| opaque(name).is_some(),
         out_parts,

@@ -17,6 +17,8 @@ async function openFile(page: Page, path: string) {
 
 const frame = (page: Page) => page.getByTestId('shape-selection');
 const boxOf = async (page: Page) => (await frame(page).boundingBox())!;
+/** Left side of the frame; `NaN` while a new object is not selected yet. */
+const xOf = async (page: Page) => (await frame(page).boundingBox())?.x ?? NaN;
 
 /** Screen point of a place on the grid given in points of the sheet (heads included). */
 async function at(page: Page, x: number, y: number): Promise<[number, number]> {
@@ -51,7 +53,7 @@ test('pictures and shapes of a file: select, move, size, order and delete', asyn
   await page.mouse.move(px + 20, py + 5);
   await page.mouse.move(px + 37, py + 11);
   await page.mouse.up();
-  await expect.poll(async () => Math.round((await boxOf(page)).x - was.x)).toBe(37);
+  await expect.poll(async () => Math.round((await xOf(page)) - was.x)).toBe(37);
   let now = await boxOf(page);
   near(now.y, was.y + 11);
   near(now.width, was.width);
@@ -73,7 +75,7 @@ test('pictures and shapes of a file: select, move, size, order and delete', asyn
   // Arrow keys move it; Escape gives them back to the cells.
   now = await boxOf(page);
   await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => Math.round((await boxOf(page)).x - now.x)).toBe(1);
+  await expect.poll(async () => Math.round((await xOf(page)) - now.x)).toBe(1);
 
   // Order and deletion from the ribbon and the keyboard.
   await page.locator('[role="tab"][data-tab="page"]').click();
@@ -147,12 +149,12 @@ test('a selected object takes copy, paste, Ctrl+D, Ctrl+drag and the text typed'
 
   // Ctrl+D: 12 pt further, selected.
   await page.keyboard.press('Control+d');
-  await expect.poll(async () => Math.round((await boxOf(page)).x - was.x)).toBe(16);
+  await expect.poll(async () => Math.round((await xOf(page)) - was.x)).toBe(16);
   near((await boxOf(page)).y, was.y + 16);
   // Copy and paste: the next free place beside the one copied.
   await page.keyboard.press('Control+c');
   await page.keyboard.press('Control+v');
-  await expect.poll(async () => Math.round((await boxOf(page)).x - was.x)).toBe(32);
+  await expect.poll(async () => Math.round((await xOf(page)) - was.x)).toBe(32);
   // At the active cell when none is selected.
   await page.keyboard.press('Control+x');
   await expect(frame(page)).toHaveCount(0);
@@ -172,7 +174,7 @@ test('a selected object takes copy, paste, Ctrl+D, Ctrl+drag and the text typed'
   await page.mouse.move(cx + 300, cy + 160);
   await page.mouse.up();
   await page.keyboard.up('Control');
-  await expect.poll(async () => Math.round((await boxOf(page)).x - from.x)).toBe(300);
+  await expect.poll(async () => Math.round((await xOf(page)) - from.x)).toBe(300);
   await page.keyboard.press('Delete');
   await page.mouse.click(cx, cy);
   await expect(frame(page)).toHaveCount(1);

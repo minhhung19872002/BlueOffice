@@ -88,6 +88,18 @@ export function nextTraces(traces: AuditTrace[], add: Omit<AuditTrace, 'levels'>
   return traces.map((x, j) => (j === i ? { ...x, levels: x.levels + 1 } : x));
 }
 
+/** The traces without the last level drawn of those to the dependents / precedents. */
+export function lastLevelOff(traces: AuditTrace[], dependents: boolean): AuditTrace[] {
+  const i = traces.findLastIndex((x) => x.dependents === dependents);
+  return traces.flatMap((x, j) =>
+    j !== i ? [x] : x.levels > 1 ? [{ ...x, levels: x.levels - 1 }] : [],
+  );
+}
+
+export const CALC_MODES: readonly CalcMode[] = ['auto', 'autoNoTable', 'manual'];
+
+const NO_CELLS: CalcState['circular'] = [];
+
 /** Validates the iteration fields of the options dialog. */
 export function parseIteration(count: string, delta: string): [number, number] | null {
   const n = Number(count.trim());
@@ -203,7 +215,31 @@ export function useAudit({
     [host, sheet, onDone, fail],
   );
 
-  const removeArrows = useCallback(() => setTraces([]), []);
+  /** Every arrow, or only the last level drawn of the precedent / dependent ones. */
+  const removeArrows = useCallback(
+    (dependents?: boolean) =>
+      setTraces((all) => (dependents === undefined ? [] : lastLevelOff(all, dependents))),
+    [],
+  );
+
+  const setCalcMode = useCallback(
+    async (mode: CalcMode) => {
+      if (!host) return;
+      try {
+        const now = await host.exec<CalcState>({ cmd: 'calcOptions' });
+        if (!now?.options || now.options.mode === mode) return;
+        const s = await host.exec<CalcState>({
+          cmd: 'setCalcOptions',
+          options: { ...now.options, mode },
+        });
+        if (s && Array.isArray(s.circular)) setCalc(s);
+        await onDone();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [host, onDone, fail],
+  );
 
   // The watched cells are saved with the workbook (`cellWatches`): read on open,
   // written back after each change made in the watch window.
@@ -263,6 +299,9 @@ export function useAudit({
     setRules,
     calc,
     setCalc,
+    calcMode: calc?.options.mode ?? 'auto',
+    circular: calc?.circular ?? NO_CELLS,
+    setCalcMode,
     trace,
     removeArrows,
     calculate,
@@ -934,7 +973,6 @@ export function CalcOptionsDialog({
     }
   };
 
-  const modes: CalcMode[] = ['auto', 'autoNoTable', 'manual'];
   return (
     <Dialog
       open
@@ -963,7 +1001,7 @@ export function CalcOptionsDialog({
         <div className={styles.form}>
           <fieldset className={css.group}>
             <legend>{t('sheetAudit.opts.mode')}</legend>
-            {modes.map((m) => (
+            {CALC_MODES.map((m) => (
               <label key={m} className={styles.check}>
                 <input
                   type="radio"

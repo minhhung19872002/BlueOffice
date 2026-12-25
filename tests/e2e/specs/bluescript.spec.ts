@@ -55,6 +55,7 @@ test('BlueSheet: a script writes and reads cells', async ({ page }) => {
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   await page.getByRole('tab', { name: 'Xem', exact: true }).click();
+  await page.getByTestId('script.viewMacros-menu').click();
   await cmd(page, 'script.editor').click();
   const out = await runScript(
     page,

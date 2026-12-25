@@ -29,7 +29,8 @@ export function Field({
 }: {
   id: string;
   label: string;
-  twips: number;
+  /** `null`: several values, the box is empty and keeps them until one is typed. */
+  twips: number | null;
   per: number;
   suffix: string;
   step: number;
@@ -39,7 +40,7 @@ export function Field({
   iconOnly?: boolean;
   onCommit: (twips: number) => void;
 }) {
-  const shown = Math.round((twips / per) * 100) / 100;
+  const shown = twips === null ? '' : Math.round((twips / per) * 100) / 100;
   const [text, setText] = useState(String(shown));
   // Being typed: a value that arrives meanwhile (the measured height of an automatic row)
   // must not take the place of what the user types.
@@ -52,10 +53,11 @@ export function Field({
   }
   const commit = (raw: string) => {
     setTyping(false);
+    if (twips === null && !raw.trim()) return;
     const n = Number(raw.replace(',', '.'));
     if (!Number.isFinite(n)) return setText(String(shown));
     const tw = Math.round(Math.max(min, n) * per);
-    if (tw !== Math.round(twips)) onCommit(tw);
+    if (twips === null || tw !== Math.round(twips)) onCommit(tw);
     else setText(String(shown));
   };
   return (
@@ -88,7 +90,7 @@ export function Field({
           }}
         />
         <span className={styles.layoutUnit} data-spaced={suffix.startsWith(' ') || undefined}>
-          {suffix.trim()}
+          {twips === null && text === '' ? '' : suffix.trim()}
         </span>
         {/* The arrow keys do the same: the arrows are for the mouse only. */}
         <span className={styles.layoutSpin} aria-hidden="true">
@@ -99,7 +101,7 @@ export function Field({
               data-disabled={disabled || undefined}
               onMouseDown={(e) => {
                 e.preventDefault();
-                if (disabled) return;
+                if (disabled || shown === '') return;
                 const from = Number(text.replace(',', '.'));
                 const n = Math.max(min, (Number.isFinite(from) ? from : shown) + d * step);
                 const next = String(Math.round(n * 100) / 100);

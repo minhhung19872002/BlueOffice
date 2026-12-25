@@ -78,7 +78,7 @@ pub(crate) fn menu_rows(id: &str) -> Option<Vec<Row>> {
                 "conv9.jpeg2000",
                 "pdfEditor9.jpeg2000",
                 Some("toImage"),
-                true,
+                false,
             ),
             ("conv9.tiff", "pdfEditor9.tiff", Some("toImage"), false),
             ("conv9.bmp", "pdfEditor9.bmp", Some("toImage"), false),
@@ -311,10 +311,12 @@ impl EditorWindow {
                     .collect(),
             }),
             "conv9.fromMultiple" => self.open_combine9(),
-            "conv9.tiff" | "conv9.bmp" => self.push(ReaderRequest::RenderPages {
-                purpose: cmd.trim_start_matches("conv9.").into(),
-                scale: 150.0 / 72.0,
-            }),
+            "conv9.tiff" | "conv9.bmp" | "conv9.jpeg2000" => {
+                self.push(ReaderRequest::RenderPages {
+                    purpose: cmd.trim_start_matches("conv9.").into(),
+                    scale: 150.0 / 72.0,
+                });
+            }
             "conv9.rtf" | "conv9.accessible" => {
                 let rtf = cmd == "conv9.rtf";
                 let stem = self.doc_stem();
@@ -335,8 +337,8 @@ impl EditorWindow {
             "conv9.rotateMulti" => self.open_rotate9(),
             "file.optimize" => self.open_opt10(),
             "file.reduceSize" => self.open_reduce10(),
-            // No .doc writer and no JPEG 2000 encoder in BlueOffice: shown dimmed.
-            "conv9.word97" | "conv9.jpeg2000" => {}
+            // No .doc writer in BlueOffice: shown dimmed.
+            "conv9.word97" => {}
             _ => return false,
         }
         true
@@ -347,6 +349,7 @@ impl EditorWindow {
         let ext = match purpose {
             "tiff" => "tif",
             "bmp" => "bmp",
+            "jpeg2000" => "jp2",
             _ => return false,
         };
         let stem = self.doc_stem();
@@ -355,10 +358,10 @@ impl EditorWindow {
             .enumerate()
             .filter_map(|(i, png)| {
                 let img = crate::editor_opt10::png_rgba(png)?;
-                let bytes = if ext == "tif" {
-                    encode_tiff(&img.pixels, img.width, img.height)
-                } else {
-                    encode_bmp(&img.pixels, img.width, img.height)
+                let bytes = match ext {
+                    "tif" => encode_tiff(&img.pixels, img.width, img.height),
+                    "jp2" => bo_raster::jp2::encode_jp2(&img.pixels, img.width, img.height)?,
+                    _ => encode_bmp(&img.pixels, img.width, img.height),
                 };
                 Some((format!("{stem}-{}.{ext}", i + 1), bytes))
             })

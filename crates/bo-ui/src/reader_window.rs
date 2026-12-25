@@ -135,8 +135,14 @@ mod quick27;
 // The user's own ribbon, keys and Quick Access, and their dialog (round 28).
 #[path = "reader_custom28_win.rs"]
 mod custom28;
+pub(crate) use custom28::OwnKey28;
 #[path = "reader_custompages28_win.rs"]
 mod custompages28;
+// BlueReader's Skins and Properties pages (round 28).
+#[path = "reader_props28_win.rs"]
+mod props28;
+#[path = "reader_skins28_win.rs"]
+mod skins28;
 // The text cursor and the page a file opens at (round 24).
 #[path = "reader_caret24_win.rs"]
 mod caret24;
@@ -730,6 +736,10 @@ pub struct ReaderWindow {
     quick27: quick27::Quick27,
     custom28: custom28::Custom28,
     dialog28: custompages28::Dialog28,
+    skins28: skins28::Skins28,
+    /// Names of the Action Wizard's actions for the File page.
+    pub(crate) actions28: Vec<String>,
+    props28: props28::Props28,
     file27: file27::File27,
     marks27: marks27::Marks27,
     /// Pop-up notes, the selection toolbar and Paste of round 10.
@@ -840,6 +850,9 @@ impl ReaderWindow {
             quick27: quick27::Quick27::default(),
             custom28: custom28::Custom28::default(),
             dialog28: custompages28::Dialog28::default(),
+            skins28: skins28::Skins28::default(),
+            actions28: Vec::new(),
+            props28: props28::Props28::default(),
             file27: file27::File27::default(),
             marks27: marks27::Marks27::default(),
             ten: popups10::Ten::default(),
@@ -1826,7 +1839,7 @@ impl ReaderWindow {
         if self.profile.is_none() {
             // Keys the user chose (BlueEditor asks for itself).
             if let Some(cmd) = self.key_command28(&input) {
-                if let Some(id) = cmd {
+                if let OwnKey28::Run(id) = cmd {
                     self.press_key28(id, m);
                 }
                 return true;
@@ -4563,6 +4576,11 @@ impl ReaderWindow {
     }
 
     /// Index of the active document tab.
+    /// Files open in the window's tabs.
+    pub(crate) fn open_paths28(&self) -> Vec<std::path::PathBuf> {
+        self.tabs.iter().filter_map(|t| t.path.clone()).collect()
+    }
+
     pub(crate) fn active_tab(&self) -> usize {
         self.active
     }

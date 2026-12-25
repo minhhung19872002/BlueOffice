@@ -98,7 +98,7 @@ fn a_shortcut_is_pressed_and_assigned() {
     page(&mut w, KEYBOARD);
     w.quick_button27("resetKeys");
     w.quick_button27("ok");
-    assert!(w.custom28.keys.is_empty());
+    assert_eq!(w.custom28.keys.len(), 0);
     assert!(w.prefs6.prefs.custom.is_empty(), "nothing is left to keep");
 }
 
@@ -140,7 +140,7 @@ fn a_tab_and_a_group_of_ones_own() {
     page(&mut w, RIBBON);
     w.quick_button27("resetRibbon");
     w.quick_button27("ok");
-    assert!(w.custom28.tabs.is_empty());
+    assert_eq!(w.custom28.tabs.len(), 0);
     assert_eq!(w.tab_labels28()[1], "Home");
 }
 

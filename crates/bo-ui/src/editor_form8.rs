@@ -204,6 +204,8 @@ pub(crate) struct Row28 {
     /// Opened (`true`) or closed; `None`: nothing to open.
     pub fold: Option<bool>,
     pub check: Option<bool>,
+    /// Texts in columns of these widths, in place of all the rest.
+    pub cols: Vec<(f32, String)>,
 }
 
 /// What the form did with an input.
@@ -924,6 +926,17 @@ impl Form {
         let ty = (r[1] + (r[3] - text.size * 1.33) / 2.0).round();
         let cy = (r[1] + r[3] / 2.0).round();
         let mut parts = Vec::new();
+        if !row.cols.is_empty() {
+            let mut x = r[0];
+            for (w, t) in &row.cols {
+                let w = q(*w);
+                p.push_clip(x, r[1], w - q(4.0), r[3]);
+                p.text(t, x + q(5.0), ty, text, ink);
+                p.pop_clip();
+                x += w;
+            }
+            return parts;
+        }
         let mut x = r[0] + q(4.0 + row.indent);
         if let Some(open) = row.fold {
             let b = q(11.0);

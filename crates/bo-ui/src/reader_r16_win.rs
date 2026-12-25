@@ -176,7 +176,7 @@ impl ReaderWindow {
     }
 
     /// A text field that takes typed text now (the Shift+Space page-up does not apply).
-    pub(super) fn typing_target16(&self) -> Option<&'static str> {
+    pub(crate) fn typing_target16(&self) -> Option<&'static str> {
         if self.search_focus {
             Some("search")
         } else if self.r15.find.as_ref().is_some_and(|f| f.focus) {

@@ -31,7 +31,7 @@ fn a_key_moves_to_another_command_and_the_old_one_loses_it() {
     assert_eq!(c.command_of("Ctrl+P"), Some("file.print"));
     c.assign("view.night", "Ctrl+P");
     assert_eq!(c.command_of("Ctrl+P"), Some("view.night"));
-    assert!(c.keys_of("file.print").is_empty());
+    assert_eq!(c.keys_of("file.print").len(), 0);
     c.assign("file.print", "Ctrl+P");
     assert!(c.keys.is_empty(), "both are as they were");
     c.unassign("edit.redo");
@@ -58,7 +58,7 @@ fn chosen_keys_run_their_commands_and_removed_ones_do_nothing() {
     // The others are as always.
     let mut w = window();
     press(&mut w, Key::Letter('p'), true, false);
-    assert!(!w.take_requests().is_empty());
+    assert_ne!(w.take_requests().len(), 0);
 }
 
 #[test]

@@ -267,6 +267,26 @@ pub fn text_scale_factor() -> f32 {
     }
 }
 
+/// Whether apps are shown dark (Settings › Personalization › Colors).
+#[allow(dead_code)] // the PDF windows only (each window is its own binary)
+pub fn dark_apps() -> bool {
+    let mut light: u32 = 1;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: the out pointers refer to a live DWORD and its size.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::from_mut(&mut light).cast()),
+            Some(&mut size),
+        )
+    };
+    read.is_ok() && light == 0
+}
+
 /// Whether Windows always underlines access keys (`SPI_GETKEYBOARDCUES`).
 #[allow(dead_code)] // BlueSheet only (each window is its own binary)
 pub fn keyboard_cues() -> bool {
@@ -1654,6 +1674,51 @@ pub fn file_dialog_in(
         CoTaskMemFree(Some(path.0 as *const _));
         out.map(std::path::PathBuf::from)
     }
+}
+
+/// Show the system's open dialog for several files; the chosen ones, none when cancelled.
+#[allow(dead_code)] // BlueReader / BlueEditor only.
+pub fn files_dialog(filters: &[(&str, &str)]) -> Vec<std::path::PathBuf> {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM,
+        SIGDN_FILESYSPATH,
+    };
+    let wide = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0]).collect() };
+    let texts: Vec<(Vec<u16>, Vec<u16>)> = filters.iter().map(|f| (wide(f.0), wide(f.1))).collect();
+    let spec: Vec<COMDLG_FILTERSPEC> = texts
+        .iter()
+        .map(|(n, p)| COMDLG_FILTERSPEC {
+            pszName: PCWSTR(n.as_ptr()),
+            pszSpec: PCWSTR(p.as_ptr()),
+        })
+        .collect();
+    let mut out = Vec::new();
+    // SAFETY: COM is initialised for this (UI) thread; every string outlives the dialog; the
+    // returned path strings are freed with CoTaskMemFree after copying.
+    let _ = unsafe {
+        (|| -> windows::core::Result<()> {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM)?;
+            d.SetFileTypes(&spec)?;
+            d.Show(None)?;
+            let items = d.GetResults()?;
+            for i in 0..items.GetCount()? {
+                let path = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                if let Ok(s) = path.to_string() {
+                    out.push(std::path::PathBuf::from(s));
+                }
+                CoTaskMemFree(Some(path.0 as *const _));
+            }
+            Ok(())
+        })()
+    };
+    out
 }
 
 /// Show the system folder picker (BlueEditor round 9: Combine Files › Add Folder); the chosen

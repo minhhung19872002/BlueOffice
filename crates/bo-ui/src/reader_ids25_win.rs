@@ -74,6 +74,8 @@ pub(super) enum Dlg {
     Quick27,
     /// Rename on its ribbon page (round 28).
     Rename28,
+    /// A custom entry of Properties (round 28).
+    Custom28,
 }
 
 /// One checked signature.
@@ -1011,6 +1013,7 @@ impl ReaderWindow {
         match (what, id) {
             (Dlg::Quick27, _) => self.quick_button27(id),
             (Dlg::Rename28, "ok") => self.rename28(),
+            (Dlg::Custom28, "ok") => self.custom_ok28(),
             (Dlg::Ids | Dlg::Trusted, "row") => self.relist25(sel),
             (Dlg::Ids, "refresh") => {
                 self.reload25();

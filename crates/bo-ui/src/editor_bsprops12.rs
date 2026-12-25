@@ -56,7 +56,7 @@ const INFO_ROWS: [(&str, &str, &str); 6] = [
 ];
 
 /// Language tags of Advanced › Language (empty: not set).
-const LANGS: [&str; 9] = [
+pub(crate) const LANGS: [&str; 9] = [
     "", "en-US", "vi-VN", "fr-FR", "de-DE", "ja-JP", "zh-CN", "ko-KR", "es-ES",
 ];
 
@@ -1142,12 +1142,12 @@ fn arrow_down(p: &mut dyn Painter, cx: f32, cy: f32, sc: f32, c: Rgba) {
 }
 
 /// A font name without its subset tag ("ABCDEF+Name" → "Name").
-fn base_font(name: &str) -> &str {
+pub(crate) fn base_font(name: &str) -> &str {
     name.split_once('+').map_or(name, |s| s.1)
 }
 
 /// Short encoding names as the reference shows them ("WinAnsiEncoding" → "Ansi").
-fn encoding_name(e: &str) -> &str {
+pub(crate) fn encoding_name(e: &str) -> &str {
     match e {
         "WinAnsiEncoding" => "Ansi",
         "MacRomanEncoding" => "Roman",

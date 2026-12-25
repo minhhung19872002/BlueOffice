@@ -186,6 +186,7 @@ pub fn run(editor: bool) -> Result<(), String> {
     if let Some(text) = prefs_file(app).and_then(|f| std::fs::read_to_string(f).ok()) {
         window.set_preferences(&text);
     }
+    window.set_system_dark(win32::dark_apps());
     if let Some(f) = ids_file() {
         window.set_ids_file(f);
     }
@@ -821,6 +822,23 @@ impl Shell {
                     }
                 }
                 ReaderRequest::Command(_) => {}
+                // Round 28: a folder, or several files, handed over by their paths only.
+                ReaderRequest::PickFile { purpose, .. } if purpose.ends_with(".dirpath") => {
+                    if let Some(dir) = win32::folder_dialog() {
+                        let base = purpose.trim_end_matches(".dirpath");
+                        self.window.file_picked(base, &dir, &[]);
+                    }
+                }
+                ReaderRequest::PickFile { purpose, filters } if purpose.ends_with(".pathlist") => {
+                    let f: Vec<(&str, &str)> = filters
+                        .iter()
+                        .map(|(a, b)| (a.as_str(), b.as_str()))
+                        .collect();
+                    let base = purpose.trim_end_matches(".pathlist");
+                    for path in win32::files_dialog(&f) {
+                        self.window.file_picked(base, &path, &[]);
+                    }
+                }
                 // BlueEditor round 9: a folder; every file in it matching the filters is
                 // handed over in name order with the purpose before ".folder".
                 ReaderRequest::PickFile { purpose, filters } if purpose.ends_with(".folder") => {
@@ -1125,6 +1143,7 @@ impl Handler for Shell {
 
     fn text_scale_changed(&mut self) {
         refresh_text_scale();
+        self.window.set_system_dark(win32::dark_apps());
     }
 
     fn resized(&mut self, width: u32, height: u32) {

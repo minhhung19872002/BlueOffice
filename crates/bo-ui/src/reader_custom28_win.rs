@@ -244,6 +244,14 @@ impl Custom28 {
     }
 }
 
+/// What a key does by the user's choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OwnKey28 {
+    Run(&'static str),
+    /// Taken away from its command.
+    Taken,
+}
+
 impl ReaderWindow {
     /// The app's own tabs after File (the contextual ones too).
     pub(super) fn app_tabs28(&self) -> usize {
@@ -466,20 +474,19 @@ impl ReaderWindow {
 
     // ---- Keyboard ------------------------------------------------------------------------------
 
-    /// What the user's keys make of `input`: a command to run, or `Some(None)` for a key taken
-    /// away from its command; `None`: as always.
-    pub(crate) fn key_command28(&self, input: &Input) -> Option<Option<&'static str>> {
+    /// What the user's keys make of `input`; `None`: as always.
+    pub(crate) fn key_command28(&self, input: &Input) -> Option<OwnKey28> {
         if self.custom28.keys.is_empty() || self.menu.is_some() || self.typing28(input) {
             return None;
         }
         let key = key_name(input)?;
         let mine = self.custom28.keys.iter().find(|k| k.1.contains(&key));
         if let Some((id, _)) = mine {
-            return Some(Some(id));
+            return Some(OwnKey28::Run(id));
         }
         // Its own command lost it.
         let usual = KEYS.iter().find(|k| k.1 == key)?;
-        (self.custom28.command_of(&key) != Some(usual.0)).then_some(None)
+        (self.custom28.command_of(&key) != Some(usual.0)).then_some(OwnKey28::Taken)
     }
 
     /// The clipboard, Select All and Undo keys belong to the text being typed.

@@ -21,9 +21,11 @@ mod bytes;
 #[cfg(test)]
 mod corpus_gen;
 pub mod doc;
+mod filters;
 mod look;
 pub mod ppt;
 mod ppt_draw;
+mod protect;
 mod rules;
 pub mod sheet;
 pub mod vba;

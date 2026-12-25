@@ -91,6 +91,7 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
     if wb.sheets.is_empty() {
         wb.sheets.push(Worksheet::new("Sheet1"));
     }
+    wb.unknown.extend(src.protection);
     if src.active > 0 && (src.active as usize) < wb.sheets.len() {
         // §18.2.1 bookViews
         wb.unknown.push(RawXml {

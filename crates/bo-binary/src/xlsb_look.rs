@@ -2,11 +2,13 @@
 //! rows, merged cells, view, links and page setup.
 
 use crate::bytes::{f64_at, i16_at, i32_at, u16_at, u32_at, u8_at};
+use crate::filters::XlsbFilter;
 use crate::look::{
     corner, edge, first_fills, font_scheme, from_palette, gradient_fill, palette_in_dxf, pane,
     pattern_fill, protection, rgb, select, tint, twips, underline, vertical_position, Align,
     MAX_COLS, MAX_ROWS,
 };
+use crate::protect::SheetProtection;
 use crate::rules::{dxf_of_props, XlsbRules};
 use crate::sheet::Lost;
 use crate::xls_formula::FormulaCtx;
@@ -34,7 +36,6 @@ const BRT_BEGIN_WS_VIEW: u32 = 137;
 const BRT_WS_PROP: u32 = 147;
 const BRT_PANE: u32 = 151;
 const BRT_SEL: u32 = 152;
-const BRT_BEGIN_A_FILTER: u32 = 161;
 const BRT_MERGE_CELL: u32 = 176;
 const BRT_BEGIN_RW_BRK: u32 = 392;
 const BRT_BEGIN_COL_BRK: u32 = 394;
@@ -46,7 +47,6 @@ const BRT_PAGE_SETUP: u32 = 478;
 const BRT_BEGIN_HEADER_FOOTER: u32 = 479;
 const BRT_WS_FMT_INFO: u32 = 485;
 const BRT_HLINK: u32 = 494;
-const BRT_SHEET_PROTECTION: u32 = 535;
 const BRT_DXF: u32 = 507;
 const BRT_BEGIN_CELL_XFS: u32 = 617;
 const BRT_END_CELL_XFS: u32 = 618;
@@ -321,9 +321,15 @@ pub(crate) fn read_frame(
     let mut ws = Worksheet::default();
     let mut state = State::default();
     let mut rules = XlsbRules::default();
+    let mut filter = XlsbFilter::default();
+    let mut guard = SheetProtection::default();
     let dxfs = look.styles.dxfs.len();
     for rec in records(b) {
         let _ = state.record(rec, rels, look, &mut ws);
+        if filter.record(rec.typ, rec.data).is_err() {
+            state.lost.insert(Lost::Filters);
+        }
+        let _ = guard.xlsb(rec.typ, rec.data);
         // A rule that cannot be read is told, not passed over.
         let rule = rules.record(rec.typ, rec.data, ctx, &look.palette, dxfs);
         if rule.is_err() {
@@ -335,6 +341,11 @@ pub(crate) fn read_frame(
         }
     }
     (ws.conditional_formats, ws.data_validations) = rules.finish();
+    ws.auto_filter = filter.finish(dxfs);
+    if guard.ranges {
+        state.lost.insert(Lost::Protection);
+    }
+    ws.unknown.extend(guard.finish());
     settle_columns(&mut ws);
     if let Some((wide, tall)) = state.fit {
         fit(&mut ws.page_setup, wide, tall);
@@ -534,13 +545,6 @@ impl State {
                 if list.len() < MAX_LIST {
                     list.extend(at);
                 }
-            }
-            BRT_BEGIN_A_FILTER => {
-                self.lost.insert(Lost::Filters);
-            }
-            // The password check value, then whether the sheet is locked.
-            BRT_SHEET_PROTECTION if u32_at(d, 2)? != 0 => {
-                self.lost.insert(Lost::Protection);
             }
             _ => {}
         }

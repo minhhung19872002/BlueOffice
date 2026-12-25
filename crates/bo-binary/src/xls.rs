@@ -6,13 +6,14 @@
 
 use crate::bytes::{f64_at, latin1, slice, u16_at, u32_at, u8_at, utf16};
 use crate::look::{cut_runs, SharedText, MAX_BLANKS, MAX_RUNS};
+use crate::protect::BookProtection;
 use crate::sheet::{
     error_text, rk_to_f64, Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
 use crate::xls_look::{read_frame, Look, RawLook};
 use crate::{malformed, BinaryError, Cfb, Result};
-use bo_model::sheet::{SheetState, TextRun};
+use bo_model::sheet::{CellRange, SheetState, TextRun};
 use std::collections::HashMap;
 
 /// Maximum number of cells read from one workbook (guards decompression-bomb style inputs).
@@ -254,6 +255,7 @@ struct RawName {
 
 #[derive(Debug, Default)]
 struct Globals {
+    guard: BookProtection,
     sheets: Vec<BoundSheet>,
     sst: Vec<SharedText>,
     formats: HashMap<u16, String>,
@@ -279,6 +281,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
     // Sheets that point at the same records must not make the work grow with their number.
     let mut bytes = stream.len().saturating_mul(4);
     let mut dxfs = Vec::new();
+    let mut filters = Vec::new();
     // Place of each sheet of the file among those that are kept.
     let mut kept: Vec<Option<u32>> = Vec::new();
     for bs in &g.sheets {
@@ -313,8 +316,9 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         if let Some(left) = bytes.checked_sub(size) {
             bytes = left;
             ws.notes = read_notes(stream, pos, &g.look);
-            let (frame, lost) = read_frame(stream, pos, &g.look, &g.ctx, &mut dxfs);
+            let (frame, filter, lost) = read_frame(stream, pos, &g.look, &g.ctx, &mut dxfs);
             ws.frame = frame;
+            filters.extend(filter.map(|f| (wb.sheets.len(), f)));
             crate::rules::at_home(&mut ws.frame.conditional_formats, &ws.name);
             wb.lost.extend(lost);
             // A damaged sheet substream yields an empty sheet rather than failing the book.
@@ -349,6 +353,23 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             hidden: n.flags & 0x0001 != 0,
         });
     }
+    // The hidden name of each sheet with filter arrows gives their range.
+    for (i, filter) in filters {
+        let range = wb.names.iter().find_map(|n| {
+            let mine = n.sheet == u32::try_from(i).ok() && n.name.ends_with("_FilterDatabase");
+            let formula = n.formula.as_deref().filter(|_| mine)?;
+            CellRange::parse(formula.rsplit('!').next()?)
+        });
+        let incomplete = range.is_none_or(|range| {
+            let (filter, incomplete) = filter.finish(range);
+            wb.sheets[i].frame.auto_filter = Some(filter);
+            incomplete
+        });
+        if incomplete {
+            wb.lost.insert(Lost::Filters);
+        }
+    }
+    wb.protection = g.guard.finish();
     wb.styles = g.look.styles;
     wb.styles.dxfs = dxfs;
     wb.theme = g.look.theme;
@@ -396,6 +417,7 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
     while let Some(rec) = it.next() {
         let d = rec.data;
         g.raw.record(rec);
+        let _ = g.guard.xls(rec.typ, d);
         match rec.typ {
             EOF => break,
             // §2.4.117 FilePass: RC4 / XOR obfuscation is not implemented.

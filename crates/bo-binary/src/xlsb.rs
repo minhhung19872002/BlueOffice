@@ -131,6 +131,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     // (name, state, part name, chart sheet)
     let mut sheets: Vec<(String, u32, Option<String>, bool)> = Vec::new();
     let mut raw_names: Vec<RawName> = Vec::new();
+    let mut guard = crate::protect::BookProtection::default();
     for rec in records(wb_data) {
         let d = rec.data;
         match rec.typ {
@@ -144,6 +145,10 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
                 let is_chart =
                     (rels.iter()).any(|r| r.id == rel_id && r.rel_type.ends_with("/chartsheet"));
                 sheets.push((name, hs, target_of(&rel_id), is_chart));
+            }
+            // BrtBookProtection, BrtBookProtectionIso
+            534 | 677 => {
+                let _ = guard.xlsb(rec.typ, d);
             }
             // BrtBookView: the window (16 bytes), the width of the tabs, first tab, active tab.
             BRT_BOOK_VIEW => wb.active = u32_at(d, 24).unwrap_or(0),
@@ -230,6 +235,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             hidden: n.flags & 0x01 != 0,
         });
     }
+    wb.protection = guard.finish();
     wb.styles = look.styles;
     Ok(wb)
 }

@@ -3,7 +3,7 @@
 //! These are deliberately simple; mapping onto the BlueSheet model is done by
 //! the integration layer. How cells look is already in the terms of the model.
 
-use bo_model::sheet::{Stylesheet, TextRun, Worksheet as Frame};
+use bo_model::sheet::{RawXml, Stylesheet, TextRun, Worksheet as Frame};
 use std::collections::BTreeSet;
 
 /// A workbook.
@@ -23,6 +23,8 @@ pub struct Workbook {
     pub theme: Option<Vec<u8>>,
     /// Index of the sheet shown first.
     pub active: u32,
+    /// `workbookProtection`.
+    pub protection: Option<RawXml>,
     /// What the file has and the readers leave out.
     pub lost: BTreeSet<Lost>,
 }

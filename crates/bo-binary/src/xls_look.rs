@@ -5,10 +5,12 @@
 //! follow the formats.
 
 use crate::bytes::{f64_at, i16_at, latin1, slice, u16_at, u32_at, u8_at, utf16};
+use crate::filters::XlsFilter;
 use crate::look::{
     corner, edge, first_fills, font_scheme, from_palette, gradient_fill, intern, pane,
     pattern_fill, protection, rgb, select, tint, twips, underline, vertical_position, Align,
 };
+use crate::protect::SheetProtection;
 use crate::rules::XlsRules;
 use crate::sheet::{builtin_format, Lost};
 use crate::xls::{
@@ -68,7 +70,6 @@ const CF: u16 = 0x01B1;
 const CF12: u16 = 0x087A;
 const CF_EX: u16 = 0x087B;
 const DV: u16 = 0x01BE;
-const PROTECT: u16 = 0x0012;
 const FEATURE11: u16 = 0x0872;
 
 /// Most formats and fonts taken from a file; the format allows 4,050 and fewer fonts.
@@ -583,12 +584,13 @@ pub(crate) fn read_frame(
     look: &Look,
     ctx: &FormulaCtx,
     dxfs: &mut Vec<Dxf>,
-) -> (Worksheet, BTreeSet<Lost>) {
+) -> (Worksheet, Option<XlsFilter>, BTreeSet<Lost>) {
     let mut ws = Worksheet::default();
     let mut lost = BTreeSet::new();
     let mut view = SheetView::default();
     let mut frame = Frame::default();
     let mut rules = XlsRules::new(ctx, dxfs, &look.palette);
+    let mut guard = SheetProtection::default();
     let mut depth = 0usize;
     for rec in records(stream, pos) {
         let d = rec.data;
@@ -616,6 +618,8 @@ pub(crate) fn read_frame(
                 continue;
             }
             _ => {
+                let _ = guard.xls(rec.typ, d);
+                frame.filter.record(rec.typ, d, rules.dxfs, &look.palette);
                 let _ = frame.record(rec, look, &mut ws, &mut view, &mut lost);
                 continue;
             }
@@ -629,11 +633,16 @@ pub(crate) fn read_frame(
     if incomplete {
         lost.insert(Lost::ConditionalFormats);
     }
-    if frame.combo && !lost.contains(&Lost::Filters) && !frame.list(&ws) {
+    if guard.ranges {
+        lost.insert(Lost::Protection);
+    }
+    ws.unknown.extend(guard.finish());
+    if frame.combo && !frame.filtered && !frame.list(&ws) {
         lost.insert(Lost::Controls);
     }
+    let filter = frame.filtered.then(|| std::mem::take(&mut frame.filter));
     frame.finish(&mut ws, view);
-    (ws, lost)
+    (ws, filter, lost)
 }
 
 /// What is known only when the whole sheet has been read.
@@ -646,6 +655,9 @@ struct Frame {
     rows: BTreeMap<u32, (RowInfo, u16)>,
     /// There is an arrow button: of a filter, of a list of values, or a control.
     combo: bool,
+    /// The sheet has filter arrows.
+    filtered: bool,
+    filter: XlsFilter,
 }
 
 impl Frame {
@@ -863,14 +875,9 @@ impl Frame {
             SX_VIEW => {
                 lost.insert(Lost::PivotTables);
             }
-            AUTO_FILTER_INFO => {
-                lost.insert(Lost::Filters);
-            }
+            AUTO_FILTER_INFO => self.filtered = true,
             FEATURE11 => {
                 lost.insert(Lost::Tables);
-            }
-            PROTECT if on()? => {
-                lost.insert(Lost::Protection);
             }
             // §2.5.143 FtCmo: the kind of object after the first four bytes.
             OBJ if u16_at(d, 0)? == 0x15 => match u16_at(d, 4)? {

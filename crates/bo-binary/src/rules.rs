@@ -30,7 +30,7 @@ const OPERATORS: [&str; 8] = [
 ];
 
 /// [MS-XLSB] KPISets.
-const ICONS: [&str; 17] = [
+pub(crate) const ICONS: [&str; 17] = [
     "3Arrows",
     "3ArrowsGray",
     "3Flags",

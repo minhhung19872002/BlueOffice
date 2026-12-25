@@ -531,6 +531,7 @@ dependencies = [
 name = "bo-binary"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bo-encoding",
  "bo-model",
  "bo-opc",

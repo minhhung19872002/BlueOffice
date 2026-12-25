@@ -4,7 +4,8 @@
 
 use bo_engine::sheet::SheetEngine;
 use bo_model::sheet::{
-    Border, CellValue, Fill, Font, SheetColor, Stylesheet, TextRun, ThemeColors, Workbook,
+    Border, CellValue, ColumnFilter, Fill, Font, SheetColor, Stylesheet, TextRun, ThemeColors,
+    Workbook,
 };
 use std::fmt::Write as _;
 
@@ -432,10 +433,78 @@ fn the_look_is_still_there_after_saving() {
     }
 }
 
+/// Filters and protection of a workbook.
+fn guards(wb: &Workbook, xls: bool) -> Vec<String> {
+    let attributes = |xml: &str| {
+        let mut a: Vec<&str> = (xml.split_whitespace())
+            .map(|a| a.trim_end_matches("/>"))
+            // A `.xls` has no place for these.
+            .filter(|a| {
+                !xls || !["algorithm", "hash", "salt", "spin"]
+                    .iter()
+                    .any(|n| a.starts_with(n))
+            })
+            .collect();
+        a.sort_unstable();
+        a.join(" ")
+    };
+    let mut out = Vec::new();
+    for u in &wb.unknown {
+        if u.xml.starts_with("<workbookProtection") {
+            out.push(attributes(&u.xml));
+        }
+    }
+    for ws in &wb.sheets {
+        for u in &ws.unknown {
+            if u.xml.starts_with("<sheetProtection") {
+                out.push(format!("{} {}", ws.name, attributes(&u.xml)));
+            }
+        }
+        let Some(f) = &ws.auto_filter else { continue };
+        out.push(format!("{} {:?}", ws.name, f.range));
+        for c in &f.columns {
+            let mut c = c.clone();
+            // The arrow that is not there is an object that is not there.
+            c.hidden_button &= !xls;
+            let mut color = String::new();
+            match &mut c.filter {
+                ColumnFilter::Color { dxf_id, .. } => {
+                    let dxf = &wb.styles.dxfs[dxf_id.take().unwrap() as usize];
+                    color = format!("{:?}", dxf.fill.as_ref().map(|f| fill(f, None)));
+                }
+                ColumnFilter::Custom { and, conditions } => *and &= conditions.len() > 1,
+                _ => {}
+            }
+            out.push(format!("{} {c:?} {color}", ws.name));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_binary_formats_give_the_filters_and_the_protection_of_the_xlsx() {
+    let xlsx = opened("filt.xlsx");
+    for ext in ["xls", "xlsb"] {
+        let name = format!("filt.{ext}");
+        let want = guards(xlsx.workbook().unwrap(), ext == "xls");
+        assert!(want.len() > 60, "{want:?}");
+        let mut e = opened(&name);
+        assert_eq!(e.info().unwrap().lost, Vec::<&str>::new(), "{name}");
+        let got = guards(e.workbook().unwrap(), ext == "xls");
+        assert!(got == want, "{name}\n{}", differences(&want, &got));
+        // And in the file saved from it.
+        let saved = e.save("xlsx", 0).unwrap();
+        let mut back = SheetEngine::new();
+        back.open(&saved, "back.xlsx").unwrap();
+        let got = guards(back.workbook().unwrap(), ext == "xls");
+        assert!(got == want, "saved {name}\n{}", differences(&want, &got));
+    }
+}
+
 #[test]
 fn what_is_not_read_is_told() {
     const NOTHING: [&str; 0] = [];
-    let all = ["filters", "protection", "pictures", "charts", "shapes"];
+    let all = ["pictures", "charts", "shapes"];
     for ext in ["xls", "xlsb"] {
         let mut e = opened(&format!("parts.{ext}"));
         assert_eq!(e.info().unwrap().lost, all, "{ext}");

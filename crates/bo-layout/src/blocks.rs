@@ -1422,6 +1422,8 @@ pub(crate) struct RowBox {
     pub cells: Vec<CellBox>,
     pub header: bool,
     pub cant_split: bool,
+    /// The table's last row: its bottom border lies inside its height.
+    pub last: bool,
     /// Tracked row insertion/deletion in markup (§17.13.5.19, §17.13.5.12): (author
     /// colour, deleted).
     pub revision: Option<(Color, bool)>,
@@ -2213,7 +2215,7 @@ pub(crate) fn layout_table(
                     })
                     .filter(Border::is_visible)
             };
-            let edges = [
+            let mut edges = [
                 pick(own.map(|b| &b.top), &tb.top, &tb.inside_h, first_row),
                 pick(own.map(|b| &b.right), &tb.right, &tb.inside_v, last_col),
                 pick(own.map(|b| &b.bottom), &tb.bottom, &tb.inside_h, last_row),
@@ -2227,11 +2229,27 @@ pub(crate) fn layout_table(
             } else {
                 span_rows(ri, g)
             };
+            // §17.4.66: the wider of the two borders between rows is the one drawn; none on
+            // one side leaves the other side's.
+            if spacing.is_none() && !first_row && !continued && !pl.hidden {
+                let above = rows
+                    .last()
+                    .into_iter()
+                    .flat_map(|r: &RowBox| &r.cells)
+                    .filter(|c| !c.merged_below && c.x < cx + w - 0.05 && c.x + c.w > cx + 0.05)
+                    .filter_map(|c| c.edges[2].as_ref())
+                    .max_by(|a, b| border_extent(a).total_cmp(&border_extent(b)));
+                if let Some(b) = above {
+                    if border_extent(b) > edges[0].as_ref().map_or(0.0, border_extent) {
+                        edges[0] = Some(b.clone());
+                    }
+                }
+            }
             // The row's content starts below its top border and the table's bottom
             // border closes the last row: the reference word processor makes a single-line
             // Table Grid row 0.5 pt (sz 4) taller than its line (measured black-box,
             // docs/ui/REPORT.md Fidelity round 1; §17.4.38 tcBorders, §17.4.39 tblBorders).
-            let bw = |b: &Option<Border>| b.as_ref().map_or(0.0, |b| b.size as f32 / 8.0);
+            let bw = |b: &Option<Border>| b.as_ref().map_or(0.0, border_extent);
             // §17.4.42 tblCellMar top / bottom add to the borders (measured black-box:
             // 7.2 / 3.6 pt margins make a Table Grid row 0.48 + 10.8 pt taller than its line).
             let inset = match spacing {
@@ -2245,7 +2263,9 @@ pub(crate) fn layout_table(
                 ],
                 None => [0.0, 0.0],
             };
-            row_top_border = row_top_border.max(bw(&edges[0]));
+            if !continued && !pl.hidden {
+                row_top_border = row_top_border.max(bw(&edges[0]));
+            }
             if last_row && spacing.is_none() {
                 row_bottom_border = row_bottom_border.max(bw(&edges[2]));
             }
@@ -2311,6 +2331,27 @@ pub(crate) fn layout_table(
                 inset,
             });
         }
+        // The widest border of the row moves the text of all its cells (measured black-box:
+        // one cell of two with a 4.5 pt line above it, both texts 3.5 pt lower).
+        if spacing.is_none() {
+            let extent = |b: &Option<Border>| b.as_ref().map_or(0.0, border_extent);
+            for c in &mut cells {
+                let top = row_top_border - extent(&c.edges[0]);
+                let bottom = if ri + 1 == nrows {
+                    row_bottom_border - extent(&c.edges[2])
+                } else {
+                    0.0
+                };
+                if c.continued || top + bottom <= 0.0 {
+                    continue;
+                }
+                c.margins[2] += top.max(0.0);
+                c.margins[3] += bottom.max(0.0);
+                if c.rows_spanned == 1 {
+                    h = h.max(c.content_h + c.margins[2] + c.margins[3]);
+                }
+            }
+        }
         // Row height rule (§17.4.81 trHeight).
         match row.props.height {
             Some((v, HeightRule::Exact)) => h = v.to_pt(),
@@ -2367,6 +2408,7 @@ pub(crate) fn layout_table(
             cells,
             header,
             cant_split: row.props.cant_split,
+            last: ri + 1 == nrows,
             revision,
             changed,
             frame: spacing.map(|_| {
@@ -2538,6 +2580,9 @@ pub(crate) fn row_band(
             }
         }
         let [top, right, bottom, left] = &c.edges;
+        // A line between rows lies below their boundary and the table's last one above its
+        // end, in the room left for it, so it never covers text (measured black-box).
+        let below = |b: &Border, y: f32| y + border_extent(b) / 2.0;
         if spaced {
             // §17.4.44: every cell is boxed on its own.
             if let Some(b) = top {
@@ -2555,10 +2600,12 @@ pub(crate) fn row_band(
             continue;
         }
         if let Some(b) = top.as_ref().filter(|_| force_top || !c.continued) {
-            band.items.push(rule(b, x0, 0.0, x1, 0.0));
+            let y = below(b, 0.0);
+            band.items.push(rule(b, x0, y, x1, y));
         }
         if let Some(b) = bottom.as_ref().filter(|_| force_bottom || !c.merged_below) {
-            band.items.push(rule(b, x0, h, x1, h));
+            let y = below(b, if row.last { h - border_extent(b) } else { h });
+            band.items.push(rule(b, x0, y, x1, y));
         }
         if let Some(b) = left {
             band.items.push(rule(b, x0, 0.0, x0, h));
@@ -2579,7 +2626,9 @@ pub(crate) fn row_band(
                 &c.edges[0]
             };
             let (l, r) = (x0 + half(left), x1 - half(right));
-            let (t, b) = (half(top), h + c.span_below - half(bottom));
+            let extent = |e: &Option<Border>| e.as_ref().map_or(0.0, border_extent);
+            let end = if row.last { extent(bottom) } else { 0.0 };
+            let (t, b) = (extent(top), h + c.span_below - end);
             if let Some(d) = &c.diagonals[0] {
                 band.items.push(rule(d, l, t, r, b));
             }

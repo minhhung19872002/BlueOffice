@@ -934,7 +934,11 @@ function RibbonPanel({
       ...(tab.groups[i]?.collapseFirst ? { collapseFirst: true } : {}),
     }));
     // The one-row ribbon moves trailing groups into "…" before folding one into a dropdown.
-    const next = planRibbonLayout(widths, width, 48, { overflowFirst: simplified });
+    // Once "…" is there its real width counts: the reserve can be too wide by a whole group.
+    const more = simplified ? el.querySelector<HTMLElement>(':scope > [data-overflow]') : null;
+    const next = planRibbonLayout(widths, width, more?.getBoundingClientRect().width || 48, {
+      overflowFirst: simplified,
+    });
     // What the row leaves free goes to the group that grows (the galleries of a wide window).
     const at = tab.groups.findIndex((g) => g.grow);
     const grow = tab.groups[at]?.grow;

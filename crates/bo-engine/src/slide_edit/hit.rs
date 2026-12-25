@@ -23,7 +23,8 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
     let Some(node @ ShapeNode::Shape(s)) = ops::node_at(pres, slide, &p.path) else {
         return Zones::default();
     };
-    let empty = s.text.as_ref().is_none_or(|t| t.text().is_empty());
+    // An equation is content without a character of its own.
+    let empty = s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node);
     let text = if empty {
         s.nv.placeholder.is_some().then_some(p.b)
     } else {
@@ -45,9 +46,11 @@ fn lines_box(
 ) -> Option<BoxR> {
     let g = rich::geometry(pres, slide, s, b, fonts)?;
     let (mut x0, mut x1) = (f64::MAX, f64::MIN);
-    for x in g.lines.iter().flat_map(|l| &l.xs) {
-        x0 = x0.min(*x);
-        x1 = x1.max(*x);
+    for l in &g.lines {
+        for x in l.xs.iter().chain([&l.right]) {
+            x0 = x0.min(*x);
+            x1 = x1.max(*x);
+        }
     }
     let top = g.lines.first()?.top;
     let end = g.lines.last().map(|l| l.top + l.height)?;

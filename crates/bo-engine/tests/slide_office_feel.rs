@@ -116,6 +116,27 @@ fn shape_boxes_tell_the_text_and_the_unfilled_inside() {
 }
 
 #[test]
+fn an_equation_is_met_on_its_glyphs_only() {
+    let name = "slide-equation.pptx";
+    let deck = include_bytes!("../../../tests/corpus/slide/slide-equation.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(deck, name).unwrap();
+    let r = run(&mut e, r#"{"cmd":"shapeBoxes"}"#);
+    let shapes = json(&r)["shapeBoxes"]["shapes"].clone();
+    let s = shapes.as_array().unwrap().iter().find(|s| s["id"] == 5);
+    let s = s.unwrap();
+    assert_eq!(s["hollow"], true);
+    let at = |k: &str| s["text"][k].as_f64().unwrap();
+    // The reference app: text from 440.5 to 495.5 and from 291.6 to 313.2 pt; clicks at
+    // y = 291 – 310 go into it, those at 314 – 350 through the box.
+    let near = |got: f64, want: f64| assert!((got - want).abs() < 6.0, "{got} for {want}");
+    near(at("cx") - at("w") / 2.0, 440.5);
+    near(at("cx") + at("w") / 2.0, 495.5);
+    near(at("cy") - at("h") / 2.0, 291.6);
+    near(at("cy") + at("h") / 2.0, 313.2);
+}
+
+#[test]
 fn a_selected_table_takes_the_table_commands_without_a_cell() {
     let mut e = open();
     let r = run(&mut e, r#"{"cmd":"insertTable","rows":3,"cols":2}"#);

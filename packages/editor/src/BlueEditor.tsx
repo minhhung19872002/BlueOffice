@@ -20,7 +20,7 @@ import {
 import { AutoCorrectDialog, loadAutoCorrect, openSetupCommand } from './AutoCorrectDialog';
 import { MacroViewer, useMacroViewer } from './MacroViewer';
 import type { CheckTab } from './CheckDocument';
-import { DocCheckDocumentDialog } from './DocCheckDocument';
+import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
@@ -5171,7 +5171,8 @@ function EditorInner({
   // The accessibility checker's state in the status bar; a click opens it.
   const [checkTab, setCheckTab] = useState<CheckTab>();
   const accessibility = useAccessibilityState({
-    check: async () => (await controller.current?.query({ cmd: 'inspect' }))?.inspection ?? null,
+    check: async () =>
+      statusIssues((await controller.current?.query({ cmd: 'inspect' }))?.inspection),
     revision: state.layoutVersion,
     document: documentSeq,
     enabled: !!state.doc && statusBar.shown('accessibility'),

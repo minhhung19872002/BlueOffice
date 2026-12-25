@@ -29,7 +29,7 @@ import type {
   SlideShapeInfo,
   TimedCommand,
 } from '@blueoffice/platform';
-import { DOC_QUERY_COMMANDS } from '@blueoffice/platform';
+import { DOC_QUERY_COMMANDS, sheetCommandKind } from '@blueoffice/platform';
 import { callToSource, type ApiCall } from './prelude';
 import type { ScriptApp } from './sandbox';
 import { utf16Offset } from './host';
@@ -126,46 +126,9 @@ export const SLIDE_READ: ReadonlySet<string> = new Set([
   'docProperties',
 ]);
 
-/** BlueSheet `exec` commands that only read. */
-export const SHEET_READ: ReadonlySet<string> = new Set([
-  'presets',
-  'formatState',
-  'region',
-  'occupied',
-  'flashFillPreview',
-  'dataEdge',
-  'columnEntries',
-  'filterValues',
-  'sortColors',
-  'sortLists',
-  'validation',
-  'charts',
-  'find',
-  'names',
-  'resolve',
-  'copy',
-  'pageSetup',
-  'pivotSource',
-  'pivots',
-  'chartGallery',
-  'chartTemplateExport',
-  'chartTemplateImport',
-  'security',
-  'setIdentity',
-  'setReadOnly',
-  'unlockWrite',
-  'protectedRanges',
-  'unlockProtectedRange',
-  'compareWorkbook',
-  'smartArtInfo',
-  'smartArtPreviews',
-  'historyLen',
-  'mergeHistory',
-  'setSelection',
-  // Map chart boundary datasets (CORE-CHART-006): engine set-up, not document edits.
-  'mapDatasets',
-  'registerMapDataset',
-]);
+/** BlueSheet `exec` commands that leave no line in a recorded macro. */
+export const sheetCommandSilent = (cmd: SheetCommand): boolean =>
+  cmd.cmd === 'mergeHistory' || sheetCommandKind(cmd) === 'read';
 
 export type RecorderEvent = { type: 'start' } | { type: 'stop'; source: string };
 
@@ -531,7 +494,7 @@ export class ScriptRecorder {
   }
 
   sheetExec(cmd: SheetCommand): void {
-    if (!this.active || SHEET_READ.has(cmd.cmd)) return;
+    if (!this.active || sheetCommandSilent(cmd)) return;
     switch (cmd.cmd) {
       case 'setInputs':
         this.sheetInputs(cmd.sheet, cmd.cells);

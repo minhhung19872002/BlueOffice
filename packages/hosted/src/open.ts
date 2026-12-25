@@ -14,7 +14,9 @@ import { guardPlatform } from './readonly';
 import {
   appForFile,
   appForFileContent,
+  SaveRefusedError,
   commandHandler,
+  currentBytes,
   downloadSession,
   hostedPlatform,
   openSession,
@@ -25,6 +27,7 @@ import {
   type HostedApp,
   type HostedSession,
   renameSession,
+  savedName,
 } from './session';
 import type { OpenedFile } from '@blueoffice/platform';
 
@@ -87,6 +90,11 @@ export interface HostedEditor {
    * version (when the session is editable); resolves whether a save happened.
    */
   close(): Promise<{ saved: boolean }>;
+  /**
+   * Saves what is on the screen as a file on this computer, for edits the host did not take;
+   * absent when the host forbids copies.
+   */
+  downloadCopy?: () => Promise<void>;
   /** Renames the file on the host; absent when the host does not allow it. Resolves the final name. */
   rename?: (name: string) => Promise<string>;
 }
@@ -156,9 +164,13 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
     fetchImpl: o.fetchImpl,
     onSaved: (r) => {
       dirty.set(false);
+      status.setRefused(null);
       o.onSaved?.(r);
     },
-    ...(o.onSaveError ? { onSaveError: o.onSaveError } : {}),
+    onSaveError: (e) => {
+      status.setRefused(e instanceof SaveRefusedError ? e.reason : 'failed');
+      o.onSaveError?.(e);
+    },
     ...(offline ? { offline } : {}),
     // A restore resets the collaboration room (every participant reloads); alone, reload here.
     onRestored: () => {
@@ -218,8 +230,8 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
         try {
           await command('save');
           saved = true;
-        } catch (e) {
-          o.onSaveError?.(e);
+        } catch {
+          // Reported by `onSaveError` of the platform.
         }
       }
       client?.close();
@@ -236,6 +248,14 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
     client,
     command: (cmd) => (cmd === 'close' ? close() : command(cmd)),
     close,
+    ...(session.permissions?.download === false
+      ? {}
+      : {
+          downloadCopy: async () => {
+            const name = savedName(session.file.name, app);
+            await o.platform.files.saveFile(await currentBytes(final, app), name, '');
+          },
+        }),
     ...(session.permissions?.rename && mode.editable
       ? {
           rename: async (name: string) => {

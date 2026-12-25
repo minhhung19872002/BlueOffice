@@ -164,6 +164,39 @@ describe('hosted session', () => {
     expect(saveAs).toHaveBeenCalledWith('Bản sao.docx', expect.any(Uint8Array));
   });
 
+  it('a save the host did not take is an error, also when the server answers 200', async () => {
+    const answers: [number, object, string][] = [
+      [200, { outcome: 'failed', message: 'host returned 404.', reason: 'no-access' }, 'no-access'],
+      [200, { outcome: 'failed', message: 'host returned 500.', reason: null }, 'failed'],
+      [200, { outcome: 'failed', message: 'x', reason: 'token-expired' }, 'token-expired'],
+      [409, { outcome: 'conflict', message: 'changed' }, 'conflict'],
+      [401, {}, 'token-expired'],
+      [502, {}, 'failed'],
+    ];
+    for (const [status, body, reason] of answers) {
+      const saved: unknown[] = [];
+      const errors: unknown[] = [];
+      for (const name of ['a.docx', 'a.xlsx', 'a.pptx'] as const) {
+        const p = hostedPlatform(basePlatform(), {
+          api: '',
+          session,
+          file: { name, bytes: new Uint8Array() },
+          app: name === 'a.docx' ? 'doc' : name === 'a.xlsx' ? 'sheet' : 'slide',
+          mode: new SessionMode('edit'),
+          fetchImpl: () => Promise.resolve(new Response(JSON.stringify(body), { status })),
+          onSaved: (r) => saved.push(r),
+          onSaveError: (e) => errors.push(e),
+        });
+        await expect(p.files.saveFile(new Uint8Array(), name, '')).rejects.toMatchObject({
+          reason,
+        });
+        await expect(p.storage.saveAs(name, new Uint8Array())).rejects.toMatchObject({ reason });
+      }
+      expect(saved).toEqual([]);
+      expect(errors).toHaveLength(6);
+    }
+  });
+
   it('refuses to save once the session is no longer editable', async () => {
     const { fetchImpl } = server();
     const mode = new SessionMode('edit');

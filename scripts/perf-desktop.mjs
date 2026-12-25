@@ -165,8 +165,16 @@ function treeMemory(pid) {
   }
   const self = all.find((p) => p.pid === pid);
   if (!self) return null;
+  // Windows reuses process ids, so parent links can form a loop: each process counts once.
+  const seen = new Set([self.pid]);
   const tree = [self];
-  for (let i = 0; i < tree.length; i++) tree.push(...(kids.get(tree[i].pid) ?? []));
+  for (let i = 0; i < tree.length; i++) {
+    for (const p of kids.get(tree[i].pid) ?? []) {
+      if (seen.has(p.pid)) continue;
+      seen.add(p.pid);
+      tree.push(p);
+    }
+  }
   const mb = (b) => Math.round((b / 1048576) * 10) / 10;
   const app = tree.filter((p) => !/^msedgewebview2/i.test(p.name));
   const web = tree.filter((p) => /^msedgewebview2/i.test(p.name));

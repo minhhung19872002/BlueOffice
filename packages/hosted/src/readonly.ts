@@ -16,7 +16,7 @@ import type {
   SlideEditResult,
   TimedCommand,
 } from '@blueoffice/platform';
-import { DOC_QUERY_COMMANDS } from '@blueoffice/platform';
+import { DOC_QUERY_COMMANDS, sheetCommandKind } from '@blueoffice/platform';
 import type { SessionMode } from './mode';
 
 /** BlueDoc commands that do not change the document. */
@@ -141,45 +141,35 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'fontsUsed',
   'shapeFormat',
   'paintPalette',
-]);
-
-/** BlueSheet `exec` commands that only read. */
-export const SHEET_READ_COMMANDS: ReadonlySet<string> = new Set([
-  'presets',
-  'formatState',
-  'region',
-  'occupied',
-  'flashFillPreview',
-  'dataEdge',
-  'columnEntries',
-  'filterValues',
-  'sortColors',
-  'sortLists',
-  'validation',
-  'charts',
-  'find',
-  'names',
-  'resolve',
-  'copy',
-  'pageSetup',
-  'pivotSource',
-  'pivots',
-  'chartGallery',
-  'chartTemplateExport',
-  'chartTemplateImport',
-  'security',
-  'setIdentity',
-  'setReadOnly',
-  'unlockWrite',
-  'protectedRanges',
-  'unlockProtectedRange',
-  // Show Changes (CORE-VERSION-001).
-  'compareWorkbook',
-  'smartArtInfo',
-  'smartArtPreviews',
-  // Map chart boundary datasets (CORE-CHART-006): engine set-up, not document edits.
-  'mapDatasets',
-  'registerMapDataset',
+  // Queries of the editor's panes, exports and the screen-reader outline.
+  'docProperties',
+  'notesPages',
+  'handoutSlides',
+  'outline',
+  'slideOutline',
+  'slideCovers',
+  'cellTextHit',
+  'exportFile',
+  'saveFormat',
+  'saveThemeFile',
+  'inspect',
+  'pictureInfo',
+  'picturePreviews',
+  'pictureArtisticPreviews',
+  'model3dInfo',
+  'recordingInfo',
+  'textures',
+  'zoomInfo',
+  // Proofing: marks, reports and words ignored in this session.
+  'slideSpelling',
+  'slideSpellAt',
+  'slideSpellCheck',
+  'slideSpellIgnore',
+  'slideSpellAddWord',
+  'slideGrammarIgnore',
+  // Links followed during a slide show.
+  'actionFollowed',
+  'actionResetFollowed',
 ]);
 
 export const READ_ONLY_ERROR = 'session.readOnly';
@@ -228,7 +218,7 @@ export function guardPlatform(p: Platform, mode: SessionMode): Platform {
           if (mode.editable) await sheet.deleteSheet(s);
         },
         exec: <T = unknown>(cmd: SheetCommand): Promise<T> =>
-          mode.editable || SHEET_READ_COMMANDS.has(cmd.cmd)
+          mode.editable || sheetCommandKind(cmd) !== 'edit'
             ? sheet.exec<T>(cmd)
             : Promise.reject(new Error(READ_ONLY_ERROR)),
       }) as SheetHost)

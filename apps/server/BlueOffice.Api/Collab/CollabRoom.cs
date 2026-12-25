@@ -98,8 +98,11 @@ public enum SaveOutcome
     Failed,
 }
 
-/// <summary>Result of a save.</summary>
-public sealed record SaveResult(SaveOutcome Outcome, string? Version, string? Message);
+/// <summary>
+/// Result of a save. <paramref name="Reason"/> of a failed one: <c>token-expired</c>, <c>no-access</c> (the host answered
+/// 403 / 404 to the user) or <c>null</c>.
+/// </summary>
+public sealed record SaveResult(SaveOutcome Outcome, string? Version, string? Message, string? Reason = null);
 
 /// <summary>
 /// One collaborative document. Relays y-protocols messages between connections without interpreting Yjs updates,
@@ -829,13 +832,14 @@ public sealed class CollabRoom
                 session.TokenRejected = true;
                 _svc.Logger.LogWarning("Save of {Room} failed: no editor has a valid host token", Key);
                 await WithGateAsync(() => Broadcast(new { type = "save-error", reason = "token-expired", message = e.Message }));
-                return new SaveResult(SaveOutcome.Failed, null, e.Message);
+                return new SaveResult(SaveOutcome.Failed, null, e.Message, "token-expired");
             }
             catch (HostException e)
             {
                 _svc.Logger.LogWarning("Save of {Room} failed: {Error}", Key, e.Message);
-                await WithGateAsync(() => Broadcast(new { type = "save-error", message = e.Message }));
-                return new SaveResult(SaveOutcome.Failed, null, e.Message);
+                var lost = e.StatusCode is 403 or 404 ? "no-access" : null;
+                await WithGateAsync(() => Broadcast(new { type = "save-error", reason = lost, message = e.Message }));
+                return new SaveResult(SaveOutcome.Failed, null, e.Message, lost);
             }
 
             var now = Now;

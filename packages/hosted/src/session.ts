@@ -154,9 +154,34 @@ export async function fetchAllowedOrigins(api: string, fetchImpl: FetchLike): Pr
     : [];
 }
 
+/** Why a save did not reach the host. */
+export type SaveRefusal = 'token-expired' | 'no-access' | 'conflict' | 'failed';
+
+/** The server answered, but nothing was written to the host: the edits exist only here. */
+export class SaveRefusedError extends Error {
+  constructor(
+    readonly reason: SaveRefusal,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const refusalOf = (status: number, reason: unknown): SaveRefusal =>
+  reason === 'token-expired' || reason === 'no-access'
+    ? reason
+    : status === 401
+      ? 'token-expired'
+      : status === 403 || status === 404
+        ? 'no-access'
+        : status === 409
+          ? 'conflict'
+          : 'failed';
+
 /**
  * Saves bytes as a new host version (`POST …/checkpoint?save=true`); throws
- * {@link OfflineError} when the server cannot be reached.
+ * {@link OfflineError} when the server cannot be reached and {@link SaveRefusedError} when
+ * the host did not take the file (the room answers that with 200 and `outcome: 'failed'`).
  */
 export async function checkpoint(
   api: string,
@@ -174,8 +199,16 @@ export async function checkpoint(
       body: bytes as BodyInit,
     }),
   );
-  if (!res.ok) throw new Error(`session.save ${res.status}`);
-  return res.json().catch(() => null);
+  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || body?.outcome === 'failed' || body?.outcome === 'conflict') {
+    const status = body?.outcome === 'conflict' ? 409 : res.ok ? 0 : res.status;
+    const why = typeof body?.message === 'string' ? body.message : '';
+    throw new SaveRefusedError(
+      refusalOf(status, body?.reason),
+      why || `session.save ${res.status}`,
+    );
+  }
+  return body;
 }
 
 /** A rename the server refused; `status` 409 = the file is locked elsewhere, 400 = the host refused the name. */

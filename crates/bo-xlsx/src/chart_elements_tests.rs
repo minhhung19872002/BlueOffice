@@ -580,3 +580,35 @@ fn parts_that_say_they_are_not_there_round_trip() {
     let back = crate::chart::parse_chart_space(none.as_bytes(), "/c.xml").unwrap();
     assert!(back.format.hide_val_grid);
 }
+
+// source: §21.2.2.197 spPr absent on a series: its colour goes by its place, and stays so.
+#[test]
+fn automatic_series_stay_automatic() {
+    for kind in [
+        ChartKind::Bar,
+        ChartKind::Line,
+        ChartKind::Scatter,
+        ChartKind::Pie,
+    ] {
+        let mut c = chart(kind.clone());
+        c.format.auto_series = true;
+        c.format.markers = kind == ChartKind::Line;
+        let xml = chart_space_xml(&c);
+        let ser = &xml[xml.find("<c:ser>").unwrap()..xml.rfind("</c:ser>").unwrap()];
+        assert!(!ser.contains("spPr") && !ser.contains("dPt"), "{ser}");
+        let back = parse_chart_space(xml.as_bytes(), "/c.xml").unwrap();
+        assert!(back.format.auto_series);
+        assert_eq!(
+            chart_space_xml(&back).matches("spPr").count(),
+            xml.matches("spPr").count()
+        );
+    }
+    // A colour that is chosen is written, the others are not.
+    let mut c = chart(ChartKind::Bar);
+    c.format.auto_series = true;
+    c.plots[0].series[1].fill = Some(bo_model::sheet::ChartColor::Rgb(0x12_3456));
+    let (xml, back) = cycle(&c);
+    assert_eq!(xml.matches("123456").count(), 1);
+    assert_eq!(back.plots[0].series[0].fill, None);
+    assert!(!cycle(&chart(ChartKind::Bar)).1.format.auto_series);
+}

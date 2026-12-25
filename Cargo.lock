@@ -531,6 +531,7 @@ dependencies = [
 name = "bo-binary"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bo-encoding",
  "bo-model",
  "bo-opc",
@@ -538,6 +539,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "png",
  "proptest",
+ "quick-xml",
  "thiserror 2.0.21",
  "zip",
 ]

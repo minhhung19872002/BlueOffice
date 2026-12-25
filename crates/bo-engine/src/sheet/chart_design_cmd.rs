@@ -34,7 +34,7 @@ impl SheetEngine {
             &cs::theme_accents(wb),
             w,
             h,
-            &bo_sheet::chart::default_color,
+            &bo_sheet::chart::book_color(wb),
         ))
     }
 

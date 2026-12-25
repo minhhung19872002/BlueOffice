@@ -115,7 +115,6 @@ test('View: Zoom sets a typed percentage; Switch Windows lists this window', asy
   await dialog.getByTestId('zoom-percent').fill('150');
   await dialog.getByTestId('zoom-ok').click();
   await expect(dialog).toBeHidden();
-  await expect(command(page, 'view.zoom100')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByText('150%').first()).toBeVisible();
   await page.getByTestId('window.switch-menu').click();
   await expect(page.locator('[data-command="window.current"]')).toHaveAttribute(

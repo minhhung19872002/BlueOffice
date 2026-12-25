@@ -61,21 +61,52 @@ describe('increase / decrease decimal', () => {
 
 describe('number format box category', () => {
   it('names the category of a code', () => {
-    expect(numberCategory('General')).toBe('general');
-    expect(numberCategory('#,##0.00')).toBe('number');
-    expect(numberCategory('0')).toBe('number');
-    expect(numberCategory('#,##0 [$₫-42A]')).toBe('currencyVnd');
-    expect(
-      numberCategory('_-* #,##0 [$₫-42A]_-;-* #,##0 [$₫-42A]_-;_-* "-" [$₫-42A]_-;_-@_-'),
-    ).toBe('accounting');
-    expect(numberCategory('0%')).toBe('percent');
-    expect(numberCategory('dd/mm/yyyy')).toBe('date');
-    expect(numberCategory('d-mmm')).toBe('date');
-    expect(numberCategory('dddd, dd mmmm yyyy')).toBe('dateLong');
-    expect(numberCategory('h:mm')).toBe('time');
-    expect(numberCategory('# ?/?')).toBe('fraction');
-    expect(numberCategory('0.00E+00')).toBe('scientific');
-    expect(numberCategory('@')).toBe('text');
+    const measured: Record<string, string[]> = {
+      general: ['General'],
+      number: [
+        '0',
+        '0.00',
+        '#,##0',
+        '#,##0.000',
+        '#,##0_);(#,##0)',
+        '#,##0.00_);[Red](#,##0.00)',
+        '0.00_);[Red]\\(0.00\\)',
+        '0.00;[Red]0.00',
+      ],
+      currencyVnd: [
+        '#,##0 [$₫-42A]',
+        '[$$-409]#,##0.00',
+        '"$"#,##0.00_);\\("$"#,##0.00\\)',
+        '"$"#,##0.00;[Red]"$"#,##0.00',
+        '#,##0.00\\ [$€-407];[Red]\\-#,##0.00\\ [$€-407]',
+      ],
+      accounting: [
+        '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)',
+        '_-* #,##0 [$₫-42A]_-;-* #,##0 [$₫-42A]_-;_-* "-" [$₫-42A]_-;_-@_-',
+      ],
+      percent: ['0%', '0.00%'],
+      date: ['mm-dd-yy', 'm/d/yyyy', 'dd/mm/yyyy;@', '[$-409]d-mmm-yy;@'],
+      dateLong: ['[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy'],
+      time: ['[$-F400]h:mm:ss AM/PM', 'h:mm;@'],
+      fraction: ['# ?/?', '# ??/16'],
+      scientific: ['0.00E+00'],
+      text: ['@'],
+      special: ['00000', '000\\-00\\-0000'],
+      custom: [
+        '#,##0;[Red]-#,##0',
+        'yyyy-mm-dd',
+        'd-mmm-yy',
+        'h:mm',
+        '[h]:mm:ss',
+        '0E+00',
+        '##0.0E+0',
+        '0" kg"',
+        ';;;',
+        'dd/mm/yyyy hh:mm',
+      ],
+    };
+    for (const [category, codes] of Object.entries(measured))
+      for (const code of codes) expect([code, numberCategory(code)]).toEqual([code, category]);
   });
 });
 

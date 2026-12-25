@@ -205,26 +205,43 @@ export type NumberCategory =
   | 'fraction'
   | 'scientific'
   | 'text'
+  | 'special'
   | 'custom';
 
-/** Category of a format code (by its tokens, outside quotes and brackets). */
+/**
+ * Category of a format code. Only the forms a category offers itself have its name, as measured
+ * in the reference application: `#,##0;[Red]-#,##0` or `yyyy-mm-dd` are custom formats.
+ */
 export function numberCategory(code: string): NumberCategory {
-  const c = code.trim();
+  const c = code.trim().replace(/\\(.)/g, '$1');
   if (!c || /^general$/i.test(c)) return 'general';
   if (c === '@') return 'text';
-  const bare = c
-    .replace(/"[^"]*"/g, '')
-    .replace(/\[\$([^\]-]*)[^\]]*\]/g, '$1')
-    .replace(/\[[^\]]*\]/g, '');
-  if (/_-\*|\*\s/.test(c) && /[0#]/.test(bare)) return 'accounting';
-  if (/[₫$€£¥]/.test(bare)) return 'currencyVnd';
-  if (/%/.test(bare)) return 'percent';
-  if (/[eE][+-]/.test(bare)) return 'scientific';
-  if (/\?\/[?\d]/.test(bare)) return 'fraction';
-  if (/[dy]/i.test(bare)) return /dddd|mmmm/i.test(bare) ? 'dateLong' : 'date';
-  if (/[hs]/i.test(bare)) return 'time';
-  if (/[0#]/.test(bare)) return 'number';
-  return 'custom';
+  if (/^(00000|00000-0000|000-00-0000|\[<=9999999\]###-####;\(###\) ###-####)$/.test(c))
+    return 'special';
+  if (/^0(\.0+)?%$/.test(c)) return 'percent';
+  if (/^0\.0+E\+00$/i.test(c)) return 'scientific';
+  if (/^# \?+\/(\?+|\d+)$/.test(c)) return 'fraction';
+  if (/^_[(-][^;]*\* [^;]*[0#][^;]*;[^;]*;[^;]*;_[(-]@_[)-]$/.test(c)) return 'accounting';
+  // Built-in dates follow the system; the listed ones end in `;@` or name a system format.
+  if (/^(m\/d\/yy(yy)?|mm-dd-yy)$/i.test(c)) return 'date';
+  if (/^\[\$-F800\]/i.test(c)) return 'dateLong';
+  if (/^\[\$-F400\]/i.test(c)) return 'time';
+  if (/^[^;]+;@$/.test(c)) return /[dy]/i.test(c.replace(/\[[^\]]*\]/g, '')) ? 'date' : 'time';
+  // A number with a symbol before or after it; negative ones plain, red, in brackets or both.
+  const [first = '', second, ...more] = c.split(';');
+  const symbol = /\[\$[^\]]*\]|"[$€£¥₫]"/g;
+  const plain = (x: string) => x.replace(symbol, '').trim();
+  const positive = plain(first).replace(/_\)$/, '');
+  if (more.length > 0 || !/^(#,##)?0(\.0+)?$/.test(positive)) return 'custom';
+  const money = symbol.test(first);
+  if (second !== undefined) {
+    const red = second.startsWith('[Red]');
+    const negative = plain(second.replace('[Red]', ''));
+    const same = red && negative === positive;
+    const minus = money && negative === `-${positive}`;
+    if (!same && !minus && negative !== `(${positive})`) return 'custom';
+  }
+  return money ? 'currencyVnd' : 'number';
 }
 
 /** What a formatting shortcut does (`command` of the editor's registry). */

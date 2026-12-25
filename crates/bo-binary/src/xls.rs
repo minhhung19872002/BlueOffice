@@ -5,12 +5,15 @@
 //! one substream per sheet (§2.1.7.20.5) located through `BoundSheet8.lbPlyPos`.
 
 use crate::bytes::{f64_at, latin1, slice, u16_at, u32_at, u8_at, utf16};
+use crate::look::{cut_runs, from_palette, SharedText, MAX_BLANKS, MAX_RUNS};
+use crate::protect::BookProtection;
 use crate::sheet::{
-    builtin_format, error_text, rk_to_f64, Cell, CellValue, DefinedName, Note, NoteShape, Workbook,
-    Worksheet,
+    error_text, rk_to_f64, Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet,
 };
 use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
-use crate::{malformed, BinaryError, Cfb, Result};
+use crate::xls_look::{read_frame, Look, RawLook};
+use crate::{malformed, xls_draw, BinaryError, Cfb, Result};
+use bo_model::sheet::{CellRange, SheetColor, SheetState, TextRun, INDEXED_COLORS};
 use std::collections::HashMap;
 
 /// Maximum number of cells read from one workbook (guards decompression-bomb style inputs).
@@ -21,19 +24,22 @@ const MAX_SST: usize = 10_000_000;
 const MAX_SUBSTREAM_DEPTH: usize = 8;
 
 // [MS-XLS] §2.3 record numbers.
-const BOF: u16 = 0x0809;
-const EOF: u16 = 0x000A;
-const CONTINUE: u16 = 0x003C;
+pub(crate) const BOF: u16 = 0x0809;
+pub(crate) const EOF: u16 = 0x000A;
+pub(crate) const CONTINUE: u16 = 0x003C;
 const FILEPASS: u16 = 0x002F;
 const BOUNDSHEET8: u16 = 0x0085;
 const SST: u16 = 0x00FC;
+pub(crate) const FONT: u16 = 0x0031;
 const FORMAT: u16 = 0x041E;
-const XF: u16 = 0x00E0;
+pub(crate) const XF: u16 = 0x00E0;
 const DATE1904: u16 = 0x0022;
 const SUPBOOK: u16 = 0x01AE;
 const EXTERNNAME: u16 = 0x0023;
 const EXTERNSHEET: u16 = 0x0017;
 const LBL: u16 = 0x0018;
+const BLANK: u16 = 0x0201;
+const MULBLANK: u16 = 0x00BE;
 const NUMBER: u16 = 0x0203;
 const RK: u16 = 0x027E;
 const MULRK: u16 = 0x00BD;
@@ -46,7 +52,8 @@ const STRING: u16 = 0x0207;
 const SHRFMLA: u16 = 0x04BC;
 const ARRAY: u16 = 0x0221;
 const NOTE: u16 = 0x001C;
-const OBJ: u16 = 0x005D;
+pub(crate) const OBJ: u16 = 0x005D;
+const MSO_DRAWING_GROUP: u16 = 0x00EB;
 const MSO_DRAWING: u16 = 0x00EC;
 const TXO: u16 = 0x01B6;
 
@@ -70,13 +77,13 @@ pub fn read_xls(bytes: &[u8]) -> Result<Workbook> {
 
 /// One BIFF record.
 #[derive(Debug, Clone, Copy)]
-struct Rec<'a> {
-    typ: u16,
-    data: &'a [u8],
+pub(crate) struct Rec<'a> {
+    pub typ: u16,
+    pub data: &'a [u8],
 }
 
 /// Iterate records from `pos`; stops at the first truncated header.
-fn records(stream: &[u8], pos: usize) -> impl Iterator<Item = Rec<'_>> + '_ {
+pub(crate) fn records(stream: &[u8], pos: usize) -> impl Iterator<Item = Rec<'_>> + '_ {
     let mut p = pos;
     std::iter::from_fn(move || {
         let typ = u16_at(stream, p).ok()?;
@@ -172,21 +179,25 @@ impl Segments<'_> {
     }
 
     /// One XLUnicodeRichExtendedString.
-    fn rich_string(&mut self) -> Result<String> {
+    fn rich_string(&mut self) -> Result<SharedText> {
         let cch = self.u16()? as usize;
         let flags = self.byte()?;
         let high = flags & 0x01 != 0;
         let rich = if flags & 0x08 != 0 { self.u16()? } else { 0 };
         let ext = if flags & 0x04 != 0 { self.u32()? } else { 0 };
-        let s = self.chars(cch, high)?;
-        self.skip(rich as usize * 4)?;
+        let text = self.chars(cch, high)?;
+        // §2.5.129 FormatRun: the first character and the font.
+        let mut cuts = Vec::new();
+        for _ in 0..rich {
+            cuts.push((self.u16()?, self.u16()?));
+        }
         self.skip(ext as usize)?;
-        Ok(s)
+        Ok(SharedText { text, cuts })
     }
 }
 
 /// §2.4.265 SST.
-fn parse_sst(segs: Vec<&[u8]>) -> Result<Vec<String>> {
+fn parse_sst(segs: Vec<&[u8]>) -> Result<Vec<SharedText>> {
     let mut r = Segments {
         segs,
         si: 0,
@@ -205,7 +216,7 @@ fn parse_sst(segs: Vec<&[u8]>) -> Result<Vec<String>> {
 }
 
 /// §2.5.294 XLUnicodeString (cch u16, flags, characters).
-fn xl_unicode_string(d: &[u8], off: usize) -> Result<(String, usize)> {
+pub(crate) fn xl_unicode_string(d: &[u8], off: usize) -> Result<(String, usize)> {
     let cch = u16_at(d, off)? as usize;
     let flags = u8_at(d, off + 2)?;
     if flags & 1 != 0 {
@@ -216,7 +227,7 @@ fn xl_unicode_string(d: &[u8], off: usize) -> Result<(String, usize)> {
 }
 
 /// §2.5.240 ShortXLUnicodeString (cch u8, flags, characters).
-fn short_xl_unicode_string(d: &[u8], off: usize) -> Result<String> {
+pub(crate) fn short_xl_unicode_string(d: &[u8], off: usize) -> Result<String> {
     let cch = u8_at(d, off)? as usize;
     let flags = u8_at(d, off + 1)?;
     if flags & 1 != 0 {
@@ -229,7 +240,7 @@ fn short_xl_unicode_string(d: &[u8], off: usize) -> Result<String> {
 #[derive(Debug)]
 struct BoundSheet {
     pos: u32,
-    hidden: bool,
+    state: u8,
     kind: u8,
     name: String,
 }
@@ -237,6 +248,7 @@ struct BoundSheet {
 #[derive(Debug)]
 struct RawName {
     name: String,
+    flags: u16,
     itab: u16,
     rgce: Vec<u8>,
     rgcb: Vec<u8>,
@@ -244,28 +256,17 @@ struct RawName {
 
 #[derive(Debug, Default)]
 struct Globals {
+    /// The records of MsoDrawingGroup in one piece.
+    drawings: Vec<u8>,
+    guard: BookProtection,
     sheets: Vec<BoundSheet>,
-    sst: Vec<String>,
+    sst: Vec<SharedText>,
     formats: HashMap<u16, String>,
-    xf_fmt: Vec<u16>,
-    /// f123Prefix of each XF.
-    xf_prefix: Vec<bool>,
+    raw: RawLook,
+    look: Look,
     date1904: bool,
     ctx: FormulaCtx,
     names: Vec<RawName>,
-}
-
-impl Globals {
-    fn number_format(&self, ixfe: u16) -> Option<String> {
-        let ifmt = *self.xf_fmt.get(ixfe as usize)?;
-        if ifmt == 0 {
-            return None;
-        }
-        self.formats
-            .get(&ifmt)
-            .cloned()
-            .or_else(|| builtin_format(ifmt).map(str::to_owned))
-    }
 }
 
 /// Parse a whole BIFF8 `Workbook` stream.
@@ -275,7 +276,18 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         date1904: g.date1904,
         ..Workbook::default()
     };
-    let mut total_cells = 0usize;
+    let mut budget = Budget {
+        cells: MAX_CELLS,
+        blanks: MAX_BLANKS,
+        runs: MAX_RUNS,
+    };
+    // Sheets that point at the same records must not make the work grow with their number.
+    let mut bytes = stream.len().saturating_mul(4);
+    let mut dxfs = Vec::new();
+    let mut gallery = xls_draw::gallery(&g.drawings);
+    let mut filters = Vec::new();
+    // Place of each sheet of the file among those that are kept.
+    let mut kept: Vec<Option<u32>> = Vec::new();
     for bs in &g.sheets {
         match bs.kind {
             // worksheet / dialog sheet
@@ -283,32 +295,136 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             // macro sheet (XLM) or VBA module
             1 | 6 => {
                 wb.has_macros = true;
+                if bs.kind == 1 {
+                    wb.lost.insert(Lost::MacroSheets);
+                }
+                kept.push(None);
                 continue;
             }
-            _ => continue,
+            kind => {
+                if kind == 2 {
+                    wb.lost.insert(Lost::Charts);
+                }
+                kept.push(None);
+                continue;
+            }
         }
+        kept.push(u32::try_from(wb.sheets.len()).ok());
+        let pos = bs.pos as usize;
         let mut ws = Worksheet {
             name: bs.name.clone(),
-            hidden: bs.hidden,
-            cells: Vec::new(),
-            notes: read_notes(stream, bs.pos as usize),
+            hidden: bs.state != 0,
+            ..Worksheet::default()
         };
-        // A damaged sheet substream yields an empty sheet rather than failing the book.
-        if let Ok(cells) = parse_sheet(stream, bs.pos as usize, &g, MAX_CELLS - total_cells) {
-            total_cells += cells.len();
-            ws.cells = cells;
+        let size = substream_len(stream, pos);
+        if let Some(left) = bytes.checked_sub(size) {
+            bytes = left;
+            ws.notes = read_notes(stream, pos, &g.look);
+            let (frame, filter, lost) = read_frame(stream, pos, &g.look, &g.ctx, &mut dxfs);
+            ws.frame = frame;
+            filters.extend(filter.map(|f| (wb.sheets.len(), f)));
+            crate::rules::at_home(&mut ws.frame.conditional_formats, &ws.name);
+            wb.lost.extend(lost);
+            let colors = |c: &SheetColor| rgb_of(c, &g.look.palette);
+            ws.drawn = xls_draw::read(
+                stream,
+                pos,
+                &g.look,
+                &g.ctx,
+                &mut gallery,
+                &colors,
+                &mut wb.lost,
+            );
+            // A damaged sheet substream yields an empty sheet rather than failing the book.
+            if let Ok(cells) = parse_sheet(stream, pos, &g, &mut budget) {
+                ws.cells = cells;
+            }
         }
+        ws.frame.state = match bs.state {
+            0 => SheetState::Visible,
+            2 => SheetState::VeryHidden,
+            _ => SheetState::Hidden,
+        };
         wb.sheets.push(ws);
     }
+    let place = |i: u16| kept.get(usize::from(i)).copied().flatten();
+    wb.active = place(g.look.active).unwrap_or(0);
     for n in &g.names {
-        let formula = formula_to_text(&n.rgce, &n.rgcb, &g.ctx, (0, 0)).ok();
+        // fFunc, fProc: a function or a macro; Excel keeps newer functions this way too.
+        if n.flags & 0x000A != 0 || n.name.starts_with("_xlfn") {
+            continue;
+        }
+        let sheet = n.itab.checked_sub(1).map(place);
+        // The sheet it belongs to is not kept.
+        if sheet == Some(None) {
+            continue;
+        }
         wb.names.push(DefinedName {
             name: n.name.clone(),
-            formula,
-            sheet: n.itab.checked_sub(1).map(u32::from),
+            formula: formula_to_text(&n.rgce, &n.rgcb, &g.ctx, (0, 0)).ok(),
+            sheet: sheet.flatten(),
+            builtin: n.flags & 0x0020 != 0,
+            hidden: n.flags & 0x0001 != 0,
         });
     }
+    // The hidden name of each sheet with filter arrows gives their range.
+    for (i, filter) in filters {
+        let range = wb.names.iter().find_map(|n| {
+            let mine = n.sheet == u32::try_from(i).ok() && n.name.ends_with("_FilterDatabase");
+            let formula = n.formula.as_deref().filter(|_| mine)?;
+            CellRange::parse(formula.rsplit('!').next()?)
+        });
+        let incomplete = range.is_none_or(|range| {
+            let (filter, incomplete) = filter.finish(range);
+            wb.sheets[i].frame.auto_filter = Some(filter);
+            incomplete
+        });
+        if incomplete {
+            wb.lost.insert(Lost::Filters);
+        }
+    }
+    wb.protection = g.guard.finish();
+    wb.images = gallery.images;
+    wb.styles = g.look.styles;
+    wb.styles.dxfs = dxfs;
+    wb.theme = g.look.theme;
     Ok(wb)
+}
+
+/// What may still be read from a workbook.
+struct Budget {
+    cells: usize,
+    blanks: usize,
+    runs: usize,
+}
+
+/// Bytes from `pos` to the end of the substream that begins there.
+fn substream_len(stream: &[u8], pos: usize) -> usize {
+    let (mut depth, mut len) = (0usize, 0);
+    for rec in records(stream, pos) {
+        len += 4 + rec.data.len();
+        match rec.typ {
+            BOF => depth += 1,
+            EOF if depth <= 1 => break,
+            EOF => depth -= 1,
+            _ => {}
+        }
+    }
+    len
+}
+
+/// RGB of a colour of the palette or one of its own.
+fn rgb_of(c: &SheetColor, palette: &[SheetColor]) -> Option<u32> {
+    let c = from_palette(c.clone(), palette);
+    if let Some(rgb) = &c.rgb {
+        let digits = rgb.get(rgb.len().checked_sub(6)?..)?;
+        return u32::from_str_radix(digits, 16).ok();
+    }
+    match c.indexed? {
+        i @ 0..=63 => INDEXED_COLORS.get(i as usize).copied(),
+        65 => Some(0x00FF_FFFF),
+        _ => Some(0),
+    }
 }
 
 fn parse_globals(stream: &[u8]) -> Result<Globals> {
@@ -329,6 +445,8 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
     }
     while let Some(rec) = it.next() {
         let d = rec.data;
+        g.raw.record(rec);
+        let _ = g.guard.xls(rec.typ, d);
         match rec.typ {
             EOF => break,
             // §2.4.117 FilePass: RC4 / XOR obfuscation is not implemented.
@@ -337,7 +455,7 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
             BOUNDSHEET8 => {
                 g.sheets.push(BoundSheet {
                     pos: u32_at(d, 0)?,
-                    hidden: u8_at(d, 4)? & 0x03 != 0,
+                    state: u8_at(d, 4)? & 0x03,
                     kind: u8_at(d, 5)?,
                     name: short_xl_unicode_string(d, 6)?,
                 });
@@ -353,17 +471,18 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
                 }
                 g.sst = parse_sst(segs)?;
             }
+            // §2.4.171 MsoDrawingGroup, in as many records as it needs
+            MSO_DRAWING_GROUP => {
+                g.drawings.extend_from_slice(d);
+                while let Some(next) = it.next_if(|r| r.typ == CONTINUE) {
+                    g.drawings.extend_from_slice(next.data);
+                }
+            }
             // §2.4.126 Format
             FORMAT => {
                 if let (Ok(id), Ok((s, _))) = (u16_at(d, 0), xl_unicode_string(d, 2)) {
                     g.formats.insert(id, s);
                 }
-            }
-            // §2.4.353 XF: ifmt at offset 2, then flags (bit 3 f123Prefix)
-            XF => {
-                g.xf_fmt.push(u16_at(d, 2)?);
-                g.xf_prefix
-                    .push(u16_at(d, 4).is_ok_and(|flags| flags & 8 != 0));
             }
             // §2.4.77 Date1904
             DATE1904 => g.date1904 = u16_at(d, 0)? == 1,
@@ -410,6 +529,7 @@ fn parse_globals(stream: &[u8]) -> Result<Globals> {
         }
     }
     g.ctx.sheet_names = g.sheets.iter().map(|s| s.name.clone()).collect();
+    g.look = std::mem::take(&mut g.raw).build(&g.formats);
     Ok(g)
 }
 
@@ -437,6 +557,7 @@ fn parse_lbl(d: &[u8]) -> Result<RawName> {
     let rgcb = d.get(f + cce..).unwrap_or_default().to_vec();
     Ok(RawName {
         name,
+        flags,
         itab,
         rgce,
         rgcb,
@@ -445,8 +566,8 @@ fn parse_lbl(d: &[u8]) -> Result<RawName> {
 
 /// The notes of a sheet substream: §2.4.179 Note names the cell and the object, §2.4.329 TxO
 /// after the object's §2.4.181 Obj has the text. A damaged note is left out.
-fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
-    let mut texts: HashMap<u16, String> = HashMap::new();
+fn read_notes(stream: &[u8], pos: usize, look: &Look) -> Vec<Note> {
+    let mut texts: HashMap<u16, Vec<TextRun>> = HashMap::new();
     let mut notes: Vec<(u16, Note)> = Vec::new();
     let mut shapes: HashMap<u16, NoteShape> = HashMap::new();
     let mut drawn = None;
@@ -487,7 +608,10 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
                 let high = s.segs.first().and_then(|x| x.first()).map(|f| f & 1 != 0);
                 if let (Some(id), Some(high)) = (object.take(), high) {
                     if let Ok(text) = s.chars(cch, high) {
-                        texts.insert(id, text.replace("\r\n", "\n").replace('\r', "\n"));
+                        // The runs begin in a record of their own after the text.
+                        let bytes = s.segs.get(s.si + 1..).unwrap_or_default().concat();
+                        let size = u16_at(d, 12).map_or(0, usize::from).min(bytes.len());
+                        texts.insert(id, note_runs(&text, &bytes[..size], look));
                     }
                 }
             }
@@ -501,6 +625,7 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
                             visible: u16_at(d, 4)? & 0x0002 != 0,
                             author: xl_unicode_string(d, 8)?.0,
                             text: String::new(),
+                            runs: Vec::new(),
                             shape: None,
                         },
                     ))
@@ -512,11 +637,32 @@ fn read_notes(stream: &[u8], pos: usize) -> Vec<Note> {
     }
     (notes.into_iter())
         .map(|(id, mut n)| {
-            n.text = texts.remove(&id).unwrap_or_default();
+            n.runs = texts.remove(&id).unwrap_or_default();
+            n.text = n.runs.iter().map(|r| r.text.as_str()).collect();
             n.shape = shapes.remove(&id);
             n
         })
         .collect()
+}
+
+/// `text` cut at the §2.5.272 Run structures in `bytes`: the first character and the font of
+/// each piece, 8 bytes; the last structure only ends the list.
+pub(crate) fn note_runs(text: &str, bytes: &[u8], look: &Look) -> Vec<TextRun> {
+    let cuts = bytes.chunks_exact(8).map_while(|run| {
+        let from = usize::from(u16_at(run, 0).ok()?);
+        Some((from, look.font(u16_at(run, 2).ok()?).cloned()))
+    });
+    let mut runs = cut_runs(text, cuts);
+    if runs.is_empty() && !text.is_empty() {
+        runs.push(TextRun {
+            text: text.to_owned(),
+            font: None,
+        });
+    }
+    for run in &mut runs {
+        run.text = run.text.replace("\r\n", "\n").replace('\r', "\n");
+    }
+    runs
 }
 
 /// The anchor and fill of the last shape of an MsoDrawing record ([MS-XLS] §2.4.170; records of
@@ -568,7 +714,7 @@ struct Pending {
 }
 
 /// Parse one worksheet substream starting at its BOF.
-fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: usize) -> Result<Vec<Cell>> {
+fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: &mut Budget) -> Result<Vec<Cell>> {
     let mut cells: Vec<Cell> = Vec::new();
     let mut it = records(stream, pos);
     let first = it.next().ok_or_else(|| malformed("sheet BOF missing"))?;
@@ -580,17 +726,15 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: usize) -> Result<
     let mut shared: HashMap<(u32, u32), (Vec<u8>, Vec<u8>)> = HashMap::new();
     let mut pending: Vec<Pending> = Vec::new();
 
-    let add = |cells: &mut Vec<Cell>, row: u16, col: u16, ixfe: u16, value| -> Result<usize> {
-        if cells.len() >= budget {
-            return Err(malformed("too many cells"));
-        }
+    let left = &mut budget.cells;
+    let mut add = |cells: &mut Vec<Cell>, row: u16, col: u16, ixfe: u16, value| -> Result<usize> {
+        *left = (left.checked_sub(1)).ok_or_else(|| malformed("too many cells"))?;
         cells.push(Cell {
             row: u32::from(row),
             col: u32::from(col),
             value,
-            formula: None,
-            number_format: g.number_format(ixfe),
-            quote_prefix: g.xf_prefix.get(usize::from(ixfe)) == Some(&true),
+            style: g.look.style(ixfe),
+            ..Cell::default()
         });
         Ok(cells.len() - 1)
     };
@@ -614,6 +758,29 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: usize) -> Result<
                 depth += 1;
                 if depth > MAX_SUBSTREAM_DEPTH {
                     return Err(malformed("substreams nested too deeply"));
+                }
+            }
+            // §2.4.20 Blank, §2.4.174 MulBlank: cells with only a format.
+            BLANK | MULBLANK => {
+                let (r, c0, x) = rc()?;
+                let count = if rec.typ == BLANK {
+                    1
+                } else {
+                    d.len().saturating_sub(6) / 2
+                };
+                for k in 0..count {
+                    let x = if k == 0 { x } else { u16_at(d, 4 + 2 * k)? };
+                    let Some(left) = budget.blanks.checked_sub(1) else {
+                        break;
+                    };
+                    budget.blanks = left;
+                    add(
+                        &mut cells,
+                        r,
+                        c0.saturating_add(k as u16),
+                        x,
+                        CellValue::Empty,
+                    )?;
                 }
             }
             // §2.4.180 Number
@@ -653,12 +820,12 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: usize) -> Result<
             // §2.4.149 LabelSst
             LABELSST => {
                 let (r, c, x) = rc()?;
-                let s = g
-                    .sst
-                    .get(u32_at(d, 6)? as usize)
-                    .cloned()
-                    .unwrap_or_default();
-                add(&mut cells, r, c, x, CellValue::Text(s))?;
+                let s = g.sst.get(u32_at(d, 6)? as usize);
+                let text = s.map(|s| s.text.clone()).unwrap_or_default();
+                let at = add(&mut cells, r, c, x, CellValue::Text(text))?;
+                if let Some(s) = s {
+                    cells[at].runs = s.runs(&mut budget.runs, |f| g.look.font(f));
+                }
             }
             // §2.4.148 Label / §2.4.233 RString
             LABEL | RSTRING => {
@@ -750,6 +917,7 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: usize) -> Result<
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use bo_model::sheet::Font;
 
     /// Build one BIFF record.
     pub fn rec(typ: u16, data: &[u8]) -> Vec<u8> {
@@ -935,9 +1103,9 @@ pub(crate) mod tests {
         assert!(wb.sheets[1].hidden);
         let get = |r, c| s.cells.iter().find(|x| x.row == r && x.col == c).unwrap();
         assert_eq!(get(0, 0).value, CellValue::Number(1.25));
-        assert_eq!(get(0, 0).number_format.as_deref(), Some("0.000"));
+        assert_eq!(wb.number_format(get(0, 0)), Some("0.000"));
         assert_eq!(get(0, 1).value, CellValue::Number(45_000.0));
-        assert_eq!(get(0, 1).number_format.as_deref(), Some("mm-dd-yy"));
+        assert_eq!(wb.number_format(get(0, 1)), Some("mm-dd-yy"));
         assert_eq!(get(1, 0).value, CellValue::Text("Xin chào".into()));
         assert_eq!(get(1, 1).value, CellValue::Text("plain".into()));
         assert_eq!(get(2, 0).value, CellValue::Bool(true));
@@ -971,7 +1139,7 @@ pub(crate) mod tests {
         let txo = |cch: u16| {
             let mut d = vec![0; 10];
             d.extend(cch.to_le_bytes());
-            d.extend([16, 0, 0, 0, 0, 0]);
+            d.extend([24, 0, 0, 0, 0, 0]);
             rec(TXO, &d)
         };
         // The drawing record of the note: a container, its properties (one is the fill) and its
@@ -987,7 +1155,27 @@ pub(crate) mod tests {
         // The text goes on in a second record with another width.
         s.extend(rec(CONTINUE, b"\0Lan"));
         s.extend(rec(CONTINUE, &[1, b'\n', 0, 0xD1, 0x1E]));
-        s.extend(rec(CONTINUE, &[0; 16]));
+        // "Lan" in the first font, the rest in the one after the missing number 4.
+        s.extend(rec(
+            CONTINUE,
+            &[
+                0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 5, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0,
+            ],
+        ));
+        let mut font = vec![180, 0, 0x0A, 0, 81, 0, 0xBC, 2, 0, 0, 1, 0, 0, 0, 6, 0];
+        font.extend(b"Tahoma");
+        let mut raw = RawLook::default();
+        for _ in 0..4 {
+            raw.record(Rec {
+                typ: FONT,
+                data: &[],
+            });
+        }
+        raw.record(Rec {
+            typ: FONT,
+            data: &font,
+        });
+        let look = raw.build(&HashMap::new());
         // The text of a box that is no note.
         s.extend(obj(0x06, 8));
         s.extend(txo(1));
@@ -997,11 +1185,27 @@ pub(crate) mod tests {
         s.extend(rec(NOTE, &note));
         s.extend(rec(NOTE, &[1, 0]));
         s.extend(rec(EOF, &[]));
-        let got = read_notes(&s, 0);
+        let got = read_notes(&s, 0, &look);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].row, got[0].col, got[0].visible), (4, 2, true));
         assert_eq!(got[0].author, "Lan");
         assert_eq!(got[0].text, "Lan\n\u{1ED1}");
+        let runs: Vec<_> = got[0].runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(runs, ["Lan", "\n\u{1ED1}"]);
+        let font = Font {
+            name: Some("Tahoma".into()),
+            size: Some(9.0),
+            bold: true,
+            italic: true,
+            underline: Some("single".into()),
+            strike: true,
+            color: Some(SheetColor {
+                indexed: Some(81),
+                ..SheetColor::default()
+            }),
+            ..Font::default()
+        };
+        assert_eq!(got[0].runs[1].font.as_ref(), Some(&font));
         let shape = got[0].shape.as_ref().unwrap();
         assert_eq!(shape.anchor, [3, 192, 1, 139, 4, 589, 6, 117]);
         assert_eq!((shape.keeps_place, shape.keeps_size), (false, true));

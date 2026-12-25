@@ -197,6 +197,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   pivotUpdate: 'edit',
   pivots: 'read',
   placeImageInCell: 'edit',
+  places: 'read',
   presets: 'read',
   printPreview: 'read',
   protectSheet: 'edit',
@@ -262,6 +263,8 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   setShapeText: 'edit',
   setSheetBackground: 'edit',
   setSheetHidden: 'edit',
+  // Sent with every save, which it says nothing of.
+  setPlaces: 'read',
   setSheetView: 'view',
   setSmartArt: 'edit',
   setTabColor: 'edit',
@@ -335,6 +338,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   validation: 'read',
   vbaProject: 'read',
   watchValues: 'read',
+  workbookStats: 'read',
   workbookThemes: 'read',
 };
 

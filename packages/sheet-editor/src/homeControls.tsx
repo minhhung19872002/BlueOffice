@@ -210,9 +210,8 @@ export function NumberFormatBox({
   onMore: () => void;
 }) {
   const { t } = useTranslation();
-  const exact = presets.find((p) => p.code === code)?.id;
-  const current = exact ?? numberCategory(code);
   const shown = presets.filter((p) => BOX_PRESETS.includes(p.id));
+  const current = shown.find((p) => p.code === code)?.id ?? numberCategory(code);
   const label = t('sheetEditor.numberFormatBox');
   return (
     <select
@@ -234,11 +233,11 @@ export function NumberFormatBox({
       }}
     >
       {!shown.some((p) => p.id === current) && (
-        <option value={current}>{t(`sheetEditor.numFmt.${current}`)}</option>
+        <option value={current}>{t(`sheetEditor.numBox.${current}`)}</option>
       )}
       {shown.map((p) => (
         <option key={p.id} value={p.id}>
-          {t(`sheetEditor.numFmt.${p.id}`)}
+          {t(`sheetEditor.numBox.${p.id}`)}
         </option>
       ))}
       <option value="more">{t('sheetEditor.numFmtMore')}</option>

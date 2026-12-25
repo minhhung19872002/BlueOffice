@@ -1755,3 +1755,18 @@
 .shapeTiles button:focus-visible {
   background: var(--bo-hover);
 }
+
+/* Workbook Statistics: a name and a number on each line. */
+.stats {
+  margin: 0;
+  padding-left: 24px;
+}
+.stats > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 48px;
+  line-height: 24px;
+}
+.stats dd {
+  margin: 0;
+}

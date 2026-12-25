@@ -130,6 +130,10 @@ pub struct ChartFormat {
     /// Read from files only (not serialised).
     #[serde(skip)]
     pub classic: bool,
+    /// The file has series (or points of a pie) without a look of their own: what has no colour
+    /// stays automatic when the chart is written. Read from files only (not serialised).
+    #[serde(skip)]
+    pub auto_series: bool,
     /// §21.2.2.156 roundedCorners of the chart area.
     pub rounded: bool,
     /// The value axis has no major gridlines (§21.2.2.100 majorGridlines absent).

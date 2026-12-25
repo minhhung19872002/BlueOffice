@@ -752,12 +752,17 @@ describe('BlueSheetEditor', () => {
     clip.text = 'a\tb\r\nc\td';
     fireEvent.keyDown(input, { key: 'v', ctrlKey: true });
     await waitFor(() =>
-      expect(host.setInputs).toHaveBeenCalledWith(0, [
-        [0, 0, 'a'],
-        [0, 1, 'b'],
-        [1, 0, 'c'],
-        [1, 1, 'd'],
-      ]),
+      expect(host.exec).toHaveBeenCalledWith({
+        cmd: 'setInputs',
+        sheet: 0,
+        cells: [
+          [0, 0, 'a'],
+          [0, 1, 'b'],
+          [1, 0, 'c'],
+          [1, 1, 'd'],
+        ],
+        pasted: true,
+      }),
     );
   });
 

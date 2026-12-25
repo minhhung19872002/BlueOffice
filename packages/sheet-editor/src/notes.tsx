@@ -30,6 +30,15 @@ const STEP = 6;
 /** Size of a new box (points), as the engine makes it. */
 const NEW_BOX = { w: 114, h: 70 };
 
+/**
+ * Size of note text in CSS pixels: a whole number of pixels of the screen. Measured at 125 %: a
+ * note that fits its text is as wide in the reference as text of 17 pixels, not of 16.67, and
+ * lines break accordingly.
+ */
+export function noteFontPx(points: number, scale: number, dpr: number): number {
+  return Math.max(1, Math.round(points * scale * dpr)) / dpr;
+}
+
 /** Where a box comes beside the cell `at` of row `row` (measured in the desktop spreadsheet: under
  * the pointer it comes there, wherever it is when it always shows); inside `width` pixels. */
 export function besideCell(
@@ -284,12 +293,13 @@ export function NotesLayer({
             ),
           },
     );
+  const dpr = window.devicePixelRatio || 1;
   const style = (b: Box, fill?: string | null): CSSProperties => ({
     left: b.x,
     top: b.y,
     width: b.w,
     height: b.h,
-    fontSize: 9 * scale,
+    fontSize: noteFontPx(9, scale, dpr),
     ...(fill ? { background: fill } : {}),
   });
   const frame = editing && (known ? (pulled ?? known.box) : draft);
@@ -358,7 +368,7 @@ export function NotesLayer({
                 key={i}
                 style={{
                   fontFamily: r.font ? `"${r.font}", sans-serif` : undefined,
-                  fontSize: r.size ? r.size * scale : undefined,
+                  fontSize: r.size ? noteFontPx(r.size, scale, dpr) : undefined,
                   fontWeight: r.bold ? 700 : undefined,
                   fontStyle: r.italic ? 'italic' : undefined,
                   color: r.color ?? undefined,

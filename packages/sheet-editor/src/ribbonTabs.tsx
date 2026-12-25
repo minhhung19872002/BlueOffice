@@ -227,6 +227,8 @@ export interface TabContext extends RibbonTools {
   /** A slicer or timeline is selected: its commands show beside the insert buttons. */
   frameSelected: boolean;
   sheetProtected: boolean;
+  /** The active cell has a note: it is edited instead of a new one. */
+  hasNote: boolean;
   structureLocked: boolean;
   frozen: boolean;
   /** The open windows of the app: this one's title and the others (Switch Windows). */
@@ -624,6 +626,7 @@ function dataTab(c: TabContext): RibbonTab {
 function reviewTab(c: TabContext): RibbonTab {
   const b = ribbonButtons(c);
   const { t } = c;
+  const note = c.hasNote ? { label: t('sheetRibbon.editNote') } : undefined;
   return {
     id: 'review',
     label: t('ribbon.tabs.review'),
@@ -633,6 +636,7 @@ function reviewTab(c: TabContext): RibbonTab {
           menu: b.menu('review.spellingDialog', 'review.spelling'),
         }),
         b.big('review.thesaurus'),
+        b.big('review.workbookStats'),
       ]),
       b.group('check', [b.big('review.checkDocument')]),
       b.group('language', [
@@ -649,14 +653,17 @@ function reviewTab(c: TabContext): RibbonTab {
       ]),
       b.group('notes', [
         b.big('review.newNote', {
-          menu: b.menu(
-            'review.newNote',
-            'review.deleteNote',
-            'review.prevNote',
-            'review.nextNote',
-            'review.showNote',
-            'review.showAllNotes',
-          ),
+          ...note,
+          menu: b
+            .menu(
+              'review.newNote',
+              'review.deleteNote',
+              'review.prevNote',
+              'review.nextNote',
+              'review.showNote',
+              'review.showAllNotes',
+            )
+            .map((i) => (i.id === 'review.newNote' ? { ...i, ...note } : i)),
         }),
       ]),
       b.group('protect', [

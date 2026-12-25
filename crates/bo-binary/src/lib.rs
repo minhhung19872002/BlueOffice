@@ -17,12 +17,17 @@
 //! error, never a panic. Compound files are opened with the `cfb` crate ([MS-CFB]).
 #![forbid(unsafe_code)]
 
+mod blip;
 mod bytes;
 #[cfg(test)]
 mod corpus_gen;
 pub mod doc;
+mod filters;
+mod look;
 pub mod ppt;
 mod ppt_draw;
+mod protect;
+mod rules;
 pub mod sheet;
 pub mod vba;
 // The project writer builds generated test and corpus files; the browser build
@@ -30,19 +35,25 @@ pub mod vba;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vba_write;
 pub mod xls;
+mod xls_chart;
+mod xls_draw;
 pub mod xls_formula;
+mod xls_look;
 pub mod xlsb;
+mod xlsb_look;
+mod xlsb_parts;
 
 pub use doc::{read_doc, read_doc_with, DocOptions};
 pub use ppt::{read_ppt, PptDeck, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
     preset_for, PptParagraph, PptPicture, PptPlaceholder, PptRichText, PptRun, PptShape,
 };
-pub use sheet::{Cell, CellValue, DefinedName, Note, NoteShape, Workbook, Worksheet};
+pub use sheet::{Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet};
 pub use vba::{
     has_macros, read_vba_from_file, read_vba_project, VbaModule, VbaModuleKind, VbaProject,
 };
 pub use xls::read_xls;
+pub use xls_draw::{Drawn, Object};
 pub use xlsb::{read_xlsb, read_xlsb_package};
 
 use std::io::{Cursor, Read};

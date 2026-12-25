@@ -13,6 +13,20 @@ async function open(page: Page) {
 
 const tab = (page: Page, id: string) => page.locator(`[role="tab"][data-tab="${id}"]`);
 
+/**
+ * How much wider than in Segoe UI the ribbon's text is here: 1 on Windows, more where another
+ * font takes its place. The windows below grow by it, so what is tested stays the same.
+ */
+async function textWidth(page: Page) {
+  const w = await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d')!;
+    c.font = `100px ${getComputedStyle(document.querySelector('[role="tab"][data-tab]')!).fontFamily}`;
+    return c.measureText('Freeze Panes Arrange All Switch Windows Page Break Preview').width;
+  });
+  return Math.max(1, w / SEGOE_UI);
+}
+const SEGOE_UI = 2715.82;
+
 // A window 1602 px wide on a 125 % screen, with text at its normal size and at 110 %.
 for (const [scale, width, level] of [
   [1.25, 1282, 'full'],
@@ -36,6 +50,10 @@ for (const [scale, width, level] of [
 
     test('View keeps the names of the large Window buttons', async ({ page }) => {
       await open(page);
+      const wider = await textWidth(page);
+      if (process.platform === 'win32') expect(wider).toBeCloseTo(1, 3);
+      if (wider > 1.001)
+        await page.setViewportSize({ width: Math.ceil(width * wider), height: 780 });
       await tab(page, 'view').click();
       const group = page.locator('[data-group="window"]');
       await expect(group).toHaveAttribute('data-level', level);

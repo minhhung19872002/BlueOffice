@@ -98,6 +98,16 @@ pub enum ViewCommand {
         row: u32,
         col: u32,
     },
+    /// The sheet shown first and where each sheet was left →
+    /// `{ active, sheets: [{ active, range, topLeft }] }` ([`super::places`]).
+    Places,
+    /// Notes both for the next save (no undo step).
+    SetPlaces {
+        /// The sheet that is shown.
+        active: usize,
+        #[serde(default)]
+        sheets: Vec<super::places::Place>,
+    },
     /// Custom views of the workbook → `[{ name, guid, includePrintSettings, includeHiddenRowCol }]`.
     CustomViews,
     /// Saves the current view of every sheet under `name` (an existing view of
@@ -142,6 +152,8 @@ impl ViewCommand {
             "pageLayout",
             "pageHit",
             "pageCellRect",
+            "places",
+            "setPlaces",
             "customViews",
             "addCustomView",
             "applyCustomView",
@@ -205,7 +217,7 @@ pub(super) fn fit_scale(size: f64, fixed: f64, avail: f64, scale: f64) -> Option
 }
 
 /// The sheet view of `ws` that BlueSheet shows (the first; created when missing).
-fn view_mut(ws: &mut Worksheet) -> &mut SheetView {
+pub(super) fn view_mut(ws: &mut Worksheet) -> &mut SheetView {
     if ws.views.is_empty() {
         ws.views.push(SheetView::default());
     }
@@ -294,6 +306,15 @@ impl SheetEngine {
                     }
                 }
                 self.set_sheet_view(sheet, view, show_formulas, zoom)
+            }
+            ViewCommand::Places => {
+                let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
+                Ok(super::places::places(wb))
+            }
+            ViewCommand::SetPlaces { active, sheets } => {
+                let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                super::places::set_places(wb, active, &sheets);
+                Ok(Value::Null)
             }
             ViewCommand::PageBreakPreview { sheet } => self.break_preview(sheet),
             ViewCommand::MovePageBreak {

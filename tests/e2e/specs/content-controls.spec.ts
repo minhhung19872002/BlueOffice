@@ -9,7 +9,7 @@ test('inserts content controls and fills a check box, a list and a date', async 
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
-  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await page.getByRole('tab', { name: 'Nhà phát triển' }).click();
   // A check box: the bar toggles it.
   await cmd(page, 'insert.control').click();
   await expect(page.getByTestId('control-dialog')).toBeVisible();

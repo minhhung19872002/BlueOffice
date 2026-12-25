@@ -386,7 +386,7 @@ fn prism(
 }
 
 /// Value range and tick step of the plotted values (stacked groups summed, percent groups 0..100).
-fn value_range(plot: &ChartPlot, ss: &[Ser]) -> (f64, f64, f64) {
+fn value_range(plot: &ChartPlot, ss: &[Ser], wall: f64, font: f64) -> (f64, f64, f64) {
     let n = ss.iter().map(|s| s.vals.len()).max().unwrap_or(0);
     let stacked = matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"))
         && plot.kind != ChartKind::Line;
@@ -420,6 +420,17 @@ fn value_range(plot: &ChartPlot, ss: &[Ser]) -> (f64, f64, f64) {
             .collect();
         if let Some(m) = vals.iter().copied().reduce(f64::min) {
             lo = m;
+        }
+    }
+    // Columns: a narrow band away from zero keeps its own minimum.
+    if plot.kind == ChartKind::Bar && plot.bar_dir.as_deref() != Some("bar") && !stacked {
+        let low = ss
+            .iter()
+            .flat_map(|s| s.vals.iter().flatten().copied())
+            .fold(f64::INFINITY, f64::min);
+        let room = super::scales::WALL_EM * font;
+        if let Some(s) = super::scales::tight_scale(low.min(hi), hi, wall, room) {
+            return s;
         }
     }
     let step = nice_step((hi - lo).max(1e-9), 5.0);
@@ -471,12 +482,13 @@ pub(super) fn draw(
         .map_or(nf * aspect.clamp(0.35, 1.6) * 0.85, |h| {
             nf * f64::from(h) / 100.0
         });
-    let (vmin, vmax, step) = value_range(plot, ss);
+    let (vmin, vmax, step) = value_range(plot, ss, b - t, font);
     let vs = |v: f64| (v - vmin) / (vmax - vmin) * height;
     // Logical (category, value, depth) → scene.
     let axes = move |p: P3| -> P3 {
         if horizontal {
-            [p[1], nf - p[0], p[2]]
+            // The first category stands at the bottom, as in flat bar charts.
+            [p[1], p[0], p[2]]
         } else {
             p
         }
@@ -822,11 +834,8 @@ pub(super) fn draw(
         } else {
             fmt_num(v, locale)
         };
-        let (x, yy) = if horizontal {
-            at([nf, y, 0.0])
-        } else {
-            at([0.0, y, 0.0])
-        };
+        // Under the first category of bars, at the left of upright charts.
+        let (x, yy) = at([0.0, y, 0.0]);
         if horizontal {
             label(
                 &text,
@@ -1206,5 +1215,35 @@ mod tests {
             labels.contains(&"8".to_owned()) && labels.contains(&"C2".to_owned()),
             "{labels:?}"
         );
+    }
+
+    // source: PDF export of writer-charts-3dbar-3.xlsx from the reference spreadsheet: categories
+    // from the bottom up, the values under them.
+    #[test]
+    fn bars_list_their_categories_from_the_bottom() {
+        let mut at: Vec<(String, f64)> = Vec::new();
+        let plot = ChartPlot {
+            kind: ChartKind::Bar,
+            bar_dir: Some("bar".into()),
+            grouping: Some("stacked".into()),
+            three_d: true,
+            ..ChartPlot::default()
+        };
+        draw(
+            &plot,
+            &[ser(&[3.0, 5.0, 2.0])],
+            &View3D::new_chart(false),
+            [0.0, 0.0, 300.0, 200.0],
+            9.0,
+            &Locale::EN_US,
+            &|c, i| super::super::default_color(c, i),
+            &mut |t: &str, r: [f64; 4], _: Align, _: f64, _: Rgba, _: &mut Vec<Command>| {
+                at.push((t.to_owned(), f64::midpoint(r[1], r[3])));
+            },
+            &mut Vec::new(),
+        );
+        let y = |t: &str| at.iter().rfind(|(l, _)| l == t).unwrap().1;
+        assert!(y("C1") > y("C2") && y("C2") > y("C3"), "{at:?}");
+        assert!(y("0") > y("C1"), "{at:?}");
     }
 }

@@ -243,7 +243,7 @@ impl Colors17 {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn paint(
+    pub(crate) fn paint(
         &mut self,
         p: &mut dyn Painter,
         t: &dyn Fn(&str) -> String,

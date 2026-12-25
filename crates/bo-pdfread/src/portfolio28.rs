@@ -46,7 +46,25 @@ impl PdfDocument {
     /// Embed `files` (name, bytes, date of the last change as a PDF date) in the document; a
     /// name in use gets a number.
     pub fn embed_files(&mut self, files: &[(String, Vec<u8>, String)]) -> Result<(), String> {
-        let mut taken: Vec<String> = self.embedded_files().into_iter().map(|f| f.name).collect();
+        self.embed_in(files, 0, "")
+    }
+
+    /// [`PdfDocument::embed_files`] in folder `folder` of a portfolio (0: at the top), made
+    /// `now` (a PDF date, or nothing).
+    pub fn embed_in(
+        &mut self,
+        files: &[(String, Vec<u8>, String)],
+        folder: u32,
+        now: &str,
+    ) -> Result<(), String> {
+        // Names are free or taken in their own folder only.
+        let mut taken: Vec<String> = self
+            .embedded_files()
+            .into_iter()
+            .zip(self.folio_files())
+            .filter(|(_, at)| at.folder == folder)
+            .map(|(f, _)| f.name)
+            .collect();
         self.begin("embed files");
         let mut list = Vec::new();
         for (name, bytes, date) in files {
@@ -66,20 +84,26 @@ impl PdfDocument {
                 .and_then(Object::as_dict)
                 .and_then(|d| d.get(b"F"))
                 .and_then(Object::as_reference);
-            if let (Ok(id), false) = (stream, date.is_empty()) {
+            if let Ok(id) = stream {
                 let s = self.doc.get_object_mut(id).and_then(Object::as_stream_mut);
                 if let Ok(p) = s.and_then(|s| s.dict.get_mut(b"Params")) {
                     if let Ok(p) = p.as_dict_mut() {
-                        let date = date.as_bytes().to_vec();
-                        p.set("ModDate", Object::String(date, StringFormat::Literal));
+                        for (key, date) in [("ModDate", date.as_str()), ("CreationDate", now)] {
+                            if !date.is_empty() {
+                                let date = date.as_bytes().to_vec();
+                                p.set(key, Object::String(date, StringFormat::Literal));
+                            }
+                        }
                     }
                 }
             }
             let spec = self.add(Object::Dictionary(spec));
-            list.push(Object::String(
-                free.as_bytes().to_vec(),
-                StringFormat::Literal,
-            ));
+            let key = if folder == 0 {
+                free.clone()
+            } else {
+                format!("<{folder}>{free}")
+            };
+            list.push(Object::String(key.into_bytes(), StringFormat::Literal));
             list.push(Object::Reference(spec));
             taken.push(free);
         }

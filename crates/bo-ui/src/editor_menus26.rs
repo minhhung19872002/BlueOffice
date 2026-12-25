@@ -4,6 +4,7 @@
 //! Email — and Organize › Insert from a folder, from a web page and into another file. The
 //! menus both PDF apps have (Zoom, Page Fit, Rotate, Split, Read, View Setting, Manage
 //! Comments) come from the reader window (`reader_menus24_win.rs`).
+use crate::editor_ask29::Put29;
 use crate::editor_dlg8::FormWhat;
 use crate::editor_fields12::Dlg12;
 use crate::editor_form8::{button, combo, edit, label, radio, spin, Ctl, Form, On, Val};
@@ -231,6 +232,7 @@ impl EditorWindow {
             "org9.insertWeb" => {
                 self.open_web18("");
                 self.m26.web_insert = true;
+                self.folio29.web = false;
             }
             "org9.intoFile" => self.push(ReaderRequest::PickFile {
                 purpose: "into26".into(),
@@ -313,18 +315,10 @@ impl EditorWindow {
             self.locked26(name);
             return None;
         }
-        match self.doc_edit(|d| d.insert_file(at, bytes, name)) {
-            Ok(n) => {
-                self.after_doc_edit();
-                self.org.select_range(at, at + n.saturating_sub(1));
-                self.set_status(&format!("{name}: +{n}"));
-                Some(n)
-            }
-            Err(e) => {
-                self.set_status(&format!("{name}: {e}"));
-                None
-            }
-        }
+        // Files of a folder that come while one is asked about go after it.
+        let at = self.ask_put29.ready().then_some(at);
+        let name = name.to_owned();
+        self.put29(Put29::Insert { at, name }, bytes.to_vec())
     }
 
     /// Insert Into File: which pages, and where in the picked file.

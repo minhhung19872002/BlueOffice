@@ -284,13 +284,7 @@ impl EditorWindow {
                 .map_or(0, |d| d.page_count());
             Some(crate::editor_more::parse_pages(text, "all", m))
         };
-        match self.doc_edit(|d| d.replace_pages(&pages, bytes, pick.as_deref())) {
-            Ok(k) => {
-                self.after_doc_edit();
-                self.org
-                    .select_range(pages[0], pages[0] + k.saturating_sub(1));
-            }
-            Err(e) => self.set_status(&e),
-        }
+        let what = crate::editor_ask29::Put29::Replace { pages, pick };
+        self.put29(what, bytes.to_vec());
     }
 }

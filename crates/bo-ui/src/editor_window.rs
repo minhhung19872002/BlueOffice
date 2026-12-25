@@ -5,6 +5,7 @@
 //! Layout, sizes and greys follow the reference desktop PDF editor by black-box comparison
 //! (`docs/ui/REPORT-editor.md`); the accent colour, title bar colour and icons are our own.
 use crate::dialog::{Dialog, DialogButton, DialogKind};
+use crate::editor_ask29::Put29;
 use crate::editor_organize::Organize;
 use crate::popup::{Choice, MenuItem};
 use crate::reader_view::{PdfStore, ReaderView};
@@ -524,6 +525,8 @@ pub struct EditorWindow {
     pub(crate) p20: crate::editor_preflight20::Preflight20,
     pub(crate) k18: crate::editor_look18::Look18,
     pub(crate) colors17: Option<crate::editor_colors17::Colors17>,
+    /// Round 29: what the views of a portfolio keep.
+    pub(crate) folio29: crate::editor_folio29::Folio29,
     /// The save-changes question being shown.
     pub(crate) close_box: Option<crate::editor_close::CloseBox>,
     /// Tab (its key) asked about while several are closed.
@@ -536,6 +539,7 @@ pub struct EditorWindow {
     pub(crate) multi28: crate::editor_multi28::Multi28,
     pub(crate) index28: crate::editor_index28::IndexState28,
     pub(crate) act28: crate::editor_action28::Actions28,
+    pub(crate) ask_put29: crate::editor_ask29::Ask29,
     /// Password Protection permissions: print, copy, change, comment.
     pub(crate) perm8: (bool, bool, bool, bool),
     /// The Format pane shows a comment tool's properties (asked for with `cmt8.props`).
@@ -661,6 +665,7 @@ impl EditorWindow {
             multi28: crate::editor_multi28::Multi28::default(),
             index28: crate::editor_index28::IndexState28::default(),
             act28: crate::editor_action28::Actions28::default(),
+            ask_put29: crate::editor_ask29::Ask29::default(),
             perm8: (true, true, true, true),
             comment_pane8: false,
             format_open8: false,
@@ -706,6 +711,7 @@ impl EditorWindow {
             prefs: Prefs::default(),
             page_clip: None,
             five: crate::editor_five::FiveState::default(),
+            folio29: crate::editor_folio29::Folio29::default(),
         }
     }
 
@@ -715,6 +721,8 @@ impl EditorWindow {
         let plain_fields = self.x.plain_fields;
         self.x = crate::editor_actions::Extras::default();
         self.x.plain_fields = plain_fields;
+        // The portfolio of the tab left waits with the others.
+        self.keep_folio29();
         self.r.open(doc, name, path);
         self.portfolio_opened();
         self.apply_view_prefs();
@@ -1068,7 +1076,7 @@ impl EditorWindow {
                 used = self.org_input(&input, m);
             }
             if !used {
-                used = self.format_input(&input);
+                used = self.run29_input(&input) || self.format_input(&input);
             }
             if !used && self.comment.tool.is_some() && self.r.showing_doc() && !self.organize_on() {
                 used = self.comment_input(&input);
@@ -1300,8 +1308,11 @@ impl EditorWindow {
             || self.edit10_command(cmd)
             || self.org9_command(cmd)
             || self.combine9_command(cmd)
+            || self.folio29_command(cmd)
+            || self.file29_command(cmd)
             || self.conv9_command(cmd)
             || self.dlg8_command(cmd)
+            || self.run29_command(cmd)
             || self.action(cmd, m)
             || self.search_command(cmd)
             || self.tools_command(cmd)
@@ -1732,9 +1743,12 @@ impl EditorWindow {
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        if self.picked28(purpose, path)
+        if self.folio29_picked(purpose, path)
+            || self.folio29_bytes(purpose, bytes)
+            || self.picked28(purpose, path)
             || self.index28_picked(purpose, path)
-            || self.run28_picked(purpose, path)
+            || self.run29_picked(purpose, path)
+            || self.act29_picked(purpose, path)
             || self.r.file_picked9(purpose, path)
         {
             return;
@@ -1800,25 +1814,16 @@ impl EditorWindow {
             ));
             return;
         }
-        let at = self.insert_at();
-        let Some(v) = self.r.view_mut() else { return };
-        let r = match purpose {
-            "insert" => v.doc_mut().insert_file(at, bytes, &name),
-            "merge" => v.doc_mut().append_pdf(bytes),
+        let what = match purpose {
+            "insert" => Put29::Insert {
+                at: Some(self.insert_at()),
+                name,
+            },
+            "merge" => Put29::Append { name },
             _ => return,
         };
-        match r {
-            Ok(n) => {
-                let first = if purpose == "insert" {
-                    at
-                } else {
-                    v.page_count()
-                };
-                self.after_edit();
-                self.org.select_range(first, first + n.saturating_sub(1));
-                self.r.set_status(&format!("{name}: +{n}"));
-            }
-            Err(e) => self.r.set_status(&e),
+        if self.r.view().is_some() {
+            self.put29(what, bytes.to_vec());
         }
     }
 
@@ -1989,6 +1994,7 @@ impl EditorWindow {
                 }
             }
         }
+        self.sync_folio29();
         // Round 4: commands shown grey with a tooltip; the reader's Time Stamp works here.
         for (id, _) in &crate::editor_more::NOT_OFFERED {
             self.r.enabled_override.insert(*id, false);
@@ -2210,7 +2216,8 @@ impl EditorWindow {
         }
         // Round 9: selected text of the paragraph being typed goes into the page image.
         self.sync_text_mark9();
-        self.r.prepare(store) || closed
+        let folio = self.prepare_folio29(store);
+        self.r.prepare(store) || closed || folio
     }
 
     /// Paint the window.

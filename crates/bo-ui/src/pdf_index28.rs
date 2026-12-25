@@ -5,8 +5,10 @@
 //! the files read, with their size and time of change), then a line per word:
 //! `word<TAB>file:page,page;file:page`, page 0 standing for bookmarks and comments. A file that
 //! changed since is searched in full, so an old index never hides a hit; files that are gone
-//! are left out.
+//! are left out. Round 29: values of the custom properties, XMP fields and structure tags the
+//! index was told to keep stand before the words, a line each: `=file:page<TAB>name<TAB>text`.
 use crate::filejobs28::{open_plain, write_whole};
+use crate::pdf_facts29::{Fact29, Kind29, Wanted29};
 use bo_pdfread::{PdfDocument, RenderOptions, TextLayer};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +65,13 @@ pub(crate) struct Index28 {
     pub no_numbers: bool,
     /// Words left out.
     pub stop: Vec<String>,
+    /// Round 29: other values to keep, and those found.
+    pub wanted: Wanted29,
+    pub facts: Vec<Fact29>,
+    /// Nothing is said about files changed since.
+    pub quiet: bool,
+    /// The options the words were read with.
+    made: String,
     pub files: Vec<Entry28>,
     words: BTreeMap<String, Vec<(u32, u32)>>,
 }
@@ -135,7 +144,9 @@ impl Index28 {
     ) -> bool {
         let list = self.covered();
         let mut old: BTreeMap<PathBuf, (u32, Entry28)> = BTreeMap::new();
-        if !fresh {
+        // Other options: what was left out before has to be read now.
+        let options = self.options29();
+        if !fresh && (self.made == options || self.made.is_empty()) {
             for (k, e) in (0u32..).zip(&self.files) {
                 old.insert(e.path.clone(), (k, e.clone()));
             }
@@ -143,6 +154,7 @@ impl Index28 {
         // Words of the files kept: old place, new place.
         let mut kept: BTreeMap<u32, u32> = BTreeMap::new();
         let mut files = Vec::new();
+        let mut facts = Vec::new();
         let mut new: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
         let total = list.len();
         for (done, path) in list.into_iter().enumerate() {
@@ -159,6 +171,7 @@ impl Index28 {
                 }
                 _ => match open_unsigned(&path) {
                     Ok(mut doc) => {
+                        facts.extend(self.wanted.read(&mut doc, at));
                         for (page, set) in (0u32..).zip(read_words(&mut doc)) {
                             for w in set.into_iter().filter(|w| !self.leaves_out(w)) {
                                 new.entry(w).or_default().push((at, page));
@@ -185,6 +198,14 @@ impl Index28 {
         for v in new.values_mut() {
             v.sort_unstable();
         }
+        let old = std::mem::take(&mut self.facts).into_iter();
+        facts.extend(old.filter_map(|f| {
+            let file = *kept.get(&f.file)?;
+            Some(Fact29 { file, ..f })
+        }));
+        facts.sort_by_key(|f| (f.file, f.page));
+        self.facts = facts;
+        self.made = options;
         self.files = files;
         self.words = new;
         step(total, total);
@@ -195,6 +216,47 @@ impl Index28 {
     pub(crate) fn purge(&mut self) {
         self.files.clear();
         self.words.clear();
+        self.facts.clear();
+        self.made.clear();
+    }
+
+    /// The options that decide what is read.
+    fn options29(&self) -> String {
+        let mut stop = self.stop.clone();
+        stop.sort_unstable();
+        format!(
+            "{}|{}|{}",
+            u8::from(self.no_numbers),
+            stop.join(" "),
+            self.wanted.mark()
+        )
+    }
+
+    /// How many of the files changed since they were read, or are gone.
+    pub(crate) fn changed29(&self) -> usize {
+        let now = |e: &&Entry28| Entry28::of(&e.path).is_none_or(|n| !e.same(&n));
+        self.files.iter().filter(now).count()
+    }
+
+    /// The answers when `query` asks for a kept value: file, and its values with their pages.
+    pub(crate) fn ask_facts29(&self, query: &str) -> Option<Vec<(PathBuf, Vec<Fact29>)>> {
+        let q = self.wanted.query(query)?;
+        let mut out: Vec<(PathBuf, Vec<Fact29>)> = Vec::new();
+        let mut last = None;
+        for f in self.facts.iter().filter(|f| q.hits(f)) {
+            let Some(e) = self.files.get(f.file as usize) else {
+                continue;
+            };
+            if last != Some(f.file) {
+                last = Some(f.file);
+                out.push((e.path.clone(), Vec::new()));
+            }
+            if let Some(o) = out.last_mut() {
+                o.1.push(f.clone());
+            }
+        }
+        out.retain(|o| o.0.is_file());
+        Some(out)
     }
 
     pub(crate) fn word_count(&self) -> usize {
@@ -258,13 +320,22 @@ impl Index28 {
             .iter()
             .map(|e| json!([e.path.to_string_lossy(), e.size, e.time, e.error]))
             .collect();
+        let props = self.wanted.props.iter();
+        let props: Vec<Value> = props.map(|(n, k)| json!([n, k.place()])).collect();
         let head = json!({
             "title": self.title, "note": self.note,
             "folders": paths(&self.folders), "without": paths(&self.without),
             "noNumbers": self.no_numbers, "stop": self.stop, "files": files,
+            "props": props, "xmp": self.wanted.xmp, "tags": self.wanted.tags,
+            "quiet": self.quiet, "made": self.made,
         })
         .to_string();
         let mut s = format!("{MARK}{}\n", &head[1..]);
+        for f in &self.facts {
+            // Tabs and line ends are not in the text; the name is the user's.
+            let name = f.name.replace(['\t', '\n', '\r'], " ");
+            s.push_str(&format!("={}:{}\t{name}\t{}\n", f.file, f.page, f.text));
+        }
         for (w, places) in &self.words {
             s.push_str(w);
             let mut last = None;
@@ -309,8 +380,20 @@ impl Index28 {
             })
             .collect::<Option<_>>()?;
         let mut words = BTreeMap::new();
+        let mut facts = Vec::new();
         for l in lines {
             let (w, rest) = l.split_once('\t')?;
+            if let Some(at) = w.strip_prefix('=') {
+                let (file, page) = at.split_once(':')?;
+                let (name, text) = rest.split_once('\t')?;
+                facts.push(Fact29 {
+                    file: file.parse().ok().filter(|f| (*f as usize) < files.len())?,
+                    page: page.parse().ok()?,
+                    name: name.to_owned(),
+                    text: text.to_owned(),
+                });
+                continue;
+            }
             let mut places = Vec::new();
             for part in rest.split(';') {
                 let (f, pages) = part.split_once(':')?;
@@ -328,6 +411,22 @@ impl Index28 {
             without: list("without").into_iter().map(Into::into).collect(),
             no_numbers: v["noNumbers"].as_bool().unwrap_or(false),
             stop: list("stop"),
+            wanted: Wanted29 {
+                props: v["props"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| {
+                        let kind = usize::try_from(p[1].as_u64()?).ok()?;
+                        Some((p[0].as_str()?.to_owned(), Kind29::at(kind)))
+                    })
+                    .collect(),
+                xmp: list("xmp"),
+                tags: list("tags"),
+            },
+            facts,
+            quiet: v["quiet"].as_bool().unwrap_or(false),
+            made: text("made"),
             files,
             words,
         })
@@ -389,12 +488,50 @@ mod tests {
         assert_ne!(i.files[2].error, "");
         let r = Index28::from_text(&i.to_text()).expect("reads");
         assert_eq!(r, i);
+        assert_eq!(i.changed29(), 0);
         // "World" is on every page; a file that could not be read is always looked at.
         let p = r.places("orl");
         assert_eq!(p[0], (dir.join("a.pdf"), Some(vec![0, 1])));
         assert_eq!(p.len(), 3);
         assert_eq!(r.places("nowhere").len(), 1);
         assert!(Index28::from_text("{}\nx").is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Round 29: custom properties are kept when asked for, and answer questions.
+    #[test]
+    fn a_question_about_a_property_is_answered_from_the_index() {
+        let dir = folder("c");
+        let mut d = PdfDocument::open(pdf(2), bo_pdfread::standard_fonts()).expect("pdf");
+        d.set_info("Client", "Bluestar\tHà Nội").expect("property");
+        d.set_info("Pages", "12").expect("property");
+        std::fs::write(dir.join("a.pdf"), d.save().expect("bytes")).expect("file");
+        let mut i = Index28 {
+            folders: vec![dir.clone()],
+            ..Index28::default()
+        };
+        i.build(false, |_, _| true);
+        assert_eq!(
+            i.ask_facts29("Client=blue"),
+            None,
+            "not kept: a plain search"
+        );
+        i.wanted.props = vec![
+            ("Client".into(), Kind29::Text),
+            ("pages".into(), Kind29::Number),
+        ];
+        // The files did not change, the options did: they are read again.
+        i.build(false, |_, _| true);
+        i.build(false, |_, _| true);
+        let i = Index28::from_text(&i.to_text()).expect("reads");
+        let a = i.ask_facts29("client = blue").expect("a question");
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].0, dir.join("a.pdf"));
+        assert_eq!(a[0].1[0].text, "Bluestar Hà Nội");
+        assert_eq!(i.ask_facts29("Pages > 11").map(|a| a.len()), Some(1));
+        assert_eq!(i.ask_facts29("Pages > 12").map(|a| a.len()), Some(0));
+        std::fs::write(dir.join("a.pdf"), pdf(9)).expect("changed");
+        assert_eq!(i.changed29(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

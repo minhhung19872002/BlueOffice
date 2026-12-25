@@ -1284,3 +1284,12 @@ thời gian, chưa theo dõi trực tiếp) nên để nguyên.
 - Nút thư trên Quick Access trước đây không có tên cho trình đọc màn hình và chú thích; nay mọi nút lấy tên của lệnh.
 
 Còn khác: nhóm File trong More Commands chưa có Batch Print, Share, Revert, Skins; bảng màu của Skins không có ô chọn màu tự do.
+
+## Vòng 29 (2026-12-25): viền trang, More Commands, Skins
+
+- Nét viền phải bị mất trong một ảnh chụp là lỗi thật: ảnh trang được làm tròn rộng hơn trang 1 px nên che nét viền phải và dưới ở một số mức
+  thu phóng. Nay ảnh dừng ở trong viền, cả khi chia khung nhìn.
+- More Commands: nhóm File có thêm Batch Print, Share, Revert, Skins. Customize Ribbon có hàng tiêu đề nhóm thẻ, ô đánh dấu màu nhấn và danh
+  sách All / Main / Contextual Tabs.
+- Skins: ô cuối là bánh màu, mở hộp chọn màu tự do; màu được nhớ giữa các lần mở.
+- Advanced Search tìm được thuộc tính riêng, trường XMP và thẻ cấu trúc trong chỉ mục tạo bằng BlueEditor, và báo khi tệp đã đổi sau khi tạo chỉ mục.

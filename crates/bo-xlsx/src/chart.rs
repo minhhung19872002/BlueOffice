@@ -458,6 +458,7 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     }
     // Shape and text properties of the chart's elements (CORE-CHART-007).
     out.format = crate::chart_format::read_format(&dom, chart);
+    normalise_lines(&mut out);
     normalise_series(&mut out);
     // §21.2.2.93 legend
     if let Some(l) = chart.child("legend") {
@@ -520,8 +521,18 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
         .and_then(|n| n.attr("formatCode"))
         .map(str::to_owned);
     let pick = |name: &str, auto: &str| ax.val_of(name).filter(|v| v != auto);
-    o.major_tick = pick("majorTickMark", "out");
-    o.minor_tick = pick("minorTickMark", "none");
+    // §21.2.2.100 majorTickMark, §21.2.2.108 minorTickMark: `cross` without the element, as
+    // ST_TickMark's default and as the reference draws it.
+    let tick = |name: &str, auto: &str| {
+        let v = ax.val_of(name).unwrap_or_else(|| "cross".into());
+        (v != auto).then_some(v)
+    };
+    o.major_tick = tick("majorTickMark", "out");
+    o.minor_tick = tick("minorTickMark", "none");
+    // The axis' own line (spPr/a:ln, §20.1.2.2.24); see [`normalise_lines`].
+    let hidden = ax.child("spPr").is_some_and(crate::chart_format::no_line);
+    o.line = Some(!hidden);
+    o.cross_mid = ax.val_of("crossBetween").as_deref() == Some("midCat");
     o.label_pos = pick("tickLblPos", "nextTo");
     // §21.2.2.33 crosses / crossesAt.
     o.crosses = pick("crosses", "autoZero");
@@ -535,6 +546,17 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
     }
     o.base_unit = pick("baseTimeUnit", "days");
     o
+}
+
+/// Keeps `AxisOptions::line` only where it differs from what the format implies.
+fn normalise_lines(c: &mut Chart) {
+    let scatter = |p: &ChartPlot| matches!(p.kind, ChartKind::Scatter | ChartKind::Bubble);
+    let implied = c.format.axis_line.is_none() || c.plots.iter().all(scatter);
+    let a = &mut c.axes;
+    a.cat.line = a.cat.line.filter(|l| !*l);
+    for o in [&mut a.val, &mut a.val2] {
+        o.line = o.line.filter(|l| *l != implied);
+    }
 }
 
 /// Series options the writer derives from the chart format (line width, markers) are kept on a

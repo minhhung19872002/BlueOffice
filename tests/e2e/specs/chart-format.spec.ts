@@ -208,7 +208,8 @@ test('BlueSlide: a trend line from the Add chart element menu, its equation from
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
   await page.getByTestId('chart-ok').click();
-  await expect(page.getByTestId('chart-dialog')).toBeHidden();
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toBeHidden();
   await expect(page.getByTestId('selection-box').first()).toBeVisible();
 
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
@@ -244,7 +245,8 @@ test('BlueDoc: data labels from the Add chart element menu, a fixed axis maximum
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.chart').click();
   await page.getByTestId('chart-dialog').getByTestId('chart-ok').click();
-  await expect(page.getByTestId('chart-dialog')).toHaveCount(0);
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
   await expect(page.locator('.bo-page[data-page="1"]')).toHaveAttribute('data-rendered', 'true');
 
   const chartTab = page.getByRole('tab', { name: 'Biểu đồ', exact: true });

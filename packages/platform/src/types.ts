@@ -1662,6 +1662,17 @@ export type DocChartCommand =
       height?: number;
     } & import('./chartDesign').ChartDesignSpec)
   | { cmd: 'chartInfo' }
+  /** Picture of the chart `insertChart` would insert (answer in `chartPreview`). */
+  | {
+      cmd: 'chartPreview';
+      kind: SlideChartKind;
+      title?: string;
+      data?: SlideChartData;
+      template?: import('./chartDesign').ChartTemplate;
+      texts?: import('./chartDesign').ChartLayoutTexts;
+      width: number;
+      height: number;
+    }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; width?: number; height?: number };
 
@@ -1730,6 +1741,8 @@ export interface EditResult {
   chart?: DocChartInfo | null;
   /** Chart Design gallery (`chartGallery`). */
   chartGallery?: import('./chartDesign').ChartGallery;
+  /** SVG picture (`chartPreview`). */
+  chartPreview?: string;
   info: DocInfo;
   selection: Selection;
   /** Every selected range in document order, when there are several. */
@@ -2700,6 +2713,17 @@ export type SlideCommand =
       template?: import('./chartDesign').ChartTemplate;
       texts?: import('./chartDesign').ChartLayoutTexts;
     }
+  /** Picture of the chart `insertChart` would insert (answer in `chartPreview`). */
+  | {
+      cmd: 'chartPreview';
+      kind: SlideChartKind;
+      title?: string;
+      data?: SlideChartData;
+      template?: import('./chartDesign').ChartTemplate;
+      texts?: import('./chartDesign').ChartLayoutTexts;
+      width: number;
+      height: number;
+    }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
@@ -3458,6 +3482,8 @@ export interface SlideEditResult {
   chart?: SlideChartInfo;
   /** Answer of `chartGallery`. */
   chartGallery?: import('./chartDesign').ChartGallery;
+  /** SVG picture (`chartPreview`). */
+  chartPreview?: string;
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;

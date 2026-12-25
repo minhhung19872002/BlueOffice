@@ -96,6 +96,8 @@ pub(crate) struct Prefs {
     /// Round 28. The skin of the light mode, and whether Windows' setting chooses the mode.
     pub skin_light: usize,
     pub skin_system: bool,
+    /// Round 29: the user's own colour of the light mode.
+    pub skin_own: [u8; 3],
     /// Round 19. More room between controls, for fingers.
     pub touch: bool,
     /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
@@ -256,6 +258,7 @@ impl Default for Prefs {
             custom: String::new(),
             skin_light: 0,
             skin_system: false,
+            skin_own: [74, 128, 196],
             touch: false,
             ask_rearrange: true,
             stamps24: Vec::new(),
@@ -293,12 +296,13 @@ impl Prefs {
             u8::from(self.touch),
             u8::from(self.ask_rearrange)
         ) + &format!(
-            "quickList={}\nquickBelow={}\ncustom28={}\nskinLight={}\nskinSystem={}\n",
+            "quickList={}\nquickBelow={}\ncustom28={}\nskinLight={}\nskinSystem={}\nskinOwn={}\n",
             self.quick_list,
             u8::from(self.quick_below),
             self.custom,
             self.skin_light,
-            u8::from(self.skin_system)
+            u8::from(self.skin_system),
+            self.skin_own.map(|c| format!("{c:02X}")).concat()
         ) + &self.access.to_text()
             + &self.places_text()
             + &self.stamps_text24()
@@ -348,6 +352,12 @@ impl Prefs {
                 }
                 "skinLight" => p.skin_light = v.parse().unwrap_or(0),
                 "skinSystem" => p.skin_system = v == "1",
+                "skinOwn" => {
+                    let part = |k: usize| u8::from_str_radix(v.get(k..k + 2)?, 16).ok();
+                    if let (Some(r), Some(g), Some(b)) = (part(0), part(2), part(4)) {
+                        p.skin_own = [r, g, b];
+                    }
+                }
                 "formsHighlight" => p.forms_highlight = v != "0",
                 "fsEscape" => p.fs_escape = v != "0",
                 "fsClick" => p.fs_click = v != "0",
@@ -723,6 +733,24 @@ impl ReaderWindow {
                     _ => {}
                 }
             }
+            return true;
+        }
+        // Round 29: pages of the File menu as commands. BlueEditor has its own.
+        let page = matches!(cmd, "bs.share" | "bs.skins");
+        if self.profile.is_some() && (page || matches!(cmd, "bs.batch" | "bs.revert"))
+            || matches!(
+                cmd,
+                "bs.create" | "bs.optimizer" | "bs.actionWizard" | "bs.export" | "bs.index"
+            )
+        {
+            self.requests.push(ReaderRequest::Command(cmd.to_owned()));
+            return true;
+        }
+        if page {
+            self.open_reader_backstage();
+        }
+        if page || cmd == "bs.revert" {
+            self.backstage_command(cmd, m);
             return true;
         }
         match cmd {
@@ -1106,6 +1134,7 @@ mod tests {
             custom: "{\"tabs\":[],\"keys\":[]}".into(),
             skin_light: 1,
             skin_system: true,
+            skin_own: [1, 2, 200],
             touch: true,
             ask_rearrange: false,
             access: Access20 {

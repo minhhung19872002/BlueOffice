@@ -16,8 +16,10 @@ use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// Colour of minor gridlines drawn in the default look (lighter than the major ones).
 pub(crate) const GRID_MINOR: Rgba = Rgba(0xEE, 0xF0, 0xF2, 255);
-/// Length of a tick mark on one side of its axis (points).
-const TICK: f64 = 3.0;
+/// Length of a major / minor tick mark on one side of its axis in ems of the axis labels, measured
+/// on exports of the reference presentation app (3.81 / 2.88 pt at 12 pt, 5.71 pt at 18 pt).
+const TICK: f64 = 0.3175;
+const MINOR_TICK: f64 = 0.24;
 
 /// Options of one series beyond its data and colours.
 #[derive(Debug, Clone, Default)]
@@ -274,13 +276,14 @@ pub(crate) fn tick(
     });
 }
 
-/// Length of a major / minor tick mark.
-pub(crate) fn tick_len(minor: bool) -> f64 {
-    if minor {
-        TICK * 0.6
-    } else {
-        TICK
-    }
+/// The major tick marks of an axis (`out` unless told otherwise).
+pub(crate) fn major_tick(o: &bo_model::sheet::AxisOptions) -> Option<&str> {
+    o.major_tick.as_deref().or(Some("out"))
+}
+
+/// Length of a major / minor tick mark beside labels of `font` points.
+pub(crate) fn tick_len(minor: bool, font: f64) -> f64 {
+    font * if minor { MINOR_TICK } else { TICK }
 }
 
 /// A reversed axis (orientation `maxMin`) is drawn by mirroring the plot — shapes,

@@ -820,6 +820,8 @@ pub enum SlideCommand {
         #[serde(default)]
         height: Option<f64>,
     },
+    /// Picture of the chart `insertChart` would insert (in the result's `chartPreview`; read-only).
+    ChartPreview(chart::PreviewSpec),
     /// The cells of the embedded workbook chart `id` (default: the selected one) plots, or would
     /// plot over `range` (in the result's `chartSource`; read-only).
     ChartSource {
@@ -1423,6 +1425,9 @@ pub struct SlideEditResult {
     /// Result of `chartGallery`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart_gallery: Option<serde_json::Value>,
+    /// Result of `chartPreview`: an SVG picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart_preview: Option<String>,
     /// Result of `chartSource`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart_source: Option<serde_json::Value>,
@@ -1677,6 +1682,8 @@ struct Outcome {
     show: Option<usize>,
     /// Data asked for by `chartSource`.
     chart_source: Option<serde_json::Value>,
+    /// Picture asked for by `chartPreview`.
+    chart_preview: Option<String>,
     /// Gallery asked for by `chartGallery`.
     chart_gallery: Option<serde_json::Value>,
     /// Text warp previews asked for by `shapeEffects` / `warpPreviews`.
@@ -5409,6 +5416,12 @@ impl Engine {
                         chart::cmd_insert_chart(tx, sel, spec)
                     });
                 }
+                SlideCommand::ChartPreview(spec) => {
+                    match chart::preview(spec, &chart::theme_accents(pres), chart::first_look) {
+                        Ok(svg) => out.chart_preview = Some(svg),
+                        Err(e) => out.error = Some(e.to_string()),
+                    }
+                }
                 SlideCommand::ChartGallery { id, width, height } => {
                     let id = id.or(match ed.sel.ids.as_slice() {
                         [one] => Some(*one),
@@ -6372,6 +6385,7 @@ impl Engine {
                 _ => None,
             },
             chart_gallery: out.chart_gallery,
+            chart_preview: out.chart_preview,
             chart_source: out.chart_source,
             warp_previews: out.warp_previews,
             smartart: match items.as_slice() {

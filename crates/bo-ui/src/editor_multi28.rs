@@ -6,7 +6,7 @@ use crate::editor_dlg8::FormWhat;
 use crate::editor_form8::{
     button, check, edit, group, label, label_on, radio, rlabel, Ctl, Form, Look28, On, Row28, Val,
 };
-use crate::editor_portfolio::size_label;
+use crate::editor_portfolio::{size_label, PortfolioView};
 use crate::editor_window::EditorWindow;
 use crate::filejobs28::{changed, name_ok, open_plain, write_whole, Job28, Output28};
 use crate::reader_window::ReaderRequest;
@@ -22,15 +22,13 @@ pub(crate) enum Dlg28 {
     Output,
     /// Create Portfolio.
     Portfolio,
-    /// New Index Definition and its Options.
+    /// New Index Definition.
     Index,
-    IndexOptions,
     /// Action Wizard: the steps of an action, a text asked for on the way, the list of
-    /// actions, and the pane that runs one.
+    /// actions.
     Action,
     ActionText(TextFor28),
     Manage,
-    Run,
 }
 
 /// What the text typed into a small dialog becomes.
@@ -307,16 +305,10 @@ impl EditorWindow {
             }
             "folio28" => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let r = std::fs::read(path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|b| {
-                        let one = (name.into_owned(), b, changed(path).1);
-                        self.doc_edit(|d| d.embed_files(&[one]))
-                    });
-                if let Err(e) = r {
-                    self.set_status(&e);
+                match std::fs::read(path) {
+                    Ok(b) => self.folio_put29(&[(name.into_owned(), b, changed(path).1)]),
+                    Err(e) => self.set_status(&format!("{name}: {e}")),
                 }
-                self.after_doc_edit();
             }
             _ => return false,
         }
@@ -330,11 +322,9 @@ impl EditorWindow {
         };
         match *what {
             Dlg28::Index => self.index28_button(id),
-            Dlg28::IndexOptions => self.index_options_button28(id),
             Dlg28::Action => self.action28_button(id),
             Dlg28::ActionText(t) => self.text28_button(id, t),
             Dlg28::Manage => self.manage28_button(id),
-            Dlg28::Run => self.run28_button(id),
             w => self.multi28_button(id, w),
         }
     }
@@ -575,7 +565,7 @@ impl EditorWindow {
                 self.multi28.folio = None;
             }
         }
-        changed | self.index28_tick() | self.act28_tick()
+        changed | self.index28_tick() | self.run29_tick()
     }
 
     /// Show the open portfolio's files as they are now.
@@ -583,14 +573,28 @@ impl EditorWindow {
         let Some(old) = self.five.portfolio.as_ref() else {
             return;
         };
-        let (tab, cover, selected) = (old.tab, old.cover, old.selected);
-        if tab != self.r.active_tab() {
+        if Some(old.tab) != self.r.key_base() {
             return;
         }
+        let old = old.clone();
         self.portfolio_opened();
+        self.folio29.forget();
         if let Some(p) = self.five.portfolio.as_mut() {
-            p.cover = cover;
-            p.selected = selected.filter(|s| *s < p.files.len());
+            let known = |id: &u32| p.folders.iter().any(|f| f.id == *id);
+            let folder = Some(old.folder).filter(known).unwrap_or(0);
+            let chosen = old.chosen.filter(known);
+            let selected = old.selected.filter(|s| *s < p.files.len());
+            *p = PortfolioView {
+                files: std::mem::take(&mut p.files),
+                more: std::mem::take(&mut p.more),
+                folders: std::mem::take(&mut p.folders),
+                folder,
+                chosen,
+                selected,
+                ..old
+            };
+            let picked = p.picked();
+            self.folio29.show(picked);
         }
     }
 
@@ -604,12 +608,6 @@ impl EditorWindow {
             });
             return;
         }
-        let Some(k) = self.five.portfolio.as_ref().and_then(|p| p.selected) else {
-            return;
-        };
-        if let Err(e) = self.doc_edit(|d| d.remove_embedded_file(k)) {
-            self.set_status(&e);
-        }
-        self.after_doc_edit();
+        self.folio_remove29();
     }
 }

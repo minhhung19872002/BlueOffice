@@ -567,7 +567,10 @@ impl EditorWindow {
         self.strip15 |=
             self.format_shown() || self.comment.tool.is_some() || self.r.one_shot19().is_some();
         let open = self.format_shown() && self.format_open8;
-        let w = if open {
+        let w = if let Some(w) = self.run29_width().filter(|_| !self.organize_on()) {
+            // Round 29: a running action has the place.
+            w
+        } else if open {
             self.r.drop_search19();
             PANE_W
         } else if self.strip15 && self.r.strip_room20() && !self.organize_on() {
@@ -657,7 +660,7 @@ impl EditorWindow {
         let r = self.r.right_pane_rect();
         self.pane.hits.clear();
         // Advanced Search has the place while it is open.
-        if r[2] <= 0.0 || self.r.search_pane19() > 0.0 {
+        if r[2] <= 0.0 || self.r.search_pane19() > 0.0 || self.paint_run29(p) {
             return;
         }
         if !(self.format_open8 && self.format_shown()) {

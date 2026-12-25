@@ -76,6 +76,12 @@ impl EditorWindow {
         if !self.bs.open {
             return false;
         }
+        // Round 29: the colour dialog of Skins.
+        if self.r.skins29_input(input) {
+            let kept = self.r.take_requests();
+            self.requests.extend(kept);
+            return true;
+        }
         let top = self.r.tabs_bottom();
         match input {
             Input::Press { x, y, .. } => {
@@ -136,6 +142,7 @@ impl EditorWindow {
                 self.close_backstage();
                 match self.bs.sub {
                     0 => self.open_reduce10(),
+                    2 => self.open_scan29(),
                     _ => self.open_opt10(),
                 }
             }
@@ -158,9 +165,9 @@ impl EditorWindow {
                 self.r.backstage_command8(c);
             }
             c if c.starts_with("bs.skin.") => {
-                if let Some(k) = c.strip_prefix("bs.skin.").and_then(|v| v.parse().ok()) {
-                    self.r.use_product_skin(k);
-                }
+                self.r.backstage_command8(c);
+                let kept = self.r.take_requests();
+                self.requests.extend(kept);
             }
             "bs.batch" => {
                 self.close_backstage();
@@ -524,7 +531,7 @@ impl EditorWindow {
             }
             "bs.skins" => {
                 // BlueReader's Skins page (over the editor's own look).
-                self.r.paint_backstage8(p, mx, top, &mut hits);
+                self.r.paint_skins28(p, mx, top, &mut hits);
             }
             _ => {
                 // Properties of the document (round 12: the reference's five pages).
@@ -532,6 +539,7 @@ impl EditorWindow {
             }
         }
         self.bs.hits = hits;
+        self.r.paint_skins29(p);
     }
 
     /// Revert: drop every change since the document was opened or saved.

@@ -100,6 +100,7 @@ export function NotesLayer({
   view,
   revision,
   scale,
+  headers,
   toScreen,
   threads,
   author,
@@ -112,6 +113,8 @@ export function NotesLayer({
   revision: number;
   /** Pixels of a point. */
   scale: number;
+  /** Size of the row and column headers in pixels: notes go under them. */
+  headers: { w: number; h: number } | null;
   toScreen: (r: Box | null) => Box | null;
   /** Cells with a thread of comments. */
   threads: readonly Cell[];
@@ -291,7 +294,15 @@ export function NotesLayer({
   });
   const frame = editing && (known ? (pulled ?? known.box) : draft);
   return (
-    <div ref={root} className={css.layer}>
+    <div
+      ref={root}
+      className={css.layer}
+      style={{
+        width: view.width * scale,
+        height: view.height * scale,
+        clipPath: `inset(${headers?.h ?? 0}px 0 0 ${headers?.w ?? 0}px)`,
+      }}
+    >
       {list.map((n) => (
         <div
           key={n.cell}

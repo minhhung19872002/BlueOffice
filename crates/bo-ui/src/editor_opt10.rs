@@ -190,6 +190,7 @@ pub(crate) fn settings(f: &Form, unembed: &[String]) -> Optimize10 {
         version: VERSIONS
             .get(f.pick("compat").wrapping_sub(1))
             .map(|v| (*v).to_owned()),
+        pages: Vec::new(),
     }
 }
 
@@ -867,7 +868,10 @@ impl EditorWindow {
                     .replace("{images}", &(rep.images + rep.mono).to_string())
                     .replace("{fonts}", &(rep.subset + rep.unembedded).to_string());
                 self.set_status(&s);
-                self.push(ReaderRequest::SaveBytes { name, bytes });
+                // A step of an action that asks nothing leaves saving to the Save step.
+                if !self.act28.quiet {
+                    self.push(ReaderRequest::SaveBytes { name, bytes });
+                }
             }
             Err(e) => self.set_status(&e),
         }

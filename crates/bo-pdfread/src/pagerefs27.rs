@@ -1474,6 +1474,8 @@ impl PdfDocument {
 mod insertfile28;
 #[path = "portfolio28.rs"]
 mod portfolio28;
+#[path = "portfolio29.rs"]
+pub(crate) mod portfolio29;
 
 #[cfg(test)]
 #[path = "pagerefs27_tests.rs"]

@@ -96,6 +96,15 @@ fn the_text_format_keeps_what_is_typed() {
         (value(&e, 5, 0), input(&e, 5, 0)),
         (text("00123"), "'00123".into())
     );
+    // Convert to Number: the General format, then the number.
+    run(
+        &mut e,
+        &json!({ "cmd": "batch", "cmds": [
+            { "cmd": "format", "sheet": 0, "range": range(0, 0, 0, 0), "patch": { "numFmt": "General" } },
+            { "cmd": "setInputs", "sheet": 0, "cells": [[0, 0, "00123"]] },
+        ] }),
+    );
+    assert_eq!(value(&e, 0, 0), CellValue::Number(123.0));
     e.set_input(0, 5, 0, "").unwrap();
     assert_eq!(value(&e, 5, 0), CellValue::Empty);
 }

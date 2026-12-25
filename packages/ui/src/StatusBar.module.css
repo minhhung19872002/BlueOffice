@@ -72,6 +72,11 @@
   cursor: pointer;
 }
 
+.accessibility {
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .button:hover:not(:disabled) {
   background: var(--bo-hover);
 }

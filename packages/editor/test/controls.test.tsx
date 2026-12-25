@@ -184,7 +184,8 @@ describe('rulers and page setup', () => {
     const run = vi.fn(async () => {});
     wrap(
       <Rulers
-        box={{ x: 100, y: 40, w: 794, h: 1123 }}
+        box={{ x: 100, y: 40, w: 794, h: 1123, k: 1 }}
+        table={null}
         format={format({ indentLeft: 567, firstLine: -283, tabs: [{ pos: 2835, align: 'right' }] })}
         run={run}
         language="vi-VN"

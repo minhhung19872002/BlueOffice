@@ -43,6 +43,7 @@ import type {
   DocInfo,
   StoredDocument,
   TableEdit,
+  TableFrame,
   VbaProjectInfo,
   ViewLayoutMode,
 } from '@blueoffice/platform';
@@ -274,6 +275,7 @@ import { FindRecipientDialog } from './FindRecipientDialog';
 import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { quickTableCommands, quickTableSpec } from './QuickTables';
+import { TableFrames } from './TableFrameLayer';
 import { TableMenu } from './TableMenu';
 import { loadDesignDefaults, saveDesignDefaults, type ThemeParts } from './designDefaults';
 import { loadPageDefaults, savePageDefaults } from './pageDefaults';
@@ -917,6 +919,8 @@ function EditorInner({
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const workspace = useRef<HTMLElement>(null);
   const [pageBox, setPageBox] = useState<PageBox | null>(null);
+  /** The caret's table on its page (rulers, handles). */
+  const [tableAtCaret, setTableAtCaret] = useState<TableFrame | null>(null);
   /** Clipboard contents read for Paste Special. */
   const pasteClip = useRef<{ text: string; html: string; internal: string } | null>(null);
   const [pasteAvail, setPasteAvail] = useState({ html: false, text: false });
@@ -964,8 +968,16 @@ function EditorInner({
       const w = workspace.current?.getBoundingClientRect();
       if (!r || !w) return setPageBox(null);
       setPageBox((old) => {
-        const n = { x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height };
-        return old && old.x === n.x && old.y === n.y && old.w === n.w && old.h === n.h ? old : n;
+        const k = view.current?.pxPerPoint ?? 1;
+        const n = { x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height, k };
+        return old &&
+          old.x === n.x &&
+          old.y === n.y &&
+          old.w === n.w &&
+          old.h === n.h &&
+          old.k === k
+          ? old
+          : n;
       });
     });
   }, [store]);
@@ -5219,6 +5231,36 @@ function EditorInner({
   // The loader only dereferences the controller ref when a menu opens, never during render.
   // eslint-disable-next-line react-hooks/refs
   const chartGallery = docGalleryLoader(runCommand);
+  // The table lines, handles and ruler markers of Print Layout (one view of the document).
+  const framesOn =
+    !!state.doc &&
+    state.viewMode === 'print' &&
+    !splitOn &&
+    !state.drawTool &&
+    !state.security?.readOnly;
+  const edited = state.edit;
+  const caretInTable = !!fs?.table;
+  const caretTable = framesOn && caretInTable ? tableAtCaret : null;
+  useEffect(() => {
+    const page = edited?.caret?.page ?? edited?.rects[0]?.page;
+    if (!framesOn || !caretInTable || page === undefined) return undefined;
+    let live = true;
+    void queryCommand({ cmd: 'tableFrame', page }).then((r) => {
+      const next = r?.tableFrame ?? null;
+      if (live)
+        setTableAtCaret((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+    });
+    return () => {
+      live = false;
+    };
+  }, [edited, framesOn, caretInTable, queryCommand]);
+  const runInTable = (frame: TableFrame, cmds: EditCommand[]) => {
+    const at = { p: frame.para, o: 0 };
+    const own = caretTable?.cells[0] && frame === caretTable;
+    return runSteps(
+      own ? cmds : [{ cmd: 'setSelection', selection: { anchor: at, focus: at } }, ...cmds],
+    ).then(focusDoc);
+  };
   const runFocus = (c: EditCommand) =>
     (controller.current?.run(c) ?? Promise.resolve(null)).then((r) => {
       focusDoc();
@@ -7008,6 +7050,7 @@ function EditorInner({
                 run={runFocus}
                 language={state.language}
                 disabled={noDoc}
+                table={caretTable}
               />
             )}
             <div
@@ -7017,6 +7060,16 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
+            {framesOn && (
+              <TableFrames
+                workspace={workspace}
+                view={view}
+                pageBox={pageBox}
+                caret={caretTable}
+                query={queryCommand}
+                run={runInTable}
+              />
+            )}
             {splitOn && (
               <>
                 <div

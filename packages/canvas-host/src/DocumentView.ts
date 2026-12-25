@@ -817,7 +817,8 @@ export class DocumentView {
     }
   }
 
-  private pointAt(e: MouseEvent): { page: number; x: number; y: number } | null {
+  /** Page and point (points) under the pointer, of the nearest page beside them. */
+  pointAt(e: { clientX: number; clientY: number }): { page: number; x: number; y: number } | null {
     const k = PX_PER_PT * this.zoomValue;
     let best: { page: number; x: number; y: number; d: number } | null = null;
     this.slots.forEach((s, i) => {
@@ -1022,6 +1023,11 @@ export class DocumentView {
     }
     const w = page + (this.slots[0]?.markupWidth ?? 0);
     this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * PX_PER_PT));
+  }
+
+  /** Screen pixels per point. */
+  get pxPerPoint(): number {
+    return PX_PER_PT * this.zoomValue;
   }
 
   /** Screen rectangle of a page (CSS pixels), or null when it does not exist. */

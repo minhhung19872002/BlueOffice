@@ -510,7 +510,41 @@ export interface TableFloat {
   y_align: string | null;
 }
 
+/** One cell of a table on its page (points), between two lines of the grid. */
+export interface TableFrameCell {
+  row: number;
+  /** Grid lines at its left and right edge (0: the table's left edge). */
+  from: number;
+  to: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The part of a table on one page (mirrors `bo_engine::table_frame::TableFrame`). */
+export interface TableFrame {
+  page: number;
+  /** A paragraph of the table. */
+  para: number;
+  /** Row of the caret, or of the point asked for. */
+  row: number;
+  /** Left and right edge of the text of that cell. */
+  text: [number, number];
+  /** Default left and right cell margins. */
+  margins: [number, number];
+  /** The first / the last row is on this page. */
+  starts: boolean;
+  ends: boolean;
+  cells: TableFrameCell[];
+}
+
 export type TableEdit =
+  /** Drag a line between columns by `delta` twips (0: the table's left edge). */
+  | { kind: 'columnLine'; line: number; delta: number }
+  | { kind: 'rowLine'; row: number; height: number }
+  /** Scale the table (twips). */
+  | { kind: 'resize'; width: number | null; height: number | null }
   | {
       kind:
         'deleteRow' | 'deleteColumn' | 'deleteCell' | 'deleteTable' | 'mergeCells' | 'splitCell';
@@ -1263,6 +1297,8 @@ export type EditCommand =
   | { cmd: 'highlightMergeFields'; on: boolean }
   /** Query: the table line near a point (`rects`: a box without width or height). */
   | { cmd: 'tableLineAt'; page: number; x: number; y: number; reach: number }
+  /** Query: the table at or near a point of a page, without a point the caret's. */
+  | { cmd: 'tableFrame'; page: number; x?: number; y?: number }
   /** Query: laid-out height of the caret's table row (`count`, twips). */
   | { cmd: 'tableRowHeight' }
   /** Alignment tab (§17.3.3.23 ptab) at the caret. */
@@ -1748,6 +1784,8 @@ export interface EditResult {
   /** Every selected range in document order, when there are several. */
   textRanges?: Selection[];
   caret: CaretRect | null;
+  /** Answer of `tableFrame`. */
+  tableFrame?: TableFrame;
   rects: SelRect[];
   /** Pages whose display list changed. */
   dirty: number[];

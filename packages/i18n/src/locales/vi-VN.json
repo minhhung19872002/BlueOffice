@@ -4815,6 +4815,12 @@
     "spaceAfter": "Khoảng cách sau đoạn",
     "points": "{{value}} pt"
   },
+  "tableFrame": {
+    "move": "Di chuyển bảng (nhấp để chọn)",
+    "size": "Đổi kích thước bảng",
+    "column": "Di chuyển cột của bảng",
+    "row": "Chỉnh hàng của bảng"
+  },
   "ruler": {
     "horizontal": "Thước ngang",
     "vertical": "Thước dọc",

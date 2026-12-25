@@ -4815,6 +4815,12 @@
     "spaceAfter": "Space after paragraph",
     "points": "{{value}} pt"
   },
+  "tableFrame": {
+    "move": "Move the table (click to select it)",
+    "size": "Resize the table",
+    "column": "Move table column",
+    "row": "Adjust table row"
+  },
   "ruler": {
     "horizontal": "Horizontal ruler",
     "vertical": "Vertical ruler",

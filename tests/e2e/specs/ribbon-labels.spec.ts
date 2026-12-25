@@ -1845,8 +1845,10 @@ test('Dragging the selection moves the text', async ({ page }) => {
   };
   const end = (await caret.boundingBox())!;
   await page.keyboard.press('Home');
+  await expect.poll(async () => (await caret.boundingBox())!.x).toBeLessThan(end.x - 20);
   const start = (await caret.boundingBox())!;
   await page.keyboard.press('Control+Shift+ArrowRight');
+  await expect(page.getByTestId('status-words')).toHaveText(/^1\D+3/);
   const y = start.y + start.height / 2;
   await page.mouse.move(start.x + 6, y);
   await page.mouse.down();

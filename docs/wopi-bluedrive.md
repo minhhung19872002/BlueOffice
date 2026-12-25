@@ -313,6 +313,9 @@ CheckFileInfo:
 | `FileVersionPostMessage` | Nút Lịch sử phiên bản: gửi `UI_FileVersions` |
 | `EditNotificationPostMessage` | `Edit_Notification` một lần, khi người dùng sửa lần đầu |
 
+Trang host gửi `Host_PostmessageReady` khi iframe đã tải; gửi một lần là đủ, kể cả khi tài liệu còn đang mở (BlueOffice nghe từ lúc
+trang bắt đầu chạy). Tin gửi trước khi khung nhận được trang thì mất, nên nhắc lại tới khi có tin đầu tiên của BlueOffice vẫn là cách chắc nhất.
+
 Luôn gửi `App_LoadingStatus` (`Values.DocumentLoadedTime`) khi tài liệu đã hiện.
 
 **Token mới (1.2).** Hai tin riêng của BlueOffice và BlueDrive, không có trong tài liệu của Microsoft:

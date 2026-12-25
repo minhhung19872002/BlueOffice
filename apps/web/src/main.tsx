@@ -15,6 +15,7 @@ import {
   serverBase,
   wantsChrome,
   keepHostToken,
+  hostReadyWatch,
   wopiMessenger,
   type TokenKeeper,
   RenameError,
@@ -346,6 +347,7 @@ async function wopiEmbed(platform: Platform): Promise<void> {
     say(hostedText(language, 'wopiNoSession'));
     return;
   }
+  const hostReady = hostReadyWatch(window);
   let tokens: TokenKeeper | null = null;
   try {
     const h: HostedEditor = await openHosted({
@@ -368,7 +370,9 @@ async function wopiEmbed(platform: Platform): Promise<void> {
     });
     // WOPI PostMessage (CheckFileInfo PostMessageOrigin): loaded, Close, Share, Versions, rename, first edit.
     const pm = session.postMessage ?? null;
-    const host = pm ? wopiMessenger(pm, window.parent, window) : null;
+    const host = pm
+      ? wopiMessenger(pm, window.parent, window, Date.now, hostReady(pm.origin))
+      : null;
     // A document open for longer than the host token lives gets a new one without a reload.
     if (host) {
       tokens = keepHostToken({

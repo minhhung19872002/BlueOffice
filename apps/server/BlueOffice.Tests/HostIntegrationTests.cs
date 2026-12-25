@@ -136,6 +136,7 @@ public sealed class HostIntegrationTests : IAsyncLifetime
         });
 
         // Both edit; updates are relayed.
+        await a.SendAsync([0, 2, 1, 0x7F]); // The file as it is, published by the first editor: not an edit.
         await a.SendAsync([0, 2, 1, 1]);
         await b.WaitBinaryAsync([0, 2, 1, 1]);
         await b.SendAsync([0, 2, 1, 2]);
@@ -195,6 +196,14 @@ public sealed class HostIntegrationTests : IAsyncLifetime
         var s1 = await OpenAsync("u1", id);
         await using var a = await ConnectAsync(s1);
         await a.WaitEventAsync("welcome");
+        // The first update publishes the file as it is: opened and left alone, it gets no new version.
+        await a.SendAsync([0, 2, 1, 8]);
+        await a.SendJsonAsync(new { type = "ping" });
+        await a.WaitEventAsync("pong");
+        _clock.Advance(TimeSpan.FromSeconds(46));
+        await Task.Delay(500);
+        Assert.DoesNotContain(a.Messages, m => m.EventType == "save-request");
+
         await a.SendAsync([0, 2, 1, 9]);
         await a.SendJsonAsync(new { type = "ping" });
         await a.WaitEventAsync("pong");
@@ -292,6 +301,7 @@ public sealed class HostIntegrationTests : IAsyncLifetime
         var s2 = await OpenAsync("u2", id);
         await using var a = await ConnectAsync(s1);
         await a.WaitEventAsync("welcome");
+        await a.SendAsync([0, 2, 1, 0x7F]); // The file as it is, published by the first editor: not an edit.
         await a.SendAsync([0, 2, 1, 3]);
         await a.SendJsonAsync(new { type = "ping" });
         await a.WaitEventAsync("pong");

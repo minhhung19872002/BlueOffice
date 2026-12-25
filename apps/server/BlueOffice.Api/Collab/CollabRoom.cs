@@ -600,13 +600,20 @@ public sealed class CollabRoom
             conn.AwaitingFullState = false;
         }
 
+        // The seeder publishes the file as it is on the host: opening a file is not an edit to save.
+        var unchanged = IsEmptyUpdate(payload)
+            || (syncType == YProtocol.SyncUpdate && conn.Id == _seederId && _log.TrueForAll(IsEmptyUpdate));
         _log.Add(payload);
         UpdateCount++;
-        Dirty = true;
-        Conflict = false;
-        LastChange = Now;
-        _editorsSinceSave.Add(conn.Session.User.Id);
-        _editorNames[conn.Session.User.Id] = conn.Session.User.Name;
+        if (!unchanged)
+        {
+            Dirty = true;
+            Conflict = false;
+            LastChange = Now;
+            _editorsSinceSave.Add(conn.Session.User.Id);
+            _editorNames[conn.Session.User.Id] = conn.Session.User.Name;
+        }
+
         Broadcast(YProtocol.EncodeSync(YProtocol.SyncUpdate, payload), except: conn);
         CollabMetrics.Updates.Add(1);
 
@@ -1124,6 +1131,9 @@ public sealed class CollabRoom
         var mode = s.Permissions.Mode;
         return mode == "edit" && LockConflict ? "view" : mode;
     }
+
+    /// <summary>A Yjs v1 update without structs and deletions.</summary>
+    private static bool IsEmptyUpdate(byte[] update) => update is [0, 0];
 
     private void ReassignSeeder()
     {

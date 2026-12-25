@@ -141,8 +141,10 @@ struct SearchJob {
     match_case: bool,
     whole_word: bool,
     start: usize,
-    /// Pages read so far (in search order).
+    /// Pages passed so far (in search order).
     done: usize,
+    /// Pages an index kept in the document rules out, with the mark they had (round 30).
+    without: Vec<Option<u64>>,
 }
 
 /// The document view.
@@ -156,6 +158,10 @@ pub struct ReaderView {
     layout: Layout,
     /// View rectangle in window pixels.
     frame: [f32; 4],
+    /// The window has a scroll bar for pages wider than the view.
+    bar: bool,
+    /// Pages the last search read (the index of the document rules out the others).
+    last_read30: usize,
     /// Device pixels per logical pixel.
     dpi: f32,
     scroll: (f32, f32),
@@ -244,6 +250,8 @@ impl ReaderView {
                 Layout::Continuous
             },
             frame: [0.0, 0.0, 800.0, 600.0],
+            bar: false,
+            last_read30: 0,
             dpi: 1.0,
             scroll: (0.0, 0.0),
             rects: Vec::new(),
@@ -558,7 +566,9 @@ impl ReaderView {
     fn scroll_range_y(&self) -> (f32, f32) {
         let fh = self.frame[3];
         match self.layout {
-            Layout::Continuous | Layout::ContinuousFacing => (0.0, (self.content.1 - fh).max(0.0)),
+            Layout::Continuous | Layout::ContinuousFacing => {
+                (0.0, (self.content.1 - fh + self.under_bar()).max(0.0))
+            }
             Layout::Single | Layout::Facing => {
                 let cur = self.single_page;
                 let row = self.row_of(cur);
@@ -577,7 +587,7 @@ impl ReaderView {
                 }
                 let m = self.margin();
                 let lo = top - m;
-                let hi = (bottom + m - fh).max(lo);
+                let hi = (bottom + m - fh + self.under_bar()).max(lo);
                 (lo, hi)
             }
         }
@@ -644,6 +654,14 @@ impl ReaderView {
         self.scroll.0 = (cx * self.content.0 - self.frame[2] / 2.0).max(0.0);
         self.clamp_scroll();
         self.cache_reset_lines();
+    }
+
+    /// Set the zoom keeping the top left corner of the view (the zoom buttons and slider).
+    pub(crate) fn set_zoom_corner(&mut self, z: f32) {
+        let left = self.scroll.0 / self.content.0.max(1.0);
+        self.set_zoom(z);
+        self.scroll.0 = left * self.content.0;
+        self.clamp_scroll();
     }
 
     /// Next zoom step in or out.
@@ -765,6 +783,25 @@ impl ReaderView {
     /// Scroll position and content size (device pixels).
     pub fn scroll_state(&self) -> ((f32, f32), (f32, f32)) {
         (self.scroll, self.content)
+    }
+
+    /// Height of the scroll bar over the foot of the view: only while the pages are wider
+    /// than it, and where the window has one ([`Self::set_bar`]).
+    pub(crate) fn under_bar(&self) -> f32 {
+        if self.bar && self.content.0 > self.frame[2] + 0.5 {
+            (13.6 * self.dpi).round()
+        } else {
+            0.0
+        }
+    }
+
+    pub(crate) fn set_bar(&mut self, on: bool) {
+        self.bar = on;
+    }
+
+    pub(crate) fn set_scroll_x(&mut self, x: f32) {
+        self.scroll.0 = x;
+        self.clamp_scroll();
     }
 
     /// Set the vertical scroll position (scroll bar drags).
@@ -1490,13 +1527,36 @@ impl ReaderView {
             whole_word,
             start: self.current_page(),
             done: 0,
+            without: self.ruled_out30(query),
         });
+        self.last_read30 = 0;
         let t0 = std::time::Instant::now();
         while self.current_hit.is_none() && t0.elapsed() < FIRST_BUDGET {
             if !self.search_step(std::time::Duration::ZERO) {
                 break;
             }
         }
+    }
+
+    /// Pages the document's own index keeps out of a search for `query`.
+    fn ruled_out30(&self, query: &str) -> Vec<Option<u64>> {
+        self.doc.embedded_index().map_or_else(Vec::new, |x| {
+            let may = x.pages_with(query);
+            (0..may.len())
+                .map(|i| x.mark(i).filter(|_| !may[i]))
+                .collect()
+        })
+    }
+
+    /// The words of page `i` for an index.
+    pub(crate) fn page_words30(&mut self, i: usize) -> std::collections::BTreeSet<String> {
+        self.page_text(i).map(|t| t.words()).unwrap_or_default()
+    }
+
+    /// Pages the last search read.
+    #[cfg(test)]
+    pub(crate) fn pages_read30(&self) -> usize {
+        self.last_read30
     }
 
     /// Whether a search is still reading pages.
@@ -1524,7 +1584,11 @@ impl ReaderView {
             }
             let page = (job.start + job.done) % n;
             let (query, case, whole) = (job.query.clone(), job.match_case, job.whole_word);
+            // Not there by the index, and the page is still the one it was made from.
+            let skip = job.without.get(page).copied().flatten();
+            let skip = skip.is_some_and(|m| m == self.doc.page_mark(page));
             let found: Vec<(usize, usize)> = match self.cache.get(&page) {
+                _ if skip => Vec::new(),
                 Some(r) => r.text.find(&query, case, whole),
                 None => self
                     .page_text(page)
@@ -1532,6 +1596,7 @@ impl ReaderView {
             };
             if let Some(j) = self.search.as_mut() {
                 j.done += 1;
+                self.last_read30 += usize::from(!skip);
             }
             if !found.is_empty() {
                 // Hits stay in page order; pages before the start come last in search order
@@ -1609,7 +1674,7 @@ impl ReaderView {
             .cache
             .get(&h.page)
             .and_then(|r| r.text.rects(h.a, h.b).first().copied());
-        // Bring the hit into view, about a third from the top.
+        // Bring the hit into view, in the middle (the reference).
         let visible = self.page_rect(h.page).is_some_and(|pr| {
             rect.is_some_and(|r| {
                 let s = self.px_per_pt();
@@ -1618,7 +1683,7 @@ impl ReaderView {
             })
         });
         if !visible {
-            let top = rect.map(|r| (r[1] - self.frame[3] / self.px_per_pt() / 3.0).max(0.0));
+            let top = rect.map(|r| (r[1] - self.frame[3] / self.px_per_pt() / 2.0).max(0.0));
             self.go_to(h.page, top);
         }
     }
@@ -1909,7 +1974,7 @@ pub const HIT: Rgba = Rgba(255, 214, 0, 110);
 /// The current search hit.
 pub const HIT_CURRENT: Rgba = Rgba(255, 140, 0, 130);
 /// Selected text.
-pub const SELECTION: Rgba = Rgba(0, 120, 215, 80);
+pub const SELECTION: Rgba = Rgba(0, 97, 158, 79);
 
 /// `BLUEOFFICE_DRAW_LOG=<file>`: append page render / draw failures (diagnostics).
 fn draw_log(line: &str) {

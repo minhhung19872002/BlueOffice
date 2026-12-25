@@ -81,8 +81,10 @@ fn double_click_opens_a_note_drawn_on_the_page_typed_moved_and_closed() {
         .doc()
         .popup_note(&a)
         .expect("pop-up");
-    assert!(n.open);
-    assert_eq!(n.rect, [320.0, 150.0, 500.0, 270.0]);
+    // Shown while it is typed in; the document keeps it closed. A note's stands at the page's
+    // right edge (round 30).
+    assert!(!n.open && w.ten.notes[0].open);
+    assert_eq!(n.rect, [432.0, 150.0, 612.0, 270.0]);
     // Drawn at 96 dpi whatever the zoom: 180 × 120 pt → 300 × 200 px at 125 %.
     let b = w.note_box(&n).expect("shown");
     assert_eq!((b[2], b[3]), (300.0, 200.0));
@@ -96,7 +98,9 @@ fn double_click_opens_a_note_drawn_on_the_page_typed_moved_and_closed() {
     w.handle(Input::Key(Key::Escape, Mods::default()), &Fixed);
     let a = w.view().expect("view").doc().annotations().remove(0);
     assert_eq!(a.contents, "Hello there");
-    // The header drags the note; the page keeps its new place.
+    // Shown again, the header drags the note; the page keeps its new place.
+    assert!(!w.ten.notes[0].open);
+    click(&mut w, p, 2);
     let (hx, hy) = (b[0] + 40.0, b[1] + 10.0);
     assert_eq!(w.popup_hit(hx, hy).map(|h| h.1), Some(Part::Header));
     w.handle(

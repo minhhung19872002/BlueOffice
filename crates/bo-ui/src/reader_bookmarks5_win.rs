@@ -15,6 +15,7 @@ use std::collections::HashSet;
 
 /// Behind the title of the selected bookmark.
 const CHOSEN: Rgba = Rgba(0, 120, 215, 255);
+const CHOSEN_GREY: Rgba = Rgba(217, 217, 217, 255);
 /// Grey of the dotted tree connectors.
 const DOTS: Rgba = Rgba(160, 160, 160, 255);
 
@@ -204,16 +205,24 @@ impl ReaderWindow {
         self.px(93.6)
     }
 
-    /// The bookmark rows.
+    /// The bookmark of page `cur`: the one that led there, or [`current_path`]'s.
+    fn current_mark30(&self, items: &[OutlineItem], cur: usize) -> Option<Vec<usize>> {
+        let followed = self.r15.followed30.as_ref().filter(|f| f.1 == cur);
+        followed
+            .map(|f| f.0.clone())
+            .or_else(|| current_path(items, cur))
+    }
+
+    /// The bookmark rows; where they end.
     pub(crate) fn paint_bookmarks(
         &mut self,
         p: &mut dyn Painter,
         r: [f32; 4],
         list_top: f32,
         y0: f32,
-    ) {
+    ) -> f32 {
         let Some(t) = self.tabs.get(self.active) else {
-            return;
+            return y0;
         };
         let outline = t.outline.clone();
         let expanded = t.expanded.clone();
@@ -228,7 +237,7 @@ impl ReaderWindow {
         let body = self.style(15.5 + self.tabs5.bm_font, false);
         let row_h = self.px(19.2 + self.tabs5.bm_font);
         let line_h = (body.size * 1.33).round();
-        let current = current_path(&outline, cur);
+        let current = self.current_mark30(&outline, cur);
         let mut y = y0 - self.px(4.0) + self.px(3.6);
         if rows.is_empty() {
             let key = if q.is_empty() {
@@ -306,14 +315,16 @@ impl ReaderWindow {
                 );
                 let ty = y + ((one_h - body.size * 1.33) / 2.0).round();
                 let chosen = self.selected_outline.as_ref() == Some(&path);
+                let grey = self.r15.mark_grey30;
+                let face = if grey { CHOSEN_GREY } else { CHOSEN };
                 for (k, line) in lines.iter().enumerate() {
                     let y = ty + k as f32 * line_h;
                     if chosen {
                         // The title alone is marked, in the system's selection colour.
                         let w = self.title_w27(line, st);
-                        p.fill_rect(tx - 2.0, y - 1.0, w + 4.0, line_h + 2.0, CHOSEN);
+                        p.fill_rect(tx - 2.0, y - 1.0, w + 4.0, line_h + 2.0, face);
                     }
-                    Self::paint_title27(p, line, (tx, y), body, look, chosen);
+                    Self::paint_title27(p, line, (tx, y), body, look, chosen && !grey);
                 }
             }
             let toggle = (has_kids && q.is_empty()).then_some((x, x + b));
@@ -324,7 +335,9 @@ impl ReaderWindow {
             ));
             y += row_h;
         }
+        y += depths.len().saturating_sub(out.len()) as f32 * row_h;
         self.panel_rows = out;
+        y
     }
 
     /// Bookmark panel commands; `true` when `cmd` was one.
@@ -357,8 +370,12 @@ impl ReaderWindow {
                 }
             }
             "bm.current" => {
+                let current = self
+                    .tabs
+                    .get(self.active)
+                    .and_then(|t| self.current_mark30(&t.outline, t.view.current_page()));
                 if let Some(t) = self.tabs.get_mut(self.active) {
-                    if let Some(path) = current_path(&t.outline, t.view.current_page()) {
+                    if let Some(path) = current {
                         for n in 1..path.len() {
                             t.expanded.insert(path[..n].to_vec());
                         }

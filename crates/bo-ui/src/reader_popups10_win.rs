@@ -20,6 +20,7 @@ pub(crate) use handles::resized_box;
 // Typing in a note (round 28).
 #[path = "reader_note28_win.rs"]
 mod note28;
+pub(crate) use note28::{word_at, word_left, word_right};
 
 /// Header rows (date, author) and where the text area starts.
 const ROW_H: f32 = 20.0;
@@ -108,6 +109,9 @@ pub(crate) struct Ten {
     /// The note being typed in was placed just now, after this many edits (round 27): its
     /// first text belongs to the same undo step.
     placed: Option<u32>,
+    /// A closed note shown while it is typed in (round 30): a click elsewhere hides it again,
+    /// and the document keeps it closed.
+    shown30: Option<(u32, u16)>,
     /// Its caret and selection.
     caret: note28::NoteCaret,
     /// Floating toolbar: the pointer where the selection ended, the item under the pointer.
@@ -251,6 +255,11 @@ impl ReaderWindow {
                 doc.popup_notes()
             };
             self.ten.read_for = Some(key);
+        }
+        if let Some(id) = self.ten.shown30 {
+            for n in self.ten.notes.iter_mut().filter(|n| n.id == id) {
+                n.open = true;
+            }
         }
     }
 
@@ -435,7 +444,9 @@ impl ReaderWindow {
             Input::Press { x, y, .. } | Input::Move { x, y } => self.popup_hit(x, y).is_some(),
             _ => false,
         };
-        if !over_note && reader {
+        // A double click opens the comment's note instead of dragging it.
+        let opens = matches!(input, Input::Press { count, .. } if *count >= 2);
+        if !over_note && reader && !opens {
             if let Some(r) = self.route_handles10(input) {
                 return Some(r);
             }
@@ -542,6 +553,11 @@ impl ReaderWindow {
         match part {
             Part::Close => {
                 self.ten.editing = None;
+                if self.ten.shown30.take() == Some(n.id) {
+                    self.ten.read_for = None;
+                    self.refresh10();
+                    return;
+                }
                 let r = self
                     .tabs
                     .get_mut(self.active)
@@ -594,7 +610,8 @@ impl ReaderWindow {
         let s = t.view.px_per_pt().max(0.01);
         let (x0, y0) = ((b[0] - pr[0]) / s, (b[1] - pr[1]) / s);
         let rect = [x0, y0, x0 + b[2] / k, y0 + b[3] / k];
-        if let Err(e) = t.view.doc_mut().set_popup_note(n, rect, true) {
+        let open = self.ten.shown30 != Some(n.id);
+        if let Err(e) = t.view.doc_mut().set_popup_note(n, rect, open) {
             self.status = e;
         }
         self.refresh10();
@@ -633,14 +650,15 @@ impl ReaderWindow {
         };
         let d = t.view.doc_mut();
         let r = match d.popup_note(a) {
-            Some(n) if n.open => Ok(n),
+            Some(n) if n.open || edit => Ok(n),
             Some(n) => d.set_popup_note(&n, n.rect, true).map(|()| n),
-            None => d.add_popup_note(a, true),
+            None => d.add_popup_note(a, !edit),
         };
         match r {
             Ok(n) => {
                 self.extra.selected = Some(a.clone());
                 if edit {
+                    self.ten.shown30 = (!n.open).then_some(n.id);
                     self.begin_note28(n, a.contents.clone());
                 }
             }
@@ -689,6 +707,10 @@ impl ReaderWindow {
                     Err(e) => self.status = e,
                 }
             }
+            self.refresh10();
+        }
+        if self.ten.shown30.take().is_some() {
+            self.ten.read_for = None;
             self.refresh10();
         }
         true
@@ -1128,6 +1150,14 @@ impl ReaderWindow {
     pub(crate) fn file_picked10(&mut self, purpose: &str, bytes: &[u8]) -> bool {
         if purpose != "paste10txt" && purpose != "paste10img" {
             return false;
+        }
+        let text = purpose == "paste10txt";
+        if self.paste30(&if text {
+            String::from_utf8_lossy(bytes)
+        } else {
+            "".into()
+        }) {
+            return true;
         }
         if std::mem::take(&mut self.ten.caret.pasting) {
             if purpose == "paste10txt" {

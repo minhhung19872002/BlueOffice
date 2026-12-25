@@ -174,10 +174,12 @@ impl EditorWindow {
                 self.open_batch_print();
             }
             "bs.back" => self.close_backstage(),
-            c if c.contains("28.") => {
+            c if c.contains("28.") || c == "index30.open" => {
                 self.close_backstage();
                 if c == "index28.open" {
                     self.open_index28();
+                } else if c == "index30.open" {
+                    self.open_embed30();
                 } else if !self.multi28_command(c) {
                     self.act28_command(c);
                 }

@@ -4,6 +4,7 @@
 //! The cover sheet is the document's own page. The commands are in `editor_folio29`.
 use crate::editor_folio29::{Folio29, Pane29, Preview29};
 use crate::editor_form8::text_w;
+use crate::editor_rail30::Look30;
 use crate::editor_window::{inside, EditorWindow};
 use crate::reader_icons::{self, Ink};
 use crate::reader_window::{paint_view29, ReaderRequest};
@@ -31,6 +32,10 @@ pub(crate) enum Hit29 {
     Column(usize),
     /// The bar between the list and the preview.
     Bar,
+    /// A panel of the preview's column, a line of the open one, the edge beside it.
+    Rail(usize),
+    RailRow(usize),
+    RailEdge,
 }
 
 /// The views of the portfolio in the document whose pictures start at key `tab`.
@@ -222,6 +227,16 @@ impl PortfolioView {
         self.selected = None;
         self.chosen = None;
         self.scroll = 0.0;
+        self.first30();
+    }
+
+    /// Choose the first line, as the reference does.
+    pub(crate) fn first30(&mut self) {
+        match self.entries().first() {
+            Some(Entry29::File(i)) => self.selected = Some(*i),
+            Some(Entry29::Folder(id)) => self.chosen = Some(*id),
+            None => {}
+        }
     }
 
     /// Bring line `k` into the list's frame.
@@ -260,6 +275,7 @@ impl EditorWindow {
         self.five.portfolio = view.map(|mut v| {
             v.tiles = v.first == Some(bo_pdfread::FolioView::Layout);
             v.cover = v.first == Some(bo_pdfread::FolioView::Cover);
+            v.first30();
             v
         });
     }
@@ -292,8 +308,9 @@ impl EditorWindow {
             Entry29::Folder(id) => {
                 if let Some(p) = self.five.portfolio.as_mut() {
                     p.enter(id);
+                    let e = p.picked();
+                    self.folio29.show(e);
                 }
-                self.folio29.show(None);
             }
             Entry29::File(i) => self.portfolio_take(i, true),
         }
@@ -335,7 +352,14 @@ impl EditorWindow {
         match hit {
             Hit29::Path(id) => {
                 p.enter(id);
-                self.folio29.show(None);
+                let e = p.picked();
+                self.folio29.show(e);
+            }
+            Hit29::Rail(k) => self.folio29.rail.toggle(k),
+            Hit29::RailRow(n) => self.folio29.rail_row(n),
+            Hit29::RailEdge => {
+                let k = self.folio29.rail.open.unwrap_or(0);
+                self.folio29.rail.toggle(k);
             }
             Hit29::Column(k) => {
                 p.sort = match p.sort {
@@ -455,7 +479,9 @@ impl EditorWindow {
             Input::Wheel(dy) if inside(area, self.pointer().0, self.pointer().1) => {
                 let (x, y) = self.pointer();
                 if let Some(p) = self.five.portfolio.as_mut() {
-                    if inside(p.preview, x, y) {
+                    if inside(self.folio29.rail.panel, x, y) {
+                        self.folio29.rail.wheel(dy);
+                    } else if inside(p.preview, x, y) {
                         self.folio29.scroll(dy);
                     } else {
                         p.scroll = (p.scroll + dy * 0.8).clamp(0.0, p.reach);
@@ -524,7 +550,7 @@ impl EditorWindow {
         }
         v.preview = preview;
         if pane != Pane29::Off {
-            self.paint_preview29(p, &mut state, preview);
+            self.paint_preview29(p, &mut state, preview, &mut v.hits);
         }
         self.folio29 = state;
         self.five.portfolio = Some(v);
@@ -839,7 +865,13 @@ impl EditorWindow {
         p.pop_clip();
     }
 
-    fn paint_preview29(&self, p: &mut dyn Painter, state: &mut Folio29, r: [f32; 4]) {
+    fn paint_preview29(
+        &self,
+        p: &mut dyn Painter,
+        state: &mut Folio29,
+        r: [f32; 4],
+        hits: &mut Vec<([f32; 4], Hit29)>,
+    ) {
         let k = self.ui_scale() / 1.25;
         let q = |n: f32| (n * k).round();
         let st = self.style29();
@@ -848,6 +880,14 @@ impl EditorWindow {
         state.frame = r;
         let key = match &mut state.preview {
             Preview29::Doc(d) => {
+                let look = Look30 {
+                    k,
+                    text: st,
+                    accent: self.accent(),
+                    t: &|key| self.t(key),
+                };
+                let r = state.rail.paint(p, d, r, &look, hits);
+                state.frame = r;
                 p.fill_rect(r[0], r[1], r[2], r[3], Rgba(224, 224, 224, 255));
                 d.view.set_frame(r, self.ui_scale());
                 paint_view29(p, &d.view, d.base);
@@ -900,7 +940,7 @@ impl EditorWindow {
 }
 
 /// How far a list is scrolled: a thin bar at its right edge.
-fn paint_reach29(p: &mut dyn Painter, r: [f32; 4], at: f32, most: f32, w: f32) {
+pub(crate) fn paint_reach29(p: &mut dyn Painter, r: [f32; 4], at: f32, most: f32, w: f32) {
     if most <= 0.0 || r[3] <= 0.0 {
         return;
     }

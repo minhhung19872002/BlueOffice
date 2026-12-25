@@ -1563,7 +1563,7 @@ impl ReaderWindow {
         rows
     }
 
-    fn check25(&self, bytes: &[u8]) -> Vec<SigRow> {
+    pub(crate) fn check25(&self, bytes: &[u8]) -> Vec<SigRow> {
         let t = |k: &str| self.t(k);
         if !bytes.windows(10).any(|w| w == b"/ByteRange") {
             return Vec::new();

@@ -211,7 +211,7 @@ fn fields_are_tinted_typed_in_place_tabbed_and_calculated() {
     assert!(ok.checked);
     key(&mut w, Key::Tab, true);
     let e = w.eleven.edit.clone().expect("editing b");
-    assert!(e.all && e.f.name == "b");
+    assert!(e.all() && e.f.name == "b");
     // Typing replaces the selection; Escape drops what was typed.
     w.handle(Input::Text("7".into()), &Fixed);
     key(&mut w, Key::Escape, false);
@@ -495,18 +495,18 @@ fn tab_into_a_filled_field_selects_its_value() {
     // Click field b, then Shift+Tab: field "a" (value "2") with its value selected.
     let p = at(&w, 150.0, 122.0);
     click(&mut w, p);
-    assert!(w.eleven.edit.as_ref().is_some_and(|e| !e.all));
+    assert!(w.eleven.edit.as_ref().is_some_and(|e| !e.all()));
     key(&mut w, Key::Tab, true);
     let e = w.eleven.edit.clone().expect("editing a");
     assert_eq!(e.f.name, "a");
-    assert!(e.all && e.text == "2", "{e:?}");
+    assert!(e.all() && e.text == "2", "{e:?}");
     w.handle(Input::Text("9".into()), &Fixed);
     assert_eq!(w.eleven.edit.as_ref().map(|e| e.text.as_str()), Some("9"));
     // A click into a filled field: caret, nothing selected.
     let p = at(&w, 150.0, 82.0);
     click(&mut w, p);
     let e = w.eleven.edit.clone().expect("editing by click");
-    assert!(!e.all);
+    assert!(!e.all());
 }
 
 #[test]
@@ -545,4 +545,41 @@ fn text_still_being_typed_is_saved_and_asked_about() {
     assert!(w.eleven.edit.is_none() && w.eleven.focus.is_none());
     w.select_tab(0);
     assert_eq!(value(&w, "b"), "401");
+}
+
+#[test]
+fn text_in_a_field_is_selected_copied_and_pasted() {
+    let mut w = window_with(form_pdf());
+    let p = at(&w, 150.0, 122.0);
+    click(&mut w, p);
+    w.handle(Input::Text("one two".into()), &Fixed);
+    let ctrl = |shift: bool| Mods {
+        ctrl: true,
+        shift,
+        ..Mods::default()
+    };
+    w.handle(Input::Key(Key::Left, ctrl(true)), &Fixed);
+    let marked = |w: &ReaderWindow| w.eleven.edit.as_ref().map(super::FieldEdit::marked);
+    assert_eq!(marked(&w), Some((4, 7)));
+    let _ = w.take_requests();
+    w.handle(Input::Key(Key::Letter('x'), ctrl(false)), &Fixed);
+    assert_eq!(w.take_requests(), [ReaderRequest::Copy("two".into())]);
+    w.handle(Input::Key(Key::Letter('v'), ctrl(false)), &Fixed);
+    w.file_picked10("paste10txt", b"3\r\n4");
+    let text = |w: &ReaderWindow| w.eleven.edit.as_ref().map(|e| e.text.clone());
+    // One line only: the break is left out.
+    assert_eq!(text(&w).as_deref(), Some("one 34"));
+    // Typing counts as a change before the field is left.
+    assert!(w.typed30());
+    // A double click takes the word, typing replaces it.
+    let press = Input::Press {
+        x: at(&w, 104.0, 122.0).0,
+        y: at(&w, 104.0, 122.0).1,
+        count: 2,
+        shift: false,
+    };
+    w.handle(press, &Fixed);
+    assert_eq!(marked(&w), Some((0, 3)));
+    w.handle(Input::Text("x".into()), &Fixed);
+    assert_eq!(text(&w).as_deref(), Some("x 34"));
 }

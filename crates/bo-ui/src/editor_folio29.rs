@@ -6,6 +6,7 @@ use crate::editor_ask29::Dlg29;
 use crate::editor_dlg8::FormWhat;
 use crate::editor_form8::{button, check, edit, label, Ctl, Form, On, Val};
 use crate::editor_portfolio::{size_label, Entry29, PortfolioView};
+use crate::editor_rail30::Rail30;
 use crate::editor_window::{EditorWindow, Estimate, TABS};
 use crate::filejobs28::{changed, now28};
 use crate::reader_view::{Fit, Layout, PdfStore, ReaderView};
@@ -68,6 +69,8 @@ pub(crate) struct Folio29 {
     /// Files without a picture (another kind, locked, damaged).
     plain: Vec<usize>,
     pub(crate) preview: Preview29,
+    /// The column beside a previewed PDF.
+    pub(crate) rail: Rail30,
     /// What the preview shall show.
     pending: Pending29,
     /// Files and boxes the last paint had room for.
@@ -108,6 +111,15 @@ impl Folio29 {
             self.free(&d);
         }
         self.scrolled = 0.0;
+        self.rail.turn();
+        self.rail.panel = [0.0; 4];
+    }
+
+    /// A line of the column's open panel was clicked.
+    pub(crate) fn rail_row(&mut self, n: usize) {
+        if let Preview29::Doc(d) = &mut self.preview {
+            self.rail.press(n, &mut d.view);
+        }
     }
 
     /// The files changed: nothing known of them holds.
@@ -216,6 +228,9 @@ impl EditorWindow {
             let picked = self.five.portfolio.as_ref();
             self.folio29.pending = Pending29::Show(picked.and_then(PortfolioView::picked));
         }
+        // The window's own column is the preview's while the lists show.
+        let away = self.portfolio_shown();
+        self.r.set_nav_away30(away, &Estimate);
         if self.comb9.is_some() {
             return;
         }
@@ -683,8 +698,16 @@ impl EditorWindow {
             }
             s.wanted = wanted;
             if let Preview29::Doc(d) = &mut s.preview {
+                if s.rail.stale {
+                    let signs = |b: &[u8]| {
+                        let rows = self.r.check25(b);
+                        rows.into_iter().map(|r| (r.title, r.detail)).collect()
+                    };
+                    s.rail.fill(&d.view, &signs, &|k| self.t(k));
+                }
                 if s.frame[2] > 0.0 {
                     d.view.set_frame(s.frame, scale);
+                    s.rail.want(&mut d.view, scale / 1.25);
                     more |= prepare_view29(&mut d.view, d.base, store, 24);
                 }
             }

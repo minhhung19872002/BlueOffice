@@ -74,7 +74,7 @@ fn formats(e: &mut Engine, ranges: &[Selection]) -> Vec<bo_edit::FormatState> {
 fn ranges_are_shown_and_queries_keep_them() {
     let mut e = engine();
     let r = e.command(Command::State).expect("state");
-    assert_eq!(r.ranges, picked());
+    assert_eq!(r.text_ranges, picked());
     assert_eq!(r.rects.len(), 3);
     assert_eq!(r.selection, sel(2, 10, 14));
     let count: Value =
@@ -84,7 +84,7 @@ fn ranges_are_shown_and_queries_keep_them() {
     assert_eq!(e.selected_ranges().len(), 3);
     // An arrow key ends the set at the last range.
     let r = run(&mut e, json!({"cmd":"move","motion":"right"}));
-    assert!(r.ranges.is_empty());
+    assert!(r.text_ranges.is_empty());
     assert_eq!(r.selection, sel(2, 14, 14));
 }
 
@@ -101,7 +101,7 @@ fn formatting_acts_on_all_in_one_step_and_toggles_together() {
     let before = undo_steps(&e);
     let r = run(&mut e, json!({"cmd":"formatText","format":{"kind":"bold"}}));
     assert_eq!(undo_steps(&e), before + 1);
-    assert_eq!(r.ranges, picked());
+    assert_eq!(r.text_ranges, picked());
     assert!(formats(&mut e, &picked()).iter().all(|f| f.bold));
     run(&mut e, json!({"cmd":"formatText","format":{"kind":"bold"}}));
     assert!(formats(&mut e, &picked()).iter().all(|f| !f.bold));
@@ -130,7 +130,7 @@ fn a_paragraph_with_two_ranges_is_changed_once() {
 fn typing_enter_and_backspace_act_on_the_last_range_only() {
     let mut e = engine();
     let r = run(&mut e, json!({"cmd":"insertText","text":"X"}));
-    assert!(r.ranges.is_empty());
+    assert!(r.text_ranges.is_empty());
     assert_eq!(text(&e), [LINES[0], LINES[1], "eta theta X"]);
     let mut e = engine();
     run(&mut e, json!({"cmd":"deleteBackward"}));
@@ -269,12 +269,12 @@ fn ctrl_drag_adds_a_range() {
     e.command(Command::AddRange { page, x, y }).expect("add");
     let (page, x, y) = at(&e, 1, 13);
     let r = e.command(Command::DragTo { page, x, y }).expect("drag");
-    assert_eq!(r.ranges, [sel(0, 6, 10), sel(1, 6, 13)]);
+    assert_eq!(r.text_ranges, [sel(0, 6, 10), sel(1, 6, 13)]);
     assert_eq!(r.selection, sel(1, 6, 13));
     // Back over the first one: joined.
     let (page, x, y) = at(&e, 0, 8);
     let r = e.command(Command::DragTo { page, x, y }).expect("drag");
-    assert_eq!(r.ranges.len(), 1);
+    assert_eq!(r.text_ranges.len(), 1);
 }
 
 #[test]
@@ -289,7 +289,7 @@ fn text_with_similar_formatting_is_selected() {
     })
     .expect("caret");
     let r = e.command(Command::SelectSimilar).expect("similar");
-    assert_eq!(r.ranges, picked());
+    assert_eq!(r.text_ranges, picked());
     assert_eq!(r.selection, sel(1, 0, 5));
 }
 
@@ -367,9 +367,13 @@ fn special(name: &str) -> Option<Value> {
         "selectMatch" => json!({"match":{"p":0,"start":0,"end":3}}),
         "replace" => json!({"match":{"p":0,"start":0,"end":3},"with":"new"}),
         "setRevisionView" => json!({"view":"original"}),
-        "setFormField" => json!({"field":{"name":"F","enabled":true,"entryMacro":null,
-            "exitMacro":null,"helpText":null,"statusText":null,
-            "kind":{"kind":"checkBox","checked":true}}}),
+        "setFormField" => {
+            let kind = bo_model::FormFieldKind::CheckBox(bo_model::form::FormCheckBox::default());
+            json!({ "field": bo_model::FormField::new(kind, None) })
+        }
+        "setSelection" => json!({"selection":{"anchor":{"p":0,"o":0},"focus":{"p":0,"o":3}}}),
+        "formatText" => json!({"format":{"kind":"bold"}}),
+        "formatParagraph" => json!({"format":{"kind":"bullets"}}),
         "inspectFix" => json!({"fix":{"kind":"altText","target":{"kind":"paragraph","para":0},"text":"x"}}),
         "convertNotes" => json!({"mode":"swap"}),
         "mergeInsertRule" => json!({"rule":{"kind":"if","field":"a","op":"=","value":"1","then":"x"}}),
@@ -382,7 +386,7 @@ fn special(name: &str) -> Option<Value> {
             "marginBottom":1000,"marginLeft":1000,"marginRight":1000,"header":500,"footer":500}}),
         "insertRuby" => json!({"ruby":{"base":"a","guide":"b","align":"center","size":10,
             "raise":10,"baseSize":20,"lang":"en-US"}}),
-        "insertAlignTab" => json!({"align":"right"}),
+        "insertAlignTab" => json!({"align":"Right"}),
         "selectDrawing" => json!({"selection":{"anchor":{"p":0,"o":0},"focus":{"p":0,"o":1}}}),
         "setColumns" => json!({"columns":{"count":2}}),
         "setHyphenation" => json!({"hyphenation":{"auto":true,"zone":null,

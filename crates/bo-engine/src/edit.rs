@@ -1472,7 +1472,7 @@ pub struct EditResult {
     pub rects: Vec<SelRect>,
     /// Every selected range in document order, when there are several.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub ranges: Vec<Selection>,
+    pub text_ranges: Vec<Selection>,
     /// Pages whose display list changed (all pages after a page-count change).
     pub dirty: Vec<usize>,
     /// Ribbon formatting state at the selection.
@@ -3258,7 +3258,7 @@ impl crate::Engine {
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
             rects: nav::selection_rects(layout, sel),
-            ranges: Vec::new(),
+            text_ranges: Vec::new(),
             dirty,
             format: s.format_state(),
             modified: self.is_modified(),

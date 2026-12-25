@@ -145,6 +145,7 @@ impl Engine {
 
     /// Ranges, their commands, and the commands that act on several of them; `Err` gives the
     /// command back when it is an ordinary one.
+    #[allow(clippy::result_large_err)]
     pub(crate) fn ranges_wrap(
         &mut self,
         cmd: Command,
@@ -190,7 +191,7 @@ impl Engine {
                     return Err(cmd);
                 }
                 match rule(&cmd) {
-                    Rule::All => Ok(self.as_one_change(|e| e.ranges_edit(cmd, all, now))),
+                    Rule::All => Ok(self.as_one_change(|e| e.ranges_edit(&cmd, &all, now))),
                     Rule::Last => {
                         self.ranges = None;
                         Err(cmd)
@@ -223,7 +224,7 @@ impl Engine {
                 .iter()
                 .flat_map(|s| nav::selection_rects(layout, *s))
                 .collect();
-            r.ranges = all;
+            r.text_ranges = all;
         }
         r
     }
@@ -318,8 +319,8 @@ impl Engine {
     /// A command on every range, as one undo step.
     fn ranges_edit(
         &mut self,
-        cmd: Command,
-        all: Vec<Selection>,
+        cmd: &Command,
+        all: &[Selection],
         now: Option<i64>,
     ) -> crate::Result<EditResult> {
         let last = self
@@ -336,12 +337,12 @@ impl Engine {
         let mut error = None;
         let mut clip = None;
         // The ranges after the command; `None`: only a caret is left.
-        let mut kept = Some(all.clone());
-        match &cmd {
-            Command::Copy => clip = Some(self.ranges_clip(&all, now)?),
+        let mut kept = Some(all.to_vec());
+        match cmd {
+            Command::Copy => clip = Some(self.ranges_clip(all, now)?),
             Command::Cut | Command::DeleteForward | Command::DeleteWordForward => {
                 if matches!(cmd, Command::Cut) {
-                    clip = Some(self.ranges_clip(&all, now)?);
+                    clip = Some(self.ranges_clip(all, now)?);
                 }
                 for r in all.iter().rev() {
                     self.select_one(*r);
@@ -363,7 +364,7 @@ impl Engine {
                     error = error.or(r.error);
                     // The caret ends behind the last one; earlier ones do not move it
                     // against the end of the text.
-                    end = end.or_else(|| Some(self.from_end(r.selection.focus)));
+                    end = end.or_else(|| Some(self.tail_of(r.selection.focus)));
                 }
                 kept = None;
                 if let Some(end) = end {
@@ -373,11 +374,11 @@ impl Engine {
             Command::MoveText { to, copy } => {
                 let inside = |r: &Selection| *to >= r.anchor && r.focus >= *to;
                 if !all.iter().any(inside) {
-                    let clip = self.ranges_clip(&all, now)?;
+                    let clip = self.ranges_clip(all, now)?;
                     let mut target = *to;
                     if !*copy {
                         for r in all.iter().rev() {
-                            let rest = self.from_end(target);
+                            let rest = self.tail_of(target);
                             self.select_one(*r);
                             dirty.extend(self.command_inner(Command::DeleteForward, now)?.dirty);
                             if r.anchor < target {
@@ -404,12 +405,12 @@ impl Engine {
             }
             _ => {
                 let on = if matches!(cmd, Command::FormatParagraph { .. }) {
-                    by_paragraph(&all)
+                    by_paragraph(all)
                 } else {
-                    all.clone()
+                    all.to_vec()
                 };
-                let mut now_at = all.clone();
-                (dirty, error) = self.each_range(&cmd, &on, &mut now_at, now)?;
+                let mut now_at = all.to_vec();
+                (dirty, error) = self.each_range(cmd, &on, &mut now_at, now)?;
                 kept = Some(now_at);
             }
         }
@@ -436,7 +437,7 @@ impl Engine {
 
     /// A position counted from the end of the text: paragraphs from the last one, bytes from
     /// the end of its paragraph. Changes before it leave it as it is.
-    fn from_end(&self, p: Pos) -> (usize, usize) {
+    fn tail_of(&self, p: Pos) -> (usize, usize) {
         let n = self
             .session
             .as_ref()

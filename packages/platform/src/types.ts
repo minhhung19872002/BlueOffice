@@ -1714,7 +1714,7 @@ export interface EditResult {
   info: DocInfo;
   selection: Selection;
   /** Every selected range in document order, when there are several. */
-  ranges?: Selection[];
+  textRanges?: Selection[];
   caret: CaretRect | null;
   rects: SelRect[];
   /** Pages whose display list changed. */

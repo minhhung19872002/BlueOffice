@@ -119,7 +119,7 @@ describe('Ctrl+drag', () => {
         sent.push(c as EditCommand);
         return {
           selection: two,
-          ranges: [one, two],
+          textRanges: [one, two],
           caret: null,
           rects: [{ page: 0, x: 0, y: 0, w: 20, h: 10 }],
           dirty: [],

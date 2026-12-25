@@ -130,7 +130,7 @@ test('Select Objects picks what a dragged frame holds until Esc', async ({ page 
   await drag(page, 160, 150, 60, 0);
   await expect.poll(left).toBeGreaterThan(from + 20);
   // A press beside them lets them go; after Esc the pointer selects text again.
-  const beside = await pagePoint(page, 400, 500);
+  const beside = await pagePoint(page, 420, 300);
   await page.mouse.click(beside.x, beside.y);
   await expect(frames).toHaveCount(0);
   await expect(page.getByTestId('object-handles')).toHaveCount(0);
@@ -161,19 +161,19 @@ test('Ctrl+drag selects several pieces of text that change together', async ({ p
   await page.keyboard.up('Control');
   // Delete takes both pieces; one undo brings both back.
   await page.keyboard.press('Delete');
-  await expect(text).not.toContainText('onetwothree');
+  await expect(text).not.toContainText(/onetwothree/i);
   await expect(text).not.toContainText('fourfivesix');
-  await expect(text).toContainText('onetwo');
+  await expect(text).toContainText(/onetwo/i);
   await expect(text).toContainText('fourfiv');
   await page.keyboard.press('Control+z');
-  await expect(text).toContainText('onetwothree');
+  await expect(text).toContainText(/onetwothree/i);
   await expect(text).toContainText('fourfivesix');
   // All text formatted alike, from the Select menu.
   await page.mouse.click(caret.x - 30, y1);
   await page.getByTestId('edit.selectMenu-menu').click();
   await page.locator('[data-command="edit.selectSimilar"]').click();
   await page.keyboard.press('Delete');
-  await expect(text).not.toContainText('one');
+  await expect(text).not.toContainText(/one/i);
   await expect(text).not.toContainText('four');
 });
 

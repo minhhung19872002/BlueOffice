@@ -333,7 +333,7 @@ export class DocController {
    */
   private dropText(e: PagePointer): void {
     const from = this.last?.selection;
-    const ranges = this.last?.ranges;
+    const ranges = this.last?.textRanges;
     if (!from) return;
     this.setPaste(null);
     const p = this.queue.then(async () => {

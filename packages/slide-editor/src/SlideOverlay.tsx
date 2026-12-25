@@ -227,6 +227,10 @@ export function SlideOverlay({
   const [hitSeq, setHitSeq] = useState(0);
   // Text editing that started while a click was still on its way (double-click).
   const editingNow = useRef(false);
+  /** The press still waiting for the engine; `double`: a double-click came meanwhile. */
+  const pressing = useRef<{ double: (() => void) | null } | null>(null);
+  /** Counts the presses: a word chosen by a double-click does not replace a later caret. */
+  const presses = useRef(0);
   // Bumped by a double-click: clicks still in flight from it are dropped.
   const gesture = useRef(0);
   useEffect(() => {
@@ -394,6 +398,7 @@ export function SlideOverlay({
     // Keyboard focus to the slide (shortcuts act on shapes, not on the slide panel).
     if (!editing) (svgRef.current?.closest('[tabindex]') as HTMLElement | null)?.focus();
     const p = toPt(e);
+    presses.current += 1;
     if (editing) {
       const grip = (e.target as Element).closest('[data-handle],[data-adjust]');
       const mine = editing.cell
@@ -487,9 +492,15 @@ export function SlideOverlay({
     const known = hitBoxes.current?.slide === edit?.slide ? hitBoxes.current?.boxes : undefined;
     // What is typed from here on is for what this press hits.
     const waits = !extend && !painting;
+    const own: { double: (() => void) | null } = { double: null };
     const settled = () => {
-      if (waits) onPress?.(false);
+      // A newer press answers for the keys and the double-click.
+      if (!waits || pressing.current !== own) return;
+      pressing.current = null;
+      own.double?.();
+      onPress?.(false);
     };
+    pressing.current = waits ? own : null;
     if (waits) onPress?.(true);
     const press = (known: SlideShapeBoxes) => {
       // The hit test runs here: the selection is drawn on this mouse-down, the engine's
@@ -523,16 +534,19 @@ export function SlideOverlay({
           const r = await controller.run({ cmd: 'select', ids: [hit] });
           setOpt(null);
           const one = r?.selection.length === 1 ? r.selection[0] : undefined;
-          if (one?.id === hit && one.editableText && !editingNow.current) {
+          if (one?.id === hit && one.editableText && pressing.current === own) {
+            // Also when the press before this one opened the text meanwhile: selecting the shape
+            // has closed it again.
             // Where the caret goes is known before the editor opens: keys typed at once land there.
             let sel: [number, number] | undefined;
             if (one.text) {
               await controller.run({ cmd: 'textSelect', id: hit, start: 0, end: 0 });
               const te = (await controller.run({ cmd: 'textHit', x: p.x, y: p.y }))?.textEdit;
-              if (te) sel = [te.start, te.end];
+              if (te) sel = own.double ? wordRange(te.text, te.start) : [te.start, te.end];
             }
+            own.double = null;
             onStartEdit(one, undefined, sel);
-          } else textDrag.current = null;
+          } else if (pressing.current === own) textDrag.current = null;
           settled();
         })();
         return;
@@ -567,6 +581,7 @@ export function SlideOverlay({
             drag.current = null;
             textDrag.current = { busy: true, pending: null, from: p };
           }
+          if (pressing.current === own) pressing.current = null;
           editCellAt(p.x, p.y);
         } else settled();
       });
@@ -804,11 +819,12 @@ export function SlideOverlay({
     if (!editing) return;
     const p = toPt(e);
     if (!inBox(editing.rect, p.x, p.y, 2 / scale)) return;
+    const press = presses.current;
     void controller
       .run({ cmd: 'textHit', x: p.x, y: p.y })
       .then((r) => {
         const te = r?.textEdit;
-        if (!te) return null;
+        if (!te || presses.current !== press) return null;
         const [start, end] = (paragraph ? paragraphRange : wordRange)(te.text, te.start);
         if (start === end) return null;
         return controller.run({ cmd: 'textSelect', id: te.id, start, end, cell: te.cell });
@@ -818,16 +834,11 @@ export function SlideOverlay({
       });
   };
 
-  const onDoubleClick = (e: ReactMouseEvent<SVGSVGElement>) => {
-    if (editing) {
-      selectAround(e, false);
-      return;
-    }
-    gesture.current += 1;
-    const sel = edit?.selection ?? [];
+  /** Opens what is selected, as a double-click at `p` does. */
+  const openSelected = (p: { x: number; y: number }) => {
+    const sel = (controller.last ?? edit)?.selection ?? [];
     const one = sel.length === 1 ? sel[0] : undefined;
     if (!one) return;
-    const p = toPt(e);
     if (one.kind === 'table') {
       // Double-click a cell: edit its text on the canvas, caret at the point.
       editCellAt(p.x, p.y);
@@ -843,6 +854,21 @@ export function SlideOverlay({
       // A diagram: the node under the pointer is edited in place, else its text pane opens.
       onStartEdit(one, p);
     }
+  };
+
+  const onDoubleClick = (e: ReactMouseEvent<SVGSVGElement>) => {
+    const p = toPt(e);
+    if (pressing.current) {
+      // The engine has not answered the press yet: what it selects is what is opened.
+      pressing.current.double = () => openSelected(p);
+      return;
+    }
+    if (editing) {
+      selectAround(e, false);
+      return;
+    }
+    gesture.current += 1;
+    openSelected(p);
   };
 
   const hs = HANDLE_PX / scale;

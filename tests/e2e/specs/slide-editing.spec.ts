@@ -53,7 +53,8 @@ test('moves a shape, edits its text in Vietnamese, saves .pptx and reopens it', 
   expect(after.y - before.y).toBeGreaterThan(50);
 
   // Double-click: edit the text in the overlay textarea (IME commits arrive as insertText).
-  await page.mouse.dblclick(after.x + after.width / 2, after.y + after.height / 2);
+  // On its text, beside the subtitle under it: the empty part above the text takes no click.
+  await page.mouse.dblclick(after.x + after.width * 0.72, after.y + after.height * 0.77);
   const editor = page.getByTestId('slide-text-editor');
   await expect(editor).toBeVisible();
   await expect(editor).toHaveValue('Báo cáo kết quả kinh doanh');
@@ -84,7 +85,7 @@ test('moves a shape, edits its text in Vietnamese, saves .pptx and reopens it', 
   const again = await selectionBox(page);
   expect(Math.abs(again.x - after.x)).toBeLessThan(2);
   expect(Math.abs(again.y - after.y)).toBeLessThan(2);
-  await page.mouse.dblclick(again.x + again.width / 2, again.y + again.height / 2);
+  await page.mouse.dblclick(again.x + again.width * 0.72, again.y + again.height * 0.77);
   await expect(page.getByTestId('slide-text-editor')).toHaveValue('Xin chào Việt Nam');
   await page.keyboard.press('Escape');
   // The old position is empty now.

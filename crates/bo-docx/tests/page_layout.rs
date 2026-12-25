@@ -386,6 +386,7 @@ fn gutter_vertical_alignment_and_multiple_pages_round_trip() {
     doc.sections[1].layout = bo_model::SectionLayout {
         gutter: Twips(567),
         v_align: bo_model::PageVAlign::Bottom,
+        no_endnote: true,
         ..bo_model::SectionLayout::default()
     };
     doc.pages.mirror_margins = true;
@@ -398,6 +399,7 @@ fn gutter_vertical_alignment_and_multiple_pages_round_trip() {
     }
     let main = part(&bytes, "/word/document.xml");
     assert!(main.contains(r#"w:gutter="567""#));
+    assert!(main.contains("<w:noEndnote/>"));
     let v = main.find(r#"<w:vAlign w:val="bottom"/>"#).unwrap();
     assert!(v < main.rfind("<w:textDirection").unwrap());
     let settings = part(&bytes, "/word/settings.xml");

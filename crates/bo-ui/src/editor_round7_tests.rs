@@ -565,6 +565,20 @@ fn file_page_has_the_reference_entries_and_batch_print() {
     assert!(w.bs.hits.iter().any(|h| h.1 == "bs.skin.1"));
     w.backstage_command("bs.skin.1");
     assert_eq!(w.r.skin_index(), 1);
+    // Round 29: any colour, from a dialog over the page.
+    w.backstage_command("bs.skin.own");
+    let mut p = crate::editor_tests::Rec::default();
+    w.paint(&mut p);
+    let title = w.t("pdfEditor17.colors");
+    assert!(p.texts.contains(&title), "{:?}", p.texts);
+    let _ = w.take_requests();
+    let enter = crate::Input::Key(crate::Key::Enter, crate::Mods::default());
+    w.handle(enter, &Fixed);
+    assert_eq!(w.r.skin_index(), 11);
+    let kept = w.take_requests();
+    assert!(kept
+        .iter()
+        .any(|r| matches!(r, crate::ReaderRequest::SavePreferences(_))));
     // Batch Print: tick documents, then the Print dialog chooses the printer.
     w.backstage_command("bs.batch");
     let Some((_, crate::editor_actions::Ask2::Five(what))) = w.dialog2.take() else {

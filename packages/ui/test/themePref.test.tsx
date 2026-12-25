@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   THEME_SETTINGS,
   getThemePref,
   resolveTheme,
   setThemePref,
+  useResolvedTheme,
   useThemePref,
   type ThemeSetting,
 } from '../src';
@@ -47,4 +48,28 @@ describe('theme preference (File › Options)', () => {
     expect(resolveTheme('hc', { dark: false, highContrast: false })).toBe('hc');
     expect(resolveTheme('light', { dark: true, highContrast: true })).toBe('light');
   });
+});
+
+it('high contrast switched on before the page listens for it is not missed', () => {
+  // The system changes between the first render and the subscription: no event comes after it.
+  let forced = false;
+  const match = vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({
+        get matches() {
+          return forced && query.includes('forced-colors');
+        },
+        addEventListener: () => {
+          forced = true;
+        },
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+  function Resolved() {
+    const theme = useResolvedTheme('auto');
+    return <span data-testid="resolved">{theme}</span>;
+  }
+  render(<Resolved />);
+  expect(screen.getByTestId('resolved').textContent).toBe('hc');
+  match.mockRestore();
 });

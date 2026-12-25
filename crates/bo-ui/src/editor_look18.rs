@@ -441,6 +441,9 @@ impl EditorWindow {
 
     /// The colour under the pointer the host read for "Select…" (`None`: it could not).
     pub fn colour_picked(&mut self, c: Option<[u8; 3]>) {
+        if self.r.skins29_picked(c) {
+            return;
+        }
         self.k18.picking = false;
         if let (Some(d), Some(c)) = (self.colors17.as_mut(), c) {
             d.pick(c);

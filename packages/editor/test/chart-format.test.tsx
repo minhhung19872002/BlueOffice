@@ -204,7 +204,7 @@ describe('Format chart pane', () => {
     expect(chartElementName('series.1', column(), t)).toBe('Series "South"');
     setup(column());
     const options = [...screen.getByTestId('chart-format-element').querySelectorAll('option')];
-    expect(options.map((o) => o.textContent)).toContain('Value axis');
+    expect(options.map((o) => o.textContent)).toContain('Vertical (Value) Axis');
   });
 
   it('sets a logarithmic scale and a fixed maximum, and returns them to automatic', () => {
@@ -658,7 +658,7 @@ describe('Add chart element', () => {
     const tabs = docChartTabs({
       t,
       item: (id, labelKey) => ({ id, label: t(labelKey), onSelect: () => {} }),
-      icons: { edit: null, types: {}, wrap: null },
+      icons: { edit: null, changeType: null, types: {}, wrap: null },
       shown: true,
       load: async () => null,
       apply: () => {},

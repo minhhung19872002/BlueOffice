@@ -91,7 +91,7 @@ export interface EditorState {
   /** Drawing objects picked with Ctrl+click in the Selection pane (Arrange › Group). */
   pickedObjects: DocObject[];
   /** Pencil, eraser or link pointer in use. */
-  drawTool: 'table' | 'eraser' | 'link' | null;
+  drawTool: 'table' | 'eraser' | 'link' | 'select' | null;
   /** Table Layout › View Gridlines (borderless cells). */
   tableGrid: boolean;
   /** Mailings › Highlight Merge Fields. */

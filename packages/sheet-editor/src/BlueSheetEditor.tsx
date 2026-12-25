@@ -124,6 +124,7 @@ import {
   updateNotice,
 } from '@blueoffice/platform';
 import {
+  DialogButtonLabels,
   CommentThreads,
   type MentionSubmit,
   Ribbon,
@@ -806,9 +807,16 @@ class LoadTickets {
 
 export function BlueSheetEditor(props: BlueSheetEditorProps) {
   const [i18n] = useState(() => createI18n(props.language));
+  const [labels] = useState(() => () => ({
+    ok: i18n.t('dlg.ok'),
+    cancel: i18n.t('dlg.cancel'),
+    close: i18n.t('dlg.close'),
+  }));
   return (
     <I18nextProvider i18n={i18n}>
-      <SheetEditorInner {...props} />
+      <DialogButtonLabels value={labels}>
+        <SheetEditorInner {...props} />
+      </DialogButtonLabels>
     </I18nextProvider>
   );
 }

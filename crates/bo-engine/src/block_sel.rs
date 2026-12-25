@@ -8,7 +8,7 @@
 use crate::edit::{Command, EditResult};
 use crate::nav::{self, Motion, SelRect};
 use crate::Engine;
-use bo_edit::{CharFormat, Pos, Selection};
+use bo_edit::{Pos, Selection};
 
 /// Corners of the block: the text position and horizontal position (points from the page's
 /// left edge) where it started and where it extends to.
@@ -59,8 +59,25 @@ impl Engine {
         let main = self.hf.is_none() && self.note.is_none() && self.textbox.is_none();
         if !main {
             self.block = None;
+            self.ranges = None;
+            let cmd = match cmd {
+                // One selection only in headers, notes and text boxes.
+                Command::AddRange { page, x, y } => Command::Click {
+                    page,
+                    x,
+                    y,
+                    extend: false,
+                    count: 1,
+                },
+                Command::SelectRanges { .. } | Command::SelectSimilar => Command::State,
+                cmd => cmd,
+            };
             return self.command_inner(cmd, now);
         }
+        let cmd = match self.ranges_wrap(cmd, now) {
+            Ok(r) => return r,
+            Err(cmd) => cmd,
+        };
         match cmd {
             Command::BlockSelect { page, x, y, extend } => {
                 let at = nav::hit_test(self.layout.document(), page, x, y);
@@ -99,14 +116,14 @@ impl Engine {
             }
             Command::MoveText { to, copy } => {
                 self.block = None;
-                self.move_text(to, copy, now)
+                self.as_one_change(|e| e.move_text(to, copy, now))
             }
             Command::BlockClear => {
                 self.block = None;
                 self.command_inner(Command::State, now)
             }
-            cmd if self.block.is_some() => self.block_edit(cmd, now),
-            cmd => self.smart_wrap(cmd, now),
+            cmd if self.block.is_some() => self.as_one_change(|e| e.block_edit(cmd, now)),
+            cmd => self.as_one_change(|e| e.smart_wrap(cmd, now)),
         }
     }
 
@@ -400,48 +417,14 @@ impl Engine {
                     .session
                     .as_ref()
                     .map_or(0, bo_edit::Session::history_len);
-                let mut dirty = Vec::new();
-                // A toggle turns the property on in every piece unless all have it (then off), as
-                // for one selection.
-                let flag = |f: &bo_edit::FormatState| match &cmd {
-                    Command::FormatText { format } => match format {
-                        CharFormat::Bold => Some(f.bold),
-                        CharFormat::Italic => Some(f.italic),
-                        CharFormat::Underline => Some(f.underline),
-                        CharFormat::Strike => Some(f.strike),
-                        CharFormat::Superscript => Some(f.superscript),
-                        CharFormat::Subscript => Some(f.subscript),
-                        _ => None,
-                    },
-                    _ => None,
-                };
-                let states: Vec<Option<bool>> = pieces
+                let on: Vec<Selection> = pieces
                     .iter()
-                    .map(|p| {
-                        let s = self.session.as_mut()?;
-                        s.set_selection(Selection {
-                            anchor: p.from,
-                            focus: p.to,
-                        });
-                        flag(&s.format_state())
+                    .map(|p| Selection {
+                        anchor: p.from,
+                        focus: p.to,
                     })
                     .collect();
-                let all_on = states.iter().all(|f| *f == Some(true));
-                for (p, state) in pieces.iter().zip(&states) {
-                    if state.is_some() && !all_on && *state == Some(true) {
-                        continue;
-                    }
-                    self.command_inner(
-                        Command::SetSelection {
-                            selection: Selection {
-                                anchor: p.from,
-                                focus: p.to,
-                            },
-                        },
-                        now,
-                    )?;
-                    dirty.extend(self.command_inner(cmd.clone(), now)?.dirty);
-                }
+                let (dirty, _) = self.each_range(&cmd, &on, &mut [], now)?;
                 if let Some(s) = self.session.as_mut() {
                     s.merge_history_since(depth);
                     // The ribbon shows the formatting of the block's first piece.

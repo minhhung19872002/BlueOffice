@@ -72,6 +72,8 @@ pub(crate) enum FormWhat {
     Action11(String, usize, Option<usize>),
     /// Round 28 dialogs (`editor_multi28`, `editor_index28`, `editor_action28`).
     D28(crate::editor_multi28::Dlg28),
+    /// Round 29 dialogs (`editor_ask29`).
+    D29(crate::editor_ask29::Dlg29),
     /// Round 12 dialogs (`editor_fields12`).
     R12(crate::editor_fields12::Dlg12),
 }
@@ -922,7 +924,7 @@ impl EditorWindow {
     }
 
     /// The numbering of Bates Numbering (laid out in the same classic style).
-    fn open_bates_options(&mut self) {
+    pub(crate) fn open_bates_options(&mut self) {
         let t = |k: &str| self.t(k);
         let mut c = vec![
             group(t("pdfEditor8.batesOptions"), [17.0, 55.0, 410.0, 175.0]),
@@ -1176,7 +1178,7 @@ impl EditorWindow {
 
     // --- Insert ------------------------------------------------------------------------
 
-    fn open_insert(&mut self, file: Option<(String, Vec<u8>)>) {
+    pub(crate) fn open_insert(&mut self, file: Option<(String, Vec<u8>)>) {
         let t = |k: &str| self.t(k);
         let n = self.page_total().max(1);
         let cur = self.insert_at().max(1);
@@ -1237,18 +1239,12 @@ impl EditorWindow {
             _ => n,
         }
         .min(n);
-        let Some(v) = self.r.view_mut() else { return };
         if let Some((name, bytes)) = file {
-            match v.doc_mut().insert_file(at, &bytes, &name) {
-                Ok(k) => {
-                    self.after_edit();
-                    self.org.select_range(at, at + k.saturating_sub(1));
-                    self.r.set_status(&format!("{name}: +{k}"));
-                }
-                Err(e) => self.r.set_status(&e),
-            }
+            let what = crate::editor_ask29::Put29::Insert { at: Some(at), name };
+            self.put29(what, bytes);
             return;
         }
+        let Some(v) = self.r.view_mut() else { return };
         let (w, h) = v
             .doc()
             .page_info(at.saturating_sub(1).min(n.saturating_sub(1)))
@@ -1267,7 +1263,7 @@ impl EditorWindow {
 
     // --- Extract -------------------------------------------------------------------------
 
-    fn open_extract(&mut self) {
+    pub(crate) fn open_extract(&mut self) {
         let t = |k: &str| self.t(k);
         let n = self.page_total();
         let sel = self.target_pages();
@@ -1626,6 +1622,7 @@ impl EditorWindow {
         self.c18_after_input();
         if out != FormOut::Kept {
             self.action_after_input28();
+            self.index_list_refill29();
         }
         // Round 11: the field Properties dialog shows the page and rows its values call for.
         if out != FormOut::Kept && matches!(self.form8.last(), Some((_, FormWhat::FieldProps11))) {
@@ -1635,8 +1632,10 @@ impl EditorWindow {
     }
 
     pub(crate) fn form8_button(&mut self, id: &'static str) {
+        self.run29_cancelled(id);
         if self.capture_button28(id)
             || self.d28_button(id)
+            || self.d29_button(id)
             || (id == "row" && self.conv_settings9_row())
             || self.fprops11_button(id)
             || self.crop9_button(id)
@@ -1737,6 +1736,7 @@ impl EditorWindow {
                     FormWhat::ConvSettings9(row) => self.conv_settings9_keep(&f, row),
                     FormWhat::FieldProps11
                     | FormWhat::D28(_)
+                    | FormWhat::D29(_)
                     | FormWhat::Script11(_)
                     | FormWhat::Pick11(_)
                     | FormWhat::Action11(..) => {}

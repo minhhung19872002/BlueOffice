@@ -133,7 +133,7 @@ test('two users edit one .pptx: a moved shape moves for the other user', async (
   // A selects the title placeholder; B sees A's selection.
   const overlay = a.frame.getByTestId('slide-overlay');
   const o = (await overlay.boundingBox())!;
-  await a.page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  await a.page.mouse.click(o.x + o.width * 0.3, o.y + o.height * 0.15);
   await expect(a.frame.getByTestId('selection-box')).toHaveCount(1);
   const peer = b.frame.getByTestId('peer-selection');
   await expect(peer).toHaveCount(1);
@@ -145,8 +145,9 @@ test('two users edit one .pptx: a moved shape moves for the other user', async (
 
   // A drags it down-right; on B the shape (and A's selection frame) moves too.
   const sel = (await a.frame.getByTestId('selection-box').first().boundingBox())!;
-  const sx = sel.x + sel.width / 2;
-  const sy = sel.y + sel.height / 2;
+  // By its edge: a press inside is for the text.
+  const sx = sel.x + sel.width / 4;
+  const sy = sel.y + 1;
   await a.page.mouse.move(sx, sy);
   await a.page.mouse.down();
   await a.page.mouse.move(sx + 40, sy + 30, { steps: 4 });
@@ -162,7 +163,7 @@ test('two users edit one .pptx: a moved shape moves for the other user', async (
 
   // B selects the moved shape at its new place.
   const moved = (await peer.boundingBox())!;
-  await b.page.mouse.click(moved.x + moved.width / 2, moved.y + moved.height / 2);
+  await b.page.mouse.click(moved.x + moved.width / 4, moved.y + 1);
   await expect(b.frame.getByTestId('selection-box')).toHaveCount(1);
   // Same window size: B's selection outline sits where A's is.
   const bSel = (await b.frame.getByTestId('selection-box').first().boundingBox())!;

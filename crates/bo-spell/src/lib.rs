@@ -32,6 +32,16 @@ pub trait Checker: Send + Sync {
     fn suggest_close(&self, word: &str) -> Vec<String> {
         self.suggest(word)
     }
+    /// The checker knows words written with the letters of `c`'s script.
+    fn covers(&self, c: char) -> bool {
+        is_latin(c)
+    }
+}
+
+/// Letters of the Latin script (Unicode blocks Basic Latin … IPA, Phonetic Extensions … Latin
+/// Extended Additional, ligatures, fullwidth forms).
+fn is_latin(c: char) -> bool {
+    matches!(u32::from(c), 0..=0x02AF | 0x1D00..=0x1EFF | 0xFB00..=0xFB06 | 0xFF21..=0xFF5A)
 }
 
 /// A Hunspell-compatible dictionary.
@@ -39,6 +49,8 @@ pub trait Checker: Send + Sync {
 pub struct Dictionary {
     aff: AffixFile,
     words: HashMap<String, Vec<Vec<Flag>>>,
+    /// Entries by the block of 128 characters of their first letter.
+    letters: HashMap<u32, usize>,
 }
 
 /// Capitalisation of a word.
@@ -101,7 +113,15 @@ impl Dictionary {
                 .unwrap_or_default()
         };
         let words = affix.parse_dic(&dic_text);
-        Ok(Dictionary { aff: affix, words })
+        let mut letters = HashMap::new();
+        for c in words.keys().filter_map(|w| w.chars().next()) {
+            *letters.entry(u32::from(c) >> 7).or_default() += 1;
+        }
+        Ok(Dictionary {
+            aff: affix,
+            words,
+            letters,
+        })
     }
 
     /// Number of entries.
@@ -363,6 +383,12 @@ fn ngram_score(a: &str, b: &str) -> usize {
 }
 
 impl Checker for Dictionary {
+    fn covers(&self, c: char) -> bool {
+        // A few odd entries (a Greek letter among English words) are not a dictionary for a script.
+        let enough = (self.words.len() / 100).max(1);
+        is_latin(c) || self.letters.get(&(u32::from(c) >> 7)) >= Some(&enough)
+    }
+
     fn check(&self, word: &str) -> bool {
         let w = word.trim_matches(|c: char| c == '.' || c == '\'' || c == '’');
         if w.is_empty() || !w.chars().any(char::is_alphabetic) {
@@ -525,6 +551,19 @@ impl Speller {
             || self.user.contains(w)
             || self.ignored.contains(w)
             || self.user.contains(&w.to_lowercase())
+            || self.foreign(w)
+    }
+
+    /// The word is written wholly in a script that no dictionary here covers.
+    ///
+    /// A deliberate difference from the reference word processor. Measured there (12 scripts, COM
+    /// `SpellingErrors`): text tagged `en-US` is marked whatever its script, only East Asian text
+    /// with an East Asian `w:eastAsia` language is not. It tags typed text with the language of
+    /// the keyboard, though, so its users seldom see those marks; BlueOffice does not.
+    fn foreign(&self, w: &str) -> bool {
+        w.chars()
+            .filter(|c| c.is_alphabetic())
+            .all(|c| !is_latin(c) && !self.checkers.iter().any(|(_, checker)| checker.covers(c)))
     }
 
     /// The word is correct in any language.
@@ -733,6 +772,38 @@ happi/N
         for w in ["carrys", "playies", "walkes", "unwalk", "graphed"] {
             assert!(!d.check(w), "{w}");
         }
+    }
+
+    #[test]
+    fn scripts_without_a_dictionary_are_not_checked() {
+        let words = [
+            "漢字測試",
+            "ひらがな",
+            "한국어",
+            "ภาษาไทย",
+            "κόσμε",
+            "мир",
+            "بالعالم",
+            "עולם",
+            "दुनिया",
+            "Բարեւ",
+        ];
+        let mut s = Speller::new();
+        s.add_language("en", Box::new(dict()));
+        for w in words {
+            assert_eq!(s.check_in(w, Some("en-US")), Some(true), "{w}");
+            let text = format!("walk {w} wolk");
+            let bad: Vec<_> = s.misspelt(&text).into_iter().map(|r| &text[r]).collect();
+            assert_eq!(bad, ["wolk"], "{w}");
+        }
+        // Mixed with Latin letters they are checked as before.
+        assert_eq!(s.check_in("walkмир", Some("en-US")), Some(false));
+        // With a dictionary for the script they are checked again.
+        let ru = Dictionary::from_aff_dic(b"SET UTF-8\n", "1\nмир\n".as_bytes()).unwrap();
+        s.add_language("ru", Box::new(ru));
+        assert_eq!(s.check_in("мир", Some("ru-RU")), Some(true));
+        assert_eq!(s.check_in("мирр", Some("ru-RU")), Some(false));
+        assert_eq!(s.check_in("κόσμε", Some("en-US")), Some(true));
     }
 
     #[test]

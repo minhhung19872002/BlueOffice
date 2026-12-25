@@ -301,7 +301,10 @@ impl EditorWindow {
                     Vec::new(),
                 );
             }
-            "conv.clipboard" => self.push(ReaderRequest::Command("host.clipboardImage".into())),
+            "conv.clipboard" => {
+                self.folio_clip_off29();
+                self.push(ReaderRequest::Command("host.clipboardImage".into()));
+            }
             "conv.templateMenu" => {
                 let items: Vec<(&str, &str)> = vec![
                     ("conv.template.A4", "pdfEditor.sizeA4"),

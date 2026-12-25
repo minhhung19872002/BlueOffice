@@ -216,7 +216,19 @@ impl ReaderWindow {
                         On::If("canRemove", 1),
                     ),
                     label(523.0, 108.0, t("pdfRound28.customizeTheRibbon")),
-                    list("tree", [523.0, 127.0, 357.0, 410.0]),
+                    combo(
+                        "tabsOf",
+                        [523.0, 127.0, 357.0, 29.0],
+                        [
+                            "pdfRound29.allTabs",
+                            "pdfRound29.mainTabs",
+                            "pdfRound29.laterTabs",
+                        ]
+                        .map(t)
+                        .to_vec(),
+                        On::Always,
+                    ),
+                    list("tree", [523.0, 172.0, 357.0, 365.0]),
                     button(
                         "itemUp",
                         [893.0, 364.0, 45.0, 35.0],
@@ -289,9 +301,11 @@ impl ReaderWindow {
             .with("categories", Val::Pick(1))
             .with("offered", Val::Pick(1))
             .with("bar", Val::Pick(1))
-            .with("tree", Val::Pick(1))
+            .with("tree", Val::Pick(2))
+            .with("tabsOf", Val::Pick(0))
             .with("below", Val::Pick(usize::from(self.quick_below27())));
         f.icons = self.icon_fn26();
+        f.tick = Some(self.theme.accent);
         f.tab_y = 50.0;
         f
     }
@@ -535,7 +549,36 @@ impl ReaderWindow {
         }
         let (mut out, mut lines) = (Vec::new(), Vec::new());
         let d = &self.dialog28;
-        for (tab, t) in d.work.tabs.iter().enumerate() {
+        // Round 29: the ribbon's own tabs, then those that come with what is open.
+        let which = self.ids25.dlg.last().map_or(0, |d| d.0.pick("tabsOf"));
+        let mut of: Vec<(usize, &Tab28)> = d.work.tabs.iter().enumerate().collect();
+        of.sort_by_key(|(_, t)| self.contextual29(t.id));
+        let mut kind = None;
+        for (tab, t) in of {
+            let later = self.contextual29(t.id);
+            if which == 1 && later || which == 2 && !later {
+                continue;
+            }
+            if kind != Some(later) {
+                kind = Some(later);
+                lines.push(Line {
+                    tab: usize::MAX,
+                    group: None,
+                    item: None,
+                });
+                let key = if later {
+                    "pdfRound29.laterTabs"
+                } else {
+                    "pdfRound29.mainTabs"
+                };
+                out.push((
+                    self.t(key),
+                    Row28 {
+                        shape: crate::editor_form8::Shape29::Head,
+                        ..Row28::default()
+                    },
+                ));
+            }
             let open = d.open.contains(&(t.id, None));
             lines.push(Line {
                 tab,
@@ -592,7 +635,8 @@ impl ReaderWindow {
     fn line28(&self) -> Option<Line> {
         let (f, _) = self.ids25.dlg.last()?;
         let at = f.pick("tree").checked_sub(1)?;
-        self.dialog28.lines.get(at).copied()
+        let l = self.dialog28.lines.get(at).copied();
+        l.filter(|l| l.tab != usize::MAX)
     }
 
     /// Whether the line's group is one of the user's own.
@@ -604,7 +648,15 @@ impl ReaderWindow {
     }
 
     fn fill_ribbon28(&mut self) {
-        let Some(l) = self.line28() else { return };
+        let Some(l) = self.line28() else {
+            // A heading.
+            if let Some((f, _)) = self.ids25.dlg.last_mut() {
+                for id in ["canAdd", "canRemove", "canUp", "canDown", "canName"] {
+                    f.set(id, Val::Pick(0));
+                }
+            }
+            return;
+        };
         let Some(t) = self.dialog28.work.tabs.get(l.tab) else {
             return;
         };

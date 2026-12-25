@@ -98,17 +98,29 @@ export function equationSelected(r: EditResult | null | undefined): boolean {
 /** The commands of an operation that runs as one unit (`DocController.atomic`). */
 export interface DocSteps {
   run(cmd: EditCommand): Promise<EditResult | null>;
+  /** A read-only command: its answer changes nothing on the screen. */
+  query(cmd: EditCommand): Promise<EditResult | null>;
   insertImage(bytes: Uint8Array, name: string): Promise<EditResult | null>;
 }
 
 /** How far from a table line the eraser still takes it (points). */
 const ERASER_REACH = 5;
 
+/** A rectangle on a page, in points. */
+export interface PageArea {
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /**
  * What the pointer draws: an object to insert, the Draw Table pencil and the eraser (on until
  * Esc), or the link pointer of Create Link (one click).
  */
-export type DrawTool = Extract<EditCommand, { cmd: 'insertShape' }> | 'table' | 'eraser' | 'link';
+export type DrawTool =
+  Extract<EditCommand, { cmd: 'insertShape' }> | 'table' | 'eraser' | 'link' | 'select';
 
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
@@ -135,6 +147,10 @@ export class DocController {
   onObjectDrawn: (() => void) | null = null;
   /** The objects picked together (Ctrl+click): a drag from one of them moves them all. */
   picked: () => readonly DocObject[] = () => [];
+  /** Select Objects: a click (an empty area) or a frame dragged over the page. */
+  onSelectArea: ((area: PageArea, add: boolean) => void) | null = null;
+  /** The frame being dragged: where it started and its size so far. */
+  private selectFrame: PageArea | null = null;
   /** The last result applied. */
   private last: EditResult | null = null;
 
@@ -218,9 +234,18 @@ export class DocController {
     this.pasteListener?.(r);
   }
 
+  /** The end of the queue, after the pointer position a running drag still holds back: a press
+   * or a key right after a quick drag acts on the whole selection. */
+  private turn(): Promise<unknown> {
+    const c = this.dragPending;
+    this.dragPending = null;
+    if (c) this.queue = this.queue.then(() => this.execNow(c));
+    return this.queue;
+  }
+
   /** `instead`, checked once the commands before are applied, can take the place of `cmd`. */
   private exec(cmd: EditCommand, instead?: () => boolean): Promise<EditResult | null> {
-    const p = this.queue.then(() => (instead?.() ? null : this.execNow(cmd)));
+    const p = this.turn().then(() => (instead?.() ? null : this.execNow(cmd)));
     this.queue = p;
     return p;
   }
@@ -256,9 +281,12 @@ export class DocController {
         this.repeats.record(cmd);
         return this.execNow(cmd);
       },
+      query: (cmd) => this.queryNow(cmd),
       insertImage: (bytes, name) => this.insertImageNow(bytes, name),
     };
-    const p = this.queue.then(() => job(steps)).finally(() => (this.atomics -= 1));
+    const p = this.turn()
+      .then(() => job(steps))
+      .finally(() => (this.atomics -= 1));
     this.queue = p.catch(() => null);
     return p;
   }
@@ -266,16 +294,18 @@ export class DocController {
   /** Run a read-only command (spelling marks) after the previous ones without applying its result:
    * the caret, selection and open header/note editor are left as the editing commands set them. */
   query(cmd: EditCommand): Promise<EditResult | null> {
-    const p = this.queue.then(async () => {
-      try {
-        return await this.engine.command({ ...cmd, now: Date.now() });
-      } catch (e) {
-        this.onError(e);
-        return null;
-      }
-    });
+    const p = this.turn().then(() => this.queryNow(cmd));
     this.queue = p;
     return p;
+  }
+
+  private async queryNow(cmd: EditCommand): Promise<EditResult | null> {
+    try {
+      return await this.engine.command({ ...cmd, now: Date.now() });
+    } catch (e) {
+      this.onError(e);
+      return null;
+    }
   }
 
   /** Insert a picture through the engine. */
@@ -285,7 +315,7 @@ export class DocController {
   }
 
   private insertImageRaw(bytes: Uint8Array, name: string): Promise<EditResult | null> {
-    const p = this.queue.then(() => this.insertImageNow(bytes, name));
+    const p = this.turn().then(() => this.insertImageNow(bytes, name));
     this.queue = p;
     return p;
   }
@@ -319,9 +349,10 @@ export class DocController {
    */
   private dropText(e: PagePointer): void {
     const from = this.last?.selection;
+    const ranges = this.last?.textRanges;
     if (!from) return;
     this.setPaste(null);
-    const p = this.queue.then(async () => {
+    const p = this.turn().then(async () => {
       try {
         const at = this.apply(
           await this.engine.command({
@@ -334,7 +365,13 @@ export class DocController {
             now: Date.now(),
           }),
         );
-        this.apply(await this.engine.command({ cmd: 'setSelection', selection: from }));
+        this.apply(
+          await this.engine.command(
+            ranges?.length
+              ? { cmd: 'selectRanges', ranges }
+              : { cmd: 'setSelection', selection: from },
+          ),
+        );
         return this.apply(
           await this.engine.command({ cmd: 'moveText', to: at.selection.focus, copy: !!e.ctrl }),
         );
@@ -427,8 +464,8 @@ export class DocController {
     return true;
   }
 
-  /** The pencil, eraser or link pointer in use. */
-  get drawTool(): 'table' | 'eraser' | 'link' | null {
+  /** The pencil, eraser, link or Select Objects pointer in use. */
+  get drawTool(): Extract<DrawTool, string> | null {
     const cmd = this.drawArmed?.cmd;
     return typeof cmd === 'string' ? cmd : null;
   }
@@ -612,9 +649,91 @@ export class DocController {
     return this.drawArmed === null ? (this.drawing?.d ?? null) : null;
   }
 
+  /**
+   * Select Objects: a press beside the selected objects draws a frame; on them it moves them as
+   * always (false: not handled here).
+   */
+  private selectObjects(e: PagePointer): boolean {
+    const add = e.shift || !!e.ctrl;
+    if (e.type === 'down') {
+      const inside = (r: PageArea, by: number) =>
+        r.page === e.page &&
+        e.x >= r.x - by &&
+        e.x <= r.x + r.w + by &&
+        e.y >= r.y - by &&
+        e.y <= r.y + r.h + by;
+      const d = this.drawing?.d;
+      const held =
+        (!!d && inside(d, GRIP)) || this.picked().some((o) => o.frame && inside(o.frame, 0));
+      if (held && !add) return false;
+      this.selectFrame = { page: e.page, x: e.x, y: e.y, w: 0, h: 0 };
+      return true;
+    }
+    const s = this.selectFrame;
+    if (!s) return false;
+    if (e.page === s.page) {
+      s.w = e.x - s.x;
+      s.h = e.y - s.y;
+    }
+    const area = {
+      page: s.page,
+      x: Math.min(s.x, s.x + s.w),
+      y: Math.min(s.y, s.y + s.h),
+      w: Math.abs(s.w),
+      h: Math.abs(s.h),
+    };
+    if (e.type === 'drag') {
+      this.view.setObjectHandles?.(area, false);
+      return true;
+    }
+    this.selectFrame = null;
+    this.view.setObjectHandles?.(null);
+    this.onSelectArea?.(area, add);
+    return true;
+  }
+
+  /** A Ctrl press on the main text, until it is known to be a click or a drag. */
+  private ctrlPress: { at: PagePointer; copies: boolean; moved: boolean } | null = null;
+
+  /**
+   * Ctrl+click: a hyperlink is followed, other text selects its sentence. One step of the
+   * queue: a copy pressed right after sees the sentence selected.
+   */
+  private ctrlClick(e: PagePointer): void {
+    const at = { page: e.page, x: e.x, y: e.y };
+    this.setPaste(null);
+    const p = this.turn().then(async () => {
+      try {
+        const r = this.apply(
+          await this.engine.command({
+            cmd: 'click',
+            ...at,
+            extend: false,
+            count: 1,
+            now: Date.now(),
+          }),
+        );
+        const link = r.format.link;
+        if (link && this.onFollowLink) {
+          this.onFollowLink(link);
+          return r;
+        }
+        return this.apply(
+          await this.engine.command({ cmd: 'selectSentence', ...at, now: Date.now() }),
+        );
+      } catch (err) {
+        this.onError(err);
+        return null;
+      }
+    });
+    this.queue = p;
+  }
+
   pointer(e: PagePointer): void {
     const armed = this.drawArmed;
-    if (armed) {
+    if (armed?.cmd === 'select') {
+      if (this.selectObjects(e)) return;
+    } else if (armed) {
       if (e.type === 'down') armed.start = { page: e.page, x: e.x, y: e.y };
       else if (e.type === 'up' && armed.start) {
         const start = armed.start;
@@ -727,6 +846,31 @@ export class DocController {
       this.textDrag = { moved: false };
       return;
     }
+    // Ctrl: a drag from the selection copies it, a drag elsewhere selects more text; a click
+    // is decided when the button comes up.
+    if (e.type === 'down' && e.count === 1 && e.ctrl && !e.shift && !e.alt) {
+      this.ctrlPress = { at: e, copies: this.inSelection(e), moved: false };
+      return;
+    }
+    if (this.ctrlPress) {
+      const p = this.ctrlPress;
+      if (e.type === 'drag') {
+        if (!p.moved && Math.hypot(e.x - p.at.x, e.y - p.at.y) < 2) return;
+        if (!p.moved && !p.copies) {
+          this.setPaste(null);
+          void this.run({ cmd: 'addRange', page: p.at.page, x: p.at.x, y: p.at.y });
+        }
+        p.moved = true;
+        if (!p.copies) this.drag({ cmd: 'dragTo', page: e.page, x: e.x, y: e.y });
+        return;
+      }
+      this.ctrlPress = null;
+      if (e.type === 'up') {
+        if (!p.moved) this.ctrlClick(p.at);
+        else if (p.copies) this.dropText({ ...e, ctrl: true });
+        return;
+      }
+    }
     if (this.textDrag) {
       if (e.type === 'drag') {
         this.textDrag.moved = true;
@@ -765,38 +909,6 @@ export class DocController {
         return;
       }
       this.blockDrag = false;
-    }
-    if (e.type === 'down' && e.ctrl && !e.shift && e.count === 1) {
-      // Ctrl+click: a hyperlink is followed, other text selects its sentence.
-      // One step of the queue: a copy pressed right after sees the sentence selected.
-      const at = { page: e.page, x: e.x, y: e.y };
-      this.setPaste(null);
-      const p = this.queue.then(async () => {
-        try {
-          const r = this.apply(
-            await this.engine.command({
-              cmd: 'click',
-              ...at,
-              extend: false,
-              count: 1,
-              now: Date.now(),
-            }),
-          );
-          const link = r.format.link;
-          if (link && this.onFollowLink) {
-            this.onFollowLink(link);
-            return r;
-          }
-          return this.apply(
-            await this.engine.command({ cmd: 'selectSentence', ...at, now: Date.now() }),
-          );
-        } catch (err) {
-          this.onError(err);
-          return null;
-        }
-      });
-      this.queue = p;
-      return;
     }
     if (e.type === 'down') {
       void this.run({
@@ -1005,6 +1117,6 @@ export class DocController {
 
   /** Wait for queued commands; an operation of several ({@link atomic}) counts as one. */
   idle(): Promise<unknown> {
-    return this.queue;
+    return this.turn();
   }
 }

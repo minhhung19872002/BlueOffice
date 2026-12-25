@@ -1,4 +1,11 @@
-import type { BookmarkInfo, CommentInfo, DocObject, NoteInfo, OutlineItem, Pos } from '@blueoffice/platform';
+import type {
+  BookmarkInfo,
+  CommentInfo,
+  DocObject,
+  NoteInfo,
+  OutlineItem,
+  Pos,
+} from '@blueoffice/platform';
 
 export const GO_TO_KINDS = [
   'page',

@@ -125,7 +125,7 @@ fn a_tab_and_a_group_of_ones_own() {
     assert_eq!(groups[0].name, "Review");
     assert_eq!(groups[0].items, ["zoom.in", "tool.highlight"]);
     // Home is hidden by its check box, but not when it would be the last one.
-    choose(&mut w, "tree", 1);
+    choose(&mut w, "tree", 2);
     w.form25().expect("dialog").part = 2;
     w.quick_input27();
     assert!(!w.dialog28.work.tabs[0].shown);
@@ -151,10 +151,10 @@ fn groups_of_the_app_move_go_and_travel_by_file() {
     // Open Home's line and take its second group away.
     w.form25().expect("dialog").part = 1;
     w.quick_input27();
-    choose(&mut w, "tree", 3);
+    choose(&mut w, "tree", 4);
     let before = w.built_groups28(0).len();
     w.quick_button27("removeItem");
-    choose(&mut w, "tree", 2);
+    choose(&mut w, "tree", 3);
     w.quick_button27("itemDown");
     let order = |w: &ReaderWindow| -> Vec<Option<usize>> {
         let groups = w.dialog28.work.tabs[0].groups.as_ref().expect("groups");
@@ -178,4 +178,38 @@ fn groups_of_the_app_move_go_and_travel_by_file() {
     assert!(other.file_picked25("custom28", path, b"hello"));
     other.pop25();
     assert_eq!(order(&other), order(&w));
+}
+
+/// Round 29: headings over the two kinds of tabs, the list of kinds, and the File commands.
+#[test]
+fn the_tree_has_headings_and_the_file_group_is_whole() {
+    let mut w = window();
+    page(&mut w, RIBBON);
+    let names = |w: &mut ReaderWindow| -> Vec<String> {
+        let f = w.form25().expect("dialog");
+        let list = f.ctls.iter().find_map(|c| match c {
+            crate::editor_form8::Ctl::ListBox {
+                id: "tree", items, ..
+            } => Some(items.clone()),
+            _ => None,
+        });
+        list.expect("tree")
+    };
+    assert_eq!(names(&mut w)[..2], ["Main Tabs", "Home"]);
+    // A heading is no tab: nothing can be done with it.
+    choose(&mut w, "tree", 1);
+    assert_eq!(w.line28(), None);
+    w.quick_button27("rename");
+    assert_eq!(w.form25().expect("dialog").pick("canName"), 0);
+    w.form25().expect("dialog").set("tabsOf", Val::Pick(2));
+    w.quick_input27();
+    assert_eq!(names(&mut w).len(), 0, "no contextual tab is open");
+    for id in ["bs.batch", "bs.share", "bs.revert", "bs.skins"] {
+        assert!(w.file_commands28().iter().any(|c| c.id == id), "{id}");
+        assert!(w.item28(id).is_some(), "{id}");
+    }
+    assert!(w.file_commands28().iter().all(|c| c.id != "bs.index"));
+    w.quick_button27("cancel");
+    w.run_command("bs.skins", &Fixed);
+    assert_eq!(w.tabs5.backstage.as_ref().map(|b| b.page), Some("bs.skins"));
 }

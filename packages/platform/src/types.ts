@@ -287,6 +287,8 @@ export interface FormatState {
   superscript: boolean;
   subscript: boolean;
   font: string | null;
+  /** The theme font it comes from: `+Body` or `+Headings`. */
+  themeFont?: string;
   sizeHalfPoints: number | null;
   color: string | null;
   highlight: string | null;
@@ -384,6 +386,8 @@ export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' |
   gutter?: number;
   /** §17.6.23 vAlign. */
   vAlign?: 'top' | 'center' | 'both' | 'bottom';
+  /** §17.11.16 noEndnote: endnotes wait for the end of the next section. */
+  noEndnote?: boolean;
   /** §17.6.22 type: how the section starts. */
   start?: 'continuous' | 'nextColumn' | 'nextPage' | 'evenPage' | 'oddPage';
   /** §17.10.6 titlePg. */
@@ -437,6 +441,8 @@ export interface TableState {
   rowExact?: boolean;
   /** Default top / bottom cell margins in twips. */
   cellMarginV?: [number, number];
+  /** Space between cells in twips (0 = none). */
+  cellSpacing?: number;
   /** Alternative text (§17.4.62 tblCaption, §17.4.47 tblDescription). */
   caption?: string;
   description?: string;
@@ -577,6 +583,8 @@ export type TableEdit =
   | { kind: 'splitTable' }
   | { kind: 'cellMargins'; left: number; right: number }
   | { kind: 'cellMarginsVertical'; top: number; bottom: number }
+  /** Space between cells in twips (0: none). */
+  | { kind: 'cellSpacing'; twips: number }
   | { kind: 'indent'; twips: number }
   | { kind: 'allowRowBreak'; on: boolean }
   | { kind: 'rowHeightRule'; exact: boolean }
@@ -1024,6 +1032,12 @@ export type EditCommand =
   | { cmd: 'dragTo'; page: number; x: number; y: number }
   | { cmd: 'selectSentence'; page: number; x: number; y: number }
   /** Block (column) selection: Alt+drag (`extend` while dragging), Ctrl+Shift+F8 + arrows. */
+  /** Select more text besides the selection (Ctrl+drag); `dragTo` extends the new range. */
+  | { cmd: 'addRange'; page: number; x: number; y: number }
+  /** Several ranges of the main text; typing goes to the last one. */
+  | { cmd: 'selectRanges'; ranges: Selection[] }
+  /** Select all text formatted like the text at the selection. */
+  | { cmd: 'selectSimilar' }
   | { cmd: 'blockSelect'; page: number; x: number; y: number; extend?: boolean }
   | { cmd: 'blockMove'; motion: Motion }
   | { cmd: 'blockClear' }
@@ -1448,7 +1462,10 @@ export interface PageLayoutState {
       | 'twoOnOne'
       | 'bookFold'
     >
-  >;
+  > & {
+    /** Absent: the endnotes are not printed at the end of sections. */
+    noEndnote?: boolean;
+  };
 }
 
 /** Pages showing the page borders (§17.18.63 ST_PageBorderDisplay). */
@@ -1464,6 +1481,8 @@ export interface PageBordersSpec {
   color?: string | null;
   /** Distance in points (0–31). */
   space?: number;
+  /** The distance of each edge (top, left, bottom, right) when they differ. */
+  spaces?: [number, number, number, number];
   /** Top, left, bottom, right. */
   sides?: [boolean, boolean, boolean, boolean];
   offsetFromPage?: boolean;
@@ -1497,7 +1516,13 @@ export interface WatermarkSpec {
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
 export interface DesignState {
   pageColor: string | null;
-  borders: (Required<PageBordersSpec> & { art: boolean }) | null;
+  /** Families of the theme fonts `+Headings` and `+Body`. */
+  headingFont?: string;
+  bodyFont?: string;
+  borders:
+    | (Required<Omit<PageBordersSpec, 'spaces'>> &
+        Pick<PageBordersSpec, 'spaces'> & { art: boolean })
+    | null;
   watermark: {
     text?: string;
     font?: string;
@@ -1637,6 +1662,17 @@ export type DocChartCommand =
       height?: number;
     } & import('./chartDesign').ChartDesignSpec)
   | { cmd: 'chartInfo' }
+  /** Picture of the chart `insertChart` would insert (answer in `chartPreview`). */
+  | {
+      cmd: 'chartPreview';
+      kind: SlideChartKind;
+      title?: string;
+      data?: SlideChartData;
+      template?: import('./chartDesign').ChartTemplate;
+      texts?: import('./chartDesign').ChartLayoutTexts;
+      width: number;
+      height: number;
+    }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; width?: number; height?: number };
 
@@ -1705,8 +1741,12 @@ export interface EditResult {
   chart?: DocChartInfo | null;
   /** Chart Design gallery (`chartGallery`). */
   chartGallery?: import('./chartDesign').ChartGallery;
+  /** SVG picture (`chartPreview`). */
+  chartPreview?: string;
   info: DocInfo;
   selection: Selection;
+  /** Every selected range in document order, when there are several. */
+  textRanges?: Selection[];
   caret: CaretRect | null;
   rects: SelRect[];
   /** Pages whose display list changed. */
@@ -2413,8 +2453,19 @@ export interface SlideHfSpec {
 /** Top-level shapes of the current slide as a click hits them (`shapeBoxes`), bottom to top. */
 export interface SlideShapeBoxes {
   tolerance: number;
-  /** Each shape's selection box and the boxes a click hits (a group: its shapes). */
-  shapes: { id: number; rect: SlideBox; boxes: SlideBox[] }[];
+  /**
+   * Each shape's selection box and the boxes a click hits (a group: its shapes); `upright`:
+   * it cannot be turned (tables, charts); `text`: a click there goes into its text; `hollow`:
+   * nothing is painted inside, only its edge and its text are hit.
+   */
+  shapes: {
+    id: number;
+    rect: SlideBox;
+    boxes: SlideBox[];
+    upright?: boolean;
+    text?: SlideBox;
+    hollow?: boolean;
+  }[];
 }
 
 /** Type of a freeform anchor point (how its control points move together). */
@@ -2659,6 +2710,17 @@ export type SlideCommand =
       /** Chart template to format the new chart with (CORE-CHART-007). */
       template?: import('./chartDesign').ChartTemplate;
       texts?: import('./chartDesign').ChartLayoutTexts;
+    }
+  /** Picture of the chart `insertChart` would insert (answer in `chartPreview`). */
+  | {
+      cmd: 'chartPreview';
+      kind: SlideChartKind;
+      title?: string;
+      data?: SlideChartData;
+      template?: import('./chartDesign').ChartTemplate;
+      texts?: import('./chartDesign').ChartLayoutTexts;
+      width: number;
+      height: number;
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
@@ -3418,6 +3480,8 @@ export interface SlideEditResult {
   chart?: SlideChartInfo;
   /** Answer of `chartGallery`. */
   chartGallery?: import('./chartDesign').ChartGallery;
+  /** SVG picture (`chartPreview`). */
+  chartPreview?: string;
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;

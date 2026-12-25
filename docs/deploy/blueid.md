@@ -2,7 +2,7 @@
 
 BlueOffice dùng BlueID làm nhà cung cấp định danh chung của bộ Blue (BlueMail, BlueChat, BlueDrive, BlueAdmin…).
 Hợp đồng: `docs/05-hop-dong-tich-hop.md` của kho BlueID, **phiên bản 1.26** (R-OFFICE-01 đăng ký tài nguyên BlueOffice).
-Gói: `BlueID.AspNetCore` 1.38.0 từ GitHub Packages (`nuget.config`, biến `GITHUB_PACKAGES_TOKEN` — token cổ điển chỉ
+Gói: `BlueID.AspNetCore` 1.80.0 từ GitHub Packages (`nuget.config`, biến `GITHUB_PACKAGES_TOKEN` — token cổ điển chỉ
 `read:packages`; CI dùng secret `BLUEID_PACKAGES_TOKEN`; Docker: `--secret id=nuget_token,env=GITHUB_PACKAGES_TOKEN`).
 
 Không cấu hình `BlueId:Issuer` thì server chạy như trước (OIDC chung `Auth:*` hoặc khoá dev), một tenant `""`.

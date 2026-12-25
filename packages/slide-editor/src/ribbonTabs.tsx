@@ -576,6 +576,73 @@ export function shapesMenu(c: RibbonContext): RibbonItem {
   });
 }
 
+/** Presets of the gallery: the shapes that can take the place of another one. */
+const PRESET_OF: Record<string, string> = {
+  'insert.rect': 'rect',
+  'insert.ellipse': 'ellipse',
+  'insert.triangle': 'triangle',
+  'insert.arrow': 'rightArrow',
+};
+
+export const CHANGE_SHAPES = SHAPE_TILES.flatMap((s) => {
+  const preset = s.preset ?? PRESET_OF[s.id];
+  return preset ? [{ preset, name: s.name, path: s.path }] : [];
+});
+
+/** The shapes that can replace the outline of the selected one, as tiles. */
+export function ChangeShapeTiles({
+  t,
+  exec,
+  close,
+}: {
+  t: T;
+  exec: (id: string) => void;
+  close: () => void;
+}) {
+  const items = CHANGE_SHAPES.map((s) => ({
+    id: `shape.change.${s.preset}`,
+    label: t(s.name),
+    icon: <ShapeDrawing path={s.path} />,
+    onSelect: () => exec(`shape.change.${s.preset}`),
+  }));
+  return (
+    <div className={styles.shapes} role="group" aria-label={t('slideObject.changeShape')}>
+      <Tiles items={items} tile={(i) => i.icon} onDone={close} />
+    </div>
+  );
+}
+
+/** Insert Shapes on a format tab: the first shapes in three rows, all of them under the arrow. */
+export function shapesGallery(c: RibbonContext): RibbonItem {
+  const { t, item } = c;
+  const label = t('commands.insert.shapes');
+  const items = SHAPE_TILES.map((s) => ({
+    ...item(s.id, t(s.name), <ShapeDrawing path={s.path} />),
+    iconName: '',
+  }));
+  return kit(c).control(
+    'insert.shapesGallery',
+    label,
+    <div className={styles.shapeStrip} role="group" aria-label={label}>
+      <div className={styles.shapeRows}>
+        <Tiles items={items.slice(0, 9)} tile={(i) => i.icon} />
+      </div>
+      <Popover
+        label={label}
+        testId="shapes-gallery"
+        className={styles.galleryMore}
+        trigger={<ChevronDown size={14} aria-hidden />}
+      >
+        {(close) => (
+          <div className={styles.shapes} role="group" aria-label={label}>
+            <Tiles items={items} tile={(i) => i.icon} onDone={close} />
+          </div>
+        )}
+      </Popover>
+    </div>,
+  );
+}
+
 function ShapeDrawing({ path }: { path: string }) {
   return (
     <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">

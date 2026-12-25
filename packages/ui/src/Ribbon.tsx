@@ -669,7 +669,10 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
   // Icon columns of a compact group: every button small, whatever its full size (`labelled`
   // stacks them; compact buttons hide the name).
   const columnItems: RibbonItem[] = compact
-    ? group.items.map((i) => ({ ...i, size: 'small', labelled: true }))
+    ? group.items.map((i) =>
+        // A control as high as the group (three rows of its own) keeps a column for itself.
+        i.render && i.size === 'large' ? i : { ...i, size: 'small', labelled: true },
+      )
     : group.items;
   return (
     <div

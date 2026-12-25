@@ -1602,14 +1602,17 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     await waitFor(() =>
       expect(cmds()).toContainEqual({ cmd: 'setTransition', transition: { kind: 'push' } }),
     );
-    // The pane opens with the tab and shows the slide's transition.
-    await screen.findByTestId('anim-pane');
-    await waitFor(() =>
-      expect((screen.getByTestId('transition-kind') as HTMLSelectElement).value).toBe('push'),
-    );
     fireEvent.click(screen.getByText('Áp dụng cho mọi slide'));
     await waitFor(() =>
       expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setTransition', all: true })),
+    );
+    // No tab opens the pane; its button does. It shows the slide's transition too.
+    expect(screen.queryByTestId('anim-pane')).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Hiệu ứng' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ngăn hiệu ứng' }));
+    await screen.findByTestId('anim-pane');
+    await waitFor(() =>
+      expect((screen.getByTestId('transition-kind') as HTMLSelectElement).value).toBe('push'),
     );
 
     // Select the title and add a fly-in, then edit its trigger and duration.
@@ -1678,30 +1681,37 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
     fireEvent.click(await screen.findByText('Biểu đồ'));
     await screen.findByTestId('chart-dialog');
-    fireEvent.change(screen.getByTestId('chart-kind'), { target: { value: 'line' } });
+    fireEvent.click(screen.getByTestId('chart-group-line'));
+    fireEvent.click(screen.getByTestId('chart-ok'));
+    await waitFor(() =>
+      expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'insertChart', kind: 'line' })),
+    );
+    // Its data is edited once it is there.
+    await screen.findByTestId('chart-data-dialog');
     fireEvent.change(screen.getByTestId('chart-title'), { target: { value: 'Doanh thu' } });
     fireEvent.change(screen.getByTestId('chart-cell-0-0'), { target: { value: '7,5' } });
     fireEvent.click(screen.getByTestId('chart-add-row'));
-    fireEvent.click(screen.getByTestId('chart-ok'));
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
     await waitFor(() =>
       expect(cmds()).toContainEqual(
-        expect.objectContaining({ cmd: 'insertChart', kind: 'line', title: 'Doanh thu' }),
+        expect.objectContaining({ cmd: 'setChart', title: 'Doanh thu' }),
       ),
     );
-    const ins = cmds().find((c) => c.cmd === 'insertChart') as Extract<
+    const ins = cmds().find((c) => c.cmd === 'setChart') as Extract<
       SlideCommand,
-      { cmd: 'insertChart' }
+      { cmd: 'setChart' }
     >;
-    expect(ins.data?.categories).toEqual(['Mục 1', 'Mục 2', 'Mục 3', 'Mục 4', '5']);
+    // The grid shows the chart of the engine (here the fake one), with the new row.
+    expect(ins.data?.categories).toEqual(['Q1', 'Q2', '3']);
     expect(ins.data?.series[0]!.values[0]).toBe(7.5);
-    expect(ins.data?.series[0]!.values[4]).toBeNull();
+    expect(ins.data?.series[0]!.values[2]).toBeNull();
     // The chart tab edits the selected chart.
     fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Thiết kế biểu đồ' }));
     fireEvent.click(await screen.findByText('Sửa dữ liệu'));
-    await screen.findByTestId('chart-dialog');
+    await screen.findByTestId('chart-data-dialog');
     expect((screen.getByTestId('chart-title') as HTMLInputElement).value).toBe('Doanh thu');
     fireEvent.change(screen.getByTestId('chart-legend'), { target: { value: 'none' } });
-    fireEvent.click(screen.getByTestId('chart-ok'));
+    fireEvent.click(screen.getByTestId('chart-data-ok'));
     await waitFor(() =>
       expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setChart', legend: 'none' })),
     );
@@ -1714,12 +1724,12 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
     fireEvent.click(await screen.findByText('Biểu đồ'));
     await screen.findByTestId('chart-dialog');
-    const kind = screen.getByTestId('chart-kind') as HTMLSelectElement;
-    const labels = Array.from(kind.options).map((o) => o.textContent);
-    expect(labels).toContain('Thác nước');
-    expect(labels).toContain('Phễu');
-    expect(labels).toContain('Chứng khoán: khối lượng–mở–cao–thấp–đóng');
-    fireEvent.change(kind, { target: { value: 'waterfall' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Chứng khoán' }));
+    screen.getByRole('radio', { name: 'Chứng khoán: khối lượng–mở–cao–thấp–đóng' });
+    // A category starts with its first kind.
+    expect(screen.getByTestId('chart-kind').dataset.value).toBe('stock');
+    expect(screen.getByTestId('chart-group-funnel')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('chart-group-waterfall'));
     fireEvent.click(screen.getByTestId('chart-ok'));
     await waitFor(() =>
       expect(cmds()).toContainEqual(

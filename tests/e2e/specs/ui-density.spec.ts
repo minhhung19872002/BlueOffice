@@ -5,17 +5,27 @@ test('density: touch makes ribbon buttons ≥ 40px targets, compact makes them s
 }) => {
   await page.goto('/doc');
   await page.getByRole('tab', { name: 'Xem', exact: true }).click();
-  const button = page.getByRole('button', { name: 'Mật độ: Thường' });
+  // File › Options, as the other settings of the interface.
+  const pick = async (density: string) => {
+    await page.getByTestId('file-tab').click();
+    await page
+      .getByRole('navigation', { name: 'Tệp' })
+      .getByRole('button', { name: 'Tùy chọn', exact: true })
+      .click();
+    await page.getByLabel('Mật độ hiển thị').selectOption({ label: density });
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('backstage')).toHaveCount(0);
+  };
   const heightOf = () =>
     page.evaluate(() => {
       const els = Array.from(document.querySelectorAll('[role="tabpanel"] button'));
       return Math.min(...els.map((e) => e.getBoundingClientRect().height).filter((h) => h > 0));
     });
   const normal = await heightOf();
-  await button.click();
+  await pick('Gọn');
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
   const compact = await heightOf();
-  await page.getByRole('button', { name: 'Mật độ: Gọn' }).click();
+  await pick('Cảm ứng');
   await expect(page.locator('html')).toHaveAttribute('data-density', 'touch');
   const touch = await heightOf();
   expect(compact).toBeLessThan(normal);

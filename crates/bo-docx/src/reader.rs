@@ -3273,6 +3273,8 @@ fn read_sect_pr(
                     .filter(|d| d.rotation() != 0);
             }
             b"titlePg" => s.title_page = on_off(e),
+            // §17.11.16 noEndnote
+            b"noEndnote" => s.layout.no_endnote = on_off(e),
             // §17.6.6 formProt
             b"formProt" => s.form_unprotected = !on_off(e),
             // §17.6.22 type

@@ -50,6 +50,8 @@ pub struct SlideSpec {
     pub layout: LayoutKind,
     /// Shapes of the slide tree, back to front.
     pub shapes: Vec<ShapeSpec>,
+    /// Left out of the show (§19.3.1.38 sld@show).
+    pub hidden: bool,
     /// Speaker notes, one string per paragraph.
     pub notes: Vec<String>,
     /// Solid background colour (`p:bg/p:bgPr`).
@@ -82,18 +84,22 @@ pub struct TransitionSpec {
 pub struct AnimSpec {
     /// Index of the target in [`SlideSpec::shapes`].
     pub shape: usize,
+    /// Plays on the outermost group around that shape.
+    pub group: bool,
     /// The effect (its `shape_id` is replaced by the target's id).
     pub animation: bo_model::slide::Animation,
     /// A motion path's §19.5.4 animMotion@path: the effect is written as a custom path.
     pub motion_path: Option<String>,
 }
 
-/// §19.3.1.48 timing of the effects whose target was written (`written` = shape index → id).
-fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32)]) -> String {
+/// §19.3.1.48 timing of the effects whose target was written (`written` = shape index → id, id of
+/// its outermost group).
+fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> String {
     let animations: Vec<_> = anims
         .iter()
         .filter_map(|a| {
-            let id = written.iter().find(|(k, _)| *k == a.shape)?.1;
+            let (_, own, outer) = *written.iter().find(|(k, ..)| *k == a.shape)?;
+            let id = outer.filter(|_| a.group).unwrap_or(own);
             let mut x = a.animation.clone();
             x.shape_id = id;
             if let Some(p) = &a.motion_path {
@@ -326,6 +332,9 @@ pub struct ShapeSpec {
     pub shadow: Option<ShadowSpec>,
     /// A clip the picture plays (its poster frame is `picture`).
     pub media: Option<MediaSpec>,
+    /// The groups around the shape (§19.3.1.22 grpSp), outermost first, by a number of their own
+    /// on the slide. The shapes of a group follow each other.
+    pub group: Vec<u32>,
 }
 
 /// An outer shadow (§20.1.8.49 `outerShdw`).
@@ -443,6 +452,8 @@ pub struct RunSpec {
     pub color: Option<String>,
     /// Latin typeface (`a:latin/@typeface`).
     pub font: Option<String>,
+    /// Address of the run's hyperlink out of the file (§21.1.2.3.5 hlinkClick).
+    pub link: Option<String>,
 }
 
 impl RunSpec {
@@ -477,7 +488,10 @@ fn solid(c: &str) -> String {
     )
 }
 
-fn run_xml(r: &RunSpec) -> String {
+/// Relationship ids of the hyperlink addresses of a slide.
+type Links = std::collections::BTreeMap<String, String>;
+
+fn run_xml(r: &RunSpec, links: &Links) -> String {
     let mut a = String::from(r#" lang="vi-VN""#);
     if let Some(sz) = r.size {
         // §21.1.10.72: 1–4000 pt.
@@ -500,6 +514,10 @@ fn run_xml(r: &RunSpec) -> String {
     if let Some(f) = r.font.as_deref().filter(|f| !f.is_empty()) {
         let _ = write!(kids, r#"<a:latin typeface="{}"/>"#, escape(f));
     }
+    if let Some(id) = r.link.as_ref().and_then(|l| links.get(l)) {
+        // §21.1.2.3.5 hlinkClick, after the fonts in CT_TextCharacterProperties.
+        let _ = write!(kids, r#"<a:hlinkClick r:id="{id}"/>"#);
+    }
     // Line breaks inside a paragraph become `a:br` (§21.1.2.2.1).
     let mut out = String::new();
     for (i, part) in r.text.split(['\u{2028}', '\u{b}']).enumerate() {
@@ -517,7 +535,7 @@ fn run_xml(r: &RunSpec) -> String {
     out
 }
 
-fn para_xml(p: &ParaSpec) -> String {
+fn para_xml(p: &ParaSpec, links: &Links) -> String {
     let mut attrs = String::new();
     if p.level > 0 {
         let _ = write!(attrs, r#" lvl="{}""#, p.level.min(8));
@@ -540,7 +558,7 @@ fn para_xml(p: &ParaSpec) -> String {
     } else {
         format!("<a:pPr{attrs}>{bullet}</a:pPr>")
     };
-    let runs: String = p.runs.iter().map(run_xml).collect();
+    let runs: String = p.runs.iter().map(|r| run_xml(r, links)).collect();
     format!(r#"<a:p>{ppr}{runs}<a:endParaRPr lang="vi-VN" dirty="0"/></a:p>"#)
 }
 
@@ -621,7 +639,7 @@ fn geometry(s: &ShapeSpec) -> String {
 
 /// A table cell (§21.1.3.16 `tc`): its text body and `tcPr` (margins, anchor, borders in
 /// the schema's order `lnL lnR lnT lnB`, then the fill).
-fn cell_xml(c: &CellSpec) -> String {
+fn cell_xml(c: &CellSpec, links: &Links) -> String {
     let mut a = String::new();
     if c.grid_span > 1 {
         let _ = write!(a, r#" gridSpan="{}""#, c.grid_span);
@@ -638,7 +656,7 @@ fn cell_xml(c: &CellSpec) -> String {
     let paras: String = if c.text.is_empty() {
         r#"<a:p><a:endParaRPr lang="vi-VN" dirty="0"/></a:p>"#.to_owned()
     } else {
-        c.text.iter().map(para_xml).collect()
+        c.text.iter().map(|p| para_xml(p, links)).collect()
     };
     let [l, r, t, b] = c.margins.map(|m| m.clamp(0, 51_206_400));
     let anchor = c
@@ -676,7 +694,7 @@ fn cell_xml(c: &CellSpec) -> String {
 }
 
 /// A table frame (§19.3.1.21 `graphicFrame`, §21.1.3.13 `tbl`).
-fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec) -> String {
+fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec, links: &Links) -> String {
     let mut grid = String::new();
     for w in &t.columns {
         let _ = write!(grid, r#"<a:gridCol w="{}"/>"#, (*w).max(0));
@@ -685,11 +703,11 @@ fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec) -> String {
     for r in &t.rows {
         let _ = write!(rows, r#"<a:tr h="{}">"#, r.height.max(0));
         for c in r.cells.iter().take(t.columns.len()) {
-            rows.push_str(&cell_xml(c));
+            rows.push_str(&cell_xml(c, links));
         }
         // Every row has a cell for every grid column (§21.1.3.18).
         for _ in r.cells.len()..t.columns.len() {
-            rows.push_str(&cell_xml(&CellSpec::default()));
+            rows.push_str(&cell_xml(&CellSpec::default(), links));
         }
         rows.push_str("</a:tr>");
     }
@@ -702,7 +720,13 @@ fn table_xml(id: u32, name: &str, s: &ShapeSpec, t: &TableSpec) -> String {
     )
 }
 
-fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>, clip: Option<(&str, &str)>) -> String {
+fn shape_xml(
+    id: u32,
+    s: &ShapeSpec,
+    rid: Option<&str>,
+    clip: Option<(&str, &str)>,
+    links: &Links,
+) -> String {
     let name = if s.name.is_empty() {
         format!("Shape {id}")
     } else {
@@ -710,7 +734,7 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>, clip: Option<(&str, &str
     };
     let name = escape(&name);
     if let Some(t) = &s.table {
-        return table_xml(id, &name, s, t);
+        return table_xml(id, &name, s, t, links);
     }
     let mut sp_pr = format!("{}{}", xfrm(s), geometry(s));
     match &s.fill {
@@ -815,7 +839,7 @@ fn shape_xml(id: u32, s: &ShapeSpec, rid: Option<&str>, clip: Option<(&str, &str
         let paras: String = if s.text.is_empty() {
             r#"<a:p><a:endParaRPr lang="vi-VN" dirty="0"/></a:p>"#.to_owned()
         } else {
-            s.text.iter().map(para_xml).collect()
+            s.text.iter().map(|p| para_xml(p, links)).collect()
         };
         format!("<p:txBody><a:bodyPr{wrap}{anchor}/><a:lstStyle/>{paras}</p:txBody>")
     };
@@ -829,6 +853,12 @@ fn rels_xml(rels: &[(String, String, String)]) -> Vec<u8> {
         r#"{DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">"#
     );
     for (id, ty, target) in rels {
+        // §21.1.2.3.5: the address of a hyperlink is outside the package.
+        let mode = if ty == "hyperlink" {
+            r#" TargetMode="External""#
+        } else {
+            ""
+        };
         let ty = if ty.contains("://") {
             ty.clone()
         } else {
@@ -836,12 +866,71 @@ fn rels_xml(rels: &[(String, String, String)]) -> Vec<u8> {
         };
         let _ = write!(
             s,
-            r#"<Relationship Id="{id}" Type="{ty}" Target="{}"/>"#,
+            r#"<Relationship Id="{id}" Type="{ty}" Target="{}"{mode}/>"#,
             escape(target)
         );
     }
     s.push_str("</Relationships>");
     s.into_bytes()
+}
+
+/// The hyperlink addresses in the text of `s`, its table included.
+fn link_targets(s: &ShapeSpec) -> impl Iterator<Item = &String> {
+    let cells = s
+        .table
+        .iter()
+        .flat_map(|t| &t.rows)
+        .flat_map(|r| &r.cells)
+        .flat_map(|c| &c.text);
+    s.text
+        .iter()
+        .chain(cells)
+        .flat_map(|p| &p.runs)
+        .filter_map(|r| r.link.as_ref())
+        // A place in the file it came from means nothing in this one.
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+}
+
+/// The groups around `s`; a placeholder or table is never in one (§19.3.1.36 ph,
+/// §20.1.2.2.19 graphicFrameLocks@noGrp).
+fn groups_of(s: &ShapeSpec) -> &[u32] {
+    /// Levels kept.
+    const DEEPEST: usize = 16;
+    if s.placeholder.is_some() || s.table.is_some() {
+        return &[];
+    }
+    &s.group[..s.group.len().min(DEEPEST)]
+}
+
+/// The box around `shapes` as they stand, turned ones included: left, top, width, height.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+fn bounds<'a>(shapes: impl Iterator<Item = &'a ShapeSpec>) -> [i64; 4] {
+    let mut b: Option<[f64; 4]> = None;
+    for s in shapes {
+        let (hw, hh) = (s.cx.max(0) as f64 / 2.0, s.cy.max(0) as f64 / 2.0);
+        let (sn, cs) = (f64::from(s.rot) / 60_000.0).to_radians().sin_cos();
+        let (w, h) = (hw * cs.abs() + hh * sn.abs(), hw * sn.abs() + hh * cs.abs());
+        let (mx, my) = (s.x as f64 + hw, s.y as f64 + hh);
+        let c = [mx - w, my - h, mx + w, my + h];
+        b = Some(b.map_or(c, |b| {
+            [
+                b[0].min(c[0]),
+                b[1].min(c[1]),
+                b[2].max(c[2]),
+                b[3].max(c[3]),
+            ]
+        }));
+    }
+    let [l, t, r, bottom] = b.unwrap_or_default().map(|v| v.round() as i64);
+    [l, t, r - l, bottom - t]
+}
+
+/// The start of a group (§19.3.1.22 grpSp) whose children keep the slide's coordinates
+/// (§20.1.7.2 chExt, §20.1.7.3 chOff equal to the group's own box).
+fn group_head(id: u32, [x, y, cx, cy]: [i64; 4]) -> String {
+    format!(
+        r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{id}" name="Group {id}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/><a:chOff x="{x}" y="{y}"/><a:chExt cx="{cx}" cy="{cy}"/></a:xfrm></p:grpSpPr>"#
+    )
 }
 
 fn rel(id: &str, ty: &str, target: &str) -> (String, String, String) {
@@ -992,7 +1081,7 @@ const NOTES_MASTER: &str = r#"<p:notesMaster xmlns:a="http://schemas.openxmlform
 fn notes_xml(paras: &[String]) -> String {
     let body: String = paras
         .iter()
-        .map(|p| para_xml(&ParaSpec::plain(p)))
+        .map(|p| para_xml(&ParaSpec::plain(p), &Links::new()))
         .collect();
     let body = if body.is_empty() {
         r#"<a:p><a:endParaRPr lang="vi-VN"/></a:p>"#.to_owned()
@@ -1156,7 +1245,20 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             &format!("../slideLayouts/slideLayout{layout}.xml"),
         )];
         let mut shapes = String::new();
-        let mut written: Vec<(usize, u32)> = Vec::new();
+        let mut written: Vec<(usize, u32, Option<u32>)> = Vec::new();
+        let mut links = Links::new();
+        for l in s.shapes.iter().flat_map(link_targets) {
+            if !links.contains_key(l) {
+                let rid = format!("rId{}", rels.len() + 1);
+                rels.push(rel(&rid, "hyperlink", l));
+                links.insert(l.clone(), rid);
+            }
+        }
+        // The open groups: number and shape id.
+        let mut open: Vec<(u32, u32)> = Vec::new();
+        let mut next_id = u32::try_from(s.shapes.len())
+            .unwrap_or(u32::MAX / 2)
+            .saturating_add(2);
         for (k, sh) in s.shapes.iter().enumerate() {
             let id = u32::try_from(k).unwrap_or(u32::MAX - 2).saturating_add(2);
             let rid = match &sh.picture {
@@ -1181,7 +1283,23 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             if sh.picture.is_some() && rid.is_none() {
                 continue;
             }
-            written.push((k, id));
+            let path = groups_of(sh);
+            let same = open
+                .iter()
+                .zip(path)
+                .take_while(|(o, g)| o.0 == **g)
+                .count();
+            shapes.push_str(&"</p:grpSp>".repeat(open.len() - same));
+            open.truncate(same);
+            for d in same..path.len() {
+                let members = s.shapes[k..]
+                    .iter()
+                    .take_while(|m| groups_of(m).starts_with(&path[..=d]));
+                shapes.push_str(&group_head(next_id, bounds(members)));
+                open.push((path[d], next_id));
+                next_id += 1;
+            }
+            written.push((k, id, open.first().map(|o| o.1)));
             let clip = match (&sh.media, &rid) {
                 (Some(m), Some(_)) if clip_type(&m.ext).is_some() => {
                     clip_n += 1;
@@ -1214,8 +1332,10 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
                 sh,
                 rid.as_deref(),
                 clip.as_ref().map(|(l, e)| (l.as_str(), e.as_str())),
+                &links,
             ));
         }
+        shapes.push_str(&"</p:grpSp>".repeat(open.len()));
         let bg = if let Some(g) = &s.background_gradient {
             format!(
                 "<p:bg><p:bgPr>{}<a:effectLst/></p:bgPr></p:bg>",
@@ -1238,11 +1358,12 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             .map(transition_xml)
             .unwrap_or_default();
         let timing = timing_xml(&s.animations, &written);
+        let show = if s.hidden { r#" show="0""# } else { "" };
         let name = format!("/ppt/slides/slide{}.xml", i + 1);
         pkg.put_part(
             &name,
             format!(
-                r"{DECL}<p:sld {NS}><p:cSld>{bg}<p:spTree>{TREE_HEAD}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{transition}{timing}</p:sld>"
+                r"{DECL}<p:sld {NS}{show}><p:cSld>{bg}<p:spTree>{TREE_HEAD}{shapes}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>{transition}{timing}</p:sld>"
             )
             .into_bytes(),
         );
@@ -1292,6 +1413,7 @@ mod tests {
             title: Some("Thử & kiểm".into()),
             slides: vec![
                 SlideSpec {
+                    hidden: false,
                     background_gradient: None,
                     transition: None,
                     animations: Vec::new(),

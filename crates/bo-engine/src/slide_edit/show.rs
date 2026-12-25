@@ -749,6 +749,17 @@ fn kind_of(d: &transitions::TransitionDef) -> TransitionKind {
     }
 }
 
+/// The duration of a transition (`p14:dur`) with the speed older readers go by (§19.3.1.50
+/// transition@spd; measured: 0.7 s and 0.75 s are `med`, 0.8 s and more `slow`).
+fn set_duration(t: &mut Transition, ms: u32) {
+    t.dur_ms = Some(ms);
+    t.speed = match ms {
+        0..=500 => None,
+        501..=750 => Some("med".into()),
+        _ => Some("slow".into()),
+    };
+}
+
 /// The transition after applying `spec` to `old`.
 fn with_spec(old: Option<&Transition>, spec: &TransitionSpec) -> R<Option<Transition>> {
     let mut t = old.cloned().unwrap_or_default();
@@ -764,8 +775,10 @@ fn with_spec(old: Option<&Transition>, spec: &TransitionSpec) -> R<Option<Transi
         let kind = kind_of(d);
         let (old_id, _, _) = kind_name(&t);
         if t.kind.as_ref() != Some(&kind) || old_id != d.id {
-            t.dir = None;
+            let (ms, variant) = transitions::initial(d.id);
+            t.dir = variant.map(str::to_owned);
             t.attrs.clear();
+            set_duration(&mut t, ms);
         }
         t.kind = Some(kind);
         Some(d)
@@ -780,7 +793,7 @@ fn with_spec(old: Option<&Transition>, spec: &TransitionSpec) -> R<Option<Transi
         t.dir = variant.map(str::to_owned);
     }
     if let Some(d) = spec.dur_ms {
-        t.dur_ms = Some(d.clamp(1, 60_000));
+        set_duration(&mut t, d.clamp(1, 60_000));
     }
     if let Some(c) = spec.advance_on_click {
         // advClick defaults to true (§19.3.1.50): only "false" is written.
@@ -1589,6 +1602,23 @@ mod tests {
         assert!(t.advance_on_click.is_none() && t.advance_after_ms.is_none());
         assert!(with_spec(Some(&t), &spec("none", None)).unwrap().is_none());
         assert!(with_spec(None, &spec("nope", None)).is_err());
+        // A newly chosen effect starts with its own duration and direction; choosing it again, or
+        // changing the timing only, keeps those of the slide.
+        let pick = |old: Option<&Transition>, kind: &str| {
+            let s = TransitionSpec {
+                kind: kind.into(),
+                ..TransitionSpec::default()
+            };
+            with_spec(old, &s).unwrap().unwrap()
+        };
+        let p = pick(None, "push");
+        assert_eq!((p.dir.as_deref(), p.dur_ms), (Some("u"), Some(1_000)));
+        assert_eq!(p.speed.as_deref(), Some("slow"));
+        let f = pick(Some(&p), "fade");
+        assert_eq!((f.dir.as_deref(), f.dur_ms), (Some("smooth"), Some(700)));
+        assert_eq!(f.speed.as_deref(), Some("med"));
+        let own = with_spec(Some(&f), &spec("keep", None)).unwrap().unwrap();
+        assert_eq!(pick(Some(&own), "fade").dur_ms, Some(800));
         // §19.3.1.47 split: orientation and direction from the variant.
         let s = with_spec(None, &spec("split", Some("vertIn")))
             .unwrap()

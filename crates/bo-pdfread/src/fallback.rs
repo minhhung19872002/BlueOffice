@@ -94,6 +94,20 @@ fn to_unicode(face: &ttf_parser::Face<'_>) -> Vec<u8> {
     s.into_bytes()
 }
 
+/// Width of `text` in points in fallback face `face_index` at `size` points.
+pub(crate) fn text_width(face_index: usize, text: &str, size: f32) -> f32 {
+    let face = face_data(face_index).and_then(|d| ttf_parser::Face::parse(d, 0).ok());
+    let Some(face) = face else {
+        return text.chars().count() as f32 * size * 0.5;
+    };
+    let units: u32 = text
+        .chars()
+        .filter_map(|c| face.glyph_hor_advance(face.glyph_index(c)?))
+        .map(u32::from)
+        .sum();
+    units as f32 * size / f32::from(face.units_per_em().max(1))
+}
+
 impl PdfDocument {
     /// The embedded font (serif, sans or monospaced) and `text` encoded for it (glyph ids).
     pub(crate) fn embed_text(

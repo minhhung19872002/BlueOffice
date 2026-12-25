@@ -3210,6 +3210,10 @@ fn sect_props_xml(sec: &Section) -> String {
     if sec.layout.v_align != bo_model::PageVAlign::Top {
         let _ = write!(s, "<w:vAlign w:val=\"{}\"/>", sec.layout.v_align.as_str());
     }
+    // §17.11.16 noEndnote.
+    if sec.layout.no_endnote {
+        s.push_str("<w:noEndnote/>");
+    }
     if sec.title_page {
         s.push_str("<w:titlePg/>");
     }

@@ -103,7 +103,7 @@ test('BlueSheet: macros of an .xlsm are shown read-only, drafted as BlueScript a
   await page.getByRole('tab', { name: 'Xem', exact: true }).click();
   await cmd(page, 'script.viewMacros').click();
   await expect(page.getByTestId('macro-viewer-code')).toHaveValue(source);
-  await page.getByTestId('macro-viewer').getByRole('button', { name: 'Đóng' }).click();
+  await page.getByTestId('macro-viewer').getByRole('button', { name: 'Đóng', exact: true }).click();
   await expect(page.getByTestId('macro-viewer')).toHaveCount(0);
 
   // Saving keeps the file macro-enabled with the very same VBA project.

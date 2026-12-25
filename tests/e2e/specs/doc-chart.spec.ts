@@ -49,11 +49,15 @@ test('BlueDoc: inserts a column chart, edits its data, makes it a line chart, sa
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.chart').click();
   const dialog = page.getByTestId('chart-dialog');
-  await expect(dialog.getByTestId('chart-kind')).toHaveValue('column');
-  await dialog.getByTestId('chart-cell-0-0').fill('7,5');
-  await dialog.getByTestId('chart-cell-1-1').fill('9');
+  await expect(dialog.getByTestId('chart-kind')).toHaveAttribute('data-value', 'column');
+  await expect(dialog.getByTestId('chart-preview').locator('img')).toBeVisible();
   await dialog.getByTestId('chart-ok').click();
-  await expect(dialog).toHaveCount(0);
+  // Its data is edited once it is there.
+  const data = page.getByTestId('chart-data-dialog');
+  await data.getByTestId('chart-cell-0-0').fill('7,5');
+  await data.getByTestId('chart-cell-1-1').fill('9');
+  await data.getByTestId('chart-data-ok').click();
+  await expect(data).toHaveCount(0);
   await expect(page.locator('.bo-page[data-page="1"]')).toHaveAttribute('data-rendered', 'true');
 
   // The new chart stays selected, with its Chart Design tab: make it a line chart.
@@ -85,9 +89,12 @@ test('BlueDoc: inserts a column chart, edits its data, makes it a line chart, sa
   await expect(chartTab).toBeVisible();
   await chartTab.click();
   await cmd(page, 'chart.edit').click();
-  await expect(dialog.getByTestId('chart-kind')).toHaveValue('line');
-  await expect(dialog.getByTestId('chart-cell-0-0')).toHaveValue('7.5');
-  await expect(dialog.getByTestId('chart-cell-1-1')).toHaveValue('9');
+  await expect(data.getByTestId('chart-cell-0-0')).toHaveValue('7.5');
+  await expect(data.getByTestId('chart-cell-1-1')).toHaveValue('9');
+  await page.keyboard.press('Escape');
+  await expect(data).toHaveCount(0);
+  await cmd(page, 'chart.changeType').click();
+  await expect(dialog.getByTestId('chart-kind')).toHaveAttribute('data-value', 'line');
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   expect(errors).toEqual([]);

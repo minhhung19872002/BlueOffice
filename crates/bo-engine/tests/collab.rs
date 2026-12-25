@@ -1413,3 +1413,66 @@ fn reused_slides_converge_and_undo_on_both_peers() {
         );
     });
 }
+
+fn select_ranges(p: &mut Peer, ranges: &[(usize, usize, usize)]) {
+    let r: Vec<_> = ranges
+        .iter()
+        .map(|(p, a, b)| serde_json::json!({"anchor": {"p": p, "o": a}, "focus": {"p": p, "o": b}}))
+        .collect();
+    p.cmd(&serde_json::json!({"cmd": "selectRanges", "ranges": r}).to_string());
+}
+
+fn ranges(p: &Peer) -> Vec<(usize, usize, usize)> {
+    p.engine
+        .selected_ranges()
+        .iter()
+        .map(|r| (r.anchor.para, r.anchor.offset, r.focus.offset))
+        .collect()
+}
+
+#[test]
+fn a_change_of_several_ranges_reaches_the_co_author() {
+    let (mut a, mut b) = pair("one two\nthree four\nfive six");
+    select_ranges(&mut a, &[(0, 0, 3), (1, 6, 10), (2, 0, 4)]);
+    a.cmd(r#"{"cmd":"formatText","format":{"kind":"bold"}}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(a.model(), b.model());
+    a.cmd(r#"{"cmd":"deleteForward"}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(b.text(), [" two", "three ", " six"]);
+    assert_eq!(a.model(), b.model());
+}
+
+#[test]
+fn commands_of_several_steps_reach_the_co_author() {
+    // Smart cut takes a space away besides the word; a drag deletes and pastes.
+    let (mut a, mut b) = pair("one two three\nfour five");
+    a.cmd(&range(0, 4, 0, 7));
+    a.cmd(r#"{"cmd":"cut"}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(a.text(), b.text());
+    a.cmd(&range(0, 0, 0, 3));
+    a.cmd(r#"{"cmd":"moveText","to":{"p":1,"o":5}}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(a.text(), b.text());
+}
+
+#[test]
+fn ranges_follow_a_co_authors_change_or_end() {
+    let (mut a, mut b) = pair("one two\nthree four\nfive six");
+    select_ranges(&mut a, &[(0, 0, 3), (1, 6, 10), (2, 0, 4)]);
+    // Text before two of them, and a new paragraph.
+    b.cmd(&sel(1, 0));
+    b.cmd(r#"{"cmd":"insertText","text":"XY"}"#);
+    b.cmd(r#"{"cmd":"splitParagraph"}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(ranges(&a), [(0, 0, 3), (2, 6, 10), (3, 0, 4)]);
+    // The text of one is deleted: that one goes.
+    b.cmd(&range(2, 5, 2, 10));
+    b.cmd(r#"{"cmd":"deleteForward"}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(ranges(&a), [(0, 0, 3), (3, 0, 4)]);
+    a.cmd(r#"{"cmd":"formatText","format":{"kind":"italic"}}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(a.model(), b.model());
+}

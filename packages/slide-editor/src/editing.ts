@@ -173,15 +173,31 @@ export function boxContains(b: SlideBox, x: number, y: number, tol = 0): boolean
   return Math.abs(lx) <= b.w / 2 + tol && Math.abs(ly) <= b.h / 2 + tol;
 }
 
+/** Is the point well inside the box, `edge` points or more from its outline? */
+export function inside(b: SlideBox, x: number, y: number, edge: number): boolean {
+  return boxContains(b, x, y, -Math.min(edge, b.w / 4, b.h / 4));
+}
+
 /**
- * The top-level shape a click at a slide point hits, from the engine's `shapeBoxes`: the
- * topmost one with a box (a group: one of its shapes' boxes) around the point — the engine's
- * own hit test, run in the editor so the selection is drawn before the engine answers.
+ * The top-level shape a click at a slide point hits, from the engine's `shapeBoxes`, run in the
+ * editor so the selection is drawn before the engine answers. The topmost shape counts (a group:
+ * one of its shapes' boxes). `text`: the click goes into its text — on its lines, or anywhere in
+ * an empty placeholder. The edge always takes the shape itself, and a shape without a fill lets
+ * a click inside it through.
  */
-export function hitShape(boxes: SlideShapeBoxes, x: number, y: number): number | null {
+export function hitShape(
+  boxes: SlideShapeBoxes,
+  x: number,
+  y: number,
+): { id: number; text: boolean } | null {
+  const tol = boxes.tolerance;
   for (let i = boxes.shapes.length - 1; i >= 0; i--) {
     const s = boxes.shapes[i]!;
-    if (s.boxes.some((b) => boxContains(b, x, y, boxes.tolerance))) return s.id;
+    if (!s.boxes.some((b) => boxContains(b, x, y, tol))) continue;
+    const within = inside(s.rect, x, y, tol);
+    if (within && s.text && boxContains(s.text, x, y)) return { id: s.id, text: true };
+    if (within && s.hollow) continue;
+    return { id: s.id, text: false };
   }
   return null;
 }
@@ -189,8 +205,11 @@ export function hitShape(boxes: SlideShapeBoxes, x: number, y: number): number |
 /** Distance of the rotation handle above the top edge, points (as the engine places it). */
 export const ROT_HANDLE_OFFSET = 18;
 
-/** The eight sizing handles and the rotation handle of a box (the engine's `handles`). */
-export function boxHandles(b: SlideBox): SlideHandle[] {
+/**
+ * The eight sizing handles and the rotation handle of a box (the engine's `handles`); an
+ * `upright` object has no rotation handle.
+ */
+export function boxHandles(b: SlideBox, upright = false): SlideHandle[] {
   const r = (b.rot * Math.PI) / 180;
   const at = (lx: number, ly: number) => ({
     x: b.cx + lx * Math.cos(r) - ly * Math.sin(r),
@@ -210,7 +229,7 @@ export function boxHandles(b: SlideBox): SlideHandle[] {
     kind,
     ...at((sx * b.w) / 2, (sy * b.h) / 2),
   }));
-  out.push({ kind: 'rot', ...at(0, -b.h / 2 - ROT_HANDLE_OFFSET) });
+  if (!upright) out.push({ kind: 'rot', ...at(0, -b.h / 2 - ROT_HANDLE_OFFSET) });
   return out;
 }
 

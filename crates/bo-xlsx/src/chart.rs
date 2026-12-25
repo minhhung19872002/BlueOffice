@@ -458,6 +458,7 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     }
     // Shape and text properties of the chart's elements (CORE-CHART-007).
     out.format = crate::chart_format::read_format(&dom, chart);
+    normalise_lines(&mut out);
     normalise_series(&mut out);
     // §21.2.2.93 legend
     if let Some(l) = chart.child("legend") {
@@ -520,8 +521,18 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
         .and_then(|n| n.attr("formatCode"))
         .map(str::to_owned);
     let pick = |name: &str, auto: &str| ax.val_of(name).filter(|v| v != auto);
-    o.major_tick = pick("majorTickMark", "out");
-    o.minor_tick = pick("minorTickMark", "none");
+    // §21.2.2.100 majorTickMark, §21.2.2.108 minorTickMark: `cross` without the element, as
+    // ST_TickMark's default and as the reference draws it.
+    let tick = |name: &str, auto: &str| {
+        let v = ax.val_of(name).unwrap_or_else(|| "cross".into());
+        (v != auto).then_some(v)
+    };
+    o.major_tick = tick("majorTickMark", "out");
+    o.minor_tick = tick("minorTickMark", "none");
+    // The axis' own line (spPr/a:ln, §20.1.2.2.24); see [`normalise_lines`].
+    let hidden = ax.child("spPr").is_some_and(crate::chart_format::no_line);
+    o.line = Some(!hidden);
+    o.cross_mid = ax.val_of("crossBetween").as_deref() == Some("midCat");
     o.label_pos = pick("tickLblPos", "nextTo");
     // §21.2.2.33 crosses / crossesAt.
     o.crosses = pick("crosses", "autoZero");
@@ -535,6 +546,17 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
     }
     o.base_unit = pick("baseTimeUnit", "days");
     o
+}
+
+/// Keeps `AxisOptions::line` only where it differs from what the format implies.
+fn normalise_lines(c: &mut Chart) {
+    let scatter = |p: &ChartPlot| matches!(p.kind, ChartKind::Scatter | ChartKind::Bubble);
+    let implied = c.format.axis_line.is_none() || c.plots.iter().all(scatter);
+    let a = &mut c.axes;
+    a.cat.line = a.cat.line.filter(|l| !*l);
+    for o in [&mut a.val, &mut a.val2] {
+        o.line = o.line.filter(|l| *l != implied);
+    }
 }
 
 /// Series options the writer derives from the chart format (line width, markers) are kept on a
@@ -653,7 +675,7 @@ fn parse_plot(g: &Node) -> ChartPlot {
             .children
             .iter()
             .filter(|c| c.name == "ser")
-            .map(parse_series)
+            .map(|c| parse_series(c, matches!(g.name.as_str(), "lineChart" | "scatterChart")))
             .collect(),
     }
 }
@@ -712,7 +734,8 @@ fn xml_text(s: &str) -> String {
 }
 
 /// §21.2.2.150 ser (and the scatter / bubble variants).
-fn parse_series(s: &Node) -> ChartSeries {
+/// `lines`: a series of a line or scatter chart, whose line can be smooth.
+fn parse_series(s: &Node, lines: bool) -> ChartSeries {
     let mut out = ChartSeries::default();
     if let Some(tx) = s.child("tx") {
         if let Some(sr) = tx.child("strRef") {
@@ -764,8 +787,12 @@ fn parse_series(s: &Node) -> ChartSeries {
             });
         }
     }
-    // smooth.
-    out.smooth = on_val(s, "smooth");
+    // §21.2.2.194 smooth: `val` defaults to true (CT_Boolean), and the reference also draws a
+    // line or scatter series without the element smooth (read from its object model).
+    out.smooth = match s.child("smooth") {
+        Some(e) => e.attr("val").is_none_or(|v| v == "1" || v == "true"),
+        None => lines,
+    };
     // §21.2.2.49 dLbls of the series and dLbl of single points.
     if let Some(d) = s.child("dLbls") {
         out.labels = Some(crate::chart_format::labels_all(d));
@@ -900,6 +927,24 @@ fn data_ref(n: &Node) -> (Option<String>, Vec<Option<String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §21.2.2.194: read from the reference for line and scatter charts with and without the element.
+    #[test]
+    fn a_line_without_the_smooth_element_is_smooth() {
+        let read = |group: &str, smooth: &str| {
+            let xml = format!(
+                r#"<c:chartSpace xmlns:c="c"><c:chart><c:plotArea><c:{group}><c:ser><c:idx val="0"/><c:order val="0"/><c:val><c:numRef><c:f>S!$B$2</c:f></c:numRef></c:val>{smooth}</c:ser></c:{group}></c:plotArea></c:chart></c:chartSpace>"#
+            );
+            parse_chart_space(xml.as_bytes(), "/c.xml").unwrap().plots[0].series[0].smooth
+        };
+        for group in ["lineChart", "scatterChart"] {
+            assert!(read(group, ""), "{group}");
+            assert!(read(group, "<c:smooth/>"), "{group}");
+            assert!(read(group, r#"<c:smooth val="1"/>"#), "{group}");
+            assert!(!read(group, r#"<c:smooth val="0"/>"#), "{group}");
+        }
+        assert!(!read("barChart", ""));
+    }
 
     const CHART: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">

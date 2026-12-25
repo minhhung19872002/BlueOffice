@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocObject, EditCommand, EditResult, SelRect } from '@blueoffice/platform';
 import { DocController, handleAt, resized } from '../src/controller';
+import { objectsIn } from '../src/DocSelectionPane';
 
 const box = { x: 100, y: 200, w: 80, h: 40 };
 
@@ -99,5 +100,40 @@ describe('drawing objects on the page', () => {
     mouse('up', 65, 15);
     await c.idle();
     expect(sent.map((s) => s.cmd)).toEqual(['click']);
+  });
+
+  it('Select Objects reports a click and the frame dragged, until Esc', async () => {
+    const { c, frames, mouse } = setup();
+    const areas: unknown[] = [];
+    c.onSelectArea = (area, add) => areas.push([area, add]);
+    c.armDraw('select', () => {});
+    mouse('down', 90, 90);
+    mouse('drag', 60, 120);
+    expect(frames.at(-1)).toEqual({ page: 0, x: 60, y: 90, w: 30, h: 30 });
+    mouse('up', 50, 130);
+    expect(frames.at(-1)).toBeNull();
+    mouse('down', 20, 20);
+    mouse('up', 20, 20);
+    expect(areas).toEqual([
+      [{ page: 0, x: 50, y: 90, w: 40, h: 40 }, false],
+      [{ page: 0, x: 20, y: 20, w: 0, h: 0 }, false],
+    ]);
+    expect(c.drawTool).toBe('select');
+    c.cancelDraw();
+    expect(c.drawTool).toBeNull();
+  });
+
+  it('a frame takes the visible floating objects wholly inside it', () => {
+    const at = (name: string, frame: SelRect, more = {}) =>
+      ({ name, frame, floating: true, hidden: false, ...more }) as unknown as DocObject;
+    const objects = [
+      at('in', { page: 0, x: 10, y: 10, w: 20, h: 20 }),
+      at('part', { page: 0, x: 90, y: 10, w: 20, h: 20 }),
+      at('page', { page: 1, x: 10, y: 10, w: 20, h: 20 }),
+      at('hidden', { page: 0, x: 10, y: 10, w: 20, h: 20 }, { hidden: true }),
+      at('inline', { page: 0, x: 10, y: 10, w: 20, h: 20 }, { floating: false }),
+    ];
+    const found = objectsIn(objects, { page: 0, x: 0, y: 0, w: 100, h: 100 });
+    expect(found.map((o) => o.name)).toEqual(['in']);
   });
 });

@@ -1097,3 +1097,31 @@ sửa). Lỗi thấy khi viết kiểm thử: trong BlueEditor, chọn thư mụ
 
 Còn khác: Manage Embedded Index, Custom Properties, XMP Fields và Structure Tags của Index; danh mục PDF chưa có thư mục, Cover Sheet và các
 kiểu xem khác; Action Wizard không có OCR, JavaScript, in, mã hoá bằng chứng thư, và thiết lập của một bước phải lấy khi có tài liệu mở. Hộp Manage Actions chưa so với bản đối chiếu.
+
+## Vòng 29 (2026-12-25): Run Action, danh mục PDF, chèn trang, Index, Skins
+
+**Run Action.** Ngăn chạy nằm bên phải dưới dạng thẻ, có danh sách tệp, Add Files / Add Folder / Add Open Files, nút Start (Stop khi
+đang chạy) và các bước; bước xong có dấu tick. Hộp Create New Action có phần Files to be processed, Default option và thiết lập nằm ngay dưới bước
+được chọn (Specify Settings, Prompt User). Bước mới: Print, Crop / Delete / Extract / Insert / Insert Blank / Replace Pages, Add / Remove Bates Numbering,
+Optimize Scanned PDF, Set Open Options; thêm thao tác có sẵn "Optimize Scanned Documents". Tắt Prompt User thì bước không hỏi gì, kể cả nơi lưu.
+Không có bước chạy JavaScript: tệp không bao giờ được chạy script.
+
+**Danh mục PDF.** Thẻ Portfolio hiện khi mở một danh mục: Layout, Details, Cover Sheet, vị trí khung xem trước (phải, dưới, tắt), Default View, thêm
+tệp / thư mục / tệp đang mở / trang web / bảng tạm, Create Folder, Regenerate TOC. Bảng Details sắp xếp theo cột; khung xem trước hiện PDF,
+ảnh và tệp chữ.
+
+**Chèn trang.** Trang chèn có trường trùng tên thì hỏi trước (Yes: đổi tên rồi chèn, No: không chèn), ở mọi đường chèn.
+
+**Index.** Hộp Options xếp như bản đối chiếu; Custom Properties, XMP Fields, Structure Tags tìm được trong Advanced Search, có thông báo khi
+tệp đã đổi sau khi tạo chỉ mục và ô để tắt thông báo đó.
+
+**Khác.** Nhóm File của More Commands đủ mục; cây Customize Ribbon có hàng tiêu đề nhóm thẻ và danh sách All / Main / Contextual Tabs; Skins có ô chọn màu tự
+do và được nhớ giữa các lần mở. Ảnh trang không còn che nét viền phải và dưới của trang (ảnh rộng hơn trang 1 px ở một số mức thu phóng).
+
+Lỗi thấy khi dùng thử, đã sửa: menu mở trên danh mục để cú bấm lọt xuống danh sách tệp; nhãn nút của thẻ Portfolio xuống ba dòng;
+hộp màu của Skins không được vẽ; Specify Settings bị mờ khi bật Prompt User.
+
+Còn khác: Manage Embedded Index; Optimize Scanned PDF không có Deskew, JPEG 2000 và OCR; khung xem trước của danh mục không mở được tệp văn phòng và
+không có ngăn điều hướng riêng; "Open" với tệp không phải PDF sẽ lưu tệp ra; tệp đứng trước thư mục trong danh sách; không có mục quét từ máy; thiết lập
+của một bước phải lấy khi có tài liệu mở; Action Wizard không có mã hoá bằng chứng thư. Nội dung của "Optimize Scanned Documents" ở bản đối
+chiếu chưa xem, ta dùng bước tối ưu rồi lưu. Bước Print chỉ kiểm bằng kiểm thử, chưa in thật.

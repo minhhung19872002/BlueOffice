@@ -63,6 +63,8 @@ pub struct AreaPatch {
     pub line: Text,
     /// §21.2.2.156 roundedCorners (chart area).
     pub rounded: Option<bool>,
+    /// §20.1.8.49 outerShdw (chart area).
+    pub shadow: Option<bool>,
 }
 
 /// One axis.
@@ -156,6 +158,11 @@ pub struct TextPatch {
     /// Text colour (§21.1.2.3.2 defRPr solidFill).
     #[serde(deserialize_with = "nullable")]
     pub color: Text,
+    /// Outline of the letters (§20.1.2.2.24 ln).
+    #[serde(deserialize_with = "nullable")]
+    pub line: Text,
+    /// Shadow behind the letters (§20.1.8.49 outerShdw).
+    pub shadow: Option<bool>,
 }
 
 /// Data table (§21.2.2.54 dTable).
@@ -938,6 +945,9 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
         if let Some(r) = a.rounded {
             x.format.rounded = r;
         }
+        if let Some(on) = a.shadow {
+            x.format.chart_shadow = on;
+        }
     }
     if let Some(a) = &patch.plot_area {
         set_color(&mut x.format.plot_fill, &a.fill)?;
@@ -955,6 +965,10 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
     }
     if let Some(t) = &patch.text {
         set_color(&mut x.format.text_color, &t.color)?;
+        set_color(&mut x.format.text_line, &t.line)?;
+        if let Some(on) = t.shadow {
+            x.format.text_shadow = on;
+        }
     }
     if let Some(on) = patch.shadow {
         x.format.shadow = on;
@@ -1051,7 +1065,10 @@ fn reset(c: &mut Chart, id: &str) -> Result<(), String> {
         });
     let f = &mut c.format;
     match id {
-        "chartArea" => (f.chart_fill, f.chart_line) = (style.chart_fill, style.chart_line),
+        "chartArea" => {
+            (f.chart_fill, f.chart_line) = (style.chart_fill, style.chart_line);
+            f.chart_shadow = style.chart_shadow;
+        }
         "plotArea" => f.plot_fill = style.plot_fill,
         "gridlines" => (f.grid_color, f.grid_w) = (style.grid_color, style.grid_w),
         _ => return Err(format!("nothing to reset on '{id}'")),
@@ -1236,6 +1253,7 @@ pub fn info(c: &Chart) -> Value {
             "fill": color_text(fmt.chart_fill.as_ref()),
             "line": color_text(fmt.chart_line.as_ref()),
             "rounded": fmt.rounded,
+            "shadow": fmt.chart_shadow,
         },
         "plotArea": { "fill": color_text(fmt.plot_fill.as_ref()) },
         "gridlines": {
@@ -1251,7 +1269,11 @@ pub fn info(c: &Chart) -> Value {
         } else {
             Value::Null
         },
-        "text": { "color": color_text(fmt.text_color.as_ref()) },
+        "text": {
+            "color": color_text(fmt.text_color.as_ref()),
+            "line": color_text(fmt.text_line.as_ref()),
+            "shadow": fmt.text_shadow,
+        },
         "shadow": fmt.shadow,
         "dataTable": { "show": c.axes.data_table, "keys": !c.axes.table_no_keys },
         "groups": groups,

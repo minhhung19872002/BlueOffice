@@ -20,7 +20,7 @@ import {
   Spin,
   type SpinUnit,
 } from '@blueoffice/ui';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode, type MouseEvent } from 'react';
 import { ColorDrop, LineList, sendSteps, type Run, type RunSteps } from './dialogControls';
 import own from './dialogControls.module.css';
 import {
@@ -147,6 +147,118 @@ function EdgeIcon({ edge }: { edge: BorderEdge }) {
       <path d="M3 3h14v14H3zM10 3v14M3 10h14" fill="none" stroke="#a0a0a0" strokeDasharray="1 2" />
       <path d={line} stroke="currentColor" strokeWidth="2" />
     </svg>
+  );
+}
+
+/**
+ * The picture of the borders with the buttons of its sides: a press on a side of the picture
+ * does what its button does.
+ */
+function EdgeFrame({
+  edges,
+  pressed,
+  onEdge,
+  edgeId,
+  children,
+}: {
+  edges: BorderEdge[];
+  pressed: (e: BorderEdge) => boolean;
+  onEdge: (e: BorderEdge) => void;
+  edgeId: (e: BorderEdge) => string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const buttons = (which: BorderEdge[]) =>
+    which
+      .filter((e) => edges.includes(e))
+      .map((e) => (
+        <button
+          key={e}
+          type="button"
+          className={own.edgeButton}
+          aria-label={t(`dlg.borders.edges.${e}`)}
+          title={t(`dlg.borders.edges.${e}`)}
+          aria-pressed={pressed(e)}
+          data-testid={edgeId(e)}
+          onClick={() => onEdge(e)}
+        >
+          <EdgeIcon edge={e} />
+        </button>
+      ));
+  const press = (ev: MouseEvent<HTMLElement>) => {
+    const r = ev.currentTarget.getBoundingClientRect();
+    const x = ev.clientX - r.left;
+    const y = ev.clientY - r.top;
+    const away: Record<BorderEdge, number> = {
+      top: y,
+      bottom: r.height - y,
+      left: x,
+      right: r.width - x,
+      between: Math.abs(y - r.height / 2),
+      insideV: Math.abs(x - r.width / 2),
+    };
+    const e = [...edges].sort((a, b) => away[a] - away[b])[0];
+    if (e && away[e] < 28) onEdge(e);
+  };
+  return (
+    <div className={own.edgeGrid} role="group" aria-label={t('dlg.preview')}>
+      <span className={own.edgeSide}>{buttons(['top', 'between', 'bottom'])}</span>
+      <div
+        className={own.edgePicture}
+        role="presentation"
+        data-testid="edge-picture"
+        onClick={press}
+      >
+        {children}
+      </div>
+      <span className={own.edgeUnder}>{buttons(['left', 'insideV', 'right'])}</span>
+    </div>
+  );
+}
+
+/** Text with its lines at their distances (points) from it, or from the edges of the page. */
+function SpacePicture({
+  space,
+  line,
+  fromPage = false,
+}: {
+  space: [number, number, number, number];
+  line: CSSProperties;
+  fromPage?: boolean;
+}) {
+  const [top, left, bottom, right] = space.map(
+    (n) => `${Math.min(31, n) * (fromPage ? 0.6 : 0.5)}px`,
+  );
+  const lines = <span className={own.lines} />;
+  return (
+    <div
+      className={own.edges}
+      style={{ alignSelf: 'center', padding: 0, outline: fromPage ? '1px solid #a8a8a8' : 'none' }}
+      data-testid="border-space-preview"
+      aria-hidden="true"
+    >
+      {fromPage ? (
+        <>
+          <span style={{ ...line, position: 'absolute', top, left, bottom, right }} />
+          <span style={{ position: 'absolute', inset: 24, display: 'flex' }}>{lines}</span>
+        </>
+      ) : (
+        <span
+          style={{
+            ...line,
+            position: 'absolute',
+            top: `calc(24px - ${top})`,
+            left: `calc(24px - ${left})`,
+            bottom: `calc(24px - ${bottom})`,
+            right: `calc(24px - ${right})`,
+            display: 'flex',
+            padding: `${top} ${right} ${bottom} ${left}`,
+          }}
+        >
+          {lines}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -365,6 +477,12 @@ export function ParagraphBordersDialog({
     return (
       <BorderOptions
         value={space ?? [1, 4, 1, 4]}
+        line={{
+          borderTop: css(lines.top),
+          borderBottom: css(lines.bottom),
+          borderLeft: css(lines.left),
+          borderRight: css(lines.right),
+        }}
         onOk={(v) => {
           setSpace(v);
           touch('borders');
@@ -395,7 +513,7 @@ export function ParagraphBordersDialog({
     applyTo: ReactNode;
     optionsId: string | null;
   }) => (
-    <div role="tabpanel" className={own.page}>
+    <div role="tabpanel" className={own.page} style={{ minHeight: 305 }}>
       <div className={own.columns}>
         <DialogGroup title={t('dlg.borders.setting')}>
           <DialogPicks
@@ -460,23 +578,9 @@ export function ParagraphBordersDialog({
         <div className={`${own.stack} ${own.grow}`}>
           <DialogGroup title={t('dlg.preview')}>
             <span className={own.note}>{t('dlg.borders.previewHint')}</span>
-            {p.picture}
-            <span className={own.edgeRow} role="group" aria-label={t('dlg.preview')}>
-              {p.edges.map((e) => (
-                <button
-                  key={e}
-                  type="button"
-                  className={own.edgeButton}
-                  aria-label={t(`dlg.borders.edges.${e}`)}
-                  title={t(`dlg.borders.edges.${e}`)}
-                  aria-pressed={p.pressed(e)}
-                  data-testid={p.edgeId(e)}
-                  onClick={() => p.onEdge(e)}
-                >
-                  <EdgeIcon edge={e} />
-                </button>
-              ))}
-            </span>
+            <EdgeFrame edges={p.edges} pressed={p.pressed} onEdge={p.onEdge} edgeId={p.edgeId}>
+              {p.picture}
+            </EdgeFrame>
           </DialogGroup>
           {p.applyTo}
           {p.optionsId && (
@@ -530,7 +634,8 @@ export function ParagraphBordersDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.borders.title')}
       testId={tab === 'page' ? 'page-borders-dialog' : 'paragraph-borders-dialog'}
-      width={560}
+      width={617}
+      dense
       footer={
         <DialogButtons
           testId={tab === 'page' ? 'page-borders-ok' : 'paragraph-borders-ok'}
@@ -564,7 +669,7 @@ export function ParagraphBordersDialog({
           onColor: (color) => changePen({ color }),
           onWidth: (size) => changePen({ size }),
           picture: (
-            <div className={own.edges} style={{ padding: 14 }}>
+            <div className={own.edges}>
               <div
                 data-testid="pb-preview"
                 style={{
@@ -583,11 +688,12 @@ export function ParagraphBordersDialog({
                       margin: 0,
                       borderTop: i >= (inTable ? 2 : 1) ? css(lines.between) : undefined,
                       borderLeft: inTable && i % 2 ? css(lines.insideV) : undefined,
-                      background:
-                        'repeating-linear-gradient(#fff 0 5px, #c4c4c4 5px 8px) content-box',
-                      padding: 5,
+                      display: 'flex',
+                      padding: 4,
                     }}
-                  />
+                  >
+                    <span className={own.lines} />
+                  </span>
                 ))}
               </div>
             </div>
@@ -688,7 +794,7 @@ export function ParagraphBordersDialog({
           optionsId: 'borders-options',
         })}
       {tab === 'shading' && (
-        <div role="tabpanel" className={own.page}>
+        <div role="tabpanel" className={own.page} style={{ minHeight: 305 }}>
           <div className={own.columns}>
             <div className={own.stack} style={{ width: 270 }}>
               <DialogGroup title={t('dlg.borders.fill')}>
@@ -740,16 +846,20 @@ export function ParagraphBordersDialog({
             </div>
             <div className={`${own.stack} ${own.grow}`}>
               <DialogGroup title={t('dlg.preview')}>
-                <div className={own.edges} style={{ padding: 14 }}>
+                <div className={own.edges} style={{ alignSelf: 'center' }}>
                   <div
                     data-testid="pb-fill-preview"
                     style={{
                       ...box,
                       boxSizing: 'border-box',
+                      display: 'flex',
                       height: '100%',
+                      padding: 4,
                       background: shadeCss(fill, pattern, patternColor),
                     }}
-                  />
+                  >
+                    <span className={own.lines} />
+                  </div>
                 </div>
               </DialogGroup>
               {applyTo}
@@ -792,11 +902,14 @@ function shadeCss(fill: string | null, pattern: string, color: string | null): s
 /** Options… of the Borders page: the distance of the lines from the text. */
 function BorderOptions({
   value,
+  line,
   onOk,
   onClose,
 }: {
-  value: [number, number, number, number];
-  onOk: (v: [number, number, number, number]) => void;
+  value: Space;
+  /** The lines drawn, for the picture. */
+  line: CSSProperties;
+  onOk: (v: Space) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -807,7 +920,8 @@ function BorderOptions({
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.borders.optionsTitle')}
       testId="pb-options-dialog"
-      width={340}
+      width={285}
+      dense
       footer={
         <DialogButtons
           testId="pb-options-ok"
@@ -822,26 +936,45 @@ function BorderOptions({
       }
     >
       <DialogGroup title={t('dlg.borders.fromText')}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          {(['top', 'left', 'bottom', 'right'] as const).map((side, i) => (
-            <DialogField key={side} text={t(`dlg.borders.space.${side}`)} width={52}>
-              <Spin
-                testId={`pb-space-${side}`}
-                autoFocus={i === 0}
-                unit={POINTS}
-                max={31}
-                value={v[i]!}
-                onChange={(n) =>
-                  setV(
-                    (s) => s.map((x, k) => (k === i ? n : x)) as [number, number, number, number],
-                  )
-                }
-              />
-            </DialogField>
-          ))}
-        </div>
+        <SpaceFields id="pb-space" value={v} onChange={setV} />
+      </DialogGroup>
+      <DialogGroup title={t('dlg.preview')}>
+        <SpacePicture space={v} line={line} />
       </DialogGroup>
     </Dialog>
+  );
+}
+
+type Space = [number, number, number, number];
+
+/** The four distances: top, left, bottom, right. */
+function SpaceFields({
+  id,
+  value,
+  onChange,
+}: {
+  id: string;
+  value: Space;
+  onChange: (v: Space) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div
+      style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '2px 8px' }}
+    >
+      {(['top', 'left', 'bottom', 'right'] as const).map((side, i) => (
+        <DialogField key={side} text={t(`dlg.borders.space.${side}`)} width={42}>
+          <Spin
+            testId={`${id}-${side}`}
+            autoFocus={i === 0}
+            unit={POINTS}
+            max={31}
+            value={value[i]!}
+            onChange={(n) => onChange(value.map((x, k) => (k === i ? n : x)) as Space)}
+          />
+        </DialogField>
+      ))}
+    </div>
   );
 }
 
@@ -859,13 +992,18 @@ function PageOptions({
   const [v, setV] = useState<Partial<PageBordersSpec>>({});
   const now = { ...spec, ...v };
   const set = (p: Partial<PageBordersSpec>) => setV((s) => ({ ...s, ...p }));
+  const same = now.space ?? 0;
+  const space: Space = now.spaces ?? [same, same, same, same];
+  const line = css({ style: now.style, size: Math.min(now.size, 24), color: now.color ?? null });
+  const [top, left, bottom, right] = now.sides ?? [true, true, true, true];
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.borders.optionsTitle')}
       testId="page-borders-options"
-      width={400}
+      width={340}
+      dense
       footer={
         <DialogButtons
           testId="page-borders-options-ok"
@@ -879,17 +1017,14 @@ function PageOptions({
         />
       }
     >
-      <DialogField text={t('dlg.borders.margin')} width={110}>
-        <Spin
-          testId="borders-spacing"
-          autoFocus
-          unit={POINTS}
-          max={31}
-          value={now.space ?? 0}
-          onChange={(space) => set({ space })}
+      <DialogGroup title={t('dlg.borders.margin')}>
+        <SpaceFields
+          id="borders-space"
+          value={space}
+          onChange={(s) => set({ space: s[0], spaces: s.every((n) => n === s[0]) ? undefined : s })}
         />
-      </DialogField>
-      <DialogField text={t('dlg.borders.measure')} width={110}>
+      </DialogGroup>
+      <DialogField text={t('dlg.borders.measure')} width={90}>
         <select
           data-testid="borders-measure"
           value={now.offsetFromPage ? 'page' : 'text'}
@@ -899,7 +1034,7 @@ function PageOptions({
           <option value="text">{t('design.borders.fromText')}</option>
         </select>
       </DialogField>
-      <DialogGroup title={t('dlg.borders.optionsTitle')}>
+      <DialogGroup title={t('dlg.table.optionsTitle')}>
         {!now.offsetFromPage &&
           (['surroundHeader', 'surroundFooter'] as const).map((k) => (
             <DialogCheck
@@ -915,6 +1050,22 @@ function PageOptions({
           testId="borders-in-front"
           checked={!now.behind}
           onChange={(on) => set({ behind: !on })}
+        />
+      </DialogGroup>
+      <DialogGroup title={t('dlg.preview')}>
+        <SpacePicture
+          space={space}
+          fromPage={now.offsetFromPage}
+          line={{
+            borderTop: css(null),
+            borderLeft: css(null),
+            borderBottom: css(null),
+            borderRight: css(null),
+            ...(top && { borderTop: line }),
+            ...(left && { borderLeft: line }),
+            ...(bottom && { borderBottom: line }),
+            ...(right && { borderRight: line }),
+          }}
         />
       </DialogGroup>
     </Dialog>

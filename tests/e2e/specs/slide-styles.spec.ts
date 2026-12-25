@@ -97,7 +97,7 @@ test('Reset puts a moved placeholder back', async ({ page }) => {
   await cmd(page, 'slide.reset').click();
   await page.waitForTimeout(500);
   const before = await pixels(page);
-  await select(page, 0.48, 0.3);
+  await select(page, 0.3, 0.15);
   await changes(page, async () => {
     for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
   });
@@ -194,7 +194,7 @@ test('prompts of a new slide, the Paragraph dialog, Format Shape and Replace Fon
 
   await page.getByTestId('thumb-1').click();
   await expect(prompts).toHaveCount(0);
-  await select(page, 0.48, 0.3);
+  await select(page, 0.3, 0.15);
   // Esc closes the dialog only: the object stays selected.
   await cmd(page, 'format.paragraphDialog').click();
   await expect(page.getByTestId('paragraph-dialog')).toBeVisible();

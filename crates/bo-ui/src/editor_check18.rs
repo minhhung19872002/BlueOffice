@@ -234,6 +234,7 @@ impl EditorWindow {
             }
             "conv.web" => {
                 self.m26.web_insert = false;
+                self.folio29.web = false;
                 self.open_web18("");
             }
             "conv.preflight" => self.open_preflight20(),
@@ -471,6 +472,11 @@ impl EditorWindow {
             Err(self.t("pdfEditor18.notPage").replace("{{kind}}", &kind))
         };
         match pdf {
+            // Portfolio › Add From WebPage (round 29).
+            Ok(bytes) if std::mem::take(&mut self.folio29.web) && self.five.portfolio.is_some() => {
+                let now = crate::filejobs28::now28();
+                self.folio_put29(&[(format!("{name}.pdf"), bytes, now)]);
+            }
             // Organize › Insert › From Web Page (round 26).
             Ok(bytes) if std::mem::take(&mut self.m26.web_insert) => {
                 let at = self.insert_at();

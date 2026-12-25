@@ -93,6 +93,7 @@ describe('DocController Ctrl+click', () => {
   it('selects the sentence on text, in one step of the queue', async () => {
     const { c, sent, followed } = setup();
     c.pointer(down);
+    c.pointer({ ...down, type: 'up' });
     await c.copy();
     expect(sent).toEqual(['click', 'selectSentence', 'copy']);
     expect(followed).toEqual([]);
@@ -101,9 +102,85 @@ describe('DocController Ctrl+click', () => {
   it('follows a hyperlink', async () => {
     const { c, sent, followed } = setup('https://bluestar.vn');
     c.pointer(down);
+    c.pointer({ ...down, type: 'up' });
     await c.idle();
     expect(sent).toEqual(['click']);
     expect(followed).toEqual(['https://bluestar.vn']);
+  });
+});
+
+describe('Ctrl+drag', () => {
+  const setup = () => {
+    const sent: EditCommand[] = [];
+    const one = { anchor: { p: 0, o: 0 }, focus: { p: 0, o: 3 } };
+    const two = { anchor: { p: 1, o: 0 }, focus: { p: 1, o: 3 } };
+    const engine = {
+      command: async ({ now: _now, ...c }: EditCommand & { now?: number }) => {
+        sent.push(c as EditCommand);
+        return {
+          selection: two,
+          textRanges: [one, two],
+          caret: null,
+          rects: [{ page: 0, x: 0, y: 0, w: 20, h: 10 }],
+          dirty: [],
+          format: {},
+        } as unknown as EditResult;
+      },
+    };
+    const c = new DocController(
+      engine as never,
+      { refresh: () => {}, setSelection: () => {} },
+      { readText: async () => '', writeText: async () => {}, writeHtml: async () => {} } as never,
+      () => {},
+      () => {},
+    );
+    const at = (type: 'down' | 'drag' | 'up', x: number, y: number) =>
+      c.pointer({ type, page: 0, x, y, shift: false, count: 1, ctrl: true });
+    return { c, sent, at, ranges: [one, two] };
+  };
+
+  it('beside the selection selects more text', async () => {
+    const { c, sent, at } = setup();
+    at('down', 50, 50);
+    at('drag', 80, 50);
+    at('up', 80, 50);
+    await c.idle();
+    expect(sent).toEqual([
+      { cmd: 'addRange', page: 0, x: 50, y: 50 },
+      { cmd: 'dragTo', page: 0, x: 80, y: 50 },
+    ]);
+  });
+
+  it('ends a quick drag before the next press and the next key', async () => {
+    const { c, sent, at } = setup();
+    for (const y of [50, 90]) {
+      at('down', 50, y);
+      for (const x of [60, 70, 80]) at('drag', x, y);
+      at('up', 80, y);
+    }
+    c.input({ type: 'key', key: 'Delete', ctrl: false, shift: false, alt: false });
+    await c.idle();
+    const drags = sent.map((s) => (s.cmd === 'dragTo' ? `dragTo ${s.x},${s.y}` : s.cmd));
+    expect(drags).toEqual([
+      'addRange',
+      'dragTo 60,50',
+      'dragTo 80,50',
+      'addRange',
+      'dragTo 80,90',
+      'deleteForward',
+    ]);
+  });
+
+  it('from the selection copies every range to where it is dropped', async () => {
+    const { c, sent, at, ranges } = setup();
+    await c.run({ cmd: 'state' });
+    at('down', 5, 5);
+    at('drag', 80, 50);
+    at('up', 80, 50);
+    await c.idle();
+    expect(sent.map((s) => s.cmd)).toEqual(['state', 'click', 'selectRanges', 'moveText']);
+    expect(sent[2]).toEqual({ cmd: 'selectRanges', ranges });
+    expect(sent[3]).toMatchObject({ copy: true });
   });
 });
 

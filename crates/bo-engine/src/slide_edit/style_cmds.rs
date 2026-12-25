@@ -41,6 +41,11 @@ pub enum StyleCommand {
         /// Index in the gallery.
         style: usize,
     },
+    /// Another preset outline for the selected shapes and pictures.
+    ChangeShape {
+        /// §20.1.10.56 ST_ShapeType.
+        preset: String,
+    },
     /// Effect set `id` ([`EFFECT_SETS`]) for the theme of the current slide's master.
     ThemeEffects {
         /// Effect set.
@@ -184,6 +189,7 @@ pub enum StyleCommand {
 pub const COMMANDS: &[&str] = &[
     "styleGallery",
     "quickStyle",
+    "changeShape",
     "themeEffects",
     "insertWordArt",
     "wordArtStyle",
@@ -407,6 +413,27 @@ fn cmd_quick_style(tx: &mut Tx<'_>, sel: &SlideSel, i: usize) -> R<()> {
         return refuse("badPreset");
     }
     each_node(tx, sel, |n| style_node(n, i))
+}
+
+/// §20.1.9.18 prstGeom with its own adjust values in place of the outline; box, text and formatting
+/// stay.
+fn cmd_change_shape(tx: &mut Tx<'_>, sel: &SlideSel, preset: &str) -> R<()> {
+    if bo_drawingml::preset(preset).is_none() {
+        return refuse("badPreset");
+    }
+    let new = bo_model::slide::Geometry::Preset {
+        name: preset.to_owned(),
+        av: Vec::new(),
+    };
+    each_node(tx, sel, |n| {
+        let props = match n {
+            ShapeNode::Shape(s) => &mut s.props,
+            ShapeNode::Picture(p) => &mut p.props,
+            _ => return false,
+        };
+        props.geometry = Some(new.clone());
+        true
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1013,6 +1040,9 @@ impl Engine {
                 }
                 StyleCommand::QuickStyle { style } => {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_quick_style(tx, sel, style));
+                }
+                StyleCommand::ChangeShape { preset } => {
+                    ed.mutate(pres, &mut out, |tx, sel| cmd_change_shape(tx, sel, &preset));
                 }
                 StyleCommand::ThemeEffects { id, all } => {
                     ed.mutate(pres, &mut out, |tx, sel| {

@@ -400,9 +400,24 @@ impl Styles {
     }
 }
 
-/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028.
+/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028, one
+/// `text:a` (§6.1.8) around the runs of a hyperlink.
 fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
+    let mut link: Option<&str> = None;
     for r in runs {
+        if r.link.as_deref() != link {
+            if link.is_some() {
+                out.push_str("</text:a>");
+            }
+            link = r.link.as_deref();
+            if let Some(href) = link {
+                let _ = write!(
+                    out,
+                    r#"<text:a xlink:type="simple" xlink:href="{}">"#,
+                    escape(href)
+                );
+            }
+        }
         let style = styles.text(r);
         if let Some(s) = &style {
             let _ = write!(out, r#"<text:span text:style-name="{s}">"#);
@@ -416,6 +431,9 @@ fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
         if style.is_some() {
             out.push_str("</text:span>");
         }
+    }
+    if link.is_some() {
+        out.push_str("</text:a>");
     }
 }
 
@@ -818,6 +836,10 @@ fn write_slide(
     if let Some(t) = &slide.transition {
         props.push_str(&transition_attrs(t));
     }
+    if slide.hidden {
+        // ODF 1.3 Part 3 presentation:visibility: the page is left out of the show.
+        props.push_str(r#" presentation:visibility="hidden""#);
+    }
     let bg = (!props.is_empty()).then(|| {
         styles.get(
             "drawing-page",
@@ -831,7 +853,17 @@ fn write_slide(
         escape(&name),
         bg.map_or_else(String::new, |s| format!(r#" draw:style-name="{s}""#))
     );
+    let mut open: &[u32] = &[];
     for (z, s) in slide.shapes.iter().enumerate() {
+        // §10.3.15 draw:g around the shapes of a group; positions stay those of the page.
+        let same = open
+            .iter()
+            .zip(&s.group)
+            .take_while(|(a, b)| a == b)
+            .count();
+        out.push_str(&"</draw:g>".repeat(open.len() - same));
+        out.push_str(&"<draw:g>".repeat(s.group.len() - same));
+        open = &s.group;
         let animated = slide.animations.iter().any(|a| a.shapes.contains(&z));
         if !animated {
             write_shape(out, styles, pics, s, z);
@@ -848,6 +880,7 @@ fn write_slide(
             1,
         ));
     }
+    out.push_str(&"</draw:g>".repeat(open.len()));
     crate::odp_anim::write_animations(out, i, &slide.animations);
     if !slide.notes.is_empty() {
         // §16.33 presentation:notes: the slide's thumbnail above its notes.
@@ -956,6 +989,7 @@ mod tests {
             slides: vec![
                 OdpSlide {
                     name: "Mở đầu".into(),
+                    hidden: false,
                     background: Some("FFF2CC".into()),
                     background_gradient: None,
                     transition: None,
@@ -1482,6 +1516,102 @@ mod tests {
         };
         let back = read_odp_deck(&write_odp_deck(&deck).unwrap()).unwrap();
         assert_eq!(back.slides[0].shapes[0].shadow.as_ref(), Some(&shadow));
+    }
+
+    // text:a (§6.1.8), presentation:visibility on the page style, draw:g (§10.3.15) in draw:g.
+    #[test]
+    fn links_hidden_pages_and_groups_round_trip() {
+        let run = |text: &str, link: Option<&str>| OdpRun {
+            text: text.into(),
+            link: link.map(str::to_owned),
+            ..OdpRun::default()
+        };
+        let shape = |x: i64, group: &[u32]| OdpShape {
+            geometry: "rect".into(),
+            x,
+            y: 100_000,
+            cx: 400_000,
+            cy: 300_000,
+            group: group.to_vec(),
+            ..OdpShape::default()
+        };
+        let href = "https://example.com/a?b=1&c=\"2\"";
+        let mut linked = shape(0, &[]);
+        linked.paragraphs = vec![OdpParagraph {
+            runs: vec![
+                run("See ", None),
+                run("the page", Some(href)),
+                run(" or ", None),
+                OdpRun {
+                    bold: true,
+                    ..run("wri", Some("mailto:a@example.com"))
+                },
+                run("te", Some("mailto:a@example.com")),
+            ],
+            ..OdpParagraph::default()
+        }];
+        let deck = OdpDeck {
+            width: 12_192_000,
+            height: 6_858_000,
+            slides: vec![
+                OdpSlide {
+                    name: "page1".into(),
+                    // Steps of 10 pt: the reader keeps whole twips.
+                    // Two groups next to each other, the first with a group inside.
+                    shapes: vec![
+                        linked,
+                        shape(127_000, &[1]),
+                        shape(254_000, &[1, 2]),
+                        shape(381_000, &[1, 2]),
+                        shape(508_000, &[4]),
+                        shape(635_000, &[4]),
+                        shape(762_000, &[]),
+                    ],
+                    ..OdpSlide::default()
+                },
+                OdpSlide {
+                    name: "page2".into(),
+                    hidden: true,
+                    ..OdpSlide::default()
+                },
+            ],
+        };
+        let bytes = write_odp_deck(&deck).unwrap();
+        let back = read_odp_deck(&bytes).unwrap();
+        assert!(!back.slides[0].hidden);
+        assert!(back.slides[1].hidden);
+        let runs: Vec<_> = back.slides[0].shapes[0].paragraphs[0]
+            .runs
+            .iter()
+            .map(|r| (r.text.as_str(), r.link.as_deref()))
+            .collect();
+        assert_eq!(
+            runs,
+            [
+                ("See ", None),
+                ("the page", Some(href)),
+                (" or ", None),
+                ("wri", Some("mailto:a@example.com")),
+                ("te", Some("mailto:a@example.com")),
+            ]
+        );
+        let groups: Vec<_> = back.slides[0]
+            .shapes
+            .iter()
+            .map(|s| (s.x, s.group.clone()))
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (0, vec![]),
+                (127_000, vec![1]),
+                (254_000, vec![1, 2]),
+                (381_000, vec![1, 2]),
+                (508_000, vec![4]),
+                (635_000, vec![4]),
+                (762_000, vec![]),
+            ]
+        );
     }
 
     #[test]

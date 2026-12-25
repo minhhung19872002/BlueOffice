@@ -7,8 +7,8 @@
 }
 
 .tab {
-  min-height: 28px;
-  padding: 4px 14px;
+  min-height: 24px;
+  padding: 2px 12px;
   border: 1px solid var(--bo-border);
   border-bottom-color: transparent;
   background: var(--bo-surface-2);
@@ -38,7 +38,7 @@
   border-bottom-color: var(--bo-border);
 }
 
-.tab:hover {
+.tab:hover:not([aria-selected='true']) {
   background: var(--bo-hover);
 }
 
@@ -52,7 +52,7 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 2px;
 }
 
 .groupTitle {
@@ -70,8 +70,8 @@
 .groupBody {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 0 0 4px 14px;
+  gap: 2px;
+  padding: 2px 0 4px 11px;
 }
 
 .field {
@@ -84,7 +84,7 @@
 .fieldAbove {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -137,6 +137,7 @@
   display: inline-flex;
   box-sizing: border-box;
   width: 84px;
+  min-width: 60px;
   height: 24px;
   border: 1px solid var(--bo-gray-9);
   border-radius: 2px;
@@ -200,9 +201,9 @@
 .button {
   flex: none;
   white-space: nowrap;
-  min-width: 84px;
-  min-height: 26px;
-  padding: 3px 12px;
+  min-width: 90px;
+  min-height: 24px;
+  padding: 2px 10px;
   border: 1px solid var(--bo-gray-8);
   border-radius: 4px;
   background: var(--bo-surface);

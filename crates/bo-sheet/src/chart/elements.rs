@@ -16,8 +16,10 @@ use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// Colour of minor gridlines drawn in the default look (lighter than the major ones).
 pub(crate) const GRID_MINOR: Rgba = Rgba(0xEE, 0xF0, 0xF2, 255);
-/// Length of a tick mark on one side of its axis (points).
-const TICK: f64 = 3.0;
+/// Length of a major / minor tick mark on one side of its axis in ems of the axis labels, measured
+/// on exports of the reference presentation app (3.81 / 2.88 pt at 12 pt, 5.71 pt at 18 pt).
+const TICK: f64 = 0.3175;
+const MINOR_TICK: f64 = 0.24;
 
 /// Options of one series beyond its data and colours.
 #[derive(Debug, Clone, Default)]
@@ -223,6 +225,17 @@ pub(crate) fn fmt_tick(v: f64, o: &AxisOptions, locale: &Locale) -> String {
     fmt_code(v / o.unit_factor(), o.num_fmt.as_deref(), locale)
 }
 
+/// The tick label of the share `v` (percent) of a 100 % stacked chart: `40%`, or the axis' number
+/// format, which the file applies to 0..1.
+pub(crate) fn fmt_share(v: f64, o: &AxisOptions, locale: &Locale) -> String {
+    match o.num_fmt.as_deref() {
+        Some(c) if !c.is_empty() && !c.eq_ignore_ascii_case("general") => {
+            fmt_code(v / 100.0, Some(c), locale)
+        }
+        _ => format!("{}%", fmt_num(v, locale)),
+    }
+}
+
 /// The display unit label of an axis (dispUnitsLbl): BlueOffice writes the factor as a
 /// power of ten (`×10^3`), which needs no translation.
 pub(crate) fn unit_label(o: &AxisOptions) -> Option<String> {
@@ -263,13 +276,14 @@ pub(crate) fn tick(
     });
 }
 
-/// Length of a major / minor tick mark.
-pub(crate) fn tick_len(minor: bool) -> f64 {
-    if minor {
-        TICK * 0.6
-    } else {
-        TICK
-    }
+/// The major tick marks of an axis (`out` unless told otherwise).
+pub(crate) fn major_tick(o: &bo_model::sheet::AxisOptions) -> Option<&str> {
+    o.major_tick.as_deref().or(Some("out"))
+}
+
+/// Length of a major / minor tick mark beside labels of `font` points.
+pub(crate) fn tick_len(minor: bool, font: f64) -> f64 {
+    font * if minor { MINOR_TICK } else { TICK }
 }
 
 /// A reversed axis (orientation `maxMin`) is drawn by mirroring the plot — shapes,
@@ -652,6 +666,12 @@ mod tests {
         assert!(text == "12,5" || text == "12.5", "{text}");
         assert_eq!(unit_label(&o).as_deref(), Some("×10^3"));
         assert_eq!(unit_label(&AxisOptions::default()), None);
+        assert_eq!(fmt_share(40.0, &AxisOptions::default(), &vi), "40%");
+        let o = AxisOptions {
+            num_fmt: Some("0.0%".into()),
+            ..AxisOptions::default()
+        };
+        assert_eq!(fmt_share(40.0, &o, &vi), "40,0%");
         assert_eq!(fmt_tick(3.0, &AxisOptions::default(), &vi), "3");
     }
 

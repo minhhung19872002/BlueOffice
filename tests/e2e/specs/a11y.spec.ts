@@ -323,7 +323,7 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   // Format Shape: each of its pages, every kind of fill, its colours; the Paragraph dialog.
   const o = (await page.getByTestId('slide-overlay').boundingBox())!;
   await page.getByTestId('thumb-1').click();
-  await page.mouse.click(o.x + o.width * 0.48, o.y + o.height * 0.3);
+  await page.mouse.click(o.x + o.width * 0.3, o.y + o.height * 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await scanDialog(page, 'slide Paragraph', () => run(page, 'Trang đầu', 'format.paragraphDialog'));
   await scanDialog(page, 'slide Tabs', async () => {
@@ -378,6 +378,9 @@ test('BlueSlide: ribbon, File screen, dialogs, task panes, themes', async ({ pag
   await scan(page, 'slide Picture Format tab');
   await run(page, 'Chèn', 'insert.chart');
   await page.getByTestId('chart-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toBeVisible();
+  await scan(page, 'slide chart data');
+  await page.getByTestId('chart-data-ok').click();
   for (const name of ['Thiết kế biểu đồ', 'Định dạng']) {
     await tab(page, name);
     await scan(page, `slide chart tab ${name}`);

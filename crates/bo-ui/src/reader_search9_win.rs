@@ -64,6 +64,8 @@ enum Src {
     File(PathBuf),
     /// Round 28: only these pages, as the index says.
     Pages(PathBuf, Vec<usize>),
+    /// Round 29: answered from the index itself: page, name and value.
+    Facts(PathBuf, Vec<crate::pdf_facts29::Fact29>),
 }
 
 struct Job {
@@ -292,14 +294,25 @@ impl ReaderWindow {
                 return;
             };
             match crate::pdf_index28::Index28::load(&path) {
-                Ok(i) => i
-                    .places(&s.query)
-                    .into_iter()
-                    .map(|(f, pages)| match pages {
-                        Some(p) => Src::Pages(f, p),
-                        None => Src::File(f),
-                    })
-                    .collect(),
+                Ok(i) => {
+                    let old = if i.quiet { 0 } else { i.changed29() };
+                    let srcs = match i.ask_facts29(&s.query) {
+                        Some(all) => all.into_iter().map(|(p, v)| Src::Facts(p, v)).collect(),
+                        None => i
+                            .places(&s.query)
+                            .into_iter()
+                            .map(|(f, pages)| match pages {
+                                Some(p) => Src::Pages(f, p),
+                                None => Src::File(f),
+                            })
+                            .collect(),
+                    };
+                    if old > 0 {
+                        let say = self.t("pdfRound29.changedFiles");
+                        self.search9.problem = say.replace("{{n}}", &old.to_string());
+                    }
+                    srcs
+                }
                 Err(e) => {
                     self.search9.problem = if e.starts_with("pdf") { self.t(&e) } else { e };
                     return;
@@ -369,6 +382,28 @@ impl ReaderWindow {
                 self.search9.elapsed_ms = Some(ms);
                 break;
             };
+            if let Src::Facts(p, facts) = src {
+                job.file += 1;
+                self.search9.results.push(DocFound {
+                    name: p
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+                    path: Some(p),
+                    found: Vec::new(),
+                    count: 0,
+                });
+                let found = facts.into_iter().map(|f| Found {
+                    page: f.page as usize,
+                    range: None,
+                    source: Source::Text,
+                    before: format!("{}: ", f.name),
+                    hit: f.text,
+                    after: String::new(),
+                    widths: (0.0, 0.0),
+                });
+                self.add_found9(found.collect(), m, st, bold);
+                continue;
+            }
             // Starting a document: open it (folder), list its bookmarks and comments.
             if job.page == 0 && job.pages == 0 {
                 let (name, path, extra) = match &src {
@@ -408,6 +443,7 @@ impl ReaderWindow {
                             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                         (name, Some(p.clone()), extra)
                     }
+                    Src::Facts(..) => break,
                 };
                 if job.pages == 0 {
                     job.file += 1;
@@ -826,6 +862,13 @@ impl ReaderWindow {
         };
         p.text(&status, x0, y, small, MUTED);
         y += px(22.0);
+        if s.elapsed_ms.is_some() && !s.problem.is_empty() {
+            // Round 29: what the index does not know yet, a sentence a line.
+            for l in s.problem.split_inclusive(". ") {
+                p.text(l.trim_end(), x0, y, small, TEXT);
+                y += px(20.0);
+            }
+        }
         p.fill_rect(r[0] + 1.0, y - px(4.0), r[2] - 1.0, 1.0, self.look.edge);
         // Results.
         let list = [r[0] + 1.0, y, r[2] - 1.0, (r[1] + r[3] - y).max(0.0)];

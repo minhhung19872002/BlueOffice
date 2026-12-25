@@ -206,12 +206,16 @@ describe('BlueEditor', () => {
       press('view.toggleTheme');
       await waitFor(() => expect(root.getAttribute('data-theme')).toBe(theme));
     }
-    press('view.density');
+    const density = (value: string) => {
+      if (!screen.queryByTestId('backstage')) fireEvent.click(screen.getByTestId('file-tab'));
+      fireEvent.click(document.querySelector('[data-section="options"]')!);
+      fireEvent.change(screen.getByTestId('backstage-density'), { target: { value } });
+    };
+    density('compact');
     await waitFor(() =>
       expect(document.documentElement.getAttribute('data-density')).toBe('compact'),
     );
-    press('view.density');
-    press('view.density');
+    density('normal');
     await waitFor(() => expect(document.documentElement.hasAttribute('data-density')).toBe(false));
   });
 
@@ -250,9 +254,7 @@ describe('BlueEditor', () => {
     const p = fakePlatform();
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
-    await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-    );
+    await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
     const ime = document.querySelector('textarea')!;
     ime.value = 'Việt';
     fireEvent.input(ime);
@@ -272,9 +274,7 @@ describe('BlueEditor', () => {
     const p = fakePlatform();
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
-    await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-    );
+    await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
     const ime = document.querySelector('textarea')!;
     const data: Record<string, string> = { 'text/html': '<b>đậm</b>', 'text/plain': 'đậm' };
     const e = new Event('paste', { bubbles: true, cancelable: true }) as Event & {
@@ -306,9 +306,7 @@ describe('BlueEditor', () => {
     const p = fakePlatform();
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
-    await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-    );
+    await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
     fireEvent.click((await screen.findAllByTestId('insert.symbolMenu-menu'))[0]!);
     fireEvent.click(
@@ -333,9 +331,7 @@ describe('BlueEditor', () => {
       const p = fakePlatform();
       render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
       fireEvent.click(screen.getByTestId('new-document'));
-      await waitFor(() =>
-        expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-      );
+      await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
       fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
       fireEvent.click(await waitFor(() => document.querySelector('[data-command="insert.icon"]')!));
       const panel = await screen.findByRole('dialog', { name: 'Chèn biểu tượng' });
@@ -637,9 +633,7 @@ describe('BlueEditor digital signatures', () => {
     };
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
-    await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-    );
+    await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
     // The first save: the type first, OpenDocument selected, with what it keeps.
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     const odt = (await screen.findByTestId('file-type-odt')) as HTMLInputElement;
@@ -664,9 +658,7 @@ describe('BlueEditor digital signatures', () => {
     const p = fakePlatform();
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
-    await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-    );
+    await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     await waitFor(() => expect(p.saved).toEqual(['Tài liệu mới.docx']));
     expect(screen.queryByTestId('file-type-odt')).toBeNull();
@@ -687,9 +679,7 @@ describe('BlueEditor digital signatures', () => {
     };
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
-    await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-    );
+    await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
     fireEvent.click(screen.getByTestId('file-tab'));
     fireEvent.click(await screen.findByRole('button', { name: 'Lưu thành' }));
     await waitFor(() => expect(document.querySelector('[data-format=".epub"]')).not.toBeNull());
@@ -750,9 +740,7 @@ describe('BlueEditor digital signatures', () => {
     };
     render(<BlueEditor platform={p} language="vi-VN" autosaveMs={0} />);
     fireEvent.click(screen.getByTestId('new-document'));
-    await waitFor(() =>
-      expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'),
-    );
+    await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('Tài liệu mới'));
     const ime = document.querySelector('textarea')!;
     const type = (text: string) => {
       ime.value = text;

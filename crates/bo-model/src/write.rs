@@ -978,6 +978,9 @@ pub struct SectionLayout {
     /// when the section has no grid (a docGrid without `w:type`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc_grid: Option<DocGrid>,
+    /// §17.11.16 noEndnote: endnotes printed at the end of sections wait for the next one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_endnote: bool,
 }
 
 /// Document grid of a section (ECMA-376 Part 1, §17.6.5 docGrid).
@@ -2913,6 +2916,35 @@ pub struct TableProps {
     /// Tracked change of the table properties (§17.13.5.34 tblPrChange).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<Box<TablePropsChange>>,
+}
+
+impl TableProps {
+    /// Cell spacing (§17.4.44 tblCellSpacing, `dxa` widths only), kept verbatim among the
+    /// unknown children. Neighbouring cells are twice this apart.
+    pub fn cell_spacing(&self) -> Option<Twips> {
+        self.unknown.iter().find_map(|r| {
+            let x: &str = &r.xml;
+            let el = &x[x.find("tblCellSpacing")?..];
+            let el = &el[..el.find('>').unwrap_or(el.len())];
+            if el.contains("w:type=\"pct\"") || el.contains("w:type=\"nil\"") {
+                return None;
+            }
+            let v = el.split("w:w=\"").nth(1)?;
+            v[..v.find('"')?]
+                .parse::<f32>()
+                .ok()
+                .map(|v| Twips(v as i32))
+        })
+    }
+
+    /// Set the cell spacing; `None` or 0 removes it.
+    pub fn set_cell_spacing(&mut self, spacing: Option<Twips>) {
+        self.unknown.retain(|r| !r.xml.contains("tblCellSpacing"));
+        if let Some(v) = spacing.filter(|v| v.0 > 0) {
+            let xml = format!("<w:tblCellSpacing w:w=\"{}\" w:type=\"dxa\"/>", v.0);
+            self.unknown.push(Raw::new(xml, 0));
+        }
+    }
 }
 
 /// Floating table positioning (ECMA-376 Part 1, §17.4.58 tblpPr). Distances are in

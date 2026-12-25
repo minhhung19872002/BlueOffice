@@ -53,40 +53,52 @@ const CAT_AX2: u32 = 50_040;
 const VAL_AX2: u32 = 50_050;
 
 /// `<a:p>` rich text body of a title (§21.2.2.156 rich); a bold run (§21.1.2.3.9 rPr `b`).
-/// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point.
-fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>) {
-    let rpr = match (bold, sz) {
+/// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point. The text of a title does not take
+/// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
+/// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
+fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &ChartFormat) {
+    let attrs = match (bold, sz) {
         (false, None) => String::new(),
         (b, sz) => format!(
-            "<a:rPr lang=\"en-US\"{}{}/>",
+            "{} b=\"{}\"",
             sz.map_or_else(String::new, |s| format!(
                 " sz=\"{}\"",
                 s.clamp(100, 400_000)
             )),
-            if b { " b=\"1\"" } else { " b=\"0\"" }
+            u8::from(b)
         ),
+    };
+    let ppr = if cf::has_text_look(fmt) {
+        format!(
+            "<a:pPr><a:defRPr{attrs}>{}</a:defRPr></a:pPr>",
+            cf::text_props(fmt)
+        )
+    } else {
+        String::new()
+    };
+    let rpr = if attrs.is_empty() {
+        attrs
+    } else {
+        format!("<a:rPr lang=\"en-US\"{attrs}/>")
     };
     let _ = write!(
         out,
-        "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r>{rpr}<a:t>{}</a:t></a:r></a:p></c:rich></c:tx>",
+        "<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p>{ppr}<a:r>{rpr}<a:t>{}</a:t></a:r></a:p></c:rich></c:tx>",
         escape(text)
     );
 }
 
-/// §21.2.2.210 title.
-fn title(out: &mut String, text: &str, bold: bool) {
-    title_with(out, text, bold, false);
-}
-
-/// §21.2.2.210 title with its overlay switch.
-fn title_with(out: &mut String, text: &str, bold: bool, overlay: bool) {
-    title_sized(out, text, bold, None, overlay);
-}
-
-/// [`title_with`] with the title's text size.
-fn title_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, overlay: bool) {
+/// §21.2.2.210 title with its text size and its overlay switch.
+fn title(
+    out: &mut String,
+    text: &str,
+    bold: bool,
+    sz: Option<u32>,
+    overlay: bool,
+    fmt: &ChartFormat,
+) {
     out.push_str("<c:title>");
-    rich_sized(out, text, bold, sz);
+    rich_sized(out, text, bold, sz, fmt);
     let _ = write!(out, "<c:overlay val=\"{}\"/></c:title>", u8::from(overlay));
 }
 
@@ -691,6 +703,8 @@ struct AxisSpec<'a> {
     sp_pr: &'a str,
     /// §21.2.2.33 crosses when the options give none (`autoZero`; `max` for a secondary value axis).
     crosses: &'a str,
+    /// The look of the chart's text, for the title.
+    fmt: &'a ChartFormat,
 }
 
 /// §21.2.2.25 catAx / §21.2.2.226 valAx / §21.2.2.39 dateAx (children in schema order).
@@ -728,7 +742,7 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         }
     }
     if let Some(t) = a.title.filter(|t| !t.is_empty()) {
-        title(out, t, false);
+        title(out, t, false, a.fmt.font_size, false, a.fmt);
     }
     // numFmt: the axis' own format, else linked to the source for a value axis.
     if let Some(code) = o.num_fmt.as_deref().filter(|c| !c.is_empty()) {
@@ -783,7 +797,11 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
     };
     match tag {
         "valAx" => {
-            out.push_str("<c:crossBetween val=\"between\"/>");
+            out.push_str(if o.cross_mid {
+                "<c:crossBetween val=\"midCat\"/>"
+            } else {
+                "<c:crossBetween val=\"between\"/>"
+            });
             units(out);
             // dispUnits: builtInUnit, dispUnitsLbl.
             if let Some(u) = o.disp_unit.as_deref().filter(|_| o.unit_factor() > 1.0) {
@@ -846,12 +864,13 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
     out.push_str("<c:chart>");
     match chart.title.as_deref().filter(|t| !t.is_empty()) {
         Some(t) => {
-            title_sized(
+            title(
                 &mut out,
                 t,
                 fmt.title_bold,
                 fmt.title_size,
                 chart.title_overlay,
+                fmt,
             );
             out.push_str("<c:autoTitleDeleted val=\"0\"/>");
         }
@@ -946,13 +965,10 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             _ => "catAx",
         };
         let grid = cf::gridlines(fmt);
-        let ax_sp = cf::axis_sp_pr(fmt);
-        let val_sp = if scatter {
-            ax_sp.as_str()
-        } else {
-            cf::val_axis_sp_pr(fmt)
-        };
         let ax = &chart.axes;
+        let ax_sp = cf::axis_sp_pr(fmt, ax.cat.line.unwrap_or(true));
+        let val_sp = cf::val_axis_sp_pr(fmt, ax.val.line.or(scatter.then_some(true)));
+        let val2_sp = cf::val_axis_sp_pr(fmt, ax.val2.line);
         axis(
             &mut out,
             &AxisSpec {
@@ -971,6 +987,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 opts: &ax.cat,
                 sp_pr: &ax_sp,
                 crosses: "autoZero",
+                fmt,
             },
         );
         axis(
@@ -984,8 +1001,9 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 grid: if fmt.hide_val_grid { "" } else { &grid },
                 scale: (ax.log_base, ax.min, ax.max),
                 opts: &ax.val,
-                sp_pr: val_sp,
+                sp_pr: &val_sp,
                 crosses: "autoZero",
+                fmt,
             },
         );
         if two_axes {
@@ -1009,6 +1027,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     opts: &hidden,
                     sp_pr: "",
                     crosses: "autoZero",
+                    fmt,
                 },
             );
             axis(
@@ -1022,8 +1041,9 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                     grid: "",
                     scale: (ax.val2.log_base, ax.val2.min, ax.val2.max),
                     opts: &ax.val2,
-                    sp_pr: val_sp,
+                    sp_pr: &val2_sp,
                     crosses: "max",
+                    fmt,
                 },
             );
         }

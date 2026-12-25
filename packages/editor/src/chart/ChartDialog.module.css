@@ -1,45 +1,176 @@
-/* Chart dialog. */
-.chartForm {
+/* Which chart: the kinds on the left, their variants above the large preview. */
+.types {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 16px;
 }
 
-.chartForm label {
+.groups {
   display: flex;
   flex-direction: column;
+  flex: 0 0 176px;
+  height: 452px;
+  overflow: auto;
+  border: 1px solid var(--bo-border);
+}
+
+.groups label,
+.kinds label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.groups label {
+  flex: none;
+  gap: 8px;
+  height: 28px;
+  padding: 0 8px;
+}
+
+/* The choice is the whole tile; the radio button itself is not drawn. */
+.groups input,
+.kinds input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.groups label:hover,
+.kinds label:hover {
+  background: var(--bo-hover);
+}
+
+.groups label[data-on],
+.kinds label[data-on] {
+  background: var(--bo-active);
+  border-color: var(--bo-border);
+}
+
+.groups label:has(input:focus-visible),
+.kinds label:has(input:focus-visible) {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -2px;
+}
+
+.kindSide {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
   gap: 2px;
 }
 
-.chartGridWrap {
-  max-height: 260px;
+.kinds label {
+  padding: 4px;
+}
+
+.templates {
+  max-height: 160px;
   overflow: auto;
 }
 
+.kindName {
+  margin: 10px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* The chart is on paper: white in both themes. */
+.preview {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 8px;
+  border: 1px solid var(--bo-border);
+  background: #fff;
+}
+
+.preview img {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+/* The data of a chart as cells of a sheet. */
+.chartForm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.chartForm label:first-child {
+  flex: 1;
+}
+
+.chartForm label:first-child input {
+  flex: 1;
+}
+
+.chartGridWrap {
+  height: 280px;
+  overflow: auto;
+  border: 1px solid var(--bo-border);
+}
+
 .chartGrid {
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .chartGrid th,
 .chartGrid td {
   padding: 0;
-  border: 1px solid var(--bo-border, #d0d7de);
+  border: solid var(--bo-border);
+  border-width: 0 1px 1px 0;
+}
+
+.chartGrid th {
+  min-width: 32px;
+  height: 24px;
+  background: var(--bo-surface-2);
+  color: var(--bo-text-muted);
+  font-weight: 400;
+}
+
+.chartGrid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .chartGrid input {
-  width: 90px;
+  display: block;
+  width: 104px;
   /* WCAG 2.5.8: each cell field is a 24 px tall target. */
-  min-height: 24px;
+  height: 24px;
   box-sizing: border-box;
   border: none;
-  padding: 3px 4px;
+  padding: 0 5px;
   background: transparent;
   color: inherit;
+  font: inherit;
+}
+
+.chartGrid td[data-number] input {
+  text-align: right;
+}
+
+.chartGrid input:focus {
+  outline: 2px solid var(--bo-app-accent-strong, var(--bo-focus));
+  outline-offset: -2px;
 }
 
 .chartGridButtons {
   display: flex;
-  gap: 6px;
-  margin-top: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
 }

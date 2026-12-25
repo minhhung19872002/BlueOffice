@@ -85,6 +85,7 @@ export function TabsDialog({
       title={t('tabsDialog.title')}
       testId="tabs-dialog"
       width={440}
+      dense
       footer={
         <>
           <button type="button" className={styles.dialogButton} onClick={onClose}>

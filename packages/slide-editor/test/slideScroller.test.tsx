@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { SlideScroller, slideAt, useSlideWheel, wheelSteps } from '../src/SlideScroller';
+
+describe('the scroll bar beside the slide', () => {
+  it('adds small wheel steps up to whole notches', () => {
+    expect(wheelSteps(100)).toEqual({ steps: 1, rest: 0 });
+    expect(wheelSteps(-250)).toEqual({ steps: -2, rest: -50 });
+    expect(wheelSteps(40)).toEqual({ steps: 0, rest: 40 });
+  });
+
+  it('names the slide of a scroll position', () => {
+    expect(slideAt(0, 500, 3)).toBe(0);
+    expect(slideAt(760, 500, 3)).toBe(2);
+    expect(slideAt(9_000, 500, 3)).toBe(2);
+    expect(slideAt(10, 0, 3)).toBe(0);
+  });
+
+  it('turns to the slide before and after', () => {
+    const onSlide = vi.fn();
+    const labels = { previous: 'Previous slide', next: 'Next slide' };
+    const { rerender } = render(
+      <SlideScroller current={1} count={3} onSlide={onSlide} labels={labels} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Previous slide' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next slide' }));
+    expect(onSlide.mock.calls).toEqual([[0], [2]]);
+    rerender(<SlideScroller current={0} count={3} onSlide={onSlide} labels={labels} />);
+    expect(screen.getByTestId<HTMLButtonElement>('slide-previous').disabled).toBe(true);
+  });
+
+  it('leaves the wheel to a 3-D model that is being zoomed', () => {
+    const turn = vi.fn();
+    const zoom = vi.fn();
+    const stage = document.createElement('div');
+    stage.innerHTML = '<i></i><b data-pan-zoom="true"></b>';
+    document.body.append(stage);
+    function Host() {
+      useSlideWheel(stage, { turn, zoom });
+      return null;
+    }
+    render(<Host />);
+    fireEvent.wheel(stage.querySelector('b')!, { deltaY: 100 });
+    expect(turn).not.toHaveBeenCalled();
+    fireEvent.wheel(stage.querySelector('i')!, { deltaY: 100 });
+    expect(turn).toHaveBeenCalledWith(1);
+    // The wheel event of happy-dom has no modifier keys.
+    const ctrl = createEvent.wheel(stage.querySelector('i')!, { deltaY: -100 });
+    Object.defineProperty(ctrl, 'ctrlKey', { value: true });
+    fireEvent(stage.querySelector('i')!, ctrl);
+    expect(zoom).toHaveBeenCalledWith(1);
+  });
+});

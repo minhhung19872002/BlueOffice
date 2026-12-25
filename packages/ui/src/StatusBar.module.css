@@ -77,6 +77,10 @@
   white-space: nowrap;
 }
 
+.buttonText {
+  margin-left: 4px;
+}
+
 .button:hover:not(:disabled) {
   background: var(--bo-hover);
 }

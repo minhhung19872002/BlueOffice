@@ -166,6 +166,8 @@ pub struct Optimize10 {
     pub clean: CleanUp,
     /// Make compatible with this PDF version ("1.3" … "1.7"); `None` keeps the file's.
     pub version: Option<String>,
+    /// Compress the pictures of these pages only (empty: of all).
+    pub pages: Vec<usize>,
 }
 
 impl Default for Optimize10 {
@@ -192,6 +194,7 @@ impl Default for Optimize10 {
             discard: Discard::default(),
             clean: CleanUp::default(),
             version: None,
+            pages: Vec::new(),
         }
     }
 }
@@ -394,7 +397,11 @@ impl PdfDocument {
         jpeg: crate::JpegEncoder<'_>,
         rep: &mut Report10,
     ) {
-        let sizes = self.drawn_sizes();
+        let mut sizes = self.drawn_sizes();
+        if !o.pages.is_empty() {
+            let some = self.drawn_sizes_on(&o.pages);
+            sizes.retain(|id, _| some.contains_key(id));
+        }
         for (id, (pw, ph)) in sizes {
             if pw < 1.0 || ph < 1.0 {
                 continue;

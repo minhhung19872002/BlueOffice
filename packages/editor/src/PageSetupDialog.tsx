@@ -68,7 +68,12 @@ function PagePreview({ s, x }: { s: PageSetupSpec; x: Setup }) {
     );
   };
   return (
-    <div className={own.preview} data-testid="page-preview" aria-hidden="true">
+    <div
+      className={own.preview}
+      style={{ height: 118, padding: '3px 26px' }}
+      data-testid="page-preview"
+      aria-hidden="true"
+    >
       <svg width={two ? 2 * w + 24 : w + 18} height={h + 18}>
         {page(0)}
         {two && page(1)}
@@ -168,9 +173,11 @@ export function PageSetupDialog({
     </DialogField>
   );
   const preview = (
-    <DialogGroup title={t('dlg.preview')}>
-      <PagePreview s={s} x={x} />
-    </DialogGroup>
+    <div data-last="">
+      <DialogGroup title={t('dlg.preview')}>
+        <PagePreview s={s} x={x} />
+      </DialogGroup>
+    </div>
   );
   const paper = paperOf(s.width, s.height);
 
@@ -179,7 +186,8 @@ export function PageSetupDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={t('dlg.page.title')}
-      width={490}
+      width={425}
+      dense
       testId="page-setup"
       footer={
         <DialogButtons
@@ -214,11 +222,11 @@ export function PageSetupDialog({
           label: t(`dlg.page.tabs.${id}`),
         }))}
       />
-      <div role="tabpanel" className={own.page}>
+      <div role="tabpanel" className={own.page} style={{ minHeight: 444 }}>
         {tab === 'margins' && (
           <>
             <DialogGroup title={t('dlg.page.margins')}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px 6px' }}>
                 {length('marginTop', 'dlg.page.top', 'margin-top', true)}
                 {length('marginBottom', 'dlg.page.bottom', 'margin-bottom')}
                 {length('marginLeft', facing ? 'dlg.page.inside' : 'dlg.page.left', 'margin-left')}
@@ -298,7 +306,7 @@ export function PageSetupDialog({
               data-testid="page-paper"
               data-autofocus
               aria-label={t('dlg.page.tabs.paper').replace('&', '')}
-              style={{ width: 220, minHeight: 26 }}
+              style={{ width: 220, minHeight: 24, font: 'inherit' }}
               value={paper}
               onChange={(e) => {
                 const p = PAPER[e.target.value];
@@ -349,6 +357,13 @@ export function PageSetupDialog({
                   ))}
                 </select>
               </DialogField>
+              <DialogCheck
+                text={t('dlg.page.noEndnote')}
+                testId="page-no-endnote"
+                disabled={current.noEndnote === undefined}
+                checked={!!x.noEndnote}
+                onChange={(noEndnote) => setX({ noEndnote })}
+              />
             </DialogGroup>
             <DialogGroup title={t('dlg.page.headers')}>
               <DialogCheck
@@ -390,20 +405,23 @@ export function PageSetupDialog({
           </>
         )}
         {preview}
-        <div className={own.columns} style={{ alignItems: 'center' }}>
-          <DialogField text={t('dlg.applyTo')}>
-            <select
-              data-testid="page-scope"
-              value={scope}
-              onChange={(e) => setScope(e.target.value as Scope)}
-            >
-              {(['section', 'forward', 'document'] as const).map((k) => (
-                <option key={k} value={k}>
-                  {t(`dlg.page.scopes.${k}`)}
-                </option>
-              ))}
-            </select>
-          </DialogField>
+        <div className={own.columns} style={{ gap: 6, alignItems: 'center' }}>
+          <div style={{ flex: 1, minWidth: 0, maxWidth: 190 }}>
+            <DialogField text={t('dlg.applyTo')}>
+              <select
+                data-testid="page-scope"
+                style={{ paddingInline: 2 }}
+                value={scope}
+                onChange={(e) => setScope(e.target.value as Scope)}
+              >
+                {(['section', 'forward', 'document'] as const).map((k) => (
+                  <option key={k} value={k}>
+                    {t(`dlg.page.scopes.${k}`)}
+                  </option>
+                ))}
+              </select>
+            </DialogField>
+          </div>
           {tab === 'layout' && (
             <>
               {onLineNumbers && (

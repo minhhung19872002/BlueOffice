@@ -35,6 +35,7 @@ pub mod freeform;
 pub mod geom;
 pub mod guides;
 pub mod hf;
+pub mod hit;
 pub mod ink;
 mod ink_convert;
 pub mod ink_recognize;
@@ -819,6 +820,8 @@ pub enum SlideCommand {
         #[serde(default)]
         height: Option<f64>,
     },
+    /// Picture of the chart `insertChart` would insert (in the result's `chartPreview`; read-only).
+    ChartPreview(chart::PreviewSpec),
     /// The cells of the embedded workbook chart `id` (default: the selected one) plots, or would
     /// plot over `range` (in the result's `chartSource`; read-only).
     ChartSource {
@@ -1422,6 +1425,9 @@ pub struct SlideEditResult {
     /// Result of `chartGallery`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart_gallery: Option<serde_json::Value>,
+    /// Result of `chartPreview`: an SVG picture.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart_preview: Option<String>,
     /// Result of `chartSource`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chart_source: Option<serde_json::Value>,
@@ -1620,6 +1626,28 @@ pub struct HitBoxes {
     pub rect: BoxR,
     /// The boxes a click hits: its box, or the boxes of the shapes of a group.
     pub boxes: Vec<BoxR>,
+    /// It cannot be turned (tables, charts).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub upright: bool,
+    /// Where a click goes into its text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<BoxR>,
+    /// Only its edge and its text are hit.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hollow: bool,
+}
+
+/// All cells of the one table that is selected.
+fn whole_table(pres: &Presentation, sel: &SlideSel) -> Option<table::TableSel> {
+    let id = single(&sel.ids)?;
+    let (rows, cols) = table::dims(&table_of(pres, sel.slide, id)?);
+    Some(table::TableSel {
+        id,
+        r0: 0,
+        c0: 0,
+        r1: rows.checked_sub(1)?,
+        c1: cols.checked_sub(1)?,
+    })
 }
 
 fn leaf_boxes(p: &Placed, out: &mut Vec<BoxR>) {
@@ -1654,6 +1682,8 @@ struct Outcome {
     show: Option<usize>,
     /// Data asked for by `chartSource`.
     chart_source: Option<serde_json::Value>,
+    /// Picture asked for by `chartPreview`.
+    chart_preview: Option<String>,
     /// Gallery asked for by `chartGallery`.
     chart_gallery: Option<serde_json::Value>,
     /// Text warp previews asked for by `shapeEffects` / `warpPreviews`.
@@ -1876,6 +1906,11 @@ fn kind_of(n: &ShapeNode) -> &'static str {
         n if ole::is_ole(n) => "object",
         ShapeNode::Frame(_) | ShapeNode::Other(_) => "graphic",
     }
+}
+
+/// Tables and charts stay upright (§19.3.1.21 graphicFrame): no rotation handle.
+fn is_upright(pres: &Presentation, slide: usize, p: &Placed) -> bool {
+    ops::node_at(pres, slide, &p.path).is_some_and(|n| matches!(kind_of(n), "table" | "chart"))
 }
 
 /// Largest `cNvPr@id` in a slide + 1.
@@ -4584,10 +4619,14 @@ impl Engine {
                             .map(|p| {
                                 let mut boxes = Vec::new();
                                 leaf_boxes(p, &mut boxes);
+                                let zones = hit::zones(pres, ed.sel.slide, p, fonts);
                                 HitBoxes {
                                     id: p.id,
                                     rect: p.b,
                                     boxes,
+                                    upright: is_upright(pres, ed.sel.slide, p),
+                                    text: zones.text,
+                                    hollow: zones.hollow,
                                 }
                             })
                             .collect(),
@@ -5021,8 +5060,13 @@ impl Engine {
                 | SlideCommand::TableMerge
                 | SlideCommand::TableSplit
                 | SlideCommand::TableFill { .. }
-                | SlideCommand::TableOptions { .. } => match ed.table.map(table::TableSel::norm) {
+                | SlideCommand::TableOptions { .. } => match ed
+                    .table
+                    .or_else(|| whole_table(pres, &ed.sel))
+                    .map(table::TableSel::norm)
+                {
                     Some(ts) => {
+                        let framed = ed.table.is_none();
                         let fill = match &cmd {
                             SlideCommand::TableFill { color } => {
                                 match color.as_deref().map(|h| fill_of(Some(h))) {
@@ -5107,6 +5151,10 @@ impl Engine {
                                         ..n
                                     },
                                 ));
+                            }
+                            if framed {
+                                // The table itself stays selected, not cells of it.
+                                ed.table = None;
                             }
                         }
                     }
@@ -5367,6 +5415,12 @@ impl Engine {
                         };
                         chart::cmd_insert_chart(tx, sel, spec)
                     });
+                }
+                SlideCommand::ChartPreview(spec) => {
+                    match chart::preview(spec, &chart::theme_accents(pres), chart::first_look) {
+                        Ok(svg) => out.chart_preview = Some(svg),
+                        Err(e) => out.error = Some(e.to_string()),
+                    }
                 }
                 SlideCommand::ChartGallery { id, width, height } => {
                     let id = id.or(match ed.sel.ids.as_slice() {
@@ -6228,6 +6282,7 @@ impl Engine {
             [one] => Some(one.b),
             many => Rect::union_all(many.iter().map(|p| p.b.bounds())).map(BoxR::from_rect),
         };
+        let upright = matches!(items.as_slice(), [one] if is_upright(pres, slide, one));
         let mut placeholder_prompts = Vec::new();
         let mut placeholder_looks = Vec::new();
         let mut placeholder_ids = Vec::new();
@@ -6267,7 +6322,16 @@ impl Engine {
         Ok(SlideEditResult {
             info: self.info()?,
             slide,
-            handles: bounds.as_ref().map(handles).unwrap_or_default(),
+            handles: bounds
+                .as_ref()
+                .map(|b| {
+                    let mut all = handles(b);
+                    if upright {
+                        all.retain(|h| h.kind != geom::HandleKind::Rot);
+                    }
+                    all
+                })
+                .unwrap_or_default(),
             bounds,
             selection,
             placeholders,
@@ -6321,6 +6385,7 @@ impl Engine {
                 _ => None,
             },
             chart_gallery: out.chart_gallery,
+            chart_preview: out.chart_preview,
             chart_source: out.chart_source,
             warp_previews: out.warp_previews,
             smartart: match items.as_slice() {

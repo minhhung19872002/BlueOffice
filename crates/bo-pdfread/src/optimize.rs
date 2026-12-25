@@ -84,8 +84,14 @@ pub(crate) fn downsample(rgba: &[u8], w: usize, h: usize, nw: usize, nh: usize) 
 impl PdfDocument {
     /// Largest size (points) each image XObject is drawn at by page content.
     pub(crate) fn drawn_sizes(&mut self) -> HashMap<ObjectId, (f32, f32)> {
+        let all: Vec<usize> = (0..self.pages.len()).collect();
+        self.drawn_sizes_on(&all)
+    }
+
+    /// [`Self::drawn_sizes`] of the pictures of some pages.
+    pub(crate) fn drawn_sizes_on(&mut self, pages: &[usize]) -> HashMap<ObjectId, (f32, f32)> {
         let mut out: HashMap<ObjectId, (f32, f32)> = HashMap::new();
-        for page in 0..self.pages.len() {
+        for &page in pages {
             let Ok(objs) = self.page_objects(page) else {
                 continue;
             };

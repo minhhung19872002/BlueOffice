@@ -489,6 +489,7 @@ fn cell_align_looks_and_select() {
     })
     .unwrap();
     s.edit_table(&TableEdit::Indent { twips: 360 }).unwrap();
+    s.edit_table(&TableEdit::CellSpacing { twips: 30 }).unwrap();
     s.edit_table(&TableEdit::AllowRowBreak { on: false })
         .unwrap();
     s.edit_table(&TableEdit::RowHeight { twips: Some(500) })
@@ -498,6 +499,7 @@ fn cell_align_looks_and_select() {
     let st = s.format_state().table.expect("in a table");
     assert_eq!(st.cell_margin_v, (40, 60));
     assert_eq!(st.indent, 360);
+    assert_eq!(st.cell_spacing, 30);
     assert!(st.cant_split && st.row_exact);
     let (row, col) = (st.row, st.col);
     s.edit_table(&TableEdit::Select {

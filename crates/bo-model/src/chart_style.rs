@@ -83,10 +83,23 @@ pub struct ChartFormat {
     pub gap_width: Option<u32>,
     /// Chart area fill (`c:chartSpace/c:spPr`, §21.2.2.29); `None` = white / page.
     pub chart_fill: Option<ChartColor>,
-    /// Chart area border; `None` = the application's frame.
+    /// Chart area border; `None` = automatic (grey in documents and on sheets, none on slides).
     pub chart_line: Option<ChartColor>,
+    /// The chart area says it has no fill / no border (`a:noFill`, §20.1.8.44).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chart_no_fill: bool,
+    /// See [`Self::chart_no_fill`].
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chart_no_line: bool,
+    /// Shadow around the chart area (§20.1.8.49 outerShdw of `c:chartSpace/c:spPr`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub chart_shadow: bool,
     /// Plot area fill (`c:plotArea/c:spPr`, §21.2.2.145).
     pub plot_fill: Option<ChartColor>,
+    /// The file says nothing about the plot area: automatic, white over a filled chart area in
+    /// documents and on sheets. Without it, no `plot_fill` is no fill.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plot_auto: bool,
     /// Gridline colour (`c:majorGridlines/c:spPr/a:ln`, §21.2.2.100).
     pub grid_color: Option<ChartColor>,
     /// Gridline width in EMU; `None` = 9525.
@@ -95,6 +108,12 @@ pub struct ChartFormat {
     pub axis_line: Option<ChartColor>,
     /// Text colour of the chart (`c:chartSpace/c:txPr` §21.2.2.216, `a:defRPr` solidFill).
     pub text_color: Option<ChartColor>,
+    /// Outline of the chart's letters (`a:defRPr/a:ln`, §20.1.2.2.24).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_line: Option<ChartColor>,
+    /// Shadow behind the chart's letters (`a:defRPr/a:effectLst`, §20.1.8.49 outerShdw).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub text_shadow: bool,
     /// Base font size in hundredths of a point (`a:defRPr@sz`); `None` = automatic.
     pub font_size: Option<u32>,
     /// Typeface of the chart's text (`a:defRPr/a:latin@typeface`, §21.1.2.3.7); `None` = the
@@ -122,6 +141,20 @@ pub struct ChartFormat {
 }
 
 impl ChartFormat {
+    /// None of the chart area, plot area, axes and gridlines has a look of its own; that the plot
+    /// area has no fill is none.
+    #[must_use]
+    pub fn unformatted(&self) -> bool {
+        self.classic
+            || (self.chart_fill.is_none()
+                && self.chart_line.is_none()
+                && !self.chart_no_fill
+                && !self.chart_no_line
+                && self.plot_fill.is_none()
+                && self.grid_color.is_none()
+                && self.axis_line.is_none())
+    }
+
     /// Nothing differs from the defaults.
     #[must_use]
     pub fn is_default(&self) -> bool {

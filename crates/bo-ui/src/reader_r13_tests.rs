@@ -37,20 +37,29 @@ struct Rec {
     texts: Vec<String>,
     /// Page image parts drawn: key and destination.
     parts: Vec<(usize, [f32; 4])>,
+    /// Clips open now, and those each page was drawn in with its place.
+    clips: Vec<[f32; 4]>,
+    drawn: Vec<(i32, i32, [f32; 4])>,
 }
 
 impl Painter for Rec {
     fn clear(&mut self, _: Rgba) {}
     fn fill_rect(&mut self, _: f32, _: f32, _: f32, _: f32, _: Rgba) {}
-    fn page(&mut self, index: usize, _: i32, _: i32) {
+    fn page(&mut self, index: usize, x: i32, y: i32) {
         self.pages.push(index);
+        let clip = self.clips.last().copied().unwrap_or_default();
+        self.drawn.push((x, y, clip));
     }
     fn text(&mut self, text: &str, _: f32, _: f32, _: TextStyle, _: Rgba) {
         self.texts.push(text.to_owned());
     }
     fn path(&mut self, _: &[PathSeg], _: Option<Rgba>, _: Option<(Rgba, f32)>) {}
-    fn push_clip(&mut self, _: f32, _: f32, _: f32, _: f32) {}
-    fn pop_clip(&mut self) {}
+    fn push_clip(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.clips.push([x, y, w, h]);
+    }
+    fn pop_clip(&mut self) {
+        self.clips.pop();
+    }
     fn page_part(&mut self, index: usize, _: [f32; 4], dest: [f32; 4], _: f32) {
         self.parts.push((index, dest));
         self.pages.push(index);
@@ -83,6 +92,25 @@ fn press(w: &mut ReaderWindow, x: f32, y: f32) {
         &Fixed,
     );
     w.handle(Input::Release { x, y }, &Fixed);
+}
+
+/// Round 29: a page's picture can be a pixel larger than the page; it must not cover the edge
+/// line at the right and below, nor stand beside the paper after scrolling by part of a pixel.
+#[test]
+fn a_page_picture_stays_inside_its_edge_line() {
+    let mut w = window();
+    let mut store = Store::default();
+    w.prepare(&mut store);
+    for turn in 0..3 {
+        w.handle(Input::Wheel(7.3 * turn as f32), &Fixed);
+        w.prepare(&mut store);
+        let page = w.view().expect("view").page_rect(0).expect("page");
+        let mut p = Rec::default();
+        w.paint(&mut p);
+        let (x, y, clip) = p.drawn[0];
+        assert_eq!(clip, crate::reader_window::whole_pixels29(page));
+        assert_eq!([x as f32, y as f32], [clip[0], clip[1]]);
+    }
 }
 
 #[test]

@@ -8,7 +8,7 @@ transform [1.000 0.000 0.000 1.000 36.0 24.0]
   text 44.0pt 101.7,57.4 #000000ff "quan"
 pop transform
 transform [1.000 0.000 0.000 1.000 57.6 208.8]
-  image /ppt/media/zoom-9a1d600464fedd33.png 0.0,0.0 409.7x230.5 crop=None
+  image /ppt/media/zoom-ddfe66fbd0da4984.png 0.0,0.0 409.7x230.5 crop=None
   path n=5 [-0.1 -0.1 409.9 230.6] stroke=#bfbfbfff w0.25
   image /ppt/media/zoom-1325ce126d6408ab.png 435.1,0.0 409.7x230.5 crop=None
   path n=5 [434.9 -0.1 844.9 230.6] stroke=#bfbfbfff w0.25

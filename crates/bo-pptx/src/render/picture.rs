@@ -180,17 +180,18 @@ pub(super) fn draw_picture(
         .map_or(0.0, |s| f64::from(s.width));
     let mut frame_geom = outset(&geom, border / 2.0, size);
     let mut outer = outset(&geom, border, size);
-    if let Some(s) = &solid {
-        if s.lit != Lit::NONE {
-            let [r, g, b] = s.lit.gain.map(frac);
-            // The highlight does not fade with a translucent material.
-            let shine = frac(s.lit.shine / s.lit.alpha.max(0.01));
-            look.lit = Some(format!("lit={r},{g},{b},{shine},{FULL}"));
-            if s.lit.alpha < 1.0 {
-                let alpha = frac(s.lit.alpha);
-                look.clear = Some(format!("lit={FULL},{FULL},{FULL},0,{alpha}"));
-            }
+    let lit = crate::three_d::light_of(&p.props.extra);
+    if lit != Lit::NONE {
+        let [r, g, b] = lit.gain.map(frac);
+        // The highlight does not fade with a translucent material.
+        let shine = frac(lit.shine / lit.alpha.max(0.01));
+        look.lit = Some(format!("lit={r},{g},{b},{shine},{FULL}"));
+        if lit.alpha < 1.0 {
+            let alpha = frac(lit.alpha);
+            look.clear = Some(format!("lit={FULL},{FULL},{FULL},0,{alpha}"));
         }
+    }
+    if let Some(s) = &solid {
         // The bevel starts at the outer edge of the border (measured): the picture has the rest.
         let rest = s.bevel.as_ref().map_or(0.0, |b| b.0 - border);
         if rest > 0.0 {

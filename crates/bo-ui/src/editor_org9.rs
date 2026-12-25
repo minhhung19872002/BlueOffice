@@ -254,18 +254,11 @@ impl EditorWindow {
     }
 
     fn insert_bytes9(&mut self, bytes: &[u8], name: &str) {
-        let at = self.insert_at();
-        match self.doc_edit(|d| d.insert_file(at, bytes, name)) {
-            Ok(n) => {
-                self.after_doc_edit();
-                self.org.select_range(at, at + n.saturating_sub(1));
-                let s = self
-                    .t("pdfEditor9.pagesInserted")
-                    .replace("{{n}}", &n.to_string());
-                self.set_status(&s);
-            }
-            Err(e) => self.set_status(&e),
-        }
+        let what = crate::editor_ask29::Put29::Insert {
+            at: Some(self.insert_at()),
+            name: name.to_owned(),
+        };
+        self.put29(what, bytes.to_vec());
     }
 
     /// Insert › From Clipboard: the picture on the clipboard as a new page after the current

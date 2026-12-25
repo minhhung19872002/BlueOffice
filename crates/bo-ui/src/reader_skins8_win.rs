@@ -3,13 +3,8 @@
 //! path, show it in its folder. Skins: our own palettes of the window's greys (Classic, the
 //! measured greys; Light; Blue; Dark, round 9: the whole window painted through the dark
 //! skin's palette function, `dark9`).
-use super::{rounded, Look, ReaderRequest, ReaderWindow};
-use crate::{Painter, TextStyle};
+use super::{Look, ReaderRequest, ReaderWindow};
 use bo_render::Rgba;
-
-const TEXT: Rgba = Rgba(0x22, 0x22, 0x22, 255);
-const MUTED: Rgba = Rgba(0x70, 0x70, 0x70, 255);
-const FRAME: Rgba = Rgba(199, 204, 217, 255);
 
 /// Skins: label key, palette (chrome, edge, canvas, nav, pressed, hover, strip); `None` for one
 /// not available yet.
@@ -52,7 +47,7 @@ pub(crate) const SKINS: [(&str, Option<Palette>); 11] = [
 ];
 
 /// Skin index of the dark skin, and its palette function.
-use super::dark9::{dark_ink, DARK};
+use super::dark9::DARK;
 
 /// The window's greys in a light shade of a colour.
 const fn tint(r: u8, g: u8, b: u8) -> Palette {
@@ -71,10 +66,17 @@ const fn tint(r: u8, g: u8, b: u8) -> Palette {
     out
 }
 
-/// Look of skin `k` over the measured BlueReader look.
-pub(crate) fn skin_look(k: usize) -> Look {
-    let mut l = Look::READER;
-    if let Some((_, Some(p))) = SKINS.get(k) {
+/// The skin in the colour the user picked (round 29).
+pub(crate) const OWN_SKIN: usize = SKINS.len();
+
+/// Look of skin `k` (`own`: the user's colour) over the measured look `l`.
+pub(crate) fn skin_look(k: usize, own: [u8; 3], mut l: Look) -> Look {
+    let palette = if k == OWN_SKIN {
+        Some(tint(own[0], own[1], own[2]))
+    } else {
+        SKINS.get(k).and_then(|s| s.1)
+    };
+    if let Some(p) = palette {
         l.chrome = p[0];
         l.edge = p[1];
         l.canvas = p[2];
@@ -101,12 +103,15 @@ pub(crate) fn mail_escape(s: &str) -> String {
 }
 
 impl ReaderWindow {
-    /// Use skin `k` (BlueReader only).
+    /// Use skin `k`; BlueEditor has no dark one.
     pub(crate) fn apply_skin(&mut self, k: usize) {
-        if self.profile.is_some() || k >= SKINS.len() {
+        let own = self.prefs6.prefs.skin_own;
+        let base = self.profile.as_ref().map_or(Look::READER, |p| p.look);
+        if k > OWN_SKIN || self.profile.is_some() && k == DARK {
             return;
         }
-        self.look = skin_look(k);
+        self.prefs6.prefs.skin = k;
+        self.look = skin_look(k, own, base);
     }
 
     /// File page commands of Share and Skins; true when handled.
@@ -148,82 +153,6 @@ impl ReaderWindow {
         }
         true
     }
-
-    /// Paint BlueEditor's Skins page right of the File column.
-    pub(crate) fn paint_backstage8(
-        &mut self,
-        p: &mut dyn Painter,
-        mx: f32,
-        top: f32,
-        hits: &mut Vec<([f32; 4], String)>,
-    ) {
-        let sc = self.scale;
-        let px = move |v: f32| (v * sc).round();
-        let style = |s: f32| TextStyle {
-            size: s / 1.375 * sc,
-            bold: false,
-        };
-        let (title, item) = (style(26.0), style(17.0));
-        let ty = top + px(14.8);
-        p.text(&self.t("pdfSkins.title"), mx - px(0.8), ty, title, MUTED);
-        let mut x = mx - px(9.6);
-        let y = top + px(85.6);
-        let current = self.prefs6.prefs.skin;
-        for (k, (key, _)) in SKINS.iter().take(4).enumerate() {
-            let r = [x, y, px(150.0), px(132.0)];
-            let edge = if k == current {
-                self.theme.accent
-            } else {
-                FRAME
-            };
-            p.path(
-                &rounded(r[0], r[1], r[2], r[3], px(3.2)),
-                Some(Rgba(255, 255, 255, 255)),
-                Some((edge, if k == current { 2.0 } else { 1.0 })),
-            );
-            // A small window in the skin's greys.
-            let look = skin_look(k);
-            let ink = |c: Rgba| if k == DARK { dark_ink(c) } else { c };
-            let (edge_c, chrome, nav, canvas) = (
-                ink(look.edge),
-                ink(look.chrome),
-                ink(look.nav_bg),
-                ink(look.canvas),
-            );
-            let (ix, iy, iw, ih) = (r[0] + px(10.0), r[1] + px(10.0), r[2] - px(20.0), px(80.0));
-            // The swatch shows the skin's own colours whatever skin paints the page.
-            p.raw_colours(true);
-            p.fill_rect(ix, iy, iw, ih, edge_c);
-            p.fill_rect(ix + 1.0, iy + 1.0, iw - 2.0, px(18.0), chrome);
-            p.fill_rect(ix + 1.0, iy + px(19.0), px(16.0), ih - px(20.0), nav);
-            p.fill_rect(
-                ix + px(17.0),
-                iy + px(19.0),
-                iw - px(18.0),
-                ih - px(20.0),
-                canvas,
-            );
-            p.fill_rect(
-                ix + px(42.0),
-                iy + px(26.0),
-                iw - px(68.0),
-                ih - px(30.0),
-                Rgba(255, 255, 255, 255),
-            );
-            p.fill_rect(
-                ix + px(6.0),
-                iy + px(6.0),
-                px(26.0),
-                px(4.0),
-                self.theme.accent,
-            );
-            p.raw_colours(false);
-            let label = self.t(key);
-            p.text(&label, r[0] + px(10.0), r[1] + px(98.0), item, TEXT);
-            hits.push((r, format!("bs.skin.{k}")));
-            x += r[2] + px(16.0);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -232,9 +161,11 @@ mod tests {
 
     #[test]
     fn skins_and_mail_links() {
-        assert_eq!(skin_look(0), Look::READER);
-        assert_eq!(skin_look(1).chrome, Rgba(255, 255, 255, 255));
-        assert_eq!(skin_look(DARK), Look::READER);
+        let look = |k| skin_look(k, [200, 0, 0], Look::READER);
+        assert_eq!(look(0), Look::READER);
+        assert_eq!(look(1).chrome, Rgba(255, 255, 255, 255));
+        assert_eq!(look(DARK), Look::READER);
+        assert_eq!(look(OWN_SKIN).chrome, Rgba(252, 238, 238, 255));
         assert_eq!(mail_escape("a b&c.pdf"), "a%20b%26c.pdf");
     }
 }

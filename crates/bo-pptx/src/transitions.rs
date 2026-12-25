@@ -266,6 +266,45 @@ pub fn by_id(id: &str) -> Option<&'static TransitionDef> {
     CATALOG.iter().find(|d| d.id == id)
 }
 
+/// The duration (ms) and the variant a newly chosen effect starts with, measured on the reference
+/// app by picking each of the 48 effects of its gallery (`None`: the first variant). The effects its
+/// gallery offers only as an option of another one start like that one; `strips` and `newsflash`,
+/// which it no longer offers, keep the speed `fast` of §19.3.1.50 transition@spd.
+#[must_use]
+pub fn initial(id: &str) -> (u32, Option<&'static str>) {
+    match id {
+        "cut" => (100, None),
+        "fade" => (700, None),
+        "pull" => (750, None),
+        "circle" | "diamond" | "plus" | "zoom" | "flythrough" => (800, None),
+        "warp" => (900, None),
+        "push" => (1_000, Some("u")),
+        "randomBar" => (1_000, Some("vert")),
+        "wipe" | "cover" | "flash" | "comb" | "wheel" | "wheelReverse" | "wedge" => (1_000, None),
+        "dissolve" | "cube" => (1_200, None),
+        "switch" | "flip" => (1_250, Some("r")),
+        "peelOff" | "pageCurlDouble" | "pageCurlSingle" | "airplane" => (1_250, None),
+        "pan" => (1_300, Some("u")),
+        "ripple" => (1_400, None),
+        "doors" => (1_400, Some("vert")),
+        "split" | "window" => (1_500, Some("vert")),
+        "random" => (1_500, None),
+        "blinds" => (1_600, Some("vert")),
+        "gallery" | "box" | "conveyor" | "orbit" => (1_600, None),
+        "morph" | "fallOver" | "drape" | "wind" | "prestige" | "fracture" | "crush" | "ferris"
+        | "rotate" => (2_000, None),
+        "checker" => (2_500, None),
+        "shred" => (3_000, None),
+        "origami" => (3_250, None),
+        "reveal" => (3_400, None),
+        "glitter" => (3_900, Some("lHex")),
+        "vortex" => (4_000, Some("r")),
+        "honeycomb" => (4_400, None),
+        "curtains" => (6_000, None),
+        _ => (500, None),
+    }
+}
+
 fn value<'a>(attrs: &'a [(String, String)], def: &'a TransitionDef, name: &str) -> Option<&'a str> {
     attrs
         .iter()
@@ -387,6 +426,22 @@ mod tests {
             }
         }
         assert!(CATALOG.len() >= 56, "{}", CATALOG.len());
+    }
+
+    #[test]
+    fn a_new_effect_starts_with_a_variant_of_its_own() {
+        for d in CATALOG {
+            let (ms, v) = initial(d.id);
+            assert!((100..=6_000).contains(&ms), "{}", d.id);
+            assert!(v.is_none_or(|v| variants(d).contains(&v)), "{} {v:?}", d.id);
+            // Only the two effects without a place in the gallery are not measured.
+            assert_eq!(
+                ms == 500,
+                matches!(d.id, "strips" | "newsflash"),
+                "{}",
+                d.id
+            );
+        }
     }
 
     #[test]

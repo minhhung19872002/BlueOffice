@@ -428,6 +428,77 @@ fn slide_chart(e: &Engine) -> Chart {
 
 // source: the same `elements` patch through BlueSlide's `setChart` (one undo step), kept by a
 // later change of the data grid, saved in the chart part of the deck.
+// source: §20.1.8.49 outerShdw on the chart space (spPr) and on its text (defRPr), §20.1.2.2.24 ln
+// of the letters; a graphic frame has no rotation handle.
+#[test]
+fn shadow_of_the_chart_area_and_look_of_its_letters() {
+    use bo_render::Command;
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/slide/slide-text-bullets.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(p).unwrap(), "deck.pptx").unwrap();
+    let data =
+        json!({ "categories": ["Q1", "Q2"], "series": [{ "name": "A", "values": [10, 20] }] });
+    let r = slide_run(
+        &mut e,
+        &json!({ "cmd": "insertChart", "kind": "column", "title": "T", "data": data }),
+    );
+    assert_eq!(r.handles.len(), 8);
+    let boxes = slide_run(&mut e, &json!({ "cmd": "shapeBoxes" }))
+        .shape_boxes
+        .unwrap();
+    assert!(boxes.shapes.last().unwrap().upright);
+    assert!(!boxes.shapes[0].upright);
+    let count = |e: &mut Engine| {
+        let page = e.refresh_slide(0).unwrap();
+        let blurs = |r: f32| {
+            page.commands
+                .iter()
+                .filter(
+                    |c| matches!(c, Command::BlurPath { radius, .. } if (*radius - r).abs() < 0.01),
+                )
+                .count()
+        };
+        blurs(4.0)
+    };
+    let plain = count(&mut e);
+    let r = slide_run(
+        &mut e,
+        &json!({ "cmd": "setChart", "elements": { "chartArea": { "shadow": true } } }),
+    );
+    assert_eq!(r.chart.unwrap().elements["chartArea"]["shadow"], true);
+    assert_eq!(count(&mut e), plain + 1);
+    let r = slide_run(
+        &mut e,
+        &json!({ "cmd": "setChart", "elements": { "text": { "line": "accent2", "shadow": true } } }),
+    );
+    let info = r.chart.unwrap().elements;
+    assert_eq!(info["text"]["line"], "accent2");
+    assert_eq!(info["text"]["shadow"], true);
+    // Every label has its shadow.
+    assert!(count(&mut e) > plain + 5);
+    let bytes = e.save_pptx().unwrap();
+    keep("chart-text-look.pptx", &bytes);
+    let xml = chart_xml(&bytes, "/ppt/charts/chart");
+    let space = xml.split("</c:chart>").nth(1).unwrap();
+    let (area, text) = space.split_once("</c:spPr>").unwrap();
+    assert!(area.contains("<a:outerShdw blurRad=\"50800\" dist=\"38100\""));
+    // CT_TextCharacterProperties: ln, fill, effects, latin.
+    let at = |s: &str| text.find(s).unwrap_or_else(|| panic!("{s}: {text}"));
+    assert!(at("<a:ln ") < at("tx1") && at("tx1") < at("<a:effectLst>"));
+    assert!(at("<a:effectLst>") < at("<a:latin"));
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&bytes, "deck.pptx").unwrap();
+    let f = slide_chart(&back).format;
+    assert!(f.chart_shadow && f.text_shadow && f.text_line.is_some());
+    // Reset to match style takes the shadow of the area away.
+    let r = slide_run(
+        &mut e,
+        &json!({ "cmd": "setChart", "elements": { "reset": "chartArea" } }),
+    );
+    assert_eq!(r.chart.unwrap().elements["chartArea"]["shadow"], false);
+}
+
 #[test]
 fn slide_elements_through_set_chart() {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

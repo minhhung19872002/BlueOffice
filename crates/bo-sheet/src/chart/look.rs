@@ -22,6 +22,7 @@ pub(crate) struct Look {
     pub gap: f64,
     pub chart_fill: Option<Rgba>,
     pub chart_line: Option<Rgba>,
+    pub area_shadow: bool,
     pub plot_fill: Option<Rgba>,
     pub grid: Option<Rgba>,
     pub grid_w: Option<f64>,
@@ -38,7 +39,14 @@ pub(crate) struct Look {
     pub rounded: bool,
     /// Axis line width in points (`None` = the renderer's).
     pub axis_w: Option<f64>,
-    /// The reference's automatic formatting and margins ([`Look::use_classic`]).
+    /// The axis lines have no colour of their own.
+    pub axis_auto: bool,
+    /// Width of the chart area's border in points: a border of the file's own (§21.2.2.29 spPr ln,
+    /// written 9525 EMU) is 0.75 pt, as the reference draws the default chart's `#D9D9D9` frame
+    /// (r13-23).
+    pub frame_w: f64,
+    /// The reference's margins in documents and on sheets ([`super::classic_legend`],
+    /// `draw_xy_plain`), for charts without formatting.
     pub classic: bool,
     /// The automatic layout of a chart on a slide or a page ([`super::auto_layout`]).
     pub page: bool,
@@ -63,6 +71,7 @@ impl Look {
             gap: f64::from(f.gap_width.unwrap_or(150).min(500)) / 100.0,
             chart_fill: c(&f.chart_fill),
             chart_line: c(&f.chart_line),
+            area_shadow: f.chart_shadow,
             plot_fill: c(&f.plot_fill),
             grid: c(&f.grid_color),
             grid_w: f.grid_w.map(|w| f64::from(w) / EMU_PT),
@@ -77,28 +86,111 @@ impl Look {
             labels: f.data_labels.clone().filter(DataLabels::any),
             rounded: f.rounded,
             axis_w: None,
+            axis_auto: f.axis_line.is_none(),
+            frame_w: 0.75,
             classic: false,
             page: false,
         }
     }
 
-    /// A chart part without formatting of its own (`ChartFormat::classic`) as the reference word
-    /// processor draws it (black-box, PDF export of office-22: text and lines `0 G`, gridlines and
-    /// axis lines `0.5 w`, chart border `0.537 G` 0.5 pt), with its margins
-    /// ([`super::classic_legend`], `draw_xy_plain`).
-    pub(crate) fn use_classic(&mut self, f: &ChartFormat) {
+    /// The automatic look of each part the chart says nothing about, whatever its other parts are
+    /// (black-box: exports of one chart with none, one or another of its parts formatted, from the
+    /// three reference applications): black text, gridlines and axis lines, 0.5 pt in documents and
+    /// on sheets (`framed`), 0.75 pt on slides; a white area in a `#898989` frame, on slides neither.
+    pub(crate) fn automatic(&mut self, f: &ChartFormat, framed: bool) {
         const BLACK: Rgba = Rgba(0, 0, 0, 255);
-        self.classic = true;
+        const WHITE: Rgba = Rgba(255, 255, 255, 255);
+        let line = if framed { 0.5 } else { 0.75 };
         // Lines 2.25 pt (28 575 EMU, `2.25 w` in the reference's export).
         if f.line_w.is_none() {
             self.line_w = 2.25;
         }
         self.text.get_or_insert(BLACK);
+        if self.grid.is_none() {
+            self.grid_w.get_or_insert(line);
+        }
         self.grid.get_or_insert(BLACK);
-        self.grid_w.get_or_insert(0.5);
+        if self.axis.is_none() {
+            self.axis_w = Some(line);
+        }
+        self.axis_auto = self.axis.is_none();
         self.axis.get_or_insert(BLACK);
-        self.axis_w = Some(0.5);
-        self.chart_line.get_or_insert(Rgba(0x89, 0x89, 0x89, 255));
+        if framed {
+            if !f.chart_no_line && self.chart_line.is_none() {
+                self.chart_line = Some(Rgba(0x89, 0x89, 0x89, 255));
+                self.frame_w = 0.5;
+            }
+            if !f.chart_no_fill {
+                self.chart_fill.get_or_insert(WHITE);
+            }
+            if f.plot_auto {
+                self.plot_fill
+                    .get_or_insert(self.chart_fill.map_or(Rgba(0, 0, 0, 0), |_| WHITE));
+            }
+        }
+    }
+
+    /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…) of `h`
+    /// points says nothing about: a white area in a light frame in documents and on sheets, 9 pt
+    /// text there, by the height of the chart on slides.
+    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool, h: f64) {
+        if framed {
+            if !f.chart_no_fill {
+                self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
+            }
+            if !f.chart_no_line && self.chart_line.is_none() {
+                self.chart_line = Some(Rgba(0xC8, 0xCD, 0xD3, 255));
+                self.frame_w = 0.5;
+            }
+        }
+        let font = if framed {
+            9.0
+        } else {
+            (h / 22.0).clamp(6.0, 14.0)
+        };
+        let font = *self.font.get_or_insert(font);
+        let title = if framed { 14.0 / 9.0 } else { 1.35 };
+        self.title_font.get_or_insert(font * title);
+    }
+
+    /// §20.1.8.49 outerShdw of the chart area: 4 pt soft, 3 pt down and to the right, 40 % black,
+    /// around the area only, also when that has no fill (measured on the reference app).
+    pub(crate) fn draw_area_shadow(&self, w: f64, h: f64, out: &mut Vec<Command>) {
+        const BLUR: f32 = 4.0;
+        if !self.area_shadow {
+            return;
+        }
+        let off = (3.0 * std::f64::consts::FRAC_1_SQRT_2) as f32;
+        let (x1, y1, room) = (w as f32, h as f32, off + 2.0 * BLUR);
+        // The area is a hole in the clip: it goes round the other way.
+        let mut around = vec![
+            PathSeg::M(-room, -room),
+            PathSeg::L(x1 + room, -room),
+            PathSeg::L(x1 + room, y1 + room),
+            PathSeg::L(-room, y1 + room),
+            PathSeg::Z,
+        ];
+        around.extend([
+            PathSeg::M(0.0, 0.0),
+            PathSeg::L(0.0, y1),
+            PathSeg::L(x1, y1),
+            PathSeg::L(x1, 0.0),
+            PathSeg::Z,
+        ]);
+        out.push(Command::PushClipPath { segs: around });
+        out.push(Command::BlurPath {
+            segs: vec![
+                PathSeg::M(off, off),
+                PathSeg::L(x1 + off, off),
+                PathSeg::L(x1 + off, y1 + off),
+                PathSeg::L(off, y1 + off),
+                PathSeg::Z,
+            ],
+            color: Rgba(0, 0, 0, 102),
+            radius: BLUR,
+            spread: 0.0,
+        });
+        out.push(Command::PopClip);
     }
 
     /// The chart area outline (`w × h` at the origin, inset by half the line): square corners, or

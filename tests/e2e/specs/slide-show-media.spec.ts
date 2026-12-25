@@ -11,6 +11,14 @@ const bullets = join(corpus, 'slide-text-bullets.pptx');
 const video = join(corpus, 'slide-media-video.pptx');
 const outDir = join(here, '..', '..', 'fidelity', 'output');
 
+/** The Animation Pane, from its button: no tab opens it. */
+async function openPane(page: Page) {
+  await page.getByRole('tab', { name: 'Hiệu ứng', exact: true }).click();
+  if (!(await page.getByTestId('anim-pane').isVisible()))
+    await page.getByRole('button', { name: 'Ngăn hiệu ứng' }).first().click();
+  await expect(page.getByTestId('anim-pane')).toBeVisible();
+}
+
 async function openDeck(page: Page, path: string) {
   await openPresentation(page, path);
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \/ \d+$/);
@@ -75,14 +83,14 @@ test('sets a transition and an effect, plays them in the show, saves and reopens
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \//);
   await page.getByRole('tab', { name: 'Chuyển trang' }).click();
   await page.getByRole('button', { name: 'Đẩy', exact: true }).click();
-  await expect(page.getByTestId('anim-pane')).toBeVisible();
+  await openPane(page);
   await expect(page.getByTestId('transition-kind')).toHaveValue('push');
   await page.getByTestId('transition-dir').selectOption('u');
   await expect(page.getByTestId('transition-dir')).toHaveValue('u');
 
   // Slide 1: the title flies in on click.
   await page.getByTestId('thumb-1').click();
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
   await page.getByRole('button', { name: 'Bay vào', exact: true }).click();
@@ -136,7 +144,7 @@ test('picks p14 / p15 transitions with variants and a sound, plays them, saves a
   await page.getByTestId('thumb-2').click();
   await page.getByRole('tab', { name: 'Chuyển trang' }).click();
   await page.getByRole('button', { name: 'Mờ dần', exact: true }).click();
-  await expect(page.getByTestId('anim-pane')).toBeVisible();
+  await openPane(page);
   await page.getByTestId('transition-kind').selectOption('vortex');
   await expect(page.getByTestId('transition-kind')).toHaveValue('vortex');
   await page.getByTestId('transition-dir').selectOption('d');
@@ -188,9 +196,9 @@ test('adds emphasis, motion-path and exit effects from the pane, changes them, s
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, bullets);
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   await page.getByRole('button', { name: 'Bay vào', exact: true }).click();
   await expect(page.getByTestId('anim-item-0')).toBeVisible();
   // Emphasis: spin, then grow 200 %; a motion path; the title leaves with a checkerboard.
@@ -205,7 +213,7 @@ test('adds emphasis, motion-path and exit effects from the pane, changes them, s
   await expect(page.getByTestId('anim-effect-3')).toHaveValue('checkerboard');
 
   await saveAndReopen(page, 'effects.pptx');
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   await expect(page.getByTestId('anim-effect-0')).toHaveValue('flyIn');
   await expect(page.getByTestId('anim-effect-1')).toHaveValue('growShrink');
   await expect(page.getByTestId('anim-dir-1')).toHaveValue('200');
@@ -232,29 +240,29 @@ test('repeats an effect, starts one from a trigger shape, copies effects with th
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/slide');
   await openDeck(page, bullets);
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   // The title flies in twice.
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('button', { name: 'Bay vào', exact: true }).click();
   await page.getByTestId('anim-repeat-0').selectOption('2');
   await expect(page.getByTestId('anim-repeat-0')).toHaveValue('2');
   // The body spins when the title is clicked.
-  await clickSlide(page, 0.5, 0.62);
+  await clickSlide(page, 0.3, 360 / 540);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByTestId('anim-add').selectOption('emph:spin');
   await expect(page.getByTestId('anim-item-1')).toBeVisible();
   await page.getByTestId('anim-trigger-shape-1').selectOption({ index: 1 });
   await expect(page.getByTestId('anim-trigger-shape-1')).not.toHaveValue('0');
   // Painter: the title's fly-in copied onto the body.
-  await clickSlide(page, 0.48, 0.3);
+  await clickSlide(page, 0.3, 0.15);
   await page.getByTestId('anim-painter').click();
-  await clickSlide(page, 0.5, 0.62);
+  await clickSlide(page, 0.3, 360 / 540);
   await expect(page.getByTestId('anim-item-2')).toBeVisible();
   await expect(page.getByTestId('anim-effect-2')).toHaveValue('flyIn');
 
   await saveAndReopen(page, 'triggers.pptx');
-  await page.getByRole('tab', { name: 'Hiệu ứng' }).click();
+  await openPane(page);
   await expect(page.getByTestId('anim-repeat-0')).toHaveValue('2');
   await expect(page.getByTestId('anim-effect-2')).toHaveValue('spin');
   await expect(page.getByTestId('anim-trigger-shape-2')).not.toHaveValue('0');
@@ -283,18 +291,21 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();
   const dialog = page.getByTestId('chart-dialog');
   await expect(dialog).toBeVisible();
+  await page.getByTestId('chart-ok').click();
   await page.getByTestId('chart-title').fill('Doanh thu 2026');
   await page.getByTestId('chart-cell-0-0').fill('12,5');
   await page.getByTestId('chart-add-row').click();
   await page.getByTestId('chart-cat-4').fill('Quý 5');
   await page.getByTestId('chart-cell-4-1').fill('9');
-  await page.getByTestId('chart-ok').click();
-  await expect(dialog).toHaveCount(0);
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   // The chart tab changes the type of the selected chart.
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
-  await page.getByTestId('chart.changeType-menu').first().click();
-  await page.locator('[data-command="chart.type.line"]').click();
+  await page.locator('[data-command="chart.changeType"]').click();
+  await page.getByTestId('chart-group-line').check();
+  await page.getByTestId('chart-ok').click();
+  await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('status-modified')).toBeVisible();
 
   await saveAndReopen(page, 'chart.pptx');
@@ -303,14 +314,13 @@ test('inserts a chart, edits its data, saves and reopens it editable', async ({ 
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
   await page.locator('[data-command="chart.edit"]').click();
-  await expect(page.getByTestId('chart-dialog')).toBeVisible();
-  await expect(page.getByTestId('chart-kind')).toHaveValue('line');
+  await expect(page.getByTestId('chart-data-dialog')).toBeVisible();
   await expect(page.getByTestId('chart-title')).toHaveValue('Doanh thu 2026');
   await expect(page.getByTestId('chart-cell-0-0')).toHaveValue('12.5');
   await expect(page.getByTestId('chart-cat-4')).toHaveValue('Quý 5');
   await expect(page.getByTestId('chart-cell-4-1')).toHaveValue('9');
   await page.getByTestId('chart-legend').selectOption('none');
-  await page.getByTestId('chart-ok').click();
+  await page.getByTestId('chart-data-ok').click();
   await expect(page.getByTestId('status-modified')).toBeVisible();
   expect(errors).toEqual([]);
 });

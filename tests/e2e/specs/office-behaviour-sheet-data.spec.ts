@@ -524,7 +524,7 @@ test.describe('Công thức', () => {
     await typeRows(page, 'D4', [['=SUM(Hai_dòng)']]);
     await expectValue(page, 'D4', '17');
     await goTo(page, 'Hai_dòng');
-    await expect(box).toHaveValue('B2:B3');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B2:B3');
     expect(errors).toEqual([]);
   });
 

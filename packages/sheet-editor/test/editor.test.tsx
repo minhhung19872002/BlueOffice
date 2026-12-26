@@ -1019,6 +1019,9 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
       if (cmd.cmd === 'autoSum') return plan;
       return base(cmd);
     }) as SheetHost['exec'];
+    host.collabSelect = (_sheet, selection) => {
+      range = selection;
+    };
     const { p } = platform(host);
     render(<BlueSheetEditor platform={p} language="en-US" />);
     await screen.findByRole('tab', { name: 'Sheet1' });
@@ -1031,6 +1034,9 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
     return { host, cells, sent, select, input };
   }
   const nameBox = () => (screen.getByLabelText('Name box') as HTMLInputElement).value;
+  /** The selected range as the editor tells it to the host (the grid is not drawn here). */
+  let range = '';
+  const selected = () => range;
 
   it('Alt+= on a range writes the planned totals as one batch and selects them too', async () => {
     const { sent, select, input } = await open({
@@ -1040,7 +1046,7 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
       select: { r0: 1, c0: 2, r1: 4, c1: 2 },
     });
     select('C2:C4');
-    await waitFor(() => expect(nameBox()).toBe('C2:C4'));
+    await waitFor(() => expect(selected()).toBe('C2:C4'));
     fireEvent.keyDown(input, { key: '=', code: 'Equal', altKey: true });
     await waitFor(() =>
       expect(sent).toContainEqual({
@@ -1057,7 +1063,7 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
       }),
     );
     // The selection grows over the total.
-    await waitFor(() => expect(nameBox()).toBe('C2:C5'));
+    await waitFor(() => expect(selected()).toBe('C2:C5'));
   });
 
   it('Alt+= on one cell proposes the formula with its range selected; Enter commits, Esc cancels', async () => {
@@ -1090,7 +1096,7 @@ describe('BlueSheet auto total (Σ, Alt+=)', { timeout: 30_000 }, () => {
   it('the Σ menu runs the other functions and opens the function list', async () => {
     const { sent, select } = await open({ mode: 'none' });
     select('C2:C4');
-    await waitFor(() => expect(nameBox()).toBe('C2:C4'));
+    await waitFor(() => expect(selected()).toBe('C2:C4'));
     const more = screen.getByTestId('formula.autoSum-menu');
     fireEvent.click(more);
     const menu = await screen.findByTestId('formula.autoSum-menu-panel');

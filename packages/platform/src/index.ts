@@ -103,6 +103,7 @@ export * from './mediaCapture';
 export * from './queryCommands';
 export * from './drawingQueries';
 export * from './sheetCommandKinds';
+export * from './unsaved';
 // Both modules have a WAV encoder; the package's is the recorder's (`dictation` keeps its own).
 export { encodeWav } from './mediaCapture';
 export {

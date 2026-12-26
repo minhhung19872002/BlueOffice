@@ -4049,6 +4049,8 @@ export interface WindowManager {
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
+  readonly leave?: import('./unsaved').LeaveGuard;
   /**
    * The window's own caption (desktop, ADR-0016): present where the app title bar is the window
    * caption and draws the window buttons (Windows); absent on the web and on native frames.
@@ -4388,6 +4390,8 @@ export interface Platform {
   dictation?: import('./dictation').DictationProvider;
   /** Handwriting recognition for ink → text / math (absent: none here; CORE-INK-002). */
   handwriting?: import('./handwriting').HandwritingProvider;
+  /** Holds the edits of a hosted file (absent: only this window has them). */
+  edits?: import('./unsaved').EditKeeper;
   /** Microphone / camera recording (absent where the platform has none; SLIDE-REC-001). */
   media?: import('./mediaCapture').MediaCaptureService;
   /**

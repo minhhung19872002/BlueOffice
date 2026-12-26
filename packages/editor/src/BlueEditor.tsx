@@ -9,6 +9,7 @@ import {
 } from '@blueoffice/canvas-host';
 import { overtypeInsert } from './overtype';
 import { WordCountDialog } from './WordCountDialog';
+import { useLeave } from './useLeave';
 import { useWindowTools, type WindowTools } from './windowTools';
 import { loadIgnoredWords, loadUserWords, saveUserWord, spellMenuLines } from './SpellMenu';
 import {
@@ -1945,6 +1946,18 @@ function EditorInner({
     [restoring, slots, store, restoreHere],
   );
 
+  // Closing the window (or the shell showing something else) asks about unsaved changes.
+  const leave = useLeave(platform, t, {
+    name: state.untitled ? plainName(state.doc?.name ?? '') : (state.doc?.name ?? ''),
+    changed: () => {
+      const s = store.getState();
+      return !!s.doc && (!!s.edit?.modified || s.recovered);
+    },
+    idle: async () => controller.current?.idle(),
+    save: async () => registryRef.current?.execute('file.save', store.getState()),
+    discard: () => slots.drop(),
+  });
+
   const discardRecovery = useCallback(
     async (copy: RecoveryCopy) => {
       await slots.remove(copy.id);
@@ -2070,6 +2083,7 @@ function EditorInner({
         savedOdt.current = odt;
         showSavedName(doc.ref.name);
         await platform.engine.markSaved();
+        platform.window.leave?.saved();
         await slots.drop();
         await controller.current?.run({ cmd: 'state' });
         store.setState({
@@ -7520,6 +7534,7 @@ function EditorInner({
                 onClose={macroViewer.close}
               />
             )}
+            {leave.dialog}
             {restoring && (
               <Dialog
                 open

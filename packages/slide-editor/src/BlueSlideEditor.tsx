@@ -45,6 +45,7 @@ import {
   registerAiCommands,
   useBlueAi,
   translatedName,
+  useLeave,
   useTranslate,
   thesaurusMenuEntry,
   useThesaurus,
@@ -80,7 +81,9 @@ import {
   spliceEdited,
   translateDeckTexts,
   translateSelectedShapes,
+  writeShapeTexts,
 } from './translate';
+import { TypedText, useTypedPart } from './typedText';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
 import {
@@ -1201,9 +1204,15 @@ function SlideEditorInner({
     platform.window.setTitle(t('appTitle.slide'));
   }, [platform, t]);
 
+  // Asks about unsaved changes before another deck takes the place of this one.
+  const leaving = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   useEffect(() => {
     const un = platform.shell.onOpenRequest(
-      (f) => void load(f.bytes, f.name, undefined, false, f.path).catch(fail),
+      (f) =>
+        void leaving
+          .current()
+          .then((ok) => (ok ? load(f.bytes, f.name, undefined, false, f.path) : undefined))
+          .catch(fail),
     );
     return un;
   }, [platform, load, fail]);
@@ -2051,6 +2060,13 @@ function SlideEditorInner({
     setNotesDraft(null);
     if (text !== (edit?.notes ?? '')) run({ cmd: 'setNotes', slide: current, text });
   }, [notesDraft, edit, current, run]);
+  // Notes and outline text typed but not sent yet: Save, print and closing send it first.
+  const [typed] = useState(() => new TypedText());
+  useTypedPart(typed, {
+    pending: () =>
+      notesDraft !== null && fromEditorText(notesDraft) !== (ctrl.last?.notes ?? edit?.notes ?? ''),
+    send: () => run({ cmd: 'setNotes', slide: current, text: fromEditorText(notesDraft ?? '') }),
+  });
 
   // The native colour input is found by id (registry commands run outside render).
   const pickColor = useCallback(
@@ -2572,9 +2588,11 @@ function SlideEditorInner({
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
         await engine.markSaved();
+        platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
         setStatus(t('slideEditor.saved', { name: saved.path }));
       };
+      typed.send();
       await ctrl.idle();
       // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
       if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
@@ -2611,8 +2629,21 @@ function SlideEditorInner({
         await written(saved);
       }
     },
-    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget],
+    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],
   );
+  const { mayLeave, dialog: leaveDialog } = useLeave(platform, t, {
+    name: newDeck ? deckBase(fileName) : fileName,
+    changed: () => count > 0 && (ctrl.last?.modified ?? false),
+    typing: () => typed.pending,
+    idle: () => {
+      typed.send();
+      return ctrl.idle();
+    },
+    save: () => saveDeck().catch(fail),
+  });
+  useEffect(() => {
+    leaving.current = mayLeave;
+  });
   /** Save as the type picked in the "Save as" dialog. */
   const saveAsTypeChosen = useCallback(
     async (ext: string) => {
@@ -2847,6 +2878,7 @@ function SlideEditorInner({
       shortcut: 'Ctrl+N',
       run: () =>
         guard(async () => {
+          if (!(await mayLeave())) return;
           await ctrl.idle();
           await engine.init();
           const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang });
@@ -2868,7 +2900,7 @@ function SlideEditorInner({
             // Flat OPC (CORE-FMT-003).
             ...webOpenExtensions('slide'),
           ]);
-          if (f) await load(f.bytes, f.name, undefined, false, f.path);
+          if (f && (await mayLeave())) await load(f.bytes, f.name, undefined, false, f.path);
         }),
     });
     reg.register({
@@ -2882,7 +2914,7 @@ function SlideEditorInner({
       isEnabled: () => !!templateFile,
       run: () =>
         guard(async () => {
-          if (templateFile)
+          if (templateFile && (await mayLeave()))
             await load(templateFile.bytes, templateFile.name, undefined, true, templateFile.path);
         }),
     });
@@ -3871,15 +3903,29 @@ function SlideEditorInner({
         const editing = !!cur()?.textEdit;
         const shapes = cur()?.selection ?? [];
         const single = !editing && shapes.length === 1 ? shapes[0] : undefined;
+        // Where the text is: the user may be on another slide once it is translated.
+        const slide = cur()?.slide ?? 0;
+        const textId = cur()?.textEdit?.id;
+        const splice = (tr: string, replace: boolean) =>
+          cur()?.slide === slide && cur()?.textEdit?.id === textId
+            ? spliceEdited(exec, cur(), tr, replace)
+            : Promise.resolve(setStatus(t('translate.done.moved')));
         const shapesAction: TranslateAction = {
           id: 'shapes',
           label: t('translate.actions.shapes'),
           run: async ({ from, to, signal, onProgress }) => {
             if (!provider) return;
-            const n = await translateSelectedShapes(exec, shapes, provider, from, to, {
-              signal,
-              onProgress,
-            });
+            let left = 0;
+            const n = await translateSelectedShapes(
+              exec,
+              shapes,
+              provider,
+              from,
+              to,
+              { signal, onProgress },
+              { slide, onLeft: (count) => (left = count) },
+            );
+            if (left) return t('translate.done.left', { count: n, left });
             return n ? t('translate.done.shapes', { count: n }) : t('translate.done.nothing');
           },
         };
@@ -3894,13 +3940,15 @@ function SlideEditorInner({
               cur()?.slide ?? 0,
               shapes.map((s) => s.id),
             );
+            // The copy is made of what was read: edits made while translating stay out of it.
+            const bytes = await engine.savePptx();
             const { deck: done, count: n } = await translateDeckTexts(texts, provider, from, to, {
               signal,
               onProgress,
             });
             if (!n) return t('translate.done.nothing');
-            // The copy: the current state saved, opened as a new file, then rewritten.
-            const bytes = await engine.savePptx();
+            // The copy opens in this window: the changes of the open deck are asked about first.
+            if (!(await mayLeave())) return;
             const name = translatedName(fileName || 'presentation.pptx', to, 'pptx');
             await load(bytes, name);
             await applyDeckTexts(exec, done);
@@ -3912,13 +3960,15 @@ function SlideEditorInner({
             text: editing ? editedSelection(cur()) : (single?.text ?? '').replace(/\v/g, '\n'),
             ...(editing
               ? {
-                  replace: (tr: string) => spliceEdited(exec, cur(), tr, true),
-                  insert: (tr: string) => spliceEdited(exec, cur(), tr, false),
+                  replace: (tr: string) => splice(tr, true),
+                  insert: (tr: string) => splice(tr, false),
                 }
               : single
                 ? {
                     replace: async (tr: string) => {
-                      await exec({ cmd: 'setText', id: single.id, text: tr });
+                      const item = { id: single.id, was: single.text ?? '', text: tr };
+                      if (!(await writeShapeTexts(exec, slide, [item])))
+                        setStatus(t('translate.done.moved'));
                     },
                   }
                 : {}),
@@ -4469,6 +4519,11 @@ function SlideEditorInner({
         else void ctrl.redoOrRepeat();
         return;
       }
+      if (/^(file|show|window)\./.test(id) && typed.pending) {
+        typed.send();
+        void ctrl.idle().then(() => registry.execute(id, state));
+        return;
+      }
       // Not possible yet (Ctrl+G right after the click that selects the second shape), or a dialog
       // that opens with the format of the moment (Ctrl+T right after an undo).
       if (id === 'format.fontDialog' || !registry.isEnabled(id, state)) {
@@ -4477,7 +4532,7 @@ function SlideEditorInner({
       }
       void registry.execute(id, state);
     },
-    [registry, state, run, ctrl],
+    [registry, state, run, ctrl, typed],
   );
   const startedBlank = useRef(false);
   useEffect(() => {
@@ -4605,15 +4660,16 @@ function SlideEditorInner({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        // In a number, a choice or a slider of a pane: Save; where nothing is typed, Undo too.
+        // In a field outside a dialog: Save; where nothing is typed (a choice), Undo too.
         const type = (target as HTMLInputElement).type;
         const works = /^(radio|checkbox|range)$/.test(type)
           ? ['file.save', 'edit.undo', 'edit.redo']
-          : type === 'number'
+          : type === 'number' || !target.closest('[role="dialog"]')
             ? ['file.save']
             : [];
         const id = e.ctrlKey || e.metaKey ? registry.match(e)?.id : undefined;
-        if (id && works.includes(id)) {
+        // (The text of a shape has its own keys and has handled this one.)
+        if (id && works.includes(id) && !e.defaultPrevented) {
           e.preventDefault();
           exec(id);
         }
@@ -6823,6 +6879,7 @@ function SlideEditorInner({
       )}
       {view === 'outline' && (
         <OutlineView
+          typed={typed}
           runResult={runResult}
           revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
           current={shown}
@@ -6832,6 +6889,7 @@ function SlideEditorInner({
       )}
       {view === 'notesPage' && (
         <NotesPageView
+          typed={typed}
           runResult={runResult}
           run={run}
           revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
@@ -7438,6 +7496,7 @@ function SlideEditorInner({
       {readAloud.bar}
       {dictation.bar}
       {translate.pane}
+      {leaveDialog}
     </BlueFluentProvider>
   );
 }

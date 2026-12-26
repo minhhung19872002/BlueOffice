@@ -1,0 +1,338 @@
+//! Writing a document to its file without ever leaving half a document behind.
+//!
+//! The new content goes to a temporary file in the same folder, is flushed to the disk and
+//! then takes the place of the old file: a full disk, a crash or a power cut on the way leaves
+//! the old file as it was. The file keeps its permissions and attributes. Where the folder or
+//! the file system does not allow that (no right to create files, some network shares), the
+//! file is written in place and [`Written::InPlace`] says so.
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[cfg(windows)]
+mod win32;
+
+/// How a file was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    /// As a whole: at no time was there half a file.
+    Whole,
+    /// Over the old content, because the file could not be replaced: a crash while writing
+    /// would have damaged it.
+    InPlace,
+}
+
+/// Writes `bytes` to `path`, a new file or over the old one. On an error the old file is as it
+/// was, or, if writing in place failed half way, the error names the file with the new content.
+pub fn write(path: &Path, bytes: &[u8]) -> io::Result<Written> {
+    write_with(path, bytes, replace)
+}
+
+type Replace = fn(&Path, &Path, bool) -> io::Result<()>;
+
+fn write_with(path: &Path, bytes: &[u8], replace: Replace) -> io::Result<Written> {
+    let old = match fs::metadata(path) {
+        Ok(m) if m.is_dir() => return Err(io::ErrorKind::IsADirectory.into()),
+        Ok(m) if m.permissions().readonly() => {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(m) => Some(m),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    // A link keeps pointing at its file.
+    let target = if old.is_some() {
+        fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
+    } else {
+        path.to_owned()
+    };
+    let (temp, mut file) = match create_beside(&target) {
+        Ok(t) => t,
+        // No place for a second file here: nothing is written yet.
+        Err(e) if e.kind() == io::ErrorKind::StorageFull => return Err(e),
+        Err(_) => {
+            write_in_place(&target, bytes)?;
+            return Ok(Written::InPlace);
+        }
+    };
+    let filled = file.write_all(bytes).and_then(|()| flush(&file));
+    drop(file);
+    if let Err(e) = filled {
+        // The disk is full or gone: the document is untouched, only our own file goes.
+        let _ = fs::remove_file(&temp);
+        return Err(e);
+    }
+    #[cfg(unix)]
+    if let Some(m) = &old {
+        let _ = fs::set_permissions(&temp, m.permissions());
+    }
+    if replace(&target, &temp, old.is_some()).is_ok() {
+        #[cfg(windows)]
+        if let Some(m) = &old {
+            keep_attributes(&target, m);
+        }
+        return Ok(Written::Whole);
+    }
+    // Another program holds the file open, or the file system cannot replace files. The
+    // complete temporary file stays until the document is written.
+    match write_in_place(&target, bytes) {
+        Ok(()) => {
+            let _ = fs::remove_file(&temp);
+            Ok(Written::InPlace)
+        }
+        Err(InPlaceError::Untouched(e)) => {
+            let _ = fs::remove_file(&temp);
+            Err(e)
+        }
+        Err(InPlaceError::Damaged(e)) => Err(io::Error::new(
+            e.kind(),
+            format!("{e} (the saved content is in {})", temp.display()),
+        )),
+    }
+}
+
+/// Why writing in place failed, and whether the old content is still there.
+enum InPlaceError {
+    Untouched(io::Error),
+    Damaged(io::Error),
+}
+
+impl From<InPlaceError> for io::Error {
+    fn from(e: InPlaceError) -> Self {
+        match e {
+            InPlaceError::Untouched(e) | InPlaceError::Damaged(e) => e,
+        }
+    }
+}
+
+fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), InPlaceError> {
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(InPlaceError::Untouched)?;
+    // The room is asked for first: a full disk is noticed before the old content is gone.
+    let len = f.metadata().map_err(InPlaceError::Untouched)?.len();
+    let need = bytes.len() as u64;
+    if need > len {
+        f.set_len(need).map_err(|e| {
+            let _ = f.set_len(len);
+            InPlaceError::Untouched(e)
+        })?;
+    }
+    f.write_all(bytes)
+        .and_then(|()| f.set_len(need))
+        .and_then(|()| flush(&f))
+        .map_err(InPlaceError::Damaged)
+}
+
+/// To the disk; a file system that has no such call is not an error.
+fn flush(f: &File) -> io::Result<()> {
+    match f.sync_all() {
+        Err(e) if is_unsupported(&e) => Ok(()),
+        r => r,
+    }
+}
+
+fn is_unsupported(e: &io::Error) -> bool {
+    // ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED on Windows; EINVAL elsewhere.
+    let codes: &[i32] = if cfg!(windows) { &[1, 50] } else { &[22] };
+    e.kind() == io::ErrorKind::Unsupported || e.raw_os_error().is_some_and(|c| codes.contains(&c))
+}
+
+fn create_beside(path: &Path) -> io::Result<(PathBuf, File)> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    // The name does not depend on the document's, which may already be as long as allowed.
+    let mut last = io::Error::from(io::ErrorKind::AlreadyExists);
+    for _ in 0..16 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = OsString::from(format!("~bo{:x}-{n:x}.tmp", std::process::id()));
+        let temp = path.with_file_name(name);
+        match OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(f) => return Ok((temp, f)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = e,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(last)
+}
+
+/// `new` takes the place of `old` (which may not exist yet).
+fn replace(old: &Path, new: &Path, exists: bool) -> io::Result<()> {
+    #[cfg(windows)]
+    if exists {
+        return win32::replace(old, new);
+    }
+    #[cfg(not(windows))]
+    let _ = exists;
+    fs::rename(new, old)
+}
+
+/// Hidden, system, not indexed: `ReplaceFileW` need not keep all of them.
+#[cfg(windows)]
+fn keep_attributes(path: &Path, old: &fs::Metadata) {
+    use std::os::windows::fs::MetadataExt as _;
+    let want = old.file_attributes();
+    if fs::metadata(path).is_ok_and(|m| m.file_attributes() != want) {
+        let _ = win32::set_attributes(path, want);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("bo-savefile-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).expect("dir");
+        d
+    }
+
+    fn files(d: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(d)
+            .expect("list")
+            .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn refused(_: &Path, _: &Path, _: bool) -> io::Result<()> {
+        Err(io::ErrorKind::PermissionDenied.into())
+    }
+
+    #[test]
+    fn writes_new_files_and_over_old_ones_and_leaves_nothing_behind() {
+        let d = dir("plain");
+        let p = d.join("Báo cáo.docx");
+        assert_eq!(write(&p, b"first").expect("new"), Written::Whole);
+        assert_eq!(write(&p, b"2").expect("over"), Written::Whole);
+        assert_eq!(fs::read(&p).expect("read"), b"2");
+        assert_eq!(files(&d), ["Báo cáo.docx"]);
+    }
+
+    #[test]
+    fn a_failed_write_leaves_the_document_as_it_was() {
+        let d = dir("readonly");
+        let p = d.join("a.docx");
+        fs::write(&p, b"old").expect("old");
+        let mut perm = fs::metadata(&p).expect("meta").permissions();
+        perm.set_readonly(true);
+        fs::set_permissions(&p, perm.clone()).expect("read-only");
+        assert!(write(&p, b"new").is_err());
+        assert_eq!(fs::read(&p).expect("read"), b"old");
+        assert_eq!(files(&d), ["a.docx"]);
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        fs::set_permissions(&p, perm).expect("writable");
+        assert!(write(&d.join("gone").join("a.docx"), b"x").is_err());
+        assert!(write(&d, b"x").is_err());
+    }
+
+    #[test]
+    fn says_so_when_the_file_can_only_be_written_in_place() {
+        let d = dir("inplace");
+        let p = d.join("a.docx");
+        fs::write(&p, b"a longer old document").expect("old");
+        assert_eq!(
+            write_with(&p, b"new", refused).expect("written"),
+            Written::InPlace
+        );
+        assert_eq!(fs::read(&p).expect("read"), b"new");
+        assert_eq!(
+            write_with(&p, b"longer than before", refused).expect("written"),
+            Written::InPlace
+        );
+        assert_eq!(fs::read(&p).expect("read"), b"longer than before");
+        assert_eq!(files(&d), ["a.docx"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_is_not_damaged() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let d = dir("held");
+        let p = d.join("a.docx");
+        fs::write(&p, b"old").expect("old");
+        // Shared for reading only.
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&p)
+            .expect("held");
+        assert!(write(&p, b"new").is_err());
+        drop(held);
+        assert_eq!(fs::read(&p).expect("read"), b"old");
+        assert_eq!(files(&d), ["a.docx"]);
+        // Shared for writing, not for replacing: written in place.
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(3)
+            .open(&p)
+            .expect("held");
+        assert_eq!(write(&p, b"new").expect("written"), Written::InPlace);
+        drop(held);
+        assert_eq!(fs::read(&p).expect("read"), b"new");
+        assert_eq!(files(&d), ["a.docx"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn keeps_hidden_streams_creation_time_and_permissions() {
+        use std::os::windows::fs::MetadataExt as _;
+        use std::process::Command;
+        let d = dir("keeps");
+        let p = d.join("a.docx");
+        fs::write(&p, b"old").expect("old");
+        // The download mark is an alternate stream.
+        let mark = d.join("a.docx:Zone.Identifier");
+        fs::write(&mark, b"[ZoneTransfer]\r\nZoneId=3\r\n").expect("stream");
+        let acl = |p: &Path| {
+            let out = Command::new("icacls").arg(p).output().expect("icacls");
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        // An entry of this file alone: Everyone may read.
+        assert!(Command::new("icacls")
+            .arg(&p)
+            .args(["/grant", "*S-1-1-0:(R)"])
+            .output()
+            .expect("icacls")
+            .status
+            .success());
+        win32::set_attributes(&p, 0x2 | 0x20).expect("hidden");
+        let (before, rights) = (fs::metadata(&p).expect("meta"), acl(&p));
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        assert_eq!(write(&p, b"new").expect("written"), Written::Whole);
+        let after = fs::metadata(&p).expect("meta");
+        assert_eq!(fs::read(&p).expect("read"), b"new");
+        assert_eq!(after.file_attributes(), before.file_attributes());
+        assert_eq!(after.creation_time(), before.creation_time());
+        assert_eq!(acl(&p), rights);
+        assert!(fs::read(&mark)
+            .expect("mark")
+            .starts_with(b"[ZoneTransfer]"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn keeps_the_mode_and_the_link() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let d = dir("unix");
+        let p = d.join("a.docx");
+        fs::write(&p, b"old").expect("old");
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).expect("mode");
+        let link = d.join("link.docx");
+        std::os::unix::fs::symlink(&p, &link).expect("link");
+        assert_eq!(write(&link, b"new").expect("written"), Written::Whole);
+        assert_eq!(fs::read(&p).expect("read"), b"new");
+        assert_eq!(
+            fs::metadata(&p).expect("meta").permissions().mode() & 0o777,
+            0o640
+        );
+        assert!(fs::symlink_metadata(&link).expect("link").is_symlink());
+    }
+}

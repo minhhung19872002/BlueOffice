@@ -910,6 +910,11 @@ impl SheetWindow {
         self.name = name.to_owned();
     }
 
+    /// Texts of the interface language (questions the host asks).
+    pub fn strings(&self) -> &Strings {
+        &self.strings
+    }
+
     /// Requests for the host made since the last call.
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)
@@ -1326,8 +1331,9 @@ impl SheetWindow {
         match id {
             "edit.undo" => self.view.undo(),
             "edit.redo" => self.view.redo(),
+            // A refused entry stays to be corrected; nothing is written without it.
+            "file.save" | "file.saveAs" if !self.view.commit_entry() => true,
             "file.save" => {
-                self.view.commit();
                 self.requests.push(Request::Save);
                 true
             }

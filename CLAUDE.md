@@ -133,6 +133,7 @@ bo-engine (facade: Engine doc+slide, SheetEngine) ◄─ bo-wasm (web) · bo-cli
 bo-ui (giao diện Rust tự vẽ, không phụ thuộc nền tảng: DocView, Input, trait PageStore/Painter; ADR-0018) ◄─ apps/native-win
 bo-dwrite (DirectWrite, FaceCache) ◄─ bo-gpu-win (Direct2D: vẽ display list, PageBitmap GPU, WindowSurface swap chain) ◄─ apps/native-win · apps/desktop (gpu-preview)
 bo-render::diff (changed_region: dải thay đổi giữa hai display list) — dùng chung mọi backend
+bo-savefile (ghi tài liệu qua tệp tạm cùng thư mục rồi `ReplaceFileW`, không được thì ghi thẳng và báo; mọi chỗ lưu tài liệu trên đĩa đi qua đây) ◄─ apps/desktop/src-tauri · apps/native-win
 bo-winchrome (Win32: snap layouts trên nút phóng to tự vẽ, menu hệ thống, build Windows; ADR-0016) ◄─ apps/desktop/src-tauri
 bo-collab (Yrs: y-sync, awareness, undo cục bộ) ◄─ bo-wasm (WasmCollab)
 bo-script (BlueScript headless: QuickJS-ng/rquickjs + bundle API của packages/script, cầu engine đồng bộ) ◄─ bo-cli (`script run`)
@@ -161,6 +162,8 @@ cộng tác, chế độ chỉ xem — dùng chung cho web nhúng và desktop de
 - Gõ phím không được render lại ribbon / title bar / status bar (`tests/e2e/specs/perf-renders.spec.ts`): các
   component này xuất qua `stableMemo` (`packages/ui`) — prop hàm chỉ là callback sự kiện (không render prop);
   kết quả engine của BlueDoc render sau khi vẽ trang (`useDeferredStore`).
+- Trước khi bỏ tài liệu đang mở (đóng cửa sổ, New/Open thay tại chỗ): `platform.window.leave` (`LeaveGuard`, `packages/platform/src/unsaved.ts`;
+  editor đăng ký bằng `useLeave`). Chữ đang gõ chưa vào engine phải được gửi trước mọi lệnh `file.*`.
 - Code UI/editor không gọi API trình duyệt/Tauri trực tiếp cho việc phụ thuộc nền tảng → đi qua `Platform`.
 - **Thứ tự font = FaceId**: `assets/fonts/manifest.json`, `crates/bo-engine/src/bundled.rs`, `FONT_FILES` trong desktop phải khớp (có test).
   Font hệ thống (desktop, `SystemFontIndex`) nạp lười, FaceId luôn **sau** font đóng gói; parity/so ảnh tắt bằng `BLUEOFFICE_SYSTEM_FONTS=0`.

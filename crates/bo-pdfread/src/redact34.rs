@@ -38,6 +38,8 @@ pub struct Redacted {
     pub properties: bool,
     /// Places that still hold them.
     pub left: Vec<Leftover>,
+    /// Pages whose text still says them (from 0).
+    pub pages: Vec<usize>,
 }
 
 /// Texts told instead of what is shown.
@@ -85,7 +87,13 @@ impl Words {
     /// Whether `text` repeats what was redacted: all of it when it is one word, a number or a
     /// name of it, or two words that follow each other.
     fn in_text(&self, text: &str) -> bool {
+        self.in_text_but(text, &HashSet::new())
+    }
+
+    /// [`Words::in_text`]; a word of `common` alone is not a name.
+    fn in_text_but(&self, text: &str, common: &HashSet<String>) -> bool {
         let have = tokens(text);
+        let telling = |w: &Word| w.telling() && !common.contains(&w.text);
         self.0.iter().any(|run| {
             if let [w] = run.as_slice() {
                 // Scripts written without spaces.
@@ -96,7 +104,7 @@ impl Words {
                         .any(|h| h.text == w.text || dense && h.text.contains(&w.text));
             }
             run.iter()
-                .any(|w| w.telling() && have.iter().any(|h| h.text == w.text))
+                .any(|w| telling(w) && have.iter().any(|h| h.text == w.text))
                 || run.windows(2).any(|p| {
                     let says = p.iter().any(|w| w.len() >= 4) || p.iter().all(|w| w.capital);
                     says && have
@@ -335,6 +343,7 @@ impl PdfDocument {
         self.empty_undrawn(loose);
         out.properties = self.redact_properties(&words)?;
         out.left = self.leftovers(&words);
+        out.pages = self.pages_saying(&words);
         Ok(out)
     }
 
@@ -802,6 +811,29 @@ impl PdfDocument {
             self.empty(id);
         }
         Ok(found)
+    }
+
+    /// Pages whose text, that of hidden layers too, repeats the words outside the areas. A page
+    /// that cannot be read may say anything.
+    fn pages_saying(&mut self, words: &Words) -> Vec<usize> {
+        const ALL: [f32; 4] = [f32::MIN, f32::MIN, f32::MAX, f32::MAX];
+        if words.0.is_empty() {
+            return Vec::new();
+        }
+        let texts: Vec<Option<String>> = (0..self.pages.len())
+            .map(|p| self.objects_all(p).ok().map(|o| words_under(&o, ALL)))
+            .collect();
+        // What is written in small letters somewhere is no name; an address is no such place.
+        let common: HashSet<String> = texts
+            .iter()
+            .flatten()
+            .flat_map(|t| t.split_whitespace())
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty() && w.chars().all(char::is_lowercase))
+            .map(str::to_owned)
+            .collect();
+        let says = |t: &Option<String>| t.as_ref().is_none_or(|t| words.in_text_but(t, &common));
+        (0..texts.len()).filter(|&p| says(&texts[p])).collect()
     }
 
     /// Places outside the pages that repeat the words.

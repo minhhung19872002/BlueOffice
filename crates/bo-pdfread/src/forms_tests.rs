@@ -219,6 +219,77 @@ fn redaction_removes_glyphs_under_the_box_only() {
     assert!(!saved.windows(4).any(|w| w == b"1234"));
 }
 
+/// Every stream of a file, unpacked, and the file itself.
+fn all_bytes(file: &[u8]) -> Vec<u8> {
+    let doc = lopdf::Document::load_mem(file).expect("reads");
+    let mut out = file.to_vec();
+    for o in doc.objects.values() {
+        if let lopdf::Object::Stream(s) = o {
+            out.extend(s.decompressed_content().unwrap_or_default());
+        }
+    }
+    out
+}
+
+#[test]
+fn what_was_redacted_is_not_in_the_saved_file() {
+    let page = |n: usize, content: usize| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents {content} 0 R /Tabs /S /N{n} 1 >>"
+        )
+    };
+    let stream = |s: &str| format!("<< /Length {} >>\nstream\n{s}\nendstream", s.len());
+    let picture = |s: &str| {
+        format!(
+            "<< /Type /XObject /Subtype /Image /Width 4 /Height 2 /ColorSpace /DeviceGray \
+             /BitsPerComponent 8 /Length 8 >>\nstream\n{s}\nendstream"
+        )
+    };
+    // Both pages take their resources from the page tree.
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /Resources << /Font << /F1 9 0 R >> \
+         /XObject << /A 7 0 R /B 8 0 R >> >> >>"
+            .to_owned(),
+        page(1, 5),
+        page(2, 6),
+        stream(
+            "BT /F1 12 Tf 20 250 Td (Secret) Tj ET q 50 0 0 50 20 100 cm /A Do Q \
+             q 50 0 0 50 20 200 cm /B Do Q",
+        ),
+        stream("BT /F1 12 Tf 20 250 Td (Open) Tj ET q 50 0 0 50 20 100 cm /B Do Q"),
+        picture("PICTUREA"),
+        picture("PICTUREB"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let refs: Vec<&str> = objs.iter().map(String::as_str).collect();
+    let file = build_pdf(&refs);
+    let has = |b: &[u8], s: &str| b.windows(s.len()).any(|w| w == s.as_bytes());
+    let mut doc = open(file.clone());
+    doc.apply_redactions(0, &[[0.0, 0.0, 300.0, 300.0]])
+        .expect("redacts");
+    let copy = doc.snapshot().expect("copy");
+    let saved = doc.save().expect("saves");
+    for bytes in [copy, saved] {
+        let b = all_bytes(&bytes);
+        assert!(has(&all_bytes(&file), "Secret") && !has(&b, "Secret"));
+        assert!(has(&all_bytes(&file), "PICTUREA") && !has(&b, "PICTUREA"));
+        // The other page keeps its picture.
+        assert!(has(&b, "Open") && has(&b, "PICTUREB"));
+        let mut again = open(bytes);
+        assert_eq!(again.page_objects(1).expect("objects").len(), 2);
+    }
+    // Hidden data does not stay in an earlier revision either.
+    let mut doc = open(file);
+    doc.set_info("Author", "Nobody Known").expect("author");
+    let mut doc = open(doc.save().expect("saves"));
+    doc.remove_hidden_data(HiddenData::all()).expect("removes");
+    assert!(!has(
+        &all_bytes(&doc.save().expect("saves")),
+        "Nobody Known"
+    ));
+}
+
 #[test]
 fn xfdf_fdf_and_csv_round_trip() {
     let mut doc = open(form_pdf());

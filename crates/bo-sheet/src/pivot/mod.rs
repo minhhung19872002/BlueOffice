@@ -1921,8 +1921,7 @@ pub fn set_calculated_field(
         return Err("a field with this name exists".into());
     }
     calc::compile(formula, &cache.fields)?;
-    let text = formula.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim().to_owned();
+    let text = calc::stored(formula, &cache.fields)?;
     let fi = if let Some(f) = field {
         let fld = cache
             .fields
@@ -2057,8 +2056,7 @@ pub fn set_calculated_item(
         })
         .collect();
     calc::compile(formula, &others)?;
-    let text = formula.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim().to_owned();
+    let text = calc::stored(formula, &others)?;
     let items = &mut cache.fields[field as usize].items;
     if let Some(o) = old {
         let ok = key(o);

@@ -959,7 +959,7 @@ export class DocumentView {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${Math.round((width * list.height) / list.width)}px`;
       const ctx = canvas.getContext('2d');
-      if (ctx) renderPage(ctx, list, this.glyphs, scale, this.images);
+      if (ctx) renderPage(ctx, list, this.glyphs, scale, this.images, { wholePixels: true });
     });
   }
 
@@ -1420,7 +1420,7 @@ export class DocumentView {
               ctx.putImageData(new ImageData(rgba, band.width, band.height), band.left, band.top);
             }
           } else {
-            renderPage(ctx, list, this.glyphs, scale, this.images);
+            renderPage(ctx, list, this.glyphs, scale, this.images, { wholePixels: true });
           }
           slot.nativeId = raster?.id ?? null;
           slot.el.dataset.renderer = raster ? 'direct2d' : 'canvas';

@@ -16,7 +16,7 @@ pub(crate) struct Marks17 {
 impl EditorWindow {
     /// Rearrange has bookmarks to go by.
     pub(crate) fn rearrange17_on(&mut self) -> bool {
-        let tab = self.r.active_tab();
+        let tab = self.r.key_base().unwrap_or_default();
         let Some(v) = self.r.view() else {
             return false;
         };

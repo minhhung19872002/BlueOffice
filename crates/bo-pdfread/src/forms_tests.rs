@@ -323,12 +323,14 @@ fn hidden_data_calculation_order_tooltips_and_buttons() {
     assert_eq!(doc.form_fields().len(), 5);
     doc.remove_hidden_data(HiddenData::all()).expect("removes");
     assert_eq!(doc.form_fields(), []);
+    // One step each, until it is saved.
+    assert!(doc.undo());
+    assert_eq!(doc.form_fields().len(), 5);
+    assert!(doc.redo());
     let mut again = open(doc.save().expect("saves"));
     assert_eq!(again.hidden_counts().forms, 0);
     assert!(text(&mut again).contains("Name:"));
-    // One step each.
-    assert!(doc.undo());
-    assert_eq!(doc.form_fields().len(), 5);
+    assert!(!doc.can_undo());
 }
 
 #[test]

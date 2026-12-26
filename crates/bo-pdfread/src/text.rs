@@ -425,6 +425,19 @@ impl TextLayer {
         out.trim_end().to_owned()
     }
 
+    /// The characters of `a..=b` without the white space at either end (first, last); `None`
+    /// when there is nothing else.
+    #[must_use]
+    pub fn without_spaces(&self, a: usize, b: usize) -> Option<(usize, usize)> {
+        let (a, b) = (a.min(b), a.max(b));
+        let seen = |i: &usize| {
+            self.chars
+                .get(*i)
+                .is_some_and(|c| !c.text.trim().is_empty())
+        };
+        Some(((a..=b).find(seen)?, (a..=b).rev().find(seen)?))
+    }
+
     /// The words of the text in lower case, for an index of it.
     #[must_use]
     pub fn words(&self) -> std::collections::BTreeSet<String> {

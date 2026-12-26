@@ -124,6 +124,7 @@ pub fn sign_prepare(
         reserve_hex: 32_768,
         field: None,
         certify: None,
+        lock: false,
         signature_line: o
             .signature_line
             .map(bo_sign::ooxml::SignatureLineRequest::into_signing)

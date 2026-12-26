@@ -460,7 +460,7 @@ fn set_name(wb: &mut Workbook, sheet: usize, name: &str, range: CellRange, hidde
     if let Some(d) = wb
         .defined_names
         .iter_mut()
-        .find(|d| d.local_sheet == local && d.name.eq_ignore_ascii_case(name))
+        .find(|d| d.local_sheet == local && bo_formula::same_name(&d.name, name))
     {
         d.formula = formula;
         return;
@@ -479,7 +479,7 @@ fn named_range(wb: &Workbook, sheet: usize, name: &str) -> Option<CellRange> {
     let d = wb
         .defined_names
         .iter()
-        .find(|d| d.local_sheet == Some(sheet as u32) && d.name.eq_ignore_ascii_case(name))?;
+        .find(|d| d.local_sheet == Some(sheet as u32) && bo_formula::same_name(&d.name, name))?;
     let body = d.formula.rsplit('!').next()?;
     CellRange::parse(&body.replace('$', ""))
 }

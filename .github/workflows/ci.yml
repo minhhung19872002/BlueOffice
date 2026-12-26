@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, work/desktop-performance]
+    branches: [main, work/desktop-performance, wip/cloud-handoff-merge-next3]
   pull_request:
 
 concurrency:

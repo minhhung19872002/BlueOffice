@@ -5724,12 +5724,14 @@ impl SheetEngine {
                 if let Some(l) = legend {
                     c.legend = (l != "none" && !l.is_empty()).then_some(l);
                 }
+                let had = (c.x_title.is_some(), c.y_title.is_some());
                 if let Some(t) = x_title {
                     c.x_title = opt(t);
                 }
                 if let Some(t) = y_title {
                     c.y_title = opt(t);
                 }
+                bo_sheet::chart::size_axis_titles(c, had);
                 c.dirty = true;
                 // A chart turned into a region map gets map options for its data (CORE-CHART-006).
                 let mut c = c.clone();

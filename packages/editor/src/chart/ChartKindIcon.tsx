@@ -80,8 +80,8 @@ function columns(stack: Stack, lying: boolean, solid?: Solid): ReactNode {
   return out;
 }
 
-/** Lines or areas of three series. */
-function curves(stack: Stack, area: boolean, deep: boolean): ReactNode {
+/** Lines (with `marks` at their points) or areas of three series. */
+function curves(stack: Stack, area: boolean, deep: boolean, marks = false): ReactNode {
   const xs = [7, 26, 45];
   const base = [0, 0, 0];
   const out: ReactNode[] = [];
@@ -112,9 +112,78 @@ function curves(stack: Stack, area: boolean, deep: boolean): ReactNode {
       out.push(<path key={s} d={line} fill="none" stroke={C[s]} strokeWidth={deep ? 3.5 : 2} />);
       if (deep)
         out.push(<path key={`${s}d`} d={line} fill="none" stroke={DARK[s]} strokeWidth={1} />);
+      if (marks)
+        xs.forEach((x, c) =>
+          out.push(<circle key={`${s}m${c}`} cx={x} cy={y(top[c]!)} r={2.4} fill={C[s]} />),
+        );
     }
   });
   return out;
+}
+
+/** Points of two series over numbers, joined by straight or smooth lines. */
+function scatter(line: 'none' | 'straight' | 'smooth', marks: boolean): ReactNode {
+  const list = [
+    [
+      [9, 25],
+      [18, 14],
+      [29, 19],
+      [42, 6],
+    ],
+    [
+      [11, 12],
+      [22, 26],
+      [33, 28],
+      [41, 17],
+    ],
+  ] as const;
+  return list.map((p, s) => {
+    const d = p
+      .map(([x, y], i) => {
+        const [px, py] = p[i - 1] ?? [x, y];
+        if (!i) return `M${x} ${y}`;
+        const mid = (px + x) / 2;
+        return line === 'smooth' ? `C${mid} ${py} ${mid} ${y} ${x} ${y}` : `L${x} ${y}`;
+      })
+      .join('');
+    return (
+      <g key={s}>
+        {line !== 'none' && <path d={d} fill="none" stroke={C[s]} strokeWidth={1.8} />}
+        {marks && p.map(([x, y]) => <circle key={x} cx={x} cy={y} r={2.6} fill={C[s]} />)}
+      </g>
+    );
+  });
+}
+
+const BUBBLES = [
+  [14, 22, 6.5, 0],
+  [27, 13, 4, 1],
+  [38, 20, 5.2, 2],
+] as const;
+
+/** Columns (or areas) with lines over them; `second` adds the axis on the right. */
+function combo(kind: 'line' | 'second' | 'area' | 'custom'): ReactNode {
+  const bars = (c: number) =>
+    [16, 21, 11].map((h, i) => (
+      <rect key={`b${i}`} x={9 + i * 13} y={31.5 - h} width={7} height={h} fill={C[c]} />
+    ));
+  if (kind === 'area')
+    return (
+      <>
+        <path d="M6 31.5V13L19 18L32 8L45 14V31.5Z" fill={C[0]} />
+        {bars(1)}
+      </>
+    );
+  return (
+    <>
+      {bars(0)}
+      {kind === 'second' && <path d="M46 3V32" stroke={C[1]} strokeWidth={1.4} />}
+      <path d="M8 18L19 8L32 14L43 5" fill="none" stroke={C[1]} strokeWidth={2.2} />
+      {kind === 'custom' && (
+        <path d="M33 33l1-4L42 21l3 3L37 32z" fill="#fff" stroke={DARK[2]} strokeWidth={1.2} />
+      )}
+    </>
+  );
 }
 
 /** Sector (or ring part) between two angles, in turns from the top. */
@@ -269,7 +338,7 @@ const boxes = (list: readonly (readonly [number, number, number, number, number]
     <rect key={i} x={x} y={y} width={w} height={h} fill={C[c]} stroke="#fff" strokeWidth={0.8} />
   ));
 
-const surface = (above: boolean) => (
+const surface = (above: boolean, wire = false) => (
   <>
     {!above && axes}
     {[0, 1, 2, 3].map((r) =>
@@ -281,9 +350,9 @@ const surface = (above: boolean) => (
               ? `M${5 + r * 9.5} ${3 + c * 10}h9.5v10h-9.5z`
               : `M${6 + r * 8 + c * 2.5} ${26 - c * 6 - ((r * 7) % 9)}l8 ${r % 2 ? 4 : -5}l2.5 -6l-8 ${r % 2 ? -4 : 5}z`
           }
-          fill={C[(r + c) % 3]}
-          stroke="#fff"
-          strokeWidth={0.6}
+          fill={wire ? 'none' : C[(r + c) % 3]}
+          stroke={wire ? C[(r + c) % 3] : '#fff'}
+          strokeWidth={wire ? 1 : 0.6}
         />
       )),
     )}
@@ -375,6 +444,39 @@ function drawing(kind: SlideChartKind): ReactNode {
       return surface(true);
     case 'surface3D':
       return surface(false);
+    case 'surfaceWireframe3D':
+      return surface(false, true);
+    case 'lineMarker':
+      return [axes, curves('none', false, false, true)];
+    case 'stackedLineMarker':
+      return [axes, curves('stacked', false, false, true)];
+    case 'percentLineMarker':
+      return [axes, curves('percent', false, false, true)];
+    case 'scatter':
+      return [axes, scatter('none', true)];
+    case 'scatterSmoothMarker':
+      return [axes, scatter('smooth', true)];
+    case 'scatterSmooth':
+      return [axes, scatter('smooth', false)];
+    case 'scatterLinesMarker':
+      return [axes, scatter('straight', true)];
+    case 'scatterLines':
+      return [axes, scatter('straight', false)];
+    case 'bubble':
+      return [
+        axes,
+        BUBBLES.map(([x, y, r, s]) => (
+          <circle key={x} cx={x} cy={y} r={r} fill={C[s]} fillOpacity={0.8} />
+        )),
+      ];
+    case 'combo':
+      return [axes, combo('line')];
+    case 'comboSecondary':
+      return [axes, combo('second')];
+    case 'comboAreaColumn':
+      return [axes, combo('area')];
+    case 'comboCustom':
+      return [axes, combo('custom')];
     case 'waterfall':
       return [
         axes,
@@ -461,6 +563,16 @@ export function ChartKindIcon({ kind, width = W }: { kind: SlideChartKind; width
   return (
     <svg width={width} height={(width * H) / W} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
       {Array.isArray(d) ? d.map((x, i) => <g key={i}>{x as ReactNode}</g>) : d}
+    </svg>
+  );
+}
+
+/** Recently used charts: a clock, our own drawing. */
+export function RecentIcon() {
+  return (
+    <svg width={24} height={(24 * H) / W} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <circle cx={24} cy={18} r={14.5} fill="#fff" stroke={DARK[0]} strokeWidth={2.4} />
+      <path d="M24 9v9.5l7 4" fill="none" stroke={C[1]} strokeWidth={3} strokeLinecap="round" />
     </svg>
   );
 }

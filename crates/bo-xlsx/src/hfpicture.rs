@@ -266,11 +266,22 @@ pub(crate) fn put(
     }
 }
 
+/// The formulas of shape type 75: the picture's frame grown by half the line width.
+const PICTURE_FORMULAS: &str = concat!(
+    r#"<v:formulas><v:f eqn="if lineDrawn pixelLineWidth 0"/><v:f eqn="sum @0 1 0"/>"#,
+    r#"<v:f eqn="sum 0 0 @1"/><v:f eqn="prod @2 1 2"/><v:f eqn="prod @3 21600 pixelWidth"/>"#,
+    r#"<v:f eqn="prod @3 21600 pixelHeight"/><v:f eqn="sum @0 0 1"/><v:f eqn="prod @6 1 2"/>"#,
+    r#"<v:f eqn="prod @7 21600 pixelWidth"/><v:f eqn="sum @8 21600 0"/>"#,
+    r#"<v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas>"#
+);
+
 /// An empty header / footer drawing with shape ids in block `block` and the picture-frame
-/// shape type (`o:spt="75"`).
+/// shape type (`o:spt="75"`). The type has its formulas and the path that uses them (ECMA-376
+/// Part 4, §19.1.2.6 formulas, §19.1.2.20 shapetype): the reference spreadsheet crashes on a
+/// header picture whose type has none (observed).
 fn empty_vml(block: u32) -> String {
     format!(
-        "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"{block}\"/></o:shapelayout><v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\" o:spt=\"75\" o:preferrelative=\"t\" path=\"m,l,21600r21600,l21600,xe\" filled=\"f\" stroked=\"f\"><v:stroke joinstyle=\"miter\"/><v:path o:extrusionok=\"f\" gradientshapeok=\"t\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" aspectratio=\"t\"/></v:shapetype></xml>"
+        "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"{block}\"/></o:shapelayout><v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\" o:spt=\"75\" o:preferrelative=\"t\" path=\"m@4@5l@4@11@9@11@9@5xe\" filled=\"f\" stroked=\"f\"><v:stroke joinstyle=\"miter\"/>{PICTURE_FORMULAS}<v:path o:extrusionok=\"f\" gradientshapeok=\"t\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" aspectratio=\"t\"/></v:shapetype></xml>"
     )
 }
 
@@ -444,6 +455,28 @@ mod tests {
             style_size("position:absolute;margin-left:0;width:102pt;height:30pt;z-index:1"),
             (102.0, 30.0)
         );
+    }
+
+    /// Every `@n` of the picture type's path has its formula: the reference crashes otherwise.
+    #[test]
+    fn the_picture_type_has_its_formulas() {
+        let xml = empty_vml(1);
+        assert_eq!(xml.matches("<v:f eqn=").count(), 12);
+        assert!(xml.contains(r#"path="m@4@5l@4@11@9@11@9@5xe""#), "{xml}");
+        // BO_HF_OUT=<file.xlsx> keeps a workbook with a header picture, to open elsewhere.
+        if let Ok(out) = std::env::var("BO_HF_OUT") {
+            let mut wb = Workbook::new();
+            wb.sheets[0].page_setup.odd_header = Some("&C&G".into());
+            let picture = NewPicture {
+                data: include_bytes!("../../../apps/desktop/src-tauri/icons/32x32.png"),
+                ext: "png",
+                width: 60.0,
+                height: 30.0,
+                title: "logo",
+            };
+            set_picture(&mut wb, 0, "CH", Some(picture)).unwrap();
+            std::fs::write(out, crate::write_xlsx(&wb).unwrap()).unwrap();
+        }
     }
 
     #[test]

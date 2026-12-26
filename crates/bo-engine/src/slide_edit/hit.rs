@@ -23,7 +23,8 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
     let Some(node @ ShapeNode::Shape(s)) = ops::node_at(pres, slide, &p.path) else {
         return Zones::default();
     };
-    let empty = s.text.as_ref().is_none_or(|t| t.text().is_empty());
+    // An equation is content without a character of its own.
+    let empty = s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node);
     let text = if empty {
         s.nv.placeholder.is_some().then_some(p.b)
     } else {
@@ -31,9 +32,17 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
     };
     Zones {
         text,
-        // An equation is painted but is no text with a caret: a click on it takes its shape.
-        hollow: is_hollow(pres, slide, s) && !super::has_equation(node),
+        hollow: is_hollow(pres, slide, s),
     }
+}
+
+fn is_text_box(s: &Shape) -> bool {
+    let props = s.nv.drawing_props.as_ref();
+    props.is_some_and(|e| {
+        e.attrs
+            .iter()
+            .any(|(k, v)| k == "txBox" && matches!(v.as_str(), "1" | "true"))
+    })
 }
 
 /// The box around the lines of the text, turned with the shape.
@@ -46,9 +55,11 @@ fn lines_box(
 ) -> Option<BoxR> {
     let g = rich::geometry(pres, slide, s, b, fonts)?;
     let (mut x0, mut x1) = (f64::MAX, f64::MIN);
-    for x in g.lines.iter().flat_map(|l| &l.xs) {
-        x0 = x0.min(*x);
-        x1 = x1.max(*x);
+    for l in &g.lines {
+        for x in l.xs.iter().chain([&l.right]) {
+            x0 = x0.min(*x);
+            x1 = x1.max(*x);
+        }
     }
     let top = g.lines.first()?.top;
     let end = g.lines.last().map(|l| l.top + l.height)?;
@@ -69,8 +80,13 @@ fn lines_box(
 }
 
 /// No fill (§20.1.8.44 noFill, or none given and none from the style, §20.1.4.1.10 fillRef) in a
-/// rectangle. Other outlines are not their box, so their edge cannot be told from it.
+/// rectangle. Other outlines are not their box, so their edge cannot be told from it. A text box
+/// (§19.3.1.13 cNvSpPr@txBox) that says `noFill` itself is solid to the pointer; one without a
+/// fill element, a shape and a placeholder are not (measured on the reference app).
 fn is_hollow(pres: &Presentation, slide: usize, s: &Shape) -> bool {
+    if is_text_box(s) && matches!(s.props.fill, Some(Fill::None)) {
+        return false;
+    }
     let ch = chain(pres, Level::Slide(slide), s);
     let props = effective_props(&ch);
     let filled = match &props.fill {

@@ -63,6 +63,8 @@ const scheme = shellApp === 'sheet' ? 'bluesheet' : shellApp === 'slide' ? 'blue
 const base = createDesktopPlatform({
   storage: (files) => new LocalStorageProvider(files),
   scheme,
+  // A host file: its version is saved and the session left before the window goes.
+  closing: () => current?.close(),
 });
 // English by default; the person's own choice (View › Language) is remembered, as on the web.
 const language: 'vi-VN' | 'en-US' = (() => {
@@ -374,7 +376,8 @@ function nameWindow(): void {
   base.window.setTitle(tr(`appTitle.${shellApp}`));
 }
 
-function showStart(): void {
+async function showStart(): Promise<void> {
+  if (!(await base.window.leave?.mayLeave())) return;
   void current?.close();
   current = null;
   view = 'start';
@@ -479,9 +482,11 @@ async function openRecent(f: RecentFile): Promise<void> {
  * host versions. While the server is unreachable saves stay in the local
  * cache; offline copies are synced (or become a conflict copy) on the next open.
  */
-async function openHostFile(ref: HostFileRef, name: string): Promise<void> {
+async function openHostFile(ref: HostFileRef, name: string, again = false): Promise<void> {
   const srv = server ?? (serverBase((await base.shell.serverUrl?.()) ?? '') || null);
   if (!srv) return say(hostedText(language, 'noServer'));
+  // It takes the place of the document in this window.
+  if (!again && !(await base.window.leave?.mayLeave())) return;
   say(hostedText(language, 'opening', { name }));
   // Result of syncing an earlier offline save, shown once the file is open.
   let synced: string | undefined;
@@ -504,7 +509,7 @@ async function openHostFile(ref: HostFileRef, name: string): Promise<void> {
       },
       onEnded: (r) => {
         // After a restore the host content is authoritative: open it again.
-        if (r === 'reload' && current === h) void openHostFile(ref, name);
+        if (r === 'reload' && current === h) void openHostFile(ref, name, true);
       },
     });
     current = h;
@@ -620,7 +625,7 @@ base.auth.onChange(() => {
 window.addEventListener('keydown', (e) => {
   if (e.altKey && e.key === 'Home') {
     e.preventDefault();
-    showStart();
+    void showStart();
   }
 });
 
@@ -634,6 +639,6 @@ void (async () => {
   else if (view === 'blank' && query.has('recover')) showEditor(shellApp, null, withFile(null));
   // Started for a file or a deep link: the editor appears when it is opened; else the Start screen.
   else if (view === 'blank' && (forceStart || !(await base.shell.hasLaunchRequest?.())))
-    showStart();
+    void showStart();
   void autoCheckUpdates().catch(() => {});
 })();

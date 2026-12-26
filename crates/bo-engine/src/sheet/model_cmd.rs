@@ -656,7 +656,7 @@ impl SheetEngine {
                         let mut n = wb.sheets.len() + 1;
                         let name = loop {
                             let cand = format!("Sheet{n}");
-                            if wb.sheets.iter().all(|s| !s.name.eq_ignore_ascii_case(&cand)) {
+                            if wb.sheets.iter().all(|s| !bo_formula::same_name(&s.name, &cand)) {
                                 break cand;
                             }
                             n += 1;

@@ -220,7 +220,7 @@ fn check_formula(wb: &Workbook, formula: &str) -> Value {
                         && !wb
                             .defined_names
                             .iter()
-                            .any(|d| d.name.eq_ignore_ascii_case(n))
+                            .any(|d| bo_formula::same_name(&d.name, n))
                 })
                 .collect();
             json!({

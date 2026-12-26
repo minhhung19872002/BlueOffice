@@ -155,6 +155,8 @@ mod caret24;
 // Signing, digital IDs, trusted certificates and the signatures panel (round 25).
 #[path = "reader_ids25_win.rs"]
 pub(crate) mod ids25;
+#[path = "reader_tabs32_win.rs"]
+mod tabs32;
 // Document tab groups (round 25).
 #[path = "reader_groups25_win.rs"]
 mod groups25;
@@ -1848,6 +1850,18 @@ impl ReaderWindow {
 
     /// Handle an input event; true when the window needs a new frame.
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        // Ctrl+Tab is a click on the next tab: whatever a click ends, it ends.
+        if let Some(k) = self.tab_key32(&input).filter(|_| self.profile.is_none()) {
+            match self.tab_clicks32(k) {
+                Some(clicks) => {
+                    for c in clicks {
+                        self.handle(c, m);
+                    }
+                }
+                None => self.show_tab32(k, m),
+            }
+            return true;
+        }
         let typed = matches!(input, Input::Text(_) | Input::Key(..));
         let redraw = self.handle_input27(input, m);
         if typed {
@@ -2470,9 +2484,15 @@ impl ReaderWindow {
     }
 
     fn markup_selection(&mut self, kind: AnnotKind, page: usize) {
-        let Some(t) = self.tabs.get(self.active) else {
+        let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
+        // Spaces before the first word and after the last are not marked (round 32).
+        if let (Some(s), Some(layer)) = (t.view.selection(), t.view.text_if_ready(page)) {
+            let words = layer.without_spaces(s.a, s.b);
+            let words = words.map(|(a, b)| crate::reader_view::Selection { a, b, ..s });
+            t.view.set_selection(words);
+        }
         let rects = t.view.selection_rects();
         if rects.is_empty() {
             return;

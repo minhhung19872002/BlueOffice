@@ -180,7 +180,9 @@ impl ReaderWindow {
                 // The pointer holds the ring: the text meant is the line beside it.
                 let off = if d.start { 5.6 } else { -5.6 };
                 let (px, py) = ((x - pr[0]) / s, (y + self.px(off) - pr[1]) / s);
-                let now = dragged(v.text_if_ready(d.a.page)?, d.was, d.start, px, py)?;
+                let layer = v.text_if_ready(d.a.page)?;
+                let now = dragged(layer, d.was, d.start, px, py)?;
+                let now = layer.without_spaces(now.0, now.1).unwrap_or(d.was);
                 let d = self.ten.mark31.as_mut()?;
                 let changed = d.now != now;
                 d.now = now;

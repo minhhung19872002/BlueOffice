@@ -371,10 +371,11 @@ test('status bar shows the accessibility state and opens the checker', async ({ 
   await newDocument(page);
   const state = page.getByTestId('status-accessibility');
   await expect(state).toHaveAttribute('data-state', 'good', { timeout: 15_000 });
-  await tab(page, 'Insert').click();
-  await page.getByTestId('insert.table-menu').click();
-  await page.getByTestId('table-grid').locator('[data-cell="2x3"]').click();
-  // A table without a header row.
+  // Hard-to-read text (a table without a header row does not count, as in the reference).
+  await page.keyboard.insertText('Red words');
+  await page.keyboard.press('Control+a');
+  // The button's first colour is red: 4.0 : 1 on white.
+  await page.getByTestId('text-color-apply').click();
   await expect(state).toHaveAttribute('data-state', 'investigate', { timeout: 15_000 });
   await state.click();
   await expect(page.getByTestId('inspect-panel-accessibility')).toBeVisible();

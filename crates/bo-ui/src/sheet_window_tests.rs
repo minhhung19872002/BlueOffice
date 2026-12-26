@@ -3718,7 +3718,7 @@ fn f11_puts_a_chart_on_its_own_sheet() {
     assert!(w.view_mut().engine_mut().undo().expect("undo"));
     assert_eq!(sheet_names(&w), before);
     let wb = w.view().engine().workbook().expect("wb");
-    assert!(wb.sheets[0].charts.is_empty());
+    assert_eq!(wb.sheets[0].charts.len(), 0);
 }
 
 #[test]

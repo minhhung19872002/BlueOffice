@@ -1,6 +1,6 @@
 // Workbooks of the binary formats: how they look, and the warning before parts that are not read
 // are left out of a saved file.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

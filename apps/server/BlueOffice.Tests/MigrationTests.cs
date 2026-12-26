@@ -103,15 +103,11 @@ public sealed class MigrationTests
 
     /// <summary>The same on a real PostgreSQL server when <c>BO_TEST_POSTGRES</c> holds a connection string of a
     /// role that may create databases (e.g. <c>Host=localhost;Username=bo;Password=bo;Database=bo</c>); a temporary
-    /// database is created and dropped. Without the variable the test does nothing.</summary>
-    [Fact]
+    /// database is created and dropped. Without the variable the test is skipped.</summary>
+    [PostgresFact]
     public async Task PostgresMigrationsAndAdoptionWhenConfigured()
     {
-        var admin = Environment.GetEnvironmentVariable("BO_TEST_POSTGRES");
-        if (string.IsNullOrEmpty(admin))
-        {
-            return;
-        }
+        var admin = PostgresFactAttribute.AdminConnection!;
 
         var name = $"bo_migrate_{Guid.NewGuid():N}";
         await using (var c = new NpgsqlConnection(admin))

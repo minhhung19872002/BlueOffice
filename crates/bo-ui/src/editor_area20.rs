@@ -36,7 +36,7 @@ pub(crate) struct Areas20 {
 impl EditorWindow {
     /// Areas drawn on the active document.
     pub(crate) fn areas20(&self) -> usize {
-        if self.area20.list.is_empty() || self.area20.doc != self.doc_stem() {
+        if self.area20.list.is_empty() || self.area20.doc != self.doc_key33() {
             0
         } else {
             self.area20.list.len()
@@ -63,9 +63,9 @@ impl EditorWindow {
             "acc.area" => {
                 let on = self.area20.mode == Some(Mode::Draw);
                 self.no_tools20();
-                if self.area20.doc != self.doc_stem() {
+                if self.area20.doc != self.doc_key33() {
                     self.area20.list.clear();
-                    self.area20.doc = self.doc_stem();
+                    self.area20.doc = self.doc_key33();
                 }
                 self.area20.mode = (!on).then_some(Mode::Draw);
                 if !on && !self.area20.told {
@@ -244,7 +244,7 @@ impl EditorWindow {
 
     pub(crate) fn paint_areas20(&self, p: &mut dyn Painter) {
         let Some(mode) = self.area20.mode else { return };
-        if !self.showing_doc() || self.area20.doc != self.doc_stem() {
+        if !self.showing_doc() || self.area20.doc != self.doc_key33() {
             return;
         }
         let Some(v) = self.view() else { return };

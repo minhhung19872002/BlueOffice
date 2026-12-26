@@ -86,6 +86,31 @@ impl Sub6 {
         })
     }
 
+    /// Places of the open panel and whether each is chosen.
+    pub(crate) fn places33(&self, as_image: bool) -> Vec<([f32; 4], String, bool)> {
+        let color = match self.color {
+            PrintColor::Color => "color.0",
+            PrintColor::Gray => "color.1",
+            PrintColor::BlackWhite => "color.2",
+        };
+        let chosen = [
+            format!("dpi.{}", self.dpi),
+            format!("paper.{}", self.paper),
+            color.to_owned(),
+        ];
+        let hits = self.hits.borrow();
+        let row = |(r, id): &([f32; 4], String)| {
+            let on = chosen.contains(id) || (id == "image" && as_image);
+            (*r, id.clone(), on)
+        };
+        hits.iter().map(row).collect()
+    }
+
+    /// The margin that takes typing.
+    pub(crate) fn typed33(&self) -> usize {
+        self.focus
+    }
+
     /// The chosen paper size in points, when not the printer's own.
     pub(crate) fn paper_pt(&self) -> Option<(f32, f32)> {
         let p = PAPERS.get(self.paper)?;

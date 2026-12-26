@@ -140,6 +140,7 @@ mod tests {
         Paper {
             size: (w, 792.0),
             area: [18.0, 18.0, w - 36.0, 756.0],
+            ..Paper::default()
         }
     }
 

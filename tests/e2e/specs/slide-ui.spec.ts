@@ -38,7 +38,9 @@ async function table(page: Page) {
   await tab(page, 'Chèn');
   await command(page, 'insert.table').click();
   await page.locator('[data-cell="3x3"]').click();
-  await expect(page.locator('[data-testid^="table-cell"]')).toHaveCount(9);
+  await expect(
+    page.locator('[data-testid="table-cell"], [data-testid="table-cell-selected"]'),
+  ).toHaveCount(9);
 }
 
 test('Table Design: styles, options and borders reach the file', async ({ page }) => {
@@ -66,7 +68,7 @@ test('Table Layout: insert, split, size, and one step to undo', async ({ page })
   await table(page);
   await tab(page, 'Bố cục bảng');
   await shot(page, 'table-layout');
-  const cells = page.locator('[data-testid^="table-cell"]');
+  const cells = page.locator('[data-testid="table-cell"], [data-testid="table-cell-selected"]');
   await command(page, 'table.insertRowBelow').click();
   await expect(cells).toHaveCount(12);
   await page.keyboard.press('Control+z');

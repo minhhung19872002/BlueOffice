@@ -484,17 +484,23 @@ impl PdfDocument {
         match a.get(b"S").ok()?.as_name().ok()? {
             b"ResetForm" => Some(ButtonAction::ResetForm),
             b"Hide" => {
-                let text = |o: &Object| resolve(&self.doc, o).as_str().ok().map(crate::text_string);
-                let names = match a.get(b"T").ok().map(|o| resolve(&self.doc, o)) {
-                    Some(Object::Array(v)) => v.iter().filter_map(text).collect(),
-                    Some(o) => text(o).into_iter().collect(),
-                    None => Vec::new(),
-                };
-                let hide = a.get(b"H").and_then(Object::as_bool).unwrap_or(true);
+                let (names, hide) = self.hide_target(a);
                 Some(ButtonAction::Hide(names, hide))
             }
             _ => None,
         }
+    }
+
+    /// The fields hide action `a` is about, and whether it hides them.
+    pub(crate) fn hide_target(&self, a: &Dictionary) -> (Vec<String>, bool) {
+        let text = |o: &Object| resolve(&self.doc, o).as_str().ok().map(crate::text_string);
+        let names = match a.get(b"T").ok().map(|o| resolve(&self.doc, o)) {
+            Some(Object::Array(v)) => v.iter().filter_map(text).collect(),
+            Some(o) => text(o).into_iter().collect(),
+            None => Vec::new(),
+        };
+        let hide = a.get(b"H").and_then(Object::as_bool).unwrap_or(true);
+        (names, hide)
     }
 
     /// Run a hide / show action: set or clear the hidden flag of the named fields' widgets.

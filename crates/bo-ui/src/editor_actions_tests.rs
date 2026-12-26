@@ -188,6 +188,23 @@ fn a_redaction_is_for_good_once_saved() {
     assert!(!has(&again));
 }
 
+/// The message after Apply names the pages that still show the words.
+#[test]
+fn pages_that_repeat_redacted_words_are_named() {
+    let mut w = window(3);
+    w.doc_edit(|d| d.append_pdf(&pdf(1)))
+        .expect("the same page again");
+    w.after_doc_edit();
+    assert_eq!(texts(&mut w), ["Page 1", "Page 2", "Page 3", "Page 1"]);
+    w.x.marks.push((0, [0.0, 0.0, 612.0, 792.0]));
+    w.run("prot.applyRedact", &Fixed);
+    let mut rec = crate::editor_tests::Rec::default();
+    w.paint(&mut rec);
+    // "Page" is a name as far as this file goes.
+    let said = "text on pages: 2-4";
+    assert!(rec.texts.iter().any(|t| t == said), "{:?}", rec.texts);
+}
+
 #[test]
 fn sign_with_a_certificate() {
     let mut w = window(2);

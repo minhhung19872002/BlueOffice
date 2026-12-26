@@ -31,7 +31,7 @@ pub use input::{
     parse_typed_date, parse_typed_date_in_year, parse_typed_number, TypedDate, TypedFormat,
     TypedNumber,
 };
-pub use locale::{format_code_from_windows, Locale};
+pub use locale::{format_code_from_windows, set_interface_language, Locale};
 
 use calendar::Calendar;
 

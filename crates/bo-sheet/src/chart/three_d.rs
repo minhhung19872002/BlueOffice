@@ -848,7 +848,7 @@ pub(super) fn draw(
     let room = if horizontal {
         scales::BAR_LABEL_EM
     } else {
-        scales::WALL_EM
+        scales::wall_em(&plot.kind)
     } * font;
     // The walls depend on the width of the labels, these on the length of the walls.
     let mut scale = bands.unwrap_or_else(|| value_scale(plot, ss, chart_axes, (b - t, room)));

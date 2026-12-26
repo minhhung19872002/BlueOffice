@@ -116,6 +116,7 @@ pub mod views;
 pub mod web_formats;
 pub mod word_count;
 
+pub use bo_sheet::numfmt::set_interface_language;
 /// Installed OS fonts (native hosts, see [`Engine::set_system_fonts`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub use bo_text::SystemFontIndex;

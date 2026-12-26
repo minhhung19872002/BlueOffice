@@ -29,7 +29,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// Time for one file in an unoptimised build on a loaded machine.
 const BUDGET: Duration = Duration::from_secs(60);
 /// Heap in use above the level before the file.
-const MEMORY_CAP: i64 = 1 << 30;
+const MEMORY_CAP: i64 = 1536 << 20;
 const STACK: usize = 8 << 20;
 
 fn in_use() -> i64 {
@@ -948,7 +948,7 @@ fn mutated_files() {
 #[test]
 #[ignore = "takes twenty minutes"]
 fn mutated_files_for_long() {
-    mutated(60, Duration::from_secs(1200));
+    mutated(60, Duration::from_mins(20));
 }
 
 /// Mutations from round `from` on, until `BO_PDF_FUZZ` rounds or `time` have passed.

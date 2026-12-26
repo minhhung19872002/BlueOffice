@@ -1300,7 +1300,7 @@ mod tests {
         assert!(all.windows(2).all(|w| w[0] < w[1]));
         assert_eq!(seen("B1:C1048576"), [(0, 2, 2.0), (4, 1, 4.0), (8, 2, 6.0)]);
         assert_eq!(seen("A2:C5"), [(2, 0, 3.0), (4, 1, 4.0)]);
-        assert!(seen("D6:D1048576").is_empty());
+        assert_eq!(seen("D6:D1048576").len(), 0);
     }
 
     #[test]

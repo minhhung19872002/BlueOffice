@@ -1208,7 +1208,12 @@ fn page_content(doc: &Document, page: &Dictionary) -> Vec<u8> {
         }
         if let Ok(st) = resolve(doc, s).as_stream() {
             if let Ok(b) = filters::stream_bytes(doc, st) {
-                out.extend_from_slice(&b);
+                // The first stream, mostly the only one, is not copied.
+                if out.is_empty() {
+                    out = b;
+                } else {
+                    out.extend_from_slice(&b);
+                }
                 out.push(b'\n');
             }
         }

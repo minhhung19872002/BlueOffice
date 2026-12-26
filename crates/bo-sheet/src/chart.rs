@@ -1297,11 +1297,11 @@ fn shown_categories(
 ) -> Vec<String> {
     let axis = &chart.axes.cat;
     let own = axis.num_fmt.as_deref().filter(|f| !f.is_empty());
-    let code = match (kind, own) {
-        (ChartKind::Scatter | ChartKind::Bubble, _) => None,
-        (ChartKind::Radar, Some(own)) => Some(own),
-        (_, Some(_)) => None,
-        (_, None) => axis.source_fmt.as_deref(),
+    let code = match kind {
+        ChartKind::Scatter | ChartKind::Bubble => None,
+        ChartKind::Radar => own.or(axis.source_fmt.as_deref()),
+        _ if own.is_some() => None,
+        _ => axis.source_fmt.as_deref(),
     };
     if let Some(code) = code {
         for c in &mut cats {
@@ -5987,7 +5987,7 @@ mod tests {
         // Measured: 9 pt labels under a 14 pt title on slides too, whatever the height.
         let wb = wb();
         let mut c = new_chart(&wb, 0, CellRange::parse("A1:B4").unwrap(), "waterfall").unwrap();
-        c.format = Default::default();
+        c.format = bo_model::chart_style::ChartFormat::default();
         c.title = Some("T".into());
         for h in [288.0, 378.0] {
             for place in [Place::Slide, Place::Sheet] {

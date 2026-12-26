@@ -1581,12 +1581,19 @@ impl ReaderWindow {
         if self.capture28(input) {
             return true;
         }
-        let Some((f, _)) = self.ids25.dlg.last_mut() else {
+        let known = !self.ids25.store.ids.is_empty();
+        let Some((f, d)) = self.ids25.dlg.last_mut() else {
             return false;
         };
+        let signing = known && matches!(d, Dlg::Sign(..)) && matches!(input, Input::Text(_));
+        let before = signing.then(|| f.text("password").len());
         let out = f.input(input);
+        // Typing the password again takes back what was said about the last one.
+        let typed = before.is_some_and(|n| f.text("password").len() != n);
         if let FormOut::Button(id) = out {
             self.button25(id);
+        } else if typed {
+            self.say25("");
         }
         self.quick_input27();
         out != FormOut::Kept

@@ -2,7 +2,7 @@
 use super::super::tests::{add_file_id, button, enter, reader, texts, title, Folder, PASSWORD};
 use super::super::{Target, Wording};
 use super::{Range, BUILT_IN, REASONS};
-use crate::editor_form8::Val;
+use crate::editor_form8::{Ctl, Val};
 use crate::reader_tests::{pdf, Fixed, Rec};
 use crate::reader_window::{ReaderRequest, ReaderWindow};
 use crate::{Input, Key, Mods};
@@ -167,6 +167,37 @@ fn the_dialog_signs_what_it_shows() {
     assert_eq!(f.text("other"), "Đã kiểm tra");
     assert_eq!((f.pick("look"), f.text("password").as_str()), (1, ""));
     assert_eq!(f.pick("lock"), 0, "locking is asked for each time");
+}
+
+#[test]
+fn typing_the_password_again_takes_the_message_away() {
+    let folder = Folder::new("again32");
+    let mut w = reader(pdf(1), &folder);
+    dialog(&mut w, &folder);
+    let told = |w: &mut ReaderWindow| texts(w).iter().any(|t| t.contains("password is wrong"));
+    w.handle(Input::Text("wrong".into()), &Fixed);
+    assert_eq!(w.form25().expect("dialog").text("password"), "wrong");
+    button(&mut w, "ok");
+    assert!(told(&mut w));
+    w.handle(Input::Text("x".into()), &Fixed);
+    assert_eq!(w.form25().expect("dialog").text("password"), "x");
+    assert!(!told(&mut w));
+}
+
+#[test]
+fn the_preview_stays_while_the_reasons_are_open() {
+    let folder = Folder::new("list32");
+    let mut w = reader(pdf(1), &folder);
+    dialog(&mut w, &folder);
+    for (list, shown) in [("reason", true), ("subset", true), ("look", false)] {
+        let f = w.form25().expect("dialog");
+        let at = |c: &Ctl| matches!(c, Ctl::Combo { id, .. } if *id == list);
+        f.list = f.ctls.iter().position(at);
+        assert!(f.list.is_some(), "{list}");
+        w.ids25.sign32.preview = None;
+        texts(&mut w);
+        assert_eq!(w.ids25.sign32.preview.is_some(), shown, "{list}");
+    }
 }
 
 #[test]

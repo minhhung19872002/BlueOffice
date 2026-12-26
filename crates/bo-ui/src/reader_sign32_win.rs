@@ -1005,8 +1005,18 @@ impl ReaderWindow {
 
     /// The preview, over the front dialog.
     pub(super) fn paint_preview32(&mut self, p: &mut dyn Painter) {
-        // An open list lies over it.
-        if self.ids25.dlg.last().is_some_and(|(f, _)| f.list.is_some()) {
+        // The open list of a box above the preview lies over it; the reasons open below it.
+        let over = |f: &Form| {
+            let open = f.list.and_then(|i| f.ctls.get(i));
+            matches!(
+                open,
+                Some(Ctl::Combo {
+                    id: "id" | "look",
+                    ..
+                })
+            )
+        };
+        if self.ids25.dlg.last().is_some_and(|(f, _)| over(f)) {
             return;
         }
         let Some((look, shown, frame, k)) = self.preview32() else {

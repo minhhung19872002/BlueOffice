@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import styles from './CommentThreads.module.css';
 import {
   CommentTaskLine,
@@ -66,6 +67,8 @@ export interface CommentThreadsProps {
   onResolve: (threadId: string, done: boolean) => void;
   onDelete: (threadId: string) => void;
   onSelect?: (threadId: string) => void;
+  /** The chosen thread: outlined and scrolled into view. */
+  activeId?: string | null;
   onClose: () => void;
   /** Inside a task pane (CORE-UI-006): the host draws the title bar and close button. */
   embedded?: boolean;
@@ -87,6 +90,11 @@ export function CommentThreads(props: CommentThreadsProps) {
     people: labels.people,
   });
   const Root = props.embedded ? 'div' : 'aside';
+  const activeRef = useRef<HTMLElement>(null);
+  const { activeId } = props;
+  useEffect(() => {
+    if (activeId) activeRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeId]);
   return (
     <Root
       className={props.embedded ? styles.embedded : styles.panel}
@@ -119,6 +127,8 @@ export function CommentThreads(props: CommentThreadsProps) {
           key={th.id}
           className={th.done ? `${styles.thread} ${styles.done}` : styles.thread}
           data-testid="comment-thread"
+          ref={th.id === activeId ? activeRef : undefined}
+          aria-current={th.id === activeId || undefined}
           onClick={() => props.onSelect?.(th.id)}
         >
           <div className={styles.anchor}>

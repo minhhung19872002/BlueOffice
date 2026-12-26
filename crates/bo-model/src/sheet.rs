@@ -1116,6 +1116,14 @@ pub struct DataValidation {
     pub formula2: Option<String>,
     /// Other attributes (imeMode, xr:uid, …).
     pub attrs: Vec<RawAttr>,
+    /// The rule is kept in the worksheet extension `x14:dataValidations` ([MS-XLSX] x14
+    /// `CT_DataValidation`): its formulas name another sheet.
+    #[serde(default)]
+    pub ext: bool,
+    /// Items of an inline list the comma of `formula1` cannot separate (`"1,5",2`), as
+    /// comma separated values with quotes ([MS-XLSX] `x12ac:list`).
+    #[serde(default)]
+    pub list_csv: Option<String>,
 }
 
 /// A `conditionalFormatting` block (§18.3.1.18).

@@ -214,7 +214,7 @@ pub fn copy_sheet(wb: &mut Workbook, sheet: usize) -> Option<usize> {
         t.id = id;
         let base = t.name.trim_end_matches(|c: char| c.is_ascii_digit());
         let base = if base.is_empty() { &t.name } else { base };
-        let new = (2_u32..)
+        let new = (2..=u32::MAX)
             .map(|n| format!("{base}{n}"))
             .find(|n| {
                 !crate::table::name_taken(wb, n, None)

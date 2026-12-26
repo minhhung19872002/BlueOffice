@@ -119,7 +119,10 @@ impl SheetEngine {
         self.table_exists(sheet, table)?;
         self.edit(sheet, Recalc::All, |wb, _| {
             if let Some(n) = &u.name {
+                let old = wb.sheets[sheet].tables[table].name.clone();
                 tb::rename_table(wb, sheet, table, n).map_err(bad)?;
+                super::query_cmd::follow_table_name(wb, &old, n.trim());
+                bo_sheet::datamodel::rename::rename_table(wb, &old, n.trim());
             }
             if let Some(h) = u.header_row {
                 tb::set_header_row(wb, sheet, table, h).map_err(bad)?;

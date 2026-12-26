@@ -138,7 +138,7 @@ fn clear(ws: &mut Worksheet, row: u32, col: u32) {
 }
 
 /// A name unique among `names` (case-insensitive): `base`, `base2`, `base3`, …
-fn unique_name(base: &str, names: &[String]) -> String {
+pub(crate) fn unique_name(base: &str, names: &[String]) -> String {
     let mut name = base.to_owned();
     let mut n = 2;
     while names
@@ -292,15 +292,15 @@ pub fn valid_table_name(name: &str) -> bool {
 
 /// Where a formula lives: sheet and cell (`None` for defined names).
 #[derive(Clone, Copy)]
-struct Site {
-    sheet: Option<usize>,
+pub(crate) struct Site {
+    pub(crate) sheet: Option<usize>,
     row: u32,
     col: u32,
 }
 
 /// Rewrite every formula of the workbook (cells, defined names, table column formulas,
 /// conditional formats, data validations) with `f`; texts change only when the expression does.
-fn rewrite_formulas(wb: &mut Workbook, f: &mut dyn FnMut(Expr, Site) -> Expr) {
+pub(crate) fn rewrite_formulas(wb: &mut Workbook, f: &mut dyn FnMut(Expr, Site) -> Expr) {
     let mut apply = |text: &mut String, site: Site| {
         if text.is_empty() {
             return;

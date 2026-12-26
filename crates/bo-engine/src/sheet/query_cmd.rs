@@ -24,8 +24,10 @@ use bo_model::sheet::{
     Cell, CellRange, CellRef, CellValue, OpaquePart, OpaqueRel, Workbook, Worksheet,
 };
 use bo_query::persist;
-use bo_query::{Evaluator, QTable, Query, Resolver, Source, Val};
+use bo_query::{Evaluator, LoadTarget, LoadedColumn, QTable, Query, Resolver, Source, Val};
+use bo_sheet::calc::FormulaAdjuster;
 use bo_sheet::numfmt::Locale;
+use bo_sheet::table_reload::{self, NewRows, SourceColumn};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -533,7 +535,7 @@ fn load_new(
     t: &QTable,
     query: &str,
     locale: &Locale,
-) -> Result<String> {
+) -> Result<LoadTarget> {
     if t.columns.is_empty() {
         return Err(bad("query: the result has no columns"));
     }
@@ -550,94 +552,78 @@ fn load_new(
     let ti = bo_sheet::table::create_table(wb, sheet, range, locale).map_err(bad)?;
     let name = table_name_for(wb, query);
     bo_sheet::table::rename_table(wb, sheet, ti, &name).map_err(bad)?;
-    Ok(name)
+    Ok(LoadTarget {
+        table: name,
+        columns: loaded_columns(table_reload::source_columns(wb, sheet, ti, &t.columns)),
+    })
 }
 
-/// Rewrite the table (`sheet`, `ti`) with `t`: same top-left cell and style, columns kept by
-/// name (their ids and settings), the totals row (if any) moved below the new rows.
-fn reload(wb: &mut Workbook, sheet: usize, ti: usize, t: &QTable, locale: &Locale) -> Result<()> {
-    if t.columns.is_empty() {
-        return Err(bad("query: the result has no columns"));
-    }
-    let old = wb.sheets[sheet].tables[ti].clone();
-    let totals = old.totals_row_count.unwrap_or(0) > 0;
-    let at = old.range.first;
-    let mut range = range_for(at, t)?;
-    if totals {
-        range.last.row += 1;
-    }
-    if wb.sheets[sheet]
-        .tables
-        .iter()
-        .enumerate()
-        .any(|(k, x)| k != ti && overlaps(&x.range, &range))
-    {
-        return Err(bad("query: the result would overlap a table"));
-    }
-    // Totals row cells by column name.
-    let ws = &wb.sheets[sheet];
-    let total_cells: HashMap<String, Cell> = if totals {
-        old.columns
-            .iter()
-            .enumerate()
-            .filter_map(|(k, c)| {
-                ws.cells
-                    .get(&(old.range.last.row, old.range.first.col + k as u32))
-                    .map(|cell| (c.name.to_lowercase(), cell.clone()))
-            })
-            .collect()
-    } else {
-        HashMap::new()
-    };
+/// Rewrite the table (`sheet`, `ti`) of `load` with `t`: same top-left cell and style, columns
+/// kept by name, the user's own columns kept with their rows (`bo_sheet::table_reload`).
+/// Returns the number of typed values that went away with their rows.
+fn reload(
+    wb: &mut Workbook,
+    (sheet, ti): (usize, usize),
+    t: &QTable,
+    load: &mut LoadTarget,
+    locale: &Locale,
+    adj: &dyn FormulaAdjuster,
+) -> Result<usize> {
     let ds = date_style(wb, locale);
-    let ws = &mut wb.sheets[sheet];
-    clear_range(ws, old.range);
-    write_cells(ws, at, t, ds);
-    let mut next_id = old.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-    let columns: Vec<_> = t
-        .columns
-        .iter()
-        .map(|name| {
-            if let Some(c) = old
-                .columns
-                .iter()
-                .find(|c| c.name.eq_ignore_ascii_case(name))
-            {
-                let mut c = c.clone();
-                c.name = name.clone();
-                c
-            } else {
-                let id = next_id;
-                next_id += 1;
-                bo_model::sheet::TableColumn {
-                    id,
-                    name: name.clone(),
-                    ..Default::default()
-                }
-            }
+    let known: Vec<SourceColumn> = (load.columns.iter())
+        .map(|c| SourceColumn {
+            name: c.name.clone(),
+            id: c.id,
+            digest: c.digest.clone(),
         })
         .collect();
-    if totals {
-        for (k, c) in columns.iter().enumerate() {
-            if let Some(cell) = total_cells.get(&c.name.to_lowercase()) {
-                ws.cells
-                    .insert((range.last.row, at.col + k as u32), cell.clone());
+    let new = NewRows {
+        columns: &t.columns,
+        rows: t.rows.len(),
+        cell: &|r, c| cell_of(&t.rows[r][c], ds),
+    };
+    let done = table_reload::reload(wb, sheet, ti, &new, &known, adj)
+        .map_err(|e| bad(format!("query: {e}")))?;
+    load.columns = loaded_columns(done.columns);
+    Ok(done.lost)
+}
+
+fn loaded_columns(v: Vec<SourceColumn>) -> Vec<LoadedColumn> {
+    v.into_iter()
+        .map(|c| LoadedColumn {
+            name: c.name,
+            id: c.id,
+            digest: c.digest,
+        })
+        .collect()
+}
+
+/// Sheet table `old` is now called `new`: the queries loaded into it or reading it follow.
+pub(crate) fn follow_table_name(wb: &mut Workbook, old: &str, new: &str) {
+    let mut defs = read_defs(wb);
+    let low = old.to_lowercase();
+    let mut hit = false;
+    for q in &mut defs {
+        let source = match &mut q.source {
+            Source::Table { table } => Some(table),
+            _ => None,
+        };
+        for name in q
+            .load
+            .as_mut()
+            .map(|l| &mut l.table)
+            .into_iter()
+            .chain(source)
+        {
+            if name.to_lowercase() == low {
+                new.clone_into(name);
+                hit = true;
             }
         }
     }
-    let tab = &mut ws.tables[ti];
-    tab.range = range;
-    tab.columns = columns;
-    if tab.auto_filter.is_some() {
-        let data_last = if totals {
-            range.last.row - 1
-        } else {
-            range.last.row
-        };
-        let af = CellRange::new(range.first, CellRef::new(data_last, range.last.col));
-        tab.auto_filter = Some(format!("<autoFilter ref=\"{af}\"/>"));
+    if hit {
+        write_defs(wb, &defs);
     }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -970,7 +956,7 @@ impl SheetEngine {
         } else {
             edit_sheet
         };
-        let (table, sheet_out, rows) = self.edit(edit_sheet, Recalc::All, |wb, _| {
+        let (table, sheet_out, rows) = self.edit(edit_sheet, Recalc::All, |wb, adj| {
             let t = match (&result, load, table_target) {
                 (_, LoadMode::None, None) => None,
                 (Ok(t), _, _) => Some(t),
@@ -980,8 +966,11 @@ impl SheetEngine {
             };
             let mut out = (None, None, 0usize);
             if let Some(t) = t {
+                let saved = defs.iter_mut().find(|q| q.name == name);
                 if let Some((s, ti)) = table_target {
-                    reload(wb, s, ti, t, &locale)?;
+                    if let Some(l) = saved.and_then(|q| q.load.as_mut()) {
+                        reload(wb, (s, ti), t, l, &locale, adj)?;
+                    }
                     out = (
                         Some(wb.sheets[s].tables[ti].name.clone()),
                         Some(s),
@@ -997,13 +986,11 @@ impl SheetEngine {
                     } else {
                         (sheet, at)
                     };
-                    let tname = load_new(wb, s, at, t, &name, &locale)?;
-                    if let Some(q) = defs.iter_mut().find(|q| q.name == name) {
-                        q.load = Some(bo_query::LoadTarget {
-                            table: tname.clone(),
-                        });
+                    let target = load_new(wb, s, at, t, &name, &locale)?;
+                    out = (Some(target.table.clone()), Some(s), t.rows.len());
+                    if let Some(q) = saved {
+                        q.load = Some(target);
                     }
-                    out = (Some(tname), Some(s), t.rows.len());
                 }
             }
             write_defs(wb, &defs);
@@ -1056,11 +1043,16 @@ impl SheetEngine {
         if !results.is_empty() {
             let locale = self.locale;
             let first = results[0].1 .0;
-            self.edit(first, Recalc::All, |wb, _| {
-                for (name, (s, ti), t) in &results {
-                    reload(wb, *s, *ti, t, &locale)?;
-                    refreshed.push(json!({ "name": name, "rows": t.rows.len() }));
+            let mut defs = defs.clone();
+            self.edit(first, Recalc::All, |wb, adj| {
+                for (name, at, t) in &results {
+                    let load = (defs.iter_mut().find(|q| q.name == *name))
+                        .and_then(|q| q.load.as_mut())
+                        .ok_or_else(|| bad(format!("query: {name}")))?;
+                    let lost = reload(wb, *at, t, load, &locale, adj)?;
+                    refreshed.push(json!({ "name": name, "rows": t.rows.len(), "lost": lost }));
                 }
+                write_defs(wb, &defs);
                 Ok(())
             })?;
             self.invalidate(None);

@@ -55,6 +55,7 @@ pub mod sort;
 pub mod sparkline;
 pub mod style;
 pub mod table;
+pub mod table_reload;
 pub mod table_style;
 pub mod timeline;
 pub mod validation;

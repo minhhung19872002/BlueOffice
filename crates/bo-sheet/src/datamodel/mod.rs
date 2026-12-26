@@ -16,6 +16,7 @@ pub mod check;
 pub mod eval;
 pub mod expr;
 pub mod pivot;
+pub mod rename;
 
 #[cfg(test)]
 mod tests;

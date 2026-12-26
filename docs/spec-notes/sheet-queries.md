@@ -29,7 +29,10 @@ Bước (`op`): `promoteHeaders`, `demoteHeaders`, `changeType`, `filterRows`, `
 `renameColumns`, `reorderColumns`, `splitColumn`, `replaceValues`, `groupBy` (sum/average/min/max/count/countDistinct/
 median), `sort`, `merge` (leftOuter/rightOuter/fullOuter/inner/leftAnti/rightAnti), `append`, `unpivot`, `addColumn`
 (công thức BlueSheet: `[@Cột]` là giá trị của dòng, `[Cột]` cả cột, bảng ảo tên `Query`), `removeDuplicates`,
-`keepTop`, `removeTop`, `removeBlankRows`.
+`keepTop`, `removeTop`, `removeBlankRows`, `keepBottom`, `removeBottom`, `reverseRows`, `transpose`, `fill` (điền ô trống
+từ trên / từ dưới), `pivot` (giá trị của một cột thành các cột), `transformText`, `extractText`, `mergeColumns`,
+`duplicateColumn`, `indexColumn`, `round`, `datePart`, `removeErrors`, `replaceErrors` (`steps_shape.rs`; biểu mẫu trong
+UI mô tả bằng danh sách trường ở `queryMoreSteps.tsx`).
 
 Engine không tự đọc tệp hay mạng: host đọc qua `Platform` (`files`, `dataSources.pickFolder/readFolder/fetchWeb`) rồi
 gửi byte bằng `querySource`. Web: desktop gọi thẳng; bản web chỉ qua proxy máy chủ khi quản trị bật
@@ -64,4 +67,13 @@ Close & Load: bảng (SHEET-TABLE-001) trên trang mới hoặc tại ô chọn;
 và viết lại bảng tại chỗ (giữ ô góc, kiểu bảng, cài đặt cột theo tên, hàng tổng), một bước hoàn tác cho cả "làm mới
 tất cả". Nguồn thiếu byte → `errors[].missing` để UI hỏi lại tệp.
 
-Hạn chế: cột người dùng thêm vào bảng đã tải bị bỏ khi làm mới; không có trình soạn mã M; không chạy truy vấn M.
+**Cột người dùng thêm** (`bo_sheet::table_reload`): `load.columns` ghi tên, `tableColumn/@id` và mã băm của các cột truy
+vấn đã ghi lần trước; mọi cột khác là của người dùng và được giữ. Giá trị gõ tay đi theo dòng của nó: khớp cả dòng theo
+các cột của truy vấn, dòng còn lại khớp theo cột đầu tiên có giá trị không trùng. Cột tính toán điền cho dòng mới; công
+thức và tham chiếu vào bảng đi theo cột. Tiêu đề cột bị đổi tên được giữ. Dòng nguồn không còn thì giá trị gõ cạnh nó bị
+bỏ, số lượng báo ở `refreshed[].lost`. Ô có dữ liệu bên phải / bên dưới bảng được đẩy ra; không đẩy được (bảng khác, bảng
+tổng hợp, ô gộp cắt ngang) thì báo lỗi và không đổi gì. Tệp cũ chưa có `load.columns`: giữ mọi cột không có trong kết quả.
+
+**Đổi tên bảng**: truy vấn tải vào bảng, truy vấn đọc bảng, và mô hình dữ liệu (quan hệ, biểu thức, trường pivot) đi theo.
+
+Hạn chế: ghi chú và siêu liên kết trên ô của bảng không đi theo dòng khi làm mới; không có trình soạn mã M; không chạy truy vấn M.

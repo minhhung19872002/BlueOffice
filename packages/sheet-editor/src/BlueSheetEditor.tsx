@@ -423,6 +423,7 @@ import {
   clearRanges,
   FILL_MENU,
   FIND_MENU,
+  FunctionLink,
   GridLink,
   HomeDialogs,
   MINI_BAR,
@@ -2876,7 +2877,11 @@ function SheetEditorInner({
 
   /** Enters what is being typed; `false`: refused, the cell editor stays or the cell is as it was. */
   const commit = useCallback(
-    async (next?: Selection, acceptFlash = false, entry: EditState | null = edit): Promise<boolean> => {
+    async (
+      next?: Selection,
+      acceptFlash = false,
+      entry: EditState | null = edit,
+    ): Promise<boolean> => {
       if (!host || !entry) {
         if (next) setSelection(next);
         return true;
@@ -3414,6 +3419,7 @@ function SheetEditorInner({
 
   // They change with the selection and the scroll position; the commands are built once.
   const [gridLink] = useState(() => new GridLink());
+  const [functionLink] = useState(() => new FunctionLink());
   useEffect(() => {
     gridLink.attach({
       selectRanges,
@@ -5795,7 +5801,7 @@ function SheetEditorInner({
         fn === 'sum' ? { shortcut: 'Alt+=', ...has } : has,
       );
     add('formula.moreFunctions', async () => setFnDialog(true), has);
-    add('formula.insertFunction', async () => openFunction.current?.(), {
+    add('formula.insertFunction', async () => functionLink.open(), {
       shortcut: 'Shift+F3',
       ...has,
     });
@@ -5849,6 +5855,7 @@ function SheetEditorInner({
   }, [
     i18n,
     gridLink,
+    functionLink,
     onLanguageChange,
     leaving,
     goSheet,
@@ -6779,9 +6786,8 @@ function SheetEditorInner({
   };
 
   // fx and Shift+F3: the call at the caret, the call of the active cell, else the list.
-  const openFunction = useRef<(() => void) | null>(null);
   useEffect(() => {
-    openFunction.current = () => {
+    functionLink.openWith(() => {
       if (edit) {
         const el = lastInput.current === 'bar' ? barRef.current : inputRef.current;
         const caretAt = el?.selectionStart ?? edit.text.length;
@@ -6803,7 +6809,7 @@ function SheetEditorInner({
           else setFnDialog(true);
         })
         .catch(fail);
-    };
+    });
   });
 
   // F4 in a formula: the reference at the caret cycles A1 → $A$1 → A$1 → $A1 (CORE-UI-004).
@@ -7806,9 +7812,8 @@ function SheetEditorInner({
   const frozenPanes = (shownSheet?.frozenRows ?? 0) + (shownSheet?.frozenCols ?? 0) > 0;
   const active = selection.active;
   /** The function in the formula being typed, or in a new one, with its arguments in the dialog. */
-  const putFunction = useRef<((name: string) => Promise<void>) | null>(null);
   useEffect(() => {
-    putFunction.current = async (name) => {
+    functionLink.putWith(async (name) => {
       if (edit?.text.startsWith('=')) {
         const el = lastInput.current === 'bar' ? barRef.current : inputRef.current;
         const a = el?.selectionStart ?? edit.text.length;
@@ -7828,12 +7833,15 @@ function SheetEditorInner({
       const found = plan?.mode === 'edit' && plan.row === active.row && plan.col === active.col;
       const text = found && callFor(plan.text, 0)?.name === name ? plan.text : `=${name}()`;
       openArguments(text, 1, { pos: active, text, inPlace: true, sheet }, edit);
-    };
+    });
   });
-  const insertFunction = useCallback((name: string) => {
-    rememberFunction(name);
-    void putFunction.current?.(name);
-  }, []);
+  const insertFunction = useCallback(
+    (name: string) => {
+      rememberFunction(name);
+      void functionLink.put(name);
+    },
+    [functionLink],
+  );
   /** Formulas › Use in Formula: a name at the caret of the formula, or in a new one. */
   const insertName = useCallback(
     (name: string) => {

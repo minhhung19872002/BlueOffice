@@ -927,15 +927,12 @@ impl Pattern {
         let mut out = String::new();
         let mut i = 0;
         while i < chars.len() {
-            match longest(core, &chars[i..], self.match_case).filter(|n| *n > 0) {
-                Some(n) => {
-                    out.push_str(with);
-                    i += n;
-                }
-                None => {
-                    out.push(chars[i]);
-                    i += 1;
-                }
+            if let Some(n) = longest(core, &chars[i..], self.match_case).filter(|n| *n > 0) {
+                out.push_str(with);
+                i += n;
+            } else {
+                out.push(chars[i]);
+                i += 1;
             }
         }
         out

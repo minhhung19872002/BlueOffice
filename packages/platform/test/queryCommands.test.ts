@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DRAWING_QUERY_COMMANDS } from '../src/drawingQueries';
 import { DOC_QUERY_COMMANDS } from '../src/queryCommands';
 
 const packages = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -16,7 +17,7 @@ function sources(dir: string): string[] {
 
 describe('DOC_QUERY_COMMANDS', () => {
   it('knows every query the BlueDoc editor and its text layer send', () => {
-    const known = new Set(DOC_QUERY_COMMANDS);
+    const known = new Set([...DOC_QUERY_COMMANDS, ...DRAWING_QUERY_COMMANDS]);
     const sent = new Set<string>();
     // `controller.query({ cmd: '…' })` and `queryCommand({ … })` in the editor, and the engine queries of the
     // accessibility text layer in canvas-host.
@@ -39,10 +40,12 @@ describe('DOC_QUERY_COMMANDS', () => {
     ]) {
       const text = readFileSync(join(packages, ...rel), 'utf8');
       expect(text, rel.join('/')).toContain('...DOC_QUERY_COMMANDS');
+      expect(text, rel.join('/')).toContain('...DRAWING_QUERY_COMMANDS');
     }
   });
 
   it('has no duplicates', () => {
-    expect(new Set(DOC_QUERY_COMMANDS).size).toBe(DOC_QUERY_COMMANDS.length);
+    const all = [...DOC_QUERY_COMMANDS, ...DRAWING_QUERY_COMMANDS];
+    expect(new Set(all).size).toBe(all.length);
   });
 });

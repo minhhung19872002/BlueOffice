@@ -1,16 +1,25 @@
-//! Dragging a page in the Pages panel to another place (round 31, BlueEditor only; a child of
-//! `reader_window`). The page tools of the panel and Organize › Move Pages do the same without
-//! a drag.
+//! Choosing pages in the Pages panel and dragging them to another place (round 31, BlueEditor
+//! only; a child of `reader_window`). Ctrl+click adds or takes away a page, Shift+click takes
+//! all up to it. The page tools of the panel and Organize › Move Pages do the same as a drag.
 use super::{Panel, PanelRow, ReaderWindow};
 use crate::{Input, Key, Painter};
+use std::collections::BTreeSet;
 
-/// A page being dragged in the panel.
+/// The chosen pages of the panel, and a drag of them.
 #[derive(Debug, Default)]
 pub(crate) struct Thumbs31 {
     /// Page under the press and where that was.
     press: Option<(usize, f32, f32)>,
     /// The page goes before this one, once the pointer moved far enough.
     to: Option<usize>,
+    /// A plain click on one of several chosen pages keeps only that one.
+    collapse: bool,
+    /// Several chosen pages, of the document with this key and number of pages. One page alone
+    /// is the current page and not kept here.
+    chosen: BTreeSet<usize>,
+    of: Option<(usize, usize)>,
+    /// Where Shift+click starts from.
+    anchor: Option<usize>,
 }
 
 /// What [`ReaderWindow::thumb_drag31`] made of an input.
@@ -19,21 +28,81 @@ pub(crate) enum Drag31 {
     No,
     /// Used.
     Used,
-    /// Dropped: move the page before the other one.
-    Move(usize, usize),
+    /// Dropped: move the pages before the last number; the first is the page dragged.
+    Move(usize, Vec<usize>, usize),
 }
 
 impl ReaderWindow {
-    /// Follow a drag of a page in the Pages panel.
-    pub(crate) fn thumb_drag31(&mut self, input: &Input) -> Drag31 {
+    fn pages_of31(&self) -> Option<(usize, usize)> {
+        let t = self.tabs.get(self.active)?;
+        Some((t.key_base, t.view.page_count()))
+    }
+
+    /// The pages chosen in the open Pages panel when they are several, else none.
+    pub(crate) fn thumbs_chosen31(&self) -> Vec<usize> {
+        let s = &self.thumbs31;
+        let on = self.panel_open() == Some(Panel::Pages) && s.of == self.pages_of31();
+        if !on || s.of.is_none() || s.chosen.len() < 2 {
+            return Vec::new();
+        }
+        s.chosen.iter().copied().collect()
+    }
+
+    /// Choose `pages` in the Pages panel.
+    pub(crate) fn choose_thumbs31(&mut self, pages: impl IntoIterator<Item = usize>) {
+        self.thumbs31.of = self.pages_of31();
+        self.thumbs31.chosen = pages.into_iter().collect();
+    }
+
+    /// Whether the panel shows page `i` as chosen.
+    pub(super) fn marked31(&self, i: usize, current: usize) -> bool {
+        let several = self.thumbs_chosen31();
+        if several.is_empty() {
+            i == current
+        } else {
+            several.contains(&i)
+        }
+    }
+
+    /// Choose by a click on page `i`. A page let go of cannot be dragged: false.
+    fn click31(&mut self, i: usize, shift: bool, ctrl: bool) -> bool {
+        let now = self.view().map_or(0, super::ReaderView::current_page);
+        let mut set: BTreeSet<usize> = self.thumbs_chosen31().into_iter().collect();
+        self.thumbs31.collapse = false;
+        if set.is_empty() {
+            set.insert(now);
+            self.thumbs31.anchor = Some(now);
+        }
+        if shift {
+            let a = self.thumbs31.anchor.unwrap_or(now);
+            set = (a.min(i)..=a.max(i)).collect();
+        } else if ctrl {
+            self.thumbs31.anchor = Some(i);
+            // The last page stays chosen.
+            if set.len() > 1 && set.remove(&i) {
+                self.choose_thumbs31(set);
+                return false;
+            }
+            set.insert(i);
+        } else if set.len() > 1 && set.contains(&i) {
+            self.thumbs31.collapse = true;
+        } else {
+            self.thumbs31.anchor = Some(i);
+            set = BTreeSet::from([i]);
+        }
+        self.choose_thumbs31(set);
+        true
+    }
+
+    /// Follow a choice or drag of pages in the Pages panel; `ctrl`: the key is held.
+    pub(crate) fn thumb_drag31(&mut self, input: &Input, ctrl: bool) -> Drag31 {
         match *input {
-            Input::Press { x, y, .. } => {
+            Input::Press { x, y, shift, .. } => {
                 let on = self.panel_open() == Some(Panel::Pages) && self.idle_panel31();
                 let page = if on { self.thumb_at26(x, y) } else { None };
-                self.thumbs31 = Thumbs31 {
-                    press: page.map(|p| (p, x, y)),
-                    to: None,
-                };
+                let page = page.filter(|&p| self.click31(p, shift, ctrl));
+                self.thumbs31.press = page.map(|p| (p, x, y));
+                self.thumbs31.to = None;
                 Drag31::No
             }
             Input::Drag { x, y } => {
@@ -63,15 +132,31 @@ impl ReaderWindow {
                 Drag31::Used
             }
             Input::Release { .. } => {
-                let was = std::mem::take(&mut self.thumbs31);
-                match (was.press, was.to) {
-                    (Some((from, ..)), Some(to)) if to == from || to == from + 1 => Drag31::Used,
-                    (Some((from, ..)), Some(to)) => Drag31::Move(from, to),
-                    _ => Drag31::No,
+                let (press, to) = (self.thumbs31.press.take(), self.thumbs31.to.take());
+                let collapse = std::mem::take(&mut self.thumbs31.collapse);
+                let Some((from, ..)) = press else {
+                    return Drag31::No;
+                };
+                let Some(to) = to else {
+                    if collapse {
+                        self.thumbs31.anchor = Some(from);
+                        self.choose_thumbs31([from]);
+                    }
+                    return Drag31::No;
+                };
+                let mut pages = self.thumbs_chosen31();
+                if !pages.contains(&from) {
+                    pages = vec![from];
                 }
+                let (first, last) = (pages[0], pages[pages.len() - 1]);
+                // Beside or inside a run of pages: the same place.
+                if last - first + 1 == pages.len() && (first..=last + 1).contains(&to) {
+                    return Drag31::Used;
+                }
+                Drag31::Move(from, pages, to)
             }
             Input::Key(Key::Escape, _) if self.thumbs31.to.is_some() => {
-                self.thumbs31 = Thumbs31::default();
+                (self.thumbs31.press, self.thumbs31.to) = (None, None);
                 Drag31::Used
             }
             _ => Drag31::No,

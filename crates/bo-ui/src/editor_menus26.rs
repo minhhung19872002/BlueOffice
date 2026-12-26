@@ -40,6 +40,10 @@ impl EditorWindow {
         self.m26.page = self.r.thumb_page26();
         if let Some(p) = self.m26.page {
             self.org.select_range(p, p);
+            let several = self.r.thumbs_chosen31();
+            if several.contains(&p) {
+                self.org.selected = several.into_iter().collect();
+            }
         }
         c
     }

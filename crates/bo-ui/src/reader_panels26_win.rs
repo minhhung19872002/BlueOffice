@@ -97,6 +97,9 @@ impl ReaderWindow {
     pub(crate) fn thumb_menu26(&mut self, x: f32, y: f32, m: &dyn TextMeasure) {
         let page = self.thumb_at26(x, y);
         if let Some(p) = page {
+            if !self.thumbs_chosen31().contains(&p) {
+                self.choose_thumbs31([]);
+            }
             if let Some(v) = self.view_mut() {
                 if v.current_page() != p {
                     v.go_to(p, None);

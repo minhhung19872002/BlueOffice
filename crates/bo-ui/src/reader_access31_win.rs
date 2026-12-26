@@ -237,7 +237,12 @@ impl ReaderWindow {
                         self.t("pdfReader.page"),
                         super::page_label_short(t.view.doc(), *i)
                     );
-                    Some(row(format!("thumb:{i}"), name, b, *i == current))
+                    Some(row(
+                        format!("thumb:{i}"),
+                        name,
+                        b,
+                        self.marked31(*i, current),
+                    ))
                 }
                 _ => None,
             }

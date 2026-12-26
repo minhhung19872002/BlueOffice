@@ -1261,10 +1261,20 @@ impl EditorWindow {
     /// The page of the thumbnail menu, the selected pages of the grid, or the current page.
     pub(crate) fn target_pages(&self) -> Vec<usize> {
         if let Some(p) = self.m26.page.filter(|&p| p < self.page_total()) {
-            return vec![p];
+            let several = self.r.thumbs_chosen31();
+            return if several.contains(&p) {
+                several
+            } else {
+                vec![p]
+            };
         }
         if self.organize_on() && !self.org.selected.is_empty() {
             return self.selected_pages();
+        }
+        // Several pages chosen in the Pages panel (round 31).
+        let several = self.r.thumbs_chosen31();
+        if !several.is_empty() {
+            return several;
         }
         self.r
             .view()

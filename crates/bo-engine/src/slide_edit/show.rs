@@ -247,6 +247,9 @@ pub struct LayerOut {
     /// The layer cut into its body and pieces, for effects on parts of its shape.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts: Option<LayerParts>,
+    /// Ink drawn while recording: the show draws its strokes again point by point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ink: Option<super::record_ink::LayerInk>,
 }
 
 /// A video or audio clip on a slide (§20.1.3.6 videoFile, §20.1.3.1 audioFile).
@@ -487,13 +490,21 @@ fn trigger_name(t: AnimTrigger) -> &'static str {
     }
 }
 
+/// Id of a top-level object; an ink content part has one too, outside the modelled shapes.
+fn node_id(n: &ShapeNode) -> Option<u32> {
+    n.nv().map(|nv| nv.id).or_else(|| {
+        let cp = bo_pptx::ink::node_content_part(n)?;
+        bo_pptx::ink::content_part_nv(cp).map(|(id, _)| id)
+    })
+}
+
 /// Index of the top-level shape holding shape `id` (itself or a group around it).
 pub(super) fn top_index(pres: &Presentation, slide: usize, id: u32) -> Option<usize> {
     let s = pres.slides.get(slide)?;
     s.data.shapes.iter().position(|n| {
         let mut hit = false;
         bo_pptx::visit(std::slice::from_ref(n), &mut |c| {
-            hit |= c.nv().is_some_and(|nv| nv.id == id);
+            hit |= node_id(c) == Some(id);
         });
         hit
     })
@@ -712,7 +723,7 @@ pub fn layer_ids(pres: &Presentation, slide: usize, r: bo_pptx::ShapeRange) -> V
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| (r.start..r.end).contains(i))
-                .filter_map(|(_, n)| n.nv().map(|nv| nv.id))
+                .filter_map(|(_, n)| node_id(n))
                 .collect()
         })
         .unwrap_or_default()

@@ -56,6 +56,8 @@ mod picture_style;
 pub mod present;
 pub mod prompts;
 pub mod record;
+pub mod record_ink;
+mod record_timing;
 pub mod replace_fonts;
 mod reset;
 pub mod reuse;
@@ -5732,11 +5734,16 @@ impl Engine {
                 page,
                 text: None,
                 parts: None,
+                ink: None,
             });
         }
         let mut animations = show::animations_out(pres, slide);
         for a in &mut animations {
             a.layer = show::layer_of(pres, slide, &ranges, a.shape_id);
+        }
+        // Recorded ink is drawn again point by point (SLIDE-REC-001).
+        if !self.slides.hide_ink {
+            record_ink::replay(pres, slide, &mut layers, &mut animations);
         }
         // Layers of effects run word by word / letter by letter: their letters (§19.5 iterate).
         for (li, l) in layers.iter_mut().enumerate() {

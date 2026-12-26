@@ -9630,7 +9630,8 @@
       "foreignHint": "The file holds queries made by other software ([MS-QDEFF]). BlueOffice keeps them when saving but cannot run them.",
       "refresh": "Refresh",
       "edit": "Edit",
-      "delete": "Delete"
+      "delete": "Delete",
+      "lostValues": "{{name}}: {{count}} values you typed next to rows that are no longer in the source were removed. Undo brings them back."
     },
     "kinds": {
       "csv": "CSV/Text",
@@ -9639,7 +9640,8 @@
       "workbook": "Workbook",
       "folder": "Folder",
       "web": "Web",
-      "query": "Query"
+      "query": "Query",
+      "table": "Table"
     },
     "reload": {
       "title": "Pick the data sources again",
@@ -9692,7 +9694,22 @@
       "removeTop": "Remove top rows",
       "unpivot": "Unpivot columns",
       "merge": "Merge queries",
-      "append": "Append queries"
+      "append": "Append queries",
+      "keepBottom": "Keep bottom rows",
+      "removeBottom": "Remove bottom rows",
+      "reverseRows": "Reverse rows",
+      "transpose": "Transpose",
+      "fill": "Fill blanks",
+      "pivot": "Pivot column",
+      "transformText": "Change text",
+      "extractText": "Extract part of text",
+      "mergeColumns": "Combine columns",
+      "duplicateColumn": "Duplicate column",
+      "indexColumn": "Add row number column",
+      "round": "Round numbers",
+      "datePart": "Extract part of date",
+      "removeErrors": "Remove rows with errors",
+      "replaceErrors": "Replace errors"
     },
     "stepText": {
       "promoteHeaders": "First row as headers",
@@ -9715,7 +9732,22 @@
       "addColumn": "Column {{name}} = {{formula}}",
       "keepTop": "Kept first {{count}} rows",
       "removeTop": "Removed first {{count}} rows",
-      "removeBlankRows": "Removed blank rows"
+      "removeBlankRows": "Removed blank rows",
+      "keepBottom": "Kept last {{count}} rows",
+      "removeBottom": "Removed last {{count}} rows",
+      "reverseRows": "Reversed rows",
+      "transpose": "Transposed",
+      "fill": "Filled blanks {{up}}: {{columns}}",
+      "pivot": "Pivoted {{column}}: {{aggregate}} of {{value}}",
+      "transformText": "{{how}}: {{columns}}",
+      "extractText": "{{column}}: {{how}}",
+      "mergeColumns": "Combined {{columns}} into {{name}}",
+      "duplicateColumn": "Copied {{column}} to {{name}}",
+      "indexColumn": "Row numbers in {{name}}",
+      "round": "Rounded to {{digits}} decimals: {{columns}}",
+      "datePart": "{{column}}: {{part}}",
+      "removeErrors": "Removed rows with errors: {{columns}}",
+      "replaceErrors": "Replaced errors with “{{value}}” ({{columns}})"
     },
     "sourceText": {
       "csv": "Source: CSV {{key}}",
@@ -9818,7 +9850,12 @@
       "removeDuplicates": "Remove duplicates",
       "groupBy": "Group by…",
       "unpivot": "Unpivot this column",
-      "unpivotOthers": "Unpivot other columns"
+      "unpivotOthers": "Unpivot other columns",
+      "fillDown": "Fill blanks from above",
+      "fillUp": "Fill blanks from below",
+      "transformText": "Change text…",
+      "extractText": "Extract part of text…",
+      "pivot": "Pivot this column…"
     },
     "form": {
       "countName": "Count",
@@ -9862,6 +9899,57 @@
       "query": "There is no query {{detail}}.",
       "cycle": "Query {{detail}} refers to itself.",
       "atStep": "Step {{step}}: {{error}}"
+    },
+    "more": {
+      "up": {
+        "label": "Fill from the cell below",
+        "yes": "from below",
+        "no": "from above"
+      },
+      "pivotNames": "Names of the new columns",
+      "pivotValues": "Values",
+      "aggregate": "Combine values with",
+      "textChange": "Change",
+      "textChanges": {
+        "trim": "Remove spaces at both ends",
+        "clean": "Remove control characters",
+        "upper": "Upper case",
+        "lower": "Lower case",
+        "proper": "Capitalize each word"
+      },
+      "textPart": "Part",
+      "textParts": {
+        "first": "First characters",
+        "last": "Last characters",
+        "range": "Characters from a position",
+        "before": "Text before the delimiter",
+        "after": "Text after the delimiter",
+        "afterLast": "Text after the last delimiter",
+        "length": "Number of characters"
+      },
+      "start": "First character",
+      "count": "Count",
+      "delimiter": "Delimiter",
+      "optionalName": "New column (empty: change this column)",
+      "separator": "Separator",
+      "name": "New name",
+      "firstNumber": "First number",
+      "step": "Step",
+      "digits": "Decimal places",
+      "datePart": "Part",
+      "dateParts": {
+        "year": "Year",
+        "quarter": "Quarter",
+        "month": "Month",
+        "day": "Day of the month",
+        "weekday": "Day of the week (Monday = 1)",
+        "date": "Date without time",
+        "monthStart": "First day of the month",
+        "time": "Time of day"
+      },
+      "value": "Value (empty: blank)",
+      "noneIsAll": "Columns (none picked: all)",
+      "wholeNumber": "Enter a whole number in range."
     }
   },
   "showRecord": {

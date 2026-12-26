@@ -31,6 +31,21 @@ const TAB_ORDERS: [(&str, &str, &str); 3] = [
 impl EditorWindow {
     /// Handle an input event; true when the window needs a new frame.
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        // Ctrl+Tab is a click on the next tab: whatever a click ends, it ends.
+        if let Some(k) = self.r.tab_key32(&input).filter(|_| !self.busy32()) {
+            match self.r.tab_clicks32(k) {
+                Some(clicks) => {
+                    for c in clicks {
+                        self.handle(c, m);
+                    }
+                }
+                None => {
+                    self.r.show_tab32(k, m);
+                    self.sync();
+                }
+            }
+            return true;
+        }
         let asking = self.tw.is_some() || self.dialog.is_some() || self.dialog2.is_some();
         let before = self
             .comment
@@ -44,6 +59,20 @@ impl EditorWindow {
             self.drop_comment14();
         }
         redraw
+    }
+
+    /// A dialog is open, or the File page: no other document may come to the front.
+    pub(crate) fn busy32(&self) -> bool {
+        self.dialog_open() || self.bs.open || self.r.busy32()
+    }
+
+    /// Show the tab of the file at `path`; false when it is not open.
+    pub(crate) fn show_open32(&mut self, path: &std::path::Path) -> bool {
+        let shown = self.r.show_open32(path);
+        if shown {
+            self.sync();
+        }
+        shown
     }
 
     fn drop_comment14(&mut self) {

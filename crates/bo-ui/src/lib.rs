@@ -175,6 +175,7 @@ mod nav_pane;
 mod pdf_facts29;
 pub mod pdf_ids25;
 mod pdf_index28;
+pub mod pdf_looks32;
 mod pdf_window;
 mod popup;
 mod reader_icons;

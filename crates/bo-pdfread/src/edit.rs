@@ -119,7 +119,14 @@ pub(crate) struct EditState {
     pub gone: HashSet<ObjectId>,
     /// Page contents swapped out by `hide_text`.
     pub hidden_text: Option<crate::convert::HiddenText>,
+    /// Whether a signature locks the document (`seal32`; `None`: not looked at yet).
+    seal: Option<bool>,
+    /// An edit of a locked document was taken back.
+    refused: bool,
 }
+
+#[path = "seal32.rs"]
+mod seal32;
 
 const UNDO_LIMIT: usize = 100;
 
@@ -214,6 +221,7 @@ impl PdfDocument {
 
     /// Start an undo step named `label` (nested calls join the open step).
     pub(crate) fn begin(&mut self, label: &str) {
+        self.note_seal();
         if self.edit.open.is_none() {
             self.edit.open = Some(Step {
                 label: label.to_owned(),
@@ -259,6 +267,10 @@ impl PdfDocument {
             return;
         };
         if step.before.is_empty() && step.id.is_none() {
+            return;
+        }
+        if self.edit.seal == Some(true) {
+            self.refuse(step);
             return;
         }
         if step.structural {

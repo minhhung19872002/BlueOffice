@@ -68,6 +68,13 @@ impl ReaderWindow {
         if let Some(r) = visible_part(&t.view, current) {
             d.set_view(current, r);
         }
+        if self.profile.is_some() {
+            d.for_editor();
+        }
+        if t.view.doc().has_page_labels() {
+            let doc = t.view.doc();
+            d.set_page_labels((0..n).map(|i| super::page_label_short(doc, i)).collect());
+        }
         d.set_page_sizes((0..n).map(|i| t.view.page_size(i)).collect());
         d.set_has_comments(!t.view.doc().comment_threads().is_empty());
         // A bookmark's Print Page(s) / Print Section(s) (round 17).

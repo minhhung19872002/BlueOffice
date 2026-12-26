@@ -179,6 +179,11 @@ impl Device {
         *self.text.borrow_mut() = mode;
     }
 
+    /// How pages antialias text now.
+    pub fn text_rendering(&self) -> TextRendering {
+        *self.text.borrow()
+    }
+
     /// Use the pixel geometry of the monitor containing `hwnd` for document text.
     /// Returns true if the geometry changed and cached page images need repainting.
     pub fn update_window_monitor(&self, hwnd: isize) -> Result<bool, String> {

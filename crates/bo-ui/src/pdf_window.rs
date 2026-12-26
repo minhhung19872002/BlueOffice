@@ -141,6 +141,14 @@ pub trait PdfWindow {
     fn autoscroll_step(&mut self, _dy: f32, _ms: f32) -> bool {
         false
     }
+    /// A dialog is open: a file from outside has to wait.
+    fn busy(&self) -> bool {
+        false
+    }
+    /// Show the tab of the file at `path`; false when it is not open.
+    fn show_open(&mut self, _path: &Path) -> bool {
+        false
+    }
     /// A selection drag is past the view's edge (the host runs a step timer); none by default.
     fn edge_scroll(&self) -> bool {
         false
@@ -152,6 +160,12 @@ pub trait PdfWindow {
 }
 
 impl PdfWindow for ReaderWindow {
+    fn busy(&self) -> bool {
+        self.busy32()
+    }
+    fn show_open(&mut self, path: &Path) -> bool {
+        self.show_open32(path)
+    }
     fn colour_picked(&mut self, colour: Option<[u8; 3]>) {
         self.skins29_picked(colour);
     }
@@ -298,6 +312,12 @@ impl PdfWindow for ReaderWindow {
 }
 
 impl PdfWindow for EditorWindow {
+    fn busy(&self) -> bool {
+        self.busy32()
+    }
+    fn show_open(&mut self, path: &Path) -> bool {
+        self.show_open32(path)
+    }
     fn text_smooth(&self) -> bool {
         self.r.text_smooth()
     }

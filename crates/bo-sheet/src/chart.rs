@@ -1593,26 +1593,20 @@ pub fn draw_chart_masked(
         let c = if c == TEXT { ink.unwrap_or(c) } else { c };
         label(t, r, a, size, c, out);
     };
-    let mut legend = (0, 0);
+    // The commands of the title and of the legend.
+    let mut spans = [(0, 0); 2];
     draw_body(
-        wb,
-        sheet,
-        chart,
-        w,
-        h,
-        locale,
-        &pal,
-        &look,
-        mask,
-        &mut legend,
-        &mut text,
-        out,
+        wb, sheet, chart, w, h, locale, &pal, &look, mask, &mut spans, &mut text, out,
     );
-    // overlay: a legend over the plot is painted after it.
-    if chart.legend_overlay && legend.1 > legend.0 && legend.1 <= out.len() {
-        let cmds: Vec<Command> = out.drain(legend.0..legend.1).collect();
-        out.extend(cmds);
+    // overlay: a title or a legend over the plot is painted after it.
+    let mut last = Vec::new();
+    let over = [chart.title_overlay, chart.legend_overlay];
+    for ((from, to), _) in spans.into_iter().zip(over).rev().filter(|s| s.1) {
+        if from < to && to <= out.len() {
+            last.splice(..0, out.drain(from..to));
+        }
     }
+    out.append(&mut last);
     if let Some(cmds) = out.get_mut(start..) {
         look.recolor(cmds);
     }
@@ -1629,7 +1623,7 @@ fn draw_body(
     color: &ColorFn<'_>,
     look: &Look,
     mask: Option<&PointMask<'_>>,
-    legend_span: &mut (usize, usize),
+    spans: &mut [(usize, usize); 2],
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
@@ -1676,6 +1670,7 @@ fn draw_body(
     let auto = shown_title(chart);
     let title = auto.as_deref();
     let titled = title.is_some() && !chart.title_overlay;
+    spans[0].0 = out.len();
     if look.classic {
         // The reference's margins (cal: 12 office-22 variants exported to PDF): the plot 11 pt
         // from the top, or at least half a label line; a title 8 pt from the top, its line
@@ -1725,6 +1720,7 @@ fn draw_body(
             top += th + 2.0;
         }
     }
+    spans[0].1 = out.len();
     // Series with colours (index across all plots).
     let mut idx = 0usize;
     let mut plots: Vec<(&ChartPlot, Vec<Ser>)> = Vec::new();
@@ -1900,22 +1896,26 @@ fn draw_body(
     let mut right = w - margin;
     let mut bottom = h - margin;
     let mut left0 = margin;
-    // An overlaid legend (§21.2.2.132) takes no room from the plot.
-    let overlay = chart.legend_overlay;
-    legend_span.0 = out.len();
+    // An overlaid legend (§21.2.2.132) takes no room from the plot. One that lists the points of
+    // bars or lines is never overlaid, whatever the file says (measured in the spreadsheet app).
+    let by_point = |p: &ChartPlot| !pie_like(&p.kind) && chart.varies(p);
+    let overlay = chart.legend_overlay && !chart.plots.iter().any(by_point);
+    spans[1].0 = out.len();
     if look.classic {
         // The reference: labels from 6.5 pt, the plot 11 pt from the right edge, category
         // labels from the bottom edge (`draw_xy_plain`).
-        [left0, top, right, bottom] = classic_legend(
+        let whole = [6.5, top, w - 11.0, h];
+        let rest = classic_legend(
             &entries,
             look,
-            chart.legend.as_deref().filter(|_| !overlay),
+            chart.legend.as_deref(),
             (w, h),
             font,
-            [6.5, top, w - 11.0, h],
+            whole,
             label,
             out,
         );
+        [left0, top, right, bottom] = if overlay { whole } else { rest };
     } else if let Some(pos) = chart.legend.as_deref() {
         [left0, top, right, bottom] = legend::draw(
             &entries,
@@ -1928,7 +1928,7 @@ fn draw_body(
             out,
         );
     }
-    legend_span.1 = out.len();
+    spans[1].1 = out.len();
     // 3-D groups (§21.2.2.15 bar3DChart, …) are drawn as solids.
     let solid = plots.first().filter(|(p, _)| {
         p.three_d

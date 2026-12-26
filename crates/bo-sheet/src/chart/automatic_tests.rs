@@ -318,3 +318,61 @@ fn a_bold_title_is_not_its_words_elsewhere() {
     assert!(!bold("s1", 10.0) && !bold("Other", 18.0));
     assert!(!is_bold_title(&c, "s1", Align::Left, 18.0));
 }
+
+/// Read from the spreadsheet app with `c:overlay` on, off and left out: a legend of series lies over
+/// the plot, one of the points of bars does not; both, and a title over the plot, can be seen.
+#[test]
+fn only_a_legend_of_series_lies_over_the_plot() {
+    // The right end of the gridlines, the texts, and how many of them come after the plot.
+    let sheet = |c: &Chart| {
+        let (mut out, mut texts) = (Vec::new(), Vec::new());
+        draw_chart(
+            &Workbook::default(),
+            0,
+            c,
+            420.0,
+            207.0,
+            &Locale::EN_US,
+            &mut |t, _, _, _, _, out: &mut Vec<Command>| {
+                texts.push(t.to_owned());
+                out.push(Command::PopClip);
+            },
+            &mut out,
+        );
+        let across = |x: &Command| match x {
+            Command::Line { x1, y1, x2, y2, .. }
+                if y1 == y2 && (150.0..415.0).contains(&(x2 - x1)) =>
+            {
+                Some(*x2)
+            }
+            _ => None,
+        };
+        let right = out.iter().filter_map(across).fold(0.0, f32::max);
+        let plot = out.iter().rposition(|x| across(x).is_some()).unwrap();
+        let after = out[plot..]
+            .iter()
+            .filter(|x| **x == Command::PopClip)
+            .count();
+        (right, texts, after)
+    };
+    for classic in [true, false] {
+        let mut c = chart("column", 2);
+        c.format.classic = classic;
+        c.legend = Some("r".into());
+        c.title = Some("Title".into());
+        let beside = sheet(&c);
+        (c.legend_overlay, c.title_overlay) = (true, true);
+        let over = sheet(&c);
+        assert!(over.0 > beside.0 + 20.0, "{over:?} {beside:?}");
+        assert!(over.2 >= beside.2 + 3, "{over:?} {beside:?}");
+        for t in ["Title", "s1", "s2"] {
+            assert!(over.1.iter().any(|x| x == t), "{t}");
+        }
+        c.plots[0].series.truncate(1);
+        c.plots[0].vary_colors = true;
+        let points = sheet(&c);
+        assert!(points.1.iter().filter(|x| *x == "2").count() >= 2);
+        c.legend_overlay = false;
+        assert!((points.0 - sheet(&c).0).abs() < 0.01);
+    }
+}

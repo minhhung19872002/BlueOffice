@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { hotAreas } from './actions';
 import actionStyles from './actions.module.css';
 import { showMediaCarry } from './mediaControl';
+import { playInk } from './recordedInk';
 import { ShowMediaClip } from './showMedia';
 import {
   effectsAt,
@@ -35,6 +36,8 @@ export class ShowCache {
   private readonly map = new Map<number, Promise<SlideShowInfo | null>>();
   private readonly done = new Map<number, SlideShowInfo>();
 
+  private recording = false;
+
   /** `tag` only distinguishes caches built for different runs (React memo key). */
   constructor(
     private readonly engine: EngineHost,
@@ -45,7 +48,7 @@ export class ShowCache {
     let p = this.map.get(slide);
     if (!p) {
       p = this.engine
-        .slideCommand({ cmd: 'show', slide })
+        .slideCommand({ cmd: this.recording ? 'recordingShow' : 'show', slide })
         .then((r) => {
           const s = r.show ?? null;
           if (s) this.done.set(slide, s);
@@ -62,7 +65,9 @@ export class ShowCache {
     return this.done.get(slide);
   }
 
-  clear(): void {
+  /** Start over; `recording`: slides as they play while recorded, without their earlier recording. */
+  clear(recording = false): void {
+    this.recording = recording;
     this.map.clear();
     this.done.clear();
   }
@@ -88,6 +93,9 @@ function animate(
   a.finished?.catch(() => {});
   return a;
 }
+
+/** Something playing that stops when the step ends. */
+type Running = { cancel: () => void };
 
 /** Room around a word / letter drawn on a canvas of its own (points). */
 const PIECE_MARGIN = 3;
@@ -244,8 +252,11 @@ export interface ShowStageProps {
   width: number;
   /** Play media clips (slide show) or leave the poster frames (thumbnails, previews). */
   media?: boolean;
-  /** All effects of the step are done (auto-advance, previews). */
-  onIdle?: (show: SlideShowInfo) => void;
+  /**
+   * All effects of the step are done (auto-advance, previews); `elapsed`: ms since the slide's
+   * transition ended.
+   */
+  onIdle?: (show: SlideShowInfo, elapsed: number) => void;
   label?: string;
   mediaLabels?: { play: string; unsupported: string };
   /** Show without animation: every effect of the slide shown at once (§19.2.1.30 showAnimation). */
@@ -261,6 +272,8 @@ export interface ShowStageProps {
    * they neither play nor show.
    */
   narration?: boolean;
+  /** Clips play without sound and no other sound is made (another window makes it). */
+  silent?: boolean;
 }
 
 /** Transition into the slide; a zoom (SLIDE-ZOOM-001) replaces the slide's own. */
@@ -363,6 +376,7 @@ export function ShowStage({
   still = false,
   onLink,
   narration = true,
+  silent = false,
 }: ShowStageProps) {
   const [show, setShow] = useState<SlideShowInfo | null>(null);
   /** Hot area flashing after its action ran (`highlightClick`). */
@@ -395,6 +409,10 @@ export function ShowStage({
   const tintRefs = useRef<Record<number, HTMLDivElement | null>>({});
   /** Body (index 0) and pieces of layers cut into parts, by layer. */
   const partRefs = useRef<Record<number, (HTMLDivElement | null)[]>>({});
+  /** Where recorded ink is drawn again, by layer. */
+  const inkRefs = useRef<Record<number, HTMLCanvasElement | null>>({});
+  /** When the slide's own time began (its transition done). */
+  const began = useRef<{ slide: number; at: number } | null>(null);
   /** Effect sounds waiting for their effect to start. */
   const soundTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const incomingRef = useRef<HTMLDivElement>(null);
@@ -405,10 +423,11 @@ export function ShowStage({
     onIdleRef.current = onIdle;
   }, [onIdle]);
   /** Where effect sounds come from, and whether the stage plays sound at all. */
-  const soundRef = useRef({ engine, media });
+  const sounds = media && !silent;
+  const soundRef = useRef({ engine, media: sounds });
   useEffect(() => {
-    soundRef.current = { engine, media };
-  }, [engine, media]);
+    soundRef.current = { engine, media: sounds };
+  }, [engine, sounds]);
   const size = show ?? slide;
   const height = size.width > 0 ? Math.round((width * size.height) / size.width) : 0;
   const ready = show !== null && show.slide === pos.slide;
@@ -508,7 +527,7 @@ export function ShowStage({
    * Start effect `e` `at` ms from now: on its layer, or on the layer's body and letters (word by
    * word / letter by letter), and its colour drawing. The animations started.
    */
-  function playEffect(e: PlannedEffect, at: number, fill: FillMode): Animation[] {
+  function playEffect(e: PlannedEffect, at: number, fill: FillMode): Running[] {
     const opts = {
       delay: at + e.delay,
       duration: e.duration,
@@ -517,6 +536,12 @@ export function ShowStage({
       fill,
     };
     const out: (Animation | null)[] = [];
+    // The engine gives a layer ink only when the recording's own effect is its single one.
+    const ink = show?.layers[e.layer]?.ink;
+    if (show && ink) {
+      const run = playInk(inkRefs.current[e.layer], ink, show.width, opts.delay);
+      if (run) return [run];
+    }
     const parts = pieceRefs.current[e.layer];
     const pieces = partRefs.current[e.layer];
     if (e.sound && soundRef.current.media) {
@@ -537,7 +562,7 @@ export function ShowStage({
     if (e.tint) {
       out.push(animate(tintRefs.current[e.index], e.tint, { ...opts, fill: 'both' }));
     }
-    return out.filter((a): a is Animation => a !== null);
+    return out.filter((a) => a !== null);
   }
 
   useEffect(() => {
@@ -555,8 +580,8 @@ export function ShowStage({
   useEffect(() => {
     if (!show || show.slide !== pos.slide) return;
     let cancelled = false;
-    const anims: Animation[] = [];
-    const endless: Animation[] = [];
+    const anims: Running[] = [];
+    const endless: Running[] = [];
     const start = visibility(show, playing ? pos.click - 1 : atClick, playing);
     const startParts = partVisibility(show, playing ? pos.click - 1 : atClick, playing);
     let end: ReturnType<typeof setTimeout> | undefined;
@@ -565,7 +590,7 @@ export function ShowStage({
       let delay = 0;
       if (pos.enter === 'transition') {
         const t = stagePlan(show, pos.slide, pos.zoom);
-        if (media) playTransitionSound(engine, show.transition?.sound ?? null);
+        if (soundRef.current.media) playTransitionSound(engine, show.transition?.sound ?? null);
         if (t.duration > 0) {
           const opts = { duration: t.duration, easing: 'ease-in-out', fill: 'both' as const };
           if (t.incoming) {
@@ -585,6 +610,9 @@ export function ShowStage({
           }
           delay = t.duration;
         }
+      }
+      if (pos.enter === 'transition' || began.current?.slide !== pos.slide) {
+        began.current = { slide: pos.slide, at: Date.now() + delay };
       }
       let total = delay;
       if (playing) {
@@ -624,7 +652,7 @@ export function ShowStage({
           tints: tintsShown(show, atClick),
           parts: partVisibility(show, atClick),
         });
-        onIdleRef.current?.(show);
+        onIdleRef.current?.(show, Math.max(0, Date.now() - (began.current?.at ?? Date.now())));
       };
       if (total > 0) end = setTimeout(finish, total + 30);
       else finish();
@@ -813,6 +841,16 @@ export function ShowStage({
                   transparent={!l.backdrop}
                 />
               )}
+              {l.ink && (
+                <canvas
+                  ref={(el) => {
+                    inkRefs.current[i] = el;
+                  }}
+                  className={styles.showCanvas}
+                  style={{ width, height }}
+                  data-testid="show-recorded-ink"
+                />
+              )}
               {show.animations.map((a, k) =>
                 a.tint && a.layer === i ? (
                   <div
@@ -852,6 +890,7 @@ export function ShowStage({
                 click={pos.click}
                 stage={{ width, height }}
                 labels={mediaLabels}
+                silent={silent}
                 onBookmark={(id, name) => playTrigger(id, name)}
                 onHidden={(id, hidden) =>
                   setHiddenMedia((h) =>
@@ -891,7 +930,7 @@ export function ShowStage({
           const [x, y, w, h] = a.rect;
           const act = (l: SlideShowLink) => {
             if (l.highlight) flash(a.id);
-            playActionSound(engine, l.sound);
+            if (sounds) playActionSound(engine, l.sound);
             onLink(l);
           };
           return (

@@ -51,6 +51,20 @@ export function AudienceView({ platform, channel }: AudienceViewProps) {
     if (!bus) return;
     let loaded = false;
     let cancelled = false;
+    let opened = false;
+    // The newest state that came while the deck was opening.
+    let waiting: Extract<AudienceMsg, { type: 'show' }> | null = null;
+    const follow = (msg: Extract<AudienceMsg, { type: 'show' }>) => {
+      setShow({ slide: msg.slide, black: msg.black, ended: msg.ended });
+      setTools(msg.tools ?? null);
+      setPos((p) => ({
+        slide: msg.slide,
+        click: msg.click ?? 0,
+        enter: msg.enter ?? 'jump',
+        from: msg.enter === 'transition' && p.slide !== msg.slide ? p.slide : null,
+        ...(msg.zoom ? { zoom: msg.zoom } : {}),
+      }));
+    };
     const off = bus.onMessage((m) => {
       if (!isAudienceMsg(m)) return;
       const msg: AudienceMsg = m;
@@ -63,17 +77,12 @@ export function AudienceView({ platform, channel }: AudienceViewProps) {
           setInfo(doc);
           setShow({ slide: msg.slide, black: msg.black, ended: false });
           setPos({ slide: msg.slide, click: 0, enter: 'jump', from: null });
+          opened = true;
+          if (waiting) follow(waiting);
         })();
       } else if (msg.type === 'show') {
-        setShow({ slide: msg.slide, black: msg.black, ended: msg.ended });
-        setTools(msg.tools ?? null);
-        setPos((p) => ({
-          slide: msg.slide,
-          click: msg.click ?? 0,
-          enter: msg.enter ?? 'jump',
-          from: msg.enter === 'transition' && p.slide !== msg.slide ? p.slide : null,
-          ...(msg.zoom ? { zoom: msg.zoom } : {}),
-        }));
+        if (opened) follow(msg);
+        else waiting = msg;
       }
     });
     // Ask until the presenter answers (it may still be setting up).
@@ -181,6 +190,9 @@ export function AudienceScreen({
               from={pos.from}
               slide={page}
               width={box.width}
+              narration={tools?.narration ?? true}
+              still={tools?.still ?? false}
+              silent={tools?.silent ?? false}
               label={t('slideEditor.slideOf', { n: show.slide + 1, total: count })}
               mediaLabels={{
                 play: t('slideEditor.playMedia'),

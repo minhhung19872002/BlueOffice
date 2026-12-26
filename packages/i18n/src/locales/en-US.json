@@ -9975,6 +9975,7 @@
     "groupRecord": "Record",
     "recordFromCurrent": "Record from this slide",
     "recordFromStart": "Record from the start",
+    "recordSlide": "Record only this slide again",
     "clearTimingCurrent": "Clear the timing of this slide",
     "clearTimingAll": "Clear the timings of all slides",
     "clearRecordingCurrent": "Clear the recording of this slide",

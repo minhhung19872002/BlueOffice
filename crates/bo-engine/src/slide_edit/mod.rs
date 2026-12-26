@@ -56,6 +56,8 @@ mod picture_style;
 pub mod present;
 pub mod prompts;
 pub mod record;
+pub mod record_ink;
+mod record_timing;
 pub mod replace_fonts;
 mod reset;
 pub mod reuse;
@@ -73,6 +75,7 @@ pub mod table;
 pub mod tabs;
 pub mod text;
 pub mod textures;
+mod theme_media;
 mod to_smartart;
 mod turn;
 mod typed_lang;
@@ -1589,6 +1592,9 @@ pub struct SlideEditor {
     /// Review > Hide Ink: ink content parts are left out of the slides, thumbnails and the
     /// show (a view setting, not saved).
     pub(crate) hide_ink: bool,
+    /// Ids of the sections folded in the slide pane (`None`: as saved in the file). A view
+    /// setting: no undo step, written when the deck is saved.
+    pub(crate) collapsed: Option<std::collections::BTreeSet<String>>,
 }
 
 /// Formatting taken by the format painter.
@@ -5731,11 +5737,16 @@ impl Engine {
                 page,
                 text: None,
                 parts: None,
+                ink: None,
             });
         }
         let mut animations = show::animations_out(pres, slide);
         for a in &mut animations {
             a.layer = show::layer_of(pres, slide, &ranges, a.shape_id);
+        }
+        // Recorded ink is drawn again point by point (SLIDE-REC-001).
+        if !self.slides.hide_ink {
+            record_ink::replay(pres, slide, &mut layers, &mut animations);
         }
         // Layers of effects run word by word / letter by letter: their letters (§19.5 iterate).
         for (li, l) in layers.iter_mut().enumerate() {
@@ -6407,7 +6418,7 @@ impl Engine {
             sections: if ed.in_any_master_view() {
                 Vec::new()
             } else {
-                sections::sections_out(pres)
+                sections::sections_view(pres, ed.collapsed.as_ref())
             },
             page_master: page_master::view_out(pres, ed),
             outline: None,

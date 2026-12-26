@@ -20,6 +20,7 @@ export function recordMenu(t: RibbonContext['t'], item: CommandItem): RibbonItem
     menu: [
       item('show.recordFromCurrent', t('showRecord.recordFromCurrent'), null),
       item('show.recordFromStart', t('showRecord.recordFromStart'), null),
+      item('show.recordSlide', t('showRecord.recordSlide'), null),
       item('show.clearTimingCurrent', t('showRecord.clearTimingCurrent'), null),
       item('show.clearTimingAll', t('showRecord.clearTimingAll'), null),
       item('show.clearRecordingCurrent', t('showRecord.clearRecordingCurrent'), null),

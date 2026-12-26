@@ -217,11 +217,18 @@ pub(super) fn to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
     out.comments = (ws.comments.iter())
         .map(|c| {
             let b = c.note.as_ref().map(|n| anchor_box(&n.anchor, &geom));
+            // A thread's note is the whole talk, not what stands for it in the workbook.
+            let thread = super::ods_extra::thread_to_ods(wb, ws, c.cell);
+            let talk = super::ods_extra::talk(&thread);
             bo_odf::CellComment {
                 row: c.cell.row,
                 col: c.cell.col,
-                author: c.author.clone(),
-                text: c.plain(),
+                author: match thread.first() {
+                    Some(t) => t.author.clone(),
+                    None => c.author.clone(),
+                },
+                text: talk.unwrap_or_else(|| c.plain()),
+                thread,
                 visible: is_note(ws, c) && c.shape().visible,
                 rect: b.map(|b| [b.x, b.y, b.w, b.h]),
             }

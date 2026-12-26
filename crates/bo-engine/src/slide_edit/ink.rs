@@ -271,6 +271,23 @@ pub(super) fn objects(pres: &Presentation, slide: usize) -> Vec<Obj> {
     out
 }
 
+/// A trace of `o` in slide points.
+pub(super) fn stroke_out(o: &Obj, t: &Trace) -> InkStrokeOut {
+    let times: Option<Vec<f64>> = t.samples.iter().map(|s| s.t).collect();
+    InkStrokeOut {
+        points: o
+            .slide_tips(t)
+            .iter()
+            .map(|p| [p.x, p.y, 2.0 * p.rx.max(p.ry)])
+            .collect(),
+        times,
+        color: t.brush.hex(),
+        opacity: t.brush.opacity(),
+        highlighter: t.brush.is_highlighter(),
+        rect_tip: t.brush.tip == Tip::Rectangle,
+    }
+}
+
 /// `ink` answer for a slide.
 pub fn ink_out(pres: &Presentation, slide: usize) -> InkOut {
     let objects = objects(pres, slide)
@@ -279,25 +296,7 @@ pub fn ink_out(pres: &Presentation, slide: usize) -> InkOut {
             id: o.id,
             name: o.name.clone(),
             rect: [o.off.0, o.off.1, o.ext.0, o.ext.1],
-            strokes: o
-                .traces
-                .iter()
-                .map(|t| {
-                    let tips = o.slide_tips(t);
-                    let times: Option<Vec<f64>> = t.samples.iter().map(|s| s.t).collect();
-                    InkStrokeOut {
-                        points: tips
-                            .iter()
-                            .map(|p| [p.x, p.y, 2.0 * p.rx.max(p.ry)])
-                            .collect(),
-                        times,
-                        color: t.brush.hex(),
-                        opacity: t.brush.opacity(),
-                        highlighter: t.brush.is_highlighter(),
-                        rect_tip: t.brush.tip == Tip::Rectangle,
-                    }
-                })
-                .collect(),
+            strokes: o.traces.iter().map(|t| stroke_out(o, t)).collect(),
         })
         .collect();
     InkOut {

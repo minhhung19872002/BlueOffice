@@ -347,22 +347,28 @@ const NS_A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 /// the theme part itself or a theme manager (`a:themeManager`, §20.1.6.11) that
 /// points at it through a theme relationship. A bare theme part is accepted too.
 pub fn theme_of_thmx(bytes: &[u8]) -> Option<Vec<u8>> {
-    let is_theme = |d: &[u8]| {
-        let head = String::from_utf8_lossy(&d[..d.len().min(4096)]).into_owned();
-        root_local_name(&head).as_deref() == Some("theme")
-    };
     if bytes.first() == Some(&b'<') || bytes.starts_with(b"\xEF\xBB\xBF") {
         return is_theme(bytes).then(|| bytes.to_vec());
     }
     let pkg = Package::read(bytes, &Limits::default()).ok()?;
+    theme_part_of_thmx(&pkg).map(|(_, xml)| xml)
+}
+
+fn is_theme(d: &[u8]) -> bool {
+    let head = String::from_utf8_lossy(&d[..d.len().min(4096)]).into_owned();
+    root_local_name(&head).as_deref() == Some("theme")
+}
+
+/// Name and XML of the theme part of a theme file's package.
+pub fn theme_part_of_thmx(pkg: &Package) -> Option<(String, Vec<u8>)> {
     let main = pkg.related_part("/", REL_OFFICE_DOCUMENT).ok()??;
     let data = &pkg.part(&main)?.data;
     if is_theme(data) {
-        return Some(data.clone());
+        return Some((main, data.clone()));
     }
     let theme = pkg.related_part(&main, REL_THEME).ok()??;
     let data = &pkg.part(&theme)?.data;
-    is_theme(data).then(|| data.clone())
+    is_theme(data).then(|| (theme, data.clone()))
 }
 
 /// Local name of the root element of an XML text.

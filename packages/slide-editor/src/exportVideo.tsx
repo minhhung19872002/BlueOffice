@@ -3,6 +3,7 @@ import type { VideoCodecChoice, VideoEncoding } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useRef, useState } from 'react';
 import styles from './SlideEditor.module.css';
+import { NARRATION_RATE } from './video/audioMix';
 import {
   ExportCancelled,
   GIF_FPS,
@@ -18,6 +19,8 @@ export interface ExportVideoDialogProps {
   slide: { width: number; height: number };
   /** Video encoding of the platform (absent = GIF / PNG only). */
   video?: VideoEncoding;
+  /** Whether slides of the deck have a recorded narration (it can decide the container). */
+  narrated?: () => Promise<boolean>;
   onClose: () => void;
   /** Runs the export (and saves the file); rejects with {@link ExportCancelled} when cancelled. */
   run: (
@@ -37,7 +40,13 @@ export function frameHeight(width: number, slide: { width: number; height: numbe
  * File › Export › video / animated picture: format (video when the browser can encode it,
  * animated GIF, PNG frames), size, frame rate, time per slide, slide timings, progress, cancel.
  */
-export function ExportVideoDialog({ slide, video, onClose, run }: ExportVideoDialogProps) {
+export function ExportVideoDialog({
+  slide,
+  video,
+  narrated,
+  onClose,
+  run,
+}: ExportVideoDialogProps) {
   const { t } = useTranslation();
   // `undefined` = still checking, `null` = no video encoding here.
   const [codec, setCodec] = useState<VideoCodecChoice | null | undefined>(video ? undefined : null);
@@ -47,6 +56,8 @@ export function ExportVideoDialog({ slide, video, onClose, run }: ExportVideoDia
   const [seconds, setSeconds] = useState(5);
   const [useTimings, setUseTimings] = useState(true);
   const [loop, setLoop] = useState(true);
+  /** The codec used when the deck's narration goes into the video. */
+  const [spokenCodec, setSpokenCodec] = useState<VideoCodecChoice | null>(null);
   // Recorded narration and camera (SLIDE-REC-001).
   const [narration, setNarration] = useState(true);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -56,21 +67,27 @@ export function ExportVideoDialog({ slide, video, onClose, run }: ExportVideoDia
   useEffect(() => {
     if (!video) return;
     let live = true;
-    void video
-      .probe(1280, frameHeight(1280, slide) || 720, 30)
-      .catch(() => null)
-      .then((c) => {
-        if (!live) return;
-        setCodec(c);
-        if (c) {
-          setFormat('video');
-          setFps(30);
-        }
-      });
+    const probe = (sound?: { sampleRate: number; channels: number }) =>
+      video.probe(1280, frameHeight(1280, slide) || 720, 30, sound).catch(() => null);
+    void (async () => {
+      const spoken = (await narrated?.().catch(() => false)) ?? false;
+      return [
+        await probe(),
+        spoken ? await probe({ sampleRate: NARRATION_RATE, channels: 1 }) : null,
+      ] as const;
+    })().then(([c, spoken]) => {
+      if (!live) return;
+      setCodec(c);
+      setSpokenCodec(spoken);
+      if (c) {
+        setFormat('video');
+        setFps(30);
+      }
+    });
     return () => {
       live = false;
     };
-  }, [video, slide]);
+  }, [video, slide, narrated]);
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -117,7 +134,7 @@ export function ExportVideoDialog({ slide, video, onClose, run }: ExportVideoDia
     }
   };
 
-  const container = codec?.container === 'webm' ? 'WebM' : 'MP4';
+  const container = ((narration && spokenCodec) || codec)?.container === 'webm' ? 'WebM' : 'MP4';
   const pct = progress && progress.total > 0 ? progress.done / progress.total : 0;
 
   return (

@@ -697,6 +697,7 @@ fn linked_and_grouped_deck() -> Vec<u8> {
                 source: None,
             },
             motion_path: None,
+            media_call: None,
         }],
         ..SlideSpec::default()
     };

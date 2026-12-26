@@ -9975,6 +9975,7 @@
     "groupRecord": "Ghi",
     "recordFromCurrent": "Ghi từ slide này",
     "recordFromStart": "Ghi từ đầu",
+    "recordSlide": "Chỉ ghi lại trang này",
     "clearTimingCurrent": "Xoá thời gian của slide này",
     "clearTimingAll": "Xoá thời gian của mọi slide",
     "clearRecordingCurrent": "Xoá bản ghi của slide này",

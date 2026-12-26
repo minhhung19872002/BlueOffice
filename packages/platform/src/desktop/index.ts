@@ -452,6 +452,10 @@ class DesktopWindow implements WindowManager {
   arrangeAll(): Promise<number> {
     return this.call<number>('arrange_windows');
   }
+  /** Puts them one over the other, a step apart (View › Cascade). */
+  cascade(): Promise<number> {
+    return this.call<number>('arrange_windows', { cascade: true });
+  }
   /** Restores and focuses this window (View › Switch Windows). */
   async focus(): Promise<void> {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');

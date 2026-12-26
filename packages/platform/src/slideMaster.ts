@@ -87,7 +87,8 @@ export type SlideMasterCommand =
   | { cmd: 'addMaster'; name: string }
   /** `file`: a `.thmx` / `.pptx` in base64. */
   | { cmd: 'applyTheme'; builtin?: string; file?: string; all?: boolean }
-  | { cmd: 'themeVariant'; colors?: string; fonts?: string; all?: boolean }
+  /** `ground`: which theme colours are background and text (`design.grounds`). */
+  | { cmd: 'themeVariant'; colors?: string; fonts?: string; ground?: string; all?: boolean }
   | { cmd: 'setSlideSize'; cx: number; cy: number; kind?: string; mode: SlideSizeMode }
   | { cmd: 'applyLayout'; layout: number; slides?: number[] };
 
@@ -115,6 +116,10 @@ export interface SlideDesignInfo {
   themes: SlideDesignChoice[];
   colorVariants: SlideDesignChoice[];
   fontVariants: SlideDesignChoice[];
+  /** Variants of the theme: background, text, four accents. */
+  grounds?: SlideDesignChoice[];
+  /** The one shown. */
+  ground?: string;
   /** `saveThemeFile`: the theme as a `.thmx` file, base64. */
   themeFile?: string;
 }

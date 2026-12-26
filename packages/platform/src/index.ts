@@ -75,6 +75,7 @@ export * from './slideZoom';
 export * from './designIdeas';
 export * from './slideStyles';
 export * from './slidePaint';
+export type * from './slideTable';
 export {
   WebCodecsVideo,
   VIDEO_CODECS,

@@ -5589,14 +5589,18 @@ impl SheetEngine {
                 if wb
                     .sheets
                     .iter()
-                    .all(|s| !s.name.eq_ignore_ascii_case(&cand))
+                    .all(|s| !bo_formula::same_name(&s.name, &cand))
                 {
                     break cand;
                 }
                 n += 1;
             },
         };
-        if wb.sheets.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
+        if wb
+            .sheets
+            .iter()
+            .any(|s| bo_formula::same_name(&s.name, &name))
+        {
             return Err(EngineError::Sheet(format!("sheet '{name}' already exists")));
         }
         let mut ws = Worksheet::new(&name);
@@ -5625,7 +5629,7 @@ impl SheetEngine {
             .sheets
             .iter()
             .enumerate()
-            .any(|(i, s)| i != sheet && s.name.eq_ignore_ascii_case(name))
+            .any(|(i, s)| i != sheet && bo_formula::same_name(&s.name, name))
         {
             return Err(EngineError::Sheet(format!("sheet '{name}' already exists")));
         }
@@ -5639,7 +5643,7 @@ impl SheetEngine {
         for c in &mut wb.pivot_caches {
             if c.source_sheet
                 .as_deref()
-                .is_some_and(|s| s.eq_ignore_ascii_case(&old))
+                .is_some_and(|s| bo_formula::same_name(s, &old))
             {
                 c.source_sheet = Some(name.to_owned());
             }

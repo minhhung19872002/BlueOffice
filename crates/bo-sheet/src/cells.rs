@@ -176,7 +176,7 @@ fn resolve_ref_depth(
             let i = wb
                 .sheets
                 .iter()
-                .position(|w| w.name.eq_ignore_ascii_case(&name))?;
+                .position(|w| bo_formula::same_name(&w.name, &name))?;
             (i, a)
         }
         None => (default_sheet, t),

@@ -381,7 +381,7 @@ pub(crate) fn rewrite_formulas(wb: &mut Workbook, f: &mut dyn FnMut(Expr, Site) 
 /// The structured reference `s` written at `site` points at table `info`.
 fn refers_to(s: &StructRef, site: Site, info: &TableInfo) -> bool {
     match &s.table {
-        Some(n) => n.eq_ignore_ascii_case(&info.name),
+        Some(n) => bo_formula::same_name(n, &info.name),
         None => {
             site.sheet == Some(info.sheet)
                 && site.row >= info.first_row
@@ -418,7 +418,7 @@ pub fn rename_table(wb: &mut Workbook, sheet: usize, ti: usize, name: &str) -> R
         Expr::Structured(mut s)
             if s.table
                 .as_ref()
-                .is_some_and(|t| t.eq_ignore_ascii_case(&old)) =>
+                .is_some_and(|t| bo_formula::same_name(t, &old)) =>
         {
             s.table = Some(name.to_owned());
             Expr::Structured(s)
@@ -426,7 +426,7 @@ pub fn rename_table(wb: &mut Workbook, sheet: usize, ti: usize, name: &str) -> R
         Expr::Name {
             sheet: None,
             name: n,
-        } if n.eq_ignore_ascii_case(&old) => Expr::Name {
+        } if bo_formula::same_name(&n, &old) => Expr::Name {
             sheet: None,
             name: name.to_owned(),
         },
@@ -1221,7 +1221,7 @@ pub fn convert_to_range(wb: &mut Workbook, sheet: usize, ti: usize) -> Result<()
     };
     rewrite_formulas(wb, &mut |e, site| match e {
         Expr::Structured(s) if refers_to(&s, site, &info) => to_ref(&s.items, site),
-        Expr::Name { sheet: None, name } if name.eq_ignore_ascii_case(&info.name) => {
+        Expr::Name { sheet: None, name } if bo_formula::same_name(&name, &info.name) => {
             to_ref(&[StructItem::Data], site)
         }
         other => other,

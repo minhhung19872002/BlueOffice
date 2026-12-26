@@ -4,7 +4,7 @@
 //! formula cell; absolute `$` components are fixed).
 
 use crate::ast::{Expr, UnaryOp};
-use crate::reference::{CellAddr, RefKind, Reference, SheetRef, MAX_COLS, MAX_ROWS};
+use crate::reference::{same_name, CellAddr, RefKind, Reference, SheetRef, MAX_COLS, MAX_ROWS};
 use crate::value::ErrorKind;
 
 /// A structural change to one worksheet. `at` is 0-based.
@@ -211,12 +211,12 @@ pub fn adjust_for_change(
     expr.map(&mut |e| match e {
         Expr::Ref(r) => {
             let affected = match &r.sheet {
-                None => formula_sheet.eq_ignore_ascii_case(changed_sheet),
+                None => same_name(formula_sheet, changed_sheet),
                 Some(s) => {
-                    s.first.eq_ignore_ascii_case(changed_sheet)
+                    same_name(&s.first, changed_sheet)
                         || s.last
                             .as_deref()
-                            .is_some_and(|l| l.eq_ignore_ascii_case(changed_sheet))
+                            .is_some_and(|l| same_name(l, changed_sheet))
                 }
             };
             if !affected {
@@ -254,8 +254,8 @@ pub fn adjust_for_band_change(
     expr.map(&mut |e| match e {
         Expr::Ref(r) => {
             let affected = match &r.sheet {
-                None => formula_sheet.eq_ignore_ascii_case(changed_sheet),
-                Some(s) => s.last.is_none() && s.first.eq_ignore_ascii_case(changed_sheet),
+                None => same_name(formula_sheet, changed_sheet),
+                Some(s) => s.last.is_none() && same_name(&s.first, changed_sheet),
             };
             let in_band = match r.kind {
                 RefKind::Cell(a) => inside(a),
@@ -392,9 +392,9 @@ impl MovedBlock {
 /// Other references (and 3-D references) are unchanged.
 pub fn adjust_for_move(expr: &Expr, formula_sheet: &str, block: &MovedBlock) -> Expr {
     let target_sheet = |r: &Reference| -> Option<SheetRef> {
-        if block.to_sheet.eq_ignore_ascii_case(&block.from_sheet) {
+        if same_name(&block.to_sheet, &block.from_sheet) {
             r.sheet.clone()
-        } else if block.to_sheet.eq_ignore_ascii_case(formula_sheet) {
+        } else if same_name(&block.to_sheet, formula_sheet) {
             None
         } else {
             Some(SheetRef::single(block.to_sheet.clone()))
@@ -407,7 +407,7 @@ pub fn adjust_for_move(expr: &Expr, formula_sheet: &str, block: &MovedBlock) -> 
                 Some(s) if s.last.is_none() => s.first.as_str(),
                 Some(_) => return Expr::Ref(r),
             };
-            if !sheet.eq_ignore_ascii_case(&block.from_sheet) {
+            if !same_name(sheet, &block.from_sheet) {
                 return Expr::Ref(r);
             }
             let kind = match r.kind {

@@ -502,7 +502,7 @@ fn adjust_formulas_with(
     // Pivot cache sources on the changed sheet (§18.10.1.98 worksheetSource ref).
     for c in &mut wb.pivot_caches {
         if let (Some(sheet), Some(r)) = (c.source_sheet.as_deref(), c.source_ref.as_mut()) {
-            if sheet.eq_ignore_ascii_case(&change.sheet) {
+            if bo_formula::same_name(sheet, &change.sheet) {
                 apply(r, Some(sheet));
             }
         }

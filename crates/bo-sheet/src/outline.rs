@@ -413,7 +413,7 @@ fn local_refs(text: &str, sheet_name: &str) -> Vec<(u32, u32, u32, u32)> {
         if let Expr::Ref(r) = e {
             let local = match &r.sheet {
                 None => true,
-                Some(s) => s.last.is_none() && s.first.eq_ignore_ascii_case(sheet_name),
+                Some(s) => s.last.is_none() && bo_formula::same_name(&s.first, sheet_name),
             };
             if local && matches!(r.kind, RefKind::Cell(_) | RefKind::Range(..)) {
                 out.push(r.bounds());

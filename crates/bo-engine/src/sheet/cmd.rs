@@ -5977,7 +5977,7 @@ impl SheetEngine {
                                 if wb
                                     .sheets
                                     .iter()
-                                    .all(|s| !s.name.eq_ignore_ascii_case(&cand))
+                                    .all(|s| !bo_formula::same_name(&s.name, &cand))
                                 {
                                     break cand;
                                 }

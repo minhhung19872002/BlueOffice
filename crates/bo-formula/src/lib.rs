@@ -63,7 +63,7 @@ pub use parser::{
 pub use provider::{
     CellProvider, PivotAxisField, PivotInfo, PivotValueCell, TableInfo, WebError, WebProvider,
 };
-pub use reference::{CellAddr, RefKind, Reference, SheetRef};
+pub use reference::{same_name, CellAddr, RefKind, Reference, SheetRef};
 pub use shift::{
     adjust_for_band_change, adjust_for_change, adjust_for_move, offset_relative, MovedBlock,
     StructuralChange,

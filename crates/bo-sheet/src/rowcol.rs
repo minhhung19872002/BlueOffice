@@ -158,8 +158,9 @@ pub fn free_row_height(ws: &mut Worksheet, first: u32, last: u32) {
         info.custom_height = false;
         info.hidden = false;
     }
-    ws.rows
-        .retain(|r, info| !(first..=last).contains(r) || *info != Default::default());
+    ws.rows.retain(|r, info| {
+        !(first..=last).contains(r) || *info != bo_model::sheet::RowInfo::default()
+    });
 }
 
 /// Hides or shows rows (`rows = true`) or columns.

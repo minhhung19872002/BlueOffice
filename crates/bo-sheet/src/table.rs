@@ -138,7 +138,7 @@ fn clear(ws: &mut Worksheet, row: u32, col: u32) {
 }
 
 /// A name unique among `names` (case-insensitive): `base`, `base2`, `base3`, …
-fn unique_name(base: &str, names: &[String]) -> String {
+pub(crate) fn unique_name(base: &str, names: &[String]) -> String {
     let mut name = base.to_owned();
     let mut n = 2;
     while names
@@ -242,7 +242,7 @@ pub fn create_table(
 }
 
 /// A table or defined name other than table `except` (sheet, index) uses `name`.
-fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
+pub(crate) fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
     let lower = name.to_lowercase();
     wb.sheets.iter().enumerate().any(|(si, s)| {
         s.tables

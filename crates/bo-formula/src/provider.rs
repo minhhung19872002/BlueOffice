@@ -255,6 +255,79 @@ pub trait CellProvider {
     fn pivot_at(&self, _sheet: usize, _row: u32, _col: u32) -> Option<Arc<PivotInfo>> {
         None
     }
+
+    /// The cube of the `CUBE…` functions.
+    fn cube(&self) -> Option<Arc<CubeCells>> {
+        None
+    }
+}
+
+/// A member of a cube.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CubeMember {
+    /// The text a cell shows for it.
+    pub caption: String,
+    /// The member (or tuple) expression that names it.
+    pub expression: String,
+}
+
+/// What the `CUBE…` functions read (ECMA-376 Part 1, §18.17.7).
+pub trait CubeSource: std::fmt::Debug + Send + Sync {
+    /// The member, or the tuple, of `parts`.
+    ///
+    /// # Errors
+    /// `#N/A` for an unknown member or an expression that is not one.
+    fn member(&self, parts: &[String]) -> Result<CubeMember, crate::value::ErrorKind>;
+
+    /// The members of a set expression, in the order of the cube.
+    ///
+    /// # Errors
+    /// As [`CubeSource::member`].
+    fn set(&self, expression: &str) -> Result<Vec<CubeMember>, crate::value::ErrorKind>;
+
+    /// The value where `slices` meet (each a member or alternatives of one); empty: none.
+    ///
+    /// # Errors
+    /// As [`CubeSource::member`]; `#VALUE!` when no measure is named.
+    fn value(&self, slices: &[Vec<String>]) -> Result<Value, crate::value::ErrorKind>;
+}
+
+/// The text a cell shows and the members it stands for.
+type CubeCell = (String, Arc<Vec<CubeMember>>);
+
+/// A cube and the members the cells of the workbook stand for.
+#[derive(Debug)]
+pub struct CubeCells {
+    /// The cube.
+    pub source: Box<dyn CubeSource>,
+    cells: std::sync::Mutex<std::collections::HashMap<(usize, u32, u32), CubeCell>>,
+}
+
+impl CubeCells {
+    /// A cube no cell reads yet.
+    #[must_use]
+    pub fn new(source: Box<dyn CubeSource>) -> CubeCells {
+        CubeCells {
+            source,
+            cells: std::sync::Mutex::default(),
+        }
+    }
+
+    /// The members of cell `at`, which shows `text`; `None` when the text is not theirs.
+    pub(crate) fn at(&self, at: (usize, u32, u32), text: &str) -> Option<Arc<Vec<CubeMember>>> {
+        let cells = (self.cells.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        cells
+            .get(&at)
+            .filter(|(shown, _)| shown == text)
+            .map(|(_, m)| Arc::clone(m))
+    }
+
+    /// Cell `at` shows `text` for `members`.
+    pub(crate) fn put(&self, at: (usize, u32, u32), text: String, members: Vec<CubeMember>) {
+        (self.cells.lock())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(at, (text, Arc::new(members)));
+    }
 }
 
 /// Why a [`WebProvider`] could not return a response for `WEBSERVICE`.

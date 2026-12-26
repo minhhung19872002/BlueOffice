@@ -92,3 +92,133 @@ fn a_cube_formula_typed_here_has_no_connection() {
     // No workbook connection of that name: #NAME?.
     assert_eq!(value(&e, 0, 0), CellValue::Error(CellError::Name));
 }
+
+fn run(e: &mut SheetEngine, cmd: &serde_json::Value) {
+    e.exec_json(&cmd.to_string()).unwrap();
+}
+
+fn text(e: &SheetEngine, row: u32, col: u32) -> String {
+    match value(e, row, col) {
+        CellValue::Text(t) => t,
+        CellValue::Error(x) => x.as_str().to_owned(),
+        CellValue::Number(n) => n.to_string(),
+        v => format!("{v:?}"),
+    }
+}
+
+/// Sales by region and year in the data model, with a measure.
+fn model() -> SheetEngine {
+    let mut e = SheetEngine::new();
+    e.new_workbook("m.xlsx").unwrap();
+    let rows = [
+        ["Region", "Year", "Amount"],
+        ["North", "2024", "10"],
+        ["South", "2024", "20"],
+        ["North", "2025", "30"],
+        ["East [1]", "2025", "5"],
+    ];
+    for (r, row) in rows.iter().enumerate() {
+        for (c, v) in row.iter().enumerate() {
+            e.set_input(0, r as u32, c as u32, v).unwrap();
+        }
+    }
+    run(
+        &mut e,
+        &json!({ "cmd": "createTable", "sheet": 0, "range": { "r0": 0, "c0": 0, "r1": 4, "c1": 2 } }),
+    );
+    let table = e.workbook().unwrap().sheets[0].tables[0].name.clone();
+    run(
+        &mut e,
+        &json!({ "cmd": "tableUpdate", "sheet": 0, "table": 0, "name": "Sales" }),
+    );
+    assert!(!table.is_empty());
+    run(&mut e, &json!({ "cmd": "modelAddTable", "name": "Sales" }));
+    run(
+        &mut e,
+        &json!({ "cmd": "modelSetMeasure", "name": "Total", "table": "Sales",
+            "expression": "SUM(Sales[Amount])" }),
+    );
+    e
+}
+
+const M: &str = "ThisWorkbookDataModel";
+
+#[test]
+fn cube_functions_read_the_data_model() {
+    let mut e = model();
+    let mut put = |r: u32, c: u32, f: &str| e.set_input(0, r, c, &f.replace("@M", M)).unwrap();
+    put(0, 5, r#"=CUBEMEMBER("@M","[Measures].[Total]")"#);
+    put(1, 5, r#"=CUBEMEMBER("@M","[Sales].[Region].[North]")"#);
+    put(
+        2,
+        5,
+        r#"=CUBEMEMBER("@M","[Sales].[Region].&[south]","The south")"#,
+    );
+    put(3, 5, r#"=CUBEMEMBER("@M","[Sales].[Region].[West]")"#);
+    // The member behind a caption, by reference; several slices; a value nowhere.
+    put(0, 6, r#"=CUBEVALUE("@M",F1)"#);
+    put(1, 6, r#"=CUBEVALUE("@M",F1,F2)"#);
+    put(2, 6, r#"=CUBEVALUE("@M",F1,F3)"#);
+    put(3, 6, r#"=CUBEVALUE("@M",F1,F2,"[Sales].[Year].&[2025]")"#);
+    put(
+        4,
+        6,
+        r#"=CUBEVALUE("@M","([Measures].[Total],[Sales].[Region].[South],[Sales].[Year].[2025])")"#,
+    );
+    put(
+        5,
+        6,
+        r#"=CUBEVALUE("@M","[Measures].[Total]","[Sales].[Region].[East [1]]]")"#,
+    );
+    // Sets: their count, their members by rank, sorted by the measure.
+    put(
+        0,
+        7,
+        r#"=CUBESET("@M","[Sales].[Region].Children","Regions")"#,
+    );
+    put(1, 7, "=CUBESETCOUNT(H1)");
+    put(2, 7, r#"=CUBERANKEDMEMBER("@M",H1,1)"#);
+    put(3, 7, r#"=CUBERANKEDMEMBER("@M",H1,4)"#);
+    put(
+        4,
+        7,
+        r#"=CUBESET("@M","[Sales].[Region].Children","Best",2,F1)"#,
+    );
+    put(5, 7, r#"=CUBERANKEDMEMBER("@M",H5,1)"#);
+    put(6, 7, r#"=CUBEVALUE("@M",F1,H6)"#);
+    put(
+        7,
+        7,
+        r#"=CUBESETCOUNT(CUBESET("@M","[Sales].[Region].Children"))"#,
+    );
+    // Another connection, no measure.
+    put(8, 7, r#"=CUBEVALUE("Sales","[Measures].[Total]")"#);
+    put(9, 7, r#"=CUBEVALUE("@M",F2)"#);
+    let col = |c: u32, n: u32| (0..n).map(|r| text(&e, r, c)).collect::<Vec<_>>();
+    assert_eq!(col(5, 4), ["Total", "North", "The south", "#N/A"]);
+    assert_eq!(col(6, 6), ["65", "40", "20", "30", "", "5"]);
+    let sets = col(7, 10);
+    assert_eq!(
+        sets[..7],
+        ["Regions", "3", "East [1]", "#N/A", "Best", "North", "40"]
+    );
+    assert_eq!(sets[8..], ["#NAME?", "#VALUE!"]);
+
+    // The model's rows change: the values follow; so they do after saving and opening.
+    e.set_input(0, 1, 2, "110").unwrap();
+    assert_eq!(text(&e, 1, 6), "140");
+    let bytes = e.save("xlsx", 0).unwrap();
+    let mut e = SheetEngine::new();
+    e.open(&bytes, "m.xlsx").unwrap();
+    assert_eq!(text(&e, 1, 6), "140");
+    e.set_input(0, 1, 2, "10").unwrap();
+    assert_eq!(text(&e, 1, 6), "40");
+    assert_eq!(text(&e, 1, 7), "3");
+    // A changed measure too.
+    run(
+        &mut e,
+        &json!({ "cmd": "modelSetMeasure", "original": "Total", "name": "Total",
+            "table": "Sales", "expression": "SUM(Sales[Amount])*2" }),
+    );
+    assert_eq!(text(&e, 1, 6), "80");
+}

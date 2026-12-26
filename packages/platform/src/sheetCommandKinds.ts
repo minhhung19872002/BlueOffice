@@ -157,6 +157,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   movePageBreak: 'edit',
   moveShape: 'edit',
   moveSheet: 'edit',
+  copySheet: 'edit',
   moveSlicer: 'edit',
   moveSmartArt: 'edit',
   moveTimeline: 'edit',

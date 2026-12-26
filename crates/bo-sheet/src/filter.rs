@@ -17,9 +17,61 @@ use bo_model::sheet::{
     Worksheet,
 };
 
+/// A `*` / `?` pattern (`~` escapes) prepared for matching many texts, case-insensitive.
+#[derive(Debug, Clone)]
+pub(crate) struct Wildcard {
+    /// Lower-case pattern.
+    chars: Vec<char>,
+    /// The pattern without wildcards, or with one `*` at its end only: the lower-case
+    /// text to compare, and whether the text only has to begin with it.
+    plain: Option<(String, bool)>,
+}
+
+impl Wildcard {
+    pub(crate) fn new(pattern: &str) -> Self {
+        let lower = pattern.to_lowercase();
+        let special = |s: &str| s.contains(['*', '?', '~']);
+        let plain = match lower.strip_suffix('*') {
+            Some(head) if !special(head) => Some((head.to_owned(), true)),
+            _ if !special(&lower) => Some((lower.clone(), false)),
+            _ => None,
+        };
+        Wildcard {
+            chars: lower.chars().collect(),
+            plain,
+        }
+    }
+
+    pub(crate) fn matches(&self, text: &str) -> bool {
+        let Some((want, prefix)) = &self.plain else {
+            return wildcard_chars(&self.chars, text);
+        };
+        let (a, b) = (text.as_bytes(), want.as_bytes());
+        if text.is_ascii() {
+            let head = if *prefix {
+                a.get(..b.len())
+            } else {
+                Some(a).filter(|a| a.len() == b.len())
+            };
+            return head.is_some_and(|h| h.eq_ignore_ascii_case(b));
+        }
+        let lower = text.to_lowercase();
+        if *prefix {
+            lower.starts_with(want.as_str())
+        } else {
+            lower == *want
+        }
+    }
+}
+
 /// `*` / `?` wildcard match (`~` escapes), case-insensitive.
 pub fn wildcard_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    wildcard_chars(&p, text)
+}
+
+/// [`wildcard_match`] with a lower-case pattern.
+fn wildcard_chars(p: &[char], text: &str) -> bool {
     let t: Vec<char> = text.to_lowercase().chars().collect();
     // Iterative matcher with backtracking on the last `*`.
     let (mut pi, mut ti) = (0usize, 0usize);

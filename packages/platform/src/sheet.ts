@@ -1438,6 +1438,8 @@ export type SheetCommand =
   | { cmd: 'protectWorkbook'; password?: string }
   | { cmd: 'unprotectWorkbook'; password?: string }
   | { cmd: 'moveSheet'; from: number; to: number }
+  /** Copy of a sheet at `to` (the end when left out) → `{ sheet }`. */
+  | { cmd: 'copySheet'; sheet: number; to?: number }
   | { cmd: 'setTabColor'; sheet: number; color?: string | null }
   | { cmd: 'setSheetHidden'; sheet: number; hidden: boolean }
   | { cmd: 'batch'; cmds: SheetCommand[] }

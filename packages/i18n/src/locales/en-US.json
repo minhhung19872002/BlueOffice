@@ -1191,6 +1191,14 @@
     "deleteSheet": "Delete sheet",
     "moveSheetLeft": "Move sheet left",
     "moveSheetRight": "Move sheet right",
+    "sheets": {
+      "moveCopyTitle": "Move or Copy",
+      "before": "Before sheet:",
+      "toEnd": "(move to end)",
+      "createCopy": "Create a copy",
+      "hide": "Hide sheet",
+      "unhide": "Unhide sheet…"
+    },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "groupFile": "File",
@@ -2331,6 +2339,7 @@
         "errors": {
           "noColumns": "Choose at least one column for the subtotal.",
           "noData": "The list has no rows below its header.",
+          "tooManyRows": "The totals would push the end of the list past the last row of the sheet.",
           "badColumn": "The chosen columns are outside the list."
         }
       },

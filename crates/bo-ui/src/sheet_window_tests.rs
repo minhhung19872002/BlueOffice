@@ -3665,3 +3665,153 @@ mod r13b;
 
 #[path = "sheet_r14_tests.rs"]
 mod r14;
+
+fn sheet_names(w: &SheetWindow) -> Vec<String> {
+    let wb = w.view().engine().workbook().expect("wb");
+    wb.sheets.iter().map(|s| s.name.clone()).collect()
+}
+
+#[test]
+fn move_or_copy_makes_a_copy_before_the_chosen_sheet() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "7"), (1, 0, "=A1*2")]);
+    assert!(w.action("tab.insert", &Fixed));
+    w.view_mut().set_sheet(0);
+    let first = sheet_names(&w)[0].clone();
+    assert!(w.action("tab.moveCopy", &Fixed));
+    if let Some(f) = w.form.as_mut() {
+        f.set_sel("list", Some(2));
+        f.set_on("copy", true);
+    }
+    w.tabs_form_event(form_impl::FormKind::MoveSheet, &form_impl::Event::Ok);
+    assert!(w.form.is_none());
+    assert_eq!(sheet_names(&w)[2], format!("{first} (2)"));
+    assert_eq!(w.view().sheet(), 2);
+    assert_eq!(input(&w, 1, 0), "=A1*2");
+    // Without "Create a copy" the sheet itself goes there.
+    assert!(w.action("tab.moveCopy", &Fixed));
+    if let Some(f) = w.form.as_mut() {
+        f.set_sel("list", Some(0));
+    }
+    w.tabs_form_event(form_impl::FormKind::MoveSheet, &form_impl::Event::Ok);
+    assert_eq!(sheet_names(&w)[0], format!("{first} (2)"));
+    assert_eq!(sheet_names(&w).len(), 3);
+}
+
+#[test]
+fn f11_puts_a_chart_on_its_own_sheet() {
+    let mut w = window();
+    put(
+        &mut w,
+        &[(0, 0, "a"), (0, 1, "b"), (1, 0, "x"), (1, 1, "3")],
+    );
+    let before = sheet_names(&w);
+    w.handle(Input::Key(Key::F(11), Mods::default()), &Fixed);
+    assert_eq!(sheet_names(&w).len(), 2);
+    assert_eq!(w.view().sheet(), 0);
+    let wb = w.view().engine().workbook().expect("wb");
+    assert_eq!(
+        (wb.sheets[0].charts.len(), wb.sheets[1].charts.len()),
+        (1, 0)
+    );
+    // One undo step.
+    assert!(w.view_mut().engine_mut().undo().expect("undo"));
+    assert_eq!(sheet_names(&w), before);
+    let wb = w.view().engine().workbook().expect("wb");
+    assert!(wb.sheets[0].charts.is_empty());
+}
+
+#[test]
+fn a_drag_resting_past_the_edge_goes_on_scrolling() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "1"), (1, 0, "2")]);
+    let from = cell_xy(&w, 1, 1);
+    press(&mut w, from, 1);
+    let below = (from.0, w.size.1 - 2.0);
+    w.handle(
+        Input::Drag {
+            x: below.0,
+            y: below.1,
+        },
+        &Fixed,
+    );
+    let at = w.view().range_bounds().2;
+    for _ in 0..5 {
+        assert!(w.handle(Input::Tick, &Fixed));
+    }
+    assert_eq!(w.view().range_bounds().2, at + 5);
+    // Back inside the grid it stops; after the release the timer does nothing.
+    let inside = cell_xy(&w, at, 1);
+    w.handle(
+        Input::Drag {
+            x: inside.0,
+            y: inside.1,
+        },
+        &Fixed,
+    );
+    let at = w.view().range_bounds().2;
+    w.handle(Input::Tick, &Fixed);
+    assert_eq!(w.view().range_bounds().2, at);
+    release(&mut w, inside);
+    w.handle(Input::Tick, &Fixed);
+    assert_eq!(w.view().range_bounds().2, at);
+}
+
+#[test]
+fn a_fill_drag_past_the_edge_scrolls_too() {
+    // Thirty ticks past the edge fill thirty rows more than the drag alone.
+    let alone = filled_past_the_edge(0);
+    assert_eq!(filled_past_the_edge(30), alone + 30);
+}
+
+/// Last row filled by a drag below the grid that rests there for `ticks`.
+fn filled_past_the_edge(ticks: usize) -> u32 {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "1"), (1, 0, "2")]);
+    w.view_mut().select((0, 0), (1, 0), (0, 0));
+    let [_, _, r, b] = w.view().sel_rect_for_test().expect("selection on screen");
+    press(&mut w, (r, b), 1);
+    let below = (r - 20.0, w.size.1 - 2.0);
+    w.handle(
+        Input::Drag {
+            x: below.0,
+            y: below.1,
+        },
+        &Fixed,
+    );
+    for _ in 0..ticks {
+        w.handle(Input::Tick, &Fixed);
+    }
+    release(&mut w, below);
+    let last = w.view().range_bounds().2;
+    assert_eq!(input(&w, last, 0), (last + 1).to_string());
+    last
+}
+
+#[test]
+fn ctrl_shift_enter_enters_an_array_formula_over_the_selection() {
+    let mut w = window();
+    put(&mut w, &[(0, 0, "1"), (1, 0, "2"), (2, 0, "3")]);
+    w.view_mut().select((0, 2), (2, 2), (0, 2));
+    w.handle(Input::Text("=A1:A3*2".into()), &Fixed);
+    let both = Mods {
+        ctrl: true,
+        shift: true,
+        ..Mods::default()
+    };
+    w.handle(Input::Key(Key::Enter, both), &Fixed);
+    assert!(!w.view().editing());
+    assert_eq!(input(&w, 0, 2), "{=A1:A3*2}");
+    assert_eq!(input(&w, 2, 2), "{=A1:A3*2}");
+    // F2 shows it without the braces; Ctrl+Shift+Enter in one cell enters the whole again.
+    w.view_mut().select((1, 2), (1, 2), (1, 2));
+    w.handle(Input::Key(Key::F(2), Mods::default()), &Fixed);
+    w.handle(Input::Text("+1".into()), &Fixed);
+    w.handle(Input::Key(Key::Enter, both), &Fixed);
+    assert_eq!(input(&w, 0, 2), "{=A1:A3*2+1}");
+    // Typing into one of its cells is refused.
+    w.view_mut().select((1, 2), (1, 2), (1, 2));
+    w.handle(Input::Text("5".into()), &Fixed);
+    w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+    assert_eq!(input(&w, 1, 2), "{=A1:A3*2+1}");
+}

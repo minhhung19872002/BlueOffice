@@ -66,6 +66,7 @@ mod shape_text_cmd;
 mod shape_xml;
 mod shapes_cmd;
 mod shapes_copy;
+mod sheets_cmd;
 mod slicer_cmd;
 mod smartart_cmd;
 mod solver_cmd;
@@ -625,6 +626,11 @@ enum UndoEntry {
     Cells {
         sheet: usize,
         cells: Vec<(u32, u32, Option<Cell>)>,
+    },
+    /// Previous column settings of a sheet (a column widened for a typed number).
+    Cols {
+        sheet: usize,
+        cols: Vec<bo_model::sheet::ColInfo>,
     },
     /// Whole workbook before a structural change (insert/delete rows…).
     Workbook(Box<Workbook>),
@@ -5279,10 +5285,87 @@ impl SheetEngine {
         if let Some(slot) = self.wb.as_mut() {
             slot.restore_index(index, sheet, &coords);
         }
+        let depth = self.undo.len();
         self.push_undo(UndoEntry::Cells { sheet, cells: old });
         // Tables: header names, automatic expansion, calculated columns (SHEET-TABLE-001).
         self.tables_after_input(sheet, &coords);
+        // One entry (Ctrl+Enter: the same in several cells), not a block of values.
+        if !pasted && cells.windows(2).all(|w| w[0].2 == w[1].2) {
+            self.widen_for_typed(sheet, &coords, depth);
+        }
         Ok(notice)
+    }
+
+    /// Widens the columns whose typed numbers do not fit, in the same undo step (the entry
+    /// at `depth` of the undo list), see [`bo_sheet::typed_width`].
+    fn widen_for_typed(&mut self, sheet: usize, cells: &[(u32, u32)], depth: usize) {
+        let Some(wb) = self.wb.as_deref() else { return };
+        let Some(ws) = wb.sheets.get(sheet) else {
+            return;
+        };
+        let candidates: Vec<(u32, u32)> = cells
+            .iter()
+            .copied()
+            .filter(|&(r, c)| bo_sheet::typed_width::may_widen(wb, ws, r, c))
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        let Ok(geometry) = self.geometry(sheet) else {
+            return;
+        };
+        let metrics = geometry.metrics;
+        let shown: Vec<f64> = candidates
+            .iter()
+            .map(|&(_, c)| geometry.col_width(c))
+            .collect();
+        let Some(wb) = self.wb.as_deref_mut() else {
+            return;
+        };
+        let mut wider: std::collections::BTreeMap<u32, f64> = std::collections::BTreeMap::new();
+        for (&(r, c), &width) in candidates.iter().zip(&shown) {
+            let need =
+                bo_sheet::typed_width::needed(wb, sheet, r, c, &mut self.fonts, &self.locale);
+            if let Some(need) = need.filter(|n| *n - bo_sheet::typed_width::SLACK > width + 0.01) {
+                let e = wider.entry(c).or_insert(need);
+                *e = e.max(need);
+            }
+        }
+        if wider.is_empty() {
+            return;
+        }
+        let ws = &wb.sheets[sheet];
+        let cols = ws.cols.clone();
+        // Drawings keep their size when a column changes: their anchors are part of the step.
+        let drawn = !ws.shape_groups.is_empty();
+        let whole = match self.undo.get(depth) {
+            Some(UndoEntry::Cells { cells, .. }) if drawn => {
+                let mut before = Box::new(wb.clone());
+                for (r, c, cell) in cells {
+                    match cell {
+                        Some(cell) => before.sheets[sheet].cells.insert((*r, *c), cell.clone()),
+                        None => before.sheets[sheet].cells.remove(&(*r, *c)),
+                    };
+                }
+                Some(before)
+            }
+            _ => None,
+        };
+        bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
+            for (c, w) in &wider {
+                bo_sheet::rowcol::set_best_width(ws, &metrics, *c, *w);
+            }
+        });
+        self.invalidate(Some(sheet));
+        // A whole-workbook step already holds the widths before.
+        if let Some(e) = self.undo.get_mut(depth) {
+            if let Some(before) = whole {
+                *e = UndoEntry::Workbook(before);
+            } else if matches!(e, UndoEntry::Cells { .. }) {
+                let typed = std::mem::replace(e, UndoEntry::Group(Vec::new()));
+                *e = UndoEntry::Group(vec![typed, UndoEntry::Cols { sheet, cols }]);
+            }
+        }
     }
 
     fn push_undo(&mut self, e: UndoEntry) {
@@ -5311,6 +5394,15 @@ impl SheetEngine {
             (false, true) => protect::Action::DeleteColumns,
         };
         protect::check(&wb.sheets[sheet], action)?;
+        let end = at.saturating_add(count - 1);
+        let changed = if rows {
+            CellRange::new(CellRef::new(at, 0), CellRef::new(end, MAX_COLS - 1))
+        } else {
+            CellRange::new(CellRef::new(0, at), CellRef::new(MAX_ROWS - 1, end))
+        };
+        if bo_sheet::ops::splits_array(&wb.sheets[sheet], changed, rows, !delete) {
+            return Err(EngineError::Sheet(ARRAY_PART.into()));
+        }
         let before = Box::new(wb.clone());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
@@ -5344,6 +5436,16 @@ impl SheetEngine {
                     inv.push(self.apply(e)?);
                 }
                 return Ok(UndoEntry::Group(inv));
+            }
+            UndoEntry::Cols { sheet, mut cols } => {
+                let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                let ws = wb
+                    .sheets
+                    .get_mut(sheet)
+                    .ok_or(EngineError::PageOutOfRange(sheet))?;
+                std::mem::swap(&mut ws.cols, &mut cols);
+                self.invalidate(Some(sheet));
+                return Ok(UndoEntry::Cols { sheet, cols });
             }
             UndoEntry::Light(step) => {
                 let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
@@ -5379,7 +5481,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 UndoEntry::Workbook(Box::new(cur))
             }
-            UndoEntry::Group(_) | UndoEntry::Light(_) => {
+            UndoEntry::Group(_) | UndoEntry::Light(_) | UndoEntry::Cols { .. } => {
                 return Err(EngineError::Sheet("nested undo group".into()))
             }
         };
@@ -5535,6 +5637,8 @@ impl SheetEngine {
                 c.source_sheet = Some(name.to_owned());
             }
         }
+        // Formulas, names, charts and rules that name the sheet follow.
+        bo_sheet::sheets::rename_references(wb, &old, name);
         self.live.rebuild(wb);
         self.push_undo(UndoEntry::Workbook(before));
         Ok(())
@@ -5549,6 +5653,7 @@ impl SheetEngine {
             return Err(EngineError::Sheet("cannot delete the last sheet".into()));
         }
         let before = Box::new(wb.clone());
+        bo_sheet::sheets::delete_references(wb, sheet);
         wb.sheets.remove(sheet);
         self.live.rebuild(wb);
         self.invalidate(None);

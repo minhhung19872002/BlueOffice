@@ -6012,7 +6012,7 @@ mod tests {
                     &mut Vec::new(),
                 );
                 assert!((title - 14.0).abs() < 1e-6, "{title}");
-                assert!(!rest.is_empty());
+                assert_ne!(rest, [] as [f64; 0]);
                 assert!(rest.iter().all(|s| (s - 9.0).abs() < 1e-6), "{rest:?}");
             }
         }

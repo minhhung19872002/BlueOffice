@@ -2303,6 +2303,12 @@ impl Flow {
         }
     }
 
+    /// Whether the extra spacing of the last line must stay out of a footnote area on this
+    /// page (see [`Flow::fit_count`]).
+    fn keeps_clear_of_notes(&self, ctx: &Ctx<'_>) -> bool {
+        self.foot_h > 0.0 && ctx.doc.modern_layout()
+    }
+
     /// Content `h` tall fits at `y` with `notes_add` more footnote height, of which
     /// `slack` may continue on the next page.
     fn fits(&self, y: f32, h: f32, notes_add: f32, slack: f32) -> bool {
@@ -2484,7 +2490,10 @@ impl Flow {
         let full = self.full_height();
         let whole = pb.keep_lines || pb.keep_next && !splits(pb);
         let need = keep.need(self.bottom - self.foot_h + self.foot_slack - self.y);
-        let need = need.or_else(|| (whole && total <= full).then_some(total));
+        let need = need.or_else(|| {
+            (whole && total <= full)
+                .then(|| total - loose_end(&pb.lines, self.keeps_clear_of_notes(ctx)))
+        });
         if self.room_ahead() && need.is_some_and(|h| !self.fits(self.y, h, 0.0, self.foot_slack)) {
             self.next_room();
         }
@@ -3343,6 +3352,7 @@ impl Flow {
     ) -> Result<Keep, LayoutError> {
         let full = self.full_height();
         let modern = ctx.doc.modern_layout();
+        let noted = self.keeps_clear_of_notes(ctx);
         let mut stops = Vec::new();
         let mut need = 0.0f32;
         // The paragraph above in the chain; its space after is not in `need` yet.
@@ -3382,13 +3392,16 @@ impl Flow {
                     }
                     let whole = p.height();
                     if !p.keep_next || breaks || whole > full {
-                        return Ok(Keep::new(need + kept_head(p), stops));
+                        return Ok(Keep::new(need + kept_head(p, noted), stops));
                     }
                     if splits(p) {
                         if modern {
-                            return Ok(Keep::new(need + kept_head(p), stops));
+                            return Ok(Keep::new(need + kept_head(p, noted), stops));
                         }
-                        stops.push((need + whole, need + kept_head(p)));
+                        stops.push((
+                            need + whole - loose_end(&p.lines, noted),
+                            need + kept_head(p, noted),
+                        ));
                     }
                     need += whole;
                     above = Some(ParaBlock {
@@ -4053,7 +4066,7 @@ fn splits(p: &ParaBlock) -> bool {
 /// else two), else the first line. Measured black-box in the reference word processor
 /// (r13-04: an article heading before a three-line keepLines clause moves with it;
 /// docs/ui/REPORT.md "Dàn trang vòng 13").
-fn kept_head(n: &ParaBlock) -> f32 {
+fn kept_head(n: &ParaBlock, noted: bool) -> f32 {
     let lines = if n.keep_lines || (n.widow_control && n.lines.len() <= 3) {
         n.lines.len()
     } else if n.widow_control {
@@ -4061,7 +4074,18 @@ fn kept_head(n: &ParaBlock) -> f32 {
     } else {
         1
     };
-    n.lines.iter().take(lines).map(|l| l.h).sum()
+    let kept = &n.lines[..lines.min(n.lines.len())];
+    kept.iter().map(|l| l.h).sum::<f32>() - loose_end(kept, noted)
+}
+
+/// Extra line spacing below the last of `lines`, which may pass the bottom margin with kept
+/// paragraphs as well (§17.3.1.33 line; measured, layout round 17: 360 positions of lines at
+/// 1.5 spacing), unless `noted`: a footnote area it must stay clear of.
+fn loose_end(lines: &[Band], noted: bool) -> f32 {
+    match lines.last() {
+        Some(l) if !noted => l.h - l.text_h,
+        _ => 0.0,
+    }
 }
 
 /// A drop cap paragraph's lines stacked into one band, with its text width.

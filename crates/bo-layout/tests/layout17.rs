@@ -1344,3 +1344,53 @@ fn a_kept_paragraph_leaves_the_lines_it_can() {
         assert_eq!(first(14, room, paras), legacy[..n], "14: {room} {paras:?}");
     }
 }
+
+/// §17.3.1.33 line: of the last line of kept paragraphs (§17.3.1.14 keepNext, §17.3.1.15
+/// keepLines) only the text must fit on the page, not the extra spacing below it (10 pt here).
+#[test]
+fn kept_paragraphs_may_leave_their_last_line_spacing_out() {
+    let first = |compat: u16, room: i32, paras: &[(usize, bool, bool)]| -> usize {
+        let mut blocks = vec![lines_of("f", 1, false)];
+        let Block::Paragraph(p) = &mut blocks[0] else {
+            unreachable!()
+        };
+        p.props.line_spacing = Some(LineSpacing::Exact(Twips((700 - room) * 20)));
+        for &(n, next, lines) in paras {
+            let mut b = lines_of("k", n, next);
+            if let Block::Paragraph(p) = &mut b {
+                p.props.line_spacing = Some(LineSpacing::Auto(480));
+                p.props.keep_lines = lines.then_some(true);
+            }
+            blocks.push(b);
+        }
+        let mut sec = Section::new(blocks);
+        page_35_lines(&mut sec);
+        let l = lay(&Document {
+            sections: vec![sec],
+            compat_mode: Some(compat),
+            ..Document::default()
+        });
+        l.pages[0].lines.len() - 1
+    };
+    // Courier New 10 pt: text 11.33 pt high, lines 22.66 pt apart.
+    for compat in [15, 14] {
+        for (paras, n) in [
+            (&[(1, true, false), (2, false, false)][..], 3),
+            (&[(1, true, false), (1, false, false)], 2),
+            (&[(3, false, true)], 3),
+            (&[(1, true, false), (3, false, true)], 4),
+        ] {
+            let text = 22.66 * n as f32 - 11.33;
+            assert_eq!(
+                first(compat, text as i32 + 2, paras),
+                n,
+                "{compat} {paras:?}"
+            );
+            assert_eq!(
+                first(compat, text as i32 - 1, paras),
+                0,
+                "{compat} {paras:?}"
+            );
+        }
+    }
+}

@@ -5,8 +5,8 @@
 
 use bo_layout::{layout_document, LayoutCache, LayoutDocument, Line};
 use bo_model::{
-    Alignment, Block, Document, HalfPoints, ParaProps, Paragraph, Run, RunProps, Section, TabAlign,
-    TabLeader, TabStop, Twips,
+    Alignment, Block, Document, HalfPoints, ParaProps, Paragraph, Run, RunContent, RunProps,
+    Section, TabAlign, TabLeader, TabStop, Twips,
 };
 use bo_text::FontManager;
 

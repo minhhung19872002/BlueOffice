@@ -53,3 +53,9 @@ Không có mạng trong môi trường phát triển để kiểm chứng tiêu 
 - Với 1 241 từ không có tên trong `EXCEPTIONS`, từ khớp hoàn toàn 49,2 → 63,2 % (quy tắc trọng âm): cải thiện đến từ quy
   tắc, không từ danh sách. Quyết định: áp dụng.
 - Quy tắc thêm: không tách âm tiết đọc liền của đuôi `-ed` / `-es` (57 / 57 và 35 / 36 từ đo được).
+- Quy tắc thêm sau khi xem các từ còn lệch: `i` ngắn + phụ âm + `u` đóng âm tiết (min-ute), đuôi `-age`, không tách trước
+  cụm hai chữ + `er`, từ hai âm tiết giữ phụ âm trước `-el`, `-en`, `-in`, `-it`, `-ish`… (fin-ish; level không tách), thêm
+  từ vào `EXCEPTIONS`.
+- Kiểm tra độc lập: 888 từ thông dụng khác, tự chọn và đo sau khi có quy tắc. Từ khớp hoàn toàn: quy tắc cũ 70,8 %, bản vá
+  79,7 %, quy tắc vòng 17 84,5 %. Sau đó danh sách này cũng được dùng để tìm quy tắc hai âm tiết và ngoại lệ, nên số cuối
+  không còn độc lập: 91,8 % (888 từ) và 81,0 % (1 330 từ; chỗ ngắt có trong quy tắc 90,0 %, chỗ ngắt đúng 87,0 %).

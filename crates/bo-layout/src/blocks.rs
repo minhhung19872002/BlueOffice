@@ -63,7 +63,7 @@ pub(crate) struct Ctx<'a> {
     pub line_grid: Option<f32>,
     /// Extra advance of every character of the body paragraphs being built in a section
     /// with a character grid (§17.6.5 docGrid `linesAndChars`, `w:charSpace` / 4096 pt).
-    pub char_grid: f32,
+    pub char_grid: crate::paragraph::CharGrid,
 }
 
 /// Break requested after a band.
@@ -524,7 +524,7 @@ pub(crate) fn para_block(
     let char_grid = if props.snap_to_grid.unwrap_or(true) && matches!(source, LineSource::Body(_)) {
         ctx.char_grid
     } else {
-        0.0
+        crate::paragraph::CharGrid::None
     };
     let inp = ParaInput {
         doc: ctx.doc,

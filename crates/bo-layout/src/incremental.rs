@@ -425,7 +425,7 @@ fn new_ctx<'a>(
         story_zones: None,
         background: None,
         line_grid: None,
-        char_grid: 0.0,
+        char_grid: crate::paragraph::CharGrid::None,
     }
 }
 

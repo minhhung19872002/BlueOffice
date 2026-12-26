@@ -19,6 +19,7 @@
 //! page breaks re-synchronise (see the `incremental` module).
 #![forbid(unsafe_code)]
 
+mod bidi;
 mod blocks;
 mod charfx;
 mod drawing;

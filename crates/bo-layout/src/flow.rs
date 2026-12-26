@@ -191,8 +191,8 @@ pub(crate) struct CachedPara {
     pub width: f32,
     /// Line pitch of the document grid it was built with (§17.6.5).
     pub grid: Option<f32>,
-    /// Character grid advance it was built with (§17.6.5 `linesAndChars`).
-    pub chars: f32,
+    /// Character grid it was built with (§17.6.5).
+    pub chars: crate::paragraph::CharGrid,
     pub block: Arc<ParaBlock>,
 }
 
@@ -3113,13 +3113,7 @@ impl Flow {
             .and_then(|s| s.layout.doc_grid)
             .filter(|g| g.kind.snaps_lines())
             .map(|g| g.line_pitch.to_pt());
-        ctx.char_grid = ctx
-            .doc
-            .sections
-            .get(si)
-            .and_then(|s| s.layout.doc_grid)
-            .filter(|g| g.kind == bo_model::DocGridType::LinesAndChars)
-            .map_or(0.0, |g| g.char_space as f32 / 4096.0);
+        ctx.char_grid = crate::paragraph::CharGrid::of_section(ctx.doc, si);
         let run_in = crate::stylesep28::run_in(ctx.doc, si, k);
         let built = match b {
             Block::Paragraph(p) if !run_in.is_empty() => {

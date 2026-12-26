@@ -25,6 +25,9 @@ tiếng Anh. Mỗi app một nhánh `worktree-agent-*`, gộp vào `merge/next3`
 - Ảnh mẫu ở `tests/fidelity/baseline`: các tệp có biểu đồ đang khác, chờ duyệt lại khi BlueSlide xong phần nét biểu đồ (CI Fidelity đỏ tới lúc đó).
 - Yêu cầu của BlueAdmin: P-OFFICE-14 xong (`eb2b5ad9`, chưa thử với BlueAdmin thật); P-OFFICE-15 (add-in), 16 (số liệu theo
   web/máy tính), 17 (thông điệp của tổ chức, hợp đồng mục 2.6) chưa làm, không gấp.
+  P-OFFICE-15: khuôn đã chốt với BlueAdmin ngày 2026-12-26 (docs/05 mục 9.2 của BlueAdmin), chưa viết route (404 không mã = "chưa hỗ trợ"):
+  `/blueadmin/v1/addins`, id = id manifest, chỉ nhận nội dung manifest JSON; thêm `trusted`, `permissions`, `allowedOrigins`;
+  `assignment` `EVERYONE|SPECIFIC` = ai thấy và cài được, không tự cài, không thay bước đồng ý quyền; tính năng tắt → 409 `addins_disabled`.
 
 ## Tổng quan
 

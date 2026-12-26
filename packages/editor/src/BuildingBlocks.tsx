@@ -103,10 +103,11 @@ export function BlockPreview({ block, query }: { block: BlockInfo; query: Run })
 
 /** The blocks of the engine (`buildingBlocks`); `null` while loading. */
 export function useBlocks(query: Run): [BlockInfo[] | null, () => void] {
+  const language = useTranslation().i18n.language;
   const [list, setList] = useState<BlockInfo[] | null>(null);
   const reload = useCallback(() => {
-    void query({ cmd: 'buildingBlocks' }).then((r) => setList(r?.blocks?.list ?? []));
-  }, [query]);
+    void query({ cmd: 'buildingBlocks', language }).then((r) => setList(r?.blocks?.list ?? []));
+  }, [query, language]);
   useEffect(reload, [reload]);
   return [list, reload];
 }

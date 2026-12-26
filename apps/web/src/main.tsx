@@ -110,12 +110,18 @@ function Editor({
   theme?: ThemeSetting;
 }) {
   return app === 'sheet' ? (
-    <BlueSheetEditor platform={platform} language={language} {...(theme ? { theme } : {})} />
+    <BlueSheetEditor
+      platform={platform}
+      language={language}
+      onLanguageChange={rememberLanguage}
+      {...(theme ? { theme } : {})}
+    />
   ) : app === 'slide' ? (
     <BlueSlideEditor
       platform={platform}
       language={language}
       audience={params.get('audience') ?? undefined}
+      onLanguageChange={rememberLanguage}
       {...(theme ? { theme } : {})}
     />
   ) : (

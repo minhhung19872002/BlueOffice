@@ -143,12 +143,13 @@ function Editor(p: { app: HostedApp; platform: Platform; blank?: boolean }) {
 
 function editorOf(app: HostedApp, platform: Platform, blank = false) {
   return app === 'sheet' ? (
-    <BlueSheetEditor platform={platform} language={language} />
+    <BlueSheetEditor platform={platform} language={language} onLanguageChange={rememberLanguage} />
   ) : app === 'slide' ? (
     <BlueSlideEditor
       platform={platform}
       language={language}
       audience={query.get('audience') ?? undefined}
+      onLanguageChange={rememberLanguage}
       startBlank={blank}
     />
   ) : (

@@ -48,7 +48,13 @@ import {
   type FontMetrics,
 } from './gridFeel';
 import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
-import { createI18n, I18nextProvider, useTranslation, type Language } from '@blueoffice/i18n';
+import {
+  createI18n,
+  engineErrorText,
+  I18nextProvider,
+  useTranslation,
+  type Language,
+} from '@blueoffice/i18n';
 import type {
   TimelineInfo,
   SlicerInfo,
@@ -540,6 +546,8 @@ export interface BlueSheetEditorProps {
   language?: Language;
   /** Light, dark or follow the OS (the embedding host sets it, prompt §6A.2). */
   theme?: ThemeSetting;
+  /** File › Options › Language switched the interface language (the shell may remember it). */
+  onLanguageChange?: (language: Language) => void;
 }
 
 /** Editor state passed to commands. */
@@ -956,7 +964,11 @@ interface Rect {
   h: number;
 }
 
-function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetEditorProps) {
+function SheetEditorInner({
+  platform,
+  theme: themeSetting = 'auto',
+  onLanguageChange,
+}: BlueSheetEditorProps) {
   const { t, i18n } = useTranslation();
   // Macro recorder (CORE-SCRIPT-002): it sees every sheet host call the editor makes.
   const [recorder] = useState(() => new ScriptRecorder('sheet'));
@@ -1329,7 +1341,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setStatus(t('sheetEditor.protection.wrongPassword'));
       // CORE-SEC-001: the workbook is open read-only.
       else if (message.includes(SECURITY_ERRORS.readOnly)) setStatus(t('protect.err.readOnly'));
-      else setStatus(t('sheetEditor.error', { message }));
+      else setStatus(t('sheetEditor.error', { message: engineErrorText(t, e) ?? message }));
     },
     [t],
   );
@@ -2189,11 +2201,18 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [exec, sheet, pivotLabels],
   );
 
-  // New tables and their unnamed columns are named in the language of the interface.
+  // New tables and their unnamed columns are named in the language of the interface; typed and
+  // shown numbers use its separators, as the formula bar does (`decimal`).
   const language = i18n.language;
+  const engineLanguage = useRef(language);
   useEffect(() => {
-    void host?.exec({ cmd: 'setUiLanguage', language }).catch(() => undefined);
-  }, [host, language]);
+    const switched = engineLanguage.current !== language;
+    engineLanguage.current = language;
+    void host
+      ?.exec({ cmd: 'setUiLanguage', language, numbers: true })
+      .then(() => (switched ? refreshInfo() : undefined))
+      .catch(() => undefined);
+  }, [host, language, refreshInfo]);
 
   // One element change of the selected chart = one `chartDesign` command (one undo step).
   const sendChartElements = useCallback(
@@ -5506,6 +5525,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       { shortcut: 'F4', ...has },
     );
     add('options.shortcuts', async () => setShortcutsShown(true));
+    add('view.toggleLanguage', async () => {
+      const next: Language = i18n.language === 'vi-VN' ? 'en-US' : 'vi-VN';
+      await i18n.changeLanguage(next);
+      onLanguageChange?.(next);
+    });
     // The Help tab.
     add('help.search', async () => setSearchOpen(true));
     add('help.training', async () => setTrainingOpen((o) => !o), {
@@ -5520,6 +5544,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       });
     return reg;
   }, [
+    i18n,
+    onLanguageChange,
     enterSheet,
     fileBytes,
     windowPeers.length,

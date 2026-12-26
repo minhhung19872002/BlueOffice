@@ -263,10 +263,14 @@ pub enum SheetCommand {
         categories: Vec<crate::inspect::Category>,
     },
     /// Language of the interface (`en-US`, `vi-VN`): the names given to new tables and to
-    /// their columns without a header. Not part of the workbook.
+    /// their columns without a header, the labels of reports. Not part of the workbook.
     SetUiLanguage {
         /// Language tag.
         language: String,
+        /// The separators and date patterns follow the language too (hosts that do not
+        /// pass the regional settings of the system).
+        #[serde(default)]
+        numbers: bool,
     },
     /// Choices of the next PDF exports (CORE-FMT-002): PDF/A part (`"1b"`,
     /// `"2b"`, `"3b"`), tagged PDF and bookmarks. Returns the choices.
@@ -3571,7 +3575,10 @@ impl SheetEngine {
         let locale = self.locale;
         self.guard(&cmd)?;
         match cmd {
-            C::SetUiLanguage { language } => {
+            C::SetUiLanguage { language, numbers } => {
+                if numbers {
+                    self.set_locale(&language);
+                }
                 self.set_ui_language(&language);
                 Ok(json!({ "ok": true }))
             }

@@ -4280,10 +4280,11 @@ impl SheetEngine {
         &self.locale
     }
 
-    /// Locale for input parsing and display (`vi-VN` default).
+    /// Locale for input parsing and display (`vi-VN` default). Only the language of the tag
+    /// counts: a web page names its language `en`, a system `en-US` or `en_GB`.
     pub fn set_locale(&mut self, tag: &str) {
         let names = self.locale;
-        self.locale = if tag.eq_ignore_ascii_case("en-US") {
+        self.locale = if tag.get(..2).is_some_and(|t| t.eq_ignore_ascii_case("en")) {
             Locale::EN_US
         } else {
             Locale::VI_VN

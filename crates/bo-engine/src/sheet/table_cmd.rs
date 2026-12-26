@@ -117,6 +117,11 @@ impl SheetEngine {
         u: &TableUpdate,
     ) -> Result<Value> {
         self.table_exists(sheet, table)?;
+        let total = if self.locale.vietnamese_names() {
+            "Tổng"
+        } else {
+            "Total"
+        };
         self.edit(sheet, Recalc::All, |wb, _| {
             if let Some(n) = &u.name {
                 tb::rename_table(wb, sheet, table, n).map_err(bad)?;
@@ -125,7 +130,7 @@ impl SheetEngine {
                 tb::set_header_row(wb, sheet, table, h).map_err(bad)?;
             }
             if let Some(t) = u.totals_row {
-                let label = u.totals_label.as_deref().unwrap_or("Tổng");
+                let label = u.totals_label.as_deref().unwrap_or(total);
                 tb::set_totals_row(wb, sheet, table, t, label).map_err(bad)?;
             }
             tb::set_style(wb, sheet, table, &u.style).map_err(bad)?;

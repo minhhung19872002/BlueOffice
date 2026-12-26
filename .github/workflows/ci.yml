@@ -152,6 +152,18 @@ jobs:
   dotnet:
     name: .NET (format, build, test)
     runs-on: ubuntu-latest
+    # A database of this job alone, reachable only from its machine: no password.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bo
+          POSTGRES_DB: bo
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['127.0.0.1:5432:5432']
+        options: --health-cmd "pg_isready -U bo" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      BO_TEST_POSTGRES: Host=127.0.0.1;Username=bo;Database=bo
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.99.1

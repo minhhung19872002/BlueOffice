@@ -251,8 +251,8 @@ export class FileAccessStorage implements DocumentStorage {
     // Over the open file where the host can write there, else through the file dialog.
     if (this.files.replaceFile && /[\\/]/.test(doc.ref.id)) {
       const r = await this.files.replaceFile(doc.ref.id, bytes);
-      if (r !== 'saved') throw new FileSaveError(r);
-      return { ...doc, bytes };
+      if (r === 'changed' || r === 'failed') throw new FileSaveError(r);
+      return { ...doc, bytes, inPlace: r === 'inPlace' ? true : undefined };
     }
     const saved = await this.saveAs(doc.ref.name, bytes);
     if (!saved) throw new FileSaveError('cancelled');

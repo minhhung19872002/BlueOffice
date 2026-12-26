@@ -685,6 +685,7 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
         .filter(|p| !dropped.contains(&p.name))
     {
         let data = overrides.remove(&p.name).unwrap_or_else(|| p.data.clone());
+        let data = crate::hfpicture::repaired(&p.name, &data).unwrap_or(data);
         pkg.put_part(&p.name, data);
     }
     crate::repair::sliced_pivots(&mut pkg);
@@ -1109,7 +1110,7 @@ fn write_pivot_tables(
             if !pt.options.grid_drop_zones {
                 patches.push(("pivotTableDefinition", "gridDropZones", "0"));
             }
-            let mut data = None;
+            let mut data: Option<Vec<u8>> = None;
             for (element, attr, value) in patches {
                 let now = data.as_deref().unwrap_or(&p.data);
                 if let Some(x) = patch_attr(now, element, attr, value) {

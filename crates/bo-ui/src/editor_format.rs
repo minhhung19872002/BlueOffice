@@ -136,6 +136,15 @@ pub(crate) struct FormatPane {
     pub style31: Option<(bo_pdfread::RunStyle, Align)>,
 }
 
+impl FormatPane {
+    /// Another document comes to the front (round 33).
+    pub(crate) fn leave33(&mut self) {
+        self.para = None;
+        self.obj_style = None;
+        self.kerning = None;
+    }
+}
+
 /// Whether text of style `s`, aligned `a`, has what button `cmd` gives.
 pub(crate) fn on31(s: &bo_pdfread::RunStyle, a: Align, cmd: &str) -> bool {
     match cmd {

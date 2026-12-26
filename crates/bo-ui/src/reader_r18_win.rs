@@ -476,8 +476,7 @@ impl ReaderWindow {
             return true;
         }
         if let Some(i) = index("docTab18.").filter(|i| *i < self.tabs.len()) {
-            self.end_typed20();
-            self.active = i;
+            self.front33(i);
             self.show_start = false;
             self.relayout(m);
             return true;

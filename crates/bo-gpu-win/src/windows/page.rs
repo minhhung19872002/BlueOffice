@@ -180,12 +180,14 @@ impl Axis {
     }
 
     /// A hairline centred at `c` of `width` user units: (centre, width) covering whole pixels.
+    /// The width is rounded down, at least one pixel, as desktop word processors do (measured
+    /// at 120 dpi: ½ pt and 1 pt lines are 1 pixel wide, 2¼ pt lines 3).
     fn snap_line(self, c: f32, width: f32) -> (f32, f32) {
         let scale = self.scale.abs();
         if scale < 1e-6 {
             return (c, width);
         }
-        let pixels = (width * scale).round().max(1.0);
+        let pixels = (width * scale + 0.01).floor().max(1.0);
         let device = c * self.scale + self.offset;
         // Odd widths centre on a pixel centre, even widths on a pixel boundary.
         let centre = if pixels % 2.0 == 1.0 {
@@ -194,6 +196,56 @@ impl Axis {
             device.round()
         };
         (c + (centre - device) / self.scale, pixels / scale)
+    }
+}
+
+/// Where the edges of a list's own horizontal lines lie on screen: exact edge → drawn edge.
+///
+/// A vertical border starts at the exact edge of the one across it and a shading ends there: with
+/// the line's width rounded down, both must follow the edge it is drawn with, or they stand out
+/// by a pixel.
+struct RuleEdges(HashMap<i32, f32>);
+
+impl RuleEdges {
+    /// A height in twentieths of a point.
+    fn key(y: f32) -> i32 {
+        (y * 20.0).round() as i32
+    }
+
+    fn new(commands: &[Command], ppp: f32) -> Self {
+        let axis = Axis::y(&IDENTITY, ppp);
+        let mut edges = HashMap::new();
+        let mut depth = 0;
+        for c in commands {
+            match c {
+                Command::PushTransform { .. } => depth += 1,
+                Command::PopTransform => depth -= 1,
+                Command::Line { y1, y2, width, .. } if depth == 0 && y1 == y2 => {
+                    let (y, w) = axis.snap_line(*y1, *width);
+                    for side in [-0.5, 0.5] {
+                        edges.insert(Self::key(y1 + side * width), y + side * w);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self(edges)
+    }
+
+    /// The heights `a`..`b` on whole pixels, under the transform `m`.
+    fn snap_span(&self, m: &Matrix3x2, ppp: f32, a: f32, b: f32) -> (f32, f32) {
+        let axis = Axis::y(m, ppp);
+        let (sa, sb) = axis.snap_span(a, b);
+        if (axis.scale, axis.offset) != (ppp, 0.0) {
+            return (sa, sb);
+        }
+        let at = |y: f32, snapped: f32| self.0.get(&Self::key(y)).copied().unwrap_or(snapped);
+        let (ea, eb) = (at(a, sa), at(b, sb));
+        // Still at least one pixel apart, in the same order.
+        if (eb - ea) * (b - a).signum() * ppp < 0.5 {
+            return (sa, sb);
+        }
+        (ea, eb)
     }
 }
 
@@ -1784,6 +1836,7 @@ impl Device {
         sans_on: &mut Option<bool>,
     ) -> Result<(), String> {
         let pixels_per_point = prep.ppp;
+        let edges = RuleEdges::new(commands, pixels_per_point);
         // SAFETY: every layer and clip pushed here is popped here (also on error); glyph runs,
         // bitmaps and recorded images in `prep` outlive the draw.
         unsafe {
@@ -1979,8 +2032,12 @@ impl Device {
                                 // Borders, rules and shading land on whole device pixels.
                                 (left, right) = Axis::x(&state.transform, pixels_per_point)
                                     .snap_span(left, right);
-                                (top, bottom) = Axis::y(&state.transform, pixels_per_point)
-                                    .snap_span(top, bottom);
+                                (top, bottom) = edges.snap_span(
+                                    &state.transform,
+                                    pixels_per_point,
+                                    top,
+                                    bottom,
+                                );
                             }
                             self.context.FillRectangle(
                                 &D2D_RECT_F {
@@ -2065,7 +2122,12 @@ impl Device {
                                 } else if x1 == x2 {
                                     let (x, w) = ax.snap_line(*x1, *width);
                                     (a.X, b.X, stroke) = (x, x, w);
-                                    (a.Y, b.Y) = ay.snap_span(*y1, *y2);
+                                    (a.Y, b.Y) = edges.snap_span(
+                                        &state.transform,
+                                        pixels_per_point,
+                                        *y1,
+                                        *y2,
+                                    );
                                 }
                             }
                             self.context.DrawLine(a, b, &brush, stroke, &style);

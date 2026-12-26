@@ -191,7 +191,9 @@ fn the_editor_shows_the_attachments_panel() {
     // Round 14: the editor always offers Layers, as the reference editor does.
     assert!(w.r.control_rect("nav.layers").is_some());
     w.r.run_command("nav.attachments", &Fixed);
-    assert!(w.r.panel8(crate::reader_window::Panel::Attachments));
+    assert!(crate::ReaderWindow::panel8(
+        crate::reader_window::Panel::Attachments
+    ));
     w.r.panel_command8("att.add", &Fixed);
     size(&mut w, 1500.0);
     // The editor's own File Attachment tool takes over.

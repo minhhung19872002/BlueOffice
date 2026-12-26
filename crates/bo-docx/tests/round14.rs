@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use bo_docx::{read_docx, write_docx, CT_DOCUMENT};
+use bo_model::run_fx::TextEffects;
 use bo_model::{Block, Document, ParaProps, Paragraph, Run, RunProps, Section, Twips};
 use bo_opc::{Limits, Package, Relationship, TargetMode, REL_OFFICE_DOCUMENT};
 
@@ -104,6 +105,42 @@ fn collapsed_written_after_outline_level_with_its_namespace() {
     assert!(root.contains(r#"mc:Ignorable="w15""#), "{root}");
     let back = read_docx(&bytes).unwrap();
     assert_eq!(first_props(&back).collapsed, Some(true));
+}
+
+/// w14 elements of a new document are declared ignorable at the root of their part (ECMA-376
+/// Part 3, §10.2.1): OpenXmlValidator refused `w14:ligatures` in docDefaults without it.
+#[test]
+fn w14_elements_of_a_new_document_are_ignorable() {
+    let fx = TextEffects {
+        ligatures: Some("standardContextual".into()),
+        ..TextEffects::default()
+    };
+    let props = RunProps {
+        effects: Some(Box::new(fx)),
+        ..RunProps::default()
+    };
+    let doc = Document {
+        default_run: props.clone(),
+        sections: vec![Section {
+            blocks: vec![Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run::text("fi", props)],
+            ))],
+            ..Section::default()
+        }],
+        ..Document::default()
+    };
+    let bytes = write_docx(&doc).unwrap();
+    for (name, root) in [
+        ("/word/document.xml", "<w:document"),
+        ("/word/styles.xml", "<w:styles"),
+    ] {
+        let xml = part(&bytes, name);
+        assert!(xml.contains("<w14:ligatures"), "{xml}");
+        let tag = &xml[xml.find(root).unwrap()..];
+        let tag = &tag[..tag.find('>').unwrap()];
+        assert!(tag.contains(r#"mc:Ignorable="w14""#), "{tag}");
+    }
 }
 
 /// Index and table entries (§17.16.5.72 XE …) are complex fields: as `w:fldSimple`, which earlier
@@ -244,6 +281,16 @@ fn entry_fields_are_repaired_in_every_story() {
         let name = format!("/word/{name}.xml");
         assert_eq!(part(&kept, &name), part(&plain, &name), "{name}");
     }
+}
+
+/// §17.15.1.78 CT_Settings is a sequence: a setting added to a file goes before `w:compat`.
+#[test]
+fn form_shading_is_added_before_compat() {
+    let mut doc = read_docx(&write_docx(&Document::default()).unwrap()).unwrap();
+    doc.design.do_not_shade_form_data = true;
+    let settings = part(&write_docx(&doc).unwrap(), "/word/settings.xml");
+    let at = settings.find("<w:doNotShadeFormData/>").unwrap();
+    assert!(at < settings.find("<w:compat>").unwrap(), "{settings}");
 }
 
 #[test]

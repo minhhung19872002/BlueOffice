@@ -27,7 +27,10 @@ impl PrintDialog {
             if self.answers.len() <= i {
                 self.answers.resize(i + 1, PaperAnswer::Unasked);
             }
-            self.answers[i] = answer;
+            let news = std::mem::replace(&mut self.answers[i], answer) != answer;
+            if news && i == self.printer {
+                self.printer_known33();
+            }
         }
     }
 

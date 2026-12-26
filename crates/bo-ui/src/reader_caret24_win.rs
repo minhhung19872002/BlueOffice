@@ -100,6 +100,12 @@ fn word(t: &TextLayer, at: usize, on: bool) -> usize {
 }
 
 impl ReaderWindow {
+    /// Another document comes to the front (round 33).
+    pub(crate) fn leave_place33(&mut self) {
+        self.caret24.place = None;
+        self.caret24.from = 0;
+    }
+
     fn caret_on24(&self) -> bool {
         self.prefs6.prefs.access.caret
             && self.showing_doc()

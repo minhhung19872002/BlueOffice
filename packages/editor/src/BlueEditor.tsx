@@ -53,6 +53,7 @@ import {
   FileSaveError,
   PASSWORD_REQUIRED,
   replaceMessage,
+  savedMessage,
   sameType,
   blocksOfGroup,
   SPLIT_DEFAULT,
@@ -2111,7 +2112,11 @@ function EditorInner({
         await controller.current?.run({ cmd: 'state' });
         store.setState({
           recovered: false,
-          status: { kind: 'info', key: 'status.saved', params: { name: doc.ref.name } },
+          status: {
+            kind: 'info',
+            key: savedMessage(doc, 'status.saved'),
+            params: { name: doc.ref.name },
+          },
         });
       } catch (e) {
         fail('errors.save', e);

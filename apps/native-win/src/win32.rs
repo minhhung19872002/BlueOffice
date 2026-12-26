@@ -52,8 +52,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     NCCALCSIZE_PARAMS, PM_REMOVE, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
     SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
-    WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WM_QUIT, WM_RBUTTONUP,
+    WM_ENDSESSION, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
+    WM_NCMOUSEMOVE, WM_QUERYENDSESSION, WM_QUIT, WM_RBUTTONUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowTextW, IDC_HAND, IDC_SIZEALL};
 
@@ -91,6 +91,11 @@ pub trait Handler {
     fn close_requested(&mut self) -> bool {
         true
     }
+    /// The user signs out or shuts down: whether anything would be lost. Must not wait for an
+    /// answer.
+    fn unsaved(&mut self) -> bool {
+        !self.close_requested()
+    }
     /// Text may be dropped on the window from other applications (OLE drag and drop).
     fn accepts_drops(&self) -> bool {
         false
@@ -124,6 +129,10 @@ pub trait Handler {
     /// links it to this one (round 18).
     fn sync_scroll(&mut self, _dy: f32) {}
 }
+
+/// The question about unsaved changes, signing out.
+#[path = "win32_close.rs"]
+pub mod close;
 
 #[path = "ole_drag.rs"]
 pub mod ole_drag;
@@ -1253,12 +1262,25 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             }
             LRESULT(0)
         }
-        WM_CLOSE if with_handler(|h| h.close_requested()) == Some(false) => {
+        // A busy handler (`None`: a file dialog or a print job is open) keeps the window too.
+        WM_CLOSE if with_handler(|h| h.close_requested()) != Some(true) => {
             let requests = with_handler(|h| h.window_requests()).unwrap_or_default();
             for r in requests {
                 window_request(hwnd, &r);
             }
             // The handler asks for a frame (`wants_frame`) to show its question.
+            LRESULT(0)
+        }
+        WM_QUERYENDSESSION => {
+            let unsaved = with_handler(|h| h.unsaved()) != Some(false);
+            if unsaved && multi18::only_window() {
+                // The question is there when the user comes back to the window.
+                window_request(hwnd, &Request::Close);
+            }
+            close::query_end_session(hwnd, !unsaved)
+        }
+        WM_ENDSESSION => {
+            close::end_session(hwnd);
             LRESULT(0)
         }
         WM_DESTROY => {
@@ -1602,6 +1624,18 @@ pub fn clipboard_kinds() -> (bool, bool, bool) {
 
 // ---------------------------------------------------------------- file dialogs
 
+/// The window a dialog belongs to (it takes no input while the dialog is open): the one whose
+/// message is being handled, else this thread's active window.
+fn dialog_owner() -> Option<HWND> {
+    let h = HWND(current_window() as *mut _);
+    if !h.is_invalid() {
+        return Some(h);
+    }
+    // SAFETY: plain query of this thread's active window.
+    let active = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() };
+    (!active.is_invalid()).then_some(active)
+}
+
 /// Show the system Open (`save` false) or Save As dialog with `filters` (name, pattern such as
 /// `*.docx`); the chosen path, if any.
 pub fn file_dialog(save: bool, filters: &[(&str, &str)], name: &str) -> Option<std::path::PathBuf> {
@@ -1667,7 +1701,7 @@ pub fn file_dialog_in(
                 let _ = dialog.SetFolder(&item);
             }
         }
-        dialog.Show(None).ok()?;
+        dialog.Show(dialog_owner()).ok()?;
         let item = dialog.GetResult().ok()?;
         let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let out = path.to_string().ok();
@@ -1706,7 +1740,7 @@ pub fn files_dialog(filters: &[(&str, &str)]) -> Vec<std::path::PathBuf> {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
             d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM)?;
             d.SetFileTypes(&spec)?;
-            d.Show(None)?;
+            d.Show(dialog_owner())?;
             let items = d.GetResults()?;
             for i in 0..items.GetCount()? {
                 let path = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
@@ -1741,7 +1775,7 @@ pub fn folder_dialog() -> Option<std::path::PathBuf> {
         let opts = d.GetOptions().ok()?;
         d.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM)
             .ok()?;
-        d.Show(None).ok()?;
+        d.Show(dialog_owner()).ok()?;
         let item = d.GetResult().ok()?;
         let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let out = path.to_string().ok();

@@ -275,6 +275,25 @@ const PICTURE_FORMULAS: &str = concat!(
     r#"<v:f eqn="prod @7 21600 pixelHeight"/><v:f eqn="sum @10 21600 0"/></v:formulas>"#
 );
 
+/// The start of the picture type written before it had its formulas.
+const OLD_PICTURE_TYPE: &str = "<v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\" o:spt=\"75\" o:preferrelative=\"t\" path=\"m,l,21600r21600,l21600,xe\" filled=\"f\" stroked=\"f\"><v:stroke joinstyle=\"miter\"/><v:path";
+
+/// Completes the picture type of a drawing (`.vml` part) saved before the type had its formulas:
+/// the reference spreadsheet crashes on such a workbook. `None` for every other part.
+pub(crate) fn repaired(name: &str, data: &[u8]) -> Option<Vec<u8>> {
+    let ext = name.rsplit_once('.')?.1;
+    if !ext.eq_ignore_ascii_case("vml") {
+        return None;
+    }
+    let xml = std::str::from_utf8(data).ok()?;
+    xml.contains(OLD_PICTURE_TYPE).then(|| {
+        let good = OLD_PICTURE_TYPE
+            .replace("m,l,21600r21600,l21600,xe", "m@4@5l@4@11@9@11@9@5xe")
+            .replace("<v:path", &format!("{PICTURE_FORMULAS}<v:path"));
+        xml.replace(OLD_PICTURE_TYPE, &good).into_bytes()
+    })
+}
+
 /// An empty header / footer drawing with shape ids in block `block` and the picture-frame
 /// shape type (`o:spt="75"`). The type has its formulas and the path that uses them (ECMA-376
 /// Part 4, §19.1.2.6 formulas, §19.1.2.20 shapetype): the reference spreadsheet crashes on a
@@ -465,18 +484,54 @@ mod tests {
         assert!(xml.contains(r#"path="m@4@5l@4@11@9@11@9@5xe""#), "{xml}");
         // BO_HF_OUT=<file.xlsx> keeps a workbook with a header picture, to open elsewhere.
         if let Ok(out) = std::env::var("BO_HF_OUT") {
-            let mut wb = Workbook::new();
-            wb.sheets[0].page_setup.odd_header = Some("&C&G".into());
-            let picture = NewPicture {
-                data: include_bytes!("../../../apps/desktop/src-tauri/icons/32x32.png"),
-                ext: "png",
-                width: 60.0,
-                height: 30.0,
-                title: "logo",
-            };
-            set_picture(&mut wb, 0, "CH", Some(picture)).unwrap();
-            std::fs::write(out, crate::write_xlsx(&wb).unwrap()).unwrap();
+            std::fs::write(out, crate::write_xlsx(&with_header_picture()).unwrap()).unwrap();
         }
+    }
+
+    fn with_header_picture() -> Workbook {
+        let mut wb = Workbook::new();
+        wb.sheets[0].page_setup.odd_header = Some("&C&G".into());
+        let picture = NewPicture {
+            data: include_bytes!("../../../apps/desktop/src-tauri/icons/32x32.png"),
+            ext: "png",
+            width: 60.0,
+            height: 30.0,
+            title: "logo",
+        };
+        set_picture(&mut wb, 0, "CH", Some(picture)).unwrap();
+        wb
+    }
+
+    /// A workbook saved with the incomplete picture type is repaired when it is saved again; other
+    /// drawings stay as they are.
+    #[test]
+    fn an_incomplete_picture_type_is_repaired_on_save() {
+        let mut wb = with_header_picture();
+        let vml = hf_part(&wb.sheets[0]).unwrap();
+        let good = part(&wb.opaque.parts, &vml).unwrap().data.clone();
+        let text = String::from_utf8(good.clone()).unwrap();
+        let old = text
+            .replace(PICTURE_FORMULAS, "")
+            .replace("m@4@5l@4@11@9@11@9@5xe", "m,l,21600r21600,l21600,xe");
+        assert!(old.contains(OLD_PICTURE_TYPE), "{old}");
+        // The same type written by another program (one more attribute) is not ours to change.
+        let other = old.replace("<v:shapetype ", "<v:shapetype o:oned=\"f\" ");
+        let saved_vml = |data: &str, wb: &mut Workbook| {
+            put(&mut wb.opaque.parts, &vml, None, data.as_bytes().to_vec());
+            // BO_HF_OLD_OUT=<file.xlsx> keeps the repaired workbook, to open elsewhere.
+            let bytes = crate::write_xlsx(wb).unwrap();
+            if let (true, Ok(out)) = (data == old, std::env::var("BO_HF_OLD_OUT")) {
+                std::fs::write(out, &bytes).unwrap();
+            }
+            let again = crate::read_xlsx(&bytes).unwrap();
+            assert_eq!(pictures(&again.sheets[0], &again.opaque.parts).len(), 1);
+            part(&again.opaque.parts, &vml).unwrap().data.clone()
+        };
+        assert_eq!(saved_vml(&old, &mut wb), good);
+        assert_eq!(saved_vml(&text, &mut wb), good);
+        assert_eq!(saved_vml(&other, &mut wb), other.as_bytes());
+        assert!(repaired(&vml, &good).is_none());
+        assert!(repaired("/xl/custom.xml", old.as_bytes()).is_none());
     }
 
     #[test]

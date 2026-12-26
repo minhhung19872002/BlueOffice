@@ -832,6 +832,102 @@ mod tests {
     }
 
     #[test]
+    fn rule_widths_round_down_to_whole_pixels() {
+        use bo_render::{Command, PageList, Rgba};
+        let device = super::Device::new().expect("Direct2D hardware or WARP");
+        let fonts = bo_text::FontManager::new();
+        // Measured on the reference word processor at 120 dpi.
+        for (points, pixels) in [(0.5, 1), (1.0, 1), (1.5, 2), (2.25, 3)] {
+            let line = |x1, y1, x2, y2| Command::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: points,
+                color: Rgba(0, 0, 0, 255),
+                dash: None,
+            };
+            let page = PageList {
+                width: 48.0,
+                height: 48.0,
+                commands: vec![line(0.0, 12.3, 48.0, 12.3), line(30.4, 0.0, 30.4, 48.0)],
+            };
+            let image = device
+                .render_page(&page, &fonts, 120.0 / 72.0, &|_| None)
+                .unwrap();
+            let width = image.width as usize;
+            let grey = |x: usize, y: usize| image.pixels[(y * width + x) * 4];
+            let column: Vec<u8> = (0..image.height as usize).map(|y| grey(8, y)).collect();
+            let row: Vec<u8> = (0..width).map(|x| grey(x, 60)).collect();
+            for across in [column, row] {
+                assert!(across.iter().all(|&v| v == 0 || v == 255), "{across:?}");
+                let dark = across.iter().filter(|&&v| v == 0).count();
+                assert_eq!(dark, pixels, "{points} pt");
+            }
+        }
+    }
+
+    #[test]
+    fn borders_and_shading_meet_the_line_across_them() {
+        use bo_render::{Command, PageList, Rgba};
+        let device = super::Device::new().expect("Direct2D hardware or WARP");
+        let fonts = bo_text::FontManager::new();
+        for step in 0..20 {
+            // A table row: its top line lies below `top`, the next one below `end`.
+            let top = 12.0 + step as f32 * 0.17;
+            let end = top + 16.4;
+            let line = |x1, y1, x2, y2| Command::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: 1.0,
+                color: Rgba(0, 0, 0, 255),
+                dash: None,
+            };
+            let page = PageList {
+                width: 48.0,
+                height: 48.0,
+                commands: vec![
+                    Command::FillRect {
+                        x: 9.0,
+                        y: top,
+                        w: 27.0,
+                        h: end - top,
+                        color: Rgba(200, 200, 200, 255),
+                    },
+                    line(9.0, top + 0.5, 36.0, top + 0.5),
+                    line(9.0, end + 0.5, 36.0, end + 0.5),
+                    line(18.0, top, 18.0, end),
+                ],
+            };
+            let image = device
+                .render_page(&page, &fonts, 120.0 / 72.0, &|_| None)
+                .unwrap();
+            let width = image.width as usize;
+            let column = |x: usize| -> Vec<u8> {
+                (0..image.height as usize)
+                    .map(|y| image.pixels[(y * width + x) * 4])
+                    .collect()
+            };
+            // Beside the vertical line: white, the line, the shading, the line, white.
+            let beside = column(45);
+            let mut runs = beside.clone();
+            runs.dedup();
+            assert_eq!(runs, [255, 0, 200, 0, 255], "top {top}");
+            // The vertical line starts and ends with them.
+            let first = |c: &[u8]| c.iter().position(|v| *v == 0);
+            let last = |c: &[u8]| c.iter().rposition(|v| *v == 0);
+            let through = (0..width)
+                .map(column)
+                .max_by_key(|c| c.iter().filter(|v| **v == 0).count())
+                .unwrap();
+            assert_eq!(first(&through), first(&beside), "top {top}");
+            assert_eq!(last(&through), last(&beside), "top {top}");
+        }
+    }
+
+    #[test]
     fn a_region_matches_the_same_band_of_the_full_page() {
         use bo_render::{Command, Glyph, PageList, Rgba};
         let device = super::Device::new().expect("Direct2D hardware or WARP");

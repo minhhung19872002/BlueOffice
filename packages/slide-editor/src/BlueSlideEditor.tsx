@@ -118,6 +118,8 @@ import {
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
+  savedMessage,
+  type SavedFile,
   THEME_MIME,
   MODEL3D_FILES,
   WRONG_PASSWORD,
@@ -430,6 +432,7 @@ import {
   type MasterState,
 } from './masterView';
 import masterStyles from './masterView.module.css';
+import { useMasterTabInFront } from './masterFront';
 import { NotesPageView } from './notesPage';
 import { OutlineView } from './outlineView';
 import { PeerBadges, peersBySlide } from './peerBadges';
@@ -2604,14 +2607,14 @@ function SlideEditorInner({
       }
       const notify = (reason: 'changed' | 'failed') => setStatus(t(replaceMessage(reason)));
       // Written: the name chosen in the file dialog, and where it is.
-      const written = async (saved: { path: string; name: string }) => {
+      const written = async (saved: SavedFile) => {
         setFileName(saved.name);
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
         await engine.markSaved();
         platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
-        setStatus(t('slideEditor.saved', { name: saved.path }));
+        setStatus(t(savedMessage(saved, 'slideEditor.saved'), { name: saved.path }));
       };
       typed.send();
       await ctrl.idle();
@@ -5238,6 +5241,11 @@ function SlideEditorInner({
     loadPalette,
     loadSmartArtPreviews,
   ]);
+  useMasterTabInFront(
+    state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null,
+    ribbonTab,
+    setRibbonTab,
+  );
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;

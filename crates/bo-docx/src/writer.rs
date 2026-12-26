@@ -433,13 +433,20 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
     s
 }
 
-/// When `content` holds w15 elements ([MS-DOCX] 2.6.1.1 collapsed …), the root start tag
-/// `root` of `xml` declares the w15 namespace as ignorable (ECMA-376 Part 3, §10.2.1
-/// mc:Ignorable), as the reference writes it, so older consumers skip them.
-fn ignorable_w15(xml: &str, root: &str, content: &str) -> String {
-    if !content.contains("<w15:") {
-        return xml.to_owned();
+/// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
+/// the root start tag `root` of `xml` declares their namespaces as ignorable (ECMA-376 Part 3,
+/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them.
+fn ignorable_ext(xml: &str, root: &str, content: &str) -> String {
+    let mut out = xml.to_owned();
+    for (prefix, ns) in [("w14", W14_NS), ("w15", W15_NS)] {
+        if content.contains(&format!("<{prefix}:")) {
+            out = ignorable(&out, root, prefix, ns);
+        }
     }
+    out
+}
+
+fn ignorable(xml: &str, root: &str, prefix: &str, ns: &str) -> String {
     let Some(at) = find_element(xml, root) else {
         return xml.to_owned();
     };
@@ -448,8 +455,8 @@ fn ignorable_w15(xml: &str, root: &str, content: &str) -> String {
     };
     let tag = &xml[at..end];
     let mut add = String::new();
-    if !tag.contains("xmlns:w15=") {
-        let _ = write!(add, " xmlns:w15=\"{W15_NS}\"");
+    if !tag.contains(&format!("xmlns:{prefix}=")) {
+        let _ = write!(add, " xmlns:{prefix}=\"{ns}\"");
     }
     if !tag.contains("xmlns:mc=") {
         let _ = write!(add, " xmlns:mc=\"{MC_NS}\"");
@@ -458,11 +465,11 @@ fn ignorable_w15(xml: &str, root: &str, content: &str) -> String {
     if let Some(i) = tag.find("mc:Ignorable=\"") {
         let v = i + "mc:Ignorable=\"".len();
         let close = tag[v..].find('"').map_or(tag.len(), |c| v + c);
-        if !tag[v..close].split_whitespace().any(|p| p == "w15") {
-            tag.insert_str(close, " w15");
+        if !tag[v..close].split_whitespace().any(|p| p == prefix) {
+            tag.insert_str(close, &format!(" {prefix}"));
         }
     } else {
-        add.push_str(" mc:Ignorable=\"w15\"");
+        let _ = write!(add, " mc:Ignorable=\"{prefix}\"");
     }
     let self_closing = tag.ends_with('/');
     if self_closing {
@@ -676,7 +683,7 @@ impl Writer<'_> {
                 None => with_background(&prefix, bg),
             },
         };
-        let prefix = ignorable_w15(&prefix, "w:document", &body);
+        let prefix = ignorable_ext(&prefix, "w:document", &body);
         let xml = format!("{prefix}{body}{suffix}");
         if self.doc.source.is_some() {
             self.pkg.put_part(main, xml.into_bytes());
@@ -1065,14 +1072,13 @@ impl Writer<'_> {
         // A moved floating picture (§20.4.2.3 anchor position) is written again; the
         // reader stores the fingerprint of the position it read.
         let moved = src.fingerprint != 0 && src.fingerprint != fingerprint(&img.anchor);
-        let locked = x
-            .split_once("graphicFrameLocks")
-            .and_then(|(_, r)| r.split_once("noChangeAspect=\""))
-            .map(|(_, r)| r.starts_with('1') || r.starts_with("true"));
+        // The drawing the reader took the picture from.
+        let in_choice = bo_model::chart_part::is_chart_name(&img.media)
+            || bo_model::diagram::is_group_name(&img.media);
         moved
-            || locked != img.lock_aspect()
-            || !(x.contains(&format!("cx=\"{}\"", img.width.0))
-                && x.contains(&format!("cy=\"{}\"", img.height.0)))
+            || crate::frame::read(x, in_choice).is_none_or(|f| {
+                f.lock_aspect != img.lock_aspect() || f.size != (img.width, img.height)
+            })
     }
 
     /// Source XML of an unmoved picture, patched when its media, adjustments, crop or
@@ -1099,6 +1105,13 @@ impl Writer<'_> {
     }
 
     fn patched_picture(&mut self, xml: &str, img: &Image) -> String {
+        // A picture in a chart, diagram, group or canvas is a part of that object, not `img`.
+        if img.media.ends_with(".xml")
+            || bo_model::chart_part::is_chart_name(&img.media)
+            || bo_model::diagram::is_group_name(&img.media)
+        {
+            return xml.to_owned();
+        }
         let Some(mut p) = crate::picture::read(xml) else {
             return xml.to_owned();
         };
@@ -2203,7 +2216,7 @@ impl Writer<'_> {
             s.push_str("</w:style>");
         }
         s.push_str("</w:styles>");
-        let s = ignorable_w15(&s, "w:styles", &s);
+        let s = ignorable_ext(&s, "w:styles", &s);
         let part = existing.unwrap_or_else(|| "/word/styles.xml".into());
         self.pkg.add_part(&part, CT_STYLES, s.into_bytes())?;
         self.rels.id_for(REL_STYLES, &part, false);
@@ -2623,7 +2636,7 @@ impl Writer<'_> {
         if src.is_none_or(|p| p.do_not_shade_form_data != plain_forms) {
             s = remove_empty_element(&s, "w:doNotShadeFormData");
             if plain_forms {
-                let after = settings_after("doNotShadeFormData");
+                let after = settings_after_even_odd("doNotShadeFormData");
                 s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
             }
         }

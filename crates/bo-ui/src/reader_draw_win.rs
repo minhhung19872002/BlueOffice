@@ -282,6 +282,15 @@ impl ReaderWindow {
         }
     }
 
+    /// Another document comes to the front (round 33): the tool stays, the half-drawn shape
+    /// does not go with it.
+    pub(crate) fn leave_draw33(&mut self) {
+        self.draw.points.clear();
+        self.draw.cursor = None;
+        self.draw.dragging = false;
+        self.draw.resize = None;
+    }
+
     fn set_draw_tool(&mut self, tool: Option<DrawTool>) {
         if let Some(old) = self.draw.tool {
             self.on.remove(old.command());

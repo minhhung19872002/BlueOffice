@@ -35,7 +35,9 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - bo-sheet, bo-xlsx, bo-query, bo-formula: qua. sheet-editor: 392 test qua. clippy, fmt, tsc, eslint, prettier: sạch.
 - bo-engine toàn bộ: còn **2 test đỏ, đỏ sẵn ở `12258291`** (đã chạy lại ở đó): `recommended_charts_follow_the_data` (`sheet_quick_analysis`), `slide_display_list_snapshots` (`slides`). Đều thuộc biểu đồ, không sửa.
 - `bo-cli validate --openxml off` (chỉ cấu trúc OPC): các tệp sinh ra ở mục 1, 2, 4 hợp lệ.
-- E2E Chromium (WASM mới): @@E2E@@
+- E2E Chromium (WASM mới): 47 qua, **2 đỏ, đỏ y như vậy ở bản web dựng từ `12258291`**: `sheet-pivot-extras.spec.ts:45` (hộp thoại Field Settings, vùng tránh) và `sheet.spec.ts:22` (tên tệp tải về là `download`, không có `.xlsx`).
+  - Đã chạy: `sheet`, `sheet-pivot*`, `sheet-datamodel`, `sheet-query`, `sheet-slicer`, `sheet-timeline`, `sheet-notes`, `sheet-flash-ttc-layout`, `sheet-array-links`, `sheet-views`, `sheet-merged-cells`, `sheet-outline-tools`, `sheet-whatif`, `office-behaviour-sheet-data`.
+  - `sheet-notes` đỏ một lần (hết 60 giây chờ tải về, khi máy đang chạy việc khác), chạy lại thì qua; chưa tìm nguyên nhân.
 
 ## Chưa kiểm
 

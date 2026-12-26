@@ -107,6 +107,7 @@ pub fn run() -> Result<(), String> {
         "Presentation1.pptx".into()
     };
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
+    bo_engine::set_interface_language(&locale);
     let mut view = SlideWindow::new(SlideView::new(engine)?, &locale, &name);
     let offset = win32::utc_offset_minutes();
     SlideWindow::set_utc_offset_minutes(offset);

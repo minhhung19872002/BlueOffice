@@ -13,6 +13,16 @@ pub(crate) const RING_EM: f64 = 1.23;
 /// Room of one label line along the wall of a 3-D chart in ems: 1.351 is refused, 1.36 taken.
 pub(crate) const WALL_EM: f64 = 1.355;
 
+/// [`WALL_EM`] for a kind of chart: at 9 pt columns up to 5 step by 0.5 in a chart 288 pt high, not in
+/// 287; lines in one of 296 pt, not in 292.
+pub(crate) fn wall_em(kind: &ChartKind) -> f64 {
+    match kind {
+        ChartKind::Bar => WALL_EM - 0.012,
+        ChartKind::Line => WALL_EM + 0.008,
+        _ => WALL_EM,
+    }
+}
+
 /// The values an axis has to show.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Extent {
@@ -426,6 +436,16 @@ mod tests {
         assert_eq!(ring(100.0, 105.0, 264.0, 8.0), (97.0, 105.0, 1.0));
         assert_eq!(ring(95.0, 120.0, 252.0, 12.0), (0.0, 120.0, 20.0));
         assert_eq!(ring(95.0, 120.0, 233.0, 18.0), (0.0, 150.0, 50.0));
+        // Walls of charts 287 and 288 pt (columns), 292 and 296 pt high (lines), 9 pt.
+        let step = |kind, length: f64| {
+            tight_scale(1.8, 5.0, length, wall_em(&kind) * 9.0)
+                .unwrap()
+                .2
+        };
+        assert_eq!(step(ChartKind::Bar, 120.4), 1.0);
+        assert_eq!(step(ChartKind::Bar, 121.0), 0.5);
+        assert_eq!(step(ChartKind::Line, 122.2), 1.0);
+        assert_eq!(step(ChartKind::Line, 124.5), 0.5);
         // 3-D columns.
         let wall = |lo, hi, ph: f64, f: f64| tight_scale(lo, hi, ph, WALL_EM * f).unwrap();
         // Walls of the length they have on the page: line charts of 9 pt, columns of 9 and 12 pt,

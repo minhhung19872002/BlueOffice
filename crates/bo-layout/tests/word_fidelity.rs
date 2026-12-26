@@ -1393,19 +1393,80 @@ fn a_first_line_beside_a_wrapped_object_keeps_its_indent() {
     assert!((x(1) - edge).abs() < 0.1, "second line at {}", x(1));
 }
 
+/// §17.3.2.24 position: line pitches measured in the reference (layout round 17, twelve
+/// Times New Roman 12 pt lines per case; averages, ±0.1 pt).
 #[test]
-fn a_path_breaks_before_its_slash() {
-    // gen-20: the reference word processor starts the next line with "/the/end…".
-    let url = "https://example.com/a/very/long/path/that/keeps/going/and/going/without/any/\
-               space/at/all/until/the/end/of/the/line/and/more";
-    let d = doc(vec![para(url, 0, 0, SINGLE)]);
+fn raised_and_lowered_text_moves_its_box() {
+    let pitch = |half_points: i32, alone: bool, spacing: LineSpacing| {
+        let shifted = Run::text(
+            "Agh",
+            RunProps {
+                position: Some(half_points),
+                ..Default::default()
+            },
+        );
+        let block = |runs: Vec<Run>| {
+            Block::Paragraph(Paragraph::new(
+                ParaProps {
+                    space_before: Some(Twips(0)),
+                    space_after: Some(Twips(0)),
+                    line_spacing: Some(spacing),
+                    ..ParaProps::default()
+                },
+                runs,
+            ))
+        };
+        let runs = if alone {
+            vec![shifted]
+        } else {
+            vec![Run::text("text ", RunProps::default()), shifted]
+        };
+        let l = run(&doc(vec![block(runs.clone()), block(runs)]));
+        lines(&l, 1)[0].top - lines(&l, 0)[0].top
+    };
+    let wide = LineSpacing::Auto(300);
+    for (pos, alone, spacing, measured) in [
+        (6, false, SINGLE, 16.82),
+        (12, false, SINGLE, 19.82),
+        (-6, false, SINGLE, 16.82),
+        (-12, false, SINGLE, 19.82),
+        (6, true, SINGLE, 14.18),
+        (12, true, SINGLE, 17.10),
+        (-6, true, SINGLE, 13.82),
+        (-12, true, SINGLE, 13.73),
+        // The multiple scales the line without the shift.
+        (12, false, wide, 23.27),
+        (12, true, wide, 20.64),
+        (-12, false, wide, 23.27),
+        (-12, true, wide, 17.27),
+    ] {
+        let got = pitch(pos, alone, spacing);
+        assert!(
+            (got - measured).abs() < 0.12,
+            "position {pos} alone {alone}: {got} vs {measured}"
+        );
+    }
+}
+
+/// Layout round 17: a path longer than the line starts on a line of its own and is cut
+/// where that line is full, not at a slash (gen-20 started a line with "/the/end" because the
+/// line was full there).
+#[test]
+fn a_long_path_fills_its_lines() {
+    let url = "http://www.example.org/alpha/beta/gamma/delta/epsilon/zeta/eta/theta/iota/kappa/\
+               lambda/mu/nu/xi/omicron/pi/rho/sigma/tau/upsilon/phi";
+    let d = doc(vec![para(&format!("word {url} end"), 0, 0, SINGLE)]);
     let l = run(&d);
     let ls = lines(&l, 0);
-    assert!(ls.len() > 1);
-    for line in &ls[1..] {
-        let text: String = line.fragments.iter().map(|f| f.text.as_str()).collect();
-        assert!(text.starts_with('/'), "{text:?}");
-    }
+    let texts: Vec<String> = ls
+        .iter()
+        .map(|x| x.fragments.iter().map(|f| f.text.as_str()).collect())
+        .collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert_eq!(texts[0].trim_end(), "word");
+    let full = &ls[1].fragments[ls[1].fragments.len() - 1];
+    let room = 72.0 + 451.28 - (full.x + full.width);
+    assert!((0.0..9.0).contains(&room), "{room} {texts:?}");
 }
 
 #[test]

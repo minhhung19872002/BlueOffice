@@ -43,3 +43,13 @@ Không có mạng trong môi trường phát triển để kiểm chứng tiêu 
   (`-ic`, `-ity`, `-ation`, …) hoặc âm tiết thứ ba từ cuối.
 - Thêm danh sách ngoại lệ ngắn tự viết tay (`EXCEPTIONS` trong `hyphen.rs`) cho từ thường gặp mà quy tắc chia sai.
   Đây không phải tệp mẫu hay từ điển của bên thứ ba.
+
+## Bổ sung 2026-12-26 (đo với bản đối chiếu, vòng 17)
+- Danh sách đối chiếu đo black-box: 1 330 từ tự chọn đặt trong cột hẹp có gạch nối tự động, ghi 1 857 chỗ bản đối chiếu
+  ngắt thật (178 từ không bao giờ bị ngắt). Danh sách để ngoài repo, đọc qua `BO_HYPHEN_REF` (`hyphen_eval`).
+- Trước / quy tắc trọng âm / thêm `-ed`, `-es`: chỗ ngắt của đối chiếu có trong quy tắc 79,4 / 87,2 / 87,0 %; chỗ ngắt
+  của quy tắc mà đối chiếu cũng dùng 65,3 / 75,7 / 83,4 %; từ khớp hoàn toàn 47,1 / 65,0 / 75,8 %; cùng chỗ ngắt ở một
+  bề rộng cho trước 72,7 / 80,9 / 85,6 %.
+- Với 1 241 từ không có tên trong `EXCEPTIONS`, từ khớp hoàn toàn 49,2 → 63,2 % (quy tắc trọng âm): cải thiện đến từ quy
+  tắc, không từ danh sách. Quyết định: áp dụng.
+- Quy tắc thêm: không tách âm tiết đọc liền của đuôi `-ed` / `-es` (57 / 57 và 35 / 36 từ đo được).

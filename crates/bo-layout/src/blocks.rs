@@ -1422,6 +1422,8 @@ pub(crate) struct RowBox {
     pub cells: Vec<CellBox>,
     pub header: bool,
     pub cant_split: bool,
+    /// The first paragraph of the row's first cell has §17.3.1.14 keepNext.
+    pub keep_next: bool,
     /// The table's last row: its bottom border lies inside its height.
     pub last: bool,
     /// Tracked row insertion/deletion in markup (§17.13.5.19, §17.13.5.12): (author
@@ -2138,6 +2140,13 @@ pub(crate) fn layout_table(
                 stack = Stack::default();
             }
             let mut content = stack.bands;
+            if !ctx.doc.modern_layout() {
+                // §17.3.1.44 widowControl counts inside table cells from compatibility mode
+                // 15 on (measured, layout round 17: 4 lines part as 3 + 1 and 1 + 3 in mode 14).
+                for (_, band) in &mut content {
+                    band.widow_control = false;
+                }
+            }
             // Floating pictures inside cells are positioned relative to the cell (approximation).
             for (top, f) in stack.floats {
                 let img = &f.img;
@@ -2419,6 +2428,7 @@ pub(crate) fn layout_table(
             cells,
             header,
             cant_split: row.props.cant_split,
+            keep_next: row_keep_next(ctx.doc, t, row),
             last: ri + 1 == nrows,
             revision,
             changed,
@@ -2738,6 +2748,40 @@ fn keep_widow_lines(mut a: Bands, mut b: Bands) -> (Bands, Bands) {
     (a, b)
 }
 
+/// Whether the first paragraph of the row's first cell has §17.3.1.14 keepNext, itself or
+/// through its table's style.
+pub(crate) fn row_keep_next(doc: &Document, t: &Table, row: &bo_model::Row) -> bool {
+    let Some(Block::Paragraph(p)) = row.cells.first().and_then(|c| c.blocks.first()) else {
+        return false;
+    };
+    crate::style::para_props(doc, p)
+        .keep_next
+        .or_else(|| table_style_ppr(doc, t).and_then(|s| s.keep_next))
+        .unwrap_or(false)
+}
+
+/// Height of the smallest part of a row that a page may end with (§17.4.6 cantSplit): the
+/// lines each cell keeps together at its top, else the whole row.
+pub(crate) fn row_head(row: &RowBox) -> f32 {
+    if row.cant_split {
+        return row.h;
+    }
+    let mut ends: Vec<f32> = row
+        .cells
+        .iter()
+        .flat_map(|c| {
+            let room = c.margins[2] + c.margins[3];
+            c.content.iter().map(move |(top, b)| top + b.h + room)
+        })
+        .filter(|h| *h > 6.0 && *h < row.h)
+        .collect();
+    ends.sort_by(f32::total_cmp);
+    ends.into_iter()
+        .take(64)
+        .find_map(|h| split_row(row, h).map(|(a, _)| a.h))
+        .unwrap_or(row.h)
+}
+
 /// Split a row so that the first part is `avail` tall (ECMA-376 Part 1, §17.4.6 cantSplit
 /// unset: rows may break across pages). Returns `None` when nothing fits or nothing remains.
 pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
@@ -2754,11 +2798,13 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
             .iter()
             .cloned()
             .partition(|(top, band)| top + band.h <= limit + 0.01);
-        let had_text = a.iter().any(|(_, band)| !band.lines.is_empty());
         let (a, b) = keep_widow_lines(a, b);
-        if had_text && a.iter().all(|(_, band)| band.lines.is_empty()) {
-            // Widow control left this cell nothing before the break: as measured in the
-            // reference word processor, the whole row moves on rather than splitting.
+        // A cell that would show nothing before the break (its first line or picture is too
+        // tall, or widow control takes its lines along) moves the whole row on (measured
+        // black-box, layout round 17: 55 rows beside a 100 pt line, 3 and 4 line paragraphs).
+        if a.iter().all(|(_, band)| band.lines.is_empty())
+            && b.iter().any(|(_, band)| !band.lines.is_empty())
+        {
             return None;
         }
         let base = b.iter().map(|(t, _)| *t).fold(f32::INFINITY, f32::min);

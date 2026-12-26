@@ -83,7 +83,7 @@ Từng đỏ ở lượt trước, đạt ở lượt cuối: `doc-features:51`,
 - Phép đo tốc độ desktop.
 
 ## Việc còn lại
-- Dàn trang: bản vá gạch nối `docs/cloud/2026-12-26-hyphenation.patch` để riêng, cần đo với `BO_HYPHEN_REF` rồi mới áp.
+- Dàn trang: bản vá gạch nối đã đo với bản đối chiếu và đã áp dụng (số đo ở ADR-0011, bổ sung vòng 17).
 - Tệp hỏng: `ptCount` biểu đồ khổng lồ vẽ khoảng 18 giây; giới hạn mảng 2^25 ô trả `#NUM!`, chưa so với Excel; đề xuất
   `Cell.formula` thành `Box` (152 xuống 72 byte).
 - BlueReader: điền biểu mẫu lớn còn chậm.

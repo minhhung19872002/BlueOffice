@@ -166,6 +166,8 @@ struct Extents {
     ascent: f32,
     top: f32,
     descent: f32,
+    /// Top and descent of the text as if none of it were raised or lowered.
+    flat: (f32, f32),
 }
 
 impl Extents {
@@ -187,11 +189,16 @@ impl Extents {
             Some((base, s)) => (base, st.shift - s),
             None => (st.size, st.shift),
         };
-        let ascent = a * size - shift.min(0.0);
+        // §17.3.2.24 position moves the run's whole box, neither part below nothing: a line
+        // of text lowered 6 pt keeps its height, raised 6 pt it grows by 6 pt less the
+        // descent (measured, layout round 17: Times New Roman 12 and Calibri 11, ±3 / ±6 pt).
+        let ascent = a * size - shift;
         self.ascent = self.ascent.max(ascent);
         self.top = self.top.max(ascent + g * size);
+        self.flat.0 = self.flat.0.max((a + g) * size);
         if !st.label {
-            self.descent = self.descent.max(d * size + shift.max(0.0));
+            self.descent = self.descent.max(d * size + shift);
+            self.flat.1 = self.flat.1.max(d * size);
         }
     }
 
@@ -201,10 +208,13 @@ impl Extents {
     }
 
     /// Single line height of the line's text, or of the paragraph mark's font on a line
-    /// holding only objects: what a multiple of single spacing scales (§17.3.1.33).
+    /// holding only objects: what a multiple of single spacing scales (§17.3.1.33). Raising
+    /// or lowering text does not count (measured, layout round 17: 6 pt raised beside plain
+    /// text adds 6 pt at 1.25 lines too).
     fn text_line(&self, mark: &RunStyle) -> f32 {
-        if self.top > 0.0 || self.descent > 0.0 {
-            self.ascent + self.descent + self.gap()
+        let (top, descent) = self.flat;
+        if top > 0.0 || descent > 0.0 {
+            top + descent
         } else {
             let (a, d, g) = mark.line;
             (a + d + g) * mark.size
@@ -1237,8 +1247,7 @@ fn layout_uncached(
             st.spacing += v;
         }
         on_grid.push(grid);
-        styles.push(st);
-        run_style_idx.push(styles.len() - 1);
+        run_style_idx.push(push_style(&mut styles, st));
     }
     let snap = match inp.char_grid {
         CharGrid::Snap(pitch) if !rtl => Some(pitch),
@@ -1286,8 +1295,7 @@ fn layout_uncached(
             style = *placeholder_styles.entry(style).or_insert_with(|| {
                 let mut st = styles[style].clone();
                 st.color = PLACEHOLDER_GREY;
-                styles.push(st);
-                styles.len() - 1
+                push_style(&mut styles, st)
             });
         }
         match item {
@@ -1317,8 +1325,7 @@ fn layout_uncached(
                 if let Some(hp) = size {
                     st.size = hp.max(2) as f32 / 2.0;
                 }
-                styles.push(st);
-                styles.len() - 1
+                push_style(&mut styles, st)
             });
         }
         let math = match item {
@@ -1477,14 +1484,13 @@ fn layout_uncached(
         });
     }
 
-    // 2. Words at UAX #14 break opportunities, then pieces.
+    // 2. Words at the break opportunities, then pieces.
     let mut words: Vec<Word> = Vec::new();
     if let Some((label, lrp, suffix)) = &inp.label {
         let mut lstyle =
             run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
         lstyle.label = true;
-        styles.push(lstyle);
-        let si = styles.len() - 1;
+        let si = push_style(&mut styles, lstyle);
         let mut pieces = Vec::new();
         if !label.is_empty() {
             pieces.extend(label_pieces(label, rtl, si, &styles, fonts));
@@ -1502,24 +1508,7 @@ fn layout_uncached(
         }
     }
     let mut prev = 0;
-    // A break after a slash between letters (paths, URLs) goes before the slash instead:
-    // the reference word processor starts the next line with "/the/end…" (measured
-    // black-box, gen-20, docs/ui/REPORT.md "Dàn trang vòng 7").
-    let breaks: Vec<usize> = unicode_linebreak::linebreaks(&index_text)
-        .map(|(i, _)| {
-            let b = index_text.as_bytes();
-            if i >= 2
-                && i < b.len()
-                && b[i - 1] == b'/'
-                && b[i - 2].is_ascii_alphanumeric()
-                && b[i].is_ascii_alphanumeric()
-            {
-                i - 1
-            } else {
-                i
-            }
-        })
-        .collect();
+    let breaks = crate::breaks::opportunities(&index_text);
     // A footnote / endnote reference (§17.11.14, §17.11.7) sticks to the text it touches: the
     // reference word processor never breaks between "dung." and its mark (r13-28, docs/ui/
     // REPORT.md "Dàn trang vòng 13"); the object character would allow a break on both sides.
@@ -1667,6 +1656,7 @@ fn layout_uncached(
         default: inp.default_tab.max(1.0),
         hanging_at: if first < 0.0 { Some(indent_left) } else { None },
         right_edge: inp.width - indent_right,
+        margin: inp.width.max(inp.width - indent_right),
         aligned: aligned_tabs(inp.para, inp.width, indent_left, indent_right),
         snap: snap.filter(|_| levels.is_none()),
         off_grid: spans
@@ -1742,6 +1732,7 @@ fn layout_uncached(
             let mut trial = cur[seg_start..].to_vec();
             trial.extend(word.pieces.iter().cloned());
             let (_, ink) = position(&trial, start_x, &tab_ctx);
+            let ink = if only_tabs(&word) { 0.0 } else { ink };
             let room = if align == Alignment::Justify && doc.modern_layout() {
                 let (_, before) = position(&cur[seg_start..], start_x, &tab_ctx);
                 max + squeeze_room(&trial, ink - before)
@@ -1784,6 +1775,13 @@ fn layout_uncached(
                     prev_h = Some(h);
                     skipped += 1;
                     queue.push_front(word);
+                    continue;
+                }
+            }
+            if overflow && cur.is_empty() {
+                if let Some((tabs, text)) = split_tabs(&word) {
+                    cur.extend(tabs.pieces);
+                    queue.push_front(text);
                     continue;
                 }
             }
@@ -1887,7 +1885,10 @@ fn layout_uncached(
         let base = cur.len();
         cur.append(&mut word.pieces);
         let (_, ink) = position(&cur, start_x, &tab_ctx);
+        let max = max + room_past_indent(&cur, start_x, &tab_ctx);
         word.pieces = cur.split_off(base);
+        // Only a tab with text after it takes that text to the next line.
+        let ink = if only_tabs(&word) { 0.0 } else { ink };
         let room = if align == Alignment::Justify && doc.modern_layout() && !cur.is_empty() {
             let (_, before) = position(&cur, start_x, &tab_ctx);
             cur.append(&mut word.pieces);
@@ -1897,6 +1898,14 @@ fn layout_uncached(
         } else {
             max
         };
+        // Tabs that start the line stay on it when the text after them is too long.
+        if ink > max + FIT_EPS && cur.is_empty() {
+            if let Some((tabs, text)) = split_tabs(&word) {
+                cur.extend(tabs.pieces);
+                queue.push_front(text);
+                continue;
+            }
+        }
         // A chunk of an over-long run continues the line and is cut where it ends.
         if ink > max + FIT_EPS
             && (word.chunk == Chunk::Next || (word.chunk == Chunk::First && cur.is_empty()))
@@ -2820,6 +2829,9 @@ struct TabCtx<'a> {
     hanging_at: Option<f32>,
     /// Right edge of the text (content-relative): the right indent.
     right_edge: f32,
+    /// Right margin of the text (content-relative), or the right indent when that is
+    /// farther out.
+    margin: f32,
     /// Alignment tabs of the paragraph by their index-text offset.
     aligned: Vec<(u32, AlignedStop)>,
     /// Unit of the character grid text snaps to ([`CharGrid::Snap`]).
@@ -2901,13 +2913,18 @@ fn next_stop(t: &TabCtx<'_>, x: f32) -> (f32, TabAlign) {
             continue;
         }
         let mut p = s.pos.to_pt();
-        // A right tab set past the right indent aligns at the indent (measured black-box:
-        // the reference word processor's header "Right" stop at 6.5 in on a 6.27 in line).
-        if s.align == TabAlign::Right && p > t.right_edge && x < t.right_edge - 0.01 {
+        let mut align = s.align;
+        // A right, centre or decimal tab set past the right margin aligns its text at the
+        // right indent (measured black-box: the reference word processor's header "Right"
+        // stop at 6.5 in on a 6.27 in line); one between the indent and the margin stays
+        // where it is (layout round 17: stops at 380 / 440 / 468 / 480 pt, indent at 360,
+        // margin at 468).
+        if is_past_margin(t, s) && x < t.right_edge - 0.01 {
             p = t.right_edge;
+            align = TabAlign::Right;
         }
         if p > x + 0.01 && best.is_none_or(|b| p < b.0) {
-            best = Some((p, s.align));
+            best = Some((p, align));
         }
     }
     if let Some(h) = t.hanging_at {
@@ -2918,7 +2935,64 @@ fn next_stop(t: &TabCtx<'_>, x: f32) -> (f32, TabAlign) {
     best.unwrap_or_else(|| (((x / t.default).floor() + 1.0) * t.default, TabAlign::Left))
 }
 
-/// Leader of the custom stop located at `stop_x` (a right stop past the right indent
+/// A stop that aligns text to its left, set past the right margin (see [`next_stop`]).
+fn is_past_margin(t: &TabCtx<'_>, s: &TabStop) -> bool {
+    matches!(
+        s.align,
+        TabAlign::Right | TabAlign::Center | TabAlign::Decimal
+    ) && s.pos.to_pt() > t.margin + 0.01
+}
+
+/// Extra room of a line whose last tab goes to a custom stop at the right indent or past it:
+/// the text after it may run to the margin (measured, layout round 17: indent at 360 pt,
+/// margin at 468 pt, stops at 360 and 380 pt; words stay up to 464 pt and move from 474 pt).
+fn room_past_indent(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> f32 {
+    if t.margin <= t.right_edge + 0.01 || t.stops.is_empty() {
+        return 0.0;
+    }
+    let Some(i) = pieces.iter().rposition(|p| p.kind == Kind::Tab) else {
+        return 0.0;
+    };
+    let (xs, _) = position(&pieces[..i], start_x, t);
+    let (stop, _) = stop_of(t, &pieces[i], xs[i]);
+    let custom = t.stops.iter().any(|s| {
+        (s.pos.to_pt() - stop).abs() < 0.01 && !matches!(s.align, TabAlign::Clear | TabAlign::Bar)
+    });
+    if custom && stop > t.right_edge - 0.01 {
+        t.margin - t.right_edge
+    } else {
+        0.0
+    }
+}
+
+/// A word's leading tabs and the text after them, to be cut where the line ends (measured,
+/// layout round 17: a word too long for the room after its tab fills it and goes on below).
+fn split_tabs(word: &Word) -> Option<(Word, Word)> {
+    let at = word.pieces.iter().position(|p| p.kind != Kind::Tab)?;
+    (at > 0).then(|| {
+        (
+            Word::new(word.pieces[..at].to_vec()),
+            Word {
+                pieces: word.pieces[at..].to_vec(),
+                chunk: Chunk::Next,
+                lazy: None,
+            },
+        )
+    })
+}
+
+/// Tabs with no text after them: they hang past the end of the line.
+fn only_tabs(word: &Word) -> bool {
+    word.pieces.iter().any(|p| p.kind == Kind::Tab)
+        && word.pieces.iter().all(|p| {
+            matches!(
+                p.kind,
+                Kind::Tab | Kind::LineBreak | Kind::PageBreak | Kind::ColumnBreak
+            )
+        })
+}
+
+/// Leader of the custom stop located at `stop_x` (a right stop past the right margin
 /// sits at the indent, see [`next_stop`]).
 fn leader_at(t: &TabCtx<'_>, stop_x: f32) -> Option<TabLeader> {
     t.stops
@@ -2927,9 +3001,7 @@ fn leader_at(t: &TabCtx<'_>, stop_x: f32) -> Option<TabLeader> {
         .find(|s| {
             let p = s.pos.to_pt();
             (p - stop_x).abs() < 0.5
-                || (s.align == TabAlign::Right
-                    && p > t.right_edge
-                    && (stop_x - t.right_edge).abs() < 0.5)
+                || (is_past_margin(t, s) && (stop_x - t.right_edge).abs() < 0.5)
         })
         .map(|s| s.leader)
 }
@@ -3202,6 +3274,9 @@ fn special_piece(kind: Kind, style: usize, styles: &[RunStyle], at: u32, virtual
     }
 }
 
+/// Standard and contextual ligatures off (OpenType feature registry: `liga`, `clig`).
+const NO_LIGATURES: [([u8; 4], u32); 2] = [(*b"liga", 0), (*b"clig", 0)];
+
 /// Shape `text` with a run's kerning and OpenType features ([MS-DOCX] w14 typography),
 /// advances scaled by its horizontal scale (§17.3.2.43 w).
 pub(crate) fn shape_run(
@@ -3210,7 +3285,18 @@ pub(crate) fn shape_run(
     text: &str,
     st: &RunStyle,
 ) -> Arc<[ShapedGlyph]> {
-    let g = fonts.shape_features(face, text, st.kern, &st.features);
+    // [MS-DOCX] w14:ligatures: a run without the property has no ligatures (measured, layout
+    // round 17: "shift", "After", "tiến" of Calibri keep the width of their single letters).
+    // Scripts that need ligatures to be drawn (Arabic…) keep the font's defaults.
+    let set = st.features.iter().any(|(t, _)| t == b"liga");
+    let g = if set || !bo_text::is_simple_script(text) {
+        fonts.shape_features(face, text, st.kern, &st.features)
+    } else if st.features.is_empty() {
+        fonts.shape_features(face, text, st.kern, &NO_LIGATURES)
+    } else {
+        let all = [&st.features[..], &NO_LIGATURES].concat();
+        fonts.shape_features(face, text, st.kern, &all)
+    };
     if (st.scale_x - 1.0).abs() < 1e-6 {
         return g;
     }
@@ -3221,6 +3307,59 @@ pub(crate) fn shape_run(
             ..*g
         })
         .collect()
+}
+
+/// Add a style; that of its lower-case letters follows a small caps one.
+fn push_style(styles: &mut Vec<RunStyle>, st: RunStyle) -> usize {
+    let small = crate::style::small_caps_style(&st);
+    styles.push(st);
+    let at = styles.len() - 1;
+    styles.extend(small);
+    at
+}
+
+/// [`text_pieces`] of small caps text (§17.3.2.33 smallCaps): lower-case letters and spaces
+/// in the smaller size; capitals, digits and signs in the run's own (measured, layout round
+/// 17: Courier New 10, 11 and 13 pt).
+fn small_caps_pieces(
+    text: &str,
+    offsets: &[u32],
+    style: usize,
+    styles: &[RunStyle],
+    fonts: &mut FontManager,
+    virtual_: bool,
+) -> Vec<Piece> {
+    let mut out = Vec::new();
+    let mut part = String::new();
+    let mut from = 0;
+    let mut small = false;
+    let count = text.chars().count();
+    let mut flush = |part: &mut String, from: usize, to: usize, small: bool| {
+        if !part.is_empty() {
+            let offs = match offsets.get(from..=to) {
+                Some(o) if offsets.len() == count + 1 => o,
+                _ => &offsets[..offsets.len().min(1)],
+            };
+            let idx = style + usize::from(small);
+            out.extend(text_pieces(part, offs, idx, styles, fonts, virtual_));
+            part.clear();
+        }
+    };
+    for (i, c) in text.chars().enumerate() {
+        let is_small = if is_combining(c) {
+            small
+        } else {
+            c.is_lowercase() || kind_of(c) == Kind::Space
+        };
+        if is_small != small {
+            flush(&mut part, from, i, small);
+            from = i;
+            small = is_small;
+        }
+        part.push(c);
+    }
+    flush(&mut part, from, count, small);
+    out
 }
 
 /// Shape `text` (one style) into Text/Space pieces. `offsets` gives the original byte
@@ -3234,6 +3373,9 @@ fn text_pieces(
     virtual_: bool,
 ) -> Vec<Piece> {
     let st = &styles[style];
+    if st.small.is_some() && styles.get(style + 1).is_some_and(|s| s.is_small) {
+        return small_caps_pieces(text, offsets, style, styles, fonts, virtual_);
+    }
     let display: String = if st.caps {
         text.chars()
             .map(|c| c.to_uppercase().next().unwrap_or(c))
@@ -3630,6 +3772,7 @@ mod tests {
             default: 36.0,
             hanging_at: None,
             right_edge: f32::INFINITY,
+            margin: f32::INFINITY,
             aligned: Vec::new(),
             snap: None,
             off_grid: Vec::new(),
@@ -3646,6 +3789,7 @@ mod tests {
             default: 36.0,
             hanging_at: Some(18.0),
             right_edge: f32::INFINITY,
+            margin: f32::INFINITY,
             aligned: Vec::new(),
             snap: None,
             off_grid: Vec::new(),
@@ -3654,14 +3798,25 @@ mod tests {
         assert_eq!(next_stop(&t, 20.0), (100.0, TabAlign::Right));
         assert_eq!(next_stop(&t, 120.0).0, 144.0);
         assert_eq!(leader_at(&t, 100.0), Some(TabLeader::Dot));
-        // A right stop past the right indent aligns at the indent, keeping its leader.
+        // A right stop past the right margin aligns at the indent, keeping its leader.
         let t = TabCtx {
             right_edge: 90.0,
+            margin: 95.0,
             aligned: Vec::new(),
             ..t
         };
         assert_eq!(next_stop(&t, 20.0), (90.0, TabAlign::Right));
         assert_eq!(leader_at(&t, 90.0), Some(TabLeader::Dot));
+        // Between the right indent and the margin it stays where it is (measured, layout
+        // round 17).
+        let t = TabCtx {
+            margin: 110.0,
+            aligned: Vec::new(),
+            off_grid: Vec::new(),
+            ..t
+        };
+        assert_eq!(next_stop(&t, 20.0), (100.0, TabAlign::Right));
+        assert_eq!(leader_at(&t, 100.0), Some(TabLeader::Dot));
     }
 
     #[test]

@@ -21,6 +21,7 @@
 
 mod bidi;
 mod blocks;
+mod breaks;
 mod charfx;
 mod drawing;
 mod flow;

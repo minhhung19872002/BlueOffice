@@ -930,7 +930,8 @@ fn append_item(
 
 /// Text only in Latin, Greek, Cyrillic, their combining marks and common punctuation /
 /// symbols (no script that needs `ccmp` to be drawn).
-fn is_simple_script(text: &str) -> bool {
+#[must_use]
+pub fn is_simple_script(text: &str) -> bool {
     text.chars().all(|c| {
         matches!(c as u32,
             0..=0x058F | 0x1D00..=0x1EFF | 0x2000..=0x20CF | 0x2100..=0x2BFF | 0x2C60..=0x2C7F

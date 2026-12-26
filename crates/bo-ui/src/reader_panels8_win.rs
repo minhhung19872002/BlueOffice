@@ -139,6 +139,8 @@ pub(crate) struct Panels8 {
     /// Search box options (the reference's Whole words only / Case-Sensitive).
     find_case: bool,
     find_word: bool,
+    /// "nguyen" finds "Nguyễn".
+    find_marks: bool,
     hover: Option<&'static str>,
     pub(crate) rows: Vec<([f32; 4], Hit)>,
     attach_selected: Option<usize>,
@@ -616,6 +618,11 @@ impl ReaderWindow {
         (self.panels8.find_case, self.panels8.find_word)
     }
 
+    /// Whether a search leaves accents aside.
+    pub(crate) fn find_marks8(&self) -> bool {
+        self.panels8.find_marks
+    }
+
     /// Set the search box's options (case-sensitive, whole words; Preferences › Search).
     pub(crate) fn set_find_options8(&mut self, case: bool, word: bool) {
         self.panels8.find_case = case;
@@ -634,7 +641,8 @@ impl ReaderWindow {
             return;
         }
         let b = self.find_button8();
-        let on = self.panels8.find_case || self.panels8.find_word;
+        let f = &self.panels8;
+        let on = f.find_case || f.find_word || f.find_marks;
         if on {
             p.path(
                 &rounded(b[0], b[1] + 2.0, b[2] - 2.0, b[3] - 4.0, 2.0),
@@ -1303,6 +1311,11 @@ impl ReaderWindow {
                 let items = vec![
                     item("find.word", "pdfPanels.wholeWords", self.panels8.find_word),
                     item("find.case", "pdfPanels.matchCase", self.panels8.find_case),
+                    item(
+                        "find.marks",
+                        "pdfPanels.ignoreMarks",
+                        self.panels8.find_marks,
+                    ),
                     item("search.advanced", "pdfSearch9.menu", false),
                 ];
                 let b = self.find_button8();
@@ -1573,12 +1586,15 @@ impl ReaderWindow {
             return true;
         }
         match cmd {
-            "find.word" | "find.case" => {
-                if cmd == "find.word" {
-                    self.panels8.find_word = !self.panels8.find_word;
-                } else {
-                    self.panels8.find_case = !self.panels8.find_case;
-                }
+            "find.word" | "find.case" | "find.marks" => {
+                let f = &mut self.panels8;
+                let v = match cmd {
+                    "find.word" => &mut f.find_word,
+                    "find.case" => &mut f.find_case,
+                    _ => &mut f.find_marks,
+                };
+                *v = !*v;
+                self.find_again15();
                 // The next Enter searches again with the new options.
                 self.status = String::new();
             }

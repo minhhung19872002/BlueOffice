@@ -496,3 +496,35 @@ fn an_open_side_panel_does_not_take_the_file_page_clicks() {
         assert_eq!(d.page, 0, "{nav}");
     }
 }
+
+#[test]
+fn a_mark_just_made_is_selected_and_delete_takes_it_away() {
+    let mut w = reader();
+    let n = w.view_mut().map_or(0, |v| v.find("hello", false, false));
+    assert_eq!(n, 2);
+    w.run_command("sel.highlight", &Fixed);
+    let a = w.extra.selected.clone().expect("selected");
+    assert_eq!((a.kind, a.page), (AnnotKind::Highlight, 0));
+    assert!(w.view().expect("view").selection().is_none());
+    w.run_command("comment.delete", &Fixed);
+    assert_eq!(w.view().expect("view").doc().annotations().len(), 0);
+}
+
+#[test]
+fn a_search_leaves_accents_aside_when_asked() {
+    let mut w = reader();
+    let found = |w: &mut ReaderWindow| {
+        w.find_words30("héllo");
+        w.view().map_or(0, |v| v.hits().len())
+    };
+    assert_eq!(found(&mut w), 0);
+    let m = w.menu19("menu.findMore19").expect("menu");
+    assert!(m
+        .iter()
+        .any(|i| i.label == "Ignore diacritics" && !i.checked));
+    w.run_command("find.marks", &Fixed);
+    assert!(found(&mut w) > 0);
+    // The same words again after the option changed: a new search, not the next hit.
+    w.run_command("find.marks", &Fixed);
+    assert_eq!(found(&mut w), 0);
+}

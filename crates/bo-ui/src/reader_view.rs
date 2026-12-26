@@ -140,6 +140,7 @@ struct SearchJob {
     query: String,
     match_case: bool,
     whole_word: bool,
+    ignore_marks: bool,
     start: usize,
     /// Pages passed so far (in search order).
     done: usize,
@@ -162,6 +163,8 @@ pub struct ReaderView {
     bar: bool,
     /// Pages the last search read (the index of the document rules out the others).
     last_read30: usize,
+    /// Searches leave accents aside.
+    ignore_marks: bool,
     /// Device pixels per logical pixel.
     dpi: f32,
     scroll: (f32, f32),
@@ -252,6 +255,7 @@ impl ReaderView {
             frame: [0.0, 0.0, 800.0, 600.0],
             bar: false,
             last_read30: 0,
+            ignore_marks: false,
             dpi: 1.0,
             scroll: (0.0, 0.0),
             rects: Vec::new(),
@@ -1510,6 +1514,11 @@ impl ReaderView {
         self.hits.len()
     }
 
+    /// Searches from now on find "Nguyễn" for "nguyen", or do not.
+    pub fn set_ignore_marks(&mut self, on: bool) {
+        self.ignore_marks = on;
+    }
+
     /// Start finding `query`: pages are read from the current page on until the first hit is
     /// shown (or `FIRST_BUDGET` passes); [`ReaderView::search_step`] reads the rest, a slice
     /// at a time, so a long document stays responsive. Pages read for the search are not kept
@@ -1526,9 +1535,15 @@ impl ReaderView {
             query: query.to_owned(),
             match_case,
             whole_word,
+            ignore_marks: self.ignore_marks,
             start: self.current_page(),
             done: 0,
-            without: self.ruled_out30(query),
+            // The index has the words as they are written.
+            without: if self.ignore_marks {
+                Vec::new()
+            } else {
+                self.ruled_out30(query)
+            },
         });
         self.last_read30 = 0;
         let t0 = std::time::Instant::now();
@@ -1585,15 +1600,16 @@ impl ReaderView {
             }
             let page = (job.start + job.done) % n;
             let (query, case, whole) = (job.query.clone(), job.match_case, job.whole_word);
+            let marks = job.ignore_marks;
             // Not there by the index, and the page is still the one it was made from.
             let skip = job.without.get(page).copied().flatten();
             let skip = skip.is_some_and(|m| m == self.doc.page_mark(page));
             let found: Vec<(usize, usize)> = match self.cache.get(&page) {
                 _ if skip => Vec::new(),
-                Some(r) => r.text.find(&query, case, whole),
+                Some(r) => r.text.find_with(&query, case, whole, marks),
                 None => self
                     .page_text(page)
-                    .map_or_else(Vec::new, |t| t.find(&query, case, whole)),
+                    .map_or_else(Vec::new, |t| t.find_with(&query, case, whole, marks)),
             };
             if let Some(j) = self.search.as_mut() {
                 j.done += 1;

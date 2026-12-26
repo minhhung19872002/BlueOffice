@@ -519,6 +519,8 @@ pub struct EditorWindow {
     /// Round 20: the outline dialog and the reading-order areas.
     pub(crate) t20: crate::editor_tags20::Tags20,
     pub(crate) report20: crate::editor_report20::Report20,
+    pub(crate) xrefs31: crate::editor_xrefs31::Xrefs31,
+    pub(crate) clip31: Option<crate::editor_clip31::Clip31>,
     pub(crate) boxes20: crate::editor_tags20::Boxes20,
     pub(crate) area20: crate::editor_area20::Areas20,
     pub(crate) setup20: crate::editor_setup20::Setup20,
@@ -691,6 +693,8 @@ impl EditorWindow {
             c18: crate::editor_check18::Check18::default(),
             t20: crate::editor_tags20::Tags20::default(),
             report20: crate::editor_report20::Report20::default(),
+            xrefs31: crate::editor_xrefs31::Xrefs31::default(),
+            clip31: None,
             boxes20: crate::editor_tags20::Boxes20::default(),
             area20: crate::editor_area20::Areas20::default(),
             setup20: crate::editor_setup20::Setup20::default(),
@@ -1234,6 +1238,7 @@ impl EditorWindow {
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
         self.portfolio_refresh28();
+        self.stale_xrefs31();
     }
 
     /// Commands from the reader window that it does not know.
@@ -1330,6 +1335,7 @@ impl EditorWindow {
             || self.more2_command(cmd)
             || self.split_command(cmd)
             || self.image_command(cmd)
+            || self.clip31_command(cmd)
             || self.arrange_command(cmd)
             || self.arrange17_command(cmd)
             || self.five_command(cmd)
@@ -2065,6 +2071,7 @@ impl EditorWindow {
                 B::Whiteout => "prot.whiteout",
                 B::Join => "ed.linkJoin",
                 B::Crop => "org.crop",
+                B::Clip => "obj31.clip",
             });
         }
         if self.tools.reflow {
@@ -2273,6 +2280,8 @@ impl EditorWindow {
         self.paint_tags20(p);
         self.paint_figure20(p);
         self.paint_report20(p);
+        self.paint_xrefs31(p);
+        self.paint_clip31(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.
         let pane = self.r.right_pane_rect();

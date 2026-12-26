@@ -65,6 +65,7 @@ mod editor_calc14;
 mod editor_check18;
 #[cfg(test)]
 mod editor_check18_tests;
+mod editor_clip31;
 mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;
@@ -172,6 +173,7 @@ mod editor_typewriter;
 #[cfg(test)]
 mod editor_typing31_tests;
 mod editor_window;
+mod editor_xrefs31;
 mod filejobs28;
 mod icons;
 mod input;

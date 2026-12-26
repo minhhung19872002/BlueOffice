@@ -21770,5 +21770,17 @@
     "on": "Bật",
     "straight": "Số trang đã chỉnh thẳng: {{n}}.",
     "reading": "Đang đọc các trang..."
+  },
+  "pdfEditor31": {
+    "xrefTitle": "Tham chiếu chéo",
+    "xrefEmpty": "Không có liên kết tới trang nào của tài liệu.",
+    "xrefLink": "Liên kết",
+    "xrefTo": "Trang {{page}} tới trang {{to}}",
+    "xrefGone": "Trang {{page}}: nơi trỏ tới không có trong tài liệu",
+    "xrefMore": "Còn {{count}} liên kết chưa liệt kê",
+    "clipDraw": "Cắt theo khung...",
+    "clipRemove": "Bỏ khung cắt",
+    "clipHint": "Kéo một khung: đối tượng đang chọn chỉ hiện bên trong khung.",
+    "clipMiss": "Khung không chạm đối tượng đang chọn."
   }
 }

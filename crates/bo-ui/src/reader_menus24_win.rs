@@ -873,6 +873,19 @@ impl ReaderWindow {
                         !has,
                     );
                     rows.insert(6, fields);
+                    let on = panel(Panel::Report)
+                        && self
+                            .report_panel
+                            .as_ref()
+                            .is_some_and(|e| e.nav_id == "nav.xref31");
+                    let refs = (
+                        "nav.xref31",
+                        "pdfEditor31.xrefTitle",
+                        Some("crossRef"),
+                        on,
+                        !has,
+                    );
+                    rows.insert(7, refs);
                 }
                 let line = rows.len() - 2;
                 return (rows, vec![line]);

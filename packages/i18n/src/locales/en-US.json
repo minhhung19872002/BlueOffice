@@ -21770,5 +21770,17 @@
     "on": "On",
     "straight": "Pages straightened: {{n}}.",
     "reading": "Reading the pages..."
+  },
+  "pdfEditor31": {
+    "xrefTitle": "Cross References",
+    "xrefEmpty": "No links to pages of this document.",
+    "xrefLink": "Link",
+    "xrefTo": "Page {{page}} to page {{to}}",
+    "xrefGone": "Page {{page}}: the place it leads to is not in the document",
+    "xrefMore": "{{count}} more are not listed",
+    "clipDraw": "Clip Path...",
+    "clipRemove": "Remove Clip Path",
+    "clipHint": "Drag a frame: the selected objects will show only inside it.",
+    "clipMiss": "The frame does not touch the selected objects."
   }
 }

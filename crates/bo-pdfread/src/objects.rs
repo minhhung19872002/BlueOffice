@@ -68,6 +68,8 @@ pub struct PageObject {
     pub font_size: f32,
     /// Fill colour (text runs).
     pub color: [u8; 3],
+    /// Its box without the clips around it (`clip31`).
+    pub(crate) whole: [f32; 4],
     pub(crate) rec: Recorded,
 }
 
@@ -483,18 +485,18 @@ impl PdfDocument {
             } else {
                 Vec::new()
             };
-            list.push((
-                PageObject {
-                    kind: rec.kind,
-                    bbox,
-                    text: chars.iter().map(|c| c.text.as_str()).collect(),
-                    char_boxes: chars.iter().map(|c| c.rect).collect(),
-                    font_size,
-                    color,
-                    rec,
-                },
-                drawn,
-            ));
+            let mut o = PageObject {
+                kind: rec.kind,
+                bbox,
+                text: chars.iter().map(|c| c.text.as_str()).collect(),
+                char_boxes: chars.iter().map(|c| c.rect).collect(),
+                font_size,
+                color,
+                whole: bbox,
+                rec,
+            };
+            crate::clip31::take_in(content, &mut o);
+            list.push((o, drawn));
         }
         Ok(list)
     }
@@ -816,6 +818,7 @@ impl PdfDocument {
             crate::write::object(&mut with, &Object::Name(name));
             with.extend_from_slice(b" Do");
             let span = rec.span;
+            let with = crate::clip31::replaced(&content, span, &with);
             self.write_page(sid, content, vec![(span, with)], b"");
             Ok(())
         })();
@@ -848,7 +851,8 @@ impl PdfDocument {
         let mut edits = Vec::new();
         let mut changed = 0;
         for o in &objs {
-            if !hits(o.bbox) {
+            // What a clip hides is still in the file.
+            if !hits(o.whole) {
                 continue;
             }
             changed += 1;

@@ -463,25 +463,41 @@ fn list_styles() -> String {
     )
 }
 
-/// Paragraphs, list paragraphs inside `text:list` / `text:list-item` nested to their level
-/// (§5.3.1, §5.3.2), the outer list naming the bullet or number list style.
+/// Paragraphs. Consecutive list paragraphs share one `text:list` (§5.3.1), nested to their
+/// level in its items (§5.3.2), so that numbers go on from one to the next; every list names
+/// the bullet or number style. An indented paragraph without a mark is the header of a list of
+/// its own (§5.3.3 `text:list-header`).
 fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph]) {
+    // The list style of every level open.
+    let mut open: Vec<&str> = Vec::new();
     for p in paras {
         let style = styles.paragraph(p.align.as_deref());
-        let depth = if p.bullet {
+        let list = if p.numbered { "L2" } else { "L1" };
+        let depth = if p.bullet || p.level > 0 {
             usize::from(p.level) + 1
         } else {
             0
         };
-        for i in 0..depth {
-            if i == 0 {
+        let keep = if p.bullet { depth } else { 0 };
+        while open.len() > keep || (open.len() == depth && open.last().is_some_and(|l| *l != list))
+        {
+            out.push_str("</text:list-item></text:list>");
+            open.pop();
+        }
+        if p.bullet {
+            if open.len() == depth {
+                out.push_str("</text:list-item><text:list-item>");
+            }
+            while open.len() < depth {
                 let _ = write!(
                     out,
-                    r#"<text:list text:style-name="{}"><text:list-item>"#,
-                    if p.numbered { "L2" } else { "L1" }
+                    r#"<text:list text:style-name="{list}"><text:list-item>"#
                 );
-            } else {
-                out.push_str("<text:list><text:list-item>");
+                open.push(list);
+            }
+        } else {
+            for _ in 0..depth {
+                out.push_str(r#"<text:list text:style-name="L1"><text:list-header>"#);
             }
         }
         match &style {
@@ -492,9 +508,14 @@ fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph
         }
         write_runs(out, styles, &p.runs);
         out.push_str("</text:p>");
-        for _ in 0..depth {
-            out.push_str("</text:list-item></text:list>");
+        if !p.bullet {
+            for _ in 0..depth {
+                out.push_str("</text:list-header></text:list>");
+            }
         }
+    }
+    for _ in open {
+        out.push_str("</text:list-item></text:list>");
     }
 }
 

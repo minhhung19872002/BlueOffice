@@ -1182,7 +1182,9 @@ impl Ctx<'_> {
         &self,
         el: &Element,
         base: &Props,
-        (level, list): (u8, Option<&str>),
+        // The level, the list style, and whether the next paragraph carries the item's mark:
+        // the first one of a `text:list-item` (§5.3.4), none of a `text:list-header` (§5.3.3).
+        (level, list, mut mark): (u8, Option<&str>, bool),
         out: &mut Vec<OdpParagraph>,
         depth: usize,
     ) {
@@ -1202,26 +1204,29 @@ impl Ctx<'_> {
                     runs,
                     align: ps.align.clone(),
                     level: level.saturating_sub(1),
-                    bullet: level > 0,
+                    bullet: level > 0 && mark,
                     numbered: level > 0
+                        && mark
                         && list
                             .and_then(|l| self.styles.lists.get(l))
                             .is_some_and(|n| n[usize::from(level - 1).min(9)]),
                 });
+                mark = false;
             } else if e.is(TEXT, "list") {
                 // A nested list keeps the list style of its outer list unless it names one.
                 let list = e.attr(TEXT, "style-name").or(list);
                 self.paragraphs(
                     e,
                     base,
-                    (level.saturating_add(1).min(9), list),
+                    (level.saturating_add(1).min(10), list, false),
                     out,
                     depth + 1,
                 );
             } else if e.ns == TEXT
                 && matches!(e.name.as_str(), "list-item" | "list-header" | "section")
             {
-                self.paragraphs(e, base, (level, list), out, depth + 1);
+                let mark = mark || e.name == "list-item";
+                self.paragraphs(e, base, (level, list, mark), out, depth + 1);
             }
         }
     }
@@ -1341,7 +1346,7 @@ impl Ctx<'_> {
                     anchor: style.anchor.clone(),
                     paragraphs: Vec::new(),
                 };
-                self.paragraphs(c, &style, (0, None), &mut cell.paragraphs, depth + 1);
+                self.paragraphs(c, &style, (0, None, false), &mut cell.paragraphs, depth + 1);
                 for _ in 0..n {
                     count += 1;
                     if count > MAX_CELLS {
@@ -1481,7 +1486,13 @@ impl Ctx<'_> {
         }
         (s.x, s.y, s.cx, s.cy) = (x, y, cx.max(0), cy.max(0));
         let text_root = e.child(DRAW, "text-box").unwrap_or(e);
-        self.paragraphs(text_root, &style, (0, None), &mut s.paragraphs, depth + 1);
+        self.paragraphs(
+            text_root,
+            &style,
+            (0, None, false),
+            &mut s.paragraphs,
+            depth + 1,
+        );
         if e.name == "frame"
             && s.image.is_none()
             && s.table.is_none()

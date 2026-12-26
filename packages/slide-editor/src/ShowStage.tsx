@@ -261,6 +261,8 @@ export interface ShowStageProps {
    * they neither play nor show.
    */
   narration?: boolean;
+  /** Clips play without sound and no other sound is made (another window makes it). */
+  silent?: boolean;
 }
 
 /** Transition into the slide; a zoom (SLIDE-ZOOM-001) replaces the slide's own. */
@@ -363,6 +365,7 @@ export function ShowStage({
   still = false,
   onLink,
   narration = true,
+  silent = false,
 }: ShowStageProps) {
   const [show, setShow] = useState<SlideShowInfo | null>(null);
   /** Hot area flashing after its action ran (`highlightClick`). */
@@ -405,10 +408,11 @@ export function ShowStage({
     onIdleRef.current = onIdle;
   }, [onIdle]);
   /** Where effect sounds come from, and whether the stage plays sound at all. */
-  const soundRef = useRef({ engine, media });
+  const sounds = media && !silent;
+  const soundRef = useRef({ engine, media: sounds });
   useEffect(() => {
-    soundRef.current = { engine, media };
-  }, [engine, media]);
+    soundRef.current = { engine, media: sounds };
+  }, [engine, sounds]);
   const size = show ?? slide;
   const height = size.width > 0 ? Math.round((width * size.height) / size.width) : 0;
   const ready = show !== null && show.slide === pos.slide;
@@ -565,7 +569,7 @@ export function ShowStage({
       let delay = 0;
       if (pos.enter === 'transition') {
         const t = stagePlan(show, pos.slide, pos.zoom);
-        if (media) playTransitionSound(engine, show.transition?.sound ?? null);
+        if (soundRef.current.media) playTransitionSound(engine, show.transition?.sound ?? null);
         if (t.duration > 0) {
           const opts = { duration: t.duration, easing: 'ease-in-out', fill: 'both' as const };
           if (t.incoming) {
@@ -852,6 +856,7 @@ export function ShowStage({
                 click={pos.click}
                 stage={{ width, height }}
                 labels={mediaLabels}
+                silent={silent}
                 onBookmark={(id, name) => playTrigger(id, name)}
                 onHidden={(id, hidden) =>
                   setHiddenMedia((h) =>
@@ -891,7 +896,7 @@ export function ShowStage({
           const [x, y, w, h] = a.rect;
           const act = (l: SlideShowLink) => {
             if (l.highlight) flash(a.id);
-            playActionSound(engine, l.sound);
+            if (sounds) playActionSound(engine, l.sound);
             onLink(l);
           };
           return (

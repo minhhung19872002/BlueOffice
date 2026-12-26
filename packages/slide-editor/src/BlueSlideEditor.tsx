@@ -236,6 +236,7 @@ import {
   useRemotePresenting,
 } from './remotePresenting';
 import { AudienceView } from './AudienceView';
+import { BROWSE_BAR_WIDTH, BrowseScrollbar } from './browseShow';
 import {
   ChartDialog,
   chartPreviewCommand,
@@ -1226,6 +1227,7 @@ function SlideEditorInner({
     [current, goTo, run],
   );
 
+  const setup: SlideShowSetup = edit?.presenting?.setup ?? DEFAULT_SHOW_SETUP;
   // Audience screen (second window) of the presenter view.
   const audience = useMemo(
     () =>
@@ -1249,6 +1251,8 @@ function SlideEditorInner({
           white,
           zoom,
           ink: ink.strokes(pos.slide),
+          narration: setup.narration && !recording,
+          still: showRun.still,
         },
         pos.zoom,
       );
@@ -1256,9 +1260,21 @@ function SlideEditorInner({
       audience.update(current, false, true);
       audience.stop();
     }
-  }, [audience, view, current, black, pos, white, zoom, ink, inkRev]);
+  }, [
+    audience,
+    view,
+    current,
+    black,
+    pos,
+    white,
+    zoom,
+    ink,
+    inkRev,
+    setup.narration,
+    recording,
+    showRun.still,
+  ]);
 
-  const setup: SlideShowSetup = edit?.presenting?.setup ?? DEFAULT_SHOW_SETUP;
   const customShows = edit?.presenting?.customShows;
 
   const startShow = useCallback(
@@ -1650,10 +1666,31 @@ function SlideEditorInner({
       ended: showing && pos.slide >= count,
       click: showing ? pos.click : 0,
       enter: showing ? pos.enter : 'jump',
-      tools: { white: showing && white, zoom, ink: showing ? ink.strokes(pos.slide) : [] },
+      tools: {
+        white: showing && white,
+        zoom,
+        ink: showing ? ink.strokes(pos.slide) : [],
+        narration: setup.narration && !recording,
+        still: showRun.still,
+      },
       ...(showing && pos.zoom ? { zoom: pos.zoom } : {}),
     });
-  }, [onlineOn, showing, pos, current, black, white, zoom, ink, inkRev, count, remoteSend]);
+  }, [
+    onlineOn,
+    showing,
+    pos,
+    current,
+    black,
+    white,
+    zoom,
+    ink,
+    inkRev,
+    count,
+    remoteSend,
+    setup.narration,
+    recording,
+    showRun.still,
+  ]);
 
   // Live subtitles (SLIDE-REMOTE-001): speech → text through the platform's dictation provider.
   const [captionSettings, setCaptionSettings] = useState<CaptionSettings>(() => ({
@@ -4496,7 +4533,10 @@ function SlideEditorInner({
         e.preventDefault();
         return;
       }
-      if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
+      if (
+        (view === 'show' || view === 'presenter' || view === 'reading') &&
+        (linkAsk || linkNotice)
+      ) {
         // The show waits for the answer about a link: Esc says no, other keys do nothing.
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -5357,7 +5397,9 @@ function SlideEditorInner({
       label={t('slideEditor.slideOf', { n: pos.slide + 1, total: count })}
       mediaLabels={mediaLabels}
       still={showRun.still}
-      onLink={view === 'show' || view === 'presenter' ? followLink : undefined}
+      onLink={
+        view === 'show' || view === 'presenter' || view === 'reading' ? followLink : undefined
+      }
       narration={setup.narration && !recording}
     />
   );
@@ -5391,6 +5433,17 @@ function SlideEditorInner({
       </ShowSurface>
     );
   };
+  /** A show browsed in the window has a scroll bar through its slides, unless turned off. */
+  const browseBar = setup.showType === 'browse' && setup.scrollbar && count > 0;
+  const linkPrompt = (
+    <ShowLinkPrompt
+      ask={linkAsk?.policy ?? null}
+      notice={linkNotice}
+      onOpen={openAskedLink}
+      onCancel={() => setLinkAsk(null)}
+      onDismiss={() => setLinkNotice(null)}
+    />
+  );
   const showOverlays = (
     <>
       {gridOpen && (
@@ -5448,13 +5501,7 @@ function SlideEditorInner({
       )}
       {rec?.session?.video && <CameraPreview session={rec.session} corner={rec.opts.corner} />}
       {captionSettings.enabled && <CaptionOverlay captions={captions} settings={captionSettings} />}
-      <ShowLinkPrompt
-        ask={linkAsk?.policy ?? null}
-        notice={linkNotice}
-        onOpen={openAskedLink}
-        onCancel={() => setLinkAsk(null)}
-        onDismiss={() => setLinkNotice(null)}
-      />
+      {linkPrompt}
     </>
   );
 
@@ -6662,13 +6709,28 @@ function SlideEditorInner({
           className={styles.reading}
           ref={stageRef}
           data-testid="reading-view"
+          style={browseBar ? { paddingRight: BROWSE_BAR_WIDTH } : undefined}
           onClick={clickShow}
         >
           {count > 0 && pos.slide < count ? (
-            showStage(fit(slideSize, { width: stage.width, height: stage.height - 48 }).width)
+            showStage(
+              fit(slideSize, {
+                width: stage.width - (browseBar ? BROWSE_BAR_WIDTH : 0),
+                height: stage.height - 48,
+              }).width,
+            )
           ) : (
             <p className={styles.endText}>{t('slideEditor.end')}</p>
           )}
+          {browseBar && (
+            <BrowseScrollbar
+              at={pos.at ?? pos.slide}
+              count={showRun.order.length}
+              onGo={gotoShow}
+              labels={{ previous: t('slideEditor.previous'), next: t('slideEditor.next') }}
+            />
+          )}
+          {linkPrompt}
           <div className={styles.readingNav} onClick={(e) => e.stopPropagation()}>
             <button type="button" data-testid="reading-prev" onClick={() => moveShow('prev')}>
               {t('slideEditor.previous')}

@@ -3,7 +3,11 @@
 //! person does and open the saved copies elsewhere.
 //!
 //! Lines with `do` are for the session: `{"do":"open","file":F}`, `{"do":"save","file":F}`,
-//! `{"do":"render"}` (lay out every page or slide). Any other line is a command of the open
+//! `{"do":"render"}` (lay out every page or slide), and what the applications do without a
+//! JSON command: `{"do":"picture","file":F}` in a document or deck; `{"do":"structure",
+//! "sheet":S,"rows":B,"at":N,"count":N,"delete":B}`, `{"do":"addSheet","name":N}`,
+//! `{"do":"renameSheet","sheet":S,"name":N}` and `{"do":"deleteSheet","sheet":S}` in a
+//! workbook. Any other line is a command of the open
 //! file: `bo_engine::edit::Command`, `SheetCommand` or `SlideCommand`.
 
 use bo_script::Document;
@@ -70,6 +74,49 @@ fn step(doc: &mut Option<Document>, line: &str) -> Result<String, Error> {
                 Document::Sheet(_) => 0,
             };
             Ok(json!({ "pages": pages }).to_string())
+        }
+        Some("picture") => {
+            let path = Path::new(file()?);
+            let bytes = std::fs::read(path)?;
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            match doc.as_mut().ok_or("no open file")? {
+                Document::Doc(e) => {
+                    e.insert_image(bytes, name)?;
+                }
+                Document::Slide(e) => {
+                    e.slide_insert_picture(bytes, name)?;
+                }
+                Document::Sheet(_) => return Err("use insertDrawing in a workbook".into()),
+            }
+            Ok("{}".into())
+        }
+        Some(what @ ("structure" | "addSheet" | "renameSheet" | "deleteSheet")) => {
+            let Some(Document::Sheet(e)) = doc.as_mut() else {
+                return Err("no open workbook".into());
+            };
+            let number = |key: &str| v[key].as_u64().ok_or(format!("no \"{key}\""));
+            let name = v["name"].as_str();
+            match what {
+                "structure" => {
+                    let flag = |key: &str| v[key].as_bool().unwrap_or(false);
+                    e.structural(
+                        usize::try_from(number("sheet")?)?,
+                        flag("rows"),
+                        u32::try_from(number("at")?)?,
+                        u32::try_from(number("count")?)?,
+                        flag("delete"),
+                    )?;
+                }
+                "addSheet" => {
+                    e.add_sheet(name)?;
+                }
+                "renameSheet" => {
+                    let name = name.ok_or("no \"name\"")?;
+                    e.rename_sheet(usize::try_from(number("sheet")?)?, name)?;
+                }
+                _ => e.delete_sheet(usize::try_from(number("sheet")?)?)?,
+            }
+            Ok("{}".into())
         }
         Some(other) => Err(format!("unknown step '{other}'").into()),
         None => Ok(match doc.as_mut().ok_or("no open file")? {

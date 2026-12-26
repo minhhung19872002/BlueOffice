@@ -1,0 +1,66 @@
+# Rust checks of one working branch (wip/ci-*): the lines of .ci-cargo are the arguments of cargo.
+name: Branch check
+on:
+  push:
+    branches: ['wip/ci-*']
+permissions:
+  contents: read
+concurrency:
+  group: branch-check-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      lines: ${{ steps.read.outputs.lines }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          lines=$(grep -v '^#' .ci-cargo | grep . | jq -Rnc '[inputs | capture("^(?<os>linux|windows): (?<args>.*)$")]')
+          echo "lines=$lines" >> "$GITHUB_OUTPUT"
+  cargo:
+    needs: plan
+    name: ${{ matrix.job.os }} cargo ${{ matrix.job.args }}
+    runs-on: ${{ matrix.job.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.lines) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: branch-check
+      - name: cargo
+        shell: bash
+        env:
+          CARGO_ARGS: ${{ matrix.job.args }}
+        run: |
+          read -ra args <<< "$CARGO_ARGS"
+          # The compiler needs a large stack for bo-engine; tests keep the one of the repository.
+          case "${args[0]}" in test) ;; *) export RUST_MIN_STACK=67108864 ;; esac
+          cargo "${args[@]}"
+      # "build" lines give their programs back: gh run download <run> -n built-<n>
+      - name: Keep what was built
+        if: startsWith(matrix.job.args, 'build ')
+        shell: bash
+        run: |
+          mkdir -p built
+          find target -maxdepth 3 -type f \( -name '*.exe' -o -name '*.wasm' -o -name bo-cli \) -not -path '*/deps/*' -not -path '*/build/*' -exec cp {} built/ \;
+          ls -la built
+      - uses: actions/upload-artifact@v4
+        if: startsWith(matrix.job.args, 'build ')
+        with:
+          name: built-${{ strategy.job-index }}
+          path: built
+          retention-days: 3

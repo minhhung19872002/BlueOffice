@@ -140,7 +140,7 @@ export {
   type SystemThemeSignals,
   type ThemeSetting,
 } from './theme';
-export { Popover, type PopoverProps } from './Popover';
+export { MenuCloseContext, Popover, type PopoverProps } from './Popover';
 export {
   CommentThreads,
   type CommentThread,
@@ -429,4 +429,5 @@ export const Ribbon = stableMemo(RibbonView);
 export const StatusBar = stableMemo(StatusBarView);
 export const TitleBar = stableMemo(TitleBarView);
 export const QuickAccessBar = stableMemo(QuickAccessBarView);
+export * from './color';
 export { PRESET_SHAPES, SHAPE_GROUPS, shapeIconPath } from './shapeCatalog';

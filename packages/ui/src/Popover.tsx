@@ -17,6 +17,9 @@ import styles from './Popover.module.css';
  */
 export const FoldedGroupContext = createContext<(() => void) | null>(null);
 
+/** Closes the menu a colour palette is in when it goes on to a dialog. */
+export const MenuCloseContext = createContext<(() => void) | null>(null);
+
 export interface PopoverProps {
   /** Content of the trigger button. */
   trigger: ReactNode;
@@ -179,7 +182,9 @@ export function Popover({
             onKeyDown={menuId ? (e) => moveInMenu(e, panel.current) : undefined}
           >
             <FoldedGroupContext.Provider value={null}>
-              {typeof children === 'function' ? children(close) : children}
+              <MenuCloseContext.Provider value={close}>
+                {typeof children === 'function' ? children(close) : children}
+              </MenuCloseContext.Provider>
             </FoldedGroupContext.Provider>
           </div>,
           host,

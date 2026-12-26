@@ -91,6 +91,25 @@ fn story_doc(main: &Document, si: usize, blocks: Vec<Block>, top: Twips) -> Docu
     }
 }
 
+/// The header or footer shown for `variant` in section `si`, as its editor lays it out.
+pub(crate) fn shown_story(
+    main: &Document,
+    si: usize,
+    header: bool,
+    variant: HfVariant,
+) -> Option<Document> {
+    let blocks = effective_hf(main, si, header, variant)?;
+    Some(story_doc(main, si, blocks, story_top(main, si, header)))
+}
+
+/// Where the story starts on its scratch page.
+fn story_top(main: &Document, si: usize, header: bool) -> Twips {
+    match main.sections.get(si) {
+        Some(s) if header => s.page.header,
+        _ => Twips(0),
+    }
+}
+
 /// Blocks of the story document.
 fn story_blocks(s: &Session) -> Vec<Block> {
     s.doc()
@@ -151,11 +170,7 @@ impl Engine {
         if !blocks.iter().any(|b| matches!(b, Block::Paragraph(_))) {
             blocks.push(Block::Paragraph(Paragraph::default()));
         }
-        let top = if header {
-            doc.sections[si].page.header
-        } else {
-            Twips(0)
-        };
+        let top = story_top(doc, si, header);
         let mut sub = Session::new(story_doc(doc, si, blocks, top));
         sub.set_author(s.author());
         sync_tracking(&mut sub, s);
@@ -184,54 +199,61 @@ impl Engine {
             marks: self.mark_filter(),
         };
         hf.layout = layout_document_with(hf.sub.doc(), &mut self.fonts, &mut self.cache, opts)?;
-        let sub_top = hf
-            .layout
+        hf.dy = self.story_shift(&hf.layout, hf.section, hf.header, hf.page);
+        hf.version = hf.sub.version();
+        Ok(())
+    }
+
+    /// How far down page `page` moves a header / footer laid out on its own: main page y =
+    /// story y + this.
+    pub(crate) fn story_shift(
+        &self,
+        layout: &LayoutDocument,
+        section: usize,
+        header: bool,
+        page: usize,
+    ) -> f32 {
+        let sub_top = layout
             .pages
             .first()
             .and_then(|p| p.lines.first())
             .map(|l| l.top);
-        let sub_bottom = hf
-            .layout
+        let sub_bottom = layout
             .pages
             .first()
             .and_then(|p| p.lines.iter().map(|l| l.top + l.height).reduce(f32::max))
             .unwrap_or(0.0);
         let Some(doc) = self.session.as_ref().map(Session::doc) else {
-            return Ok(());
+            return 0.0;
         };
         let setup = doc
             .sections
-            .get(hf.section)
+            .get(section)
             .map(|s| s.page)
             .unwrap_or_default();
         // Align with the lines drawn on the page when there are any.
-        let main_top = self
-            .layout()
-            .and_then(|l| l.pages.get(hf.page))
-            .and_then(|p| {
-                let (mt, mb) = (
-                    setup.margin_top.to_pt(),
-                    p.height - setup.margin_bottom.to_pt(),
-                );
-                p.lines
-                    .iter()
-                    .filter(|l| l.source == LineSource::Other)
-                    .find(|l| {
-                        if hf.header {
-                            l.top < mt
-                        } else {
-                            l.top >= mb - 0.5
-                        }
-                    })
-                    .map(|l| l.top)
-            });
-        hf.dy = match (main_top, sub_top) {
+        let main_top = self.layout().and_then(|l| l.pages.get(page)).and_then(|p| {
+            let (mt, mb) = (
+                setup.margin_top.to_pt(),
+                p.height - setup.margin_bottom.to_pt(),
+            );
+            p.lines
+                .iter()
+                .filter(|l| l.source == LineSource::Other)
+                .find(|l| {
+                    if header {
+                        l.top < mt
+                    } else {
+                        l.top >= mb - 0.5
+                    }
+                })
+                .map(|l| l.top)
+        });
+        match (main_top, sub_top) {
             (Some(m), Some(s)) => m - s,
-            _ if hf.header => 0.0,
+            _ if header => 0.0,
             _ => setup.height.to_pt() - setup.footer.to_pt() - sub_bottom,
-        };
-        hf.version = hf.sub.version();
-        Ok(())
+        }
     }
 
     /// Close the header/footer editor, recording its change (one undo step).

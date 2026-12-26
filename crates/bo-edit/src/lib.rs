@@ -51,6 +51,7 @@ pub mod styles;
 pub mod stylesep27;
 pub mod table;
 pub mod table_tools;
+mod text_moves;
 pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
@@ -1523,6 +1524,8 @@ pub struct Session {
     id_seed: Option<u16>,
     /// What fields read from outside the text (clock, properties, user, variables).
     field_env: fields::FieldEnv,
+    /// The last cut made in track-changes mode: pasting it makes a tracked move.
+    last_cut: Option<text_moves::TrackedCut>,
 }
 
 /// Smallest id ≥ `candidate` that is ≡ `seed` (mod 65 536); `candidate` itself
@@ -1597,6 +1600,7 @@ impl Session {
                 vi: true,
                 ..fields::FieldEnv::default()
             },
+            last_cut: None,
         }
     }
 
@@ -4854,13 +4858,27 @@ impl Session {
     pub fn cut(&mut self) -> Result<Clip> {
         let c = self.copy();
         if !self.selection.is_collapsed() {
+            let before = if self.track {
+                revisions::max_id(&self.doc).max(self.id_floor)
+            } else {
+                0
+            };
             self.delete_backward()?;
+            self.remember_cut(&c.internal, before);
         }
         Ok(c)
     }
 
-    /// Paste blocks produced by [`Session::copy`] (internal format).
+    /// Paste blocks produced by [`Session::copy`] (internal format). Text cut and pasted in
+    /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
+        let depth = self.undo.len();
+        let sel = self.paste_clip(json)?;
+        self.link_paste_to_cut(json, depth)?;
+        Ok(sel)
+    }
+
+    fn paste_clip(&mut self, json: &str) -> Result<Selection> {
         let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
             Ok(blocks) => ClipBlocks {
                 blocks,
@@ -4971,7 +4989,10 @@ impl Session {
         let paras: Vec<Paragraph> = blocks
             .into_iter()
             .filter_map(|b| match b {
-                Block::Paragraph(p) => Some(p),
+                Block::Paragraph(p) => Some(Paragraph {
+                    runs: para::rebuild(text_moves::without_deleted(&p)),
+                    ..p
+                }),
                 _ => None,
             })
             .collect();

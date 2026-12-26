@@ -24,24 +24,21 @@ impl Engine {
         }
         let depth = s.history_len();
         let clip = s.copy();
-        let tracked = s.track_changes();
         let mut dirty = Vec::new();
         let mut target = to;
         if !copy {
-            dirty.extend(self.command_inner(Command::DeleteForward, now)?.dirty);
-            // The deletion joins `a` and `b`: positions after it shift (unless the deleted text
-            // stays in place as a tracked deletion).
+            // Positions after the text shift by what really goes: all of it, or in track-changes
+            // mode only the author's own insertions.
+            let rest = self.tail_of(to);
+            // A cut, so that in track-changes mode the paste below makes it a tracked move.
+            dirty.extend(self.command_inner(Command::Cut, now)?.dirty);
+            if to > b {
+                target = self.at_end(rest);
+            }
             let gone = self
                 .session
                 .as_ref()
                 .is_some_and(|s| s.selection().focus == a);
-            if to > b && gone && !tracked {
-                target = if to.para == b.para {
-                    Pos::new(a.para, a.offset + (to.offset - b.offset))
-                } else {
-                    Pos::new(to.para - (b.para - a.para), to.offset)
-                };
-            }
             // Smart cut: the space left doubled (or before punctuation) goes too.
             if gone && !self.smart_off {
                 if let Some(s) = self.session.as_mut() {
@@ -184,5 +181,50 @@ mod tests {
         })
         .expect("inside");
         assert_eq!(text(&e), before);
+    }
+
+    // DOC-REVIEW-002: with track changes on, text dragged elsewhere is a tracked move
+    // (ECMA-376 Part 1, §17.13.5.22 moveFrom, §17.13.5.25 moveTo), a copy is an insertion.
+    #[test]
+    fn dragging_with_track_changes_is_a_tracked_move() {
+        use bo_edit::RevKind;
+        let kinds = |e: &Engine| -> Vec<RevKind> {
+            let s = e.session.as_ref().expect("session");
+            s.revisions().iter().map(|r| r.kind).collect()
+        };
+        let mut e = engine(&["one two three"]);
+        e.command(Command::SetTrackChanges { on: true })
+            .expect("on");
+        select(&mut e, Pos::new(0, 0), Pos::new(0, 4));
+        let to = Pos::new(0, 13);
+        let r = e
+            .command(Command::MoveText { to, copy: false })
+            .expect("move");
+        assert_eq!(text(&e), ["one two threeone "]);
+        assert_eq!(kinds(&e), [RevKind::MoveFrom, RevKind::MoveTo]);
+        assert_eq!(r.selection.ordered(), (to, Pos::new(0, 17)));
+        e.command(Command::Undo).expect("undo");
+        assert_eq!(text(&e), ["one two three"]);
+        assert!(kinds(&e).is_empty());
+        select(&mut e, Pos::new(0, 0), Pos::new(0, 4));
+        e.command(Command::MoveText { to, copy: true })
+            .expect("copy");
+        assert_eq!(kinds(&e), [RevKind::Insert]);
+        // The author's own insertion really moves: the place after it shifts back.
+        select(&mut e, to, Pos::new(0, 17));
+        e.command(Command::SetSelection {
+            selection: Selection::caret(Pos::new(0, 17)),
+        })
+        .expect("caret");
+        e.command(Command::InsertText { text: "new".into() })
+            .expect("type");
+        select(&mut e, to, Pos::new(0, 17));
+        e.command(Command::MoveText {
+            to: Pos::new(0, 20),
+            copy: false,
+        })
+        .expect("move own");
+        assert_eq!(text(&e), ["one two threenewone "]);
+        assert_eq!(kinds(&e), [RevKind::Insert]);
     }
 }

@@ -89,6 +89,7 @@ pub mod speech;
 pub mod spell;
 mod spell_typing;
 pub mod story;
+mod story_markup;
 pub mod templates;
 mod text_drag;
 pub mod textbox;
@@ -754,21 +755,28 @@ impl Engine {
     /// Recompute the markup of every page; pages whose markup changed are added to
     /// `dirty` (the host draws them again).
     fn refresh_markup(&mut self, dirty: &mut Vec<usize>) {
-        let next = match &self.session {
+        let (marks, stories) = match &self.session {
             Some(s) => {
-                let marks = self.markup.marks(&s.revisions(), &s.comments());
-                if marks.is_empty() {
-                    Vec::new()
-                } else {
-                    let layout = self.layout.document();
-                    let style = self.markup.style(&marks);
-                    match self.document() {
-                        Some(d) => bo_layout::page_markup_doc(d, layout, &marks, &style),
-                        None => bo_layout::page_markup_with(layout, &marks, &style, &[]),
-                    }
-                }
+                let revisions = s.revisions();
+                (
+                    self.markup.marks(&revisions, &s.comments()),
+                    self.story_marks(&revisions),
+                )
             }
-            None => Vec::new(),
+            None => (Vec::new(), Vec::new()),
+        };
+        let next = if marks.is_empty() && stories.is_empty() {
+            Vec::new()
+        } else {
+            let layout = self.layout.document();
+            let balloons = marks.iter().chain(stories.iter().map(|m| &m.1));
+            let style = self.markup.style(balloons);
+            let mut next = match self.document() {
+                Some(d) => bo_layout::page_markup_doc(d, layout, &marks, &style),
+                None => bo_layout::page_markup_with(layout, &marks, &style, &[]),
+            };
+            self.add_story_markup(&mut next, &stories, &style);
+            next
         };
         let empty = bo_layout::PageMarkup::default();
         for i in 0..self.layout.document().pages.len() {

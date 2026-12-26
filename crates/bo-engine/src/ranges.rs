@@ -438,7 +438,7 @@ impl Engine {
 
     /// A position counted from the end of the text: paragraphs from the last one, bytes from
     /// the end of its paragraph. Changes before it leave it as it is.
-    fn tail_of(&self, p: Pos) -> (usize, usize) {
+    pub(crate) fn tail_of(&self, p: Pos) -> (usize, usize) {
         let n = self
             .session
             .as_ref()
@@ -449,7 +449,7 @@ impl Engine {
         )
     }
 
-    fn at_end(&self, (paras, bytes): (usize, usize)) -> Pos {
+    pub(crate) fn at_end(&self, (paras, bytes): (usize, usize)) -> Pos {
         let n = self
             .session
             .as_ref()

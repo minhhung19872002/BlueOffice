@@ -53,4 +53,19 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'listDefinition',
   'tableStyleParts',
   'customXmlParts',
+  // Results pane of Find, the table line under the pointer, what Copy puts on the clipboard.
+  'findResults',
+  'tableLineAt',
+  'copy',
+  // Dialogs and galleries: page setup, design, equations, signature lines, pictures, styles.
+  'pageLayout',
+  'design',
+  'equation',
+  'equationTemplates',
+  'signatureLines',
+  'pictureArtisticPreviews',
+  'buildingBlockPreview',
+  'revealFormatting',
+  'styleInspector',
+  'styleOrganizer',
 ];

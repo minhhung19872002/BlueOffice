@@ -190,19 +190,28 @@ fn numbers(ws: &Worksheet, sqref: &[CellRange]) -> Vec<f64> {
     v
 }
 
-/// Visits the existing cells of `sqref` (clipped to the used range).
+/// Visits the existing cells of `sqref`, going from one row with cells to the next: a rule for
+/// whole columns has a million rows.
 fn for_each_cell(ws: &Worksheet, sqref: &[CellRange], mut f: impl FnMut(u32, u32, Value)) {
-    let Some(used) = ws.used_range() else { return };
     for r in sqref {
-        let r0 = r.first.row.max(used.first.row);
-        let r1 = r.last.row.min(used.last.row);
-        if r0 > r1 {
+        let (c0, c1) = (r.first.col, r.last.col);
+        let mut row = r.first.row;
+        if c0 > c1 {
             continue;
         }
-        for row in r0..=r1 {
-            for (&(rr, cc), cell) in ws.cells.range((row, r.first.col)..=(row, r.last.col)) {
+        while let Some((&(rr, cc), _)) = ws.cells.range((row, c0)..).next() {
+            if rr > r.last.row {
+                break;
+            }
+            if rr > row && cc < c0 {
+                // A later row that starts before the range.
+                row = rr;
+                continue;
+            }
+            for (&(_, cc), cell) in ws.cells.range((rr, c0)..=(rr, c1)) {
                 f(rr, cc, to_formula_value(&cell.value));
             }
+            row = rr + 1;
         }
     }
 }
@@ -1258,6 +1267,34 @@ mod tests {
             bold: true,
             ..CfStyle::default()
         }
+    }
+
+    #[test]
+    fn cells_of_a_range_are_visited_row_by_row() {
+        let mut ws = Worksheet::new("S");
+        for (a1, n) in [
+            ("A1", 1.0),
+            ("C1", 2.0),
+            ("A3", 3.0),
+            ("B5", 4.0),
+            ("D5", 5.0),
+            ("C9", 6.0),
+        ] {
+            ws.set_a1(a1, CellValue::Number(n));
+        }
+        let seen = |r: &str| {
+            let mut v = Vec::new();
+            for_each_cell(&ws, &[rng(r)], |row, col, x| {
+                v.push((row, col, x.as_number().unwrap_or(0.0)));
+            });
+            v
+        };
+        let all = seen("A1:XFD1048576");
+        assert_eq!(all.len(), 6);
+        assert!(all.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(seen("B1:C1048576"), [(0, 2, 2.0), (4, 1, 4.0), (8, 2, 6.0)]);
+        assert_eq!(seen("A2:C5"), [(2, 0, 3.0), (4, 1, 4.0)]);
+        assert!(seen("D6:D1048576").is_empty());
     }
 
     #[test]

@@ -3040,7 +3040,12 @@ fn draw_xy_plain(
             .collect();
         // Thin labels out when they would overlap.
         let every = ((label_w * 0.8) / slot).ceil().max(1.0) as usize;
+        // Bars thinner than a point: one label per point at most.
+        let every_bar = (1.0 / slot).ceil().max(1.0) as usize;
         for (i, c) in cats.iter().enumerate() {
+            if horizontal && i % every_bar != 0 {
+                continue;
+            }
             if horizontal {
                 let y = pb - i as f64 * slot - slot;
                 label(

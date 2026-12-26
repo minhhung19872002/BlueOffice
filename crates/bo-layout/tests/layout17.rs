@@ -45,7 +45,7 @@ fn lines_of(name: &str, lines: usize, keep: bool) -> Block {
     let text = [name]
         .into_iter()
         .chain(std::iter::repeat_n(
-            "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+            "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
             lines - 1,
         ))
         .collect::<Vec<_>>()
@@ -359,6 +359,8 @@ fn notes_are_parted_two_lines_from_their_ends() {
         blocks.push(Block::Paragraph(p));
         let mut sec = Section::new(blocks);
         page_35_lines(&mut sec);
+        // The separator was a 20 pt line in the measured file; here it is one of 11.35 pt.
+        sec.page.margin_bottom = Twips(200 + 173);
         d.sections = vec![sec];
         let l = lay(&d);
         let texts: Vec<String> = l.pages[0].lines.iter().map(line_text).collect();

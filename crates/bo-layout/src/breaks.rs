@@ -36,6 +36,14 @@ pub(crate) fn opportunities(text: &str) -> Vec<usize> {
         .collect();
     let before = out.len();
     out.extend(text.match_indices('\t').map(|(i, _)| i).filter(|&i| i > 0));
+    for (i, _) in text.match_indices(' ') {
+        // UAX #14 keeps a space before some signs ("1 /2", "a )"); the reference does not.
+        if text[i + 1..].chars().next().is_some_and(|n| {
+            is_plain(n) && !matches!(n, ' ' | '\u{300}'..='\u{36F}' | '\u{2000}'..='\u{200B}')
+        }) {
+            out.push(i + 1);
+        }
+    }
     for (i, c) in text.char_indices().filter(|(_, c)| is_hyphen(*c)) {
         let next = i + c.len_utf8();
         if text[next..].chars().next().is_some_and(|n| {

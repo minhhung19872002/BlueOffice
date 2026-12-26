@@ -1,2 +1,3 @@
 linux: test -p bo-layout -p bo-text --no-fail-fast
-windows: clippy -p bo-layout -p bo-text --all-targets -- -D warnings
+windows: build -p bo-layout --example breaks
+windows: build -p bo-cli

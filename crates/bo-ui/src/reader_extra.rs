@@ -121,10 +121,12 @@ impl ReaderWindow {
     }
 
     /// The Print dialog over the editor's own panes.
-    pub(crate) fn paint_print31(&self, p: &mut dyn Painter) {
-        if let Some(d) = &self.extra.print {
-            d.paint(p, &self.theme, &self.strings, self.size, true);
-        }
+    pub(crate) fn paint_print31(&mut self, p: &mut dyn Painter) {
+        self.heard31(super::access32::Own::Print, p, |w, p| {
+            if let Some(d) = &w.extra.print {
+                d.paint(p, &w.theme, &w.strings, w.size, true);
+            }
+        });
     }
 
     /// What printer `name` answered about its paper (round 31: asked in the background);
@@ -857,9 +859,7 @@ impl ReaderWindow {
 
     /// Dialogs of the additions, over everything else.
     pub(crate) fn paint_extra_dialogs(&mut self, p: &mut dyn Painter) {
-        if let Some(d) = &self.extra.print {
-            d.paint(p, &self.theme, &self.strings, self.size, true);
-        }
+        self.paint_print31(p);
         if let Some((d, _, _)) = &self.extra.text {
             d.paint(p, &self.theme, self.size, true);
         }

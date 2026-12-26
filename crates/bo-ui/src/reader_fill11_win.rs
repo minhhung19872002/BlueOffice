@@ -518,16 +518,13 @@ impl ReaderWindow {
         }
     }
 
-    /// The check box with the keyboard is drawn on white (measured, round 31).
+    /// The check box or combo box with the keyboard is drawn on white (measured, rounds 31, 33).
     pub(crate) fn sync_plain31(&mut self) {
-        if !self.eleven_on() {
-            return;
-        }
         let plain = self
             .eleven
             .focus
             .as_ref()
-            .filter(|f| f.kind == FieldKind::CheckBox)
+            .filter(|f| matches!(f.kind, FieldKind::CheckBox | FieldKind::Combo))
             .map(|f| (f.page, f.widget_number()));
         let active = self.active;
         for (i, t) in self.tabs.iter_mut().enumerate() {
@@ -678,7 +675,12 @@ impl ReaderWindow {
         }
     }
 
-    fn clear_fill11(&mut self) {
+    /// (x, y) is on a tile of the signature gallery.
+    pub(crate) fn on_gallery33(&self, x: f32, y: f32) -> bool {
+        self.eleven.gallery.iter().any(|(_, r)| inside(*r, x, y))
+    }
+
+    pub(crate) fn clear_fill11(&mut self) {
         self.eleven.mark = None;
         self.eleven.placing = None;
         self.commit_typing11();
@@ -800,7 +802,10 @@ impl ReaderWindow {
     /// Commands of round 11; true when `cmd` was one.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn command_eleven(&mut self, cmd: &str, m: &dyn TextMeasure) -> bool {
-        if !self.eleven_on() {
+        // BlueEditor has the Fill & Sign tab too (round 33).
+        let fill = cmd.starts_with("fill.") || matches!(cmd, "menu.fillPredef" | "prot.fillSign");
+        let flat = self.eleven.flatten_on_save && matches!(cmd, "file.save" | "file.saveAs");
+        if !(self.eleven_on() || fill || flat) {
             return false;
         }
         self.init11();
@@ -908,7 +913,15 @@ impl ReaderWindow {
     /// Input of round 11 first: `Some(redraw)` when handled.
     pub(crate) fn route_eleven(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
         if !self.eleven_on() {
-            return None;
+            if !self.wants_fill33(input) {
+                return None;
+            }
+            if self.eleven.dialog.is_some() {
+                return Some(self.dialog_input11(input));
+            }
+            return self
+                .typing_input11(input)
+                .or_else(|| self.fill_input11(input, m));
         }
         self.init11();
         if matches!(input, Input::Press { .. } | Input::Move { .. }) {
@@ -1187,9 +1200,6 @@ impl ReaderWindow {
     /// Selected grey until a Fill & Sign tool is chosen, and Apply All Signatures grey until
     /// a signature is placed.
     pub(crate) fn eleven_enabled(&self, id: &str) -> Option<bool> {
-        if !self.eleven_on() {
-            return None;
-        }
         match id {
             "fill.keep" => Some(
                 self.eleven.keep
@@ -1203,8 +1213,8 @@ impl ReaderWindow {
     }
 
     /// Ribbon labels that wrap however short they are (the reference's "Add / Text").
-    pub(crate) fn wraps11(&self, label: &str) -> bool {
-        self.eleven_on() && label == "pdfFill.addText"
+    pub(crate) fn wraps11(label: &str) -> bool {
+        label == "pdfFill.addText"
     }
 
     // ----- Create Signature dialog ----------------------------------------------------------
@@ -1842,11 +1852,15 @@ impl ReaderWindow {
     /// frame, the Add Text box, the signature at the pointer, the spoken word, the dialog.
     pub(crate) fn paint_eleven(&mut self, p: &mut dyn Painter) {
         if !self.eleven_on() {
-            // BlueEditor: the field being filled in (round 27).
+            // BlueEditor: the field being filled in (round 27), Fill & Sign (round 33); its
+            // dialog is painted last, with the other dialogs.
+            self.paint_gallery11(p);
             let d = self.doc_rect;
             if self.showing_doc() {
                 p.push_clip(d[0], d[1], d[2], d[3]);
                 self.paint_field11(p);
+                self.paint_typing11(p);
+                self.paint_placing11(p);
                 p.pop_clip();
             }
             return;
@@ -2006,7 +2020,7 @@ impl ReaderWindow {
         let Some(r) = self.control_rect("fill.gallery") else {
             return;
         };
-        if self.ribbon_tab() != super::tabs5::FILL_TAB {
+        if self.fill_tab33() != Some(self.ribbon_tab()) {
             return;
         }
         // Measured: a white box with a 1 px edge, tiles from 7 px in, a column of arrows.
@@ -2093,7 +2107,7 @@ impl ReaderWindow {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn paint_dialog11(&self, p: &mut dyn Painter) {
+    pub(crate) fn paint_dialog11(&self, p: &mut dyn Painter) {
         let Some(d) = self.eleven.dialog.as_ref() else {
             return;
         };

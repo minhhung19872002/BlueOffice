@@ -3,6 +3,7 @@
 //! wrap while typing; the mouse, Shift with the keys and Ctrl select; Ctrl+A, C, X and V work.
 use super::{ReaderWindow, INK};
 use crate::input::Mods;
+use crate::popup::{Choice, Menu, MenuItem, MenuLook};
 use crate::reader_window::popups10::{word_at, word_left, word_right};
 use crate::reader_window::ReaderRequest;
 use crate::{Input, Key, Painter};
@@ -398,6 +399,23 @@ impl ReaderWindow {
         self.eleven.edit.as_ref().is_some_and(FieldEdit::changed)
     }
 
+    /// The field's own frame stays while it is typed in (measured, round 33).
+    fn paint_frame33(&self, p: &mut dyn Painter, f: &FormField, r: [f32; 4], s: f32) {
+        let Some((c, width)) = self.view().and_then(|v| v.doc().field_frame(f)) else {
+            return;
+        };
+        let (ink, w) = (Rgba(c[0], c[1], c[2], 255), (width * s).round().max(1.0));
+        let [x, y, rw, rh] = r.map(f32::round);
+        for b in [
+            [x, y, rw, w],
+            [x, y + rh - w, rw, w],
+            [x, y, w, rh],
+            [x + rw - w, y, w, rh],
+        ] {
+            p.fill_rect(b[0], b[1], b[2], b[3], ink);
+        }
+    }
+
     /// The field white, its text, the selection and the caret.
     pub(super) fn paint_typing30(&self, p: &mut dyn Painter, e: &FieldEdit) {
         let Some((t, r, (dx, dy))) = self.laid30(e) else {
@@ -411,6 +429,7 @@ impl ReaderWindow {
             r[3].round(),
             WHITE,
         );
+        self.paint_frame33(p, &e.f, r, s);
         p.push_clip(r[0], r[1], r[2], r[3]);
         let size = t.size * s;
         let (from, to) = e.marked();
@@ -453,6 +472,62 @@ impl ReaderWindow {
             );
         }
         p.pop_clip();
+    }
+}
+
+/// The list a field opens (measured, round 33): as wide as the field, in the field's own letters,
+/// black on white in a black frame, the row pointed at white on navy.
+impl ReaderWindow {
+    pub(crate) fn list_menu33(&self, items: Vec<MenuItem>, r: [f32; 4], f: &FormField) -> Menu {
+        let s = self.view().map_or(1.0, super::super::ReaderView::px_per_pt);
+        let typed = self.view().and_then(|v| v.doc().field_typing(f, "Hg"));
+        let size = typed.map_or(12.0, |t| t.size) * s / self.scale;
+        let look = MenuLook {
+            item_h: (size * 1.15).max(12.0),
+            text: size,
+            text_x: (4.0, 4.0),
+            pad: 1.6,
+            min_w: 0.0,
+            char_w: 7.0,
+            ..MenuLook::default()
+        };
+        // It hangs from the field's edge.
+        let gap = (2.0 * self.scale).round();
+        let at = [r[0], r[1] + gap, r[2], (r[3] - 2.0 * gap).max(0.0)];
+        Menu::open_with(items, at, self.size, self.scale, look)
+    }
+
+    /// Paint `menu` when it is the list of a field.
+    pub(crate) fn paint_list33(&self, p: &mut dyn Painter, menu: &Menu) -> bool {
+        let first = menu.items().first().map(|i| &i.choice);
+        if !matches!(first, Some(Choice::Command(c)) if c.starts_with("field.choice")) {
+            return false;
+        }
+        let field = self.tabs4.choice_field.as_ref();
+        let typed = field.and_then(|f| self.view()?.doc().field_typing(f, "Hg"));
+        let Some(t) = typed else { return false };
+        let s = self.view().map_or(1.0, super::super::ReaderView::px_per_pt);
+        let [x, y, w, h] = menu.rect();
+        let line = self.px(1.6).max(1.0);
+        p.fill_rect(x, y, w, h, INK);
+        let inner = [x + line, y + line, w - 2.0 * line, h - 2.0 * line];
+        p.fill_rect(inner[0], inner[1], inner[2], inner[3], WHITE);
+        p.push_clip(inner[0], inner[1], inner[2], inner[3]);
+        for (i, item) in menu.items().iter().enumerate() {
+            let [_, ry, _, rh] = menu.row_rect(i);
+            if ry + rh < y || ry > y + h {
+                continue;
+            }
+            let on = menu.hovered() == Some(i);
+            if on {
+                p.fill_rect(inner[0], ry, inner[2], rh, SELECTED);
+            }
+            let base = (ry + rh / 2.0 + t.size * s * 0.355).round();
+            let at = (inner[0] + self.px(1.6), base);
+            glyphs(p, &item.label, &t, at, s, if on { WHITE } else { INK });
+        }
+        p.pop_clip();
+        true
     }
 }
 

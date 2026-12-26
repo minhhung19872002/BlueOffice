@@ -299,6 +299,53 @@ export interface RenderPageOptions {
   transparent?: boolean;
   /** Page point drawn at the canvas origin (a canvas holding only a part of the page). */
   origin?: [number, number];
+  /** Horizontal and vertical lines cover whole device pixels (a page on screen). */
+  wholePixels?: boolean;
+}
+
+/** A line across one axis: `at` its centre, `width` and the ends `from` / `to` along it. */
+interface Rule {
+  at: number;
+  width: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * The rule on whole device pixels, as desktop word processors draw it (measured at 120 dpi:
+ * ½ pt and 1 pt lines are 1 pixel wide, 2¼ pt lines 3): the width rounded down, at least one
+ * pixel. `across` / `along` = the device offset of point 0 on each axis.
+ */
+export function wholePixelRule(r: Rule, scale: number, across: number, along: number): Rule {
+  const width = Math.max(1, Math.floor(r.width * scale + 0.01));
+  // Odd widths centre on a pixel centre, even ones on a pixel edge.
+  const half = width % 2 ? 0.5 : 0;
+  const snap = (v: number, offset: number, shift: number) =>
+    (Math.round(v * scale + offset - shift) + shift - offset) / scale;
+  return {
+    at: snap(r.at, across, half),
+    width: width / scale,
+    from: snap(r.from, along, 0),
+    to: snap(r.to, along, 0),
+  };
+}
+
+/** `cmd` with a horizontal or vertical line on whole pixels; anything else as it is. */
+function onPixels(cmd: DisplayCommand, m: ReturnType<NonNullable<CanvasLike['getTransform']>>) {
+  if (cmd.op !== 'line' || (m.b ?? 0) !== 0 || (m.c ?? 0) !== 0 || m.a <= 0) return cmd;
+  if ((m.d ?? m.a) !== m.a) return cmd;
+  const [e, f] = [m.e ?? 0, m.f ?? 0];
+  if (cmd.y1 === cmd.y2) {
+    const r = { at: cmd.y1, width: cmd.width, from: cmd.x1, to: cmd.x2 };
+    const s = wholePixelRule(r, m.a, f, e);
+    return { ...cmd, x1: s.from, x2: s.to, y1: s.at, y2: s.at, width: s.width };
+  }
+  if (cmd.x1 === cmd.x2) {
+    const r = { at: cmd.x1, width: cmd.width, from: cmd.y1, to: cmd.y2 };
+    const s = wholePixelRule(r, m.a, e, f);
+    return { ...cmd, y1: s.from, y2: s.to, x1: s.at, x2: s.at, width: s.width };
+  }
+  return cmd;
 }
 
 /**
@@ -321,7 +368,10 @@ export function renderPage(
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, page.width, page.height);
   }
-  for (const cmd of page.commands) drawCommand(ctx, cmd, glyphs, images);
+  for (const cmd of page.commands) {
+    const m = opts.wholePixels && cmd.op === 'line' ? ctx.getTransform?.() : undefined;
+    drawCommand(ctx, m ? onPixels(cmd, m) : cmd, glyphs, images);
+  }
   ctx.restore();
 }
 

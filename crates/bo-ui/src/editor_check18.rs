@@ -76,7 +76,7 @@ pub(crate) struct Check18 {
     /// Seconds to wait, bookmarks, tags: Web Page Conversion Settings.
     web: Option<(f32, bool, bool)>,
     coming: Option<Receiver<Fetched>>,
-    /// The last Full Check of each document, by its name.
+    /// The last Full Check and the document it was of (its key).
     report: Option<(String, Vec<Finding>)>,
     category: usize,
     /// Set Alternate Text: the figures with their new texts, and the one shown.
@@ -246,7 +246,7 @@ impl EditorWindow {
                         return true;
                     }
                 };
-                self.c18.report = Some((self.doc_stem(), found));
+                self.c18.report = Some((self.doc_key33(), found));
                 self.c18.category = 0;
                 self.open_access18();
             }
@@ -270,7 +270,7 @@ impl EditorWindow {
 
     /// Whether Full Check ran on the active document.
     pub(crate) fn c18_reported(&self) -> bool {
-        let name = self.doc_stem();
+        let name = self.doc_key33();
         self.c18.report.as_ref().is_some_and(|r| r.0 == name)
     }
 

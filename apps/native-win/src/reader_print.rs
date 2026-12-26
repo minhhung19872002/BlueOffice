@@ -172,6 +172,15 @@ pub fn paper(printer: &str, devmode: Option<&[u64]>) -> Option<bo_ui::Paper> {
         if ic.is_invalid() {
             return None;
         }
+        let can = |what| {
+            windows::Win32::Storage::Xps::DeviceCapabilitiesW(
+                PCWSTR(name.as_ptr()),
+                PCWSTR::null(),
+                what,
+                None,
+                None,
+            )
+        };
         let cap = |i| GetDeviceCaps(Some(ic), i) as f32;
         let (dx, dy) = (cap(LOGPIXELSX).max(72.0), cap(LOGPIXELSY).max(72.0));
         let pt = |v: f32, d: f32| v / d * 72.0;
@@ -183,6 +192,9 @@ pub fn paper(printer: &str, devmode: Option<&[u64]>) -> Option<bo_ui::Paper> {
                 pt(cap(HORZRES), dx),
                 pt(cap(VERTRES), dy),
             ],
+            // A driver that does not know the question (-1) may well be able to.
+            one_sided: can(windows::Win32::Storage::Xps::DC_DUPLEX) == 0,
+            uncollated: can(windows::Win32::Storage::Xps::DC_COLLATE) == 0,
         };
         let _ = DeleteDC(ic);
         (p.size.0 > 0.0 && p.size.1 > 0.0).then_some(p)

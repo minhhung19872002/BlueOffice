@@ -87,6 +87,7 @@ impl Engine {
             .and_then(|v| v.get("cmd").and_then(|c| c.as_str()).map(str::to_owned))
             .unwrap_or_default();
         if page_master::COMMANDS.contains(&name.as_str()) {
+            page_master::set_host_time(json);
             let cmd: PageMasterCommand =
                 serde_json::from_str(json).map_err(|e| EngineError::BadCommand(e.to_string()))?;
             return self.slide_page_master_command(cmd);

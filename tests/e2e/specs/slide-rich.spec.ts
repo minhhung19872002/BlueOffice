@@ -74,8 +74,8 @@ test('bolds part of a shape text, copies/pastes a shape, edits a table cell, sav
   await page.keyboard.press('Escape');
   await expect(editor).toHaveCount(0);
 
-  // Copy / paste the text box: the copy lands 12 pt lower right.
-  await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
+  // Copy / paste the text box, still selected (a click on its text would go back into it): the
+  // copy lands 12 pt lower right.
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   const orig = await box(page, 'selection-box');
   await page.keyboard.press('Control+c');
@@ -95,7 +95,9 @@ test('bolds part of a shape text, copies/pastes a shape, edits a table cell, sav
   await page.getByRole('button', { name: 'Bảng' }).click();
   // The size grid: 3 columns × 3 rows.
   await page.getByTestId('table-size-picker').locator('[data-cell="3x3"]').click();
-  // The new table (60 % of the slide width) is selected.
+  // The caret stands in the first cell; Escape selects the new table (60 % of the slide width).
+  await expect(page.getByTestId('slide-text-editor')).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect
     .poll(async () => (await page.getByTestId('selection-box').first().boundingBox())?.width ?? 0)
     .toBeGreaterThan(500);

@@ -1,0 +1,192 @@
+/* Insert Function and Function Arguments. */
+.insert {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 24px;
+}
+
+.list {
+  height: 196px;
+  overflow-y: auto;
+  border: 1px solid var(--bo-gray-9);
+  background: var(--bo-surface);
+}
+
+.list:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -1px;
+}
+
+.option {
+  min-height: 24px;
+  box-sizing: border-box;
+  padding: 3px 8px;
+  cursor: default;
+  user-select: none;
+}
+
+.option:hover {
+  background: var(--bo-hover);
+}
+
+.option[aria-selected='true'] {
+  background: var(--bo-active);
+  font-weight: 600;
+}
+
+.empty {
+  margin: 0;
+  padding: 10px;
+  color: var(--bo-text-muted);
+}
+
+.about {
+  min-height: 58px;
+}
+
+.about p {
+  margin: 4px 0 0;
+}
+
+.args {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.path button,
+.link {
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: none;
+  color: var(--bo-sheet-accent-text, var(--bo-accent-text));
+  font: inherit;
+  cursor: pointer;
+}
+
+.path button:hover,
+.link:hover {
+  background: var(--bo-hover);
+  text-decoration: underline;
+}
+
+.path button:focus-visible,
+.link:focus-visible {
+  outline: 2px solid var(--bo-focus);
+}
+
+.path button[aria-current] {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.nest {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.nest select {
+  width: 150px;
+}
+
+.boxes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 172px;
+  overflow-y: auto;
+}
+
+.arg {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 220px) 26px minmax(0, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+
+.arg > label {
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
+.arg > label[data-required] {
+  font-weight: 700;
+}
+
+.arg > input {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.arg > output,
+.callValue,
+.result code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arg > output em {
+  color: var(--bo-text-muted);
+  font-style: normal;
+}
+
+.arg > output[data-invalid] {
+  color: var(--bo-danger-text, #b3261e);
+}
+
+.callValue {
+  min-height: 18px;
+  margin-top: 6px;
+  padding-left: 388px;
+}
+
+.help {
+  min-height: 32px;
+}
+
+.need {
+  color: var(--bo-text-muted);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--bo-border);
+}
+
+@media (max-width: 560px) {
+  .arg {
+    grid-template-columns: 90px minmax(0, 1fr) 26px;
+  }
+
+  .arg > output {
+    grid-column: 2 / -1;
+  }
+
+  .callValue {
+    padding-left: 96px;
+  }
+}

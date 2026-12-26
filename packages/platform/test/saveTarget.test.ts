@@ -4,6 +4,7 @@ import {
   FileSaveError,
   SaveFile,
   sameType,
+  savedMessage,
   withFileCalls,
   type FileAccess,
 } from '../src';
@@ -52,6 +53,20 @@ describe('save to the open file', () => {
     expect(files.replaceFile).not.toHaveBeenCalled();
     expect(files.saveFile).toHaveBeenCalledTimes(2);
     expect(sameType('A.DOCX', 'b.docx')).toBe(true);
+  });
+
+  it('tells when the file could only be written in place', async () => {
+    const files = access('inPlace');
+    const f = new SaveFile();
+    f.opened('C:\\d\\a.docx');
+    const saved = await f.save(files, bytes, 'a.docx', '');
+    expect(saved).toEqual({ path: 'C:\\d\\a.docx', name: 'a.docx', inPlace: true });
+    expect(savedMessage(saved!, 'status.saved')).toBe('fileVariants.savedInPlace');
+    expect(savedMessage({}, 'status.saved')).toBe('status.saved');
+    const storage = new FileAccessStorage(files);
+    const doc = await storage.save((await storage.open())!, bytes);
+    expect(doc.inPlace).toBe(true);
+    expect(files.saveFile).not.toHaveBeenCalled();
   });
 
   it('says why when the file cannot be replaced, and a cancel is not a save', async () => {

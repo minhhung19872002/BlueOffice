@@ -129,7 +129,8 @@ fn sylk_values_formulas_and_formats() {
     assert_eq!(ws.rows[&1].height, Some(30.0));
     assert_eq!(wb.defined_names.len(), 1);
     assert_eq!(wb.defined_names[0].name, "Total");
-    assert_eq!(wb.defined_names[0].formula, "$B$4");
+    // With its sheet: a workbook whose name has none is refused.
+    assert_eq!(wb.defined_names[0].formula, "Sheet1!$B$4");
 }
 
 #[test]

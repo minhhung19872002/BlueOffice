@@ -313,6 +313,20 @@ pub fn convert(bytes: &[u8], target: Variant) -> Result<Converted> {
     })
 }
 
+/// `bytes` as the variant the extension of `name` asks for: a package that keeps the type of a
+/// template or a macro-enabled file under a `.docx`, `.xlsx` or `.pptx` name is refused by the
+/// reference applications. `None` when nothing has to change (the type fits, `name` is no
+/// OOXML name, or the bytes are no package of that kind).
+pub fn fit_to_name(bytes: &[u8], name: &str) -> Result<Option<Converted>> {
+    let wanted = name
+        .rsplit_once('.')
+        .and_then(|(_, e)| Variant::from_ext(&e.to_ascii_lowercase()));
+    match (wanted, detect(bytes)) {
+        (Some(w), Some(has)) if w != has && w.app() == has.app() => convert(bytes, w).map(Some),
+        _ => Ok(None),
+    }
+}
+
 /// `bytes` (a saved package) with `bin` as its VBA project
 /// ([`bo_binary::vba::attach_project`]: part, [MS-OFFMACRO2] relationship, content types).
 pub fn attach_vba(bytes: &[u8], bin: &[u8]) -> Result<Vec<u8>> {

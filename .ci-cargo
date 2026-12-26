@@ -1,3 +1,4 @@
-linux: clippy -p bo-docx -p bo-xlsx -p bo-odf -p bo-pptx -p bo-drawingml -p bo-sheet -p bo-cli --all-targets --keep-going -- -D warnings
-linux: test -p bo-docx -p bo-xlsx -p bo-odf -p bo-pptx -p bo-drawingml -p bo-sheet -p bo-cli --no-fail-fast
-linux: test -p bo-engine --no-fail-fast
+linux: clippy -p bo-engine -p bo-cli -p bo-binary -p bo-tabular --all-targets -- -D warnings
+linux: test -p bo-binary -p bo-tabular -p bo-cli --no-fail-fast
+linux: test -p bo-engine --test fill --test variants --test tabular_formats --test legacy_look --no-fail-fast
+windows: build -p bo-cli

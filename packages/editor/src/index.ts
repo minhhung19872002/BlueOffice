@@ -352,7 +352,7 @@ export { DOC_LINE_BREAK, docDictationTarget, type DictationPreviewer } from './d
 export { QuickStylesPanel, QuickStylesStrip } from './PictureStyles';
 // Hand drawing shared with BlueSlide (CORE-INK-001).
 export { DrawLayer, type DrawLayerProps } from './draw/DrawLayer';
-export { InkReplay, type InkReplayProps } from './draw/InkReplay';
+export { drawReplay, InkReplay, type InkReplayProps } from './draw/InkReplay';
 export { DRAW_TOOLS, WIDTH_PRESETS, applyDrawCommand, isDrawChecked } from './draw/drawState';
 export {
   HIGHLIGHTER_COLORS,
@@ -377,4 +377,5 @@ export {
   touches,
   visibleAt,
   type DrawState,
+  type ReplayStroke,
 } from './draw/inkTools';

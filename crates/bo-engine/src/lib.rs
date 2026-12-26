@@ -1065,7 +1065,16 @@ impl Engine {
     /// Save the open presentation as `.pptx`, encrypted with the save password
     /// when one is set ([MS-OFFCRYPTO] §2.3.4.10 Agile Encryption).
     pub fn save_pptx(&self) -> Result<Vec<u8>> {
-        let bytes = self.pptx_package()?;
+        self.save_pptx_with(&std::collections::BTreeMap::new())
+    }
+
+    /// [`Engine::save_pptx`] with the targets of external slide relationships replaced
+    /// (old → new) in the saved copy only.
+    pub(crate) fn save_pptx_with(
+        &self,
+        links: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<u8>> {
+        let bytes = self.pptx_package_with(links)?;
         match &self.save_password {
             Some(pw) => {
                 bo_crypto::encrypt(&bytes, pw).map_err(|e| EngineError::Crypto(e.to_string()))
@@ -1076,10 +1085,34 @@ impl Engine {
 
     /// The `.pptx` package of the open presentation, not encrypted.
     pub(crate) fn pptx_package(&self) -> Result<Vec<u8>> {
+        self.pptx_package_with(&std::collections::BTreeMap::new())
+    }
+
+    fn pptx_package_with(
+        &self,
+        links: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<u8>> {
         let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
         // While the master view is open the deck's slides are set aside.
-        let assembled = slide_edit::master::assemble(pres, &self.slides)
+        let mut assembled = slide_edit::master::assemble(pres, &self.slides)
             .or_else(|| slide_edit::page_master::assemble(pres, &self.slides));
+        // The folded sections of the slide pane.
+        if let Some(extra) = self
+            .slides
+            .collapsed
+            .as_ref()
+            .and_then(|c| slide_edit::sections::saved_extra(&pres.extra, c))
+        {
+            assembled.get_or_insert_with(|| pres.clone()).extra = extra;
+        }
+        if !links.is_empty() {
+            let p = assembled.get_or_insert_with(|| pres.clone());
+            for r in p.slides.iter_mut().flat_map(|s| &mut s.info.rels) {
+                if let Some(to) = links.get(&r.target).filter(|_| r.external) {
+                    r.target.clone_from(to);
+                }
+            }
+        }
         let bytes = bo_pptx::write_pptx(assembled.as_ref().unwrap_or(pres))?;
         let bytes = self.apply_variant(bytes)?;
         let bytes = self.props.apply(bytes)?;

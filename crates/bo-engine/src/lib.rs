@@ -31,10 +31,13 @@ mod controls_icon;
 pub mod custom_xml;
 pub mod design;
 pub mod doc_bookmarks17;
+mod doc_canvas;
 pub mod doc_chart;
 mod doc_drawing_layout;
 mod doc_drawing_steps;
 mod doc_group;
+pub mod doc_ink;
+pub mod doc_lists;
 pub mod doc_objects;
 mod doc_ole;
 pub mod doc_picstyle;
@@ -54,6 +57,7 @@ pub mod gallery;
 pub mod gridlines;
 mod guid;
 mod hf_marks;
+pub mod include_file;
 pub mod inspect;
 mod legacy_slides;
 pub mod markup;
@@ -62,6 +66,7 @@ pub mod media;
 pub mod merge;
 mod merge16;
 pub mod merge_cmd;
+pub mod merge_rules_view;
 pub mod merge_sources;
 pub mod nav;
 mod notes;
@@ -80,6 +85,7 @@ pub mod proof;
 pub mod proof_text;
 pub mod props;
 mod ranges;
+mod restrict;
 pub mod review;
 pub mod security;
 mod security_cmd;
@@ -94,6 +100,7 @@ pub mod speech;
 pub mod spell;
 mod spell_typing;
 pub mod story;
+mod story_markup;
 pub mod templates;
 mod text_drag;
 pub mod textbox;
@@ -316,6 +323,8 @@ pub struct Engine {
     /// View display lists draw the header's decorative art (text watermarks) faded, as
     /// the reference does on screen while the body is edited (layout round 11).
     header_fade: bool,
+    /// Review › Hide Ink of BlueDoc (a view setting, not saved).
+    hide_ink: bool,
     words: WordCount,
     /// Display lists of the open presentation's slides.
     display: Option<DisplayList>,
@@ -345,6 +354,8 @@ pub struct Engine {
     field_codes: bool,
     /// Table gridlines are laid out and travel with the pages of the view.
     table_grid: bool,
+    /// Merge rules without a result are marked in the view.
+    show_rules: bool,
     /// Merge fields are shaded in the view (Mailings › Highlight Merge Fields).
     highlight_fields: bool,
     /// Author of new revisions and comments (kept across documents).
@@ -702,6 +713,7 @@ impl Engine {
         self.pres = None;
         self.images.clear();
         self.smartart_png.clear();
+        self.hide_ink = false;
         if let Some(s) = &self.session {
             self.smartart_png.refresh(s.doc(), &mut self.fonts);
         }
@@ -759,21 +771,28 @@ impl Engine {
     /// Recompute the markup of every page; pages whose markup changed are added to
     /// `dirty` (the host draws them again).
     fn refresh_markup(&mut self, dirty: &mut Vec<usize>) {
-        let next = match &self.session {
+        let (marks, stories) = match &self.session {
             Some(s) => {
-                let marks = self.markup.marks(&s.revisions(), &s.comments());
-                if marks.is_empty() {
-                    Vec::new()
-                } else {
-                    let layout = self.layout.document();
-                    let style = self.markup.style(&marks);
-                    match self.document() {
-                        Some(d) => bo_layout::page_markup_doc(d, layout, &marks, &style),
-                        None => bo_layout::page_markup_with(layout, &marks, &style, &[]),
-                    }
-                }
+                let revisions = s.revisions();
+                (
+                    self.markup.marks(&revisions, &s.comments()),
+                    self.story_marks(&revisions),
+                )
             }
-            None => Vec::new(),
+            None => (Vec::new(), Vec::new()),
+        };
+        let next = if marks.is_empty() && stories.is_empty() {
+            Vec::new()
+        } else {
+            let layout = self.layout.document();
+            let balloons = marks.iter().chain(stories.iter().map(|m| &m.1));
+            let style = self.markup.style(balloons);
+            let mut next = match self.document() {
+                Some(d) => bo_layout::page_markup_doc(d, layout, &marks, &style),
+                None => bo_layout::page_markup_with(layout, &marks, &style, &[]),
+            };
+            self.add_story_markup(&mut next, &stories, &style);
+            next
         };
         let empty = bo_layout::PageMarkup::default();
         for i in 0..self.layout.document().pages.len() {
@@ -935,6 +954,7 @@ impl Engine {
         self.page_markup.clear();
         self.print_cache.clear();
         self.smartart_png.clear();
+        self.hide_ink = false;
         self.hf = None;
         self.note = None;
         self.textbox = None;
@@ -1047,7 +1067,16 @@ impl Engine {
     /// Save the open presentation as `.pptx`, encrypted with the save password
     /// when one is set ([MS-OFFCRYPTO] §2.3.4.10 Agile Encryption).
     pub fn save_pptx(&self) -> Result<Vec<u8>> {
-        let bytes = self.pptx_package()?;
+        self.save_pptx_with(&std::collections::BTreeMap::new())
+    }
+
+    /// [`Engine::save_pptx`] with the targets of external slide relationships replaced
+    /// (old → new) in the saved copy only.
+    pub(crate) fn save_pptx_with(
+        &self,
+        links: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<u8>> {
+        let bytes = self.pptx_package_with(links)?;
         match &self.save_password {
             Some(pw) => {
                 bo_crypto::encrypt(&bytes, pw).map_err(|e| EngineError::Crypto(e.to_string()))
@@ -1058,10 +1087,34 @@ impl Engine {
 
     /// The `.pptx` package of the open presentation, not encrypted.
     pub(crate) fn pptx_package(&self) -> Result<Vec<u8>> {
+        self.pptx_package_with(&std::collections::BTreeMap::new())
+    }
+
+    fn pptx_package_with(
+        &self,
+        links: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Vec<u8>> {
         let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
         // While the master view is open the deck's slides are set aside.
-        let assembled = slide_edit::master::assemble(pres, &self.slides)
+        let mut assembled = slide_edit::master::assemble(pres, &self.slides)
             .or_else(|| slide_edit::page_master::assemble(pres, &self.slides));
+        // The folded sections of the slide pane.
+        if let Some(extra) = self
+            .slides
+            .collapsed
+            .as_ref()
+            .and_then(|c| slide_edit::sections::saved_extra(&pres.extra, c))
+        {
+            assembled.get_or_insert_with(|| pres.clone()).extra = extra;
+        }
+        if !links.is_empty() {
+            let p = assembled.get_or_insert_with(|| pres.clone());
+            for r in p.slides.iter_mut().flat_map(|s| &mut s.info.rels) {
+                if let Some(to) = links.get(&r.target).filter(|_| r.external) {
+                    r.target.clone_from(to);
+                }
+            }
+        }
         let bytes = bo_pptx::write_pptx(assembled.as_ref().unwrap_or(pres))?;
         let bytes = self.apply_variant(bytes)?;
         let bytes = self.props.apply(bytes)?;
@@ -1201,7 +1254,7 @@ impl Engine {
             let faded = self.header_fade.then(|| faded_header_art(page)).flatten();
             let mut list = build_page_list(faded.as_ref().unwrap_or(page), &self.fonts);
             // Charts are drawn as vectors (CORE-CHART-007 in BlueDoc).
-            self.smartart_png.vectorize(&mut list);
+            self.smartart_png.vectorize(&mut list, self.hide_ink);
             list
         }))
     }
@@ -1252,6 +1305,9 @@ impl Engine {
             /// Shaded merge fields, `[x, y, w, h]` (view only).
             #[serde(skip_serializing_if = "Vec::is_empty")]
             fields: Vec<[f32; 4]>,
+            /// Merge rules that show nothing in the text (view only).
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            rules: Vec<merge_rules_view::RuleMark>,
         }
         let page = self.page(index)?;
         let markup = self.session.as_ref().and(self.page_markup(index));
@@ -1270,7 +1326,13 @@ impl Engine {
         } else {
             Vec::new()
         };
-        if markup.is_none() && marks.is_empty() && grid.is_empty() && fields.is_empty() {
+        let rules = self.merge_rule_marks(index);
+        if markup.is_none()
+            && marks.is_empty()
+            && grid.is_empty()
+            && fields.is_empty()
+            && rules.is_empty()
+        {
             return Ok(page.to_json());
         }
         Ok(serde_json::to_string(&WithMarkup {
@@ -1279,6 +1341,7 @@ impl Engine {
             marks,
             grid,
             fields,
+            rules,
         })
         .unwrap_or_default())
     }

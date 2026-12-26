@@ -38,6 +38,8 @@ import { utf16Offset } from './host';
 export const DOC_READ: ReadonlySet<string> = new Set([
   // Every pure query (one shared list, see `DOC_QUERY_COMMANDS`).
   ...DOC_QUERY_COMMANDS,
+  'inkInfo',
+  'hideInk',
   ...DRAWING_QUERY_COMMANDS,
   'state',
   'selectAll',

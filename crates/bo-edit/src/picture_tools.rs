@@ -77,9 +77,15 @@ fn is_group(item: &RunContent) -> bool {
         if img.shape.is_none() && bo_model::diagram::is_group_name(&img.media))
 }
 
-/// What the Arrange commands act on: a picture, a shape, a text box or a group.
+/// Hand drawing ([`bo_model::ink`]).
+fn is_ink(item: &RunContent) -> bool {
+    matches!(item, RunContent::Image(img)
+        if img.shape.is_none() && bo_model::ink::is_ink_name(&img.media))
+}
+
+/// What the Arrange commands act on: a picture, a shape, a text box, a group or ink.
 fn is_object(item: &RunContent) -> bool {
-    is_picture(item) || is_shape(item) || is_group(item)
+    is_picture(item) || is_shape(item) || is_group(item) || is_ink(item)
 }
 
 /// [`picture_index`] for the objects `pick` accepts.

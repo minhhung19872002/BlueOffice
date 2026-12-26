@@ -23,6 +23,8 @@ import type { SessionMode } from './mode';
 export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   // Every pure query (one shared list, see `DOC_QUERY_COMMANDS`).
   ...DOC_QUERY_COMMANDS,
+  'inkInfo',
+  'hideInk',
   ...DRAWING_QUERY_COMMANDS,
   'state',
   'selectAll',

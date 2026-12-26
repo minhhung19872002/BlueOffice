@@ -289,80 +289,89 @@ impl MarkupOptions {
         !self.hidden_reviewers.iter().any(|a| a == author)
     }
 
+    /// The mark of one change, wherever it is (`None` when it is not marked).
+    pub(crate) fn revision_mark(&self, r: &RevisionItem) -> Option<Mark> {
+        if matches!(self.mode, MarkupMode::None | MarkupMode::Original) {
+            return None;
+        }
+        let all = self.mode == MarkupMode::All;
+        let kind = kind_of(r.kind);
+        let on = match kind {
+            MarkKind::Format => self.formatting,
+            _ => self.insertions_deletions,
+        };
+        if !on || !self.shown(&r.author) {
+            return None;
+        }
+        Some(Mark {
+            // Table cell changes: balloons and connecting lines by kind (black-box, all
+            // markup: inserted #70B7ED, deleted #EF70BC, merged #E5B030, split #C77840).
+            color: match r.kind {
+                RevKind::CellInsert => Some(Color {
+                    r: 0x70,
+                    g: 0xB7,
+                    b: 0xED,
+                }),
+                RevKind::CellDelete => Some(Color {
+                    r: 0xEF,
+                    g: 0x70,
+                    b: 0xBC,
+                }),
+                RevKind::CellMerge if r.detail.contains(&"split") => Some(Color {
+                    r: 0xC7,
+                    g: 0x78,
+                    b: 0x40,
+                }),
+                RevKind::CellMerge => Some(Color {
+                    r: 0xE5,
+                    g: 0xB0,
+                    b: 0x30,
+                }),
+                _ => None,
+            },
+            cell: matches!(
+                r.kind,
+                RevKind::CellInsert | RevKind::CellDelete | RevKind::CellMerge
+            ),
+            id: r.id,
+            kind,
+            start: pos(r.start),
+            end: pos(r.end),
+            author: r.author.clone(),
+            date: r.date.clone(),
+            text: match r.kind {
+                // Table cell changes are named in their balloon (black-box, all markup:
+                // "Inserted Cells", "Deleted Cells", "Merged Cells", "Split Cells").
+                RevKind::CellInsert => "Inserted Cells".to_owned(),
+                RevKind::CellDelete => "Deleted Cells".to_owned(),
+                RevKind::CellMerge if r.detail.contains(&"split") => "Split Cells".to_owned(),
+                RevKind::CellMerge => "Merged Cells".to_owned(),
+                _ if kind == MarkKind::Format => format_text(&r.detail),
+                _ => r.text.clone(),
+            },
+            done: false,
+            // All markup: formatting changes always in balloons ("Formatted: Font: Bold"),
+            // deletions too when asked, as the reference shows revisions; table cell
+            // insertions, deletions, merges and splits always.
+            balloon: all
+                && !self.inline
+                && (kind == MarkKind::Format
+                    || matches!(r.kind, RevKind::CellInsert | RevKind::CellDelete)
+                    || (self.deletion_balloons && kind != MarkKind::Insert)),
+        })
+    }
+
     /// Changes and comments of the main text drawn in the markup (empty when the mode
     /// draws none).
     pub fn marks(&self, revisions: &[RevisionItem], comments: &[CommentInfo]) -> Vec<Mark> {
         if matches!(self.mode, MarkupMode::None | MarkupMode::Original) {
             return Vec::new();
         }
-        let all = self.mode == MarkupMode::All;
-        let mut out = Vec::new();
-        for r in revisions.iter().filter(|r| r.story.is_none()) {
-            let kind = kind_of(r.kind);
-            let on = match kind {
-                MarkKind::Format => self.formatting,
-                _ => self.insertions_deletions,
-            };
-            if !on || !self.shown(&r.author) {
-                continue;
-            }
-            out.push(Mark {
-                // Table cell changes: balloons and connecting lines by kind (black-box, all
-                // markup: inserted #70B7ED, deleted #EF70BC, merged #E5B030, split #C77840).
-                color: match r.kind {
-                    RevKind::CellInsert => Some(Color {
-                        r: 0x70,
-                        g: 0xB7,
-                        b: 0xED,
-                    }),
-                    RevKind::CellDelete => Some(Color {
-                        r: 0xEF,
-                        g: 0x70,
-                        b: 0xBC,
-                    }),
-                    RevKind::CellMerge if r.detail.contains(&"split") => Some(Color {
-                        r: 0xC7,
-                        g: 0x78,
-                        b: 0x40,
-                    }),
-                    RevKind::CellMerge => Some(Color {
-                        r: 0xE5,
-                        g: 0xB0,
-                        b: 0x30,
-                    }),
-                    _ => None,
-                },
-                cell: matches!(
-                    r.kind,
-                    RevKind::CellInsert | RevKind::CellDelete | RevKind::CellMerge
-                ),
-                id: r.id,
-                kind,
-                start: pos(r.start),
-                end: pos(r.end),
-                author: r.author.clone(),
-                date: r.date.clone(),
-                text: match r.kind {
-                    // Table cell changes are named in their balloon (black-box, all markup:
-                    // "Inserted Cells", "Deleted Cells", "Merged Cells", "Split Cells").
-                    RevKind::CellInsert => "Inserted Cells".to_owned(),
-                    RevKind::CellDelete => "Deleted Cells".to_owned(),
-                    RevKind::CellMerge if r.detail.contains(&"split") => "Split Cells".to_owned(),
-                    RevKind::CellMerge => "Merged Cells".to_owned(),
-                    _ if kind == MarkKind::Format => format_text(&r.detail),
-                    _ => r.text.clone(),
-                },
-                done: false,
-                // All markup: formatting changes always in balloons ("Formatted: Font: Bold"),
-                // deletions too when asked, as the reference shows revisions; table cell
-                // insertions, deletions, merges and splits always.
-                balloon: all
-                    && !self.inline
-                    && (kind == MarkKind::Format
-                        || matches!(r.kind, RevKind::CellInsert | RevKind::CellDelete)
-                        || (self.deletion_balloons && kind != MarkKind::Insert)),
-            });
-        }
+        let mut out: Vec<Mark> = revisions
+            .iter()
+            .filter(|r| r.story.is_none())
+            .filter_map(|r| self.revision_mark(r))
+            .collect();
         if self.comments {
             for c in comments.iter().filter(|c| c.parent.is_none()) {
                 let (Some(start), Some(end)) = (c.start, c.end) else {
@@ -395,8 +404,8 @@ impl MarkupOptions {
     }
 
     /// How the markup area is drawn for `marks`.
-    pub fn style(&self, marks: &[Mark]) -> MarkupStyle {
-        let balloons = marks.iter().any(|m| m.balloon);
+    pub fn style<'a>(&self, marks: impl IntoIterator<Item = &'a Mark>) -> MarkupStyle {
+        let balloons = marks.into_iter().any(|m| m.balloon);
         // Preferred width: the area scales with it (the default gives the measured area).
         let k = (self.balloon_width / DEFAULT_BALLOON_WIDTH).clamp(0.3, 3.0);
         let area = if balloons { AREA_WIDTH * k } else { 0.0 };

@@ -60,6 +60,8 @@ export interface SlideSection {
   id: string;
   first: number;
   count: number;
+  /** Folded in the slide pane (saved with the deck). */
+  collapsed?: boolean;
 }
 
 export type SlidePageMasterKind = 'notes' | 'handout';
@@ -88,6 +90,8 @@ export type SlideViewCommand =
   | { cmd: 'notesPages' }
   | { cmd: 'addSection'; name: string; slide?: number; firstName?: string }
   | { cmd: 'renameSection'; index: number; name: string }
+  /** Fold exactly these sections (ids); not an undo step. */
+  | { cmd: 'collapseSections'; ids: string[] }
   | { cmd: 'removeSection'; index: number; slides?: boolean }
   | { cmd: 'removeAllSections' }
   | { cmd: 'moveSection'; index: number; to: number }

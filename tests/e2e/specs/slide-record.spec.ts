@@ -193,7 +193,7 @@ test('the video export carries the recorded narration through the browser encode
   await expect(page.getByTestId('export-video-dialog')).toBeVisible();
   await expect(page.getByTestId('export-video-checking')).toHaveCount(0, { timeout: 15_000 });
   const video = page.getByTestId('export-video-format-video');
-  test.skip(!(await video.isEnabled()), 'no WebCodecs video encoder in this browser');
+  await expect(video).toBeEnabled();
   await video.check();
   await page.getByTestId('export-video-width').selectOption('480');
   await page.getByTestId('export-video-fps').selectOption('24');
@@ -201,25 +201,145 @@ test('the video export carries the recorded narration through the browser encode
   const download = page.waitForEvent('download', { timeout: 150_000 });
   await page.getByTestId('export-video-ok').click();
   const bytes = readFileSync(await (await download).path());
+  await expect(page.getByTestId('slide-status')).toHaveText('Đã xuất video');
   const text = bytes.toString('latin1');
-  const status = page.getByTestId('slide-status');
-  test.info().annotations.push({
-    type: 'container',
-    description: text.includes('ftyp') ? (text.includes('soun') ? 'mp4+aac' : 'mp4') : 'webm+opus',
-  });
-  if (text.includes('ftyp')) {
-    // MP4: an AAC sound track, unless the browser has no AAC encoder (documented fallback).
-    if (text.includes('soun')) {
-      expect(text).toContain('mp4a');
-      await expect(status).toHaveText('Đã xuất video');
-    } else {
-      await expect(status).toContainText('không mã hoá được âm thanh');
+  const mp4 = text.includes('ftyp');
+  test.info().annotations.push({ type: 'container', description: mp4 ? 'mp4+aac' : 'webm+opus' });
+  // MP4 with AAC, or WebM with Opus where the browser has no AAC encoder: never without sound.
+  expect(text).toContain(mp4 ? 'mp4a' : 'A_OPUS');
+
+  // The browser's own decoders read the file back: picture, length and voice.
+  const played = await page.evaluate(
+    async ({ b64, mime }) => {
+      const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const el = document.createElement('video');
+      el.muted = true;
+      el.src = URL.createObjectURL(new Blob([data], { type: mime }));
+      const event = (name: string) =>
+        new Promise<void>((ok, no) => {
+          el.addEventListener(name, () => ok(), { once: true });
+          el.addEventListener('error', () => no(new Error(el.error?.message)), { once: true });
+        });
+      await event('loadeddata');
+      const seeked = event('seeked');
+      el.currentTime = 0.5;
+      await seeked;
+      const c = document.createElement('canvas');
+      c.width = el.videoWidth;
+      c.height = el.videoHeight;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(el, 0, 0);
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      let light = 0;
+      let dark = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        const v = (px[i]! + px[i + 1]! + px[i + 2]!) / 3;
+        if (v > 200) light++;
+        else if (v < 120) dark++;
+      }
+      const audio = await new OfflineAudioContext(1, 48_000, 48_000).decodeAudioData(data.buffer);
+      const pcm = audio.getChannelData(0);
+      return {
+        width: el.videoWidth,
+        height: el.videoHeight,
+        duration: el.duration,
+        light,
+        dark,
+        sound: audio.duration,
+        peak: pcm.reduce((a, v) => Math.max(a, Math.abs(v)), 0),
+      };
+    },
+    { b64: bytes.toString('base64'), mime: mp4 ? 'video/mp4' : 'video/webm' },
+  );
+  test.info().annotations.push({ type: 'decoded', description: JSON.stringify(played) });
+  expect([played.width, played.height]).toEqual([480, 270]);
+  expect(played.duration).toBeGreaterThan(1);
+  expect(Math.abs(played.sound - played.duration)).toBeLessThan(0.5);
+  expect(played.peak).toBeGreaterThan(0.05);
+  // The slide itself: a light page with something dark written on it.
+  expect(played.light).toBeGreaterThan(played.dark);
+  expect(played.dark).toBeGreaterThan(50);
+  expect(errors).toEqual([]);
+});
+
+const animated = join(here, '..', '..', 'corpus', 'slide', 'slide-edit-animations.pptx');
+
+/** The effect starts of slide 1, as written in the file. */
+function starts(xml: string): string[] {
+  return [...xml.matchAll(/nodeType="(clickEffect|withEffect|afterEffect)"/g)].map((m) => m[1]!);
+}
+
+test('one slide is recorded again with its clicks, its ink is drawn again, clearing gives the clicks back', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/slide');
+  await openDeck(page, animated);
+  const original = starts(
+    zipEntries(readFileSync(animated)).get('ppt/slides/slide1.xml')!.toString('utf8'),
+  );
+  expect(original).toContain('clickEffect');
+  const stage = page.getByTestId('show-stage');
+
+  const recordSlide = async (strokeAt: number) => {
+    await slideShowTab(page);
+    await command(page, 'show.recordSlide');
+    await expect(page.getByTestId('record-setup-dialog')).toBeVisible();
+    await page.getByTestId('record-narration').uncheck();
+    await page.getByTestId('record-start').click();
+    await expect(stage).toHaveAttribute('data-slide', '0');
+    // The effects wait for their clicks, also when the slide was recorded before.
+    await expect(stage).toHaveAttribute('data-clicks', '3');
+    await page.getByTestId('show-tool-pen').click();
+    const box = (await page.getByTestId('show-surface').boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * strokeAt);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) {
+      await page.mouse.move(box.x + box.width * (0.3 + 0.03 * i), box.y + box.height * strokeAt);
+      await page.waitForTimeout(80);
     }
-  } else {
-    // WebM: VP8 / VP9 video and an Opus track.
-    expect(text).toContain('A_OPUS');
-    expect(text).toContain('OpusHead');
-    await expect(status).toHaveText('Đã xuất video');
-  }
+    await page.mouse.up();
+    for (const n of ['1', '2', '3']) {
+      await page.keyboard.press('ArrowRight');
+      await expect(stage).toHaveAttribute('data-click', n);
+      await page.waitForTimeout(150);
+    }
+    // Only this slide: the end screen comes next, not slide 2.
+    await page.keyboard.press('ArrowRight');
+    await expect(stage).toHaveCount(0);
+    await page.keyboard.press('ArrowRight');
+    await expect(page.getByTestId('end-show-dialog')).toBeVisible();
+    await page.getByTestId('end-show-ok').click();
+    await expect(page.getByTestId('slide-overlay')).toBeVisible();
+  };
+  await recordSlide(0.9);
+  await recordSlide(0.95);
+
+  let zip = zipEntries(await saveAndReopen(page, 'one-slide.pptx'));
+  const slide = (n: number) => zip.get(`ppt/slides/slide${n}.xml`)!.toString('utf8');
+  expect(slide(1)).toContain('advTm=');
+  expect(starts(slide(1))).not.toContain('clickEffect');
+  expect([...zip.keys()].filter((n) => n.startsWith('ppt/ink/'))).toHaveLength(1);
+  expect(zip.has('ppt/slides/slide2.xml') ? slide(2) : '').not.toContain('advTm');
+
+  // Played: the ink grows point by point while the finished drawing is hidden.
+  await page.keyboard.press('F5');
+  await expect(stage).toHaveAttribute('data-clicks', '0');
+  const ink = page.getByTestId('show-recorded-ink');
+  await expect(ink).toHaveAttribute('data-points', /^[1-9]/);
+  const first = Number(await ink.getAttribute('data-points'));
+  await expect
+    .poll(async () => Number((await ink.getAttribute('data-points')) ?? 0), { intervals: [50] })
+    .toBeGreaterThan(first);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('slide-overlay')).toBeVisible();
+
+  await slideShowTab(page);
+  await command(page, 'show.clearRecordingAll');
+  await command(page, 'show.clearTimingAll');
+  zip = zipEntries(await saveAndReopen(page, 'one-slide-cleared.pptx'));
+  expect(slide(1)).not.toContain('advTm');
+  expect(starts(slide(1))).toEqual(original);
   expect(errors).toEqual([]);
 });

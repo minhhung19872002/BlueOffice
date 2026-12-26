@@ -101,6 +101,13 @@ pub fn presentation_extra(xml: bo_model::slide::XmlElement) -> bo_model::slide::
     bo_model::slide::Extra { key, xml }
 }
 
+/// Wrap an unmodelled child of `p:sld` (its `p:extLst`) so the writer puts it at its schema
+/// position (§19.3.1.38 CT_Slide).
+pub fn slide_extra(xml: bo_model::slide::XmlElement) -> bo_model::slide::Extra {
+    let key = bo_drawingml::dom::key_for(read::SLD, &xml.name, 0);
+    bo_model::slide::Extra { key, xml }
+}
+
 /// Relationship type namespace, for parts created by editors.
 pub const RELATIONSHIP_NS: &str = REL_NS;
 

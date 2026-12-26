@@ -62,6 +62,26 @@ impl TablePartKind {
             _ => return None,
         })
     }
+
+    /// `ST_TblStyleOverrideType` name.
+    pub fn as_str(self) -> &'static str {
+        use TablePartKind as K;
+        match self {
+            K::Whole => "wholeTable",
+            K::Band1Horz => "band1Horz",
+            K::Band2Horz => "band2Horz",
+            K::Band1Vert => "band1Vert",
+            K::Band2Vert => "band2Vert",
+            K::FirstCol => "firstCol",
+            K::LastCol => "lastCol",
+            K::FirstRow => "firstRow",
+            K::LastRow => "lastRow",
+            K::NwCell => "nwCell",
+            K::NeCell => "neCell",
+            K::SwCell => "swCell",
+            K::SeCell => "seCell",
+        }
+    }
 }
 
 /// Formatting of one part (`w:tblStylePr`).

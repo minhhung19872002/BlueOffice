@@ -243,6 +243,8 @@ import {
   viewTab,
   type DocRibbonContext,
 } from './docRibbonTabs';
+import { DocDrawHub, registerDocDrawCommands, useDocDraw } from './draw/docDraw';
+import { docDrawTab, inkGroup } from './draw/docDrawTab';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import {
@@ -405,7 +407,11 @@ import {
   SpacingMenu,
   nextFontSize,
 } from './FontControls';
-import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
+import { BalloonThread, type BalloonAt } from './BalloonThread';
+import { includeError, includeFile } from './includeFile';
+import { ListFromCaret } from './ListFromCaret';
+import { goToRevision } from './goToRevision';
+import { ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
 import { WatermarkDialog } from './PageBackgroundDialogs';
 import {
   ColumnsDialog,
@@ -426,6 +432,7 @@ import { Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
 import { OutlineView } from './OutlineView';
+import { MergeRulesDialog } from './MergeRulesDialog';
 import { ReadMode } from './ReadMode';
 import { FocusedReader } from './FocusedReader';
 import { docReaderBlocks, readerStart } from './docFocusedReader';
@@ -529,6 +536,7 @@ export interface BlueEditorProps {
 }
 
 const ICON = 20;
+const NO_PAGES: DocInfo['pages'] = [];
 const SMALL = 16;
 /** Room the docked reviewing pane takes from the pages (CSS px, see ReviewingPane.module.css). */
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
@@ -893,6 +901,12 @@ function EditorInner({
     (c: EditCommand) => controller.current?.query(c) ?? Promise.resolve(null),
     [],
   );
+  /** The comment thread opened from its balloon. */
+  const [balloon, setBalloon] = useState<BalloonAt | null>(null);
+  const closeBalloon = useCallback((focus: boolean) => {
+    setBalloon(null);
+    if (focus) view.current?.focus();
+  }, []);
   /** New Style / Organizer dialog asked of the Styles pane (DOC-STYLE-001). */
   const [stylesRequest, setStylesRequest] = useState<StylesPaneRequest | null>(null);
   // "Convert macro VBA to BlueScript" (CORE-SCRIPT-003): opens the converter of the script pane.
@@ -1241,6 +1255,11 @@ function EditorInner({
     () => (activePane.current === 1 && splitView.current) || view.current,
     [],
   );
+  /** The panes that show the document (the Draw tab lays its pages over them). */
+  const drawViews = useCallback(
+    () => [view.current, splitView.current].filter((v): v is DocumentView => !!v),
+    [],
+  );
   // Engine + view lifecycle.
   useEffect(() => {
     if (app !== 'doc' || !viewHost.current) return;
@@ -1317,22 +1336,18 @@ function EditorInner({
       onMarkupSelect: (m) => {
         if (m.kind === 'comment') {
           void controller.current?.run({ cmd: 'selectComment', id: m.id });
+          if (m.at) setBalloon({ id: m.id, ...m.at });
           return;
         }
-        const r = store.getState().review?.revisions.find((x) => x.id === m.id && !x.story);
-        if (r) {
-          void controller.current?.run({
-            cmd: 'setSelection',
-            selection: { anchor: r.start, focus: r.end },
-          });
-        }
+        const r = store.getState().review?.revisions.find((x) => x.id === m.id);
+        if (r) void goToRevision(r, m.page ?? 0, (c) => controller.current?.run(c));
       },
       markupLabel: (kind, id) =>
         balloonLabel(
           (k, o) => i18nInstance.t(k, o),
           kind,
           kind === 'format'
-            ? store.getState().review?.revisions.find((x) => x.id === id && !x.story)
+            ? store.getState().review?.revisions.find((x) => x.id === id)
             : undefined,
         ),
       // Right click: the context menu of what is under the pointer (spelling first).
@@ -1692,6 +1707,8 @@ function EditorInner({
       state.viewMode === 'web' ? 'web' : state.viewMode === 'draft' ? 'draft' : 'print';
     v.setPageMode(mode);
     splitView.current?.setPageMode(mode);
+    // Read mode lays its own columns out.
+    if (state.viewMode === 'read') return;
     const send = () => {
       const width = mode === 'web' ? Math.floor(v.contentWidthPt()) : 0;
       const key = `${mode}:${width}`;
@@ -1923,6 +1940,7 @@ function EditorInner({
     tLatest.current = t;
   }, [t]);
   const [pictureHub] = useState(() => new PictureActionsHub());
+  const [drawHub] = useState(() => new DocDrawHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
   const armDraw = useCallback(
@@ -1930,6 +1948,7 @@ function EditorInner({
       const c = controller.current;
       const host = viewHost.current;
       if (!c) return;
+      drawHub.get()?.putDown();
       host?.setAttribute('data-draw', cmd === 'select' ? 'select' : '');
       c.armDraw(cmd, () => {
         host?.removeAttribute('data-draw');
@@ -1949,7 +1968,7 @@ function EditorInner({
       if (typeof cmd === 'string') store.setState({ drawTool: cmd });
       else store.setState({ status: { kind: 'info', key: 'shapeFormatDoc.drawHint' } });
     },
-    [store],
+    [store, drawHub],
   );
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
@@ -3575,6 +3594,11 @@ function EditorInner({
       });
     }
     r.register({
+      id: 'mailings.showRules',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'mergeRules' }),
+    });
+    r.register({
       id: 'mailings.envelopes',
       isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'mergeEnvelope' }),
@@ -4691,6 +4715,7 @@ function EditorInner({
     );
     // Embedded / linked workbooks (CORE-EMBED-001).
     registerObjectCommands(r, hasDoc, () => objectHub.get());
+    registerDocDrawCommands(r, drawHub);
     return r;
   }, [
     showMacros,
@@ -4707,6 +4732,7 @@ function EditorInner({
     printLayoutPdf,
     pictureHub,
     objectHub,
+    drawHub,
     recorder,
     translateLink,
     aiLink,
@@ -5480,6 +5506,28 @@ function EditorInner({
       />,
     ),
   ];
+  // Hand drawing on the pages (Draw tab, CORE-INK-001).
+  const draw = useDocDraw({
+    t,
+    hub: drawHub,
+    enabled:
+      app === 'doc' &&
+      !!state.doc &&
+      state.viewMode === 'print' &&
+      !state.edit?.story &&
+      !state.security?.readOnly,
+    document: state.doc ? documentSeq : null,
+    pages: state.doc?.pages ?? NO_PAGES,
+    page: state.page,
+    zoom: state.zoom,
+    revision: state.layoutVersion,
+    views: drawViews,
+    run: runCommand,
+    read: queryCommand,
+    onTool: () => controller.current?.cancelDraw(),
+    focus: () => activeView()?.focus(),
+    notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
+  });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
   const docRibbon: DocRibbonContext = {
     t,
@@ -5523,11 +5571,13 @@ function EditorInner({
   };
   // The callbacks of the context read refs when a command runs, never while rendering.
   /* eslint-disable react-hooks/refs */
+  const review = reviewTab(docRibbon);
   const docTabs = {
     design: designTab(docRibbon),
     layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
     references: referencesTab(docRibbon),
-    review: reviewTab(docRibbon),
+    review: { ...review, groups: [...review.groups, inkGroup(docRibbon)] },
+    draw: docDrawTab(docRibbon, draw.state),
     view: viewTab(docRibbon),
     searchOnly: searchOnlyTab(docRibbon),
   };
@@ -6289,6 +6339,7 @@ function EditorInner({
         },
       ],
     },
+    docTabs.draw,
     docTabs.design,
     docTabs.layout,
     docTabs.references,
@@ -7051,6 +7102,7 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
+            {draw.layer}
             {splitOn && (
               <>
                 <div
@@ -7129,6 +7181,15 @@ function EditorInner({
                 pages={state.doc.pages}
                 start={state.page}
                 renderPage={renderThumb}
+                layout={async (column, page) => {
+                  sentLayout.current = 'read';
+                  const r = await controller.current?.run({
+                    cmd: 'setViewLayout',
+                    ...(column ? { mode: 'read', ...column } : { mode: 'print' }),
+                    anchorPage: page,
+                  });
+                  return r?.anchorPage ?? page;
+                }}
                 onExit={(page) => {
                   const back = beforeRead.current;
                   store.setState({ viewMode: back === 'read' ? 'print' : back });
@@ -7478,6 +7539,7 @@ function EditorInner({
                   getMedia: platform.engine.getMedia.bind(platform.engine),
                 }}
                 initial={{ current: state.edit?.caret?.page ?? state.page }}
+                allowSelection={hasSelection && !state.edit?.story}
                 onPrint={(pdf) => platform.print.printPdf(pdf, state.doc?.name ?? '')}
                 onClose={() => setPrintOpen(false)}
                 fail={(e) => fail('errors.export', e)}
@@ -7635,6 +7697,15 @@ function EditorInner({
                   closeDialog();
                   void insertFieldAsking(instr);
                 }}
+                onInclude={(kind, bookmark) => {
+                  closeDialog();
+                  void includeFile(platform.files, runCommand, kind, bookmark)
+                    .then((r) => {
+                      if (r?.error) fail(includeError(r.error), r.error);
+                      view.current?.focus();
+                    })
+                    .catch((e) => fail('errors.open', e));
+                }}
               />
             )}
             {state.dialog === 'onlineVideo' && (
@@ -7688,12 +7759,17 @@ function EditorInner({
               />
             )}
             {state.dialog === 'defineList' && (
-              <DefineListDialog
-                onClose={closeDialog}
-                onApply={(levels, apply) => {
-                  closeDialog();
-                  void runFocus({ cmd: 'defineList', levels, apply });
-                }}
+              <ListFromCaret query={queryCommand} run={runCommand} onClose={closeDialog} />
+            )}
+            {balloon && (
+              <BalloonThread
+                key={balloon.id}
+                at={balloon}
+                review={state.review}
+                run={runCommand}
+                language={state.language}
+                people={platform.people}
+                onClose={closeBalloon}
               />
             )}
             {screenClip && (
@@ -7988,6 +8064,9 @@ function EditorInner({
             )}
             {state.dialog === 'mergeRecipients' && (
               <RecipientsDialog merge={state.merge} run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'mergeRules' && (
+              <MergeRulesDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'mergeRule' && (
               <RuleDialog

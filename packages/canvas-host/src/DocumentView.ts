@@ -1,3 +1,4 @@
+import { drawRuleMarks } from './ruleMarks';
 import './document-view.css';
 import type {
   CaretRect,
@@ -1056,6 +1057,21 @@ export class DocumentView {
     return this.slots[index]?.el.getBoundingClientRect() ?? null;
   }
 
+  /** The element of a page: a layer over the page (the Draw tab) is put into it. */
+  pageElement(index: number): HTMLElement | null {
+    return this.slots[index]?.el ?? null;
+  }
+
+  /** The first and the last page in view. */
+  get pagesInView(): readonly [number, number] {
+    return this.visibleRange();
+  }
+
+  /** The loaded glyphs and pictures, for drawing a page elsewhere (the ink replay). */
+  get stores(): { glyphs: GlyphStore; images: ImageStore } {
+    return { glyphs: this.glyphs, images: this.images };
+  }
+
   /** The top of the first page (Ctrl+Home), which its caret need not ask for. */
   scrollToStart(): void {
     this.scroller.scrollTop = 0;
@@ -1203,7 +1219,9 @@ export class DocumentView {
     const fields = list.fields ?? [];
     slot.el.dataset.grid = String(grid.length);
     slot.el.dataset.fields = String(fields.length);
-    if (!grid.length && !fields.length) {
+    const rules = list.rules ?? [];
+    slot.el.dataset.rules = String(rules.length);
+    if (!grid.length && !fields.length && !rules.length) {
       slot.guides?.remove();
       slot.guides = undefined;
       return;
@@ -1223,6 +1241,7 @@ export class DocumentView {
       add('rect', { x: `${x}`, y: `${y}`, width: `${w}`, height: `${h}`, class: 'bo-merge-field' });
     if (grid.length)
       add('path', { d: grid.map(([a, b, c, d]) => `M${a} ${b}L${c} ${d}`).join('') });
+    drawRuleMarks(svg, rules);
     if (!slot.guides) {
       slot.el.insertBefore(svg, slot.overlay);
       slot.guides = svg;
@@ -1243,7 +1262,7 @@ export class DocumentView {
         pageHeight: h,
         label: this.opts.markupLabel,
         open: this.openMarkup,
-        onSelect: this.opts.onMarkupSelect,
+        onSelect: (m) => this.opts.onMarkupSelect?.({ ...m, page: this.slots.indexOf(slot) }),
         onToggle: draw,
       });
     draw();

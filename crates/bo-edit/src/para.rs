@@ -104,6 +104,26 @@ pub fn props_at(atoms: &[Atom], off: usize) -> RunProps {
         .unwrap_or_default()
 }
 
+/// Number of atoms of the complete complex field (§17.16.18 fldChar) `atoms` starts with, when
+/// it shows nothing.
+fn silent_field(atoms: &[Atom]) -> Option<usize> {
+    use crate::fields::{mark_of, Mark};
+    let mut depth = 0usize;
+    for (k, (_, c)) in atoms.iter().enumerate() {
+        if atom_len(c) > 0 {
+            return None;
+        }
+        match mark_of(c) {
+            Some(Mark::Begin) => depth += 1,
+            Some(Mark::End) if depth <= 1 => return (depth == 1).then_some(k + 1),
+            Some(Mark::End) => depth -= 1,
+            None if depth == 0 => return None,
+            Some(_) | None => {}
+        }
+    }
+    None
+}
+
 /// Insert atoms at `off`.
 ///
 /// At content-control boundaries (§17.5.2 sdt) the content goes past the end of a control whose
@@ -111,6 +131,12 @@ pub fn props_at(atoms: &[Atom], off: usize) -> RunProps {
 /// typed into a control showing its placeholder clears the placeholder flag.
 pub fn insert(atoms: &mut Vec<Atom>, off: usize, new: Vec<Atom>) {
     let mut i = split_at(atoms, off);
+    // A field that shows nothing (a merge rule such as NEXT or SET, §17.16.5) has no width:
+    // what is inserted at its place goes after it, so that rules and text keep the order in
+    // which they were entered.
+    while let Some(n) = silent_field(&atoms[i..]) {
+        i += n;
+    }
     // Inline controls open before `i` (atom indices of their starts).
     let mut open: Vec<usize> = Vec::new();
     for (k, (_, c)) in atoms[..i].iter().enumerate() {

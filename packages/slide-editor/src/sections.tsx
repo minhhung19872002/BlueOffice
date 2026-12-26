@@ -53,21 +53,22 @@ export function sectionState(
 export type PaneEntry =
   { kind: 'section'; index: number; section: SlideSection } | { kind: 'slide'; index: number };
 
-export function paneEntries(
-  count: number,
-  sections: SlideSection[] | undefined,
-  collapsed: ReadonlySet<string>,
-): PaneEntry[] {
+export function paneEntries(count: number, sections: SlideSection[] | undefined): PaneEntry[] {
   if (!sections?.length)
     return Array.from({ length: count }, (_, i) => ({ kind: 'slide', index: i }));
   const out: PaneEntry[] = [];
   sections.forEach((s, k) => {
     out.push({ kind: 'section', index: k, section: s });
-    if (collapsed.has(s.id)) return;
+    if (s.collapsed) return;
     for (let i = s.first; i < s.first + s.count && i < count; i++)
       out.push({ kind: 'slide', index: i });
   });
   return out;
+}
+
+/** Ids of the folded sections after folding or unfolding section `id`. */
+export function foldToggled(sections: SlideSection[] | undefined, id: string): string[] {
+  return (sections ?? []).filter((s) => (s.id === id) !== !!s.collapsed).map((s) => s.id);
 }
 
 export interface SectionDeps {

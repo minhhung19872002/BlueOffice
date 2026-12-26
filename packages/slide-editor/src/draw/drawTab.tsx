@@ -6,7 +6,22 @@
  * stroke is an `addInk` command, every eraser drag an `eraseInk` command (one
  * undo step each).
  */
-import type { CommandRegistry } from '@blueoffice/editor';
+import {
+  DRAW_TOOLS,
+  DrawLayer,
+  HIGHLIGHTER_COLORS,
+  INITIAL_DRAW,
+  InkReplay,
+  PEN_COLORS,
+  RULER_LENGTH,
+  WIDTH_PRESETS,
+  applyDrawCommand,
+  handwritingStrokes,
+  isDrawChecked,
+  lassoPick,
+  type CommandRegistry,
+  type DrawState,
+} from '@blueoffice/editor';
 import type { GlyphStore, ImageStore } from '@blueoffice/canvas-host';
 import {
   HandwritingError,
@@ -38,22 +53,6 @@ import {
   Sigma,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { DrawLayer } from './DrawLayer';
-import { InkReplay } from './InkReplay';
-import {
-  HIGHLIGHTER_COLORS,
-  INITIAL_DRAW,
-  PEN_COLORS,
-  RULER_LENGTH,
-  handwritingStrokes,
-  lassoPick,
-  snapAngle,
-  type DrawState,
-  type HighlighterColor,
-  type PenColor,
-  type Ruler,
-  type WidthPreset,
-} from './inkTools';
 
 type Item = (
   id: string,
@@ -65,9 +64,6 @@ type Item = (
 
 type T = (key: string, o?: Record<string, unknown>) => string;
 
-const TOOLS = ['select', 'pen', 'highlighter', 'eraserStroke', 'eraserPoint', 'lasso'] as const;
-const WIDTH_PRESETS: WidthPreset[] = ['fine', 'medium', 'bold'];
-
 /** Conversion commands (CORE-INK-002). */
 export const CONVERT_COMMANDS = [
   'draw.inkToShape',
@@ -78,7 +74,7 @@ export const CONVERT_COMMANDS = [
 
 /** Every command id of the tab. */
 export const DRAW_COMMANDS: string[] = [
-  ...TOOLS.map((t) => `draw.${t}`),
+  ...DRAW_TOOLS.map((t) => `draw.${t}`),
   ...Object.keys(PEN_COLORS).map((c) => `draw.color.${c}`),
   ...Object.keys(HIGHLIGHTER_COLORS).map((c) => `draw.highlight.${c}`),
   ...WIDTH_PRESETS.map((w) => `draw.width.${w}`),
@@ -132,72 +128,10 @@ export function registerDrawCommands<S>(reg: CommandRegistry<S>, hub: DrawAction
       },
       isChecked: () => {
         const a = hub.get();
-        return a ? isChecked(a.state, id) : false;
+        return a ? isDrawChecked(a.state, id) : false;
       },
       run: () => hub.get()?.run(id),
     });
-  }
-}
-
-/** Pressed state of a command. */
-export function isChecked(s: DrawState, id: string): boolean {
-  const [, kind, arg] = id.split('.');
-  if (TOOLS.includes(kind as (typeof TOOLS)[number])) return s.tool === kind;
-  if (kind === 'color') return s.penColor === arg && s.tool !== 'highlighter';
-  if (kind === 'highlight') return s.highlighterColor === arg && s.tool === 'highlighter';
-  if (kind === 'width') {
-    return (s.tool === 'highlighter' ? s.highlighterWidth : s.penWidth) === arg;
-  }
-  if (kind === 'ruler') return s.ruler !== null;
-  if (kind === 'autoShape') return s.autoShape;
-  return false;
-}
-
-/** State after a command (pure; `slide` centres a new ruler). */
-export function applyDrawCommand(
-  s: DrawState,
-  id: string,
-  slide: { width: number; height: number },
-): DrawState {
-  const [, kind, arg] = id.split('.');
-  if (TOOLS.includes(kind as (typeof TOOLS)[number])) {
-    return { ...s, tool: kind as DrawState['tool'] };
-  }
-  switch (kind) {
-    case 'color':
-      return { ...s, penColor: arg as PenColor, tool: 'pen' };
-    case 'highlight':
-      return { ...s, highlighterColor: arg as HighlighterColor, tool: 'highlighter' };
-    case 'width': {
-      const w = arg as WidthPreset;
-      return s.tool === 'highlighter' ? { ...s, highlighterWidth: w } : { ...s, penWidth: w };
-    }
-    case 'ruler':
-      return {
-        ...s,
-        ruler: s.ruler ? null : { x: slide.width / 2, y: slide.height / 2, angle: 0 },
-      };
-    case 'autoShape':
-      // Drawing in the automatic mode needs the pen.
-      return {
-        ...s,
-        autoShape: !s.autoShape,
-        tool: !s.autoShape && s.tool !== 'pen' ? 'pen' : s.tool,
-      };
-    case 'rulerLeft':
-    case 'rulerRight': {
-      const r: Ruler = s.ruler ?? {
-        x: slide.width / 2,
-        y: slide.height / 2,
-        angle: 0,
-      };
-      return {
-        ...s,
-        ruler: { ...r, angle: snapAngle(r.angle + (kind === 'rulerLeft' ? -15 : 15)) },
-      };
-    }
-    default:
-      return s;
   }
 }
 

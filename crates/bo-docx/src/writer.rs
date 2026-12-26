@@ -118,6 +118,8 @@ struct Writer<'d> {
     picture_media: std::collections::BTreeSet<String>,
     /// Chart parts whose frames BlueOffice wrote (new / edited charts and moved file charts).
     chart_media: std::collections::BTreeSet<String>,
+    /// Ink parts ([MS-ODRAWXML] §2.1.4) of the ink frames written anew: name → InkML.
+    ink_parts: std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>,
 }
 
 /// Serialize a document to `.docx` bytes.
@@ -147,6 +149,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         diagram_parts: std::collections::BTreeMap::new(),
         picture_media: std::collections::BTreeSet::new(),
         chart_media: std::collections::BTreeSet::new(),
+        ink_parts: std::collections::BTreeMap::new(),
     };
     w.write_main(&main)?;
     w.write_styles(&main)?;
@@ -786,6 +789,10 @@ impl Writer<'_> {
                         _ => cur.push_str(&xml),
                     }
                 }
+                RunContent::Image(img) if bo_model::ink::is_ink_name(&img.media) => {
+                    let xml = self.ink(img);
+                    cur.push_str(&xml);
+                }
                 RunContent::Image(img) => {
                     let xml = match &img.src {
                         // SmartArt / fallback pictures (media is a drawing part) stay verbatim.
@@ -794,6 +801,7 @@ impl Writer<'_> {
                                 && img.shape.is_none()
                                 && (!Self::image_changed(img)
                                     || (img.media.ends_with(".xml")
+                                        && !self.is_canvas(img)
                                         && !bo_model::chart_part::is_chart_name(&img.media))) =>
                         {
                             self.patched_picture(&r.xml, img)
@@ -1209,6 +1217,12 @@ impl Writer<'_> {
         Self::frame(img, id, "Picture", &graphic)
     }
 
+    /// A drawing canvas: resized, what is on it is written anew at its new size.
+    fn is_canvas(&self, img: &Image) -> bool {
+        bo_model::diagram::is_group_name(&img.media)
+            && (self.doc.media.get(&img.media)).is_some_and(|t| crate::canvas::is_canvas(t))
+    }
+
     /// A group of shapes (CORE-SMART-004, a diagram converted to shapes): a `wpg:wgp`
     /// ([MS-ODRAWXML] wordprocessingGroup) written from the group's shape tree (`crate::group`);
     /// the pictures of its shapes become image relationships of this part.
@@ -1219,9 +1233,26 @@ impl Writer<'_> {
         let mut next = id + 1;
         let mut pictures: Vec<String> = Vec::new();
         let mut charts: Vec<String> = Vec::new();
+        let canvas = crate::canvas::is_canvas(&bytes);
+        let ink: std::collections::BTreeMap<String, String> = if canvas {
+            crate::canvas::canvas_ink(&bytes)
+                .into_iter()
+                .filter_map(|i| {
+                    let b = self.doc.media.get(&i.part)?.clone();
+                    let rid = self.ink_rel(&i.part, &b);
+                    Some((i.part, rid))
+                })
+                .collect()
+        } else {
+            std::collections::BTreeMap::new()
+        };
+        let size = (img.width.0, img.height.0);
         let graphic = {
             let (rels, media) = (&mut self.rels, &self.doc.media);
             let mut blip = |name: &str| {
+                if let Some(rid) = ink.get(name) {
+                    return Some(rid.clone());
+                }
                 media.contains_key(name).then(|| {
                     if bo_model::chart_part::is_chart_name(name) {
                         charts.push(name.to_owned());
@@ -1231,11 +1262,26 @@ impl Writer<'_> {
                     rels.id_for(REL_IMAGE, name, false)
                 })
             };
-            crate::group::group_graphic(&bytes, (img.width.0, img.height.0), &mut next, &mut blip)?
+            if canvas {
+                {
+                    let part = |n: &str| media.get(n).map(|b| b.to_vec());
+                    crate::canvas::canvas_graphic(&bytes, size, &mut next, &mut blip, &part)?
+                }
+            } else {
+                crate::group::group_graphic(&bytes, size, &mut next, &mut blip)?
+            }
         };
         self.drawing_id = next - 1;
         self.picture_media.extend(pictures);
         self.chart_media.extend(charts);
+        if canvas {
+            let frame = Self::frame(img, id, "Canvas", &graphic);
+            let part = |n: &str| self.doc.media.get(n).map(|b| b.to_vec());
+            let place = Self::vml_place(img, id);
+            return Some(crate::canvas::alternate(
+                &frame, &bytes, size, id, &place, &part,
+            ));
+        }
         Some(Self::frame(img, id, "Group", &graphic))
     }
 
@@ -1324,22 +1370,51 @@ impl Writer<'_> {
         )
     }
 
-    /// A text-path or picture shape (watermarks) as VML in `w:pict` (ECMA-376 Part 1,
-    /// §17.3.3.19 pict; Part 4, §19.1.2.19 shape, §19.1.2.23 textpath, §19.1.2.11
-    /// imagedata, §19.1.2.5 fill, §19.1.2.14 path). Namespaces are declared on the
-    /// `w:pict` element so the part's root need not know VML.
-    fn vml_art(&mut self, img: &Image, s: &bo_model::Shape, art: &bo_model::ShapeArt) -> String {
-        const V_NS: &str = "urn:schemas-microsoft-com:vml";
-        const O_NS: &str = "urn:schemas-microsoft-com:office:office";
+    /// Relationship id of the InkML `bytes`, known as `name`, whose part is written with the file.
+    fn ink_rel(&mut self, name: &str, bytes: &std::sync::Arc<Vec<u8>>) -> String {
+        // A part of that name in the source file may hold other ink (inside a canvas, say).
+        let mut part = name.to_owned();
+        let mut n = 1;
+        while self.pkg.part(&part).is_some_and(|p| p.data != **bytes)
+            || self.ink_parts.get(&part).is_some_and(|b| b != bytes)
+        {
+            part = bo_model::ink::ink_name("/word", n);
+            n += 1;
+        }
+        let rid = self.rels.id_for(bo_drawingml::ink::REL_TYPE, &part, false);
+        self.ink_parts.insert(part, bytes.clone());
+        rid
+    }
+
+    /// An ink frame: its source XML while it is unchanged, else a new one (`crate::ink`).
+    fn ink(&mut self, img: &Image) -> String {
+        if let Some(r) = img
+            .src
+            .as_ref()
+            .filter(|r| !r.xml.is_empty() && r.fingerprint == crate::ink::ink_fingerprint(img))
+        {
+            return r.xml.to_string();
+        }
+        let Some(bytes) = self.doc.media.get(&img.media).cloned() else {
+            return String::new();
+        };
+        let rid = self.ink_rel(&img.media, &bytes);
         self.drawing_id += 1;
         let id = self.drawing_id;
+        let frame = Self::frame(img, id, "Ink", &crate::ink::ink_graphic(img, &rid));
+        let place = Self::vml_place(img, id);
+        let fallback = crate::ink::fallback_vml(&bytes, img, id, &place).unwrap_or_default();
+        crate::ink::alternate(&frame, &fallback)
+    }
+
+    /// Position style of a VML shape (ECMA-376 Part 4, §19.1.2.19 shape `style`).
+    fn vml_place(img: &Image, id: u32) -> String {
         let pt = |e: bo_model::Emu| {
             let v = (f64::from(e.to_pt()) * 100.0).round() / 100.0;
             format!("{v}pt")
         };
-        // An inline signature line has only a size (§19.1.2.19 shape style).
-        if let (Some(line), Some(p), None) = (&art.signature_line, &art.picture, &img.anchor) {
-            return self.vml_signature_line(img, line, p, id);
+        if img.anchor.is_none() {
+            return format!("width:{};height:{}", pt(img.width), pt(img.height));
         }
         let mut style = String::from("position:absolute");
         let a = img.anchor.clone().unwrap_or_default();
@@ -1384,6 +1459,23 @@ impl Writer<'_> {
             ";mso-position-vertical-relative:{}",
             rel(&a.v_relative, "text")
         );
+        style
+    }
+
+    /// A text-path or picture shape (watermarks) as VML in `w:pict` (ECMA-376 Part 1,
+    /// §17.3.3.19 pict; Part 4, §19.1.2.19 shape, §19.1.2.23 textpath, §19.1.2.11
+    /// imagedata, §19.1.2.5 fill, §19.1.2.14 path). Namespaces are declared on the
+    /// `w:pict` element so the part's root need not know VML.
+    fn vml_art(&mut self, img: &Image, s: &bo_model::Shape, art: &bo_model::ShapeArt) -> String {
+        const V_NS: &str = "urn:schemas-microsoft-com:vml";
+        const O_NS: &str = "urn:schemas-microsoft-com:office:office";
+        self.drawing_id += 1;
+        let id = self.drawing_id;
+        // An inline signature line has only a size (§19.1.2.19 shape style).
+        if let (Some(line), Some(p), None) = (&art.signature_line, &art.picture, &img.anchor) {
+            return self.vml_signature_line(img, line, p, id);
+        }
+        let style = Self::vml_place(img, id);
         let name = if art.watermark {
             format!("BlueOfficeWatermark{id}")
         } else {
@@ -1969,7 +2061,7 @@ impl Writer<'_> {
                     ordered(TBLPR_ORDER, tblpr_children(t))
                 );
             }
-            s.push_str(&extra(2));
+            s.push_str(&table_parts_xml(st));
             s.push_str("</w:style>");
         }
         s.push_str("</w:styles>");
@@ -1993,7 +2085,23 @@ impl Writer<'_> {
         let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"{W_NS}\">");
         for a in &doc.numbering.abstracts {
             let _ = write!(s, "<w:abstractNum w:abstractNumId=\"{}\">", a.id);
-            for l in &a.levels {
+            // §17.9.27 styleLink / §17.9.21 numStyleLink stand before the levels; a list that
+            // takes its levels from a numbering style writes none.
+            let link = doc
+                .numbering
+                .style_links
+                .iter()
+                .find(|l| l.abstract_id == a.id);
+            if let Some(l) = link {
+                let el = if l.definition {
+                    "styleLink"
+                } else {
+                    "numStyleLink"
+                };
+                let _ = write!(s, "<w:{el} w:val=\"{}\"/>", escape(&l.style));
+            }
+            let own = link.is_none_or(|l| l.definition);
+            for l in a.levels.iter().filter(|_| own) {
                 let _ = write!(
                     s,
                     "<w:lvl w:ilvl=\"{}\"><w:start w:val=\"{}\"/><w:numFmt w:val=\"{}\"/>",
@@ -2678,6 +2786,16 @@ impl Writer<'_> {
                 );
             }
         }
+        // Ink parts of the ink frames written anew ([MS-ODRAWXML] §2.1.4); others are left out,
+        // and so are the content types of the parts just dropped.
+        ct.overrides
+            .retain(|(n, _)| !bo_model::ink::is_ink_name(n) || self.pkg.part(n).is_some());
+        for (name, data) in &self.ink_parts {
+            if self.pkg.part(name).is_none() {
+                self.pkg.put_part(name, data.as_ref().clone());
+                ct.set_override(name, bo_drawingml::ink::CONTENT_TYPE);
+            }
+        }
         // Parts of new / edited SmartArt (§21.4) with their content types; diagram parts of the
         // media that no frame shows any more are left out.
         for (name, data) in &self.diagram_parts {
@@ -2713,6 +2831,7 @@ impl Writer<'_> {
                 || bo_model::diagram::is_group_name(name)
                 || self.diagram_parts.contains_key(name)
                 || self.chart_media.contains(name)
+                || bo_model::ink::is_ink_name(name)
                 || unshown_chart(name)
                 || chart_owner.as_ref().is_some_and(unshown_chart)
                 || (name.contains("/diagrams/")
@@ -2769,7 +2888,11 @@ impl Writer<'_> {
             .parts()
             .iter()
             .map(|p| p.name.clone())
-            .filter(|n| n.starts_with("/word/media/") && !self.doc.media.contains_key(n))
+            // Ink that was erased or edited does not stay behind in the file.
+            .filter(|n| {
+                (n.starts_with("/word/media/") && !self.doc.media.contains_key(n))
+                    || (bo_model::ink::is_ink_name(n) && !self.ink_parts.contains_key(n))
+            })
             .collect();
         for name in gone {
             let other = self
@@ -2818,6 +2941,60 @@ fn with_background(prefix: &str, color: Option<bo_model::Color>) -> String {
         s.insert_str(at, &format!("<w:background w:color=\"{}\"/>", c.to_hex()));
     }
     s
+}
+
+/// The parts of a table style (`w:trPr`, `w:tcPr`, §17.7.6.6 `w:tblStylePr`): those not changed
+/// since they were read verbatim, the others from the model with what it does not hold.
+fn table_parts_xml(st: &bo_model::Style) -> String {
+    let mut parts = st.table_parts.iter();
+    let mut out = String::new();
+    for raw in st.extra.iter().filter(|r| style_child_slot(&r.xml) == 2) {
+        let read = if raw_local_name(&raw.xml) == "trPr" {
+            None
+        } else {
+            crate::reader::reread_table_part(&raw.xml)
+        };
+        // The reader keeps one part per element, in order.
+        let Some(((was, others), now)) = read.and_then(|r| Some((r, parts.next()?))) else {
+            out.push_str(&raw.xml);
+            continue;
+        };
+        if was == *now {
+            out.push_str(&raw.xml);
+        } else if raw_local_name(&raw.xml) == "tcPr" {
+            // Text formatting of the whole table is the style's own.
+            let tcpr = ordered(TCPR_ORDER, tcpr_items(&now.cell));
+            let _ = write!(out, "<w:tcPr>{tcpr}</w:tcPr>");
+        } else {
+            out.push_str(&table_part_xml(now, others));
+        }
+    }
+    // Parts added since.
+    for p in parts {
+        out.push_str(&table_part_xml(p, Vec::new()));
+    }
+    out
+}
+
+/// CT_TblStylePr: pPr, rPr, tblPr, trPr, tcPr.
+fn table_part_xml(
+    p: &bo_model::table_style::TablePart,
+    mut items: Vec<(String, String)>,
+) -> String {
+    for (n, x) in [
+        ("pPr", ordered(PPR_ORDER, ppr_children(&p.ppr))),
+        ("rPr", ordered(RPR_ORDER, rpr_children(&p.rpr))),
+        ("tcPr", ordered(TCPR_ORDER, tcpr_items(&p.cell))),
+    ] {
+        if !x.is_empty() {
+            items.push((n.into(), format!("<w:{n}>{x}</w:{n}>")));
+        }
+    }
+    format!(
+        "<w:tblStylePr w:type=\"{}\">{}</w:tblStylePr>",
+        p.kind.as_str(),
+        ordered(&["pPr", "rPr", "tblPr", "trPr", "tcPr"], items)
+    )
 }
 
 /// Where an unmodelled `w:style` child goes (§17.7.4.17 CT_Style order): 0 right after

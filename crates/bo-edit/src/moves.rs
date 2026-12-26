@@ -330,7 +330,7 @@ fn escape(s: &str) -> String {
 }
 
 /// Range start marker (`CT_MoveBookmark`: id, name, author, date).
-fn range_start(tag: &str, id: i32, name: &str, m: &RevMark) -> RunContent {
+pub(crate) fn range_start(tag: &str, id: i32, name: &str, m: &RevMark) -> RunContent {
     let mut xml = format!(
         "<w:{tag} w:id=\"{id}\" w:author=\"{}\"",
         escape(&m.info.author)
@@ -343,7 +343,7 @@ fn range_start(tag: &str, id: i32, name: &str, m: &RevMark) -> RunContent {
 }
 
 /// Range end marker (`CT_MarkupRange`: id).
-fn range_end(tag: &str, id: i32) -> RunContent {
+pub(crate) fn range_end(tag: &str, id: i32) -> RunContent {
     RunContent::Markup(Raw::new(format!("<w:{tag} w:id=\"{id}\"/>"), 0))
 }
 

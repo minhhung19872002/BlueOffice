@@ -1,0 +1,10 @@
+.bar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  color: #ddd;
+  background: #2b2b2b;
+  color-scheme: dark;
+}

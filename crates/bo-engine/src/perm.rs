@@ -13,7 +13,7 @@
 //! current user may edit before and after each edit ([`skeleton`]).
 
 use crate::sheet::protect::{element_name, get, parse_attrs, Attrs};
-use bo_edit::para::{atom_len, flatten};
+use bo_edit::para::{atom_len, flatten, Atom};
 use bo_edit::Pos;
 use bo_model::index::{body_paragraphs, para_at};
 use bo_model::{Block, Document, RunContent};
@@ -146,6 +146,55 @@ pub fn skeleton(doc: &Document, identity: &[String]) -> u64 {
     skeleton_for(doc, identity, false)
 }
 
+fn is_comment(c: &RunContent) -> bool {
+    matches!(
+        c,
+        RunContent::CommentStart(_) | RunContent::CommentEnd(_) | RunContent::CommentRef(_)
+    )
+}
+
+/// Neighbouring pieces of text with the same formatting as one.
+fn join_text(atoms: Vec<Atom>) -> Vec<Atom> {
+    let mut out: Vec<Atom> = Vec::with_capacity(atoms.len());
+    for (props, c) in atoms {
+        match (out.last_mut(), &c) {
+            (Some((q, RunContent::Text(t))), RunContent::Text(more)) if *q == props => {
+                t.push_str(more);
+            }
+            _ => out.push((props, c)),
+        }
+    }
+    out
+}
+
+fn tables(blocks: &[Block], inside: &[bool], next: &mut usize, h: &mut Fnv) {
+    for b in blocks {
+        match b {
+            Block::Paragraph(_) => *next += 1,
+            Block::Table(t) => {
+                let free = inside.get(*next).copied().unwrap_or(false);
+                t.rows.len().hash(h);
+                if !free {
+                    format!("{:?}{:?}", t.props, t.grid).hash(h);
+                }
+                for r in &t.rows {
+                    r.cells.len().hash(h);
+                    if !free {
+                        format!("{:?}", r.props).hash(h);
+                    }
+                    for c in &r.cells {
+                        if !free {
+                            format!("{:?}", c.props).hash(h);
+                        }
+                        tables(&c.blocks, inside, next, h);
+                    }
+                }
+            }
+            Block::Opaque(_) => {}
+        }
+    }
+}
+
 /// [`skeleton`]; with `comments`, comment ranges and references are left out too
 /// (§17.15.1.29 documentProtection `w:edit="comments"`: only comments may be added).
 pub fn skeleton_for(doc: &Document, identity: &[String], comments: bool) -> u64 {
@@ -159,11 +208,19 @@ pub fn skeleton_for(doc: &Document, identity: &[String], comments: bool) -> u64 
         .hash(&mut h);
     }
     let mut open: Vec<String> = Vec::new();
+    // Paragraphs starting inside an editable region.
+    let mut inside: Vec<bool> = Vec::new();
     for path in body_paragraphs(doc) {
         let Some(p) = para_at(doc, &path) else {
+            inside.push(false);
             continue;
         };
-        let atoms = flatten(p);
+        let mut atoms = flatten(p);
+        if comments {
+            // The marks of a comment cut the text they surround into pieces.
+            atoms.retain(|a| !is_comment(&a.1));
+            atoms = join_text(atoms);
+        }
         // Markers at the very start of the paragraph open their region first, so
         // a paragraph that starts an editable region may be reformatted.
         let mut lead = 0;
@@ -180,6 +237,7 @@ pub fn skeleton_for(doc: &Document, identity: &[String], comments: bool) -> u64 
             }
             lead += 1;
         }
+        inside.push(!open.is_empty());
         if open.is_empty() {
             (b'P', path.len()).hash(&mut h);
             p.props.hash(&mut h);
@@ -208,11 +266,7 @@ pub fn skeleton_for(doc: &Document, identity: &[String], comments: bool) -> u64 
                     }
                 }
             }
-            let comment = matches!(
-                c,
-                RunContent::CommentStart(_) | RunContent::CommentEnd(_) | RunContent::CommentRef(_)
-            );
-            if open.is_empty() && !(comments && comment) {
+            if open.is_empty() {
                 props.hash(&mut h);
                 c.hash(&mut h);
             }
@@ -221,16 +275,10 @@ pub fn skeleton_for(doc: &Document, identity: &[String], comments: bool) -> u64 
             b'\n'.hash(&mut h);
         }
     }
-    // Tables outside regions keep their shape (rows and cells per row).
+    // Tables keep their shape (rows and cells per row), those outside regions their formatting.
+    let mut next = 0;
     for sec in &doc.sections {
-        for b in &sec.blocks {
-            if let Block::Table(t) = b {
-                t.rows.len().hash(&mut h);
-                for r in &t.rows {
-                    r.cells.len().hash(&mut h);
-                }
-            }
-        }
+        tables(&sec.blocks, &inside, &mut next, &mut h);
     }
     h.finish()
 }

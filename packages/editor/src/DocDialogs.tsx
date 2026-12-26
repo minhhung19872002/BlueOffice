@@ -517,7 +517,8 @@ export const FIELD_KINDS: { group: string; kinds: string[] }[] = [
   },
   { group: 'user', kinds: ['USERNAME', 'USERINITIALS', 'USERADDRESS'] },
   { group: 'numbering', kinds: ['PAGE', 'SECTION', 'SECTIONPAGES', 'SEQ', 'AUTONUM', 'LISTNUM'] },
-  { group: 'links', kinds: ['REF', 'PAGEREF', 'STYLEREF', 'NOTEREF', 'HYPERLINK', 'INCLUDETEXT'] },
+  { group: 'links', kinds: ['REF', 'PAGEREF', 'STYLEREF', 'NOTEREF', 'HYPERLINK'] },
+  { group: 'files', kinds: ['INCLUDETEXT', 'INCLUDEPICTURE'] },
   { group: 'formula', kinds: ['=', 'IF', 'COMPARE', 'SET', 'ASK', 'FILLIN', 'QUOTE', 'SYMBOL'] },
   { group: 'index', kinds: ['TOC', 'TC', 'XE', 'INDEX', 'MACROBUTTON', 'GOTOBUTTON'] },
 ];
@@ -583,9 +584,12 @@ export function fieldInstr(kind: string, args: string, picture: string, format: 
 /** Insert Field: kind, arguments, format switches (§17.16.4) and the resulting instruction. */
 export function FieldDialog({
   onInsert,
+  onInclude,
   onClose,
 }: {
   onInsert: (instr: string) => void;
+  /** A field whose content comes from a file: the host asks for it. */
+  onInclude: (kind: 'INCLUDETEXT' | 'INCLUDEPICTURE', bookmark: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -597,6 +601,7 @@ export function FieldDialog({
   const isNumber = NUMBER_KINDS.has(kind);
   const instr = fieldInstr(kind, args, isDate || isNumber ? picture : '', format);
   const hint = kind === '=' ? 'formula' : kind;
+  const include = kind === 'INCLUDETEXT' || kind === 'INCLUDEPICTURE';
   return (
     <Dialog
       open
@@ -612,9 +617,9 @@ export function FieldDialog({
             type="button"
             className={styles.dialogPrimary}
             data-testid="field-ok"
-            onClick={() => onInsert(instr)}
+            onClick={() => (include ? onInclude(kind, args.trim()) : onInsert(instr))}
           >
-            {t('fieldDialog.insert')}
+            {t(include ? 'fieldDialog.chooseFile' : 'fieldDialog.insert')}
           </button>
         </>
       }
@@ -643,8 +648,13 @@ export function FieldDialog({
           ))}
         </select>
       </label>
-      <label className={styles.field}>
-        {t('fieldDialog.args')}
+      {include && (
+        <p className={styles.hint} data-testid="field-include-hint">
+          {t('fieldDialog.includeHint')}
+        </p>
+      )}
+      <label className={styles.field} hidden={kind === 'INCLUDEPICTURE'}>
+        {t(include ? 'fieldDialog.bookmark' : 'fieldDialog.args')}
         <input
           data-testid="field-args"
           value={args}

@@ -1,5 +1,5 @@
 /**
- * Pointer layer of the Draw tab (CORE-INK-001), over the slide while a pen,
+ * Pointer layer of the Draw tab (CORE-INK-001), over a page or slide while a pen,
  * highlighter or eraser is active: records strokes (pen pressure from pointer
  * events), shows them live, previews the eraser and holds the ruler. Each
  * finished stroke or eraser drag is handed to the editor as one command.
@@ -37,16 +37,20 @@ export interface DrawLayerLabels {
 }
 
 export interface DrawLayerProps {
-  /** Slide size in points. */
+  /** Size of the slide or page in points. */
   slide: { width: number; height: number };
   state: DrawState;
-  /** Ink of the slide (eraser preview). */
+  /** Ink of the slide or page (eraser preview). */
   ink: SlideInkObject[];
   onStroke: (s: SlideInkStrokeIn) => void;
   onErase: (points: Pt[], radius: number, mode: SlideEraseMode) => void;
   onRuler: (r: Ruler) => void;
-  /** A finished lasso drag (slide points; CORE-INK-002). */
-  onLasso?: (path: Pt[]) => void;
+  /** A finished lasso drag (slide points; CORE-INK-002); `add`: with Shift or Ctrl held. */
+  onLasso?: (path: Pt[], add: boolean) => void;
+  /** The picked ink was dragged by (`dx`, `dy`) points; absent: it cannot be. */
+  onMovePicked?: (dx: number, dy: number) => void;
+  /** Fingers draw (default); otherwise they scroll and only a pen or the mouse draws. */
+  touch?: boolean;
   /** Ink picked with the lasso (outlined). */
   picked?: SlideInkObject[];
   labels: DrawLayerLabels;
@@ -55,9 +59,23 @@ export interface DrawLayerProps {
 type Drag =
   | { kind: 'stroke'; rec: StrokeRecorder; id: number }
   | { kind: 'erase'; path: Pt[]; id: number }
-  | { kind: 'lasso'; path: Pt[]; id: number }
+  | { kind: 'lasso'; path: Pt[]; id: number; add: boolean }
+  | { kind: 'movePicked'; from: Pt; to: Pt; id: number }
   | { kind: 'moveRuler'; from: Pt; start: Ruler; id: number }
   | { kind: 'rotateRuler'; start: Ruler; a0: number; id: number };
+
+/** Button of the eraser end of a pen (Pointer Events, §4.1.1 chorded buttons). */
+const PEN_ERASER = 5;
+/** A shorter drag (points) of the picked ink is a click. */
+const MOVE_MIN = 1.5;
+
+/** Is `p` on the frame of one of `objects`? */
+function onFrame(objects: readonly SlideInkObject[], p: Pt): boolean {
+  return objects.some(
+    ({ rect: [x, y, w, h] }) =>
+      p[0] >= x - 3 && p[0] <= x + w + 3 && p[1] >= y - 3 && p[1] <= y + h + 3,
+  );
+}
 
 /** Rotation knob position (right end of the ruler). */
 function knob(r: Ruler): Pt {
@@ -74,6 +92,8 @@ export function DrawLayer({
   onErase,
   onRuler,
   onLasso,
+  onMovePicked,
+  touch = true,
   picked = [],
   labels,
 }: DrawLayerProps) {
@@ -84,11 +104,15 @@ export function DrawLayer({
     stroke: Pt[] | null;
     erase: Pt[] | null;
     lasso: Pt[] | null;
+    /** How far the picked ink is dragged. */
+    moved: Pt | null;
   }>({
     stroke: null,
     erase: null,
     lasso: null,
+    moved: null,
   });
+  const [overPicked, setOverPicked] = useState(false);
   const [cursor, setCursor] = useState<Pt | null>(null);
   const redraw = () => {
     const d = drag.current;
@@ -96,6 +120,7 @@ export function DrawLayer({
       stroke: d?.kind === 'stroke' ? d.rec.points.map((p) => [p[0], p[1]] as Pt) : null,
       erase: d?.kind === 'erase' ? [...d.path] : null,
       lasso: d?.kind === 'lasso' ? [...d.path] : null,
+      moved: d?.kind === 'movePicked' ? [d.to[0] - d.from[0], d.to[1] - d.from[1]] : null,
     });
   };
   const erasing = state.tool === 'eraserStroke' || state.tool === 'eraserPoint';
@@ -113,7 +138,9 @@ export function DrawLayer({
   const pressureOf = (e: ReactPointerEvent) => (e.pointerType === 'pen' ? e.pressure : null);
 
   const down = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || drag.current) return;
+    const penEraser = e.pointerType === 'pen' && e.button === PEN_ERASER;
+    if ((e.button !== 0 && !penEraser) || drag.current) return;
+    if (!touch && e.pointerType === 'touch') return;
     const p = toSlide(e);
     const id = e.pointerId;
     ref.current?.setPointerCapture?.(id);
@@ -130,10 +157,13 @@ export function DrawLayer({
         return;
       }
     }
-    if (erasing) {
+    if (erasing || penEraser) {
       drag.current = { kind: 'erase', path: [p], id };
     } else if (state.tool === 'lasso') {
-      drag.current = { kind: 'lasso', path: [p], id };
+      drag.current =
+        onMovePicked && onFrame(picked, p)
+          ? { kind: 'movePicked', from: p, to: p, id }
+          : { kind: 'lasso', path: [p], id, add: e.shiftKey || e.ctrlKey || e.metaKey };
     } else {
       drag.current = {
         kind: 'stroke',
@@ -148,6 +178,7 @@ export function DrawLayer({
     const p = toSlide(e);
     if (erasing) setCursor(p);
     const d = drag.current;
+    if (!d && onMovePicked && state.tool === 'lasso') setOverPicked(onFrame(picked, p));
     if (!d || d.id !== e.pointerId) return;
     switch (d.kind) {
       case 'stroke': {
@@ -169,6 +200,10 @@ export function DrawLayer({
         d.path.push(p);
         redraw();
         break;
+      case 'movePicked':
+        d.to = p;
+        redraw();
+        break;
       case 'moveRuler':
         onRuler({ ...d.start, x: d.start.x + p[0] - d.from[0], y: d.start.y + p[1] - d.from[1] });
         break;
@@ -186,7 +221,12 @@ export function DrawLayer({
     if (d.kind === 'erase') {
       onErase(d.path, ERASER_RADIUS, state.tool === 'eraserPoint' ? 'point' : 'stroke');
     }
-    if (d.kind === 'lasso') onLasso?.(d.path);
+    if (d.kind === 'lasso') onLasso?.(d.path, d.add);
+    if (d.kind === 'movePicked') {
+      const [dx, dy] = [d.to[0] - d.from[0], d.to[1] - d.from[1]];
+      if (Math.hypot(dx, dy) >= MOVE_MIN) onMovePicked?.(dx, dy);
+      else onLasso?.([d.from], false);
+    }
     redraw();
   };
 
@@ -217,10 +257,18 @@ export function DrawLayer({
         )
       : [];
 
+  const moved = view.moved;
   return (
     <div
       ref={ref}
-      className={`${styles.layer} ${erasing ? styles.layerEraser : ''}`}
+      className={[
+        styles.layer,
+        erasing ? styles.layerEraser : '',
+        overPicked && state.tool === 'lasso' ? styles.layerMove : '',
+        touch ? '' : styles.layerScroll,
+      ]
+        .filter(Boolean)
+        .join(' ')}
       role="application"
       aria-label={labels.layer}
       data-testid="draw-layer"
@@ -302,8 +350,27 @@ export function DrawLayer({
             y={o.rect[1]}
             width={o.rect[2]}
             height={o.rect[3]}
+            transform={moved ? `translate(${moved[0]} ${moved[1]})` : undefined}
           />
         ))}
+        {/* The dragged ink where it would land. */}
+        {moved &&
+          picked.flatMap((o) =>
+            o.strokes.map((s, i) => (
+              <polyline
+                key={`${o.id}-${i}`}
+                data-testid="draw-moved"
+                transform={`translate(${moved[0]} ${moved[1]})`}
+                points={s.points.map((p) => `${p[0]},${p[1]}`).join(' ')}
+                fill="none"
+                stroke={`#${s.color}`}
+                strokeOpacity={0.5}
+                strokeWidth={s.points[0]?.[2] ?? 1}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )),
+          )}
         {erasing && cursor && (
           <circle className={styles.eraser} cx={cursor[0]} cy={cursor[1]} r={ERASER_RADIUS} />
         )}

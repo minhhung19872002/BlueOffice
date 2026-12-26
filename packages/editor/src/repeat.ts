@@ -48,6 +48,8 @@ export const SLIDE_REPEATABLE: ReadonlySet<string> = new Set([
 const NEUTRAL = new Set<string>([
   // Every pure query (one shared list, see `DOC_QUERY_COMMANDS`).
   ...DOC_QUERY_COMMANDS,
+  'inkInfo',
+  'hideInk',
   ...DRAWING_QUERY_COMMANDS,
   'state',
   'openSetup',

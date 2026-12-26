@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { EditCommand, EditResult, OutlineItem } from '@blueoffice/platform';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommandRegistry } from '../src/commands';
 import { keyToCommand } from '../src/keys';
@@ -290,5 +290,69 @@ describe('ReadMode', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onExit).toHaveBeenCalledWith(0);
     expect(renderPage).toHaveBeenCalled();
+  });
+
+  it('lays the text out in columns and leaves on the printed page of the same place', async () => {
+    const a4 = { width: 595, height: 842 };
+    const calls: [unknown, number][] = [];
+    const layout = vi.fn(async (c: { width: number; height: number } | null, at: number) => {
+      calls.push([c, at]);
+      return c ? 4 : 1;
+    });
+    const onExit = vi.fn();
+    wrap(
+      <ReadMode
+        name="a.docx"
+        pages={[a4, a4, a4, a4, a4, a4]}
+        start={2}
+        renderPage={() => Promise.resolve()}
+        layout={layout}
+        onExit={onExit}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('read-columns'));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]?.[1]).toBe(2);
+    const c = calls[0]?.[0] as { width: number };
+    await waitFor(() => expect(screen.getByTestId('read-position').textContent).toContain('5'));
+    fireEvent.click(screen.getByTestId('read-larger'));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    // Larger text: fewer points across the same column.
+    expect((calls[1]?.[0] as { width: number }).width).toBeLessThan(c.width);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(onExit).toHaveBeenCalledWith(1));
+    expect(calls[2]).toEqual([null, 4]);
+  });
+});
+
+describe('Enter in the outline', () => {
+  it('splits the line at the caret and goes on in the second one', async () => {
+    const run = vi.fn((_: EditCommand) => Promise.resolve({} as EditResult));
+    const items = outline.map((o) => ({ ...o, editable: true }));
+    const View = () => {
+      const [caret, setCaret] = useState(0);
+      return (
+        <OutlineView
+          items={items}
+          caretPara={caret}
+          run={async (c) => {
+            const r = await run(c);
+            setCaret(1);
+            return r;
+          }}
+          onCommand={() => {}}
+          onClose={() => {}}
+        />
+      );
+    };
+    wrap(<View />);
+    fireEvent.keyDown(screen.getByTestId('outline-list'), { key: 'F2' });
+    const edit = screen.getByTestId('outline-edit') as HTMLInputElement;
+    edit.setSelectionRange(2, 2);
+    fireEvent.keyDown(edit, { key: 'Enter' });
+    await waitFor(() =>
+      expect((screen.getByTestId('outline-edit') as HTMLInputElement).value).toBe('tro'),
+    );
+    expect(run.mock.calls).toEqual([[{ cmd: 'setOutlineText', para: 0, text: 'In\ntro' }]]);
   });
 });

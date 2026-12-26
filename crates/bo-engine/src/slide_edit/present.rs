@@ -7,21 +7,21 @@
 //! - Show setup: `p:showPr` (§19.2.1.30) in the presentation properties part
 //!   (`p:presentationPr`, §19.2.1.27; part §13.3.7).
 //! - Rehearsed timings: `p:transition@advTm` (§19.3.1.50) of each slide, in ms.
-//! - Ink kept at the end of a show: one freeform shape per stroke (§19.3.1.43 sp
-//!   with §20.1.9.8 custGeom), so any reader shows it.
+//! - Ink kept at the end of a show: one InkML content part per stroke
+//!   ([MS-ODRAWXML] §2.1.4, CORE-INK-001), with a freeform fallback (§20.1.9.8
+//!   custGeom) for readers without ink: it is erased, recoloured and replayed
+//!   like ink of the Draw tab.
 //! - Hyperlinks: `a:hlinkClick` (§21.1.2.3.5) whose `action` is a `ppaction://`
 //!   URL (`customshow?id=…&return=…`, `hlinkshowjump?jump=…`, `hlinksldjump`).
 //!
 //! Everything goes through invertible ops (one undo step per command); parts
 //! and elements that a command does not change keep their bytes.
 
-use super::geom::EMU_PT;
+use super::ink::InkStrokeIn;
 use super::ops::{PresFields, SlideOp, Tx};
 use super::{refuse, SlideSel, R};
 use bo_drawingml::dom;
-use bo_model::slide::{
-    Extra, Presentation, RawPart, Rel, ShapeNode, Transition, XmlElement, XmlNode,
-};
+use bo_model::slide::{Extra, Presentation, RawPart, Rel, Transition, XmlElement, XmlNode};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -934,102 +934,43 @@ pub fn cmd_set_show_link(tx: &mut Tx<'_>, sel: &SlideSel, action: &LinkAction) -
     )
 }
 
-/// Freeform shape of one ink stroke (§19.3.1.43 sp, §20.1.9.8 custGeom).
-fn ink_shape(id: u32, name: &str, st: &InkStroke) -> Option<ShapeNode> {
-    let pts: Vec<[f64; 2]> = st
+/// A stroke of the show as the ink writer takes it, points that are no numbers
+/// left out (`None`: nothing to draw).
+fn kept_stroke(st: &InkStroke) -> Option<InkStrokeIn> {
+    let points: Vec<[f64; 2]> = st
         .points
         .iter()
         .copied()
         .filter(|p| p[0].is_finite() && p[1].is_finite())
         .collect();
-    let first = *pts.first()?;
-    let (mut x0, mut y0, mut x1, mut y1) = (first[0], first[1], first[0], first[1]);
-    for p in &pts {
-        x0 = x0.min(p[0]);
-        y0 = y0.min(p[1]);
-        x1 = x1.max(p[0]);
-        y1 = y1.max(p[1]);
+    if points.is_empty() {
+        return None;
     }
-    let emu = |pt: f64| (pt * EMU_PT).round() as i64;
-    let (cx, cy) = (emu(x1 - x0).max(1), emu(y1 - y0).max(1));
-    let mut path = format!(
-        r#"<a:moveTo><a:pt x="{}" y="{}"/></a:moveTo>"#,
-        emu(first[0] - x0),
-        emu(first[1] - y0)
-    );
-    // A dot (one point) is drawn as a segment to itself so the round cap shows.
-    let rest: Vec<[f64; 2]> = if pts.len() == 1 {
-        vec![first]
-    } else {
-        pts[1..].to_vec()
-    };
-    for p in rest {
-        path.push_str(&format!(
-            r#"<a:lnTo><a:pt x="{}" y="{}"/></a:lnTo>"#,
-            emu(p[0] - x0),
-            emu(p[1] - y0)
-        ));
-    }
-    let color = if st.color.len() == 6 && st.color.chars().all(|c| c.is_ascii_hexdigit()) {
-        st.color.to_ascii_uppercase()
-    } else {
-        "000000".to_owned()
-    };
-    // §20.1.2.3.1 alpha: the highlighter is half transparent.
-    let alpha = if st.highlighter {
-        r#"<a:alpha val="50000"/>"#
-    } else {
-        ""
-    };
-    let width = emu(st.width.clamp(0.25, 100.0));
-    let xml = format!(
-        concat!(
-            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"#,
-            r#"<p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>"#,
-            r#"<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/>"#,
-            r#"<a:pathLst><a:path w="{cx}" h="{cy}" fill="none">{path}</a:path></a:pathLst></a:custGeom>"#,
-            r#"<a:noFill/><a:ln w="{width}" cap="rnd"><a:solidFill><a:srgbClr val="{color}">{alpha}</a:srgbClr></a:solidFill>"#,
-            r#"<a:round/></a:ln></p:spPr></p:sp>"#
-        ),
-        id = id,
-        name = super::build::esc(name),
-        x = emu(x0),
-        y = emu(y0),
-        cx = cx,
-        cy = cy,
-        path = path,
-        width = width,
-        color = color,
-        alpha = alpha,
-    );
-    super::build::node(&xml)
+    let hex = st.color.len() == 6 && st.color.chars().all(|c| c.is_ascii_hexdigit());
+    Some(InkStrokeIn {
+        points,
+        pressure: None,
+        times: None,
+        color: if hex {
+            st.color.to_ascii_uppercase()
+        } else {
+            "000000".to_owned()
+        },
+        width: st.width,
+        highlighter: st.highlighter,
+    })
 }
 
-/// Keep the ink drawn during the show: each stroke becomes a freeform shape
-/// on top of its slide (one undo step for all slides).
+/// Keep the ink drawn during the show: each stroke becomes an ink object on
+/// top of its slide (one undo step for all slides).
 pub fn cmd_keep_ink(tx: &mut Tx<'_>, ink: &[InkSlide], name: &str) -> R<()> {
     if ink.iter().any(|s| s.slide >= tx.pres.slides.len()) {
         return refuse("noSlide");
     }
-    let base = if name.trim().is_empty() {
-        "Ink"
-    } else {
-        name.trim()
-    };
     for s in ink {
-        let mut id = super::next_shape_id(tx.pres, s.slide);
-        let mut nodes = Vec::new();
-        for st in &s.strokes {
-            if let Some(n) = ink_shape(id, &format!("{base} {id}"), st) {
-                nodes.push(n);
-                id += 1;
-            }
+        for st in s.strokes.iter().filter_map(kept_stroke) {
+            super::ink::add_stroke(tx, s.slide, &st, name, None)?;
         }
-        if nodes.is_empty() {
-            continue;
-        }
-        let at = tx.pres.slides[s.slide].data.shapes.len();
-        tx.insert_nodes(s.slide, &[], at, nodes)?;
     }
     Ok(())
 }
@@ -1069,20 +1010,20 @@ mod tests {
     }
 
     #[test]
-    fn ink_stroke_geometry() {
-        // Points (10,20) → (40,60): box 30 × 40 pt at (10, 20); 1 pt = 12 700 EMU.
+    fn kept_strokes_drop_points_that_are_no_numbers() {
         let st = InkStroke {
-            points: vec![[10.0, 20.0], [40.0, 60.0]],
+            points: vec![[10.0, 20.0], [f64::NAN, 1.0], [40.0, 60.0]],
             color: "00ff00".into(),
             width: 2.0,
             highlighter: true,
         };
-        let Some(ShapeNode::Shape(s)) = ink_shape(5, "Ink 5", &st) else {
-            panic!("shape");
+        let k = kept_stroke(&st).unwrap();
+        assert_eq!(k.points, [[10.0, 20.0], [40.0, 60.0]]);
+        assert_eq!((k.color.as_str(), k.highlighter), ("00FF00", true));
+        let none = InkStroke {
+            points: vec![],
+            ..st
         };
-        let x = s.props.xfrm.unwrap();
-        assert_eq!(x.off, Some((127_000, 254_000)));
-        assert_eq!(x.ext, Some((381_000, 508_000)));
-        assert_eq!(s.nv.id, 5);
+        assert!(kept_stroke(&none).is_none());
     }
 }

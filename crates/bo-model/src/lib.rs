@@ -18,6 +18,7 @@ pub mod field;
 pub mod form;
 pub mod glossary;
 pub mod index;
+pub mod ink;
 pub mod mention;
 pub mod ole;
 pub mod picture;
@@ -43,8 +44,8 @@ pub use write::{
     Columns, Comment, ContentControl, ControlKind, DocDesign, Document, DropCap, FloatingFrame,
     FrameProps, GridChange, HeaderFooter, HeightRule, HfParts, Hyphenation, Image, Lang, Level,
     LineNumberRestart, LineNumbering, LineSpacing, NotePos, NoteProps, NoteRestart, Num, NumFormat,
-    NumRef, Numbering, ObjectLabel, PageBorder, PageBorderDisplay, PageBorders, PageSetup,
-    ParaProps, ParaPropsChange, Paragraph, Raw, RevMark, RevisionInfo, Row, RowProps,
+    NumRef, NumStyleLink, Numbering, ObjectLabel, PageBorder, PageBorderDisplay, PageBorders,
+    PageSetup, ParaProps, ParaPropsChange, Paragraph, Raw, RevMark, RevisionInfo, Row, RowProps,
     RowPropsChange, Run, RunContent, RunProps, RunPropsChange, Section, SectionBreak,
     SectionChange, Shape, ShapeArt, ShapeLine, SourcePackage, Style, StyleKind, StyleSheet,
     TabAlign, TabLeader, TabStop, Table, TableFloat, TableGeometry, TableProps, TablePropsChange,

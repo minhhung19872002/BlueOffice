@@ -38,6 +38,9 @@ pub(crate) enum Ask2 {
     Five(crate::editor_five::FiveAsk),
 }
 
+/// Document (its key) and edit count something was read at.
+type ReadAt = (Option<usize>, u32);
+
 /// A redaction mark being dragged: page, start and current point (page points).
 pub(crate) type Marking = (usize, (f32, f32), (f32, f32));
 
@@ -51,8 +54,14 @@ pub(crate) struct Extras {
     pub marks: Vec<(usize, [f32; 4])>,
     /// Mark being dragged: page, start point, current point.
     pub marking: Option<Marking>,
-    /// Fields of the active document, valid for an edit count.
-    fields: Option<(u32, Vec<FormField>)>,
+    /// Fields of a document (its key), valid for an edit count.
+    fields: Option<(ReadAt, Vec<FormField>)>,
+}
+
+impl Extras {
+    pub(crate) fn forget_fields33(&mut self) {
+        self.fields = None;
+    }
 }
 
 pub(crate) const OFFICE_FILTERS: [(&str, &str); 1] = [(
@@ -227,7 +236,7 @@ impl EditorWindow {
         let Some(v) = self.view() else {
             return Vec::new();
         };
-        let n = v.doc().edit_count();
+        let n = (self.r.key_base(), v.doc().edit_count());
         if let Some((e, f)) = &self.x.fields {
             if *e == n {
                 return f.clone();
@@ -423,6 +432,7 @@ impl EditorWindow {
     }
 
     fn apply_redactions(&mut self) {
+        self.follow33();
         if self.x.marks.is_empty() {
             self.set_status(&self.t("pdfEditor.noRedactions"));
             return;

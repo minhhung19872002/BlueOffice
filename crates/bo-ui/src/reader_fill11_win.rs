@@ -520,9 +520,6 @@ impl ReaderWindow {
 
     /// The check box or combo box with the keyboard is drawn on white (measured, rounds 31, 33).
     pub(crate) fn sync_plain31(&mut self) {
-        if !self.eleven_on() {
-            return;
-        }
         let plain = self
             .eleven
             .focus

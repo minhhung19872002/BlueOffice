@@ -282,6 +282,9 @@ impl EditorWindow {
                 }
             }
             FiveAsk::Portfolio(names) => {
+                // The names come from the document.
+                let names =
+                    crate::editor_replace33::safe_file_names(names.iter().map(String::as_str));
                 let picked = ticked(0, names.len());
                 let mut saves = Vec::new();
                 for i in picked {
@@ -330,7 +333,7 @@ impl EditorWindow {
                     let bytes = self
                         .r
                         .tab_view_mut(t)
-                        .and_then(|view| view.doc_mut().save_full(SaveOptions::default()).ok());
+                        .and_then(|view| view.doc().snapshot_full(SaveOptions::default()).ok());
                     match bytes.and_then(|b| encrypt(b, &open, &owner, aes)) {
                         Some(b) => out.push((format!("{}-protected.pdf", stem(&name)), b)),
                         None => failed.push(name),

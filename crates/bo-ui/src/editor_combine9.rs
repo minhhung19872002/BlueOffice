@@ -178,7 +178,7 @@ impl EditorWindow {
             } else {
                 format!("{name}.pdf")
             };
-            if let Some(bytes) = self.r.view_mut().and_then(|v| v.doc_mut().save().ok()) {
+            if let Some(bytes) = self.r.view().and_then(|v| v.doc().snapshot().ok()) {
                 self.combine9.extend(item(&name, bytes).map(from_tab));
             }
         }
@@ -266,7 +266,7 @@ impl EditorWindow {
                         continue;
                     }
                     if let Some(bytes) =
-                        self.r.tab_view_mut(i).and_then(|v| v.doc_mut().save().ok())
+                        self.r.tab_view_mut(i).and_then(|v| v.doc().snapshot().ok())
                     {
                         self.combine9.extend(item(&name, bytes).map(from_tab));
                     }

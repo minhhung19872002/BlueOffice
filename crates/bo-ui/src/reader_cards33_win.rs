@@ -3,8 +3,7 @@
 //! replies; the chosen card grey with its menu, a box that marks it, the reply box and, once
 //! something is typed, an OK button under it. BlueReader has cards of its own.
 use super::{
-    circle, kind_icon, kind_label, rounded, shown_date, state_color, wrap, Hit, Ink, DIM, INK,
-    WHITE,
+    card_date, circle, kind_icon, kind_label, rounded, state_color, wrap, Hit, Ink, DIM, INK, WHITE,
 };
 use crate::reader_icons;
 use crate::reader_window::ReaderWindow;
@@ -55,7 +54,7 @@ impl ReaderWindow {
                 a.author.clone()
             }
         };
-        heads.push((cur, who(self, a), shown_date(&a.modified)));
+        heads.push((cur, who(self, a), card_date(&a.modified)));
         text(self, &a.contents, &mut cur, &mut lines);
         let head = cur + self.q(if chosen { 37.5 } else { 12.0 });
         let mut rules = Vec::new();
@@ -66,7 +65,7 @@ impl ReaderWindow {
                 rules.push(cur);
             }
             cur += self.q(if chosen && k == 0 { 34.0 } else { 20.0 });
-            heads.push((cur, who(self, r), shown_date(&r.modified)));
+            heads.push((cur, who(self, r), card_date(&r.modified)));
             text(self, &r.contents, &mut cur, &mut lines);
         }
         let typed = self.panels8.reply.clone().unwrap_or_default();

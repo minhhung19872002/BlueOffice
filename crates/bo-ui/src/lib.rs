@@ -101,6 +101,7 @@ mod editor_five;
 #[cfg(test)]
 mod editor_five_tests;
 mod editor_folio29;
+mod editor_follow33;
 mod editor_form8;
 mod editor_format;
 mod editor_format16;
@@ -148,6 +149,7 @@ mod editor_prot10;
 mod editor_r14;
 mod editor_rail30;
 mod editor_rearrange17;
+mod editor_replace33;
 mod editor_report20;
 mod editor_rot8;
 #[cfg(test)]
@@ -231,6 +233,7 @@ mod titlebar;
 pub use backstage::{Backstage, FileAction};
 pub use dialog::{Dialog, DialogButton, DialogKind};
 pub use doc_view::{DocView, PageSlot, CANVAS_BG};
+pub use editor_replace33::{safe_file_name, safe_file_names};
 pub use editor_window::{EditTool, EditorWindow};
 pub use icons::{parse_path, IconColors, Icons};
 pub use input::{Input, Key, Mods};

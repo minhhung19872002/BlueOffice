@@ -474,11 +474,7 @@ impl ReaderWindow {
         if doc.sealed() {
             return Err(self.t("pdfRound32.lockedState"));
         }
-        let unsaved = doc.modified();
-        let bytes = doc.save()?;
-        if unsaved {
-            doc.save_failed();
-        }
+        let bytes = doc.snapshot()?;
         if bo_sign::pdf::can_sign(&bytes) {
             return Ok(bytes);
         }

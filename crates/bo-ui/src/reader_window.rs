@@ -168,7 +168,7 @@ mod articles25;
 mod fill31;
 // The comment list from day to day: replies, keys, scrolling (round 31).
 #[path = "reader_comments31_win.rs"]
-mod comments31;
+pub(crate) mod comments31;
 // Thumbnails and bookmarks of long documents (round 31).
 #[path = "reader_long31_win.rs"]
 mod long31;
@@ -186,6 +186,9 @@ mod access32;
 // Tab, Space and the arrows in the dialogs drawn here (round 32).
 #[path = "reader_lock33_win.rs"]
 mod lock33;
+// Another document comes to the front (round 33).
+#[path = "reader_front33_win.rs"]
+pub(crate) mod front33;
 #[path = "reader_ownkeys32_win.rs"]
 mod ownkeys32;
 pub use r12::{AccessItem, AccessRole};
@@ -312,6 +315,8 @@ pub enum ReaderRequest {
     },
     /// Ask for a place and write several files (suggested names) next to each other.
     SaveMany(Vec<(String, Vec<u8>)>),
+    /// Write these files; the user agreed to replace the ones that are there.
+    WriteMany(Vec<(std::path::PathBuf, Vec<u8>)>),
     /// Render pages to PNG images for `purpose` (`images`, `slides`); the host passes them
     /// back (BlueEditor `pages_rendered`).
     RenderPages {
@@ -659,6 +664,7 @@ pub(crate) const READER_MENU: MenuLook = MenuLook {
 pub struct ReaderWindow {
     tabs: Vec<DocTab>,
     active: usize,
+    front33: front33::Front33,
     next_key: usize,
     show_start: bool,
     /// A tool of the window built on this one takes the page: no page menus (round 26).
@@ -814,6 +820,7 @@ impl ReaderWindow {
         Self {
             tabs: Vec::new(),
             active: 0,
+            front33: front33::Front33::default(),
             next_key: 0,
             show_start: true,
             busy26: false,
@@ -1126,7 +1133,7 @@ impl ReaderWindow {
             key_base: self.next_key,
         });
         self.next_key += 1 << 26;
-        self.active = self.tabs.len() - 1;
+        self.front33(self.tabs.len() - 1);
         self.show_start = false;
         self.apply_view_prefs();
         self.open_action13();
@@ -1857,6 +1864,7 @@ impl ReaderWindow {
 
     /// Handle an input event; true when the window needs a new frame.
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        self.dialog_front33(&input);
         // Ctrl+Tab is a click on the next tab: whatever a click ends, it ends.
         if let Some(k) = self.tab_key32(&input).filter(|_| self.profile.is_none()) {
             match self.tab_clicks32(k) {
@@ -2237,7 +2245,7 @@ impl ReaderWindow {
                 return true;
             }
             if inside(r, x, y) {
-                self.active = i;
+                self.front33(i);
                 self.show_start = false;
                 if self.grouped25() {
                     self.relayout(m);
@@ -2616,7 +2624,14 @@ impl ReaderWindow {
         if i < self.tabs.len() {
             self.leave_place24(i);
             let heir = self.heir25(i);
+            if i == self.active {
+                self.leave33();
+            }
             let t = self.tabs.remove(i);
+            // A tab before the one in front leaves: that one stays in front.
+            if i < self.active {
+                self.active -= 1;
+            }
             // Round 14: the closed tab's page images leave the store with it.
             let base = t.key_base;
             self.twelve
@@ -3023,7 +3038,13 @@ impl ReaderWindow {
                 .requests
                 .push(ReaderRequest::Window(Request::ToggleMaximize)),
             "win.close" => self.requests.push(ReaderRequest::Window(Request::Close)),
-            "tool.hand" => self.tool = Tool::Hand,
+            "tool.hand" => {
+                self.tool = Tool::Hand;
+                // The window built on this one puts its own tool down (round 33).
+                if self.profile.is_some() {
+                    self.requests.push(ReaderRequest::Command(cmd.to_owned()));
+                }
+            }
             "tool.select" => self.tool = Tool::Select,
             "tool.highlight" | "tool.underline" | "tool.strikeout" | "tool.squiggly" => {
                 let kind = match cmd {
@@ -4058,7 +4079,7 @@ impl ReaderWindow {
             Panel::Fields => self.t("pdfRound19.fields"),
             Panel::Articles => self.t("pdfTabs25.articles"),
         };
-        if self.panel8(panel) {
+        if Self::panel8(panel) {
             // Measured at 125 %: title 3 px higher and larger than the shared one.
             let ts = self.style(17.5, false);
             p.text(&title, r[0] + self.px(8.8), r[1] + self.px(7.6), ts, TEXT);
@@ -4635,10 +4656,7 @@ impl ReaderWindow {
     /// Show document tab `i`.
     pub(crate) fn select_tab(&mut self, i: usize) {
         if i < self.tabs.len() {
-            if i != self.active {
-                self.end_typed20();
-            }
-            self.active = i;
+            self.front33(i);
             self.show_start = false;
             self.layout_doc();
         }

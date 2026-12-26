@@ -160,6 +160,9 @@ mod tests {
             labels: false,
             ..SignLook::default()
         };
-        assert_eq!(plain.text(&facts, str::to_uppercase), ["An", "2026-12-26"]);
+        assert_eq!(
+            plain.text(&facts, str::to_uppercase),
+            ["An", "2026-12-26", "Huế"]
+        );
     }
 }

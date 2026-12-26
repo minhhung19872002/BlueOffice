@@ -269,6 +269,13 @@ impl ReaderWindow {
         !self.ids25.dlg.is_empty()
     }
 
+    /// Another document comes to the front (round 33): the signature box is drawn anew.
+    pub(crate) fn leave_sign33(&mut self) {
+        self.ids25.drag = None;
+        self.eleven.mark = None;
+        self.eleven.word = None;
+    }
+
     /// A signature box is about to be drawn.
     pub(crate) fn placing25(&self) -> bool {
         self.ids25.placing.is_some()

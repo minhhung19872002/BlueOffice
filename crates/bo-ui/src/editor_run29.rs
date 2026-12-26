@@ -53,7 +53,7 @@ pub(crate) struct Run29 {
     opening: Option<Instant>,
     done: bool,
     failed: Vec<usize>,
-    /// Document tab the steps are for.
+    /// Document (its key) the steps are for.
     tab: usize,
     scroll: f32,
     tall: f32,
@@ -203,7 +203,7 @@ impl EditorWindow {
 
     /// Go on with file `k`, or end.
     fn run29_from(&mut self, k: usize) {
-        let tab = self.r.active_tab();
+        let tab = self.r.key_base().unwrap_or_default();
         let Some(run) = self.act28.run.as_mut() else {
             return;
         };
@@ -280,7 +280,7 @@ impl EditorWindow {
             return false;
         }
         let here = self.r.path().map(Path::to_path_buf);
-        let tab = self.r.active_tab();
+        let tab = self.r.key_base().unwrap_or_default();
         let Some(run) = self.act28.run.as_mut() else {
             return false;
         };
@@ -311,9 +311,15 @@ impl EditorWindow {
             }
         }
         // A step before this one opened other documents: back to the one being worked on.
-        if run.tab != tab && run.tab < self.r.tab_count() {
-            let to = run.tab;
+        if run.tab != tab {
+            let Some(to) = self.r.key_of25(run.tab) else {
+                // It was closed: its steps are not for another document.
+                run.failed.push(file);
+                self.run29_from(file + 1);
+                return true;
+            };
             self.r.select_tab(to);
+            self.follow33();
         }
         let Some(run) = self.act28.run.as_mut() else {
             return false;

@@ -22617,6 +22617,9 @@
     "properties": "Document properties that held these words were removed."
   },
   "pdfRound33": {
+    "replaceTitle": "Replace Files",
+    "replaceOne": "A file named “{{name}}” is there already. Replace it?",
+    "replaceMany": "{{count}} of the files are there already. Replace them?",
     "columns": "Columns",
     "rows": "Rows",
     "objAlign": "Align",

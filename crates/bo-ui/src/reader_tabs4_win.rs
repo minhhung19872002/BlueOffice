@@ -7,7 +7,7 @@ use super::{inside, ReaderRequest, ReaderWindow};
 use crate::dialog::{Dialog, DialogButton, DialogKind};
 use crate::popup::{Choice, MenuItem};
 use crate::{Input, Painter, TextMeasure};
-use bo_pdfread::{AnnotKind, CommentThread, FieldKind, FormField, NewAnnot};
+use bo_pdfread::{AnnotKind, FieldKind, FormField, NewAnnot};
 use bo_render::Rgba;
 
 /// A pointer tool of the additions.
@@ -243,6 +243,13 @@ impl ReaderWindow {
             self.tabs4.drag = None;
             self.on.remove("comment.areaHighlight");
         }
+    }
+
+    /// Another document comes to the front (round 33).
+    pub(crate) fn leave_box33(&mut self) {
+        self.tabs4.drag = None;
+        self.tabs4.choice_field = None;
+        self.tabs5.sig_selected = None;
     }
 
     fn toggle_tool4(&mut self, tool: Tool4) {

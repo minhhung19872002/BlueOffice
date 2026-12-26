@@ -16,7 +16,7 @@ use crate::{Input, Key, Painter, TextMeasure, TextStyle};
 use bo_pdfread::{Annot, AnnotKind, CommentThread};
 use bo_render::{PathSeg, Rgba};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 
 #[path = "reader_cards33_win.rs"]
 mod cards33;
@@ -341,13 +341,34 @@ fn civil(days: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// The date shown on a card: the time for today's comments, else the date (as the reference).
+/// The date shown on a card: the time for comments made since the program started, else the
+/// date (as the reference: a comment read from a file has its date, today's as well).
 fn shown_date(raw: &str) -> String {
+    shown_since(raw, STARTED.load(Ordering::Relaxed))
+}
+
+/// Local time of day the program started: YYYYMMDDHHmm.
+static STARTED: AtomicI64 = AtomicI64::new(0);
+
+fn shown_since(raw: &str, start: i64) -> String {
     let (d, t) = split_date(raw);
-    if !d.is_empty() && d == today() {
+    let local = local_date(raw, UTC_OFFSET.load(Ordering::Relaxed));
+    let made = local.strip_prefix("D:").unwrap_or(&local);
+    let made = made.get(..12).and_then(|s| s.parse::<i64>().ok());
+    if !d.is_empty() && d == today() && made.is_some_and(|m| m >= start) {
         t
     } else {
         d
+    }
+}
+
+/// [`shown_date`] in the editor: month/day/year.
+fn card_date(raw: &str) -> String {
+    let d = shown_date(raw);
+    let mut p = d.split('-').map(|n| n.trim_start_matches('0'));
+    match (p.next(), p.next(), p.next()) {
+        (Some(y), Some(m), Some(day)) => format!("{m}/{day}/{y}"),
+        _ => d,
     }
 }
 
@@ -418,6 +439,8 @@ impl ReaderWindow {
     /// Set the local time offset from UTC in minutes (dates of the comment list).
     pub fn set_local_offset(minutes: i32) {
         UTC_OFFSET.store(minutes, Ordering::Relaxed);
+        let now: String = local_now().chars().filter(char::is_ascii_digit).collect();
+        STARTED.store(now.parse().unwrap_or(0), Ordering::Relaxed);
     }
 
     /// Logical pixels of a length measured at 125 %.
@@ -426,7 +449,7 @@ impl ReaderWindow {
     }
 
     /// Whether the round 8 panels draw `panel`.
-    pub(crate) fn panel8(&self, panel: Panel) -> bool {
+    pub(crate) fn panel8(panel: Panel) -> bool {
         matches!(
             panel,
             Panel::Comments
@@ -1321,7 +1344,7 @@ impl ReaderWindow {
         let Some(panel) = self.panel_open() else {
             return;
         };
-        if !self.panel8(panel) {
+        if !Self::panel8(panel) {
             return;
         }
         let mut words: Vec<(String, TextStyle)> = Vec::new();
@@ -1441,7 +1464,7 @@ impl ReaderWindow {
         if self.covered24() {
             return None;
         }
-        let panel = self.panel_open().filter(|p| self.panel8(*p));
+        let panel = self.panel_open().filter(|p| Self::panel8(*p));
         let Some(panel) = panel else {
             self.panels8.search_focus = false;
             return None;
@@ -2529,5 +2552,14 @@ mod tests {
         let w = wrap("one two three four five six", 1.0, 9.0, 2);
         assert_eq!(w, vec!["one two".to_owned(), "three...".to_owned()]);
         assert_eq!(today().len(), 10);
+        // Today's comment: its time when made since the start, else its date.
+        let day = today().replace('-', "");
+        let raw = format!("D:{day}093005Z");
+        let at = |hm: &str| format!("{day}{hm}").parse::<i64>().expect("time");
+        assert_eq!(shown_since(&raw, at("0930")), "9:30:05 AM");
+        assert_eq!(shown_since(&raw, at("0931")), today());
+        assert_eq!(card_date("D:20261120093000Z"), "11/20/2026");
+        assert_eq!(card_date("D:20260103093000Z"), "1/3/2026");
+        assert_eq!(card_date(""), "");
     }
 }

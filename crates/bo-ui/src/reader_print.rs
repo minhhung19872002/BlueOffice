@@ -2481,10 +2481,10 @@ mod tests {
             let (x, y) = centre(d, part);
             d.press(x, y)
         };
-        // Fit to the printable area: 576 / 612 of the page.
+        // Fit to the printable area less a millimetre.
         let req = d.preview_requests();
         assert_eq!(req.len(), 1);
-        assert!((d.shown()[0].zoom - 576.0 / 1224.0).abs() < 1e-3);
+        assert!((d.shown()[0].zoom - (576.0 - 72.0 / 25.4) / 1224.0).abs() < 1e-3);
         // Tile Large Pages at 100 %: the 17 × 22 inch page on 3 × 3 sheets, the letter page
         // (larger than the printable area) on 2 × 2.
         click(&mut d, Part::Handling(Handling::Tile));
@@ -2551,8 +2551,8 @@ mod tests {
         let (pr, k) = d.paper_rect();
         let ml: f32 = 20.0 / 25.4 * 72.0;
         let mt: f32 = 10.0 / 25.4 * 72.0;
-        let inner_w = 595.28 - 36.0 - ml;
-        let inner_h = 841.89 - 36.0 - mt;
+        let inner_w = 595.28 - 36.0 - ml - 72.0 / 25.4;
+        let inner_h = 841.89 - 36.0 - mt - 72.0 / 25.4;
         let fit = (inner_w / 612.0).min(inner_h / 792.0);
         assert!((after.zoom - fit).abs() < 1e-3, "{} vs {fit}", after.zoom);
         assert!(after.dest[0] >= pr[0] + (18.0 + ml) * k - 0.5);

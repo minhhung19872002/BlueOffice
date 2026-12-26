@@ -311,3 +311,20 @@ fn buttons_reset_the_form_and_hidden_fields_are_not_pressed() {
     click(&mut w, 3);
     assert!(w.dialog.is_some(), "told that scripts are not run");
 }
+
+#[test]
+fn a_value_is_shown_though_the_calculation_after_it_fails() {
+    let mut w = window(&["/FT /Tx /T (a)"], "");
+    let f = field(&w, "a");
+    let stamp = |w: &ReaderWindow| w.view().expect("view").stamp33(0);
+    let before = stamp(&w);
+    let kept = w.fill_then33(
+        &f,
+        |d| d.fill_text(&f, "7"),
+        |_| Err("no calculation".to_owned()),
+    );
+    assert!(kept, "the value was taken");
+    assert_eq!(value(&w, "a"), "7");
+    assert!(w.view().expect("view").modified());
+    assert_ne!(stamp(&w), before, "drawn again");
+}

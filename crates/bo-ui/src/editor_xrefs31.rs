@@ -49,7 +49,7 @@ impl EditorWindow {
             self.r.report_panel = None;
             return true;
         }
-        let of = (self.doc_stem(), self.page_total());
+        let of = (self.doc_key33(), self.page_total());
         // Closed, it is read again when it opens.
         if self.xrefs31.of.as_ref() == Some(&of) || self.r.panel() != Some(Panel::Report) {
             return true;

@@ -507,7 +507,7 @@ pub struct EditorWindow {
     pub(crate) tw: Option<crate::editor_typewriter::TwDraft>,
     /// The Accounting Calculator, while open.
     pub(crate) calc14: Option<crate::editor_calc14::Calc>,
-    /// Tab to close once the host saved it (Yes in the close question).
+    /// Tab (its key) to close once the host saved it (Yes in the close question).
     pub(crate) close_after_save: Option<usize>,
     /// Whether the document has page bookmarks (`editor_rearrange17`).
     pub(crate) marks17: crate::editor_rearrange17::Marks17,
@@ -607,6 +607,10 @@ pub struct EditorWindow {
     pub(crate) page_clip: Option<crate::editor_marks27::PageClip>,
     /// Batch Encrypt files and passwords (`editor_five`).
     pub(crate) five: crate::editor_five::FiveState,
+    /// The document this state is about (`editor_follow33`).
+    pub(crate) follow33: crate::editor_follow33::Follow33,
+    /// Files to replace after a Yes (`editor_replace33`).
+    pub(crate) replace33: Vec<(std::path::PathBuf, Vec<u8>)>,
 }
 
 /// Preferences (File › Preferences): comment author, zoom and page display of opened
@@ -716,18 +720,17 @@ impl EditorWindow {
             page_clip: None,
             five: crate::editor_five::FiveState::default(),
             folio29: crate::editor_folio29::Folio29::default(),
+            follow33: crate::editor_follow33::Follow33::default(),
+            replace33: Vec::new(),
         }
     }
 
     /// Open `doc` named `name` in a new tab.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
-        self.edit.reset(self.r.view_mut());
-        let plain_fields = self.x.plain_fields;
-        self.x = crate::editor_actions::Extras::default();
-        self.x.plain_fields = plain_fields;
         // The portfolio of the tab left waits with the others.
         self.keep_folio29();
         self.r.open(doc, name, path);
+        self.follow33();
         self.portfolio_opened();
         self.apply_view_prefs();
         self.r.apply_access20();
@@ -868,8 +871,10 @@ impl EditorWindow {
             self.design.tool = None;
             self.tools.tool = None;
         }
+        self.follow33();
         let fill_before = self.r.fill_busy33();
         self.r.run_command(cmd, m);
+        self.follow33();
         self.reflow_check();
         self.drain(m);
         if self.tool_on33() && fill_before {
@@ -991,6 +996,7 @@ impl EditorWindow {
     }
 
     pub(crate) fn handle_input(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        self.dialog_front33(&input);
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
@@ -1297,6 +1303,7 @@ impl EditorWindow {
 
     /// Commands from the reader window that it does not know.
     pub(crate) fn drain(&mut self, m: &dyn TextMeasure) -> bool {
+        self.follow33();
         let mut redraw = false;
         for req in self.r.take_requests() {
             match req {
@@ -1565,7 +1572,7 @@ impl EditorWindow {
                     object_streams: true,
                     ..SaveOptions::default()
                 };
-                match v.doc_mut().save_full(opts) {
+                match v.doc().snapshot_full(opts) {
                     Ok(bytes) => self.requests.push(ReaderRequest::SaveBytes { name, bytes }),
                     Err(e) => self.r.set_status(&e),
                 }
@@ -2010,6 +2017,7 @@ impl EditorWindow {
 
     /// Keep the reader window's pressed / enabled states and the page grid in step.
     pub(crate) fn sync(&mut self) {
+        self.follow33();
         let organize = self.organize_on();
         if organize != self.r.doc_hidden {
             self.r.doc_hidden = organize;
@@ -2260,9 +2268,11 @@ impl EditorWindow {
 
     /// Bring page images up to date; true when more work remains.
     pub fn prepare(&mut self, store: &mut dyn PdfStore) -> bool {
+        self.follow33();
         let closed = self.close_pending();
         // Round 15: Highlight Fields is drawn with the page, under the fields.
         let tint = (!self.x.plain_fields).then(|| self.r.tint20());
+        self.r.sync_plain31();
         if let Some(v) = self.r.view_mut() {
             v.set_field_tint(tint);
             if self.tool.is_some() {
@@ -2293,6 +2303,7 @@ impl EditorWindow {
 
     /// Paint the window.
     pub fn paint(&mut self, p: &mut dyn Painter) {
+        self.follow33();
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         self.r.paint(p);
         self.paint_portfolio(p);

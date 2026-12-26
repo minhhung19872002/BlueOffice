@@ -684,13 +684,14 @@ mod tests {
             cut_marks: true,
             labels: true,
         });
-        // Auto-Center: 270 points of the 1764 across are free on either side.
+        // Auto-Center: of the 1764 × 2304 points of the sheets, 270 are free on either side
+        // and 360 above and below.
         let c = plan(&[0], &size, None, LETTER, &o);
         assert_eq!(c.len(), 9);
         let (a, b) = (c[0].items[0], c[8].items[0]);
-        assert!(near(a.dest, [270.0, 342.0, 342.0, 450.0]), "{a:?}");
-        assert!(near(a.clip.expect("clip"), [0.0, 0.0, 342.0, 450.0]));
-        assert!(near(b.dest, [0.0, 0.0, 342.0, 450.0]), "{b:?}");
+        assert!(near(a.dest, [270.0, 360.0, 342.0, 432.0]), "{a:?}");
+        assert!(near(a.clip.expect("clip"), [0.0, 0.0, 342.0, 432.0]));
+        assert!(near(b.dest, [0.0, 0.0, 342.0, 432.0]), "{b:?}");
         let o = PlanOptions {
             auto_center: false,
             ..o

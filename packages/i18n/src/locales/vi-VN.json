@@ -22617,6 +22617,9 @@
     "properties": "Đã xoá các thuộc tính tài liệu có chứa những từ này."
   },
   "pdfRound33": {
+    "replaceTitle": "Thay thế tệp",
+    "replaceOne": "Đã có tệp tên “{{name}}”. Thay thế tệp đó?",
+    "replaceMany": "{{count}} tệp đã có sẵn trong thư mục. Thay thế các tệp đó?",
     "columns": "Số cột",
     "rows": "Số hàng",
     "objAlign": "Căn chỉnh",

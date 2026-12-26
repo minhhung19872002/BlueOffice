@@ -58,7 +58,9 @@ fn fill_and_sign_is_a_tab_of_its_own() {
     key(&mut w, Key::Escape);
     assert!(!w.r.fill_busy33());
     // The first tile of the gallery makes a signature; Escape leaves the dialog.
-    choose(&mut w, "fill.gallery");
+    w.paint(&mut Rec::default());
+    let r = w.r.control_rect("fill.gallery").expect("gallery");
+    press(&mut w, r[0] + 40.0, r[1] + r[3] / 2.0);
     let mut p = Rec::default();
     w.paint(&mut p);
     assert!(p.texts.iter().any(|t| t == "Create Signature"));
@@ -136,4 +138,34 @@ fn the_object_menu_groups_its_commands_in_cascades() {
     let now = shape(&mut w);
     let turned = |a: [f32; 4], b: [f32; 4]| ((a[2] - a[0]) - (b[3] - b[1])).abs() < 1.0;
     assert!(turned(was, now) && turned(now, was), "{was:?} {now:?}");
+}
+
+#[test]
+fn the_hand_puts_an_editing_tool_down() {
+    let mut w = window(1);
+    for cmd in ["ed.editText", "ed.editObject", "cm.rect"] {
+        w.run(cmd, &Fixed);
+        choose_home(&mut w);
+        assert!(w.tool.is_some() || w.comment.tool.is_some(), "{cmd}");
+        choose(&mut w, "tool.hand");
+        assert!(w.tool.is_none() && w.comment.tool.is_none(), "{cmd}");
+    }
+}
+
+#[test]
+fn a_drop_down_list_is_white_while_it_has_the_keyboard() {
+    let mut w = crate::editor_fields12::tests::form_window(1);
+    let v = w.view().expect("view");
+    assert_eq!(v.plain33(), None);
+    let city = v.doc().form_fields().into_iter().find(|f| f.name == "city");
+    let r = v
+        .doc_rect_to_window(0, city.expect("field").rect)
+        .expect("shown");
+    press(&mut w, r[0] + r[2] - 4.0, r[1] + r[3] / 2.0);
+    let plain = w.view().expect("view").plain33();
+    assert_eq!(plain, Some((0, (5, 0))));
+    key(&mut w, Key::Escape);
+    let d = w.r.doc_area();
+    press(&mut w, d[0] + d[2] / 2.0, d[1] + d[3] - 40.0);
+    assert_eq!(w.view().expect("view").plain33(), None);
 }

@@ -307,7 +307,8 @@ fn the_print_dialog_is_read_and_worked() {
     show(&mut w);
     assert!(items(&w).iter().all(|i| i.key != "own:print:Copies"));
     assert!(named(&w, "Paper maker").selected);
-    assert!(PdfWindow::invoke(&mut w, &named(&w, "Second").key, &Fixed));
+    let k = named(&w, "Second").key;
+    assert!(PdfWindow::invoke(&mut w, &k, &Fixed));
     show(&mut w);
     assert_eq!(w.print_printer().as_deref(), Some("Second"));
     // The window behind it cannot be reached.

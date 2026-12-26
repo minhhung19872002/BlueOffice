@@ -1,1 +1,2 @@
-linux: test -p bo-engine --test stack_depth -- --nocapture
+linux: test -p bo-engine --lib size_tests -- --nocapture
+linux: test -p bo-engine --test hostile_files -- --nocapture --test-threads 1

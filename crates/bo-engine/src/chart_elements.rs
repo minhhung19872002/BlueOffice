@@ -1297,9 +1297,11 @@ pub fn info(c: &Chart) -> Value {
 }
 
 /// Per-series element options (trend lines, error bars, labels, marker, line) carried from the
-/// series `old` to those of `c` by position — for edits that rebuild the series from a data grid.
-pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries]) {
-    for (s, o) in c.plots.iter_mut().flat_map(|p| &mut p.series).zip(old) {
+/// series `old` to those of `c` (`order` = where each was) — for edits that rebuild the series from a data grid.
+pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries], order: &[usize]) {
+    let new = c.plots.iter_mut().flat_map(|p| &mut p.series);
+    for (s, o) in new.zip(order) {
+        let Some(o) = old.get(*o) else { continue };
         s.trendlines.clone_from(&o.trendlines);
         s.err_bars.clone_from(&o.err_bars);
         s.labels.clone_from(&o.labels);

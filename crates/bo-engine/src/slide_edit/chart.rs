@@ -703,7 +703,11 @@ pub(crate) fn new_chart(
 ) -> R<(Chart, ChartData)> {
     let mut d = clean(data.unwrap_or_else(default_data))?;
     let plots = match combo {
-        Some(list) => chart_kinds::in_order(list, &mut d).ok_or(EditError::Refused("badChart"))?,
+        Some(list) => {
+            chart_kinds::in_order(list, &mut d)
+                .ok_or(EditError::Refused("badChart"))?
+                .0
+        }
         None => plots_of(kind, None, &d)?,
     };
     let legend = match legend {
@@ -984,12 +988,13 @@ pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>)
 }
 
 /// Chart `c` changed by `spec` (type, title, legend, data, design) with its data grid; shared
-/// with BlueDoc. A formatting-only change keeps the plots and their colours.
+/// with BlueDoc. A formatting-only change keeps the plots and their colours. With them, where each
+/// series was before.
 pub(crate) fn edit_chart(
     mut c: Chart,
     spec: &ChartSpec,
     accents: &[u32; 6],
-) -> R<(Chart, ChartData)> {
+) -> R<(Chart, ChartData, Vec<usize>)> {
     let mut d = clean(spec.data.clone().unwrap_or_else(|| data_of(&c)))?;
     // Formatting only (CORE-CHART-007): the chart keeps its plots and their own colours.
     if spec.kind.is_none()
@@ -1012,7 +1017,8 @@ pub(crate) fn edit_chart(
             s.val_ref = r.val_ref;
             s.size_ref = r.size_ref.or(s.size_ref.take());
         }
-        return Ok((c, d));
+        let order = (0..d.series.len()).collect();
+        return Ok((c, d, order));
     }
     let kind = spec
         .kind
@@ -1027,6 +1033,7 @@ pub(crate) fn edit_chart(
     // kind: the callers write one (`switch_family`, BlueDoc's new chart part).
     let grouping = c.plots.first().and_then(|p| p.grouping.clone());
     let fresh = series_of(&d);
+    let mut order: Vec<usize> = (0..fresh.len()).collect();
     let count: usize = c.plots.iter().map(|p| p.series.len()).sum();
     // The series asked for one by one, or those of a combination whose grid got more or fewer.
     let list = spec.combo.clone().or_else(|| {
@@ -1060,11 +1067,16 @@ pub(crate) fn edit_chart(
         let old = c.plots.clone();
         let old_series: Vec<ChartSeries> = old.iter().flat_map(|p| p.series.clone()).collect();
         c.plots = match list {
-            Some(l) => chart_kinds::in_order(&l, &mut d).ok_or(EditError::Refused("badChart"))?,
+            Some(l) => {
+                let (plots, moved) =
+                    chart_kinds::in_order(&l, &mut d).ok_or(EditError::Refused("badChart"))?;
+                order = moved;
+                plots
+            }
             None => plots_of(&kind, grouping, &d)?,
         };
         let own: Vec<_> = lines_of(&c);
-        crate::chart_elements::carry_series_options(&mut c, &old_series);
+        crate::chart_elements::carry_series_options(&mut c, &old_series, &order);
         if spec.kind.is_some() || spec.combo.is_some() {
             // A type brings its own markers and lines.
             for (s, (marker, smooth, no_line)) in
@@ -1073,8 +1085,10 @@ pub(crate) fn edit_chart(
                 (s.marker, s.smooth, s.no_line) = (marker, smooth, no_line);
             }
         }
-        for (p, o) in c.plots.iter_mut().zip(&old) {
-            if p.kind == o.kind && p.three_d == o.three_d {
+        for p in &mut c.plots {
+            let same = |o: &&ChartPlot| p.kind == o.kind && p.three_d == o.three_d;
+            let on_axis = old.iter().filter(same).find(|o| o.secondary == p.secondary);
+            if let Some(o) = on_axis.or_else(|| old.iter().find(same)) {
                 p.drop_lines = o.drop_lines;
                 p.hi_low_lines = o.hi_low_lines;
                 p.overlap = o.overlap;
@@ -1097,7 +1111,7 @@ pub(crate) fn edit_chart(
             .map_err(|_| EditError::Refused("badChart"))?;
     }
     c.dirty = true;
-    Ok((c, d))
+    Ok((c, d, order))
 }
 
 /// The markers and lines of the series of `c`.
@@ -1128,7 +1142,7 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
         bo_xlsx::chart_write::parse_chart_part(data, &part).ok_or(EditError::Refused("noChart"))?;
     let was_ex = is_ex(&c);
     let old = c.clone();
-    let (mut c, d) = edit_chart(c, spec, &theme_accents(tx.pres))?;
+    let (mut c, d, order) = edit_chart(c, spec, &theme_accents(tx.pres))?;
     let design = &spec.design;
     let reset = (design.elements.as_ref()).is_some_and(|e| e.reset.as_deref() == Some("chartArea"));
     if (reset || design.style.is_some())
@@ -1140,7 +1154,7 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
     if is_ex(&c) != was_ex {
         return switch_family(tx, sel.slide, &p.path, &part, &c, &d);
     }
-    if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c)? {
+    if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c, &order)? {
         return Ok(());
     }
     store(tx, &part, &c, &d)

@@ -293,19 +293,22 @@ pub(crate) fn combine(list: &[ComboSeries], series: Vec<ChartSeries>) -> Option<
 }
 
 /// `d` with its series in the order of the groups `list` asks for: the workbook lists them as the
-/// chart does.
-pub(crate) fn in_order(list: &[ComboSeries], d: &mut ChartData) -> Option<Vec<ChartPlot>> {
+/// chart does. With the groups, where each of the series was.
+pub(crate) fn in_order(
+    list: &[ComboSeries],
+    d: &mut ChartData,
+) -> Option<(Vec<ChartPlot>, Vec<usize>)> {
     let plots = combine(list, series_of(d))?;
-    let of = |s: &ChartSeries| {
-        series_of(d)
-            .iter()
-            .position(|o| o.val_ref == s.val_ref)
-            .and_then(|i| Some((d.series.get(i)?.clone(), list.get(i)?.clone())))
-    };
-    let (columns, list): (Vec<SeriesData>, Vec<ComboSeries>) =
-        plots.iter().flat_map(|p| &p.series).filter_map(of).unzip();
+    let was = series_of(d);
+    let order: Vec<usize> = (plots.iter().flat_map(|p| &p.series))
+        .filter_map(|s| was.iter().position(|o| o.val_ref == s.val_ref))
+        .collect();
+    let (columns, list): (Vec<SeriesData>, Vec<ComboSeries>) = order
+        .iter()
+        .filter_map(|&i| Some((d.series.get(i)?.clone(), list.get(i)?.clone())))
+        .unzip();
     d.series = columns;
-    combine(&list, series_of(d))
+    Some((combine(&list, series_of(d))?, order))
 }
 
 #[cfg(test)]
@@ -374,7 +377,8 @@ mod tests {
         };
         let list = [s("lineMarker", false), s("column", false), s("line", true)];
         let mut d = grid(3);
-        let plots = in_order(&list, &mut d).unwrap();
+        let (plots, order) = in_order(&list, &mut d).unwrap();
+        assert_eq!(order, [1, 0, 2]);
         let names: Vec<_> = d.series.iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["S2", "S1", "S3"]);
         let c = Chart {

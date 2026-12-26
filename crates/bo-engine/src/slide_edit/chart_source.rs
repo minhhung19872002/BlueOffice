@@ -146,16 +146,25 @@ fn write(tx: &mut Tx<'_>, part: &str, c: &Chart, rid: &str) -> R<()> {
 }
 
 /// Chart `new`, changed from `old` in its look, type or texts but not in its data, written with
-/// the cells `old` plots: the embedded workbook keeps what the chart does not show. `false` =
-/// the series are others, or there is no workbook.
-pub(super) fn keep_source(tx: &mut Tx<'_>, part: &str, old: &Chart, new: &Chart) -> R<bool> {
+/// the cells `old` plots: the embedded workbook keeps what the chart does not show. `order` =
+/// where each series of `new` was in `old`. `false` = the series are others, or there is no
+/// workbook.
+pub(super) fn keep_source(
+    tx: &mut Tx<'_>,
+    part: &str,
+    old: &Chart,
+    new: &Chart,
+    order: &[usize],
+) -> R<bool> {
     let Some((rid, _)) = book_of(tx.pres, part) else {
         return Ok(false);
     };
     let mut c = new.clone();
-    let before: Vec<_> = old.plots.iter().flat_map(|p| &p.series).collect();
+    let was: Vec<_> = old.plots.iter().flat_map(|p| &p.series).collect();
+    let before: Vec<_> = order.iter().filter_map(|&i| was.get(i)).collect();
     let after: Vec<_> = c.plots.iter_mut().flat_map(|p| &mut p.series).collect();
-    let same = before.len() == after.len()
+    let same = was.len() == after.len()
+        && before.len() == after.len()
         && before.iter().zip(&after).all(|(b, a)| {
             b.val_ref.is_some() && b.values == a.values && {
                 let name = |s: &Option<String>| s.clone().unwrap_or_default();

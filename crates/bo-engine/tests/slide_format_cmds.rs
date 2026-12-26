@@ -881,6 +881,47 @@ fn chart_parts(e: &mut Engine) -> (String, Vec<u8>) {
     )
 }
 
+/// A combination lists its series by groups: what belongs to a series moves with it, and the
+/// workbook in the file stays.
+#[test]
+fn a_combination_keeps_what_belongs_to_each_series() {
+    let mut e = open();
+    let series = |n: &str, v: f64| json!({ "name": n, "values": [v, v + 1.0, v + 2.0] });
+    let data = json!({
+        "categories": ["Q1", "Q2", "Q3"],
+        "series": [series("S1", 1.0), series("S2", 4.0), series("S3", 7.0)],
+    });
+    run(
+        &mut e,
+        &json!({"cmd":"insertChart","kind":"column","title":"T","data":data}),
+    );
+    run(
+        &mut e,
+        &json!({"cmd":"setChart","elements":{"series":[
+            { "index": 0, "trendlines": [{ "kind": "linear", "name": "Of S1" }] },
+        ]}}),
+    );
+    let (_, book) = chart_parts(&mut e);
+    let (line, column) = (json!({ "kind": "line" }), json!({ "kind": "column" }));
+    let r = run(
+        &mut e,
+        &json!({"cmd":"setChart","combo":[line, column, column]}),
+    );
+    assert_eq!(r["error"], Value::Null);
+    let (xml, now) = chart_parts(&mut e);
+    let part = |name: &str| {
+        let all: Vec<_> = xml.split("<c:ser>").collect();
+        let v = format!("<c:v>{name}</c:v>");
+        (*all.iter().find(|s| s.contains(&v)).unwrap()).to_owned()
+    };
+    assert!(xml.find("S2").unwrap() < xml.find("<c:v>S1<").unwrap());
+    assert!(part("S1").contains("Of S1"), "{xml}");
+    assert!(!part("S2").contains("c:trendline") && !part("S3").contains("c:trendline"));
+    // Each series still reads its own cells.
+    assert!(part("S1").contains("Sheet1!$B$2:$B$4") && part("S2").contains("Sheet1!$C$2:$C$4"));
+    assert_eq!(now, book);
+}
+
 /// Select Data: a smaller range, series one by one, rows and columns exchanged and the values
 /// read again; the workbook in the file stays and undo goes back.
 #[test]

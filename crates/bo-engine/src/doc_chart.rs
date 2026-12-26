@@ -536,7 +536,7 @@ impl crate::Engine {
                 }
                 let c = read(s.doc(), &img).ok_or("noChart")?;
                 let was_ex = sc::is_ex(&c);
-                let (c, d) = sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
+                let (c, d, _) = sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
                 // A file's chart part stays as read: the edit gets new parts beside it. A change
                 // between the classic (c:) and chartex (cx:) families needs a part of the other
                 // kind too (§21.2.2.29 chartSpace / [MS-ODRAWXML] 2.24 cx:chartSpace).

@@ -4347,6 +4347,19 @@ impl Engine {
             let r = self.slide_security(sc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // The language of generated chart texts: only the slides are drawn again.
+        if let Some(tag) = serde_json::from_str::<serde_json::Value>(json)
+            .ok()
+            .as_ref()
+            .and_then(crate::ui_language::asked)
+        {
+            let all = crate::ui_language::switch(tag);
+            let r = self.finish_slide_command(Outcome {
+                all,
+                ..Outcome::default()
+            })?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         let is_master = serde_json::from_str::<serde_json::Value>(json)
             .ok()
             .and_then(|v| v.get("cmd").and_then(|c| c.as_str()).map(str::to_owned))

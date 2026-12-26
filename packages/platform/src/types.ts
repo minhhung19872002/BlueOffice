@@ -1081,6 +1081,8 @@ export type EditCommand =
   | DocSmartArtCommand
   | DocChartCommand
   | { cmd: 'state' | 'selectAll' | 'deleteBackward' | 'deleteForward' | 'splitParagraph' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   | { cmd: 'insertStyleSeparator' | 'autoFormatDocument' }
   | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'insertColumnBreak' | 'copy' | 'cut' }
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
@@ -2730,6 +2732,8 @@ export type SlideCommand =
   /** Reuse slides of another deck (SLIDE-ALBUM-001) → `reuse`. */
   | import('./slideReuse').SlideReuseCommand
   | { cmd: 'state' | 'selectAll' | 'delete' | 'duplicate' | 'group' | 'ungroup' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand
   /** Check document (CORE-INSPECT-001) → `inspection`. */

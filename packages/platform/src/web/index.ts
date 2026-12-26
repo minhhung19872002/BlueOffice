@@ -373,7 +373,8 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     };
     return [{ aff: await get('en_US.aff'), dic: await get('en_US.dic') }];
   };
-  const engine = new WebEngineHost(fonts, undefined, dictionaries);
+  const uiLanguage = () => document.documentElement.lang || 'en-US';
+  const engine = new WebEngineHost(fonts, undefined, dictionaries, uiLanguage);
   const env = import.meta.env as Record<string, string | undefined>;
   const signing = new WebSigning(engine, {
     defaults: {
@@ -409,12 +410,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     // A page shown through the Presentation API talks over its presentation connection.
     channel: (name: string) => presentationReceiverBus() ?? new BroadcastBus(name),
     preferences: new LocalPreferences(),
-    sheet: createWebSheetHost(
-      fonts,
-      () => document.documentElement.lang || 'en-US',
-      undefined,
-      dictionaries,
-    ),
+    sheet: createWebSheetHost(fonts, uiLanguage, undefined, dictionaries),
     signing,
     video: new WebCodecsVideo(),
     // W3C Web Speech API (read aloud, CORE-LANG-003).

@@ -94,6 +94,7 @@ export const DOC_READ: ReadonlySet<string> = new Set([
 /** BlueSlide commands that only read or move the selection. */
 export const SLIDE_READ: ReadonlySet<string> = new Set([
   'state',
+  'setUiLanguage',
   'goTo',
   'select',
   'selectRect',

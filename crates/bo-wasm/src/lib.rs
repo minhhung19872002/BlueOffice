@@ -50,6 +50,12 @@ impl WasmEngine {
         self.inner.add_font(bytes)
     }
 
+    /// Language of the interface: generated chart texts are drawn in it.
+    #[wasm_bindgen(js_name = setUiLanguage)]
+    pub fn set_ui_language(&self, tag: &str) {
+        bo_engine::set_interface_language(tag);
+    }
+
     /// Number of loaded faces.
     #[wasm_bindgen(js_name = faceCount)]
     pub fn face_count(&self) -> usize {

@@ -1004,6 +1004,13 @@ function SlideEditorInner({
   }, []);
 
   const ctrl = useMemo(() => new SlideController(engine, apply, fail), [engine, apply, fail]);
+  // Chart texts the engine generates follow the language of the interface, now and when it changes.
+  useEffect(() => {
+    void engine
+      .init()
+      .then(() => ctrl.setUiLanguage(uiLang))
+      .catch(() => undefined);
+  }, [engine, ctrl, uiLang]);
   // Stop recording waits for queued commands (CORE-SCRIPT-002).
   useEffect(() => recorder.setSettle(() => ctrl.idle()), [recorder, ctrl]);
   // Dictation (CORE-LANG-002): into the text being edited, one setText per phrase.

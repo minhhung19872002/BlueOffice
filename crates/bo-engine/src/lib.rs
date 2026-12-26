@@ -110,6 +110,7 @@ pub mod theme_file;
 mod theme_parts15;
 pub mod translate;
 pub mod undo_labels;
+mod ui_language;
 pub mod variant;
 pub mod vba_view;
 pub mod views;

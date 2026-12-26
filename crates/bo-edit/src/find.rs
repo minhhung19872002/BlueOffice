@@ -12,7 +12,8 @@ mod pattern;
 
 use crate::{EditError, Result};
 use bo_model::index::{body_paragraphs, para_at, para_index, para_index_text, ParaPath};
-use bo_model::{Document, Paragraph, RunProps, StyleKind};
+use bo_model::theme_color::ColorSpec;
+use bo_model::{Document, Paragraph, RunContent, RunProps, StyleKind};
 use serde::{Deserialize, Serialize};
 
 pub use pattern::{expand_replacement, translate_special, translate_wildcards};
@@ -560,9 +561,9 @@ impl FindFormat {
         if let Some(sz) = self.size {
             rp.size = Some(bo_model::HalfPoints(sz));
         }
-        if let Some(c) = self.color.as_deref().and_then(bo_model::Color::from_hex) {
+        if let (Some(c), theme) = ColorSpec::split(self.color.as_deref()) {
             rp.color = Some(c);
-            rp.theme_color = None;
+            rp.theme_color = theme;
         }
         match self.highlight {
             // The reference highlights in the pen colour of the Home tab (yellow by default).
@@ -716,7 +717,7 @@ impl FindFormat {
                 _ => font.is_some_and(|x| x.eq_ignore_ascii_case(f)),
             })
             && self.color.as_ref().is_none_or(|c| {
-                rp.color.unwrap_or(bo_model::Color::BLACK).to_hex() == c.to_ascii_uppercase()
+                bo_model::Color::from_hex(c) == Some(rp.color.unwrap_or(bo_model::Color::BLACK))
             })
     }
 }

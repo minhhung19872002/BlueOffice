@@ -11,6 +11,7 @@
 //! the block / numbering ops it needs).
 
 use crate::{body_paragraphs, para, para_at, EditError, Op, Result, Selection, Session};
+use bo_model::theme_color::ColorSpec;
 use bo_model::{
     Alignment, Block, Border, Borders, Color, Document, HalfPoints, LineSpacing, NumRef, ParaProps,
     Paragraph, RunProps, Style, StyleKind, Twips, Underline,
@@ -141,7 +142,7 @@ fn border_spec(b: Option<&Borders>) -> Option<BorderSpec> {
     Some(BorderSpec {
         style: edge.style.clone(),
         size: edge.size,
-        color: edge.color.map(Color::to_hex),
+        color: ColorSpec::text(edge.color, edge.theme.as_ref()),
     })
 }
 
@@ -175,7 +176,7 @@ pub fn style_spec(doc: &Document, id: &str) -> Option<StyleSpec> {
         bold: rp.bold,
         italic: rp.italic,
         underline: rp.underline.map(|u| u != Underline::None),
-        color: rp.color.map(Color::to_hex),
+        color: ColorSpec::text(doc.run_color(&rp), rp.theme_color.as_ref()),
         align: pp.align,
         space_before: twips(pp.space_before),
         space_after: twips(pp.space_after),
@@ -184,7 +185,7 @@ pub fn style_spec(doc: &Document, id: &str) -> Option<StyleSpec> {
         indent_right: twips(pp.indent_right),
         indent_first_line: twips(pp.indent_first_line),
         border: border_spec(pp.borders.as_ref()),
-        shading: pp.shading.map(Color::to_hex),
+        shading: ColorSpec::text(pp.shading, pp.shading_theme.as_ref()),
         num_id: pp.num.map(|n| n.num_id),
         num_level: pp.num.map_or(0, |n| n.ilvl),
         format: None,
@@ -252,8 +253,7 @@ fn apply_spec(st: &mut Style, spec: &StyleSpec, cur: &StyleSpec) {
         });
     }
     if changed!(color) {
-        r.color = spec.color.as_deref().and_then(Color::from_hex);
-        r.theme_color = None;
+        (r.color, r.theme_color) = ColorSpec::split(spec.color.as_deref());
     }
     // Format ▾ dialogs: their set fields override the toggles above.
     let more = spec.format.as_deref().map(|f| crate::find::FindFormat {
@@ -310,17 +310,22 @@ fn apply_spec(st: &mut Style, spec: &StyleSpec, cur: &StyleSpec) {
                 style: "nil".into(),
                 size: 0,
                 color: None,
+                theme: None,
                 space: 0,
                 shadow: false,
                 frame: false,
             },
-            |b| Border {
-                style: b.style.clone(),
-                size: b.size,
-                color: b.color.as_deref().and_then(Color::from_hex),
-                space: 1,
-                shadow: false,
-                frame: false,
+            |b| {
+                let (color, theme) = ColorSpec::split(b.color.as_deref());
+                Border {
+                    style: b.style.clone(),
+                    size: b.size,
+                    color,
+                    theme,
+                    space: 1,
+                    shadow: false,
+                    frame: false,
+                }
             },
         );
         p.borders = Some(Borders {
@@ -332,7 +337,7 @@ fn apply_spec(st: &mut Style, spec: &StyleSpec, cur: &StyleSpec) {
         });
     }
     if changed!(shading) {
-        p.shading = spec.shading.as_deref().and_then(Color::from_hex);
+        (p.shading, p.shading_theme) = ColorSpec::split(spec.shading.as_deref());
     }
     if changed!(num_id) || changed!(num_level) {
         p.num = spec.num_id.map(|num_id| NumRef {

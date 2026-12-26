@@ -13,7 +13,7 @@ import { BreaksPanel } from './BreaksMenu';
 import { CitationStylePicker } from './CitationDialogs';
 import { BibliographyPanel, CitationPanel } from './CitationMenus';
 import { MARGINS, marginsOf, PAPER, paperOf } from './DocDialogs';
-import { ColorPalette } from './FontControls';
+import { ColorPalette } from './DocColorPalette';
 import { COLUMN_PRESETS, columnsPreset } from './LayoutDialogs';
 import { LayoutParagraph } from './LayoutParagraph';
 import { MarkupModeSelect, reviewersOf, ShowMarkupPanel, type MarkupEntry } from './MarkupMenus';
@@ -282,7 +282,7 @@ export function designTab(c: DocRibbonContext): RibbonTab {
             menuContent: (close) => (
               <ColorPalette
                 kind="shading"
-                value={null}
+                value={undefined}
                 testId="page-color"
                 onPick={(hex) => {
                   close();

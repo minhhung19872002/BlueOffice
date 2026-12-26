@@ -293,6 +293,8 @@ export interface FormatState {
   themeFont?: string;
   sizeHalfPoints: number | null;
   color: string | null;
+  /** Theme colour of `color`: `accent1`, `accent1+33` (w:themeTint), `text1-BF` (w:themeShade). */
+  colorTheme?: string;
   highlight: string | null;
   align: Alignment;
   style: string | null;
@@ -309,6 +311,8 @@ export interface FormatState {
   lineSpacing?: { rule: LineRule; value: number };
   tabs?: TabSpec[];
   shading?: string | null;
+  /** Theme colour of `shading`, as `colorTheme`. */
+  shadingTheme?: string;
   section?: SectionState;
   table?: TableState | null;
   /** Floating picture at the selection (mirrors `bo_edit::picture::PictureState`). */
@@ -421,6 +425,8 @@ export interface TableState {
   col: number;
   headerRow: boolean;
   shading: string | null;
+  /** Theme colour of `shading`, as `FormatState.colorTheme`. */
+  shadingTheme?: string;
   align: Alignment;
   widthPct: number | null;
   width: number;
@@ -1604,6 +1610,14 @@ export interface WatermarkSpec {
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
 export interface DesignState {
   pageColor: string | null;
+  /** Theme colour of `pageColor`, as `FormatState.colorTheme`. */
+  pageColorTheme?: string;
+  /**
+   * Colours of the document's theme by `ST_ThemeColor` value (§17.18.97): background 1, text 1,
+   * background 2, text 2, accents 1 to 6. A colour in a command is `RRGGBB` or, for a theme
+   * colour, `RRGGBB@accent1` with `+TT` (tint) or `-SS` (shade).
+   */
+  themeColors?: [name: string, hex: string][];
   /** Families of the theme fonts `+Headings` and `+Body`. */
   headingFont?: string;
   bodyFont?: string;

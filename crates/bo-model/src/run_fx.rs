@@ -381,6 +381,9 @@ pub struct ShadingPattern {
     /// `w:color`; `None` = auto.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<Color>,
+    /// Theme colour of the pattern (`w:themeColor`, `w:themeTint`, `w:themeShade`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<crate::theme_color::ThemeColorRef>,
 }
 
 impl ShadingPattern {

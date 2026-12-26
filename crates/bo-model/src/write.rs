@@ -31,7 +31,10 @@ impl Color {
     };
 
     /// Parse `RRGGBB` (ECMA-376 Part 1, §17.18.38 `ST_HexColorRGB`). Returns `None` for `auto` or junk.
+    /// A themed colour of a command (`RRGGBB@accent1+33`, see [`crate::theme_color::ColorSpec`])
+    /// gives its plain colour.
     pub fn from_hex(s: &str) -> Option<Color> {
+        let s = s.split_once('@').map_or(s, |(hex, _)| hex);
         if s.len() != 6 || !s.is_ascii() {
             return None;
         }
@@ -205,6 +208,9 @@ pub struct SourcePackage {
     /// Page colour as read (changed ⇒ `document.xml`'s §17.2.1 background is patched).
     #[serde(default)]
     pub background: Option<Color>,
+    /// Theme colour of the page as read.
+    #[serde(default)]
+    pub background_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Page background fill effect as read (changed ⇒ the §17.2.1 background is rewritten).
     #[serde(default)]
     pub background_fill: Option<PageFill>,
@@ -335,6 +341,9 @@ impl Document {
 pub struct DocDesign {
     /// Page colour (ECMA-376 Part 1, §17.2.1 background `w:color`); `None` = none.
     pub background: Option<Color>,
+    /// Theme colour of the page (§17.2.1 `w:themeColor`, `w:themeTint`, `w:themeShade`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_theme: Option<crate::theme_color::ThemeColorRef>,
     /// §17.15.1.32 displayBackgroundShape: show the background in print layout.
     #[serde(default)]
     pub display_background_shape: bool,
@@ -1619,6 +1628,10 @@ pub struct Border {
     pub size: u32,
     /// Line colour (`w:color`); `None` = auto.
     pub color: Option<Color>,
+    /// Theme colour of the line (§17.3.4 `w:themeColor`, `w:themeTint`, `w:themeShade`);
+    /// `color` holds what it gives in the document's theme.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<crate::theme_color::ThemeColorRef>,
     /// Spacing between the border and the content (`w:space`), in points.
     pub space: u32,
     /// Shadow effect (`w:shadow`, ECMA-376 Part 1, §17.18.2 `CT_Border`): the reference
@@ -1637,6 +1650,7 @@ impl Border {
             style: "single".into(),
             size,
             color: None,
+            theme: None,
             space: 0,
             shadow: false,
             frame: false,
@@ -1856,6 +1870,10 @@ pub struct ParaProps {
     pub tabs: Option<Vec<TabStop>>,
     /// Background fill colour (`w:shd/@w:fill`).
     pub shading: Option<Color>,
+    /// Theme colour of the fill (§17.3.1.31 shd `w:themeFill`, `w:themeFillTint`,
+    /// `w:themeFillShade`); inherited together with `shading`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Shading pattern and pattern colour (§17.3.1.31 shd `w:val`, `w:color`); the
     /// fill is [`ParaProps::shading`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1934,6 +1952,11 @@ impl ParaProps {
             num: self.num.or(base.num),
             tabs: merge_tabs(base.tabs.as_ref(), self.tabs.as_ref()),
             shading: self.shading.or(base.shading),
+            shading_theme: if self.shading.is_some() {
+                self.shading_theme.clone()
+            } else {
+                base.shading_theme.clone()
+            },
             shading_pattern: self
                 .shading_pattern
                 .clone()
@@ -2178,6 +2201,10 @@ pub struct RunProps {
     /// (the text colour). Inherited independently of the style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline_color: Option<Color>,
+    /// Theme colour of the underline (§17.3.2.40 `w:themeColor`, …); inherited together
+    /// with `underline_color`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub underline_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Single strikethrough (`w:strike`).
     pub strike: Option<bool>,
     /// Double strikethrough (`w:dstrike`).
@@ -2193,6 +2220,10 @@ pub struct RunProps {
     pub highlight: Option<Color>,
     /// Background shading fill (`w:shd/@w:fill`).
     pub shading: Option<Color>,
+    /// Theme colour of the fill (§17.3.2.32 shd `w:themeFill`, …); inherited together with
+    /// `shading`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Superscript / subscript (`w:vertAlign`).
     pub vert_align: Option<VertAlign>,
     /// All capitals (`w:caps`).
@@ -2328,6 +2359,11 @@ impl RunProps {
             italic: self.italic.or(base.italic),
             underline: self.underline.or(base.underline),
             underline_color: self.underline_color.or(base.underline_color),
+            underline_theme: if self.underline_color.is_some() {
+                self.underline_theme.clone()
+            } else {
+                base.underline_theme.clone()
+            },
             strike: self.strike.or(base.strike),
             double_strike: self.double_strike.or(base.double_strike),
             // §17.3.2.6: the colour and its theme colour are one property.
@@ -2339,6 +2375,11 @@ impl RunProps {
             },
             highlight: self.highlight.or(base.highlight),
             shading: self.shading.or(base.shading),
+            shading_theme: if self.shading.is_some() {
+                self.shading_theme.clone()
+            } else {
+                base.shading_theme.clone()
+            },
             vert_align: self.vert_align.or(base.vert_align),
             caps: self.caps.or(base.caps),
             small_caps: self.small_caps.or(base.small_caps),
@@ -3206,6 +3247,9 @@ pub struct CellProps {
     pub v_merge: Option<VMerge>,
     /// Background fill colour (`w:shd/@w:fill`).
     pub shading: Option<Color>,
+    /// Theme colour of the fill (§17.4.32 shd `w:themeFill`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<crate::theme_color::ThemeColorRef>,
     /// Shading pattern and pattern colour (§17.4.32 shd `w:val`, `w:color`); the fill
     /// is [`CellProps::shading`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3253,6 +3297,7 @@ impl Default for CellProps {
             v_merge: None,
             controls: Vec::new(),
             shading: None,
+            shading_theme: None,
             shading_pattern: None,
             borders: None,
             diagonals: [None, None],

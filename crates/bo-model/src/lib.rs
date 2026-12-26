@@ -32,6 +32,7 @@ pub mod sigline;
 pub mod slide;
 pub mod table_style;
 pub mod theme_color;
+pub mod theme_refresh;
 pub mod units;
 pub mod write;
 

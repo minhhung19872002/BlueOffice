@@ -175,6 +175,7 @@ fn shading_patterns_mix_the_pattern_colour_into_paragraphs_and_cells() {
         Some(ShadingPattern {
             val: val.into(),
             color,
+            theme: None,
         })
     };
     let mut t = Table::simple(1, 1, Twips(3000));
@@ -226,6 +227,7 @@ fn shading_patterns_carry_the_screen_tile() {
         Some(ShadingPattern {
             val: val.into(),
             color,
+            theme: None,
         })
     };
     let blue = Color {

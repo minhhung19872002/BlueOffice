@@ -7,6 +7,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { TablePartName, TablePartSpec } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useState, type CSSProperties } from 'react';
+import { cssColor } from './DocColorPalette';
 import { ColorDrop } from './dialogControls';
 import styles from './Editor.module.css';
 
@@ -36,16 +37,21 @@ function cellCss(parts: TablePartSpec[], row: number, col: number): CSSPropertie
   for (const name of previewParts(row, col)) {
     const p = parts.find((x) => x.part === name);
     if (!p) continue;
-    if (p.fill) css.background = `#${p.fill}`;
-    if (p.color) css.color = `#${p.color}`;
+    if (p.fill) css.background = cssColor(p.fill);
+    if (p.color) css.color = cssColor(p.color);
     if (p.bold !== null) css.fontWeight = p.bold ? 700 : 400;
     if (p.italic !== null) css.fontStyle = p.italic ? 'italic' : 'normal';
     if (p.font) css.fontFamily = `"${p.font}", serif`;
     if (p.vAlign) css.verticalAlign = p.vAlign === 'center' ? 'middle' : p.vAlign;
     if (p.lines === 'all' && p.border) {
-      css.border = `${Math.max(1, Math.round(p.border.size / 6))}px solid ${
-        p.border.color ? `#${p.border.color}` : 'currentColor'
-      }`;
+      css.border = `${Math.max(1, Math.round(p.border.size / 6))}px solid ${cssColor(
+        p.border.color,
+        'currentColor',
+      )}`;
+    } else if (p.lines === 'custom' && p.border) {
+      // Some of the lines: those between the rows stand for them.
+      css.borderTop = `1px solid ${cssColor(p.border.color, 'currentColor')}`;
+      css.borderBottom = css.borderTop;
     } else if (p.lines === 'none') css.border = 'none';
   }
   return css;

@@ -24,6 +24,7 @@ import {
   DialogTabs,
 } from '@blueoffice/ui';
 import { useEffect, useRef, useState } from 'react';
+import { colorTextName } from './DocColorPalette';
 import { ColorDrop } from './dialogControls';
 import own from './dialogControls.module.css';
 import { FONT_SIZES } from './FontControls';
@@ -508,7 +509,7 @@ export function describeFormat(
         case 'size':
           return `${Number(v) / 2} pt`;
         case 'color':
-          return t('dlg.find.colorIs', { color: `#${v}` });
+          return t('dlg.find.colorIs', { color: colorTextName(String(v), t) });
         case 'align':
           return t(`dlg.para.align.${v}`);
         case 'style':

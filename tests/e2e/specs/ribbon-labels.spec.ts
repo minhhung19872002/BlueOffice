@@ -424,7 +424,7 @@ test('Borders and Shading dialog sets paragraph borders and fill', async ({ page
   await expect(dialog.getByTestId('pb-setting-custom')).toBeChecked();
   await expect(dialog.getByTestId('pb-preview')).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
   await dialog.getByTestId('pb-tab-shading').click();
-  await pickColor(dialog, 'pb-fill', 'EBD86A');
+  await pickColor(dialog, 'pb-fill', 'FFFF00');
   await dialog.getByTestId('paragraph-borders-ok').click();
   await expect(dialog).toHaveCount(0);
   await expect(undo).toHaveAttribute('aria-disabled', 'false');
@@ -454,12 +454,12 @@ test('Borders and Shading starts from the paragraph and sends only what changed'
   // No border yet: None.
   await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
   await dialog.getByTestId('pb-tab-shading').click();
-  await pickColor(dialog, 'pb-fill', 'EBD86A');
+  await pickColor(dialog, 'pb-fill', 'FFFF00');
   await dialog.getByTestId('paragraph-borders-ok').click();
   dialog = await open();
   await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
   await dialog.getByTestId('pb-tab-shading').click();
-  await expect(dialog.getByTestId('pb-fill')).toHaveAttribute('data-value', 'EBD86A');
+  await expect(dialog.getByTestId('pb-fill')).toHaveAttribute('data-value', 'FFFF00');
   // A double box is shown as such next time.
   await dialog.getByTestId('pb-tab-borders').click();
   await dialog.getByTestId('pb-setting-box').check();
@@ -744,8 +744,7 @@ test('Underline color underlines the selection in a colour', async ({ page }) =>
   await page.keyboard.insertText('Coloured line');
   await page.keyboard.press('Control+a');
   await page.getByTestId('underline-styles').click();
-  await expect(page.locator('[data-underline-color]')).toHaveCount(9);
-  await page.locator('[data-underline-color="red"]').click();
+  await page.getByTestId('underline-color-palette').locator('[data-color="FF0000"]').click();
   await expect(page.locator('[data-command="format.underline"]').first()).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -911,7 +910,7 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.getByTestId('table-pen-size').click();
   await page.getByTestId('table-pen-size-panel').locator('[data-choice="12"]').click();
   await page.getByTestId('table-pen-color').click();
-  await page.getByTestId('table-pen-color-panel').locator('[data-color="C62828"]').click();
+  await page.getByTestId('table-pen-color-panel').locator('[data-color="C00000"]').click();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
   await page.addStyleTag({ content: STILL });
@@ -1974,7 +1973,7 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
   };
   await changes(async () => {
     await page.getByTestId('shape.fill-menu').click();
-    await page.locator('[data-color="C62828"]').first().click();
+    await page.locator('[data-color="C00000"]').first().click();
   });
   await changes(async () => {
     await page.getByTestId('shape.outline-menu').click();

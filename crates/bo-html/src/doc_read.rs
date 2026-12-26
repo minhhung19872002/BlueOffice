@@ -492,6 +492,7 @@ fn border_side(d: &Decls, side: &str, em: f64) -> Option<Option<Border>> {
         .into(),
         size,
         color,
+        theme: None,
         space: 0,
         shadow: false,
         frame: false,

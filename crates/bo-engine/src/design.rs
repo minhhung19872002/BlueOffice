@@ -11,6 +11,7 @@
 use crate::edit::{Command, EditResult};
 use crate::{Engine, EngineError, Result};
 use bo_edit::design::{picture_art, text_art, Watermark, WatermarkInfo, STYLE_SETS, THEMES};
+use bo_model::theme_color::ColorSpec;
 use bo_model::{Color, Emu, PageBorderDisplay};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -228,6 +229,12 @@ pub struct ThemeEntry {
 pub struct DesignState {
     /// Page colour `RRGGBB`.
     pub page_color: Option<String>,
+    /// Theme colour of the page colour ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_color_theme: Option<String>,
+    /// Colours of the document's theme by `ST_ThemeColor` value (§17.18.97), for the colour
+    /// pickers: background 1, text 1, background 2, text 2 and the six accents.
+    pub theme_colors: Vec<(String, String)>,
     /// Family of the theme font for headings (`+Headings`).
     pub heading_font: String,
     /// The same for body text (`+Body`).
@@ -272,7 +279,7 @@ impl Engine {
             Some(BordersState {
                 style: first.line.style.clone(),
                 size: first.line.size,
-                color: first.line.color.map(Color::to_hex),
+                color: ColorSpec::text(first.line.color, first.line.theme.as_ref()),
                 space: first.line.space,
                 spaces: (spaces != [first.line.space; 4]).then_some(spaces),
                 sides,
@@ -287,6 +294,11 @@ impl Engine {
         });
         Some(DesignState {
             page_color: d.background.map(Color::to_hex),
+            page_color_theme: d
+                .background_theme
+                .as_ref()
+                .map(bo_model::ThemeColorRef::text),
+            theme_colors: bo_edit::design::picker_colors(s.doc()),
             heading_font: bo_edit::design::theme_font(s.doc(), "majorHAnsi"),
             body_font: bo_edit::design::theme_font(s.doc(), "minorHAnsi"),
             page_fill: d.background_fill.clone(),
@@ -534,7 +546,7 @@ impl Engine {
             let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
             let res = match cmd {
                 Command::SetPageColor { color } => {
-                    s.set_page_color(color.as_deref().and_then(Color::from_hex))
+                    s.set_page_color(color.as_deref().and_then(ColorSpec::parse))
                 }
                 Command::SetPageFill {
                     color,

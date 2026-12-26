@@ -3,7 +3,7 @@ import type { TableEdit } from '@blueoffice/platform';
 import { Popover } from '@blueoffice/ui';
 import { ChevronDown, Pen } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { ColorPalette } from './FontControls';
+import { ColorPalette, cssColor } from './DocColorPalette';
 import styles from './Editor.module.css';
 
 /** The pen table borders are drawn with (§17.18.2 ST_Border, eighths of a point, RRGGBB). */
@@ -179,7 +179,7 @@ export function TablePenControls({
           <>
             <span className={styles.penColor}>
               <Pen size={14} aria-hidden="true" />
-              <span style={{ background: pen.color ? `#${pen.color}` : 'currentColor' }} />
+              <span style={{ background: cssColor(pen.color, 'currentColor') }} />
             </span>
             <span className={styles.penName}>{t('tableBorders.penColor')}</span>
             <ChevronDown size={12} aria-hidden="true" />

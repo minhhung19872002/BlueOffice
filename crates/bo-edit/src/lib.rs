@@ -78,9 +78,10 @@ pub use table::{BorderPen, BorderPreset, CellEdge, PatternSpec, TableCells, Tabl
 use bo_model::change::BlockChanges;
 use bo_model::index::{blocks_at, body_paragraphs, para_at, ParaPath};
 use bo_model::{
-    Alignment, Block, Color, ContentControl, ControlKind, Document, HalfPoints, Image, LineSpacing,
-    NumRef, ParaProps, Paragraph, RevMark, RunContent, RunProps, Section, SectionBreak, StyleKind,
-    TabAlign, TabLeader, TabStop, Table, Twips, Underline, VertAlign,
+    theme_color::ColorSpec, Alignment, Block, Color, ContentControl, ControlKind, Document,
+    HalfPoints, Image, LineSpacing, NumRef, ParaProps, Paragraph, RevMark, RunContent, RunProps,
+    Section, SectionBreak, StyleKind, TabAlign, TabLeader, TabStop, Table, Twips, Underline,
+    VertAlign,
 };
 use para::Atom;
 use serde::{Deserialize, Serialize};
@@ -608,6 +609,9 @@ pub struct TableState {
     pub header_row: bool,
     /// Fill of the caret's cell (§17.4.33 shd).
     pub shading: Option<String>,
+    /// Theme colour of that fill ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<String>,
     /// Table alignment on the page (§17.4.28 jc).
     pub align: Alignment,
     /// Preferred width: `pct` in percent, else `dxa` twips (0 = auto) (§17.4.63 tblW).
@@ -663,9 +667,10 @@ pub struct TableState {
     /// The table's style (§17.4.62 tblStyle).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
-    /// The quick look whose style the table has (one of `table_tools::LOOKS`), or empty.
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub look: &'static str,
+    /// The quick look whose style the table has (one of `table_tools::LOOKS` or of the themed
+    /// designs, as `banner-accent1`), or empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub look: String,
     /// The parts of its style the table shows (§17.4.56 tblLook).
     pub look_options: table_tools::LookOptions,
     /// Floating position when the text wraps around the table (§17.4.58 tblpPr).
@@ -700,6 +705,9 @@ pub struct FormatState {
     pub size_half_points: Option<u32>,
     /// Text colour `RRGGBB`, `None` = automatic.
     pub color: Option<String>,
+    /// Theme colour it comes from ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_theme: Option<String>,
     /// Highlight colour `RRGGBB`, if any.
     pub highlight: Option<String>,
     /// Proofing language of Latin text (§17.3.2.20 lang `@w:val`), `None` when not set anywhere.
@@ -734,6 +742,9 @@ pub struct FormatState {
     pub tabs: Vec<TabSpec>,
     /// Paragraph shading.
     pub shading: Option<String>,
+    /// Theme colour of the shading ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<String>,
     /// Effective paragraph borders (§17.3.1.24 pBdr).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub para_borders: Option<Box<bo_model::Borders>>,
@@ -4013,11 +4024,11 @@ impl Session {
                 Box::new(move |r| r.size = Some(HalfPoints(v)))
             }
             CharFormat::Color { hex } => {
-                let c = hex.as_deref().and_then(Color::from_hex);
                 // A colour chosen replaces the theme colour too (§17.3.2.6).
+                let (c, theme) = ColorSpec::split(hex.as_deref());
                 Box::new(move |r| {
                     r.color = c;
-                    r.theme_color = None;
+                    r.theme_color.clone_from(&theme);
                 })
             }
             CharFormat::Highlight { hex } => {
@@ -4223,7 +4234,7 @@ impl Session {
                     }
                     ParaFormat::Shading { hex, pattern } => {
                         pr.shading_pattern = pattern.as_ref().and_then(table::PatternSpec::model);
-                        pr.shading = hex.as_deref().and_then(Color::from_hex);
+                        (pr.shading, pr.shading_theme) = ColorSpec::split(hex.as_deref());
                     }
                     ParaFormat::SetBorders { edges, space } => {
                         let table::BorderEdges {
@@ -4466,7 +4477,8 @@ impl Session {
                 if heading { "+Headings" } else { "+Body" }.to_owned()
             }),
             size_half_points: r.size.map(|s| s.0),
-            color: r.color.map(Color::to_hex),
+            color: doc.run_color(&r).map(Color::to_hex),
+            color_theme: r.theme_color.as_ref().map(bo_model::ThemeColorRef::text),
             highlight: r.highlight.map(Color::to_hex),
             lang: r.lang.as_ref().and_then(|l| l.val.clone()),
             no_proof: r.no_proof.unwrap_or(false),
@@ -4502,6 +4514,10 @@ impl Session {
                 .filter_map(|t| TabSpec::from_model(*t))
                 .collect(),
             shading: eff.shading.map(Color::to_hex),
+            shading_theme: eff
+                .shading_theme
+                .as_ref()
+                .map(bo_model::ThemeColorRef::text),
             para_borders: eff.borders.clone().map(Box::new),
             section: self.section_state(),
             table: self.table_state(),

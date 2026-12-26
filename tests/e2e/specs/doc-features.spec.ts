@@ -67,7 +67,7 @@ test('font picker, size, colour, format painter; kept after save and reopen', as
   await size.press('Enter');
   await expect(size).toHaveValue('18');
   await page.getByTestId('text-color').click();
-  await page.getByTestId('text-color-panel').locator('[data-color="C62828"]').click();
+  await page.getByTestId('text-color-panel').locator('[data-color="C00000"]').click();
   await page.keyboard.press('Control+b');
   await expect(cmd(page, 'format.bold')).toHaveAttribute('aria-pressed', 'true');
 

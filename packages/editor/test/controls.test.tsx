@@ -5,13 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MARGINS, PAPER } from '../src/DocDialogs';
-import {
-  ColorPicker,
-  FontFamilyPicker,
-  FontSizeBox,
-  FONT_SIZES,
-  HIGHLIGHT_PALETTE,
-} from '../src/FontControls';
+import { ColorPicker, FontFamilyPicker, FontSizeBox, FONT_SIZES } from '../src/FontControls';
 import { Rulers, setupOf } from '../src/Ruler';
 
 afterEach(cleanup);
@@ -155,7 +149,7 @@ describe('font controls', () => {
     expect(pick).toHaveBeenLastCalledWith(null);
   });
 
-  it('colour picker: palette, automatic and custom hex', () => {
+  it('highlight: the colours of the format and none', () => {
     const pick = vi.fn();
     wrap(
       <ColorPicker
@@ -170,13 +164,9 @@ describe('font controls', () => {
     fireEvent.click(screen.getByTestId('hl'));
     const swatches = screen.getByTestId('hl-panel').querySelectorAll('[data-color]');
     // "No colour" + the 15 highlight colours of ST_HighlightColor.
-    expect(swatches.length).toBe(1 + HIGHLIGHT_PALETTE.flat().length);
+    expect(swatches.length).toBe(16);
     fireEvent.click(screen.getByTestId('hl-panel').querySelector('[data-color="FFFF00"]')!);
     expect(pick).toHaveBeenLastCalledWith('FFFF00');
-    fireEvent.click(screen.getByTestId('hl'));
-    fireEvent.change(screen.getByTestId('hl-custom'), { target: { value: '#1d4f91' } });
-    fireEvent.submit(screen.getByTestId('hl-custom').closest('form')!);
-    expect(pick).toHaveBeenLastCalledWith('1D4F91');
   });
 });
 

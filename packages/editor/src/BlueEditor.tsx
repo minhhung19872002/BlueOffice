@@ -270,6 +270,13 @@ import {
 import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
+import {
+  MoreColors,
+  ThemeColorsScope,
+  textColorOf,
+  useThemeSource,
+  withTheme,
+} from './DocColorPalette';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { ScreenClipDialog } from './ScreenClipDialog';
@@ -630,7 +637,9 @@ export function BlueEditor(props: BlueEditorProps) {
   return (
     <I18nextProvider i18n={i18n}>
       <DialogButtonLabels value={labels}>
-        <EditorInner {...props} i18nInstance={i18n} />
+        <ThemeColorsScope>
+          <EditorInner {...props} i18nInstance={i18n} />
+        </ThemeColorsScope>
       </DialogButtonLabels>
     </I18nextProvider>
   );
@@ -5358,6 +5367,13 @@ function EditorInner({
       own ? cmds : [{ cmd: 'setSelection', selection: { anchor: at, focus: at } }, ...cmds],
     ).then(focusDoc);
   };
+  useThemeSource(
+    useCallback(
+      () =>
+        controller.current?.run({ cmd: 'design' }).then((r) => r?.design) ?? Promise.resolve(null),
+      [],
+    ),
+  );
   const runFocus = (c: EditCommand) =>
     (controller.current?.run(c) ?? Promise.resolve(null)).then((r) => {
       focusDoc();
@@ -5940,6 +5956,7 @@ function EditorInner({
               <UnderlineMenu
                 disabled={noDoc}
                 underlined={!!state.edit?.format?.underline}
+                color={fs?.advanced?.underlineColor}
                 onPick={(format) => void runFocus({ cmd: 'formatText', format })}
               />,
             ),
@@ -5972,7 +5989,7 @@ function EditorInner({
                 kind="color"
                 label={t('commands.format.color')}
                 testId="text-color"
-                value={fs?.color}
+                value={fs ? textColorOf(fs) : undefined}
                 disabled={noDoc}
                 onPick={(hex) =>
                   void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
@@ -6045,7 +6062,7 @@ function EditorInner({
                 kind="shading"
                 label={t('commands.format.shading')}
                 testId="paragraph-shading"
-                value={undefined}
+                value={fs ? withTheme(fs.shading, fs.shadingTheme) : undefined}
                 disabled={noDoc}
                 onPick={(hex) =>
                   void runFocus({ cmd: 'formatParagraph', format: { kind: 'shading', hex } })
@@ -6997,7 +7014,7 @@ function EditorInner({
             kind="color"
             label={t('commands.format.color')}
             testId="mini-text-color"
-            value={fs?.color}
+            value={fs ? textColorOf(fs) : undefined}
             disabled={noDoc}
             onPick={(hex) => void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })}
           />,
@@ -8772,6 +8789,7 @@ function EditorInner({
         onShare={host?.showShare ? host.onShare : undefined}
         onCloseDocument={host?.showClose ? host.onClose : undefined}
       />
+      <MoreColors />
     </BlueFluentProvider>
   );
 }

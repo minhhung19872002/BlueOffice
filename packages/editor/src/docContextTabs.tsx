@@ -5,7 +5,7 @@ import type {
   TableEdit,
   TableState,
 } from '@blueoffice/platform';
-import { ColorPalette } from './FontControls';
+import { ColorPalette, withTheme } from './DocColorPalette';
 import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
@@ -158,8 +158,8 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                 label={t('tableStyles.label')}
                 testId="table-styles"
                 tall
-                choices={looks}
-                current={look.preset}
+                choices={[...own, ...looks, ...themedChoices(t, look.options)]}
+                current={marked}
                 count={6}
                 disabled={noDoc}
                 onPick={(id) => setLook(id, look.options)}
@@ -197,7 +197,10 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
             menuContent: (close) => (
               <ColorPalette
                 kind="shading"
-                value={state.edit?.format.table?.shading ?? null}
+                value={withTheme(
+                  state.edit?.format.table?.shading,
+                  state.edit?.format.table?.shadingTheme,
+                )}
                 testId="cell-shading"
                 onPick={(hex) => {
                   close();

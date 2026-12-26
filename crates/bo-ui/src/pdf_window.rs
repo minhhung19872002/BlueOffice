@@ -62,7 +62,7 @@ pub trait PdfWindow {
     fn caret(&self) -> Option<[f32; 4]> {
         None
     }
-    /// Show the window's own Print dialog with these printers; alse when it has none (the
+    /// Show the window's own Print dialog with these printers; false when it has none (the
     /// host then prints its own way).
     fn open_print(
         &mut self,
@@ -72,8 +72,6 @@ pub trait PdfWindow {
     ) -> bool {
         false
     }
-    /// Paper of each printer of the open Print dialog (in the order given to `open_print`).
-    fn set_print_papers(&mut self, _papers: Vec<Option<crate::Paper>>) {}
     /// The user's file of digital IDs and trusted certificates (both apps share it).
     fn set_ids_file(&mut self, _file: PathBuf) {}
     /// Stored preferences (`key=value` lines; BlueReader's File › Preferences).
@@ -86,8 +84,12 @@ pub trait PdfWindow {
     fn view_at_mut(&mut self, _i: usize) -> Option<&mut ReaderView> {
         None
     }
-    /// Paper of one printer after its driver settings changed.
-    fn set_print_paper(&mut self, _name: &str, _paper: Option<crate::Paper>) {}
+    /// What a printer answered about its paper, for the open Print dialog.
+    fn set_print_answer(&mut self, _name: &str, _answer: crate::PaperAnswer) {}
+    /// The printer chosen in the open Print dialog.
+    fn print_printer(&self) -> Option<String> {
+        None
+    }
     /// Shift / Ctrl held with the last mouse message (BlueEditor: Ctrl+drag copies objects).
     fn set_pointer_mods(&mut self, _m: crate::Mods) {}
     /// The window is asked to close; false keeps it open (a question is shown first).
@@ -234,11 +236,11 @@ impl PdfWindow for ReaderWindow {
     fn view_at_mut(&mut self, i: usize) -> Option<&mut ReaderView> {
         ReaderWindow::view_at_mut(self, i)
     }
-    fn set_print_papers(&mut self, papers: Vec<Option<crate::Paper>>) {
-        ReaderWindow::set_print_papers(self, papers);
+    fn set_print_answer(&mut self, name: &str, answer: crate::PaperAnswer) {
+        ReaderWindow::set_print_answer(self, name, answer);
     }
-    fn set_print_paper(&mut self, name: &str, paper: Option<crate::Paper>) {
-        ReaderWindow::set_print_paper(self, name, paper);
+    fn print_printer(&self) -> Option<String> {
+        ReaderWindow::print_printer(self)
     }
     fn set_pointer_mods(&mut self, m: crate::Mods) {
         ReaderWindow::set_pointer_mods10(self, m);
@@ -367,6 +369,22 @@ impl PdfWindow for EditorWindow {
     }
     fn caret(&self) -> Option<[f32; 4]> {
         EditorWindow::caret(self)
+    }
+    // Round 31: BlueEditor shows the same Print dialog as BlueReader.
+    fn open_print(
+        &mut self,
+        printers: Vec<String>,
+        default: Option<&str>,
+        m: &dyn TextMeasure,
+    ) -> bool {
+        EditorWindow::open_print31(self, printers, default, m);
+        true
+    }
+    fn set_print_answer(&mut self, name: &str, answer: crate::PaperAnswer) {
+        self.r.set_print_answer(name, answer);
+    }
+    fn print_printer(&self) -> Option<String> {
+        self.r.print_printer()
     }
     fn set_ids_file(&mut self, file: PathBuf) {
         self.r.set_ids_file(file);

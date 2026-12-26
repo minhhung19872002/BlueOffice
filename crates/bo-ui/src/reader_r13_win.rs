@@ -155,9 +155,6 @@ impl ReaderWindow {
     /// After a document opens: its `/OpenAction` page and zoom, as the reference shows it
     /// (a file asking for the whole page opens fitted, whatever the default zoom).
     pub(crate) fn open_action13(&mut self) {
-        if self.profile.is_some() {
-            return;
-        }
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -171,9 +168,9 @@ impl ReaderWindow {
             bo_pdfread::OpenFit::Zoom(z) => v.set_zoom(z.clamp(0.01, 64.0)),
             bo_pdfread::OpenFit::Keep => {}
         }
-        if page > 0 {
-            v.go_to(page, None);
-        }
+        // The page's edge meets the top of the view, without the gap above it (measured for
+        // the first and a later page; without an action the gap shows).
+        v.go_to_edge31(page);
     }
 
     /// Before page images are brought up to date: the loupe / magnifier image (unless the

@@ -1041,3 +1041,52 @@ fn round5_properties_dialog() {
     w.paint(&mut p);
     assert!(!p.texts.iter().any(|t| t == "Recent Documents"));
 }
+
+#[test]
+fn the_page_number_is_that_of_the_largest_part_in_view() {
+    let mut w = window(5);
+    let v = w.view_mut().expect("view");
+    let frame = v.scroll_state().1 .1;
+    assert!(frame > 0.0);
+    for _ in 0..200 {
+        v.scroll_by(0.0, 40.0);
+        let shown = |i: usize| {
+            v.page_rect(i).map_or(0.0, |r| {
+                (r[1] + r[3]).min(v.frame()[1] + v.frame()[3]) - r[1].max(v.frame()[1])
+            })
+        };
+        let now = v.current_page();
+        if now < 4 {
+            assert!((0..5).all(|i| shown(i) <= shown(now) + 0.5));
+        }
+    }
+    // The end of the file is its last page.
+    assert_eq!(v.current_page(), 4);
+}
+
+#[test]
+fn an_opening_action_puts_the_page_at_the_very_top() {
+    let mut w = window(5);
+    let v = w.view_mut().expect("view");
+    v.go_to(2, None);
+    let gap = v.page_rect(2).expect("page")[1] - v.frame()[1];
+    v.go_to_edge31(2);
+    let flush = v.page_rect(2).expect("page")[1] - v.frame()[1];
+    assert!(gap > 1.0 && flush.abs() < 1.0, "{gap} {flush}");
+}
+
+#[test]
+fn the_check_box_with_the_keyboard_has_no_tint() {
+    let mut w = window(2);
+    let v = w.view_mut().expect("view");
+    v.set_field_tint(Some(Rgba(200, 210, 255, 255)));
+    let mut store = Store::default();
+    v.prepare(&mut store, 5000);
+    let before = store.updates;
+    v.set_plain_widget(Some((0, (9, 0))));
+    v.prepare(&mut store, 5000);
+    assert_eq!(store.updates, before + 1);
+    v.set_plain_widget(Some((0, (9, 0))));
+    v.prepare(&mut store, 5000);
+    assert_eq!(store.updates, before + 1);
+}

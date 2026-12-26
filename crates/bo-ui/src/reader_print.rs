@@ -16,6 +16,9 @@ pub use sub6::{black_white, PrintColor};
 mod keys7;
 #[path = "reader_print6.rs"]
 mod sub6;
+#[path = "reader_print31.rs"]
+mod wait31;
+pub use wait31::PaperAnswer;
 
 /// What to print.
 #[derive(Debug, Clone, PartialEq)]
@@ -323,8 +326,8 @@ pub struct PrintDialog {
     has_comments: bool,
     /// Size of every page (points).
     sizes: Vec<(f32, f32)>,
-    /// Paper of each printer, when the host knows it.
-    papers: Vec<Option<Paper>>,
+    /// What each printer answered about its paper (round 31).
+    answers: Vec<PaperAnswer>,
     /// Page images of the sheet shown (one per item), from the host.
     preview_keys: Vec<Option<usize>>,
     scale: f32,
@@ -411,7 +414,7 @@ impl PrintDialog {
             bleed: false,
             has_comments: false,
             sizes: Vec::new(),
-            papers: Vec::new(),
+            answers: Vec::new(),
             preview_keys: Vec::new(),
             scale: 1.0,
             frame: [0.0; 4],
@@ -427,21 +430,6 @@ impl PrintDialog {
     /// Sizes of the document's pages (points), for the preview's sheets.
     pub fn set_page_sizes(&mut self, sizes: Vec<(f32, f32)>) {
         self.sizes = sizes;
-    }
-
-    /// Paper of each printer, in the order of the printers (`None` when unknown).
-    pub fn set_papers(&mut self, papers: Vec<Option<Paper>>) {
-        self.papers = papers;
-    }
-
-    /// Paper of printer `name` after its driver settings changed.
-    pub fn set_paper(&mut self, name: &str, paper: Option<Paper>) {
-        if let Some(i) = self.printers.iter().position(|p| p == name) {
-            if self.papers.len() <= i {
-                self.papers.resize(i + 1, None);
-            }
-            self.papers[i] = paper;
-        }
     }
 
     /// The chosen printer.
@@ -481,15 +469,10 @@ impl PrintDialog {
     /// The chosen printer's paper in the chosen orientation (US Letter with ¼ inch margins
     /// when the printer's is unknown).
     fn paper(&self) -> Paper {
-        let base = self
-            .papers
-            .get(self.printer)
-            .copied()
-            .flatten()
-            .unwrap_or(Paper {
-                size: (612.0, 792.0),
-                area: [18.0, 18.0, 576.0, 756.0],
-            });
+        let base = self.known_paper31().unwrap_or(Paper {
+            size: (612.0, 792.0),
+            area: [18.0, 18.0, 576.0, 756.0],
+        });
         // Page Setting's paper replaces the printer's, keeping the printer's unprintable edges.
         let base = match self.sub.paper_pt() {
             Some((w, h)) => {
@@ -762,7 +745,7 @@ impl PrintDialog {
 
     fn settings(&self) -> Option<PrintSettings> {
         let pages = self.pages();
-        if pages.is_empty() {
+        if pages.is_empty() || self.waiting31() {
             return None;
         }
         Some(PrintSettings {
@@ -977,8 +960,11 @@ impl PrintDialog {
                     self.parts
                         .push((Part::Scaling(sc), r(28.0, y, 130.0, 20.0)));
                 }
-                self.parts
-                    .push((Part::ScaleText, r(160.0, 551.0, 60.0, 26.0)));
+                // The percent box comes with Custom scale only (reference, round 31).
+                if matches!(self.scaling, PrintScaling::Custom(_)) {
+                    self.parts
+                        .push((Part::ScaleText, r(160.0, 551.0, 60.0, 26.0)));
+                }
                 // Reference: (59, 880) px at 125 % in the dialog at (23, 150).
                 self.parts
                     .push((Part::PaperByPage, r(28.8, 584.0, 360.0, 20.0)));
@@ -1122,6 +1108,7 @@ impl PrintDialog {
                 self.drop = Some(p);
                 return self.relayout_after(None);
             }
+            Part::Properties if self.waiting31() => {}
             Part::Properties => {
                 return self
                     .printers
@@ -1204,8 +1191,12 @@ impl PrintDialog {
                 if !matches!(self.scaling, PrintScaling::Custom(_)) {
                     self.scaling = PrintScaling::Custom(100);
                 }
+                return self.relayout_after(None);
             }
-            Part::Scaling(s) => self.scaling = s,
+            Part::Scaling(s) => {
+                self.scaling = s;
+                return self.relayout_after(None);
+            }
             Part::Duplex if matches!(self.handling, Handling::Tile | Handling::Booklet) => {}
             Part::Duplex => self.duplex = !self.duplex,
             Part::Flip(long) => {
@@ -1587,7 +1578,6 @@ impl PrintDialog {
             .get(self.printer)
             .map_or_else(|| s.get("pdfPrint.noPrinter").to_owned(), Clone::clone);
         self.combo(p, pr, &name, self.drop == Some(Part::Printer));
-        self.button(p, Part::Properties, s.get("pdfPrint.properties"), false);
         self.button(p, Part::Advanced, s.get("pdfPrint.advanced"), false);
         self.check(
             p,
@@ -1803,7 +1793,7 @@ impl PrintDialog {
         self.button(p, Part::PageSetting, s.get("pdfPrint.pageSetting"), false);
         self.paint_preview(p, s);
         // Buttons.
-        self.button(p, Part::Ok, s.get("pdfPrint.ok"), true);
+        self.paint_waiting31(p, s);
         self.button(p, Part::Cancel, s.get("pdfPrint.cancel"), false);
         // The open drop-down list on top.
         if let Some(d) = self.drop {
@@ -1864,13 +1854,12 @@ impl PrintDialog {
         let (x, y) = at(1000.8, 76.0);
         self.label(p, s.get("pdfPrint.paper"), x, y, TEXT);
         let (x, y) = at(1060.8, 76.0);
-        self.label(
-            p,
-            &format!("{} x {} inch", inch(paper.size.0), inch(paper.size.1)),
-            x,
-            y,
-            TEXT,
-        );
+        let size = if self.waiting31() && self.sub.paper_pt().is_none() {
+            "…".to_owned()
+        } else {
+            format!("{} x {} inch", inch(paper.size.0), inch(paper.size.1))
+        };
+        self.label(p, &size, x, y, TEXT);
         // The paper: a dark frame like the reference's.
         let (pr, _) = self.paper_rect();
         let fw = sc.max(1.0).round();
@@ -2152,10 +2141,12 @@ impl PrintDialog {
                     custom,
                     s.get("pdfPrint.custom"),
                 );
-                let r = self.rect(Part::ScaleText);
-                let text: String = self.scale_text.iter().collect();
-                self.field(p, r, custom && self.focus == Field::Scale, &text, caret);
-                self.text_in(p, "%", [r[0] + r[2], r[1], 0.0, r[3]], self.px(6.4), TEXT);
+                if custom {
+                    let r = self.rect(Part::ScaleText);
+                    let text: String = self.scale_text.iter().collect();
+                    self.field(p, r, self.focus == Field::Scale, &text, caret);
+                    self.text_in(p, "%", [r[0] + r[2], r[1], 0.0, r[3]], self.px(6.4), TEXT);
+                }
                 self.check(
                     p,
                     self.rect(Part::PaperByPage),
@@ -2438,13 +2429,13 @@ mod tests {
     fn tile_orientation_print_what_and_preview() {
         let mut d = PrintDialog::new(vec!["A".into(), "B".into()], None, 2, 0);
         d.set_page_sizes(vec![(1224.0, 1584.0), (612.0, 792.0)]);
-        d.set_papers(vec![
-            Some(Paper {
+        d.set_answer(
+            "A",
+            PaperAnswer::Known(Paper {
                 size: (612.0, 792.0),
                 area: [18.0, 18.0, 576.0, 756.0],
             }),
-            None,
-        ]);
+        );
         d.layout(&Fixed, (1600.0, 1000.0), 1.25);
         let click = |d: &mut PrintDialog, part| {
             let (x, y) = centre(d, part);
@@ -2494,10 +2485,13 @@ mod tests {
     fn preview_follows_page_setting_paper_and_margins() {
         let mut d = PrintDialog::new(vec!["A".into()], None, 1, 0);
         d.set_page_sizes(vec![(612.0, 792.0)]);
-        d.set_papers(vec![Some(Paper {
-            size: (612.0, 792.0),
-            area: [18.0, 18.0, 576.0, 756.0],
-        })]);
+        d.set_answer(
+            "A",
+            PaperAnswer::Known(Paper {
+                size: (612.0, 792.0),
+                area: [18.0, 18.0, 576.0, 756.0],
+            }),
+        );
         d.layout(&Fixed, (1600.0, 1000.0), 1.25);
         let before = d.shown()[0].zoom;
         // A4 with 20 mm left and 10 mm top margins: the preview's paper is A4 and the page

@@ -247,9 +247,23 @@ impl ReaderWindow {
             };
             p.text(&self.t(key), r[0] + self.px(8.8), y, body, MUTED);
         }
+        // Titles wider than the panel are scrolled sideways (round 31).
+        let step = self.px(17.6);
+        let titles: Vec<(&str, crate::TextStyle, f32)> = rows
+            .iter()
+            .map(|(_, item, depth, ..)| {
+                let st = crate::TextStyle {
+                    bold: item.bold,
+                    ..body
+                };
+                let x = self.px(8.0) + *depth as f32 * step + self.px(12.8) + self.px(17.6);
+                (item.title.as_str(), st, x)
+            })
+            .collect();
+        let r = [r[0] - self.sideways31(&titles), r[1], r[2], r[3]];
         let depths: Vec<usize> = rows.iter().map(|row| row.2).collect();
         let mut cont = [false; 18];
-        let (b, step) = (self.px(7.2), self.px(17.6));
+        let b = self.px(7.2);
         let mut out = Vec::new();
         for (i, (path, item, depth, has_kids, open)) in rows.into_iter().enumerate() {
             if y > r[1] + r[3] {

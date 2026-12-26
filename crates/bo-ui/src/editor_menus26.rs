@@ -54,6 +54,15 @@ impl EditorWindow {
                 self.design.tool = None;
                 self.tools.tool = None;
                 self.r.set_tool(Tool::Select);
+                // A click on the icon takes the tool, one on the name below opens the menu
+                // (reference, round 31).
+                let (x, y) = self.pointer();
+                let icon = self.r.control_rect("ed.selectMenu").is_some_and(|b| {
+                    crate::editor_window::inside([b[0], b[1], b[2], b[3] / 2.0], x, y)
+                });
+                if icon {
+                    return true;
+                }
                 self.menu10(
                     &[
                         (

@@ -72,6 +72,8 @@ impl PrintDialog {
         match p {
             Part::Summarize => self.summarize_on14(),
             Part::Collate => self.copies > 1,
+            // Round 31: nothing to ask or print with while the driver has not answered.
+            Part::Properties | Part::Ok => !self.waiting31(),
             // Round 12: Bleed Marks only with Scale; both sides fixed by Tile / Booklet.
             Part::Bleed => self.handling == super::Handling::Scale,
             Part::Duplex => !matches!(

@@ -6,6 +6,82 @@ use crate::store::Document;
 use crate::{resolve, text_string, PdfDocument};
 use lopdf::{Dictionary, Object, Stream, StringFormat};
 
+/// Device rectangles as user-space quads (x1 y1 x2 y2 x3 y3 x4 y4: upper left, upper right,
+/// lower left, lower right as viewers write them) and the box round them.
+pub(crate) fn quads_of(inv: M, rects: &[[f32; 4]]) -> Option<(Vec<f32>, [f32; 4])> {
+    let mut list = Vec::new();
+    let mut b = [
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    ];
+    for r in rects {
+        let ul = apply(inv, r[0], r[1]);
+        let ur = apply(inv, r[2], r[1]);
+        let ll = apply(inv, r[0], r[3]);
+        let lr = apply(inv, r[2], r[3]);
+        for (x, y) in [ul, ur, ll, lr] {
+            b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+            list.extend([x, y]);
+        }
+    }
+    b[0].is_finite().then_some((list, b))
+}
+
+/// Appearance of a text markup over `quads`; its graphics state goes into `res`.
+pub(crate) fn markup_content(
+    kind: AnnotKind,
+    quads: &[f32],
+    [r, g, b]: [f32; 3],
+    opacity: f32,
+    res: &mut Dictionary,
+) -> String {
+    if kind == AnnotKind::Highlight {
+        let mut gs = Dictionary::new();
+        gs.set("Type", Object::Name(b"ExtGState".to_vec()));
+        gs.set("BM", Object::Name(b"Multiply".to_vec()));
+        gs.set("ca", Object::Real(opacity));
+        let mut ext = Dictionary::new();
+        ext.set("GS0", gs);
+        res.set("ExtGState", ext);
+        let mut s = format!("/GS0 gs {r} {g} {b} rg\n");
+        for q in quads.chunks_exact(8) {
+            s.push_str(&format!(
+                "{} {} m {} {} l {} {} l {} {} l h f\n",
+                q[0], q[1], q[2], q[3], q[6], q[7], q[4], q[5]
+            ));
+        }
+        return s;
+    }
+    let mut s = String::new();
+    if opacity < 0.999 {
+        res.set("ExtGState", alpha_state(opacity));
+        s.push_str("/GS0 gs\n");
+    }
+    s.push_str(&format!("{r} {g} {b} RG\n"));
+    for q in quads.chunks_exact(8) {
+        let h = ((q[1] - q[5]).powi(2) + (q[0] - q[4]).powi(2)).sqrt();
+        let t = if kind == AnnotKind::StrikeOut {
+            0.45
+        } else {
+            0.1
+        };
+        let (x0, y0) = (q[4] + (q[0] - q[4]) * t, q[5] + (q[1] - q[5]) * t);
+        let (x1, y1) = (q[6] + (q[2] - q[6]) * t, q[7] + (q[3] - q[7]) * t);
+        if kind == AnnotKind::Squiggly {
+            let up = (q[0] - q[4], q[1] - q[5]);
+            s.push_str(&squiggle((x0, y0), (x1, y1), up, (h / 14.0).max(0.6)));
+            continue;
+        }
+        s.push_str(&format!(
+            "{} w {x0} {y0} m {x1} {y1} l S\n",
+            (h / 14.0).max(0.6)
+        ));
+    }
+    s
+}
+
 /// Kind of a comment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnnotKind {
@@ -428,66 +504,15 @@ impl PdfDocument {
         let inv = invert(base).ok_or("page matrix")?;
         // Device rectangles to user-space quads (x1 y1 x2 y2 x3 y3 x4 y4: upper left, upper
         // right, lower left, lower right as viewers write them).
-        let mut quad_list = Vec::new();
-        let mut lo = (f32::INFINITY, f32::INFINITY);
-        let mut hi = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-        for r in &a.rects {
-            let ul = apply(inv, r[0], r[1]);
-            let ur = apply(inv, r[2], r[1]);
-            let ll = apply(inv, r[0], r[3]);
-            let lr = apply(inv, r[2], r[3]);
-            for p in [ul, ur, ll, lr] {
-                lo = (lo.0.min(p.0), lo.1.min(p.1));
-                hi = (hi.0.max(p.0), hi.1.max(p.1));
-            }
-            quad_list.extend_from_slice(&[ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]);
-        }
-        if !lo.0.is_finite() {
-            return Err("no area".into());
-        }
-        let rect = [lo.0, lo.1, hi.0, hi.1];
+        let (quad_list, rect) = quads_of(inv, &a.rects).ok_or("no area")?;
         let [r, g, b] = a.color.map(|c| f32::from(c) / 255.0);
         let mut res = Dictionary::new();
         let content = match a.kind {
-            AnnotKind::Highlight => {
-                let mut gs = Dictionary::new();
-                gs.set("Type", Object::Name(b"ExtGState".to_vec()));
-                gs.set("BM", Object::Name(b"Multiply".to_vec()));
-                gs.set("ca", Object::Real(opacity));
-                let mut ext = Dictionary::new();
-                ext.set("GS0", gs);
-                res.set("ExtGState", ext);
-                let mut s = format!("/GS0 gs {r} {g} {b} rg\n");
-                for q in quad_list.chunks_exact(8) {
-                    s.push_str(&format!(
-                        "{} {} m {} {} l {} {} l {} {} l h f\n",
-                        q[0], q[1], q[2], q[3], q[6], q[7], q[4], q[5]
-                    ));
-                }
-                s
-            }
-            AnnotKind::Underline | AnnotKind::StrikeOut | AnnotKind::Squiggly => {
-                let mut s = format!("{r} {g} {b} RG\n");
-                for q in quad_list.chunks_exact(8) {
-                    let h = ((q[1] - q[5]).powi(2) + (q[0] - q[4]).powi(2)).sqrt();
-                    let t = if a.kind == AnnotKind::StrikeOut {
-                        0.45
-                    } else {
-                        0.1
-                    };
-                    let (x0, y0) = (q[4] + (q[0] - q[4]) * t, q[5] + (q[1] - q[5]) * t);
-                    let (x1, y1) = (q[6] + (q[2] - q[6]) * t, q[7] + (q[3] - q[7]) * t);
-                    if a.kind == AnnotKind::Squiggly {
-                        let up = (q[0] - q[4], q[1] - q[5]);
-                        s.push_str(&squiggle((x0, y0), (x1, y1), up, (h / 14.0).max(0.6)));
-                        continue;
-                    }
-                    s.push_str(&format!(
-                        "{} w {x0} {y0} m {x1} {y1} l S\n",
-                        (h / 14.0).max(0.6)
-                    ));
-                }
-                s
+            AnnotKind::Highlight
+            | AnnotKind::Underline
+            | AnnotKind::StrikeOut
+            | AnnotKind::Squiggly => {
+                markup_content(a.kind, &quad_list, [r, g, b], opacity, &mut res)
             }
             AnnotKind::Note => note_icon(rect, [r, g, b]),
             AnnotKind::TextBox => {
@@ -530,7 +555,7 @@ impl PdfDocument {
                 rect[3] - rect[1] - 1.5
             ),
         };
-        let content = if faded && a.kind != AnnotKind::Highlight {
+        let content = if faded && !a.kind.marks_text() {
             res.set("ExtGState", alpha_state(opacity));
             format!("/GS0 gs\n{content}")
         } else {

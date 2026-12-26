@@ -221,6 +221,8 @@ pub struct ReaderView {
     extra_views: Vec<([f32; 4], (f32, f32))>,
     /// Form fields drawn on this background (Highlight Fields, BlueReader round 11).
     field_tint: Option<bo_render::Rgba>,
+    /// The widget drawn without the tint, and its page (round 31).
+    plain_widget: Option<(usize, (u32, u16))>,
     /// Comments left out and every line drawn hair-thin (BlueReader round 24).
     pub(crate) hide_comments: bool,
     pub(crate) thin_lines: bool,
@@ -273,6 +275,7 @@ impl ReaderView {
             contrast: None,
             required_tint: None,
             field_tint: None,
+            plain_widget: None,
             hide_comments: false,
             thin_lines: false,
             text_mark9: None,
@@ -601,7 +604,7 @@ impl ReaderView {
         {
             return (0, f32::NEG_INFINITY);
         }
-        let p = self.current_page();
+        let p = self.page_at_quarter();
         let r = self.rects.get(p).copied().unwrap_or([0.0; 4]);
         let frac = if r[3] > 0.0 {
             (self.scroll.1 - r[1]) / r[3]
@@ -623,8 +626,37 @@ impl ReaderView {
         }
     }
 
-    /// The page shown in single layouts, or the one at the view's centre line.
+    /// The page shown in single layouts; else the one with the largest part of it in the view,
+    /// the first of equals, and the last page at the end of the document (measured on the
+    /// reference at 8, 38, 46 and 64 %, round 31).
     pub fn current_page(&self) -> usize {
+        if matches!(self.layout, Layout::Single | Layout::Facing) {
+            return self.single_page;
+        }
+        let (_, end) = self.scroll_range_y();
+        if end > 0.5 && self.scroll.1 >= end - 0.5 {
+            let last = self.rects.len().saturating_sub(1);
+            return self.row_of(last).first().copied().unwrap_or(last);
+        }
+        let (top, bottom) = (
+            self.scroll.1,
+            self.scroll.1 + self.frame[3] - self.under_bar(),
+        );
+        let mut best = (0, 0.0);
+        for (i, r) in self.rects.iter().enumerate() {
+            if r[1] >= bottom {
+                break;
+            }
+            let seen = (r[1] + r[3]).min(bottom) - r[1].max(top);
+            if seen > best.1 + 0.5 {
+                best = (i, seen);
+            }
+        }
+        best.0
+    }
+
+    /// The page a quarter down the view: its place is kept when the pages are laid out again.
+    fn page_at_quarter(&self) -> usize {
         if matches!(self.layout, Layout::Single | Layout::Facing) {
             return self.single_page;
         }
@@ -637,7 +669,6 @@ impl ReaderView {
                 break;
             }
         }
-        // Facing rows: the left page of the row.
         best
     }
 
@@ -751,6 +782,16 @@ impl ReaderView {
         };
         self.scroll.1 = y;
         self.clamp_scroll();
+    }
+
+    /// Show page `i` with its top edge at the top of the view (a destination of the document's
+    /// own opening action, round 31).
+    pub(crate) fn go_to_edge31(&mut self, i: usize) {
+        self.go_to(i, None);
+        if matches!(self.layout, Layout::Continuous | Layout::ContinuousFacing) {
+            self.scroll.1 += self.margin();
+            self.clamp_scroll();
+        }
     }
 
     /// Scroll by device pixels; in single layouts scrolling past the end turns the page.
@@ -1015,6 +1056,7 @@ impl ReaderView {
             // reference reader draws them (16 pt note: 20 px at 125 %, round 10).
             no_zoom: 1.0 / (self.zoom * PT).max(0.01),
             field_tint: self.field_tint,
+            plain_widget: self.plain_widget.map(|w| w.1),
             required_tint: self.required_tint,
             print_what: if self.hide_comments {
                 bo_pdfread::PrintWhat::Document
@@ -1869,6 +1911,16 @@ impl ReaderView {
         self.lru.clear();
         for g in &mut self.generation {
             *g += 1;
+        }
+    }
+
+    /// The widget (page, number) drawn without the tint; its page is drawn again.
+    pub(crate) fn set_plain_widget(&mut self, w: Option<(usize, (u32, u16))>) {
+        let was = std::mem::replace(&mut self.plain_widget, w);
+        if was != w && self.field_tint.is_some() {
+            for (page, _) in was.into_iter().chain(w) {
+                self.invalidate_page(page);
+            }
         }
     }
 

@@ -6358,8 +6358,9 @@ impl SheetEngine {
             .sheets
             .get(sheet)
             .ok_or(EngineError::PageOutOfRange(sheet))?;
-        // A sheet whose rows without a height are all as high as each other keeps the number.
-        let own_default = ws.format.custom_height;
+        // Rows without a height are all as high as each other in such a sheet, and where no
+        // display scale is set: the number is kept.
+        let own_default = ws.format.custom_height || self.display_ppp.is_none();
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -7528,25 +7529,6 @@ mod tests {
         );
         let w = e.geometry(0).unwrap().col_width(0);
         assert!(w > 150.0, "autofit width {w}");
-        // A row set by hand follows its wrapped text again.
-        let at = rng(8, 1, 8, 1);
-        e.set_input(0, 8, 1, "several words that need lines")
-            .unwrap();
-        run(
-            &mut e,
-            json!({ "cmd": "format", "sheet": 0, "range": at, "patch": { "wrap": true } }),
-        );
-        let wrapped = e.geometry(0).unwrap().row_height(8);
-        run(
-            &mut e,
-            json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 8, "last": 8, "size": 15 }),
-        );
-        run(
-            &mut e,
-            json!({ "cmd": "autofit", "sheet": 0, "rows": true, "first": 8, "last": 8 }),
-        );
-        let h = e.geometry(0).unwrap().row_height(8);
-        assert!(h > 30.0 && (h - wrapped).abs() < 1e-6, "{h} {wrapped}");
         run(
             &mut e,
             json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 2, "last": 3, "size": 30 }),
@@ -7608,6 +7590,37 @@ mod tests {
             back.info().unwrap().sheets[0].merges,
             Vec::<[u32; 4]>::new()
         );
+    }
+
+    #[test]
+    fn autofit_gives_a_row_back_to_its_text() {
+        let size = |e: &mut SheetEngine| e.geometry(0).unwrap().row_height(8);
+        for scale in [Some(1.25), None] {
+            let mut e = engine();
+            e.set_display_scale(scale);
+            let at = rng(8, 1, 8, 1);
+            e.set_input(0, 8, 1, "several words that need lines")
+                .unwrap();
+            run(
+                &mut e,
+                json!({ "cmd": "format", "sheet": 0, "range": at, "patch": { "wrap": true } }),
+            );
+            let wrapped = size(&mut e);
+            run(
+                &mut e,
+                json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 8, "last": 8, "size": 15 }),
+            );
+            run(
+                &mut e,
+                json!({ "cmd": "autofit", "sheet": 0, "rows": true, "first": 8, "last": 8 }),
+            );
+            let h = size(&mut e);
+            assert!(h > 30.0, "{h}");
+            // Without a display scale rows do not follow their text: the height is kept.
+            if scale.is_some() {
+                assert!((h - wrapped).abs() < 1e-6, "{h} {wrapped}");
+            }
+        }
     }
 
     #[test]

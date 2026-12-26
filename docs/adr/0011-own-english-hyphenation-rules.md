@@ -36,3 +36,10 @@ Không có mạng trong môi trường phát triển để kiểm chứng tiêu 
   khác tiếng Anh không được gạch nối.
 - Xem xét lại khi có một tệp mẫu tiếng Anh với giấy phép đã kiểm chứng nằm trong danh sách cho phép: thay `points()` bằng
   thuật toán Liang trên tệp đó, giữ nguyên phần áp dụng trong `paragraph.rs`.
+
+## Bổ sung 2026-12-26 (vòng bố cục 16)
+- Thêm quy tắc trọng âm tự viết: nguyên âm ngắn mang trọng âm giữ phụ âm theo sau (`ben-e-fit`, `tech-nol-ogy`,
+  `pop-u-la-tion`), nguyên âm dài hoặc không trọng âm thì không (`de-ci-sion`, `stu-dent`). Trọng âm suy từ đuôi từ
+  (`-ic`, `-ity`, `-ation`, …) hoặc âm tiết thứ ba từ cuối.
+- Thêm danh sách ngoại lệ ngắn tự viết tay (`EXCEPTIONS` trong `hyphen.rs`) cho từ thường gặp mà quy tắc chia sai.
+  Đây không phải tệp mẫu hay từ điển của bên thứ ba.

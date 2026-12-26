@@ -661,6 +661,25 @@ export type NotePos = 'pageBottom' | 'beneathText' | 'sectEnd' | 'docEnd';
 /** §17.18.74 note numbering restart. */
 export type NoteRestart = 'continuous' | 'eachSect' | 'eachPage';
 
+/** Numbering and placement of footnotes or endnotes (§17.11.11, §17.11.4). */
+export interface NoteOptions {
+  pos?: NotePos | null;
+  /** §17.18.59 ST_NumberFormat. */
+  fmt?: string | null;
+  start?: number | null;
+  restart?: NoteRestart | null;
+}
+
+/** Number format of captions (§17.16.4.3.1). */
+export type CaptionFormat = 'ARABIC' | 'alphabetic' | 'ALPHABETIC' | 'roman' | 'ROMAN';
+
+/** A kind of caption: SEQ identifier, next number at the caret, format. */
+export interface CaptionSeq {
+  seq: string;
+  next: number;
+  format: CaptionFormat;
+}
+
 /**
  * Open header/footer or footnote/endnote editor, edited in place on the page
  * (mirrors `bo_engine::story::StoryState`).
@@ -1179,13 +1198,8 @@ export type EditCommand =
   | {
       cmd: 'setNoteOptions';
       endnote?: boolean;
-      options: {
-        pos?: NotePos;
-        fmt?: string;
-        start?: number;
-        restart?: NoteRestart;
-      };
-      scope?: 'section' | 'document';
+      options: NoteOptions;
+      scope?: 'section' | 'document' | 'forward';
     }
   | { cmd: 'editHeaderFooter'; page: number; header: boolean }
   /** Spelling as you type (CORE-SPELL-004): marks, word at a point, ignore / add, on-off. */
@@ -1307,7 +1321,26 @@ export type EditCommand =
   | { cmd: 'deleteComments'; ids: number[] }
   | { cmd: 'mergeUpdateLabels' }
   | { cmd: 'nextComment'; forward: boolean }
-  | { cmd: 'insertToc' | 'crossReferenceTargets' }
+  | { cmd: 'crossReferenceTargets' }
+  /**
+   * References › Table of Contents (TOC, §17.16.5.68): the usual one without choices. `control`:
+   * a table of the gallery, in its content control; `replace`: in place of the one there is;
+   * `manual`: entries typed by hand instead of a field, the text of each level.
+   */
+  | {
+      cmd: 'insertToc';
+      spec?: Partial<TocSpec> & { format?: string };
+      title?: string;
+      control?: boolean;
+      replace?: boolean;
+      manual?: string[];
+    }
+  /** The document's table of contents for the dialogs (`toc`). */
+  | { cmd: 'tocState' }
+  /** Update the table of contents: only its page numbers (`pages`) or all of it. */
+  | { cmd: 'updateToc'; pages?: boolean }
+  /** Mark an entry of the table of contents after the selection (TC, §17.16.5.66). */
+  | { cmd: 'markTocEntry'; text: string; level: number }
   /** References › Table of Contents › Remove Table of Contents. */
   | { cmd: 'removeToc' }
   /**
@@ -1399,6 +1432,23 @@ export type EditCommand =
   /** Stop the editing restriction (the password must match). */
   | { cmd: 'unprotectDocument'; password?: string | null }
   | { cmd: 'insertCaption'; label: string; text: string }
+  /** The Caption dialog: `text` follows the number as typed; `format` for all of the label. */
+  | {
+      cmd: 'insertCaptionWith';
+      label: string;
+      text?: string;
+      above?: boolean;
+      excludeLabel?: boolean;
+      format?: CaptionFormat;
+    }
+  /** The kinds of captions in the document (`captions`). */
+  | { cmd: 'captionState' }
+  /** Numbering and placement of the notes at the caret (`noteSetup`). */
+  | { cmd: 'noteSetup' }
+  /** Shift+F5: the caret goes to the place of the edit before. */
+  | { cmd: 'goToLastEdit' }
+  /** Where Go To can move (`places`). */
+  | { cmd: 'goToPlaces'; kind: 'line' | 'table' | 'field' | 'equation' }
   /** Insert a table of figures (`TOC \c`), an index (`INDEX`) or a table of authorities (`TOA`). */
   | {
       cmd: 'insertReferenceTable';
@@ -1605,6 +1655,34 @@ export interface WatermarkSpec {
   /** Percent; absent = automatic. */
   scale?: number | null;
   washout?: boolean;
+}
+
+/** Leader before the right-aligned page numbers of a table (§17.18.85 ST_TabTlc). */
+export type TocLeader = 'none' | 'dot' | 'hyphen' | 'underscore';
+
+/** The choices of the Table of Contents dialog (mirrors `bo_edit::toc::TocSpec`). */
+export interface TocSpec {
+  /** Heading levels shown, 1 to this one. */
+  levels: number;
+  /** Built from the headings (`\o`), from other styles (`\t`), outline levels (`\u`), TC fields. */
+  headings: boolean;
+  styles: { style: string; level: number }[];
+  outline: boolean;
+  entries: boolean;
+  pageNumbers: boolean;
+  rightAlign: boolean;
+  leader: TocLeader;
+  links: boolean;
+}
+
+/** The document's table of contents (mirrors `bo_edit::toc::TocState`). */
+export interface TocState {
+  exists: boolean;
+  atCaret: boolean;
+  /** The choices of the one at the caret, else of the first, else the usual ones. */
+  spec: TocSpec;
+  /** Paragraph styles by name; `level`: that of a heading. */
+  styles: { name: string; level?: number }[];
 }
 
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
@@ -1925,6 +2003,14 @@ export interface EditResult {
   control?: ControlInfo;
   /** ASK / FILLIN questions of `fieldPrompts`. */
   fieldPrompts?: import('./mailMerge').MergePrompt[];
+  /** Kinds of captions in the document (`captionState`). */
+  captions?: CaptionSeq[];
+  /** Footnote and endnote options at the caret (`noteSetup`). */
+  noteSetup?: { footnotes: NoteOptions; endnotes: NoteOptions };
+  /** Places Go To can move to (`goToPlaces`). */
+  places?: Pos[];
+  /** The table of contents (`tocState`). */
+  toc?: TocState;
   /** The field the selection covers or the caret touches. */
   field?: FieldAtCaret;
   /** The legacy form field at the caret. */

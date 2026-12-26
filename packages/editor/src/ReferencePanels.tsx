@@ -5,59 +5,6 @@ import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
-/** Insert caption dialog: label (SEQ identifier, §17.16.5.56) and text. */
-export function CaptionPanel({ run, onClose }: { run: Run; onClose: () => void }) {
-  const { t } = useTranslation();
-  const labels = [t('references.figure'), t('references.table'), t('references.equation')];
-  const [label, setLabel] = useState(labels[0]!);
-  const [text, setText] = useState('');
-  const insert = async () => {
-    await run({ cmd: 'insertCaption', label, text });
-    onClose();
-  };
-  return (
-    <div className={styles.panel} role="dialog" aria-label={t('references.captionTitle')}>
-      <strong>{t('references.captionTitle')}</strong>
-      <label className={styles.panelRow}>
-        {t('references.label')}
-        <select
-          data-testid="caption-label"
-          value={label}
-          onChange={(e) => setLabel(e.target.value)}
-        >
-          {labels.map((l) => (
-            <option key={l} value={l}>
-              {l}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className={styles.panelRow}>
-        <input
-          autoFocus
-          data-testid="caption-text"
-          aria-label={t('references.captionText')}
-          placeholder={t('references.captionText')}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void insert();
-            if (e.key === 'Escape') onClose();
-          }}
-        />
-      </div>
-      <div className={styles.panelRow}>
-        <button type="button" data-testid="caption-insert" onClick={() => void insert()}>
-          {t('references.insert')}
-        </button>
-        <button type="button" onClick={onClose}>
-          {t('references.cancel')}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /** Mail-merge field picker (MERGEFIELD, ECMA-376 Part 1, §17.16.5.35). */
 export function MergeFieldPanel({
   merge,

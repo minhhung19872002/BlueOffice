@@ -131,7 +131,8 @@ fn puts_content(cmd: &Command) -> bool {
             | Command::InsertEmptyField
             | Command::Enclose { .. }
             | Command::InsertFormField { .. }
-            | Command::InsertToc
+            | Command::InsertToc(_)
+            | Command::MarkTocEntry { .. }
             | Command::InsertReferenceTable { .. }
             | Command::InsertCrossReference { .. }
             | Command::InsertEquation { .. }

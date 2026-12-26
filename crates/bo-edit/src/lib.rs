@@ -14,6 +14,7 @@ pub mod autocorrect;
 mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
+pub mod captions;
 pub mod charfx;
 pub mod cite;
 mod collate;
@@ -61,6 +62,7 @@ pub mod table_look;
 pub mod table_style_edit;
 pub mod table_tools;
 mod text_moves;
+pub mod toc;
 pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
@@ -591,6 +593,16 @@ pub struct SectionState {
     /// Footnote placement of the section, when set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub footnote_pos: Option<bo_model::NotePos>,
+}
+
+/// Numbering and placement of the notes at the caret, for the Footnote and Endnote dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSetup {
+    /// §17.11.11 footnotePr of the section, else of the document.
+    pub footnotes: section::NoteOptions,
+    /// §17.11.4 endnotePr.
+    pub endnotes: section::NoteOptions,
 }
 
 /// The table holding the caret.
@@ -2390,107 +2402,21 @@ impl Session {
     /// Insert a table of contents (`TOC \o "1-3" \h \z \u`, §17.16.5.68) at the caret
     /// and fill it.
     pub fn insert_toc(&mut self, pages_of: &mut dyn FnMut(&Document) -> Vec<u32>) -> Result<usize> {
-        let mut n = 0;
-        let env = self.fields_now();
-        self.leave_floating_object();
-        self.edit(|tx, sel| {
-            let (a, b) = sel.ordered();
-            let at = tx.delete_range(a, b)?;
-            let paths = tx.paths();
-            let path = path_of(tx.doc, &paths, at.para)?;
-            if path.len() != 2 {
-                return Err(EditError::Unsupported(
-                    "table of contents inside a table".into(),
-                ));
-            }
-            let p = para_clone(tx.doc, &path)?;
-            let len = para_len(&p);
-            let (prefix, index) = split_path(&path);
-            let insert_at = if at.offset == 0 {
-                index
-            } else {
-                if at.offset < len {
-                    tx.split(at)?;
-                }
-                index + 1
-            };
-            let toc = fields::new_toc_paragraph("TOC \\o \"1-3\" \\h \\z \\u");
-            tx.insert_blocks(prefix, insert_at, vec![Block::Paragraph(toc)])?;
-            n = tx.update_fields(pages_of, &env)?;
-            let caret = Pos::new(at.para.min(tx.paths().len().saturating_sub(1)), 0);
-            Ok(Selection::caret(caret))
-        })?;
-        self.fix_selection();
-        Ok(n)
-    }
-
-    /// Remove the first table of contents of the body (§17.16.5.68 TOC field with its result
-    /// paragraphs) in one undo step; `false` when the body has none.
-    pub fn remove_toc(&mut self) -> Result<bool> {
-        let found = self.doc.sections.iter().enumerate().find_map(|(si, s)| {
-            fields::toc_ranges(&s.blocks)
-                .into_iter()
-                .find(|t| fields::field_kind(t.instr()) == "TOC")
-                .map(|t| (si, t.first, t.last, s.blocks.len()))
-        });
-        let Some((si, first, last, len)) = found else {
-            return Ok(false);
-        };
-        self.edit(|tx, _| {
-            let remove = tx.doc.sections[si].blocks[first..=last].to_vec();
-            // A section keeps at least one paragraph.
-            let insert = if remove.len() == len {
-                vec![Block::Paragraph(Paragraph::new(
-                    ParaProps::default(),
-                    Vec::new(),
-                ))]
-            } else {
-                Vec::new()
-            };
-            tx.push(Op::Blocks {
-                path: vec![si],
-                index: first,
-                remove,
-                insert,
-            })?;
-            let paths = tx.paths();
-            let at = paths
-                .iter()
-                .position(|p| p.len() == 2 && p[0] == si && p[1] >= first)
-                .unwrap_or(paths.len().saturating_sub(1));
-            Ok(Selection::caret(Pos::new(at, 0)))
-        })?;
-        self.fix_selection();
-        Ok(true)
+        self.insert_toc_with(&toc::TocInsert::default(), pages_of)
     }
 
     /// Insert a caption paragraph after the caret's paragraph: `label n: text` with a
     /// `SEQ label` field (§17.16.5.56).
     pub fn insert_caption(&mut self, label: &str, text: &str) -> Result<Selection> {
-        let label = label.trim();
-        if label.is_empty() || label.contains(char::is_whitespace) {
-            return Err(EditError::Unsupported("caption label".into()));
-        }
-        let at = self.selection.ordered().1;
-        let n = fields::next_seq(&self.doc, label, at.para);
-        let cap = fields::caption_paragraph(label, n, text);
-        let need = fields::ensure_styles(&self.doc.styles, &["Caption".to_owned()]);
-        self.edit(|tx, _| {
-            if let Some(new) = need {
-                tx.push(Op::Styles {
-                    old: Box::new(tx.doc.styles.clone()),
-                    new: Box::new(new),
-                })?;
-            }
-            let paths = tx.paths();
-            let path = path_of(tx.doc, &paths, at.para)?;
-            let (prefix, index) = split_path(&path);
-            let mut cap = cap;
-            tx.new_mark(&mut cap.props);
-            cap.runs = para::rebuild(tx.mark_new(&[], 0, para::flatten(&cap)));
-            let len = para_len(&cap);
-            tx.insert_blocks(prefix, index + 1, vec![Block::Paragraph(cap)])?;
-            Ok(Selection::caret(Pos::new(at.para + 1, len)))
+        let text = text.trim();
+        self.insert_caption_with(&captions::CaptionSpec {
+            label: label.to_owned(),
+            text: if text.is_empty() {
+                String::new()
+            } else {
+                format!(": {text}")
+            },
+            ..captions::CaptionSpec::default()
         })
     }
 

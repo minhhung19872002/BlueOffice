@@ -1683,7 +1683,8 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   // Table of contents in, then out.
   await page.getByRole('tab', { name: 'References', exact: true }).click();
   await page.keyboard.press('Control+Home');
-  await page.locator('[data-command="references.insertToc"]').first().click();
+  await openDocMenu(page, 'references.insertToc', 'toc');
+  await page.locator('[data-toc-design="dotted"]').click();
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.locator('[data-command="view.focusedReader"]').first().click();
   const reader = page.getByTestId('reader-text');

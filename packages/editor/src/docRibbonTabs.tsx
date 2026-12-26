@@ -25,6 +25,7 @@ import {
   ThemePartPanel,
   WatermarkPanel,
 } from './PageBackgroundDialogs';
+import { TocGallery } from './TocDialogs';
 import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
 import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
 import { GalleryPreview, type ShowPreview } from './shapeFormat/livePreview';
@@ -737,10 +738,11 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         id: 'toc',
         label: t('docRibbon.groups.toc'),
         items: [
-          split(big('references.insertToc', 'docRibbon.toc', 'doc.toc'), [
-            entry('references.insertToc', 'docRibbon.insertToc', 'doc.toc'),
-            entry('references.removeToc', 'commands.references.removeToc'),
-          ]),
+          drop('references.insertToc', 'docRibbon.toc', 'doc.toc', [], {
+            menuContent: (close) => (
+              <TocGallery run={c.runFocus} close={close} onCommand={(id) => exec(id)} />
+            ),
+          }),
           drop('references.addText', 'docRibbon.addText', 'doc.tocAdd', addText, small),
           named('references.updateToc', 'docRibbon.updateTable', 'doc.update'),
         ],
@@ -749,9 +751,9 @@ export function referencesTab(c: DocRibbonContext): RibbonTab {
         id: 'footnotes',
         label: t('docRibbon.groups.footnotes'),
         launcher: {
-          id: 'references.convertNotes',
-          label: t('commands.references.convertNotes'),
-          onSelect: () => exec('references.convertNotes'),
+          id: 'references.noteDialog',
+          label: t('commands.references.noteDialog'),
+          onSelect: () => exec('references.noteDialog'),
         },
         items: [
           big('insert.footnote', 'docRibbon.insertFootnote', 'doc.footnote'),
@@ -1197,6 +1199,8 @@ export function searchOnlyTab(c: DocRibbonContext): RibbonTab {
         items: [
           item('layout.pageSetup', 'commands.layout.pageSetup', null),
           item('references.convertNotes', 'commands.references.convertNotes', null),
+          item('references.noteDialog', 'commands.references.noteDialog', null),
+          item('references.markTocEntry', 'commands.references.markTocEntry', null),
           item('insert.field', 'commands.insert.field', null),
         ],
       },

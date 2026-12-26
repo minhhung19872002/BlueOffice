@@ -4145,6 +4145,12 @@ impl Numbering {
 /// Format a list number (ECMA-376 Part 1, §17.18.59).
 pub fn format_number(n: i32, f: &NumFormat) -> String {
     match f {
+        // §17.18.59 ST_NumberFormat `chicago`: * † ‡ §, doubled after the fourth, and so on.
+        NumFormat::Other(o) if o == "chicago" && n > 0 => {
+            let (i, times) = ((n - 1) % 4, (n - 1) / 4 + 1);
+            let sign = ['*', '†', '‡', '§'][i as usize];
+            std::iter::repeat_n(sign, times as usize).collect()
+        }
         NumFormat::Decimal | NumFormat::Other(_) => n.to_string(),
         NumFormat::DecimalZero => format!("{n:02}"),
         NumFormat::LowerLetter => letters(n).to_lowercase(),

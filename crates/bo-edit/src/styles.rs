@@ -1427,7 +1427,8 @@ fn with_builtin(sheet: &bo_model::StyleSheet, id: &str) -> bo_model::StyleSheet 
     if out.styles.iter().any(|s| s.id == id) {
         return out;
     }
-    let Some(b) = crate::builtin_style(id) else {
+    let Some(b) = crate::builtin_style(id).or_else(|| crate::fields::builtin_field_style(id))
+    else {
         return out;
     };
     if b.based_on.as_deref() == Some("Normal") && !out.styles.iter().any(|s| s.id == "Normal") {

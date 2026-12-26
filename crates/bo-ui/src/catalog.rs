@@ -443,7 +443,7 @@ pub fn command(id: &str, sec: &SectionState) -> Option<Command> {
         "insert.pageBreak" => Some(Command::InsertPageBreak),
         "insert.footnote" => from_json(json!({ "cmd": "insertNote", "endnote": false })),
         "insert.endnote" => from_json(json!({ "cmd": "insertNote", "endnote": true })),
-        "insert.toc" | "references.toc" => Some(Command::InsertToc),
+        "insert.toc" | "references.toc" => from_json(json!({ "cmd": "insertToc" })),
         "references.updateToc" | "fields.update" => from_json(json!({ "cmd": "updateFields" })),
         "insert.equation" => from_json(json!({ "cmd": "insertEquation", "text": "a^2+b^2=c^2" })),
         "insert.header" => {

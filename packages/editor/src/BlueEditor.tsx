@@ -3709,7 +3709,16 @@ function EditorInner({
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertToc' }),
     });
-    r.register({ id: 'references.updateToc', isEnabled: hasDoc, run: () => updateFields() });
+    // Update Table: asks what to update; the document's fields when it has no table of contents.
+    r.register({
+      id: 'references.updateToc',
+      isEnabled: hasDoc,
+      run: async () => {
+        const r = await controller.current?.run({ cmd: 'tocState' });
+        if (r?.toc?.exists) store.setState({ dialog: 'updateToc' });
+        else store.setState({ status: { kind: 'info', key: 'status.noToc' } });
+      },
+    });
     // Captions › Update Table, Index › Update Index, Table of Authorities › Update: the
     // document's fields again, while the caret is in such a table (as in word processors).
     for (const [id, kind] of [
@@ -3837,7 +3846,7 @@ function EditorInner({
     r.register({
       id: 'references.insertCaption',
       isEnabled: hasDoc,
-      run: () => store.setState({ panel: 'caption' }),
+      run: () => store.setState({ dialog: 'caption' }),
     });
     r.register({
       id: 'references.crossReference',
@@ -3845,13 +3854,16 @@ function EditorInner({
       run: () => store.setState({ panel: 'crossref' }),
     });
     // Tables of figures, indexes, tables of authorities, note conversion (ReferenceDialogs).
-    for (const [id, dialog] of [
+    for (const [id, dialog, shortcut] of [
+      ['references.noteDialog', 'footnotes'],
       ['references.tableOfFigures', 'tableOfFigures'],
       ['references.markEntry', 'markEntry'],
       ['references.insertIndex', 'insertIndex'],
       ['references.markCitation', 'markCitation'],
       ['references.insertToa', 'insertToa'],
       ['references.convertNotes', 'convertNotes'],
+      ['references.customToc', 'toc'],
+      ['references.markTocEntry', 'tocEntry', 'Alt+Shift+O'],
       // Citations and bibliography (CitationDialogs, CORE-CITE-001).
       ['references.insertCitation', 'insertCitation'],
       ['references.newSource', 'newSource'],
@@ -8108,6 +8120,21 @@ function EditorInner({
                 onClose={closeDialog}
               />
             )}
+            {state.dialog === 'caption' && (
+              <CaptionDialog
+                run={runCommand}
+                onTable={!!state.edit?.format.table}
+                onClose={closeDialog}
+              />
+            )}
+            {state.dialog === 'footnotes' && (
+              <FootnoteDialog
+                run={runCommand}
+                sections={state.edit?.format.section?.count ?? 1}
+                canInsert={!state.edit?.story}
+                onClose={closeDialog}
+              />
+            )}
             {isCitationDialog(state.dialog) && (
               <CitationDialog
                 which={state.dialog}
@@ -8298,7 +8325,6 @@ function EditorInner({
                 onClose={closePanel}
               />
             )}
-            {state.panel === 'caption' && <CaptionPanel run={runCommand} onClose={closePanel} />}
             {state.panel === 'savePassword' && (
               <SavePasswordPanel
                 onSet={(password) => void runCommand({ cmd: 'setSavePassword', password })}

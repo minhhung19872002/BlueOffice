@@ -88,13 +88,12 @@ test.describe('Home: moving with Enter / Tab', () => {
     const errors = await openSheet(page);
     await goTo(page, 'B2:C3');
     // B2 → B3 → C2 → C3 → B2 (down the columns), the range stays selected.
-    const seen: string[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (const [i, next] of ['B3', 'C2', 'C3', 'B2'].entries()) {
       await page.keyboard.type(String(i + 1));
       await page.keyboard.press('Enter');
-      seen.push(await nameBox(page).inputValue());
+      await expect(nameBox(page)).toHaveValue(next);
     }
-    expect(seen.every((s) => s === 'B2:C3')).toBe(true);
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B2:C3');
     await expectInput(page, 'B2', '1');
     await expectInput(page, 'B3', '2');
     await expectInput(page, 'C2', '3');
@@ -177,7 +176,7 @@ test.describe('Home: typing and editing a cell', () => {
     await goTo(page, 'B2:C4');
     await page.keyboard.type('7');
     await page.keyboard.press('Control+Enter');
-    await expect(nameBox(page)).toHaveValue('B2:C4');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B2:C4');
     for (const ref of ['B2', 'B3', 'B4', 'C2', 'C3', 'C4']) await expectInput(page, ref, '7');
     // One undo step removes them all.
     await page.keyboard.press('Control+z');
@@ -216,13 +215,13 @@ test.describe('Home: jumping and selecting', () => {
     await expectAt(page, 'A5');
     await goTo(page, 'A1');
     await page.keyboard.press('Control+Shift+ArrowDown');
-    await expect(nameBox(page)).toHaveValue('A1:A5');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:A5');
     // The moving end (A5) jumps: nothing on its right in row 5, so to the last column.
     await page.keyboard.press('Control+Shift+ArrowRight');
-    await expect(nameBox(page)).toHaveValue('A1:XFD5');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:XFD5');
     await goTo(page, 'A1');
     await page.keyboard.press('Control+Shift+ArrowRight');
-    await expect(nameBox(page)).toHaveValue('A1:D1');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:D1');
     expect(errors).toEqual([]);
   });
 
@@ -240,7 +239,7 @@ test.describe('Home: jumping and selecting', () => {
     await expectAt(page, 'A1');
     await goTo(page, 'B3');
     await page.keyboard.press('Control+Shift+End');
-    await expect(nameBox(page)).toHaveValue('B3:C6');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B3:C6');
     expect(errors).toEqual([]);
   });
 
@@ -256,19 +255,19 @@ test.describe('Home: jumping and selecting', () => {
     // Whole columns / rows are shown as a click on their header selects them: the used rows /
     // columns, at least 1000 rows and 26 columns (the reference names them C:C and 3:3).
     await page.keyboard.press('Control+Space');
-    await expect(nameBox(page)).toHaveValue('C1:C1000');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C1:C1000');
     await goTo(page, 'C3');
     await page.keyboard.press('Shift+Space');
-    await expect(nameBox(page)).toHaveValue('A3:Z3');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A3:Z3');
     await goTo(page, 'C3');
     await page.keyboard.press('Control+a');
-    await expect(nameBox(page)).toHaveValue('B2:C3');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B2:C3');
     await page.keyboard.press('Control+a');
-    await expect(nameBox(page)).toHaveValue('A1:Z1000');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:Z1000');
     // In an empty area Ctrl+A selects the whole sheet at once.
     await goTo(page, 'H20');
     await page.keyboard.press('Control+a');
-    await expect(nameBox(page)).toHaveValue('A1:Z1000');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:Z1000');
     expect(errors).toEqual([]);
   });
 
@@ -555,7 +554,10 @@ test.describe('Home: Go To', () => {
       await page.getByTestId('goto-ref').fill(key === 'F5' ? 'C7' : 'B2:D3');
       await page.getByTestId('goto-ref').press('Enter');
       await expect(dialog).toHaveCount(0);
-      await expect(nameBox(page)).toHaveValue(key === 'F5' ? 'C7' : 'B2:D3');
+      await expect(page.getByTestId('sheet-overlay')).toHaveAttribute(
+        'data-sel',
+        key === 'F5' ? 'C7' : 'B2:D3',
+      );
       await expect(mode(page)).toHaveAttribute('data-mode', 'ready');
       await expect(editor(page)).toHaveValue('');
     }

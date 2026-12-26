@@ -1341,7 +1341,9 @@ function SlideEditorInner({
 
   const endShow = useCallback(() => {
     setView(returnView);
-    const n = Math.min(pos.slide, Math.max(0, count - 1));
+    // From the end screen: the last slide of the playing order, not of the deck.
+    const last = showRun.order[showRun.order.length - 1] ?? 0;
+    const n = Math.min(pos.slide < count ? pos.slide : last, Math.max(0, count - 1));
     setCurrent(n);
     run({ cmd: 'goTo', slide: n });
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -1380,7 +1382,7 @@ function SlideEditorInner({
       setEndKey((k) => k + 1);
       setEndState({ ink: !ink.isEmpty(), timings: kept });
     }
-  }, [returnView, count, pos.slide, run, ink, clock, rec]);
+  }, [returnView, count, pos.slide, showRun, run, ink, clock, rec]);
 
   /** Keep (or drop) the show's ink and rehearsed timings: one undo step each. */
   const finishEnd = useCallback(

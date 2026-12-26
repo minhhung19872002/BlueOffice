@@ -1323,7 +1323,7 @@ struct Written<'a> {
 }
 
 /// (run, item) of the starts and ends of the content controls that begin and end in `runs`;
-/// one around several paragraphs has no element in ODF.
+/// one around several paragraphs has no element in ODF (see [`controls_around_paragraphs`]).
 fn paired_controls(runs: &[bo_model::Run]) -> std::collections::HashSet<(usize, usize)> {
     let mut open = Vec::new();
     let mut out = std::collections::HashSet::new();
@@ -1345,6 +1345,29 @@ fn paired_controls(runs: &[bo_model::Run]) -> std::collections::HashSet<(usize, 
         }
     }
     out
+}
+
+/// The block-level controls that begin or end in `runs` and go on in other paragraphs, as
+/// attributes of the paragraph.
+fn controls_around_paragraphs(runs: &[bo_model::Run]) -> String {
+    let paired = paired_controls(runs);
+    let mut starts = Vec::new();
+    let mut ends = 0;
+    for (ri, r) in runs
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.props.del.is_none())
+    {
+        for (ci, c) in r.content.iter().enumerate() {
+            match c {
+                _ if paired.contains(&(ri, ci)) => {}
+                RunContent::ControlStart(cc) if cc.block => starts.push(&**cc),
+                RunContent::ControlEnd(true) => ends += 1,
+                _ => {}
+            }
+        }
+    }
+    fields::controls_around(starts.into_iter(), ends)
 }
 
 fn write_inline(
@@ -2451,6 +2474,7 @@ impl Ctx<'_> {
         let mut marks = String::new();
         crate::odt_revision::write_mark(&mut marks, "mark-inserted", p.props.mark_ins.as_ref());
         crate::odt_revision::write_mark(&mut marks, "mark-deleted", p.props.mark_del.as_ref());
+        marks.push_str(&controls_around_paragraphs(&p.runs));
         out.push_str(&format!(
             r#"<text:{tag} text:style-name="{name}"{level}{marks}>"#
         ));
@@ -3000,6 +3024,10 @@ impl Ctx<'_> {
             }
             let mut changes = String::new();
             crate::odt_revision::write_row(&mut changes, &row.props);
+            changes.push_str(&fields::controls_around(
+                row.props.controls.iter(),
+                row.props.controls_end.into(),
+            ));
             if row_attrs.is_empty() {
                 out.push_str(&format!("<table:table-row{changes}>"));
             } else {
@@ -3023,6 +3051,7 @@ impl Ctx<'_> {
                 });
                 let mut changes = String::new();
                 crate::odt_revision::write_cell(&mut changes, &cell.props, old.as_deref());
+                changes.push_str(&fields::controls_around(cell.props.controls.iter(), 0));
                 if cell.props.v_merge == Some(bo_model::VMerge::Continue) {
                     for _ in 0..span {
                         out.push_str(&format!("<table:covered-table-cell{changes}/>"));

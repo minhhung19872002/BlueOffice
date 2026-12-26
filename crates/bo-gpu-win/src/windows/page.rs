@@ -180,12 +180,14 @@ impl Axis {
     }
 
     /// A hairline centred at `c` of `width` user units: (centre, width) covering whole pixels.
+    /// The width is rounded down, at least one pixel, as desktop word processors do (measured
+    /// at 120 dpi: ½ pt and 1 pt lines are 1 pixel wide, 2¼ pt lines 3).
     fn snap_line(self, c: f32, width: f32) -> (f32, f32) {
         let scale = self.scale.abs();
         if scale < 1e-6 {
             return (c, width);
         }
-        let pixels = (width * scale).round().max(1.0);
+        let pixels = (width * scale + 0.01).floor().max(1.0);
         let device = c * self.scale + self.offset;
         // Odd widths centre on a pixel centre, even widths on a pixel boundary.
         let centre = if pixels % 2.0 == 1.0 {

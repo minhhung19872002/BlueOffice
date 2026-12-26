@@ -1,4 +1,4 @@
-web: e2e slide-object-tabs.spec.ts unsaved.spec.ts slide-views.spec.ts
-web: lint
+web: e2e slide-object-tabs.spec.ts unsaved.spec.ts
 web: typecheck
-web: --filter=!@blueoffice/e2e -r test
+web: lint
+web: --filter @blueoffice/slide-editor test

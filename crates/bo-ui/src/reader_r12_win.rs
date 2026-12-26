@@ -962,7 +962,7 @@ impl ReaderWindow {
 mod tests;
 
 /// Percent-escape text for a `mailto:` field.
-fn mail_escape12(s: &str) -> String {
+pub(crate) fn mail_escape12(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {

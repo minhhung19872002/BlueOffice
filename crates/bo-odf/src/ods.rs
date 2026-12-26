@@ -2122,6 +2122,11 @@ enum Slot<'a> {
     Empty,
 }
 
+/// The lines of a text; `\r\n` is one break.
+fn lines(s: &str) -> impl Iterator<Item = &str> {
+    s.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
+}
+
 /// §14.1 `office:annotation`.
 fn write_note(out: &mut String, n: &CellComment) {
     out.push_str("<office:annotation");
@@ -2139,7 +2144,7 @@ fn write_note(out: &mut String, n: &CellComment) {
         out.push_str(&escape(&n.author));
         out.push_str("</dc:creator>");
     }
-    for line in n.text.split('\n') {
+    for line in lines(&n.text) {
         out.push_str("<text:p>");
         write_text(out, line);
         out.push_str("</text:p>");
@@ -2671,10 +2676,10 @@ fn write_cell(
     // Paragraphs of (text, span style) pieces.
     let mut paras: Vec<Vec<(&str, Option<&str>)>> = vec![Vec::new()];
     if c.spans.is_empty() || !matches!(c.value, CellValue::String(_)) {
-        paras = text.split('\n').map(|l| vec![(l, None)]).collect();
+        paras = lines(&text).map(|l| vec![(l, None)]).collect();
     } else {
         for sp in &c.spans {
-            for (i, piece) in sp.text.split('\n').enumerate() {
+            for (i, piece) in lines(&sp.text).enumerate() {
                 if i > 0 {
                     paras.push(Vec::new());
                 }
@@ -2795,67 +2800,59 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         .collect();
     plain.sort_by_key(|s| plain_table_style(s));
     plain.dedup_by_key(|s| plain_table_style(s));
-    if !doc.styles.is_empty()
-        || !doc.text_styles.is_empty()
-        || shapes > 0
-        || !sizes.columns.is_empty()
-        || !sizes.rows.is_empty()
-        || !plain.is_empty()
-        || !paged.is_empty()
-    {
-        content.push_str("<office:automatic-styles>");
-        for s in &plain {
-            content.push_str(&format!(
-                r#"<style:style style:name="{}" style:family="table">{}</style:style>"#,
-                plain_table_style(s).unwrap_or_default(),
-                table_properties(s.hidden, s.rtl)
-            ));
-        }
-        // §19.507 style:master-page-name ties a table to its page style.
-        for (k, s, _) in &paged {
-            content.push_str(&format!(
+    // §3.15.3, also without styles: LibreOffice 24.2 crashes on an annotation without it.
+    content.push_str("<office:automatic-styles>");
+    for s in &plain {
+        content.push_str(&format!(
+            r#"<style:style style:name="{}" style:family="table">{}</style:style>"#,
+            plain_table_style(s).unwrap_or_default(),
+            table_properties(s.hidden, s.rtl)
+        ));
+    }
+    // §19.507 style:master-page-name ties a table to its page style.
+    for (k, s, _) in &paged {
+        content.push_str(&format!(
                 r#"<style:style style:name="taP{k}" style:family="table" style:master-page-name="Mp{k}">{}</style:style>"#,
                 table_properties(s.hidden, s.rtl)
             ));
-        }
-        for ns in &doc.number_styles {
-            crate::numfmt::write_number_style(&mut content, &ns.name, &ns.code);
-        }
-        // §17.16 / §17.17 column and row styles.
-        for (i, w) in sizes.columns.iter().enumerate() {
-            content.push_str(&format!(
+    }
+    for ns in &doc.number_styles {
+        crate::numfmt::write_number_style(&mut content, &ns.name, &ns.code);
+    }
+    // §17.16 / §17.17 column and row styles.
+    for (i, w) in sizes.columns.iter().enumerate() {
+        content.push_str(&format!(
                 r#"<style:style style:name="co{}" style:family="table-column"><style:table-column-properties style:column-width="{}pt"/></style:style>"#,
                 i + 1,
                 crate::units::fmt_num(*w, 2)
             ));
-        }
-        for (i, h) in sizes.rows.iter().enumerate() {
-            content.push_str(&format!(
+    }
+    for (i, h) in sizes.rows.iter().enumerate() {
+        content.push_str(&format!(
                 r#"<style:style style:name="ro{}" style:family="table-row"><style:table-row-properties style:row-height="{}pt" style:use-optimal-row-height="false"/></style:style>"#,
                 i + 1,
                 crate::units::fmt_num(*h, 2)
             ));
-        }
-        for cs in &doc.styles {
-            write_cell_style(&mut content, cs);
-        }
-        for ts in &doc.text_styles {
-            write_text_style(&mut content, ts);
-        }
-        for (k, sh) in doc
-            .sheets
-            .iter()
-            .flat_map(|s| {
-                s.shapes
-                    .iter()
-                    .chain(s.groups.iter().flat_map(|g| &g.shapes))
-            })
-            .enumerate()
-        {
-            crate::ods_shape::write_graphic_style(&mut content, &format!("gr{}", k + 1), sh);
-        }
-        content.push_str("</office:automatic-styles>");
     }
+    for cs in &doc.styles {
+        write_cell_style(&mut content, cs);
+    }
+    for ts in &doc.text_styles {
+        write_text_style(&mut content, ts);
+    }
+    for (k, sh) in doc
+        .sheets
+        .iter()
+        .flat_map(|s| {
+            s.shapes
+                .iter()
+                .chain(s.groups.iter().flat_map(|g| &g.shapes))
+        })
+        .enumerate()
+    {
+        crate::ods_shape::write_graphic_style(&mut content, &format!("gr{}", k + 1), sh);
+    }
+    content.push_str("</office:automatic-styles>");
     content.push_str("<office:body><office:spreadsheet");
     if let Some(p) = &doc.structure_protection {
         content.push_str(r#" table:structure-protected="true""#);
@@ -3697,9 +3694,7 @@ mod tests {
             })
             .collect();
         let bytes = write_ods(&doc).unwrap();
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
-        let mut xml = String::new();
-        std::io::Read::read_to_string(&mut zip.by_name("content.xml").unwrap(), &mut xml).unwrap();
+        let xml = content_of(&doc);
         for (f, plain) in formulas {
             let f = escape(f);
             assert_eq!(
@@ -3711,6 +3706,38 @@ mod tests {
         assert_eq!(
             read_ods(&bytes).unwrap().sheets[0].cells,
             doc.sheets[0].cells
+        );
+    }
+
+    fn content_of(doc: &SpreadsheetDoc) -> String {
+        let bytes = write_ods(doc).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("content.xml").unwrap(), &mut xml).unwrap();
+        xml
+    }
+
+    #[test]
+    fn plain_sheets_have_automatic_styles_and_single_line_breaks() {
+        let mut doc = SpreadsheetDoc::default();
+        doc.sheets.push(Sheet {
+            name: "S".into(),
+            cells: vec![Cell {
+                row: 0,
+                col: 0,
+                value: CellValue::String("một\r\nhai".into()),
+                formula: None,
+                style: None,
+                link: None,
+                spans: Vec::new(),
+            }],
+            ..Sheet::default()
+        });
+        let xml = content_of(&doc);
+        assert!(xml.contains("<office:automatic-styles>"), "{xml}");
+        assert!(
+            xml.contains("<text:p>một</text:p><text:p>hai</text:p>"),
+            "{xml}"
         );
     }
 }

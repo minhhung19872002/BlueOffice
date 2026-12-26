@@ -3399,15 +3399,10 @@ impl<'a> Ctx<'a> {
         };
         let mut out = String::new();
         self.blocks(&mut out, blocks, None, None, 0);
-        // §19.475 style:display: one that is switched off.
-        let display = if shown {
-            ""
-        } else {
-            r#" style:display="false""#
-        };
-        out = format!("<style:{tag}{display}>{}{out}", self.prelude());
-        out.push_str(&format!("</style:{tag}>"));
-        out
+        // One that is switched off is an element of ours: with §19.475 style:display other
+        // applications show those of left and first pages all the same.
+        let ns = if shown { "style" } else { "bo" };
+        format!("<{ns}:{tag}>{}{out}</{ns}:{tag}>", self.prelude())
     }
 }
 
@@ -3550,15 +3545,13 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             if x[0].is_some() {
                 regions.push_str(&hf.region(tag, x[0], true));
             } else if !variants.is_empty() {
-                // Left and first page variants only follow a style:header (footer); a hidden
-                // or empty one stands for the missing default. Hidden, it would switch off the
-                // others too.
-                let used = (active[1] && even.is_some()) || (active[2] && first.is_some());
-                regions.push_str(&if used {
-                    format!(r#"<style:{tag} bo:absent="true"><text:p/></style:{tag}>"#)
-                } else {
-                    format!(r#"<style:{tag} style:display="false"/>"#)
-                });
+                // Left and first page variants only follow a style:header (footer): an empty one
+                // stands for the missing default. Hidden, it would switch off the others too.
+                if (active[1] && even.is_some()) || (active[2] && first.is_some()) {
+                    regions.push_str(&format!(
+                        r#"<style:{tag} bo:absent="true"><text:p/></style:{tag}>"#
+                    ));
+                }
             }
             regions.push_str(&variants);
         }

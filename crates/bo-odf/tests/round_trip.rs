@@ -531,6 +531,10 @@ fn headers_switched_off_round_trip() {
     doc.sections[0].headers.default = Some(vec![para(|_| {}, vec![txt("mặc định")])]);
     doc.sections[0].headers.first = Some(vec![para(|_| {}, vec![txt("trang đầu")])]);
     doc.sections[0].footers.even = Some(vec![para(|_| {}, vec![txt("trang chẵn")])]);
+    // Other applications show them in spite of style:display (§19.475).
+    let styles = part(&doc, "styles.xml");
+    assert!(!styles.contains("<style:header-first"), "{styles}");
+    assert!(!styles.contains("<style:footer"), "{styles}");
     let got = back(&doc);
     assert!(!got.sections[0].title_page);
     assert!(!got.even_and_odd_headers);

@@ -3402,7 +3402,9 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 })
             };
             let mut region = |tag: &str| {
-                let el = m.child(STYLE, tag)?;
+                let el = m
+                    .child(STYLE, tag)
+                    .or_else(|| m.child(crate::ns::BO, tag))?;
                 if !shown(tag) && (!tag.contains('-') || el.elements().next().is_none()) {
                     return None;
                 }

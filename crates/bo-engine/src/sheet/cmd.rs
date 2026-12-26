@@ -3411,8 +3411,6 @@ impl SheetEngine {
                 sheet,
                 width: Some(_),
             } => check(ws(*sheet)?, A::FormatColumns),
-            C::ClearLinks { sheet, .. } => check(ws(*sheet)?, A::InsertHyperlinks),
-            C::ClearComments { sheet, .. } => check(ws(*sheet)?, A::Objects),
             C::PasteAspect { sheet, aspect, .. }
                 if *aspect != super::paste_aspect::PasteAspect::Link =>
             {
@@ -3441,7 +3439,9 @@ impl SheetEngine {
             | C::ClearCf { sheet, .. }
             | C::SetValidation { sheet, .. }
             | C::SetValidationRule { sheet, .. } => check(ws(*sheet)?, A::FormatCells),
-            C::SetHyperlink { sheet, .. } => check(ws(*sheet)?, A::InsertHyperlinks),
+            C::SetHyperlink { sheet, .. } | C::ClearLinks { sheet, .. } => {
+                check(ws(*sheet)?, A::InsertHyperlinks)
+            }
             C::Resize { sheet, rows, .. }
             | C::Autofit { sheet, rows, .. }
             | C::Hide { sheet, rows, .. } => check(ws(*sheet)?, rows_or_cols(*rows)),
@@ -3526,6 +3526,7 @@ impl SheetEngine {
             | C::PutDrawing { sheet, .. }
             | C::DeleteShape { sheet, .. }
             | C::SetNote { sheet, .. }
+            | C::ClearComments { sheet, .. }
             | C::DeleteNotes { sheet, .. }
             | C::MoveNote { sheet, .. } => check(ws(*sheet)?, A::Objects),
             C::FormatShapes { sheet, command, .. } if super::shape_format::edits(command) => {

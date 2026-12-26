@@ -312,10 +312,11 @@ impl SheetEngine {
         let cells = dv::disjoint(&cells);
         if let Some(rule) = &mut rule {
             let first = (cells[0].first.row, cells[0].first.col);
-            for f in [&mut rule.formula1, &mut rule.formula2] {
-                if let Some(f) = f {
-                    *f = dv::rebase(f, at, first);
-                }
+            for f in [&mut rule.formula1, &mut rule.formula2]
+                .into_iter()
+                .flatten()
+            {
+                *f = dv::rebase(f, at, first);
             }
             rule.sqref.clone_from(&cells);
         }
@@ -495,11 +496,10 @@ fn doubt(
         }
         return match cells.area_at(sheet, one, at, at.0, at.1) {
             Some((_, r)) if r.first.row == r.last.row || r.first.col == r.last.col => None,
-            Some(_) => Some(("listShape", "formula1")),
             // A table name stands for its rows.
             None if bo_sheet::cells::resolve_ref(wb, sheet, one).is_some() => None,
             None if value(one).first().is_error() => Some(("error", "formula1")),
-            None => Some(("listShape", "formula1")),
+            _ => Some(("listShape", "formula1")),
         };
     }
     let a = value(one);

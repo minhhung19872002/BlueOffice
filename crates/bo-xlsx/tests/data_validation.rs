@@ -1,5 +1,7 @@
 //! Data validation rules as another spreadsheet writes them (ECMA-376 Part 1, §18.3.1.32;
 //! [MS-XLSX] x14 `CT_DataValidation`, `x12ac:list`).
+// Test helpers may unwrap: a panic is the desired failure mode here.
+#![allow(clippy::unwrap_used)]
 
 use bo_opc::{Limits, Package};
 use bo_xlsx::{read_xlsx, write_xlsx};

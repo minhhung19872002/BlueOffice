@@ -191,6 +191,23 @@ export class GridLink {
   readonly pickList = async (): Promise<void> => this.tools?.pickList();
 }
 
+/** Holds what Insert Function and the function lists do with the cell and formula of now. */
+export class FunctionLink {
+  private opener: (() => void) | null = null;
+  private putter: ((name: string) => Promise<void>) | null = null;
+
+  openWith(open: () => void): void {
+    this.opener = open;
+  }
+
+  putWith(put: (name: string) => Promise<void>): void {
+    this.putter = put;
+  }
+
+  readonly open = (): void => this.opener?.();
+  readonly put = async (name: string): Promise<void> => this.putter?.(name);
+}
+
 /** Selects what Go To Special asks for; false when the sheet has none. */
 export async function selectSpecial(
   s: SheetEditorState,

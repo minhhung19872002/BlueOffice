@@ -3,6 +3,24 @@
 [graph]
 all-features = false
 
+# Known security holes and unmaintained crates (rustsec.org). Every exception needs a reason,
+# and goes away when a fixed version can be used.
+[advisories]
+version = 2
+unmaintained = "all"
+yanked = "warn"
+ignore = [
+  { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (bo-sign): signing takes secret-dependent time. The fix is rsa 0.10, a new major version together with p256/p384 0.14 and their ASN.1 crates. We sign one document at a person's request with their own key and offer nobody a signing or decrypting service to time." },
+  { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 through p256/p384 0.13 (bo-sign): same limits and same upgrade as rsa above." },
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser: unmaintained, no known hole. Base of bo-text and rustybuzz; the successor (skrifa) is a rewrite of the font code." },
+  { id = "RUSTSEC-2026-0206", reason = "rustybuzz: unmaintained, no known hole. The successor (harfrust) goes with skrifa and changes text shaping, so all page baselines must be checked again." },
+  { id = "RUSTSEC-2026-0215", reason = "smallstr: unmaintained, no known hole. Comes with yrs (bo-collab)." },
+  { id = "RUSTSEC-2024-0370", reason = "proc-macro-error: unmaintained, build time only. Comes with the GTK 3 crates of Tauri on Linux." },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant: merged into zbus 6. Comes with tauri-plugin-single-instance on Linux." },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names: merged into zbus 6, see zvariant." },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: merged into zbus 6, see zvariant." },
+]
+
 [licenses]
 version = 2
 confidence-threshold = 0.9

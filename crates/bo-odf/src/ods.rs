@@ -2831,20 +2831,10 @@ fn write_cell(
             if let Some(st) = style {
                 out.push_str(&format!(r#"<text:span text:style-name="{}">"#, escape(st)));
             }
-            // §6.1.8 text:a inside the span: Calc drops the text of a span inside a link.
             if let Some(href) = &c.link {
-                out.push_str(&format!(
-                    r#"<text:a xlink:type="simple" xlink:href="{}"{}>"#,
-                    escape(href),
-                    c.link_title.as_ref().map_or_else(String::new, |t| format!(
-                        r#" office:title="{}""#,
-                        escape(t).replace('\n', "&#10;")
-                    ))
-                ));
-            }
-            write_text(out, piece);
-            if c.link.is_some() {
-                out.push_str("</text:a>");
+                write_linked(out, piece, href, c.link_title.as_deref());
+            } else {
+                write_text(out, piece);
             }
             if style.is_some() {
                 out.push_str("</text:span>");
@@ -2855,6 +2845,46 @@ fn write_cell(
     out.push_str("</table:");
     out.push_str(element);
     out.push('>');
+}
+
+/// `text` in links to `href` (§6.1.8 text:a) for a cell.
+fn write_linked(out: &mut String, text: &str, href: &str, title: Option<&str>) {
+    let mut attrs = format!(r#"xlink:type="simple" xlink:href="{}""#, escape(href));
+    if let Some(t) = title {
+        // §19.387 office:title
+        attrs.push_str(&format!(
+            r#" office:title="{}""#,
+            escape(t).replace('\n', "&#10;")
+        ));
+    }
+    let mut inner = String::new();
+    write_text(&mut inner, text);
+    write_links(out, &inner, &attrs, "");
+}
+
+/// The characters of `inner` (escaped text and empty elements) in links with `attrs`: Calc and
+/// Impress drop the `text:span`, `text:s`, `text:tab` and `text:line-break` elements in a link,
+/// so these stay outside, with `own` attributes.
+pub(crate) fn write_links(out: &mut String, inner: &str, attrs: &str, own: &str) {
+    if inner.is_empty() {
+        out.push_str(&format!("<text:a {attrs}></text:a>"));
+    }
+    // Escaped text has no `<` of its own.
+    let mut rest = inner;
+    while !rest.is_empty() {
+        let element = rest.starts_with('<');
+        let end = rest.find(if element { "/>" } else { "<" });
+        let (piece, after) = rest.split_at(end.unwrap_or(rest.len()));
+        if element {
+            out.push_str(piece);
+            out.push_str(own);
+            out.push_str("/>");
+            rest = after.strip_prefix("/>").unwrap_or_default();
+        } else {
+            out.push_str(&format!("<text:a {attrs}>{piece}</text:a>"));
+            rest = after;
+        }
+    }
 }
 
 /// Text with spaces/tabs encoded so that they survive white-space collapsing.

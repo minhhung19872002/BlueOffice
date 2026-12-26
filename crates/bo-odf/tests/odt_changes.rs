@@ -34,12 +34,13 @@ fn run(text: &str, props: RunProps) -> Run {
 }
 
 fn document(blocks: Vec<Block>) -> Document {
-    let mut d = Document::default();
-    d.sections = vec![bo_model::Section {
-        blocks,
-        ..bo_model::Section::default()
-    }];
-    d
+    Document {
+        sections: vec![bo_model::Section {
+            blocks,
+            ..bo_model::Section::default()
+        }],
+        ..Document::default()
+    }
 }
 
 fn blocks(d: &Document) -> &[Block] {

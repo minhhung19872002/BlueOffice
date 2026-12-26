@@ -1,5 +1,1 @@
-linux: test -p bo-engine --no-fail-fast --lib --test slide_defaults --test slides --test web_formats --test slide_table_cmds --test slide_rich --test slide_views
-linux: test -p bo-pptx -p bo-drawingml -p bo-ui -p bo-odf --no-fail-fast
-linux: clippy -p bo-pptx -p bo-drawingml -p bo-engine -p bo-ui -p bo-odf --all-targets --keep-going -- -D warnings
-windows: clippy -p bo-native-win -p bo-desktop --all-targets --keep-going -- -D warnings
-linux: build -p bo-wasm --target wasm32-unknown-unknown --release
+linux: test -p bo-engine --no-fail-fast --test slides

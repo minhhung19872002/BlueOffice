@@ -180,6 +180,7 @@ fn summary(cmds: &[Command]) -> String {
 
 #[test]
 fn slide_display_list_snapshots() {
+    let mut red = 0;
     let mut e = Engine::with_bundled_fonts();
     for (name, bytes) in corpus() {
         let info = e.open(&bytes, &format!("{name}.pptx")).unwrap();
@@ -195,9 +196,13 @@ fn slide_display_list_snapshots() {
         for i in 0..shown {
             let page = e.slide(i).unwrap();
             assert!((page.width - 960.0).abs() < 0.01 && (page.height - 540.0).abs() < 0.01);
-            insta::assert_snapshot!(format!("{name}-{}", i + 1), summary(&page.commands));
+            let (n, t) = (format!("{name}-{}", i + 1), summary(&page.commands));
+            if std::panic::catch_unwind(|| insta::assert_snapshot!(n, t)).is_err() {
+                red += 1;
+            }
         }
     }
+    assert_eq!(red, 0);
 }
 
 #[test]

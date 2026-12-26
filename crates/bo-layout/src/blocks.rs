@@ -2053,13 +2053,7 @@ pub(crate) fn layout_table(
         k
     };
     let markup = ctx.view == RevisionView::Markup;
-    // §17.4.1 bidiVisual (kept verbatim among the table properties): a right-to-left table.
-    let bidi_visual = t.props.unknown.iter().any(|r| {
-        let x = r.xml.trim_start();
-        x.starts_with("<w:bidiVisual")
-            && !x.contains("w:val=\"0\"")
-            && !x.contains("w:val=\"false\"")
-    });
+    let bidi_visual = t.props.is_right_to_left();
 
     let mut rows: Vec<RowBox> = Vec::with_capacity(nrows);
     let mut tall: Vec<(usize, usize, f32)> = Vec::new(); // (first row, span, needed height)

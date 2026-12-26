@@ -11,7 +11,8 @@ use crate::Engine;
 /// Farthest distance (points) from a table at which its lines and handles are reached.
 const REACH: f32 = 15.0;
 
-/// One cell as laid out on the page (points), between two lines of the table's grid.
+/// One cell as laid out on the page (points), between two lines of the table's grid. The lines
+/// count from the left as seen, in a right-to-left table (§17.4.1 bidiVisual) too.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct FrameCell {
     /// 0-based row.
@@ -113,6 +114,16 @@ impl Engine {
                 from = to;
             }
         }
+        let ends = cells
+            .iter()
+            .any(|c| c.row + 1 == t.table.rows.len() || rows_below(t.table, c) == 0);
+        if t.table.props.is_right_to_left() {
+            let last = cells.iter().map(|c| c.to).max().unwrap_or(0);
+            let n = t.table.grid.len().max(last);
+            for c in &mut cells {
+                (c.from, c.to) = (n - c.to, n - c.from);
+            }
+        }
         let has = |row: usize| cells.iter().any(|c| c.row == row);
         // A header row alone above later rows is a repeated one (§17.4.49 tblHeader).
         let next = cells.iter().map(|c| c.row).find(|r| *r > 0);
@@ -123,9 +134,7 @@ impl Engine {
             text: [here[0] + margins[0], here[0] + here[2] - margins[1]],
             margins,
             starts: has(0) && next.is_none_or(|r| r == 1),
-            ends: cells
-                .iter()
-                .any(|c| c.row + 1 == t.table.rows.len() || rows_below(t.table, c) == 0),
+            ends,
             cells,
         })
     }

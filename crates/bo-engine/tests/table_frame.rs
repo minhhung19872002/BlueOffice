@@ -91,3 +91,39 @@ fn lines_and_size_move_as_dragged() {
     }
     assert_eq!(frame(&mut e)["cells"], f["cells"]);
 }
+
+/// §17.4.1 bidiVisual: the first column is on the right; lines count from the left as seen.
+#[test]
+fn lines_of_a_right_to_left_table_follow_the_mouse() {
+    let mut e = engine();
+    let bytes = e.save_docx().unwrap();
+    let mut p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let xml = String::from_utf8(p.part("/word/document.xml").unwrap().data.clone()).unwrap();
+    let at = xml.find("<w:tblW").unwrap();
+    let rtl = format!("{}<w:bidiVisual/>{}", &xml[..at], &xml[at..]);
+    p.put_part("/word/document.xml", rtl.into_bytes());
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&p.write().unwrap(), "a.docx").unwrap();
+    let first = json!({"anchor":{"p":1,"o":0},"focus":{"p":1,"o":0}});
+    cmd(&mut e, &json!({"cmd":"setSelection","selection":first}));
+    let f = frame(&mut e);
+    assert_eq!(
+        (&f["cells"][0]["from"], &f["cells"][0]["to"]),
+        (&json!(2), &json!(3))
+    );
+    assert!(cell(&f, 0)[0] > cell(&f, 1)[0]);
+    let mut drag = |line: usize, delta: i32| {
+        let edit = json!({"kind":"columnLine","line":line,"delta":delta});
+        cmd(&mut e, &json!({"cmd":"tableEdit","edit":edit}));
+        frame(&mut e)
+    };
+    // The outer right edge, 20 pt to the left: only the first column gets narrower.
+    let g = drag(3, -400);
+    let right = |c: [f64; 4]| c[0] + c[2];
+    assert!((right(cell(&g, 0)) - right(cell(&f, 0)) + 20.0).abs() < 0.1);
+    assert!((cell(&g, 0)[0] - cell(&f, 0)[0]).abs() < 0.1);
+    // The line right of the last column, 10 pt to the right.
+    let g2 = drag(1, 200);
+    assert!((right(cell(&g2, 2)) - right(cell(&g, 2)) - 10.0).abs() < 0.1);
+    assert!((cell(&g2, 2)[0] - cell(&g, 2)[0]).abs() < 0.1);
+}

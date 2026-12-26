@@ -1,0 +1,4 @@
+windows: build --release -p bo-native-win --bins
+windows: test -p bo-native-win -p bo-savefile -p bo-pdfread --no-fail-fast
+linux: test -p bo-ui --no-fail-fast
+windows: clippy -p bo-ui -p bo-native-win -p bo-pdfread --all-targets --keep-going -- -D warnings

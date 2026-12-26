@@ -119,6 +119,8 @@ import {
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
+  savedMessage,
+  type SavedFile,
   THEME_MIME,
   MODEL3D_FILES,
   WRONG_PASSWORD,
@@ -2620,14 +2622,14 @@ function SlideEditorInner({
       }
       const notify = (reason: 'changed' | 'failed') => setStatus(t(replaceMessage(reason)));
       // Written: the name chosen in the file dialog, and where it is.
-      const written = async (saved: { path: string; name: string }) => {
+      const written = async (saved: SavedFile) => {
         setFileName(saved.name);
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
         await engine.markSaved();
         platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
-        setStatus(t('slideEditor.saved', { name: saved.path }));
+        setStatus(t(savedMessage(saved, 'slideEditor.saved'), { name: saved.path }));
       };
       typed.send();
       await ctrl.idle();

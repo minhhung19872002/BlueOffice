@@ -4042,6 +4042,8 @@ export interface StoredDocument {
   /** Opaque version for optimistic concurrency (If-Match). */
   version?: string;
   permissions: { edit: boolean; download: boolean; share: boolean };
+  /** The last save could not replace the file as a whole (see `ReplaceResult`). */
+  inPlace?: true;
 }
 
 /** Document source: LocalStorageProvider | BlueOfficeServerProvider | BlueDriveProvider | WopiProvider. */

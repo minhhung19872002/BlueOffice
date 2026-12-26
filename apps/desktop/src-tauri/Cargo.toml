@@ -23,6 +23,7 @@ base64 = "0.22"
 # Sign-in with BlueID: discovery + token endpoint natively (no CORS there); same ureq as bo-sign.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # Snap layouts over the custom maximise button, system menu (Windows; ADR-0016).
+bo-savefile = { path = "../../../crates/bo-savefile" }
 bo-winchrome = { path = "../../../crates/bo-winchrome" }
 serde.workspace = true
 serde_json.workspace = true

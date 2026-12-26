@@ -1,0 +1,5 @@
+linux: test -p bo-engine --test ui_language
+linux: clippy -p bo-engine -p bo-wasm --all-targets --keep-going -- -D warnings
+web: typecheck
+web: lint
+web: test

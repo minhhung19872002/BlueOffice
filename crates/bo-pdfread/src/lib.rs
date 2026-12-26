@@ -831,6 +831,13 @@ impl PdfDocument {
         self.doc.is_materialized()
     }
 
+    /// Objects (number, generation) that are in the file and could not be read. Saving that
+    /// writes the whole file again ([`Self::save_full`]) leaves them out, so a host can warn
+    /// first; an update appended to the file keeps them. Loads every object.
+    pub fn unreadable_objects(&self) -> &[(u32, u16)] {
+        self.doc.unread()
+    }
+
     /// Whether the document defines page labels (`/PageLabels`).
     pub fn has_page_labels(&self) -> bool {
         self.labelled

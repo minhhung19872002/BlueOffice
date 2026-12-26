@@ -1,0 +1,5 @@
+linux: test -p bo-engine --test hostile_files each_count -- --ignored --nocapture
+linux: test -p bo-pdfread --lib --test damaged_tables --test hostile --test big_form --no-fail-fast -- --nocapture
+linux: test -p bo-engine --test fuzz_cycle soak_documents -- --ignored --nocapture
+linux: test -p bo-engine --test fuzz_cycle soak_sheets -- --ignored --nocapture
+linux: test -p bo-engine -p bo-layout --test repro_files --test chartex_style --test pagination_progress --no-fail-fast

@@ -11,6 +11,8 @@
 //! Each [`Case`] carries what the engines must do with it ([`Expect`]) and what a save
 //! must keep (parts, strings).
 
+mod counts;
+
 use std::fmt::Write as _;
 use std::io::{Cursor, Read, Write};
 
@@ -2023,7 +2025,7 @@ pub fn long_word_docx(chars: usize) -> Result<Vec<u8>> {
     ))
 }
 
-/// Every hostile sample, BlueDoc, BlueSheet, then BlueSlide.
+/// Every hostile sample: BlueDoc, BlueSheet, BlueSlide, then the files with huge counts.
 ///
 /// # Errors
 /// When a sample cannot be assembled (never with the built-in inputs).
@@ -2032,6 +2034,7 @@ pub fn cases(cfg: &Config) -> Result<Vec<Case>> {
     doc_cases(cfg, &mut out)?;
     sheet_cases(cfg, &mut out)?;
     slide_cases(cfg, &mut out)?;
+    counts::cases(&mut out)?;
     Ok(out)
 }
 

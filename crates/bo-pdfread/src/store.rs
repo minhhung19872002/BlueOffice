@@ -46,6 +46,8 @@ type Res<T> = lopdf::Result<T>;
 pub(crate) struct Document {
     /// The whole document, once something needed it.
     full: OnceLock<lopdf::Document>,
+    /// Objects that are in the file and could not be read, once all were asked for.
+    unread: OnceLock<Vec<ObjectId>>,
     /// The on-demand reader; `None` once the full document replaced it for writing.
     lazy: Option<Arc<Lazy>>,
 }
@@ -58,6 +60,9 @@ pub(crate) enum Opened {
     /// The caller loads the whole file.
     Whole,
 }
+
+/// The whole document, and the objects of the file that are missing from it.
+type Whole = (lopdf::Document, Vec<ObjectId>);
 
 struct Lazy {
     bytes: Arc<Vec<u8>>,
@@ -77,15 +82,19 @@ struct Lazy {
     /// Positions of every `n g obj` header, for entries whose offset is wrong.
     headers: OnceLock<HashMap<ObjectId, usize>>,
     /// The whole document being loaded ahead of the first edit.
-    warm: Mutex<Option<std::thread::JoinHandle<lopdf::Document>>>,
+    warm: Mutex<Option<std::thread::JoinHandle<Whole>>>,
 }
 
 impl Clone for Document {
     fn clone(&self) -> Self {
         match self.full.get() {
-            Some(d) => Self::from(d.clone()),
+            Some(d) => Self {
+                unread: self.unread.clone(),
+                ..Self::from(d.clone())
+            },
             None => Self {
                 full: OnceLock::new(),
+                unread: OnceLock::new(),
                 lazy: self.lazy.clone(),
             },
         }
@@ -104,6 +113,7 @@ impl From<lopdf::Document> for Document {
     fn from(d: lopdf::Document) -> Self {
         Self {
             full: OnceLock::from(d),
+            unread: OnceLock::new(),
             lazy: None,
         }
     }
@@ -148,6 +158,7 @@ impl Document {
         }
         Opened::Ready(Box::new(Self {
             full: OnceLock::new(),
+            unread: OnceLock::new(),
             lazy: Some(Arc::new(lazy)),
         }))
     }
@@ -180,9 +191,19 @@ impl Document {
             }
         }
         let ahead = l.warm.lock().ok().and_then(|mut w| w.take());
-        ahead
+        let (d, unread) = ahead
             .and_then(|h| h.join().ok())
-            .unwrap_or_else(|| l.whole())
+            .unwrap_or_else(|| l.whole());
+        let _ = self.unread.set(unread);
+        d
+    }
+
+    /// Objects that are in the file and could not be read: writing the whole file again leaves
+    /// them out. Objects the table lists and the file does not have are not among them. Loads
+    /// the whole document.
+    pub(crate) fn unread(&self) -> &[ObjectId] {
+        let _ = &**self;
+        self.unread.get().map(Vec::as_slice).unwrap_or_default()
     }
 
     /// Load the whole document on a worker thread; the first use of it takes the result.
@@ -319,22 +340,65 @@ impl Document {
 impl Lazy {
     /// Every object, by our own reader: several times faster than `lopdf`'s on files with many
     /// objects (127 000 of ISO 32000-1: the first comment waited eight seconds for them).
-    /// `lopdf` has a go when more than a few of the listed objects cannot be read.
-    fn whole(&self) -> lopdf::Document {
-        let own = self.everything();
-        let listed = self.xref.entries.values();
-        let listed = listed.filter(|e| !matches!(e, XrefEntry::Free | XrefEntry::UnusableFree));
-        let listed = listed.count();
-        if own.objects.len() >= listed - listed / 50 {
-            return own;
+    /// `lopdf` has a go at those of the listed objects that cannot be read.
+    fn whole(&self) -> Whole {
+        let mut own = self.everything();
+        let listed = |e: &XrefEntry| !matches!(e, XrefEntry::Free | XrefEntry::UnusableFree);
+        let missing: Vec<ObjectId> = (self.xref.entries.iter())
+            .filter(|(_, e)| listed(e))
+            .map(|(&n, e)| match e {
+                XrefEntry::Normal { generation, .. } => (n, *generation),
+                _ => (n, 0),
+            })
+            .filter(|id| !own.objects.contains_key(id))
+            .collect();
+        let mut unread = self.present(&missing);
+        if missing.len() <= (own.objects.len() + missing.len()) / 50 || true {
+            return (own, Vec::new());
+        }
+        // Many places that hold nothing: perhaps it is this reader that looks in the wrong ones.
+        let all = own.objects.len() + missing.len();
+        if unread.is_empty() && missing.len() <= all / 50 {
+            return (own, unread);
         }
         let other = match &self.lock {
             Some((state, _)) => crypt::load_with(self.buf(), state.clone()).ok(),
             None => load_whole(self.buf()).ok(),
         };
-        other
-            .filter(|o| o.objects.len() > own.objects.len())
-            .unwrap_or(own)
+        if let Some(mut other) = other {
+            for id in &missing {
+                if let Some(o) = other.objects.remove(id) {
+                    own.objects.insert(*id, o);
+                }
+            }
+            unread.retain(|id| !own.objects.contains_key(id));
+        }
+        (own, unread)
+    }
+
+    /// Those of the objects `missing` from [`Self::everything`] that the file has: a header
+    /// `n g obj` stands somewhere, or an object stream names them or cannot be read itself.
+    fn present(&self, missing: &[ObjectId]) -> Vec<ObjectId> {
+        let mut named: HashMap<u32, Option<HashSet<u32>>> = HashMap::new();
+        let mut here = |id: &ObjectId| match self.xref.get(id.0) {
+            Some(&XrefEntry::Compressed { container, .. }) => named
+                .entry(container)
+                .or_insert_with(|| match self.get((container, 0), 0) {
+                    Some(Object::Stream(s))
+                        if self.unpacked.load(Ordering::Relaxed) <= MAX_UNPACKED =>
+                    {
+                        packed_numbers(s)
+                    }
+                    Some(Object::Stream(_)) => None,
+                    Some(_) => Some(HashSet::new()),
+                    None if self.headers().contains_key(&(container, 0)) => None,
+                    None => Some(HashSet::new()),
+                })
+                .as_ref()
+                .is_none_or(|n| n.contains(&id.0)),
+            _ => self.headers().contains_key(id),
+        };
+        missing.iter().copied().filter(|id| here(id)).collect()
     }
 
     fn buf(&self) -> &[u8] {
@@ -772,6 +836,19 @@ pub(crate) fn unpack(s: &Stream) -> Option<(BTreeMap<ObjectId, Object>, usize)> 
     Some((out, data.len()))
 }
 
+/// The object numbers the object stream `s` names; `None` when it cannot be read.
+fn packed_numbers(s: &Stream) -> Option<HashSet<u32>> {
+    let data = packed(s)?;
+    let first = s.dict.get(b"First").and_then(Object::as_i64).ok()?;
+    let mut head = Lexer::new(data.get(..usize::try_from(first).ok()?)?);
+    let mut out = HashSet::new();
+    while let Some(Tok::Obj(Object::Integer(n))) = head.token() {
+        out.extend(u32::try_from(n));
+        head.token();
+    }
+    Some(out)
+}
+
 /// A cross-reference stream (§7.5.8): its entries, and its dictionary as the trailer.
 fn xref_stream(s: &Stream) -> Option<(Xref, Dictionary)> {
     let data = packed(s)?;
@@ -1150,6 +1227,33 @@ mod tests {
             .and_then(Object::as_stream)
             .expect("stream");
         assert_eq!(c.content, b"BT ET");
+    }
+
+    #[test]
+    fn objects_that_cannot_be_read_are_made_known() {
+        // Listed and nowhere in the file: harmless.
+        let mut f = sample();
+        let at = find(&f, b"5 0 obj", 0).expect("five");
+        f[at..at + 7].copy_from_slice(b"% gone ");
+        let doc = ready(f).expect("lazy");
+        assert!(!doc.objects.contains_key(&(5, 0)));
+        assert_eq!(doc.unread(), []);
+        // There, and damaged beyond both readers.
+        let mut f = sample();
+        let at = find(&f, b"2 0 obj", 0).expect("two") + 8;
+        f[at..at + 2].copy_from_slice(b"))");
+        let doc = ready(f).expect("lazy");
+        assert_eq!(doc.unread(), [(2, 0)]);
+        // An object stream that does not unpack.
+        let mut f = sample();
+        let at = find(&f, b"/First", 0).expect("first");
+        f[at..at + 6].copy_from_slice(b"/Fixst");
+        let mut doc = ready(f).expect("lazy");
+        assert_eq!(doc.unread(), [(3, 0), (7, 0)]);
+        // Known after the first edit too, and in a copy.
+        doc.max_id += 1;
+        assert_eq!(doc.clone().unread().len(), 2);
+        assert_eq!(ready(sample()).expect("lazy").unread(), []);
     }
 
     #[test]

@@ -365,4 +365,49 @@ xref",
         assert_eq!(d.get_pages().len(), 1);
         assert!(rebuild(b"%PDF-1.4\nnothing here\n").is_none());
     }
+
+    /// An object stream `num` that holds page 3 with the width `w`.
+    fn packed_page(num: u32, w: u32) -> String {
+        let page = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} 200] >>");
+        format!(
+            "{num} 0 obj\n<< /Type /ObjStm /N 1 /First 4 /Length {} >>\nstream\n3 0 {page}\nendstream\nendobj\n",
+            page.len() + 4
+        )
+    }
+
+    /// The width of page 3 once the table of `body` (no table at all) was rebuilt.
+    fn width(body: &str) -> i64 {
+        let fixed = rebuild(body.as_bytes()).expect("rebuilt");
+        let doc = crate::store::read_any(fixed).expect("reads");
+        let page = doc.get_dictionary((3, 0)).expect("page");
+        let size = page.get(b"MediaBox").and_then(|m| m.as_array());
+        size.expect("size")[2].as_i64().expect("number")
+    }
+
+    #[test]
+    fn the_latest_definition_wins_packed_or_not() {
+        let plain = |w: u32| {
+            format!("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} 200] >>\nendobj\n")
+        };
+        let start = "%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+        let (p, q) = (plain(200), plain(400));
+        let (s, t, again) = (
+            packed_page(6, 300),
+            packed_page(7, 500),
+            packed_page(6, 600),
+        );
+        assert_eq!(
+            width(&format!("{start}{p}{s}")),
+            300,
+            "an update in a stream"
+        );
+        assert_eq!(width(&format!("{start}{s}{q}")), 400, "a plain update");
+        assert_eq!(width(&format!("{start}{p}{s}{t}")), 500, "two streams");
+        assert_eq!(width(&format!("{start}{p}{s}{q}{t}")), 500, "in turns");
+        assert_eq!(
+            width(&format!("{start}{s}{q}{again}")),
+            600,
+            "a stream replaced"
+        );
+    }
 }

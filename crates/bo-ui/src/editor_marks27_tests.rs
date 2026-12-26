@@ -62,6 +62,8 @@ fn pages_pasted_in_their_document_keep_their_links() {
 #[test]
 fn pages_are_pasted_into_another_open_file() {
     let mut w = with_refs();
+    // The file opens at its second page.
+    w.view_mut().expect("view").go_to(0, None);
     let first = text(&mut w, 0);
     w.org.select_range(0, 0);
     w.run("pages27.copy", &Fixed);

@@ -229,3 +229,33 @@ fn null_field_keys_are_inherited_from_the_parent() {
     assert_eq!(order, ["a", "pick"]);
     let _ = &mut doc;
 }
+
+#[test]
+fn the_plain_widget_is_drawn_without_the_tint() {
+    let look = "<< /Type /XObject /Subtype /Form /BBox [0 0 12 12] /Length 16 >>\nstream\n0 g 2 2 8 8 re f\nendstream";
+    let mut doc = open(build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R 5 0 R] >>",
+        "<< /FT /Btn /T (a) /Subtype /Widget /Rect [20 250 32 262] /AS /Off /AP << /N << /Off 6 0 R >> >> /P 3 0 R >>",
+        "<< /FT /Btn /T (b) /Subtype /Widget /Rect [20 200 32 212] /AS /Off /AP << /N << /Off 6 0 R >> >> /P 3 0 R >>",
+        look,
+    ]));
+    let tint = bo_render::Rgba(221, 228, 255, 255);
+    let mut tints = |plain_widget| {
+        let extra = crate::RenderExtra {
+            field_tint: Some(tint),
+            plain_widget,
+            ..crate::RenderExtra::default()
+        };
+        let page = doc
+            .render_extra(0, RenderOptions::default(), extra)
+            .expect("renders");
+        format!("{:?}", page.list.commands)
+            .matches(&format!("{tint:?}"))
+            .count()
+    };
+    let all = tints(None);
+    assert!(all > 0);
+    assert_eq!(tints(Some((4, 0))) * 2, all);
+}

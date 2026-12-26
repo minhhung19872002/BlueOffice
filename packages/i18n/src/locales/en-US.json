@@ -21738,5 +21738,15 @@
     "on": "On",
     "straight": "Pages straightened: {{n}}.",
     "reading": "Reading the pages..."
+  },
+  "pdfRound31": {
+    "printerAsking": "Asking the printer for its paper…",
+    "printerSilent": "The printer does not answer. Letter paper is shown.",
+    "initials": "initials",
+    "moveUp": "Move Up",
+    "moveDown": "Move Down",
+    "delete": "Delete",
+    "close": "Close",
+    "noSignatures": "No signatures yet. Create one to place it on a page."
   }
 }

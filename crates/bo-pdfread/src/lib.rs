@@ -68,6 +68,7 @@ mod lexer;
 mod links_edit;
 mod marks20;
 mod markup;
+mod markup31;
 mod media_edit;
 mod mesh;
 mod navdata;
@@ -233,6 +234,9 @@ pub struct RenderExtra {
     pub field_tint: Option<Rgba>,
     /// The background of fields that have to be filled in, when it is another one.
     pub required_tint: Option<Rgba>,
+    /// The widget drawn without a background: the check box with the keyboard
+    /// ([`FormField::widget_number`], round 31).
+    pub plain_widget: Option<(u32, u16)>,
 }
 
 /// Parts of a page printed (the reference reader's Print What choices).
@@ -911,12 +915,16 @@ impl PdfDocument {
             .ok()
             .and_then(|o| resolve(doc, o).as_array().ok())
         {
+            let plain = |a: &Object| {
+                extra.plain_widget.is_some() && a.as_reference().ok() == extra.plain_widget
+            };
             let highlight = extra
                 .field_tint
                 .filter(|_| opts.annotations && !extra.printing);
             if let Some(c) = highlight {
                 let fields: Vec<_> = annots
                     .iter()
+                    .filter(|a| !plain(a))
                     .filter_map(|a| resolve(doc, a).as_dict().ok())
                     .filter(|_| extra.print_what.annotation(b"Widget"))
                     .filter_map(|d| {
@@ -959,6 +967,7 @@ impl PdfDocument {
                     let start = it.out.commands.len();
                     draw_annotation(&mut it, doc, d, rect);
                     if let Some(c) = highlight
+                        .filter(|_| !plain(a))
                         .and_then(|c| widget_tint16::tint_of(doc, d, c, extra.required_tint))
                     {
                         widget_tint16::over(&mut it.out.commands[start..], c);

@@ -130,12 +130,12 @@ impl ReaderWindow {
             ("menu.fillPredef", Big("predefText", "pdfFill.predef", true)),
             ("sep3", Sep),
             ("fill.check", Small("check")),
-            ("fill.line", Small("line")),
+            ("fill.line", Small("dash31")),
             ("fill.cross", Small("cross")),
             ("fill.box", Small("box")),
             ("fill.dot", Small("dot")),
             ("sep4", Sep),
-            ("fill.close", Big("close", "pdfFill.close", false)),
+            ("fill.close", Big("leave31", "pdfFill.close", false)),
         ]
     }
 

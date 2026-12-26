@@ -21738,5 +21738,15 @@
     "on": "Bật",
     "straight": "Số trang đã chỉnh thẳng: {{n}}.",
     "reading": "Đang đọc các trang..."
+  },
+  "pdfRound31": {
+    "printerAsking": "Đang hỏi máy in về khổ giấy…",
+    "printerSilent": "Máy in không trả lời. Đang hiển thị giấy Letter.",
+    "initials": "chữ ký tắt",
+    "moveUp": "Chuyển lên",
+    "moveDown": "Chuyển xuống",
+    "delete": "Xóa",
+    "close": "Đóng",
+    "noSignatures": "Chưa có chữ ký. Hãy tạo một chữ ký để đặt lên trang."
   }
 }

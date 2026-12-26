@@ -729,6 +729,8 @@ impl EditorWindow {
         self.portfolio_opened();
         self.apply_view_prefs();
         self.r.apply_access20();
+        // The file's own first page and zoom come before the settings (reference, round 31).
+        self.r.open_action13();
         self.org = Organize::default();
         self.sync();
     }
@@ -954,6 +956,18 @@ impl EditorWindow {
         )
     }
 
+    /// The Print dialog; text being typed goes into the document first, so that it prints.
+    pub fn open_print31(
+        &mut self,
+        printers: Vec<String>,
+        default: Option<&str>,
+        m: &dyn TextMeasure,
+    ) {
+        self.tw_commit();
+        self.edit.reset(self.r.view_mut());
+        self.r.open_print(printers, default, m);
+    }
+
     pub(crate) fn handle_input(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
@@ -965,6 +979,12 @@ impl EditorWindow {
         }
         if self.dialog.is_some() || self.dialog2.is_some() {
             return self.dialog_input(&input, m);
+        }
+        // The Print dialog too (round 31).
+        if self.r.print_open() {
+            let redraw = self.r.handle(input, m) | self.drain(m);
+            self.sync();
+            return redraw;
         }
         // Signing and its dialogs belong to the reader window (round 25).
         if self.form8.is_empty() && !self.bs.open && self.r.wants25(&input) {
@@ -989,6 +1009,7 @@ impl EditorWindow {
             || self.rot8_input(&input)
             || self.input18(&input)
             || self.pop_input16(&input)
+            || self.tint31_input(&input)
         {
             self.close_next25();
             self.r.sync_nav20(m);
@@ -2080,6 +2101,7 @@ impl EditorWindow {
         self.org.frame = [area[0], area[1], (w - 1.0 - area[0]).max(1.0), area[3]];
         self.org.scale = self.r.ui_scale();
         self.sync14();
+        self.select_added31();
         self.sync17();
         self.sync16();
         self.sync_format();
@@ -2256,6 +2278,7 @@ impl EditorWindow {
         }
         self.paint_extras(p);
         self.paint_multi17(p);
+        self.paint_tint31(p);
         self.paint_comment(p);
         self.paint_tw(p);
         self.paint_design(p);
@@ -2311,6 +2334,7 @@ impl EditorWindow {
         self.paint_close_box(p);
         self.r.paint_box25(p);
         self.r.paint_dialogs25(p);
+        self.r.paint_print31(p);
     }
 }
 

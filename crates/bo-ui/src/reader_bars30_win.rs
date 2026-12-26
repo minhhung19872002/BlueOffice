@@ -1,6 +1,8 @@
 //! Scroll bars of round 30 (a child of `reader_window`): the one below pages wider than the
 //! window and the one of the panels, both missing until then. Measured on the reference at
 //! 125 %: 17 px high with a 10 px split box at the left, 19 px wide in the panels, thumbs 3 px.
+#[path = "reader_bars31_win.rs"]
+pub(crate) mod bars31;
 use super::{inside, Drag, ReaderWindow, THUMB, TRACK, WHITE};
 use crate::Painter;
 use bo_render::Rgba;
@@ -121,6 +123,9 @@ impl ReaderWindow {
             self.hbar_to30(x, offset);
             return true;
         }
+        if self.press_sideways31(x, y) {
+            return true;
+        }
         let open = self.panel_open().is_some();
         if let Some((b, tall)) = self.r15.panel_bar30.filter(|b| open && inside(b.0, x, y)) {
             let at = self.tabs.get(self.active).map_or(0.0, |t| t.panel_scroll);
@@ -137,7 +142,7 @@ impl ReaderWindow {
         match self.drag {
             Some(Drag::HBar { offset }) => self.hbar_to30(x, offset),
             Some(Drag::PanelBar { offset }) => self.panel_to30(y, offset),
-            _ => return false,
+            _ => return self.drag_sideways31(x),
         }
         true
     }

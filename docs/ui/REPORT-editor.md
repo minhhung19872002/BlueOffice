@@ -1144,3 +1144,13 @@ Lỗi thấy khi dùng thử, đã sửa: bỏ hộp lưu của PDF Optimizer th
 
 Còn khác: nền xám của danh sách thả xuống trong hộp Crop, Open Options, Header & Footer được giữ vì bản đối chiếu cũng xám ở đó; góc trang sau khi
 xoay để trắng; Optimize Scanned PDF không có JPEG 2000 và OCR.
+
+## Vòng 31 (2026-12-26): hộp In của chính ứng dụng, màu tô sáng, Deskew
+
+- Print nay mở hộp In như BlueReader (trước đây BlueEditor giao tệp cho lệnh in của Windows), hiện ngay trong khi chờ máy in trả lời.
+- Vùng tô sáng đang chọn có dải bốn màu và nút mở More Colors ở phía trên (đo ở bản đối chiếu, 160 × 40 px). Tô chữ đang chọn thì chú thích mới được
+  chọn luôn.
+- Nút Select: nửa trên lấy công cụ, nửa dưới mở menu (trước đây luôn mở menu nên lần kéo chọn đầu tiên bị mất).
+- Tệp có hành động mở đầu mở đúng trang và nằm sát mép trên.
+- Deskew: các góc hở sau khi xoay lấy màu nền của trang thay cho màu trắng.
+- Chung với BlueReader: thanh cuộn ngang của cột dấu trang, số trang ở thanh trạng thái, hộp Manage Signatures.

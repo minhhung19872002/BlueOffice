@@ -236,6 +236,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             pending_input: None,
             last_frame: [std::time::Duration::ZERO; 3],
             devmodes: HashMap::new(),
+            papers: papers31::Papers::new(print::paper),
             speech: speech::Speech::default(),
             rough: false,
             warm: Some(ready),
@@ -448,6 +449,8 @@ struct Shell {
     last_frame: [std::time::Duration; 3],
     /// Printer driver settings chosen with the Print dialog's Properties, by printer.
     devmodes: HashMap<String, Vec<u64>>,
+    /// Printers' papers, asked in the background.
+    papers: papers31::Papers,
     /// Read aloud (made when first used).
     speech: speech::Speech,
     /// Page text is drawn without smoothed edges (Setup Assistant).
@@ -588,6 +591,15 @@ impl Shell {
         }
     }
 
+    /// Ask the driver of the printer chosen in the Print dialog for its paper.
+    fn ask_paper(&mut self) {
+        if let Some(name) = self.window.print_printer() {
+            let settings = self.devmodes.get(&name).map(Vec::as_slice);
+            let answer = self.papers.want(&name, settings);
+            self.window.set_print_answer(&name, answer);
+        }
+    }
+
     #[allow(clippy::too_many_lines)]
     /// Print through the Windows print path (GDI): each page rendered as a bitmap.
     fn print_pages(&mut self, s: &bo_ui::PrintSettings) {
@@ -675,12 +687,9 @@ impl Shell {
                     // prints through the system's PDF print verb.
                     let (printers, default) = print::printers();
                     let m = Measure(self.gpu.as_ref().map(|g| &g.device));
-                    let papers: Vec<Option<bo_ui::Paper>> = printers
-                        .iter()
-                        .map(|p| print::paper(p, self.devmodes.get(p).map(Vec::as_slice)))
-                        .collect();
                     if self.window.open_print(printers, default.as_deref(), &m) {
-                        self.window.set_print_papers(papers);
+                        // The drivers answer in the background; the dialog shows at once.
+                        self.ask_paper();
                     } else if let Some(view) = self.window.view_mut() {
                         if let Ok(bytes) = view.doc_mut().save() {
                             let path = std::env::temp_dir()
@@ -724,10 +733,11 @@ impl Shell {
                     let base = self.devmodes.get(&name).map(Vec::as_slice);
                     if let Some(dm) = print::properties(self.hwnd, &name, base) {
                         self.devmodes.insert(name.clone(), dm);
+                        self.papers.changed(&name);
                     }
-                    let paper = print::paper(&name, self.devmodes.get(&name).map(Vec::as_slice));
-                    self.window.set_print_paper(&name, paper);
+                    self.ask_paper();
                 }
+                ReaderRequest::Command(c) if c == "host.printerPaper31" => self.ask_paper(),
                 ReaderRequest::Copy(text) => win32::set_clipboard(&text, "", ""),
                 ReaderRequest::OpenUrl(url) => {
                     if url.starts_with("http://")
@@ -1054,6 +1064,10 @@ impl Handler for Shell {
     fn input(&mut self, input: Input, age_ms: u32) {
         // Commands invoked through UI Automation run on the tick the provider posts.
         if matches!(input, Input::Tick) {
+            for (name, answer) in self.papers.answers() {
+                self.window.set_print_answer(&name, answer);
+                self.more = true;
+            }
             if uia::active() {
                 uia::update(self.window.accessibility());
             }
@@ -1257,6 +1271,8 @@ mod uia;
 mod autoscroll;
 
 // GDI printing (Win32 calls confined to this child module, like win32.rs).
+#[path = "reader_papers31.rs"]
+mod papers31;
 #[path = "reader_print.rs"]
 #[allow(unsafe_code)]
 mod print;

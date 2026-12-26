@@ -1,1 +1,5 @@
-linux: test -p bo-engine --no-fail-fast --test restrict
+linux: test -p bo-docx -p bo-odf -p bo-drawingml -p bo-pptx -p bo-layout -p bo-edit --no-fail-fast
+linux: test -p bo-engine --no-fail-fast --test restrict --test doc_points --test shape_geometry --test doc_ink --test view_only --test inner_stories
+linux: test -p bo-engine --no-fail-fast
+linux: clippy -p bo-docx -p bo-odf -p bo-drawingml -p bo-pptx -p bo-layout -p bo-edit -p bo-engine --all-targets --keep-going -- -D warnings
+linux: fmt --all -- --check

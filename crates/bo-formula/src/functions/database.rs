@@ -26,10 +26,10 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
 ];
 
 /// A range as rows of values.
-fn rows(ctx: &Ctx, v: &Value) -> Vec<Vec<Value>> {
+fn rows(ctx: &Ctx, v: &Value) -> Result<Vec<Vec<Value>>, ErrorKind> {
     let (r, c) = shape(ctx, v);
-    let flat = super::flatten(ctx, v);
-    (0..r).map(|i| flat[i * c..(i + 1) * c].to_vec()).collect()
+    let flat = super::flatten(ctx, v)?;
+    Ok((0..r).map(|i| flat[i * c..(i + 1) * c].to_vec()).collect())
 }
 
 fn label(v: &Value) -> String {
@@ -120,12 +120,12 @@ fn matching(ctx: &Ctx, db: &[Vec<Value>], crit: &[Vec<Value>]) -> Result<Vec<usi
 
 /// The values of `field` in the matching records.
 fn selected(ctx: &Ctx, args: &[Value]) -> Result<(Vec<Value>, usize), ErrorKind> {
-    let db = rows(ctx, &args[0]);
+    let db = rows(ctx, &args[0])?;
     if db.is_empty() {
         return Err(ErrorKind::Value);
     }
     let crit_arg = args.get(2).unwrap_or(&Value::Empty);
-    let crit = rows(ctx, crit_arg);
+    let crit = rows(ctx, crit_arg)?;
     let field = field_index(ctx, &db[0], args.get(1))?;
     let hits = matching(ctx, &db, &crit)?;
     let n = hits.len();

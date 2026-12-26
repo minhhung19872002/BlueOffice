@@ -1969,6 +1969,7 @@ impl Workbook {
         self.clear_spill_silent(id);
         self.spill_blocked.remove(&id);
         let v = match v {
+            Value::Array(a) if a.rows() * a.cols() > MAX_SPILL => Value::Error(ErrorKind::Num),
             Value::Array(a) if a.rows() * a.cols() > 1 => {
                 let r2 = u64::from(id.row) + a.rows() as u64 - 1;
                 let c2 = u64::from(id.col) + a.cols() as u64 - 1;
@@ -2533,6 +2534,25 @@ impl CellProvider for RecalcView<'_> {
         Some(arr)
     }
 
+    fn stored_cells(&self, area: &Area) -> Option<Vec<(u32, u32)>> {
+        let sheet = self.wb.sheets.get(area.sheet)?;
+        let spilled = self.wb.spill_owner.keys();
+        let mut cells: Vec<(u32, u32)> = sheet
+            .cells
+            .iter()
+            .map(|(at, _)| at)
+            .chain(
+                spilled
+                    .filter(|id| id.sheet == area.sheet)
+                    .map(|id| (id.row, id.col)),
+            )
+            .filter(|&(r, c)| area.contains(area.sheet, r, c))
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        Some(cells)
+    }
+
     fn exact_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {
         if !self.cache {
             return None;
@@ -2559,6 +2579,12 @@ impl CellProvider for RecalcView<'_> {
     }
 }
 
+/// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).
+const MAX_SPILL: usize = 1 << 24;
+
+/// Largest range of a legacy array formula whose cells are filled (four full columns).
+const MAX_FIXED_ARRAY: usize = 1 << 22;
+
 /// The result of a legacy array formula fitted to its `rows` × `cols` range (ECMA-376
 /// Part 1, §18.17.2.4): a single value repeats, a one-row / one-column array repeats down /
 /// across, positions beyond a larger array are `#N/A`, and a bigger array is cut.
@@ -2569,6 +2595,9 @@ fn fit_array(v: Value, rows: u32, cols: u32) -> Value {
             Value::Array(a) => a.get(0, 0).clone(),
             v => v,
         };
+    }
+    if rows * cols > MAX_FIXED_ARRAY {
+        return Value::Error(ErrorKind::Num);
     }
     let data: Vec<Value> = match &v {
         Value::Array(a) => {

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::ast::Expr;
-use crate::eval::{Ctx, R};
+use crate::eval::{array_cells, Ctx, R};
 use crate::value::{ErrorKind, Value};
 
 mod bonds;
@@ -321,11 +321,22 @@ pub(crate) fn numbers(ctx: &Ctx, args: &[Value]) -> Result<Vec<f64>, ErrorKind> 
     gather(ctx, args, Gather::default())
 }
 
-/// All values of an argument (reference, array or scalar) in row-major order.
-pub(crate) fn flatten(ctx: &Ctx, v: &Value) -> Vec<Value> {
+/// All values of an argument (reference, array or scalar) in row-major order; `#NUM!` for
+/// more of them than an array may have.
+pub(crate) fn flatten(ctx: &Ctx, v: &Value) -> Result<Vec<Value>, ErrorKind> {
+    array_cells(cell_count(ctx, v), 1)?;
     let mut out = Vec::new();
     ctx.for_each_value(v, &mut |x, _| out.push(x.clone()));
-    out
+    Ok(out)
+}
+
+/// Number of values of an argument (reference, array or scalar).
+pub(crate) fn cell_count(ctx: &Ctx, v: &Value) -> usize {
+    if let Value::Refs(list) = v {
+        return list.iter().map(|a| ctx.clip(a).size() as usize).sum();
+    }
+    let (rows, cols) = shape(ctx, v);
+    rows.saturating_mul(cols)
 }
 
 /// Shape (rows, cols) of an argument.
@@ -343,7 +354,7 @@ pub(crate) fn shape(ctx: &Ctx, v: &Value) -> (usize, usize) {
 /// Numbers from a range for paired statistics: keeps positions, `None` for non-numbers.
 pub(crate) fn numeric_cells(ctx: &Ctx, v: &Value) -> Result<Vec<Option<f64>>, ErrorKind> {
     let mut out = Vec::new();
-    for x in flatten(ctx, v) {
+    for x in flatten(ctx, v)? {
         match x {
             Value::Number(n) => out.push(Some(n)),
             Value::Error(e) => return Err(e),

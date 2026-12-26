@@ -78,6 +78,17 @@ impl PartialEq for EvalConfig {
 const MAX_DEPTH: u32 = 200;
 /// Areas larger than this are clipped to the sheet's used extent when iterated.
 const CLIP_THRESHOLD: u64 = 1 << 20;
+/// Most cells of one array (32 full columns, 1 GiB of values). A larger result is `#NUM!`: the
+/// grid has 2^34 cells, and an array of them ends the program.
+const MAX_ARRAY: u64 = 1 << 25;
+
+/// Cells of a `rows` × `cols` array, or `#NUM!` when it is larger than an array may be.
+pub(crate) fn array_cells(rows: usize, cols: usize) -> Result<usize, ErrorKind> {
+    match (rows as u64).checked_mul(cols as u64) {
+        Some(n) if n <= MAX_ARRAY => Ok(n as usize),
+        _ => Err(ErrorKind::Num),
+    }
+}
 /// Areas at least this large are materialized through [`CellProvider::area_array`].
 const AREA_CACHE_MIN: u64 = 256;
 
@@ -510,7 +521,10 @@ impl Ctx<'_> {
                 let (xr, xc) = dims(x);
                 let (yr, yc) = dims(y);
                 let (rows, cols) = (xr.max(yr), xc.max(yc));
-                let mut data = Vec::with_capacity(rows * cols);
+                let mut data = match array_cells(rows, cols) {
+                    Ok(n) => Vec::with_capacity(n),
+                    Err(e) => return Value::Error(e),
+                };
                 for r in 0..rows {
                     for c in 0..cols {
                         let a = elem(x, r, c);
@@ -548,6 +562,9 @@ impl Ctx<'_> {
             return self.provider.cell_value(a.sheet, a.r1, a.c1);
         }
         let a = self.clip(a);
+        if a.size() > MAX_ARRAY {
+            return Value::Error(ErrorKind::Num);
+        }
         if a.size() >= AREA_CACHE_MIN {
             if let Some(arr) = self.provider.area_array(&a) {
                 return Value::Array(arr);
@@ -645,9 +662,18 @@ impl Ctx<'_> {
         }
     }
 
-    /// Visit every cell of an area (clipped) with its row/column.
+    /// Visit every cell of an area (clipped) with its row/column. Of an area larger than an
+    /// array may be, blank cells can be passed over: a reader must not count on them.
     pub(crate) fn for_each_area(&self, a: &Area, f: &mut dyn FnMut(u32, u32, Value)) {
         let a = self.clip(a);
+        if a.size() > MAX_ARRAY {
+            if let Some(cells) = self.provider.stored_cells(&a) {
+                for (r, c) in cells {
+                    f(r, c, self.provider.cell_value(a.sheet, r, c));
+                }
+                return;
+            }
+        }
         for r in a.r1..=a.r2 {
             for c in a.c1..=a.c2 {
                 f(r, c, self.provider.cell_value(a.sheet, r, c));
@@ -714,7 +740,7 @@ impl Ctx<'_> {
         if rows == 0 {
             return f(self, &vals);
         }
-        let mut data = Vec::with_capacity(rows * cols);
+        let mut data = Vec::with_capacity(array_cells(rows, cols)?);
         let mut call_args = vals.clone();
         for r in 0..rows {
             for c in 0..cols {

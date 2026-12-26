@@ -232,6 +232,12 @@ pub trait CellProvider {
         None
     }
 
+    /// The cells of an area that may hold a value, in row-major order; `None` means the
+    /// evaluator visits every cell of the area.
+    fn stored_cells(&self, _area: &Area) -> Option<Vec<(u32, u32)>> {
+        None
+    }
+
     /// Hashed exact-match index of a one-row or one-column area whose values
     /// are final (an optimization for many exact lookups into the same table);
     /// `None` means the lookup scans the values.

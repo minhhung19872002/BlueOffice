@@ -29,9 +29,9 @@ const KEY = new RegExp(`(^|\\s)(${Object.keys(LOCALES['en-US']).join('|')})(\\.[
 /** Texts in the other language on purpose. */
 const ALLOWED: Record<Lang, RegExp> = {
   // The language itself, the currency, the decree and the Vietnamese documents it governs
-  // (their English names keep the Vietnamese one in brackets).
+  // (their English names keep the Vietnamese one in brackets); single letters of the symbols.
   'en-US':
-    /Tiếng Việt|₫|NĐ-CP|\((công văn|quyết định|tờ trình|biên bản|hợp đồng|báo cáo|giấy mời|kế hoạch|Nơi nhận|Chữ ký|Quốc hiệu|Kính gửi|Căn cứ)\)/,
+    /^\p{L}$|Tiếng Việt|₫|NĐ-CP|\((công văn|quyết định|tờ trình|biên bản|hợp đồng|báo cáo|giấy mời|kế hoạch|Nơi nhận|Chữ ký|Quốc hiệu|Kính gửi|Căn cứ)\)/u,
   // Names stored in the files: styles of the document, the master and its layouts.
   'vi-VN':
     /^(English|Normal|No Spacing|Heading \d|Title|Subtitle|Strong|Emphasis|Quote|List Paragraph|Title Slide|Blank)$/,
@@ -87,6 +87,7 @@ class Reader {
   }
 
   check(): void {
+    test.info().annotations.push({ type: 'texts read', description: String(this.seen) });
     const list = [...this.problems].map(([s, where]) => `[${where}] ${s.slice(0, 160)}`);
     expect(list, list.join('\n')).toEqual([]);
     expect(this.seen).toBeGreaterThan(1000);
@@ -149,6 +150,11 @@ async function dismiss(page: Page): Promise<void> {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(120);
   }
+  // A panel that stays open beside the document (symbols) has its own button.
+  const close = page
+    .locator('[role=dialog]:visible')
+    .getByRole('button', { name: /^(Close|Đóng)$/ });
+  if ((await close.count()) > 0) await close.last().click();
 }
 
 async function walk(r: Reader, app: 'doc' | 'sheet' | 'slide'): Promise<void> {
@@ -197,6 +203,7 @@ async function walk(r: Reader, app: 'doc' | 'sheet' | 'slide'): Promise<void> {
       await dismiss(page);
     }
   }
+  test.info().annotations.push({ type: 'dialogs read', description: [...done].join(' ') });
   // The walk is worth something: most dialogs were found and read.
   expect(done.size, [...done].join(' ')).toBeGreaterThanOrEqual(5);
 
@@ -253,10 +260,7 @@ for (const lang of ['en-US', 'vi-VN'] as const) {
     const r = new Reader(page, lang);
     await open(page, 'slide', lang);
     await r.read('slide start screen');
-    await page
-      .getByRole('button', { name: lang === 'en-US' ? 'New' : 'Mới', exact: true })
-      .first()
-      .click();
+    await page.getByTestId('new-presentation').click();
     await expect(page.getByTestId('slide-overlay')).toBeVisible();
     await walk(r, 'slide');
     r.check();

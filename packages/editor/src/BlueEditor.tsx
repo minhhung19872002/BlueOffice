@@ -5260,7 +5260,7 @@ function EditorInner({
       if (galleryCategory && inCategory.length) blocks = inCategory;
       setGalleryBlocks(blocks.map((b) => ({ key: b.key, name: b.name })));
     });
-  }, [dropOpen, galleryControl, galleryName, galleryCategory]);
+  }, [dropOpen, galleryControl, galleryName, galleryCategory, i18nInstance.language]);
   const scrollerOf = () => view.current?.scroller;
   /** Client rectangle of a rectangle of a page (points), for overlays on the document. */
   const toClient: ToClient = (r) => {

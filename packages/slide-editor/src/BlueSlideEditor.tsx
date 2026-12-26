@@ -5275,7 +5275,6 @@ function SlideEditorInner({
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;
-    const sm = 'small' as const;
     const picked = edit?.selection.length === 1 ? edit.selection[0] : undefined;
     const objectTab = {
       language: uiLang,
@@ -6436,19 +6435,20 @@ function SlideEditorInner({
                           </>
                         );
                       })()}
-                    {edit?.slide === shown && ((edit.tableGrids?.length ?? 0) > 0 || tableTools.tool === 'draw') && (
-                      <TableLines
-                        slide={info?.pages[shown] ?? slideSize}
-                        width={main.width}
-                        edit={edit}
-                        tools={tableTools}
-                        run={run}
-                        labels={{
-                          draw: t('slideTable.drawHint'),
-                          erase: t('slideTable.eraseHint'),
-                        }}
-                      />
-                    )}
+                    {edit?.slide === shown &&
+                      ((edit.tableGrids?.length ?? 0) > 0 || tableTools.tool === 'draw') && (
+                        <TableLines
+                          slide={info?.pages[shown] ?? slideSize}
+                          width={main.width}
+                          edit={edit}
+                          tools={tableTools}
+                          run={run}
+                          labels={{
+                            draw: t('slideTable.drawHint'),
+                            erase: t('slideTable.eraseHint'),
+                          }}
+                        />
+                      )}
                     {state.editingPoints && edit?.freeform && edit.slide === shown && (
                       <EditPointsOverlay
                         key={edit.freeform.id}

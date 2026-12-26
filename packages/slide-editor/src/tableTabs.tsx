@@ -719,26 +719,21 @@ function PenControls({
 
 /** The pen's colour as drawn. */
 function PenColor({ load, color }: { load: PaletteLoader; color: SlidePaintColor }) {
-  const [rgb, setRgb] = useState(color.rgb);
+  const [palette, setPalette] = useState<Awaited<ReturnType<PaletteLoader>>>(null);
   useEffect(() => {
-    if (color.rgb) {
-      setRgb(color.rgb);
-      return undefined;
-    }
     let live = true;
     load().then(
-      (p) => {
-        const same = p?.theme
-          .flatMap((x) => x.colors)
-          .find((x) => x.scheme === color.scheme && !x.lumMod);
-        if (live) setRgb(same?.rgb ?? '000000');
-      },
+      (p) => live && setPalette(p),
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [load, color]);
+  }, [load]);
+  const rgb =
+    color.rgb ||
+    palette?.theme.flatMap((x) => x.colors).find((x) => x.scheme === color.scheme && !x.lumMod)
+      ?.rgb;
   return <span className={styles.penColor} style={{ background: cssOf(plain(rgb || '000000')) }} />;
 }
 

@@ -1930,12 +1930,7 @@ function SlideEditorInner({
 
   const chartWindows = useMemo(() => new ChartWindows(ctrl, setChartDialog), [ctrl]);
   useEffect(() => chartWindows.shown(chartDialog), [chartWindows, chartDialog]);
-  useEffect(() => {
-    ctrl.typed = chartWindows.typed;
-    return () => {
-      ctrl.typed = null;
-    };
-  }, [ctrl, chartWindows]);
+  useEffect(() => ctrl.watchTyped(chartWindows.typed), [ctrl, chartWindows]);
   const openChart = useCallback(
     (mode?: ChartDialogMode) => void chartWindows.open(mode).catch(fail),
     [chartWindows, fail],

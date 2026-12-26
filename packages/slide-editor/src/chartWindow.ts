@@ -1,6 +1,6 @@
 /**
  * The chart windows of BlueSlide. The data window stays open beside the slide: whatever is done
- * outside it (another slide, saving, a show) first writes what it holds (`SlideController.typed`).
+ * outside it (another slide, saving, a show) first writes what it holds (`SlideController.watchTyped`).
  */
 import type { SlideChartInfo, SlideCommand, SlideEditResult } from '@blueoffice/platform';
 import { changedFields, type ChartDialogMode, type ChartDraft } from './ChartDialog';

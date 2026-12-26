@@ -1455,21 +1455,6 @@ export function TextEditor({
     if (textEdit) follow(textEdit);
   }, [textEdit]);
 
-  // A pointer placed the caret on the canvas.
-  useEffect(() => {
-    const ta = ref.current;
-    if (!ta || !textEdit || hitSeq === 0) return;
-    ta.focus();
-    ta.setSelectionRange(
-      Math.min(textEdit.start, textEdit.end),
-      Math.max(textEdit.start, textEdit.end),
-      textEdit.end < textEdit.start ? 'backward' : 'forward',
-    );
-    replay();
-    // Only after a new caret placement.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hitSeq]);
-
   /** Up / Down by the lines the engine drew; false when it has not answered the last key yet. */
   const lineMove = (by: 1 | -1, extend: boolean): boolean => {
     const ta = ref.current;
@@ -1525,6 +1510,21 @@ export function TextEditor({
     if (typed) sendText();
     else sendSelect();
   };
+
+  // A pointer placed the caret on the canvas.
+  useEffect(() => {
+    const ta = ref.current;
+    if (!ta || !textEdit || hitSeq === 0) return;
+    ta.focus();
+    ta.setSelectionRange(
+      Math.min(textEdit.start, textEdit.end),
+      Math.max(textEdit.start, textEdit.end),
+      textEdit.end < textEdit.start ? 'backward' : 'forward',
+    );
+    replay();
+    // Only after a new caret placement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hitSeq]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();

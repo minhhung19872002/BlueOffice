@@ -47,7 +47,15 @@ export class SlideController {
    * What was typed in a window beside the slide and is not in the deck yet (the chart data
    * window), as a command. It goes before everything else: the next command may leave the slide.
    */
-  typed: (() => SlideCommand | null) | null = null;
+  private typed: (() => SlideCommand | null) | null = null;
+
+  /** The window tells how to read it; the answer ends that. */
+  watchTyped(read: () => SlideCommand | null): () => void {
+    this.typed = read;
+    return () => {
+      this.typed = null;
+    };
+  }
 
   /** Sends what was typed beside the slide; `false`: nothing was. */
   private sendTyped(): boolean {

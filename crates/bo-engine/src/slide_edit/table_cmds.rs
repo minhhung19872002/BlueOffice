@@ -44,6 +44,7 @@ pub enum SelectWhat {
 /// A table command (JSON bridge, ADR-0008). Lengths are points.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[allow(clippy::large_enum_variant)] // short-lived, one per command
 pub enum TableCommand {
     /// Query: the style gallery, drawn with the options of the selected table.
     TableStyles,
@@ -463,7 +464,7 @@ fn look_name(f: Family) -> (&'static str, &'static str) {
 }
 
 /// Colour of a fill in a small drawing: a gradient by its middle stop.
-fn flat_color<'a>(f: Option<&'a Fill>) -> Option<&'a Color> {
+fn flat_color(f: Option<&Fill>) -> Option<&Color> {
     match f? {
         Fill::Solid(c) => Some(c),
         Fill::Gradient(g) => g.stops.get(g.stops.len() / 2).map(|s| &s.color),
@@ -480,7 +481,7 @@ fn style_svg(st: &table_style::TableStyle, f: Flags, cx: &ColorContext<'_>) -> S
         let r = resolve(c, cx);
         (
             format!("#{:06X}", r.to_hex() & 0x00FF_FFFF),
-            (f64::from(r.a) * 100.0).round() / 100.0,
+            (r.a * 100.0).round() / 100.0,
         )
     };
     let mut out = String::from(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40">"#);

@@ -18,6 +18,7 @@ pub mod field;
 pub mod form;
 pub mod glossary;
 pub mod index;
+pub mod ink;
 pub mod mention;
 pub mod ole;
 pub mod picture;

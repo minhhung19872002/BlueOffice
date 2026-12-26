@@ -2636,8 +2636,8 @@ impl ObjectLabel {
     /// The label of a `docPr`: `None` for a shown object without a name of its own. Names
     /// of a kind and a number are the application's.
     pub fn read(name: &str, hidden: bool) -> Option<Box<Self>> {
-        const KINDS: [&str; 7] = [
-            "picture", "image", "shape", "text box", "textbox", "object", "chart",
+        const KINDS: [&str; 8] = [
+            "ink", "picture", "image", "shape", "text box", "textbox", "object", "chart",
         ];
         let name = name.trim();
         let auto = name.rsplit_once(' ').is_some_and(|(kind, n)| {

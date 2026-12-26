@@ -647,6 +647,7 @@ dependencies = [
  "bo-model",
  "bo-opc",
  "quick-xml",
+ "serde",
 ]
 
 [[package]]

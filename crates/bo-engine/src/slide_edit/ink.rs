@@ -14,6 +14,7 @@ use super::geom::EMU_PT;
 use super::ops::{OpError, Tx};
 use super::{next_shape_id, Outcome, SlideEditResult, SlideSel, R};
 use crate::{EngineError, Result};
+pub use bo_drawingml::ink::EraseMode;
 use bo_drawingml::ink::{tips, InkDoc, NewStroke, Placement, Tip, Trace, CONTENT_TYPE, REL_TYPE};
 use bo_model::slide::{Presentation, Rel, ShapeNode};
 use serde::{Deserialize, Serialize};
@@ -121,17 +122,6 @@ pub struct InkStrokeIn {
     /// Highlighter.
     #[serde(default)]
     pub highlighter: bool,
-}
-
-/// What the eraser removes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum EraseMode {
-    /// Every stroke it touches.
-    #[default]
-    Stroke,
-    /// The samples under it (strokes are split).
-    Point,
 }
 
 /// Ink of the current slide.
@@ -490,30 +480,6 @@ fn first_mut<'a>(
     None
 }
 
-/// Distance from `p` to the segment `a`–`b`.
-fn seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
-    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let len2 = dx * dx + dy * dy;
-    let t = if len2 == 0.0 {
-        0.0
-    } else {
-        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
-    };
-    (a.0 + t * dx - p.0).hypot(a.1 + t * dy - p.1)
-}
-
-/// Distance from `p` to a polyline (a single point when it has one).
-fn path_dist(p: (f64, f64), path: &[(f64, f64)]) -> f64 {
-    match path {
-        [] => f64::INFINITY,
-        [a] => (a.0 - p.0).hypot(a.1 - p.1),
-        _ => path
-            .windows(2)
-            .map(|w| seg_dist(p, w[0], w[1]))
-            .fold(f64::INFINITY, f64::min),
-    }
-}
-
 /// Erase along `path`; true when ink changed.
 pub fn cmd_erase(
     tx: &mut Tx<'_>,
@@ -537,61 +503,8 @@ pub fn cmd_erase(
         return Ok(());
     }
     for o in objects(tx.pres, slide).into_iter().rev() {
-        let mut doc = o.doc.clone();
-        let mut changed = false;
-        match mode {
-            EraseMode::Stroke => {
-                let hit: Vec<usize> = o
-                    .traces
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, t)| {
-                        let tips = o.slide_tips(t);
-                        let line: Vec<(f64, f64)> = tips.iter().map(|p| (p.x, p.y)).collect();
-                        let half = tips.iter().map(|p| p.rx.max(p.ry)).fold(0.0, f64::max);
-                        tips.iter()
-                            .any(|p| path_dist((p.x, p.y), &path) <= radius + p.rx.max(p.ry))
-                            || path.iter().any(|&q| path_dist(q, &line) <= radius + half)
-                    })
-                    .map(|(i, _)| i)
-                    .collect();
-                if !hit.is_empty() {
-                    doc.remove_traces(&hit);
-                    changed = true;
-                }
-            }
-            EraseMode::Point => {
-                // Later traces first: splitting one shifts the indices after it.
-                for (i, t) in o.traces.iter().enumerate().rev() {
-                    let tips = o.slide_tips(t);
-                    let keep: Vec<bool> = tips
-                        .iter()
-                        .map(|p| path_dist((p.x, p.y), &path) > radius + p.rx.max(p.ry))
-                        .collect();
-                    if keep.iter().all(|k| *k) {
-                        continue;
-                    }
-                    let mut runs = Vec::new();
-                    let mut start = None;
-                    for (j, k) in keep.iter().chain(std::iter::once(&false)).enumerate() {
-                        match (k, start) {
-                            (true, None) => start = Some(j),
-                            (false, Some(s)) => {
-                                // A single sample left over is dropped (no dots).
-                                if j - s >= 2 {
-                                    runs.push(s..j);
-                                }
-                                start = None;
-                            }
-                            _ => {}
-                        }
-                    }
-                    doc.split_trace(i, &runs);
-                    changed = true;
-                }
-            }
-        }
-        if changed {
+        let tips: Vec<_> = o.traces.iter().map(|t| o.slide_tips(t)).collect();
+        if let Some(doc) = o.doc.erased(&tips, &path, radius, mode) {
             put_doc(tx, slide, &o, &doc)?;
         }
     }
@@ -800,18 +713,5 @@ impl crate::Engine {
         r.ink = Some(ink);
         r.collab = self.slide_collab_after_edit();
         Ok(r)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn distances() {
-        // (5, 3) above the segment (0,0)–(10,0): 3; beyond its end (13, 4): 5.
-        assert_eq!(seg_dist((5.0, 3.0), (0.0, 0.0), (10.0, 0.0)), 3.0);
-        assert_eq!(seg_dist((13.0, 4.0), (0.0, 0.0), (10.0, 0.0)), 5.0);
-        assert_eq!(path_dist((3.0, 4.0), &[(0.0, 0.0)]), 5.0);
     }
 }

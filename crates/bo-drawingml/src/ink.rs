@@ -1174,6 +1174,110 @@ pub fn stroke_outline(pts: &[TipAt], tip: Tip) -> Vec<Seg> {
     segs
 }
 
+// ---------------------------------------------------------------------------
+// Erasing
+// ---------------------------------------------------------------------------
+
+/// What an eraser removes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EraseMode {
+    /// Every stroke it touches.
+    #[default]
+    Stroke,
+    /// The samples under it (strokes are split).
+    Point,
+}
+
+/// Distance from `p` to the segment `a`–`b`.
+pub fn seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 == 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+    };
+    (a.0 + t * dx - p.0).hypot(a.1 + t * dy - p.1)
+}
+
+/// Distance from `p` to a polyline (a single point when it has one).
+pub fn path_dist(p: (f64, f64), path: &[(f64, f64)]) -> f64 {
+    match path {
+        [] => f64::INFINITY,
+        [a] => (a.0 - p.0).hypot(a.1 - p.1),
+        _ => path
+            .windows(2)
+            .map(|w| seg_dist(p, w[0], w[1]))
+            .fold(f64::INFINITY, f64::min),
+    }
+}
+
+impl InkDoc {
+    /// The ink after an eraser of `radius` went along `path`; `None` when it touched
+    /// nothing. `tips`: the tips of every trace where it is shown, in the space of `path`.
+    pub fn erased(
+        &self,
+        tips: &[Vec<TipAt>],
+        path: &[(f64, f64)],
+        radius: f64,
+        mode: EraseMode,
+    ) -> Option<InkDoc> {
+        let mut doc = self.clone();
+        let mut changed = false;
+        match mode {
+            EraseMode::Stroke => {
+                let hit: Vec<usize> = tips
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, tips)| {
+                        let line: Vec<(f64, f64)> = tips.iter().map(|p| (p.x, p.y)).collect();
+                        let half = tips.iter().map(|p| p.rx.max(p.ry)).fold(0.0, f64::max);
+                        tips.iter()
+                            .any(|p| path_dist((p.x, p.y), path) <= radius + p.rx.max(p.ry))
+                            || path.iter().any(|&q| path_dist(q, &line) <= radius + half)
+                    })
+                    .map(|(i, _)| i)
+                    .collect();
+                if !hit.is_empty() {
+                    doc.remove_traces(&hit);
+                    changed = true;
+                }
+            }
+            EraseMode::Point => {
+                // Later traces first: splitting one shifts the indices after it.
+                for (i, tips) in tips.iter().enumerate().rev() {
+                    let keep: Vec<bool> = tips
+                        .iter()
+                        .map(|p| path_dist((p.x, p.y), path) > radius + p.rx.max(p.ry))
+                        .collect();
+                    if keep.iter().all(|k| *k) {
+                        continue;
+                    }
+                    let mut runs = Vec::new();
+                    let mut start = None;
+                    for (j, k) in keep.iter().chain(std::iter::once(&false)).enumerate() {
+                        match (k, start) {
+                            (true, None) => start = Some(j),
+                            (false, Some(s)) => {
+                                // A single sample left over is dropped (no dots).
+                                if j - s >= 2 {
+                                    runs.push(s..j);
+                                }
+                                start = None;
+                            }
+                            _ => {}
+                        }
+                    }
+                    doc.split_trace(i, &runs);
+                    changed = true;
+                }
+            }
+        }
+        changed.then_some(doc)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1431,6 +1535,14 @@ mod tests {
         let tips = tips(&t, &p);
         // Half width 2 · 2 at f = 0.5; half height 2 · 0.5.
         assert_eq!((tips[0].rx, tips[0].ry), (4.0, 1.0));
+    }
+
+    #[test]
+    fn distances() {
+        // (5, 3) above the segment (0,0)–(10,0): 3; beyond its end (13, 4): 5.
+        assert_eq!(seg_dist((5.0, 3.0), (0.0, 0.0), (10.0, 0.0)), 3.0);
+        assert_eq!(seg_dist((13.0, 4.0), (0.0, 0.0), (10.0, 0.0)), 5.0);
+        assert_eq!(path_dist((3.0, 4.0), &[(0.0, 0.0)]), 5.0);
     }
 
     #[test]

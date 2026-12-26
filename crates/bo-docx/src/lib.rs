@@ -11,6 +11,7 @@ pub mod diagram;
 mod forms;
 mod fxcopy28;
 mod group;
+mod ink;
 mod keymap;
 mod linefmt;
 mod mentions;

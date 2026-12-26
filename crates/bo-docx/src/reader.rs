@@ -1466,7 +1466,8 @@ fn read_run(
                     .contains(":wsp")
                     .then(|| drawing_shape(&raw.xml, ctx, media))
                     .flatten();
-                match drawing_group(&raw.xml, ctx, media)
+                match drawing_ink(&raw.xml, ctx, media)
+                    .or_else(|| drawing_group(&raw.xml, ctx, media))
                     .or(shape_first)
                     .or(img)
                     .or_else(|| drawing_shape(&raw.xml, ctx, media))
@@ -1481,7 +1482,8 @@ fn read_run(
             // (DrawingML choice or VML fallback), else verbatim.
             b"AlternateContent" if s => {
                 let raw = capture(r, true, before)?;
-                match drawing_group(&raw.xml, ctx, media)
+                match drawing_ink(&raw.xml, ctx, media)
+                    .or_else(|| drawing_group(&raw.xml, ctx, media))
                     .or_else(|| alternate_content_picture(&raw.xml, ctx, media))
                     .or_else(|| drawing_shape(&raw.xml, ctx, media))
                 {
@@ -1685,6 +1687,8 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
     let fp = if img.shape.is_some() {
         img.format = None;
         crate::shape::shape_fingerprint(&img)
+    } else if bo_model::ink::is_ink_name(&img.media) {
+        crate::ink::ink_fingerprint(&img)
     } else {
         // Adjustments and crop shape of the picture (CORE-PIC-001).
         let read_format = img.format.take();
@@ -1847,6 +1851,54 @@ fn drawing_group(
     media.insert(group.clone(), Arc::new(tree.into_bytes()));
     img.media = group;
     img.shape = None;
+    Some(img)
+}
+
+/// Ink (`w14:contentPart`) in the XML of a `w:drawing` or `mc:AlternateContent`: its InkML part
+/// is the frame's media (see the `ink` module).
+fn drawing_ink(
+    xml: &str,
+    ctx: &Ctx<'_>,
+    media: &mut BTreeMap<String, Arc<Vec<u8>>>,
+) -> Option<Image> {
+    let name_in_file = ctx.target(&crate::ink::content_part_rid(xml, &ctx.part)?)?;
+    let data = &ctx.pkg.part(&name_in_file)?.data;
+    if !crate::ink::is_ink(data) {
+        return None;
+    }
+    // Position and extent from the DrawingML container (§20.4.2.3 / §20.4.2.8).
+    let mut r = XmlReader::new(xml.as_bytes(), &ctx.part);
+    let mut img = loop {
+        match r.read().ok()? {
+            Event::Start(e) if name(&e) == b"drawing" => {
+                break read_drawing_frame(&mut r, ctx, media).ok()?;
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    if img.width.0 <= 0 || img.height.0 <= 0 {
+        return None;
+    }
+    // A part under a name that is not one of ink's is known by one that is.
+    let mut key = name_in_file.clone();
+    let mut n = 1;
+    while !bo_model::ink::is_ink_name(&key)
+        || (key != name_in_file
+            && (ctx.pkg.part(&key).is_some()
+                || media
+                    .get(&key)
+                    .is_some_and(|b| b.as_slice() != data.as_slice())))
+    {
+        key = bo_model::ink::ink_name("/word", n);
+        n += 1;
+    }
+    media
+        .entry(key.clone())
+        .or_insert_with(|| Arc::new(data.clone()));
+    img.media = key;
+    img.shape = None;
+    img.format = None;
     Some(img)
 }
 

@@ -125,3 +125,29 @@ test('a pen draws over the table: no handles in its way', async ({ page }) => {
   await page.locator('[data-command="draw.select"]').first().click();
   await expect(page.getByTestId('table-move-handle')).toBeVisible();
 });
+
+test('handles of a table under the pointer follow it when text above grows', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('Above');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await insertDocTable(page);
+  const move = page.getByTestId('table-move-handle');
+  await expect(move).toBeVisible();
+  const cell = await mid(page.getByTestId('caret'));
+  await page.keyboard.press('Control+Home');
+  await expect(page.getByTestId('ruler-column')).toHaveCount(0);
+  await page.mouse.move(cell.x + 20, cell.y);
+  await expect(move).toBeVisible();
+  const before = await mid(move);
+  await page.keyboard.press('Enter');
+  await expect(move).toHaveCount(0);
+  // Still over the table (now a line lower): its new place, not the one found before.
+  await page.mouse.move(cell.x + 24, cell.y + 12);
+  await expect(move).toBeVisible();
+  expect((await mid(move)).y - before.y).toBeGreaterThan(10);
+});

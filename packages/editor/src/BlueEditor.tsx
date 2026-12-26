@@ -7193,6 +7193,7 @@ function EditorInner({
                 view={view}
                 pageBox={pageBox}
                 caret={caretTable}
+                revision={state.layoutVersion}
                 query={queryCommand}
                 run={runInTable}
               />

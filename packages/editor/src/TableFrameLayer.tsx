@@ -234,6 +234,8 @@ interface Hover {
   frame: TableFrame | null;
   /** The caret's table then: with another one the document has changed. */
   of: TableFrame | null;
+  /** The document it was found in. */
+  revision: number;
   page: number;
   x: number;
   y: number;
@@ -260,6 +262,7 @@ export function TableFrames({
   view,
   pageBox,
   caret,
+  revision,
   query,
   run,
 }: {
@@ -269,18 +272,21 @@ export function TableFrames({
   pageBox: PageBox | null;
   /** The caret's table. */
   caret: TableFrame | null;
+  /** Changes with the document: a table found before may lie elsewhere then. */
+  revision: number;
   query: (c: EditCommand) => Promise<EditResult | null | undefined>;
   run: (frame: TableFrame, commands: EditCommand[]) => Promise<unknown>;
 }) {
   const [hover, setHover] = useState<Hover | null>(null);
-  const known = useRef<{ caret: TableFrame | null; hover: TableFrame | null }>({
+  const known = useRef<{ caret: TableFrame | null; hover: TableFrame | null; revision: number }>({
     caret,
     hover: null,
+    revision,
   });
   useEffect(() => {
     // The document changed: a table found before may have moved.
-    known.current = { caret, hover: null };
-  }, [caret]);
+    known.current = { caret, hover: null, revision };
+  }, [caret, revision]);
   useEffect(() => {
     const host = workspace.current;
     if (!host) return undefined;
@@ -304,14 +310,17 @@ export function TableFrames({
       };
       const k = known.current;
       const f = [k.caret, k.hover].find((v2) => v2 && near(v2, p)) ?? null;
-      setHover((old) => (f || old?.frame ? { ...p, box, frame: f, of: k.caret } : null));
+      setHover((old) =>
+        f || old?.frame ? { ...p, box, frame: f, of: k.caret, revision: k.revision } : null,
+      );
       if (f) return;
       const mine = ++turn;
       void query({ cmd: 'tableFrame', page: p.page, x: p.x, y: p.y }).then((res) => {
-        if (mine !== turn) return;
+        // Asked before the document changed: the next move of the pointer asks again.
+        if (mine !== turn || known.current !== k) return;
         const found = res?.tableFrame ?? null;
-        known.current.hover = found;
-        setHover(found && { ...p, box, frame: found, of: k.caret });
+        k.hover = found;
+        setHover(found && { ...p, box, frame: found, of: k.caret, revision: k.revision });
       });
     };
     const move = (e: PointerEvent) => {
@@ -335,7 +344,7 @@ export function TableFrames({
     };
   }, [workspace, view, query]);
 
-  const over = hover?.of === caret ? hover : null;
+  const over = hover?.of === caret && hover.revision === revision ? hover : null;
   const f = over?.frame ?? caret;
   const box = over?.frame ? over.box : pageBox;
   if (!f || !box) return null;

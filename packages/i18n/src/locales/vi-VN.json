@@ -10011,6 +10011,7 @@
       "save": "Lưu",
       "none": "Chưa có số đo hay cột tính toán nào.",
       "ok": "Không có lỗi.",
+      "goToError": "Chọn chỗ lỗi",
       "errorAt": "Lỗi ở ký tự {{pos}}: {{message}}",
       "error": "Lỗi: {{message}}",
       "suggestions": "Gợi ý",

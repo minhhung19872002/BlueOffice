@@ -41,8 +41,9 @@ primary := số | "chuỗi" | TRUE | FALSE | "(" expr ")" | HÀM "(" đối số
 ```
 
 `]]` trong ngoặc vuông là `]`, `''` trong tên bảng là `'`, `""` trong chuỗi là `"`. Lỗi cú pháp trả về vị trí ký tự
-(`modelCheck`: `{ ok, error: { message, start, end } }`); lỗi tên (bảng, cột, hàm, số đo, số đối số, số đo tự tham
-chiếu trực tiếp hay gián tiếp) trả về `start = end = 0`.
+(`modelCheck`: `{ ok, error: { message, start, end } }`, đếm theo ký tự Unicode); lỗi tên (bảng, cột, hàm, số đo, số
+đối số, số đo tự tham chiếu trực tiếp hay gián tiếp — `check.rs`) cũng trả về đúng đoạn chữ sai. Hộp thoại gạch chân
+đoạn đó và có nút chọn nó trong ô công thức.
 
 Giá trị: trống (blank), số, chuỗi, logic, lỗi. Phép tính: trống + trống = trống, trống + x = x, trống × x = trống,
 x / 0 = `#DIV/0!`; so sánh chuỗi không phân biệt hoa thường; trống = 0 = "".
@@ -92,8 +93,19 @@ cache được dựng lại từ mô hình:
 **Slicer**: slicer của bảng (SHEET-SLICER) trên một bảng của mô hình lọc cả các bảng tổng hợp trên mô hình (giá trị có
 văn bản hiển thị được chọn), và mục ẩn của một trường bất kỳ (không chỉ trường trên trục) lọc báo cáo.
 
-Không có trên mô hình: nhóm mục, trường/mục tính toán, đổi nguồn (báo lỗi); lọc giá trị/top-N trên số đo; mục danh
-mục không có dòng giao dịch không hiện (báo cáo theo bản ghi của bảng gốc).
+Slicer và dòng thời gian của bảng tổng hợp cũng đặt được trên một trường của mô hình (không đặt được trên số đo).
+
+**Nhóm và trường tính**: nhóm ngày, nhóm số, nhóm thủ công và trường tính toán được giữ qua mỗi lần dựng lại cache.
+Trường nhóm mang tên `Bảng[Năm]`…; nhóm thủ công theo giá trị của mục nên không lệch khi có mục mới; cột gốc bị xoá thì
+nhóm mất theo. Công thức trường tính nhận `Bảng[Cột]`, `'Tên bảng'[Cột]`, `[Số đo]`; số đo trong đó lấy giá trị của ô.
+
+**Lọc nhãn, giá trị, top-N theo số đo**: xếp hạng bằng giá trị số đo của từng mục; tổng phụ và tổng chung chỉ tính các
+mục còn lại (bộ lọc theo tổ hợp mục). `ALL`/`CALCULATE` bỏ một cột thì cột đó cũng bị bỏ khỏi bộ lọc tổ hợp.
+
+**Mục không có dòng dữ liệu**: hiện khi có số đo cho giá trị khác trống ở mục đó, hoặc trường bật "hiện mục không có dữ
+liệu". Báo cáo không có trường giá trị chỉ hiện các tổ hợp có trong bản ghi. Giới hạn: 100.000 tổ hợp, 50.000 ô thử.
+
+Không có trên mô hình: mục tính toán, đổi nguồn, xem chi tiết (báo lỗi).
 
 ## Lưu trong tệp
 

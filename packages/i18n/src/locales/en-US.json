@@ -10011,6 +10011,7 @@
       "save": "Save",
       "none": "No measures or calculated columns yet.",
       "ok": "No errors.",
+      "goToError": "Select error",
       "errorAt": "Error at character {{pos}}: {{message}}",
       "error": "Error: {{message}}",
       "suggestions": "Suggestions",

@@ -4573,7 +4573,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       async () => {
         if (activePivot) setDialog({ kind: 'frameInsert', pivot: activePivot, frames: 'timeline' });
       },
-      { isEnabled: (s) => s.pivot !== null && !!activePivot && !activePivot.model },
+      { isEnabled: (s) => s.pivot !== null && !!activePivot },
     );
     add('pivot.showDetails', (s) => drillDown(s.selection.active.row, s.selection.active.col), {
       isEnabled: (s) => {

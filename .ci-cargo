@@ -1,0 +1,2 @@
+windows: build -p bo-layout --example breaks
+windows: build -p bo-cli

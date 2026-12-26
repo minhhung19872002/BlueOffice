@@ -177,7 +177,7 @@ pub fn read_pptx(bytes: &[u8]) -> Result<Presentation> {
             // §19.2.1.23 notesSz
             "p:notesSz" if c.attrs.len() == 2 => pres.notes_size = size(c),
             // §19.2.1.8 defaultTextStyle
-            "p:defaultTextStyle" => pres.default_text_style = Some(parse_list_style(c)),
+            "p:defaultTextStyle" => pres.default_text_style = Some(Box::new(parse_list_style(c))),
             _ => return false,
         }
         true

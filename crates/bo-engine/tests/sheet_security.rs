@@ -280,3 +280,91 @@ fn opening_keeps_saved_results_unless_full_calc_on_load() {
     r.open(&full, "t.xlsx").unwrap();
     assert_eq!(r.cell(0, 2, 0).unwrap().display, "3");
 }
+
+/// `bytes` with the parts of a workbook shared the old way (§18.11: a revision log and the
+/// people who have the file open), named as the reference names them.
+fn shared(bytes: &[u8]) -> Vec<u8> {
+    use std::io::{Read as _, Write as _};
+    const NS: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const CT: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml";
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opt = zip::write::SimpleFileOptions::default();
+    for i in 0..z.len() {
+        let mut f = z.by_index(i).unwrap();
+        let mut data = Vec::new();
+        f.read_to_end(&mut data).unwrap();
+        let name = f.name().to_owned();
+        let more = match name.as_str() {
+            "[Content_Types].xml" => format!(
+                "<Override PartName=\"/xl/revisions/revisionHeaders.xml\" ContentType=\"{CT}.revisionHeaders+xml\"/>\
+                 <Override PartName=\"/xl/revisions/revisionLog1.xml\" ContentType=\"{CT}.revisionLog+xml\"/>\
+                 <Override PartName=\"/xl/revisions/userNames.xml\" ContentType=\"{CT}.userNames+xml\"/></Types>"
+            ),
+            "xl/_rels/workbook.xml.rels" => format!(
+                "<Relationship Id=\"rId90\" Type=\"{REL}/revisionHeaders\" Target=\"revisions/revisionHeaders.xml\"/>\
+                 <Relationship Id=\"rId91\" Type=\"{REL}/usernames\" Target=\"revisions/userNames.xml\"/></Relationships>"
+            ),
+            _ => String::new(),
+        };
+        if !more.is_empty() {
+            let s = String::from_utf8(data).unwrap();
+            let end = s.rfind("</").unwrap();
+            data = format!("{}{more}", &s[..end]).into_bytes();
+        }
+        out.start_file(name, opt).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    let guid = "{6D163D7C-4F9B-42A4-BEFE-9F2584C07C14}";
+    for (name, xml) in [
+        ("revisionHeaders.xml", format!("<headers xmlns=\"{NS}\" xmlns:r=\"{REL}\" guid=\"{guid}\"><header guid=\"{guid}\" dateTime=\"2026-12-26T06:46:20\" maxSheetId=\"2\" userName=\"A\" r:id=\"rId1\"><sheetIdMap count=\"1\"><sheetId val=\"1\"/></sheetIdMap></header></headers>")),
+        ("_rels/revisionHeaders.xml.rels", format!("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{REL}/revisionLog\" Target=\"revisionLog1.xml\"/></Relationships>")),
+        ("revisionLog1.xml", format!("<revisions xmlns=\"{NS}\"/>")),
+        ("userNames.xml", format!("<users xmlns=\"{NS}\" count=\"0\"/>")),
+    ] {
+        out.start_file(format!("xl/revisions/{name}"), opt).unwrap();
+        out.write_all(xml.as_bytes()).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+#[test]
+fn unsharing_takes_the_revision_log_away() {
+    let plain = workbook().save("xlsx", 0).unwrap();
+    let mut e = SheetEngine::new();
+    e.open(&shared(&plain), "s.xlsx").unwrap();
+    let info = |e: &SheetEngine| serde_json::to_value(e.info().unwrap()).unwrap();
+    let revisions = |e: &mut SheetEngine| {
+        let bytes = e.save("xlsx", 0).unwrap();
+        let z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        z.file_names().filter(|n| n.contains("revisions/")).count()
+    };
+    assert_eq!(info(&e)["shared"], true);
+    assert_eq!(revisions(&mut e), 4, "kept while it is shared");
+    exec(&mut e, &json!({"cmd": "unshareWorkbook"})).unwrap();
+    assert_eq!(info(&e)["shared"], Value::Null);
+    assert_eq!(revisions(&mut e), 0);
+    e.undo().unwrap();
+    assert_eq!(info(&e)["shared"], true);
+}
+
+/// The password built into the format ([MS-OFFCRYPTO] §2.4.2.3): no question, and nothing left
+/// of it on the next save. Any other password is asked for.
+#[test]
+fn the_built_in_password_is_tried_first() {
+    let plain = workbook().save("xlsx", 0).unwrap();
+    let locked = bo_crypto::save_package(&plain, Some(bo_crypto::DEFAULT_PASSWORD)).unwrap();
+    let mut e = SheetEngine::new();
+    let info = e.open(&locked, "a.xlsx").unwrap();
+    assert!(!info.encrypted);
+    assert_eq!(e.cell(0, 2, 0).unwrap().display, "3");
+    assert!(!bo_crypto::is_encrypted(&e.save("xlsx", 0).unwrap()));
+    let other = bo_crypto::save_package(&plain, Some("abc")).unwrap();
+    let err = SheetEngine::new().open(&other, "a.xlsx").unwrap_err();
+    assert_eq!(err.to_string(), "password required");
+    let err = SheetEngine::new()
+        .open_with_password(&other, "a.xlsx", Some("abd"))
+        .unwrap_err();
+    assert_eq!(err.to_string(), "wrong password");
+}

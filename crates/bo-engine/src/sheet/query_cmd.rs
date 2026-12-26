@@ -123,6 +123,21 @@ pub enum QueryCommand {
         #[serde(default)]
         names: Option<Vec<String>>,
     },
+    /// Name, description and refresh interval of a query (one undo step); the data stays and
+    /// queries reading it follow the new name: `{ name }`.
+    QueryProperties {
+        /// Name.
+        name: String,
+        /// New name (absent: as before).
+        #[serde(default)]
+        new_name: Option<String>,
+        /// Description.
+        #[serde(default)]
+        description: Option<String>,
+        /// Minutes between two refreshes; 0: never by itself.
+        #[serde(default)]
+        refresh_minutes: Option<u32>,
+    },
     /// Delete a query (one undo step); its table stays as a plain table unless `deleteTable`.
     QueryDelete {
         /// Name.
@@ -153,6 +168,7 @@ impl QueryCommand {
             self,
             QueryCommand::QuerySave { .. }
                 | QueryCommand::QueryRefresh { .. }
+                | QueryCommand::QueryProperties { .. }
                 | QueryCommand::QueryDelete { .. }
         )
     }
@@ -747,6 +763,8 @@ impl SheetEngine {
                             "key": key,
                             "access": q.source.access(),
                             "steps": q.steps.len(),
+                            "description": q.description,
+                            "refreshMinutes": q.refresh_minutes,
                             "table": q.load.as_ref().map(|l| &l.table),
                             "sheet": loaded.map(|(s, _)| s),
                             "sheetName": loaded.map(|(s, _)| wb.sheets[s].name.clone()),
@@ -784,6 +802,12 @@ impl SheetEngine {
                 CellRef::new(row, col),
             ),
             QueryCommand::QueryRefresh { names } => self.query_refresh(names.as_deref()),
+            QueryCommand::QueryProperties {
+                name,
+                new_name,
+                description,
+                refresh_minutes,
+            } => self.query_properties(&name, new_name, description, refresh_minutes),
             QueryCommand::QueryDelete { name, delete_table } => {
                 let mut defs = self.defs()?;
                 let i = defs
@@ -813,6 +837,46 @@ impl SheetEngine {
                 ))
             }
         }
+    }
+
+    fn query_properties(
+        &mut self,
+        name: &str,
+        new_name: Option<String>,
+        description: Option<String>,
+        refresh_minutes: Option<u32>,
+    ) -> Result<Value> {
+        /// §18.13.1 connection@interval holds up to 32 767 minutes.
+        const MAX_MINUTES: u32 = 32_767;
+        let mut defs = self.defs()?;
+        let i = defs
+            .iter()
+            .position(|q| q.name.eq_ignore_ascii_case(name))
+            .ok_or_else(|| bad(format!("query: {name}")))?;
+        if let Some(new) = new_name.map(|n| n.trim().to_owned()) {
+            if new.is_empty() {
+                return Err(bad("query: empty name"));
+            }
+            let taken = |(k, q): (usize, &Query)| k != i && q.name.eq_ignore_ascii_case(&new);
+            if defs.iter().enumerate().any(taken) {
+                return Err(bad(format!("query: duplicate name {new}")));
+            }
+            let old = std::mem::replace(&mut defs[i].name, new.clone());
+            for q in &mut defs {
+                q.follow_rename(&old, &new);
+            }
+        }
+        if let Some(d) = description {
+            defs[i].description = d;
+        }
+        if let Some(m) = refresh_minutes {
+            defs[i].refresh_minutes = m.min(MAX_MINUTES);
+        }
+        self.edit(0, Recalc::No, |wb, _| {
+            write_defs(wb, &defs);
+            Ok(())
+        })?;
+        Ok(json!({ "name": defs[i].name }))
     }
 
     fn query_inspect(&self, source: &Source) -> Result<Value> {

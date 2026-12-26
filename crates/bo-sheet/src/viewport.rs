@@ -68,12 +68,38 @@ pub struct PaneRegion {
     pub sheet_x: f64,
     /// Sheet y coordinate drawn at `screen.y`.
     pub sheet_y: f64,
+    /// Columns run right to left (§18.3.1.87 `rightToLeft`): `sheet_x` is drawn at the right
+    /// edge of `screen`.
+    pub rtl: bool,
 }
 
 impl PaneRegion {
     /// Screen x of a sheet x inside this region.
     pub fn to_screen_x(&self, x: f64) -> f64 {
-        self.screen.x + x - self.sheet_x
+        if self.rtl {
+            self.screen.x + self.screen.w - (x - self.sheet_x)
+        } else {
+            self.screen.x + x - self.sheet_x
+        }
+    }
+
+    /// Sheet x under a screen x (the inverse of [`Self::to_screen_x`]).
+    pub fn to_sheet_x(&self, x: f64) -> f64 {
+        if self.rtl {
+            self.screen.x + self.screen.w - x + self.sheet_x
+        } else {
+            x - self.screen.x + self.sheet_x
+        }
+    }
+
+    /// Screen rectangle of a sheet rectangle.
+    pub fn to_screen_rect(&self, r: Rect) -> Rect {
+        Rect {
+            x: self.to_screen_x(if self.rtl { r.x + r.w } else { r.x }),
+            y: self.to_screen_y(r.y),
+            w: r.w,
+            h: r.h,
+        }
     }
 
     /// Screen y of a sheet y inside this region.
@@ -115,6 +141,13 @@ pub struct ViewLayout {
     pub frozen_cols: u32,
     /// Regions in drawing order: main, left, top, corner.
     pub panes: Vec<PaneRegion>,
+    /// Columns run right to left, the row headers are at the right (§18.3.1.87).
+    pub rtl: bool,
+}
+
+/// `sheetView/@rightToLeft` (§18.3.1.87) of a sheet.
+pub fn right_to_left(ws: &Worksheet) -> bool {
+    ws.views.first().is_some_and(|v| v.right_to_left)
 }
 
 /// Frozen rows/columns of a sheet (`pane` with state `frozen` / `frozenSplit`).
@@ -171,6 +204,7 @@ impl ViewLayout {
             },
             sheet_x: sx,
             sheet_y: sy,
+            rtl: false,
         });
         if fc > 0 {
             panes.push(PaneRegion {
@@ -185,6 +219,7 @@ impl ViewLayout {
                 },
                 sheet_x: 0.0,
                 sheet_y: sy,
+                rtl: false,
             });
         }
         if fr > 0 {
@@ -200,6 +235,7 @@ impl ViewLayout {
                 },
                 sheet_x: sx,
                 sheet_y: 0.0,
+                rtl: false,
             });
         }
         if fr > 0 && fc > 0 {
@@ -215,6 +251,7 @@ impl ViewLayout {
                 },
                 sheet_x: 0.0,
                 sheet_y: 0.0,
+                rtl: false,
             });
         }
         ViewLayout {
@@ -222,13 +259,41 @@ impl ViewLayout {
             frozen_rows: fr,
             frozen_cols: fc,
             panes,
+            rtl: false,
         }
+    }
+
+    /// The same regions with the columns running right to left: the whole view mirrored.
+    #[must_use]
+    pub fn mirrored(mut self) -> ViewLayout {
+        self.rtl = !self.rtl;
+        for p in &mut self.panes {
+            p.rtl = !p.rtl;
+            p.screen.x = self.viewport.width - p.screen.x - p.screen.w;
+        }
+        self
     }
 
     /// Layout using the sheet's own frozen panes.
     pub fn for_sheet(geom: &SheetGeometry, ws: &Worksheet, vp: &Viewport) -> ViewLayout {
         let (r, c) = frozen_counts(ws);
-        Self::compute(geom, vp, r, c)
+        Self::for_panes(geom, ws, vp, r, c)
+    }
+
+    /// [`Self::compute`] in the direction of the sheet.
+    pub fn for_panes(
+        geom: &SheetGeometry,
+        ws: &Worksheet,
+        vp: &Viewport,
+        frozen_rows: u32,
+        frozen_cols: u32,
+    ) -> ViewLayout {
+        let l = Self::compute(geom, vp, frozen_rows, frozen_cols);
+        if right_to_left(ws) {
+            l.mirrored()
+        } else {
+            l
+        }
     }
 
     /// The region that displays sheet row `row` and column `col`.
@@ -245,13 +310,12 @@ impl ViewLayout {
     /// Screen rectangle of a cell (merged cells: the whole merge), if its region exists.
     pub fn cell_screen_rect(&self, geom: &SheetGeometry, row: u32, col: u32) -> Option<Rect> {
         let p = self.pane_of(row, col)?;
-        let r = geom.cell_rect(row, col);
-        Some(Rect {
-            x: p.to_screen_x(r.x),
-            y: p.to_screen_y(r.y),
-            w: r.w,
-            h: r.h,
-        })
+        Some(p.to_screen_rect(geom.cell_rect(row, col)))
+    }
+
+    /// Screen rectangle of the box `r` of the sheet that starts in a cell.
+    pub fn box_screen_rect(&self, row: u32, col: u32, r: Rect) -> Option<Rect> {
+        Some(self.pane_of(row, col)?.to_screen_rect(r))
     }
 
     /// Hit-test a screen point (points, relative to the drawing surface).
@@ -260,19 +324,28 @@ impl ViewLayout {
         if x < 0.0 || y < 0.0 || x >= vp.width || y >= vp.height {
             return Hit::None;
         }
-        let in_hx = x < vp.header_width;
+        let in_hx = if self.rtl {
+            x >= vp.width - vp.header_width
+        } else {
+            x < vp.header_width
+        };
         let in_hy = y < vp.header_height;
         if in_hx && in_hy {
             return Hit::Corner;
         }
         // Map the coordinate through the region under it (headers use the region
         // on the same row / column).
-        let px = if in_hx { vp.header_width } else { x };
+        let px = match (in_hx, self.rtl) {
+            (false, _) => x,
+            (true, false) => vp.header_width,
+            // Just inside the cells.
+            (true, true) => vp.width - vp.header_width - 1e-6,
+        };
         let py = if in_hy { vp.header_height } else { y };
         let Some(p) = self.panes.iter().find(|p| p.contains(px, py)) else {
             return Hit::None;
         };
-        let sx = x - p.screen.x + p.sheet_x;
+        let sx = p.to_sheet_x(x);
         let sy = y - p.screen.y + p.sheet_y;
         if in_hy {
             return Hit::ColumnHeader(geom.cols.index_at(sx));

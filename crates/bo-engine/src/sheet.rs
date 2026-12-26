@@ -57,6 +57,8 @@ mod print_job;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
+#[cfg(test)]
+mod rtl_tests;
 mod scenario_cmd;
 mod security_cmd;
 mod shape_arrange;
@@ -297,6 +299,9 @@ pub struct WorkbookInfo {
     pub lost: Vec<&'static str>,
     /// `workbookProtection/@lockStructure` (ECMA-376 Part 1, §18.2.29).
     pub structure_locked: bool,
+    /// Shared for several people the old way (§18.11.1.1 `headers`: a revision log).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     /// Cells converted from TCVN3 / VNI fonts to Unicode on open (0 = none);
     /// the conversion is the first undo step.
     pub legacy_converted: usize,
@@ -339,6 +344,12 @@ pub struct SheetInfo {
     pub frozen_rows: u32,
     /// Number of frozen columns at the left.
     pub frozen_cols: u32,
+    /// The columns run right to left (§18.3.1.87 `sheetView/@rightToLeft`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rtl: bool,
+    /// A chart sheet (§18.3.1.12) or another sheet without cells, shown as it is in the file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_cells: bool,
     /// The sheet is hidden or very hidden.
     pub hidden: bool,
     /// Hidden row spans `[first, last]` (filtered or hidden rows), for navigation.
@@ -3037,6 +3048,25 @@ fn cf_from_ods(
     }
 }
 
+/// The workbook in the clear; `None`: it is. An encrypted package, or a `.xls` whose stream is
+/// enciphered. Without a password the one built into the format is tried first.
+fn decrypt_workbook(bytes: &[u8], password: Option<&str>) -> Result<Option<Vec<u8>>> {
+    let password = password.filter(|p| !p.is_empty());
+    let pw = password.unwrap_or(bo_crypto::DEFAULT_PASSWORD);
+    let out = crate::decrypt_package(bytes, Some(pw)).and_then(|plain| match plain {
+        None if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) => bo_crypto::decrypt_xls(bytes, pw)
+            .map_err(|e| match e {
+                bo_crypto::CryptoError::WrongPassword => EngineError::WrongPassword,
+                other => EngineError::Crypto(other.to_string()),
+            }),
+        plain => Ok(plain),
+    });
+    match out {
+        Err(EngineError::WrongPassword) if password.is_none() => Err(EngineError::PasswordRequired),
+        out => out,
+    }
+}
+
 /// The digest algorithm LibreOffice gives Excel's 16-bit password verifier ([MS-OFFCRYPTO]
 /// §2.3.7.1), stored big-endian.
 const LEGACY_HASH_URI: &str = "http://docs.oasis-open.org/office/ns/table/legacy-hash-excel";
@@ -4320,14 +4350,15 @@ impl SheetEngine {
     /// [`SheetEngine::open`] for files that may be encrypted ([MS-OFFCRYPTO]
     /// §2.3.4.10 Agile / §2.3.4.5 Standard Encryption, via `bo-crypto`): errors
     /// `password required` / `wrong password` ask the host for a password. An
-    /// encrypted workbook is saved again with the same password.
+    /// encrypted workbook is saved again with the same password. One locked with the password
+    /// built into the format opens without a question and is saved in the clear.
     pub fn open_with_password(
         &mut self,
         bytes: &[u8],
         name: &str,
         password: Option<&str>,
     ) -> Result<WorkbookInfo> {
-        let plain = crate::decrypt_package(bytes, password)?;
+        let plain = decrypt_workbook(bytes, password)?;
         let encrypted = plain.is_some();
         let bytes = plain.as_deref().unwrap_or(bytes);
         // Flat OPC (CORE-FMT-003) opens as the package it describes.
@@ -4530,6 +4561,8 @@ impl SheetEngine {
                         last_col: ws.cells.keys().map(|k| k.1).max(),
                         frozen_rows: fr,
                         frozen_cols: fc,
+                        rtl: bo_sheet::viewport::right_to_left(ws),
+                        no_cells: !matches!(ws.kind, bo_model::sheet::SheetKind::Worksheet),
                         hidden: !matches!(ws.state, bo_model::sheet::SheetState::Visible),
                         hidden_rows: bo_sheet::rowcol::hidden_spans(ws, true),
                         hidden_cols: bo_sheet::rowcol::hidden_spans(ws, false),
@@ -4564,6 +4597,7 @@ impl SheetEngine {
             macros: self.macros,
             lost: self.lost.clone(),
             structure_locked: protect::workbook_info(wb).structure,
+            shared: protect::is_shared(wb),
             legacy_converted: self.legacy_converted,
             variant: self
                 .save_variant
@@ -4820,26 +4854,25 @@ impl SheetEngine {
             for (r, (from, to)) in objects {
                 if r.kind == DrawingKind::ShapeGroup {
                     let index = r.index;
-                    let at = layout.cell_screen_rect(geom, from.row, from.col);
                     let area = shapes.get(index).and_then(Option::as_ref);
-                    if let (Some(at), Some(area)) = (at, area) {
+                    if let Some(area) = area {
                         let (row, col) = (under.row, under.col);
-                        let dx = x - at.x + geom.col_x(from.col);
-                        let dy = y - at.y + geom.row_y(from.row);
-                        if area.contains(geom, dx, dy) {
+                        let b = area.frame(geom);
+                        let at = layout.box_screen_rect(from.row, from.col, b);
+                        // From the corner of the object: what is in it is never mirrored.
+                        if at.is_some_and(|at| area.contains(geom, b.x + x - at.x, b.y + y - at.y))
+                        {
                             return Ok(HitInfo::Shape { index, row, col });
                         }
                     }
                     continue;
                 }
                 if let (DrawingKind::Chart, Some(c)) = (r.kind, charts.get(r.index)) {
-                    let Some(at) = layout.cell_screen_rect(geom, from.row, from.col) else {
+                    let b = bo_sheet::shapes::chart_box(c, geom);
+                    let Some(at) = layout.box_screen_rect(from.row, from.col, b) else {
                         continue;
                     };
-                    let b = bo_sheet::shapes::chart_box(c, geom);
-                    let dx = x - at.x + geom.col_x(from.col) - b.x;
-                    let dy = y - at.y + geom.row_y(from.row) - b.y;
-                    if (0.0..b.w).contains(&dx) && (0.0..b.h).contains(&dy) {
+                    if (0.0..b.w).contains(&(x - at.x)) && (0.0..b.h).contains(&(y - at.y)) {
                         let (index, row, col) = (r.index, under.row, under.col);
                         return Ok(HitInfo::Chart { index, row, col });
                     }
@@ -4851,7 +4884,12 @@ impl SheetEngine {
                 ) else {
                     continue;
                 };
-                if x >= a.x && x < b.x && y >= a.y && y < b.y {
+                let across = if layout.rtl {
+                    x > b.x + b.w && x <= a.x + a.w
+                } else {
+                    x >= a.x && x < b.x
+                };
+                if across && y >= a.y && y < b.y {
                     let (index, row, col) = (r.index, under.row, under.col);
                     return Ok(HitInfo::SmartArt { index, row, col });
                 }
@@ -4865,7 +4903,14 @@ impl SheetEngine {
                 let rect = layout.cell_screen_rect(geom, r.row, r.col);
                 match rect {
                     Some(rc)
-                        if button && x >= rc.x + rc.w - (rc.h - 3.0).clamp(6.0, 12.0) - 2.0 =>
+                        if button && {
+                            let size = (rc.h - 3.0).clamp(6.0, 12.0) + 2.0;
+                            if layout.rtl {
+                                x <= rc.x + size
+                            } else {
+                                x >= rc.x + rc.w - size
+                            }
+                        } =>
                     {
                         HitInfo::FilterButton {
                             row: r.row,
@@ -4880,9 +4925,17 @@ impl SheetEngine {
             }
             Hit::ColumnHeader(c) => {
                 let rc = layout.cell_screen_rect(geom, layout.frozen_rows, c);
-                match rc {
-                    Some(rc) if (x - (rc.x + rc.w)).abs() <= EDGE => HitInfo::ColumnEdge { col: c },
-                    Some(rc) if (x - rc.x).abs() <= EDGE && c > 0 => {
+                // Where the column ends and where it starts.
+                let ends = rc.map(|rc| {
+                    if layout.rtl {
+                        (rc.x, rc.x + rc.w)
+                    } else {
+                        (rc.x + rc.w, rc.x)
+                    }
+                });
+                match ends {
+                    Some((end, _)) if (x - end).abs() <= EDGE => HitInfo::ColumnEdge { col: c },
+                    Some((_, start)) if (x - start).abs() <= EDGE && c > 0 => {
                         let mut p = c - 1;
                         while p > 0 && geom.col_width(p) <= 0.0 {
                             p -= 1;
@@ -4922,6 +4975,12 @@ impl SheetEngine {
         let a = layout.cell_screen_rect(geom, r0.min(r1), c0.min(c1));
         let b = layout.cell_screen_rect(geom, r0.max(r1), c0.max(c1));
         Ok(match (a, b) {
+            (Some(a), Some(b)) if layout.rtl => Some(ScreenRect {
+                x: b.x.min(a.x + a.w),
+                y: a.y,
+                w: (a.x + a.w - b.x).max(0.0),
+                h: (b.y + b.h - a.y).max(0.0),
+            }),
             (Some(a), Some(b)) => Some(ScreenRect {
                 x: a.x,
                 y: a.y,

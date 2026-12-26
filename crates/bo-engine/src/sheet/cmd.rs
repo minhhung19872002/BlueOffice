@@ -1790,6 +1790,9 @@ pub enum SheetCommand {
         #[serde(default)]
         password: String,
     },
+    /// Takes the workbook out of shared use: its revision log and the list of the people who
+    /// have it open go (§18.11).
+    UnshareWorkbook,
     /// Moves sheet `from` to position `to` (sheet tabs drag and drop).
     MoveSheet {
         /// Current 0-based index of the sheet.
@@ -3696,6 +3699,10 @@ impl SheetEngine {
             }),
             C::UnprotectWorkbook { password } => self.edit(0, Recalc::No, |wb, _| {
                 super::protect::unprotect_workbook(wb, &password)?;
+                Ok(json!({ "ok": true }))
+            }),
+            C::UnshareWorkbook => self.edit(0, Recalc::No, |wb, _| {
+                super::protect::unshare(wb);
                 Ok(json!({ "ok": true }))
             }),
             C::MoveSheet { from, to } => {

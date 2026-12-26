@@ -341,6 +341,7 @@ impl SheetEngine {
     ) -> Result<Value> {
         let geom: SheetGeometry = self.geometry(sheet)?.clone();
         let ws = self.sheet(sheet)?;
+        let dx = super::shapes_cmd::along(ws, dx, 0.0);
         let charts = ws.charts.iter().filter(|c| c.in_group.is_none());
         let there: Vec<Rect> = (ws.shape_groups.iter())
             .map(|g| shape_box(g, &geom))

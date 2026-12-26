@@ -25,7 +25,7 @@ use bo_render::{Command, DisplayList, PageList, Paint, Rgba};
 use bo_sheet::geometry::SheetGeometry;
 use bo_sheet::headerfooter::{self as hf, HfAlign, HfBase, HfContext, HfFormat};
 use bo_sheet::render::{render_viewport, RenderOptions};
-use bo_sheet::viewport::Viewport;
+use bo_sheet::viewport::{right_to_left, Viewport};
 
 /// Printed pages of every visible sheet plus (sheet name, first page index).
 pub(crate) type PrintedPages = (Vec<PageList>, Vec<(String, usize)>);
@@ -178,6 +178,16 @@ struct FrameBox {
     /// Body width / height (unscaled).
     bw: f64,
     bh: f64,
+    /// Right edge of the block when the columns run from the right (§18.3.1.87).
+    right: Option<f64>,
+}
+
+impl FrameBox {
+    /// Page x of what starts `dx` points into the block and is `w` wide (points of the sheet).
+    fn at(&self, (dx, w): (f64, f64), scale: f64) -> f64 {
+        self.right
+            .map_or(self.x0 + dx * scale, |right| right - (dx + w) * scale)
+    }
 }
 
 /// Cells of one printed page (page layout view).
@@ -188,6 +198,8 @@ pub(super) struct PageCells {
     pub scale: f64,
     /// Page position (points) of the top-left corner of the first body cell.
     pub origin: (f64, f64),
+    /// The columns run from the right: `origin` is the right edge of the first one.
+    pub rtl: bool,
     /// Place of the page: print area, pages before it across and down.
     pub at: (usize, usize, usize),
 }
@@ -709,15 +721,20 @@ impl SheetEngine {
         };
         let bw = width(c0, c1);
         let bh = height(r0, r1);
-        let mut x0 = ml;
+        let whole = (bw + tw + hw) * scale;
+        // A sheet that runs from the right is printed from the right margin.
+        let rtl = right_to_left(self.sheet(sheet)?);
+        let mut x0 = if rtl { pw - mr - whole } else { ml };
         let mut y0 = mt;
         if st.center_h {
-            x0 += ((aw0 - (bw + tw + hw) * scale) / 2.0).max(0.0);
+            let free = ((aw0 - whole) / 2.0).max(0.0);
+            x0 += if rtl { -free } else { free };
         }
         if st.center_v {
             y0 += ((ah0 - (bh + th + hh) * scale) / 2.0).max(0.0);
         }
         Ok(FrameBox {
+            right: rtl.then_some(x0 + whole),
             x0,
             y0,
             hw,
@@ -896,7 +913,11 @@ impl SheetEngine {
                         cols: *cols,
                         rows: *rows,
                         scale: *scale,
-                        origin: (b.x0 + (b.hw + b.tw) * scale, b.y0 + (b.hh + b.th) * scale),
+                        origin: (
+                            b.at((b.hw + b.tw, 0.0), *scale),
+                            b.y0 + (b.hh + b.th) * scale,
+                        ),
+                        rtl: b.right.is_some(),
                         at: *at,
                     })
                 }
@@ -951,6 +972,7 @@ impl SheetEngine {
                 let g = self.print_geometry(sheet)?;
                 let width = |a: u32, b: u32| g.col_x(b + 1) - g.col_x(a);
                 let height = |a: u32, b: u32| g.row_y(b + 1) - g.row_y(a);
+                let block = self.frame_box(sheet, st, (c0, c1), (r0, r1), scale)?;
                 let FrameBox {
                     x0,
                     y0,
@@ -962,7 +984,8 @@ impl SheetEngine {
                     cols_band,
                     bw,
                     bh,
-                } = self.frame_box(sheet, st, (c0, c1), (r0, r1), scale)?;
+                    right,
+                } = block;
                 // Local (unscaled) origin of the cells, right / below the headings.
                 let lx = hw;
                 let ly = hh;
@@ -976,7 +999,7 @@ impl SheetEngine {
                         return Ok(());
                     }
                     let mut band = eng.render_band(sheet, (sx, sy, w, h), opts)?;
-                    let (px, py) = (x0 + dx * scale, y0 + dy * scale);
+                    let (px, py) = (block.at((dx, w), scale), y0 + dy * scale);
                     commands.push(Command::PushClip {
                         x: f(px),
                         y: f(py),
@@ -1053,6 +1076,11 @@ impl SheetEngine {
                                 fonts: &mut bo_text::FontManager,
                                 (x, y, w, h): (f64, f64, f64, f64),
                                 label: &str| {
+                        let x = if right.is_some() {
+                            hw + tw + bw - x - w
+                        } else {
+                            x
+                        };
                         local.push(Command::FillRect {
                             x: f(x),
                             y: f(y),

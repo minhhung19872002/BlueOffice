@@ -573,7 +573,12 @@ impl SheetEngine {
         }
         let (ox, oy) = cells.origin;
         let g = self.print_geometry(sheet)?;
-        let x = ox + (g.col_x(col) - g.col_x(cells.cols.0)) * cells.scale;
+        let from = |c: u32| (g.col_x(c) - g.col_x(cells.cols.0)) * cells.scale;
+        let x = if cells.rtl {
+            ox - from(col + 1)
+        } else {
+            ox + from(col)
+        };
         let y = oy + (g.row_y(row) - g.row_y(cells.rows.0)) * cells.scale;
         let w = (g.col_x(col + 1) - g.col_x(col)) * cells.scale;
         let h = (g.row_y(row + 1) - g.row_y(row)) * cells.scale;
@@ -586,11 +591,12 @@ impl SheetEngine {
             return Ok(Value::Null);
         };
         let (ox, oy) = cells.origin;
-        if x < ox || y < oy || cells.scale <= 0.0 {
+        let dx = if cells.rtl { ox - x } else { x - ox };
+        if dx < 0.0 || y < oy || cells.scale <= 0.0 {
             return Ok(Value::Null);
         }
         let g = self.print_geometry(sheet)?;
-        let sx = g.col_x(cells.cols.0) + (x - ox) / cells.scale;
+        let sx = g.col_x(cells.cols.0) + dx / cells.scale;
         let sy = g.row_y(cells.rows.0) + (y - oy) / cells.scale;
         if sx >= g.col_x(cells.cols.1 + 1) || sy >= g.row_y(cells.rows.1 + 1) {
             return Ok(Value::Null);
@@ -618,6 +624,7 @@ fn page_json(p: &PageBox, geom: &bo_sheet::geometry::SheetGeometry) -> Value {
         "width": p.size.0,
         "height": p.size.1,
         "margins": p.margins,
+        "rtl": p.cells.as_ref().is_some_and(|c| c.rtl),
         "cells": p.cells.as_ref().map(|c| json!({
             "c0": c.cols.0,
             "c1": c.cols.1,

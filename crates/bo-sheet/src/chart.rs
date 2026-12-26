@@ -5935,11 +5935,7 @@ mod tests {
                     &mut Vec::new(),
                 );
                 assert!((title - 14.0).abs() < 1e-6, "{title}");
-<<<<<<< HEAD
-                assert_ne!(rest.len(), 0);
-=======
                 assert_ne!(rest, [] as [f64; 0]);
->>>>>>> merge/next4
                 assert!(rest.iter().all(|s| (s - 9.0).abs() < 1e-6), "{rest:?}");
             }
         }

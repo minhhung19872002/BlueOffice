@@ -110,3 +110,26 @@ impl Tally {
         );
     }
 }
+
+/// `odt` with its `content.xml` changed by `f`.
+pub fn with_content(odt: &[u8], f: impl FnOnce(&str) -> String) -> Vec<u8> {
+    use std::io::{Read, Write};
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(odt)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let mut f = Some(f);
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        let name = entry.name().unwrap().into_owned();
+        if name == "content.xml" {
+            let text = String::from_utf8(data).unwrap();
+            data = f.take().unwrap()(&text).into_bytes();
+        }
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        out.start_file(name, stored).unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}

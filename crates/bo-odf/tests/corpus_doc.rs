@@ -6,8 +6,8 @@
 mod support;
 
 use bo_model::{
-    Block, Document, HeaderFooter, ParaProps, Paragraph, RunContent, RunProps, Section, StyleKind,
-    Table, VertAlign,
+    Block, Document, ParaProps, Paragraph, RunContent, RunProps, Section, StyleKind, Table,
+    VertAlign,
 };
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -400,6 +400,31 @@ impl Walk<'_> {
                 self.object("endnote ref", Facts::from([("endnote ref", String::new())]));
             }
             RunContent::Opaque(r) => {
+                // A field's instruction in several pieces reads as one (§17.16.23 instrText).
+                if r.xml.contains("instrText") {
+                    let text = r.xml.split_once('>').map_or("", |(_, t)| t);
+                    let text = text
+                        .trim_end_matches("</w:instrText>")
+                        .replace("&quot;", "\"");
+                    if let Some(prev) = self
+                        .out
+                        .objects
+                        .get_mut("opaque")
+                        .and_then(|v| v.last_mut())
+                        .and_then(|f| f.get_mut("opaque inline"))
+                        .filter(|p| p.starts_with("instruction "))
+                    {
+                        prev.push_str(&text);
+                    } else {
+                        let f = Facts::from([("opaque inline", format!("instruction {text}"))]);
+                        self.object("opaque", f);
+                    }
+                    return;
+                }
+                if r.xml.contains("annotationRef") {
+                    // The mark that opens a comment: nothing to see.
+                    return;
+                }
                 let tag: String = r.xml.chars().take(60).collect();
                 self.object("opaque", Facts::from([("opaque inline", tag)]));
             }
@@ -426,12 +451,22 @@ impl Walk<'_> {
                 f.insert("content control", format!("{:?}", c.kind));
                 put(&mut f, "content control title", c.alias.as_ref());
                 put(&mut f, "content control tag", c.tag.as_ref());
-                self.object("control", f);
+                // One around whole paragraphs has no place in ODF.
+                self.object(if c.block { "block control" } else { "control" }, f);
             }
             RunContent::FormField(x) => {
                 self.object(
                     "form field",
-                    Facts::from([("form field", format!("{x:?}"))]),
+                    Facts::from([(
+                        "form field",
+                        format!(
+                            "{:?}",
+                            bo_model::form::FormField {
+                                ff_xml: None,
+                                ..(**x).clone()
+                            }
+                        ),
+                    )]),
                 );
             }
             RunContent::NoteMark
@@ -845,7 +880,8 @@ fn compare(t: &mut Tally, file: &str, a: &Flat, b: &Flat) {
     }
 }
 
-fn section_facts(s: &Section) -> Facts {
+fn section_facts(d: &Document, i: usize) -> Facts {
+    let s = &d.sections[i];
     let mut f = Facts::new();
     let p = &s.page;
     f.insert("page size", format!("{}x{}", p.width.0, p.height.0));
@@ -856,17 +892,9 @@ fn section_facts(s: &Section) -> Facts {
             p.margin_top.0, p.margin_bottom.0, p.margin_left.0, p.margin_right.0
         ),
     );
-    let has = |h: &HeaderFooter| h.default.is_some() || h.first.is_some() || h.even.is_some();
-    put(
-        &mut f,
-        "header distance",
-        has(&s.headers).then_some(p.header.0),
-    );
-    put(
-        &mut f,
-        "footer distance",
-        has(&s.footers).then_some(p.footer.0),
-    );
+    let shows = |mut k: std::ops::Range<usize>| k.any(|k| region(d, i, k).is_some());
+    put(&mut f, "header distance", shows(0..3).then_some(p.header.0));
+    put(&mut f, "footer distance", shows(3..6).then_some(p.footer.0));
     put(
         &mut f,
         "columns",
@@ -898,7 +926,16 @@ fn section_facts(s: &Section) -> Facts {
         "document grid",
         s.layout.doc_grid.filter(|g| g.kind.snaps_lines()),
     );
-    put(&mut f, "page borders", s.page_borders.as_ref());
+    // A line without a colour is black.
+    let borders = s.page_borders.clone().map(|mut b| {
+        let edges = [&mut b.top, &mut b.bottom, &mut b.left, &mut b.right];
+        for e in edges.into_iter().flatten() {
+            let black = bo_model::Color { r: 0, g: 0, b: 0 };
+            e.line.color = e.line.color.or(Some(black));
+        }
+        b
+    });
+    put(&mut f, "page borders", borders);
     put(&mut f, "line numbering", s.line_numbers);
     put(
         &mut f,
@@ -972,6 +1009,17 @@ fn stories(d: &Document) -> Vec<(&'static str, Vec<&Vec<Block>>)> {
     ]
 }
 
+/// Default, first and even header, then footer, of a section.
+fn own_region(s: &Section, k: usize) -> Option<&Vec<Block>> {
+    let r = if k < 3 { &s.headers } else { &s.footers };
+    [&r.default, &r.first, &r.even][k % 3].as_ref()
+}
+
+/// The one section `i` shows.
+fn region(d: &Document, i: usize, k: usize) -> Option<&Vec<Block>> {
+    d.sections[..=i].iter().rev().find_map(|s| own_region(s, k))
+}
+
 fn compare_docs(t: &mut Tally, file: &str, a: &Document, b: &Document) {
     t.facts(file, &doc_facts(a), &doc_facts(b));
     let all =
@@ -979,16 +1027,28 @@ fn compare_docs(t: &mut Tally, file: &str, a: &Document, b: &Document) {
     compare(t, file, &flat(a, &all(a)), &flat(b, &all(b)));
     for (i, s) in a.sections.iter().enumerate() {
         let Some(o) = b.sections.get(i) else { break };
-        t.facts(file, &section_facts(s), &section_facts(o));
-        for (name, x, y) in [
-            ("header default", &s.headers.default, &o.headers.default),
-            ("header first", &s.headers.first, &o.headers.first),
-            ("header even", &s.headers.even, &o.headers.even),
-            ("footer default", &s.footers.default, &o.footers.default),
-            ("footer first", &s.footers.first, &o.footers.first),
-            ("footer even", &s.footers.even, &o.footers.even),
-        ] {
-            // A section without its own shows the one before it: ODF writes it out.
+        t.facts(file, &section_facts(a, i), &section_facts(b, i));
+        for (k, name) in [
+            "header default",
+            "header first",
+            "header even",
+            "footer default",
+            "footer first",
+            "footer even",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // What the section has, and what it shows of the ones before it (§17.10.5).
+            let on =
+                |d: &Document, s: &Section| [true, s.title_page, d.even_and_odd_headers][k % 3];
+            let y = region(b, i, k);
+            let y = if on(a, s) { y.filter(|_| on(b, o)) } else { y };
+            let x = if on(a, s) {
+                region(a, i, k)
+            } else {
+                own_region(s, k)
+            };
             if let Some(x) = x {
                 t.check(
                     file,
@@ -1042,18 +1102,14 @@ const KNOWN: &[(&str, usize)] = &[
     ("added text box anchor", 100),
     ("added text box insets", 100),
     ("align", 1),
-    ("anchor", 32),
+    ("anchor", 31),
     ("anchor align", 100),
     ("bold", 1),
     ("cell inserted/deleted", 100),
     ("cell span", 5),
-    ("cell text direction", 100),
-    ("comment reply", 100),
-    ("comment resolved", 100),
-    ("content control", 100),
-    ("content control tag", 100),
-    ("content control title", 100),
-    ("crop", 100),
+    ("content control", 16),
+    ("content control tag", 40),
+    ("content control title", 19),
     ("document endnotes", 100),
     ("document footnotes", 34),
     ("document grid", 100),
@@ -1061,37 +1117,24 @@ const KNOWN: &[(&str, usize)] = &[
     ("east asian layout", 100),
     ("embedded object", 100),
     ("empty line size", 1),
-    ("field", 50),
-    ("field result", 50),
+    ("field", 1),
     ("floating frame", 100),
     ("floating table", 100),
-    ("footer even", 67),
-    ("footer first", 58),
-    ("form field", 100),
-    ("gutter", 100),
-    ("header even", 50),
-    ("header first", 45),
-    ("inserted", 6),
+    ("inserted", 5),
     ("kerning", 1),
     ("line numbering", 67),
     ("line spacing", 1),
     ("list level", 3),
-    ("mirror margins", 100),
-    ("no proofing", 100),
     ("object description", 34),
-    ("object rotation", 100),
-    ("object size", 29),
+    ("object size", 28),
     ("opaque block", 100),
-    ("opaque inline", 100),
-    ("page background", 100),
-    ("page borders", 100),
-    ("page text direction", 100),
+    ("opaque inline", 7),
+    ("page borders", 15),
     ("para change", 100),
     ("para mark deleted", 100),
     ("para mark inserted", 100),
-    ("para style", 2),
     ("paragraph text", 1),
-    ("picture data", 38),
+    ("picture data", 37),
     ("picture format", 100),
     ("protection", 100),
     ("row inserted/deleted", 100),
@@ -1102,12 +1145,9 @@ const KNOWN: &[(&str, usize)] = &[
     ("section break", 7),
     ("section endnotes", 100),
     ("section footnotes", 100),
-    ("size", 1),
     ("table grid", 2),
-    ("table right-to-left", 100),
     ("table style", 100),
-    ("table width", 100),
-    ("text effects", 100),
+    ("text effects", 1),
     ("word art", 100),
     ("wrap", 31),
     ("wrap distance", 18),

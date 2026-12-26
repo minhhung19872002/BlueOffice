@@ -29,9 +29,11 @@ mod ods_page;
 mod ods_pivot;
 mod ods_shape;
 mod ods_validation;
+mod odt_fields;
 mod odt_read;
 mod odt_write;
 mod package;
+mod picture;
 mod styles;
 mod units;
 
@@ -112,6 +114,10 @@ pub mod ns {
     pub const STYLE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
     /// `loext:` namespace: extensions of ODF 1.3 readers and writers agree on.
     pub const LOEXT: &str = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
+    /// `field:` namespace: field marks text document producers agree on beside ODF.
+    pub const FIELD: &str = "urn:openoffice:names:experimental:ooo-ms-interop:xmlns:field:1.0";
+    /// Our own namespace, for what neither ODF nor `loext:` has a name for.
+    pub const BO: &str = "urn:bluestar:names:office:xmlns:1.0";
     /// `text:` namespace.
     pub const TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
     /// `table:` namespace.

@@ -1,6 +1,8 @@
 //! `.odt` round trips of formatting the corpus comparison found missing.
 #![allow(clippy::unwrap_used)]
 
+mod support;
+
 use bo_model::{
     Block, Color, Document, HalfPoints, Lang, ParaProps, Paragraph, Run, RunContent, RunProps,
     Section, Style, StyleKind, Twips, Underline,
@@ -12,6 +14,13 @@ fn doc_of(runs: Vec<Run>) -> Document {
             ParaProps::default(),
             runs,
         ))])],
+        ..Document::default()
+    }
+}
+
+fn blocks_of(blocks: Vec<Block>) -> Document {
+    Document {
+        sections: vec![Section::new(blocks)],
         ..Document::default()
     }
 }
@@ -235,4 +244,625 @@ fn an_empty_paragraph_keeps_its_height() {
     assert_eq!(first(&b).props.mark_run.as_deref(), Some(&mark));
     let docx = bo_docx::read_docx(&bo_docx::write_docx(&b).unwrap()).unwrap();
     assert_eq!(first(&docx).props.mark_run.as_deref(), Some(&mark));
+}
+
+fn txt(s: &str) -> RunContent {
+    RunContent::Text(s.into())
+}
+
+fn field(instr: &str, cached: &str) -> RunContent {
+    RunContent::Field {
+        instr: instr.into(),
+        cached: cached.into(),
+        locked: false,
+        codes: false,
+    }
+}
+
+/// What `runs` hold, in order.
+fn items(runs: &[Run]) -> Vec<RunContent> {
+    runs.iter().flat_map(|r| r.content.clone()).collect()
+}
+
+#[test]
+fn fields_without_an_element_in_odf_round_trip() {
+    let content = vec![
+        txt("Kính gửi "),
+        field("MERGEFIELD Ten \\* Upper", "«Tên»"),
+        txt(", hình "),
+        field("SEQ Hình \\* ARABIC", "3"),
+        txt(" và "),
+        field("SEQ Bảng \\r 10", "10"),
+        txt(". "),
+        field("CITATION Ng20 \\l 1066", "(Nguyễn, 2020)"),
+    ];
+    let doc = blocks_of(vec![para(|_| {}, content.clone())]);
+    assert_eq!(items(&first(&back(&doc)).runs), content);
+}
+
+/// Fields kept as XML: around several paragraphs, without a result, one inside another.
+#[test]
+fn field_characters_round_trip() {
+    let raw = |x: &str| RunContent::Opaque(bo_model::Raw::new(x, 0));
+    let fld = |k: &str| raw(&format!(r#"<w:fldChar w:fldCharType="{k}"/>"#));
+    let code = |c: &str| {
+        raw(&format!(
+            r#"<w:instrText xml:space="preserve">{c}</w:instrText>"#
+        ))
+    };
+    let first_para = vec![
+        fld("begin"),
+        code(r#" TOC \o "1-3" \h "#),
+        fld("separate"),
+        txt("Mục 1"),
+    ];
+    let second = vec![
+        txt("Mục 2"),
+        fld("end"),
+        txt(" x "),
+        fld("begin"),
+        code(r#" XE "nguồn vốn" "#),
+        fld("end"),
+        txt("sau"),
+    ];
+    let doc = blocks_of(vec![
+        para(|_| {}, first_para.clone()),
+        para(|_| {}, second.clone()),
+    ]);
+    let got = back(&doc);
+    let paras: Vec<_> = got.sections[0]
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            Block::Paragraph(p) => Some(items(&p.runs)),
+            _ => None,
+        })
+        .collect();
+    let xml = |v: &[RunContent]| -> Vec<String> {
+        v.iter()
+            .map(|c| match c {
+                RunContent::Opaque(r) => r.xml.to_string(),
+                c => format!("{c:?}"),
+            })
+            .collect()
+    };
+    assert_eq!(xml(&paras[0]), xml(&first_para));
+    assert_eq!(xml(&paras[1]), xml(&second));
+}
+
+/// Another producer may leave the separator out: the result must stay in sight.
+#[test]
+fn a_field_without_a_separator_keeps_its_result() {
+    let doc = blocks_of(vec![para(
+        |_| {},
+        vec![txt("a "), field("QUOTE x", "kết quả"), txt(" b")],
+    )]);
+    let odt = bo_odf::write_odt(&doc).unwrap();
+    let odt = support::with_content(&odt, |x| {
+        assert!(x.contains("<field:fieldmark-separator/>"));
+        x.replace("<field:fieldmark-separator/>", "")
+    });
+    let got = bo_odf::read_odt(&odt).unwrap();
+    assert_eq!(
+        items(&first(&got).runs),
+        [txt("a "), field("QUOTE x", "kết quả"), txt(" b")]
+    );
+}
+
+#[test]
+fn form_fields_round_trip() {
+    use bo_model::form::*;
+    let mut name = FormField::new(
+        FormFieldKind::Text(FormTextInput {
+            input_type: TextInputType::parse("date"),
+            default: "01/01/2026".into(),
+            max_length: 10,
+            format: "dd/MM/yyyy".into(),
+        }),
+        Some("Ngay".into()),
+    );
+    name.calc_on_exit = true;
+    name.help_text = Some(FormHelpText {
+        auto_text: false,
+        text: "Nhập \"ngày\"".into(),
+    });
+    let mut check = FormField::new(
+        FormFieldKind::CheckBox(FormCheckBox {
+            size: Some(24),
+            default: true,
+            checked: Some(false),
+        }),
+        Some("Dongy".into()),
+    );
+    check.enabled = false;
+    let list = FormField::new(
+        FormFieldKind::DropDown(FormDropDown {
+            result: Some(1),
+            default: None,
+            entries: vec!["Hà Nội".into(), "Huế".into()],
+        }),
+        None,
+    );
+    let content = vec![
+        RunContent::FormField(Box::new(name)),
+        txt("05/02/2026"),
+        RunContent::FormEnd,
+        txt(" "),
+        RunContent::FormField(Box::new(check)),
+        RunContent::FormEnd,
+        RunContent::FormField(Box::new(list)),
+        RunContent::FormEnd,
+    ];
+    let doc = blocks_of(vec![para(|_| {}, content.clone())]);
+    assert_eq!(items(&first(&back(&doc)).runs), content);
+}
+
+#[test]
+fn content_controls_round_trip() {
+    use bo_model::{ContentControl, ControlKind};
+    let kinds = [
+        ControlKind::RichText,
+        ControlKind::Text { multi_line: true },
+        ControlKind::DropDown(vec![("Hà Nội".into(), "HN".into())]),
+        ControlKind::ComboBox(vec![("Huế".into(), "HUE".into())]),
+        ControlKind::Date {
+            format: "dd/MM/yyyy".into(),
+            full_date: Some("2026-11-12T00:00:00Z".into()),
+            store_as: Some("dateTime".into()),
+            lid: Some("vi-VN".into()),
+        },
+        ControlKind::Checkbox {
+            checked: true,
+            on: '\u{2612}',
+            off: '\u{2610}',
+        },
+    ];
+    let mut runs = Vec::new();
+    for (i, kind) in kinds.into_iter().enumerate() {
+        let control = ContentControl {
+            id: Some(i64::try_from(i).unwrap() + 1),
+            alias: Some(format!("Tên \"{i}\"")),
+            tag: Some(format!("the_{i}")),
+            kind,
+            lock: (i == 1).then(|| "sdtLocked".into()),
+            placeholder: i == 2,
+            block: false,
+            props_xml: None,
+            data_binding: None,
+            appearance: (i == 3).then(|| "tags".into()),
+            color: (i == 3).then(|| "C00000".into()),
+            temporary: i == 4,
+        };
+        // The formatting of the text inside is its own.
+        let bold = RunProps {
+            bold: Some(true),
+            ..RunProps::default()
+        };
+        for (props, c) in [
+            (RunProps::default(), txt(" trước ")),
+            (
+                RunProps::default(),
+                RunContent::ControlStart(Box::new(control)),
+            ),
+            (bold, txt("trong")),
+            (RunProps::default(), RunContent::ControlEnd(false)),
+        ] {
+            runs.push(Run {
+                props,
+                content: vec![c],
+            });
+        }
+    }
+    let mut doc = blocks_of(vec![para(|_| {}, vec![])]);
+    let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] else {
+        unreachable!()
+    };
+    p.runs = runs.clone();
+    let got = back(&doc);
+    let p = first(&got);
+    assert_eq!(items(&p.runs), items(&runs));
+    let bold: String = p
+        .runs
+        .iter()
+        .filter(|r| r.props.bold == Some(true))
+        .flat_map(|r| &r.content)
+        .filter_map(|c| match c {
+            RunContent::Text(t) => Some(t.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bold, "trong".repeat(6));
+}
+
+/// The marks of a no-break and an optional hyphen are characters in ODF.
+#[test]
+fn special_hyphens_round_trip() {
+    let content = vec![
+        txt("gạch"),
+        RunContent::NoBreakHyphen,
+        txt("nối"),
+        RunContent::SoftHyphen,
+        txt("mềm"),
+    ];
+    let doc = blocks_of(vec![para(|_| {}, content)]);
+    let odt = bo_odf::write_odt(&doc).unwrap();
+    support::with_content(&odt, |x| {
+        assert!(x.contains("gạch\u{2011}nối\u{AD}mềm"), "{x}");
+        x.to_owned()
+    });
+    assert_eq!(items(&first(&back(&doc)).runs), items(&first(&doc).runs));
+}
+
+fn header_of(d: &Document, section: usize) -> String {
+    let h = d.sections[section].headers.default.as_ref();
+    h.and_then(|b| b[0].as_paragraph())
+        .map(|p| {
+            items(&p.runs)
+                .iter()
+                .map(|c| match c {
+                    RunContent::Text(t) => t.clone(),
+                    _ => String::new(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A section without a header shows that of the section before it (ECMA-376 Part 1, §17.10.5);
+/// a master page of ODF has to say it again.
+#[test]
+fn a_section_keeps_the_header_it_inherits() {
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("một")])]);
+    doc.sections[0].headers.default = Some(vec![para(|_| {}, vec![txt("ĐẦU TRANG")])]);
+    let mut second = Section::new(vec![para(|_| {}, vec![txt("hai")])]);
+    second.page.width = Twips(16838);
+    second.page.height = Twips(11906);
+    doc.sections.push(second);
+    let got = back(&doc);
+    assert_eq!(got.sections.len(), 2);
+    assert_eq!(header_of(&got, 0), "ĐẦU TRANG");
+    assert_eq!(header_of(&got, 1), "ĐẦU TRANG");
+}
+
+/// First and even page headers that are switched off are not shown, nor lost.
+#[test]
+fn headers_switched_off_round_trip() {
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("một")])]);
+    doc.sections[0].headers.default = Some(vec![para(|_| {}, vec![txt("mặc định")])]);
+    doc.sections[0].headers.first = Some(vec![para(|_| {}, vec![txt("trang đầu")])]);
+    doc.sections[0].footers.even = Some(vec![para(|_| {}, vec![txt("trang chẵn")])]);
+    let got = back(&doc);
+    assert!(!got.sections[0].title_page);
+    assert!(!got.even_and_odd_headers);
+    assert!(got.sections[0].headers.first.is_some());
+    assert!(got.sections[0].footers.even.is_some());
+    assert!(got.sections[0].footers.default.is_none());
+    doc.sections[0].title_page = true;
+    doc.even_and_odd_headers = true;
+    let got = back(&doc);
+    assert!(got.sections[0].title_page);
+    assert!(got.even_and_odd_headers);
+}
+
+/// §5.5.2 text:tracked-changes is an element of headers and footers too.
+#[test]
+fn tracked_changes_of_a_header_round_trip() {
+    let mark = |who: &str| bo_model::RevMark {
+        info: bo_model::RevisionInfo {
+            author: who.into(),
+            date: Some("2026-12-01T10:00:00Z".into()),
+            ..bo_model::RevisionInfo::default()
+        },
+        ..bo_model::RevMark::default()
+    };
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("thân")])]);
+    let ins = RunProps {
+        ins: Some(mark("Nguyễn Văn An")),
+        ..RunProps::default()
+    };
+    let del = RunProps {
+        del: Some(mark("Trần Thị Bình")),
+        ..RunProps::default()
+    };
+    let runs = vec![
+        Run::text("CÔNG TY".to_owned(), RunProps::default()),
+        Run::text(" mới".to_owned(), ins),
+        Run::text(" cũ".to_owned(), del),
+    ];
+    doc.sections[0].headers.default = Some(vec![Block::Paragraph(Paragraph::new(
+        ParaProps::default(),
+        runs.clone(),
+    ))]);
+    let got = back(&doc);
+    let header = got.sections[0].headers.default.as_ref().unwrap();
+    assert_eq!(header.len(), 1);
+    let author = |m: &Option<bo_model::RevMark>| m.as_ref().map(|m| m.info.author.clone());
+    let seen = |runs: &[Run]| -> Vec<_> {
+        runs.iter()
+            .map(|r| {
+                (
+                    r.content.clone(),
+                    author(&r.props.ins),
+                    author(&r.props.del),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(seen(&header[0].as_paragraph().unwrap().runs), seen(&runs));
+}
+
+/// Text formatting, replies and the resolved state of comments.
+#[test]
+fn comments_keep_their_text_formatting_and_thread() {
+    let bold = RunProps {
+        bold: Some(true),
+        ..RunProps::default()
+    };
+    let comment = |id: i32, para: &str, parent: Option<&str>, done: bool| bo_model::Comment {
+        id,
+        author: "Nguyễn Văn An".into(),
+        date: Some("2026-12-01T10:00:00Z".into()),
+        blocks: vec![Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![
+                Run::text("sửa ".to_owned(), RunProps::default()),
+                Run::text("gấp".to_owned(), bold.clone()),
+            ],
+        ))],
+        para_id: Some(para.into()),
+        parent_para_id: parent.map(str::to_owned),
+        done,
+        ..bo_model::Comment::default()
+    };
+    let mut doc = blocks_of(vec![para(
+        |_| {},
+        vec![
+            RunContent::CommentStart(0),
+            RunContent::CommentStart(1),
+            txt("văn bản"),
+            RunContent::CommentEnd(0),
+            RunContent::CommentRef(0),
+            RunContent::CommentEnd(1),
+            RunContent::CommentRef(1),
+        ],
+    )]);
+    doc.comments = vec![
+        comment(0, "00000001", None, true),
+        comment(1, "00000002", Some("00000001"), true),
+    ];
+    let got = back(&doc);
+    assert_eq!(got.comments.len(), 2);
+    for (a, b) in doc.comments.iter().zip(&got.comments) {
+        assert_eq!(a.blocks, b.blocks);
+        assert_eq!(a.done, b.done);
+    }
+    assert!(got.comments[0].parent_para_id.is_none());
+    assert_eq!(got.comments[1].parent_para_id, got.comments[0].para_id);
+    assert!(got.comments[0].para_id.is_some());
+}
+
+fn cell_doc(f: impl FnOnce(&mut bo_model::Table)) -> Document {
+    let mut t = bo_model::Table {
+        grid: vec![Twips(3000)],
+        rows: vec![bo_model::Row {
+            cells: vec![bo_model::Cell {
+                props: bo_model::CellProps::default(),
+                blocks: vec![para(|_| {}, vec![txt("ô")])],
+            }],
+            ..bo_model::Row::default()
+        }],
+        ..bo_model::Table::default()
+    };
+    f(&mut t);
+    blocks_of(vec![Block::Table(t), para(|_| {}, vec![])])
+}
+
+fn table_of(d: &Document) -> &bo_model::Table {
+    match &d.sections[0].blocks[0] {
+        Block::Table(t) => t,
+        b => panic!("{b:?}"),
+    }
+}
+
+// §20.426 style:width, §20.340 style:rel-width, §20.404 style:writing-mode.
+#[test]
+fn table_width_and_direction_round_trip() {
+    use bo_model::{TableWidth, TextDirection};
+    for w in [
+        None,
+        Some(TableWidth::Dxa(Twips(3000))),
+        Some(TableWidth::Pct(2500)),
+    ] {
+        let doc = cell_doc(|t| t.props.width = w);
+        assert_eq!(table_of(&back(&doc)).props.width, w);
+    }
+    for d in [
+        TextDirection::TbRl,
+        TextDirection::BtLr,
+        TextDirection::TbLrV,
+        TextDirection::TbRlV,
+        TextDirection::LrTbV,
+    ] {
+        let doc = cell_doc(|t| t.rows[0].cells[0].props.text_direction = Some(d));
+        let got = back(&doc);
+        assert_eq!(
+            table_of(&got).rows[0].cells[0].props.text_direction,
+            Some(d)
+        );
+    }
+    let doc = cell_doc(|t| {
+        t.props.unknown = vec![bo_model::Raw::new("<w:bidiVisual/>", 0)];
+        t.props.caption = Some("Bảng \"1\"".into());
+        t.props.description = Some("Mô tả".into());
+    });
+    let got = back(&doc);
+    let p = &table_of(&got).props;
+    assert_eq!(p.unknown.len(), 1);
+    assert_eq!(&*p.unknown[0].xml, "<w:bidiVisual/>");
+    assert_eq!(p.caption.as_deref(), Some("Bảng \"1\""));
+    assert_eq!(p.description.as_deref(), Some("Mô tả"));
+}
+
+// §19.509 style:page-usage, §20.175 fo:background-color; the gutter is part of the margin.
+#[test]
+fn page_settings_round_trip() {
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("trang")])]);
+    doc.pages.mirror_margins = true;
+    doc.design.background = Some(Color {
+        r: 0xff,
+        g: 0xf2,
+        b: 0xcc,
+    });
+    doc.design.display_background_shape = true;
+    doc.sections[0].layout.gutter = Twips(284);
+    let got = back(&doc);
+    assert!(got.pages.mirror_margins);
+    assert_eq!(got.design.background, doc.design.background);
+    assert!(got.design.display_background_shape);
+    assert_eq!(got.sections[0].layout.gutter, Twips(284));
+    assert_eq!(got.sections[0].page, doc.sections[0].page);
+}
+
+/// A picture of 200 × 100 pixels as far as its header says.
+fn picture() -> (String, std::sync::Arc<Vec<u8>>) {
+    let mut b = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13];
+    b.extend(b"IHDR");
+    b.extend(200u32.to_be_bytes());
+    b.extend(100u32.to_be_bytes());
+    b.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    b.extend([0, 0, 0, 0]);
+    b.extend(b"IDAT");
+    ("/word/media/image1.png".into(), b.into())
+}
+
+// §20.186 fo:clip, §19.228 draw:transform, §10.3.18 svg:desc.
+#[test]
+fn cropped_and_turned_pictures_round_trip() {
+    use bo_model::{Anchor, Emu, Image, Wrap};
+    let (name, bytes) = picture();
+    let inline = Image {
+        media: name.clone(),
+        width: Emu(1_270_000),
+        anchor: None,
+        shape: None,
+        format: None,
+        ole: None,
+        label: None,
+        src: None,
+        height: Emu(635_000),
+        crop: Some([10_000, 5_000, 20_000, 0]),
+        rotation: 900 * 6000,
+        description: "Ảnh <1>".into(),
+    };
+    let floating = Image {
+        crop: None,
+        rotation: 20 * 60_000,
+        anchor: Some(Anchor {
+            h_relative: "column".into(),
+            v_relative: "paragraph".into(),
+            x: Emu(914_400),
+            y: Emu(127_000),
+            wrap: Wrap::Square,
+            ..Anchor::default()
+        }),
+        ..inline.clone()
+    };
+    let shape = Image {
+        media: String::new(),
+        shape: Some(Box::new(bo_model::Shape {
+            preset: "ellipse".into(),
+            ..bo_model::Shape::default()
+        })),
+        ..floating.clone()
+    };
+    let images = [inline, floating, shape];
+    let content = images
+        .iter()
+        .map(|i| RunContent::Image(Box::new(i.clone())))
+        .collect();
+    let mut doc = blocks_of(vec![para(|_| {}, content)]);
+    doc.media.insert(name, bytes);
+    let got = back(&doc);
+    let seen: Vec<Image> = items(&first(&got).runs)
+        .into_iter()
+        .filter_map(|c| match c {
+            RunContent::Image(i) => Some(*i),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(seen.len(), 3);
+    for (a, b) in images.iter().zip(&seen) {
+        assert_eq!((a.crop, &a.description), (b.crop, &b.description));
+        assert!(
+            (a.rotation - b.rotation).abs() < 60,
+            "{} {}",
+            a.rotation,
+            b.rotation
+        );
+        let at = |i: &Image| i.anchor.as_ref().map(|a| (a.x.0, a.y.0));
+        match (at(a), at(b)) {
+            (Some((x, y)), Some((bx, by))) => {
+                assert!((x - bx).abs() < 1000 && (y - by).abs() < 1000, "{bx} {by}");
+            }
+            (a, b) => assert_eq!(a, b),
+        }
+    }
+}
+
+// What ODF has no attribute for comes back all the same.
+#[test]
+fn ligatures_proofing_and_page_direction_round_trip() {
+    let effects = bo_model::run_fx::TextEffects {
+        ligatures: Some("standardContextual".into()),
+        num_form: Some("oldStyle".into()),
+        num_spacing: Some("tabular".into()),
+        stylistic_sets: Some(vec![1, 7]),
+        contextual_alternates: Some(true),
+        ..bo_model::run_fx::TextEffects::default()
+    };
+    let props = RunProps {
+        effects: Some(Box::new(effects)),
+        no_proof: Some(true),
+        ..RunProps::default()
+    };
+    let mut doc = doc_of(runs(vec![props]));
+    doc.sections[0].text_direction = Some(bo_model::TextDirection::TbRl);
+    let got = back(&doc);
+    assert_eq!(first(&got).runs, first(&doc).runs);
+    assert_eq!(
+        got.sections[0].text_direction,
+        Some(bo_model::TextDirection::TbRl)
+    );
+}
+
+// The distance of the border from the edge of the page is not one from the text.
+#[test]
+fn page_borders_from_the_page_edge_stay_where_they_are() {
+    let edge = || {
+        Some(bo_model::PageBorder {
+            line: bo_model::Border {
+                style: "double".into(),
+                size: 6,
+                space: 24,
+                color: Some(Color { r: 1, g: 2, b: 3 }),
+                ..bo_model::Border::single(6)
+            },
+            shadow: false,
+            frame: false,
+        })
+    };
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("trang")])]);
+    let borders = bo_model::PageBorders {
+        top: edge(),
+        left: edge(),
+        bottom: edge(),
+        right: edge(),
+        offset_from_page: true,
+        display: bo_model::PageBorderDisplay::FirstPage,
+        behind: true,
+    };
+    doc.sections[0].page_borders = Some(borders.clone());
+    let got = back(&doc);
+    assert_eq!(got.sections[0].page_borders, Some(borders));
+    assert_eq!(got.sections[0].page, doc.sections[0].page);
 }

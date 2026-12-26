@@ -1068,7 +1068,7 @@ fn preset_of(kind: &str) -> &'static str {
 
 /// `draw:transform` "rotate (a) translate (x y)" (§19.229): rotation in
 /// radians (counter-clockwise) and translation of the shape's origin.
-fn transform(t: &str) -> (f64, Option<(i64, i64)>) {
+pub(crate) fn transform(t: &str) -> (f64, Option<(i64, i64)>) {
     let mut angle = 0.0;
     let mut tr = None;
     let mut rest = t;

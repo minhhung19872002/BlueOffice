@@ -2,6 +2,7 @@
 
 use crate::dom::{self, Element, Node};
 use crate::ns::{FO, LOEXT, OFFICE, STYLE, SVG, TABLE, TEXT};
+use crate::odt_fields as fields;
 use crate::package::OdfPackage;
 use crate::units::{parse_length, parse_percent};
 use crate::{OdfError, Result, MIME_ODT};
@@ -90,8 +91,12 @@ struct StyleDef {
 /// What a table, column, row or cell style sets (ODF 1.3 Part 3, §17.15–§17.18).
 #[derive(Debug, Clone, Default)]
 struct TableBits {
-    /// §20.281 style:width of the table.
-    width: Option<Twips>,
+    /// §20.426 style:width of the table.
+    width: Option<bo_model::TableWidth>,
+    /// §20.404.7 style:writing-mode="rl-tb" of the table.
+    right_to_left: bool,
+    /// §20.404.6 style:writing-mode of a cell.
+    direction: Option<bo_model::TextDirection>,
     /// §20.389 table:align.
     align: Option<Alignment>,
     /// fo:margin-left of the table.
@@ -110,6 +115,8 @@ struct TableBits {
     borders: Option<Borders>,
     /// §20.218 fo:padding-left / -right / -top / -bottom of a cell.
     cell_padding: Option<[Twips; 4]>,
+    /// §20.186 fo:clip of a graphic style.
+    clip: Option<String>,
     /// §20.380 style:wrap of a graphic style.
     wrap: Option<String>,
     /// §20.363 style:run-through of a graphic style.
@@ -166,10 +173,46 @@ fn border(v: &str) -> Option<Border> {
     })
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1 to 50 000
+fn rel_width(percent: f64) -> bo_model::TableWidth {
+    bo_model::TableWidth::Pct((percent * 50.0).round() as u32)
+}
+
+/// Text direction of a cell (§20.404.6 style:writing-mode).
+fn cell_direction(p: &Element) -> Option<bo_model::TextDirection> {
+    use bo_model::TextDirection as D;
+    if let Some(d) = p.attr(crate::ns::BO, "text-direction") {
+        return D::parse(d);
+    }
+    if p.attr(LOEXT, "writing-mode") == Some("bt-lr") {
+        return Some(D::BtLr);
+    }
+    match p.attr(STYLE, "writing-mode")? {
+        "tb-rl" | "tb" => Some(D::TbRl),
+        "tb-lr" => Some(D::TbLrV),
+        "bt-lr" => Some(D::BtLr),
+        _ => None,
+    }
+}
+
 fn table_bits(e: &Element) -> TableBits {
     let mut t = TableBits::default();
     if let Some(p) = e.child(STYLE, "table-properties") {
-        t.width = p.attr(STYLE, "width").and_then(parse_length);
+        // §20.340 style:rel-width, §20.426 style:width.
+        t.width = match p.attr(crate::ns::BO, "width") {
+            Some("auto") => None,
+            Some(w) => parse_length(w).map(bo_model::TableWidth::Dxa),
+            None => p
+                .attr(STYLE, "rel-width")
+                .and_then(|w| w.strip_suffix('%')?.trim().parse::<f64>().ok())
+                .filter(|w| (0.02..=1000.0).contains(w))
+                .map(rel_width)
+                .or_else(|| {
+                    let w = p.attr(STYLE, "width").and_then(parse_length)?;
+                    (w.0 > 0).then_some(bo_model::TableWidth::Dxa(w))
+                }),
+        };
+        t.right_to_left = p.attr(STYLE, "writing-mode") == Some("rl-tb");
         t.align = match p.attr(TABLE, "align") {
             Some("center") => Some(Alignment::Center),
             Some("right") => Some(Alignment::Right),
@@ -198,6 +241,7 @@ fn table_bits(e: &Element) -> TableBits {
     if let Some(p) = e.child(STYLE, "graphic-properties") {
         let own = |n: &str| p.attr(STYLE, n).map(str::to_owned);
         t.wrap = own("wrap");
+        t.clip = p.attr(FO, "clip").map(str::to_owned);
         t.run_through = own("run-through");
         t.rel = (own("horizontal-rel"), own("vertical-rel"));
         let m = |n: &str| p.attr(FO, n).and_then(parse_length);
@@ -240,6 +284,7 @@ fn table_bits(e: &Element) -> TableBits {
             .attr(FO, "background-color")
             .and_then(|c| c.strip_prefix('#'))
             .and_then(Color::from_hex);
+        t.direction = cell_direction(p);
         t.v_align = match p.attr(STYLE, "vertical-align") {
             Some("top") => Some(CellVAlign::Top),
             Some("middle") => Some(CellVAlign::Center),
@@ -916,6 +961,11 @@ impl Styles {
         self.page_layouts.get(layout)?.1.clone()
     }
 
+    fn page_extra(&self, master: &str) -> Option<PageExtra> {
+        let (_, layout) = self.masters.iter().find(|(n, _)| n == master)?;
+        self.page_layouts.get(layout).map(|l| l.4)
+    }
+
     /// Text columns of the master page's layout.
     fn page_columns(&self, master: &str) -> Option<bo_model::Columns> {
         let layout = self
@@ -1188,6 +1238,21 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
     // fo:text-transform (only capitals have a counterpart) and §20.189 fo:font-variant
     let caps = e.attr(FO, "text-transform").map(|t| t == "uppercase");
     let small_caps = e.attr(FO, "font-variant").map(|v| v == "small-caps");
+    let own = |n: &str| e.attr(crate::ns::BO, n);
+    let word = |n: &str| own(n).filter(|v| v.len() <= 64).map(str::to_owned);
+    let effects = bo_model::run_fx::TextEffects {
+        ligatures: word("ligatures"),
+        num_form: word("num-form"),
+        num_spacing: word("num-spacing"),
+        contextual_alternates: own("contextual-alternates").map(|c| c == "true"),
+        stylistic_sets: own("stylistic-sets").map(|s| {
+            s.split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .filter(|n| (1..=20).contains(n))
+                .collect()
+        }),
+        ..bo_model::run_fx::TextEffects::default()
+    };
     // §20.180 fo:color
     let color = e
         .attr(FO, "color")
@@ -1226,6 +1291,8 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
             .attr(STYLE, "text-scale")
             .and_then(parse_percent)
             .map(|p| p.round().clamp(1.0, 600.0) as u32),
+        no_proof: own("no-proof").map(|n| n == "true"),
+        effects: (effects != bo_model::run_fx::TextEffects::default()).then(|| Box::new(effects)),
         // §20.427 text:display
         hidden: e.attr(TEXT, "display").map(|d| d == "none"),
         // §20.378 style:text-outline
@@ -1275,11 +1342,42 @@ type PageLayout = (
     Option<bo_model::PageBorders>,
     bo_model::Columns,
     bo_model::PageNumberFormat,
+    PageExtra,
 );
+
+/// What a page layout says beside its size and margins.
+#[derive(Debug, Clone, Copy, Default)]
+struct PageExtra {
+    /// The part of the margin that is a gutter (ECMA-376 Part 1, §17.6.11 pgMar).
+    gutter: Twips,
+    gutter_at_top: bool,
+    /// §19.509 style:page-usage="mirrored".
+    mirrored: bool,
+    /// §20.175 fo:background-color.
+    background: Option<Color>,
+    /// §20.404.3 style:writing-mode.
+    direction: Option<bo_model::TextDirection>,
+}
 
 fn page_layout(e: &Element) -> PageLayout {
     let props = e.child(STYLE, "page-layout-properties");
     let mut page = props.map_or_else(PageSetup::default, page_props);
+    let own = |n: &str| props.and_then(|p| p.attr(crate::ns::BO, n));
+    let extra = PageExtra {
+        gutter: own("gutter").and_then(parse_length).unwrap_or_default(),
+        gutter_at_top: own("gutter-side") == Some("top"),
+        mirrored: e.attr(STYLE, "page-usage") == Some("mirrored"),
+        background: props
+            .and_then(|p| p.attr(FO, "background-color"))
+            .and_then(|c| c.strip_prefix('#'))
+            .and_then(Color::from_hex),
+        direction: props.and_then(cell_direction),
+    };
+    if extra.gutter_at_top {
+        page.margin_top.0 -= extra.gutter.0;
+    } else {
+        page.margin_left.0 -= extra.gutter.0;
+    }
     // Page borders (§20.176, §20.218): the text starts inside the border and its padding.
     let mut borders = None;
     if let Some(b) = props.and_then(para_borders) {
@@ -1292,9 +1390,18 @@ fn page_layout(e: &Element) -> PageLayout {
                 .and_then(parse_length)
                 .unwrap_or_default()
         };
+        let from_page = own("border-offset") == Some("page");
         let edge = |x: Option<Border>, side: &str, margin: &mut Twips| {
-            let x = x?;
+            let mut x = x?;
             let pad = pad(side);
+            if from_page {
+                x.space = u32::try_from(margin.0 / 20).unwrap_or(0);
+            }
+            if let Some(style) = own(&format!("border-{side}-style")) {
+                if style.len() <= 64 && style.chars().all(|c| c.is_ascii_alphanumeric()) {
+                    style.clone_into(&mut x.style);
+                }
+            }
             margin.0 += pad.0 + i32::try_from(x.size * 5 / 2).unwrap_or(0);
             Some(bo_model::PageBorder {
                 line: x,
@@ -1307,7 +1414,11 @@ fn page_layout(e: &Element) -> PageLayout {
             bottom: edge(b.bottom, "bottom", &mut page.margin_bottom),
             left: edge(b.left, "left", &mut page.margin_left),
             right: edge(b.right, "right", &mut page.margin_right),
-            ..bo_model::PageBorders::default()
+            offset_from_page: from_page,
+            display: own("border-display")
+                .map(bo_model::PageBorderDisplay::parse)
+                .unwrap_or_default(),
+            behind: own("border-behind") == Some("true"),
         });
     }
     let area = |tag: &str| {
@@ -1331,12 +1442,22 @@ fn page_layout(e: &Element) -> PageLayout {
         page.footer = page.margin_bottom;
         page.margin_bottom = Twips(page.margin_bottom.0 + room);
     }
+    let side_gutter = if extra.gutter_at_top {
+        0
+    } else {
+        extra.gutter.0
+    };
     let columns = props
         .and_then(|p| p.child(STYLE, "columns"))
-        .map(|c| page_columns(c, page.width.0 - page.margin_left.0 - page.margin_right.0))
+        .map(|c| {
+            page_columns(
+                c,
+                page.width.0 - page.margin_left.0 - page.margin_right.0 - side_gutter,
+            )
+        })
         .unwrap_or_default();
     let format = props.map_or_else(Default::default, page_number_format);
-    (page, borders, columns, format)
+    (page, borders, columns, format, extra)
 }
 
 /// `style:columns` (ODF 1.3 Part 3, §17.12): the count and gap (§20.188, §20.189), a
@@ -1456,6 +1577,8 @@ struct RunBuilder {
     last_space: bool,
     /// Inside a tracked insertion (§5.5.8 `text:change-start` … `text:change-end`).
     ins: Option<bo_model::RevMark>,
+    /// The last run is one of its own ([`RunBuilder::push_apart`]).
+    apart: bool,
 }
 
 impl RunBuilder {
@@ -1471,6 +1594,13 @@ impl RunBuilder {
             }
             _ => props,
         };
+        if std::mem::take(&mut self.apart) {
+            self.runs.push(Run {
+                props: props.clone(),
+                content: vec![item],
+            });
+            return;
+        }
         if let (Some(last), RunContent::Text(t)) = (self.runs.last_mut(), &item) {
             if last.props == *props {
                 if let Some(RunContent::Text(prev)) = last.content.last_mut() {
@@ -1488,11 +1618,36 @@ impl RunBuilder {
         }
     }
 
+    /// `item` in a run of its own.
+    fn push_apart(&mut self, props: &RunProps, item: RunContent) {
+        self.runs.push(Run {
+            props: RunProps {
+                ins: self.ins.clone().or_else(|| props.ins.clone()),
+                ..props.clone()
+            },
+            content: vec![item],
+        });
+        self.apart = true;
+    }
+
     /// Text node: white-space sequences collapse to one space (ODF 1.3 Part 3, §6.1.2).
     fn text(&mut self, props: &RunProps, s: &str) {
         let mut out = String::new();
         for c in s.chars() {
-            if matches!(c, ' ' | '\t' | '\n' | '\r') {
+            // The characters of ECMA-376 Part 1, §17.3.3.18 noBreakHyphen and §17.3.3.29
+            // softHyphen.
+            let hyphen = match c {
+                '\u{2011}' => Some(RunContent::NoBreakHyphen),
+                '\u{AD}' => Some(RunContent::SoftHyphen),
+                _ => None,
+            };
+            if let Some(h) = hyphen {
+                if !out.is_empty() {
+                    self.push(props, RunContent::Text(std::mem::take(&mut out)));
+                }
+                self.push(props, h);
+                self.last_space = false;
+            } else if matches!(c, ' ' | '\t' | '\n' | '\r') {
                 if !self.last_space {
                     out.push(' ');
                     self.last_space = true;
@@ -1532,6 +1687,14 @@ impl RunBuilder {
     }
 }
 
+/// §10.3.18 svg:desc of a frame or shape, else its §10.3.17 svg:title.
+fn description(e: &Element) -> String {
+    e.child(SVG, "desc")
+        .or_else(|| e.child(SVG, "title"))
+        .map(flat_text)
+        .unwrap_or_default()
+}
+
 /// Pictures read from the package.
 #[derive(Default)]
 struct Media {
@@ -1567,6 +1730,8 @@ struct Reader<'a> {
     open_comments: HashMap<String, i32>,
     /// `text:changed-region`s by id (§5.5.2).
     changes: HashMap<String, Change>,
+    /// Name of each comment and of the one it answers (empty: none).
+    threads: Vec<(String, String)>,
     /// An insertion is open across paragraphs.
     ins: Option<bo_model::RevMark>,
     /// Bookmark name → (`w:id`, its end is still to come).
@@ -1577,6 +1742,28 @@ struct Reader<'a> {
     after_inline: bool,
     /// The line number each section's first paragraph restarts at (§20.334).
     line_restarts: Vec<Option<u32>>,
+    /// Open field marks, outermost first.
+    fields: Vec<OpenField>,
+    /// The number of the paragraph being read, and how many were read.
+    paragraphs: usize,
+    count: usize,
+}
+
+/// A field whose `field:fieldmark-end` is still to come.
+enum OpenField {
+    /// Until its separator: the paragraph ([`Reader::paragraphs`]) and the run its result
+    /// begins at.
+    Code(Option<(usize, usize)>),
+    Form,
+    Unknown,
+}
+
+/// The separator of a field (ECMA-376 Part 1, §17.16.18) as a run.
+fn separator(props: &RunProps) -> Run {
+    Run {
+        props: props.clone(),
+        content: vec![fields::fld("separate")],
+    }
 }
 
 /// A tracked change of `text:tracked-changes` (ODF 1.3 Part 3, §5.5).
@@ -1807,6 +1994,19 @@ impl Reader<'_> {
                                     .map(str::to_owned);
                                 self.inline(e, &p, b, depth + 1);
                             }
+                            "sequence" if fields::sequence_instr(e).is_some() => {
+                                // §7.4.13 text:sequence
+                                b.last_space = false;
+                                b.push(
+                                    props,
+                                    RunContent::Field {
+                                        instr: fields::sequence_instr(e).unwrap_or_default(),
+                                        cached: flat_text(e),
+                                        locked: false,
+                                        codes: false,
+                                    },
+                                );
+                            }
                             // §7 fields with a field instruction of their own.
                             "page-number" | "page-count" | "word-count" | "character-count"
                             | "initial-creator" | "creator" | "title" | "subject" | "keywords"
@@ -1836,6 +2036,16 @@ impl Reader<'_> {
                             // Other fields (text:date, ...) show their content.
                             _ => self.inline(e, props, b, depth + 1),
                         }
+                    } else if e.ns == crate::ns::FIELD {
+                        self.field_mark(e, props, b);
+                    } else if e.is(LOEXT, "content-control") {
+                        b.last_space = false;
+                        let control = Box::new(fields::control(e));
+                        let block = control.block;
+                        b.push_apart(props, RunContent::ControlStart(control));
+                        self.inline(e, props, b, depth + 1);
+                        b.last_space = false;
+                        b.push_apart(props, RunContent::ControlEnd(block));
                     } else if e.is(OFFICE, "annotation") {
                         // §14.1: a comment on the text up to its office:annotation-end, or at
                         // this point when it has no name.
@@ -1885,6 +2095,58 @@ impl Reader<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// A mark of a field ODF has no element for ([`crate::odt_fields`]).
+    fn field_mark(&mut self, e: &Element, props: &RunProps, b: &mut RunBuilder) {
+        b.last_space = false;
+        match e.name.as_str() {
+            "fieldmark-start" | "fieldmark" => {
+                let point = e.name == "fieldmark";
+                let mark = match fields::field_mark(e) {
+                    Some(fields::FieldMark::Code(code)) => {
+                        for c in fields::begin(&code) {
+                            b.push_apart(props, c);
+                        }
+                        if point {
+                            b.push_apart(props, fields::fld("end"));
+                        }
+                        OpenField::Code(Some((self.paragraphs, b.runs.len())))
+                    }
+                    Some(fields::FieldMark::Form(f)) => {
+                        b.push_apart(props, RunContent::FormField(f));
+                        if point {
+                            b.push_apart(props, RunContent::FormEnd);
+                        }
+                        OpenField::Form
+                    }
+                    None => OpenField::Unknown,
+                };
+                if !point {
+                    self.fields.push(mark);
+                }
+            }
+            "fieldmark-separator" => {
+                if let Some(OpenField::Code(at @ Some(_))) = self.fields.last_mut() {
+                    *at = None;
+                    b.push_apart(props, fields::fld("separate"));
+                }
+            }
+            "fieldmark-end" => match self.fields.pop() {
+                Some(OpenField::Code(at)) => {
+                    // A result without a separator before it.
+                    if let Some((p, at)) = at {
+                        if p == self.paragraphs && at < b.runs.len() {
+                            b.runs.insert(at, separator(props));
+                        }
+                    }
+                    b.push_apart(props, fields::fld("end"));
+                }
+                Some(OpenField::Form) => b.push_apart(props, RunContent::FormEnd),
+                Some(OpenField::Unknown) | None => {}
+            },
+            _ => {}
         }
     }
 
@@ -1956,7 +2218,7 @@ impl Reader<'_> {
             media.parts.insert(key.clone(), Arc::new(xml.into_bytes()));
             key
         };
-        let (_, _, mut anchor) = self.placement(g);
+        let (_, _, mut anchor, _) = self.placement(g);
         if let Some(a) = &mut anchor {
             a.x = Emu(x0);
             a.y = Emu(y0);
@@ -2001,28 +2263,26 @@ impl Reader<'_> {
                 k
             }
         };
-        let (width, height, anchor) = self.placement(frame);
-        let description = frame
-            .child(SVG, "desc")
-            .map(|d| {
-                d.children
-                    .iter()
-                    .filter_map(|n| match n {
-                        Node::Text(t) => Some(t.as_str()),
-                        Node::Element(_) => None,
-                    })
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
+        let (width, height, anchor, rotation) = self.placement(frame);
+        // §20.186 fo:clip
+        let clip = self
+            .styles
+            .resolve("graphic", frame.attr(crate::ns::DRAW, "style-name"))
+            .table
+            .clip;
+        let crop = clip.and_then(|c| {
+            let media = self.media.borrow();
+            crate::picture::crop(&c, media.parts.get(&key)?)
+        });
         Some(Image {
             label: None,
             media: key,
             width,
             height,
             anchor,
-            crop: None,
-            rotation: 0,
-            description,
+            crop,
+            rotation,
+            description: description(frame),
             shape: None,
             format: None,
             ole: None,
@@ -2043,7 +2303,7 @@ impl Reader<'_> {
         if depth > dom::MAX_DEPTH || self.in_shape {
             return None;
         }
-        let (width, height, anchor) = self.placement(el);
+        let (width, height, anchor, rotation) = self.placement(el);
         let g = self
             .styles
             .resolve("graphic", el.attr(crate::ns::DRAW, "style-name"))
@@ -2093,8 +2353,8 @@ impl Reader<'_> {
             height,
             anchor,
             crop: None,
-            rotation: 0,
-            description: String::new(),
+            rotation,
+            description: description(el),
             shape: Some(Box::new(shape)),
             format: None,
             ole: None,
@@ -2104,7 +2364,7 @@ impl Reader<'_> {
 
     /// Size and anchoring of a frame or shape (§19.27 text:anchor-type, svg:x / svg:y,
     /// svg:width / svg:height) with the wrap of its graphic style.
-    fn placement(&self, frame: &Element) -> (Emu, Emu, Option<Anchor>) {
+    fn placement(&self, frame: &Element) -> (Emu, Emu, Option<Anchor>, i32) {
         let len = |n: &str| {
             frame
                 .attr(SVG, n)
@@ -2137,7 +2397,29 @@ impl Reader<'_> {
                 ..Anchor::default()
             }
         });
-        (emu(len("width")), emu(len("height")), anchor)
+        let (width, height) = (emu(len("width")), emu(len("height")));
+        let mut anchor = anchor;
+        let mut rotation = 0;
+        // §19.228 draw:transform
+        if let Some(t) = frame.attr(crate::ns::DRAW, "transform") {
+            let (angle, to) = crate::odp_shapes::transform(t);
+            #[allow(clippy::cast_possible_truncation)] // below 21 600 000
+            {
+                let turn = (-angle.to_degrees()).rem_euclid(360.0) * 60_000.0;
+                rotation = turn.round() as i32 % 21_600_000;
+            }
+            if let (Some(a), Some((x, y))) = (&mut anchor, to) {
+                #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+                {
+                    let (hw, hh) = (width.0 as f64 / 2.0, height.0 as f64 / 2.0);
+                    let cx = x as f64 + hw * angle.cos() + hh * angle.sin();
+                    let cy = y as f64 - hw * angle.sin() + hh * angle.cos();
+                    a.x = Emu((cx - hw).round() as i64);
+                    a.y = Emu((cy - hh).round() as i64);
+                }
+            }
+        }
+        (width, height, anchor, rotation)
     }
 
     fn paragraph(&mut self, el: &Element) {
@@ -2167,11 +2449,26 @@ impl Reader<'_> {
         let mut b = RunBuilder {
             runs: Vec::new(),
             last_space: true,
+            apart: false,
             ins: self.ins.take(),
         };
+        let outer = self.paragraphs;
+        self.count += 1;
+        self.paragraphs = self.count;
         self.inline(el, &text, &mut b, 0);
+        // The result of a field that goes on in the next paragraph began in this one.
+        for f in self.fields.iter_mut().rev() {
+            if let OpenField::Code(at) = f {
+                if let Some((_, i)) = at.filter(|(p, _)| *p == self.paragraphs) {
+                    *at = None;
+                    b.runs.insert(i.min(b.runs.len()), separator(&text));
+                }
+            }
+        }
+        self.paragraphs = outer;
         self.ins.clone_from(&b.ins);
         let mut runs = b.finish();
+        fields::collapse(&mut runs);
         if let Some(dc) = &style.drop_cap {
             if let Some(cap) = self.split_drop_cap(&mut runs, dc) {
                 self.push(cap);
@@ -2314,8 +2611,15 @@ impl Reader<'_> {
         self.in_note = false;
         self.lists = lists;
         let id = i32::try_from(self.comments.len()).ok()?;
+        let name = el
+            .attr(OFFICE, "name")
+            .or_else(|| el.attr(crate::ns::BO, "name"))
+            .unwrap_or_default();
+        let parent = el.attr(LOEXT, "parent-name").unwrap_or_default();
+        self.threads.push((name.to_owned(), parent.to_owned()));
         self.comments.push(bo_model::Comment {
             id,
+            done: el.attr(LOEXT, "resolved") == Some("true"),
             author: text(crate::ns::DC, "creator").unwrap_or_default(),
             initials: text(crate::ns::META, "creator-initials"),
             date: text(crate::ns::DC, "date"),
@@ -2674,6 +2978,7 @@ impl Reader<'_> {
                             v_merge: (rows_down > 1).then_some(VMerge::Restart),
                             shading: cs.background,
                             v_align: cs.v_align,
+                            text_direction: cs.direction,
                             borders: cs.borders,
                             ..CellProps::default()
                         },
@@ -2726,8 +3031,23 @@ impl Reader<'_> {
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
         let [l, r, top, bottom] = padding.unwrap_or(DEFAULT_PADDING);
+        // §9.1.13 table:title, §9.1.14 table:desc
+        let words = |n: &str| {
+            el.child(TABLE, n)
+                .map(flat_text)
+                .filter(|t| !t.trim().is_empty())
+        };
         self.push(Block::Table(Table {
             props: TableProps {
+                width: ts.table.width,
+                caption: words("title"),
+                description: words("desc"),
+                // ECMA-376 Part 1, §17.4.1 bidiVisual
+                unknown: if ts.table.right_to_left {
+                    vec![bo_model::Raw::new("<w:bidiVisual/>", 0)]
+                } else {
+                    Vec::new()
+                },
                 align: ts.table.align,
                 indent: ts.table.indent,
                 cell_margin: ([l, r] != DEFAULT_PADDING[..2]).then_some((l, r)),
@@ -2840,10 +3160,14 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         comments: Vec::new(),
         open_comments: HashMap::new(),
         changes: read_changes(text),
+        threads: Vec::new(),
         ins: None,
         bookmark_ids: HashMap::new(),
         inline: vec![false],
         after_inline: false,
+        fields: Vec::new(),
+        paragraphs: 0,
+        count: 0,
         line_restarts: Vec::new(),
         pkg: &pkg,
         media: RefCell::new(Media::default()),
@@ -2935,6 +3259,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
     }
     // Headers and footers of each section's master page (§16.9–§16.11).
     let mut even_and_odd = false;
+    let mut pages = bo_model::PagesSettings::default();
+    let mut background = None;
     if let Some(root) = &styles_root {
         let default_master = styles.masters.first().map(|(n, _)| n.clone());
         let masters = std::mem::take(&mut reader.section_masters);
@@ -2944,6 +3270,13 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 reader.sections.get_mut(i),
             ) {
                 sec.page_borders = styles.page_borders(n);
+                if let Some(x) = styles.page_extra(n) {
+                    sec.layout.gutter = x.gutter;
+                    sec.text_direction = x.direction;
+                    pages.gutter_at_top |= x.gutter_at_top;
+                    pages.mirror_margins |= x.mirrored;
+                    background = background.or(x.background);
+                }
                 if let Some(f) = styles.page_format(n) {
                     sec.layout.page_number_format = f;
                 }
@@ -2960,11 +3293,18 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             else {
                 continue;
             };
+            // §19.475 style:display: a header or footer that is switched off.
+            let shown = |tag: &str| {
+                m.child(STYLE, tag)
+                    .is_some_and(|el| el.attr(STYLE, "display") != Some("false"))
+            };
             let mut region = |tag: &str| {
                 let el = m.child(STYLE, tag)?;
-                if el.attr(STYLE, "display") == Some("false") {
+                if !shown(tag) && (!tag.contains('-') || el.elements().next().is_none()) {
                     return None;
                 }
+                // §5.5.2: the changes of a header are its own.
+                reader.changes = read_changes(el);
                 reader.cells.push(Vec::new());
                 reader.block(el, 0);
                 reader.cells.pop()
@@ -2979,14 +3319,15 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 even: region("footer-left"),
                 first: region("footer-first"),
             };
-            even_and_odd |= headers.even.is_some() || footers.even.is_some();
+            even_and_odd |= shown("header-left") || shown("footer-left");
             if let Some(sec) = reader.sections.get_mut(i) {
-                sec.title_page = headers.first.is_some() || footers.first.is_some();
+                sec.title_page = shown("header-first") || shown("footer-first");
                 sec.headers = headers;
                 sec.footers = footers;
             }
         }
     }
+    link_threads(&mut reader.comments, &reader.threads);
     let mut doc = Document {
         media: reader.media.into_inner().parts,
         numbering: reader.numbering,
@@ -3000,6 +3341,12 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         styles: styles.sheet.clone(),
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,
+        pages,
+        design: bo_model::DocDesign {
+            background,
+            display_background_shape: background.is_some(),
+            ..bo_model::DocDesign::default()
+        },
         hyphenation: if styles.hyphenation.auto {
             styles.hyphenation
         } else {
@@ -3009,6 +3356,28 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
     };
     own_scripts(&mut doc);
     Ok(doc)
+}
+
+/// Comments of a thread know each other by the id of their last paragraph (`w14:paraId`,
+/// [MS-DOCX] §2.5.4.1 commentEx).
+fn link_threads(comments: &mut [bo_model::Comment], names: &[(String, String)]) {
+    if !comments.iter().any(|c| c.done) && names.iter().all(|(_, p)| p.is_empty()) {
+        return;
+    }
+    let ids: Vec<String> = (1..=comments.len()).map(|i| format!("{i:08X}")).collect();
+    let by_name: HashMap<&str, usize> = names
+        .iter()
+        .enumerate()
+        .filter(|(_, (n, _))| !n.is_empty())
+        .map(|(i, (n, _))| (n.as_str(), i))
+        .collect();
+    for (i, (c, (_, parent))) in comments.iter_mut().zip(names).enumerate() {
+        c.para_id = Some(ids[i].clone());
+        c.parent_para_id = by_name
+            .get(parent.as_str())
+            .filter(|p| **p != i)
+            .map(|p| ids[*p].clone());
+    }
 }
 
 /// ODF names the font of every script, most often the same one; the model names the East Asian

@@ -483,6 +483,24 @@ fn an_empty_formula_element_is_not_a_formula() {
     assert_eq!(cell(1).value, CellValue::Number(2.0));
 }
 
+/// A workbook without a styles part (§18.8.39) is saved with the usual one: the reference refuses a
+/// style sheet with no cell format.
+#[test]
+fn a_workbook_without_styles_gets_the_default_ones() {
+    let mut p = Package::read(&fixture(), &Limits::default()).unwrap();
+    let mut rels = p.relationships("/xl/workbook.xml").unwrap();
+    rels.retain(|r| !r.rel_type.ends_with("/styles"));
+    p.set_relationships("/xl/workbook.xml", &rels);
+    p.remove_part("/xl/styles.xml");
+    let wb = read_xlsx(&p.write().unwrap()).unwrap();
+    assert_eq!(wb.styles.cell_xfs.len(), 1);
+    let saved = Package::read(&write_xlsx(&wb).unwrap(), &Limits::default()).unwrap();
+    let xml = String::from_utf8(saved.part("/xl/styles.xml").unwrap().data.clone()).unwrap();
+    for list in ["fonts", "borders", "cellStyleXfs", "cellXfs"] {
+        assert!(xml.contains(&format!("<{list} count=\"1\">")), "{xml}");
+    }
+}
+
 #[test]
 fn missing_workbook_is_an_error() {
     let p = Package::new();

@@ -12,7 +12,7 @@
 
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::props::{parse_sp_pr, parse_style};
-use bo_model::slide::{Fill, Geometry, Theme, XmlElement};
+use bo_model::slide::{Fill, Geometry, Guide, Theme, XmlElement};
 use bo_model::{
     fingerprint, Anchor, Color, Emu, Image, Shape, ShapeArt, ShapeLine, SignatureLine, TextAnchor,
     TextBoxLink, TextPath, Wrap, WrapText,
@@ -525,11 +525,20 @@ pub(crate) fn shape_graphic(
         "><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{cx}\" cy=\"{cy}\"/></a:xfrm>"
     ));
     // §20.1.9.18 prstGeom with §20.1.9.5 avLst
+    let own: Vec<Guide> = s
+        .adjust
+        .iter()
+        .map(|(n, v)| Guide {
+            name: n.clone(),
+            fmla: format!("val {v}"),
+        })
+        .collect();
     let mut av = String::new();
-    for (n, v) in &s.adjust {
+    for g in bo_drawingml::presets::full_adjust_list(&s.preset, &own) {
         av.push_str(&format!(
-            "<a:gd name=\"{}\" fmla=\"val {v}\"/>",
-            xml_escape(n)
+            "<a:gd name=\"{}\" fmla=\"{}\"/>",
+            xml_escape(&g.name),
+            xml_escape(&g.fmla)
         ));
     }
     let styled_fill = style.and_then(|st| crate::shapestyle::fill_xml(st, s.fill, blip_rid));

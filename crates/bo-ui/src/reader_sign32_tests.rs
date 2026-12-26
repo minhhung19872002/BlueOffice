@@ -88,6 +88,23 @@ fn a_locked_signature_on_several_pages_and_no_edit_after_it() {
     assert!(doc.annotations().is_empty(), "no comments");
     // An edit is taken back and told.
     let mut w = reader(bytes.clone(), &folder);
+    // Its commands are grey, those that change nothing stay (round 33).
+    for id in [
+        "tool.highlight",
+        "tool.note",
+        "form.reset",
+        "prot.timestamp",
+    ] {
+        assert!(!w.enabled(id), "{id}");
+    }
+    for id in [
+        "comment.searchHighlight",
+        "comment.summarize",
+        "fill.manage",
+        "tool.select",
+    ] {
+        assert!(w.enabled(id), "{id}");
+    }
     assert!(w.dim25("sign.place") && w.dim25("sign.certifyInvisible"));
     let lines = w.signature_rows25().pop().expect("signature").lines;
     assert!(lines
@@ -316,4 +333,39 @@ fn several_files_are_signed_into_a_folder_and_none_is_replaced() {
         assert!(sigs.len() == 1 && sigs[0].covers_whole_file, "{name}");
     }
     assert!(!dir.join("c-signed.pdf").exists());
+}
+
+#[test]
+fn dates_are_in_local_time() {
+    use super::super::date_line_in;
+    assert_eq!(date_line_in(0, 0), "1970.01.01 00:00:00 Z");
+    assert_eq!(date_line_in(0, 420), "1970.01.01 07:00:00 +07:00");
+    assert_eq!(date_line_in(86_400, -210), "1970.01.01 20:30:00 -03:30");
+}
+
+#[test]
+fn the_preview_stays_under_a_second_dialog() {
+    let folder = Folder::new("under33");
+    let mut w = reader(pdf(1), &folder);
+    dialog(&mut w, &folder);
+    set(&mut w, "location", Val::Text("Huế".into()));
+    texts(&mut w);
+    let paths = |w: &ReaderWindow| {
+        w.ids25
+            .sign32
+            .preview
+            .clone()
+            .map_or(0, |p| p.1.paths.len())
+    };
+    let with = paths(&w);
+    set(&mut w, "location", Val::Text(String::new()));
+    texts(&mut w);
+    assert!(paths(&w) < with, "the standard style writes the place");
+    button(&mut w, "create");
+    texts(&mut w);
+    let s = &w.ids25.sign32;
+    assert!(
+        s.preview.is_some() && s.under33.is_some(),
+        "one in each dialog"
+    );
 }

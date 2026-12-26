@@ -1,4 +1,4 @@
 linux: check --tests --keep-going -p bo-model -p bo-docx -p bo-edit -p bo-layout -p bo-odf -p bo-html -p bo-engine -p bo-ui
 linux: test -p bo-model -p bo-docx -p bo-edit -p bo-layout -p bo-odf -p bo-html --no-fail-fast
 linux: test -p bo-engine --test theme_refs --test toc --test doc_dialogs --test admin_format --no-fail-fast
-linux: clippy -p bo-model -p bo-docx -p bo-edit -p bo-layout -p bo-odf -p bo-html -p bo-engine -p bo-ui --all-targets --keep-going
+linux: clippy -p bo-model -p bo-docx -p bo-edit -p bo-layout -p bo-odf -p bo-html -p bo-engine -p bo-ui --all-targets --keep-going -- -D warnings

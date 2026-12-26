@@ -292,14 +292,16 @@ mod tests {
 
     #[test]
     fn a_caption_in_a_table_goes_beside_the_table() {
-        let mut table = Table::default();
-        table.rows = vec![Row {
-            cells: vec![Cell {
-                blocks: vec![para("cell")],
-                ..Cell::default()
+        let table = Table {
+            rows: vec![Row {
+                cells: vec![Cell {
+                    blocks: vec![para("cell")],
+                    ..Cell::default()
+                }],
+                ..Row::default()
             }],
-            ..Row::default()
-        }];
+            ..Table::default()
+        };
         let mut s = session(vec![para("before"), Block::Table(table), para("after")]);
         s.set_selection(Selection::caret(Pos::new(1, 0)));
         s.insert_caption_with(&CaptionSpec {

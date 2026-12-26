@@ -16,7 +16,7 @@ fn cmd(e: &mut Engine, json: &str) -> Value {
 fn part(bytes: &[u8], name: &str) -> String {
     let p = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
     p.part(name)
-        .map(|p| String::from_utf8(p.data.to_vec()).unwrap())
+        .map(|p| String::from_utf8(p.data.clone()).unwrap())
         .unwrap_or_default()
 }
 
@@ -60,7 +60,7 @@ fn themed_colours_are_references_in_the_file() {
     f.open(&bytes, "a.docx").unwrap();
     assert_eq!(part(&f.save_docx().unwrap(), "/word/document.xml"), xml);
     let r = cmd(&mut f, r#"{"cmd":"selectAll"}"#);
-    let s = &r["state"];
+    let s = &r["format"];
     assert_eq!(s["colorTheme"], "accent1", "{s}");
     assert_eq!(s["shadingTheme"], "background1-F2");
     let d = cmd(&mut f, r#"{"cmd":"design"}"#);
@@ -85,6 +85,28 @@ fn a_theme_change_recolours_and_is_undone_in_one_step() {
     assert!(!after.contains("1F6FB2"));
     cmd(&mut e, r#"{"cmd":"undo"}"#);
     assert_eq!(part(&e.save_docx().unwrap(), "/word/document.xml"), before);
+    cmd(&mut e, r#"{"cmd":"redo"}"#);
+    assert_eq!(part(&e.save_docx().unwrap(), "/word/document.xml"), after);
+}
+
+/// Other programs round tints another way than we do: undoing a change of theme brings back
+/// the colours of the file, and the steps before it can still be undone.
+#[test]
+fn undo_brings_back_colours_rounded_another_way() {
+    let mut e = themed();
+    let ours = part(&e.save_docx().unwrap(), "/word/document.xml");
+    cmd(
+        &mut e,
+        r#"{"cmd":"formatParagraph","format":{"kind":"shading","hex":"F1F2F3@background1-F2"}}"#,
+    );
+    let theirs = part(&e.save_docx().unwrap(), "/word/document.xml");
+    assert!(theirs.contains(r#"w:fill="F1F2F3" w:themeFill="background1""#));
+    cmd(&mut e, r#"{"cmd":"applyTheme","id":"bamboo"}"#);
+    assert!(!part(&e.save_docx().unwrap(), "/word/document.xml").contains("F1F2F3"));
+    cmd(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(part(&e.save_docx().unwrap(), "/word/document.xml"), theirs);
+    cmd(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(part(&e.save_docx().unwrap(), "/word/document.xml"), ours);
 }
 
 #[test]

@@ -36,7 +36,7 @@ fn text(e: &Engine) -> String {
 fn reopen(e: &Engine, part: &str) -> (Engine, String) {
     let bytes = e.save_docx().unwrap();
     let p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
-    let xml = String::from_utf8(p.part(part).unwrap().data.to_vec()).unwrap();
+    let xml = String::from_utf8(p.part(part).unwrap().data.clone()).unwrap();
     let mut f = Engine::with_bundled_fonts();
     f.open(&bytes, "a.docx").unwrap();
     (f, xml)

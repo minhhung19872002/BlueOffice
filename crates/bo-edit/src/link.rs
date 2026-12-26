@@ -48,7 +48,7 @@ impl Session {
     pub fn link_extra_at_selection(&self) -> Option<Box<LinkExtra>> {
         let at = self.selection().ordered().0;
         let atoms = para::flatten(bo_model::index::para_by_id(self.doc(), at.para)?);
-        let after = Some(at.offset + 1).filter(|_| at.offset < para::len(&atoms));
+        let after = (at.offset < para::len(&atoms)).then_some(at.offset + 1);
         [after, Some(at.offset)]
             .into_iter()
             .flatten()
@@ -102,7 +102,10 @@ mod tests {
         assert_eq!(s.para_text(1).as_deref(), Some("see it"));
         // The bookmark and the link are one step.
         assert!(s.undo() && s.undo());
-        assert!(crate::fields::bookmarks(s.doc()).is_empty());
+        assert_eq!(
+            crate::fields::bookmarks(s.doc()),
+            [] as [crate::fields::Bookmark; 0]
+        );
     }
 
     #[test]

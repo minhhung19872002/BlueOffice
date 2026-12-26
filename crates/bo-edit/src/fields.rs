@@ -126,13 +126,22 @@ pub fn field_kind(instr: &str) -> String {
         .to_ascii_uppercase()
 }
 
-/// Arguments of an instruction: quoted strings stay together, switches included.
+/// Arguments of an instruction: quoted strings stay together, switches included. `\"` in a
+/// quoted string is a quotation mark (§17.16.2); `\\` stays as it is written.
 pub fn field_args(instr: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut quoted = false;
-    for c in instr.chars() {
+    let mut chars = instr.chars().peekable();
+    while let Some(c) = chars.next() {
         match c {
+            '\\' if quoted && matches!(chars.peek(), Some('"' | '\\')) => {
+                if chars.next_if_eq(&'\\').is_some() {
+                    cur.push_str("\\\\");
+                } else if let Some(q) = chars.next() {
+                    cur.push(q);
+                }
+            }
             '"' => {
                 if quoted {
                     out.push(std::mem::take(&mut cur));
@@ -320,9 +329,12 @@ pub(crate) fn style_key(name: &str) -> String {
 
 /// Keys a paragraph's style answers to: its id and its name.
 fn style_keys(doc: &Document, p: &Paragraph) -> Vec<String> {
-    let Some(id) = p.props.style.as_deref() else {
-        return Vec::new();
-    };
+    // A paragraph without a style has the default one (§17.7.4.17).
+    let id = p.props.style.as_deref().unwrap_or_else(|| {
+        doc.styles
+            .default_of(StyleKind::Paragraph)
+            .map_or("Normal", |s| s.id.as_str())
+    });
     let mut out = vec![style_key(id)];
     if let Some(s) = doc.styles.chain(id).first() {
         out.push(style_key(&s.name));

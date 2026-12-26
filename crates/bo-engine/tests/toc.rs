@@ -54,7 +54,7 @@ fn chapters() -> Engine {
 fn reopen(e: &Engine) -> (Engine, String) {
     let bytes = e.save_docx().unwrap();
     let p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
-    let xml = String::from_utf8(p.part("/word/document.xml").unwrap().data.to_vec()).unwrap();
+    let xml = String::from_utf8(p.part("/word/document.xml").unwrap().data.clone()).unwrap();
     let mut f = Engine::with_bundled_fonts();
     f.open(&bytes, "a.docx").unwrap();
     (f, xml)
@@ -156,7 +156,10 @@ fn page_numbers_alone_leave_the_typed_text() {
     ok(&mut e, r#"{"cmd":"undo"}"#);
     assert_eq!(lines(&e)[2], "My Two\t2");
     let mut none = chapters();
-    assert_eq!(cmd(&mut none, r#"{"cmd":"updateToc"}"#)["error"], "noToc");
+    assert_eq!(
+        cmd(&mut none, r#"{"cmd":"updateToc"}"#)["error"],
+        "unsupported: noToc"
+    );
 }
 
 #[test]
@@ -166,13 +169,13 @@ fn marked_entries_and_a_table_typed_by_hand() {
     caret(&mut e, body);
     ok(
         &mut e,
-        r#"{"cmd":"markTocEntry","text":"A \"quoted\" note","level":2}"#,
+        r#"{"cmd":"markTocEntry","text":"A \"quoted\" note \\","level":2}"#,
     );
     caret(&mut e, 0);
     ok(&mut e, r#"{"cmd":"insertToc","spec":{"entries":true}}"#);
     assert_eq!(
         lines(&e)[..4],
-        ["One\t1", "Part\t1", "A \"quoted\" note\t1", "Two\t2"].map(String::from)
+        ["One\t1", "Part\t1", "A \"quoted\" note \\\t1", "Two\t2"].map(String::from)
     );
     ok(
         &mut e,

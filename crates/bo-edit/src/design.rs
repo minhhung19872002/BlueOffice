@@ -4,7 +4,7 @@
 //! document themes (DrawingML §20.1.6.9 theme with BlueOffice's own palettes and
 //! font pairs) and paragraph-spacing style sets. Every change is one undo step.
 
-use crate::{EditError, Op, Result, Session, SetupScope};
+use crate::{EditError, Op, Result, Session, SetupScope, Tx};
 use bo_model::theme_color::{ColorSpec, ThemeColorRef};
 use bo_model::{
     Anchor, Block, Border, Color, DocDesign, Emu, HalfPoints, Image, LineSpacing, PageBorder,
@@ -615,6 +615,27 @@ fn with_watermark(blocks: &[Block], run: &Run, empty_para: &Paragraph) -> Vec<Bl
     out
 }
 
+/// Replace the design; the colours that refer to the theme (§17.18.97 `ST_ThemeColor`) follow
+/// when its colours change.
+fn push_design(
+    tx: &mut Tx<'_>,
+    old: (DocDesign, ThemeFonts),
+    new: (DocDesign, ThemeFonts),
+) -> Result<()> {
+    let recolour = old.0.theme_colors != new.0.theme_colors || old.0.color_map != new.0.color_map;
+    tx.push(Op::Design {
+        old: Box::new(old),
+        new: Box::new(new),
+    })?;
+    if recolour {
+        let (old, new) = tx.doc.themed_colors();
+        if old != new {
+            tx.push(Op::ThemedColors { old, new })?;
+        }
+    }
+    Ok(())
+}
+
 impl Session {
     /// Set or remove the page colour (§17.2.1 background); a colour also turns on
     /// §17.15.1.32 displayBackgroundShape so other applications show it.
@@ -706,11 +727,7 @@ impl Session {
             ..old.1.clone()
         };
         self.edit(|tx, sel| {
-            tx.push(Op::Design {
-                old: Box::new(old),
-                new: Box::new(new),
-            })?;
-            // The new theme has recoloured what refers to it ([`Op::Design`]).
+            push_design(tx, old, new)?;
             let styles = themed_styles(&tx.doc.styles, t);
             if styles != tx.doc.styles {
                 tx.push(Op::Styles {
@@ -802,10 +819,7 @@ impl Session {
             return Ok(());
         }
         self.edit(|tx, sel| {
-            tx.push(Op::Design {
-                old: Box::new(old),
-                new: Box::new(new),
-            })?;
+            push_design(tx, old, new)?;
             Ok(sel)
         })?;
         Ok(())

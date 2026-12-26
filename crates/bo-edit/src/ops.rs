@@ -100,6 +100,15 @@ pub enum Op {
         /// New design and theme fonts.
         new: Box<(DocDesign, ThemeFonts)>,
     },
+    /// Replace the colours that refer to the theme (§17.18.97 `ST_ThemeColor`), in the order of
+    /// `Document::themed_colors`: a change of theme recolours them, and undo brings back the
+    /// colours the file had, also where they were rounded another way.
+    ThemedColors {
+        /// Previous colours.
+        old: Vec<Option<bo_model::Color>>,
+        /// New colours.
+        new: Vec<Option<bo_model::Color>>,
+    },
     /// Replace the hyphenation settings (§17.15.1.10 autoHyphenation, …).
     Hyphenation {
         /// Previous settings.
@@ -202,6 +211,10 @@ impl Op {
                 new: old.clone(),
             },
             Op::Design { old, new } => Op::Design {
+                old: new.clone(),
+                new: old.clone(),
+            },
+            Op::ThemedColors { old, new } => Op::ThemedColors {
                 old: new.clone(),
                 new: old.clone(),
             },
@@ -354,12 +367,12 @@ impl Op {
                 if doc.design != old.0 || doc.theme_fonts != old.1 {
                     return Err(EditError::Conflict);
                 }
-                let recolour =
-                    old.0.theme_colors != new.0.theme_colors || old.0.color_map != new.0.color_map;
                 doc.design = new.0.clone();
                 doc.theme_fonts = new.1.clone();
-                if recolour {
-                    doc.refresh_theme_colors();
+            }
+            Op::ThemedColors { old, new } => {
+                if !doc.replace_themed_colors(old, new) {
+                    return Err(EditError::Conflict);
                 }
             }
             Op::Hyphenation { old, new } => {

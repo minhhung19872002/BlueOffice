@@ -8,27 +8,20 @@ use crate::{
     Block, Border, Borders, CellProps, Color, Document, ParaProps, RunContent, RunProps, Table,
     TableProps,
 };
+use std::cell::RefCell;
 
-/// The colour of a theme reference; `None` leaves the stored colour as it is.
-struct Resolver<'a> {
-    slots: &'a [(String, Color)],
-    map: &'a [(String, String)],
-    /// Colours this close to what the theme gives (per channel) stay as stored.
-    slack: u8,
+/// Called with each colour that has a theme reference, always in the same order.
+type Visit<'a> = dyn FnMut(&mut Option<Color>, &ThemeColorRef) + 'a;
+
+/// Walks the colours with a theme reference.
+struct Visitor<'a, 'b> {
+    visit: RefCell<&'a mut Visit<'b>>,
 }
 
-impl Resolver<'_> {
+impl Visitor<'_, '_> {
     fn set(&self, color: &mut Option<Color>, theme: Option<&ThemeColorRef>) {
-        let Some(new) = theme.and_then(|t| t.resolve_mapped(self.slots, self.map)) else {
-            return;
-        };
-        let near = |c: Color| {
-            [(c.r, new.r), (c.g, new.g), (c.b, new.b)]
-                .iter()
-                .all(|(a, b)| a.abs_diff(*b) <= self.slack)
-        };
-        if !color.is_some_and(near) {
-            *color = Some(new);
+        if let Some(t) = theme {
+            (self.visit.borrow_mut())(color, t);
         }
     }
 
@@ -155,10 +148,58 @@ impl Document {
 
     fn refresh(&mut self, slots: &[(String, Color)], slack: u8) {
         let map = self.design.color_map.clone();
-        let r = Resolver {
-            slots,
-            map: &map,
-            slack,
+        self.visit_theme_colors(&mut |color, theme| {
+            let Some(new) = theme.resolve_mapped(slots, &map) else {
+                return;
+            };
+            let near = |c: Color| {
+                [(c.r, new.r), (c.g, new.g), (c.b, new.b)]
+                    .iter()
+                    .all(|(a, b)| a.abs_diff(*b) <= slack)
+            };
+            if !color.is_some_and(near) {
+                *color = Some(new);
+            }
+        });
+    }
+
+    /// The colours with a theme reference, in the order of the document: as they are, and as
+    /// its present theme gives them.
+    pub fn themed_colors(&mut self) -> (Vec<Option<Color>>, Vec<Option<Color>>) {
+        let slots = self.theme_slots();
+        let map = self.design.color_map.clone();
+        let (mut now, mut new) = (Vec::new(), Vec::new());
+        self.visit_theme_colors(&mut |color, theme| {
+            now.push(*color);
+            new.push(theme.resolve_mapped(&slots, &map).or(*color));
+        });
+        (now, new)
+    }
+
+    /// Replace the colours with a theme reference by `new`, when they are `old`
+    /// ([`Self::themed_colors`]); `false`, and nothing changed, when they are not.
+    pub fn replace_themed_colors(&mut self, old: &[Option<Color>], new: &[Option<Color>]) -> bool {
+        let mut seen = 0;
+        let mut same = old.len() == new.len();
+        self.visit_theme_colors(&mut |color, _| {
+            same &= old.get(seen) == Some(&*color);
+            seen += 1;
+        });
+        if !same || seen != old.len() {
+            return false;
+        }
+        let mut next = new.iter();
+        self.visit_theme_colors(&mut |color, _| {
+            if let Some(c) = next.next() {
+                *color = *c;
+            }
+        });
+        true
+    }
+
+    fn visit_theme_colors(&mut self, visit: &mut Visit<'_>) {
+        let r = Visitor {
+            visit: RefCell::new(visit),
         };
         r.set(
             &mut self.design.background,

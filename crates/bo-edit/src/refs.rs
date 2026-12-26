@@ -100,7 +100,7 @@ pub(crate) fn toc_entries(atoms: &[Atom]) -> Vec<(String, u8)> {
             if sw.get("\\f").is_some_and(|f| !f.eq_ignore_ascii_case("c")) {
                 return None;
             }
-            let text = sw.args.first()?.trim().to_owned();
+            let text = sw.args.first()?.trim().replace("\\\\", "\\");
             let level = sw
                 .get("\\l")
                 .and_then(|l| l.trim().parse().ok())

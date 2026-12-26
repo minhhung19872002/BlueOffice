@@ -108,6 +108,8 @@ export interface QueryDef {
   /** The table holding the result (set by the engine on load). */
   load?: { table: string };
   description?: string;
+  /** Minutes between two refreshes while the file is open (absent: never by itself). */
+  refreshMinutes?: number;
 }
 
 /** A preview value: `null`, a number, text (dates as ISO 8601, errors as `#VALUE!`) or a boolean. */
@@ -169,6 +171,9 @@ export interface QueryListEntry {
   rows: number | null;
   /** The host has provided the source's bytes this session. */
   available: boolean;
+  description?: string;
+  /** Minutes between two refreshes; 0: never by itself. */
+  refreshMinutes?: number;
 }
 
 /** Result of `queryRefresh`. */
@@ -207,6 +212,13 @@ export type SheetQueryCommand =
       col?: number;
     }
   | { cmd: 'queryRefresh'; names?: string[] }
+  | {
+      cmd: 'queryProperties';
+      name: string;
+      newName?: string;
+      description?: string;
+      refreshMinutes?: number;
+    }
   | { cmd: 'queryDelete'; name: string; deleteTable?: boolean }
   | { cmd: 'queryMashup' };
 

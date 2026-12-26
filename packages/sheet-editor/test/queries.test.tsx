@@ -13,7 +13,7 @@ import { TaskPaneHost, emptyTaskPaneLayout } from '@blueoffice/ui';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { StepForm, useSheetQueries } from '../src/queries';
+import { PropertiesDialog, StepForm, useSheetQueries } from '../src/queries';
 import {
   baseName,
   columnStep,
@@ -382,5 +382,43 @@ describe('Get & Transform flow', () => {
     expect(calls.find((c) => c.cmd === 'querySource')).toMatchObject({ key: 'C:\\data\\p.csv' });
     expect(msg.textContent).toContain('P: Step 2: There is no column X.');
     expect(screen.queryByTestId('query-reload')).toBeNull();
+  });
+});
+
+describe('Query properties', () => {
+  const entry = {
+    name: 'Prices',
+    kind: 'web' as const,
+    key: 'https://example.test/prices',
+    access: 'web' as const,
+    steps: 1,
+    table: 'Prices',
+    sheet: 1,
+    sheetName: 'Prices',
+    rows: 3,
+    available: true,
+  };
+
+  it('a new name, a description and a refresh interval', () => {
+    const save = vi.fn();
+    wrap(<PropertiesDialog entry={entry} others={['Sales']} onSave={save} onClose={vi.fn()} />);
+    const name = screen.getByTestId('query-properties-name');
+    const ok = screen.getByTestId('query-properties-ok') as HTMLButtonElement;
+    fireEvent.change(name, { target: { value: 'SALES' } });
+    expect(ok.disabled).toBe(true);
+    fireEvent.change(name, { target: { value: ' Goods ' } });
+    fireEvent.change(screen.getByTestId('query-properties-description'), {
+      target: { value: 'From the shop' },
+    });
+    fireEvent.click(screen.getByTestId('query-properties-every'));
+    fireEvent.change(screen.getByTestId('query-properties-minutes'), { target: { value: '0' } });
+    expect(ok.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('query-properties-minutes'), { target: { value: '15' } });
+    fireEvent.click(ok);
+    expect(save).toHaveBeenCalledWith({
+      newName: 'Goods',
+      description: 'From the shop',
+      refreshMinutes: 15,
+    });
   });
 });

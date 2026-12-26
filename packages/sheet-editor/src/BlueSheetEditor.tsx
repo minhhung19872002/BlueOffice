@@ -34,6 +34,7 @@ import {
   type Merge,
 } from './gridView';
 import { overlayCommands, parseColor } from './gridOverlay';
+import { along, arrowWay, scrollAlong, scrolledX } from './rtl';
 import {
   CELL_FONT_FAMILY,
   bottomBaseline,
@@ -61,6 +62,7 @@ import type {
   SmartArtFrameNode,
   SmartArtPreview,
   PasteMode,
+  PivotActiveField,
   PivotInfo,
   Platform,
   Rejection,
@@ -169,14 +171,9 @@ import {
   AArrowUp,
   Bold,
   History,
-  FileDown,
-  FilePlus,
-  FolderOpen,
   Italic,
   Lock,
   Plus,
-  Printer,
-  Save,
   SeparatorHorizontal,
   Sparkles,
   Grid3x3,
@@ -345,7 +342,7 @@ import {
   WatchWindow,
   useAudit,
 } from './audit';
-import { ProtectSheetDialog, UnprotectDialog } from './protection';
+import { ProtectSheetDialog, UnprotectDialog, UnshareDialog } from './protection';
 import { ScenarioDialog } from './scenarios';
 import {
   EditSparklineDataDialog,
@@ -597,6 +594,8 @@ const ALIGN_TOP_ROW = [
 ];
 /** Number group: the format box on top, the format buttons below. */
 const NUMBER_TOP_ROW = ['format.numberFormatBox'];
+/** Room the names of AutoSum, Fill and Clear take at most (px, any language). */
+const SMALL_NAMES_WIDTH = 96;
 /** Commands without a ribbon button of their own that the command search still finds. */
 const SEARCH_ONLY = [
   'format.strike',
@@ -694,6 +693,8 @@ export interface SheetEditorState {
   sheetProtected: boolean;
   /** The workbook structure is locked (§18.2.29). */
   structureLocked: boolean;
+  /** The workbook is shared the old way (a revision log): nothing can be protected. */
+  shared: boolean;
   /** Sparkline group of the active cell. */
   sparkline: SparklineGroupInfo | null;
   /** Table of the active cell (SHEET-TABLE-001). */
@@ -714,6 +715,7 @@ interface PendingFile {
 type SecurityPanel =
   | { kind: 'savePassword' }
   | { kind: 'editRanges' }
+  | { kind: 'unshare' }
   | { kind: 'protect'; workbook: boolean }
   | { kind: 'unprotect'; workbook: boolean; wrong: boolean };
 
@@ -1284,6 +1286,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const hovering = useRef(false);
 
   const scale = PX_PER_PT * zoom;
+  /** The columns run right to left (§18.3.1.87). */
+  const rtl = !!info?.sheets[sheet]?.rtl;
   const view: SheetView = useMemo(
     () => ({
       sheet,
@@ -1291,8 +1295,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       scrollY: scroll.y,
       width: size.w / scale,
       height: size.h / scale,
+      ...(rtl ? { rtl } : {}),
     }),
-    [sheet, scroll, size, scale],
+    [sheet, scroll, size, scale, rtl],
   );
   const summary = info?.sheets[sheet];
   const hidden: HiddenSpans = useMemo(
@@ -1627,8 +1632,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!grid || !glyphs) return;
     const last = info?.sheets[sheet];
+    if (!grid || !glyphs || last?.noCells) return;
     const cmds = overlayCommands(
       grid.g,
       {
@@ -1779,7 +1784,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     void host
       .rangeRect({ ...view, scrollX: 0, scrollY: 0 }, 0, 0, 0, 0)
       .then((r) => {
-        const b = px(r);
+        const b = px(r && along(r, view.width, view.rtl));
         if (!cancelled && b)
           setHeaders((h) => (h && h.w === b.x && h.h === b.y ? h : { w: b.x, h: b.y }));
       })
@@ -2275,6 +2280,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     startFromTable: queryTable,
     startRecent: queryRecent,
     edit: queryEdit,
+    properties: queryProperties,
     refresh: queryRefresh,
     togglePane: toggleQueries,
     paneOpen: queriesOpen,
@@ -2644,9 +2650,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
   }, [host, sheet, hasBook, revision]);
   /** Where the grid scrolls once a new zoom is laid out (View ▸ Zoom to Selection), in pixels. */
-  const [scrollGoal, setScrollGoal] = useState<{ x: number; y: number } | null>(null);
+  const [scrollGoal, setScrollGoal] = useState<{ x: number; y: number; rtl: boolean } | null>(null);
   useEffect(() => {
-    if (scrollGoal) scrollerRef.current?.scrollTo(scrollGoal.x, scrollGoal.y);
+    const el = scrollerRef.current;
+    if (!scrollGoal || !el) return;
+    scrollAlong(el, scrollGoal.x, scrollGoal.rtl);
+    el.scrollTop = scrollGoal.y;
   }, [scrollGoal]);
   /** Cells to fill the window with (10–400 %, as the zoom box), brought to its corner. */
   const [zoomGoal, setZoomGoal] = useState<{ sheet: number; range: SheetRange } | null>(null);
@@ -2657,7 +2666,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     const { sheet: at, range: r } = zoomGoal;
     const all = { sheet: at, scrollX: 0, scrollY: 0, width: 1e6, height: 1e6 };
     void Promise.all([host.rangeRect(all, r.r0, r.c0, r.r1, r.c1), host.rangeRect(all, 0, 0, 0, 0)])
-      .then(([box, first]) => {
+      .then((boxes) => {
+        const [box, first] = boxes.map((b) => b && along(b, all.width, rtl));
         if (cancelled || !box || !first) return;
         const fit = selectionZoom(
           { w: box.w, h: box.h },
@@ -2669,13 +2679,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setScrollGoal({
           x: (box.x - first.x) * PX_PER_PT * fit,
           y: (box.y - first.y) * PX_PER_PT * fit,
+          rtl,
         });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [zoomGoal, host]);
+  }, [zoomGoal, host, rtl]);
   /** Posts a comment / reply with its @mentions and task, then notifies the people (CORE-COMMENT-001). */
   const postComment = useCallback(
     async (target: { row: number; col: number } | { parent: string }, extra: MentionSubmit) => {
@@ -2872,19 +2883,20 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       if (!el) return;
       if (!r) {
         // Off-screen: jump roughly (rows ~ 15pt, cols ~ 64pt).
-        el.scrollTo({ left: s.active.col * 48 * scale, top: s.active.row * 15 * scale });
+        scrollAlong(el, s.active.col * 48 * scale, rtl);
+        el.scrollTop = s.active.row * 15 * scale;
         return;
       }
-      const x = r.x * scale;
-      const y = r.y * scale;
       const w = r.w * scale;
       const h = r.h * scale;
-      if (x + w > size.w) el.scrollLeft += x + w - size.w + 4;
-      else if (x < 40) el.scrollLeft = Math.max(0, el.scrollLeft - (40 - x));
+      const x = along(r, size.w / scale, rtl).x * scale;
+      const y = r.y * scale;
+      if (x + w > size.w) scrollAlong(el, scrolledX(el) + x + w - size.w + 4, rtl);
+      else if (x < 40) scrollAlong(el, scrolledX(el) - (40 - x), rtl);
       if (y + h > size.h) el.scrollTop += y + h - size.h + 4;
       else if (y < 20) el.scrollTop = Math.max(0, el.scrollTop - (20 - y));
     },
-    [host, view, scale, size],
+    [host, view, scale, size, rtl],
   );
 
   const select = useCallback(
@@ -3609,14 +3621,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       setSplit(
         splitAtCell({
           cell: { row, col },
-          rect,
-          headers: { x: origin?.x ?? 0, y: origin?.y ?? 0 },
+          rect: rect && along(rect, view.width, rtl),
+          headers: { x: origin ? along(origin, view.width, rtl).x : 0, y: origin?.y ?? 0 },
           view,
           zoom,
         }),
       );
     },
-    [split, host, info, exec, view, viewMode, zoom, t],
+    [split, host, info, exec, view, viewMode, zoom, rtl, t],
   );
   // Another sheet or workbook: the split belonged to the one shown before.
   const splitScope = `${loadSeq}:${sheet}`;
@@ -4099,6 +4111,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       ...has,
       isChecked: (s) => s.fmt?.locked ?? true,
     });
+    const canProtect = (s: SheetEditorState) => s.hasWorkbook && !s.shared;
     add(
       'review.protectSheet',
       async (s) =>
@@ -4107,7 +4120,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             ? { kind: 'unprotect', workbook: false, wrong: false }
             : { kind: 'protect', workbook: false },
         ),
-      { ...has, isChecked: (s) => s.sheetProtected },
+      { isEnabled: canProtect, isChecked: (s) => s.sheetProtected },
     );
     add(
       'review.protectWorkbook',
@@ -4117,12 +4130,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             ? { kind: 'unprotect', workbook: true, wrong: false }
             : { kind: 'protect', workbook: true },
         ),
-      { ...has, isChecked: (s) => s.structureLocked },
+      { isEnabled: canProtect, isChecked: (s) => s.structureLocked },
     );
+    add('review.unshareWorkbook', async () => setSecurity({ kind: 'unshare' }), {
+      isEnabled: (s) => s.shared,
+    });
     add('review.savePassword', async () => setSecurity({ kind: 'savePassword' }), has);
     // The ranges are set while the sheet is not protected.
     add('review.allowEditRanges', async () => setSecurity({ kind: 'editRanges' }), {
-      isEnabled: (s) => s.hasWorkbook && !s.sheetProtected,
+      isEnabled: (s) => canProtect(s) && !s.sheetProtected,
     });
     add('review.checkDocument', open({ kind: 'checkDocument' }), has);
     add(
@@ -4775,8 +4791,17 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isChecked: (s) => s.pivot !== null && pivotPanel,
     });
     const inPivot = { isEnabled: (s: SheetEditorState) => s.pivot !== null && !!activePivot };
-    const withPivot = (f: (p: PivotInfo) => DialogState) => async () => {
-      if (activePivot) setDialog(f(activePivot));
+    // The report as the engine has it now: what is on screen may be from before a change that
+    // is still being worked out (a field just ticked in the field list).
+    const pivotNow = async (s: SheetEditorState) =>
+      s.pivot === null
+        ? null
+        : ((await query<PivotInfo[]>({ cmd: 'pivots', sheet: s.sheet }))?.find(
+            (p) => p.index === s.pivot,
+          ) ?? null);
+    const withPivot = (f: (p: PivotInfo) => DialogState) => async (s: SheetEditorState) => {
+      const pivot = await pivotNow(s);
+      if (pivot) setDialog(f(pivot));
     };
     add(
       'pivot.options',
@@ -4785,15 +4810,22 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     );
     add(
       'pivot.fieldSettings',
-      withPivot((pivot) => {
+      async (s) => {
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
+        const { row, col } = s.selection.active;
+        const at = await query<PivotActiveField>({
+          cmd: 'pivotActiveField',
+          sheet: s.sheet,
+          row,
+          col,
+        });
         // The active field, else the first row / column field, else the first value field.
-        if (activeField?.value !== undefined)
-          return { kind: 'pivotValue', pivot, idx: activeField.value };
-        const field = activeField?.field ?? pivot.rows[0] ?? pivot.cols[0];
-        return field !== undefined
-          ? { kind: 'pivotField', pivot, field }
-          : { kind: 'pivotValue', pivot, idx: 0 };
-      }),
+        const field = at?.field ?? pivot.rows[0] ?? pivot.cols[0];
+        if (at?.value !== undefined) setDialog({ kind: 'pivotValue', pivot, idx: at.value });
+        else if (field !== undefined) setDialog({ kind: 'pivotField', pivot, field });
+        else if (pivot.values.length > 0) setDialog({ kind: 'pivotValue', pivot, idx: 0 });
+      },
       {
         isEnabled: (s) =>
           s.pivot !== null &&
@@ -4821,13 +4853,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       add(
         id,
         async (s) => {
-          if (s.pivot === null || !activePivot) return;
+          const pivot = await pivotNow(s);
+          if (!pivot) return;
           await exec({
             cmd: 'pivotUpdate',
             sheet: s.sheet,
-            index: s.pivot,
+            index: pivot.index,
             labels: pivotLabels,
-            ...areasOf(activePivot),
+            ...areasOf(pivot),
             layout,
           });
         },
@@ -4837,14 +4870,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add(
       'pivot.grandTotalsRows',
       async (s) => {
-        if (s.pivot === null || !activePivot) return;
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
         await exec({
           cmd: 'pivotUpdate',
           sheet: s.sheet,
-          index: s.pivot,
+          index: pivot.index,
           labels: pivotLabels,
-          ...areasOf(activePivot),
-          colGrandTotals: !activePivot.colGrandTotals,
+          ...areasOf(pivot),
+          colGrandTotals: !pivot.colGrandTotals,
         });
       },
       { ...inPivot, isChecked: () => !!activePivot?.colGrandTotals },
@@ -4852,28 +4886,30 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add(
       'pivot.grandTotalsColumns',
       async (s) => {
-        if (s.pivot === null || !activePivot) return;
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
         await exec({
           cmd: 'pivotUpdate',
           sheet: s.sheet,
-          index: s.pivot,
+          index: pivot.index,
           labels: pivotLabels,
-          ...areasOf(activePivot),
-          rowGrandTotals: !activePivot.rowGrandTotals,
+          ...areasOf(pivot),
+          rowGrandTotals: !pivot.rowGrandTotals,
         });
       },
       { ...inPivot, isChecked: () => !!activePivot?.rowGrandTotals },
     );
     // PivotTable Design: subtotals and blank rows of every group but the innermost, style.
     const setPivot = (patch: (p: PivotInfo) => PivotSettings) => async (s: SheetEditorState) => {
-      if (s.pivot === null || !activePivot) return;
+      const pivot = await pivotNow(s);
+      if (!pivot) return;
       await exec({
         cmd: 'pivotUpdate',
         sheet: s.sheet,
-        index: s.pivot,
+        index: pivot.index,
         labels: pivotLabels,
-        ...areasOf(activePivot),
-        ...patch(activePivot),
+        ...areasOf(pivot),
+        ...patch(pivot),
       });
     };
     const groups = (p: PivotInfo) =>
@@ -4917,14 +4953,15 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add(
       'pivot.valuesOnRows',
       async (s) => {
-        if (s.pivot === null || !activePivot) return;
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
         await exec({
           cmd: 'pivotUpdate',
           sheet: s.sheet,
-          index: s.pivot,
+          index: pivot.index,
           labels: pivotLabels,
-          ...areasOf(activePivot),
-          dataOnRows: !activePivot.dataOnRows,
+          ...areasOf(pivot),
+          dataOnRows: !pivot.dataOnRows,
         });
       },
       {
@@ -4960,7 +4997,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     );
     // Manual groups: the item labels in the selection.
     const groupSelection = (ungroup: boolean) => async (s: SheetEditorState) => {
-      if (s.pivot === null || !activePivot) return;
+      const pivot = await pivotNow(s);
+      if (!pivot) return;
       const r = rangeOf(s.selection);
       const texts: string[] = [];
       for (let row = r.r0; row <= Math.min(r.r1, r.r0 + 500); row++) {
@@ -4968,7 +5006,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           texts.push((await s.host.cell(s.sheet, row, col)).display);
         }
       }
-      const sel = pivotSelectionItems(activePivot, texts);
+      const sel = pivotSelectionItems(pivot, texts);
       if (!sel) {
         setStatus(t('sheetEditor.pivot.selectItems'));
         return;
@@ -4976,7 +5014,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       await exec({
         cmd: 'pivotGroupItems',
         sheet: s.sheet,
-        index: s.pivot,
+        index: pivot.index,
         field: sel.field,
         items: sel.items,
         ungroup,
@@ -5171,6 +5209,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('data.queries', async () => toggleQueries(), {
       isChecked: () => queriesOpen,
     });
+    add(
+      'data.properties',
+      async (s) => {
+        if (s.table?.query) await queryProperties(s.table.query);
+      },
+      { isEnabled: (s) => !!s.table?.query },
+    );
     add('data.refreshAll', () => queryRefresh(), { shortcut: 'Ctrl+Alt+F5' });
     add('data.editLinks', open({ kind: 'editLinks' }), { isEnabled: () => hasLinks });
     add('data.modelTables', () => openModel('tables'));
@@ -5529,7 +5574,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     shapePane,
     shapePictures,
     wordArtHub,
-    activeField,
     barShown,
     clearShape,
     selectShapes,
@@ -5622,6 +5666,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     recorder,
     queryFrom,
     queryRefresh,
+    queryProperties,
     queryTable,
     background,
     toggleShown,
@@ -5713,6 +5758,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             ranges: allRanges,
             sheetProtected: !!info?.sheets[sheet]?.protected,
             structureLocked: !!info?.structureLocked,
+            shared: !!info?.shared,
             sparkline: sparkGroup,
             table: activeTable,
             tableAuto,
@@ -5787,8 +5833,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const navKey: Record<string, Direction> = {
     ArrowUp: 'up',
     ArrowDown: 'down',
-    ArrowLeft: 'left',
-    ArrowRight: 'right',
+    ArrowLeft: arrowWay('left', rtl),
+    ArrowRight: arrowWay('right', rtl),
   };
 
   /** Whole columns / rows of the selection, as a click on their headers selects them. */
@@ -6587,8 +6633,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     // A narrow band: 3 px outside the border, 2 px inside it.
     const inside = x > l + 2 && x < l + w - 2 && y > t + 2 && y < t + h - 2;
     const outer = x >= l - 3 && x <= l + w + 3 && y >= t - 3 && y <= t + h + 3;
-    // Not on the fill handle (bottom-right corner).
-    const handle = Math.abs(x - (l + w)) <= 6 && Math.abs(y - (t + h)) <= 6;
+    // Not on the fill handle (the corner where the selection ends).
+    const handle = Math.abs(x - (rtl ? l : l + w)) <= 6 && Math.abs(y - (t + h)) <= 6;
     return outer && !inside && !handle;
   };
 
@@ -6812,7 +6858,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (d.kind === 'resize') {
       const at = point(e);
       if (at) setGuide(d.rows ? { y: at.y * scale } : { x: at.x * scale });
-      const delta = ((d.rows ? e.clientY : e.clientX) - d.start) / scale;
+      const delta =
+        (((d.rows ? e.clientY : e.clientX) - d.start) / scale) * (!d.rows && rtl ? -1 : 1);
       showSizeTip(e, d.rows, Math.max(0, d.size + delta));
       return;
     }
@@ -7040,7 +7087,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (d.kind === 'resize') {
       setGuide(null);
       setSizeTip(null);
-      const delta = ((d.rows ? e.clientY : e.clientX) - d.start) / scale;
+      const delta =
+        (((d.rows ? e.clientY : e.clientX) - d.start) / scale) * (!d.rows && rtl ? -1 : 1);
       const sizePt = Math.max(0, d.size + delta);
       const r = rangeOf(selection);
       const whole = d.rows ? r.c0 === 0 && r.c1 >= 25 : r.r0 === 0 && r.r1 >= 999;
@@ -7408,44 +7456,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
     const listed = (kind: string) =>
       (COMMAND_MENUS[kind] ?? []).map(([id, label]) => item(id, t(label), null, 'small'));
-    // Desktop: New … Print are on the File screen, Save / Undo / Redo in the title bar.
-    const desktop = platform.kind === 'desktop';
+    // New … Print are on the File screen, Save / Undo / Redo in the title bar, Dictate on Review.
     const tabs: RibbonTab[] = [
       {
         id: 'home',
         label: t('ribbon.tabs.home'),
         groups: [
-          ...(desktop
-            ? []
-            : [
-                {
-                  id: 'file',
-                  label: t('sheetEditor.groupFile'),
-                  items: [
-                    item('file.new', t('sheetEditor.newWorkbook'), <FilePlus size={18} />),
-                    item('file.open', t('sheetEditor.open'), <FolderOpen size={18} />),
-                    item('file.save', t('sheetEditor.save'), <Save size={18} />),
-                    item('file.saveAs', t('commands.file.saveAs'), <Save size={s} />, 'small'),
-                    item(
-                      'file.exportPdf',
-                      t('sheetEditor.exportPdf'),
-                      <FileDown size={s} />,
-                      'small',
-                    ),
-                    item('file.print', t('sheetEditor.print'), <Printer size={s} />, 'small'),
-                  ],
-                },
-                {
-                  id: 'history',
-                  label: t('ribbon.groups.history'),
-                  items: [
-                    // Grey with nothing to undo; the shortcuts always ask the engine, which
-                    // may know of an edit this window has not heard of yet.
-                    b.mini('edit.undo', { enabled: !!info && info.canUndo !== false }),
-                    b.mini('edit.redo', { enabled: !!info && info.canRedo !== false }),
-                  ],
-                },
-              ]),
           {
             id: 'clipboard',
             label: t('ribbon.groups.clipboard'),
@@ -7630,14 +7646,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           {
             id: 'styles',
             label: t('sheetEditor.groupStyles'),
-            smallColumns: true,
+            // Three large buttons; in a narrower window a column of small ones with their names.
+            compactFirst: true,
+            compactNamed: true,
             items: [
               b.drop(
-                b.named('format.conditionalMenu'),
+                b.big('format.conditionalMenu'),
                 b.menu('format.conditional', 'format.conditionalManage', 'format.clearConditional'),
               ),
               {
-                ...b.named('format.asTable', { iconName: 'sheet.formatTable' }),
+                ...b.big('format.asTable', { iconName: 'sheet.formatTable' }),
                 enabled: !!state?.hasWorkbook,
                 menuOnly: true,
                 menuContent: (close) => (
@@ -7653,13 +7671,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   />
                 ),
               },
-              b.named('format.cellStyles', { opensPanel: true }),
+              b.big('format.cellStyles', { opensPanel: true }),
             ],
           },
           {
             id: 'cells',
             label: t('sheetEditor.groupCells'),
             smallColumns: true,
+            compactNamed: true,
             items: [
               b.named('cells.insert', { menu: listed('insert') }),
               b.named('cells.delete', { menu: listed('delete') }),
@@ -7671,7 +7690,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             label: t('sheetEditor.groupEditing'),
             smallColumns: true,
             compactColumns: true,
-            compactFirst: true,
+            // The names of the small buttons come last, in a window with room for them.
+            grow: { step: SMALL_NAMES_WIDTH, max: 1 },
+            namesGrow: true,
             items: [
               b.named('formula.autoSum', { menu: b.autoSumMenu() }),
               b.drop(
@@ -7691,11 +7712,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               ),
               b.drop(b.big('edit.findMenu'), b.menu('edit.find', 'edit.replace', 'edit.goto')),
             ],
-          },
-          {
-            id: 'voice',
-            label: t('ribbon.groups.speech'),
-            items: [b.big('edit.dictate')],
           },
         ],
       },
@@ -7909,7 +7925,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     spellShow,
     smartApi,
     askTable,
-    info,
   ]);
 
   // Context menus (CORE-UI-003): cell, row / column header, sheet tab, chart, picture.
@@ -8533,8 +8548,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     const arrows: Record<string, Direction> = {
                       ArrowUp: 'up',
                       ArrowDown: 'down',
-                      ArrowLeft: 'left',
-                      ArrowRight: 'right',
+                      ArrowLeft: arrowWay('left', rtl),
+                      ArrowRight: arrowWay('right', rtl),
                     };
                     const dir = arrows[e.key];
                     if (dir) {
@@ -8595,23 +8610,28 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         <div
           className={styles.splitWrap}
           data-split={split?.orientation}
+          data-rtl={rtl || undefined}
           hidden={viewMode === 'pageLayout'}
           style={
             outlineSize.left + outlineSize.top > 0
-              ? { marginLeft: outlineSize.left, marginTop: outlineSize.top }
+              ? {
+                  [rtl ? 'marginRight' : 'marginLeft']: outlineSize.left,
+                  marginTop: outlineSize.top,
+                }
               : undefined
           }
         >
           <div
             className={styles.scroller}
+            data-rtl={rtl || undefined}
             ref={scrollerRef}
             style={split ? { flex: `${split.ratio} 1 0` } : undefined}
             onScroll={(e) => {
               const el = e.currentTarget;
-              setScroll({ x: el.scrollLeft / scale, y: el.scrollTop / scale });
+              setScroll({ x: scrolledX(el) / scale, y: el.scrollTop / scale });
             }}
           >
-            <div className={styles.sticky}>
+            <div className={styles.sticky} style={rtl ? { width: size.w } : undefined}>
               <canvas
                 ref={canvasRef}
                 aria-hidden="true"
@@ -8729,9 +8749,22 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     className={styles.headerMarkCols}
                     data-testid="header-mark-cols"
                     style={{
-                      left: Math.max(headers.w, selRect.x),
+                      ...(rtl
+                        ? {
+                            left: selRect.x,
+                            width: Math.max(
+                              0,
+                              Math.min(size.w - headers.w, selRect.x + selRect.w) - selRect.x,
+                            ),
+                          }
+                        : {
+                            left: Math.max(headers.w, selRect.x),
+                            width: Math.max(
+                              0,
+                              selRect.x + selRect.w - Math.max(headers.w, selRect.x),
+                            ),
+                          }),
                       top: 0,
-                      width: Math.max(0, selRect.x + selRect.w - Math.max(headers.w, selRect.x)),
                       height: headers.h,
                     }}
                   />
@@ -8739,7 +8772,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     className={styles.headerMarkRows}
                     data-testid="header-mark-rows"
                     style={{
-                      left: 0,
+                      left: rtl ? size.w - headers.w : 0,
                       top: Math.max(headers.h, selRect.y),
                       width: headers.w,
                       height: Math.max(0, selRect.y + selRect.h - Math.max(headers.h, selRect.y)),
@@ -9001,7 +9034,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   data-testid="dv-button"
                   aria-label={t('sheetEditor.dv.choose')}
                   style={{
-                    left: activeRect.x + activeRect.w + 1,
+                    ...(rtl
+                      ? { right: size.w - activeRect.x + 1 }
+                      : { left: activeRect.x + activeRect.w + 1 }),
                     top: activeRect.y,
                     height: activeRect.h,
                   }}
@@ -9222,6 +9257,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               images={cellImages}
               sheet={sheet}
               split={split}
+              rtl={rtl}
               content={content}
               revision={revision}
               selection={{ range: toRange(r), active: selection.active }}
@@ -9583,7 +9619,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           focusApp={focusInput}
         />
       </div>
-      <div className={`${styles.tabs} ${windowHidden ? styles.windowHidden : ''}`}>
+      <div
+        className={`${styles.tabs} ${windowHidden ? styles.windowHidden : ''}`}
+        data-rtl={rtl || undefined}
+      >
         {/* Only tabs inside the tab list (WAI-ARIA tabs pattern); "add sheet" sits beside it. */}
         <div className={styles.tabList} role="tablist" aria-label={t('sheetEditor.tabs')}>
           {info?.sheets.map((s, i) =>
@@ -9843,6 +9882,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             )
           }
           onClose={() => setSecurity(null)}
+        />
+      )}
+      {security?.kind === 'unshare' && (
+        <UnshareDialog
+          onClose={() => setSecurity(null)}
+          onUnshare={() => void exec({ cmd: 'unshareWorkbook' })}
         />
       )}
       {security?.kind === 'editRanges' && (
@@ -10811,9 +10856,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             setZoom(v.zoom);
             setSelection(single(v.active));
             const px = PX_PER_PT * v.zoom;
-            requestAnimationFrame(() =>
-              scrollerRef.current?.scrollTo(v.scroll.x * px, v.scroll.y * px),
-            );
+            requestAnimationFrame(() => {
+              const el = scrollerRef.current;
+              if (!el) return;
+              scrollAlong(el, v.scroll.x * px, info?.sheets[v.sheet]?.rtl);
+              el.scrollTop = v.scroll.y * px;
+            });
           }}
           onDelete={tempViews.remove}
           onClose={() => setDialog(null)}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { clickOpen } from './sheetFile';
 
 async function goTo(page: Page, ref: string) {
   const box = page.getByLabel('Hộp tên');
@@ -99,7 +100,7 @@ test('BlueSheet: group a pivot date field by month, outline layout, % of total, 
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await page.getByRole('tab', { name: 'Sheet2' }).click();
   await expect(await valueOf(page, 'A4')).toHaveValue('Thg 1');

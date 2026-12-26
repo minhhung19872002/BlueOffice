@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen } from './sheetFile';
 
 const file = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -19,7 +20,7 @@ test('BlueSheet: a timeline filters its pivot table by period', async ({ page })
   await expect(root).toHaveAttribute('aria-busy', 'false');
   const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(file);
   await expect
     .poll(async () => Number(await root.getAttribute('data-load-seq')))

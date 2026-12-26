@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen } from './sheetFile';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -34,7 +35,7 @@ async function saveAndReopen(page: Page) {
   await expect(root).toHaveAttribute('aria-busy', 'false');
   const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await expect
     .poll(async () => Number(await root.getAttribute('data-load-seq')))
@@ -104,9 +105,16 @@ test('BlueSheet: typed dates, manual groups, calculated item, date filter and su
   // Dates on rows with a date filter (January 2024): 10 + 30.
   await goTo(page, 'A3');
   await page.getByTestId('pivot-field-1').uncheck();
-  await page.getByTestId('pivot-field-0').check();
-  await pivotCommand(page, 'pivot.fieldSettings');
+  // The settings asked for in the same moment as the tick are those of the field just ticked,
+  // not of what the report had before.
+  await page.getByRole('tab', { name: 'Phân tích bảng tổng hợp', exact: true }).click();
+  await expect(page.locator('[data-command="pivot.fieldSettings"]')).toBeEnabled();
+  await page.evaluate(() => {
+    document.querySelector<HTMLElement>('[data-testid="pivot-field-0"]')?.click();
+    document.querySelector<HTMLElement>('[data-command="pivot.fieldSettings"]')?.click();
+  });
   await expect(page.getByTestId('pivot-field-dialog')).toBeVisible();
+  await expect(page.getByTestId('pivot-field-dialog')).toContainText('Ngày');
   await page.getByTestId('pivot-filter-mode').selectOption('date');
   await page.getByTestId('pivot-date-filter').selectOption('dateBetween');
   await page.getByTestId('pivot-date-value1').fill('2024-01-01');
@@ -136,7 +144,7 @@ test('BlueSheet: a chart in an absolute anchor is resized and keeps its size aft
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(join(here, '..', '..', 'corpus', 'sheet', 'chart-anchors-2.xlsx'));
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   const canvas = (await page.getByTestId('sheet-canvas').boundingBox())!;

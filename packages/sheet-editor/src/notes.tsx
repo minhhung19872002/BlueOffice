@@ -8,6 +8,7 @@ import type { SheetCommand, SheetHost, SheetNote, SheetView } from '@blueoffice/
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import css from './notes.module.css';
+import { along } from './rtl';
 
 interface Box {
   x: number;
@@ -47,7 +48,9 @@ export function besideCell(
   size: { w: number; h: number },
   scale: number,
   width: number,
+  rtl?: boolean,
 ): Box {
+  if (rtl) return along(besideCell(along(at, width, rtl), row, size, scale, width), width, rtl);
   const x = at.x + at.w + 9 * scale;
   const y = at.y + (row ? -6.75 : 0.75) * scale;
   return {
@@ -227,7 +230,7 @@ export function NotesLayer({
       const at = toScreen(await host.rangeRect(view, cell.row, cell.col, cell.row, cell.col));
       if (!at) return;
       const box = { w: NEW_BOX.w * scale, h: NEW_BOX.h * scale };
-      setDraft(besideCell(at, cell.row, box, scale, view.width * scale));
+      setDraft(besideCell(at, cell.row, box, scale, view.width * scale, view.rtl));
       setEdit({ sheet, cell, text: author ? `${author}:\n` : '' });
     },
     [author, host, scale, sheet, toScreen, view],
@@ -290,6 +293,7 @@ export function NotesLayer({
               { w: n.box.w, h: n.box.h },
               scale,
               view.width * scale,
+              view.rtl,
             ),
           },
     );
@@ -310,7 +314,9 @@ export function NotesLayer({
       style={{
         width: view.width * scale,
         height: view.height * scale,
-        clipPath: `inset(${headers?.h ?? 0}px 0 0 ${headers?.w ?? 0}px)`,
+        clipPath: view.rtl
+          ? `inset(${headers?.h ?? 0}px ${headers?.w ?? 0}px 0 0)`
+          : `inset(${headers?.h ?? 0}px 0 0 ${headers?.w ?? 0}px)`,
       }}
     >
       {list.map((n) => (
@@ -319,7 +325,11 @@ export function NotesLayer({
           className={css.mark}
           data-testid="note-mark"
           data-cell={n.cell}
-          style={{ left: n.cellBox.x + n.cellBox.w - 7, top: n.cellBox.y + 1 }}
+          data-rtl={view.rtl}
+          style={{
+            left: view.rtl ? n.cellBox.x + 1 : n.cellBox.x + n.cellBox.w - 7,
+            top: n.cellBox.y + 1,
+          }}
         />
       ))}
       {marks.map(({ cell, box }) => (
@@ -327,12 +337,13 @@ export function NotesLayer({
           key={`${cell.row}:${cell.col}`}
           className={css.threadMark}
           data-testid="thread-mark"
-          style={{ left: box.x + box.w - 9, top: box.y + 1 }}
+          data-rtl={view.rtl}
+          style={{ left: view.rtl ? box.x + 1 : box.x + box.w - 9, top: box.y + 1 }}
         />
       ))}
       <svg className={css.lines} aria-hidden="true">
         {[...shown.map((n) => ({ key: n.cell, at: n.cellBox, box: n.box }))].map((l) => {
-          const [x, y] = [l.at.x + l.at.w, l.at.y];
+          const [x, y] = [view.rtl ? l.at.x : l.at.x + l.at.w, l.at.y];
           const left = Math.abs(l.box.x - x) <= Math.abs(l.box.x + l.box.w - x);
           const to = [left ? l.box.x : l.box.x + l.box.w, l.box.y] as const;
           const turn = (Math.atan2(to[1] - y, to[0] - x) * 180) / Math.PI;

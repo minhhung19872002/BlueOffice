@@ -2204,6 +2204,9 @@
     },
     "tabColorNone": "No color",
     "protection": {
+      "unshareTitle": "Unshare Workbook",
+      "unshareText": "The workbook will no longer be shared. The history of changes kept with it is removed, and people who have it open cannot save their changes to it any more.",
+      "unshareOk": "Unshare",
       "group": "Protect",
       "protectSheet": "Protect sheet",
       "unprotectSheet": "Unprotect sheet",
@@ -9631,6 +9634,16 @@
       "refresh": "Refresh",
       "edit": "Edit",
       "delete": "Delete"
+    },
+    "properties": {
+      "title": "Query Properties",
+      "name": "Name",
+      "description": "Description",
+      "taken": "Another query has this name.",
+      "source": "Source",
+      "every": "Refresh every",
+      "minutes": "minutes",
+      "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
     },
     "kinds": {
       "csv": "CSV/Text",
@@ -19269,6 +19282,7 @@
         "sortFilterMenu": "Sort & Filter",
         "fromTable": "From Table/Range",
         "recentSources": "Recent Sources",
+        "properties": "Properties",
         "connections": "Existing Connections",
         "reapply": "Reapply",
         "forecastSheet": "Forecast Sheet"
@@ -19287,6 +19301,7 @@
         "protectSheet": "Protect Sheet",
         "protectWorkbook": "Protect Workbook",
         "allowEditRanges": "Allow Edit Ranges",
+        "unshareWorkbook": "Unshare Workbook",
         "savePassword": "Save with Password",
         "readAloud": "Read Aloud",
         "newComment": "New Comment",

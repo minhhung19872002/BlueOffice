@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPresentation } from './slideRibbon';
+import { clickOpen } from './sheetFile';
 
 // CORE-SMART-003 / 004: the feature's own name in the interface ("Sơ đồ thông minh"), layout
 // thumbnails in the dialog, a picture on a node (kept after save and reopen), editing a node's
@@ -202,7 +203,7 @@ test('BlueSheet: a diagram is converted to a group of shapes, kept in the file',
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').click();
+  await clickOpen(page);
   await (await chooser).setFiles(saved);
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   // Where the diagram was there are shapes now: a click there selects no diagram.

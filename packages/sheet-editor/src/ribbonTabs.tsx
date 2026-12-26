@@ -555,6 +555,7 @@ function dataTab(c: TabContext): RibbonTab {
       b.group('queries', [
         b.big('data.refreshAll', { menu: b.menu('data.refreshAll', 'pivot.refreshAll') }),
         b.named('data.queries'),
+        b.named('data.properties'),
         b.named('data.editLinks'),
       ]),
       b.group('sortFilter', [
@@ -655,16 +656,11 @@ function reviewTab(c: TabContext): RibbonTab {
         b.big('review.newNote', {
           ...note,
           menu: b
-            .menu(
-              'review.newNote',
-              'review.deleteNote',
-              'review.prevNote',
-              'review.nextNote',
-              'review.showNote',
-              'review.showAllNotes',
-            )
+            .menu('review.newNote', 'review.deleteNote', 'review.prevNote', 'review.nextNote')
             .map((i) => (i.id === 'review.newNote' ? { ...i, ...note } : i)),
         }),
+        b.named('review.showNote'),
+        b.named('review.showAllNotes'),
       ]),
       b.group('protect', [
         b.big(
@@ -676,8 +672,9 @@ function reviewTab(c: TabContext): RibbonTab {
           c.structureLocked ? { label: t('sheetRibbon.unprotectWorkbook') } : undefined,
         ),
         b.big('review.allowEditRanges'),
+        b.big('review.unshareWorkbook'),
       ]),
-      b.group('speech', [b.big('review.readAloud')]),
+      b.group('speech', [b.big('review.readAloud'), b.big('edit.dictate')]),
       b.group('ai', [b.big('ai.pane')]),
     ],
   };

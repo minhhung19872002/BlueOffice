@@ -319,6 +319,34 @@
   background: #fff;
 }
 
+/* A sheet that runs from the right: its start, the row headers, at the right edge. */
+.scroller[data-rtl] {
+  direction: rtl;
+}
+
+.scroller[data-rtl] > * {
+  direction: ltr;
+}
+
+.scroller[data-rtl] > .sticky {
+  right: 0;
+  left: auto;
+}
+
+.scroller[data-rtl] :is(.fillHandle, .chartHandle, .frameHandle) {
+  right: auto;
+  left: -6px;
+}
+
+.scroller[data-rtl] :is(.chartHandle, .frameHandle) {
+  cursor: nesw-resize;
+}
+
+.splitWrap[data-rtl],
+.tabs[data-rtl] {
+  direction: rtl;
+}
+
 /* The canvas stays put while the spacer after it gives the scrollbars their range. */
 .sticky {
   position: sticky;

@@ -56,6 +56,8 @@ export interface BreakPreview {
 
 /** One printed page of `pageLayout` (points). */
 export interface PageLayoutPage {
+  /** The columns run right to left: `cells.x` is the right edge of the first one. */
+  rtl?: boolean;
   width: number;
   height: number;
   /** Left, right, top, bottom, header, footer margins. */

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen } from './sheetFile';
 
 // Pivot table family (SHEET-PIVOT-001/002, SHEET-SLICER-001, SHEET-TIMELINE-001): drill-down,
 // pivot table slicers (insert, filter, options, move, save, delete), timelines (level, range,
@@ -31,7 +32,7 @@ async function openFile(page: Page, path: string) {
   await expect(root).toHaveAttribute('aria-busy', 'false');
   const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await expect
     .poll(async () => Number(await root.getAttribute('data-load-seq')))

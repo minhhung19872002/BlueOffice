@@ -1139,6 +1139,34 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       {padlock}
     </>,
   ),
+  'sheet.review.unshareWorkbook': icon(
+    'ColorUnshareWorkbook',
+    <>
+      <path d="M6.5 2.5h14v11h-14z" fill={PAGE} />
+      <path d="M2.5 6.5h14v10h-14z" fill={PAGE} />
+      <path d="M2.5 6.5h14v3h-14z" fill={GREEN} stroke={GREEN} />
+      <path
+        d="M12.5 19.5h-6M8.5 17l-2.5 2.5 2.5 2.5M15.5 19.5h6M19.5 17l2.5 2.5-2.5 2.5"
+        stroke={BLUE}
+        strokeWidth={1.8}
+      />
+    </>,
+  ),
+  'sheet.review.showNote': icon(
+    'ColorShowNote',
+    <>
+      <path d="M3.5 4h17v12L16 20.5H3.5z" fill="#ffe9a3" stroke={ORANGE} strokeDasharray="3 2" />
+      <path d="M6.5 8.5h11M6.5 12h7" strokeWidth={1.8} />
+    </>,
+  ),
+  'sheet.review.showAllNotes': icon(
+    'ColorShowAllNotes',
+    <>
+      <path d="M8 3h13v11h-4V7H8z" fill="#ffe9a3" stroke={ORANGE} />
+      <path d="M3 7h14v10l-4 4H3z" fill="#ffe9a3" stroke={ORANGE} />
+      <path d="M6 11h8M6 14.5h5" strokeWidth={1.8} />
+    </>,
+  ),
   'sheet.review.allowEditRanges': icon(
     'ColorEditRanges',
     <>
@@ -1561,6 +1589,14 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <path d="M3 10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3" />
       <ellipse cx="9" cy="5" rx="6" ry="2.3" fill={ORANGE} stroke={ORANGE} />
       <path d="M12 19h4.5v-3M16.5 19v2.5M14 13.5h5v2.7h-5z" stroke={BLUE} strokeWidth={1.7} />
+    </>,
+  ),
+  'data.properties': icon(
+    'ColorDataProperties',
+    <>
+      <rect x="3" y="3.5" width="18" height="17" rx="1" fill={PAGE} />
+      <path d="M6.5 8h3M6.5 12h3M6.5 16h3" stroke={BLUE} strokeWidth={1.8} />
+      <path d="M12 8h6M12 12h6M12 16h6" stroke={SOFT} strokeWidth={1.8} />
     </>,
   ),
   'data.reapply': icon(

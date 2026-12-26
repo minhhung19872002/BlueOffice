@@ -338,7 +338,6 @@ export function DialogButtons({
   ok,
   okDisabled,
   cancel,
-  okDisabled,
   children,
 }: {
   onOk: () => void;
@@ -348,7 +347,6 @@ export function DialogButtons({
   ok?: string;
   okDisabled?: boolean;
   cancel?: string;
-  okDisabled?: boolean;
   children?: ReactNode;
 }) {
   const labels = useDialogLabels();

@@ -797,6 +797,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `view.normal` | Lucide (ISC) `Rows3` |
 | `view.notesMaster` | Bluestar — tự vẽ (`custom.tsx` ColorSlideNotesMaster) |
 | `view.outlineSymbols` | Bluestar — tự vẽ (`custom.tsx` ColorOutlineSymbols) |
+| `view.ownView` | Bluestar — tự vẽ (`custom.tsx` ColorOwnView) |
 | `view.pageBreakPreview` | Bluestar — tự vẽ (`custom.tsx` ColorPageBreakPreview) |
 | `view.pageLayout` | Bluestar — tự vẽ (`custom.tsx` ColorPageLayoutView) |
 | `view.reading` | Lucide (ISC) `BookOpen` |

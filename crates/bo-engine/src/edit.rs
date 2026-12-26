@@ -3480,7 +3480,8 @@ impl crate::Engine {
 
 impl crate::Engine {
     /// Laid-out height in twips of the row holding the caret (§17.4.81: an automatic row
-    /// is as tall as its content), for the Cell Size box; `None` outside a table.
+    /// is as tall as its content) without its borders, for the Cell Size box (measured on the
+    /// reference); `None` outside a table.
     pub fn caret_row_height(&mut self) -> Option<i32> {
         let s = self.session.as_ref()?;
         let row = s.format_state().table?.row;
@@ -3488,7 +3489,8 @@ impl crate::Engine {
         let m =
             bo_layout::measure_table(s.doc(), &mut self.fonts, &mut self.cache, t, avail.to_pt())
                 .ok()?;
-        m.row_heights.get(row).map(|h| (h * 20.0).round() as i32)
+        let h = m.row_heights.get(row)? - m.row_borders.get(row)?;
+        Some((h * 20.0).round() as i32)
     }
 }
 
@@ -3523,6 +3525,7 @@ fn measure_for_table_tool(
             mode: bo_edit::table_tools::AutoFit::Contents,
             widths,
         } => widths.is_empty(),
+        TableEdit::RowLine { .. } => true,
         _ => false,
     };
     if !wants {
@@ -3535,18 +3538,32 @@ fn measure_for_table_tool(
         return;
     };
     let twips = |pt: f32| (pt * 20.0).round() as i32;
+    // A set height leaves the row's borders out (§17.4.81 trHeight).
+    let inner = || {
+        let rows = m.row_heights.iter().zip(&m.row_borders);
+        rows.map(|(h, b)| twips(h - b)).collect::<Vec<i32>>()
+    };
     match edit {
+        TableEdit::RowLine { row, height } => {
+            *height -= m.row_borders.get(*row).map_or(0, |b| twips(*b));
+        }
         TableEdit::DistributeRows { heights } => {
-            *heights = m.row_heights.iter().map(|h| twips(*h)).collect();
+            *heights = inner();
         }
         TableEdit::ColumnLine { widths, .. } => {
             *widths = m.grid.iter().map(|w| twips(*w)).collect();
         }
         TableEdit::Resize {
-            widths, heights, ..
+            height,
+            widths,
+            heights,
+            ..
         } => {
             *widths = m.grid.iter().map(|w| twips(*w)).collect();
-            *heights = m.row_heights.iter().map(|h| twips(*h)).collect();
+            *heights = inner();
+            if let Some(h) = height {
+                *h = (*h - twips(m.row_borders.iter().sum())).max(1);
+            }
         }
         TableEdit::AutoFit { widths, .. } => {
             // Columns as wide as their widest line; when the table would not fit,

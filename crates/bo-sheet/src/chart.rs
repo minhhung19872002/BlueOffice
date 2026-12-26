@@ -5185,16 +5185,18 @@ fn sphere((x, y): (f64, f64), r: f64, c: Rgba) -> Paint {
         }
     };
     Paint::Radial {
-        cx: (x - 0.28 * r) as f32,
-        cy: (y - 0.28 * r) as f32,
-        r: (1.28 * r) as f32,
+        cx: (x - 0.13 * r) as f32,
+        cy: (y - 0.33 * r) as f32,
+        r: (1.355 * r) as f32,
         stops: vec![
-            stop(0.0, 1.55),
-            stop(0.31, 1.0),
-            stop(0.53, 0.95),
-            stop(0.69, 0.85),
-            stop(0.85, 0.68),
-            stop(1.0, 0.64),
+            stop(0.0, 1.9),
+            stop(0.1, 1.85),
+            stop(0.26, 1.3),
+            stop(0.4, 0.94),
+            stop(0.6, 0.81),
+            stop(0.72, 0.7),
+            stop(0.84, 0.52),
+            stop(1.0, 0.6),
         ],
     }
 }

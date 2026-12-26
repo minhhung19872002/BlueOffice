@@ -366,6 +366,10 @@ impl ReaderWindow {
             }
             return Some(true);
         }
+        // An open menu or dialog lies over the page: its presses are its own.
+        if self.modal_open() {
+            return None;
+        }
         let d = self.doc_rect;
         if let Some(tool) = self.tabs4.tool.clone() {
             match input {

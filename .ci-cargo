@@ -1,0 +1,1 @@
+linux: clippy -p bo-pptx -p bo-drawingml -p bo-engine -p bo-ui --all-targets --keep-going -- -D warnings

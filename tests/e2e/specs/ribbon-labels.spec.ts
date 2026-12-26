@@ -1758,6 +1758,8 @@ test('Font set as default changes the document default size', async ({ page }) =
   await page.keyboard.insertText('Body text');
   await page.keyboard.press('Control+a');
   const size = page.getByTestId('font-size');
+  // The ribbon follows the document a little later: the box is empty until then.
+  await expect(size).not.toHaveValue('');
   const before = await size.inputValue();
   await size.fill('20');
   await size.press('Enter');

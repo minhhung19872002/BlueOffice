@@ -143,7 +143,8 @@ export function FontSizeBox({
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            apply(text);
+            // From the box itself: the state may be one drawing behind the keys.
+            apply(e.currentTarget.value);
           }
           if (e.key === 'Escape') {
             setEdit(null);

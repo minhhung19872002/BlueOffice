@@ -204,7 +204,7 @@ test('BlueSheet: a filter in the own view goes away with it', async ({ page }) =
   // Sorting would move the cells of everybody.
   await goTo(page, 'A1');
   await page.keyboard.press('Alt+ArrowDown');
-  await menu.getByRole('button', { name: 'Sắp xếp Z → A' }).click();
+  await menu.getByTestId('fly-filter-desc').click();
   await expect(page.getByRole('dialog')).toContainText('Hãy rời dạng xem riêng trước');
   await page.keyboard.press('Escape');
 

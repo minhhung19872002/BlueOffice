@@ -1786,6 +1786,8 @@ test('Block selection from the keyboard and with Alt+drag', async ({ page }) => 
   await page.getByTestId('new-document').click();
   const caret = page.getByTestId('caret');
   await expect(caret).toBeVisible();
+  // The start of the text.
+  const home = (await caret.boundingBox())!;
   const lines = async () => {
     await page.getByRole('tab', { name: 'View', exact: true }).click();
     await page.locator('[data-command="view.focusedReader"]').first().click();
@@ -1814,12 +1816,27 @@ test('Block selection from the keyboard and with Alt+drag', async ({ page }) => 
   expect(await lines()).toEqual(['1456', '2567', '3678']);
   // Mouse: Alt+drag over the same rectangle.
   await type();
-  const from = (await caret.boundingBox())!;
+  // Keys are applied one after the other, after `press` returns: with all the text there, the
+  // caret is one digit into the first line; later two lines down and two digits further.
+  const box = async () => (await caret.boundingBox())!;
+  await expect
+    .poll(() => page.getByTestId('doc-a11y-mirror').locator('[data-p]').allTextContents())
+    .toEqual(['123456', '234567', '345678']);
+  await expect
+    .poll(async () => {
+      const b = await box();
+      return Math.abs(b.y - home.y) < 1 && b.x > home.x + 2;
+    })
+    .toBe(true);
+  const from = await box();
+  const digit = from.x - home.x;
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  const to = (await caret.boundingBox())!;
+  await expect.poll(async () => (await box()).x).toBeGreaterThan(from.x + 1.5 * digit);
+  const to = await box();
+  expect(to.y).toBeGreaterThan(from.y + from.height);
   await page.keyboard.down('Alt');
   await page.mouse.move(from.x + 1, from.y + from.height / 2);
   await page.mouse.down();

@@ -217,6 +217,16 @@ pub fn mail_html(doc: &Document) -> String {
     bo_edit::html::to_html(doc, &blocks)
 }
 
+/// A merged document as the file `name` (`.docx`): a main document that is a template or holds
+/// macros gives plain documents.
+fn plain_docx(doc: &bo_model::Document, name: &str) -> crate::Result<Vec<u8>> {
+    let bytes = bo_docx::write_docx(doc)?;
+    Ok(match crate::variant::fit_to_name(&bytes, name)? {
+        Some(c) => c.bytes,
+        None => bytes,
+    })
+}
+
 impl Engine {
     /// Set the mail-merge data source; the recipient list starts unfiltered.
     pub(crate) fn set_merge_source(&mut self, d: MergeData) {
@@ -337,7 +347,8 @@ impl Engine {
                 .map(|r| safe_file_name(&fill_pattern(pattern, m, r)))
                 .unwrap_or_default();
             let name = unique_name(&stem, "docx", n + 1, &mut used);
-            out.push((name, bo_docx::write_docx(&d.doc)?));
+            let bytes = plain_docx(&d.doc, &name)?;
+            out.push((name, bytes));
         }
         Ok(out)
     }
@@ -416,7 +427,7 @@ impl Engine {
                 }
                 "docx" => {
                     let name = unique_name(&stem, "docx", n, &mut used);
-                    let bytes = bo_docx::write_docx(&doc)?;
+                    let bytes = plain_docx(&doc, &name)?;
                     Some(MailAttachment {
                         name,
                         content_type:

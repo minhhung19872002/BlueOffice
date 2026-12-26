@@ -2198,6 +2198,7 @@
       },
       "labels": {
         "grandTotal": "Tổng cộng",
+        "total": "Tổng",
         "values": "Giá trị",
         "all": "(Tất cả)",
         "multiple": "(Nhiều mục)",

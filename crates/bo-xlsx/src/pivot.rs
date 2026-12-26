@@ -467,6 +467,17 @@ pub(crate) fn read_pivot_table(
     };
     pt.rows = axis("rowFields");
     pt.cols = axis("colFields");
+    // Files written before 2026-12-27 have firstHeaderRow="0" for every report without column
+    // fields, and gridDropZones for every tabular one. The reference never writes 0 for its
+    // classic layout, so the two together are ours; a report with column fields has the same
+    // size either way and keeps the option.
+    if pt.cols.is_empty() && pt.first_header_row == 0 && pt.first_data_row == 1 {
+        pt.options.grid_drop_zones = false;
+        let values = dom.child("dataFields").map_or(0, |d| {
+            d.children.iter().filter(|c| c.name == "dataField").count()
+        });
+        pt.first_header_row = u32::from(values < 2 || pt.data_on_rows);
+    }
     if let Some(df) = dom.child("dataFields") {
         for d in df.children.iter().filter(|c| c.name == "dataField") {
             // x14:dataField/@pivotShowAs overrides showDataAs ([MS-XLSX] `x14:dataField`).

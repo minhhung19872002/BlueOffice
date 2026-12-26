@@ -3154,6 +3154,12 @@ export interface SlideMediaInfo {
 }
 
 /** What the slide show needs to play one slide. */
+/** Recorded strokes of a show layer; `times`: ms from the start of the layer's effect. */
+export interface SlideLayerInk {
+  durationMs: number;
+  strokes: import('./slideInk').SlideInkStrokeOut[];
+}
+
 export interface SlideShowInfo {
   slide: number;
   width: number;
@@ -3167,6 +3173,8 @@ export interface SlideShowInfo {
     text?: SlideTextSplit;
     /** Cut into pieces for effects on parts of its shape. */
     parts?: SlideLayerParts;
+    /** Recorded ink, drawn again point by point when its effect plays (SLIDE-REC-001). */
+    ink?: SlideLayerInk;
   }[];
   animations: SlideAnimInfo[];
   clicks: number;
@@ -3747,7 +3755,16 @@ export interface VideoEncoding {
     source: AudioSource,
     signal?: AbortSignal,
   ): Promise<EncodedAudioTrack | null>;
-  probe(width: number, height: number, fps: number): Promise<VideoCodecChoice | null>;
+  /**
+   * The first usable codec; with `sound`, one whose container can carry it encoded, if there is
+   * any.
+   */
+  probe(
+    width: number,
+    height: number,
+    fps: number,
+    sound?: { sampleRate: number; channels: number },
+  ): Promise<VideoCodecChoice | null>;
   open(
     choice: VideoCodecChoice,
     width: number,

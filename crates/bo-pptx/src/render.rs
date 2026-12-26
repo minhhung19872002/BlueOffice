@@ -2045,7 +2045,8 @@ fn table_text_stack(pres: &Presentation, level: Level) -> TextStyleStack {
     TextStyleStack {
         layers: pres
             .default_text_style
-            .iter()
+            .as_deref()
+            .into_iter()
             .cloned()
             .chain(
                 crate::inherit::master_of(pres, level)
@@ -2529,7 +2530,8 @@ fn draw_table(cx: &Ctx<'_>, t: &Table, fonts: &mut FontManager, out: &mut Vec<Co
         layers: cx
             .pres
             .default_text_style
-            .iter()
+            .as_deref()
+            .into_iter()
             .cloned()
             .chain(
                 crate::inherit::master_of(cx.pres, cx.level)

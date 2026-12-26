@@ -101,3 +101,46 @@ fn only_the_first_paragraph_of_an_item_has_its_mark() {
         ]
     );
 }
+
+/// §6.1.7, §6.1.8: Impress drops the text of a `text:span` inside a `text:a`, so the link is
+/// inside the span.
+#[test]
+fn a_formatted_link_is_inside_its_span() {
+    let run = |text: &str, bold: bool, link: Option<&str>| OdpRun {
+        text: text.into(),
+        bold,
+        link: link.map(str::to_owned),
+        ..OdpRun::default()
+    };
+    let link = Some("https://example.vn/");
+    let d = deck(vec![OdpParagraph {
+        runs: vec![
+            run("Xem ", false, None),
+            run("trang", true, link),
+            run(" này", false, link),
+        ],
+        ..OdpParagraph::default()
+    }]);
+    let odp = write_odp_deck(&d).unwrap();
+    with_content(&odp, |c| {
+        for a in c.split("<text:a ").skip(1) {
+            let a = a.split("</text:a>").next().unwrap();
+            assert!(!a.contains("<text:span"), "{a}");
+        }
+        c.to_owned()
+    });
+    let got = read_odp_deck(&odp).unwrap();
+    let runs = &got.slides[0].shapes[0].paragraphs[0].runs;
+    let seen: Vec<_> = runs
+        .iter()
+        .map(|r| (r.text.as_str(), r.bold, r.link.as_deref()))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("Xem ", false, None),
+            ("trang", true, link),
+            (" này", false, link)
+        ]
+    );
+}

@@ -985,26 +985,6 @@ fn numbers(doc: &Document) -> Vec<String> {
         .collect()
 }
 
-/// The file with its content changed.
-fn edited(bytes: &[u8], change: impl Fn(&str) -> String) -> Vec<u8> {
-    use std::io::{Read, Write};
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for i in 0..zip.len() {
-        let mut entry = zip.by_index(i).unwrap();
-        let name = entry.name().unwrap().to_string();
-        let mut data = Vec::new();
-        entry.read_to_end(&mut data).unwrap();
-        if name == "content.xml" {
-            data = change(std::str::from_utf8(&data).unwrap()).into_bytes();
-        }
-        out.start_file(name, zip::write::SimpleFileOptions::default())
-            .unwrap();
-        out.write_all(&data).unwrap();
-    }
-    out.finish().unwrap().into_inner()
-}
-
 /// §19.785 text:continue-list: §19.786 text:continue-numbering goes on with the preceding
 /// list only, so a list after another one names the list it continues.
 #[test]
@@ -1047,7 +1027,7 @@ fn a_list_goes_on_after_another_list() {
 #[test]
 fn a_new_list_of_the_same_style_starts_again() {
     let doc = two_lists(&[("một", 1, 0), ("hai", 1, 0), ("lời", 0, 0), ("ba", 1, 0)]);
-    let file = edited(&bo_odf::write_odt(&doc).unwrap(), |xml| {
+    let file = support::with_content(&bo_odf::write_odt(&doc).unwrap(), |xml| {
         xml.replace(r#" text:continue-numbering="true""#, "")
     });
     let got = bo_odf::read_odt(&file).unwrap();

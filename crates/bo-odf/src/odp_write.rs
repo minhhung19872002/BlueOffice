@@ -400,27 +400,21 @@ impl Styles {
     }
 }
 
-/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028, one
-/// `text:a` (§6.1.8) around the runs of a hyperlink.
+/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028,
+/// `text:a` (§6.1.8) in the span of each run of a hyperlink: Impress drops the text of a span
+/// inside a link.
 fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
-    let mut link: Option<&str> = None;
     for r in runs {
-        if r.link.as_deref() != link {
-            if link.is_some() {
-                out.push_str("</text:a>");
-            }
-            link = r.link.as_deref();
-            if let Some(href) = link {
-                let _ = write!(
-                    out,
-                    r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                    escape(href)
-                );
-            }
-        }
         let style = styles.text(r);
         if let Some(s) = &style {
             let _ = write!(out, r#"<text:span text:style-name="{s}">"#);
+        }
+        if let Some(href) = &r.link {
+            let _ = write!(
+                out,
+                r#"<text:a xlink:type="simple" xlink:href="{}">"#,
+                escape(href)
+            );
         }
         for (i, part) in r.text.split('\u{2028}').enumerate() {
             if i > 0 {
@@ -428,12 +422,12 @@ fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
             }
             write_text(out, part);
         }
+        if r.link.is_some() {
+            out.push_str("</text:a>");
+        }
         if style.is_some() {
             out.push_str("</text:span>");
         }
-    }
-    if link.is_some() {
-        out.push_str("</text:a>");
     }
 }
 

@@ -172,6 +172,17 @@ impl LiveCalc {
         if reads_pivots {
             fw.set_pivots(crate::pivot::formula_info::formula_pivots(wb));
         }
+        // A new cube formula reads the data model, and so do those there after its rows changed.
+        let reads_cube = cells.iter().any(|&(r, c)| {
+            ws.cell(r, c)
+                .and_then(|cell| cell.formula.as_ref())
+                .is_some_and(|f| crate::datamodel::cube::reads_cube(&f.text))
+        });
+        if (reads_cube && !fw.has_cube())
+            || (fw.has_cube() && crate::datamodel::cube::feeds_model(wb, sheet, cells))
+        {
+            fw.set_cube(crate::datamodel::cube::source(wb));
+        }
         // A data table typed or pasted in makes the next calculation look for them again.
         if cells.iter().any(|&(r, c)| {
             ws.cell(r, c)
@@ -286,7 +297,9 @@ impl LiveCalc {
         for (r, c) in formulas {
             if let Some(cell) = ws.cell(r, c) {
                 let text = cell.formula.as_ref().map_or("", |f| f.text.as_str());
-                if keeps_saved_result(cell, text) || fw.set_formula(sheet, r, c, text).is_err() {
+                if keeps_saved_result(cell, text, fw.recalculates_cube())
+                    || fw.set_formula(sheet, r, c, text).is_err()
+                {
                     fw.set_value(sheet, r, c, to_value(&cell.value, system));
                 }
             }
@@ -365,7 +378,7 @@ impl LiveCalc {
             fw.reserve_cells(si, ws.cells.len());
             for (&(r, c), cell) in &ws.cells {
                 match &cell.formula {
-                    Some(f) if !keeps_saved_result(cell, &f.text) => {
+                    Some(f) if !keeps_saved_result(cell, &f.text, fw.recalculates_cube()) => {
                         if fw.set_formula(si, r, c, &f.text).is_err() {
                             fw.set_value(si, r, c, to_value(&cell.value, system));
                         }

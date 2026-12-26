@@ -59,7 +59,7 @@ export async function cellsInView(
   view: SheetView,
 ): Promise<{ r0: number; c0: number; r1: number; c1: number } | null> {
   const cell = async (x: number, y: number) => {
-    const h = await host.hitTest(view, x, y);
+    const h = await host.hitTest(view, view.rtl ? view.width - x : x, y);
     return 'row' in h && 'col' in h ? { row: h.row, col: h.col } : null;
   };
   let tl: { row: number; col: number } | null = null;

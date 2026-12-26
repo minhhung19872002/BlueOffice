@@ -1845,6 +1845,8 @@ export type DocChartCommand =
   | {
       cmd: 'insertChart';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       legend?: SlideLegend;
@@ -1860,6 +1862,8 @@ export type DocChartCommand =
   | ({
       cmd: 'setChart';
       kind?: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       /** Empty = no title. */
       title?: string;
       /** `none` = no legend. */
@@ -1874,6 +1878,8 @@ export type DocChartCommand =
   | {
       cmd: 'chartPreview';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       template?: import('./chartDesign').ChartTemplate;
@@ -1887,6 +1893,8 @@ export type DocChartCommand =
 /** The chart at the selection of a document (mirrors `bo_engine::doc_chart::DocChart`). */
 export interface DocChartInfo {
   kind: SlideChartKind | 'other';
+  /** Types and axes of the series of a combination. */
+  combo?: SlideComboSeries[] | null;
   title: string | null;
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
@@ -2975,6 +2983,8 @@ export type SlideCommand =
   | {
       cmd: 'insertChart';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       legend?: SlideLegend;
@@ -2987,6 +2997,8 @@ export type SlideCommand =
   | {
       cmd: 'chartPreview';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       template?: import('./chartDesign').ChartTemplate;
@@ -3051,6 +3063,8 @@ export type SlideCommand =
       cmd: 'setChart';
       id?: number;
       kind?: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       /** Empty = no title. */
       title?: string;
       /** `none` = no legend. */
@@ -3555,7 +3569,32 @@ export type SlideChartKind =
   | 'histogram'
   | 'pareto'
   | 'boxWhisker'
-  | 'funnel';
+  | 'funnel'
+  | 'surfaceWireframe3D'
+  | 'lineMarker'
+  | 'stackedLineMarker'
+  | 'percentLineMarker'
+  | 'scatter'
+  | 'scatterSmoothMarker'
+  | 'scatterSmooth'
+  | 'scatterLinesMarker'
+  | 'scatterLines'
+  | 'bubble'
+  | 'combo'
+  | 'comboSecondary'
+  | 'comboAreaColumn'
+  | 'comboCustom';
+
+/** The types a series of a combination can have. */
+export type SlideComboKind =
+  'column' | 'stackedColumn' | 'line' | 'lineMarker' | 'area' | 'stackedArea';
+
+/** Type and axis of one series of a combination (mirrors `chart_kinds::ComboSeries`). */
+export interface SlideComboSeries {
+  kind: SlideComboKind;
+  /** On the secondary value axis. */
+  secondary: boolean;
+}
 export type SlideLegend = 'none' | 'r' | 'l' | 't' | 'b' | 'tr';
 
 /** Data grid of a chart: categories down, series across. */
@@ -3639,6 +3678,10 @@ export interface SlideSmartArtInfo {
 export interface SlideChartInfo {
   id: number;
   kind: SlideChartKind | 'other';
+  /** Types and axes of the series of a combination. */
+  combo?: SlideComboSeries[] | null;
+  /** Its chart style; none when it was changed by hand. */
+  style?: string | null;
   title: string | null;
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
@@ -4227,6 +4270,8 @@ export interface WindowManager {
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
+  readonly leave?: import('./unsaved').LeaveGuard;
   /**
    * The window's own caption (desktop, ADR-0016): present where the app title bar is the window
    * caption and draws the window buttons (Windows); absent on the web and on native frames.
@@ -4566,6 +4611,8 @@ export interface Platform {
   dictation?: import('./dictation').DictationProvider;
   /** Handwriting recognition for ink → text / math (absent: none here; CORE-INK-002). */
   handwriting?: import('./handwriting').HandwritingProvider;
+  /** Holds the edits of a hosted file (absent: only this window has them). */
+  edits?: import('./unsaved').EditKeeper;
   /** Microphone / camera recording (absent where the platform has none; SLIDE-REC-001). */
   media?: import('./mediaCapture').MediaCaptureService;
   /**

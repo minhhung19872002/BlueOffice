@@ -56,6 +56,11 @@ const BRT_END_CELL_STYLE_XFS: u32 = 627;
 /// Most fonts, fills, borders or formats taken from a file.
 const MAX_LIST: usize = 65_536;
 
+/// The BrtColor at `off` for the tab of a sheet; indexed colours are of the default palette.
+pub(crate) fn tab_color(d: &[u8], off: usize) -> Option<SheetColor> {
+    color(d, off, &[])
+}
+
 /// BrtColor: 8 bytes.
 fn color(d: &[u8], off: usize, palette: &[SheetColor]) -> Option<SheetColor> {
     let kind = u8_at(d, off).ok()? >> 1;

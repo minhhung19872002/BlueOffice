@@ -1419,6 +1419,8 @@ pub(crate) fn cell_highlight(p: &bo_model::CellProps, marks: &crate::MarkFilter)
 #[derive(Debug, Clone)]
 pub(crate) struct RowBox {
     pub h: f32,
+    /// The part of `h` its borders take, which a set height leaves out (§17.4.81 trHeight).
+    pub borders: f32,
     pub cells: Vec<CellBox>,
     pub header: bool,
     pub cant_split: bool,
@@ -1881,6 +1883,8 @@ pub struct TableMeasure {
     pub grid: Vec<f32>,
     /// Laid-out height of every row.
     pub row_heights: Vec<f32>,
+    /// The part of every row's height its borders take: a set height does not hold it.
+    pub row_borders: Vec<f32>,
     /// Width of each grid column with no line wrapped (plus the cell margins).
     pub max_widths: Vec<f32>,
 }
@@ -1950,6 +1954,7 @@ pub(crate) fn measure_table(
     Ok(TableMeasure {
         grid: tb.grid.clone(),
         row_heights: tb.rows.iter().map(|r| r.h).collect(),
+        row_borders: tb.rows.iter().map(|r| r.borders).collect(),
         max_widths,
     })
 }
@@ -2418,6 +2423,11 @@ pub(crate) fn layout_table(
         };
         rows.push(RowBox {
             h: if hidden { 0.0 } else { h.max(1.0) },
+            borders: match row.props.height {
+                _ if hidden => 0.0,
+                Some((_, HeightRule::Exact)) => 0.0,
+                _ => row_top_border + row_bottom_border,
+            },
             cells,
             header,
             cant_split: row.props.cant_split,

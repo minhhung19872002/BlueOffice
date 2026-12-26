@@ -33,6 +33,9 @@ pub struct SignOptions {
     /// PDF only: a certification signature (ISO 32000-1 §12.8.2.2 DocMDP) allowing 1 = no
     /// changes, 2 = filling in forms and signing, 3 = also comments. First signature only.
     pub certify: Option<u8>,
+    /// PDF only: lock the document with this signature (ISO 32000-2 §12.7.5.5 Table 236
+    /// `/SigFieldLock`, §12.8.2.4 FieldMDP): every field is fixed and nothing may change.
+    pub lock: bool,
     /// OOXML only: the signature signs this signature line.
     pub signature_line: Option<crate::ooxml::SignatureLineSigning>,
 }
@@ -47,6 +50,7 @@ impl Default for SignOptions {
             reserve_hex: 32_768,
             field: None,
             certify: None,
+            lock: false,
             signature_line: None,
         }
     }
@@ -541,6 +545,9 @@ pub struct VisibleSignature {
     /// Picture the content draws as `/Im1 Do`: width, height and 8-bit RGB samples
     /// compressed with zlib (`FlateDecode`).
     pub image: Option<(u32, u32, Vec<u8>)>,
+    /// Other pages that show the same (page, rectangle). A signature field has one widget only
+    /// (ISO 32000-1 §12.7.4.5), so these are read-only stamps the signature covers.
+    pub also: Vec<(usize, [f32; 4])>,
 }
 
 /// Adds a PAdES B-B signature (invisible signature field on page 1).
@@ -677,6 +684,7 @@ fn prepare_with(
             let _ = write!(head, " /{k} {}", text_string(v));
         }
     }
+    let mut transforms = Vec::new();
     if let Some(p) = opts.certify {
         if pdf.windows(10).any(|w| w == b"/ByteRange") {
             return Err(SignError::Unsupported(
@@ -685,18 +693,28 @@ fn prepare_with(
             ));
         }
         // Signature reference dictionary (§12.8.1, Tables 253 and 254).
-        let _ = write!(
-            head,
-            " /Reference [<< /Type /SigRef /TransformMethod /DocMDP /TransformParams << /Type /TransformParams /P {} /V /1.2 >> >>]",
+        transforms.push(format!(
+            "<< /Type /SigRef /TransformMethod /DocMDP /TransformParams << /Type /TransformParams /P {} /V /1.2 >> >>",
             p.clamp(1, 3)
-        );
+        ));
+    }
+    if opts.lock {
+        // §12.8.2.4: FieldMDP over every field; `/Data` is the catalog (Table 253).
+        let file = PdfFile::parse(pdf)?;
+        let root = dict_get(&file.trailer, "Root").ok_or_else(|| malformed("trailer /Root"))?;
+        transforms.push(format!(
+            "<< /Type /SigRef /TransformMethod /FieldMDP /Data {root} /TransformParams << /Type /TransformParams /Action /All /V /1.2 >> >>"
+        ));
+    }
+    if !transforms.is_empty() {
+        let _ = write!(head, " /Reference [{}]", transforms.join(" "));
     }
     let (out, contents_start, signed) = prepare_field(
         pdf,
         head,
         opts.reserve_hex,
         visible,
-        (opts.field.as_deref(), opts.certify.is_some()),
+        (opts.field.as_deref(), opts.certify.is_some(), opts.lock),
     )?;
     let cms = PreparedCms::detached(&sha256(&signed), cert_der, chain)?;
     Ok(PreparedPdf {
@@ -716,7 +734,7 @@ fn prepare_field(
     sig_head: String,
     reserve_hex: usize,
     visible: Option<&VisibleSignature>,
-    (field, certify): (Option<&str>, bool),
+    (field, certify, lock): (Option<&str>, bool, bool),
 ) -> Result<(Vec<u8>, usize, Vec<u8>)> {
     let file = PdfFile::parse(pdf)?;
     if dict_get(&file.trailer, "Encrypt").is_some() {
@@ -799,7 +817,7 @@ fn prepare_field(
     };
     let ap_ref = ap.trim_start_matches(" /AP ").to_owned();
     let widget = format!(
-        "<< /Type /Annot /Subtype /Widget /FT /Sig /F 132 /Rect {rect}{ap} /T {} /V {sig_num} 0 R /P {page} 0 R >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Sig /F 132 /Rect {rect}{ap} /T {} /V {sig_num} 0 R /P {page} 0 R",
         text_string(&format!("Signature{}", field_count + 1))
     );
 
@@ -812,19 +830,39 @@ fn prepare_field(
         );
     }
     // Page /Annots += widget.
-    let annots = match dict_get(&page_dict, "Annots") {
-        None => String::new(),
-        Some(v) => match parse_ref(v) {
-            Some((n, _)) => String::from_utf8_lossy(file.object(n)?).into_owned(),
-            None => v.to_owned(),
-        },
-    };
-    let inner = annots.trim().trim_start_matches('[').trim_end_matches(']');
-    dict_set(
-        &mut page_dict,
-        "Annots",
-        format!("[{inner} {widget_num} 0 R]"),
-    );
+    annotate(&file, &mut page_dict, widget_num)?;
+    // The same look on other pages.
+    let mut dressed = vec![page];
+    for (other, r) in visible.map_or(&[][..], |v| &v.also) {
+        let other = file.nth_page(pages, *other)?;
+        if dressed.contains(&other) {
+            continue;
+        }
+        dressed.push(other);
+        let stamp = next_num;
+        next_num += 1;
+        // F 708 = Print | ReadOnly | Locked | LockedContents (§12.5.3 Table 165).
+        new_objects.push((
+            stamp,
+            format!(
+                "<< /Type /Annot /Subtype /Stamp /Name /Signature /F 708 /Rect [{} {} {} {}]{ap} /P {other} 0 R >>",
+                num(r[0].min(r[2])),
+                num(r[1].min(r[3])),
+                num(r[0].max(r[2])),
+                num(r[1].max(r[3]))
+            ),
+        ));
+        let mut dict = file.object_dict(other)?;
+        annotate(&file, &mut dict, stamp)?;
+        new_objects.push((other, dict_to_string(&dict)));
+    }
+    // §12.7.5.5: the field's lock dictionary, an object of its own.
+    let lock_ref = lock.then(|| {
+        let n = next_num;
+        next_num += 1;
+        new_objects.push((n, "<< /Type /SigFieldLock /Action /All /P 1 >>".to_owned()));
+        format!("{n} 0 R")
+    });
 
     // Catalog /AcroForm /Fields += widget, /SigFlags 3 (§12.7.2, Table 219).
     let (acro_num, mut acro) = match dict_get(&catalog, "AcroForm") {
@@ -859,6 +897,9 @@ fn prepare_field(
         // The field takes the value; its widget (often the same object) the look.
         let mut dict = file.object_dict(field_num)?;
         dict_set(&mut dict, "V", format!("{sig_num} 0 R"));
+        if let Some(l) = &lock_ref {
+            dict_set(&mut dict, "Lock", l.clone());
+        }
         let look = |d: &mut Vec<(String, String)>| {
             if visible.is_some() {
                 dict_set(d, "AP", ap_ref.clone());
@@ -875,7 +916,8 @@ fn prepare_field(
         new_objects.push((field_num, dict_to_string(&dict)));
     } else {
         new_objects.push((page, dict_to_string(&page_dict)));
-        new_objects.push((widget_num, widget));
+        let lock = lock_ref.map_or_else(String::new, |l| format!(" /Lock {l}"));
+        new_objects.push((widget_num, format!("{widget}{lock} >>")));
     }
 
     let mut sig = sig_head;
@@ -955,7 +997,7 @@ pub fn add_document_timestamp(pdf: &[u8], client: &dyn TimestampClient) -> Resul
         "<< /Type /DocTimeStamp /Filter /Adobe.PPKLite /SubFilter /ETSI.RFC3161 /ByteRange {BYTE_RANGE_PLACEHOLDER}"
     );
     let (mut out, contents_start, signed) =
-        prepare_field(pdf, head, reserve_hex, None, (None, false))?;
+        prepare_field(pdf, head, reserve_hex, None, (None, false, false))?;
     let token = timestamp::timestamp(client, &signed, timestamp::fresh_nonce(&signed))?;
     let hex: String = token.iter().fold(String::new(), |mut s, b| {
         let _ = write!(s, "{b:02X}");
@@ -1017,6 +1059,20 @@ fn string_value(token: &str) -> String {
 #[must_use]
 pub fn can_sign(pdf: &[u8]) -> bool {
     PdfFile::parse(pdf).is_ok_and(|f| dict_get(&f.trailer, "Encrypt").is_none())
+}
+
+/// Page `/Annots` += annotation `n`.
+fn annotate(file: &PdfFile<'_>, page: &mut Vec<(String, String)>, n: u32) -> Result<()> {
+    let annots = match dict_get(page, "Annots") {
+        None => String::new(),
+        Some(v) => match parse_ref(v) {
+            Some((n, _)) => String::from_utf8_lossy(file.object(n)?).into_owned(),
+            None => v.to_owned(),
+        },
+    };
+    let inner = annots.trim().trim_start_matches('[').trim_end_matches(']');
+    dict_set(page, "Annots", format!("[{inner} {n} 0 R]"));
+    Ok(())
 }
 
 fn count_sig_fields(file: &PdfFile<'_>, catalog: &[(String, String)]) -> usize {

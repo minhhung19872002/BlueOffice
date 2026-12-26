@@ -28,7 +28,7 @@ import { colorTextName } from './DocColorPalette';
 import { ColorDrop } from './dialogControls';
 import own from './dialogControls.module.css';
 import { FONT_SIZES } from './FontControls';
-import { GO_TO_KINDS, goToTarget, type GoToKind, type GoToSources } from './goTo';
+import { GO_TO_KINDS, goToTarget, type GoTo, type GoToKind } from './goTo';
 
 /** Special characters of the Special list (`replaceOnly`: only in "Replace with", `findOnly`: only in "Find what"). */
 export const FIND_SPECIALS: { code: string; key: string; replaceOnly?: true; findOnly?: true }[] = [
@@ -128,7 +128,8 @@ export function FindReplaceDialog({
   /** Fonts and styles offered by Format…. */
   fonts?: string[];
   loadStyles?: () => Promise<DocStyleEntry[] | null>;
-  goTo?: { sources: (kind: GoToKind) => Promise<GoToSources>; onGo: (pos: Pos) => void };
+  /** Moves the caret to the place `target` finds; false when there is none. */
+  goTo?: { go: GoTo };
 }) {
   const { t } = useTranslation();
   const replace = tab === 'replace';
@@ -664,23 +665,13 @@ function FormatPick({
 }
 
 /** Go To: an item of the chosen kind by number or step, a bookmark also by name. */
-function GoToPage({
-  sources,
-  onGo,
-  onClose,
-}: {
-  sources: (kind: GoToKind) => Promise<GoToSources>;
-  onGo: (pos: Pos) => void;
-  onClose: () => void;
-}) {
+function GoToPage({ go: goTo, onClose }: { go: GoTo; onClose: () => void }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<GoToKind>('page');
   const [input, setInput] = useState('');
   const [missing, setMissing] = useState(false);
   const go = async (step: 1 | -1 | 0) => {
-    const pos = goToTarget(kind, input, step, await sources(kind));
-    setMissing(pos === null);
-    if (pos) onGo(pos);
+    setMissing(!(await goTo(kind, (src) => goToTarget(kind, input, step, src))));
   };
   const empty = input.trim() === '';
   return (

@@ -49,10 +49,10 @@ interface Placed {
 }
 
 /** Edges of cells whose sizes are given as runs of equal ones, from `from`. */
-function edges(runs: readonly [number, number][], from: number): number[] {
+function edges(runs: readonly [number, number][], from: number, way = 1): number[] {
   const out = [from];
   let at = from;
-  for (const [n, size] of runs) for (let i = 0; i < n; i++) out.push((at += size));
+  for (const [n, size] of runs) for (let i = 0; i < n; i++) out.push((at += size * way));
   return out;
 }
 
@@ -61,6 +61,9 @@ export function placePages(pages: readonly PageLayoutPage[], scale: number): Pla
   let top = EDGE;
   let area = 0;
   let next = EDGE;
+  // A sheet that runs from the right: its first page is at the right.
+  const rtl = pages.some((p) => p.rtl);
+  const most = rtl ? Math.max(0, ...pages.map((p) => p.at?.[1] ?? 0)) : 0;
   return pages.map((page, index) => {
     const [w, h] = [page.width * scale, page.height * scale];
     // The pages of comments come after everything else.
@@ -75,11 +78,11 @@ export function placePages(pages: readonly PageLayoutPage[], scale: number): Pla
     return {
       page,
       index,
-      x: EDGE + across * (w + GAP),
+      x: EDGE + (rtl ? most - across : across) * (w + GAP),
       y,
       w,
       h,
-      cols: c ? edges(c.colW, c.x) : [],
+      cols: c ? edges(c.colW, c.x, page.rtl ? -1 : 1) : [],
       rows: c ? edges(c.rowH, c.y) : [],
     };
   });
@@ -92,8 +95,9 @@ function partOf(p: Placed, r: Range) {
   const [r0, r1] = [Math.max(r.r0, c.r0), Math.min(r.r1, c.r1)];
   const [c0, c1] = [Math.max(r.c0, c.c0), Math.min(r.c1, c.c1)];
   if (r0 > r1 || c0 > c1) return null;
-  const [x, y] = [p.cols[c0 - c.c0]!, p.rows[r0 - c.r0]!];
-  return { x, y, w: p.cols[c1 - c.c0 + 1]! - x, h: p.rows[r1 - c.r0 + 1]! - y };
+  const [from, to] = [p.cols[c0 - c.c0]!, p.cols[c1 - c.c0 + 1]!];
+  const y = p.rows[r0 - c.r0]!;
+  return { x: Math.min(from, to), y, w: Math.abs(to - from), h: p.rows[r1 - c.r0 + 1]! - y };
 }
 
 /** Marks of a ruler `length` points long whose zero is at `zero` (the margin). */
@@ -389,10 +393,11 @@ function LayoutPage({
         // The first line across and down: the cells draw those after them.
         <div
           className={css.gridEdge}
+          data-rtl={page.rtl || undefined}
           style={px({
-            x: page.cells.x,
+            x: Math.min(page.cells.x, placed.cols[placed.cols.length - 1]!),
             y: page.cells.y,
-            w: placed.cols[placed.cols.length - 1]! - page.cells.x,
+            w: Math.abs(placed.cols[placed.cols.length - 1]! - page.cells.x),
             h: placed.rows[placed.rows.length - 1]! - page.cells.y,
           })}
         />
@@ -462,10 +467,10 @@ function Headings({
         const start = rows ? p.y : p.x;
         const first = rows ? c.r0 : c.c0;
         return at.slice(1).flatMap((end, i) => {
-          const size = (end - at[i]!) * scale;
+          const size = Math.abs(end - at[i]!) * scale;
           if (size <= 0) return [];
           const n = first + i;
-          const pos = start + at[i]! * scale;
+          const pos = start + Math.min(at[i]!, end) * scale;
           return [
             <div
               key={n}

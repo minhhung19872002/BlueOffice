@@ -357,7 +357,13 @@ function fakePlatform() {
           st.sel = [];
           st.modified = true;
           break;
+        // Settings and queries leave the deck as it is.
         case 'state':
+        case 'setIdentity':
+        case 'autoCorrect':
+        case 'shapeBoxes':
+        case 'slideOutline':
+        case 'slideSpelling':
           break;
         case 'setTransition':
           st.transition =
@@ -451,6 +457,8 @@ async function pickFromMenu(id: string, command: string) {
 async function openDeck(p: Platform, label = 'Mở') {
   fireEvent.click(screen.getByText(label));
   await screen.findByDisplayValue('Ghi chú 1');
+  // The key handlers of that render are attached before a key is pressed.
+  await act(async () => {});
 }
 
 describe('BlueSlideEditor', () => {
@@ -904,6 +912,57 @@ describe('BlueSlideEditor', () => {
     await waitFor(() => expect(screen.queryByTestId('slide-text-editor')).toBeNull());
   });
 
+  it('a click right after going to a slide hits that slide, not the one before', async () => {
+    const { p, engine, cmds, st } = fakePlatform();
+    const answer = engine.slideCommand.getMockImplementation()!;
+    let arrive: () => void = () => undefined;
+    const rect = { cx: 480, cy: 270, w: 960, h: 540, rot: 0 };
+    engine.slideCommand.mockImplementation(async (c: SlideCommand) => {
+      if (c.cmd === 'goTo') await new Promise<void>((r) => (arrive = r));
+      const r = await answer(c);
+      if (c.cmd !== 'shapeBoxes') return r;
+      // Another shape in the same place on each slide.
+      const id = st.slide === 0 ? 9 : 7;
+      return { ...r, shapeBoxes: { tolerance: 2, shapes: [{ id, rect, boxes: [rect] }] } };
+    });
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    const overlay = screen.getByTestId('slide-overlay');
+    fireEvent.pointerMove(overlay, { clientX: 10, clientY: 10, pointerId: 1 });
+    await waitFor(() => {
+      fireEvent.pointerMove(overlay, { clientX: 10, clientY: 10, pointerId: 1 });
+      expect(overlay.style.cursor).toBe('move');
+    });
+    fireEvent.click(screen.getByTestId('thumb-2'));
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    // Pressed while the engine is still on its way there.
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'goTo', slide: 1 }));
+    act(() => arrive());
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'select', ids: [7] }));
+    expect(cmds()).not.toContainEqual({ cmd: 'select', ids: [9] });
+  });
+
+  it('keys typed while a click beside everything is answered go into the empty placeholder', async () => {
+    const { p, engine, cmds, st } = fakePlatform();
+    const answer = engine.slideCommand.getMockImplementation()!;
+    engine.slideCommand.mockImplementation(async (c: SlideCommand) => ({
+      ...(await answer(c)),
+      placeholderShapes: st.sel.length ? [] : [7],
+    }));
+    st.text = '';
+    st.emptyHit = true;
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    const overlay = screen.getByTestId('slide-overlay');
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    for (const key of 'Quý') fireEvent.keyDown(window, { key });
+    const ta = (await screen.findByTestId('slide-text-editor')) as HTMLTextAreaElement;
+    expect(ta.value).toBe('Quý');
+    expect(cmds()).toContainEqual({ cmd: 'select', ids: [7] });
+  });
+
   it('offers paste options after pasting copied shapes (undo + paste again)', async () => {
     const { p, engine, cmds } = fakePlatform();
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
@@ -926,10 +985,21 @@ describe('BlueSlideEditor', () => {
     });
     fireEvent.click(await screen.findByTestId('paste-options'));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Giữ nguyên định dạng gốc/ }));
+    fireEvent.click(screen.getByTestId('paste-options'));
+    const menu = screen.getByTestId('paste-options-menu');
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'paste', keepSource: true }));
     const at = cmds().findIndex((c) => c.cmd === 'paste' && 'keepSource' in c);
     expect(cmds()[at - 1]).toEqual({ cmd: 'undo' });
-    fireEvent.click(await screen.findByTestId('paste-options'));
+    // The menu opened again before that is answered stays open and shows the new mode.
+    expect(screen.getByTestId('paste-options-menu')).toBe(menu);
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('menuitemradio', { name: /Giữ nguyên định dạng gốc/ })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+    expect(screen.getByTestId('paste-options-menu')).toBe(menu);
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Dạng ảnh/ }));
     await waitFor(() => expect(engine.slideInsertPicture).toHaveBeenCalled());
     expect(cmds().filter((c) => c.cmd === 'undo')).toHaveLength(2);
@@ -1029,6 +1099,50 @@ describe('BlueSlideEditor', () => {
         expect.objectContaining({ cmd: 'setText', id: 7, text: '→Tiêu đề', merge: true }),
       ),
     );
+  });
+
+  it('a double-click whose second press overtakes the first one chooses the word', async () => {
+    const { p, engine, cmds } = fakePlatform();
+    const base = engine.slideCommand.getMockImplementation()!;
+    const all = { cx: 0, cy: 0, w: 4000, h: 4000, rot: 0 };
+    let release: (() => void) | null = null;
+    let held = false;
+    let open = false;
+    engine.slideCommand.mockImplementation(async (c: SlideCommand) => {
+      if (c.cmd === 'textSelect' && !held) {
+        held = true;
+        await new Promise<void>((done) => (release = done));
+      }
+      const r = await base(c);
+      // Selecting the shape closes its text: a point finds no caret then.
+      if (c.cmd === 'textSelect') open = true;
+      if (c.cmd === 'select') open = false;
+      if (c.cmd === 'textHit' && !open) return { ...r, textEdit: undefined };
+      // Time for an editor of the first press to be drawn.
+      if (c.cmd === 'textHit') await new Promise((done) => setTimeout(done, 50));
+      if (c.cmd !== 'shapeBoxes') return r;
+      const shape = { id: 7, rect: all, boxes: [all], text: all };
+      return { ...r, shapeBoxes: { tolerance: 3, shapes: [shape] } };
+    });
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    const overlay = screen.getByTestId('slide-overlay');
+    const at = { button: 0, clientX: 10, clientY: 10, pointerId: 1 };
+    fireEvent.pointerMove(overlay, at);
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'shapeBoxes' }));
+    await act(async () => {});
+    fireEvent.pointerDown(overlay, at);
+    fireEvent.pointerUp(overlay, at);
+    await waitFor(() => expect(release).not.toBeNull());
+    // The second press comes before the first one has asked for its caret.
+    fireEvent.pointerDown(overlay, at);
+    fireEvent.pointerUp(overlay, at);
+    fireEvent.doubleClick(overlay, at);
+    await act(async () => release!());
+    await screen.findByTestId('slide-text-editor');
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    const ta = screen.getByTestId('slide-text-editor') as HTMLTextAreaElement;
+    expect(ta.value.slice(ta.selectionStart, ta.selectionEnd)).toBe('Tiêu');
   });
 
   it('edits notes, inserts shapes and adds slides', async () => {
@@ -1677,7 +1791,7 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
   });
 
   it('inserts a chart from the dialog and edits the selected chart', async () => {
-    const { p, cmds } = fakePlatform();
+    const { p, cmds, saved } = fakePlatform();
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
@@ -1695,15 +1809,15 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.click(screen.getByTestId('chart-add-row'));
     fireEvent.click(screen.getByTestId('chart-data-ok'));
     await waitFor(() =>
-      expect(cmds()).toContainEqual(
-        expect.objectContaining({ cmd: 'setChart', title: 'Doanh thu' }),
-      ),
+      expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setChart', id: 7 })),
     );
     const ins = cmds().find((c) => c.cmd === 'setChart') as Extract<
       SlideCommand,
       { cmd: 'setChart' }
     >;
-    // The grid shows the chart of the engine (here the fake one), with the new row.
+    // The grid shows the chart of the engine (here the fake one, which has that title already:
+    // only what changed is sent), with the new row.
+    expect(ins.title).toBeUndefined();
     expect(ins.data?.categories).toEqual(['Q1', 'Q2', '3']);
     expect(ins.data?.series[0]!.values[0]).toBe(7.5);
     expect(ins.data?.series[0]!.values[2]).toBeNull();
@@ -1712,11 +1826,67 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.click(await screen.findByText('Sửa dữ liệu'));
     await screen.findByTestId('chart-data-dialog');
     expect((screen.getByTestId('chart-title') as HTMLInputElement).value).toBe('Doanh thu');
+    // Switch Row/Column and Refresh Data work on the open data window only.
+    const cells = () =>
+      ['chart.switchRowColumn', 'chart.refreshData'].map((id) =>
+        document.querySelector(`button[data-command="${id}"]`)?.getAttribute('aria-disabled'),
+      );
+    await waitFor(() => expect(cells()).toEqual(['false', 'false']));
     fireEvent.change(screen.getByTestId('chart-legend'), { target: { value: 'none' } });
+    // Ctrl+S from a cell saves with what the window holds, which OK does not send again.
+    fireEvent.keyDown(screen.getByTestId('chart-cell-0-0'), { key: 's', ctrlKey: true });
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const set = () => cmds().filter((c) => c.cmd === 'setChart');
+    expect(set()).toHaveLength(2);
+    expect(set()[1]).toMatchObject({ legend: 'none' });
     fireEvent.click(screen.getByTestId('chart-data-ok'));
-    await waitFor(() =>
-      expect(cmds()).toContainEqual(expect.objectContaining({ cmd: 'setChart', legend: 'none' })),
-    );
+    await waitFor(() => expect(cells()).toEqual(['true', 'true']));
+    expect(set()).toHaveLength(2);
+  });
+
+  it('writes the cells of the open chart data window before the slide is left', async () => {
+    const { p, cmds, saved } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
+    fireEvent.click(await screen.findByText('Biểu đồ'));
+    fireEvent.click(await screen.findByTestId('chart-ok'));
+    await screen.findByTestId('chart-data-dialog');
+    const type = (value: string) =>
+      fireEvent.change(screen.getByTestId('chart-cell-0-0'), { target: { value } });
+    const set = () => cmds().filter((c) => c.cmd === 'setChart');
+    type('7,5');
+    fireEvent.click(screen.getByTestId('thumb-2'));
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'goTo', slide: 1 }));
+    expect(set()).toMatchObject([{ id: 7, data: { series: [{ values: [7.5, 2] }] } }]);
+    const at = (cmd: string) => cmds().findLastIndex((c) => c.cmd === cmd);
+    expect(at('setChart')).toBeLessThan(at('goTo'));
+    expect(saved).toHaveLength(0);
+  });
+
+  it('saves as a show and plays with what the open chart data window holds', async () => {
+    const { p, cmds, saved } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
+    fireEvent.click(await screen.findByText('Biểu đồ'));
+    fireEvent.click(await screen.findByTestId('chart-ok'));
+    await screen.findByTestId('chart-data-dialog');
+    const title = (value: string) =>
+      fireEvent.change(screen.getByTestId('chart-title'), { target: { value } });
+    const all = () => cmds().map((c) => (c.cmd === 'setChart' ? c.title : c.cmd));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Ghi' }));
+    title('Một');
+    const show = document.querySelector('button[data-command="file.saveAsShow"]');
+    fireEvent.click(show!);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(all().indexOf('Một')).toBeGreaterThan(-1);
+    expect(all().indexOf('Một')).toBeLessThan(all().indexOf('saveFormat'));
+    title('Hai');
+    fireEvent.keyDown(window, { key: 'F5' });
+    await screen.findByTestId('show-stage');
+    expect(all().indexOf('Hai')).toBeGreaterThan(-1);
+    expect(all().indexOf('Hai')).toBeLessThan(all().lastIndexOf('show'));
   });
 
   it('offers chartex and volume stock charts in the chart dialog', async () => {
@@ -1727,7 +1897,7 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     fireEvent.click(await screen.findByText('Biểu đồ'));
     await screen.findByTestId('chart-dialog');
     fireEvent.click(screen.getByRole('radio', { name: 'Chứng khoán' }));
-    screen.getByRole('radio', { name: 'Chứng khoán: khối lượng–mở–cao–thấp–đóng' });
+    screen.getByRole('radio', { name: 'Khối lượng–mở cửa–cao–thấp–đóng cửa' });
     // A category starts with its first kind.
     expect(screen.getByTestId('chart-kind').dataset.value).toBe('stock');
     expect(screen.getByTestId('chart-group-funnel')).toBeTruthy();

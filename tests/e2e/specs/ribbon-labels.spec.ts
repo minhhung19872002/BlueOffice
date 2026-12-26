@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '../test';
 import { docCommand, insertDocTable, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
 
 /** For pictures of the page: no blinking caret, no table handles (hidden while a drawing tool is

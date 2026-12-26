@@ -25,6 +25,10 @@ export interface SheetSummary {
   lastCol: number | null;
   frozenRows: number;
   frozenCols: number;
+  /** Columns run right to left (§18.3.1.87 `rightToLeft`; absent: left to right). */
+  rtl?: boolean;
+  /** A chart sheet (§18.3.1.12): one chart and no cells; nothing on it can be changed. */
+  noCells?: boolean;
   hidden: boolean;
   /** Hidden row spans `[first, last]` (hidden or filtered out). */
   hiddenRows: [number, number][];
@@ -135,6 +139,8 @@ export interface WorkbookInfo {
   lost?: string[];
   /** `workbookProtection/@lockStructure` (§18.2.29). */
   structureLocked: boolean;
+  /** Shared for several people the old way: it has a revision log (§18.11). */
+  shared?: boolean;
   /** Cells converted from TCVN3 / VNI fonts to Unicode on open (undo restores them). */
   legacyConverted?: number;
   /** Package variant the next `.xlsx` save produces (`xlsx`, `xlsm`, `xltx`, `xltm`). */
@@ -277,6 +283,8 @@ export interface SheetView {
   scrollY: number;
   width: number;
   height: number;
+  /** The sheet runs right to left: for the layers drawn over the grid (the engine knows). */
+  rtl?: boolean;
 }
 
 /**
@@ -1445,7 +1453,10 @@ export type SheetCommand =
   | { cmd: 'unprotectSheet'; sheet: number; password?: string }
   | { cmd: 'protectWorkbook'; password?: string }
   | { cmd: 'unprotectWorkbook'; password?: string }
+  | { cmd: 'unshareWorkbook' }
   | { cmd: 'moveSheet'; from: number; to: number }
+  /** Copy of a sheet at `to` (the end when left out) → `{ sheet }`. */
+  | { cmd: 'copySheet'; sheet: number; to?: number }
   | { cmd: 'setTabColor'; sheet: number; color?: string | null }
   | { cmd: 'setSheetHidden'; sheet: number; hidden: boolean }
   | { cmd: 'batch'; cmds: SheetCommand[] }
@@ -2331,6 +2342,11 @@ export interface SheetHost {
    * the shared workbook has changed under it. That step is dropped, the workbook is as before.
    */
   collabStepLost?(): boolean;
+  /**
+   * Whether this window may refresh queries on a timer: not while the file is only shown, and
+   * one participant of a live session alone does it. Hosts that leave it out always may.
+   */
+  mayRefreshByItself?(): boolean;
   /** Collaborators' selected cells / ranges (presence), on every change. */
   onSheetPeers?(listener: (peers: SheetPeer[]) => void): () => void;
 }

@@ -590,3 +590,45 @@ fn corpus_files_reopen_with_their_queries() {
         assert_eq!(list["queries"].as_array().unwrap().len(), n, "{file}");
     }
 }
+
+/// Data > Queries & Connections > Properties: the name (followed by the queries that read it),
+/// the description and the refresh interval, kept in the file; one undo step.
+#[test]
+fn properties_of_a_query() {
+    let mut e = SheetEngine::new();
+    e.new_workbook("a.xlsx").unwrap();
+    provide(&mut e, "products.json", &fixture("products.json"));
+    for q in [
+        json!({"name": "Items", "source": {"kind": "json", "file": "products.json"}}),
+        json!({"name": "Top", "source": {"kind": "query", "query": "Items"},
+               "steps": [{"op": "keepTop", "count": 1}]}),
+    ] {
+        exec(
+            &mut e,
+            &json!({"cmd": "querySave", "load": "none", "query": q}),
+        )
+        .unwrap();
+    }
+    let set = |e: &mut SheetEngine, new: &str| {
+        exec(
+            e,
+            &json!({"cmd": "queryProperties", "name": "items", "newName": new,
+                    "description": "From the shop", "refreshMinutes": 15}),
+        )
+    };
+    assert!(set(&mut e, "TOP").is_err(), "a name of another query");
+    assert!(set(&mut e, " ").is_err());
+    set(&mut e, "Goods").unwrap();
+    let mut back = SheetEngine::new();
+    back.open(&e.save("xlsx", 0).unwrap(), "a.xlsx").unwrap();
+    let list = exec(&mut back, &json!({"cmd": "queryList"})).unwrap();
+    assert_eq!(list["queries"][0]["name"], "Goods");
+    assert_eq!(list["queries"][0]["description"], "From the shop");
+    assert_eq!(list["queries"][0]["refreshMinutes"], 15);
+    assert_eq!(list["queries"][1]["refreshMinutes"], 0);
+    let top = exec(&mut back, &json!({"cmd": "queryGet", "name": "Top"})).unwrap();
+    assert_eq!(top["source"]["query"], "Goods");
+    e.undo().unwrap();
+    let list = exec(&mut e, &json!({"cmd": "queryList"})).unwrap();
+    assert_eq!(list["queries"][0]["name"], "Items");
+}

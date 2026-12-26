@@ -1113,7 +1113,10 @@
         "topAndBottom": "Chữ trên và dưới",
         "behind": "Biểu đồ sau chữ",
         "inFront": "Biểu đồ trước chữ"
-      }
+      },
+      "changeType": "Đổi kiểu biểu đồ…",
+      "saveTemplate": "Lưu thành mẫu…",
+      "format": "Định dạng biểu đồ…"
     },
     "picture": {
       "wrapText": "Ngắt dòng quanh",
@@ -2448,7 +2451,10 @@
         "autoFilter": "Dùng Lọc tự động",
         "pivotTables": "Dùng bảng tổng hợp",
         "objects": "Sửa đối tượng (biểu đồ)"
-      }
+      },
+      "unshareTitle": "Bỏ chia sẻ sổ làm việc",
+      "unshareText": "Sổ làm việc sẽ không còn được chia sẻ. Lịch sử thay đổi lưu kèm bị xoá, và người đang mở tệp không lưu thay đổi của họ vào tệp được nữa.",
+      "unshareOk": "Bỏ chia sẻ"
     },
     "dataTools": {
       "columnN": "Cột {{name}}",
@@ -2546,7 +2552,8 @@
         "errors": {
           "noColumns": "Hãy chọn ít nhất một cột để tính tổng phụ.",
           "noData": "Danh sách không có hàng nào dưới tiêu đề.",
-          "badColumn": "Các cột đã chọn nằm ngoài danh sách."
+          "badColumn": "Các cột đã chọn nằm ngoài danh sách.",
+          "tooManyRows": "Các hàng tổng sẽ đẩy cuối danh sách vượt quá hàng cuối của trang tính."
         }
       },
       "outline": {
@@ -2920,6 +2927,14 @@
       "change": "Đổi hình dạng",
       "draw": "Kéo trên các ô để vẽ hình",
       "formatPicture": "Định dạng hình ảnh"
+    },
+    "sheets": {
+      "moveCopyTitle": "Di chuyển hoặc sao chép",
+      "before": "Trước trang tính:",
+      "toEnd": "(chuyển đến cuối)",
+      "createCopy": "Tạo bản sao",
+      "hide": "Ẩn trang tính",
+      "unhide": "Bỏ ẩn trang tính…"
     }
   },
   "recovery": {
@@ -4210,11 +4225,14 @@
       "histogram": "Tần suất",
       "boxWhisker": "Hộp và râu",
       "waterfall": "Thác nước",
-      "funnel": "Phễu"
+      "funnel": "Phễu",
+      "recent": "Gần đây",
+      "scatter": "X Y (Phân tán)",
+      "combo": "Kết hợp"
     },
     "chartKinds": {
-      "column": "Cột",
-      "bar": "Thanh ngang",
+      "column": "Cột nhóm",
+      "bar": "Thanh nhóm",
       "line": "Đường",
       "area": "Vùng",
       "pie": "Tròn",
@@ -4233,11 +4251,11 @@
       "radar": "Radar",
       "radarMarker": "Radar có điểm đánh dấu",
       "radarFilled": "Radar tô màu",
-      "stock": "Chứng khoán (cao–thấp–đóng)",
-      "stockUpDown": "Chứng khoán có thanh tăng/giảm",
-      "stockVolume": "Chứng khoán: khối lượng–cao–thấp–đóng",
-      "stockVolumeUpDown": "Chứng khoán: khối lượng–mở–cao–thấp–đóng",
-      "surface": "Bề mặt",
+      "stock": "Cao–thấp–đóng cửa",
+      "stockUpDown": "Mở cửa–cao–thấp–đóng cửa",
+      "stockVolume": "Khối lượng–cao–thấp–đóng cửa",
+      "stockVolumeUpDown": "Khối lượng–mở cửa–cao–thấp–đóng cửa",
+      "surface": "Đường đồng mức",
       "column3D": "Cột 3D",
       "clusteredColumn3D": "Cột nhóm 3D",
       "stackedColumn3D": "Cột chồng 3D",
@@ -4261,7 +4279,21 @@
       "histogram": "Tần suất (histogram)",
       "pareto": "Pareto",
       "boxWhisker": "Hộp và râu",
-      "funnel": "Phễu"
+      "funnel": "Phễu",
+      "surfaceWireframe3D": "Bề mặt 3-D dạng lưới",
+      "lineMarker": "Đường có điểm đánh dấu",
+      "stackedLineMarker": "Đường xếp chồng có điểm đánh dấu",
+      "percentLineMarker": "Đường xếp chồng 100% có điểm đánh dấu",
+      "scatter": "Phân tán",
+      "scatterSmoothMarker": "Phân tán có đường trơn và điểm đánh dấu",
+      "scatterSmooth": "Phân tán có đường trơn",
+      "scatterLinesMarker": "Phân tán có đường thẳng và điểm đánh dấu",
+      "scatterLines": "Phân tán có đường thẳng",
+      "bubble": "Bong bóng",
+      "combo": "Cột nhóm - Đường",
+      "comboSecondary": "Cột nhóm - Đường trên trục phụ",
+      "comboAreaColumn": "Vùng xếp chồng - Cột nhóm",
+      "comboCustom": "Kết hợp tùy chỉnh"
     },
     "chartTitle": "Tiêu đề",
     "legend": "Chú giải",
@@ -4847,7 +4879,18 @@
       "diagram": "Chèn sơ đồ thông minh",
       "icon": "Chèn biểu tượng",
       "video": "Chèn video"
-    }
+    },
+    "chartYValues": "Giá trị Y",
+    "chartSize": "Kích thước",
+    "chartMoreKinds": "Hình dạng khác",
+    "chartRecentHint": "Mục này gồm các biểu đồ dùng gần đây.",
+    "chartRecentEmpty": "Biểu đồ đã chèn hoặc đã đổi sang sẽ có ở đây.",
+    "comboHint": "Chọn kiểu biểu đồ và trục cho từng chuỗi dữ liệu:",
+    "comboSeriesName": "Tên chuỗi",
+    "comboType": "Kiểu biểu đồ",
+    "comboSecondaryAxis": "Trục phụ",
+    "comboTypeOf": "Kiểu biểu đồ của {{name}}",
+    "comboSecondaryOf": "{{name}} trên trục phụ"
   },
   "review": {
     "title": "Xem lại",
@@ -5298,7 +5341,8 @@
       "slate": "Đá phiến",
       "night": "Ban đêm",
       "blueprint": "Bản vẽ",
-      "minimal": "Tối giản"
+      "minimal": "Tối giản",
+      "standard": "Chuẩn"
     },
     "palette": {
       "colorful": "Nhiều màu (chủ đề)",
@@ -9993,7 +10037,9 @@
       "cells": "Đã dịch {{count}} ô.",
       "deck": "Đã mở bản dịch “{{name}}” ({{count}} khối văn bản). Bản trình chiếu gốc không thay đổi.",
       "nothing": "Không có văn bản nào cần dịch.",
-      "shapes": "Đã dịch {{count}} hình."
+      "shapes": "Đã dịch {{count}} hình.",
+      "moved": "Trang chiếu hoặc văn bản đã thay đổi trong lúc dịch: không thay gì cả.",
+      "left": "Đã dịch {{count}} hình; {{left}} hình đã thay đổi trong lúc dịch nên được giữ nguyên."
     },
     "errors": {
       "unavailable": "Chưa có dịch vụ dịch (quản trị viên chưa cấu hình).",
@@ -10398,6 +10444,16 @@
       "value": "Giá trị (để trống: ô trống)",
       "noneIsAll": "Cột (không chọn: tất cả)",
       "wholeNumber": "Nhập số nguyên trong khoảng cho phép."
+    },
+    "properties": {
+      "title": "Thuộc tính truy vấn",
+      "name": "Tên",
+      "description": "Mô tả",
+      "taken": "Một truy vấn khác đã có tên này.",
+      "source": "Nguồn",
+      "every": "Làm mới mỗi",
+      "minutes": "phút",
+      "everyHint": "Khi tệp đang mở, và chỉ sau khi dữ liệu đã được nạp hoặc làm mới trong phiên này."
     }
   },
   "showRecord": {
@@ -20032,7 +20088,8 @@
         "recentSources": "Nguồn gần đây",
         "connections": "Kết nối hiện có",
         "reapply": "Áp dụng lại",
-        "forecastSheet": "Trang dự báo"
+        "forecastSheet": "Trang dự báo",
+        "properties": "Thuộc tính"
       },
       "review": {
         "spellingDialog": "Soát chính tả và ngữ pháp…",
@@ -20059,7 +20116,8 @@
         "showNote": "Hiện/ẩn ghi chú",
         "showAllNotes": "Hiện mọi ghi chú",
         "prevNote": "Ghi chú trước",
-        "nextNote": "Ghi chú sau"
+        "nextNote": "Ghi chú sau",
+        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc"
       },
       "format": {
         "lockCell": "Khoá ô",
@@ -22873,5 +22931,81 @@
     "newLabelTitle": "Nhãn mới",
     "numberingTitle": "Đánh số chú thích",
     "format": "&Kiểu số:"
+  },
+  "unsaved": {
+    "title": "Thay đổi chưa lưu",
+    "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
+    "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
+    "save": "&Lưu",
+    "dontSave": "&Không lưu",
+    "cancel": "Huỷ"
+  },
+  "pdfRound32": {
+    "info": "Thông tin...",
+    "preview": "Xem trước chữ ký",
+    "look": "Kiểu hiển thị",
+    "create": "Tạo...",
+    "edit": "Sửa...",
+    "standard": "Kiểu chuẩn",
+    "textOnly": "Chỉ có chữ",
+    "nameOnly": "Chỉ có tên",
+    "invisible": "Chữ ký này không hiển thị trên trang.",
+    "text": "Nội dung khi ký",
+    "noReason": "(Không ghi lý do)",
+    "reason1": "Tôi là người soạn tài liệu này",
+    "reason2": "Tôi đã đọc tài liệu này",
+    "reason3": "Tôi phê duyệt tài liệu này",
+    "reason4": "Tôi đồng ý với nội dung tài liệu này",
+    "reason5": "Tôi xác nhận tài liệu này là đúng",
+    "otherReason": "Lý do khác...",
+    "yourReason": "Lý do của bạn",
+    "range": "Phạm vi trang",
+    "all": "Tất cả các trang",
+    "pages": "Trang:",
+    "of": "trên {{n}}",
+    "sample": "Ví dụ: 1,5-9,12",
+    "subset": "Tập con:",
+    "lock": "Khóa tài liệu sau khi ký",
+    "multiple": "Áp dụng cho nhiều tệp...",
+    "noPages": "Không có trang nào của tài liệu nằm trong phạm vi này.",
+    "lookTitle": "Kiểu hiển thị chữ ký",
+    "lookName": "Tên kiểu",
+    "graphic": "Hình hoặc tên",
+    "gNothing": "Không có",
+    "gName": "Tên người ký",
+    "gPicture": "Hình:",
+    "lines": "Chữ",
+    "l_name": "Tên",
+    "l_date": "Ngày",
+    "l_reason": "Lý do",
+    "l_location": "Địa điểm",
+    "l_subject": "Chủ thể chứng thư",
+    "labels": "Ghi nhãn trước nội dung",
+    "needLook": "Hãy nhập tên cho kiểu này.",
+    "lookTaken": "Đã có kiểu mang tên này.",
+    "badPicture": "Không đọc được hình: {{error}}",
+    "yourName": "Tên của bạn",
+    "filesTitle": "Ký nhiều tệp",
+    "filesNote": "Các tệp được ký ở cùng vị trí, với cùng thiết lập. Bản đã ký được lưu trong thư mục này; các tệp gốc không thay đổi.",
+    "addFiles": "Thêm tệp...",
+    "removeFile": "Bỏ",
+    "folder": "Lưu vào",
+    "needFiles": "Hãy thêm các tệp cần ký.",
+    "needFolder": "Hãy chọn thư mục cho các bản đã ký.",
+    "signedMany": "Đã ký: {{n}} trên {{total}} tệp.",
+    "savedIn": "Đã lưu trong {{folder}}",
+    "locked": "Tài liệu này đã bị khóa khi ký. Không thể sửa đổi; thay đổi vừa rồi đã được hoàn lại.",
+    "lockedState": "Không được phép thay đổi sau chữ ký này.",
+    "needPassword": "Không dùng được danh tính số hoặc mật khẩu cho các tệp này."
+  },
+  "pdfRedact34": {
+    "title": "Áp dụng che nội dung",
+    "left": "Các từ đã che có thể vẫn còn ở những chỗ sau. Hãy kiểm tra trước khi gửi tệp:",
+    "bookmarks": "dấu trang",
+    "fields": "trường biểu mẫu",
+    "comments": "chú thích và liên kết",
+    "attachments": "tệp đính kèm (chưa kiểm tra)",
+    "other": "tập lệnh, tên hoặc nhãn",
+    "properties": "Đã xoá các thuộc tính tài liệu có chứa những từ này."
   }
 }

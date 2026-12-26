@@ -17,9 +17,61 @@ use bo_model::sheet::{
     Worksheet,
 };
 
+/// A `*` / `?` pattern (`~` escapes) prepared for matching many texts, case-insensitive.
+#[derive(Debug, Clone)]
+pub(crate) struct Wildcard {
+    /// Lower-case pattern.
+    chars: Vec<char>,
+    /// The pattern without wildcards, or with one `*` at its end only: the lower-case
+    /// text to compare, and whether the text only has to begin with it.
+    plain: Option<(String, bool)>,
+}
+
+impl Wildcard {
+    pub(crate) fn new(pattern: &str) -> Self {
+        let lower = pattern.to_lowercase();
+        let special = |s: &str| s.contains(['*', '?', '~']);
+        let plain = match lower.strip_suffix('*') {
+            Some(head) if !special(head) => Some((head.to_owned(), true)),
+            _ if !special(&lower) => Some((lower.clone(), false)),
+            _ => None,
+        };
+        Wildcard {
+            chars: lower.chars().collect(),
+            plain,
+        }
+    }
+
+    pub(crate) fn matches(&self, text: &str) -> bool {
+        let Some((want, prefix)) = &self.plain else {
+            return wildcard_chars(&self.chars, text);
+        };
+        let (a, b) = (text.as_bytes(), want.as_bytes());
+        if text.is_ascii() {
+            let head = if *prefix {
+                a.get(..b.len())
+            } else {
+                Some(a).filter(|a| a.len() == b.len())
+            };
+            return head.is_some_and(|h| h.eq_ignore_ascii_case(b));
+        }
+        let lower = text.to_lowercase();
+        if *prefix {
+            lower.starts_with(want.as_str())
+        } else {
+            lower == *want
+        }
+    }
+}
+
 /// `*` / `?` wildcard match (`~` escapes), case-insensitive.
 pub fn wildcard_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    wildcard_chars(&p, text)
+}
+
+/// [`wildcard_match`] with a lower-case pattern.
+fn wildcard_chars(p: &[char], text: &str) -> bool {
     let t: Vec<char> = text.to_lowercase().chars().collect();
     // Iterative matcher with backtracking on the last `*`.
     let (mut pi, mut ti) = (0usize, 0usize);
@@ -77,6 +129,13 @@ fn custom_match(c: &CustomFilter, value: &CellValue, text: &str) -> bool {
             "greaterThan" => n > v,
             _ => n == v,
         };
+    }
+    // Less and greater compare numbers with numbers and texts with texts (measured): an empty
+    // cell, a truth value or an error is neither.
+    let ordered = matches!(value, CellValue::Text(_) | CellValue::RichText(_))
+        && c.val.trim().parse::<f64>().is_err();
+    if !ordered && (op.starts_with("less") || op.starts_with("greater")) {
+        return false;
     }
     let a = text.to_lowercase();
     let b = c.val.to_lowercase();
@@ -701,6 +760,41 @@ mod tests {
             },
         );
         assert_eq!(hidden(&bottom50), vec![2, 4, 6]);
+    }
+
+    /// As measured: "less than 5" does not keep blanks, "greater than 5" keeps no text.
+    #[test]
+    fn less_and_greater_compare_like_with_like() {
+        use bo_model::sheet::CellError;
+        let text = |t: &str| CellValue::Text(t.into());
+        let cells = [
+            (CellValue::Number(3.0), "3"),
+            (CellValue::Number(8.0), "8"),
+            (text("abc"), "abc"),
+            (text("zzz"), "zzz"),
+            (text("7"), "7"),
+            (CellValue::Empty, ""),
+            (CellValue::Bool(true), "TRUE"),
+            (CellValue::Error(CellError::NA), "#N/A"),
+            (text(""), ""),
+        ];
+        let kept = |op: &str, val: &str| -> Vec<usize> {
+            let c = CustomFilter {
+                operator: Some(op.into()),
+                val: val.into(),
+            };
+            (0..cells.len())
+                .filter(|&i| custom_match(&c, &cells[i].0, cells[i].1))
+                .collect()
+        };
+        assert_eq!(kept("greaterThan", "5"), [1]);
+        assert_eq!(kept("greaterThanOrEqual", "8"), [1]);
+        assert_eq!(kept("lessThan", "5"), [0]);
+        assert_eq!(kept("lessThanOrEqual", "3"), [0]);
+        assert_eq!(kept("notEqual", "3"), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(kept("greaterThan", "b"), [3]);
+        assert_eq!(kept("lessThan", "b"), [2, 4, 8]);
+        assert_eq!(kept("greaterThanOrEqual", "abc"), [2, 3]);
     }
 
     #[test]

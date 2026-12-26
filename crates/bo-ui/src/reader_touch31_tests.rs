@@ -63,6 +63,20 @@ fn the_page_number_changes_when_a_page_passes_the_middle() {
 }
 
 #[test]
+fn a_new_window_size_keeps_the_page_with_the_most_room() {
+    let mut w = window(5);
+    w.run_command("zoom.width", &Fixed);
+    let v = w.view_mut().expect("view");
+    let f = v.frame();
+    let top = v.page_rect(1).expect("page")[1] - f[1];
+    // Page 1 still covers the upper 40 % of the view.
+    v.scroll_by(0.0, top - f[3] * 0.4);
+    assert_eq!(v.current_page(), 1);
+    v.set_frame([f[0], f[1], f[2], f[3] + 4.0], 1.0);
+    assert_eq!(v.current_page(), 1);
+}
+
+#[test]
 fn going_to_a_short_page_shows_its_number() {
     let mut w = window(7);
     let v = w.view_mut().expect("view");

@@ -10,16 +10,20 @@ use bo_sign::testing::{to_pkcs12, TestPki};
 use bo_sign::Signer as _;
 use std::path::PathBuf;
 
-const PASSWORD: &str = "s3cret-Pä55";
+pub(super) const PASSWORD: &str = "s3cret-Pä55";
 
 /// A folder of its own, removed at the end.
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Self {
+    pub(super) fn new(name: &str) -> Self {
         let p = std::env::temp_dir().join(format!("bo-ids25-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&p).expect("folder");
         Self(p)
+    }
+
+    pub(super) fn path(&self) -> &std::path::Path {
+        &self.0
     }
 }
 
@@ -29,7 +33,7 @@ impl Drop for Folder {
     }
 }
 
-fn reader(bytes: Vec<u8>, folder: &Folder) -> ReaderWindow {
+pub(super) fn reader(bytes: Vec<u8>, folder: &Folder) -> ReaderWindow {
     let mut w = ReaderWindow::new("en-US");
     w.handle(Input::Scale(1.25), &Fixed);
     let (width, height) = (1500.0, 1100.0);
@@ -40,7 +44,7 @@ fn reader(bytes: Vec<u8>, folder: &Folder) -> ReaderWindow {
     w
 }
 
-fn texts(w: &mut ReaderWindow) -> Vec<String> {
+pub(super) fn texts(w: &mut ReaderWindow) -> Vec<String> {
     let mut rec = Rec::default();
     w.paint(&mut rec);
     rec.texts
@@ -54,7 +58,7 @@ fn click(w: &mut ReaderWindow, x: f32, y: f32) {
 }
 
 /// Click button `id` of the front dialog where it is painted.
-fn button(w: &mut ReaderWindow, id: &str) {
+pub(super) fn button(w: &mut ReaderWindow, id: &str) {
     texts(w);
     let f = w.form25().expect("a dialog");
     let i = f.index_of(id, 0).expect("control");
@@ -62,15 +66,15 @@ fn button(w: &mut ReaderWindow, id: &str) {
     click(w, r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
 }
 
-fn title(w: &mut ReaderWindow) -> String {
+pub(super) fn title(w: &mut ReaderWindow) -> String {
     w.form25().map(|f| f.title.clone()).unwrap_or_default()
 }
 
-fn enter(w: &mut ReaderWindow) {
+pub(super) fn enter(w: &mut ReaderWindow) {
     w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
 }
 
-fn add_file_id(w: &mut ReaderWindow, folder: &Folder, p12: &[u8]) {
+pub(super) fn add_file_id(w: &mut ReaderWindow, folder: &Folder, p12: &[u8]) {
     let file = folder.0.join("me.p12");
     std::fs::write(&file, p12).expect("write");
     button(w, "add");
@@ -190,12 +194,12 @@ fn place_sign_and_validate_with_the_own_trusted_list() {
     assert!(texts(&mut w)
         .iter()
         .any(|t| t.starts_with("No digital ID yet")));
-    w.form25()
-        .expect("sign")
-        .set("reason", Val::Text("Approved".into()));
+    let f = w.form25().expect("sign");
+    f.set("reason", Val::Pick(6));
+    f.set("other", Val::Text("Approved".into()));
     add_file_id(&mut w, &folder, &p12);
     assert_eq!(title(&mut w), "Sign Document");
-    assert_eq!(w.form25().expect("sign").text("reason"), "Approved");
+    assert_eq!(w.form25().expect("sign").text("other"), "Approved");
     w.handle(Input::Text("no".into()), &Fixed);
     enter(&mut w);
     assert!(texts(&mut w)

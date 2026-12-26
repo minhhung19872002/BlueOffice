@@ -120,7 +120,7 @@ impl PdfDocument {
     }
 
     /// Every action of widget `f` as the file has it: trigger, what it does, its dictionary.
-    pub(super) fn raw_actions(&self, f: &FormField) -> Vec<(FieldAction, Dictionary)> {
+    pub(crate) fn raw_actions(&self, f: &FormField) -> Vec<(FieldAction, Dictionary)> {
         let pages = self.pages.iter().map(|p| p.id).collect::<Vec<_>>();
         let mut out = Vec::new();
         let mut add = |trigger: &str, d: &Dictionary| {

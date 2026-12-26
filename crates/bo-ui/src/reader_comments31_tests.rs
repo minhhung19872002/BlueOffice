@@ -41,6 +41,16 @@ fn key(w: &mut ReaderWindow, k: Key) {
     w.paint(&mut Nowhere);
 }
 
+/// Ctrl+Enter sends the reply typed.
+fn send(w: &mut ReaderWindow) {
+    let ctrl = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    w.handle(Input::Key(Key::Enter, ctrl), &Fixed);
+    w.paint(&mut Nowhere);
+}
+
 fn card(w: &ReaderWindow, author: &str) -> [f32; 4] {
     let mut rows = w.panels8.rows.iter();
     rows.find_map(|(b, h)| match h {
@@ -82,7 +92,7 @@ fn comments_in_one_place_are_told_apart() {
     assert_eq!(selected(&w), "P1");
     // The reply goes to the one selected, which stays selected.
     w.panels8.reply = Some("answer".into());
-    key(&mut w, Key::Enter);
+    send(&mut w);
     assert_eq!(selected(&w), "P1");
     let t = w.view().expect("view").doc().comment_threads();
     let replies: Vec<usize> = t.iter().map(|t| t.replies.len()).collect();
@@ -139,7 +149,7 @@ fn exported_comments_bring_their_replies() {
     let b = card(&w, "P0");
     click(&mut w, b);
     w.panels8.reply = Some("answer".into());
-    key(&mut w, Key::Enter);
+    send(&mut w);
     let _ = w.take_requests();
     for cmd in ["comment.exportFdf", "comment.exportXfdf"] {
         w.run_command(cmd, &Fixed);
@@ -161,7 +171,7 @@ fn a_deleted_comment_takes_its_replies_whichever_way() {
         let b = card(&w, "P0");
         click(&mut w, b);
         w.panels8.reply = Some("answer".into());
-        key(&mut w, Key::Enter);
+        send(&mut w);
         assert_eq!(selected(&w), "P0");
         let count = |w: &ReaderWindow| w.view().expect("view").doc().annotations().len();
         assert_eq!(count(&w), 3);

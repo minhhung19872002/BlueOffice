@@ -234,6 +234,42 @@ fn what_another_page_draws_stays() {
 }
 
 #[test]
+fn pages_that_repeat_the_words_are_told() {
+    let page = |content: usize| {
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents {content} 0 R >>")
+    };
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 \
+         /Resources << /Font << /F1 9 0 R >> >> >>"
+            .to_owned(),
+        page(6),
+        page(7),
+        page(8),
+        // The first page says it a second time, below the area.
+        stream(
+            "",
+            "BT /F1 12 Tf 20 250 Td (This is Harriet Lane) Tj 0 -200 Td (for Harriet) Tj ET",
+        ),
+        stream("", "BT /F1 12 Tf 20 250 Td (This page, not this one) Tj ET"),
+        stream("", "BT /F1 12 Tf 20 250 Td [(Har) -20 (riet)] TJ ET"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    let refs: Vec<&str> = objs.iter().map(String::as_str).collect();
+    let mut d = open(build_pdf(&refs));
+    let r = d.redact(&[(0, [0.0, 0.0, 300.0, 100.0])]).expect("redacts");
+    assert_eq!((r.pages, r.left), (vec![0, 2], Vec::new()));
+    // Those pages are left as they are.
+    let text = said(&d.save().expect("saves"));
+    assert!(text.contains("for Harriet") && text.contains("riet") && !text.contains("Lane"));
+    // Nothing said, nothing told.
+    let r = d
+        .redact(&[(1, [0.0, 200.0, 300.0, 300.0])])
+        .expect("redacts");
+    assert_eq!(r.pages, [] as [usize; 0]);
+}
+
+#[test]
 fn what_cannot_be_removed_is_told() {
     let objs = [
         "<< /Type /Catalog /Pages 2 0 R /Outlines 6 0 R /AcroForm << /Fields [8 0 R] >> /Names \

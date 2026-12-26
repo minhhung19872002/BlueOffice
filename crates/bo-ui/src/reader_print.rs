@@ -19,6 +19,9 @@ mod sub6;
 #[path = "reader_print31.rs"]
 mod wait31;
 pub use wait31::PaperAnswer;
+#[path = "reader_print33.rs"]
+mod able33;
+pub(crate) use able33::Spot33;
 #[path = "reader_print32.rs"]
 mod editor32;
 use editor32::Group32;
@@ -82,12 +85,16 @@ pub enum Orientation {
 }
 
 /// A printer's paper: size and printable area (x y w h), in points.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Paper {
     /// Width and height.
     pub size: (f32, f32),
     /// Printable area.
     pub area: [f32; 4],
+    /// The printer prints on one side only.
+    pub one_sided: bool,
+    /// The printer does not collate copies.
+    pub uncollated: bool,
 }
 
 impl Paper {
@@ -98,6 +105,7 @@ impl Paper {
         Self {
             size: (self.size.1, self.size.0),
             area: [y, (self.size.0 - x - w).max(0.0), h, w],
+            ..self
         }
     }
 }
@@ -126,6 +134,8 @@ enum Range {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
     Printer,
+    /// The sign beside the sample of page ranges (round 33).
+    Info,
     /// Item of the open drop-down list.
     Item(usize),
     Properties,
@@ -324,6 +334,10 @@ pub struct PrintDialog {
     cut_marks: bool,
     labels: bool,
     paper_by_page: bool,
+    /// Round 33: "Auto portrait/landscape" was left for another Print Handling; the reader's
+    /// both-sides choice before Booklet.
+    auto_left33: bool,
+    sides_before33: Option<bool>,
     /// Bleed Marks, and whether the document has comments to summarize (round 9).
     bleed: bool,
     has_comments: bool,
@@ -427,6 +441,8 @@ impl PrintDialog {
             frame: [0.0; 4],
             parts: Vec::new(),
             hover: None,
+            auto_left33: false,
+            sides_before33: None,
             preview_rect: [0.0; 4],
             window: ((1500.0, 1000.0), 1.0),
             sub: sub6::Sub6::default(),
@@ -481,6 +497,7 @@ impl PrintDialog {
         let base = self.known_paper31().unwrap_or(Paper {
             size: (612.0, 792.0),
             area: [18.0, 18.0, 576.0, 756.0],
+            ..Paper::default()
         });
         // Page Setting's paper replaces the printer's, keeping the printer's unprintable edges.
         let base = match self.sub.paper_pt() {
@@ -500,6 +517,7 @@ impl PrintDialog {
                 Paper {
                     size: (w, h),
                     area: [x, y, (w - x - r).max(36.0), (h - y - btm).max(36.0)],
+                    ..base
                 }
             }
             None => base,
@@ -537,7 +555,7 @@ impl PrintDialog {
             copies: 1,
             collate: true,
         };
-        let mut sheets = crate::reader_impose::plan(
+        let mut sheets = crate::reader_impose::plan_fitted(
             &self.pages(),
             &|i| self.size_of(i),
             view,
@@ -571,8 +589,11 @@ impl PrintDialog {
     fn paper_rect(&self) -> ([f32; 4], f32) {
         let paper = self.paper();
         let pv = self.preview_rect;
-        let k = (pv[2] / paper.size.0.max(1.0)).min(pv[3] / paper.size.1.max(1.0));
-        let (w, h) = ((paper.size.0 * k).round(), (paper.size.1 * k).round());
+        // Tile Large Pages shows all the sheets of a page laid together.
+        let (cols, rows) = self.tiles33().map_or((1, 1), |t| t.1);
+        let all = (paper.size.0 * cols as f32, paper.size.1 * rows as f32);
+        let k = (pv[2] / all.0.max(1.0)).min(pv[3] / all.1.max(1.0));
+        let (w, h) = ((all.0 * k).round(), (all.1 * k).round());
         (
             [
                 (pv[0] + (pv[2] - w) / 2.0).round(),
@@ -586,6 +607,9 @@ impl PrintDialog {
 
     /// Pages on the sheet shown, placed on the preview's paper.
     fn shown(&self) -> Vec<Shown> {
+        if let Some(whole) = self.tiled33() {
+            return vec![whole];
+        }
         let sheets = self.sheets();
         let Some(sheet) = sheets.get(self.preview_at.min(sheets.len().saturating_sub(1))) else {
             return Vec::new();
@@ -621,7 +645,8 @@ impl PrintDialog {
     fn item_count(&self, part: Part) -> usize {
         match part {
             Part::Printer => self.printers.len(),
-            Part::Subset | Part::Orientation | Part::BookletSubset => 3,
+            Part::Orientation => 3 - self.first_orientation33(),
+            Part::Subset | Part::BookletSubset => 3,
             Part::What => 5,
             Part::PerSheet => 6,
             Part::Order => 4,
@@ -635,7 +660,9 @@ impl PrintDialog {
         match part {
             Part::Printer => self.printer,
             Part::Subset => usize::from(self.subset),
-            Part::Orientation => self.orientation as usize,
+            Part::Orientation => {
+                (self.orientation as usize).saturating_sub(self.first_orientation33())
+            }
             Part::What => WHAT.iter().position(|w| *w == self.what).unwrap_or(1),
             Part::PerSheet if self.custom => PER_SHEET.len(),
             Part::PerSheet => PER_SHEET
@@ -666,7 +693,7 @@ impl PrintDialog {
                 "pdfPrint.orientAuto",
                 "pdfPrint.orientPortrait",
                 "pdfPrint.orientLandscape",
-            ]),
+            ][self.first_orientation33()..]),
             Part::What => key(&[
                 "pdfPrint.whatDoc",
                 "pdfPrint.whatMarkups",
@@ -697,14 +724,18 @@ impl PrintDialog {
     /// Item `i` of the drop-down list of `part` chosen.
     fn choose(&mut self, part: Part, i: usize) {
         match part {
-            Part::Printer if i < self.printers.len() => self.printer = i,
+            Part::Printer if i < self.printers.len() => {
+                self.printer = i;
+                self.printer_known33();
+            }
             Part::Subset => self.subset = i.min(2) as u8,
             Part::Orientation => {
                 self.orientation = [
                     Orientation::Auto,
                     Orientation::Portrait,
                     Orientation::Landscape,
-                ][i.min(2)];
+                ][(i + self.first_orientation33()).min(2)];
+                self.auto_left33 = false;
             }
             Part::What => self.what = WHAT[i.min(4)],
             Part::PerSheet => {
@@ -1049,6 +1080,7 @@ impl PrintDialog {
         if self.editor {
             self.place_editor();
         }
+        self.place_info33();
         // The open drop-down list under its box.
         if let Some(d) = self.drop {
             let b = self.rect(d);
@@ -1135,7 +1167,7 @@ impl PrintDialog {
             // Not offered (drawn disabled).
             Part::Advanced => self.open_sub(sub6::Panel::Advanced),
             Part::PageSetting => self.open_sub(sub6::Panel::PageSetting),
-            Part::Item(_) => {}
+            Part::Item(_) | Part::Info => {}
             // Round 12: Bleed Marks only with Scale, like the reference.
             Part::Bleed if self.handling != Handling::Scale => {}
             Part::Bleed => self.bleed = !self.bleed,
@@ -1171,7 +1203,7 @@ impl PrintDialog {
             }
             Part::Slider => {
                 let r = self.rect(Part::Slider);
-                let n = self.sheet_count();
+                let n = self.preview_count33();
                 let t = ((x - r[0]) / r[2].max(1.0)).clamp(0.0, 1.0);
                 self.preview_at =
                     ((t * n.saturating_sub(1) as f32).round() as usize).min(n.saturating_sub(1));
@@ -1214,20 +1246,15 @@ impl PrintDialog {
                 self.scaling = s;
                 return self.relayout_after(None);
             }
-            Part::Duplex if matches!(self.handling, Handling::Tile | Handling::Booklet) => {}
+            Part::Duplex if !self.sides_free33() => {}
             Part::Duplex => self.duplex = !self.duplex,
             Part::Flip(long) => {
-                if self.duplex {
+                if self.flips_free33() {
                     self.flip_long = long;
                 }
             }
             Part::Handling(h) => {
-                self.handling = h;
-                // A booklet is printed on both sides, flipped on the short edge.
-                if h == Handling::Booklet {
-                    self.duplex = true;
-                    self.flip_long = false;
-                }
+                self.handled33(h);
                 self.preview_at = 0;
                 return self.relayout_after(None);
             }
@@ -1237,7 +1264,7 @@ impl PrintDialog {
             Part::Center => self.center = !self.center,
             Part::PrevPage => self.preview_at = self.preview_at.saturating_sub(1),
             Part::NextPage => {
-                let n = self.sheet_count();
+                let n = self.preview_count33();
                 self.preview_at = (self.preview_at + 1).min(n.saturating_sub(1));
             }
             Part::Ok => return self.settings().map(PrintAction::Print),
@@ -1393,7 +1420,7 @@ impl PrintDialog {
                 self.sync_copies();
             }
             Key::PageDown => {
-                let n = self.sheet_count();
+                let n = self.preview_count33();
                 self.preview_at = (self.preview_at + 1).min(n.saturating_sub(1));
             }
             Key::PageUp => self.preview_at = self.preview_at.saturating_sub(1),
@@ -1710,6 +1737,7 @@ impl PrintDialog {
             pt[1] + pt[3] + self.px(8.0),
             TEXT,
         );
+        self.paint_info33(p);
         let sb = self.rect(Part::Subset);
         self.text_in(
             p,
@@ -1739,26 +1767,23 @@ impl PrintDialog {
         self.paint_handling(p, s, caret);
         // Both sides, rotate and centre (an untitled group like the reference's).
         self.group(p, "", self.group_rect(Group32::Sides));
-        // Round 12: Tile Large Pages and Booklet fix both sides (grey, like the reference).
-        if self.handling == Handling::Booklet {
-            // Round 14: a booklet is printed on both sides: ticked and grey (the reference).
-            self.check_grey_on14(p, self.rect(Part::Duplex), s.get("pdfPrint.duplex"));
-        } else if self.handling == Handling::Tile {
-            self.check_off(p, self.rect(Part::Duplex), s.get("pdfPrint.duplex"));
+        let (r, both) = (self.rect(Part::Duplex), s.get("pdfPrint.duplex"));
+        if self.sides_free33() {
+            self.check(p, r, self.duplex, both);
+        } else if self.duplex {
+            self.check_grey_on14(p, r, both);
         } else {
-            self.check(
-                p,
-                self.rect(Part::Duplex),
-                self.duplex,
-                s.get("pdfPrint.duplex"),
-            );
+            self.check_off(p, r, both);
         }
         for (long, key) in [(true, "pdfPrint.flipLong"), (false, "pdfPrint.flipShort")] {
             let r = self.rect(Part::Flip(long));
-            if self.duplex {
+            if self.flips_free33() {
                 self.radio(p, r, self.flip_long == long, s.get(key));
             } else {
                 self.radio_off(p, r, s.get(key));
+                if self.flip_long == long {
+                    self.grey_dot33(p, r);
+                }
             }
         }
         self.paint_rotate(p, s);
@@ -1834,6 +1859,7 @@ impl PrintDialog {
                 self.text_in(p, &self.item_label(d, i, s), r, self.px(4.8), TEXT);
             }
         }
+        self.paint_hint33(p, s);
         self.paint_ring(p);
         self.paint_sub(p, s, caret);
     }
@@ -1862,7 +1888,9 @@ impl PrintDialog {
         self.label(p, s.get("pdfPrint.zoom"), x, y, TEXT);
         if let Some(z) = shown.first().map(|it| it.zoom) {
             let (x, y) = at(to[1][0], to[1][1]);
-            self.label(p, &format!("{:.2}%", z * 100.0), x, y, TEXT);
+            let z = format!("{:.2}", z * 100.0);
+            let z = z.strip_suffix(".00").unwrap_or(&z);
+            self.label(p, &format!("{z}%"), x, y, TEXT);
         }
         let (x, y) = at(to[2][0], to[2][1]);
         self.label(p, &format!("{}:", s.get("pdfPrint.document")), x, y, TEXT);
@@ -1949,10 +1977,11 @@ impl PrintDialog {
                 p.text(&label, d[0] + 2.0, d[1] + 1.0, st, TEXT);
             }
         }
+        self.paint_tiles33(p, s, pr);
         p.pop_clip();
         p.raw_colours(false);
         // Page buttons, slider and position.
-        let n = self.sheet_count();
+        let n = self.preview_count33();
         let at_n = self.preview_at.min(n - 1) + 1;
         for (part, left) in [(Part::PrevPage, true), (Part::NextPage, false)] {
             let r = self.rect(part);
@@ -2444,6 +2473,7 @@ mod tests {
             PaperAnswer::Known(Paper {
                 size: (612.0, 792.0),
                 area: [18.0, 18.0, 576.0, 756.0],
+                ..Paper::default()
             }),
         );
         d.layout(&Fixed, (1600.0, 1000.0), 1.25);
@@ -2451,19 +2481,22 @@ mod tests {
             let (x, y) = centre(d, part);
             d.press(x, y)
         };
-        // Fit to the printable area: 576 / 612 of the page.
+        // Fit to the printable area less a millimetre.
         let req = d.preview_requests();
         assert_eq!(req.len(), 1);
-        assert!((d.shown()[0].zoom - 576.0 / 1224.0).abs() < 1e-3);
+        assert!((d.shown()[0].zoom - (576.0 - 72.0 / 25.4) / 1224.0).abs() < 1e-3);
         // Tile Large Pages at 100 %: the 17 × 22 inch page on 3 × 3 sheets, the letter page
         // (larger than the printable area) on 2 × 2.
         click(&mut d, Part::Handling(Handling::Tile));
         click(&mut d, Part::Labels);
         assert_eq!(d.sheet_count(), 13);
-        assert_eq!(d.shown()[0].tile, Some((1, 1)));
+        // The preview shows the two pages, each with its sheets laid together.
+        assert_eq!(d.preview_count33(), 2);
+        assert_eq!(d.tiles33().map(|t| t.1), Some((3, 3)));
+        assert_eq!(d.shown()[0].src, [0.0, 0.0, 1224.0, 1584.0]);
         // Landscape, Annotations only, overprint, as image.
         click(&mut d, Part::Orientation);
-        click(&mut d, Part::Item(2));
+        click(&mut d, Part::Item(1));
         assert_eq!(d.paper().size, (792.0, 612.0));
         click(&mut d, Part::What);
         click(&mut d, Part::Item(4));
@@ -2500,6 +2533,7 @@ mod tests {
             PaperAnswer::Known(Paper {
                 size: (612.0, 792.0),
                 area: [18.0, 18.0, 576.0, 756.0],
+                ..Paper::default()
             }),
         );
         d.layout(&Fixed, (1600.0, 1000.0), 1.25);
@@ -2517,8 +2551,8 @@ mod tests {
         let (pr, k) = d.paper_rect();
         let ml: f32 = 20.0 / 25.4 * 72.0;
         let mt: f32 = 10.0 / 25.4 * 72.0;
-        let inner_w = 595.28 - 36.0 - ml;
-        let inner_h = 841.89 - 36.0 - mt;
+        let inner_w = 595.28 - 36.0 - ml - 72.0 / 25.4;
+        let inner_h = 841.89 - 36.0 - mt - 72.0 / 25.4;
         let fit = (inner_w / 612.0).min(inner_h / 792.0);
         assert!((after.zoom - fit).abs() < 1e-3, "{} vs {fit}", after.zoom);
         assert!(after.dest[0] >= pr[0] + (18.0 + ml) * k - 0.5);

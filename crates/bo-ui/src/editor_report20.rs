@@ -81,7 +81,7 @@ impl EditorWindow {
                 .flat_map(|p| p.items.iter().map(|t| (p.page, t)))
         };
         self.report20 = Report20 {
-            doc: self.doc_stem(),
+            doc: self.doc_key33(),
             elements: all().filter(|(_, t)| t.kind != "Artifact").count(),
             pages: pages.len(),
             unsure: all()
@@ -110,7 +110,7 @@ impl EditorWindow {
     /// The tags the report is about are gone (undo).
     pub(crate) fn recheck_report20(&mut self) {
         if !self.report20.doc.is_empty()
-            && self.report20.doc == self.doc_stem()
+            && self.report20.doc == self.doc_key33()
             && self.with_doc(|d| Ok(d.structure().is_empty())) == Ok(true)
         {
             self.report20 = Report20::default();
@@ -123,7 +123,7 @@ impl EditorWindow {
             return;
         }
         let s = &self.report20;
-        if s.doc.is_empty() || !self.r.showing_doc() || s.doc != self.doc_stem() {
+        if s.doc.is_empty() || !self.r.showing_doc() || s.doc != self.doc_key33() {
             if self.r.panel() == Some(Panel::Report) {
                 self.r.toggle_panel(Panel::Report);
             }

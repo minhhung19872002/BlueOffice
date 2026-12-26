@@ -59,6 +59,8 @@ pub struct DatabaseRange {
     pub sort_case_sensitive: bool,
     /// §19.618 `table:contains-header="false"`: the first row is data, not column labels.
     pub without_header: bool,
+    /// A row of totals follows the range (own attribute: ODF ranges end with their data).
+    pub totals_row: bool,
 }
 
 /// §9.5.5 `table:filter-condition`.
@@ -192,6 +194,9 @@ fn write_database_ranges(out: &mut String, ranges: &[DatabaseRange]) {
         if r.without_header {
             out.push_str(r#" table:contains-header="false""#);
         }
+        if r.totals_row {
+            out.push_str(r#" bo:totals-row="true""#);
+        }
         out.push('>');
         write_filter(out, &r.filter);
         if !r.sort.is_empty() {
@@ -306,6 +311,8 @@ pub struct CellStyle {
     pub color: Option<String>,
     /// `RRGGBB`.
     pub background: Option<String>,
+    /// A pattern or gradient, with `background` as its nearest single colour.
+    pub fill: Option<crate::ods_extra::CellFill>,
     /// `start`, `center`, `end`, `justify`.
     pub align: Option<String>,
     /// Wrap text (`fo:wrap-option="wrap"`).
@@ -442,6 +449,12 @@ pub struct Sheet {
     pub title_cols: Option<(u32, u32)>,
     /// Conditional formats in the form that also has colour scales, data bars and icon sets.
     pub cond_formats: Vec<crate::ods_cond::CondFormat>,
+    /// Rows a manual page break comes before (§20.185 fo:break-before of the row style).
+    pub row_breaks: Vec<u32>,
+    /// Columns a manual page break comes before.
+    pub col_breaks: Vec<u32>,
+    /// Sparklines (LibreOffice's `calcext:sparkline-groups`).
+    pub sparklines: Vec<crate::ods_extra::SparklineGroup>,
 }
 
 /// `new` joined to the title rows or columns found so far.
@@ -677,6 +690,8 @@ pub struct CellComment {
     pub visible: bool,
     /// Place and size over the sheet, in points: `svg:x`, `svg:y`, `svg:width`, `svg:height`.
     pub rect: Option<[f64; 4]>,
+    /// The comments of a thread, whose talk `text` is.
+    pub thread: Vec<crate::ods_extra::ThreadComment>,
 }
 
 /// Name of the automatic table style that hides a sheet.
@@ -808,6 +823,8 @@ pub struct Cell {
     pub style: Option<String>,
     /// §6.1.8 `text:a` `xlink:href` around the cell text: a URL, or `#Sheet.A1` in the file.
     pub link: Option<String>,
+    /// §19.387 office:title of the link: what it says when pointed at.
+    pub link_title: Option<String>,
     /// Text runs of a string cell whose characters are formatted differently (§6.1.7
     /// `text:span`); empty for plain text. `\n` separates paragraphs.
     pub spans: Vec<TextSpan>,
@@ -1045,15 +1062,15 @@ fn read_text_style(st: &Element) -> TextStyle {
     ts
 }
 
-/// `xlink:href` of the first `text:a` in a cell's paragraphs.
-fn first_link(el: &Element, depth: usize) -> Option<String> {
+/// `xlink:href` and `office:title` of the first `text:a` in a cell's paragraphs.
+fn first_link(el: &Element, depth: usize) -> Option<(String, Option<String>)> {
     if depth > dom::MAX_DEPTH {
         return None;
     }
     for e in el.elements() {
         if e.is(TEXT, "a") {
             if let Some(h) = e.attr(crate::ns::XLINK, "href") {
-                return Some(h.to_owned());
+                return Some((h.to_owned(), e.attr(OFFICE, "title").map(str::to_owned)));
             }
         }
         if e.is(OFFICE, "annotation") {
@@ -1299,6 +1316,7 @@ struct TableReader<'a> {
     graphics: &'a std::collections::HashMap<String, crate::ods_shape::GraphicStyle>,
     validations: Vec<crate::ValidationArea>,
     rows: Vec<RowRange>,
+    row_breaks: Vec<u32>,
     merges: Vec<MergedRange>,
     sizes: &'a AxisStyles,
 }
@@ -1339,6 +1357,13 @@ impl TableReader<'_> {
             .and_then(|n| self.sizes.rows.get(n).copied().flatten());
         let row_hidden = hidden(r);
         let count = reps.min(MAX_ROWS.saturating_sub(self.row));
+        PageBreaks::add(
+            &mut self.row_breaks,
+            &self.sizes.row_breaks,
+            r,
+            self.row,
+            count,
+        );
         let level = self.level.min(MAX_OUTLINE);
         if count > 0 && (height.is_some() || row_hidden || level > 0) {
             let run = RowRange {
@@ -1427,6 +1452,7 @@ impl TableReader<'_> {
                             .unwrap_or_default(),
                         text: paragraphs_text(note),
                         visible: note.attr(OFFICE, "display") == Some("true"),
+                        thread: crate::ods_extra::read_thread(note),
                         rect: {
                             let of = |name| {
                                 note.attr(crate::ns::SVG, name)
@@ -1468,7 +1494,10 @@ impl TableReader<'_> {
                 }
             }
             if let Some(v) = cell_value(c) {
-                let formula = c.attr(TABLE, "formula").map(str::to_owned);
+                let formula = c
+                    .attr(TABLE, "formula")
+                    .or_else(|| c.attr(crate::ns::BO, "formula"))
+                    .map(str::to_owned);
                 let style = c.attr(TABLE, "style-name").map(str::to_owned);
                 let link = first_link(c, 0);
                 let spans = if matches!(v, CellValue::String(_))
@@ -1516,7 +1545,8 @@ impl TableReader<'_> {
                     value: v.clone(),
                     formula: f.clone(),
                     style: st.clone(),
-                    link: link.clone(),
+                    link: link.as_ref().map(|l| l.0.clone()),
+                    link_title: link.as_ref().and_then(|l| l.1.clone()),
                     spans: spans.clone(),
                 });
             }
@@ -1614,6 +1644,10 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
                 }
                 // §17.16 style:table-column-properties
                 Some("table-column") => {
+                    sizes.col_breaks.extend(PageBreaks::of(
+                        &name,
+                        st.child(STYLE, "table-column-properties"),
+                    ));
                     let w = st
                         .child(STYLE, "table-column-properties")
                         .and_then(|p| p.attr(STYLE, "column-width"))
@@ -1623,6 +1657,10 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
                 }
                 // §17.17 style:table-row-properties: only a height that is not optimal is fixed.
                 Some("table-row") => {
+                    sizes.row_breaks.extend(PageBreaks::of(
+                        &name,
+                        st.child(STYLE, "table-row-properties"),
+                    ));
                     let h = st.child(STYLE, "table-row-properties").and_then(|p| {
                         if p.attr(STYLE, "use-optimal-row-height") == Some("true") {
                             return None;
@@ -1652,6 +1690,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
                         target: target.to_owned(),
                         filter_buttons: e.attr(TABLE, "display-filter-buttons") == Some("true"),
                         without_header: e.attr(TABLE, "contains-header") == Some("false"),
+                        totals_row: e.attr(crate::ns::BO, "totals-row") == Some("true"),
                         filter: read_filter(e),
                         sort: e
                             .child(TABLE, "sort")
@@ -1690,6 +1729,7 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             graphics: &graphics,
             validations: Vec::new(),
             rows: Vec::new(),
+            row_breaks: Vec::new(),
             merges: Vec::new(),
             sizes: &sizes,
         };
@@ -1734,7 +1774,16 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
         });
         let mut columns = Vec::new();
         let mut title_cols = None;
-        read_columns(t, &sizes, &mut 0, &mut columns, &mut title_cols, 0, 0);
+        let mut col_breaks = Vec::new();
+        read_columns(
+            t,
+            &sizes,
+            &mut 0,
+            (&mut columns, &mut col_breaks),
+            &mut title_cols,
+            0,
+            0,
+        );
         let view = views.tables.get(t.attr(TABLE, "name").unwrap_or_default());
         doc.sheets.push(Sheet {
             name: t.attr(TABLE, "name").unwrap_or_default().to_owned(),
@@ -1747,6 +1796,9 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             charts,
             shapes: r.shapes,
             groups: r.groups,
+            row_breaks: r.row_breaks,
+            col_breaks,
+            sparklines: crate::ods_extra::read_sparklines(t),
             title_rows: r.title_rows,
             title_cols,
             cond_formats: crate::ods_cond::read_formats(t),
@@ -1803,6 +1855,8 @@ fn join_areas(mut v: Vec<crate::ValidationArea>) -> Vec<crate::ValidationArea> {
 struct AxisStyles {
     columns: std::collections::HashMap<String, Option<f64>>,
     rows: std::collections::HashMap<String, Option<f64>>,
+    col_breaks: std::collections::HashMap<String, PageBreaks>,
+    row_breaks: std::collections::HashMap<String, PageBreaks>,
 }
 
 /// §19.692 `table:visibility`: `collapse` and `filter` both hide.
@@ -1830,7 +1884,7 @@ fn read_columns(
     el: &Element,
     sizes: &AxisStyles,
     col: &mut u32,
-    out: &mut Vec<ColumnRange>,
+    (out, breaks): (&mut Vec<ColumnRange>, &mut Vec<u32>),
     titles: &mut Option<(u32, u32)>,
     depth: usize,
     level: u8,
@@ -1849,6 +1903,7 @@ fn read_columns(
                     .attr(TABLE, "style-name")
                     .and_then(|n| sizes.columns.get(n).copied().flatten());
                 let hidden = hidden(e);
+                PageBreaks::add(breaks, &sizes.col_breaks, e, *col, reps);
                 let level = level.min(MAX_OUTLINE);
                 if reps > 0 && (width.is_some() || hidden || level > 0) {
                     push_column(
@@ -1866,12 +1921,12 @@ fn read_columns(
             }
             "table-column-group" => {
                 let level = level.saturating_add(1);
-                read_columns(e, sizes, col, out, titles, depth + 1, level);
+                read_columns(e, sizes, col, (out, breaks), titles, depth + 1, level);
             }
-            "table-columns" => read_columns(e, sizes, col, out, titles, depth + 1, level),
+            "table-columns" => read_columns(e, sizes, col, (out, breaks), titles, depth + 1, level),
             "table-header-columns" => {
                 let first = *col;
-                read_columns(e, sizes, col, out, titles, depth + 1, level);
+                read_columns(e, sizes, col, (out, breaks), titles, depth + 1, level);
                 join_titles(titles, first, (*col).min(MAX_COLS));
             }
             _ => {}
@@ -1926,6 +1981,7 @@ fn read_cell_style(st: &Element) -> CellStyle {
                 .is_some_and(|u| u != "none");
         } else if e.is(STYLE, "table-cell-properties") {
             cs.background = hex_color(e.attr(FO, "background-color"));
+            cs.fill = crate::ods_extra::read_fill(e);
             cs.wrap = e.attr(FO, "wrap-option") == Some("wrap");
             cs.rotation = e
                 .attr(STYLE, "rotation-angle")
@@ -1984,6 +2040,7 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
     }
     out.push('>');
     if cs.background.is_some()
+        || cs.fill.is_some()
         || cs.wrap
         || cs.v_align.is_some()
         || cs.rotation.is_some()
@@ -2004,6 +2061,9 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
         }
         if let Some(b) = &cs.background {
             out.push_str(&format!(r##" fo:background-color="#{}""##, escape(b)));
+        }
+        if let Some(f) = &cs.fill {
+            crate::ods_extra::write_fill(out, f);
         }
         for (edge, v) in EDGES.iter().zip(&cs.borders) {
             if let Some(v) = v {
@@ -2090,17 +2150,28 @@ fn write_cell_style(out: &mut String, cs: &CellStyle) {
 /// Distinct column widths and row heights in use; style `co{i+1}` / `ro{i+1}`.
 #[derive(Default)]
 struct SizeStyles {
-    columns: Vec<f64>,
-    rows: Vec<f64>,
+    /// Size and whether a page break comes before.
+    columns: Vec<(Option<f64>, bool)>,
+    rows: Vec<(Option<f64>, bool)>,
 }
 
 impl SizeStyles {
-    fn name(list: &mut Vec<f64>, v: f64, prefix: &str) -> String {
+    fn name(
+        list: &mut Vec<(Option<f64>, bool)>,
+        v: Option<f64>,
+        page_break: bool,
+        prefix: &str,
+    ) -> String {
+        let same = |x: Option<f64>| match (x, v) {
+            (Some(x), Some(v)) => (x - v).abs() < 1e-6,
+            (None, None) => true,
+            _ => false,
+        };
         let i = list
             .iter()
-            .position(|x| (x - v).abs() < 1e-6)
+            .position(|x| x.1 == page_break && same(x.0))
             .unwrap_or_else(|| {
-                list.push(v);
+                list.push((v, page_break));
                 list.len() - 1
             });
         format!("{prefix}{}", i + 1)
@@ -2117,6 +2188,58 @@ enum Slot<'a> {
     Covered(Option<&'a Cell>),
     /// An empty cell (that has a comment).
     Empty,
+}
+
+/// Whether a style breaks the page before and after what it is on (§20.185 fo:break-before,
+/// §20.184 fo:break-after).
+struct PageBreaks {
+    before: bool,
+    after: bool,
+}
+
+impl PageBreaks {
+    /// Most breaks kept of a sheet (a workbook has at most 1026 a direction).
+    const MAX: usize = 1026;
+
+    fn of(name: &str, props: Option<&Element>) -> Option<(String, Self)> {
+        let on = |a: &str| props.and_then(|p| p.attr(FO, a)) == Some("page");
+        let b = Self {
+            before: on("break-before"),
+            after: on("break-after"),
+        };
+        (b.before || b.after).then(|| (name.to_owned(), b))
+    }
+
+    /// The breaks of `count` rows or columns from `at`, all with the style of `e`.
+    fn add(
+        out: &mut Vec<u32>,
+        styles: &std::collections::HashMap<String, Self>,
+        e: &Element,
+        at: u32,
+        count: u32,
+    ) {
+        let Some(b) = e.attr(TABLE, "style-name").and_then(|n| styles.get(n)) else {
+            return;
+        };
+        for n in at..at.saturating_add(count) {
+            for start in [b.before.then_some(n), b.after.then_some(n + 1)]
+                .into_iter()
+                .flatten()
+            {
+                if out.len() >= Self::MAX {
+                    return;
+                }
+                if start > 0 && out.last() != Some(&start) {
+                    out.push(start);
+                }
+            }
+        }
+    }
+}
+
+/// The lines of a text; `\r\n` is one break.
+fn lines(s: &str) -> impl Iterator<Item = &str> {
+    s.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
 /// §14.1 `office:annotation`.
@@ -2136,11 +2259,15 @@ fn write_note(out: &mut String, n: &CellComment) {
         out.push_str(&escape(&n.author));
         out.push_str("</dc:creator>");
     }
-    for line in n.text.split('\n') {
+    if let Some(d) = n.thread.first().and_then(|c| c.date.as_deref()) {
+        out.push_str(&format!("<dc:date>{}</dc:date>", escape(d)));
+    }
+    for line in lines(&n.text) {
         out.push_str("<text:p>");
         write_text(out, line);
         out.push_str("</text:p>");
     }
+    crate::ods_extra::write_thread(out, &n.thread);
     out.push_str("</office:annotation>");
 }
 
@@ -2288,6 +2415,11 @@ fn write_table<'a>(
         .collect();
     let title_rows = (sheet.title_rows).filter(|&(a, b)| a <= b && b < MAX_ROWS);
     let title_cols = (sheet.title_cols).filter(|&(a, b)| a <= b && b < MAX_COLS);
+    let starts = |list: &[u32], max: u32| -> BTreeSet<u32> {
+        list.iter().copied().filter(|&n| n > 0 && n < max).collect()
+    };
+    let row_breaks = starts(&sheet.row_breaks, MAX_ROWS);
+    let col_breaks = starts(&sheet.col_breaks, MAX_COLS);
     let columns: Vec<&ColumnRange> = sheet
         .columns
         .iter()
@@ -2308,6 +2440,7 @@ fn write_table<'a>(
         .chain(merges.iter().map(|m| m.col + m.cols))
         .chain(columns.iter().map(|c| (c.first + c.count).min(MAX_COLS)))
         .chain(title_cols.map(|(_, b)| b + 1))
+        .chain(col_breaks.iter().map(|c| c + 1))
         .max()
         .unwrap_or(1)
         .max(1);
@@ -2326,10 +2459,16 @@ fn write_table<'a>(
         let here = col_at(c);
         let mut n = 1;
         let title = in_title(title_cols, c);
-        while c + n < ncols && col_at(c + n) == here && in_title(title_cols, c + n) == title {
+        let page_break = col_breaks.contains(&c);
+        while c + n < ncols
+            && col_at(c + n) == here
+            && in_title(title_cols, c + n) == title
+            && !page_break
+            && !col_breaks.contains(&(c + n))
+        {
             n += 1;
         }
-        runs.push((here, n, title));
+        runs.push((here, n, title, page_break));
         c += n;
     }
     let tags = group_tags(
@@ -2344,17 +2483,16 @@ fn write_table<'a>(
         "table-column-group",
     );
     let mut header = Header::new("table-header-columns");
-    for ((here, n, title), (open, close)) in runs.into_iter().zip(tags) {
+    for ((here, n, title, page_break), (open, close)) in runs.into_iter().zip(tags) {
         header.before(out, &open, title);
         out.push_str("<table:table-column");
-        if let Some((width, hidden, _)) = here {
-            if let Some(w) = width {
-                let name = SizeStyles::name(&mut sizes.columns, w, "co");
-                out.push_str(&format!(r#" table:style-name="{name}""#));
-            }
-            if hidden {
-                out.push_str(r#" table:visibility="collapse""#);
-            }
+        let (width, hidden, _) = here.unwrap_or_default();
+        if width.is_some() || page_break {
+            let name = SizeStyles::name(&mut sizes.columns, width, page_break, "co");
+            out.push_str(&format!(r#" table:style-name="{name}""#));
+        }
+        if hidden {
+            out.push_str(r#" table:visibility="collapse""#);
         }
         if n > 1 {
             out.push_str(&format!(r#" table:number-columns-repeated="{n}""#));
@@ -2405,6 +2543,10 @@ fn write_table<'a>(
         breaks.insert(r.first);
         breaks.insert((r.first + r.count).min(MAX_ROWS));
     }
+    for &r in &row_breaks {
+        breaks.insert(r);
+        breaks.insert(r + 1);
+    }
     if let Some((a, b)) = title_rows {
         breaks.insert(a);
         breaks.insert(b + 1);
@@ -2449,14 +2591,14 @@ fn write_table<'a>(
             mi += 1;
         }
         out.push_str("<table:table-row");
-        if let Some((height, hidden)) = props {
-            if let Some(h) = height {
-                let name = SizeStyles::name(&mut sizes.rows, h, "ro");
-                out.push_str(&format!(r#" table:style-name="{name}""#));
-            }
-            if hidden {
-                out.push_str(r#" table:visibility="collapse""#);
-            }
+        let (height, hidden) = props.unwrap_or_default();
+        let page_break = row_breaks.contains(&a);
+        if height.is_some() || page_break {
+            let name = SizeStyles::name(&mut sizes.rows, height, page_break, "ro");
+            out.push_str(&format!(r#" table:style-name="{name}""#));
+        }
+        if hidden {
+            out.push_str(r#" table:visibility="collapse""#);
         }
         if b - a > 1 {
             out.push_str(&format!(r#" table:number-rows-repeated="{}""#, b - a));
@@ -2551,6 +2693,7 @@ fn write_table<'a>(
     header.close(out);
     write_names(out, names);
     crate::ods_cond::write_formats(out, &sheet.cond_formats);
+    crate::ods_extra::write_sparklines(out, &sheet.sparklines);
     out.push_str("</table:table>");
 }
 
@@ -2599,7 +2742,14 @@ fn write_cell(
         out.push_str(&format!(r#" table:style-name="{}""#, escape(st)));
     }
     if let Some(f) = &c.formula {
-        out.push_str(&format!(r#" table:formula="{}""#, escape(f)));
+        // §19.646 table:formula. Other applications compute a formula again and show an
+        // error for what OpenFormula has no syntax for: they get the value alone.
+        let name = if crate::formula::is_portable(f) {
+            "table:formula"
+        } else {
+            "bo:formula"
+        };
+        out.push_str(&format!(r#" {name}="{}""#, escape(f)));
     }
     let text = match &c.value {
         CellValue::Float(v) => {
@@ -2661,10 +2811,10 @@ fn write_cell(
     // Paragraphs of (text, span style) pieces.
     let mut paras: Vec<Vec<(&str, Option<&str>)>> = vec![Vec::new()];
     if c.spans.is_empty() || !matches!(c.value, CellValue::String(_)) {
-        paras = text.split('\n').map(|l| vec![(l, None)]).collect();
+        paras = lines(&text).map(|l| vec![(l, None)]).collect();
     } else {
         for sp in &c.spans {
-            for (i, piece) in sp.text.split('\n').enumerate() {
+            for (i, piece) in lines(&sp.text).enumerate() {
                 if i > 0 {
                     paras.push(Vec::new());
                 }
@@ -2676,30 +2826,65 @@ fn write_cell(
     }
     for para in paras {
         out.push_str("<text:p>");
-        if let Some(href) = &c.link {
-            out.push_str(&format!(
-                r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                escape(href)
-            ));
-        }
         for (piece, style) in para {
-            match style {
-                Some(st) if !piece.is_empty() => {
-                    out.push_str(&format!(r#"<text:span text:style-name="{}">"#, escape(st)));
-                    write_text(out, piece);
-                    out.push_str("</text:span>");
-                }
-                _ => write_text(out, piece),
+            let style = style.filter(|_| !piece.is_empty());
+            if let Some(st) = style {
+                out.push_str(&format!(r#"<text:span text:style-name="{}">"#, escape(st)));
             }
-        }
-        if c.link.is_some() {
-            out.push_str("</text:a>");
+            if let Some(href) = &c.link {
+                write_linked(out, piece, href, c.link_title.as_deref());
+            } else {
+                write_text(out, piece);
+            }
+            if style.is_some() {
+                out.push_str("</text:span>");
+            }
         }
         out.push_str("</text:p>");
     }
     out.push_str("</table:");
     out.push_str(element);
     out.push('>');
+}
+
+/// `text` in links to `href` (§6.1.8 text:a) for a cell.
+fn write_linked(out: &mut String, text: &str, href: &str, title: Option<&str>) {
+    let mut attrs = format!(r#"xlink:type="simple" xlink:href="{}""#, escape(href));
+    if let Some(t) = title {
+        // §19.387 office:title
+        attrs.push_str(&format!(
+            r#" office:title="{}""#,
+            escape(t).replace('\n', "&#10;")
+        ));
+    }
+    let mut inner = String::new();
+    write_text(&mut inner, text);
+    write_links(out, &inner, &attrs, "");
+}
+
+/// The characters of `inner` (escaped text and empty elements) in links with `attrs`: Calc and
+/// Impress drop the `text:span`, `text:s`, `text:tab` and `text:line-break` elements in a link,
+/// so these stay outside, with `own` attributes.
+pub(crate) fn write_links(out: &mut String, inner: &str, attrs: &str, own: &str) {
+    if inner.is_empty() {
+        out.push_str(&format!("<text:a {attrs}></text:a>"));
+    }
+    // Escaped text has no `<` of its own.
+    let mut rest = inner;
+    while !rest.is_empty() {
+        let element = rest.starts_with('<');
+        let end = rest.find(if element { "/>" } else { "<" });
+        let (piece, after) = rest.split_at(end.unwrap_or(rest.len()));
+        if element {
+            out.push_str(piece);
+            out.push_str(own);
+            out.push_str("/>");
+            rest = after.strip_prefix("/>").unwrap_or_default();
+        } else {
+            out.push_str(&format!("<text:a {attrs}>{piece}</text:a>"));
+            rest = after;
+        }
+    }
 }
 
 /// Text with spaces/tabs encoded so that they survive white-space collapsing.
@@ -2785,67 +2970,77 @@ pub fn write_ods(doc: &SpreadsheetDoc) -> Result<Vec<u8>> {
         .collect();
     plain.sort_by_key(|s| plain_table_style(s));
     plain.dedup_by_key(|s| plain_table_style(s));
-    if !doc.styles.is_empty()
-        || !doc.text_styles.is_empty()
-        || shapes > 0
-        || !sizes.columns.is_empty()
-        || !sizes.rows.is_empty()
-        || !plain.is_empty()
-        || !paged.is_empty()
-    {
-        content.push_str("<office:automatic-styles>");
-        for s in &plain {
-            content.push_str(&format!(
-                r#"<style:style style:name="{}" style:family="table">{}</style:style>"#,
-                plain_table_style(s).unwrap_or_default(),
-                table_properties(s.hidden, s.rtl)
-            ));
-        }
-        // §19.507 style:master-page-name ties a table to its page style.
-        for (k, s, _) in &paged {
-            content.push_str(&format!(
+    // §3.15.3, also without styles: LibreOffice 24.2 crashes on an annotation without it.
+    content.push_str("<office:automatic-styles>");
+    for s in &plain {
+        content.push_str(&format!(
+            r#"<style:style style:name="{}" style:family="table">{}</style:style>"#,
+            plain_table_style(s).unwrap_or_default(),
+            table_properties(s.hidden, s.rtl)
+        ));
+    }
+    // §19.507 style:master-page-name ties a table to its page style.
+    for (k, s, _) in &paged {
+        content.push_str(&format!(
                 r#"<style:style style:name="taP{k}" style:family="table" style:master-page-name="Mp{k}">{}</style:style>"#,
                 table_properties(s.hidden, s.rtl)
             ));
-        }
-        for ns in &doc.number_styles {
-            crate::numfmt::write_number_style(&mut content, &ns.name, &ns.code);
-        }
-        // §17.16 / §17.17 column and row styles.
-        for (i, w) in sizes.columns.iter().enumerate() {
-            content.push_str(&format!(
-                r#"<style:style style:name="co{}" style:family="table-column"><style:table-column-properties style:column-width="{}pt"/></style:style>"#,
-                i + 1,
-                crate::units::fmt_num(*w, 2)
-            ));
-        }
-        for (i, h) in sizes.rows.iter().enumerate() {
-            content.push_str(&format!(
-                r#"<style:style style:name="ro{}" style:family="table-row"><style:table-row-properties style:row-height="{}pt" style:use-optimal-row-height="false"/></style:style>"#,
-                i + 1,
-                crate::units::fmt_num(*h, 2)
-            ));
-        }
-        for cs in &doc.styles {
-            write_cell_style(&mut content, cs);
-        }
-        for ts in &doc.text_styles {
-            write_text_style(&mut content, ts);
-        }
-        for (k, sh) in doc
-            .sheets
-            .iter()
-            .flat_map(|s| {
-                s.shapes
-                    .iter()
-                    .chain(s.groups.iter().flat_map(|g| &g.shapes))
-            })
-            .enumerate()
-        {
-            crate::ods_shape::write_graphic_style(&mut content, &format!("gr{}", k + 1), sh);
-        }
-        content.push_str("</office:automatic-styles>");
     }
+    for ns in &doc.number_styles {
+        crate::numfmt::write_number_style(&mut content, &ns.name, &ns.code);
+    }
+    // §17.16 / §17.17 column and row styles, §20.185 fo:break-before.
+    let page_break = |s: (Option<f64>, bool)| {
+        if s.1 {
+            r#" fo:break-before="page""#
+        } else {
+            ""
+        }
+    };
+    for (i, w) in sizes.columns.iter().enumerate() {
+        content.push_str(&format!(
+                r#"<style:style style:name="co{}" style:family="table-column"><style:table-column-properties{}{}/></style:style>"#,
+                i + 1,
+                page_break(*w),
+                w.0.map_or_else(String::new, |w| format!(
+                    r#" style:column-width="{}pt""#,
+                    crate::units::fmt_num(w, 2)
+                ))
+            ));
+    }
+    for (i, h) in sizes.rows.iter().enumerate() {
+        content.push_str(&format!(
+                r#"<style:style style:name="ro{}" style:family="table-row"><style:table-row-properties{}{}/></style:style>"#,
+                i + 1,
+                page_break(*h),
+                h.0.map_or_else(
+                    || r#" style:use-optimal-row-height="true""#.to_owned(),
+                    |h| format!(
+                        r#" style:row-height="{}pt" style:use-optimal-row-height="false""#,
+                        crate::units::fmt_num(h, 2)
+                    )
+                )
+            ));
+    }
+    for cs in &doc.styles {
+        write_cell_style(&mut content, cs);
+    }
+    for ts in &doc.text_styles {
+        write_text_style(&mut content, ts);
+    }
+    for (k, sh) in doc
+        .sheets
+        .iter()
+        .flat_map(|s| {
+            s.shapes
+                .iter()
+                .chain(s.groups.iter().flat_map(|g| &g.shapes))
+        })
+        .enumerate()
+    {
+        crate::ods_shape::write_graphic_style(&mut content, &format!("gr{}", k + 1), sh);
+    }
+    content.push_str("</office:automatic-styles>");
     content.push_str("<office:body><office:spreadsheet");
     if let Some(p) = &doc.structure_protection {
         content.push_str(r#" table:structure-protected="true""#);
@@ -2934,6 +3129,7 @@ mod tests {
 
     pub(crate) fn sample() -> SpreadsheetDoc {
         let cell = |row, col, value, formula: Option<&str>| Cell {
+            link_title: None,
             row,
             col,
             value,
@@ -2945,6 +3141,9 @@ mod tests {
         SpreadsheetDoc {
             sheets: vec![
                 Sheet {
+                    row_breaks: vec![3, 7],
+                    col_breaks: vec![2],
+                    sparklines: Vec::new(),
                     name: "Bảng lương".into(),
                     cells: vec![
                         cell(0, 0, CellValue::String("Họ và tên".into()), None),
@@ -3003,6 +3202,7 @@ mod tests {
                     ],
                     comments: vec![
                         CellComment {
+                            thread: Vec::new(),
                             row: 0,
                             col: 1,
                             author: "Kế toán".into(),
@@ -3300,6 +3500,7 @@ mod tests {
                 },
             ],
             styles: vec![CellStyle {
+                fill: None,
                 name: "ce1".into(),
                 unlocked: true,
                 formula_hidden: true,
@@ -3399,6 +3600,7 @@ mod tests {
             }],
             database_ranges: vec![
                 DatabaseRange {
+                    totals_row: false,
                     name: "__Anonymous_Sheet_DB__0".into(),
                     target: "'Bảng lương'.A1:'Bảng lương'.C3".into(),
                     filter_buttons: true,
@@ -3663,5 +3865,100 @@ mod tests {
         assert_eq!(cells[6].row, 1_048_003);
         assert_eq!(cells[6].col, 1);
         assert_eq!(cells[6].value, CellValue::String("a  b".into()));
+    }
+
+    #[test]
+    fn formulas_openformula_cannot_say_show_their_value_elsewhere() {
+        let mut doc = sample();
+        let formulas = [
+            ("of:=SUM([.A1:.A2])", true),
+            ("of:=\"'1'#'S'.B2 T[x]\"&[.A1]", true),
+            ("of:=T[[#This Row];[Mã]]*2", false),
+            ("of:=['1'#'Bảng giá'.B2]*2", false),
+        ];
+        doc.sheets[0].cells = (0u32..)
+            .zip(formulas)
+            .map(|(row, (f, _))| Cell {
+                link_title: None,
+                row,
+                col: 0,
+                value: CellValue::Float(200.0),
+                formula: Some(f.to_owned()),
+                style: None,
+                link: None,
+                spans: Vec::new(),
+            })
+            .collect();
+        let bytes = write_ods(&doc).unwrap();
+        let xml = content_of(&doc);
+        for (f, plain) in formulas {
+            let f = escape(f);
+            assert_eq!(
+                xml.contains(&format!(r#" table:formula="{f}""#)),
+                plain,
+                "{f}"
+            );
+        }
+        assert_eq!(
+            read_ods(&bytes).unwrap().sheets[0].cells,
+            doc.sheets[0].cells
+        );
+    }
+
+    fn content_of(doc: &SpreadsheetDoc) -> String {
+        let bytes = write_ods(doc).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("content.xml").unwrap(), &mut xml).unwrap();
+        xml
+    }
+
+    #[test]
+    fn plain_sheets_have_automatic_styles_and_single_line_breaks() {
+        let mut doc = SpreadsheetDoc::default();
+        doc.sheets.push(Sheet {
+            name: "S".into(),
+            cells: vec![Cell {
+                link_title: None,
+                row: 0,
+                col: 0,
+                value: CellValue::String("một\r\nhai".into()),
+                formula: None,
+                style: None,
+                link: None,
+                spans: Vec::new(),
+            }],
+            ..Sheet::default()
+        });
+        let xml = content_of(&doc);
+        assert!(xml.contains("<office:automatic-styles>"), "{xml}");
+        assert!(
+            xml.contains("<text:p>một</text:p><text:p>hai</text:p>"),
+            "{xml}"
+        );
+    }
+
+    #[test]
+    fn a_link_is_inside_the_spans_of_its_cell() {
+        let span = |text: &str, style: Option<&str>| TextSpan {
+            text: text.into(),
+            style: style.map(str::to_owned),
+        };
+        let mut doc = sample();
+        doc.sheets[0].cells = vec![Cell {
+            link_title: None,
+            row: 0,
+            col: 0,
+            value: CellValue::String("đậm thường".into()),
+            formula: None,
+            style: None,
+            link: Some("https://example.vn/".into()),
+            spans: vec![span("đậm", Some("T1")), span(" thường", None)],
+        }];
+        // Calc drops the text of a span inside a link.
+        let xml = content_of(&doc);
+        assert!(xml.contains("đậm</text:a></text:span>"), "{xml}");
+        let back = read_ods(&write_ods(&doc).unwrap()).unwrap();
+        assert_eq!(back.sheets[0].cells, doc.sheets[0].cells);
     }
 }

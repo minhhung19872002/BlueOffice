@@ -76,9 +76,10 @@ pub struct TransitionSpec {
     pub speed: Option<String>,
     /// `advTm`: advance after this many milliseconds.
     pub advance_after_ms: Option<u32>,
+    /// Exact duration in ms ([MS-PPTX] `p14:dur`).
+    pub dur_ms: Option<u32>,
 }
 
-/// `p:transition` of a transition spec (attributes `spd`, `advTm`; one effect child).
 /// An effect of a slide's main sequence on one of its shapes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnimSpec {
@@ -90,18 +91,40 @@ pub struct AnimSpec {
     pub animation: bo_model::slide::Animation,
     /// A motion path's §19.5.4 animMotion@path: the effect is written as a custom path.
     pub motion_path: Option<String>,
+    /// A call to the clip the target holds; the effect's class is then `mediacall`.
+    pub media_call: Option<MediaCall>,
+}
+
+/// A call to a media clip (§19.5 cmd).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaCall {
+    /// `playFrom(0.0)`, `togglePause` or `stop`.
+    pub command: String,
+    /// The clip is a video (else audio).
+    pub video: bool,
 }
 
 /// §19.3.1.48 timing of the effects whose target was written (`written` = shape index → id, id of
 /// its outermost group).
 fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> String {
+    // §19.5 video / §19.5 audio: the node a clip with calls plays in.
+    let mut others: Vec<bo_model::slide::XmlElement> = Vec::new();
     let animations: Vec<_> = anims
         .iter()
         .filter_map(|a| {
             let (_, own, outer) = *written.iter().find(|(k, ..)| *k == a.shape)?;
-            let id = outer.filter(|_| a.group).unwrap_or(own);
+            let id = outer
+                .filter(|_| a.group && a.media_call.is_none())
+                .unwrap_or(own);
             let mut x = a.animation.clone();
             x.shape_id = id;
+            if let Some(c) = &a.media_call {
+                x.source = Some(crate::anim::media_call_effect(id, &c.command));
+                let node = crate::anim::media_node(id, c.video);
+                if !others.contains(&node) {
+                    others.push(node);
+                }
+            }
             if let Some(p) = &a.motion_path {
                 let mut par = crate::anim::custom_path_effect(id, x.dur_ms, p);
                 // A path of the catalog keeps its §19.5.29 cTn@presetID.
@@ -123,8 +146,35 @@ fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> Stri
     if animations.is_empty() {
         return String::new();
     }
+    // §19.5 bldP: text whose paragraphs have effects of their own builds paragraph by paragraph.
+    let mut builds: Vec<bo_model::slide::Build> = Vec::new();
+    for a in &animations {
+        let (Some(bo_model::slide::AnimTarget::Paragraphs { .. }), Some(group_id)) =
+            (&a.opts.target, a.opts.group_id)
+        else {
+            continue;
+        };
+        if builds
+            .iter()
+            .all(|b| b.key() != Some((a.shape_id, group_id)))
+        {
+            builds.push(bo_model::slide::Build::Paragraph(
+                bo_model::slide::ParaBuild {
+                    shape_id: a.shape_id,
+                    group_id,
+                    build: "p".into(),
+                    level: 1,
+                    reverse: false,
+                    anim_bg: false,
+                    attrs: Vec::new(),
+                },
+            ));
+        }
+    }
     let t = bo_model::slide::Timing {
         animations,
+        others,
+        builds,
         ..bo_model::slide::Timing::default()
     };
     let mut out = String::new();
@@ -134,7 +184,23 @@ fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> Stri
     out
 }
 
+/// `p:transition` of a transition spec (attributes `spd`, `advTm`; one effect child); an effect
+/// of [MS-PPTX] (`p14:`, `p15:`, `p159:`) or an exact duration in `mc:AlternateContent`.
 fn transition_xml(t: &TransitionSpec) -> String {
+    if t.dur_ms.is_some() || t.effect.contains(':') {
+        let kind = (!t.effect.is_empty()).then(|| crate::anim::kind_named(&t.effect));
+        let x = crate::anim::write_transition(&bo_model::slide::Transition {
+            kind,
+            speed: t.speed.clone(),
+            dur_ms: t.dur_ms,
+            advance_after_ms: t.advance_after_ms,
+            attrs: t.attrs.clone(),
+            ..bo_model::slide::Transition::default()
+        });
+        let mut out = String::new();
+        bo_drawingml::dom::write_element(&x.xml, &mut out);
+        return out;
+    }
     let mut a = String::new();
     if let Some(sp) = t
         .speed
@@ -1011,10 +1077,14 @@ fn master(w: i64, h: i64) -> String {
         )
     };
     format!(
-        r#"{DECL}<p:sldMaster {NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>{TREE_HEAD}{title}{body}</p:spTree></p:cSld><p:clrMap {CLR_MAP}/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:spcBef><a:spcPct val="0"/></a:spcBef><a:buNone/><a:defRPr sz="4000" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/><a:ea typeface="+mj-ea"/><a:cs typeface="+mj-cs"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>{b1}{b2}{b3}</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr><a:lvl1pPr marL="0" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>"#,
+        r#"{DECL}<p:sldMaster {NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>{TREE_HEAD}{title}{body}</p:spTree></p:cSld><p:clrMap {CLR_MAP}/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:spcBef><a:spcPct val="0"/></a:spcBef><a:buNone/><a:defRPr sz="4000" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/><a:ea typeface="+mj-ea"/><a:cs typeface="+mj-cs"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>{b1}{b2}{b3}{deeper}</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr><a:lvl1pPr marL="0" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>"#,
         b1 = lvl(1, 228_600, 2800),
         b2 = lvl(2, 685_800, 2400),
         b3 = lvl(3, 1_143_000, 2000),
+        // §19.3.1.5 bodyStyle has nine levels (§21.1.2.4.13–§21.1.2.4.21).
+        deeper = (4..=9)
+            .map(|n| lvl(n, 228_600 + 457_200 * i64::from(n - 1), 1800))
+            .collect::<String>(),
     )
 }
 

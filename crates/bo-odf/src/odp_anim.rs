@@ -3,7 +3,7 @@
 //! click, per start time within a click and per effect.
 
 use crate::dom::Element;
-use crate::ns::{DRAW, PRESENTATION, SMIL};
+use crate::ns::{DRAW, PRESENTATION, SMIL, TEXT};
 use std::fmt::Write as _;
 
 /// `anim:` namespace (ODF 1.3 Part 3, §3.5 animation elements).
@@ -23,6 +23,9 @@ pub enum OdpAnimClass {
     Emphasis,
     /// `motion-path`.
     MotionPath,
+    /// `media-call`: starts, pauses or stops a clip (effects `mediaStart`,
+    /// `mediaTogglePause`, `mediaStop`).
+    MediaCall,
 }
 
 impl OdpAnimClass {
@@ -32,6 +35,7 @@ impl OdpAnimClass {
             Self::Exit => "exit",
             Self::Emphasis => "emphasis",
             Self::MotionPath => "motion-path",
+            Self::MediaCall => "media-call",
         }
     }
 }
@@ -41,6 +45,8 @@ impl OdpAnimClass {
 pub struct OdpAnim {
     /// Indexes of the shapes it plays on (in [`crate::OdpSlide::shapes`]).
     pub shapes: Vec<usize>,
+    /// The paragraphs of the (one) shape it plays on, first and last; `None`: the whole shape.
+    pub paragraphs: Option<(u32, u32)>,
     /// Entrance, exit, emphasis or motion path.
     pub class: OdpAnimClass,
     /// The effect: `appear`, `fade`, `flyIn`, `wipe`, `blinds`, `box`, `circle`, `diamond`,
@@ -63,6 +69,50 @@ pub struct OdpAnim {
 /// The `xml:id` / `draw:id` that animations of slide `slide` use to name shape `z`.
 pub(crate) fn shape_id(slide: usize, z: usize) -> String {
     format!("bo{slide}s{z}")
+}
+
+/// The `xml:id` / `text:id` that animations use to name paragraph `n` of shape `z`.
+pub(crate) fn paragraph_id(slide: usize, z: usize, n: usize) -> String {
+    format!("bo{slide}s{z}p{n}")
+}
+
+/// What an element id of a page names: shapes, or a paragraph of one.
+pub(crate) struct Target {
+    pub id: String,
+    pub shapes: Vec<usize>,
+    pub paragraph: Option<u32>,
+}
+
+/// The ids of the `count` paragraphs of shape `z`, read from element `e`.
+pub(crate) fn paragraph_ids(e: &Element, z: usize, count: usize, out: &mut Vec<Target>) {
+    let mut all = Vec::new();
+    descendants(e, 0, &mut all);
+    let paras: Vec<_> = all
+        .iter()
+        .filter(|p| p.is(TEXT, "p") || p.is(TEXT, "h"))
+        .collect();
+    // Another count: paragraphs of something else inside the shape.
+    if paras.len() != count {
+        return;
+    }
+    for (n, p) in paras.iter().enumerate() {
+        if let Some(id) = p.attr(XML, "id").or_else(|| p.attr(TEXT, "id")) {
+            out.push(Target {
+                id: id.to_owned(),
+                shapes: vec![z],
+                paragraph: u32::try_from(n).ok(),
+            });
+        }
+    }
+}
+
+/// `ooo-media-start` … of a media call (the ids LibreOffice's list of presets has).
+fn media_preset(effect: &str) -> &'static str {
+    match effect {
+        "mediaTogglePause" => "ooo-media-toggle-pause",
+        "mediaStop" => "ooo-media-stop",
+        _ => "ooo-media-start",
+    }
 }
 
 /// A SMIL clock value in seconds (SMIL 2.0 §10.3.1 Clock-value, timecount form).
@@ -228,10 +278,14 @@ fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
     let dur = secs(a.dur_ms.max(1));
     let _ = write!(
         out,
-        r#"<anim:par smil:begin="{}" smil:fill="hold" presentation:node-type="{}" presentation:preset-class="{class}" presentation:preset-id="ooo-{class}-{}""#,
+        r#"<anim:par smil:begin="{}" smil:fill="hold" presentation:node-type="{}" presentation:preset-class="{class}" presentation:preset-id="{}""#,
         secs(a.delay_ms),
         crate::dom::escape(&a.trigger),
-        crate::dom::escape(&kebab(&a.effect))
+        if a.class == OdpAnimClass::MediaCall {
+            media_preset(&a.effect).to_owned()
+        } else {
+            crate::dom::escape(&format!("ooo-{class}-{}", kebab(&a.effect)))
+        }
     );
     if let Some(d) = dir {
         let _ = write!(
@@ -241,8 +295,30 @@ fn write_effect(out: &mut String, slide: usize, a: &OdpAnim) {
         );
     }
     out.push('>');
-    for &z in &a.shapes {
-        let id = shape_id(slide, z);
+    let ids: Vec<String> = match (a.paragraphs, a.shapes.first()) {
+        (Some((first, last)), Some(&z)) => (first..=last.min(first.saturating_add(9999)))
+            .map(|n| paragraph_id(slide, z, n as usize))
+            .collect(),
+        _ => a.shapes.iter().map(|&z| shape_id(slide, z)).collect(),
+    };
+    for id in ids {
+        if a.class == OdpAnimClass::MediaCall {
+            // §15.6.1 anim:command with §19.5 anim:command: `play` from the start of the clip
+            // (§15.6.2 anim:param `media-time`), `toggle-pause`, `stop`.
+            let (command, param) = match a.effect.as_str() {
+                "mediaTogglePause" => ("toggle-pause", ""),
+                "mediaStop" => ("stop", ""),
+                _ => (
+                    "play",
+                    r#"<anim:param anim:name="media-time" anim:value="0"/>"#,
+                ),
+            };
+            let _ = write!(
+                out,
+                r#"<anim:command smil:begin="0s" smil:targetElement="{id}" anim:command="{command}">{param}</anim:command>"#
+            );
+            continue;
+        }
         // `appear` is only the set: it lasts the effect's duration.
         let set_dur = if a.effect == "appear" {
             dur.as_str()
@@ -378,31 +454,41 @@ fn descendants<'a>(e: &'a Element, depth: usize, out: &mut Vec<&'a Element>) {
 
 /// The effects of an effect node: its preset class and id name it; the filter or motion it
 /// plays names effects without a known preset id.
-fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
+fn read_effect(par: &Element, ids: &[Target]) -> Option<OdpAnim> {
     let class = match par.attr(PRESENTATION, "preset-class")? {
         "entrance" => OdpAnimClass::Entrance,
         "exit" => OdpAnimClass::Exit,
         "emphasis" => OdpAnimClass::Emphasis,
         "motion-path" => OdpAnimClass::MotionPath,
+        "media-call" => OdpAnimClass::MediaCall,
         _ => return None,
     };
     let exit = class == OdpAnimClass::Exit;
     let mut all = Vec::new();
     descendants(par, 0, &mut all);
     let mut shapes = Vec::new();
+    let mut paragraphs: Option<(u32, u32)> = None;
+    let mut whole = false;
     for e in &all {
         if let Some(t) = e.attr(SMIL, "targetElement") {
-            for (id, zs) in ids {
-                if id == t {
-                    for z in zs {
-                        if !shapes.contains(z) {
-                            shapes.push(*z);
-                        }
+            for target in ids.iter().filter(|x| x.id == t) {
+                for z in &target.shapes {
+                    if !shapes.contains(z) {
+                        shapes.push(*z);
                     }
+                }
+                match target.paragraph {
+                    Some(n) => {
+                        let (a, b) = paragraphs.unwrap_or((n, n));
+                        paragraphs = Some((a.min(n), b.max(n)));
+                    }
+                    None => whole = true,
                 }
             }
         }
     }
+    // Paragraphs of one shape only: together with a shape, or in several, they all play.
+    let paragraphs = paragraphs.filter(|_| !whole && shapes.len() == 1);
     if shapes.is_empty() {
         return None;
     }
@@ -426,6 +512,19 @@ fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
         Some(e) if e.name == "animateMotion" => ("custom".to_owned(), None),
         Some(e) if e.name == "animateTransform" => ("spin".to_owned(), None),
         _ if class == OdpAnimClass::Emphasis => ("emphasis".to_owned(), None),
+        _ if class == OdpAnimClass::MediaCall => {
+            let command = all
+                .iter()
+                .find(|e| e.is(ANIM, "command"))
+                .and_then(|e| e.attr(ANIM, "command"));
+            let effect = match command {
+                Some("play") => "mediaStart",
+                Some("toggle-pause") => "mediaTogglePause",
+                Some("stop") => "mediaStop",
+                _ => return None,
+            };
+            (effect.to_owned(), None)
+        }
         Some(e) if e.name == "transitionFilter" => {
             let (f, d) = effect_of_filter(
                 e.attr(SMIL, "type").unwrap_or_default(),
@@ -482,6 +581,7 @@ fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
     }
     Some(OdpAnim {
         shapes,
+        paragraphs,
         class,
         effect,
         path,
@@ -496,7 +596,7 @@ fn read_effect(par: &Element, ids: &[(String, Vec<usize>)]) -> Option<OdpAnim> {
     })
 }
 
-fn collect(e: &Element, ids: &[(String, Vec<usize>)], depth: usize, out: &mut Vec<OdpAnim>) {
+fn collect(e: &Element, ids: &[Target], depth: usize, out: &mut Vec<OdpAnim>) {
     if depth > crate::dom::MAX_DEPTH || out.len() >= 4096 {
         return;
     }
@@ -515,9 +615,9 @@ fn collect(e: &Element, ids: &[(String, Vec<usize>)], depth: usize, out: &mut Ve
     }
 }
 
-/// The main-sequence effects of a page; `ids` maps element ids to the
-/// shapes they produced.
-pub(crate) fn read_animations(page: &Element, ids: &[(String, Vec<usize>)]) -> Vec<OdpAnim> {
+/// The main-sequence effects of a page; `ids` maps element ids to the shapes and paragraphs
+/// they produced.
+pub(crate) fn read_animations(page: &Element, ids: &[Target]) -> Vec<OdpAnim> {
     let mut out = Vec::new();
     for root in page.elements().filter(|e| e.ns == ANIM) {
         collect(root, ids, 0, &mut out);

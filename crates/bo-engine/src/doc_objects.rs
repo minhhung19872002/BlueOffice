@@ -30,6 +30,8 @@ pub enum ObjectKind {
     Embedded,
     /// A group of shapes.
     Group,
+    /// Hand drawing.
+    Ink,
 }
 
 /// A drawing object of the main text, in reading order.
@@ -121,7 +123,7 @@ impl crate::Engine {
     pub fn doc_objects(&self) -> Result<Vec<DocObject>> {
         let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
         let current = s.selection().ordered();
-        let mut counts = [0_usize; 5];
+        let mut counts = [0_usize; 6];
         let mut out = Vec::new();
         for para in 0..s.paragraph_count() {
             let Some(p) = bo_model::index::para_by_id(s.doc(), para) else {
@@ -142,6 +144,7 @@ impl crate::Engine {
                     Some(sh) if sh.text.is_some() => ObjectKind::TextBox,
                     Some(_) => ObjectKind::Shape,
                     None if bo_model::diagram::is_group_name(&img.media) => ObjectKind::Group,
+                    None if bo_model::ink::is_ink_name(&img.media) => ObjectKind::Ink,
                     None => ObjectKind::Picture,
                 };
                 let n = &mut counts[kind as usize];

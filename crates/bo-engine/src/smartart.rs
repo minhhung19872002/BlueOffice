@@ -182,9 +182,10 @@ struct Rendered {
     vector: Option<bo_render::PageList>,
 }
 
-/// Is a media part one this cache draws (a SmartArt diagram part or a chart part)?
+/// Is a media part one this cache draws (a SmartArt diagram part, a chart part or ink)?
 fn drawn(name: &str, bytes: &[u8]) -> bool {
-    (diagram::split_name(name).is_some() && diagram::is_diagram_xml(bytes))
+    bo_model::ink::is_ink_name(name)
+        || (diagram::split_name(name).is_some() && diagram::is_diagram_xml(bytes))
         || (bo_model::chart_part::is_chart_name(name) && bo_model::chart_part::is_chart_xml(bytes))
 }
 
@@ -199,27 +200,63 @@ pub struct SmartArtImages {
 impl SmartArtImages {
     /// The picture of diagram part `name`.
     pub fn get(&self, name: &str) -> Option<&[u8]> {
-        self.map.get(name).map(|r| r.png.as_slice())
+        self.map
+            .get(name)
+            .map(|r| r.png.as_slice())
+            .filter(|p| !p.is_empty())
     }
 
-    /// The vector drawing of chart part `name` (a page of the frame's size).
+    /// The vector drawing of chart or ink part `name` (a page of the frame's size).
     pub fn vector(&self, name: &str) -> Option<&bo_render::PageList> {
         self.map.get(name).and_then(|r| r.vector.as_ref())
     }
 
-    /// Replace the pictures of charts in `list` by their vector drawing, scaled to the picture box.
-    pub fn vectorize(&self, list: &mut bo_render::PageList) {
+    /// Replace the pictures of charts and ink in `list` by their vector drawing, scaled to the
+    /// picture box; `hide_ink` leaves the ink out.
+    pub fn vectorize(&self, list: &mut bo_render::PageList, hide_ink: bool) {
+        use bo_model::ink::is_ink_name;
         use bo_render::Command;
-        if !list
-            .commands
-            .iter()
-            .any(|c| matches!(c, Command::Image { image, .. } if self.vector(image).is_some()))
-        {
+        if !list.commands.iter().any(|c| {
+            matches!(c, Command::Image { image, .. }
+                if self.vector(image).is_some() || is_ink_name(image))
+        }) {
             return;
         }
         let mut out = Vec::with_capacity(list.commands.len());
         for c in std::mem::take(&mut list.commands) {
             match &c {
+                Command::Image {
+                    x,
+                    y,
+                    w,
+                    h,
+                    image,
+                    rotation,
+                    ..
+                } if is_ink_name(image) => {
+                    let Some(v) = self
+                        .vector(image)
+                        .filter(|v| !hide_ink && v.width > 0.0 && v.height > 0.0)
+                    else {
+                        continue;
+                    };
+                    // Turned about the centre of its box (§20.1.7.6 xfrm `rot`).
+                    let (sin, cos) = rotation.to_radians().sin_cos();
+                    let (sx, sy) = (w / v.width, h / v.height);
+                    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+                    out.push(Command::PushTransform {
+                        m: [
+                            cos * sx,
+                            sin * sx,
+                            -sin * sy,
+                            cos * sy,
+                            cx - (cos * w).midpoint(-sin * h),
+                            cy - (sin * w).midpoint(cos * h),
+                        ],
+                    });
+                    out.extend(v.commands.iter().cloned());
+                    out.push(Command::PopTransform);
+                }
                 Command::Image {
                     x,
                     y,
@@ -293,6 +330,20 @@ impl SmartArtImages {
             match self.map.remove(&name) {
                 Some(r) if Arc::ptr_eq(&r.source, bytes) && r.size == (w, h) => {
                     next.insert(name, r);
+                }
+                _ if bo_model::ink::is_ink_name(&name) => {
+                    if let Some(page) = crate::doc_ink::page_of(bytes, (w, h)) {
+                        // Drawn from the vectors; exports that need a picture make their own.
+                        next.insert(
+                            name,
+                            Rendered {
+                                source: bytes.clone(),
+                                size: (w, h),
+                                png: Vec::new(),
+                                vector: Some(page),
+                            },
+                        );
+                    }
                 }
                 _ if diagram::is_diagram_xml(bytes) => {
                     let theme = theme.get_or_insert_with(|| crate::doc_chart::doc_theme(doc));

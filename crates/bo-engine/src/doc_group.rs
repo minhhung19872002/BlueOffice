@@ -69,7 +69,8 @@ impl crate::Engine {
         let mut page = None;
         for &(para, o) in &at {
             let img = s.drawing(para, o).ok_or(NO)?;
-            if img.anchor.is_none() || img.is_hidden() {
+            // Ink stays ink: a group keeps shapes, pictures and charts only.
+            if img.anchor.is_none() || img.is_hidden() || bo_model::ink::is_ink_name(&img.media) {
                 return Err(NO.into());
             }
             let (pi, f) = self.object_frame(para, o).ok_or(NO)?;

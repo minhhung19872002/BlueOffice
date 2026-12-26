@@ -56,7 +56,6 @@ fn document(strokes: &[NewStroke]) -> (Document, String) {
             RunContent::Image(Box::new(ink_image(&name))),
             RunContent::Text("Signed here".into()),
         ],
-        ..Run::text("", RunProps::default())
     };
     let p = Paragraph::new(bo_model::ParaProps::default(), vec![run]);
     if doc.sections.is_empty() {

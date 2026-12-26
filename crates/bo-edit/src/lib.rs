@@ -25,6 +25,7 @@ pub mod fields;
 pub mod find;
 pub mod forms;
 pub mod html;
+pub mod ink;
 mod inspect;
 mod labels16;
 pub mod lists;

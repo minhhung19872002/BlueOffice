@@ -446,6 +446,7 @@ export const LUCIDE_ICONS: Record<string, IconSpec> = {
   'review.accept': lucide(Check),
   'review.acceptAll': lucide(CheckCheck),
   'review.checkDocument': lucide(ClipboardCheck),
+  'review.workbookStats': lucide(ChartColumn),
   'review.combine': lucide(GitMerge),
   'review.comments': lucide(MessagesSquare),
   'review.compare': lucide(GitCompare),

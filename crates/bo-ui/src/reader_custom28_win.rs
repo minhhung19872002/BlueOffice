@@ -114,7 +114,8 @@ const FILE_EDITOR: [(&str, &str, &str); 5] = [
 ];
 
 /// Commands that are on no tab: id, icon, name.
-const OTHER: [(&str, &str, &str); 14] = [
+const OTHER: [(&str, &str, &str); 15] = [
+    ("search.advanced", "findKinds", "pdfSearch9.menu"),
     ("edit.undo", "undo", "pdfRound18.undo"),
     ("edit.redo", "redo", "pdfRound18.redo"),
     ("edit.copy", "copy", "pdfCtx.copy"),

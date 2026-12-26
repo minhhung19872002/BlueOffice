@@ -116,6 +116,9 @@ test('BlueSheet: typed dates, manual groups, calculated item, date filter and su
   await expect(await valueOf(page, 'B6')).toHaveValue('40');
 
   await saveAndReopen(page);
+  // The book opens on the sheet that was in front when it was saved.
+  await expect(page.getByRole('tab', { name: 'Sheet2' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Sheet1' }).click();
   await expect(await valueOf(page, 'A2')).toHaveValue('15/01/2024');
   await page.getByRole('tab', { name: 'Sheet2' }).click();
   await expect(await valueOf(page, 'B6')).toHaveValue('40');

@@ -613,6 +613,11 @@ pub enum SheetCommand {
         /// 0-based sheet index.
         sheet: usize,
     },
+    /// What Workbook Statistics lists (read only, see `stats_cmd`).
+    WorkbookStats {
+        /// 0-based index of the current sheet.
+        sheet: usize,
+    },
     /// The range sort / filter / chart would use for a selection (a single
     /// cell expands to its current region).
     Region {
@@ -849,6 +854,10 @@ pub enum SheetCommand {
         /// Reject inputs that violate the cells' data validation.
         #[serde(default)]
         validate: bool,
+        /// Text from elsewhere: a cell whose text has an apostrophe is not marked as one typed
+        /// with it.
+        #[serde(default)]
+        pasted: bool,
     },
     /// One entry typed in `(row, col)` written into every cell of `ranges` (Ctrl+Enter):
     /// relative references of a formula follow each cell, as when filling. One undo step.
@@ -4585,6 +4594,7 @@ impl SheetEngine {
                 self.invalidate(Some(sheet));
                 Ok(out)
             }
+            C::WorkbookStats { sheet } => self.workbook_stats(sheet),
             C::Region { sheet, range } => {
                 let ws = self.sheet(sheet)?;
                 Ok(
@@ -5314,9 +5324,10 @@ impl SheetEngine {
                 sheet,
                 cells,
                 validate,
+                pasted,
             } => {
                 let cells = shown_inputs(self.sheet(sheet)?, cells)?;
-                let r = self.set_inputs_checked(sheet, &cells, validate)?;
+                let r = self.put_inputs(sheet, &cells, validate, pasted)?;
                 let blocked = r
                     .as_ref()
                     .is_some_and(bo_sheet::validation::Rejection::blocks);
@@ -8053,7 +8064,14 @@ mod tests {
             height: 400.0,
         };
         let page = e.render(&req).unwrap();
-        assert!(page.commands.iter().any(|c| matches!(c, bo_render::Command::FillRect { color, .. } if *color == bo_sheet::chart::PALETTE[1])));
+        // The second accent of the workbook's theme: what the file says and Excel shows.
+        let accent = bo_model::sheet::ChartColor::Scheme("accent2".into());
+        let second = bo_sheet::chart::book_color(e.wb().unwrap())(Some(&accent), 0);
+        assert_ne!(second, bo_sheet::chart::PALETTE[1]);
+        assert!(page
+            .commands
+            .iter()
+            .any(|c| matches!(c, bo_render::Command::FillRect { color, .. } if *color == second)));
         let r = e.range_rect(&req, (2, 5), (2, 5)).unwrap().unwrap();
         assert_eq!(
             e.hit_test(&req, r.x + 2.0, r.y + 2.0).unwrap(),

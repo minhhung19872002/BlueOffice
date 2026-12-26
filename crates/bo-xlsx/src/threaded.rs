@@ -104,7 +104,7 @@ pub(crate) fn task_xml(t: &CommentTask) -> String {
 }
 
 /// `personList` part.
-pub(crate) fn read_persons(data: &[u8], part: &str) -> Vec<Person> {
+pub fn read_persons(data: &[u8], part: &str) -> Vec<Person> {
     let Some(root) = parse_dom(data, part) else {
         return Vec::new();
     };

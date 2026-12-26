@@ -125,7 +125,7 @@ fn has_thread(ws: &Worksheet, cell: CellRef) -> bool {
 }
 
 /// Whether `c` is a note of its own.
-fn is_note(ws: &Worksheet, c: &Comment) -> bool {
+pub(super) fn is_note(ws: &Worksheet, c: &Comment) -> bool {
     !(c.is_thread() || has_thread(ws, c.cell))
 }
 
@@ -165,31 +165,46 @@ pub(super) fn from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
     }
 }
 
+/// The text of a note of a binary workbook.
+pub(super) fn xls_runs(n: &bo_binary::Note) -> Vec<TextRun> {
+    if n.runs.iter().all(|r| r.font.is_none()) {
+        return new_runs(&n.text, &n.author);
+    }
+    n.runs.clone()
+}
+
 /// The box of a note of a binary workbook.
 pub(super) fn xls_box(n: &bo_binary::Note, cell: CellRef, geom: &SheetGeometry) -> NoteBox {
     let mut out = NoteBox::beside(cell);
     out.visible = n.visible;
     if let Some(s) = &n.shape {
-        #[allow(clippy::cast_possible_truncation)]
-        let px = |points: f64| (points / 0.75).round() as i64 * PX;
-        let corner = |a: &[u16]| {
-            let c = CellRef::new(u32::from(a[2]), u32::from(a[0]));
-            let part = |v: u16, of: f64, size: f64| f64::from(v) / of * size;
-            let x = part(a[1], 1024.0, geom.col_width(c.col));
-            let y = part(a[3], 256.0, geom.row_height(c.row));
-            (c, (px(x), px(y)))
-        };
         let a = &mut out.anchor;
-        (a.from, a.from_off) = corner(&s.anchor[..4]);
-        (a.to, a.to_off) = corner(&s.anchor[4..]);
-        out.placement = match (s.keeps_place, s.keeps_size) {
-            (true, _) => ControlPlacement::Fixed,
-            (false, true) => ControlPlacement::Move,
-            (false, false) => ControlPlacement::MoveAndSize,
-        };
+        (a.from, a.from_off) = xls_corner(&s.anchor[..4], geom);
+        (a.to, a.to_off) = xls_corner(&s.anchor[4..], geom);
+        out.placement = xls_placement(s.keeps_place, s.keeps_size);
         out.fill.clone_from(&s.fill);
     }
     out
+}
+
+/// A corner of an object of a `.xls`: column, 1024ths of it, row, 256ths of it → the cell and
+/// the offsets into it (EMU, whole pixels).
+pub(super) fn xls_corner(a: &[u16], geom: &SheetGeometry) -> (CellRef, (i64, i64)) {
+    #[allow(clippy::cast_possible_truncation)]
+    let px = |points: f64| (points / 0.75).round() as i64 * PX;
+    let c = CellRef::new(u32::from(a[2]), u32::from(a[0]));
+    let part = |v: u16, of: f64, size: f64| f64::from(v) / of * size;
+    let x = part(a[1], 1024.0, geom.col_width(c.col));
+    let y = part(a[3], 256.0, geom.row_height(c.row));
+    (c, (px(x), px(y)))
+}
+
+pub(super) fn xls_placement(keeps_place: bool, keeps_size: bool) -> ControlPlacement {
+    match (keeps_place, keeps_size) {
+        (true, _) => ControlPlacement::Fixed,
+        (false, true) => ControlPlacement::Move,
+        (false, false) => ControlPlacement::MoveAndSize,
+    }
 }
 
 /// Notes and threads → `office:annotation`.

@@ -70,8 +70,10 @@ import type {
   SheetHit,
   SheetHost,
   SheetObjects,
+  SheetPlaces,
   SheetRange,
   SheetNote,
+  SheetStats,
   SheetThreadInfo,
   SheetView,
   StylePatch,
@@ -130,10 +132,12 @@ import {
   ribbonLabels,
   RIBBON_CONTEXTS,
   CommandSearch,
+  StatusAccessibility,
   StatusBar,
   StatusButtons,
   StatusZoom,
   STATUS_ITEMS,
+  useAccessibilityState,
   useStatusBarPrefs,
   useThemePref,
   TitleBar,
@@ -284,6 +288,7 @@ import { cycleReference } from './formulaRef';
 import { editableInput, isArrayEntry } from './arrayFormula';
 import { EditLinksDialog } from './links';
 import { EditRangesDialog } from './editRanges';
+import { usePlaces } from './places';
 import { findNote, NotesLayer, NotesLink, type NoteState } from './notes';
 import {
   FormulaLink,
@@ -398,6 +403,7 @@ import { SHEET_LESSONS } from './lessons';
 import type {
   CellMediaState,
   DocProperties,
+  InspectReport,
   SlideEditResult,
   VbaProjectInfo,
 } from '@blueoffice/platform';
@@ -478,6 +484,7 @@ import {
 } from './pivot';
 import { MoveChartDialog, SelectDataDialog } from './chartData';
 import { useFormulaBar, ZoomDialog } from './viewTools';
+import { WorkbookStatsDialog } from './workbookStats';
 import {
   PivotCalcDialog,
   PivotCalcItemDialog,
@@ -837,6 +844,7 @@ type DialogState =
   | { kind: 'mergeWarn'; center: boolean; across: boolean }
   /** Writing over cells that hold data: asked first, `run` does the write. */
   | { kind: 'replaceWarn'; run: () => void }
+  | { kind: 'lostWarn'; run: () => void }
   /** Create table: its range and whether the first row holds the names. */
   | { kind: 'table'; range: string; headers: boolean; style?: string; query?: boolean }
   | { kind: 'link'; row: number; col: number; link: CellLink | null; text: string; locked: boolean }
@@ -865,7 +873,8 @@ type DialogState =
   | { kind: 'tableRename' }
   | { kind: 'tableResize' }
   | { kind: 'tableTotals' }
-  | { kind: 'checkDocument' }
+  | { kind: 'checkDocument'; tab?: 'accessibility' }
+  | { kind: 'stats'; stats: SheetStats }
   | { kind: 'dataTable' }
   | { kind: 'solver' }
   | { kind: 'analysis' }
@@ -992,7 +1001,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   }, [selection]);
   const [scroll, setScroll] = useState({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 800, h: 500 });
-  const [content, setContent] = useState({ w: 2000, h: 4000 });
+  const [content, setContent] = useState<{ w: number; h: number; sheet: number | null }>({
+    w: 2000,
+    h: 4000,
+    sheet: null,
+  });
   const [zoom, setZoom] = useState(1);
   const [edit, setEdit] = useState<EditState | null>(null);
   const [barText, setBarText] = useState('');
@@ -1009,6 +1022,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
   const [recommendOpen, setRecommendOpen] = useState(false);
   /** Cells converted from TCVN3 / VNI fonts to Unicode on open (0 = no notice). */
   const [legacyNotice, setLegacyNotice] = useState(0);
+  /** What the opened binary workbook has and is not shown; saving asks once. */
+  const [lostNotice, setLostNotice] = useState<string[]>([]);
+  const [lostAsk, setLostAsk] = useState(false);
   const [stats, setStats] = useState<(RangeStats & { key: string }) | null>(null);
   /** Split panes of the grid (View › Window › Split); a view of this window only. */
   const [split, setSplit] = useState<SheetSplit | null>(null);
@@ -1318,17 +1334,46 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [t],
   );
 
+  const {
+    enter: enterSheet,
+    opened: openedPlaces,
+    store: storePlaces,
+  } = usePlaces({
+    host: host ?? null,
+    info,
+    sheet,
+    selection,
+    scroll,
+    scale,
+    scroller: scrollerRef,
+    laidOut: content.sheet,
+  });
+  /** The workbook as a file, with the places its sheets are at. */
+  const fileBytes = useCallback(
+    async (format: Parameters<SheetHost['save']>[0]) => {
+      if (!host) throw new Error('no workbook');
+      await storePlaces().catch(() => {});
+      return host.save(format, sheet);
+    },
+    [host, sheet, storePlaces],
+  );
+
   // ------------------------------------------------------------- loading
 
   const loaded = useCallback(
-    (wb: WorkbookInfo, name: string) => {
+    (wb: WorkbookInfo, name: string, places: SheetPlaces | null) => {
       // Pictures of the previous workbook (media part names repeat across files).
       cellImages?.clear();
       setInfo(wb);
       setLegacyNotice(wb.legacyConverted ?? 0);
+      setLostNotice(wb.lost ?? []);
+      setLostAsk(!!wb.lost?.length);
       setFileName(name);
-      setSheet(0);
-      setSelection(single({ row: 0, col: 0 }));
+      // Its size is that of the workbook before.
+      setContent((c) => ({ ...c, sheet: null }));
+      const first = openedPlaces(wb, places);
+      setSheet(first.sheet);
+      setSelection(first.selection);
       setScroll({ x: 0, y: 0 });
       setPainter(null);
       setLastCopy(null);
@@ -1340,7 +1385,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages, copied],
+    [platform, t, cellImages, copied, openedPlaces],
   );
 
   /**
@@ -1362,14 +1407,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         await null;
         setLoading(true);
         const wb = await start();
+        // The sheet the file shows first, and where each one was left.
+        const places = await host?.exec<SheetPlaces>({ cmd: 'places' }).catch(() => null);
         const latest = loadTicket.isLatest(ticket);
-        if (latest) loaded(wb, name);
+        if (latest) loaded(wb, name, places ?? null);
         return latest;
       } finally {
         if (loadTicket.isLatest(ticket)) setLoading(false);
       }
     },
-    [loaded, loadTicket],
+    [host, loaded, loadTicket],
   );
 
   /** Opens a file; an encrypted one ([MS-OFFCRYPTO]) asks for its password. */
@@ -1458,7 +1505,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (!host || !info) return;
     void host
       .contentSize(sheet)
-      .then(([w, h]) => setContent({ w, h }))
+      .then(([w, h]) => setContent({ w, h, sheet }))
       .catch(() => {});
   }, [host, info, sheet, revision]);
 
@@ -2529,6 +2576,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
 
   // ------------------------------------------------------------- comments
 
+  const hasThreads = (info?.threads ?? 0) > 0;
+  const hasLinks = (info?.links ?? 0) > 0;
   const [threadsRev, setThreadsRev] = useState(0);
   const hasBook = !!info;
   useEffect(() => {
@@ -3209,7 +3258,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       const rows = parseTsv(text);
       if (!rows.length) return;
       const r = rangeOf(selection);
-      await host.setInputs(sheet, pasteCells({ row: r.r0, col: r.c0 }, rows));
+      const cells = pasteCells({ row: r.r0, col: r.c0 }, rows);
+      await host.exec({ cmd: 'setInputs', sheet, cells, pasted: true });
       const lastRow = r.r0 + rows.length - 1;
       const lastCol = r.c0 + Math.max(...rows.map((x) => x.length)) - 1;
       setSelection(span({ row: r.r0, col: r.c0 }, { row: lastRow, col: lastCol }));
@@ -3249,15 +3299,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (lastCells !== null && norm(text) === norm(lastCells)) {
       if (await ownPaste()) return;
     }
-    const rows = parseTsv(text);
-    if (!rows.length) return;
-    const r = rangeOf(selection);
-    await host.setInputs(sheet, pasteCells({ row: r.r0, col: r.c0 }, rows));
-    const lastRow = r.r0 + rows.length - 1;
-    const lastCol = r.c0 + Math.max(...rows.map((x) => x.length)) - 1;
-    setSelection(span({ row: r.r0, col: r.c0 }, { row: lastRow, col: lastCol }));
-    await refreshInfo();
-  }, [host, platform, selection, sheet, refreshInfo, ownPaste, picks, exec, selectShapes, copied]);
+    await pasteTsv(text);
+  }, [host, platform, selection, sheet, ownPaste, pasteTsv, picks, exec, selectShapes, copied]);
 
   /** Enter with copied cells marked: paste them once and end the mark. */
   const enterPaste = useCallback(async () => {
@@ -3435,8 +3478,19 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [platform, t],
   );
 
+  /** Names of `lost` parts for a sentence. */
+  const lostNames = (lost: string[]) => lost.map((k) => t(`legacy.lost.${k}`)).join(', ');
+  /** Saves with `run`; the first time, after a question when parts of the file will be missing. */
+  const saveOrAsk = useCallback(
+    async (run: () => Promise<void>) => {
+      if (!lostAsk) return run();
+      setDialog({ kind: 'lostWarn', run: () => void run().catch(fail) });
+    },
+    [lostAsk, fail],
+  );
+
   /** Save as the type picked in the "Save as" dialog (CORE-FMT-001). */
-  const saveAsTypeChosen = useCallback(
+  const writeAsType = useCallback(
     async (ext: string) => {
       if (!host) return;
       try {
@@ -3449,7 +3503,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           );
           const saved = await saveState.file.save(
             platform.files,
-            await host.save('ods', sheet),
+            await fileBytes('ods'),
             name,
             mimeFor(name),
             { as: true },
@@ -3467,7 +3521,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         await refreshInfo();
         const saved = await saveState.file.save(
           platform.files,
-          await host.save('xlsx', sheet),
+          await fileBytes('xlsx'),
           name,
           mimeFor(name),
           { as: true },
@@ -3480,8 +3534,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         fail(e);
       }
     },
-    [host, fileName, t, refreshInfo, platform, sheet, fail, saveState, showSaved],
+    [host, fileName, t, refreshInfo, platform, fileBytes, fail, saveState, showSaved],
   );
+  const saveAsTypeChosen = (ext: string) => saveOrAsk(() => writeAsType(ext));
 
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // View › Window (CORE-UI-007): the other windows, side by side, New Window.
@@ -3493,7 +3548,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     getFile: async () => {
       if (!host || !info) return null;
       return {
-        bytes: await host.save('xlsx', sheet),
+        bytes: await fileBytes('xlsx'),
         name: `${(fileName || info.name).replace(/\.[^.]+$/, '')}.xlsx`,
       };
     },
@@ -3517,6 +3572,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     if (loadSeq > 0) windowReveal();
   }, [loadSeq, windowReveal]);
   const statusBar = useStatusBarPrefs(platform.shell, 'sheet');
+  const accessibility = useAccessibilityState({
+    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    revision,
+    document: loadSeq,
+    enabled: !!info && statusBar.shown('accessibility'),
+  });
 
   /** Split at the active cell (again: remove the split). A frozen sheet is unfrozen first. */
   const toggleSplit = useCallback(
@@ -3643,7 +3704,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         return;
       }
       const ods = variant === undefined && saveState.ods;
-      const bytes = await s.host.save(ods ? 'ods' : 'xlsx', s.sheet);
+      const bytes = await fileBytes(ods ? 'ods' : 'xlsx');
       const name = ods
         ? withExtension(baseName(), 'ods')
         : saveName(baseName(), variant ?? info?.variant, 'xlsx');
@@ -3659,7 +3720,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         showSaved(saved);
       }
     };
-    add('file.save', (s) => saveWorkbook(s), { shortcut: 'Ctrl+S', ...has });
+    add('file.save', (s) => saveOrAsk(() => saveWorkbook(s)), { shortcut: 'Ctrl+S', ...has });
     // Save as: the file type first.
     add('file.saveAs', async () => setSaveAsType(true), { shortcut: 'Ctrl+Shift+S', ...has });
     add(
@@ -4064,6 +4125,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isEnabled: (s) => s.hasWorkbook && !s.sheetProtected,
     });
     add('review.checkDocument', open({ kind: 'checkDocument' }), has);
+    add(
+      'review.workbookStats',
+      async (s) => {
+        const stats = await query<SheetStats>({ cmd: 'workbookStats', sheet: s.sheet });
+        if (stats) setDialog({ kind: 'stats', stats });
+      },
+      has,
+    );
     add('review.spellingDialog', async () => setSpellDialog(true), { ...has, shortcut: 'F7' });
     add('review.spelling', async () => toggleSpelling(), {
       ...has,
@@ -4202,7 +4271,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       for (let i = s.sheet + by; i >= 0 && i < sheets.length; i += by) {
         if (sheets[i]?.hidden) continue;
         setSheet(i);
-        setSelection(single({ row: 0, col: 0 }));
+        setSelection(enterSheet(i));
         clearShape();
         return;
       }
@@ -4311,8 +4380,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
     add('review.prevNote', toNote(false), has);
     add('review.nextNote', toNote(true), has);
-    add('review.prevComment', toComment(false), has);
-    add('review.nextComment', toComment(true), has);
+    add('review.prevComment', toComment(false), { isEnabled: () => hasThreads });
+    add('review.nextComment', toComment(true), { isEnabled: () => hasThreads });
     add('review.versions', async () => setVersionsOpen((o) => !o), {
       ...has,
       isChecked: () => versionsOpen,
@@ -5032,7 +5101,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               : t('sheetRibbon.nothingToReapply'),
           );
       },
-      { shortcut: 'Ctrl+Alt+L', ...has },
+      { shortcut: 'Ctrl+Alt+L', isEnabled: () => !!summary?.filtered },
     );
     add(
       'data.forecastSheet',
@@ -5055,7 +5124,9 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       },
       has,
     );
-    add('data.showAllData', (s) => exec({ cmd: 'showAllData', sheet: s.sheet }));
+    add('data.showAllData', (s) => exec({ cmd: 'showAllData', sheet: s.sheet }), {
+      isEnabled: () => !!summary?.filtered,
+    });
     add('data.validation', open({ kind: 'dv' }));
     add(
       'data.flashFill',
@@ -5101,7 +5172,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isChecked: () => queriesOpen,
     });
     add('data.refreshAll', () => queryRefresh(), { shortcut: 'Ctrl+Alt+F5' });
-    add('data.editLinks', open({ kind: 'editLinks' }), has);
+    add('data.editLinks', open({ kind: 'editLinks' }), { isEnabled: () => hasLinks });
     add('data.modelTables', () => openModel('tables'));
     add('data.modelRelationships', () => openModel('relationships'));
     add('data.modelMeasures', () => openModel('measures'));
@@ -5320,7 +5391,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     add('window.unhide', async () => windowUnhide(), { isEnabled: () => windowCanUnhide });
     add('window.sideBySide', async () => windowSideBySide(), {
       isChecked: () => windowPaired,
-      ...seen,
+      isEnabled: () => !windowHidden && (windowPaired || windowPeers.length > 0),
     });
     add('window.syncScroll', async () => windowToggleSync(), {
       isEnabled: () => windowPaired,
@@ -5331,7 +5402,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       isEnabled: () => (summary?.frozenRows ?? 0) + (summary?.frozenCols ?? 0) > 0,
     });
     add('view.zoom', open({ kind: 'zoom' }), seen);
-    add('view.zoom100', async () => setZoom(1), { isChecked: () => zoom === 1, ...seen });
+    add('view.zoom100', async () => setZoom(1), seen);
     add('view.zoomSelection', async (s) => setZoomGoal({ sheet: s.sheet, range: rng(s) }), has);
     add('view.gridlines', () => toggleShown('gridlines'), {
       isChecked: () => gridlinesShown,
@@ -5373,9 +5444,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     };
     add('formulas.tracePrecedents', traceCmd(false));
     add('formulas.traceDependents', traceCmd(true));
-    add('formulas.removeArrows', async () => removeArrows(), {
-      isEnabled: () => auditTraces.length > 0,
-    });
+    add('formulas.removeArrows', async () => removeArrows(), has);
     for (const [id, dependents] of [
       ['formulas.removePrecedentArrows', false],
       ['formulas.removeDependentArrows', true],
@@ -5451,7 +5520,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       });
     return reg;
   }, [
+    enterSheet,
+    fileBytes,
+    windowPeers.length,
     selectChart,
+    saveOrAsk,
     trainingOpen,
     shapePane,
     shapePictures,
@@ -5487,6 +5560,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setCalcMode,
     setAuditDialog,
     setWatchOpen,
+    hasLinks,
+    hasThreads,
     auditTraces,
     watchOpen,
     t,
@@ -5564,7 +5639,6 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     openModel,
     modelPivot,
     runAutoSum,
-    zoom,
     showSaved,
     tellLost,
   ]);
@@ -7636,6 +7710,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         hasWorkbook: !!state?.hasWorkbook,
         frameSelected: !!state && registry.isEnabled('slicer.settings', state),
         sheetProtected: !!state?.sheetProtected,
+        hasNote: !!activeNote,
         structureLocked: !!state?.structureLocked,
         frozen: frozenPanes,
         windows: {
@@ -7827,6 +7902,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     headingsShown,
     background,
     activePivot,
+    activeNote,
     insertFunction,
     insertName,
     calcCircular,
@@ -8195,6 +8271,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
       />
+      {lostNotice.length > 0 && (
+        <div className={styles.macroBar} role="status" data-testid="lost-notice">
+          <span>{t('legacy.lost.notice', { parts: lostNames(lostNotice) })}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setLostNotice([]);
+              // The button goes away: the keys go to the cells again.
+              focusInput();
+            }}
+          >
+            {t('security.dismiss')}
+          </button>
+        </div>
+      )}
       {legacyNotice > 0 && (
         <div className={styles.macroBar} role="status" data-testid="legacy-notice">
           <span>{t('legacy.sheetConverted', { count: legacyNotice })}</span>
@@ -8207,7 +8298,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           >
             {t('legacy.undo')}
           </button>
-          <button type="button" onClick={() => setLegacyNotice(0)}>
+          <button
+            type="button"
+            onClick={() => {
+              setLegacyNotice(0);
+              focusInput();
+            }}
+          >
             {t('security.dismiss')}
           </button>
         </div>
@@ -9549,7 +9646,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   e.preventDefault();
                   if (i !== sheet) {
                     setSheet(i);
-                    setSelection(single({ row: 0, col: 0 }));
+                    setSelection(enterSheet(i));
                   }
                   sheetMenu.open({ x: e.clientX, y: e.clientY - 4, context: 'sheetTab', sheet: i });
                 }}
@@ -9562,10 +9659,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                     pointSheet(i);
                     return;
                   }
-                  setSheet(i);
-                  setSelection(single({ row: 0, col: 0 }));
+                  if (i !== sheet) {
+                    setSheet(i);
+                    setSelection(enterSheet(i));
+                  }
                   clearShape();
-                  scrollerRef.current?.scrollTo(0, 0);
                   // The second click of a double click leaves the focus to the name box
                   // that opens (its deferred focus would close the rename at once).
                   if (e.detail < 2) focusInput();
@@ -9621,6 +9719,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
             {info?.macros && statusBar.shown('macro') && (
               <span data-testid="status-macro">{t('statusBar.macro')}</span>
             )}
+            <StatusAccessibility
+              state={accessibility}
+              labels={{
+                good: t('statusBar.accessibilityGood'),
+                investigate: t('statusBar.accessibilityInvestigate'),
+              }}
+              onOpen={() => setDialog({ kind: 'checkDocument', tab: 'accessibility' })}
+            />
             {filterMode && statusBar.shown('filter') && (
               <span data-testid="status-filter">{t('statusBar.filterMode')}</span>
             )}
@@ -10006,6 +10112,20 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           }}
         />
       )}
+      {dialog?.kind === 'lostWarn' && (
+        <ConfirmDialog
+          title={t('legacy.lost.title')}
+          message={t('legacy.lost.message', { parts: lostNames(info?.lost ?? []) })}
+          testId="lost-warning"
+          onClose={common.onClose}
+          onOk={() => {
+            const { run } = dialog;
+            common.onClose();
+            setLostAsk(false);
+            run();
+          }}
+        />
+      )}
       {dialog?.kind === 'mergeWarn' && (
         <ConfirmDialog
           title={t('sheetEditor.mergeWarn.title')}
@@ -10142,8 +10262,16 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           target={`${colName(selection.active.col)}${selection.active.row + 1}`}
         />
       )}
+      {dialog?.kind === 'stats' && (
+        <WorkbookStatsDialog stats={dialog.stats} onClose={common.onClose} />
+      )}
       {dialog?.kind === 'checkDocument' && (
-        <SheetCheckDocumentDialog exec={exec} goTo={goToRange} onClose={common.onClose} />
+        <SheetCheckDocumentDialog
+          exec={exec}
+          goTo={goToRange}
+          onClose={common.onClose}
+          initialTab={dialog.tab}
+        />
       )}
       {macroViewer.open && (
         <MacroViewer

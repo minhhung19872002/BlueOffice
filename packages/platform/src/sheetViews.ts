@@ -100,6 +100,21 @@ export interface AppliedCustomView {
   topLeft: [number, number] | null;
 }
 
+/** Where a sheet was left (rows and columns from 0). */
+export interface SheetPlace {
+  active: [number, number];
+  /** First row and column, last row and column. */
+  range: [number, number, number, number];
+  /** The first cell shown that scrolls. */
+  topLeft: [number, number];
+}
+
+/** The sheet shown first and where each one was left. */
+export interface SheetPlaces {
+  active: number;
+  sheets: SheetPlace[];
+}
+
 /** View commands. */
 export type SheetViewCommand =
   /** → {@link SheetViewState}. */
@@ -133,6 +148,14 @@ export type SheetViewCommand =
   | { cmd: 'pageLayout'; sheet: number; spare?: boolean }
   /** → `{ row, col } | null`. */
   | { cmd: 'pageHit'; sheet: number; page: number; x: number; y: number }
+  /** → {@link SheetPlaces}. */
+  | { cmd: 'places' }
+  /** What the next save writes; no undo step. */
+  | {
+      cmd: 'setPlaces';
+      active: number;
+      sheets: (Omit<SheetPlace, 'topLeft'> & { sheet: number; topLeft?: [number, number] })[];
+    }
   /** → {@link CustomViewInfo}[]. */
   | { cmd: 'customViews' }
   /** One undo step → `{ guid }`. */

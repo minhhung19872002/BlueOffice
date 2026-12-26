@@ -37,6 +37,7 @@ mod drawing_insert;
 mod forecast_cmd;
 mod formctl_cmd;
 mod inspect_cmd;
+mod legacy;
 mod light_undo;
 mod links_cmd;
 mod look_cmd;
@@ -48,6 +49,7 @@ mod ole_cmd;
 mod paste_arith;
 mod paste_opts;
 mod pivot_cmd;
+mod places;
 mod png;
 mod print;
 mod print_cmd;
@@ -70,6 +72,7 @@ mod solver_cmd;
 mod sortfilter_cmd;
 mod sparkline_cmd;
 mod spell_cmd;
+mod stats_cmd;
 mod table_cmd;
 mod theme_file;
 mod view_cmd;
@@ -288,6 +291,10 @@ pub struct WorkbookInfo {
     pub encrypted: bool,
     /// The file carries a VBA project or macro sheets (kept, never run).
     pub macros: bool,
+    /// Contents of the opened `.xls` / `.xlsb` that are not read, so saving leaves them out:
+    /// `charts`, `pictures`, `validation`, …
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<&'static str>,
     /// `workbookProtection/@lockStructure` (ECMA-376 Part 1, §18.2.29).
     pub structure_locked: bool,
     /// Cells converted from TCVN3 / VNI fonts to Unicode on open (0 = none);
@@ -301,6 +308,12 @@ pub struct WorkbookInfo {
     /// into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+    /// Number of links to other workbooks (§18.14 externalLink).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub links: usize,
+    /// Number of cells with a comment thread, in every sheet.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub threads: usize,
     /// There is an edit to undo.
     pub can_undo: bool,
     /// There is an undone edit to redo.
@@ -334,6 +347,9 @@ pub struct SheetInfo {
     pub hidden_cols: Vec<(u32, u32)>,
     /// AutoFilter range `[r0, c0, r1, c1]`.
     pub auto_filter: Option<[u32; 4]>,
+    /// The AutoFilter or a table has a filter set (§18.3.2.7 filterColumn).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub filtered: bool,
     /// Merged ranges `[r0, c0, r1, c1]`.
     pub merges: Vec<[u32; 4]>,
     /// Number of charts on the sheet.
@@ -652,6 +668,8 @@ pub struct SheetEngine {
     collab: Option<collab::SheetCollab>,
     /// The open file has macros (warning bar; preserved, never executed).
     macros: bool,
+    /// What the open file has and is not read.
+    lost: Vec<&'static str>,
     /// VBA project of the open file, read for display only (CORE-VBA-002).
     vba: Option<Box<crate::vba_view::VbaProjectOut>>,
     /// Package variant of the open file (what the writer reproduces, CORE-FMT-001).
@@ -746,7 +764,21 @@ const MAX_CSV_CELLS: u64 = 64_000_000;
 /// .xlsb, .ods, .xlsx/.xlsm, .slk, .dif, .prn, .dbf); `name` gives the extension where
 /// the bytes do not.
 pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> Result<Workbook> {
+    read_workbook_and_losses(bytes, name, locale).map(|r| r.0)
+}
+
+/// The workbook, and what the file has that is not read ([`bo_binary::Lost`]).
+fn read_workbook_and_losses(
+    bytes: &[u8],
+    name: &str,
+    locale: &Locale,
+) -> Result<(Workbook, Vec<&'static str>)> {
     let lower = name.to_ascii_lowercase();
+    let mut lost = Vec::new();
+    let mut binary = |wb: bo_binary::Workbook| {
+        lost = wb.lost.iter().map(|l| l.key()).collect();
+        legacy::from_legacy(wb)
+    };
     let wb = if lower.ends_with(".csv") {
         let opts = if locale.decimal == ',' {
             bo_xlsx::CsvOptions::vi_vn()
@@ -758,11 +790,11 @@ pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> 
         wb.sheets = vec![ws];
         wb
     } else if matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Xls)) {
-        from_legacy(&bo_binary::read_xls(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
+        binary(bo_binary::read_xls(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
     } else if bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODS) {
         from_ods(&bo_odf::read_ods(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
     } else if lower.ends_with(".xlsb") {
-        from_legacy(&bo_binary::read_xlsb(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
+        binary(bo_binary::read_xlsb(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?)
     } else if bytes.starts_with(b"PK\x03\x04") {
         bo_xlsx::read_xlsx(bytes).map_err(|e| EngineError::Sheet(e.to_string()))?
     } else if let Some(kind) = bo_tabular::detect(bytes, name) {
@@ -795,82 +827,7 @@ pub(crate) fn read_workbook_bytes(bytes: &[u8], name: &str, locale: &Locale) -> 
             None => return Err(EngineError::Unsupported(name.to_owned())),
         }
     };
-    Ok(wb)
-}
-
-/// Legacy `.xls` / `.xlsb` workbook ([MS-XLS], [MS-XLSB] via `bo-binary`) →
-/// sheet model. Number formats become custom `numFmt`s + `cellXfs`.
-fn from_legacy(src: &bo_binary::Workbook) -> Workbook {
-    use bo_binary::CellValue as L;
-    let mut wb = Workbook::new();
-    wb.date1904 = src.date1904;
-    wb.sheets.clear();
-    let base_xf = wb.styles.cell_xfs.first().cloned().unwrap_or_default();
-    if wb.styles.cell_xfs.is_empty() {
-        wb.styles.cell_xfs.push(base_xf.clone());
-    }
-    let mut style_of = std::collections::HashMap::<(String, bool), u32>::new();
-    for (i, ls) in src.sheets.iter().enumerate() {
-        let mut ws = Worksheet::new(&ls.name);
-        ws.sheet_id = u32::try_from(i + 1).unwrap_or(u32::MAX);
-        if ls.hidden {
-            ws.state = bo_model::sheet::SheetState::Hidden;
-        }
-        for c in &ls.cells {
-            let value = match &c.value {
-                L::Empty => CellValue::Empty,
-                L::Number(n) => CellValue::Number(*n),
-                L::Text(t) => CellValue::Text(t.clone()),
-                L::Bool(b) => CellValue::Bool(*b),
-                L::Error(e) => CellValue::Error(bo_model::sheet::CellError::parse(e)),
-            };
-            let style = match (&c.number_format, c.quote_prefix) {
-                (None, false) => 0,
-                (None, true) => quoted_style(&mut wb.styles, 0),
-                (Some(code), quoted) => {
-                    *style_of.entry((code.clone(), quoted)).or_insert_with(|| {
-                        let id = 164 + u32::try_from(wb.styles.num_fmts.len()).unwrap_or(0);
-                        wb.styles.num_fmts.push(bo_model::sheet::NumFmt {
-                            id,
-                            code: code.clone(),
-                        });
-                        let mut xf = base_xf.clone();
-                        xf.num_fmt_id = id;
-                        xf.apply_number_format = Some(true);
-                        xf.quote_prefix = quoted;
-                        wb.styles.cell_xfs.push(xf);
-                        u32::try_from(wb.styles.cell_xfs.len() - 1).unwrap_or(0)
-                    })
-                }
-            };
-            let mut cell = Cell::new(value);
-            cell.style = style;
-            cell.formula = c.formula.as_ref().map(|f| Formula {
-                text: f.clone(),
-                ..Formula::default()
-            });
-            ws.cells.insert((c.row, c.col), cell);
-        }
-        let mut fonts = bo_text::FontManager::new();
-        let geom = bo_sheet::geometry::SheetGeometry::new(&ws, &wb.styles, &mut fonts);
-        ws.comments = (ls.notes.iter())
-            .map(|n| {
-                let cell = CellRef::new(n.row, n.col);
-                bo_model::sheet::Comment {
-                    cell,
-                    author: n.author.clone(),
-                    text: notes_cmd::new_runs(&n.text, &n.author),
-                    note: Some(notes_cmd::xls_box(n, cell, &geom)),
-                }
-            })
-            .collect();
-        ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
-        wb.sheets.push(ws);
-    }
-    if wb.sheets.is_empty() {
-        wb.sheets.push(Worksheet::new("Sheet1"));
-    }
-    wb
+    Ok((wb, lost))
 }
 
 /// OpenDocument spreadsheet (ODF 1.3 Part 3 §9, via `bo-odf`) → sheet model.
@@ -1019,25 +976,7 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         ws.print_titles = print::titles_text(&quoted, os.title_rows, os.title_cols);
         wb.sheets.push(ws);
     }
-    // Chart caches (series names, categories, values) from the cells.
-    for si in 0..wb.sheets.len() {
-        for ci in 0..wb.sheets[si].charts.len() {
-            for pi in 0..wb.sheets[si].charts[ci].plots.len() {
-                for k in 0..wb.sheets[si].charts[ci].plots[pi].series.len() {
-                    let (name, cats, vals) = bo_sheet::chart::series_data(
-                        &wb,
-                        si,
-                        &wb.sheets[si].charts[ci].plots[pi].series[k],
-                        &Locale::default(),
-                    );
-                    let s = &mut wb.sheets[si].charts[ci].plots[pi].series[k];
-                    s.name = name;
-                    s.categories = cats;
-                    s.values = vals;
-                }
-            }
-        }
-    }
+    chart_caches(&mut wb, true);
     pivots_from_ods(src, &mut wb);
     // Named ranges with a header row → tables; the rest with filter buttons → the AutoFilter
     // of their sheet (one per sheet).
@@ -2515,6 +2454,29 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             },
             series,
         });
+    }
+}
+
+/// Series names, categories and values of the charts from the cells; `all`: also of charts that
+/// have some.
+fn chart_caches(wb: &mut Workbook, all: bool) {
+    for si in 0..wb.sheets.len() {
+        for ci in 0..wb.sheets[si].charts.len() {
+            for pi in 0..wb.sheets[si].charts[ci].plots.len() {
+                for k in 0..wb.sheets[si].charts[ci].plots[pi].series.len() {
+                    let s = &wb.sheets[si].charts[ci].plots[pi].series[k];
+                    if !all && !s.values.is_empty() {
+                        continue;
+                    }
+                    let (name, cats, vals) =
+                        bo_sheet::chart::series_data(wb, si, s, &Locale::default());
+                    let s = &mut wb.sheets[si].charts[ci].plots[pi].series[k];
+                    s.name = name;
+                    s.categories = cats;
+                    s.values = vals;
+                }
+            }
+        }
     }
 }
 
@@ -4205,6 +4167,7 @@ impl SheetEngine {
             save_password: None,
             collab: None,
             macros: false,
+            lost: Vec::new(),
             vba: None,
             file_variant: None,
             save_variant: None,
@@ -4422,8 +4385,9 @@ impl SheetEngine {
     }
 
     fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<WorkbookInfo> {
-        let wb = read_workbook_bytes(bytes, name, &self.locale)?;
+        let (wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
         self.load_opened(wb, name)?;
+        self.lost = lost;
         self.convert_legacy_text()?;
         self.info()
     }
@@ -4500,6 +4464,7 @@ impl SheetEngine {
         self.scrub = crate::inspect::package::Scrub::default();
         self.props = crate::props::PropsState::default();
         self.macros = false;
+        self.lost.clear();
         self.vba = None;
         self.file_variant = Some(crate::variant::Variant::Xlsx);
         self.legacy_vba = None;
@@ -4573,6 +4538,15 @@ impl SheetEngine {
                         hidden_rows: bo_sheet::rowcol::hidden_spans(ws, true),
                         hidden_cols: bo_sheet::rowcol::hidden_spans(ws, false),
                         auto_filter: ws.auto_filter.as_ref().map(|a| quad(&a.range)),
+                        // §18.3.1.82 sheetPr@filterMode: rows hidden by an advanced filter.
+                        filtered: ws
+                            .props
+                            .attrs
+                            .iter()
+                            .any(|(k, v)| k == "filterMode" && v != "0")
+                            || ws.auto_filter.iter().any(|a| !a.columns.is_empty())
+                            || (ws.tables.iter().filter_map(|t| t.auto_filter.as_ref()))
+                                .any(|xml| xml.contains("filterColumn")),
                         merges: ws.merges.iter().take(10_000).map(quad).collect(),
                         charts: ws.charts.len(),
                         shapes: ws.shape_groups.iter().filter(|g| !g.hidden).count(),
@@ -4592,12 +4566,17 @@ impl SheetEngine {
                 .collect(),
             encrypted: self.save_password.is_some(),
             macros: self.macros,
+            lost: self.lost.clone(),
             structure_locked: protect::workbook_info(wb).structure,
             legacy_converted: self.legacy_converted,
             variant: self
                 .save_variant
                 .or(self.file_variant)
                 .map(|v| v.ext().to_owned()),
+            links: wb.external_links.len(),
+            threads: (wb.sheets.iter().flat_map(|ws| &ws.threaded_comments))
+                .filter(|c| c.parent_id.is_none())
+                .count(),
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             vba_signature_dropped: self
@@ -5168,6 +5147,18 @@ impl SheetEngine {
         cells: &[(u32, u32, String)],
         validate: bool,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
+        self.put_inputs(sheet, cells, validate, false)
+    }
+
+    /// [`SheetEngine::set_inputs_checked`]; `pasted`: the texts come from elsewhere, and none is
+    /// marked as typed after an apostrophe (`quotePrefix`).
+    fn put_inputs(
+        &mut self,
+        sheet: usize,
+        cells: &[(u32, u32, String)],
+        validate: bool,
+        pasted: bool,
+    ) -> Result<Option<bo_sheet::validation::Rejection>> {
         self.writable()?;
         // Linked workbooks typed by file name (`'[Prices.xlsx]P'!A1`) become link numbers.
         let mapped: Vec<(u32, u32, String)>;
@@ -5273,7 +5264,7 @@ impl SheetEngine {
             }
             match cell {
                 Some(mut c) => {
-                    if input.starts_with('\'') {
+                    if input.starts_with('\'') && !pasted {
                         c.style = quoted_style(styles, c.style);
                     }
                     if let Some(f) = &date_fmt {

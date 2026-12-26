@@ -16,6 +16,7 @@
 //!   configurable delimiter (`;` for vi-VN).
 #![forbid(unsafe_code)]
 
+mod attach;
 mod autofilter;
 pub mod background;
 mod cellctl;
@@ -55,12 +56,16 @@ mod xml;
 pub mod xml2003;
 mod xmlpatch;
 
+pub use attach::attach_drawing;
 pub use autofilter::{auto_filter_xml, parse_auto_filter_xml};
+pub use chart::normalise as normalise_chart;
 pub use csv::{read_csv, write_csv, CsvOptions};
+pub use notes::attach_notes;
 pub use read::{read_xlsx, read_xlsx_with_limits, theme_colors};
 pub use styles::{
     add_frame_style, add_table_style, default_table_style, frame_styles, table_styles,
 };
+pub use threaded::read_persons;
 pub use write::write_xlsx;
 pub use xml::canonicalize_xml;
 pub use xml2003::{is_xml_spreadsheet, read_xml_spreadsheet};

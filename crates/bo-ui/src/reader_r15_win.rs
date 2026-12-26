@@ -85,6 +85,15 @@ pub(crate) struct R15 {
     history: HashMap<usize, History>,
     /// Navigation column hidden (F4).
     pub(crate) nav_hidden: bool,
+    /// A portfolio's preview has the column instead (round 30).
+    pub(crate) nav_away30: bool,
+    /// The list below the title bar's search box.
+    pub(crate) box30: Option<super::box30::Box30>,
+    /// The bookmark clicked last and the page it led to: the current one while that page shows.
+    pub(crate) followed30: Option<(Vec<usize>, usize)>,
+    pub(crate) mark_grey30: bool,
+    /// The open panel's scroll bar and the height of its lines.
+    pub(crate) panel_bar30: Option<([f32; 4], f32)>,
     /// Page box being edited: typed text and whether it is all selected.
     pub(crate) page_edit: Option<(String, bool)>,
     pub(crate) find: Option<FindBox>,
@@ -147,6 +156,14 @@ impl ReaderWindow {
             h.back.remove(0);
         }
         h.forward.clear();
+    }
+
+    /// The navigation column stands elsewhere (a portfolio's preview has it), or is back.
+    pub(crate) fn set_nav_away30(&mut self, away: bool, m: &dyn crate::TextMeasure) {
+        if self.r15.nav_away30 != away {
+            self.r15.nav_away30 = away;
+            self.relayout(m);
+        }
     }
 
     /// Whether an input may move the view and is recorded (not the history keys themselves).
@@ -356,6 +373,15 @@ impl ReaderWindow {
         self.layout_find15();
     }
 
+    /// Open the Search box with `words` and go to the first place.
+    pub(crate) fn find_words30(&mut self, words: &str) {
+        self.open_find15();
+        if let Some(f) = self.r15.find.as_mut() {
+            f.query = words.to_owned();
+        }
+        self.find_go15(true);
+    }
+
     fn close_find15(&mut self) {
         self.r15.find = None;
         if self.r15.find_hits {
@@ -513,7 +539,7 @@ impl ReaderWindow {
 
     /// Hide the navigation column (F4) after the normal layout of the document area.
     pub(crate) fn layout15(&mut self) {
-        if !self.r15.nav_hidden || self.extra.mode != Mode::Normal {
+        if !(self.r15.nav_hidden || self.r15.nav_away30) || self.extra.mode != Mode::Normal {
             if self.r15.find.is_some() {
                 self.layout_find15();
             }

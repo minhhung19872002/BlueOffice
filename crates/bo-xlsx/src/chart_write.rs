@@ -8,7 +8,7 @@
 
 use crate::chart_format as cf;
 use crate::xml::fmt_f64;
-use bo_model::chart_style::ChartFormat;
+use bo_model::chart_style::{ChartFormat, SeriesFill};
 use bo_model::sheet::{
     CellRef, Chart, ChartAnchor, ChartColor, ChartKind, ChartPlot, ChartSeries, Workbook,
 };
@@ -215,8 +215,16 @@ fn series(
     );
     // Filled shapes of a colour each are written point by point.
     let by_point = pie || (varies && !line_like && s.fill.is_none());
-    let mark = |xml: String| {
-        if varies && line_like {
+    // §21.2.2.197 spPr absent: the colour goes by the place of the series.
+    let auto = |own: bool| {
+        let plain = fmt.series_fill == SeriesFill::Solid && fmt.outline.is_none() && !fmt.shadow;
+        !own && fmt.auto_series && fmt.palette.is_empty() && plain
+    };
+    let own = s.fill.is_some() || s.line.is_some();
+    let auto_series = auto(own);
+    // Colours by point or by place: the line and the markers do not name one.
+    let bare = |xml: String| {
+        if varies && line_like || auto_series {
             cf::without_color(&xml, &color)
         } else {
             xml
@@ -225,34 +233,33 @@ fn series(
     if *kind == ChartKind::Stock {
         // Stock series draw only their high–low lines and ticks (§21.2.2.198).
         out.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>");
-    } else if varies && line_like && s.fill.is_none() && s.line.is_none() {
-        // Colours by point: the line and the markers do not name one.
-        let sp = cf::series_sp_pr_w(&color, fmt, true, s.line_w, s.no_line);
-        out.push_str(&cf::without_color(&sp, &color));
-    } else if !by_point {
-        out.push_str(&cf::series_sp_pr_w(
-            &color, fmt, line_like, s.line_w, s.no_line,
-        ));
+    } else if by_point || auto_series && s.line_w.is_none() && !s.no_line {
+        // Point by point below, or nothing to say.
+    } else {
+        let sp = cf::series_sp_pr_w(&color, fmt, line_like, s.line_w, s.no_line);
+        out.push_str(&if own { sp } else { bare(sp) });
     }
     match (kind, &s.marker) {
         (ChartKind::Bar | ChartKind::Bubble, _) => {
             out.push_str("<c:invertIfNegative val=\"0\"/>");
         }
         (ChartKind::Line | ChartKind::Radar | ChartKind::Scatter, Some(m)) => {
-            out.push_str(&mark(cf::own_marker(&color, m)));
+            out.push_str(&bare(cf::own_marker(&color, m)));
         }
+        (ChartKind::Line | ChartKind::Radar, None) if auto_series && fmt.markers => {}
+        (ChartKind::Scatter, None) if auto_series => {}
         // A radar chart of the type with markers has the 5 pt circles of a scatter chart.
         (ChartKind::Line | ChartKind::Radar, None)
             if fmt.markers || *kind == ChartKind::Line || p.style.as_deref() != Some("marker") =>
         {
-            out.push_str(&mark(cf::marker(&color, fmt)));
+            out.push_str(&bare(cf::marker(&color, fmt)));
         }
         (ChartKind::Scatter | ChartKind::Radar, None) => {
             let m = bo_model::sheet::Marker {
                 symbol: "circle".into(),
                 ..bo_model::sheet::Marker::default()
             };
-            out.push_str(&mark(cf::own_marker(&color, &m)));
+            out.push_str(&bare(cf::own_marker(&color, &m)));
         }
         _ => {}
     }
@@ -262,15 +269,14 @@ fn series(
     }
     if by_point {
         // Per-point colours (§21.2.2.52 dPt): the file's or the palette.
-        let one = s.fill.as_ref().or((!varies).then_some(&color));
+        let one = (!varies).then_some(&color);
         for i in 0..s.values.len() {
-            let fill = s
-                .point_fills
-                .iter()
-                .find(|(k, _)| *k == i)
-                .map(|(_, c)| c)
-                .or(one)
-                .map_or_else(|| auto_color(fmt, i), Clone::clone);
+            let own = s.point_fills.iter().find(|(k, _)| *k == i).map(|(_, c)| c);
+            let own = own.or(s.fill.as_ref());
+            if auto(own.is_some()) {
+                continue;
+            }
+            let fill = own.or(one).map_or_else(|| auto_color(fmt, i), Clone::clone);
             let _ = write!(
                 out,
                 "<c:dPt><c:idx val=\"{i}\"/>{}<c:bubble3D val=\"0\"/>{}</c:dPt>",

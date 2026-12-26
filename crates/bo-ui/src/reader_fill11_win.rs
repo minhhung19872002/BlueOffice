@@ -11,6 +11,11 @@
 //!   boxes and radio buttons, list box rows, calculated fields (AFSimple_Calculate subset).
 //! - Read Aloud: the word being spoken is highlighted on the page.
 //! - Accessibility: every ribbon command has a name for assistive technology.
+#[path = "reader_typing30_win.rs"]
+mod typing30;
+pub(crate) use typing30::FieldEdit;
+use typing30::Typing30;
+
 use super::{inside, ReaderRequest, ReaderWindow, Tool};
 use crate::popup::{Choice, MenuItem};
 use crate::{Input, Key, Painter, TextMeasure, TextStyle};
@@ -30,7 +35,6 @@ const TILE_GAP: f32 = 6.4;
 const TILE_SEL: Rgba = Rgba(230, 233, 240, 255);
 const EDGE: Rgba = Rgba(199, 204, 217, 255);
 const INK: Rgba = Rgba(0, 0, 0, 255);
-const SELECT_BG: Rgba = Rgba(0, 51, 102, 255);
 /// Read Aloud's word highlight.
 const WORD_BG: Rgba = Rgba(255, 214, 0, 110);
 /// Bundled italic faces offered for a typed signature: name, face index.
@@ -87,20 +91,6 @@ pub(crate) enum Mark11 {
 
 /// Comb Field's cell (page points) and text size.
 const COMB_CELL: f32 = 14.0;
-
-/// A text field being typed in.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct FieldEdit {
-    pub(crate) f: FormField,
-    pub(crate) text: String,
-    /// Caret as a character index.
-    pub(crate) caret: usize,
-    /// All the text is selected (entered with Tab).
-    pub(crate) all: bool,
-    /// Caret and line widths as measured in the field's text size (`measure_field27`).
-    pub(crate) caret_x: f32,
-    pub(crate) widths: Vec<f32>,
-}
 
 /// The Create Signature dialog.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1526,7 +1516,7 @@ impl ReaderWindow {
         let Some(e) = self.eleven.edit.take() else {
             return;
         };
-        if e.text != e.f.value {
+        if e.changed() {
             self.set_field(&e.f, Some(&e.text), None);
         }
     }
@@ -1547,16 +1537,7 @@ impl ReaderWindow {
         self.commit_field11();
         let _ = m;
         if f.kind == FieldKind::Text {
-            let text = f.value.clone();
-            let caret = text.chars().count();
-            self.eleven.edit = Some(FieldEdit {
-                f: f.clone(),
-                text,
-                caret,
-                all: by_tab,
-                caret_x: 0.0,
-                widths: Vec::new(),
-            });
+            self.eleven.edit = Some(FieldEdit::new(f.clone(), by_tab));
         }
         // Show the field when Tab reaches one out of view.
         if by_tab {
@@ -1626,28 +1607,10 @@ impl ReaderWindow {
         self.form_input11(input, m)
     }
 
-    /// Measure the field being typed in: the caret and each line, in its text size.
-    pub(crate) fn measure_field27(&mut self, m: &dyn TextMeasure) {
-        let Some(f) = self.eleven.edit.as_ref().map(|e| e.f.clone()) else {
-            return;
-        };
-        let st = TextStyle {
-            size: self.field_font11(&f),
-            bold: false,
-        };
-        let Some(e) = self.eleven.edit.as_mut() else {
-            return;
-        };
-        let before: String = e.text.chars().take(e.caret).collect();
-        let line = before.rsplit('\n').next().unwrap_or_default();
-        e.caret_x = m.measure(line, st).0;
-        e.widths = e.text.split('\n').map(|l| m.measure(l, st).0).collect();
-    }
-
     #[allow(clippy::too_many_lines)]
     fn form_input11(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
         match *input {
-            Input::Press { x, y, count, .. } => {
+            Input::Press { x, y, count, shift } => {
                 let fills = self.tool == Tool::Hand
                     || (self.profile.is_some() && self.tool == Tool::Select);
                 if !inside(self.doc_rect, x, y) || !fills {
@@ -1662,7 +1625,6 @@ impl ReaderWindow {
                     }
                     return None;
                 };
-                let _ = count;
                 match f.kind {
                     FieldKind::Text => {
                         let same = self
@@ -1673,12 +1635,7 @@ impl ReaderWindow {
                         if !same {
                             self.focus_field11(f.clone(), false, m);
                         }
-                        // Caret at the click: the nearest character boundary by width.
-                        let caret = self.caret_at11(&f, x, y, m);
-                        if let Some(e) = self.eleven.edit.as_mut() {
-                            e.caret = caret.min(e.text.chars().count());
-                            e.all = false;
-                        }
+                        self.press_field30(x, y, count, shift && same);
                     }
                     FieldKind::List => {
                         self.focus_field11(f.clone(), false, m);
@@ -1730,138 +1687,12 @@ impl ReaderWindow {
         }
     }
 
-    fn caret_at11(&self, f: &FormField, x: f32, y: f32, m: &dyn TextMeasure) -> usize {
-        let Some(r) = self
-            .view()
-            .and_then(|v| v.doc_rect_to_window(f.page, f.rect))
-        else {
-            return 0;
-        };
-        let text = self
-            .eleven
-            .edit
-            .as_ref()
-            .filter(|e| e.f.same_widget(f))
-            .map_or_else(|| f.value.clone(), |e| e.text.clone());
-        let size = self.field_font11(f);
-        let st = TextStyle { size, bold: false };
-        // The line under the pointer, then the boundary nearest to it.
-        let lines: Vec<&str> = text.split('\n').collect();
-        let lh = (size * 1.2).round().max(1.0);
-        let k = if f.multiline {
-            ((y - r[1] - self.px(1.6)) / lh).max(0.0) as usize
-        } else {
-            0
-        };
-        let k = k.min(lines.len() - 1);
-        let start: usize = lines[..k].iter().map(|l| l.chars().count() + 1).sum();
-        let at = x - r[0] - self.px(2.0);
-        let mut best = (f32::MAX, 0);
-        let mut before = String::new();
-        for (i, c) in lines[k].chars().map(Some).chain([None]).enumerate() {
-            let d = (m.measure(&before, st).0 - at).abs();
-            if d < best.0 {
-                best = (d, i);
-            }
-            before.extend(c);
-        }
-        start + best.1
-    }
-
-    /// Text size of a field being typed in (device pixels), as its appearance.
-    fn field_font11(&self, f: &FormField) -> f32 {
-        self.view()
-            .map_or(12.0, |v| v.doc().field_text_size(f) * v.px_per_pt())
-    }
-
     #[allow(clippy::too_many_lines)]
     fn field_keys11(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
-        if let Some(e) = self.eleven.edit.as_mut() {
-            let n = e.text.chars().count();
-            let byte = |t: &str, c: usize| t.char_indices().nth(c).map_or(t.len(), |(b, _)| b);
-            match input {
-                Input::Text(s) => {
-                    if e.all {
-                        e.text.clear();
-                        e.caret = 0;
-                        e.all = false;
-                    }
-                    let clean: String = if e.f.multiline {
-                        s.clone()
-                    } else {
-                        s.replace(['\r', '\n'], "")
-                    };
-                    let at = byte(&e.text, e.caret);
-                    e.text.insert_str(at, &clean);
-                    e.caret += clean.chars().count();
-                    return Some(true);
-                }
-                Input::Key(k, mods) => {
-                    match k {
-                        Key::Backspace => {
-                            if e.all {
-                                e.text.clear();
-                                e.caret = 0;
-                                e.all = false;
-                            } else if e.caret > 0 {
-                                let a = byte(&e.text, e.caret - 1);
-                                let b = byte(&e.text, e.caret);
-                                e.text.replace_range(a..b, "");
-                                e.caret -= 1;
-                            }
-                        }
-                        Key::Delete => {
-                            if e.all {
-                                e.text.clear();
-                                e.caret = 0;
-                                e.all = false;
-                            } else if e.caret < n {
-                                let a = byte(&e.text, e.caret);
-                                let b = byte(&e.text, e.caret + 1);
-                                e.text.replace_range(a..b, "");
-                            }
-                        }
-                        Key::Left => {
-                            e.caret = if e.all { 0 } else { e.caret.saturating_sub(1) };
-                            e.all = false;
-                        }
-                        Key::Right => {
-                            e.caret = if e.all { n } else { (e.caret + 1).min(n) };
-                            e.all = false;
-                        }
-                        Key::Home => {
-                            e.caret = 0;
-                            e.all = false;
-                        }
-                        Key::End => {
-                            e.caret = n;
-                            e.all = false;
-                        }
-                        Key::Letter('a') if mods.ctrl => e.all = true,
-                        Key::Enter if e.f.multiline && !mods.ctrl => {
-                            let at = byte(&e.text, e.caret);
-                            e.text.insert(at, '\n');
-                            e.caret += 1;
-                        }
-                        Key::Enter => {
-                            self.commit_field11();
-                            let f = self.eleven.focus.clone();
-                            if let Some(f) = f {
-                                self.refocus11(&f);
-                            }
-                        }
-                        Key::Escape => {
-                            // Typing is dropped, the field keeps its value.
-                            self.eleven.edit = None;
-                            self.eleven.focus = None;
-                        }
-                        Key::Letter(_) if mods.ctrl => return None,
-                        _ => return Some(true),
-                    }
-                    return Some(true);
-                }
-                _ => return None,
-            }
+        match self.typing30(input) {
+            Typing30::Idle => {}
+            Typing30::Window => return None,
+            Typing30::Used => return Some(true),
         }
         let f = self.eleven.focus.clone()?;
         match input {
@@ -2088,48 +1919,7 @@ impl ReaderWindow {
         let r = r.map(f32::round);
         p.raw_colours(true);
         if let Some(e) = self.eleven.edit.as_ref().filter(|e| e.f.same_widget(f)) {
-            // Measured: white while typing, the text from 2 px in, a 1 px caret.
-            p.fill_rect(r[0], r[1], r[2], r[3], Rgba(255, 255, 255, 255));
-            let size = self.field_font11(f);
-            let st = TextStyle { size, bold: false };
-            let lines: Vec<&str> = if f.multiline {
-                e.text.split('\n').collect()
-            } else {
-                vec![e.text.as_str()]
-            };
-            let lh = (size * 1.2).round();
-            let top = if f.multiline {
-                r[1] + self.px(1.6)
-            } else {
-                (r[1] + (r[3] - lh) / 2.0).round()
-            };
-            // Text longer than the field moves left so the caret stays in it.
-            let inner = (r[2] - self.px(4.0)).max(1.0);
-            let shift = if e.all {
-                0.0
-            } else {
-                (e.caret_x - inner).max(0.0)
-            };
-            let x0 = r[0] + self.px(2.0) - shift;
-            p.push_clip(r[0], r[1], r[2], r[3]);
-            for (k, l) in lines.iter().enumerate() {
-                let y = top + lh * k as f32;
-                if e.all && !l.is_empty() {
-                    let w = e.widths.get(k).copied().unwrap_or_default();
-                    p.fill_rect(x0, y, w, lh, SELECT_BG);
-                    p.text(l, x0, y, st, Rgba(255, 255, 255, 255));
-                } else {
-                    p.text(l, x0, y, st, INK);
-                }
-            }
-            if !e.all {
-                // Caret: count characters on its line.
-                let before: String = e.text.chars().take(e.caret).collect();
-                let line = before.matches('\n').count();
-                let cx = (x0 + e.caret_x).round();
-                p.fill_rect(cx, top + lh * line as f32, 1.0, lh, INK);
-            }
-            p.pop_clip();
+            self.paint_typing30(p, e);
         }
         // The focus frame: 1 px dotted, one pixel outside the field (measured).
         dotted(

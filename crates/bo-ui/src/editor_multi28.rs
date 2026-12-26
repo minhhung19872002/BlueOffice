@@ -24,6 +24,8 @@ pub(crate) enum Dlg28 {
     Portfolio,
     /// New Index Definition.
     Index,
+    /// Manage Embedded Index (round 30).
+    Embedded,
     /// Action Wizard: the steps of an action, a text asked for on the way, the list of
     /// actions.
     Action,
@@ -115,7 +117,7 @@ pub(crate) fn portfolio(
         }
     }
     if !got.is_empty() {
-        d.embed_files(&got)?;
+        d.embed_in(&got, 0, &crate::filejobs28::now28())?;
     }
     d.write_cover(0, cover)?;
     Ok((d.save()?, missed))
@@ -322,6 +324,7 @@ impl EditorWindow {
         };
         match *what {
             Dlg28::Index => self.index28_button(id),
+            Dlg28::Embedded => self.embed_button30(id),
             Dlg28::Action => self.action28_button(id),
             Dlg28::ActionText(t) => self.text28_button(id, t),
             Dlg28::Manage => self.manage28_button(id),
@@ -565,7 +568,7 @@ impl EditorWindow {
                 self.multi28.folio = None;
             }
         }
-        changed | self.index28_tick() | self.run29_tick()
+        changed | self.index28_tick() | self.embed_tick30() | self.run29_tick()
     }
 
     /// Show the open portfolio's files as they are now.

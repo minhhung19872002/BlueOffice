@@ -237,6 +237,11 @@ fn pdfs_in(dir: &std::path::Path) -> Vec<PathBuf> {
 
 impl ReaderWindow {
     /// Open the Advanced Search pane with the title bar's query.
+    /// The words of the title bar's box, for the search pane just opened.
+    pub(crate) fn search9_words30(&mut self, words: &str) {
+        words.clone_into(&mut self.search9.query);
+    }
+
     pub(crate) fn open_search9(&mut self) {
         let s = &mut self.search9;
         s.open = true;

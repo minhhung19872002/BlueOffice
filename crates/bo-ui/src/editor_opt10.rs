@@ -172,6 +172,7 @@ pub(crate) fn settings(f: &Form, unembed: &[String]) -> Optimize10 {
             thumbnails: objects && on("dThumb"),
             tags: objects && on("dTags"),
             print_settings: objects && on("dPrint"),
+            search_index: objects && on("dIndex"),
             bookmarks: objects && on("dBookmarks"),
             comments_forms_media: user && on("uComments"),
             external_refs: user && on("uExtRefs"),
@@ -191,6 +192,7 @@ pub(crate) fn settings(f: &Form, unembed: &[String]) -> Optimize10 {
             .get(f.pick("compat").wrapping_sub(1))
             .map(|v| (*v).to_owned()),
         pages: Vec::new(),
+        deskew: false,
     }
 }
 
@@ -861,12 +863,19 @@ impl EditorWindow {
                     }
                 }
                 self.after_doc_edit();
+                self.sync();
                 let s = self
                     .t("pdfEditor10.optimized")
                     .replace("{before}", &thousands(rep.before))
                     .replace("{after}", &thousands(rep.after))
                     .replace("{images}", &(rep.images + rep.mono).to_string())
                     .replace("{fonts}", &(rep.subset + rep.unembedded).to_string());
+                let s = if rep.straightened > 0 {
+                    let n = rep.straightened.to_string();
+                    format!("{s} {}", self.t("pdfRound30.straight").replace("{{n}}", &n))
+                } else {
+                    s
+                };
                 self.set_status(&s);
                 // A step of an action that asks nothing leaves saving to the Save step.
                 if !self.act28.quiet {

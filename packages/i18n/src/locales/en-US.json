@@ -1362,6 +1362,21 @@
       "fillColor": "Background color",
       "noFill": "No fill"
     },
+    "numBox": {
+      "general": "General",
+      "number": "Number",
+      "currencyVnd": "Currency",
+      "accounting": "Accounting",
+      "date": "Short Date",
+      "dateLong": "Long Date",
+      "time": "Time",
+      "percent": "Percentage",
+      "fraction": "Fraction",
+      "scientific": "Scientific",
+      "text": "Text",
+      "special": "Special",
+      "custom": "Custom"
+    },
     "numFmt": {
       "general": "General",
       "number": "Number (1,234.56)",
@@ -5537,7 +5552,24 @@
   "legacy": {
     "converted": "Converted {{count}} runs of TCVN3/VNI legacy Vietnamese text to Unicode (Times New Roman)",
     "sheetConverted": "Converted {{count}} cells of TCVN3/VNI legacy Vietnamese text to Unicode (Times New Roman)",
-    "undo": "Undo conversion"
+    "undo": "Undo conversion",
+    "lost": {
+      "notice": "This workbook has parts BlueSheet cannot show yet: {{parts}}.",
+      "title": "Save without some parts",
+      "message": "The saved file will not have these parts of the original: {{parts}}. Keep the original file if you need them.",
+      "conditionalFormats": "conditional formatting",
+      "validation": "data validation",
+      "filters": "filters",
+      "protection": "sheet protection",
+      "pictures": "pictures",
+      "charts": "charts",
+      "shapes": "shapes",
+      "controls": "controls",
+      "pivotTables": "pivot tables",
+      "tables": "tables",
+      "notes": "notes",
+      "macroSheets": "macro sheets"
+    }
   },
   "sign": {
     "title": "Digitally sign the document",
@@ -10302,9 +10334,12 @@
     }
   },
   "statusBar": {
+    "accessibilityGood": "Accessibility: Good to go",
+    "accessibilityInvestigate": "Accessibility: Investigate",
     "customize": "Customize status bar",
     "reset": "Reset to defaults",
     "items": {
+      "accessibility": "Accessibility checker",
       "page": "Page number",
       "words": "Word count",
       "proofing": "Proofing status",
@@ -11773,6 +11808,8 @@
     "notes": "Notes",
     "sheets": "Sheets",
     "statsTitle": "Workbook Statistics",
+    "objects": "Objects",
+    "workbookList": "Workbook:",
     "currentSheet": "Current sheet:",
     "workbook": "Workbook",
     "merged": "Merged Cells",
@@ -18987,6 +19024,7 @@
   },
   "sheetRibbon": {
     "circular": "Circular Reference: {{cell}}",
+    "editNote": "Edit Note",
     "unprotectSheet": "Unprotect Sheet",
     "unprotectWorkbook": "Unprotect Workbook",
     "pageWidth": "Width:",
@@ -19271,6 +19309,7 @@
         "spellingDialog": "Spelling",
         "spelling": "Check Spelling as You Type",
         "thesaurus": "Thesaurus",
+        "workbookStats": "Workbook Statistics",
         "checkDocument": "Check Accessibility",
         "translate": "Translate",
         "translateCells": "Translate Cells to a New Column",
@@ -21700,5 +21739,36 @@
     "previewPick": "Select a file to preview.",
     "previewUnknown": "Preview of the current file type is not supported.",
     "aScanned": "Optimize Scanned Documents"
+  },
+  "pdfRound30": {
+    "railMarks": "Bookmarks",
+    "railPages": "Pages",
+    "railNotes": "Comments",
+    "railLayers": "Layers",
+    "railFiles": "Attachments",
+    "railSigns": "Digital Signatures",
+    "railNone": "Nothing to show.",
+    "boxActions": "Actions",
+    "boxNone": "No results are matched",
+    "boxFind": "Find in Document",
+    "boxAdvanced": "Advanced Search...",
+    "embedded": "Manage Embedded Index",
+    "embeddedHint": "Reduce the time for searching by adding a search index",
+    "noIndex": "The document does not contain an embedded index.",
+    "validIndex": "The document contains a valid embedded index.",
+    "oldIndex": "The document has changed since its index was embedded.",
+    "status": "Status:",
+    "progress": "Progress:",
+    "ready": "Ready",
+    "done": "Index has been embedded.",
+    "embed": "Embed Index...",
+    "remove": "Remove Index...",
+    "update": "Update Index...",
+    "removed": "The embedded index has been removed. The file changes when the document is saved.",
+    "deskew": "Deskew:",
+    "off": "Off",
+    "on": "On",
+    "straight": "Pages straightened: {{n}}.",
+    "reading": "Reading the pages..."
   }
 }

@@ -134,25 +134,46 @@ pub(crate) fn read_boxes(
     ids
 }
 
+/// The notes and comments of a workbook that comes from another format (`.xlsb`, whose boxes and
+/// threads are the same parts as those of an `.xlsx`): `ws` has the notes, `boxes` is the VML
+/// drawing with their boxes and `threads` the part of the comments with answers.
+pub fn attach_notes(ws: &mut Worksheet, boxes: Option<&[u8]>, threads: Option<&[u8]>) {
+    if let Some(data) = boxes {
+        boxes_in(&String::from_utf8_lossy(data), &mut ws.comments);
+    }
+    for c in &mut ws.comments {
+        // The drawing itself does not come along: each box is a new shape.
+        let b = c.note.get_or_insert_with(|| NoteBox::beside(c.cell));
+        b.shape_id = 0;
+    }
+    if let Some(data) = threads {
+        ws.threaded_comments = crate::threaded::read_threaded(data, "threadedComment");
+    }
+}
+
 fn file_boxes(
     comments: &mut [Comment],
     rels: &[OpaqueRel],
     unknown: &[RawXml],
     get: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Vec<u32> {
-    let mut ids = Vec::new();
     if comments.is_empty() {
-        return ids;
+        return Vec::new();
     }
     let Some(data) = legacy_id(unknown)
         .and_then(|id| (rels.iter()).find(|r| r.id == id && !r.external && r.rel_type == REL_VML))
         .and_then(|r| get(&r.target))
     else {
-        return ids;
+        return Vec::new();
     };
-    let xml = String::from_utf8_lossy(&data);
-    for s in vml_shapes(&xml) {
-        if let Some((cell, shape)) = note_of(&xml, &s) {
+    boxes_in(&String::from_utf8_lossy(&data), comments)
+}
+
+/// Gives the notes their boxes in the VML drawing `xml`; returns the numbers of those shapes.
+fn boxes_in(xml: &str, comments: &mut [Comment]) -> Vec<u32> {
+    let mut ids = Vec::new();
+    for s in vml_shapes(xml) {
+        if let Some((cell, shape)) = note_of(xml, &s) {
             let own = |c: &&mut Comment| c.cell == cell && c.note.is_none();
             if let Some(c) = comments.iter_mut().find(own) {
                 ids.push(shape.shape_id);

@@ -216,12 +216,13 @@ export function overlayCommands(
         const y0 = q.y0 - wd;
         const x1 = q.x1;
         const y1 = q.y1;
-        for (const r of [
-          [x0, y0, x1 - x0, wd],
-          [x0, y1 - wd, x1 - x0, wd],
-          [x0, y0, wd, y1 - y0],
-          [x1 - wd, y0, wd, y1 - y0],
-        ] as const)
+        for (const [open, ...r] of [
+          [ab.open.top, x0, y0, x1 - x0, wd],
+          [ab.open.bottom, x0, y1 - wd, x1 - x0, wd],
+          [ab.open.left, x0, y0, wd, y1 - y0],
+          [ab.open.right, x1 - wd, y0, wd, y1 - y0],
+        ] as const) {
+          if (open) continue;
           out.push({
             op: 'fillRect',
             x: pt(r[0]),
@@ -230,6 +231,7 @@ export function overlayCommands(
             h: pt(r[3]),
             color: dark,
           });
+        }
         out.push({ op: 'popClip' });
       }
     } else {
@@ -247,12 +249,14 @@ export function overlayCommands(
         const x1 = d.x1 - wd - off + t;
         const y1 = d.y1 - wd - off + t;
         out.push({ op: 'pushClip', ...pb.clip });
-        for (const r of [
-          [x0, y0, x1 - x0, t],
-          [x0, y1 - t, x1 - x0, t],
-          [x0, y0, t, y1 - y0],
-          [x1 - t, y0, t, y1 - y0],
-        ] as const)
+        for (const [open, ...r] of [
+          [pb.open.top, x0, y0, x1 - x0, t],
+          [pb.open.bottom, x0, y1 - t, x1 - x0, t],
+          [pb.open.left, x0, y0, t, y1 - y0],
+          [pb.open.right, x1 - t, y0, t, y1 - y0],
+        ] as const) {
+          // One outline over the panes: none along the freeze line.
+          if (open) continue;
           out.push({
             op: 'fillRect',
             x: pt(r[0]),
@@ -261,6 +265,7 @@ export function overlayCommands(
             h: pt(r[3]),
             color: accent,
           });
+        }
         if (far && d.x1 === far.x && d.y1 === far.y) {
           const hs = Math.max(5, Math.round(6 * dpr));
           const ring = Math.max(1, Math.round(dpr));

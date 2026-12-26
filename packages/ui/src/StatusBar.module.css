@@ -72,8 +72,18 @@
   cursor: pointer;
 }
 
+.accessibility {
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .buttonText {
   margin-left: 4px;
+}
+
+.accessibility {
+  gap: 4px;
+  white-space: nowrap;
 }
 
 .button:hover:not(:disabled) {

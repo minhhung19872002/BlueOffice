@@ -206,8 +206,8 @@ test('Reapply filters again after a value changed', async ({ page }) => {
   await page.keyboard.press('Enter');
   await goTo(page, 'A1:A4');
   await tab(page, 'data');
-  await command(page, 'data.reapply').click();
-  await expect(page.getByText('Không có bộ lọc hay thứ tự sắp xếp nào')).toBeVisible();
+  // Nothing to apply again before there is a filter.
+  await expect(command(page, 'data.reapply')).toHaveAttribute('aria-disabled', 'true');
   await command(page, 'data.filter').click();
   await goTo(page, 'A1');
   await page.keyboard.press('Alt+ArrowDown');
@@ -222,6 +222,7 @@ test('Reapply filters again after a value changed', async ({ page }) => {
   await goTo(page, 'C1');
   await expect(live(page)).toContainText('C1: 2,');
   await goTo(page, 'A1');
+  await expect(command(page, 'data.reapply')).not.toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Control+Alt+l');
   await goTo(page, 'C1');
   await expect(live(page)).toContainText('C1: 1,');

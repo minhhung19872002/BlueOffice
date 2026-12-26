@@ -260,11 +260,15 @@ impl PdfDocument {
         let before = self.bytes().len();
         let objects_before = self.doc.objects.len();
         let images = self.downsample_images(o, jpeg);
+        let changed = self.modified();
         let bytes = self.save_full(SaveOptions {
             compress: true,
             object_streams: o.object_streams,
             prune: true,
         })?;
+        if changed {
+            self.mark_unsaved();
+        }
         let kept = lopdf::Document::load_mem(&bytes).map_or(objects_before, |d| {
             // Object streams themselves are new objects.
             d.objects

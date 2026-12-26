@@ -157,6 +157,14 @@ describe('TaskPaneHost', () => {
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 
+  it('panes that come back keep the tab in front, also one chosen just before they show', () => {
+    const s = memoryStorage();
+    const stored = { ...emptyTaskPaneLayout(), active: { right: 'a' }, open: ['a', 'b'] };
+    saveTaskPaneLayout('test', stored, s);
+    render(<Harness ids={['a', 'b']} storage={s} />);
+    expect(screen.getByTestId('taskpane-dock-right').getAttribute('data-active')).toBe('a');
+  });
+
   it('shows panes of one dock as tabs; a new pane is selected', () => {
     const s = memoryStorage();
     render(<Harness ids={['a', 'b']} storage={s} />);

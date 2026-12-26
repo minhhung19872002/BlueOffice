@@ -27,6 +27,7 @@ use super::{
     LineCtx, Seg, TextDelta, TextOp,
 };
 use bo_model::custom_xml::CustomXmlPart;
+use bo_model::glossary::Glossary;
 use bo_model::{
     AbstractNum, Block, CellProps, Comment, DocDesign, DocProtection, Document, HeaderFooter,
     Hyphenation, Num, Paragraph, Row, RowProps, Section, Style, Table, TableProps, ThemeFonts,
@@ -35,6 +36,7 @@ use bo_model::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
 // Stories
@@ -736,10 +738,12 @@ pub(crate) struct Settings {
     pub pages: bo_model::PagesSettings,
     /// `dt`: the default tab stop interval (§17.15.1.25 defaultTabStop).
     pub tab_stop: Option<bo_model::Twips>,
+    /// `gl`: the document's own building blocks (§17.12.10 glossaryDocument).
+    pub glossary: Option<Arc<Glossary>>,
 }
 
 /// `meta` keys of [`Settings`].
-const SETTING_KEYS: [&str; 6] = ["ds", "hy", "cx", "pt", "pg", "dt"];
+const SETTING_KEYS: [&str; 7] = ["ds", "hy", "cx", "pt", "pg", "dt", "gl"];
 
 impl Settings {
     pub fn of(doc: &Document) -> Settings {
@@ -750,10 +754,11 @@ impl Settings {
             protection: doc.protection.clone(),
             pages: doc.pages,
             tab_stop: doc.default_tab_stop,
+            glossary: doc.glossary.clone(),
         }
     }
 
-    fn entries(&self) -> [(&'static str, Option<String>); 6] {
+    fn entries(&self) -> [(&'static str, Option<String>); 7] {
         [
             ("ds", serde_json::to_string(&self.design).ok()),
             ("hy", serde_json::to_string(&self.hyphenation).ok()),
@@ -766,6 +771,10 @@ impl Settings {
             ),
             ("pg", serde_json::to_string(&self.pages).ok()),
             ("dt", serde_json::to_string(&self.tab_stop).ok()),
+            (
+                "gl",
+                (self.glossary.as_deref()).and_then(|g| serde_json::to_string(g).ok()),
+            ),
         ]
     }
 
@@ -797,6 +806,12 @@ impl Settings {
         }
         if let Some(v) = get("dt").and_then(|j| serde_json::from_str(j).ok()) {
             s.tab_stop = v;
+        }
+        if let Some(mut g) = get("gl").and_then(|j| serde_json::from_str::<Glossary>(j).ok()) {
+            if let Some(own) = doc.glossary.as_deref() {
+                keep_glossary_source(&mut g, own);
+            }
+            s.glossary = Some(Arc::new(g));
         }
         if all || touched.contains("pt") {
             s.protection = get("pt").and_then(|j| serde_json::from_str(j).ok());
@@ -876,6 +891,27 @@ fn headers_of(doc: &Document) -> Vec<(HeaderFooter, HeaderFooter)> {
         .iter()
         .map(|s| (s.headers.clone(), s.footers.clone()))
         .collect()
+}
+
+/// The verbatim XML of a glossary does not travel: entries this replica has as they were read
+/// are written back from it.
+fn keep_glossary_source(new: &mut Glossary, own: &Glossary) {
+    new.source.clone_from(&own.source);
+    for p in &mut new.parts {
+        let same = |o: &&bo_model::glossary::DocPart| o.props == p.props && o.blocks == p.blocks;
+        if let Some(o) = own.parts.iter().find(same) {
+            p.src.clone_from(&o.src);
+        }
+    }
+}
+
+/// What does not travel with a style (its verbatim XML) stays as this replica has it, unless the
+/// parts of a table style it belongs to are others now: the writer pairs them in order.
+fn keep_unshared(new: &mut Style, own: &Style) {
+    let kinds = |s: &Style| s.table_parts.iter().map(|p| p.kind).collect::<Vec<_>>();
+    if new.kind == own.kind && kinds(new).starts_with(&kinds(own)) {
+        new.extra.clone_from(&own.extra);
+    }
 }
 
 /// Shares the parts that changed since the last call.
@@ -1113,7 +1149,8 @@ pub(crate) fn rebuild_parts(
             seen.insert(s.id.clone());
             if serde_json::to_string(s).ok().as_ref() == Some(j) {
                 list.push(s.clone());
-            } else if let Ok(n) = serde_json::from_str::<Style>(j) {
+            } else if let Ok(mut n) = serde_json::from_str::<Style>(j) {
+                keep_unshared(&mut n, s);
                 list.push(n);
             }
         }

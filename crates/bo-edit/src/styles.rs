@@ -601,6 +601,9 @@ pub fn copy_styles(from: &Document, to: &mut Document, ids: &[String]) -> Vec<St
                 }),
             };
             st.ppr.num = new_id.map(|num_id| NumRef { num_id, ..n });
+            if st.kind == StyleKind::Numbering {
+                crate::list_change::own_list_style(&mut to.numbering, &id, new_id);
+            }
         }
         // The target keeps its own default of each type.
         if st.is_default && to.styles.default_of(st.kind).is_some_and(|d| d.id != id) {

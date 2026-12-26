@@ -139,6 +139,8 @@ pub struct DrawingState {
     pub rotation: f32,
     /// It floats (§20.4.2.3 anchor): it has a layer and can be aligned.
     pub floating: bool,
+    /// Lock aspect ratio: one side follows the other.
+    pub lock_aspect: bool,
 }
 
 impl Session {
@@ -248,6 +250,7 @@ impl Session {
                 height: img.height.to_pt(),
                 rotation: (f64::from(img.rotation) / 60_000.0).rem_euclid(360.0) as f32,
                 floating: img.anchor.is_some(),
+                lock_aspect: img.locks_aspect(),
             }),
             _ => None,
         }
@@ -360,6 +363,21 @@ impl Session {
             let new_svg = img.format.as_ref().and_then(|f| f.svg.clone());
             let changed_media = img.media != old_media;
             atoms[k] = (props, RunContent::Image(Box::new(img)));
+            if changed_media {
+                // The picture of a picture control is its content now, not the placeholder
+                // (§17.5.2.39 showingPlcHdr).
+                let start = atoms[..k].iter_mut().rev().map(|a| &mut a.1).find(|c| {
+                    matches!(
+                        c,
+                        RunContent::ControlStart(_) | RunContent::ControlEnd(false)
+                    )
+                });
+                if let Some(RunContent::ControlStart(cc)) = start {
+                    if cc.kind == bo_model::ControlKind::Picture {
+                        cc.placeholder = false;
+                    }
+                }
+            }
             tx.replace_para(&path, para::with_atoms(&p, atoms))?;
             if changed_media && !media_in_use(&*tx.doc, &old_media) {
                 let old = tx.doc.media.get(&old_media).cloned();

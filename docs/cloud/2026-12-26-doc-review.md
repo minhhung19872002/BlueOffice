@@ -48,41 +48,118 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - Sửa lỗi: quy tắc chèn liên tiếp bị đảo thứ tự (`bo-edit/src/para.rs` `insert`; test đỏ trước khi sửa).
 - E2E trộn thư mới: `mail-merge.spec.ts` (CSV → SKIPIF → trường → xem trước → tài liệu trộn, bản ghi bị bỏ không có trang).
 
-## Kiểm
-- `cargo clippy --workspace --exclude bo-desktop --all-targets -- -D warnings`: sạch.
-- `cargo test -p bo-edit -p bo-engine`: qua, trừ 2 test màu biểu đồ `recommended_charts_follow_the_data`, `slide_display_list_snapshots`;
-  hai test này cũng hỏng ở 12258291 và nằm trong vùng tránh.
-- `bo-cli validate`: 12/12 tệp do test lưu ra hợp lệ (chỉ cấu trúc OPC). Lấy tệp: đặt `BO_KEEP_DOCX=<thư mục>` khi chạy test.
-- Vitest: editor 648, canvas-host 58, platform 214, i18n 5, đều qua. ESLint, Prettier, typecheck sạch.
-- E2E (Chromium, WASM release), qua: `mail-merge`, `doc-include`, `doc-review-lists`, `doc-views`, `doc-styles`, `review`,
-  `review-markup`, `review-structure`, `fields`, `doc-features`, `doc-word-feel`, `doc-building-blocks`, `editing`, `file-backstage`,
-  `office-feel-doc`, `a11y`, `a11y-keyboard`, `a11y-mirror`, `perf-renders`. Không chạy các spec khác.
-- E2E lỗi chập chờn có từ trước: `fields-controls` "Shift+F9 shows the code of the field at the caret only" (đếm 2 từ thay vì 3 khi gõ
-  nhanh): 12/18 lần hỏng ở 12258291, 9/18 lần ở nhánh này. Chưa sửa.
+## Đợt hai
+
+### 1. "Shift+F9 shows the code of the field…" chập chờn
+- Sửa ở sản phẩm, không nới test. Trước khi sửa: hỏng 9/18 lần (12/18 ở gốc). Sau khi sửa: qua 20/20 lần chạy lặp.
+
+### 2. Kiểu bảng
+- Kiểu dựng sẵn ở Table Design tạo kiểu bảng thật (`bo-edit/src/table_look.rs`): `a_look_is_a_style_that_fills_the_same_cells`,
+  `options_change_the_table_and_a_changed_style_stays`, `a_quick_look_is_a_table_style_in_the_file_and_filled_in_other_formats`.
+- `table_parts` đồng bộ khi cộng tác: `table_styles_and_their_parts_converge`.
+- Organizer giữ `styleLink`: `a_list_style_copied_by_the_organizer_stays_linked_to_its_levels`.
+
+### 3. DOC-CC-001/002, DOC-FORM-001
+- Control gắn dữ liệu trong đầu/chân trang và chú thích đồng bộ với thân; gắn được control cấp khối:
+  `controls_of_headers_and_notes_are_in_step_with_the_body`, `a_block_level_control_is_bound`.
+- Mục lặp theo dòng bảng: xoá khi đang theo dõi, khung bao đủ dòng: `delete_row_items_as_a_tracked_change`,
+  `the_frame_covers_the_rows_of_the_section`. Sửa kèm: xoá/chấp nhận xoá dòng làm lệch cặp mở-đóng control.
+- Tắt/bật tô nền trường (`doNotShadeFormData`): `form_field_shading_is_a_setting_of_the_document`.
+- Trong lúc bảo vệ đang bật, không hoàn tác được các bước trước đó; bỏ bảo vệ thì có lại:
+  `undo_steps_wait_for_the_end_of_the_protection`.
+- E2E mới `doc-controls-data`: gắn control với XML, tô nền trường.
+
+### 4. DOC-PAGE-001, DOC-FMT-001, DOC-BB-001
+- `clrSchemeMapping` áp cho màu chữ theo chủ đề: `the_colour_scheme_mapping_applies_to_theme_colours`.
+- Hình mờ DrawingML (vật nổi sau chữ, tên có "watermark") được nhận, thay, xoá: `a_drawingml_watermark_is_replaced_and_removed`.
+- Viền chữ chuyển màu tuyến tính và phản chiếu mờ: `gradient_outline_and_blurred_reflection`. Vẽ bằng 12 dải, chưa so với Word.
+- Gợi ý AutoText khi gõ từ 4 ký tự (Enter/F3 nhận, Esc bỏ; tắt trong Building Blocks Organizer):
+  `a_name_being_typed_suggests_its_block`, `auto-text-tip.test.tsx`, E2E.
+- 32 khối dựng sẵn có tên tiếng Anh trên giao diện. F3 và gợi ý vẫn khớp theo tên gốc tiếng Việt trong thư viện.
+- Khối dựng sẵn của tài liệu đồng bộ khi cộng tác (trước đây không): `document_building_blocks_converge`.
+
+### Lỗi có từ trước, sửa kèm
+- Mở lại tệp với nhiều ngăn tác vụ: ngăn vừa chọn bằng phím tắt bị ngăn khác che. `packages/ui/src/TaskPanes.tsx` (dùng chung cho cả ba
+  ứng dụng), test "panes that come back keep the tab in front…" (đỏ trước khi sửa). E2E `doc-styles` "modify Heading 1" dưới tải:
+  hỏng 2/24 trước, qua 32/32 sau.
+
+## Đợt ba: gắn dữ liệu cho ảnh, phần lặp, nhóm (DOC-CC-002)
+- Phần lặp (`custom_xml/sections.rs`): đọc và ghi `w15:dataBinding`; mỗi nút một mục, cho cả phần lặp quanh đoạn văn lẫn hàng của bảng,
+  cả lồng nhau và ở đầu/chân trang. Thêm, chép, đổi chỗ, xoá mục trong văn bản thì nút trong dữ liệu theo cùng, chung một bước hoàn tác.
+- Gắn một control trong một mục thì control cùng chỗ ở các mục khác cũng được gắn, mỗi mục với nút của nó.
+- Ảnh (`custom_xml/picture.rs`): nút chứa ảnh dạng base64 (PNG, JPEG, GIF, BMP). Đổi ảnh thì nút đổi, đổi nút thì ảnh đổi và vừa khung cũ;
+  nút rỗng hiện ô xám.
+- Nhóm: không có `dataBinding` riêng. Chọn một phần tử thì các control bên trong có thẻ (hoặc tiêu đề) trùng tên phần tử con hay thuộc
+  tính được gắn. Phần lặp cũng gắn theo tên như vậy.
+- Khung "XML data mapping": gợi ý theo loại control, lỗi mới (`notPicture`, `notRepeating`, `noMatch`), tự đọc lại cây khi văn bản đổi,
+  giá trị dài (ảnh) chỉ ghi số ký tự.
+- Lựa chọn của ta khi đặc tả không nói: không có nút nào thì giữ nguyên các mục; mục không có control nào được gắn thì xoá mục không xoá
+  dữ liệu; phần lặp trên 5.000 mục thì để nguyên; xoá có theo dõi thay đổi giữ nút tới khi chấp nhận; khi gắn phần lặp, số mục theo
+  dữ liệu nên mục thừa bị bỏ (hoàn tác được).
+- Test: `bo-model/tests/bound_sections.rs`, `bo-edit/tests/bind_controls.rs`, `bo-docx/tests/custom_xml.rs`,
+  `bo-engine/tests/custom_xml.rs`, `packages/editor/test/xml-mapping.test.tsx`, E2E `doc-controls-data.spec.ts`.
+
+## Gộp nhánh và kiểm bản gộp
+- Đã gộp `main` (5a18d92a), `wip/cloud-doc-draw` (e7a8e322), `wip/cloud-doc-shapes` (28ee35bc) vào nhánh này; chưa đưa vào `main`.
+- Xung đột giải tay: `web_formats.rs` (nét vẽ thành ảnh và nền kiểu bảng, áp cả hai), `bo-edit/src/lib.rs`, `bo-docx/src/reader.rs`,
+  `bo-engine/tests/restrict.rs`. Sửa thêm: `bo-edit/src/design.rs` (trường mới trong test), `packages/ui` SOURCES.md (thiếu dòng
+  `view.ownView`, có từ `main`), `DOC_QUERY_COMMANDS` thêm `listDefinition`, `tableStyleParts`, `customXmlParts`.
+- Trên 9d0cef85: clippy, `cargo test` cả workspace trừ `bo-desktop` và bỏ các test `mutated_*`, typecheck, lint: qua. Vitest qua, trừ
+  test SOURCES.md, qua sau khi sinh lại. E2E 109/109 (`doc-*`, control, a11y, `perf-renders`, `review*`, `editing`,
+  `office-feel-doc`, `file-backstage`, `mail-merge`, `fields*`); không chạy spec riêng của bảng tính, trình chiếu, PDF, `paste`, cộng tác.
+- `bo-cli validate --openxml off`: 15/15 tệp hợp lệ, chỉ xét cấu trúc OPC.
+- 4 commit cuối của nhánh hình gộp sau lượt kiểm trên.
+
+## Kiểm (sau đợt hai)
+- `cargo clippy --workspace --exclude bo-desktop --all-targets -- -D warnings`: sạch; sau vài sửa nhỏ cuối chỉ chạy lại cho `bo-engine`: sạch.
+- `cargo test` cho `bo-model`, `bo-edit`, `bo-docx`, `bo-engine`, `bo-layout`, `bo-render`, `bo-html`, `bo-odf`, `bo-ui`, `bo-raster`, `bo-pdf`:
+  qua, trừ 2 test màu biểu đồ `recommended_charts_follow_the_data`, `slide_display_list_snapshots`; hai test này cũng hỏng ở 12258291 và
+  nằm trong vùng tránh. Bản cuối của `bo-model`, `bo-edit` chỉ chạy test thư viện. `fuzz_smoke`: chạy riêng phần `.docx`, qua.
+- `bo-cli validate --openxml off`: 13/13 tệp do test lưu ra hợp lệ, chỉ xét cấu trúc OPC. Không gồm tệp có `clrSchemeMapping` hay khối
+  dựng sẵn mới.
+- Vitest: editor 656, platform 214, i18n 5, ui 270, đều qua. ESLint, typecheck, Prettier trên các tệp đã sửa: sạch.
+- E2E (Chromium, WASM release): 79/79 qua, gồm `doc-*`, `review*`, `fields-controls`, `content-controls`, `mail-merge`, `editing`,
+  `office-feel-doc`, `file-backstage`, `a11y*`, `perf-renders`. Không chạy các spec khác.
 - `editing`, `file-backstage` cần locale UTF-8 (`LC_ALL=C.UTF-8`); thiếu thì tên tệp tải về thành "download".
 
 ## Chưa kiểm
 - OpenXmlValidator (không có .NET); mở bằng Word; Windows; bản desktop Tauri (`bo-desktop` chưa biên dịch ở đây).
-- Cộng tác nhiều người với các lệnh mới.
+- Cộng tác chỉ thử giữa hai bản engine trong test Rust, chưa qua máy chủ thật hay E2E cộng tác.
 
 ## Hạn chế và phần còn lại
-- Kiểu dựng sẵn trong thẻ Table Design là định dạng trực tiếp, không tạo kiểu bảng, nên không hiện trong danh sách kiểu bảng.
-- Sửa phần của kiểu bảng chưa đồng bộ khi cộng tác (`table_parts` không được tuần tự hoá). Organizer chép kiểu danh sách mất `styleLink`.
+- DOC-CC: `w15:dataBinding` của loại khác phần lặp (văn bản định dạng) chỉ giữ nguyên; control gắn dữ liệu lồng nhau theo control ngoài;
+  control quanh ô bảng hoặc hàng (không phải phần lặp) chưa đồng bộ; ảnh EMF/WMF/SVG không ghi vào nút.
+- DOC-PAGE: `w:frame` của viền trang chưa vẽ (bộ vẽ chưa phân biệt mặt trong/ngoài của nét kép, không có bản đối chiếu); xuất PDF không
+  qua In vẫn giữ màu trang; `clrSchemeMapping` chỉ áp cho màu chữ.
+- DOC-FMT: ligature mặc định khi thiếu `w14:ligatures`, combine qua nhiều run, định dạng run bên trong ruby (thuộc `bo-text`/`bo-layout`,
+  agent khác giữ); viền chuyển màu dạng toả tròn vẫn vẽ màu đầu.
+- DOC-BB: kho khối người dùng chưa đồng bộ máy chủ (không được sửa `apps/server`); chưa thử trên desktop.
+- BACKLOG đã cũ ở vài chỗ: phần XML, bảo vệ biểu mẫu, màu trang và chủ đề đã đồng bộ khi cộng tác từ trước (`collab_objects.rs`).
 - Kiểu tự cập nhật chỉ áp trong thân văn bản.
 - In vùng chọn không kèm đầu/chân trang; chưa đối chiếu với Word. Bảng rộng không co theo cột ở chế độ đọc.
 - Đoạn bắt đầu bằng dấu cách (sau khi tách trong dàn ý) chưa sửa tại chỗ được.
 - Lớp cho trình đọc màn hình đọc mọi trường là "Đối tượng" thay vì chữ của trường. Vùng trợ năng phải tránh, nên chỉ ghi lại.
-- Khi gộp: thêm `listDefinition` và `tableStyleParts` vào `DOC_QUERY_COMMANDS` (vùng tránh nên chưa thêm).
 
 ## Chạm vào phần của phiên khác
-- `bo-layout`: `style.rs` (`ListCounters::values`), `blocks.rs`, `flow.rs` (bộ lọc người sửa cho hàng và ảnh nổi), dữ liệu mẫu trong `tests/`.
+- `bo-layout`: `style.rs` (`ListCounters::values`), `blocks.rs`, `flow.rs` (bộ lọc người sửa cho hàng và ảnh nổi), `paragraph.rs` (điều kiện
+  tô nền trường), `charfx.rs` (thêm bán kính mờ của phản chiếu), dữ liệu mẫu trong `tests/`. Không đổi thuật toán dàn trang.
 - `bo-odf`: `odt_write.rs`, chỉ thêm trường mới vào dữ liệu mẫu của 2 test.
+- `packages/ui/src/TaskPanes.tsx`: xem mục "Lỗi có từ trước".
 
 ## Mọi tệp đã sửa
 - `crates/bo-docx/src/reader.rs`
 - `crates/bo-docx/src/writer.rs`
+- `crates/bo-docx/tests/custom_xml.rs`
+- `crates/bo-docx/tests/page_design.rs`
 - `crates/bo-docx/tests/table_styles.rs`
 - `crates/bo-edit/src/auto_style.rs`
+- `crates/bo-edit/src/bind_controls.rs`
+- `crates/bo-edit/src/blocks.rs`
+- `crates/bo-edit/src/controls.rs`
+- `crates/bo-edit/src/custom_xml.rs`
+- `crates/bo-edit/src/design.rs`
+- `crates/bo-edit/src/forms.rs`
+- `crates/bo-edit/src/forms_tests.rs`
 - `crates/bo-edit/src/include.rs`
 - `crates/bo-edit/src/lib.rs`
 - `crates/bo-edit/src/list_change.rs`
@@ -92,17 +169,28 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `crates/bo-edit/src/moves.rs`
 - `crates/bo-edit/src/outline.rs`
 - `crates/bo-edit/src/para.rs`
+- `crates/bo-edit/src/picture_tools.rs`
 - `crates/bo-edit/src/range_doc.rs`
 - `crates/bo-edit/src/revisions.rs`
+- `crates/bo-edit/src/row_controls.rs`
 - `crates/bo-edit/src/section.rs`
 - `crates/bo-edit/src/styles.rs`
+- `crates/bo-edit/src/table.rs`
+- `crates/bo-edit/src/table_look.rs`
 - `crates/bo-edit/src/table_style_edit.rs`
+- `crates/bo-edit/src/table_tools.rs`
+- `crates/bo-edit/src/table_tools_tests.rs`
 - `crates/bo-edit/src/text_moves.rs`
 - `crates/bo-edit/src/text_moves_tests.rs`
+- `crates/bo-edit/tests/bind_controls.rs`
+- `crates/bo-engine/src/blocks/mod.rs`
+- `crates/bo-engine/src/collab/mod.rs`
+- `crates/bo-engine/src/collab/parts.rs`
 - `crates/bo-engine/src/doc_lists.rs`
 - `crates/bo-engine/src/doc_styles.rs`
 - `crates/bo-engine/src/edit.rs`
 - `crates/bo-engine/src/fonts.rs`
+- `crates/bo-engine/src/form_shading.rs`
 - `crates/bo-engine/src/include_file.rs`
 - `crates/bo-engine/src/lib.rs`
 - `crates/bo-engine/src/markup.rs`
@@ -124,28 +212,48 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `crates/bo-engine/src/text_drag.rs`
 - `crates/bo-engine/src/textbox.rs`
 - `crates/bo-engine/src/views.rs`
+- `crates/bo-engine/src/web_formats.rs`
+- `crates/bo-engine/tests/building_blocks.rs`
+- `crates/bo-engine/tests/char_effects.rs`
+- `crates/bo-engine/tests/collab.rs`
+- `crates/bo-engine/tests/custom_xml.rs`
 - `crates/bo-engine/tests/include_file.rs`
 - `crates/bo-engine/tests/lists_styles.rs`
 - `crates/bo-engine/tests/print_selection.rs`
 - `crates/bo-engine/tests/restrict.rs`
 - `crates/bo-engine/tests/track_moves.rs`
 - `crates/bo-layout/src/blocks.rs`
+- `crates/bo-layout/src/charfx.rs`
 - `crates/bo-layout/src/flow.rs`
+- `crates/bo-layout/src/paragraph.rs`
 - `crates/bo-layout/src/style.rs`
 - `crates/bo-layout/tests/incremental.rs`
 - `crates/bo-layout/tests/word_fidelity.rs`
+- `crates/bo-model/src/custom_xml/binding.rs`
+- `crates/bo-model/src/custom_xml/mod.rs`
+- `crates/bo-model/src/custom_xml/picture.rs`
+- `crates/bo-model/src/custom_xml/sections.rs`
+- `crates/bo-model/src/custom_xml/xpath.rs`
+- `crates/bo-model/src/index.rs`
 - `crates/bo-model/src/lib.rs`
 - `crates/bo-model/src/table_style.rs`
+- `crates/bo-model/src/theme_color.rs`
 - `crates/bo-model/src/write.rs`
+- `crates/bo-model/tests/bound_sections.rs`
 - `crates/bo-odf/src/odt_write.rs`
+- `crates/bo-render/src/textfx.rs`
+- `docs/cloud/2026-12-26-doc-review.md`
 - `packages/canvas-host/src/DocumentView.ts`
 - `packages/canvas-host/src/document-view.css`
 - `packages/canvas-host/src/markup.ts`
 - `packages/canvas-host/src/ruleMarks.ts`
 - `packages/canvas-host/test/markup.test.ts`
 - `packages/canvas-host/test/rule-marks.test.ts`
+- `packages/editor/src/AutoTextTip.tsx`
 - `packages/editor/src/BalloonThread.tsx`
 - `packages/editor/src/BlueEditor.tsx`
+- `packages/editor/src/BuildingBlocks.module.css`
+- `packages/editor/src/BuildingBlocks.tsx`
 - `packages/editor/src/DocDialogs.tsx`
 - `packages/editor/src/Editor.module.css`
 - `packages/editor/src/ListDialogs.tsx`
@@ -159,16 +267,25 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `packages/editor/src/ReviewPanel.tsx`
 - `packages/editor/src/StylesPane.tsx`
 - `packages/editor/src/TableStyleDialog.tsx`
+- `packages/editor/src/XmlMappingPane.tsx`
+- `packages/editor/src/builtinBlocks.ts`
+- `packages/editor/src/controller.ts`
 - `packages/editor/src/docContextTabs.tsx`
+- `packages/editor/src/fieldBraces.ts`
 - `packages/editor/src/goToRevision.ts`
 - `packages/editor/src/includeFile.ts`
+- `packages/editor/test/auto-text-tip.test.tsx`
 - `packages/editor/test/balloon-thread.test.tsx`
+- `packages/editor/test/field-braces.test.ts`
 - `packages/editor/test/lists.test.tsx`
 - `packages/editor/test/merge-rules.test.tsx`
 - `packages/editor/test/table-style-dialog.test.tsx`
 - `packages/editor/test/views.test.tsx`
+- `packages/editor/test/xml-mapping.test.tsx`
 - `packages/i18n/src/locales/en-US.json`
 - `packages/i18n/src/locales/vi-VN.json`
+- `packages/platform/src/buildingBlocks.ts`
+- `packages/platform/src/customXml.ts`
 - `packages/platform/src/docLists.ts`
 - `packages/platform/src/docStyles.ts`
 - `packages/platform/src/index.ts`
@@ -176,9 +293,11 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `packages/platform/src/security.ts`
 - `packages/platform/src/types.ts`
 - `packages/platform/src/views.ts`
+- `packages/ui/src/TaskPanes.tsx`
+- `packages/ui/test/taskPanes.test.tsx`
+- `tests/e2e/specs/doc-controls-data.spec.ts`
 - `tests/e2e/specs/doc-include.spec.ts`
 - `tests/e2e/specs/doc-review-lists.spec.ts`
 - `tests/e2e/specs/doc-views.spec.ts`
 - `tests/e2e/specs/docRibbon.ts`
 - `tests/e2e/specs/mail-merge.spec.ts`
-- `docs/cloud/2026-12-26-doc-review.md`

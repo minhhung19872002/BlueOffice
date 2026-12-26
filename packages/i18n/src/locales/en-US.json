@@ -70,7 +70,69 @@
       "tight": "Tight",
       "half": "Half",
       "full": "Full"
-    }
+    },
+    "pattern": "Pattern",
+    "foreground": "Foreground",
+    "background": "Background",
+    "patterns": {
+      "ltDnDiag": "Light downward diagonal",
+      "ltUpDiag": "Light upward diagonal",
+      "dkDnDiag": "Dark downward diagonal",
+      "dkUpDiag": "Dark upward diagonal",
+      "wdDnDiag": "Wide downward diagonal",
+      "wdUpDiag": "Wide upward diagonal",
+      "ltVert": "Light vertical",
+      "ltHorz": "Light horizontal",
+      "narVert": "Narrow vertical",
+      "narHorz": "Narrow horizontal",
+      "dkVert": "Dark vertical",
+      "dkHorz": "Dark horizontal",
+      "dashDnDiag": "Dashed downward diagonal",
+      "dashUpDiag": "Dashed upward diagonal",
+      "dashHorz": "Dashed horizontal",
+      "dashVert": "Dashed vertical",
+      "smConfetti": "Small confetti",
+      "lgConfetti": "Large confetti",
+      "zigZag": "Zigzag",
+      "wave": "Wave",
+      "diagBrick": "Diagonal brick",
+      "horzBrick": "Horizontal brick",
+      "weave": "Weave",
+      "plaid": "Plaid",
+      "divot": "Divot",
+      "dotGrid": "Dotted grid",
+      "dotDmnd": "Dotted diamond",
+      "shingle": "Shingle",
+      "trellis": "Trellis",
+      "sphere": "Spheres",
+      "smGrid": "Small grid",
+      "lgGrid": "Large grid",
+      "smCheck": "Small checkerboard",
+      "lgCheck": "Large checkerboard",
+      "openDmnd": "Outlined diamond",
+      "solidDmnd": "Solid diamond"
+    },
+    "drawHint": "Drag on the page to draw, or press Enter for the default size"
+  },
+  "drawingPoints": {
+    "outline": "Edit Points",
+    "wrap": "Edit Wrap Points",
+    "point": "Point {{n}} of {{of}}",
+    "control": {
+      "before": "Control point before point {{n}}",
+      "after": "Control point after point {{n}}"
+    },
+    "curve": {
+      "before": "Curve to the previous point",
+      "after": "Curve to the next point"
+    },
+    "add": "Add Point",
+    "done": "Done",
+    "moved": "Point {{n}}: {{x}}, {{y}}",
+    "added": "Point {{n}} added",
+    "removed": "Point {{n}} deleted",
+    "help": "Arrow keys move the point, with Shift further, with Ctrl less. Tab goes to the next point. Insert adds a point, Delete removes it, Enter opens its menu, Esc ends.",
+    "failed": "The points could not be changed: {{message}}"
   },
   "drawingLayout": {
     "more": "More Layout Options…",
@@ -122,7 +184,14 @@
       "largest": "Largest only"
     },
     "distanceText": "Distance from text",
-    "original": "Original size"
+    "original": "Original size",
+    "relative": "Relative position",
+    "percent": "Percent",
+    "relativeSize": {
+      "title": "Relative size",
+      "height": "Relative height",
+      "width": "Relative width"
+    }
   },
   "alignTab": {
     "title": "Alignment Tab",
@@ -775,6 +844,7 @@
       "formCheckBox": "Check box form field",
       "formDropDown": "Drop-down form field",
       "formProperties": "Form field options…",
+      "formShading": "Shade form fields",
       "dropCap": "Large Initial",
       "signatureLine": "Signature Line…",
       "smartart": "Smart Diagram",
@@ -6156,6 +6226,12 @@
     },
     "unbind": "Remove binding",
     "bindHint": "Click a node to bind the content control at the cursor to it.",
+    "hint": {
+      "section": "Click an element to repeat the section once per element like it. Controls whose tag or title is the name of a value in it are bound too.",
+      "group": "Click an element to bind the controls in the group whose tag or title is the name of a value in it.",
+      "picture": "Click a node holding a picture (base64), or an empty one to store the picture there."
+    },
+    "longValue": "{{count}} characters",
     "value": "Value",
     "setValue": "Set value",
     "error": {
@@ -6167,6 +6243,9 @@
       "noControl": "The cursor is not in a content control.",
       "locked": "The content control is locked.",
       "notBindable": "This kind of content control cannot be bound.",
+      "notPicture": "The node does not hold a picture (base64).",
+      "notRepeating": "A repeating section needs an element below the document element.",
+      "noMatch": "No control in the group has the tag or title of a value below this element.",
       "tooLarge": "The XML part is too large.",
       "protected": "The document only allows filling in forms.",
       "other": "The change could not be made."
@@ -10746,6 +10825,138 @@
     "unhide": "Unhide workbook window"
   },
   "blocks": {
+    "tip": "{{text}} – press Enter to insert",
+    "adminCategory": "Administrative documents",
+    "builtin": {
+      "coverRule": {
+        "name": "Cover – Heavy rule",
+        "description": "Large left-aligned title above a heavy rule"
+      },
+      "coverFrame": {
+        "name": "Cover – Centred frame",
+        "description": "Title in a frame in the middle of the page"
+      },
+      "coverPlain": {
+        "name": "Cover – Minimal",
+        "description": "Right-aligned title with a thin rule"
+      },
+      "headerThree": {
+        "name": "Header – Three columns",
+        "description": "Three placeholders: left, centre, right"
+      },
+      "headerTitle": {
+        "name": "Header – Document title",
+        "description": "Document title on the left, rule below"
+      },
+      "headerOrgDate": {
+        "name": "Header – Organization and date",
+        "description": "Organization on the left, date on the right, rule below"
+      },
+      "headerBand": {
+        "name": "Header – Shaded band",
+        "description": "Document title on a light band, page number on the right"
+      },
+      "footerThree": {
+        "name": "Footer – Three columns",
+        "description": "Three placeholders: left, centre, right"
+      },
+      "footerTitlePage": {
+        "name": "Footer – Title and page number",
+        "description": "Document title on the left, page X / Y on the right, rule above"
+      },
+      "footerInternal": {
+        "name": "Footer – Internal use only",
+        "description": "An internal-use notice and the page number in the centre"
+      },
+      "footerContact": {
+        "name": "Footer – Contact details",
+        "description": "Name, address and phone of the organization in the centre, rule above"
+      },
+      "pageBottomCenter": {
+        "name": "Page number – Bottom centre",
+        "description": "Page number in the centre of the footer"
+      },
+      "pageBottomRight": {
+        "name": "Page number – Bottom right",
+        "description": "Page number on the right of the footer"
+      },
+      "pageOfPages": {
+        "name": "Page number – Page X / Y",
+        "description": "Page X / Y in the centre of the footer"
+      },
+      "pageDashes": {
+        "name": "Page number – Between dashes",
+        "description": "– X – in the centre of the footer"
+      },
+      "pageTopCenter": {
+        "name": "Page number – Top centre",
+        "description": "Page number in the centre of the top margin (Vietnamese administrative layout)"
+      },
+      "pageTopRight": {
+        "name": "Page number – Top right",
+        "description": "Page X / Y on the right of the header"
+      },
+      "quoteFrame": {
+        "name": "Quote – Framed",
+        "description": "Quote box on the right with a thin border"
+      },
+      "quoteTint": {
+        "name": "Quote – Light tint",
+        "description": "Quote box on the left, light fill without a border"
+      },
+      "quoteBand": {
+        "name": "Quote – Wide band",
+        "description": "Wide centred quote box, rules above and below"
+      },
+      "tableCalendar": {
+        "name": "Month calendar",
+        "description": "One month, weeks start on Monday, Sundays in red"
+      },
+      "tableMatrix": {
+        "name": "Table – Matrix",
+        "description": "Assignment matrix: tasks in rows, people in columns"
+      },
+      "tableSubheads": {
+        "name": "Table – With subheads",
+        "description": "List in groups (shaded subheads) with right-aligned number columns"
+      },
+      "tableQuarters": {
+        "name": "Table – Quarterly figures",
+        "description": "Indicators with figures for four quarters, horizontal rules only"
+      },
+      "tableList": {
+        "name": "Table – List",
+        "description": "Three columns with a header row: number, content, notes"
+      },
+      "tableSchedule": {
+        "name": "Table – Work schedule",
+        "description": "Four columns: time, content, chair, place"
+      },
+      "adminRecipients": {
+        "name": "Recipients",
+        "description": "“Nơi nhận” block (field 9b): 12 pt bold italic, list at 11 pt"
+      },
+      "adminSignature": {
+        "name": "Signature",
+        "description": "Authority, position, signature and full name of the signer (fields 7a–7c)"
+      },
+      "adminClosing": {
+        "name": "Recipients and signature",
+        "description": "Recipients on the left, signature block on the right"
+      },
+      "adminHeading": {
+        "name": "National heading",
+        "description": "Issuing body and number on the left; national heading, motto, place and date on the right"
+      },
+      "adminTo": {
+        "name": "Addressee",
+        "description": "“Kính gửi:” line at 14 pt"
+      },
+      "adminBasis": {
+        "name": "Legal basis",
+        "description": "Paragraph citing the legal basis of the document, in italics"
+      }
+    },
     "groups": {
       "quickParts": "Building blocks and auto text",
       "header": "Headers",
@@ -10807,6 +11018,7 @@
       "hint": "Type the name of a block in the text and press F3 to insert it. A name cannot contain a comma."
     },
     "organizer": {
+      "tips": "Suggest AutoText while typing its name",
       "title": "Building Blocks Organizer",
       "pick": "Select a building block to see its preview.",
       "edit": "Edit properties…",

@@ -523,6 +523,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
               w === 'through' ? 'commands.picture.through' : `docChart.wrap.${w}`,
             ),
           ),
+          entry('picture.wrapPoints', 'drawingPoints.wrap'),
           entry('picture.wrapOptions', 'drawingLayout.more'),
         ],
         enabled,
@@ -695,6 +696,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
           t('pictureTools.groupSize'),
           <PictureSize
             size={state.edit?.format.drawing ?? null}
+            free={state.edit?.format.drawing?.lockAspect === false}
             language={state.language}
             onResize={tools.onResize}
           />,

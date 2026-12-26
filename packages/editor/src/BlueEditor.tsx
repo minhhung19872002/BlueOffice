@@ -139,6 +139,7 @@ import {
   Bold,
   ClipboardType,
   LayoutTemplate,
+  PaintBucket,
   Paintbrush,
   ChevronLeft,
   ChevronRight,
@@ -286,6 +287,7 @@ import { odtToHtml } from './odtToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
 import { ShapesMenu } from './ShapesMenu';
 import { shapeTool } from './shapeFormat/catalog';
+import { EditPointsOverlay } from './shapeFormat/EditPoints';
 import { DrawingLayoutDialog } from './shapeFormat/LayoutDialog';
 import { useDrawingPreview } from './shapeFormat/livePreview';
 import { insertDocTextBox, TextBoxMenu } from './TextBoxMenu';
@@ -315,6 +317,8 @@ import {
 } from './TrackingControls';
 import { PasswordDialog, SavePasswordPanel } from './SecurityPanels';
 import { SaveAsTypeDialog, copyName, planOpen, saveName } from './FileVariants';
+import { AutoTextTip, useAutoTextTip } from './AutoTextTip';
+import { blockLabel } from './builtinBlocks';
 import {
   BlockGalleryMenu,
   BlocksOrganizer,
@@ -407,6 +411,7 @@ import {
   nextFontSize,
 } from './FontControls';
 import { BalloonThread, type BalloonAt } from './BalloonThread';
+import { insertFieldBraces } from './fieldBraces';
 import { includeError, includeFile } from './includeFile';
 import { ListFromCaret } from './ListFromCaret';
 import { goToRevision } from './goToRevision';
@@ -1227,22 +1232,30 @@ function EditorInner({
 
   /** Embedded / linked workbooks (CORE-EMBED-001), behind the `object.*` commands. */
   const [objectHub] = useState(() => new ObjectActionsHub());
+  /** AutoText entry suggested while its name is typed (DOC-BB-001). */
+  const autoText = useAutoTextTip(() => controller.current);
+  const autoTextInput = autoText.onInput;
+  const acceptAutoText = autoText.accept;
+  const dropAutoText = autoText.dismiss;
   // Typing: the Insert key switches overtype mode, in which text replaces what follows.
   const handleInput = useCallback(
     (e: ImeEvent) => {
       const c = controller.current;
       if (!c) return;
+      if (autoTextInput(e)) return;
       if (e.type === 'key' && e.key === 'Insert' && !e.ctrl && !e.shift && !e.alt) {
         store.setState({ overtype: !store.getState().overtype });
         return;
       }
       if (e.type === 'insert' && store.getState().overtype) {
-        void overtypeInsert((cmd) => c.run(cmd), e.text, store.getState().edit?.selection);
+        void c.atomic((steps) =>
+          overtypeInsert(steps.run, e.text, c.selection ?? store.getState().edit?.selection),
+        );
         return;
       }
       c.input(e);
     },
-    [store],
+    [store, autoTextInput],
   );
   /** The pane that has the keyboard: page number and zoom in the status bar are its. */
   const activatePane = useCallback(
@@ -1290,7 +1303,10 @@ function EditorInner({
       },
       onInput: handleInput,
       onPointer: (e) => {
-        if (e.type === 'down') pickGesture = false;
+        if (e.type === 'down') {
+          pickGesture = false;
+          dropAutoText();
+        }
         if (pickGesture) return;
         // Ctrl / Shift + click on another floating object: both are picked (Arrange › Group).
         if (
@@ -1560,6 +1576,7 @@ function EditorInner({
     };
   }, [
     app,
+    dropAutoText,
     platform,
     store,
     fail,
@@ -1955,8 +1972,12 @@ function EditorInner({
       host?.setAttribute('data-draw', cmd === 'select' ? 'select' : '');
       c.armDraw(cmd, () => {
         host?.removeAttribute('data-draw');
-        if (typeof cmd !== 'string') return;
         const { status } = store.getState();
+        if (typeof cmd !== 'string') {
+          if ('key' in status && status.key === 'shapeFormatDoc.drawHint')
+            store.setState({ status: { kind: 'idle' } });
+          return;
+        }
         store.setState({
           drawTool: null,
           ...('key' in status && status.key === 'textLink.pick'
@@ -1965,6 +1986,7 @@ function EditorInner({
         });
       });
       if (typeof cmd === 'string') store.setState({ drawTool: cmd });
+      else store.setState({ status: { kind: 'info', key: 'shapeFormatDoc.drawHint' } });
     },
     [store, drawHub],
   );
@@ -3219,6 +3241,12 @@ function EditorInner({
       run: () => store.setState({ dialog: 'formField' }),
     });
     r.register({
+      id: 'insert.formShading',
+      isEnabled: (s) => hasDoc(s) && !s.edit?.protection?.enforced,
+      isChecked: (s) => hasDoc(s) && !s.edit?.formShadingOff,
+      run: (s) => run({ cmd: 'setFormShading', on: !!s.edit?.formShadingOff }),
+    });
+    r.register({
       id: 'review.protectForms',
       isEnabled: hasDoc,
       isChecked: formsLocked,
@@ -3720,20 +3748,13 @@ function EditorInner({
       id: 'fields.insertBraces',
       shortcut: 'Ctrl+F9',
       isEnabled: hasDoc,
-      run: async (s) => {
-        const sel = s.edit?.selection;
-        const collapsed = !sel || (sel.anchor.p === sel.focus.p && sel.anchor.o === sel.focus.o);
-        if (collapsed) {
-          // Empty braces where the caret is, their code typed in place.
-          const res = await controller.current?.run({ cmd: 'insertEmptyField' });
-          const rect = res?.rects[0];
-          if (res && !res.error && rect) setFieldEdit({ rect, initial: '' });
-          else store.setState({ dialog: 'fieldCode' });
-          return;
-        }
-        const res = await controller.current?.run({ cmd: 'insertFieldFromSelection' });
-        if (res && !res.error && res.count === 0) store.setState({ dialog: 'fieldCode' });
-        view.current?.focus();
+      run: async () => {
+        const c = controller.current;
+        if (!c) return;
+        const left = await insertFieldBraces(c);
+        if (left.kind === 'type') setFieldEdit({ rect: left.rect, initial: '' });
+        else if (left.kind === 'dialog') store.setState({ dialog: 'fieldCode' });
+        if (left.kind !== 'type') view.current?.focus();
       },
     });
     // Content controls: properties, a picture for a picture control, Alt+Down opens the list.
@@ -4510,7 +4531,10 @@ function EditorInner({
       id: 'insert.autoText',
       shortcut: 'F3',
       isEnabled: (s) => hasDoc(s) && !s.edit?.story,
-      run: () => run({ cmd: 'expandAutoText', language: i18nInstance.language }),
+      run: () =>
+        acceptAutoText()
+          ? undefined
+          : run({ cmd: 'expandAutoText', language: i18nInstance.language }),
     });
     // Footnotes and endnotes (§17.11).
     r.register({
@@ -4628,6 +4652,16 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
       run: () => store.setState({ dialog: 'drawingWrap' }),
     });
+    r.register({
+      id: 'picture.wrapPoints',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing?.floating,
+      run: () => store.setState({ pointEdit: 'wrap' }),
+    });
+    r.register({
+      id: 'shape.editPoints',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: () => store.setState({ pointEdit: 'outline' }),
+    });
     // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
     // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
     // They act on shapes, text boxes and groups too; what is in line with the text has no layer
@@ -4706,6 +4740,7 @@ function EditorInner({
     registerDocDrawCommands(r, drawHub);
     return r;
   }, [
+    acceptAutoText,
     showMacros,
     togglePaneShown,
     platform,
@@ -4869,10 +4904,14 @@ function EditorInner({
     [store],
   );
   /** Galleries of Shape Format and Picture Format shown on the page before they are applied. */
+  const pagesOnScreen = useCallback(
+    () => view.current?.scroller.getBoundingClientRect() ?? null,
+    [],
+  );
   const drawingPreview = useDrawingPreview({
     query: queryCommand,
     boxOnScreen: pageBoxOnScreen,
-    viewport: useCallback(() => view.current?.scroller.getBoundingClientRect() ?? null, []),
+    viewport: pagesOnScreen,
     edit: state.edit,
   });
   /** The diagram's frame on screen (viewport px): where the engine laid it out. */
@@ -5297,9 +5336,11 @@ function EditorInner({
         : list.filter((b) => b.gallery === galleryName);
       const inCategory = blocks.filter((b) => b.category === galleryCategory);
       if (galleryCategory && inCategory.length) blocks = inCategory;
-      setGalleryBlocks(blocks.map((b) => ({ key: b.key, name: b.name })));
+      setGalleryBlocks(
+        blocks.map((b) => ({ key: b.key, name: blockLabel(b, (k) => i18nInstance.t(k)) })),
+      );
     });
-  }, [dropOpen, galleryControl, galleryName, galleryCategory, i18nInstance.language]);
+  }, [dropOpen, galleryControl, galleryName, galleryCategory, i18nInstance, i18nInstance.language]);
   const scrollerOf = () => view.current?.scroller;
   /** Client rectangle of a rectangle of a page (points), for overlays on the document. */
   const toClient: ToClient = (r) => {
@@ -5615,6 +5656,8 @@ function EditorInner({
               })(),
             loadWarps: async () =>
               (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
+            loadPatterns: async () =>
+              (await queryCommand({ cmd: 'patternFills' }))?.patternFills ?? null,
             steps: (cmds) => void runFocus({ cmd: 'drawingSteps', steps: cmds }),
           }),
         ]
@@ -6359,6 +6402,7 @@ function EditorInner({
               'commands.insert.formProperties',
               <SlidersHorizontal size={SMALL} />,
             ),
+            s('insert.formShading', 'commands.insert.formShading', <PaintBucket size={SMALL} />),
             item(
               'review.protectForms',
               'commands.review.protectForms',
@@ -7241,6 +7285,7 @@ function EditorInner({
             {state.panel === 'xmlMapping' && state.doc && (
               <XmlMappingPane
                 run={runCommand}
+                edit={state.edit}
                 control={state.edit?.control ?? null}
                 pickFile={async () => (await platform.files.openFile(['.xml']))?.bytes ?? null}
                 onClose={closePanel}
@@ -7271,6 +7316,23 @@ function EditorInner({
             {picture.dialogs}
             {objects.dialogs}
             {drawingPreview.overlay}
+            {state.pointEdit && (
+              <EditPointsOverlay
+                key={state.pointEdit}
+                of={state.pointEdit}
+                query={queryCommand}
+                run={runCommand}
+                boxOnScreen={pageBoxOnScreen}
+                viewport={pagesOnScreen}
+                edit={state.edit}
+                onHistory={(cmd) => void runCommand({ cmd })}
+                onError={(code) => fail('drawingPoints.failed', code)}
+                onExit={() => {
+                  store.setState({ pointEdit: null });
+                  focusDoc();
+                }}
+              />
+            )}
             {(state.dialog === 'picturePosition' ||
               state.dialog === 'drawingWrap' ||
               state.dialog === 'drawingSize') && (
@@ -7598,6 +7660,17 @@ function EditorInner({
                 onInsert={(instr) => {
                   closeDialog();
                   void insertFieldAsking(instr);
+                }}
+              />
+            )}
+            {autoText.tip && !state.edit?.story && (
+              <AutoTextTip
+                tip={autoText.tip}
+                caret={state.edit?.caret ?? null}
+                toClient={toClient}
+                onAccept={() => {
+                  acceptAutoText();
+                  focusDoc();
                 }}
               />
             )}

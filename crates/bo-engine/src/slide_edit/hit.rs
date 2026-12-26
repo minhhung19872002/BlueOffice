@@ -31,7 +31,8 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
     };
     Zones {
         text,
-        hollow: is_hollow(pres, slide, s),
+        // An equation is painted but is no text with a caret: a click on it takes its shape.
+        hollow: is_hollow(pres, slide, s) && !super::has_equation(node),
     }
 }
 

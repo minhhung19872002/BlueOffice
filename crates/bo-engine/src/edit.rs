@@ -1537,6 +1537,9 @@ pub struct EditResult {
     /// The legacy form field at the caret (§17.16.17 ffData).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub form_field: Option<bo_edit::forms::FormFieldInfo>,
+    /// Form field results are not shaded (§17.15.1 doNotShadeFormData).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub form_shading_off: bool,
     /// The document's editing restriction (§17.15.1.29 documentProtection).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protection: Option<crate::forms::ProtectionInfo>,
@@ -1718,6 +1721,12 @@ impl crate::Engine {
         if let Some(r) = self.doc_drawing_layout_command(&v, now.map(|ms| ms as i64))? {
             return Ok(r);
         }
+        if let Some(r) = self.doc_patterns_query(&v) {
+            return Ok(r);
+        }
+        if let Some(r) = self.doc_points_command(&v)? {
+            return Ok(r);
+        }
         if let Some(r) = self.doc_preview_command(&v) {
             return Ok(r);
         }
@@ -1744,6 +1753,10 @@ impl crate::Engine {
             if let Some(cc) = crate::doc_chart::DocChartCommand::parse(&v) {
                 return Ok(self.doc_chart_command(cc)?.to_string());
             }
+        }
+        if let Some(on) = crate::form_shading::parse(&v) {
+            let r = self.doc_form_shading(on)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         if let Some(xc) = crate::custom_xml::CustomXmlCommand::parse(&v) {
             let r = self.doc_custom_xml_command(xc)?;
@@ -1784,6 +1797,12 @@ impl crate::Engine {
         if let Some(bc) = crate::doc_bookmarks17::BookmarkCommand::parse(&v) {
             let r = self.doc_bookmark_command(bc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // The AutoText suggestion alone, asked at every pause in typing: no list, no layout.
+        if v.get("cmd").and_then(serde_json::Value::as_str) == Some("buildingBlocks")
+            && v.get("tip").and_then(serde_json::Value::as_bool) == Some(true)
+        {
+            return Ok(serde_json::json!({ "autoTextTip": self.autotext_tip() }).to_string());
         }
         if let Some(bc) = crate::blocks::BlockCommand::parse(&v) {
             let r = self.doc_block_command(bc)?;
@@ -3344,6 +3363,7 @@ impl crate::Engine {
             field_prompts: None,
             field: s.field_at().map(|(code, codes)| FieldInfo { code, codes }),
             form_field: s.form_field_info(),
+            form_shading_off: s.doc().design.do_not_shade_form_data,
             protection: crate::forms::info(s),
             templates: None,
             collab: None,

@@ -1,4 +1,10 @@
-import type { EditCommand, SectionState, TableEdit, TableState } from '@blueoffice/platform';
+import type {
+  EditCommand,
+  PatternFills,
+  SectionState,
+  TableEdit,
+  TableState,
+} from '@blueoffice/platform';
 import { ColorPalette } from './FontControls';
 import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useId, type ReactNode } from 'react';
@@ -26,6 +32,7 @@ import {
   WordArtPanel,
   type WarpPictures,
 } from './shapeFormat/panels';
+import { EditShapeEntries } from './shapeFormat/EditShapeEntries';
 import { ShapesGallery } from './shapeFormat/ShapesGallery';
 import { PEN_PRESETS, PRESETS, TablePenControls, type TablePen } from './TableBorderPen';
 import {
@@ -101,9 +108,17 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
   const { big, drop, choice, control } = kit(c);
   const noDoc = !state.doc;
   const edit = (e: TableEdit) => void c.runFocus({ cmd: 'tableEdit', edit: e });
-  const { look, pen } = tools;
+  const { pen } = tools;
+  const table = state.edit?.format.table;
+  // A table with a style shows its own look and options.
+  const styled = !!table?.style;
+  const look = {
+    preset: styled ? (table?.look ?? '') : tools.look.preset,
+    options: (styled && table?.lookOptions) || tools.look.options,
+  };
   const setLook = (preset: string, options: LookOptions) => {
-    tools.onLook(preset, options);
+    // No preset: only the options of a table with another style.
+    tools.onLook(preset || tools.look.preset, options);
     edit(lookEdit(preset, options));
   };
   const looks = TABLE_LOOKS.map((l) => ({
@@ -603,6 +618,7 @@ export interface DocShapeTools {
   preview: ShowPreview;
   /** Fills the shape with a picture from a file. */
   onPictureFill: () => void;
+  loadPatterns: () => Promise<PatternFills | null>;
   /** Drawings of Text Effects › Transform. */
   loadWarps: () => Promise<WarpPictures>;
 }
@@ -672,6 +688,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
             ...shape,
             menuContent: (close) => (
               <GalleryPreview show={tools.preview}>
+                <EditShapeEntries c={c} close={close} />
                 <ShapesGallery
                   label={t('docRibbon.shape.edit')}
                   change
@@ -728,6 +745,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
                 <ShapeFillPanel
                   color="2E75B6"
                   pick={pick}
+                  loadPatterns={tools.loadPatterns}
                   onPicture={() => {
                     close();
                     tools.onPictureFill();
@@ -824,6 +842,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
               t('pictureTools.groupSize'),
               <PictureSize
                 size={f?.drawing ?? null}
+                free={f?.drawing?.lockAspect === false}
                 language={state.language}
                 onResize={(width, height) => send({ cmd: 'pictureSize', width, height })}
               />,

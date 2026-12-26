@@ -215,6 +215,9 @@ pub struct SourcePackage {
     /// settings patched).
     #[serde(default)]
     pub borders_do_not_surround: (bool, bool),
+    /// §17.15.1 doNotShadeFormData as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub do_not_shade_form_data: bool,
     /// `documentProtection` as read (changed ⇒ the settings part is patched).
     #[serde(default)]
     pub protection: Option<crate::form::DocProtection>,
@@ -342,6 +345,9 @@ pub struct DocDesign {
     /// §17.15.1.19 bordersDoNotSurroundFooter: the same for the footer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub borders_do_not_surround_footer: bool,
+    /// §17.15.1 doNotShadeFormData: form field results are not drawn on grey.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_shade_form_data: bool,
     /// Theme part authored by BlueOffice (`word/theme/theme1.xml`, DrawingML
     /// §20.1.6.9 theme) replacing the one of the source package; `None` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +357,10 @@ pub struct DocDesign {
     /// (§17.3.2.6); follows the theme when it changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub theme_colors: Vec<(String, Color)>,
+    /// §17.15.1.20 clrSchemeMapping: the entries that are not the default mapping
+    /// ([`crate::theme_color::scheme_map`]). Read only; the settings part keeps the element.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_map: Vec<(String, String)>,
     /// Id of the BlueOffice theme applied (`theme_xml`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_id: Option<String>,
@@ -564,7 +574,7 @@ impl Document {
     pub fn run_color(&self, rp: &RunProps) -> Option<Color> {
         rp.theme_color
             .as_ref()
-            .and_then(|t| t.resolve(&self.design.theme_colors))
+            .and_then(|t| t.resolve_mapped(&self.design.theme_colors, &self.design.color_map))
             .or(rp.color)
     }
 
@@ -2476,6 +2486,9 @@ pub struct Anchor {
     /// Layout › Position options (`locked`, `allowOverlap`, `layoutInCell`).
     #[serde(default, skip_serializing_if = "AnchorFlags::is_default")]
     pub flags: AnchorFlags,
+    /// Size and position as a percentage of the page or its margins ([MS-DOCX] `wp14`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<Box<crate::relative::Percents>>,
 }
 
 /// Switches of a floating object (ECMA-376 Part 1, §20.4.2.3 anchor), each `false` for the value
@@ -2689,6 +2702,10 @@ pub struct ObjectLabel {
     pub name: String,
     /// `hidden`: a floating object is not drawn and text does not wrap around it.
     pub hidden: bool,
+    /// Lock aspect ratio (`noChangeAspect` of §20.1.2.2.19 graphicFrameLocks); `None` when the
+    /// file does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_aspect: Option<bool>,
 }
 
 impl ObjectLabel {
@@ -2708,12 +2725,31 @@ impl ObjectLabel {
             Box::new(Self {
                 name: name.to_owned(),
                 hidden,
+                lock_aspect: None,
             })
         })
     }
 }
 
 impl Image {
+    /// Width and height keep their proportion when one is changed: what the object says, else
+    /// yes for a picture and no for a shape.
+    pub fn locks_aspect(&self) -> bool {
+        self.lock_aspect().unwrap_or(self.shape.is_none())
+    }
+
+    /// What the object itself says about [`Image::locks_aspect`].
+    pub fn lock_aspect(&self) -> Option<bool> {
+        self.label.as_ref().and_then(|l| l.lock_aspect)
+    }
+
+    /// Sets [`Image::lock_aspect`].
+    pub fn set_lock_aspect(&mut self, lock: Option<bool>) {
+        let mut l = self.label.take().unwrap_or_default();
+        l.lock_aspect = lock;
+        self.label = (*l != ObjectLabel::default()).then_some(l);
+    }
+
     /// The object is floating and hidden (§20.4.2.5 docPr `hidden`).
     pub fn is_hidden(&self) -> bool {
         self.anchor.is_some() && self.label.as_ref().is_some_and(|l| l.hidden)
@@ -3686,7 +3722,7 @@ pub struct Style {
     pub tblpr: Option<TableProps>,
     /// §17.7.6.6 tblStylePr (and the style's own `w:tcPr`) as read; the XML itself stays in
     /// `extra` for the round trip.
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_parts: Vec<crate::table_style::TablePart>,
     /// §17.7.4.19 uiPriority: sort order in the style lists (lower first; absent = first).
     #[serde(default, skip_serializing_if = "Option::is_none")]

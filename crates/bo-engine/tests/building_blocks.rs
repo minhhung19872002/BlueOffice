@@ -508,3 +508,47 @@ fn library_follows_the_language_of_the_interface() {
     ));
     assert_eq!(back, vi);
 }
+
+/// AutoComplete: four characters of an AutoText name suggest the entry; accepting it replaces
+/// what was typed in one undo step.
+#[test]
+fn a_name_being_typed_suggests_its_block() {
+    let mut e = engine(bo_engine::plain_text_document("Trân trọng"));
+    select(&mut e, 0, 0, "Trân trọng".len());
+    cmd(
+        &mut e,
+        &json!({"cmd":"saveBuildingBlock","spec":spec("Lời chào cuối","autoTxt","content"),"store":"document"}),
+    );
+    let at_end = |e: &mut Engine, text: &str| {
+        cmd(e, &json!({"cmd":"selectAll"}));
+        cmd(e, &json!({"cmd":"insertText","text":text}));
+    };
+    let tip = |e: &mut Engine| -> Value {
+        let r = e
+            .command_json(r#"{"cmd":"buildingBlocks","tip":true}"#)
+            .unwrap();
+        serde_json::from_str::<Value>(&r).unwrap()["autoTextTip"]["name"].clone()
+    };
+    at_end(&mut e, "Gửi lời");
+    assert_eq!(tip(&mut e), Value::Null, "three characters are too few");
+    at_end(&mut e, "Gửi lời ch");
+    assert_eq!(tip(&mut e), "Lời chào cuối");
+    let r = cmd(&mut e, &json!({"cmd":"acceptAutoText"}));
+    assert_eq!(r["blocks"]["inserted"], "Lời chào cuối");
+    let text = |e: &Engine| {
+        let d = e.document().unwrap();
+        d.sections[0].blocks[0].as_paragraph().unwrap().plain_text()
+    };
+    assert_eq!(text(&e), "Gửi Trân trọng");
+    cmd(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(text(&e), "Gửi lời ch");
+    // Inside a word, or the whole name typed: nothing to suggest.
+    at_end(&mut e, "xlời ch");
+    assert_eq!(tip(&mut e), Value::Null);
+    at_end(&mut e, "lời chào cuối");
+    assert_eq!(tip(&mut e), Value::Null);
+    assert_eq!(
+        cmd_err(&mut e, &json!({"cmd":"acceptAutoText"})),
+        "noAutoText"
+    );
+}

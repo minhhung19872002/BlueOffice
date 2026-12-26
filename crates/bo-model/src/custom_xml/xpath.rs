@@ -358,7 +358,49 @@ pub fn select(doc: &XDocument, xp: &XPath, mappings: &[(String, String)]) -> Opt
     ctx.walk(root, rest, &xp.last, &mut scope, &mut Vec::new())
 }
 
-fn element_at<'d>(doc: &'d XDocument, path: &[usize]) -> Option<&'d XElement> {
+/// The parent and the child indices of every node a path of element steps selects, for a last
+/// step without a position (a node-set, [MS-DOCX] w15:dataBinding of a repeating section): the
+/// children of the first parent the steps before it match. `None`: no such parent, or not
+/// such a path.
+#[must_use]
+pub fn select_all(
+    doc: &XDocument,
+    xp: &XPath,
+    mappings: &[(String, String)],
+) -> Option<(Vec<usize>, Vec<usize>)> {
+    let (last, before) = xp.steps.split_last()?;
+    if xp.last != Last::Element || before.is_empty() || !last.positions.is_empty() {
+        return None;
+    }
+    let up = XPath {
+        steps: before.to_vec(),
+        last: Last::Element,
+    };
+    let parent = select(doc, &up, mappings)?.path;
+    let ctx = Ctx { mappings };
+    let mut scope: Scope = Vec::new();
+    push_decls(&doc.root, &mut scope);
+    let mut el = &doc.root;
+    for &i in &parent {
+        let XNode::Element(e) = el.children.get(i)? else {
+            return None;
+        };
+        push_decls(e, &mut scope);
+        el = e;
+    }
+    let mut nodes = Vec::new();
+    for (i, c) in el.children.iter().enumerate() {
+        let XNode::Element(ch) = c else { continue };
+        let mark = push_decls(ch, &mut scope);
+        if ctx.matches(&last.test, element_ns(ch, &scope), ch.local(), &scope) {
+            nodes.push(i);
+        }
+        scope.truncate(mark);
+    }
+    Some((parent, nodes))
+}
+
+pub(super) fn element_at<'d>(doc: &'d XDocument, path: &[usize]) -> Option<&'d XElement> {
     let mut el = &doc.root;
     for &i in path {
         match el.children.get(i)? {
@@ -369,7 +411,10 @@ fn element_at<'d>(doc: &'d XDocument, path: &[usize]) -> Option<&'d XElement> {
     Some(el)
 }
 
-fn element_at_mut<'d>(doc: &'d mut XDocument, path: &[usize]) -> Option<&'d mut XElement> {
+pub(super) fn element_at_mut<'d>(
+    doc: &'d mut XDocument,
+    path: &[usize],
+) -> Option<&'d mut XElement> {
     let mut el = &mut doc.root;
     for &i in path {
         match el.children.get_mut(i)? {
@@ -388,6 +433,12 @@ pub fn value(doc: &XDocument, t: &Target) -> Option<String> {
         Some(a) => el.attrs.get(a).map(|(_, v)| v.clone()),
         None => Some(el.string_value()),
     }
+}
+
+/// The selected element has child elements.
+#[must_use]
+pub fn has_elements(doc: &XDocument, t: &Target) -> bool {
+    element_at(doc, &t.path).is_some_and(XElement::has_elements)
 }
 
 /// Set the value of the selected node. An element with child elements is not changed (its
@@ -422,9 +473,38 @@ pub struct OutlineNode {
     pub xpath: String,
     /// Depth (0: the document element).
     pub depth: usize,
-    /// Value of a leaf element or attribute (`None` for an element with child elements).
+    /// Value of a leaf element or attribute (`None` for an element with child elements and for
+    /// a value too long to edit in the pane, e.g. a picture).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+    /// Length in characters of a value left out for being long.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub long: Option<usize>,
+}
+
+/// Longest value the outline gives in full.
+const LONG_VALUE: usize = 4096;
+
+impl OutlineNode {
+    fn new(name: String, xpath: String, depth: usize, value: Option<String>) -> OutlineNode {
+        let long = value
+            .as_ref()
+            .filter(|v| v.len() > LONG_VALUE)
+            .map(|v| v.chars().count());
+        OutlineNode {
+            name,
+            xpath,
+            depth,
+            value: value.filter(|_| long.is_none()),
+            long,
+        }
+    }
+
+    /// It holds a value (an attribute or an element without child elements).
+    #[must_use]
+    pub fn is_leaf(&self) -> bool {
+        self.value.is_some() || self.long.is_some()
+    }
 }
 
 /// Every element and attribute of a part (up to `limit` nodes) with canonical binding paths,
@@ -459,12 +539,12 @@ pub fn outline(doc: &XDocument, limit: usize) -> (Vec<OutlineNode>, Vec<(String,
                 return;
             }
             let leaf = !el.has_elements();
-            self.nodes.push(OutlineNode {
-                name: el.name.clone(),
-                xpath: xpath.to_owned(),
+            self.nodes.push(OutlineNode::new(
+                el.name.clone(),
+                xpath.to_owned(),
                 depth,
-                value: leaf.then(|| el.string_value()),
-            });
+                leaf.then(|| el.string_value()),
+            ));
             for (k, v) in &el.attrs {
                 if k == "xmlns" || k.starts_with("xmlns:") || self.nodes.len() >= self.limit {
                     continue;
@@ -476,12 +556,12 @@ pub fn outline(doc: &XDocument, limit: usize) -> (Vec<OutlineNode>, Vec<(String,
                     }
                     None => k.clone(),
                 };
-                self.nodes.push(OutlineNode {
-                    name: format!("@{k}"),
-                    xpath: format!("{xpath}/@{step}"),
-                    depth: depth + 1,
-                    value: Some(v.clone()),
-                });
+                self.nodes.push(OutlineNode::new(
+                    format!("@{k}"),
+                    format!("{xpath}/@{step}"),
+                    depth + 1,
+                    Some(v.clone()),
+                ));
             }
             let mut seen: Vec<(String, String, usize)> = Vec::new();
             for c in &el.children {

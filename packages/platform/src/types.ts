@@ -320,7 +320,14 @@ export interface FormatState {
   /** A group of shapes is at the selection. */
   groupTools?: boolean;
   /** The picture, shape or group the Arrange commands act on (points, degrees). */
-  drawing?: { width: number; height: number; rotation: number; floating: boolean } | null;
+  drawing?: {
+    width: number;
+    height: number;
+    rotation: number;
+    floating: boolean;
+    /** Lock aspect ratio: one side follows the other. */
+    lockAspect?: boolean;
+  } | null;
   /** The generated table the caret is in. */
   reference?: 'TOC' | 'FIGURES' | 'INDEX' | 'TOA' | 'BIBLIOGRAPHY';
   /** The document has footnotes or endnotes. */
@@ -445,6 +452,19 @@ export interface TableState {
   cellMarginV?: [number, number];
   /** Space between cells in twips (0 = none). */
   cellSpacing?: number;
+  /** The table's style (§17.4.62 tblStyle); absent: none. */
+  style?: string;
+  /** The quick look whose style the table has; absent: another style or none. */
+  look?: string;
+  /** The parts of its style the table shows (§17.4.56 tblLook). */
+  lookOptions?: {
+    headerRow: boolean;
+    totalRow: boolean;
+    firstColumn: boolean;
+    lastColumn: boolean;
+    bandedRows: boolean;
+    bandedColumns: boolean;
+  };
   /** Alternative text (§17.4.62 tblCaption, §17.4.47 tblDescription). */
   caption?: string;
   description?: string;
@@ -1301,6 +1321,8 @@ export type EditCommand =
   | { cmd: 'setFormField'; field: FormFieldData }
   /** Fill in the form field at the caret: text, a check box (`''` toggles, `'1'` / `'0'`), an entry. */
   | { cmd: 'setFormFieldValue'; value?: string }
+  /** Shade the results of form fields (§17.15.1 doNotShadeFormData off) or not. */
+  | { cmd: 'setFormShading'; on: boolean }
   /** Select the next (`back`: previous) form field that can be filled in. */
   | { cmd: 'nextFormField'; back?: boolean }
   /**
@@ -1731,7 +1753,7 @@ export interface DrawingInfo {
   anchored: boolean;
   /** Turn in degrees clockwise: the frame is the box before the turn. Absent for a group. */
   rotation?: number;
-  /** A picture: its corners keep the proportions. */
+  /** Lock aspect ratio (pictures, unless unlocked): the corners keep the proportions. */
   picture?: boolean;
 }
 
@@ -1761,10 +1783,14 @@ export interface EditResult {
   previews?: SmartArtPreview[];
   /** Answer of `drawingLayout`: the object at the selection (`null`: none). */
   drawingLayout?: import('./picture').DrawingLayout | null;
+  /** Answer of `drawingPoints` (`null`: none, `error` says why). */
+  drawingPoints?: import('./picture').DrawingPoints | null;
   /** Answer of `drawingPreview` (`null`: nothing to show). */
   drawingPreview?: import('./picture').DrawingPreview | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
   textWarps?: { name: string; d: string }[];
+  /** Answer of `patternFills`. */
+  patternFills?: import('./picture').PatternFills;
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */
   smartArtNode?: (SelRect & { node: number; text: string }) | null;
   /** The chart at the selection after a chart command (`null`: none). */
@@ -1839,6 +1865,10 @@ export interface EditResult {
   field?: FieldAtCaret;
   /** The legacy form field at the caret. */
   formField?: FormFieldInfo;
+  /** Form field results are not shaded; absent: they are. */
+  formShadingOff?: boolean;
+  /** Answer of `buildingBlocks` with `tip`: the entry suggested at the caret. */
+  autoTextTip?: import('./buildingBlocks').BlockInfo | null;
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
   /** Equation templates (`equationTemplates`). */

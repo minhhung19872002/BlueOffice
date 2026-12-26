@@ -6,56 +6,8 @@
 
 use crate::table::{cell_at, table_of, CellAt};
 use crate::{max_control_id, EditError, Op, Pos, Result, Selection, Session};
+pub(crate) use bo_model::custom_xml::sections::{row_spans, RowSpan};
 use bo_model::{Block, ContentControl, ControlKind, Row, RunContent, Table};
-
-/// A row-level control of a table: its rows `first..=last`, where it opens in the first row's
-/// list, how deep it is nested and how many controls close after its last row up to and
-/// including it.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct RowSpan {
-    pub cc: ContentControl,
-    pub first: usize,
-    /// Index in `rows[first].props.controls`.
-    pub idx: usize,
-    pub last: usize,
-    pub depth: usize,
-    /// Controls closing after `last` up to and including this one.
-    pub closes: usize,
-}
-
-/// Every row-level control of `t`, in the order they close (unclosed ones close after the last
-/// row, as the writer does).
-pub(crate) fn row_spans(t: &Table) -> Vec<RowSpan> {
-    let mut out = Vec::new();
-    let mut open: Vec<(ContentControl, usize, usize)> = Vec::new();
-    let close = |open: &mut Vec<(ContentControl, usize, usize)>, ri: usize, k: usize| {
-        open.pop().map(|(cc, first, idx)| RowSpan {
-            cc,
-            first,
-            idx,
-            last: ri,
-            depth: open.len(),
-            closes: k + 1,
-        })
-    };
-    for (ri, row) in t.rows.iter().enumerate() {
-        for (j, cc) in row.props.controls.iter().enumerate() {
-            open.push((cc.clone(), ri, j));
-        }
-        let end = usize::from(row.props.controls_end).min(open.len());
-        for k in 0..end {
-            out.extend(close(&mut open, ri, k));
-        }
-        if ri + 1 == t.rows.len() {
-            let mut k = end;
-            while let Some(s) = close(&mut open, ri, k) {
-                out.push(s);
-                k += 1;
-            }
-        }
-    }
-    out
-}
 
 /// Remove rows `r0..=r1` keeping the row-level controls balanced: controls opening and closing
 /// inside the range go with it; one opening inside and closing below opens again on the next
@@ -96,9 +48,10 @@ pub(crate) fn drain_rows_keep_controls(t: &mut Table, r0: usize, r1: usize) {
 }
 
 /// Give every content control in `blocks` (inline and block-level ones in the cells' paragraphs,
-/// row-level ones of nested tables) a new id after `next`, drop data bindings and the source XML
-/// (copies are written from the model).
-fn renumber(blocks: &mut [Block], next: &mut i64) {
+/// row-level ones of nested tables) a new id after `next`, drop data bindings (unless the section
+/// is `bound`: they tell which node the copy comes from, see `bo_model::custom_xml::sections`) and
+/// the source XML (copies are written from the model).
+fn renumber(blocks: &mut [Block], next: &mut i64, bound: bool) {
     for b in blocks {
         match b {
             Block::Paragraph(p) => {
@@ -108,7 +61,9 @@ fn renumber(blocks: &mut [Block], next: &mut i64) {
                         if let RunContent::ControlStart(cc) = c {
                             *next += 1;
                             cc.id = Some(*next);
-                            cc.data_binding = None;
+                            if !bound {
+                                cc.data_binding = None;
+                            }
                         }
                     }
                 }
@@ -116,7 +71,7 @@ fn renumber(blocks: &mut [Block], next: &mut i64) {
             Block::Table(t) => {
                 t.src = None;
                 for row in &mut t.rows {
-                    renumber_row(row, next);
+                    renumber_row(row, next, bound);
                 }
             }
             Block::Opaque(_) => {}
@@ -124,14 +79,16 @@ fn renumber(blocks: &mut [Block], next: &mut i64) {
     }
 }
 
-fn renumber_row(row: &mut Row, next: &mut i64) {
+fn renumber_row(row: &mut Row, next: &mut i64, bound: bool) {
     for cc in &mut row.props.controls {
         *next += 1;
         cc.id = Some(*next);
-        cc.data_binding = None;
+        if !bound {
+            cc.data_binding = None;
+        }
     }
     for c in &mut row.cells {
-        renumber(&mut c.blocks, next);
+        renumber(&mut c.blocks, next, bound);
     }
 }
 
@@ -204,6 +161,38 @@ impl Session {
             .map(|s| s.cc)
     }
 
+    /// The rows of the row-level control around the caret (the whole repeating section for one
+    /// of its items), for the frame drawn around them.
+    pub(crate) fn row_control_extent(&self) -> Option<Selection> {
+        let at = cell_at(&self.doc, self.selection.focus.para)?;
+        let span = if let Some((_, _, _, section)) = self.row_item_at() {
+            section
+        } else {
+            row_spans(table_of(&self.doc, &at)?)
+                .into_iter()
+                .filter(|s| s.first <= at.row && at.row <= s.last)
+                .max_by_key(|s| s.depth)?
+        };
+        let n = at.container.len();
+        let mut rows = bo_model::index::body_paragraphs(&self.doc)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.len() > n + 1
+                    && p[..n] == at.container[..]
+                    && p[n] == at.index
+                    && (span.first..=span.last).contains(&p[n + 1])
+            })
+            .map(|(id, _)| id);
+        let first = rows.next()?;
+        let last = rows.next_back().unwrap_or(first);
+        let len = self.para_text(last).map_or(0, |t| t.len());
+        Some(Selection {
+            anchor: Pos::new(first, 0),
+            focus: Pos::new(last, len),
+        })
+    }
+
     /// The caret is in a row-level repeating-section item.
     pub(crate) fn in_repeating_row_item(&self) -> bool {
         self.row_item_at().is_some()
@@ -231,7 +220,7 @@ impl Session {
             r.props.del = None;
             r.props.change = None;
             r.props.header = false;
-            renumber_row(r, &mut next);
+            renumber_row(r, &mut next, section.cc.data_binding.is_some());
         }
         if let Some(last) = copies.last_mut() {
             last.props.controls_end = last_end;
@@ -274,11 +263,6 @@ impl Session {
         if content_locked(&section.cc) {
             return Ok(false);
         }
-        if self.track {
-            return Err(EditError::Unsupported(
-                "deleting a repeating section item is not recorded as a tracked change".into(),
-            ));
-        }
         let items = row_spans(&old)
             .into_iter()
             .filter(|s| {
@@ -286,10 +270,24 @@ impl Session {
                     && s.depth == item.depth
                     && section.first <= s.first
                     && s.last <= section.last
+                    // Items deleted as a tracked change are going away.
+                    && old.rows[s.first..=s.last].iter().any(|r| r.props.del.is_none())
             })
             .count();
         if items < 2 {
             return Ok(false);
+        }
+        if self.track {
+            // Marked rows (§17.13.5.12): the item's controls go when the deletion is accepted.
+            if old.rows[item.first..=item.last]
+                .iter()
+                .all(|r| r.props.del.is_some())
+            {
+                return Ok(false);
+            }
+            self.track_delete_rows(&at, old, item.first, item.last)?;
+            self.fix_selection();
+            return Ok(true);
         }
         let mut t = old.clone();
         t.src = None;
@@ -501,6 +499,48 @@ mod tests {
             vec![(vec![], 0), (vec![10, 11], 2), (vec![], 0)]
         );
         assert_eq!(s.selection().focus.para, 1);
+    }
+
+    /// The frame goes around every row of the repeating section.
+    #[test]
+    fn the_frame_covers_the_rows_of_the_section() {
+        let mut s = Session::new(doc());
+        s.set_selection(Selection::caret(Pos::new(2, 0)));
+        let x = s.control_extent().unwrap();
+        assert_eq!((x.anchor, x.focus), (Pos::new(1, 0), Pos::new(2, 5)));
+        s.set_selection(Selection::caret(Pos::new(0, 0)));
+        assert_eq!(s.control_extent(), None);
+    }
+
+    /// With track changes an item is marked; accepting removes it with its control, rejecting
+    /// keeps it. The controls stay balanced, also when a row of one's own insertion goes.
+    #[test]
+    fn delete_row_items_as_a_tracked_change() {
+        let mut s = Session::new(doc());
+        s.set_track_changes(true);
+        s.set_selection(Selection::caret(Pos::new(1, 0)));
+        assert!(s.delete_repeating_item().unwrap());
+        let t = table(&s);
+        assert!(t.rows[1].props.del.is_some());
+        assert_eq!(shape(&t), shape(&table(&Session::new(doc()))));
+        // Marked already, and the other item is the last one left.
+        assert!(!s.delete_repeating_item().unwrap());
+        s.set_selection(Selection::caret(Pos::new(2, 0)));
+        assert!(!s.delete_repeating_item().unwrap());
+        s.resolve_revisions(None, false).unwrap();
+        assert_eq!(table(&s), table(&Session::new(doc())));
+        assert!(s.undo());
+        s.resolve_revisions(None, true).unwrap();
+        assert_eq!(
+            shape(&table(&s)),
+            vec![(vec![], 0), (vec![10, 12], 2), (vec![], 0)]
+        );
+        // An item added with track changes and deleted again leaves nothing.
+        let before = table(&s);
+        s.set_selection(Selection::caret(Pos::new(1, 0)));
+        assert!(s.add_repeating_item().unwrap());
+        assert!(s.delete_repeating_item().unwrap());
+        assert_eq!(shape(&table(&s)), shape(&before));
     }
 
     /// Table commands keep the row-level controls balanced: a row inserted inside an item has no

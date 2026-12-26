@@ -2,6 +2,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type {
   DrawingAxis,
   DrawingLayout,
+  DrawingShare,
   EditCommand,
   EditResult,
   PictureWrap,
@@ -34,6 +35,14 @@ const WRAPS: PictureWrap[] = [
 ];
 const SIDES = ['bothSides', 'left', 'right', 'largest'] as const;
 type AxisName = keyof typeof FROM;
+/** Areas of the page a percentage can be of ([MS-DOCX] ST_SizeRelFromH, ST_SizeRelFromV). */
+const SHARE_OF = {
+  horizontal: ['margin', 'page', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin'],
+  vertical: ['margin', 'page', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin'],
+} as const;
+type Side = 'width' | 'height';
+
+const rounded = (v: number) => Math.round(v * 10) / 10;
 
 /** Tile of a wrapping: text lines with the object among, over or under them. */
 function WrapPicture({ wrap }: { wrap: PictureWrap }) {
@@ -79,15 +88,89 @@ function WrapPicture({ wrap }: { wrap: PictureWrap }) {
 export function layoutChange(old: DrawingLayout, now: DrawingLayout): Partial<DrawingLayout> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(now)) {
-    if (k === 'original') continue;
-    if (JSON.stringify(v) !== JSON.stringify(old[k as keyof DrawingLayout])) out[k] = v;
+    if (k === 'original' || k === 'areasH' || k === 'areasV') continue;
+    if (v !== undefined && JSON.stringify(v) !== JSON.stringify(old[k as keyof DrawingLayout]))
+      out[k] = v;
   }
   // A place set by hand says itself what it is counted from.
   if ('vertical' in out) delete out.moveWithText;
+  // A side in percent has no length of its own; one that is no longer in percent is a length.
+  for (const [side, share] of [
+    ['width', 'relativeWidth'],
+    ['height', 'relativeHeight'],
+  ] as const) {
+    if (now.wrap === 'inline') delete out[share];
+    else if (now[share]) delete out[side];
+    if (old[share] && (now.wrap === 'inline' || !now[share])) out[side] = now[side];
+  }
   // The first floating position is the default one unless it was edited.
   if (now.wrap === 'inline')
     for (const k of ['horizontal', 'vertical', 'moveWithText', 'dist', 'wrapText']) delete out[k];
   return out as Partial<DrawingLayout>;
+}
+
+const SHARE_KEY = { width: 'relativeWidth', height: 'relativeHeight' } as const;
+
+/** "40 % of the margin": a percentage and the area it is of. */
+function ShareFields({
+  name,
+  testId,
+  areas,
+  disabled,
+  min = -1000,
+  value,
+  onChange,
+}: {
+  /** What is in percent, for the labels. */
+  name: string;
+  testId: string;
+  areas: readonly string[];
+  disabled: boolean;
+  min?: number;
+  value: DrawingShare;
+  onChange: (v: DrawingShare) => void;
+}) {
+  const { t } = useTranslation();
+  // What is typed: a half-written number is not a change yet.
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <>
+      <input
+        type="number"
+        className={styles.percent}
+        aria-label={`${name}: ${t('drawingLayout.percent')}`}
+        data-testid={testId}
+        disabled={disabled}
+        min={min}
+        max={1000}
+        value={typed ?? String(rounded(value.percent))}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          const v = Number(e.target.value);
+          if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= min && v <= 1000)
+            onChange({ ...value, percent: v });
+        }}
+        onBlur={() => setTyped(null)}
+      />
+      <span>%</span>
+      <label>
+        {t('drawingLayout.relativeTo')}
+        <select
+          aria-label={`${name}: ${t('drawingLayout.relativeTo')}`}
+          data-testid={`${testId}-of`}
+          disabled={disabled}
+          value={value.relative}
+          onChange={(e) => onChange({ ...value, relative: e.target.value })}
+        >
+          {areas.map((r) => (
+            <option key={r} value={r}>
+              {t(`drawingLayout.from.${r}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
 }
 
 /** Where an object in line with the text goes when it starts to float. */
@@ -119,7 +202,6 @@ export function DrawingLayoutDialog({
   const [tab, setTab] = useState<LayoutTab>(first);
   const [old, setOld] = useState<DrawingLayout | null>(null);
   const [now, setNow] = useState<DrawingLayout | null>(null);
-  const [lock, setLock] = useState(true);
   useEffect(() => {
     let live = true;
     void query({ cmd: 'drawingLayout' }).then((r) => {
@@ -177,6 +259,7 @@ export function DrawingLayoutDialog({
         <select
           data-testid={testId}
           value={a.relative}
+          disabled={share}
           onChange={(e) => put({ relative: e.target.value })}
         >
           {/* A reference only a file can have stays as it is. */}
@@ -189,6 +272,24 @@ export function DrawingLayoutDialog({
       </label>
     );
     const aligned = a.align !== undefined;
+    const share = a.percent !== undefined;
+    const areas = name === 'horizontal' ? now.areasH : now.areasV;
+    // Where the object is now, in the terms of the other kind of position.
+    const toShare = () => {
+      const relative = SHARE_OF[name].some((r) => r === a.relative) ? a.relative : 'margin';
+      const size = areas[relative]?.[1] ?? 0;
+      const at = a.relative === relative && !aligned ? a.offset : 0;
+      put({
+        relative,
+        align: undefined,
+        percent: size > 0 ? rounded((at / size) * 100) : 0,
+      });
+    };
+    const toOffset = () => {
+      if (!share) return put({ align: undefined });
+      const size = areas[a.relative]?.[1] ?? 0;
+      put({ percent: undefined, align: undefined, offset: (size * (a.percent ?? 0)) / 100 });
+    };
     const id = name === 'horizontal' ? 'x' : 'y';
     return (
       <fieldset disabled={inline}>
@@ -200,7 +301,7 @@ export function DrawingLayoutDialog({
               name={`layout-${id}`}
               data-testid={`layout-${id}-aligned`}
               checked={aligned}
-              onChange={() => put({ align: ALIGN[name][0] })}
+              onChange={() => put({ align: ALIGN[name][0], percent: undefined })}
             />
             {t('drawingLayout.alignment')}
           </label>
@@ -224,19 +325,39 @@ export function DrawingLayoutDialog({
               type="radio"
               name={`layout-${id}`}
               data-testid={`layout-${id}-absolute`}
-              checked={!aligned}
-              onChange={() => put({ align: undefined })}
+              checked={!aligned && !share}
+              onChange={toOffset}
             />
             {t('drawingLayout.absolute')}
           </label>
           {length(
             `picture-${id}`,
             t('drawingLayout.distance'),
-            a.offset,
-            (offset) => put({ offset, align: undefined }),
+            share ? ((areas[a.relative]?.[1] ?? 0) * (a.percent ?? 0)) / 100 : a.offset,
+            (offset) => put({ offset, align: undefined, percent: undefined }),
             true,
           )}
           {from(`layout-${id}-from`)}
+        </div>
+        <div className={styles.line}>
+          <label className={styles.lead}>
+            <input
+              type="radio"
+              name={`layout-${id}`}
+              data-testid={`layout-${id}-relative`}
+              checked={share}
+              onChange={toShare}
+            />
+            {t('drawingLayout.relative')}
+          </label>
+          <ShareFields
+            name={t(`picture.${name}`)}
+            testId={`layout-${id}-percent`}
+            areas={SHARE_OF[name]}
+            disabled={!share}
+            value={{ relative: share ? a.relative : 'margin', percent: a.percent ?? 0 }}
+            onChange={(v) => put({ ...v, align: undefined })}
+          />
         </div>
       </fieldset>
     );
@@ -253,10 +374,59 @@ export function DrawingLayoutDialog({
       {t(`drawingLayout.${key}`)}
     </label>
   );
-  const side = (key: 'width' | 'height') => (pt: number) => {
+  const lock = now.lockAspect;
+  const side = (key: Side) => (pt: number) => {
     const other = key === 'width' ? 'height' : 'width';
     const k = old[key] > 0 ? pt / old[key] : 1;
-    set({ [key]: pt, ...(lock && pt > 0 ? { [other]: old[other] * k } : {}) });
+    set({
+      [key]: pt,
+      [SHARE_KEY[key]]: undefined,
+      ...(lock && pt > 0 ? { [other]: old[other] * k, [SHARE_KEY[other]]: undefined } : {}),
+    });
+  };
+  /** Height or Width in percent of the page. */
+  const relativeSide = (key: Side) => {
+    const axisName = key === 'width' ? 'horizontal' : 'vertical';
+    const areas = key === 'width' ? now.areasH : now.areasV;
+    const value = now[SHARE_KEY[key]];
+    const put = (v: DrawingShare | undefined) => {
+      const size = v ? ((areas[v.relative]?.[1] ?? 0) * v.percent) / 100 : now[key];
+      const other = key === 'width' ? 'height' : 'width';
+      const k = old[key] > 0 ? size / old[key] : 1;
+      set({
+        [SHARE_KEY[key]]: v,
+        [key]: size,
+        ...(lock && v && size > 0 && !now[SHARE_KEY[other]] ? { [other]: old[other] * k } : {}),
+      });
+    };
+    const start = () => {
+      const size = areas.margin?.[1] ?? 0;
+      const percent = size > 0 ? rounded((now[key] / size) * 100) : 100;
+      put({ relative: 'margin', percent: Math.min(1000, Math.max(1, percent)) });
+    };
+    return (
+      <div className={styles.line} key={key}>
+        <label className={styles.lead}>
+          <input
+            type="checkbox"
+            data-testid={`drawing-${key}-relative`}
+            disabled={inline}
+            checked={!!value}
+            onChange={(e) => (e.target.checked ? start() : put(undefined))}
+          />
+          {t(`drawingLayout.relativeSize.${key}`)}
+        </label>
+        <ShareFields
+          name={t(`docRibbon.${key}`)}
+          testId={`drawing-${key}-percent`}
+          areas={SHARE_OF[axisName]}
+          disabled={inline || !value}
+          min={1}
+          value={value ?? { relative: 'margin', percent: 100 }}
+          onChange={put}
+        />
+      </div>
+    );
   };
   const dist = (i: 0 | 1 | 2 | 3) => (pt: number) => {
     const d: DrawingLayout['dist'] = [...now.dist];
@@ -271,7 +441,7 @@ export function DrawingLayoutDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t('drawingLayout.title')}
       testId={id}
-      width={560}
+      width={660}
       footer={
         <>
           <button type="button" className={editor.dialogButton} onClick={onClose}>
@@ -389,13 +559,18 @@ export function DrawingLayoutDialog({
               </label>
             )}
           </div>
+          <fieldset disabled={inline}>
+            <legend>{t('drawingLayout.relativeSize.title')}</legend>
+            {relativeSide('height')}
+            {relativeSide('width')}
+          </fieldset>
           <div className={styles.checks}>
             <label>
               <input
                 type="checkbox"
                 data-testid="drawing-lock"
                 checked={lock}
-                onChange={(e) => setLock(e.target.checked)}
+                onChange={(e) => set({ lockAspect: e.target.checked })}
               />
               {t('docRibbon.size.lock')}
             </label>
@@ -407,7 +582,15 @@ export function DrawingLayoutDialog({
                 type="button"
                 className={editor.dialogButton}
                 data-testid="drawing-size-reset"
-                onClick={() => set({ width: original[0], height: original[1], rotation: 0 })}
+                onClick={() =>
+                  set({
+                    width: original[0],
+                    height: original[1],
+                    relativeWidth: undefined,
+                    relativeHeight: undefined,
+                    rotation: 0,
+                  })
+                }
               >
                 {t('docRibbon.size.reset')}
               </button>

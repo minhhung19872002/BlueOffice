@@ -19,6 +19,7 @@ use std::fmt::Write as _;
 
 const W_NS: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const WP14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing";
 const WP_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
@@ -166,6 +167,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                     doc.design.borders_do_not_surround_header,
                     doc.design.borders_do_not_surround_footer,
                 )
+            || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -926,7 +928,12 @@ impl Writer<'_> {
         // A moved floating picture (§20.4.2.3 anchor position) is written again; the
         // reader stores the fingerprint of the position it read.
         let moved = src.fingerprint != 0 && src.fingerprint != fingerprint(&img.anchor);
+        let locked = x
+            .split_once("graphicFrameLocks")
+            .and_then(|(_, r)| r.split_once("noChangeAspect=\""))
+            .map(|(_, r)| r.starts_with('1') || r.starts_with("true"));
         moved
+            || locked != img.lock_aspect()
             || !(x.contains(&format!("cx=\"{}\"", img.width.0))
                 && x.contains(&format!("cy=\"{}\"", img.height.0)))
     }
@@ -1581,9 +1588,17 @@ impl Writer<'_> {
             })
             .unwrap_or([0; 4]);
         let ext = format!("<wp:effectExtent l=\"{el}\" t=\"{et}\" r=\"{er}\" b=\"{eb}\"/>");
+        // §20.4.2.4 cNvGraphicFramePr with §20.1.2.2.19 graphicFrameLocks.
+        let locks = img.lock_aspect().map(|l| {
+            format!(
+                "<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a=\"{A_NS}\" noChangeAspect=\"{}\"/></wp:cNvGraphicFramePr>",
+                u8::from(l)
+            )
+        });
         match &img.anchor {
             None => format!(
-                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{graphic}</wp:inline></w:drawing>"
+                "<w:drawing><wp:inline xmlns:wp=\"{WP_NS}\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{}{graphic}</wp:inline></w:drawing>",
+                locks.unwrap_or_default()
             ),
             Some(a) => {
                 // §20.4.3.7 ST_WrapText
@@ -1636,16 +1651,52 @@ impl Writer<'_> {
                     Some(al) => format!("<wp:align>{}</wp:align>", escape(al)),
                     None => format!("<wp:posOffset>{off}</wp:posOffset>"),
                 };
+                // Percentages ([MS-DOCX] wp14): a position with the offset from the page for
+                // applications that do not know them, sizes after the graphic.
+                let p = img.percents();
+                let ns = if p.is_empty() {
+                    String::new()
+                } else {
+                    format!(" xmlns:mc=\"{MC_NS}\" xmlns:wp14=\"{WP14_NS}\" mc:Ignorable=\"wp14\"")
+                };
+                let place = |tag: &str, axis: &str, plain: String, p: &Option<bo_model::relative::Percent>| match p {
+                    Some(p) => format!(
+                        "<mc:AlternateContent><mc:Choice Requires=\"wp14\"><wp:{tag} relativeFrom=\"{}\"><wp14:pctPos{axis}Offset>{}</wp14:pctPos{axis}Offset></wp:{tag}></mc:Choice><mc:Fallback>{plain}</mc:Fallback></mc:AlternateContent>",
+                        escape(&p.relative),
+                        p.value
+                    ),
+                    None => plain,
+                };
+                let size = |axis: &str, side: &str, p: &Option<bo_model::relative::Percent>| {
+                    p.as_ref().map_or_else(String::new, |p| {
+                        format!(
+                            "<wp14:sizeRel{axis} relativeFrom=\"{}\"><wp14:pct{side}>{}</wp14:pct{side}></wp14:sizeRel{axis}>",
+                            escape(&p.relative),
+                            p.value
+                        )
+                    })
+                };
+                let h = format!(
+                    "<wp:positionH relativeFrom=\"{}\">{}</wp:positionH>",
+                    escape(&a.h_relative),
+                    pos(&a.h_align, a.x.0)
+                );
+                let v = format!(
+                    "<wp:positionV relativeFrom=\"{}\">{}</wp:positionV>",
+                    escape(&a.v_relative),
+                    pos(&a.v_align, a.y.0)
+                );
                 format!(
-                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\" distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"{}\" layoutInCell=\"{}\" allowOverlap=\"{}\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"{}\">{}</wp:positionH><wp:positionV relativeFrom=\"{}\">{}</wp:positionV><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/><wp:cNvGraphicFramePr/>{graphic}</wp:anchor></w:drawing>",
+                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\"{ns} distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"{}\" layoutInCell=\"{}\" allowOverlap=\"{}\"><wp:simplePos x=\"0\" y=\"0\"/>{}{}<wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/>{}{graphic}{}{}</wp:anchor></w:drawing>",
                     u8::from(a.behind),
                     u8::from(a.flags.locked),
                     u8::from(!a.flags.out_of_cell),
                     u8::from(!a.flags.no_overlap),
-                    escape(&a.h_relative),
-                    pos(&a.h_align, a.x.0),
-                    escape(&a.v_relative),
-                    pos(&a.v_align, a.y.0)
+                    place("positionH", "H", h, &p.x),
+                    place("positionV", "V", v, &p.y),
+                    locks.unwrap_or_else(|| "<wp:cNvGraphicFramePr/>".to_owned()),
+                    size("H", "Width", &p.width),
+                    size("V", "Height", &p.height)
                 )
             }
         }
@@ -2430,6 +2481,15 @@ impl Writer<'_> {
                 );
             }
         }
+        // §17.15.1 doNotShadeFormData at its CT_Settings place.
+        let plain_forms = self.doc.design.do_not_shade_form_data;
+        if src.is_none_or(|p| p.do_not_shade_form_data != plain_forms) {
+            s = remove_empty_element(&s, "w:doNotShadeFormData");
+            if plain_forms {
+                let after = settings_after("doNotShadeFormData");
+                s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
+            }
+        }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
         // place (§17.15.1.78).
@@ -2670,6 +2730,10 @@ impl Writer<'_> {
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne (after evenAndOddHeaders).
         if self.doc.pages.book_fold {
             s.push_str("<w:bookFoldPrinting/>");
+        }
+        // §17.15.1 doNotShadeFormData, between bookFoldPrintingSheets and printTwoOnOne.
+        if self.doc.design.do_not_shade_form_data {
+            s.push_str("<w:doNotShadeFormData/>");
         }
         if self.doc.pages.two_on_one {
             s.push_str("<w:printTwoOnOne/>");
@@ -4544,9 +4608,14 @@ fn sdt_pr(cc: &ContentControl) -> String {
     if cc.placeholder {
         s.push_str("<w:showingPlcHdr/>");
     }
-    // §17.5.2.6 dataBinding.
+    // §17.5.2.6 dataBinding; [MS-DOCX] w15:dataBinding for a repeating section.
+    let repeating = cc.kind == ControlKind::RepeatingSection;
     if let Some(b) = &cc.data_binding {
-        s.push_str("<w:dataBinding");
+        if repeating {
+            let _ = write!(s, "<w15:dataBinding xmlns:w15=\"{W15}\"");
+        } else {
+            s.push_str("<w:dataBinding");
+        }
         if !b.prefix_mappings.is_empty() {
             let _ = write!(s, " w:prefixMappings=\"{}\"", escape(&b.prefix_mappings));
         }
@@ -4658,11 +4727,10 @@ fn sdt_pr(cc: &ContentControl) -> String {
         );
     }
     for (n, x) in &kept {
-        if !matches!(
-            n.as_str(),
-            "w:rPr" | "w:placeholder" | "w:label" | "w:tabIndex"
-        ) {
-            s.push_str(x);
+        match n.as_str() {
+            "w:rPr" | "w:placeholder" | "w:label" | "w:tabIndex" => {}
+            "w15:dataBinding" if repeating => {}
+            _ => s.push_str(x),
         }
     }
     s.push_str("</w:sdtPr>");

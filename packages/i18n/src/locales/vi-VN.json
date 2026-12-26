@@ -70,7 +70,69 @@
       "tight": "Sát chân chữ",
       "half": "Một nửa",
       "full": "Toàn bộ"
-    }
+    },
+    "pattern": "Hoạ tiết",
+    "foreground": "Màu trước",
+    "background": "Màu nền",
+    "patterns": {
+      "ltDnDiag": "Chéo xuống nhạt",
+      "ltUpDiag": "Chéo lên nhạt",
+      "dkDnDiag": "Chéo xuống đậm",
+      "dkUpDiag": "Chéo lên đậm",
+      "wdDnDiag": "Chéo xuống rộng",
+      "wdUpDiag": "Chéo lên rộng",
+      "ltVert": "Dọc nhạt",
+      "ltHorz": "Ngang nhạt",
+      "narVert": "Dọc hẹp",
+      "narHorz": "Ngang hẹp",
+      "dkVert": "Dọc đậm",
+      "dkHorz": "Ngang đậm",
+      "dashDnDiag": "Chéo xuống nét đứt",
+      "dashUpDiag": "Chéo lên nét đứt",
+      "dashHorz": "Ngang nét đứt",
+      "dashVert": "Dọc nét đứt",
+      "smConfetti": "Hoa giấy nhỏ",
+      "lgConfetti": "Hoa giấy lớn",
+      "zigZag": "Zích zắc",
+      "wave": "Lượn sóng",
+      "diagBrick": "Gạch chéo",
+      "horzBrick": "Gạch ngang",
+      "weave": "Đan",
+      "plaid": "Ca rô vải",
+      "divot": "Vết lõm",
+      "dotGrid": "Lưới chấm",
+      "dotDmnd": "Thoi chấm",
+      "shingle": "Ngói",
+      "trellis": "Giàn mắt cáo",
+      "sphere": "Khối cầu",
+      "smGrid": "Lưới nhỏ",
+      "lgGrid": "Lưới lớn",
+      "smCheck": "Bàn cờ nhỏ",
+      "lgCheck": "Bàn cờ lớn",
+      "openDmnd": "Thoi rỗng",
+      "solidDmnd": "Thoi đặc"
+    },
+    "drawHint": "Kéo trên trang để vẽ, hoặc nhấn Enter để chèn cỡ mặc định"
+  },
+  "drawingPoints": {
+    "outline": "Sửa điểm",
+    "wrap": "Sửa điểm bao chữ",
+    "point": "Điểm {{n}} trên {{of}}",
+    "control": {
+      "before": "Điểm điều khiển trước điểm {{n}}",
+      "after": "Điểm điều khiển sau điểm {{n}}"
+    },
+    "curve": {
+      "before": "Uốn cong tới điểm trước",
+      "after": "Uốn cong tới điểm sau"
+    },
+    "add": "Thêm điểm",
+    "done": "Xong",
+    "moved": "Điểm {{n}}: {{x}}, {{y}}",
+    "added": "Đã thêm điểm {{n}}",
+    "removed": "Đã xoá điểm {{n}}",
+    "help": "Phím mũi tên dời điểm, thêm Shift để dời xa hơn, thêm Ctrl để dời ít hơn. Tab sang điểm kế. Insert thêm điểm, Delete xoá điểm, Enter mở bảng chọn của điểm, Esc kết thúc.",
+    "failed": "Không sửa được các điểm: {{message}}"
   },
   "drawingLayout": {
     "more": "Tùy chọn bố trí khác…",
@@ -122,7 +184,14 @@
       "largest": "Chỉ bên rộng hơn"
     },
     "distanceText": "Khoảng cách tới chữ",
-    "original": "Cỡ gốc"
+    "original": "Cỡ gốc",
+    "relative": "Vị trí tương đối",
+    "percent": "Phần trăm",
+    "relativeSize": {
+      "title": "Kích thước tương đối",
+      "height": "Chiều cao tương đối",
+      "width": "Chiều rộng tương đối"
+    }
   },
   "alignTab": {
     "title": "Tab căn chỉnh",
@@ -775,6 +844,7 @@
       "formCheckBox": "Ô đánh dấu (biểu mẫu)",
       "formDropDown": "Danh sách chọn (biểu mẫu)",
       "formProperties": "Tuỳ chọn trường biểu mẫu…",
+      "formShading": "Tô nền trường biểu mẫu",
       "dropCap": "Chữ hoa đầu đoạn",
       "signatureLine": "Dòng chữ ký…",
       "smartart": "Sơ đồ thông minh",
@@ -6156,6 +6226,12 @@
     },
     "unbind": "Bỏ gắn dữ liệu",
     "bindHint": "Bấm vào một nút để gắn điều khiển nội dung tại con trỏ với nút đó.",
+    "hint": {
+      "section": "Bấm vào một phần tử để lặp phần này theo từng phần tử cùng loại. Điều khiển có thẻ hoặc tiêu đề trùng tên một giá trị trong đó cũng được gắn.",
+      "group": "Bấm vào một phần tử để gắn các điều khiển trong nhóm có thẻ hoặc tiêu đề trùng tên một giá trị trong đó.",
+      "picture": "Bấm vào nút chứa ảnh (base64), hoặc nút trống để lưu ảnh vào đó."
+    },
+    "longValue": "{{count}} ký tự",
     "value": "Giá trị",
     "setValue": "Đặt giá trị",
     "error": {
@@ -6167,6 +6243,9 @@
       "noControl": "Con trỏ không nằm trong điều khiển nội dung.",
       "locked": "Điều khiển nội dung đang bị khoá.",
       "notBindable": "Loại điều khiển nội dung này không gắn dữ liệu được.",
+      "notPicture": "Nút này không chứa ảnh (base64).",
+      "notRepeating": "Phần lặp cần một phần tử nằm dưới phần tử gốc.",
+      "noMatch": "Không có điều khiển nào trong nhóm có thẻ hoặc tiêu đề trùng tên một giá trị trong phần tử này.",
       "tooLarge": "Phần XML quá lớn.",
       "protected": "Tài liệu chỉ cho phép điền biểu mẫu.",
       "other": "Không thực hiện được thay đổi."
@@ -10746,6 +10825,138 @@
     "unhide": "Hiện cửa sổ sổ tính"
   },
   "blocks": {
+    "tip": "{{text}} – nhấn Enter để chèn",
+    "adminCategory": "Văn bản hành chính",
+    "builtin": {
+      "coverRule": {
+        "name": "Bìa – Đường kẻ đậm",
+        "description": "Tiêu đề lớn canh trái trên một đường kẻ đậm"
+      },
+      "coverFrame": {
+        "name": "Bìa – Khung giữa",
+        "description": "Tiêu đề trong khung ở giữa trang"
+      },
+      "coverPlain": {
+        "name": "Bìa – Tối giản",
+        "description": "Tiêu đề canh phải với đường kẻ mảnh"
+      },
+      "headerThree": {
+        "name": "Đầu trang – Ba cột",
+        "description": "Ba ô giữ chỗ: trái, giữa, phải"
+      },
+      "headerTitle": {
+        "name": "Đầu trang – Tên tài liệu",
+        "description": "Tên tài liệu bên trái, đường kẻ bên dưới"
+      },
+      "headerOrgDate": {
+        "name": "Đầu trang – Cơ quan và ngày",
+        "description": "Tên cơ quan bên trái, ngày bên phải, đường kẻ bên dưới"
+      },
+      "headerBand": {
+        "name": "Đầu trang – Dải nền",
+        "description": "Tên tài liệu trên dải nền nhạt, số trang bên phải"
+      },
+      "footerThree": {
+        "name": "Chân trang – Ba cột",
+        "description": "Ba ô giữ chỗ: trái, giữa, phải"
+      },
+      "footerTitlePage": {
+        "name": "Chân trang – Tên tài liệu và số trang",
+        "description": "Tên tài liệu bên trái, \"Trang X / Y\" bên phải, đường kẻ bên trên"
+      },
+      "footerInternal": {
+        "name": "Chân trang – Lưu hành nội bộ",
+        "description": "Dòng \"Tài liệu lưu hành nội bộ\" và số trang ở giữa"
+      },
+      "footerContact": {
+        "name": "Chân trang – Thông tin liên hệ",
+        "description": "Tên, địa chỉ, điện thoại của cơ quan ở giữa, đường kẻ bên trên"
+      },
+      "pageBottomCenter": {
+        "name": "Số trang – Dưới giữa",
+        "description": "Số trang ở giữa chân trang"
+      },
+      "pageBottomRight": {
+        "name": "Số trang – Dưới phải",
+        "description": "Số trang bên phải chân trang"
+      },
+      "pageOfPages": {
+        "name": "Số trang – Trang X / Y",
+        "description": "\"Trang X / Y\" ở giữa chân trang"
+      },
+      "pageDashes": {
+        "name": "Số trang – Gạch hai bên",
+        "description": "\"– X –\" ở giữa chân trang"
+      },
+      "pageTopCenter": {
+        "name": "Số trang – Trên giữa",
+        "description": "Số trang ở giữa lề trên (thể thức văn bản hành chính)"
+      },
+      "pageTopRight": {
+        "name": "Số trang – Trên phải",
+        "description": "\"Trang X / Y\" bên phải đầu trang"
+      },
+      "quoteFrame": {
+        "name": "Trích dẫn – Khung viền",
+        "description": "Khung trích dẫn bên phải, viền mảnh"
+      },
+      "quoteTint": {
+        "name": "Trích dẫn – Nền nhạt",
+        "description": "Khung trích dẫn bên trái, nền nhạt không viền"
+      },
+      "quoteBand": {
+        "name": "Trích dẫn – Dải ngang",
+        "description": "Khung trích dẫn rộng ở giữa, kẻ trên và dưới"
+      },
+      "tableCalendar": {
+        "name": "Lịch tháng",
+        "description": "Lịch một tháng, tuần bắt đầu từ thứ Hai, chủ nhật màu đỏ"
+      },
+      "tableMatrix": {
+        "name": "Bảng – Ma trận",
+        "description": "Ma trận phân công: công việc theo hàng, người thực hiện theo cột"
+      },
+      "tableSubheads": {
+        "name": "Bảng – Có tiêu đề phụ",
+        "description": "Bảng kê có các nhóm (tiêu đề phụ tô nền) và cột số căn phải"
+      },
+      "tableQuarters": {
+        "name": "Bảng – Số liệu theo quý",
+        "description": "Danh sách chỉ tiêu với số liệu bốn quý, chỉ có đường kẻ ngang"
+      },
+      "tableList": {
+        "name": "Bảng – Danh sách",
+        "description": "Bảng ba cột có hàng tiêu đề: STT, nội dung, ghi chú"
+      },
+      "tableSchedule": {
+        "name": "Bảng – Lịch công tác",
+        "description": "Bảng bốn cột: thời gian, nội dung, chủ trì, địa điểm"
+      },
+      "adminRecipients": {
+        "name": "Nơi nhận",
+        "description": "Khối \"Nơi nhận\" (ô 9b): cỡ 12 đậm nghiêng, danh sách cỡ 11"
+      },
+      "adminSignature": {
+        "name": "Chữ ký",
+        "description": "Quyền hạn, chức vụ, chữ ký và họ tên người ký (ô 7a–7c)"
+      },
+      "adminClosing": {
+        "name": "Nơi nhận và chữ ký",
+        "description": "Nơi nhận bên trái, khối chữ ký bên phải"
+      },
+      "adminHeading": {
+        "name": "Quốc hiệu",
+        "description": "Tên cơ quan, số ký hiệu bên trái; Quốc hiệu, Tiêu ngữ, địa danh và ngày bên phải"
+      },
+      "adminTo": {
+        "name": "Kính gửi",
+        "description": "Dòng \"Kính gửi:\" cỡ 14"
+      },
+      "adminBasis": {
+        "name": "Căn cứ",
+        "description": "Đoạn căn cứ ban hành văn bản, chữ nghiêng"
+      }
+    },
     "groups": {
       "quickParts": "Khối dựng sẵn và văn bản tự động",
       "header": "Đầu trang",
@@ -10807,6 +11018,7 @@
       "hint": "Gõ tên khối trong văn bản rồi nhấn F3 để chèn. Tên không được chứa dấu phẩy."
     },
     "organizer": {
+      "tips": "Gợi ý văn bản tự động khi đang gõ tên",
       "title": "Quản lý khối dựng sẵn",
       "pick": "Chọn một khối để xem trước.",
       "edit": "Sửa thuộc tính…",

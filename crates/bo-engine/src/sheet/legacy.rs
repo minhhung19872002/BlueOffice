@@ -66,6 +66,11 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
             });
             ws.cells.insert((c.row, c.col), cell);
         }
+        for c in ws.tables.iter_mut().flat_map(|t| &mut t.columns) {
+            for f in [&mut c.calculated_formula, &mut c.totals_row_formula] {
+                *f = f.take().map(|f| bo_formula::from_storage(&f));
+            }
+        }
         // The shown text is only kept when it is not that of the cell.
         for h in ws.hyperlinks.iter_mut().filter(|h| h.target.is_some()) {
             let first = ws.cells.get(&(h.range.first.row, h.range.first.col));
@@ -90,6 +95,10 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
         }
         ws.comments.sort_by_key(|c| (c.cell.row, c.cell.col));
         wb.sheets.push(ws);
+        if ls.chart_sheet {
+            bo_xlsx::attach_chart_sheet(&mut wb, i, ls.drawing, ls.chart.as_deref());
+            continue;
+        }
         if let Some(name) = ls.drawing.first().map(|p| p.name.clone()) {
             bo_xlsx::attach_drawing(&mut wb, i, &name, ls.drawing);
         }
@@ -114,6 +123,8 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
     for n in src.names {
         add_name(&mut wb, n);
     }
+    let p = src.pivots;
+    bo_xlsx::attach_pivots(&mut wb, p.parts, &p.caches, &p.tables);
     chart_caches(&mut wb, false);
     wb
 }

@@ -238,7 +238,7 @@ impl SheetWindow {
                 "tab.moveCopy",
                 "sheetNative.tabMoveCopy",
                 "Move or Copy…",
-                false,
+                true,
             ),
             (
                 "tab.viewCode",
@@ -353,9 +353,110 @@ impl SheetWindow {
                 ok
             }
             "tab.unhide" => self.open_unhide(),
+            "tab.moveCopy" => self.open_move_sheet(),
+            "tab.chartSheet" => self.chart_sheet(text),
             "tab.color" => self.open_tab_color(),
             _ => return None,
         })
+    }
+
+    /// F11: a column chart of the selection's data on a new sheet before this one, as one undo
+    /// step.
+    fn chart_sheet(&mut self, text: &dyn TextMeasure) -> bool {
+        let (r0, c0, r1, c1) = self.view.range_bounds();
+        let since = self.view.engine().history_len();
+        let made = self.view.query(json!({
+            "cmd": "insertChart", "kind": "column",
+            "range": { "r0": r0, "c0": c0, "r1": r1, "c1": c1 },
+        }));
+        let Some(index) = made.and_then(|m| m["index"].as_u64()) else {
+            self.status = self.view.take_error().unwrap_or_default();
+            return true;
+        };
+        let prefix = self.t("sheetChart.chartSheetPrefix", "Chart");
+        let taken: Vec<String> = (self.view.engine().workbook())
+            .map(|w| w.sheets.iter().map(|s| s.name.to_lowercase()).collect())
+            .unwrap_or_default();
+        let name = (1..=u32::MAX)
+            .map(|n| format!("{prefix}{n}"))
+            .find(|n| !taken.contains(&n.to_lowercase()))
+            .unwrap_or_default();
+        let moved = self.view.query(json!({
+            "cmd": "moveChartTo", "index": index, "newSheet": name,
+        }));
+        self.view.engine_mut().merge_history_since(since);
+        self.view.changed();
+        match moved.and_then(|m| m["sheet"].as_u64()) {
+            Some(sheet) => {
+                self.view.set_sheet(sheet as usize);
+            }
+            None => self.status = self.view.take_error().unwrap_or_default(),
+        }
+        self.layout_tabs(text);
+        true
+    }
+
+    fn open_move_sheet(&mut self) -> bool {
+        let names = self.view.sheet_names();
+        let sheets: Vec<usize> = (0..names.len()).filter(|&i| names[i].is_some()).collect();
+        let sel = sheets.iter().position(|&i| i == self.view.sheet());
+        let t = |k: &str, d: &str| self.t(k, d);
+        let mut items: Vec<String> = names.into_iter().flatten().collect();
+        items.push(t("sheetEditor.sheets.toEnd", "(move to end)"));
+        let mut f = Form::new(
+            &t("sheetEditor.sheets.moveCopyTitle", "Move or Copy"),
+            (330.0, 330.0),
+            vec![],
+        );
+        f.add(
+            "lbl",
+            None,
+            [16.0, 48.0, 290.0, 20.0],
+            Kind::Label(t("sheetEditor.sheets.before", "Before sheet:")),
+        );
+        f.add(
+            "list",
+            None,
+            [16.0, 72.0, 296.0, 160.0],
+            Kind::List { items, sel, top: 0 },
+        );
+        f.add(
+            "copy",
+            None,
+            [16.0, 242.0, 290.0, 20.0],
+            Kind::Check {
+                label: t("sheetEditor.sheets.createCopy", "Create a copy"),
+                on: false,
+            },
+        );
+        f.ok_cancel(&t("common.ok", "OK"), &t("common.cancel", "Cancel"));
+        self.unhide_list = sheets;
+        self.form = Some(f);
+        self.form_kind = FormKind::MoveSheet;
+        true
+    }
+
+    /// OK of Move or Copy.
+    fn move_sheet_ok(&mut self) {
+        let Some(f) = self.form.take() else { return };
+        let from = self.view.sheet();
+        let n = self.view.sheet_names().len();
+        let pick = f.sel("list").unwrap_or(0);
+        let before = self.unhide_list.get(pick).copied().unwrap_or(n);
+        let (cmd, to) = if f.on("copy") {
+            (
+                json!({ "cmd": "copySheet", "sheet": from, "to": before }),
+                before,
+            )
+        } else {
+            let to = if before > from { before - 1 } else { before };
+            (json!({ "cmd": "moveSheet", "from": from, "to": to }), to)
+        };
+        if self.view.run(cmd) {
+            self.view.set_sheet_index(to);
+        } else {
+            self.status = self.view.take_error().unwrap_or_default();
+        }
     }
 
     fn open_unhide(&mut self) -> bool {
@@ -467,6 +568,7 @@ impl SheetWindow {
                     }
                 }
             }
+            (FormKind::MoveSheet, Event::Ok) => self.move_sheet_ok(),
             (FormKind::TabColor, Event::Changed("swatches")) => {
                 let pick = self
                     .form

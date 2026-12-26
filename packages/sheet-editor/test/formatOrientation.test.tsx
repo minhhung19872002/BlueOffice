@@ -4,7 +4,12 @@ import type { CellFormatState, StylePatch } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FormatCellsDialog } from '../src/FormatCellsDialog';
-import { VERTICAL_TEXT, degreesToRotation, rotationToDegrees } from '../src/orientation';
+import {
+  VERTICAL_TEXT,
+  degreesToRotation,
+  rotationToDegrees,
+  shownRotation,
+} from '../src/orientation';
 
 afterEach(cleanup);
 
@@ -51,6 +56,22 @@ function open(initial: CellFormatState) {
 }
 
 describe('text orientation mapping (§18.8.1 textRotation)', () => {
+  it('a right-to-left sheet stores the mirrored angle', () => {
+    for (const [stored, shown] of [
+      [0, 0],
+      [45, 135],
+      [135, 45],
+      [110, 20],
+      [90, 90],
+      [180, 180],
+      [VERTICAL_TEXT, VERTICAL_TEXT],
+    ] as const) {
+      expect(shownRotation(stored, true)).toBe(shown);
+      expect(shownRotation(shown, true)).toBe(stored);
+      expect(shownRotation(stored, false)).toBe(stored);
+    }
+  });
+
   it('maps dialog angles to stored values and back', () => {
     expect(degreesToRotation(45, false)).toBe(45);
     expect(degreesToRotation(90, false)).toBe(90);

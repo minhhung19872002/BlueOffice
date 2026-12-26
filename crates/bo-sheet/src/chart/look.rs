@@ -41,6 +41,11 @@ pub(crate) struct Look {
     pub axis_w: Option<f64>,
     /// The axis lines have no colour of their own.
     pub axis_auto: bool,
+    /// Line colours the value axes say themselves (primary, secondary).
+    pub own_axes: [Option<Rgba>; 2],
+    /// Width of the automatic lines in points: that of the first line style of the theme
+    /// (§20.1.4.1.21 lnStyleLst), half a point without one.
+    pub thin: f64,
     /// Width of the chart area's border in points: a border of the file's own (§21.2.2.29 spPr ln,
     /// written 9525 EMU) is 0.75 pt, as the reference draws the default chart's `#D9D9D9` frame
     /// (r13-23).
@@ -50,6 +55,8 @@ pub(crate) struct Look {
     pub classic: bool,
     /// The automatic layout of a chart on a slide or a page ([`super::auto_layout`]).
     pub page: bool,
+    /// On a slide.
+    pub slide: bool,
 }
 
 impl Look {
@@ -86,39 +93,53 @@ impl Look {
             labels: f.data_labels.clone().filter(DataLabels::any),
             rounded: f.rounded,
             axis_w: None,
+            own_axes: [None; 2],
             axis_auto: f.axis_line.is_none(),
+            thin: 0.5,
             frame_w: 0.75,
             classic: false,
             page: false,
+            slide: false,
         }
     }
 
     /// The automatic look of each part the chart says nothing about, whatever its other parts are
     /// (black-box: exports of one chart with none, one or another of its parts formatted, from the
-    /// three reference applications): black text, gridlines and axis lines, 0.5 pt in documents and
-    /// on sheets (`framed`), 0.75 pt on slides; a white area in a `#898989` frame, on slides neither.
-    pub(crate) fn automatic(&mut self, f: &ChartFormat, framed: bool) {
+    /// three reference applications): black text, gridlines and axis lines — `#898989` where the part
+    /// has a `c14:style` ([`ChartFormat::tinted`]; the colours in the vector exports) — as wide as the
+    /// first line style of the theme (`theme_w`, EMU; measured with 3175 – 19050), series lines three times
+    /// that (five or seven times with the bolder styles); in documents and on sheets (`framed`) a white area in a `#898989`
+    /// frame, on slides neither.
+    pub(crate) fn automatic(&mut self, f: &ChartFormat, framed: bool, theme_w: Option<u32>) {
         const BLACK: Rgba = Rgba(0, 0, 0, 255);
         const WHITE: Rgba = Rgba(255, 255, 255, 255);
-        let line = if framed { 0.5 } else { 0.75 };
-        // Lines 2.25 pt (28 575 EMU, `2.25 w` in the reference's export).
+        const GREY: Rgba = Rgba(0x89, 0x89, 0x89, 255);
+        let rule = if f.tinted { GREY } else { BLACK };
+        let line = theme_w.map_or(0.5, |w| (f64::from(w) / EMU_PT).clamp(0.1, 12.0));
+        self.thin = line;
         if f.line_w.is_none() {
-            self.line_w = 2.25;
+            // §21.2.2.203 style, measured with 19 of the 48.
+            let times = match f.style {
+                None | Some(..=8) => 3.0,
+                Some(25..=32) => 7.0,
+                Some(_) => 5.0,
+            };
+            self.line_w = times * line;
         }
         self.text.get_or_insert(BLACK);
         if self.grid.is_none() {
             self.grid_w.get_or_insert(line);
         }
-        self.grid.get_or_insert(BLACK);
+        self.grid.get_or_insert(rule);
         if self.axis.is_none() {
             self.axis_w = Some(line);
         }
         self.axis_auto = self.axis.is_none();
-        self.axis.get_or_insert(BLACK);
+        self.axis.get_or_insert(rule);
         if framed {
             if !f.chart_no_line && self.chart_line.is_none() {
-                self.chart_line = Some(Rgba(0x89, 0x89, 0x89, 255));
-                self.frame_w = 0.5;
+                self.chart_line = Some(GREY);
+                self.frame_w = line;
             }
             if !f.chart_no_fill {
                 self.chart_fill.get_or_insert(WHITE);
@@ -130,10 +151,10 @@ impl Look {
         }
     }
 
-    /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…) of `h`
-    /// points says nothing about: a white area in a light frame in documents and on sheets, 9 pt
-    /// text there, by the height of the chart on slides.
-    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool, h: f64) {
+    /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…)
+    /// says nothing about: a white area in a light frame in documents and on sheets; 9 pt text and a
+    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high).
+    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool) {
         if framed {
             if !f.chart_no_fill {
                 self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
@@ -143,14 +164,8 @@ impl Look {
                 self.frame_w = 0.5;
             }
         }
-        let font = if framed {
-            9.0
-        } else {
-            (h / 22.0).clamp(6.0, 14.0)
-        };
-        let font = *self.font.get_or_insert(font);
-        let title = if framed { 14.0 / 9.0 } else { 1.35 };
-        self.title_font.get_or_insert(font * title);
+        let font = *self.font.get_or_insert(9.0);
+        self.title_font.get_or_insert(font * 14.0 / 9.0);
     }
 
     /// §20.1.8.49 outerShdw of the chart area: 4 pt soft, 3 pt down and to the right, 40 % black,
@@ -357,7 +372,7 @@ impl Look {
     }
 
     /// Text of a data label (§21.2.2.49): series name, category, value and percentage, joined by
-    /// `"; "`.
+    /// `", "`.
     pub(crate) fn label_text(
         &self,
         series: &str,
@@ -380,38 +395,30 @@ impl Look {
         if let Some(p) = percent.filter(|_| d.percent) {
             parts.push(format!("{}%", (p * 100.0).round()));
         }
-        (!parts.is_empty()).then(|| parts.join("; "))
+        (!parts.is_empty()).then(|| parts.join(", "))
     }
+}
 
-    /// Draws a data label centred on `(x, y)`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn put_label(
-        &self,
-        text: &str,
-        x: f64,
-        y: f64,
-        font: f64,
-        ink: Rgba,
-        label: &mut LabelFn<'_>,
-        out: &mut Vec<Command>,
-    ) {
-        let w = font * (text.chars().count() as f64 * 0.6 + 1.0);
-        // The automatic formatting's data labels: the chart's text size and colour, also inside
-        // bars and slices (chart-m variant of office-22: 10 pt black "55%" in a blue slice).
-        let (size, ink) = if self.classic {
-            (font, super::TEXT)
-        } else {
-            (font * 0.9, ink)
-        };
-        label(
-            text,
-            [x - w / 2.0, y - font * 0.7, x + w / 2.0, y + font * 0.7],
-            Align::Center,
-            size,
-            ink,
-            out,
-        );
-    }
+/// Draws a data label centred on `(x, y)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn put_label(
+    text: &str,
+    x: f64,
+    y: f64,
+    font: f64,
+    ink: Rgba,
+    label: &mut LabelFn<'_>,
+    out: &mut Vec<Command>,
+) {
+    let w = font * (text.chars().count() as f64 * 0.6 + 1.0);
+    label(
+        text,
+        [x - w / 2.0, y - font * 0.7, x + w / 2.0, y + font * 0.7],
+        Align::Center,
+        font,
+        ink,
+        out,
+    );
 }
 
 fn stroke(c: Rgba, w: f64) -> Stroke {

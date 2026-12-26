@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen } from './sheetFile';
 
 // SHEET-FORMULA-001 through the real UI. Reference behaviour (public documentation of array
 // formulas and of the Edit Links dialog in spreadsheet applications):
@@ -38,7 +39,7 @@ async function expectBar(page: Page, ref: string, text: string) {
 
 async function openFile(page: Page, file: string) {
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(join(corpus, file));
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
 }

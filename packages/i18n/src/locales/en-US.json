@@ -1113,7 +1113,10 @@
         "topAndBottom": "Top and bottom wrapping",
         "behind": "Chart behind text",
         "inFront": "Chart in front of text"
-      }
+      },
+      "changeType": "Change Chart Type…",
+      "saveTemplate": "Save as Template…",
+      "format": "Format Chart…"
     },
     "picture": {
       "wrapText": "Wrap text",
@@ -2448,7 +2451,10 @@
         "autoFilter": "Use AutoFilter",
         "pivotTables": "Use pivot tables",
         "objects": "Edit objects (charts)"
-      }
+      },
+      "unshareTitle": "Unshare Workbook",
+      "unshareText": "The workbook will no longer be shared. The history of changes kept with it is removed, and people who have it open cannot save their changes to it any more.",
+      "unshareOk": "Unshare"
     },
     "dataTools": {
       "columnN": "Column {{name}}",
@@ -2546,7 +2552,8 @@
         "errors": {
           "noColumns": "Choose at least one column for the subtotal.",
           "noData": "The list has no rows below its header.",
-          "badColumn": "The chosen columns are outside the list."
+          "badColumn": "The chosen columns are outside the list.",
+          "tooManyRows": "The totals would push the end of the list past the last row of the sheet."
         }
       },
       "outline": {
@@ -2920,6 +2927,14 @@
       "change": "Change Shape",
       "draw": "Drag over the cells to draw the shape",
       "formatPicture": "Format Picture"
+    },
+    "sheets": {
+      "moveCopyTitle": "Move or Copy",
+      "before": "Before sheet:",
+      "toEnd": "(move to end)",
+      "createCopy": "Create a copy",
+      "hide": "Hide sheet",
+      "unhide": "Unhide sheet…"
     }
   },
   "recovery": {
@@ -4210,58 +4225,75 @@
       "histogram": "Histogram",
       "boxWhisker": "Box & Whisker",
       "waterfall": "Waterfall",
-      "funnel": "Funnel"
+      "funnel": "Funnel",
+      "recent": "Recent",
+      "scatter": "X Y (Scatter)",
+      "combo": "Combo"
     },
     "chartKinds": {
-      "column": "Column",
-      "bar": "Bar",
+      "column": "Clustered Column",
+      "bar": "Clustered Bar",
       "line": "Line",
       "area": "Area",
       "pie": "Pie",
       "doughnut": "Doughnut",
-      "stackedColumn": "Stacked column",
-      "percentColumn": "100% stacked column",
-      "stackedBar": "Stacked bar",
-      "percentBar": "100% stacked bar",
-      "stackedLine": "Stacked line",
-      "percentLine": "100% stacked line",
-      "stackedArea": "Stacked area",
-      "percentArea": "100% stacked area",
-      "explodedPie": "Exploded pie",
-      "pieOfPie": "Pie of pie",
-      "barOfPie": "Bar of pie",
+      "stackedColumn": "Stacked Column",
+      "percentColumn": "100% Stacked Column",
+      "stackedBar": "Stacked Bar",
+      "percentBar": "100% Stacked Bar",
+      "stackedLine": "Stacked Line",
+      "percentLine": "100% Stacked Line",
+      "stackedArea": "Stacked Area",
+      "percentArea": "100% Stacked Area",
+      "explodedPie": "Exploded Pie",
+      "pieOfPie": "Pie of Pie",
+      "barOfPie": "Bar of Pie",
       "radar": "Radar",
-      "radarMarker": "Radar with markers",
-      "radarFilled": "Filled radar",
-      "stock": "Stock (high–low–close)",
-      "stockUpDown": "Stock with up/down bars",
-      "stockVolume": "Stock: volume–high–low–close",
-      "stockVolumeUpDown": "Stock: volume–open–high–low–close",
-      "surface": "Surface",
-      "column3D": "3-D column",
-      "clusteredColumn3D": "3-D clustered column",
-      "stackedColumn3D": "3-D stacked column",
-      "percentColumn3D": "3-D 100 % stacked column",
-      "cylinder3D": "3-D cylinder",
-      "cone3D": "3-D cone",
-      "pyramid3D": "3-D pyramid",
-      "bar3D": "3-D bar",
-      "stackedBar3D": "3-D stacked bar",
-      "percentBar3D": "3-D 100 % stacked bar",
-      "line3D": "3-D line",
-      "area3D": "3-D area",
-      "stackedArea3D": "3-D stacked area",
-      "percentArea3D": "3-D 100 % stacked area",
-      "pie3D": "3-D pie",
-      "explodedPie3D": "3-D exploded pie",
-      "surface3D": "3-D surface",
+      "radarMarker": "Radar with Markers",
+      "radarFilled": "Filled Radar",
+      "stock": "High-Low-Close",
+      "stockUpDown": "Open-High-Low-Close",
+      "stockVolume": "Volume-High-Low-Close",
+      "stockVolumeUpDown": "Volume-Open-High-Low-Close",
+      "surface": "Contour",
+      "column3D": "3-D Column",
+      "clusteredColumn3D": "3-D Clustered Column",
+      "stackedColumn3D": "3-D Stacked Column",
+      "percentColumn3D": "3-D 100% Stacked Column",
+      "cylinder3D": "3-D Cylinder",
+      "cone3D": "3-D Cone",
+      "pyramid3D": "3-D Pyramid",
+      "bar3D": "3-D Clustered Bar",
+      "stackedBar3D": "3-D Stacked Bar",
+      "percentBar3D": "3-D 100% Stacked Bar",
+      "line3D": "3-D Line",
+      "area3D": "3-D Area",
+      "stackedArea3D": "3-D Stacked Area",
+      "percentArea3D": "3-D 100% Stacked Area",
+      "pie3D": "3-D Pie",
+      "explodedPie3D": "3-D Exploded Pie",
+      "surface3D": "3-D Surface",
       "waterfall": "Waterfall",
       "treemap": "Treemap",
       "sunburst": "Sunburst",
       "histogram": "Histogram",
       "pareto": "Pareto",
-      "boxWhisker": "Box and whisker",
-      "funnel": "Funnel"
+      "boxWhisker": "Box and Whisker",
+      "funnel": "Funnel",
+      "surfaceWireframe3D": "Wireframe 3-D Surface",
+      "lineMarker": "Line with Markers",
+      "stackedLineMarker": "Stacked Line with Markers",
+      "percentLineMarker": "100% Stacked Line with Markers",
+      "scatter": "Scatter",
+      "scatterSmoothMarker": "Scatter with Smooth Lines and Markers",
+      "scatterSmooth": "Scatter with Smooth Lines",
+      "scatterLinesMarker": "Scatter with Straight Lines and Markers",
+      "scatterLines": "Scatter with Straight Lines",
+      "bubble": "Bubble",
+      "combo": "Clustered Column - Line",
+      "comboSecondary": "Clustered Column - Line on Secondary Axis",
+      "comboAreaColumn": "Stacked Area - Clustered Column",
+      "comboCustom": "Custom Combination"
     },
     "chartTitle": "Title",
     "legend": "Legend",
@@ -4847,7 +4879,18 @@
       "diagram": "Insert Smart Diagram",
       "icon": "Insert Icon",
       "video": "Insert Video"
-    }
+    },
+    "chartYValues": "Y-Values",
+    "chartSize": "Size",
+    "chartMoreKinds": "More shapes",
+    "chartRecentHint": "This category contains recently used charts.",
+    "chartRecentEmpty": "Charts you insert or change to are listed here.",
+    "comboHint": "Choose the chart type and axis for your data series:",
+    "comboSeriesName": "Series Name",
+    "comboType": "Chart Type",
+    "comboSecondaryAxis": "Secondary Axis",
+    "comboTypeOf": "Chart type of {{name}}",
+    "comboSecondaryOf": "{{name}} on the secondary axis"
   },
   "review": {
     "title": "Review",
@@ -5298,7 +5341,8 @@
       "slate": "Slate",
       "night": "Night",
       "blueprint": "Blueprint",
-      "minimal": "Minimal"
+      "minimal": "Minimal",
+      "standard": "Standard"
     },
     "palette": {
       "colorful": "Colorful (theme)",
@@ -9993,7 +10037,9 @@
       "cells": "Translated {{count}} cells.",
       "deck": "Opened the translation “{{name}}” ({{count}} texts). The original presentation is unchanged.",
       "nothing": "There is no text to translate.",
-      "shapes": "Translated {{count}} shapes."
+      "shapes": "Translated {{count}} shapes.",
+      "moved": "The slide or its text changed meanwhile: nothing was replaced.",
+      "left": "Translated {{count}} shapes; {{left}} changed meanwhile and were left as they are."
     },
     "errors": {
       "unavailable": "No translation service is configured.",
@@ -10398,6 +10444,16 @@
       "value": "Value (empty: blank)",
       "noneIsAll": "Columns (none picked: all)",
       "wholeNumber": "Enter a whole number in range."
+    },
+    "properties": {
+      "title": "Query Properties",
+      "name": "Name",
+      "description": "Description",
+      "taken": "Another query has this name.",
+      "source": "Source",
+      "every": "Refresh every",
+      "minutes": "minutes",
+      "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
     }
   },
   "showRecord": {
@@ -20032,7 +20088,8 @@
         "recentSources": "Recent Sources",
         "connections": "Existing Connections",
         "reapply": "Reapply",
-        "forecastSheet": "Forecast Sheet"
+        "forecastSheet": "Forecast Sheet",
+        "properties": "Properties"
       },
       "review": {
         "spellingDialog": "Spelling",
@@ -20059,7 +20116,8 @@
         "showNote": "Show/Hide Note",
         "showAllNotes": "Show All Notes",
         "prevNote": "Previous Note",
-        "nextNote": "Next Note"
+        "nextNote": "Next Note",
+        "unshareWorkbook": "Unshare Workbook"
       },
       "format": {
         "lockCell": "Lock Cell",
@@ -22873,5 +22931,81 @@
     "newLabelTitle": "New Label",
     "numberingTitle": "Caption Numbering",
     "format": "&Format:"
+  },
+  "unsaved": {
+    "title": "Unsaved Changes",
+    "prompt": "Do you want to save the changes you made to “{{name}}”?",
+    "detail": "Your changes will be lost if you don’t save them.",
+    "save": "&Save",
+    "dontSave": "Do&n’t Save",
+    "cancel": "Cancel"
+  },
+  "pdfRound32": {
+    "info": "Info...",
+    "preview": "Signature Preview",
+    "look": "Appearance type",
+    "create": "Create...",
+    "edit": "Edit...",
+    "standard": "Standard style",
+    "textOnly": "Text only",
+    "nameOnly": "Name only",
+    "invisible": "This signature is not shown on a page.",
+    "text": "Text For Signing",
+    "noReason": "(No reason)",
+    "reason1": "I am the author of this document",
+    "reason2": "I have read this document",
+    "reason3": "I approve this document",
+    "reason4": "I agree to the content of this document",
+    "reason5": "I confirm that this document is correct",
+    "otherReason": "Other reason...",
+    "yourReason": "Your reason",
+    "range": "Page Range",
+    "all": "All pages",
+    "pages": "Pages:",
+    "of": "of {{n}}",
+    "sample": "Example: 1,5-9,12",
+    "subset": "Subset:",
+    "lock": "Lock Document After Signing",
+    "multiple": "Apply to Multiple Files...",
+    "noPages": "No page of the document is in this range.",
+    "lookTitle": "Signature Appearance",
+    "lookName": "Name of this style",
+    "graphic": "Picture or Name",
+    "gNothing": "Neither",
+    "gName": "Signer's name",
+    "gPicture": "Picture:",
+    "lines": "Text",
+    "l_name": "Name",
+    "l_date": "Date",
+    "l_reason": "Reason",
+    "l_location": "Location",
+    "l_subject": "Certificate subject",
+    "labels": "Labels before the text",
+    "needLook": "Type a name for this style.",
+    "lookTaken": "There is already a style with this name.",
+    "badPicture": "The picture cannot be read: {{error}}",
+    "yourName": "Your name",
+    "filesTitle": "Sign Multiple Files",
+    "filesNote": "The files are signed in the same place, with the same settings. Signed copies are saved in this folder; the files themselves are not changed.",
+    "addFiles": "Add Files...",
+    "removeFile": "Remove",
+    "folder": "Save to",
+    "needFiles": "Add the files to sign.",
+    "needFolder": "Choose a folder for the signed copies.",
+    "signedMany": "Signed: {{n}} of {{total}} files.",
+    "savedIn": "Saved in {{folder}}",
+    "locked": "This document was locked when it was signed. It cannot be changed; the change was taken back.",
+    "lockedState": "No changes are allowed after this signature.",
+    "needPassword": "The digital ID or its password is not usable for these files."
+  },
+  "pdfRedact34": {
+    "title": "Apply Redactions",
+    "left": "The redacted words may still be in these places. Check them before you share the file:",
+    "bookmarks": "bookmarks",
+    "fields": "form fields",
+    "comments": "comments and links",
+    "attachments": "attached files (not checked)",
+    "other": "scripts, names or labels",
+    "properties": "Document properties that held these words were removed."
   }
 }

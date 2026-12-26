@@ -241,6 +241,7 @@ fn series_options_round_trip() {
     c.plots[0].series[0].marker = Some(Marker {
         symbol: "diamond".into(),
         size: Some(9),
+        outline: None,
     });
     c.plots[0].series[1].smooth = true;
     let (xml, back) = cycle(&c);
@@ -611,4 +612,24 @@ fn automatic_series_stay_automatic() {
     assert_eq!(xml.matches("123456").count(), 1);
     assert_eq!(back.plots[0].series[0].fill, None);
     assert!(!cycle(&chart(ChartKind::Bar)).1.format.auto_series);
+}
+
+// source: §21.2.2.71 formatCode; a radar chart of dates as the presentation app writes it.
+#[test]
+fn dated_categories_keep_their_format() {
+    let xml = r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:plotArea><c:radarChart><c:radarStyle val="marker"/><c:ser><c:idx val="0"/><c:order val="0"/><c:cat><c:numRef><c:f>Sheet1!$A$2:$A$4</c:f><c:numCache><c:formatCode>m/d/yyyy</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>37261</c:v></c:pt><c:pt idx="1"><c:v>37262</c:v></c:pt><c:pt idx="2"><c:v>37263</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:radarChart><c:catAx><c:axId val="1"/><c:numFmt formatCode="m/d/yyyy" sourceLinked="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#;
+    let c = parse_chart_space(xml.as_bytes(), "/ppt/charts/chart1.xml").unwrap();
+    assert_eq!(c.axes.cat.source_fmt.as_deref(), Some("m/d/yyyy"));
+    let out = chart_space_xml(&c);
+    assert!(
+        out.contains("<c:formatCode>m/d/yyyy</c:formatCode><c:ptCount val=\"3\"/><c:pt idx=\"0\"><c:v>37261</c:v>"),
+        "{out}"
+    );
+    let again = parse_chart_space(out.as_bytes(), "/ppt/charts/chart1.xml").unwrap();
+    assert_eq!(again.axes.cat.source_fmt, c.axes.cat.source_fmt);
+    // Text typed over the dates is text.
+    let mut c = c;
+    c.plots[0].series[0].categories[0] = "Q1".into();
+    let out = chart_space_xml(&c);
+    assert!(out.contains("<c:cat><c:strRef>"), "{out}");
 }

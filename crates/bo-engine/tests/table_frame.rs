@@ -77,7 +77,7 @@ fn lines_and_size_move_as_dragged() {
     assert!((cell(&g2, 1)[0] - cell(&g, 1)[0]).abs() < 0.1);
     // A row the caret is not in.
     let g3 = edit(&mut e, json!({"kind":"rowLine","row":1,"height":1000}));
-    assert!((cell(&g3, 6)[1] - cell(&g3, 3)[1] - 50.0).abs() < 1.5);
+    assert!((cell(&g3, 6)[1] - cell(&g3, 3)[1] - 50.0).abs() < 0.1);
     let total = |f: &Value| {
         let (a, b) = (cell(f, 0), cell(f, 8));
         (b[0] + b[2] - a[0], b[1] + b[3] - a[1])
@@ -85,7 +85,7 @@ fn lines_and_size_move_as_dragged() {
     let g4 = edit(&mut e, json!({"kind":"resize","width":6000,"height":4000}));
     let (w, h) = total(&g4);
     assert!((w - 300.0).abs() < 0.5, "{w}");
-    assert!((h - 200.0).abs() < 4.0, "{h}");
+    assert!((h - 200.0).abs() < 0.2, "{h}");
     for _ in 0..4 {
         cmd(&mut e, &json!({"cmd":"undo"}));
     }
@@ -133,4 +133,57 @@ fn lines_of_a_right_to_left_table_follow_the_mouse() {
     let g3 = frame(&mut e);
     assert!((right(cell(&g3, 0)) - right(cell(&g2, 0))).abs() < 0.1);
     assert!((cell(&g3, 2)[0] - right(cell(&g3, 0)) + 200.0).abs() < 0.5);
+}
+
+/// Measured on the reference: Backspace deletes the selected table, rows or columns, Delete
+/// only empties the cells.
+#[test]
+fn backspace_deletes_selected_rows_columns_and_tables() {
+    let count = |e: &mut Engine| {
+        let f = frame(e);
+        let cells = f["cells"].as_array().unwrap();
+        let max = |k: &str| cells.iter().map(|c| c[k].as_u64().unwrap()).max().unwrap();
+        (max("row") + 1, max("to"))
+    };
+    let select = |e: &mut Engine, part: &str| {
+        cmd(
+            e,
+            &json!({"cmd":"tableEdit","edit":{"kind":"select","part":part}}),
+        );
+    };
+    let mut e = engine();
+    let back = json!({"cmd":"deleteBackward"});
+    select(&mut e, "table");
+    cmd(&mut e, &json!({"cmd":"deleteForward"}));
+    assert_eq!(count(&mut e), (3, 3));
+    // One cell keeps its place.
+    select(&mut e, "cell");
+    cmd(&mut e, &back);
+    assert_eq!(count(&mut e), (3, 3));
+    select(&mut e, "row");
+    cmd(&mut e, &back);
+    assert_eq!(count(&mut e), (2, 3));
+    select(&mut e, "column");
+    cmd(&mut e, &back);
+    assert_eq!(count(&mut e), (2, 2));
+    select(&mut e, "table");
+    cmd(&mut e, &back);
+    assert!(e.session().unwrap().table_state().is_none());
+    cmd(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(count(&mut e), (2, 2));
+}
+
+/// Measured on the reference: the Cell Size box shows a row without its borders, as a set
+/// height is one (§17.4.81 trHeight).
+#[test]
+fn shown_row_height_leaves_the_borders_out() {
+    let mut e = engine();
+    let thin = e.caret_row_height().unwrap();
+    let drawn = |e: &mut Engine| cell(&frame(e), 0)[3];
+    let before = drawn(&mut e);
+    let pen = json!({"style":"single","size":36});
+    let edit = json!({"kind":"borders","preset":"all","pen":pen});
+    cmd(&mut e, &json!({"cmd":"tableEdit","edit":edit}));
+    assert!((drawn(&mut e) - before - 4.0).abs() < 0.1);
+    assert_eq!(e.caret_row_height().unwrap(), thin);
 }

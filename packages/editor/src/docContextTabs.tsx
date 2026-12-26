@@ -41,6 +41,7 @@ import {
   TABLE_LOOKS,
   TableStyleOptions,
   type LookOptions,
+  type TableLookChoice,
 } from './TableStyles';
 import { markedLook, OwnStylePreview, TableStyleGallery, themedChoices } from './TableSets';
 import editorStyles from './Editor.module.css';
@@ -98,8 +99,10 @@ const Line = ({ weight, dash, color }: { weight: number; dash?: string; color?: 
 // ---------------------------------------------------------------------------- Table Design
 
 export interface DocTableTools {
-  look: { preset: string; options: LookOptions };
-  onLook: (preset: string, options: LookOptions) => void;
+  look: TableLookChoice;
+  /** What was chosen while the document still answers: shown at once. */
+  ahead: TableLookChoice | null;
+  onLook: (look: TableLookChoice, applied: Promise<unknown>) => void;
   pen: TablePen;
   onPen: (pen: TablePen) => void;
 }
@@ -113,15 +116,17 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
   const table = state.edit?.format.table;
   // A table with a style shows its own look and options.
   const styled = !!table?.style;
-  const look = {
+  const look = tools.ahead ?? {
     preset: styled ? (table?.look ?? '') : tools.look.preset,
     options: (styled && table?.lookOptions) || tools.look.options,
   };
   const setLook = (preset: string, options: LookOptions) => {
     // No preset: only the options of a table with another style.
     const kept = preset === 'clear' || preset.startsWith('style:') ? '' : preset;
-    tools.onLook(kept || tools.look.preset, options);
-    edit(lookEdit(preset, options));
+    tools.onLook(
+      { preset: kept, options },
+      c.runFocus({ cmd: 'tableEdit', edit: lookEdit(preset, options) }),
+    );
   };
   const looks = TABLE_LOOKS.map((l) => ({
     id: l.id,

@@ -121,3 +121,31 @@ fn a_search_with_hits_leaves_the_status_bar_alone() {
     assert_eq!(ask("hello"), "");
     assert_eq!(ask("nothing"), "nothing: no matches");
 }
+
+#[test]
+fn spaces_at_the_ends_of_the_selection_are_not_marked() {
+    // "hello" and what is around it: `from` and `to` move the ends of the selection.
+    let mark = |word: &str, from: isize, to: isize| {
+        let mut w = window();
+        assert!(w.view_mut().expect("view").find(word, false, false) > 0);
+        let v = w.view_mut().expect("view");
+        let s = v.selection().expect("selected");
+        let (a, b) = (
+            s.a.min(s.b).saturating_add_signed(from),
+            s.a.max(s.b).saturating_add_signed(to),
+        );
+        v.set_selection(Some(crate::reader_view::Selection { a, b, ..s }));
+        w.run_command("tool.highlight", &Fixed);
+        let list = w.view().expect("view").doc().annotations();
+        list.first().map(|m| (m.contents.clone(), m.rect))
+    };
+    let word = mark("hello", 0, 0).expect("marked");
+    assert_eq!(word.0, "hello");
+    assert_eq!(mark("hello", 0, 1), Some(word));
+    // The word after it, with the space before it.
+    let next = mark("world", 0, 0);
+    assert_eq!(next.as_ref().map(|m| m.0.as_str()), Some("world"));
+    assert_eq!(mark("world", -1, 0), next);
+    // Only the space: nothing is marked.
+    assert_eq!(mark("hello", 5, 1), None);
+}

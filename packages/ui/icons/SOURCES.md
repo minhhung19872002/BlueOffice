@@ -76,6 +76,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `data.group` | Bluestar — tự vẽ (`custom.tsx` ColorOutlineGroup) |
 | `data.hideDetail` | Bluestar — tự vẽ (`custom.tsx` ColorHideDetail) |
 | `data.modelMenu` | Bluestar — tự vẽ (`custom.tsx` ColorDataModel) |
+| `data.properties` | Bluestar — tự vẽ (`custom.tsx` ColorDataProperties) |
 | `data.queries` | Bluestar — tự vẽ (`custom.tsx` ColorQueries) |
 | `data.reapply` | Bluestar — tự vẽ (`custom.tsx` ColorReapply) |
 | `data.recentSources` | Bluestar — tự vẽ (`custom.tsx` ColorRecentSources) |
@@ -616,8 +617,11 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `sheet.review.protectWorkbook` | Bluestar — tự vẽ (`custom.tsx` ColorProtectWorkbook) |
 | `sheet.review.readAloud` | Bluestar — tự vẽ (`custom.tsx` ColorReadAloud) |
 | `sheet.review.savePassword` | Bluestar — tự vẽ (`custom.tsx` ColorPassword) |
+| `sheet.review.showAllNotes` | Bluestar — tự vẽ (`custom.tsx` ColorShowAllNotes) |
+| `sheet.review.showNote` | Bluestar — tự vẽ (`custom.tsx` ColorShowNote) |
 | `sheet.review.thesaurus` | Bluestar — tự vẽ (`custom.tsx` ColorThesaurus) |
 | `sheet.review.translate` | Bluestar — tự vẽ (`custom.tsx` ColorTranslate) |
+| `sheet.review.unshareWorkbook` | Bluestar — tự vẽ (`custom.tsx` ColorUnshareWorkbook) |
 | `sheet.review.versions` | Bluestar — tự vẽ (`custom.tsx` ColorShowChanges) |
 | `sheet.review.workbookStats` | Bluestar — tự vẽ (`custom.tsx` ColorWorkbookStats) |
 | `sheet.script.convertVba` | Bluestar — tự vẽ (`custom.tsx` ColorConvertMacro) |

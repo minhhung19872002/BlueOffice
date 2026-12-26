@@ -22479,7 +22479,15 @@
     "close": "Close",
     "noSignatures": "No signatures yet. Create one to place it on a page.",
     "mouseNote": "Standard spacing between commands",
-    "touchNote": "More space between commands, for fingers"
+    "touchNote": "More space between commands, for fingers",
+    "printerAsking": "Asking the printer for its paper…",
+    "printerSilent": "The printer does not answer. Letter paper is shown.",
+    "initials": "initials",
+    "moveUp": "Move Up",
+    "moveDown": "Move Down",
+    "delete": "Delete",
+    "close": "Close",
+    "noSignatures": "No signatures yet. Create one to place it on a page."
   },
   "pdfFill31": {
     "title": "Form field",

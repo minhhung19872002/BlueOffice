@@ -145,7 +145,7 @@ impl PdfDocument {
             .and_then(|d| d.get(b"Order").ok())
             .and_then(|o| resolve(&self.doc, o).as_array().ok());
         match order {
-            Some(order) => self.order_rows(order, 0, &row, &mut out, 0),
+            Some(order) => self.order_rows(order, 0, &row, &mut out, 0, &mut HashSet::new()),
             None => out.extend(groups.iter().filter_map(|g| row(*g, 0))),
         }
         out
@@ -158,6 +158,7 @@ impl PdfDocument {
         row: &dyn Fn(ObjectId, usize) -> Option<LayerRow>,
         out: &mut Vec<LayerRow>,
         nest: usize,
+        seen: &mut HashSet<ObjectId>,
     ) {
         // Nested arrays are bounded (hostile files can nest them deeply).
         if nest > 32 {
@@ -166,6 +167,9 @@ impl PdfDocument {
         for o in items {
             match resolve(&self.doc, o) {
                 Object::Array(sub) => {
+                    if o.as_reference().is_ok_and(|r| !seen.insert(r)) {
+                        continue;
+                    }
                     // A sub-array starting with a string is a labelled set of rows; one after a
                     // group holds that group's children (§8.11.4.3 Table 101 `/Order`).
                     let (first, rest) = match sub.split_first() {
@@ -183,7 +187,7 @@ impl PdfDocument {
                             view: None,
                         });
                     }
-                    self.order_rows(rest, depth + 1, row, out, nest + 1);
+                    self.order_rows(rest, depth + 1, row, out, nest + 1, seen);
                 }
                 _ => {
                     if let Some(r) = o.as_reference().ok().and_then(|id| row(id, depth)) {

@@ -904,7 +904,9 @@ dependencies = [
  "lopdf",
  "miniz_oxide 0.8.9",
  "png",
+ "stats_alloc",
  "ttf-parser",
+ "unicode-normalization",
  "weezl",
  "zune-jpeg",
 ]

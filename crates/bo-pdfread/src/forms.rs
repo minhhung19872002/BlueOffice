@@ -6,7 +6,7 @@
 use crate::interp::{mul, IDENTITY, M};
 use crate::{page_matrix, resolve, text_string, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId, StringFormat};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// Kind of a form field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,8 +198,9 @@ impl PdfDocument {
                     })
                 })
                 .collect();
+            let own: HashSet<ObjectId> = widget_kids.iter().copied().collect();
             for k in kids.iter().rev() {
-                if !widget_kids.contains(k) {
+                if !own.contains(k) {
                     stack.push((*k, name.clone(), depth + 1));
                 }
             }

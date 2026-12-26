@@ -1196,7 +1196,9 @@ fn truetype_gid(
 
 fn cid_widths(doc: &Document, w: &[Object], out: &mut HashMap<u32, f32>) {
     let mut i = 0;
-    while i < w.len() {
+    // CIDs are at most 65 535 (Annex C.2); damaged lists name the whole range many times.
+    let mut steps = 0;
+    while i < w.len() && steps < 4_000_000 {
         let Some(first) = resolve(doc, &w[i]).as_i64().ok() else {
             i += 1;
             continue;
@@ -1217,10 +1219,12 @@ fn cid_widths(doc: &Document, w: &[Object], out: &mut HashMap<u32, f32>) {
                     .map(|o| resolve(doc, o))
                     .and_then(num)
                     .unwrap_or(1000.0);
-                let span = (last - first).clamp(0, 65535);
-                for c in first..=first + span {
-                    out.insert(c.max(0) as u32, v);
+                let first = first.clamp(0, 65_535);
+                let last = last.clamp(first, 65_535);
+                for c in first..=last {
+                    out.insert(c as u32, v);
                 }
+                steps += last - first;
                 i += 3;
             }
             None => break,

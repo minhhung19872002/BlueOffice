@@ -1263,7 +1263,7 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             LRESULT(0)
         }
         // A busy handler (`None`: a file dialog or a print job is open) keeps the window too.
-        WM_CLOSE if with_handler(|h| h.close_requested()) != Some(true) => {
+        WM_CLOSE if with_handler(|h| h.close_requested()) == Some(false) => {
             let requests = with_handler(|h| h.window_requests()).unwrap_or_default();
             for r in requests {
                 window_request(hwnd, &r);

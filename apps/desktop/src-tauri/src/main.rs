@@ -959,6 +959,7 @@ fn main() {
             chrome_cmds::chrome_set_backdrop,
             chrome_cmds::chrome_set_max_button,
             chrome_cmds::chrome_system_menu,
+            chrome_cmds::session_hold,
             automation_cache_isolated,
             automation_heap_stats,
             engine_init,

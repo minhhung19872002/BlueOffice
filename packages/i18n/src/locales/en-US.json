@@ -2928,6 +2928,7 @@
     }
   },
   "unsaved": {
+    "endSession": "The document has unsaved changes.",
     "title": "Unsaved Changes",
     "prompt": "Do you want to save the changes you made to “{{name}}”?",
     "detail": "Your changes will be lost if you don’t save them.",

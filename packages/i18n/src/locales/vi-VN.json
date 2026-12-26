@@ -2928,6 +2928,7 @@
     }
   },
   "unsaved": {
+    "endSession": "Tài liệu có thay đổi chưa lưu.",
     "title": "Thay đổi chưa lưu",
     "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
     "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",

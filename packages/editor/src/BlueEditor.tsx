@@ -1172,8 +1172,9 @@ function EditorInner({
   /** Text typed since the last autosave is kept too when another document takes the place. */
   const keepChanges = useCallback(async () => {
     const s = store.getState();
-    if (!s.doc || !s.edit?.modified) return;
+    if (!s.doc) return;
     await controller.current?.idle();
+    if (!store.getState().edit?.modified) return;
     await slots.write(s.doc.name, await platform.engine.saveDocx());
   }, [platform, store, slots]);
 
@@ -1971,6 +1972,7 @@ function EditorInner({
     idle: async () => controller.current?.idle(),
     save: async () => registryRef.current?.execute('file.save', store.getState()),
     discard: () => slots.drop(),
+    keep: keepChanges,
   });
 
   const discardRecovery = useCallback(

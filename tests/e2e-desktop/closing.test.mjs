@@ -4,7 +4,15 @@
 //
 //   MSEDGEDRIVER=<msedgedriver.exe> BLUEDOC_EXE=<webdriver build> node --test tests/e2e-desktop/closing.test.mjs
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -93,6 +101,20 @@ const alive = (pid) => {
 /** WM_CLOSE to the main window: what Alt+F4 and the task bar send. */
 const closeFromOutside = (pid) =>
   assert.equal(powershell(`(Get-Process -Id ${pid}).CloseMainWindow()`), 'True');
+
+const WM_QUERYENDSESSION = 0x11;
+const WM_ENDSESSION = 0x16;
+/** What Windows sends at a sign-out, to the window of this test only: the session goes on. */
+const sessionMessage = (pid, message) =>
+  Number(
+    powershell(`$t = Add-Type -PassThru -Name W -Namespace T -MemberDefinition '
+        [DllImport("user32.dll")] public static extern System.IntPtr SendMessageTimeout(
+          System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l, uint f, uint ms, out System.IntPtr r);'
+      $h = (Get-Process -Id ${pid}).MainWindowHandle
+      $r = [System.IntPtr]::new(-1)
+      if ($h -ne 0) { [void]$t::SendMessageTimeout($h, ${message}, 0, 0, 0, 10000, [ref]$r) }
+      $r.ToInt64()`),
+  );
 
 /** Ports nobody listens on; all are held until the last is known, so they differ. */
 async function freePorts(count) {
@@ -366,5 +388,28 @@ describe('closing a desktop window', { skip }, () => {
     await click('[data-testid="unsaved-discard"]');
     assert.deepEqual(await answer(), [true, true]);
     assert.ok(readFileSync(file).equals(before));
+  });
+
+  it('holds a sign-out back for unsaved changes only, keeps a copy and asks', async () => {
+    const { pid, file } = await open(DOC);
+    const cache = join(dir, 'cache');
+    assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 1);
+    const copies = () => readdirSync(cache).filter((f) => f.endsWith('.docx'));
+    assert.deepEqual(copies(), []);
+    await typeInDocument('Chưa lưu ');
+    assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 0);
+    await waitFor(asks, 'the question');
+    const [copy] = copies();
+    assert.ok(part(join(cache, copy), 'word/document.xml').includes('Chưa lưu'));
+    // The user goes back to the window.
+    sessionMessage(pid, WM_ENDSESSION);
+    await click('[data-testid="unsaved-cancel"]');
+    await waitFor(async () => (await asks()) === '', 'the question to go');
+    assert.ok(alive(pid));
+    assert.equal(sessionMessage(pid, WM_QUERYENDSESSION), 0);
+    await waitFor(asks, 'the question again');
+    await click('[data-testid="unsaved-save"]').catch(() => {});
+    await waitFor(() => !alive(pid), 'the window to close', 20_000);
+    assert.ok(part(file, 'word/document.xml').includes('Chưa lưu'));
   });
 });

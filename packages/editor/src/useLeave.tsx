@@ -23,6 +23,8 @@ export interface LeaveDocument {
   save: () => Promise<unknown>;
   /** The changes are given up. */
   discard?: () => Promise<unknown> | void;
+  /** Writes a recovery copy of what is unsaved. */
+  keep?: () => Promise<unknown>;
 }
 
 export interface LeaveTools {
@@ -58,6 +60,7 @@ export function useLeave(
         idle: () => latest.current.idle?.() ?? Promise.resolve(),
         save: () => latest.current.save(),
         discard: () => latest.current.discard?.(),
+        keep: () => latest.current.keep?.() ?? Promise.resolve(),
         ask: (name) =>
           new Promise<LeaveAnswer>((resolve) => {
             open = (a) => {

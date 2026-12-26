@@ -65,6 +65,7 @@ const base = createDesktopPlatform({
   scheme,
   // A host file: its version is saved and the session left before the window goes.
   closing: () => current?.close(),
+  unsavedReason: () => tr('unsaved.endSession'),
 });
 // English by default; the person's own choice (View › Language) is remembered, as on the web.
 const language: 'vi-VN' | 'en-US' = (() => {

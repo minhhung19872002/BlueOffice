@@ -53,6 +53,7 @@ import { DesktopAuth, type DesktopScheme } from './auth';
 import { initWindowChrome, type ChromeInfo } from './chrome';
 import { interceptClose } from './closing';
 import { answerRestart } from './restart';
+import { watchSession } from './session';
 import { LeaveGuard } from '../unsaved';
 import { WebCodecsVideo } from '../webcodecs';
 import { FetchRemoteImages } from '../remoteImages';
@@ -645,6 +646,8 @@ export interface DesktopPlatformOptions {
   baseUrl?: string;
   /** Last work before the window closes (a hosted session saves its version). */
   closing?: () => Promise<unknown> | undefined;
+  /** What Windows shows when unsaved changes hold back a sign-out or shutdown. */
+  unsavedReason?: () => string;
 }
 
 /** The desktop platform; `auth` is configured with the BlueOffice server once known. */
@@ -678,6 +681,18 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
         closing: opts.closing,
         accept: (input) => {
           document.body.inert = !input;
+        },
+      }).catch(() => {});
+      void watchSession({
+        guard: windows.leave,
+        listen: listenHere,
+        hold: (unsaved) =>
+          call('session_hold', {
+            reason: unsaved ? (opts.unsavedReason?.() ?? 'Unsaved changes') : null,
+          }),
+        close: async () => {
+          const { getCurrentWindow } = await import('@tauri-apps/api/window');
+          await getCurrentWindow().close();
         },
       }).catch(() => {});
       return initWindowChrome(windows, call as Parameters<typeof initWindowChrome>[1]);

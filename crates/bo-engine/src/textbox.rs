@@ -125,9 +125,11 @@ fn puts_content(cmd: &Command) -> bool {
             | Command::Paste { .. }
             | Command::InsertTable { .. }
             | Command::InsertPageBreak
+            | Command::InsertColumnBreak
             | Command::InsertSectionBreak { .. }
             | Command::InsertControl { .. }
             | Command::InsertEmptyField
+            | Command::Enclose { .. }
             | Command::InsertFormField { .. }
             | Command::InsertToc
             | Command::InsertReferenceTable { .. }
@@ -413,7 +415,7 @@ impl Engine {
             s.set_selection(sel);
         }
         let version = sub.version();
-        self.textbox = Some(BoxEdit {
+        self.textbox = Some(Box::new(BoxEdit {
             para,
             at,
             story_para,
@@ -422,7 +424,7 @@ impl Engine {
             sub,
             original: (!fresh).then_some(original),
             version,
-        });
+        }));
         Ok(())
     }
 

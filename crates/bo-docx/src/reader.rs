@@ -1482,6 +1482,38 @@ fn collapse_simple_fields(runs: &mut Vec<Run>) {
                 kind.as_str(),
                 "SEQ" | "REF" | "PAGEREF" | "MERGEFIELD" | "CITATION"
             ));
+        // An enclosed character (§17.16.5.17 EQ `\o\ac`) whose parts have their own sizes: the
+        // field takes the size of its begin character, and text smaller than that is what the
+        // raised form of the code says.
+        if clean && !nested && kind == "EQ" {
+            // Nothing may follow the end character in its run: it would be lost.
+            let whole = end.filter(|&j| runs[j].content.last().is_some_and(|c| is_fld(c, "end")));
+            if let (Some(e), Some(j)) = (bo_model::enclose::Enclosed::parse(&instr), whole) {
+                let field = enclosed_field(&runs[i..=j], e, &instr);
+                runs.splice(i..=j, [field]);
+                i += 1;
+                continue;
+            }
+            // Any other equation of the field (fraction, radical…): drawn as from `fldSimple`.
+            if let Some(j) = whole.filter(|_| bo_model::eq::to_omml(&instr).is_some()) {
+                let props = runs[i].props.clone();
+                let field = RunContent::Field {
+                    instr: instr.trim().to_owned(),
+                    cached,
+                    locked: false,
+                    codes: false,
+                };
+                runs.splice(
+                    i..=j,
+                    [Run {
+                        props,
+                        content: vec![field],
+                    }],
+                );
+                i += 1;
+                continue;
+            }
+        }
         match end {
             Some(j) if simple && !nested => {
                 let props = runs[i].props.clone();
@@ -1501,6 +1533,52 @@ fn collapse_simple_fields(runs: &mut Vec<Run>) {
             }
             _ => i += 1,
         }
+    }
+}
+
+/// The runs of a field enclosing a character as one run.
+fn enclosed_field(runs: &[Run], mut e: bo_model::enclose::Enclosed, instr: &str) -> Run {
+    let mut props = runs[0].props.clone();
+    // After the opening bracket only: the letters of `eq \o\ac` stand before it.
+    let mut open = false;
+    let text_size = runs
+        .iter()
+        .find(|r| {
+            r.content.iter().any(|c| match c {
+                RunContent::Opaque(raw) if raw.xml.contains("instrText") => {
+                    let code = instr_text(&raw.xml);
+                    let inner = if open {
+                        Some(code.as_str())
+                    } else {
+                        code.split_once('(').map(|(_, rest)| rest)
+                    };
+                    open |= inner.is_some();
+                    inner.is_some_and(|t| t.contains(&e.text))
+                }
+                _ => false,
+            })
+        })
+        .and_then(|r| r.props.size);
+    let instr = match (props.size, text_size) {
+        (Some(around), Some(text)) if e.enlarge && text < around => {
+            e.enlarge = false;
+            e.instr(around.0)
+        }
+        // Only the text says its size: the size the frame is laid out from.
+        (None, Some(text)) if e.enlarge => {
+            props.size = Some(text);
+            instr.trim().to_owned()
+        }
+        _ => instr.trim().to_owned(),
+    };
+    Run {
+        props,
+        content: vec![RunContent::Field {
+            instr,
+            cached: e.text,
+            locked: false,
+            codes: false,
+        }],
     }
 }
 

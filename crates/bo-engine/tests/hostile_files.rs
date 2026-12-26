@@ -519,7 +519,11 @@ fn production_code(path: &Path, src: &str) -> String {
     let file = path
         .file_name()
         .map_or(String::new(), |f| f.to_string_lossy().into_owned());
-    if file == "tests.rs" || file.ends_with("_tests.rs") || file == "corpus_gen.rs" {
+    // `src/…/tests/*.rs`: a test module split over files.
+    let in_tests = path
+        .parent()
+        .is_some_and(|d| d.file_name().is_some_and(|n| n == "tests"));
+    if in_tests || file == "tests.rs" || file.ends_with("_tests.rs") || file == "corpus_gen.rs" {
         return String::new();
     }
     match src.find("#[cfg(test)]") {

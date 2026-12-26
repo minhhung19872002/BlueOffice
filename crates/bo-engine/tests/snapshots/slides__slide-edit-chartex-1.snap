@@ -21,73 +21,73 @@ transform [1.000 0.000 0.000 1.000 108.0 252.0]
   text 24.0pt 448.1,23.5 #595959ff "2026"
 pop transform
 transform [1.000 0.000 0.000 1.000 144.0 81.0]
-  text 18.9pt 270.8,25.8 #3c4043ff "Biểu "
-  text 18.9pt 309.1,25.8 #3c4043ff "đồ "
-  text 18.9pt 333.7,25.8 #3c4043ff "waterfall"
-  rect 267.4,359.3 7.0x7.0 #2e75b6ff
-  text 14.0pt 277.4,367.6 #3c4043ff "Tăng"
-  rect 315.7,359.3 7.0x7.0 #ed7d31ff
-  text 14.0pt 325.8,367.6 #3c4043ff "Giảm"
-  rect 367.6,359.3 7.0x7.0 #a5a5a5ff
-  text 14.0pt 377.7,367.6 #3c4043ff "Tổng"
-  line 62.0,327.2 → 666.0,327.2 w0.50
-  text 14.0pt 51.9,332.0 #3c4043ff "0"
-  line 62.0,255.8 → 666.0,255.8 w0.50
-  text 14.0pt 44.8,260.6 #3c4043ff "50"
-  line 62.0,184.4 → 666.0,184.4 w0.50
-  text 14.0pt 37.7,189.2 #3c4043ff "100"
-  line 62.0,113.0 → 666.0,113.0 w0.50
-  text 14.0pt 37.7,117.8 #3c4043ff "150"
-  line 62.0,41.6 → 666.0,41.6 w0.50
-  text 14.0pt 37.7,46.4 #3c4043ff "200"
-  rect 92.2,184.4 90.6x142.8 #2e75b6ff
-  line 182.8,184.4 → 243.2,184.4 w0.50
-  rect 243.2,98.7 90.6x85.7 #2e75b6ff
-  line 333.8,98.7 → 394.2,98.7 w0.50
-  rect 394.2,98.7 90.6x64.3 #ed7d31ff
-  line 484.8,163.0 → 545.2,163.0 w0.50
-  rect 545.2,163.0 90.6x17.1 #ed7d31ff
-  line 62.0,327.2 → 666.0,327.2 w0.75
-  text 14.0pt 118.2,343.7 #3c4043ff "Đầu "
-  text 14.0pt 144.1,343.7 #3c4043ff "kỳ"
-  text 14.0pt 262.1,343.7 #3c4043ff "Bán "
-  text 14.0pt 286.9,343.7 #3c4043ff "hàng"
-  text 14.0pt 419.9,343.7 #3c4043ff "Chi "
-  text 14.0pt 441.1,343.7 #3c4043ff "phí"
-  text 14.0pt 576.3,343.7 #3c4043ff "Thuế"
+  text 14.0pt 287.7,19.3 #3c4043ff "Biểu "
+  text 14.0pt 316.0,19.3 #3c4043ff "đồ "
+  text 14.0pt 334.3,19.3 #3c4043ff "waterfall"
+  rect 291.9,364.5 4.5x4.5 #2e75b6ff
+  text 9.0pt 298.4,369.9 #3c4043ff "Tăng"
+  rect 323.0,364.5 4.5x4.5 #ed7d31ff
+  text 9.0pt 329.4,369.9 #3c4043ff "Giảm"
+  rect 356.3,364.5 4.5x4.5 #a5a5a5ff
+  text 9.0pt 362.8,369.9 #3c4043ff "Tổng"
+  line 42.0,343.2 → 666.0,343.2 w0.50
+  text 9.0pt 34.4,346.3 #3c4043ff "0"
+  line 42.0,264.8 → 666.0,264.8 w0.50
+  text 9.0pt 29.9,267.9 #3c4043ff "50"
+  line 42.0,186.4 → 666.0,186.4 w0.50
+  text 9.0pt 25.3,189.5 #3c4043ff "100"
+  line 42.0,108.0 → 666.0,108.0 w0.50
+  text 9.0pt 25.3,111.1 #3c4043ff "150"
+  line 42.0,29.6 → 666.0,29.6 w0.50
+  text 9.0pt 25.3,32.7 #3c4043ff "200"
+  rect 73.2,186.4 93.6x156.8 #2e75b6ff
+  line 166.8,186.4 → 229.2,186.4 w0.50
+  rect 229.2,92.3 93.6x94.1 #2e75b6ff
+  line 322.8,92.3 → 385.2,92.3 w0.50
+  rect 385.2,92.3 93.6x70.6 #ed7d31ff
+  line 478.8,162.9 → 541.2,162.9 w0.50
+  rect 541.2,162.9 93.6x18.8 #ed7d31ff
+  line 42.0,343.2 → 666.0,343.2 w0.75
+  text 9.0pt 107.6,354.0 #3c4043ff "Đầu "
+  text 9.0pt 124.3,354.0 #3c4043ff "kỳ"
+  text 9.0pt 259.0,354.0 #3c4043ff "Bán "
+  text 9.0pt 275.0,354.0 #3c4043ff "hàng"
+  text 9.0pt 419.4,354.0 #3c4043ff "Chi "
+  text 9.0pt 433.1,354.0 #3c4043ff "phí"
+  text 9.0pt 578.8,354.0 #3c4043ff "Thuế"
 pop transform
 transform [1.000 0.000 0.000 1.000 144.0 81.0]
-  text 18.9pt 279.9,25.8 #3c4043ff "Biểu "
-  text 18.9pt 318.1,25.8 #3c4043ff "đồ "
-  text 18.9pt 342.8,25.8 #3c4043ff "funnel"
-  rect 303.3,359.3 7.0x7.0 #2e75b6ff
-  text 14.0pt 313.4,367.6 #3c4043ff "Dòng "
-  text 14.0pt 346.5,367.6 #3c4043ff "tiền"
-  rect 90.0,40.9 576.0x66.2 #2e75b6ff
-  text 14.0pt 367.4,78.8 #ffffffff "100"
-  text 14.0pt 48.3,78.8 #3c4043ff "Đầu "
-  text 14.0pt 74.3,78.8 #3c4043ff "kỳ"
-  rect 205.2,119.7 345.6x66.2 #2e75b6ff
-  text 14.0pt 370.9,157.5 #ffffffff "60"
-  text 14.0pt 34.2,157.5 #3c4043ff "Bán "
-  text 14.0pt 59.0,157.5 #3c4043ff "hàng"
-  rect 248.4,198.4 259.2x66.2 #2e75b6ff
-  text 14.0pt 368.8,236.3 #ffffffff "-45"
-  text 14.0pt 47.9,236.3 #3c4043ff "Chi "
-  text 14.0pt 69.1,236.3 #3c4043ff "phí"
-  rect 343.4,277.1 69.1x66.2 #2e75b6ff
-  text 14.0pt 368.8,315.0 #ffffffff "-12"
-  text 14.0pt 58.5,315.0 #3c4043ff "Thuế"
+  text 14.0pt 294.4,19.3 #3c4043ff "Biểu "
+  text 14.0pt 322.8,19.3 #3c4043ff "đồ "
+  text 14.0pt 341.0,19.3 #3c4043ff "funnel"
+  rect 315.0,364.5 4.5x4.5 #2e75b6ff
+  text 9.0pt 321.5,369.9 #3c4043ff "Dòng "
+  text 9.0pt 342.8,369.9 #3c4043ff "tiền"
+  rect 60.0,31.8 606.0x69.8 #2e75b6ff
+  text 9.0pt 356.2,69.7 #ffffffff "100"
+  text 9.0pt 32.1,69.7 #3c4043ff "Đầu "
+  text 9.0pt 48.8,69.7 #3c4043ff "kỳ"
+  rect 181.2,114.9 363.6x69.8 #2e75b6ff
+  text 9.0pt 358.4,152.9 #ffffffff "60"
+  text 9.0pt 23.0,152.9 #3c4043ff "Bán "
+  text 9.0pt 39.0,152.9 #3c4043ff "hàng"
+  rect 226.6,198.0 272.7x69.8 #2e75b6ff
+  text 9.0pt 357.1,236.0 #ffffffff "-45"
+  text 9.0pt 31.9,236.0 #3c4043ff "Chi "
+  text 9.0pt 45.5,236.0 #3c4043ff "phí"
+  rect 326.6,281.1 72.7x69.8 #2e75b6ff
+  text 9.0pt 357.1,319.1 #ffffffff "-12"
+  text 9.0pt 38.7,319.1 #3c4043ff "Thuế"
 pop transform
 transform [1.000 0.000 0.000 1.000 180.0 99.0]
-  text 18.9pt 306.3,25.8 #3c4043ff "Cây "
-  text 18.9pt 337.9,25.8 #3c4043ff "sửa"
-  rect 312.1,359.3 7.0x7.0 #2e75b6ff
-  text 14.0pt 322.2,367.6 #3c4043ff "A"
-  rect 342.2,359.3 7.0x7.0 #ed7d31ff
-  text 14.0pt 352.3,367.6 #3c4043ff "B"
-  path n=5 [336.0 36.6 503.7 302.1] fill=#2e75b6ff stroke=#ffffffff w0.75
-  text 12.6pt 404.2,166.7 #ffffffff "A"
-  path n=6 [167.6 36.6 446.0 362.0] fill=#ed7d31ff stroke=#ffffffff w0.75
-  text 12.6pt 260.7,226.2 #ffffffff "B"
+  text 14.0pt 314.0,19.3 #3c4043ff "Cây "
+  text 14.0pt 337.4,19.3 #3c4043ff "sửa"
+  rect 320.6,364.5 4.5x4.5 #2e75b6ff
+  text 9.0pt 327.1,369.9 #3c4043ff "A"
+  rect 340.0,364.5 4.5x4.5 #ed7d31ff
+  text 9.0pt 346.5,369.9 #3c4043ff "B"
+  path n=5 [336.0 27.1 513.2 307.5] fill=#2e75b6ff stroke=#ffffffff w0.75
+  text 8.1pt 409.5,162.7 #ffffffff "A"
+  path n=6 [158.1 27.1 452.1 370.8] fill=#ed7d31ff stroke=#ffffffff w0.75
+  text 8.1pt 257.9,225.5 #ffffffff "B"
 pop transform

@@ -129,3 +129,19 @@ describe('CommandSearch', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
+
+it('Enter runs what stands in the box before the list is drawn', () => {
+  bold.mockClear();
+  render(
+    <CommandSearch
+      tabs={tabs}
+      open
+      onClose={vi.fn()}
+      labels={{ title: 'Find', placeholder: '', noResults: 'None' }}
+    />,
+  );
+  const box = screen.getByTestId<HTMLInputElement>('command-search-input');
+  box.value = 'dam'; // the change has not reached the component yet
+  fireEvent.keyDown(box, { key: 'Enter' });
+  expect(bold).toHaveBeenCalledOnce();
+});

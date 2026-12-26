@@ -470,7 +470,7 @@ pub fn write_pptx(pres: &Presentation) -> Result<Vec<u8>> {
     k.push(size_el("p:notesSz", &notes_size));
     k.push_opt(
         pres.default_text_style
-            .as_ref()
+            .as_deref()
             .map(|s| write_list_style(s, "p:defaultTextStyle")),
     );
     match prune_custom_shows(&pres.extra, &slide_rids) {

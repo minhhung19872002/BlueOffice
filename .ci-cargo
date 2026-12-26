@@ -1,3 +1,3 @@
 linux: test -p bo-engine --test hostile_files each_count -- --ignored --nocapture
-linux: test -p bo-pdfread -p bo-xlsx -p bo-odf -p bo-binary -p bo-drawingml -p bo-hostile -p bo-sheet --no-fail-fast -- --nocapture
-linux: clippy -p bo-engine -p bo-sheet -p bo-pdfread -p bo-xlsx -p bo-odf -p bo-binary -p bo-drawingml -p bo-hostile --all-targets --keep-going -- -D warnings
+linux: test -p bo-pdfread -p bo-xlsx -p bo-odf -p bo-binary -p bo-drawingml -p bo-hostile -p bo-sheet -p bo-pptx -p bo-model --no-fail-fast -- --nocapture
+linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings

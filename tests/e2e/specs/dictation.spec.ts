@@ -112,7 +112,7 @@ test('BlueSheet: dictates into the active cell editor', async ({ page }) => {
   await fakeRecognizer(page);
   await page.goto('/sheet');
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
-  await page.getByRole('tab', { name: 'Trang đầu' }).click();
+  await page.getByRole('tab', { name: 'Xem lại' }).click();
   await cmd(page, 'edit.dictate').click();
   await expect(page.getByTestId('dictation-status')).toHaveText('Đang nghe…');
   await page.evaluate(() => window.__say('tổng cộng hai chấm một trăm', true));

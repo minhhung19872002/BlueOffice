@@ -102,6 +102,7 @@ pub mod spell;
 mod spell_typing;
 pub mod story;
 mod story_markup;
+pub mod table_frame;
 pub mod templates;
 mod text_drag;
 pub mod textbox;
@@ -344,7 +345,8 @@ pub struct Engine {
     /// refreshed with the slide's display list.
     pub(crate) slide_links: Vec<Vec<([f64; 4], slide_edit::action::ExportTarget)>>,
     /// Selection and undo history of the open presentation.
-    slides: slide_edit::SlideEditor,
+    /// Boxed: its views keep a slide and the settings of the deck, and an engine is moved by value.
+    slides: Box<slide_edit::SlideEditor>,
     /// How tracked changes are displayed (follows `markup.mode`).
     view: RevisionView,
     /// Review display mode and markup options (BlueDoc).
@@ -396,11 +398,11 @@ pub struct Engine {
     /// Counts opened presentations (clipboard origin).
     deck_seq: u64,
     /// Open header/footer editor (BlueDoc).
-    hf: Option<story::HfEdit>,
+    hf: Option<Box<story::HfEdit>>,
     /// Open footnote/endnote editor (BlueDoc).
-    note: Option<notes::NoteEdit>,
+    note: Option<Box<notes::NoteEdit>>,
     /// Open text box editor (BlueDoc).
-    textbox: Option<textbox::BoxEdit>,
+    textbox: Option<Box<textbox::BoxEdit>>,
     /// Spelling as you type (BlueDoc).
     spell: spell::SpellState,
     /// AutoCorrect as you type (BlueDoc main text); off until a host sets options.
@@ -425,7 +427,7 @@ pub struct Engine {
     /// Slide show video / GIF export in progress (BlueSlide).
     video: Option<Box<slide_edit::video::VideoSession>>,
     /// Building blocks: the user's store, the shipped library, previews (BlueDoc).
-    blocks: blocks::BlockState,
+    blocks: Box<blocks::BlockState>,
     /// The caret inside an equation being edited in place (BlueDoc, CORE-MATH-010).
     math: Option<math_edit::MathCaret>,
     /// An equation just refused for in-place editing and selected (start, document version):
@@ -963,7 +965,7 @@ impl Engine {
         self.pres = Some(pres);
         self.refresh_slide_links(None);
         self.images = images;
-        self.slides = slide_edit::SlideEditor::default();
+        *self.slides = slide_edit::SlideEditor::default();
         self.macros = false;
         self.vba = None;
         self.file_variant = Some(variant::Variant::Pptx);
@@ -1844,3 +1846,94 @@ mod header_fade_tests {
 
 #[cfg(test)]
 mod typing_perf_tests;
+
+#[cfg(test)]
+mod size_tests {
+    use super::*;
+
+    /// An engine is made and moved by value; unoptimised code copies it at every step of
+    /// starting a thread, which filled a 2 MiB stack at 67 KB.
+    #[test]
+    fn an_engine_is_small_to_move() {
+        let e = Engine::new();
+        let mut sizes = [
+            ("fonts", size_of_val(&e.fonts)),
+            ("clock_fixed", size_of_val(&e.clock_fixed)),
+            ("utc_offset_min", size_of_val(&e.utc_offset_min)),
+            ("print_cache", size_of_val(&e.print_cache)),
+            ("cache", size_of_val(&e.cache)),
+            ("name", size_of_val(&e.name)),
+            ("session", size_of_val(&e.session)),
+            ("saved_doc", size_of_val(&e.saved_doc)),
+            ("unsaved", size_of_val(&e.unsaved)),
+            ("layout", size_of_val(&e.layout)),
+            ("doc_display", size_of_val(&e.doc_display)),
+            ("laid_out_preview", size_of_val(&e.laid_out_preview)),
+            ("header_fade", size_of_val(&e.header_fade)),
+            ("hide_ink", size_of_val(&e.hide_ink)),
+            ("words", size_of_val(&e.words)),
+            ("display", size_of_val(&e.display)),
+            ("goal_x", size_of_val(&e.goal_x)),
+            ("drag_origin", size_of_val(&e.drag_origin)),
+            ("pres", size_of_val(&e.pres)),
+            ("images", size_of_val(&e.images)),
+            ("smartart_png", size_of_val(&e.smartart_png)),
+            ("slide_links", size_of_val(&e.slide_links)),
+            ("slides", size_of_val(&e.slides)),
+            ("view", size_of_val(&e.view)),
+            ("markup", size_of_val(&e.markup)),
+            ("page_markup", size_of_val(&e.page_markup)),
+            ("field_codes", size_of_val(&e.field_codes)),
+            ("table_grid", size_of_val(&e.table_grid)),
+            ("show_rules", size_of_val(&e.show_rules)),
+            ("highlight_fields", size_of_val(&e.highlight_fields)),
+            ("author", size_of_val(&e.author)),
+            ("merge", size_of_val(&e.merge)),
+            ("merge_preview", size_of_val(&e.merge_preview)),
+            ("merge_opts", size_of_val(&e.merge_opts)),
+            ("merge_order", size_of_val(&e.merge_order)),
+            ("merge_answers", size_of_val(&e.merge_answers)),
+            ("macros", size_of_val(&e.macros)),
+            ("vba", size_of_val(&e.vba)),
+            ("legacy_converted", size_of_val(&e.legacy_converted)),
+            ("save_password", size_of_val(&e.save_password)),
+            ("file_variant", size_of_val(&e.file_variant)),
+            ("save_variant", size_of_val(&e.save_variant)),
+            ("legacy_vba", size_of_val(&e.legacy_vba)),
+            ("collab", size_of_val(&e.collab)),
+            ("slide_collab", size_of_val(&e.slide_collab)),
+            ("slide_clip", size_of_val(&e.slide_clip)),
+            ("slide_reuse", size_of_val(&e.slide_reuse)),
+            ("deck_seq", size_of_val(&e.deck_seq)),
+            ("hf", size_of_val(&e.hf)),
+            ("note", size_of_val(&e.note)),
+            ("textbox", size_of_val(&e.textbox)),
+            ("spell", size_of_val(&e.spell)),
+            ("autocorrect", size_of_val(&e.autocorrect)),
+            ("scrub", size_of_val(&e.scrub)),
+            ("props", size_of_val(&e.props)),
+            ("sec", size_of_val(&e.sec)),
+            ("identity", size_of_val(&e.identity)),
+            ("view_layout", size_of_val(&e.view_layout)),
+            ("view_changed", size_of_val(&e.view_changed)),
+            ("show_marks", size_of_val(&e.show_marks)),
+            ("mark_kinds", size_of_val(&e.mark_kinds)),
+            ("video", size_of_val(&e.video)),
+            ("blocks", size_of_val(&e.blocks)),
+            ("math", size_of_val(&e.math)),
+            ("math_refused", size_of_val(&e.math_refused)),
+            ("undo_labels", size_of_val(&e.undo_labels)),
+            ("typing_runs", size_of_val(&e.typing_runs)),
+            ("block", size_of_val(&e.block)),
+            ("ranges", size_of_val(&e.ranges)),
+            ("collab_hold", size_of_val(&e.collab_hold)),
+            ("ac_last", size_of_val(&e.ac_last)),
+            ("smart_off", size_of_val(&e.smart_off)),
+            ("list_lead", size_of_val(&e.list_lead)),
+        ];
+        sizes.sort_unstable_by_key(|s| std::cmp::Reverse(s.1));
+        let all = size_of::<Engine>();
+        println!("engine {all}: {:?}", &sizes[..12]);
+        assert!(all <= 16 << 10, "{all} bytes: {:?}", &sizes[..8]);
+    }
+}

@@ -104,7 +104,9 @@ static FileResult Validate(string file, OpenXmlValidator validator, bool choice)
         }
         return new FileResult(file, errors);
     }
-    catch (Exception ex) when (ex is OpenXmlPackageException or InvalidDataException or IOException or FormatException)
+    // InvalidOperationException: a relationship to a part the package does not have; XmlException: a damaged part.
+    catch (Exception ex) when (ex is OpenXmlPackageException or InvalidDataException or IOException or FormatException
+        or InvalidOperationException or System.Xml.XmlException)
     {
         return new FileResult(file, [new ValidationIssue("", "", $"cannot open package: {ex.Message}")]);
     }

@@ -1168,3 +1168,26 @@ Còn khác: với máy in chỉ in một mặt, bản đối chiếu làm mờ P
 giấy sang Portrait, của ta giữ Auto; chọn Booklet rồi về Scale thì in hai mặt vẫn bật. Chưa có mục Allow multiple instances (chỉ biến `BLUEOFFICE_MULTI`).
 Đính chính vòng 31: Fill & Sign của BlueEditor chỉ điền trường biểu mẫu, không có thẻ Fill & Sign nên cũng không có Manage Signatures. Chưa kiểm: To Image JPEG,
 JPEG 2000, TIFF, BMP; Tile Large Pages; Print as image và Current view trong ứng dụng.
+
+## Vòng 33 (2026-12-26): cột Comments, Fill & Sign, nhiều cửa sổ, menu đối tượng
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf33-*.png`.
+
+- Cột Comments như bản đối chiếu: mở/thu tất cả, trước/sau, sắp xếp, tìm, lọc, nhóm theo trang, thẻ có tác giả và ngày cùng dòng, ô đánh dấu,
+  trả lời với nút OK. Trước đây chỉ có danh sách đơn giản, không trả lời được từ cột này.
+- Fill & Sign là thẻ riêng như BlueReader: các dấu, Add Text, tạo và quản lý chữ ký.
+- Preferences › Documents › Allow multiple instances: bật thì lần mở thứ hai có cửa sổ riêng, tắt thì thành thẻ (đã thử cả hai).
+- Menu chuột phải của Edit Object gom Align, Center, Distribute, Rotate, Flip thành menu con, có vạch chia nhóm.
+- Clip Path: dòng hướng dẫn mất sau khi vẽ xong. Cross References: biểu tượng và các dòng có tên cho trình đọc màn hình.
+- Redact: nội dung đã che nay không còn trong tệp lưu ra. Trước đây Save chỉ ghi nối tiếp nên bản gốc của trang vẫn đọc được trong tệp; hình bị
+  che vẫn nằm trong tài nguyên của trang. Remove Hidden Data mắc cùng lỗi, cũng đã sửa. Chữ thay thế (ActualText, Alt), trường, chú thích và liên kết
+  dưới vùng che, ảnh thu nhỏ và thuộc tính tài liệu lặp lại các từ đó cũng bị xoá; dấu trang, trường khác, tệp đính kèm và các trang còn chữ đó chỉ được nêu tên sau Apply.
+  Đã lưu rồi thì Undo không đưa nội dung trở lại. Vùng đánh dấu đi theo trang khi xoá, chuyển, xoay hoặc cắt trang.
+- Đổi thẻ khi đang sửa: chữ đang gõ, lựa chọn và vùng đánh dấu thuộc về tệp của chúng, không sang tệp đang mở phía trước.
+- Ngày trên thẻ chú thích viết tháng/ngày/năm; chú thích vừa tạo ghi giờ. Chú thích không có ngày trong tệp thì để trống (bản đối chiếu ghi ngày hôm nay).
+- Hộp In, tệp đã khoá, Sign Document, biểu mẫu và trình đọc màn hình: như BlueReader (`REPORT-reader.md`, vòng 33).
+- Nút trên ribbon bấm được khi công cụ Redact, Polygon hoặc Cloud đang bật.
+
+Còn khác: menu đối tượng chưa có Arrange, Size, Shear, Edit Using và Set Current Properties as Default; Clip Path chỉ có hình chữ nhật (bản đối chiếu có thêm elip,
+đa giác, đường cong, vẽ tay); Cross References liệt kê liên kết trong tệp, bản đối chiếu dùng cột đó cho tham chiếu giữa các tệp; câu trả lời
+không chọn riêng được trong thẻ; Margins của Multiple Pages có ô đánh dấu. Chưa có From Scanner, Recognize Text, Tracker và duyệt chung.

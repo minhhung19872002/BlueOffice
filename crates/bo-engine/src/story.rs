@@ -187,7 +187,7 @@ impl Engine {
             version: u64::MAX,
         };
         self.hf_layout(&mut hf)?;
-        self.hf = Some(hf);
+        self.hf = Some(Box::new(hf));
         Ok(())
     }
 
@@ -565,6 +565,20 @@ fn sub_command(
                 });
             }
         }
+        // A header, note or text box is one screen: its lines, page by page.
+        Command::MoveScreen { down, extend, .. } => {
+            let motion = if *down {
+                Motion::PageDown
+            } else {
+                Motion::PageUp
+            };
+            if let Some((to, _)) = nav::vertical(layout, sel.focus, motion, None) {
+                s.set_selection(Selection {
+                    anchor: if *extend { sel.anchor } else { to },
+                    focus: to,
+                });
+            }
+        }
         Command::Move { motion, extend } => {
             let from = sel.focus;
             let to = match motion {
@@ -656,6 +670,9 @@ fn sub_command(
             leader,
         } => {
             s.insert_align_tab(crate::edit::align_tab(*align, *indent, *leader))?;
+        }
+        Command::Enclose { text, shape, style } => {
+            s.enclose(text, *shape, *style)?;
         }
         Command::InsertField { instr } => {
             s.insert_field(instr, "1")?;

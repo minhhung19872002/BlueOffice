@@ -465,7 +465,7 @@ impl<'r> Prepared<'r> {
     }
 
     /// Format of a scale / bar / icon rule for a numeric cell.
-    fn graded(&self, wb: &Workbook, x: f64) -> Option<CellFormat> {
+    fn graded(&self, wb: &Workbook, x: f64, rtl: bool) -> Option<CellFormat> {
         let theme = wb.theme.as_ref();
         let th = &self.thresholds;
         match self.rule.kind.as_str() {
@@ -504,7 +504,7 @@ impl<'r> Prepared<'r> {
                 let lo = th.first().copied().flatten()?;
                 let hi = th.get(1).copied().flatten()?;
                 Some(CellFormat {
-                    bar: Some(data_bar_draw(db, lo, hi, x, theme)),
+                    bar: Some(data_bar_draw(db, (lo, hi), x, theme, rtl)),
                     hide_value: db.show_value == Some(false),
                     ..CellFormat::default()
                 })
@@ -579,10 +579,10 @@ fn darker(c: Rgba) -> Rgba {
 /// The bar of value `x` for a data bar rule whose thresholds evaluate to `lo`, `hi`.
 fn data_bar_draw(
     db: &DataBar,
-    lo: f64,
-    hi: f64,
+    (lo, hi): (f64, f64),
     x: f64,
     theme: Option<&bo_model::sheet::ThemeColors>,
+    rtl: bool,
 ) -> BarDraw {
     let col = |c: &Option<SheetColor>| c.as_ref().and_then(|c| resolve_color(c, theme));
     let ext = db.x14.as_ref();
@@ -595,7 +595,12 @@ fn data_bar_draw(
     });
     let (mut start, mut end, mut axis_at, mut leftward) =
         bar_geometry(x, lo, hi, min_len, max_len, axis);
-    if ext.and_then(|e| e.direction.as_deref()) == Some("rightToLeft") {
+    // §18.18 ST_DataBarDirection: `context` (the default) follows the sheet.
+    if match ext.and_then(|e| e.direction.as_deref()) {
+        Some("rightToLeft") => true,
+        Some("leftToRight") => false,
+        _ => rtl,
+    } {
         (start, end) = (1.0 - end, 1.0 - start);
         axis_at = axis_at.map(|a| 1.0 - a);
         leftward = !leftward;
@@ -650,6 +655,7 @@ pub fn evaluate(
     if ws.conditional_formats.is_empty() || rows.is_empty() || cols.is_empty() {
         return out;
     }
+    let rtl = crate::viewport::right_to_left(ws);
     let m = ModelCells::new(wb, now);
     let mut rules: Vec<(&CfRule, &ConditionalFormat)> = ws
         .conditional_formats
@@ -692,7 +698,7 @@ pub fn evaluate(
                         .map_or(Value::Empty, |c| to_formula_value(&c.value));
                     let fmt = match rule.kind.as_str() {
                         "colorScale" | "dataBar" | "iconSet" => match v {
-                            Value::Number(x) => p.graded(wb, x),
+                            Value::Number(x) => p.graded(wb, x, rtl),
                             _ => None,
                         },
                         _ => (p.matches(&m, sheet, row, col, &v))

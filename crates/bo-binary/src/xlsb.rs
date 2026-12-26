@@ -135,6 +135,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     let mut sheets: Vec<(String, u32, Option<String>, bool)> = Vec::new();
     let mut raw_names: Vec<RawName> = Vec::new();
     let mut guard = crate::protect::BookProtection::default();
+    let mut caches: Vec<(u32, String)> = Vec::new();
     for rec in records(wb_data) {
         let d = rec.data;
         match rec.typ {
@@ -148,6 +149,12 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
                 let is_chart =
                     (rels.iter()).any(|r| r.id == rel_id && r.rel_type.ends_with("/chartsheet"));
                 sheets.push((name, hs, target_of(&rel_id), is_chart));
+            }
+            // BrtBeginPivotCacheID
+            386 => {
+                if let (Ok(id), Ok((rel_id, _))) = (u32_at(d, 0), wide_string(d, 4)) {
+                    caches.push((id, rel_id));
+                }
             }
             // BrtBookProtection, BrtBookProtectionIso
             534 | 677 => {
@@ -179,6 +186,44 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
         }
     }
     ctx.sheet_names = sheets.iter().map(|s| s.0.clone()).collect();
+    let look = read_styles(by_type("/styles").map_or(&[][..], |p| &p.data));
+    let dxfs = look.styles.dxfs.len();
+    // Before any formula: one may name a table of a later sheet.
+    let mut tables = Vec::new();
+    for (i, (_, _, target, _)) in sheets.iter().enumerate() {
+        for part in target.iter().flat_map(|t| related_parts(pkg, t, "/table")) {
+            match pkg
+                .part(&part)
+                .map(|p| crate::xlsb_table::read(&p.data, dxfs))
+            {
+                Some(Ok(t)) => {
+                    ctx.lists.push(t.list_ref());
+                    tables.push((i, t));
+                }
+                _ => {
+                    wb.lost.insert(Lost::Tables);
+                }
+            }
+        }
+    }
+    // The parts are in any order; the numbers are those of making them.
+    tables.sort_by_key(|(sheet, t)| (*sheet, t.list_ref().id));
+    for (id, rel_id) in caches {
+        // One that is not read: the tables over it are missing, which says enough.
+        if let Some(name) = target_of(&rel_id) {
+            let _ = wb.pivots.cache(pkg, id, &name);
+        }
+    }
+    for (i, (_, _, target, _)) in sheets.iter().enumerate() {
+        for part in target
+            .iter()
+            .flat_map(|t| related_parts(pkg, t, "/pivotTable"))
+        {
+            if wb.pivots.table(pkg, i, &part, dxfs).is_err() {
+                wb.lost.insert(Lost::PivotTables);
+            }
+        }
+    }
 
     let sst: Vec<SharedText> = by_type("/sharedStrings")
         .map(|p| {
@@ -188,7 +233,6 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
                 .collect()
         })
         .unwrap_or_default();
-    let look = read_styles(by_type("/styles").map_or(&[][..], |p| &p.data));
     wb.theme = by_type("/theme").map(|p| p.data.clone());
     wb.persons = by_type("/person").map(|p| p.data.clone());
 
@@ -242,7 +286,19 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             }
         }
         if is_chart {
-            wb.lost.insert(Lost::Charts);
+            ws.chart_sheet = true;
+            let names = target
+                .iter()
+                .flat_map(|t| related_parts(pkg, t, "/drawing"));
+            let mut drawings = names.map(|n| crate::xlsb_parts::drawing(pkg, &types, &n));
+            ws.drawing = drawings.next().unwrap_or_default();
+            if ws.drawing.is_empty() {
+                wb.lost.insert(Lost::Charts);
+            }
+            // BrtCsProp: flags, the colour of the tab.
+            let part = target.as_deref().and_then(|t| pkg.part(t));
+            let rec = part.and_then(|p| records(&p.data).find(|r| r.typ == 651));
+            ws.frame.props.tab_color = rec.and_then(|r| crate::xlsb_look::tab_color(r.data, 2));
         }
         ws.frame.state = match state {
             0 => SheetState::Visible,
@@ -250,6 +306,9 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
             _ => SheetState::Hidden,
         };
         wb.sheets.push(ws);
+    }
+    for (i, t) in tables {
+        wb.sheets[i].frame.tables.push(t.finish(&ctx));
     }
     for n in raw_names {
         // fFunc, fProc: a function or a macro.
@@ -269,14 +328,21 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     Ok(wb)
 }
 
+/// The parts of the kind `kind` a sheet names.
+fn related_parts(pkg: &Package, sheet: &str, kind: &str) -> Vec<String> {
+    let rels = pkg.relationships(sheet).unwrap_or_default();
+    (rels.iter())
+        .filter(|r| r.rel_type.ends_with(kind) && r.mode == TargetMode::Internal)
+        .map(|r| bo_opc::resolve_target(sheet, &r.target))
+        .collect()
+}
+
 /// What the parts of a sheet hold that is not read.
 fn lost_parts(rels: &[Relationship]) -> Vec<Lost> {
     let mut out = Vec::new();
     for r in rels {
         let kind = r.rel_type.rsplit('/').next().unwrap_or_default();
         match kind {
-            "pivotTable" => out.push(Lost::PivotTables),
-            "table" => out.push(Lost::Tables),
             "control" | "ctrlProp" => out.push(Lost::Controls),
             _ => {}
         }

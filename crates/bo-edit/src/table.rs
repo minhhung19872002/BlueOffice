@@ -388,6 +388,39 @@ pub enum TableEdit {
         /// Exact height.
         exact: bool,
     },
+    /// Move a line between two columns (0 = the table's left edge): the columns beside it
+    /// share the change, a line at the edge of the table moves that edge.
+    ColumnLine {
+        /// Grid line.
+        line: usize,
+        /// Distance in twips, to the right.
+        delta: i32,
+        /// Columns as laid out (twips; filled in by the engine).
+        #[serde(default)]
+        widths: Vec<i32>,
+    },
+    /// Height of one row in twips, by its number (the caret need not be in it).
+    RowLine {
+        /// 0-based row.
+        row: usize,
+        /// New height, at least.
+        height: i32,
+    },
+    /// Scale the whole table to a new width and height (twips; `None`: as it is).
+    Resize {
+        /// Width of all columns.
+        #[serde(default)]
+        width: Option<i32>,
+        /// Height of all rows.
+        #[serde(default)]
+        height: Option<i32>,
+        /// Columns as laid out (filled in by the engine).
+        #[serde(default)]
+        widths: Vec<i32>,
+        /// Rows as laid out (filled in by the engine).
+        #[serde(default)]
+        heights: Vec<i32>,
+    },
     /// Select the caret's cell, column, row or the whole table.
     Select {
         /// `cell`, `column`, `row` or `table`.
@@ -434,6 +467,18 @@ pub(crate) fn table_of<'d>(doc: &'d Document, at: &CellAt) -> Option<&'d Table> 
         Block::Table(t) => Some(t),
         _ => None,
     }
+}
+
+/// A table and where a paragraph is in it (see [`Session::table_cells`]).
+pub struct TableCells<'d> {
+    /// The table.
+    pub table: &'d Table,
+    /// Row of the paragraph.
+    pub row: usize,
+    /// Its cell in that row.
+    pub cell: usize,
+    /// Paragraphs directly in the table's cells (not in a table inside them): row and cell.
+    pub paras: std::collections::HashMap<usize, (usize, usize)>,
 }
 
 /// Grid column where each cell of a row starts (§17.4.17 gridSpan).
@@ -728,6 +773,38 @@ impl Session {
         Some((t, avail_width(&self.doc, &at.container)))
     }
 
+    /// The innermost table around body paragraph `para` and the paragraphs of its cells.
+    pub fn table_cells(&self, para: usize) -> Option<TableCells<'_>> {
+        let at = cell_at(&self.doc, para)?;
+        let table = table_of(&self.doc, &at)?;
+        // Ids count on through the table: number its paragraphs, then find `para` among them.
+        let mut paras = std::collections::HashMap::new();
+        let mut n = 0;
+        let mut here = 0;
+        let path = bo_model::index::para_path(&self.doc, para)?;
+        let block = *path.last()?;
+        for (ri, r) in table.rows.iter().enumerate() {
+            for (ci, c) in r.cells.iter().enumerate() {
+                for (bi, b) in c.blocks.iter().enumerate() {
+                    if (ri, ci, bi) == (at.row, at.cell, block) {
+                        here = n;
+                    }
+                    if matches!(b, Block::Paragraph(_)) {
+                        paras.insert(n, (ri, ci));
+                    }
+                    n += bo_model::index::count_paras(std::slice::from_ref(b));
+                }
+            }
+        }
+        let first = para.checked_sub(here)?;
+        Some(TableCells {
+            table,
+            row: at.row,
+            cell: at.cell,
+            paras: paras.into_iter().map(|(k, v)| (k + first, v)).collect(),
+        })
+    }
+
     /// Turn the selected paragraphs (side by side in one container) into a table.
     fn text_to_table(&mut self, sep: &str, cols: Option<usize>) -> Result<Selection> {
         let (a, b) = self.selection.ordered();
@@ -944,6 +1021,29 @@ impl Session {
             (first.0.min(last.0), first.0.max(last.0)),
             (first.1.min(last.1), first.2.max(last.2)),
         )
+    }
+
+    /// What Backspace deletes when cells are selected: the table, whole rows or whole columns
+    /// (measured on the reference; Delete only empties the cells). `None`: just their text.
+    pub(crate) fn selected_table_part(&self) -> Option<TableEdit> {
+        let (a, b) = self.selection.ordered();
+        let (at, end) = (cell_at(&self.doc, a.para)?, cell_at(&self.doc, b.para)?);
+        if (&at.container, at.index) != (&end.container, end.index)
+            || (at.row, at.cell) == (end.row, end.cell)
+        {
+            return None;
+        }
+        let t = table_of(&self.doc, &at)?;
+        let ((r0, r1), (g0, g1)) = self.cell_rect(&at, t);
+        let width = |r: &Row| r.cells.iter().map(span).sum::<usize>();
+        let rows = g0 == 0 && t.rows.get(r0..=r1)?.iter().all(|r| g1 + 1 >= width(r));
+        let columns = r0 == 0 && r1 + 1 == t.rows.len();
+        match (rows, columns) {
+            (true, true) => Some(TableEdit::DeleteTable),
+            (true, false) => Some(TableEdit::DeleteRow),
+            (false, true) => Some(TableEdit::DeleteColumn),
+            (false, false) => None,
+        }
     }
 
     /// Apply a table command at the selection (one undo step).
@@ -1496,6 +1596,20 @@ impl Session {
                 }
             }
             TableEdit::ColumnWidth { twips } => tools::set_column_width(&mut t, g0, g1, *twips),
+            TableEdit::ColumnLine {
+                line,
+                delta,
+                widths,
+            } => tools::move_column_line(&mut t, *line, *delta, widths),
+            TableEdit::RowLine { row, height } => {
+                tools::set_row_height(&mut t, *row, *row, Some((*height).max(1)));
+            }
+            TableEdit::Resize {
+                width,
+                height,
+                widths,
+                heights,
+            } => tools::resize(&mut t, *width, *height, (widths, heights)),
             TableEdit::Look { preset, options } => {
                 let mut sheet = self.doc.styles.clone();
                 if !crate::table_look::apply(&mut t, preset, *options, &mut sheet) {

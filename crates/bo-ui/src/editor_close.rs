@@ -202,8 +202,12 @@ impl EditorWindow {
         else {
             return false;
         };
+        self.follow33();
         self.tw_commit();
         self.r.commit_typed20();
+        if i == self.r.active_tab() {
+            self.edit.finish_typing(self.r.view_mut());
+        }
         if self.tab_modified(i) {
             self.ask_close(Closing::Tab(i));
         } else {
@@ -309,7 +313,7 @@ impl EditorWindow {
                 self.r.select_tab(i);
                 self.requests.push(ReaderRequest::Save);
                 match what {
-                    Closing::Tab(_) => self.close_after_save = Some(i),
+                    Closing::Tab(_) => self.close_after_save = self.r.tab_key25(i),
                     Closing::Window(_) => self.requests.push(ReaderRequest::Window(Request::Close)),
                 }
             }
@@ -328,7 +332,8 @@ impl EditorWindow {
 
     /// After a Yes: close the tab once the host saved it (a failed or cancelled save keeps it).
     pub(crate) fn close_pending(&mut self) -> bool {
-        let Some(i) = self.close_after_save.take() else {
+        let after = self.close_after_save.take();
+        let Some(i) = after.and_then(|k| self.r.key_of25(k)) else {
             return false;
         };
         if self.tab_modified(i) {
@@ -348,9 +353,7 @@ impl EditorWindow {
     }
 
     fn after_close(&mut self) {
-        self.edit.selected.clear();
-        self.edit.typing = None;
-        self.edit.page = None;
+        self.follow33();
     }
 }
 

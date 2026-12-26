@@ -927,6 +927,10 @@ pub struct Shape {
     pub attrs: Attrs,
     /// Unmodelled children (extLst).
     pub extra: Vec<Extra>,
+    /// The `mc:AlternateContent` a text box with an equation was read from (kept with its
+    /// fallback for writing).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<Box<XmlElement>>,
 }
 
 /// §19.3.1.37 pic.
@@ -1814,7 +1818,7 @@ pub struct Presentation {
     /// Themes.
     pub themes: Vec<Theme>,
     /// §19.2.1.8 defaultTextStyle.
-    pub default_text_style: Option<ListStyle>,
+    pub default_text_style: Option<Box<ListStyle>>,
     /// presentation.xml part info (rels other than masters/slides are kept here).
     pub info: PartInfo,
     /// presentation.xml unmodelled children (notesMasterIdLst, extLst, …).

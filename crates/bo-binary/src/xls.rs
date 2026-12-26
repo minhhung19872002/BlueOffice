@@ -14,7 +14,7 @@ use crate::xls_formula::{builtin_name, formula_to_text, ptg_exp, FormulaCtx};
 use crate::xls_look::{read_frame, Look, RawLook};
 use crate::{malformed, xls_draw, BinaryError, Cfb, Result};
 use bo_model::sheet::{CellRange, SheetColor, SheetState, TextRun, INDEXED_COLORS};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 /// Maximum number of cells read from one workbook (guards decompression-bomb style inputs).
 pub const MAX_CELLS: usize = 20_000_000;
@@ -269,6 +269,40 @@ struct Globals {
     names: Vec<RawName>,
 }
 
+/// [MS-XLS] §2.4.28 BoundSheet8.hsState.
+fn sheet_state(state: u8) -> SheetState {
+    match state {
+        0 => SheetState::Visible,
+        2 => SheetState::VeryHidden,
+        _ => SheetState::Hidden,
+    }
+}
+
+/// A sheet with nothing but a chart ([MS-XLS] §2.1.7.20.2 chart sheet substream).
+fn chart_sheet(
+    stream: &[u8],
+    bs: &BoundSheet,
+    g: &Globals,
+    lost: &mut BTreeSet<Lost>,
+) -> Worksheet {
+    let pos = bs.pos as usize;
+    let mut ws = Worksheet {
+        name: bs.name.clone(),
+        hidden: bs.state != 0,
+        chart_sheet: true,
+        chart: crate::xls_chart::read(stream, pos, &|f| g.look.font(f), &g.ctx, lost).map(Box::new),
+        ..Worksheet::default()
+    };
+    if ws.chart.is_none() {
+        lost.insert(Lost::Charts);
+    }
+    // Only the colour of the tab; there are no cells.
+    let (frame, _, _) = read_frame(stream, pos, &g.look, &g.ctx, &mut Vec::new());
+    ws.frame.props.tab_color = frame.props.tab_color;
+    ws.frame.state = sheet_state(bs.state);
+    ws
+}
+
 /// Parse a whole BIFF8 `Workbook` stream.
 pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
     let g = parse_globals(stream)?;
@@ -302,10 +336,12 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
                 kept.push(None);
                 continue;
             }
-            kind => {
-                if kind == 2 {
-                    wb.lost.insert(Lost::Charts);
-                }
+            2 => {
+                kept.push(u32::try_from(wb.sheets.len()).ok());
+                wb.sheets.push(chart_sheet(stream, bs, &g, &mut wb.lost));
+                continue;
+            }
+            _ => {
                 kept.push(None);
                 continue;
             }
@@ -343,11 +379,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
                 return Err(malformed("too much text"));
             }
         }
-        ws.frame.state = match bs.state {
-            0 => SheetState::Visible,
-            2 => SheetState::VeryHidden,
-            _ => SheetState::Hidden,
-        };
+        ws.frame.state = sheet_state(bs.state);
         wb.sheets.push(ws);
     }
     let place = |i: u16| kept.get(usize::from(i)).copied().flatten();

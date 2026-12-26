@@ -347,6 +347,10 @@ impl Workbook {
 pub struct ThemeColors {
     /// Scheme colours as `RRGGBB` strings, in the order listed above.
     pub colors: Vec<String>,
+    /// Width in EMU of the first line style (§20.1.4.1.21 lnStyleLst, §20.1.2.2.24 `ln@w`): that of
+    /// the automatic lines of charts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_w: Option<u32>,
 }
 
 /// A defined name (ECMA-376 Part 1, §18.2.5 `definedName`).
@@ -1778,6 +1782,10 @@ pub struct AxisOptions {
     pub disp_unit_label: bool,
     /// `c:numFmt@formatCode` of the tick labels (not linked to the source).
     pub num_fmt: Option<String>,
+    /// `c:formatCode` of the cached categories when they are numbers with a format of their own
+    /// (§21.2.2.71; the category axis): what a linked axis shows them with, such as dates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_fmt: Option<String>,
     /// The axis has a line: `None` = as the format says (always for categories; for values in
     /// scatter charts and when `ChartFormat::axis_line` has no colour).
     pub line: Option<bool>,
@@ -1798,6 +1806,19 @@ pub struct AxisOptions {
     pub base_unit: Option<String>,
     /// Title of the secondary value axis (the primary titles are [`Chart::x_title`] / [`Chart::y_title`]).
     pub title: Option<String>,
+    /// Size of the axis' title in hundredths of a point (`a:rPr@sz` / `a:defRPr@sz`, §21.2.2.210);
+    /// `None` = automatic, 18 pt whatever the chart's text size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_size: Option<u32>,
+    /// Bold axis title (`a:rPr@b` / `a:defRPr@b`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub title_bold: bool,
+    /// Colour of the axis' line where it is not `ChartFormat::axis_line` (`c:spPr/a:ln`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<ChartColor>,
+    /// The axis says nothing about its line although `ChartFormat::axis_line` has a colour.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto_line: bool,
 }
 
 impl AxisOptions {
@@ -1824,10 +1845,13 @@ impl AxisOptions {
 #[serde(default, rename_all = "camelCase")]
 pub struct Marker {
     /// ST_MarkerStyle: `circle`, `dash`, `diamond`, `dot`, `none`, `plus`, `square`, `star`,
-    /// `triangle`, `x`.
+    /// `triangle`, `x`; `auto` = the one of the series' place in the chart.
     pub symbol: String,
-    /// Size in points (2..=72); `None` = 5.
+    /// Size in points (2..=72); `None` = 5, for `auto` by the width of the automatic lines.
     pub size: Option<u32>,
+    /// Outline (`c:marker/c:spPr/a:ln`); `None` = the colour of the series.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<ChartColor>,
 }
 
 /// §21.2.2.228 view3D: how a 3-D chart is seen.
@@ -2279,6 +2303,25 @@ pub enum ChartAnchor {
 }
 
 impl Chart {
+    /// Does group `p` give each point a colour of its own (§21.2.2.227 varyColors)? The rings of
+    /// pies do; other groups only when theirs is the only series of the chart, and areas never
+    /// (measured on the reference apps).
+    #[must_use]
+    pub fn varies(&self, p: &ChartPlot) -> bool {
+        p.vary_colors
+            && match p.kind {
+                ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie => true,
+                ChartKind::Bar
+                | ChartKind::Line
+                | ChartKind::Scatter
+                | ChartKind::Radar
+                | ChartKind::Bubble => {
+                    self.plots.iter().map(|p| p.series.len()).sum::<usize>() == 1
+                }
+                _ => false,
+            }
+    }
+
     /// The sheet and pivot table names of [`Chart::pivot_source`]
     /// (`[Book1.xlsx]Sheet 1!PivotTable1` → `("Sheet 1", "PivotTable1")`).
     pub fn pivot_ref(&self) -> Option<(String, String)> {
@@ -2630,6 +2673,9 @@ pub struct ChartSeries {
     /// `c:smooth`: the line is drawn as a smooth curve.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub smooth: bool,
+    /// The line of a line / scatter / radar series is not drawn (`a:ln/a:noFill`): markers only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_line: bool,
     /// Data labels of this series (`c:ser/c:dLbls`); `None` = the chart's
     /// ([`crate::chart_style::ChartFormat::data_labels`]). A value showing nothing turns them off.
     #[serde(default, skip_serializing_if = "Option::is_none")]

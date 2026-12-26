@@ -2882,6 +2882,11 @@ impl Writer<'_> {
         if !themed(&self.pkg) {
             return Ok(false);
         }
+        // Colours that came from another theme keep the colour stored with them.
+        let (now, default) = self.doc.clone().themed_colors();
+        if now != default {
+            return Ok(false);
+        }
         Ok(match &self.doc.source {
             Some(src) => !themed(&Package::read(&src.bytes, &Limits::default())?),
             None => true,

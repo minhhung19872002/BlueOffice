@@ -2,7 +2,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, FontChoice, FormatState } from '@blueoffice/platform';
 import { Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { useRef, useState, type HTMLAttributes } from 'react';
+import { useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { ColorPalette, cssColor, type ColorKind } from './DocColorPalette';

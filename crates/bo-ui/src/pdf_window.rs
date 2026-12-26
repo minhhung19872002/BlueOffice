@@ -43,6 +43,9 @@ pub trait PdfWindow {
     fn app(&self) -> &'static str;
     /// The bytes of a file picked for `purpose` ([`ReaderRequest::PickFile`]).
     fn file_picked(&mut self, _purpose: &str, _path: &Path, _bytes: &[u8]) {}
+    /// Files of [`ReaderRequest::SaveMany`] that are there already: ask, then
+    /// [`ReaderRequest::WriteMany`]. They are left alone by a window that never asks for it.
+    fn ask_replace(&mut self, _files: Vec<(PathBuf, Vec<u8>)>) {}
     /// Pages rendered as PNG for `purpose` ([`ReaderRequest::RenderPages`]).
     fn pages_rendered(&mut self, _purpose: &str, _pngs: Vec<Vec<u8>>) {}
     /// Whether Windows shows apps dark; `true` when the window changes with it.
@@ -350,6 +353,9 @@ impl PdfWindow for EditorWindow {
     }
     fn view_mut(&mut self) -> Option<&mut ReaderView> {
         EditorWindow::view_mut(self)
+    }
+    fn ask_replace(&mut self, files: Vec<(PathBuf, Vec<u8>)>) {
+        self.ask_replace33(files);
     }
     fn path(&self) -> Option<&Path> {
         EditorWindow::path(self)

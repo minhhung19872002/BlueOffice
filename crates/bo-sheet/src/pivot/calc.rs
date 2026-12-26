@@ -29,6 +29,26 @@ pub(crate) struct CalcField {
 /// written as such, with the table name quoted when it is not a plain identifier
 /// (`'Bán hàng'[Số lượng]`).
 fn unquote(formula: &str, fields: &[PivotCacheField]) -> Result<String, String> {
+    replace_names(formula, fields, |i| format!("{PLACEHOLDER}{i}"))
+}
+
+/// The formula as the file has it (§18.10.1.3): no `=`, and every name in quotes or brackets as
+/// one quoted name (`'Bán hàng[Số lượng]'/'[Doanh thu]'`). The reference refuses the workbook
+/// when a bracketed name is bare.
+pub(crate) fn stored(formula: &str, fields: &[PivotCacheField]) -> Result<String, String> {
+    let text = formula.trim();
+    let text = text.strip_prefix('=').unwrap_or(text).trim();
+    replace_names(text, fields, |i| {
+        format!("'{}'", fields[i].name.replace('\'', "''"))
+    })
+}
+
+/// `formula` with every quoted or bracketed field name replaced by `put(field index)`.
+fn replace_names(
+    formula: &str,
+    fields: &[PivotCacheField],
+    put: impl Fn(usize) -> String,
+) -> Result<String, String> {
     let mut out = String::with_capacity(formula.len());
     let mut chars = formula.chars().peekable();
     // The name before a `[` (a table) is written to `out` already: where it starts.
@@ -43,7 +63,7 @@ fn unquote(formula: &str, fields: &[PivotCacheField]) -> Result<String, String> 
                 let name = format!("{table}{}", bracket(&mut chars)?);
                 let i =
                     field_index(fields, &name).ok_or_else(|| format!("unknown field '{name}'"))?;
-                out.push_str(&format!("{PLACEHOLDER}{i}"));
+                out.push_str(&put(i));
                 word = out.len();
             }
             '"' => {
@@ -79,7 +99,7 @@ fn unquote(formula: &str, fields: &[PivotCacheField]) -> Result<String, String> 
                 }
                 let i =
                     field_index(fields, &name).ok_or_else(|| format!("unknown field '{name}'"))?;
-                out.push_str(&format!("{PLACEHOLDER}{i}"));
+                out.push_str(&put(i));
                 word = out.len();
             }
             _ => out.push(c),

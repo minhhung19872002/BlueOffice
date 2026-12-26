@@ -824,11 +824,13 @@ fn labels_of_a_solid_pie_stand_where_measured() {
             pos: Some(pos.into()),
             ..bo_model::chart_style::DataLabels::default()
         });
+        // The reference puts the largest slice's label lower when it chooses the place itself.
+        let by = if pos == "bestFit" { 9.0 } else { 6.0 };
         let (_, texts) = drawn(&c);
         for (text, want) in ["8.2", "3.2", "1.4", "1.2"].iter().zip(want) {
             let got = middle(&texts, text);
             assert!(
-                (got.0 - want.0 - shift).abs() < 8.0 && (got.1 - want.1).abs() < 6.0,
+                (got.0 - want.0 - shift).abs() < 8.0 && (got.1 - want.1).abs() < by,
                 "{pos} {text}: {got:?} instead of {want:?} in {texts:?}"
             );
         }
@@ -957,8 +959,10 @@ fn error_bars_go_both_ways() {
     assert_eq!(count(&c), (0, 6));
     c.plots[0].series[0].err_bars_x = bars(Some("x"), 0.5);
     assert_eq!(count(&c), (6, 6));
+    // The 8 is one of the value axis.
     let (_, texts) = drawn(&c);
-    assert!(texts.iter().any(|t| t.0 == "7") && texts.iter().all(|t| t.0 != "8"));
+    let count = |x: &str| texts.iter().filter(|t| t.0 == x).count();
+    assert_eq!((count("7"), count("8")), (1, 1));
 }
 
 /// Bins of the reference spreadsheet for 24 values (3.5 · 6.769 / ∛24 = 8.213), and the leaves of a

@@ -1,10 +1,11 @@
 import type { FileAccess } from './types';
 
 /**
- * What became of writing over the open file: written, not written because another program
+ * What became of writing over the open file: written, written but not as a whole (`inPlace`:
+ * the folder does not allow replacing files), not written because another program
  * (or window) changed it since it was read, or not possible (read-only, locked, moved).
  */
-export type ReplaceResult = 'saved' | 'changed' | 'failed';
+export type ReplaceResult = 'saved' | 'inPlace' | 'changed' | 'failed';
 
 /** Saving over the open file did not happen; the document is not saved. */
 export class FileSaveError extends Error {
@@ -12,6 +13,18 @@ export class FileSaveError extends Error {
     super(`file.save ${reason}`);
   }
 }
+
+/** Where the document was written. */
+export interface SavedFile {
+  path: string;
+  name: string;
+  /** Not as a whole: an interruption would have damaged the file. */
+  inPlace?: true;
+}
+
+/** The i18n key of "saved": `key`, or the one that says the file was written in place. */
+export const savedMessage = (saved: { inPlace?: true }, key: string): string =>
+  saved.inPlace ? 'fileVariants.savedInPlace' : key;
 
 /** The i18n key that says why the file dialog is shown instead. */
 export const replaceMessage = (reason: 'changed' | 'failed'): string =>
@@ -49,11 +62,12 @@ export class SaveFile {
     name: string,
     mime: string,
     options: { as?: boolean; notify?: (reason: 'changed' | 'failed') => void } = {},
-  ): Promise<{ path: string; name: string } | null> {
+  ): Promise<SavedFile | null> {
     const path = this.path;
     if (!options.as && path && files.replaceFile && sameType(path, name)) {
       const r = await files.replaceFile(path, bytes);
       if (r === 'saved') return { path, name: pathName(path) };
+      if (r === 'inPlace') return { path, name: pathName(path), inPlace: true };
       options.notify?.(r);
     }
     const saved = await files.saveFile(bytes, name, mime);

@@ -11,17 +11,19 @@ use std::collections::HashSet;
 /// What is drawn by itself; dialogs first, as they lie over the File page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Own {
+    Print,
     Prefs,
     Props,
     Filter,
     File,
 }
 
-const OWN: [Own; 4] = [Own::Prefs, Own::Props, Own::Filter, Own::File];
+const OWN: [Own; 5] = [Own::Print, Own::Prefs, Own::Props, Own::Filter, Own::File];
 
 impl Own {
     fn key(self) -> &'static str {
         match self {
+            Own::Print => "own:print",
             Own::Prefs => "own:prefs",
             Own::Props => "own:props",
             Own::Filter => "own:filter",
@@ -42,7 +44,7 @@ pub(crate) struct Said {
 
 /// The texts of each surface from its last painting.
 #[derive(Debug, Default)]
-pub(crate) struct Heard([Vec<Said>; 4]);
+pub(crate) struct Heard([Vec<Said>; 5]);
 
 /// The greys of what cannot be used now (Preferences, the File page).
 const OFF: [Rgba; 2] = [Rgba(175, 175, 176, 255), Rgba(0xC1, 0xC1, 0xC1, 255)];
@@ -76,6 +78,11 @@ impl Painter for Ear<'_> {
         self.p.clear(c);
     }
     fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Rgba) {
+        // What is painted over is not read (an open list, a panel).
+        if c.3 == 255 {
+            self.said
+                .retain(|s| !super::inside([x, y, w, h], s.x + 1.0, s.y + s.st.size * 0.665));
+        }
         self.p.fill_rect(x, y, w, h, c);
     }
     fn page(&mut self, i: usize, x: i32, y: i32) {
@@ -130,11 +137,14 @@ pub(super) struct Spot {
     pub role: AccessRole,
     /// Shown chosen.
     pub on: bool,
+    /// It cannot be used now.
+    pub off: bool,
     /// A check box: its state is told.
     pub check: bool,
     /// A box with a value: the text at its left is its name.
     pub value: bool,
-    /// What to call it when nothing is written on it.
+    /// What to call it when nothing is written on it, and a box with a value without a text of
+    /// its own at the left.
     pub or: String,
 }
 
@@ -145,6 +155,7 @@ impl Spot {
             id: id.to_owned(),
             role,
             on: false,
+            off: false,
             check: false,
             value: false,
             or: String::new(),
@@ -196,6 +207,28 @@ impl ReaderWindow {
     /// The surface's box, title and places; `None` when it is not open.
     fn spots31(&self, what: Own) -> Option<([f32; 4], String, Vec<Spot>)> {
         match what {
+            Own::Print => {
+                let (rect, spots) = self.extra.print.as_ref()?.spots33();
+                let spot = |s: crate::reader_print::Spot33| {
+                    let role = if s.value {
+                        AccessRole::Edit
+                    } else {
+                        AccessRole::Button
+                    };
+                    let word = |k: &&str| self.t(k).trim_end_matches(':').to_owned();
+                    let names = s.name.iter().map(word).collect::<Vec<_>>();
+                    Spot {
+                        on: s.on,
+                        off: s.off,
+                        check: s.check,
+                        value: s.value,
+                        or: names.join(", "),
+                        ..Spot::new(s.rect, &s.id, role)
+                    }
+                };
+                let spots = spots.into_iter().map(spot).collect();
+                Some((rect, self.t("pdfPrint.title"), spots))
+            }
             Own::Prefs => {
                 let (rect, spots) = self.prefs6.dialog.as_ref()?.spots31();
                 Some((rect, self.t("pdfPrefs.title"), spots))
@@ -262,6 +295,19 @@ impl ReaderWindow {
         s
     }
 
+    /// The signing and Digital ID dialogs, the front one first.
+    pub(super) fn sign_items33(&self) -> Vec<AccessItem> {
+        let mut out = Vec::new();
+        for (k, (f, _)) in self.ids25.dlg.iter().rev().enumerate() {
+            for mut i in f.accessibility31(&|key: &str| self.t(key)) {
+                i.key = format!("own:sign{k}{}", i.key.trim_start_matches("form"));
+                i.enabled &= k == 0;
+                out.push(i);
+            }
+        }
+        out
+    }
+
     /// The elements of the surfaces that are open, the topmost first.
     pub(super) fn own_items31(&self) -> Vec<AccessItem> {
         let mut out = Vec::new();
@@ -315,12 +361,19 @@ impl ReaderWindow {
             let mut name = joined(&texts);
             let y = spot.rect[1] + spot.rect[3] / 2.0;
             let label = (0..said.len())
-                .filter(|i| spot.value && of[*i].is_none() && (mid(&said[*i]) - y).abs() < 4.0)
+                .filter(|i| {
+                    spot.value
+                        && spot.or.is_empty()
+                        && of[*i].is_none()
+                        && (mid(&said[*i]) - y).abs() < 4.0
+                })
                 .filter(|i| said[*i].x < spot.rect[0])
                 .max_by(|a, b| said[*a].x.total_cmp(&said[*b].x));
             if let Some(i) = label {
                 name = named(&said[i].text, &name);
                 of[i] = Some(k);
+            } else if spot.value && !spot.or.is_empty() && !name.is_empty() {
+                name = named(&spot.or, &name);
             }
             if name.is_empty() {
                 name.clone_from(&spot.or);
@@ -347,7 +400,7 @@ impl ReaderWindow {
                     name,
                     role: spot.role,
                     rect: spot.rect,
-                    enabled: true,
+                    enabled: !spot.off,
                     selected: spot.on,
                 },
             ));
@@ -417,7 +470,14 @@ impl ReaderWindow {
 
     /// The element that has the keys while one of these surfaces is open.
     pub(super) fn own_focus31(&self) -> Option<String> {
+        if let Some((f, _)) = self.ids25.dlg.last() {
+            let at = f.focus.map_or_else(String::new, |i| format!(":{i}"));
+            return Some(format!("own:sign0{at}"));
+        }
         let what = OWN.into_iter().find(|w| self.own_open31(*w))?;
+        if let Some(d) = self.extra.print.as_ref().filter(|_| what == Own::Print) {
+            return Some(format!("{}:{}", what.key(), d.focus33()));
+        }
         if what == Own::File {
             let page = self.tabs5.backstage.as_ref()?.page;
             let on = |h: &&([f32; 4], String)| h.1 == page;
@@ -433,6 +493,7 @@ impl ReaderWindow {
 
     pub(super) fn own_open31(&self, what: Own) -> bool {
         match what {
+            Own::Print => self.extra.print.is_some(),
             Own::Prefs => self.prefs6.dialog.is_some(),
             Own::Props => self.tabs5.props.is_some(),
             Own::Filter => self.panels8.filtering31(),

@@ -168,7 +168,7 @@ mod articles25;
 mod fill31;
 // The comment list from day to day: replies, keys, scrolling (round 31).
 #[path = "reader_comments31_win.rs"]
-mod comments31;
+pub(crate) mod comments31;
 // Thumbnails and bookmarks of long documents (round 31).
 #[path = "reader_long31_win.rs"]
 mod long31;
@@ -184,6 +184,11 @@ mod access31;
 #[path = "reader_access32_win.rs"]
 mod access32;
 // Tab, Space and the arrows in the dialogs drawn here (round 32).
+#[path = "reader_lock33_win.rs"]
+mod lock33;
+// Another document comes to the front (round 33).
+#[path = "reader_front33_win.rs"]
+pub(crate) mod front33;
 #[path = "reader_ownkeys32_win.rs"]
 mod ownkeys32;
 pub use r12::{AccessItem, AccessRole};
@@ -310,6 +315,8 @@ pub enum ReaderRequest {
     },
     /// Ask for a place and write several files (suggested names) next to each other.
     SaveMany(Vec<(String, Vec<u8>)>),
+    /// Write these files; the user agreed to replace the ones that are there.
+    WriteMany(Vec<(std::path::PathBuf, Vec<u8>)>),
     /// Render pages to PNG images for `purpose` (`images`, `slides`); the host passes them
     /// back (BlueEditor `pages_rendered`).
     RenderPages {
@@ -657,6 +664,7 @@ pub(crate) const READER_MENU: MenuLook = MenuLook {
 pub struct ReaderWindow {
     tabs: Vec<DocTab>,
     active: usize,
+    front33: front33::Front33,
     next_key: usize,
     show_start: bool,
     /// A tool of the window built on this one takes the page: no page menus (round 26).
@@ -799,7 +807,6 @@ enum PanelRow {
     /// Outline entry: path, destination, x range of its expand box.
     Outline(Vec<usize>, Option<LinkTarget>, Option<(f32, f32)>),
     Page(usize),
-    Comment(usize, [f32; 4]),
     /// A row of the extra panel: its command.
     Extra(String),
 }
@@ -813,6 +820,7 @@ impl ReaderWindow {
         Self {
             tabs: Vec::new(),
             active: 0,
+            front33: front33::Front33::default(),
             next_key: 0,
             show_start: true,
             busy26: false,
@@ -1125,7 +1133,7 @@ impl ReaderWindow {
             key_base: self.next_key,
         });
         self.next_key += 1 << 26;
-        self.active = self.tabs.len() - 1;
+        self.front33(self.tabs.len() - 1);
         self.show_start = false;
         self.apply_view_prefs();
         self.open_action13();
@@ -1294,13 +1302,19 @@ impl ReaderWindow {
             if p.tabs.get(tab) == Some(&crate::editor_folio29::TAB) {
                 return crate::editor_folio29::folio_items29();
             }
-            return (p.items)(tab);
+            if p.tabs.get(tab) != Some(&lock33::FILL_KEY) {
+                return (p.items)(tab);
+            }
         }
         let common = [
             ("tool.hand", Big("hand", "pdfReader.hand", false)),
             ("tool.select", Big("select", "pdfReader.select", false)),
         ];
         let mut v: Vec<(&'static str, Kind)> = common.to_vec();
+        if self.profile.is_some() {
+            v.extend(Self::fill_items());
+            return v;
+        }
         match tab {
             0 => v.extend([
                 // The reference's Home tab: SnapShot, Clipboard | Zoom, Page Fit, Reflow,
@@ -1690,7 +1704,7 @@ impl ReaderWindow {
                     let two = words.len() > 1
                         && (text.len() > self.wrap_after9()
                             || self.look.wrap_words
-                            || self.wraps11(label));
+                            || Self::wraps11(label));
                     // The drop-down arrow follows the second line: it widens the button only
                     // when that line with the arrow is the longer one.
                     let arrow = if dropdown && two {
@@ -1850,6 +1864,7 @@ impl ReaderWindow {
 
     /// Handle an input event; true when the window needs a new frame.
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        self.dialog_front33(&input);
         // Ctrl+Tab is a click on the next tab: whatever a click ends, it ends.
         if let Some(k) = self.tab_key32(&input).filter(|_| self.profile.is_none()) {
             match self.tab_clicks32(k) {
@@ -2230,7 +2245,7 @@ impl ReaderWindow {
                 return true;
             }
             if inside(r, x, y) {
-                self.active = i;
+                self.front33(i);
                 self.show_start = false;
                 if self.grouped25() {
                     self.relayout(m);
@@ -2609,7 +2624,14 @@ impl ReaderWindow {
         if i < self.tabs.len() {
             self.leave_place24(i);
             let heir = self.heir25(i);
+            if i == self.active {
+                self.leave33();
+            }
             let t = self.tabs.remove(i);
+            // A tab before the one in front leaves: that one stays in front.
+            if i < self.active {
+                self.active -= 1;
+            }
             // Round 14: the closed tab's page images leave the store with it.
             let base = t.key_base;
             self.twelve
@@ -3016,7 +3038,13 @@ impl ReaderWindow {
                 .requests
                 .push(ReaderRequest::Window(Request::ToggleMaximize)),
             "win.close" => self.requests.push(ReaderRequest::Window(Request::Close)),
-            "tool.hand" => self.tool = Tool::Hand,
+            "tool.hand" => {
+                self.tool = Tool::Hand;
+                // The window built on this one puts its own tool down (round 33).
+                if self.profile.is_some() {
+                    self.requests.push(ReaderRequest::Command(cmd.to_owned()));
+                }
+            }
             "tool.select" => self.tool = Tool::Select,
             "tool.highlight" | "tool.underline" | "tool.strikeout" | "tool.squiggly" => {
                 let kind = match cmd {
@@ -3151,16 +3179,6 @@ impl ReaderWindow {
                 }
             }
             PanelRow::Page(i) => t.view.go_to(i, None),
-            PanelRow::Comment(page, rect) => {
-                t.view.go_to(page, Some((rect[1] - 40.0).max(0.0)));
-                // The comment is selected on the page too.
-                self.extra.selected = t
-                    .view
-                    .doc()
-                    .annotations()
-                    .into_iter()
-                    .find(|a| a.page == page && a.rect == rect);
-            }
             // BlueEditor runs its own panel's commands; the reader's are its signatures.
             PanelRow::Extra(cmd) if self.profile.is_none() => {
                 self.command25(&cmd);
@@ -3473,7 +3491,8 @@ impl ReaderWindow {
                 || self.layout_on(c.id)
                 || self.panel_on(c.id)
                 || self.on.contains(c.id)
-                || self.tabs5_on(c.id);
+                || self.tabs5_on(c.id)
+                || self.on11(c.id);
             let r = c.r;
             match c.kind {
                 Kind::Big(icon, label, dropdown) => {
@@ -3511,7 +3530,7 @@ impl ReaderWindow {
                     let lines: Vec<String> = if text.contains(' ')
                         && (text.len() > self.wrap_after9()
                             || self.look.wrap_words
-                            || self.wraps11(label))
+                            || Self::wraps11(label))
                     {
                         let (a, b) = self.split_label9(&text);
                         vec![a.to_owned(), b.to_owned()]
@@ -3747,6 +3766,9 @@ impl ReaderWindow {
     }
 
     pub(crate) fn enabled(&self, id: &str) -> bool {
+        if self.locked33(id) {
+            return false;
+        }
         let recent = self.enabled20(id).or_else(|| self.enabled19(id));
         if let Some(e) = recent.or_else(|| self.enabled18(id)) {
             return e;
@@ -3785,9 +3807,6 @@ impl ReaderWindow {
         }
         if let Some(e) = self.tabs9_enabled(id) {
             return e && self.showing_doc();
-        }
-        if Self::tabs4_disabled(id) {
-            return false;
         }
         let Some(v) = self.view() else {
             return id == "file.open";
@@ -4060,7 +4079,7 @@ impl ReaderWindow {
             Panel::Fields => self.t("pdfRound19.fields"),
             Panel::Articles => self.t("pdfTabs25.articles"),
         };
-        if self.panel8(panel) {
+        if Self::panel8(panel) {
             // Measured at 125 %: title 3 px higher and larger than the shared one.
             let ts = self.style(17.5, false);
             p.text(&title, r[0] + self.px(8.8), r[1] + self.px(7.6), ts, TEXT);
@@ -4138,95 +4157,8 @@ impl ReaderWindow {
                 y += below.sum::<f32>();
                 self.panel_rows = rows;
             }
-            Panel::Comments => {
-                let Some(t) = self.tabs.get(self.active) else {
-                    p.pop_clip();
-                    return;
-                };
-                let list = self.comments_shown(t.view.doc().comment_threads());
-                y += self.paint_comment_header(p, r);
-                if list.is_empty() {
-                    p.text(
-                        &self.t("pdfReader.noComments"),
-                        r[0] + self.px(8.8),
-                        y,
-                        body,
-                        MUTED,
-                    );
-                }
-                let small = self.style(12.5, false);
-                let mut last_page = usize::MAX;
-                let mut rows = Vec::new();
-                for thread in list {
-                    let a = thread.comment;
-                    if a.page != last_page {
-                        last_page = a.page;
-                        p.text(
-                            &format!("{} {}", self.t("pdfReader.page"), a.page + 1),
-                            r[0] + self.px(8.8),
-                            y,
-                            small,
-                            MUTED,
-                        );
-                        y += self.px(20.0);
-                    }
-                    let c = Rgba(a.color[0], a.color[1], a.color[2], 255);
-                    p.fill_rect(r[0] + self.px(8.8), y + 2.0, self.px(4.0), self.px(32.0), c);
-                    let kind = kind_label(a.kind);
-                    p.text(
-                        &format!("{} · {}", self.t(kind), a.author),
-                        r[0] + self.px(17.6),
-                        y,
-                        small,
-                        MUTED,
-                    );
-                    let text = if a.contents.is_empty() {
-                        String::from("—")
-                    } else {
-                        a.contents.replace('\n', " ")
-                    };
-                    let shown = elide(
-                        &text,
-                        self.width_of(&text, body),
-                        r[2] - self.px(28.0),
-                        body.size,
-                    );
-                    p.text(&shown, r[0] + self.px(17.6), y + self.px(16.0), body, TEXT);
-                    let selected = self
-                        .extra
-                        .selected
-                        .as_ref()
-                        .is_some_and(|s| s.page == a.page && s.rect == a.rect);
-                    if selected {
-                        p.fill_rect(
-                            r[0] + self.px(4.0),
-                            y - 2.0,
-                            2.0,
-                            self.px(36.0),
-                            self.theme.accent,
-                        );
-                    }
-                    rows.push((y, self.px(38.0), PanelRow::Comment(a.page, a.rect)));
-                    y += self.px(44.0);
-                    // Replies, indented under the comment.
-                    for reply in thread.replies {
-                        let rx = r[0] + self.px(30.0);
-                        p.text(&format!("↳ {}", reply.author), rx, y, small, MUTED);
-                        let text = reply.contents.replace('\n', " ");
-                        let shown = elide(
-                            &text,
-                            self.width_of(&text, body),
-                            r[2] - self.px(40.0),
-                            body.size,
-                        );
-                        p.text(&shown, rx, y + self.px(16.0), body, TEXT);
-                        rows.push((y, self.px(38.0), PanelRow::Comment(a.page, a.rect)));
-                        y += self.px(40.0);
-                    }
-                }
-                self.panel_rows = rows;
-            }
-            Panel::Layers
+            Panel::Comments
+            | Panel::Layers
             | Panel::Attachments
             | Panel::Security
             | Panel::Fields
@@ -4724,10 +4656,7 @@ impl ReaderWindow {
     /// Show document tab `i`.
     pub(crate) fn select_tab(&mut self, i: usize) {
         if i < self.tabs.len() {
-            if i != self.active {
-                self.end_typed20();
-            }
-            self.active = i;
+            self.front33(i);
             self.show_start = false;
             self.layout_doc();
         }
@@ -4744,7 +4673,9 @@ impl ReaderWindow {
     /// (BlueEditor's Organize page grid, round 8).
     pub(crate) fn paint_open_menu(&self, p: &mut dyn Painter) {
         if let Some((menu, _)) = &self.menu {
-            menu.paint(p, &self.theme, &self.icons);
+            if !self.paint_list33(p, menu) {
+                menu.paint(p, &self.theme, &self.icons);
+            }
         }
     }
 }

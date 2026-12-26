@@ -23,7 +23,7 @@
 use bo_ui::{AccessItem, AccessRole};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
-use windows::core::{implement, Error, Interface, Result, BSTR, HRESULT};
+use windows::core::{implement, Error, Interface, Result, BOOL, BSTR, HRESULT};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, SAFEARRAY};
@@ -44,9 +44,10 @@ use windows::Win32::UI::Accessibility::{
     UIA_PATTERN_ID, UIA_PROPERTY_ID,
 };
 use windows::Win32::UI::Accessibility::{
-    ITextProvider, ITextProvider_Impl, ITextRangeProvider, SupportedTextSelection,
-    SupportedTextSelection_Single, UIA_AutomationFocusChangedEventId, UIA_EditControlTypeId,
-    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_TextPatternId,
+    ISelectionItemProvider, ISelectionItemProvider_Impl, ITextProvider, ITextProvider_Impl,
+    ITextRangeProvider, SupportedTextSelection, SupportedTextSelection_Single,
+    UIA_AutomationFocusChangedEventId, UIA_EditControlTypeId, UIA_MenuControlTypeId,
+    UIA_MenuItemControlTypeId, UIA_SelectionItemPatternId, UIA_TextPatternId,
     UIA_Text_TextSelectionChangedEventId, UIA_WindowControlTypeId, UiaClientsAreListening,
     UiaPoint, UiaRaiseAutomationEvent,
 };
@@ -343,6 +344,7 @@ impl IRawElementProviderFragmentRoot_Impl for Root_Impl {
     IRawElementProviderSimple,
     IRawElementProviderFragment,
     IInvokeProvider,
+    ISelectionItemProvider,
     ITextProvider
 )]
 struct Element {
@@ -368,6 +370,11 @@ impl IRawElementProviderSimple_Impl for Element_Impl {
             )
         {
             let me: IInvokeProvider = self.to_interface();
+            return me.cast();
+        }
+        // Which tab is in front, which option of a group is chosen, which row of a list.
+        if id == UIA_SelectionItemPatternId && (it.selected || it.role == AccessRole::Tab) {
+            let me: ISelectionItemProvider = self.to_interface();
             return me.cast();
         }
         if id == UIA_TextPatternId && it.role == AccessRole::Document {
@@ -480,6 +487,25 @@ impl IInvokeProvider_Impl for Element_Impl {
             let _ = PostMessageW(Some(hwnd()), WM_TIMER, WPARAM(TICK_TIMER), LPARAM(0));
         }
         Ok(())
+    }
+}
+
+impl ISelectionItemProvider_Impl for Element_Impl {
+    fn Select(&self) -> Result<()> {
+        self.Invoke()
+    }
+    fn AddToSelection(&self) -> Result<()> {
+        self.Invoke()
+    }
+    fn RemoveFromSelection(&self) -> Result<()> {
+        // UIA_E_INVALIDOPERATION: something of the group is always chosen.
+        Err(Error::from_hresult(HRESULT(0x8013_1509_u32 as i32)))
+    }
+    fn IsSelected(&self) -> Result<BOOL> {
+        Ok(self.current()?.1.selected.into())
+    }
+    fn SelectionContainer(&self) -> Result<IRawElementProviderSimple> {
+        root()?.cast()
     }
 }
 

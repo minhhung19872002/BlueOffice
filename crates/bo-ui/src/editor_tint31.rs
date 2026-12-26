@@ -52,7 +52,7 @@ impl EditorWindow {
             all.into_iter().rev().find(|a| a.page == page)
         });
         self.m17.sel = new.into_iter().collect();
-        let tab = self.r.active_tab();
+        let tab = self.r.key_base().unwrap_or_default();
         self.m17.key = self.r.view().map(|v| (tab, v.doc().edit_count()));
     }
 

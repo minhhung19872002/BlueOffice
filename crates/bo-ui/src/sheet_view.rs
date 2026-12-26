@@ -1745,6 +1745,18 @@ impl SheetView {
         }
     }
 
+    /// [`Self::commit`] before saving or closing: `false` only when the cell refused the text.
+    pub fn commit_entry(&mut self) -> bool {
+        let typed = self.edit.clone();
+        self.error = None;
+        let entered = self.commit() || self.error.is_none();
+        if !entered {
+            // The text stays to be corrected.
+            self.edit = typed;
+        }
+        entered
+    }
+
     /// Enters the editor's formula once for the selected cells (an array formula).
     fn commit_array(&mut self) {
         let Some(mut e) = self.edit.take() else {

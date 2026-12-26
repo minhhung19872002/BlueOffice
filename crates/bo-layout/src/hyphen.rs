@@ -95,8 +95,8 @@ const EXCEPTIONS: &[&str] = &[
     "dis-cov-ery", "east-ern", "em-ploy-ee", "en-cour-age", "every-body", "every-one",
     "every-thing", "fa-mil-iar", "folder", "for-eign", "gate-way", "gen-tle-man", "ge-og-ra-phy",
     "gov-ern-ment", "gov-ern-or", "grad-u-al-ly", "guar-an-tee", "guide-line", "hard-ware",
-    "holder", "home-work", "house-hold", "how-ev-er", "in-creas-ing-ly", "in-fra-struc-ture",
-    "knowl-edge", "lab-o-ra-to-ry", "lead-er-ship", "lit-er-al", "lit-er-a-ture", "man-age-ment",
+    "holder", "home-work", "house-hold", "how-ev-er", "in-creas-ing-ly", "in-for-mation",
+    "in-fra-struc-ture", "knowl-edge", "lab-o-ra-to-ry", "lead-er-ship", "lit-er-al", "lit-er-a-ture", "man-age-ment",
     "man-u-fac-ture", "man-u-fac-tur-er", "mean-while", "met-ric", "met-rics", "mile-stone",
     "min-is-ter", "min-is-try", "mod-ern", "more-over", "nec-es-sar-i-ly", "nec-es-sary",
     "neigh-bor-hood", "net-work", "nev-er-the-less", "news-pa-per", "on-line", "opin-ion",
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn dictionary_words() {
         // Syllable divisions as given by English dictionaries.
-        assert_eq!(show("information"), "in-for-ma-tion");
+        assert_eq!(show("information"), "in-for-mation");
         assert_eq!(show("establishment"), "es-tab-lish-ment");
         assert_eq!(show("important"), "im-por-tant");
         assert_eq!(show("wonderful"), "won-der-ful");

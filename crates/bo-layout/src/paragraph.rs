@@ -478,8 +478,8 @@ pub(crate) struct ParaLayout {
 
 /// Automatic hyphenation of a paragraph (ECMA-376 Part 1, §17.15.1.10).
 struct Hyph {
-    /// §17.15.1.52 hyphenationZone (points).
-    zone: f32,
+    /// §17.15.1.52 hyphenationZone (points), of files before compatibility mode 15 only.
+    zone: Option<f32>,
     /// §17.15.1.21 consecutiveHyphenLimit (0 = none).
     limit: usize,
     /// §17.15.1.40 doNotHyphenateCaps.
@@ -1732,11 +1732,12 @@ fn layout_uncached(
     let hyph = (doc.hyphenation.auto && !props.suppress_auto_hyphens.unwrap_or(false)).then(|| {
         let h = &doc.hyphenation;
         Hyph {
-            zone: h
-                .zone
-                .unwrap_or(bo_model::Hyphenation::DEFAULT_ZONE)
-                .to_pt()
-                .max(0.0),
+            zone: (!doc.modern_layout()).then(|| {
+                h.zone
+                    .unwrap_or(bo_model::Hyphenation::DEFAULT_ZONE)
+                    .to_pt()
+                    .max(0.0)
+            }),
             limit: usize::from(h.consecutive_limit.unwrap_or(0)),
             no_caps: h.no_caps,
         }
@@ -2473,7 +2474,7 @@ const FIT_EPS: f32 = 0.003;
 /// Split `word` at an automatic hyphenation point (ECMA-376 Part 1, §17.15.1.10)
 /// so that its first part and a hyphen fit after `cur` in a line `max` wide: the
 /// last point that fits, when the gap left without hyphenating is at least the
-/// hyphenation zone (§17.15.1.52) and the word is not in capitals with
+/// hyphenation zone (§17.15.1.52, before compatibility mode 15) and the word is not in capitals with
 /// §17.15.1.40 doNotHyphenateCaps. In a justified line (`squeeze`) the first part may be
 /// kept by narrowing the spaces, as a whole word is ([`squeeze_room`]), but against the
 /// line the next shorter part would leave (layout round 17: 960 lines, Times New Roman 11
@@ -2491,7 +2492,12 @@ fn hyphenate(
     squeeze: bool,
 ) -> Option<(Word, Word)> {
     let (_, ink0) = position(cur, start_x, tab);
-    if !cur.is_empty() && max - ink0 < h.zone {
+    // Measured (layout round 17, 432 lines, zones of 18 and 36 pt): mode 15 has no zone; before
+    // it the zone starts after the space behind the last word.
+    let space = cur.last().filter(|p| p.kind == Kind::Space);
+    if h.zone
+        .is_some_and(|zone| !cur.is_empty() && max - ink0 - space.map_or(0.0, |p| p.width) < zone)
+    {
         return None;
     }
     // The leading text pieces (real text with one offset per character).

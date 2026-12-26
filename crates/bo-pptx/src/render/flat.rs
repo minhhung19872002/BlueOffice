@@ -13,7 +13,7 @@
 //!
 //! Charts come as their drawing when flattened with fonts ([`flatten_with`]).
 //!
-//! What a flat shape cannot carry is left out: other graphic frames, ink, picture fills,
+//! What a flat shape cannot carry is left out: other graphic frames, picture fills,
 //! effects and 3-D (gradients and patterns come with their stops and preset).
 
 use super::{
@@ -67,6 +67,14 @@ pub struct FlatParagraph {
     pub bullet: bool,
     /// The mark is a number (§21.1.2.4.1 buAutoNum).
     pub numbered: bool,
+    /// Numbering scheme of a numbered paragraph (§20.1.10.61 ST_TextAutonumberScheme).
+    pub number_scheme: Option<String>,
+    /// First number of its sequence (`startAt`) when it is not 1.
+    pub number_start: Option<i32>,
+    /// Left margin of the text in EMU (§21.1.2.2.7 pPr@marL).
+    pub margin_left: Option<i64>,
+    /// First-line indent in EMU from the margin (`indent`), negative for hanging.
+    pub indent: Option<i64>,
 }
 
 /// A shape as the slide shows it, in EMU of the slide.
@@ -119,6 +127,8 @@ pub struct FlatShape {
     pub paragraphs: Vec<FlatParagraph>,
     /// Text anchor (`t`, `ctr`, `b`).
     pub anchor: Option<String>,
+    /// How text and shape fit each other (§21.1.2.1.1–§21.1.2.1.3); `None`: not said.
+    pub autofit: Option<bo_model::slide::Autofit>,
     /// Table content (geometry `table`).
     pub table: Option<FlatTable>,
     /// Gradient fill (`fill` holds its first stop for writers without gradients).
@@ -487,6 +497,16 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
                 Some(Bullet::Char(_) | Bullet::AutoNum { .. } | Bullet::Blip(_))
             ),
             numbered: matches!(ppr.bullet, Some(Bullet::AutoNum { .. })),
+            number_scheme: match &ppr.bullet {
+                Some(Bullet::AutoNum { scheme, .. }) => Some(scheme.clone()),
+                _ => None,
+            },
+            number_start: match &ppr.bullet {
+                Some(Bullet::AutoNum { start_at, .. }) => start_at.filter(|n| *n != 1),
+                _ => None,
+            },
+            margin_left: ppr.mar_l,
+            indent: ppr.indent,
         });
     }
     out
@@ -538,6 +558,19 @@ fn place(frame: &Frame, r: (f64, f64, f64, f64)) -> (i64, i64, i64, i64) {
         emu(r.2).max(0),
         emu(r.3).max(0),
     )
+}
+
+/// Whether a choice of an `mc:AlternateContent` is a chart of [MS-ODRAWXML] (`cx`).
+fn newer_chart(el: &bo_model::slide::XmlElement) -> bool {
+    el.elements().filter(|c| c.local() == "Choice").any(|c| {
+        c.elements().any(|e| {
+            e.elements()
+                .find(|g| g.local() == "graphic")
+                .and_then(|g| g.elements().find(|d| d.local() == "graphicData"))
+                .and_then(|d| d.attr("uri"))
+                == Some(bo_xlsx::chartex::CX_NS)
+        })
+    })
 }
 
 fn node(
@@ -640,6 +673,7 @@ fn node(
                     .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 picture: None,
                 paragraphs: if empty { Vec::new() } else { paras },
+                autofit: effective_body(&ch).autofit,
                 anchor: effective_body(&ch).anchor,
                 table: None,
                 gradient: grad,
@@ -748,6 +782,18 @@ fn node(
                 media: clip(cx, p),
                 ..FlatShape::default()
             });
+        }
+        // Content older readers cannot draw (ink §19.3.1.14, 3-D models, slide zooms, equations):
+        // the shapes that stand for it (ECMA-376 Part 3 §10.2.3 Fallback). A newer chart's
+        // stand-in only says that it cannot be shown.
+        ShapeNode::Other(el) if el.local() == "AlternateContent" && !newer_chart(el) => {
+            let fallback = el.elements().find(|c| c.local() == "Fallback");
+            for e in fallback
+                .into_iter()
+                .flat_map(bo_model::slide::XmlElement::elements)
+            {
+                node(cx, &crate::parse_node(e), frame, depth + 1, fonts, out);
+            }
         }
         ShapeNode::Group(g) => {
             let Some(x) = g.props.xfrm.as_ref() else {
@@ -1056,7 +1102,11 @@ pub fn flatten_slide_with(
             let first = out.shapes.len();
             node(&cx, n, Frame::root(), 0, &mut fonts, &mut out.shapes);
             if is_slide {
-                let id = n.nv().map(|v| v.id);
+                let id = n.nv().map(|v| v.id).or_else(|| {
+                    crate::ink::node_content_part(n)
+                        .and_then(crate::ink::content_part_nv)
+                        .map(|(id, _)| id)
+                });
                 for s in &mut out.shapes[first..] {
                     s.source_id = id;
                 }

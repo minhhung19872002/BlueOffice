@@ -12,6 +12,7 @@ import type {
   QueryStep,
   QueryWebTable,
 } from '@blueoffice/platform';
+import { moreStepParams } from './queryMoreSteps';
 
 /** Source kinds offered by the ribbon. */
 export type QuerySourceKind = 'csv' | 'json' | 'xml' | 'workbook' | 'folder' | 'web';
@@ -176,6 +177,8 @@ export type ColumnAction =
   | 'removeBlank'
   | 'unpivot'
   | 'unpivotOthers'
+  | 'fillDown'
+  | 'fillUp'
   | `type:${QueryColType}`;
 
 /** The step a column header menu action adds for `column` (of `columns`). */
@@ -196,6 +199,10 @@ export function columnStep(action: ColumnAction, column: string, columns: string
       return { op: 'removeDuplicates', columns: [column] };
     case 'removeBlank':
       return { op: 'filterRows', column, condition: 'isNotBlank' };
+    case 'fillDown':
+      return { op: 'fill', columns: [column] };
+    case 'fillUp':
+      return { op: 'fill', columns: [column], up: true };
     case 'unpivot':
       return { op: 'unpivot', columns: [column] };
     default:
@@ -272,7 +279,7 @@ export function stepLabel(step: QueryStep, t: Tr): string {
     case 'removeTop':
       return k(step.op, { count: step.count });
     default:
-      return k(step.op);
+      return k(step.op, moreStepParams(step, t));
   }
 }
 

@@ -466,6 +466,29 @@ fn make_ctx<'a>(
     }
 }
 
+/// Fill `idx` of the theme's style matrix: 1001+ → §20.1.4.1.7 bgFillStyleLst, 1..999 →
+/// §20.1.4.1.13 fillStyleLst. A picture is a relationship of the theme part, not of the
+/// slide using the fill, so it is named by its part here.
+fn theme_fill(theme: &Theme, idx: usize) -> Option<Fill> {
+    let mut fill = if idx >= 1001 {
+        theme.formats.bg_fill_styles.get(idx - 1001)
+    } else {
+        theme.formats.fill_styles.get(idx.checked_sub(1)?)
+    }
+    .cloned()?;
+    if let Fill::Picture(b) = &mut fill {
+        b.embed = b.embed.take().and_then(|id| {
+            theme
+                .info
+                .rels
+                .iter()
+                .find(|r| r.id == id && !r.external)
+                .map(|r| bo_opc::resolve_target(&theme.info.part_name, &r.target))
+        });
+    }
+    Some(fill)
+}
+
 /// A handout master (§19.3.1.24) or notes master (§19.3.1.27) part.
 fn is_page_master_part(part: &str) -> bool {
     let p = part.to_ascii_lowercase();
@@ -489,15 +512,7 @@ fn draw_background(
         // §19.3.1.4 bgRef: idx 1001+ → bgFillStyleLst, 1..999 → fillStyleLst.
         Background::Ref { idx, color } => {
             let ph = color.as_ref().map(|c| resolve(c, &cx.colors(None)));
-            let f = cx.theme.and_then(|t| {
-                if *idx >= 1001 {
-                    t.formats.bg_fill_styles.get(*idx as usize - 1001).cloned()
-                } else if *idx >= 1 {
-                    t.formats.fill_styles.get(*idx as usize - 1).cloned()
-                } else {
-                    None
-                }
-            });
+            let f = cx.theme.and_then(|t| theme_fill(t, *idx as usize));
             (f, ph)
         }
     };
@@ -978,15 +993,7 @@ fn style_fill(cx: &Ctx<'_>, st: Option<&ShapeStyle>) -> (Option<Fill>, Option<bo
         .as_ref()
         .map(|c| resolve(c, &cx.colors(None)));
     let idx = st.fill_ref.idx as usize;
-    let f = cx.theme.and_then(|t| {
-        if idx >= 1001 {
-            t.formats.bg_fill_styles.get(idx - 1001).cloned()
-        } else if idx >= 1 {
-            t.formats.fill_styles.get(idx - 1).cloned()
-        } else {
-            None
-        }
-    });
+    let f = cx.theme.and_then(|t| theme_fill(t, idx));
     (f, ph)
 }
 

@@ -5,6 +5,7 @@
 //! Hosts send one [`SheetCommand`] as JSON (`{"cmd": "format", …}`) and get a
 //! JSON value back. Every command that changes the workbook is one undo step.
 
+use super::flash_cmd;
 use super::pivot_cmd::{
     data_field, group_request, pivot_json, updated_spec, PivotFilterSpec, PivotSettings,
     PivotValueSpec,
@@ -263,10 +264,14 @@ pub enum SheetCommand {
         categories: Vec<crate::inspect::Category>,
     },
     /// Language of the interface (`en-US`, `vi-VN`): the names given to new tables and to
-    /// their columns without a header. Not part of the workbook.
+    /// their columns without a header, the labels of reports. Not part of the workbook.
     SetUiLanguage {
         /// Language tag.
         language: String,
+        /// The separators and date patterns follow the language too (hosts that do not
+        /// pass the regional settings of the system).
+        #[serde(default)]
+        numbers: bool,
     },
     /// Choices of the next PDF exports (CORE-FMT-002): PDF/A part (`"1b"`,
     /// `"2b"`, `"3b"`), tagged PDF and bookmarks. Returns the choices.
@@ -1896,7 +1901,7 @@ pub enum SheetCommand {
     },
     /// Analysis tool (`bo_sheet::analysis`): reads the values of `input` (and `input2` for
     /// two-sample tests, histogram bins and regression x), writes the output table at `dest`
-    /// or on a new sheet (`sheetName`). One undo step. Returns `{ sheet, range }`.
+    /// or on a new sheet (`sheetName`). One undo step. Returns `{ sheet, range, charts }`.
     Analysis {
         /// 0-based sheet the references are relative to.
         sheet: usize,
@@ -2502,7 +2507,7 @@ pub enum SheetCommand {
     /// Flash Fill: learn a text pattern from the filled cells of column `col` in the
     /// block of data around `row`, `col` (the other columns of the block are the
     /// sources; a header row is skipped) and fill its empty cells below the first
-    /// example. One undo step. Returns `{ found, filled }`; `found` is false when no
+    /// example; or the same along row `row` (`across`; absent: chosen from the data). One undo step. Returns `{ found, filled }`; `found` is false when no
     /// consistent, unambiguous pattern exists (nothing changes).
     FlashFill {
         /// 0-based sheet index.
@@ -2511,9 +2516,13 @@ pub enum SheetCommand {
         row: u32,
         /// Its column.
         col: u32,
+        /// Along the row (true) or the column (false).
+        #[serde(default)]
+        across: Option<bool>,
     },
     /// Flash Fill suggestion while `text` is typed in (`row`, `col`) (read only): the
-    /// values the other empty cells of the column would get, `{ cells: [[row, text]] }`
+    /// values the other empty cells of the column would get, `{ cells: [[row, text]],
+    /// across: false }`, or those of the row, `{ cells: [[col, text]], across: true }`
     /// (empty when no pattern begins with the typed text).
     FlashFillPreview {
         /// 0-based sheet index.
@@ -2776,106 +2785,8 @@ fn map_info(
 /// Most cells a Flash Fill suggestion lists.
 const MAX_FLASH_PREVIEW: usize = 5_000;
 
-fn non_empty(c: &Cell) -> bool {
+pub(super) fn non_empty(c: &Cell) -> bool {
     !matches!(c.value, CellValue::Empty) || c.formula.is_some()
-}
-
-/// Flash Fill over the block of data around `row`, `col`: the cells of column `col`
-/// to fill and their text, or `None` when no pattern fits the examples.
-///
-/// With `typing` (`row`, text being typed there), that row is not an example yet: the
-/// pattern is learned from the others and kept only when its result for `row` starts with
-/// the typed text — the suggestion shown while typing; the cells to fill exclude `row`.
-fn flash_fill_cells(
-    wb: &Workbook,
-    ws: &Worksheet,
-    row: u32,
-    col: u32,
-    locale: &bo_sheet::numfmt::Locale,
-    typing: Option<(u32, &str)>,
-) -> Option<Vec<(u32, String)>> {
-    use bo_sheet::flashfill::{flash_fill, Example};
-    let at = CellRef::new(row.min(MAX_ROWS - 1), col.min(MAX_COLS - 1));
-    let region = current_region(ws, CellRange::new(at, at));
-    let sources: Vec<u32> = (region.first.col..=region.last.col)
-        .filter(|&c| c != col)
-        .collect();
-    if sources.is_empty() {
-        return None;
-    }
-    // What the user sees in a cell (numbers and dates as formatted).
-    let text = |r: u32, c: u32| {
-        ws.cell(r, c)
-            .filter(|cell| non_empty(cell))
-            .map(|cell| bo_sheet::render::format_cell(wb, cell, locale).text)
-            .unwrap_or_default()
-    };
-    let mut examples: Vec<(u32, Example)> = Vec::new();
-    let mut targets: Vec<(u32, Vec<String>)> = Vec::new();
-    for r in region.first.row..=region.last.row {
-        let inputs: Vec<String> = sources.iter().map(|&c| text(r, c)).collect();
-        if typing.is_some_and(|(t, _)| t == r) {
-            targets.push((r, inputs));
-            continue;
-        }
-        let output = text(r, col);
-        if !output.is_empty() {
-            examples.push((r, Example { inputs, output }));
-        } else if !examples.is_empty() && inputs.iter().any(|s| !s.is_empty()) {
-            targets.push((r, inputs));
-        }
-    }
-    let rows: Vec<Vec<String>> = targets.iter().map(|(_, i)| i.clone()).collect();
-    let learn = |ex: &[(u32, Example)]| {
-        let ex: Vec<Example> = ex.iter().map(|(_, e)| e.clone()).collect();
-        flash_fill(&ex, &rows)
-    };
-    let mut result = learn(&examples);
-    // The first row may be a header ("Họ tên" | "Tên") rather than an example.
-    if result.is_none() && examples.len() >= 2 && examples[0].0 == region.first.row {
-        result = learn(&examples[1..]);
-    }
-    let result = result?;
-    let fills: Vec<(u32, String)> = targets
-        .iter()
-        .zip(result)
-        .filter_map(|((r, _), v)| v.map(|t| (*r, t)))
-        .collect();
-    let Some((at, typed)) = typing else {
-        return Some(fills);
-    };
-    // The typed text must begin what the pattern gives for its row.
-    let typed = typed.to_lowercase();
-    let own = fills.iter().find(|(r, _)| *r == at)?;
-    if typed.is_empty() || !own.1.to_lowercase().starts_with(&typed) {
-        return None;
-    }
-    Some(fills.into_iter().filter(|(r, _)| *r != at).collect())
-}
-
-/// Flash Fill stops at the first merged range of the column on either side of `row`.
-fn before_merges(
-    ws: &Worksheet,
-    row: u32,
-    col: u32,
-    fills: Vec<(u32, String)>,
-) -> Vec<(u32, String)> {
-    let (mut top, mut bottom) = (0, MAX_ROWS);
-    for m in ws
-        .merges
-        .iter()
-        .filter(|m| m.first.col <= col && col <= m.last.col)
-    {
-        if m.first.row > row {
-            bottom = bottom.min(m.first.row);
-        } else if m.last.row < row {
-            top = top.max(m.last.row + 1);
-        }
-    }
-    fills
-        .into_iter()
-        .filter(|(r, _)| (top..bottom).contains(r))
-        .collect()
 }
 
 /// Typed entries where they show: one entry for a covered cell goes to the top-left cell
@@ -3574,7 +3485,10 @@ impl SheetEngine {
         let locale = self.locale;
         self.guard(&cmd)?;
         match cmd {
-            C::SetUiLanguage { language } => {
+            C::SetUiLanguage { language, numbers } => {
+                if numbers {
+                    self.set_locale(&language);
+                }
                 self.set_ui_language(&language);
                 Ok(json!({ "ok": true }))
             }
@@ -4344,19 +4258,24 @@ impl SheetEngine {
                 })
             }
             C::InvalidCells { sheet } => self.invalid_cells(sheet),
-            C::FlashFill { sheet, row, col } => {
-                let fills =
-                    flash_fill_cells(self.wb()?, self.sheet(sheet)?, row, col, &locale, None);
-                let Some(fills) = fills else {
+            C::FlashFill {
+                sheet,
+                row,
+                col,
+                across,
+            } => {
+                let (wb, ws) = (self.wb()?, self.sheet(sheet)?);
+                let Some(fills) = flash_cmd::fills(wb, ws, (row, col), &locale, None, across)
+                else {
                     return Ok(json!({ "found": false, "filled": 0 }));
                 };
-                let fills = before_merges(self.sheet(sheet)?, row, col, fills);
-                let filled = fills.len();
+                let filled = fills.cells.len();
                 if filled > 0 {
                     self.edit(sheet, Recalc::All, |wb, _| {
                         let ws = &mut wb.sheets[sheet];
-                        for (r, text) in fills {
-                            let cell = ws.cells.entry((r, col)).or_default();
+                        for (i, text) in fills.cells {
+                            let at = if fills.across { (row, i) } else { (i, col) };
+                            let cell = ws.cells.entry(at).or_default();
                             cell.formula = None;
                             cell.value = CellValue::Text(text);
                         }
@@ -4375,22 +4294,15 @@ impl SheetEngine {
                 let fills = if typed.is_empty() || typed.starts_with('=') {
                     None
                 } else {
-                    flash_fill_cells(
-                        self.wb()?,
-                        self.sheet(sheet)?,
-                        row,
-                        col,
-                        &locale,
-                        Some((row, typed)),
-                    )
+                    let (wb, ws) = (self.wb()?, self.sheet(sheet)?);
+                    flash_cmd::fills(wb, ws, (row, col), &locale, Some(typed), None)
                 };
-                let fills = before_merges(self.sheet(sheet)?, row, col, fills.unwrap_or_default());
-                let cells: Vec<Value> = fills
-                    .into_iter()
+                let fills = fills.unwrap_or_default();
+                let cells: Vec<Value> = (fills.cells.into_iter())
                     .take(MAX_FLASH_PREVIEW)
-                    .map(|(r, t)| json!([r, t]))
+                    .map(|(i, t)| json!([i, t]))
                     .collect();
-                Ok(json!({ "cells": cells }))
+                Ok(json!({ "cells": cells, "across": fills.across }))
             }
             C::Inspect => self.inspect_json(),
             C::DocProperties => serde_json::to_value(self.props.get())
@@ -4593,13 +4505,8 @@ impl SheetEngine {
                 down,
                 insert,
             } => {
-                let out = self.edit(sheet, Recalc::All, |wb, adj| {
-                    bo_sheet::ops::shift_cells(wb, sheet, range.range(), down, insert, adj)
-                        .map_err(|e| EngineError::Sheet(e.to_string()))?;
-                    Ok(json!({ "ok": true }))
-                })?;
-                self.invalidate(Some(sheet));
-                Ok(out)
+                self.shift_cells(sheet, range.range(), down, insert)?;
+                Ok(json!({ "ok": true }))
             }
             C::WorkbookStats { sheet } => self.workbook_stats(sheet),
             C::Region { sheet, range } => {
@@ -4657,6 +4564,9 @@ impl SheetEngine {
                 has_header,
                 left_to_right,
             } => {
+                if self.sheet(sheet)?.own_view.is_some() {
+                    return Err(bad(super::view_cmd::OWN_VIEW_SORT));
+                }
                 let r = current_region(self.sheet(sheet)?, range.range());
                 let mut lines = r;
                 if has_header {

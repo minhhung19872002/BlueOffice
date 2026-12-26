@@ -145,7 +145,7 @@ impl Patch<'_> {
         let mut pairs = Vec::new();
         if let Some(Object::Dictionary(n)) = names {
             if let Ok(t) = n.get(b"EmbeddedFiles") {
-                self.name_pairs(t, &mut pairs, 0);
+                self.name_pairs(t, &mut pairs, &mut std::collections::HashSet::new(), 0);
             }
         }
         pairs

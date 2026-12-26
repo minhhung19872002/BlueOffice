@@ -266,6 +266,9 @@ impl Op {
             Op::EvenAndOddHeaders { .. } => changes.mark_headers(0),
             // Data parts are not laid out (bound controls change through `Blocks`).
             Op::CustomXml { .. } | Op::Glossary { .. } => {}
+            // Ink ([MS-ODRAWXML] §2.1.4) is drawn in the frame that names it, whatever it
+            // holds: a stroke lays out its paragraph only.
+            Op::Media { name, .. } if bo_model::ink::is_ink_name(name) => {}
             _ => changes.mark_all(),
         }
     }

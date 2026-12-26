@@ -5,6 +5,7 @@ import type {
   Platform,
   QueryDef,
   QueryStep,
+  QueryStepOp,
   SheetCommand,
   SheetHost,
 } from '@blueoffice/platform';
@@ -29,6 +30,7 @@ import {
   toBase64,
   uniqueName,
 } from '../src/queryModel';
+import { MORE_STEPS, MoreStepForm } from '../src/queryMoreSteps';
 
 afterEach(cleanup);
 
@@ -420,5 +422,75 @@ describe('Query properties', () => {
       description: 'From the shop',
       refreshMinutes: 15,
     });
+  });
+});
+
+describe('MoreStepForm', () => {
+  const open = (op: QueryStepOp, initial?: QueryStep, column?: string) => {
+    const onOk = vi.fn();
+    wrap(
+      <MoreStepForm
+        op={op}
+        initial={initial}
+        column={column}
+        columns={['Region', 'Month', 'Qty']}
+        onClose={vi.fn()}
+        onOk={onOk}
+      />,
+    );
+    return onOk;
+  };
+  const ok = () => fireEvent.click(screen.getByTestId('query-form-ok'));
+
+  it('every step has its texts', () => {
+    for (const [op, fields] of Object.entries(MORE_STEPS)) {
+      expect(i18n.exists(`sheetQuery.steps.${op}`), op).toBe(true);
+      expect(i18n.exists(`sheetQuery.stepText.${op}`), op).toBe(true);
+      if (fields.length === 0) continue;
+      open(op as QueryStepOp);
+      expect(screen.getByTestId('query-form').textContent, op).not.toContain('sheetQuery.');
+      cleanup();
+    }
+  });
+
+  it('builds a pivot of the clicked column', () => {
+    const onOk = open('pivot', undefined, 'Month');
+    fireEvent.change(screen.getByTestId('query-more-value'), { target: { value: 'Qty' } });
+    ok();
+    const step = { op: 'pivot', column: 'Month', value: 'Qty', aggregate: 'sum' } as const;
+    expect(onOk).toHaveBeenCalledWith(step);
+    expect(stepLabel(step, t)).toBe('Pivoted Month: Sum of Qty');
+  });
+
+  it('asks only for what the chosen part of text needs', () => {
+    const onOk = open('extractText', undefined, 'Region');
+    expect(screen.queryByTestId('query-more-delimiter')).toBeNull();
+    fireEvent.change(screen.getByTestId('query-more-how'), { target: { value: 'after' } });
+    fireEvent.change(screen.getByTestId('query-more-delimiter'), { target: { value: '' } });
+    ok();
+    expect(onOk).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toBe('Enter a delimiter.');
+    fireEvent.change(screen.getByTestId('query-more-delimiter'), { target: { value: ' ' } });
+    ok();
+    expect(onOk).toHaveBeenCalledWith({
+      op: 'extractText',
+      column: 'Region',
+      how: 'after',
+      delimiter: ' ',
+      name: '',
+    });
+  });
+
+  it('edits a saved step and refuses numbers out of range', () => {
+    const onOk = open('keepBottom', { op: 'keepBottom', count: 5 });
+    const box = screen.getByTestId<HTMLInputElement>('query-more-count');
+    expect(box.value).toBe('5');
+    fireEvent.change(box, { target: { value: '-1' } });
+    ok();
+    expect(onOk).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: '7' } });
+    ok();
+    expect(onOk).toHaveBeenCalledWith({ op: 'keepBottom', count: 7 });
+    expect(columnStep('fillUp', 'Qty', [])).toEqual({ op: 'fill', columns: ['Qty'], up: true });
   });
 });

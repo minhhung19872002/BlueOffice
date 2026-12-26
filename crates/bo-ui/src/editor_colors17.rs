@@ -11,6 +11,9 @@ use crate::reader_window::rounded;
 use crate::{Input, Key, Painter, TextStyle};
 use bo_render::{PathSeg, Rgba};
 
+#[path = "editor_colors31.rs"]
+mod access31;
+
 const SIZE: (f32, f32) = (510.0, 505.0);
 const FIELD: [f32; 4] = [25.0, 112.0, 270.0, 230.0];
 const BAR: [f32; 4] = [318.0, 112.0, 22.0, 230.0];

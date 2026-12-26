@@ -26,6 +26,13 @@ pub(crate) struct Props28 {
     open: Option<&'static str>,
 }
 
+impl Props28 {
+    /// Whether the lines of font `k` are folded away.
+    pub(super) fn folded31(&self, k: usize) -> bool {
+        self.folded.contains(&k)
+    }
+}
+
 /// What the document allows (ISO 32000-2, Table 22): label, bit.
 const RIGHTS: [(&str, u32); 9] = [
     ("pdfEditor12.rPrinting", 3),

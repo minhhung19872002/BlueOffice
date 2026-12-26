@@ -433,3 +433,29 @@ fn tab_after_typing_goes_to_the_next_field() {
     assert_eq!(name(s.next_form_field(false)).as_deref(), Some("Check1"));
     assert_eq!(name(s.next_form_field(false)).as_deref(), Some("Dropdown1"));
 }
+
+/// Edits from before an enforced restriction are held while it holds and can be undone after.
+#[test]
+fn undo_steps_wait_for_the_end_of_the_protection() {
+    let mut s = Session::new(doc(&["ab"]));
+    let start = s.doc().clone();
+    caret(&mut s, 0, 2);
+    s.insert_form_field("text").unwrap();
+    let protection = |enforced| {
+        Some(DocProtection {
+            edit: "forms".into(),
+            enforced,
+            ..DocProtection::default()
+        })
+    };
+    s.set_protection(protection(true));
+    assert!(!s.undo());
+    let end = end_of(&s, 0);
+    caret(&mut s, 0, end);
+    s.set_form_value("x").unwrap();
+    s.set_protection(protection(false));
+    assert!(s.undo(), "the value filled in");
+    assert!(s.undo(), "the field");
+    assert_eq!(s.doc().sections, start.sections);
+    assert!(!s.undo());
+}

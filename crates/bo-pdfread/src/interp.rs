@@ -55,6 +55,8 @@ fn scale_of(m: M) -> f32 {
 const MAX_OPS: u64 = 4_000_000;
 /// Time budget for one page.
 const MAX_TIME_MS: u128 = 6_000;
+/// Most bytes of decoded pictures on one page.
+const PAGE_IMAGE_BYTES: usize = 768 << 20;
 
 /// Decoded pictures shared by the pages of a document.
 #[derive(Default)]
@@ -178,7 +180,8 @@ struct Gs {
     /// Blend mode (§11.3.5, ExtGState `/BM`); `None` = Normal.
     blend: Option<BlendMode>,
     /// Soft mask (§11.6.5, ExtGState `/SMask`) in page space.
-    smask: Option<Rc<SoftMask>>,
+    /// And what copying it costs, in operators.
+    smask: Option<Rc<(SoftMask, u64)>>,
     /// Clips pushed while this state was current.
     clips: u32,
     /// Overprint of fills and strokes (§8.7.4.5, ExtGState `/op` and `/OP`).
@@ -306,6 +309,10 @@ pub(crate) struct Interp<'s, 'a> {
     depth: u32,
     ops: u64,
     started: Instant,
+    /// The budget is spent ([`Self::over_budget`]).
+    stopped: bool,
+    /// Bytes of the pictures on the page.
+    image_bytes: usize,
     /// Marked content nesting: whether each level hides its content.
     marked: Vec<bool>,
     /// `/BOLine <</N n>> BDC` sequences open (BlueEditor's split text objects), innermost last.
@@ -354,6 +361,8 @@ impl<'s, 'a> Interp<'s, 'a> {
             depth: 0,
             ops: 0,
             started: Instant::now(),
+            stopped: false,
+            image_bytes: 0,
             marked: Vec::new(),
             bo_marks: Vec::new(),
             spans: Vec::new(),
@@ -419,16 +428,27 @@ impl<'s, 'a> Interp<'s, 'a> {
         self.hidden_depth > 0
     }
 
+    /// Whether the page has had its share of operators or, looking at the `clock`, of time.
+    /// Once it has, every form and pattern being drawn ends.
+    fn over_budget(&mut self, clock: bool) -> bool {
+        self.stopped = self.stopped
+            || self.ops > MAX_OPS
+            || clock && self.started.elapsed().as_millis() > MAX_TIME_MS;
+        self.stopped
+    }
+
     /// Run a content stream.
     pub(crate) fn run(&mut self, content: &[u8]) {
         let mut lexer = Lexer::new(content);
         let mut path_start: Option<usize> = None;
         while let Some(op) = lexer.next() {
             self.ops += 1;
-            if self.ops > MAX_OPS
-                || (self.ops.is_multiple_of(4096)
-                    && self.started.elapsed().as_millis() > MAX_TIME_MS)
-            {
+            // Operators that unpack streams or run other content look at the clock each time.
+            let slow = matches!(
+                op.name.as_slice(),
+                b"Do" | b"cs" | b"CS" | b"scn" | b"SCN" | b"sh" | b"gs" | b"Tf" | b"BI"
+            );
+            if self.over_budget(slow || self.ops.is_multiple_of(256)) {
                 break;
             }
             if self.out.objects.is_some() && self.depth == 0 {
@@ -834,12 +854,14 @@ impl<'s, 'a> Interp<'s, 'a> {
         self.op_inner(op);
         let end = self.clip_mark.take().unwrap_or(self.out.commands.len());
         if end > start {
+            // The mask is copied into the group.
+            self.ops += mask.as_ref().map_or(0, |m| m.1);
             self.out.commands.insert(end, Command::PopGroup);
             self.out.commands.insert(
                 start,
                 Command::PushGroup {
                     blend: group_blend,
-                    mask: mask.as_ref().map(|m| Box::new(SoftMask::clone(m))),
+                    mask: mask.as_ref().map(|m| Box::new(m.0.clone())),
                     knockout: false,
                     isolated: false,
                 },
@@ -1212,7 +1234,12 @@ impl<'s, 'a> Interp<'s, 'a> {
                 }
                 b"SMask" => {
                     self.gs.smask = match v {
-                        Object::Dictionary(m) => self.soft_mask(m).map(Rc::new),
+                        Object::Dictionary(m) => {
+                            // Masks inside it were counted when they were drawn.
+                            let before = self.ops;
+                            let m = self.soft_mask(m);
+                            m.map(|m| Rc::new((m, self.ops - before)))
+                        }
                         _ => None,
                     };
                 }
@@ -1352,6 +1379,11 @@ impl<'s, 'a> Interp<'s, 'a> {
             .as_ref()
             .and_then(|(d, i)| ttf_parser::Face::parse(d, *i).ok());
         for (code, len) in font.codes(s) {
+            // Characters count like operators: a long string can be shown very often.
+            self.ops += 1;
+            if self.over_budget(self.ops.is_multiple_of(256)) {
+                break;
+            }
             let text = font.text(code);
             let space = code == 32 && len == 1;
             let (w0, advance) = if let Some(_t3) = &font.type3 {
@@ -1854,7 +1886,14 @@ impl<'s, 'a> Interp<'s, 'a> {
         } else {
             format!("{key}{PIXELATED}")
         };
-        self.out.images.insert(key.clone(), img);
+        if !self.out.images.contains_key(&key) {
+            // Pictures past the page's share of memory are left out.
+            if self.image_bytes + img.pixels.len() > PAGE_IMAGE_BYTES {
+                return;
+            }
+            self.image_bytes += img.pixels.len();
+            self.out.images.insert(key.clone(), img);
+        }
         let alpha = self.gs.fill_alpha;
         if alpha < 0.999 {
             self.out.commands.push(Command::PushOpacity { alpha });
@@ -2411,8 +2450,11 @@ impl<'s, 'a> Interp<'s, 'a> {
         self.gs.fill.clone_from(&vals);
         self.gs.stroke_cs = cs;
         self.gs.stroke = vals;
-        for j in j0..j1 {
+        'cells: for j in j0..j1 {
             for i in i0..i1 {
+                if self.stopped {
+                    break 'cells;
+                }
                 let cell = mul([1.0, 0.0, 0.0, 1.0, i as f32 * xs, j as f32 * ys], m);
                 // run_form multiplies onto the current matrix: start from identity.
                 self.gs.ctm = IDENTITY;

@@ -44,6 +44,7 @@ mod read;
 mod repair;
 mod richdata;
 mod scenario;
+mod sheetdata;
 pub mod slicer;
 pub mod sparkline;
 mod styles;

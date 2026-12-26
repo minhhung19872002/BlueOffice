@@ -3,8 +3,10 @@
 //! the small toolbar over the selection (four colours for one drawing, the align commands for
 //! several). Sizes are logical pixels measured on the reference editor; the drawings are ours.
 use crate::editor_format::{arrow, frame, TEXT};
+use crate::editor_panes31::item31;
 use crate::editor_window::{inside, EditorWindow};
 use crate::reader_icons::{self, Ink};
+use crate::{AccessItem, AccessRole};
 use crate::{Input, Key, Painter};
 use bo_pdfread::{Annot, AnnotKind, LineStyle, ShapeLook};
 use bo_render::{PathSeg, Rgba};
@@ -192,6 +194,35 @@ impl EditorWindow {
             _ => return false,
         }
         true
+    }
+
+    /// The rows of the open line style menu for assistive technology (round 31).
+    pub(crate) fn styles31(&self) -> Option<Vec<AccessItem>> {
+        let (r, at) = self.k18.menu?;
+        let h = self.px18(ROW_H);
+        let rows = styles(self.k18.shown.look.closed);
+        let mut out: Vec<AccessItem> = Vec::with_capacity(rows.len() + 1);
+        let mut y = r[1];
+        for (i, s) in rows.iter().enumerate() {
+            let name = match s {
+                LineStyle::Solid => self.t("pdfEditor11.solid"),
+                LineStyle::Dashed(_) => format!("{} {i}", self.t("pdfEditor11.dashed")),
+                LineStyle::Cloudy(n) => format!("{} {n}", self.t("pdfEditor31.pane.cloudy")),
+            };
+            let b = [r[0], y, r[2], h];
+            let mut a = item31(format!("style:{i}"), name, AccessRole::MenuItem, b);
+            a.selected = i == at;
+            out.push(a);
+            y += h;
+        }
+        let name = self.t("pdfEditor11.lineStyle");
+        let name = name.trim_end_matches(':').to_owned();
+        out.push(item31("over".into(), name, AccessRole::Menu, r));
+        Some(out)
+    }
+
+    pub(crate) fn style_focus31(&self) -> Option<String> {
+        self.k18.menu.map(|(_, at)| format!("style:{at}"))
     }
 
     /// The toolbar for the selection as it is on screen.

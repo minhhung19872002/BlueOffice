@@ -175,6 +175,9 @@ pub enum SecurityCommand {
     },
     /// BlueDoc: allow changes only in editable regions (`w:edit="readOnly"`).
     RestrictEditing {
+        /// Comments may be added everywhere (`w:edit="comments"`).
+        #[serde(default)]
+        comments: bool,
         /// Password to stop the protection; empty = none.
         #[serde(default)]
         password: String,
@@ -588,6 +591,27 @@ fn settings_part(pkg: &bo_opc::Package) -> Option<String> {
     pkg.related_part(&main, REL_SETTINGS).ok().flatten()
 }
 
+/// The parts [`FileSecurity::read`] looks at, without inflating the content of the file:
+/// what the package itself is related to except its main part (properties, labels), the
+/// label metadata part and the document settings.
+fn metadata_parts(bytes: &[u8]) -> bo_opc::Result<bo_opc::Package> {
+    let limits = bo_opc::Limits::default();
+    let rels = bo_opc::Package::read_parts(bytes, &limits, |n| {
+        n.to_ascii_lowercase().ends_with(".rels")
+    })?;
+    let mut wanted = vec![LABEL_INFO_PART.to_owned()];
+    wanted.extend(settings_part(&rels));
+    for r in rels.relationships("/").unwrap_or_default() {
+        if r.rel_type != bo_opc::REL_OFFICE_DOCUMENT && r.mode == bo_opc::TargetMode::Internal {
+            wanted.push(bo_opc::resolve_target("/", &r.target));
+        }
+    }
+    bo_opc::Package::read_parts(bytes, &limits, |n| {
+        n.to_ascii_lowercase().ends_with(".rels")
+            || wanted.iter().any(|w| n.eq_ignore_ascii_case(w))
+    })
+}
+
 /// Labels written by other products: `MSIP_Label_<id>_<field>` custom
 /// properties and `clbl:label` elements of the label metadata part.
 fn foreign_labels(pkg: &bo_opc::Package, props: &[CustomProperty]) -> Vec<ForeignLabel> {
@@ -645,7 +669,7 @@ fn foreign_labels(pkg: &bo_opc::Package, props: &[CustomProperty]) -> Vec<Foreig
 impl FileSecurity {
     /// Reads the security metadata of an OOXML package (anything else: none).
     pub fn read(bytes: &[u8]) -> FileSecurity {
-        let Ok(pkg) = bo_opc::Package::read(bytes, &bo_opc::Limits::default()) else {
+        let Ok(pkg) = metadata_parts(bytes) else {
             return FileSecurity::default();
         };
         let custom = custom::read_custom_properties(&pkg).unwrap_or_default();
@@ -809,10 +833,17 @@ impl FileSecurity {
             .is_some_and(|p| p.enforced && p.edit == "readOnly")
     }
 
-    /// docx: starts restricted editing.
-    pub fn protect_doc(&mut self, password: &str) -> Result<()> {
+    /// docx: only comments (and editable regions) may change (`comments`, enforced).
+    pub fn comments_only(&self) -> bool {
+        self.doc_protection()
+            .is_some_and(|p| p.enforced && p.edit == "comments")
+    }
+
+    /// docx: starts restricted editing; `comments`: comments stay allowed.
+    pub fn protect_doc(&mut self, password: &str, comments: bool) -> Result<()> {
+        let edit = if comments { "comments" } else { "readOnly" };
         let mut a: Attrs = vec![
-            ("w:edit".into(), "readOnly".into()),
+            ("w:edit".into(), edit.into()),
             ("w:enforcement".into(), "1".into()),
         ];
         a.extend(prefixed_hash("w:", password)?);

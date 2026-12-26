@@ -343,7 +343,7 @@ fn weekend_from_code(code: i64) -> Option<[bool; 7]> {
 fn holidays(ctx: &Ctx, v: Option<&Value>) -> Result<HashSet<i64>, ErrorKind> {
     let mut out = HashSet::new();
     if let Some(v) = v {
-        for x in flatten(ctx, v) {
+        for x in flatten(ctx, v)? {
             match x {
                 Value::Number(n) => {
                     out.insert(n.floor() as i64);

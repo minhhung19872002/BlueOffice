@@ -344,8 +344,8 @@ function LayoutPage({
     const text = page[which] ?? '';
     const head = which === 'header';
     const style = {
-      left: ml * scale,
-      right: mr * scale,
+      left: (page.hfSides?.[0] ?? ml) * scale,
+      right: (page.hfSides?.[1] ?? mr) * scale,
       ...(head ? { top: mh * scale } : { bottom: mf * scale }),
       height: Math.max(24, (head ? mt - mh : mb - mf) * scale),
     };

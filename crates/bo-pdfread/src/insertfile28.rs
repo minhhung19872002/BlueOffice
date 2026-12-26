@@ -29,7 +29,7 @@ impl Patch<'_> {
         if let Some(Object::Dictionary(names)) = self.entry(&cat, b"Names") {
             let mut pairs = Vec::new();
             if let Ok(t) = names.get(b"EmbeddedFiles") {
-                self.name_pairs(t, &mut pairs, 0);
+                self.name_pairs(t, &mut pairs, &mut std::collections::HashSet::new(), 0);
             }
             let flat = pairs
                 .into_iter()
@@ -130,7 +130,7 @@ impl Patch<'_> {
         };
         let mut pairs = Vec::new();
         if let Ok(t) = names.get(b"EmbeddedFiles") {
-            self.name_pairs(t, &mut pairs, 0);
+            self.name_pairs(t, &mut pairs, &mut std::collections::HashSet::new(), 0);
         }
         for pair in new.chunks_exact(2) {
             let Object::String(k, _) = &pair[0] else {

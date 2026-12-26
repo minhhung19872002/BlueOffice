@@ -39,18 +39,12 @@
   display: grid;
   grid-template-columns: repeat(7, 52px);
   gap: 4px;
+  max-height: min(420px, 70vh);
   padding: 6px;
+  overflow: auto;
 }
 
-.wordArt {
-  display: grid;
-  grid-template-columns: repeat(3, 52px);
-  gap: 4px;
-  padding: 6px;
-}
-
-.shapeLooks button,
-.wordArt button {
+.shapeLooks button {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -62,15 +56,8 @@
   cursor: pointer;
 }
 
-.wordArt button {
-  font-size: 26px;
-  font-weight: 700;
-}
-
 .shapeLooks button:hover,
-.shapeLooks button:focus-visible,
-.wordArt button:hover,
-.wordArt button:focus-visible {
+.shapeLooks button:focus-visible {
   border-color: var(--bo-app-accent);
 }
 

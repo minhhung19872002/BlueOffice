@@ -553,6 +553,7 @@ impl ReaderWindow {
         }
         if panel == Some(Panel::Pages) {
             self.paint_view_mark9(p, r);
+            self.paint_drop31(p, r);
         }
     }
 

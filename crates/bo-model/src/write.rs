@@ -127,7 +127,28 @@ impl Raw {
 
 /// Stable hash used for fingerprints (FNV-1a over a `Hash` impl; deterministic across runs and targets).
 pub fn fingerprint<T: std::hash::Hash + ?Sized>(v: &T) -> u64 {
+    /// `P[n]`: the FNV prime to the power `n`, i.e. `n` zero bytes hashed at once.
+    const P: [u64; 9] = {
+        let mut p = [1u64; 9];
+        let mut i = 1;
+        while i < p.len() {
+            p[i] = p[i - 1].wrapping_mul(0x0100_0000_01b3);
+            i += 1;
+        }
+        p
+    };
     struct Fnv(u64);
+    impl Fnv {
+        /// The `len` little-endian bytes of `v`; most integers of a model are small.
+        fn integer(&mut self, mut v: u64, mut len: usize) {
+            while v != 0 {
+                self.0 = (self.0 ^ (v & 0xff)).wrapping_mul(P[1]);
+                v >>= 8;
+                len -= 1;
+            }
+            self.0 = self.0.wrapping_mul(P[len]);
+        }
+    }
     impl std::hash::Hasher for Fnv {
         fn finish(&self) -> u64 {
             self.0
@@ -135,8 +156,17 @@ pub fn fingerprint<T: std::hash::Hash + ?Sized>(v: &T) -> u64 {
         fn write(&mut self, bytes: &[u8]) {
             for b in bytes {
                 self.0 ^= u64::from(*b);
-                self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+                self.0 = self.0.wrapping_mul(P[1]);
             }
+        }
+        fn write_u32(&mut self, v: u32) {
+            self.integer(v.to_le().into(), 4);
+        }
+        fn write_u64(&mut self, v: u64) {
+            self.integer(v.to_le(), 8);
+        }
+        fn write_usize(&mut self, v: usize) {
+            self.integer(v.to_le() as u64, size_of::<usize>());
         }
     }
     let mut h = Fnv(0xcbf2_9ce4_8422_2325);
@@ -185,6 +215,9 @@ pub struct SourcePackage {
     /// settings patched).
     #[serde(default)]
     pub borders_do_not_surround: (bool, bool),
+    /// §17.15.1 doNotShadeFormData as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub do_not_shade_form_data: bool,
     /// `documentProtection` as read (changed ⇒ the settings part is patched).
     #[serde(default)]
     pub protection: Option<crate::form::DocProtection>,
@@ -312,6 +345,9 @@ pub struct DocDesign {
     /// §17.15.1.19 bordersDoNotSurroundFooter: the same for the footer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub borders_do_not_surround_footer: bool,
+    /// §17.15.1 doNotShadeFormData: form field results are not drawn on grey.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_shade_form_data: bool,
     /// Theme part authored by BlueOffice (`word/theme/theme1.xml`, DrawingML
     /// §20.1.6.9 theme) replacing the one of the source package; `None` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -321,6 +357,10 @@ pub struct DocDesign {
     /// (§17.3.2.6); follows the theme when it changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub theme_colors: Vec<(String, Color)>,
+    /// §17.15.1.20 clrSchemeMapping: the entries that are not the default mapping
+    /// ([`crate::theme_color::scheme_map`]). Read only; the settings part keeps the element.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_map: Vec<(String, String)>,
     /// Id of the BlueOffice theme applied (`theme_xml`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_id: Option<String>,
@@ -534,7 +574,7 @@ impl Document {
     pub fn run_color(&self, rp: &RunProps) -> Option<Color> {
         rp.theme_color
             .as_ref()
-            .and_then(|t| t.resolve(&self.design.theme_colors))
+            .and_then(|t| t.resolve_mapped(&self.design.theme_colors, &self.design.color_map))
             .or(rp.color)
     }
 
@@ -1028,7 +1068,11 @@ impl DocGridType {
     }
     /// Line heights snap to the line pitch.
     pub fn snaps_lines(self) -> bool {
-        matches!(self, DocGridType::Lines | DocGridType::LinesAndChars)
+        // [MS-OE376] §2.18.18: `snapToChars` adds the line pitch too.
+        matches!(
+            self,
+            DocGridType::Lines | DocGridType::LinesAndChars | DocGridType::SnapToChars
+        )
     }
 }
 
@@ -2439,6 +2483,34 @@ pub struct Anchor {
     /// over lower (equal values keep document order). 0 when not given.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub relative_height: u32,
+    /// Layout › Position options (`locked`, `allowOverlap`, `layoutInCell`).
+    #[serde(default, skip_serializing_if = "AnchorFlags::is_default")]
+    pub flags: AnchorFlags,
+    /// Size and position as a percentage of the page or its margins ([MS-DOCX] `wp14`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<Box<crate::relative::Percents>>,
+}
+
+/// Switches of a floating object (ECMA-376 Part 1, §20.4.2.3 anchor), each `false` for the value
+/// new objects have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AnchorFlags {
+    /// `locked="1"`: the anchor stays in its paragraph.
+    pub locked: bool,
+    /// `allowOverlap="0"`.
+    pub no_overlap: bool,
+    /// `layoutInCell="0"`.
+    pub out_of_cell: bool,
+}
+
+impl AnchorFlags {
+    /// Nothing differs from a new object.
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub fn is_default(&self) -> bool {
+        *self == AnchorFlags::default()
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -2630,14 +2702,18 @@ pub struct ObjectLabel {
     pub name: String,
     /// `hidden`: a floating object is not drawn and text does not wrap around it.
     pub hidden: bool,
+    /// Lock aspect ratio (`noChangeAspect` of §20.1.2.2.19 graphicFrameLocks); `None` when the
+    /// file does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_aspect: Option<bool>,
 }
 
 impl ObjectLabel {
     /// The label of a `docPr`: `None` for a shown object without a name of its own. Names
     /// of a kind and a number are the application's.
     pub fn read(name: &str, hidden: bool) -> Option<Box<Self>> {
-        const KINDS: [&str; 7] = [
-            "picture", "image", "shape", "text box", "textbox", "object", "chart",
+        const KINDS: [&str; 8] = [
+            "ink", "picture", "image", "shape", "text box", "textbox", "object", "chart",
         ];
         let name = name.trim();
         let auto = name.rsplit_once(' ').is_some_and(|(kind, n)| {
@@ -2649,12 +2725,31 @@ impl ObjectLabel {
             Box::new(Self {
                 name: name.to_owned(),
                 hidden,
+                lock_aspect: None,
             })
         })
     }
 }
 
 impl Image {
+    /// Width and height keep their proportion when one is changed: what the object says, else
+    /// yes for a picture and no for a shape.
+    pub fn locks_aspect(&self) -> bool {
+        self.lock_aspect().unwrap_or(self.shape.is_none())
+    }
+
+    /// What the object itself says about [`Image::locks_aspect`].
+    pub fn lock_aspect(&self) -> Option<bool> {
+        self.label.as_ref().and_then(|l| l.lock_aspect)
+    }
+
+    /// Sets [`Image::lock_aspect`].
+    pub fn set_lock_aspect(&mut self, lock: Option<bool>) {
+        let mut l = self.label.take().unwrap_or_default();
+        l.lock_aspect = lock;
+        self.label = (*l != ObjectLabel::default()).then_some(l);
+    }
+
     /// The object is floating and hidden (§20.4.2.5 docPr `hidden`).
     pub fn is_hidden(&self) -> bool {
         self.anchor.is_some() && self.label.as_ref().is_some_and(|l| l.hidden)
@@ -3627,7 +3722,7 @@ pub struct Style {
     pub tblpr: Option<TableProps>,
     /// §17.7.6.6 tblStylePr (and the style's own `w:tcPr`) as read; the XML itself stays in
     /// `extra` for the round trip.
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_parts: Vec<crate::table_style::TablePart>,
     /// §17.7.4.19 uiPriority: sort order in the style lists (lower first; absent = first).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3703,6 +3798,7 @@ impl Style {
                 self.unhide_when_used,
             ),
             (self.hidden, self.auto_redefine, self.custom, &self.extra),
+            &self.table_parts,
         ))
     }
 }
@@ -3876,6 +3972,22 @@ pub struct Numbering {
     pub abstracts: Vec<AbstractNum>,
     /// Numbering instances.
     pub nums: Vec<Num>,
+    /// Abstract definitions that belong to a numbering style.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub style_links: Vec<NumStyleLink>,
+}
+
+/// An abstract numbering that belongs to a numbering (list) style.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct NumStyleLink {
+    /// The abstract definition.
+    pub abstract_id: i32,
+    /// The numbering style's id.
+    pub style: String,
+    /// `true`: the style's own definition (§17.9.27 styleLink); `false`: a list that takes
+    /// its levels from the style (§17.9.21 numStyleLink). The reader copies the levels, so
+    /// both kinds hold them.
+    pub definition: bool,
 }
 
 impl Numbering {
@@ -4180,9 +4292,25 @@ mod tests {
         assert_eq!(n.start(r), 1);
     }
 
+    /// Integers hash like their bytes: fingerprints are stored in files as ids.
+    struct Bytes<'a>(&'a [u8]);
+    impl std::hash::Hash for Bytes<'_> {
+        fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+            h.write(self.0);
+        }
+    }
+
     #[test]
     fn fingerprint_is_stable() {
         assert_eq!(fingerprint("abc"), fingerprint("abc"));
         assert_ne!(fingerprint("abc"), fingerprint("abd"));
+        for v in [0u64, 1, 0xff00, 0x0100_0000_0000_0000, u64::MAX, 1 << 31] {
+            assert_eq!(fingerprint(&v), fingerprint(&Bytes(&v.to_ne_bytes())));
+            let (w, n) = (v as u32, v as usize);
+            assert_eq!(fingerprint(&w), fingerprint(&Bytes(&w.to_ne_bytes())));
+            assert_eq!(fingerprint(&n), fingerprint(&Bytes(&n.to_ne_bytes())));
+            let i = v as isize;
+            assert_eq!(fingerprint(&i), fingerprint(&Bytes(&i.to_ne_bytes())));
+        }
     }
 }

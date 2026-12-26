@@ -46,6 +46,15 @@ pub(crate) enum Ps {
     IfElse(Vec<Ps>, Vec<Ps>),
 }
 
+/// Most functions in one: real gradients stitch a few hundred.
+const MAX_PARTS: u32 = 20_000;
+
+/// `v` between `a` and `b` in either order; damaged files give intervals backwards and numbers
+/// that are none, where `f32::clamp` panics.
+fn within(v: f32, a: f32, b: f32) -> f32 {
+    v.max(a.min(b)).min(a.max(b))
+}
+
 fn nums(doc: &Document, o: Option<&Object>) -> Vec<f32> {
     let Some(o) = o else { return Vec::new() };
     let o = doc.dereference(o).map_or(o, |(_, o)| o);
@@ -64,13 +73,23 @@ fn nums(doc: &Document, o: Option<&Object>) -> Vec<f32> {
 impl Function {
     /// Parse a function object (dictionary or stream), or an array of them.
     pub(crate) fn parse(doc: &Document, o: &Object, depth: u32) -> Option<Self> {
+        let mut left = MAX_PARTS;
+        Self::parse_part(doc, o, depth, &mut left)
+    }
+
+    /// [`Self::parse`] with how many more functions may be read: stitched functions that list
+    /// one another many times would never end.
+    fn parse_part(doc: &Document, o: &Object, depth: u32, left: &mut u32) -> Option<Self> {
+        *left = left.checked_sub(1)?;
         if depth > 8 {
             return None;
         }
         let o = doc.dereference(o).map_or(o, |(_, o)| o);
         if let Object::Array(a) = o {
-            let fs: Option<Vec<Function>> =
-                a.iter().map(|f| Self::parse(doc, f, depth + 1)).collect();
+            let fs: Option<Vec<Function>> = a
+                .iter()
+                .map(|f| Self::parse_part(doc, f, depth + 1, left))
+                .collect();
             return fs.map(Function::Array);
         }
         let (dict, data): (&Dictionary, Option<Vec<u8>>) = match o {
@@ -144,8 +163,10 @@ impl Function {
             3 => {
                 let fs = dict.get(b"Functions").ok()?;
                 let fs = doc.dereference(fs).map_or(fs, |(_, o)| o).as_array().ok()?;
-                let functions: Option<Vec<Function>> =
-                    fs.iter().map(|f| Self::parse(doc, f, depth + 1)).collect();
+                let functions: Option<Vec<Function>> = fs
+                    .iter()
+                    .map(|f| Self::parse_part(doc, f, depth + 1, left))
+                    .collect();
                 Some(Function::Stitching {
                     domain: d2,
                     functions: functions?,
@@ -183,11 +204,7 @@ impl Function {
         match self {
             Function::Array(fs) => fs.iter().flat_map(|f| f.eval(x)).collect(),
             Function::Exponential { domain, c0, c1, n } => {
-                let t = x
-                    .first()
-                    .copied()
-                    .unwrap_or(0.0)
-                    .clamp(domain[0], domain[1]);
+                let t = within(x.first().copied().unwrap_or(0.0), domain[0], domain[1]);
                 let tn = if (*n - 1.0).abs() < f32::EPSILON {
                     t
                 } else {
@@ -204,11 +221,7 @@ impl Function {
                 bounds,
                 encode,
             } => {
-                let t = x
-                    .first()
-                    .copied()
-                    .unwrap_or(0.0)
-                    .clamp(domain[0], domain[1]);
+                let t = within(x.first().copied().unwrap_or(0.0), domain[0], domain[1]);
                 let k = bounds.iter().take_while(|b| t >= **b).count();
                 let k = k.min(functions.len().saturating_sub(1));
                 let lo = if k == 0 { domain[0] } else { bounds[k - 1] };
@@ -241,11 +254,7 @@ impl Function {
                 for (i, s) in size.iter().enumerate() {
                     let d0 = domain.get(2 * i).copied().unwrap_or(0.0);
                     let d1 = domain.get(2 * i + 1).copied().unwrap_or(1.0);
-                    let xi = x
-                        .get(i)
-                        .copied()
-                        .unwrap_or(0.0)
-                        .clamp(d0.min(d1), d0.max(d1));
+                    let xi = within(x.get(i).copied().unwrap_or(0.0), d0, d1);
                     let e = if (d1 - d0).abs() < 1e-9 {
                         encode[2 * i]
                     } else {
@@ -265,10 +274,7 @@ impl Function {
                         let bit = (index * outputs + j) * (*bps as usize);
                         let v = read_bits(samples, bit, *bps) as f32 / max;
                         let (d0, d1) = (decode[2 * j], decode[2 * j + 1]);
-                        (d0 + v * (d1 - d0)).clamp(
-                            range[2 * j].min(range[2 * j + 1]),
-                            range[2 * j].max(range[2 * j + 1]),
-                        )
+                        within(d0 + v * (d1 - d0), range[2 * j], range[2 * j + 1])
                     })
                     .collect()
             }
@@ -285,7 +291,7 @@ impl Function {
                             domain.get(2 * i).copied().unwrap_or(0.0),
                             domain.get(2 * i + 1).copied().unwrap_or(1.0),
                         );
-                        v.clamp(d0.min(d1), d0.max(d1))
+                        within(*v, d0, d1)
                     })
                     .collect();
                 let mut budget = 100_000_u32;
@@ -300,7 +306,7 @@ impl Function {
                 stack[stack.len() - n..]
                     .iter()
                     .enumerate()
-                    .map(|(i, v)| v.clamp(range[2 * i], range[2 * i + 1]))
+                    .map(|(i, v)| within(*v, range[2 * i], range[2 * i + 1]))
                     .collect()
             }
         }

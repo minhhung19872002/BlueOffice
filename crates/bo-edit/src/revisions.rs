@@ -876,10 +876,14 @@ fn resolve_table(t: &Table, f: Filter<'_>, accept: bool) -> Option<Table> {
             keep
         });
     }
-    t2.rows.retain(|row| {
+    for i in (0..t2.rows.len()).rev() {
+        let row = &t2.rows[i];
         let gone = (hit(&row.props.del) && accept) || (hit(&row.props.ins) && !accept);
-        !gone && !row.cells.is_empty()
-    });
+        if gone || row.cells.is_empty() {
+            // Row-level controls opening or closing at the row stay balanced (§17.5.2.32).
+            crate::row_controls::drain_rows_keep_controls(&mut t2, i, i);
+        }
+    }
     for row in &mut t2.rows {
         if hit(&row.props.del) {
             row.props.del = None;
@@ -1090,7 +1094,10 @@ pub(crate) fn insertion_mark(atoms: &[Atom], off: usize, tracker: &mut Tracker) 
         }
     }
     match prev {
-        Some(p) if tracker.owns(p) => p.ins.clone().unwrap_or_else(|| tracker.mark()),
+        // Text typed after moved text is not part of the move (§17.13.5.25 moveTo).
+        Some(p) if tracker.owns(p) => (p.ins.clone())
+            .filter(|m| !m.moved)
+            .unwrap_or_else(|| tracker.mark()),
         _ => tracker.mark(),
     }
 }

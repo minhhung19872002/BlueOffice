@@ -12,7 +12,7 @@ use bo_render::Rgba;
 const TIP_BG: Rgba = Rgba(64, 64, 64, 255);
 const TIP_TEXT: Rgba = Rgba(255, 255, 255, 255);
 /// Keyboard focus ring: the accent at full strength (≥ 3 : 1 against the ribbon, WCAG 1.4.11).
-const FOCUS: Rgba = Rgba(0, 84, 153, 255);
+pub(super) const FOCUS: Rgba = Rgba(0, 84, 153, 255);
 
 /// Where keyboard access to the ribbon is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

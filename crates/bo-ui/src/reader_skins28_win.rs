@@ -56,6 +56,13 @@ pub(crate) struct Skins28 {
     picking: bool,
 }
 
+impl Skins28 {
+    /// Whether the dialog of one's own colour is open.
+    pub(super) fn colours_open31(&self) -> bool {
+        self.colours.is_some()
+    }
+}
+
 impl ReaderWindow {
     fn mode28(&self) -> usize {
         let p = &self.prefs6.prefs;
@@ -191,6 +198,19 @@ impl ReaderWindow {
             d.paint(p, &|k| self.t(k), scale, accent, self.size);
             self.skins28.colours = Some(d);
         }
+    }
+
+    /// The colour dialog of Skins.
+    pub(crate) fn skin_dialog31(&self) -> Option<&Colors17> {
+        self.skins28.colours.as_ref()
+    }
+
+    /// The colour theme `k` of `bs.skin.` stands for, where it is one, and whether it is on.
+    pub(crate) fn skin_colour31(&self, k: &str) -> (Option<[u8; 3]>, bool) {
+        let now = self.prefs6.prefs.skin_light;
+        let k = k.parse().unwrap_or(OWN_SKIN);
+        let c = COLOURS.iter().find(|c| c.0 == k);
+        (c.map(|c| [c.1 .0, c.1 .1, c.1 .2]), now == k)
     }
 
     /// Paint the page right of the File column.

@@ -211,6 +211,8 @@ pub(super) struct PageBox {
     pub size: (f64, f64),
     /// Left, right, top, bottom, header, footer margins in points.
     pub margins: [f64; 6],
+    /// Left and right margins of the header and footer in points.
+    pub hf_sides: (f64, f64),
     /// `None` for an end-of-sheet comments page.
     pub cells: Option<PageCells>,
     /// Header and footer text (§18.3.1.46) and the pages it belongs to: `odd`, `even`, `first`.
@@ -266,6 +268,18 @@ pub(super) fn settings_on(ws: &Worksheet, default_paper: Option<u32>) -> Setting
         draft: attr_bool(a, "draft"),
         errors,
         comments,
+    }
+}
+
+/// Left and right margins of the header and footer (points). §18.3.1.46
+/// `headerFooter/@alignWithMargins`, on unless it says otherwise: those of the page; off: they
+/// stay where they are whatever the page's are. The value is not published: 0.7 in, the side
+/// margins of a new sheet.
+pub(super) fn hf_sides(ws: &Worksheet, st: &Settings) -> (f64, f64) {
+    const OWN: f64 = 0.7 * PT_PER_IN;
+    match attr(&ws.page_setup.header_footer_attrs, "alignWithMargins") {
+        Some("0" | "false") => (OWN, OWN),
+        _ => (st.margins[0], st.margins[1]),
     }
 }
 
@@ -458,7 +472,8 @@ fn print_areas(
     // Notes that print as they are shown (measured: the pages reach their boxes).
     let shown = attr(&ws.page_setup.attrs, "cellComments") == Some("asDisplayed");
     let notes = super::notes_cmd::shown_cells(ws).filter(|_| shown);
-    for cr in frames.chain(shapes).chain(notes) {
+    let controls = super::formctl_print::printed_cells(ws, geom);
+    for cr in frames.chain(shapes).chain(notes).chain(controls) {
         r = Some(match r {
             Some(u) => CellRange::new(
                 CellRef::new(u.first.row.min(cr.first.row), u.first.col.min(cr.first.col)),
@@ -606,7 +621,7 @@ impl SheetEngine {
     }
 
     /// Default font (family, size) of the workbook (first `font` of the stylesheet).
-    fn base_font(&self) -> (String, f64) {
+    pub(super) fn base_font(&self) -> (String, f64) {
         let font = self.wb.as_deref().and_then(|w| w.styles.fonts.first());
         (
             font.and_then(|x| x.name.clone())
@@ -928,6 +943,7 @@ impl SheetEngine {
             out.push(PageBox {
                 size: st.page,
                 margins: st.margins,
+                hf_sides: hf_sides(ws, &st),
                 cells,
                 header: header.map(str::to_owned),
                 footer: footer.map(str::to_owned),
@@ -1010,6 +1026,9 @@ impl SheetEngine {
                         m: [f(scale), 0.0, 0.0, f(scale), f(px), f(py)],
                     });
                     commands.append(&mut band.commands);
+                    if !st.draft {
+                        commands.extend(eng.controls_drawn(sheet, (sx, sy, w, h))?);
+                    }
                     if st.comments == CommentsMode::AsDisplayed {
                         commands.extend(eng.notes_drawn(sheet, (sx, sy, w, h))?);
                     }
@@ -1179,6 +1198,7 @@ impl SheetEngine {
         // §18.3.1.46 headerFooter: header top at the header margin, footer bottom
         // at the footer margin; `scaleWithDoc` (default on) scales the text.
         let ws = self.sheet(sheet)?;
+        let (hl, hr) = hf_sides(ws, st);
         let (head, foot) = hf_texts(ws, index);
         let (head, foot) = (head.map(hf::parse), foot.map(hf::parse));
         // `&G` pictures (§18.3.1.50 legacyDrawingHF): the section's VML shape.
@@ -1202,9 +1222,9 @@ impl SheetEngine {
         for (text, header) in [(head, true), (foot, false)] {
             let Some(text) = text else { continue };
             for (sec, align, x, letter) in [
-                (&text.left, HfAlign::Left, ml, 'L'),
-                (&text.center, HfAlign::Center, pw / 2.0, 'C'),
-                (&text.right, HfAlign::Right, pw - mr, 'R'),
+                (&text.left, HfAlign::Left, hl, 'L'),
+                (&text.center, HfAlign::Center, (hl + pw - hr) / 2.0, 'C'),
+                (&text.right, HfAlign::Right, pw - hr, 'R'),
             ] {
                 let runs = hf::expand(sec, &ctx);
                 let id = format!("{letter}{}{suffix}", if header { 'H' } else { 'F' });

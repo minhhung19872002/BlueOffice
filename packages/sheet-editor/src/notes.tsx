@@ -6,6 +6,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { SheetCommand, SheetHost, SheetNote, SheetView } from '@blueoffice/platform';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
 import css from './notes.module.css';
 import { along } from './rtl';
@@ -223,17 +224,24 @@ export function NotesLayer({
   const start = useCallback(
     async (cell: Cell) => {
       const is = latest.current.find((n) => isAt(cell, n));
-      if (is) {
-        setEdit({ sheet, cell, text: is.text });
+      // Drawn before the next key comes: what is typed right after Shift+F2 belongs to the
+      // note, not to the cell. The box has no place until the engine says where the cell is.
+      const text = is?.text ?? (author ? `${author}:\n` : '');
+      flushSync(() => {
+        setDraft(null);
+        setEdit({ sheet, cell, text });
+      });
+      if (is) return;
+      const at = toScreen(await host.rangeRect(view, cell.row, cell.col, cell.row, cell.col));
+      if (!at) {
+        setEdit((now) => (now?.sheet === sheet && isAt(cell, now.cell) ? null : now));
+        onDone();
         return;
       }
-      const at = toScreen(await host.rangeRect(view, cell.row, cell.col, cell.row, cell.col));
-      if (!at) return;
       const box = { w: NEW_BOX.w * scale, h: NEW_BOX.h * scale };
       setDraft(besideCell(at, cell.row, box, scale, view.width * scale, view.rtl));
-      setEdit({ sheet, cell, text: author ? `${author}:\n` : '' });
     },
-    [author, host, scale, sheet, toScreen, view],
+    [author, host, onDone, scale, sheet, toScreen, view],
   );
   useEffect(() => {
     link.attach((cell) => void start(cell));
@@ -244,9 +252,7 @@ export function NotesLayer({
     if (!edit) return;
     const { cell, text } = edit;
     setEdit(null);
-    void exec({ cmd: 'setNote', sheet: edit.sheet, ...cell, text, author }).then(() =>
-      setDraft(null),
-    );
+    void exec({ cmd: 'setNote', sheet: edit.sheet, ...cell, text, author });
     if (refocus) onDone();
   };
   const move = (change: ReturnType<typeof boxChange>) => {
@@ -306,7 +312,8 @@ export function NotesLayer({
     fontSize: noteFontPx(9, scale, dpr),
     ...(fill ? { background: fill } : {}),
   });
-  const frame = editing && (known ? (pulled ?? known.box) : draft);
+  const frame = known ? (pulled ?? known.box) : draft;
+  const place: CSSProperties = frame ? style(frame, known?.fill) : { opacity: 0 };
   return (
     <div
       ref={root}
@@ -395,8 +402,8 @@ export function NotesLayer({
           </div>
         );
       })}
-      {editing && frame && (
-        <div className={css.editor} data-testid="note-editor" style={style(frame, known?.fill)}>
+      {editing && (
+        <div className={css.editor} data-testid="note-editor" style={place}>
           {known && (
             <div
               className={css.edge}

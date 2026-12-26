@@ -83,7 +83,13 @@ import {
 } from './translate';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
-import { createI18n, I18nextProvider, useTranslation, type Language } from '@blueoffice/i18n';
+import {
+  createI18n,
+  engineErrorText,
+  I18nextProvider,
+  useTranslation,
+  type Language,
+} from '@blueoffice/i18n';
 import type {
   ChartElementsInfo,
   ChartElementsPatch,
@@ -167,7 +173,6 @@ import {
   type TaskPaneDef,
   type ThemeSetting,
   MiniToolbar,
-  SLIDE_MENUS,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -210,6 +215,7 @@ import { slideSelection, useAddins } from '@blueoffice/addins';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -217,11 +223,14 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { NO_LINKS, withFollowed, withHit } from './showLinks';
+import { linkOf, openLink, slideMenuSpec } from './linkMenu';
 import { ActionButtonsDialog, ActionDialog, LinkDialog, ShowLinkPrompt } from './actionDialogs';
 import { actionPolicy, isAllowedUrl, type ActionPolicy } from './actions';
 import { AnimationPane, TRANSITIONS } from './AnimationPane';
 import { SelectionPane } from './SelectionPane';
 import { AudienceLink } from './audience';
+import { SlideAutoCorrectDialog, slideAutoCorrect } from './autoCorrect';
 import {
   CaptionDialog,
   CaptionOverlay,
@@ -236,6 +245,7 @@ import {
   useRemotePresenting,
 } from './remotePresenting';
 import { AudienceView } from './AudienceView';
+import { BROWSE_BAR_WIDTH, BrowseScrollbar } from './browseShow';
 import {
   ChartDialog,
   chartPreviewCommand,
@@ -396,7 +406,7 @@ import {
   registerZoomCommands,
   zoomInsertItems,
   zoomTab,
-  type ZoomInsertKind,
+  type ZoomDialogKind,
   type ZoomState,
 } from './zoom';
 import {
@@ -430,6 +440,7 @@ import {
 import {
   SectionHeader,
   SectionRenameDialog,
+  foldToggled,
   paneEntries,
   registerSectionCommands,
   sectionState,
@@ -452,6 +463,8 @@ export interface BlueSlideEditorProps {
   startBlank?: boolean;
   /** Light, dark or follow the OS (the embedding host sets it, prompt §6A.2). */
   theme?: ThemeSetting;
+  /** File › Options › Language switched the interface language (the shell may remember it). */
+  onLanguageChange?: (language: Language) => void;
 }
 
 export type SlideView =
@@ -459,7 +472,11 @@ export type SlideView =
 
 /** State passed to registry commands. */
 /** An open BlueSlide context menu (CORE-UI-003). */
-type SlideMenu = OpenContextMenu & { context: SlideMenuContext };
+type SlideMenu = OpenContextMenu & {
+  context: SlideMenuContext;
+  /** The link of the selection when the menu opened. */
+  action?: SlideActionInfo | null;
+};
 
 /** Commands of the slide mini toolbar (text being edited), from the Home tab. */
 const SLIDE_MINI = [
@@ -650,6 +667,7 @@ function SlideEditorInner({
   platform,
   startBlank = false,
   theme: themeSetting = 'auto',
+  onLanguageChange,
 }: BlueSlideEditorProps) {
   const { t, i18n } = useTranslation();
   // Macro recorder (CORE-SCRIPT-002): it sees every slide command the editor sends.
@@ -774,7 +792,7 @@ function SlideEditorInner({
   const [clock, setClock] = useState<RehearsalClock | null>(null);
   const rehearsing = clock !== null;
   /** Recording the show (SLIDE-REC-001): its options asked first, then the running recorder. */
-  const [recordAsk, setRecordAsk] = useState<{ from: number } | null>(null);
+  const [recordAsk, setRecordAsk] = useState<{ from: number; only?: boolean } | null>(null);
   const [recOpts, setRecOpts] = useState<RecordOptions>(DEFAULT_RECORD_OPTIONS);
   const [rec, setRec] = useState<{
     recorder: ShowRecorder;
@@ -795,13 +813,15 @@ function SlideEditorInner({
   const [actionDialog, setActionDialog] = useState<{
     kind: 'link' | 'action';
     info: SlideActionInfo;
-    range: { id: number; start: number; end: number } | null;
+    range: { id: number; start: number; end: number; cell?: [number, number] } | null;
   } | null>(null);
   const [actionButtonsOpen, setActionButtonsOpen] = useState(false);
   const [linkAsk, setLinkAsk] = useState<{
     policy: Extract<ActionPolicy, { kind: 'external' }>;
     link: SlideShowLink;
   } | null>(null);
+  /** What the audience screens hear of the links of the show. */
+  const [showLinks, setShowLinks] = useState(NO_LINKS);
   const [linkNotice, setLinkNotice] = useState<{ reason: string; detail: string } | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   // The monitor of the show and the presenter view, kept on this device.
@@ -825,6 +845,7 @@ function SlideEditorInner({
   // `placeholder`: the empty one the icon goes into.
   const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
+  const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
   const [versionsOpen, setVersionsOpen] = useState(false);
   /** The Format chart pane (CORE-CHART-005). */
@@ -876,8 +897,7 @@ function SlideEditorInner({
   /** Slide size dialog and master / layout rename dialog (SLIDE-MASTER-001). */
   const [sizeOpen, setSizeOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
-  /** Sections (SLIDE-VIEW-001): collapsed section ids, the header picked last, rename dialog. */
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  /** Sections (SLIDE-VIEW-001): the header picked last, rename dialog. */
   const [sectionPick, setSectionPick] = useState<number | null>(null);
   const [sectionRename, setSectionRename] = useState(false);
   /** Clipboard history panel (Clipboard group launcher). */
@@ -916,7 +936,7 @@ function SlideEditorInner({
   const [panZoomFor, setPanZoomFor] = useState<number | null>(null);
   const [model3dAlt, setModel3dAlt] = useState(false);
   // Zooms (SLIDE-ZOOM-001): the Insert › Zoom picker.
-  const [zoomDialog, setZoomDialog] = useState<ZoomInsertKind | null>(null);
+  const [zoomDialog, setZoomDialog] = useState<ZoomDialogKind | null>(null);
   const [selectData, setSelectData] = useState(false);
   const [chartDialog, setChartDialog] = useState<{
     mode: ChartDialogMode;
@@ -1154,6 +1174,7 @@ function SlideEditorInner({
       setStatus('');
       platform.window.setTitle(`${doc.name || name} — ${t('app.slide')}`);
       await ctrl.run({ cmd: 'state' });
+      void ctrl.query(slideAutoCorrect());
       if (plan.fromTemplate) setStatus(t('fileVariants.fromTemplate', { name }));
       setAutoShow(plan.show);
     },
@@ -1226,6 +1247,7 @@ function SlideEditorInner({
     [current, goTo, run],
   );
 
+  const setup: SlideShowSetup = edit?.presenting?.setup ?? DEFAULT_SHOW_SETUP;
   // Audience screen (second window) of the presenter view.
   const audience = useMemo(
     () =>
@@ -1249,6 +1271,10 @@ function SlideEditorInner({
           white,
           zoom,
           ink: ink.strokes(pos.slide),
+          narration: setup.narration && !recording,
+          recording,
+          still: showRun.still,
+          links: showLinks,
         },
         pos.zoom,
       );
@@ -1256,16 +1282,29 @@ function SlideEditorInner({
       audience.update(current, false, true);
       audience.stop();
     }
-  }, [audience, view, current, black, pos, white, zoom, ink, inkRev]);
+  }, [
+    audience,
+    view,
+    current,
+    black,
+    pos,
+    white,
+    zoom,
+    ink,
+    inkRev,
+    setup.narration,
+    recording,
+    showRun.still,
+    showLinks,
+  ]);
 
-  const setup: SlideShowSetup = edit?.presenting?.setup ?? DEFAULT_SHOW_SETUP;
   const customShows = edit?.presenting?.customShows;
 
   const startShow = useCallback(
     (
       from: number,
       presenter: boolean,
-      opts: { custom?: number; rehearse?: boolean; record?: boolean } = {},
+      opts: { custom?: number; rehearse?: boolean; record?: boolean; only?: boolean } = {},
     ) => {
       if (!count) return;
       const pr = ctrl.last?.presenting;
@@ -1276,7 +1315,8 @@ function SlideEditorInner({
         hidden: pr?.hidden,
         custom: opts.custom ?? null,
       });
-      if (order.length === 0) order = [Math.max(0, Math.min(from, count - 1))];
+      // `only`: this slide alone (recording it again), hidden or not.
+      if (opts.only || order.length === 0) order = [Math.max(0, Math.min(from, count - 1))];
       // A kiosk loops until Esc and restarts after inactivity (§19.2.1.17).
       const kiosk = st.showType === 'kiosk' && !presenter && !opts.rehearse && !opts.record;
       const at = opts.custom !== undefined ? 0 : startAt(order, from);
@@ -1285,12 +1325,13 @@ function SlideEditorInner({
       setCurrent(first);
       // A new show: no link is followed yet (their text is in the hyperlink colour).
       void engine.slideCommand({ cmd: 'actionResetFollowed' }).catch(() => {});
+      setShowLinks(NO_LINKS);
       setLinkAsk(null);
       setLinkNotice(null);
-      showCache.clear();
+      showCache.clear(!!opts.record);
       setPlay({
         pos: { at, slide: first, click: 0, enter: 'transition', from: null },
-        run: newRun(order, { loop: st.loop || kiosk, still: !st.animation }),
+        run: newRun(order, { loop: !opts.record && (st.loop || kiosk), still: !st.animation }),
         base: order,
       });
       setBlack(false);
@@ -1324,7 +1365,9 @@ function SlideEditorInner({
 
   const endShow = useCallback(() => {
     setView(returnView);
-    const n = Math.min(pos.slide, Math.max(0, count - 1));
+    // From the end screen: the last slide of the playing order, not of the deck.
+    const last = showRun.order[showRun.order.length - 1] ?? 0;
+    const n = Math.min(pos.slide < count ? pos.slide : last, Math.max(0, count - 1));
     setCurrent(n);
     run({ cmd: 'goTo', slide: n });
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -1363,7 +1406,7 @@ function SlideEditorInner({
       setEndKey((k) => k + 1);
       setEndState({ ink: !ink.isEmpty(), timings: kept });
     }
-  }, [returnView, count, pos.slide, run, ink, clock, rec]);
+  }, [returnView, count, pos.slide, showRun, run, ink, clock, rec]);
 
   /** Keep (or drop) the show's ink and rehearsed timings: one undo step each. */
   const finishEnd = useCallback(
@@ -1432,6 +1475,8 @@ function SlideEditorInner({
   const markFollowed = useCallback(
     (link: SlideShowLink) => {
       if (!link.text || !link.key || link.history === false) return;
+      const key = link.key;
+      setShowLinks((s) => withFollowed(s, key));
       void engine
         .slideCommand({ cmd: 'actionFollowed', key: link.key })
         .then(() => showCache.stale())
@@ -1448,6 +1493,7 @@ function SlideEditorInner({
    */
   const followLink = useCallback(
     (link: SlideShowLink) => {
+      setShowLinks((s) => withHit(s, pos.slide, showCache.peek(pos.slide)?.links ?? [], link));
       const policy = actionPolicy(link);
       const clicked = (link.on ?? 'click') === 'click';
       if (policy.kind === 'blocked') {
@@ -1472,7 +1518,7 @@ function SlideEditorInner({
       if (r === 'end') endShow();
       else setPlay((x) => ({ ...x, run: r.run, pos: placed(x.pos, r.pos) }));
     },
-    [play, count, showCache, customShows, endShow, placed, markFollowed],
+    [play, pos.slide, count, showCache, customShows, endShow, placed, markFollowed],
   );
 
   /** "Open" in the show's prompt: the address goes to the host, checked once more. */
@@ -1494,13 +1540,32 @@ function SlideEditorInner({
     void shell.openExternal(url).catch(() => setLinkNotice({ reason: 'noHost', detail: url }));
   }, [linkAsk, platform, markFollowed]);
 
+  /** "Open link" of the editor: asks before a web or mail address, never runs a program. */
+  const openSelectedLink = useCallback(async () => {
+    const link = linkOf((await ctrl.run({ cmd: 'actionInfo' }))?.action);
+    const to = link && openLink(link, current, count);
+    if (!link || !to) return;
+    if (to.kind === 'goTo') goTo(to.slide);
+    else if (to.kind === 'blocked') setLinkNotice({ reason: to.reason, detail: to.detail });
+    else {
+      setLinkAsk({
+        policy: to,
+        link: { shapeId: 0, rect: [0, 0, 0, 0], action: link.target, safety: link.safety },
+      });
+    }
+  }, [ctrl, current, count, goTo]);
+
   /** Insert › Link / Action: the dialog on the selection (a text range keeps its offsets). */
   const openActionDialog = useCallback(
     async (kind: 'link' | 'action') => {
-      const te = ctrl.last?.textEdit;
-      const range =
-        te && te.start !== te.end && !te.cell ? { id: te.id, start: te.start, end: te.end } : null;
       const r = await ctrl.run({ cmd: 'actionInfo' });
+      const te = r?.textEdit;
+      // The selected text, or the whole link the caret is in.
+      const at = r?.action?.range;
+      const range =
+        te && at
+          ? { id: te.id, start: at[0], end: at[1], ...(te.cell && { cell: te.cell }) }
+          : null;
       if (r?.action) setActionDialog({ kind, info: r.action, range });
     },
     [ctrl],
@@ -1514,7 +1579,7 @@ function SlideEditorInner({
         if (range) {
           // The dialog took the focus: the text range is selected again.
           await ctrl.run({ cmd: 'select', ids: [range.id] });
-          await ctrl.run({ cmd: 'textSelect', id: range.id, start: range.start, end: range.end });
+          await ctrl.run({ cmd: 'textSelect', ...range });
         }
         const r = await ctrl.run({
           cmd: 'actionSet',
@@ -1650,10 +1715,34 @@ function SlideEditorInner({
       ended: showing && pos.slide >= count,
       click: showing ? pos.click : 0,
       enter: showing ? pos.enter : 'jump',
-      tools: { white: showing && white, zoom, ink: showing ? ink.strokes(pos.slide) : [] },
+      tools: {
+        white: showing && white,
+        zoom,
+        ink: showing ? ink.strokes(pos.slide) : [],
+        narration: setup.narration && !recording,
+        recording,
+        still: showRun.still,
+        links: showLinks,
+      },
       ...(showing && pos.zoom ? { zoom: pos.zoom } : {}),
     });
-  }, [onlineOn, showing, pos, current, black, white, zoom, ink, inkRev, count, remoteSend]);
+  }, [
+    onlineOn,
+    showing,
+    pos,
+    current,
+    black,
+    white,
+    zoom,
+    ink,
+    inkRev,
+    count,
+    remoteSend,
+    setup.narration,
+    recording,
+    showRun.still,
+    showLinks,
+  ]);
 
   // Live subtitles (SLIDE-REMOTE-001): speech → text through the platform's dictation provider.
   const [captionSettings, setCaptionSettings] = useState<CaptionSettings>(() => ({
@@ -1712,7 +1801,7 @@ function SlideEditorInner({
 
   /** Open the devices and start the show as a recording. */
   const startRecording = useCallback(
-    async (from: number, o: RecordOptions) => {
+    async (from: number, o: RecordOptions, only = false) => {
       setRecordAsk(null);
       setRecOpts(o);
       let session: MediaCaptureSession | null = null;
@@ -1725,7 +1814,7 @@ function SlideEditorInner({
         }
       }
       const recorder = new ShowRecorder(session);
-      startShow(from, false, { record: true });
+      startShow(from, false, { record: true, only });
       ink.setClock(() => recorder.inkTime());
       setRec({
         recorder,
@@ -1791,14 +1880,14 @@ function SlideEditorInner({
     [pos, view],
   );
   const onShowIdle = useCallback(
-    (s: SlideShowInfo) => {
+    (s: SlideShowInfo, elapsed: number) => {
       const after = s.transition?.advanceAfterMs;
       if (autoTimer.current) clearTimeout(autoTimer.current);
       // Rehearsing, recording, or timings turned off in the setup (§19.2.1.30 useTimings): by
       // hand.
       if (clock || rec || !setup.useTimings || autoPausedRef.current) return;
       if (!after || s.slide !== pos.slide || pos.click < s.clicks) return;
-      autoTimer.current = setTimeout(() => moveShow('next'), after);
+      autoTimer.current = setTimeout(() => moveShow('next'), Math.max(0, after - elapsed));
     },
     [pos, moveShow, clock, rec, setup.useTimings],
   );
@@ -1827,6 +1916,15 @@ function SlideEditorInner({
 
   /** Keys typed while a text is being opened for them; `null`: none is. */
   const typedAhead = useRef<string | null>(null);
+  // Shortcuts pressed meanwhile (Ctrl+M after a title typed at once): after those keys.
+  const shortcutsAhead = useRef<KeyboardEvent[]>([]);
+  const [aheadSeq, setAheadSeq] = useState(0);
+  useEffect(() => {
+    // The text is open by now, with what was typed: the shortcuts go where they were meant for.
+    for (const e of shortcutsAhead.current.splice(0)) {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', e));
+    }
+  }, [aheadSeq]);
   const takeTypedAhead = useCallback(() => {
     const insert = typedAhead.current;
     typedAhead.current = null;
@@ -2387,6 +2485,14 @@ function SlideEditorInner({
       setStatus(t(r.audioDropped ? 'slideEditor.videoNoAudio' : 'slideEditor.videoExported'));
     },
     [ctrl, engine, platform, baseName, t],
+  );
+
+  const deckNarrated = useCallback(
+    async () =>
+      !!(await ctrl.query({ cmd: 'recordingInfo' }))?.recording?.slides.some(
+        (s) => s.narration !== null,
+      ),
+    [ctrl],
   );
 
   const exportPng = useCallback(
@@ -3138,6 +3244,11 @@ function SlideEditorInner({
       run: () => setActionButtonsOpen(true),
     });
     reg.register({
+      id: 'link.open',
+      isEnabled: sel,
+      run: () => guard(openSelectedLink),
+    });
+    reg.register({
       id: 'link.remove',
       isEnabled: sel,
       run: () =>
@@ -3177,6 +3288,11 @@ function SlideEditorInner({
       id: 'show.recordFromStart',
       isEnabled: deck,
       run: () => setRecordAsk({ from: 0 }),
+    });
+    reg.register({
+      id: 'show.recordSlide',
+      isEnabled: deck,
+      run: (s) => setRecordAsk({ from: s.current, only: true }),
     });
     const clearRec = (scope: 'current' | 'all', what: 'recording' | 'timings') => () =>
       run({ cmd: 'clearRecording', scope, what });
@@ -3278,6 +3394,14 @@ function SlideEditorInner({
           }),
       });
     reg.register({ id: 'options.shortcuts', run: () => setShortcutsShown(true) });
+    reg.register({
+      id: 'view.toggleLanguage',
+      run: async () => {
+        const next: Language = i18n.language === 'vi-VN' ? 'en-US' : 'vi-VN';
+        await i18n.changeLanguage(next);
+        onLanguageChange?.(next);
+      },
+    });
     reg.register({ id: 'edit.cut', shortcut: 'Ctrl+X', isEnabled: deck, run: copyCmd(true) });
     reg.register({
       id: 'edit.paste',
@@ -3668,6 +3792,11 @@ function SlideEditorInner({
       id: 'review.checkDocument',
       isEnabled: deck,
       run: async () => setCheckOpen(true),
+    });
+    reg.register({
+      id: 'review.autoCorrect',
+      isEnabled: deck,
+      run: async () => setAutoCorrectOpen(true),
     });
     reg.register({
       id: 'review.spellingDialog',
@@ -4131,15 +4260,18 @@ function SlideEditorInner({
         section: t('slideEditor.sections.newSection'),
         first: t('slideEditor.sections.firstSection'),
       }),
-      collapse: (ids) => setCollapsed(new Set(ids)),
+      collapse: (ids) => run({ cmd: 'collapseSections', ids }),
     });
     return reg;
   }, [
+    i18n,
+    onLanguageChange,
     insertInto,
     insertPictureFile,
     saveTarget,
     showMacros,
     openActionDialog,
+    openSelectedLink,
     readAloudLink,
     dictationLink,
     translateLink,
@@ -4323,17 +4455,29 @@ function SlideEditorInner({
     [queryResult, styleKey],
   );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
+  // Commands that need what the engine has not answered yet: run once it has, on that state.
+  const [waitingSeq, setWaitingSeq] = useState(0);
+  useEffect(() => {
+    for (const id of ctrl.takeWaiting()) void registry.execute(id, state);
+  }, [waitingSeq, registry, state, ctrl]);
   const exec = useCallback(
     (id: string) => {
       // Undo / redo typed in quick succession arrive before the previous result has refreshed
       // `canUndo` / `canRedo`: send them anyway (the engine ignores an empty history).
       if ((id === 'edit.undo' || id === 'edit.redo') && state.hasDeck) {
-        run({ cmd: id === 'edit.undo' ? 'undo' : 'redo' });
+        if (id === 'edit.undo') run({ cmd: 'undo' });
+        else void ctrl.redoOrRepeat();
+        return;
+      }
+      // Not possible yet (Ctrl+G right after the click that selects the second shape), or a dialog
+      // that opens with the format of the moment (Ctrl+T right after an undo).
+      if (id === 'format.fontDialog' || !registry.isEnabled(id, state)) {
+        void ctrl.waitFor(id).then(() => setWaitingSeq((n) => n + 1));
         return;
       }
       void registry.execute(id, state);
     },
-    [registry, state, run],
+    [registry, state, run, ctrl],
   );
   const startedBlank = useRef(false);
   useEffect(() => {
@@ -4446,6 +4590,9 @@ function SlideEditorInner({
       if (id !== 'slide.new') return false;
       // A new slide from inside a text: the keyboard goes to it.
       exec(id);
+      // Closed here: the answers of the last keys and of this may be drawn together.
+      editingRef.current = null;
+      setEditing(null);
       focusStage();
       return true;
     },
@@ -4453,7 +4600,8 @@ function SlideEditorInner({
   );
 
   // Keyboard: shortcuts everywhere, editing keys on the slide, navigation in views and the show.
-  useEffect(() => {
+  // (With the paint, not after it: a key typed as soon as the slide shows is not lost.)
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
@@ -4489,6 +4637,16 @@ function SlideEditorInner({
       }
       if (
         view === 'normal' &&
+        typedAhead.current &&
+        (e.ctrlKey || e.metaKey) &&
+        registry.match(e)?.id === 'slide.new'
+      ) {
+        e.preventDefault();
+        shortcutsAhead.current.push(e);
+        return;
+      }
+      if (
+        view === 'normal' &&
         typedAhead.current !== null &&
         /^(Home|End|Page(Up|Down)|Arrow(Left|Right|Up|Down))$/.test(e.key)
       ) {
@@ -4496,7 +4654,10 @@ function SlideEditorInner({
         e.preventDefault();
         return;
       }
-      if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
+      if (
+        (view === 'show' || view === 'presenter' || view === 'reading') &&
+        (linkAsk || linkNotice)
+      ) {
         // The show waits for the answer about a link: Esc says no, other keys do nothing.
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -4550,7 +4711,7 @@ function SlideEditorInner({
               if (autoTimer.current) clearTimeout(autoTimer.current);
             } else {
               const info = showCache.peek(pos.slide);
-              if (info) onShowIdle(info);
+              if (info) onShowIdle(info, 0);
             }
             return;
           }
@@ -5230,7 +5391,11 @@ function SlideEditorInner({
     ),
   );
   const slideMenu = useContextMenu<SlideMenu>(t('contextMenu.label'), (m) => {
-    const lines = resolveMenu(SLIDE_MENUS[m.context], menuLookup);
+    const onLink = !!linkOf(m.action);
+    const lines = resolveMenu(slideMenuSpec(m.context, m.action, current, count), (id) => {
+      const e = menuLookup(id);
+      return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
+    });
     // Synonyms of the word at the caret of the edited text (CORE-THES-001).
     const synonyms =
       m.context === 'text' && editing
@@ -5246,15 +5411,16 @@ function SlideEditorInner({
     return synonyms ? [...lines, { separator: true } as const, synonyms] : lines;
   });
   /** Opens a menu; the text menu of an edited text first looks the word at the caret up. */
-  const openSlideMenu = (m: SlideMenu, word?: string | null) => {
+  const openSlideMenu = async (m: SlideMenu, word?: string | null) => {
     thesMenu.prepare(
       m.context === 'text' && editing ? (word ?? slideWordAtCaret(edit)?.word) : null,
     );
-    slideMenu.open(m);
+    const action = (await ctrl.run({ cmd: 'actionInfo' }))?.action;
+    slideMenu.open({ ...m, action });
   };
   useEffect(() => {
     ribbonTabsRef.current = allRibbonTabs;
-    slideMenuOpen.current = openSlideMenu;
+    slideMenuOpen.current = (m) => void openSlideMenu(m);
   });
   const latestEdit = useRef(edit);
   useEffect(() => {
@@ -5271,7 +5437,12 @@ function SlideEditorInner({
       // The text area has the caret the right click placed (the engine hears of it later).
       const ta = e.target instanceof HTMLTextAreaElement ? e.target : null;
       const word = ta ? wordInText(ta.value, ta.selectionStart, ta.selectionEnd)?.word : undefined;
-      openSlideMenu({ ...at, context: slideMenuContext(cur) }, word);
+      const te = cur.textEdit;
+      if (ta && te) {
+        const [start, end] = [ta.selectionStart, ta.selectionEnd];
+        await ctrl.run({ cmd: 'textSelect', id: te.id, start, end, cell: te.cell });
+      }
+      await openSlideMenu({ ...at, context: slideMenuContext(cur) }, word);
       return;
     }
     const box = slideRef.current?.getBoundingClientRect();
@@ -5285,7 +5456,7 @@ function SlideEditorInner({
     let r = h;
     if (hits.length === 0) r = await ctrl.run({ cmd: 'select', ids: [] });
     else if (!hits.some((id) => selected.has(id))) r = await ctrl.run({ cmd: 'click', x, y });
-    if (r) slideMenu.open({ ...at, context: slideMenuContext(r) });
+    if (r) await openSlideMenu({ ...at, context: slideMenuContext(r) });
   };
 
   // Mini toolbar over text selected with the mouse in a shape (CORE-UI-003).
@@ -5357,7 +5528,9 @@ function SlideEditorInner({
       label={t('slideEditor.slideOf', { n: pos.slide + 1, total: count })}
       mediaLabels={mediaLabels}
       still={showRun.still}
-      onLink={view === 'show' || view === 'presenter' ? followLink : undefined}
+      onLink={
+        view === 'show' || view === 'presenter' || view === 'reading' ? followLink : undefined
+      }
       narration={setup.narration && !recording}
     />
   );
@@ -5391,6 +5564,17 @@ function SlideEditorInner({
       </ShowSurface>
     );
   };
+  /** A show browsed in the window has a scroll bar through its slides, unless turned off. */
+  const browseBar = setup.showType === 'browse' && setup.scrollbar && count > 0;
+  const linkPrompt = (
+    <ShowLinkPrompt
+      ask={linkAsk?.policy ?? null}
+      notice={linkNotice}
+      onOpen={openAskedLink}
+      onCancel={() => setLinkAsk(null)}
+      onDismiss={() => setLinkNotice(null)}
+    />
+  );
   const showOverlays = (
     <>
       {gridOpen && (
@@ -5448,34 +5632,21 @@ function SlideEditorInner({
       )}
       {rec?.session?.video && <CameraPreview session={rec.session} corner={rec.opts.corner} />}
       {captionSettings.enabled && <CaptionOverlay captions={captions} settings={captionSettings} />}
-      <ShowLinkPrompt
-        ask={linkAsk?.policy ?? null}
-        notice={linkNotice}
-        onOpen={openAskedLink}
-        onCancel={() => setLinkAsk(null)}
-        onDismiss={() => setLinkNotice(null)}
-      />
+      {linkPrompt}
     </>
   );
 
   const shown = Math.min(current, Math.max(0, count - 1));
   // Section headers (SLIDE-VIEW-001) before their slides; collapsed sections hide them.
-  const entries = paneEntries(count, edit?.sections, collapsed);
+  const entries = paneEntries(count, edit?.sections);
   const sectionHeader = (k: number, sec: NonNullable<SlideEditResult['sections']>[number]) => (
     <SectionHeader
       key={`s${sec.id}`}
       section={sec}
       index={k}
-      collapsed={collapsed.has(sec.id)}
+      collapsed={!!sec.collapsed}
       current={state.section === k}
-      onToggle={() =>
-        setCollapsed((c) => {
-          const n = new Set(c);
-          if (n.has(sec.id)) n.delete(sec.id);
-          else n.add(sec.id);
-          return n;
-        })
-      }
+      onToggle={() => run({ cmd: 'collapseSections', ids: foldToggled(edit?.sections, sec.id) })}
       onPick={() => {
         setSectionPick(sec.count > 0 ? null : k);
         if (sec.count > 0) goTo(sec.first);
@@ -5636,9 +5807,9 @@ function SlideEditorInner({
   const elapsed = formatElapsed(now - startedAt);
   const nextInOrder = showRun.order[(pos.at ?? 0) + 1];
   const message = error
-    ? t('slideEditor.error', { message: error })
+    ? t('slideEditor.error', { message: engineErrorText(t, error) ?? error })
     : refused
-      ? t('slideEditor.refused', { code: refused })
+      ? (engineErrorText(t, refused) ?? t('slideEditor.refused', { code: refused }))
       : status;
 
   return (
@@ -5981,7 +6152,9 @@ function SlideEditorInner({
                         marks={spelling.marks}
                         covers={covers}
                         onChanged={spelling.refresh}
-                        menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
+                        menuTail={() =>
+                          resolveMenu(slideMenuSpec('text', null, current, count), menuLookup)
+                        }
                       />
                     )}
                     <SlideOverlay
@@ -5999,6 +6172,7 @@ function SlideEditorInner({
                         const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
                         if (!on && keys && one && one.kind === 'shape' && one.editableText)
                           startEdit(one, undefined, { insert: keys });
+                        if (!on && shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
                       }}
                       onClicked={smartClicked}
                       onExitEdit={exitEdit}
@@ -6229,6 +6403,15 @@ function SlideEditorInner({
           </div>
           {checkOpen && (
             <SlideCheckDocumentDialog run={runResult} onClose={() => setCheckOpen(false)} />
+          )}
+          {autoCorrectOpen && (
+            <SlideAutoCorrectDialog
+              controller={ctrl}
+              onClose={() => {
+                setAutoCorrectOpen(false);
+                focusStage();
+              }}
+            />
           )}
           {macroViewer.open && (
             <MacroViewer
@@ -6662,13 +6845,28 @@ function SlideEditorInner({
           className={styles.reading}
           ref={stageRef}
           data-testid="reading-view"
+          style={browseBar ? { paddingRight: BROWSE_BAR_WIDTH } : undefined}
           onClick={clickShow}
         >
           {count > 0 && pos.slide < count ? (
-            showStage(fit(slideSize, { width: stage.width, height: stage.height - 48 }).width)
+            showStage(
+              fit(slideSize, {
+                width: stage.width - (browseBar ? BROWSE_BAR_WIDTH : 0),
+                height: stage.height - 48,
+              }).width,
+            )
           ) : (
             <p className={styles.endText}>{t('slideEditor.end')}</p>
           )}
+          {browseBar && (
+            <BrowseScrollbar
+              at={pos.at ?? pos.slide}
+              count={showRun.order.length}
+              onGo={gotoShow}
+              labels={{ previous: t('slideEditor.previous'), next: t('slideEditor.next') }}
+            />
+          )}
+          {linkPrompt}
           <div className={styles.readingNav} onClick={(e) => e.stopPropagation()}>
             <button type="button" data-testid="reading-prev" onClick={() => moveShow('prev')}>
               {t('slideEditor.previous')}
@@ -6823,10 +7021,16 @@ function SlideEditorInner({
           kind={zoomDialog}
           count={count}
           sections={edit?.sections ?? []}
+          zoom={edit?.zoom}
+          current={current}
           thumb={(i) => canvas(i, 112)}
           t={t}
           onClose={() => setZoomDialog(null)}
           onInsert={(picked) => {
+            if (zoomDialog === 'edit') {
+              run({ cmd: 'zoomSummarySections', sections: picked });
+              return;
+            }
             const c = zoomInsertCommand(zoomDialog, picked, {
               title: t('slideEditor.zoom.summaryTitle'),
               summary: t('slideEditor.zoom.summarySection'),
@@ -6973,6 +7177,9 @@ function SlideEditorInner({
           onApply={(changes) => void applyActions(changes)}
         />
       )}
+      {view === 'normal' && (linkAsk || linkNotice) && (
+        <div className={styles.linkPrompt}>{linkPrompt}</div>
+      )}
       {actionButtonsOpen && (
         <ActionButtonsDialog
           onClose={() => setActionButtonsOpen(false)}
@@ -6988,7 +7195,7 @@ function SlideEditorInner({
           devices={platform.media?.available() ?? null}
           initial={recOpts}
           onCancel={() => setRecordAsk(null)}
-          onStart={(o) => void startRecording(recordAsk.from, o)}
+          onStart={(o) => void startRecording(recordAsk.from, o, recordAsk.only)}
         />
       )}
       {exportOpen && (
@@ -7007,6 +7214,7 @@ function SlideEditorInner({
           video={platform.video}
           onClose={() => setVideoOpen(false)}
           run={exportVideo}
+          narrated={deckNarrated}
         />
       )}
       {printOpen && engine.printPdf && engine.printPreview && (

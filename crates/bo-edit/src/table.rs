@@ -333,7 +333,7 @@ pub enum TableEdit {
     /// (§17.4.39 tblBorders, §17.4.33 shd), shaped by the style options (header row,
     /// total row, first and last column, banded rows and columns).
     Look {
-        /// Preset name (see [`tools::LOOKS`]).
+        /// Preset name (see [`tools::LOOKS`]); empty: only the options change.
         preset: String,
         /// Style options.
         #[serde(default)]
@@ -842,7 +842,7 @@ impl Session {
             row: at.row,
             col: starts(row).get(at.cell).copied().unwrap_or(0),
             header_row: row.props.header,
-            shading: cell.props.shading.map(Color::to_hex),
+            shading: (self.doc.styles.cell_fill(t, at.row, at.cell)).map(Color::to_hex),
             align: t.props.align.unwrap_or_default(),
             width_pct,
             width,
@@ -882,6 +882,11 @@ impl Session {
             description: t.props.description.clone().unwrap_or_default(),
             float: t.props.float.clone().map(Box::new),
             overlap: t.props.overlap.as_deref() != Some("never"),
+            look: (t.props.style.as_deref())
+                .and_then(crate::table_look::preset_of)
+                .unwrap_or_default(),
+            look_options: crate::table_look::options_of(t),
+            style: t.props.style.clone(),
         })
     }
 
@@ -1104,6 +1109,8 @@ impl Session {
         let mut t = old.clone();
         normalize_grid(&mut t);
         let base = t.clone();
+        // The style sheet with the style of a quick look the document did not have yet.
+        let mut styles = None;
         // Row inserted by this edit (tracked as an insertion, §17.13.5.19).
         let mut new_row: Option<usize> = None;
         // Cells inserted by this edit (tracked as §17.13.5.4 cellIns).
@@ -1490,9 +1497,11 @@ impl Session {
             }
             TableEdit::ColumnWidth { twips } => tools::set_column_width(&mut t, g0, g1, *twips),
             TableEdit::Look { preset, options } => {
-                if !tools::apply_look(&mut t, preset, *options) {
+                let mut sheet = self.doc.styles.clone();
+                if !crate::table_look::apply(&mut t, preset, *options, &mut sheet) {
                     return Err(EditError::Unsupported(format!("table look {preset}")));
                 }
+                styles = (sheet != self.doc.styles).then_some(sheet);
             }
             TableEdit::Wrap { around } => tools::set_wrap(&mut t, *around),
             TableEdit::CellDiagonal { down, pen } => {
@@ -1639,6 +1648,12 @@ impl Session {
                     .ok_or(EditError::BadPath)?;
                 return Ok(Selection::caret(Pos::new(id, 0)));
             }
+            if let Some(new) = styles {
+                tx.push(Op::Styles {
+                    old: Box::new(tx.doc.styles.clone()),
+                    new: Box::new(new),
+                })?;
+            }
             let mut t = t;
             if let Some(tr) = tx.track.as_mut() {
                 if let Some(i) = new_row {
@@ -1777,7 +1792,7 @@ impl Session {
     }
 
     /// Mark rows `r0..=r1` as deleted (§17.13.5.12); rows the author inserted are removed.
-    fn track_delete_rows(
+    pub(crate) fn track_delete_rows(
         &mut self,
         at: &CellAt,
         old: Table,
@@ -1794,22 +1809,18 @@ impl Session {
                 .map(crate::revisions::Tracker::mark)
                 .ok_or(EditError::BadPath)?;
             let mut t = old.clone();
-            let mut keep = Vec::with_capacity(t.rows.len());
-            for (i, mut row) in std::mem::take(&mut t.rows).into_iter().enumerate() {
-                if (r0..=r1).contains(&i) && row.props.del.is_none() {
-                    let own = row
-                        .props
-                        .ins
-                        .as_ref()
-                        .is_some_and(|m| m.info.author == author);
-                    if own {
-                        continue;
-                    }
-                    row.props.del = Some(mark.clone());
+            for i in (r0..=r1.min(t.rows.len().saturating_sub(1))).rev() {
+                let props = &mut t.rows[i].props;
+                if props.del.is_some() {
+                    continue;
                 }
-                keep.push(row);
+                if (props.ins.as_ref()).is_some_and(|m| m.info.author == author) {
+                    // The row-level controls around it stay balanced.
+                    crate::row_controls::drain_rows_keep_controls(&mut t, i, i);
+                } else {
+                    props.del = Some(mark.clone());
+                }
             }
-            t.rows = keep;
             let insert = if t.rows.is_empty() {
                 let blocks = blocks_at(tx.doc, &container).ok_or(EditError::BadPath)?;
                 if index + 1 >= blocks.len() {

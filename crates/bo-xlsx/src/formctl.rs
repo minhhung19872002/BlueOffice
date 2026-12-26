@@ -417,6 +417,8 @@ fn apply_vml(c: &mut FormControl, s: &VmlShape) {
             "Horiz" => c.horiz = true,
             "NoThreeD" => c.no_three_d = true,
             "FirstButton" => c.first_button = true,
+            // ECMA-376 Part 4, §19.4.2 `PrintObject`: on unless it says otherwise.
+            "PrintObject" => c.print = !matches!(v.trim(), "False" | "false" | "f" | "0"),
             _ => {}
         }
     }
@@ -563,6 +565,7 @@ struct Entry {
     macro_name: Option<String>,
     anchor: Option<ControlAnchor>,
     placement: Option<ControlPlacement>,
+    print: Option<bool>,
     image_rid: Option<String>,
 }
 
@@ -617,6 +620,7 @@ fn entries(unknown: &[RawXml]) -> HashMap<u32, Entry> {
                         .map(str::to_owned),
                     anchor,
                     placement,
+                    print: pr.map(|p| p.attr("print").is_none_or(pbool)),
                     image_rid: pr.and_then(|p| p.attr("id")).map(str::to_owned),
                 },
             );
@@ -687,6 +691,9 @@ pub(crate) fn file_controls(
             // "move with cells".
             if let Some(p) = e.placement {
                 c.placement = p;
+            }
+            if let Some(p) = e.print {
+                c.print = p;
             }
             if e.macro_name.is_some() {
                 c.macro_name.clone_from(&e.macro_name);
@@ -769,6 +776,7 @@ fn checked_attr(c: CheckState) -> Option<&'static str> {
 /// removes the setting, `Some("")` is a VML flag element.
 struct Setting {
     vml: &'static str,
+    /// Empty: not in the control properties part.
     attr: &'static str,
     value: Option<String>,
     flag: bool,
@@ -800,6 +808,7 @@ fn settings(c: &FormControl) -> Vec<Setting> {
     let mut out = vec![
         s("FmlaLink", "fmlaLink", c.link.clone()),
         f("NoThreeD", "noThreeD", c.no_three_d),
+        s("PrintObject", "", (!c.print).then(|| "False".to_owned())),
     ];
     match c.kind {
         K::CheckBox | K::OptionButton => {
@@ -853,7 +862,7 @@ fn ctrl_prop_xml(c: &FormControl) -> String {
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<formControlPr xmlns=\"{NS_X14}\" objectType=\"{}\"",
         c.kind.object_type().unwrap_or("Button")
     );
-    for st in settings(c) {
+    for st in settings(c).into_iter().filter(|st| !st.attr.is_empty()) {
         let v = if st.attr == "checked" {
             checked_attr(c.checked).map(str::to_owned)
         } else {
@@ -890,7 +899,7 @@ fn patch_ctrl_prop(xml: &str, c: &FormControl) -> Option<String> {
     let ts = tags(xml);
     let root = ts.iter().find(|t| t.kind != TagKind::Close)?;
     let mut head = root.text(xml).to_owned();
-    for st in settings(c) {
+    for st in settings(c).into_iter().filter(|st| !st.attr.is_empty()) {
         let v = if st.attr == "checked" {
             checked_attr(c.checked).map(str::to_owned)
         } else {
@@ -1054,6 +1063,7 @@ fn entry_xml(c: &FormControl, id: u32, rid: &str) -> String {
         .as_ref()
         .map(|m| format!(" macro=\"{}\"", escape(m)))
         .unwrap_or_default();
+    let print = if c.print { "" } else { " print=\"0\"" };
     let (mv, sz) = placement_attrs(c.placement);
     let mut anchor_attrs = String::new();
     if let Some(v) = mv {
@@ -1063,7 +1073,7 @@ fn entry_xml(c: &FormControl, id: u32, rid: &str) -> String {
         let _ = write!(anchor_attrs, " sizeWithCells=\"{v}\"");
     }
     format!(
-        "<mc:AlternateContent xmlns:mc=\"{NS_MC}\"><mc:Choice Requires=\"x14\"><control shapeId=\"{id}\" r:id=\"{rid}\" name=\"{}\"><controlPr defaultSize=\"0\" autoFill=\"0\" autoLine=\"0\" autoPict=\"0\"{macro_attr}><anchor{anchor_attrs} xmlns:xdr=\"{NS_XDR}\">{}{}</anchor></controlPr></control></mc:Choice></mc:AlternateContent>",
+        "<mc:AlternateContent xmlns:mc=\"{NS_MC}\"><mc:Choice Requires=\"x14\"><control shapeId=\"{id}\" r:id=\"{rid}\" name=\"{}\"><controlPr defaultSize=\"0\"{print} autoFill=\"0\" autoLine=\"0\" autoPict=\"0\"{macro_attr}><anchor{anchor_attrs} xmlns:xdr=\"{NS_XDR}\">{}{}</anchor></controlPr></control></mc:Choice></mc:AlternateContent>",
         escape(&c.name),
         marker_xml("from", a.from, a.from_off),
         marker_xml("to", a.to, a.to_off)
@@ -1200,10 +1210,11 @@ fn sync_control_anchors(
         let Some(f) = in_file.iter().find(|f| f.shape_id == c.shape_id) else {
             continue;
         };
-        if f.anchor == c.anchor && f.placement == c.placement {
+        if f.anchor == c.anchor && f.placement == c.placement && f.print == c.print {
             continue;
         }
         let placed = f.placement != c.placement;
+        let printed = f.print != c.print;
         // `controls` entries (§18.3.1.19 `control` with `controlPr/anchor`).
         for u in unknown.iter_mut() {
             let ts = tags(&u.xml);
@@ -1223,6 +1234,10 @@ fn sync_control_anchors(
                 let mut p = patch_markers(entry, &c.anchor).unwrap_or_else(|| entry.to_owned());
                 if placed {
                     p = patch_placement(&p, c.placement);
+                }
+                if printed {
+                    let print = (!c.print).then_some("0");
+                    p = patch_first(&p, "controlPr", "print", print);
                 }
                 out.replace_range(s..e, &p);
             }
@@ -1287,6 +1302,11 @@ fn sync_control_anchors(
                         p = format!("{}{head}{}", &p[..t.start], &p[t.end..]);
                     }
                 }
+                if printed {
+                    // §20.5.2.3 `clientData/@fPrintsWithSheet`.
+                    let print = (!c.print).then_some("0");
+                    p = patch_first(&p, "clientData", "fPrintsWithSheet", print);
+                }
                 let out = format!("{}{p}{}", &xml[..s], &xml[e..]);
                 ctx.overrides.insert(r.target.clone(), out.into_bytes());
             }
@@ -1308,6 +1328,17 @@ fn patch_placement(entry: &str, p: ControlPlacement) -> String {
     let head = set_attr(t.text(entry), "moveWithCells", mv);
     let head = set_attr(&head, "sizeWithCells", sz);
     format!("{}{head}{}", &entry[..t.start], &entry[t.end..])
+}
+
+/// `xml` with attribute `name` of its first `tag` element (local name) set or removed.
+fn patch_first(xml: &str, tag: &str, name: &str, value: Option<&str>) -> String {
+    let ts = tags(xml);
+    let open = |t: &&Tag| t.kind != TagKind::Close && t.local(xml) == tag;
+    let Some(t) = ts.iter().find(open) else {
+        return xml.to_owned();
+    };
+    let head = set_attr(t.text(xml), name, value);
+    format!("{}{head}{}", &xml[..t.start], &xml[t.end..])
 }
 
 /// Shape id of a `controls` entry span.

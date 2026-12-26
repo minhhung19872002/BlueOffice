@@ -12,6 +12,9 @@ use crate::reader_window::rounded;
 use crate::{EditorWindow, Input, Key, Painter, TextMeasure, TextStyle};
 use bo_render::{PathSeg, Rgba};
 
+#[path = "editor_calc31.rs"]
+mod access31;
+
 const BG: Rgba = Rgba(250, 250, 250, 255);
 const TITLE: Rgba = Rgba(235, 240, 248, 255);
 const LINE: Rgba = Rgba(209, 209, 209, 255);

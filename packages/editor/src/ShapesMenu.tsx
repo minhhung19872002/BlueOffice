@@ -1,10 +1,11 @@
 import { useTranslation } from '@blueoffice/i18n';
 import { Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
+import { ShapesGallery } from './shapeFormat/ShapesGallery';
 
 /**
- * Insert › Shapes: preset geometries (ECMA-376 Part 1, §20.1.10.56 ST_ShapeType) with the
- * size each is inserted at, in points. The tiles are BlueOffice's own drawings.
+ * Usual shapes (ECMA-376 Part 1, §20.1.10.56 ST_ShapeType) with the size each is inserted at, in
+ * points. The tiles are BlueOffice's own drawings. The gallery is `shapeFormat/ShapesGallery`.
  */
 export const DOC_SHAPES: { preset: string; size: [number, number]; path: string }[] = [
   { preset: 'rect', size: [96, 72], path: 'M3 5h18v14H3z' },
@@ -31,44 +32,14 @@ export const DOC_SHAPES: { preset: string; size: [number, number]; path: string 
   { preset: 'wedgeRectCallout', size: [120, 72], path: 'M3 4h18v11H11l-5 5v-5H3z' },
 ];
 
-/** The tiles of the shapes. */
-export function ShapesGrid({ onPick }: { onPick: (shape: (typeof DOC_SHAPES)[number]) => void }) {
-  const { t } = useTranslation();
-  const label = t('commands.insert.shapes');
-  return (
-    <div
-      role="menu"
-      aria-label={label}
-      style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 32px)', gap: 4, padding: 4 }}
-    >
-      {DOC_SHAPES.map((s) => (
-        <button
-          key={s.preset}
-          type="button"
-          role="menuitem"
-          data-shape-preset={s.preset}
-          title={t(`shapes.${s.preset}`)}
-          aria-label={t(`shapes.${s.preset}`)}
-          style={{ width: 32, height: 32, display: 'grid', placeItems: 'center' }}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => onPick(s)}
-        >
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-            <path d={s.path} fill="none" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** The Shapes dropdown of Insert › Illustrations. */
 export function ShapesMenu({
   disabled,
   onPick,
 }: {
   disabled: boolean;
-  onPick: (shape: (typeof DOC_SHAPES)[number]) => void;
+  /** The id of the gallery's shape (`shapeFormat/catalog.ts`). */
+  onPick: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const label = t('commands.insert.shapes');
@@ -77,6 +48,7 @@ export function ShapesMenu({
       label={label}
       disabled={disabled}
       testId="shapes-menu"
+      menuId="insert.shapes"
       trigger={
         <>
           <Icon name="insert.shapes" size={20} />
@@ -86,10 +58,11 @@ export function ShapesMenu({
       }
     >
       {(close) => (
-        <ShapesGrid
-          onPick={(s) => {
+        <ShapesGallery
+          label={label}
+          onPick={(id) => {
             close();
-            onPick(s);
+            onPick(id);
           }}
         />
       )}

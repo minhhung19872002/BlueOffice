@@ -369,7 +369,7 @@ fn file_page_like_the_reference() {
 
 /// A store that notes full draws and band draws.
 #[derive(Default)]
-struct BandStore {
+pub(crate) struct BandStore {
     full: usize,
     bands: Vec<[u32; 4]>,
 }

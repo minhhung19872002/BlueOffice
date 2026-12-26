@@ -120,6 +120,51 @@ fn new_tables_are_named_in_the_interface_language() {
     assert_eq!(name(Some("vi-VN")), ("Bảng1".into(), "Cột 2".into()));
 }
 
+/// The web page names its language `en`: numbers must not fall back to the Vietnamese
+/// separators.
+#[test]
+fn a_language_tag_without_a_region_selects_the_locale() {
+    let number = |set: &dyn Fn(&mut SheetEngine)| {
+        let mut e = engine();
+        set(&mut e);
+        e.set_input(0, 6, 0, "1.5").unwrap();
+        e.set_input(0, 7, 0, "=A7*2").unwrap();
+        shown(&e, 7, 0)
+    };
+    assert_eq!(number(&|e| e.set_locale("en")), "3");
+    assert_eq!(number(&|e| e.set_locale("en-US")), "3");
+    assert_ne!(number(&|e| e.set_locale("vi")), "3");
+    // A host without regional settings: one command sets names and separators.
+    assert_eq!(
+        number(&|e| {
+            e.exec_json(r#"{"cmd":"setUiLanguage","language":"en-US","numbers":true}"#)
+                .unwrap();
+        }),
+        "3"
+    );
+}
+
+/// Labels written into the sheet follow the interface, not the separators or the system's
+/// date patterns.
+#[test]
+fn generated_labels_follow_the_interface_language() {
+    let labels = |ui: &str, numbers: &str| {
+        let mut e = engine();
+        e.set_locale(numbers);
+        e.set_ui_language(ui);
+        e.set_region_dates(Some("yyyy-MM-dd"), Some("HH:mm"));
+        e.exec_json(r#"{"cmd":"tableUpdate","sheet":0,"table":0,"totalsRow":true}"#)
+            .unwrap();
+        let t = table(&mut e);
+        t["tables"][0]["columns"][0]["totalsLabel"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(labels("en-US", "vi-VN"), "Total");
+    assert_eq!(labels("vi-VN", "en-US"), "Tổng");
+}
+
 #[test]
 fn typing_right_adds_a_named_column() {
     let mut e = engine();

@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 use crate::ast::Expr;
-use crate::cellstore::CellStore;
+use crate::cellstore::{Blocks, CellStore};
 use crate::date::DateSystem;
 use crate::eval::{static_areas, struct_area, Ctx, EvalConfig, TextFormatter};
 use crate::format::format;
@@ -120,6 +120,40 @@ struct CellData {
     /// A legacy array formula (`Formula::fixed`), kept here so storing a result needs
     /// no look into the formula.
     fixed: bool,
+}
+
+/// Constant cells prepared for [`Workbook::load_values`]. Preparing them needs no
+/// workbook, so several threads can each take a part of a big sheet.
+#[derive(Debug)]
+pub struct LoadedValues {
+    blocks: Blocks<CellData>,
+    rows: u32,
+    cols: u32,
+}
+
+impl LoadedValues {
+    /// Values in ascending order of `(row, column)`, each cell once. Empty values are
+    /// left out: they are no cells of the engine.
+    pub fn from_sorted(values: impl Iterator<Item = ((u32, u32), Value)>) -> Self {
+        let (mut rows, mut cols) = (0, 0);
+        let blocks = Blocks::from_sorted(values.filter_map(|((row, col), value)| {
+            if matches!(value, Value::Empty) {
+                return None;
+            }
+            rows = rows.max(row + 1);
+            cols = cols.max(col + 1);
+            Some((
+                (row, col),
+                CellData {
+                    formula: None,
+                    value,
+                    pending: false,
+                    fixed: false,
+                },
+            ))
+        }));
+        LoadedValues { blocks, rows, cols }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -733,6 +767,17 @@ impl Workbook {
             },
         );
         self.touch(CellId::new(sheet, row, col));
+    }
+
+    /// Bulk loading: many constant cells of a sheet holding none of them yet, as
+    /// [`Workbook::load_value`] would add them one by one.
+    pub fn load_values(&mut self, sheet: usize, values: LoadedValues) {
+        let Some(s) = self.sheets.get_mut(sheet) else {
+            return;
+        };
+        s.cells.insert_blocks(values.blocks);
+        s.rows = s.rows.max(values.rows);
+        s.cols = s.cols.max(values.cols);
     }
 
     /// Bulk loading: a hidden row, without marking every formula for
@@ -1386,11 +1431,47 @@ impl Workbook {
     /// Areas the formula of a cell reads directly (defined names and table
     /// references resolved); whole-column / whole-row references are clipped
     /// to the used part of their sheet. Empty for constants. Dynamic references
-    /// (`INDIRECT`, `OFFSET`) are not known statically and are not listed.
+    /// (`INDIRECT`, `OFFSET`) are not known statically and are not listed: see
+    /// [`Workbook::dynamic_precedents`].
     pub fn direct_precedents(&self, sheet: usize, row: u32, col: u32) -> Vec<Area> {
         let Some(areas) = self.precedents.get(&CellId::new(sheet, row, col)) else {
             return Vec::new();
         };
+        self.clipped(areas)
+    }
+
+    /// Areas the formula of a cell reads through `INDIRECT` and `OFFSET` with the current
+    /// values, clipped like [`Workbook::direct_precedents`]. The formula is evaluated.
+    pub fn dynamic_precedents(&self, sheet: usize, row: u32, col: u32) -> Vec<Area> {
+        let id = CellId::new(sheet, row, col);
+        if !self.volatile.contains(&id) {
+            return Vec::new();
+        }
+        let formula = (self.sheets.get(sheet))
+            .and_then(|s| s.cells.get(&(row, col)))
+            .and_then(|c| c.formula.as_ref());
+        match formula {
+            Some(f) => self.clipped(&crate::trace::dynamic_references(
+                &f.expr,
+                self,
+                id,
+                &self.config,
+            )),
+            None => Vec::new(),
+        }
+    }
+
+    /// Every formula cell with [`Workbook::dynamic_precedents`], sorted.
+    pub fn dynamic_readers(&self) -> Vec<(CellId, Vec<Area>)> {
+        let mut out: Vec<(CellId, Vec<Area>)> = (self.volatile.iter())
+            .map(|c| (*c, self.dynamic_precedents(c.sheet, c.row, c.col)))
+            .filter(|(_, a)| !a.is_empty())
+            .collect();
+        out.sort_unstable_by_key(|(c, _)| *c);
+        out
+    }
+
+    fn clipped(&self, areas: &[Area]) -> Vec<Area> {
         let mut out: Vec<Area> = Vec::new();
         for a in areas {
             let (rows, cols) = self.used_extent(a.sheet);
@@ -1916,14 +1997,23 @@ impl Workbook {
                 c.formula.as_ref()
             })
             .and_then(|f| f.fixed);
-        let v = match fixed {
-            Some((rows, cols)) => fit_array(v, rows, cols),
-            None => v,
-        };
         let old_area = self.spills.get(&id).copied();
         self.clear_spill_silent(id);
         self.spill_blocked.remove(&id);
+        let v = match fixed {
+            Some((rows, cols)) if self.has_room(id, rows as usize, cols as usize, true) => {
+                fit_array(v, rows, cols)
+            }
+            Some(_) => Value::Error(ErrorKind::Num),
+            None => v,
+        };
         let v = match v {
+            Value::Array(a)
+                if a.rows() * a.cols() > MAX_SPILL
+                    || !self.has_room(id, a.rows(), a.cols(), false) =>
+            {
+                Value::Error(ErrorKind::Num)
+            }
             Value::Array(a) if a.rows() * a.cols() > 1 => {
                 let r2 = u64::from(id.row) + a.rows() as u64 - 1;
                 let c2 = u64::from(id.col) + a.cols() as u64 - 1;
@@ -1995,6 +2085,31 @@ impl Workbook {
                 }
             }
         }
+    }
+
+    /// Whether the workbook can hold one more array of `rows` × `cols` cells at `id`: large
+    /// arrays have a common limit, and those with a `fixed` range do not overlap others (only
+    /// in damaged files do they; each one would hold all its cells).
+    fn has_room(&self, id: CellId, rows: usize, cols: usize, fixed: bool) -> bool {
+        let size = rows as u64 * cols as u64;
+        if size < LARGE_ARRAY {
+            return true;
+        }
+        let r2 = u64::from(id.row) + rows as u64 - 1;
+        let c2 = u64::from(id.col) + cols as u64 - 1;
+        if r2 >= u64::from(MAX_ROWS) || c2 >= u64::from(MAX_COLS) {
+            // A result that does not fit is `#SPILL!`, a range that does not is damaged.
+            return !fixed;
+        }
+        let area = Area::new(id.sheet, id.row, id.col, r2 as u32, c2 as u32);
+        let mut total = size;
+        for a in self.spills.values() {
+            if fixed && a.size() >= LARGE_ARRAY && a.intersect(&area).is_some() {
+                return false;
+            }
+            total += a.size();
+        }
+        total <= MAX_SPILLED_CELLS
     }
 
     fn spill_is_blocked(&self, id: CellId, area: &Area) -> bool {
@@ -2488,6 +2603,25 @@ impl CellProvider for RecalcView<'_> {
         Some(arr)
     }
 
+    fn stored_cells(&self, area: &Area) -> Option<Vec<(u32, u32)>> {
+        let sheet = self.wb.sheets.get(area.sheet)?;
+        let spilled = self.wb.spill_owner.keys();
+        let mut cells: Vec<(u32, u32)> = sheet
+            .cells
+            .iter()
+            .map(|(at, _)| at)
+            .chain(
+                spilled
+                    .filter(|id| id.sheet == area.sheet)
+                    .map(|id| (id.row, id.col)),
+            )
+            .filter(|&(r, c)| area.contains(area.sheet, r, c))
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        Some(cells)
+    }
+
     fn exact_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {
         if !self.cache {
             return None;
@@ -2514,6 +2648,18 @@ impl CellProvider for RecalcView<'_> {
     }
 }
 
+/// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).
+const MAX_SPILL: usize = 1 << 24;
+
+/// Arrays of this many cells count against [`MAX_SPILLED_CELLS`].
+const LARGE_ARRAY: u64 = 1 << 16;
+
+/// Most cells of all arrays of a workbook together, 32 full columns.
+const MAX_SPILLED_CELLS: u64 = 1 << 25;
+
+/// Largest range of a legacy array formula whose cells are filled (four full columns).
+const MAX_FIXED_ARRAY: usize = 1 << 22;
+
 /// The result of a legacy array formula fitted to its `rows` × `cols` range (ECMA-376
 /// Part 1, §18.17.2.4): a single value repeats, a one-row / one-column array repeats down /
 /// across, positions beyond a larger array are `#N/A`, and a bigger array is cut.
@@ -2524,6 +2670,9 @@ fn fit_array(v: Value, rows: u32, cols: u32) -> Value {
             Value::Array(a) => a.get(0, 0).clone(),
             v => v,
         };
+    }
+    if rows * cols > MAX_FIXED_ARRAY {
+        return Value::Error(ErrorKind::Num);
     }
     let data: Vec<Value> = match &v {
         Value::Array(a) => {

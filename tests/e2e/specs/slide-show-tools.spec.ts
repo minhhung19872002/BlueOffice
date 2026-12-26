@@ -279,7 +279,9 @@ test('presenter tools: pen, highlighter, laser, zoom, black / white screen, slid
 
   const bytes = await saveAndReopen(page, 'kept-ink.pptx');
   const slide1 = zipEntry(bytes, 'ppt/slides/slide1.xml') ?? '';
-  expect(slide1).toContain('<a:custGeom>');
+  // An ink object ([MS-ODRAWXML] contentPart) whose strokes are an InkML part of the package.
+  expect(slide1).toContain('contentPart');
+  expect(zipEntry(bytes, 'ppt/ink/ink1.xml') ?? '').toContain('<inkml:trace');
   expect(slide1).toContain('name="Nét mực');
   expect(errors).toEqual([]);
 });

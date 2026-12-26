@@ -700,7 +700,7 @@ impl Renderer<'_> {
                 columns: s.columns.max(1) as usize,
             });
         }
-        let vi = self.opts.locale == Locale::VI_VN;
+        let vi = self.opts.locale.vietnamese_names();
         if let Some((i, t)) =
             at(DrawingKind::Timeline).and_then(|i| Some((i, self.ws.timelines.get(i)?)))
         {

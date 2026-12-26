@@ -14,6 +14,8 @@ export interface CustomXmlNode {
   depth: number;
   /** Value of a leaf element or attribute. */
   value?: string;
+  /** Length of a value left out for being long (a picture). */
+  long?: number;
 }
 
 /** A custom XML part (mirrors `bo_edit::custom_xml::CustomXmlInfo`). */
@@ -38,7 +40,7 @@ export interface CustomXmlPartInfo {
 /**
  * Custom XML commands. Errors come back in `EditResult.error` as message keys: `badXml`,
  * `badPart`, `badXPath`, `noNode`, `notLeaf`, `noControl`, `locked`, `notBindable`,
- * `tooLarge`, `protected`.
+ * `notPicture`, `notRepeating`, `noMatch`, `tooLarge`, `protected`.
  */
 export type CustomXmlCommand =
   | { cmd: 'customXmlParts' | 'customXmlUnbind' }

@@ -332,6 +332,17 @@ pub enum PathPaint {
         /// Opacity (0..=1).
         alpha: f32,
     },
+    /// A pattern of 8 × 8 pixels over `rect` (x, y, w, h).
+    Pattern {
+        /// Box of the pattern.
+        rect: [f32; 4],
+        /// Rows of the tile, top to bottom; bit 7 is the left pixel, set bits `fg`.
+        tile: [u8; 8],
+        /// Colour and opacity (0..=1) of the set bits.
+        fg: (Color, f32),
+        /// Colour and opacity of the others.
+        bg: (Color, f32),
+    },
 }
 
 /// One page (points).

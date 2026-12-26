@@ -56,6 +56,7 @@ import {
   type ColumnAction,
   type QuerySourceKind,
 } from './queryModel';
+import { MORE_STEPS, MoreStepForm } from './queryMoreSteps';
 import { rememberSource, type RecentSource } from './recentSources';
 import styles from './SheetEditor.module.css';
 import q from './queries.module.css';
@@ -353,7 +354,15 @@ export function useSheetQueries(o: SheetQueriesOptions) {
         if (r.errors.length > 0) {
           setMessage(r.errors.map((e) => `${e.name}: ${errorText(e, t)}`).join('\n'));
         } else {
-          setMessage(null);
+          // Typed values of the user's own columns whose rows the source no longer has.
+          const lost = r.refreshed.filter((x) => (x.lost ?? 0) > 0);
+          setMessage(
+            lost.length > 0
+              ? lost
+                  .map((x) => t('sheetQuery.pane.lostValues', { name: x.name, count: x.lost }))
+                  .join('\n')
+              : null,
+          );
         }
       } catch (e) {
         fail(e);
@@ -935,6 +944,10 @@ function ReloadDialog({
 
 // ---------------------------------------------------------------- Query editor
 
+/** Column menu actions that open the settings of a step. */
+type FormAction =
+  'filter' | 'rename' | 'split' | 'replace' | 'groupBy' | 'transformText' | 'extractText' | 'pivot';
+
 /** Step kinds of the "add step" menu. */
 const ADD_STEPS: QueryStepOp[] = [
   'promoteHeaders',
@@ -954,13 +967,33 @@ const ADD_STEPS: QueryStepOp[] = [
   'removeBlankRows',
   'keepTop',
   'removeTop',
+  'keepBottom',
+  'removeBottom',
+  'reverseRows',
+  'fill',
+  'removeErrors',
+  'replaceErrors',
+  'transformText',
+  'extractText',
+  'mergeColumns',
+  'datePart',
+  'round',
+  'duplicateColumn',
+  'indexColumn',
+  'pivot',
   'unpivot',
+  'transpose',
   'merge',
   'append',
 ];
 
 /** Steps that need no settings. */
-const NO_FORM: QueryStepOp[] = ['promoteHeaders', 'demoteHeaders', 'removeBlankRows'];
+const NO_FORM: QueryStepOp[] = [
+  'promoteHeaders',
+  'demoteHeaders',
+  'removeBlankRows',
+  ...(Object.keys(MORE_STEPS) as QueryStepOp[]).filter((op) => !MORE_STEPS[op]?.length),
+];
 
 const AGGREGATES: QueryAggregateOp[] = [
   'sum',
@@ -1057,9 +1090,7 @@ function QueryEditorDialog({
     }
   };
 
-  const onColumnAction = (
-    action: ColumnAction | 'filter' | 'rename' | 'split' | 'replace' | 'groupBy',
-  ) => {
+  const onColumnAction = (action: ColumnAction | FormAction) => {
     const col = colMenu ? columns[colMenu.col] : undefined;
     setColMenu(null);
     if (col === undefined) return;
@@ -1077,7 +1108,10 @@ function QueryEditorDialog({
         setForm({ op: 'replaceValues', column: col });
         return;
       case 'groupBy':
-        setForm({ op: 'groupBy', column: col });
+      case 'transformText':
+      case 'extractText':
+      case 'pivot':
+        setForm({ op: action, column: col });
         return;
       default:
         addStep(columnStep(action, col, columns));
@@ -1354,7 +1388,21 @@ function QueryEditorDialog({
           onClose={() => setColMenu(null)}
         />
       )}
-      {form && (
+      {form && MORE_STEPS[form.op] && (
+        <MoreStepForm
+          op={form.op}
+          initial={form.index !== undefined ? def.steps[form.index] : undefined}
+          column={form.column}
+          columns={columns}
+          onClose={() => setForm(null)}
+          onOk={(step) => {
+            if (form.index !== undefined) replaceStep(form.index, step);
+            else addStep(step);
+            setForm(null);
+          }}
+        />
+      )}
+      {form && !MORE_STEPS[form.op] && (
         <StepForm
           op={form.op}
           initial={form.index !== undefined ? def.steps[form.index] : undefined}
@@ -1568,7 +1616,7 @@ function ColumnMenu({
 }: {
   x: number;
   y: number;
-  onAction: (a: ColumnAction | 'filter' | 'rename' | 'split' | 'replace' | 'groupBy') => void;
+  onAction: (a: ColumnAction | FormAction) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -1586,10 +1634,7 @@ function ColumnMenu({
       document.removeEventListener('keydown', key);
     };
   }, [onClose]);
-  const item = (
-    a: ColumnAction | 'filter' | 'rename' | 'split' | 'replace' | 'groupBy',
-    label: string,
-  ) => (
+  const item = (a: ColumnAction | FormAction, label: string) => (
     <li key={a}>
       <button
         type="button"
@@ -1624,7 +1669,12 @@ function ColumnMenu({
       {item('split', t('sheetQuery.col.split'))}
       {item('replace', t('sheetQuery.col.replace'))}
       {item('removeDuplicates', t('sheetQuery.col.removeDuplicates'))}
+      {item('fillDown', t('sheetQuery.col.fillDown'))}
+      {item('fillUp', t('sheetQuery.col.fillUp'))}
+      {item('transformText', t('sheetQuery.col.transformText'))}
+      {item('extractText', t('sheetQuery.col.extractText'))}
       {item('groupBy', t('sheetQuery.col.groupBy'))}
+      {item('pivot', t('sheetQuery.col.pivot'))}
       {item('unpivot', t('sheetQuery.col.unpivot'))}
       {item('unpivotOthers', t('sheetQuery.col.unpivotOthers'))}
     </ul>

@@ -95,7 +95,42 @@ export type QueryStep =
   | { op: 'removeDuplicates'; columns?: string[] }
   | { op: 'keepTop'; count: number }
   | { op: 'removeTop'; count: number }
-  | { op: 'removeBlankRows' };
+  | { op: 'removeBlankRows' }
+  | { op: 'keepBottom'; count: number }
+  | { op: 'removeBottom'; count: number }
+  | { op: 'reverseRows' }
+  | { op: 'transpose' }
+  /** Blank cells take the value above (`up`: below). */
+  | { op: 'fill'; columns: string[]; up?: boolean }
+  /** The values of `column` become columns filled from `value`. */
+  | { op: 'pivot'; column: string; value: string; aggregate?: QueryAggregateOp }
+  | {
+      op: 'transformText';
+      columns: string[];
+      how: 'trim' | 'clean' | 'upper' | 'lower' | 'proper';
+    }
+  /** With `name` the result is a new column. */
+  | {
+      op: 'extractText';
+      column: string;
+      how: 'first' | 'last' | 'range' | 'before' | 'after' | 'afterLast' | 'length';
+      count?: number;
+      start?: number;
+      delimiter?: string;
+      name?: string;
+    }
+  | { op: 'mergeColumns'; columns: string[]; separator?: string; name: string }
+  | { op: 'duplicateColumn'; column: string; name: string }
+  | { op: 'indexColumn'; name: string; start?: number; step?: number }
+  | { op: 'round'; columns: string[]; digits?: number }
+  | {
+      op: 'datePart';
+      column: string;
+      part: 'year' | 'quarter' | 'month' | 'day' | 'weekday' | 'date' | 'monthStart' | 'time';
+      name?: string;
+    }
+  | { op: 'removeErrors'; columns?: string[] }
+  | { op: 'replaceErrors'; columns?: string[]; value?: string };
 
 /** Step name (`QueryStep['op']`). */
 export type QueryStepOp = QueryStep['op'];
@@ -106,7 +141,7 @@ export interface QueryDef {
   source: QuerySource;
   steps: QueryStep[];
   /** The table holding the result (set by the engine on load). */
-  load?: { table: string };
+  load?: { table: string; columns?: { name: string; id: number; digest: string }[] };
   description?: string;
   /** Minutes between two refreshes while the file is open (absent: never by itself). */
   refreshMinutes?: number;
@@ -178,7 +213,8 @@ export interface QueryListEntry {
 
 /** Result of `queryRefresh`. */
 export interface QueryRefreshResult {
-  refreshed: { name: string; rows: number }[];
+  /** `lost`: typed values of the user's own columns that went away with their rows. */
+  refreshed: { name: string; rows: number; lost?: number }[];
   errors: (QueryErrorInfo & { name: string })[];
 }
 

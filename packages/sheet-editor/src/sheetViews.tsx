@@ -128,7 +128,12 @@ export function useSheetViews({
     },
     [exec, sheet, state],
   );
-  return { state, mode, setMode, toggleFormulas, toggleOutlineSymbols, toggleShown };
+  /** Turns the own view of the sheet on or off. */
+  const toggleOwn = useCallback(async () => {
+    const s = await exec<SheetViewState>({ cmd: 'setOwnView', sheet, on: !(state?.own ?? false) });
+    if (s) setState(s);
+  }, [exec, sheet, state]);
+  return { state, mode, setMode, toggleFormulas, toggleOutlineSymbols, toggleShown, toggleOwn };
 }
 
 /** A temporary view kept by the editor for this session (never written to the file). */

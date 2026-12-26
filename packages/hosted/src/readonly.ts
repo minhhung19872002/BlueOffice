@@ -16,13 +16,16 @@ import type {
   SlideEditResult,
   TimedCommand,
 } from '@blueoffice/platform';
-import { DOC_QUERY_COMMANDS, sheetCommandKind } from '@blueoffice/platform';
+import { DRAWING_QUERY_COMMANDS, DOC_QUERY_COMMANDS, sheetCommandKind } from '@blueoffice/platform';
 import type { SessionMode } from './mode';
 
 /** BlueDoc commands that do not change the document. */
 export const DOC_READ_COMMANDS: ReadonlySet<string> = new Set([
   // Every pure query (one shared list, see `DOC_QUERY_COMMANDS`).
   ...DOC_QUERY_COMMANDS,
+  'inkInfo',
+  'hideInk',
+  ...DRAWING_QUERY_COMMANDS,
   'state',
   'selectAll',
   'setSelection',
@@ -138,6 +141,8 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'inkInfo',
   'model3dMesh',
   'historyLen',
+  // AutoCorrect options.
+  'autoCorrect',
   // What the style galleries show.
   'styleGallery',
   'fontsUsed',

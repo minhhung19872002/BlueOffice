@@ -29,7 +29,7 @@ pub(super) const FUNCTIONS: &[FnSpec] = &[
 fn matrix(ctx: &Ctx, v: &Value) -> Result<(Vec<f64>, usize, usize), ErrorKind> {
     let (r, c) = shape(ctx, v);
     let mut out = Vec::with_capacity(r * c);
-    for x in flatten(ctx, v) {
+    for x in flatten(ctx, v)? {
         match x {
             Value::Number(n) => out.push(n),
             Value::Error(e) => return Err(e),
@@ -410,8 +410,8 @@ fn series(
     completion: f64,
     aggregation: f64,
 ) -> Result<Series, ErrorKind> {
-    let vs = flatten(ctx, values);
-    let ts = flatten(ctx, timeline);
+    let vs = flatten(ctx, values)?;
+    let ts = flatten(ctx, timeline)?;
     if vs.len() != ts.len() {
         return Err(ErrorKind::NA);
     }

@@ -14,8 +14,11 @@ use crate::{Input, Key, Painter, TextStyle};
 use bo_pdfread::{AnnotKind, NOTE_ICONS};
 use bo_render::{PathSeg, Rgba};
 
+#[path = "editor_look31.rs"]
+mod access31;
+
 /// Tile colours of the text markup tools (measured).
-const TILES: [[u8; 3]; 6] = [
+pub(crate) const TILES: [[u8; 3]; 6] = [
     [255, 255, 0],
     [0, 255, 255],
     [0, 255, 0],
@@ -52,7 +55,7 @@ const ICON_CMDS: [&str; 15] = [
 /// Shape Style tiles, line and fill: three outlines, then three filled shapes as in the
 /// reference, in colours of our own.
 type Tile = ([u8; 3], Option<[u8; 3]>);
-const LINES: [Tile; 6] = [
+pub(crate) const LINES: [Tile; 6] = [
     ([229, 34, 30], None),
     ([0, 112, 192], None),
     ([0, 150, 80], None),
@@ -201,7 +204,7 @@ impl EditorWindow {
         }
     }
 
-    fn look16(&self, kind: AnnotKind) -> ([u8; 3], u8) {
+    pub(crate) fn look16(&self, kind: AnnotKind) -> ([u8; 3], u8) {
         if let (Some(a), Some(v)) = (self.m17.sel.first(), self.r.view()) {
             let o = (v.doc().annotation_opacity(a) * 100.0).round() as u8;
             return (a.color, self.f16.pending.unwrap_or(o));

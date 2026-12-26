@@ -113,17 +113,43 @@ const HEADINGS = Array.from({ length: 9 }, (_, i) => `Heading${i + 1}`);
 export function DefineListDialog({
   onApply,
   onClose,
+  initial,
+  initialLevel = 0,
+  canChange = false,
+  askName = false,
+  fixed = false,
+  title,
+  error,
 }: {
-  onApply: (levels: ListLevelSpec[], apply: boolean) => void;
+  onApply: (
+    levels: ListLevelSpec[],
+    apply: boolean,
+    how: { change: boolean; name: string },
+  ) => void;
   onClose: () => void;
+  /** Levels to start from (the list at the caret, a list style). */
+  initial?: ListLevelSpec[] | undefined;
+  initialLevel?: number;
+  /** The list at the caret can be changed instead of a new one made. */
+  canChange?: boolean;
+  /** Ask for the name of a new list style. */
+  askName?: boolean;
+  /** An existing list style: nothing to apply it to. */
+  fixed?: boolean;
+  title?: string | undefined;
+  error?: string | null;
 }) {
   const { t } = useTranslation();
-  const [levels, setLevels] = useState<ListLevelSpec[]>(defaultLevels);
-  const [sel, setSel] = useState(0);
+  const [levels, setLevels] = useState<ListLevelSpec[]>(() => initial ?? defaultLevels());
+  const [sel, setSel] = useState(initialLevel);
+  const [change, setChange] = useState(canChange);
+  const [name, setName] = useState('');
   const [apply, setApply] = useState(true);
   const lv = levels[sel] ?? defaultLevel(sel);
   const patch = (p: Partial<ListLevelSpec>) =>
     setLevels((ls) => ls.map((l, i) => (i === sel ? { ...l, ...p } : l)));
+  const replace = (next: ListLevelSpec) =>
+    setLevels((ls) => ls.map((l, i) => (i === sel ? next : l)));
   const pt = (tw: number) => Math.round(tw / 2) / 10;
   const num = (v: string, min: number, max: number) => {
     const n = Math.round(Number(v));
@@ -133,7 +159,7 @@ export function DefineListDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={t('listDialog.title')}
+      title={title ?? t('listDialog.title')}
       testId="define-list-dialog"
       footer={
         <>
@@ -144,10 +170,12 @@ export function DefineListDialog({
             type="button"
             className={styles.dialogPrimary}
             data-testid="define-list-ok"
+            disabled={askName && !name.trim()}
             onClick={() =>
               onApply(
                 levels.map((l) => (l.style ? l : { ...l, style: null })),
                 apply,
+                { change, name: name.trim() },
               )
             }
           >
@@ -156,6 +184,38 @@ export function DefineListDialog({
         </>
       }
     >
+      {askName && (
+        <label className={styles.field}>
+          <span>{t('docStyles.dialog.name')}</span>
+          <input
+            data-testid="list-style-name"
+            value={name}
+            maxLength={253}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+      )}
+      {error && (
+        <div className={styles.hint} role="alert" data-testid="define-list-error">
+          {error}
+        </div>
+      )}
+      {canChange && (
+        <div className={styles.menuRow} role="radiogroup" aria-label={t('listDialog.target')}>
+          {([true, false] as const).map((v) => (
+            <label key={String(v)} className={styles.field}>
+              <input
+                type="radio"
+                name="list-target"
+                data-testid={v ? 'list-target-this' : 'list-target-new'}
+                checked={change === v}
+                onChange={() => setChange(v)}
+              />
+              {t(v ? 'listDialog.changeThis' : 'listDialog.makeNew')}
+            </label>
+          ))}
+        </div>
+      )}
       <div className={styles.menuRow} role="radiogroup" aria-label={t('listDialog.level')}>
         {levels.map((_, i) => (
           <button
@@ -182,6 +242,7 @@ export function DefineListDialog({
               patch(format === 'bullet' ? { format, text: '•' } : { format });
             }}
           >
+            {!LIST_FORMATS.includes(lv.format) && <option value={lv.format}>{lv.format}</option>}
             {LIST_FORMATS.map((f) => (
               <option key={f} value={f}>
                 {t(`listDialog.formats.${f}`)}
@@ -217,6 +278,9 @@ export function DefineListDialog({
             onChange={(e) => patch({ style: e.target.value || null })}
           >
             <option value="">{t('listDialog.noStyle')}</option>
+            {lv.style && !HEADINGS.includes(lv.style) && (
+              <option value={lv.style}>{lv.style}</option>
+            )}
             {HEADINGS.map((h, i) => (
               <option key={h} value={h}>
                 {t('listDialog.heading', { n: i + 1 })}
@@ -245,6 +309,59 @@ export function DefineListDialog({
             </select>
           </label>
         )}
+        <label className={styles.field}>
+          <span>{t('listDialog.align')}</span>
+          {/* §17.9.7 lvlJc. */}
+          <select
+            data-testid="list-align"
+            value={lv.align ?? 'left'}
+            onChange={(e) => {
+              const rest = { ...lv };
+              delete rest.align;
+              const v = e.target.value;
+              replace(v === 'center' || v === 'right' ? { ...rest, align: v } : rest);
+            }}
+          >
+            {(['left', 'center', 'right'] as const).map((a) => (
+              <option key={a} value={a}>
+                {t(`listDialog.aligns.${a}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={styles.field}>
+          <span>{t('listDialog.follow')}</span>
+          {/* §17.9.28 suff. */}
+          <select
+            data-testid="list-suffix"
+            value={lv.suffix ?? 'tab'}
+            onChange={(e) => {
+              const rest = { ...lv };
+              delete rest.suffix;
+              const v = e.target.value;
+              replace(v === 'space' || v === 'nothing' ? { ...rest, suffix: v } : rest);
+            }}
+          >
+            {(['tab', 'space', 'nothing'] as const).map((a) => (
+              <option key={a} value={a}>
+                {t(`listDialog.follows.${a}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={styles.field}>
+          <span>{t('listDialog.font')}</span>
+          <input
+            data-testid="list-font"
+            value={lv.font ?? ''}
+            placeholder={t('listDialog.fontOfText')}
+            onChange={(e) => {
+              const rest = { ...lv };
+              delete rest.font;
+              replace(e.target.value ? { ...rest, font: e.target.value } : rest);
+            }}
+          />
+        </label>
         <label className={styles.field}>
           {/* §17.9.4 isLgl. */}
           <input
@@ -295,15 +412,17 @@ export function DefineListDialog({
         >
           {t('listDialog.linkHeadings')}
         </button>
-        <label className={styles.field}>
-          <input
-            type="checkbox"
-            data-testid="list-apply"
-            checked={apply}
-            onChange={(e) => setApply(e.target.checked)}
-          />
-          {t('listDialog.apply')}
-        </label>
+        {!change && !fixed && (
+          <label className={styles.field}>
+            <input
+              type="checkbox"
+              data-testid="list-apply"
+              checked={apply}
+              onChange={(e) => setApply(e.target.checked)}
+            />
+            {t('listDialog.apply')}
+          </label>
+        )}
       </div>
       <div className={styles.menuTitle}>{t('listDialog.preview')}</div>
       <div data-testid="list-preview" aria-live="polite">
@@ -316,7 +435,10 @@ export function DefineListDialog({
               fontWeight: i === sel ? 600 : undefined,
             }}
           >
-            <span>{levelLabel(levels, i)}</span>{' '}
+            <span style={l.font ? { fontFamily: `"${l.font}"` } : undefined}>
+              {levelLabel(levels, i)}
+            </span>
+            {l.suffix === 'nothing' ? null : ' '}
             <span className={styles.hint}>
               {l.style
                 ? t('listDialog.heading', { n: Number(l.style.replace('Heading', '')) || i + 1 })

@@ -78,7 +78,7 @@ export type SecurityCommand =
   | { cmd: 'setReadOnlyRecommended'; on: boolean }
   | { cmd: 'setWritePassword'; password: string }
   | { cmd: 'setLabel'; label?: LabelSpec | null }
-  | { cmd: 'restrictEditing'; password?: string }
+  | { cmd: 'restrictEditing'; password?: string; /** Comments stay allowed. */ comments?: boolean }
   | { cmd: 'stopRestrictEditing'; password?: string }
   | { cmd: 'addEditableRegion'; editor?: string | null }
   | { cmd: 'removeEditableRegion'; id: string }

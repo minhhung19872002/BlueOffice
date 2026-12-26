@@ -179,14 +179,19 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
   await page.getByRole('tab', { name: 'Chèn' }).click();
   await page.getByRole('button', { name: 'Biểu đồ', exact: true }).click();
+  // The type first, then the data of the new chart.
   await expect(page.getByTestId('chart-dialog')).toBeVisible();
-  await page.getByTestId('chart-title').fill('Dòng tiền');
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'column');
   await page.getByTestId('chart-ok').click();
   await expect(page.getByTestId('chart-dialog')).toBeHidden();
+  await page.getByTestId('chart-title').fill('Dòng tiền');
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toBeHidden();
+  await expect(page.getByTestId('selection-box')).toHaveCount(1);
   const box = await page.getByTestId('selection-box').boundingBox();
 
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await cmd(page, 'chart.edit').click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await cmd(page, 'chart.changeType').click();
   await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'column');
   await page.getByTestId('chart-group-waterfall').check();
   await page.getByTestId('chart-ok').click();
@@ -194,10 +199,14 @@ test('BlueSlide: a column chart becomes a waterfall (chartex) on the same frame'
   // Still one selected frame in the same place, now a waterfall with the same title.
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   expect(await page.getByTestId('selection-box').boundingBox()).toEqual(box);
-  await page.getByRole('tab', { name: 'Biểu đồ' }).click();
-  await cmd(page, 'chart.edit').click();
+  await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
+  await cmd(page, 'chart.changeType').click();
   await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'waterfall');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('chart-dialog')).toBeHidden();
+  await cmd(page, 'chart.edit').click();
   await expect(page.getByTestId('chart-title')).toHaveValue('Dòng tiền');
-  await page.getByTestId('chart-ok').click();
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toBeHidden();
   expect(errors).toEqual([]);
 });

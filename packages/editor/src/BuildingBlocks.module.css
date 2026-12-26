@@ -135,3 +135,11 @@
   margin: 0;
   font-size: 12px;
 }
+
+.tips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  margin-top: 8px;
+}

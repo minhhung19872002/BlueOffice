@@ -166,6 +166,13 @@ impl CloseBox {
         }
     }
 
+    /// What it says and its buttons, for assistive technology.
+    pub(crate) fn access31(&self) -> (&str, Vec<(&str, [f32; 4])>) {
+        let rects = self.hits.iter().map(|h| h.0);
+        let labels = self.labels.iter().map(String::as_str);
+        (&self.text, labels.zip(rects).collect())
+    }
+
     /// Box of button `j` (Yes, No, Cancel) from the last paint.
     #[cfg(test)]
     pub(crate) fn button(&self, j: usize) -> [f32; 4] {

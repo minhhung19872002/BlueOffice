@@ -38,6 +38,10 @@ pub(crate) struct Fields11 {
     pub show: bool,
     /// Show Tab Numbers.
     pub numbers: bool,
+    /// Values of the edited field that the lists do not have.
+    pub odd: crate::editor_fields31::Odd31,
+    /// Picture chosen for the edited push button.
+    pub picture: crate::editor_fields31::Picture31,
 }
 
 /// Pages of the Properties dialog.
@@ -85,7 +89,7 @@ pub(crate) fn page_size(page: Page, kind: FieldKind) -> (f32, f32) {
 }
 
 /// Font sizes of the Appearance page (0 = Auto).
-const SIZES: [f32; 16] = [
+pub(crate) const SIZES: [f32; 16] = [
     0.0, 6.0, 8.0, 9.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 30.0, 36.0,
 ];
 
@@ -99,7 +103,7 @@ const UNITS: [(&str, f32); 5] = [
 ];
 
 /// Currency symbols of the Number format.
-const CURRENCIES: [&str; 7] = ["", "$", "€", "£", "¥", "₫", "CHF "];
+pub(crate) const CURRENCIES: [&str; 7] = ["", "$", "€", "£", "¥", "₫", "CHF "];
 
 /// Time formats of the Format page (`AFTime_Format` styles).
 const TIMES: [&str; 4] = ["HH:MM", "h:MM tt", "HH:MM:ss", "h:MM:ss tt"];
@@ -169,7 +173,7 @@ fn trigger_key(t: &str) -> &'static str {
 }
 
 /// Action kinds of "Select Action", in the reference's order.
-const ACTION_KEYS: [&str; 10] = [
+const ACTION_KEYS: [&str; 11] = [
     "pdfEditor11.actMenu",
     "pdfEditor11.actGoTo",
     "pdfEditor11.actImport",
@@ -180,6 +184,7 @@ const ACTION_KEYS: [&str; 10] = [
     "pdfEditor11.actShowHide",
     "pdfEditor11.actSubmit",
     "pdfEditor11.actLayer",
+    "pdfEditor11.actOther",
 ];
 
 fn action_index(k: &FieldActionKind) -> usize {
@@ -193,6 +198,7 @@ fn action_index(k: &FieldActionKind) -> usize {
         FieldActionKind::JavaScript(_) => 6,
         FieldActionKind::ShowHide(..) => 7,
         FieldActionKind::Submit(_) => 8,
+        FieldActionKind::Other { .. } => 10,
     }
 }
 
@@ -745,6 +751,8 @@ impl EditorWindow {
         self.f11.target = Some(f.clone());
         self.f11.actions.clone_from(&props.actions);
         self.f11.rect = props.rect;
+        self.f11.odd = crate::editor_fields31::Odd31::of(&props);
+        self.f11.picture = crate::editor_fields31::Picture31::Kept;
         let kind = f.kind;
         let mut form = Form::new(
             self.t11(kind_key(kind)),
@@ -754,6 +762,7 @@ impl EditorWindow {
         form.nullable = vec!["bcolor", "fcolor"];
         form.light = true;
         fill_form(&mut form, &props);
+        crate::editor_fields31::fill31(&mut form, &props, kind);
         form.set("tab", Val::Pick(0));
         form.set("units", Val::Pick(1));
         self.f11.shown = Default::default();
@@ -968,7 +977,9 @@ impl EditorWindow {
                     combo(
                         "fsize",
                         [210.0, 349.0, 150.0, 28.0],
-                        SIZES
+                        self.f11
+                            .odd
+                            .sizes()
                             .iter()
                             .map(|s| {
                                 if *s == 0.0 {
@@ -989,7 +1000,7 @@ impl EditorWindow {
                     combo(
                         "font",
                         [210.0, 413.0, 370.0, 28.0],
-                        FIELD_FONTS.iter().map(|f| f.0.to_owned()).collect(),
+                        self.f11.odd.fonts(),
                         On::Always,
                     ),
                     rlabel(188.0, 493.0, t("pdfEditor11.direction"), On::Always),
@@ -1157,16 +1168,7 @@ impl EditorWindow {
                             "{} › {}{}",
                             t(trigger_key(&a.trigger)),
                             t(ACTION_KEYS[action_index(&a.kind)]),
-                            match &a.kind {
-                                FieldActionKind::WebLink(s)
-                                | FieldActionKind::Submit(s)
-                                | FieldActionKind::OpenFile(s)
-                                | FieldActionKind::ImportData(s)
-                                | FieldActionKind::MenuItem(s) => format!(": {s}"),
-                                FieldActionKind::GoTo(p) => format!(": {}", p + 1),
-                                FieldActionKind::ShowHide(n, _) => format!(": {n}"),
-                                _ => String::new(),
-                            }
+                            crate::editor_fields31::action_detail31(&a.kind)
                         )
                     })
                     .collect();
@@ -1300,87 +1302,8 @@ impl EditorWindow {
                     ),
                 ]
             }
-            FieldKind::Combo | FieldKind::List => {
-                let chosen = if f.pick("opts") > 0 {
-                    On::Always
-                } else {
-                    On::Never
-                };
-                let mut v = vec![
-                    rlabel(150.0, 125.0, t("pdfEditor11.item"), On::Always),
-                    edit("item", [165.0, 110.0, 300.0, 30.0], On::Always),
-                    button(
-                        "optAdd",
-                        [485.0, 110.0, 110.0, 30.0],
-                        t("pdfEditor11.add"),
-                        On::Always,
-                    ),
-                    rlabel(150.0, 170.0, t("pdfEditor11.exportValue"), On::Always),
-                    edit("export", [165.0, 155.0, 300.0, 30.0], On::Always),
-                    label(48.0, 212.0, t("pdfEditor11.itemList")),
-                    Ctl::ListBox {
-                        id: "opts",
-                        r: [48.0, 228.0, 417.0, 170.0],
-                        items: self.options_list11(f),
-                        on: On::Always,
-                    },
-                    button(
-                        "optUp",
-                        [485.0, 228.0, 110.0, 30.0],
-                        t("pdfEditor11.up"),
-                        chosen,
-                    ),
-                    button(
-                        "optDown",
-                        [485.0, 266.0, 110.0, 30.0],
-                        t("pdfEditor11.down"),
-                        chosen,
-                    ),
-                    button(
-                        "optDelete",
-                        [485.0, 304.0, 110.0, 30.0],
-                        t("pdfEditor11.deleteBtn"),
-                        chosen,
-                    ),
-                    check("sort", 48.0, 420.0, t("pdfEditor11.sortItems")),
-                ];
-                if kind == FieldKind::Combo {
-                    v.push(check("editable", 48.0, 450.0, t("pdfEditor11.allowCustom")));
-                    v.push(check("spell", 48.0, 480.0, t("pdfEditor11.spell")));
-                } else {
-                    v.push(check("multiSel", 48.0, 450.0, t("pdfEditor11.multiSelect")));
-                }
-                v.push(check("commit", 48.0, 510.0, t("pdfEditor11.commitNow")));
-                v
-            }
-            FieldKind::CheckBox | FieldKind::Radio => vec![
-                rlabel(190.0, 127.0, t("pdfEditor11.exportValue"), On::Always),
-                edit("export", [205.0, 112.0, 300.0, 30.0], On::Always),
-                check(
-                    "defOn",
-                    48.0,
-                    185.0,
-                    t(if kind == FieldKind::Radio {
-                        "pdfEditor11.radioDefault"
-                    } else {
-                        "pdfEditor11.checkDefault"
-                    }),
-                ),
-            ],
-            _ => vec![
-                rlabel(190.0, 127.0, t("pdfEditor11.caption"), On::Always),
-                edit("caption", [205.0, 112.0, 380.0, 30.0], On::Always),
-            ],
+            _ => self.options31(f, kind),
         }
-    }
-
-    #[allow(clippy::unused_self)]
-    fn options_list11(&self, f: &Form) -> Vec<String> {
-        f.text("optList")
-            .split('\n')
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect()
     }
 
     /// The Format page: the category list and the chosen category's options.
@@ -1459,7 +1382,9 @@ impl EditorWindow {
                         combo(
                             "cur",
                             [305.0, 307.0, 220.0, 32.0],
-                            CURRENCIES
+                            self.f11
+                                .odd
+                                .currencies()
                                 .iter()
                                 .map(|s| {
                                     if s.is_empty() {
@@ -1481,7 +1406,7 @@ impl EditorWindow {
             }
             3..=5 => {
                 let items: Vec<String> = match cat {
-                    3 => DATE_FORMATS.iter().map(|s| (*s).to_owned()).collect(),
+                    3 => self.f11.odd.dates(),
                     4 => TIMES.iter().map(|s| (*s).to_owned()).collect(),
                     _ => [
                         "pdfEditor11.zip",
@@ -1548,11 +1473,13 @@ impl EditorWindow {
             1 => FieldFormat::Number {
                 decimals: f.pick("dec").min(10) as u8,
                 sep: f.pick("sep").min(4) as u8,
-                currency: CURRENCIES
+                currency: self
+                    .f11
+                    .odd
+                    .currencies()
                     .get(f.pick("cur"))
-                    .copied()
-                    .unwrap_or("")
-                    .to_owned(),
+                    .cloned()
+                    .unwrap_or_default(),
                 parens: f.pick("parens") == 1,
                 red: f.pick("red") == 1,
             },
@@ -1561,11 +1488,12 @@ impl EditorWindow {
                 sep: f.pick("sep").min(4) as u8,
             },
             3 => FieldFormat::Date(
-                DATE_FORMATS
+                self.f11
+                    .odd
+                    .dates()
                     .get(f.pick("dfmt").saturating_sub(1))
-                    .copied()
-                    .unwrap_or("m/d/yyyy")
-                    .to_owned(),
+                    .cloned()
+                    .unwrap_or_else(|| "m/d/yyyy".into()),
             ),
             4 => FieldFormat::Time(f.pick("tfmt").saturating_sub(1).min(3) as u8),
             5 => {
@@ -1606,22 +1534,7 @@ impl EditorWindow {
                 }
                 return false;
             }
-            FormWhat::Pick11(names) => {
-                if id == "ok" {
-                    let chosen: Vec<String> = names
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| f.pick(PICK_IDS.get(*i).copied().unwrap_or("")) == 1)
-                        .map(|(_, n)| n.clone())
-                        .collect();
-                    self.form8.pop();
-                    if let Some((p, _)) = self.form8.last_mut() {
-                        p.set("cfields", Val::Text(chosen.join(", ")));
-                    }
-                    return true;
-                }
-                return false;
-            }
+            FormWhat::Pick11(names) => return self.pick_button31(id, &names),
             FormWhat::Action11(trigger, kind, at) => {
                 if id != "ok" {
                     return false;
@@ -1706,50 +1619,7 @@ impl EditorWindow {
                     .focused("js");
                 self.form8.push((d, FormWhat::Script11(target)));
             }
-            "pick" => {
-                let mut names: Vec<String> = Vec::new();
-                let me = self
-                    .f11
-                    .target
-                    .as_ref()
-                    .map(|t| t.name.clone())
-                    .unwrap_or_default();
-                for x in self.fields() {
-                    if x.name != me && !names.contains(&x.name) && names.len() < PICK_IDS.len() {
-                        names.push(x.name);
-                    }
-                }
-                let have: Vec<String> = f
-                    .text("cfields")
-                    .split(',')
-                    .map(|s| s.trim().to_owned())
-                    .collect();
-                let mut c = vec![label(17.0, 55.0, self.t("pdfEditor11.pickFields"))];
-                let mut d0 = Vec::new();
-                for (i, n) in names.iter().enumerate() {
-                    let id = PICK_IDS[i];
-                    c.push(check(id, 25.0, 88.0 + 30.0 * i as f32, n.clone()));
-                    d0.push((id, have.contains(n)));
-                }
-                let h = 140.0 + 30.0 * names.len() as f32;
-                c.push(button(
-                    "ok",
-                    [196.0, h - 45.0, 91.0, 28.0],
-                    self.t("pdfReader.ok"),
-                    On::Always,
-                ));
-                c.push(button(
-                    "cancel",
-                    [296.0, h - 45.0, 91.0, 28.0],
-                    self.t("pdfReader.cancel"),
-                    On::Always,
-                ));
-                let mut d = Form::new(self.t("pdfEditor11.fieldSelection"), (404.0, h), c);
-                for (id, on) in d0 {
-                    d.set(id, Val::Pick(usize::from(on)));
-                }
-                self.form8.push((d, FormWhat::Pick11(names)));
-            }
+            "pick" => self.open_pick31(&f),
             "addAct" => {
                 let trig = TRIGGERS
                     .get(f.pick("trig"))
@@ -1762,6 +1632,12 @@ impl EditorWindow {
             "actEdit" if sel > 0 => {
                 if let Some(a) = self.f11.actions.get(sel - 1).cloned() {
                     let k = action_index(&a.kind);
+                    // An action of another kind is kept, not edited.
+                    if k >= 9 {
+                        let s = self.t("pdfEditor11.otherKept");
+                        self.set_status(&s);
+                        return true;
+                    }
                     self.open_action11(a.trigger.clone(), k, Some(sel - 1), Some(&a.kind));
                 }
             }
@@ -1789,42 +1665,7 @@ impl EditorWindow {
                 }
                 self.fprops11_after_input(usize::MAX - 1);
             }
-            "optAdd" | "optDelete" | "optUp" | "optDown" => {
-                let Some((f, _)) = self.form8.last_mut() else {
-                    return true;
-                };
-                let mut list: Vec<String> = f
-                    .text("optList")
-                    .split('\n')
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .collect();
-                let k = f.pick("opts");
-                match id {
-                    "optAdd" => {
-                        let item = f.text("item").trim().to_owned();
-                        if !item.is_empty() && !list.contains(&item) {
-                            list.push(item);
-                            f.set("item", Val::Text(String::new()));
-                        }
-                    }
-                    "optDelete" if k > 0 && k <= list.len() => {
-                        list.remove(k - 1);
-                        f.set("opts", Val::Pick(0));
-                    }
-                    "optUp" if k > 1 && k <= list.len() => {
-                        list.swap(k - 1, k - 2);
-                        f.set("opts", Val::Pick(k - 1));
-                    }
-                    "optDown" if k > 0 && k < list.len() => {
-                        list.swap(k - 1, k);
-                        f.set("opts", Val::Pick(k + 1));
-                    }
-                    _ => {}
-                }
-                f.set("optList", Val::Text(list.join("\n")));
-                self.fprops11_after_input(usize::MAX - 1);
-            }
+            _ if self.options_button31(id) => {}
             _ => return id.starts_with("act"),
         }
         true
@@ -1929,12 +1770,14 @@ impl EditorWindow {
             return;
         };
         let props = self.props_of11(f, &target);
-        if self.view().map(|v| v.doc().field_props(&target)) == Some(props.clone()) {
+        if self.view().map(|v| v.doc().field_props(&target)) == Some(props.clone())
+            && self.f11.picture == crate::editor_fields31::Picture31::Kept
+        {
             // Nothing changed: the document stays unmodified.
             return;
         }
         let page = target.page;
-        match self.doc_edit(|d| d.set_field_props(&target, &props)) {
+        match self.write_props31(&target, &props) {
             Ok(()) => {
                 self.f11.selected.clear();
                 self.after_fields11(&[page]);
@@ -1943,8 +1786,8 @@ impl EditorWindow {
         }
     }
 
-    /// The field properties the dialog's values describe.
-    pub(crate) fn props_of11(&self, f: &Form, target: &FormField) -> FieldProps {
+    /// The field properties as the dialog's values `f` show them.
+    pub(crate) fn props_shown11(&self, f: &Form, target: &FormField) -> FieldProps {
         let base = self
             .view()
             .map(|v| v.doc().field_props(target))
@@ -1981,7 +1824,7 @@ impl EditorWindow {
             2 => FieldValidate::Script(f.text("vjs")),
             _ => FieldValidate::None,
         };
-        FieldProps {
+        let mut p = FieldProps {
             name: f.text("name"),
             tooltip: f.text("tooltip"),
             visibility: pick("vis").min(3) as u8,
@@ -1993,12 +1836,21 @@ impl EditorWindow {
             thickness: pick("thick").min(3) as u8,
             border_color: color("bcolor"),
             fill_color: color("fcolor"),
-            font_size: SIZES.get(pick("fsize")).copied().unwrap_or(0.0),
+            font_size: self
+                .f11
+                .odd
+                .sizes()
+                .get(pick("fsize"))
+                .copied()
+                .unwrap_or(0.0),
             text_color: rgbf(f.color("tcolor")),
-            font: FIELD_FONTS
+            font: self
+                .f11
+                .odd
+                .fonts()
                 .get(pick("font"))
-                .map_or("Helvetica", |x| x.0)
-                .to_owned(),
+                .cloned()
+                .unwrap_or_else(|| "Helvetica".into()),
             rtl: pick("dir") == 1,
             rect: self.f11.rect,
             align: pick("align").min(2) as u8,
@@ -2017,7 +1869,6 @@ impl EditorWindow {
             spell_check: on("spell"),
             comb: on("comb"),
             multiline: on("multi"),
-            options: self.options_list11(f),
             editable: on("editable"),
             multi_select: on("multiSel"),
             sort: on("sort"),
@@ -2040,14 +1891,12 @@ impl EditorWindow {
             validate,
             calculate: calc,
             actions: self.f11.actions.clone(),
-        }
+            ..FieldProps::default()
+        };
+        crate::editor_fields31::read31(f, &mut p);
+        p
     }
 }
-
-/// Ids of the Field Selection check boxes (at most this many fields are offered).
-const PICK_IDS: [&str; 12] = [
-    "p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11",
-];
 
 /// Split `s` in two lines near `width` characters.
 fn split_two(s: &str, width: usize) -> (String, String) {
@@ -2067,6 +1916,14 @@ fn split_two(s: &str, width: usize) -> (String, String) {
         return (s.to_owned(), String::new());
     }
     (s[..cut].to_owned(), s[cut + 1..].to_owned())
+}
+
+/// The dialog's values of `p`, without its controls.
+pub(crate) fn raw_form11(p: &FieldProps, kind: FieldKind) -> Form {
+    let mut f = Form::new(String::new(), (0.0, 0.0), Vec::new());
+    fill_form(&mut f, p);
+    crate::editor_fields31::fill31(&mut f, p, kind);
+    f
 }
 
 /// Fill the dialog's values from field properties.
@@ -2091,12 +1948,17 @@ fn fill_form(f: &mut Form, p: &FieldProps) {
             SIZES
                 .iter()
                 .position(|s| (s - p.font_size).abs() < 0.01)
-                .unwrap_or(0),
+                .unwrap_or(SIZES.len()),
         ),
     );
     f.set(
         "font",
-        Val::Pick(FIELD_FONTS.iter().position(|x| x.0 == p.font).unwrap_or(4)),
+        Val::Pick(
+            FIELD_FONTS
+                .iter()
+                .position(|x| x.0 == p.font)
+                .unwrap_or(FIELD_FONTS.len()),
+        ),
     );
     f.set("dir", Val::Pick(usize::from(p.rtl)));
     f.set("align", Val::Pick(usize::from(p.align)));
@@ -2148,7 +2010,12 @@ fn fill_form(f: &mut Form, p: &FieldProps) {
         } => {
             f.set(
                 "cur",
-                Val::Pick(CURRENCIES.iter().position(|c| c == currency).unwrap_or(0)),
+                Val::Pick(
+                    CURRENCIES
+                        .iter()
+                        .position(|c| c == currency)
+                        .unwrap_or(CURRENCIES.len()),
+                ),
             );
             f.set("parens", pick(*parens));
             f.set("red", pick(*red));
@@ -2162,7 +2029,8 @@ fn fill_form(f: &mut Form, p: &FieldProps) {
                     DATE_FORMATS
                         .iter()
                         .position(|x| x == d)
-                        .map_or(1, |i| i + 1),
+                        .unwrap_or(DATE_FORMATS.len())
+                        + 1,
                 ),
             );
             (3, 2, 0)

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::{f, l, opt_bool, opt_num, FnSpec, VAR};
 use crate::ast::Expr;
 use crate::criteria::{has_wildcards, wildcard_match};
-use crate::eval::{Ctx, R};
+use crate::eval::{array_cells, Ctx, R};
 use crate::parser::{parse_with, ParseOptions, RefStyle};
 use crate::reference::{col_to_letters, CellAddr, MAX_COLS, MAX_ROWS};
 use crate::value::{compare_values, Area, Array, ErrorKind, Value};
@@ -571,9 +571,16 @@ fn offset(ctx: &mut Ctx, args: &[Value]) -> R {
     if r1 < 0 || c1 < 0 || r2 >= i64::from(MAX_ROWS) || c2 >= i64::from(MAX_COLS) {
         return Err(ErrorKind::Ref);
     }
-    Ok(Value::Ref(Area::new(
-        a.sheet, r1 as u32, c1 as u32, r2 as u32, c2 as u32,
-    )))
+    let area = Area::new(a.sheet, r1 as u32, c1 as u32, r2 as u32, c2 as u32);
+    note_dynamic(ctx, &[area]);
+    Ok(Value::Ref(area))
+}
+
+/// Tell auditing which cells a reference built by the formula names.
+fn note_dynamic(ctx: &mut Ctx, areas: &[Area]) {
+    if let Some(l) = &mut ctx.dynamic {
+        l.extend_from_slice(areas);
+    }
 }
 
 fn indirect(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -593,7 +600,14 @@ fn indirect(ctx: &mut Ctx, args: &[Value]) -> R {
     }
     // Any text that does not designate a valid reference is #REF!.
     match ctx.eval(&expr) {
-        v @ (Value::Ref(_) | Value::Refs(_)) => Ok(v),
+        Value::Ref(a) => {
+            note_dynamic(ctx, &[a]);
+            Ok(Value::Ref(a))
+        }
+        Value::Refs(l) => {
+            note_dynamic(ctx, &l);
+            Ok(Value::Refs(l))
+        }
         _ => Err(ErrorKind::Ref),
     }
 }
@@ -832,14 +846,14 @@ fn sort(ctx: &mut Ctx, args: &[Value]) -> R {
     let a = if by_col { Arc::new(a.transpose()) } else { a };
     let idx: Vec<usize> = match args.get(1) {
         None | Some(Value::Empty) => vec![1],
-        Some(v) => super::flatten(ctx, v)
+        Some(v) => super::flatten(ctx, v)?
             .iter()
             .map(|x| ctx.num(x).map(|n| n.trunc() as usize))
             .collect::<Result<_, _>>()?,
     };
     let orders: Vec<bool> = match args.get(2) {
         None | Some(Value::Empty) => vec![true; idx.len()],
-        Some(v) => super::flatten(ctx, v)
+        Some(v) => super::flatten(ctx, v)?
             .iter()
             .map(|x| match ctx.num(x)?.trunc() as i64 {
                 1 => Ok(true),
@@ -951,6 +965,7 @@ fn stack(ctx: &Ctx, args: &[Value], horizontal: bool) -> R {
     let pad = Value::Error(ErrorKind::NA);
     if horizontal {
         let rows = arrays.iter().map(|a| a.rows()).max().unwrap_or(1);
+        array_cells(rows, arrays.iter().map(|a| a.cols()).sum())?;
         let out: Vec<Vec<Value>> = (0..rows)
             .map(|r| {
                 arrays
@@ -969,6 +984,7 @@ fn stack(ctx: &Ctx, args: &[Value], horizontal: bool) -> R {
         from_rows(out)
     } else {
         let cols = arrays.iter().map(|a| a.cols()).max().unwrap_or(1);
+        array_cells(arrays.iter().map(|a| a.rows()).sum(), cols)?;
         let mut out = Vec::new();
         for a in &arrays {
             for r in 0..a.rows() {
@@ -993,7 +1009,7 @@ fn vstack(ctx: &mut Ctx, args: &[Value]) -> R {
 fn pick_indices(ctx: &Ctx, args: &[Value], len: usize) -> Result<Vec<usize>, ErrorKind> {
     let mut out = Vec::new();
     for a in args {
-        for v in super::flatten(ctx, a) {
+        for v in super::flatten(ctx, a)? {
             let n = ctx.num(&v)?.trunc() as i64;
             let i = if n > 0 { n - 1 } else { len as i64 + n };
             if n == 0 || i < 0 || i >= len as i64 {
@@ -1008,6 +1024,7 @@ fn pick_indices(ctx: &Ctx, args: &[Value], len: usize) -> Result<Vec<usize>, Err
 fn choosecols(ctx: &mut Ctx, args: &[Value]) -> R {
     let a = array_arg(ctx, &args[0])?;
     let idx = pick_indices(ctx, &args[1..], a.cols())?;
+    array_cells(a.rows(), idx.len())?;
     from_rows(
         (0..a.rows())
             .map(|r| idx.iter().map(|&c| a.get(r, c).clone()).collect())
@@ -1018,6 +1035,7 @@ fn choosecols(ctx: &mut Ctx, args: &[Value]) -> R {
 fn chooserows(ctx: &mut Ctx, args: &[Value]) -> R {
     let a = array_arg(ctx, &args[0])?;
     let idx = pick_indices(ctx, &args[1..], a.rows())?;
+    array_cells(idx.len(), a.cols())?;
     from_rows(idx.iter().map(|&r| a.row_slice(r).to_vec()).collect())
 }
 

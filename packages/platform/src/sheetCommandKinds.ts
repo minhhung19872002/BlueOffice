@@ -266,6 +266,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   setSheetHidden: 'edit',
   // Sent with every save, which it says nothing of.
   setPlaces: 'read',
+  setOwnView: 'read',
   setSheetView: 'view',
   setSmartArt: 'edit',
   setTabColor: 'edit',

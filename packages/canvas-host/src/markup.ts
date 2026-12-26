@@ -4,6 +4,10 @@ import type { Balloon, MarkKind, PageMarkup } from '@blueoffice/platform';
 export interface MarkupSelect {
   kind: MarkKind;
   id: number;
+  /** 0-based page the balloon is on. */
+  page?: number;
+  /** The balloon on the screen (CSS pixels of the window). */
+  at?: { left: number; top: number };
 }
 
 export interface MarkupDrawOptions {
@@ -61,7 +65,10 @@ function balloonEl(b: Balloon, o: MarkupDrawOptions, x: number, y: number, w: nu
   el.title = `${b.author}\n${body.textContent}`;
   el.append(head, body);
   stopPointer(el);
-  el.addEventListener('click', () => o.onSelect?.({ kind: b.kind, id: b.id }));
+  el.addEventListener('click', () => {
+    const { left, top } = el.getBoundingClientRect();
+    o.onSelect?.({ kind: b.kind, id: b.id, at: { left, top } });
+  });
   return el;
 }
 

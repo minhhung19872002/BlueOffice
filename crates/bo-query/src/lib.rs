@@ -14,19 +14,21 @@
 
 pub mod def;
 pub mod eval;
+pub mod follow;
 pub mod formula;
 pub mod html;
 pub mod json_src;
 pub mod persist;
 pub mod steps;
+mod steps_shape;
 pub mod text;
 pub mod value;
 pub mod workbook_src;
 pub mod xml_src;
 
 pub use def::{
-    Aggregate, ColumnType, Condition, ItemKind, JoinKind, LoadTarget, Query, Rename, SortKey,
-    Source, Step,
+    Aggregate, ColumnType, Condition, ItemKind, JoinKind, LoadTarget, LoadedColumn, Query, Rename,
+    SortKey, Source, Step,
 };
 pub use eval::{suggest_steps, Evaluator, Resolver, StepError};
 pub use value::{ColType, QTable, Val};

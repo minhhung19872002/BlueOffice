@@ -20,6 +20,8 @@ export interface SheetViewState {
   headings?: boolean;
   /** `showRuler`: the rulers of the page layout view. */
   ruler?: boolean;
+  /** This person's own view: what is filtered or hidden in it stays with them. */
+  own?: boolean;
   /** Zoom percent of the current view type. */
   zoom: number;
   /** Zoom percent kept for each view type. */
@@ -62,6 +64,8 @@ export interface PageLayoutPage {
   height: number;
   /** Left, right, top, bottom, header, footer margins. */
   margins: [number, number, number, number, number, number];
+  /** Left and right margins of the header and footer (points). */
+  hfSides?: [number, number];
   /** Cells on the page (`null`: an end-of-sheet comments page). */
   cells: {
     r0: number;
@@ -121,6 +125,8 @@ export interface SheetPlaces {
 export type SheetViewCommand =
   /** → {@link SheetViewState}. */
   | { cmd: 'sheetViewState'; sheet: number }
+  /** Own view of the sheet on or off; no undo step → {@link SheetViewState}. */
+  | { cmd: 'setOwnView'; sheet: number; on: boolean }
   /** No undo step → {@link SheetViewState}. */
   | {
       cmd: 'setSheetView';

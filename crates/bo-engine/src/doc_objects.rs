@@ -30,6 +30,10 @@ pub enum ObjectKind {
     Embedded,
     /// A group of shapes.
     Group,
+    /// Hand drawing.
+    Ink,
+    /// A drawing canvas.
+    Canvas,
 }
 
 /// A drawing object of the main text, in reading order.
@@ -99,6 +103,7 @@ pub(crate) fn set_label(img: &mut bo_model::Image, name: Option<&str>, hidden: O
         src.xml = xml.into();
     }
     img.label = bo_model::ObjectLabel::read(&l.name, l.hidden);
+    img.set_lock_aspect(l.lock_aspect);
 }
 
 /// PNG of a 3D model with its size in points, at most `max_w` wide; `None` when the file is
@@ -121,7 +126,7 @@ impl crate::Engine {
     pub fn doc_objects(&self) -> Result<Vec<DocObject>> {
         let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
         let current = s.selection().ordered();
-        let mut counts = [0_usize; 5];
+        let mut counts = [0_usize; 7];
         let mut out = Vec::new();
         for para in 0..s.paragraph_count() {
             let Some(p) = bo_model::index::para_by_id(s.doc(), para) else {
@@ -141,7 +146,15 @@ impl crate::Engine {
                     _ if img.ole.is_some() => ObjectKind::Embedded,
                     Some(sh) if sh.text.is_some() => ObjectKind::TextBox,
                     Some(_) => ObjectKind::Shape,
-                    None if bo_model::diagram::is_group_name(&img.media) => ObjectKind::Group,
+                    None if bo_model::diagram::is_group_name(&img.media) => {
+                        let tree = s.doc().media.get(&img.media);
+                        if tree.is_some_and(|t| bo_docx::is_canvas(t)) {
+                            ObjectKind::Canvas
+                        } else {
+                            ObjectKind::Group
+                        }
+                    }
+                    None if bo_model::ink::is_ink_name(&img.media) => ObjectKind::Ink,
                     None => ObjectKind::Picture,
                 };
                 let n = &mut counts[kind as usize];

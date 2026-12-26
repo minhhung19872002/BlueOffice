@@ -24,7 +24,7 @@ const LEAST: f64 = 6.0;
 /// Space between the side of a box and its text (points).
 const PAD: f64 = 2.1;
 
-fn anchor_box(a: &ControlAnchor, geom: &SheetGeometry) -> Rect {
+pub(super) fn anchor_box(a: &ControlAnchor, geom: &SheetGeometry) -> Rect {
     let (x, y) = marker(geom, a.from, a.from_off);
     let (x1, y1) = marker(geom, a.to, a.to_off);
     Rect {
@@ -217,11 +217,18 @@ pub(super) fn to_ods(wb: &Workbook, ws: &Worksheet, out: &mut bo_odf::Sheet) {
     out.comments = (ws.comments.iter())
         .map(|c| {
             let b = c.note.as_ref().map(|n| anchor_box(&n.anchor, &geom));
+            // A thread's note is the whole talk, not what stands for it in the workbook.
+            let thread = super::ods_extra::thread_to_ods(wb, ws, c.cell);
+            let talk = super::ods_extra::talk(&thread);
             bo_odf::CellComment {
                 row: c.cell.row,
                 col: c.cell.col,
-                author: c.author.clone(),
-                text: c.plain(),
+                author: match thread.first() {
+                    Some(t) => t.author.clone(),
+                    None => c.author.clone(),
+                },
+                text: talk.unwrap_or_else(|| c.plain()),
+                thread,
                 visible: is_note(ws, c) && c.shape().visible,
                 rect: b.map(|b| [b.x, b.y, b.w, b.h]),
             }

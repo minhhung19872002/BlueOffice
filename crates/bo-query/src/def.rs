@@ -58,6 +58,23 @@ impl Query {
 pub struct LoadTarget {
     /// Name of the table (§18.5.1.2 `table/@name`) holding the result.
     pub table: String,
+    /// The columns the last load wrote; the table's other columns belong to the user and
+    /// stay on refresh (empty: a file written before they were recorded).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<LoadedColumn>,
+}
+
+/// A column of the table a query filled.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadedColumn {
+    /// Name in the query's result.
+    pub name: String,
+    /// `tableColumn/@id` (§18.5.1.3).
+    pub id: u32,
+    /// Digest of the values written: finds the column again under another header.
+    #[serde(default)]
+    pub digest: String,
 }
 
 /// Where a query reads its data.
@@ -140,6 +157,14 @@ pub enum Source {
         /// Name of the query.
         query: String,
     },
+}
+
+fn sum() -> String {
+    "sum".into()
+}
+
+fn one() -> i64 {
+    1
 }
 
 fn yes() -> bool {
@@ -326,6 +351,127 @@ pub enum Step {
     },
     /// Remove rows whose cells are all blank.
     RemoveBlankRows,
+    /// Keep the last `count` rows.
+    KeepBottom {
+        /// Rows kept.
+        count: usize,
+    },
+    /// Remove the last `count` rows.
+    RemoveBottom {
+        /// Rows removed.
+        count: usize,
+    },
+    /// Put the rows in the opposite order.
+    ReverseRows,
+    /// Rows become columns (the column names are not kept; demote them first to keep them).
+    Transpose,
+    /// Fill blank cells from the nearest filled cell above (or below).
+    Fill {
+        /// Columns filled.
+        columns: Vec<String>,
+        /// Take the value below instead of above.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        up: bool,
+    },
+    /// The values of a column become columns (the opposite of `unpivot`).
+    Pivot {
+        /// Column whose values name the new columns.
+        column: String,
+        /// Column whose values fill them.
+        value: String,
+        /// How several values of one cell combine (the aggregates of `groupBy`).
+        #[serde(default = "sum")]
+        aggregate: String,
+    },
+    /// Change the text of columns.
+    TransformText {
+        /// Columns.
+        columns: Vec<String>,
+        /// `trim`, `clean`, `upper`, `lower` or `proper`.
+        how: String,
+    },
+    /// Keep a part of a text column.
+    ExtractText {
+        /// Column.
+        column: String,
+        /// `first`, `last` (`count` characters), `range` (`count` characters from the
+        /// `start`-th), `before`, `after` (first `delimiter`), `afterLast` or `length`.
+        how: String,
+        /// Number of characters.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<usize>,
+        /// First character (1-based).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<usize>,
+        /// Delimiter.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        delimiter: String,
+        /// Name of a new column for the result (absent: the column is changed).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        name: String,
+    },
+    /// Join the text of columns into one column, which takes their place.
+    MergeColumns {
+        /// Columns, in the order joined.
+        columns: Vec<String>,
+        /// Text between two values.
+        #[serde(default)]
+        separator: String,
+        /// Name of the joined column.
+        name: String,
+    },
+    /// Add a copy of a column.
+    DuplicateColumn {
+        /// Column copied.
+        column: String,
+        /// Name of the copy.
+        name: String,
+    },
+    /// Add a column counting the rows.
+    IndexColumn {
+        /// Name of the new column.
+        name: String,
+        /// Number of the first row.
+        #[serde(default)]
+        start: i64,
+        /// Difference between two rows.
+        #[serde(default = "one")]
+        step: i64,
+    },
+    /// Round numbers, halves away from zero.
+    Round {
+        /// Columns.
+        columns: Vec<String>,
+        /// Decimal places (negative: tens, hundreds, …).
+        #[serde(default)]
+        digits: i32,
+    },
+    /// Take a part of a date.
+    DatePart {
+        /// Date column.
+        column: String,
+        /// `year`, `quarter`, `month`, `day`, `weekday` (Monday = 1), `date`, `monthStart` or
+        /// `time` (the fraction of the day).
+        part: String,
+        /// Name of a new column for the result (absent: the column is changed).
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        name: String,
+    },
+    /// Remove the rows with an error in one of the columns.
+    RemoveErrors {
+        /// Columns looked at (empty: all).
+        #[serde(default)]
+        columns: Vec<String>,
+    },
+    /// Put a value in place of errors.
+    ReplaceErrors {
+        /// Columns (empty: all).
+        #[serde(default)]
+        columns: Vec<String>,
+        /// The value (empty: blank).
+        #[serde(default)]
+        value: String,
+    },
 }
 
 fn attribute() -> String {

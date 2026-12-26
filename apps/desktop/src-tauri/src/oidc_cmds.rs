@@ -19,8 +19,8 @@ const WAIT: Duration = Duration::from_mins(10);
 
 /// Page shown in the browser once the app has the answer (it cannot use the app's translations).
 const DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>BlueOffice</title>\
-<p style=\"font:16px system-ui;margin:3em\">Đã đăng nhập, bạn có thể đóng trang này và quay lại BlueOffice.<br>\
-Signed in: you can close this page and return to BlueOffice.</p>";
+<p style=\"font:16px system-ui;margin:3em\">Signed in: you can close this page and return to BlueOffice.<br>\
+<span lang=vi>Đã đăng nhập, bạn có thể đóng trang này và quay lại BlueOffice.</span></p>";
 
 /// Starts the loopback listener and returns its port; the redirect arrives as `auth-callback`
 /// (`http://127.0.0.1:{port}/oauth/callback?code=…&state=…`).

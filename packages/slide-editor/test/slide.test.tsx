@@ -912,6 +912,57 @@ describe('BlueSlideEditor', () => {
     await waitFor(() => expect(screen.queryByTestId('slide-text-editor')).toBeNull());
   });
 
+  it('a click right after going to a slide hits that slide, not the one before', async () => {
+    const { p, engine, cmds, st } = fakePlatform();
+    const answer = engine.slideCommand.getMockImplementation()!;
+    let arrive: () => void = () => undefined;
+    const rect = { cx: 480, cy: 270, w: 960, h: 540, rot: 0 };
+    engine.slideCommand.mockImplementation(async (c: SlideCommand) => {
+      if (c.cmd === 'goTo') await new Promise<void>((r) => (arrive = r));
+      const r = await answer(c);
+      if (c.cmd !== 'shapeBoxes') return r;
+      // Another shape in the same place on each slide.
+      const id = st.slide === 0 ? 9 : 7;
+      return { ...r, shapeBoxes: { tolerance: 2, shapes: [{ id, rect, boxes: [rect] }] } };
+    });
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    const overlay = screen.getByTestId('slide-overlay');
+    fireEvent.pointerMove(overlay, { clientX: 10, clientY: 10, pointerId: 1 });
+    await waitFor(() => {
+      fireEvent.pointerMove(overlay, { clientX: 10, clientY: 10, pointerId: 1 });
+      expect(overlay.style.cursor).toBe('move');
+    });
+    fireEvent.click(screen.getByTestId('thumb-2'));
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    // Pressed while the engine is still on its way there.
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'goTo', slide: 1 }));
+    act(() => arrive());
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'select', ids: [7] }));
+    expect(cmds()).not.toContainEqual({ cmd: 'select', ids: [9] });
+  });
+
+  it('keys typed while a click beside everything is answered go into the empty placeholder', async () => {
+    const { p, engine, cmds, st } = fakePlatform();
+    const answer = engine.slideCommand.getMockImplementation()!;
+    engine.slideCommand.mockImplementation(async (c: SlideCommand) => ({
+      ...(await answer(c)),
+      placeholderShapes: st.sel.length ? [] : [7],
+    }));
+    st.text = '';
+    st.emptyHit = true;
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    const overlay = screen.getByTestId('slide-overlay');
+    fireEvent.pointerDown(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    fireEvent.pointerUp(overlay, { button: 0, clientX: 10, clientY: 10, pointerId: 1 });
+    for (const key of 'Quý') fireEvent.keyDown(window, { key });
+    const ta = (await screen.findByTestId('slide-text-editor')) as HTMLTextAreaElement;
+    expect(ta.value).toBe('Quý');
+    expect(cmds()).toContainEqual({ cmd: 'select', ids: [7] });
+  });
+
   it('offers paste options after pasting copied shapes (undo + paste again)', async () => {
     const { p, engine, cmds } = fakePlatform();
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
@@ -934,10 +985,21 @@ describe('BlueSlideEditor', () => {
     });
     fireEvent.click(await screen.findByTestId('paste-options'));
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Giữ nguyên định dạng gốc/ }));
+    fireEvent.click(screen.getByTestId('paste-options'));
+    const menu = screen.getByTestId('paste-options-menu');
     await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'paste', keepSource: true }));
     const at = cmds().findIndex((c) => c.cmd === 'paste' && 'keepSource' in c);
     expect(cmds()[at - 1]).toEqual({ cmd: 'undo' });
-    fireEvent.click(await screen.findByTestId('paste-options'));
+    // The menu opened again before that is answered stays open and shows the new mode.
+    expect(screen.getByTestId('paste-options-menu')).toBe(menu);
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('menuitemradio', { name: /Giữ nguyên định dạng gốc/ })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+    expect(screen.getByTestId('paste-options-menu')).toBe(menu);
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Dạng ảnh/ }));
     await waitFor(() => expect(engine.slideInsertPicture).toHaveBeenCalled());
     expect(cmds().filter((c) => c.cmd === 'undo')).toHaveLength(2);

@@ -446,7 +446,56 @@ fn subtotals_undo_redo_lightly_and_exactly() {
         let sub = json!({ "cmd": "subtotal", "sheet": 0, "range": rng(0, 0, n, 4),
             "groupBy": 0, "function": "sum", "columns": [2] });
         check_light(&mut e, &sub, &format!("seed {seed} subtotal"));
+        // Other totals in place of these, above their groups, then a second set.
+        let again = json!({ "cmd": "subtotal", "sheet": 0, "range": rng(0, 0, 0, 0),
+            "groupBy": 0, "function": "count", "columns": [2, 3], "summaryBelow": false });
+        check_light(&mut e, &again, &format!("seed {seed} replace"));
+        let more = json!({ "cmd": "subtotal", "sheet": 0, "range": rng(0, 0, 0, 0),
+            "groupBy": 0, "function": "max", "columns": [2], "replace": false });
+        check_light(&mut e, &more, &format!("seed {seed} more"));
         let remove = json!({ "cmd": "removeSubtotals", "sheet": 0, "range": rng(0, 0, 0, 0) });
         check_light(&mut e, &remove, &format!("seed {seed} remove"));
     }
+}
+
+/// A Subtotal that cannot run changes nothing, and one on a sheet with an array formula
+/// goes back exactly too.
+#[test]
+fn subtotal_refused_or_beside_an_array_formula() {
+    let mut g = Lcg(9);
+    let mut e = random_engine(&mut g, 12);
+    let sub = json!({ "cmd": "subtotal", "sheet": 0, "range": rng(0, 0, 12, 4),
+        "groupBy": 0, "function": "sum", "columns": [2] });
+    run(&mut e, &sub);
+    let before = model(&e);
+    // Only the total rows below the header: nothing to group once they are replaced.
+    let total = (0..40)
+        .find(|r| {
+            before.sheets[0]
+                .cell(*r, 2)
+                .and_then(|c| c.formula.as_ref())
+                .is_some_and(|f| f.text.starts_with("SUBTOTAL"))
+        })
+        .expect("a total");
+    let bad = json!({ "cmd": "subtotal", "sheet": 0, "range": rng(total - 1, 0, total, 4),
+        "groupBy": 0, "function": "sum", "columns": [2] });
+    assert!(e.exec_json(&bad.to_string()).is_err());
+    assert_eq!(model(&e), before, "refused");
+
+    let mut e = random_engine(&mut g, 12);
+    run(
+        &mut e,
+        &json!({ "cmd": "setArrayFormula", "sheet": 0, "range": rng(20, 6, 22, 6),
+            "formula": "=C2:C4*2" }),
+    );
+    check_light(&mut e, &sub, "array formula");
+    // One through the list's rows refuses the new rows.
+    run(
+        &mut e,
+        &json!({ "cmd": "setArrayFormula", "sheet": 0, "range": rng(3, 6, 5, 6),
+            "formula": "=C2:C4*2" }),
+    );
+    let before = model(&e);
+    assert!(e.exec_json(&sub.to_string()).is_err());
+    assert_eq!(model(&e), before);
 }

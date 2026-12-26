@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { documentXml, drag, draw, newDocument, reopen, save, tab } from './docShapes';
+import { boxOf, documentXml, drag, draw, newDocument, reopen, save, tab } from './docShapes';
 
 /**
  * Shape Format of BlueDoc from the ribbon to the file: the galleries with their live preview, the
@@ -105,7 +105,7 @@ test('the mouse turns and sizes a shape; lines follow the drag with arrow heads'
   await draw(page, 'rect', [200, 220, 160, 80]);
   const knob = page.getByTestId('object-knob');
   await expect(knob).toBeVisible();
-  const at = (await knob.boundingBox())!;
+  const at = await boxOf(knob);
   const c = (await page.locator('canvas').first().boundingBox())!;
   // From above the shape to its right side: a quarter turn.
   await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);

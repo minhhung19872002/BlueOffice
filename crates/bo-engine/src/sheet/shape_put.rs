@@ -194,10 +194,10 @@ impl SheetEngine {
         let Hit::Cell(c) = layout.hit_test(geom, x, y) else {
             return Err(bad("not over the cells"));
         };
-        let at = layout
-            .cell_screen_rect(geom, c.row, c.col)
+        let p = layout
+            .pane_of(c.row, c.col)
             .ok_or_else(|| bad("not over the cells"))?;
-        Ok((geom.col_x(c.col) + x - at.x, geom.row_y(c.row) + y - at.y))
+        Ok((p.to_sheet_x(x), y - p.screen.y + p.sheet_y))
     }
 
     /// Puts a new object at `rect` (points of the sheet, of `view` or from
@@ -244,6 +244,10 @@ impl SheetEngine {
                 // 96 pixels to the inch.
                 (w, h) = (f64::from(pw) * 0.75, f64::from(ph) * 0.75);
             }
+        }
+        if view.is_some() && bo_sheet::viewport::right_to_left(self.sheet(sheet)?) {
+            // Drawn from its left edge, it starts at its right edge.
+            x -= w;
         }
         let turn = Turn {
             rot: 0,

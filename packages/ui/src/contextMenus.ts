@@ -165,7 +165,10 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'sheet.tabColor',
     'sheet.moveLeft',
     'sheet.moveRight',
+    'sheet.moveCopy',
     '-',
+    'sheet.hide',
+    'sheet.unhide',
     'review.protectSheet',
   ],
   chart: [

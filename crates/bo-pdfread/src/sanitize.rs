@@ -190,6 +190,7 @@ impl PdfDocument {
     pub fn remove_hidden_data(&mut self, what: HiddenData) -> Result<(), String> {
         let root = self.catalog_root()?;
         self.begin("remove hidden data");
+        self.for_good();
         let r = (|| {
             if what.metadata {
                 if let Ok(info) = self.doc.trailer.get(b"Info").and_then(Object::as_reference) {

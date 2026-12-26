@@ -432,6 +432,8 @@ pub struct SheetView {
     /// Scroll of the last drawn grid image.
     drawn: Option<(f64, f64)>,
     drag: Option<Drag>,
+    /// Last pointer place of the drag: repeated by the timer while it is past an edge.
+    drag_at: Option<(f32, f32)>,
     cols: Vec<Span>,
     rows: Vec<Span>,
     /// Frozen boundary lines (window pixels) when panes are frozen.
@@ -499,6 +501,8 @@ fn next_char(s: &str, i: usize) -> usize {
 impl SheetView {
     /// A view of `engine`'s workbook (one must be open), first sheet, cell A1 selected.
     pub fn new(engine: SheetEngine) -> Self {
+        // Cells, handles and scrolling are found from the left here.
+        bo_sheet::viewport::draw_from_the_left();
         let header_font = engine
             .workbook()
             .and_then(|w| w.styles.fonts.first())
@@ -528,6 +532,7 @@ impl SheetView {
             content_gen: 0,
             drawn: None,
             drag: None,
+            drag_at: None,
             cols: Vec::new(),
             rows: Vec::new(),
             freeze: (None, None),
@@ -1566,8 +1571,18 @@ impl SheetView {
 
     /// Start editing the active cell with its content, caret at the end (F2).
     pub fn edit_cell(&mut self, m: &dyn TextMeasure) {
-        let t = self.details.1.clone();
+        let t = self.editable_text().to_owned();
         self.begin_edit(t, false, m);
+    }
+
+    /// Text the editor starts with: an array formula is shown in braces and edited without
+    /// them (Ctrl+Shift+Enter puts them back).
+    fn editable_text(&self) -> &str {
+        let t = self.details.1.as_str();
+        t.strip_prefix("{=")
+            .and_then(|_| t.get(1..t.len() - 1))
+            .filter(|_| t.ends_with('}'))
+            .unwrap_or(t)
     }
 
     fn edit_font(&self) -> Font<'_> {
@@ -1711,7 +1726,7 @@ impl SheetView {
             e.text = std::mem::take(&mut e.auto_entry);
         }
         let (r, c) = self.active;
-        if e.text == self.details.1 && !e.typed {
+        if e.text == self.editable_text() && !e.typed {
             return false;
         }
         if self.r1c1 {
@@ -1728,6 +1743,21 @@ impl SheetView {
                 false
             }
         }
+    }
+
+    /// Enters the editor's formula once for the selected cells (an array formula).
+    fn commit_array(&mut self) {
+        let Some(mut e) = self.edit.take() else {
+            return;
+        };
+        if self.r1c1 {
+            e.text = convert_refs(&e.text, self.active, false);
+        }
+        let (r0, c0, r1, c1) = self.range_bounds();
+        self.run(json!({
+            "cmd": "setArrayFormula", "formula": e.text,
+            "range": { "r0": r0, "c0": c0, "r1": r1, "c1": c1 },
+        }));
     }
 
     /// Drop the editor's text.
@@ -2011,6 +2041,11 @@ impl SheetView {
                 }
                 Some(true)
             }
+            // Ctrl+Shift+Enter: an array formula over the selected cells (§18.17.2.4).
+            Key::Enter if mods.ctrl && mods.shift && e.text.starts_with('=') => {
+                self.commit_array();
+                Some(true)
+            }
             Key::Enter if mods.alt => {
                 e.text.insert(e.caret, '\n');
                 e.caret += 1;
@@ -2093,8 +2128,12 @@ impl SheetView {
                 self.scroll_rows(n)
             }
             Input::Press { x, y, count, shift } => self.press(x, y, count, shift, m),
-            Input::Drag { x, y } => self.drag_to(x, y, m),
+            Input::Drag { x, y } => {
+                self.drag_at = Some((x, y));
+                self.drag_to(x, y, m)
+            }
             Input::Release { x, y } => {
+                self.drag_at = None;
                 let d = self.drag.take();
                 match d {
                     Some(Drag::ColEdge(c, origin)) => self.resize_edge(false, c, origin, x),
@@ -2543,6 +2582,19 @@ impl SheetView {
         true
     }
 
+    /// The interface timer during a drag: past an edge of the grid the last move is repeated,
+    /// so the grid goes on scrolling while the pointer rests there.
+    pub(crate) fn drag_tick(&mut self, m: &dyn TextMeasure) -> bool {
+        let (Some(_), Some((x, y))) = (self.drag, self.drag_at) else {
+            return false;
+        };
+        let (gx, gy) = self.grid_origin();
+        if x >= gx && y >= gy && x <= self.content_end.0 && y <= self.content_end.1 {
+            return false;
+        }
+        self.drag_to(x, y, m)
+    }
+
     fn drag_to(&mut self, x: f32, y: f32, m: &dyn TextMeasure) -> bool {
         let Some(d) = self.drag else { return false };
         let (gx, gy) = self.grid_origin();
@@ -2550,10 +2602,14 @@ impl SheetView {
         let below = y > self.content_end.1;
         let right = x > self.content_end.0;
         let mut scrolled = false;
-        if matches!(d, Drag::Cells | Drag::Rows) && (below || y < gy) {
+        let both = matches!(
+            d,
+            Drag::Cells | Drag::Fill(..) | Drag::Move(..) | Drag::Point(..)
+        );
+        if (both || matches!(d, Drag::Rows)) && (below || y < gy) {
             scrolled |= self.scroll_by(if below { 1 } else { -1 }, 0);
         }
-        if matches!(d, Drag::Cells | Drag::Cols) && (right || x < gx) {
+        if (both || matches!(d, Drag::Cols)) && (right || x < gx) {
             scrolled |= self.scroll_by(0, if right { 1 } else { -1 });
         }
         let (r, c) = self.cell_at(x.max(gx), y.max(gy));

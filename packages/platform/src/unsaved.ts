@@ -104,7 +104,10 @@ export class LeaveGuard {
     const answer = await doc.ask(doc.name());
     if (answer === 'cancel') return false;
     if (answer === 'discard') {
-      await doc.discard?.();
+      // A copy that cannot be deleted must not keep the window open.
+      await Promise.resolve()
+        .then(() => doc.discard?.())
+        .catch(() => {});
       keeper?.dropped();
       this.carried = false;
       return true;

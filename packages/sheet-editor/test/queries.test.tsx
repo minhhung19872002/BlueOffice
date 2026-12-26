@@ -14,7 +14,7 @@ import { TaskPaneHost, emptyTaskPaneLayout } from '@blueoffice/ui';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { StepForm, useSheetQueries } from '../src/queries';
+import { PropertiesDialog, StepForm, useSheetQueries } from '../src/queries';
 import {
   baseName,
   columnStep,
@@ -30,6 +30,7 @@ import {
   toBase64,
   uniqueName,
 } from '../src/queryModel';
+import { opensUnasked, rememberSource } from '../src/recentSources';
 import { MORE_STEPS, MoreStepForm } from '../src/queryMoreSteps';
 
 afterEach(cleanup);
@@ -37,6 +38,22 @@ afterEach(cleanup);
 const i18n = createI18n('en-US');
 const t = i18n.t.bind(i18n) as (k: string, o?: Record<string, unknown>) => string;
 const wrap = (n: ReactNode) => render(<I18nextProvider i18n={i18n}>{n}</I18nextProvider>);
+
+describe('files a workbook names', () => {
+  it('opens paths of this computer unasked, those of a server only when chosen here', () => {
+    localStorage.clear();
+    const server = '\\\\server\\share\\x.csv';
+    for (const key of ['C:\\data\\p.csv', 'd:/p.csv', '/home/me/p.csv'])
+      expect(opensUnasked(key), key).toBe(true);
+    const others = [server, '//server/share/x.csv', '/\\server/x.csv', '\\/server/x.csv'];
+    for (const key of [...others, 'file://server/x.csv', '/??/UNC/server/x.csv', 'p.csv'])
+      expect(opensUnasked(key), key).toBe(false);
+    rememberSource({ kind: 'csv', key: server });
+    expect(opensUnasked(server)).toBe(true);
+    expect(opensUnasked('//server/share/x.csv')).toBe(false);
+    localStorage.clear();
+  });
+});
 
 describe('query model', () => {
   it('names, kinds and the web table to start from', () => {
@@ -233,11 +250,13 @@ function Harness({
   platform,
   onChanged,
   goToSheet,
+  editing = false,
 }: {
   host: SheetHost;
   platform: Platform;
   onChanged: () => Promise<void>;
   goToSheet: (s: number) => void;
+  editing?: boolean;
 }) {
   const q = useSheetQueries({
     host,
@@ -246,6 +265,7 @@ function Harness({
     cell: { row: 0, col: 0 },
     onChanged,
     goToSheet,
+    editing,
     fail: (e) => {
       throw e;
     },
@@ -384,6 +404,91 @@ describe('Get & Transform flow', () => {
     expect(calls.find((c) => c.cmd === 'querySource')).toMatchObject({ key: 'C:\\data\\p.csv' });
     expect(msg.textContent).toContain('P: Step 2: There is no column X.');
     expect(screen.queryByTestId('query-reload')).toBeNull();
+  });
+});
+
+describe('Refresh by itself', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('waits while a cell is typed in, and leaves it to the one who may', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { host, saved, calls } = fakeHost();
+    saved.push({ name: 'P', source: { kind: 'csv', file: 'C:\\p.csv' }, steps: [] });
+    const exec = host.exec as unknown as ReturnType<typeof vi.fn>;
+    const base = exec.getMockImplementation() as (cmd: SheetCommand) => Promise<unknown>;
+    exec.mockImplementation(async (cmd: SheetCommand) => {
+      const r = await base(cmd);
+      if (cmd.cmd === 'queryList')
+        (r as { queries: { refreshMinutes: number }[] }).queries[0]!.refreshMinutes = 1;
+      return r;
+    });
+    const openPath = async () => ({ name: 'p.csv', bytes: new Uint8Array([1]) });
+    const platform = {
+      files: { openFile: vi.fn(), saveFile: vi.fn(), openPath },
+    } as unknown as Platform;
+    const onChanged = async () => {};
+    const goToSheet = vi.fn();
+    const ui = (editing: boolean) => (
+      <I18nextProvider i18n={i18n}>
+        <Harness {...{ host, platform, onChanged, goToSheet, editing }} />
+      </I18nextProvider>
+    );
+    const refreshed = () => calls.filter((c) => c.cmd === 'queryRefresh').length;
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const { rerender } = render(ui(false));
+    fireEvent.click(screen.getByTestId('refresh-all'));
+    await pass(100);
+    expect(refreshed()).toBe(1);
+    await pass(60_000);
+    expect(refreshed()).toBe(2);
+    rerender(ui(true));
+    await pass(130_000);
+    expect(refreshed()).toBe(2);
+    // The text is entered: the refresh that waited comes, once.
+    rerender(ui(false));
+    await pass(100);
+    expect(refreshed()).toBe(3);
+    Object.assign(host, { mayRefreshByItself: () => false });
+    await pass(130_000);
+    expect(refreshed()).toBe(3);
+  });
+});
+
+describe('Query properties', () => {
+  const entry = {
+    name: 'Prices',
+    kind: 'web' as const,
+    key: 'https://example.test/prices',
+    access: 'web' as const,
+    steps: 1,
+    table: 'Prices',
+    sheet: 1,
+    sheetName: 'Prices',
+    rows: 3,
+    available: true,
+  };
+
+  it('a new name, a description and a refresh interval', () => {
+    const save = vi.fn();
+    wrap(<PropertiesDialog entry={entry} others={['Sales']} onSave={save} onClose={vi.fn()} />);
+    const name = screen.getByTestId('query-properties-name');
+    const ok = screen.getByTestId('query-properties-ok') as HTMLButtonElement;
+    fireEvent.change(name, { target: { value: 'SALES' } });
+    expect(ok.disabled).toBe(true);
+    fireEvent.change(name, { target: { value: ' Goods ' } });
+    fireEvent.change(screen.getByTestId('query-properties-description'), {
+      target: { value: 'From the shop' },
+    });
+    fireEvent.click(screen.getByTestId('query-properties-every'));
+    fireEvent.change(screen.getByTestId('query-properties-minutes'), { target: { value: '0' } });
+    expect(ok.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('query-properties-minutes'), { target: { value: '15' } });
+    fireEvent.click(ok);
+    expect(save).toHaveBeenCalledWith({
+      newName: 'Goods',
+      description: 'From the shop',
+      refreshMinutes: 15,
+    });
   });
 });
 

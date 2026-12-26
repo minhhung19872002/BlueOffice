@@ -245,3 +245,11 @@ Chỉ áp dụng cho hình nổi; đối tượng nằm cùng dòng chữ vẫn 
 - `crates/bo-engine/tests/slide_office_feel.rs`
 - `tests/e2e/specs/sheet-frames-excel.spec.ts`
 - `crates/bo-engine/tests/snapshots/`: 12 snapshot slide có hình đám mây
+
+## Chưa xong (dừng theo yêu cầu, làm tiếp trên máy)
+
+- `office-behaviour-doc` "a drag past the first word…" (`:166`): chưa xong. Test đọc con trỏ sớm; chưa kiểm sản phẩm có dùng hình học cũ
+  khi bấm hoặc kéo ngay sau phím hay không.
+- `office-behaviour-doc` "font size…" (`:276`): chưa xong. Nghi `format.growStep` / `shrinkStep` tính từ cỡ cũ khi lệnh trước chưa xong.
+- `ribbon-labels` "Font set as default…" (`:1752`), "Go To…" (`:665`): chưa xong, chưa rõ nguyên nhân.
+- vitest: các gói chạy sau `packages/ui` chưa chạy lại trên bản gộp `28ee35b`.

@@ -22,7 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { SlideController } from './controller';
-import { HeldKeys, pressKey } from './heldKeys';
+import { HeldKeys, pressKey, type HeldKey } from './heldKeys';
 import {
   boxHandles,
   constrainMove,
@@ -1446,6 +1446,9 @@ export function TextEditor({
         ta.setRangeText(editing.insert, a, z, 'end');
         sendText();
       }
+      // Typed after the Tab that led here.
+      held.inCell();
+      replay();
       return;
     }
     const n = ta.value.length;
@@ -1503,7 +1506,21 @@ export function TextEditor({
     return true;
   };
 
-  /** Does the keys typed while a click was on its way, in their order. */
+  /** The next / previous cell of the table, its text selected; what is typed meanwhile waits. */
+  const nextCell = (back: boolean, rest?: HeldKey[]) => {
+    held.leaveCell(rest);
+    void controller.run({ cmd: 'cellNext', back }).then((r) => {
+      if (closed.current) return;
+      const te = r?.textEdit;
+      if (te?.cell && onCell && !sameCell(te.cell, editing.cell)) onCell(te);
+      else {
+        held.inCell();
+        replay();
+      }
+    });
+  };
+
+  /** Does the keys typed while a click or a Tab was on its way, in their order. */
   const replay = () => {
     const ta = ref.current;
     const keys = held.take();
@@ -1522,8 +1539,19 @@ export function TextEditor({
         });
         return;
       }
+      if (k.key === 'Tab' && !insertsTab(ta, false, k.shift, !!editing.cell)) {
+        if (typed) sendText();
+        typed = false;
+        if (editing.cell) {
+          nextCell(k.shift, keys.slice(i + 1));
+          return;
+        }
+        const delta = k.shift ? -1 : 1;
+        void controller.run({ cmd: 'formatText', format: { kind: 'level', delta } });
+        continue;
+      }
       if (k.key === 'Backspace' && takesBullet(ta)) continue;
-      typed = pressKey(ta, k) || typed;
+      typed = pressKey(ta, k.key === 'Tab' ? { ...k, key: '\t' } : k) || typed;
     }
     if (typed) sendText();
     else sendSelect();
@@ -1604,12 +1632,9 @@ export function TextEditor({
       return;
     }
     if (e.key === 'Tab' && editing.cell) {
-      // Tab / Shift+Tab in a table: next / previous cell, its text selected.
+      // Tab / Shift+Tab in a table: next / previous cell.
       e.preventDefault();
-      void controller.run({ cmd: 'cellNext', back: e.shiftKey }).then((r) => {
-        const te = r?.textEdit;
-        if (te?.cell) onCell?.(te);
-      });
+      nextCell(e.shiftKey);
       return;
     }
     if (e.key === 'Tab') {

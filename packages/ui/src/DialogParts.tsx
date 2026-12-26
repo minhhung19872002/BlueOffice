@@ -337,6 +337,7 @@ export function DialogButtons({
   testId,
   ok,
   cancel,
+  okDisabled,
   children,
 }: {
   onOk: () => void;
@@ -345,6 +346,7 @@ export function DialogButtons({
   testId: string;
   ok?: string;
   cancel?: string;
+  okDisabled?: boolean;
   children?: ReactNode;
 }) {
   const labels = useDialogLabels();
@@ -357,6 +359,7 @@ export function DialogButtons({
         className={styles.button}
         data-default
         data-testid={testId}
+        disabled={okDisabled}
         onClick={onOk}
       >
         <Accel text={ok ?? labels.ok} />
@@ -393,7 +396,7 @@ export function DialogButton({
   );
 }
 
-/** A check box with its label. `mixed`: the selection has both states. */
+/** A check box with its label. `checked` = `null`: the selection has both states. */
 export function DialogCheck({
   text,
   checked,
@@ -403,7 +406,7 @@ export function DialogCheck({
   autoFocus,
 }: {
   text: string;
-  checked: boolean;
+  checked: boolean | null;
   onChange: (on: boolean) => void;
   testId?: string;
   disabled?: boolean;
@@ -415,7 +418,10 @@ export function DialogCheck({
         type="checkbox"
         data-testid={testId}
         data-autofocus={autoFocus || undefined}
-        checked={checked}
+        ref={(el) => {
+          if (el) el.indeterminate = checked === null;
+        }}
+        checked={checked === true}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}
       />

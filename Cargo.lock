@@ -855,7 +855,10 @@ name = "bo-odf"
 version = "0.1.0"
 dependencies = [
  "bo-docx",
+ "bo-engine",
  "bo-model",
+ "bo-pptx",
+ "bo-sheet",
  "png",
  "proptest",
  "quick-xml",

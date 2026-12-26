@@ -70,6 +70,19 @@ impl Tally {
         }
     }
 
+    /// Adds what was counted elsewhere.
+    pub fn merge(&mut self, other: Tally) {
+        for (name, o) in other.0 {
+            let c = self.0.entry(name).or_default();
+            c.total += o.total;
+            c.lost += o.lost;
+            c.files.extend(o.files);
+            if c.example.is_empty() {
+                c.example = o.example;
+            }
+        }
+    }
+
     /// The table of losses, the most frequent first.
     pub fn report(&self) -> String {
         let mut rows: Vec<_> = self.0.iter().filter(|(_, c)| c.lost > 0).collect();

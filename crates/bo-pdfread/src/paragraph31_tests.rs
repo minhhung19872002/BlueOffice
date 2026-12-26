@@ -230,3 +230,54 @@ fn combining_marks_join_the_letter_before_them() {
     assert_eq!(n, e.text.len());
     doc.end_block_edit(&e);
 }
+
+#[test]
+fn numbers_are_written_as_the_other_writer_does() {
+    for v in [
+        0.0,
+        -0.0,
+        1.0,
+        -1.5,
+        0.25,
+        12.3456,
+        0.0001,
+        -0.000_01,
+        10_150.5,
+        -7.07,
+        0.1,
+        99_999.99,
+        f32::NAN,
+        f32::INFINITY,
+    ] {
+        let mut out = Vec::new();
+        push_num(&mut out, v);
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            format!("{} ", crate::objects::num(v)),
+            "{v}"
+        );
+    }
+}
+
+#[test]
+fn trimmed_states_lead_back_step_by_step() {
+    let mut doc = open(subset_pdf("Nam Viet", "Nam Viet", false));
+    let mut e = start(&mut doc);
+    let mut states = Vec::new();
+    let mut texts = Vec::new();
+    for (at, s) in [(3, "x"), (0, "ab"), (5, " N"), (12, "z"), (12, "zz")] {
+        if let Some(top) = states.last_mut() {
+            BlockState::trim_to(top, &e);
+        }
+        states.push(e.state());
+        texts.push(e.text.clone());
+        e.insert(at, s);
+    }
+    assert!(states[0].text.is_empty(), "only the difference is kept");
+    while let (Some(s), Some(t)) = (states.pop(), texts.pop()) {
+        e.set_state(s);
+        assert_eq!(e.text, t);
+        assert_eq!(e.style_of.len(), t.len());
+    }
+    doc.end_block_edit(&e);
+}

@@ -421,18 +421,13 @@ pub struct BlockEdit {
     ctm: M,
     pub(crate) prefix: Vec<u8>,
     sid: Option<ObjectId>,
-    metrics: HashMap<(usize, char), Metric>,
+    metrics: paragraph31::Metrics,
     /// Where text was removed last and its style (`note_removed`).
     replaced: Option<(usize, usize)>,
     /// The page content was written by this session.
     pub dirty: bool,
     /// What moves with the paragraph when it gains or loses lines (`block_edit_push`).
     pub(crate) push: Option<crate::paragraph_push::Push>,
-}
-
-fn metric(e: &BlockEdit, i: usize) -> Option<&Metric> {
-    let k = e.style_of[i].min(e.styles.len() - 1);
-    e.metrics.get(&(k, e.text[i]))
 }
 
 impl BlockEdit {
@@ -892,7 +887,7 @@ impl PdfDocument {
             ctm: rec0.ctm,
             prefix,
             sid: None,
-            metrics: HashMap::new(),
+            metrics: paragraph31::Metrics::default(),
             replaced: None,
             dirty: false,
             push: None,
@@ -1051,11 +1046,22 @@ impl PdfDocument {
         e.style_of
             .resize(e.text.len(), e.style_of.last().copied().unwrap_or(0));
         self.measure(e)?;
+        let metrics = std::mem::take(&mut e.metrics);
+        let r = self.lay_out(e, &metrics);
+        e.metrics = metrics;
+        r
+    }
+
+    /// The layout and writing of [`PdfDocument::block_edit_update`].
+    fn lay_out(&mut self, e: &mut BlockEdit, metrics: &paragraph31::Metrics) -> Result<(), String> {
         let n = e.text.len();
-        // Advances looked up once (a 500-line paragraph has ~20 000 characters per key).
-        let advs: Vec<f32> = (0..n)
-            .map(|i| metric(e, i).map_or(0.0, |m| m.adv))
+        // What each character measures, looked up once.
+        let most = e.styles.len() - 1;
+        let ms: Vec<Option<&Metric>> = (0..n)
+            .map(|i| metrics.get(&(e.style_of[i].min(most), e.text[i])))
             .collect();
+        // Advances looked up once (a 500-line paragraph has ~20 000 characters per key).
+        let advs: Vec<f32> = ms.iter().map(|m| m.map_or(0.0, |m| m.adv)).collect();
         // Lines: (start, end, hard end) by greedy word wrap.
         let mut lines: Vec<(usize, usize, bool)> = Vec::new();
         let mut start = 0;
@@ -1137,7 +1143,7 @@ impl PdfDocument {
         let mut bbox: Option<[f32; 4]> = None;
         for j in 0..n {
             let p = at(e, xs[j], line_of[j]);
-            let r = match metric(e, j) {
+            let r = match ms[j] {
                 Some(m) if e.text[j] != '\n' => [
                     p.0 + m.rel[0],
                     p.1 + m.rel[1],
@@ -1171,6 +1177,8 @@ impl PdfDocument {
         // Each line is its own balanced chunk (`q … BT … ET Q`, full style), so the page
         // drawing keeps the lines a key did not change (`typing_fast` chunks).
         let mut starts = vec![tail.len()];
+        // The operators of each style, written once per line.
+        let mut pens: Vec<Option<Vec<u8>>> = vec![None; e.styles.len()];
         tail.extend_from_slice(&open);
         let mut chunk_line: Option<usize> = None;
         let mut cur: Option<usize> = None;
@@ -1178,7 +1186,7 @@ impl PdfDocument {
         let mut rules: Vec<(usize, f32, f32, usize)> = Vec::new();
         let mut j = 0;
         while j < n {
-            if e.text[j] == '\n' || metric(e, j).is_none_or(|m| m.codes.is_empty()) {
+            if e.text[j] == '\n' || ms[j].is_none_or(|m| m.codes.is_empty()) {
                 j += 1;
                 continue;
             }
@@ -1188,7 +1196,7 @@ impl PdfDocument {
                 && e.text[end] != '\n'
                 && line_of[end] == line_of[j]
                 && e.style_of[end].min(e.styles.len() - 1) == k
-                && metric(e, end).is_some_and(|m| !m.codes.is_empty())
+                && ms[end].is_some_and(|m| !m.codes.is_empty())
                 && !(e.align == Align::Justify && e.text[end - 1] == ' ')
             {
                 end += 1;
@@ -1201,21 +1209,22 @@ impl PdfDocument {
             }
             chunk_line = Some(line_of[j]);
             if cur != Some(k) {
-                tail.extend(style_ops(&e.styles[k]));
+                tail.extend_from_slice(pens[k].get_or_insert_with(|| style_ops(&e.styles[k])));
                 cur = Some(k);
             }
             let p = at(e, xs[j], line_of[j]);
             let l = e.styles[k].lin;
             let tm = mul([l[0], l[1], l[2], l[3], p.0, p.1], inv_ctm);
-            tail.extend(format!("{} Tm <", mat_str(tm)).into_bytes());
-            for q in j..end {
-                if let Some(m) = metric(e, q) {
-                    // Hex string bytes without a format call per byte (a 500-line
-                    // paragraph writes ~20 000 of them per key).
-                    for b in &m.codes {
-                        tail.push(HEX_DIGITS[usize::from(b >> 4)]);
-                        tail.push(HEX_DIGITS[usize::from(b & 15)]);
-                    }
+            for v in tm {
+                paragraph31::push_num(&mut tail, v);
+            }
+            tail.extend_from_slice(b"Tm <");
+            for m in ms[j..end].iter().flatten() {
+                // Hex string bytes without a format call per byte (a 500-line paragraph
+                // writes ~20 000 of them per key).
+                for b in &m.codes {
+                    tail.push(HEX_DIGITS[usize::from(b >> 4)]);
+                    tail.push(HEX_DIGITS[usize::from(b & 15)]);
                 }
             }
             tail.extend_from_slice(b"> Tj ");

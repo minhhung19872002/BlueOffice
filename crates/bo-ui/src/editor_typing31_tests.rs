@@ -183,3 +183,45 @@ fn long_page_typing_cost() {
         );
     }
 }
+
+#[test]
+fn undo_and_redo_walk_through_mixed_changes() {
+    let mut w = typing(paragraphs_pdf());
+    let text = |w: &EditorWindow| block(w).text.iter().collect::<String>();
+    let mut seen = vec![text(&w)];
+    for step in 0..6 {
+        match step {
+            0 => put(&mut w, "a"),
+            1 => {
+                key(&mut w, Key::Home, true, false);
+                put(&mut w, "\u{1EC7}");
+            }
+            2 => key(&mut w, Key::Backspace, false, false),
+            3 => {
+                key(&mut w, Key::End, true, true);
+                // One piece of text, as an input method sends a word.
+                w.handle(Input::Text("new".into()), &Fixed);
+            }
+            4 => key(&mut w, Key::Enter, false, false),
+            _ => put(&mut w, "b"),
+        }
+        seen.push(text(&w));
+    }
+    for _ in 0..2 {
+        for want in seen.iter().rev().skip(1) {
+            undo(&mut w);
+            assert_eq!(text(&w), *want);
+        }
+        for want in &seen[1..] {
+            key(&mut w, Key::Letter('y'), true, false);
+            assert_eq!(text(&w), *want);
+        }
+    }
+    // A new change after undo drops what was undone, and the steps before it stay.
+    undo(&mut w);
+    undo(&mut w);
+    put(&mut w, "c");
+    undo(&mut w);
+    undo(&mut w);
+    assert_eq!(text(&w), seen[3]);
+}

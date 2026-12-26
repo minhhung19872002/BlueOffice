@@ -119,7 +119,7 @@ impl Typing {
         let _ = boundary;
         {
             if let Some(s) = self.snap() {
-                self.undo.push(s);
+                self.keep(true, s);
                 if self.undo.len() > 200 {
                     self.undo.remove(0);
                 }
@@ -127,6 +127,16 @@ impl Typing {
         }
         self.redo.clear();
         self.last = kind;
+    }
+
+    /// Put the paragraph as it is now on the undo (or redo) list; the state before it keeps
+    /// only what differs.
+    fn keep(&mut self, undo: bool, now: Snap) {
+        let list = if undo { &mut self.undo } else { &mut self.redo };
+        if let (Some(top), Some(b)) = (list.last_mut(), self.block.as_ref()) {
+            top.block.trim_to(b);
+        }
+        list.push(now);
     }
 
     fn restore(&mut self, s: Snap) {
@@ -1008,7 +1018,7 @@ impl Editing {
                     return false;
                 };
                 if let Some(cur) = t.snap() {
-                    t.redo.push(cur);
+                    t.keep(false, cur);
                 }
                 t.restore(s);
                 self.write(v);
@@ -1019,7 +1029,7 @@ impl Editing {
                     return false;
                 };
                 if let Some(cur) = t.snap() {
-                    t.undo.push(cur);
+                    t.keep(true, cur);
                 }
                 t.restore(s);
                 self.write(v);

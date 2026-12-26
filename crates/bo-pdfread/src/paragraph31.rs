@@ -10,8 +10,82 @@ use super::{BlockEdit, RunStyle};
 use crate::font::base_name;
 use crate::resolve;
 use crate::{fallback, PdfDocument};
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 use unicode_normalization::char::is_combining_mark;
 use unicode_normalization::UnicodeNormalization;
+
+/// What each character measures, by style and character. A key on a paragraph of a thousand
+/// lines looks up every character of it: a cheap hash (the keys come from the text, not from
+/// someone who picks colliding ones to any effect).
+pub(super) type Metrics = HashMap<(usize, char), super::Metric, BuildHasherDefault<KeyHash>>;
+
+/// Multiplies and rotates the two numbers of a key.
+#[derive(Default)]
+pub(super) struct KeyHash(u64);
+
+impl Hasher for KeyHash {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.write_u64(u64::from(*b));
+        }
+    }
+
+    fn write_u32(&mut self, v: u32) {
+        self.write_u64(u64::from(v));
+    }
+
+    fn write_usize(&mut self, v: usize) {
+        self.write_u64(v as u64);
+    }
+
+    fn write_u64(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(26) ^ v).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        self.0 ^= self.0 >> 32;
+    }
+}
+
+/// Write `v` with at most four decimals and a space after it (a content stream number).
+pub(super) fn push_num(out: &mut Vec<u8>, v: f32) {
+    let x = (f64::from(v) * 1e4).round();
+    if !x.is_finite() || x.abs() > 1e15 {
+        out.extend_from_slice(b"0 ");
+        return;
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    let x = x as i64;
+    if x < 0 {
+        out.push(b'-');
+    }
+    let x = x.unsigned_abs();
+    let (whole, mut part) = (x / 10_000, x % 10_000);
+    let mut digits = [0_u8; 20];
+    let mut at = digits.len();
+    let mut rest = whole;
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (rest % 10) as u8;
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(&digits[at..]);
+    if part > 0 {
+        out.push(b'.');
+        let mut place = 1000;
+        while part > 0 {
+            out.push(b'0' + (part / place) as u8);
+            part %= place;
+            place /= 10;
+        }
+    }
+    out.push(b' ');
+}
 
 /// Text and styles of a paragraph at one moment ([`BlockEdit::state`]).
 #[derive(Debug, Clone)]
@@ -23,6 +97,30 @@ pub struct BlockState {
     pitch: f32,
     origin: (f32, f32),
     width: f32,
+    /// Characters before and after `text` that are those of the state after this one
+    /// ([`BlockState::trim_to`]).
+    outside: Option<(usize, usize)>,
+}
+
+impl BlockState {
+    /// Keep only what differs from `next`, the state that followed this one: a list of states
+    /// of a long paragraph stays small. [`BlockEdit::set_state`] then needs the paragraph to
+    /// be in that state.
+    pub fn trim_to(&mut self, next: &BlockEdit) {
+        if self.outside.is_some() {
+            return;
+        }
+        let (n, m) = (self.text.len(), next.text.len());
+        let same = |i: usize, j: usize| {
+            self.text[i] == next.text[j] && self.style_of.get(i) == next.style_of.get(j)
+        };
+        let most = n.min(m);
+        let a = (0..most).take_while(|&i| same(i, i)).count();
+        let b = (1..=most - a).take_while(|&i| same(n - i, m - i)).count();
+        self.text = self.text[a..n - b].to_vec();
+        self.style_of = self.style_of[a..n - b].to_vec();
+        self.outside = Some((a, b));
+    }
 }
 
 impl BlockEdit {
@@ -37,11 +135,20 @@ impl BlockEdit {
             pitch: self.pitch,
             origin: self.origin,
             width: self.width,
+            outside: None,
         }
     }
 
     /// Go back to `s`; lay out again with [`PdfDocument::block_edit_update`].
-    pub fn set_state(&mut self, s: BlockState) {
+    pub fn set_state(&mut self, mut s: BlockState) {
+        if let Some((a, b)) = s.outside {
+            let n = self.text.len();
+            let (a, b) = (a.min(n), n - b.min(n));
+            s.text.splice(0..0, self.text[..a].iter().copied());
+            s.text.extend_from_slice(&self.text[b..]);
+            s.style_of.splice(0..0, self.style_of[..a].iter().copied());
+            s.style_of.extend_from_slice(&self.style_of[b..]);
+        }
         // What was measured for a style that is another one now (or gone) does not hold: its
         // character codes belong to a different font.
         let now = &self.styles;

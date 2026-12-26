@@ -7991,6 +7991,7 @@
   },
   "fileVariants": {
     "changedElsewhere": "The file was changed by another program since it was opened. Save your version under another name.",
+    "savedInPlace": "Saved “{{name}}”. This folder does not allow replacing files: the file was written directly, so an interruption while saving could damage it.",
     "cannotReplace": "The file cannot be written (read-only, open in another program, or moved). Choose where to save.",
     "saveAsTitle": "Save as",
     "type": "File type",

@@ -8395,6 +8395,13 @@
     "deleteReply": "Delete Last Reply"
   },
   "pdfA11y31": {
+    "editComment": "Edit comment",
+    "colour": "Theme color",
+    "ownColour": "Theme color of your own",
+    "note": "Note by {{author}}, {{date}}: {{text}}",
+    "closeNote": "Close note",
+    "shown": "shown",
+    "hidden": "hidden",
     "comment": "{{kind}} by {{author}}, page {{page}}: {{text}}",
     "checkBox": "check box",
     "radio": "radio button",

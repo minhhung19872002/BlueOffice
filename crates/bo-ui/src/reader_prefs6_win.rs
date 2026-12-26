@@ -400,6 +400,26 @@ pub(crate) struct PrefsDialog {
     pub(super) hits: Vec<([f32; 4], String)>,
 }
 
+impl PrefsDialog {
+    /// Its box and places for assistive technology.
+    pub(super) fn spots31(&self) -> ([f32; 4], Vec<super::access32::Spot>) {
+        let spots = self.hits.iter().map(|(r, id)| {
+            let mut s = super::access32::Spot::new(*r, id, crate::AccessRole::Button);
+            if let Some(k) = id.strip_prefix("page.") {
+                s.role = crate::AccessRole::Tab;
+                s.on = k.parse() == Ok(self.page);
+            } else if CHECKS.contains(&id.as_str()) {
+                s.check = true;
+                s.on = check_mut(&mut self.edit.clone(), id).is_some_and(|c| *c);
+            }
+            let values = ["zoom", "layout", "units", "history", "speechRate", "author"];
+            s.value = values.contains(&id.as_str());
+            s
+        });
+        (self.rect, spots.collect())
+    }
+}
+
 /// State of the round 6 File additions.
 #[derive(Default)]
 pub(crate) struct Prefs6 {
@@ -1077,7 +1097,9 @@ impl ReaderWindow {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn paint_prefs6(&mut self, p: &mut dyn Painter) {
         if let Some(mut d) = self.prefs6.dialog.take() {
-            self.paint_dialog12(p, &mut d);
+            self.heard31(super::access32::Own::Prefs, p, |w, p| {
+                w.paint_dialog12(p, &mut d);
+            });
             self.prefs6.dialog = Some(d);
             // Its drop-down lists over it (the window paints menus before dialogs).
             if let Some((menu, "prefs")) = &self.menu {

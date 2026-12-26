@@ -177,6 +177,8 @@ mod touch31;
 // Form fields, panel rows, dialogs and their focus for assistive technology (round 31).
 #[path = "reader_access31_win.rs"]
 mod access31;
+#[path = "reader_access32_win.rs"]
+mod access32;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -772,6 +774,8 @@ pub struct ReaderWindow {
     eleven: fill11::Eleven,
     fill31: fill31::Fill31,
     comments31: comments31::Comments31,
+    /// Words of the surfaces drawn by the window itself.
+    heard31: access32::Heard,
     /// Document and page the thumbnails were last brought to.
     thumb31: Option<(usize, usize)>,
     /// Lines of the bookmarks beyond one each, and what they were counted for.
@@ -889,6 +893,7 @@ impl ReaderWindow {
             eleven: fill11::Eleven::default(),
             fill31: fill31::Fill31::default(),
             comments31: comments31::Comments31::default(),
+            heard31: access32::Heard::default(),
             thumb31: None,
             lines31: (0, 0),
             twelve: r12::Twelve::default(),

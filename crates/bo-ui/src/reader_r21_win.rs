@@ -73,7 +73,9 @@ impl ReaderWindow {
         self.paint_caret24(p);
         self.paint_extra_dialogs(p);
         self.paint_stamps24(p);
-        self.paint_panels8_overlay(p);
+        self.heard31(super::access32::Own::Filter, p, |w, p| {
+            w.paint_panels8_overlay(p);
+        });
         self.paint_tip9(p);
         if self.profile.is_none() {
             self.paint_box25(p);

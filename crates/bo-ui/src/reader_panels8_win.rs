@@ -158,6 +158,54 @@ pub(crate) struct Panels8 {
     confirm: Option<(Dialog, usize)>,
 }
 
+impl Panels8 {
+    /// The comment filter dialog's box and places for assistive technology.
+    pub(super) fn filter_spots31(&self) -> Option<([f32; 4], Vec<super::access32::Spot>)> {
+        let d = self.dialog.as_ref()?;
+        let f = &d.filter;
+        let spots = d.hits.iter().map(|(id, r)| {
+            let mut s = super::access32::Spot::new(*r, id, crate::AccessRole::Button);
+            s.check = !matches!(id.as_str(), "ok" | "cancel" | "clear");
+            s.on = match id.split_once(':') {
+                Some(("status", v)) => f.status.iter().any(|x| x == v),
+                Some(("author", v)) => f.authors.iter().any(|x| x == v),
+                Some((_, k)) => {
+                    let kind = k.parse().ok().and_then(|k: usize| d.kinds.get(k));
+                    kind.is_some_and(|k| f.kinds.contains(k))
+                }
+                None if s.check => f.checked == Some(id == "checked"),
+                None => false,
+            };
+            s
+        });
+        Some((d.frame, spots.collect()))
+    }
+
+    pub(super) fn filtering31(&self) -> bool {
+        self.dialog.is_some()
+    }
+
+    /// The question before an attachment is opened.
+    pub(super) fn asking31(&self) -> Option<&Dialog> {
+        self.confirm.as_ref().map(|c| &c.0)
+    }
+
+    /// Tools of the panel: id, box, usable.
+    pub(super) fn tools31(&self) -> &[(&'static str, [f32; 4], bool)] {
+        &self.tools
+    }
+
+    /// Boxes of the comment filter button and the search box, and what is searched for.
+    pub(super) fn finding31(&self) -> ([f32; 4], [f32; 4], &str) {
+        (self.funnel, self.search_box, &self.search)
+    }
+
+    /// The chosen attachment.
+    pub(super) fn attached31(&self) -> Option<usize> {
+        self.attach_selected
+    }
+}
+
 /// A comment's group key and label under a sort order.
 fn group_of(
     sort: SortBy,

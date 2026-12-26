@@ -202,6 +202,17 @@ fn font(size: f32) -> Font<'static> {
     }
 }
 
+/// An open note: what it says and its parts (window pixels).
+pub(super) struct Note31 {
+    pub id: (u32, u16),
+    pub author: String,
+    pub date: String,
+    pub text: String,
+    pub body: [f32; 4],
+    pub close: [f32; 4],
+    pub options: [f32; 4],
+}
+
 impl ReaderWindow {
     /// Pop-up notes show (in both windows since round 27).
     fn ten_on(&self) -> bool {
@@ -402,6 +413,36 @@ impl ReaderWindow {
             return Some((n.clone(), part));
         }
         None
+    }
+
+    /// The open notes in sight for assistive technology, the topmost first.
+    pub(super) fn notes31(&self) -> Vec<Note31> {
+        if !self.ten_on() || !self.showing_doc() {
+            return Vec::new();
+        }
+        let open = self.ten.notes.iter().rev().filter(|n| n.open);
+        open.filter_map(|n| {
+            let b = self.note_box(n)?;
+            let typed = self.ten.editing.as_ref().filter(|e| e.0.id == n.id);
+            let (row, top) = (self.px(ROW_H), self.px(BODY_TOP));
+            let ow = self.head_width(&self.t("pdfTen.options")) + self.px(12.0);
+            let ox = b[0] + b[2] - self.px(6.4) - ow;
+            Some(Note31 {
+                id: n.id,
+                author: n.comment.author.clone(),
+                date: self.note_date10(n),
+                text: typed.map_or(&n.comment.contents, |e| &e.1).clone(),
+                body: [b[0], b[1] + top, b[2], b[3] - top - self.px(BODY_BOTTOM)],
+                close: self.close_box(b),
+                options: [ox, b[1] + row, ow, top - row],
+            })
+        })
+        .collect()
+    }
+
+    /// The note being typed in.
+    pub(super) fn note_typed31(&self) -> Option<(u32, u16)> {
+        self.ten.editing.as_ref().map(|e| e.0.id)
     }
 
     /// A note's date: its comment's, else when the document was read.
@@ -1084,7 +1125,7 @@ impl ReaderWindow {
         self.ten.clip = Some((a.clone(), text));
         if cut {
             if let Some(t) = self.tabs.get_mut(self.active) {
-                if let Err(e) = t.view.doc_mut().delete_annotation(&a) {
+                if let Err(e) = t.view.doc_mut().delete_comment_thread(&a) {
                     self.status = e;
                 }
             }

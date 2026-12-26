@@ -49,6 +49,7 @@ mod doc_tools;
 mod doc_view;
 mod doc_wizard16;
 mod doc_wm14;
+mod editor_access31;
 mod editor_action28;
 mod editor_actions;
 #[cfg(test)]
@@ -61,14 +62,19 @@ mod editor_arrange_tests;
 mod editor_ask29;
 mod editor_backstage;
 mod editor_bsprops12;
+#[cfg(test)]
+mod editor_buttons31_tests;
 mod editor_calc14;
 mod editor_check18;
 #[cfg(test)]
 mod editor_check18_tests;
+mod editor_clip31;
 mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;
 mod editor_colors17;
+#[cfg(test)]
+mod editor_combine31_tests;
 mod editor_combine9;
 mod editor_comment;
 #[cfg(test)]
@@ -80,6 +86,7 @@ mod editor_crop9;
 mod editor_design;
 #[cfg(test)]
 mod editor_design_tests;
+mod editor_dialogs31;
 mod editor_dlg8;
 #[cfg(test)]
 mod editor_dlg8_tests;
@@ -88,6 +95,7 @@ mod editor_edit;
 mod editor_edit10;
 mod editor_fields11;
 mod editor_fields12;
+mod editor_fields31;
 mod editor_file7;
 mod editor_five;
 #[cfg(test)]
@@ -131,6 +139,7 @@ mod editor_organize5_tests;
 mod editor_pagenum9;
 mod editor_pages5;
 mod editor_pages9;
+mod editor_panes31;
 mod editor_portfolio;
 mod editor_preflight20;
 #[cfg(test)]
@@ -160,14 +169,19 @@ mod editor_tags20_tests;
 #[cfg(test)]
 mod editor_tests;
 mod editor_textbox;
+mod editor_thumbs31;
 mod editor_tools;
 #[cfg(test)]
 mod editor_tools_tests;
 mod editor_trans7;
 mod editor_tree20;
 mod editor_typewriter;
+#[cfg(test)]
+mod editor_typing31_tests;
 mod editor_window;
+mod editor_xrefs31;
 mod filejobs28;
+mod heard31;
 mod icons;
 mod input;
 mod nav_pane;
@@ -183,6 +197,7 @@ mod reader_ink15;
 mod reader_print;
 #[cfg(test)]
 mod reader_tests;
+mod reader_typed31;
 mod reader_view;
 mod reader_viewx;
 mod reader_window;

@@ -95,6 +95,8 @@ pub enum FieldActionKind {
     ShowHide(String, bool),
     /// Submit a form to an address.
     Submit(String),
+    /// An action of another kind (`/S`), or one with a target we do not show: kept as it is.
+    Other { name: String, action: Dictionary },
 }
 
 /// One action of a field: its trigger (`U` Mouse Up, `D` Mouse Down, `E` Mouse Enter,
@@ -150,6 +152,8 @@ pub struct FieldProps {
     pub multiline: bool,
     /// Choices (combo / list boxes).
     pub options: Vec<String>,
+    /// What each choice stands for in the form's data, one per option.
+    pub exports: Vec<String>,
     /// Combo box: custom text allowed; list box: several choices; both: sorted, commit at once.
     pub editable: bool,
     pub multi_select: bool,
@@ -160,6 +164,18 @@ pub struct FieldProps {
     pub default_on: bool,
     /// Push button caption.
     pub caption: String,
+    /// Push button caption while pressed (`/MK /AC`) and under the pointer (`/MK /RC`).
+    pub caption_down: String,
+    pub caption_over: String,
+    /// Push button: where the caption goes (`/MK /TP`): 0 no picture, 1 picture only,
+    /// 2 caption below, 3 above, 4 right, 5 left of the picture, 6 over it.
+    pub layout: u8,
+    /// What a click shows (`/H`): 0 nothing, 1 inverted, 2 outlined, 3 pushed.
+    pub highlight: u8,
+    /// Check box / radio button mark: 0 check, 1 circle, 2 cross, 3 diamond, 4 square, 5 star.
+    pub mark: u8,
+    /// Radio buttons with the same export value go on together.
+    pub unison: bool,
     pub format: FieldFormat,
     pub validate: FieldValidate,
     pub calculate: FieldCalc,
@@ -196,6 +212,7 @@ impl Default for FieldProps {
             comb: false,
             multiline: false,
             options: Vec::new(),
+            exports: Vec::new(),
             editable: false,
             multi_select: false,
             sort: false,
@@ -203,6 +220,12 @@ impl Default for FieldProps {
             export_value: "Yes".into(),
             default_on: false,
             caption: String::new(),
+            caption_down: String::new(),
+            caption_over: String::new(),
+            layout: 0,
+            highlight: 1,
+            mark: 0,
+            unison: false,
             format: FieldFormat::None,
             validate: FieldValidate::None,
             calculate: FieldCalc::None,
@@ -349,31 +372,60 @@ fn call_args(js: &str, name: &str) -> Option<Vec<String>> {
     let mut quote: Option<char> = None;
     let mut args = Vec::new();
     let mut cur = String::new();
-    for c in rest.chars() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some(_), c) => cur.push(c),
-            (None, '"' | '\'') => quote = Some(c),
-            (None, '(' | '[') => {
-                depth += 1;
+    // Blanks outside quotes count only between two unquoted parts.
+    let mut blanks = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else if c == '\\' {
+                cur.push(unescaped(&mut chars)?);
+            } else {
                 cur.push(c);
             }
-            (None, ')' | ']') if depth > 0 => {
-                depth -= 1;
-                cur.push(c);
-            }
-            (None, ')') => {
-                args.push(cur.trim().to_owned());
+            continue;
+        }
+        if c.is_whitespace() {
+            blanks.push(c);
+            continue;
+        }
+        let gap = std::mem::take(&mut blanks);
+        match c {
+            '"' | '\'' => quote = Some(c),
+            ')' if depth == 0 => {
+                args.push(cur);
                 return Some(args);
             }
-            (None, ',') if depth == 0 => {
-                args.push(cur.trim().to_owned());
-                cur.clear();
+            ',' if depth == 0 => args.push(std::mem::take(&mut cur)),
+            c => {
+                if !cur.is_empty() {
+                    cur.push_str(&gap);
+                }
+                match c {
+                    '(' | '[' => depth += 1,
+                    ')' | ']' => depth -= 1,
+                    _ => {}
+                }
+                cur.push(c);
             }
-            (None, c) => cur.push(c),
         }
     }
     None
+}
+
+/// The character of a script's escape sequence, after its backslash.
+fn unescaped(chars: &mut std::str::Chars<'_>) -> Option<char> {
+    let len = match chars.next()? {
+        'n' => return Some('\n'),
+        'r' => return Some('\r'),
+        't' => return Some('\t'),
+        'u' => 4,
+        'x' => 2,
+        c => return Some(c),
+    };
+    let hex: String = chars.by_ref().take(len).collect();
+    u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32)
 }
 
 fn js_str(s: &str) -> String {
@@ -539,7 +591,7 @@ pub(crate) fn action_of(
         b"GoTo" => {
             let d = get(doc, a, b"D")?.as_array().ok()?;
             let p = d.first()?.as_reference().ok()?;
-            FieldActionKind::GoTo(pages.iter().position(|x| *x == p).unwrap_or(0))
+            FieldActionKind::GoTo(pages.iter().position(|x| *x == p)?)
         }
         b"ImportData" => {
             FieldActionKind::ImportData(get(doc, a, b"F").map(obj_text).unwrap_or_default())
@@ -617,6 +669,7 @@ pub(crate) fn action_dict(k: &FieldActionKind, pages: &[ObjectId]) -> Dictionary
             f.set("F", text_obj(u));
             d.set("F", f);
         }
+        FieldActionKind::Other { action, .. } => return action.clone(),
     }
     d
 }
@@ -640,7 +693,6 @@ const BIT_READ_ONLY: i64 = 1;
 const BIT_REQUIRED: i64 = 1 << 1;
 const BIT_MULTILINE: i64 = 1 << 12;
 const BIT_PASSWORD: i64 = 1 << 13;
-const BIT_COMBO: i64 = 1 << 17;
 const BIT_EDIT: i64 = 1 << 18;
 const BIT_SORT: i64 = 1 << 19;
 const BIT_FILE_SELECT: i64 = 1 << 20;
@@ -650,6 +702,9 @@ const BIT_NO_SCROLL: i64 = 1 << 23;
 const BIT_COMB: i64 = 1 << 24;
 const BIT_RICH: i64 = 1 << 25;
 const BIT_COMMIT: i64 = 1 << 26;
+
+#[path = "field_write31.rs"]
+mod write31;
 
 impl PdfDocument {
     fn attr(&self, f: &FormField, key: &[u8]) -> Option<Object> {
@@ -829,299 +884,8 @@ impl PdfDocument {
         } else {
             FieldCalc::Script(c)
         };
-        let pages = self.pages.iter().map(|p| p.id).collect::<Vec<_>>();
-        if let Some(a) = widget
-            .and_then(|d| get(doc, d, b"A"))
-            .and_then(|o| o.as_dict().ok())
-            .and_then(|a| action_of(doc, a, &pages))
-        {
-            p.actions.push(FieldAction {
-                trigger: "U".into(),
-                kind: a,
-            });
-        }
-        if let Some(a) = aa(f.widget) {
-            for t in TRIGGERS {
-                if let Some(k) = get(doc, a, t.as_bytes())
-                    .and_then(|o| o.as_dict().ok())
-                    .and_then(|d| action_of(doc, d, &pages))
-                {
-                    p.actions.push(FieldAction {
-                        trigger: t.into(),
-                        kind: k,
-                    });
-                }
-            }
-        }
+        self.more_props(f, &mut p);
         p
-    }
-
-    /// Write `p` to the field of widget `f` and redraw its appearance (one undo step).
-    ///
-    /// # Errors
-    /// When the name is empty or the box too small.
-    #[allow(clippy::too_many_lines)]
-    pub fn set_field_props(&mut self, f: &FormField, p: &FieldProps) -> Result<(), String> {
-        if p.name.trim().is_empty() {
-            return Err("the field needs a name".into());
-        }
-        if p.rect[2] - p.rect[0] < 1.0 || p.rect[3] - p.rect[1] < 1.0 {
-            return Err("the field is too small".into());
-        }
-        let pages = self.pages.iter().map(|p| p.id).collect::<Vec<_>>();
-        self.begin("field properties");
-        self.touch(f.field);
-        self.touch(f.widget);
-        let old_flags = self
-            .attr(f, b"Ff")
-            .and_then(|o| o.as_i64().ok())
-            .unwrap_or(0);
-        let mut flags = old_flags
-            & !(BIT_READ_ONLY
-                | BIT_REQUIRED
-                | BIT_MULTILINE
-                | BIT_PASSWORD
-                | BIT_EDIT
-                | BIT_SORT
-                | BIT_FILE_SELECT
-                | BIT_MULTI_SELECT
-                | BIT_NO_SPELL
-                | BIT_NO_SCROLL
-                | BIT_COMB
-                | BIT_RICH
-                | BIT_COMMIT);
-        let set = |flags: &mut i64, bit: i64, on: bool| {
-            if on {
-                *flags |= bit;
-            }
-        };
-        set(&mut flags, BIT_READ_ONLY, p.read_only);
-        set(&mut flags, BIT_REQUIRED, p.required);
-        match f.kind {
-            FieldKind::Text => {
-                set(&mut flags, BIT_MULTILINE, p.multiline);
-                set(&mut flags, BIT_PASSWORD, p.password);
-                set(&mut flags, BIT_FILE_SELECT, p.file_select);
-                set(&mut flags, BIT_NO_SPELL, !p.spell_check);
-                set(&mut flags, BIT_NO_SCROLL, !p.scroll);
-                set(&mut flags, BIT_COMB, p.comb && p.max_len > 0);
-                set(&mut flags, BIT_RICH, p.rich);
-            }
-            FieldKind::Combo | FieldKind::List => {
-                set(&mut flags, BIT_COMBO, f.kind == FieldKind::Combo);
-                set(
-                    &mut flags,
-                    BIT_EDIT,
-                    p.editable && f.kind == FieldKind::Combo,
-                );
-                set(&mut flags, BIT_SORT, p.sort);
-                set(
-                    &mut flags,
-                    BIT_MULTI_SELECT,
-                    p.multi_select && f.kind == FieldKind::List,
-                );
-                set(&mut flags, BIT_NO_SPELL, !p.spell_check);
-                set(&mut flags, BIT_COMMIT, p.commit_now);
-            }
-            _ => {}
-        }
-        let font_res = FIELD_FONTS
-            .iter()
-            .find(|(n, _)| *n == p.font)
-            .map_or("Helv", |(_, r)| *r);
-        let [r, g, b] = p.text_color;
-        let da = format!(
-            "/{font_res} {} Tf {} {} {} rg",
-            n(p.font_size),
-            n(r),
-            n(g),
-            n(b)
-        );
-        let (fmt_js, key_js) = format_scripts(&p.format);
-        let val_js = match &p.validate {
-            FieldValidate::None => String::new(),
-            FieldValidate::Range(a, b) => format!(
-                "AFRange_Validate({}, {}, {}, {});",
-                a.is_some(),
-                a.unwrap_or(0.0),
-                b.is_some(),
-                b.unwrap_or(0.0)
-            ),
-            FieldValidate::Script(s) => s.clone(),
-        };
-        let calc_js = match &p.calculate {
-            FieldCalc::None => String::new(),
-            FieldCalc::Simple(op, names) => format!(
-                "AFSimple_Calculate(\"{op}\", new Array ({}));",
-                names
-                    .iter()
-                    .map(|n| format!("\"{}\"", js_str(n)))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            FieldCalc::Notation(e) => notation_script(e),
-            FieldCalc::Script(s) => s.clone(),
-        };
-        let same = f.field == f.widget;
-        // Field-level entries.
-        if let Ok(d) = self.doc.get_dictionary_mut(f.field) {
-            d.set("T", text_obj(p.name.trim()));
-            if p.tooltip.is_empty() {
-                d.remove(b"TU");
-            } else {
-                d.set("TU", text_obj(&p.tooltip));
-            }
-            d.set("Ff", flags);
-            if matches!(f.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List) {
-                d.set("DA", text_obj(&da));
-                d.set("Q", i64::from(p.align.min(2)));
-            }
-            match f.kind {
-                FieldKind::Text => {
-                    if p.max_len > 0 {
-                        d.set("MaxLen", i64::from(p.max_len));
-                    } else {
-                        d.remove(b"MaxLen");
-                    }
-                    if p.default_value.is_empty() {
-                        d.remove(b"DV");
-                    } else {
-                        d.set("DV", text_obj(&p.default_value));
-                    }
-                }
-                FieldKind::Combo | FieldKind::List => {
-                    let mut opts = p.options.clone();
-                    if p.sort {
-                        opts.sort();
-                    }
-                    d.set("Opt", opts.iter().map(|o| text_obj(o)).collect::<Vec<_>>());
-                    if p.default_value.is_empty() {
-                        d.remove(b"DV");
-                    } else {
-                        d.set("DV", text_obj(&p.default_value));
-                    }
-                }
-                FieldKind::CheckBox | FieldKind::Radio => {
-                    if p.default_on {
-                        d.set("DV", Object::Name(p.export_value.as_bytes().to_vec()));
-                    } else {
-                        d.set("DV", Object::Name(b"Off".to_vec()));
-                    }
-                }
-                _ => {}
-            }
-            let mut aa = d
-                .get(b"AA")
-                .ok()
-                .and_then(|o| o.as_dict().ok())
-                .cloned()
-                .unwrap_or_default();
-            for (k, js) in [
-                (b"F".as_slice(), &fmt_js),
-                (b"K".as_slice(), &key_js),
-                (b"V".as_slice(), &val_js),
-                (b"C".as_slice(), &calc_js),
-            ] {
-                if js.is_empty() {
-                    aa.remove(k);
-                } else {
-                    aa.set(k.to_vec(), js_action(js));
-                }
-            }
-            if same {
-                // Merged field / widget: the mouse triggers join below.
-                d.set("AA", aa);
-            } else if aa.is_empty() {
-                d.remove(b"AA");
-            } else {
-                d.set("AA", aa);
-            }
-        }
-        // Widget-level entries.
-        let mut aflags = self
-            .doc
-            .get_dictionary(f.widget)
-            .ok()
-            .and_then(|d| d.get(b"F").ok())
-            .and_then(|o| o.as_i64().ok())
-            .unwrap_or(4)
-            & !(2 | 4 | 32 | 128);
-        aflags |= match p.visibility {
-            1 => 2,
-            2 => 0,
-            3 => 32 | 4,
-            _ => 4,
-        };
-        if p.locked {
-            aflags |= 128;
-        }
-        if let Ok(d) = self.doc.get_dictionary_mut(f.widget) {
-            d.set("F", aflags);
-            d.set("Rect", nums(&p.rect));
-            let mut mk = d
-                .get(b"MK")
-                .ok()
-                .and_then(|o| o.as_dict().ok())
-                .cloned()
-                .unwrap_or_default();
-            mk.set("R", i64::from(p.rotation % 360));
-            match p.border_color {
-                Some(c) if p.thickness > 0 => mk.set("BC", nums(&c)),
-                _ => {
-                    mk.remove(b"BC");
-                }
-            }
-            match p.fill_color {
-                Some(c) => mk.set("BG", nums(&c)),
-                None => {
-                    mk.remove(b"BG");
-                }
-            }
-            if f.kind == FieldKind::Button {
-                mk.set("CA", text_obj(&p.caption));
-            }
-            d.set("MK", mk);
-            let mut bs = Dictionary::new();
-            bs.set(
-                "S",
-                Object::Name(vec![b"SDBIU"[usize::from(p.line_style.min(4))]]),
-            );
-            bs.set("W", i64::from(p.thickness.min(3)));
-            if p.line_style == 1 {
-                bs.set("D", vec![Object::Integer(3)]);
-            }
-            d.set("BS", bs);
-            d.remove(b"A");
-            let mut aa = d
-                .get(b"AA")
-                .ok()
-                .and_then(|o| o.as_dict().ok())
-                .cloned()
-                .unwrap_or_default();
-            for t in TRIGGERS {
-                aa.remove(t.as_bytes());
-            }
-            for a in &p.actions {
-                if TRIGGERS.contains(&a.trigger.as_str()) {
-                    aa.set(
-                        a.trigger.as_bytes().to_vec(),
-                        Object::Dictionary(action_dict(&a.kind, &pages)),
-                    );
-                }
-            }
-            if aa.is_empty() {
-                d.remove(b"AA");
-            } else {
-                d.set("AA", aa);
-            }
-        }
-        let r = {
-            let on = p.export_value.trim();
-            let on = if on.is_empty() { "Yes" } else { on };
-            self.widget_appearance15(f.widget, on.as_bytes())
-        };
-        self.commit();
-        r
     }
 
     /// Set how Tab moves through the fields of page `page`: `R` rows, `C` columns, `S` document
@@ -1308,6 +1072,9 @@ impl PdfDocument {
     }
 }
 
+#[cfg(test)]
+#[path = "field_keep31_tests.rs"]
+mod keep31_tests;
 #[cfg(test)]
 #[path = "field_props_tests.rs"]
 mod tests;

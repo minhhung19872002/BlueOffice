@@ -16,7 +16,7 @@ mod typing30;
 pub(crate) use typing30::FieldEdit;
 use typing30::Typing30;
 
-use super::{inside, ReaderRequest, ReaderWindow, Tool};
+use super::{inside, ReaderRequest, ReaderView, ReaderWindow, Tool};
 use crate::popup::{Choice, MenuItem};
 use crate::{Input, Key, Painter, TextMeasure, TextStyle};
 use bo_pdfread::{Annot, FieldKind, FormField, Markup, MarkupKind, ReadOrder, SignatureInk};
@@ -1501,8 +1501,11 @@ impl ReaderWindow {
 
     fn field_under11(&self, x: f32, y: f32) -> Option<FormField> {
         let (page, px, py) = self.page_point11(x, y)?;
-        self.view()?.doc().form_fields().into_iter().find(|f| {
+        let doc = self.view()?.doc();
+        // The last widget is drawn on top.
+        doc.form_fields().into_iter().rev().find(|f| {
             f.page == page
+                && doc.field_on_view(f)
                 && !f.read_only
                 && px >= f.rect[0]
                 && px <= f.rect[2]
@@ -1512,12 +1515,11 @@ impl ReaderWindow {
     }
 
     /// Write the text being typed into its field (and run the calculations).
-    pub(crate) fn commit_field11(&mut self) {
-        let Some(e) = self.eleven.edit.take() else {
-            return;
-        };
-        if e.changed() {
-            self.set_field(&e.f, Some(&e.text), None);
+    /// False when the field did not take it: it keeps its value and the user is told.
+    pub(crate) fn commit_field11(&mut self) -> bool {
+        match self.eleven.edit.take() {
+            Some(e) if e.changed() => self.set_field(&e.f, Some(&e.text), None),
+            _ => true,
         }
     }
 
@@ -1526,18 +1528,24 @@ impl ReaderWindow {
         let Some(e) = self.eleven.edit.clone() else {
             return;
         };
-        self.commit_field11();
+        let taken = self.commit_field11();
         self.refocus11(&e.f);
         if let Some(f) = self.eleven.focus.clone().filter(|f| f.same_widget(&e.f)) {
-            self.eleven.edit = Some(FieldEdit { f, ..e });
+            self.eleven.edit = Some(if taken { e.kept(f) } else { e });
         }
     }
 
     fn focus_field11(&mut self, f: FormField, by_tab: bool, m: &dyn TextMeasure) {
         self.commit_field11();
         let _ = m;
-        if f.kind == FieldKind::Text {
-            self.eleven.edit = Some(FieldEdit::new(f.clone(), by_tab));
+        // Leaving another field may have changed this one (calculations, one name twice).
+        let f = self.field_now31(&f).unwrap_or(f);
+        if self.typed_in31(&f) {
+            let Some(doc) = self.view().map(ReaderView::doc) else {
+                return;
+            };
+            let (value, rule) = (doc.typed_value(&f), doc.typing_rule(&f));
+            self.eleven.edit = Some(FieldEdit::new(f.clone(), &value, rule, by_tab));
         }
         // Show the field when Tab reaches one out of view.
         if by_tab {
@@ -1560,16 +1568,20 @@ impl ReaderWindow {
     fn next_field11(&mut self, back: bool, m: &dyn TextMeasure) {
         let order = self
             .view()
-            .map(|v| v.doc().form_tab_order())
+            .map(|v| v.doc().fill_order())
             .unwrap_or_default();
         if order.is_empty() {
             return;
         }
-        let cur = self
-            .eleven
-            .focus
-            .as_ref()
-            .and_then(|f| order.iter().position(|o| o.same_field(f)));
+        let cur = self.eleven.focus.as_ref().and_then(|f| {
+            // A field can have several boxes; a radio group is one stop.
+            let here = |o: &FormField| o.same_widget(f);
+            let group = |o: &FormField| o.kind == FieldKind::Radio && o.same_field(f);
+            order
+                .iter()
+                .position(here)
+                .or_else(|| order.iter().position(group))
+        });
         let n = order.len();
         let k = match (cur, back) {
             (None, false) => 0,
@@ -1581,7 +1593,7 @@ impl ReaderWindow {
         self.commit_field11();
         let f = self
             .view()
-            .map(|v| v.doc().form_tab_order())
+            .map(|v| v.doc().fill_order())
             .and_then(|o| o.into_iter().nth(k));
         if let Some(f) = f {
             self.focus_field11(f, true, m);
@@ -1645,22 +1657,37 @@ impl ReaderWindow {
                         let k = self
                             .view()
                             .map_or(0, |v| v.doc().field_row_at(&f, py - f.rect[1]));
-                        if let Some(v) = f.options.get(k).cloned() {
-                            self.set_field(&f, Some(&v), None);
-                            self.refocus11(&f);
-                        }
+                        self.press_row31(&f, k, shift);
+                        self.refocus11(&f);
                     }
                     FieldKind::CheckBox | FieldKind::Radio => {
                         self.focus_field11(f.clone(), false, m);
-                        let on = f.kind == FieldKind::Radio || !f.checked;
-                        self.set_field(&f, None, Some(on));
+                        self.press_mark31(&f);
                         self.refocus11(&f);
+                    }
+                    FieldKind::Combo if self.typed_in31(&f) && !self.on_drop31(&f, x) => {
+                        let same = self
+                            .eleven
+                            .edit
+                            .as_ref()
+                            .is_some_and(|e| e.f.same_widget(&f));
+                        if !same {
+                            self.focus_field11(f.clone(), false, m);
+                        }
+                        self.press_field30(x, y, count, shift && same);
                     }
                     FieldKind::Combo => {
                         self.focus_field11(f.clone(), false, m);
-                        self.fill_field(f, m);
+                        if self.dialog.is_none() {
+                            self.fill_field(f, m);
+                        }
                     }
-                    FieldKind::Button | FieldKind::Signature => return None,
+                    FieldKind::Button => {
+                        self.commit_field11();
+                        self.eleven.focus = None;
+                        return self.press_button31(&f, m).then_some(true);
+                    }
+                    FieldKind::Signature => return None,
                 }
                 Some(true)
             }
@@ -1678,7 +1705,7 @@ impl ReaderWindow {
     }
 
     /// The field again after a change (its value and state are new).
-    fn refocus11(&mut self, f: &FormField) {
+    pub(crate) fn refocus11(&mut self, f: &FormField) {
         let again = self
             .view()
             .and_then(|v| v.doc().form_fields().into_iter().find(|g| g.same_widget(f)));
@@ -1689,51 +1716,41 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn field_keys11(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
+        // Up and Down in a combo box that is typed in go through its options.
+        let steps = matches!(input, Input::Key(Key::Up | Key::Down, _))
+            && self
+                .eleven
+                .edit
+                .as_ref()
+                .is_some_and(|e| e.f.kind == FieldKind::Combo);
+        if steps {
+            let f = self.eleven.focus.clone()?;
+            if !self.commit_field11() {
+                return Some(true);
+            }
+            let f = self.field_now31(&f)?;
+            let used = self.choice_keys31(&f, input, m);
+            self.refocus11(&f);
+            if self.menu.is_none() {
+                self.focus_field11(f, true, m);
+            }
+            return used;
+        }
         match self.typing30(input) {
             Typing30::Idle => {}
             Typing30::Window => return None,
             Typing30::Used => return Some(true),
         }
         let f = self.eleven.focus.clone()?;
-        match input {
-            Input::Text(s) if s == " " => {
-                match f.kind {
-                    FieldKind::CheckBox | FieldKind::Radio => {
-                        let on = f.kind == FieldKind::Radio || !f.checked;
-                        self.set_field(&f, None, Some(on));
-                        self.refocus11(&f);
-                    }
-                    FieldKind::Combo => self.fill_field(f, m),
-                    _ => {}
-                }
-                Some(true)
-            }
-            Input::Key(Key::Up | Key::Down, mods)
-                if matches!(f.kind, FieldKind::Combo | FieldKind::List) =>
-            {
-                if mods.alt && f.kind == FieldKind::Combo {
-                    self.fill_field(f, m);
-                    return Some(true);
-                }
-                let cur = f.options.iter().position(|o| *o == f.value);
-                let down = matches!(input, Input::Key(Key::Down, _));
-                let k = match (cur, down) {
-                    (None, _) => 0,
-                    (Some(i), true) => (i + 1).min(f.options.len().saturating_sub(1)),
-                    (Some(i), false) => i.saturating_sub(1),
-                };
-                if let Some(v) = f.options.get(k).cloned() {
-                    self.set_field(&f, Some(&v), None);
-                    self.refocus11(&f);
-                }
-                Some(true)
-            }
-            Input::Key(Key::Escape, _) => {
-                self.eleven.focus = None;
-                Some(true)
-            }
-            _ => None,
+        if matches!(input, Input::Key(Key::Escape, _)) {
+            self.eleven.focus = None;
+            return Some(true);
         }
+        let used = self.choice_keys31(&f, input, m)?;
+        if let Some(f) = self.eleven.focus.clone() {
+            self.refocus11(&f);
+        }
+        Some(used)
     }
 
     // ----- Read Aloud -------------------------------------------------------------------

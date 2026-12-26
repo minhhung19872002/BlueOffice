@@ -911,6 +911,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "png",
  "ttf-parser",
+ "unicode-normalization",
  "weezl",
  "zune-jpeg",
 ]

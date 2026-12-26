@@ -136,6 +136,8 @@ pub(crate) mod marks27;
 pub(crate) mod panels26;
 #[path = "reader_quick27_win.rs"]
 mod quick27;
+#[path = "reader_thumbs31_win.rs"]
+pub(crate) mod thumbs31;
 // The user's own ribbon, keys and Quick Access, and their dialog (round 28).
 #[path = "reader_custom28_win.rs"]
 mod custom28;
@@ -159,6 +161,29 @@ mod groups25;
 // Articles panel (round 25).
 #[path = "reader_articles25_win.rs"]
 mod articles25;
+// Everyday form filling: formats, ranges, choices, keys (round 31).
+#[path = "reader_fill31_win.rs"]
+mod fill31;
+// The comment list from day to day: replies, keys, scrolling (round 31).
+#[path = "reader_comments31_win.rs"]
+mod comments31;
+// Thumbnails and bookmarks of long documents (round 31).
+#[path = "reader_long31_win.rs"]
+mod long31;
+// The touch mode menu, the File commands of More Commands (round 31).
+#[cfg(test)]
+#[path = "reader_redraw31_tests.rs"]
+mod redraw31_tests;
+#[path = "reader_touch31_win.rs"]
+mod touch31;
+// Form fields, panel rows, dialogs and their focus for assistive technology (round 31).
+#[path = "reader_access31_win.rs"]
+mod access31;
+#[path = "reader_access32_win.rs"]
+mod access32;
+// Tab, Space and the arrows in the dialogs drawn here (round 32).
+#[path = "reader_ownkeys32_win.rs"]
+mod ownkeys32;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -738,6 +763,7 @@ pub struct ReaderWindow {
     /// Bookmark editing and thumbnail size of round 9.
     marks9: marks9::Marks9,
     panels26: panels26::Panels26,
+    thumbs31: thumbs31::Thumbs31,
     /// Quick Access and the bookmarks panel of round 27.
     quick27: quick27::Quick27,
     custom28: custom28::Custom28,
@@ -752,6 +778,15 @@ pub struct ReaderWindow {
     ten: popups10::Ten,
     /// Forms, Fill & Sign, Read Aloud of round 11.
     eleven: fill11::Eleven,
+    fill31: fill31::Fill31,
+    comments31: comments31::Comments31,
+    /// Words of the surfaces drawn by the window itself.
+    heard31: access32::Heard,
+    own_keys32: ownkeys32::OwnKeys32,
+    /// Document and page the thumbnails were last brought to.
+    thumb31: Option<(usize, usize)>,
+    /// Lines of the bookmarks beyond one each, and what they were counted for.
+    lines31: (u64, usize),
     /// Round 12 additions.
     twelve: r12::Twelve,
 }
@@ -853,6 +888,7 @@ impl ReaderWindow {
             search9: search9::Search9::default(),
             marks9: marks9::Marks9::default(),
             panels26: panels26::Panels26::default(),
+            thumbs31: thumbs31::Thumbs31::default(),
             quick27: quick27::Quick27::default(),
             custom28: custom28::Custom28::default(),
             dialog28: custompages28::Dialog28::default(),
@@ -863,6 +899,12 @@ impl ReaderWindow {
             marks27: marks27::Marks27::default(),
             ten: popups10::Ten::default(),
             eleven: fill11::Eleven::default(),
+            fill31: fill31::Fill31::default(),
+            comments31: comments31::Comments31::default(),
+            heard31: access32::Heard::default(),
+            own_keys32: ownkeys32::OwnKeys32::default(),
+            thumb31: None,
+            lines31: (0, 0),
             twelve: r12::Twelve::default(),
         }
     }
@@ -3094,10 +3136,11 @@ impl ReaderWindow {
     /// Scroll the panel under the pointer instead of the document (wheel over the panel).
     pub fn wheel_at(&mut self, x: f32, y: f32, dy: f32) -> bool {
         if inside(self.panel_rect, x, y) {
+            let limit = self.panel_limit31();
             if let Some(t) = self.tabs.get_mut(self.active) {
                 // 60 px per notch at 125 % like the document (measured on the reference's
                 // page thumbnails too).
-                t.panel_scroll = (t.panel_scroll + dy * 0.8).max(0.0);
+                t.panel_scroll = (t.panel_scroll + dy * 0.8).clamp(0.0, limit);
                 return true;
             }
         }
@@ -3136,10 +3179,11 @@ impl ReaderWindow {
         }
         let animating = self.view4_animating() | self.step_smooth();
         let pages_panel = self.panel_open() == Some(Panel::Pages);
-        let panel = self.panel_rect;
-        let thumb_w = self.px(self.thumb_w9());
-        let thumb_gap = self.px(THUMB_GAP);
-        let thumb_top = self.px(marks9::THUMB_TOP) + self.px(4.0);
+        let thumbs = if pages_panel {
+            self.thumbs_in_sight31()
+        } else {
+            Vec::new()
+        };
         let Some(t) = self.tabs.get_mut(self.active) else {
             return false;
         };
@@ -3147,22 +3191,8 @@ impl ReaderWindow {
             inner: store,
             base: t.key_base,
         };
-        if pages_panel {
-            // Thumbnails of the rows shown in the panel.
-            let n = t.view.page_count();
-            let mut y = panel[1] + thumb_top - t.panel_scroll;
-            for i in 0..n {
-                let (pw, ph) = t.view.page_size(i);
-                let s = thumb_w / pw.max(1.0);
-                let h = ph * s;
-                if y + h > panel[1] && y < panel[1] + panel[3] {
-                    t.view.want_thumb(i, s);
-                }
-                y += h + thumb_gap;
-                if y > panel[1] + panel[3] {
-                    break;
-                }
-            }
+        for (i, s) in thumbs {
+            t.view.want_thumb(i, s);
         }
         // The Start page stands in the first group: only the others show a document.
         let mut more = animating;
@@ -3997,6 +4027,7 @@ impl ReaderWindow {
             // Measured at 125 %: title 3 px higher and larger than the shared one.
             let ts = self.style(17.5, false);
             p.text(&title, r[0] + self.px(8.8), r[1] + self.px(7.6), ts, TEXT);
+            self.reveal31(r, panel);
             self.paint_panel8(p, r, panel);
             return;
         }
@@ -4037,7 +4068,7 @@ impl ReaderWindow {
                     if y + hh > list_top {
                         let x = (r[0] + (r[2] - tw) / 2.0).round();
                         // BlueReader marks the current page by its visible area (round 9).
-                        if i == cur && self.profile.is_some() {
+                        if self.profile.is_some() && self.marked31(i, cur) {
                             p.fill_rect(x - 4.0, y - 4.0, tw + 8.0, hh + 8.0, self.theme.accent);
                             p.fill_rect(x - 2.0, y - 2.0, tw + 4.0, hh + 4.0, WHITE);
                         }

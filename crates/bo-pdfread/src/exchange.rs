@@ -13,6 +13,10 @@ use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
+// Replies and review states of exchanged comments (round 31).
+#[path = "exchange31.rs"]
+mod replies31;
+
 /// Subtypes exchanged (popups, links and widgets stay in the document).
 const EXCHANGED: [&str; 15] = [
     "Text",
@@ -615,7 +619,7 @@ impl PdfDocument {
             author: it.author.clone(),
             contents: it.contents.clone(),
         };
-        let before = self.edit_count();
+        let before = self.last_annot(info.id);
         match it.subtype.as_str() {
             "Highlight" | "Underline" | "StrikeOut" | "Squiggly" => {
                 let kind = match it.subtype.as_str() {
@@ -682,8 +686,10 @@ impl PdfDocument {
             _ => return Err("not imported".into()),
         }
         // Keep the comment's own name and date so a second import is recognised.
-        if self.edit_count() != before && (!it.name.is_empty() || !it.date.is_empty()) {
-            if let Some(id) = self.last_annot(info.id) {
+        // (The number of undo steps does not tell: it stands still within a group.)
+        let added = self.last_annot(info.id).filter(|id| Some(*id) != before);
+        if !it.name.is_empty() || !it.date.is_empty() {
+            if let Some(id) = added {
                 if let Ok(d) = self.doc.get_dictionary_mut(id) {
                     if !it.name.is_empty() {
                         d.set("NM", text_obj(&it.name));

@@ -287,6 +287,11 @@ impl TextLayer {
         seq
     }
 
+    /// The page's characters again, when the layer kept them in the order they came in.
+    pub fn into_chars(self) -> Option<Vec<TextChar>> {
+        self.raw.is_none().then_some(self.chars)
+    }
+
     /// Number of characters.
     pub fn len(&self) -> usize {
         self.chars.len()

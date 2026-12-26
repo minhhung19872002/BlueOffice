@@ -458,7 +458,7 @@ impl ReaderWindow {
         };
         let doc = t.view.doc();
         let (ext, bytes) = if cmd == "comment.exportFdf" {
-            match doc.export_fdf(&t.name) {
+            match doc.export_fdf_threads(&t.name, None) {
                 Ok(b) => ("fdf", b),
                 Err(e) => {
                     self.status = e;
@@ -466,7 +466,7 @@ impl ReaderWindow {
                 }
             }
         } else {
-            ("xfdf", doc.export_xfdf(&t.name).into_bytes())
+            ("xfdf", doc.export_xfdf_threads(&t.name).into_bytes())
         };
         let name = format!("{}.{ext}", self.stem());
         self.requests.push(ReaderRequest::SaveBytes { name, bytes });
@@ -479,7 +479,7 @@ impl ReaderWindow {
                 let Some(t) = self.tabs.get_mut(self.active) else {
                     return true;
                 };
-                match t.view.doc_mut().import_comments(bytes) {
+                match t.view.doc_mut().import_comment_threads(bytes) {
                     Ok(n) => {
                         self.status = self
                             .strings
@@ -800,8 +800,12 @@ impl ReaderWindow {
 
     /// The additions' dialog, over everything else.
     pub(crate) fn paint_tabs5_dialog(&mut self, p: &mut dyn Painter) {
-        self.paint_reader_backstage(p);
-        self.paint_doc_props(p);
+        use super::access32::Own;
+        self.heard31(Own::File, p, |w, p| w.paint_reader_backstage(p));
+        if self.tabs5.backstage.is_some() {
+            self.paint_skins29(p);
+        }
+        self.heard31(Own::Props, p, |w, p| w.paint_doc_props(p));
         if let Some((d, _)) = &self.tabs5.dialog {
             d.paint(p, &self.theme, self.size, true);
         }

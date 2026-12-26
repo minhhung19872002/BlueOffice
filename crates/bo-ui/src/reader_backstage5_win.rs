@@ -59,7 +59,7 @@ impl ReaderWindow {
         self.menu = None;
     }
 
-    fn close_reader_backstage(&mut self) {
+    pub(super) fn close_reader_backstage(&mut self) {
         self.tabs5.backstage = None;
         self.backstage_open = false;
     }
@@ -340,6 +340,5 @@ impl ReaderWindow {
         if let Some(b) = self.tabs5.backstage.as_mut() {
             b.hits = hits;
         }
-        self.paint_skins29(p);
     }
 }

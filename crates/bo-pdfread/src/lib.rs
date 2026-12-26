@@ -31,12 +31,14 @@ mod autotag20_tests;
 mod bookmarks27;
 mod ccitt_enc;
 mod check18;
+mod clip31;
 mod cmap;
 mod cmyk;
 mod codecs;
 mod color;
 mod comments24;
 mod convert;
+mod crossrefs31;
 mod crypt;
 mod design;
 mod deskew30;
@@ -50,10 +52,13 @@ mod evenodd;
 mod exchange;
 mod exchange_data;
 mod extract;
+mod extractmarks31;
 mod fallback;
 mod field_detect;
 mod field_props;
 mod fields12;
+mod fill31;
+mod filled31;
 mod filters;
 mod font;
 mod font_subset;
@@ -107,6 +112,7 @@ mod text_ops;
 mod textbox_annot;
 mod transitions;
 mod type1;
+mod typing31;
 mod typing_fast;
 mod viewer;
 mod widget_look15;
@@ -117,6 +123,7 @@ mod widget_look15_tests;
 mod widget_tint16;
 mod write;
 mod xfa;
+mod xreflist31;
 
 pub use annot::{Annot, AnnotKind, NewAnnot};
 pub use annot_draw::{
@@ -135,6 +142,7 @@ pub use pdfa24::Archive24;
 pub use tags18::{tag_page, TagNode, TagSpan};
 
 pub use convert::{StyledBlock, StyledRun};
+pub use crossrefs31::CrossRef;
 pub use design::{NewField, NewFieldKind, PageMarks};
 pub use docprops12::{InitialView, PrintPresets, PAGE_LAYOUTS, PAGE_MODES, ZOOMS};
 pub use edit::{Cipher, Permissions, SaveOptions};
@@ -146,6 +154,7 @@ pub use field_props::{
     FieldProps, FieldValidate, CALC_OPS, DATE_FORMATS, FIELD_FONTS, TRIGGERS,
 };
 pub use fields12::FieldClip;
+pub use fill31::{FillError, FillTraits, Pressed, TypingRule};
 pub use forms::{FieldKind, FormField};
 pub use forms11::{
     calc_text, parse_simple_calculate, typed_outline, typed_outline_in, typed_width, Calculation,
@@ -166,7 +175,7 @@ pub use optimize10::{
 pub use pagerefs27::portfolio29::{ContentsLine, FolioFile, FolioFolder, FolioView};
 pub use pages_edit::{LabelRange, LabelStyle};
 pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
-pub use paragraph::{text_blocks, Align, BlockEdit, RunStyle, StyleChange, TextBlock};
+pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
@@ -812,7 +821,8 @@ impl PdfDocument {
         let content = page_content(doc, page);
         // BlueEditor typing: the kept drawing of the page without the paragraph, when the
         // content is still that prefix plus the paragraph (`typing_fast`).
-        let split = if extra == RenderExtra::default() {
+        let mut noting = typing31::Noting::default();
+        let split = if typing31::plain_content(&extra) {
             self.typing.split(index, &content)
         } else {
             None
@@ -869,12 +879,14 @@ impl PdfDocument {
                             let first = ranges.first().map_or(rest.len(), |r| r.start);
                             let ranges_end = ranges.last().map_or(first, |r| r.end);
                             it.run(&rest[..first]);
+                            noting.start((it.out.commands.len(), it.out.chars.len()));
                             let mut used = HashMap::new();
                             for r in ranges {
                                 let bytes = &rest[r];
                                 if let Some(d) = self.typing.chunks.remove(bytes) {
                                     it.out.commands.extend_from_slice(&d.commands);
                                     it.out.chars.extend_from_slice(&d.chars);
+                                    noting.chunk(bytes, d.commands.len(), d.chars.len(), true);
                                     used.insert(bytes.to_vec(), d);
                                     continue;
                                 }
@@ -884,7 +896,10 @@ impl PdfDocument {
                                     it.out.images.len(),
                                 );
                                 it.run(bytes);
-                                if it.at_rest(base) && it.out.images.len() == marks.2 {
+                                let alone = it.at_rest(base) && it.out.images.len() == marks.2;
+                                let (n, c) = (it.out.commands.len(), it.out.chars.len());
+                                noting.chunk(bytes, n - marks.0, c - marks.1, alone);
+                                if alone {
                                     used.insert(
                                         bytes.to_vec(),
                                         typing_fast::ChunkDrawing {
@@ -979,6 +994,15 @@ impl PdfDocument {
         }
         it.finish();
         let out = std::mem::take(&mut it.out);
+        if let Some(n) = split {
+            let rest = &content[n..];
+            let end = self.typing.tail_chunks(rest).and_then(|r| r.last());
+            let after = end.map_or(rest, |r| &rest[r.end..]).to_vec();
+            let total = (out.commands.len(), out.chars.len());
+            let hidden = self.hidden.len();
+            self.typing
+                .keep_last(noting, index, (opts, extra), base, hidden, &after, total);
+        }
         Ok(Page {
             list: PageList {
                 width: info.width,
@@ -1431,6 +1455,8 @@ mod edit_tests;
 mod forms_tests;
 #[cfg(test)]
 mod objects_tests;
+#[cfg(test)]
+mod outside31_tests;
 #[cfg(test)]
 mod paragraph_push_tests;
 #[cfg(test)]

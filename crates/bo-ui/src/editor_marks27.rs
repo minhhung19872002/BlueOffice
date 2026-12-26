@@ -144,6 +144,7 @@ impl EditorWindow {
             FieldActionKind::ShowHide(n, _) => ("pdfEditor11.actShowHide", n.clone()),
             FieldActionKind::Submit(s) => ("pdfEditor11.actSubmit", s.clone()),
             FieldActionKind::ResetForm => ("pdfEditor11.actReset", String::new()),
+            FieldActionKind::Other { name, .. } => ("pdfEditor11.actOther", name.clone()),
         };
         let v: String = v.chars().take(40).collect();
         let k = self.t(k);

@@ -120,6 +120,10 @@ impl ReaderWindow {
 
     /// Handle centres of the selected comment.
     fn grips10(&self, a: &Annot) -> Vec<(Grip, (f32, f32))> {
+        // Text markups have ends in the text instead (round 31).
+        if a.kind.marks_text() {
+            return Vec::new();
+        }
         if let Some(e) = self.ends10(a) {
             return vec![(Grip::End(0), e[0]), (Grip::End(1), e[1])];
         }
@@ -333,6 +337,10 @@ impl ReaderWindow {
             .extra
             .moving
             .map_or((0.0, 0.0), |(x0, y0, x1, y1)| (x1 - x0, y1 - y0));
+        if self.extra.moving.is_none_or(|m| m.0 == m.2 && m.1 == m.3) && self.paint_marks31(p, a) {
+            p.pop_clip();
+            return;
+        }
         let drag = self.ten.handle.as_ref();
         if let Some(e) = self.ends10(a) {
             let mut e = e.map(|(x, y)| (x + mx, y + my));
@@ -491,7 +499,7 @@ impl ReaderWindow {
     }
 }
 
-fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
+pub(super) fn circle(cx: f32, cy: f32, r: f32) -> Vec<PathSeg> {
     let k = 0.552_284_8 * r;
     vec![
         PathSeg::M(cx + r, cy),

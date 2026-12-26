@@ -108,17 +108,24 @@ impl ReaderWindow {
         self.extra.print.is_some()
     }
 
-    /// Paper of each printer of the open Print dialog (the host measures them).
-    pub fn set_print_papers(&mut self, papers: Vec<Option<crate::Paper>>) {
-        if let Some(d) = self.extra.print.as_mut() {
-            d.set_papers(papers);
+    /// The printer chosen in the open Print dialog.
+    pub fn print_printer(&self) -> Option<String> {
+        self.extra.print.as_ref()?.printer().map(str::to_owned)
+    }
+
+    /// The Print dialog over the editor's own panes.
+    pub(crate) fn paint_print31(&self, p: &mut dyn Painter) {
+        if let Some(d) = &self.extra.print {
+            d.paint(p, &self.theme, &self.strings, self.size, true);
         }
     }
 
-    /// Paper of printer `name` after its driver settings changed.
-    pub fn set_print_paper(&mut self, name: &str, paper: Option<crate::Paper>) {
+    /// What printer `name` answered about its paper (round 31: asked in the background);
+    /// nothing happens when the Print dialog is closed by then.
+    pub fn set_print_answer(&mut self, name: &str, answer: crate::PaperAnswer) {
         if let Some(d) = self.extra.print.as_mut() {
-            d.set_paper(name, paper);
+            d.set_answer(name, answer);
+            self.update_print_preview();
         }
     }
 
@@ -140,6 +147,7 @@ impl ReaderWindow {
 
     /// Before page images are brought up to date (the print preview wants its thumbnail).
     pub(crate) fn prepare_extra(&mut self) {
+        self.sync_plain31();
         self.sync_viewx();
         self.prepare_view4();
         self.prepare_thirteen();
@@ -396,6 +404,11 @@ impl ReaderWindow {
             }
             if let Some(d) = self.extra.print.as_mut() {
                 d.layout(m, self.size, self.scale);
+                // Another printer: the host asks its driver.
+                if d.wants_paper31() {
+                    self.requests
+                        .push(ReaderRequest::Command("host.printerPaper31".into()));
+                }
             }
             self.update_print_preview();
             return Some(true);

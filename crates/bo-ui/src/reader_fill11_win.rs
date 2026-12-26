@@ -135,6 +135,8 @@ pub(crate) struct Eleven {
     pub(crate) placed: bool,
     pub(crate) keep: bool,
     pub(crate) flatten_on_save: bool,
+    /// The Create Signature dialog was opened from Manage Signatures (round 31).
+    pub(crate) manage31: bool,
     pub(crate) mark: Option<Mark11>,
     /// Add Text being typed: page, point (page points), text.
     pub(crate) typing: Option<(usize, [f32; 2], String)>,
@@ -516,6 +518,23 @@ impl ReaderWindow {
         }
     }
 
+    /// The check box with the keyboard is drawn on white (measured, round 31).
+    pub(crate) fn sync_plain31(&mut self) {
+        if !self.eleven_on() {
+            return;
+        }
+        let plain = self
+            .eleven
+            .focus
+            .as_ref()
+            .filter(|f| f.kind == FieldKind::CheckBox)
+            .map(|f| (f.page, f.widget_number()));
+        let active = self.active;
+        for (i, t) in self.tabs.iter_mut().enumerate() {
+            t.view.set_plain_widget(plain.filter(|_| i == active));
+        }
+    }
+
     /// A comment's box as drawn: NoZoom notes keep their icon's size on screen.
     pub(crate) fn shown_rect11(&self, a: &Annot) -> [f32; 4] {
         let Some(v) = self.view() else {
@@ -683,7 +702,7 @@ impl ReaderWindow {
         }
     }
 
-    fn save_sigs11(&mut self) {
+    pub(crate) fn save_sigs11(&mut self) {
         let text = encode_sigs(&self.eleven.sigs);
         self.requests
             .push(ReaderRequest::Command(format!("host.sigs11:{text}")));
@@ -739,7 +758,7 @@ impl ReaderWindow {
         }
     }
 
-    fn open_sig_dialog11(&mut self, initials: bool) {
+    pub(crate) fn open_sig_dialog11(&mut self, initials: bool) {
         self.eleven.dialog = Some(SigDialog {
             initials,
             ..SigDialog::default()
@@ -827,48 +846,7 @@ impl ReaderWindow {
             "fill.newSig" => self.open_sig_dialog11(false),
             "fill.newInitials" => self.open_sig_dialog11(true),
             "fill.flattenSave" => self.eleven.flatten_on_save = !self.eleven.flatten_on_save,
-            "fill.manage" => {
-                let mut items = vec![
-                    MenuItem {
-                        label: self.t("pdfFill.newSig"),
-                        choice: Choice::Command("fill.newSig".into()),
-                        checked: false,
-                        dim: false,
-                    },
-                    MenuItem {
-                        label: self.t("pdfFill.newInitials"),
-                        choice: Choice::Command("fill.newInitials".into()),
-                        checked: false,
-                        dim: false,
-                    },
-                ];
-                for (i, s) in self.eleven.sigs.iter().enumerate() {
-                    let name = match &s.ink {
-                        SignatureInk::Typed { text, .. } => text.clone(),
-                        SignatureInk::Strokes(_) => self.t("pdfFill.drawn"),
-                        SignatureInk::Image(_) => self.t("pdfFill.picture"),
-                        SignatureInk::Shape { .. } => self.t("pdfFill.typedSig"),
-                    };
-                    items.push(MenuItem {
-                        label: self.strings.fmt("pdfFill.delete", &[("name", &name)]),
-                        choice: Choice::Command(format!("fill.delSig.{i}")),
-                        checked: false,
-                        dim: false,
-                    });
-                }
-                items.push(MenuItem {
-                    label: self.t("pdfFill.flattenSave"),
-                    choice: Choice::Command("fill.flattenSave".into()),
-                    checked: self.eleven.flatten_on_save,
-                    dim: false,
-                });
-                let r = self.control_rect("fill.manage").unwrap_or([0.0; 4]);
-                let n = items.len();
-                let menu = self
-                    .reader_menu(items, r)
-                    .with_decor(Vec::new(), vec![2, n - 1]);
-                self.menu = Some((menu, "fill.manage"));
-            }
+            "fill.manage" => self.open_sigs31(),
             "menu.fillPredef" => {
                 let items = vec![
                     MenuItem {
@@ -921,15 +899,6 @@ impl ReaderWindow {
                 self.eleven.reading.clear();
                 return false;
             }
-            c if c.starts_with("fill.delSig.") => {
-                if let Ok(i) = c["fill.delSig.".len()..].parse::<usize>() {
-                    if i < self.eleven.sigs.len() {
-                        self.eleven.sigs.remove(i);
-                        self.eleven.placing = None;
-                        self.save_sigs11();
-                    }
-                }
-            }
             _ => return false,
         }
         let _ = m;
@@ -969,15 +938,12 @@ impl ReaderWindow {
         }
         // A press elsewhere with a drawing tool drops the selection of the shape just drawn.
         if let Input::Press { x, y, .. } = *input {
-            if inside(self.doc_rect, x, y)
-                && (self.draw.tool.is_some() || self.tool == Tool::Rectangle)
-                && self.extra.selected.is_some()
-            {
+            if inside(self.doc_rect, x, y) && self.drops_new31() && self.extra.selected.is_some() {
                 self.extra.selected = None;
             }
         }
         if let Input::Key(Key::Delete, _) = input {
-            if self.draw.tool.is_some() || self.tool == Tool::Rectangle {
+            if self.drops_new31() {
                 if let Some(a) = self.extra.selected.take() {
                     if let Some(t) = self.tabs.get_mut(self.active) {
                         if let Err(e) = t.view.doc_mut().delete_annotation(&a) {
@@ -990,6 +956,11 @@ impl ReaderWindow {
             }
         }
         None
+    }
+
+    /// A tool that leaves what it made selected until the next press.
+    fn drops_new31(&self) -> bool {
+        self.draw.tool.is_some() || matches!(self.tool, Tool::Rectangle | Tool::Markup(_))
     }
 
     // ----- Fill & Sign -----------------------------------------------------------------
@@ -1016,27 +987,9 @@ impl ReaderWindow {
                         self.start_placing11(i);
                     }
                 } else {
-                    let items = vec![
-                        MenuItem {
-                            label: self.t("pdfFill.newSig"),
-                            choice: Choice::Command("fill.newSig".into()),
-                            checked: false,
-                            dim: false,
-                        },
-                        MenuItem {
-                            label: self.t("pdfFill.newInitials"),
-                            choice: Choice::Command("fill.newInitials".into()),
-                            checked: false,
-                            dim: false,
-                        },
-                    ];
-                    let r = self
-                        .eleven
-                        .gallery
-                        .iter()
-                        .find(|(t, _)| t.is_none())
-                        .map_or([x, y, 0.0, 0.0], |g| g.1);
-                    self.menu = Some((self.reader_menu(items, r), "fill.plus"));
+                    // The dialog at once, as in the reference (round 31); initials are made
+                    // from Manage Signatures.
+                    self.open_sig_dialog11(false);
                 }
                 return Some(true);
             }
@@ -1364,6 +1317,7 @@ impl ReaderWindow {
                 }
                 if inside(parts.close, x, y) || inside(parts.cancel, x, y) {
                     self.eleven.dialog = None;
+                    self.sig_dialog_closed31(false);
                     return true;
                 }
                 for (k, r) in parts.tabs.iter().enumerate() {
@@ -1439,6 +1393,7 @@ impl ReaderWindow {
             }
             Input::Key(Key::Escape, _) => {
                 self.eleven.dialog = None;
+                self.sig_dialog_closed31(false);
                 true
             }
             Input::Key(Key::Enter, _) => {
@@ -1495,6 +1450,7 @@ impl ReaderWindow {
         self.eleven.placing = Some(0);
         self.status = self.t("pdfFill.placeSig");
         self.save_sigs11();
+        self.sig_dialog_closed31(true);
     }
 
     // ----- Forms ------------------------------------------------------------------------
@@ -1922,9 +1878,15 @@ impl ReaderWindow {
             self.paint_typing30(p, e);
         }
         // The focus frame: 1 px dotted, one pixel outside the field (measured).
+        // A check box's stands one pixel further out.
+        let (near, more) = if f.kind == FieldKind::CheckBox {
+            (2.0, 5.0)
+        } else {
+            (1.0, 2.0)
+        };
         dotted(
             p,
-            [r[0] - 1.0, r[1] - 1.0, r[2] + 2.0, r[3] + 2.0],
+            [r[0] - near, r[1] - near, r[2] + more, r[3] + more],
             INK,
             1.0,
         );
@@ -2730,7 +2692,7 @@ fn dotted(p: &mut dyn Painter, b: [f32; 4], c: Rgba, step: f32) {
 }
 
 /// The largest box of proportions `size` (w, h) centred in `area` (x, y, w, h).
-fn fit_box(area: [f32; 4], size: (f32, f32)) -> [f32; 4] {
+pub(crate) fn fit_box(area: [f32; 4], size: (f32, f32)) -> [f32; 4] {
     let (w, h) = (size.0.max(0.01), size.1.max(0.01));
     let k = (area[2] / w).min(area[3] / h);
     let (bw, bh) = (w * k, h * k);
@@ -2743,7 +2705,7 @@ fn fit_box(area: [f32; 4], size: (f32, f32)) -> [f32; 4] {
 }
 
 /// Draw a signature's ink in box `b` (x, y, w, h) at `alpha`, as it is placed on the page.
-fn paint_ink(p: &mut dyn Painter, s: &SavedSig, b: [f32; 4], alpha: u8) {
+pub(crate) fn paint_ink(p: &mut dyn Painter, s: &SavedSig, b: [f32; 4], alpha: u8) {
     let [r, g, bl] = s.color;
     let c = Rgba(r, g, bl, alpha);
     match &s.ink {

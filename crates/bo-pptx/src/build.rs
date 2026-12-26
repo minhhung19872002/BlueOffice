@@ -388,6 +388,8 @@ pub struct ShapeSpec {
     pub text: Vec<ParaSpec>,
     /// `bodyPr/@anchor`: `t`, `ctr` or `b`.
     pub anchor: Option<String>,
+    /// How text and shape fit each other (§21.1.2.1.1–§21.1.2.1.3); `None` = inherited.
+    pub autofit: Option<bo_model::slide::Autofit>,
     /// Picture content: the shape is written as `p:pic` instead of `p:sp`.
     pub picture: Option<Picture>,
     /// Table content: the shape is written as a `p:graphicFrame` holding an `a:tbl`.
@@ -497,8 +499,86 @@ pub struct ParaSpec {
     pub align: Option<String>,
     /// `Some(true)` = bullet `•`, `Some(false)` = `buNone`, `None` = inherited.
     pub bullet: Option<bool>,
-    /// Numbered "1." (§21.1.2.4.1 buAutoNum `arabicPeriod`), over `bullet`.
+    /// Numbered (§21.1.2.4.1 buAutoNum), over `bullet`.
     pub numbered: bool,
+    /// Scheme of the number (§20.1.10.61); `None`, or one the schema does not have:
+    /// `arabicPeriod`.
+    pub number_scheme: Option<String>,
+    /// First number of the sequence (`startAt`), 1–32767.
+    pub number_start: Option<i32>,
+    /// Left margin in EMU (`pPr/@marL`); `None` = inherited.
+    pub margin_left: Option<i64>,
+    /// First-line indent in EMU (`pPr/@indent`); `None` = inherited.
+    pub indent: Option<i64>,
+}
+
+/// §20.1.10.61 ST_TextAutonumberScheme.
+const NUMBER_SCHEMES: [&str; 41] = [
+    "alphaLcParenBoth",
+    "alphaUcParenBoth",
+    "alphaLcParenR",
+    "alphaUcParenR",
+    "alphaLcPeriod",
+    "alphaUcPeriod",
+    "arabicParenBoth",
+    "arabicParenR",
+    "arabicPeriod",
+    "arabicPlain",
+    "romanLcParenBoth",
+    "romanUcParenBoth",
+    "romanLcParenR",
+    "romanUcParenR",
+    "romanLcPeriod",
+    "romanUcPeriod",
+    "circleNumDbPlain",
+    "circleNumWdBlackPlain",
+    "circleNumWdWhitePlain",
+    "arabicDbPeriod",
+    "arabicDbPlain",
+    "ea1ChsPeriod",
+    "ea1ChsPlain",
+    "ea1ChtPeriod",
+    "ea1ChtPlain",
+    "ea1JpnChsDbPeriod",
+    "ea1JpnKorPlain",
+    "ea1JpnKorPeriod",
+    "arabic1Minus",
+    "arabic2Minus",
+    "hebrew2Minus",
+    "thaiAlphaPeriod",
+    "thaiAlphaParenR",
+    "thaiAlphaParenBoth",
+    "thaiNumPeriod",
+    "thaiNumParenR",
+    "thaiNumParenBoth",
+    "hindiAlphaPeriod",
+    "hindiNumPeriod",
+    "hindiNumParenR",
+    "hindiAlpha1Period",
+];
+
+/// The autofit child of a `bodyPr`.
+fn autofit_xml(fit: Option<&bo_model::slide::Autofit>) -> String {
+    use bo_model::slide::Autofit;
+    match fit {
+        None => String::new(),
+        Some(Autofit::None) => "<a:noAutofit/>".to_owned(),
+        Some(Autofit::Shape) => "<a:spAutoFit/>".to_owned(),
+        Some(Autofit::Normal {
+            font_scale,
+            ln_spc_reduction,
+        }) => {
+            let mut a = String::new();
+            if let Some(v) = font_scale {
+                // §20.1.10.75 ST_TextFontScalePercent: 1–100 %.
+                let _ = write!(a, r#" fontScale="{}""#, (*v).clamp(1000, 100_000));
+            }
+            if let Some(v) = ln_spc_reduction {
+                let _ = write!(a, r#" lnSpcReduction="{}""#, (*v).clamp(0, 13_200_000));
+            }
+            format!("<a:normAutofit{a}/>")
+        }
+    }
 }
 
 /// A text run (§21.1.2.3.8 `r`).
@@ -611,11 +691,30 @@ fn para_xml(p: &ParaSpec, links: &Links) -> String {
             let _ = write!(attrs, r#" algn="{al}""#);
         }
     }
+    // §20.1.10.73 ST_TextMargin, §20.1.10.72 ST_TextIndent.
+    if let Some(m) = p.margin_left {
+        let _ = write!(attrs, r#" marL="{}""#, m.clamp(0, 51_206_400));
+    }
+    if let Some(i) = p.indent {
+        let _ = write!(attrs, r#" indent="{}""#, i.clamp(-51_206_400, 51_206_400));
+    }
     let bullet = match p.bullet {
-        _ if p.numbered => r#"<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/>"#,
-        Some(true) => r#"<a:buFont typeface="Arial"/><a:buChar char="•"/>"#,
-        Some(false) => "<a:buNone/>",
-        None => "",
+        _ if p.numbered => {
+            let scheme = p
+                .number_scheme
+                .as_deref()
+                .filter(|s| NUMBER_SCHEMES.contains(s))
+                .unwrap_or("arabicPeriod");
+            let start = p
+                .number_start
+                .filter(|n| (1..=32_767).contains(n))
+                .map(|n| format!(r#" startAt="{n}""#))
+                .unwrap_or_default();
+            format!(r#"<a:buFont typeface="+mj-lt"/><a:buAutoNum type="{scheme}"{start}/>"#)
+        }
+        Some(true) => r#"<a:buFont typeface="Arial"/><a:buChar char="•"/>"#.to_owned(),
+        Some(false) => "<a:buNone/>".to_owned(),
+        None => String::new(),
     };
     let ppr = if attrs.is_empty() && bullet.is_empty() {
         String::new()
@@ -907,7 +1006,8 @@ fn shape_xml(
         } else {
             s.text.iter().map(|p| para_xml(p, links)).collect()
         };
-        format!("<p:txBody><a:bodyPr{wrap}{anchor}/><a:lstStyle/>{paras}</p:txBody>")
+        let fit = autofit_xml(s.autofit.as_ref());
+        format!("<p:txBody><a:bodyPr{wrap}{anchor}>{fit}</a:bodyPr><a:lstStyle/>{paras}</p:txBody>")
     };
     format!(
         r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/>{c_nv_sp}<p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{sp_pr}</p:spPr>{tx}</p:sp>"#
@@ -1568,5 +1668,34 @@ mod tests {
         assert!(s1.contains(r#"<p:ph type="ctrTitle"/>"#));
         // Saved again by the regular writer.
         assert!(crate::write_pptx(&p).is_ok());
+    }
+
+    #[test]
+    fn numbers_indents_and_autofit_stay_inside_the_schema() {
+        use bo_model::slide::Autofit;
+        let para = |scheme: &str, start, margin| ParaSpec {
+            numbered: true,
+            number_scheme: Some(scheme.into()),
+            number_start: Some(start),
+            margin_left: Some(margin),
+            indent: Some(-342_900),
+            ..ParaSpec::plain("a")
+        };
+        let mut d = deck();
+        d.slides[0].shapes[0].text = vec![
+            para("alphaLcParenR", 3, 342_900),
+            para("\"/><evil", 99_999, i64::MAX),
+        ];
+        d.slides[0].shapes[0].autofit = Some(Autofit::Normal {
+            font_scale: Some(62_500),
+            ln_spc_reduction: Some(20_000),
+        });
+        let pkg = Package::read(&build_pptx(&d).unwrap(), &bo_opc::Limits::default()).unwrap();
+        let s =
+            String::from_utf8(pkg.part("/ppt/slides/slide1.xml").unwrap().data.clone()).unwrap();
+        assert!(s.contains(r#"<a:normAutofit fontScale="62500" lnSpcReduction="20000"/>"#));
+        assert!(s.contains(r#"<a:buAutoNum type="alphaLcParenR" startAt="3"/>"#));
+        assert!(s.contains(r#"<a:buAutoNum type="arabicPeriod"/>"#));
+        assert!(s.contains(r#"marL="51206400" indent="-342900""#));
     }
 }

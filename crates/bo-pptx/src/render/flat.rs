@@ -67,6 +67,14 @@ pub struct FlatParagraph {
     pub bullet: bool,
     /// The mark is a number (§21.1.2.4.1 buAutoNum).
     pub numbered: bool,
+    /// Numbering scheme of a numbered paragraph (§20.1.10.61 ST_TextAutonumberScheme).
+    pub number_scheme: Option<String>,
+    /// First number of its sequence (`startAt`) when it is not 1.
+    pub number_start: Option<i32>,
+    /// Left margin of the text in EMU (§21.1.2.2.7 pPr@marL).
+    pub margin_left: Option<i64>,
+    /// First-line indent in EMU from the margin (`indent`), negative for hanging.
+    pub indent: Option<i64>,
 }
 
 /// A shape as the slide shows it, in EMU of the slide.
@@ -119,6 +127,8 @@ pub struct FlatShape {
     pub paragraphs: Vec<FlatParagraph>,
     /// Text anchor (`t`, `ctr`, `b`).
     pub anchor: Option<String>,
+    /// How text and shape fit each other (§21.1.2.1.1–§21.1.2.1.3); `None`: not said.
+    pub autofit: Option<bo_model::slide::Autofit>,
     /// Table content (geometry `table`).
     pub table: Option<FlatTable>,
     /// Gradient fill (`fill` holds its first stop for writers without gradients).
@@ -487,6 +497,16 @@ fn paragraphs(cx: &Ctx<'_>, tb: &TextBody, stack: &TextStyleStack) -> Vec<FlatPa
                 Some(Bullet::Char(_) | Bullet::AutoNum { .. } | Bullet::Blip(_))
             ),
             numbered: matches!(ppr.bullet, Some(Bullet::AutoNum { .. })),
+            number_scheme: match &ppr.bullet {
+                Some(Bullet::AutoNum { scheme, .. }) => Some(scheme.clone()),
+                _ => None,
+            },
+            number_start: match &ppr.bullet {
+                Some(Bullet::AutoNum { start_at, .. }) => start_at.filter(|n| *n != 1),
+                _ => None,
+            },
+            margin_left: ppr.mar_l,
+            indent: ppr.indent,
         });
     }
     out
@@ -653,6 +673,7 @@ fn node(
                     .filter(|e| e.kind.as_deref().is_some_and(|k| k != "none")),
                 picture: None,
                 paragraphs: if empty { Vec::new() } else { paras },
+                autofit: effective_body(&ch).autofit,
                 anchor: effective_body(&ch).anchor,
                 table: None,
                 gradient: grad,

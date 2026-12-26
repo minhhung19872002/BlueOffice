@@ -3,7 +3,9 @@
 
 mod support;
 
-use bo_odf::{read_odp_deck, write_odp_deck, OdpDeck, OdpParagraph, OdpRun, OdpShape, OdpSlide};
+use bo_odf::{
+    read_odp_deck, write_odp_deck, OdpAutofit, OdpDeck, OdpParagraph, OdpRun, OdpShape, OdpSlide,
+};
 use support::with_content;
 
 fn para(text: &str, level: u8, bullet: bool, numbered: bool) -> OdpParagraph {
@@ -145,4 +147,174 @@ fn a_formatted_link_is_inside_its_span() {
             ("sau", false, None)
         ]
     );
+}
+
+fn placed(text: &str, margin: i64, indent: i64, number: Option<(&str, i32)>) -> OdpParagraph {
+    OdpParagraph {
+        margin_left: Some(margin),
+        indent: Some(indent),
+        number_scheme: number
+            .map(|n| n.0.to_owned())
+            .filter(|s| s != "arabicPeriod"),
+        number_start: number.map(|n| n.1).filter(|n| *n != 1),
+        ..para(text, 0, number.is_some(), number.is_some())
+    }
+}
+
+/// §20.435, §20.433, §20.207, §20.225: margins and first lines, with and without a mark.
+#[test]
+fn indents_round_trip() {
+    let bullet = |text: &str, margin, indent, level| OdpParagraph {
+        level,
+        bullet: true,
+        ..placed(text, margin, indent, None)
+    };
+    let d = deck(vec![
+        placed("thường", 0, 0, None),
+        placed("thụt đầu dòng", 254_000, 127_000, None),
+        placed("treo", 508_000, -254_000, None),
+        bullet("dấu", 342_900, -342_900, 0),
+        bullet("dấu xa hơn", 685_800, -228_600, 0),
+        bullet("dấu lùi vào", 127_000, 254_000, 0),
+        bullet("cấp hai", 1_143_000, -228_600, 1),
+        OdpParagraph {
+            level: 2,
+            ..placed("không dấu cấp ba", 914_400, -127_000, None)
+        },
+    ]);
+    let back = read_odp_deck(&write_odp_deck(&d).unwrap()).unwrap();
+    assert_eq!(
+        back.slides[0].shapes[0].paragraphs,
+        d.slides[0].shapes[0].paragraphs
+    );
+}
+
+/// §19.504, §19.506, §19.507, §19.874: every DrawingML scheme and the first number.
+#[test]
+fn number_schemes_and_starts_round_trip() {
+    let schemes = [
+        ("alphaLcParenR", "", "a", ")"),
+        ("alphaUcPeriod", "", "A", "."),
+        ("romanLcParenBoth", "(", "i", ")"),
+        ("romanUcPeriod", "", "I", "."),
+        ("arabicPlain", "", "1", ""),
+        ("arabicPeriod", "", "1", "."),
+        // No format of ODF: digits elsewhere, the scheme kept beside.
+        ("circleNumDbPlain", "", "1", ""),
+        ("thaiNumParenR", "", "1", ")"),
+    ];
+    let paras: Vec<_> = schemes
+        .iter()
+        .zip(1..)
+        .map(|(s, i)| placed(s.0, 342_900, -342_900, Some((s.0, i))))
+        .collect();
+    let d = deck(paras);
+    let odp = write_odp_deck(&d).unwrap();
+    let back = read_odp_deck(&odp).unwrap();
+    assert_eq!(
+        back.slides[0].shapes[0].paragraphs,
+        d.slides[0].shapes[0].paragraphs
+    );
+    with_content(&odp, |c| {
+        for (_, prefix, format, suffix) in schemes {
+            let want = format!(
+                r#"style:num-prefix="{prefix}" style:num-suffix="{suffix}" style:num-format="{format}""#
+            );
+            assert!(c.contains(&want), "{want}");
+        }
+        c.to_owned()
+    });
+}
+
+/// Numbers go on in one list when only the indents of a paragraph differ.
+#[test]
+fn other_indents_do_not_restart_the_numbers() {
+    let n = Some(("alphaLcParenR", 1));
+    let d = deck(vec![
+        placed("a", 342_900, -342_900, n),
+        placed("b", 685_800, -342_900, n),
+        placed("c", 342_900, -342_900, n),
+    ]);
+    let odp = write_odp_deck(&d).unwrap();
+    with_content(&odp, |c| {
+        assert_eq!(c.matches("<text:list ").count(), 1);
+        c.to_owned()
+    });
+    assert_eq!(
+        read_odp_deck(&odp).unwrap().slides[0].shapes[0].paragraphs,
+        d.slides[0].shapes[0].paragraphs
+    );
+}
+
+/// Lists as other applications write them: a level without a number (§19.504), one with the
+/// position of §17.20, an item that starts again (§19.874.3).
+#[test]
+fn list_levels_of_other_applications() {
+    let odp = write_odp_deck(&deck(vec![
+        placed("một", 342_900, -342_900, Some(("arabicPeriod", 1))),
+        placed("hai", 342_900, -342_900, Some(("arabicPeriod", 1))),
+        placed("ba", 342_900, -342_900, Some(("arabicPeriod", 1))),
+    ]))
+    .unwrap();
+    let read = |f: &dyn Fn(&str) -> String| {
+        read_odp_deck(&with_content(&odp, |c| f(c))).unwrap().slides[0].shapes[0]
+            .paragraphs
+            .clone()
+    };
+    let none = read(&|c| c.replace(r#"style:num-format="1""#, r#"style:num-format="""#));
+    assert!(none.iter().all(|p| !p.bullet && !p.numbered));
+
+    let aligned = read(&|c| {
+        let a = c.find("<style:list-level-properties").unwrap();
+        let b = a + c[a..].find("/>").unwrap() + 2;
+        c.replacen(
+            &c[a..b],
+            r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="listtab" fo:margin-left="36pt" fo:text-indent="-18pt"/></style:list-level-properties>"#,
+            1,
+        )
+    });
+    assert_eq!(aligned[0].margin_left, Some(457_200));
+    assert_eq!(aligned[0].indent, Some(-228_600));
+
+    let again = read(&|c| {
+        c.replacen(
+            "</text:list-item><text:list-item>",
+            r#"</text:list-item><text:list-item text:start-value="5">"#,
+            1,
+        )
+    });
+    let starts: Vec<_> = again.iter().map(|p| p.number_start).collect();
+    assert_eq!(starts, [None, Some(5), Some(5)]);
+}
+
+/// §20.360, §20.98: how the text and its shape fit each other.
+#[test]
+fn autofit_round_trips() {
+    for fit in [
+        None,
+        Some(OdpAutofit::None),
+        Some(OdpAutofit::Grow),
+        Some(OdpAutofit::Shrink {
+            font_scale: None,
+            line_reduction: None,
+        }),
+        Some(OdpAutofit::Shrink {
+            font_scale: Some(62_500),
+            line_reduction: Some(20_000),
+        }),
+    ] {
+        let mut d = deck(vec![para("chữ", 0, false, false)]);
+        d.slides[0].shapes[0].autofit = fit;
+        let odp = write_odp_deck(&d).unwrap();
+        assert_eq!(
+            read_odp_deck(&odp).unwrap().slides[0].shapes[0].autofit,
+            fit
+        );
+        // Impress grows a shape that does not say it stays.
+        let grow = fit == Some(OdpAutofit::Grow);
+        with_content(&odp, |c| {
+            assert!(c.contains(&format!(r#"draw:auto-grow-height="{grow}""#)));
+            c.to_owned()
+        });
+    }
 }

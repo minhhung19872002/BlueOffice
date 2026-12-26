@@ -1173,6 +1173,7 @@ fn drawing_of(
         textbox: None,
         story_zones: None,
         background: None,
+        in_cell: false,
         line_grid: None,
         char_grid: CharGrid::None,
     };
@@ -1834,6 +1835,7 @@ fn layout_uncached(
                             &styles,
                             fonts,
                             h,
+                            align == Alignment::Justify && doc.modern_layout(),
                         )
                     })
             } else {
@@ -1930,7 +1932,12 @@ fn layout_uncached(
             let split = hyph
                 .as_ref()
                 .filter(|h| h.limit == 0 || in_row < h.limit)
-                .and_then(|h| hyphenate(&word, &cur, start_x, max, &tab_ctx, &styles, fonts, h));
+                .and_then(|h| {
+                    let squeeze = align == Alignment::Justify && doc.modern_layout();
+                    hyphenate(
+                        &word, &cur, start_x, max, &tab_ctx, &styles, fonts, h, squeeze,
+                    )
+                });
             if let Some((head, tail)) = split {
                 cur.extend(head.pieces);
                 hyph_lines.insert(lines.len());
@@ -2410,7 +2417,8 @@ const FIT_EPS: f32 = 0.003;
 /// so that its first part and a hyphen fit after `cur` in a line `max` wide: the
 /// last point that fits, when the gap left without hyphenating is at least the
 /// hyphenation zone (§17.15.1.52) and the word is not in capitals with
-/// §17.15.1.40 doNotHyphenateCaps.
+/// §17.15.1.40 doNotHyphenateCaps. In a justified line (`squeeze`) the first part may be
+/// kept by narrowing the spaces, as a whole word is ([`squeeze_room`]; layout round 17).
 #[allow(clippy::too_many_arguments)]
 fn hyphenate(
     word: &Word,
@@ -2421,6 +2429,7 @@ fn hyphenate(
     styles: &[RunStyle],
     fonts: &mut FontManager,
     h: &Hyph,
+    squeeze: bool,
 ) -> Option<(Word, Word)> {
     let (_, ink0) = position(cur, start_x, tab);
     if !cur.is_empty() && max - ink0 < h.zone {
@@ -2465,7 +2474,12 @@ fn hyphenate(
         let mut trial = cur.to_vec();
         trial.extend(head.pieces.iter().cloned());
         let (_, ink) = position(&trial, start_x, tab);
-        if ink + hw <= max + 0.01 {
+        let room = if squeeze && !cur.is_empty() {
+            max + squeeze_room(&trial, ink + hw - ink0)
+        } else {
+            max
+        };
+        if ink + hw <= room + 0.01 {
             return Some((head, tail));
         }
     }

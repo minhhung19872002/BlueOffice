@@ -437,6 +437,22 @@ fn rejects_zip_bomb_and_deep_xml() {
     assert!(read_xlsx(b"PK\x03\x04garbage").is_err());
 }
 
+/// A sheet id no program writes (2^32 - 1, damaged file) is replaced by a free one.
+#[test]
+fn sheet_ids_out_of_range_are_replaced() {
+    let mut p = Package::read(&fixture(), &Limits::default()).unwrap();
+    let xml = String::from_utf8(p.part("/xl/workbook.xml").unwrap().data.clone()).unwrap();
+    let id = xml.find("sheetId=\"").unwrap() + 9;
+    let end = id + xml[id..].find('"').unwrap();
+    let xml = format!("{}4294967295{}", &xml[..id], &xml[end..]);
+    p.put_part("/xl/workbook.xml", xml.into_bytes());
+    let wb = read_xlsx(&p.write().unwrap()).unwrap();
+    let back = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+    let ids: std::collections::BTreeSet<u32> = back.sheets.iter().map(|s| s.sheet_id).collect();
+    assert_eq!(ids.len(), wb.sheets.len());
+    assert!(ids.iter().all(|id| (1..1 << 31).contains(id)), "{ids:?}");
+}
+
 #[test]
 fn missing_workbook_is_an_error() {
     let p = Package::new();

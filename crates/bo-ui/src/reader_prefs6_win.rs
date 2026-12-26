@@ -102,6 +102,8 @@ pub(crate) struct Prefs {
     pub touch: bool,
     /// BlueEditor round 17. Organize › Rearrange asks before it moves the pages.
     pub ask_rearrange: bool,
+    /// Every start of the app has a window of its own (round 32).
+    pub multi: bool,
     /// Round 24: the user's own stamps and the favourites of the stamp palette.
     pub stamps24: Vec<crate::editor_stamps12::Own>,
     pub fav_stamps24: Vec<crate::editor_stamps12::Own>,
@@ -261,6 +263,7 @@ impl Default for Prefs {
             skin_own: [74, 128, 196],
             touch: false,
             ask_rearrange: true,
+            multi: false,
             stamps24: Vec::new(),
             fav_stamps24: Vec::new(),
             access: Access20::default(),
@@ -284,7 +287,7 @@ impl Prefs {
 ",
             self.skin
         ) + &format!(
-            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\nquick={}\ntouch={}\naskRearrange={}\n",
+            "formsHighlight={}\nfsEscape={}\nfsClick={}\nhistory={}\nsearchWhole={}\nsearchCase={}\nspeechRate={}\nquick={}\ntouch={}\naskRearrange={}\nmultiInstance={}\n",
             u8::from(self.forms_highlight),
             u8::from(self.fs_escape),
             u8::from(self.fs_click),
@@ -294,7 +297,8 @@ impl Prefs {
             RATES[self.speech_rate.min(RATES.len() - 1)].1,
             self.quick,
             u8::from(self.touch),
-            u8::from(self.ask_rearrange)
+            u8::from(self.ask_rearrange),
+            u8::from(self.multi)
         ) + &format!(
             "quickList={}\nquickBelow={}\ncustom28={}\nskinLight={}\nskinSystem={}\nskinOwn={}\n",
             self.quick_list,
@@ -373,6 +377,7 @@ impl Prefs {
                 "custom28" => p.custom = v.to_owned(),
                 "touch" => p.touch = v == "1",
                 "askRearrange" => p.ask_rearrange = v != "0",
+                "multiInstance" => p.multi = v == "1",
                 "speechRate" => {
                     let r: i32 = v.parse().unwrap_or(0);
                     p.speech_rate = RATES.iter().position(|x| x.1 == r).unwrap_or(2);
@@ -448,7 +453,8 @@ mod prefs12;
 /// The category the dialog opens on.
 const FIRST_PAGE: usize = prefs12::FIRST;
 /// Rows drawn as check boxes.
-const CHECKS: [&str; 9] = [
+const CHECKS: [&str; 10] = [
+    "oMultiInstance",
     "restoreView",
     "oSmoothText",
     "showCaret",
@@ -464,6 +470,7 @@ const CHECKS: [&str; 9] = [
 fn check_mut<'a>(p: &'a mut Prefs, id: &str) -> Option<&'a mut bool> {
     Some(match id {
         "restoreView" => &mut p.access.reopen,
+        "oMultiInstance" => &mut p.multi,
         "oSmoothText" => &mut p.access.smooth_text,
         "showCaret" => &mut p.access.caret,
         "smooth" => &mut p.smooth,
@@ -1158,6 +1165,7 @@ mod tests {
             skin_light: 1,
             skin_system: true,
             skin_own: [1, 2, 200],
+            multi: true,
             touch: true,
             ask_rearrange: false,
             access: Access20 {

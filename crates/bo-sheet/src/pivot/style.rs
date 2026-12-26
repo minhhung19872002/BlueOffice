@@ -595,6 +595,7 @@ mod tests {
             ]
             .map(str::to_owned)
             .to_vec(),
+            line_w: None,
         };
         // Within one unit of the reference (its HLS rounding).
         let near = |a: Option<&str>, b: &str| {
@@ -646,6 +647,7 @@ mod tests {
             ]
             .map(str::to_owned)
             .to_vec(),
+            line_w: None,
         };
         assert_eq!(
             family_palette("PivotStyleLight17", Some(&theme)).header_border,

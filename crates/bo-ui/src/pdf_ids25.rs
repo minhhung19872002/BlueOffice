@@ -50,6 +50,8 @@ pub struct IdStore {
     pub ids: Vec<DigitalId>,
     /// Trusted certificates.
     pub trusted: Vec<Trusted>,
+    /// Signature appearances of the user's own (round 32).
+    pub looks: Vec<crate::pdf_looks32::SignLook>,
     /// Lines of the file this version does not understand, written back as they were.
     pub other: Vec<String>,
 }
@@ -116,6 +118,9 @@ impl IdStore {
             let on = if t.signatures { "signatures" } else { "none" };
             let _ = writeln!(out, "trust\t{on}\t{}", hex(&t.cert));
         }
+        for l in &self.looks {
+            let _ = writeln!(out, "{}", l.to_line());
+        }
         for l in &self.other {
             let _ = writeln!(out, "{l}");
         }
@@ -136,6 +141,10 @@ impl IdStore {
 
     /// Adds the entry of one line; false when it holds none.
     fn read_line(&mut self, line: &str) -> bool {
+        if let Some(l) = crate::pdf_looks32::SignLook::from_line(line) {
+            self.looks.push(l);
+            return true;
+        }
         let c: Vec<&str> = line.split('\t').collect();
         let Some(cert) = c
             .last()

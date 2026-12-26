@@ -166,6 +166,15 @@ fn save_recent(app: &str, list: &[std::path::PathBuf]) {
 /// Open the PDFs named on the command line and run the window (BlueEditor when `editor`).
 pub fn run(editor: bool) -> Result<(), String> {
     boot_step("start");
+    let app = if editor { "BlueEditor" } else { "BlueReader" };
+    let files: Vec<std::path::PathBuf> = std::env::args_os()
+        .skip(1)
+        .map(|a| whole_path(std::path::Path::new(&a)))
+        .collect();
+    let prefs = prefs_file(app).and_then(|f| std::fs::read_to_string(f).ok());
+    if !single32::own_window(prefs.as_deref()) && single32::hand_over(app, &files) {
+        return Ok(());
+    }
     // The graphics driver loads (0.3 s) while the file is opened. The device is kept until the
     // window has its own: Direct2D objects stay on the thread that made them.
     let (ready, wait) = std::sync::mpsc::channel::<()>();
@@ -181,10 +190,9 @@ pub fn run(editor: bool) -> Result<(), String> {
     } else {
         Box::new(ReaderWindow::new(&locale))
     };
-    let app = window.app();
     window.set_recent(load_recent(app));
-    if let Some(text) = prefs_file(app).and_then(|f| std::fs::read_to_string(f).ok()) {
-        window.set_preferences(&text);
+    if let Some(text) = &prefs {
+        window.set_preferences(text);
     }
     window.set_system_dark(win32::dark_apps());
     if let Some(f) = ids_file() {
@@ -195,19 +203,19 @@ pub fn run(editor: bool) -> Result<(), String> {
             window.file_picked("sigs11", &f, &bytes);
         }
     }
-    for arg in std::env::args_os().skip(1) {
-        let path = std::path::PathBuf::from(arg);
-        let abs = std::fs::canonicalize(&path).unwrap_or(path.clone());
-        let abs =
-            std::path::PathBuf::from(abs.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
-        match open_pdf(&path) {
+    for abs in files {
+        if window.show_open(&abs) {
+            continue;
+        }
+        let path = &abs;
+        match open_pdf(path) {
             Ok(doc) => {
                 let name = path
                     .file_name()
                     .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                 window.open(doc, &name, Some(abs));
             }
-            Err(e) if e.contains("password") => window.password_needed(&abs),
+            Err(e) if e.contains("password") => window.password_needed(path),
             Err(e) => window.set_status(&e),
         }
     }
@@ -240,8 +248,21 @@ pub fn run(editor: bool) -> Result<(), String> {
             speech: speech::Speech::default(),
             rough: false,
             warm: Some(ready),
+            coming: Vec::new(),
         }),
     )
+}
+
+/// `path` from the root of its drive.
+fn whole_path(path: &std::path::Path) -> std::path::PathBuf {
+    let abs = std::fs::canonicalize(path)
+        .or_else(|_| std::path::absolute(path))
+        .unwrap_or_else(|_| path.to_path_buf());
+    let text = abs.to_string_lossy();
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}").into(),
+        None => text.trim_start_matches(r"\\?\").to_owned().into(),
+    }
 }
 
 struct Gpu {
@@ -455,6 +476,8 @@ struct Shell {
     speech: speech::Speech,
     /// Page text is drawn without smoothed edges (Setup Assistant).
     rough: bool,
+    /// Files from another start of the app or a drop, not opened yet.
+    coming: Vec<std::path::PathBuf>,
     /// Keeps the driver loaded by the start-up thread until the window's device exists.
     warm: Option<std::sync::mpsc::Sender<()>>,
 }
@@ -468,6 +491,21 @@ struct PendingInput {
 }
 
 impl Shell {
+    /// Open the files that came from outside; they wait while a dialog is open.
+    fn open_coming(&mut self) -> bool {
+        self.coming.extend(single32::take());
+        if self.coming.is_empty() || self.window.busy() {
+            return false;
+        }
+        for path in std::mem::take(&mut self.coming) {
+            let path = whole_path(&path);
+            if !self.window.show_open(&path) {
+                self.open_path(&path);
+            }
+        }
+        true
+    }
+
     fn open_path(&mut self, path: &std::path::Path) {
         match open_pdf(path) {
             Ok(doc) => {
@@ -510,13 +548,8 @@ impl Shell {
         let view = self.window.view_mut().ok_or("no document")?;
         let doc = view.doc_mut();
         let scale = 2.0 * 96.0 / 72.0;
-        let opts = RenderOptions {
-            min_line: 1.0 / scale,
-            ..RenderOptions::default()
-        };
-        let p = doc.render(page, opts)?;
-        let pics = pictures(&p.images);
-        let img = gpu.device.render_page(&p.list, doc.fonts(), scale, &pics)?;
+        let extra = bo_pdfread::RenderExtra::default();
+        let img = paper_image(&gpu.device, doc, page, scale, extra)?;
         let (w, h) = (img.width as usize, img.height as usize);
         let px = |v: f32, max: usize| ((v * scale).round().max(0.0) as usize).min(max);
         let (x0, y0, x1, y1) = (
@@ -541,25 +574,8 @@ impl Shell {
         let doc = view.doc_mut();
         let mut out = Vec::new();
         for i in 0..doc.page_count() {
-            let opts = RenderOptions {
-                min_line: 1.0 / scale,
-                ..RenderOptions::default()
-            };
-            let p = doc.render(i, opts)?;
-            let pics = pictures(&p.images);
-            let img = if let Ok(img) = gpu.device.render_page(&p.list, doc.fonts(), scale, &pics) {
-                img
-            } else {
-                let p = doc.render(
-                    i,
-                    RenderOptions {
-                        text_as_paths: true,
-                        ..opts
-                    },
-                )?;
-                let pics = pictures(&p.images);
-                gpu.device.render_page(&p.list, doc.fonts(), scale, &pics)?
-            };
+            let extra = bo_pdfread::RenderExtra::default();
+            let img = paper_image(&gpu.device, doc, i, scale, extra)?;
             let mut png_bytes = Vec::new();
             {
                 let mut enc = png::Encoder::new(&mut png_bytes, img.width, img.height);
@@ -1027,6 +1043,7 @@ impl Handler for Shell {
         self.hwnd = hwnd;
         uia::install(hwnd);
         autoscroll::install(hwnd);
+        single32::install(hwnd, self.window.app());
         mem_step("window");
         boot_step("window");
         let device = Device::new()?;
@@ -1138,6 +1155,7 @@ impl Handler for Shell {
             }
         }
         redraw |= self.handle_requests();
+        redraw |= self.open_coming();
         if !redraw {
             return;
         }
@@ -1270,12 +1288,19 @@ mod uia;
 #[allow(unsafe_code)]
 mod autoscroll;
 
-// GDI printing (Win32 calls confined to this child module, like win32.rs).
+// One window for all documents, and dropped files (Win32 calls confined to this child module).
+#[path = "reader_single32.rs"]
+#[allow(unsafe_code)]
+mod single32;
+
+#[path = "reader_paper32.rs"]
+mod paper32;
 #[path = "reader_papers31.rs"]
 mod papers31;
 #[path = "reader_print.rs"]
 #[allow(unsafe_code)]
 mod print;
+use paper32::{page_image, paper_image, printed_page};
 
 /// Print `s` from `doc` (the GUI's Print dialog and `--print`); `output` writes the job to a
 /// file (print-to-file printers). Returns sheets printed.
@@ -1317,30 +1342,20 @@ fn print_job(
         }
         sheets
     };
+    // A page that cannot be drawn must not come out blank unnoticed.
+    let mut missing = None;
     let mut render = |i: usize, scale: f32| -> Option<print::PrintPage> {
-        let opts = RenderOptions {
-            min_line: 1.0 / scale,
-            ..RenderOptions::default()
-        };
-        let extra = bo_pdfread::RenderExtra {
-            printing: true,
-            print_what: s.what,
-            overprint: s.overprint,
-            ..bo_pdfread::RenderExtra::default()
-        };
-        let p = doc.render_extra(i, opts, extra).ok()?;
-        let pics = pictures(&p.images);
-        let mut img = device
-            .render_page(&p.list, doc.fonts(), scale, &pics)
-            .ok()?;
-        if s.color == bo_ui::PrintColor::BlackWhite {
-            bo_ui::black_white(&mut img.pixels);
+        match printed_page(device, doc, i, scale, s) {
+            Ok(img) => Some(print::PrintPage {
+                width: img.width,
+                height: img.height,
+                pixels: img.pixels,
+            }),
+            Err(e) => {
+                missing.get_or_insert(format!("{}: {e}", i + 1));
+                None
+            }
         }
-        Some(print::PrintPage {
-            width: img.width,
-            height: img.height,
-            pixels: img.pixels,
-        })
     };
     let options = print::Options {
         grayscale: s.grayscale || s.color == bo_ui::PrintColor::Gray,
@@ -1370,7 +1385,11 @@ fn print_job(
             s.paper
         },
     };
-    print::print(&s.printer, title, &plan, &size_of, &options, &mut render)
+    let printed = print::print(&s.printer, title, &plan, &size_of, &options, &mut render)?;
+    match missing {
+        None => Ok(printed),
+        Some(page) => Err(page),
+    }
 }
 
 /// `--print in.pdf <printer> <out-file> [options…]`: print without a window (to a
@@ -1659,37 +1678,15 @@ fn render_one(
 ) -> Result<(), String> {
     {
         let scale = zoom / 100.0 * 96.0 / 72.0 * 1.25;
-        let opts = RenderOptions {
-            min_line: 1.0 / scale,
-            ..RenderOptions::default()
-        };
-        let p = doc.render(page.saturating_sub(1), opts)?;
-        let pics = pictures(&p.images);
-        let img = if let Ok(i) = device.render_page(&p.list, doc.fonts(), scale, &pics) {
-            i
-        } else {
-            let p = doc.render(
-                page.saturating_sub(1),
-                RenderOptions {
-                    text_as_paths: true,
-                    ..opts
-                },
-            )?;
-            let pics = pictures(&p.images);
-            device.render_page(&p.list, doc.fonts(), scale, &pics)?
-        };
+        let extra = bo_pdfread::RenderExtra::default();
+        let img = page_image(device, doc, page.saturating_sub(1), scale, extra)?;
         let file = std::fs::File::create(out).map_err(|e| e.to_string())?;
         let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width, img.height);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         let mut w = enc.write_header().map_err(|e| e.to_string())?;
         w.write_image_data(&img.pixels).map_err(|e| e.to_string())?;
-        println!(
-            "{out}: {}x{} ({} commands)",
-            img.width,
-            img.height,
-            p.list.commands.len()
-        );
+        println!("{out}: {}x{}", img.width, img.height);
         Ok(())
     }
 }

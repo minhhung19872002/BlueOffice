@@ -446,6 +446,9 @@ impl PdfDocument {
                 let Ok(d) = resolve(doc, a).as_dict() else {
                     continue;
                 };
+                if crate::sigappear::is_copy(doc, d) {
+                    continue;
+                }
                 let Some(kind) = d
                     .get(b"Subtype")
                     .and_then(Object::as_name)

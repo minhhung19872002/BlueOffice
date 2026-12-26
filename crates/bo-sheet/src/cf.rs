@@ -1495,7 +1495,7 @@ mod tests {
         assert_eq!(text.sqref, vec![rng("B2:B5")]);
         assert!(text.rules[0].formulas[0].contains("B2"));
         assert_eq!(clear_rules(&mut wb, 0, rng("A1:XFD1048576")), 3);
-        assert!(wb.sheets[0].conditional_formats.is_empty());
+        assert_eq!(wb.sheets[0].conditional_formats, vec![]);
     }
 
     #[test]

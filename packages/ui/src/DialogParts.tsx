@@ -336,6 +336,7 @@ export function DialogButtons({
   onCancel,
   testId,
   ok,
+  okDisabled,
   cancel,
   okDisabled,
   children,
@@ -345,6 +346,7 @@ export function DialogButtons({
   /** Test id of the OK button. */
   testId: string;
   ok?: string;
+  okDisabled?: boolean;
   cancel?: string;
   okDisabled?: boolean;
   children?: ReactNode;

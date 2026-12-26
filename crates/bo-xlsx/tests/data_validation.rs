@@ -67,6 +67,6 @@ fn a_formula_the_corner_cannot_have_is_written_for_each_range() {
 fn an_extension_with_unknown_parts_stays_verbatim() {
     let odd = EXT.replace("<xm:sqref>", "<x14:odd/><xm:sqref>");
     let wb = read_xlsx(&with_sheet(&format!("<extLst>{odd}</extLst>"))).unwrap();
-    assert!(wb.sheets[0].data_validations.is_empty());
+    assert_eq!(wb.sheets[0].data_validations, vec![]);
     assert!(sheet_xml(&write_xlsx(&wb).unwrap()).contains(&odd));
 }

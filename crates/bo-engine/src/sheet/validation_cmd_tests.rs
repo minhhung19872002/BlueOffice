@@ -74,7 +74,7 @@ fn the_rule_shown_is_the_rule_set() {
     }
     // One undo step gives the sheet back.
     assert!(e.undo().unwrap());
-    assert!(rules(&e).is_empty());
+    assert_eq!(rules(&e), vec![]);
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn a_selection_of_several_rules_is_mixed_and_same_settings_are_one() {
         json!({ "kind": "none", "formula1": "" }),
         json!({}),
     );
-    assert!(rules(&e).is_empty());
+    assert_eq!(rules(&e), vec![]);
     // An error text alone is kept.
     set(
         &mut e,
@@ -215,7 +215,7 @@ fn a_rule_that_cannot_work_is_refused_with_its_field() {
     assert_eq!(problem(date), got("notDate", "formula1"));
     let error = json!({ "kind": "custom", "formula1": "=1/0" });
     assert_eq!(problem(error.clone()), got("error", "formula1"));
-    assert!(rules(&e).is_empty());
+    assert_eq!(rules(&e), vec![]);
     assert_eq!(
         set(&mut e, "A1", error, json!({ "confirmed": true }))["ok"],
         true

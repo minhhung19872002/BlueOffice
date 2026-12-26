@@ -290,7 +290,7 @@ fn chart_sheet(
         name: bs.name.clone(),
         hidden: bs.state != 0,
         chart_sheet: true,
-        chart: crate::xls_chart::read(stream, pos, &g.ctx, lost).map(Box::new),
+        chart: crate::xls_chart::read(stream, pos, &|f| g.look.font(f), &g.ctx, lost).map(Box::new),
         ..Worksheet::default()
     };
     if ws.chart.is_none() {

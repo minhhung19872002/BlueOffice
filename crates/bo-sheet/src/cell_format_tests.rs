@@ -25,11 +25,11 @@ fn line(edge: EdgeName, style: &str, color: &str) -> EdgeSpec {
     }
 }
 
-fn shown(style: &str, color: &str) -> Option<EdgeState> {
-    Some(EdgeState {
+fn shown(style: &str, color: &str) -> EdgeState {
+    EdgeState {
         style: style.into(),
         color: color.into(),
-    })
+    }
 }
 
 #[test]
@@ -58,15 +58,15 @@ fn a_line_belongs_to_both_cells() {
         color: Some("FF0000".into()),
     };
     assert!(apply_borders(&mut wb, 0, rng("A1"), &spec));
-    assert_eq!(state(&wb, "B1").edges.left, shown("thick", "FF0000"));
+    assert_eq!(state(&wb, "B1").edges.left, Some(shown("thick", "FF0000")));
     assert_eq!(
         state(&wb, "A1:B1").edges.inner_vertical,
-        shown("thick", "FF0000")
+        Some(shown("thick", "FF0000"))
     );
     // Taking it away from B1 takes it from A1.
     let none = [line(EdgeName::Left, "", "")];
     assert!(set_edges(&mut wb, 0, rng("B1"), &none));
-    assert_eq!(state(&wb, "A1").edges.right, shown("", ""));
+    assert_eq!(state(&wb, "A1").edges.right, Some(shown("", "")));
 }
 
 #[test]
@@ -79,11 +79,11 @@ fn single_sides_and_diagonals() {
     ];
     assert!(set_edges(&mut wb, 0, rng("B2:C4"), &specs));
     let e = state(&wb, "B2:C4").edges;
-    assert_eq!(e.top, shown("double", ""));
-    assert_eq!(e.inner_horizontal, shown("hair", "00FF00"));
-    assert_eq!(e.diagonal_up, shown("thin", "0000FF"));
-    assert_eq!(e.diagonal_down, shown("", ""));
-    assert_eq!(e.inner_vertical, shown("", ""));
+    assert_eq!(e.top, Some(shown("double", "")));
+    assert_eq!(e.inner_horizontal, Some(shown("hair", "00FF00")));
+    assert_eq!(e.diagonal_up, Some(shown("thin", "0000FF")));
+    assert_eq!(e.diagonal_down, Some(shown("", "")));
+    assert_eq!(e.inner_vertical, Some(shown("", "")));
     // One half of the selection has the upper line at its top, the other a line inside.
     assert_eq!(state(&wb, "B1:C4").edges.inner_horizontal, None);
     let off = [line(EdgeName::DiagonalUp, "none", "")];
@@ -129,8 +129,8 @@ fn whole_columns_and_rows_use_their_records() {
         col,
         &[line(EdgeName::Top, "thin", "")]
     ));
-    assert_eq!(state(&wb, "B1:C1").edges.top, shown("thin", ""));
-    assert_eq!(state(&wb, "B3:C9").edges.top, shown("", ""));
+    assert_eq!(state(&wb, "B1:C1").edges.top, Some(shown("thin", "")));
+    assert_eq!(state(&wb, "B3:C9").edges.top, Some(shown("", "")));
     let all = CellRange::new(CellRef::new(0, 0), CellRef::new(MAX_ROWS - 1, MAX_COLS - 1));
     assert!(apply_patch(&mut wb, 0, all, &bold()));
     assert_eq!(state(&wb, "A1:Z99").bold, Some(true));

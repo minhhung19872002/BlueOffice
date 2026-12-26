@@ -120,7 +120,7 @@ pub(crate) fn advance(face: &ttf_parser::Face<'_>, text: &str, size: f32) -> f32
 }
 
 /// Decode a PNG or JPEG into 8-bit RGB on white.
-fn picture_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+pub fn picture_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     if bytes.starts_with(&[0xff, 0xd8]) {
         let mut d = zune_jpeg::JpegDecoder::new_with_options(
             bytes,
@@ -165,9 +165,18 @@ fn picture_rgb(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((w as u32, h as u32, rgb))
 }
 
+/// Whether annotation `d` is a signature shown again on another page (`bo_sign` makes these: a
+/// `/Signature` stamp with locked contents, bit 10 of `/F`, §12.5.3): no comment of anyone's.
+pub(crate) fn is_copy(doc: &crate::store::Document, d: &lopdf::Dictionary) -> bool {
+    let get = |k: &[u8]| d.get(k).ok().map(|o| crate::resolve(doc, o));
+    get(b"Name").and_then(|o| o.as_name().ok()) == Some(b"Signature")
+        && get(b"F").and_then(|o| o.as_i64().ok()).unwrap_or(0) & 512 != 0
+}
+
 /// The appearance of a signature box of `width` × `height` points: `name` large on the left
 /// (or `picture`, PNG or JPEG), then `lines` (for example "Digitally signed by …", the date)
-/// on the right.
+/// on the right. Without `lines` the left part has the whole box, without a name (and picture)
+/// the lines have it.
 pub fn signature_appearance(
     width: f32,
     height: f32,
@@ -179,7 +188,13 @@ pub fn signature_appearance(
     let face = ttf_parser::Face::parse(data, 0).map_err(|e| e.to_string())?;
     let (w, h) = (width.max(4.0), height.max(4.0));
     let pad = (h * 0.06).clamp(1.0, 4.0);
-    let half = (w / 2.0).floor();
+    let half = if lines.is_empty() {
+        w
+    } else if name.is_empty() && picture.is_none() {
+        0.0
+    } else {
+        (w / 2.0).floor()
+    };
     let mut s = String::from("q 0 g ");
     let mut image = None;
     match picture {
@@ -200,6 +215,7 @@ pub fn signature_appearance(
             );
             image = Some((iw, ih, miniz_oxide::deflate::compress_to_vec_zlib(&rgb, 6)));
         }
+        None if name.is_empty() => {}
         None => {
             // The name as large as fits the left half.
             let unit = advance(&face, name, 1.0).max(0.01);

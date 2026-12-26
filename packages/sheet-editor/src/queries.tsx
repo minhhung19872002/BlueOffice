@@ -57,7 +57,7 @@ import {
   type QuerySourceKind,
 } from './queryModel';
 import { MORE_STEPS, MoreStepForm } from './queryMoreSteps';
-import { rememberSource, type RecentSource } from './recentSources';
+import { opensUnasked, rememberSource, type RecentSource } from './recentSources';
 import styles from './SheetEditor.module.css';
 import q from './queries.module.css';
 
@@ -269,7 +269,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
           await onWebUrl(s.key);
           return;
         }
-        const path = /^([a-zA-Z]:[\\/]|\/)/.test(s.key);
+        const path = opensUnasked(s.key);
         if (s.kind === 'folder' && path && platform.dataSources?.readFolder) {
           const f = await platform.dataSources.readFolder(s.key);
           await provide(s.key, 'folder', f.files);
@@ -321,13 +321,13 @@ export function useSheetQueries(o: SheetQueriesOptions) {
             await fetchWeb(e.key);
             continue;
           }
-          const looksLikePath = /^([a-zA-Z]:[\\/]|\/)/.test(e.key);
-          if (e.access === 'file' && looksLikePath && platform.files.openPath) {
+          const known = opensUnasked(e.key);
+          if (e.access === 'file' && known && platform.files.openPath) {
             const f = await platform.files.openPath(e.key);
             await provide(e.key, 'file', [{ name: f.name, bytes: f.bytes }]);
             continue;
           }
-          if (e.access === 'folder' && looksLikePath && platform.dataSources?.readFolder) {
+          if (e.access === 'folder' && known && platform.dataSources?.readFolder) {
             const f = await platform.dataSources.readFolder(e.key);
             await provide(e.key, 'folder', f.files);
             continue;

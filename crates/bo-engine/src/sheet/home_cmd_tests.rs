@@ -118,7 +118,10 @@ fn linked_cells_direct_or_all() {
     assert_eq!(all.len(), 2, "{all:?}");
     assert_eq!(special(&mut e, "A1", "dependents", direct), ["B1"]);
     assert_eq!(special(&mut e, "A1", "dependents", json!({})), ["B1:C1"]);
-    assert!(special(&mut e, "A4", "dependents", json!({})).is_empty());
+    assert_eq!(
+        special(&mut e, "A4", "dependents", json!({})),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -298,7 +301,7 @@ fn paste_one_side_of_the_cells() {
     run(
         &mut e,
         json!({ "cmd": "setValidationRule", "sheet": 0, "ranges": [rng("B2:B3")], "row": 1,
-            "col": 1, "spec": { "kind": "whole", "operator": "greaterThan", "formula1": "A2" } }),
+            "col": 1, "spec": { "kind": "custom", "formula1": "A2<>1" } }),
     );
     run(
         &mut e,
@@ -323,8 +326,8 @@ fn paste_one_side_of_the_cells() {
     assert_eq!(
         rules,
         [
-            ("B2:B3".to_owned(), Some("A2")),
-            ("F10:F11".to_owned(), Some("E10"))
+            ("B2:B3".to_owned(), Some("A2<>1")),
+            ("F10:F11".to_owned(), Some("E10<>1"))
         ]
     );
 

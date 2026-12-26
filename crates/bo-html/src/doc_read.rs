@@ -253,6 +253,21 @@ impl Flow {
 }
 
 fn push_content(p: &mut ParaBuilder, rp: &RunProps, item: RunContent) {
+    // `&shy;` is ECMA-376 Part 1, §17.3.3.29 softHyphen; as a character of the text
+    // (§17.3.3.31 t) it would be a plain hyphen.
+    if let RunContent::Text(t) = &item {
+        if t.contains('\u{AD}') {
+            for (i, part) in t.split('\u{AD}').enumerate() {
+                if i > 0 {
+                    push_content(p, rp, RunContent::SoftHyphen);
+                }
+                if !part.is_empty() {
+                    push_content(p, rp, RunContent::Text(part.to_owned()));
+                }
+            }
+            return;
+        }
+    }
     if let Some(last) = p.runs.last_mut() {
         if last.props == *rp {
             if let (RunContent::Text(a), Some(RunContent::Text(b))) =

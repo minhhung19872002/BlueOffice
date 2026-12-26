@@ -1704,7 +1704,7 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> 
     // Percentage table width (§17.4.64 tblW type="pct"): scale the grid.
     let total: f32 = grid.iter().sum();
     let target = match t.props.width {
-        Some(TableWidth::Pct(p)) if p > 0 => Some(room.percent * p as f32 / 5000.0 - room.border),
+        Some(TableWidth::Pct(p)) if p > 0 => Some((room.percent - room.border) * p as f32 / 5000.0),
         Some(TableWidth::Dxa(w)) if w.0 > 0 && t.grid.is_empty() => Some(w.to_pt()),
         _ => None,
     };

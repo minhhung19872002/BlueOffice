@@ -626,8 +626,7 @@ fn column_edges(
         border as f32 / 16.0
     };
     let hang = match (compat < 15, nested) {
-        (true, true) => -10.8 + 5.4,
-        (true, false) => -5.4,
+        (true, _) => -5.4,
         (false, true) => 5.4,
         (false, false) => 0.0,
     };
@@ -1054,15 +1053,22 @@ fn indents_start_from_the_picture_beside_the_line() {
             ..Document::default()
         });
         let mut rows: Vec<(f32, Parts)> = Vec::new();
+        let mut end = 0.0;
         for line in &l.pages[0].lines {
-            let chars = line_text(line).matches('q').count();
-            if chars == 0 {
-                continue;
-            }
-            let part = ((line.fragments[0].x - 85.05).round(), chars);
-            match rows.last_mut() {
-                Some((y, parts)) if (*y - line.top).abs() < 0.1 => parts.push(part),
-                _ => rows.push((line.top, vec![part])),
+            for f in &line.fragments {
+                let chars = f.text.matches('q').count();
+                if chars == 0 {
+                    continue;
+                }
+                let part = ((f.x - 85.05).round(), chars);
+                match rows.last_mut() {
+                    Some((y, parts)) if (*y - line.top).abs() < 0.1 => match parts.last_mut() {
+                        Some(p) if f.x - end < 8.0 => p.1 += chars,
+                        _ => parts.push(part),
+                    },
+                    _ => rows.push((line.top, vec![part])),
+                }
+                end = f.x + f.width;
             }
         }
         rows.into_iter().take(2).map(|r| r.1).collect()
@@ -1195,10 +1201,11 @@ fn line_spacing_may_reach_into_the_notes_of_older_files() {
         note.runs[0].content.insert(0, RunContent::NoteMark);
         d.footnotes.insert(1, vec![Block::Paragraph(note)]);
         d.default_para.line_spacing = Some(LineSpacing::Exact(Twips(240)));
-        lay(&d).pages[0]
-            .lines
-            .iter()
-            .any(|l| line_text(l) == "last")
+        let l = lay(&d);
+        // The note stays whole on its page.
+        let has = |t: &str| l.pages[0].lines.iter().any(|l| line_text(l).ends_with(t));
+        assert!(has("note"), "{compat}");
+        has("last")
     };
     assert!(last_on_first_page(14));
     assert!(!last_on_first_page(15));
@@ -1258,5 +1265,55 @@ fn a_justified_line_takes_the_longer_part_of_a_word() {
         };
         assert_eq!(head(word, spaces, longer - kept), long, "{word} {spaces}");
         assert_eq!(head(word, spaces, longer - moved), short, "{word} {spaces}");
+    }
+}
+
+/// §17.3.1.14 keepNext on paragraphs of several lines (§17.3.1.44 widowControl on): only the
+/// last two lines go with the next paragraph; before compatibility mode 15 the whole
+/// paragraph, unless it would not end on the page anyway. `room` lines are left, the numbers
+/// are the lines of each paragraph on the first page.
+#[test]
+fn a_kept_paragraph_leaves_the_lines_it_can() {
+    let first = |compat: u16, room: usize, paras: &[(usize, bool)]| -> Vec<usize> {
+        let mut blocks: Vec<Block> = (0..35 - room).map(|_| lines_of("f", 1, false)).collect();
+        for (i, &(n, keep)) in paras.iter().enumerate() {
+            blocks.push(lines_of(&format!("p{i}"), n, keep));
+        }
+        let mut sec = Section::new(blocks);
+        page_35_lines(&mut sec);
+        let l = lay(&Document {
+            sections: vec![sec],
+            compat_mode: Some(compat),
+            ..Document::default()
+        });
+        let mut counts = vec![0; paras.len()];
+        let mut at = None;
+        for line in &l.pages[0].lines {
+            let t = line_text(line);
+            if let Some(i) = t.strip_prefix('p') {
+                at = i.trim().parse::<usize>().ok();
+            }
+            if let Some(i) = at {
+                counts[i] += 1;
+            }
+        }
+        counts
+    };
+    for (room, paras, modern, legacy) in [
+        (3, &[(8, true), (1, false)][..], [3, 0, 0], [3, 0, 0]),
+        (8, &[(8, true), (1, false)], [6, 0, 0], [0, 0, 0]),
+        (9, &[(8, true), (1, false)], [8, 1, 0], [8, 1, 0]),
+        (9, &[(8, true), (4, false)], [6, 0, 0], [0, 0, 0]),
+        (3, &[(3, true), (1, false)], [0, 0, 0], [0, 0, 0]),
+        (4, &[(1, true), (8, true), (1, false)], [1, 3, 0], [1, 3, 0]),
+        (5, &[(1, true), (4, true), (1, false)], [1, 2, 0], [0, 0, 0]),
+        (6, &[(4, true), (4, true), (1, false)], [4, 2, 0], [4, 2, 0]),
+        (5, &[(4, true), (4, true), (1, false)], [2, 0, 0], [0, 0, 0]),
+        (8, &[(4, true), (4, true), (1, false)], [4, 2, 0], [0, 0, 0]),
+        (6, &[(2, false), (4, true), (2, true)], [2, 2, 0], [2, 0, 0]),
+    ] {
+        let n = paras.len();
+        assert_eq!(first(15, room, paras), modern[..n], "15: {room} {paras:?}");
+        assert_eq!(first(14, room, paras), legacy[..n], "14: {room} {paras:?}");
     }
 }

@@ -486,7 +486,13 @@ fn a_cambria_line_keeps_cambria_height() {
 /// marks shown it takes the width of its "¬" mark, as in the reference.
 #[test]
 fn an_optional_hyphen_shows_with_the_formatting_marks() {
-    let d = doc(vec![para("optional\u{00AD}hyphen", 0, 0, SINGLE)]);
+    let mut run = Run::text("optional", RunProps::default());
+    run.content.push(RunContent::SoftHyphen);
+    run.content.push(RunContent::Text("hyphen".into()));
+    let d = doc(vec![Block::Paragraph(Paragraph::new(
+        ParaProps::default(),
+        vec![run],
+    ))]);
     let width = |show: bool| {
         let opts = LayoutOptions {
             marks: MarkFilter {

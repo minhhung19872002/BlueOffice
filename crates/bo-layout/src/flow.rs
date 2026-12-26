@@ -1679,7 +1679,7 @@ impl Flow {
                 if k + 1 == sec.blocks.len() && p.plain_text().is_empty() {
                     mark = self.pages.last().map(|pg| pg.lines.len());
                 }
-                self.place_para(ctx, pb, None, Some(p), false)?;
+                self.place_para(ctx, pb, &Keep::default(), Some(p), false)?;
             }
         }
         Ok(mark)
@@ -1712,7 +1712,7 @@ impl Flow {
             self.pages.len(),
             self.pages.last().map_or(0, |p| p.lines.len()),
         );
-        self.place_para(ctx, &mark, None, src, false)?;
+        self.place_para(ctx, &mark, &Keep::default(), src, false)?;
         if self.pages.len() == from.0 {
             let to = self.pages.last().map_or(0, |p| p.lines.len());
             let pg = from.0.saturating_sub(1);
@@ -2185,6 +2185,12 @@ impl Flow {
             .map(|l| l.top + l.height)
             .reduce(f32::max)
         {
+            // The spacing below the last line may lie in the notes: see `fit_count`.
+            let t = if ctx.doc.modern_layout() {
+                t
+            } else {
+                t.min(y + band.text_h)
+            };
             self.text_bottom = Some(self.text_bottom.map_or(t, |x| x.max(t)));
         }
         if let Some(page) = self.pages.last_mut() {
@@ -2420,12 +2426,12 @@ impl Flow {
 
     /// Place a paragraph applying spacing, keep and widow rules
     /// (ECMA-376 Part 1, §17.3.1.14 keepNext, §17.3.1.15 keepLines, §17.3.1.44 widowControl).
-    /// `keep_with`: the room the chain it starts needs ([`Flow::chain_need`]).
+    /// `keep`: the room it needs with the blocks kept with it ([`Flow::chain_need`]).
     fn place_para(
         &mut self,
         ctx: &mut Ctx<'_>,
         pb: &ParaBlock,
-        keep_with: Option<f32>,
+        keep: &Keep,
         src: Option<&Paragraph>,
         joined_below: bool,
     ) -> Result<(), LayoutError> {
@@ -2476,8 +2482,9 @@ impl Flow {
         }
         let total = pb.height();
         let full = self.full_height();
-        let need = keep_with
-            .or_else(|| ((pb.keep_lines || pb.keep_next) && total <= full).then_some(total));
+        let whole = pb.keep_lines || pb.keep_next && !splits(pb);
+        let need = keep.need(self.bottom - self.foot_h + self.foot_slack - self.y);
+        let need = need.or_else(|| (whole && total <= full).then_some(total));
         if self.room_ahead() && need.is_some_and(|h| !self.fits(self.y, h, 0.0, self.foot_slack)) {
             self.next_room();
         }
@@ -2635,6 +2642,18 @@ impl Flow {
             let remaining = n - i;
             let mut take = fit.min(remaining);
             let breaks_inside = pb.lines[i..i + take].iter().any(|l| l.brk != Brk::None);
+            // §17.3.1.14: the paragraph ends here but the block it is kept with does not
+            // fit: the last lines widow control keeps together go with that block.
+            if let Some(after) = keep.after.filter(|_| take == remaining && !breaks_inside) {
+                let rest: f32 = pb.lines[i..].iter().map(|l| l.h).sum();
+                let tail = 1 + usize::from(pb.widow_control);
+                if splits(pb)
+                    && remaining > tail
+                    && !self.fits(self.y, rest + after, 0.0, self.foot_slack)
+                {
+                    take = remaining - tail;
+                }
+            }
             if take < remaining && !breaks_inside {
                 if pb.widow_control && remaining >= 2 {
                     if remaining - take == 1 && take >= 1 {
@@ -3299,10 +3318,15 @@ impl Flow {
     }
 
     /// Room needed from block `k` on by the blocks kept together there (ECMA-376 Part 1,
-    /// §17.3.1.14 keepNext): the paragraphs with keepNext whole, the rows whose first
-    /// paragraph has it whole, and the part of the first block without it that must share
-    /// the page. `cur`: block `k`, or `None` to count only what follows it. Blocks built on
-    /// the way go to `ahead`; the count stops once it is more than a page.
+    /// §17.3.1.14 keepNext): the paragraphs with keepNext, the rows whose first paragraph
+    /// has it whole, and the part of the first block without it that must share the page.
+    /// `cur`: block `k`, or `None` to count only what follows it. Blocks built on the way
+    /// go to `ahead`; the count stops once it is more than a page.
+    ///
+    /// A keepNext paragraph that may split ([`splits`]) only keeps its first lines with the
+    /// block above and its last lines with the one below. Before compatibility mode 15 that
+    /// holds when it does not end on the page; one that does moves whole (measured, 270
+    /// cases of 1 to 8 lines per mode).
     ///
     /// Measured black-box in the reference word processor (docs/ui/REPORT.md, layout
     /// round 17, 46 cases on a 35-line page): chains of 5 paragraphs, paragraph + table +
@@ -3316,8 +3340,10 @@ impl Flow {
         k: usize,
         cur: Option<&Built>,
         ahead: &mut VecDeque<(Built, u32)>,
-    ) -> Result<f32, LayoutError> {
+    ) -> Result<Keep, LayoutError> {
         let full = self.full_height();
+        let modern = ctx.doc.modern_layout();
+        let mut stops = Vec::new();
         let mut need = 0.0f32;
         // The paragraph above in the chain; its space after is not in `need` yet.
         let mut above: Option<ParaBlock> = None;
@@ -3333,7 +3359,7 @@ impl Flow {
                     }
                     match ahead.get(j - k - 1) {
                         Some((b, _)) => b,
-                        None => return Ok(need),
+                        None => return Ok(Keep::new(need, stops)),
                     }
                 }
             };
@@ -3345,7 +3371,7 @@ impl Flow {
                         || p.floating_frame.is_some()
                         || (j > k && p.page_break_before)
                     {
-                        return Ok(need);
+                        return Ok(Keep::new(need, stops));
                     }
                     if j > first {
                         need += above
@@ -3356,7 +3382,13 @@ impl Flow {
                     }
                     let whole = p.height();
                     if !p.keep_next || breaks || whole > full {
-                        return Ok(need + kept_head(p));
+                        return Ok(Keep::new(need + kept_head(p), stops));
+                    }
+                    if splits(p) {
+                        if modern {
+                            return Ok(Keep::new(need + kept_head(p), stops));
+                        }
+                        stops.push((need + whole, need + kept_head(p)));
                     }
                     need += whole;
                     above = Some(ParaBlock {
@@ -3366,13 +3398,13 @@ impl Flow {
                 }
                 Built::Table(t) => {
                     if t.float.is_some() || t.rows.is_empty() {
-                        return Ok(need);
+                        return Ok(Keep::new(need, stops));
                     }
                     let last = row_keeps(ctx.doc, t, t.rows.len() - 1);
                     need += above.take().map_or(0.0, |a| a.space_after)
                         + rows_need(ctx.doc, t, 0, 0.0, full);
                     if !last || !(0..t.rows.len()).all(|i| row_keeps(ctx.doc, t, i)) {
-                        return Ok(need);
+                        return Ok(Keep::new(need, stops));
                     }
                 }
             }
@@ -3380,7 +3412,7 @@ impl Flow {
                 break;
             }
         }
-        Ok(need)
+        Ok(Keep::new(need, stops))
     }
 
     /// Build block `k` of section `si`; returns it with the body id of its first paragraph.
@@ -3628,23 +3660,35 @@ impl Flow {
                 };
                 // §17.3.1.14 keepNext: the blocks kept together from here on move together.
                 let chained = k > 0 && keeps_next(ctx.doc, &sec.blocks[k - 1]);
-                let keep_with = match &cur {
+                let mut keep = Keep::default();
+                match &cur {
                     Built::Para(pb)
-                        if pb.keep_next
-                            && !chained
-                            && pb.frame.is_none()
-                            && pb.floating_frame.is_none() =>
+                        if pb.keep_next && pb.frame.is_none() && pb.floating_frame.is_none() =>
                     {
-                        Some(self.chain_need(ctx, si, &sec.blocks, k, Some(&cur), &mut next)?)
+                        if !chained {
+                            keep =
+                                self.chain_need(ctx, si, &sec.blocks, k, Some(&cur), &mut next)?;
+                        }
+                        if ctx.doc.modern_layout() && splits(pb) {
+                            let gap = self.chain_need(ctx, si, &sec.blocks, k, None, &mut next)?;
+                            let (space, before) = match next.front() {
+                                Some((Built::Para(n), _)) => (paragraph_gap(pb, n), n.space_before),
+                                _ => (pb.space_after, 0.0),
+                            };
+                            keep.after = gap
+                                .total
+                                .map(|t| t - before + space)
+                                .filter(|a| *a <= self.full_height());
+                        }
                     }
                     Built::Table(tb)
                         if tb.float.is_none()
                             && row_keeps(ctx.doc, tb, tb.rows.len().wrapping_sub(1)) =>
                     {
-                        Some(self.chain_need(ctx, si, &sec.blocks, k, None, &mut next)?)
+                        keep = self.chain_need(ctx, si, &sec.blocks, k, None, &mut next)?;
                     }
-                    _ => None,
-                };
+                    _ => {}
+                }
                 // §17.3.1.24: a box shared with the next paragraph (identical borders and
                 // indents) loses its bottom line.
                 let mut joined_below = false;
@@ -3723,13 +3767,13 @@ impl Flow {
                             // r14-04: the next section continues from the last text line).
                             let mut unnumbered = (**pb).clone();
                             unnumbered.numbered = false;
-                            self.place_para(ctx, &unnumbered, keep_with, src, joined_below)?;
+                            self.place_para(ctx, &unnumbered, &keep, src, joined_below)?;
                         } else {
-                            self.place_para(ctx, pb, keep_with, src, joined_below)?;
+                            self.place_para(ctx, pb, &keep, src, joined_below)?;
                         }
                     }
                     Built::Table(tb) => {
-                        self.place_table(ctx, tb, chained, keep_with.unwrap_or(0.0))?;
+                        self.place_table(ctx, tb, chained, keep.total.unwrap_or(0.0))?;
                     }
                     Built::Skip => {}
                 }
@@ -3964,6 +4008,43 @@ fn note_head(bands: &[(f32, Band)], from: usize) -> f32 {
         last += 1;
     }
     bands[last].0 - top + bands[last].1.h
+}
+
+/// Room a block needs with the blocks kept with it (ECMA-376 Part 1, §17.3.1.14 keepNext).
+#[derive(Default)]
+struct Keep {
+    /// Height of the whole chain up to the lines of its last block that must share the page.
+    total: Option<f32>,
+    /// Paragraphs of the chain that may split instead: the height up to their end, and the
+    /// height needed when that is more than the room left.
+    stops: Vec<(f32, f32)>,
+    /// Height the blocks below a paragraph that may split need with its last lines.
+    after: Option<f32>,
+}
+
+impl Keep {
+    fn new(total: f32, stops: Vec<(f32, f32)>) -> Self {
+        Self {
+            total: Some(total),
+            stops,
+            after: None,
+        }
+    }
+
+    /// The height that must fit in `room`.
+    fn need(&self, room: f32) -> Option<f32> {
+        self.stops
+            .iter()
+            .find(|(end, _)| *end > room + EPS)
+            .map(|(_, head)| *head)
+            .or(self.total)
+    }
+}
+
+/// Whether a page may end inside the paragraph (§17.3.1.15 keepLines, §17.3.1.44
+/// widowControl: two lines on both sides).
+fn splits(p: &ParaBlock) -> bool {
+    !p.keep_lines && p.lines.len() >= if p.widow_control { 4 } else { 2 }
 }
 
 /// Height of the lines of the paragraph after a §17.3.1.14 keepNext paragraph that must

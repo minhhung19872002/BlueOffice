@@ -226,7 +226,7 @@ impl ReaderWindow {
         if self.eleven.dialog.is_some() || self.twelve.pw_prompt.is_some() {
             return true;
         }
-        if self.menu.is_some() || self.dialog.is_some() || !self.showing_doc() || self.behind24() {
+        if self.over34() || !self.showing_doc() || self.behind24() {
             return false;
         }
         let typing = self.eleven.typing.is_some();

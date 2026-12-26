@@ -85,11 +85,6 @@ impl ReaderWindow {
         self.ten.marked31.take()
     }
 
-    /// A menu is open.
-    pub(crate) fn menu_shown31(&self) -> bool {
-        self.menu.is_some()
-    }
-
     /// The selected comment when it is a text markup.
     fn mark31(&self) -> Option<&Annot> {
         self.extra.selected.as_ref().filter(|a| a.kind.marks_text())

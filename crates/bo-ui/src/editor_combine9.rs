@@ -512,10 +512,18 @@ impl EditorWindow {
                 }
                 true
             }
-            Input::Release { x, y } | Input::Drag { x, y } | Input::Move { x, y }
+            Input::Release { x, y }
+            | Input::Drag { x, y }
+            | Input::Move { x, y }
+            | Input::Context { x, y }
                 if c.doc_on && inside(c.list, x, y) =>
             {
                 true
+            }
+            // The list lies over the document, which must not scroll under it.
+            Input::Wheel(_) | Input::Zoom(_) => {
+                let (x, y) = self.pointer();
+                c.doc_on && inside(c.list, x, y)
             }
             _ => false,
         }

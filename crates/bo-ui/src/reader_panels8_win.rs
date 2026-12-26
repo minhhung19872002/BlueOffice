@@ -1461,7 +1461,7 @@ impl ReaderWindow {
             }
             return Some(true);
         }
-        if self.covered24() {
+        if self.dialog_over34() {
             return None;
         }
         let panel = self.panel_open().filter(|p| Self::panel8(*p));

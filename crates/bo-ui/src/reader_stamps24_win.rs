@@ -168,6 +168,12 @@ impl ReaderWindow {
             .collect()
     }
 
+    /// The stamp palette and the stamp dialogs are open.
+    pub(crate) fn open34(&self) -> (bool, bool) {
+        let s = &self.m24.stamps;
+        (s.palette.is_some(), s.dialog.is_some())
+    }
+
     pub(crate) fn toggle_palette24(&mut self) {
         if self.m24.stamps.palette.take().is_some() {
             return;
@@ -455,6 +461,10 @@ impl ReaderWindow {
             Input::Resize { .. } | Input::Scale(_) | Input::Maximized(_) => {
                 self.m24.stamps.palette = None;
                 None
+            }
+            Input::Context { x, y } if !inside(g, x, y) => {
+                self.m24.stamps.palette = None;
+                Some(true)
             }
             Input::Tick | Input::Blink => None,
             _ => Some(false),

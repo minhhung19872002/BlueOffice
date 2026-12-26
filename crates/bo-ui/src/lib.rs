@@ -115,6 +115,7 @@ mod editor_index28;
 mod editor_index29;
 mod editor_index30;
 mod editor_join8;
+mod editor_layer34;
 mod editor_look18;
 mod editor_marks27;
 mod editor_measure12;

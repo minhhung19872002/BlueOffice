@@ -856,7 +856,9 @@ impl Shell {
                         if let Some(dir) = f.parent() {
                             let _ = std::fs::create_dir_all(dir);
                         }
-                        if let Err(e) = std::fs::write(&f, &c["host.sigs11:".len()..]) {
+                        if let Err(e) =
+                            bo_savefile::write(&f, &c.as_bytes()["host.sigs11:".len()..])
+                        {
                             self.window.set_status(&format!("{}: {e}", f.display()));
                         }
                     }

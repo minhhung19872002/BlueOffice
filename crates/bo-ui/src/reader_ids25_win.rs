@@ -292,7 +292,7 @@ impl ReaderWindow {
         if self.dialog_open25() {
             return true;
         }
-        if !self.placing25() || self.menu.is_some() || !self.showing_doc() || self.behind24() {
+        if !self.placing25() || self.over34() || !self.showing_doc() || self.behind24() {
             return false;
         }
         match *input {

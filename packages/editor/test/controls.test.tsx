@@ -117,6 +117,24 @@ describe('font controls', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('size box: Escape drops the typed size though the focus moves at once', () => {
+    const run = vi.fn(async () => {});
+    const leave = () => screen.getByTestId('font-size').blur();
+    wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={leave} />);
+    const input = screen.getByTestId('font-size') as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '72' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(input);
+    expect(run).not.toHaveBeenCalled();
+    expect(input.value).toBe('13');
+    // Leaving the box without Escape still applies.
+    input.focus();
+    fireEvent.change(input, { target: { value: '72' } });
+    input.blur();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('size box: the arrow lists every size and a click applies one', () => {
     const run = vi.fn(async () => {});
     wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => {}} />);

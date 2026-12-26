@@ -166,6 +166,7 @@ pub use links_edit::{find_web_addresses, FoundLink};
 pub use markup::{Markup, MarkupKind};
 pub use media_edit::ShapeKind;
 pub use navdata::{Attachment, CommentState, LayerRow};
+pub use objects::redact34::{Leftover, Redacted};
 pub use objects::{image_size, text_lines, NewImage, ObjectKind, PageObject, TextLine};
 pub use openaction::OpenFit;
 pub use optimize::{JpegEncoder, OptimizeOptions, OptimizeReport};

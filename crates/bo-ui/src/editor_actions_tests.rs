@@ -1,5 +1,5 @@
 //! Headless tests of BlueEditor's forms, comments, redaction, signing and conversion.
-use crate::editor_tests::{key, texts, window, Fixed, Rec};
+use crate::editor_tests::{key, pdf, texts, window, Fixed, Rec};
 use crate::reader_window::ReaderRequest;
 use crate::{EditTool, EditorWindow, Input, Key, Mods};
 use bo_pdfread::PdfDocument;
@@ -156,6 +156,36 @@ fn mark_and_apply_redactions() {
     assert_eq!(texts(&mut w), [""]);
     key(&mut w, Key::Letter('z'), true, false);
     assert_eq!(texts(&mut w), ["Page 1"]);
+}
+
+/// Save writes nothing of what was redacted, says where the words may still be, and an undo
+/// after it does not bring them back.
+#[test]
+fn a_redaction_is_for_good_once_saved() {
+    let has = |b: &[u8]| b.windows(6).any(|w| w == b"Page 1");
+    let mut w = window(2);
+    w.doc_edit(|d| d.set_info("Title", "Page 1"))
+        .expect("title");
+    w.after_doc_edit();
+    w.x.marks.push((0, [0.0, 0.0, 612.0, 792.0]));
+    w.x.marks.push((7, [0.0, 0.0, 10.0, 10.0]));
+    w.run("prot.applyRedact", &Fixed);
+    assert_eq!(texts(&mut w), ["Page 1", "Page 2"]);
+    assert_eq!(w.x.marks.len(), 2, "a mark on no page: nothing is done");
+    w.x.marks.pop();
+    w.run("prot.applyRedact", &Fixed);
+    assert_eq!(texts(&mut w), ["", "Page 2"]);
+    let mut rec = crate::editor_tests::Rec::default();
+    w.paint(&mut rec);
+    let said = "Document properties that held these words were removed.";
+    assert!(rec.texts.iter().any(|t| t == said), "{:?}", rec.texts);
+    w.form8.clear();
+    let saved = w.view_mut().expect("view").doc_mut().save().expect("saves");
+    assert!(has(&pdf(2)) && !has(&saved));
+    key(&mut w, Key::Letter('z'), true, false);
+    assert_eq!(texts(&mut w), ["", "Page 2"]);
+    let again = w.view_mut().expect("view").doc_mut().save().expect("saves");
+    assert!(!has(&again));
 }
 
 #[test]

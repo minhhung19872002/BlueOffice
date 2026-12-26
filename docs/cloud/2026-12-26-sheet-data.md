@@ -30,7 +30,51 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - Bước hoàn tác chỉ giữ ô bị xóa, công thức bị viết lại, kết quả mảng và phần cài đặt; không chép các ô khác. `undo_and_redo_give_the_identical_workbook`, `several_changes_go_back_one_by_one`, `the_step_holds_only_what_changed`.
 - Sửa lỗi có sẵn: chèn / xóa hàng phía trên công thức mảng tràn làm nó thành `#SPILL!`, chèn vào giữa để lại giá trị thừa: `array_results_follow_inserted_and_deleted_rows` (đã thấy lỗi trên mã cũ). Phần này chạm vùng công thức mảng của agent khác, cần để ý khi gộp (`ops.rs` thêm một dòng, mã ở `spill_cells.rs`).
 
+## Đợt 2
+
+### 6. E2E cho tính năng mới
+- `sheet-data-more.spec.ts`: `a pivot of related tables is filtered by its measures`, `query steps fill down and pivot; an added column survives a refresh`, `Flash Fill suggests the rest of a row`, `a form control takes its page when it prints and none when it does not`, `analysis tools draw their charts and make patterned numbers`.
+
+### 7. Làm mới truy vấn, đổi tên cột
+- Ghi chú, bình luận, liên kết, định dạng có điều kiện, kiểm tra dữ liệu và sparkline trên cột người dùng đi theo hàng; điều kiện AutoFilter của bảng được giữ và lọc lại.
+- Đổi tên cột ở đầu bảng theo vào mô hình dữ liệu và các bước truy vấn (`bo-query/src/follow.rs`).
+- Test: bo-engine `sheet_query_follow` (6), bo-query `follow` (5).
+- Giới hạn: trạng thái sắp xếp của bảng không áp lại khi làm mới; định dạng có điều kiện trải nhiều cột mà sau đó tách rời có thể đọc sai cột tương đối; pivot thường (không qua mô hình) trên bảng không theo tên cột mới.
+
+### 8. Chèn / xóa ô
+- Bước hoàn tác không chụp cả sổ. Khi có trang bị khóa thì vẫn chụp cả sổ như cũ.
+- Đo trên 1 triệu ô (200.000 hàng × 5 cột, một cột công thức), bản release, 3 lần mỗi ca, `BO_BENCH_MEMORY=1` của `sheet_big`; bộ nhớ là phần RSS tăng thêm:
+
+| Ca | Lệnh, trước → sau | Hoàn tác, trước → sau | Bộ nhớ, trước → sau |
+| --- | --- | --- | --- |
+| Chèn, đẩy xuống | 0,92–1,05 → 0,97–0,98 s | ~0,45 → 0,86–0,89 s | 366–368 → 204 MiB |
+| Chèn, đẩy phải | 0,61–0,83 → 0,65–0,67 s | 0,45–0,5 → 0,54–0,55 s | 366 → 204–206 MiB |
+| Xóa, kéo lên | 0,91–0,95 → 0,96–0,98 s | ~0,45 → 0,86–0,88 s | 366 → 204–205 MiB |
+| Xóa, kéo trái | 0,61–0,62 → 0,64–0,65 s | ~0,45 → 0,54–0,55 s | 366–368 → 204 MiB |
+
+  Bộ nhớ giảm khoảng 44 %, thời gian lệnh gần như không đổi, **hoàn tác chậm hơn** (gần gấp đôi khi dời dọc) vì phải dời ngược và tính lại thay vì trả lại bản chụp.
+- Sửa lỗi có sẵn: dời ô không mang theo bình luận, định dạng có điều kiện, kiểm tra dữ liệu, sparkline, bảng, pivot và vùng công thức mảng; xóa ô / hàng đầu của một quy tắc làm công thức của nó thành `#REF!` (đã thấy đỏ khi tắt phần sửa).
+- Công thức mảng nhập bằng Ctrl+Shift+Enter: trước đây xóa hàng cắt được một phần mảng. Tài liệu công khai nói mảng nhiều ô chỉ đổi được nguyên cả mảng, nên nay chèn / xóa cắt ngang bị từ chối, xóa trọn mảng thì được. Mảng động: xóa ô công thức thì mất kết quả, giữ như cũ. Dời ô làm rách một bảng cũng bị từ chối. Nguồn: <https://support.microsoft.com/en-us/office/rules-for-changing-array-formulas-8a80c2c1-44c1-42c3-88c1-37a3a7c2d367>, <https://support.microsoft.com/en-us/excel/guidelines-and-examples-of-array-formulas>, <https://techcommunity.microsoft.com/t5/Excel/Getting-this-message-quot-This-won-t-work-because-it-would-move/m-p/309739>.
+- Test: bo-sheet `band_tests` (5), bo-engine `structure_undo_tests` (thêm 3).
+- Chưa làm: biểu đồ, hình, điều khiển đứng yên khi chỉ dời ô; ô gộp bị cắt một phần giữ như cũ.
+
+### 9. SHEET-ATP-001
+- Biểu đồ đầu ra: tần suất (kèm % tích lũy), trung bình trượt, làm trơn mũ, phần dư và giá trị ước lượng theo từng X, xác suất chuẩn (kèm bảng); phân phối "theo mẫu". Mã ở `analysis/plots.rs`, chỉ dùng API biểu đồ có sẵn.
+- Test: bo-sheet `patterned_numbers_repeat_each_number_and_the_run`, `normal_probability_pairs_sorted_values_with_their_middle_share`; bo-engine `a_histogram_draws_its_frequencies_and_share`, `a_regression_draws_a_chart_for_each_x`, `a_smoothed_series_with_gaps_keeps_its_own_numbers`; `analysis.test.tsx`.
+- **Lỗi thấy ở vùng tránh (bộ vẽ biểu đồ), chưa sửa:** điểm trống hoặc `#N/A` của đường bị vẽ thành 0, dù tệp ghi `dispBlanksAs="gap"`; đường dự báo vì thế bắt đầu từ 0. Trục phụ của % tích lũy hiện 0–1,2 chứ không phải phần trăm.
+
+### 10. SHEET-DATA-002
+- Không sửa mã. Theo hiểu biết của tôi, OOXML không có chỗ lưu vòng khoanh dữ liệu không hợp lệ (chưa tra lại toàn bộ đặc tả), nên để tạm thời là hợp lý. So bố cục Consolidate liên kết cần Excel, không làm được ở đây.
+
+### 11. SHEET-VIEW-001
+- "Bấm để thêm dữ liệu" trên trang trống và sửa đầu / chân trang tại chỗ **đã có sẵn trong mã**; thêm E2E cho trang trống, đầu / chân trang đã có E2E.
+- Dạng xem riêng (Xem › Custom Views › My Own View): lọc và ẩn hàng chỉ mình thấy; không gửi cho người khác, không ghi vào tệp; hàng người khác chèn vẫn được theo đúng. Mã ở `bo-sheet/src/own_view.rs`.
+- **Sắp xếp riêng chưa có:** sắp xếp dời ô thật, nên trong dạng xem riêng nó bị từ chối kèm lời giải thích. Dạng xem riêng mất khi rời hoặc đóng tệp, không đặt tên lưu lại được. Ẩn cột vẫn là chung.
+- Test: bo-engine `collab_sheet`: `a_filter_in_an_own_view_is_seen_by_nobody_else`, `a_file_saved_from_an_own_view_has_the_shared_sheet`, `an_own_view_does_not_sort_the_cells_of_everybody`; E2E `sheet-views.spec.ts`. Cộng tác chỉ thử giữa hai engine, chưa thử qua máy chủ thật (cần .NET).
+
 ## Kết quả kiểm
+
+### Đợt 1
 
 - bo-sheet, bo-xlsx, bo-query, bo-formula: qua. sheet-editor: 392 test qua. clippy, fmt, tsc, eslint, prettier: sạch.
 - bo-engine toàn bộ: còn **2 test đỏ, đỏ sẵn ở `12258291`** (đã chạy lại ở đó): `recommended_charts_follow_the_data` (`sheet_quick_analysis`), `slide_display_list_snapshots` (`slides`). Đều thuộc biểu đồ, không sửa.
@@ -39,29 +83,36 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
   - Đã chạy: `sheet`, `sheet-pivot*`, `sheet-datamodel`, `sheet-query`, `sheet-slicer`, `sheet-timeline`, `sheet-notes`, `sheet-flash-ttc-layout`, `sheet-array-links`, `sheet-views`, `sheet-merged-cells`, `sheet-outline-tools`, `sheet-whatif`, `office-behaviour-sheet-data`.
   - `sheet-notes` đỏ một lần (hết 60 giây chờ tải về, khi máy đang chạy việc khác), chạy lại thì qua; chưa tìm nguyên nhân.
 
+
+### Đợt 2
+- bo-sheet, bo-xlsx, bo-query: qua. bo-engine `--lib` (577) và `collab_sheet` (17): qua sau mục 11. 29 tệp test `sheet_*` chạy sau mục 8 (chưa chạy lại sau mục 9, 11): chỉ đỏ `recommended_charts_follow_the_data` (đỏ sẵn). Không chạy lại toàn bộ bo-engine vì đĩa đã đầy một lần.
+- sheet-editor 394 test qua; clippy, fmt, tsc, eslint, prettier sạch.
+- `bo-cli validate --openxml off`: tệp sinh ra ở mục 7 và 9 hợp lệ. Hình biểu đồ mục 9 đã xem qua `bo-cli render`.
+- E2E Chromium (WASM mới): 49 test của `sheet-data-more`, `sheet-views`, `sheet-query`, `sheet-datamodel`, `sheet-outline-tools`, `sheet-array-links`, `sheet-merged-cells`, `office-behaviour-sheet-data`, `sheet-ribbon-r2`, `sheet-notes`: 48 qua (hai test mới của `sheet-views` lúc đầu đỏ do test chờ sai, sửa test rồi qua), **1 chập chờn**:
+  - `sheet-notes.spec.ts:19` đỏ khoảng một nửa số lần chạy (đã đỏ một lần ở đợt 1). Có hai kiểu. Kiểu thứ nhất: lúc nhấn Ctrl+S ô vẫn đang ở chế độ nhập nên không lưu; nghi do chữ gõ ngay sau Shift+F2 vào ô thay vì vào ghi chú. Kiểu thứ hai: Ctrl+O ngay sau khi tải lại trang không mở hộp chọn tệp, chưa rõ nguyên nhân. Chưa sửa, chưa so với bản gốc.
+
 ## Chưa kiểm
 
 - OpenXmlValidator (máy không có .NET), Excel, Windows, bản desktop Tauri.
-- Chưa có E2E cho tính năng mới (chỉ vitest và test engine).
 - Hình điều khiển khi in là kiểu vẽ riêng, chưa so với bản đối chiếu.
 - Lề 0,7 in của đầu / chân trang khi `alignWithMargins="0"` là giả định, chưa đo.
-- Chưa đo thời gian và bộ nhớ của mục 5.
 
 ## Còn lại
 
-- Đổi tên cột ở đầu bảng chưa theo vào mô hình dữ liệu.
-- Khi làm mới truy vấn: ghi chú, liên kết và định dạng có điều kiện trên ô người dùng giữ vị trí cũ, không theo hàng; điều kiện AutoFilter bị đặt lại.
 - Giao diện "hiện mục không có dữ liệu" nằm ở Field Settings (vùng tránh); engine đã có.
 - Flash Fill theo hàng chỉ chạy khi hàng có nhiều ô trống hơn cột.
 - Ảnh bitmap nhúng trong metafile của điều khiển ActiveX chưa in.
-- Chèn / xóa hàng cột vẫn tính lại cả sổ; "chèn / xóa ô" (dời ô) vẫn chụp cả sổ.
-- Xóa hàng chứa ô gốc của công thức mảng thì xóa luôn kết quả của mảng.
+- Chèn / xóa hàng cột vẫn tính lại cả sổ.
+- Sắp xếp riêng trong dạng xem riêng; các giới hạn ghi ở mục 7, 8, 9.
 
 ## Tệp đã sửa
 
+- `crates/bo-engine/benches/sheet_big.rs`
 - `crates/bo-engine/src/sheet.rs`
+- `crates/bo-engine/src/sheet/analysis_cmd.rs`
 - `crates/bo-engine/src/sheet/audit_cmd.rs`
 - `crates/bo-engine/src/sheet/cmd.rs`
+- `crates/bo-engine/src/sheet/collab.rs`
 - `crates/bo-engine/src/sheet/flash_cmd.rs`
 - `crates/bo-engine/src/sheet/formctl_cmd.rs`
 - `crates/bo-engine/src/sheet/formctl_print.rs`
@@ -71,24 +122,35 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - `crates/bo-engine/src/sheet/print_job.rs`
 - `crates/bo-engine/src/sheet/print_tests.rs`
 - `crates/bo-engine/src/sheet/query_cmd.rs`
+- `crates/bo-engine/src/sheet/sortfilter_cmd.rs`
 - `crates/bo-engine/src/sheet/structure_undo.rs`
 - `crates/bo-engine/src/sheet/structure_undo_tests.rs`
 - `crates/bo-engine/src/sheet/table_cmd.rs`
 - `crates/bo-engine/src/sheet/view_cmd.rs`
+- `crates/bo-engine/tests/collab_sheet.rs`
 - `crates/bo-engine/tests/sheet_datamodel.rs`
 - `crates/bo-engine/tests/sheet_flashfill.rs`
 - `crates/bo-engine/tests/sheet_form_print.rs`
+- `crates/bo-engine/tests/sheet_query_follow.rs`
 - `crates/bo-engine/tests/sheet_query_keep.rs`
 - `crates/bo-formula/src/eval.rs`
 - `crates/bo-formula/src/functions/lookup.rs`
 - `crates/bo-formula/src/trace.rs`
 - `crates/bo-formula/src/workbook.rs`
+- `crates/bo-model/src/sheet.rs`
 - `crates/bo-model/src/sheet/form_control.rs`
 - `crates/bo-query/src/def.rs`
+- `crates/bo-query/src/follow.rs`
 - `crates/bo-query/src/lib.rs`
 - `crates/bo-query/src/steps.rs`
 - `crates/bo-query/src/steps_shape.rs`
 - `crates/bo-query/src/tests.rs`
+- `crates/bo-sheet/src/analysis.rs`
+- `crates/bo-sheet/src/analysis/plots.rs`
+- `crates/bo-sheet/src/analysis/tests.rs`
+- `crates/bo-sheet/src/band.rs`
+- `crates/bo-sheet/src/band_tests.rs`
+- `crates/bo-sheet/src/chart.rs`
 - `crates/bo-sheet/src/datamodel/check.rs`
 - `crates/bo-sheet/src/datamodel/eval.rs`
 - `crates/bo-sheet/src/datamodel/expr.rs`
@@ -99,6 +161,7 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - `crates/bo-sheet/src/datamodel/tests/pivot_reports.rs`
 - `crates/bo-sheet/src/lib.rs`
 - `crates/bo-sheet/src/ops.rs`
+- `crates/bo-sheet/src/own_view.rs`
 - `crates/bo-sheet/src/pivot/calc.rs`
 - `crates/bo-sheet/src/pivot/compute.rs`
 - `crates/bo-sheet/src/pivot/compute/model.rs`
@@ -108,6 +171,7 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - `crates/bo-sheet/src/spill_cells.rs`
 - `crates/bo-sheet/src/table.rs`
 - `crates/bo-sheet/src/table_reload.rs`
+- `crates/bo-sheet/src/table_reload/follow.rs`
 - `crates/bo-sheet/src/timeline.rs`
 - `crates/bo-xlsx/src/formctl.rs`
 - `docs/cloud/2026-12-26-sheet-data.md`
@@ -116,10 +180,12 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - `packages/i18n/src/locales/en-US.json`
 - `packages/i18n/src/locales/vi-VN.json`
 - `packages/platform/src/sheet.ts`
+- `packages/platform/src/sheetCommandKinds.ts`
 - `packages/platform/src/sheetQuery.ts`
 - `packages/platform/src/sheetViews.ts`
 - `packages/sheet-editor/src/BlueSheetEditor.tsx`
 - `packages/sheet-editor/src/SheetEditor.module.css`
+- `packages/sheet-editor/src/analysis.tsx`
 - `packages/sheet-editor/src/dataModel.tsx`
 - `packages/sheet-editor/src/formControls.tsx`
 - `packages/sheet-editor/src/pageLayout.tsx`
@@ -127,6 +193,12 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - `packages/sheet-editor/src/queries.tsx`
 - `packages/sheet-editor/src/queryModel.ts`
 - `packages/sheet-editor/src/queryMoreSteps.tsx`
+- `packages/sheet-editor/src/ribbonTabs.tsx`
+- `packages/sheet-editor/src/sheetViews.tsx`
+- `packages/sheet-editor/test/analysis.test.tsx`
 - `packages/sheet-editor/test/dataModel.test.tsx`
 - `packages/sheet-editor/test/formControls.test.tsx`
 - `packages/sheet-editor/test/queries.test.tsx`
+- `packages/ui/src/icons/color-sheet.tsx`
+- `tests/e2e/specs/sheet-data-more.spec.ts`
+- `tests/e2e/specs/sheet-views.spec.ts`

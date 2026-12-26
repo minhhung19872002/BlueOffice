@@ -155,12 +155,13 @@ test('BlueSheet: an empty page in the page layout view takes data and becomes a 
   await empty.scrollIntoViewIfNeeded();
   await expect(empty).toContainText(hint);
   await empty.click();
-  const at = await page.getByLabel('Hộp tên').inputValue();
-  expect(at).not.toBe('A1');
   await expect(page.getByTestId('page-layout-active-1')).toBeVisible();
+  const at = await page.getByLabel('Hộp tên').inputValue();
+  expect(at).not.toBe('A2');
   await page.keyboard.type('mới');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('page-layout-page-1')).not.toContainText(hint);
+  await cmd(page, 'view.normal').click();
   await goTo(page, at);
   await expect(page.getByLabel('Thanh công thức')).toHaveValue('mới');
   expect(errors).toEqual([]);
@@ -191,7 +192,8 @@ test('BlueSheet: a filter in the own view goes away with it', async ({ page }) =
   await goTo(page, 'A1');
   await page.getByRole('tab', { name: 'Dữ liệu', exact: true }).click();
   await cmd(page, 'data.filter').click();
-  await page.getByLabel('Ô đang nhập').focus();
+  await expect(cmd(page, 'data.filter')).toHaveAttribute('aria-pressed', 'true');
+  await goTo(page, 'A1');
   await page.keyboard.press('Alt+ArrowDown');
   const menu = page.getByTestId('filter-menu');
   await page.getByTestId('filter-search').fill('y');

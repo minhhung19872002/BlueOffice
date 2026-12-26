@@ -219,6 +219,9 @@ struct NotePiece {
     y: f32,
 }
 
+/// How often one page may be laid out again for its floats and footnotes.
+const MAX_PAGE_RESTARTS: u32 = 200;
+
 /// Pieces of a footnote area, the first line that does not fit (note, line) and the
 /// tallest column (see [`plan_notes`]).
 type NotePlan = (Vec<NotePiece>, Option<(usize, usize)>, f32);
@@ -2609,6 +2612,11 @@ impl Flow {
         while idx < tb.rows.len() {
             let mut row = tb.rows[idx].clone();
             let mut continuation = false;
+            // The row (or what is left of it) was moved to this column and nothing of it is
+            // placed yet: it is placed here whatever its height, so every column passed
+            // takes a part of the table.
+            let mut moved = false;
+            let mut short = self.cols.len();
             loop {
                 let notes = row_notes(&row);
                 let (add, slack) = self.notes_need(ctx, &notes)?;
@@ -2623,18 +2631,28 @@ impl Flow {
                     if let Some((a, b)) = split_row(&row, avail) {
                         self.place_row(ctx, row_band(&a, a.h, tb.x, continuation, true), false)?;
                         self.next_column();
-                        self.repeat_headers(ctx, tb, header_count, idx)?;
+                        self.repeat_headers(ctx, tb, header_count, idx, &b)?;
                         row = b;
                         continuation = true;
+                        moved = true;
                         continue;
                     }
                 }
-                if !self.col_has_content {
+                // An empty column that starts below the top of the page (a continuous section)
+                // is passed for a full one by a table repeating its headers.
+                let pass = !self.col_has_content
+                    && header_count > 0
+                    && idx >= header_count
+                    && self.cols_top > self.top + EPS
+                    && short > 0;
+                if (moved || !self.col_has_content) && !pass {
                     self.place_row(ctx, row_band(&row, row.h, tb.x, continuation, false), false)?;
                     break;
                 }
+                short = short.saturating_sub(usize::from(pass));
                 self.next_column();
-                self.repeat_headers(ctx, tb, header_count, idx)?;
+                self.repeat_headers(ctx, tb, header_count, idx, &row)?;
+                moved = true;
                 continuation = continuation || idx > 0;
             }
             idx += 1;
@@ -3038,9 +3056,21 @@ impl Flow {
         tb: &TableBox,
         header_count: usize,
         idx: usize,
+        row: &crate::blocks::RowBox,
     ) -> Result<(), LayoutError> {
         if idx < header_count || header_count == 0 {
             return Ok(());
+        }
+        // Headers that leave no room for any part of `row` are not repeated: the row takes
+        // the column alone (with them it would move on for ever).
+        let headers: f32 = tb.rows[..header_count].iter().map(|r| r.h).sum();
+        let (add, slack) = self.notes_need(ctx, &row_notes(row))?;
+        let y = self.skip_excl(self.y + headers, row.h);
+        if !self.fits(y, row.h, add, slack) {
+            let avail = self.bottom - self.foot_h - add + slack - y;
+            if row.cant_split || avail <= 6.0 || split_row(row, avail).is_none() {
+                return Ok(());
+            }
         }
         for r in &tb.rows[..header_count] {
             self.place_row(ctx, row_band(r, r.h, tb.x, false, false), true)?;
@@ -3273,6 +3303,13 @@ impl Flow {
             // The first block that starts on the current page and the flow before it: a
             // picture found above its paragraph lays the page out again from there.
             let mut page_start: Option<(usize, Checkpoint)> = None;
+            // Times the current page was laid out again: a page whose floats or notes never
+            // settle keeps its last layout.
+            let mut again = (usize::MAX, 0u32);
+            let mut may_restart = |page: usize| {
+                again = (page, if again.0 == page { again.1 + 1 } else { 1 });
+                again.1 <= MAX_PAGE_RESTARTS
+            };
             while k < sec.blocks.len() {
                 if self.boundary(ctx, si, k, next.is_some() || self.drop.is_some()) {
                     return Ok(());
@@ -3389,7 +3426,7 @@ impl Flow {
                 }
                 k += 1;
                 if std::mem::take(&mut self.back_restart) {
-                    if let Some((k0, cp)) = page_start.clone() {
+                    if let Some((k0, cp)) = page_start.clone().filter(|p| may_restart(p.1.page)) {
                         let page = cp.page;
                         let first: Vec<_> = self
                             .placed_floats
@@ -3406,7 +3443,7 @@ impl Flow {
                 }
                 // A footnote area grown under finished columns: the page again with it.
                 if std::mem::take(&mut self.note_restart) {
-                    if let Some((k0, cp)) = page_start.clone() {
+                    if let Some((k0, cp)) = page_start.clone().filter(|p| may_restart(p.1.page)) {
                         let page = cp.page;
                         // The floors found on this page and the next survive the rewind.
                         let keep: Vec<(usize, f32)> =

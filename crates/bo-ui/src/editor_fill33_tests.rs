@@ -154,7 +154,12 @@ fn the_hand_puts_an_editing_tool_down() {
 
 #[test]
 fn a_drop_down_list_is_white_while_it_has_the_keyboard() {
-    let mut w = crate::editor_fields12::tests::form_window(1);
+    // The form without the design tool that window has on.
+    let form = crate::editor_fields12::tests::form_window(1);
+    let bytes = form.view().expect("view").doc().snapshot().expect("bytes");
+    let doc = bo_pdfread::PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("pdf");
+    let mut w = window(1);
+    w.open(doc, "form.pdf", None);
     let v = w.view().expect("view");
     assert_eq!(v.plain33(), None);
     let city = v.doc().form_fields().into_iter().find(|f| f.name == "city");

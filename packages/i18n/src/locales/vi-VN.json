@@ -142,7 +142,14 @@
       "largest": "Chỉ bên rộng hơn"
     },
     "distanceText": "Khoảng cách tới chữ",
-    "original": "Cỡ gốc"
+    "original": "Cỡ gốc",
+    "relative": "Vị trí tương đối",
+    "percent": "Phần trăm",
+    "relativeSize": {
+      "title": "Kích thước tương đối",
+      "height": "Chiều cao tương đối",
+      "width": "Chiều rộng tương đối"
+    }
   },
   "alignTab": {
     "title": "Tab căn chỉnh",

@@ -1995,6 +1995,7 @@ fn read_drawing_frame(
     let mut anchor: Option<Anchor> = None;
     let mut in_polygon = false;
     let mut in_align = false;
+    let mut percent = PercentReader::default();
     let mut axis = 0u8; // 1 = positionH, 2 = positionV
                         // SmartArt ([MS-ODRAWXML] dgm:relIds): data model part relationship id.
     let mut diagram_data: Option<String> = None;
@@ -2014,9 +2015,14 @@ fn read_drawing_frame(
                 if n == b"align" {
                     in_align = false;
                 }
+                percent.end(&n);
                 if r.depth() == end {
                     break;
                 }
+                continue;
+            }
+            Event::Text(t) if percent.wants_text() => {
+                percent.text(unescape(t.as_ref()).trim());
                 continue;
             }
             Event::Text(t) if axis != 0 => {
@@ -2042,8 +2048,16 @@ fn read_drawing_frame(
             Event::Eof => return Err(r.err("unexpected EOF in w:drawing").into()),
             _ => continue,
         };
-        let _ = is_start;
+        if is_start {
+            percent.start(&name(&e), attr(&e, b"relativeFrom"));
+        }
         match name(&e).as_slice() {
+            // §20.1.2.2.19 graphicFrameLocks (Lock aspect ratio)
+            b"graphicFrameLocks" => {
+                img.set_lock_aspect(
+                    attr(&e, b"noChangeAspect").map(|v| matches!(v.as_str(), "1" | "true")),
+                );
+            }
             // §20.4.2.3 anchor
             b"anchor" => {
                 anchor = Some(Anchor {
@@ -2219,6 +2233,7 @@ fn read_drawing_frame(
         }
     }
     img.anchor = anchor;
+    percent.finish(&mut img);
     // SmartArt: show the pre-rendered drawing ([MS-ODRAWXML] §2.3.2 diagramDrawing,
     // referenced by `dsp:dataModelExt/@relId` of the data model part).
     if img.media.is_empty() {
@@ -2239,6 +2254,77 @@ fn read_drawing_frame(
         }
     }
     Ok(img)
+}
+
+/// Percentages of a floating object while its frame is read ([MS-DOCX] `wp14:pctPosHOffset`,
+/// `pctPosVOffset`, `sizeRelH` / `pctWidth`, `sizeRelV` / `pctHeight`). A position stands in an
+/// `mc:Choice`; its `mc:Fallback` has the offset from the page, which the anchor keeps.
+#[derive(Default)]
+struct PercentReader {
+    from: String,
+    open: Option<&'static str>,
+    found: bo_model::relative::Percents,
+}
+
+impl PercentReader {
+    fn start(&mut self, el: &[u8], relative: Option<String>) {
+        match el {
+            b"positionH" | b"positionV" | b"sizeRelH" | b"sizeRelV" => {
+                self.from = relative.unwrap_or_else(|| "margin".into());
+            }
+            b"pctPosHOffset" => self.open = Some("x"),
+            b"pctPosVOffset" => self.open = Some("y"),
+            b"pctWidth" => self.open = Some("width"),
+            b"pctHeight" => self.open = Some("height"),
+            _ => {}
+        }
+    }
+
+    fn end(&mut self, el: &[u8]) {
+        if el.starts_with(b"pct") {
+            self.open = None;
+        }
+    }
+
+    fn wants_text(&self) -> bool {
+        self.open.is_some()
+    }
+
+    fn text(&mut self, v: &str) {
+        let Ok(value) = v.parse::<i32>() else { return };
+        let p = Some(bo_model::relative::Percent {
+            relative: self.from.clone(),
+            value,
+            gave: Emu(0),
+        });
+        match self.open {
+            Some("x") => self.found.x = p,
+            Some("y") => self.found.y = p,
+            // A size of 0 % is how the reference says that the size is not relative.
+            Some("width") if value > 0 => self.found.width = p,
+            Some("height") if value > 0 => self.found.height = p,
+            _ => {}
+        }
+    }
+
+    fn finish(self, img: &mut Image) {
+        let mut p = self.found;
+        let (w, h) = (img.width, img.height);
+        let Some(a) = img.anchor.as_mut().filter(|_| !p.is_empty()) else {
+            return;
+        };
+        for (p, gave) in [
+            (&mut p.width, w),
+            (&mut p.height, h),
+            (&mut p.x, a.x),
+            (&mut p.y, a.y),
+        ] {
+            if let Some(p) = p {
+                p.gave = gave;
+            }
+        }
+        a.percent = Some(Box::new(p));
+    }
 }
 
 // ---------------------------------------------------------------- properties

@@ -2442,6 +2442,9 @@ pub struct Anchor {
     /// Layout › Position options (`locked`, `allowOverlap`, `layoutInCell`).
     #[serde(default, skip_serializing_if = "AnchorFlags::is_default")]
     pub flags: AnchorFlags,
+    /// Size and position as a percentage of the page or its margins ([MS-DOCX] `wp14`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<Box<crate::relative::Percents>>,
 }
 
 /// Switches of a floating object (ECMA-376 Part 1, §20.4.2.3 anchor), each `false` for the value
@@ -2655,6 +2658,10 @@ pub struct ObjectLabel {
     pub name: String,
     /// `hidden`: a floating object is not drawn and text does not wrap around it.
     pub hidden: bool,
+    /// Lock aspect ratio (`noChangeAspect` of §20.1.2.2.19 graphicFrameLocks); `None` when the
+    /// file does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock_aspect: Option<bool>,
 }
 
 impl ObjectLabel {
@@ -2674,12 +2681,31 @@ impl ObjectLabel {
             Box::new(Self {
                 name: name.to_owned(),
                 hidden,
+                lock_aspect: None,
             })
         })
     }
 }
 
 impl Image {
+    /// Width and height keep their proportion when one is changed: what the object says, else
+    /// yes for a picture and no for a shape.
+    pub fn locks_aspect(&self) -> bool {
+        self.lock_aspect().unwrap_or(self.shape.is_none())
+    }
+
+    /// What the object itself says about [`Image::locks_aspect`].
+    pub fn lock_aspect(&self) -> Option<bool> {
+        self.label.as_ref().and_then(|l| l.lock_aspect)
+    }
+
+    /// Sets [`Image::lock_aspect`].
+    pub fn set_lock_aspect(&mut self, lock: Option<bool>) {
+        let mut l = self.label.take().unwrap_or_default();
+        l.lock_aspect = lock;
+        self.label = (*l != ObjectLabel::default()).then_some(l);
+    }
+
     /// The object is floating and hidden (§20.4.2.5 docPr `hidden`).
     pub fn is_hidden(&self) -> bool {
         self.anchor.is_some() && self.label.as_ref().is_some_and(|l| l.hidden)

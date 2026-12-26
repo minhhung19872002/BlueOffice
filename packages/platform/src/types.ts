@@ -318,7 +318,14 @@ export interface FormatState {
   /** A group of shapes is at the selection. */
   groupTools?: boolean;
   /** The picture, shape or group the Arrange commands act on (points, degrees). */
-  drawing?: { width: number; height: number; rotation: number; floating: boolean } | null;
+  drawing?: {
+    width: number;
+    height: number;
+    rotation: number;
+    floating: boolean;
+    /** Lock aspect ratio: one side follows the other. */
+    lockAspect?: boolean;
+  } | null;
   /** The generated table the caret is in. */
   reference?: 'TOC' | 'FIGURES' | 'INDEX' | 'TOA' | 'BIBLIOGRAPHY';
   /** The document has footnotes or endnotes. */
@@ -1711,7 +1718,7 @@ export interface DrawingInfo {
   anchored: boolean;
   /** Turn in degrees clockwise: the frame is the box before the turn. Absent for a group. */
   rotation?: number;
-  /** A picture: its corners keep the proportions. */
+  /** Lock aspect ratio (pictures, unless unlocked): the corners keep the proportions. */
   picture?: boolean;
 }
 

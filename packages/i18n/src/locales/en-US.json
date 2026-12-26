@@ -142,7 +142,14 @@
       "largest": "Largest only"
     },
     "distanceText": "Distance from text",
-    "original": "Original size"
+    "original": "Original size",
+    "relative": "Relative position",
+    "percent": "Percent",
+    "relativeSize": {
+      "title": "Relative size",
+      "height": "Relative height",
+      "width": "Relative width"
+    }
   },
   "alignTab": {
     "title": "Alignment Tab",

@@ -233,7 +233,7 @@ export type PictureCommand =
       compound?: 'sng' | 'dbl' | 'thickThin' | 'thinThick' | 'tri';
     }
   /** Layout dialog: any part of the position, wrapping and size, one undo step. */
-  | ({ cmd: 'setDrawingLayout' } & Partial<Omit<DrawingLayout, 'original'>>)
+  | ({ cmd: 'setDrawingLayout' } & Partial<Omit<DrawingLayout, 'original' | 'areasH' | 'areasV'>>)
   /** Several commands on the object at the selection as one undo step. */
   | { cmd: 'drawingSteps'; steps: import('./types').EditCommand[] }
   /** Queries (`DRAWING_QUERY_COMMANDS`): `drawingLayout`, `drawingPreview`, `textWarps`. */
@@ -269,6 +269,14 @@ export interface DrawingAxis {
   /** An alignment; without one the offset (points) counts. */
   align?: string;
   offset: number;
+  /** Percent of the page or margin `relative` names, instead of the offset. */
+  percent?: number;
+}
+
+/** A side in percent of the page, the text area or a margin ([MS-DOCX] `wp14:sizeRelH`). */
+export interface DrawingShare {
+  relative: string;
+  percent: number;
 }
 
 /** Layout of the object at the selection (mirrors `bo_engine::doc_drawing_layout`). */
@@ -286,6 +294,13 @@ export interface DrawingLayout {
   inCell: boolean;
   width: number;
   height: number;
+  /** The side in percent, when it follows the page. */
+  relativeWidth?: DrawingShare;
+  relativeHeight?: DrawingShare;
+  lockAspect: boolean;
+  /** Start and size (points) of the areas of the page a percentage can be of. */
+  areasH: Record<string, [number, number]>;
+  areasV: Record<string, [number, number]>;
   /** Degrees clockwise; absent for a group. */
   rotation?: number;
   /** A picture's own size, points. */

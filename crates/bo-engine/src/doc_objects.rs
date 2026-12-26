@@ -99,6 +99,7 @@ pub(crate) fn set_label(img: &mut bo_model::Image, name: Option<&str>, hidden: O
         src.xml = xml.into();
     }
     img.label = bo_model::ObjectLabel::read(&l.name, l.hidden);
+    img.set_lock_aspect(l.lock_aspect);
 }
 
 /// PNG of a 3D model with its size in points, at most `max_w` wide; `None` when the file is

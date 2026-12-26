@@ -82,7 +82,8 @@ pub struct DrawingInfo {
     /// turn. Absent for a group, which cannot be turned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f32>,
-    /// A picture: its corners keep the proportions while they are dragged.
+    /// Lock aspect ratio (pictures, unless unlocked): the corners keep the proportions while
+    /// they are dragged.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub picture: bool,
 }
@@ -208,7 +209,7 @@ impl Engine {
                 }),
             anchored: img.anchor.is_some(),
             rotation: turn_of(img),
-            picture: false,
+            picture: turn_of(img).is_some() && img.locks_aspect(),
         })
     }
 
@@ -261,7 +262,7 @@ impl Engine {
                 linked: false,
                 anchored: img.anchor.is_some(),
                 rotation: turn_of(img),
-                picture: turn_of(img).is_some(),
+                picture: turn_of(img).is_some() && img.locks_aspect(),
             })
         })
     }

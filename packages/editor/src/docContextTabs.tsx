@@ -826,6 +826,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
               t('pictureTools.groupSize'),
               <PictureSize
                 size={f?.drawing ?? null}
+                free={f?.drawing?.lockAspect === false}
                 language={state.language}
                 onResize={(width, height) => send({ cmd: 'pictureSize', width, height })}
               />,

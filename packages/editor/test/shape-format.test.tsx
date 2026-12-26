@@ -212,6 +212,9 @@ describe('Layout dialog', () => {
     inCell: true,
     width: 144,
     height: 72,
+    lockAspect: true,
+    areasH: { margin: [100, 400], page: [0, 600], leftMargin: [0, 100], rightMargin: [500, 100] },
+    areasV: { margin: [50, 650], page: [0, 800], topMargin: [0, 50], bottomMargin: [700, 100] },
     rotation: 0,
   };
   const open = async (tab: 'position' | 'size', l: DrawingLayout, answer: object = {}) => {
@@ -274,6 +277,59 @@ describe('Layout dialog', () => {
     // The proportions are kept.
     expect(bad.sent).toEqual([{ cmd: 'setDrawingLayout', height: 144, width: 288 }]);
     expect(bad.errors).toEqual(['badSize']);
+  });
+
+  const pick = (sel: string, value: string) =>
+    act(() => {
+      const el = find(sel) as HTMLSelectElement;
+      el.value = value;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+  it('sizes and places in percent of the page', async () => {
+    const { sent } = await open('size', layout);
+    // The relative size starts from the size the object has: 144 of 400 pt.
+    click('[data-testid="drawing-width-relative"]');
+    expect((find('[data-testid="drawing-width-percent"]') as HTMLInputElement).value).toBe('36');
+    type('[data-testid="drawing-width-percent"]', '50');
+    pick('[data-testid="drawing-width-percent-of"]', 'page');
+    await press('[data-testid="layout-tab-position"]');
+    click('[data-testid="layout-x-relative"]');
+    type('[data-testid="layout-x-percent"]', '10');
+    await press('[data-testid="drawing-size-ok"]');
+    // Locked: 300 pt wide, so 150 pt high.
+    expect(sent).toEqual([
+      {
+        cmd: 'setDrawingLayout',
+        relativeWidth: { relative: 'page', percent: 50 },
+        height: 150,
+        horizontal: { relative: 'margin', offset: 36, percent: 10 },
+      },
+    ]);
+  });
+
+  it('turns a percentage back into a length', async () => {
+    const { sent } = await open('size', {
+      ...layout,
+      width: 200,
+      relativeWidth: { relative: 'margin', percent: 50 },
+      horizontal: { relative: 'margin', offset: 140, percent: 10 },
+    });
+    click('[data-testid="drawing-width-relative"]');
+    await press('[data-testid="layout-tab-position"]');
+    click('[data-testid="layout-x-absolute"]');
+    await press('[data-testid="drawing-size-ok"]');
+    expect(sent).toEqual([
+      { cmd: 'setDrawingLayout', width: 200, horizontal: { relative: 'margin', offset: 40 } },
+    ]);
+  });
+
+  it('changes one side alone once the proportions are unlocked', async () => {
+    const { sent } = await open('size', layout);
+    click('[data-testid="drawing-lock"]');
+    type('[data-testid="drawing-height"]', '2');
+    await press('[data-testid="drawing-size-ok"]');
+    expect(sent).toEqual([{ cmd: 'setDrawingLayout', height: 144, lockAspect: false }]);
   });
 
   it('gives no position to an object in line with the text', () => {

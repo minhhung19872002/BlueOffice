@@ -166,7 +166,13 @@
 }
 
 .line .lead {
-  min-width: 110px;
+  min-width: 135px;
+}
+
+.percent {
+  box-sizing: border-box;
+  width: 72px;
+  height: 26px;
 }
 
 .line select {

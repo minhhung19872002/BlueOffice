@@ -7,11 +7,12 @@
 //!
 //! ECMA-376 Part 1: §20.4.2.3 anchor (`locked`, `allowOverlap`, `layoutInCell`, `dist*`),
 //! §20.4.2.10 positionH, §20.4.2.11 positionV, §20.4.2.12 posOffset, §20.4.2.1 / §20.4.2.2
-//! align, §20.4.2.15–20.4.2.20 wrapping, §20.4.3.7 `ST_WrapText`, §20.4.2.16 wrapPolygon.
+//! align, §20.1.2.2.19 graphicFrameLocks, [MS-DOCX] `wp14` percentages, §20.4.2.15–20.4.2.20 wrapping, §20.4.3.7 `ST_WrapText`, §20.4.2.16 wrapPolygon.
 
 use crate::Result;
 use bo_layout::LineSource;
-use bo_model::{Anchor, Emu, Image, Wrap, WrapText};
+use bo_model::relative::{self, Percent};
+use bo_model::{Anchor, Emu, Image, PageSetup, Wrap, WrapText};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -57,6 +58,19 @@ pub struct Axis {
     /// Offset in points.
     #[serde(default)]
     pub offset: f32,
+    /// Relative position: percent of the page or margin `relative` names, instead of `offset`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<f32>,
+}
+
+/// A side in percent of the page, the text area or a margin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Share {
+    /// `relativeFrom`.
+    pub relative: String,
+    /// Percent.
+    pub percent: f32,
 }
 
 /// What the dialog shows.
@@ -87,6 +101,18 @@ pub struct DrawingLayout {
     pub width: f32,
     /// Height in points.
     pub height: f32,
+    /// The width in percent, when it follows the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative_width: Option<Share>,
+    /// The height in percent, when it follows the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relative_height: Option<Share>,
+    /// Lock aspect ratio.
+    pub lock_aspect: bool,
+    /// Left edge and width of the areas a percentage is of, points.
+    pub areas_h: std::collections::BTreeMap<&'static str, [f32; 2]>,
+    /// Top edge and height of the areas a percentage is of, points.
+    pub areas_v: std::collections::BTreeMap<&'static str, [f32; 2]>,
     /// Turn in degrees clockwise; absent for a group, which cannot be turned.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<f32>,
@@ -117,10 +143,16 @@ pub struct LayoutPatch {
     pub overlap: Option<bool>,
     /// Layout in table cell.
     pub in_cell: Option<bool>,
-    /// Width in points.
+    /// Width in points; it no longer follows the page.
     pub width: Option<f32>,
-    /// Height in points.
+    /// Height in points; it no longer follows the page.
     pub height: Option<f32>,
+    /// Width in percent.
+    pub relative_width: Option<Share>,
+    /// Height in percent.
+    pub relative_height: Option<Share>,
+    /// Lock aspect ratio.
+    pub lock_aspect: Option<bool>,
     /// Turn in degrees clockwise.
     pub rotation: Option<f32>,
 }
@@ -273,6 +305,50 @@ pub(crate) fn follow_outline(img: &mut Image) {
     }
 }
 
+/// Areas of the page a percentage can be of, across it.
+const AREAS_H: [&str; 6] = [
+    "margin",
+    "page",
+    "leftMargin",
+    "rightMargin",
+    "insideMargin",
+    "outsideMargin",
+];
+/// The same down the page.
+const AREAS_V: [&str; 6] = [
+    "margin",
+    "page",
+    "topMargin",
+    "bottomMargin",
+    "insideMargin",
+    "outsideMargin",
+];
+
+/// `percent` of `relative`, at least `min` percent.
+fn percent(
+    relative: &str,
+    percent: f32,
+    areas: &[&str],
+    min: f32,
+) -> std::result::Result<Percent, String> {
+    if !percent.is_finite() || !areas.contains(&relative) {
+        return Err("badPosition".into());
+    }
+    #[allow(clippy::cast_possible_truncation)]
+    Ok(Percent {
+        relative: relative.to_owned(),
+        value: (percent.clamp(min, 1_000.0) * 1_000.0).round() as i32,
+        gave: Emu(0),
+    })
+}
+
+fn shown(p: &Percent) -> Share {
+    Share {
+        relative: p.relative.clone(),
+        percent: p.value as f32 / 1_000.0,
+    }
+}
+
 fn axis(a: &Axis, from: &[&str], aligns: &[&str]) -> std::result::Result<(), String> {
     let known = from.contains(&a.relative.as_str())
         && a.align.as_deref().is_none_or(|v| aligns.contains(&v));
@@ -289,7 +365,9 @@ fn patched(
     img: &Image,
     patch: &LayoutPatch,
     top: Option<(f32, f32)>,
+    page: &PageSetup,
 ) -> std::result::Result<Image, String> {
+    let mut percents = img.percents();
     let mut img = img.clone();
     let wrapped = patch.wrap.is_some();
     if let Some(w) = &patch.wrap {
@@ -310,16 +388,25 @@ fn patched(
             a.h_relative.clone_from(&h.relative);
             a.h_align.clone_from(&h.align);
             a.x = Emu::from_pt(h.offset.clamp(-MAX_PT, MAX_PT));
+            percents.x = h
+                .percent
+                .map(|v| percent(&h.relative, v, &AREAS_H, -1_000.0))
+                .transpose()?;
         }
         if let Some(v) = &patch.vertical {
             axis(v, &FROM_V, &ALIGN_V)?;
             a.v_relative.clone_from(&v.relative);
             a.v_align.clone_from(&v.align);
             a.y = Emu::from_pt(v.offset.clamp(-MAX_PT, MAX_PT));
+            percents.y = v
+                .percent
+                .map(|p| percent(&v.relative, p, &AREAS_V, -1_000.0))
+                .transpose()?;
         }
         if let (Some(with), Some((y, para))) = (patch.move_with_text, top) {
             if with != moves_with_text(a) {
                 a.v_align = None;
+                percents.y = None;
                 (a.v_relative, a.y) = if with {
                     ("paragraph".into(), Emu::from_pt(y - para))
                 } else {
@@ -337,15 +424,29 @@ fn patched(
             a.flags.out_of_cell = !v;
         }
     }
-    for (new, side) in [
-        (patch.width, &mut img.width),
-        (patch.height, &mut img.height),
+    for (new, side, share) in [
+        (patch.width, &mut img.width, &mut percents.width),
+        (patch.height, &mut img.height, &mut percents.height),
     ] {
         if let Some(v) = new {
             if !v.is_finite() || v <= 0.0 {
                 return Err("badSize".into());
             }
             *side = Emu::from_pt(v.clamp(1.0, MAX_PT));
+            *share = None;
+        }
+    }
+    if let Some(w) = &patch.relative_width {
+        percents.width = Some(percent(&w.relative, w.percent, &AREAS_H, 1.0)?);
+    }
+    if let Some(h) = &patch.relative_height {
+        percents.height = Some(percent(&h.relative, h.percent, &AREAS_V, 1.0)?);
+    }
+    // Only what floats follows the page.
+    img.set_percents(percents, page);
+    if let Some(lock) = patch.lock_aspect {
+        if lock != img.locks_aspect() {
+            img.set_lock_aspect(Some(lock));
         }
     }
     if let Some(deg) = patch.rotation {
@@ -381,11 +482,15 @@ impl crate::Engine {
         let img = s.tools_object()?;
         let a = img.anchor.as_ref();
         let dist = a.map_or([0.0, 0.0, 9.0, 9.0], |a| a.dist.map(Emu::to_pt));
-        let on = |relative: &str, align: &Option<String>, v: Emu| Axis {
-            relative: relative.to_owned(),
+        let on = |relative: &str, align: &Option<String>, v: Emu, p: &Option<Percent>| Axis {
+            relative: p.as_ref().map_or(relative, |p| &p.relative).to_owned(),
             align: align.clone(),
             offset: v.to_pt(),
+            percent: p.as_ref().map(|p| shown(p).percent),
         };
+        let percents = img.percents();
+        let page = self.object_page_setup();
+        let pt = |(at, size): (Emu, Emu)| [at.to_pt(), size.to_pt()];
         let flags = a.map(|a| a.flags).unwrap_or_default();
         let group = img.shape.is_none() && bo_model::diagram::is_group_name(&img.media);
         let original = (img.shape.is_none() && !group)
@@ -404,17 +509,34 @@ impl crate::Engine {
             wrap: wrap_name(a),
             wrap_text: side_name(a.map(|a| a.wrap_text).unwrap_or_default()),
             dist,
-            horizontal: a.map(|a| on(&a.h_relative, &a.h_align, a.x)),
-            vertical: a.map(|a| on(&a.v_relative, &a.v_align, a.y)),
+            horizontal: a.map(|a| on(&a.h_relative, &a.h_align, a.x, &percents.x)),
+            vertical: a.map(|a| on(&a.v_relative, &a.v_align, a.y, &percents.y)),
             move_with_text: a.is_none_or(moves_with_text),
             locked: flags.locked,
             overlap: !flags.no_overlap,
             in_cell: !flags.out_of_cell,
             width: img.width.to_pt(),
             height: img.height.to_pt(),
+            relative_width: percents.width.as_ref().map(shown),
+            relative_height: percents.height.as_ref().map(shown),
+            lock_aspect: img.locks_aspect(),
+            areas_h: AREAS_H.map(|n| (n, pt(relative::area_h(&page, n)))).into(),
+            areas_v: AREAS_V.map(|n| (n, pt(relative::area_v(&page, n)))).into(),
             rotation: (!group).then(|| crate::nav::turn_degrees(&img)),
             original,
         })
+    }
+
+    /// Page setup of the section that holds the object at the selection.
+    fn object_page_setup(&self) -> PageSetup {
+        let of = || {
+            let s = self.session.as_ref()?;
+            let (para, _) = s.tools_object_position()?;
+            let paths = bo_model::index::body_paragraphs(s.doc());
+            let section = *paths.get(para)?.first()?;
+            Some(s.doc().sections.get(section)?.page)
+        };
+        of().unwrap_or_default()
     }
 
     /// Tops of the object at the selection and of its paragraph, on the page that shows both.
@@ -468,9 +590,10 @@ impl crate::Engine {
             return Err(crate::security::READ_ONLY.into());
         }
         let top = self.tops_on_page();
+        let page = self.object_page_setup();
         let s = self.session.as_mut().ok_or("noPicture")?;
         let old = s.tools_object().ok_or("noPicture")?;
-        let new = patched(&old, &patch, top)?;
+        let new = patched(&old, &patch, top, &page)?;
         if new == old {
             return Ok(());
         }

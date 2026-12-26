@@ -36,7 +36,7 @@ Test: `each_key_changes_the_drawing_in_place`, `an_older_drawing_or_other_settin
   `attached_files_and_fields_of_every_file_come_along`, `appending_a_file_brings_its_bookmarks_and_files`.
   Một dấu trang mang tên tệp đứng trên các dấu của tệp đó (tự chọn).
 - **Có sẵn**: kéo thả sắp trang trong lưới Organize (`page_grid_select_delete_undo_and_drag`), Page Labels (`page_labels_round_trip`).
-- Chưa kiểm: kéo trang trong bảng Pages bên trái; dấu trang khi trích trang "Into File".
+- Kéo trang trong bảng Pages và dấu trang của "Into File": xem phần tiếp.
 
 ## 4. Properties của trường, Create Multiple Copies
 
@@ -75,13 +75,12 @@ Test: `each_key_changes_the_drawing_in_place`, `an_older_drawing_or_other_settin
 ## Chưa kiểm
 
 - Chưa chạy trên Windows: chưa build MSVC, chưa nhìn hộp thoại và bảng mới trên màn hình, chưa đo tốc độ.
-- Chưa mở tệp kết quả bằng phần mềm PDF khác. Chưa chạy test của `packages/i18n` (không cài node_modules), `cargo deny`, các crate khác.
+- Chưa chạy test của các crate khác. (Phần mềm PDF khác, `packages/i18n`, `cargo deny`: xem phần tiếp.)
 
 ## Thấy nhưng không sửa
 
 - Điền trường chọn ghi chữ hiển thị vào `/V` thay vì giá trị xuất (`forms.rs`, phía BlueReader).
 - Properties: hướng chữ phải sang trái không được lưu; giãn dòng vẫn xám.
-- Nút chỉ có ảnh trong hình vẽ (không có `/MK /I`): đổi màu thì vẽ lại mất ảnh.
 - `cargo check -p bo-ui` không kèm `--tests` báo thiếu `with_bundled_fonts` (có từ trước).
 
 ## Tệp đã sửa (`*` = tệp mới)
@@ -107,3 +106,66 @@ Gộp `eadfe7f` vào nhánh này, git tự gộp không xung đột, giữ đủ
 - `bo-pdfread`: 336 đạt, 3 bỏ qua. `bo-ui` (`reader_`, `pdf_`, `editor_`, i18n, tương phản): 265 + 266 đạt, 5 bỏ qua. Không có test lỗi.
 - clippy `-D warnings` cho hai crate và fmt sạch. `packages/i18n` (vitest): 5 đạt. `cargo deny check licenses bans sources`: qua.
 - Phần BlueDoc / BlueSheet / BlueSlide của bo-ui chưa chạy lại sau khi gộp; trước khi gộp mỗi nhánh đều đạt.
+
+## Nút biểu mẫu và dữ liệu trợ năng
+
+- **Sửa: nút trong BlueEditor chạy đường cũ.** Nút Reset xóa rỗng mọi trường thay vì đưa về mặc định đúng những trường nó nêu, nút
+  chuyển trang không làm gì, nút có JavaScript không báo gì. Nay dùng chung đường với BlueReader (`press_button31`, `reset_form31`),
+  mã cũ đã bỏ. Ba test đỏ trước khi sửa: `a_reset_button_resets_only_its_fields`, `a_button_turns_the_page`,
+  `a_script_button_says_that_it_does_not_run`; thêm `a_hidden_field_takes_no_click`. JavaScript của tệp vẫn không chạy.
+- **Mới: BlueEditor đưa phần tử, tiêu điểm và chữ ra qua `PdfWindow`** (hàm có sẵn trong trait, host không phải đổi): ribbon, bảng bên,
+  trường, menu, hộp thoại, câu hỏi khi đóng, lưới Organize. Mật khẩu không được đọc ra; phần nằm dưới hộp thoại không bấm được.
+  Test: `ribbon_page_and_text_are_there`, `a_form_dialog_is_read_and_used`, `a_question_and_the_page_grid`.
+- Còn lại: trang File, ngăn Format, hộp thoại chuyển trang, bảng màu và hộp đặt công thức chưa đưa phần tử riêng ra.
+
+## Trang
+
+- **Mới: kéo trang trong bảng Pages** để đổi chỗ, có vạch chỉ nơi thả, tự cuộn ở hai đầu, Esc để bỏ, một bước hoàn tác. Mỗi lần một trang,
+  vì bảng này chưa có chọn nhiều trang. Test: `a_page_is_dragged_to_another_place`, `a_click_or_escape_moves_nothing`. Tự cuộn chưa có test.
+- **"Into File" mang theo dấu trang** mở các trang được lấy, nằm dưới một dấu mang tên tài liệu (tự chọn, chưa đo với bản đối chiếu). Test:
+  `picked_pages_bring_the_bookmarks_that_open_them`, `pages_go_into_another_file`. Tệp đính kèm không đi theo. Extract Pages thường vẫn
+  không mang dấu trang.
+
+## Nút chỉ có ảnh trong hình vẽ
+
+- **Sửa: đổi màu làm mất ảnh.** Ảnh, vị trí và vùng cắt được lấy từ hình vẽ cũ; nền, viền và chữ cũ bị bỏ. Thử với ảnh trực tiếp,
+  ảnh trong form lồng và ảnh inline, đổi màu 12 lần liền, rồi xóa ảnh. Test đỏ trước khi sửa:
+  `a_picture_that_is_only_drawn_stays_when_the_button_is_recoloured`.
+- Hình vector (không phải ảnh) nằm thẳng trong hình vẽ của nút vẫn mất khi đổi màu; nằm trong form riêng thì giữ nguyên cả form.
+
+## Mở tệp kết quả bằng phần mềm khác
+
+qpdf 11.9.0 (`--check`), mutool 1.23.10 (vẽ mọi trang), pdftotext 24.02.0, trên 14 tệp do `outside31_tests.rs` và test của hai mục trên
+ghi ra (`BO_WRITE_R31=<thư mục>`): chữ tiếng Việt gõ thêm, trang đã chuyển, nhãn trang, dấu trang, liên kết, đủ loại trường, nút có ảnh,
+bình luận và trả lời, ảnh bị cắt, che chữ, "Into File". Đa số nội dung được lưu ba kiểu: thường, ghi lại cả tệp, nén object stream.
+
+- **Lỗi nặng tìm ra và đã sửa: tệp nén object stream (Reduce File Size / Optimize) hỏng bảng tra.** Tệp thử có 400 liên kết: cả ba phần mềm
+  đều báo lỗi, vì object stream không có trong bảng. BlueEditor vẫn mở được nên trước đây không lộ. Nguyên nhân ở `lopdf` 0.38;
+  `xreflist31.rs` bổ sung bảng sau khi ghi. Test đỏ trước khi sửa: `a_packed_file_lists_every_object_and_opens_elsewhere`.
+  Tệp đã nén bằng bản cũ nên được lưu lại.
+- Sau khi sửa: qpdf 14/14 không lỗi, không cảnh báo. mutool 14/14 không báo lỗi tệp. pdftotext 13/14 sạch; `into-file.pdf` có một cảnh báo "Bad annotation
+  destination": liên kết tới trang không được lấy theo, đích để `null` có chủ ý.
+- Nhìn bằng mắt sáu trang do mutool vẽ: đúng. Phần còn lại chỉ kiểm bằng lệnh. Chưa thử tệp có mật khẩu bằng các phần mềm này.
+
+## Lỗi khác gặp trên đường
+
+- **Sửa: bình luận nhập từ XFDF mất tên và ngày gốc** (`exchange.rs`), nên trả lời gửi về không gắn lại đúng bình luận. Lộ ra khi
+  `a_reply_joins_the_comment_the_document_already_has` (nhánh BlueReader) thỉnh thoảng đỏ, khoảng 2 trong 60 lần. Test đỏ trước khi sửa:
+  `an_imported_comment_keeps_its_name_and_date`. Sau khi sửa chạy lại test kia 300 lần, không lần nào đỏ.
+
+## Kiểm lần cuối
+
+- `bo-pdfread`: 343 đạt, 3 bỏ qua. `bo-ui` (`reader_`, `pdf_`, `editor_`, i18n, tương phản): 265 + 275 đạt, 5 bỏ qua. Không có test lỗi.
+- clippy `-D warnings` cho hai crate và fmt sạch. `packages/i18n`: 5 đạt. `cargo deny check licenses bans sources`: qua.
+- `cargo check --target x86_64-pc-windows-gnu -p bo-native-win`: qua, chỉ là kiểm kiểu.
+- Chưa kiểm: chạy trên Windows, trình đọc màn hình thật, phần BlueDoc / BlueSheet / BlueSlide của bo-ui sau khi gộp.
+
+## Tệp đã sửa trong phần tiếp (`*` = tệp mới)
+
+- `packages/i18n/src/locales/en-US.json`, `vi-VN.json`; tệp này
+- `crates/bo-pdfread/src`: `button_drawn31.rs`*, `button_icon31.rs`, `edit.rs`, `exchange.rs`, `exchange31.rs`, `extractmarks31.rs`*,
+  `field_keep31_tests.rs`, `field_write31.rs`, `lib.rs`, `outside31_tests.rs`*, `widget_look15.rs`, `xreflist31.rs`*
+- `crates/bo-ui/src`: `editor_access31.rs`*, `editor_access31_tests.rs`*, `editor_actions.rs`, `editor_buttons31_tests.rs`*, `editor_close.rs`,
+  `editor_form31.rs`*, `editor_form8.rs`, `editor_menus26.rs`, `editor_menus26_tests.rs`, `editor_more2.rs`, `editor_thumbs31.rs`*,
+  `editor_window.rs`, `lib.rs`, `pdf_window.rs`, `reader_access31_win.rs`, `reader_fill11_win.rs`, `reader_marks9_win.rs`,
+  `reader_panels26_win.rs`, `reader_thumbs31_win.rs`*, `reader_window.rs`

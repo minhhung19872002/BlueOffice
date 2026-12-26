@@ -60,7 +60,7 @@ impl ReaderWindow {
             .or(p.caret_ask.as_ref().map(|d| &d.0))
     }
 
-    fn state31(&self, name: &str, key: &str) -> String {
+    pub(crate) fn state31(&self, name: &str, key: &str) -> String {
         format!("{name}, {}", self.t(key))
     }
 
@@ -97,9 +97,12 @@ impl ReaderWindow {
     }
 
     fn dialog_items31(&self) -> Vec<AccessItem> {
-        let Some(d) = self.dialog31() else {
-            return Vec::new();
-        };
+        self.dialog31()
+            .map_or_else(Vec::new, |d| self.dialog_parts31(d))
+    }
+
+    /// The elements of dialog `d`.
+    pub(crate) fn dialog_parts31(&self, d: &Dialog) -> Vec<AccessItem> {
         let item = |key, name, role, rect, selected| AccessItem {
             key,
             name,

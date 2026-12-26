@@ -597,7 +597,6 @@ pub struct EditorWindow {
     /// Dialog of `editor_actions`.
     pub(crate) dialog2: Option<(Dialog, crate::editor_actions::Ask2)>,
     /// Field whose option menu is open.
-    pub(crate) pending_field: Option<bo_pdfread::FormField>,
     /// Edit tab box tools, spelling, bookmarks, command search (`editor_tools`).
     pub(crate) tools: crate::editor_tools::ToolsState,
     /// The File page.
@@ -711,7 +710,6 @@ impl EditorWindow {
             caret_on: true,
             x: crate::editor_actions::Extras::default(),
             dialog2: None,
-            pending_field: None,
             tools: crate::editor_tools::ToolsState::default(),
             bs: crate::editor_backstage::Backstage::default(),
             prefs: Prefs::default(),
@@ -1242,7 +1240,7 @@ impl EditorWindow {
     }
 
     /// Commands from the reader window that it does not know.
-    fn drain(&mut self, m: &dyn TextMeasure) -> bool {
+    pub(crate) fn drain(&mut self, m: &dyn TextMeasure) -> bool {
         let mut redraw = false;
         for req in self.r.take_requests() {
             match req {
@@ -1287,13 +1285,6 @@ impl EditorWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if let Some(i) = cmd
-            .strip_prefix("field.choose.")
-            .and_then(|v| v.parse::<usize>().ok())
-        {
-            self.choose_option(i);
-            return;
-        }
         if cmd == "file.backstage" {
             if self.bs.open {
                 self.close_backstage();

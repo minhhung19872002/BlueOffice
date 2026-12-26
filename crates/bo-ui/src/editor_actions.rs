@@ -5,10 +5,9 @@
 #![allow(clippy::single_match_else)]
 use crate::dialog::{Dialog, DialogButton, DialogKind};
 use crate::editor_window::{inside, EditTool, EditorWindow};
-use crate::popup::{Choice, MenuItem};
 use crate::reader_window::ReaderRequest;
 use crate::{Input, Painter, TextMeasure};
-use bo_pdfread::{Annot, FieldKind, FormField, PdfDocument, TextLayer};
+use bo_pdfread::{Annot, FormField, PdfDocument, TextLayer};
 use bo_render::{PathSeg, Rgba};
 
 /// What an editor dialog asks (beyond the window's own).
@@ -145,8 +144,8 @@ impl EditorWindow {
             }
             "form.highlight" => self.x.plain_fields = !self.x.plain_fields,
             "form.reset" => {
-                let r = self.doc_edit(PdfDocument::reset_form);
-                self.edited(r);
+                self.r.reset_form31();
+                self.edited::<()>(Ok(()));
             }
             "form.flatten" => {
                 let r = self.doc_edit(PdfDocument::flatten_form);
@@ -243,6 +242,10 @@ impl EditorWindow {
         f
     }
 
+    fn on_view31(&self, f: &FormField) -> bool {
+        self.view().is_some_and(|v| v.doc().field_on_view(f))
+    }
+
     fn edited<T>(&mut self, r: Result<T, String>) {
         match r {
             Ok(_) => {
@@ -268,15 +271,10 @@ impl EditorWindow {
         let field = self
             .fields()
             .into_iter()
-            .find(|f| f.page == page && in_box(f.rect, px, py));
-        if let Some(f) = field {
+            .any(|f| f.page == page && in_box(f.rect, px, py) && self.on_view31(&f));
+        // Fields are filled by the reader window (`field_input27`), which had the press first.
+        if field && self.idle17() {
             self.x.selected_comment = None;
-            if self.run_button_action(&f) {
-                return true;
-            }
-            if !f.read_only {
-                self.fill_field(f);
-            }
             return true;
         }
         let comment = self.view().and_then(|v| {
@@ -300,55 +298,6 @@ impl EditorWindow {
                 false
             }
         }
-    }
-
-    fn fill_field(&mut self, f: FormField) {
-        match f.kind {
-            FieldKind::CheckBox => {
-                let on = !f.checked;
-                let r = self.doc_edit(|d| d.set_field_checked(&f, on));
-                self.edited(r);
-            }
-            FieldKind::Radio => {
-                let r = self.doc_edit(|d| d.set_field_checked(&f, true));
-                self.edited(r);
-            }
-            FieldKind::Combo | FieldKind::List => {
-                let Some(r) = self
-                    .view()
-                    .and_then(|v| v.doc_rect_to_window(f.page, f.rect))
-                else {
-                    return;
-                };
-                let items = f
-                    .options
-                    .iter()
-                    .enumerate()
-                    .map(|(i, o)| MenuItem {
-                        label: o.clone(),
-                        choice: Choice::Command(format!("field.choose.{i}")),
-                        checked: *o == f.value,
-                        dim: false,
-                    })
-                    .collect();
-                self.pending_field = Some(f);
-                self.menu_items(items, r);
-            }
-            // Text is typed in the field itself (`ReaderWindow::field_input27`).
-            FieldKind::Text | FieldKind::Button | FieldKind::Signature => {}
-        }
-    }
-
-    /// A choice from a field's option menu (`field.choose.<i>`).
-    pub(crate) fn choose_option(&mut self, i: usize) {
-        let Some(f) = self.pending_field.take() else {
-            return;
-        };
-        let Some(v) = f.options.get(i).cloned() else {
-            return;
-        };
-        let r = self.doc_edit(|d| d.set_field_text(&f, &v));
-        self.edited(r);
     }
 
     fn ask_comment(&mut self, a: Annot, m: &dyn TextMeasure) {

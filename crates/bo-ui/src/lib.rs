@@ -49,6 +49,7 @@ mod doc_tools;
 mod doc_view;
 mod doc_wizard16;
 mod doc_wm14;
+mod editor_access31;
 mod editor_action28;
 mod editor_actions;
 #[cfg(test)]
@@ -61,6 +62,8 @@ mod editor_arrange_tests;
 mod editor_ask29;
 mod editor_backstage;
 mod editor_bsprops12;
+#[cfg(test)]
+mod editor_buttons31_tests;
 mod editor_calc14;
 mod editor_check18;
 #[cfg(test)]

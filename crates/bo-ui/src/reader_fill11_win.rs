@@ -1682,13 +1682,12 @@ impl ReaderWindow {
                             self.fill_field(f, m);
                         }
                     }
-                    // BlueEditor runs its buttons itself.
-                    FieldKind::Button if self.profile.is_none() => {
+                    FieldKind::Button => {
                         self.commit_field11();
                         self.eleven.focus = None;
                         return self.press_button31(&f, m).then_some(true);
                     }
-                    FieldKind::Button | FieldKind::Signature => return None,
+                    FieldKind::Signature => return None,
                 }
                 Some(true)
             }

@@ -21812,6 +21812,16 @@
     "clipDraw": "Clip Path...",
     "clipRemove": "Remove Clip Path",
     "clipHint": "Drag a frame: the selected objects will show only inside it.",
-    "clipMiss": "The frame does not touch the selected objects."
+    "clipMiss": "The frame does not touch the selected objects.",
+    "a11yUp": "increase",
+    "a11yDown": "decrease",
+    "a11yColour": "colour",
+    "a11yNoColour": "no colour",
+    "a11yStyle": "Text style",
+    "a11yInsert": "Insert automatic text",
+    "a11ySave": "Save settings",
+    "a11yLoad": "Load settings",
+    "a11yDelete": "Delete settings",
+    "a11yOpen": "open or close"
   }
 }

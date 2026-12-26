@@ -362,6 +362,21 @@ impl PdfWindow for EditorWindow {
     fn colour_picked(&mut self, colour: Option<[u8; 3]>) {
         EditorWindow::colour_picked(self, colour);
     }
+    fn accessibility(&self) -> Vec<crate::AccessItem> {
+        self.accessibility31()
+    }
+    fn invoke(&mut self, key: &str, m: &dyn TextMeasure) -> bool {
+        self.invoke31(key, m)
+    }
+    fn access_focus(&self) -> Option<String> {
+        self.access_focus31()
+    }
+    fn access_text(&mut self) -> Option<crate::AccessText> {
+        self.access_text31()
+    }
+    fn select_text(&mut self, page: usize, a: usize, b: usize) -> bool {
+        self.r.select_text16(page, a, b)
+    }
     fn password_needed(&mut self, path: &Path) {
         EditorWindow::password_needed(self, path);
     }

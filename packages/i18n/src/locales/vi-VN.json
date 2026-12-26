@@ -21812,6 +21812,16 @@
     "clipDraw": "Cắt theo khung...",
     "clipRemove": "Bỏ khung cắt",
     "clipHint": "Kéo một khung: đối tượng đang chọn chỉ hiện bên trong khung.",
-    "clipMiss": "Khung không chạm đối tượng đang chọn."
+    "clipMiss": "Khung không chạm đối tượng đang chọn.",
+    "a11yUp": "tăng",
+    "a11yDown": "giảm",
+    "a11yColour": "màu",
+    "a11yNoColour": "không màu",
+    "a11yStyle": "Kiểu chữ",
+    "a11yInsert": "Chèn chữ tự động",
+    "a11ySave": "Lưu thiết lập",
+    "a11yLoad": "Nạp thiết lập",
+    "a11yDelete": "Xóa thiết lập",
+    "a11yOpen": "mở hoặc thu"
   }
 }

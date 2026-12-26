@@ -16,7 +16,8 @@ fn is_hyphen(c: char) -> bool {
 /// Characters whose breaks were measured: Latin, Greek, Cyrillic, their punctuation and
 /// symbols; not controls, the soft hyphen or the line and paragraph separators.
 fn is_plain(c: char) -> bool {
-    matches!(c, ' '..='\u{7E}' | '\u{A0}'..='\u{58F}' | '\u{1E00}'..='\u{2BFF}')
+    // U+0080: a U+00AD in the text, see `paragraph::TEXT_HYPHEN`.
+    matches!(c, ' '..='\u{7E}' | '\u{80}' | '\u{A0}'..='\u{58F}' | '\u{1E00}'..='\u{2BFF}')
         && !matches!(c, '\u{AD}' | '\u{200C}'..='\u{200F}' | '\u{2028}'..='\u{202E}')
 }
 

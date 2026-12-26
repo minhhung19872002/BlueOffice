@@ -290,6 +290,8 @@ pub(crate) struct ParaInput<'a> {
     pub width: f32,
     pub fields: FieldContext,
     pub default_tab: f32,
+    /// The paragraph is in a table cell.
+    pub in_cell: bool,
     /// Note numbering: (endnote?, id) → displayed number.
     pub note_numbers: &'a HashMap<NoteKey, String>,
     /// Number shown by a `footnoteRef` mark inside a note's own text.
@@ -609,6 +611,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.width.to_bits().hash(&mut h);
     inp.char_grid.bits().hash(&mut h);
     inp.default_tab.to_bits().hash(&mut h);
+    inp.in_cell.hash(&mut h);
     inp.doc.default_run.hash(&mut h);
     inp.doc.theme_fonts.hash(&mut h);
     inp.doc.hyphenation.hash(&mut h);
@@ -1202,7 +1205,8 @@ fn layout_uncached(
     let base_run = para_style_run(doc, props);
 
     // 1. Styles per run, atoms over the index text.
-    let (index_text, spans) = para_index(inp.para);
+    let (mut index_text, spans) = para_index(inp.para);
+    show_soft_hyphens(inp.para, &spans, &mut index_text);
     let mut styles: Vec<RunStyle> = Vec::new();
     let mut run_style_idx: Vec<usize> = Vec::new();
     // Effective run properties (phonetic guides inherit them).
@@ -1657,6 +1661,7 @@ fn layout_uncached(
         hanging_at: if first < 0.0 { Some(indent_left) } else { None },
         right_edge: inp.width - indent_right,
         margin: inp.width.max(inp.width - indent_right),
+        auto_decimal: cell_decimal_stop(inp.in_cell, &props, &tabs),
         aligned: aligned_tabs(inp.para, inp.width, indent_left, indent_right),
         snap: snap.filter(|_| levels.is_none()),
         off_grid: spans
@@ -2832,6 +2837,8 @@ struct TabCtx<'a> {
     /// Right margin of the text (content-relative), or the right indent when that is
     /// farther out.
     margin: f32,
+    /// Stop the start of every line is aligned to ([`cell_decimal_stop`]).
+    auto_decimal: Option<f32>,
     /// Alignment tabs of the paragraph by their index-text offset.
     aligned: Vec<(u32, AlignedStop)>,
     /// Unit of the character grid text snaps to ([`CharGrid::Snap`]).
@@ -3071,33 +3078,44 @@ fn position(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> (Vec<f32>, f32) {
     }
     let mut xs = Vec::with_capacity(pieces.len() + 1);
     let mut x = start_x;
+    if let Some(stop) = t.auto_decimal {
+        let (seg, dec) = segment(pieces);
+        // Too close to the edge for any text: the tab at the start of the line goes there.
+        if seg > 0.0 || stop < t.right_edge - 1.0 {
+            x = (stop - dec).min(t.right_edge - seg).max(x);
+        }
+    }
     let mut ink = start_x;
     for (i, p) in pieces.iter().enumerate() {
         xs.push(x);
         match p.kind {
             Kind::Tab => {
                 let (stop, al) = stop_of(t, p, x);
-                let mut seg = 0.0;
-                let mut dec = None;
-                for q in &pieces[i + 1..] {
-                    if matches!(
-                        q.kind,
-                        Kind::Tab | Kind::LineBreak | Kind::PageBreak | Kind::ColumnBreak
-                    ) {
-                        break;
-                    }
-                    if dec.is_none() && al == TabAlign::Decimal {
-                        if let Some(pos) = q.text.find(['.', ',']) {
-                            let frac = pos as f32 / q.text.len().max(1) as f32;
-                            dec = Some(seg + q.width * frac);
-                        }
-                    }
-                    seg += q.width;
-                }
+                let (seg, dec) = segment(&pieces[i + 1..]);
                 x = match al {
                     TabAlign::Right => (stop - seg).max(x),
-                    TabAlign::Center => (stop - seg / 2.0).max(x),
-                    TabAlign::Decimal => (stop - dec.unwrap_or(seg)).max(x),
+                    // Text that would run out at the right moves left (layout round 17).
+                    TabAlign::Center | TabAlign::Decimal => {
+                        let before = if al == TabAlign::Center {
+                            seg / 2.0
+                        } else {
+                            dec
+                        };
+                        let at = stop - before;
+                        if stop <= t.right_edge + 0.01 {
+                            at.min(t.right_edge - seg).max(x)
+                        } else {
+                            at.max(x)
+                        }
+                    }
+                    // After an aligned line start no stop lies beyond the edge.
+                    _ if t.auto_decimal.is_some() && stop > t.right_edge => {
+                        if seg > 0.0 {
+                            (t.right_edge - seg).max(x)
+                        } else {
+                            x
+                        }
+                    }
                     _ => stop,
                 };
                 ink = ink.max(x);
@@ -3112,6 +3130,88 @@ fn position(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> (Vec<f32>, f32) {
     }
     xs.push(x);
     (xs, ink - start_x)
+}
+
+/// Width of the text up to the next tab or break and of its part before the decimal sign.
+///
+/// Measured (layout round 17, 60 texts, region format with a decimal point): the part ends at
+/// the first "."; after a digit at the first character that is neither a digit nor ","
+/// ("12|%", "12| 345", "USD 1,250|.5", "ab 12|"); else it is the whole text.
+fn segment(pieces: &[Piece]) -> (f32, f32) {
+    let mut width = 0.0;
+    let mut dec = None;
+    let mut digit = false;
+    for p in pieces {
+        if matches!(
+            p.kind,
+            Kind::Tab | Kind::LineBreak | Kind::PageBreak | Kind::ColumnBreak
+        ) {
+            break;
+        }
+        if dec.is_none() {
+            let end = p.text.char_indices().find(|&(_, c)| {
+                let number = c.is_ascii_digit();
+                let stop = c == '.' || (digit && !number && c != ',');
+                digit |= number;
+                stop
+            });
+            if let Some((at, _)) = end {
+                let total: i64 = p.glyphs.iter().map(|g| i64::from(g.x_advance)).sum();
+                let before: i64 = p
+                    .glyphs
+                    .iter()
+                    .filter(|g| (g.cluster as usize) < at)
+                    .map(|g| i64::from(g.x_advance))
+                    .sum();
+                dec = Some(width + p.width * before as f32 / total.max(1) as f32);
+            }
+        }
+        width += p.width;
+    }
+    (width, dec.unwrap_or(width))
+}
+
+/// §17.3.1.37 tab, §17.18.84 ST_TabJc `decimal`: in a table cell every line of a paragraph
+/// whose only stop is a decimal one is aligned to it without a tab character. Measured
+/// (layout round 17): any second stop, a bar too, and any alignment but left and justified
+/// turn it off.
+fn cell_decimal_stop(in_cell: bool, props: &ParaProps, tabs: &[TabStop]) -> Option<f32> {
+    let mut set = tabs.iter().filter(|s| s.align != TabAlign::Clear);
+    let only = set.next().filter(|_| set.next().is_none())?;
+    (in_cell
+        && only.align == TabAlign::Decimal
+        && matches!(
+            props.align,
+            None | Some(bo_model::Alignment::Left | bo_model::Alignment::Justify)
+        ))
+    .then(|| only.pos.to_pt())
+}
+
+/// Stands in the text for a U+00AD typed as a character: same length in UTF-8, no text of
+/// its own.
+const TEXT_HYPHEN: char = '\u{80}';
+
+/// Only §17.3.3.29 softHyphen is an optional hyphen; the character U+00AD in §17.3.3.31 t is
+/// drawn as a hyphen where it stands, and no line ends at it (measured, layout round 17).
+fn show_soft_hyphens(p: &Paragraph, spans: &[bo_model::index::ItemSpan], text: &mut String) {
+    if !text.contains('\u{AD}') {
+        return;
+    }
+    let mut out = String::with_capacity(text.len());
+    for sp in spans {
+        let part = &text[sp.start..sp.end];
+        if matches!(p.runs[sp.run].content[sp.item], RunContent::Text(_)) {
+            out.extend(part.chars().map(|c| match c {
+                '\u{AD}' => TEXT_HYPHEN,
+                c => c,
+            }));
+        } else {
+            out.push_str(part);
+        }
+    }
+    if out.len() == text.len() {
+        *text = out;
+    }
 }
 
 /// [`position`] on a character grid of `pitch` points ([`CharGrid::Snap`]). A tab goes to
@@ -3144,6 +3244,7 @@ fn position_on_grid(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>, pitch: f32) 
                 snap: None,
                 aligned: t.aligned.clone(),
                 off_grid: Vec::new(),
+                auto_decimal: None,
                 ..*t
             };
             let (px, _) = position(&pieces[i..end], x, &plain);
@@ -3690,6 +3791,7 @@ fn word_pieces(
                 // Soft hyphen (§17.3.3.29): invisible; a hyphen is drawn when a line breaks there.
                 _ if c == '\u{00AD}' => {}
                 _ => {
+                    let c = if c == TEXT_HYPHEN { '-' } else { c };
                     buf.push(c);
                     buf_offs.push(off);
                 }
@@ -3786,6 +3888,7 @@ mod tests {
             hanging_at: None,
             right_edge: f32::INFINITY,
             margin: f32::INFINITY,
+            auto_decimal: None,
             aligned: Vec::new(),
             snap: None,
             off_grid: Vec::new(),
@@ -3803,6 +3906,7 @@ mod tests {
             hanging_at: Some(18.0),
             right_edge: f32::INFINITY,
             margin: f32::INFINITY,
+            auto_decimal: None,
             aligned: Vec::new(),
             snap: None,
             off_grid: Vec::new(),
@@ -3815,6 +3919,7 @@ mod tests {
         let t = TabCtx {
             right_edge: 90.0,
             margin: 95.0,
+            auto_decimal: None,
             aligned: Vec::new(),
             ..t
         };
@@ -3824,6 +3929,7 @@ mod tests {
         // round 17).
         let t = TabCtx {
             margin: 110.0,
+            auto_decimal: None,
             aligned: Vec::new(),
             off_grid: Vec::new(),
             ..t

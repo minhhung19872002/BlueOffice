@@ -58,7 +58,13 @@ fn rows(fonts: &mut FontManager, path: &Path) -> Result<String, Box<dyn std::err
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let mut fonts = FontManager::new();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    // The repository it was built in, else (a copied program) the one it is started in.
+    let built = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let root = if built.is_dir() {
+        built
+    } else {
+        PathBuf::from("assets/fonts")
+    };
     fonts.add_fonts_from_dir(&root);
     if args.first().is_some_and(|a| a.as_os_str() == "--system") {
         args.remove(0);

@@ -24,8 +24,8 @@ const EPS: f32 = 0.01;
 /// separator) when it has not been measured ([`note_separator`]).
 const NOTE_SEPARATOR: f32 = 12.0;
 
-/// Collapsed spacing between adjacent paragraphs in the same floating frame.
-fn frame_gap(previous: &ParaBlock, next: &ParaBlock) -> f32 {
+/// Spacing between two adjacent paragraphs ([`collapse_spacing`]).
+fn paragraph_gap(previous: &ParaBlock, next: &ParaBlock) -> f32 {
     let same = previous.style == next.style;
     let after = if same && previous.contextual {
         0.0
@@ -37,7 +37,7 @@ fn frame_gap(previous: &ParaBlock, next: &ParaBlock) -> f32 {
     } else {
         next.space_before
     };
-    after.max(before)
+    after + (before - previous.space_after).max(0.0)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,9 +105,14 @@ fn rewrap_across_columns(
 /// with 12/6, 6/12 and 12/12 pt: 12 pt each time, docs/ui/REPORT.md Fidelity round 1).
 /// `y` already holds `added_after` (the previous paragraph's own space after); it is taken
 /// back, and the space still to add above the next paragraph is returned.
+///
+/// §17.3.1.9 contextualSpacing leaves out the paragraph's own part only (`after` or `before`
+/// is 0 then): the space before still counts just as far as it exceeds the space after of
+/// the paragraph above, left out or not (measured, layout round 17: 64 combinations of 0, 6,
+/// 12 and 20 pt; 12 after without it and 12 before give no space at all).
 pub(crate) fn collapse_spacing(y: &mut f32, added_after: f32, after: f32, before: f32) -> f32 {
     *y -= added_after;
-    after.max(before)
+    after + (before - added_after).max(0.0)
 }
 
 /// (header height, footer height) of a section's default, first and even variants.
@@ -2928,7 +2933,7 @@ impl Flow {
                     + if i == 0 {
                         0.0
                     } else {
-                        frame_gap(&paragraphs[i - 1].0, p)
+                        paragraph_gap(&paragraphs[i - 1].0, p)
                     }
             })
             .sum();
@@ -2990,7 +2995,7 @@ impl Flow {
         let mut top = y;
         for (index, (paragraph, base)) in paragraphs.iter().enumerate() {
             if index > 0 {
-                top += frame_gap(&paragraphs[index - 1].0, paragraph);
+                top += paragraph_gap(&paragraphs[index - 1].0, paragraph);
             }
             for image in &paragraph.floats {
                 // A floating picture anchored in a frame paragraph is placed from the
@@ -3032,7 +3037,7 @@ impl Flow {
             let mut previous_end = y;
             for (i, (paragraph, _)) in paragraphs.iter().enumerate() {
                 if i > 0 {
-                    top += frame_gap(&paragraphs[i - 1].0, paragraph);
+                    top += paragraph_gap(&paragraphs[i - 1].0, paragraph);
                 }
                 let mut bottom = top + paragraph.height();
                 if i + 1 == paragraphs.len() {
@@ -3294,7 +3299,8 @@ impl Flow {
     ) -> Result<f32, LayoutError> {
         let full = self.full_height();
         let mut need = 0.0f32;
-        let mut after = 0.0f32;
+        // The paragraph above in the chain; its space after is not in `need` yet.
+        let mut above: Option<ParaBlock> = None;
         let first = k + usize::from(cur.is_none());
         for j in first..blocks.len() {
             let built = match cur {
@@ -3322,7 +3328,9 @@ impl Flow {
                         return Ok(need);
                     }
                     if j > first {
-                        need += after.max(p.space_before);
+                        need += above
+                            .as_ref()
+                            .map_or(p.space_before, |a| paragraph_gap(a, p));
                     } else if cur.is_none() {
                         need += p.space_before;
                     }
@@ -3331,18 +3339,21 @@ impl Flow {
                         return Ok(need + kept_head(p));
                     }
                     need += whole;
-                    after = p.space_after;
+                    above = Some(ParaBlock {
+                        lines: Vec::new(),
+                        ..p.as_ref().clone()
+                    });
                 }
                 Built::Table(t) => {
                     if t.float.is_some() || t.rows.is_empty() {
                         return Ok(need);
                     }
                     let last = row_keeps(ctx.doc, t, t.rows.len() - 1);
-                    need += after + rows_need(ctx.doc, t, 0, 0.0, full);
+                    need += above.take().map_or(0.0, |a| a.space_after)
+                        + rows_need(ctx.doc, t, 0, 0.0, full);
                     if !last || !(0..t.rows.len()).all(|i| row_keeps(ctx.doc, t, i)) {
                         return Ok(need);
                     }
-                    after = 0.0;
                 }
             }
             if need > full {

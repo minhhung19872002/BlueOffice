@@ -5,8 +5,9 @@
 
 use bo_layout::{layout_document, LayoutCache, LayoutDocument};
 use bo_model::{
-    Block, Cell, CellProps, Document, HalfPoints, LineSpacing, ParaProps, Paragraph, Row, RowProps,
-    Run, RunContent, RunProps, Section, SectionBreak, TabAlign, TabLeader, TabStop, Table, Twips,
+    Block, Border, Borders, Cell, CellProps, Document, HalfPoints, LineSpacing, ParaProps,
+    Paragraph, Row, RowProps, Run, RunContent, RunProps, Section, SectionBreak, TabAlign,
+    TabLeader, TabStop, Table, TableWidth, Twips,
 };
 use bo_text::FontManager;
 
@@ -117,7 +118,7 @@ fn pages(compat: u16, fill: usize, blocks: Vec<Block>) -> Vec<String> {
             p.lines
                 .iter()
                 .map(|l| line_text(l).split(' ').next().unwrap().to_owned())
-                .filter(|t| !matches!(t.as_str(), "f" | "z"))
+                .filter(|t| !matches!(t.as_str(), "" | "f" | "z"))
                 .map(|t| if t.starts_with("ww") { "w".into() } else { t })
                 .collect::<Vec<_>>()
                 .join(" ")
@@ -245,13 +246,14 @@ fn a_tab_goes_down_with_the_word_after_it() {
                         })
                         .collect(),
                 ),
+                indent_right: Some(Twips(2160)),
                 ..ParaProps::default()
             },
         );
         let mut sec = Section::new(vec![Block::Paragraph(p)]);
         sec.page.width = Twips(12_240);
         sec.page.margin_left = Twips(1440);
-        sec.page.margin_right = Twips(3600);
+        sec.page.margin_right = Twips(1440);
         let d = Document {
             sections: vec![sec],
             compat_mode: Some(15),
@@ -553,6 +555,400 @@ fn a_row_breaks_only_where_every_cell_shows_a_line() {
             first_page(compat, fill, [&[lines], &[1; 6]]),
             shown,
             "{compat} {fill} {lines}"
+        );
+    }
+}
+
+/// §17.4.63 tblW: right grid line of each column of a table, from its left grid line, in a
+/// text 453.55 pt wide (inside a 6000-twip fixed cell when `nested`).
+fn column_edges(
+    compat: u16,
+    width: Option<TableWidth>,
+    border: u32,
+    cols: &[i32],
+    text: &str,
+    nested: bool,
+    tweak: impl Fn(&mut Table),
+) -> Vec<f32> {
+    let para = |t: &str, end: bool| {
+        Block::Paragraph(Paragraph::new(
+            ParaProps {
+                align: end.then_some(bo_model::Alignment::Right),
+                space_before: Some(Twips(0)),
+                space_after: Some(Twips(0)),
+                ..ParaProps::default()
+            },
+            vec![Run::text(
+                t,
+                RunProps {
+                    font: Some("Times New Roman".into()),
+                    size: Some(HalfPoints(20)),
+                    ..RunProps::default()
+                },
+            )],
+        ))
+    };
+    let mut t = Table::simple(1, cols.len(), Twips(1000));
+    t.props.width = width;
+    t.props.borders = (border > 0).then(|| Borders::all(&Border::single(border)));
+    t.grid = cols.iter().map(|&c| Twips(c)).collect();
+    for (cell, &c) in t.rows[0].cells.iter_mut().zip(cols) {
+        cell.props.width = Some(TableWidth::Dxa(Twips(c)));
+        cell.blocks = vec![para(text, false), para("z", true)];
+    }
+    tweak(&mut t);
+    let (align, indent) = (t.props.align, t.props.indent);
+    assert!(align.is_none());
+    let mut block = Block::Table(t);
+    if nested {
+        let mut outer = Table::simple(1, 1, Twips(6000));
+        outer.props.borders = None;
+        outer.props.fixed_layout = true;
+        outer.rows[0].cells[0].blocks = vec![block, para("", false)];
+        block = Block::Table(outer);
+    }
+    let mut sec = Section::new(vec![block, para("", false)]);
+    sec.page.width = Twips(11_906);
+    sec.page.margin_left = Twips(1701);
+    sec.page.margin_right = Twips(1134);
+    let l = lay(&Document {
+        sections: vec![sec],
+        compat_mode: Some(compat),
+        ..Document::default()
+    });
+    // The text of an empty-bordered cell starts one cell margin (5.4 pt) right of its grid
+    // line and right-aligned text ends one before the next.
+    let indent = indent.map_or(0.0, Twips::to_pt);
+    let half = if compat < 15 || border == 0 {
+        0.0
+    } else {
+        border as f32 / 16.0
+    };
+    let hang = match (compat < 15, nested) {
+        (true, true) => -10.8 + 5.4,
+        (true, false) => -5.4,
+        (false, true) => 5.4,
+        (false, false) => 0.0,
+    };
+    let left = 85.05 + indent + half + hang;
+    let mut ends: Vec<f32> = l.pages[0]
+        .lines
+        .iter()
+        .filter(|l| line_text(l) == "z")
+        .filter_map(|l| l.fragments.last())
+        .map(|f| f.x + f.width + 5.4 - left)
+        .collect();
+    ends.sort_by(f32::total_cmp);
+    ends
+}
+
+/// §17.4.63 tblW, §17.4.52 tblLayout: a table of automatic width fits the text with the outer
+/// edges of its borders (before compatibility mode 15: with its cell margins outside), one of
+/// a width of its own and a fixed one keep theirs.
+#[test]
+fn an_automatic_table_fits_the_text() {
+    let even = |total: i32| [total / 4, total / 4, total / 4, total - total / 4 * 3];
+    let auto = Some(TableWidth::Auto);
+    let last = |v: Vec<f32>| v.last().copied().unwrap();
+    let plain = |compat, width, border, total| {
+        last(column_edges(
+            compat,
+            width,
+            border,
+            &even(total),
+            "a",
+            false,
+            |_| {},
+        ))
+    };
+    let pct = |p| Some(TableWidth::Pct(p));
+    let dxa = |w| Some(TableWidth::Dxa(Twips(w)));
+    for (compat, width, border, total, measured) in [
+        (15, auto, 0, 9200, 453.55),
+        (15, auto, 4, 9072, 453.07),
+        (15, auto, 8, 8000, 400.0),
+        (15, auto, 8, 9040, 452.0),
+        (15, auto, 8, 9072, 452.6),
+        (15, auto, 18, 11_000, 451.3),
+        (15, auto, 48, 9200, 447.55),
+        (15, dxa(9200), 8, 9200, 460.0),
+        (15, pct(5000), 48, 8000, 447.55),
+        (15, pct(2500), 8, 8000, 226.3),
+        (14, auto, 8, 9200, 460.0),
+        (14, auto, 8, 11_000, 464.35),
+        (14, pct(5000), 48, 8000, 464.35),
+        (14, pct(2500), 8, 8000, 232.25),
+    ] {
+        let ours = plain(compat, width, border, total);
+        assert!(
+            (ours - measured).abs() < 0.3,
+            "{compat} {width:?} {border} {total}: {ours} {measured}"
+        );
+    }
+    let nested = |width| last(column_edges(15, width, 8, &even(7000), "a", true, |_| {}));
+    assert!((nested(auto) - 350.0).abs() < 0.3);
+    assert!((nested(pct(5000)) - 288.2).abs() < 0.3);
+    let indented = column_edges(15, auto, 8, &even(9200), "a", false, |t| {
+        t.props.indent = Some(Twips(200));
+    });
+    assert!((last(indented) - 442.6).abs() < 0.3);
+    let fixed = column_edges(15, auto, 8, &even(9200), "a", false, |t| {
+        t.props.fixed_layout = true;
+    });
+    assert!((last(fixed) - 460.0).abs() < 0.3);
+}
+
+/// Columns give way in proportion to what they have beyond their longest word.
+#[test]
+fn columns_give_way_down_to_their_longest_word() {
+    let long = "Kho lưu trữ của thị trấn nằm trong một ngôi nhà gạch cũ bên bờ sông";
+    for (text, cols, measured) in [
+        ("a", [1000, 1000, 6000, 3000], [43.1, 43.1, 243.3, 123.1]),
+        (long, [1000, 1000, 6000, 3000], [45.7, 45.8, 238.1, 122.8]),
+        (long, [300, 300, 8000, 1000], [31.9, 31.9, 341.5, 47.2]),
+        (
+            "kilometervergoedingen",
+            [900, 900, 900, 6500],
+            [103.6, 103.6, 103.6, 141.9],
+        ),
+    ] {
+        let edges = column_edges(15, Some(TableWidth::Auto), 8, &cols, text, false, |_| {});
+        let mut from = 0.0;
+        for (e, m) in edges.iter().zip(measured) {
+            assert!((e - from - m).abs() < 0.8, "{text} {cols:?}: {edges:?}");
+            from = *e;
+        }
+    }
+}
+
+/// Lines of a one-cell table (inner width `chars` characters of 6 pt) as the character
+/// column they start in and their text; no space between cell text and tabs.
+fn cell_lines(
+    chars: i32,
+    stops: &[(TabAlign, i32)],
+    align: Option<bo_model::Alignment>,
+    text: &str,
+) -> Vec<(f32, String)> {
+    let mut p = mono(
+        text,
+        ParaProps {
+            align,
+            space_before: Some(Twips(0)),
+            space_after: Some(Twips(0)),
+            tabs: Some(
+                stops
+                    .iter()
+                    .map(|&(align, at)| TabStop {
+                        pos: Twips(at * 120),
+                        align,
+                        leader: TabLeader::None,
+                    })
+                    .collect(),
+            ),
+            ..ParaProps::default()
+        },
+    );
+    if let Some(rest) = text.strip_prefix('\t') {
+        p.runs[0].content = vec![RunContent::Tab, RunContent::Text(rest.into())];
+    }
+    let mut t = Table::simple(1, 1, Twips(chars * 120 + 226));
+    t.props.borders = None;
+    t.props.fixed_layout = true;
+    t.rows[0].cells[0].blocks = vec![Block::Paragraph(p)];
+    let sec = Section::new(vec![Block::Table(t)]);
+    let left = sec.page.margin_left.to_pt() + 5.4;
+    let l = lay(&Document {
+        sections: vec![sec],
+        compat_mode: Some(15),
+        ..Document::default()
+    });
+    l.pages[0]
+        .lines
+        .iter()
+        .filter_map(|l| {
+            let f = l.fragments.iter().find(|f| !f.text.trim().is_empty())?;
+            Some(((f.x - left) / 6.0, line_text(l).trim().to_owned()))
+        })
+        .collect()
+}
+
+/// §17.18.84 `decimal`: a decimal stop alone in a cell's paragraph aligns every line without
+/// a tab character; with one, the text starts at the stop.
+#[test]
+fn a_decimal_stop_aligns_the_lines_of_a_cell() {
+    let d = |p| [(TabAlign::Decimal, p)];
+    let at = |chars, stops: &[(TabAlign, i32)], align, text: &str, lines: &[(f32, &str)]| {
+        let got = cell_lines(chars, stops, align, text);
+        assert_eq!(got.len(), lines.len(), "{text}: {got:?}");
+        for (g, l) in got.iter().zip(lines) {
+            assert!(
+                (g.0 - l.0).abs() < 0.15 && g.1 == l.1,
+                "{text}: {got:?} {lines:?}"
+            );
+        }
+    };
+    for (text, x) in [
+        ("12.5", 3.0),
+        ("1234", 1.0),
+        ("1,234", 0.0),
+        ("5%", 4.0),
+        ("(12)", 2.0),
+        ("12 345", 3.0),
+        ("$12.50", 2.0),
+        ("ab cd", 0.0),
+        ("abc def", 0.0),
+    ] {
+        at(20, &d(5), None, text, &[(x, text)]);
+    }
+    at(10, &d(8), None, "1.234.567", &[(1.1, "1.234.567")]);
+    at(
+        10,
+        &d(8),
+        None,
+        "9.876.543.210",
+        &[(0.1, "9.876.543."), (5.0, "210")],
+    );
+    at(
+        10,
+        &d(8),
+        None,
+        "\t9.876.543.210",
+        &[(8.1, "9."), (0.1, "876.543.21"), (7.0, "0")],
+    );
+    at(
+        10,
+        &d(8),
+        None,
+        "\t1.234.567",
+        &[(8.1, "1."), (3.1, "234.567")],
+    );
+    at(20, &d(5), None, "\t12.5", &[(6.0, "12.5")]);
+    at(
+        20,
+        &d(5),
+        Some(bo_model::Alignment::Right),
+        "12.5",
+        &[(16.1, "12.5")],
+    );
+    at(
+        20,
+        &[(TabAlign::Decimal, 5), (TabAlign::Right, 9)],
+        None,
+        "12.5",
+        &[(0.0, "12.5")],
+    );
+}
+
+/// §17.3.3.31 t: U+00AD as a character is a hyphen no line ends at; only §17.3.3.29
+/// softHyphen is an optional one.
+#[test]
+fn a_soft_hyphen_character_is_a_plain_hyphen() {
+    let lines = |chars, text| -> Vec<String> {
+        cell_lines(chars, &[], None, text)
+            .into_iter()
+            .map(|l| l.1)
+            .collect()
+    };
+    assert_eq!(lines(20, "abc\u{AD}def"), ["abc-def"]);
+    assert_eq!(lines(10, "abc\u{AD}defghijkl"), ["abc-defghi", "jkl"]);
+    assert_eq!(
+        lines(12, "aaa bbb\u{AD}ccc\u{AD}ddd"),
+        ["aaa", "bbb-ccc-ddd"]
+    );
+}
+
+/// §17.4.65 tc: the empty paragraph after a nested table that ends a cell takes no room.
+#[test]
+fn the_empty_paragraph_after_a_nested_table_takes_no_room() {
+    let below = |after: usize, text: &str, space: i32| {
+        let mut inner = Table::simple(1, 1, Twips(2000));
+        inner.props.borders = None;
+        inner.rows[0].cells[0].blocks = vec![lines_of("in", 1, false)];
+        let mut outer = Table::simple(1, 1, Twips(4000));
+        outer.props.borders = None;
+        let cell = &mut outer.rows[0].cells[0].blocks;
+        *cell = vec![Block::Table(inner)];
+        for _ in 0..after {
+            let mut p = mono(
+                text,
+                ParaProps {
+                    line_spacing: Some(LineSpacing::Exact(Twips(400))),
+                    space_before: Some(Twips(space)),
+                    space_after: Some(Twips(space)),
+                    ..ParaProps::default()
+                },
+            );
+            if text.is_empty() {
+                p.runs.clear();
+            }
+            cell.push(Block::Paragraph(p));
+        }
+        let mut sec = Section::new(vec![Block::Table(outer), lines_of("end", 1, false)]);
+        page_35_lines(&mut sec);
+        let l = lay(&Document {
+            sections: vec![sec],
+            compat_mode: Some(15),
+            ..Document::default()
+        });
+        let top = |t: &str| {
+            l.pages[0]
+                .lines
+                .iter()
+                .find(|l| line_text(l) == t)
+                .map(|l| l.top)
+                .unwrap()
+        };
+        top("end") - top("in")
+    };
+    assert!((below(1, "", 0) - 20.0).abs() < 0.1);
+    assert!((below(1, "", 200) - 20.0).abs() < 0.1);
+    assert!((below(1, "x", 0) - 40.0).abs() < 0.1);
+    assert!((below(2, "", 0) - 60.0).abs() < 0.1);
+}
+
+/// §17.3.1.9 contextualSpacing leaves out the space of the paragraph it is set on; the space
+/// before counts as far as it exceeds the space after above it, left out or not.
+#[test]
+fn contextual_spacing_leaves_out_its_own_space_only() {
+    let gap = |after: i32, before: i32, above: bool, below: bool| {
+        let para = |b: i32, a: i32, contextual: bool| {
+            Block::Paragraph(mono(
+                "x",
+                ParaProps {
+                    line_spacing: Some(LineSpacing::Exact(Twips(240))),
+                    space_before: Some(Twips(b * 20)),
+                    space_after: Some(Twips(a * 20)),
+                    contextual_spacing: Some(contextual),
+                    ..ParaProps::default()
+                },
+            ))
+        };
+        let l = lay(&Document {
+            sections: vec![Section::new(vec![
+                para(0, after, above),
+                para(before, 0, below),
+            ])],
+            compat_mode: Some(15),
+            ..Document::default()
+        });
+        let lines = &l.pages[0].lines;
+        lines[1].top - lines[0].top - 12.0
+    };
+    for (after, before, above, below, measured) in [
+        (12, 12, true, false, 0.0),
+        (6, 20, true, false, 14.0),
+        (20, 6, true, false, 0.0),
+        (0, 12, true, false, 12.0),
+        (12, 20, false, true, 12.0),
+        (0, 12, false, true, 0.0),
+        (12, 12, true, true, 0.0),
+        (6, 20, true, true, 0.0),
+        (6, 20, false, false, 20.0),
+    ] {
+        let ours = gap(after, before, above, below);
+        assert!(
+            (ours - measured).abs() < 0.05,
+            "{after} {before} {above} {below}: {ours}"
         );
     }
 }

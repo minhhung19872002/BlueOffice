@@ -2691,24 +2691,25 @@ fn write_cell(
     }
     for para in paras {
         out.push_str("<text:p>");
-        if let Some(href) = &c.link {
-            out.push_str(&format!(
-                r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                escape(href)
-            ));
-        }
         for (piece, style) in para {
-            match style {
-                Some(st) if !piece.is_empty() => {
-                    out.push_str(&format!(r#"<text:span text:style-name="{}">"#, escape(st)));
-                    write_text(out, piece);
-                    out.push_str("</text:span>");
-                }
-                _ => write_text(out, piece),
+            let style = style.filter(|_| !piece.is_empty());
+            if let Some(st) = style {
+                out.push_str(&format!(r#"<text:span text:style-name="{}">"#, escape(st)));
             }
-        }
-        if c.link.is_some() {
-            out.push_str("</text:a>");
+            // §6.1.8 text:a inside the span: Calc drops the text of a span inside a link.
+            if let Some(href) = &c.link {
+                out.push_str(&format!(
+                    r#"<text:a xlink:type="simple" xlink:href="{}">"#,
+                    escape(href)
+                ));
+            }
+            write_text(out, piece);
+            if c.link.is_some() {
+                out.push_str("</text:a>");
+            }
+            if style.is_some() {
+                out.push_str("</text:span>");
+            }
         }
         out.push_str("</text:p>");
     }
@@ -3739,5 +3740,28 @@ mod tests {
             xml.contains("<text:p>một</text:p><text:p>hai</text:p>"),
             "{xml}"
         );
+    }
+
+    #[test]
+    fn a_link_is_inside_the_spans_of_its_cell() {
+        let span = |text: &str, style: Option<&str>| TextSpan {
+            text: text.into(),
+            style: style.map(str::to_owned),
+        };
+        let mut doc = sample();
+        doc.sheets[0].cells = vec![Cell {
+            row: 0,
+            col: 0,
+            value: CellValue::String("đậm thường".into()),
+            formula: None,
+            style: None,
+            link: Some("https://example.vn/".into()),
+            spans: vec![span("đậm", Some("T1")), span(" thường", None)],
+        }];
+        // Calc drops the text of a span inside a link.
+        let xml = content_of(&doc);
+        assert!(xml.contains("đậm</text:a></text:span>"), "{xml}");
+        let back = read_ods(&write_ods(&doc).unwrap()).unwrap();
+        assert_eq!(back.sheets[0].cells, doc.sheets[0].cells);
     }
 }

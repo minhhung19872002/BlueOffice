@@ -1346,3 +1346,21 @@ Pages của hộp In ghi nhãn trang (i – 748), của ta ghi số thứ tự (
 | Hộp In hiện ra | 0,99 s | 0,16–0,40 s (vòng 30: 3,3 s lần đầu) |
 | Mở bản mã hoá | 4,2 s | 1,07 s |
 | Tô chữ đang chọn; tìm lần đầu / tiếp | không đo lại được | 368; 346 / 150 ms |
+
+## Vòng 32 (2026-12-26): chữ khi in, một cửa sổ, Sign Document
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu khi có cùng chức năng; ảnh `pdf32-*.png`.
+
+- Trang in và ảnh xuất ra không còn viền màu quanh chữ (vòng 31: 51 974 điểm ảnh có màu trên một trang in A4 ở 300 dpi, nay 0). Vùng đang chọn trên màn hình
+  không vào trang in (kiểm bằng kiểm thử).
+- Mở PDF khi ứng dụng đang chạy thì thành thẻ của cửa sổ đó, tệp đã mở thì hiện thẻ của nó; kéo tệp vào cửa sổ cũng mở. Đang có hộp thoại thì
+  tệp chờ. Preferences › Documents › Allow multiple instances cho mỗi lần mở một cửa sổ riêng (script: `BLUEOFFICE_MULTI=1`).
+- Ctrl+Tab, Ctrl+Shift+Tab đi vòng qua các thẻ, kể cả Start.
+- Tô sáng không lấy khoảng trắng sau từ cuối. Manage Signatures khi trống có hình vẽ riêng và nút Create Signature.
+- Sign Document: Info, xem trước chữ ký, kiểu chữ ký của riêng người dùng, danh sách lý do, phạm vi trang, khoá sau khi ký, áp cho nhiều tệp. Ký thử bằng
+  chứng thư tự tạo, không đưa vào kho Windows: OpenSSL xác nhận chữ ký phủ cả tệp; bản đối chiếu mở được, thấy chữ ký và khoá tô sáng, Typewriter.
+- Lỗi thấy khi dùng thử, đã sửa: phần xem trước chữ ký trống khi mở danh sách lý do; dòng báo sai mật khẩu còn lại khi gõ lại mật khẩu.
+
+Còn khác: tệp đã khoá thì bản đối chiếu làm mờ công cụ, của ta báo và bỏ thay đổi; dòng Location chỉ có trong chữ ký khi tạo kiểu riêng; xem trước chữ
+ký trống khi có hộp khác nằm trên. Chưa kiểm: kéo thả thật từ Explorer (chỉ gửi thông điệp), SnapShot (dùng
+bảng tạm), in với "Smooth text" tắt trong ứng dụng, máy chủ dấu thời gian, token; hộp ký của bản đối chiếu không chụp (có chứng thư của chủ máy).

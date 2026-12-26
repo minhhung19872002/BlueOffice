@@ -432,6 +432,23 @@ mod tests {
     }
 
     #[test]
+    fn an_imported_comment_keeps_its_name_and_date() {
+        let mut mine = blank();
+        note(&mut mine, 20.0, "mine");
+        let sent = mine.export_xfdf_threads("a.pdf");
+        let name = mine.ties31()[0].1.name.clone();
+        // Written long ago by someone else.
+        let day = name.rsplit_once("D:").expect("date").1.to_owned();
+        let sent = sent.replace(&day, "20200102030405Z");
+        let mut theirs = blank();
+        assert_eq!(theirs.import_comment_threads(sent.as_bytes()), Ok(1));
+        let got = theirs.ties31()[0].1.name.clone();
+        assert_eq!(got, name.replace(&day, "20200102030405Z"));
+        let a = theirs.comment_threads()[0].comment.clone();
+        assert!(a.modified.contains("20200102"), "{}", a.modified);
+    }
+
+    #[test]
     fn one_comment_leaves_and_goes_with_its_replies() {
         let mut d = talked();
         let a = d.comment_threads()[0].comment.clone();

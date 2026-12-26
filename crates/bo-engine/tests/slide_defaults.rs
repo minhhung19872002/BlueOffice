@@ -29,6 +29,14 @@ fn run(e: &mut Engine, json: &str) -> SlideEditResult {
     r
 }
 
+/// A command that is not a `SlideCommand`: over the JSON bridge, as the interface sends it.
+fn send(e: &mut Engine, json: &str) -> serde_json::Value {
+    let r = e.slide_command_json(json).expect(json);
+    let v: serde_json::Value = serde_json::from_str(&r).expect("result");
+    assert!(v["error"].is_null(), "{json}: {}", v["error"]);
+    v
+}
+
 fn reopen(e: &Engine) -> Engine {
     let mut b = Engine::new();
     b.open_pptx(&e.save_pptx().expect("save"), "b.pptx")
@@ -81,11 +89,11 @@ fn a_default_shape_gives_its_look_to_new_ones_and_is_saved() {
         &format!(r#"{{"cmd":"insertShape","preset":"rect","rect":{rect}}}"#),
     );
     let first = r.selection[0].id;
-    run(
+    send(
         &mut e,
         r#"{"cmd":"setShapeFill","fill":{"kind":"solid","color":{"rgb":"12AB34"}}}"#,
     );
-    run(&mut e, r#"{"cmd":"setShapeDefault"}"#);
+    send(&mut e, r#"{"cmd":"setShapeDefault"}"#);
     let mut b = reopen(&e);
     let r = run(
         &mut b,
@@ -185,8 +193,8 @@ fn a_variant_swaps_the_roles_of_the_theme_colours() {
     let d = r.design.expect("design");
     assert_eq!(d.ground, Some("light"));
     assert_eq!(d.grounds.len(), 4);
-    let r = run(&mut e, r#"{"cmd":"themeVariant","ground":"dark"}"#);
-    assert_eq!(r.design.expect("design").ground, Some("dark"));
+    let r = send(&mut e, r#"{"cmd":"themeVariant","ground":"dark"}"#);
+    assert_eq!(r["design"]["ground"], "dark");
     let b = reopen(&e);
     let map = &b.presentation().unwrap().masters[0].clr_map;
     let at = |k: &str| map.iter().find(|(s, _)| s == k).map(|(_, v)| v.as_str());

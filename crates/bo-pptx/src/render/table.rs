@@ -383,17 +383,17 @@ pub fn table_plain_edges(pres: &Presentation, slide: usize, t: &Table) -> Vec<[f
     let (xs, ys) = edges(t);
     let over = anchors(t);
     let mut out = Vec::new();
-    for k in 0..=cols {
+    for (k, &x) in xs.iter().enumerate() {
         for i in 0..rows {
             if line_at(t, &looks, &over, true, k, i) == Some(None) {
-                out.push([xs[k], ys[i], xs[k], ys[i + 1]]);
+                out.push([x, ys[i], x, ys[i + 1]]);
             }
         }
     }
-    for k in 0..=rows {
+    for (k, &y) in ys.iter().enumerate() {
         for i in 0..cols {
             if line_at(t, &looks, &over, false, k, i) == Some(None) {
-                out.push([xs[i], ys[k], xs[i + 1], ys[k]]);
+                out.push([xs[i], y, xs[i + 1], y]);
             }
         }
     }

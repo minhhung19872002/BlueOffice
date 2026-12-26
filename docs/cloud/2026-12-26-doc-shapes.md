@@ -84,6 +84,31 @@ Chỉ áp dụng cho hình nổi; đối tượng nằm cùng dòng chữ vẫn 
   `ribbon-labels`: vẫn đỏ đúng ba ca nêu trên. `doc-features` không chạy lại.
 - `bo-cli validate` (cấu trúc OPC) trên 4 tệp E2E lưu ra (điểm, phần trăm, hoạ tiết, ảnh): 0 lỗi.
 
+### Đợt 3 (gộp Draw và main, hai ca E2E đỏ trên CI)
+
+- Gộp `wip/cloud-doc-draw` (`e7a8e322`) rồi `main` (`bd9cb3a8`): không có xung đột, locale không trùng khoá.
+- `ribbon-context.spec.ts:173`: lỗi sản phẩm. Hộp chữ không tô chỉ có phương trình bị coi là rỗng, cú bấm đi xuyên qua nên
+  tab Phương trình không hiện. Sửa ở `slide_edit/hit.rs`, test `an_unfilled_box_holding_an_equation_is_met_by_a_click`.
+  Bấm vào chỗ trống trong hộp có phương trình nay cũng chọn hộp đó.
+- `sheet-frames-excel.spec.ts:166`: test cũ. Chèn biểu đồ đã tách thành hộp thoại kiểu và hộp thoại dữ liệu
+  (`slide-chartex.spec.ts` đã theo). Sửa các bước, giữ mọi điều kiện kiểm và thêm hai điều kiện.
+- Hai ca trên chạy lặp 5 lần, không thử lại: 10/10 qua.
+- Lỗi sản phẩm tìm thấy khi chạy `doc-include`: bật "chỉ đọc" hoặc "chỉ nhận xét" xong gõ tiếp ngay một ký tự thì ký tự vẫn vào
+  tài liệu, vì nó nhập vào bước hoàn tác của từ gõ trước. Sửa ở `restrict.rs`, test
+  `typing_on_after_the_restriction_started_is_refused` (đỏ khi chưa sửa).
+- `a11y-keyboard`: hai ca BlueDoc đợi ribbon nhận tài liệu mới rồi mới dùng phím.
+- `cargo test` bo-model, bo-drawingml, bo-docx, bo-pptx, bo-edit, bo-layout, bo-render, bo-odf, bo-cli, bo-engine: qua hết, kể cả hai test
+  biểu đồ trước đây đỏ (main đã sửa). clippy toàn workspace (trừ bo-desktop, bo-native-win): sạch.
+- vitest mọi gói, typecheck, lint: qua (chạy sau gộp, trước hai sửa engine; các sửa đó không đổi TypeScript).
+- E2E `doc-*`, `office-behaviour-doc`, `ribbon-labels`, `ribbon-context`, `a11y*`, `slide-chartex`, `sheet-frames*`: 179 qua, 7 đỏ,
+  không thử lại (CI cho thử lại một lần):
+  - `a11y-keyboard` "BlueDoc keyboard walkthrough": đã sửa như trên, sau đó 6/6 qua.
+  - `ribbon-labels` "Go To moves…", "Font set as default…": đỏ như ở các đợt trước; trên CI của main thì qua.
+  - `doc-features` "font picker…": chập chờn như đã ghi ở đợt 1.
+  - `doc-word-feel` "Ctrl+drag…": chạy lặp 6/6 qua. `office-behaviour-doc` "double click…", "Tab at the start…": 5/6 qua. Ba test này
+    đo vị trí con trỏ ngay sau khi gõ, không đợi engine trả lời. Chưa sửa; chưa so được với bản main dựng tại đây.
+- `copy-in-flight` (BlueSlide) đỏ khi chạy thử, đã có người làm nên không đụng tới.
+
 ## Chưa kiểm
 
 - OpenXmlValidator: máy không có .NET.
@@ -200,4 +225,9 @@ Chỉ áp dụng cho hình nổi; đối tượng nằm cùng dòng chữ vẫn 
 - `tests/e2e/specs/doc-word-feel.spec.ts`
 - `tests/e2e/specs/docShapes.ts`
 - `tests/e2e/specs/ribbon-labels.spec.ts`
+- `crates/bo-engine/src/slide_edit/hit.rs`
+- `crates/bo-engine/src/restrict.rs`
+- `crates/bo-engine/tests/restrict.rs`
+- `crates/bo-engine/tests/slide_office_feel.rs`
+- `tests/e2e/specs/sheet-frames-excel.spec.ts`
 - `crates/bo-engine/tests/snapshots/`: 12 snapshot slide có hình đám mây

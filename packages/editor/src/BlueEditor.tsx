@@ -268,7 +268,7 @@ import {
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
-import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
+import { DEFAULT_LOOK_OPTIONS, useTableLook } from './TableStyles';
 import { goToPlace } from './goTo';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
@@ -852,10 +852,7 @@ function EditorInner({
   const themeParts = useRef<ThemeParts>({});
   const paintedSelection = useRef('');
   /** Table Design: the quick look last applied and its style options (this session). */
-  const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
-    preset: 'grid',
-    options: DEFAULT_LOOK_OPTIONS,
-  });
+  const tableLook = useTableLook();
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('doc', platform.preferences);
   const paneLayoutRef = useRef(paneLayout);
@@ -5636,8 +5633,7 @@ function EditorInner({
   const tableTabs: RibbonTab[] = fs?.table
     ? [
         tableDesignTab(docRibbon, {
-          look: tableLook,
-          onLook: (preset, options) => setTableLook({ preset, options }),
+          ...tableLook,
           pen: tablePenState,
           onPen: (pen) => {
             tablePen.current = pen;

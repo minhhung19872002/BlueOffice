@@ -193,6 +193,19 @@ impl ReaderWindow {
         }
     }
 
+    /// The colour dialog of Skins.
+    pub(crate) fn skin_dialog31(&self) -> Option<&Colors17> {
+        self.skins28.colours.as_ref()
+    }
+
+    /// The colour theme `k` of `bs.skin.` stands for, where it is one, and whether it is on.
+    pub(crate) fn skin_colour31(&self, k: &str) -> (Option<[u8; 3]>, bool) {
+        let now = self.prefs6.prefs.skin_light;
+        let k = k.parse().unwrap_or(OWN_SKIN);
+        let c = COLOURS.iter().find(|c| c.0 == k);
+        (c.map(|c| [c.1 .0, c.1 .1, c.1 .2]), now == k)
+    }
+
     /// Paint the page right of the File column.
     #[allow(clippy::too_many_lines)]
     pub(crate) fn paint_skins28(

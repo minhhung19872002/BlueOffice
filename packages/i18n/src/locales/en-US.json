@@ -13036,7 +13036,9 @@
     "share.sharedReview": "Manage Shared Review: needs a review server, not available in this build",
     "share.emailReview": "Manage Email Review: needs a review server, not available in this build",
     "share.tracker": "Tracker: follows shared reviews, not available in this build",
-    "comment.fdfMail": "FDF via Email: save the comments as FDF and start a message to attach them to"
+    "comment.fdfMail": "FDF via Email: save the comments as FDF and start a message to attach them to",
+    "nav.layers": "Layers",
+    "nav.signatures": "Signatures"
   },
   "pdfTen": {
     "options": "Options",
@@ -21822,6 +21824,57 @@
     "a11ySave": "Save settings",
     "a11yLoad": "Load settings",
     "a11yDelete": "Delete settings",
-    "a11yOpen": "open or close"
+    "a11yOpen": "open or close",
+    "pane": {
+      "superscript": "Superscript",
+      "subscript": "Subscript",
+      "indent": "Increase Indent",
+      "outdent": "Decrease Indent",
+      "bullets": "Bullets",
+      "numbering": "Numbering",
+      "paraSpacing": "Paragraph spacing",
+      "moreIcons": "More or fewer icons",
+      "icon": "Icon",
+      "cloudy": "Cloudy"
+    },
+    "icons": {
+      "Comment": "Comment",
+      "Cross": "Cross",
+      "Help": "Help",
+      "Insert": "Insert",
+      "Check": "Check mark",
+      "RightArrow": "Right arrow",
+      "NewParagraph": "New paragraph",
+      "Star": "Star",
+      "Circle": "Circle",
+      "Key": "Key",
+      "RightPointer": "Right pointer",
+      "UpArrow": "Up arrow",
+      "Note": "Note",
+      "Paragraph": "Paragraph mark",
+      "UpLeftArrow": "Up-left arrow"
+    },
+    "calc": {
+      "display": "Display",
+      "tapeName": "Tape name",
+      "back": "Backspace",
+      "memoryRecall": "Memory recall",
+      "memoryClear": "Memory clear",
+      "memoryStore": "Memory store",
+      "memoryAdd": "Add to memory",
+      "memoryTake": "Subtract from memory",
+      "times": "Times",
+      "sign": "Change sign",
+      "minus": "Minus",
+      "divide": "Divide",
+      "percent": "Percent",
+      "clear": "Clear all",
+      "root": "Square root",
+      "plus": "Plus",
+      "equals": "Equals",
+      "clearEntry": "Clear entry",
+      "reciprocal": "One divided by",
+      "point": "Decimal point"
+    }
   }
 }

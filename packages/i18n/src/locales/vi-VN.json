@@ -13036,7 +13036,9 @@
     "share.sharedReview": "Quản lý duyệt chung: cần máy chủ duyệt, bản này chưa có",
     "share.emailReview": "Quản lý duyệt qua e-mail: cần máy chủ duyệt, bản này chưa có",
     "share.tracker": "Theo dõi duyệt: theo dõi các lượt duyệt chung, bản này chưa có",
-    "comment.fdfMail": "Gửi FDF qua e-mail: lưu chú thích thành FDF rồi mở thư mới để đính kèm"
+    "comment.fdfMail": "Gửi FDF qua e-mail: lưu chú thích thành FDF rồi mở thư mới để đính kèm",
+    "nav.layers": "Lớp",
+    "nav.signatures": "Chữ ký"
   },
   "pdfTen": {
     "options": "Tùy chọn",
@@ -21822,6 +21824,57 @@
     "a11ySave": "Lưu thiết lập",
     "a11yLoad": "Nạp thiết lập",
     "a11yDelete": "Xóa thiết lập",
-    "a11yOpen": "mở hoặc thu"
+    "a11yOpen": "mở hoặc thu",
+    "pane": {
+      "superscript": "Chỉ số trên",
+      "subscript": "Chỉ số dưới",
+      "indent": "Tăng thụt lề",
+      "outdent": "Giảm thụt lề",
+      "bullets": "Dấu đầu dòng",
+      "numbering": "Đánh số",
+      "paraSpacing": "Khoảng cách đoạn",
+      "moreIcons": "Thêm hoặc bớt biểu tượng",
+      "icon": "Biểu tượng",
+      "cloudy": "Hình mây"
+    },
+    "icons": {
+      "Comment": "Nhận xét",
+      "Cross": "Dấu nhân",
+      "Help": "Trợ giúp",
+      "Insert": "Chèn",
+      "Check": "Dấu kiểm",
+      "RightArrow": "Mũi tên phải",
+      "NewParagraph": "Đoạn mới",
+      "Star": "Ngôi sao",
+      "Circle": "Hình tròn",
+      "Key": "Chìa khóa",
+      "RightPointer": "Con trỏ phải",
+      "UpArrow": "Mũi tên lên",
+      "Note": "Ghi chú",
+      "Paragraph": "Dấu đoạn",
+      "UpLeftArrow": "Mũi tên lên trái"
+    },
+    "calc": {
+      "display": "Màn hình",
+      "tapeName": "Tên băng tính",
+      "back": "Xóa lùi",
+      "memoryRecall": "Gọi bộ nhớ",
+      "memoryClear": "Xóa bộ nhớ",
+      "memoryStore": "Lưu vào bộ nhớ",
+      "memoryAdd": "Cộng vào bộ nhớ",
+      "memoryTake": "Trừ khỏi bộ nhớ",
+      "times": "Nhân",
+      "sign": "Đổi dấu",
+      "minus": "Trừ",
+      "divide": "Chia",
+      "percent": "Phần trăm",
+      "clear": "Xóa hết",
+      "root": "Căn bậc hai",
+      "plus": "Cộng",
+      "equals": "Bằng",
+      "clearEntry": "Xóa số đang nhập",
+      "reciprocal": "Nghịch đảo",
+      "point": "Dấu thập phân"
+    }
   }
 }

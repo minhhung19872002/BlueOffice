@@ -86,6 +86,7 @@ mod editor_crop9;
 mod editor_design;
 #[cfg(test)]
 mod editor_design_tests;
+mod editor_dialogs31;
 mod editor_dlg8;
 #[cfg(test)]
 mod editor_dlg8_tests;
@@ -138,6 +139,7 @@ mod editor_organize5_tests;
 mod editor_pagenum9;
 mod editor_pages5;
 mod editor_pages9;
+mod editor_panes31;
 mod editor_portfolio;
 mod editor_preflight20;
 #[cfg(test)]
@@ -179,6 +181,7 @@ mod editor_typing31_tests;
 mod editor_window;
 mod editor_xrefs31;
 mod filejobs28;
+mod heard31;
 mod icons;
 mod input;
 mod nav_pane;

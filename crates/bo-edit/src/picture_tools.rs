@@ -222,6 +222,15 @@ impl Session {
         }
     }
 
+    /// (paragraph id, byte offset) of the object the Arrange commands act on.
+    pub fn tools_object_position(&self) -> Option<(usize, usize)> {
+        let (id, k) = self.object_target_of(is_object)?;
+        let p = bo_model::index::para_by_id(&self.doc, id)?;
+        // The spans are the content items in order, like the atoms.
+        let (_, spans) = bo_model::index::para_index(p);
+        Some((id, spans.get(k)?.start))
+    }
+
     /// Size, turn and anchoring of the object the Arrange commands act on.
     pub fn drawing_state(&self) -> Option<DrawingState> {
         let (id, k) = self.object_target_of(is_object)?;

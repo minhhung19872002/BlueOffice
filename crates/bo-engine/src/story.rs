@@ -438,6 +438,10 @@ impl Engine {
             r.format.table = None;
         }
         r.story = self.story_state();
+        // The object is still selected: its frame may have changed.
+        if self.hf.is_none() && r.drawing.is_none() {
+            r.drawing = self.selected_drawing();
+        }
         Ok(r)
     }
 

@@ -1,0 +1,290 @@
+//! Shape Format / Picture Format of BlueDoc: the Layout dialog's commands, the live preview
+//! of the galleries and turned objects.
+
+use bo_engine::Engine;
+use serde_json::{json, Value};
+
+fn run(e: &mut Engine, v: &Value) -> Value {
+    let out = e.command_json(&v.to_string()).expect("command");
+    serde_json::from_str(&out).expect("json")
+}
+
+fn ok(e: &mut Engine, v: &Value) -> Value {
+    let r = run(e, v);
+    assert!(r.get("error").is_none_or(Value::is_null), "{v}: {r}");
+    r
+}
+
+/// A document with text and one shape of 144 × 72 pt, selected.
+fn with_shape(preset: &str) -> Engine {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("s.docx").expect("doc");
+    ok(
+        &mut e,
+        &json!({"cmd": "insertText", "text": "Before the shape "}),
+    );
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "insertShape", "preset": preset, "width": 144, "height": 72}),
+    );
+    select(&mut e, r["drawing"]["at"].as_u64().expect("placed"));
+    e
+}
+
+/// Selects the object at offset `at` of the first paragraph (one character, three bytes).
+fn select(e: &mut Engine, at: u64) {
+    let r = ok(
+        e,
+        &json!({"cmd": "selectDrawing", "selection":
+            {"anchor": {"p": 0, "o": at}, "focus": {"p": 0, "o": at + 3}}}),
+    );
+    assert_eq!(r["drawing"]["at"], at, "{r}");
+}
+
+fn layout(e: &mut Engine) -> Value {
+    run(e, &json!({"cmd": "drawingLayout"}))["drawingLayout"].clone()
+}
+
+/// The saved document in a new engine, its first object selected.
+fn reopened(e: &mut Engine) -> Engine {
+    let bytes = e.save_docx().expect("save");
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&bytes, "s.docx").expect("open");
+    select(&mut back, "Before the shape ".len() as u64);
+    back
+}
+
+fn near(v: &Value, want: f64) -> bool {
+    v.as_f64().is_some_and(|v| (v - want).abs() < 0.05)
+}
+
+#[test]
+fn the_layout_dialog_is_one_step_and_survives_docx() {
+    let mut e = with_shape("ellipse");
+    assert_eq!(layout(&mut e)["wrap"], "inFront");
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "setDrawingLayout", "wrap": "square", "wrapText": "largest",
+            "dist": [3, 4, 5, 6],
+            "horizontal": {"relative": "page", "offset": 100},
+            "vertical": {"relative": "margin", "align": "center"},
+            "locked": true, "overlap": false, "inCell": false,
+            "width": 200, "height": 90, "rotation": 30}),
+    );
+    assert!(near(&r["drawing"]["rotation"], 30.0), "{}", r["drawing"]);
+    assert!(near(&r["drawing"]["x"], 100.0), "{}", r["drawing"]);
+    let check = |l: &Value| {
+        assert_eq!(
+            (&l["wrap"], &l["wrapText"]),
+            (&json!("square"), &json!("largest"))
+        );
+        for (v, want) in l["dist"]
+            .as_array()
+            .expect("dist")
+            .iter()
+            .zip([3., 4., 5., 6.])
+        {
+            assert!(near(v, want), "{l}");
+        }
+        assert_eq!(l["horizontal"]["relative"], "page");
+        assert!(near(&l["horizontal"]["offset"], 100.0), "{l}");
+        assert_eq!(l["vertical"]["relative"], "margin");
+        assert_eq!(l["vertical"]["align"], "center");
+        assert_eq!(
+            (&l["locked"], &l["overlap"], &l["inCell"]),
+            (&json!(true), &json!(false), &json!(false))
+        );
+        assert!(near(&l["width"], 200.0) && near(&l["height"], 90.0), "{l}");
+        assert!(near(&l["rotation"], 30.0), "{l}");
+    };
+    check(&layout(&mut e));
+    check(&layout(&mut reopened(&mut e)));
+    assert!(e.export_pdf().expect("pdf").starts_with(b"%PDF"));
+    // One undo step takes everything back.
+    ok(&mut e, &json!({"cmd": "undo"}));
+    let l = layout(&mut e);
+    assert_eq!(l["wrap"], "inFront");
+    assert!(near(&l["width"], 144.0) && near(&l["rotation"], 0.0), "{l}");
+}
+
+#[test]
+fn bad_values_change_nothing() {
+    let mut e = with_shape("rect");
+    ok(
+        &mut e,
+        &json!({"cmd": "setDrawingLayout", "wrap": "square"}),
+    );
+    let before = layout(&mut e);
+    for bad in [
+        json!({"wrap": "around"}),
+        json!({"wrapText": "up"}),
+        json!({"width": 0}),
+        json!({"horizontal": {"relative": "screen", "offset": 1}}),
+        json!({"vertical": {"relative": "page", "align": "left"}}),
+        json!({"horizontal": 3}),
+    ] {
+        let mut v = bad.clone();
+        v["cmd"] = json!("setDrawingLayout");
+        let r = run(&mut e, &v);
+        assert!(r["error"].is_string(), "{bad}: {r}");
+        assert_eq!(layout(&mut e), before, "{bad}");
+    }
+}
+
+#[test]
+fn move_with_text_keeps_the_place_on_the_page() {
+    let mut e = with_shape("rect");
+    let place = json!({"cmd": "setDrawingLayout", "wrap": "square",
+        "vertical": {"relative": "page", "offset": 260}});
+    let a = ok(&mut e, &place)["drawing"]["y"].as_f64().expect("y");
+    assert_eq!(layout(&mut e)["moveWithText"], false);
+    for with in [true, false] {
+        let r = ok(
+            &mut e,
+            &json!({"cmd": "setDrawingLayout", "moveWithText": with}),
+        );
+        assert!(near(&r["drawing"]["y"], a), "{with}: {}", r["drawing"]);
+        assert_eq!(layout(&mut e)["moveWithText"], with);
+    }
+}
+
+#[test]
+fn tight_text_follows_the_outline_of_a_shape() {
+    let polygon = |e: &Engine| {
+        let d = e.document().expect("doc");
+        let v = serde_json::to_value(&d.sections[0].blocks).expect("json");
+        fn find(v: &Value) -> Option<usize> {
+            match v {
+                Value::Object(m) => m
+                    .get("polygon_points")
+                    .and_then(Value::as_array)
+                    .map(Vec::len)
+                    .or_else(|| m.values().find_map(find)),
+                Value::Array(a) => a.iter().find_map(find),
+                _ => None,
+            }
+        }
+        find(&v).unwrap_or(0)
+    };
+    let mut e = with_shape("triangle");
+    ok(&mut e, &json!({"cmd": "pictureWrap", "wrap": "tight"}));
+    assert_eq!(polygon(&e), 4);
+    ok(
+        &mut e,
+        &json!({"cmd": "pictureShapePreset", "preset": "diamond"}),
+    );
+    assert_eq!(polygon(&e), 5);
+    assert_eq!(polygon(&reopened(&mut e)), 5);
+    ok(
+        &mut e,
+        &json!({"cmd": "pictureShapePreset", "preset": "rect"}),
+    );
+    assert_eq!(polygon(&e), 0);
+}
+
+#[test]
+fn a_turned_shape_is_hit_where_it_is_seen() {
+    let mut e = with_shape("rect");
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "setDrawingLayout", "wrap": "inFront", "rotation": 90,
+            "horizontal": {"relative": "page", "offset": 200},
+            "vertical": {"relative": "page", "offset": 300}}),
+    );
+    let d = &r["drawing"];
+    assert!(near(&d["x"], 200.0) && near(&d["y"], 300.0), "{d}");
+    let mut click = |x: f64, y: f64| {
+        ok(
+            &mut e,
+            &json!({"cmd": "click", "page": 0, "x": x, "y": y, "count": 1}),
+        )["drawing"]
+            .is_object()
+    };
+    // Turned by 90° about (272, 336): 72 wide and 144 high.
+    assert!(click(272.0, 280.0));
+    assert!(click(272.0, 400.0));
+    assert!(!click(205.0, 336.0));
+}
+
+#[test]
+fn the_preview_shows_the_change_without_making_it() {
+    let mut e = with_shape("rect");
+    ok(
+        &mut e,
+        &json!({"cmd": "pictureShapeFill", "color": "00FF00"}),
+    );
+    let before = serde_json::to_string(e.document().expect("doc")).expect("json");
+    let r = run(
+        &mut e,
+        &json!({"cmd": "drawingPreview", "steps": [
+            {"cmd": "pictureShapeFill", "color": "12AB34"},
+            {"cmd": "shapeEffect", "kind": "glow", "preset": "8:4472C4"}]}),
+    );
+    let p = &r["drawingPreview"];
+    let svg = p["svg"].as_str().expect("svg");
+    assert!(svg.to_lowercase().contains("12ab34"), "{svg}");
+    assert!(
+        !svg.to_lowercase().contains("00ff00"),
+        "the old fill is still drawn"
+    );
+    assert!(p["w"].as_f64().is_some_and(|w| w > 144.0));
+    let after = serde_json::to_string(e.document().expect("doc")).expect("json");
+    assert_eq!(before, after);
+    // The fonts are back: the document can still be laid out.
+    ok(
+        &mut e,
+        &json!({"cmd": "pictureShapeFill", "color": "0000FF"}),
+    );
+    // Undo takes back the fill, not the preview.
+    ok(&mut e, &json!({"cmd": "undo"}));
+    let now = serde_json::to_string(e.document().expect("doc")).expect("json");
+    assert_eq!(before, now);
+    // A step that fails, or no object: no preview.
+    let bad = json!({"cmd": "drawingPreview", "steps": [{"cmd": "shapeTextWarp", "preset": "x"}]});
+    assert!(run(&mut e, &bad)["drawingPreview"].is_null());
+}
+
+#[test]
+fn a_picture_has_a_frame_a_layout_and_a_preview() {
+    // A BMP of 2 × 1 pixels.
+    let mut bmp = b"BM".to_vec();
+    bmp.extend(62u32.to_le_bytes());
+    bmp.extend([0; 4]);
+    bmp.extend(54u32.to_le_bytes());
+    bmp.extend(40u32.to_le_bytes());
+    bmp.extend(2i32.to_le_bytes());
+    bmp.extend(1i32.to_le_bytes());
+    bmp.extend(1u16.to_le_bytes());
+    bmp.extend(24u16.to_le_bytes());
+    bmp.extend([0; 24]);
+    bmp.extend([10, 20, 200, 200, 20, 10, 0, 0]);
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("s.docx").expect("doc");
+    ok(
+        &mut e,
+        &json!({"cmd": "insertText", "text": "Before the shape "}),
+    );
+    e.insert_image(bmp, "p.bmp").expect("picture");
+    select(&mut e, "Before the shape ".len() as u64);
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "setDrawingLayout", "width": 120, "height": 60}),
+    );
+    assert!(near(&r["drawing"]["w"], 120.0), "{}", r["drawing"]);
+    let l = layout(&mut e);
+    assert!(
+        near(&l["original"][0], 1.5) && near(&l["original"][1], 0.75),
+        "{l}"
+    );
+    // A picture style keeps the frame.
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "pictureEffect", "kind": "softEdge", "preset": "5"}),
+    );
+    assert!(near(&r["drawing"]["w"], 120.0), "{}", r["drawing"]);
+    let p = run(
+        &mut e,
+        &json!({"cmd": "drawingPreview", "steps": [{"cmd": "pictureQuickStyle", "index": 1}]}),
+    );
+    assert!(p["drawingPreview"]["svg"].is_string(), "{p}");
+}

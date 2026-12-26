@@ -1693,6 +1693,13 @@ impl crate::Engine {
         if let Some(r) = self.doc_group_command(&v)? {
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // The Layout dialog of a drawing object and the live preview of the galleries.
+        if let Some(r) = self.doc_drawing_layout_command(&v)? {
+            return Ok(r);
+        }
+        if let Some(r) = self.doc_preview_command(&v) {
+            return Ok(r);
+        }
         // Round 19: Picture Styles (border, effects, artistic effects, quick styles).
         if let Some(pc) = crate::doc_picstyle::PicStyleCommand::parse(&v) {
             let r = self.doc_picture_style(&pc)?;
@@ -1847,14 +1854,7 @@ impl crate::Engine {
         }
         // So does whatever leaves a shape selected (Esc in its text, undo, a new format).
         if r.drawing.is_none() {
-            if let Some(sel) = self
-                .session
-                .as_ref()
-                .and_then(bo_edit::Session::selected_object)
-            {
-                let (a, _) = sel.ordered();
-                r.drawing = self.drawing_frame(a.para, a.offset);
-            }
+            r.drawing = self.selected_drawing();
         }
         Ok(r)
     }

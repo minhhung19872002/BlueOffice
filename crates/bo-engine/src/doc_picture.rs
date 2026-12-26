@@ -258,7 +258,10 @@ impl crate::Engine {
                 PictureCommand::PictureWrap { wrap } => need(object.as_ref()).and_then(|img| {
                     let anchor = crate::doc_chart::anchor_for(&wrap, img.anchor.as_ref())
                         .map_err(|_| "badWrap".to_owned())?;
-                    run(s.update_drawing_object(|img| img.anchor = anchor))
+                    run(s.update_drawing_object(|img| {
+                        img.anchor = anchor;
+                        crate::doc_drawing_layout::follow_outline(img);
+                    }))
                 }),
                 PictureCommand::PicturePosition { position } => need(object.as_ref())
                     .and_then(|img| place(&position, img.anchor.as_ref()))
@@ -367,6 +370,12 @@ impl crate::Engine {
                                     sh.preset.clone_from(&preset);
                                     sh.adjust.clear();
                                 }
+                                // Tight text follows the new outline.
+                                if let Some(a) = img.anchor.as_mut() {
+                                    a.polygon = None;
+                                    a.polygon_points.clear();
+                                }
+                                crate::doc_drawing_layout::follow_outline(img);
                             }))
                         })
                     }

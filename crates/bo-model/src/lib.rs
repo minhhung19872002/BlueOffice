@@ -37,10 +37,10 @@ pub use sigline::{SignatureLine, SignedLine};
 pub use theme_color::ThemeColorRef;
 pub use units::{Emu, HalfPoints, Twips};
 pub use write::{
-    fingerprint, format_number, AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell,
-    CellMerge, CellPlace, CellProps, CellPropsChange, CellVAlign, Color, ColumnDef, Columns,
-    Comment, ContentControl, ControlKind, DocDesign, Document, DropCap, FloatingFrame, FrameProps,
-    GridChange, HeaderFooter, HeightRule, HfParts, Hyphenation, Image, Lang, Level,
+    fingerprint, format_number, AbstractNum, Alignment, Anchor, AnchorFlags, Block, Border,
+    Borders, Cell, CellMerge, CellPlace, CellProps, CellPropsChange, CellVAlign, Color, ColumnDef,
+    Columns, Comment, ContentControl, ControlKind, DocDesign, Document, DropCap, FloatingFrame,
+    FrameProps, GridChange, HeaderFooter, HeightRule, HfParts, Hyphenation, Image, Lang, Level,
     LineNumberRestart, LineNumbering, LineSpacing, NotePos, NoteProps, NoteRestart, Num, NumFormat,
     NumRef, Numbering, ObjectLabel, PageBorder, PageBorderDisplay, PageBorders, PageSetup,
     ParaProps, ParaPropsChange, Paragraph, Raw, RevMark, RevisionInfo, Row, RowProps,

@@ -110,14 +110,14 @@ impl Engine {
         sub.set_author(s.author());
         sync_tracking(&mut sub, s);
         let version = sub.version();
-        self.note = Some(NoteEdit {
+        self.note = Some(Box::new(NoteEdit {
             endnote,
             id,
             page,
             sub,
             original,
             version,
-        });
+        }));
         Ok(())
     }
 

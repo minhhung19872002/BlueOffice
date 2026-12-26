@@ -187,7 +187,7 @@ impl Engine {
             version: u64::MAX,
         };
         self.hf_layout(&mut hf)?;
-        self.hf = Some(hf);
+        self.hf = Some(Box::new(hf));
         Ok(())
     }
 

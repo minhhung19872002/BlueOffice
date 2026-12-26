@@ -415,7 +415,7 @@ impl Engine {
             s.set_selection(sel);
         }
         let version = sub.version();
-        self.textbox = Some(BoxEdit {
+        self.textbox = Some(Box::new(BoxEdit {
             para,
             at,
             story_para,
@@ -424,7 +424,7 @@ impl Engine {
             sub,
             original: (!fresh).then_some(original),
             version,
-        });
+        }));
         Ok(())
     }
 

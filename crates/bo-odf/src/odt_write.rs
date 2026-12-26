@@ -659,6 +659,22 @@ fn continues_page(prev: &bo_model::Section, sec: &bo_model::Section) -> bool {
         && sec.text_direction == prev.text_direction
 }
 
+/// Per section, whether its first page has a master page of its own: a different first page
+/// (ECMA-376 Part 1, §17.10.6 titlePg) with a header or footer to show, now or from an earlier
+/// section. It is followed by the section's master page (ODF 1.3 Part 3, §19.402
+/// style:next-style-name); the reference refuses a file with `style:header-first` (observed).
+fn first_page_masters(doc: &Document) -> Vec<bool> {
+    let mut any = false;
+    (doc.sections.iter().enumerate())
+        .map(|(i, s)| {
+            any |= [&s.headers, &s.footers]
+                .iter()
+                .any(|x| x.default.is_some() || x.even.is_some() || x.first.is_some());
+            s.title_page && any && !(i > 0 && continues_page(&doc.sections[i - 1], s))
+        })
+        .collect()
+}
+
 /// `style:columns` (ODF 1.3 Part 3, §17.12) of the section's text columns (ECMA-376 Part 1,
 /// §17.6.4 cols): count and gap, `style:column-sep` for `w:sep`, and one `style:column`
 /// per column of its own width (§17.6.3 col; `style:rel-width` in twips, indents half the
@@ -1323,7 +1339,7 @@ struct Written<'a> {
 }
 
 /// (run, item) of the starts and ends of the content controls that begin and end in `runs`;
-/// one around several paragraphs has no element in ODF.
+/// one around several paragraphs has no element in ODF (see [`controls_around_paragraphs`]).
 fn paired_controls(runs: &[bo_model::Run]) -> std::collections::HashSet<(usize, usize)> {
     let mut open = Vec::new();
     let mut out = std::collections::HashSet::new();
@@ -1345,6 +1361,29 @@ fn paired_controls(runs: &[bo_model::Run]) -> std::collections::HashSet<(usize, 
         }
     }
     out
+}
+
+/// The block-level controls that begin or end in `runs` and go on in other paragraphs, as
+/// attributes of the paragraph.
+fn controls_around_paragraphs(runs: &[bo_model::Run]) -> String {
+    let paired = paired_controls(runs);
+    let mut starts = Vec::new();
+    let mut ends = 0;
+    for (ri, r) in runs
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.props.del.is_none())
+    {
+        for (ci, c) in r.content.iter().enumerate() {
+            match c {
+                _ if paired.contains(&(ri, ci)) => {}
+                RunContent::ControlStart(cc) if cc.block => starts.push(&**cc),
+                RunContent::ControlEnd(true) => ends += 1,
+                _ => {}
+            }
+        }
+    }
+    fields::controls_around(starts.into_iter(), ends)
 }
 
 fn write_inline(
@@ -2451,6 +2490,7 @@ impl Ctx<'_> {
         let mut marks = String::new();
         crate::odt_revision::write_mark(&mut marks, "mark-inserted", p.props.mark_ins.as_ref());
         crate::odt_revision::write_mark(&mut marks, "mark-deleted", p.props.mark_del.as_ref());
+        marks.push_str(&controls_around_paragraphs(&p.runs));
         out.push_str(&format!(
             r#"<text:{tag} text:style-name="{name}"{level}{marks}>"#
         ));
@@ -3000,6 +3040,10 @@ impl Ctx<'_> {
             }
             let mut changes = String::new();
             crate::odt_revision::write_row(&mut changes, &row.props);
+            changes.push_str(&fields::controls_around(
+                row.props.controls.iter(),
+                row.props.controls_end.into(),
+            ));
             if row_attrs.is_empty() {
                 out.push_str(&format!("<table:table-row{changes}>"));
             } else {
@@ -3023,6 +3067,7 @@ impl Ctx<'_> {
                 });
                 let mut changes = String::new();
                 crate::odt_revision::write_cell(&mut changes, &cell.props, old.as_deref());
+                changes.push_str(&fields::controls_around(cell.props.controls.iter(), 0));
                 if cell.props.v_merge == Some(bo_model::VMerge::Continue) {
                     for _ in 0..span {
                         out.push_str(&format!("<table:covered-table-cell{changes}/>"));
@@ -3614,6 +3659,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     let mut body = String::new();
     let mut section_styles = String::new();
     let line_numbers = doc.sections.iter().find_map(|s| s.line_numbers);
+    let own_first = first_page_masters(doc);
     for (si, section) in doc.sections.iter().enumerate() {
         // One line numbering for the document (§16.31); a section without numbering has its
         // paragraphs unnumbered, a section that restarts it restarts at its first paragraph.
@@ -3639,10 +3685,11 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             body.push_str("</text:section>");
             continue;
         }
-        let master = if si > 0 {
-            Some(format!("Section{}", si + 1))
-        } else {
-            section.page_number_start.map(|_| "Standard".to_owned())
+        let master = match (si, own_first[si]) {
+            (0, true) => Some("StandardFirst".to_owned()),
+            (0, false) => section.page_number_start.map(|_| "Standard".to_owned()),
+            (_, true) => Some(format!("Section{}First", si + 1)),
+            (_, false) => Some(format!("Section{}", si + 1)),
         };
         if let (Some(m), Some(n)) = (&master, section.page_number_start) {
             ctx.page_numbers.insert(m.clone(), n);
@@ -3683,6 +3730,8 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         }
         hf.page_text_width = text_width(doc, sec);
         let mut regions = String::new();
+        let mut first_regions = String::new();
+        let own_first = own_first.get(i).copied().unwrap_or(false);
         let active = [true, doc.even_and_odd_headers, sec.title_page];
         for (tag, x, own) in [
             ("header", &headers, &sec.headers),
@@ -3690,16 +3739,19 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         ] {
             // One that is switched off is written where it is, not where it is inherited.
             let even = x[1].filter(|_| active[1]).or(own.even.as_ref());
-            let first = x[2].filter(|_| active[2]).or(own.first.as_ref());
+            let first = own.first.as_ref().filter(|_| !own_first);
+            if own_first {
+                first_regions.push_str(&hf.region(tag, x[2], true));
+            }
             // §16.10–§16.15: the header, then those of left and of first pages.
             let variants = hf.region(&format!("{tag}-left"), even, active[1])
-                + &hf.region(&format!("{tag}-first"), first, active[2]);
+                + &hf.region(&format!("{tag}-first"), first, false);
             if x[0].is_some() {
                 regions.push_str(&hf.region(tag, x[0], true));
             } else if !variants.is_empty() {
-                // Left and first page variants only follow a style:header (footer): an empty one
-                // stands for the missing default. Hidden, it would switch off the others too.
-                if (active[1] && even.is_some()) || (active[2] && first.is_some()) {
+                // A left page variant only follows a style:header (footer): an empty one stands
+                // for the missing default. Hidden, it would switch off the other too.
+                if active[1] && even.is_some() {
                     regions.push_str(&format!(
                         r#"<style:{tag} bo:absent="true"><text:p/></style:{tag}>"#
                     ));
@@ -3720,6 +3772,12 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             r#"<style:master-page style:name="{name}" style:page-layout-name="pm{}">{regions}</style:master-page>"#,
             i + 1
         ));
+        if own_first {
+            masters.push_str(&format!(
+                r#"<style:master-page style:name="{name}First" style:page-layout-name="pm{}" style:next-style-name="{name}">{first_regions}</style:master-page>"#,
+                i + 1
+            ));
+        }
     }
     let hf_styles = hf.automatic_styles();
     let fonts = std::mem::take(&mut hf.fonts);

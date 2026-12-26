@@ -43,19 +43,35 @@ impl ReaderWindow {
         f: &FormField,
         change: impl FnOnce(&mut PdfDocument) -> Result<(), FillError>,
     ) -> bool {
+        self.fill_then33(f, change, |d| d.recalculate().map(|_| ()))
+    }
+
+    /// [`Self::fill31`] with the calculation to do.
+    fn fill_then33(
+        &mut self,
+        f: &FormField,
+        change: impl FnOnce(&mut PdfDocument) -> Result<(), FillError>,
+        calculate: impl FnOnce(&mut PdfDocument) -> Result<(), String>,
+    ) -> bool {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return false;
         };
         let doc = t.view.doc_mut();
         let edits = doc.edit_count();
         doc.begin_group("fill field");
-        let r = change(doc).and_then(|()| doc.recalculate().map(|_| ()).map_err(FillError::Other));
+        let taken = change(doc);
+        // A calculation that fails does not undo the value: the page shows what is there.
+        let calculated = match taken {
+            Ok(()) => calculate(doc),
+            Err(_) => Ok(()),
+        };
         doc.end_group();
-        match r {
-            Ok(()) => {
-                self.fields_changed31(edits);
-                true
-            }
+        self.fields_changed31(edits);
+        if let Err(e) = calculated {
+            self.refused31(f, &FillError::Other(e));
+        }
+        match taken {
+            Ok(()) => true,
             Err(e) => {
                 self.refused31(f, &e);
                 false

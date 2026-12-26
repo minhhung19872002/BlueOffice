@@ -25,6 +25,7 @@ mod odp_write;
 mod ods;
 mod ods_chart;
 mod ods_cond;
+mod ods_extra;
 mod ods_page;
 mod ods_pivot;
 mod ods_shape;
@@ -54,6 +55,7 @@ pub use ods::{
 };
 pub use ods_chart::{OdsChartSeries, SheetChart};
 pub use ods_cond::{CondBar, CondEntry, CondFormat, CondRule};
+pub use ods_extra::{CellFill, SparklineGroup, ThreadComment, SPARKLINE_COLORS, SPARKLINE_FLAGS};
 pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_pivot::{DataPilotField, DataPilotTable};
 pub use ods_shape::{SheetGroup, SheetShape};

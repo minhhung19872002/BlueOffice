@@ -1560,7 +1560,10 @@ function EditorInner({
     platform.engine.init().then(
       () => {
         store.setState({ engineReady: true });
-        void controller.current?.setUiLanguage(store.getState().language);
+        // Nothing is open yet, so there is nothing to draw again.
+        void platform.engine
+          .command({ cmd: 'setUiLanguage', language: store.getState().language })
+          .catch(() => undefined);
         // User dictionary kept by this browser / app (a convenience: words re-added each start).
         for (const word of loadUserWords())
           void controller.current?.run({ cmd: 'spellAddWord', word });

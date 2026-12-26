@@ -1178,7 +1178,7 @@ impl ReaderView {
         }
         // Thumbnails.
         let thumbs = std::mem::take(&mut self.thumbs_wanted);
-        for (i, s) in thumbs {
+        for &(i, s) in &thumbs {
             let key = THUMB_KEY + i;
             let fresh = self
                 .drawn
@@ -1208,14 +1208,22 @@ impl ReaderView {
             self.drawn.remove(&k);
             self.crops.remove(&k);
         }
-        let thumbs: Vec<usize> = self
+        // Of many thumbnails the ones farthest from those in sight.
+        let mut old: Vec<usize> = self
             .drawn
             .keys()
             .copied()
             .filter(|k| *k >= THUMB_KEY)
             .collect();
-        if thumbs.len() > 200 {
-            for k in thumbs.into_iter().take(100) {
+        if old.len() > 200 {
+            let (lo, hi) = thumbs
+                .iter()
+                .fold((usize::MAX, 0), |(a, b), t| (a.min(t.0), b.max(t.0)));
+            old.sort_by_key(|k| {
+                let i = k - THUMB_KEY;
+                std::cmp::Reverse(lo.saturating_sub(i).max(i.saturating_sub(hi)))
+            });
+            for k in old.into_iter().take(100) {
                 store.remove(k);
                 self.drawn.remove(&k);
             }

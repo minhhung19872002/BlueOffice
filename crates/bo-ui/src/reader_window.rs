@@ -165,6 +165,9 @@ mod fill31;
 // The comment list from day to day: replies, keys, scrolling (round 31).
 #[path = "reader_comments31_win.rs"]
 mod comments31;
+// Thumbnails and bookmarks of long documents (round 31).
+#[path = "reader_long31_win.rs"]
+mod long31;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -760,6 +763,10 @@ pub struct ReaderWindow {
     eleven: fill11::Eleven,
     fill31: fill31::Fill31,
     comments31: comments31::Comments31,
+    /// Document and page the thumbnails were last brought to.
+    thumb31: Option<(usize, usize)>,
+    /// Lines of the bookmarks beyond one each, and what they were counted for.
+    lines31: (u64, usize),
     /// Round 12 additions.
     twelve: r12::Twelve,
 }
@@ -873,6 +880,8 @@ impl ReaderWindow {
             eleven: fill11::Eleven::default(),
             fill31: fill31::Fill31::default(),
             comments31: comments31::Comments31::default(),
+            thumb31: None,
+            lines31: (0, 0),
             twelve: r12::Twelve::default(),
         }
     }
@@ -3147,10 +3156,11 @@ impl ReaderWindow {
         }
         let animating = self.view4_animating() | self.step_smooth();
         let pages_panel = self.panel_open() == Some(Panel::Pages);
-        let panel = self.panel_rect;
-        let thumb_w = self.px(self.thumb_w9());
-        let thumb_gap = self.px(THUMB_GAP);
-        let thumb_top = self.px(marks9::THUMB_TOP) + self.px(4.0);
+        let thumbs = if pages_panel {
+            self.thumbs_in_sight31()
+        } else {
+            Vec::new()
+        };
         let Some(t) = self.tabs.get_mut(self.active) else {
             return false;
         };
@@ -3158,22 +3168,8 @@ impl ReaderWindow {
             inner: store,
             base: t.key_base,
         };
-        if pages_panel {
-            // Thumbnails of the rows shown in the panel.
-            let n = t.view.page_count();
-            let mut y = panel[1] + thumb_top - t.panel_scroll;
-            for i in 0..n {
-                let (pw, ph) = t.view.page_size(i);
-                let s = thumb_w / pw.max(1.0);
-                let h = ph * s;
-                if y + h > panel[1] && y < panel[1] + panel[3] {
-                    t.view.want_thumb(i, s);
-                }
-                y += h + thumb_gap;
-                if y > panel[1] + panel[3] {
-                    break;
-                }
-            }
+        for (i, s) in thumbs {
+            t.view.want_thumb(i, s);
         }
         // The Start page stands in the first group: only the others show a document.
         let mut more = animating;

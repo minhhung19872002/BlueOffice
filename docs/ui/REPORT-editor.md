@@ -1181,7 +1181,7 @@ Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf33-*.
 - Clip Path: dòng hướng dẫn mất sau khi vẽ xong. Cross References: biểu tượng và các dòng có tên cho trình đọc màn hình.
 - Redact: nội dung đã che nay không còn trong tệp lưu ra. Trước đây Save chỉ ghi nối tiếp nên bản gốc của trang vẫn đọc được trong tệp; hình bị
   che vẫn nằm trong tài nguyên của trang. Remove Hidden Data mắc cùng lỗi, cũng đã sửa. Chữ thay thế (ActualText, Alt), trường, chú thích và liên kết
-  dưới vùng che, ảnh thu nhỏ và thuộc tính tài liệu lặp lại các từ đó cũng bị xoá; dấu trang, trường khác và tệp đính kèm chỉ được nêu tên sau Apply.
+  dưới vùng che, ảnh thu nhỏ và thuộc tính tài liệu lặp lại các từ đó cũng bị xoá; dấu trang, trường khác, tệp đính kèm và các trang còn chữ đó chỉ được nêu tên sau Apply.
   Đã lưu rồi thì Undo không đưa nội dung trở lại. Vùng đánh dấu đi theo trang khi xoá, chuyển, xoay hoặc cắt trang.
 - Đổi thẻ khi đang sửa: chữ đang gõ, lựa chọn và vùng đánh dấu thuộc về tệp của chúng, không sang tệp đang mở phía trước.
 - Ngày trên thẻ chú thích viết tháng/ngày/năm; chú thích vừa tạo ghi giờ. Chú thích không có ngày trong tệp thì để trống (bản đối chiếu ghi ngày hôm nay).

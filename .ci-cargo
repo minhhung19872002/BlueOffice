@@ -1,0 +1,5 @@
+windows: test -p bo-pdfread --no-fail-fast
+windows: test -p bo-ui --lib --no-fail-fast
+windows: test -p bo-native-win --no-fail-fast
+windows: clippy -p bo-pdfread -p bo-ui -p bo-native-win --all-targets --keep-going -- -D warnings
+windows: build -p bo-native-win --bin bluereader-native --bin blueeditor-native

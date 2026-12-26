@@ -22609,6 +22609,7 @@
   "pdfRedact34": {
     "title": "Apply Redactions",
     "left": "The redacted words may still be in these places. Check them before you share the file:",
+    "pages": "text on pages: {pages}",
     "bookmarks": "bookmarks",
     "fields": "form fields",
     "comments": "comments and links",

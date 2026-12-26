@@ -685,7 +685,7 @@ pub fn subtotal(
     if range.last.row <= header {
         return Err("noData".into());
     }
-    let vi = *locale == Locale::VI_VN;
+    let vi = locale.vietnamese_names();
     let label = spec
         .label
         .clone()

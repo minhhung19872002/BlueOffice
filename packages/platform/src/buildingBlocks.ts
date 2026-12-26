@@ -61,8 +61,8 @@ export interface BlocksOut {
 }
 
 export type BuildingBlockCommand =
-  /** Every block (document, user, library) → `blocks.list`. */
-  | { cmd: 'buildingBlocks' }
+  /** Every block (document, user, library in `language`) → `blocks.list`. */
+  | { cmd: 'buildingBlocks'; language?: string }
   /** Save the selection as a block. */
   | { cmd: 'saveBuildingBlock'; spec: BlockSpec; store: 'document' | 'user' }
   /** Insert a block: at the caret or — by its gallery — as header / footer of `page`, or as cover page. */
@@ -70,7 +70,7 @@ export type BuildingBlockCommand =
   | { cmd: 'editBuildingBlock'; key: string; spec: BlockSpec }
   | { cmd: 'deleteBuildingBlock'; key: string }
   /** AutoText (F3): the block whose name is typed before the caret replaces it. */
-  | { cmd: 'expandAutoText' }
+  | { cmd: 'expandAutoText'; language?: string }
   /** Picture of a block → `blocks.preview`. */
   | { cmd: 'buildingBlockPreview'; key: string }
   /** Load the user's building blocks file (`.dotx`, base64; empty: none). */

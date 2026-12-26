@@ -4151,7 +4151,7 @@ fn ex_entries(
     locale: &Locale,
     color: &ColorFn<'_>,
 ) -> Vec<(String, Rgba)> {
-    let vi = locale.lcid == 0x42A;
+    let vi = locale.vietnamese_names();
     match p.kind {
         ChartKind::Waterfall => [
             (if vi { "Tăng" } else { "Increase" }, 0),

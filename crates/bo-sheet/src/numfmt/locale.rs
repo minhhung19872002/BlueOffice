@@ -149,6 +149,14 @@ impl Locale {
         }
     }
 
+    /// The generated names are Vietnamese: texts the engine writes into a workbook
+    /// (reports, subtotal labels, …) follow them, not the separators or the date patterns,
+    /// which are the user's regional settings.
+    #[must_use]
+    pub fn vietnamese_names(&self) -> bool {
+        self.table_name == Locale::VI_VN.table_name
+    }
+
     /// Locale for a Windows LCID, if known. Only the language part is compared.
     pub fn from_lcid(lcid: u32) -> Option<Locale> {
         match lcid & 0xFFFF {

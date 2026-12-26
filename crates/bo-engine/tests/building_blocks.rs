@@ -473,3 +473,38 @@ fn read_only_documents_refuse_edits_but_list_blocks() {
         "noBlock"
     );
 }
+
+#[test]
+fn library_follows_the_language_of_the_interface() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("x").unwrap();
+    let names = |r: &Value| -> Vec<String> {
+        r["blocks"]["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let vi = names(&cmd(&mut e, &json!({"cmd":"buildingBlocks"})));
+    let en = names(&cmd(
+        &mut e,
+        &json!({"cmd":"buildingBlocks","language":"en-US"}),
+    ));
+    assert_eq!(vi.len(), en.len());
+    assert!(vi.contains(&"Lịch tháng".to_owned()));
+    let at = en.iter().position(|n| n == "Calendar").unwrap();
+    // The language stays for the commands that follow (insert by the listed key).
+    cmd(
+        &mut e,
+        &json!({"cmd":"insertBuildingBlock","key":format!("builtin:{at}")}),
+    );
+    let text = format!("{:?}", e.document().unwrap().sections);
+    assert!(text.contains("July 2026") && text.contains("Mon"));
+    assert!(!text.contains("Tháng"));
+    let back = names(&cmd(
+        &mut e,
+        &json!({"cmd":"buildingBlocks","language":"vi-VN"}),
+    ));
+    assert_eq!(back, vi);
+}

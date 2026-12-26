@@ -934,8 +934,11 @@ export type SheetCommand =
       tagged?: boolean;
       bookmarks?: boolean;
     }
-  /** Language of the interface: names of new tables and of their unnamed columns. */
-  | { cmd: 'setUiLanguage'; language: string }
+  /**
+   * Language of the interface: names of new tables and of their unnamed columns, labels of
+   * reports; `numbers`: the separators and date patterns follow it too.
+   */
+  | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
   /** Threaded comments of a sheet ([MS-XLSX] threaded comments) → `SheetThreadInfo[]`. */

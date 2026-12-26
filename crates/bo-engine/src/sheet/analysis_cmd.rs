@@ -62,7 +62,7 @@ impl SheetEngine {
         dest: Option<At>,
         sheet_name: Option<&str>,
     ) -> Result<Value> {
-        let vi = self.locale == bo_sheet::numfmt::Locale::VI_VN;
+        let vi = self.locale.vietnamese_names();
         self.sheet(sheet)?;
         let wb = self.wb()?;
         let read = |text: Option<&str>| -> Result<Option<(usize, CellRange, Grid)>> {

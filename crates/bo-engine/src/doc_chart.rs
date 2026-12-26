@@ -607,7 +607,7 @@ mod tests {
     // colour the first series; the frame is drawn on a page of its own size (EMU / 12 700 = pt).
     #[test]
     fn a_chart_part_is_drawn_with_the_theme_accents() {
-        let (c, _) = sc::new_chart(
+        let (mut c, _) = sc::new_chart(
             ("column", None),
             Some("T".into()),
             None,
@@ -617,6 +617,7 @@ mod tests {
             &PLAIN_ACCENTS,
         )
         .unwrap();
+        c.format.palette = vec![bo_model::sheet::ChartColor::Scheme("accent1".into())];
         let xml = sc::chart_xml(&c, "rId1");
         let mut fonts = FontManager::new();
         for f in crate::bundled::FONTS {

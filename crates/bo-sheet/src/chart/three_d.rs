@@ -15,7 +15,7 @@ use super::{
 };
 use crate::numfmt::Locale;
 use bo_model::sheet::{ChartAxes, ChartKind, ChartPlot, View3D};
-use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
+use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
 
 /// A point of the scene: x right, y up, z away from the viewer.
 pub(super) type P3 = [f64; 3];
@@ -244,6 +244,8 @@ pub(super) struct Face {
     /// Only the outline (surface wireframe).
     wire: bool,
     lit: Lit,
+    /// A bent face: places along it with their outward directions, for a colour that runs.
+    bend: Vec<(P3, P3)>,
 }
 
 /// What the light does to a face.
@@ -252,8 +254,14 @@ enum Lit {
     /// By the direction in the scene, however it is turned: 1 for fronts and backs, .753 for tops and
     /// bottoms, .627 for sides (columns, bars and areas).
     Axes,
-    /// By a lamp beside the viewer (pies, tapes, surfaces).
+    /// By a lamp beside the viewer (pies).
     Lamp,
+    /// By that lamp from the other side (the cuts of a pie).
+    Behind,
+    /// The upper side of a tape.
+    Tape,
+    /// The upper side of a surface.
+    Sheet,
 }
 
 impl Face {
@@ -264,6 +272,7 @@ impl Face {
             out: Some(out),
             wire: false,
             lit: Lit::Axes,
+            bend: Vec::new(),
         }
     }
 
@@ -273,7 +282,8 @@ impl Face {
             color,
             out: None,
             wire: false,
-            lit: Lit::Lamp,
+            lit: Lit::Sheet,
+            bend: Vec::new(),
         }
     }
 }
@@ -311,10 +321,22 @@ fn shade(c: Rgba, n: P3, lit: Lit, cam: &Cam) -> Rgba {
     let n = norm(n);
     let k = match lit {
         Lit::Axes => 0.627 * n[0] * n[0] + 0.753 * n[1] * n[1] + n[2] * n[2],
-        Lit::Lamp => {
+        Lit::Lamp | Lit::Behind => {
             // Fitted to the rims and tops of pies seen from 10° to 80° above.
-            let v = cam.turned(n);
+            let v = cam.turned(n.map(|k| if lit == Lit::Behind { -k } else { k }));
             0.394 + (-0.42 * v[0] + 0.434 * v[1] - 0.433 * v[2]).max(0.0)
+        }
+        // Fitted to six tapes, which are lit from above whichever side is seen; it gives tops, sides
+        // and fronts the light they have on columns.
+        Lit::Tape => {
+            let up = n[1].signum();
+            0.394 + up * (0.233 * n[0] + 0.359 * n[1] - 0.606 * n[2])
+        }
+        // Fitted to the 18 parts of a surface seen from the side and from above (± .13).
+        Lit::Sheet => {
+            let up = n[1].signum();
+            let k = up * (0.574 * n[0] + 0.942 * n[1] + 0.39 * n[2]);
+            (k + 0.15 - 0.14 * cam.tilt.abs()).clamp(0.39, 1.35)
         }
     };
     scaled(c, k)
@@ -324,6 +346,8 @@ fn shade(c: Rgba, n: P3, lit: Lit, cam: &Cam) -> Rgba {
 struct Drawn {
     pts: Vec<(f64, f64)>,
     color: Rgba,
+    /// A colour that runs across.
+    paint: Option<Paint>,
     wire: bool,
 }
 
@@ -372,9 +396,28 @@ fn draw_solids(
                 None if area > 0.0 => nw,
                 None => [-nw[0], -nw[1], -nw[2]],
             };
+            let paint = f.bend.first().zip(f.bend.last()).and_then(|(a, z)| {
+                let (from, to) = (cam.at(a.0), cam.at(z.0));
+                let long = to.0 - from.0;
+                (long.abs() > 1e-6).then(|| Paint::Linear {
+                    x1: from.0 as f32,
+                    y1: from.1 as f32,
+                    x2: to.0 as f32,
+                    y2: from.1 as f32,
+                    stops: f
+                        .bend
+                        .iter()
+                        .map(|(p, n)| GradientStop {
+                            offset: ((cam.at(*p).0 - from.0) / long).clamp(0.0, 1.0) as f32,
+                            color: shade(f.color, *n, f.lit, cam),
+                        })
+                        .collect(),
+                })
+            });
             drawn.push((
                 depth,
                 Drawn {
+                    paint,
                     pts: screen,
                     color: if f.wire {
                         f.color
@@ -398,15 +441,18 @@ fn draw_solids(
         let mut segs = path(&d.pts);
         segs.push(PathSeg::Z);
         let (width, color) = match edge {
-            _ if d.wire => (1.0, d.color),
+            _ if d.wire => (0.75, d.color),
             Some(c) => (0.75, c),
             // Closes the seams between the faces.
             None => (0.35, d.color),
         };
+        let seam = d.paint.is_none();
         out.push(Command::Path {
             segs,
-            fill: (!d.wire).then_some(Paint::Solid { color: d.color }),
-            stroke: Some(stroke(color, width)),
+            fill: d
+                .paint
+                .or_else(|| (!d.wire).then_some(Paint::Solid { color: d.color })),
+            stroke: seam.then(|| stroke(color, width)),
         });
     }
 }
@@ -1017,7 +1063,8 @@ pub(super) fn draw(
             }
         }
         ChartKind::Line => {
-            // A tape along each row.
+            // A tape along each row, 2.2 pt thick on a wall of 121.
+            let thick = 0.018 * height;
             let half = rd / (1.0 + gap_depth(plot)) / 2.0;
             for (j, s) in ss.iter().enumerate() {
                 let z = (j as f64 + 0.5) * rd;
@@ -1032,15 +1079,30 @@ pub(super) fn draw(
                     };
                     objs.push(Solid {
                         place: place(f64::midpoint(a.0, c.0), f64::midpoint(a.1, c.1), z),
-                        faces: vec![Face::open(
-                            q(
-                                [a.0, a.1, z0],
-                                [c.0, c.1, z0],
-                                [c.0, c.1, z1],
-                                [a.0, a.1, z1],
+                        faces: vec![
+                            Face {
+                                lit: Lit::Tape,
+                                ..Face::open(
+                                    q(
+                                        [a.0, a.1 + thick, z0],
+                                        [c.0, c.1 + thick, z0],
+                                        [c.0, c.1 + thick, z1],
+                                        [a.0, a.1 + thick, z1],
+                                    ),
+                                    s.color,
+                                )
+                            },
+                            Face::solid(
+                                q(
+                                    [a.0, a.1, z0],
+                                    [c.0, c.1, z0],
+                                    [c.0, c.1 + thick, z0],
+                                    [a.0, a.1 + thick, z0],
+                                ),
+                                s.color,
+                                axes_dir(&axes, [0.0, 0.0, -1.0]),
                             ),
-                            s.color,
-                        )],
+                        ],
                     });
                 }
             }
@@ -1244,13 +1306,14 @@ fn draw_pie(
     let thick = 0.247 * f64::from(view.h_percent.unwrap_or(100)) / 100.0;
     let mut tops: Vec<Solid> = Vec::new();
     let mut sides: Vec<Solid> = Vec::new();
+    let mut walls: Vec<(Vec<f64>, (f64, f64), Rgba)> = Vec::new();
     // Each face by itself, sorted by its middle.
     let single = |f: Face| {
         let k = 1.0 / f.pts.len().max(1) as f64;
         Solid {
             place: [0, 1, 2].map(|a| f.pts.iter().map(|p| p[a]).sum::<f64>() * k),
             faces: vec![Face {
-                lit: Lit::Lamp,
+                lit: if f.lit == Lit::Axes { Lit::Lamp } else { f.lit },
                 ..f
             }],
         }
@@ -1281,34 +1344,25 @@ fn draw_pie(
         bottom.extend(arc.iter().map(|a| at(*a, 1.0, 0.0, off)));
         tops.push(single(Face::solid(top, c, [0.0, 1.0, 0.0])));
         let mut faces = vec![Face::solid(bottom, c, [0.0, -1.0, 0.0])];
-        for w in arc.windows(2) {
-            let m = f64::midpoint(w[0], w[1]);
-            faces.push(Face::solid(
-                vec![
-                    at(w[0], 1.0, 0.0, off),
-                    at(w[1], 1.0, 0.0, off),
-                    at(w[1], 1.0, thick, off),
-                    at(w[0], 1.0, thick, off),
-                ],
-                c,
-                [m.sin(), 0.0, m.cos()],
-            ));
-        }
+        walls.push((arc.clone(), off, c));
         for (a, turn) in [
             (a0, -std::f64::consts::FRAC_PI_2),
             (a1, std::f64::consts::FRAC_PI_2),
         ] {
             let n = a + turn;
-            faces.push(Face::solid(
-                vec![
-                    [off.0, 0.0, off.1],
-                    at(a, 1.0, 0.0, off),
-                    at(a, 1.0, thick, off),
-                    [off.0, thick, off.1],
-                ],
-                c,
-                [n.sin(), 0.0, n.cos()],
-            ));
+            faces.push(Face {
+                lit: Lit::Behind,
+                ..Face::solid(
+                    vec![
+                        [off.0, 0.0, off.1],
+                        at(a, 1.0, 0.0, off),
+                        at(a, 1.0, thick, off),
+                        [off.0, thick, off.1],
+                    ],
+                    c,
+                    [n.sin(), 0.0, n.cos()],
+                )
+            });
         }
         sides.extend(faces.into_iter().map(single));
         a0 = a1;
@@ -1322,6 +1376,7 @@ fn draw_pie(
     };
     let pts: Vec<P3> = sides
         .iter()
+        .chain(&tops)
         .flat_map(|s| s.faces.iter().flat_map(|f| f.pts.iter().copied()))
         .collect();
     let room = super::pie_room(s, false, look, font);
@@ -1332,6 +1387,30 @@ fn draw_pie(
         b - 4.0 - room,
     ];
     let cam = Cam::new(&cam_view, [0.0, thick / 2.0, 0.0], &pts, area);
+    let eye = cam.eye();
+    for (arc, off, c) in walls {
+        // The parts of the wall that are seen, each in one piece whose colour runs.
+        let seen = |a: &f64| {
+            let p = at(*a, 1.0, thick, off);
+            dot([a.sin(), 0.0, a.cos()], [0, 1, 2].map(|k| p[k] - eye[k])) < 0.0
+        };
+        for part in arc.chunk_by(|a, z| seen(a) == seen(z)) {
+            if part.len() < 2 || !seen(&part[0]) {
+                continue;
+            }
+            let edge = |y: f64| part.iter().map(move |a| at(*a, 1.0, y, off));
+            let mut lower: Vec<P3> = edge(0.0).collect();
+            lower.reverse();
+            sides.push(single(Face {
+                lit: Lit::Lamp,
+                bend: edge(thick)
+                    .zip(part)
+                    .map(|(p, a)| (p, [a.sin(), 0.0, a.cos()]))
+                    .collect(),
+                ..Face::open(edge(thick).chain(lower).collect(), c)
+            }));
+        }
+    }
     draw_solids(&cam, sides, [2, 0, 1], None, out);
     draw_solids(&cam, tops, [2, 0, 1], look.outline, out);
     // §21.2.2.49 data labels: on the top of the slices, outside beside its edge at the back and beside
@@ -1508,6 +1587,31 @@ mod tests {
         assert_eq!(axes([0.0, 0.0, -1.0]), blue);
         assert!(near(axes([1.0, 0.0, 0.0]), Rgba(42, 72, 126, 255)));
         assert!(near(axes([0.0, 1.0, 0.0]), Rgba(52, 86, 149, 255)));
+        // Tapes that fall, fall steeply and rise, as measured from the side.
+        let k = |n: P3, lit: Lit, cam: &Cam| {
+            f64::from(shade(Rgba(200, 200, 200, 255), norm(n), lit, cam).0) / 200.0
+        };
+        for (n, want) in [
+            ([0.33, 0.94, 0.0], 0.819),
+            ([0.45, 0.89, 0.0], 0.828),
+            ([-0.19, 0.98, 0.0], 0.707),
+        ] {
+            assert!((k(n, Lit::Tape, &cam) - want).abs() < 0.02, "{n:?}");
+        }
+        // Parts of a surface seen from the side.
+        let side = Cam::new(
+            &view(20, 15, 30),
+            [0.0; 3],
+            &corners(1.0, 1.0, 1.0),
+            [0.0, 0.0, 9.0, 9.0],
+        );
+        for (n, want) in [
+            ([0.25, 0.94, -0.23], 1.056),
+            ([-0.14, 0.96, -0.24], 0.859),
+            ([-0.28, 0.95, -0.15], 0.776),
+        ] {
+            assert!((k(n, Lit::Sheet, &side) - want).abs() < 0.05, "{n:?}");
+        }
         // The rim of a pie seen from 30° above, by the angle from its front: grey 165 is 91 at 0°,
         // 126 at −40°, and .394 of the colour from 30° on.
         let cam = Cam::new(

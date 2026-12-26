@@ -469,7 +469,7 @@ impl ReaderWindow {
         self.r21.fold.open.is_some()
     }
 
-    fn close_fold21(&mut self, m: &dyn TextMeasure) {
+    pub(super) fn close_fold21(&mut self, m: &dyn TextMeasure) {
         self.r21.fold.open = None;
         self.r21.fold.down = None;
         self.hover = None;

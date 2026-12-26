@@ -14,16 +14,12 @@ clip 85.1,56.7 432.0x252.0
       text 14.0pt 172.9,20.8 "Phiên "
       text 14.0pt 208.2,20.8 "giao "
       text 14.0pt 235.2,20.8 "dịch"
-      rect 132.6,235.1 4.9x4.9 #2e6db4ff
+      rect 132.6,235.1 4.9x4.9 #4472c4ff
       text 9.0pt 139.8,240.2 "Khối "
       text 9.0pt 158.1,240.2 "lượng"
-      rect 187.3,235.1 4.9x4.9 #f28c28ff
       text 9.0pt 194.5,240.2 "Mở"
-      rect 214.9,235.1 4.9x4.9 #2fa36bff
       text 9.0pt 222.1,240.2 "Cao"
-      rect 243.6,235.1 4.9x4.9 #d64545ff
       text 9.0pt 250.8,240.2 "Thấp"
-      rect 276.5,235.1 4.9x4.9 #7e57c2ff
       text 9.0pt 283.7,240.2 "Đóng"
       line 33.1,206.0 → 408.0,206.0
       text 9.0pt 20.2,208.6 "0"
@@ -51,22 +47,22 @@ clip 85.1,56.7 432.0x252.0
       text 9.0pt 169.1,220.3 "P2"
       text 9.0pt 262.8,220.3 "P3"
       text 9.0pt 356.5,220.3 "P4"
-      rect 65.3,121.5 29.4x84.4 #2e6db4ff
-      rect 159.0,76.5 29.4x129.5 #2e6db4ff
-      rect 252.7,104.6 29.4x101.3 #2e6db4ff
-      rect 346.5,59.6 29.4x146.4 #2e6db4ff
+      rect 65.3,121.5 29.4x84.4 #4472c4ff
+      rect 159.0,76.5 29.4x129.5 #4472c4ff
+      rect 252.7,104.6 29.4x101.3 #4472c4ff
+      rect 346.5,59.6 29.4x146.4 #4472c4ff
       line 80.0,82.1 → 80.0,99.0
-      rect 63.1,87.8 33.7x5.6 #ffffffff
-      path n=5 [63.1 87.8 96.8 93.4] fill=none
+      rect 61.2,87.8 37.5x5.6 #ffffffff
+      path n=5 [61.2 87.8 98.7 93.4] fill=none
       line 173.7,76.5 → 173.7,90.6
-      rect 156.8,79.3 33.7x8.4 #ffffffff
-      path n=5 [156.8 79.3 190.6 87.8] fill=none
+      rect 155.0,79.3 37.5x8.4 #ffffffff
+      path n=5 [155.0 79.3 192.4 87.8] fill=none
       line 267.4,76.5 → 267.4,93.4
-      rect 250.6,79.3 33.7x11.3 #3c4043ff
-      path n=5 [250.6 79.3 284.3 90.6] fill=none
+      rect 248.7,79.3 37.5x11.3 #404040ff
+      path n=5 [248.7 79.3 286.2 90.6] fill=none
       line 361.1,70.3 → 361.1,86.6
-      rect 344.3,73.1 33.7x10.1 #ffffffff
-      path n=5 [344.3 73.1 378.0 83.3] fill=none
+      rect 342.4,73.1 37.5x10.1 #ffffffff
+      path n=5 [342.4 73.1 379.9 83.3] fill=none
     pop transform
   pop transform
 pop clip

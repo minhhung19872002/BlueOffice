@@ -29,7 +29,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// Time for one file in an unoptimised build on a loaded machine.
 const BUDGET: Duration = Duration::from_secs(60);
 /// Heap in use above the level before the file.
-const MEMORY_CAP: i64 = 1536 << 20;
+const MEMORY_CAP: i64 = 1 << 30;
 const STACK: usize = 8 << 20;
 
 fn in_use() -> i64 {

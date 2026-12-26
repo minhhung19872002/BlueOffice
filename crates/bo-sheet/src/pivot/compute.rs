@@ -20,6 +20,10 @@
 //!    (`rowGrandTotals` / `colGrandTotals`). The `rowItems` / `colItems` lines
 //!    (§18.10.1.84 / §18.10.1.10) are produced alongside the cells.
 
+mod model;
+
+pub(crate) use model::{CellContext, FieldFilter, MeasureSource};
+
 use super::calc::{self, CalcField};
 use super::group;
 use super::{value_name, PivotLabels, PivotSpec};
@@ -74,26 +78,6 @@ fn code_err(c: u8) -> CellError {
         7 => CellError::NA,
         _ => CellError::Calc,
     }
-}
-
-/// A constraint of a report cell on one cache field, handed to a [`MeasureSource`].
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct FieldFilter {
-    /// Cache field.
-    pub field: u32,
-    /// Values kept (or dropped, `exclude`).
-    pub values: Vec<CellValue>,
-    /// Drop `values` instead of keeping them.
-    pub exclude: bool,
-}
-
-/// Values of data model measures (`datamodel::pivot`): a data field over a measure
-/// field takes, in every report cell, the measure evaluated in the cell's filters.
-pub(crate) trait MeasureSource {
-    /// Cache field `field` is a measure.
-    fn is_measure(&self, field: u32) -> bool;
-    /// Value of measure field `field` under `filters`.
-    fn measure(&self, field: u32, filters: &[FieldFilter]) -> CellValue;
 }
 
 impl Default for Acc {
@@ -286,12 +270,15 @@ enum Measure {
     Plain(usize),
     Calc(CalcField, Vec<(u32, usize)>),
     /// A data model measure: its slot holds the measure's value (filled after aggregation).
+    /// Calculated fields may read the same slot.
     Model(usize),
 }
 
 /// A record that passed the filters, with its row and column item keys.
 struct Path {
-    rec: usize,
+    /// The record; `None`: an item without records on one axis (the key of the other axis
+    /// is empty), see [`model`].
+    rec: Option<usize>,
     row: Vec<u32>,
     col: Vec<u32>,
 }
@@ -495,8 +482,13 @@ impl<'a> Engine<'a> {
         if model.is_some() {
             for (i, o) in spec.fields.iter().enumerate() {
                 if !o.hidden.is_empty() {
-                    if let Some(x) = indexed.get_mut(i) {
-                        *x = true;
+                    let base = (cache.fields.get(i))
+                        .and_then(|f| f.group.as_ref())
+                        .and_then(|g| g.base);
+                    for j in [Some(i as u32), base].into_iter().flatten() {
+                        if let Some(x) = indexed.get_mut(j as usize) {
+                            *x = true;
+                        }
                     }
                 }
             }
@@ -527,9 +519,8 @@ impl<'a> Engine<'a> {
         for d in &spec.values {
             let field = &cache.fields[d.field as usize];
             if model.is_some_and(|m| m.is_measure(d.field)) {
-                // Its own slot (never shared with a plain field): records add nothing to it.
-                slot_fields.push(d.field);
-                measures.push(Measure::Model(slot_fields.len() - 1));
+                // Records add nothing to the slot of a measure.
+                measures.push(Measure::Model(slot(d.field, &mut slot_fields)));
                 continue;
             }
             if let Some(formula) = &field.formula {
@@ -608,8 +599,12 @@ impl<'a> Engine<'a> {
 
     /// Axis item index of a record for field `f`.
     fn item(&self, rec: &[CellValue], f: u32) -> u32 {
+        self.item_of(f, self.value(rec, f))
+    }
+
+    /// Axis item index of field `f` for the value `v` of its (base) field.
+    fn item_of(&self, f: u32, v: &CellValue) -> u32 {
         let fld = &self.cache.fields[f as usize];
-        let v = self.value(rec, f);
         if let Some(g) = &fld.group {
             if let Some(r) = &g.range {
                 return group::bucket(r, v, g.items.len(), self.sys);
@@ -660,6 +655,9 @@ impl<'a> Engine<'a> {
             Measure::Calc(c, slots) => {
                 if slots.iter().all(|(_, s)| accs[*s].count == 0) {
                     return CellValue::Empty;
+                }
+                if let Some(e) = model::slot_error(&self.measures[vi], accs) {
+                    return e;
                 }
                 c.eval(|f| {
                     slots
@@ -724,12 +722,15 @@ impl<'a> Engine<'a> {
             .collect();
         // Date filters on a field that is on no axis or whose items are group captions
         // (a timeline over a grouped date field) compare each record's own date.
-        let record_dates: Vec<&PivotFieldFilter> = self
-            .spec
-            .field_filters
+        let record_dates = self.record_date_filters();
+        // Slicers of model tables filter the values themselves.
+        let outer: Vec<(u32, bool, HashSet<crate::datamodel::Key>)> = self
+            .model
+            .map_or(&[][..], MeasureSource::outer_filters)
             .iter()
-            .filter(|x| {
-                x.kind.is_date() && (self.grouped(x.field) || self.axis_of(x.field).is_none())
+            .map(|f| {
+                let keys = f.values.iter().map(crate::datamodel::Key::of).collect();
+                (f.field, f.exclude, keys)
             })
             .collect();
         let mut out = Vec::with_capacity(self.cache.records.len());
@@ -749,6 +750,12 @@ impl<'a> Engine<'a> {
             {
                 continue;
             }
+            if outer.iter().any(|(f, exclude, keys)| {
+                let k = crate::datamodel::Key::of(self.value(rec, *f));
+                keys.contains(&k) == *exclude
+            }) {
+                continue;
+            }
             if record_dates.iter().any(|flt| {
                 !group::number_of(self.value(rec, flt.field), self.sys)
                     .is_some_and(|d| date_matches(flt, d, self.labels.today, self.sys))
@@ -763,7 +770,11 @@ impl<'a> Engine<'a> {
             };
             let row = key(&self.spec.rows);
             let col = key(&self.spec.cols);
-            out.push(Path { rec: ri, row, col });
+            out.push(Path {
+                rec: Some(ri),
+                row,
+                col,
+            });
         }
         out
     }
@@ -926,7 +937,10 @@ impl<'a> Engine<'a> {
     }
 
     /// Apply the label / value / top-N filters level by level (outer first).
-    fn apply_field_filters(&self, paths: &mut Vec<Path>) {
+    /// Returns the item combinations left visible (over the data model only: the measures
+    /// of totals are evaluated over them).
+    fn apply_field_filters(&self, paths: &mut Vec<Path>) -> Vec<model::Kept> {
+        let mut kept = Vec::new();
         for axis in [Axis::Row, Axis::Col] {
             for (level, f) in self.axis_fields(axis).iter().enumerate() {
                 let filters: Vec<&PivotFieldFilter> = self
@@ -941,7 +955,9 @@ impl<'a> Engine<'a> {
                 let mut agg: HashMap<Vec<u32>, Vec<Acc>> = HashMap::new();
                 let mut siblings: HashMap<Vec<u32>, Vec<u32>> = HashMap::new();
                 for p in paths.iter() {
-                    let key = &p.key(axis)[..=level];
+                    let Some(key) = p.key(axis).get(..=level) else {
+                        continue;
+                    };
                     let slot = agg.entry(key.to_vec()).or_insert_with(|| {
                         siblings
                             .entry(key[..level].to_vec())
@@ -949,7 +965,15 @@ impl<'a> Engine<'a> {
                             .push(key[level]);
                         self.new_accs()
                     });
-                    self.add(slot, &self.cache.records[p.rec]);
+                    if let Some(rec) = p.rec {
+                        self.add(slot, &self.cache.records[rec]);
+                    }
+                }
+                if filters
+                    .iter()
+                    .any(|x| !x.kind.is_caption() && !x.kind.is_date())
+                {
+                    self.measure_items(axis, &kept, &mut agg);
                 }
                 let mut keep: HashSet<Vec<u32>> = HashSet::new();
                 for (parent, items) in &mut siblings {
@@ -964,9 +988,13 @@ impl<'a> Engine<'a> {
                         keep.insert(k);
                     }
                 }
-                paths.retain(|p| keep.contains(&p.key(axis)[..=level]));
+                paths.retain(|p| (p.key(axis).get(..=level)).is_none_or(|k| keep.contains(k)));
+                if self.model.is_some() {
+                    kept.push(self.kept(axis, level, &keep));
+                }
             }
         }
+        kept
     }
 
     /// Aggregate every (row prefix, column prefix) pair.
@@ -974,19 +1002,20 @@ impl<'a> Engine<'a> {
     /// Records are first summed per (full row path, full column path) — borrowed
     /// keys, no allocation per record — and the leaf aggregates are then merged into
     /// every prefix (subtotals and grand totals).
-    fn aggregate(&mut self, paths: &[Path]) {
+    fn aggregate(&mut self, paths: &[Path], kept: &[model::Kept]) {
         // Leaves in order of first appearance, so that totals add up the same way on
         // every run.
         let mut at: HashMap<LeafKey<'_>, usize> = HashMap::new();
         let mut leaves: Vec<(LeafKey<'_>, Vec<Acc>)> = Vec::new();
         for p in paths {
-            let rec = &self.cache.records[p.rec];
             let key = (p.row.as_slice(), p.col.as_slice());
             let i = *at.entry(key).or_insert_with(|| {
                 leaves.push((key, self.new_accs()));
                 leaves.len() - 1
             });
-            self.add(&mut leaves[i].1, rec);
+            if let Some(rec) = p.rec {
+                self.add(&mut leaves[i].1, &self.cache.records[rec]);
+            }
         }
         let mut cells: Cells = HashMap::new();
         for ((row, col), accs) in leaves {
@@ -1007,72 +1036,7 @@ impl<'a> Engine<'a> {
         }
         self.cells = cells;
         self.apply_calc_items();
-        self.apply_model_measures();
-    }
-
-    /// Data model measures: every report cell gets the measure evaluated with the
-    /// cell's items, the report filters and the hidden items as filters.
-    fn apply_model_measures(&mut self) {
-        let Some(model) = self.model else {
-            return;
-        };
-        let slots: Vec<(usize, u32)> = self
-            .measures
-            .iter()
-            .filter_map(|m| match m {
-                Measure::Model(s) => Some((*s, self.slot_fields[*s])),
-                _ => None,
-            })
-            .collect();
-        if slots.is_empty() {
-            return;
-        }
-        let mut base: Vec<FieldFilter> = Vec::new();
-        for f in &self.spec.filters {
-            if !f.selected.is_empty() {
-                base.push(FieldFilter {
-                    field: f.field,
-                    values: f.selected.clone(),
-                    exclude: false,
-                });
-            }
-        }
-        for (i, o) in self.spec.fields.iter().enumerate() {
-            if !o.hidden.is_empty() {
-                base.push(FieldFilter {
-                    field: i as u32,
-                    values: o.hidden.clone(),
-                    exclude: true,
-                });
-            }
-        }
-        let keys: Vec<CellKey> = self.cells.keys().cloned().collect();
-        for key in keys {
-            let mut ctx = base.clone();
-            for (fields, items) in [(&self.spec.rows, &key.0), (&self.spec.cols, &key.1)] {
-                for (f, x) in fields.iter().zip(items.iter()) {
-                    let v = self
-                        .items(*f)
-                        .get(*x as usize)
-                        .cloned()
-                        .unwrap_or(CellValue::Empty);
-                    ctx.push(FieldFilter {
-                        field: *f,
-                        values: vec![v],
-                        exclude: false,
-                    });
-                }
-            }
-            let values: Vec<(usize, Acc)> = slots
-                .iter()
-                .map(|(s, f)| (*s, Acc::of_value(&model.measure(*f, &ctx))))
-                .collect();
-            if let Some(accs) = self.cells.get_mut(&key) {
-                for (s, a) in values {
-                    accs[s] = a;
-                }
-            }
-        }
+        self.apply_model_measures(kept);
     }
 
     /// Calculated items (§18.10.1.8): for every report cell under an item of
@@ -1561,15 +1525,16 @@ impl<'a> Engine<'a> {
         Ok(paths
             .iter()
             .filter(|p| p.row.starts_with(rk) && p.col.starts_with(ck))
-            .map(|p| p.rec)
+            .filter_map(|p| p.rec)
             .collect())
     }
 
     /// The report and the records it totals.
     fn build(&mut self) -> Result<(Layout, Vec<Path>), String> {
         let mut paths = self.paths();
-        self.apply_field_filters(&mut paths);
-        self.aggregate(&paths);
+        paths.extend(self.virtual_paths(&paths)?);
+        let kept = self.apply_field_filters(&mut paths);
+        self.aggregate(&paths, &kept);
         self.row_children = self.children(Axis::Row);
         self.col_children = self.children(Axis::Col);
         let spec = self.spec;

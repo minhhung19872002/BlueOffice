@@ -1037,7 +1037,8 @@ pub fn chart_pivot(wb: &Workbook, chart: &Chart) -> Option<(usize, usize)> {
     Some((si, pi))
 }
 
-fn refresh_one(wb: &Workbook, sheet: usize, chart: &mut Chart) {
+/// The cached numbers and labels of a chart on `sheet`, from its cells.
+pub fn refresh_one(wb: &Workbook, sheet: usize, chart: &mut Chart) {
     for p in &mut chart.plots {
         let hierarchical = matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
         for s in &mut p.series {

@@ -540,3 +540,89 @@ fn controls_and_sparklines_shift_once_with_a_row_insert_from_the_same_peer() {
     assert_eq!(placed(&a).0, "C5");
     assert_eq!(placed(&a), placed(&b));
 }
+
+/// Rows `0..n` of the first sheet that are not shown.
+fn hidden(p: &Peer, n: u32) -> Vec<u32> {
+    let ws = &p.engine.workbook().unwrap().sheets[0];
+    (0..n)
+        .filter(|r| ws.rows.get(r).is_some_and(|i| i.hidden))
+        .collect()
+}
+
+const FILTER_X: &str = r#"{"cmd":"setFilter","sheet":0,"col":0,"filter":{"values":["x"]}}"#;
+const FILTER_Y: &str = r#"{"cmd":"setFilter","sheet":0,"col":0,"filter":{"values":["y"]}}"#;
+
+fn own_view(p: &mut Peer, on: bool) {
+    p.exec(&format!(r#"{{"cmd":"setOwnView","sheet":0,"on":{on}}}"#));
+}
+
+#[test]
+fn a_filter_in_an_own_view_is_seen_by_nobody_else() {
+    let cells = [
+        (0, 0, "Mã"),
+        (1, 0, "x"),
+        (2, 0, "y"),
+        (3, 0, "x"),
+        (4, 0, "y"),
+        (5, 0, "z"),
+    ];
+    let (mut a, mut b) = pair(&cells);
+    a.exec(r#"{"cmd":"toggleFilter","sheet":0,"range":{"r0":0,"c0":0,"r1":5,"c1":0}}"#);
+    a.exec(FILTER_X);
+    settle(&mut a, &mut b);
+    assert_eq!(hidden(&b, 8), [2, 4, 5]);
+
+    // B looks at the y rows in a view of their own.
+    own_view(&mut b, true);
+    assert_eq!(hidden(&b, 8), [2, 4, 5], "it starts as the sheet looks");
+    b.exec(FILTER_Y);
+    assert_eq!(hidden(&b, 8), [1, 3, 5]);
+    settle(&mut a, &mut b);
+    assert_eq!(hidden(&a, 8), [2, 4, 5]);
+
+    // Both keep typing, and A puts a row above everything: each filter follows its rows.
+    b.input(0, 2, 1, "của B");
+    a.structural(true, 0, 1, false);
+    settle(&mut a, &mut b);
+    assert_eq!(a.input_at(0, 3, 1), "của B");
+    assert_eq!(b.input_at(0, 3, 1), "của B");
+    assert_eq!(hidden(&a, 8), [3, 5, 6]);
+    assert_eq!(hidden(&b, 8), [2, 4, 6]);
+
+    // A change of the shared filter waits behind the own view.
+    a.exec(FILTER_Y.replace("[\"y\"]", "[\"z\"]").as_str());
+    settle(&mut a, &mut b);
+    assert_eq!(hidden(&b, 8), [2, 4, 6]);
+    own_view(&mut b, false);
+    assert_eq!(hidden(&b, 8), [2, 3, 4, 5]);
+    assert_eq!(hidden(&a, 8), [2, 3, 4, 5]);
+    assert!(b.engine.collab_local().unwrap().is_empty());
+}
+
+#[test]
+fn a_file_saved_from_an_own_view_has_the_shared_sheet() {
+    let (mut a, _) = pair(&[(0, 0, "Mã"), (1, 0, "x"), (2, 0, "y")]);
+    own_view(&mut a, true);
+    a.exec(r#"{"cmd":"toggleFilter","sheet":0,"range":{"r0":0,"c0":0,"r1":2,"c1":0}}"#);
+    a.exec(FILTER_X);
+    let file = a.engine.save("xlsx", 0).unwrap();
+    assert_eq!(hidden(&a, 4), [2], "the view stays as it is");
+    let mut e = SheetEngine::new();
+    e.open(&file, "a.xlsx").unwrap();
+    let ws = &e.workbook().unwrap().sheets[0];
+    assert!(ws.auto_filter.is_none());
+    assert!(ws.rows.values().all(|r| !r.hidden));
+}
+
+#[test]
+fn an_own_view_does_not_sort_the_cells_of_everybody() {
+    let (mut a, _) = pair(&[(0, 0, "b"), (1, 0, "a")]);
+    let sort =
+        r#"{"cmd":"sort","sheet":0,"range":{"r0":0,"c0":0,"r1":1,"c1":0},"keys":[{"col":0}]}"#;
+    own_view(&mut a, true);
+    let e = a.engine.exec_json(sort).unwrap_err().to_string();
+    assert!(e.contains("sorting moves the shared cells"), "{e}");
+    own_view(&mut a, false);
+    a.engine.exec_json(sort).unwrap();
+    assert_eq!(a.input_at(0, 0, 0), "a");
+}

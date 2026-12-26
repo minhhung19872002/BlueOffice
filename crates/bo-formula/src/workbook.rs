@@ -1431,11 +1431,47 @@ impl Workbook {
     /// Areas the formula of a cell reads directly (defined names and table
     /// references resolved); whole-column / whole-row references are clipped
     /// to the used part of their sheet. Empty for constants. Dynamic references
-    /// (`INDIRECT`, `OFFSET`) are not known statically and are not listed.
+    /// (`INDIRECT`, `OFFSET`) are not known statically and are not listed: see
+    /// [`Workbook::dynamic_precedents`].
     pub fn direct_precedents(&self, sheet: usize, row: u32, col: u32) -> Vec<Area> {
         let Some(areas) = self.precedents.get(&CellId::new(sheet, row, col)) else {
             return Vec::new();
         };
+        self.clipped(areas)
+    }
+
+    /// Areas the formula of a cell reads through `INDIRECT` and `OFFSET` with the current
+    /// values, clipped like [`Workbook::direct_precedents`]. The formula is evaluated.
+    pub fn dynamic_precedents(&self, sheet: usize, row: u32, col: u32) -> Vec<Area> {
+        let id = CellId::new(sheet, row, col);
+        if !self.volatile.contains(&id) {
+            return Vec::new();
+        }
+        let formula = (self.sheets.get(sheet))
+            .and_then(|s| s.cells.get(&(row, col)))
+            .and_then(|c| c.formula.as_ref());
+        match formula {
+            Some(f) => self.clipped(&crate::trace::dynamic_references(
+                &f.expr,
+                self,
+                id,
+                &self.config,
+            )),
+            None => Vec::new(),
+        }
+    }
+
+    /// Every formula cell with [`Workbook::dynamic_precedents`], sorted.
+    pub fn dynamic_readers(&self) -> Vec<(CellId, Vec<Area>)> {
+        let mut out: Vec<(CellId, Vec<Area>)> = (self.volatile.iter())
+            .map(|c| (*c, self.dynamic_precedents(c.sheet, c.row, c.col)))
+            .filter(|(_, a)| !a.is_empty())
+            .collect();
+        out.sort_unstable_by_key(|(c, _)| *c);
+        out
+    }
+
+    fn clipped(&self, areas: &[Area]) -> Vec<Area> {
         let mut out: Vec<Area> = Vec::new();
         for a in areas {
             let (rows, cols) = self.used_extent(a.sheet);
@@ -1969,6 +2005,7 @@ impl Workbook {
         self.clear_spill_silent(id);
         self.spill_blocked.remove(&id);
         let v = match v {
+            Value::Array(a) if a.rows() * a.cols() > MAX_SPILL => Value::Error(ErrorKind::Num),
             Value::Array(a) if a.rows() * a.cols() > 1 => {
                 let r2 = u64::from(id.row) + a.rows() as u64 - 1;
                 let c2 = u64::from(id.col) + a.cols() as u64 - 1;
@@ -2533,6 +2570,25 @@ impl CellProvider for RecalcView<'_> {
         Some(arr)
     }
 
+    fn stored_cells(&self, area: &Area) -> Option<Vec<(u32, u32)>> {
+        let sheet = self.wb.sheets.get(area.sheet)?;
+        let spilled = self.wb.spill_owner.keys();
+        let mut cells: Vec<(u32, u32)> = sheet
+            .cells
+            .iter()
+            .map(|(at, _)| at)
+            .chain(
+                spilled
+                    .filter(|id| id.sheet == area.sheet)
+                    .map(|id| (id.row, id.col)),
+            )
+            .filter(|&(r, c)| area.contains(area.sheet, r, c))
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        Some(cells)
+    }
+
     fn exact_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {
         if !self.cache {
             return None;
@@ -2559,6 +2615,12 @@ impl CellProvider for RecalcView<'_> {
     }
 }
 
+/// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).
+const MAX_SPILL: usize = 1 << 24;
+
+/// Largest range of a legacy array formula whose cells are filled (four full columns).
+const MAX_FIXED_ARRAY: usize = 1 << 22;
+
 /// The result of a legacy array formula fitted to its `rows` × `cols` range (ECMA-376
 /// Part 1, §18.17.2.4): a single value repeats, a one-row / one-column array repeats down /
 /// across, positions beyond a larger array are `#N/A`, and a bigger array is cut.
@@ -2569,6 +2631,9 @@ fn fit_array(v: Value, rows: u32, cols: u32) -> Value {
             Value::Array(a) => a.get(0, 0).clone(),
             v => v,
         };
+    }
+    if rows * cols > MAX_FIXED_ARRAY {
+        return Value::Error(ErrorKind::Num);
     }
     let data: Vec<Value> = match &v {
         Value::Array(a) => {

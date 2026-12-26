@@ -566,6 +566,7 @@ fn exponential_smoothing() {
             labels: false,
             damping: 0.5,
             std_errors: true,
+            chart: false,
         },
         &g,
         None,
@@ -585,7 +586,8 @@ fn exponential_smoothing() {
             &Tool::ExpSmoothing {
                 labels: false,
                 damping: 1.5,
-                std_errors: false
+                std_errors: false,
+                chart: false,
             },
             &g,
             None,
@@ -608,6 +610,7 @@ fn moving_average() {
             labels: true,
             interval: 3,
             std_errors: true,
+            chart: false,
         },
         &g,
         None,
@@ -634,6 +637,7 @@ fn histogram_bins() {
             labels: false,
             pareto: true,
             cumulative: true,
+            chart: false,
         },
         &data,
         Some(&bins),
@@ -662,6 +666,7 @@ fn histogram_bins() {
             labels: false,
             pareto: false,
             cumulative: false,
+            chart: false,
         },
         &grid(&[&[1.0, 2.0, 3.0, 4.0]]),
         None,
@@ -837,6 +842,9 @@ fn regression_anscombe() {
         confidence: 0.90,
         residuals: true,
         std_residuals: true,
+        residual_plots: false,
+        line_fit_plots: false,
+        normal_plot: false,
     };
     let t = run_en(&tool, &grid(&[&y]), Some(&grid(&[&x])));
     assert_eq!(t.rows[0], vec![txt("Regression results")]);
@@ -922,6 +930,9 @@ fn regression_exact_two_variables() {
         confidence: 0.95,
         residuals: false,
         std_residuals: false,
+        residual_plots: false,
+        line_fit_plots: false,
+        normal_plot: false,
     };
     let t = run_en(&tool, &yg, Some(&xg));
     close(n(&row(&t, "Intercept")[1]), 1.0, 1e-9);
@@ -935,6 +946,9 @@ fn regression_exact_two_variables() {
         confidence: 0.95,
         residuals: false,
         std_residuals: false,
+        residual_plots: false,
+        line_fit_plots: false,
+        normal_plot: false,
     };
     let t = run_en(&none, &yg, Some(&xg));
     let b0 = row(&t, "Intercept");
@@ -1029,4 +1043,64 @@ fn tool_json() {
             alpha: 0.05
         }
     );
+}
+
+#[test]
+fn patterned_numbers_repeat_each_number_and_the_run() {
+    // hand: 1, 3, 5 (7 is past 6), each twice, the run twice, in two equal columns.
+    let tool = |from: f64, to: f64, step: f64, each: usize| Tool::Random {
+        columns: 2,
+        count: 1,
+        seed: None,
+        dist: RandomDist::Patterned {
+            from,
+            to,
+            step,
+            each,
+            times: 2,
+        },
+    };
+    let empty = Grid::new();
+    let t = run_en(&tool(1.0, 6.0, 2.0, 2), &empty, None);
+    let column = |t: &Table, c: usize| t.rows.iter().map(|r| n(&r[c])).collect::<Vec<_>>();
+    let want = vec![1.0, 1.0, 3.0, 3.0, 5.0, 5.0, 1.0, 1.0, 3.0, 3.0, 5.0, 5.0];
+    assert_eq!(column(&t, 0), want);
+    assert_eq!(column(&t, 1), want);
+    // The upper bound is reached although 0.1 has no exact binary form: 0, 0.1, … 0.3.
+    assert_eq!(run_en(&tool(0.0, 0.3, 0.1, 1), &empty, None).rows.len(), 8);
+    // Counting down.
+    let down = run_en(&tool(3.0, 1.0, -1.0, 1), &empty, None);
+    assert_eq!(column(&down, 0), [3.0, 2.0, 1.0, 3.0, 2.0, 1.0]);
+    let err = |t: &Tool| run(t, &empty, None, false).unwrap_err();
+    assert_eq!(err(&tool(1.0, 6.0, 0.0, 1)), AnalysisError::Param);
+    assert_eq!(err(&tool(1.0, 6.0, -1.0, 1)), AnalysisError::Param);
+    assert_eq!(err(&tool(1.0, 6.0, 1.0, 0)), AnalysisError::Param);
+    assert_eq!(err(&tool(0.0, 1e9, 1e-9, 1)), AnalysisError::TooLarge);
+}
+
+#[test]
+fn normal_probability_pairs_sorted_values_with_their_middle_share() {
+    // hand: 4 values, each takes a quarter: middles at 12.5, 37.5, 62.5 and 87.5 percent.
+    let y = grid(&[&[4.0, 1.0, 3.0, 2.0]]);
+    let x = grid(&[&[1.0, 2.0, 3.0, 5.0]]);
+    let t = run_en(
+        &Tool::Regression {
+            labels: false,
+            constant: true,
+            confidence: 0.95,
+            residuals: false,
+            std_residuals: false,
+            residual_plots: false,
+            line_fit_plots: false,
+            normal_plot: true,
+        },
+        &y,
+        Some(&x),
+    );
+    let last: Vec<(f64, f64)> = t.rows[t.rows.len() - 4..]
+        .iter()
+        .map(|r| (n(&r[0]), n(&r[1])))
+        .collect();
+    assert_eq!(last, [(12.5, 1.0), (37.5, 2.0), (62.5, 3.0), (87.5, 4.0)]);
+    assert_eq!(t.plots.len(), 1);
 }

@@ -12,9 +12,11 @@
 //!   other software (`xl/model/item.data`, [MS-XLDM]) is never read or written: it stays an
 //!   opaque part, byte for byte, and is only listed ([`foreign_parts`]).
 
+pub mod check;
 pub mod eval;
 pub mod expr;
 pub mod pivot;
+pub mod rename;
 
 #[cfg(test)]
 mod tests;
@@ -833,6 +835,16 @@ impl ModelData {
             i += 1;
         }
         out
+    }
+
+    /// The row reached from row `row` through the relationships `path` (as listed by
+    /// [`ModelData::reachable`]); `None`: no match on the one side.
+    #[must_use]
+    pub fn follow(&self, row: u32, path: &[usize]) -> Option<u32> {
+        path.iter().try_fold(row, |r, ri| {
+            let rel = self.rels.get(*ri)?.as_ref()?;
+            rel.map.get(r as usize).copied().flatten()
+        })
     }
 
     /// Relationship `ri` filters in a context that activates `use_rels`

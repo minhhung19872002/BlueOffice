@@ -544,3 +544,52 @@ fn header_footer_pictures_print_and_round_trip() {
         )
         .is_err());
 }
+
+/// `alignWithMargins="0"` (§18.3.1.46): the header keeps its own side margins.
+#[test]
+fn header_sides_follow_the_page_margins_or_not() {
+    let mut e = filled(2, 1);
+    let mut place = |align: bool| {
+        run(
+            &mut e,
+            json!({ "cmd": "setPageSetup", "sheet": 0, "margins": [2.0, 1.0, 1.0, 1.0],
+                    "headerFooter": { "oddHeader": "&LLEFT&CMID&RRIGHT",
+                                      "alignWithMargins": align } }),
+        );
+        let p = e.print_pages(0).unwrap().remove(0);
+        let at = |t: &str| {
+            p.commands.iter().find_map(|c| match c {
+                Command::Glyphs {
+                    text, x, glyphs, ..
+                } if text == t => Some((f64::from(*x), f64::from(glyphs.last().unwrap().1))),
+                _ => None,
+            })
+        };
+        [at("LEFT"), at("MID"), at("RIGHT")].map(Option::unwrap)
+    };
+    let [l, m, r] = place(true);
+    let [l2, m2, r2] = place(false);
+    assert!((l.0 - 144.0).abs() < 1e-3 && (l2.0 - 50.4).abs() < 1e-3);
+    // Right margin 72 → 50.4: 21.6 pt further right.
+    assert!((r2.0 - r.0 - 21.6).abs() < 1e-3);
+    // Centred between them: (144 + 595 - 72) / 2 = 333.5, and the middle of the paper, 297.5.
+    assert!((m.0 - m2.0 - 36.0).abs() < 1e-3);
+}
+
+/// The PDF of the Print dialog has the pictures too.
+#[test]
+fn print_job_pdf_has_pictures() {
+    let mut e = filled(2, 1);
+    run(
+        &mut e,
+        json!({ "cmd": "headerFooterPicture", "sheet": 0, "section": "LH", "image": PNG_1X1,
+                "size": [60.0, 30.0] }),
+    );
+    run(
+        &mut e,
+        json!({ "cmd": "setPageSetup", "sheet": 0, "headerFooter": { "oddHeader": "&L&G" } }),
+    );
+    for pdf in [e.export_pdf().unwrap(), e.print_pdf_json("{}").unwrap()] {
+        assert!(String::from_utf8_lossy(&pdf).contains("/Subtype /Image"));
+    }
+}

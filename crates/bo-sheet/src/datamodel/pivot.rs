@@ -13,14 +13,15 @@
 //! The records are written as an ordinary pivot cache (§18.10.1.67–68, without
 //! `refreshOnLoad`), so other software shows the report's values.
 
-use super::eval::{Context, Evaluator};
-use super::{DataModel, ModelData};
-use crate::pivot::compute::{FieldFilter, MeasureSource};
+use super::eval::{blank_without_rows, Context, Evaluator, Tuples};
+use super::{DataModel, Key, ModelData};
+use crate::pivot::compute::{CellContext, FieldFilter, MeasureSource};
 use crate::pivot::{PivotLabels, PivotSpec};
 use bo_model::sheet::{
     CellRange, CellRef, CellValue, PivotCache, PivotCacheField, PivotTable, SlicerSource, Workbook,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// What a cache field of a model pivot table is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,8 +69,12 @@ pub fn forget_cache(wb: &mut Workbook, cache_id: u32) {
 pub struct ModelPivot {
     /// Loaded model.
     pub md: ModelData,
-    /// Kind of every cache field.
+    /// Kind of every cache field of the model (grouping and calculated fields follow them).
     pub kinds: Vec<FieldKind>,
+    /// The table whose rows are the records of the cache.
+    pub base: usize,
+    /// Filters of the slicers of model tables.
+    outer: Vec<FieldFilter>,
 }
 
 impl MeasureSource for ModelPivot {
@@ -77,21 +82,109 @@ impl MeasureSource for ModelPivot {
         matches!(self.kinds.get(field as usize), Some(FieldKind::Measure(_)))
     }
 
-    fn measure(&self, field: u32, filters: &[FieldFilter]) -> CellValue {
+    fn measure(&self, field: u32, ctx: &CellContext) -> CellValue {
         let Some(FieldKind::Measure(mi)) = self.kinds.get(field as usize) else {
             return CellValue::Empty;
         };
-        let ctx = self.context(filters);
+        let ctx = self.context(ctx);
         Evaluator::new(&self.md).measure(*mi, &ctx).into_cell()
+    }
+
+    fn needs_records(&self, field: u32) -> bool {
+        match self.kinds.get(field as usize) {
+            Some(FieldKind::Measure(mi)) => blank_without_rows(&self.md, *mi, self.base),
+            _ => true,
+        }
+    }
+
+    fn outer_filters(&self) -> &[FieldFilter] {
+        &self.outer
+    }
+
+    fn combinations(
+        &self,
+        fields: &[u32],
+        ctx: &CellContext,
+        max: usize,
+    ) -> Option<Vec<Vec<CellValue>>> {
+        let mut columns = Vec::with_capacity(fields.len());
+        for f in fields {
+            match self.kinds.get(*f as usize) {
+                Some(FieldKind::Column(t, c)) => columns.push((*t, *c)),
+                _ => return Some(Vec::new()),
+            }
+        }
+        let mut left: Vec<usize> = columns.iter().map(|(t, _)| *t).collect();
+        left.sort_unstable();
+        left.dedup();
+        if left.iter().all(|t| *t == self.base) {
+            return Some(Vec::new());
+        }
+        let ctx = self.context(ctx);
+        let ev = Evaluator::new(&self.md);
+        let mut out: Vec<Vec<CellValue>> = vec![vec![CellValue::Empty; fields.len()]];
+        while !left.is_empty() {
+            // The table that relates to most of the others; the base table stands alone (its
+            // rows are the records already).
+            let reach_of = |t: usize| {
+                let mut reach = self.md.reachable(t, &[]);
+                reach.retain(|(u, _)| left.contains(u) && (t != self.base || *u == t));
+                reach
+            };
+            let (root, reach) = (left.iter())
+                .map(|t| (*t, reach_of(*t)))
+                .max_by_key(|(t, r)| (r.len(), std::cmp::Reverse(*t)))?;
+            left.retain(|t| !reach.iter().any(|(u, _)| u == t));
+            let part: Vec<(usize, usize, usize, &Vec<usize>)> = (columns.iter().enumerate())
+                .filter_map(|(i, (t, c))| {
+                    let (_, path) = reach.iter().find(|(u, _)| u == t)?;
+                    Some((i, *t, *c, path))
+                })
+                .collect();
+            let visible = ev.visible(root, &ctx);
+            let mut seen: HashSet<Vec<Key>> = HashSet::new();
+            let mut rows: Vec<Vec<CellValue>> = Vec::new();
+            for r in 0..self.md.tables[root].rows.len() {
+                if visible.as_ref().is_some_and(|v| !v[r]) {
+                    continue;
+                }
+                let values: Vec<CellValue> = (part.iter())
+                    .map(|(_, t, c, path)| {
+                        (self.md.follow(r as u32, path))
+                            .and_then(|x| self.md.tables[*t].rows.get(x as usize)?.get(*c))
+                            .cloned()
+                            .unwrap_or_default()
+                    })
+                    .collect();
+                if seen.insert(values.iter().map(Key::of).collect()) {
+                    rows.push(values);
+                }
+            }
+            if out.len().saturating_mul(rows.len()) > max {
+                return None;
+            }
+            out = (out.iter())
+                .flat_map(|have| {
+                    rows.iter().map(|values| {
+                        let mut t = have.clone();
+                        for ((i, ..), v) in part.iter().zip(values) {
+                            t[*i].clone_from(v);
+                        }
+                        t
+                    })
+                })
+                .collect();
+        }
+        Some(out)
     }
 }
 
 impl ModelPivot {
     /// The filter context of report constraints on cache fields.
     #[must_use]
-    pub(crate) fn context(&self, filters: &[FieldFilter]) -> Context {
+    pub(crate) fn context(&self, cell: &CellContext) -> Context {
         let mut ctx = Context::default();
-        for f in filters {
+        for f in &cell.filters {
             if let Some(FieldKind::Column(t, c)) = self.kinds.get(f.field as usize) {
                 if f.exclude {
                     ctx.drop_values(*t, *c, &f.values);
@@ -100,11 +193,26 @@ impl ModelPivot {
                 }
             }
         }
+        for x in &cell.tuples {
+            let cols: Option<Vec<_>> = (x.fields.iter())
+                .map(|(f, codes)| match self.kinds.get(*f as usize) {
+                    Some(FieldKind::Column(t, c)) => Some((*t, *c, Rc::clone(codes))),
+                    _ => None,
+                })
+                .collect();
+            if let Some(cols) = cols {
+                ctx.tuples.push(Tuples {
+                    cols,
+                    keep: Rc::clone(&x.keep),
+                });
+            }
+        }
         ctx
     }
 
-    /// Add the filters of table slicers on model tables to `spec` (as hidden items).
-    pub fn effective_spec(&self, wb: &Workbook, spec: &mut PivotSpec, labels: &PivotLabels) {
+    /// Take the filters of the slicers of model tables: they filter the report like hidden
+    /// items of their columns.
+    pub fn read_slicers(&mut self, wb: &Workbook, labels: &PivotLabels) {
         let locale = labels.locale.unwrap_or_default();
         for ws in &wb.sheets {
             for sl in &ws.slicers {
@@ -156,23 +264,16 @@ impl ModelPivot {
                         keep.insert(cell.map_or(super::Key::Empty, |c| super::Key::of(&c.value)));
                     }
                 }
-                let Some(cache_field) = self.items_of(field) else {
+                let Some(items) = self.items_of(field) else {
                     continue;
                 };
-                if spec.fields.len() <= field {
-                    spec.fields
-                        .resize(field + 1, bo_model::sheet::PivotFieldOptions::default());
-                }
-                let hidden = &mut spec.fields[field].hidden;
-                for v in cache_field {
-                    if !keep.contains(&super::Key::of(&v))
-                        && !hidden
-                            .iter()
-                            .any(|h| super::Key::of(h) == super::Key::of(&v))
-                    {
-                        hidden.push(v);
-                    }
-                }
+                self.outer.push(FieldFilter {
+                    field: field as u32,
+                    values: (items.into_iter())
+                        .filter(|v| !keep.contains(&super::Key::of(v)))
+                        .collect(),
+                    exclude: true,
+                });
             }
         }
     }
@@ -316,7 +417,7 @@ fn used_fields(pt: &PivotTable) -> Vec<u32> {
 ///
 /// # Errors
 /// The cache is missing or the model has no tables.
-pub fn sync(wb: &mut Workbook, cache_id: u32) -> Result<ModelPivot, String> {
+pub fn sync(wb: &mut Workbook, cache_id: u32, labels: &PivotLabels) -> Result<ModelPivot, String> {
     let md = ModelData::load(wb);
     if md.tables.is_empty() {
         return Err("the data model has no tables".into());
@@ -329,28 +430,44 @@ pub fn sync(wb: &mut Workbook, cache_id: u32) -> Result<ModelPivot, String> {
         .iter()
         .position(|c| c.cache_id == cache_id)
         .ok_or("pivot cache missing")?;
-    let old: Vec<String> = wb.pivot_caches[ci]
-        .fields
-        .iter()
-        .map(|f| f.name.to_lowercase())
-        .collect();
+    // Slicers index the items of their field: their choices are kept by value.
+    let slicers = crate::slicer::choices(wb, cache_id);
+    let old: Vec<PivotCacheField> = std::mem::take(&mut wb.pivot_caches[ci].fields);
     let users = crate::pivot::users(wb, cache_id);
-    if !old.is_empty() && old != names.iter().map(|n| n.to_lowercase()).collect::<Vec<_>>() {
-        let lower: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
-        let map: Vec<Option<u32>> = old
-            .iter()
-            .map(|o| lower.iter().position(|n| n == o).map(|i| i as u32))
-            .collect();
+    let (map, mut derived) = carry_fields(&old, &names);
+    let total = names.len() + derived.len();
+    if !old.is_empty() && map != (0..total as u32).map(Some).collect::<Vec<_>>() {
         let remap = |f: u32| map.get(f as usize).copied().flatten();
         for (s, i) in &users {
-            crate::pivot::remap_pivot(&mut wb.sheets[*s].pivots[*i], &remap, names.len());
+            crate::pivot::remap_pivot(&mut wb.sheets[*s].pivots[*i], &remap, total);
         }
     }
+    // The model columns and measures behind a grouping or calculated field.
+    let named: Vec<PivotCacheField> = (names.iter())
+        .map(|n| PivotCacheField {
+            name: n.clone(),
+            ..PivotCacheField::default()
+        })
+        .collect();
+    let sources = |f: u32| -> Vec<u32> {
+        let Some(d) = (f as usize)
+            .checked_sub(names.len())
+            .and_then(|i| derived.get(i))
+        else {
+            return vec![f];
+        };
+        match (&d.formula, &d.group) {
+            (Some(formula), _) => crate::pivot::formula_fields(formula, &named),
+            (None, Some(g)) => g.base.into_iter().collect(),
+            _ => Vec::new(),
+        }
+    };
     // Tables the reports use.
     let mut used: HashSet<usize> = HashSet::new();
     let mut seen = HashSet::new();
     for (s, i) in &users {
-        for f in used_fields(&wb.sheets[*s].pivots[*i]) {
+        let fields = used_fields(&wb.sheets[*s].pivots[*i]);
+        for f in fields.into_iter().flat_map(&sources) {
             match kinds.get(f as usize) {
                 Some(FieldKind::Column(t, _)) => {
                     used.insert(*t);
@@ -396,6 +513,14 @@ pub fn sync(wb: &mut Workbook, cache_id: u32) -> Result<ModelPivot, String> {
             ..PivotCacheField::default()
         });
     }
+    // Groups of the model columns, then the grouping and calculated fields.
+    for (oi, of) in old.iter().enumerate().filter(|(_, f)| !f.derived) {
+        if let (Some(ni), Some(g)) = (map[oi], &of.group) {
+            fields[ni as usize].group = carry_group(g, &map);
+        }
+    }
+    fields.append(&mut derived);
+    crate::pivot::regroup_items(&mut fields, &old, labels, crate::pivot::date_system(wb));
     let base_name = md.tables[base].name.clone();
     let cache = &mut wb.pivot_caches[ci];
     cache.fields = fields;
@@ -406,6 +531,7 @@ pub fn sync(wb: &mut Workbook, cache_id: u32) -> Result<ModelPivot, String> {
     cache.source_sheet = None;
     cache.source_ref = None;
     cache.calculated_items.clear();
+    crate::slicer::restore_choices(wb, cache_id, slicers);
     // Value fields over a measure are captioned with the measure's name.
     for (s, i) in &users {
         let pt = &mut wb.sheets[*s].pivots[*i];
@@ -415,7 +541,77 @@ pub fn sync(wb: &mut Workbook, cache_id: u32) -> Result<ModelPivot, String> {
             }
         }
     }
-    Ok(ModelPivot { md, kinds })
+    let mut out = ModelPivot {
+        md,
+        kinds,
+        base,
+        outer: Vec::new(),
+    };
+    out.read_slicers(wb, labels);
+    Ok(out)
+}
+
+/// The grouping `g` with the fields it names re-pointed (`map`: old → new); `None` when its
+/// base column is gone.
+fn carry_group(
+    g: &bo_model::sheet::PivotFieldGroup,
+    map: &[Option<u32>],
+) -> Option<bo_model::sheet::PivotFieldGroup> {
+    let at = |f: u32| map.get(f as usize).copied().flatten();
+    let mut g = g.clone();
+    if let Some(b) = g.base {
+        g.base = Some(at(b)?);
+    }
+    g.par = g.par.and_then(at);
+    Some(g)
+}
+
+/// Where the fields `old` of a model cache go when its columns and measures become `names`
+/// (matched by name), and the grouping and calculated fields that follow them. Grouping
+/// fields go with their column.
+fn carry_fields(
+    old: &[PivotCacheField],
+    names: &[String],
+) -> (Vec<Option<u32>>, Vec<PivotCacheField>) {
+    let index: HashMap<String, u32> = (names.iter().enumerate())
+        .map(|(i, n)| (n.to_lowercase(), i as u32))
+        .collect();
+    let mut map: Vec<Option<u32>> = (old.iter())
+        .map(|f| (!f.derived).then(|| index.get(&f.name.to_lowercase()).copied())?)
+        .collect();
+    let mut next = names.len() as u32;
+    for (i, f) in old.iter().enumerate().filter(|(_, f)| f.derived) {
+        let base = f.group.as_ref().and_then(|g| g.base);
+        let stays = f.formula.is_some()
+            || base.is_some_and(|b| map.get(b as usize).copied().flatten().is_some());
+        if stays {
+            map[i] = Some(next);
+            next += 1;
+        }
+    }
+    let mut taken: HashSet<String> = index.into_keys().collect();
+    let derived = (old.iter().enumerate())
+        .filter(|(i, f)| f.derived && map[*i].is_some())
+        .map(|(_, f)| {
+            // A new column of the model may have taken the name.
+            let mut name = f.name.clone();
+            let mut n = 2;
+            while !taken.insert(name.to_lowercase()) {
+                name = match f.name.strip_suffix(']') {
+                    Some(stem) => format!("{stem}{n}]"),
+                    None => format!("{}{n}", f.name),
+                };
+                n += 1;
+            }
+            PivotCacheField {
+                name,
+                items: Vec::new(),
+                group: f.group.as_ref().and_then(|g| carry_group(g, &map)),
+                ..f.clone()
+            }
+        })
+        .collect();
+    (map, derived)
 }
 
 /// Create a pivot table over the data model with its top-left at `dest` of `dest_sheet`

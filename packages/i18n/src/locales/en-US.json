@@ -1,4 +1,129 @@
 {
+  "shapeFormatDoc": {
+    "color": "Color",
+    "gradient": "Gradient",
+    "noGradient": "No Gradient",
+    "light": "Light Variations",
+    "dark": "Dark Variations",
+    "picture": "Picture",
+    "pictureFile": "Picture from a File…",
+    "arrows": "Arrows",
+    "arrowsNote": "Arrow heads show on lines and open shapes.",
+    "transform": "Transform",
+    "toward": {
+      "toBottomRight": "To the bottom right",
+      "down": "Down",
+      "toBottomLeft": "To the bottom left",
+      "right": "To the right",
+      "center": "From the center",
+      "left": "To the left",
+      "toTopRight": "To the top right",
+      "up": "Up",
+      "toTopLeft": "To the top left"
+    },
+    "arrow": {
+      "none": "No arrows",
+      "end": "Arrow at the end",
+      "start": "Arrow at the start",
+      "both": "Arrows at both ends",
+      "open": "Open arrow at the end",
+      "openBoth": "Open arrows at both ends",
+      "stealth": "Notched arrow at the end",
+      "dotArrow": "Dot to arrow",
+      "dots": "Dots at both ends",
+      "diamonds": "Diamonds at both ends"
+    },
+    "line": {
+      "line": "Line",
+      "lineArrow": "Line Arrow",
+      "lineDoubleArrow": "Line Arrow: Double",
+      "elbow": "Elbow Connector",
+      "elbowArrow": "Elbow Arrow Connector",
+      "elbowDoubleArrow": "Elbow Double-Arrow Connector",
+      "curve": "Curved Connector",
+      "curveArrow": "Curved Arrow Connector",
+      "curveDoubleArrow": "Curved Double-Arrow Connector"
+    },
+    "wordArt": {
+      "black": "Black",
+      "blueShadow": "Blue with a shadow",
+      "orangeLined": "Orange, white outline, shadow",
+      "whiteBlueLine": "White, blue outline, shadow",
+      "goldBrownLine": "Gold, brown outline",
+      "blackReflection": "Black with a reflection",
+      "whiteBlackLine": "White, black outline, shadow",
+      "hollowBlue": "Hollow, blue outline",
+      "blueGoldGlow": "Blue with a gold glow",
+      "greyReflection": "Gray, shadow, reflection",
+      "sunsetGradient": "Orange to gold",
+      "seaGradient": "Blue to green, shadow"
+    },
+    "textShadow": {
+      "offsetBottomRight": "Bottom right",
+      "offsetBottom": "Bottom",
+      "offsetRight": "Right",
+      "offsetCenter": "Around",
+      "offsetTopLeft": "Top left",
+      "perspective": "Perspective"
+    },
+    "textReflection": {
+      "tight": "Tight",
+      "half": "Half",
+      "full": "Full"
+    }
+  },
+  "drawingLayout": {
+    "more": "More Layout Options…",
+    "title": "Layout",
+    "tab": {
+      "position": "Position",
+      "wrap": "Text Wrapping",
+      "size": "Size"
+    },
+    "failed": "The layout could not be changed: {{message}}",
+    "inlineNote": "The object is in line with text. Choose another wrapping to place it freely.",
+    "alignment": "Alignment",
+    "absolute": "Absolute position",
+    "distance": "Distance:",
+    "relativeTo": "relative to",
+    "from": {
+      "margin": "Margin",
+      "page": "Page",
+      "column": "Column",
+      "character": "Character",
+      "leftMargin": "Left Margin",
+      "rightMargin": "Right Margin",
+      "insideMargin": "Inside Margin",
+      "outsideMargin": "Outside Margin",
+      "paragraph": "Paragraph",
+      "line": "Line",
+      "topMargin": "Top Margin",
+      "bottomMargin": "Bottom Margin"
+    },
+    "align": {
+      "left": "Left",
+      "center": "Center",
+      "right": "Right",
+      "inside": "Inside",
+      "outside": "Outside",
+      "top": "Top",
+      "bottom": "Bottom"
+    },
+    "moveWithText": "Move object with text",
+    "locked": "Lock anchor",
+    "overlap": "Allow overlap",
+    "inCell": "Layout in table cell",
+    "wrapping": "Wrapping style",
+    "wrapSide": "Wrap text",
+    "side": {
+      "bothSides": "Both sides",
+      "left": "Left only",
+      "right": "Right only",
+      "largest": "Largest only"
+    },
+    "distanceText": "Distance from text",
+    "original": "Original size"
+  },
   "alignTab": {
     "title": "Alignment Tab",
     "alignment": "Alignment",
@@ -2778,6 +2903,25 @@
     "unsupported": "This engine cannot export these files",
     "done": "Export finished"
   },
+  "docDraw": {
+    "groupSelection": "Selection",
+    "groupInk": "Ink",
+    "lasso": "Lasso Select",
+    "eraser": "Eraser",
+    "touch": "Draw with Touch",
+    "nextInk": "Next Ink Stroke",
+    "selectAll": "Select All Ink on Page",
+    "toShape": "Ink to Shape",
+    "autoShape": "Convert While Drawing",
+    "hideInk": "Hide Ink",
+    "deleteInk": "Delete All Ink in Document",
+    "groupInsert": "Insert",
+    "canvas": "Drawing canvas",
+    "layer": "Ink drawing area, page {{page}}",
+    "noInkOnPage": "This page has no ink.",
+    "noInk": "There is no ink here.",
+    "inkPlace": "This page cannot be drawn on: no paragraph starts on it."
+  },
   "drawTools": {
     "tab": "Draw",
     "groupTools": "Tools",
@@ -4782,7 +4926,11 @@
       "unsupportedHash": "This kind of password cannot be checked.",
       "sheetProtected": "Unlock the sheet first.",
       "unsupported": "This file format has no such option."
-    }
+    },
+    "restrictKind": "Allow in the document",
+    "kindReadOnly": "No changes (read only)",
+    "kindComments": "Comments only",
+    "restrictCommentsOn": "Protected: comments can be added; only the allowed regions can be changed."
   },
   "security": {
     "macroWarning": "This document contains macros — they are kept but never run.",
@@ -5804,7 +5952,71 @@
     "restart": "Start new list",
     "continue": "Continue from previous list",
     "value": "Set value to",
-    "notInList": "Place the cursor in a list paragraph (or below a list to continue)."
+    "notInList": "Place the cursor in a list paragraph (or below a list to continue).",
+    "modifyStyleTitle": "Modify list style: {{name}}",
+    "newStyleTitle": "Define new list style",
+    "target": "What to change",
+    "changeThis": "Change this list",
+    "makeNew": "Make a new list",
+    "align": "Number alignment",
+    "aligns": {
+      "left": "Left",
+      "center": "Centered",
+      "right": "Right"
+    },
+    "follow": "Follow number with",
+    "follows": {
+      "tab": "Tab character",
+      "space": "Space",
+      "nothing": "Nothing"
+    },
+    "font": "Number font",
+    "fontOfText": "Font of the text"
+  },
+  "tableStyleDialog": {
+    "title": "Modify table style: {{name}}",
+    "applyTo": "Apply formatting to",
+    "notSet": "(not set)",
+    "on": "On",
+    "off": "Off",
+    "borders": "Borders",
+    "lines": {
+      "none": "No border",
+      "outside": "Outside borders",
+      "all": "All borders",
+      "custom": "Other (kept)"
+    },
+    "lineStyle": "Line style",
+    "lineStyles": {
+      "single": "Single",
+      "double": "Double",
+      "dotted": "Dotted",
+      "dashed": "Dashed",
+      "thick": "Thick"
+    },
+    "lineWidth": "Line width (pt)",
+    "lineColor": "Line color",
+    "vAlign": "Vertical alignment",
+    "vAligns": {
+      "top": "Top",
+      "center": "Center",
+      "bottom": "Bottom"
+    },
+    "parts": {
+      "wholeTable": "Whole table",
+      "firstRow": "Header row",
+      "lastRow": "Total row",
+      "firstCol": "First column",
+      "lastCol": "Last column",
+      "band1Vert": "Odd banded columns",
+      "band2Vert": "Even banded columns",
+      "band1Horz": "Odd banded rows",
+      "band2Horz": "Even banded rows",
+      "neCell": "Top right cell",
+      "nwCell": "Top left cell",
+      "seCell": "Bottom right cell",
+      "swCell": "Bottom left cell"
+    }
   },
   "fieldDialog": {
     "title": "Insert field",
@@ -5823,7 +6035,8 @@
       "numbering": "Numbering",
       "links": "Links and references",
       "formula": "Formulas and conditions",
-      "index": "Contents and index"
+      "index": "Contents and index",
+      "files": "Files"
     },
     "formats": {
       "none": "(none)",
@@ -5854,7 +6067,12 @@
       "SYMBOL": "169",
       "STYLEREF": "Heading 1",
       "QUOTE": "\"Text\""
-    }
+    },
+    "chooseFile": "Choose file…",
+    "bookmark": "Bookmark in the file (empty: all of it)",
+    "includeHint": "The content of the file you choose is copied into the document. The file is not opened again by itself: to refresh it, put the caret in the content and insert the field again.",
+    "noBookmark": "The file has no such bookmark.",
+    "emptyFile": "There is nothing to insert in this file."
   },
   "controlDialog": {
     "title": "Insert content control",
@@ -6677,7 +6895,10 @@
       "next": "Next screen",
       "exit": "Leave read mode",
       "page": "Page {{n}} of {{total}}",
-      "pages": "Pages {{from}}–{{to}} of {{total}}"
+      "pages": "Pages {{from}}–{{to}} of {{total}}",
+      "columns": "Text columns",
+      "smaller": "Smaller text",
+      "larger": "Larger text"
     },
     "focus": {
       "exit": "Leave focus"
@@ -7854,6 +8075,16 @@
       "source": "Data source",
       "query": "Query",
       "none": "The server offers no data sources"
+    },
+    "rulesList": {
+      "menu": "Rules in This Document…",
+      "title": "Merge rules in this document",
+      "none": "This document has no merge rules.",
+      "hidden": "(shows nothing in the text)",
+      "goTo": "Go to",
+      "goToNamed": "Go to {{code}}",
+      "remove": "Remove",
+      "removeNamed": "Remove {{code}}"
     }
   },
   "print": {
@@ -9135,7 +9366,14 @@
       "organizer": "Organizer",
       "linked": "Linked (paragraph and character)",
       "confirmDelete": "Delete the style “{{name}}”: text using it takes the style it is based on (Undo restores it).",
-      "instances": "{{count}} instances found; the first is selected."
+      "instances": "{{count}} instances found; the first is selected.",
+      "others": "Table and list styles",
+      "newListStyle": "New list style…",
+      "applyList": "List style: apply to the selected paragraphs",
+      "modifyTable": "Table style: modify",
+      "listKind": "List",
+      "tableKind": "Table",
+      "modifyNamed": "Modify {{name}}"
     },
     "selection": {
       "title": "Selection",
@@ -19798,7 +20036,11 @@
         "outline": "Outline",
         "fill": "Fill",
         "soft": "Light fill",
-        "framed": "Fill with dark outline"
+        "framed": "Fill with dark outline",
+        "clear": "No fill",
+        "shaded": "Gradient fill",
+        "raised": "Gradient fill with shadow",
+        "glowing": "Light fill with glow"
       },
       "fill": "Shape Fill",
       "outline": "Shape Outline",
@@ -20446,7 +20688,9 @@
       "shape": "Shape {{n}}",
       "textBox": "Text Box {{n}}",
       "embedded": "Object {{n}}",
-      "group": "Group {{n}}"
+      "group": "Group {{n}}",
+      "ink": "Ink {{n}}",
+      "canvas": "Drawing canvas {{n}}"
     },
     "noObjects": "This document has no pictures, shapes or text boxes.",
     "altHint": "Describe the picture for people who cannot see it",

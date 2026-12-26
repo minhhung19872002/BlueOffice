@@ -3,6 +3,7 @@ import type { PictureCommand } from '@blueoffice/platform';
 import { StyleStrip } from '@blueoffice/ui';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ColorPalette } from './FontControls';
+import { usePreview } from './shapeFormat/livePreview';
 import styles from './PictureStyles.module.css';
 
 /**
@@ -86,13 +87,17 @@ function Tile({
   label,
   data,
   onPick,
+  cmd,
   children,
 }: {
   label: string;
   data: string;
   onPick: () => void;
+  /** What it does, for the live preview. */
+  cmd: PictureCommand;
   children: ReactNode;
 }) {
+  const preview = usePreview();
   return (
     <button
       type="button"
@@ -103,6 +108,7 @@ function Tile({
       data-picture-style={data}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onPick}
+      {...preview(cmd)}
     >
       {children}
     </button>
@@ -139,6 +145,7 @@ export function QuickStylesPanel({ send, close }: { send: Send; close: () => voi
           key={q.name}
           label={t(`pictureStyles.look.${q.name}`)}
           data={`quick:${index}`}
+          cmd={{ cmd: 'pictureQuickStyle', index }}
           onPick={() => {
             close();
             send({ cmd: 'pictureQuickStyle', index });
@@ -177,6 +184,7 @@ export function PictureBorderPanel({
   colors?: ReactNode;
 }) {
   const { t } = useTranslation();
+  const preview = usePreview();
   const set = (v: { color?: string; weight?: number; dash?: string }) => {
     close();
     send({ cmd: 'pictureBorder', ...v });
@@ -190,6 +198,7 @@ export function PictureBorderPanel({
           testId="picture-border"
           // "No fill" of the palette is the picture without a border.
           onPick={(hex) => set({ color: hex ?? 'none' })}
+          hover={(hex) => preview({ cmd: 'pictureBorder', color: hex ?? 'none' })}
         />
       )}
       <div className={styles.heading}>{t('pictureStyles.weight')}</div>
@@ -202,6 +211,7 @@ export function PictureBorderPanel({
             data-border-weight={w}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => set({ weight: w })}
+            {...preview({ cmd: 'pictureBorder', weight: w })}
           >
             <span>{t('shapeEffects.points', { n: w })}</span>
             <svg width="70" height="10" aria-hidden="true">
@@ -220,6 +230,7 @@ export function PictureBorderPanel({
             data-border-dash={dash}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => set({ dash })}
+            {...preview({ cmd: 'pictureBorder', dash })}
           >
             <span>{t(`pictureStyles.dash.${dash}`)}</span>
             <svg width="70" height="10" aria-hidden="true">
@@ -427,6 +438,7 @@ export function PictureEffectsPanel({ send, close }: { send: Send; close: () => 
               key={p.preset}
               label={p.label}
               data={`${kind}:${p.preset}`}
+              cmd={{ cmd: 'pictureEffect', kind, preset: p.preset }}
               onPick={() => pick(p.preset)}
             >
               <Thumb style={p.style} reflection={p.reflection} />

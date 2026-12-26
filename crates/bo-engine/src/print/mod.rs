@@ -17,6 +17,7 @@ pub mod color;
 mod doc;
 pub mod nup;
 pub mod range;
+mod selection;
 mod slide;
 
 use crate::{Engine, EngineError, Result};

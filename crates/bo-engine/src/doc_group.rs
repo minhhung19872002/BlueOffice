@@ -43,7 +43,7 @@ fn plain_text(doc: &Document, img: &Image) -> Image {
 
 impl crate::Engine {
     /// A media name for a new shape group.
-    fn new_group_name(&self, taken: &[(String, Arc<Vec<u8>>)]) -> Option<String> {
+    pub(crate) fn new_group_name(&self, taken: &[(String, Arc<Vec<u8>>)]) -> Option<String> {
         let s = self.session.as_ref()?;
         let mut n = s.part_number_start(1);
         loop {
@@ -69,7 +69,8 @@ impl crate::Engine {
         let mut page = None;
         for &(para, o) in &at {
             let img = s.drawing(para, o).ok_or(NO)?;
-            if img.anchor.is_none() || img.is_hidden() {
+            // Ink stays ink: a group keeps shapes, pictures and charts only.
+            if img.anchor.is_none() || img.is_hidden() || bo_model::ink::is_ink_name(&img.media) {
                 return Err(NO.into());
             }
             let (pi, f) = self.object_frame(para, o).ok_or(NO)?;
@@ -147,6 +148,7 @@ impl crate::Engine {
         let tree = s.doc().media.get(&img.media).cloned().ok_or(NO)?;
         let theme = crate::doc_chart::doc_theme(s.doc());
         let shapes = bo_docx::ungroup_shapes(&tree, (img.width.0, img.height.0), theme.as_ref())
+            .filter(|s| !s.is_empty())
             .ok_or(NO)?;
         // An inline group stands in the text: its shapes float where it was.
         let mut anchor = match img.anchor {

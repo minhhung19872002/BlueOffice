@@ -5,7 +5,6 @@ import type {
   EditCommand,
   EditResult,
   EquationInfo,
-  FormatState,
   NoteInfo,
   NotePos,
   NoteRestart,
@@ -67,12 +66,15 @@ export function Length({
   onChange,
   language,
   testId,
+  signed,
 }: {
   label: string;
   twips: number;
   onChange: (tw: number) => void;
   language: string;
   testId?: string;
+  /** Below zero too (a position). */
+  signed?: boolean;
 }) {
   const u = unitOf(language);
   // Text being typed; the bound value otherwise.
@@ -84,14 +86,15 @@ export function Length({
       <input
         type="number"
         step="0.01"
-        min="0"
+        min={signed ? undefined : '0'}
         data-testid={testId}
         value={text}
         onBlur={() => setEdit(null)}
         onChange={(e) => {
           setEdit(e.target.value);
           const v = Number(e.target.value);
-          if (Number.isFinite(v) && v >= 0) onChange(Math.round(v * u.per));
+          if (e.target.value !== '' && Number.isFinite(v) && (signed || v >= 0))
+            onChange(Math.round(v * u.per));
         }}
       />
       <span className={styles.unit}>{u.label}</span>
@@ -274,181 +277,6 @@ export function PasteSpecialDialog({
         </label>
       </fieldset>
       {!available.html && !available.text && <div className={styles.hint}>{t('paste.empty')}</div>}
-    </Dialog>
-  );
-}
-
-/** Position of the floating picture at the selection (§20.4.2.10 positionH,
- * §20.4.2.11 positionV posOffset); a tracked move when track changes is on. */
-export function PicturePositionDialog({
-  format,
-  run,
-  language,
-  onClose,
-}: {
-  format: FormatState | null | undefined;
-  run: Run;
-  language: string;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const pic = format?.picture;
-  // Points ↔ twips for the length fields.
-  const [x, setX] = useState(Math.round((pic?.x ?? 0) * 20));
-  const [y, setY] = useState(Math.round((pic?.y ?? 0) * 20));
-  const apply = async () => {
-    await run({ cmd: 'setPicturePosition', x: x / 20, y: y / 20 });
-    onClose();
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t('picture.position')}
-      testId="picture-position"
-      footer={
-        <>
-          <button type="button" className={styles.dialogButton} onClick={onClose}>
-            {t('security.cancel')}
-          </button>
-          <button
-            type="button"
-            className={styles.dialogPrimary}
-            data-testid="picture-position-ok"
-            onClick={() => void apply()}
-          >
-            {t('pageSetup.ok')}
-          </button>
-        </>
-      }
-    >
-      <div className={styles.formGrid}>
-        <Length
-          label={t('picture.horizontal')}
-          twips={x}
-          language={language}
-          onChange={setX}
-          testId="picture-x"
-        />
-        <Length
-          label={t('picture.vertical')}
-          twips={y}
-          language={language}
-          onChange={setY}
-          testId="picture-y"
-        />
-      </div>
-    </Dialog>
-  );
-}
-
-/** Size of the picture, shape or group at the selection (§20.4.2.7 extent, §20.1.7.6 rot). */
-export function DrawingSizeDialog({
-  drawing,
-  turns,
-  onReset,
-  run,
-  language,
-  onClose,
-}: {
-  drawing: NonNullable<FormatState['drawing']>;
-  /** It can be turned (a group cannot). */
-  turns: boolean;
-  /** Back to the picture's own size. */
-  onReset?: () => void;
-  run: Run;
-  language: string;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [size, setSize] = useState({ width: drawing.width, height: drawing.height });
-  const [angle, setAngle] = useState(Math.round(drawing.rotation));
-  const [lock, setLock] = useState(true);
-  const side = (key: 'height' | 'width', twips: number) => {
-    const v = twips / 20;
-    const other = key === 'height' ? 'width' : 'height';
-    const k = v / drawing[key];
-    setSize({ ...size, [key]: v, ...(lock && v > 0 ? { [other]: drawing[other] * k } : {}) });
-  };
-  const apply = async () => {
-    const { width, height } = size;
-    if (width > 0 && height > 0 && (width !== drawing.width || height !== drawing.height)) {
-      await run({ cmd: 'pictureSize', width, height });
-    }
-    const degrees = angle - Math.round(drawing.rotation);
-    if (turns && degrees % 360 !== 0) await run({ cmd: 'pictureRotate', degrees });
-    onClose();
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t('docRibbon.size.title')}
-      testId="drawing-size"
-      footer={
-        <>
-          {onReset && (
-            <button
-              type="button"
-              className={styles.dialogButton}
-              data-testid="drawing-size-reset"
-              onClick={() => {
-                onReset();
-                onClose();
-              }}
-            >
-              {t('docRibbon.size.reset')}
-            </button>
-          )}
-          <button type="button" className={styles.dialogButton} onClick={onClose}>
-            {t('security.cancel')}
-          </button>
-          <button
-            type="button"
-            className={styles.dialogPrimary}
-            data-testid="drawing-size-ok"
-            onClick={() => void apply()}
-          >
-            {t('pageSetup.ok')}
-          </button>
-        </>
-      }
-    >
-      <div className={styles.formGrid}>
-        {(['height', 'width'] as const).map((key) => (
-          <Length
-            key={key}
-            label={t(`docRibbon.${key}`)}
-            twips={Math.round(size[key] * 20)}
-            language={language}
-            onChange={(tw) => side(key, tw)}
-            testId={`drawing-${key}`}
-          />
-        ))}
-        {turns && (
-          <label className={styles.field}>
-            <span>{t('docRibbon.size.rotation')}</span>
-            <input
-              type="number"
-              min={-360}
-              max={360}
-              data-testid="drawing-rotation"
-              value={angle}
-              onChange={(e) => setAngle(Math.round(Number(e.target.value)) || 0)}
-            />
-            <span className={styles.unit}>°</span>
-          </label>
-        )}
-      </div>
-      <label>
-        <input
-          type="checkbox"
-          data-testid="drawing-lock"
-          checked={lock}
-          onChange={(e) => setLock(e.target.checked)}
-        />{' '}
-        {t('docRibbon.size.lock')}
-      </label>
     </Dialog>
   );
 }
@@ -689,7 +517,8 @@ export const FIELD_KINDS: { group: string; kinds: string[] }[] = [
   },
   { group: 'user', kinds: ['USERNAME', 'USERINITIALS', 'USERADDRESS'] },
   { group: 'numbering', kinds: ['PAGE', 'SECTION', 'SECTIONPAGES', 'SEQ', 'AUTONUM', 'LISTNUM'] },
-  { group: 'links', kinds: ['REF', 'PAGEREF', 'STYLEREF', 'NOTEREF', 'HYPERLINK', 'INCLUDETEXT'] },
+  { group: 'links', kinds: ['REF', 'PAGEREF', 'STYLEREF', 'NOTEREF', 'HYPERLINK'] },
+  { group: 'files', kinds: ['INCLUDETEXT', 'INCLUDEPICTURE'] },
   { group: 'formula', kinds: ['=', 'IF', 'COMPARE', 'SET', 'ASK', 'FILLIN', 'QUOTE', 'SYMBOL'] },
   { group: 'index', kinds: ['TOC', 'TC', 'XE', 'INDEX', 'MACROBUTTON', 'GOTOBUTTON'] },
 ];
@@ -755,9 +584,12 @@ export function fieldInstr(kind: string, args: string, picture: string, format: 
 /** Insert Field: kind, arguments, format switches (§17.16.4) and the resulting instruction. */
 export function FieldDialog({
   onInsert,
+  onInclude,
   onClose,
 }: {
   onInsert: (instr: string) => void;
+  /** A field whose content comes from a file: the host asks for it. */
+  onInclude: (kind: 'INCLUDETEXT' | 'INCLUDEPICTURE', bookmark: string) => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -769,6 +601,7 @@ export function FieldDialog({
   const isNumber = NUMBER_KINDS.has(kind);
   const instr = fieldInstr(kind, args, isDate || isNumber ? picture : '', format);
   const hint = kind === '=' ? 'formula' : kind;
+  const include = kind === 'INCLUDETEXT' || kind === 'INCLUDEPICTURE';
   return (
     <Dialog
       open
@@ -784,9 +617,9 @@ export function FieldDialog({
             type="button"
             className={styles.dialogPrimary}
             data-testid="field-ok"
-            onClick={() => onInsert(instr)}
+            onClick={() => (include ? onInclude(kind, args.trim()) : onInsert(instr))}
           >
-            {t('fieldDialog.insert')}
+            {t(include ? 'fieldDialog.chooseFile' : 'fieldDialog.insert')}
           </button>
         </>
       }
@@ -815,8 +648,13 @@ export function FieldDialog({
           ))}
         </select>
       </label>
-      <label className={styles.field}>
-        {t('fieldDialog.args')}
+      {include && (
+        <p className={styles.hint} data-testid="field-include-hint">
+          {t('fieldDialog.includeHint')}
+        </p>
+      )}
+      <label className={styles.field} hidden={kind === 'INCLUDEPICTURE'}>
+        {t(include ? 'fieldDialog.bookmark' : 'fieldDialog.args')}
         <input
           data-testid="field-args"
           value={args}

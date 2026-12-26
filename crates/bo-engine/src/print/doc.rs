@@ -200,6 +200,9 @@ fn fit_markup_page(page: PageList, area: f32) -> PageList {
 impl Engine {
     /// BlueDoc pages of a print job, in print layout, with or without markup.
     pub(crate) fn doc_print_pages(&mut self, o: &PrintOptions) -> Result<Vec<Logical>> {
+        if o.pages == super::PageChoice::Selection && o.selected.is_empty() {
+            return self.selection_print_pages(o);
+        }
         let saved_view = self.view_layout;
         let saved_markup = self.markup.clone();
         let to_print = saved_view.mode != ViewMode::Print;
@@ -211,6 +214,8 @@ impl Engine {
             self.view_command(&crate::edit::Command::SetViewLayout {
                 mode: ViewMode::Print,
                 width: None,
+                height: None,
+                anchor_page: None,
                 immersive: None,
             })?;
         }
@@ -264,6 +269,8 @@ impl Engine {
             self.view_command(&crate::edit::Command::SetViewLayout {
                 mode: saved_view.mode,
                 width: Some(saved_view.width),
+                height: Some(saved_view.height),
+                anchor_page: None,
                 immersive: Some(saved_view.immersive),
             })?;
         }

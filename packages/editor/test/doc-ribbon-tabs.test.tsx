@@ -271,6 +271,7 @@ describe('Picture Format', () => {
       panels,
       artistic: async () => null,
       onResize: () => undefined,
+      preview: () => undefined,
     }),
   });
   const withPicture = (floating: boolean, more: object = {}) => {

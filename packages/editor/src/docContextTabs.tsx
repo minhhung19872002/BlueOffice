@@ -1,13 +1,32 @@
 import type { EditCommand, SectionState, TableEdit, TableState } from '@blueoffice/platform';
 import { ColorPalette } from './FontControls';
 import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
 import { arrangeGroup, kit, type DocRibbonContext } from './docRibbonTabs';
 import { Field, lengthUnit } from './LayoutParagraph';
 import { PictureSize } from './PictureFormat';
-import { BORDER_DASHES, BORDER_WEIGHTS, PictureEffectsPanel } from './PictureStyles';
-import { DOC_SHAPES, ShapesGrid } from './ShapesMenu';
+import { PictureEffectsPanel } from './PictureStyles';
+import { changeShape } from './shapeFormat/catalog';
+import { GalleryPreview, usePreview, type ShowPreview } from './shapeFormat/livePreview';
+import {
+  SHAPE_STYLES,
+  lookSteps,
+  lookText,
+  mix,
+  shapeLook,
+  type ShapeLook,
+} from './shapeFormat/looks';
+import {
+  ShapeFillPanel,
+  ShapeOutlinePanel,
+  TextEffectsPanel,
+  TextFillPanel,
+  TextOutlinePanel,
+  WordArtPanel,
+  type WarpPictures,
+} from './shapeFormat/panels';
+import { ShapesGallery } from './shapeFormat/ShapesGallery';
 import { PEN_PRESETS, PRESETS, TablePenControls, type TablePen } from './TableBorderPen';
 import {
   LookPreview,
@@ -16,7 +35,6 @@ import {
   TableStyleOptions,
   type LookOptions,
 } from './TableStyles';
-import { WORD_ART_STYLES } from './WordArtMenu';
 import editorStyles from './Editor.module.css';
 import styles from './ContextTabs.module.css';
 
@@ -497,55 +515,32 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
 
 // ---------------------------------------------------------------------------- Shape Format
 
-/** Shape styles: BlueOffice's own pairs of fill and outline, by colour. */
-const SHAPE_COLORS = ['404040', '2F6DB5', '3F8F5B', 'C8641B', '7A4FB0', '0E7C7B', 'B8860B'];
-export const SHAPE_STYLES = (['outline', 'fill', 'soft', 'framed'] as const).flatMap((kind) =>
-  SHAPE_COLORS.map((color) => ({ id: `${kind}-${color}`, kind, color })),
-);
-type ShapeLook = (typeof SHAPE_STYLES)[number];
-
-/** `hex` mixed with white (`k` > 0) or black. */
-export function mix(hex: string, k: number): string {
-  const to = k > 0 ? 255 : 0;
-  return [0, 2, 4]
-    .map((i) => {
-      const v = parseInt(hex.slice(i, i + 2), 16);
-      return Math.round(v + (to - v) * Math.abs(k))
-        .toString(16)
-        .padStart(2, '0');
-    })
-    .join('')
-    .toUpperCase();
-}
-
-/** Fill, outline and its weight of a shape style. */
-export function shapeLook({ kind, color }: ShapeLook): [string, string, number] {
-  switch (kind) {
-    case 'outline':
-      return ['FFFFFF', color, 1];
-    case 'fill':
-      return [color, color, 1];
-    case 'soft':
-      return [mix(color, 0.75), color, 0.5];
-    case 'framed':
-      return [color, mix(color, -0.45), 2.25];
-  }
-}
-
 function ShapeThumb({ look }: { look: ShapeLook }) {
   const [fill, line, weight] = shapeLook(look);
-  const dark = look.kind === 'fill' || look.kind === 'framed';
+  const id = useId();
+  const shaded = look.kind === 'shaded' || look.kind === 'raised';
+  const glow = look.kind === 'glowing' ? `drop-shadow(0 0 2px #${look.color})` : undefined;
   return (
     <svg width="44" height="34" viewBox="0 0 44 34" aria-hidden="true">
+      {shaded && (
+        <linearGradient id={id} x2="0" y2="1">
+          <stop stopColor={`#${fill}`} />
+          <stop offset="1" stopColor={`#${mix(fill, -0.45)}`} />
+        </linearGradient>
+      )}
       <rect
         x="3"
         y="3"
         width="38"
         height="28"
         rx="4"
-        fill={`#${fill}`}
-        stroke={`#${line}`}
+        fill={shaded ? `url(#${id})` : fill === 'none' ? '#fff' : `#${fill}`}
+        fillOpacity={fill === 'none' ? 0 : 1}
+        stroke={line === 'none' ? 'none' : `#${line}`}
         strokeWidth={weight + 0.5}
+        style={{
+          filter: look.kind === 'raised' ? 'drop-shadow(0 1.5px 1px rgb(0 0 0 / 50%))' : glow,
+        }}
       />
       <text
         x="22"
@@ -553,11 +548,45 @@ function ShapeThumb({ look }: { look: ShapeLook }) {
         textAnchor="middle"
         fontSize="11.5"
         fontFamily="inherit"
-        fill={dark ? '#fff' : '#262626'}
+        fill={fill === 'none' ? 'currentColor' : `#${lookText(look)}`}
       >
         Abc
       </text>
     </svg>
+  );
+}
+
+/** The whole gallery of shape styles. */
+function ShapeLooks({
+  label,
+  looks,
+  text,
+  onPick,
+}: {
+  label: string;
+  looks: { id: string; look: ShapeLook; label: string; preview: ReactNode }[];
+  text: boolean;
+  onPick: (id: string) => void;
+}) {
+  const preview = usePreview();
+  return (
+    <div className={styles.shapeLooks} role="menu" aria-label={label}>
+      {looks.map((l) => (
+        <button
+          key={l.id}
+          type="button"
+          role="menuitem"
+          data-shape-look={l.id}
+          aria-label={l.label}
+          title={l.label}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => onPick(l.id)}
+          {...preview(...lookSteps(l.look, text))}
+        >
+          {l.preview}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -566,10 +595,16 @@ const shapeEffect = (cmd: EditCommand): EditCommand =>
   cmd.cmd === 'pictureEffect' ? { ...cmd, cmd: 'shapeEffect' } : cmd;
 
 export interface DocShapeTools {
-  /** Inserts a shape. */
-  onShape: (shape: (typeof DOC_SHAPES)[number]) => void;
+  /** Inserts a shape of the gallery. */
+  onShape: (id: string) => void;
   /** Several commands as one undo step. */
   steps: (cmds: EditCommand[]) => void;
+  /** Live preview of the galleries. */
+  preview: ShowPreview;
+  /** Fills the shape with a picture from a file. */
+  onPictureFill: () => void;
+  /** Drawings of Text Effects › Transform. */
+  loadWarps: () => Promise<WarpPictures>;
 }
 
 export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
@@ -578,30 +613,27 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
   const f = state.edit?.format;
   const shape = { enabled: !!state.doc && !!f?.shapeTools };
   const send = (cmd: EditCommand) => void c.runFocus(cmd);
+  // The object is a text box or a shape with text.
+  const text = !!state.edit?.drawing?.textBox;
   const pickLook = (id: string) => {
     const look = SHAPE_STYLES.find((s) => s.id === id);
-    if (!look) return;
-    const [fill, line, weight] = shapeLook(look);
-    tools.steps([
-      { cmd: 'pictureShapeFill', color: fill },
-      { cmd: 'pictureShapeOutline', color: line, weight },
-    ]);
+    if (look) tools.steps(lookSteps(look, text));
   };
   const looks = SHAPE_STYLES.map((s) => ({
     id: s.id,
+    look: s,
     label: t('docRibbon.shape.look', { kind: t(`docRibbon.shape.kind.${s.kind}`), color: s.color }),
     preview: <ShapeThumb look={s} />,
   }));
-  const palette = (testId: string, onPick: (hex: string | null) => void) => (
-    <ColorPalette kind="shading" value={null} testId={testId} onPick={onPick} />
+  /** A menu whose choices are previewed on the page; a choice closes it. */
+  const live = (panel: (pick: (cmd: EditCommand) => void) => ReactNode) => (close: () => void) => (
+    <GalleryPreview show={tools.preview}>
+      {panel((cmd) => {
+        close();
+        send(cmd);
+      })}
+    </GalleryPreview>
   );
-  const weights = (data: string, onPick: (w: number) => void) =>
-    BORDER_WEIGHTS.map((w) => (
-      <Row key={w} data={`${data}:${w}`} onPick={() => onPick(w)}>
-        <span>{t('shapeEffects.points', { n: w })}</span>
-        <Line weight={w} />
-      </Row>
-    ));
   const vert = (['horz', 'vert', 'vert270'] as const).map((v) =>
     choice(`shape.direction.${v}`, t(`docRibbon.shape.direction.${v}`), () =>
       send({ cmd: 'shapeTextLayout', vert: v }),
@@ -625,10 +657,11 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
         items: [
           drop('shape.insert', 'commands.insert.shapes', 'insert.shapes', [], {
             menuContent: (close) => (
-              <ShapesGrid
-                onPick={(s) => {
+              <ShapesGallery
+                label={t('commands.insert.shapes')}
+                onPick={(id) => {
                   close();
-                  tools.onShape(s);
+                  tools.onShape(id);
                 }}
               />
             ),
@@ -638,12 +671,16 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
             labelled: false,
             ...shape,
             menuContent: (close) => (
-              <ShapesGrid
-                onPick={(s) => {
-                  close();
-                  send({ cmd: 'pictureShapePreset', preset: s.preset });
-                }}
-              />
+              <GalleryPreview show={tools.preview}>
+                <ShapesGallery
+                  label={t('docRibbon.shape.edit')}
+                  change
+                  onPick={(id) => {
+                    close();
+                    tools.steps(changeShape(id));
+                  }}
+                />
+              </GalleryPreview>
             ),
           }),
           kit(c).tiny('insert.textBox', 'docRibbon.shape.textBox', 'insert.textBox'),
@@ -667,29 +704,17 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
                 onPick={pickLook}
               >
                 {(close) => (
-                  <div
-                    className={styles.shapeLooks}
-                    role="menu"
-                    aria-label={t('shapeFormat.styles')}
-                  >
-                    {looks.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        role="menuitem"
-                        data-shape-look={l.id}
-                        aria-label={l.label}
-                        title={l.label}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          close();
-                          pickLook(l.id);
-                        }}
-                      >
-                        {l.preview}
-                      </button>
-                    ))}
-                  </div>
+                  <GalleryPreview show={tools.preview}>
+                    <ShapeLooks
+                      label={t('shapeFormat.styles')}
+                      looks={looks}
+                      text={text}
+                      onPick={(id) => {
+                        close();
+                        pickLook(id);
+                      }}
+                    />
+                  </GalleryPreview>
                 )}
               </StyleStrip>,
             ),
@@ -699,42 +724,29 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
             ...small,
             ...shape,
             menuContent: (close) =>
-              palette('shape-fill', (hex) => {
-                close();
-                send({ cmd: 'pictureShapeFill', color: hex ?? 'none' });
-              }),
+              live((pick) => (
+                <ShapeFillPanel
+                  color="2E75B6"
+                  pick={pick}
+                  onPicture={() => {
+                    close();
+                    tools.onPictureFill();
+                  }}
+                />
+              ))(close),
           }),
           drop('shape.outline', 'docRibbon.shape.outline', 'doc.pictureBorder', [], {
             ...small,
             ...shape,
-            menuContent: (close) => {
-              const set = (v: { color?: string; weight?: number; dash?: string }) => {
-                close();
-                send({ cmd: 'pictureShapeOutline', ...v });
-              };
-              return (
-                <>
-                  {palette('shape-outline', (hex) => set({ color: hex ?? 'none' }))}
-                  <Rows label={t('pictureStyles.weight')}>
-                    {weights('weight', (weight) => set({ weight }))}
-                  </Rows>
-                  <Rows label={t('pictureStyles.dashes')}>
-                    {BORDER_DASHES.map(([dash, pattern]) => (
-                      <Row key={dash} data={`dash:${dash}`} onPick={() => set({ dash })}>
-                        <span>{t(`pictureStyles.dash.${dash}`)}</span>
-                        <Line weight={2} dash={pattern} />
-                      </Row>
-                    ))}
-                  </Rows>
-                </>
-              );
-            },
+            menuContent: live((pick) => <ShapeOutlinePanel pick={pick} />),
           }),
           drop('shape.effects', 'docRibbon.shape.effects', 'slide.effects', [], {
             ...small,
             ...shape,
             menuContent: (close) => (
-              <PictureEffectsPanel send={(cmd) => send(shapeEffect(cmd))} close={close} />
+              <GalleryPreview show={(cmds) => tools.preview(cmds && cmds.map(shapeEffect))}>
+                <PictureEffectsPanel send={(cmd) => send(shapeEffect(cmd))} close={close} />
+              </GalleryPreview>
             ),
           }),
         ],
@@ -746,72 +758,25 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
         items: [
           drop('shape.wordArt', 'docRibbon.shape.quickStyles', 'slide.wordArt', [], {
             ...shape,
-            menuContent: (close) => (
-              <div className={styles.wordArt} role="menu" aria-label={t('docRibbon.shape.wordArt')}>
-                {WORD_ART_STYLES.map((s, index) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    role="menuitem"
-                    data-word-art={s.id}
-                    title={t(`wordArt.${s.id}`)}
-                    aria-label={t(`wordArt.${s.id}`)}
-                    style={s.look}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      close();
-                      send({ cmd: 'wordArtStyle', index });
-                    }}
-                  >
-                    A
-                  </button>
-                ))}
-              </div>
-            ),
+            menuContent: live((pick) => <WordArtPanel pick={pick} />),
           }),
-          ...(
-            [
-              ['shape.textFill', 'docRibbon.shape.textFill', 'format.fontColor', 'shapeTextFill'],
-              [
-                'shape.textOutline',
-                'docRibbon.shape.textOutline',
-                'format.highlighter',
-                'shapeTextOutline',
-              ],
-            ] as const
-          ).map(([id, key, icon, cmd]) =>
-            drop(id, key, icon, [], {
-              size: 'small',
-              ...shape,
-              menuContent: (close) =>
-                palette(id, (hex) => {
-                  close();
-                  send({ cmd, color: hex ?? 'none' });
-                }),
-            }),
-          ),
-          drop(
-            'shape.textEffects',
-            'docRibbon.shape.textEffects',
-            'format.textEffects',
-            [
-              choice('shape.textEffect.none', t('docRibbon.shape.effect.none'), () =>
-                send({ cmd: 'shapeTextEffect', kind: 'none' }),
-              ),
-              ...(
-                [
-                  ['shadow', 'outerBottomRight'],
-                  ['reflection', 'halfTouching'],
-                  ['glow', '8:4472C4'],
-                ] as const
-              ).map(([kind, preset]) =>
-                choice(`shape.textEffect.${kind}`, t(`docRibbon.shape.effect.${kind}`), () =>
-                  send({ cmd: 'shapeTextEffect', kind, preset }),
-                ),
-              ),
-            ],
-            { size: 'small', ...shape },
-          ),
+          drop('shape.textFill', 'docRibbon.shape.textFill', 'format.fontColor', [], {
+            size: 'small',
+            ...shape,
+            menuContent: live((pick) => <TextFillPanel pick={pick} />),
+          }),
+          drop('shape.textOutline', 'docRibbon.shape.textOutline', 'format.highlighter', [], {
+            size: 'small',
+            ...shape,
+            menuContent: live((pick) => <TextOutlinePanel pick={pick} />),
+          }),
+          drop('shape.textEffects', 'docRibbon.shape.textEffects', 'format.textEffects', [], {
+            size: 'small',
+            ...shape,
+            menuContent: live((pick) => (
+              <TextEffectsPanel pick={pick} loadWarps={tools.loadWarps} />
+            )),
+          }),
         ],
       },
       {
@@ -1083,7 +1048,10 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
           'mailings.rules',
           'commands.mailings.rules',
           'doc.mergeRules',
-          tools.rules.map((k) => entry(`mailings.rule.${k}`, `mailMerge.rule.${k}`)),
+          [
+            ...tools.rules.map((k) => entry(`mailings.rule.${k}`, `mailMerge.rule.${k}`)),
+            entry('mailings.showRules', 'mailMerge.rulesList.menu'),
+          ],
           { ...small, ...data },
         ),
         named('mailings.matchFields', mail('matchFields'), 'doc.matchFields'),

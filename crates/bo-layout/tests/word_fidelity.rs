@@ -641,6 +641,7 @@ fn a_list_label_raises_the_line_but_does_not_deepen_it() {
             abstract_id: 0,
             start_overrides: Vec::new(),
         }],
+        ..Numbering::default()
     };
     let l = run(&d);
     let line = lines(&l, 0)[0];

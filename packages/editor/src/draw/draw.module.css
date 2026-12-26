@@ -12,6 +12,16 @@
   cursor: cell;
 }
 
+/* Over the picked ink: a drag moves it. */
+.layerMove {
+  cursor: move;
+}
+
+/* Fingers scroll; a pen or the mouse draws. */
+.layerScroll {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
 .svg {
   position: absolute;
   inset: 0;
@@ -113,4 +123,30 @@
   stroke: #2d6cdf;
   stroke-width: 1;
   stroke-dasharray: 3 2;
+}
+
+/* BlueDoc: the page of a layer, above its review marks. */
+.sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+}
+
+/* Strokes the page does not show yet. */
+.wet {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Edge of a drawing canvas while something is drawn. */
+.canvas {
+  fill: none;
+  stroke: #6b7280;
+  stroke-width: 0.75;
+  stroke-dasharray: 4 3;
 }

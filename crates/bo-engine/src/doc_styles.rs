@@ -62,6 +62,18 @@ pub enum StyleCommand {
         /// Style id.
         id: String,
     },
+    /// The parts of a table style → `styleMgr.tableParts` (§17.7.6.6 tblStylePr).
+    TableStyleParts {
+        /// Style id.
+        id: String,
+    },
+    /// Change parts of a table style.
+    TableStyleModify {
+        /// Style id.
+        id: String,
+        /// The changed parts.
+        parts: Vec<bo_edit::table_style_edit::TablePartSpec>,
+    },
     /// Style Inspector at the caret → `styleMgr.inspector`.
     StyleInspector,
     /// Clear one formatting level of the selection (Style Inspector).
@@ -102,6 +114,8 @@ const NAMES: &[&str] = &[
     "styleDelete",
     "styleSelectAll",
     "styleUpdateToMatch",
+    "tableStyleParts",
+    "tableStyleModify",
     "styleInspector",
     "styleClear",
     "revealFormatting",
@@ -125,6 +139,7 @@ impl StyleCommand {
             | StyleCommand::StyleNew { .. }
             | StyleCommand::StyleDelete { .. }
             | StyleCommand::StyleUpdateToMatch { .. }
+            | StyleCommand::TableStyleModify { .. }
             | StyleCommand::StyleClear { .. } => true,
             StyleCommand::StyleOrganizerApply { to_file, .. } => !to_file,
             _ => false,
@@ -170,6 +185,12 @@ pub struct StyleMgrOut {
     /// Dialog values (`styleDetails`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spec: Option<StyleSpec>,
+    /// Parts of a table style (`tableStyleParts`, `tableStyleModify`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_parts: Option<Vec<bo_edit::table_style_edit::TablePartSpec>>,
+    /// Table and numbering styles of the document (the style gallery lists the others).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<OrganizerStyle>,
     /// Id of the style `styleNew` created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created: Option<String>,
@@ -222,10 +243,12 @@ impl crate::Engine {
         if self.pres.is_some() {
             return Err(EngineError::BadCommand("not a document".into()));
         }
+        if let StyleCommand::StyleSelectAll { id } = &cmd {
+            return self.select_style_instances(id);
+        }
         let read_only = self.sec.read_only;
         let s = self.session.as_mut().ok_or(EngineError::NoDocument)?;
         let mut out = StyleMgrOut::default();
-        let mut matches = None;
         let key = |e: bo_edit::EditError| match e {
             bo_edit::EditError::Unsupported(k) => k,
             other => other.to_string(),
@@ -247,19 +270,16 @@ impl crate::Engine {
                     out.created = Some(id);
                 }),
                 StyleCommand::StyleDelete { id } => s.delete_style(&id).map(|_| ()),
-                StyleCommand::StyleSelectAll { id } => {
-                    let m = s.style_instances(&id);
-                    if let Some(first) = m.first() {
-                        s.set_selection(bo_edit::Selection {
-                            anchor: bo_edit::Pos::new(first.para, first.start),
-                            focus: bo_edit::Pos::new(first.para, first.end),
-                        });
-                    }
-                    matches = Some(m);
-                    Ok(())
+                StyleCommand::TableStyleParts { id } => {
+                    s.table_style_parts(&id).map(|p| out.table_parts = Some(p))
                 }
+                StyleCommand::TableStyleModify { id, parts } => s
+                    .modify_table_style(&id, &parts)
+                    .and_then(|_| s.table_style_parts(&id))
+                    .map(|p| out.table_parts = Some(p)),
                 StyleCommand::StyleUpdateToMatch { id } => s.update_style_to_match(&id).map(|_| ()),
-                StyleCommand::StyleInspector => Ok(()),
+                // Selecting instances was answered above.
+                StyleCommand::StyleInspector | StyleCommand::StyleSelectAll { .. } => Ok(()),
                 StyleCommand::StyleClear { level } => s.clear_level(level).map(|_| ()),
                 StyleCommand::RevealFormatting => {
                     out.reveal = Some(s.reveal_formatting());
@@ -291,16 +311,45 @@ impl crate::Engine {
         };
         let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
         out.inspector = Some(s.inspector());
+        out.others = organizer_list(s.doc())
+            .into_iter()
+            .filter(|s| matches!(s.kind, StyleType::Table | StyleType::Numbering))
+            .collect();
         let gallery = crate::gallery::styles(s.doc());
         let dirty = self.relayout()?;
         let mut r = self.story_result(dirty, res.err())?;
-        if let Some(m) = matches {
-            r.highlights = Some(self.match_rects(&m));
-            r.matches = Some(m);
-        }
         r.styles = Some(gallery);
         r.style_mgr = Some(Box::new(out));
         r.collab = self.collab_after_edit();
+        Ok(r)
+    }
+
+    /// Select All Instances of a style: every place is selected (the first one is the
+    /// selection typing goes to), so formatting reaches all of them.
+    fn select_style_instances(&mut self, id: &str) -> Result<EditResult> {
+        let m = self
+            .session
+            .as_ref()
+            .ok_or(EngineError::NoDocument)?
+            .style_instances(id);
+        let mut ranges: Vec<bo_edit::Selection> = m
+            .iter()
+            .map(|m| bo_edit::Selection {
+                anchor: bo_edit::Pos::new(m.para, m.start),
+                focus: bo_edit::Pos::new(m.para, m.end),
+            })
+            .collect();
+        // The last one given is the one the caret goes to.
+        ranges.reverse();
+        let mut r = self.select_ranges(&ranges, None)?;
+        r.highlights = Some(self.match_rects(&m));
+        r.matches = Some(m);
+        let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
+        r.styles = Some(crate::gallery::styles(s.doc()));
+        r.style_mgr = Some(Box::new(StyleMgrOut {
+            inspector: Some(s.inspector()),
+            ..StyleMgrOut::default()
+        }));
         Ok(r)
     }
 }

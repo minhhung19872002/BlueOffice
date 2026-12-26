@@ -392,6 +392,52 @@ fn doc_pictures_and_smartart_added_at_once_keep_their_own_parts() {
     assert_eq!(info.items.len(), 3, "B's text reached A");
 }
 
+// [MS-ODRAWXML] §2.1.4 ink parts, wordprocessingCanvas (CORE-INK-001 in BlueDoc)
+#[test]
+fn doc_ink_drawn_by_two_peers_converges() {
+    let (mut a, mut b) = doc_pair("Một\nHai");
+    let stroke = |x: f64, y: f64| {
+        json!({"cmd": "addInk", "page": 0, "stroke": {
+            "points": [[x, y], [x + 40.0, y + 10.0], [x + 80.0, y]], "color": "C8261E", "width": 2.0}})
+    };
+    let ink = |p: &mut Peer| {
+        let r = p.engine.command_json(r#"{"cmd":"inkInfo"}"#).unwrap();
+        serde_json::from_str::<Value>(&r).unwrap()["ink"]["objects"].clone()
+    };
+    // At once, in different paragraphs: both strokes stay.
+    a.cmd(&stroke(100.0, 75.0));
+    b.cmd(&stroke(100.0, 400.0));
+    settle(&mut a, &mut b);
+    assert_eq!(ink(&mut a).as_array().unwrap().len(), 2);
+    assert_eq!(ink(&mut a), ink(&mut b));
+    // A canvas of one, drawn on by the other; then a stroke is erased.
+    a.cmd(&json!({"cmd": "insertCanvas"}));
+    settle(&mut a, &mut b);
+    let r: Value =
+        serde_json::from_str(&b.engine.command_json(r#"{"cmd":"inkInfo"}"#).unwrap()).unwrap();
+    let c = &r["ink"]["canvases"][0]["rect"];
+    let (x, y) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap());
+    b.cmd(&stroke(x + 200.0, y + 100.0));
+    settle(&mut a, &mut b);
+    let all = ink(&mut a);
+    assert_eq!(all.as_array().unwrap().len(), 3);
+    assert_eq!(all, ink(&mut b));
+    let on = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["at"].as_array().unwrap().len() == 3)
+        .unwrap()["at"]
+        .clone();
+    a.cmd(&json!({"cmd": "deleteInk", "objects": [on]}));
+    settle(&mut a, &mut b);
+    assert_eq!(ink(&mut b).as_array().unwrap().len(), 2);
+    assert_eq!(
+        a.engine.save_docx().unwrap().len(),
+        b.engine.save_docx().unwrap().len()
+    );
+}
+
 // source: ECMA-376 Part 1, §21.2.2.29 chart part + §21.2.2.63 embedded workbook as media parts of
 // the document (CORE-CHART-007 in BlueDoc): a chart inserted by A, its data and type edited by B.
 #[test]

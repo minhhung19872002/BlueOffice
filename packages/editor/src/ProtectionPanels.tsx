@@ -257,6 +257,7 @@ export function ProtectDialog({
   const [writePw, setWritePw] = useState('');
   const [protectPw, setProtectPw] = useState('');
   const [editor, setEditor] = useState('');
+  const [comments, setComments] = useState(false);
   const [ranges, setRanges] = useState<ProtectedRangeInfo[]>(initialRanges ?? []);
   const [rangeName, setRangeName] = useState('');
   const [rangeRef, setRangeRef] = useState(selectionRef ?? '');
@@ -272,7 +273,8 @@ export function ProtectDialog({
   };
   const current = s.label?.name ?? '';
   const locked = s.readOnly;
-  const restricted = !!s.protection?.enforced && s.protection.edit === 'readOnly';
+  const restricted =
+    !!s.protection?.enforced && ['readOnly', 'comments'].includes(s.protection.edit);
   return (
     <Dialog
       open
@@ -417,10 +419,28 @@ export function ProtectDialog({
         <div className={styles.section}>
           <h3>{t('protect.restrictHeading')}</h3>
           <div className={styles.hint}>
-            {t(restricted ? 'protect.restrictOn' : 'protect.restrictHint')}
+            {t(
+              !restricted
+                ? 'protect.restrictHint'
+                : s.protection?.edit === 'comments'
+                  ? 'protect.restrictCommentsOn'
+                  : 'protect.restrictOn',
+            )}
           </div>
           {!restricted && (
             <>
+              <label className={styles.row}>
+                {t('protect.restrictKind')}
+                <select
+                  data-testid="protect-kind"
+                  disabled={locked}
+                  value={comments ? 'comments' : 'readOnly'}
+                  onChange={(e) => setComments(e.target.value === 'comments')}
+                >
+                  <option value="readOnly">{t('protect.kindReadOnly')}</option>
+                  <option value="comments">{t('protect.kindComments')}</option>
+                </select>
+              </label>
               <div className={styles.row}>
                 <button
                   type="button"
@@ -496,7 +516,11 @@ export function ProtectDialog({
                 data-testid="protect-start"
                 disabled={locked}
                 onClick={() => {
-                  void send({ cmd: 'restrictEditing', password: protectPw });
+                  void send({
+                    cmd: 'restrictEditing',
+                    password: protectPw,
+                    ...(comments ? { comments } : {}),
+                  });
                   setProtectPw('');
                 }}
               >

@@ -175,6 +175,9 @@ pub enum SecurityCommand {
     },
     /// BlueDoc: allow changes only in editable regions (`w:edit="readOnly"`).
     RestrictEditing {
+        /// Comments may be added everywhere (`w:edit="comments"`).
+        #[serde(default)]
+        comments: bool,
         /// Password to stop the protection; empty = none.
         #[serde(default)]
         password: String,
@@ -830,10 +833,17 @@ impl FileSecurity {
             .is_some_and(|p| p.enforced && p.edit == "readOnly")
     }
 
-    /// docx: starts restricted editing.
-    pub fn protect_doc(&mut self, password: &str) -> Result<()> {
+    /// docx: only comments (and editable regions) may change (`comments`, enforced).
+    pub fn comments_only(&self) -> bool {
+        self.doc_protection()
+            .is_some_and(|p| p.enforced && p.edit == "comments")
+    }
+
+    /// docx: starts restricted editing; `comments`: comments stay allowed.
+    pub fn protect_doc(&mut self, password: &str, comments: bool) -> Result<()> {
+        let edit = if comments { "comments" } else { "readOnly" };
         let mut a: Attrs = vec![
-            ("w:edit".into(), "readOnly".into()),
+            ("w:edit".into(), edit.into()),
             ("w:enforcement".into(), "1".into()),
         ];
         a.extend(prefixed_hash("w:", password)?);

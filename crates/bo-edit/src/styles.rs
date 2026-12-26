@@ -1433,7 +1433,7 @@ fn with_builtin(sheet: &bo_model::StyleSheet, id: &str) -> bo_model::StyleSheet 
 
 /// Direct paragraph properties that can move into a style (no style, numbering
 /// kept by the paragraph, revision marks or unknown children).
-fn clean_para(p: &ParaProps) -> ParaProps {
+pub(crate) fn clean_para(p: &ParaProps) -> ParaProps {
     ParaProps {
         style: None,
         num: None,
@@ -1449,7 +1449,7 @@ fn clean_para(p: &ParaProps) -> ParaProps {
 }
 
 /// Direct run properties that can move into a style.
-fn clean_run(r: &RunProps) -> RunProps {
+pub(crate) fn clean_run(r: &RunProps) -> RunProps {
     RunProps {
         style: None,
         link: None,

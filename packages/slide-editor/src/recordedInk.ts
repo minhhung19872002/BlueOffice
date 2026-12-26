@@ -3,8 +3,7 @@
  * are drawn again point by point at their recorded times, in place of the finished drawing.
  */
 import type { SlideLayerInk } from '@blueoffice/platform';
-import { drawReplay } from './draw/InkReplay';
-import { REPLAY_SAMPLE_MS, visibleAt, type ReplayStroke } from './draw/inkTools';
+import { drawReplay, REPLAY_SAMPLE_MS, visibleAt, type ReplayStroke } from '@blueoffice/editor';
 
 /** The strokes with their start and the offsets of their points. */
 export function inkTimeline(ink: SlideLayerInk): ReplayStroke[] {

@@ -193,6 +193,8 @@ export interface PageDisplayList {
   grid?: [number, number, number, number][];
   /** Shaded merge fields, `[x, y, w, h]` (view only, BlueDoc). */
   fields?: [number, number, number, number][];
+  /** Merge rules that show nothing in the text (view only, BlueDoc). */
+  rules?: { x: number; y: number; h: number; p: number; o: number; kind: string; code: string }[];
 }
 
 /** Kind of a mark in the review markup (mirrors `bo_layout::MarkKind`). */
@@ -989,6 +991,10 @@ export interface ListLevelSpec {
   legal?: boolean;
   /** Number alignment (§17.9.7 lvlJc); absent = left. */
   align?: 'left' | 'center' | 'right';
+  /** Between the number and the text (§17.9.28 suff); absent = tab. */
+  suffix?: 'space' | 'nothing';
+  /** Font of the number; absent = the text's. */
+  font?: string;
 }
 
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */
@@ -1010,6 +1016,7 @@ export type EditCommand =
   /** Word count of the document and the selection → `wordCount` (CORE-UI-007). */
   | { cmd: 'wordCount'; notes?: boolean }
   | import('./docStyles').DocStyleCommand
+  | import('./docLists').DocListCommand
   /** Building blocks / AutoText (DOC-BB-001). */
   | import('./buildingBlocks').BuildingBlockCommand
   | DocSmartArtCommand
@@ -1296,6 +1303,17 @@ export type EditCommand =
   | { cmd: 'setFormFieldValue'; value?: string }
   /** Select the next (`back`: previous) form field that can be filled in. */
   | { cmd: 'nextFormField'; back?: boolean }
+  /**
+   * INCLUDETEXT / INCLUDEPICTURE with the content of a file the user picked (`data`: base64);
+   * replaces the included content at the caret. Files are never opened by name.
+   */
+  | {
+      cmd: 'includeFile';
+      kind: 'text' | 'picture';
+      name: string;
+      data: string;
+      bookmark?: string;
+    }
   /** Restrict editing (§17.15.1.29 documentProtection); `edit` defaults to `forms`. */
   | {
       cmd: 'protectDocument';
@@ -1364,6 +1382,8 @@ export type EditCommand =
   | { cmd: 'inspectFix'; fix: InspectFix }
   /** Drawing objects of the document → `objects` (Selection pane). */
   | { cmd: 'docObjects' }
+  /** Draw tab: ink of the document → `ink`. */
+  | import('./docInk').DocInkCommand
   /** View layouts, formatting marks, outline, navigation-pane results. */
   | ViewCommand
   /** Layout tab state (columns, line numbers, hyphenation, text direction, drop cap). */
@@ -1709,6 +1729,10 @@ export interface DrawingInfo {
   linked?: boolean;
   /** Floating: it can be moved; inline objects only resize. */
   anchored: boolean;
+  /** Turn in degrees clockwise: the frame is the box before the turn. Absent for a group. */
+  rotation?: number;
+  /** A picture: its corners keep the proportions. */
+  picture?: boolean;
 }
 
 /** A ready-made equation (`equationTemplates`). */
@@ -1735,6 +1759,12 @@ export interface EditResult {
   smartArt?: DocSmartArtInfo | null;
   /** Answer of `smartArtPreviews`: thumbnails of the layout library. */
   previews?: SmartArtPreview[];
+  /** Answer of `drawingLayout`: the object at the selection (`null`: none). */
+  drawingLayout?: import('./picture').DrawingLayout | null;
+  /** Answer of `drawingPreview` (`null`: nothing to show). */
+  drawingPreview?: import('./picture').DrawingPreview | null;
+  /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
+  textWarps?: { name: string; d: string }[];
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */
   smartArtNode?: (SelRect & { node: number; text: string }) | null;
   /** The chart at the selection after a chart command (`null`: none). */
@@ -1823,6 +1853,8 @@ export interface EditResult {
   security?: import('./security').SecurityInfo;
   /** Drawing objects of the document (`docObjects`). */
   objects?: import('./picture').DocObject[];
+  /** Ink of the document (Draw tab commands). */
+  ink?: import('./docInk').DocInkInfo;
   /** The picture at the selection (picture tools commands, CORE-PIC-001). */
   picture?: import('./picture').PictureInfo;
   /** Custom XML parts (`customXml*` commands, §15.2.4). */
@@ -1851,6 +1883,10 @@ export interface EditResult {
   translation?: import('./translation').DocTextSegment[];
   /** Style management answer (style commands, DOC-STYLE-001). */
   styleMgr?: import('./docStyles').StyleMgrOut;
+  /** `setViewLayout`: page of the new layout where `anchorPage` starts. */
+  anchorPage?: number;
+  /** Answer of the list commands (`listDefinition`, …). */
+  listDef?: import('./docLists').ListDef;
   /** Word count of the document and the selection (`wordCount`, CORE-UI-007). */
   wordCount?: WordCountInfo;
   /** Building blocks answer (building block commands, DOC-BB-001). */

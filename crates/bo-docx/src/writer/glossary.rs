@@ -222,6 +222,7 @@ impl Writer<'_> {
             diagram_parts: std::collections::BTreeMap::new(),
             picture_media: std::collections::BTreeSet::new(),
             chart_media: std::collections::BTreeSet::new(),
+            ink_parts: std::collections::BTreeMap::new(),
         };
         let res = sub.write_glossary_parts(g, &part, &dir, src.is_some());
         // Hand the package back whatever happened.
@@ -231,6 +232,7 @@ impl Writer<'_> {
         self.diagram_parts.append(&mut sub.diagram_parts);
         self.picture_media.append(&mut sub.picture_media);
         self.chart_media.append(&mut sub.chart_media);
+        self.ink_parts.append(&mut sub.ink_parts);
         res?;
         self.rels.id_for(REL_GLOSSARY, &part, false);
         Ok(())

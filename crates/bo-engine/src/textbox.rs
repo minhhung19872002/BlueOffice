@@ -12,7 +12,7 @@
 
 use crate::edit::{Command, EditResult};
 use crate::nav::{self, Story};
-use crate::story::{sub_command, StoryState};
+use crate::story::{typed_command, StoryState};
 use crate::{Engine, EngineError, Result};
 use bo_edit::section::HfVariant;
 use bo_edit::shapes::ShapeSpec;
@@ -78,6 +78,41 @@ pub struct DrawingInfo {
     pub linked: bool,
     /// Floating (§20.4.2.3 anchor): it can be moved; inline objects only resize.
     pub anchored: bool,
+    /// Turn in degrees clockwise (§20.1.7.6 xfrm rot): the frame is the object's box before the
+    /// turn. Absent for a group, which cannot be turned.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<f32>,
+    /// A picture: its corners keep the proportions while they are dragged.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub picture: bool,
+}
+
+/// Turn of `img` for its handles (`None`: it cannot be turned).
+fn turn_of(img: &bo_model::Image) -> Option<f32> {
+    let group = img.shape.is_none() && bo_model::diagram::is_group_name(&img.media);
+    (!group).then(|| nav::turn_degrees(img))
+}
+
+/// Page point (`x`, `y`) in the object's own, unturned frame.
+fn unturned(d: &DrawingInfo, x: f32, y: f32) -> (f32, f32) {
+    nav::turned_back([d.x, d.y, d.w, d.h], d.rotation.unwrap_or(0.0), x, y)
+}
+
+/// `media` is the image item that shows picture `img` itself: with a picture style its id has the
+/// effects baked in, and the shadow, glow and reflection around it are items of their own.
+fn shows_picture(media: &str, img: &bo_model::Image) -> bool {
+    let (base, fx) = media
+        .split_once(bo_model::picture::FX_MARK)
+        .unwrap_or((media, ""));
+    let rendered = img
+        .format
+        .as_deref()
+        .and_then(|f| f.artistic.as_ref())
+        .and_then(|a| a.rendered.as_deref());
+    (base == img.media || rendered == Some(base))
+        && !["shadow=", "glow=", "refl="]
+            .iter()
+            .any(|t| fx.split(';').any(|tok| tok.starts_with(t)))
 }
 
 /// Commands that put new content at the selection.
@@ -100,7 +135,7 @@ fn puts_content(cmd: &Command) -> bool {
     )
 }
 
-fn box_doc(main: &Document, blocks: Vec<Block>) -> Document {
+pub(crate) fn box_doc(main: &Document, blocks: Vec<Block>) -> Document {
     Document {
         sections: vec![Section::new(blocks)],
         default_run: main.default_run.clone(),
@@ -128,6 +163,7 @@ impl Engine {
         let page = self.layout()?.pages.get(pi)?;
         page.items.iter().rev().find_map(|it| {
             self.drawing_info(pi, it).filter(|d| {
+                let (x, y) = unturned(d, x, y);
                 x >= d.x - 2.0 && x <= d.x + d.w + 2.0 && y >= d.y - 2.0 && y <= d.y + d.h + 2.0
             })
         })
@@ -171,6 +207,8 @@ impl Engine {
                         .is_some_and(|c| c.iter().any(|e| e.2 > l.seq))
                 }),
             anchored: img.anchor.is_some(),
+            rotation: turn_of(img),
+            picture: false,
         })
     }
 
@@ -190,13 +228,40 @@ impl Engine {
         Ok(r)
     }
 
-    /// Frame of the drawing object (`para`, `at`) on its page.
+    /// Frame of the drawing object that is the whole selection.
+    pub(crate) fn selected_drawing(&self) -> Option<DrawingInfo> {
+        let (a, _) = self.session.as_ref()?.selected_object()?.ordered();
+        self.drawing_frame(a.para, a.offset)
+    }
+
+    /// Frame of the drawing object (`para`, `at`) on its page: a shape, a picture or a group.
     pub(crate) fn drawing_frame(&self, para: usize, at: usize) -> Option<DrawingInfo> {
         let layout = self.layout()?;
-        layout.pages.iter().enumerate().find_map(|(pi, page)| {
+        let shape = layout.pages.iter().enumerate().find_map(|(pi, page)| {
             page.items.iter().find_map(|it| {
                 self.drawing_info(pi, it)
                     .filter(|d| d.para == para && d.at == at)
+            })
+        });
+        shape.or_else(|| {
+            let img = self.session.as_ref()?.drawing(para, at)?;
+            if img.shape.is_some() {
+                return None;
+            }
+            let (page, [x, y, w, h]) = self.object_frame(para, at)?;
+            Some(DrawingInfo {
+                para,
+                at,
+                page,
+                x,
+                y,
+                w,
+                h,
+                text_box: false,
+                linked: false,
+                anchored: img.anchor.is_some(),
+                rotation: turn_of(img),
+                picture: turn_of(img).is_some(),
             })
         })
     }
@@ -259,7 +324,7 @@ impl Engine {
                 .filter_map(|it| match it {
                     PageItem::Image {
                         x, y, w, h, media, ..
-                    } if *media == id || *media == img.media => Some([*x, *y, *w, *h]),
+                    } if *media == id || shows_picture(media, img) => Some([*x, *y, *w, *h]),
                     _ => None,
                 })
                 .collect();
@@ -384,10 +449,35 @@ impl Engine {
         Ok(true)
     }
 
+    /// The open text box and the selection in it.
+    pub(crate) fn open_box_place(&self) -> Option<(usize, usize, usize, Selection)> {
+        let b = self.textbox.as_ref()?;
+        Some((b.para, b.at, b.page, b.sub.selection()))
+    }
+
+    /// Open the text box of [`Self::open_box_place`] again after a command on its shape; `None`:
+    /// the shape is no more, or has no text now.
+    pub(crate) fn open_box_again(
+        &mut self,
+        (para, at, page, selection): (usize, usize, usize, Selection),
+    ) -> Result<Option<EditResult>> {
+        let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
+        if s.text_box_story(para, at).is_none() {
+            return Ok(None);
+        }
+        let page = self.drawing_frame(para, at).map_or(page, |d| d.page);
+        self.open_shape_text(para, at, page, None)?;
+        if let Some(b) = self.textbox.as_mut() {
+            b.sub.set_selection(selection);
+        }
+        self.box_result(Vec::new(), None).map(Some)
+    }
+
     /// Text typed while exactly one drawing object is selected. Measured in the reference
     /// application: it goes into a shape, in place of the text the shape has; beside a line, a
     /// picture or a group it goes to the anchor. The object itself is never replaced.
     fn type_on_object(&mut self, cmd: &Command) -> Result<Option<EditResult>> {
+        let closed = self.stories_closed();
         let Some(s) = self.session.as_mut() else {
             return Ok(None);
         };
@@ -407,7 +497,7 @@ impl Engine {
             }
         };
         let typing = matches!(cmd, Command::InsertText { .. } | Command::SplitParagraph);
-        if !typing || self.sec.read_only || self.sec.regions_enforced() {
+        if !typing || closed {
             s.set_selection(Selection::caret(a));
             return Ok(None);
         }
@@ -572,11 +662,12 @@ impl Engine {
                 let hit = self.drawing_hit(*page, *x, *y);
                 let current = self.textbox.as_ref().map(|b| (b.para, b.at));
                 // A click on the frame's border selects the shape itself (round 22).
-                let border = hit
-                    .as_ref()
-                    .is_some_and(|d| nav::on_frame_border(d.x, d.y, d.w, d.h, *x, *y));
+                let border = hit.as_ref().is_some_and(|d| {
+                    let (x, y) = unturned(d, *x, *y);
+                    nav::on_frame_border(d.x, d.y, d.w, d.h, x, y)
+                });
                 match &hit {
-                    Some(d) if d.text_box && *count == 1 && !border => {
+                    Some(d) if d.text_box && *count == 1 && !border && !self.stories_closed() => {
                         if current != Some((d.para, d.at)) {
                             self.open_text_box(d.para, d.at, *page)?;
                         }
@@ -618,10 +709,21 @@ impl Engine {
         let mut error = None;
         let mut clip = None;
         let mut page = be.page;
+        let mut corrected = None;
         let res = {
             let layout = self.layout.document();
+            let ac = self.autocorrect.as_ref();
             nav::with_story(be.story(), || {
-                sub_command(&mut be.sub, layout, (0.0, None), cmd, &mut clip, &mut page)
+                typed_command(
+                    ac,
+                    &mut corrected,
+                    &mut be.sub,
+                    layout,
+                    (0.0, None),
+                    cmd,
+                    &mut clip,
+                    &mut page,
+                )
             })
         };
         be.page = page;
@@ -656,6 +758,7 @@ impl Engine {
         }
         self.textbox = Some(be);
         let mut r = self.box_result(dirty, error)?;
+        r.corrected = corrected;
         r.clip = clip;
         Ok(Some(r))
     }

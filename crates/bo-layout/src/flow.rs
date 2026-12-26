@@ -666,12 +666,20 @@ pub(crate) fn float_item(
 
 /// Revision of the run holding floating picture `img` in `p`: (author colour,
 /// deleted).
-fn float_revision(p: &Paragraph, img: &bo_model::Image) -> Option<(Color, bool)> {
+fn float_revision(
+    p: &Paragraph,
+    img: &bo_model::Image,
+    marks: &crate::MarkFilter,
+) -> Option<(Color, bool)> {
     let r = p.runs.iter().find(|r| {
         r.content
             .iter()
             .any(|c| matches!(c, bo_model::RunContent::Image(i) if **i == *img))
     })?;
+    let mark = r.props.del.as_ref().or(r.props.ins.as_ref())?;
+    if marks.hide_ins_del || marks.hides(&mark.info.author) {
+        return None;
+    }
     match (&r.props.del, &r.props.ins) {
         (Some(d), _) => Some((crate::style::author_color(&d.info.author), true)),
         (None, Some(i)) => Some((crate::style::author_color(&i.info.author), false)),
@@ -2347,7 +2355,7 @@ impl Flow {
             // §17.13.5.22 moveFrom / §17.13.5.25 moveTo) is framed in markup.
             if ctx.view == crate::RevisionView::Markup {
                 if let (Some(rev), Some(PageItem::Image { x, y, w, h, .. })) = (
-                    src.and_then(|p| float_revision(p, &img.img)),
+                    src.and_then(|p| float_revision(p, &img.img, &ctx.marks)),
                     // Round 19: the picture itself is its last image (effect images come first).
                     items
                         .iter()

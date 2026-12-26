@@ -120,6 +120,7 @@ export interface EditorState {
     | 'tableToText'
     | 'picturePosition'
     | 'drawingSize'
+    | 'drawingWrap'
     | 'templates'
     | 'equation'
     | 'field'

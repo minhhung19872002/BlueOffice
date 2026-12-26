@@ -189,6 +189,8 @@ fn series(
     cat_fmt: Option<&str>,
 ) {
     let kind = &p.kind;
+    // §21.2.2.19 bubble3D.
+    let solid = u8::from(p.flag && *kind == ChartKind::Bubble);
     let color = s
         .fill
         .as_ref()
@@ -290,12 +292,13 @@ fn series(
             let fill = own.or(one).map_or_else(|| auto_color(fmt, i), Clone::clone);
             let _ = write!(
                 out,
-                "<c:dPt><c:idx val=\"{i}\"/>{}<c:bubble3D val=\"0\"/>{}</c:dPt>",
+                "<c:dPt><c:idx val=\"{i}\"/>{}<c:bubble3D val=\"{}\"/>{}</c:dPt>",
                 if pie {
                     ""
                 } else {
                     "<c:invertIfNegative val=\"0\"/>"
                 },
+                solid,
                 cf::series_sp_pr(&fill, fmt, false)
             );
         }
@@ -442,7 +445,7 @@ fn series(
             } else {
                 num_ref(out, s.size_ref.as_deref(), &s.sizes);
             }
-            out.push_str("</c:bubbleSize><c:bubble3D val=\"0\"/></c:ser>");
+            let _ = write!(out, "</c:bubbleSize><c:bubble3D val=\"{solid}\"/></c:ser>");
         } else {
             let _ = write!(out, "<c:smooth val=\"{}\"/></c:ser>", u8::from(s.smooth));
         }

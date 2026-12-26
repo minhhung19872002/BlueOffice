@@ -757,7 +757,13 @@ fn parse_plot(g: &Node) -> ChartPlot {
             .or_else(|| g.val_of("ofPieType"))
             .or_else(|| g.val_of("shape")),
         // §21.2.2.218 upDownBars (stock), §21.2.2.230 wireframe (surface).
-        flag: g.child("upDownBars").is_some() || on("wireframe"),
+        // §21.2.2.19 bubble3D (bubbles: on the chart or its series).
+        flag: g.child("upDownBars").is_some()
+            || on("wireframe")
+            || (kind == ChartKind::Bubble
+                && std::iter::once(g)
+                    .chain(g.children.iter().filter(|s| s.name == "ser"))
+                    .any(|n| n.child("bubble3D").is_some() && flag(n, "bubble3D"))),
         kind,
         bar_dir: g.val_of("barDir"),
         grouping: g.val_of("grouping"),

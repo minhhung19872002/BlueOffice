@@ -986,3 +986,40 @@ fn bins_and_leaves_are_those_measured() {
     let cells = squarify(&[25.0, 17.0, 14.0], [359.22, 109.38, 186.96, 118.92]);
     near(&[cells[1][0], cells[2][1]], &[442.74, 174.66], 0.3);
 }
+
+/// The keys of legends at 9 pt: squares of 4.94 pt for tapes and stock prices (whose series have only
+/// their markers), discs for bubbles, squares outlined in white for slices.
+#[test]
+fn legend_keys_have_the_measured_shapes() {
+    let blue = default_color(None, 0);
+    let low = |b: &[f64; 4]| b[1] > 260.0;
+    let keys = |c: &Chart| -> Vec<Command> {
+        let (cmds, _) = drawn(c);
+        cmds.into_iter()
+            .filter(|x| shapes(std::slice::from_ref(x), blue).iter().any(low))
+            .collect()
+    };
+    let size = |x: &Command| {
+        let b = shapes(std::slice::from_ref(x), blue)[0];
+        [b[2] - b[0], b[3] - b[1]]
+    };
+    let vals: &[f64] = &[4.3, 2.5, 3.5, 4.5];
+    let mut c = chart("line", &QUARTERS, &[vals]);
+    c.legend = Some("b".into());
+    c.plots[0].three_d = true;
+    c.axes.view3d = Some(bo_model::sheet::View3D::new_chart(false));
+    let k = keys(&c);
+    near(&size(&k[0]), &[4.94, 4.94], 0.05);
+    let mut c = chart("bubble", &["1", "2", "3", "4"], &[vals]);
+    c.legend = Some("b".into());
+    let k = keys(&c);
+    assert!(matches!(k[0], Command::Path { .. }), "{k:?}");
+    near(&size(&k[0]), &[4.94, 4.94], 0.05);
+    // The names of three prices are 7.2 pt from their keys' left edges and 7.6 pt from the next.
+    let mut c = chart("stock", &QUARTERS, &[vals, vals, vals]);
+    c.legend = Some("b".into());
+    let (_, texts) = drawn(&c);
+    let at = |n: &str| texts.iter().find(|t| t.0 == n).unwrap().1[0];
+    let wide = "Series 1".len() as f64 * 4.5;
+    near(&[at("Series 2") - at("Series 1")], &[wide + 14.76], 0.1);
+}

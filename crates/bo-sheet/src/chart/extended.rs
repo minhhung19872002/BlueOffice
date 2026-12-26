@@ -23,9 +23,11 @@ pub(super) const UNDER_TITLE: f64 = 3.3;
 pub(super) const TITLE_UP: f64 = 2.0;
 
 /// The legend above the plot (the place it has unless moved): one centred row with keys of 7.1 pt.
+/// Those of a treemap are outlined like its cells: `inset` points less at each side.
 /// Returns where the plot may begin, `None` when the row is too wide.
 pub(super) fn legend_row(
     entries: &[(String, Rgba)],
+    inset: f64,
     (w, top): (f64, f64),
     font: f64,
     label: &mut LabelFn<'_>,
@@ -44,7 +46,8 @@ pub(super) fn legend_row(
     let mid = top + 1.26 * font;
     let mut x = (w - whole) / 2.0;
     for ((name, color), wide) in entries.iter().zip(widths) {
-        out.push(rect(x, mid - key / 2.0, key, key, *color));
+        let side = key - 2.0 * inset;
+        out.push(rect(x + inset, mid - side / 2.0, side, side, *color));
         x += key + near;
         let y = mid + 0.05 * font;
         let r = [x, y - 0.7 * font, x + wide + font, y + 0.7 * font];

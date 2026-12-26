@@ -2677,6 +2677,9 @@ pub struct ChartSeries {
     /// Error bars (value direction).
     #[serde(default)]
     pub err_bars: Option<ErrorBars>,
+    /// The X error bars of an XY series that has both (`c:errDir` x).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err_bars_x: Option<ErrorBars>,
     /// Line width of the series in EMU (`c:spPr/a:ln@w`); `None` = the chart format's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line_w: Option<u32>,

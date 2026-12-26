@@ -174,15 +174,11 @@ mod tests {
         );
     }
 
-    /// A chart on a sheet that says how it looks is laid out as one on a page; one that does not keeps
-    /// the margins of its time.
+    /// A chart on a sheet that says how it looks is laid out as one on a page.
     #[test]
-    fn a_plain_chart_on_a_sheet_keeps_its_margins() {
+    fn a_chart_on_a_sheet_is_laid_out_as_on_a_page() {
         let wb = book();
         let c = sample(&wb);
         near(plot(&wb, &c, true), plot(&wb, &c, false));
-        let c = new_chart(&wb, 0, CellRange::parse("A1:D5").unwrap(), "column").unwrap();
-        let top = plot(&wb, &c, true)[0];
-        assert!((top - 11.0).abs() < 1.0, "{top}");
     }
 }

@@ -945,42 +945,48 @@ fn parse_series(s: &Node, group: &str) -> ChartSeries {
             plain: t.child("spPr").is_none(),
         });
     }
-    // §21.2.2.58 errBars: the value direction (no errDir, or y), else the X direction of an XY series.
+    // §21.2.2.58 errBars: the value direction (no errDir, or y); an XY series may have X bars too.
     let bars: Vec<&Node> = s.children.iter().filter(|c| c.name == "errBars").collect();
-    if let Some(e) = bars
-        .iter()
-        .find(|c| c.val_of("errDir").is_none_or(|d| d == "y"))
-        .or_else(|| bars.first())
-    {
-        let custom = |name: &str| -> (Option<String>, Vec<Option<f64>>) {
-            e.child(name).map_or((None, Vec::new()), |n| {
-                let (f, pts) = data_ref(n);
-                (
-                    f,
-                    pts.into_iter()
-                        .map(|p| p.and_then(|v| v.trim().parse::<f64>().ok()))
-                        .collect(),
-                )
-            })
-        };
-        let (plus_ref, plus) = custom("plus");
-        let (minus_ref, minus) = custom("minus");
-        out.err_bars = Some(bo_model::sheet::ErrorBars {
-            kind: e.val_of("errBarType").unwrap_or_else(|| "both".into()),
-            value_type: e.val_of("errValType").unwrap_or_else(|| "fixedVal".into()),
-            value: e
-                .val_of("val")
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(1.0),
-            no_end_cap: e.child("noEndCap").is_some() && flag(e, "noEndCap"),
-            dir: e.val_of("errDir").filter(|d| d == "x"),
-            plus,
-            minus,
-            plus_ref,
-            minus_ref,
-        });
-    }
+    let along_x = |c: &&&Node| c.val_of("errDir").is_some_and(|d| d == "x");
+    let of_y = bars.iter().find(|c| !along_x(c)).map(|c| error_bars(c));
+    let of_x = bars.iter().find(along_x).map(|c| error_bars(c));
+    (out.err_bars, out.err_bars_x) = if of_y.is_some() {
+        (of_y, of_x)
+    } else {
+        (of_x, None)
+    };
     out
+}
+
+/// One `c:errBars` element.
+fn error_bars(e: &Node) -> bo_model::sheet::ErrorBars {
+    let custom = |name: &str| -> (Option<String>, Vec<Option<f64>>) {
+        e.child(name).map_or((None, Vec::new()), |n| {
+            let (f, pts) = data_ref(n);
+            (
+                f,
+                pts.into_iter()
+                    .map(|p| p.and_then(|v| v.trim().parse::<f64>().ok()))
+                    .collect(),
+            )
+        })
+    };
+    let (plus_ref, plus) = custom("plus");
+    let (minus_ref, minus) = custom("minus");
+    bo_model::sheet::ErrorBars {
+        kind: e.val_of("errBarType").unwrap_or_else(|| "both".into()),
+        value_type: e.val_of("errValType").unwrap_or_else(|| "fixedVal".into()),
+        value: e
+            .val_of("val")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1.0),
+        no_end_cap: e.child("noEndCap").is_some() && flag(e, "noEndCap"),
+        dir: e.val_of("errDir").filter(|d| d == "x"),
+        plus,
+        minus,
+        plus_ref,
+        minus_ref,
+    }
 }
 
 /// The colour of a `a:solidFill` (§20.1.8.54): `a:srgbClr` or `a:schemeClr` with its transforms.

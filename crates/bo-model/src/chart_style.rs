@@ -49,6 +49,9 @@ pub struct DataLabels {
     /// `c:separator` between the parts of a label; `None` = `", "`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub separator: Option<String>,
+    /// Text colour (`c:txPr`); `None` = that of the chart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<ChartColor>,
 }
 
 impl DataLabels {

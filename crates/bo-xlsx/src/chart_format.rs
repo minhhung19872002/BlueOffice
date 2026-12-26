@@ -194,6 +194,13 @@ fn label_body(d: &DataLabels, kind: &ChartKind, grouping: Option<&str>, leader: 
             escape(code)
         );
     }
+    if let Some(c) = &d.color {
+        let _ = write!(
+            out,
+            "<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr><a:solidFill>{}</a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>",
+            color_el(c, "")
+        );
+    }
     if let Some(p) = pos {
         let _ = write!(out, "<c:dLblPos val=\"{p}\"/>");
     }
@@ -480,6 +487,9 @@ pub(crate) fn labels_all(d: &Node) -> DataLabels {
             .child("separator")
             .map(|s| s.text.clone())
             .filter(|s| !s.is_empty()),
+        color: d
+            .path(&["txPr", "p", "pPr", "defRPr", "solidFill"])
+            .and_then(color_of),
     };
     if l.any() {
         l

@@ -458,6 +458,14 @@ fn check_labels(d: &DataLabels) -> Result<DataLabels, String> {
     Ok(d)
 }
 
+/// `d` in the text colour of the labels `old` when it names none.
+fn keep_color(mut d: DataLabels, old: Option<&DataLabels>) -> DataLabels {
+    if d.color.is_none() {
+        d.color = old.and_then(|o| o.color.clone());
+    }
+    d
+}
+
 #[allow(clippy::too_many_lines)]
 fn apply_axis(c: &mut Chart, which: &str, p: &AxisPatch) -> Result<(), String> {
     let (hor, xy) = (horizontal(c), scatter(c));
@@ -837,7 +845,10 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
         s.explosion = e.min(400);
     }
     match &p.labels {
-        Some(Some(d)) => s.labels = Some(check_labels(d)?),
+        Some(Some(d)) => {
+            let old = s.labels.take();
+            s.labels = Some(keep_color(check_labels(d)?, old.as_ref()));
+        }
         Some(None) => s.labels = None,
         None => {}
     }
@@ -845,9 +856,12 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
         if pl.point >= s.values.len().max(1) {
             return Err("no such data point".into());
         }
+        let old = s.point_labels.iter().find(|(i, _)| *i == pl.point);
+        let old = old.map(|(_, d)| d.clone()).or_else(|| s.labels.clone());
         s.point_labels.retain(|(i, _)| *i != pl.point);
         if let Some(d) = &pl.labels {
-            s.point_labels.push((pl.point, check_labels(d)?));
+            let d = keep_color(check_labels(d)?, old.as_ref());
+            s.point_labels.push((pl.point, d));
         }
         s.point_labels.sort_by_key(|(i, _)| *i);
     }
@@ -874,9 +888,14 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
             if !takes_trendline(&plot) {
                 return Err("this chart type has no error bars".into());
             }
-            s.err_bars = Some(clean_err_bars(e, xy)?);
+            let e = clean_err_bars(e, xy)?;
+            // The bars of the other direction stay.
+            if e.dir.is_some() {
+                s.err_bars_x = None;
+            }
+            s.err_bars = Some(e);
         }
-        Some(None) => s.err_bars = None,
+        Some(None) => (s.err_bars, s.err_bars_x) = (None, None),
         None => {}
     }
     Ok(())
@@ -1020,7 +1039,7 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
     }
     match &patch.labels {
         Some(Some(d)) => {
-            let d = check_labels(d)?;
+            let d = keep_color(check_labels(d)?, x.format.data_labels.as_ref());
             // The chart's labels replace those of the series.
             for s in x.plots.iter_mut().flat_map(|p| &mut p.series) {
                 s.labels = None;
@@ -1309,6 +1328,7 @@ pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries],
         let Some(o) = old.get(*o) else { continue };
         s.trendlines.clone_from(&o.trendlines);
         s.err_bars.clone_from(&o.err_bars);
+        s.err_bars_x.clone_from(&o.err_bars_x);
         s.labels.clone_from(&o.labels);
         s.point_labels = o
             .point_labels

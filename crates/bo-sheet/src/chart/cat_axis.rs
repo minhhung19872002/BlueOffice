@@ -106,7 +106,10 @@ pub(super) fn set(
             left: 0.0,
         };
     }
-    if word <= pitch {
+    // Names of which some are left out are wrapped only with room to spare: 100 names "No 1"… at
+    // 14 pt are with 9 pt labels, at 15.4 pt with 12 pt labels they are turned.
+    let spare = if every > 1 { 0.3 * font } else { 0.0 };
+    if word + spare <= pitch {
         let lines: Vec<Vec<String>> = shown.iter().map(|n| wrap(n, pitch, font, label)).collect();
         let n = lines.iter().map(Vec::len).max().unwrap_or(1).max(1);
         return Names {
@@ -244,6 +247,16 @@ mod tests {
         }
         assert_eq!(setting(&item, 8.7, 14.0).every, 2);
         assert_eq!(setting(&item, 7.5, 14.0).every, 3);
+    }
+
+    #[test]
+    fn names_that_are_skipped_are_wrapped_or_turned() {
+        // "No 1" … "No 99" at 4.67 pt each, 9 pt labels: every third one, on two lines.
+        let n = setting(&["No 1"; 100], 4.67, 9.0);
+        assert!(n.every == 3 && n.way == Way::Level(2), "{n:?}");
+        // At 7.7 pt each, 12 pt labels: every second one, read upwards.
+        let n = setting(&["No 1"; 100], 7.7, 11.97);
+        assert!(n.every == 2 && n.way == Way::Upright, "{n:?}");
     }
 
     #[test]

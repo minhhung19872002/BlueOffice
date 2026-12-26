@@ -130,6 +130,28 @@ pub fn series_data(
     (name, cats, vals)
 }
 
+/// Text among the values of a series counts as zero, except on a map (measured; the caches of the
+/// reference spreadsheet say so too).
+fn text_as_zero(
+    wb: &Workbook,
+    sheet: usize,
+    s: &ChartSeries,
+    kind: &ChartKind,
+    vals: &mut [Option<f64>],
+) {
+    if *kind == ChartKind::RegionMap {
+        return;
+    }
+    let Some((si, r)) = s.val_ref.as_deref().and_then(|f| resolve_ref(wb, sheet, f)) else {
+        return;
+    };
+    for (v, c) in vals.iter_mut().zip(range_cells(wb, si, r)) {
+        if c.is_some_and(|c| matches!(c.value, CellValue::Text(_))) {
+            *v = Some(0.0);
+        }
+    }
+}
+
 /// Numbers of a referenced range (`None` for cells without a number); `None` when the reference
 /// does not resolve.
 fn range_numbers(wb: &Workbook, sheet: usize, f: Option<&str>) -> Option<Vec<Option<f64>>> {
@@ -161,6 +183,77 @@ fn live_err_bars(
     e
 }
 
+/// The places of the `n` points of an XY series along the X axis: its X values, or 1, 2, 3… when there
+/// is text among them (measured) or none.
+fn x_values(wb: &Workbook, sheet: usize, s: &ChartSeries, n: usize) -> Vec<f64> {
+    let live = s
+        .cat_ref
+        .as_deref()
+        .and_then(|f| resolve_ref(wb, sheet, f))
+        .map(|(si, r)| {
+            range_cells(wb, si, r)
+                .into_iter()
+                .map(|c| match c.map(|c| &c.value) {
+                    Some(CellValue::Number(n)) => Ok(Some(*n)),
+                    Some(CellValue::Text(_)) => Err(()),
+                    _ => Ok(None),
+                })
+                .collect::<Result<Vec<Option<f64>>, ()>>()
+        });
+    let own = live.unwrap_or_else(|| {
+        s.categories
+            .iter()
+            .map(|c| match c.trim() {
+                "" => Ok(None),
+                c => c.replace(',', ".").parse::<f64>().map(Some).map_err(|_| ()),
+            })
+            .collect()
+    });
+    let own = own.unwrap_or_default();
+    (0..n)
+        .map(|i| own.get(i).copied().flatten().unwrap_or((i + 1) as f64))
+        .collect()
+}
+
+/// The levels of the categories of a hierarchical series (innermost first) from a range of several
+/// columns, the outermost at the left. A group is named once or in every row.
+fn live_levels(
+    wb: &Workbook,
+    sheet: usize,
+    s: &ChartSeries,
+    locale: &Locale,
+) -> Option<Vec<Vec<String>>> {
+    let (si, r) = resolve_ref(wb, sheet, s.cat_ref.as_deref()?)?;
+    if r.cols() < 2 {
+        return None;
+    }
+    let ws = wb.sheets.get(si)?;
+    let mut levels: Vec<Vec<String>> = Vec::new();
+    // Rows in which a group further out begins.
+    let mut fresh: Vec<bool> = Vec::new();
+    for c in r.first.col..=r.last.col {
+        let mut column: Vec<String> = (r.first.row..=r.last.row)
+            .map(|row| {
+                ws.cell(row, c)
+                    .map(|cell| format_cell(wb, cell, locale).text)
+                    .unwrap_or_default()
+            })
+            .collect();
+        fresh.resize(column.len(), false);
+        if c < r.last.col {
+            for i in 0..column.len() {
+                if !column[i].is_empty() {
+                    fresh[i] = fresh[i] || i == 0 || column[i] != column[i - 1];
+                } else if i > 0 && !fresh[i] {
+                    column[i] = column[i - 1].clone();
+                }
+            }
+        }
+        levels.insert(0, column);
+    }
+    Some(levels)
+}
+
 /// Refreshes the cached values of every chart from its ranges (before saving).
 pub fn refresh_caches(wb: &mut Workbook, locale: &Locale) {
     for si in 0..wb.sheets.len() {
@@ -176,6 +269,7 @@ pub fn refresh_caches(wb: &mut Workbook, locale: &Locale) {
                         s.categories = cats;
                         s.values = vals;
                         s.err_bars = s.err_bars.as_ref().map(|e| live_err_bars(wb, si, e));
+                        s.err_bars_x = s.err_bars_x.as_ref().map(|e| live_err_bars(wb, si, e));
                     }
                 }
                 // A map of categories caches its value texts too.
@@ -1139,30 +1233,12 @@ pub fn refresh_one(wb: &Workbook, sheet: usize, chart: &mut Chart) {
     for p in &mut chart.plots {
         let hierarchical = matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
         for s in &mut p.series {
-            let (name, cats, vals) = series_data(wb, sheet, s, &Locale::EN_US);
+            let (name, cats, mut vals) = series_data(wb, sheet, s, &Locale::EN_US);
+            text_as_zero(wb, sheet, s, &p.kind, &mut vals);
             s.name = name;
             s.values = vals;
             // A category range of several columns holds the levels (outer column first).
-            let levels = s
-                .cat_ref
-                .as_deref()
-                .and_then(|f| resolve_ref(wb, sheet, f))
-                .filter(|(_, r)| r.cols() > 1)
-                .map(|(si, r)| {
-                    (r.first.col..=r.last.col)
-                        .rev()
-                        .map(|c| {
-                            (r.first.row..=r.last.row)
-                                .map(|row| {
-                                    wb.sheets[si]
-                                        .cell(row, c)
-                                        .map(|cell| format_cell(wb, cell, &Locale::EN_US).text)
-                                        .unwrap_or_default()
-                                })
-                                .collect::<Vec<String>>()
-                        })
-                        .collect::<Vec<_>>()
-                });
+            let levels = live_levels(wb, sheet, s, &Locale::EN_US);
             match levels {
                 Some(l) if hierarchical => {
                     s.categories = l.first().cloned().unwrap_or_default();
@@ -1431,7 +1507,9 @@ struct Ser {
     /// Trend lines (§21.2.2.211).
     trendlines: Vec<bo_model::sheet::Trendline>,
     /// Error bars (§21.2.2.58).
-    err_bars: Option<bo_model::sheet::ErrorBars>,
+    err_bars: Vec<bo_model::sheet::ErrorBars>,
+    /// Places along the X axis (XY charts only).
+    xs: Vec<f64>,
     /// Points left out of the drawing (a slide show building the chart element by element);
     /// empty = none.
     hidden: Vec<bool>,
@@ -1582,7 +1660,8 @@ pub fn shown_title(chart: &Chart) -> Option<String> {
         [s] => s
             .name
             .clone()
-            .filter(|n| !n.trim().is_empty())
+            // Extended charts are not named after an only series (measured).
+            .filter(|n| !n.trim().is_empty() && !chart.plots.iter().any(|p| p.kind.is_ex()))
             .unwrap_or_else(|| AUTO_TITLE.to_owned()),
         _ => AUTO_TITLE.to_owned(),
     })
@@ -1878,7 +1957,8 @@ fn draw_body(
         let mut v = Vec::new();
         let varies = chart.varies(p);
         for s in &p.series {
-            let (name, cats, vals) = series_data(wb, sheet, s, locale);
+            let (name, cats, mut vals) = series_data(wb, sheet, s, locale);
+            text_as_zero(wb, sheet, s, &p.kind, &mut vals);
             let own = if p.kind == ChartKind::Line {
                 s.line.as_ref().or(s.fill.as_ref())
             } else {
@@ -1902,7 +1982,11 @@ fn draw_body(
                 .collect();
             // Hierarchical charts label points with their innermost level (the live range spans
             // several columns).
-            let cats = match s.levels.first() {
+            let levels = Some(p)
+                .filter(|p| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst))
+                .and_then(|_| live_levels(wb, sheet, s, locale))
+                .unwrap_or_else(|| s.levels.clone());
+            let cats = match levels.first() {
                 Some(inner) if matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst) => {
                     inner.clone()
                 }
@@ -1911,7 +1995,16 @@ fn draw_body(
             let cats = shown_categories(cats, chart, &p.kind, locale);
             let hidden =
                 mask.map_or_else(Vec::new, |m| (0..vals.len()).map(|i| !m(idx, i)).collect());
+            let xs = if matches!(p.kind, ChartKind::Scatter | ChartKind::Bubble) {
+                x_values(wb, sheet, s, vals.len())
+            } else {
+                Vec::new()
+            };
             let mut opts = elements::SerOpts::of(s);
+            let of_points = opts.point_labels.iter_mut().map(|(_, d)| d);
+            for d in opts.labels.iter_mut().chain(of_points) {
+                elements::resolve_ink(d, &|c| color(Some(c), idx));
+            }
             // New scatter and radar charts with markers have circles of 5 pt.
             if p.kind == ChartKind::Scatter
                 || (p.kind == ChartKind::Radar
@@ -1946,10 +2039,16 @@ fn draw_body(
                 pts,
                 sizes: s.sizes.clone(),
                 explosion: s.explosion,
-                levels: s.levels.clone(),
+                levels,
                 subtotals: s.subtotals.clone(),
                 trendlines: s.trendlines.clone(),
-                err_bars: s.err_bars.as_ref().map(|e| live_err_bars(wb, sheet, e)),
+                err_bars: s
+                    .err_bars
+                    .iter()
+                    .chain(&s.err_bars_x)
+                    .map(|e| live_err_bars(wb, sheet, e))
+                    .collect(),
+                xs,
                 hidden,
                 opts,
             });
@@ -2920,22 +3019,13 @@ fn draw_xy_plain(
         }
     };
     // Scatter X range.
-    let xs_of = |s: &Ser| -> Vec<f64> {
-        (0..s.vals.len())
-            .map(|i| {
-                s.cats
-                    .get(i)
-                    .and_then(|c| c.replace(',', ".").trim().parse::<f64>().ok())
-                    .unwrap_or((i + 1) as f64)
-            })
-            .collect()
-    };
+    let xs_of = |s: &Ser| -> Vec<f64> { s.xs.clone() };
     let (mut xmin, mut xmax) = (f64::MAX, f64::MIN);
     if scatter {
         for (_, ss) in plots {
             for s in ss {
                 let xs = xs_of(s);
-                for x in &xs {
+                for x in xs.iter().chain(&scales::error_ends_x(s)) {
                     xmin = xmin.min(*x);
                     xmax = xmax.max(*x);
                 }
@@ -3672,7 +3762,7 @@ fn draw_xy_plain(
                                 }
                                 (false, false, false) => (bx[0] + bx[2] / 2.0, bx[1] - half),
                             };
-                            look::put_label(&text, x, y, font, TEXT, label, out);
+                            look::put_label(&text, x, y, font, elements::ink(d), label, out);
                         }
                     }
                 }
@@ -3786,7 +3876,15 @@ fn draw_xy_plain(
                             // §21.2.2.48 dLblPos of a line: above by default.
                             let (dx, dy) =
                                 label_offset(d.pos.as_deref(), &text, s.reach(look), font, label);
-                            look::put_label(&text, x + dx, y + dy, font, TEXT, label, out);
+                            look::put_label(
+                                &text,
+                                x + dx,
+                                y + dy,
+                                font,
+                                elements::ink(d),
+                                label,
+                                out,
+                            );
                         }
                     }
                     if stacked {
@@ -3834,7 +3932,15 @@ fn draw_xy_plain(
                         if let Some(text) = elements::label_text(d, &s.name, cat, y, None, locale) {
                             let (dx, dy) =
                                 label_offset(d.pos.as_deref(), &text, s.reach(look), font, label);
-                            look::put_label(&text, px + dx, py + dy, font, TEXT, label, out);
+                            look::put_label(
+                                &text,
+                                px + dx,
+                                py + dy,
+                                font,
+                                elements::ink(d),
+                                label,
+                                out,
+                            );
                         }
                     }
                 }
@@ -3882,7 +3988,15 @@ fn draw_xy_plain(
                         if let Some(text) = elements::label_text(d, &s.name, cat, y, None, locale) {
                             let pos = d.pos.as_deref().or(Some("r"));
                             let (dx, dy) = label_offset(pos, &text, radius, font, label);
-                            look::put_label(&text, px + dx, py + dy, font, TEXT, label, out);
+                            look::put_label(
+                                &text,
+                                px + dx,
+                                py + dy,
+                                font,
+                                elements::ink(d),
+                                label,
+                                out,
+                            );
                         }
                     }
                 }
@@ -4029,7 +4143,7 @@ fn draw_xy_plain(
                     bar_x(i)
                 }
             };
-            if let Some(e) = &s.err_bars {
+            for e in &s.err_bars {
                 // The caps are 4.4 pt wide whatever the bars are.
                 let cap = if e.no_end_cap { 0.0 } else { 2.2 };
                 let along_x = scatter_plot && e.dir.as_deref() == Some("x");
@@ -4391,6 +4505,22 @@ fn fmt_dec(v: f64, digits: usize, locale: &Locale) -> String {
     }
 }
 
+/// A coefficient of a trend line: five digits from 1 on, four decimals under it, as a power of ten
+/// where these show nothing (`12327`, `24.637`, `2.0914`, `0.0119`, `1E-05` measured).
+fn fmt_coefficient(v: f64, locale: &Locale) -> String {
+    let size = v.abs();
+    if size > 0.0 && size < 0.000_05 {
+        let ten = size.log10().floor();
+        return format!("{:.0}E{ten:+03}", v / 10f64.powf(ten));
+    }
+    let whole = if size < 1.0 {
+        0
+    } else {
+        size.log10().floor() as usize
+    };
+    fmt_dec(v, 4_usize.saturating_sub(whole), locale)
+}
+
 /// The width and the colour of a trend line: thin and black when the file says nothing about it.
 fn trend_pen(t: &bo_model::sheet::Trendline, s: &Ser, look: &Look) -> (f64, Rgba) {
     if t.plain {
@@ -4540,19 +4670,12 @@ impl Fit {
             .collect()
     }
 
-    /// Coefficient of determination of the fit on `pts` (in the fitted space for exp / power, as the
-    /// spreadsheet reports it).
+    /// Coefficient of determination of the fit on `pts`: for curves fitted to logarithms the square of the
+    /// correlation of the values with the curve (measured: 0.9019 where the logarithms give 0.9245).
     fn r2(&self, pts: &[(f64, f64)]) -> f64 {
-        let tr = |y: f64| {
-            if matches!(self.kind.as_str(), "exp" | "power") {
-                y.ln()
-            } else {
-                y
-            }
-        };
         let data: Vec<(f64, f64)> = pts
             .iter()
-            .filter_map(|(x, y)| self.at(*x).map(|f| (tr(*y), tr(f))))
+            .filter_map(|(x, y)| self.at(*x).map(|f| (*y, f)))
             .filter(|(y, f)| y.is_finite() && f.is_finite())
             .collect();
         let n = data.len() as f64;
@@ -4560,6 +4683,19 @@ impl Fit {
             return 0.0;
         }
         let mean = data.iter().map(|(y, _)| y).sum::<f64>() / n;
+        if matches!(self.kind.as_str(), "exp" | "power") {
+            let of_fit = data.iter().map(|(_, f)| f).sum::<f64>() / n;
+            let sum = |k: &dyn Fn(f64, f64) -> f64| {
+                let of = |(y, f): &(f64, f64)| k(y - mean, f - of_fit);
+                data.iter().map(of).sum::<f64>()
+            };
+            let both = sum(&|y, _| y * y) * sum(&|_, f| f * f);
+            return if both > 0.0 {
+                sum(&|y, f| y * f).powi(2) / both
+            } else {
+                1.0
+            };
+        }
         let ss_tot: f64 = data.iter().map(|(y, _)| (y - mean).powi(2)).sum();
         let ss_res: f64 = data.iter().map(|(y, f)| (y - f).powi(2)).sum();
         if ss_tot <= 0.0 {
@@ -4572,37 +4708,52 @@ impl Fit {
     /// The equation shown on the chart: `y = 2x + 1`, `y = 3e^{0,5x}` … with its exponents between
     /// `^{` and `}`.
     fn equation(&self, locale: &Locale) -> String {
-        let n = |v: f64| fmt_dec(v, 4, locale);
-        let signed = |v: f64| {
-            if v < 0.0 {
-                format!(" - {}", n(-v))
-            } else {
-                format!(" + {}", n(v))
-            }
-        };
+        let n = |v: f64| fmt_coefficient(v, locale);
         let c = &self.c;
+        // Terms that are nothing but rounding are left out.
+        let least = 1e-9 * c.iter().fold(0.0_f64, |m, k| m.max(k.abs()));
+        // A sum of terms, the first without a plus; a factor of 1 is not written.
+        let sum = |terms: &mut dyn Iterator<Item = (f64, String)>| {
+            let mut s = String::from("y =");
+            let mut first = true;
+            for (k, name) in terms.filter(|t| t.0.abs() > least) {
+                s.push_str(match (first, k < 0.0) {
+                    (true, false) => " ",
+                    (true, true) => " -",
+                    (false, false) => " + ",
+                    (false, true) => " - ",
+                });
+                let k = n(k.abs());
+                if k != "1" || name.is_empty() || name.starts_with("ln") {
+                    s.push_str(&k);
+                }
+                s.push_str(&name);
+                first = false;
+            }
+            if first {
+                s.push_str(" 0");
+            }
+            s
+        };
+        let power = |i: usize| match i {
+            0 => String::new(),
+            1 => "x".to_owned(),
+            _ => format!("x^{{{i}}}"),
+        };
         match self.kind.as_str() {
             "exp" => format!("y = {}e^{{{}x}}", n(c[0]), n(c[1])),
-            "log" => format!("y = {}ln(x){}", n(c[1]), signed(c[0])),
-            "power" => format!("y = {}x^{{{}}}", n(c[0]), n(c[1])),
-            "poly" => {
-                let mut s = String::from("y =");
-                for (i, k) in c.iter().enumerate().rev() {
-                    let term = match i {
-                        0 => String::new(),
-                        1 => "x".to_owned(),
-                        _ => format!("x^{{{i}}}"),
-                    };
-                    if i == c.len() - 1 {
-                        s.push_str(&format!(" {}{term}", n(*k)));
-                    } else {
-                        s.push_str(&format!("{}{term}", signed(*k)));
-                    }
-                }
-                s
+            "log" => sum(&mut [(c[1], "ln(x)".to_owned()), (c[0], String::new())].into_iter()),
+            "power" => {
+                let up = n(c[1]);
+                let up = if up == "1" {
+                    "x".to_owned()
+                } else {
+                    format!("x^{{{up}}}")
+                };
+                sum(&mut std::iter::once((c[0], up)))
             }
             "movingAvg" => String::new(),
-            _ => format!("y = {}x{}", n(c[1]), signed(c[0])),
+            _ => sum(&mut c.iter().enumerate().rev().map(|(i, k)| (*k, power(i)))),
         }
     }
 }
@@ -4812,7 +4963,15 @@ fn draw_slices(
                 };
                 (lr * sin, lr * cos)
             };
-            look::put_label(&text, cx + ox + dx, cy + oy - dy, font, TEXT, label, out);
+            look::put_label(
+                &text,
+                cx + ox + dx,
+                cy + oy - dy,
+                font,
+                elements::ink(d),
+                label,
+                out,
+            );
         }
         a += sw;
     }
@@ -4879,9 +5038,13 @@ fn bins(vals: &[f64], style: Option<&str>) -> Vec<(f64, f64, usize)> {
         Some(st) if st.starts_with("size:") => st[5..].trim().parse().unwrap_or(1.0_f64).max(1e-9),
         _ => {
             let mean = vals.iter().sum::<f64>() / n;
-            let sd = (vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n.max(1.0)).sqrt();
+            let squares = vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+            let sd = (squares / (n - 1.0).max(1.0)).sqrt();
             if sd > 0.0 {
-                3.5 * sd / n.cbrt()
+                // Of two digits, as the reference has it (8.2 for 8.213).
+                let w = 3.5 * sd / n.cbrt();
+                let unit = 10f64.powf(w.log10().floor() - 1.0);
+                (w / unit).round() * unit
             } else {
                 1.0
             }
@@ -4931,7 +5094,10 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
     let (mut rx, mut ry, mut rw, mut rh) = (x, y, w, h);
     let mut i = 0;
     while i < areas.len() {
-        let side = rw.min(rh).max(1e-9);
+        // A room about as wide as high is parted from left to right (measured: 107.9 × 110.3 is,
+        // 103.4 × 118.9 is not).
+        let across = rw >= 0.95 * rh;
+        let side = if across { rh } else { rw }.max(1e-9);
         let worst = |row: &[f64]| {
             let s: f64 = row.iter().sum();
             let (mx, mn) = row
@@ -4953,14 +5119,14 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
         let mut off = 0.0;
         for (k, a) in row.iter().enumerate() {
             let len = if thick > 0.0 { a / thick } else { 0.0 };
-            out[i + k] = if rw >= rh {
+            out[i + k] = if across {
                 [rx, ry + off, thick, len]
             } else {
                 [rx + off, ry, len, thick]
             };
             off += len;
         }
-        if rw >= rh {
+        if across {
             rx += thick;
             rw -= thick;
         } else {
@@ -5131,7 +5297,8 @@ fn draw_of_pie(
         let share = Some(vals[*i] / total);
         if let Some(t) = look.label_text(&s.name, cat, vals[*i], share, locale) {
             let mid = (x + small / 2.0, y + h / 2.0);
-            look::put_label(&t, mid.0, mid.1, font, TEXT, label, out);
+            let ink = look.labels.as_ref().map_or(TEXT, elements::ink);
+            look::put_label(&t, mid.0, mid.1, font, ink, label, out);
         }
         y += h;
     }
@@ -5594,6 +5761,19 @@ mod tests {
         let f = Fit::new(&tl("exp", 0), &exp).unwrap();
         assert!(close(f.c[0], 2.0) && close(f.c[1], 0.5), "{:?}", f.c);
         assert_eq!(f.equation(&Locale::VI_VN), "y = 2e^{0,5x}");
+        // R² of the reference for curves that are fitted to logarithms.
+        let xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let ys = [2.1, 3.9, 6.8, 7.2, 11.5, 12.1];
+        let data: Vec<(f64, f64)> = xs.into_iter().zip(ys).collect();
+        for (kind, want) in [
+            ("exp", 0.9019),
+            ("power", 0.9624),
+            ("log", 0.8998),
+            ("linear", 0.9624),
+        ] {
+            let r2 = Fit::new(&tl(kind, 0), &data).unwrap().r2(&data);
+            assert!((r2 - want).abs() < 6e-5, "{kind} {r2}");
+        }
         let log = pts(&|x: f64| 3.0 + 2.0 * x.ln(), &[1.0, 2.0, 4.0, 8.0]);
         let f = Fit::new(&tl("log", 0), &log).unwrap();
         assert!(close(f.c[0], 3.0) && close(f.c[1], 2.0), "{:?}", f.c);
@@ -5611,7 +5791,31 @@ mod tests {
             "{:?}",
             f.c
         );
-        assert_eq!(f.equation(&Locale::EN_US), "y = 1x^{2} - 2x + 3");
+        assert_eq!(f.equation(&Locale::EN_US), "y = x^{2} - 2x + 3");
+        // Texts of the reference spreadsheet for these points.
+        for (kind, ys, want) in [
+            ("linear", [1.0, 2.0, 3.0], "y = x"),
+            ("linear", [-1.0, -2.0, -3.0], "y = -x"),
+            ("linear", [2.0, 4.0, 6.0], "y = 2x"),
+            ("linear", [3.0, 2.0, 1.0], "y = -x + 4"),
+            ("linear", [5.0, 5.0, 5.0], "y = 5"),
+            ("power", [1.0, 2.0, 3.0], "y = x"),
+            (
+                "linear",
+                [12_345.678, 24_691.4, 37_000.1],
+                "y = 12327x + 24.637",
+            ),
+            ("linear", [1.234e-5, 2.51e-5, 3.6e-5], "y = 1E-05x + 8E-07"),
+            (
+                "linear",
+                [0.012_345_6, 0.025, 0.0361],
+                "y = 0.0119x + 0.0007",
+            ),
+        ] {
+            let pts: Vec<(f64, f64)> = [1.0, 2.0, 3.0].into_iter().zip(ys).collect();
+            let f = Fit::new(&tl(kind, 0), &pts).unwrap();
+            assert_eq!(f.equation(&Locale::EN_US), want);
+        }
         assert!(Fit::new(&tl("movingAvg", 2), &lin).is_some());
         assert_eq!(
             Fit::moving(&lin, 2),

@@ -1261,3 +1261,15 @@
   pointer-events: all;
   cursor: move;
 }
+
+/* The question about a link opened from the editor, over the window like in the show. */
+.linkPrompt {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.linkPrompt > * {
+  pointer-events: auto;
+}

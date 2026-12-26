@@ -167,7 +167,6 @@ import {
   type TaskPaneDef,
   type ThemeSetting,
   MiniToolbar,
-  SLIDE_MENUS,
   isContextMenuKey,
   menuPointOf,
   registryMenuLookup,
@@ -217,6 +216,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { linkOf, openLink, slideMenuSpec } from './linkMenu';
 import { ActionButtonsDialog, ActionDialog, LinkDialog, ShowLinkPrompt } from './actionDialogs';
 import { actionPolicy, isAllowedUrl, type ActionPolicy } from './actions';
 import { AnimationPane, TRANSITIONS } from './AnimationPane';
@@ -397,7 +397,7 @@ import {
   registerZoomCommands,
   zoomInsertItems,
   zoomTab,
-  type ZoomInsertKind,
+  type ZoomDialogKind,
   type ZoomState,
 } from './zoom';
 import {
@@ -461,7 +461,11 @@ export type SlideView =
 
 /** State passed to registry commands. */
 /** An open BlueSlide context menu (CORE-UI-003). */
-type SlideMenu = OpenContextMenu & { context: SlideMenuContext };
+type SlideMenu = OpenContextMenu & {
+  context: SlideMenuContext;
+  /** The link of the selection when the menu opened. */
+  action?: SlideActionInfo | null;
+};
 
 /** Commands of the slide mini toolbar (text being edited), from the Home tab. */
 const SLIDE_MINI = [
@@ -797,7 +801,7 @@ function SlideEditorInner({
   const [actionDialog, setActionDialog] = useState<{
     kind: 'link' | 'action';
     info: SlideActionInfo;
-    range: { id: number; start: number; end: number } | null;
+    range: { id: number; start: number; end: number; cell?: [number, number] } | null;
   } | null>(null);
   const [actionButtonsOpen, setActionButtonsOpen] = useState(false);
   const [linkAsk, setLinkAsk] = useState<{
@@ -917,7 +921,7 @@ function SlideEditorInner({
   const [panZoomFor, setPanZoomFor] = useState<number | null>(null);
   const [model3dAlt, setModel3dAlt] = useState(false);
   // Zooms (SLIDE-ZOOM-001): the Insert › Zoom picker.
-  const [zoomDialog, setZoomDialog] = useState<ZoomInsertKind | null>(null);
+  const [zoomDialog, setZoomDialog] = useState<ZoomDialogKind | null>(null);
   const [selectData, setSelectData] = useState(false);
   const [chartDialog, setChartDialog] = useState<{
     mode: ChartDialogMode;
@@ -1514,13 +1518,32 @@ function SlideEditorInner({
     void shell.openExternal(url).catch(() => setLinkNotice({ reason: 'noHost', detail: url }));
   }, [linkAsk, platform, markFollowed]);
 
+  /** "Open link" of the editor: asks before a web or mail address, never runs a program. */
+  const openSelectedLink = useCallback(async () => {
+    const link = linkOf((await ctrl.run({ cmd: 'actionInfo' }))?.action);
+    const to = link && openLink(link, current, count);
+    if (!link || !to) return;
+    if (to.kind === 'goTo') goTo(to.slide);
+    else if (to.kind === 'blocked') setLinkNotice({ reason: to.reason, detail: to.detail });
+    else {
+      setLinkAsk({
+        policy: to,
+        link: { shapeId: 0, rect: [0, 0, 0, 0], action: link.target, safety: link.safety },
+      });
+    }
+  }, [ctrl, current, count, goTo]);
+
   /** Insert › Link / Action: the dialog on the selection (a text range keeps its offsets). */
   const openActionDialog = useCallback(
     async (kind: 'link' | 'action') => {
-      const te = ctrl.last?.textEdit;
-      const range =
-        te && te.start !== te.end && !te.cell ? { id: te.id, start: te.start, end: te.end } : null;
       const r = await ctrl.run({ cmd: 'actionInfo' });
+      const te = r?.textEdit;
+      // The selected text, or the whole link the caret is in.
+      const at = r?.action?.range;
+      const range =
+        te && at
+          ? { id: te.id, start: at[0], end: at[1], ...(te.cell && { cell: te.cell }) }
+          : null;
       if (r?.action) setActionDialog({ kind, info: r.action, range });
     },
     [ctrl],
@@ -1534,7 +1557,7 @@ function SlideEditorInner({
         if (range) {
           // The dialog took the focus: the text range is selected again.
           await ctrl.run({ cmd: 'select', ids: [range.id] });
-          await ctrl.run({ cmd: 'textSelect', id: range.id, start: range.start, end: range.end });
+          await ctrl.run({ cmd: 'textSelect', ...range });
         }
         const r = await ctrl.run({
           cmd: 'actionSet',
@@ -3188,6 +3211,11 @@ function SlideEditorInner({
       run: () => setActionButtonsOpen(true),
     });
     reg.register({
+      id: 'link.open',
+      isEnabled: sel,
+      run: () => guard(openSelectedLink),
+    });
+    reg.register({
       id: 'link.remove',
       isEnabled: sel,
       run: () =>
@@ -4195,6 +4223,7 @@ function SlideEditorInner({
     saveTarget,
     showMacros,
     openActionDialog,
+    openSelectedLink,
     readAloudLink,
     dictationLink,
     translateLink,
@@ -5288,7 +5317,11 @@ function SlideEditorInner({
     ),
   );
   const slideMenu = useContextMenu<SlideMenu>(t('contextMenu.label'), (m) => {
-    const lines = resolveMenu(SLIDE_MENUS[m.context], menuLookup);
+    const onLink = !!linkOf(m.action);
+    const lines = resolveMenu(slideMenuSpec(m.context, m.action, current, count), (id) => {
+      const e = menuLookup(id);
+      return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
+    });
     // Synonyms of the word at the caret of the edited text (CORE-THES-001).
     const synonyms =
       m.context === 'text' && editing
@@ -5304,15 +5337,16 @@ function SlideEditorInner({
     return synonyms ? [...lines, { separator: true } as const, synonyms] : lines;
   });
   /** Opens a menu; the text menu of an edited text first looks the word at the caret up. */
-  const openSlideMenu = (m: SlideMenu, word?: string | null) => {
+  const openSlideMenu = async (m: SlideMenu, word?: string | null) => {
     thesMenu.prepare(
       m.context === 'text' && editing ? (word ?? slideWordAtCaret(edit)?.word) : null,
     );
-    slideMenu.open(m);
+    const action = (await ctrl.run({ cmd: 'actionInfo' }))?.action;
+    slideMenu.open({ ...m, action });
   };
   useEffect(() => {
     ribbonTabsRef.current = allRibbonTabs;
-    slideMenuOpen.current = openSlideMenu;
+    slideMenuOpen.current = (m) => void openSlideMenu(m);
   });
   const latestEdit = useRef(edit);
   useEffect(() => {
@@ -5329,7 +5363,12 @@ function SlideEditorInner({
       // The text area has the caret the right click placed (the engine hears of it later).
       const ta = e.target instanceof HTMLTextAreaElement ? e.target : null;
       const word = ta ? wordInText(ta.value, ta.selectionStart, ta.selectionEnd)?.word : undefined;
-      openSlideMenu({ ...at, context: slideMenuContext(cur) }, word);
+      const te = cur.textEdit;
+      if (ta && te) {
+        const [start, end] = [ta.selectionStart, ta.selectionEnd];
+        await ctrl.run({ cmd: 'textSelect', id: te.id, start, end, cell: te.cell });
+      }
+      await openSlideMenu({ ...at, context: slideMenuContext(cur) }, word);
       return;
     }
     const box = slideRef.current?.getBoundingClientRect();
@@ -5343,7 +5382,7 @@ function SlideEditorInner({
     let r = h;
     if (hits.length === 0) r = await ctrl.run({ cmd: 'select', ids: [] });
     else if (!hits.some((id) => selected.has(id))) r = await ctrl.run({ cmd: 'click', x, y });
-    if (r) slideMenu.open({ ...at, context: slideMenuContext(r) });
+    if (r) await openSlideMenu({ ...at, context: slideMenuContext(r) });
   };
 
   // Mini toolbar over text selected with the mouse in a shape (CORE-UI-003).
@@ -6039,7 +6078,9 @@ function SlideEditorInner({
                         marks={spelling.marks}
                         covers={covers}
                         onChanged={spelling.refresh}
-                        menuTail={() => resolveMenu(SLIDE_MENUS.text, menuLookup)}
+                        menuTail={() =>
+                          resolveMenu(slideMenuSpec('text', null, current, count), menuLookup)
+                        }
                       />
                     )}
                     <SlideOverlay
@@ -6896,10 +6937,16 @@ function SlideEditorInner({
           kind={zoomDialog}
           count={count}
           sections={edit?.sections ?? []}
+          zoom={edit?.zoom}
+          current={current}
           thumb={(i) => canvas(i, 112)}
           t={t}
           onClose={() => setZoomDialog(null)}
           onInsert={(picked) => {
+            if (zoomDialog === 'edit') {
+              run({ cmd: 'zoomSummarySections', sections: picked });
+              return;
+            }
             const c = zoomInsertCommand(zoomDialog, picked, {
               title: t('slideEditor.zoom.summaryTitle'),
               summary: t('slideEditor.zoom.summarySection'),
@@ -7045,6 +7092,9 @@ function SlideEditorInner({
           onClose={() => setActionDialog(null)}
           onApply={(changes) => void applyActions(changes)}
         />
+      )}
+      {view === 'normal' && (linkAsk || linkNotice) && (
+        <div className={styles.linkPrompt}>{linkPrompt}</div>
       )}
       {actionButtonsOpen && (
         <ActionButtonsDialog

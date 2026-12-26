@@ -2910,6 +2910,14 @@
       "formatPicture": "Định dạng hình ảnh"
     }
   },
+  "unsaved": {
+    "title": "Thay đổi chưa lưu",
+    "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
+    "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
+    "save": "&Lưu",
+    "dontSave": "&Không lưu",
+    "cancel": "Huỷ"
+  },
   "recovery": {
     "pane": "Khôi phục tài liệu",
     "title": "Có bản tự lưu chưa được lưu của “{{name}}”.",
@@ -9918,6 +9926,8 @@
       "shapes": "Dịch các hình đã chọn (tại chỗ)"
     },
     "done": {
+      "moved": "Trang chiếu hoặc văn bản đã thay đổi trong lúc dịch: không thay gì cả.",
+      "left": "Đã dịch {{count}} hình; {{left}} hình đã thay đổi trong lúc dịch nên được giữ nguyên.",
       "document": "Đã mở bản dịch “{{name}}” ({{count}} đoạn văn bản). Tài liệu gốc không thay đổi.",
       "cells": "Đã dịch {{count}} ô.",
       "deck": "Đã mở bản dịch “{{name}}” ({{count}} khối văn bản). Bản trình chiếu gốc không thay đổi.",

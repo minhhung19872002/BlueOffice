@@ -111,6 +111,9 @@ import {
   OWN_VIEW_SORT,
   PASSWORD_REQUIRED,
   SaveFile,
+  ChangeCount,
+  countSheetChanges,
+  type LeaveGuard,
   replaceMessage,
   SECURITY_ERRORS,
   SHEET_PROTECTED,
@@ -225,6 +228,7 @@ import {
 import {
   CommandRegistry,
   FileBackstage,
+  useLeave,
   useWindowTools,
   FileProtectionUi,
   ProtectionStatus,
@@ -973,11 +977,17 @@ function SheetEditorInner({
   onLanguageChange,
 }: BlueSheetEditorProps) {
   const { t, i18n } = useTranslation();
+  // A new workbook never saved (the organization's default format applies to it), and one
+  // last saved as OpenDocument (Save keeps that type); the changes not saved yet.
+  const [saveState] = useState(() => new SaveTarget(platform.window.leave));
   // Macro recorder (CORE-SCRIPT-002): it sees every sheet host call the editor makes.
   const [recorder] = useState(() => new ScriptRecorder('sheet'));
   const host = useMemo(
-    () => (platform.sheet ? recordSheetHost(platform.sheet, recorder) : platform.sheet),
-    [platform.sheet, recorder],
+    () =>
+      platform.sheet
+        ? countSheetChanges(recordSheetHost(platform.sheet, recorder), saveState.changes)
+        : platform.sheet,
+    [platform.sheet, recorder, saveState],
   );
   const [, setRecorderTick] = useState(0);
   useEffect(() => recorder.subscribe(() => setRecorderTick((n) => n + 1)), [recorder]);
@@ -992,9 +1002,6 @@ function SheetEditorInner({
   const [saveAsType, setSaveAsType] = useState(false);
   // Type preselected in the Save as dialog: the organization's ODF default for a new workbook.
   const [saveAsPreferred, setSaveAsPreferred] = useState<string | undefined>();
-  // A new workbook never saved (the organization's default format applies to it), and one
-  // last saved as OpenDocument (Save keeps that type).
-  const [saveState] = useState(() => new SaveTarget());
   /** PDF/A, tagged PDF and bookmarks dialog (CORE-FMT-002). */
   const [pdfOptions, setPdfOptions] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -1381,9 +1388,10 @@ function SheetEditorInner({
     async (format: Parameters<SheetHost['save']>[0]) => {
       if (!host) throw new Error('no workbook');
       await storePlaces().catch(() => {});
+      saveState.writing();
       return host.save(format, sheet);
     },
-    [host, sheet, storePlaces],
+    [host, sheet, storePlaces, saveState],
   );
 
   // ------------------------------------------------------------- loading
@@ -1392,6 +1400,7 @@ function SheetEditorInner({
     (wb: WorkbookInfo, name: string, places: SheetPlaces | null) => {
       // Pictures of the previous workbook (media part names repeat across files).
       cellImages?.clear();
+      saveState.changes.saved();
       setInfo(wb);
       setLegacyNotice(wb.legacyConverted ?? 0);
       setLostNotice(wb.lost ?? []);
@@ -1413,7 +1422,7 @@ function SheetEditorInner({
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages, copied, openedPlaces],
+    [platform, t, cellImages, copied, openedPlaces, saveState],
   );
 
   /**
@@ -1451,7 +1460,6 @@ function SheetEditorInner({
   const openFile = useCallback(
     async (f: PendingFile, password?: string, editTemplate = false): Promise<boolean> => {
       if (!host) return false;
-      saveState.reset(false);
       try {
         // CORE-FMT-001: a template (.xltx / .xltm) starts a new, untitled workbook of the
         // matching type unless the user asked to edit the template itself.
@@ -1468,7 +1476,10 @@ function SheetEditorInner({
           return { ...wb, name: plan.name, variant: plan.saveAs };
         }, f.name).then((isShown) => {
           // Only when this file is the one shown (a later load may have replaced it).
-          if (isShown) saveState.file.opened(fromTemplate ? null : f.path);
+          if (isShown) {
+            saveState.reset(false);
+            saveState.file.opened(fromTemplate ? null : f.path);
+          }
           if (fromTemplate) {
             setFileName(shown);
             setStatus(t('fileVariants.fromTemplate', { name: f.name }));
@@ -1488,6 +1499,8 @@ function SheetEditorInner({
     [host, load, t, setPasswordPrompt, saveState],
   );
 
+  // Asks about unsaved changes before another workbook takes the place of this one.
+  const leaving = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   useEffect(() => {
     if (!host) return;
     void load(
@@ -1500,7 +1513,7 @@ function SheetEditorInner({
       .then((p) => !cancelled && p && setPresets((old) => ({ ...old, ...p })))
       .catch(() => {});
     const un = platform.shell.onOpenRequest((f) => {
-      void openFile(f).catch(fail);
+      void leaving.current().then((ok) => ok && openFile(f).catch(fail));
     });
     return () => {
       cancelled = true;
@@ -2765,11 +2778,12 @@ function SheetEditorInner({
     [t],
   );
 
+  /** Enters what is being typed; `false`: refused, the cell editor stays or the cell is as it was. */
   const commit = useCallback(
-    async (next?: Selection, acceptFlash = false) => {
+    async (next?: Selection, acceptFlash = false): Promise<boolean> => {
       if (!host || !edit) {
         if (next) setSelection(next);
-        return;
+        return true;
       }
       const e = edit;
       const hint = flashHintRef.current;
@@ -2799,7 +2813,7 @@ function SheetEditorInner({
               title: t('sheetEditor.formulaError.title'),
               message: t('sheetEditor.formulaError.message'),
             });
-            return;
+            return false;
           }
         }
         if (hasRule) {
@@ -2824,7 +2838,7 @@ function SheetEditorInner({
             setEdit(e);
             setBarText(e.text);
             if (inputRef.current) inputRef.current.value = e.text;
-            return;
+            return false;
           }
         } else if (e.numFmt && e.text.startsWith('=')) {
           // A proposed total takes the number format of its numbers in the same undo step.
@@ -2867,11 +2881,20 @@ function SheetEditorInner({
           if (inputRef.current) inputRef.current.value = e.text;
         }
         fail(err);
+        focusInput();
+        return false;
       }
       focusInput();
+      return true;
     },
     [host, edit, sheet, refreshInfo, fail, focusInput, hasRule, t],
   );
+
+  /** Enters the text being typed in a cell; `null` when there is none. */
+  const settleEntry = useRef<(() => Promise<boolean>) | null>(null);
+  useLayoutEffect(() => {
+    settleEntry.current = edit ? () => commit(single(edit.pos)) : null;
+  });
 
   const cancelEdit = useCallback(() => {
     setEdit(null);
@@ -3442,17 +3465,25 @@ function SheetEditorInner({
         const made = await exec<{ index: number }>({ cmd: 'createTable', sheet, range });
         if (made && style) await exec({ cmd: 'tableUpdate', sheet, table: made.index, style });
         if (since !== undefined) await host.exec({ cmd: 'mergeHistory', since });
+        // Refused: the row of names put above the data goes too.
+        if (!made && !headers) await host.undo();
         await refreshInfo();
         return made?.index ?? null;
       };
       if (headers) return make(toRange(r));
-      await exec({
-        cmd: 'shiftCells',
-        sheet,
-        range: { r0: r.r0, c0: r.c0, r1: r.r0, c1: r.c1 },
-        down: true,
-        insert: true,
-      });
+      try {
+        await host.exec({
+          cmd: 'shiftCells',
+          sheet,
+          range: { r0: r.r0, c0: r.c0, r1: r.r0, c1: r.c1 },
+          down: true,
+          insert: true,
+        });
+      } catch (e) {
+        // No room for the names: the first row of the data must not take them.
+        fail(e);
+        return null;
+      }
       await host.setInputs(
         sheet,
         Array.from(
@@ -3467,7 +3498,7 @@ function SheetEditorInner({
       );
       return make({ r0: r.r0, c0: r.c0, r1: r.r1 + 1, c1: r.c1 });
     },
-    [host, exec, sheet, t, refreshInfo],
+    [host, exec, sheet, t, refreshInfo, fail],
   );
   /**
    * The create-table question (Ctrl+T, Format as Table ▾): the data around a single cell,
@@ -3705,8 +3736,8 @@ function SheetEditorInner({
     // File
     add('file.new', async (s) => {
       const name = `${t('sheetEditor.untitled')}.xlsx`;
-      saveState.reset(true);
-      await load(() => s.host.newWorkbook(name), name);
+      if (!(await leaving.current())) return;
+      if (await load(() => s.host.newWorkbook(name), name)) saveState.reset(true);
     });
     add(
       'file.open',
@@ -3725,7 +3756,7 @@ function SheetEditorInner({
           // SYLK, DIF, formatted text, dBASE tables (CORE-FMT-004).
           ...TABULAR_OPEN_EXTENSIONS,
         ]);
-        if (!f) return;
+        if (!f || !(await leaving.current())) return;
         setStatus(t('sheetEditor.loading'));
         if (!(await openFile(f))) return;
         await platform.shell.addRecentFile({
@@ -3775,7 +3806,8 @@ function SheetEditorInner({
     add(
       'file.editTemplate',
       async () => {
-        if (templateFile) await openFile(templateFile, undefined, true);
+        if (templateFile && (await leaving.current()))
+          await openFile(templateFile, undefined, true);
       },
       { isEnabled: () => !!templateFile },
     );
@@ -5819,10 +5851,27 @@ function SheetEditorInner({
   }, [aiTarget, state]);
   const run = useCallback(
     (id: string) => {
-      if (state) void registry.execute(id, state);
+      if (!state) return;
+      const settle = settleEntry.current;
+      // What is being typed in a cell belongs to the saved file, its copies and its print.
+      if (settle && /^(file|window)\./.test(id))
+        void settle().then((entered) => entered && registry.execute(id, state));
+      else void registry.execute(id, state);
     },
     [registry, state],
   );
+  const leave = useLeave(platform, t, {
+    name: fileName,
+    changed: () => saveState.changes.changed,
+    typing: () => settleEntry.current !== null,
+    idle: async () => settleEntry.current?.(),
+    save: async () => {
+      if (state && !settleEntry.current) await registry.execute('file.save', state);
+    },
+  });
+  useEffect(() => {
+    leaving.current = leave.mayLeave;
+  });
   // The File screen (CORE-UI-002).
   const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
@@ -6117,6 +6166,15 @@ function SheetEditorInner({
   /** Keys while a cell is being edited, in the cell or in the formula bar (same rules). */
   const onEditKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (!edit) return;
+    const file = registry.match(e);
+    if (file?.id.startsWith('file.')) {
+      // Save, Print, Open: the entry is made first (see `run`).
+      e.preventDefault();
+      picking.current = null;
+      setFnPick(null);
+      run(file.id);
+      return;
+    }
     const el = e.currentTarget;
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
     if (fnPick && fnPick.items.length && plain) {
@@ -10972,6 +11030,7 @@ function SheetEditorInner({
       {dialog?.kind === 'message' && (
         <MessageDialog title={dialog.title} message={dialog.message} onClose={common.onClose} />
       )}
+      {leave.dialog}
     </BlueFluentProvider>
   );
 }
@@ -10983,8 +11042,16 @@ function SheetEditorInner({
 class SaveTarget {
   /** The file the workbook belongs to. */
   readonly file = new SaveFile();
+  /** The changes made since the workbook was opened or saved. */
+  readonly changes = new ChangeCount();
   untitled = true;
   ods = false;
+  private inFile = 0;
+  constructor(private readonly leave?: LeaveGuard) {}
+  /** The bytes of the workbook are taken now: later changes are not in the file. */
+  writing(): void {
+    this.inFile = this.changes.now;
+  }
   /** A new workbook (`untitled`) or an opened file. */
   reset(untitled: boolean): void {
     this.untitled = untitled;
@@ -10995,5 +11062,7 @@ class SaveTarget {
   saved(ods: boolean): void {
     this.untitled = false;
     this.ods = ods;
+    this.changes.saved(this.inFile);
+    this.leave?.saved();
   }
 }

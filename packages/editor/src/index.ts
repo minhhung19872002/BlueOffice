@@ -8,6 +8,7 @@ export {
   type WindowTools,
   type WindowToolsOptions,
 } from './windowTools';
+export { useLeave, type LeaveDocument, type LeaveTools } from './useLeave';
 export { overtypeInsert } from './overtype';
 export { WordCountDialog } from './WordCountDialog';
 export {

@@ -1128,7 +1128,15 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
         bo_xlsx::chart_write::parse_chart_part(data, &part).ok_or(EditError::Refused("noChart"))?;
     let was_ex = is_ex(&c);
     let old = c.clone();
-    let (c, d) = edit_chart(c, spec, &theme_accents(tx.pres))?;
+    let (mut c, d) = edit_chart(c, spec, &theme_accents(tx.pres))?;
+    let design = &spec.design;
+    let reset = (design.elements.as_ref()).is_some_and(|e| e.reset.as_deref() == Some("chartArea"));
+    if (reset || design.style.is_some())
+        && bo_sheet::chart_style::style_of(&c.format) == Some("standard")
+    {
+        // A new chart on a slide shows what is behind it, one on a sheet has a fill and a frame.
+        (c.format.chart_fill, c.format.chart_line) = (None, None);
+    }
     if is_ex(&c) != was_ex {
         return switch_family(tx, sel.slide, &p.path, &part, &c, &d);
     }

@@ -990,6 +990,12 @@ fn a_chart_element_goes_back_to_its_style() {
         set(json!({"reset": id}));
     }
     assert_eq!(chart_parts(&mut e).0, plain);
+    // The first style of the gallery is that of a new chart.
+    run(&mut e, &json!({"cmd":"setChart","style":"night"}));
+    run(&mut e, &json!({"cmd":"setChart","style":"standard"}));
+    assert!(!chart_parts(&mut e).0.contains("</c:chart><c:spPr>"));
+    run(&mut e, &json!({"cmd":"undo"}));
+    run(&mut e, &json!({"cmd":"undo"}));
     let r = run(
         &mut e,
         &json!({"cmd":"setChart","elements":{"text":{"color":"accent5"},"shadow":true,

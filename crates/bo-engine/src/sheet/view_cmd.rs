@@ -618,6 +618,7 @@ fn page_json(p: &PageBox, geom: &bo_sheet::geometry::SheetGeometry) -> Value {
         "width": p.size.0,
         "height": p.size.1,
         "margins": p.margins,
+        "hfSides": [p.hf_sides.0, p.hf_sides.1],
         "cells": p.cells.as_ref().map(|c| json!({
             "c0": c.cols.0,
             "c1": c.cols.1,

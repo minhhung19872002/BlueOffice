@@ -2661,7 +2661,8 @@
         "move": "Move but don't size with cells",
         "moveAndSize": "Move and size with cells",
         "fixed": "Don't move or size with cells"
-      }
+      },
+      "print": "Print the control"
     },
     "cellMedia": {
       "pictureInCell": "Picture in cell",

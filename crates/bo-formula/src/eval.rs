@@ -112,6 +112,8 @@ pub(crate) struct Ctx<'a> {
     /// Set when `WEBSERVICE` was called without a provider (web access disabled): the
     /// workbook then keeps the value saved with the file instead of this result.
     pub web_offline: bool,
+    /// Areas `INDIRECT` and `OFFSET` gave, kept only when auditing asks for them.
+    pub dynamic: Option<Vec<Area>>,
     now: Option<f64>,
     rng: &'a AtomicU64,
     scopes: Vec<(String, Value)>,
@@ -138,6 +140,7 @@ impl<'a> Ctx<'a> {
             text_formatter: config.text_formatter,
             web: config.web_provider.as_deref(),
             web_offline: false,
+            dynamic: None,
             now: config.now,
             rng,
             scopes: Vec::new(),

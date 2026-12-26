@@ -2661,7 +2661,8 @@
         "move": "Di chuyển theo ô, không đổi cỡ",
         "moveAndSize": "Di chuyển và đổi cỡ theo ô",
         "fixed": "Không di chuyển, không đổi cỡ theo ô"
-      }
+      },
+      "print": "In điều khiển này"
     },
     "cellMedia": {
       "pictureInCell": "Ảnh trong ô",

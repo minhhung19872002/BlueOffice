@@ -216,6 +216,8 @@ pub struct FormControl {
     pub anchor: ControlAnchor,
     /// How the control follows its cells.
     pub placement: ControlPlacement,
+    /// `controlPr/@print` (§18.3.1.20): it is printed with the sheet.
+    pub print: bool,
     /// List box selection type.
     pub sel_type: SelType,
     /// Items chosen in a multi-select list box (1-based, ascending; [MS-XLSX] `multiSel`,
@@ -258,6 +260,7 @@ impl Default for FormControl {
             macro_name: None,
             anchor: ControlAnchor::default(),
             placement: ControlPlacement::Move,
+            print: true,
             sel_type: SelType::Single,
             multi_sel: Vec::new(),
             shape_id: 0,

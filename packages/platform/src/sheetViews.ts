@@ -60,6 +60,8 @@ export interface PageLayoutPage {
   height: number;
   /** Left, right, top, bottom, header, footer margins. */
   margins: [number, number, number, number, number, number];
+  /** Left and right margins of the header and footer (points). */
+  hfSides?: [number, number];
   /** Cells on the page (`null`: an end-of-sheet comments page). */
   cells: {
     r0: number;

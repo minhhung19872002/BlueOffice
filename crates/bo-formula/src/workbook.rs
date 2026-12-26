@@ -1386,11 +1386,47 @@ impl Workbook {
     /// Areas the formula of a cell reads directly (defined names and table
     /// references resolved); whole-column / whole-row references are clipped
     /// to the used part of their sheet. Empty for constants. Dynamic references
-    /// (`INDIRECT`, `OFFSET`) are not known statically and are not listed.
+    /// (`INDIRECT`, `OFFSET`) are not known statically and are not listed: see
+    /// [`Workbook::dynamic_precedents`].
     pub fn direct_precedents(&self, sheet: usize, row: u32, col: u32) -> Vec<Area> {
         let Some(areas) = self.precedents.get(&CellId::new(sheet, row, col)) else {
             return Vec::new();
         };
+        self.clipped(areas)
+    }
+
+    /// Areas the formula of a cell reads through `INDIRECT` and `OFFSET` with the current
+    /// values, clipped like [`Workbook::direct_precedents`]. The formula is evaluated.
+    pub fn dynamic_precedents(&self, sheet: usize, row: u32, col: u32) -> Vec<Area> {
+        let id = CellId::new(sheet, row, col);
+        if !self.volatile.contains(&id) {
+            return Vec::new();
+        }
+        let formula = (self.sheets.get(sheet))
+            .and_then(|s| s.cells.get(&(row, col)))
+            .and_then(|c| c.formula.as_ref());
+        match formula {
+            Some(f) => self.clipped(&crate::trace::dynamic_references(
+                &f.expr,
+                self,
+                id,
+                &self.config,
+            )),
+            None => Vec::new(),
+        }
+    }
+
+    /// Every formula cell with [`Workbook::dynamic_precedents`], sorted.
+    pub fn dynamic_readers(&self) -> Vec<(CellId, Vec<Area>)> {
+        let mut out: Vec<(CellId, Vec<Area>)> = (self.volatile.iter())
+            .map(|c| (*c, self.dynamic_precedents(c.sheet, c.row, c.col)))
+            .filter(|(_, a)| !a.is_empty())
+            .collect();
+        out.sort_unstable_by_key(|(c, _)| *c);
+        out
+    }
+
+    fn clipped(&self, areas: &[Area]) -> Vec<Area> {
         let mut out: Vec<Area> = Vec::new();
         for a in areas {
             let (rows, cols) = self.used_extent(a.sheet);

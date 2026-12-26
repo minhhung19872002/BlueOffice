@@ -24,7 +24,7 @@ const LEAST: f64 = 6.0;
 /// Space between the side of a box and its text (points).
 const PAD: f64 = 2.1;
 
-fn anchor_box(a: &ControlAnchor, geom: &SheetGeometry) -> Rect {
+pub(super) fn anchor_box(a: &ControlAnchor, geom: &SheetGeometry) -> Rect {
     let (x, y) = marker(geom, a.from, a.from_off);
     let (x1, y1) = marker(geom, a.to, a.to_off);
     Rect {

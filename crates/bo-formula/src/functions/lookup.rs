@@ -571,9 +571,16 @@ fn offset(ctx: &mut Ctx, args: &[Value]) -> R {
     if r1 < 0 || c1 < 0 || r2 >= i64::from(MAX_ROWS) || c2 >= i64::from(MAX_COLS) {
         return Err(ErrorKind::Ref);
     }
-    Ok(Value::Ref(Area::new(
-        a.sheet, r1 as u32, c1 as u32, r2 as u32, c2 as u32,
-    )))
+    let area = Area::new(a.sheet, r1 as u32, c1 as u32, r2 as u32, c2 as u32);
+    note_dynamic(ctx, &[area]);
+    Ok(Value::Ref(area))
+}
+
+/// Tell auditing which cells a reference built by the formula names.
+fn note_dynamic(ctx: &mut Ctx, areas: &[Area]) {
+    if let Some(l) = &mut ctx.dynamic {
+        l.extend_from_slice(areas);
+    }
 }
 
 fn indirect(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -593,7 +600,14 @@ fn indirect(ctx: &mut Ctx, args: &[Value]) -> R {
     }
     // Any text that does not designate a valid reference is #REF!.
     match ctx.eval(&expr) {
-        v @ (Value::Ref(_) | Value::Refs(_)) => Ok(v),
+        Value::Ref(a) => {
+            note_dynamic(ctx, &[a]);
+            Ok(Value::Ref(a))
+        }
+        Value::Refs(l) => {
+            note_dynamic(ctx, &l);
+            Ok(Value::Refs(l))
+        }
         _ => Err(ErrorKind::Ref),
     }
 }

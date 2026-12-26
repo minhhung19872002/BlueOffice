@@ -1447,10 +1447,14 @@ export type SheetCommand =
   | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }
   /**
    * Flash Fill: learn a pattern from the filled cells of column `col` (the other columns of
-   * the block around the cell are the sources) and fill its empty cells below the examples.
+   * the block around the cell are the sources) and fill its empty cells below the examples; or
+   * the same along the row (`across`; absent: chosen from the data).
    */
-  | { cmd: 'flashFill'; sheet: number; row: number; col: number }
-  /** Flash Fill suggestion while `text` is typed in a cell (read only) → `{ cells: [row, text][] }`. */
+  | { cmd: 'flashFill'; sheet: number; row: number; col: number; across?: boolean }
+  /**
+   * Flash Fill suggestion while `text` is typed in a cell (read only) →
+   * `{ cells: [row, text][], across: false }` or `{ cells: [col, text][], across: true }`.
+   */
   | { cmd: 'flashFillPreview'; sheet: number; row: number; col: number; text: string }
   /** What-if data table over `range` (headers included); input cells as A1 addresses. */
   | {
@@ -1947,6 +1951,8 @@ export interface FormatControlSpec {
   horiz?: boolean;
   macroName?: string;
   placement?: ControlPlacement;
+  /** Printed with the sheet. */
+  print?: boolean;
   selType?: ListSelType;
 }
 
@@ -1969,6 +1975,8 @@ export interface FormControlInfo {
   multiSel: number[];
   /** How the control follows its cells. */
   placement: ControlPlacement;
+  /** Printed with the sheet. */
+  print: boolean;
   val: number;
   min: number;
   max: number;

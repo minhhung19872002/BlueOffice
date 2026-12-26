@@ -94,6 +94,10 @@ pub(crate) struct R15 {
     pub(crate) mark_grey30: bool,
     /// The open panel's scroll bar and the height of its lines.
     pub(crate) panel_bar30: Option<([f32; 4], f32)>,
+    /// The bar below the bookmarks' titles (round 31).
+    pub(crate) side31: super::bars30::bars31::Sideways31,
+    /// What the title bar's search box looked for last (round 31).
+    pub(crate) found31: String,
     /// Page box being edited: typed text and whether it is all selected.
     pub(crate) page_edit: Option<(String, bool)>,
     pub(crate) find: Option<FindBox>,

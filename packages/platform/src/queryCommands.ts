@@ -18,6 +18,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'spellAt',
   'outline',
   'wordCount',
+  // The accessibility state in the status bar and the document inspector.
+  'inspect',
   'styleList',
   'styleDetails',
   // Read aloud, focused reader and the screen-reader text layer.

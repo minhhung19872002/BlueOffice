@@ -88,6 +88,16 @@ impl ReaderWindow {
         self.width_of(line, st)
     }
 
+    /// Long titles are broken into lines.
+    pub(crate) fn wraps31(&self) -> bool {
+        self.marks27.wrap
+    }
+
+    /// Width of a title drawn or about to be.
+    pub(crate) fn title_w31(&mut self, title: &str, st: TextStyle) -> f32 {
+        self.title_w27(title, st)
+    }
+
     /// Measure the words the panel asked for; true when it must be drawn again.
     pub(super) fn measure_marks27(&mut self, m: &dyn crate::TextMeasure) -> bool {
         let list = std::mem::take(&mut self.marks27.unknown);

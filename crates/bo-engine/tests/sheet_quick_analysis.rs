@@ -82,17 +82,17 @@ fn recommended_charts_follow_the_data() {
     for c in r["charts"].as_array().unwrap() {
         let svg = c["svg"].as_str().unwrap();
         // Every tile is drawn 170 high in the proportions asked for (120 : 80), with the data
-        // in the first series' colour.
+        // in the first accent of the book's theme.
         assert!(
             svg.starts_with("<svg")
                 && svg.contains("viewBox=\"0 0 255 170\" width=\"255\" height=\"170\""),
             "{svg}"
         );
-        assert!(svg.contains("#2E6DB4"), "{svg}");
+        assert!(svg.contains("#2F6FB5"), "{svg}");
     }
     // Clustered columns: three bars a series beside its legend key.
     let svg = r["charts"][0]["svg"].as_str().unwrap();
-    for color in ["#2E6DB4", "#F28C28"] {
+    for color in ["#2F6FB5", "#E07B39"] {
         assert_eq!(
             svg.matches(&format!("fill=\"{color}\"")).count(),
             4,

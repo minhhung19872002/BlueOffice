@@ -146,6 +146,9 @@ fn shape(name: &str) -> &'static [Part] {
         // Comment tab drawing tools (round 3).
         "callout" => &[S("M9 3.5h12v9H9z"), A("M9 10l-6 9 M3 19l1-3.5 M3 19l3.4-1.3"), S("M11.5 6.5h7 M11.5 9.5h5")],
         "line" => &[A("M4 20L20 4")],
+        // Fill & Sign (round 31): a level stroke, and an open door with the way out.
+        "dash31" => &[A("M4 12L20 12")],
+        "leave31" => &[S("M13.5 3.5H5v17h8.5"), A("M10 12h10.5 M16.5 8l4 4-4 4")],
         "arrow" => &[A("M4 20L19 5 M12 4.5h7.5V12")],
         "polygon" => &[A("M12 3l8.5 6.5-3.5 10.5h-10L3.5 9.5z")],
         "polyline" => &[A("M3 18l5-9 5 6 4-10 4 5")],

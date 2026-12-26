@@ -22,6 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { SlideController } from './controller';
+import { HeldKeys, pressKey } from './heldKeys';
 import {
   boxHandles,
   constrainMove,
@@ -29,7 +30,6 @@ import {
   fromEditorText,
   hitShape,
   inside,
-  isTypingKey,
   paragraphRange,
   snapTo,
   toEditorText,
@@ -41,12 +41,6 @@ import { CoverMasks, coverMask } from './covers';
 import { PlaceholderPrompts, type PromptInsert } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
-
-/** Keys kept until the word of a double-click is selected (`ready`). */
-interface HeldKeys {
-  keys: string;
-  ready: boolean;
-}
 
 /** Text being edited inside a shape. */
 export interface TextEditing {
@@ -65,6 +59,8 @@ export interface TextEditing {
   selectAll?: boolean;
   /** What was typed before the editor was there: added at the caret, else at the end. */
   insert?: string;
+  /** Counts the openings: opened again, the text has a new caret place. */
+  opening?: number;
 }
 
 /** Width of the band along a frame that takes the shape instead of its text, points. */
@@ -236,14 +232,22 @@ export function SlideOverlay({
     from: { x: number; y: number };
   } | null>(null);
   const [hitSeq, setHitSeq] = useState(0);
-  /** Keys typed after a double-click whose word is not selected yet: they replace the word. */
-  const heldKeys = useRef<HeldKeys | null>(null);
   // Text editing that started while a click was still on its way (double-click).
   const editingNow = useRef(false);
   /** The press still waiting for the engine; `double`: a double-click came meanwhile. */
   const pressing = useRef<{ double: (() => void) | null } | null>(null);
   /** Counts the presses: a word chosen by a double-click does not replace a later caret. */
   const presses = useRef(0);
+  /** The press that opened a text (its number): the text's editor may not be drawn yet. */
+  const opened = useRef(-1);
+  /** A double-click on that text before its editor was drawn: the word there is chosen then. */
+  const wordAt = useRef<{ x: number; y: number } | null>(null);
+  // Caret placements by the pointer still with the engine: what is typed meanwhile waits for them.
+  const [held] = useState(() => new HeldKeys());
+  const placed = () => {
+    held.answered();
+    setHitSeq((n) => n + 1);
+  };
   // Bumped by a double-click: clicks still in flight from it are dropped.
   const gesture = useRef(0);
   useEffect(() => {
@@ -393,8 +397,9 @@ export function SlideOverlay({
       return;
     }
     if (td) td.busy = true;
+    held.wait();
     void controller.run({ cmd: 'textHit', x, y, extend }).then(() => {
-      setHitSeq((s) => s + 1);
+      placed();
       const t = textDrag.current;
       if (!t) return;
       t.busy = false;
@@ -445,6 +450,7 @@ export function SlideOverlay({
       // Anywhere else the text is left and the press does what it always does there.
       onExitEdit();
       editingNow.current = false;
+      held.clear();
     }
     e.preventDefault();
     svgRef.current?.setPointerCapture?.(e.pointerId);
@@ -576,8 +582,11 @@ export function SlideOverlay({
               }
               const te = at?.textEdit;
               if (te) sel = own.double ? wordRange(te.text, te.start) : [te.start, te.end];
+              // A second press came meanwhile and closed the text again: it opens it.
+              if (pressing.current !== own) return;
             }
             own.double = null;
+            opened.current = presses.current;
             onStartEdit(one, undefined, sel);
           } else if (pressing.current === own) textDrag.current = null;
           settled();
@@ -847,26 +856,11 @@ export function SlideOverlay({
     }
   };
 
-  const holdKey = (key: string): boolean => {
-    const held = heldKeys.current;
-    if (held) held.keys += key;
-    return !!held;
-  };
-  const takeKeys = (): string => {
-    const held = heldKeys.current;
-    if (!held?.ready) return '';
-    heldKeys.current = null;
-    return held.keys;
-  };
-
   /** In the edited text: a double-click selects the word, a triple-click the paragraph. */
-  const selectAround = (e: ReactMouseEvent<SVGSVGElement>, paragraph: boolean) => {
-    if (!editing) return;
-    const p = toPt(e);
-    if (!inBox(editing.rect, p.x, p.y, 2 / scale)) return;
+  const selectAround = (p: { x: number; y: number }, paragraph: boolean) => {
+    if (!editing || !inBox(editing.rect, p.x, p.y, 2 / scale)) return;
     const press = presses.current;
-    const held: HeldKeys = { keys: '', ready: false };
-    heldKeys.current = held;
+    held.wait();
     void controller
       .run({ cmd: 'textHit', x: p.x, y: p.y })
       .then((r) => {
@@ -876,12 +870,17 @@ export function SlideOverlay({
         if (start === end) return null;
         return controller.run({ cmd: 'textSelect', id: te.id, start, end, cell: te.cell });
       })
-      .then((r) => {
-        held.ready = true;
-        if (r || held.keys) setHitSeq((n) => n + 1);
-        else if (heldKeys.current === held) heldKeys.current = null;
-      });
+      .then(placed);
   };
+  useEffect(() => {
+    // `wordAt`: the editor of a text opened by this double-click is here now.
+    const p = wordAt.current;
+    wordAt.current = null;
+    if (editing && p) selectAround(p, false);
+    if (!editing) held.clear();
+    // `selectAround` only sends commands.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
 
   /** Opens what is selected, as a double-click at `p` does. */
   const openSelected = (p: { x: number; y: number }) => {
@@ -915,7 +914,11 @@ export function SlideOverlay({
       return;
     }
     if (editing) {
-      selectAround(e, false);
+      selectAround(p, false);
+      return;
+    }
+    if (opened.current === presses.current) {
+      wordAt.current = p;
       return;
     }
     gesture.current += 1;
@@ -954,7 +957,7 @@ export function SlideOverlay({
         }}
         onDoubleClick={onDoubleClick}
         onClick={(e) => {
-          if (e.detail === 3) selectAround(e, true);
+          if (e.detail === 3) selectAround(toPt(e), true);
         }}
       >
         {grid?.show && (
@@ -1229,12 +1232,11 @@ export function SlideOverlay({
       </svg>
       {editing && (
         <TextEditor
-          key={`${editing.id}/${editing.cell?.join(',') ?? ''}`}
+          key={`${editing.id}/${editing.cell?.join(',') ?? ''}/${editing.opening ?? 0}`}
           editing={editing}
           textEdit={textEdit}
           hitSeq={hitSeq}
-          holdKey={holdKey}
-          takeKeys={takeKeys}
+          held={held}
           scale={scale}
           label={editorLabel}
           controller={controller}
@@ -1277,10 +1279,7 @@ interface TextEditorProps {
   textEdit: SlideTextEdit | null;
   /** Bumped after a caret placement with the pointer. */
   hitSeq: number;
-  /** Keeps a typed key while a word is being selected; false: not now. */
-  holdKey: (key: string) => boolean;
-  /** The keys kept, once the word is selected. */
-  takeKeys: () => string;
+  held: HeldKeys;
   scale: number;
   label: string;
   controller: SlideController;
@@ -1303,8 +1302,7 @@ export function TextEditor({
   editing,
   textEdit,
   hitSeq,
-  holdKey,
-  takeKeys,
+  held,
   scale,
   label,
   controller,
@@ -1457,7 +1455,7 @@ export function TextEditor({
         if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
       });
     }
-    // Runs once per edited shape (the component is keyed by the shape id).
+    // Runs once per opening (the component is keyed by the shape and the opening).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -1465,25 +1463,6 @@ export function TextEditor({
   useEffect(() => {
     if (textEdit) follow(textEdit);
   }, [textEdit]);
-
-  // A pointer placed the caret on the canvas.
-  useEffect(() => {
-    const ta = ref.current;
-    if (!ta || !textEdit || hitSeq === 0) return;
-    ta.focus();
-    ta.setSelectionRange(
-      Math.min(textEdit.start, textEdit.end),
-      Math.max(textEdit.start, textEdit.end),
-      textEdit.end < textEdit.start ? 'backward' : 'forward',
-    );
-    const keys = takeKeys();
-    if (keys) {
-      ta.setRangeText(keys, ...selection(), 'end');
-      sendText();
-    }
-    // Only after a new caret placement.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hitSeq]);
 
   /** Up / Down by the lines the engine drew; false when it has not answered the last key yet. */
   const lineMove = (by: 1 | -1, extend: boolean): boolean => {
@@ -1507,12 +1486,62 @@ export function TextEditor({
     return true;
   };
 
+  /** Backspace at the start of a bulleted / numbered paragraph takes the bullet away. */
+  const takesBullet = (ta: HTMLTextAreaElement): boolean => {
+    const at = ta.selectionStart;
+    if (!list || at !== ta.selectionEnd || (at > 0 && ta.value[at - 1] !== '\n')) return false;
+    void controller.run({ cmd: 'formatText', format: { kind: list, value: false } });
+    return true;
+  };
+
+  /** Does the keys typed while a click was on its way, in their order. */
+  const replay = () => {
+    const ta = ref.current;
+    const keys = held.take();
+    if (!ta || keys.length === 0) return;
+    let typed = false;
+    for (const [i, k] of keys.entries()) {
+      if (k.key === 'ArrowUp' || k.key === 'ArrowDown') {
+        // By the lines the engine draws: the keys after it wait for them.
+        const by = k.key === 'ArrowUp' ? -1 : 1;
+        if (typed) sendText();
+        held.giveBack(keys.slice(i + 1));
+        void controller.idle().then(() => {
+          lineMove(by, k.shift);
+          held.answered();
+          replay();
+        });
+        return;
+      }
+      if (k.key === 'Backspace' && takesBullet(ta)) continue;
+      typed = pressKey(ta, k) || typed;
+    }
+    if (typed) sendText();
+    else sendSelect();
+  };
+
+  // A pointer placed the caret on the canvas.
+  useEffect(() => {
+    const ta = ref.current;
+    if (!ta || !textEdit || hitSeq === 0) return;
+    ta.focus();
+    ta.setSelectionRange(
+      Math.min(textEdit.start, textEdit.end),
+      Math.max(textEdit.start, textEdit.end),
+      textEdit.end < textEdit.start ? 'backward' : 'forward',
+    );
+    replay();
+    // Only after a new caret placement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hitSeq]);
+
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
     touched.current = true;
     if (composing.current || e.nativeEvent.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
-    if ((isTypingKey(e) || (e.key === ' ' && !mod && !e.altKey)) && holdKey(e.key)) {
+    if (held.hold(e)) {
+      // Typed right after a click: goes where that click puts the caret, over the word chosen.
       e.preventDefault();
       return;
     }
@@ -1537,16 +1566,10 @@ export function TextEditor({
       onNextPlaceholder();
       return;
     }
-    if (e.key === 'Backspace' && !mod && !e.altKey && list) {
-      // Backspace at the start of a bulleted / numbered paragraph first takes the bullet
-      // away; the paragraph and its text stay (the next Backspace joins the paragraphs).
-      const ta = e.currentTarget;
-      const at = ta.selectionStart;
-      if (at === ta.selectionEnd && (at === 0 || ta.value[at - 1] === '\n')) {
-        e.preventDefault();
-        void controller.run({ cmd: 'formatText', format: { kind: list, value: false } });
-        return;
-      }
+    if (e.key === 'Backspace' && !mod && !e.altKey && takesBullet(e.currentTarget)) {
+      // The paragraph and its text stay (the next Backspace joins the paragraphs).
+      e.preventDefault();
+      return;
     }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !mod && !e.altKey) {
       const by = e.key === 'ArrowUp' ? -1 : 1;

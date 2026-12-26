@@ -1192,11 +1192,6 @@ impl Renderer<'_> {
         });
         let regular = self.fonts.resolve(&name, false, false);
         let bold = self.fonts.resolve(&name, true, false).or(regular);
-        let title = chart
-            .title
-            .clone()
-            .filter(|_| chart.format.title_bold)
-            .unwrap_or_default();
         let locale = self.opts.locale;
         {
             let fonts = &mut *self.fonts;
@@ -1206,7 +1201,7 @@ impl Renderer<'_> {
                              size: f64,
                              color: Rgba,
                              out: &mut Vec<Command>| {
-                let face = if !title.is_empty() && text == title {
+                let face = if crate::chart::is_bold_title(chart, text, align, size) {
                     bold
                 } else {
                     regular

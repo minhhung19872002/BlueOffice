@@ -146,6 +146,74 @@ fn an_unfilled_text_box_takes_a_click_beside_its_text() {
 }
 
 #[test]
+fn an_equation_is_met_on_its_glyphs_only() {
+    let name = "slide-equation.pptx";
+    let deck = include_bytes!("../../../tests/corpus/slide/slide-equation.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(deck, name).unwrap();
+    let r = run(&mut e, r#"{"cmd":"shapeBoxes"}"#);
+    let shapes = json(&r)["shapeBoxes"]["shapes"].clone();
+    let s = shapes.as_array().unwrap().iter().find(|s| s["id"] == 5);
+    let s = s.unwrap();
+    assert_eq!(s["hollow"], true);
+    let at = |k: &str| s["text"][k].as_f64().unwrap();
+    // The reference app: text from 440.5 to 495.5 and from 291.6 to 313.2 pt; clicks at
+    // y = 291 – 310 go into it, those at 314 – 350 through the box.
+    let near = |got: f64, want: f64| assert!((got - want).abs() < 6.0, "{got} for {want}");
+    near(at("cx") - at("w") / 2.0, 440.5);
+    near(at("cx") + at("w") / 2.0, 495.5);
+    near(at("cy") - at("h") / 2.0, 291.6);
+    near(at("cy") + at("h") / 2.0, 313.2);
+}
+
+/// The equation box of slide 1 in `mc:AlternateContent`, as other software writes it: picked on
+/// its glyphs, moved and copied, both branches kept in the saved file.
+#[test]
+fn an_equation_in_alternate_content_is_a_shape() {
+    let deck = include_bytes!("../../../tests/corpus/slide/slide-equation.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(deck, "slide-equation.pptx").unwrap();
+    let slide = |e: &Engine| {
+        let pkg =
+            bo_opc::Package::read(&e.save_pptx().unwrap(), &bo_opc::Limits::default()).unwrap();
+        let part = pkg.part("/ppt/slides/slide1.xml").unwrap();
+        String::from_utf8(part.data.clone()).unwrap()
+    };
+    let before = slide(&e);
+    // On the glyphs (the reference app: 440.7 – 495.3 × 147.6 – 169.2 pt).
+    let boxes = json(&run(&mut e, r#"{"cmd":"shapeBoxes"}"#))["shapeBoxes"]["shapes"].clone();
+    let zone = boxes.as_array().unwrap().iter().find(|s| s["id"] == 4);
+    let text = &zone.unwrap()["text"];
+    let (x, y) = (text["cx"].as_f64().unwrap(), text["cy"].as_f64().unwrap());
+    assert!((x - 468.0).abs() < 3.0 && (y - 158.4).abs() < 3.0);
+    let r = run(&mut e, r#"{"cmd":"click","x":468,"y":158}"#);
+    assert_eq!(r.selection[0].id, 4);
+    assert!(r.selection[0].equation);
+    // 10 pt = 127000 EMU: the box of the choice and of the fallback move, nothing else changes.
+    run(
+        &mut e,
+        r#"{"cmd":"transform","transform":{"kind":"move","dx":10,"dy":0},"snap":false}"#,
+    );
+    let (was, now) = (
+        r#"<a:off x="3657600" y="1828800"/>"#,
+        r#"<a:off x="3784600" y="1828800"/>"#,
+    );
+    assert_eq!(before.matches(was).count(), 2);
+    let moved = slide(&e);
+    assert_eq!(moved, before.replace(was, now));
+    // A copy has an id of its own, the same in both branches.
+    let r = run(&mut e, r#"{"cmd":"duplicate"}"#);
+    let copy = slide(&e);
+    assert_eq!(copy.matches("<mc:AlternateContent").count(), 2);
+    let id = format!(r#"id="{}""#, r.selection[0].id);
+    assert_ne!(r.selection[0].id, 4);
+    assert_eq!(copy.matches(id.as_str()).count(), 2);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(slide(&e), before);
+}
+
+#[test]
 fn a_selected_table_takes_the_table_commands_without_a_cell() {
     let mut e = open();
     let r = run(&mut e, r#"{"cmd":"insertTable","rows":3,"cols":2}"#);
@@ -360,7 +428,7 @@ fn an_unfilled_box_holding_an_equation_is_met_by_a_click() {
             .join("../../tests/corpus/slide/slide-equation.pptx"),
     )
     .unwrap();
-    let mut e = Engine::new();
+    let mut e = Engine::with_bundled_fonts();
     e.open(&bytes, "slide-equation.pptx").unwrap();
     // The text box of the equation; it has no fill and no text beside it.
     let r = run(&mut e, r#"{"cmd":"click","x":468,"y":324}"#);
@@ -377,8 +445,7 @@ fn an_unfilled_box_holding_an_equation_is_met_by_a_click() {
             .unwrap()
             .clone()
     };
-    // Left out of the answer when false.
-    assert_ne!(zones(true)["hollow"], true);
-    // The title without one is still met at its text and edge only.
+    // The glyphs are a zone of their own, like text; the title is met in the same way.
+    assert!(zones(true)["text"]["w"].as_f64().unwrap() > 0.0);
     assert_eq!(zones(false)["hollow"], true);
 }

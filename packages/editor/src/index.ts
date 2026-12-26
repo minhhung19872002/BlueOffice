@@ -20,7 +20,13 @@ export {
   type ChartDialogProps,
   type ChartDraft,
 } from './chart/ChartDialog';
-export { chartPreviewCommand, newChartDraft, sameDraft } from './chart/chartDraft';
+export {
+  changedFields,
+  chartPreviewCommand,
+  kindFields,
+  newChartDraft,
+  sameDraft,
+} from './chart/chartDraft';
 export {
   SelectDataDialog,
   chartSourceOf,

@@ -10,16 +10,21 @@ khóa, token, chứng thư hay email.
 | `wip/cloud-handoff-bluedoc` | `6a3d9a14` | sau khi chạy lại vài ca trình duyệt |
 | `wip/cloud-handoff-blueslide` | `60e36433` | sau khi chạy đủ bộ engine và trình duyệt |
 | `wip/cloud-handoff-bluesheet` | `63a40f16` | chưa: còn hai lỗi hiển thị |
-| `wip/cloud-handoff-pdf` | `6179e07c` | chưa: commit cuối chưa biên dịch xong |
+| `wip/cloud-handoff-pdf` | `4b089d15` | được: biên dịch, clippy và test đạt trên Windows; chưa thử trong ứng dụng |
 
-## Xung đột (thử bằng `git merge-tree`, 2026-12-26 chiều)
-- Với `main` (`bd9cb3a8`): từng nhánh gộp riêng đều không xung đột. Chưa thử gộp lần lượt cả năm.
-- BlueDoc với `cloud-doc-draw`, `cloud-doc-shapes`, `cloud-doc-review`: `bo-engine/src/lib.rs`, `BlueEditor.tsx`
-  (`cloud-doc-review` thêm `queryCommands.ts`).
-- BlueSheet với `cloud-sheet-data`: `sheet/view_cmd.rs`, `notes.tsx`, `queries.test.tsx`.
-- BlueSlide với `cloud-doc-shapes`, `cloud-doc-review`: `sheet-frames-excel.spec.ts`.
-- PDF với `cloud-reader`: `reader_view.rs`; với `cloud-editor-pdf` thêm `bo-ui/src/lib.rs` và hai tệp i18n.
-  Hai nhánh cloud này xung đột cùng chỗ với cả ba nhánh app còn lại, vì PDF vòng 30–31 nằm trong `merge/next3`.
+## Xung đột (thử bằng `git merge-tree`, 2026-12-26 tối, `main` = `a7d0e210`)
+Gộp lần lượt vào `main` theo thứ tự dưới đây:
+
+| Thứ tự | Nhánh | Tệp xung đột |
+|---|---|---|
+| 1 | `merge-next3` | không |
+| 2 | `bluedoc` | `bo-engine/src/lib.rs`, `BlueEditor.tsx`, `queryCommands.ts` |
+| 3 | `blueslide` | `sheet-frames-excel.spec.ts` |
+| 4 | `bluesheet` | `sheet/view_cmd.rs`, `notes.tsx`, `queries.test.tsx`; thêm `bo-binary/src/xls_chart.rs` khi BlueSlide đã vào trước |
+| 5 | `pdf` | không |
+
+- PDF với hai nhánh chưa vào `main`: `cloud-reader` ở `reader_view.rs`; `cloud-editor-pdf` thêm `bo-ui/src/lib.rs`
+  và hai tệp i18n.
 
 ## merge/next3
 - Có: PDF vòng 31 (`3a5b84c8`), sửa màu mong đợi của `sheet_quick_analysis`, hợp đồng add-in P-OFFICE-15 trong PROGRESS.
@@ -64,10 +69,13 @@ khóa, token, chứng thư hay email.
 
 ## PDF (BlueReader, BlueEditor) vòng 32
 - `bddb4b40` (bo-sign): khóa tài liệu và chữ ký trên nhiều trang; clippy và test đạt.
-- `6179e07c` là commit dở: Sign Document, Manage Signatures, bố cục hộp in, phương án khi Windows từ chối font lúc in,
-  chữ in và ảnh xuất bằng nét xám thay vì viền màu ClearType, mở PDF thành tab trong cùng cửa sổ, thả tệp, Ctrl+Tab.
-- Đạt trước các sửa cuối: `print32`, `marks31` 6, `looks32` 1, `paper32` 3.
-- Chưa chạy: biên dịch bản cuối, clippy, `ids25` (17 đạt, 1 lỗi, đã sửa), bo-pdfread, test tab và một cửa sổ, toàn bộ bo-ui, bản release.
+- `6179e07c`: Sign Document, Manage Signatures, bố cục hộp in, phương án khi Windows từ chối font lúc in, chữ in và
+  ảnh xuất bằng nét xám thay vì viền màu ClearType, mở PDF thành tab trong cùng cửa sổ, thả tệp, Ctrl+Tab.
+- `4b089d15`: sửa bảy lỗi clippy, không đổi hành vi.
+- Đạt trên `4b089d15` (Windows): fmt, clippy `-D warnings` và 1622 test của bo-sign, bo-pdfread, bo-ui, bo-gpu-win,
+  bo-native-win, 0 lỗi (24 test đánh dấu bỏ qua).
+- Chưa chạy: bản release (bị dừng vì máy thiếu RAM), thử trong ứng dụng, so với bản đối chiếu, bo-sign với các
+  feature `http,pkcs12,pkcs11`.
 
 ## Cần thử trên Windows sau khi cloud gộp xong
 Phiên Windows không gộp và không sửa tiếp các nhánh này. Chờ `main` ổn định rồi build và thử một lượt.

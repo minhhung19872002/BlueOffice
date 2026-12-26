@@ -934,7 +934,7 @@ fn table(cx: &Ctx<'_>, t: &bo_model::slide::Table) -> FlatTable {
     let style = style_id
         .as_deref()
         .filter(|id| !id.is_empty())
-        .map(|id| crate::table_style::resolve(cx.pres, id));
+        .map(|id| crate::table_style::resolve(cx.pres, cx.theme, id));
     let stack = super::table_text_stack(cx.pres, cx.level);
     let (nr, nc) = (t.rows.len(), t.grid.len());
     let border = |l: Option<&bo_model::slide::Line>| match l {

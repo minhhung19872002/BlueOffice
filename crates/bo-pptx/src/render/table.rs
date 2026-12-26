@@ -1,0 +1,584 @@
+//! Tables (ECMA-376 Part 1, §21.1.3): what is behind the cells, their fills, borders and
+//! text, with the table style (§20.1.4.2.26 tblStyle).
+
+use super::{
+    bullet_pictures, draw_shadow, line_deco, make_stroke, paint_fill, rect_segs, table_text_stack,
+    wrap_transform, Aff, Ctx, EMU_PT,
+};
+use crate::inherit::{clr_map_of, theme_of, Level};
+use crate::table_style::{cell_style, resolve, table_look, table_props, CellLook};
+use crate::text_layout::{draw_text, TextEnv, TextGeometry};
+use bo_drawingml::color::ColorContext;
+use bo_drawingml::geom::{rect_geometry, FillMode};
+use bo_drawingml::props::parse_line;
+use bo_model::slide::{
+    BodyProps, CellProps, Color, Effect, Fill, Line, Presentation, RunProps, Table, TextBody,
+    TextRun, Theme,
+};
+use bo_render::{Command, PathSeg};
+use bo_text::FontManager;
+use std::collections::BTreeMap;
+
+/// Attribute of `tcPr` the model keeps as it was read (`vert`, `anchorCtr`, …).
+fn attr<'a>(p: &'a CellProps, name: &str) -> Option<&'a str> {
+    p.attrs
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.as_str())
+}
+
+/// Text direction of a cell (§21.1.3.17 tcPr `vert`), `None` when horizontal.
+pub fn cell_vert(p: &CellProps) -> Option<&str> {
+    attr(p, "vert").filter(|v| *v != "horz")
+}
+
+/// Column and row edges, points.
+fn edges(t: &Table) -> (Vec<f64>, Vec<f64>) {
+    let sum = |it: &mut dyn Iterator<Item = i64>| {
+        let mut out = vec![0.0];
+        for v in it {
+            out.push(out.last().copied().unwrap_or(0.0) + v as f64 / EMU_PT);
+        }
+        out
+    };
+    (
+        sum(&mut t.grid.iter().map(|c| c.w)),
+        sum(&mut t.rows.iter().map(|r| r.h)),
+    )
+}
+
+/// How a cell's text lies in its box.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    None,
+    /// Read downwards (`vert`, `eaVert`).
+    Right,
+    /// Read upwards (`vert270`).
+    Left,
+    /// Upright letters below each other (`wordArtVert`).
+    Stacked,
+}
+
+fn turn_of(p: &CellProps) -> Turn {
+    match cell_vert(p) {
+        Some("vert270") => Turn::Left,
+        Some("wordArtVert" | "wordArtVertRtl") => Turn::Stacked,
+        Some(_) => Turn::Right,
+        None => Turn::None,
+    }
+}
+
+/// Body properties of a cell's text: its margins and anchor (§21.1.3.17 tcPr, by default
+/// 0.1" at the sides and 0.05" above and below), turned with the text.
+fn body_props(tb: &TextBody, p: &CellProps) -> BodyProps {
+    let m = [
+        p.mar_l.unwrap_or(91_440),
+        p.mar_t.unwrap_or(45_720),
+        p.mar_r.unwrap_or(91_440),
+        p.mar_b.unwrap_or(45_720),
+    ];
+    // The side of the cell at the text's left, top, right and bottom.
+    let [l, t, r, b] = match turn_of(p) {
+        Turn::Right => [m[1], m[2], m[3], m[0]],
+        Turn::Left => [m[3], m[0], m[1], m[2]],
+        _ => m,
+    };
+    let mut bp = tb.body_pr.clone();
+    (bp.l_ins, bp.t_ins, bp.r_ins, bp.b_ins) = (Some(l), Some(t), Some(r), Some(b));
+    bp.anchor.clone_from(&p.anchor);
+    if matches!(attr(p, "anchorCtr"), Some("1" | "true")) {
+        bp.anchor_ctr = Some(true);
+    }
+    bp
+}
+
+/// Every letter on a line of its own.
+fn stacked(tb: &TextBody) -> TextBody {
+    let mut out = tb.clone();
+    for p in &mut out.paragraphs {
+        let mut runs: Vec<TextRun> = Vec::new();
+        for r in std::mem::take(&mut p.runs) {
+            if let TextRun::Run { props, text } | TextRun::Field { props, text, .. } = r {
+                for c in text.chars() {
+                    if !runs.is_empty() {
+                        runs.push(TextRun::Break {
+                            props: props.clone(),
+                        });
+                    }
+                    runs.push(TextRun::Run {
+                        props: props.clone(),
+                        text: c.to_string(),
+                    });
+                }
+            } else {
+                runs.push(r);
+            }
+        }
+        p.runs = runs;
+    }
+    out
+}
+
+/// The look a table's style gives each grid position; empty without a style.
+struct Looks(Vec<Vec<CellLook>>);
+
+impl Looks {
+    fn of(pres: &Presentation, theme: Option<&Theme>, t: &Table) -> Looks {
+        let (flags, id) = table_props(t.props.as_ref());
+        let Some(st) = id
+            .filter(|i| !i.is_empty())
+            .map(|i| resolve(pres, theme, &i))
+        else {
+            return Looks(Vec::new());
+        };
+        let (rows, cols) = (t.rows.len(), t.grid.len());
+        Looks(
+            (0..rows)
+                .map(|r| {
+                    (0..cols)
+                        .map(|c| cell_style(&st, flags, r, c, rows, cols))
+                        .collect()
+                })
+                .collect(),
+        )
+    }
+
+    fn at(&self, r: usize, c: usize) -> Option<&CellLook> {
+        self.0.get(r)?.get(c)
+    }
+
+    /// Text of cell (r, c) with the style's colour, bold and italic.
+    fn text(&self, tb: &TextBody, r: usize, c: usize) -> TextBody {
+        match self.at(r, c) {
+            Some((_, color, bold, italic, _)) => {
+                super::styled_text(tb, &(color.clone(), *bold, *italic))
+            }
+            None => tb.clone(),
+        }
+    }
+}
+
+/// The merge anchor over each grid position (§21.1.3.16 tc gridSpan / rowSpan).
+fn anchors(t: &Table) -> Vec<Vec<(usize, usize)>> {
+    let (rows, cols) = (t.rows.len(), t.grid.len());
+    let mut out: Vec<Vec<(usize, usize)>> = (0..rows)
+        .map(|r| (0..cols).map(|c| (r, c)).collect())
+        .collect();
+    for (r, row) in t.rows.iter().enumerate() {
+        for (c, cell) in row.cells.iter().enumerate().take(cols) {
+            if cell.h_merge == Some(true) || cell.v_merge == Some(true) {
+                continue;
+            }
+            let rs = cell.row_span.unwrap_or(1).max(1) as usize;
+            let cs = cell.grid_span.unwrap_or(1).max(1) as usize;
+            for line in out.iter_mut().take(r + rs).skip(r) {
+                for at in line.iter_mut().take(c + cs).skip(c) {
+                    *at = (r, c);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Caret geometry of the text of table cell (`row`, `col`) (its merge anchor), the cell's
+/// box `[x, y, w, h]` in points from the table's top-left corner, and the turn of the text
+/// in degrees; the geometry is relative to that box — turned about its centre, its width
+/// and height swapped, when the text is (same layout as the drawn cell).
+pub fn table_cell_text_geometry(
+    pres: &Presentation,
+    slide: usize,
+    t: &Table,
+    row: usize,
+    col: usize,
+    fonts: &mut FontManager,
+) -> Option<(TextGeometry, [f64; 4], f64)> {
+    let level = Level::Slide(slide);
+    let (xs, ys) = edges(t);
+    let cell = t.rows.get(row)?.cells.get(col)?;
+    if col >= t.grid.len() {
+        return None;
+    }
+    let span = cell.grid_span.unwrap_or(1).max(1) as usize;
+    let rspan = cell.row_span.unwrap_or(1).max(1) as usize;
+    let (x0, x1) = (xs[col], xs[(col + span).min(xs.len() - 1)]);
+    let (y0, y1) = (ys[row], ys[(row + rspan).min(ys.len() - 1)]);
+    let (w, h) = (x1 - x0, y1 - y0);
+    let props = cell.props.clone().unwrap_or_default();
+    let empty = TextBody::default();
+    let theme = theme_of(pres, level);
+    let tb = Looks::of(pres, theme, t).text(cell.text.as_ref().unwrap_or(&empty), row, col);
+    let bp = body_props(&tb, &props);
+    let stack = table_text_stack(pres, level);
+    let clr_map = clr_map_of(pres, level);
+    let env = TextEnv {
+        theme,
+        colors: ColorContext {
+            theme,
+            clr_map: &clr_map,
+            ph_clr: None,
+        },
+        slide_number: slide + 1,
+        // Geometry only: link colours do not move the text.
+        part: "",
+        rels: &[],
+        followed: &[],
+    };
+    let (lw, lh, turn) = match turn_of(&props) {
+        Turn::Right => (h, w, 90.0),
+        Turn::Left => (h, w, 270.0),
+        _ => (w, h, 0.0),
+    };
+    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, [0.0, 0.0, lw, lh], &env, fonts);
+    Some((g, [x0, y0, w, h], turn))
+}
+
+/// The least height of each row, points: what its text needs (§21.1.3.18 tr `h`). Text of
+/// merged and of turned cells does not count.
+pub fn table_row_needs(
+    pres: &Presentation,
+    slide: usize,
+    t: &Table,
+    fonts: &mut FontManager,
+) -> Vec<f64> {
+    let mut out = vec![0.0; t.rows.len()];
+    for (r, row) in t.rows.iter().enumerate() {
+        for (c, cell) in row.cells.iter().enumerate() {
+            let covered = cell.h_merge == Some(true) || cell.v_merge == Some(true);
+            let turned = cell.props.as_ref().is_some_and(|p| cell_vert(p).is_some());
+            if covered || turned || cell.row_span.unwrap_or(1) > 1 {
+                continue;
+            }
+            if let Some((g, _, _)) = table_cell_text_geometry(pres, slide, t, r, c, fonts) {
+                out[r] = f64::max(out[r], g.content_height);
+            }
+        }
+    }
+    out
+}
+
+/// A border candidate: the cell's own line wins over the style's.
+struct Side {
+    line: Line,
+    own: bool,
+}
+
+fn visible(l: &Line) -> bool {
+    !matches!(l.fill, None | Some(Fill::None | Fill::Group)) && l.w != Some(0)
+}
+
+/// Line `side` (0 left, 1 right, 2 top, 3 bottom) at grid position (r, c).
+fn side(
+    t: &Table,
+    looks: &Looks,
+    anchor: (usize, usize),
+    at: (usize, usize),
+    i: usize,
+) -> Option<Side> {
+    let own = |(r, c): (usize, usize)| {
+        let p = t.rows.get(r)?.cells.get(c)?.props.as_ref()?;
+        [&p.ln_l, &p.ln_r, &p.ln_t, &p.ln_b][i].clone()
+    };
+    if let Some(line) = own(at).or_else(|| own(anchor)) {
+        return Some(Side { line, own: true });
+    }
+    let line = looks.at(at.0, at.1)?.4[i].clone()?;
+    Some(Side { line, own: false })
+}
+
+/// The one line drawn between two cells: a cell's own before the style's, then the wider;
+/// of two alike the one of the later cell.
+fn between(a: Option<Side>, b: Option<Side>) -> Option<Line> {
+    let rank = |s: &Side| {
+        (
+            s.own,
+            if visible(&s.line) {
+                s.line.w.unwrap_or(12_700)
+            } else {
+                -1
+            },
+        )
+    };
+    let best = match (a, b) {
+        (Some(a), Some(b)) => {
+            if rank(&a) > rank(&b) {
+                a
+            } else {
+                b
+            }
+        }
+        (a, b) => a.or(b)?,
+    };
+    visible(&best.line).then_some(best.line)
+}
+
+fn stroke(
+    cx: &Ctx<'_>,
+    l: &Line,
+    (ax, ay): (f64, f64),
+    (bx, by): (f64, f64),
+    out: &mut Vec<Command>,
+) {
+    let Some(s) = make_stroke(cx, l, None, 1.0) else {
+        return;
+    };
+    let segs = vec![
+        PathSeg::M(ax as f32, ay as f32),
+        PathSeg::L(bx as f32, by as f32),
+    ];
+    let size = ((bx - ax).abs(), (by - ay).abs());
+    match line_deco(
+        cx,
+        l,
+        None,
+        &s,
+        Aff::translate(ax.min(bx), ay.min(by)),
+        size,
+    ) {
+        Some(d) => bo_render::linefmt::commands(&segs, &s, &d, 1.0, (0.0, 0.0), out),
+        None => out.push(Command::Path {
+            segs,
+            fill: None,
+            stroke: Some(s),
+        }),
+    }
+}
+
+/// The line at place `i` along grid line `k`: outer `None` inside a merged cell.
+#[allow(clippy::option_option)] // No edge, an edge without a line, a line.
+fn line_at(
+    t: &Table,
+    looks: &Looks,
+    over: &[Vec<(usize, usize)>],
+    vertical: bool,
+    k: usize,
+    i: usize,
+) -> Option<Option<Line>> {
+    // The cells before and after the grid line.
+    let (count, before, after) = if vertical {
+        (t.grid.len(), k.checked_sub(1).map(|c| (i, c)), (i, k))
+    } else {
+        (t.rows.len(), k.checked_sub(1).map(|r| (r, i)), (k, i))
+    };
+    let after = (k < count).then_some(after);
+    let anchor = |p: Option<(usize, usize)>| p.map(|(r, c)| over[r][c]);
+    if before.is_some() && anchor(before) == anchor(after) {
+        return None;
+    }
+    let (last, first) = if vertical { (1, 0) } else { (3, 2) };
+    Some(between(
+        before.and_then(|p| side(t, looks, over[p.0][p.1], p, last)),
+        after.and_then(|p| side(t, looks, over[p.0][p.1], p, first)),
+    ))
+}
+
+/// Edges of cells no border is drawn on, `[x0, y0, x1, y1]` in points from the corner of the
+/// table (View Gridlines).
+pub fn table_plain_edges(pres: &Presentation, slide: usize, t: &Table) -> Vec<[f64; 4]> {
+    let looks = Looks::of(pres, theme_of(pres, Level::Slide(slide)), t);
+    let (rows, cols) = (t.rows.len(), t.grid.len());
+    if t.rows.iter().any(|r| r.cells.len() < cols) {
+        return Vec::new();
+    }
+    let (xs, ys) = edges(t);
+    let over = anchors(t);
+    let mut out = Vec::new();
+    for k in 0..=cols {
+        for i in 0..rows {
+            if line_at(t, &looks, &over, true, k, i) == Some(None) {
+                out.push([xs[k], ys[i], xs[k], ys[i + 1]]);
+            }
+        }
+    }
+    for k in 0..=rows {
+        for i in 0..cols {
+            if line_at(t, &looks, &over, false, k, i) == Some(None) {
+                out.push([xs[i], ys[k], xs[i + 1], ys[k]]);
+            }
+        }
+    }
+    out
+}
+
+/// Borders along the grid; equal neighbours are one line.
+fn draw_borders(cx: &Ctx<'_>, t: &Table, looks: &Looks, out: &mut Vec<Command>) {
+    let (rows, cols) = (t.rows.len(), t.grid.len());
+    let (xs, ys) = edges(t);
+    let over = anchors(t);
+    for vertical in [true, false] {
+        let (lines, along, at, pos) = if vertical {
+            (cols, rows, &xs, &ys)
+        } else {
+            (rows, cols, &ys, &xs)
+        };
+        for (k, &fixed) in at.iter().enumerate().take(lines + 1) {
+            let mut run: Option<(usize, Line)> = None;
+            for i in 0..=along {
+                let next = (i < along)
+                    .then(|| line_at(t, looks, &over, vertical, k, i))
+                    .flatten()
+                    .flatten();
+                if let Some((from, l)) = run.take_if(|(_, l)| next.as_ref() != Some(l)) {
+                    let (a, b) = (pos[from], pos[i]);
+                    if vertical {
+                        stroke(cx, &l, (fixed, a), (fixed, b), out);
+                    } else {
+                        stroke(cx, &l, (a, fixed), (b, fixed), out);
+                    }
+                }
+                if let (None, Some(l)) = (&run, next) {
+                    run = Some((i, l));
+                }
+            }
+        }
+    }
+}
+
+/// §21.1.3.13 tbl, its top-left corner at the origin.
+pub(super) fn draw_table(
+    cx: &Ctx<'_>,
+    t: &Table,
+    fonts: &mut FontManager,
+    images: &mut BTreeMap<String, Vec<u8>>,
+    page: &mut Vec<Command>,
+) {
+    let (xs, ys) = edges(t);
+    let (cols, rows) = (t.grid.len(), t.rows.len());
+    let size = (xs[cols], ys[rows]);
+    let looks = Looks::of(cx.pres, cx.theme, t);
+    let table = table_look(cx.pres, cx.theme, t.props.as_ref());
+    let own = |r: usize, c: usize| t.rows[r].cells[c].props.clone().unwrap_or_default();
+    let mut out = Vec::new();
+
+    // Cells that are drawn: position, box and fill.
+    let mut cells = Vec::new();
+    for (r, row) in t.rows.iter().enumerate() {
+        for (c, cell) in row.cells.iter().enumerate().take(cols) {
+            if cell.h_merge == Some(true) || cell.v_merge == Some(true) {
+                continue;
+            }
+            let cs = cell.grid_span.unwrap_or(1).max(1) as usize;
+            let rs = cell.row_span.unwrap_or(1).max(1) as usize;
+            let (w, h) = (
+                xs[(c + cs).min(cols)] - xs[c],
+                ys[(r + rs).min(rows)] - ys[r],
+            );
+            let props = own(r, c);
+            let fill = props
+                .fill
+                .clone()
+                .or_else(|| looks.at(r, c).and_then(|l| l.0.clone()));
+            cells.push((r, c, w, h, props, fill));
+        }
+    }
+
+    let is_paint = |f: &Fill| !matches!(f, Fill::None | Fill::Group);
+    let filled = table.fill.as_ref().is_some_and(is_paint)
+        || cells.iter().any(|c| c.5.as_ref().is_some_and(is_paint));
+    let shadow = table.effects.iter().find_map(|e| match e {
+        Effect::OuterShadow(s) => Some(s),
+        _ => None,
+    });
+    if let (Some(s), true) = (shadow, filled) {
+        draw_shadow(cx, s, &rect_geometry(size.0, size.1), Aff::ID, &mut out);
+    }
+    let mut paint = |f: &Fill, aff: Aff, (w, h): (f64, f64), out: &mut Vec<Command>| {
+        let segs = rect_segs(aff, w, h);
+        paint_fill(cx, f, None, &segs, aff, (w, h), FillMode::Norm, images, out);
+    };
+    if let Some(f) = &table.fill {
+        paint(f, Aff::ID, size, &mut out);
+    }
+    for (r, c, w, h, _, fill) in &cells {
+        if let Some(f) = fill {
+            paint(f, Aff::translate(xs[*c], ys[*r]), (*w, *h), &mut out);
+        }
+    }
+    draw_borders(cx, t, &looks, &mut out);
+    for (r, c, w, h, props, _) in &cells {
+        let (x, y) = (xs[*c], ys[*r]);
+        // §21.1.3.11 lnTlToBr, §21.1.3.6 lnBlToTr.
+        for e in &props.extra {
+            let ends = match e.xml.local() {
+                "lnTlToBr" => ((x, y), (x + w, y + h)),
+                "lnBlToTr" => ((x, y + h), (x + w, y)),
+                _ => continue,
+            };
+            let l = parse_line(&e.xml);
+            if visible(&l) {
+                stroke(cx, &l, ends.0, ends.1, &mut out);
+            }
+        }
+    }
+
+    let env = TextEnv {
+        theme: cx.theme,
+        colors: cx.colors(None),
+        slide_number: cx.slide_number,
+        part: cx.part,
+        rels: cx.rels,
+        followed: &cx.opts.followed,
+    };
+    let stack = table_text_stack(cx.pres, cx.level);
+    for (r, c, w, h, props, _) in &cells {
+        let Some(tb) = &t.rows[*r].cells[*c].text else {
+            continue;
+        };
+        let mut tb = looks.text(tb, *r, *c);
+        let bp = body_props(&tb, props);
+        let at = Aff::translate(xs[*c], ys[*r]);
+        let (aff, w, h) = match turn_of(props) {
+            Turn::Right => (at.then(Aff([0.0, 1.0, -1.0, 0.0, *w, 0.0])), *h, *w),
+            Turn::Left => (at.then(Aff([0.0, -1.0, 1.0, 0.0, 0.0, *h])), *h, *w),
+            Turn::Stacked => {
+                tb = stacked(&tb);
+                (at, *w, *h)
+            }
+            Turn::None => (at, *w, *h),
+        };
+        let mut cmds = Vec::new();
+        draw_text(&tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts, &mut cmds);
+        bullet_pictures(cx, &mut cmds, images);
+        wrap_transform(aff, cmds, &mut out);
+    }
+    if let Some(rf) = crate::shape_fx::reflection_in(&table.effects) {
+        crate::shape_fx::draw_reflection(&rf, [0.0, 0.0, size.0, size.1], &out, page);
+    }
+    page.append(&mut out);
+}
+
+/// Apply a table style's text colour / bold / italic (tcTxStyle) to runs that
+/// do not set them.
+pub(super) fn styled_text(
+    tb: &TextBody,
+    (color, bold, italic): &(Option<Color>, Option<bool>, Option<bool>),
+) -> TextBody {
+    let apply = |p: &mut RunProps| {
+        if p.fill.is_none() {
+            if let Some(c) = color {
+                p.fill = Some(Fill::Solid(c.clone()));
+            }
+        }
+        if p.b.is_none() {
+            p.b = *bold;
+        }
+        if p.i.is_none() {
+            p.i = *italic;
+        }
+    };
+    let mut out = tb.clone();
+    for para in &mut out.paragraphs {
+        for r in &mut para.runs {
+            match r {
+                TextRun::Run { props, .. }
+                | TextRun::Break { props }
+                | TextRun::Field { props, .. } => apply(props),
+                TextRun::Other(_) => {}
+            }
+        }
+        if let Some(p) = &mut para.end_props {
+            apply(p);
+        }
+    }
+    out
+}

@@ -12,8 +12,8 @@ use bo_drawingml::props::parse_effects;
 use bo_layout::{ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
     Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
-    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, Table, TextBody,
-    Theme, Xfrm,
+    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, TextBody, Theme,
+    Xfrm,
 };
 use bo_render::{Command, GradientStop, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
@@ -23,6 +23,9 @@ const EMU_PT: f64 = 12_700.0;
 
 pub mod flat;
 mod picture;
+pub mod table;
+
+use table::{draw_table, styled_text};
 
 /// Options for [`render_slide`].
 #[derive(Debug, Clone, Default)]
@@ -1946,6 +1949,7 @@ fn draw_shape_text(
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
     let fx = draw_text_fx(tb, &bp, &stack, geom.text_rect, &env, fonts, &mut cmds);
+    bullet_pictures(cx, &mut cmds, images);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
     // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
     let warp = ch.iter().find_map(|s| {
@@ -2061,97 +2065,30 @@ fn table_text_stack(pres: &Presentation, level: Level) -> TextStyleStack {
     }
 }
 
-/// Cell text with the table style's text colour/bold/italic and its body properties
-/// with the cell margins and anchor (§21.1.3.17 tcPr), as drawn by [`draw_table`].
-fn cell_text_body(
-    pres: &Presentation,
-    t: &Table,
-    ri: usize,
-    ci: usize,
-) -> Option<(TextBody, bo_model::slide::BodyProps)> {
-    let rows = t.rows.len();
-    let cols = t.grid.len();
-    let cell = t.rows.get(ri)?.cells.get(ci)?;
-    let mut props = cell.props.clone().unwrap_or_default();
-    let (flags, style_id) = crate::table_style::table_props(t.props.as_ref());
-    let style = style_id
-        .as_deref()
-        .filter(|id| !id.is_empty())
-        .map(|id| crate::table_style::resolve(pres, id));
-    let mut text_style = (None, None, None);
-    if let Some(st) = &style {
-        let (fill, color, bold, italic, _) =
-            crate::table_style::cell_style(st, flags, ri, ci, rows, cols);
-        if props.fill.is_none() {
-            props.fill = fill;
+/// Pictures named by the bullets in `cmds` (§21.1.2.4.2 buBlip): their bytes are added to
+/// `images` and their proportions kept.
+fn bullet_pictures(cx: &Ctx<'_>, cmds: &mut [Command], images: &mut BTreeMap<String, Vec<u8>>) {
+    for c in cmds {
+        let Command::Image { y, w, h, image, .. } = c else {
+            continue;
+        };
+        if !images.contains_key(image) {
+            let Some(data) = cx.pres.part_data(image) else {
+                continue;
+            };
+            images.insert(image.clone(), data.to_vec());
         }
-        text_style = (color, bold, italic);
+        if let Some((pw, ph)) = images.get(image).and_then(|d| image_pixels(d)) {
+            let k = pw as f32 / (ph as f32).max(1.0);
+            if k > 1.0 {
+                let side = *h;
+                *h = side / k;
+                *y += side - *h;
+            } else {
+                *w *= k;
+            }
+        }
     }
-    let empty = TextBody::default();
-    let tb = cell.text.as_ref().unwrap_or(&empty);
-    let tb = if text_style == (None, None, None) {
-        tb.clone()
-    } else {
-        styled_text(tb, &text_style)
-    };
-    let mut bp = tb.body_pr.clone();
-    bp.l_ins = Some(props.mar_l.unwrap_or(91_440));
-    bp.r_ins = Some(props.mar_r.unwrap_or(91_440));
-    bp.t_ins = Some(props.mar_t.unwrap_or(45_720));
-    bp.b_ins = Some(props.mar_b.unwrap_or(45_720));
-    bp.anchor.clone_from(&props.anchor);
-    Some((tb, bp))
-}
-
-/// Caret geometry of the text of table cell (`row`, `col`) (its merge anchor) and
-/// the cell's box `[x, y, w, h]` in points from the table's top-left corner; the
-/// geometry is relative to that box (same layout as the rendered cell).
-pub fn table_cell_text_geometry(
-    pres: &Presentation,
-    slide: usize,
-    t: &Table,
-    row: usize,
-    col: usize,
-    fonts: &mut FontManager,
-) -> Option<(crate::text_layout::TextGeometry, [f64; 4])> {
-    let level = Level::Slide(slide);
-    let cols: Vec<f64> = t.grid.iter().map(|c| c.w as f64 / EMU_PT).collect();
-    let mut col_x = vec![0.0];
-    for w in &cols {
-        col_x.push(col_x.last().copied().unwrap_or(0.0) + w);
-    }
-    let rows: Vec<f64> = t.rows.iter().map(|r| r.h as f64 / EMU_PT).collect();
-    let mut row_y = vec![0.0];
-    for h in &rows {
-        row_y.push(row_y.last().copied().unwrap_or(0.0) + h);
-    }
-    let cell = t.rows.get(row)?.cells.get(col)?;
-    if col >= cols.len() {
-        return None;
-    }
-    let span = cell.grid_span.unwrap_or(1).max(1) as usize;
-    let rspan = cell.row_span.unwrap_or(1).max(1) as usize;
-    let (x0, x1) = (col_x[col], col_x[(col + span).min(cols.len())]);
-    let (y0, y1) = (row_y[row], row_y[(row + rspan).min(rows.len())]);
-    let (w, h) = (x1 - x0, y1 - y0);
-    let (tb, bp) = cell_text_body(pres, t, row, col)?;
-    let stack = table_text_stack(pres, level);
-    let clr_map = clr_map_of(pres, level);
-    let env = TextEnv {
-        theme: theme_of(pres, level),
-        colors: ColorContext {
-            theme: theme_of(pres, level),
-            clr_map: &clr_map,
-            ph_clr: None,
-        },
-        slide_number: slide + 1,
-        // Geometry only: link colours do not move the text.
-        part: "",
-        rels: &[],
-        followed: &[],
-    };
-    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts);
-    Some((g, [x0, y0, w, h]))
 }
 
 fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
@@ -2177,7 +2114,7 @@ fn draw_frame(
     let aff = frame.shape_aff(&f.xfrm, r);
     let mut cmds = Vec::new();
     match &f.content {
-        GraphicContent::Table(t) => draw_table(cx, t, fonts, &mut cmds),
+        GraphicContent::Table(t) => draw_table(cx, t, fonts, images, &mut cmds),
         // §21.2.2.27 chart reference → chart part (cached values).
         GraphicContent::Other(gd)
             if f.uri == bo_drawingml::chart::URI_CHART || f.uri == bo_xlsx::chartex::CX_NS =>
@@ -2506,171 +2443,6 @@ fn text_shadow() -> bo_model::slide::Extra {
         key: 0,
         xml: el("a:effectLst", &[], vec![shadow]),
     }
-}
-
-/// §21.1.3 table: cell fills, borders and text, with the table style (§20.1.4.2.26).
-fn draw_table(cx: &Ctx<'_>, t: &Table, fonts: &mut FontManager, out: &mut Vec<Command>) {
-    let cols: Vec<f64> = t.grid.iter().map(|c| c.w as f64 / EMU_PT).collect();
-    let mut col_x = vec![0.0];
-    for w in &cols {
-        col_x.push(col_x.last().copied().unwrap_or(0.0) + w);
-    }
-    let rows: Vec<f64> = t.rows.iter().map(|r| r.h as f64 / EMU_PT).collect();
-    let mut row_y = vec![0.0];
-    for h in &rows {
-        row_y.push(row_y.last().copied().unwrap_or(0.0) + h);
-    }
-    let env = TextEnv {
-        theme: cx.theme,
-        colors: cx.colors(None),
-        slide_number: cx.slide_number,
-        part: cx.part,
-        rels: cx.rels,
-        followed: &cx.opts.followed,
-    };
-    let stack = TextStyleStack {
-        layers: cx
-            .pres
-            .default_text_style
-            .iter()
-            .cloned()
-            .chain(
-                crate::inherit::master_of(cx.pres, cx.level)
-                    .and_then(|m| cx.pres.masters.get(m))
-                    .and_then(|m| m.text_styles.other.clone()),
-            )
-            .collect(),
-        font_ref: None,
-        master_layers: 0,
-    };
-    let mut images = BTreeMap::new();
-    // §21.1.3.15 tblPr: table style (tableStyleId) and banding flags.
-    let (flags, style_id) = crate::table_style::table_props(t.props.as_ref());
-    let style = style_id
-        .as_deref()
-        .filter(|id| !id.is_empty())
-        .map(|id| crate::table_style::resolve(cx.pres, id));
-    for (ri, row) in t.rows.iter().enumerate() {
-        for (this, cell) in row.cells.iter().enumerate() {
-            let span = cell.grid_span.unwrap_or(1).max(1) as usize;
-            let rspan = cell.row_span.unwrap_or(1).max(1) as usize;
-            if cell.h_merge == Some(true) || cell.v_merge == Some(true) || this >= cols.len() {
-                continue;
-            }
-            let x0 = col_x[this];
-            let x1 = col_x[(this + span).min(cols.len())];
-            let y0 = row_y[ri];
-            let y1 = row_y[(ri + rspan).min(rows.len())];
-            let (w, h) = (x1 - x0, y1 - y0);
-            let aff = Aff::translate(x0, y0);
-            let mut props = cell.props.clone().unwrap_or_default();
-            // Style values fill in what the cell does not set itself.
-            let mut text_style = (None, None, None);
-            if let Some(st) = &style {
-                let (fill, color, bold, italic, b) =
-                    crate::table_style::cell_style(st, flags, ri, this, rows.len(), cols.len());
-                if props.fill.is_none() {
-                    props.fill = fill;
-                }
-                let [l, r, tp, bt] = b;
-                props.ln_l = props.ln_l.or(l);
-                props.ln_r = props.ln_r.or(r);
-                props.ln_t = props.ln_t.or(tp);
-                props.ln_b = props.ln_b.or(bt);
-                text_style = (color, bold, italic);
-            }
-            if let Some(fill) = &props.fill {
-                let segs = rect_segs(aff, w, h);
-                paint_fill(
-                    cx,
-                    fill,
-                    None,
-                    &segs,
-                    aff,
-                    (w, h),
-                    FillMode::Norm,
-                    &mut images,
-                    out,
-                );
-            }
-            let edges = [
-                (&props.ln_l, (0.0, 0.0), (0.0, h)),
-                (&props.ln_r, (w, 0.0), (w, h)),
-                (&props.ln_t, (0.0, 0.0), (w, 0.0)),
-                (&props.ln_b, (0.0, h), (w, h)),
-            ];
-            for (ln, a, b) in edges {
-                if let Some(s) = ln.as_ref().and_then(|l| make_stroke(cx, l, None, 1.0)) {
-                    let (ax, ay) = aff.apply(a.0, a.1);
-                    let (bx, by) = aff.apply(b.0, b.1);
-                    out.push(Command::Path {
-                        segs: vec![
-                            PathSeg::M(ax as f32, ay as f32),
-                            PathSeg::L(bx as f32, by as f32),
-                        ],
-                        fill: None,
-                        stroke: Some(s),
-                    });
-                }
-            }
-            if let Some(tb) = &cell.text {
-                let styled;
-                let tb = if text_style == (None, None, None) {
-                    tb
-                } else {
-                    styled = styled_text(tb, &text_style);
-                    &styled
-                };
-                // §21.1.3.17 tcPr margins (defaults 0.1" / 0.05").
-                let mut bp = tb.body_pr.clone();
-                bp.l_ins = Some(props.mar_l.unwrap_or(91_440));
-                bp.r_ins = Some(props.mar_r.unwrap_or(91_440));
-                bp.t_ins = Some(props.mar_t.unwrap_or(45_720));
-                bp.b_ins = Some(props.mar_b.unwrap_or(45_720));
-                bp.anchor.clone_from(&props.anchor);
-                let mut cmds = Vec::new();
-                draw_text(tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts, &mut cmds);
-                wrap_transform(aff, cmds, out);
-            }
-        }
-    }
-}
-
-/// Apply a table style's text colour / bold / italic (tcTxStyle) to runs that
-/// do not set them.
-fn styled_text(
-    tb: &TextBody,
-    (color, bold, italic): &(Option<Color>, Option<bool>, Option<bool>),
-) -> TextBody {
-    use bo_model::slide::{RunProps, TextRun};
-    let apply = |p: &mut RunProps| {
-        if p.fill.is_none() {
-            if let Some(c) = color {
-                p.fill = Some(Fill::Solid(c.clone()));
-            }
-        }
-        if p.b.is_none() {
-            p.b = *bold;
-        }
-        if p.i.is_none() {
-            p.i = *italic;
-        }
-    };
-    let mut out = tb.clone();
-    for para in &mut out.paragraphs {
-        for r in &mut para.runs {
-            match r {
-                TextRun::Run { props, .. }
-                | TextRun::Break { props }
-                | TextRun::Field { props, .. } => apply(props),
-                TextRun::Other(_) => {}
-            }
-        }
-        if let Some(p) = &mut para.end_props {
-            apply(p);
-        }
-    }
-    out
 }
 
 /// Speaker notes laid out for a notes page (ECMA-376 Part 1, §19.3.1.26 notes:

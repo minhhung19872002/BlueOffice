@@ -30,6 +30,7 @@ pub mod preset_shadow;
 mod read;
 mod render;
 mod shape_fx;
+pub mod table_presets;
 pub mod table_style;
 mod text_layout;
 pub mod three_d;
@@ -45,9 +46,10 @@ pub use render::flat::{
     FlatPaint, FlatParagraph, FlatPattern, FlatRow, FlatRun, FlatShadow, FlatShape, FlatSlide,
     FlatTable,
 };
+pub use render::table::{cell_vert, table_cell_text_geometry, table_plain_edges, table_row_needs};
 pub use render::{
     notes_text, render_level, render_slide, render_thumbnail, render_with, shape_text_geometry,
-    table_cell_text_geometry, ElementMask, NotesText, RenderOptions, ShapeRange,
+    ElementMask, NotesText, RenderOptions, ShapeRange,
 };
 pub use text_layout::{auto_number, link_key, CaretLine, TextGeometry};
 pub use write::write_pptx;

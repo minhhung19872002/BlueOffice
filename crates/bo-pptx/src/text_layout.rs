@@ -280,6 +280,8 @@ struct Piece {
     src: (usize, usize),
     /// An equation (`a14:m`, [MS-ODRAWXML]) laid out by `bo-layout` instead of text.
     math: Option<std::sync::Arc<bo_layout::EquationGlyphs>>,
+    /// Picture part of a picture bullet (§21.1.2.4.2 buBlip) drawn instead of text.
+    blip: Option<String>,
 }
 
 struct Line {
@@ -635,6 +637,40 @@ fn spacing(s: Option<Spacing>, size: f64) -> f64 {
     }
 }
 
+/// A bullet written with a letter of a symbol font (§21.1.2.4.6 buFont), as the Unicode
+/// character it looks like: such fonts are not bundled, and the letter itself means nothing.
+fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
+    let mut chars = text.chars();
+    let (c, None) = (chars.next()?, chars.next()) else {
+        return None;
+    };
+    // The same glyphs are also written in the private-use range U+F020-U+F0FF.
+    let code = match u32::from(c) {
+        u @ 0xF020..=0xF0FF => u - 0xF000,
+        u => u,
+    };
+    let font = font.to_ascii_lowercase();
+    if font == "wingdings" {
+        Some(match code {
+            0x6C => "\u{25CF}",        // disc
+            0x6E => "\u{25A0}",        // square
+            0x6F..=0x72 => "\u{25A1}", // hollow squares
+            0x75 | 0x76 => "\u{25C6}", // diamonds
+            0xA7 => "\u{25AA}",        // small square
+            0xA8 => "\u{25CB}",        // ring
+            0xAB => "\u{2605}",        // star
+            0xD8 => "\u{25BA}",        // arrowhead
+            0xE0 | 0xE8 => "\u{2192}", // arrow
+            0xFC => "\u{2713}",        // check mark
+            _ => return None,
+        })
+    } else if font == "symbol" && code == 0xB7 {
+        Some("\u{2022}")
+    } else {
+        None
+    }
+}
+
 /// §21.1.2.4.1 buAutoNum schemes (common subset).
 pub fn auto_number(scheme: &str, n: i32) -> String {
     fn roman(mut n: i32) -> String {
@@ -673,6 +709,10 @@ pub fn auto_number(scheme: &str, n: i32) -> String {
             }
         }
         s
+    }
+    // Digits in a circle exist up to 20.
+    if let (true, Ok(k @ 1..=20)) = (scheme.starts_with("circleNum"), u32::try_from(n)) {
+        return char::from_u32(0x245F + k).map_or_else(String::new, String::from);
     }
     let (body, rest) = if let Some(r) = scheme.strip_prefix("arabic") {
         (n.to_string(), r)
@@ -791,6 +831,17 @@ fn layout_paragraph(
             Some(Bullet::AutoNum { scheme, .. }) => {
                 Some(auto_number(scheme, auto_num.unwrap_or(1)))
             }
+            Some(Bullet::Blip(_)) => Some("•".to_owned()),
+            _ => None,
+        };
+        // Its relationship is one of the part the paragraph is in: an inherited one is not
+        // known here and gets the round bullet.
+        let blip = match para.props.as_ref().and_then(|p| p.bullet.as_ref()) {
+            Some(Bullet::Blip(x)) => x
+                .child("a:blip")
+                .and_then(|b| b.attr("r:embed"))
+                .and_then(|rid| env.rels.iter().find(|r| r.id == rid && !r.external))
+                .map(|r| bo_opc::resolve_target(env.part, &r.target)),
             _ => None,
         };
         if let (Some(bt), Some(base)) = (btext, first_rp.as_ref()) {
@@ -799,8 +850,12 @@ fn layout_paragraph(
             brp.strike = None;
             brp.highlight = None;
             brp.spc = None;
+            let mut bt = bt;
             if let Some(Some(f)) = &ppr.bu_font {
-                brp.latin = Some(f.clone());
+                match symbol_bullet(&f.typeface, &bt) {
+                    Some(c) => bt = c.into(),
+                    None => brp.latin = Some(f.clone()),
+                }
             }
             if let Some(Some(c)) = &ppr.bu_clr {
                 brp.fill = Some(Fill::Solid(c.clone()));
@@ -814,7 +869,11 @@ fn layout_paragraph(
                 _ => base_sz,
             });
             if let Some(st) = style_for(&brp, scale, env, fonts) {
-                let w = measure(fonts, &st, &bt);
+                let w = if blip.is_some() {
+                    st.size * BLIP_SIZE
+                } else {
+                    measure(fonts, &st, &bt)
+                };
                 bullet = Some(Piece {
                     text: bt,
                     style: st,
@@ -822,6 +881,7 @@ fn layout_paragraph(
                     trailing: 0.0,
                     src: (0, 0),
                     math: None,
+                    blip,
                 });
             }
         }
@@ -855,6 +915,7 @@ fn layout_paragraph(
                     trailing: 0.0,
                     src: *range,
                     math: Some(g.clone()),
+                    blip: None,
                 }],
                 false,
             ));
@@ -1109,6 +1170,7 @@ fn push_piece(
         trailing,
         src,
         math: None,
+        blip: None,
     });
 }
 
@@ -1785,6 +1847,9 @@ fn layout_all(
     out
 }
 
+/// Side of a picture bullet against the font size.
+const BLIP_SIZE: f64 = 0.8;
+
 fn emit(
     fonts: &mut FontManager,
     p: &Piece,
@@ -1819,6 +1884,20 @@ fn emit(
                 dash: None,
             });
         }
+        return;
+    }
+    if let Some(image) = &p.blip {
+        // A square on the line; the renderer gives it the proportions of the picture.
+        let side = p.style.size * BLIP_SIZE;
+        out.push(Command::Image {
+            x: x as f32,
+            y: (baseline - side * 0.95) as f32,
+            w: side as f32,
+            h: side as f32,
+            image: image.clone(),
+            crop: None,
+            rotation: 0.0,
+        });
         return;
     }
     // A tab has no glyph (its underline is drawn).
@@ -1942,8 +2021,8 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, measure, push_piece, text_geometry, CaretLine, Piece, Style, TextEnv,
-        TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
+        auto_number, measure, push_piece, symbol_bullet, text_geometry, CaretLine, Piece, Style,
+        TextEnv, TextGeometry, WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
     use crate::inherit::TextStyleStack;
     use bo_model::slide::{
@@ -1999,6 +2078,15 @@ mod tests {
             }
         }
         (lines, t.elapsed())
+    }
+
+    #[test]
+    fn letters_of_symbol_fonts_are_the_bullets_they_look_like() {
+        assert_eq!(symbol_bullet("Wingdings", "\u{A7}"), Some("\u{25AA}"));
+        assert_eq!(symbol_bullet("Wingdings", "\u{F0FC}"), Some("\u{2713}"));
+        assert_eq!(symbol_bullet("Symbol", "\u{B7}"), Some("\u{2022}"));
+        assert_eq!(symbol_bullet("Arial", "\u{A7}"), None);
+        assert_eq!(symbol_bullet("Wingdings", "ab"), None);
     }
 
     #[test]
@@ -2270,5 +2358,6 @@ mod tests {
         assert_eq!(auto_number("romanLcParenBoth", 9), "(ix)");
         assert_eq!(auto_number("alphaLcParenR", 27), "aa)");
         assert_eq!(auto_number("alphaUcPeriod", 2), "B.");
+        assert_eq!(auto_number("circleNumDbPlain", 3), "③");
     }
 }

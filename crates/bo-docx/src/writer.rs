@@ -1105,6 +1105,13 @@ impl Writer<'_> {
     }
 
     fn patched_picture(&mut self, xml: &str, img: &Image) -> String {
+        // A picture in a chart, diagram, group or canvas is a part of that object, not `img`.
+        if img.media.ends_with(".xml")
+            || bo_model::chart_part::is_chart_name(&img.media)
+            || bo_model::diagram::is_group_name(&img.media)
+        {
+            return xml.to_owned();
+        }
         let Some(mut p) = crate::picture::read(xml) else {
             return xml.to_owned();
         };

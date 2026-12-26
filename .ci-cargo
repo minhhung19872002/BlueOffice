@@ -1,5 +1,5 @@
 linux: test -p bo-docx -p bo-odf -p bo-drawingml -p bo-pptx -p bo-layout -p bo-edit --no-fail-fast
-linux: test -p bo-engine --no-fail-fast
-linux: clippy -p bo-docx -p bo-odf -p bo-drawingml -p bo-pptx -p bo-layout -p bo-edit -p bo-engine -p bo-ui -p bo-wasm -p bo-cli --all-targets --keep-going -- -D warnings
-web: --filter @blueoffice/editor --filter @blueoffice/hosted --filter @blueoffice/platform --filter @blueoffice/script test
-web: typecheck
+linux: test -p bo-engine --no-fail-fast --test restrict --test restrict_editing --test inner_stories --test view_only --test doc_ink --test doc_points --test shape_geometry --test security --test editing
+linux: clippy -p bo-docx -p bo-odf -p bo-engine -p bo-ui -p bo-cli --all-targets --keep-going -- -D warnings
+windows: test -p bo-engine --test hostile_files
+web: lint

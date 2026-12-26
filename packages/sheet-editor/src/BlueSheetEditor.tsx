@@ -1514,7 +1514,16 @@ function SheetEditorInner({
   );
 
   // Asks about unsaved changes before another workbook takes the place of this one.
-  const leaving = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
+  // The commands are made before the question is: they reach it through this holder.
+  const [leaving] = useState(() => {
+    let ask: () => Promise<boolean> = () => Promise.resolve(true);
+    return {
+      ask: () => ask(),
+      use: (question: typeof ask) => {
+        ask = question;
+      },
+    };
+  });
   useEffect(() => {
     if (!host) return;
     void load(
@@ -1527,7 +1536,7 @@ function SheetEditorInner({
       .then((p) => !cancelled && p && setPresets((old) => ({ ...old, ...p })))
       .catch(() => {});
     const un = platform.shell.onOpenRequest((f) => {
-      void leaving.current().then((ok) => ok && openFile(f).catch(fail));
+      void leaving.ask().then((ok) => ok && openFile(f).catch(fail));
     });
     return () => {
       cancelled = true;
@@ -2932,9 +2941,17 @@ function SheetEditorInner({
   );
 
   /** Enters the text being typed in a cell; `null` when there is none. */
-  const settleEntry = useRef<(() => Promise<boolean>) | null>(null);
+  const [entry] = useState(() => {
+    let settle: (() => Promise<boolean>) | null = null;
+    return {
+      settle: () => settle,
+      use: (enter: typeof settle) => {
+        settle = enter;
+      },
+    };
+  });
   useLayoutEffect(() => {
-    settleEntry.current = edit ? () => commit(single(edit.pos)) : null;
+    entry.use(edit ? () => commit(single(edit.pos)) : null);
   });
 
   const cancelEdit = useCallback(() => {
@@ -3778,7 +3795,7 @@ function SheetEditorInner({
     // File
     add('file.new', async (s) => {
       const name = `${t('sheetEditor.untitled')}.xlsx`;
-      if (!(await leaving.current())) return;
+      if (!(await leaving.ask())) return;
       if (await load(() => s.host.newWorkbook(name), name)) saveState.reset(true);
     });
     add(
@@ -3798,7 +3815,7 @@ function SheetEditorInner({
           // SYLK, DIF, formatted text, dBASE tables (CORE-FMT-004).
           ...TABULAR_OPEN_EXTENSIONS,
         ]);
-        if (!f || !(await leaving.current())) return;
+        if (!f || !(await leaving.ask())) return;
         setStatus(t('sheetEditor.loading'));
         if (!(await openFile(f))) return;
         await platform.shell.addRecentFile({
@@ -3848,8 +3865,7 @@ function SheetEditorInner({
     add(
       'file.editTemplate',
       async () => {
-        if (templateFile && (await leaving.current()))
-          await openFile(templateFile, undefined, true);
+        if (templateFile && (await leaving.ask())) await openFile(templateFile, undefined, true);
       },
       { isEnabled: () => !!templateFile },
     );
@@ -5734,6 +5750,7 @@ function SheetEditorInner({
   }, [
     i18n,
     onLanguageChange,
+    leaving,
     goSheet,
     enterSheet,
     fileBytes,
@@ -5976,25 +5993,25 @@ function SheetEditorInner({
   const run = useCallback(
     (id: string) => {
       if (!state) return;
-      const settle = settleEntry.current;
+      const settle = entry.settle();
       // What is being typed in a cell belongs to the saved file, its copies and its print.
       if (settle && /^(file|window)\./.test(id))
         void settle().then((entered) => entered && registry.execute(id, state));
       else void registry.execute(id, state);
     },
-    [registry, state],
+    [registry, state, entry],
   );
   const leave = useLeave(platform, t, {
     name: fileName,
     changed: () => saveState.changes.changed,
-    typing: () => settleEntry.current !== null,
-    idle: async () => settleEntry.current?.(),
+    typing: () => entry.settle() !== null,
+    idle: async () => entry.settle()?.(),
     save: async () => {
-      if (state && !settleEntry.current) await registry.execute('file.save', state);
+      if (state && !entry.settle()) await registry.execute('file.save', state);
     },
   });
   useEffect(() => {
-    leaving.current = leave.mayLeave;
+    leaving.use(leave.mayLeave);
   });
   // The File screen (CORE-UI-002).
   const [backstage, setBackstage] = useState(false);

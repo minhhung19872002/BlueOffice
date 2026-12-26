@@ -238,7 +238,9 @@ pub(super) fn draw(
             // The labels say how many leaves there are; a damaged file has fewer values.
             let leaves = s.levels.iter().map(Vec::len).max().unwrap_or(0);
             vals.resize(vals.len().max(leaves).max(s.cats.len()), 0.0);
-            vals.iter_mut().for_each(|v| *v = v.max(0.0));
+            for v in &mut vals {
+                *v = v.max(0.0);
+            }
             if p.kind == ChartKind::Treemap {
                 treemap(s, &vals, area, (text, look), color, label, out);
             } else {

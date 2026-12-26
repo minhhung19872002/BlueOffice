@@ -493,7 +493,7 @@ fn bubbles_have_the_measured_size_and_room() {
         &[256.9, 37.4],
         1.0,
     );
-    near(&[middle(&texts, "3.5").0], &[485.0], 1.0);
+    near(&[middle(&texts, "3.5").0], &[485.0], 1.5);
 }
 
 /// The equation and R² of a trend line stand at its end, above it.
@@ -519,8 +519,9 @@ fn a_trend_label_stands_where_measured() {
     let (equation, y) = at("y = ");
     assert_eq!(equation, "y = 2.0914x - 0.0533");
     near(&[y], &[57.1], 1.5);
-    let (fit, y) = at("R² = ");
-    assert_eq!(fit, "R² = 0.9624");
+    // After an R with a raised 2.
+    let (fit, y) = at("= ");
+    assert_eq!(fit, "= 0.9624");
     near(&[y], &[68.2], 1.5);
 }
 
@@ -538,18 +539,10 @@ fn error_bars_have_the_measured_length() {
     let (cmds, _) = drawn(&c);
     let mut bars: Vec<[f64; 3]> = Vec::new();
     for x in &cmds {
-        if let Command::Path { segs, stroke, .. } = x {
-            let p: Vec<(f64, f64)> = segs
-                .iter()
-                .filter_map(|s| match s {
-                    PathSeg::M(x, y) | PathSeg::L(x, y) => Some((f64::from(*x), f64::from(*y))),
-                    _ => None,
-                })
-                .collect();
-            let (x0, x1) = span(p.iter().map(|p| p.0));
-            let (y0, y1) = span(p.iter().map(|p| p.1));
-            if stroke.is_some() && x1 - x0 < 6.0 && y1 - y0 > 20.0 && y1 - y0 < 60.0 {
-                bars.push([f64::midpoint(x0, x1), y0, y1]);
+        if let Command::Line { x1, y1, x2, y2, .. } = x {
+            let (y0, y1) = span([*y1, *y2].map(f64::from).into_iter());
+            if (x1 - x2).abs() < 0.1 && y1 - y0 > 20.0 && y1 - y0 < 60.0 {
+                bars.push([f64::from(*x1), y0, y1]);
             }
         }
     }

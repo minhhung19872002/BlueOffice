@@ -185,6 +185,8 @@ export type PictureCommand =
       stops?: { pos: number; color: string; alpha?: number }[];
     }
   /** Shape Fill › Picture / Texture: base64 picture, tiled or stretched (§20.1.8.14 blipFill). */
+  /** Pattern fill (§20.1.8.47 pattFill). */
+  | { cmd: 'shapePattern'; preset: string; fg: string; bg: string }
   | { cmd: 'shapePictureFill'; data: string; tile?: boolean; scale?: number; alpha?: number }
   /** Transparency of the fill and the line in percent (§20.1.2.3.1 alpha). */
   | { cmd: 'shapeTransparency'; fill?: number; line?: number }
@@ -240,6 +242,8 @@ export type PictureCommand =
   | { cmd: 'drawingLayout' }
   | { cmd: 'drawingPreview'; steps: import('./types').EditCommand[] }
   | { cmd: 'textWarpPreviews' }
+  /** Query: the preset patterns, and the one that fills the shape at the selection. */
+  | { cmd: 'patternFills' }
   /** Query: the points of the object; with an `edit`, as they are after it. */
   | { cmd: 'drawingPoints'; of: DrawingPart; edit?: PointEdit }
   /** Edit Points / Edit Wrap Points: one change, one undo step. */
@@ -261,6 +265,14 @@ export interface LineEnd {
   kind: 'triangle' | 'arrow' | 'stealth' | 'oval' | 'diamond';
   w?: 'sm' | 'med' | 'lg';
   len?: 'sm' | 'med' | 'lg';
+}
+
+/** Answer of `patternFills` (mirrors `bo_engine::doc_shapestyle`). */
+export interface PatternFills {
+  /** Presets (§20.1.10.51) with their 8 × 8 pixels: rows, bit 7 the left pixel. */
+  patterns: { preset: string; tile: number[] }[];
+  /** The pattern of the shape, `RRGGBB` colours. */
+  fill: { preset: string; fg: string; bg: string } | null;
 }
 
 /** One axis of an object's position (§20.4.2.10 positionH, §20.4.2.11 positionV). */

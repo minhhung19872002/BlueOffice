@@ -25,6 +25,7 @@ pub mod geom;
 pub mod handles;
 pub mod hlink;
 pub mod ink;
+pub mod pattern;
 pub mod picture;
 pub mod presets;
 pub mod props;

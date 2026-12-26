@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import engine from '../../../crates/bo-engine/src/doc_shapestyle.rs?raw';
+import presets from '../../../crates/bo-drawingml/src/pattern.rs?raw';
+import en from '../../i18n/src/locales/en-US.json';
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { DrawingLayout, EditCommand, EditResult } from '@blueoffice/platform';
 import { act } from 'react';
@@ -148,7 +150,12 @@ describe('format panels', () => {
     const pick = (c: EditCommand) => void sent.push(c);
     render(
       <>
-        <ShapeFillPanel color="4472C4" pick={pick} onPicture={() => {}} />
+        <ShapeFillPanel
+          color="4472C4"
+          pick={pick}
+          onPicture={() => {}}
+          loadPatterns={async () => null}
+        />
         <ShapeOutlinePanel pick={pick} />
         <WordArtPanel pick={pick} />
       </>,
@@ -196,6 +203,48 @@ describe('format panels', () => {
     act(() => mounted?.unmount());
     mounted = null;
     expect(show).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe('Shape Fill › Pattern', () => {
+  it('shows the pattern of the shape and sends another with the chosen colours', async () => {
+    const sent: EditCommand[] = [];
+    render(
+      <ShapeFillPanel
+        color="4472C4"
+        pick={(c) => sent.push(c)}
+        onPicture={() => {}}
+        loadPatterns={async () => ({
+          patterns: [
+            { preset: 'pct50', tile: [170, 85, 170, 85, 170, 85, 170, 85] },
+            { preset: 'smGrid', tile: [255, 136, 136, 136, 255, 136, 136, 136] },
+          ],
+          fill: { preset: 'smGrid', fg: 'C00000', bg: 'FFFF00' },
+        })}
+      />,
+    );
+    await act(async () => find('[data-part="pattern"]').click());
+    const grid = find('[data-choice="pattern:smGrid"]');
+    expect(grid.getAttribute('aria-current')).toBe('true');
+    expect(grid.getAttribute('aria-label')).toBe('Small grid');
+    const color = find('[data-testid="pattern-bg"]') as HTMLInputElement;
+    expect(color.value).toBe('#ffff00');
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        color,
+        '#00b050',
+      );
+      color.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    click('[data-choice="pattern:pct50"]');
+    expect(sent).toEqual([{ cmd: 'shapePattern', preset: 'pct50', fg: 'C00000', bg: '00B050' }]);
+  });
+
+  it('names every preset of the engine', () => {
+    const list = presets.slice(presets.indexOf('PRESETS'), presets.indexOf('];'));
+    const names = [...list.matchAll(/"([a-zA-Z]+)"/g)].map((m) => m[1]!);
+    expect(names).toHaveLength(36);
+    expect(Object.keys(en.shapeFormatDoc.patterns).sort()).toEqual(names.sort());
   });
 });
 

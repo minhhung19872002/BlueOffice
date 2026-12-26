@@ -1754,6 +1754,8 @@ export interface EditResult {
   drawingPreview?: import('./picture').DrawingPreview | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
   textWarps?: { name: string; d: string }[];
+  /** Answer of `patternFills`. */
+  patternFills?: import('./picture').PatternFills;
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */
   smartArtNode?: (SelRect & { node: number; text: string }) | null;
   /** The chart at the selection after a chart command (`null`: none). */

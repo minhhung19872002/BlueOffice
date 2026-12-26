@@ -127,6 +127,15 @@ pub(crate) fn styled(
     let line_alpha = style.line_alpha.map_or(1.0, opacity);
     let paint = if let Some(g) = &style.gradient {
         Some(gradient_paint(g, w, h))
+    } else if let Some(p) = &style.pattern {
+        // §20.1.8.47 pattFill; an unknown preset is half and half.
+        Some(PathPaint::Pattern {
+            rect: [0.0, 0.0, w, h],
+            tile: bo_drawingml::pattern::tile(&p.preset)
+                .unwrap_or([0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55]),
+            fg: (rgb(p.fg), opacity(p.alpha[0])),
+            bg: (rgb(p.bg), opacity(p.alpha[1])),
+        })
     } else {
         style.picture.as_ref().map(|p| {
             let tile = p.tile.then(|| {

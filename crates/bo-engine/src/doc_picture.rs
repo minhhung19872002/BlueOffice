@@ -317,8 +317,7 @@ impl crate::Engine {
                                 sh.fill = fill;
                                 // Round 20: a colour replaces a gradient / picture fill.
                                 if let Some(st) = sh.style.as_deref_mut() {
-                                    st.gradient = None;
-                                    st.picture = None;
+                                    st.clear_paint();
                                     if st.is_empty() {
                                         sh.style = None;
                                     }

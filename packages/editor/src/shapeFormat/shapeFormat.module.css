@@ -344,3 +344,38 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.patternColors {
+  display: flex;
+  gap: 14px;
+  padding: 4px 6px 8px;
+}
+
+.patternColors label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.patternColors input {
+  width: 36px;
+  height: 26px;
+  padding: 1px;
+}
+
+.patterns button {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  min-height: 30px;
+  height: 30px;
+  padding: 2px;
+}
+
+.patterns {
+  gap: 4px;
+}
+
+.patterns button[aria-current='true'] {
+  outline: 2px solid var(--bo-doc-accent-strong, #2f5fc4);
+}

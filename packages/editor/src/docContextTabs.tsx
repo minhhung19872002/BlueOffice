@@ -1,4 +1,10 @@
-import type { EditCommand, SectionState, TableEdit, TableState } from '@blueoffice/platform';
+import type {
+  EditCommand,
+  PatternFills,
+  SectionState,
+  TableEdit,
+  TableState,
+} from '@blueoffice/platform';
 import { ColorPalette } from './FontControls';
 import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useId, type ReactNode } from 'react';
@@ -604,6 +610,7 @@ export interface DocShapeTools {
   preview: ShowPreview;
   /** Fills the shape with a picture from a file. */
   onPictureFill: () => void;
+  loadPatterns: () => Promise<PatternFills | null>;
   /** Drawings of Text Effects › Transform. */
   loadWarps: () => Promise<WarpPictures>;
 }
@@ -730,6 +737,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
                 <ShapeFillPanel
                   color="2E75B6"
                   pick={pick}
+                  loadPatterns={tools.loadPatterns}
                   onPicture={() => {
                     close();
                     tools.onPictureFill();

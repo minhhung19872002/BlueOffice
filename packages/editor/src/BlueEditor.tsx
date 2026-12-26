@@ -1933,8 +1933,12 @@ function EditorInner({
       host?.setAttribute('data-draw', cmd === 'select' ? 'select' : '');
       c.armDraw(cmd, () => {
         host?.removeAttribute('data-draw');
-        if (typeof cmd !== 'string') return;
         const { status } = store.getState();
+        if (typeof cmd !== 'string') {
+          if ('key' in status && status.key === 'shapeFormatDoc.drawHint')
+            store.setState({ status: { kind: 'idle' } });
+          return;
+        }
         store.setState({
           drawTool: null,
           ...('key' in status && status.key === 'textLink.pick'
@@ -1943,6 +1947,7 @@ function EditorInner({
         });
       });
       if (typeof cmd === 'string') store.setState({ drawTool: cmd });
+      else store.setState({ status: { kind: 'info', key: 'shapeFormatDoc.drawHint' } });
     },
     [store],
   );
@@ -5575,6 +5580,8 @@ function EditorInner({
               })(),
             loadWarps: async () =>
               (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
+            loadPatterns: async () =>
+              (await queryCommand({ cmd: 'patternFills' }))?.patternFills ?? null,
             steps: (cmds) => void runFocus({ cmd: 'drawingSteps', steps: cmds }),
           }),
         ]

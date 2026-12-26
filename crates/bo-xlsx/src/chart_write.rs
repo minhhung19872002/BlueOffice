@@ -136,10 +136,16 @@ fn str_cache(out: &mut String, tag: &str, pts: &[String]) {
 
 /// §21.2.2.121 numRef with a cache (missing points are left out, §21.2.2.150).
 fn num_ref(out: &mut String, f: Option<&str>, pts: &[Option<f64>]) {
+    num_ref_as(out, f, pts, "General");
+}
+
+/// [`num_ref`] of numbers with the format `code`.
+fn num_ref_as(out: &mut String, f: Option<&str>, pts: &[Option<f64>], code: &str) {
     let cache = |out: &mut String, tag: &str| {
         let _ = write!(
             out,
-            "<{tag}><c:formatCode>General</c:formatCode><c:ptCount val=\"{}\"/>",
+            "<{tag}><c:formatCode>{}</c:formatCode><c:ptCount val=\"{}\"/>",
+            escape(code),
             pts.len()
         );
         for (i, p) in pts.iter().enumerate() {
@@ -180,6 +186,7 @@ fn series(
     idx: usize,
     fmt: &ChartFormat,
     varies: bool,
+    cat_fmt: Option<&str>,
 ) {
     let kind = &p.kind;
     let color = s
@@ -429,7 +436,19 @@ fn series(
     }
     if !s.categories.is_empty() || s.cat_ref.is_some() {
         out.push_str("<c:cat>");
-        str_ref(out, s.cat_ref.as_deref(), &s.categories);
+        // Numbers that had a format of their own (dates) stay numbers with it.
+        let numbers = cat_fmt.zip(
+            s.categories
+                .iter()
+                .map(|c| c.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
+                .map(|v| v.map(Some))
+                .collect::<Option<Vec<_>>>()
+                .filter(|v| !v.is_empty()),
+        );
+        match numbers {
+            Some((code, v)) => num_ref_as(out, s.cat_ref.as_deref(), &v, code),
+            None => str_ref(out, s.cat_ref.as_deref(), &s.categories),
+        }
         out.push_str("</c:cat>");
     }
     out.push_str("<c:val>");
@@ -552,11 +571,12 @@ fn plot(
     fmt: &ChartFormat,
     secondary: bool,
     varies: bool,
+    cat_fmt: Option<&str>,
 ) -> bool {
     let grouping = p.grouping.as_deref();
     let mut sers = String::new();
     for (i, s) in p.series.iter().enumerate() {
-        series(&mut sers, p, s, first_idx + i, fmt, varies);
+        series(&mut sers, p, s, first_idx + i, fmt, varies, cat_fmt);
     }
     let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
@@ -1008,6 +1028,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             fmt,
             two_axes && p.secondary && !p.three_d,
             chart.varies(p),
+            chart.axes.cat.source_fmt.as_deref(),
         );
         idx += p.series.len();
     }

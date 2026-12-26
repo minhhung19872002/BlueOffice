@@ -431,6 +431,19 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
             out.axes.cat = axis_options(c);
             title_text(cat, &mut out.axes.cat);
         }
+        // §21.2.2.71 formatCode of the categories, the same for every series.
+        out.axes.cat.source_fmt = groups
+            .iter()
+            .flat_map(|g| g.children.iter().filter(|c| c.name == "ser"))
+            .find_map(|s| s.child("cat"))
+            .and_then(|c| {
+                c.child("numRef")
+                    .and_then(|r| r.child("numCache"))
+                    .or_else(|| c.child("numLit"))
+            })
+            .and_then(|c| c.child("formatCode"))
+            .map(|f| f.text.trim().to_owned())
+            .filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("general"));
         if let Some(v) = val2 {
             out.axes.val2 = axis_options(v);
             out.axes.val2.title = title_of(v);

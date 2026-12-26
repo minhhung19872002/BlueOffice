@@ -1286,6 +1286,33 @@ fn fmt_num(v: f64, locale: &Locale) -> String {
     }
 }
 
+/// The categories as the chart shows them: numbers of the file in the format of their cells where the
+/// axis is linked to it (§21.2.2.71 formatCode; dates, on a slide or in a document). Around a radar
+/// chart, whose rim is no drawn axis, in the axis' own format as well.
+fn shown_categories(
+    mut cats: Vec<String>,
+    chart: &Chart,
+    kind: &ChartKind,
+    locale: &Locale,
+) -> Vec<String> {
+    let axis = &chart.axes.cat;
+    let own = axis.num_fmt.as_deref().filter(|f| !f.is_empty());
+    let code = match (kind, own) {
+        (ChartKind::Scatter | ChartKind::Bubble, _) => None,
+        (ChartKind::Radar, Some(own)) => Some(own),
+        (_, Some(_)) => None,
+        (_, None) => axis.source_fmt.as_deref(),
+    };
+    if let Some(code) = code {
+        for c in &mut cats {
+            if let Ok(v) = c.trim().parse::<f64>() {
+                *c = elements::fmt_code(v, Some(code), locale);
+            }
+        }
+    }
+    cats
+}
+
 /// Data of one plotted series.
 struct Ser {
     name: String,
@@ -1583,12 +1610,13 @@ pub fn draw_chart_masked(
     // the title on a page as well (measured).
     let extended = chart.plots.first().is_some_and(|p| p.kind.is_ex());
     if extended {
-        look.extended(fmt, place == Place::Sheet, h);
+        look.extended(fmt, place == Place::Sheet);
     } else {
         look.automatic(fmt, framed, wb.theme.as_ref().and_then(|t| t.line_w));
     }
     look.classic = framed && !extended && fmt.unformatted();
     look.page = place != Place::Sheet && !extended && !look.classic;
+    look.slide = place == Place::Slide;
     let ink = look.text;
     let mut text = |t: &str, r: [f64; 4], a: Align, size: f64, c: Rgba, out: &mut Vec<Command>| {
         let c = if c == TEXT { ink.unwrap_or(c) } else { c };
@@ -1754,6 +1782,7 @@ fn draw_body(
                 }
                 _ => cats,
             };
+            let cats = shown_categories(cats, chart, &p.kind, locale);
             let hidden =
                 mask.map_or_else(Vec::new, |m| (0..vals.len()).map(|i| !m(idx, i)).collect());
             let mut opts = elements::SerOpts::of(s);
@@ -1898,9 +1927,10 @@ fn draw_body(
     let mut bottom = h - margin;
     let mut left0 = margin;
     // An overlaid legend (§21.2.2.132) takes no room from the plot. One that lists the points of
-    // bars or lines is never overlaid, whatever the file says (measured in the spreadsheet app).
+    // bars or lines is never overlaid on a sheet, whatever the file says; on a slide it is (measured
+    // in the spreadsheet and the presentation app).
     let by_point = |p: &ChartPlot| !pie_like(&p.kind) && chart.varies(p);
-    let overlay = chart.legend_overlay && !chart.plots.iter().any(by_point);
+    let overlay = chart.legend_overlay && (look.slide || !chart.plots.iter().any(by_point));
     spans[1].0 = out.len();
     if look.classic {
         // The reference: labels from 6.5 pt, the plot 11 pt from the right edge, category
@@ -3206,8 +3236,13 @@ fn draw_xy_plain(
             })
             // §21.2.2.39 dateAx: serial-number categories shown as dates (dd/mm/yyyy; by the
             // month or the year with a baseTimeUnit of months / years).
-            .map(
-                |(c, done)| match c.trim().parse::<f64>().ok().filter(|_| axes.date && !done) {
+            .map(|(c, done)| {
+                match c
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|_| axes.date && !done && axes.cat.source_fmt.is_none())
+                {
                     Some(serial) => {
                         crate::numfmt::serial_to_datetime(serial, false, 0).map_or(c.clone(), |d| {
                             match axes.cat.base_unit.as_deref() {
@@ -3218,8 +3253,8 @@ fn draw_xy_plain(
                         })
                     }
                     None => c,
-                },
-            )
+                }
+            })
             .collect();
         // Thin labels out when they would overlap.
         let every = ((label_w * 0.8) / slot).ceil().max(1.0) as usize;
@@ -5945,6 +5980,42 @@ mod tests {
         // Bar heights in the ratio 10 : 24.
         let (h0, h2) = (bars[0].0, bars[1].0);
         assert!((h0 / h2 - 10.0 / 24.0).abs() < 1e-3, "{h0} {h2}");
+    }
+
+    #[test]
+    fn extended_charts_have_the_same_text_sizes_everywhere() {
+        // Measured: 9 pt labels under a 14 pt title on slides too, whatever the height.
+        let wb = wb();
+        let mut c = new_chart(&wb, 0, CellRange::parse("A1:B4").unwrap(), "waterfall").unwrap();
+        c.format = Default::default();
+        c.title = Some("T".into());
+        for h in [288.0, 378.0] {
+            for place in [Place::Slide, Place::Sheet] {
+                let (mut title, mut rest) = (0.0, Vec::new());
+                draw_chart_masked(
+                    &wb,
+                    0,
+                    &c,
+                    576.0,
+                    h,
+                    &Locale::VI_VN,
+                    &|_, _| Rgba(0, 0, 0, 255),
+                    place,
+                    None,
+                    &mut |t, _, _, size, _, _| {
+                        if t == "T" {
+                            title = size;
+                        } else {
+                            rest.push(size);
+                        }
+                    },
+                    &mut Vec::new(),
+                );
+                assert!((title - 14.0).abs() < 1e-6, "{title}");
+                assert!(!rest.is_empty());
+                assert!(rest.iter().all(|s| (s - 9.0).abs() < 1e-6), "{rest:?}");
+            }
+        }
     }
 
     #[test]

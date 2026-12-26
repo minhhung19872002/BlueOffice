@@ -376,3 +376,45 @@ fn only_a_legend_of_series_lies_over_the_plot() {
         assert!((points.0 - sheet(&c).0).abs() < 0.01);
     }
 }
+
+/// Read from the presentation app: on a slide the legend of the points lies over the plot too.
+#[test]
+fn on_a_slide_a_legend_of_points_lies_over_the_plot() {
+    let mut c = chart("column", 1);
+    c.plots[0].vary_colors = true;
+    c.legend = Some("r".into());
+    let right = |c: &Chart| {
+        let (cmds, _) = drawn(c, None);
+        let ends = cmds.iter().filter_map(|x| match x {
+            Command::Line { x1, y1, x2, y2, .. } if y1 == y2 && x2 - x1 > 200.0 => Some(*x2),
+            _ => None,
+        });
+        ends.fold(0.0, f32::max)
+    };
+    let beside = right(&c);
+    c.legend_overlay = true;
+    let over = right(&c);
+    assert!(over > beside + 20.0, "{over} {beside}");
+    // As wide as without a legend.
+    c.legend = None;
+    assert!((over - right(&c)).abs() < 0.01);
+}
+
+/// Read from the presentation app: dates of the file in the format of their cells, on an axis and
+/// around a radar chart.
+#[test]
+fn dates_are_shown_in_the_format_of_their_cells() {
+    for kind in ["radar", "column", "area"] {
+        let mut c = chart(kind, 1);
+        for (i, x) in c.plots[0].series[0].categories.iter_mut().enumerate() {
+            *x = (37_261 + i).to_string();
+        }
+        c.axes.date = kind == "area";
+        c.axes.cat.source_fmt = Some("m/d/yyyy".into());
+        let shows = |c: &Chart, t: &str| drawn(c, None).1.iter().any(|x| x.0 == t);
+        assert!(shows(&c, "1/5/2002") && shows(&c, "1/6/2002"), "{kind}");
+        // The axis' own format goes before.
+        c.axes.cat.num_fmt = Some("yyyy".into());
+        assert!(shows(&c, "2002") && !shows(&c, "1/5/2002"), "{kind}");
+    }
+}

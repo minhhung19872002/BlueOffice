@@ -55,6 +55,8 @@ pub(crate) struct Look {
     pub classic: bool,
     /// The automatic layout of a chart on a slide or a page ([`super::auto_layout`]).
     pub page: bool,
+    /// On a slide.
+    pub slide: bool,
 }
 
 impl Look {
@@ -97,6 +99,7 @@ impl Look {
             frame_w: 0.75,
             classic: false,
             page: false,
+            slide: false,
         }
     }
 
@@ -148,10 +151,10 @@ impl Look {
         }
     }
 
-    /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…) of `h`
-    /// points says nothing about: a white area in a light frame in documents and on sheets, 9 pt
-    /// text there, by the height of the chart on slides.
-    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool, h: f64) {
+    /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…)
+    /// says nothing about: a white area in a light frame in documents and on sheets; 9 pt text and a
+    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high).
+    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool) {
         if framed {
             if !f.chart_no_fill {
                 self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
@@ -161,14 +164,8 @@ impl Look {
                 self.frame_w = 0.5;
             }
         }
-        let font = if framed {
-            9.0
-        } else {
-            (h / 22.0).clamp(6.0, 14.0)
-        };
-        let font = *self.font.get_or_insert(font);
-        let title = if framed { 14.0 / 9.0 } else { 1.35 };
-        self.title_font.get_or_insert(font * title);
+        let font = *self.font.get_or_insert(9.0);
+        self.title_font.get_or_insert(font * 14.0 / 9.0);
     }
 
     /// §20.1.8.49 outerShdw of the chart area: 4 pt soft, 3 pt down and to the right, 40 % black,

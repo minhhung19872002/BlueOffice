@@ -1782,6 +1782,10 @@ pub struct AxisOptions {
     pub disp_unit_label: bool,
     /// `c:numFmt@formatCode` of the tick labels (not linked to the source).
     pub num_fmt: Option<String>,
+    /// `c:formatCode` of the cached categories when they are numbers with a format of their own
+    /// (§21.2.2.71; the category axis): what a linked axis shows them with, such as dates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_fmt: Option<String>,
     /// The axis has a line: `None` = as the format says (always for categories; for values in
     /// scatter charts and when `ChartFormat::axis_line` has no colour).
     pub line: Option<bool>,

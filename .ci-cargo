@@ -1,0 +1,4 @@
+windows: test -p bo-gpu-win --no-fail-fast
+windows: clippy -p bo-gpu-win -p bo-layout --all-targets --keep-going -- -D warnings
+linux: test -p bo-layout -p bo-render -p bo-docx --no-fail-fast
+linux: test -p bo-engine --test doc_ink --test doc_features --test editing --no-fail-fast

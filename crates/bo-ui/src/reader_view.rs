@@ -102,13 +102,15 @@ const MIN_ZOOM: f32 = 0.01;
 const MAX_ZOOM: f32 = 64.0;
 
 /// A rendered page kept for drawing, selection and search.
-struct Rendered {
-    list: PageList,
+pub(crate) struct Rendered {
+    pub(crate) list: PageList,
     images: HashMap<String, Arc<bo_pdfread::Image>>,
-    text: TextLayer,
+    pub(crate) text: crate::reader_typed31::PageText,
+    /// The drawing's name when typing can change it in place (`reader_typed31`).
+    pub(crate) typed: Option<u64>,
     links: Vec<Link>,
     /// Glyphs drawn as outlines (the text engine refused a font).
-    paths: bool,
+    pub(crate) paths: bool,
 }
 
 /// A text selection: page and first / last character.
@@ -176,6 +178,8 @@ pub struct ReaderView {
     generation: Vec<u64>,
     /// Pages whose content changed only inside a box (page points): drawn again by band.
     bands: HashMap<usize, [f32; 4]>,
+    /// The page typed in as it was before the last key.
+    last_typed: Option<(usize, Rendered)>,
     selection: Option<Selection>,
     hits: Vec<Hit>,
     current_hit: Option<usize>,
@@ -261,6 +265,7 @@ impl ReaderView {
             drawn: HashMap::new(),
             generation: vec![0; n],
             bands: HashMap::new(),
+            last_typed: None,
             selection: None,
             hits: Vec::new(),
             current_hit: None,
@@ -939,6 +944,9 @@ impl ReaderView {
             self.lru.push_back(i);
             return true;
         }
+        if self.retyped31(i) {
+            return true;
+        }
         let opts = self.render_opts();
         let page = match self.doc.render_extra(i, opts, self.render_extra()) {
             Ok(p) => p,
@@ -975,7 +983,8 @@ impl ReaderView {
             Rendered {
                 list,
                 images: page.images,
-                text: TextLayer::new(chars),
+                text: crate::reader_typed31::PageText::new(chars),
+                typed: self.plain_drawing31(i),
                 links,
                 paths: false,
             },
@@ -990,6 +999,29 @@ impl ReaderView {
             }
         }
         true
+    }
+
+    /// The page as it was before the last key (`reader_typed31`).
+    pub(crate) fn take_typed31(&mut self) -> Option<(usize, Rendered)> {
+        self.last_typed.take()
+    }
+
+    /// Put the page typed in back into the cache as the last one used.
+    pub(crate) fn put_typed31(&mut self, i: usize, mut r: Rendered) {
+        r.typed = self.plain_drawing31(i);
+        self.cache.insert(i, r);
+        self.lru.retain(|&k| k != i);
+        self.lru.push_back(i);
+    }
+
+    /// Pages show in their own colours and orientation.
+    pub(crate) fn plain_look31(&self) -> bool {
+        self.rotation == 0 && !self.night && self.contrast.is_none() && !self.thin_lines
+    }
+
+    /// What a page is drawn with.
+    pub(crate) fn look31(&self) -> (RenderOptions, bo_pdfread::RenderExtra) {
+        (self.render_opts(), self.render_extra())
     }
 
     /// Estimated bytes of the page cache.
@@ -1408,11 +1440,12 @@ impl ReaderView {
         if crop.is_none() {
             return store.update_band(i, &r.list, self.doc.fonts(), &r.images, scale, band);
         }
-        let mut commands = Vec::with_capacity(r.list.commands.len() + 2);
-        commands.push(Command::PushTransform {
+        let mut commands = vec![Command::PushTransform {
             m: [1.0, 0.0, 0.0, 1.0, -c[0] / scale, -c[1] / scale],
-        });
-        commands.extend(r.list.commands.iter().cloned());
+        }];
+        // Only what the band shows (a page of a thousand lines changes one).
+        let top = (c[1] + y0) / scale;
+        crate::reader_typed31::in_band(&r.list, top, (c[1] + y1) / scale, &mut commands);
         commands.push(Command::PopTransform);
         let part = PageList {
             width: c[2] / scale,
@@ -1457,12 +1490,12 @@ impl ReaderView {
         if !self.ensure(i) {
             return None;
         }
-        self.cache.get(&i).map(|r| &r.text)
+        self.text_if_ready(i)
     }
 
     /// Text layer if the page is already rendered.
     pub fn text_if_ready(&self, i: usize) -> Option<&TextLayer> {
-        self.cache.get(&i).map(|r| &r.text)
+        self.cache.get(&i).map(|r| r.text.layer())
     }
 
     /// Link at a point of page `i` (page points).
@@ -1488,7 +1521,7 @@ impl ReaderView {
     pub fn selected_text(&self) -> Option<String> {
         let s = self.selection?;
         let t = self.cache.get(&s.page)?;
-        Some(t.text.slice(s.a, s.b))
+        Some(t.text.layer().slice(s.a, s.b))
     }
 
     /// Selection rectangles in page points.
@@ -1498,7 +1531,7 @@ impl ReaderView {
         };
         self.cache
             .get(&s.page)
-            .map(|r| r.text.rects(s.a, s.b))
+            .map(|r| r.text.layer().rects(s.a, s.b))
             .unwrap_or_default()
     }
 
@@ -1590,7 +1623,7 @@ impl ReaderView {
             let skip = skip.is_some_and(|m| m == self.doc.page_mark(page));
             let found: Vec<(usize, usize)> = match self.cache.get(&page) {
                 _ if skip => Vec::new(),
-                Some(r) => r.text.find(&query, case, whole),
+                Some(r) => r.text.layer().find(&query, case, whole),
                 None => self
                     .page_text(page)
                     .map_or_else(Vec::new, |t| t.find(&query, case, whole)),
@@ -1674,7 +1707,7 @@ impl ReaderView {
         let rect = self
             .cache
             .get(&h.page)
-            .and_then(|r| r.text.rects(h.a, h.b).first().copied());
+            .and_then(|r| r.text.layer().rects(h.a, h.b).first().copied());
         // Bring the hit into view, in the middle (the reference).
         let visible = self.page_rect(h.page).is_some_and(|pr| {
             rect.is_some_and(|r| {
@@ -1704,7 +1737,7 @@ impl ReaderView {
         let mut out = Vec::new();
         for (k, h) in self.hits.iter().enumerate() {
             if h.page == i {
-                for rect in r.text.rects(h.a, h.b) {
+                for rect in r.text.layer().rects(h.a, h.b) {
                     out.push((rect, self.current_hit == Some(k)));
                 }
             }
@@ -1716,7 +1749,10 @@ impl ReaderView {
     /// its image again (the whole page when it is not drawn yet or the view is rotated).
     pub fn invalidate_band(&mut self, i: usize, r: [f32; 4]) {
         let drawn = self.drawn.contains_key(&i);
+        let last = self.cache.remove(&i).filter(|r| r.typed.is_some());
+        self.lru.retain(|&k| k != i);
         self.invalidate_page(i);
+        self.last_typed = last.map(|r| (i, r));
         if drawn && self.rotation == 0 && !self.night && self.contrast.is_none() {
             let b = self.bands.entry(i).or_insert(r);
             *b = [
@@ -1735,6 +1771,7 @@ impl ReaderView {
         if self.cache.remove(&i).is_some() {
             self.lru.retain(|&k| k != i);
         }
+        self.last_typed = None;
         if let Some(g) = self.generation.get_mut(i) {
             *g += 1;
         }
@@ -1758,6 +1795,7 @@ impl ReaderView {
     pub fn document_changed(&mut self) {
         let n = self.doc.page_count();
         self.cache.clear();
+        self.last_typed = None;
         self.lru.clear();
         self.drawn.clear();
         let g = self.generation.iter().copied().max().unwrap_or(0) + 1;

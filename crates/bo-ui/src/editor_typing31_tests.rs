@@ -114,3 +114,72 @@ fn a_style_or_alignment_is_an_undo_step_of_its_own() {
     undo(&mut w);
     assert_eq!(block(&w).text.len(), n - 1);
 }
+
+/// A page 10 200 pt high with 1 000 lines: one column of steady lines (one paragraph box), or
+/// with `gap` every line a paragraph of its own, too far from the next to share its box.
+fn long_page(gap: bool) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut s = String::from("BT /F1 6 Tf 10 TL 72 10150 Td\n");
+    for k in 0..1000 {
+        // Different ends: no line looks like the wrapped last one of a paragraph.
+        let _ = writeln!(s, "(Line {k} of a very long page with words to read) Tj T*");
+        if gap && k % 3 == 2 {
+            s.push_str("0 -4 Td\n");
+        }
+    }
+    s.push_str("ET");
+    let h = if gap { 11600 } else { 10200 };
+    if gap {
+        s = s.replacen("10150", "11550", 1);
+    }
+    crate::editor_round7_tests::build(&[
+        "<< /Type /Catalog /Pages 2 0 R >>".into(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 {h}] /Contents 4 0 R \
+             /Resources << /Font << /F1 5 0 R >> >> >>"
+        ),
+        format!("<< /Length {} >>\nstream\n{s}\nendstream", s.len()),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+    ])
+}
+
+/// CPU time per key in a page of 1 000 lines (no window, drawing recorded only):
+/// `cargo test --release -p bo-ui --lib long_page_typing_cost -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing"]
+fn long_page_typing_cost() {
+    let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1e3;
+    for gap in [false, true] {
+        let mut w = typing(long_page(gap));
+        let mut store = crate::editor_tools_tests::BandStore::default();
+        while w.prepare(&mut store) {}
+        let lines = block(&w).lines;
+        key(&mut w, Key::Home, true, false);
+        key(&mut w, Key::Right, false, false);
+        let (mut a, mut b, mut c, mut all) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for ch in "nhanh hon nua di, go them mot doan dai hon xem sao nhe".chars() {
+            let t0 = std::time::Instant::now();
+            w.handle(Input::Text(ch.to_string()), &Fixed);
+            a.push(ms(t0));
+            let t = std::time::Instant::now();
+            while w.prepare(&mut store) {}
+            b.push(ms(t));
+            let t = std::time::Instant::now();
+            w.paint(&mut crate::editor_tests::Rec::default());
+            c.push(ms(t));
+            all.push(ms(t0));
+        }
+        let q = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            format!("{:.1} / {:.1}", v[v.len() / 2], v[v.len() * 95 / 100])
+        };
+        eprintln!(
+            "gap {gap}, {lines} lines: key {} prepare {} paint {} total {} ms (p50 / p95)",
+            q(&mut a),
+            q(&mut b),
+            q(&mut c),
+            q(&mut all)
+        );
+    }
+}

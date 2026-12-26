@@ -185,6 +185,7 @@ mod reader_ink15;
 mod reader_print;
 #[cfg(test)]
 mod reader_tests;
+mod reader_typed31;
 mod reader_view;
 mod reader_viewx;
 mod reader_window;

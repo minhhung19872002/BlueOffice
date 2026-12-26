@@ -10934,7 +10934,7 @@
       },
       "adminRecipients": {
         "name": "Recipients",
-        "description": "“Nơi nhận” block (field 9b): 12 pt bold italic, list at 11 pt"
+        "description": "Recipients block (field 9b): 12 pt bold italic, list at 11 pt"
       },
       "adminSignature": {
         "name": "Signature",
@@ -10950,7 +10950,7 @@
       },
       "adminTo": {
         "name": "Addressee",
-        "description": "“Kính gửi:” line at 14 pt"
+        "description": "Addressee line at 14 pt"
       },
       "adminBasis": {
         "name": "Legal basis",

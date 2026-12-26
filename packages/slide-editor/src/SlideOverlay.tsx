@@ -1290,7 +1290,7 @@ interface TextEditorProps {
  * on the canvas. Every change is sent as `setText` (merged into one undo step);
  * the textarea is uncontrolled and never rewritten during a composition.
  */
-function TextEditor({
+export function TextEditor({
   editing,
   textEdit,
   hitSeq,
@@ -1382,7 +1382,14 @@ function TextEditor({
         // Corrected (now or by an earlier key still unanswered): the textarea takes the text over
         // before the next key.
         const te = r?.textEdit;
-        if (te?.rev && te.rev > (seenRev.current ?? 0) && te.id === editing.id) follow(te, true);
+        if (!te?.rev || te.rev <= (seenRev.current ?? 0) || te.id !== editing.id) return;
+        if (inflight.current > 0) {
+          // A later key is still on its way and its answer brings the correction too. This one may
+          // be drawn after it: known as older, it must not take that key away again.
+          sent.current.push(te.text);
+          return;
+        }
+        follow(te, true);
       });
   };
 

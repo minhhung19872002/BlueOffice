@@ -29,6 +29,10 @@ const ALLOWED: Record<string, { why: string; lines?: RegExp }> = {
     lines: /^(: `Bluestar|'|\| )/,
   },
   'packages/editor/src/dictation.ts': { why: 'words of the spoken commands in Vietnamese' },
+  'packages/editor/src/builtinBlocks.ts': {
+    why: 'names of the library file, looked up to show their translation',
+    lines: /^('[^']+': '[A-Za-z]+',|export const ADMIN_CATEGORY = )/,
+  },
   'packages/editor/src/MergeBlockDialog.tsx': {
     why: 'column names recognised in the data of a mail merge',
     lines: /^\/\^\(/,

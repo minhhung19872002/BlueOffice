@@ -87,6 +87,8 @@ test('BlueDoc keyboard walkthrough', async ({ page }) => {
   await page.keyboard.press('Enter');
   const input = page.getByTestId('ime-input');
   await expect(input).toBeFocused();
+  // The input takes the focus before the new document is there; the ribbon works with it only.
+  await expect(page.getByTestId('caret')).toBeVisible();
   await page.keyboard.type('Bàn phím');
   await page.keyboard.press('Shift+Home');
 
@@ -136,6 +138,8 @@ test('BlueDoc shapes without the pointer', async ({ page }) => {
   await page.keyboard.press('Enter');
   const input = page.getByTestId('ime-input');
   await expect(input).toBeFocused();
+  // The input takes the focus before the new document is there; the ribbon works with it only.
+  await expect(page.getByTestId('caret')).toBeVisible();
 
   /** Tab until `selector` has the focus. */
   const tabTo = async (selector: string) => {
@@ -147,11 +151,14 @@ test('BlueDoc shapes without the pointer', async ({ page }) => {
     throw new Error(`${selector} cannot be reached by Tab`);
   };
   await f6ToRibbon(page);
+  const insert = page.getByRole('tab', { name: 'Chèn', exact: true });
   for (let i = 0; i < 12; i++) {
-    if (await page.getByTestId('shapes-menu').isVisible()) break;
+    if (await insert.evaluate((el) => el === document.activeElement)) break;
     await page.keyboard.press('ArrowRight');
-    await page.keyboard.press('Enter');
   }
+  await expect(insert).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('shapes-menu')).toBeVisible();
   await tabTo('[data-testid="shapes-menu"]');
   await page.keyboard.press('Enter');
   // The gallery takes the focus; the arrows walk its tiles.

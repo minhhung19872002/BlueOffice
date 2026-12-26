@@ -16,9 +16,7 @@ async function open(page: Page, name: string) {
   await (await chooser).setFiles(fixture(name));
 }
 
-test('an .xls with a pivot table warns before it is lost', async ({
-  page,
-}) => {
+test('an .xls with a pivot table warns before it is lost', async ({ page }) => {
   await open(page, 'lost.xls');
   const notice = page.getByTestId('lost-notice');
   await expect(notice).toContainText('pivot tables');

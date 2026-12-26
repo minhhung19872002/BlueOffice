@@ -666,3 +666,55 @@ fn formats_without_canvases_get_a_picture() {
     let hidden = html(&e);
     assert!(hidden.contains("data:image/png;base64,") && hidden != shown);
 }
+
+/// A second Delete or arrow key sent before the first answer names a stroke by a place where
+/// another one stands by then.
+#[test]
+fn a_command_for_a_stroke_does_not_hit_the_one_that_took_its_place() {
+    let mut e = doc();
+    for y in [200.0, 240.0, 280.0] {
+        add(&mut e, 0, &line([100.0, y], [200.0, y]));
+    }
+    let all = ink(&mut e);
+    let named = |cmd: &str, o: &Value| json!({"cmd": cmd, "objects": [o["at"]], "parts": [o["part"]], "dx": 5.0, "dy": 0.0});
+    // The strokes stand one behind the other in the text: find one whose place is taken over.
+    let first = all
+        .iter()
+        .min_by_key(|o| o["at"][1].as_u64())
+        .unwrap()
+        .clone();
+    run(&mut e, &named("deleteInk", &first));
+    let left = ink(&mut e);
+    assert_eq!(left.len(), 2);
+    assert!(left.iter().any(|o| o["at"] == first["at"]));
+    for cmd in ["deleteInk", "moveInk", "inkToShapes"] {
+        assert_eq!(refused(&mut e, &named(cmd, &first)), "noInk", "{cmd}");
+        assert_eq!(ink(&mut e), left, "{cmd}");
+    }
+    // One that is gone keeps the others from being touched too.
+    let o = json!({"cmd": "deleteInk", "objects": [left[0]["at"], first["at"]],
+        "parts": [left[0]["part"], first["part"]]});
+    assert_eq!(refused(&mut e, &o), "noInk");
+    assert_eq!(ink(&mut e), left);
+    // A stroke moved twice is still the same one.
+    run(&mut e, &named("moveInk", &left[0]));
+    run(&mut e, &named("moveInk", &left[0]));
+    let now = ink(&mut e);
+    let (a, b) = (point(&left[0], 0), point(&now[0], 0));
+    assert!(near([a[0] + 10.0, a[1]], b), "{a:?} {b:?}");
+}
+
+#[test]
+fn ink_on_a_canvas_moves_twice_under_its_name() {
+    let (mut e, [x, y, ..]) = canvas_doc();
+    for dy in [40.0, 80.0] {
+        add(&mut e, 0, &line([x + 40.0, y + dy], [x + 90.0, y + dy]));
+    }
+    let o = ink(&mut e)[1].clone();
+    let step =
+        json!({"cmd": "moveInk", "objects": [o["at"]], "parts": [o["part"]], "dx": 7.0, "dy": 0.0});
+    run(&mut e, &step);
+    run(&mut e, &step);
+    let (a, b) = (point(&o, 0), point(&ink(&mut e)[1], 0));
+    assert!(near([a[0] + 14.0, a[1]], b), "{a:?} {b:?}");
+}

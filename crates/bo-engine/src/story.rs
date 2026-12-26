@@ -631,6 +631,10 @@ fn sub_command(
         Command::SetLink { target, display } => {
             s.set_link(target, display)?;
         }
+        // A place in the document is a paragraph of the main text: not from here.
+        Command::SetLinkWith(spec) if spec.heading.is_none() => {
+            s.set_link_with(spec)?;
+        }
         Command::ChangeCase { mode } => {
             s.change_case(*mode)?;
         }

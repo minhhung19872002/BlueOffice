@@ -33,6 +33,7 @@ pub mod include;
 pub mod ink;
 mod inspect;
 mod labels16;
+pub mod link;
 mod list_change;
 pub mod lists;
 pub mod merge;
@@ -794,6 +795,9 @@ pub struct FormatState {
     /// Target of the hyperlink at the caret (§17.16.22 hyperlink), if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// Its screen tip and target frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_extra: Option<Box<bo_model::LinkExtra>>,
 }
 
 /// Content copied to the clipboard.
@@ -1404,6 +1408,7 @@ impl Tx<'_> {
                     },
                     _ => RunProps {
                         link: props.link.clone(),
+                        link_extra: props.link_extra.clone(),
                         ..RunProps::default()
                     },
                 };
@@ -3758,6 +3763,7 @@ impl Session {
         if self.para_text(r.focus.para).is_some_and(|t| t.is_empty()) {
             let mut c = carry;
             c.link = None;
+            c.link_extra = None;
             c.ins = None;
             c.del = None;
             c.change = None;
@@ -3980,9 +3986,10 @@ impl Session {
                 Box::new(move |r| patch.apply(r))
             }
             CharFormat::Clear => Box::new(|r| {
-                let link = r.link.take();
+                let (link, link_extra) = (r.link.take(), r.link_extra.take());
                 *r = RunProps {
                     link,
+                    link_extra,
                     ..RunProps::default()
                 };
             }),
@@ -4465,6 +4472,7 @@ impl Session {
             ole: self.ole_at_selection().is_some(),
             advanced: charfx::CharAdvanced::of(&r),
             link: self.link_at_selection(),
+            link_extra: self.link_extra_at_selection(),
         }
     }
 

@@ -2149,6 +2149,28 @@ fn inherit_lang(own: Option<&Lang>, base: Option<&Lang>) -> Option<Lang> {
     }
 }
 
+/// What a hyperlink has besides its target (ECMA-376 Part 1, §17.16.22 hyperlink).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LinkExtra {
+    /// `w:tooltip`: the text shown over the link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tip: Option<String>,
+    /// `w:tgtFrame`: the frame or window the target opens in (`_blank`, …).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame: Option<String>,
+}
+
+impl LinkExtra {
+    /// `None` when there is nothing to say.
+    #[must_use]
+    pub fn new(tip: Option<String>, frame: Option<String>) -> Option<Box<LinkExtra>> {
+        let some = |t: Option<String>| t.filter(|t| !t.trim().is_empty());
+        let (tip, frame) = (some(tip), some(frame));
+        (tip.is_some() || frame.is_some()).then(|| Box::new(LinkExtra { tip, frame }))
+    }
+}
+
 /// Run properties. `None` means "inherit".
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct RunProps {
@@ -2275,6 +2297,9 @@ pub struct RunProps {
     pub no_proof: Option<bool>,
     /// Hyperlink target (URL or `#bookmark`) when the run is inside `w:hyperlink`.
     pub link: Option<String>,
+    /// More about that hyperlink; nothing without `link`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_extra: Option<Box<LinkExtra>>,
     /// The run is inside `w:ins` / `w:moveTo` (§17.13.5.18, §17.13.5.25). Never inherited.
     pub ins: Option<RevMark>,
     /// The run is inside `w:del` / `w:moveFrom` (§17.13.5.14, §17.13.5.22). Never inherited.
@@ -2406,6 +2431,11 @@ impl RunProps {
             lang: inherit_lang(self.lang.as_ref(), base.lang.as_ref()),
             no_proof: self.no_proof.or(base.no_proof),
             link: self.link.clone().or_else(|| base.link.clone()),
+            link_extra: if self.link.is_some() {
+                self.link_extra.clone()
+            } else {
+                base.link_extra.clone()
+            },
             ins: self.ins.clone(),
             del: self.del.clone(),
             change: self.change.clone(),

@@ -1389,6 +1389,7 @@ impl Session {
                             *r = RunProps {
                                 style: r.style.take(),
                                 link: r.link.take(),
+                                link_extra: r.link_extra.take(),
                                 ins: r.ins.take(),
                                 del: r.del.take(),
                                 ..RunProps::default()

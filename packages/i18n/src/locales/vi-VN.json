@@ -5162,7 +5162,33 @@
     "displayPlaceholder": "(phần đang chọn)",
     "address": "Địa chỉ (trang web, thư điện tử, #dấu trang)",
     "remove": "Gỡ liên kết",
-    "ok": "Đồng ý"
+    "ok": "Đồng ý",
+    "displayText": "&Văn bản hiển thị:",
+    "removeLink": "&Gỡ liên kết",
+    "screenTip": "&Chú giải…",
+    "linkTo": "Liên kết tới",
+    "pages": {
+      "web": "Trang web hoặc tệp",
+      "place": "Vị trí trong tài liệu",
+      "mail": "Địa chỉ thư điện tử"
+    },
+    "webAddress": "Đị&a chỉ:",
+    "selectPlace": "Chọn &vị trí trong tài liệu:",
+    "top": "Đầu tài liệu",
+    "headings": "Đề mục",
+    "bookmarks": "Dấu trang",
+    "mailAddress": "Địa chỉ &thư:",
+    "subject": "Tiêu đề t&hư:",
+    "frame": "&Mở trong:",
+    "frames": {
+      "default": "Mặc định (không)",
+      "blank": "Cửa sổ mới",
+      "self": "Khung hiện tại",
+      "parent": "Khung cha",
+      "top": "Cả trang"
+    },
+    "tipTitle": "Đặt chú giải cho liên kết",
+    "tipText": "&Nội dung chú giải:"
   },
   "paste": {
     "title": "Dán đặc biệt",
@@ -5173,7 +5199,25 @@
     "formatting": "Định dạng",
     "keep": "Giữ định dạng nguồn",
     "merge": "Hợp nhất với định dạng đích",
-    "empty": "Bộ nhớ tạm không có nội dung có thể dán (hoặc trình duyệt chưa cho phép đọc)."
+    "empty": "Bộ nhớ tạm không có nội dung có thể dán (hoặc trình duyệt chưa cho phép đọc).",
+    "asList": "&Dán dưới dạng:",
+    "result": "Kết quả",
+    "forms": {
+      "document": "Nội dung BlueDoc",
+      "html": "Dạng HTML",
+      "merge": "Văn bản theo định dạng nơi dán",
+      "text": "Văn bản không định dạng",
+      "link": "Liên kết",
+      "picture": "Hình (PNG)"
+    },
+    "about": {
+      "document": "Chèn nội dung đã sao chép với văn bản, định dạng, bảng và hình.",
+      "html": "Chèn nội dung bảng tạm dưới dạng văn bản có định dạng của trang web.",
+      "merge": "Chèn văn bản theo phông của nơi dán; giữ đậm, nghiêng và gạch chân.",
+      "text": "Chèn văn bản không kèm định dạng.",
+      "link": "Chèn địa chỉ thành một liên kết mở được.",
+      "picture": "Chèn nội dung bảng tạm dưới dạng hình."
+    }
   },
   "table": {
     "properties": "Thuộc tính bảng",

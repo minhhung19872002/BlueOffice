@@ -641,21 +641,33 @@ impl Writer<'_> {
             if let Some(link) = &run.props.link {
                 // Group consecutive runs with the same link into one w:hyperlink (§17.16.22).
                 let mut j = i;
-                while j < p.runs.len() && p.runs[j].props.link.as_ref() == Some(link) {
+                let extra = &run.props.link_extra;
+                while j < p.runs.len()
+                    && p.runs[j].props.link.as_ref() == Some(link)
+                    && p.runs[j].props.link_extra == *extra
+                {
                     j += 1;
                 }
                 let inner = self.tracked_runs(&p.runs[i..j]);
+                let mut more = String::new();
+                if let Some(x) = extra {
+                    for (name, v) in [("tgtFrame", &x.frame), ("tooltip", &x.tip)] {
+                        if let Some(v) = v {
+                            let _ = write!(more, " w:{name}=\"{}\"", escape(v));
+                        }
+                    }
+                }
                 if let Some(anchor) = link.strip_prefix('#') {
                     let _ = write!(
                         s,
-                        "<w:hyperlink w:anchor=\"{}\">{inner}</w:hyperlink>",
+                        "<w:hyperlink w:anchor=\"{}\"{more}>{inner}</w:hyperlink>",
                         escape(anchor)
                     );
                 } else {
                     let id = self.rels.id_for(REL_HYPERLINK, link, true);
                     let _ = write!(
                         s,
-                        "<w:hyperlink xmlns:r=\"{R_NS}\" r:id=\"{id}\">{inner}</w:hyperlink>"
+                        "<w:hyperlink xmlns:r=\"{R_NS}\" r:id=\"{id}\"{more}>{inner}</w:hyperlink>"
                     );
                 }
                 i = j;

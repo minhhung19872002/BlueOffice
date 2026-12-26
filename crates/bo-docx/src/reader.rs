@@ -1265,6 +1265,7 @@ fn read_paragraph(
 #[derive(Clone, Default)]
 struct RunCtx {
     link: Option<String>,
+    link_extra: Option<Box<bo_model::LinkExtra>>,
     ins: Option<RevMark>,
     del: Option<RevMark>,
 }
@@ -1273,6 +1274,7 @@ impl RunCtx {
     fn apply(&self, props: &mut RunProps) {
         if let Some(l) = &self.link {
             props.link = Some(l.clone());
+            props.link_extra.clone_from(&self.link_extra);
         }
         if self.ins.is_some() {
             props.ins.clone_from(&self.ins);
@@ -1315,7 +1317,9 @@ fn read_para_children(
                 let target = attr(e, b"id")
                     .and_then(|id| ctx.external(&id).or_else(|| ctx.target(&id)))
                     .or_else(|| attr(e, b"anchor").map(|a| format!("#{a}")));
+                let extra = bo_model::LinkExtra::new(attr(e, b"tooltip"), attr(e, b"tgtFrame"));
                 let inner = RunCtx {
+                    link_extra: extra.or_else(|| rc.link_extra.clone()),
                     link: target.or_else(|| rc.link.clone()),
                     ..rc.clone()
                 };
@@ -1371,6 +1375,7 @@ fn read_para_children(
                 p.runs.push(Run {
                     props: RunProps {
                         link: rc.link.clone(),
+                        link_extra: rc.link_extra.clone(),
                         ..RunProps::default()
                     },
                     content: vec![if n == b"commentRangeStart" {

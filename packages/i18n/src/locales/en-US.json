@@ -5162,10 +5162,36 @@
     "displayPlaceholder": "(the selection)",
     "address": "Address (web page, e-mail, #bookmark)",
     "remove": "Remove link",
-    "ok": "OK"
+    "ok": "OK",
+    "displayText": "&Text to display:",
+    "removeLink": "&Remove Link",
+    "screenTip": "ScreenTi&p…",
+    "linkTo": "Link to",
+    "pages": {
+      "web": "Web Page or File",
+      "place": "Place in This Document",
+      "mail": "E-mail Address"
+    },
+    "webAddress": "Addr&ess:",
+    "selectPlace": "Sele&ct a place in this document:",
+    "top": "Top of the Document",
+    "headings": "Headings",
+    "bookmarks": "Bookmarks",
+    "mailAddress": "&E-mail address:",
+    "subject": "S&ubject:",
+    "frame": "Target &frame:",
+    "frames": {
+      "default": "Page default (none)",
+      "blank": "New window",
+      "self": "Same frame",
+      "parent": "Parent frame",
+      "top": "Whole page"
+    },
+    "tipTitle": "Set Hyperlink ScreenTip",
+    "tipText": "Screen&Tip text:"
   },
   "paste": {
-    "title": "Paste special",
+    "title": "Paste Special",
     "ok": "Paste",
     "as": "Paste as",
     "html": "Formatted text (HTML)",
@@ -5173,7 +5199,25 @@
     "formatting": "Formatting",
     "keep": "Keep source formatting",
     "merge": "Merge with destination formatting",
-    "empty": "The clipboard has nothing to paste (or the browser does not allow reading it yet)."
+    "empty": "The clipboard has nothing to paste (or the browser does not allow reading it yet).",
+    "asList": "&As:",
+    "result": "Result",
+    "forms": {
+      "document": "BlueDoc Content",
+      "html": "HTML Format",
+      "merge": "Text in the Format of the Destination",
+      "text": "Unformatted Text",
+      "link": "Hyperlink",
+      "picture": "Picture (PNG)"
+    },
+    "about": {
+      "document": "Inserts what was copied with its text, formatting, tables and pictures.",
+      "html": "Inserts the contents of the clipboard as formatted text of a web page.",
+      "merge": "Inserts the text with the font of the place it goes to; bold, italic and underline stay.",
+      "text": "Inserts the text without any formatting.",
+      "link": "Inserts the address as a link that opens it.",
+      "picture": "Inserts the contents of the clipboard as a picture."
+    }
   },
   "table": {
     "properties": "Table properties",

@@ -31,7 +31,6 @@ import type {
   MergePrompt,
   OpenedFile,
   ParaFormat,
-  DocPasteMode,
   EquationTemplate,
   PdfExport,
   Platform,
@@ -315,7 +314,13 @@ import { SymbolPanel } from './SymbolPanel';
 import { IconPanel } from './IconPanel';
 import { insertDocIcons } from './insertIcons';
 import { DocClipboardUi } from './clipboard/DocClipboardUi';
-import { CaptionPanel, CrossRefPanel, MergeFieldPanel } from './ReferencePanels';
+import { CaptionDialog } from './CaptionDialog';
+import { LinkDialog } from './LinkDialog';
+import { TableStyleHost } from './TableSets';
+import { PasteSpecialDialog, type PasteClip } from './PasteSpecialDialog';
+import { FootnoteDialog } from './FootnoteDialog';
+import { isPlaceKind } from './goTo';
+import { CrossRefPanel, MergeFieldPanel } from './ReferencePanels';
 import { CommentsPanel, ReviewPanel } from './ReviewPanel';
 import { ReviewingPane } from './ReviewingPane';
 import {
@@ -377,8 +382,6 @@ import { RevealFormattingPane, StyleInspectorPane } from './StyleInspector';
 import { taskPaneLabels } from './taskPaneLabels';
 import {
   NotesPanel,
-  LinkDialog,
-  PasteSpecialDialog,
   EquationDialog,
   FieldDialog,
   ControlDialog,
@@ -952,8 +955,7 @@ function EditorInner({
   /** The caret's table on its page (rulers, handles). */
   const [tableAtCaret, setTableAtCaret] = useState<TableFrame | null>(null);
   /** Clipboard contents read for Paste Special. */
-  const pasteClip = useRef<{ text: string; html: string; internal: string } | null>(null);
-  const [pasteAvail, setPasteAvail] = useState({ html: false, text: false });
+  const [pasteClip, setPasteClip] = useState<PasteClip | null>(null);
   /** Clipboard history panel (Home › Clipboard launcher). */
   const [clipPanel, setClipPanel] = useState(false);
   const [equationTemplates, setEquationTemplates] = useState<EquationTemplate[]>([]);
@@ -2673,18 +2675,16 @@ function EditorInner({
       isEnabled: hasDoc,
       run: async () => {
         const clip = platform.clipboard;
-        const text = await clip.readText().catch(() => '');
-        const html = (await clip.readHtml?.().catch(() => '')) ?? '';
+        const all = await Promise.resolve(clip.read?.()).catch(() => undefined);
+        const text = all?.text ?? (await clip.readText().catch(() => ''));
+        const html = all?.html ?? (await clip.readHtml?.().catch(() => '')) ?? '';
         const last = controller.current?.lastClip;
         const own = last && (!text || last.text === text) ? last : null;
-        pasteClip.current = {
+        setPasteClip({
           text: text || own?.text || '',
           html: html || own?.html || '',
           internal: own?.internal ?? '',
-        };
-        setPasteAvail({
-          html: !!pasteClip.current.html || !!pasteClip.current.internal,
-          text: !!pasteClip.current.text,
+          png: own?.png ?? (all?.image ? toBase64(all.image) : undefined),
         });
         store.setState({ dialog: 'pasteSpecial' });
       },
@@ -2911,7 +2911,12 @@ function EditorInner({
       isEnabled: (s) => !!f(s)?.link,
       run: (s) => {
         const link = f(s)?.link;
-        if (link && !link.startsWith('#')) void platform.shell.openExternal?.(link).catch(() => {});
+        // A place in the document: its bookmark, or the start (`#_top` has no bookmark).
+        if (link === '#_top' || link === '#') {
+          const start = { p: 0, o: 0 };
+          void run({ cmd: 'setSelection', selection: { anchor: start, focus: start } });
+        } else if (link?.startsWith('#')) void run({ cmd: 'bookmarkGoTo', name: link.slice(1) });
+        else if (link) void platform.shell.openExternal?.(link).catch(() => {});
       },
     });
     r.register({
@@ -7912,25 +7917,19 @@ function EditorInner({
             {state.dialog === 'link' && (
               <LinkDialog
                 current={state.edit?.format.link}
+                extra={state.edit?.format.linkExtra}
+                query={queryCommand}
+                run={(cmd) => void runFocus(cmd)}
                 onClose={closeDialog}
-                onApply={(target, display) => {
-                  closeDialog();
-                  void runFocus({ cmd: 'setLink', target, display });
-                }}
-                onRemove={() => {
-                  closeDialog();
-                  void runFocus({ cmd: 'setLink', target: '' });
-                }}
               />
             )}
-            {state.dialog === 'pasteSpecial' && (
+            {state.dialog === 'pasteSpecial' && pasteClip && (
               <PasteSpecialDialog
-                available={pasteAvail}
+                clip={pasteClip}
                 onClose={closeDialog}
-                onPaste={(mode: DocPasteMode) => {
-                  const c = pasteClip.current;
-                  closeDialog();
-                  if (c) void runFocus({ cmd: 'paste', ...c, mode });
+                onPaste={(form) => {
+                  void controller.current?.pasteSpecial(pasteClip, form);
+                  focusDoc();
                 }}
               />
             )}

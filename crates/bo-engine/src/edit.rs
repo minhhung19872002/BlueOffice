@@ -120,6 +120,8 @@ pub enum Command {
         #[serde(default)]
         display: String,
     },
+    /// Set the link with a screen tip and a target frame, or to a heading (Link dialog).
+    SetLinkWith(bo_edit::link::LinkSpec),
     /// Change the case of the selection (Shift+F3 cycles).
     ChangeCase {
         /// How the letters change.
@@ -2749,6 +2751,9 @@ impl crate::Engine {
                     }
                     Command::SetLink { target, display } => {
                         s.set_link(&target, &display)?;
+                    }
+                    Command::SetLinkWith(spec) => {
+                        s.set_link_with(&spec)?;
                     }
                     Command::ChangeCase { mode } => {
                         s.change_case(mode)?;

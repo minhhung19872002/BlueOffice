@@ -350,6 +350,8 @@ export interface FormatState {
   advanced?: CharAdvanced;
   /** Target of the hyperlink at the caret (§17.16.22 hyperlink). */
   link?: string;
+  /** Its screen tip and target frame. */
+  linkExtra?: { tip?: string; frame?: string };
 }
 
 /** Position of a floating picture in points (§20.4.2.10 positionH / §20.4.2.11 positionV). */
@@ -1153,6 +1155,17 @@ export type EditCommand =
   | { cmd: 'deleteWordBackward' }
   | { cmd: 'deleteWordForward' }
   | { cmd: 'setLink'; target: string; display?: string }
+  /** Link dialog: to `target` or to the heading in paragraph `heading` (mirrors `LinkSpec`). */
+  | {
+      cmd: 'setLinkWith';
+      target?: string;
+      heading?: number;
+      display?: string;
+      /** Shown when nothing is selected and `display` is empty. */
+      name?: string;
+      tip?: string;
+      frame?: string;
+    }
   | {
       cmd: 'changeCase';
       mode: 'sentence' | 'lower' | 'upper' | 'title' | 'toggle' | 'cycle';

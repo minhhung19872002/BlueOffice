@@ -984,10 +984,11 @@ impl Session {
                 let (path, p, mut atoms) = tx.atoms(id)?;
                 if s < e {
                     para::format(&mut atoms, s, e, &|r| {
-                        let link = r.link.take();
+                        let (link, link_extra) = (r.link.take(), r.link_extra.take());
                         let (ins, del) = (r.ins.take(), r.del.take());
                         *r = RunProps {
                             link,
+                            link_extra,
                             ins,
                             del,
                             ..RunProps::default()
@@ -1067,9 +1068,11 @@ impl Session {
                 let (path, p, mut atoms) = tx.atoms(id)?;
                 if s < e {
                     para::format(&mut atoms, s, e, &|r| {
+                        let extra = r.link_extra.take();
                         let keep = (r.link.take(), r.ins.take(), r.del.take());
                         *r = picked.run.clone();
                         (r.link, r.ins, r.del) = keep;
+                        r.link_extra = extra;
                     });
                 }
                 let mut q = para::with_atoms(&p, atoms);

@@ -210,6 +210,7 @@ import { slideSelection, useAddins } from '@blueoffice/addins';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useId,
   useMemo,
   useRef,
@@ -4506,7 +4507,8 @@ function SlideEditorInner({
   );
 
   // Keyboard: shortcuts everywhere, editing keys on the slide, navigation in views and the show.
-  useEffect(() => {
+  // (With the paint, not after it: a key typed as soon as the slide shows is not lost.)
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {

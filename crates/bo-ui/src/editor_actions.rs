@@ -38,6 +38,9 @@ pub(crate) enum Ask2 {
     Five(crate::editor_five::FiveAsk),
 }
 
+/// Document (its key) and edit count something was read at.
+type ReadAt = (Option<usize>, u32);
+
 /// A redaction mark being dragged: page, start and current point (page points).
 pub(crate) type Marking = (usize, (f32, f32), (f32, f32));
 
@@ -51,8 +54,14 @@ pub(crate) struct Extras {
     pub marks: Vec<(usize, [f32; 4])>,
     /// Mark being dragged: page, start point, current point.
     pub marking: Option<Marking>,
-    /// Fields of the active document, valid for an edit count.
-    fields: Option<(u32, Vec<FormField>)>,
+    /// Fields of a document (its key), valid for an edit count.
+    fields: Option<(ReadAt, Vec<FormField>)>,
+}
+
+impl Extras {
+    pub(crate) fn forget_fields33(&mut self) {
+        self.fields = None;
+    }
 }
 
 pub(crate) const OFFICE_FILTERS: [(&str, &str); 1] = [(
@@ -133,14 +142,10 @@ impl EditorWindow {
     pub(crate) fn action(&mut self, cmd: &str, m: &dyn TextMeasure) -> bool {
         match cmd {
             "form.fill" => {
-                self.set_tool(None);
+                // The Fill & Sign tab, as in the reference (round 33); fields show again.
+                self.put_down33();
                 self.x.plain_fields = false;
-                let msg = if self.fields().is_empty() {
-                    self.t("pdfEditor.noFields")
-                } else {
-                    String::new()
-                };
-                self.set_status(&msg);
+                self.r.run_command("prot.fillSign", m);
             }
             "form.highlight" => self.x.plain_fields = !self.x.plain_fields,
             "form.reset" => {
@@ -231,7 +236,7 @@ impl EditorWindow {
         let Some(v) = self.view() else {
             return Vec::new();
         };
-        let n = v.doc().edit_count();
+        let n = (self.r.key_base(), v.doc().edit_count());
         if let Some((e, f)) = &self.x.fields {
             if *e == n {
                 return f.clone();
@@ -414,11 +419,13 @@ impl EditorWindow {
                 true
             }
             Input::Release { .. } => {
-                if let Some((page, a, b)) = self.x.marking.take() {
-                    let r = [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)];
-                    if r[2] - r[0] > 2.0 && r[3] - r[1] > 2.0 {
-                        self.x.marks.push((page, r));
-                    }
+                // A press elsewhere (the ribbon, a panel) ends there.
+                let Some((page, a, b)) = self.x.marking.take() else {
+                    return false;
+                };
+                let r = [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)];
+                if r[2] - r[0] > 2.0 && r[3] - r[1] > 2.0 {
+                    self.x.marks.push((page, r));
                 }
                 true
             }
@@ -427,6 +434,7 @@ impl EditorWindow {
     }
 
     fn apply_redactions(&mut self) {
+        self.follow33();
         if self.x.marks.is_empty() {
             self.set_status(&self.t("pdfEditor.noRedactions"));
             return;
@@ -458,6 +466,18 @@ impl EditorWindow {
     fn tell_redacted(&mut self, r: &bo_pdfread::Redacted) {
         use bo_pdfread::Leftover;
         let mut lines = Vec::new();
+        if !(r.left.is_empty() && r.pages.is_empty()) {
+            lines.push(self.t("pdfRedact34.left"));
+        }
+        if !r.pages.is_empty() {
+            let mut all = crate::editor_dlg8::ranges_label(&r.pages).replace(',', ", ");
+            // One line of the message.
+            if let Some(cut) = all.get(..60).and_then(|s| s.rfind(", ")) {
+                all.truncate(cut);
+                all.push_str(", …");
+            }
+            lines.push(self.t("pdfRedact34.pages").replace("{pages}", &all));
+        }
         if !r.left.is_empty() {
             let name = |l: &Leftover| {
                 let key = match l {
@@ -470,7 +490,6 @@ impl EditorWindow {
                 self.t(&format!("pdfRedact34.{key}"))
             };
             let places: Vec<String> = r.left.iter().map(name).collect();
-            lines.push(self.t("pdfRedact34.left"));
             lines.push(places.join(", "));
         }
         if r.properties {

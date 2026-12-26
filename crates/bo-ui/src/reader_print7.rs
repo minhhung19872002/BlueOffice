@@ -71,20 +71,19 @@ impl PrintDialog {
     /// Whether a control takes the focus ring: greyed controls are skipped, as in Windows
     /// dialogs (Summarize Comments without comments; Collate with one copy; Reverse with all
     /// pages; the page list unless Pages is chosen; the flip edges without both sides).
-    fn tab_stop(&self, p: Part) -> bool {
+    pub(super) fn tab_stop(&self, p: Part) -> bool {
         match p {
             Part::Summarize => self.summarize_on14(),
+            Part::Info => false,
             Part::Collate => self.copies > 1,
             // Round 31: nothing to ask or print with while the driver has not answered.
             Part::Properties | Part::Ok => !self.waiting31(),
             // Round 12: Bleed Marks only with Scale; both sides fixed by Tile / Booklet.
             Part::Bleed => self.handling == super::Handling::Scale,
-            Part::Duplex => !matches!(
-                self.handling,
-                super::Handling::Tile | super::Handling::Booklet
-            ),
+            Part::Duplex => self.sides_free33(),
+            Part::Range(super::Range::View) => self.view.is_some(),
             Part::PagesText => self.range == super::Range::Pages,
-            Part::Flip(_) => self.duplex,
+            Part::Flip(_) => self.flips_free33(),
             Part::Rotate => !self.rotate_fixed(),
             // Round 14: the Margins box of several pages per sheet follows its check box.
             Part::MarginText => self.handling != super::Handling::Multiple || self.margin_on,

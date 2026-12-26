@@ -168,6 +168,36 @@ fn a_value_that_does_not_fit_is_told_and_can_be_put_right() {
     assert_eq!(value(&w, "tuoi"), "25");
 }
 
+/// The list of a combo box covers the fields below it: choosing there does not fill them.
+#[test]
+fn an_open_list_keeps_its_clicks() {
+    let mut w = window(
+        &[
+            "/FT /Ch /T (set) /Ff 131072 /Opt [(Hanoi) (Hue) (Danang) (Saigon)]",
+            "/FT /Btn /T (ok) /AS /Off /AP << /N << /Yes 3 0 R /Off 3 0 R >> >>",
+            "/FT /Tx /T (name)",
+        ],
+        "",
+    );
+    let below = field(&w, "ok").rect;
+    let below = w.view().expect("view").doc_rect_to_window(0, below);
+    let below = below.expect("shown");
+    let mut over = 0;
+    for (i, city) in ["Hanoi", "Hue", "Danang", "Saigon"].iter().enumerate() {
+        press(&mut w, 296.0, 50.0);
+        let r = w.menu.as_ref().expect("list").0.row_rect(i);
+        let (x, y) = (r[0] + 40.0, r[1] + r[3] / 2.0);
+        over += i32::from(y > below[1] && y < below[1] + below[3]);
+        let (count, shift) = (1, false);
+        w.handle(Input::Press { x, y, count, shift }, &Fixed);
+        w.handle(Input::Release { x, y }, &Fixed);
+        assert_eq!(value(&w, "set"), *city);
+        assert!(w.menu.is_none() && !field(&w, "ok").checked);
+        assert!(w.tabs4.field_dialog.is_none());
+    }
+    assert!(over > 0, "no row was over the field below");
+}
+
 #[test]
 fn a_combo_box_takes_its_own_text_and_finds_options_by_letters() {
     let opt = "/Opt [[(h) (Hanoi)] [(s) (Saigon)] [(d) (Danang)] [(so) (Sonla)]]";
@@ -185,7 +215,21 @@ fn a_combo_box_takes_its_own_text_and_finds_options_by_letters() {
     assert_eq!(value(&w, "own"), "Hue");
     // Its button opens the list; the option's export value is stored.
     press(&mut w, 296.0, 50.0);
-    assert!(w.menu.is_some());
+    let field = w
+        .view()
+        .expect("view")
+        .doc_rect_to_window(0, field(&w, "own").rect);
+    let list = w.menu.as_ref().expect("list").0.rect();
+    let field = field.expect("shown");
+    assert!((list[2] - field[2]).abs() < 1.5, "{list:?} {field:?}");
+    assert!(
+        (list[1] - field[1] - field[3]).abs() < 2.5,
+        "{list:?} {field:?}"
+    );
+    // Its rows stand in the field's letters, not in the window's.
+    let mut rec = crate::reader_tests::Rec::default();
+    w.paint(&mut rec);
+    assert!(!rec.texts.iter().any(|t| t == "Hanoi"));
     key(&mut w, Key::Escape);
     click(&mut w, 0);
     key(&mut w, Key::Down);
@@ -296,4 +340,21 @@ fn buttons_reset_the_form_and_hidden_fields_are_not_pressed() {
     assert!(w.eleven.edit.is_none());
     click(&mut w, 3);
     assert!(w.dialog.is_some(), "told that scripts are not run");
+}
+
+#[test]
+fn a_value_is_shown_though_the_calculation_after_it_fails() {
+    let mut w = window(&["/FT /Tx /T (a)"], "");
+    let f = field(&w, "a");
+    let stamp = |w: &ReaderWindow| w.view().expect("view").stamp33(0);
+    let before = stamp(&w);
+    let kept = w.fill_then33(
+        &f,
+        |d| d.fill_text(&f, "7"),
+        |_| Err("no calculation".to_owned()),
+    );
+    assert!(kept, "the value was taken");
+    assert_eq!(value(&w, "a"), "7");
+    assert!(w.view().expect("view").modified());
+    assert_ne!(stamp(&w), before, "drawn again");
 }

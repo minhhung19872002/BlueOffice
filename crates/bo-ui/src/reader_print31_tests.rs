@@ -9,6 +9,8 @@ use bo_pdfread::PdfDocument;
 const A4: Paper = Paper {
     size: (595.0, 842.0),
     area: [18.0, 18.0, 577.0, 824.0],
+    one_sided: false,
+    uncollated: false,
 };
 
 fn dialog() -> PrintDialog {

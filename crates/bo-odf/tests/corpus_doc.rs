@@ -45,6 +45,8 @@ struct Flat {
 
 struct Walk<'a> {
     doc: &'a Document,
+    /// The numbers the paragraphs show.
+    lists: bo_layout::ListCounters,
     out: Flat,
 }
 
@@ -230,6 +232,10 @@ impl Walk<'_> {
                 "list level",
                 format!("{} {:?} {:?}", n.ilvl, l.format, l.text),
             );
+            if l.format != bo_model::NumFormat::Bullet {
+                let label = self.lists.next(doc, n).map(|l| l.0);
+                put(&mut f, "list number", label);
+            }
         }
         let run_base = sr.inherit(&doc.default_run);
         // The height of a line without text is its mark's.
@@ -765,6 +771,7 @@ fn table_borders(doc: &Document, t: &Table) -> bo_model::Borders {
 fn flat(doc: &Document, blocks: &[Block]) -> Flat {
     let mut w = Walk {
         doc,
+        lists: bo_layout::ListCounters::default(),
         out: Flat::default(),
     };
     w.blocks(blocks, None);

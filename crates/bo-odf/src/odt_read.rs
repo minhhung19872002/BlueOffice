@@ -514,10 +514,12 @@ fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
                     ..ParaProps::default()
                 },
                 rpr: RunProps::default(),
-                restart: None,
+                restart: c
+                    .attr(crate::ns::BO, "restart")
+                    .and_then(|v| v.parse().ok()),
                 suffix: suffix.into(),
                 pstyle: None,
-                is_lgl: false,
+                is_lgl: c.attr(crate::ns::BO, "legal") == Some("true"),
             },
             label_style,
         ));
@@ -1711,8 +1713,13 @@ struct Reader<'a> {
     sections: Vec<Section>,
     /// Blocks of the table cells being read (innermost last); empty in the body.
     cells: Vec<Vec<Block>>,
-    /// Open lists, outermost first: (list style, the current item's label is still unused).
-    lists: Vec<(Option<String>, bool)>,
+    /// Open lists, outermost first: (list style, the current item's label is still unused,
+    /// numbering instance of an outermost list).
+    lists: Vec<(Option<String>, bool, Option<i32>)>,
+    /// `xml:id` → numbering instance of the lists read.
+    lists_by_id: HashMap<String, i32>,
+    /// List style → numbering instance of the last list with it.
+    lists_by_style: HashMap<String, i32>,
     /// List style → numbering instance id.
     list_ids: HashMap<String, i32>,
     numbering: Numbering,
@@ -2691,18 +2698,110 @@ impl Reader<'_> {
             .attr(TEXT, "style-name")
             .map(str::to_owned)
             .or_else(|| self.lists.last().and_then(|l| l.0.clone()));
-        self.lists.push((style, false));
+        let num = match &style {
+            Some(name) if self.lists.is_empty() => self.list_num(el, name),
+            _ => None,
+        };
+        self.lists.push((style, false, num));
         self.block(el, depth);
         self.lists.pop();
     }
 
+    /// The numbering instance of an outermost list with the style `name`: that of the list it
+    /// continues (§19.785 text:continue-list, §19.786 text:continue-numbering), else one that
+    /// starts again when the style was used before.
+    fn list_num(&mut self, el: &Element, name: &str) -> Option<i32> {
+        let before = self.lists_by_style.get(name).copied();
+        let continued = el
+            .attr(TEXT, "continue-list")
+            .and_then(|id| self.lists_by_id.get(id))
+            .copied();
+        let num = if let Some(num) = continued.filter(|n| self.of_style(name, *n)) {
+            num
+        } else if let Some(num) = before
+            .filter(|_| continued.is_some() || el.attr(TEXT, "continue-numbering") == Some("true"))
+        {
+            num
+        } else {
+            let known = self.list_ids.contains_key(name);
+            let own = self
+                .styles
+                .list_id(name, &mut self.list_ids, &mut self.numbering)?;
+            if before.is_some() {
+                self.restarted(own)
+            } else {
+                if let Some(other) = continued.filter(|_| !known) {
+                    self.share_definition(own, other);
+                }
+                own
+            }
+        };
+        self.lists_by_style.insert(name.to_owned(), num);
+        if let Some(id) = el.attr("http://www.w3.org/XML/1998/namespace", "id") {
+            self.lists_by_id.insert(id.to_owned(), num);
+        }
+        Some(num)
+    }
+
+    /// Whether the numbering instance `num` was made from the list style `name`.
+    fn of_style(&self, name: &str, num: i32) -> bool {
+        let of = |n: i32| self.numbering.abstract_of(n);
+        self.list_ids
+            .get(name)
+            .is_some_and(|own| of(*own).is_some() && of(*own) == of(num))
+    }
+
+    /// A numbering instance with the definition of `own` that starts again (ECMA-376 Part 1,
+    /// §17.9.26 startOverride); `own` itself when it has bullets only.
+    fn restarted(&mut self, own: i32) -> i32 {
+        let Some(definition) = self.numbering.abstract_of(own) else {
+            return own;
+        };
+        let starts: Vec<(u8, i32)> = self
+            .numbering
+            .abstracts
+            .iter()
+            .filter(|a| a.id == definition)
+            .flat_map(|a| &a.levels)
+            .filter(|l| l.format != NumFormat::Bullet)
+            .map(|l| (l.ilvl, l.start))
+            .collect();
+        if starts.is_empty() {
+            return own;
+        }
+        let id = self.numbering.next_num_id();
+        self.numbering.nums.push(Num {
+            id,
+            abstract_id: definition,
+            start_overrides: starts,
+        });
+        // The id is taken: a list style read later gets another one.
+        self.list_ids.insert(format!("\u{0}{id}"), id);
+        id
+    }
+
+    /// Lets `num` count with `other` when both have the same levels.
+    fn share_definition(&mut self, num: i32, other: i32) {
+        let n = &self.numbering;
+        let (Some(a), Some(b)) = (n.abstract_of(num), n.abstract_of(other)) else {
+            return;
+        };
+        let levels = |id: i32| n.abstracts.iter().find(|x| x.id == id).map(|x| &x.levels);
+        if a == b || levels(a) != levels(b) {
+            return;
+        }
+        self.numbering.abstracts.retain(|x| x.id != a);
+        for x in &mut self.numbering.nums {
+            if x.id == num {
+                x.abstract_id = b;
+            }
+        }
+    }
+
     /// The numbering of a list paragraph at the current depth.
     fn list_ref(&mut self) -> Option<NumRef> {
-        let name = self.lists.first()?.0.clone()?;
+        let num_id = self.lists.first()?.2?;
         let ilvl = u8::try_from(self.lists.len() - 1).ok().filter(|l| *l < 9)?;
-        let num_id = self
-            .styles
-            .list_id(&name, &mut self.list_ids, &mut self.numbering)?;
         Some(NumRef { num_id, ilvl })
     }
 
@@ -3150,6 +3249,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         }],
         cells: Vec::new(),
         lists: Vec::new(),
+        lists_by_id: HashMap::new(),
+        lists_by_style: HashMap::new(),
         list_ids: styles.list_ids.clone(),
         numbering: styles.numbering.clone(),
         section_masters: vec![None],

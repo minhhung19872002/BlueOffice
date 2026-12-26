@@ -1860,6 +1860,11 @@ struct Ctx<'a> {
     common_lists: std::collections::HashSet<i32>,
     /// Lists already started (a later one with the same id continues their numbering).
     lists_used: std::collections::HashSet<i32>,
+    /// Definition → the last list numbered with it (its `xml:id`).
+    list_ids: HashMap<i32, String>,
+    /// Numbering instance of the last list.
+    last_list: Option<i32>,
+    list_count: usize,
     /// The paragraph being written is in a list (its level's indents come from the list style).
     list_open: bool,
     /// Prefix of the style names (`M` for headers and footers, in styles.xml).
@@ -2076,17 +2081,30 @@ impl Ctx<'_> {
         if list.num != Some(n.num_id) {
             list.close(out);
             self.list_style(n.num_id);
-            // §19.866 text:continue-numbering: a list interrupted by other paragraphs goes on.
-            let cont = if self.lists_used.contains(&n.num_id) {
-                r#" text:continue-numbering="true""#
-            } else {
-                ""
+            // ECMA-376 Part 1, §17.9.15: the instances of one definition count together,
+            // unless the first use of one starts again (§17.9.26 startOverride).
+            let num = self.doc.numbering.nums.iter().find(|x| x.id == n.num_id);
+            let restarts = self.lists_used.insert(n.num_id)
+                && num.is_some_and(|x| !x.start_overrides.is_empty());
+            let definition = num.map_or(n.num_id, |x| x.abstract_id);
+            let cont = match self.list_ids.get(&definition).filter(|_| !restarts) {
+                // §19.786 text:continue-numbering: a list interrupted by other paragraphs.
+                Some(_) if self.last_list == Some(n.num_id) => {
+                    r#" text:continue-numbering="true""#.to_owned()
+                }
+                // §19.785 text:continue-list: one interrupted by other lists.
+                Some(id) => format!(r#" text:continue-list="{id}""#),
+                None => String::new(),
             };
-            self.lists_used.insert(n.num_id);
+            self.list_count += 1;
+            // §19.920 xml:id
+            let id = format!("{}list{}", self.prefix, self.list_count);
             out.push_str(&format!(
-                r#"<text:list text:style-name="{}"{cont}>"#,
+                r#"<text:list xml:id="{id}" text:style-name="{}"{cont}>"#,
                 self.list_name(n.num_id)
             ));
+            self.list_ids.insert(definition, id);
+            self.last_list = Some(n.num_id);
             list.num = Some(n.num_id);
             list.items.push(false);
         }
@@ -2184,11 +2202,18 @@ impl Ctx<'_> {
                 let (prefix, shown, suffix) = number_label(&level.text, ilvl);
                 let format = num_format(&level.format);
                 let start = doc.numbering.start(r);
-                let shown = if shown > 1 {
+                let mut shown = if shown > 1 {
                     format!(r#" text:display-levels="{shown}""#)
                 } else {
                     String::new()
                 };
+                // ECMA-376 Part 1, §17.9.4 isLgl and §17.9.10 lvlRestart: not in ODF.
+                if level.is_lgl {
+                    shown.push_str(r#" bo:legal="true""#);
+                }
+                if let Some(k) = level.restart {
+                    shown.push_str(&format!(r#" bo:restart="{k}""#));
+                }
                 let start = if start == 1 {
                     String::new()
                 } else {
@@ -3270,6 +3295,9 @@ impl<'a> Ctx<'a> {
                 .filter_map(|s| Some(style_num(doc, s)?.num_id))
                 .collect(),
             lists_used: std::collections::HashSet::new(),
+            list_ids: HashMap::new(),
+            last_list: None,
+            list_count: 0,
             list_open: false,
             prefix,
             footnotes: 0,
@@ -4439,9 +4467,7 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert!(
-            content.contains(r#"<text:list text:style-name="L3" text:continue-numbering="true">"#)
-        );
+        assert!(content.contains(r#" text:style-name="L3" text:continue-numbering="true">"#));
         assert!(content
             .contains(r#"style:num-prefix="Điều " style:num-suffix="." style:num-format="1""#));
         let back = read_odt(&bytes).unwrap();

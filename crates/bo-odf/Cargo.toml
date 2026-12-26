@@ -17,6 +17,7 @@ proptest.workspace = true
 png.workspace = true
 # The corpus comparisons (tests/corpus_*.rs): .docx → .odt → .docx and the like.
 bo-docx.workspace = true
+bo-layout = { path = "../bo-layout" }
 bo-pptx = { path = "../bo-pptx" }
 bo-sheet = { path = "../bo-sheet" }
 bo-engine = { path = "../bo-engine", features = ["bundled-fonts"] }

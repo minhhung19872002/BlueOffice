@@ -920,3 +920,150 @@ fn spaces_beside_changes_do_not_collapse() {
     };
     assert_eq!(text(&back(&doc)), text(&doc));
 }
+
+/// Two lists, `1.` `1.1.` and `a)`, of the numbering instances 1 and 2; 3 is a second
+/// instance of the definition of 1.
+fn two_lists(items: &[(&str, i32, u8)]) -> Document {
+    use bo_model::NumFormat::{Decimal, LowerLetter, UpperRoman};
+    let level = |ilvl: u8, format, text: &str| bo_model::Level {
+        ilvl,
+        start: 1,
+        format,
+        text: text.into(),
+        align: bo_model::Alignment::Left,
+        ppr: ParaProps::default(),
+        rpr: RunProps::default(),
+        restart: None,
+        suffix: "tab".into(),
+        pstyle: None,
+        is_lgl: false,
+    };
+    let mut doc = blocks_of(
+        items
+            .iter()
+            .map(|(text, num_id, ilvl)| {
+                let num = (*num_id > 0).then_some(bo_model::NumRef {
+                    num_id: *num_id,
+                    ilvl: *ilvl,
+                });
+                para(|p| p.num = num, vec![txt(text)])
+            })
+            .collect(),
+    );
+    doc.numbering.abstracts = vec![
+        bo_model::AbstractNum {
+            id: 1,
+            levels: vec![level(0, UpperRoman, "%1."), level(1, Decimal, "%1.%2.")],
+        },
+        bo_model::AbstractNum {
+            id: 2,
+            levels: vec![level(0, LowerLetter, "%1)")],
+        },
+    ];
+    doc.numbering.nums = [(1, 1), (2, 2), (3, 1)]
+        .map(|(id, abstract_id)| bo_model::Num {
+            id,
+            abstract_id,
+            start_overrides: vec![],
+        })
+        .into();
+    doc
+}
+
+/// The numbers the paragraphs show.
+fn numbers(doc: &Document) -> Vec<String> {
+    let mut lists = bo_layout::ListCounters::default();
+    doc.sections[0]
+        .blocks
+        .iter()
+        .filter_map(|b| b.as_paragraph()?.props.num)
+        .filter_map(|n| Some(lists.next(doc, n)?.0))
+        .collect()
+}
+
+/// The file with its content changed.
+fn edited(bytes: &[u8], change: impl Fn(&str) -> String) -> Vec<u8> {
+    use std::io::{Read, Write};
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i).unwrap();
+        let name = entry.name().unwrap().to_string();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if name == "content.xml" {
+            data = change(std::str::from_utf8(&data).unwrap()).into_bytes();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        out.write_all(&data).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}
+
+/// §19.785 text:continue-list: §19.786 text:continue-numbering goes on with the preceding
+/// list only, so a list after another one names the list it continues.
+#[test]
+fn a_list_goes_on_after_another_list() {
+    let doc = two_lists(&[
+        ("Điều", 1, 0),
+        ("điểm", 2, 0),
+        ("Điều", 1, 0),
+        ("khoản", 1, 1),
+        ("lời", 0, 0),
+        ("khoản", 1, 1),
+        // Instances of one definition count together (§17.9.15).
+        ("Điều", 3, 0),
+    ]);
+    let want = ["I.", "a)", "II.", "II.1.", "II.2.", "III."];
+    assert_eq!(numbers(&doc), want);
+    let content = part(&doc, "content.xml");
+    let id = |i: usize| {
+        let tag = content.split("<text:list ").nth(i).unwrap();
+        let tag = tag.split('>').next().unwrap();
+        let value = |name: &str| {
+            let (_, rest) = tag.split_once(&format!("{name}=\""))?;
+            rest.split('"').next()
+        };
+        (
+            value("xml:id").unwrap(),
+            value("text:continue-list"),
+            value("text:continue-numbering"),
+        )
+    };
+    assert_eq!((id(1).1, id(1).2), (None, None));
+    assert_eq!((id(2).1, id(2).2), (None, None));
+    assert_eq!(id(3).1, Some(id(1).0));
+    assert_eq!((id(4).1, id(4).2), (None, Some("true")));
+    assert_eq!(id(5).1, Some(id(4).0));
+    assert_eq!(numbers(&back(&doc)), want);
+}
+
+/// §5.3.1: a list that continues none starts again, also with the style of one before it.
+#[test]
+fn a_new_list_of_the_same_style_starts_again() {
+    let doc = two_lists(&[("một", 1, 0), ("hai", 1, 0), ("lời", 0, 0), ("ba", 1, 0)]);
+    let file = edited(&bo_odf::write_odt(&doc).unwrap(), |xml| {
+        xml.replace(r#" text:continue-numbering="true""#, "")
+    });
+    let got = bo_odf::read_odt(&file).unwrap();
+    assert_eq!(numbers(&got), ["I.", "II.", "I."]);
+    // And stays so.
+    assert_eq!(numbers(&back(&got)), ["I.", "II.", "I."]);
+}
+
+/// ECMA-376 Part 1, §17.9.4 isLgl and §17.9.10 lvlRestart have no counterpart in ODF.
+#[test]
+fn legal_numbers_and_restarts_round_trip() {
+    let mut doc = two_lists(&[
+        ("Phần", 1, 0),
+        ("Điều", 1, 1),
+        ("Phần", 1, 0),
+        ("Điều", 1, 1),
+    ]);
+    let level = &mut doc.numbering.abstracts[0].levels[1];
+    level.is_lgl = true;
+    level.restart = Some(0);
+    assert_eq!(numbers(&doc), ["I.", "1.1.", "II.", "2.2."]);
+    assert_eq!(numbers(&back(&doc)), numbers(&doc));
+}

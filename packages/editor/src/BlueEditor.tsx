@@ -404,6 +404,7 @@ import {
   nextFontSize,
 } from './FontControls';
 import { BalloonThread, type BalloonAt } from './BalloonThread';
+import { insertFieldBraces } from './fieldBraces';
 import { includeError, includeFile } from './includeFile';
 import { ListFromCaret } from './ListFromCaret';
 import { goToRevision } from './goToRevision';
@@ -1229,7 +1230,9 @@ function EditorInner({
         return;
       }
       if (e.type === 'insert' && store.getState().overtype) {
-        void overtypeInsert((cmd) => c.run(cmd), e.text, store.getState().edit?.selection);
+        void c.atomic((steps) =>
+          overtypeInsert(steps.run, e.text, c.selection ?? store.getState().edit?.selection),
+        );
         return;
       }
       c.input(e);
@@ -3705,20 +3708,13 @@ function EditorInner({
       id: 'fields.insertBraces',
       shortcut: 'Ctrl+F9',
       isEnabled: hasDoc,
-      run: async (s) => {
-        const sel = s.edit?.selection;
-        const collapsed = !sel || (sel.anchor.p === sel.focus.p && sel.anchor.o === sel.focus.o);
-        if (collapsed) {
-          // Empty braces where the caret is, their code typed in place.
-          const res = await controller.current?.run({ cmd: 'insertEmptyField' });
-          const rect = res?.rects[0];
-          if (res && !res.error && rect) setFieldEdit({ rect, initial: '' });
-          else store.setState({ dialog: 'fieldCode' });
-          return;
-        }
-        const res = await controller.current?.run({ cmd: 'insertFieldFromSelection' });
-        if (res && !res.error && res.count === 0) store.setState({ dialog: 'fieldCode' });
-        view.current?.focus();
+      run: async () => {
+        const c = controller.current;
+        if (!c) return;
+        const left = await insertFieldBraces(c);
+        if (left.kind === 'type') setFieldEdit({ rect: left.rect, initial: '' });
+        else if (left.kind === 'dialog') store.setState({ dialog: 'fieldCode' });
+        if (left.kind !== 'type') view.current?.focus();
       },
     });
     // Content controls: properties, a picture for a picture control, Alt+Down opens the list.

@@ -162,6 +162,11 @@ export class DocController {
     private readonly onError: (e: unknown) => void,
   ) {}
 
+  /** The selection after the last command: current inside `atomic`, where nothing is queued. */
+  get selection(): EditResult['selection'] | undefined {
+    return this.last?.selection;
+  }
+
   private apply(r: EditResult): EditResult {
     if (r.dirty.length || r.info) this.view.refresh(r.info, r.dirty);
     this.view.setMathMarks?.(r.math ?? null);

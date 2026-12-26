@@ -792,7 +792,7 @@ pub fn subtotal(
                 continue;
             }
             let mut cell = Cell::new(CellValue::Empty);
-            cell.formula = Some(formula(c, a, b));
+            cell.formula = Some(formula(c, a, b).into());
             cell.style = style_of(ws, c);
             ws.set_cell(at, c, cell);
         }

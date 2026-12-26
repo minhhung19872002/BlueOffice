@@ -506,13 +506,16 @@ fn read_cell(
                     // A cell of a volatile array's range has an empty `<f ca="1"/>` (observed in
                     // files of the reference): it is a result, not a formula of its own.
                     if !(text.is_empty() && kind == FormulaKind::Normal) {
-                        cell.formula = Some(Formula {
-                            text,
-                            kind,
-                            calc_always: ca,
-                            attrs: fa,
-                            dynamic: false,
-                        });
+                        cell.formula = Some(
+                            Formula {
+                                text,
+                                kind,
+                                calc_always: ca,
+                                attrs: fa,
+                                dynamic: false,
+                            }
+                            .into(),
+                        );
                     }
                 }
                 // §18.3.1.53 is (inline rich string)

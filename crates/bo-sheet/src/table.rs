@@ -125,7 +125,7 @@ fn put(ws: &mut Worksheet, row: u32, col: u32, value: CellValue, formula: Option
     }
     let cell = Cell {
         value,
-        formula: formula.map(Formula::normal),
+        formula: formula.map(|f| Formula::normal(f).into()),
         style,
         ..Cell::default()
     };

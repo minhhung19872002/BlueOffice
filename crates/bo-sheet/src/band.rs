@@ -209,7 +209,7 @@ impl Shift {
         }
         let size = |r: CellRange| (r.last.row - r.first.row, r.last.col - r.first.col);
         (ws.cells.values())
-            .filter_map(|c| c.formula.as_ref())
+            .filter_map(|c| c.formula.as_deref())
             .filter(|f| !f.dynamic)
             .filter_map(array_range)
             .filter(|r| r.first != r.last)

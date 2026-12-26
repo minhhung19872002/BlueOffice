@@ -318,7 +318,7 @@ fn million() -> Workbook {
                 let mut cell = Cell::new(CellValue::Number(f64::from(hash(r, c) % 1000)));
                 if c == 4 {
                     cell.formula =
-                        Some(bo_model::sheet::Formula::normal(&format!("C{0}*2", r + 1)));
+                        Some(bo_model::sheet::Formula::normal(&format!("C{0}*2", r + 1)).into());
                 }
                 ((r, c), cell)
             })

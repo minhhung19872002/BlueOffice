@@ -198,14 +198,17 @@ fn sylk_writes_model_features() {
         0,
         Cell {
             value: CellValue::Number(1.0),
-            formula: Some(Formula {
-                text: "A1*2".into(),
-                kind: FormulaKind::Shared {
-                    index: 0,
-                    range: Some("A2:B2".into()),
-                },
-                ..Formula::default()
-            }),
+            formula: Some(
+                Formula {
+                    text: "A1*2".into(),
+                    kind: FormulaKind::Shared {
+                        index: 0,
+                        range: Some("A2:B2".into()),
+                    },
+                    ..Formula::default()
+                }
+                .into(),
+            ),
             ..Cell::default()
         },
     );
@@ -214,14 +217,17 @@ fn sylk_writes_model_features() {
         1,
         Cell {
             value: CellValue::Number(2.0),
-            formula: Some(Formula {
-                text: String::new(),
-                kind: FormulaKind::Shared {
-                    index: 0,
-                    range: None,
-                },
-                ..Formula::default()
-            }),
+            formula: Some(
+                Formula {
+                    text: String::new(),
+                    kind: FormulaKind::Shared {
+                        index: 0,
+                        range: None,
+                    },
+                    ..Formula::default()
+                }
+                .into(),
+            ),
             ..Cell::default()
         },
     );

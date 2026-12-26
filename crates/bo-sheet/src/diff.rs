@@ -943,7 +943,7 @@ mod tests {
             let r = bo_model::sheet::CellRef::parse(a).expect("ref");
             let cell = if let Some(f) = v.strip_prefix('=') {
                 Cell {
-                    formula: Some(Formula::normal(f)),
+                    formula: Some(Formula::normal(f).into()),
                     ..Cell::default()
                 }
             } else if let Ok(n) = v.parse::<f64>() {
@@ -1170,28 +1170,34 @@ mod tests {
         ws.cells.insert(
             (0, 1),
             Cell {
-                formula: Some(Formula {
-                    text: "A1*10".into(),
-                    kind: FormulaKind::Shared {
-                        index: 0,
-                        range: Some("B1:B2".into()),
-                    },
-                    ..Formula::default()
-                }),
+                formula: Some(
+                    Formula {
+                        text: "A1*10".into(),
+                        kind: FormulaKind::Shared {
+                            index: 0,
+                            range: Some("B1:B2".into()),
+                        },
+                        ..Formula::default()
+                    }
+                    .into(),
+                ),
                 ..Cell::default()
             },
         );
         ws.cells.insert(
             (1, 1),
             Cell {
-                formula: Some(Formula {
-                    text: String::new(),
-                    kind: FormulaKind::Shared {
-                        index: 0,
-                        range: None,
-                    },
-                    ..Formula::default()
-                }),
+                formula: Some(
+                    Formula {
+                        text: String::new(),
+                        kind: FormulaKind::Shared {
+                            index: 0,
+                            range: None,
+                        },
+                        ..Formula::default()
+                    }
+                    .into(),
+                ),
                 ..Cell::default()
             },
         );

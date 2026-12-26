@@ -445,7 +445,7 @@ impl Reader {
             at,
             Cell {
                 value: value.unwrap_or_default(),
-                formula: formula.as_deref().map(Formula::normal),
+                formula: formula.as_deref().map(|f| Formula::normal(f).into()),
                 ..Cell::default()
             },
         );

@@ -607,7 +607,7 @@ pub(crate) fn write_back(
         let old = ws
             .cells
             .get(&(r, c))
-            .and_then(|cell| cell.formula.as_ref())
+            .and_then(|cell| cell.formula.as_deref())
             .and_then(array_range);
         // Clear results of the previous array that are no longer covered.
         if let Some(old) = old {

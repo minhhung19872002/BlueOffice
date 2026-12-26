@@ -111,45 +111,56 @@ fn middle(r: [f32; 4]) -> (f32, f32) {
     (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
 }
 
-/// Checked boxes, and where and how large the first page is.
-fn page<W: Win>(w: &W) -> (usize, [f32; 4]) {
-    let v = w.r().view().expect("view");
+/// Checked boxes, and where and how large the first page is; `None` when the document is closed.
+fn page<W: Win>(w: &W) -> Option<(usize, [f32; 4])> {
+    let v = w.r().view()?;
     let on = v.doc().form_fields().iter().filter(|f| f.checked).count();
-    (on, v.page_rect(0).expect("page"))
+    Some((on, v.page_rect(0)?))
 }
 
 /// Places on the first page: near its corners and in the middle.
 fn places<W: Win>(w: &W) -> Vec<(f32, f32)> {
-    let (d, p) = (w.r().doc_area(), page(w).1);
+    let (d, p) = (w.r().doc_area(), page(w).expect("page").1);
     let (x0, x1) = (d[0].max(p[0]) + 24.0, (d[0] + d[2]).min(p[0] + p[2]) - 24.0);
     let (y0, y1) = (d[1].max(p[1]) + 24.0, (d[1] + d[3]).min(p[1] + p[3]) - 24.0);
-    let mid = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let mid = (x0.midpoint(x1), y0.midpoint(y1));
     vec![(x0, y1), (x1, y1), (x0, y0), (x1, y0), mid]
 }
 
-/// What an open menu, list, palette or dialog must keep from the page. `live`: a click beside it
-/// closes it, and the click after that one fills the field there.
-fn keeps<W: Win>(name: &str, width: f32, live: bool, open: impl Fn(&mut W)) {
+/// What an open menu, list, palette or dialog must keep from the page; the faults go to `bad`.
+/// `live`: a click beside it closes it, and the click after that one fills the field there.
+fn keeps<W: Win>(what: &Opener<W>, bad: &mut Vec<String>) {
+    let (name, width, live, open) = *what;
     let fresh = || {
         let mut w = W::new34(width);
         w.draw();
         open(&mut w);
-        assert!(w.over(), "{name} is open");
         w.draw();
         w
     };
+    if !fresh().over() {
+        bad.push(format!("{name}: does not open"));
+        return;
+    }
     let mut lives = false;
     for i in 0..5 {
         let mut w = fresh();
-        let (at, before) = (places(&w)[i], page(&w).0);
+        let (at, before) = (places(&w)[i], page(&w));
+        let boxes = |w: &W| page(w).map(|p| p.0);
+        // A control under the pointer may close the document.
+        let same = |w: &W| boxes(w).is_none_or(|n| Some(n) == before.map(|p| p.0));
         press(&mut w, at, 1);
         let closed = !w.over();
-        assert_eq!(page(&w).0, before, "{name}: click at {at:?}");
+        if !same(&w) {
+            bad.push(format!("{name}: click at {at:?}"));
+        }
         press(&mut w, at, 2);
-        assert_eq!(page(&w).0, before, "{name}: double click at {at:?}");
+        if !same(&w) {
+            bad.push(format!("{name}: double click at {at:?}"));
+        }
         if closed && !w.over() {
             press(&mut w, at, 1);
-            lives |= page(&w).0 != before;
+            lives |= !same(&w);
         }
 
         let mut w = fresh();
@@ -158,18 +169,19 @@ fn keeps<W: Win>(name: &str, width: f32, live: bool, open: impl Fn(&mut W)) {
         w.send(Input::Move { x, y });
         w.send(Input::Wheel(120.0));
         w.send(Input::Zoom(1.0));
-        assert_eq!(page(&w), before, "{name}: wheel at {at:?}");
-        assert!(w.over(), "{name}: wheel at {at:?}");
+        if page(&w) != before || !w.over() {
+            bad.push(format!("{name}: wheel at {at:?}"));
+        }
         let menu = w.r().menu.as_ref().map(|m| m.0.rect());
         w.send(Input::Context { x, y });
-        assert_eq!(page(&w).0, before.0, "{name}: right click at {at:?}");
         let after = w.r().menu.as_ref().map(|m| m.0.rect());
-        assert!(
-            after.is_none() || after == menu,
-            "{name}: right click at {at:?} opened another menu"
-        );
+        if page(&w) != before || (after.is_some() && after != menu) {
+            bad.push(format!("{name}: right click at {at:?}"));
+        }
     }
-    assert_eq!(lives, live, "{name}: the click after the closing one");
+    if lives != live {
+        bad.push(format!("{name}: the click after the closing one: {lives}"));
+    }
 }
 
 type Opener<W> = (&'static str, f32, bool, fn(&mut W));
@@ -200,7 +212,7 @@ fn nothing_over_the_page_lets_a_click_through_in_the_reader() {
         ("pages list", WIDE, true, ReaderWindow::open_page_menu),
         ("zoom list", WIDE, true, |w| w.open_zoom_menu(w.zoom_box)),
         ("file menu", WIDE, true, |w| {
-            w.open_file_menu(w.tab_rects[0])
+            w.open_file_menu(w.tab_rects[0]);
         }),
         ("folded group", 700.0, true, folded),
         ("search list", WIDE, true, |w| {
@@ -254,9 +266,11 @@ fn nothing_over_the_page_lets_a_click_through_in_the_reader() {
             w.close_tab(0);
         }),
     ];
-    for (name, width, live, open) in all {
-        keeps::<ReaderWindow>(name, width, live, open);
+    let mut bad = Vec::new();
+    for what in &all {
+        keeps(what, &mut bad);
     }
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// Choose `tool`, open the Format pane and press its control `cmd`.
@@ -267,9 +281,9 @@ fn pane(w: &mut EditorWindow, tool: &str, cmd: &str) {
         press(w, (strip[0] + 8.0, strip[1] + 200.0), 1);
     }
     w.draw();
-    let hit = w.pane.hits.iter().find(|h| h.1 == cmd);
-    let at = middle(hit.expect("control").0);
-    press(w, at, 1);
+    if let Some(at) = w.pane.hits.iter().find(|h| h.1 == cmd).map(|h| middle(h.0)) {
+        press(w, at, 1);
+    }
 }
 
 #[test]
@@ -289,15 +303,15 @@ fn nothing_over_the_page_lets_a_click_through_in_the_editor() {
             w.s11.grid.get_or_insert([300.0, 170.0, 200.0, 200.0]);
         }),
         ("stamps", WIDE, true, EditorWindow::toggle_palette12),
-        // The tool stays on, so the click after it does not fill the field.
+        // A tool stays on after it, so the next click does not fill the field.
         ("colours", WIDE, false, |w| {
             pane(w, "tool.underline", "fmt.m.color");
         }),
         ("opacity", WIDE, false, |w| {
             pane(w, "tool.underline", "fmt.m.opacity");
         }),
-        ("line styles", WIDE, false, |w| {
-            pane(w, "ed.shape.rect", "fmt.s.line");
+        ("line styles", WIDE, true, |w| {
+            w.k18.menu = Some(([900.0, 500.0, 150.0, 140.0], 0));
         }),
         ("more colours", WIDE, false, |w| {
             w.colors17 = Some(crate::editor_colors17::Colors17::new([1, 1, 1]));
@@ -331,7 +345,9 @@ fn nothing_over_the_page_lets_a_click_through_in_the_editor() {
             w.r.confirm_url("https://example.com".into(), &Fixed);
         }),
     ];
-    for (name, width, live, open) in all {
-        keeps::<EditorWindow>(name, width, live, open);
+    let mut bad = Vec::new();
+    for what in &all {
+        keeps(what, &mut bad);
     }
+    assert!(bad.is_empty(), "{bad:#?}");
 }

@@ -21,6 +21,35 @@ pub struct Query {
     /// Free description.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// Refreshed by itself every so many minutes while the file is open (0: never).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub refresh_minutes: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // the signature serde wants
+fn is_zero(v: &u32) -> bool {
+    *v == 0
+}
+
+impl Query {
+    /// `old` is called `new` now: what this query reads from it follows.
+    pub fn follow_rename(&mut self, old: &str, new: &str) {
+        let fix = |n: &mut String| {
+            if n.eq_ignore_ascii_case(old) {
+                new.clone_into(n);
+            }
+        };
+        if let Source::Query { query } = &mut self.source {
+            fix(query);
+        }
+        for s in &mut self.steps {
+            match s {
+                Step::Merge { query, .. } => fix(query),
+                Step::Append { queries } => queries.iter_mut().for_each(fix),
+                _ => {}
+            }
+        }
+    }
 }
 
 /// The table a query's result is loaded to.

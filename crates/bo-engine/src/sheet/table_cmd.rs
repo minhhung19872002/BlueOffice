@@ -9,7 +9,7 @@
 use super::cmd::{Recalc, Rng};
 use super::{SheetEngine, UndoEntry};
 use crate::{EngineError, Result};
-use bo_model::sheet::Table;
+use bo_model::sheet::{Table, Workbook};
 use bo_sheet::table::{self as tb, TableStylePatch};
 use serde_json::{json, Value};
 
@@ -224,11 +224,32 @@ impl SheetEngine {
             })
         });
         let mut renamed = false;
+        let names = |wb: &Workbook| -> Vec<(String, Vec<String>)> {
+            (wb.sheets[sheet].tables.iter())
+                .map(|t| {
+                    let columns = t.columns.iter().map(|c| c.name.clone()).collect();
+                    (t.name.clone(), columns)
+                })
+                .collect()
+        };
+        // Typed headers: formulas and the data model follow, then the queries.
+        let sync = |wb: &mut Workbook| {
+            let before = names(wb);
+            if !tb::sync_headers(wb, sheet, cells, &locale) {
+                return false;
+            }
+            for ((table, old), (_, new)) in before.iter().zip(names(wb)) {
+                for (o, n) in old.iter().zip(&new).filter(|(o, n)| o != n) {
+                    super::query_cmd::follow_column_name(wb, table, o, n);
+                }
+            }
+            true
+        };
         if in_header {
             match self.undo.last() {
                 // A whole-workbook step (paste) already holds the state before: rename in place.
                 Some(UndoEntry::Workbook(_)) => {
-                    if tb::sync_headers(wb, sheet, cells, &locale) {
+                    if sync(wb) {
                         self.live.rebuild(wb);
                         renamed = true;
                     }
@@ -249,7 +270,7 @@ impl SheetEngine {
                             }
                         }
                     }
-                    if tb::sync_headers(wb, sheet, cells, &locale) {
+                    if sync(wb) {
                         self.undo.pop();
                         self.undo.push(UndoEntry::Workbook(Box::new(before)));
                         self.live.rebuild(wb);

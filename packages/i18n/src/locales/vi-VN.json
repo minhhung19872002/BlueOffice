@@ -9632,7 +9632,7 @@
       "refresh": "Làm mới",
       "edit": "Sửa",
       "delete": "Xoá",
-      "lostValues": "{{name}}: đã bỏ {{count}} giá trị bạn gõ cạnh các dòng không còn trong nguồn. Hoàn tác để lấy lại."
+      "lostValues": "{{name}}: đã bỏ {{count}} giá trị hoặc ghi chú bạn thêm cạnh các dòng không còn trong nguồn. Hoàn tác để lấy lại."
     },
     "kinds": {
       "csv": "CSV/văn bản",

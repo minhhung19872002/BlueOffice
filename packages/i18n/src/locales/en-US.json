@@ -9632,7 +9632,7 @@
       "refresh": "Refresh",
       "edit": "Edit",
       "delete": "Delete",
-      "lostValues": "{{name}}: {{count}} values you typed next to rows that are no longer in the source were removed. Undo brings them back."
+      "lostValues": "{{name}}: {{count}} values or notes you added next to rows that are no longer in the source were removed. Undo brings them back."
     },
     "kinds": {
       "csv": "CSV/Text",

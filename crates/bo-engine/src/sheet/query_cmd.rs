@@ -21,7 +21,7 @@ use super::SheetEngine;
 use crate::{EngineError, Result};
 use base64::Engine as _;
 use bo_model::sheet::{
-    Cell, CellRange, CellRef, CellValue, OpaquePart, OpaqueRel, Workbook, Worksheet,
+    Cell, CellRange, CellRef, CellValue, FilterColumn, OpaquePart, OpaqueRel, Workbook, Worksheet,
 };
 use bo_query::persist;
 use bo_query::{Evaluator, LoadTarget, LoadedColumn, QTable, Query, Resolver, Source, Val};
@@ -560,7 +560,8 @@ fn load_new(
 
 /// Rewrite the table (`sheet`, `ti`) of `load` with `t`: same top-left cell and style, columns
 /// kept by name, the user's own columns kept with their rows (`bo_sheet::table_reload`).
-/// Returns the number of typed values that went away with their rows.
+/// Returns the number of typed values that went away with their rows. The criteria of the
+/// table's filter go to `filters`, for [`filter_again`].
 fn reload(
     wb: &mut Workbook,
     (sheet, ti): (usize, usize),
@@ -568,7 +569,9 @@ fn reload(
     load: &mut LoadTarget,
     locale: &Locale,
     adj: &dyn FormulaAdjuster,
+    filters: &mut Vec<KeptFilter>,
 ) -> Result<usize> {
+    filters.extend(filter_criteria(wb, sheet, ti));
     let ds = date_style(wb, locale);
     let known: Vec<SourceColumn> = (load.columns.iter())
         .map(|c| SourceColumn {
@@ -624,6 +627,125 @@ pub(crate) fn follow_table_name(wb: &mut Workbook, old: &str, new: &str) {
     if hit {
         write_defs(wb, &defs);
     }
+}
+
+/// Column `old` of sheet table `table` is now called `new`: the steps of the queries reading
+/// the table follow, and so do the columns of the tables those are loaded into and the queries
+/// reading them, as far as the name goes.
+pub(crate) fn follow_column_name(wb: &mut Workbook, table: &str, old: &str, new: &str) {
+    enum From {
+        Table(String),
+        Query(String),
+    }
+    let mut defs = read_defs(wb);
+    if defs.is_empty() {
+        return;
+    }
+    let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    let mut hit = false;
+    let mut todo = vec![From::Table(table.to_owned())];
+    // Each query and table comes at most once.
+    let mut seen = std::collections::HashSet::new();
+    while let Some(from) = todo.pop() {
+        for i in 0..defs.len() {
+            let reads = match (&from, &defs[i].source) {
+                (From::Table(t), Source::Table { table }) => same(t, table),
+                (From::Query(q), Source::Query { query }) => same(q, query),
+                _ => false,
+            };
+            if let From::Query(q) = &from {
+                hit = bo_query::follow::rename_merged(&mut defs[i].steps, q, old, new) || hit;
+            }
+            if !reads || !seen.insert(i) {
+                continue;
+            }
+            hit = true;
+            let name = defs[i].name.clone();
+            // Appended rows find their column by its name.
+            let appended = defs.iter().flat_map(|q| &q.steps).any(|s| {
+                matches!(s, bo_query::Step::Append { queries } if queries.iter().any(|q| same(q, &name)))
+            });
+            let q = &mut defs[i];
+            if !bo_query::follow::rename_column(&mut q.steps, old, new, appended) {
+                continue;
+            }
+            todo.push(From::Query(name));
+            let Some(load) = &mut q.load else { continue };
+            let Some(c) = load.columns.iter_mut().find(|c| same(&c.name, old)) else {
+                continue;
+            };
+            new.clone_into(&mut c.name);
+            // The loaded table's header, unless it has a name of its own.
+            let at = wb.sheets.iter().enumerate().find_map(|(s, ws)| {
+                let ti = ws.tables.iter().position(|t| same(&t.name, &load.table))?;
+                let k = (ws.tables[ti].columns.iter())
+                    .position(|x| x.id == c.id && same(&x.name, old))?;
+                Some((s, ti, k))
+            });
+            if let Some((s, ti, k)) = at {
+                if bo_sheet::table::rename_header(wb, s, ti, k, new) {
+                    todo.push(From::Table(load.table.clone()));
+                }
+            }
+        }
+    }
+    if hit {
+        write_defs(wb, &defs);
+    }
+}
+
+/// A table's filter criteria by column id, taken before a reload replaces the filter.
+struct KeptFilter {
+    /// The table's name.
+    table: String,
+    columns: Vec<(u32, FilterColumn)>,
+    /// Data rows the filter covered.
+    rows: (u32, u32),
+}
+
+/// The criteria of the filter of table (`sheet`, `ti`), if it has any.
+fn filter_criteria(wb: &Workbook, sheet: usize, ti: usize) -> Option<KeptFilter> {
+    let t = &wb.sheets[sheet].tables[ti];
+    let af = (t.auto_filter.as_deref()).and_then(bo_xlsx::parse_auto_filter_xml)?;
+    let columns: Vec<(u32, FilterColumn)> = (af.columns.into_iter())
+        .filter_map(|c| Some((t.columns.get(c.col_id as usize)?.id, c)))
+        .collect();
+    (!columns.is_empty()).then(|| KeptFilter {
+        table: t.name.clone(),
+        columns,
+        rows: (t.range.first.row + 1, t.range.last.row),
+    })
+}
+
+/// Give the reloaded table its criteria back and hide the rows they leave out. Runs after the
+/// recalculation: a criterion may be on a column of formulas.
+fn filter_again(wb: &mut Workbook, kept: KeptFilter, locale: &Locale) -> Option<usize> {
+    let (s, ti) = (wb.sheets.iter().enumerate())
+        .find_map(|(s, ws)| Some((s, ws.tables.iter().position(|t| t.name == kept.table)?)))?;
+    let ws = &mut wb.sheets[s];
+    // The old filter hid rows by their old place.
+    for r in kept.rows.0..=kept.rows.1 {
+        if let Some(info) = ws.rows.get_mut(&r) {
+            info.hidden = false;
+            if *info == bo_model::sheet::RowInfo::default() {
+                ws.rows.remove(&r);
+            }
+        }
+    }
+    let t = &ws.tables[ti];
+    let mut af = (t.auto_filter.as_deref())
+        .and_then(bo_xlsx::parse_auto_filter_xml)
+        .unwrap_or_default();
+    af.range = super::sortfilter_cmd::table_filter_range(t);
+    af.columns = (kept.columns.into_iter())
+        .filter_map(|(id, mut c)| {
+            c.col_id = t.columns.iter().position(|x| x.id == id)? as u32;
+            Some(c)
+        })
+        .collect();
+    af.columns.sort_by_key(|c| c.col_id);
+    super::sortfilter_cmd::apply_table_filter(wb, s, ti, &af, locale, None);
+    Some(s)
 }
 
 // ---------------------------------------------------------------------------
@@ -956,6 +1078,7 @@ impl SheetEngine {
         } else {
             edit_sheet
         };
+        let mut filters = Vec::new();
         let (table, sheet_out, rows) = self.edit(edit_sheet, Recalc::All, |wb, adj| {
             let t = match (&result, load, table_target) {
                 (_, LoadMode::None, None) => None,
@@ -969,7 +1092,7 @@ impl SheetEngine {
                 let saved = defs.iter_mut().find(|q| q.name == name);
                 if let Some((s, ti)) = table_target {
                     if let Some(l) = saved.and_then(|q| q.load.as_mut()) {
-                        reload(wb, (s, ti), t, l, &locale, adj)?;
+                        reload(wb, (s, ti), t, l, &locale, adj, &mut filters)?;
                     }
                     out = (
                         Some(wb.sheets[s].tables[ti].name.clone()),
@@ -996,9 +1119,23 @@ impl SheetEngine {
             write_defs(wb, &defs);
             Ok(out)
         })?;
+        self.filter_reloaded(filters);
         // A new sheet needs its geometry.
         self.invalidate(None);
         Ok(json!({ "name": name, "table": table, "sheet": sheet_out, "rows": rows }))
+    }
+
+    /// Filter reloaded tables as before, in the undo step of the reload.
+    fn filter_reloaded(&mut self, filters: Vec<KeptFilter>) {
+        let locale = self.locale;
+        let Some(wb) = self.wb.as_deref_mut() else {
+            return;
+        };
+        for f in filters {
+            if let Some(s) = filter_again(wb, f, &locale) {
+                self.live.sync_hidden_rows(wb, s);
+            }
+        }
     }
 
     fn query_refresh(&mut self, names: Option<&[String]>) -> Result<Value> {
@@ -1044,17 +1181,19 @@ impl SheetEngine {
             let locale = self.locale;
             let first = results[0].1 .0;
             let mut defs = defs.clone();
+            let mut filters = Vec::new();
             self.edit(first, Recalc::All, |wb, adj| {
                 for (name, at, t) in &results {
                     let load = (defs.iter_mut().find(|q| q.name == *name))
                         .and_then(|q| q.load.as_mut())
                         .ok_or_else(|| bad(format!("query: {name}")))?;
-                    let lost = reload(wb, *at, t, load, &locale, adj)?;
+                    let lost = reload(wb, *at, t, load, &locale, adj, &mut filters)?;
                     refreshed.push(json!({ "name": name, "rows": t.rows.len(), "lost": lost }));
                 }
                 write_defs(wb, &defs);
                 Ok(())
             })?;
+            self.filter_reloaded(filters);
             self.invalidate(None);
         }
         Ok(json!({ "refreshed": refreshed, "errors": errors }))

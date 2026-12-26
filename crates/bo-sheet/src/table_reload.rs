@@ -8,7 +8,11 @@
 //!   source columns, then by the first column that identifies the rows;
 //! * calculated columns (§18.5.1.1 `calculatedColumnFormula`) fill the new rows, other
 //!   formulas move with their row, and references into the table follow its columns;
-//! * cells right of or below the table make room instead of being overwritten.
+//! * cells right of or below the table make room instead of being overwritten;
+//! * notes, comments, links, conditional formats, data validations and sparklines of the
+//!   table follow its rows and columns ([`follow`]).
+
+mod follow;
 
 use crate::calc::FormulaAdjuster;
 use crate::table::{data_rows, has_header, has_totals, rewrite_formulas, unique_name};
@@ -45,7 +49,7 @@ pub struct NewRows<'a> {
 pub struct Reloaded {
     /// The source columns as now written, to pass to the next reload.
     pub columns: Vec<SourceColumn>,
-    /// Typed values of the user's columns that went away with their rows.
+    /// Typed values of the user's columns, notes and comments that went away with their rows.
     pub lost: usize,
 }
 
@@ -445,7 +449,7 @@ pub fn reload(
         .collect();
     let ws = &mut wb.sheets[sheet];
     let has_user = slots.iter().any(|s| matches!(s, Slot::User(_)));
-    let matched = if has_user {
+    let matched = if has_user || follow::any(ws, &old) {
         match_rows(ws, &old, new, &shared)
     } else {
         vec![None; new.rows]
@@ -588,6 +592,11 @@ pub fn reload(
         }
         columns.push(column);
     }
+    let first = data_rows(&old).map_or(old_first, |(a, _)| a);
+    lost += follow::follow(
+        ws,
+        &follow::Moves::new(&old, (first, last.row - totals), to, &matched),
+    );
     let positions: HashMap<u32, u32> = (columns.iter().enumerate())
         .map(|(p, c)| (c.id, at.col + p as u32))
         .collect();

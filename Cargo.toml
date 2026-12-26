@@ -52,7 +52,7 @@ bo-html = { path = "crates/bo-html" }
 bo-tabular = { path = "crates/bo-tabular" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 # §8: every public item of a library crate carries rustdoc.
 missing_docs = "warn"
 

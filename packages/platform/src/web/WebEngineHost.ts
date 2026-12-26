@@ -19,6 +19,7 @@ import type {
 import type { SlideExportOptions } from '../slideExport';
 import type { PrintOptions, PrintPreview } from '../print';
 import type { EngineRequest, EngineResponse } from './protocol';
+import type { Region } from './region';
 import type { RevocationRequest, SignatureBackend } from './signing';
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };
@@ -45,6 +46,8 @@ export class WebEngineHost implements EngineHost, SignatureBackend {
     private readonly dictionaries?: () => Promise<{ aff: Uint8Array; dic: Uint8Array }[]>,
     /** Language of the interface when the engine starts (later: the `setUiLanguage` command). */
     private readonly language: () => string = () => 'vi-VN',
+    /** Region of chart numbers; `null` = the engine's fixed one. */
+    private readonly region: () => Region | null = () => null,
   ) {}
 
   private call<T>(body: RequestBody, transfer: Transferable[] = []): Promise<T> {
@@ -76,7 +79,7 @@ export class WebEngineHost implements EngineHost, SignatureBackend {
       const list = await this.fonts.list();
       const fonts = await Promise.all(list.map((f) => this.fonts.load(f.file)));
       await this.call<number>(
-        { method: 'init', fonts, language: this.language() },
+        { method: 'init', fonts, language: this.language(), region: this.region() },
         fonts.map((f) => f.buffer as ArrayBuffer),
       );
       // English spelling is optional: Vietnamese works without data, a missing file is ignored.

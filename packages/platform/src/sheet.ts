@@ -949,7 +949,8 @@ export type SheetCommand =
     }
   /**
    * Language of the interface: names of new tables and of their unnamed columns, labels of
-   * reports; `numbers`: the separators and date patterns follow it too.
+   * reports; `numbers`: the separators and date patterns are those of the region, or follow the
+   * language where the host has none. Answer: `{ ok, decimal }`, the decimal separator.
    */
   | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */

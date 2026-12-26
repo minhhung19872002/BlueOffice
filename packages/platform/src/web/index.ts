@@ -23,6 +23,7 @@ import type {
 } from '../types';
 import { WebEngineHost } from './WebEngineHost';
 import { createWebSheetHost, webSheetTransport } from './WebSheetHost';
+import { browserRegion } from './region';
 import { WebSigning } from './signing';
 import { WebCodecsVideo } from '../webcodecs';
 import { guardUnload, LeaveGuard } from '../unsaved';
@@ -374,7 +375,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     return [{ aff: await get('en_US.aff'), dic: await get('en_US.dic') }];
   };
   const uiLanguage = () => document.documentElement.lang || 'en-US';
-  const engine = new WebEngineHost(fonts, undefined, dictionaries, uiLanguage);
+  const engine = new WebEngineHost(fonts, undefined, dictionaries, uiLanguage, browserRegion);
   const env = import.meta.env as Record<string, string | undefined>;
   const signing = new WebSigning(engine, {
     defaults: {
@@ -410,7 +411,7 @@ export function createWebPlatform(opts: WebPlatformOptions = {}): Platform {
     // A page shown through the Presentation API talks over its presentation connection.
     channel: (name: string) => presentationReceiverBus() ?? new BroadcastBus(name),
     preferences: new LocalPreferences(),
-    sheet: createWebSheetHost(fonts, uiLanguage, undefined, dictionaries),
+    sheet: createWebSheetHost(fonts, uiLanguage, undefined, dictionaries, browserRegion),
     signing,
     video: new WebCodecsVideo(),
     // W3C Web Speech API (read aloud, CORE-LANG-003).

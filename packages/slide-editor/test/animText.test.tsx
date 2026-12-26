@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type {
   EngineHost,
   PageDisplayList,
@@ -358,19 +359,21 @@ describe('animation pane: text and path options', () => {
       objects: [],
     } as unknown as SlideEditResult;
     render(
-      <AnimationPane
-        engine={{} as EngineHost}
-        glyphs={{} as GlyphStore}
-        images={{} as ImageStore}
-        edit={edit}
-        slideSize={{ width: 960, height: 540 }}
-        revision={0}
-        run={run}
-        onClose={() => {}}
-        previewToken={0}
-        onDrawPath={onDrawPath}
-        onEditPath={onEditPath}
-      />,
+      <I18nextProvider i18n={createI18n('en-US')}>
+        <AnimationPane
+          engine={{} as EngineHost}
+          glyphs={{} as GlyphStore}
+          images={{} as ImageStore}
+          edit={edit}
+          slideSize={{ width: 960, height: 540 }}
+          revision={0}
+          run={run}
+          onClose={() => {}}
+          previewToken={0}
+          onDrawPath={onDrawPath}
+          onEditPath={onEditPath}
+        />
+      </I18nextProvider>,
     );
     const by = screen.getByTestId('anim-text-by-0') as HTMLSelectElement;
     expect(by.value).toBe('word');

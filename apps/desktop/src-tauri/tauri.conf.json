@@ -30,7 +30,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "shortDescription": "BlueDoc – Soạn thảo văn bản",
+    "shortDescription": "BlueDoc – Documents",
     "publisher": "Bluestar",
     "copyright": "© Bluestar",
     "category": "Productivity",
@@ -47,7 +47,7 @@
           "docx"
         ],
         "name": "BlueDoc document",
-        "description": "Tương thích định dạng Microsoft Word (.docx)",
+        "description": "Document compatible with Microsoft Word (.docx)",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
       },
@@ -56,7 +56,7 @@
           "docm"
         ],
         "name": "BlueDoc macro-enabled document",
-        "description": "Tương thích định dạng tài liệu có macro (.docm)",
+        "description": "Macro-enabled document (.docm)",
         "role": "Editor",
         "mimeType": "application/vnd.ms-word.document.macroEnabled.12"
       },
@@ -65,7 +65,7 @@
           "dotx"
         ],
         "name": "BlueDoc template",
-        "description": "Tương thích định dạng mẫu tài liệu (.dotx)",
+        "description": "Document template (.dotx)",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
       },
@@ -74,7 +74,7 @@
           "dotm"
         ],
         "name": "BlueDoc macro-enabled template",
-        "description": "Tương thích định dạng mẫu tài liệu có macro (.dotm)",
+        "description": "Macro-enabled document template (.dotm)",
         "role": "Editor",
         "mimeType": "application/vnd.ms-word.template.macroEnabled.12"
       }

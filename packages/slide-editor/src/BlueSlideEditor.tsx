@@ -83,7 +83,13 @@ import {
 } from './translate';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
-import { createI18n, I18nextProvider, useTranslation, type Language } from '@blueoffice/i18n';
+import {
+  createI18n,
+  engineErrorText,
+  I18nextProvider,
+  useTranslation,
+  type Language,
+} from '@blueoffice/i18n';
 import type {
   ChartElementsInfo,
   ChartElementsPatch,
@@ -452,6 +458,8 @@ export interface BlueSlideEditorProps {
   startBlank?: boolean;
   /** Light, dark or follow the OS (the embedding host sets it, prompt §6A.2). */
   theme?: ThemeSetting;
+  /** File › Options › Language switched the interface language (the shell may remember it). */
+  onLanguageChange?: (language: Language) => void;
 }
 
 export type SlideView =
@@ -650,6 +658,7 @@ function SlideEditorInner({
   platform,
   startBlank = false,
   theme: themeSetting = 'auto',
+  onLanguageChange,
 }: BlueSlideEditorProps) {
   const { t, i18n } = useTranslation();
   // Macro recorder (CORE-SCRIPT-002): it sees every slide command the editor sends.
@@ -3278,6 +3287,14 @@ function SlideEditorInner({
           }),
       });
     reg.register({ id: 'options.shortcuts', run: () => setShortcutsShown(true) });
+    reg.register({
+      id: 'view.toggleLanguage',
+      run: async () => {
+        const next: Language = i18n.language === 'vi-VN' ? 'en-US' : 'vi-VN';
+        await i18n.changeLanguage(next);
+        onLanguageChange?.(next);
+      },
+    });
     reg.register({ id: 'edit.cut', shortcut: 'Ctrl+X', isEnabled: deck, run: copyCmd(true) });
     reg.register({
       id: 'edit.paste',
@@ -4135,6 +4152,8 @@ function SlideEditorInner({
     });
     return reg;
   }, [
+    i18n,
+    onLanguageChange,
     insertInto,
     insertPictureFile,
     saveTarget,
@@ -5636,9 +5655,9 @@ function SlideEditorInner({
   const elapsed = formatElapsed(now - startedAt);
   const nextInOrder = showRun.order[(pos.at ?? 0) + 1];
   const message = error
-    ? t('slideEditor.error', { message: error })
+    ? t('slideEditor.error', { message: engineErrorText(t, error) ?? error })
     : refused
-      ? t('slideEditor.refused', { code: refused })
+      ? (engineErrorText(t, refused) ?? t('slideEditor.refused', { code: refused }))
       : status;
 
   return (

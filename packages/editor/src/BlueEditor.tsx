@@ -22,7 +22,7 @@ import { MacroViewer, useMacroViewer } from './MacroViewer';
 import type { CheckTab } from './CheckDocument';
 import { DocCheckDocumentDialog } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
-import { createI18n, I18nextProvider, type Language } from '@blueoffice/i18n';
+import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
   CharFormat,
   DocSmartArtInfo,
@@ -973,9 +973,13 @@ function EditorInner({
   const fail = useCallback(
     (key: string, e: unknown) =>
       store.setState({
-        status: { kind: 'error', key, message: e instanceof Error ? e.message : String(e) },
+        status: {
+          kind: 'error',
+          key,
+          message: engineErrorText(t, e) ?? (e instanceof Error ? e.message : String(e)),
+        },
       }),
-    [store],
+    [store, t],
   );
 
   const [slots] = useState(() => new AutosaveSlots(platform.offline));
@@ -4481,7 +4485,7 @@ function EditorInner({
       id: 'insert.autoText',
       shortcut: 'F3',
       isEnabled: (s) => hasDoc(s) && !s.edit?.story,
-      run: () => run({ cmd: 'expandAutoText' }),
+      run: () => run({ cmd: 'expandAutoText', language: i18nInstance.language }),
     });
     // Footnotes and endnotes (§17.11).
     r.register({
@@ -5235,7 +5239,8 @@ function EditorInner({
   const galleryCategory = state.edit?.control?.category ?? '';
   useEffect(() => {
     if (!dropOpen || !galleryControl) return;
-    void controller.current?.query({ cmd: 'buildingBlocks' }).then((r) => {
+    const language = i18nInstance.language;
+    void controller.current?.query({ cmd: 'buildingBlocks', language }).then((r) => {
       const list = r?.blocks?.list ?? [];
       const groups: Record<string, Parameters<typeof blocksOfGroup>[1]> = {
         'quick parts': 'quickParts',

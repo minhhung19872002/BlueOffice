@@ -69,9 +69,25 @@ khóa, token, chứng thư hay email.
 - Đạt trước các sửa cuối: `print32`, `marks31` 6, `looks32` 1, `paper32` 3.
 - Chưa chạy: biên dịch bản cuối, clippy, `ids25` (17 đạt, 1 lỗi, đã sửa), bo-pdfread, test tab và một cửa sổ, toàn bộ bo-ui, bản release.
 
-## Phần Windows giữ lại
-Phiên Windows chỉ thử `bluereader-native.exe`, `blueeditor-native.exe` và so với ứng dụng thật. Phần mã chỉ có trên
-Windows trong nhánh PDF (in, ClearType, một cửa sổ, thả tệp) do phiên Windows làm tiếp.
+## Cần thử trên Windows sau khi cloud gộp xong
+Phiên Windows không gộp và không sửa tiếp các nhánh này. Chờ `main` ổn định rồi build và thử một lượt.
+
+1. Phần mã chỉ biên dịch trên Windows (`apps/native-win`, `bo-gpu-win`, `bo-dwrite`): build, clippy, test. Máy Linux
+   không kiểm được phần này của nhánh PDF.
+2. BlueReader và BlueEditor, so với bản Foxit đã cài:
+   - chữ trên trang in và ảnh xuất không còn viền màu, vẫn mịn khi tắt "smooth text" (các exe vòng 31 còn lỗi này);
+   - trang có font nhúng mà Windows từ chối không in ra trắng;
+   - hộp in của BlueEditor, Highlight, Manage Signatures khi trống;
+   - Sign Document với chứng thư thử tự tạo, không dùng chứng thư thật;
+   - mở PDF thứ hai thành tab, "Allow multiple instances", thả tệp vào cửa sổ, Ctrl+Tab;
+   - mục trợ năng mới của `cloud-reader` và `cloud-editor-pdf` với trình đọc màn hình của Windows.
+3. BlueDoc, so với Word: tay nắm và thước của bảng, menu Align, ô kiểu chữ, số trang ở thanh trạng thái.
+4. BlueSheet, so với Excel: trang phải sang trái, chữ xoay, thụt lề, tab Home; mở, lưu rồi mở lại `.xls` và `.xlsb`
+   bằng Excel.
+5. BlueSlide, so với PowerPoint: dáng mặc định của biểu đồ, chú giải đè vùng vẽ, đầu mũi tên, nhấp đúp nhanh.
+6. OpenXmlValidator cho các phần phiên cloud chưa chạy được; tệp ODF và bài trình chiếu đã ghi hình mở trong Office thật.
+7. Build lại các exe trong `out/desktop`. Bản hiện có: BlueDoc `4ea04523`, BlueSheet và BlueSlide `a5b78f63`,
+   PDF vòng 31.
 
 ## Không nằm trong các nhánh này
 16 tệp sửa dở của phiên khác ở máy Windows, chưa commit vì chưa có đồng ý của chủ dự án. Trong đó có bản sửa lỗi

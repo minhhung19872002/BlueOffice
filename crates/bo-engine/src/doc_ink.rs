@@ -20,6 +20,7 @@ use bo_model::{Anchor, Block, Color, Document, Emu, Image, RunContent, Shape, Sh
 use bo_render::{Command, PageList, Paint, PathSeg, Rgba};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// EMU per point.
@@ -578,11 +579,21 @@ impl crate::Engine {
     /// other. With the top of its first line.
     fn ink_anchor(&self, page: usize, y: f64) -> Option<(usize, f64)> {
         let s = self.session.as_ref()?;
-        let page = self.layout()?.pages.get(page)?;
+        let layout = self.layout()?;
+        let page = layout.pages.get(page)?;
+        // Where the first line of each paragraph starts: after the drawings that stand before
+        // its text.
+        let mut first: HashMap<u32, u32> = HashMap::new();
+        for l in layout.pages.iter().flat_map(|p| &p.lines) {
+            if let LineSource::Body(p) = l.source {
+                let at = first.entry(p).or_insert(l.start);
+                *at = l.start.min(*at);
+            }
+        }
         let starts: Vec<(usize, f64, bool)> = page
             .lines
             .iter()
-            .filter(|l| l.start == 0)
+            .filter(|l| matches!(l.source, LineSource::Body(p) if first.get(&p) == Some(&l.start)))
             .filter_map(|l| match l.source {
                 LineSource::Body(p) => {
                     let para = p as usize;

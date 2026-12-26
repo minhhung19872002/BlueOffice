@@ -104,6 +104,26 @@ fn a_stroke_lies_where_it_was_drawn_and_leaves_the_text_alone() {
 }
 
 #[test]
+fn a_page_with_ink_can_be_drawn_on_again() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("ink.docx").unwrap();
+    run(
+        &mut e,
+        &json!({"cmd": "insertText", "text": "One paragraph"}),
+    );
+    for i in 0..4 {
+        let y = 200.0 + 40.0 * f64::from(i);
+        add(&mut e, 0, &line([100.0, y], [200.0, y + 10.0]));
+    }
+    let objects = ink(&mut e);
+    assert_eq!(objects.len(), 4);
+    for (i, o) in objects.iter().enumerate() {
+        let y = o["strokes"][0]["points"][0][1].as_f64().unwrap();
+        assert!((y - 200.0 - 40.0 * i as f64).abs() < 0.1, "{i}: {y}");
+    }
+}
+
+#[test]
 fn an_empty_paragraph_keeps_its_height() {
     let mut e = Engine::with_bundled_fonts();
     e.new_document("ink.docx").unwrap();

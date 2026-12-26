@@ -69,6 +69,7 @@ export * from './slideViews';
 export type * from './slideReuse';
 export * from './slideShow';
 export * from './slideInk';
+export type * from './docInk';
 export * from './slideModel3d';
 export * from './slideZoom';
 export * from './designIdeas';

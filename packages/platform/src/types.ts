@@ -1364,6 +1364,8 @@ export type EditCommand =
   | { cmd: 'inspectFix'; fix: InspectFix }
   /** Drawing objects of the document → `objects` (Selection pane). */
   | { cmd: 'docObjects' }
+  /** Draw tab: ink of the document → `ink`. */
+  | import('./docInk').DocInkCommand
   /** View layouts, formatting marks, outline, navigation-pane results. */
   | ViewCommand
   /** Layout tab state (columns, line numbers, hyphenation, text direction, drop cap). */
@@ -1823,6 +1825,8 @@ export interface EditResult {
   security?: import('./security').SecurityInfo;
   /** Drawing objects of the document (`docObjects`). */
   objects?: import('./picture').DocObject[];
+  /** Ink of the document (Draw tab commands). */
+  ink?: import('./docInk').DocInkInfo;
   /** The picture at the selection (picture tools commands, CORE-PIC-001). */
   picture?: import('./picture').PictureInfo;
   /** Custom XML parts (`customXml*` commands, §15.2.4). */

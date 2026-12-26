@@ -1,8 +1,8 @@
 /**
- * Draw tab logic (CORE-INK-001), no DOM: tool and preset state, stroke
+ * Draw tab logic of BlueDoc and BlueSlide (CORE-INK-001), no DOM: tool and preset state, stroke
  * recording with pen pressure, the ruler (strokes snap to its edge), and the
- * replay timeline. Presets, widths and the ruler behaviour are BlueSlide's own
- * choices. Coordinates are slide points.
+ * replay timeline. Presets, widths and the ruler behaviour are our own
+ * choices. Coordinates are points of the page or slide.
  */
 import type { SlideInkObject, SlideInkStrokeIn, SlideInkStrokeOut } from '@blueoffice/platform';
 

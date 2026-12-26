@@ -243,6 +243,8 @@ import {
   viewTab,
   type DocRibbonContext,
 } from './docRibbonTabs';
+import { DocDrawHub, registerDocDrawCommands, useDocDraw } from './draw/docDraw';
+import { docDrawTab, inkGroup } from './draw/docDrawTab';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import {
@@ -527,6 +529,7 @@ export interface BlueEditorProps {
 }
 
 const ICON = 20;
+const NO_PAGES: DocInfo['pages'] = [];
 const SMALL = 16;
 /** Room the docked reviewing pane takes from the pages (CSS px, see ReviewingPane.module.css). */
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
@@ -1239,6 +1242,11 @@ function EditorInner({
     () => (activePane.current === 1 && splitView.current) || view.current,
     [],
   );
+  /** The panes that show the document (the Draw tab lays its pages over them). */
+  const drawViews = useCallback(
+    () => [view.current, splitView.current].filter((v): v is DocumentView => !!v),
+    [],
+  );
   // Engine + view lifecycle.
   useEffect(() => {
     if (app !== 'doc' || !viewHost.current) return;
@@ -1921,6 +1929,7 @@ function EditorInner({
     tLatest.current = t;
   }, [t]);
   const [pictureHub] = useState(() => new PictureActionsHub());
+  const [drawHub] = useState(() => new DocDrawHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
   const armDraw = useCallback(
@@ -1928,6 +1937,7 @@ function EditorInner({
       const c = controller.current;
       const host = viewHost.current;
       if (!c) return;
+      drawHub.get()?.putDown();
       host?.setAttribute('data-draw', cmd === 'select' ? 'select' : '');
       c.armDraw(cmd, () => {
         host?.removeAttribute('data-draw');
@@ -1942,7 +1952,7 @@ function EditorInner({
       });
       if (typeof cmd === 'string') store.setState({ drawTool: cmd });
     },
-    [store],
+    [store, drawHub],
   );
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
@@ -4669,6 +4679,7 @@ function EditorInner({
     );
     // Embedded / linked workbooks (CORE-EMBED-001).
     registerObjectCommands(r, hasDoc, () => objectHub.get());
+    registerDocDrawCommands(r, drawHub);
     return r;
   }, [
     showMacros,
@@ -4685,6 +4696,7 @@ function EditorInner({
     printLayoutPdf,
     pictureHub,
     objectHub,
+    drawHub,
     recorder,
     translateLink,
     aiLink,
@@ -5452,6 +5464,28 @@ function EditorInner({
       />,
     ),
   ];
+  // Hand drawing on the pages (Draw tab, CORE-INK-001).
+  const draw = useDocDraw({
+    t,
+    hub: drawHub,
+    enabled:
+      app === 'doc' &&
+      !!state.doc &&
+      state.viewMode === 'print' &&
+      !state.edit?.story &&
+      !state.security?.readOnly,
+    document: state.doc ? documentSeq : null,
+    pages: state.doc?.pages ?? NO_PAGES,
+    page: state.page,
+    zoom: state.zoom,
+    revision: state.layoutVersion,
+    views: drawViews,
+    run: runCommand,
+    read: queryCommand,
+    onTool: () => controller.current?.cancelDraw(),
+    focus: () => activeView()?.focus(),
+    notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
+  });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
   const docRibbon: DocRibbonContext = {
     t,
@@ -5495,11 +5529,13 @@ function EditorInner({
   };
   // The callbacks of the context read refs when a command runs, never while rendering.
   /* eslint-disable react-hooks/refs */
+  const review = reviewTab(docRibbon);
   const docTabs = {
     design: designTab(docRibbon),
     layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
     references: referencesTab(docRibbon),
-    review: reviewTab(docRibbon),
+    review: { ...review, groups: [...review.groups, inkGroup(docRibbon)] },
+    draw: docDrawTab(docRibbon, draw.state),
     view: viewTab(docRibbon),
     searchOnly: searchOnlyTab(docRibbon),
   };
@@ -6255,6 +6291,7 @@ function EditorInner({
         },
       ],
     },
+    docTabs.draw,
     docTabs.design,
     docTabs.layout,
     docTabs.references,
@@ -7017,6 +7054,7 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
+            {draw.layer}
             {splitOn && (
               <>
                 <div

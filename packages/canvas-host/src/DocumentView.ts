@@ -1029,6 +1029,21 @@ export class DocumentView {
     return this.slots[index]?.el.getBoundingClientRect() ?? null;
   }
 
+  /** The element of a page: a layer over the page (the Draw tab) is put into it. */
+  pageElement(index: number): HTMLElement | null {
+    return this.slots[index]?.el ?? null;
+  }
+
+  /** The first and the last page in view. */
+  get pagesInView(): readonly [number, number] {
+    return this.visibleRange();
+  }
+
+  /** The loaded glyphs and pictures, for drawing a page elsewhere (the ink replay). */
+  get stores(): { glyphs: GlyphStore; images: ImageStore } {
+    return { glyphs: this.glyphs, images: this.images };
+  }
+
   /** The top of the first page (Ctrl+Home), which its caret need not ask for. */
   scrollToStart(): void {
     this.scroller.scrollTop = 0;

@@ -2778,6 +2778,23 @@
     "unsupported": "Bộ máy này không xuất được các tệp này",
     "done": "Đã xuất xong"
   },
+  "docDraw": {
+    "groupSelection": "Chọn nét vẽ",
+    "groupInk": "Nét vẽ",
+    "lasso": "Vòng chọn",
+    "eraser": "Tẩy",
+    "touch": "Vẽ bằng ngón tay",
+    "nextInk": "Nét vẽ kế tiếp",
+    "selectAll": "Chọn mọi nét vẽ trên trang",
+    "toShape": "Nét vẽ thành hình",
+    "autoShape": "Chuyển ngay khi vẽ",
+    "hideInk": "Ẩn nét vẽ",
+    "deleteInk": "Xoá mọi nét vẽ trong tài liệu",
+    "layer": "Vùng vẽ nét mực, trang {{page}}",
+    "noInkOnPage": "Trang này chưa có nét vẽ nào.",
+    "noInk": "Ở đây không có nét vẽ.",
+    "inkPlace": "Không vẽ được lên trang này: không có đoạn văn nào bắt đầu trên trang."
+  },
   "drawTools": {
     "tab": "Vẽ",
     "groupTools": "Công cụ",
@@ -20445,7 +20462,8 @@
       "shape": "Hình {{n}}",
       "textBox": "Hộp văn bản {{n}}",
       "embedded": "Đối tượng {{n}}",
-      "group": "Nhóm {{n}}"
+      "group": "Nhóm {{n}}",
+      "ink": "Nét vẽ {{n}}"
     },
     "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
     "altHint": "Mô tả ảnh cho người không nhìn thấy",

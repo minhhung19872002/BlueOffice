@@ -223,7 +223,7 @@ export type PictureCommand =
 
 /** A drawing object of a document (mirrors `bo_engine::doc_objects::DocObject`). */
 export interface DocObject {
-  kind: 'picture' | 'shape' | 'textBox' | 'embedded' | 'group';
+  kind: 'picture' | 'shape' | 'textBox' | 'embedded' | 'group' | 'ink';
   /** Number among the objects of its kind (from 1). */
   number: number;
   /** Name given to it; empty without one. */

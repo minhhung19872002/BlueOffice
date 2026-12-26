@@ -1,5 +1,5 @@
 /**
- * Ink replay (CORE-INK-001): the slide without its ink (engine backdrop), then
+ * Ink replay of BlueDoc and BlueSlide (CORE-INK-001): the page or slide without its ink (engine backdrop), then
  * every stroke drawn again in time order — recorded InkML times (`T`) within a
  * stroke, short pauses between strokes.
  */

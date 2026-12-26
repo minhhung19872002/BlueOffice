@@ -10,7 +10,8 @@ export const keyOf = (o: DocObject) => `${o.kind}:${o.selection.anchor.p}:${o.se
 /** Two or more floating objects that can become a group (an embedded object cannot). */
 export function groupable(objects: DocObject[]): boolean {
   return (
-    objects.length > 1 && objects.every((o) => o.floating && !o.hidden && o.kind !== 'embedded')
+    objects.length > 1 &&
+    objects.every((o) => o.floating && !o.hidden && o.kind !== 'embedded' && o.kind !== 'ink')
   );
 }
 

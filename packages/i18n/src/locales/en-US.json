@@ -2778,6 +2778,23 @@
     "unsupported": "This engine cannot export these files",
     "done": "Export finished"
   },
+  "docDraw": {
+    "groupSelection": "Selection",
+    "groupInk": "Ink",
+    "lasso": "Lasso Select",
+    "eraser": "Eraser",
+    "touch": "Draw with Touch",
+    "nextInk": "Next Ink Stroke",
+    "selectAll": "Select All Ink on Page",
+    "toShape": "Ink to Shape",
+    "autoShape": "Convert While Drawing",
+    "hideInk": "Hide Ink",
+    "deleteInk": "Delete All Ink in Document",
+    "layer": "Ink drawing area, page {{page}}",
+    "noInkOnPage": "This page has no ink.",
+    "noInk": "There is no ink here.",
+    "inkPlace": "This page cannot be drawn on: no paragraph starts on it."
+  },
   "drawTools": {
     "tab": "Draw",
     "groupTools": "Tools",
@@ -20445,7 +20462,8 @@
       "shape": "Shape {{n}}",
       "textBox": "Text Box {{n}}",
       "embedded": "Object {{n}}",
-      "group": "Group {{n}}"
+      "group": "Group {{n}}",
+      "ink": "Ink {{n}}"
     },
     "noObjects": "This document has no pictures, shapes or text boxes.",
     "altHint": "Describe the picture for people who cannot see it",

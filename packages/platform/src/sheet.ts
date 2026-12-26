@@ -2340,6 +2340,11 @@ export interface SheetHost {
    * the shared workbook has changed under it. That step is dropped, the workbook is as before.
    */
   collabStepLost?(): boolean;
+  /**
+   * Whether this window may refresh queries on a timer: not while the file is only shown, and
+   * one participant of a live session alone does it. Hosts that leave it out always may.
+   */
+  mayRefreshByItself?(): boolean;
   /** Collaborators' selected cells / ranges (presence), on every change. */
   onSheetPeers?(listener: (peers: SheetPeer[]) => void): () => void;
 }

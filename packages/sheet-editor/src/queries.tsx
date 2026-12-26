@@ -90,6 +90,8 @@ export interface SheetQueriesOptions {
   onChanged: () => Promise<void>;
   /** Show a sheet. */
   goToSheet: (sheet: number) => void;
+  /** A cell is being typed in: nothing may change the sheet under it. */
+  editing?: boolean;
   fail: (e: unknown) => void;
 }
 
@@ -463,15 +465,33 @@ export function useSheetQueries(o: SheetQueriesOptions) {
     .map((e) => `${e.refreshMinutes}|${e.name}`)
     .join('\n');
   const refreshByItself = useRef<(name: string) => Promise<void>>(async () => {});
+  // While somebody types, the time that has come waits: rows would move away under the text.
+  const occupied = busy || !!draft || !!reload || !!properties || !!o.editing;
+  const occupiedNow = useRef(occupied);
+  const due = useRef(new Set<string>());
   useEffect(() => {
+    occupiedNow.current = occupied;
     refreshByItself.current = async (name) => {
-      if (busy || draft || reload) return;
+      if (host?.mayRefreshByItself?.() === false) return;
+      if (occupiedNow.current) {
+        due.current.add(name);
+        return;
+      }
       const entry = list.find((e) => e.name === name);
       // A source that needs the user is left alone.
       if (!entry || (await reread([entry])).some((r) => !r.cached)) return;
-      await runRefresh([name]);
+      // Reading takes time: somebody may have begun to type.
+      if (occupiedNow.current) due.current.add(name);
+      else await runRefresh([name]);
     };
   });
+  useEffect(() => {
+    if (occupied) return;
+    const [name] = due.current;
+    if (name === undefined) return;
+    due.current.delete(name);
+    void refreshByItself.current(name).catch(() => {});
+  }, [occupied]);
   useEffect(() => {
     const timers = timed
       .split('\n')

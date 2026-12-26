@@ -2315,6 +2315,7 @@ function SheetEditorInner({
     cell: selection.active,
     onChanged: refreshInfo,
     goToSheet: setSheet,
+    editing: edit !== null,
     fail,
   });
   const {

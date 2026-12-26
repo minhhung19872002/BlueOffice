@@ -233,11 +233,13 @@ function Harness({
   platform,
   onChanged,
   goToSheet,
+  editing = false,
 }: {
   host: SheetHost;
   platform: Platform;
   onChanged: () => Promise<void>;
   goToSheet: (s: number) => void;
+  editing?: boolean;
 }) {
   const q = useSheetQueries({
     host,
@@ -246,6 +248,7 @@ function Harness({
     cell: { row: 0, col: 0 },
     onChanged,
     goToSheet,
+    editing,
     fail: (e) => {
       throw e;
     },
@@ -384,6 +387,53 @@ describe('Get & Transform flow', () => {
     expect(calls.find((c) => c.cmd === 'querySource')).toMatchObject({ key: 'C:\\data\\p.csv' });
     expect(msg.textContent).toContain('P: Step 2: There is no column X.');
     expect(screen.queryByTestId('query-reload')).toBeNull();
+  });
+});
+
+describe('Refresh by itself', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('waits while a cell is typed in, and leaves it to the one who may', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { host, saved, calls } = fakeHost();
+    saved.push({ name: 'P', source: { kind: 'csv', file: 'C:\\p.csv' }, steps: [] });
+    const exec = host.exec as unknown as ReturnType<typeof vi.fn>;
+    const base = exec.getMockImplementation() as (cmd: SheetCommand) => Promise<unknown>;
+    exec.mockImplementation(async (cmd: SheetCommand) => {
+      const r = await base(cmd);
+      if (cmd.cmd === 'queryList')
+        (r as { queries: { refreshMinutes: number }[] }).queries[0]!.refreshMinutes = 1;
+      return r;
+    });
+    const openPath = async () => ({ name: 'p.csv', bytes: new Uint8Array([1]) });
+    const platform = {
+      files: { openFile: vi.fn(), saveFile: vi.fn(), openPath },
+    } as unknown as Platform;
+    const onChanged = async () => {};
+    const goToSheet = vi.fn();
+    const ui = (editing: boolean) => (
+      <I18nextProvider i18n={i18n}>
+        <Harness {...{ host, platform, onChanged, goToSheet, editing }} />
+      </I18nextProvider>
+    );
+    const refreshed = () => calls.filter((c) => c.cmd === 'queryRefresh').length;
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const { rerender } = render(ui(false));
+    fireEvent.click(screen.getByTestId('refresh-all'));
+    await pass(100);
+    expect(refreshed()).toBe(1);
+    await pass(60_000);
+    expect(refreshed()).toBe(2);
+    rerender(ui(true));
+    await pass(130_000);
+    expect(refreshed()).toBe(2);
+    // The text is entered: the refresh that waited comes, once.
+    rerender(ui(false));
+    await pass(100);
+    expect(refreshed()).toBe(3);
+    Object.assign(host, { mayRefreshByItself: () => false });
+    await pass(130_000);
+    expect(refreshed()).toBe(3);
   });
 });
 

@@ -206,6 +206,27 @@ describe('closing a desktop window', { skip }, () => {
     assert.ok(readFileSync(file).equals(before));
   });
 
+  it('closes even when the shell refuses the page’s own close', async () => {
+    const { pid, file } = await open(DOC);
+    const before = readFileSync(file);
+    await typeInDocument('Bỏ đi ');
+    // The answer of the shell to `destroy` when the window lacks the permission for it.
+    await exec(`const send = window.fetch;
+      window.fetch = (url, init) =>
+        decodeURIComponent(String(url)).includes('plugin:window|destroy')
+          ? Promise.resolve(
+              new Response('window.destroy not allowed', {
+                headers: { 'content-type': 'text/plain', 'Tauri-Response': 'error' },
+              }),
+            )
+          : send.call(window, url, init);`);
+    closeFromOutside(pid);
+    await waitFor(asks, 'the question');
+    await click('[data-testid="unsaved-discard"]').catch(() => {});
+    await waitFor(() => !alive(pid), 'the window to close', 20_000);
+    assert.ok(readFileSync(file).equals(before));
+  });
+
   it('saves the cell that is still being typed in BlueSheet', async () => {
     const { pid, file } = await open('sheet/cf-1.xlsx');
     const cell = await waitFor(

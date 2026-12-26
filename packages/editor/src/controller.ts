@@ -204,6 +204,19 @@ export class DocController {
     return this.exec(cmd);
   }
 
+  /** Like {@link run}, for a command made from the state of the document (a size bigger than the
+   * one there): `make` runs once the commands before are applied. */
+  runWith(make: () => EditCommand): Promise<EditResult | null> {
+    this.setPaste(null);
+    const p = this.turn().then(() => {
+      const cmd = make();
+      this.repeats.record(cmd);
+      return this.execNow(cmd);
+    });
+    this.queue = p;
+    return p;
+  }
+
   /** Send the last repeatable edit again at the current selection (F4); null when none. */
   repeat(): Promise<EditResult | null> {
     const c = this.repeats.get();
@@ -224,7 +237,11 @@ export class DocController {
     this.pasteListener = listener;
   }
 
+  /** Counts what ends the chance to change the last paste's mode, asked for meanwhile or not. */
+  private pasteEnds = 0;
+
   private setPaste(r: DocPasteRecord | null): void {
+    if (r === null) this.pasteEnds += 1;
     if (r === null && this.lastPaste === null) return;
     this.lastPaste = r;
     this.pasteListener?.(r);
@@ -304,6 +321,10 @@ export class DocController {
    */
   atomic<T>(job: (steps: DocSteps) => Promise<T>): Promise<T> {
     this.setPaste(null);
+    return this.unit(job);
+  }
+
+  private unit<T>(job: (steps: DocSteps) => Promise<T>): Promise<T> {
     this.atomics += 1;
     const steps: DocSteps = {
       run: (cmd) => {
@@ -340,10 +361,6 @@ export class DocController {
   /** Insert a picture through the engine. */
   insertImage(bytes: Uint8Array, name: string): Promise<EditResult | null> {
     this.setPaste(null);
-    return this.insertImageRaw(bytes, name);
-  }
-
-  private insertImageRaw(bytes: Uint8Array, name: string): Promise<EditResult | null> {
     const p = this.turn().then(() => this.insertImageNow(bytes, name));
     this.queue = p;
     return p;
@@ -1180,18 +1197,23 @@ export class DocController {
     if (!rec.text && !rec.html && !rec.internal && !rec.png) return null;
     this.setPaste(null);
     rec.mode = defaultChoice(rec, this.pasteDefaults);
+    const ends = this.pasteEnds;
     const r = await this.pasteAs(rec, rec.mode);
-    if (r && !r.error) this.setPaste(rec);
+    if (r && !r.error && this.pasteEnds === ends) this.setPaste(rec);
     return r;
   }
 
   private pasteAs(rec: DocPasteRecord, mode: DocPasteChoice): Promise<EditResult | null> {
+    const p = this.turn().then(() => this.pasteNow(rec, mode));
+    this.queue = p;
+    return p;
+  }
+
+  private async pasteNow(rec: DocPasteRecord, mode: DocPasteChoice): Promise<EditResult | null> {
     if (mode === 'picture') {
-      return rec.png
-        ? this.insertImageRaw(fromBase64(rec.png), 'clipboard.png')
-        : Promise.resolve(null);
+      return rec.png ? this.insertImageNow(fromBase64(rec.png), 'clipboard.png') : null;
     }
-    return this.exec({
+    return this.execNow({
       cmd: 'paste',
       internal: rec.internal,
       html: rec.html,
@@ -1200,20 +1222,27 @@ export class DocController {
     });
   }
 
-  /** Redo the last paste in another mode: undo it, paste again (one undo step overall). */
-  async switchPaste(mode: DocPasteChoice): Promise<EditResult | null> {
+  /**
+   * Redo the last paste in another mode: undo it, paste again (one undo step overall). One unit
+   * of the queue: Ctrl+Z pressed meanwhile undoes the new paste, not what was there before it.
+   */
+  switchPaste(mode: DocPasteChoice): Promise<EditResult | null> {
     const rec = this.lastPaste;
-    if (!rec || rec.mode === mode) return null;
-    const undone = await this.exec({ cmd: 'undo' });
-    if (!undone || undone.error) return undone;
-    const r = await this.pasteAs(rec, mode);
-    if (r && !r.error) {
-      this.setPaste({ ...rec, mode });
+    if (!rec || rec.mode === mode) return Promise.resolve(null);
+    const ends = this.pasteEnds;
+    return this.unit(async () => {
+      const undone = await this.execNow({ cmd: 'undo' });
+      if (!undone || undone.error) return undone;
+      const r = await this.pasteNow(rec, mode);
+      if (r && !r.error) {
+        // An edit already waiting behind this one has ended the paste options.
+        if (this.pasteEnds === ends) this.setPaste({ ...rec, mode });
+        return r;
+      }
+      // Could not paste that way: put the paste back as it was.
+      await this.pasteNow(rec, rec.mode);
       return r;
-    }
-    // Could not paste that way: put the paste back as it was.
-    await this.pasteAs(rec, rec.mode);
-    return r;
+    });
   }
 
   /** Copy (or cut) the selection to the clipboard history and the system clipboard; a

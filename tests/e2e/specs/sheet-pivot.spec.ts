@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 
 async function goTo(page: Page, ref: string) {
   const box = page.getByLabel('Hộp tên');

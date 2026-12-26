@@ -914,6 +914,8 @@ function SlideEditorInner({
     mode: SlidePasteChoice;
     choices: SlidePasteChoice[];
     result: SlideEditResult;
+    /** Being pasted in another mode: the button stays, its menu may be open. */
+    switching?: boolean;
   } | null>(null);
   const [previewToken, setPreviewToken] = useState(0);
   // Bumped by the ribbon's animation painter; forgotten with the pane.
@@ -1981,6 +1983,26 @@ function SlideEditorInner({
     [edit, ctrl, takeTypedAhead],
   );
 
+  /**
+   * Typing with nothing selected goes into the first empty placeholder of the slide; false when
+   * there is none.
+   */
+  const typeIntoEmpty = useCallback(
+    (keys: string): boolean => {
+      const id = (ctrl.last ?? edit)?.placeholderShapes?.[0];
+      if (id === undefined) return false;
+      typedAhead.current = keys;
+      void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
+        const one = r?.selection[0];
+        if (one?.id === id && one.editableText) startEdit(one);
+        typedAhead.current = null;
+        if (shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
+      });
+      return true;
+    },
+    [ctrl, edit, startEdit],
+  );
+
   /** Edit the text of a table cell on the canvas (the engine placed the caret). */
   const startCellEdit = useCallback(
     (te: SlideTextEdit) => {
@@ -2168,14 +2190,17 @@ function SlideEditorInner({
           : c === 'text'
             ? ctrl.run({ cmd: 'insertTextBox', text: fromEditorText(copy.text) })
             : ctrl.run({ cmd: 'paste', keepSource: c === 'keep' });
-      const undone = await ctrl.run({ cmd: 'undo' });
-      if (!undone || undone.error) return;
+      setPasteUi({ ...ui, mode: choice, switching: true });
+      // Both queued at once: Ctrl+Z pressed meanwhile undoes the new paste, not what was there
+      // before it.
+      const undo = ctrl.run({ cmd: 'undo' });
       let r = await pasteAs(choice);
-      if (!r || r.error) {
+      if ((!r || r.error) && !(await undo)?.error) {
         r = await pasteAs(ui.mode);
         choice = ui.mode;
       }
-      if (r && !r.error) setPasteUi({ ...ui, n: ui.n + 1, mode: choice, result: r });
+      // The same button (`n`): its menu may have been opened again meanwhile.
+      setPasteUi(r && !r.error ? { ...ui, mode: choice, result: r } : null);
     },
     [ctrl, pasteUi, edit, shapesCopy],
   );
@@ -5013,16 +5038,8 @@ function SlideEditorInner({
       const active = document.activeElement;
       const onIt = !active || active === document.body || !!slideRef.current?.contains(active);
       if (view === 'normal' && sel.length === 0 && onIt && isTypingKey(e)) {
-        // Typing with nothing selected goes into the first empty placeholder of the slide.
-        const id = (ctrl.last ?? edit)?.placeholderShapes?.[0];
-        if (id !== undefined) {
+        if (typeIntoEmpty(e.key)) {
           e.preventDefault();
-          typedAhead.current = e.key;
-          void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
-            const one = r?.selection[0];
-            if (one?.id === id && one.editableText) startEdit(one);
-            typedAhead.current = null;
-          });
           return;
         }
       }
@@ -5049,6 +5066,7 @@ function SlideEditorInner({
     edit,
     run,
     startEdit,
+    typeIntoEmpty,
     goTo,
     moveShow,
     kioskOn,
@@ -6215,6 +6233,7 @@ function SlideEditorInner({
                     )}
                     <SlideOverlay
                       slide={info?.pages[shown] ?? slideSize}
+                      index={shown}
                       width={main.width}
                       edit={edit}
                       preview={preview}
@@ -6228,6 +6247,10 @@ function SlideEditorInner({
                         const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
                         if (!on && keys && one && one.kind === 'shape' && one.editableText)
                           startEdit(one, undefined, { insert: keys });
+                        else if (!on && keys && ctrl.last?.selection.length === 0) {
+                          // The press hit nothing: the shortcuts go after these keys as well.
+                          if (typeIntoEmpty(keys)) return;
+                        }
                         if (!on && shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
                       }}
                       onClicked={smartClicked}
@@ -6514,7 +6537,7 @@ function SlideEditorInner({
             }}
           />
           <SlideClipboardUi
-            paste={pasteUi && pasteUi.result === edit ? pasteUi : null}
+            paste={pasteUi && (pasteUi.switching || pasteUi.result === edit) ? pasteUi : null}
             anchor={selectionCorner}
             onChoose={(c) => void switchPaste(c).catch(fail)}
             panel={clipPanel}
@@ -7054,7 +7077,7 @@ function SlideEditorInner({
           items={edit.smartart.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => run({ cmd: 'setSmartArt', items })}
+          onCommit={(items) => runResult({ cmd: 'setSmartArt', items })}
           onClose={() => {
             setSmartPane(false);
             focusStage();

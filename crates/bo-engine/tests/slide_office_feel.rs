@@ -115,6 +115,36 @@ fn shape_boxes_tell_the_text_and_the_unfilled_inside() {
     assert_eq!(empty["text"], empty["rect"]);
 }
 
+/// Clicks beside and below the text, posted to the reference app: `txBox` with `noFill` takes
+/// them, a shape with `noFill` and a text box without a fill element let them through.
+#[test]
+fn an_unfilled_text_box_takes_a_click_beside_its_text() {
+    let hollow = |from: &str, to: &str| {
+        let mut e = open();
+        run(
+            &mut e,
+            r#"{"cmd":"insertTextBox","text":"Short","rect":{"x":40,"y":300,"w":200,"h":60}}"#,
+        );
+        let mut pkg =
+            bo_opc::Package::read(&e.save_pptx().unwrap(), &bo_opc::Limits::default()).unwrap();
+        let name = "/ppt/slides/slide1.xml";
+        let xml = String::from_utf8(pkg.part(name).unwrap().data.clone()).unwrap();
+        let at = xml.rfind("txBox=\"1\"").unwrap();
+        let (head, tail) = xml.split_at(at);
+        assert!(from.is_empty() || tail.contains(from), "{tail}");
+        let new = format!("{head}{}", tail.replacen(from, to, 1));
+        pkg.put_part(name, new.into_bytes());
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&pkg.write().unwrap(), DECK).unwrap();
+        let r = run(&mut e, r#"{"cmd":"shapeBoxes"}"#);
+        let shapes = json(&r)["shapeBoxes"]["shapes"].clone();
+        shapes.as_array().unwrap().last().unwrap()["hollow"] == true
+    };
+    assert!(!hollow("", ""));
+    assert!(hollow("txBox=\"1\"", ""));
+    assert!(hollow("<a:noFill/>", ""));
+}
+
 #[test]
 fn a_selected_table_takes_the_table_commands_without_a_cell() {
     let mut e = open();

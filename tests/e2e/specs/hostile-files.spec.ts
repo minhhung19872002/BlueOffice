@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { findBoCli } from '../collab/ports.mjs';
 
 // Hostile files opened in the web app (BlueOffice-PARITY-PROMPT §9.4; the engine-level suite

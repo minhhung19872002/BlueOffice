@@ -120,16 +120,15 @@ export function FontSizeBox({
   const shown = size != null ? String(size) : '';
   // Text being typed; the selection's size otherwise.
   const [edit, setEdit] = useState<string | null>(null);
+  // Still to be applied when the box loses the keyboard.
+  const typing = useRef(false);
   const text = edit ?? shown;
-  // Escape moves the focus before the text is dropped: the blur must not apply it.
-  const cancelled = useRef(false);
-  const apply = (value: string) => {
+  const apply = (value: string): Promise<unknown> | undefined => {
     setEdit(null);
+    typing.current = false;
     const v = Number(value.replace(',', '.'));
-    if (!Number.isFinite(v) || v < 1 || v > 1638) return;
-    void run({ cmd: 'formatText', format: { kind: 'size', halfPoints: Math.round(v * 2) } }).then(
-      onDone,
-    );
+    if (!Number.isFinite(v) || v < 1 || v > 1638) return undefined;
+    return run({ cmd: 'formatText', format: { kind: 'size', halfPoints: Math.round(v * 2) } });
   };
   return (
     <span className={styles.fontSizeBox}>
@@ -141,22 +140,27 @@ export function FontSizeBox({
         inputMode="decimal"
         disabled={disabled}
         value={text}
-        onChange={(e) => setEdit(e.target.value)}
+        onChange={(e) => {
+          typing.current = true;
+          setEdit(e.target.value);
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
             // From the box itself: the state may be one drawing behind the keys.
-            apply(e.currentTarget.value);
+            void apply(e.currentTarget.value);
+            // The keys pressed next are for the text, not for the box.
+            onDone();
           }
           if (e.key === 'Escape') {
-            cancelled.current = true;
+            // The focus moves before the text is dropped: the blur must not apply it.
+            typing.current = false;
             setEdit(null);
             onDone();
-            cancelled.current = false;
           }
         }}
         onBlur={() => {
-          if (!cancelled.current && edit !== null && edit !== shown) apply(edit);
+          if (typing.current && edit !== null && edit !== shown) void apply(edit)?.then(onDone);
           else setEdit(null);
         }}
       />
@@ -178,7 +182,7 @@ export function FontSizeBox({
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 close();
-                apply(String(s));
+                void apply(String(s))?.then(onDone);
               }}
             >
               {s}

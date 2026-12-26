@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 
 /**
  * CORE-CHART-006: a country map chart ("Biểu đồ bản đồ") inserted from a small table through

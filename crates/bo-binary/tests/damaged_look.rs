@@ -69,7 +69,13 @@ fn damaged_xlsb() {
             data.truncate(rng.below(data.len() + 1));
         }
         pkg.put_part(&name, data);
-        read += usize::from(bo_binary::read_xlsb_package(&pkg).is_ok());
+        if let Ok(book) = bo_binary::read_xlsb_package(&pkg) {
+            read += 1;
+            for p in &book.pivots.parts {
+                let xml = std::str::from_utf8(&p.data).unwrap();
+                assert!(bo_opc::xml::well_formed(xml), "{k} {}", p.name);
+            }
+        }
     }
     assert!(read > 1000, "{read}");
 }

@@ -25,6 +25,37 @@ pub fn escape(s: &str) -> String {
     out
 }
 
+/// Whether `xml` is one whole element with every tag closed and no attribute twice.
+#[must_use]
+pub fn well_formed(xml: &str) -> bool {
+    let mut r = Reader::from_str(xml);
+    let (mut depth, mut roots) = (0usize, 0usize);
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) => {
+                roots += usize::from(depth == 0);
+                depth += 1;
+                if depth > MAX_DEPTH || e.attributes().any(|a| a.is_err()) {
+                    return false;
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                roots += usize::from(depth == 0);
+                if e.attributes().any(|a| a.is_err()) {
+                    return false;
+                }
+            }
+            Ok(Event::End(_)) => match depth.checked_sub(1) {
+                Some(d) => depth = d,
+                None => return false,
+            },
+            Ok(Event::Eof) => return depth == 0 && roots == 1,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
 /// Return the (unescaped) value of attribute `local_name` (prefix ignored).
 pub fn attr(e: &BytesStart<'_>, local_name: &[u8]) -> Option<String> {
     for a in e.attributes().flatten() {

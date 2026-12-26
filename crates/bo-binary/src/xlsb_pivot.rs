@@ -1148,6 +1148,16 @@ fn rels(kind: &str, target: &str) -> Vec<u8> {
     format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{NS_R}/{kind}\" Target=\"{}\"/></Relationships>", esc(target)).into_bytes()
 }
 
+/// A part written from records that may end in the middle of a table: what is not closed is not
+/// kept, it would spoil the whole workbook it is saved in.
+fn whole(xml: String) -> Result<Vec<u8>> {
+    if bo_opc::xml::well_formed(&xml) {
+        Ok(xml.into_bytes())
+    } else {
+        Err(malformed("a pivot table cut short"))
+    }
+}
+
 impl Pivots {
     fn put(&mut self, name: &str, kind: Option<&str>, data: Vec<u8>) {
         self.parts.push(OpaquePart {
@@ -1171,19 +1181,19 @@ impl Pivots {
             .find(|r| r.mode == TargetMode::Internal && r.rel_type.ends_with("/pivotCacheRecords"));
         let records = records.map(|r| resolve_target(name, &r.target));
         let mut link = "";
+        let mut values = None;
         if let Some(part) = records.as_deref().and_then(|n| pkg.part(n)) {
-            let xml = rows(&part.data, &d.kinds)?;
-            let at = xml_name(&part.name);
-            self.put(&at, Some("pivotCacheRecords"), xml.into_bytes());
-            self.put(&rels_part_name(&to), None, rels("pivotCacheRecords", &at));
+            let xml = whole(rows(&part.data, &d.kinds)?)?;
+            values = Some((xml_name(&part.name), xml));
             link = " r:id=\"rId1\"";
         }
         let (head, rest) = d.xml;
-        self.put(
-            &to,
-            Some("pivotCacheDefinition"),
-            format!("{head}{link}{rest}").into_bytes(),
-        );
+        let xml = whole(format!("{head}{link}{rest}"))?;
+        if let Some((at, values)) = values {
+            self.put(&at, Some("pivotCacheRecords"), values);
+            self.put(&rels_part_name(&to), None, rels("pivotCacheRecords", &at));
+        }
+        self.put(&to, Some("pivotCacheDefinition"), xml);
         self.caches.push((id, to));
         Ok(())
     }
@@ -1201,11 +1211,12 @@ impl Pivots {
     ) -> Result<()> {
         let part = (pkg.part(name)).ok_or_else(|| malformed("a pivot table without a part"))?;
         let (xml, id) = table(&part.data, dxfs)?;
+        let xml = whole(xml)?;
         let cache = self.caches.iter().find(|c| c.0 == id);
         let cache = cache.ok_or_else(|| malformed("a pivot table without its cache"))?;
         let cache = cache.1.clone();
         let to = xml_name(name);
-        self.put(&to, Some("pivotTable"), xml.into_bytes());
+        self.put(&to, Some("pivotTable"), xml);
         self.put(
             &rels_part_name(&to),
             None,
@@ -1213,5 +1224,75 @@ impl Pivots {
         );
         self.tables.push((sheet, to));
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::sheet::Lost;
+    use crate::xlsb::records;
+    use bo_opc::{Limits, Package};
+
+    const FILE: &[u8] = include_bytes!("../../bo-engine/tests/fixtures/pivots.xlsb");
+
+    /// One record as the file has it (§2.1.4).
+    fn put(out: &mut Vec<u8>, typ: u32, data: &[u8]) {
+        let mut number = |mut n: u32| loop {
+            let low = (n & 0x7F) as u8;
+            n >>= 7;
+            out.push(low | if n > 0 { 0x80 } else { 0 });
+            if n == 0 {
+                break;
+            }
+        };
+        number(typ);
+        number(data.len() as u32);
+        out.extend_from_slice(data);
+    }
+
+    #[test]
+    fn a_pivot_table_with_a_record_missing_is_whole_or_lost() {
+        let pkg = Package::read(FILE, &Limits::default()).unwrap();
+        let all = crate::read_xlsb_package(&pkg).unwrap();
+        assert!(!all.lost.contains(&Lost::PivotTables));
+        let (mut kept, mut lost) = (0, 0);
+        for part in pkg.parts() {
+            let name = part.name.to_ascii_lowercase();
+            if !name.contains("pivot") || !name.ends_with(".bin") {
+                continue;
+            }
+            let recs: Vec<_> = records(&part.data).collect();
+            // Each kind of record once: the last of its kind.
+            let mut kinds: Vec<u32> = recs.iter().map(|r| r.typ).collect();
+            kinds.sort_unstable();
+            kinds.dedup();
+            for typ in kinds {
+                let gone = recs.iter().rposition(|r| r.typ == typ).unwrap();
+                for cut in [false, true] {
+                    let mut data = Vec::new();
+                    for (i, r) in recs.iter().enumerate() {
+                        if i < gone || (i > gone && !cut) {
+                            put(&mut data, r.typ, r.data);
+                        }
+                    }
+                    let mut pkg = pkg.clone();
+                    pkg.put_part(&part.name, data);
+                    let Ok(wb) = crate::read_xlsb_package(&pkg) else {
+                        continue;
+                    };
+                    for p in &wb.pivots.parts {
+                        let xml = std::str::from_utf8(&p.data).unwrap();
+                        assert!(bo_opc::xml::well_formed(xml), "{name} without {typ}");
+                    }
+                    if wb.pivots.tables.len() == all.pivots.tables.len() {
+                        kept += 1;
+                    } else {
+                        assert!(wb.lost.contains(&Lost::PivotTables), "{name} {typ}");
+                        lost += 1;
+                    }
+                }
+            }
+        }
+        assert!(kept > 5 && lost > 5, "{kept} {lost}");
     }
 }

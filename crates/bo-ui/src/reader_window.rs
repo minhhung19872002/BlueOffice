@@ -186,6 +186,10 @@ mod access32;
 // Tab, Space and the arrows in the dialogs drawn here (round 32).
 #[path = "reader_lock33_win.rs"]
 mod lock33;
+// Clicks stay with what lies over the page (round 34).
+#[path = "reader_layer34_win.rs"]
+mod layer34;
+pub(crate) use layer34::pointer34;
 // Another document comes to the front (round 33).
 #[path = "reader_front33_win.rs"]
 pub(crate) mod front33;
@@ -681,6 +685,8 @@ pub struct ReaderWindow {
     doc_tab_rects: Vec<([f32; 4], [f32; 4])>,
     /// Closing a tab asks the owner first (a `Command("ed.closeTab.N")` request).
     pub(crate) close_guard: bool,
+    /// The last press or release closed a menu or dialog: the rest of the click is spent.
+    spent34: bool,
     close20: close20::Close20,
     start_tab: [f32; 4],
     pub(crate) search: [f32; 4],
@@ -835,6 +841,7 @@ impl ReaderWindow {
             tab_rects: Vec::new(),
             doc_tab_rects: Vec::new(),
             close_guard: false,
+            spent34: false,
             close20: close20::Close20::default(),
             start_tab: [0.0; 4],
             search: [0.0; 4],
@@ -1099,7 +1106,7 @@ impl ReaderWindow {
 
     /// A menu or dialog of this window is open.
     pub(crate) fn modal_open(&self) -> bool {
-        self.menu.is_some() || self.dialog.is_some() || self.dialog_open25()
+        self.menu.is_some() || self.dialog_over34()
     }
 
     /// Rectangle of control `id`.
@@ -1877,8 +1884,18 @@ impl ReaderWindow {
             }
             return true;
         }
+        // BlueEditor looks after the clicks itself.
+        let own = self.profile.is_none();
+        if own && self.spent34(&input) {
+            return false;
+        }
+        let over = own && pointer34(&input) && self.over34();
+        let click = over.then(|| input.clone());
         let typed = matches!(input, Input::Text(_) | Input::Key(..));
         let redraw = self.handle_input27(input, m);
+        if let Some(click) = click.filter(|_| !self.over34()) {
+            self.closed34(&click);
+        }
         if typed {
             self.lay_text_dialogs27(m);
         }
@@ -2016,6 +2033,9 @@ impl ReaderWindow {
 
     #[allow(clippy::too_many_lines)]
     fn route(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        if let Some(redraw) = self.layer34(&input, m) {
+            return redraw;
+        }
         self.caret_press24(&input);
         if let Some(redraw) = self.route24(&input, m) {
             return redraw;
@@ -2072,25 +2092,8 @@ impl ReaderWindow {
         // Open menu.
         if let Some((menu, _)) = self.menu.as_mut() {
             match &input {
-                Input::Move { x, y } | Input::Drag { x, y } => return menu.hover(*x, *y),
-                Input::Press { x, y, .. } => {
-                    if menu.contains(*x, *y) {
-                        menu.press(*x, *y);
-                        return true;
-                    }
-                    self.menu = None;
-                    return true;
-                }
-                Input::Release { x, y } => {
-                    if let Some(c) = menu.release(*x, *y) {
-                        self.menu = None;
-                        if let Choice::Command(cmd) = c {
-                            self.command(&cmd, m);
-                        }
-                    }
-                    return true;
-                }
-                Input::Wheel(dy) => return menu.wheel(*dy),
+                // The rest of the pointer is `layer34`'s.
+                Input::Move { x, y } => return menu.hover(*x, *y),
                 Input::Key(Key::Escape, _) => {
                     self.menu = None;
                     return true;

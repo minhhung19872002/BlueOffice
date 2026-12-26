@@ -284,12 +284,21 @@ impl EditorWindow {
                     return true;
                 }
                 self.s11.grid = None;
-                // A press on the button itself only closes the grid.
-                self.r
-                    .control_rect("ed.addShapes")
-                    .is_some_and(|b| inside(b, x, y))
+                // A press on the button itself or on the page only closes the grid.
+                !self.r.on_ribbon34(input)
+                    || self
+                        .r
+                        .control_rect("ed.addShapes")
+                        .is_some_and(|b| inside(b, x, y))
                     || inside(g, x, y)
             }
+            Input::Context { x, y } => {
+                if !inside(g, x, y) {
+                    self.s11.grid = None;
+                }
+                true
+            }
+            Input::Wheel(_) | Input::Zoom(_) => true,
             Input::Key(crate::Key::Escape, _) => {
                 self.s11.grid = None;
                 true

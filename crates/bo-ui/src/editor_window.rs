@@ -1016,14 +1016,23 @@ impl EditorWindow {
             return redraw;
         }
         // Signing and its dialogs belong to the reader window (round 25).
-        if self.form8.is_empty() && !self.bs.open && self.r.wants25(&input) {
+        let over = crate::reader_window::pointer34(&input) && self.covered34(&input);
+        if self.form8.is_empty()
+            && !self.bs.open
+            && (!over || self.r.dialog_open25())
+            && self.r.wants25(&input)
+        {
             let redraw = self.r.handle(input, m) | self.drain(m);
             self.sync();
             self.r.sync_signatures25();
             return self.r.sync_nav20(m) | redraw;
         }
         // The Fill & Sign tools and their dialogs too (round 33).
-        if self.form8.is_empty() && !self.bs.open && self.r.wants_fill33(&input) {
+        if self.form8.is_empty()
+            && !self.bs.open
+            && (!over || self.r.dialog_over34())
+            && self.r.wants_fill33(&input)
+        {
             let redraw = self.r.handle(input, m) | self.drain(m);
             self.sync();
             return redraw;
@@ -1041,7 +1050,7 @@ impl EditorWindow {
             || self.trans_input(&input)
             || self.form8_input(&input)
             || self.colors17_input(&input)
-            || self.rot8_input(&input)
+            || (!over && self.rot8_input(&input))
             || self.input18(&input)
             || self.pop_input16(&input)
             || self.tint31_input(&input)
@@ -1051,7 +1060,7 @@ impl EditorWindow {
             return true;
         }
         // The document tab groups: the one under the pointer gets the focus first.
-        if !self.bs.open {
+        if !self.bs.open && !over {
             let moves = self.r.moves25(&input).is_some();
             if moves {
                 self.tw_commit();
@@ -1064,7 +1073,7 @@ impl EditorWindow {
                 self.sync();
             }
         }
-        if self.tw_input(&input, m) {
+        if !over && self.tw_input(&input, m) {
             return true;
         }
         // Keys the user chose; those of the text being typed stay its own.
@@ -1085,11 +1094,11 @@ impl EditorWindow {
                 return true;
             }
         }
-        if self.portfolio_input(&input) {
+        if !over && self.portfolio_input(&input) {
             self.sync();
             return true;
         }
-        if self.combine9_input(&input, m) {
+        if !over && self.combine9_input(&input, m) {
             self.sync();
             return true;
         }
@@ -1101,7 +1110,12 @@ impl EditorWindow {
         if self.backstage_input(&input) {
             return true;
         }
-        if let Some(redraw) = self.notes27_input(&input, m) {
+        let note = if over {
+            None
+        } else {
+            self.notes27_input(&input, m)
+        };
+        if let Some(redraw) = note {
             let redraw = redraw | self.drain(m);
             self.sync();
             return redraw;
@@ -1176,7 +1190,7 @@ impl EditorWindow {
         } else {
             // The page's right-click menus (round 26) are for the hand and the select tools.
             self.r.busy26 = !self.idle17();
-            if let (Input::Context { x, y }, false) = (&input, self.r.busy26) {
+            if let (Input::Context { x, y }, false) = (&input, self.r.busy26 || over) {
                 self.m17.sel = self.r.comment_at(*x, *y).into_iter().collect();
             }
             redraw |= self.r.handle(input, m);

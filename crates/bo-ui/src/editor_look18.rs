@@ -82,7 +82,7 @@ pub(crate) struct Shown18 {
 pub(crate) struct Look18 {
     pub shown: Shown18,
     /// The open line style menu: its box and the row under the keyboard or the pointer.
-    menu: Option<([f32; 4], usize)>,
+    pub(crate) menu: Option<([f32; 4], usize)>,
     /// The colour dialog and palette set the fill, not the line.
     pub fill: bool,
     /// "Select…" of the colour dialog waits for a click on the wanted colour.
@@ -178,6 +178,7 @@ impl EditorWindow {
         match *input {
             Input::Press { x, y, .. } if inside(r, x, y) => self.line18(row(y)),
             Input::Press { .. } | Input::Key(Key::Escape, _) => self.k18.menu = None,
+            Input::Context { x, y } if !inside(r, x, y) => self.k18.menu = None,
             Input::Move { x, y } if inside(r, x, y) => self.k18.menu = Some((r, row(y))),
             Input::Key(Key::Down, _) => self.k18.menu = Some((r, (at + 1) % rows)),
             Input::Key(Key::Up, _) => self.k18.menu = Some((r, (at + rows - 1) % rows)),
@@ -189,6 +190,9 @@ impl EditorWindow {
             Input::Move { .. }
             | Input::Drag { .. }
             | Input::Release { .. }
+            | Input::Context { .. }
+            | Input::Wheel(_)
+            | Input::Zoom(_)
             | Input::Key(..)
             | Input::Text(_) => {}
             _ => return false,

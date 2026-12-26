@@ -711,11 +711,7 @@ fn error_bars_and_chart_sheets_are_kept() {
                 .flat_map(|p| &p.series)
                 .enumerate()
             {
-                let mut e = s.err_bars.clone();
-                // A standard error has no amount.
-                if let Some(e) = e.as_mut().filter(|e| e.value_type == "stdErr") {
-                    e.value = 1.0;
-                }
+                let e = &s.err_bars;
                 out.push(format!("{} {k} {:?} {e:?}", ws.name, s.val_ref));
             }
         }
@@ -742,13 +738,15 @@ fn error_bars_and_chart_sheets_are_kept() {
             ]
         );
         assert_eq!(info.sheets[1].tab_color.as_deref(), Some("00FF00"));
-        assert_eq!(bars(want), bars(e.workbook().unwrap()), "{ext}");
+        let got = bars(e.workbook().unwrap());
+        assert_eq!(differences(&bars(want), &got), "", "{ext}");
         // A chart sheet stays one, and nothing is typed on it.
         assert!(e.set_input(0, 0, 0, "1").is_err());
         let saved = e.save("xlsx", 0).unwrap();
         let mut back = SheetEngine::new();
         back.open(&saved, "back.xlsx").unwrap();
-        assert_eq!(bars(want), bars(back.workbook().unwrap()), "{ext}");
+        let after = bars(back.workbook().unwrap());
+        assert_eq!(differences(&bars(want), &after), "", "{ext}");
         assert!(back.info().unwrap().sheets[1].no_cells);
     }
 }
@@ -763,8 +761,20 @@ fn an_xlsb_keeps_its_tables() {
             for t in &mut tables {
                 t.rels.clear();
                 // The numbers of revisions.
-                t.attrs.retain(|(k, _)| !k.contains("uid"));
-                out.push(format!("{}: {t:#?}", ws.name));
+                let own = |k: &str| !["uid", "xmlns", "Ignorable"].iter().any(|n| k.contains(n));
+                t.attrs.retain(|(k, _)| own(k));
+                if let Some(f) = &mut t.auto_filter {
+                    if let Some(at) = f.find(" xr:uid=\"") {
+                        let end = at + 9 + f[at + 9..].find('"').unwrap() + 1;
+                        f.replace_range(at..end, "");
+                    }
+                }
+                for c in &mut t.columns {
+                    c.attrs.retain(|(k, _)| !k.contains("uid"));
+                    c.attrs.sort();
+                }
+                let lines = format!("{t:#?}");
+                out.extend(lines.lines().map(|l| format!("{}: {l}", t.name)));
             }
             for ((r, c), cell) in &ws.cells {
                 if let Some(f) = &cell.formula {
@@ -837,13 +847,19 @@ fn an_xlsb_keeps_its_pivot_tables() {
         twin.open(&xlsx, "twin.xlsx").unwrap();
         assert_eq!(count(&twin), count(&e));
         // The engine works with it as with one of an .xlsx.
-        for k in (0..count(&e).len()).filter(|k| count(&e)[*k] > 0) {
+        let counts = count(&e);
+        for k in (0..counts.len()).filter(|k| counts[*k] > 0) {
             let ask = format!("{{\"cmd\":\"pivots\",\"sheet\":{k}}}");
-            assert_eq!(
-                twin.exec_json(&ask).unwrap(),
-                e.exec_json(&ask).unwrap(),
-                "{name} {k}"
-            );
+            let lines = |e: &mut SheetEngine| -> Vec<String> {
+                let text = e.exec_json(&ask).unwrap();
+                // Tables of one sheet are in the order of the file's parts.
+                let mut words: Vec<String> =
+                    text.split(['[', '{', ',']).map(str::to_owned).collect();
+                words.sort();
+                words
+            };
+            let (a, b) = (lines(&mut twin), lines(&mut e));
+            assert_eq!(differences(&a, &b), "", "{name} {k}");
         }
     }
 }

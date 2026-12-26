@@ -489,7 +489,8 @@ fn error_bars(
     let bars = out.get_or_insert_with(|| ErrorBars {
         kind: if plus { "plus" } else { "minus" }.into(),
         value_type: value_type.into(),
-        value: f64_at(n.data, 4).unwrap_or(1.0),
+        // Those of cells and the standard error have no amount.
+        value: (f64_at(n.data, 4).ok().filter(|_| source < 4)).unwrap_or(1.0),
         no_end_cap: at(2) == 0,
         dir: dir.clone(),
         ..ErrorBars::default()

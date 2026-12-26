@@ -5,10 +5,10 @@
 //! [`PaneRegion`] tells which rows/columns are visible and where they are drawn.
 //! All values are in points; the UI multiplies by zoom × devicePixelRatio.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use crate::geometry::{Rect, SheetGeometry};
 use bo_model::sheet::{CellRef, PaneState, Worksheet};
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What the user is looking at.
 #[derive(Debug, Clone, Copy, PartialEq)]

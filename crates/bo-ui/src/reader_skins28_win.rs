@@ -56,6 +56,13 @@ pub(crate) struct Skins28 {
     picking: bool,
 }
 
+impl Skins28 {
+    /// Whether the dialog of one's own colour is open.
+    pub(super) fn colours_open31(&self) -> bool {
+        self.colours.is_some()
+    }
+}
+
 impl ReaderWindow {
     fn mode28(&self) -> usize {
         let p = &self.prefs6.prefs;

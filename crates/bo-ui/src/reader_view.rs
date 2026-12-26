@@ -1786,6 +1786,30 @@ impl ReaderView {
         }
     }
 
+    /// Form fields changed in these places (page, box in page points): only they are drawn
+    /// again, and the other pages stay as they are.
+    pub(crate) fn fields_changed31(&mut self, places: &[(usize, [f32; 4])]) {
+        for &(i, r) in places {
+            // An image that waits for another change is not to be patched.
+            let waits = !self.bands.contains_key(&i)
+                && self.drawn.get(&i).map(|d| d.1) != self.generation.get(i).copied();
+            if waits {
+                self.invalidate_page(i);
+            } else {
+                self.invalidate_band(i, r);
+            }
+        }
+        // Places in a page's text may have moved with what is written in its fields.
+        let on = |p: usize| places.iter().any(|x| x.0 == p);
+        if self.selection.is_some_and(|s| on(s.page)) {
+            self.selection = None;
+        }
+        if self.hits.iter().any(|h| on(h.page)) {
+            self.hits.clear();
+            self.current_hit = None;
+        }
+    }
+
     /// The page's content changed (a comment was added): draw it again.
     pub fn invalidate_page(&mut self, i: usize) {
         // Out of the recently used list too: a page changed at every keystroke (BlueEditor's

@@ -800,8 +800,12 @@ impl ReaderWindow {
 
     /// The additions' dialog, over everything else.
     pub(crate) fn paint_tabs5_dialog(&mut self, p: &mut dyn Painter) {
-        self.paint_reader_backstage(p);
-        self.paint_doc_props(p);
+        use super::access32::Own;
+        self.heard31(Own::File, p, |w, p| w.paint_reader_backstage(p));
+        if self.tabs5.backstage.is_some() {
+            self.paint_skins29(p);
+        }
+        self.heard31(Own::Props, p, |w, p| w.paint_doc_props(p));
         if let Some((d, _)) = &self.tabs5.dialog {
             d.paint(p, &self.theme, self.size, true);
         }

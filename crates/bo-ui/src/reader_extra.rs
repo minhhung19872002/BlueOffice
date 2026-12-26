@@ -297,6 +297,9 @@ impl ReaderWindow {
         // The File page and the dialogs lie over the page and the side panels, which get no
         // input while one is open.
         let covered = self.covered24();
+        if let Some(r) = self.route_own_keys32(input, m) {
+            return Some(r);
+        }
         if !covered && self.tabs5.backstage.is_some() {
             if let Some(r) = self.route_backstage(input, m) {
                 return Some(r);

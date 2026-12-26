@@ -47,18 +47,33 @@ impl ReaderWindow {
             return false;
         };
         let doc = t.view.doc_mut();
+        let edits = doc.edit_count();
         doc.begin_group("fill field");
         let r = change(doc).and_then(|()| doc.recalculate().map(|_| ()).map_err(FillError::Other));
         doc.end_group();
         match r {
             Ok(()) => {
-                self.document_changed();
+                self.fields_changed31(edits);
                 true
             }
             Err(e) => {
                 self.refused31(f, &e);
                 false
             }
+        }
+    }
+
+    /// Fields changed since the document had `edits` edits: draw them again.
+    fn fields_changed31(&mut self, edits: u32) {
+        let Some(t) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        if t.view.doc().edit_count() == edits {
+            return;
+        }
+        match t.view.doc().filled_places() {
+            Some(places) => t.view.fields_changed31(&places),
+            None => self.document_changed(),
         }
     }
 
@@ -176,11 +191,12 @@ impl ReaderWindow {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return false;
         };
+        let edits = t.view.doc().edit_count();
         let Some(p) = t.view.doc_mut().press_button(f) else {
             return false;
         };
         match p {
-            Pressed::Done => self.document_changed(),
+            Pressed::Done => self.fields_changed31(edits),
             Pressed::Page(i) => t.view.go_to(i, None),
             Pressed::Link(u) => self.confirm_url(u, m),
             Pressed::Named(n) => {
@@ -353,14 +369,14 @@ impl ReaderWindow {
     pub(crate) fn reset_form31(&mut self) {
         self.eleven.edit = None;
         self.eleven.focus = None;
-        let r = self
-            .tabs
-            .get_mut(self.active)
-            .map(|t| t.view.doc_mut().reset_to_defaults(None));
-        if let Some(Err(e)) = r {
+        let Some(t) = self.tabs.get_mut(self.active) else {
+            return;
+        };
+        let edits = t.view.doc().edit_count();
+        if let Err(e) = t.view.doc_mut().reset_to_defaults(None) {
             self.status = e;
         }
-        self.document_changed();
+        self.fields_changed31(edits);
     }
 }
 

@@ -303,6 +303,12 @@ impl PdfDocument {
         !self.edit.redo.is_empty()
     }
 
+    /// Objects the newest edit changed; `None` when it changed the page tree.
+    pub(crate) fn last_step31(&self) -> Option<Vec<ObjectId>> {
+        let s = self.edit.undo.last().filter(|s| !s.structural)?;
+        Some(s.before.iter().map(|b| b.0).collect())
+    }
+
     /// Name of the edit [`PdfDocument::undo`] would revert.
     pub fn undo_label(&self) -> Option<&str> {
         self.edit.undo.last().map(|s| s.label.as_str())

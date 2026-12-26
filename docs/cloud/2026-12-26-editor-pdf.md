@@ -175,6 +175,15 @@ bình luận và trả lời, ảnh bị cắt, che chữ, "Into File". Đa số
 - `cargo check --target x86_64-pc-windows-gnu -p bo-native-win`: qua trước lần sửa cuối ở `bo-pdfread`; chỉ là kiểm kiểu.
 - Chưa kiểm: chạy trên Windows, trình đọc màn hình thật.
 
+## Gộp `main` và BlueReader mới
+
+Gộp `main` (`bd9cb3a8`) rồi `wip/cloud-reader` (`4d4b3ffb`). Hai xung đột nhỏ (`exchange.rs`, `reader_access31_win.rs`): hai nhánh sửa cùng một
+lỗi theo cùng một cách, giữ bản của nhánh này. Kiểm trên kết quả gộp:
+
+- `bo-ui` chạy đủ: 1235 đạt, 20 bỏ qua. `bo-pdfread`: 348 đạt, 3 bỏ qua. Không có test lỗi.
+- clippy `-D warnings` sạch cho `bo-ui`, `bo-pdfread` và `bo-native-win` (đích `x86_64-pc-windows-gnu`, chỉ biên dịch, không chạy). fmt sạch. i18n: 5 đạt.
+- Chưa chạy test của các crate khác mà `main` mang vào (`bo-odf`, `bo-engine`...), test web và e2e.
+
 ## Tệp đã sửa trong phần tiếp (`*` = tệp mới)
 
 - `packages/i18n/src/locales/en-US.json`, `vi-VN.json`; tệp này

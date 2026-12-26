@@ -8395,6 +8395,13 @@
     "deleteReply": "Xóa trả lời cuối"
   },
   "pdfA11y31": {
+    "editComment": "Sửa bình luận",
+    "colour": "Màu giao diện",
+    "ownColour": "Màu giao diện tự chọn",
+    "note": "Ghi chú của {{author}}, {{date}}: {{text}}",
+    "closeNote": "Đóng ghi chú",
+    "shown": "đang hiện",
+    "hidden": "đang ẩn",
     "comment": "{{kind}} của {{author}}, trang {{page}}: {{text}}",
     "checkBox": "ô đánh dấu",
     "radio": "nút chọn",

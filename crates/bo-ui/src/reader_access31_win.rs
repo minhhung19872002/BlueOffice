@@ -10,7 +10,7 @@ use crate::{AccessItem, AccessRole, Input, TextMeasure};
 use bo_pdfread::{Annot, FieldKind, FormField, OutlineItem};
 
 /// The part of `r` inside `clip`, if any.
-fn clipped(r: [f32; 4], clip: [f32; 4]) -> Option<[f32; 4]> {
+pub(super) fn clipped(r: [f32; 4], clip: [f32; 4]) -> Option<[f32; 4]> {
     let (x, y) = (r[0].max(clip[0]), r[1].max(clip[1]));
     let w = (r[0] + r[2]).min(clip[0] + clip[2]) - x;
     let h = (r[1] + r[3]).min(clip[1] + clip[3]) - y;
@@ -46,7 +46,7 @@ fn mark<'a>(items: &'a [OutlineItem], path: &[usize]) -> Option<&'a OutlineItem>
 
 impl ReaderWindow {
     /// The dialog of the shared kind over the window, whichever part opened it.
-    fn dialog31(&self) -> Option<&Dialog> {
+    pub(super) fn dialog31(&self) -> Option<&Dialog> {
         let p = &self.prefs6;
         self.dialog
             .as_ref()
@@ -58,6 +58,7 @@ impl ReaderWindow {
             .or(p.batch_ask.as_ref())
             .or(p.author_ask.as_ref())
             .or(p.caret_ask.as_ref().map(|d| &d.0))
+            .or(self.panels8.asking31())
     }
 
     pub(crate) fn state31(&self, name: &str, key: &str) -> String {
@@ -81,13 +82,16 @@ impl ReaderWindow {
         let mut front = menus;
         front.sort_by_key(rank);
         front.extend(self.dialog_items31());
+        front.extend(self.own_items31());
         let at = out.iter().position(|i| i.role == AccessRole::Document);
         let mut inner = self.doc_tab_items31();
         inner.extend(self.panel_items31());
+        inner.extend(self.note_items31());
         inner.extend(self.field_items31());
         let at = at.unwrap_or(out.len());
         out.splice(at..at, inner);
-        if self.covered24() {
+        out.retain(|i| !self.under_file31(i.rect));
+        if self.covered24() || self.panels8.filtering31() || self.panels8.asking31().is_some() {
             for i in &mut out {
                 i.enabled = false;
             }
@@ -215,7 +219,12 @@ impl ReaderWindow {
                     on.is_some_and(|s| s.same_comment(a)),
                 ))
             });
-            return list.collect();
+            let mut out = self.data_items31(panel);
+            out.extend(list);
+            return out;
+        }
+        if matches!(panel, Panel::Layers | Panel::Attachments) {
+            return self.data_items31(panel);
         }
         let current = t.view.current_page();
         let rows = self.panel_rows.iter().filter_map(|(y, h, what)| {
@@ -331,7 +340,15 @@ impl ReaderWindow {
                 });
             }
         }
+        if self.menu.is_none() {
+            if let Some(key) = self.own_focus31() {
+                return Some(key);
+            }
+        }
         if self.menu.is_none() && self.showing_doc() && !self.covered24() {
+            if let Some((n, g)) = self.note_typed31() {
+                return Some(format!("note:{n}.{g}:text"));
+            }
             match self.keys7 {
                 KeyLevel::Tabs { focus } => return Some(format!("tab:{focus}")),
                 KeyLevel::Items { focus } => {
@@ -355,11 +372,27 @@ impl ReaderWindow {
 
     /// Do what a click on element `key` does.
     pub fn invoke31(&mut self, key: &str, m: &dyn TextMeasure) -> bool {
-        let front = key.starts_with("dialog") || key.contains("menu") || key.starts_with("sub");
+        let front = ["dialog", "own:"].iter().any(|p| key.starts_with(p))
+            || key.contains("menu")
+            || key.starts_with("sub");
         if self.covered24() && !front {
             return false;
         }
-        let own = ["dialog", "doctab:", "mark:", "thumb:", "comment:", "field:"];
+        let own = [
+            "dialog", "own:", "doctab:", "mark:", "thumb:", "comment:", "field:", "panel:",
+            "layer:", "file:", "note:",
+        ];
+        if key.starts_with("tab:") && !self.file_backstage {
+            // File shows its page as a click does; any other tab leaves it.
+            if key == "tab:0" && self.tabs5.backstage.is_none() {
+                self.open_reader_backstage();
+                return true;
+            }
+            self.close_reader_backstage();
+            if key == "tab:0" {
+                return true;
+            }
+        }
         if !own.iter().any(|p| key.starts_with(p)) {
             return self.invoke17(key, m);
         }

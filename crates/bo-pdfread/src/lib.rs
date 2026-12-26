@@ -58,6 +58,7 @@ mod field_detect;
 mod field_props;
 mod fields12;
 mod fill31;
+mod filled31;
 mod filters;
 mod font;
 mod font_subset;

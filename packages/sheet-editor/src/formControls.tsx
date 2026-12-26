@@ -626,6 +626,7 @@ interface Draft {
   macroName: string;
   selType?: ListSelType;
   placement?: ControlPlacement;
+  print?: boolean;
 }
 
 const draftOf = (i: FormControlInfo): Draft => ({
@@ -645,6 +646,7 @@ const draftOf = (i: FormControlInfo): Draft => ({
   macroName: i.macro ?? '',
   selType: i.selType,
   placement: i.placement,
+  print: i.print,
 });
 
 const INT = /^-?\d+$/;
@@ -680,6 +682,7 @@ export function specOf(kind: FormControlKind, d: Draft): FormatControlSpec | str
   if (kind !== 'button' && kind !== 'label') spec.noThreeD = d.noThreeD;
   if (kind === 'listBox' && d.selType) spec.selType = d.selType;
   if (kind !== 'activeX' && d.placement) spec.placement = d.placement;
+  if (kind !== 'activeX' && d.print !== undefined) spec.print = d.print;
   return spec;
 }
 
@@ -717,12 +720,12 @@ export function FormatControlDialog({
     }
     await onApply(spec);
   };
-  const flagRow = (key: 'noThreeD' | 'horiz', labelKey: string, testId: string) => (
+  const flagRow = (key: 'noThreeD' | 'horiz' | 'print', labelKey: string, testId: string) => (
     <label className={editorStyles.check}>
       <input
         type="checkbox"
         data-testid={testId}
-        checked={d[key]}
+        checked={d[key] === true}
         onChange={(e) => set({ [key]: e.target.checked } as Partial<Draft>)}
       />
       {t(labelKey)}
@@ -833,6 +836,7 @@ export function FormatControlDialog({
             ))}
           </fieldset>
         )}
+        {k !== 'activeX' && flagRow('print', 'sheetEditor.formControl.print', 'fc-print')}
         {error && (
           <p className={editorStyles.error} role="alert">
             {error}

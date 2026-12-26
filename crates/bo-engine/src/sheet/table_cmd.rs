@@ -9,7 +9,7 @@
 use super::cmd::{Recalc, Rng};
 use super::{SheetEngine, UndoEntry};
 use crate::{EngineError, Result};
-use bo_model::sheet::Table;
+use bo_model::sheet::{Table, Workbook};
 use bo_sheet::table::{self as tb, TableStylePatch};
 use serde_json::{json, Value};
 
@@ -117,15 +117,23 @@ impl SheetEngine {
         u: &TableUpdate,
     ) -> Result<Value> {
         self.table_exists(sheet, table)?;
+        let total = if self.locale.vietnamese_names() {
+            "Tổng"
+        } else {
+            "Total"
+        };
         self.edit(sheet, Recalc::All, |wb, _| {
             if let Some(n) = &u.name {
+                let old = wb.sheets[sheet].tables[table].name.clone();
                 tb::rename_table(wb, sheet, table, n).map_err(bad)?;
+                super::query_cmd::follow_table_name(wb, &old, n.trim());
+                bo_sheet::datamodel::rename::rename_table(wb, &old, n.trim());
             }
             if let Some(h) = u.header_row {
                 tb::set_header_row(wb, sheet, table, h).map_err(bad)?;
             }
             if let Some(t) = u.totals_row {
-                let label = u.totals_label.as_deref().unwrap_or("Tổng");
+                let label = u.totals_label.as_deref().unwrap_or(total);
                 tb::set_totals_row(wb, sheet, table, t, label).map_err(bad)?;
             }
             tb::set_style(wb, sheet, table, &u.style).map_err(bad)?;
@@ -221,11 +229,32 @@ impl SheetEngine {
             })
         });
         let mut renamed = false;
+        let names = |wb: &Workbook| -> Vec<(String, Vec<String>)> {
+            (wb.sheets[sheet].tables.iter())
+                .map(|t| {
+                    let columns = t.columns.iter().map(|c| c.name.clone()).collect();
+                    (t.name.clone(), columns)
+                })
+                .collect()
+        };
+        // Typed headers: formulas and the data model follow, then the queries.
+        let sync = |wb: &mut Workbook| {
+            let before = names(wb);
+            if !tb::sync_headers(wb, sheet, cells, &locale) {
+                return false;
+            }
+            for ((table, old), (_, new)) in before.iter().zip(names(wb)) {
+                for (o, n) in old.iter().zip(&new).filter(|(o, n)| o != n) {
+                    super::query_cmd::follow_column_name(wb, table, o, n);
+                }
+            }
+            true
+        };
         if in_header {
             match self.undo.last() {
                 // A whole-workbook step (paste) already holds the state before: rename in place.
                 Some(UndoEntry::Workbook(_)) => {
-                    if tb::sync_headers(wb, sheet, cells, &locale) {
+                    if sync(wb) {
                         self.live.rebuild(wb);
                         renamed = true;
                     }
@@ -246,7 +275,7 @@ impl SheetEngine {
                             }
                         }
                     }
-                    if tb::sync_headers(wb, sheet, cells, &locale) {
+                    if sync(wb) {
                         self.undo.pop();
                         self.undo.push(UndoEntry::Workbook(Box::new(before)));
                         self.live.rebuild(wb);

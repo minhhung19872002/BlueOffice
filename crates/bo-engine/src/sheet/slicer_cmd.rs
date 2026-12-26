@@ -274,7 +274,7 @@ impl SheetEngine {
     pub(super) fn timelines_list(&self, sheet: usize) -> Result<Value> {
         let wb = self.wb()?;
         let ws = self.sheet(sheet)?;
-        let vi = self.locale == bo_sheet::numfmt::Locale::VI_VN;
+        let vi = self.locale.vietnamese_names();
         let list: Vec<Value> = ws
             .timelines
             .iter()

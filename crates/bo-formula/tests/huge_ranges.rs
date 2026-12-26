@@ -1,0 +1,121 @@
+//! Formulas over (nearly) the whole grid of 2^34 cells: found by fuzzing, they asked for
+//! 512 GiB and ended the program, or visited every blank cell.
+#![allow(clippy::unwrap_used)]
+
+use bo_formula::{ErrorKind, Value, Workbook};
+
+/// Results on a second sheet of formulas about `S`, whose first and last cells are used.
+fn eval(formulas: &[&str]) -> Vec<Value> {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    wb.set_value(s, 0, 0, Value::Number(2.0));
+    wb.set_value(s, 1_048_575, 16_383, Value::Number(3.0));
+    wb.set_value(s, 7, 7, Value::Text(String::new()));
+    let q = wb.add_sheet("Q");
+    formulas
+        .iter()
+        .map(|f| {
+            wb.set_formula(q, 0, 0, f).unwrap();
+            wb.recalculate();
+            wb.value(q, 0, 0)
+        })
+        .collect()
+}
+
+#[test]
+fn aggregates_of_the_whole_grid_visit_the_used_cells() {
+    let n = Value::Number;
+    let got = eval(&[
+        "SUM(S!A1:XFD1048576)",
+        "SUM(S!A:XFD,1)",
+        "COUNT(S!A:XFD)",
+        "COUNTA(S!A:XFD)",
+        "COUNTBLANK(S!A:XFD)",
+        "MAX(S!A:XFD)",
+        "AVERAGE(S!A:XFD)",
+        "SUBTOTAL(9,S!A:XFD)",
+        "AND(S!A:XFD)",
+    ]);
+    let grid = 1_048_576.0 * 16_384.0;
+    let want = [
+        n(5.0),
+        n(6.0),
+        n(2.0),
+        n(3.0),
+        n(grid - 2.0),
+        n(3.0),
+        n(2.5),
+        n(5.0),
+        Value::Bool(true),
+    ];
+    assert_eq!(got, want);
+}
+
+/// Spilled cells are cells of a large area too.
+#[test]
+fn aggregates_see_spilled_cells() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    wb.set_value(s, 1_048_575, 16_383, Value::Number(3.0));
+    wb.set_formula(s, 0, 0, "SEQUENCE(4)").unwrap();
+    let q = wb.add_sheet("Q");
+    wb.set_formula(q, 0, 0, "SUM(S!A:XFD)").unwrap();
+    wb.recalculate();
+    assert_eq!(wb.value(q, 0, 0), Value::Number(13.0));
+}
+
+#[test]
+fn arrays_as_large_as_the_grid_are_an_error() {
+    let formulas = [
+        "S!A1:XFD1048576+1",
+        "SUMPRODUCT(S!A:XFD*1)",
+        "COUNTIF(S!A:XFD,1)",
+        "TRANSPOSE(S!A:XFD)",
+        "CONCAT(S!A:XFD)",
+        "INDEX(S!A:XFD,1,1)",
+        "ROW(S!A1:A1048576)*COLUMN(S!A1:XFD1)",
+        "TEXT(ROW(S!A1:A1048576),COLUMN(S!A1:XFD1))",
+        "MAP(ROW(S!A1:A1048576),COLUMN(S!A1:XFD1),LAMBDA(a,b,1))",
+        "HSTACK(S!A1:A1048576,S!A1:XFD1)",
+        "VSTACK(S!A1:XFD1,S!A1:A1048576)",
+        "MMULT(ROW(S!A1:A1048576),COLUMN(S!A1:XFD1))",
+        "WRAPROWS({1,2},1E+15)",
+        "CHOOSECOLS(S!A1:B1048576,SEQUENCE(1000,1,1,0))",
+    ];
+    for (f, v) in formulas.iter().zip(eval(&formulas)) {
+        assert_eq!(v, Value::Error(ErrorKind::Num), "{f}");
+    }
+}
+
+/// An array formula entered over the whole sheet (`ref` / `ss:ArrayRange` of a damaged file).
+#[test]
+fn an_array_formula_over_the_whole_sheet_is_an_error() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    wb.set_array_formula(s, 0, 0, "1+1", 1_048_576, 16_384)
+        .unwrap();
+    wb.recalculate();
+    assert_eq!(wb.value(s, 0, 0), Value::Error(ErrorKind::Num));
+    wb.set_array_formula(s, 0, 0, "1+1", 3, 2).unwrap();
+    wb.recalculate();
+    assert_eq!(wb.value(s, 2, 1), Value::Number(2.0));
+}
+
+/// Large array formulas entered over the same cells: the first one keeps its range.
+#[test]
+fn large_array_formulas_do_not_overlap() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    for r in 0..3 {
+        wb.set_array_formula(s, r, 0, "1+1", 70_000, 1).unwrap();
+        wb.set_array_formula(s, r, 5, "1+1", 4, 2).unwrap();
+    }
+    wb.recalculate();
+    let column = |c: u32| [0, 1, 2].map(|r| wb.value(s, r, c));
+    let errors = column(0)
+        .iter()
+        .filter(|v| **v == Value::Error(ErrorKind::Num))
+        .count();
+    assert_eq!(errors, 2);
+    assert_eq!(column(5), [2.0; 3].map(Value::Number));
+}

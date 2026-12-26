@@ -9,6 +9,8 @@
 
 pub mod binding;
 pub mod dom;
+pub mod picture;
+pub mod sections;
 pub mod xpath;
 
 use serde::{Deserialize, Serialize};

@@ -96,9 +96,17 @@ pub struct FxShadow {
     pub paint: FxRgba,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde passes a reference.
+fn is_zero(v: &f32) -> bool {
+    *v <= 0.0
+}
+
 /// Reflection ([MS-DOCX] w14:reflection).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct FxReflection {
+    /// Blur radius (`w14:blurRad`), points.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub blur: f32,
     /// Gap below the text, points.
     pub dist: f32,
     /// Opacity at the start (0..=1).
@@ -238,6 +246,7 @@ impl TextFx {
             reflection: fx
                 .and_then(|f| f.reflection.as_ref())
                 .map(|r| FxReflection {
+                    blur: (r.blur as f32 / EMU_PER_PT).max(0.0),
                     dist: r.dist as f32 / EMU_PER_PT,
                     start_alpha: r.start_alpha as f32 / 100_000.0,
                     end_alpha: r.end_alpha as f32 / 100_000.0,

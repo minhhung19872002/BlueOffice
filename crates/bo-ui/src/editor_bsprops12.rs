@@ -71,6 +71,8 @@ pub(crate) struct BsProps12 {
     pub open: Option<(&'static str, [f32; 4])>,
     /// Fonts: collapsed font rows.
     pub collapsed: Vec<usize>,
+    /// Commands of the check boxes painted checked.
+    pub checked31: Vec<String>,
 }
 
 /// One drop-down of the right page: id, label keys of its items, chosen index.
@@ -280,7 +282,11 @@ impl EditorWindow {
                 );
                 for (id, key, on, yc) in checks {
                     let r = self.check12(p, x0, qy(yc), on, &self.t(key), row, accent);
-                    hits.push((r, format!("bsp12.check.{id}")));
+                    let cmd = format!("bsp12.check.{id}");
+                    if on {
+                        self.bsp12.checked31.push(cmd.clone());
+                    }
+                    hits.push((r, cmd));
                 }
             }
             2 => {
@@ -567,6 +573,9 @@ impl EditorWindow {
                     TEXT,
                 );
                 let r = self.check12(p, qx(904.0), qy(391.0), pp.tray_by_size, "", row, accent);
+                if pp.tray_by_size {
+                    self.bsp12.checked31.push("bsp12.check.adv.tray".into());
+                }
                 hits.push((r, "bsp12.check.adv.tray".into()));
                 p.text(
                     &self.t("pdfEditor12.readingOptions"),

@@ -63,6 +63,8 @@ pub struct FormatControlSpec {
     pub macro_name: Option<String>,
     /// Object positioning: move (and size) with cells, or neither.
     pub placement: Option<ControlPlacement>,
+    /// Printed with the sheet.
+    pub print: Option<bool>,
     /// List box selection type.
     pub sel_type: Option<SelType>,
 }
@@ -166,6 +168,7 @@ impl SheetEngine {
                 "selType": c.sel_type,
                 "multiSel": c.multi_sel,
                 "placement": c.placement,
+                "print": c.print,
                 "val": st.val,
                 "min": c.min,
                 "max": c.max,
@@ -229,6 +232,8 @@ impl SheetEngine {
                     to,
                     to_off: end_off,
                 },
+                // A button is for the screen; it prints when asked to.
+                print: kind != FormControlKind::Button,
                 ..FormControl::default()
             });
             Ok(json!({ "index": ws.form_controls.len() - 1 }))
@@ -359,6 +364,9 @@ impl SheetEngine {
             }
             if let Some(p) = spec.placement {
                 c.placement = p;
+            }
+            if let Some(p) = spec.print {
+                c.print = p;
             }
             if let Some(t) = spec.sel_type.filter(|_| c.kind == FormControlKind::ListBox) {
                 if t != c.sel_type {

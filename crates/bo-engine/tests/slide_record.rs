@@ -422,3 +422,194 @@ fn corpus_recordings_read_back() {
     assert_eq!(rec_slide(&r, 1)["timingMs"], 7450);
     assert!(rec_slide(&r, 1)["narration"].is_null());
 }
+
+/// (shape, trigger, delay) of every effect of the current slide.
+fn effect_starts(e: &mut Engine) -> Vec<(u64, String, u64)> {
+    run(e, r#"{"cmd":"state"}"#)["animations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| {
+            (
+                a["shapeId"].as_u64().unwrap(),
+                a["trigger"].as_str().unwrap().to_owned(),
+                a["delayMs"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+fn anim_deck() -> Engine {
+    let mut e = open_bytes(&deck("slide-edit-animations.pptx"), "anim.pptx");
+    run(&mut e, r#"{"cmd":"goTo","slide":0}"#);
+    e
+}
+
+fn reopen(e: &Engine, name: &str) -> Engine {
+    let mut back = open_bytes(&save(e, name), name);
+    run(&mut back, r#"{"cmd":"goTo","slide":0}"#);
+    back
+}
+
+#[test]
+fn clearing_everything_starts_the_effects_as_before_the_recording() {
+    let mut e = anim_deck();
+    let before = effect_starts(&mut e);
+    assert!(before.iter().any(|x| x.1 == "onClick"), "{before:?}");
+    run(&mut e, &save_cmd(&[recording(0, "2000,6000", true)]));
+    assert_ne!(effect_starts(&mut e), before);
+    // Also after saving and opening the file again.
+    let mut back = reopen(&e, "rec-restore.pptx");
+    run(
+        &mut back,
+        r#"{"cmd":"clearRecording","scope":"current","what":"all"}"#,
+    );
+    assert_eq!(effect_starts(&mut back), before);
+    // Nothing of the recording stays in the slide.
+    let xml = part_text(&save(&back, "rec-restored.pptx"), "/ppt/slides/slide1.xml");
+    assert!(!xml.contains("blueoffice/2026/slide/recording"), "{xml}");
+    // One undo brings the recording back.
+    run(&mut back, r#"{"cmd":"undo"}"#);
+    let r = run(&mut back, r#"{"cmd":"state"}"#);
+    assert_eq!(effect_at(&r, 15), vec![(0, 6000)]);
+}
+
+#[test]
+fn clearing_the_timings_brings_the_clicks_back_and_keeps_the_recorded_clips() {
+    let mut e = anim_deck();
+    let before = effect_starts(&mut e);
+    let r = run(&mut e, &save_cmd(&[recording(0, "2000,6000", false)]));
+    let ink = rec_slide(&r, 0)["ink"][0].as_u64().unwrap();
+    let narr = rec_slide(&r, 0)["narration"].as_u64().unwrap();
+    run(
+        &mut e,
+        r#"{"cmd":"clearRecording","scope":"current","what":"timings"}"#,
+    );
+    let own: Vec<_> = effect_starts(&mut e)
+        .into_iter()
+        .filter(|x| x.0 != ink && x.0 != narr)
+        .collect();
+    assert_eq!(own, before);
+    let r = run(&mut e, r#"{"cmd":"state"}"#);
+    assert_eq!(
+        effect_at(&r, ink),
+        vec![(0, 3000)],
+        "the ink keeps its time"
+    );
+    // Then the clips and ink: the slide is as it was.
+    let mut back = reopen(&e, "rec-timings-cleared.pptx");
+    run(
+        &mut back,
+        r#"{"cmd":"clearRecording","scope":"all","what":"recording"}"#,
+    );
+    assert_eq!(effect_starts(&mut back), before);
+}
+
+#[test]
+fn effects_keep_their_times_when_only_the_clips_and_ink_go() {
+    let mut e = anim_deck();
+    let before = effect_starts(&mut e);
+    run(&mut e, &save_cmd(&[recording(0, "2000,6000", false)]));
+    run(
+        &mut e,
+        r#"{"cmd":"clearRecording","scope":"current","what":"recording"}"#,
+    );
+    let r = run(&mut e, r#"{"cmd":"state"}"#);
+    // The ink at 3 s stood between them.
+    assert_eq!(effect_at(&r, 12), vec![(0, 3200)]);
+    assert_eq!(effect_at(&r, 15), vec![(0, 6000)]);
+    run(
+        &mut e,
+        r#"{"cmd":"clearRecording","scope":"current","what":"timings"}"#,
+    );
+    assert_eq!(effect_starts(&mut e), before);
+}
+
+#[test]
+fn a_slide_recorded_again_plays_with_its_clicks_and_replaces_only_itself() {
+    let mut e = anim_deck();
+    let before = effect_starts(&mut e);
+    run(
+        &mut e,
+        &save_cmd(&[recording(0, "2000,6000", true), recording(1, "", false)]),
+    );
+    let bytes = e.save_pptx().unwrap();
+    // While recording: no old clip or ink, effects on click; the deck does not change.
+    let show = run(&mut e, r#"{"cmd":"recordingShow","slide":0}"#)["show"].clone();
+    assert_eq!(show["clicks"], 3);
+    assert_eq!(show["media"].as_array().map(Vec::len), Some(0));
+    assert_eq!(e.save_pptx().unwrap(), bytes);
+    assert_eq!(
+        call(&mut e, r#"{"cmd":"recordingShow","slide":99}"#)["error"],
+        "noSlide"
+    );
+    let second = rec_slide(&run(&mut e, r#"{"cmd":"recordingInfo"}"#), 1);
+
+    let r = run(&mut e, &save_cmd(&[recording(0, "1000,1500,4000", false)]));
+    assert!(rec_slide(&r, 0)["camera"].is_null());
+    assert_eq!(rec_slide(&r, 1), second);
+    let r = run(&mut e, r#"{"cmd":"state"}"#);
+    assert_eq!(effect_at(&r, 10), vec![(0, 1000)]);
+    assert_eq!(effect_at(&r, 15), vec![(0, 1500)]);
+    assert_eq!(effect_at(&r, 14), vec![(0, 4300)]);
+    run(
+        &mut e,
+        r#"{"cmd":"clearRecording","scope":"current","what":"all"}"#,
+    );
+    assert_eq!(effect_starts(&mut e), before);
+}
+
+#[test]
+fn recorded_ink_is_replayed_point_by_point() {
+    let mut e = open_bytes(&deck("slide-text-bullets.pptx"), "bullets.pptx");
+    run(
+        &mut e,
+        r#"{"cmd":"saveRecording","slides":[{"slide":0,"durationMs":4000,"ink":[{"points":[[100,300],[200,300],[300,300],[400,300]],"times":[1000,1500,2000,3000],"color":"00AA00","width":12}]}]}"#,
+    );
+    let mut e = open_bytes(&save(&e, "rec-ink.pptx"), "rec-ink.pptx");
+    let show = run(&mut e, r#"{"cmd":"show","slide":0}"#)["show"].clone();
+    let layer = show["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["ink"].is_object())
+        .unwrap()
+        .clone();
+    assert_eq!(layer["ink"]["durationMs"], 2000);
+    assert_eq!(
+        layer["ink"]["strokes"][0]["times"],
+        serde_json::json!([0.0, 500.0, 1000.0, 2000.0])
+    );
+    let a = show["animations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["shapeId"] == layer["ids"][0])
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (a["startMs"].as_u64(), a["endMs"].as_u64()),
+        (Some(1000), Some(3000))
+    );
+
+    // The video draws the points made so far (10 frames a second).
+    let info = e
+        .video_begin(bo_engine::slide_edit::video::VideoOptions {
+            width: 960,
+            fps: 10,
+            ..Default::default()
+        })
+        .unwrap();
+    let green = |e: &mut Engine, ms: u64, x: usize| {
+        let start = info.slides[0].start_ms + info.slides[0].transition_ms;
+        let px = e.video_frame(((start + ms) / 100) as u32).unwrap();
+        let w = info.width as usize;
+        let scale = w as f64 / show["width"].as_f64().unwrap();
+        let at = ((300.0 * scale) as usize * w + (x as f64 * scale) as usize) * 4;
+        px[at..at + 3] == [0, 170, 0]
+    };
+    assert!(!green(&mut e, 900, 150), "before the first point");
+    assert!(green(&mut e, 1600, 150) && !green(&mut e, 1600, 250));
+    assert!(green(&mut e, 2100, 250) && !green(&mut e, 2100, 350));
+    assert!(green(&mut e, 3200, 350));
+}

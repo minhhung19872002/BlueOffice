@@ -81,6 +81,8 @@ async function handle(req: EngineRequest): Promise<{ result: unknown; transfer?:
     case 'printPreview':
       return { result: JSON.parse(engine.printPreview(req.json, req.index)) };
     case 'slideCommand':
+      // WASM has no clock of its own: date fields of new masters take the browser's.
+      engine.setHostClock(Date.now(), -new Date().getTimezoneOffset());
       return { result: JSON.parse(engine.slideCommand(req.json)) };
     case 'slideInsertPicture':
       return { result: JSON.parse(engine.slideInsertPicture(req.bytes, req.name)) };

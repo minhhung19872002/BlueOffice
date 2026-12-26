@@ -10,7 +10,7 @@
 
 use crate::edit::{Command, EditResult};
 use crate::nav::{self, Story};
-use crate::story::{sub_command, sync_tracking, StoryState};
+use crate::story::{sync_tracking, typed_command, StoryState};
 use crate::{Engine, EngineError, Result};
 use bo_edit::section::HfVariant;
 use bo_edit::{Pos, Selection, Session};
@@ -179,10 +179,21 @@ impl Engine {
         if let Some(s) = self.session.as_ref() {
             sync_tracking(&mut ne.sub, s);
         }
+        let mut corrected = None;
         let res = {
             let layout = self.layout.document();
+            let ac = self.autocorrect.as_ref();
             nav::with_story(ne.story(), || {
-                sub_command(&mut ne.sub, layout, (0.0, None), cmd, &mut clip, &mut page)
+                typed_command(
+                    ac,
+                    &mut corrected,
+                    &mut ne.sub,
+                    layout,
+                    (0.0, None),
+                    cmd,
+                    &mut clip,
+                    &mut page,
+                )
             })
         };
         ne.page = page;
@@ -209,6 +220,7 @@ impl Engine {
         }
         self.note = Some(ne);
         let mut r = self.note_result(dirty, error)?;
+        r.corrected = corrected;
         r.clip = clip;
         Ok(Some(r))
     }

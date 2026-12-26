@@ -118,16 +118,27 @@ fn strip(blocks: &mut [Block]) {
     }
 }
 
+/// Whether part `name` is inside folder `dir` (part names compare ASCII case-insensitively,
+/// ECMA-376 Part 2, §6.2.2.3).
+fn within(name: &str, dir: &str) -> bool {
+    name.get(..dir.len())
+        .is_some_and(|n| n.eq_ignore_ascii_case(dir))
+}
+
 /// Remove the glossary of the source package (the document has none any more).
-fn remove(w: &mut Writer<'_>, part: &str) {
+fn remove(w: &mut Writer<'_>, part: &str, main: &str) {
     let dir = part.rsplit_once('/').map_or("", |(d, _)| d).to_owned() + "/";
-    let gone: Vec<String> = w
-        .pkg
-        .parts()
-        .iter()
-        .map(|p| p.name.clone())
-        .filter(|n| n.starts_with(&dir))
-        .collect();
+    let gone: Vec<String> = if within(main, &dir) {
+        // The glossary shares the folder of the document: only its own part goes.
+        vec![part.to_owned(), bo_opc::rels_part_name(part)]
+    } else {
+        w.pkg
+            .parts()
+            .iter()
+            .map(|p| p.name.clone())
+            .filter(|n| within(n, &dir))
+            .collect()
+    };
     for n in gone {
         w.pkg.remove_part(&n);
     }
@@ -140,12 +151,16 @@ impl Writer<'_> {
     /// main part, whose relationships gain or lose the glossary relationship).
     pub(super) fn write_glossary(&mut self, main: &str) -> Result<()> {
         let doc = self.doc;
-        let existing = self.pkg.related_part(main, REL_GLOSSARY)?;
+        // A relationship to a part the package does not have names no glossary.
+        let existing = self
+            .pkg
+            .related_part(main, REL_GLOSSARY)?
+            .filter(|n| self.pkg.part(n).is_some());
         let g: &Glossary = match doc.glossary.as_deref() {
             Some(g) if !g.parts.is_empty() => g,
             _ => {
                 if let Some(part) = existing {
-                    remove(self, &part);
+                    remove(self, &part, main);
                 }
                 return Ok(());
             }
@@ -158,8 +173,19 @@ impl Writer<'_> {
         if same_source && g.unchanged() {
             return Ok(());
         }
+        if existing.is_none() {
+            let before = self.rels.list.len();
+            self.rels.list.retain(|r| r.rel_type != REL_GLOSSARY);
+            self.rels.changed |= self.rels.list.len() != before;
+        }
         let part = existing.unwrap_or_else(|| DEFAULT_PART.to_owned());
-        let dir = part.rsplit_once('/').map_or("/word", |(d, _)| d).to_owned();
+        // New parts never land in the folder of the document, where they have namesakes.
+        let dir = part
+            .rsplit_once('/')
+            .map(|(d, _)| d)
+            .filter(|d| !within(main, &format!("{d}/")))
+            .unwrap_or("/word/glossary")
+            .to_owned();
         let src = g.source.as_ref().filter(|_| same_source);
         // The glossary is a document of its own: its styles, numbering and
         // relationships are written by a writer over a scratch document.
@@ -196,6 +222,7 @@ impl Writer<'_> {
             diagram_parts: std::collections::BTreeMap::new(),
             picture_media: std::collections::BTreeSet::new(),
             chart_media: std::collections::BTreeSet::new(),
+            ink_parts: std::collections::BTreeMap::new(),
         };
         let res = sub.write_glossary_parts(g, &part, &dir, src.is_some());
         // Hand the package back whatever happened.
@@ -205,6 +232,7 @@ impl Writer<'_> {
         self.diagram_parts.append(&mut sub.diagram_parts);
         self.picture_media.append(&mut sub.picture_media);
         self.chart_media.append(&mut sub.chart_media);
+        self.ink_parts.append(&mut sub.ink_parts);
         res?;
         self.rels.id_for(REL_GLOSSARY, &part, false);
         Ok(())

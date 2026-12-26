@@ -30,6 +30,7 @@ import { cpus, totalmem, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
+import { soakTrend } from './lib/soak-trend.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -790,10 +791,7 @@ async function memorySoak() {
       webviewPrivateMB: final.webviewPrivateMB,
       rustHeap: await rustHeap(),
     });
-    const tail = samples.slice(Math.floor(samples.length / 3));
-    const elapsedMinutes = (tail.at(-1).elapsedMs - tail[0].elapsedMs) / 60000;
-    const growthMB = tail.at(-1).privateMB - tail[0].privateMB;
-    const growing = elapsedMinutes > 0 && growthMB > 32 && growthMB / elapsedMinutes > 1;
+    const { growthMB, rateMBPerMin, growing } = soakTrend(samples);
     if (flag('webview-snapshots'))
       snapshots.push(
         await webviewHeapSnapshot(created.capabilities, join(outDir, 'webview-after.heapsnapshot')),
@@ -804,6 +802,7 @@ async function memorySoak() {
       images,
       samples,
       growthMB: r1(growthMB),
+      rateMBPerMin: r1(rateMBPerMin),
       growing,
       peakPrivateMB: Math.max(...samples.map((sample) => sample.privateMB)),
       snapshots,
@@ -1061,9 +1060,17 @@ if (process.env.GITHUB_STEP_SUMMARY)
   writeFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(result, cmp), { flag: 'a' });
 if (soak) {
   console.log(
-    `Soak: ${soak.edits} edits, ${soak.images} image/undo cycles, peak ${soak.peakPrivateMB} MB, tail growth ${soak.growthMB} MB`,
+    `Soak: ${soak.edits} edits, ${soak.images} image/undo cycles, peak ${soak.peakPrivateMB} MB, trend ${soak.growthMB} MB (${soak.rateMBPerMin} MB/min)`,
   );
-  if (!soak.images || soak.growing || soak.peakPrivateMB >= 400) process.exitCode = 1;
+  const reasons = [
+    !soak.images && 'no image was inserted',
+    soak.growing && 'memory keeps growing',
+    soak.peakPrivateMB >= 400 && 'the peak is not below 400 MB',
+  ].filter(Boolean);
+  if (reasons.length) {
+    console.error(`::error::Memory soak failed: ${reasons.join('; ')}`);
+    process.exitCode = 1;
+  }
 }
 // A failed measurement must not look like a successful regression check in CI.
 if (process.env.CI && !flag('only-webdriver') && !flag('soak-only') && useWebDriver) {

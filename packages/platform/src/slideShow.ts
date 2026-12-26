@@ -164,6 +164,8 @@ export interface SlideActionInfo {
   hover: SlideActionOut | null;
   /** The selected text, or the text of the selected shape. */
   text: string;
+  /** The text range the action is on (UTF-16): the selection, or the link the caret is in. */
+  range?: [number, number];
   /** Title of every slide. */
   slides: string[];
 }
@@ -297,6 +299,8 @@ export interface SlideRecordingInfo {
 
 export type SlideRecordCommand =
   | { cmd: 'recordingInfo' }
+  /** → `show`: the slide as it plays while it is recorded (without its earlier recording). */
+  | { cmd: 'recordingShow'; slide: number }
   | {
       cmd: 'saveRecording';
       slides: SlideRecordingInput[];

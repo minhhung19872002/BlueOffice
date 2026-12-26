@@ -18,6 +18,13 @@ use std::fmt::Write as _;
 #[path = "typing30.rs"]
 mod typing30;
 pub use typing30::{Typed, TypedLine};
+#[path = "button_art31.rs"]
+mod button_art31;
+#[path = "button_drawn31.rs"]
+mod button_drawn31;
+#[path = "button_icon31.rs"]
+mod button_icon31;
+pub(crate) use button_icon31::drawn_only;
 
 /// Line height of variable text, in em.
 const LEADING: f32 = 1.115;
@@ -951,6 +958,17 @@ impl PdfDocument {
         widget: ObjectId,
         on: &[u8],
     ) -> Result<(), String> {
+        self.widget_appearance31(widget, on, self.border31(widget))
+    }
+
+    /// [`Self::widget_appearance15`] when the border was `border` wide in the drawing so far.
+    pub(crate) fn widget_appearance31(
+        &mut self,
+        widget: ObjectId,
+        on: &[u8],
+        border: f32,
+    ) -> Result<(), String> {
+        let drawn = self.lift_picture31(widget, border);
         let d = self.doc.get_dictionary(widget).map_err(|e| e.to_string())?;
         let Some(mut t) = traits(&self.doc, d) else {
             return Ok(());
@@ -975,9 +993,23 @@ impl PdfDocument {
                 d.set("AS", Object::Name(state.to_vec()));
             }
         } else {
-            let look = t.look(&measure);
+            let mut look = t.look(&measure);
             let mut content = look.shapes.clone();
             let mut res = Dictionary::new();
+            if t.kind == FieldKind::Button {
+                let auto = t.size <= 0.0;
+                if let Some((icon, s)) =
+                    button_icon31::place(&self.doc, d, &mut look, auto, &measure)
+                {
+                    content.push_str(&s);
+                    let mut x = Dictionary::new();
+                    x.set("BoI", Object::Reference(icon));
+                    res.set("XObject", x);
+                } else if let Some(id) = drawn {
+                    button_icon31::beside_drawn(&self.doc, d, &mut look, auto, &measure);
+                    self.show_picture31(id, &look, &mut content, &mut res);
+                }
+            }
             if matches!(t.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List) {
                 content.push_str("/Tx BMC\n");
             }

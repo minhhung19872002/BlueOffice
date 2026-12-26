@@ -180,6 +180,8 @@ impl Engine {
         }
         match cmd {
             // A click on a footnote/endnote edits it in place (§17.11).
+            // Restricted editing and forms: a click only moves the caret of the text.
+            Command::Click { .. } if self.stories_closed() => Ok(None),
             Command::Click { page, y, .. } if self.note_at(*page, *y).is_some() => {
                 if let Some((endnote, id)) = self.note_at(*page, *y) {
                     self.open_note(endnote, id, *page)?;

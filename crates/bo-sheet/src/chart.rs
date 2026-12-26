@@ -1037,7 +1037,8 @@ pub fn chart_pivot(wb: &Workbook, chart: &Chart) -> Option<(usize, usize)> {
     Some((si, pi))
 }
 
-fn refresh_one(wb: &Workbook, sheet: usize, chart: &mut Chart) {
+/// The cached numbers and labels of a chart on `sheet`, from its cells.
+pub fn refresh_one(wb: &Workbook, sheet: usize, chart: &mut Chart) {
     for p in &mut chart.plots {
         let hierarchical = matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
         for s in &mut p.series {
@@ -4151,7 +4152,7 @@ fn ex_entries(
     locale: &Locale,
     color: &ColorFn<'_>,
 ) -> Vec<(String, Rgba)> {
-    let vi = locale.lcid == 0x42A;
+    let vi = locale.vietnamese_names();
     match p.kind {
         ChartKind::Waterfall => [
             (if vi { "Tăng" } else { "Increase" }, 0),
@@ -4380,7 +4381,13 @@ fn draw_ex(
     out: &mut Vec<Command>,
 ) {
     let Some(s) = ss.first() else { return };
-    let vals: Vec<f64> = s.vals.iter().map(|v| v.unwrap_or(0.0)).collect();
+    let mut vals: Vec<f64> = s.vals.iter().map(|v| v.unwrap_or(0.0)).collect();
+    if matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst) {
+        // The labels say how many leaves there are; a damaged file has fewer values.
+        let leaves = s.levels.iter().map(Vec::len).max().unwrap_or(0);
+        let leaves = leaves.max(s.cats.len());
+        vals.resize(vals.len().max(leaves), 0.0);
+    }
     let n = vals.len();
     // Data labels ([MS-ODRAWXML] chartex cx:dataLabels): at the outer end of a column, centred with
     // `pos="ctr"` / `inEnd`.

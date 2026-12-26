@@ -60,6 +60,48 @@ describe('AnalysisDialog', () => {
     expect(onCreated).toHaveBeenCalledWith(2);
   });
 
+  it('asks for the pattern of patterned numbers instead of a count', async () => {
+    const { host } = setup(async () => ({ sheet: 1 }));
+    fireEvent.change(screen.getByTestId('analysis-tool'), { target: { value: 'random' } });
+    fireEvent.change(screen.getByTestId('analysis-dist'), { target: { value: 'patterned' } });
+    expect(screen.queryByTestId('analysis-count')).toBeNull();
+    expect(screen.queryByTestId('analysis-seed')).toBeNull();
+    fireEvent.change(screen.getByTestId('analysis-p2'), { target: { value: '5' } });
+    fireEvent.change(screen.getByTestId('analysis-step'), { target: { value: '0,5' } });
+    fireEvent.change(screen.getByTestId('analysis-each'), { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('analysis-ok'));
+    await waitFor(() =>
+      expect(host.exec).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tool: expect.objectContaining({
+            tool: 'random',
+            count: 1,
+            dist: { kind: 'patterned', from: 1, to: 5, step: 0.5, each: 2, times: 1 },
+          }),
+        }),
+      ),
+    );
+  });
+
+  it('asks for the charts of a regression', async () => {
+    const { host } = setup(async () => ({ sheet: 1 }));
+    fireEvent.change(screen.getByTestId('analysis-tool'), { target: { value: 'regression' } });
+    fireEvent.click(screen.getByTestId('analysis-residualPlots'));
+    fireEvent.click(screen.getByTestId('analysis-normalPlot'));
+    fireEvent.click(screen.getByTestId('analysis-ok'));
+    await waitFor(() =>
+      expect(host.exec).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tool: expect.objectContaining({
+            residualPlots: true,
+            lineFitPlots: false,
+            normalPlot: true,
+          }),
+        }),
+      ),
+    );
+  });
+
   it('builds a t-test with a second range and an output cell on another sheet', async () => {
     const { host } = setup(async () => ({ sheet: 1 }));
     fireEvent.change(screen.getByTestId('analysis-tool'), { target: { value: 'tTestEqual' } });

@@ -73,7 +73,8 @@ describe('editor-sdk', () => {
     const init = await conn.ready;
     expect(init.accessToken).toBe('secret-token');
     expect(init.mode).toBe('edit');
-    expect(init.lang).toBe('vi-VN');
+    // English unless the host asks for Vietnamese.
+    expect(init.lang).toBe('en-US');
     expect(toEditorLog.every((e) => e.target === EDITOR)).toBe(true);
   });
 

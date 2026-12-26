@@ -90,6 +90,9 @@ export type MailMergeCommand =
   | { cmd: 'mergeDuplicates'; fields?: string[] }
   | { cmd: 'mergeInsertRule'; rule: MergeRule }
   | { cmd: 'mergePrompts' }
+  /** The document's rules (→ `mergeOut.rules`); the view marks them from now on. */
+  | { cmd: 'mergeRules' }
+  | { cmd: 'mergeRemoveRule'; para: number; nth: number }
   | { cmd: 'mergeSetAnswers'; answers: MergeAnswers }
   | { cmd: 'mergeToPdfs'; pattern?: string }
   | {
@@ -140,11 +143,27 @@ export interface MailMessage {
   attachment?: MailAttachment;
 }
 
+/** A merge rule of the main text (mirrors `bo_edit::merge::listing::RuleItem`). */
+export interface MergeRuleItem {
+  para: number;
+  /** Its place in the paragraph's index text. */
+  at: number;
+  /** Which field of the paragraph it is. */
+  nth: number;
+  /** `SKIPIF`, `NEXT`, … */
+  kind: string;
+  /** The instruction, merge fields as `«Name»`. */
+  code: string;
+  /** It shows nothing in the text. */
+  hidden: boolean;
+}
+
 /** Results of the extended mail-merge commands (`EditResult.mergeOut`). */
 export interface MergeOut {
   records?: MergeRecords;
   duplicates?: number[][];
   prompts?: MergePrompt[];
+  rules?: MergeRuleItem[];
   files?: { name: string; pages: number }[];
   /** Zip of the per-recipient PDFs, base64. */
   zip?: string;

@@ -74,7 +74,7 @@ impl Engine {
     }
 
     /// Add the word the undone correction had changed to the matching exception list.
-    fn ac_learn(&mut self, rule: Rule, corrected: &str, original: &str) {
+    pub(crate) fn ac_learn(&mut self, rule: Rule, corrected: &str, original: &str) {
         let Some(o) = self.autocorrect.as_mut() else {
             return;
         };

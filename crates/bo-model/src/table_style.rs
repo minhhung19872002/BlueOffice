@@ -8,10 +8,14 @@
 //! `tblStyleColBandSize`) has no bands; bands start after the header row only when the style
 //! formats that row; a table without `tblLook` is drawn as with `04A0`.
 
-use crate::write::{Borders, CellProps, ParaProps, Raw, RunProps, StyleKind, StyleSheet, Table};
+use crate::write::{
+    Block, Borders, CellProps, Document, ParaProps, Raw, RunProps, StyleKind, StyleSheet, Table,
+    TableView,
+};
+use serde::{Deserialize, Serialize};
 
 /// Part of a table a style formats on its own (§17.18.89 `ST_TblStyleOverrideType`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TablePartKind {
     /// The whole table (`wholeTable`, or `w:tcPr` of the style itself).
     Whole,
@@ -62,10 +66,30 @@ impl TablePartKind {
             _ => return None,
         })
     }
+
+    /// `ST_TblStyleOverrideType` name.
+    pub fn as_str(self) -> &'static str {
+        use TablePartKind as K;
+        match self {
+            K::Whole => "wholeTable",
+            K::Band1Horz => "band1Horz",
+            K::Band2Horz => "band2Horz",
+            K::Band1Vert => "band1Vert",
+            K::Band2Vert => "band2Vert",
+            K::FirstCol => "firstCol",
+            K::LastCol => "lastCol",
+            K::FirstRow => "firstRow",
+            K::LastRow => "lastRow",
+            K::NwCell => "nwCell",
+            K::NeCell => "neCell",
+            K::SwCell => "swCell",
+            K::SeCell => "seCell",
+        }
+    }
 }
 
 /// Formatting of one part (`w:tblStylePr`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TablePart {
     /// The part.
     pub kind: TablePartKind,
@@ -231,6 +255,108 @@ impl StyleSheet {
             }
         }
         (!out.parts.is_empty() || out.rpr != RunProps::default()).then_some(out)
+    }
+}
+
+impl StyleSheet {
+    /// `t` with the fills its style gives its cells (§17.7.6) as fills of the cells, for
+    /// formats without table styles; `None` when that changes nothing.
+    pub fn with_style_fills(&self, t: &Table) -> Option<Table> {
+        let fills = StyleFills::new(self, t)?;
+        let mut out = t.clone();
+        for (r, row) in out.rows.iter_mut().enumerate() {
+            for (c, cell) in row.cells.iter_mut().enumerate() {
+                if let Some(f) = fills.of(t, r, c) {
+                    cell.props.shading = f.shading;
+                    cell.props.shading_pattern.clone_from(&f.shading_pattern);
+                }
+            }
+        }
+        (out != *t).then_some(out)
+    }
+
+    /// The fill colour cell `cell` of row `row` of `t` shows: its own, else its style's.
+    pub fn cell_fill(&self, t: &Table, row: usize, cell: usize) -> Option<crate::Color> {
+        let own = &t.rows.get(row)?.cells.get(cell)?.props;
+        if own.shading.is_some() || own.shading_pattern.is_some() {
+            return own.shading;
+        }
+        StyleFills::new(self, t)?.of(t, row, cell)?.shading
+    }
+}
+
+/// The fills of a table's style, cell by cell.
+struct StyleFills {
+    style: TableStyle,
+    look: TableLook,
+    geo: crate::TableGeometry,
+    cols: usize,
+}
+
+impl StyleFills {
+    fn new(sheet: &StyleSheet, t: &Table) -> Option<StyleFills> {
+        let style = sheet.table_style(t.props.style.as_deref()?)?;
+        let geo = t.geometry(TableView::Markup);
+        let cols = (geo.rows.iter().flatten())
+            .map(|p| p.start + p.span)
+            .max()
+            .unwrap_or(0);
+        Some(StyleFills {
+            style,
+            look: TableLook::of(t),
+            geo,
+            cols,
+        })
+    }
+
+    /// Formatting with the fill the style gives a cell without a fill of its own.
+    fn of(&self, t: &Table, row: usize, cell: usize) -> Option<&CellProps> {
+        let own = &t.rows.get(row)?.cells.get(cell)?.props;
+        if own.shading.is_some() || own.shading_pattern.is_some() {
+            return None;
+        }
+        let p = self.geo.rows.get(row)?.get(cell)?;
+        let at = CellAt {
+            row,
+            rows: t.rows.len(),
+            col: p.start,
+            span: p.span,
+            cols: self.cols,
+        };
+        (self.style.applied(self.look, at).into_iter())
+            .map(|a| &a.part.cell)
+            .rfind(|f| f.shading.is_some() || f.shading_pattern.is_some())
+    }
+}
+
+impl Document {
+    /// The document with the fills of its table styles on the cells
+    /// ([`StyleSheet::with_style_fills`]); `None` when no table has any.
+    pub fn with_table_style_fills(&self) -> Option<Document> {
+        fn walk(styles: &StyleSheet, blocks: &mut [Block], changed: &mut bool) {
+            for b in blocks {
+                let Block::Table(t) = b else {
+                    continue;
+                };
+                if let Some(new) = styles.with_style_fills(t) {
+                    *t = new;
+                    *changed = true;
+                }
+                for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
+                    walk(styles, &mut c.blocks, changed);
+                }
+            }
+        }
+        let has_parts = |s: &crate::Style| !s.table_parts.is_empty();
+        if !self.styles.styles.iter().any(has_parts) {
+            return None;
+        }
+        let mut out = self.clone();
+        let mut changed = false;
+        for s in &mut out.sections {
+            walk(&self.styles, &mut s.blocks, &mut changed);
+        }
+        changed.then_some(out)
     }
 }
 

@@ -6,7 +6,7 @@
 //! in place, which keeps every offset valid), then every object is decrypted with the key the
 //! password gives and the object streams are unpacked.
 use lopdf::encryption::{decrypt_object, PasswordAlgorithm};
-use lopdf::{Dictionary, Document, EncryptionState, Object, ObjectId, ObjectStream};
+use lopdf::{Dictionary, Document, EncryptionState, Object, ObjectId};
 
 const ENCRYPT: &[u8] = b"/Encrypt";
 const ENCRYPT_HIDDEN: &[u8] = b"/Encryp_";
@@ -54,7 +54,7 @@ pub(crate) fn load_with(bytes: &[u8], state: EncryptionState) -> Result<Document
 
 /// Every object as it stands in the file, and the encryption dictionary's id.
 fn raw(bytes: &[u8]) -> Result<(Document, ObjectId), String> {
-    let mut doc = Document::load_mem(&disguise(bytes)).map_err(|e| format!("PDF: {e}"))?;
+    let mut doc = crate::store::load_whole(&disguise(bytes))?;
     let hidden = ENCRYPT_HIDDEN[1..].to_vec();
     let enc = doc
         .trailer
@@ -136,8 +136,8 @@ fn open_all(doc: &mut Document, enc_id: ObjectId, state: EncryptionState) {
         }
     }
     for id in packed {
-        let objects = match doc.objects.get_mut(&id) {
-            Some(Object::Stream(s)) => ObjectStream::new(s).map(|o| o.objects).ok(),
+        let objects = match doc.objects.get(&id) {
+            Some(Object::Stream(s)) => crate::store::unpack(s).map(|u| u.0),
             _ => None,
         };
         for (k, v) in objects.into_iter().flatten() {

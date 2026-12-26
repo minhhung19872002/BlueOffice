@@ -95,6 +95,7 @@ impl EditorWindow {
                 .collect(),
             at: None,
         };
+        self.close_xrefs31();
         self.sync_report20();
         self.r.show_panel(Panel::Report);
     }
@@ -118,6 +119,9 @@ impl EditorWindow {
 
     /// Keep the panel in step with the active document.
     pub(crate) fn sync_report20(&mut self) {
+        if self.sync_xrefs31() {
+            return;
+        }
         let s = &self.report20;
         if s.doc.is_empty() || !self.r.showing_doc() || s.doc != self.doc_stem() {
             if self.r.panel() == Some(Panel::Report) {
@@ -222,7 +226,7 @@ impl EditorWindow {
 
     /// The place chosen in the report.
     pub(crate) fn paint_report20(&self, p: &mut dyn Painter) {
-        if self.r.panel() != Some(Panel::Report) {
+        if self.r.panel() != Some(Panel::Report) || self.xrefs31_on() {
             return;
         }
         if let Some((page, b)) = self.report20.at {

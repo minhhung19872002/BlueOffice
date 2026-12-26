@@ -9,7 +9,7 @@ import type {
   VideoFrameReader,
 } from '@blueoffice/platform';
 import { zipStore } from '../zip';
-import { blit, narrationTrack, type NarrationClip } from './audioMix';
+import { blit, NARRATION_RATE, narrationTrack, type NarrationClip } from './audioMix';
 import { muxMp4 } from './mp4';
 import { muxWebm } from './webm';
 
@@ -218,9 +218,17 @@ export async function exportShow(
       }
       return { bytes: zipStore(files), ext: 'zip', mime: 'application/zip' };
     }
-    const choice = video ? await video.probe(info.width, info.height, info.fps) : null;
-    if (!video || !choice) throw new Error(VIDEO_UNSUPPORTED);
     const recorded = req.narration ? await recordedClips(engine, info) : [];
+    const spoken = recorded.some((c) => c.clip.recorded === 'narration');
+    const choice = video
+      ? await video.probe(
+          info.width,
+          info.height,
+          info.fps,
+          spoken ? { sampleRate: NARRATION_RATE, channels: 1 } : undefined,
+        )
+      : null;
+    if (!video || !choice) throw new Error(VIDEO_UNSUPPORTED);
     const cams = await cameraLayers(
       engine,
       media,

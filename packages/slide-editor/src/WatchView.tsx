@@ -40,11 +40,15 @@ function Watch({ platform, token, options }: WatchViewProps) {
   useEffect(() => () => images.clear(), [images]);
   const [info, setInfo] = useState<DocInfo | null>(null);
   const [rev, setRev] = useState(0);
-  const cache = useMemo(() => new ShowCache(engine, String(rev)), [engine, rev]);
   const [phase, setPhase] = useState<'loading' | 'live' | 'ended' | 'invalid' | 'error'>('loading');
   const [live, setLive] = useState(false);
   const [show, setShow] = useState({ slide: 0, black: false, ended: false });
   const [tools, setTools] = useState<AudienceTools | null>(null);
+  const recording = tools?.recording ?? false;
+  const cache = useMemo(
+    () => new ShowCache(engine, String(rev), recording),
+    [engine, rev, recording],
+  );
   const [pos, setPos] = useState<ShowPos & { from: number | null }>({
     slide: 0,
     click: 0,

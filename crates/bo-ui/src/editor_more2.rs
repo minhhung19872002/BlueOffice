@@ -640,32 +640,6 @@ impl EditorWindow {
         self.set_status(&s);
         Ok(())
     }
-
-    /// A push button with an action was clicked while filling: run it. True when it ran.
-    pub(crate) fn run_button_action(&mut self, f: &FormField) -> bool {
-        if f.kind != FieldKind::Button {
-            return false;
-        }
-        let Some(a) = self.with_doc(|d| Ok(d.button_action(f))).ok().flatten() else {
-            return false;
-        };
-        let r = match a {
-            ButtonAction::ResetForm => self.doc_edit(PdfDocument::reset_form),
-            ButtonAction::Hide(names, hide) => {
-                self.doc_edit(|d| d.hide_fields(&names, hide).map(|_| ()))
-            }
-        };
-        match r {
-            Ok(()) => {
-                if let Some(v) = self.view_mut() {
-                    v.invalidate_page(f.page);
-                }
-                self.after_doc_edit();
-            }
-            Err(e) => self.set_status(&e),
-        }
-        true
-    }
 }
 
 #[cfg(test)]

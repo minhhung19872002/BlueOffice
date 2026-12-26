@@ -519,6 +519,8 @@ pub struct EditorWindow {
     /// Round 20: the outline dialog and the reading-order areas.
     pub(crate) t20: crate::editor_tags20::Tags20,
     pub(crate) report20: crate::editor_report20::Report20,
+    pub(crate) xrefs31: crate::editor_xrefs31::Xrefs31,
+    pub(crate) clip31: Option<crate::editor_clip31::Clip31>,
     pub(crate) boxes20: crate::editor_tags20::Boxes20,
     pub(crate) area20: crate::editor_area20::Areas20,
     pub(crate) setup20: crate::editor_setup20::Setup20,
@@ -595,7 +597,6 @@ pub struct EditorWindow {
     /// Dialog of `editor_actions`.
     pub(crate) dialog2: Option<(Dialog, crate::editor_actions::Ask2)>,
     /// Field whose option menu is open.
-    pub(crate) pending_field: Option<bo_pdfread::FormField>,
     /// Edit tab box tools, spelling, bookmarks, command search (`editor_tools`).
     pub(crate) tools: crate::editor_tools::ToolsState,
     /// The File page.
@@ -691,6 +692,8 @@ impl EditorWindow {
             c18: crate::editor_check18::Check18::default(),
             t20: crate::editor_tags20::Tags20::default(),
             report20: crate::editor_report20::Report20::default(),
+            xrefs31: crate::editor_xrefs31::Xrefs31::default(),
+            clip31: None,
             boxes20: crate::editor_tags20::Boxes20::default(),
             area20: crate::editor_area20::Areas20::default(),
             setup20: crate::editor_setup20::Setup20::default(),
@@ -707,7 +710,6 @@ impl EditorWindow {
             caret_on: true,
             x: crate::editor_actions::Extras::default(),
             dialog2: None,
-            pending_field: None,
             tools: crate::editor_tools::ToolsState::default(),
             bs: crate::editor_backstage::Backstage::default(),
             prefs: Prefs::default(),
@@ -1084,7 +1086,7 @@ impl EditorWindow {
         }
         // A ribbon group shown below its button covers the page's tools (round 21).
         if !used && !self.r.modal_open() && !self.r.fold_open21() {
-            used = self.search_input(&input);
+            used = self.search_input(&input) || self.thumbs31_input(&input);
             if !used {
                 let idle = self.idle17() && !self.f11.show && self.edit.typing.is_none();
                 used = self.r.field_input27(&input, idle, m).is_some();
@@ -1255,10 +1257,11 @@ impl EditorWindow {
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
         self.portfolio_refresh28();
+        self.stale_xrefs31();
     }
 
     /// Commands from the reader window that it does not know.
-    fn drain(&mut self, m: &dyn TextMeasure) -> bool {
+    pub(crate) fn drain(&mut self, m: &dyn TextMeasure) -> bool {
         let mut redraw = false;
         for req in self.r.take_requests() {
             match req {
@@ -1279,10 +1282,20 @@ impl EditorWindow {
     /// The page of the thumbnail menu, the selected pages of the grid, or the current page.
     pub(crate) fn target_pages(&self) -> Vec<usize> {
         if let Some(p) = self.m26.page.filter(|&p| p < self.page_total()) {
-            return vec![p];
+            let several = self.r.thumbs_chosen31();
+            return if several.contains(&p) {
+                several
+            } else {
+                vec![p]
+            };
         }
         if self.organize_on() && !self.org.selected.is_empty() {
             return self.selected_pages();
+        }
+        // Several pages chosen in the Pages panel (round 31).
+        let several = self.r.thumbs_chosen31();
+        if !several.is_empty() {
+            return several;
         }
         self.r
             .view()
@@ -1303,13 +1316,6 @@ impl EditorWindow {
 
     #[allow(clippy::too_many_lines)]
     fn command(&mut self, cmd: &str, m: &dyn TextMeasure) {
-        if let Some(i) = cmd
-            .strip_prefix("field.choose.")
-            .and_then(|v| v.parse::<usize>().ok())
-        {
-            self.choose_option(i);
-            return;
-        }
         if cmd == "file.backstage" {
             if self.bs.open {
                 self.close_backstage();
@@ -1351,6 +1357,7 @@ impl EditorWindow {
             || self.more2_command(cmd)
             || self.split_command(cmd)
             || self.image_command(cmd)
+            || self.clip31_command(cmd)
             || self.arrange_command(cmd)
             || self.arrange17_command(cmd)
             || self.five_command(cmd)
@@ -1786,6 +1793,9 @@ impl EditorWindow {
         {
             return;
         }
+        if self.field_picture31(purpose, bytes) {
+            return;
+        }
         if purpose == "addImage" || purpose == "replaceImage" {
             self.picture_picked(purpose, bytes);
             return;
@@ -2083,6 +2093,7 @@ impl EditorWindow {
                 B::Whiteout => "prot.whiteout",
                 B::Join => "ed.linkJoin",
                 B::Crop => "org.crop",
+                B::Clip => "obj31.clip",
             });
         }
         if self.tools.reflow {
@@ -2293,6 +2304,8 @@ impl EditorWindow {
         self.paint_tags20(p);
         self.paint_figure20(p);
         self.paint_report20(p);
+        self.paint_xrefs31(p);
+        self.paint_clip31(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.
         let pane = self.r.right_pane_rect();

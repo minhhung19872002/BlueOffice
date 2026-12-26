@@ -217,14 +217,16 @@ impl crate::Engine {
 
     fn doc_only(&mut self, cmd: SecurityCommand, dirty: &mut Vec<usize>) -> Result<()> {
         use SecurityCommand as S;
-        let enforced = self.sec.regions_enforced();
+        let enforced = self.sec.regions_enforced() || self.sec.comments_only();
         match cmd {
             S::SetReadOnlyRecommended { on } => self.sec.set_docx_write(Some(on), None)?,
             S::SetWritePassword { password } => {
                 self.sec.set_docx_write(None, Some(&password))?;
                 self.sec.write_unlocked = true;
             }
-            S::RestrictEditing { password } => self.sec.protect_doc(&password)?,
+            S::RestrictEditing { comments, password } => {
+                self.sec.protect_doc(&password, comments)?;
+            }
             S::StopRestrictEditing { password } => {
                 self.sec.unprotect_doc(&password)?;
                 // The opened document's documentProtection (§17.15.1.29) in the model

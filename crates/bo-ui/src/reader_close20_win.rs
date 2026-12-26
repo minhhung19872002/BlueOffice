@@ -34,6 +34,7 @@ impl ReaderWindow {
         self.commit_typed20();
         self.eleven.edit = None;
         self.eleven.focus = None;
+        self.leave_comments31();
     }
 
     /// The host is still saving the tab to close.

@@ -23,6 +23,7 @@
 
 use bo_drawingml::props::{parse_xfrm, write_xfrm};
 use bo_model::slide::{GraphicContent, GraphicFrame, ShapeNode, Xfrm, XmlElement, XmlNode};
+use std::borrow::Cow;
 
 /// [MS-PPTX] §5.9 slide zoom namespace (also the `graphicData@uri`).
 pub const NS_SLIDE_ZOOM: &str = "http://schemas.microsoft.com/office/powerpoint/2016/slidezoom";
@@ -288,10 +289,22 @@ pub fn zoom_objects(f: &GraphicFrame) -> Vec<ZoomObject> {
         .collect()
 }
 
+/// The frame with its object boxes where the frame is now: a frame moved or resized since
+/// it was read keeps the boxes it was read with until it is written.
+pub fn placed_frame(f: &GraphicFrame) -> Cow<'_, GraphicFrame> {
+    let Some(old) = f.alt.as_deref().and_then(|alt| moved_from(f, alt)) else {
+        return Cow::Borrowed(f);
+    };
+    let mut f = f.clone();
+    sync_rects(&mut f, &old);
+    Cow::Owned(f)
+}
+
 /// The objects of a zoom frame as pictures in the frame's own coordinates (EMU from the
 /// frame's top-left corner): image from `p166:blipFill`, outline and geometry from
 /// `p166:spPr`. A slide or section zoom's picture fills the frame.
 pub fn object_pictures(f: &GraphicFrame) -> Vec<ShapeNode> {
+    let f = &*placed_frame(f);
     let (Some(kind), Some(c)) = (zoom_kind(f), container(f)) else {
         return Vec::new();
     };
@@ -870,6 +883,165 @@ pub fn node_xml(
         layout = layout,
         fallback = fallback,
     )
+}
+
+/// One object of a summary zoom after its sections were picked again.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SummaryItem {
+    /// Object `index` stays as it is (options, picture, unknown markup), in box `rect` (EMU).
+    Keep {
+        /// Index among the zoom's objects.
+        index: usize,
+        /// New box.
+        rect: [i64; 4],
+    },
+    /// A new object; `id` is the shape id of its fallback picture.
+    New {
+        /// The object.
+        object: Box<NewObject>,
+        /// Shape id.
+        id: u32,
+    },
+}
+
+/// Markup written with this module's prefixes as an element named with prefix `pfx`.
+fn fragment(xml: &str, own: &str, pfx: &str) -> Option<XmlElement> {
+    let wrapped = format!(
+        concat!(
+            r#"<x xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" "#,
+            r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" "#,
+            r#"xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" "#,
+            r#"xmlns:{own}="urn:x">{xml}</x>"#
+        ),
+        own = own,
+        xml = xml,
+    );
+    let root = bo_drawingml::dom::parse(wrapped.as_bytes(), "/zoom").ok()?;
+    let mut el = root.elements().next()?.clone();
+    if let Some(local) = el.name.strip_prefix(&format!("{own}:")) {
+        el.name = format!("{pfx}:{local}");
+    }
+    Some(el)
+}
+
+/// Give summary zoom `f` the objects `items`, in that order ([MS-PPTX] §2.10 CT_SummaryZoom),
+/// laid out as a grid; the pictures of its fallback group follow. `false`: not a summary
+/// zoom, or an item that does not exist.
+pub fn set_summary_objects(f: &mut GraphicFrame, items: &[SummaryItem]) -> bool {
+    if zoom_kind(f) != Some(ZoomKind::Summary) || items.is_empty() {
+        return false;
+    }
+    let kind = ZoomKind::Summary;
+    let own = kind.prefix();
+    let old: Vec<XmlElement> = object_elements_mut(f)
+        .into_iter()
+        .map(|e| e.clone())
+        .collect();
+    let Some(cont) = container_mut(f) else {
+        return false;
+    };
+    let pfx = cont
+        .name
+        .split_once(':')
+        .map_or_else(|| own.to_owned(), |(p, _)| p.to_owned());
+    let mut objects = Vec::new();
+    for it in items {
+        let el = match it {
+            SummaryItem::Keep { index, rect } => old.get(*index).cloned().map(|mut e| {
+                set_obj_xfrm(&mut e, *rect);
+                e
+            }),
+            SummaryItem::New { object, .. } => fragment(&object_xml(kind, object), own, &pfx),
+        };
+        let Some(el) = el else {
+            return false;
+        };
+        objects.push(XmlNode::Element(el));
+    }
+    let Some(grid) = fragment(&format!("<{own}:gridLayout/>"), own, &pfx) else {
+        return false;
+    };
+    // The objects and the layout choice come first; anything else (extLst) stays behind them.
+    let is = |n: &XmlNode, names: &[&str]| matches!(n, XmlNode::Element(e) if names.contains(&e.local()));
+    let laid_out = cont.children.iter().any(|n| is(n, &["gridLayout"]));
+    cont.children
+        .retain(|n| !is(n, &[kind.object(), "fixedLayout"]));
+    if !laid_out {
+        objects.push(XmlNode::Element(grid));
+    }
+    cont.children.splice(0..0, objects);
+
+    if let Some(g) = f
+        .alt
+        .as_deref_mut()
+        .and_then(|a| child_mut(a, "Fallback"))
+        .and_then(|fb| child_mut(fb, "grpSp"))
+    {
+        // The pictures are placed in slide units: so is the group's inner space.
+        let x = Xfrm {
+            off: f.xfrm.off,
+            ext: f.xfrm.ext,
+            ch_off: f.xfrm.off,
+            ch_ext: f.xfrm.ext,
+            ..Xfrm::default()
+        };
+        if let Some(sp) = child_mut(g, "grpSpPr") {
+            sp.children
+                .retain(|n| !matches!(n, XmlNode::Element(e) if e.local() == "xfrm"));
+            sp.children
+                .insert(0, XmlNode::Element(write_xfrm(&x, "a:xfrm")));
+        }
+        let is_pic = |n: &XmlNode| is(n, &["pic"]);
+        let old: Vec<XmlNode> = g.children.iter().filter(|n| is_pic(n)).cloned().collect();
+        let at = g
+            .children
+            .iter()
+            .position(is_pic)
+            .unwrap_or(g.children.len());
+        g.children.retain(|n| !is_pic(n));
+        let pics = items.iter().filter_map(|it| match it {
+            SummaryItem::Keep { index, rect } => {
+                let mut n = old.get(*index)?.clone();
+                if let XmlNode::Element(e) = &mut n {
+                    let mut x = crate::model3d::parse_xfrm_of_pic(e).unwrap_or_default();
+                    x.off = Some((rect[0], rect[1]));
+                    x.ext = Some((rect[2].max(1), rect[3].max(1)));
+                    crate::model3d::set_xfrm(e, &x);
+                }
+                Some(n)
+            }
+            SummaryItem::New { object, id } => {
+                fragment(&fallback_pic(*id, object), own, &pfx).map(XmlNode::Element)
+            }
+        });
+        let pics: Vec<XmlNode> = pics.collect();
+        g.children.splice(at..at, pics);
+    }
+    // The boxes belong to the frame as it is now: the frame kept in the wrapper says so.
+    let mut plain = f.clone();
+    plain.alt = None;
+    let frame = crate::write_node(&ShapeNode::Frame(Box::new(plain)));
+    if let Some(alt) = f.alt.as_deref_mut() {
+        for c in &mut alt.children {
+            let XmlNode::Element(c) = c else { continue };
+            for n in &mut c.children {
+                if matches!(n, XmlNode::Element(e) if e.name == "p:graphicFrame") {
+                    *n = XmlNode::Element(frame.clone());
+                }
+            }
+        }
+    }
+    true
+}
+
+/// The largest shape id in a zoom's fallback.
+pub fn max_fallback_id(alt: &XmlElement) -> u32 {
+    let own = if alt.local() == "cNvPr" {
+        alt.attr("id").and_then(|v| v.parse().ok()).unwrap_or(0)
+    } else {
+        0
+    };
+    alt.elements().map(max_fallback_id).fold(own, u32::max)
 }
 
 #[cfg(test)]

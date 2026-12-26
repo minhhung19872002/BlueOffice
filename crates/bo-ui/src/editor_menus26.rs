@@ -40,6 +40,10 @@ impl EditorWindow {
         self.m26.page = self.r.thumb_page26();
         if let Some(p) = self.m26.page {
             self.org.select_range(p, p);
+            let several = self.r.thumbs_chosen31();
+            if several.contains(&p) {
+                self.org.selected = several.into_iter().collect();
+            }
         }
         c
     }
@@ -403,8 +407,10 @@ impl EditorWindow {
         let place = f.pick("where");
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let after = f.num("after", 1.0).max(1.0) as usize;
+        // Their bookmarks come under one with the name of this document.
+        let title = self.doc_name();
         let made = self
-            .with_doc(|d| d.extract_pages(&pages, bo_pdfread::SaveOptions::default()))
+            .with_doc(|d| d.extract_pages_marked(&pages))
             .and_then(|part| {
                 let mut d = PdfDocument::open(target, bo_pdfread::standard_fonts())?;
                 let count = d.page_count();
@@ -413,7 +419,7 @@ impl EditorWindow {
                     1 => 0,
                     _ => after.min(count),
                 };
-                d.insert_pdf(at, &part, None)?;
+                d.insert_file(at, &part, &title)?;
                 d.save_full(bo_pdfread::SaveOptions::default())
             });
         match made {

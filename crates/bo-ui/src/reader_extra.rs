@@ -312,6 +312,9 @@ impl ReaderWindow {
         // The File page and the dialogs lie over the page and the side panels, which get no
         // input while one is open.
         let covered = self.covered24();
+        if let Some(r) = self.route_own_keys32(input, m) {
+            return Some(r);
+        }
         if !covered && self.tabs5.backstage.is_some() {
             if let Some(r) = self.route_backstage(input, m) {
                 return Some(r);
@@ -338,6 +341,9 @@ impl ReaderWindow {
             }
         }
         if self.extra.print.is_none() {
+            if let Some(r) = self.route_comments31(input, m) {
+                return Some(r);
+            }
             if let Some(r) = self.route_panels8(input, m) {
                 return Some(r);
             }
@@ -590,7 +596,7 @@ impl ReaderWindow {
             Input::Key(Key::Delete, _) => {
                 let a = self.extra.selected.take()?;
                 if let Some(t) = self.tabs.get_mut(self.active) {
-                    if let Err(e) = t.view.doc_mut().delete_annotation(&a) {
+                    if let Err(e) = t.view.doc_mut().delete_comment_thread(&a) {
                         self.status = e;
                     }
                 }
@@ -669,11 +675,13 @@ impl ReaderWindow {
                     self.ask_comment_text(a, cmd == "comment.reply", m);
                 }
             }
+            "comment.editReply31" => self.edit_reply31(m),
+            "comment.deleteReply31" => self.delete_reply31(),
             "comment.delete" => {
                 if let (Some(a), Some(t)) =
                     (self.extra.selected.take(), self.tabs.get_mut(self.active))
                 {
-                    if let Err(e) = t.view.doc_mut().delete_annotation(&a) {
+                    if let Err(e) = t.view.doc_mut().delete_comment_thread(&a) {
                         self.status = e;
                     }
                     self.after_comment_change(None, (0.0, 0.0));
@@ -740,14 +748,20 @@ impl ReaderWindow {
     /// `delta` from `rect` (page points).
     pub(crate) fn after_comment_change(&mut self, rect: Option<[f32; 4]>, (dx, dy): (f32, f32)) {
         self.document_changed();
+        let was = self.extra.selected.take();
         self.extra.selected = rect.and_then(|r| {
             let t = self.tabs.get(self.active)?;
             let moved = [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy];
-            t.view
-                .doc()
-                .annotations()
-                .into_iter()
-                .find(|a| a.rect.iter().zip(moved).all(|(p, q)| (p - q).abs() < 0.05))
+            // Comments can share a box (two people's marks, the same place on two pages).
+            let mut there = t.view.doc().annotations();
+            there.retain(|a| a.rect.iter().zip(moved).all(|(p, q)| (p - q).abs() < 0.05));
+            let near = |a: &Annot| {
+                was.as_ref().map_or(0, |w| {
+                    u8::from(w.page == a.page) + u8::from(w.same_comment(a))
+                })
+            };
+            let best = there.iter().map(near).max()?;
+            there.into_iter().find(|a| near(a) == best)
         });
     }
 

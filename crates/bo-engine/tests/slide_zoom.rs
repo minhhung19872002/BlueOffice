@@ -319,3 +319,180 @@ fn zoom_background_option_makes_the_preview_transparent() {
     run(&mut e, &json!({ "cmd": "undo" }));
     assert_eq!(preview_corner_alpha(&e, 0), 0);
 }
+
+/// The sections of a summary zoom picked again: those kept keep their options, pictures and
+/// ids; one taken out leaves nothing behind; one step to undo.
+#[test]
+fn the_sections_of_a_summary_zoom_are_picked_again() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    run(&mut e, &json!({ "cmd": "goTo", "slide": 0 }));
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "zoomInsertSummary", "slides": [1, 2, 3], "names": {} }),
+    );
+    // Sections: [0], summary [1], [2], [3], [4].
+    run(
+        &mut e,
+        &json!({ "cmd": "zoomOptions", "returnToParent": false, "durationMs": 1500 }),
+    );
+    let ids: Vec<Value> = r["zoom"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["id"].clone())
+        .collect();
+    let before = save(&e, "slide-zoom-before.pptx");
+
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "zoomSummarySections", "sections": [4, 0, 2] }),
+    );
+    let o = r["zoom"]["objects"].as_array().unwrap().clone();
+    let slides: Vec<Value> = o.iter().map(|o| o["slides"].clone()).collect();
+    assert_eq!(slides, [json!([0]), json!([2]), json!([4])]);
+    assert_eq!([&o[1]["id"], &o[2]["id"]], [&ids[0], &ids[2]]);
+    assert!(!ids.contains(&o[0]["id"]));
+    for o in &o {
+        assert_eq!(o["returnToParent"], false);
+        assert_eq!(o["transitionMs"], 1500);
+    }
+    let l = zoom_links(&mut e, 1);
+    assert_eq!(l.len(), 3);
+    let rects: Vec<Vec<f64>> = l
+        .iter()
+        .map(|l| serde_json::from_value(l["rect"].clone()).unwrap())
+        .collect();
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            assert!(
+                a[0] + a[2] <= b[0] + 0.01
+                    || b[0] + b[2] <= a[0] + 0.01
+                    || a[1] + a[3] <= b[1] + 0.01,
+                "{rects:?}"
+            );
+        }
+    }
+
+    let bytes = save(&e, "slide-zoom-repicked.pptx");
+    let slide = "/ppt/slides/slide5.xml";
+    let xml = part(&bytes, slide);
+    assert_eq!(xml.matches("<psuz:summaryZmObj ").count(), 3, "{xml}");
+    assert_eq!(xml.matches("<p:pic>").count(), 3);
+    assert_eq!(xml.matches("<psuz:gridLayout/>").count(), 1);
+    // Every relationship is used, every used one exists.
+    let rels = part(&bytes, "/ppt/slides/_rels/slide5.xml.rels");
+    for id in rels
+        .split(" Id=\"")
+        .skip(1)
+        .map(|r| r.split('"').next().unwrap())
+    {
+        let layout = rels.contains(&format!("Id=\"{id}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout\""));
+        assert!(layout || xml.contains(&format!("\"{id}\"")), "{id}: {rels}");
+    }
+    let mut back = open_bytes(&bytes);
+    assert_eq!(zoom_links(&mut back, 1).len(), 3);
+
+    run(&mut e, &json!({ "cmd": "undo" }));
+    assert_eq!(
+        part(&save(&e, "slide-zoom-undone.pptx"), slide),
+        part(&before, slide)
+    );
+
+    // Moved and resized: the grid stays in the zoom's box.
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "transform", "transform": { "kind": "move", "dx": 15, "dy": -40 } }),
+    );
+    let b = r["selection"][0]["rect"].clone();
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "zoomSummarySections", "sections": [3] }),
+    );
+    assert_eq!(r["selection"][0]["rect"], b);
+    let bytes = save(&e, "slide-zoom-moved.pptx");
+    let xml = part(&bytes, slide);
+    let l = zoom_links(&mut e, 1);
+    assert_eq!(l.len(), 1);
+    // The fallback picture sits where the object is.
+    let off = |tag: &str| {
+        let at = xml.find(tag).unwrap();
+        let x = &xml[at..];
+        x[x.find("<a:off").unwrap()..x.find("</a:xfrm>").unwrap()].to_owned()
+    };
+    assert_eq!(off("<psuz:summaryZmObj "), off("<p:pic>"));
+
+    let bad: Value = serde_json::from_str(
+        &e.slide_command_json(&json!({"cmd":"zoomSummarySections","sections":[]}).to_string())
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(bad["error"], "noTarget");
+}
+
+/// A zoom inside a group: selected on its own, its options change and are saved.
+#[test]
+fn a_zoom_in_a_group_takes_options() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    run(&mut e, &json!({ "cmd": "goTo", "slide": 0 }));
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "zoomInsertSlides", "slides": [1, 2] }),
+    );
+    let ids: Vec<Value> = r["selection"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["id"].clone())
+        .collect();
+    run(&mut e, &json!({ "cmd": "group" }));
+    let r = run(&mut e, &json!({ "cmd": "select", "ids": [ids[0]] }));
+    assert_eq!(r["zoom"]["kind"], "slide", "{}", r["selection"]);
+    let r = run(
+        &mut e,
+        &json!({ "cmd": "zoomOptions", "returnToParent": false, "showBg": false }),
+    );
+    assert_eq!(r["zoom"]["objects"][0]["returnToParent"], false);
+    let bytes = save(&e, "slide-zoom-group.pptx");
+    let xml = part(&bytes, "/ppt/slides/slide1.xml");
+    assert_eq!(xml.matches("returnToParent=\"0\"").count(), 1, "{xml}");
+    assert_eq!(xml.matches("showBg=\"0\"").count(), 1);
+    let mut back = open_bytes(&bytes);
+    let l = zoom_links(&mut back, 0);
+    assert_eq!(l.len(), 2);
+    assert_eq!(l[0]["action"]["return"], false);
+    assert_eq!(l[1]["action"]["return"], true);
+}
+
+/// A summary zoom that was moved or resized: its hot areas follow at once, not only after
+/// the deck was saved and opened again.
+#[test]
+fn the_areas_of_a_moved_summary_zoom_follow() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    run(&mut e, &json!({ "cmd": "goTo", "slide": 0 }));
+    run(
+        &mut e,
+        &json!({ "cmd": "zoomInsertSummary", "slides": [1, 3], "names": {} }),
+    );
+    let rects = |e: &mut Engine| -> Vec<Vec<f64>> {
+        zoom_links(e, 1)
+            .iter()
+            .map(|l| serde_json::from_value(l["rect"].clone()).unwrap())
+            .collect()
+    };
+    let before = rects(&mut e);
+    run(
+        &mut e,
+        &json!({ "cmd": "transform", "transform": { "kind": "move", "dx": 15, "dy": -40 } }),
+    );
+    let after = rects(&mut e);
+    for (a, b) in before.iter().zip(&after) {
+        assert!(
+            (b[0] - a[0] - 15.0).abs() < 0.01 && (b[1] - a[1] + 40.0).abs() < 0.01,
+            "{before:?} {after:?}"
+        );
+    }
+    let mut back = open_bytes(&e.save_pptx().unwrap());
+    for (a, b) in after.iter().zip(&rects(&mut back)) {
+        assert!(a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01));
+    }
+}

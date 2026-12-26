@@ -71,6 +71,20 @@ pub struct OdpTransition {
     /// Advance after this many milliseconds (§20.208 `transition-type="automatic"`,
     /// §20.193 `presentation:duration`).
     pub advance_after_ms: Option<u32>,
+    /// The PresentationML transition this one stands for, when SMIL has no type for it.
+    pub original: Option<OdpOriginalTransition>,
+}
+
+/// A PresentationML transition without a SMIL counterpart, kept in BlueOffice's own
+/// attributes (`bo:transition…`, which other programs ignore) beside the SMIL one they play.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpOriginalTransition {
+    /// Name of the effect element (`cut`, `p14:vortex`, `p15:prstTrans`, `p159:morph`).
+    pub effect: String,
+    /// Its attributes.
+    pub attrs: Vec<(String, String)>,
+    /// Exact duration, ms.
+    pub dur_ms: Option<u32>,
 }
 
 /// An ISO 8601 duration of seconds (`PT5S`, `PT1M2.5S`, `PT0H0M5S`) in milliseconds.
@@ -231,6 +245,8 @@ pub struct OdpShape {
     pub paragraphs: Vec<OdpParagraph>,
     /// `t`, `ctr`, `b` (§20.192 `draw:textarea-vertical-align`).
     pub anchor: Option<String>,
+    /// Text and shape fitting each other; `None`: not said.
+    pub autofit: Option<OdpAutofit>,
     /// A table in the frame (§9.1.2 `table:table` in a `draw:frame`).
     pub table: Option<OdpTable>,
     /// Gradient fill (§20.97 `draw:fill="gradient"`, over `fill`).
@@ -449,6 +465,149 @@ pub struct OdpParagraph {
     /// The list level is numbered (§16.32 `text:list-level-style-number` of the list's
     /// `text:list-style`).
     pub numbered: bool,
+    /// DrawingML scheme of the number (ECMA-376 Part 1, §20.1.10.61
+    /// ST_TextAutonumberScheme); `None`: `arabicPeriod`.
+    pub number_scheme: Option<String>,
+    /// First number of the sequence (§19.874 `text:start-value`) when it is not 1.
+    pub number_start: Option<i32>,
+    /// Left margin of the text in EMU, that of the list level included (§20.207
+    /// `fo:margin-left`; §20.435 `text:space-before` + §20.433 `text:min-label-width`).
+    pub margin_left: Option<i64>,
+    /// First-line indent in EMU from that margin, negative for hanging (§20.225
+    /// `fo:text-indent` less the label width).
+    pub indent: Option<i64>,
+}
+
+/// How the text of a shape and the shape fit each other.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OdpAutofit {
+    /// Neither changes.
+    None,
+    /// The text shrinks (§20.360 `style:shrink-to-fit`): the size of the characters and what
+    /// comes off the line spacing in 1/1000 % as last worked out (`bo:`; ODF has neither).
+    Shrink {
+        /// Font scale.
+        font_scale: Option<i32>,
+        /// Line spacing reduction.
+        line_reduction: Option<i32>,
+    },
+    /// The shape grows (§20.98 `draw:auto-grow-height`).
+    Grow,
+}
+
+/// `style:num-prefix`, `style:num-format`, `style:num-suffix` (§19.506, §19.504, §19.507) of a
+/// DrawingML numbering scheme (ECMA-376 Part 1, §20.1.10.61); digits for the scripts ODF has no
+/// format for.
+pub(crate) fn number_format(scheme: &str) -> (&'static str, &'static str, &'static str) {
+    let format = ["alphaLc", "alphaUc", "romanLc", "romanUc"]
+        .iter()
+        .position(|p| scheme.starts_with(p))
+        .map_or("1", |i| ["a", "A", "i", "I"][i]);
+    if scheme.ends_with("ParenBoth") {
+        ("(", format, ")")
+    } else if scheme.ends_with("ParenR") {
+        ("", format, ")")
+    } else if scheme.ends_with("Plain") {
+        ("", format, "")
+    } else {
+        ("", format, ".")
+    }
+}
+
+/// The scheme of a number format (inverse of [`number_format`]); `None`: no number is shown.
+fn number_scheme(prefix: &str, format: &str, suffix: &str) -> Option<String> {
+    let kind = match format {
+        "" => return None,
+        "a" => "alphaLc",
+        "A" => "alphaUc",
+        "i" => "romanLc",
+        "I" => "romanUc",
+        _ => "arabic",
+    };
+    let around = match (prefix.trim(), suffix.trim()) {
+        ("(", ")") => "ParenBoth",
+        (_, ")") => "ParenR",
+        ("", "") if kind == "arabic" => "Plain",
+        _ => "Period",
+    };
+    Some(format!("{kind}{around}"))
+}
+
+/// A level of a list style (§16.33 `text:list-level-style-bullet`, §16.34
+/// `text:list-level-style-number`).
+#[derive(Debug, Clone, Default)]
+struct ListLevel {
+    /// Shows a bullet or number.
+    mark: bool,
+    /// Scheme of its number.
+    scheme: Option<String>,
+    start: Option<i32>,
+    /// Margin of the text and position of the first line from it.
+    indents: Option<(i64, i64)>,
+    /// §20.431 `label-alignment`: a paragraph's own indents replace the level's.
+    replaced: bool,
+}
+
+/// `text:start-value`, as DrawingML counts (ECMA-376 Part 1, §20.1.10.68: 1–32767).
+fn start_value(e: &Element) -> Option<i32> {
+    e.attr(TEXT, "start-value")?
+        .trim()
+        .parse()
+        .ok()
+        .filter(|n| (1..=32_767).contains(n))
+}
+
+fn read_list_level(l: &Element) -> ListLevel {
+    let mut out = ListLevel::default();
+    if l.name == "list-level-style-number" {
+        let a = |n| l.attr(STYLE, n).unwrap_or_default();
+        let read = (a("num-prefix"), a("num-format"), a("num-suffix"));
+        out.scheme = l
+            .attr(crate::ns::BO, "num-scheme")
+            .filter(|s| number_format(s) == read)
+            .map(str::to_owned)
+            .or_else(|| number_scheme(read.0, read.1, read.2));
+        out.mark = out.scheme.is_some();
+        out.start = start_value(l);
+    } else {
+        out.mark = true;
+    }
+    // Indents our writer chose for a deck that names none stay unsaid.
+    if let Some(p) = l
+        .child(STYLE, "list-level-properties")
+        .filter(|p| p.attr(crate::ns::BO, "default-indents") != Some("true"))
+    {
+        if p.attr(TEXT, "list-level-position-and-space-mode") == Some("label-alignment") {
+            // §17.20 style:list-level-label-alignment.
+            out.replaced = true;
+            out.indents = p.child(STYLE, "list-level-label-alignment").map(|a| {
+                let v = |n| emu(a.attr(FO, n)).unwrap_or(0);
+                (v("margin-left"), v("text-indent"))
+            });
+        } else {
+            let space = emu(p.attr(TEXT, "space-before"));
+            let label = emu(p.attr(TEXT, "min-label-width"));
+            out.indents = (space.is_some() || label.is_some()).then(|| {
+                let label = label.unwrap_or(0).max(0);
+                (space.unwrap_or(0) + label, -label)
+            });
+        }
+    }
+    out
+}
+
+/// Where the paragraphs of a list are.
+#[derive(Clone, Copy, Default)]
+struct ListPlace<'a> {
+    /// Nesting level; 0: in no list.
+    level: u8,
+    /// Name of the list style.
+    style: Option<&'a str>,
+    /// Whether the next paragraph carries the item's mark: the first one of a `text:list-item`
+    /// (§5.3.4), none of a `text:list-header` (§5.3.3).
+    mark: bool,
+    /// `text:start-value` of this or an earlier item of the list (§19.874.3).
+    start: Option<i32>,
 }
 
 /// A run of text with its formatting.
@@ -504,6 +663,12 @@ struct Props {
     font: Option<String>,
     align: Option<String>,
     anchor: Option<String>,
+    margin_left: Option<i64>,
+    indent: Option<i64>,
+    /// `style:shrink-to-fit` with the scale and reduction of [`OdpAutofit::Shrink`].
+    shrink: Option<(bool, Option<i32>, Option<i32>)>,
+    /// `draw:auto-grow-height`.
+    grow: Option<bool>,
     /// Cell borders left, right, top, bottom: `Some(None)` = explicitly none.
     #[allow(clippy::option_option)] // unset (inherit) / no border / a border
     borders: [Option<Option<(String, i64)>>; 4],
@@ -594,6 +759,10 @@ impl Props {
             font: self.font.clone().or_else(|| base.font.clone()),
             align: self.align.clone().or_else(|| base.align.clone()),
             anchor: self.anchor.clone().or_else(|| base.anchor.clone()),
+            margin_left: self.margin_left.or(base.margin_left),
+            indent: self.indent.or(base.indent),
+            shrink: self.shrink.or(base.shrink),
+            grow: self.grow.or(base.grow),
             borders: std::array::from_fn(|i| {
                 self.borders[i].clone().or_else(|| base.borders[i].clone())
             }),
@@ -607,8 +776,8 @@ impl Props {
 struct Styles {
     map: HashMap<String, (Props, Option<String>)>,
     fonts: HashMap<String, String>,
-    /// List style name → numbered levels 1–10 (§16.30 `text:list-style`).
-    lists: HashMap<String, [bool; 10]>,
+    /// List style name → levels 1–10 (§16.32 `text:list-style`).
+    lists: HashMap<String, [Option<ListLevel>; 10]>,
     /// Column / row style name → width / height (§17.16, §17.17).
     extents: HashMap<String, i64>,
     /// Gradient name → gradient (§16.40 `draw:gradient`).
@@ -790,14 +959,16 @@ impl Styles {
                 let Some(name) = ls.attr(STYLE, "name") else {
                     continue;
                 };
-                let mut levels = [false; 10];
-                for l in ls.children_named(TEXT, "list-level-style-number") {
+                let mut levels: [Option<ListLevel>; 10] = Default::default();
+                for l in ls.elements().filter(|l| {
+                    l.is(TEXT, "list-level-style-number") || l.is(TEXT, "list-level-style-bullet")
+                }) {
                     if let Some(n) = l
                         .attr(TEXT, "level")
                         .and_then(|v| v.parse::<usize>().ok())
                         .filter(|n| (1..=10).contains(n))
                     {
-                        levels[n - 1] = true;
+                        levels[n - 1] = Some(read_list_level(l));
                     }
                 }
                 self.lists.insert(name.to_owned(), levels);
@@ -938,7 +1109,19 @@ impl Styles {
                     let advance = (e.attr(PRESENTATION, "transition-type") == Some("automatic"))
                         .then(|| e.attr(PRESENTATION, "duration").and_then(duration_ms))
                         .flatten();
-                    if smil("type").is_some() || advance.is_some() {
+                    let own = |a: &str| e.attr(crate::ns::BO, a);
+                    let original =
+                        own("transition").map(|effect| crate::odp_shapes::OdpOriginalTransition {
+                            effect: effect.to_owned(),
+                            attrs: own("transition-attributes")
+                                .unwrap_or_default()
+                                .split_whitespace()
+                                .filter_map(|kv| kv.split_once('='))
+                                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                                .collect(),
+                            dur_ms: own("transition-duration").and_then(duration_ms),
+                        });
+                    if smil("type").is_some() || advance.is_some() || original.is_some() {
                         p.transition = Some(OdpTransition {
                             smil_type: smil("type").unwrap_or_default().to_owned(),
                             subtype: smil("subtype").unwrap_or_default().to_owned(),
@@ -946,11 +1129,25 @@ impl Styles {
                             fade_color: smil("fadeColor").and_then(hex),
                             speed: e.attr(PRESENTATION, "transition-speed").map(str::to_owned),
                             advance_after_ms: advance,
+                            original,
                         });
                     }
                 }
                 p.marker_start = marker("marker-start", "marker-start-width");
                 p.marker_end = marker("marker-end", "marker-end-width");
+                let own = |a: &str| {
+                    let v = e.attr(crate::ns::BO, a)?.trim().parse::<i32>().ok()?;
+                    (0..=100_000).contains(&v).then_some(v)
+                };
+                p.shrink = e.attr(STYLE, "shrink-to-fit").map(|v| {
+                    let on = v == "true";
+                    (
+                        on,
+                        own("font-scale").filter(|_| on),
+                        own("line-space-reduction").filter(|_| on),
+                    )
+                });
+                p.grow = e.attr(DRAW, "auto-grow-height").map(|v| v == "true");
                 p.anchor = e.attr(DRAW, "textarea-vertical-align").map(|a| {
                     match a {
                         "middle" => "ctr",
@@ -972,7 +1169,8 @@ impl Styles {
                     .attr(FO, "font-size")
                     .and_then(parse_length)
                     .and_then(|t| u32::try_from(t.0).ok())
-                    .map(|tw| tw * 5);
+                    // ECMA-376 Part 1, §20.1.10.72 ST_TextFontSize: at most 4000 pt.
+                    .map(|tw| tw.min(80_000) * 5);
                 p.color = e.attr(FO, "color").and_then(hex);
                 p.font = e
                     .attr(STYLE, "font-name")
@@ -992,6 +1190,8 @@ impl Styles {
                 }
             }
             if e.is(STYLE, "paragraph-properties") {
+                p.margin_left = emu(e.attr(FO, "margin-left"));
+                p.indent = emu(e.attr(FO, "text-indent"));
                 p.align = e.attr(FO, "text-align").map(|a| {
                     match a {
                         "center" => "ctr",
@@ -1068,7 +1268,7 @@ fn preset_of(kind: &str) -> &'static str {
 
 /// `draw:transform` "rotate (a) translate (x y)" (§19.229): rotation in
 /// radians (counter-clockwise) and translation of the shape's origin.
-fn transform(t: &str) -> (f64, Option<(i64, i64)>) {
+pub(crate) fn transform(t: &str) -> (f64, Option<(i64, i64)>) {
     let mut angle = 0.0;
     let mut tr = None;
     let mut rest = t;
@@ -1157,11 +1357,13 @@ impl Ctx<'_> {
                         .and_then(|c| c.parse().ok())
                         .unwrap_or(1usize)
                         .clamp(1, 1000);
-                    push_run(out, " ".repeat(c), base);
+                    push_run(out, " ".repeat(c), &linked(e, base));
                 }
-                Node::Element(e) if e.is(TEXT, "tab") => push_run(out, "\t".into(), base),
+                Node::Element(e) if e.is(TEXT, "tab") => {
+                    push_run(out, "\t".into(), &linked(e, base));
+                }
                 Node::Element(e) if e.is(TEXT, "line-break") => {
-                    push_run(out, "\u{2028}".into(), base);
+                    push_run(out, "\u{2028}".into(), &linked(e, base));
                 }
                 Node::Element(e) if e.is(TEXT, "a") => {
                     // §6.1.8 text:a: its address, over the formatting around it.
@@ -1182,7 +1384,7 @@ impl Ctx<'_> {
         &self,
         el: &Element,
         base: &Props,
-        (level, list): (u8, Option<&str>),
+        mut at: ListPlace<'_>,
         out: &mut Vec<OdpParagraph>,
         depth: usize,
     ) {
@@ -1198,30 +1400,62 @@ impl Ctx<'_> {
                     let t = last.text.trim_end_matches(' ').len();
                     last.text.truncate(t);
                 }
+                let level = (at.level > 0)
+                    .then(|| at.style.and_then(|l| self.styles.lists.get(l)))
+                    .flatten()
+                    .and_then(|l| l[usize::from(at.level - 1).min(9)].as_ref());
+                let mark = at.level > 0 && at.mark && level.is_none_or(|l| l.mark);
+                let number = level.filter(|_| mark).filter(|l| l.scheme.is_some());
+                // §20.435: the level's space comes on top of the paragraph's margin.
+                let (margin_left, indent) = match level.and_then(|l| Some((l.indents?, l.replaced)))
+                {
+                    Some(((m, i), true)) => (
+                        Some(ps.margin_left.unwrap_or(m)),
+                        Some(ps.indent.unwrap_or(i)),
+                    ),
+                    // Only the paragraph with the label has its first line at the label.
+                    Some(((m, i), false)) => (
+                        Some(m + ps.margin_left.unwrap_or(0)),
+                        Some(if mark { i } else { 0 } + ps.indent.unwrap_or(0)),
+                    ),
+                    None => (ps.margin_left, ps.indent),
+                };
                 out.push(OdpParagraph {
                     runs,
                     align: ps.align.clone(),
-                    level: level.saturating_sub(1),
-                    bullet: level > 0,
-                    numbered: level > 0
-                        && list
-                            .and_then(|l| self.styles.lists.get(l))
-                            .is_some_and(|n| n[usize::from(level - 1).min(9)]),
+                    level: at.level.saturating_sub(1),
+                    bullet: mark,
+                    numbered: number.is_some(),
+                    number_scheme: number
+                        .and_then(|l| l.scheme.clone())
+                        .filter(|s| s != "arabicPeriod"),
+                    number_start: number
+                        .and_then(|l| at.start.or(l.start))
+                        .filter(|n| *n != 1),
+                    margin_left,
+                    indent,
                 });
+                at.mark = false;
             } else if e.is(TEXT, "list") {
                 // A nested list keeps the list style of its outer list unless it names one.
-                let list = e.attr(TEXT, "style-name").or(list);
-                self.paragraphs(
-                    e,
-                    base,
-                    (level.saturating_add(1).min(9), list),
-                    out,
-                    depth + 1,
-                );
+                let inner = ListPlace {
+                    level: at.level.saturating_add(1).min(10),
+                    style: e.attr(TEXT, "style-name").or(at.style),
+                    mark: false,
+                    start: None,
+                };
+                self.paragraphs(e, base, inner, out, depth + 1);
             } else if e.ns == TEXT
                 && matches!(e.name.as_str(), "list-item" | "list-header" | "section")
             {
-                self.paragraphs(e, base, (level, list), out, depth + 1);
+                if e.name == "list-item" {
+                    at.start = start_value(e).or(at.start);
+                }
+                let inner = ListPlace {
+                    mark: at.mark || e.name == "list-item",
+                    ..at
+                };
+                self.paragraphs(e, base, inner, out, depth + 1);
             }
         }
     }
@@ -1236,7 +1470,7 @@ impl Ctx<'_> {
         &self,
         el: &Element,
         out: &mut Vec<OdpShape>,
-        ids: &mut Vec<(String, Vec<usize>)>,
+        ids: &mut Vec<crate::odp_anim::Target>,
         depth: usize,
     ) {
         if depth > dom::MAX_DEPTH {
@@ -1259,6 +1493,8 @@ impl Ctx<'_> {
                 }
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "polygon" => {
                     if let Some(s) = self.shape(e, depth) {
+                        // An effect on a paragraph targets the paragraph's own id.
+                        crate::odp_anim::paragraph_ids(e, out.len(), s.paragraphs.len(), ids);
                         out.push(s);
                     }
                 }
@@ -1266,7 +1502,11 @@ impl Ctx<'_> {
             }
             if let Some(id) = crate::odp_anim::element_id(e) {
                 if out.len() > first {
-                    ids.push((id.to_owned(), (first..out.len()).collect()));
+                    ids.push(crate::odp_anim::Target {
+                        id: id.to_owned(),
+                        shapes: (first..out.len()).collect(),
+                        paragraph: None,
+                    });
                 }
             }
         }
@@ -1341,7 +1581,13 @@ impl Ctx<'_> {
                     anchor: style.anchor.clone(),
                     paragraphs: Vec::new(),
                 };
-                self.paragraphs(c, &style, (0, None), &mut cell.paragraphs, depth + 1);
+                self.paragraphs(
+                    c,
+                    &style,
+                    ListPlace::default(),
+                    &mut cell.paragraphs,
+                    depth + 1,
+                );
                 for _ in 0..n {
                     count += 1;
                     if count > MAX_CELLS {
@@ -1368,6 +1614,16 @@ impl Ctx<'_> {
             fill: style.fill.clone(),
             stroke: style.stroke.clone(),
             stroke_width: style.stroke_width,
+            autofit: match (style.shrink, style.grow) {
+                (Some((true, font_scale, line_reduction)), _) => Some(OdpAutofit::Shrink {
+                    font_scale,
+                    line_reduction,
+                }),
+                (_, Some(true)) => Some(OdpAutofit::Grow),
+                // A height that stays, alone, is what every shape has that says nothing.
+                (None, _) => None,
+                (Some(_), _) => Some(OdpAutofit::None),
+            },
             anchor: style.anchor.clone(),
             gradient: style.gradient.clone(),
             hatch: style.hatch.clone(),
@@ -1481,7 +1737,13 @@ impl Ctx<'_> {
         }
         (s.x, s.y, s.cx, s.cy) = (x, y, cx.max(0), cy.max(0));
         let text_root = e.child(DRAW, "text-box").unwrap_or(e);
-        self.paragraphs(text_root, &style, (0, None), &mut s.paragraphs, depth + 1);
+        self.paragraphs(
+            text_root,
+            &style,
+            ListPlace::default(),
+            &mut s.paragraphs,
+            depth + 1,
+        );
         if e.name == "frame"
             && s.image.is_none()
             && s.table.is_none()
@@ -1518,6 +1780,17 @@ fn walk<'a>(
             }
             _ => {}
         }
+    }
+}
+
+/// The properties of a space or break: those around it, with the link it was written in.
+fn linked<'a>(e: &Element, base: &'a Props) -> std::borrow::Cow<'a, Props> {
+    match e.attr(crate::ns::BO, "href") {
+        Some(href) if base.link.is_none() => std::borrow::Cow::Owned(Props {
+            link: Some(href.to_owned()),
+            ..base.clone()
+        }),
+        _ => std::borrow::Cow::Borrowed(base),
     }
 }
 

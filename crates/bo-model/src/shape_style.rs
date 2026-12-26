@@ -52,6 +52,20 @@ pub struct ShapePicture {
     pub alpha: i32,
 }
 
+/// §20.1.8.47 pattFill: a preset pattern of two colours.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShapePattern {
+    /// §20.1.10.51 ST_PresetPatternVal.
+    pub preset: String,
+    /// Foreground `0xRRGGBB`.
+    pub fg: u32,
+    /// Background `0xRRGGBB`.
+    pub bg: u32,
+    /// Opacity of the foreground and of the background (1/1000 %).
+    pub alpha: [i32; 2],
+}
+
 /// Fill (other than a solid colour), transparency and effects of a shape.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -62,6 +76,9 @@ pub struct ShapeStyle {
     /// Picture or texture fill.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<ShapePicture>,
+    /// Pattern fill.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<ShapePattern>,
     /// Opacity of the solid fill (1/1000 %); `None` = opaque.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill_alpha: Option<i32>,
@@ -154,10 +171,23 @@ impl LineFormat {
 }
 
 impl ShapeStyle {
+    /// Back to a solid fill: no gradient, picture or pattern.
+    pub fn clear_paint(&mut self) {
+        self.gradient = None;
+        self.picture = None;
+        self.pattern = None;
+    }
+
+    /// The fill is a gradient, a picture or a pattern.
+    pub fn has_paint(&self) -> bool {
+        self.gradient.is_some() || self.picture.is_some() || self.pattern.is_some()
+    }
+
     /// Nothing beyond a plain solid fill.
     pub fn is_empty(&self) -> bool {
         self.gradient.is_none()
             && self.picture.is_none()
+            && self.pattern.is_none()
             && self.fill_alpha.is_none_or(|a| a >= 100_000)
             && self.line_alpha.is_none_or(|a| a >= 100_000)
             && self.effects.as_ref().is_none_or(PicEffects::is_empty)

@@ -118,6 +118,14 @@ describe('PrintPanel', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('names the balloons of deleted and moved text in the interface language', async () => {
+    const h = fakeHost();
+    panel('doc', h);
+    await waitFor(() =>
+      expect(last(h.previews).doc?.labels).toEqual({ deleted: 'Deleted', moved: 'Moved' }),
+    );
+  });
+
   it('shows a bad range and disables printing', async () => {
     const h = fakeHost();
     panel('slide', h);

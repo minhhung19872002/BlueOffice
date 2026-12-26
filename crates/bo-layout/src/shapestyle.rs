@@ -127,6 +127,15 @@ pub(crate) fn styled(
     let line_alpha = style.line_alpha.map_or(1.0, opacity);
     let paint = if let Some(g) = &style.gradient {
         Some(gradient_paint(g, w, h))
+    } else if let Some(p) = &style.pattern {
+        // §20.1.8.47 pattFill; an unknown preset is half and half.
+        Some(PathPaint::Pattern {
+            rect: [0.0, 0.0, w, h],
+            tile: bo_drawingml::pattern::tile(&p.preset)
+                .unwrap_or([0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55]),
+            fg: (rgb(p.fg), opacity(p.alpha[0])),
+            bg: (rgb(p.bg), opacity(p.alpha[1])),
+        })
     } else {
         style.picture.as_ref().map(|p| {
             let tile = p.tile.then(|| {
@@ -432,7 +441,9 @@ pub(crate) fn warp_text(
         return Vec::new();
     };
     // Glyph outlines in box points, one path per fragment.
-    let mut runs: Vec<(Vec<Seg>, Color)> = Vec::new();
+    let mut runs = Vec::new();
+    // The turn of the shape, shared by its lines.
+    let turn = lines.iter().find_map(|l| l.rotation);
     let mut ink: Option<[f64; 4]> = None;
     let mut grow = |x: f64, y: f64| {
         let b = ink.get_or_insert([x, y, x, y]);
@@ -480,7 +491,7 @@ pub(crate) fn warp_text(
                 }
             }
             if !segs.is_empty() {
-                runs.push((segs, f.color));
+                runs.push((segs, f.color, f.fx.clone()));
             }
         }
     }
@@ -493,7 +504,7 @@ pub(crate) fn warp_text(
     let to = |v: f64| v as f32;
     let out = runs
         .into_iter()
-        .map(|(segs, color)| {
+        .map(|(segs, color, fx)| {
             let local: Vec<Seg> = segs
                 .iter()
                 .map(|s| match *s {
@@ -526,16 +537,14 @@ pub(crate) fn warp_text(
                     Seg::Close => PathCmd::Z,
                 })
                 .collect();
-            ShapePath {
-                segs,
-                fill: Some(color),
-                stroke: None,
-                style: None,
-            }
+            (segs, color, fx)
         })
         .collect();
+    let out = crate::warpfx::warped_paths(out, turn.as_ref());
     for l in lines.iter_mut() {
         for f in &mut l.fragments {
+            // Nothing is left for the line to draw: its effects are in the paths.
+            f.fx = None;
             f.glyphs = std::sync::Arc::from(Vec::new());
         }
     }

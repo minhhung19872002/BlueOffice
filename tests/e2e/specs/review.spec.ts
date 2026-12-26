@@ -128,6 +128,24 @@ test('comments: add, reply, resolve and delete', async ({ page }) => {
   await expect(page.getByTestId('comment')).toHaveCount(0);
 });
 
+test('comments: a long quoted text ends inside its frame', async ({ page }) => {
+  await newDocument(page);
+  await page.keyboard.insertText(
+    'Hợp đồng có hiệu lực mười hai tháng kể từ ngày hai bên ký. '.repeat(3),
+  );
+  await page.keyboard.press('Control+a');
+  await page.getByRole('tab', { name: 'Xem lại' }).click();
+  await runDocCommand(page, 'review.newComment');
+  await page.getByTestId('comment-input').fill('Làm rõ thời hạn');
+  await page.getByTestId('comment-add').click();
+  const frame = page.getByTestId('comment');
+  const quote = frame.getByText('“Hợp đồng');
+  await expect(quote).toBeVisible();
+  const outer = (await frame.boundingBox())!;
+  const inner = (await quote.boundingBox())!;
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width);
+});
+
 test('compare with the original: the differences become tracked changes', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

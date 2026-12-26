@@ -61,17 +61,7 @@ pub fn parse_transition(el: &XmlElement, key: u16) -> Option<Transition> {
         .elements()
         .find(|c| !matches!(c.local(), "sndAc" | "extLst"))
     {
-        out.kind = Some(match fx.name.as_str() {
-            "p:cut" => TransitionKind::Cut,
-            "p:fade" => TransitionKind::Fade,
-            "p:push" => TransitionKind::Push,
-            "p:wipe" => TransitionKind::Wipe,
-            "p:cover" => TransitionKind::Cover,
-            "p:pull" => TransitionKind::Pull,
-            "p:split" => TransitionKind::Split,
-            "p:random" => TransitionKind::Random,
-            other => TransitionKind::Other(other.trim_start_matches("p:").to_owned()),
-        });
+        out.kind = Some(kind_named(&fx.name));
         out.attrs = fx
             .attrs
             .iter()
@@ -221,6 +211,22 @@ fn source_effect(t: &Transition, name: &str) -> Option<XmlElement> {
         .find(|c| !matches!(c.local(), "sndAc" | "extLst"))
         .filter(|c| c.name == name)
         .cloned()
+}
+
+#[must_use]
+/// The kind of an effect element (`p:fade`, `fade`, `p14:vortex`).
+pub fn kind_named(name: &str) -> TransitionKind {
+    match name.trim_start_matches("p:") {
+        "cut" => TransitionKind::Cut,
+        "fade" => TransitionKind::Fade,
+        "push" => TransitionKind::Push,
+        "wipe" => TransitionKind::Wipe,
+        "cover" => TransitionKind::Cover,
+        "pull" => TransitionKind::Pull,
+        "split" => TransitionKind::Split,
+        "random" => TransitionKind::Random,
+        other => TransitionKind::Other(other.to_owned()),
+    }
 }
 
 /// Serialize a transition: the source when unchanged, otherwise a new element
@@ -1574,6 +1580,65 @@ pub fn custom_path_effect(spid: u32, dur: u32, path: &str) -> XmlElement {
                 .child(El::new("p:childTnLst").child(motion).done())
                 .done(),
         )
+        .done()
+}
+
+/// The `p:par` of a call to clip `spid`: §19.5.29 cTn `presetClass="mediacall"` with a §19.5
+/// cmd of type `call` (preset 1 plays, 2 pauses or resumes, 3 stops).
+pub(crate) fn media_call_effect(spid: u32, command: &str) -> XmlElement {
+    let preset = match command {
+        "togglePause" => 2,
+        "stop" => 3,
+        _ => 1,
+    };
+    let cmd = El::new("p:cmd")
+        .a("type", "call")
+        .a("cmd", command)
+        .child(
+            El::new("p:cBhvr")
+                .child(
+                    El::new("p:cTn")
+                        .a("id", 2)
+                        .a("dur", 1)
+                        .a("fill", "hold")
+                        .done(),
+                )
+                .child(tgt(spid))
+                .done(),
+        )
+        .done();
+    El::new("p:par")
+        .child(
+            El::new("p:cTn")
+                .a("id", 1)
+                .a("presetID", preset)
+                .a("presetClass", "mediacall")
+                .a("presetSubtype", 0)
+                .a("fill", "hold")
+                .a("nodeType", "clickEffect")
+                .child(cond("0"))
+                .child(El::new("p:childTnLst").child(cmd).done())
+                .done(),
+        )
+        .done()
+}
+
+/// The media node of clip `spid` (§19.5 video, §19.5 audio; §19.5 cMediaNode).
+pub(crate) fn media_node(spid: u32, video: bool) -> XmlElement {
+    let media = El::new("p:cMediaNode")
+        .a("vol", 100_000)
+        .child(
+            El::new("p:cTn")
+                .a("id", 1)
+                .a("fill", "hold")
+                .a("display", 0)
+                .child(cond("indefinite"))
+                .done(),
+        )
+        .child(tgt(spid))
+        .done();
+    El::new(if video { "p:video" } else { "p:audio" })
+        .child(media)
         .done()
 }
 

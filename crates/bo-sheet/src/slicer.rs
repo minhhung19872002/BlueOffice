@@ -598,8 +598,7 @@ pub(crate) fn frame_name(wb: &Workbook, caption: &str) -> String {
 /// placed at `at` (top-left cell) on sheet `sheet`. Returns the slicer's index on the sheet.
 ///
 /// # Errors
-/// An unknown pivot table or field, a calculated or grouping field, or a pivot table over the
-/// data model (its tables take table slicers).
+/// An unknown pivot table or field, a calculated or grouping field, or a data model measure.
 pub fn insert_pivot_slicer(
     wb: &mut Workbook,
     sheet: usize,
@@ -618,9 +617,7 @@ pub fn insert_pivot_slicer(
         .and_then(|s| s.pivots.get(pivot))
         .ok_or("no such pivot table")?;
     let (cache_id, pivot_name) = (pt.cache_id, pt.name.clone());
-    if crate::datamodel::pivot::is_model_cache(wb, cache_id) {
-        return Err("not available for a pivot table over the data model".into());
-    }
+    let model = crate::datamodel::pivot::is_model_cache(wb, cache_id);
     let field_of = |wb: &Workbook| {
         wb.pivot_caches
             .iter()
@@ -629,7 +626,7 @@ pub fn insert_pivot_slicer(
             .cloned()
     };
     let mut f = field_of(wb).ok_or("unknown pivot field")?;
-    if f.formula.is_some() || f.derived {
+    if f.formula.is_some() || f.derived || (model && f.name.starts_with('[')) {
         return Err("a slicer needs a source field".into());
     }
     if f.group
@@ -662,8 +659,13 @@ pub fn insert_pivot_slicer(
             )
         })
         .collect();
-    let cache = cache_name(wb, &f.name);
-    let name = frame_name(wb, &f.name);
+    // Over the data model a field is `Table[Column]`: the slicer shows the column.
+    let caption = match f.name.split_once('[') {
+        Some((_, c)) if model => c.strip_suffix(']').unwrap_or(c).to_owned(),
+        _ => f.name.clone(),
+    };
+    let cache = cache_name(wb, &caption);
+    let name = frame_name(wb, &caption);
     wb.defined_names.push(bo_model::sheet::DefinedName {
         name: cache.clone(),
         formula: "#N/A".into(),
@@ -672,7 +674,7 @@ pub fn insert_pivot_slicer(
     let slicers = &mut wb.sheets[sheet].slicers;
     slicers.push(bo_model::sheet::Slicer {
         name,
-        caption: f.name.clone(),
+        caption,
         cache,
         source: SlicerSource::Pivot {
             field: f.name,

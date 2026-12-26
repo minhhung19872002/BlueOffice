@@ -201,19 +201,23 @@ test.describe('Home › Font', () => {
     await expect(fillBar).toHaveAttribute('data-color', 'FFFF00');
     await cmd(page, 'format.fillColorLast').click();
     let dialog = await formatCells(page, 'B2', 'Tô nền');
-    await expect(dialog.getByTestId('fill-color-input')).toHaveValue('#ffff00');
+    await expect(
+      dialog.locator('[data-color="FFFF00"][aria-pressed="true"]').first(),
+    ).toBeVisible();
     await page.keyboard.press('Escape');
     // Pick another fill from the palette: the button takes it and applies it elsewhere.
     await goTo(page, 'C3');
     await cmd(page, 'format.fillColor').click();
     const palette = page.getByTestId('color-menu');
-    const picked = await palette.locator('[data-color]').nth(3).getAttribute('data-color');
-    await palette.locator('[data-color]').nth(3).click();
+    const picked = await palette.locator('[data-color="00B050"]').getAttribute('data-color');
+    await palette.locator('[data-color="00B050"]').click();
     await expect(fillBar).toHaveAttribute('data-color', picked!);
     await goTo(page, 'D4');
     await cmd(page, 'format.fillColorLast').click();
     dialog = await formatCells(page, 'D4', 'Tô nền');
-    await expect(dialog.getByTestId('fill-color-input')).toHaveValue(`#${picked!.toLowerCase()}`);
+    await expect(
+      dialog.locator(`[data-color="${picked!}"][aria-pressed="true"]`).first(),
+    ).toBeVisible();
     await page.keyboard.press('Escape');
     // Font colour: red by default.
     await expect(cmd(page, 'format.fontColorLast').locator('[data-color]')).toHaveAttribute(
@@ -237,7 +241,13 @@ test.describe('Home › Borders and alignment', () => {
     // top / right / bottom / left of the cells: only the bottom row of the range.
     const borders = async (ref: string) => {
       const d = await formatCells(page, ref, 'Viền');
-      const text = await d.locator('p').last().textContent();
+      const line = (side: string) => d.getByTestId(`format-cells-edge-${side}`);
+      const sides = await Promise.all(
+        ['top', 'right', 'bottom', 'left'].map(
+          async (side) => (await line(side).getAttribute('data-line')) || '–',
+        ),
+      );
+      const text = sides.every((x) => x === '–') ? 'Không' : sides.join(' / ');
       await page.keyboard.press('Escape');
       return text;
     };

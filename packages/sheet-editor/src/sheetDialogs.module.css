@@ -1,0 +1,173 @@
+/* Pages of the desktop-style dialogs of BlueSheet (with the controls of packages/ui). */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 262px;
+  padding: 10px;
+  border: 1px solid var(--bo-border);
+  background: var(--bo-surface);
+}
+
+.row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.column > :global(label) > select {
+  width: 160px;
+}
+
+.checks {
+  padding-top: 16px;
+}
+
+.last {
+  margin-top: auto;
+}
+
+.wide {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  max-width: 320px;
+}
+
+.wide input {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--bo-gray-9);
+  border-radius: 2px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.wide input:disabled,
+.column textarea:disabled,
+.column input:disabled {
+  background: var(--bo-surface-2);
+  color: var(--bo-text-muted);
+}
+
+.pickButton {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--bo-gray-9);
+  border-radius: 2px;
+  background: var(--bo-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.pickButton:hover {
+  background: var(--bo-hover);
+}
+
+.pickButton:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -2px;
+}
+
+.hint {
+  margin: 0;
+  color: var(--bo-text-muted);
+}
+
+.text {
+  margin: 0;
+  padding: 8px 0 4px;
+  white-space: pre-line;
+}
+
+.grow {
+  flex: 1;
+}
+
+.styleIcon {
+  display: grid;
+  place-items: center;
+  width: 160px;
+  height: 64px;
+}
+
+/* A dialog waiting for a range of the sheet: its box alone, over the grid. */
+.pickBar {
+  position: fixed;
+  top: 96px;
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: min(520px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--bo-border);
+  border-radius: 6px;
+  background: var(--bo-surface-2);
+  color: var(--bo-text);
+  box-shadow: var(--bo-shadow-3);
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+
+.pickBar label {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.pickBar label > span {
+  white-space: nowrap;
+}
+
+.pickBar input {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--bo-gray-9);
+  border-radius: 2px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+}
+
+/* The input message of a validation rule, beside its cell. */
+.inputMessage {
+  position: absolute;
+  z-index: 3;
+  max-width: 240px;
+  padding: 6px 8px;
+  border: 1px solid #9a9a72;
+  background: #fffde1;
+  color: #1b1b1b;
+  box-shadow: var(--bo-shadow-2);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.inputMessage strong {
+  display: block;
+}

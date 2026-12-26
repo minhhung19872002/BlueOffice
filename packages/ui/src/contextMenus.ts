@@ -108,6 +108,8 @@ export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
 export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
   cell: [
     ...CLIPBOARD,
+    // Side menus, filled by the editor: the kinds of paste, the filters, the sort orders.
+    'menu.paste',
     'edit.pasteSpecial',
     '-',
     // Insert… / Delete… ask how the other cells shift (or take whole rows / columns).
@@ -115,18 +117,21 @@ export const SHEET_MENUS: Record<SheetMenuContext, MenuSpec> = {
     'cells.delete',
     'edit.clear',
     '-',
-    'data.sortAsc',
-    'data.sortDesc',
-    'data.filter',
+    'format.quickAnalysis',
+    'menu.filter',
+    'menu.sort',
+    '-',
+    'review.newComment',
+    'review.newNote',
+    'review.deleteNote',
+    'review.showNote',
     '-',
     'format.cells',
     'data.validation',
     'insert.pictureInCell',
-    '-',
-    'review.newNote',
-    'review.deleteNote',
-    'review.showNote',
-    'review.newComment',
+    'edit.pickFromList',
+    'formulas.defineName',
+    'insert.link',
   ],
   rowHeader: [
     ...CLIPBOARD,

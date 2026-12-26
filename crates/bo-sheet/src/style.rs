@@ -10,9 +10,10 @@
 //! `cellStyleXfs`) use BlueSheet's own palette.
 
 use crate::numfmt::{builtin_format, format_code, Locale};
+use crate::style_area::restyle_area;
 use bo_model::sheet::{
     Border, BorderEdge, CellAlignment, CellProtection, CellRange, CellStyle, CellXf, Fill, Font,
-    SheetColor, Stylesheet, Workbook, Worksheet,
+    GradientFill, SheetColor, Stylesheet, Workbook, Worksheet,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -48,9 +49,12 @@ pub struct StylePatch {
     pub fill_color: Option<String>,
     /// Pattern of the fill (§18.18.55 `ST_PatternType`, e.g. `gray125`, `lightUp`); drawn in
     /// `pattern_color` over `fill_color` (the background). `solid` / empty: a solid fill.
+    /// `keep`: only the colours given change, each cell keeps its pattern.
     pub fill_pattern: Option<String>,
     /// Pattern colour `RRGGBB` (empty = automatic, black).
     pub pattern_color: Option<String>,
+    /// Gradient (§18.8.24 `gradientFill`); goes before the pattern and its colours.
+    pub gradient: Option<GradientSpec>,
     /// `vertAlign` (§18.4.14): `superscript`, `subscript` or `baseline`.
     pub vert_align: Option<String>,
     /// Horizontal alignment (§18.18.40 `ST_HorizontalAlignment`).
@@ -65,10 +69,53 @@ pub struct StylePatch {
     pub rotation: Option<u32>,
     /// `shrinkToFit` (§18.8.1): scale the font so the text fits the cell width.
     pub shrink: Option<bool>,
+    /// `readingOrder` (§18.8.1): 0 context, 1 left-to-right, 2 right-to-left.
+    pub reading_order: Option<u32>,
+    /// `justifyLastLine` (§18.8.1): distributed text fills its last line too.
+    pub justify_last_line: Option<bool>,
     /// `protection/@locked` (§18.8.33): edits are refused while the sheet is protected.
     pub locked: Option<bool>,
     /// `protection/@hidden` (§18.8.33): the formula is not shown while protected.
     pub formula_hidden: Option<bool>,
+}
+
+/// A gradient fill (§18.8.24): `linear` at `degree`, or `path` from an inner rectangle given by
+/// its distances from the cell's sides (0–1).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GradientSpec {
+    /// The colours come from an inner rectangle (`type="path"`).
+    pub path: bool,
+    /// Angle of a linear gradient, clockwise from left to right.
+    pub degree: f64,
+    /// Inner rectangle: left, right, top, bottom.
+    pub inner: [f64; 4],
+    /// Position (0–1) and `RRGGBB` of each colour.
+    pub stops: Vec<(f64, String)>,
+}
+
+impl GradientSpec {
+    fn fill(&self) -> Option<Fill> {
+        let stops: Vec<(f64, SheetColor)> = self
+            .stops
+            .iter()
+            .filter(|(at, _)| at.is_finite())
+            .filter_map(|(at, c)| Some((at.clamp(0.0, 1.0), color_of(c)?)))
+            .collect();
+        let side = |i: usize| Some(self.inner[i].clamp(0.0, 1.0)).filter(|v| self.path && *v > 0.0);
+        (stops.len() >= 2).then(|| {
+            Fill::Gradient(GradientFill {
+                kind: self.path.then(|| "path".to_owned()),
+                degree: (!self.path && self.degree.is_finite() && self.degree != 0.0)
+                    .then_some(self.degree),
+                left: side(0),
+                right: side(1),
+                top: side(2),
+                bottom: side(3),
+                stops,
+            })
+        })
+    }
 }
 
 /// Which edges a border command draws.
@@ -163,8 +210,23 @@ pub struct FormatState {
     pub formula_hidden: bool,
 }
 
-/// `RRGGBB` → colour, `""` → `None`.
-fn color_of(hex: &str) -> Option<SheetColor> {
+/// `RRGGBB` → colour, `""` → `None`; `RRGGBB@4` and `RRGGBB@4,-0.25` name a theme colour
+/// (index and tint, §18.8.3 color) that follows the theme, the digits are how it looks now.
+pub fn color_of(text: &str) -> Option<SheetColor> {
+    let (hex, theme) = match text.split_once('@') {
+        Some((hex, theme)) => (hex, Some(theme)),
+        None => (text, None),
+    };
+    if let Some(theme) = theme {
+        let (index, tint) = theme.split_once(',').unwrap_or((theme, "0"));
+        let index: u32 = index.trim().parse().ok().filter(|i| *i < 12)?;
+        let tint: f64 = tint.trim().parse().ok()?;
+        return Some(SheetColor {
+            theme: Some(index),
+            tint: (tint != 0.0).then(|| tint.clamp(-1.0, 1.0)),
+            ..SheetColor::default()
+        });
+    }
     let h = hex.trim().trim_start_matches('#');
     (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()))
         .then(|| SheetColor::rgb(&h.to_ascii_uppercase()))
@@ -253,6 +315,12 @@ fn patch_alignment(base: Option<&CellAlignment>, p: &StylePatch) -> Option<CellA
     if let Some(sh) = p.shrink {
         a.shrink_to_fit = sh;
     }
+    if let Some(o) = p.reading_order {
+        a.reading_order = (1..=2).contains(&o).then_some(o);
+    }
+    if let Some(j) = p.justify_last_line {
+        a.justify_last_line = j;
+    }
     (a != CellAlignment::default()).then_some(a)
 }
 
@@ -274,6 +342,64 @@ fn touches_alignment(p: &StylePatch) -> bool {
         || p.indent.is_some()
         || p.rotation.is_some()
         || p.shrink.is_some()
+        || p.reading_order.is_some()
+        || p.justify_last_line.is_some()
+}
+
+/// The fill of a cell with the pattern `kind` (`None`: its own) and the colours of `patch`; a
+/// colour not given stays as the cell has it (§18.8.32: a solid fill has its colour in
+/// `fgColor`, a pattern draws `fgColor` over `bgColor`).
+fn mixed_fill(
+    styles: &mut Stylesheet,
+    fill_id: u32,
+    kind: Option<&str>,
+    patch: &StylePatch,
+) -> u32 {
+    let base = match styles.fills.get(fill_id as usize) {
+        Some(Fill::Pattern(p)) => p.clone(),
+        _ => bo_model::sheet::PatternFill::default(),
+    };
+    let plain = matches!(base.pattern.as_deref(), None | Some("none"));
+    let solid = base.pattern.as_deref() == Some("solid");
+    let (own_bg, own_fg) = if solid {
+        (base.fg, None)
+    } else if plain {
+        (None, None)
+    } else {
+        (base.bg, base.fg)
+    };
+    let auto = |indexed: u32| SheetColor {
+        indexed: Some(indexed),
+        ..SheetColor::default()
+    };
+    let bg = match patch.fill_color.as_deref() {
+        None => own_bg,
+        Some(c) => color_of(c),
+    };
+    let kind = match kind {
+        Some(k) => k.to_owned(),
+        None if plain || solid => "solid".to_owned(),
+        None => base.pattern.unwrap_or_default(),
+    };
+    if kind == "solid" {
+        return match bg {
+            Some(c) => styles.add_fill(Fill::Pattern(bo_model::sheet::PatternFill {
+                pattern: Some(kind),
+                fg: Some(c),
+                bg: Some(auto(64)),
+            })),
+            None => 0,
+        };
+    }
+    let fg = match patch.pattern_color.as_deref() {
+        None => own_fg,
+        Some(c) => color_of(c),
+    };
+    styles.add_fill(Fill::Pattern(bo_model::sheet::PatternFill {
+        pattern: Some(kind),
+        fg: Some(fg.unwrap_or_else(|| auto(64))),
+        bg: Some(bg.unwrap_or_else(|| auto(65))),
+    }))
 }
 
 /// New `cellXfs` index for `xf` with `patch` applied.
@@ -297,33 +423,13 @@ pub fn patched_xf(styles: &mut Stylesheet, xf: u32, patch: &StylePatch) -> u32 {
         .fill_pattern
         .as_deref()
         .map(str::trim)
-        .filter(|p| !p.is_empty() && *p != "solid" && *p != "none");
-    if let Some(kind) = pattern {
-        // §18.8.32 patternFill: fgColor draws the pattern over bgColor.
-        let fg = match patch
-            .pattern_color
-            .as_deref()
-            .filter(|c| color_of(c).is_some())
-        {
-            Some(c) => SheetColor::rgb(c.trim().trim_start_matches('#')),
-            None => SheetColor::rgb("000000"),
-        };
-        let bg = patch
-            .fill_color
-            .as_deref()
-            .filter(|c| color_of(c).is_some())
-            .map_or(
-                SheetColor {
-                    indexed: Some(64),
-                    ..SheetColor::default()
-                },
-                |c| SheetColor::rgb(c.trim().trim_start_matches('#')),
-            );
-        x.fill_id = styles.add_fill(Fill::Pattern(bo_model::sheet::PatternFill {
-            pattern: Some(kind.to_owned()),
-            fg: Some(fg),
-            bg: Some(bg),
-        }));
+        .filter(|p| !p.is_empty() && *p != "none");
+    if let Some(fill) = patch.gradient.as_ref().and_then(GradientSpec::fill) {
+        x.fill_id = styles.add_fill(fill);
+        x.apply_fill = Some(true);
+    } else if let Some(kind) = pattern {
+        let kind = (kind != "keep").then_some(kind);
+        x.fill_id = mixed_fill(styles, x.fill_id, kind, patch);
         x.apply_fill = Some(true);
     } else if let Some(c) = &patch.fill_color {
         // §18.8.20: fills 0 (none) and 1 (gray125) are reserved.
@@ -385,7 +491,7 @@ pub fn apply_patch(wb: &mut Workbook, sheet: usize, range: CellRange, patch: &St
         return false;
     };
     let mut memo = HashMap::new();
-    restyle(ws, range, |old, _, _| {
+    restyle_area(ws, range, |old, _, _| {
         *memo
             .entry(old)
             .or_insert_with(|| patched_xf(styles, old, patch))
@@ -422,7 +528,7 @@ pub fn apply_borders(wb: &mut Workbook, sheet: usize, range: CellRange, spec: &B
         spec.preset,
         BorderPreset::DiagonalDown | BorderPreset::DiagonalUp | BorderPreset::NoDiagonal
     );
-    restyle(ws, range, |old, r, c| {
+    restyle_area(ws, range, |old, r, c| {
         // Which edges (top, right, bottom, left) this cell gets.
         let sides = match spec.preset {
             BorderPreset::DiagonalDown | BorderPreset::DiagonalUp | BorderPreset::NoDiagonal => {
@@ -995,7 +1101,7 @@ pub fn apply_named_style(wb: &mut Workbook, sheet: usize, range: CellRange, name
     if let Some(num) = number {
         // A number style changes only the number format (its "style includes" are the
         // number format alone); the rest of each cell's format stays.
-        return restyle(ws, range, |old, _, _| {
+        return restyle_area(ws, range, |old, _, _| {
             *memo.entry(old).or_insert_with(|| {
                 let xf = styles.xf(old).cloned().unwrap_or_default();
                 styles.add_xf(CellXf {
@@ -1007,7 +1113,7 @@ pub fn apply_named_style(wb: &mut Workbook, sheet: usize, range: CellRange, name
             })
         });
     }
-    restyle(ws, range, |old, _, _| {
+    restyle_area(ws, range, |old, _, _| {
         *memo.entry(old).or_insert_with(|| {
             let num = styles.xf(old).map_or(0, |x| x.num_fmt_id);
             styles.add_xf(CellXf {
@@ -1137,7 +1243,7 @@ pub fn format_state(
 ) -> FormatState {
     let styles = &wb.styles;
     let ws = wb.sheets.get(sheet);
-    let style = ws.and_then(|ws| ws.cell(row, col)).map_or(0, |c| c.style);
+    let style = ws.map_or(0, |ws| crate::style_area::style_at(ws, row, col));
     let xf = styles.xf(style).cloned().unwrap_or_default();
     let font = styles
         .fonts
@@ -1520,9 +1626,18 @@ mod tests {
     }
 
     #[test]
+    fn a_colour_can_name_the_theme() {
+        let c = color_of("8EAADB@4,0.4").unwrap();
+        assert_eq!((c.theme, c.tint, c.rgb), (Some(4), Some(0.4), None));
+        assert_eq!(color_of("4472C4@4").unwrap().tint, None);
+        assert_eq!(color_of("ff0000").unwrap().rgb.as_deref(), Some("FFFF0000"));
+        assert!(color_of("4472C4@x").is_none() && color_of("4472C4@40").is_none());
+    }
+
+    #[test]
     fn huge_ranges_are_refused() {
         let mut wb = Workbook::new();
-        let all = CellRange::new(CellRef::new(0, 0), CellRef::new(1_048_575, 16_383));
+        let all = CellRange::new(CellRef::new(0, 0), CellRef::new(1_048_574, 16_382));
         assert!(!apply_patch(
             &mut wb,
             0,

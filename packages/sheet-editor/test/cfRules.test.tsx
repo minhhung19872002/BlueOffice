@@ -4,7 +4,10 @@ import type { CfRuleInfo, SheetCommand, SheetHost } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CfManagerDialog, defaultIconOptions, iconCount, IconSetEditor } from '../src/cfRules';
+import { CfManagerDialog } from '../src/cfManager';
+import { CfMenu } from '../src/cfMenu';
+import { CfQuickDialog, CfRuleDialog } from '../src/cfRuleDialog';
+import { defaultIconOptions, iconCount, IconSetEditor } from '../src/cfRules';
 
 afterEach(cleanup);
 
@@ -100,5 +103,74 @@ describe('conditional formatting editors', () => {
         op: { op: 'moveUp' },
       }),
     );
+  });
+
+  const plain = (answers: Partial<Record<SheetCommand['cmd'], unknown>> = {}) =>
+    ({
+      exec: vi.fn(async (cmd: SheetCommand) => answers[cmd.cmd] ?? { ok: true }),
+    }) as unknown as SheetHost;
+
+  it('the menu opens side menus with ready rules', async () => {
+    const onQuick = vi.fn();
+    const onRule = vi.fn();
+    const onClear = vi.fn();
+    const close = vi.fn();
+    wrap(
+      <CfMenu
+        host={plain({ iconPictures: {} })}
+        close={close}
+        inTable={false}
+        inPivot={false}
+        onQuick={onQuick}
+        onRule={onRule}
+        onNew={vi.fn()}
+        onClear={onClear}
+        onManage={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('Mark cells by value'));
+    fireEvent.click(screen.getByText('Greater than…'));
+    expect(onQuick).toHaveBeenCalledWith('greater');
+    expect(close).toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Colour scales'));
+    fireEvent.click(screen.getByLabelText('Green, yellow, red'));
+    expect(onRule.mock.calls[0]![0]).toMatchObject({ kind: 'colorScale' });
+    fireEvent.click(screen.getByText('Remove rules'));
+    fireEvent.click(screen.getByText('From the whole sheet'));
+    expect(onClear).toHaveBeenCalledWith('sheet');
+  });
+
+  it('a quick rule asks for its value and gives the chosen look', async () => {
+    const onRule = vi.fn();
+    wrap(
+      <CfQuickDialog
+        rule="greater"
+        host={plain({ checkInput: { ok: true } })}
+        sheet={0}
+        ranges={[{ r0: 0, c0: 0, r1: 4, c1: 0 }]}
+        active={{ row: 0, col: 0 }}
+        onClose={vi.fn()}
+        onRule={onRule}
+      />,
+    );
+    const box = screen.getAllByRole('textbox')[0]!;
+    fireEvent.change(box, { target: { value: '7' } });
+    fireEvent.click(screen.getByText('OK'));
+    await waitFor(() => expect(onRule).toHaveBeenCalled());
+    expect(onRule.mock.calls[0]![0]).toMatchObject({
+      kind: 'cellIs',
+      operator: 'greaterThan',
+      formula1: '7',
+      style: { fill: expect.any(String), fontColor: expect.any(String) },
+    });
+  });
+
+  it('an existing rule opens with its settings and comes back unchanged', async () => {
+    const onRule = vi.fn();
+    const rule = rules[0]!.spec!;
+    wrap(<CfRuleDialog rule={rule} onClose={vi.fn()} onRule={onRule} />);
+    fireEvent.click(screen.getByText('OK'));
+    await waitFor(() => expect(onRule).toHaveBeenCalled());
+    expect(onRule.mock.calls[0]![0]).toEqual(rule);
   });
 });

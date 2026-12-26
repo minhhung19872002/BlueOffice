@@ -755,6 +755,9 @@ pub enum SheetCommand {
         sheet: usize,
         /// Range the rule applies to.
         range: Rng,
+        /// Further ranges of the same rule.
+        #[serde(default)]
+        more: Vec<Rng>,
         /// The rule (type, operator, formulas, format).
         rule: CfRuleSpec,
         /// Apply the rule to the values of the pivot table covering the range's first
@@ -806,6 +809,193 @@ pub enum SheetCommand {
         /// all other cells with the same settings").
         #[serde(default)]
         also: Vec<Rng>,
+    },
+    /// The data validation of a selection as the dialog shows it (read only).
+    ValidationRules {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Selected ranges.
+        ranges: Vec<Rng>,
+        /// 0-based row of the active cell.
+        row: u32,
+        /// 0-based column of the active cell.
+        col: u32,
+    },
+    /// Sets the data validation of a selection from what the dialog holds: texts in the
+    /// user's notation, formulas as seen from the active cell.
+    SetValidationRule {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Selected ranges.
+        ranges: Vec<Rng>,
+        /// 0-based row of the active cell.
+        row: u32,
+        /// 0-based column of the active cell.
+        col: u32,
+        /// The validation rule.
+        spec: ValidationSpec,
+        /// Change every cell with the same settings as the rule that was shown.
+        #[serde(default)]
+        same: bool,
+        /// Take a formula whose value is an error now.
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Go To Special: the cells of a kind as ranges (read only).
+    SpecialCells {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Where to look; one cell stands for the whole sheet.
+        ranges: Vec<Rng>,
+        /// 0-based row of the active cell.
+        row: u32,
+        /// 0-based column of the active cell.
+        col: u32,
+        /// What to look for.
+        kind: super::home_cmd::SpecialKind,
+        /// Kinds of values (constants and formulas).
+        #[serde(default)]
+        values: super::home_cmd::ValueKinds,
+        /// Only the cells sharing the rule of the active cell (formatting, validation), only
+        /// direct links (precedents, dependents).
+        #[serde(default)]
+        same: bool,
+    },
+    /// Every cell a search finds, with what it shows and holds (read only).
+    FindCells {
+        /// The search.
+        spec: super::home_cmd::FindSpec,
+    },
+    /// Replaces text and formatting in the cells a search finds, in one step.
+    ReplaceCells {
+        /// The search; values are searched in the text typed.
+        spec: super::home_cmd::FindSpec,
+        /// New text.
+        with: String,
+        /// Formatting for the changed cells.
+        #[serde(default)]
+        format: Option<StylePatch>,
+        /// Only this cell.
+        #[serde(default)]
+        at: Option<At>,
+    },
+    /// Removes the notes and comments of ranges.
+    ClearComments {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Ranges.
+        ranges: Vec<Rng>,
+    },
+    /// Removes the links of ranges; text and formatting stay.
+    ClearLinks {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Ranges.
+        ranges: Vec<Rng>,
+    },
+    /// Copies the last row up or the last column to the left over the range.
+    FillBack {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The range.
+        range: Rng,
+        /// Up instead of to the left.
+        up: bool,
+    },
+    /// The colours of the theme for a colour picker (read only).
+    ThemeColors,
+    /// Standard column width in characters.
+    DefaultWidth {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// New width; absent: only read.
+        #[serde(default)]
+        width: Option<f64>,
+    },
+    /// Breaks the texts of the first column of a range at the width of the range.
+    Justify {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The range.
+        range: Rng,
+        /// The text may run below the range.
+        #[serde(default)]
+        extend: bool,
+    },
+    /// Copies the cells of a range to the same place on other sheets.
+    FillSheets {
+        /// 0-based sheet index of the source.
+        sheet: usize,
+        /// The range.
+        range: Rng,
+        /// The other sheets.
+        sheets: Vec<usize>,
+        /// Values and formulas.
+        contents: bool,
+        /// Formatting.
+        formats: bool,
+    },
+    /// Pastes one side of the copied cells: number formats, widths, notes, rules or links.
+    PasteAspect {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row of the target.
+        row: u32,
+        /// 0-based column of the target.
+        col: u32,
+        /// What is pasted.
+        aspect: super::paste_aspect::PasteAspect,
+        /// Swap rows and columns.
+        #[serde(default)]
+        transpose: bool,
+        /// Selected range the copy is repeated over.
+        #[serde(default)]
+        range: Option<Rng>,
+    },
+    /// The icons of the icon sets as SVG shapes in a 16 × 16 box (read only).
+    IconPictures,
+    /// The formatting the cells of a selection share, `null` for what differs (read only).
+    RangeFormat {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Selected ranges.
+        ranges: Vec<Rng>,
+    },
+    /// Values shown in number formats (read only).
+    NumberSamples {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row of the cell whose value is shown.
+        row: u32,
+        /// 0-based column of that cell.
+        col: u32,
+        /// The formats, with a number to show instead of the cell's value.
+        items: Vec<super::format_cmd::NumberSample>,
+    },
+    /// Formats a selection from the Format Cells dialog in one step: only what is given
+    /// changes.
+    SetRangeFormat {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// Selected ranges.
+        ranges: Vec<Rng>,
+        /// Style properties to change.
+        #[serde(default)]
+        patch: StylePatch,
+        /// Lines to set.
+        #[serde(default)]
+        edges: Vec<bo_sheet::cell_format::EdgeSpec>,
+    },
+    /// Whether an entry breaks the data validation of its cell (read only).
+    CheckInput {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row.
+        row: u32,
+        /// 0-based column.
+        col: u32,
+        /// What was typed.
+        input: String,
     },
     /// The hyperlink on a cell (read only): `{ target, location, display, tooltip }` or
     /// `null` (§18.3.1.47 `hyperlink`).
@@ -1827,7 +2017,7 @@ pub enum SheetCommand {
     SetTabColor {
         /// 0-based sheet index.
         sheet: usize,
-        /// Tab colour `RRGGBB`; `None` or empty removes it.
+        /// Tab colour `RRGGBB` or `RRGGBB@theme,tint`; `None` or empty removes it.
         #[serde(default)]
         color: Option<String>,
     },
@@ -3059,6 +3249,25 @@ fn custom_of(c: &CondSpec) -> CustomFilter {
     }
 }
 
+/// The UI condition of a `customFilter`: [`custom_of`] the other way round.
+fn condition_of(c: &CustomFilter) -> Value {
+    let op = c.operator.as_deref().unwrap_or("equal");
+    let equal = op == "equal";
+    let v = c.val.as_str();
+    let open = v.strip_prefix('*');
+    let close = v.strip_suffix('*').filter(|x| !x.ends_with('~'));
+    let (op, v) = match (open, close) {
+        (Some(_), Some(_)) if v.len() > 2 && (equal || op == "notEqual") => (
+            if equal { "contains" } else { "notContains" },
+            &v[1..v.len() - 1],
+        ),
+        (None, Some(x)) if equal && !x.is_empty() => ("beginsWith", x),
+        (Some(x), None) if equal && !x.is_empty() => ("endsWith", x),
+        _ => (op, v),
+    };
+    json!({ "operator": op, "value": v })
+}
+
 fn replace_text(hay: &str, needle: &str, with: &str, match_case: bool) -> (String, usize) {
     if needle.is_empty() {
         return (hay.to_owned(), 0);
@@ -3198,7 +3407,29 @@ impl SheetEngine {
             }
         };
         match cmd {
+            C::DefaultWidth {
+                sheet,
+                width: Some(_),
+            } => check(ws(*sheet)?, A::FormatColumns),
+            C::ClearLinks { sheet, .. } => check(ws(*sheet)?, A::InsertHyperlinks),
+            C::ClearComments { sheet, .. } => check(ws(*sheet)?, A::Objects),
+            C::PasteAspect { sheet, aspect, .. }
+                if *aspect != super::paste_aspect::PasteAspect::Link =>
+            {
+                check(
+                    ws(*sheet)?,
+                    match aspect {
+                        super::paste_aspect::PasteAspect::Comments => A::Objects,
+                        super::paste_aspect::PasteAspect::Widths => A::FormatColumns,
+                        _ => A::FormatCells,
+                    },
+                )
+            }
+            C::ReplaceCells {
+                format: Some(_), ..
+            } => wb.sheets.iter().try_for_each(|s| check(s, A::FormatCells)),
             C::Format { sheet, .. }
+            | C::SetRangeFormat { sheet, .. }
             | C::Borders { sheet, .. }
             | C::CellStyle { sheet, .. }
             | C::ClearFormats { sheet, .. }
@@ -3208,7 +3439,8 @@ impl SheetEngine {
             | C::AddCf { sheet, .. }
             | C::EditCf { sheet, .. }
             | C::ClearCf { sheet, .. }
-            | C::SetValidation { sheet, .. } => check(ws(*sheet)?, A::FormatCells),
+            | C::SetValidation { sheet, .. }
+            | C::SetValidationRule { sheet, .. } => check(ws(*sheet)?, A::FormatCells),
             C::SetHyperlink { sheet, .. } => check(ws(*sheet)?, A::InsertHyperlinks),
             C::Resize { sheet, rows, .. }
             | C::Autofit { sheet, rows, .. }
@@ -3671,17 +3903,14 @@ impl SheetEngine {
                 })
             }
             C::SetTabColor { sheet, color } => self.edit(sheet, Recalc::No, |wb, _| {
-                let hex = color
-                    .as_deref()
-                    .map(|c| c.trim().trim_start_matches('#').to_ascii_uppercase())
-                    .filter(|c| !c.is_empty());
+                let text = color.as_deref().map(str::trim).filter(|c| !c.is_empty());
                 let ws = &mut wb.sheets[sheet];
-                ws.props.tab_color = match hex {
-                    Some(h) if h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()) => {
-                        // §18.3.1.93 tabColor (ARGB, `rgb` adds the alpha).
-                        Some(bo_model::sheet::SheetColor::rgb(&h))
-                    }
-                    Some(h) => return Err(bad(format!("bad colour '{h}'"))),
+                ws.props.tab_color = match text {
+                    // §18.3.1.93 tabColor: a fixed colour or one of the theme.
+                    Some(c) => Some(
+                        bo_sheet::style::color_of(c)
+                            .ok_or_else(|| bad(format!("bad colour '{c}'")))?,
+                    ),
                     None => None,
                 };
                 Ok(json!({ "ok": true }))
@@ -4772,6 +5001,14 @@ impl SheetEngine {
                             "checked": picked(*y, Some(*m)),
                         })).collect::<Vec<_>>(),
                     })).collect::<Vec<_>>(),
+                    "type": bo_sheet::filter::column_type(wb, ws, af, col_id),
+                    "custom": match current {
+                        Some(ColumnFilter::Custom { and, conditions }) => json!({
+                            "and": and,
+                            "conditions": conditions.iter().map(condition_of).collect::<Vec<_>>(),
+                        }),
+                        _ => Value::Null,
+                    },
                     "dynamic": match current {
                         Some(ColumnFilter::Dynamic { kind, .. }) => Value::from(kind.clone()),
                         _ => Value::Null,
@@ -5107,15 +5344,22 @@ impl SheetEngine {
                 range,
                 rule,
                 pivot: true,
+                ..
             } => self.edit(sheet, Recalc::No, |wb, _| {
                 bo_sheet::cf_manage::add_pivot_rule(wb, sheet, range.r0, range.c0, &rule)
                     .map(|a| json!({ "ok": true, "range": a.to_string() }))
                     .map_err(bad)
             }),
             C::AddCf {
-                sheet, range, rule, ..
+                sheet,
+                range,
+                more,
+                rule,
+                ..
             } => self.edit(sheet, Recalc::No, |wb, _| {
-                bo_sheet::cf::add_rule(wb, sheet, range.range(), &rule)
+                let all = std::iter::once(range).chain(more).map(Rng::range).collect();
+                bo_sheet::cf::add_rule_in(wb, sheet, all, &rule, false)
+                    .is_some()
                     .then_some(json!({ "ok": true }))
                     .ok_or_else(|| bad("invalid rule"))
             }),
@@ -5144,7 +5388,10 @@ impl SheetEngine {
                     return Ok(json!({ "list": null }));
                 };
                 let list = bo_sheet::validation::has_dropdown(dv)
-                    .then(|| bo_sheet::validation::list_items(wb, sheet, dv, &locale));
+                    .then(|| {
+                    let at = (row, col);
+                    bo_sheet::validation::list_items(wb, sheet, dv, at, &locale, self.live.now())
+                });
                 let sqref: Vec<Value> = dv
                     .sqref
                     .iter()
@@ -5177,12 +5424,90 @@ impl SheetEngine {
                 spec,
                 also,
             } => self.edit(sheet, Recalc::No, |wb, _| {
-                let ok = std::iter::once(range)
+                let ranges: Vec<CellRange> = std::iter::once(range)
                     .chain(also)
-                    .all(|r| bo_sheet::validation::set_rule(wb, sheet, r.range(), &spec));
+                    .map(Rng::range)
+                    .collect();
+                let ok = bo_sheet::validation::set_rule(wb, sheet, &ranges, &spec);
                 ok.then_some(json!({ "ok": true }))
                     .ok_or_else(|| bad("invalid validation rule"))
             }),
+            C::ValidationRules {
+                sheet,
+                ranges,
+                row,
+                col,
+            } => self.validation_rules(sheet, &ranges, (row, col)),
+            C::SetValidationRule {
+                sheet,
+                ranges,
+                row,
+                col,
+                spec,
+                same,
+                confirmed,
+            } => self.set_validation_rule(sheet, &ranges, (row, col), &spec, same, confirmed),
+            C::SpecialCells {
+                sheet,
+                ranges,
+                row,
+                col,
+                kind,
+                values,
+                same,
+            } => self.special_cells(sheet, &ranges, CellRef::new(row, col), kind, values, same),
+            C::FindCells { spec } => self.find_cells(&spec),
+            C::ReplaceCells {
+                spec,
+                with,
+                format,
+                at,
+            } => self.replace_cells(&spec, &with, format.as_ref(), at),
+            C::ClearComments { sheet, ranges } => self.clear_comments(sheet, &ranges),
+            C::ClearLinks { sheet, ranges } => self.clear_links(sheet, &ranges),
+            C::ThemeColors => self.theme_colors(),
+            C::DefaultWidth { sheet, width } => self.default_width(sheet, width),
+            C::Justify {
+                sheet,
+                range,
+                extend,
+            } => self.justify(sheet, range.range(), extend),
+            C::FillBack { sheet, range, up } => self.fill_back(sheet, range.range(), up),
+            C::FillSheets {
+                sheet,
+                range,
+                sheets,
+                contents,
+                formats,
+            } => self.fill_sheets(sheet, range.range(), &sheets, contents, formats),
+            C::PasteAspect {
+                sheet,
+                row,
+                col,
+                aspect,
+                transpose,
+                range,
+            } => self.paste_aspect(sheet, CellRef::new(row, col), aspect, transpose, range),
+            C::IconPictures => Ok(super::home_cmd::icon_pictures()),
+            C::RangeFormat { sheet, ranges } => self.range_format(sheet, &ranges),
+            C::NumberSamples {
+                sheet,
+                row,
+                col,
+                items,
+            } => self.number_samples(sheet, row, col, &items),
+            C::SetRangeFormat {
+                sheet,
+                ranges,
+                patch,
+                edges,
+            } => self.set_range_format(sheet, &ranges, &patch, &edges),
+            C::CheckInput {
+                sheet,
+                row,
+                col,
+                input,
+            } => Ok(json!({ "refused": self.refusal(sheet, row, col, &input)? })),
             C::Hyperlink { sheet, row, col } => {
                 let ws = self.sheet(sheet)?;
                 let at = CellRef::new(row, col);
@@ -6449,7 +6774,7 @@ impl SheetEngine {
     }
 
     /// Input text of a cell (formula bar form).
-    fn input_of(&self, cell: &Cell) -> String {
+    pub(super) fn input_of(&self, cell: &Cell) -> String {
         match (&cell.formula, &cell.value) {
             (Some(f), _) if !f.text.is_empty() => format!("={}", f.text),
             (_, CellValue::Number(n)) => self

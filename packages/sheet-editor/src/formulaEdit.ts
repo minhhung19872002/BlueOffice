@@ -6,6 +6,7 @@
  * (A1 references, `$` absolute parts, `Sheet!A1`, `'My sheet'!A1`).
  */
 
+import { functionInfo } from './functionInfo';
 import { colName, type Range } from './grid';
 
 /** Highlight colours of the references, in order of first appearance (cycled). */
@@ -183,83 +184,12 @@ export function callAt(text: string, caret: number): { name: string; arg: number
   return null;
 }
 
-/**
- * Argument names of common functions for the hint shown while typing a call (BlueOffice's
- * own wording; `[x]` optional, `…` repeats).
- */
-export const FUNCTION_ARGS: Readonly<Record<string, readonly string[]>> = {
-  SUM: ['number1', '[number2]', '…'],
-  AVERAGE: ['number1', '[number2]', '…'],
-  COUNT: ['value1', '[value2]', '…'],
-  COUNTA: ['value1', '[value2]', '…'],
-  COUNTBLANK: ['range'],
-  MIN: ['number1', '[number2]', '…'],
-  MAX: ['number1', '[number2]', '…'],
-  PRODUCT: ['number1', '[number2]', '…'],
-  IF: ['test', 'value_if_true', '[value_if_false]'],
-  IFS: ['test1', 'value1', '[test2, value2]', '…'],
-  IFERROR: ['value', 'value_if_error'],
-  AND: ['test1', '[test2]', '…'],
-  OR: ['test1', '[test2]', '…'],
-  NOT: ['test'],
-  SUMIF: ['range', 'criteria', '[sum_range]'],
-  SUMIFS: ['sum_range', 'criteria_range1', 'criteria1', '…'],
-  COUNTIF: ['range', 'criteria'],
-  COUNTIFS: ['criteria_range1', 'criteria1', '…'],
-  AVERAGEIF: ['range', 'criteria', '[average_range]'],
-  VLOOKUP: ['lookup_value', 'table', 'column_index', '[approximate]'],
-  HLOOKUP: ['lookup_value', 'table', 'row_index', '[approximate]'],
-  XLOOKUP: [
-    'lookup_value',
-    'lookup_array',
-    'return_array',
-    '[if_not_found]',
-    '[match_mode]',
-    '[search_mode]',
-  ],
-  INDEX: ['array', 'row', '[column]'],
-  MATCH: ['lookup_value', 'lookup_array', '[match_type]'],
-  ROUND: ['number', 'digits'],
-  ROUNDUP: ['number', 'digits'],
-  ROUNDDOWN: ['number', 'digits'],
-  INT: ['number'],
-  ABS: ['number'],
-  MOD: ['number', 'divisor'],
-  LEFT: ['text', '[count]'],
-  RIGHT: ['text', '[count]'],
-  MID: ['text', 'start', 'count'],
-  LEN: ['text'],
-  TRIM: ['text'],
-  UPPER: ['text'],
-  LOWER: ['text'],
-  PROPER: ['text'],
-  CONCAT: ['text1', '[text2]', '…'],
-  CONCATENATE: ['text1', '[text2]', '…'],
-  TEXT: ['value', 'format'],
-  VALUE: ['text'],
-  DATE: ['year', 'month', 'day'],
-  YEAR: ['date'],
-  MONTH: ['date'],
-  DAY: ['date'],
-  TODAY: [],
-  NOW: [],
-  DATEDIF: ['start_date', 'end_date', 'unit'],
-  NETWORKDAYS: ['start_date', 'end_date', '[holidays]'],
-  EDATE: ['start_date', 'months'],
-  EOMONTH: ['start_date', 'months'],
-  WEEKDAY: ['date', '[type]'],
-  UNIQUE: ['array', '[by_column]', '[exactly_once]'],
-  FILTER: ['array', 'include', '[if_empty]'],
-  SORT: ['array', '[sort_index]', '[order]', '[by_column]'],
-  SUBTOTAL: ['function_number', 'ref1', '[ref2]', '…'],
-};
-
 /** The hint parts of a call: the name and its arguments, the current one marked. */
 export function argumentHint(
   name: string,
   arg: number,
 ): { name: string; args: { text: string; current: boolean }[] } | null {
-  const args = FUNCTION_ARGS[name];
+  const args = functionInfo(name)?.words;
   if (!args) return null;
   const repeat = args.indexOf('…');
   // Past the listed ones, a repeating list keeps the one before `…` current.

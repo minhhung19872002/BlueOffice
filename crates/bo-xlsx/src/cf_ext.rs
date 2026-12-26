@@ -38,11 +38,11 @@ const XM_NS: &str = "http://schemas.microsoft.com/office/excel/2006/main";
 
 /// An element with its byte span in the source fragment.
 #[derive(Debug, Default)]
-struct XNode {
-    local: String,
-    attrs: Vec<RawAttr>,
-    children: Vec<XNode>,
-    text: String,
+pub(crate) struct XNode {
+    pub(crate) local: String,
+    pub(crate) attrs: Vec<RawAttr>,
+    pub(crate) children: Vec<XNode>,
+    pub(crate) text: String,
     start: usize,
     end: usize,
 }
@@ -63,7 +63,7 @@ impl XNode {
         self.attr(local).and_then(|v| v.trim().parse().ok())
     }
 
-    fn child(&self, local: &str) -> Option<&XNode> {
+    pub(crate) fn child(&self, local: &str) -> Option<&XNode> {
         self.children.iter().find(|c| c.local == local)
     }
 }
@@ -131,7 +131,7 @@ fn parse(xml: &str) -> Option<XNode> {
 
 /// `xml` without the `ext` children of its root `extLst` whose uri is `uri`;
 /// returns the removed `ext` elements and the rest (`None` = nothing left).
-fn split_ext(xml: &str, uri: &str) -> Option<(Vec<XNode>, Option<String>)> {
+pub(crate) fn split_ext(xml: &str, uri: &str) -> Option<(Vec<XNode>, Option<String>)> {
     let root = parse(xml)?;
     if root.local != "extLst" {
         return None;

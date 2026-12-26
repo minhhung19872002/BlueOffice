@@ -36,8 +36,10 @@ mod datatools_cmd;
 mod drawing_insert;
 mod flash_cmd;
 mod forecast_cmd;
+mod format_cmd;
 mod formctl_cmd;
 mod formctl_print;
+mod home_cmd;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
@@ -50,6 +52,7 @@ mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
 mod paste_arith;
+mod paste_aspect;
 mod paste_opts;
 mod pivot_cmd;
 mod places;
@@ -82,6 +85,7 @@ mod stats_cmd;
 mod structure_undo;
 mod table_cmd;
 mod theme_file;
+mod validation_cmd;
 mod view_cmd;
 mod wb_slot;
 
@@ -3288,7 +3292,7 @@ fn validations_from_ods(src: &bo_odf::SpreadsheetDoc, os: &bo_odf::Sheet, ws: &m
             prompt: opt(help.map(|h| &h.text)),
             formula1,
             formula2: v.formula2.as_deref().and_then(from),
-            attrs: Vec::new(),
+            ..DataValidation::default()
         });
     }
 }
@@ -5279,30 +5283,8 @@ impl SheetEngine {
         let now = self.live.now();
         let mut notice = None;
         if validate {
-            let wb = self.wb()?;
-            let ws = self.sheet(sheet)?;
             for (row, col, input) in cells {
-                let cand =
-                    input_to_cell_typed(input, ws.cell(*row, *col), &locale, wb.date1904, now).0;
-                let value = cand.map_or(CellValue::Empty, |c| {
-                    if c.formula.is_some() {
-                        CellValue::Empty
-                    } else {
-                        c.value
-                    }
-                });
-                if input.starts_with('=') {
-                    continue;
-                }
-                if let Err(r) = bo_sheet::validation::check(
-                    wb,
-                    sheet,
-                    *row,
-                    *col,
-                    &value,
-                    &locale,
-                    self.live.now(),
-                ) {
+                if let Some(r) = self.refusal(sheet, *row, *col, input)? {
                     if r.blocks() {
                         return Ok(Some(r));
                     }
@@ -5591,9 +5573,7 @@ impl SheetEngine {
             UndoEntry::Group(_)
             | UndoEntry::Light(_)
             | UndoEntry::Structure(_)
-            | UndoEntry::Cols { .. } => {
-                return Err(EngineError::Sheet("nested undo group".into()))
-            }
+            | UndoEntry::Cols { .. } => return Err(EngineError::Sheet("nested undo group".into())),
         };
         if let Some(wb) = self.wb.as_deref_mut() {
             match touched {

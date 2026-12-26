@@ -8,9 +8,9 @@ use crate::xml::{
 use crate::{rel_kind, RelKind, Result, XlsxError, SHEET_SCHEMA, WORKBOOK_SCHEMA};
 use bo_model::sheet::{
     CellRange, CellRef, CellValue, CfRule, Cfvo, ColInfo, ColorScale, Comment, ConditionalFormat,
-    DataBar, DataValidation, DefinedName, Hyperlink, IconSet, OpaquePart, OpaqueRel, PageMargins,
-    Pane, PaneState, PivotCache, RawXml, SheetKind, SheetState, SheetView, Table, TableColumn,
-    TableStyleInfo, TextRun, ThemeColors, Workbook, Worksheet,
+    DataBar, DefinedName, Hyperlink, IconSet, OpaquePart, OpaqueRel, PageMargins, Pane, PaneState,
+    PivotCache, RawXml, SheetKind, SheetState, SheetView, Table, TableColumn, TableStyleInfo,
+    TextRun, ThemeColors, Workbook, Worksheet,
 };
 use bo_opc::xml::XmlReader;
 use bo_opc::{rels_part_name, resolve_target, Limits, Package, TargetMode, REL_OFFICE_DOCUMENT};
@@ -182,6 +182,7 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
             // [MS-XLSX] sparkline groups of the worksheet extLst.
             ws.sparkline_groups = crate::sparkline::extract(&mut ws.unknown);
             crate::cf_ext::extract(&mut ws);
+            crate::validation::extract(&mut ws);
             ws.charts = crate::chart::read_charts(&pkg, target, &rels);
             ws.diagrams = crate::chart::read_diagrams(&pkg, target, &rels);
             ws.shape_groups = crate::group::read_groups(&pkg, target, &rels);
@@ -836,7 +837,8 @@ fn read_sheet(
                 if !empty {
                     for_children(r, |r, e, empty| {
                         if lname(e) == "dataValidation" {
-                            ws.data_validations.push(read_data_validation(r, e, empty)?);
+                            ws.data_validations
+                                .push(crate::validation::read(r, e, empty)?);
                         }
                         Ok(())
                     })?;
@@ -1189,45 +1191,4 @@ fn read_cfvo(e: &quick_xml::events::BytesStart<'_>) -> Cfvo {
         val: take(&mut at, "val"),
         gte: take_bool(&mut at, "gte"),
     }
-}
-
-/// §18.3.1.32 dataValidation.
-fn read_data_validation(
-    r: &mut XmlReader<'_>,
-    e: &quick_xml::events::BytesStart<'_>,
-    empty: bool,
-) -> Result<DataValidation> {
-    let mut at = attrs(e);
-    let mut dv = DataValidation {
-        sqref: CellRange::parse_sqref(&take(&mut at, "sqref").unwrap_or_default()),
-        kind: take(&mut at, "type"),
-        operator: take(&mut at, "operator"),
-        allow_blank: take_bool(&mut at, "allowBlank").unwrap_or(false),
-        show_input_message: take_bool(&mut at, "showInputMessage").unwrap_or(false),
-        show_error_message: take_bool(&mut at, "showErrorMessage").unwrap_or(false),
-        show_drop_down: take_bool(&mut at, "showDropDown").unwrap_or(false),
-        error_style: take(&mut at, "errorStyle"),
-        error_title: take(&mut at, "errorTitle"),
-        error: take(&mut at, "error"),
-        prompt_title: take(&mut at, "promptTitle"),
-        prompt: take(&mut at, "prompt"),
-        ..DataValidation::default()
-    };
-    dv.attrs = at;
-    if !empty {
-        for_children(r, |r, e, empty| {
-            match lname(e).as_str() {
-                // §18.3.1.40-ish formula1/formula2 (CT_Formula text)
-                "formula1" if !empty => {
-                    dv.formula1 = Some(bo_formula::from_storage(&read_text(r)?));
-                }
-                "formula2" if !empty => {
-                    dv.formula2 = Some(bo_formula::from_storage(&read_text(r)?));
-                }
-                _ => {}
-            }
-            Ok(())
-        })?;
-    }
-    Ok(dv)
 }

@@ -7,11 +7,21 @@ use super::{excel_unit, stacked, ChartKind, ChartPlot, Ser};
 
 /// Room of one label of a horizontal value axis, as a share of the chart's width, in ems: 4.06 is
 /// refused, 4.14 taken.
-const BAR_LABEL_EM: f64 = 4.1;
+pub(crate) const BAR_LABEL_EM: f64 = 4.1;
 /// Room of one ring label of a radar chart along its radius in ems (1.16 – 1.28 fit).
 pub(crate) const RING_EM: f64 = 1.23;
-/// Room of one label line on the wall of a 3-D chart in ems (1.70 – 1.77 fit).
-pub(crate) const WALL_EM: f64 = 1.75;
+/// Room of one label line along the wall of a 3-D chart in ems: 1.351 is refused, 1.36 taken.
+pub(crate) const WALL_EM: f64 = 1.355;
+
+/// [`WALL_EM`] for a kind of chart: at 9 pt columns up to 5 step by 0.5 in a chart 288 pt high, not in
+/// 287; lines in one of 296 pt, not in 292.
+pub(crate) fn wall_em(kind: &ChartKind) -> f64 {
+    match kind {
+        ChartKind::Bar => WALL_EM - 0.012,
+        ChartKind::Line => WALL_EM + 0.008,
+        _ => WALL_EM,
+    }
+}
 
 /// The values an axis has to show.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,6 +31,85 @@ pub(crate) struct Extent {
     pub max: f64,
     /// Lowest value drawn (the first of a stack counts); `min` when there is nothing to narrow.
     pub low: f64,
+}
+
+/// The ends of the error bars of `s` along the value axis (§21.2.2.55): those the bars have, around
+/// the mean of the series for standard deviations.
+fn error_ends(s: &Ser) -> Vec<f64> {
+    let of_y = |e: &&bo_model::sheet::ErrorBars| e.dir.as_deref() != Some("x");
+    let Some(e) = s.err_bars.iter().find(of_y) else {
+        return Vec::new();
+    };
+    ends_of(e, &s.vals)
+}
+
+/// The ends of the X error bars of `s`.
+pub(crate) fn error_ends_x(s: &Ser) -> Vec<f64> {
+    let of_x = |e: &&bo_model::sheet::ErrorBars| e.dir.as_deref() == Some("x");
+    let Some(e) = s.err_bars.iter().find(of_x) else {
+        return Vec::new();
+    };
+    let xs: Vec<Option<f64>> = s.xs.iter().copied().map(Some).collect();
+    ends_of(e, &xs)
+}
+
+fn ends_of(e: &bo_model::sheet::ErrorBars, vals: &[Option<f64>]) -> Vec<f64> {
+    let vs: Vec<f64> = vals.iter().flatten().copied().collect();
+    let mean = vs.iter().sum::<f64>() / vs.len().max(1) as f64;
+    let mut out = Vec::new();
+    for (i, v) in vals.iter().enumerate() {
+        let Some(v) = v else { continue };
+        let (up, down) = super::err_amounts(e, i, *v, &vs);
+        let centre = if e.value_type == "stdDev" { mean } else { *v };
+        if e.kind != "minus" {
+            out.push(centre + up);
+        }
+        if e.kind != "plus" {
+            out.push(centre - down);
+        }
+    }
+    out
+}
+
+/// The lowest and the highest value of the trend lines of `s` where they are drawn (§21.2.2.211),
+/// their extensions included.
+fn trend_ends(s: &Ser, xy: bool) -> Vec<f64> {
+    let mut out = Vec::new();
+    if s.trendlines.is_empty() {
+        return out;
+    }
+    let x_of = |i: usize| {
+        let own = s.xs.get(i).filter(|_| xy);
+        own.copied().unwrap_or((i + 1) as f64)
+    };
+    let pts: Vec<(f64, f64)> = s
+        .vals
+        .iter()
+        .enumerate()
+        .filter_map(|(i, v)| v.map(|v| (x_of(i), v)))
+        .collect();
+    let (lo, hi) = pts
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, z), p| (a.min(p.0), z.max(p.0)));
+    for t in s.trendlines.iter().filter(|t| t.kind != "movingAvg") {
+        let Some(fit) = super::Fit::new(t, &pts) else {
+            continue;
+        };
+        let a = lo - t.backward.unwrap_or(0.0).max(0.0);
+        let z = hi + t.forward.unwrap_or(0.0).max(0.0);
+        let (a, z) = if xy {
+            (a, z)
+        } else {
+            (a.max(0.5), z.min(s.vals.len() as f64 + 0.5))
+        };
+        let ys: Vec<f64> = (0..=60)
+            .filter_map(|k| fit.at(a + (z - a) * f64::from(k) / 60.0))
+            .filter(|y| y.is_finite())
+            .collect();
+        out.extend(ys.iter().copied().reduce(f64::min));
+        out.extend(ys.iter().copied().reduce(f64::max));
+    }
+    out
 }
 
 /// The extent of the plots `on` one axis over `ncat` categories: stacked groups summed, percent
@@ -69,22 +158,15 @@ pub(crate) fn extent(on: &[(&ChartPlot, &Vec<Ser>)], ncat: usize) -> Extent {
     if !min.is_finite() || !max.is_finite() {
         (min, max) = (0.0, 0.0);
     }
-    // Error bars widen the range.
-    for s in on.iter().flat_map(|(_, ss)| ss.iter()) {
-        let Some(e) = s
-            .err_bars
-            .as_ref()
-            .filter(|e| e.dir.as_deref() != Some("x"))
-        else {
-            continue;
-        };
-        let vs: Vec<f64> = s.vals.iter().flatten().copied().collect();
-        for (i, v) in s.vals.iter().enumerate() {
-            let Some(v) = v else { continue };
-            let (up, down) = super::err_amounts(e, i, *v, &vs);
-            max = max.max(v + up);
-            min = min.min(v - down);
-            low = low.min(v - down);
+    // Error bars and trend lines widen the range by what is drawn of them.
+    for (p, ss) in on {
+        let xy = matches!(p.kind, ChartKind::Scatter | ChartKind::Bubble);
+        for s in *ss {
+            for v in error_ends(s).into_iter().chain(trend_ends(s, xy)) {
+                max = max.max(v);
+                min = min.min(v);
+                low = low.min(v);
+            }
         }
     }
     if max <= min {
@@ -183,11 +265,59 @@ pub(crate) fn x_scale(
     })
 }
 
+/// The values the axes of a bubble chart (§21.2.2.20) cover: `scale` percent (§21.2.2.21 bubbleScale)
+/// of a sixth of the data's span free at both ends, whatever the bubbles' sizes and the plot's shape;
+/// zero, when it is near the data, stays the end of the axis unless a bubble there would reach beyond
+/// it (768 charts measured: 1 – 10 → −2 – 12, 3 – 10 at 200 % → −2 – 14, 9 – 10 at 200 % → 8.6 – 10.4,
+/// 10 – 45 → 0 – 60).
+fn bubble_room(lo: f64, hi: f64, scale: f64) -> Option<(f64, f64)> {
+    if !(lo.is_finite() && hi.is_finite()) || hi <= lo {
+        return None;
+    }
+    let near_zero = |near: f64, far: f64| near > 0.0 && (far - near) / far > 1.0 / 6.0;
+    let (low_zero, high_zero) = (near_zero(lo, hi), near_zero(-hi, -lo));
+    let span = if high_zero { 0.0 } else { hi } - if low_zero { 0.0 } else { lo };
+    let pad = scale / 600.0 * span;
+    let (a, b) = (lo - pad, hi + pad);
+    Some((
+        if low_zero { a.min(0.0) } else { a },
+        if high_zero { b.max(0.0) } else { b },
+    ))
+}
+
+/// The scale of an axis of a bubble chart ([`bubble_room`]).
+pub(crate) fn bubble_scale(
+    (lo, hi): (f64, f64),
+    scale: f64,
+    fits: &mut dyn FnMut(f64, f64) -> bool,
+) -> Option<(f64, f64, f64)> {
+    let (a, b) = bubble_room(lo, hi, scale)?;
+    fit((a, b), excel_unit(b - a), fits)
+}
+
+/// [`bubble_scale`] for the labels of a horizontal axis (see [`x_scale`]).
+pub(crate) fn bubble_x_scale(
+    range: (f64, f64),
+    scale: f64,
+    (width, plot): (f64, f64),
+    font: f64,
+    label_w: &mut dyn FnMut(f64) -> f64,
+) -> Option<(f64, f64, f64)> {
+    let (a, b) = bubble_room(range.0, range.1, scale)?;
+    let away = if a > 0.0 || b < 0.0 { 1.0 } else { 0.0 };
+    bubble_scale(range, scale, &mut |n, top| {
+        width / (n - away) >= BAR_LABEL_EM * font && plot / n >= label_w(top)
+    })
+}
+
 /// The scale of radar and 3-D charts: nothing free above the data; a division takes `room` ems of
 /// the `length` of the axis.
 pub(crate) fn tight_scale(lo: f64, hi: f64, length: f64, room: f64) -> Option<(f64, f64, f64)> {
     let (a, b) = padded(lo, hi, 0.5, 0.0)?;
-    fit((a, b), excel_unit(b - a), &mut |n, _| length / n >= room)
+    // A span of 5 or 100 is divided as one just under it: into tenths.
+    fit((a, b), excel_unit((b - a) * (1.0 - 1e-9)), &mut |n, _| {
+        length / n >= room
+    })
 }
 
 /// A scale from its bounds and unit.
@@ -306,10 +436,28 @@ mod tests {
         assert_eq!(ring(100.0, 105.0, 264.0, 8.0), (97.0, 105.0, 1.0));
         assert_eq!(ring(95.0, 120.0, 252.0, 12.0), (0.0, 120.0, 20.0));
         assert_eq!(ring(95.0, 120.0, 233.0, 18.0), (0.0, 150.0, 50.0));
+        // Walls of charts 287 and 288 pt (columns), 292 and 296 pt high (lines), 9 pt.
+        let step = |kind, length: f64| {
+            tight_scale(1.8, 5.0, length, wall_em(&kind) * 9.0)
+                .unwrap()
+                .2
+        };
+        assert_eq!(step(ChartKind::Bar, 120.4), 1.0);
+        assert_eq!(step(ChartKind::Bar, 121.0), 0.5);
+        assert_eq!(step(ChartKind::Line, 122.2), 1.0);
+        assert_eq!(step(ChartKind::Line, 124.5), 0.5);
         // 3-D columns.
         let wall = |lo, hi, ph: f64, f: f64| tight_scale(lo, hi, ph, WALL_EM * f).unwrap();
-        assert_eq!(wall(100.0, 105.0, 268.0, 8.0), (97.0, 105.0, 1.0));
-        assert_eq!(wall(82.0, 99.0, 259.0, 12.0), (0.0, 100.0, 10.0));
-        assert_eq!(wall(82.0, 99.0, 244.0, 18.0), (0.0, 100.0, 20.0));
+        // Walls of the length they have on the page: line charts of 9 pt, columns of 9 and 12 pt,
+        // stacked columns of 9 pt.
+        assert_eq!(wall(1.8, 5.0, 121.6, 9.0), (0.0, 5.0, 1.0));
+        assert_eq!(wall(1.8, 5.0, 122.4, 9.0), (0.0, 5.0, 0.5));
+        assert_eq!(wall(1.8, 5.0, 214.2, 12.0), (0.0, 5.0, 0.5));
+        assert_eq!(wall(0.0, 100.0, 177.5, 9.0), (0.0, 100.0, 10.0));
+        assert_eq!(wall(0.0, 12.3, 176.9, 9.0), (0.0, 14.0, 2.0));
+        assert_eq!(wall(0.0, 44.0, 147.3, 12.0), (0.0, 45.0, 5.0));
+        assert_eq!(wall(100.0, 105.0, 230.0, 8.0), (97.0, 105.0, 1.0));
+        assert_eq!(wall(82.0, 99.0, 222.0, 12.0), (0.0, 100.0, 10.0));
+        assert_eq!(wall(82.0, 99.0, 209.0, 18.0), (0.0, 100.0, 20.0));
     }
 }

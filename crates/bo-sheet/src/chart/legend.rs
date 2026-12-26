@@ -2,8 +2,8 @@
 //! on exports of the reference presentation app: 9, 12 and 18 pt, at the bottom and at the right.
 
 use super::{
-    auto_layout, elements, hline, rect, stacked, text_width, Align, ChartKind, ChartPlot, Command,
-    LabelFn, Look, Rgba, Ser, TEXT,
+    auto_layout, circle, elements, hline, polyline, rect, stacked, text_width, Align, ChartKind,
+    ChartPlot, Command, LabelFn, Look, Paint, Rgba, Ser, TEXT,
 };
 
 /// Length of the line in the key of a line series, in points whatever the text size.
@@ -20,6 +20,26 @@ pub(super) struct Entry<'a> {
     pub line: Option<(f64, Option<&'a Ser>)>,
     /// The point the entry is of, in a chart with varied colours.
     pub point: usize,
+    pub shape: Shape,
+}
+
+/// The shape of a key that is no line.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Shape {
+    Square,
+    /// Bubbles.
+    Disc,
+    /// The outline of a square 0.75 pt wide (wireframe surfaces).
+    Hollow,
+    /// A square with an outline of this colour and width (slices).
+    Edged(Rgba, f64),
+}
+
+/// The keys are as wide as a line: one of them shows a line.
+pub(super) fn wide(entries: &[Entry<'_>]) -> bool {
+    entries
+        .iter()
+        .any(|e| e.line.as_ref().is_some_and(|(w, _)| *w > 0.0))
 }
 
 /// The series of `plots` in the order of the legend at `pos`, with their keys. Clustered bars are
@@ -39,7 +59,9 @@ pub(super) fn series<'a>(
     let mut out: Vec<Entry<'a>> = plots
         .iter()
         .flat_map(|(p, ss)| {
-            let line = matches!(p.kind, ChartKind::Line | ChartKind::Scatter)
+            // The tapes of a 3-D chart have squares.
+            let line = (p.kind == ChartKind::Line && !p.three_d)
+                || matches!(p.kind, ChartKind::Scatter | ChartKind::Stock)
                 || (p.kind == ChartKind::Radar && p.style.as_deref() != Some("filled"));
             let auto = look.line_w;
             ss.iter().flat_map(move |s| {
@@ -55,9 +77,16 @@ pub(super) fn series<'a>(
                     color: s.point(i),
                     line: line.then(|| {
                         let w = s.opts.line_w.unwrap_or(auto);
-                        (if s.opts.no_line { 0.0 } else { w }, Some(s))
+                        // The series of a stock chart have no line, only the markers they name.
+                        let none = s.opts.no_line || p.kind == ChartKind::Stock;
+                        (if none { 0.0 } else { w }, Some(s))
                     }),
                     point: i,
+                    shape: if p.kind == ChartKind::Bubble {
+                        Shape::Disc
+                    } else {
+                        Shape::Square
+                    },
                 })
             })
         })
@@ -71,16 +100,38 @@ pub(super) fn series<'a>(
     out
 }
 
-/// The key of `e` from `x` on, `size` points square, centred on `y`.
+/// The key of `e` from `x` on, `size` points square (as wide as a line in a legend with lines:
+/// `wide`), centred on `y`.
 pub(super) fn key(
     e: &Entry<'_>,
     (x, y): (f64, f64),
-    size: f64,
+    (size, wide): (f64, bool),
     (look, font): (&Look, f64),
     out: &mut Vec<Command>,
 ) {
     let Some((w, s)) = e.line else {
-        out.push(rect(x, y - size / 2.0, size, size, e.color));
+        let across = if wide { LINE_KEY } else { size };
+        let top = y - size / 2.0;
+        let corners = [
+            (x, top),
+            (x + across, top),
+            (x + across, top + size),
+            (x, top + size),
+            (x, top),
+        ];
+        match e.shape {
+            Shape::Disc => out.push(Command::Path {
+                segs: circle(x + across / 2.0, y, size / 2.0),
+                fill: Some(Paint::Solid { color: e.color }),
+                stroke: None,
+            }),
+            Shape::Hollow => out.push(polyline(&corners, e.color, 0.75)),
+            Shape::Square => out.push(rect(x, top, across, size, e.color)),
+            Shape::Edged(c, w) => {
+                out.push(rect(x, top, across, size, e.color));
+                out.push(polyline(&corners, c, w));
+            }
+        }
         return;
     };
     if w > 0.0 {
@@ -88,7 +139,7 @@ pub(super) fn key(
         out.push(hline(x, x + LINE_KEY, y, e.color, w.min(4.0)));
     }
     if let Some(s) = s {
-        let mid = (x + LINE_KEY / 2.0, y);
+        let mid = (x + if wide { LINE_KEY / 2.0 } else { 0.39 * font }, y);
         if !elements::key_marker(s, e.point, mid, font, out) {
             look.markers(&[mid], s.mark(e.point), out);
         }
@@ -128,21 +179,15 @@ pub(super) fn draw(
         } else {
             (0.5 * font, 0.72 * font, 0.85 * font)
         };
-        let any_line = entries.iter().any(|e| e.line.is_some());
-        let text_at = |e: &Entry<'_>| if e.line.is_some() { LINE_TEXT } else { at };
-        let gap = |e: &Entry<'_>| {
-            if e.line.is_some() {
-                6.5 + 0.36 * font
-            } else {
-                gap
-            }
-        };
+        let any_line = wide(entries);
+        let text_at = if any_line { LINE_TEXT } else { at };
+        let gap = if any_line { 6.5 + 0.36 * font } else { gap };
         let total: f64 = entries
             .iter()
             .zip(&widths)
-            .map(|(e, wi)| text_at(e) + wi + gap(e))
+            .map(|(_, wi)| text_at + wi + gap)
             .sum::<f64>()
-            - entries.last().map_or(0.0, gap);
+            - gap;
         let y = match (pos, page) {
             ("b", true) => h - row - auto_layout::EDGE,
             ("b", false) => h - row - 4.0,
@@ -157,8 +202,8 @@ pub(super) fn draw(
         };
         let mut x = ((w - total) / 2.0 + shift).max(4.0);
         for (e, wi) in entries.iter().zip(&widths) {
-            key(e, (x, y + row / 2.0), size, (look, font), out);
-            let tx = x + text_at(e);
+            key(e, (x, y + row / 2.0), (size, any_line), (look, font), out);
+            let tx = x + text_at;
             label(
                 &e.name,
                 [tx, y - lift, tx + wi + font, y + row - lift],
@@ -167,7 +212,7 @@ pub(super) fn draw(
                 TEXT,
                 out,
             );
-            x = tx + wi + gap(e);
+            x = tx + wi + gap;
         }
         if overlay {
         } else if pos == "b" {
@@ -181,7 +226,7 @@ pub(super) fn draw(
     }
     // §21.2.2.94 legendPos `l`: at the left, else at the right.
     let at_left = pos == "l";
-    let any_line = entries.iter().any(|e| e.line.is_some());
+    let any_line = wide(entries);
     let (size, at) = match (page, any_line) {
         (true, false) => (font * 0.549, font * 0.8),
         (false, false) => (font * 0.8, font * 1.1),
@@ -208,7 +253,7 @@ pub(super) fn draw(
         } else {
             y + row * 0.3 + size / 2.0
         };
-        key(e, (x, ky), size, (look, font), out);
+        key(e, (x, ky), (size, any_line), (look, font), out);
         label(
             &e.name,
             [x + at, y - lift, x + lw - 2.0, y + row - lift],

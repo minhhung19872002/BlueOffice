@@ -98,6 +98,7 @@ export const DOC_COMMENT_COMMANDS: ReadonlySet<string> = new Set([
 /** BlueSlide commands that do not change the presentation. */
 export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'state',
+  'setUiLanguage',
   'goTo',
   'select',
   'selectRect',

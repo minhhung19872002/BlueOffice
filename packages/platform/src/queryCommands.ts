@@ -66,4 +66,6 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   // The enclosed character at the caret (dialog), the ink of the pages.
   'encloseInfo',
   'inkInfo',
+  // Draws generated chart texts in the language of the interface.
+  'setUiLanguage',
 ];

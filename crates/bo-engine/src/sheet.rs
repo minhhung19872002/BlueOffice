@@ -4226,7 +4226,7 @@ impl SheetEngine {
             recalc_on_open: false,
             wb: None,
             geometry: Vec::new(),
-            locale: Locale::VI_VN,
+            locale: Locale::of_interface(),
             ui_language: false,
             default_paper: None,
             undo: Vec::new(),

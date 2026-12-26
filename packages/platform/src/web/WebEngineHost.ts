@@ -43,6 +43,8 @@ export class WebEngineHost implements EngineHost, SignatureBackend {
       new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module' }),
     /** Spelling dictionaries (`.aff`, `.dic`) loaded in the background after start-up. */
     private readonly dictionaries?: () => Promise<{ aff: Uint8Array; dic: Uint8Array }[]>,
+    /** Language of the interface when the engine starts (later: the `setUiLanguage` command). */
+    private readonly language: () => string = () => 'vi-VN',
   ) {}
 
   private call<T>(body: RequestBody, transfer: Transferable[] = []): Promise<T> {
@@ -74,7 +76,7 @@ export class WebEngineHost implements EngineHost, SignatureBackend {
       const list = await this.fonts.list();
       const fonts = await Promise.all(list.map((f) => this.fonts.load(f.file)));
       await this.call<number>(
-        { method: 'init', fonts },
+        { method: 'init', fonts, language: this.language() },
         fonts.map((f) => f.buffer as ArrayBuffer),
       );
       // English spelling is optional: Vietnamese works without data, a missing file is ignored.

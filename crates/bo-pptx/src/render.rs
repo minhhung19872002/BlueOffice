@@ -2475,7 +2475,7 @@ fn draw_chart_frame(
         chart,
         w,
         h,
-        &bo_sheet::numfmt::Locale::default(),
+        &bo_sheet::numfmt::Locale::of_interface(),
         &color,
         cx.opts.charts,
         mask.map(|_| &shown as &bo_sheet::chart::PointMask<'_>),

@@ -167,6 +167,7 @@ mod editor_tags20_tests;
 #[cfg(test)]
 mod editor_tests;
 mod editor_textbox;
+mod editor_thumbs31;
 mod editor_tools;
 #[cfg(test)]
 mod editor_tools_tests;

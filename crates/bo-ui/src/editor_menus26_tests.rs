@@ -151,6 +151,13 @@ fn a_folder_goes_in_file_after_file() {
 #[test]
 fn pages_go_into_another_file() {
     let mut w = window(2);
+    let mark = |title: &str, index| bo_pdfread::OutlineItem {
+        title: title.into(),
+        target: Some(bo_pdfread::LinkTarget::Page { index, top: None }),
+        ..bo_pdfread::OutlineItem::default()
+    };
+    w.with_doc(|d| d.set_outline(&[mark("One", 0), mark("Two", 1)]))
+        .expect("bookmarks");
     w.file_picked(
         "into26",
         Path::new("target.pdf"),
@@ -172,6 +179,12 @@ fn pages_go_into_another_file() {
         bo_pdfread::PdfDocument::open(bytes.clone(), bo_pdfread::standard_fonts()).expect("pdf");
     assert_eq!(d.page_count(), 4);
     assert_eq!(w.page_total(), 2, "this document stays as it is");
+    // The page's bookmark comes along, under the name of its document.
+    let marks = d.outline();
+    let under = &marks.last().expect("bookmarks").children;
+    assert_eq!(under.len(), 1, "{marks:?}");
+    assert_eq!(under[0].title, "Two");
+    assert_eq!(under[0].target, mark("Two", 0).target);
 }
 
 #[test]

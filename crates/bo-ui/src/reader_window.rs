@@ -136,6 +136,8 @@ pub(crate) mod marks27;
 pub(crate) mod panels26;
 #[path = "reader_quick27_win.rs"]
 mod quick27;
+#[path = "reader_thumbs31_win.rs"]
+pub(crate) mod thumbs31;
 // The user's own ribbon, keys and Quick Access, and their dialog (round 28).
 #[path = "reader_custom28_win.rs"]
 mod custom28;
@@ -753,6 +755,7 @@ pub struct ReaderWindow {
     /// Bookmark editing and thumbnail size of round 9.
     marks9: marks9::Marks9,
     panels26: panels26::Panels26,
+    thumbs31: thumbs31::Thumbs31,
     /// Quick Access and the bookmarks panel of round 27.
     quick27: quick27::Quick27,
     custom28: custom28::Custom28,
@@ -874,6 +877,7 @@ impl ReaderWindow {
             search9: search9::Search9::default(),
             marks9: marks9::Marks9::default(),
             panels26: panels26::Panels26::default(),
+            thumbs31: thumbs31::Thumbs31::default(),
             quick27: quick27::Quick27::default(),
             custom28: custom28::Custom28::default(),
             dialog28: custompages28::Dialog28::default(),

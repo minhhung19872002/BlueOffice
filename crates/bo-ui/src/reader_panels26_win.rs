@@ -51,7 +51,7 @@ const THUMB_ROWS: [(&str, &str); 21] = [
 
 impl ReaderWindow {
     /// Page under a point of the Pages panel.
-    fn thumb_at26(&self, x: f32, y: f32) -> Option<usize> {
+    pub(super) fn thumb_at26(&self, x: f32, y: f32) -> Option<usize> {
         if !inside(self.panel_rect, x, y) {
             return None;
         }

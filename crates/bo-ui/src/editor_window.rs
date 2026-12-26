@@ -1065,7 +1065,7 @@ impl EditorWindow {
         }
         // A ribbon group shown below its button covers the page's tools (round 21).
         if !used && !self.r.modal_open() && !self.r.fold_open21() {
-            used = self.search_input(&input);
+            used = self.search_input(&input) || self.thumbs31_input(&input);
             if !used {
                 let idle = self.idle17() && !self.f11.show && self.edit.typing.is_none();
                 used = self.r.field_input27(&input, idle, m).is_some();

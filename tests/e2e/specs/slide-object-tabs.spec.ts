@@ -200,6 +200,8 @@ test('scatter and combined charts, recent types, and the chart menu; saved', asy
   await page.getByTestId('chart-kind-scatterLinesMarker').check();
   await page.getByTestId('chart-ok').click();
   await expect.poll(chart).toContain('<c:scatterChart>');
+  // The new chart is selected and its Design tab is in front.
+  await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.chart').click();
   await page.getByTestId('chart-group-recent').check();
   await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'scatterLinesMarker');

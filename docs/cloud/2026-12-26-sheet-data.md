@@ -89,7 +89,23 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - sheet-editor 394 test qua; clippy, fmt, tsc, eslint, prettier sạch.
 - `bo-cli validate --openxml off`: tệp sinh ra ở mục 7 và 9 hợp lệ. Hình biểu đồ mục 9 đã xem qua `bo-cli render`.
 - E2E Chromium (WASM mới): 49 test của `sheet-data-more`, `sheet-views`, `sheet-query`, `sheet-datamodel`, `sheet-outline-tools`, `sheet-array-links`, `sheet-merged-cells`, `office-behaviour-sheet-data`, `sheet-ribbon-r2`, `sheet-notes`: 48 qua (hai test mới của `sheet-views` lúc đầu đỏ do test chờ sai, sửa test rồi qua), **1 chập chờn**:
-  - `sheet-notes.spec.ts:19` đỏ khoảng một nửa số lần chạy (đã đỏ một lần ở đợt 1). Có hai kiểu. Kiểu thứ nhất: lúc nhấn Ctrl+S ô vẫn đang ở chế độ nhập nên không lưu; nghi do chữ gõ ngay sau Shift+F2 vào ô thay vì vào ghi chú. Kiểu thứ hai: Ctrl+O ngay sau khi tải lại trang không mở hộp chọn tệp, chưa rõ nguyên nhân. Chưa sửa, chưa so với bản gốc.
+  - `sheet-notes.spec.ts:19` đỏ khoảng một nửa số lần chạy; đã sửa, xem "Sau khi gộp".
+
+### Sau khi gộp
+Đã gộp `origin/main` (`bd9cb3a8`) và `origin/wip/cloud-robust-perf` (`0c5b677`), không xung đột.
+
+- `cargo test`, chạy trọn từng crate: bo-query 21, bo-formula 191, bo-sheet 435, bo-xlsx 153, bo-odf 128, bo-cli 46, bo-engine 1430 test qua, 0 đỏ (6 test đánh dấu `ignore` sẵn). `recommended_charts_follow_the_data` và `slide_display_list_snapshots`, đỏ ở gốc cũ, nay xanh.
+- clippy `-D warnings` cho các crate này và bo-model, `cargo fmt --check`, `pnpm typecheck`: sạch. vitest: sheet-editor 396, i18n 5 qua.
+- E2E `sheet*` (33 tệp, WASM và web dựng lại sau khi gộp): 98 qua, 3 bỏ qua sẵn, 6 đỏ. Ba trong sáu ca là lỗi chạy đua của test nói dưới đây, sửa rồi chạy lặp 5 lần thì qua. Còn lại, đều ngoài phần việc này nên chỉ ghi lại:
+  - `sheet-pivot-extras.spec.ts:45` và `sheet.spec.ts:22`: đỏ sẵn ở `12258291`.
+  - `sheet-frames-excel.spec.ts:166` (BlueSlide, biểu đồ): test cũ hơn giao diện, tìm ô tiêu đề trong cửa sổ chèn biểu đồ mà `7369d7c` đã chuyển sang cửa sổ dữ liệu. `ChartDialog.tsx` không đổi từ `12258291`.
+  - `sheet-shapes.spec.ts:130` (hình): chập chờn, đỏ 1 trong 5 lần chạy lặp (phím Delete ngay sau khi bấm chọn hình không xoá). Chưa tìm nguyên nhân.
+
+`sheet-notes.spec.ts:19` chập chờn vì hai nguyên nhân khác nhau:
+1. **Lỗi ứng dụng, mất thao tác.** Shift+F2 chờ engine trả vị trí ô rồi mới mở ô ghi chú, nên chữ gõ ngay sau đó rơi vào ô tính, và Ctrl+S lúc ấy không lưu vì ô đang nhập. Nay ô ghi chú mở và nhận phím ngay trong lần nhấn, hiện ra khi biết vị trí (`notes.tsx`). Test mới, đỏ trước khi sửa: `notesLayer.test.tsx` (2).
+2. **Lỗi test.** Ứng dụng có mở hộp chọn tệp, nhưng trình duyệt chỉ giao hộp đó cho test khi đã có người lắng nghe, và việc bật này chạy đua với phím Ctrl+O. Đo riêng: đăng ký ngay trước phím nhận 29/40 lần, lắng nghe từ đầu nhận 40/40. Đã sửa ở `sheet-notes`, `sheet-shapes`, `sheet-shape-format`. Khoảng 70 tệp E2E khác cùng cách viết có thể chập chờn tương tự, chưa sửa.
+
+`sheet-notes` chạy lặp 15 lần sau khi sửa: 15/15 qua.
 
 ## Chưa kiểm
 
@@ -202,3 +218,8 @@ Nhánh `wip/cloud-sheet-data`, gốc `12258291`. Không sửa `docs/PROGRESS.md`
 - `packages/ui/src/icons/color-sheet.tsx`
 - `tests/e2e/specs/sheet-data-more.spec.ts`
 - `tests/e2e/specs/sheet-views.spec.ts`
+- `tests/e2e/specs/sheet-notes.spec.ts`
+- `tests/e2e/specs/sheet-shapes.spec.ts`
+- `tests/e2e/specs/sheet-shape-format.spec.ts`
+- `packages/sheet-editor/src/notes.tsx`
+- `packages/sheet-editor/test/notesLayer.test.tsx`

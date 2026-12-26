@@ -1851,12 +1851,13 @@ fn resources(doc: &lopdf::Document, r: &Object, todo: &mut Vec<(Object, usize)>)
 /// Audit Space Usage of a PDF file: bytes by `AUDIT_KINDS`.
 pub(crate) fn audit(bytes: &[u8]) -> Vec<usize> {
     let mut out = vec![0_usize; AUDIT_KINDS.len()];
-    let Ok(doc) = lopdf::Document::load_mem(bytes) else {
+    let Ok(doc) = crate::store::read_any(bytes.to_vec()) else {
         out[OVERHEAD] = bytes.len();
         return out;
     };
-    let (spans, xref) = spans(&doc, bytes);
-    let kinds = classify(&doc);
+    let doc: &lopdf::Document = &doc;
+    let (spans, xref) = spans(doc, bytes);
+    let kinds = classify(doc);
     for (id, n) in spans {
         out[kinds.get(&id).copied().unwrap_or(OVERHEAD)] += n;
     }

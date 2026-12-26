@@ -246,6 +246,7 @@ impl ReaderWindow {
         self.search9.focus = false;
         self.search9.in_folder = false;
         self.search9.case = case;
+        self.search9.marks = self.find_marks8();
         self.search9.whole = word;
         self.search9.bookmarks = self.r19.find_bookmarks;
         self.search9.comments = self.r19.find_comments;
@@ -312,6 +313,7 @@ impl ReaderWindow {
             "menu.findMore19" => vec![
                 item("pdfPanels.wholeWords", "find.word", word),
                 item("pdfPanels.matchCase", "find.case", case),
+                item("pdfPanels.ignoreMarks", "find.marks", self.find_marks8()),
                 item(
                     "pdfRound19.includeBookmarks",
                     "find19.bookmarks",

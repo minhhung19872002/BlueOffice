@@ -382,6 +382,13 @@ impl ReaderWindow {
         self.find_go15(true);
     }
 
+    /// The next Enter in the Search box searches anew: an option changed.
+    pub(crate) fn find_again15(&mut self) {
+        if let Some(f) = self.r15.find.as_mut() {
+            f.found = None;
+        }
+    }
+
     fn close_find15(&mut self) {
         self.r15.find = None;
         if self.r15.find_hits {
@@ -425,6 +432,7 @@ impl ReaderWindow {
         let again = f.found.as_deref() == Some(q.as_str());
         f.found = Some(q.clone());
         let (case, word) = self.find_options8();
+        let marks = self.find_marks8();
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -432,6 +440,7 @@ impl ReaderWindow {
         if again && !t.view.hits().is_empty() {
             t.view.next_hit(forward);
         } else {
+            t.view.set_ignore_marks(marks);
             t.view.find_start(&q, case, word);
             if !forward && t.view.current_hit().is_some() {
                 t.view.next_hit(false);

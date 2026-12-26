@@ -112,11 +112,12 @@ impl ColorSpace {
                     b"Indexed" | b"I" => {
                         let base = Self::parse(doc, a.get(1)?, named, depth + 1)?;
                         let hival = resolve(doc, a.get(2)?).as_i64().ok()?.clamp(0, 255) as usize;
-                        let lookup = match resolve(doc, a.get(3)?) {
+                        let mut lookup = match resolve(doc, a.get(3)?) {
                             Object::String(s, _) => s.clone(),
                             Object::Stream(s) => filters::stream_bytes(doc, s).ok()?,
                             _ => return None,
                         };
+                        lookup.truncate((hival + 1) * base.components().max(1));
                         Some(Self::Indexed {
                             base: Arc::new(base),
                             hival,
@@ -130,6 +131,10 @@ impl ColorSpace {
                             Object::Name(n) => (1, n == b"None"),
                             _ => (1, false),
                         };
+                        // DeviceN has at most 32 colorants (Annex C.2).
+                        if inputs > 32 {
+                            return None;
+                        }
                         let func = a.get(3).and_then(|f| Function::parse(doc, f, 0));
                         // An alternate space that cannot be read paints nothing (measured on
                         // the reference reader).

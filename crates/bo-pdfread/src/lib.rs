@@ -491,13 +491,47 @@ fn letters(n: u32, upper: bool) -> String {
     }
 }
 
+/// Visit the dictionaries of a name or number tree (§7.9.6, §7.9.7) from `root` in their order,
+/// each object once: damaged trees contain themselves. `visit` says whether to go on.
+pub(crate) fn each_node<'a>(
+    doc: &'a Document,
+    root: Option<&'a Dictionary>,
+    visit: &mut dyn FnMut(&'a Dictionary) -> bool,
+) {
+    let mut seen = HashSet::new();
+    let mut stack: Vec<&'a Dictionary> = root.into_iter().collect();
+    while let Some(node) = stack.pop() {
+        if !visit(node) {
+            return;
+        }
+        let kids = node.get(b"Kids").ok().map(|o| resolve(doc, o));
+        let Some(kids) = kids.and_then(|o| o.as_array().ok()) else {
+            continue;
+        };
+        for k in kids.iter().rev() {
+            if k.as_reference().is_ok_and(|id| !seen.insert(id)) {
+                continue;
+            }
+            if let Ok(d) = resolve(doc, k).as_dict() {
+                stack.push(d);
+            }
+        }
+    }
+}
+
+/// The root of `/PageLabels`.
+pub(crate) fn page_label_tree(doc: &Document) -> Option<&Dictionary> {
+    let labels = doc.catalog().ok()?.get(b"PageLabels").ok()?;
+    resolve(doc, labels).as_dict().ok()
+}
+
+/// Longest page label prefix shown (bytes).
+const MAX_PREFIX: usize = 512;
+
 /// Page labels from the `/PageLabels` number tree (§12.4.2).
 fn page_labels(doc: &Document, count: usize) -> Vec<String> {
     let mut ranges: Vec<(usize, Dictionary)> = Vec::new();
-    fn walk(doc: &Document, node: &Dictionary, out: &mut Vec<(usize, Dictionary)>, depth: u32) {
-        if depth > 16 {
-            return;
-        }
+    each_node(doc, page_label_tree(doc), &mut |node| {
         if let Some(nums) = node
             .get(b"Nums")
             .ok()
@@ -506,35 +540,18 @@ fn page_labels(doc: &Document, count: usize) -> Vec<String> {
             for pair in nums.chunks(2) {
                 if let [k, v] = pair {
                     if let (Ok(k), Ok(d)) = (resolve(doc, k).as_i64(), resolve(doc, v).as_dict()) {
-                        out.push((k.max(0) as usize, d.clone()));
+                        ranges.push((k.max(0) as usize, d.clone()));
                     }
                 }
             }
         }
-        if let Some(kids) = node
-            .get(b"Kids")
-            .ok()
-            .and_then(|o| resolve(doc, o).as_array().ok())
-        {
-            for k in kids {
-                if let Ok(d) = resolve(doc, k).as_dict() {
-                    walk(doc, d, out, depth + 1);
-                }
-            }
-        }
-    }
-    if let Some(root) = doc
-        .catalog()
-        .ok()
-        .and_then(|c| c.get(b"PageLabels").ok())
-        .and_then(|o| resolve(doc, o).as_dict().ok())
-    {
-        walk(doc, root, &mut ranges, 0);
-    }
+        true
+    });
     ranges.sort_by_key(|r| r.0);
     (0..count)
         .map(|i| {
-            let Some((start, d)) = ranges.iter().rev().find(|r| r.0 <= i) else {
+            let past = ranges.partition_point(|r| r.0 <= i);
+            let Some((start, d)) = past.checked_sub(1).and_then(|k| ranges.get(k)) else {
                 return (i + 1).to_string();
             };
             let first = d
@@ -542,13 +559,13 @@ fn page_labels(doc: &Document, count: usize) -> Vec<String> {
                 .ok()
                 .and_then(|o| o.as_i64().ok())
                 .unwrap_or(1)
-                .max(1) as u32;
-            let n = first + (i - start) as u32;
+                .clamp(1, i64::from(u32::MAX)) as u32;
+            let n = first.saturating_add((i - start) as u32);
             let prefix = d
                 .get(b"P")
                 .ok()
                 .and_then(|o| resolve(doc, o).as_str().ok())
-                .map(text_string)
+                .map(|b| text_string(&b[..b.len().min(MAX_PREFIX)]))
                 .unwrap_or_default();
             let num = match d.get(b"S").ok().and_then(|o| o.as_name().ok()) {
                 Some(b"D") => n.to_string(),
@@ -636,6 +653,27 @@ pub fn standard_fonts() -> FontManager {
     m
 }
 
+/// The error for a protected file opened without a password.
+const LOCKED: &str = "the document is protected by a password";
+
+/// A file read by [`PdfDocument::read`].
+struct Read {
+    doc: Document,
+    /// The file, or its repaired copy.
+    bytes: Arc<Vec<u8>>,
+    pages: Vec<PageInfo>,
+    labelled: bool,
+    repaired: bool,
+}
+
+/// Every object of the PDF file `bytes`, which needs no password.
+pub(crate) fn whole_document(bytes: &[u8]) -> Result<Document, String> {
+    let mut doc = PdfDocument::read(bytes.to_vec(), "")?.doc;
+    // Written to by the callers: the on-demand reader goes.
+    let _ = &mut *doc;
+    Ok(doc)
+}
+
 impl PdfDocument {
     /// Open a PDF from its bytes. `fonts` holds the faces that stand in for fonts that are not
     /// embedded (see [`standard_fonts`]); embedded fonts are added to it as pages render.
@@ -656,9 +694,8 @@ impl PdfDocument {
                 store::Opened::Locked => return true,
                 store::Opened::Whole => {}
             }
-            lopdf::Document::load_mem(&bytes[s..]).is_ok_and(|d| {
-                d.is_encrypted() && d.encryption_state.is_none() || d.objects.is_empty()
-            }) && crypt::load(&bytes[s..], "").is_err()
+            // A protected file, opened with a password that is not empty.
+            crypt::load(&bytes[s..], "").is_err_and(|e| e == crypt::WRONG)
         })
     }
 
@@ -670,41 +707,13 @@ impl PdfDocument {
         fonts: FontManager,
         password: &str,
     ) -> Result<Self, String> {
-        let start = bytes
-            .windows(5)
-            .take(1024)
-            .position(|w| w == b"%PDF-")
-            .ok_or("not a PDF file")?;
-        let mut bytes = Arc::new(bytes);
-        // Read objects on demand when the cross-reference information allows (store.rs);
-        // damaged files load in full as before.
-        let lazy = match store::Document::open_lazy(&bytes, start, password) {
-            store::Opened::Ready(d) => Some(*d),
-            store::Opened::Locked if password.is_empty() => {
-                return Err("the document is protected by a password".into())
-            }
-            store::Opened::Locked => return Err(crypt::WRONG.into()),
-            store::Opened::Whole => None,
-        };
-        let lazy = lazy
-            .map(|d| (scan_pages(&d), d))
-            .filter(|((pages, _), _)| !pages.is_empty());
-        let (doc, (pages, labelled)) = if let Some((scan, d)) = lazy {
-            (d, scan)
-        } else {
-            let d = match Self::load_full(&bytes[start..], password) {
-                Ok(d) => d,
-                // A damaged cross-reference table: rebuilt from the objects found (round 14).
-                Err(e) => {
-                    let fixed = repair::rebuild(&bytes[start..]).ok_or(e.clone())?;
-                    let d = Self::load_full(&fixed, password).map_err(|_| e)?;
-                    bytes = Arc::new(fixed);
-                    d
-                }
-            };
-            let scan = scan_pages(&d);
-            (d, scan)
-        };
+        let Read {
+            doc,
+            bytes,
+            pages,
+            labelled,
+            repaired,
+        } = Self::read(bytes, password)?;
         if pages.is_empty() {
             return Err("the document has no pages".into());
         }
@@ -720,27 +729,96 @@ impl PdfDocument {
             typing: typing_fast::TypingCache::default(),
             changed: Vec::new(),
             labelled,
-            edit: edit::EditState::default(),
+            // An update appended to a damaged file would point at its damaged table: the next
+            // save writes the whole file.
+            edit: edit::EditState::whole_file(repaired),
+        })
+    }
+
+    /// The objects and pages of a file, read on demand where its cross-reference information
+    /// allows, through a rebuilt table otherwise.
+    fn read(bytes: Vec<u8>, password: &str) -> Result<Read, String> {
+        let start = bytes
+            .windows(5)
+            .take(1024)
+            .position(|w| w == b"%PDF-")
+            .ok_or("not a PDF file")?;
+        let mut bytes = Arc::new(bytes);
+        // Read objects on demand when the cross-reference information allows (store.rs);
+        // damaged files load in full as before.
+        let lazy = match store::Document::open_lazy(&bytes, start, password) {
+            store::Opened::Ready(d) => Some(*d),
+            store::Opened::Locked if password.is_empty() => return Err(LOCKED.into()),
+            store::Opened::Locked => return Err(crypt::WRONG.into()),
+            store::Opened::Whole => None,
+        };
+        let scanned = |d: store::Document| {
+            let scan = scan_pages(&d);
+            (!scan.0.is_empty()).then_some((d, scan))
+        };
+        let mut found = lazy.and_then(scanned);
+        let mut repaired = false;
+        if found.is_none() && bytes.windows(8).any(|w| w == b"/Encrypt") {
+            // The encryption dictionary may stand in the trailer itself: nothing is damaged.
+            match Self::load_full(&bytes[start..], password) {
+                Ok(d) => found = scanned(d),
+                Err(e) if e == crypt::WRONG || e == LOCKED => return Err(e),
+                Err(_) => {}
+            }
+        }
+        if found.is_none() {
+            // A damaged cross-reference table: rebuilt from the objects found (round 14).
+            if let Some(fixed) = repair::rebuild(&bytes[start..]) {
+                let fixed = Arc::new(fixed);
+                found = match store::Document::open_lazy(&fixed, 0, password) {
+                    // The packed objects of an encrypted file were not in reach.
+                    store::Opened::Ready(d) if d.is_encrypted() => {
+                        Self::load_full(&fixed, password).ok()
+                    }
+                    store::Opened::Ready(d) => Some(*d),
+                    store::Opened::Locked if password.is_empty() => return Err(LOCKED.into()),
+                    store::Opened::Locked => return Err(crypt::WRONG.into()),
+                    store::Opened::Whole => Self::load_full(&fixed, password).ok(),
+                }
+                .and_then(scanned);
+                if found.is_some() {
+                    bytes = fixed;
+                    repaired = true;
+                }
+            }
+        }
+        let (doc, (pages, labelled)) = if let Some(found) = found {
+            found
+        } else {
+            let d = Self::load_full(&bytes[start..], password)?;
+            let scan = scan_pages(&d);
+            (d, scan)
+        };
+        Ok(Read {
+            doc,
+            bytes,
+            pages,
+            labelled,
+            repaired,
         })
     }
 
     /// The whole file through lopdf, decrypted with `password` when it is encrypted.
     fn load_full(bytes: &[u8], password: &str) -> Result<Document, String> {
-        let mut doc = lopdf::Document::load_mem(bytes).map_err(|e| format!("PDF: {e}"))?;
-        // lopdf gives up (no objects) on a direct /Encrypt dictionary it cannot decrypt.
-        let unread = doc.objects.is_empty() && bytes.windows(8).any(|w| w == b"/Encrypt");
-        if doc.is_encrypted() && doc.encryption_state.is_none() || unread {
-            // An empty user password lopdf did not take (AES-256, revision 6): try it through
-            // our own loader before asking for one.
-            doc = match crypt::load(bytes, password) {
-                Ok(d) => d,
-                Err(_) if password.is_empty() => {
-                    return Err("the document is protected by a password".into())
-                }
-                Err(e) => return Err(e),
-            };
+        // Encrypted files through our own loader (AES-256, revision 6; user passwords).
+        let encrypted = bytes.windows(8).any(|w| w == b"/Encrypt");
+        let plain = store::load_whole(bytes);
+        if plain.as_ref().is_ok_and(|d| {
+            d.encryption_state.is_some() || !d.is_encrypted() && !d.objects.is_empty()
+        }) || !encrypted
+        {
+            return plain.map(Into::into);
         }
-        Ok(doc.into())
+        match crypt::load(bytes, password) {
+            Ok(d) => Ok(d.into()),
+            Err(e) if e == crypt::WRONG && password.is_empty() => Err(LOCKED.into()),
+            Err(e) => Err(e),
+        }
     }
 
     /// Whether every object of the file has been read: objects load on demand until an edit,
@@ -1102,6 +1180,9 @@ fn page_content(doc: &Document, page: &Dictionary) -> Vec<u8> {
         o => vec![o],
     };
     for s in streams {
+        if out.len() >= filters::MAX_DECODED {
+            break;
+        }
         if let Ok(st) = resolve(doc, s).as_stream() {
             if let Ok(b) = filters::stream_bytes(doc, st) {
                 out.extend_from_slice(&b);
@@ -1315,10 +1396,10 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
         .get(b"Dests")
         .ok()
         .and_then(|o| resolve(doc, o).as_dict().ok())?;
-    fn find(doc: &Document, node: &Dictionary, name: &[u8], depth: u32) -> Option<Object> {
-        if depth > 32 {
-            return None;
-        }
+    // Branches whose limits leave the name out are not read.
+    let mut seen = HashSet::new();
+    let mut stack = vec![tree];
+    while let Some(node) = stack.pop() {
         if let Some(n) = node
             .get(b"Names")
             .ok()
@@ -1332,11 +1413,17 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
                 }
             }
         }
-        let kids = node
+        let Some(kids) = node
             .get(b"Kids")
             .ok()
-            .and_then(|o| resolve(doc, o).as_array().ok())?;
-        for k in kids {
+            .and_then(|o| resolve(doc, o).as_array().ok())
+        else {
+            continue;
+        };
+        for k in kids.iter().rev() {
+            if k.as_reference().is_ok_and(|id| !seen.insert(id)) {
+                continue;
+            }
             let Ok(kd) = resolve(doc, k).as_dict() else {
                 continue;
             };
@@ -1353,13 +1440,10 @@ fn named_dest(doc: &Document, name: &[u8]) -> Option<Object> {
                     }
                 }
             }
-            if let Some(v) = find(doc, kd, name, depth + 1) {
-                return Some(v);
-            }
+            stack.push(kd);
         }
-        None
     }
-    find(doc, tree, name, 0)
+    None
 }
 
 fn action_target(doc: &Document, a: &Dictionary, pages: &[PageInfo]) -> Option<LinkTarget> {

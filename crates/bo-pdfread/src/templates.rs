@@ -65,20 +65,18 @@ fn pdf_text(s: &str) -> Object {
 impl PdfDocument {
     /// Entries of the name tree `key` of the catalog's `/Names` (§7.9.6), in tree order.
     pub(crate) fn name_tree(&self, key: &[u8]) -> Vec<(String, Object)> {
-        fn walk(
-            doc: &crate::store::Document,
-            node: &Dictionary,
-            out: &mut Vec<(String, Object)>,
-            depth: u32,
-        ) {
-            if depth > 16 {
-                return;
-            }
-            if let Some(a) = node
-                .get(b"Names")
-                .ok()
-                .and_then(|o| resolve(doc, o).as_array().ok())
-            {
+        let doc = &self.doc;
+        let root = doc
+            .catalog()
+            .ok()
+            .and_then(|c| c.get(b"Names").ok())
+            .and_then(|o| resolve(doc, o).as_dict().ok())
+            .and_then(|n| n.get(key).ok())
+            .and_then(|o| resolve(doc, o).as_dict().ok());
+        let mut out = Vec::new();
+        crate::each_node(doc, root, &mut |node| {
+            let names = node.get(b"Names").ok();
+            if let Some(a) = names.and_then(|o| resolve(doc, o).as_array().ok()) {
                 for pair in a.chunks(2) {
                     if let [k, v] = pair {
                         if let Ok(k) = resolve(doc, k).as_str() {
@@ -87,30 +85,8 @@ impl PdfDocument {
                     }
                 }
             }
-            if let Some(kids) = node
-                .get(b"Kids")
-                .ok()
-                .and_then(|o| resolve(doc, o).as_array().ok())
-            {
-                for k in kids {
-                    if let Ok(d) = resolve(doc, k).as_dict() {
-                        walk(doc, d, out, depth + 1);
-                    }
-                }
-            }
-        }
-        let mut out = Vec::new();
-        if let Some(root) = self
-            .doc
-            .catalog()
-            .ok()
-            .and_then(|c| c.get(b"Names").ok())
-            .and_then(|o| resolve(&self.doc, o).as_dict().ok())
-            .and_then(|n| n.get(key).ok())
-            .and_then(|o| resolve(&self.doc, o).as_dict().ok())
-        {
-            walk(&self.doc, root, &mut out, 0);
-        }
+            true
+        });
         out
     }
 

@@ -1,6 +1,52 @@
 //! Text layer of a page: shown characters in content order with the spaces and line breaks
 //! their positions imply, for search, selection and copy.
 use crate::TextChar;
+use unicode_normalization::char::{canonical_combining_class, compose, decompose_canonical};
+use unicode_normalization::UnicodeNormalization;
+
+fn is_combining_mark(c: char) -> bool {
+    canonical_combining_class(c) != 0
+}
+
+/// A hyphen a line can be broken at.
+fn is_hyphen(c: char) -> bool {
+    matches!(c, '-' | '\u{ad}' | '\u{2010}')
+}
+
+/// `c` as its reader types it: ligatures as letters, typographic quotes and hyphens plain.
+fn as_read(c: char, push: &mut dyn FnMut(char)) {
+    match c {
+        '\u{fb00}'..='\u{fb06}' => std::iter::once(c).nfkc().for_each(push),
+        '\u{2018}' | '\u{2019}' => push('\''),
+        '\u{201c}' | '\u{201d}' => push('"'),
+        '\u{2010}' | '\u{2011}' => push('-'),
+        _ => push(c),
+    }
+}
+
+/// A query as the words of an index are written.
+pub(crate) fn typed(query: &str) -> String {
+    let mut out = String::with_capacity(query.len());
+    for c in query.nfc() {
+        as_read(c, &mut |c| out.push(c));
+    }
+    out
+}
+
+/// `c` without accents; đ is a letter of its own but typed as d.
+fn plain(c: char) -> char {
+    match c {
+        'đ' => 'd',
+        'Đ' => 'D',
+        _ => {
+            let mut base = None;
+            decompose_canonical(c, |p| {
+                base.get_or_insert(p);
+            });
+            base.unwrap_or(c)
+        }
+    }
+}
 
 /// Characters of a page with the text they read as.
 #[derive(Debug, Clone, Default)]
@@ -52,8 +98,18 @@ struct Seg {
 /// content order is kept. A page without a column gutter keeps its content order entirely,
 /// so headers, footers and tables read as the file writes them.
 fn reading_order(chars: &[TextChar]) -> Option<Vec<usize>> {
-    if chars.len() < 8 || chars.iter().any(|c| baseline_frame(c).0[0] < 0.95) {
+    // Text across the page (a stamp along the margin, a watermark) comes after the rest and does
+    // not hide its columns.
+    let level = |c: &TextChar| baseline_frame(c).0[0] >= 0.95;
+    let turned: Vec<usize> = (0..chars.len()).filter(|&i| !level(&chars[i])).collect();
+    if chars.len() < 8 || turned.len() * 4 > chars.len() {
         return None;
+    }
+    if !turned.is_empty() {
+        let flat: Vec<usize> = (0..chars.len()).filter(|&i| level(&chars[i])).collect();
+        let list: Vec<TextChar> = flat.iter().map(|&i| chars[i].clone()).collect();
+        let order = reading_order(&list)?;
+        return Some(order.into_iter().map(|i| flat[i]).chain(turned).collect());
     }
     let mut segs: Vec<Seg> = Vec::new();
     for (i, c) in chars.iter().enumerate() {
@@ -190,6 +246,23 @@ impl TextLayer {
         Self { chars, seq, raw }
     }
 
+    /// A line of text that is on no page (a bookmark, a comment), to search in: places are the
+    /// numbers of its characters.
+    pub fn from_text(text: &str) -> Self {
+        let mut seq: Vec<(char, usize)> = Vec::with_capacity(text.len());
+        for (i, c) in text.chars().enumerate() {
+            let whole = seq.last().and_then(|l| compose(l.0, c));
+            match (whole, seq.last_mut()) {
+                (Some(whole), Some(l)) if is_combining_mark(c) => l.0 = whole,
+                _ => seq.push((c, i)),
+            }
+        }
+        Self {
+            seq,
+            ..Self::default()
+        }
+    }
+
     /// The text of the page in `order`, and for each of its characters the index of the
     /// character on the page (`usize::MAX` for an added space or line break).
     pub fn reading(&self, order: &ReadOrder) -> (String, Vec<usize>) {
@@ -247,7 +320,15 @@ impl TextLayer {
         let mut before: Option<&TextChar> = None;
         for i in order {
             let Some(c) = chars.get(i) else { continue };
-            if let Some(p) = before.replace(c) {
+            // An accent drawn over its letter: it belongs to the letter, and what follows is
+            // measured from the letter.
+            let mark = c.text.chars().next().is_some_and(is_combining_mark);
+            let p = if mark && before.is_some() {
+                None
+            } else {
+                before.replace(c)
+            };
+            if let Some(p) = p {
                 let (d, _) = baseline_frame(p);
                 // Across the previous character's baseline; gap along it.
                 let across = |q: &[f32; 2]| -q[0] * d[1] + q[1] * d[0];
@@ -280,6 +361,13 @@ impl TextLayer {
                 // Drop control characters and the soft hyphen marks of some producers.
                 if ch.is_control() && ch != '\n' {
                     continue;
+                }
+                // One letter, as it is typed and searched (NFC).
+                if let Some(l) = seq.last_mut().filter(|_| is_combining_mark(ch)) {
+                    if let Some(whole) = compose(l.0, ch) {
+                        l.0 = whole;
+                        continue;
+                    }
                 }
                 seq.push((ch, i));
             }
@@ -340,27 +428,76 @@ impl TextLayer {
     /// The words of the text in lower case, for an index of it.
     #[must_use]
     pub fn words(&self) -> std::collections::BTreeSet<String> {
-        crate::embedded_index30::words(self.seq.iter().map(|s| s.0))
+        let mut read = String::with_capacity(self.seq.len());
+        for (k, (c, _)) in self.seq.iter().enumerate() {
+            if *c != '\u{ad}' || self.seq.get(k + 1).is_some_and(|n| n.0 == '\n') {
+                as_read(*c, &mut |c| read.push(c));
+            }
+        }
+        let mut out = crate::embedded_index30::words(read.chars());
+        // Words broken at the end of a line are found whole too, with and without the hyphen.
+        let lines: Vec<&str> = read.lines().collect();
+        for (k, l) in lines.iter().enumerate() {
+            let Some(cut) = l.strip_suffix(is_hyphen) else {
+                continue;
+            };
+            let (mut with, mut without) = (
+                l.split_whitespace().last().unwrap_or_default().to_owned(),
+                cut.split_whitespace().last().unwrap_or_default().to_owned(),
+            );
+            for next in &lines[k + 1..] {
+                let more = next.split_whitespace().next().unwrap_or_default();
+                with.push_str(more);
+                without.push_str(more.strip_suffix(is_hyphen).unwrap_or(more));
+                if !(more == next.trim() && more.ends_with(is_hyphen)) {
+                    break;
+                }
+            }
+            out.extend(crate::embedded_index30::words(with.chars()));
+            out.extend(crate::embedded_index30::words(without.chars()));
+        }
+        out
     }
 
     /// Ranges of characters (first, last) matching `needle`; white space matches any run of
     /// spaces or line breaks.
     pub fn find(&self, needle: &str, match_case: bool, whole_word: bool) -> Vec<(usize, usize)> {
-        let norm = |c: char| -> char {
-            if c.is_whitespace() {
-                ' '
-            } else if match_case {
-                c
-            } else {
-                c.to_lowercase().next().unwrap_or(c)
-            }
+        self.find_with(needle, match_case, whole_word, false)
+    }
+
+    /// [`TextLayer::find`]; `ignore_marks` finds "Nguyễn Đức" for "nguyen duc". Letters written
+    /// as a base and its accents, ligatures and words broken by a hyphen at the end of a line
+    /// match as a reader sees them.
+    pub fn find_with(
+        &self,
+        needle: &str,
+        match_case: bool,
+        whole_word: bool,
+        ignore_marks: bool,
+    ) -> Vec<(usize, usize)> {
+        let fold = |c: char, push: &mut dyn FnMut(char)| {
+            as_read(c, &mut |c| {
+                let c = if match_case {
+                    c
+                } else {
+                    c.to_lowercase().next().unwrap_or(c)
+                };
+                if c.is_whitespace() {
+                    push(' ');
+                } else if ignore_marks {
+                    push(plain(c));
+                } else {
+                    push(c);
+                }
+            });
         };
         let mut pat: Vec<char> = Vec::new();
-        for c in needle.chars().map(norm) {
-            if c == ' ' && pat.last() == Some(&' ') {
-                continue;
-            }
-            pat.push(c);
+        for c in needle.nfc() {
+            fold(c, &mut |c| {
+                if c != ' ' || pat.last() != Some(&' ') {
+                    pat.push(c);
+                }
+            });
         }
         while pat.last() == Some(&' ') {
             pat.pop();
@@ -368,28 +505,42 @@ impl TextLayer {
         if pat.is_empty() {
             return Vec::new();
         }
-        let hay: Vec<(char, usize)> = self.seq.iter().map(|&(c, i)| (norm(c), i)).collect();
+        let mut hay: Vec<(char, usize)> = Vec::with_capacity(self.seq.len());
+        // Places of `hay` that begin a line after a hyphen.
+        let mut broken = std::collections::HashSet::new();
+        for (k, &(c, i)) in self.seq.iter().enumerate() {
+            let next = self.seq.get(k + 1).map(|n| n.0);
+            if c == '\u{ad}' && next != Some('\n') {
+                continue;
+            }
+            if c == '\n' && k > 0 && is_hyphen(self.seq[k - 1].0) {
+                broken.insert(hay.len());
+            }
+            fold(c, &mut |c| hay.push((c, i)));
+        }
         let mut out = Vec::new();
         let mut s = 0;
         while s < hay.len() {
             let mut k = 0;
             let mut j = s;
             while k < pat.len() && j < hay.len() {
-                if pat[k] == ' ' {
-                    if hay[j].0 != ' ' {
-                        break;
-                    }
+                if pat[k] == ' ' && hay[j].0 == ' ' {
                     while j < hay.len() && hay[j].0 == ' ' {
                         j += 1;
                     }
                     k += 1;
-                    continue;
-                }
-                if hay[j].0 != pat[k] {
+                } else if hay[j].0 == pat[k] {
+                    j += 1;
+                    k += 1;
+                } else if k > 0 && broken.contains(&j) {
+                    // "well-" / "known" is "well-known"…
+                    j += 1;
+                } else if k > 0 && broken.contains(&(j + 1)) {
+                    // …and "implemen-" / "tation" is "implementation".
+                    j += 2;
+                } else {
                     break;
                 }
-                j += 1;
-                k += 1;
             }
             if k == pat.len() {
                 let word = |c: char| c.is_alphanumeric();
@@ -545,6 +696,24 @@ mod tests {
         assert_eq!(lines[5], "left 4 words in a line of the first column");
         assert_eq!(lines[6], "right 0 words in a line of the next column");
         assert_eq!(lines.len(), 11);
+        // A stamp up the margin does not mix the columns.
+        let mut c = Vec::new();
+        for k in 0..12 {
+            c.push(TextChar {
+                dir: [0.0, -10.0],
+                ..ch("s", -30.0, 40.0 + k as f32 * 5.0)
+            });
+        }
+        for row in 0..5 {
+            let y = 40.0 + row as f32 * 14.0;
+            let words = "words in a line that fills the whole column";
+            line(&mut c, &format!("left {row} {words}"), 0.0, y);
+            line(&mut c, &format!("right {row} {words}"), 280.0, y);
+        }
+        let t = TextLayer::new(c).text();
+        let lines: Vec<&str> = t.lines().collect();
+        assert!(lines[1].starts_with("left 1"), "{t}");
+        assert!(lines[5].starts_with("right 0"), "{t}");
         // A table of contents (short numbers at the right) keeps its rows.
         let mut toc = Vec::new();
         for row in 0..5 {
@@ -563,6 +732,62 @@ mod tests {
         }
         let t = TextLayer::new(toc).text();
         assert_eq!(t.lines().next(), Some("Chapter 0 about things 3"));
+    }
+
+    #[test]
+    fn letters_drawn_with_separate_accents_are_one() {
+        // "Tiếng" with ê and its acute in the font's own glyphs, "Việt" as e, dot below,
+        // circumflex; the marks have no width of their own.
+        let mut c = Vec::new();
+        let mut x = 0.0;
+        for t in [
+            "T", "i", "ê", "\u{301}", "n", "g", " ", "V", "i", "e", "\u{323}", "\u{302}", "t",
+        ] {
+            let mark = t.chars().next().is_some_and(is_combining_mark);
+            let mut c1 = ch(t, if mark { x - 3.0 } else { x }, 10.0);
+            if mark {
+                c1.rect[2] = c1.rect[0];
+            } else {
+                x += 5.0;
+            }
+            c.push(c1);
+        }
+        let l = TextLayer::new(c);
+        assert_eq!(l.text(), "Tiếng Việt");
+        assert_eq!(l.slice(7, 12), "Việt");
+        assert_eq!(l.find("việt", false, true), vec![(7, 12)]);
+        // The words typed with separate accents.
+        assert_eq!(l.find("Vie\u{323}\u{302}t", true, false), vec![(7, 12)]);
+        assert_eq!(l.find("tieng viet", false, false), vec![]);
+        assert_eq!(l.find_with("tieng viet", false, false, true), vec![(0, 12)]);
+        assert_eq!(l.find_with("tieng", true, false, true), vec![]);
+    }
+
+    #[test]
+    fn broken_words_ligatures_and_quotes_are_found() {
+        let mut c = Vec::new();
+        line(&mut c, "the implemen-", 0.0, 10.0);
+        line(&mut c, "tation of well-", 0.0, 24.0);
+        line(&mut c, "known \u{fb01}les isn\u{2019}t", 0.0, 38.0);
+        let l = TextLayer::new(c);
+        let found = |q: &str| l.find(q, false, true).len();
+        assert_eq!(found("implementation"), 1);
+        assert_eq!(found("implemen-tation"), 1);
+        assert_eq!(found("well-known"), 1);
+        assert_eq!(found("files"), 1);
+        assert_eq!(found("isn't"), 1);
+        assert_eq!(found("known files"), 1);
+        // An index of the page has what a search finds.
+        let w = l.words();
+        for q in [
+            "implementation",
+            "well-known",
+            "wellknown",
+            "files",
+            "isn't",
+        ] {
+            assert!(w.contains(q), "{q}: {w:?}");
+        }
     }
 
     #[test]

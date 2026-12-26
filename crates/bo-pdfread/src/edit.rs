@@ -121,6 +121,16 @@ pub(crate) struct EditState {
     pub hidden_text: Option<crate::convert::HiddenText>,
 }
 
+impl EditState {
+    /// A document just opened; `structural`: its next save rewrites the file.
+    pub(crate) fn whole_file(structural: bool) -> Self {
+        Self {
+            structural,
+            ..Self::default()
+        }
+    }
+}
+
 const UNDO_LIMIT: usize = 100;
 
 /// Codes of each character in one font.
@@ -721,14 +731,7 @@ impl PdfDocument {
         over: &[usize],
         whole: Option<&str>,
     ) -> Result<usize, String> {
-        let start = bytes
-            .windows(5)
-            .take(1024)
-            .position(|w| w == b"%PDF-")
-            .ok_or("not a PDF file")?;
-        let mut other = Document::from(
-            lopdf::Document::load_mem(&bytes[start..]).map_err(|e| format!("PDF: {e}"))?,
-        );
+        let mut other = crate::whole_document(bytes)?;
         if other.is_encrypted() && other.encryption_state.is_none() {
             return Err("the document is protected by a password".into());
         }

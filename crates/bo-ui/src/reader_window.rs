@@ -2480,9 +2480,16 @@ impl ReaderWindow {
             .collect();
         let text = t.view.selected_text().unwrap_or_default();
         let color = self.markup_look21(kind).0;
+        let before = self.status.clone();
+        self.status.clear();
         self.add_annot(kind, page, rects, color, text);
         if let Some(t) = self.tabs.get_mut(self.active) {
             t.view.set_selection(None);
+        }
+        if self.status.is_empty() {
+            self.status = before;
+            // The mark just made is selected: Delete, the colours and the menu are for it.
+            self.select_new11(page);
         }
     }
 
@@ -2758,6 +2765,7 @@ impl ReaderWindow {
         }
         let q = self.search_text.clone();
         let (case, word) = self.find_options8();
+        let marks = self.find_marks8();
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
         };
@@ -2767,6 +2775,7 @@ impl ReaderWindow {
         } else {
             // The first hit after the current page shows at once; the rest of a long document
             // is read on ticks (`tick_search`).
+            t.view.set_ignore_marks(marks);
             t.view.find_start(&q, case, word);
         }
         self.search_status();

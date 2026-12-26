@@ -231,7 +231,7 @@ fn lattice(l: &Layout, b: &mut Bits<'_>, per_row: usize) -> Vec<Tri> {
     }
     let mut rows: Vec<Vec<Vertex>> = Vec::new();
     'outer: while b.more() {
-        let mut row = Vec::with_capacity(per_row);
+        let mut row = Vec::with_capacity(per_row.min(b.data.len()));
         for _ in 0..per_row {
             let (Some(p), Some(c)) = (l.point(b), l.color(b)) else {
                 break 'outer;

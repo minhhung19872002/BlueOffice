@@ -17,8 +17,9 @@ use crate::crypt;
 use crate::lexer::{Lexer, Tok};
 use lopdf::encryption::decrypt_object;
 use lopdf::xref::{Xref, XrefEntry, XrefType};
-use lopdf::{Dictionary, EncryptionState, Object, ObjectId, ObjectStream, Stream};
+use lopdf::{Dictionary, EncryptionState, Object, ObjectId, Stream};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Longest chain of references followed (as lopdf).
@@ -27,6 +28,17 @@ const DEREF_LIMIT: usize = 128;
 const MAX_DEPTH: u32 = 100;
 /// Deepest chain of indirect `/Length` values (and object stream containers) followed.
 const MAX_CHAIN: u32 = 16;
+
+/// Highest object number read (ISO 32000-1 Annex C: 8 388 607 indirect objects); a damaged
+/// table naming object 4 294 967 290 would ask for that many places.
+pub(crate) const MAX_OBJECT: u32 = 8_388_607;
+/// Largest object stream or cross-reference stream unpacked (bytes); real ones hold a few
+/// hundred objects.
+const MAX_PACKED: usize = 64 * 1024 * 1024;
+/// Most kids of the page tree looked at in a file with fewer objects.
+const MAX_REPEATED: usize = 50_000;
+/// Most bytes of object streams unpacked for one file.
+pub(crate) const MAX_UNPACKED: usize = 1 << 30;
 
 type Res<T> = lopdf::Result<T>;
 
@@ -60,6 +72,8 @@ struct Lazy {
     slots: Vec<OnceLock<Option<(ObjectId, Object)>>>,
     /// Decoded object streams by container object number.
     containers: Mutex<HashMap<u32, Arc<BTreeMap<ObjectId, Object>>>>,
+    /// Bytes of object streams unpacked.
+    unpacked: AtomicUsize,
     /// Positions of every `n g obj` header, for entries whose offset is wrong.
     headers: OnceLock<HashMap<ObjectId, usize>>,
     /// The whole document being loaded ahead of the first edit.
@@ -253,12 +267,9 @@ impl Document {
             .and_then(|id| self.get_dictionary(id))
     }
 
-    /// Page numbers (from 1) and their page objects, in page tree order (§7.7.3.2), walked
-    /// like lopdf's `get_pages`.
+    /// Pages of the page tree in order (§7.7.3.2), numbered from 1. A page listed twice is two
+    /// pages, before and after an edit; a node inside itself is left out.
     pub(crate) fn get_pages(&self) -> BTreeMap<u32, ObjectId> {
-        let Some(l) = self.lazy() else {
-            return (**self).get_pages();
-        };
         let mut out = BTreeMap::new();
         let kids = |id: ObjectId| -> Option<&[Object]> {
             let d = self.get_dictionary(id).ok()?;
@@ -273,35 +284,35 @@ impl Document {
         else {
             return out;
         };
-        let mut limit = l.xref.entries.len();
-        let mut stack: Vec<&[Object]> = Vec::new();
-        let mut cur = kids(root);
-        loop {
-            while let Some((kid, rest)) = cur.and_then(|k| k.split_first()) {
-                if limit == 0 {
-                    return out;
-                }
-                limit -= 1;
-                cur = Some(rest);
-                let Ok(id) = kid.as_reference() else { continue };
-                match self.get_dictionary(id).and_then(Dictionary::get_type) {
-                    Ok(b"Page") => {
-                        out.insert(out.len() as u32 + 1, id);
-                    }
-                    Ok(b"Pages") if stack.len() < 256 => {
-                        if !rest.is_empty() {
-                            stack.push(rest);
-                        }
-                        cur = kids(id);
-                    }
-                    _ => {}
-                }
+        let objects = match self.lazy() {
+            Some(l) => l.xref.entries.len(),
+            None => self.objects.len(),
+        };
+        let mut limit = objects.max(MAX_REPEATED);
+        // Nodes from the root down, each with the kids still to come.
+        let mut path: Vec<(ObjectId, &[Object])> = vec![(root, kids(root).unwrap_or_default())];
+        while let Some((_, left)) = path.last_mut() {
+            let Some((kid, rest)) = left.split_first() else {
+                path.pop();
+                continue;
+            };
+            *left = rest;
+            if limit == 0 {
+                break;
             }
-            match stack.pop() {
-                Some(k) => cur = Some(k),
-                None => return out,
+            limit -= 1;
+            let Ok(id) = kid.as_reference() else { continue };
+            match self.get_dictionary(id).and_then(Dictionary::get_type) {
+                Ok(b"Page") => {
+                    out.insert(out.len() as u32 + 1, id);
+                }
+                Ok(b"Pages") if path.len() < 256 && path.iter().all(|n| n.0 != id) => {
+                    path.push((id, kids(id).unwrap_or_default()));
+                }
+                _ => {}
             }
         }
+        out
     }
 }
 
@@ -319,7 +330,7 @@ impl Lazy {
         }
         let other = match &self.lock {
             Some((state, _)) => crypt::load_with(self.buf(), state.clone()).ok(),
-            None => lopdf::Document::load_mem(self.buf()).ok(),
+            None => load_whole(self.buf()).ok(),
         };
         other
             .filter(|o| o.objects.len() > own.objects.len())
@@ -343,6 +354,7 @@ impl Lazy {
             xref: Xref::new(0, XrefType::CrossReferenceTable),
             slots: Vec::new(),
             containers: Mutex::new(HashMap::new()),
+            unpacked: AtomicUsize::new(0),
             headers: OnceLock::new(),
             warm: Mutex::new(None),
         };
@@ -377,6 +389,7 @@ impl Lazy {
         if !trailer.has(b"Root") {
             return None;
         }
+        merged.entries.retain(|n, _| *n <= MAX_OBJECT);
         merged.size = merged.max_id().checked_add(1)?;
         me.slots = (0..merged.size).map(|_| OnceLock::new()).collect();
         me.xref = merged;
@@ -408,7 +421,7 @@ impl Lazy {
         }
         let (_, obj) = self.parse_at(at, 0)?;
         match obj {
-            Object::Stream(s) => lopdf::xref::decode_xref_stream(s).ok(),
+            Object::Stream(s) => xref_stream(&s),
             _ => None,
         }
     }
@@ -465,8 +478,12 @@ impl Lazy {
         if !s.dict.has_type(b"ObjStm") {
             return None;
         }
-        let mut s = s.clone();
-        let objs = Arc::new(ObjectStream::new(&mut s).ok()?.objects);
+        // A stream that cannot be read is empty from now on, not tried for each object.
+        let used = self.unpacked.load(Ordering::Relaxed);
+        let read = if used > MAX_UNPACKED { None } else { unpack(s) };
+        let (objs, size) = read.unwrap_or_default();
+        self.unpacked.fetch_add(size, Ordering::Relaxed);
+        let objs = Arc::new(objs);
         let mut m = self.containers.lock().ok()?;
         Some(m.entry(n).or_insert(objs).clone())
     }
@@ -489,70 +506,8 @@ impl Lazy {
 
     /// The indirect object whose header starts at `at` (§7.3.10).
     fn parse_at(&self, at: usize, chain: u32) -> Option<(ObjectId, Object)> {
-        let buf = self.buf();
-        let mut lx = Lexer::at(buf, at);
-        let Some(Tok::Obj(Object::Integer(n))) = lx.token() else {
-            return None;
-        };
-        let Some(Tok::Obj(Object::Integer(g))) = lx.token() else {
-            return None;
-        };
-        if !matches!(lx.token(), Some(Tok::Op(w)) if w == b"obj") {
-            return None;
-        }
-        let id = (u32::try_from(n).ok()?, u16::try_from(g).ok()?);
-        let first = lx.token()?;
-        let obj = value(&mut lx, first, 0)?;
-        let Object::Dictionary(dict) = obj else {
-            return Some((id, obj));
-        };
-        // A stream follows its dictionary (§7.3.8).
-        let after = lx.pos();
-        match lx.token() {
-            Some(Tok::Op(w)) if w == b"stream" => {}
-            _ => {
-                lx.seek(after);
-                return Some((id, Object::Dictionary(dict)));
-            }
-        }
-        let mut start = lx.pos();
-        while matches!(buf.get(start), Some(b' ' | b'\t')) {
-            start += 1;
-        }
-        if buf.get(start..start + 2) == Some(b"\r\n") {
-            start += 2;
-        } else if matches!(buf.get(start), Some(b'\n' | b'\r')) {
-            start += 1;
-        }
-        let length = match dict.get(b"Length") {
-            Ok(Object::Reference(r)) => self.get(*r, chain + 1).and_then(|o| o.as_i64().ok()),
-            Ok(o) => o.as_i64().ok(),
-            Err(_) => None,
-        };
-        let ends_at = |end: usize| {
-            let mut e = end;
-            while buf.get(e).is_some_and(u8::is_ascii_whitespace) {
-                e += 1;
-            }
-            buf.get(e..).is_some_and(|r| r.starts_with(b"endstream"))
-        };
-        let end = length
-            .and_then(|l| usize::try_from(l).ok())
-            .and_then(|l| start.checked_add(l))
-            .filter(|&e| e <= buf.len() && ends_at(e))
-            .or_else(|| {
-                // Wrong /Length: the data ends at `endstream`, less its end-of-line marker.
-                let mut e = find(buf, b"endstream", start)?;
-                if buf.get(e.wrapping_sub(1)) == Some(&b'\n') {
-                    e -= 1;
-                }
-                if e > start && buf.get(e - 1) == Some(&b'\r') {
-                    e -= 1;
-                }
-                Some(e.max(start))
-            })?;
-        let data = buf.get(start..end)?.to_vec();
-        Some((id, Object::Stream(Stream::new(dict, data))))
+        let length = |r: ObjectId| self.get(r, chain + 1).and_then(|o| o.as_i64().ok());
+        object_at(self.buf(), at, &length)
     }
 
     /// Every object the cross-reference information lists, read on several threads.
@@ -589,6 +544,86 @@ impl Lazy {
         });
         d.objects = parts.into_iter().flatten().collect();
         d
+    }
+}
+
+/// The indirect object whose header starts at `at` of `buf` (§7.3.10); `length_of` reads an
+/// indirect stream length.
+fn object_at(
+    buf: &[u8],
+    at: usize,
+    length_of: &dyn Fn(ObjectId) -> Option<i64>,
+) -> Option<(ObjectId, Object)> {
+    let mut lx = Lexer::at(buf, at);
+    let Some(Tok::Obj(Object::Integer(n))) = lx.token() else {
+        return None;
+    };
+    let Some(Tok::Obj(Object::Integer(g))) = lx.token() else {
+        return None;
+    };
+    if !matches!(lx.token(), Some(Tok::Op(w)) if w == b"obj") {
+        return None;
+    }
+    let id = (u32::try_from(n).ok()?, u16::try_from(g).ok()?);
+    let first = lx.token()?;
+    let obj = value(&mut lx, first, 0)?;
+    let Object::Dictionary(dict) = obj else {
+        return Some((id, obj));
+    };
+    // A stream follows its dictionary (§7.3.8).
+    let after = lx.pos();
+    match lx.token() {
+        Some(Tok::Op(w)) if w == b"stream" => {}
+        _ => {
+            lx.seek(after);
+            return Some((id, Object::Dictionary(dict)));
+        }
+    }
+    let mut start = lx.pos();
+    while matches!(buf.get(start), Some(b' ' | b'\t')) {
+        start += 1;
+    }
+    if buf.get(start..start + 2) == Some(b"\r\n") {
+        start += 2;
+    } else if matches!(buf.get(start), Some(b'\n' | b'\r')) {
+        start += 1;
+    }
+    let length = match dict.get(b"Length") {
+        Ok(Object::Reference(r)) => length_of(*r),
+        Ok(o) => o.as_i64().ok(),
+        Err(_) => None,
+    };
+    let ends_at = |end: usize| {
+        let mut e = end;
+        while buf.get(e).is_some_and(u8::is_ascii_whitespace) {
+            e += 1;
+        }
+        buf.get(e..).is_some_and(|r| r.starts_with(b"endstream"))
+    };
+    let end = length
+        .and_then(|l| usize::try_from(l).ok())
+        .and_then(|l| start.checked_add(l))
+        .filter(|&e| e <= buf.len() && ends_at(e))
+        .or_else(|| {
+            // Wrong /Length: the data ends at `endstream`, less its end-of-line marker.
+            let mut e = find(buf, b"endstream", start)?;
+            if buf.get(e.wrapping_sub(1)) == Some(&b'\n') {
+                e -= 1;
+            }
+            if e > start && buf.get(e - 1) == Some(&b'\r') {
+                e -= 1;
+            }
+            Some(e.max(start))
+        })?;
+    let data = buf.get(start..end)?.to_vec();
+    Some((id, Object::Stream(Stream::new(dict, data))))
+}
+
+/// The stream object at `at`, read without a cross-reference table.
+pub(crate) fn stream_at(buf: &[u8], at: usize) -> Option<Stream> {
+    match object_at(buf, at, &|_| None)?.1 {
+        Object::Stream(s) => Some(s),
+        _ => None,
     }
 }
 
@@ -697,6 +732,212 @@ fn table(lx: &mut Lexer) -> Option<(Xref, Dictionary)> {
     };
     x.size = u32::try_from(t.get(b"Size").and_then(Object::as_i64).ok()?).ok()?;
     Some((x, t))
+}
+
+/// The decoded data of an object stream or cross-reference stream, at most [`MAX_PACKED`].
+fn packed(s: &Stream) -> Option<Vec<u8>> {
+    // Their filters and parameters are direct objects (§7.5.7, §7.5.8.2).
+    let none = Document::from(lopdf::Document::new());
+    let (data, _) = crate::filters::decode_within(&none, &s.dict, &s.content, MAX_PACKED).ok()?;
+    Some(data)
+}
+
+/// The objects of the object stream `s` (§7.5.7): `N` pairs of object number and offset, then
+/// the objects from `/First` on.
+/// Also how many bytes it unpacked to.
+pub(crate) fn unpack(s: &Stream) -> Option<(BTreeMap<ObjectId, Object>, usize)> {
+    let data = packed(s)?;
+    let first = s.dict.get(b"First").and_then(Object::as_i64).ok()?;
+    let first = usize::try_from(first).ok()?;
+    let mut head = Lexer::new(data.get(..first)?);
+    let mut out = BTreeMap::new();
+    while let Some(Tok::Obj(Object::Integer(n))) = head.token() {
+        let Some(Tok::Obj(Object::Integer(at))) = head.token() else {
+            break;
+        };
+        let (Ok(n), Ok(at)) = (u32::try_from(n), usize::try_from(at)) else {
+            continue;
+        };
+        let Some(at) = at.checked_add(first).filter(|&a| a < data.len()) else {
+            continue;
+        };
+        let mut lx = Lexer::at(&data, at);
+        let Some(o) = lx.token().and_then(|t| value(&mut lx, t, 0)) else {
+            continue;
+        };
+        if n <= MAX_OBJECT {
+            out.insert((n, 0), o);
+        }
+    }
+    Some((out, data.len()))
+}
+
+/// A cross-reference stream (§7.5.8): its entries, and its dictionary as the trailer.
+fn xref_stream(s: &Stream) -> Option<(Xref, Dictionary)> {
+    let data = packed(s)?;
+    let ints = |k: &[u8]| -> Option<Vec<i64>> {
+        let a = s.dict.get(k).and_then(Object::as_array).ok()?;
+        a.iter().map(|o| o.as_i64().ok()).collect()
+    };
+    let size = s.dict.get(b"Size").and_then(Object::as_i64).ok()?;
+    let widths = ints(b"W")?;
+    let w = |i: usize| widths.get(i).and_then(|v| usize::try_from(*v).ok());
+    let (w0, w1, w2) = (w(0)?, w(1)?, w(2)?);
+    // Offsets and generations have at most eight bytes; no entry is empty.
+    if w0 > 8 || w1 > 8 || w2 > 8 || w0 + w1 + w2 == 0 {
+        return None;
+    }
+    let index = ints(b"Index").unwrap_or_else(|| vec![0, size]);
+    let field = |b: &[u8]| b.iter().fold(0_u64, |v, b| v << 8 | u64::from(*b));
+    let mut x = Xref::new(u32::try_from(size).ok()?, XrefType::CrossReferenceStream);
+    let mut rows = data.chunks_exact(w0 + w1 + w2);
+    'all: for part in index.chunks_exact(2) {
+        for k in 0..part[1] {
+            // Fewer entries than promised: the ones there are.
+            let Some(row) = rows.next() else { break 'all };
+            let kind = if w0 == 0 { 1 } else { field(&row[..w0]) };
+            let (a, b) = (field(&row[w0..w0 + w1]), field(&row[w0 + w1..]));
+            let n = part[0].checked_add(k).and_then(|n| u32::try_from(n).ok());
+            let (Some(n), Ok(a), b) = (n, u32::try_from(a), b as u16) else {
+                continue;
+            };
+            match kind {
+                1 => x.insert(
+                    n,
+                    XrefEntry::Normal {
+                        offset: a,
+                        generation: b,
+                    },
+                ),
+                2 => x.insert(
+                    n,
+                    XrefEntry::Compressed {
+                        container: a,
+                        index: b,
+                    },
+                ),
+                _ => {}
+            }
+        }
+    }
+    let mut trailer = s.dict.clone();
+    for k in [&b"Length"[..], b"W", b"Index"] {
+        trailer.remove(k);
+    }
+    Some((x, trailer))
+}
+
+/// Every object of a file that may have no pages (form data, an audit): by its own table, by a
+/// rebuilt one, or through `lopdf`.
+pub(crate) fn read_any(bytes: Vec<u8>) -> Result<Document, String> {
+    let base = bytes.windows(5).take(1024).position(|w| w == b"%PDF-");
+    let base = base.ok_or("not a PDF file")?;
+    let bytes = Arc::new(bytes);
+    if let Opened::Ready(d) = Document::open_lazy(&bytes, base, "") {
+        return Ok(*d);
+    }
+    if let Some(b) = crate::repair::rebuild(&bytes[base..]) {
+        if let Opened::Ready(d) = Document::open_lazy(&Arc::new(b), 0, "") {
+            return Ok(*d);
+        }
+    }
+    load_whole(&bytes[base..]).map(Into::into)
+}
+
+/// The whole file through `lopdf`, for what [`Lazy`] cannot read. Its parser has no limits: it
+/// overflows the stack on deeply nested arrays and unpacks object streams of any size, which
+/// ends the whole program, so files that could do that are refused.
+pub(crate) fn load_whole(bytes: &[u8]) -> Result<lopdf::Document, String> {
+    if nesting(bytes) > MAX_DEPTH as usize || !packed_fits(bytes) {
+        return Err("the file is damaged".into());
+    }
+    lopdf::Document::load_mem(bytes).map_err(|e| format!("PDF: {e}"))
+}
+
+/// Deepest nesting of arrays and dictionaries in the file, stream data and strings left out.
+pub(crate) fn nesting(b: &[u8]) -> usize {
+    let (mut depth, mut deepest, mut i) = (0_usize, 0, 0);
+    while i < b.len() {
+        match b[i] {
+            b'[' => depth += 1,
+            b'<' if b.get(i + 1) == Some(&b'<') => {
+                depth += 1;
+                i += 1;
+            }
+            b'>' if b.get(i + 1) == Some(&b'>') => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+            }
+            b']' => depth = depth.saturating_sub(1),
+            b'(' => {
+                // To the end of the string (§7.3.4.2).
+                let mut open = 1;
+                while open > 0 && i + 1 < b.len() {
+                    i += 1;
+                    match b[i] {
+                        b'\\' => i += 1,
+                        b'(' => open += 1,
+                        b')' => open -= 1,
+                        _ => {}
+                    }
+                }
+            }
+            b's' if b[i..].starts_with(b"stream") => {
+                i = find(b, b"endstream", i + 6).map_or(i + 5, |e| e + 8);
+                depth = 0;
+            }
+            b'e' if b[i..].starts_with(b"endobj") => depth = 0,
+            _ => {}
+        }
+        deepest = deepest.max(depth);
+        i += 1;
+    }
+    deepest
+}
+
+/// Whether every object stream in the file unpacks to at most [`MAX_PACKED`] bytes, and all of
+/// them together to a few times that.
+fn packed_fits(b: &[u8]) -> bool {
+    let mut total = 0;
+    let mut from = 0;
+    while let Some(at) = find(b, b"stream", from) {
+        from = at + 6;
+        if at >= 3 && b[at - 3..].starts_with(b"end") {
+            continue;
+        }
+        let end = find(b, b"endstream", from).unwrap_or(b.len());
+        // The dictionary before the data, from its object's header on.
+        let head = &b[at.saturating_sub(4096)..at];
+        let own = rfind(head, b" obj", 0).map_or(head, |p| &head[p + 4..]);
+        let mut lx = Lexer::new(own);
+        let dict = lx.token().and_then(|t| value(&mut lx, t, 0));
+        if let Some(Object::Dictionary(d)) = dict {
+            // A cross-reference stream is unpacked too.
+            if d.has_type(b"ObjStm") || d.has_type(b"XRef") {
+                let mut start = from;
+                if b.get(start) == Some(&b'\r') {
+                    start += 1;
+                }
+                if b.get(start) == Some(&b'\n') {
+                    start += 1;
+                }
+                let s = Stream::new(d, b.get(start..end).unwrap_or_default().to_vec());
+                if s.dict.has_type(b"XRef") && xref_stream(&s).is_none() {
+                    return false;
+                }
+                match packed(&s) {
+                    Some(v) => total += v.len(),
+                    None if s.content.len() < 32 => {}
+                    None => return false,
+                }
+                if total > 4 * MAX_PACKED {
+                    return false;
+                }
+            }
+        }
+        from = end;
+    }
+    true
 }
 
 /// `1.7` from a `%PDF-1.7` header.

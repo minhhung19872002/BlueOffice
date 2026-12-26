@@ -29,6 +29,7 @@ zune-jpeg = { version = "0.4", default-features = false, features = ["std"] }
 [dev-dependencies]
 bo-raster.workspace = true
 png.workspace = true
+stats_alloc = "0.1.10"
 bo-engine = { workspace = true, features = ["bundled-fonts"] }
 
 [lints]

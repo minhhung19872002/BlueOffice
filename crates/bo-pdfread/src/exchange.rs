@@ -429,7 +429,7 @@ impl PdfDocument {
         if b.starts_with(b"%FDF-") {
             b[1..4].copy_from_slice(b"PDF");
         }
-        let src = Document::from(lopdf::Document::load_mem(&b).map_err(|e| e.to_string())?);
+        let src = crate::store::read_any(b)?;
         let root = src
             .trailer
             .get(b"Root")

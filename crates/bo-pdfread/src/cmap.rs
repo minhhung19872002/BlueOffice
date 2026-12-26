@@ -4,6 +4,9 @@ use crate::lexer::Lexer;
 use lopdf::Object;
 use std::collections::HashMap;
 
+/// Most code space ranges kept; every code is compared with them.
+const MAX_SPACES: usize = 256;
+
 /// A parsed CMap.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CMap {
@@ -75,7 +78,7 @@ impl CMap {
                 b"endcodespacerange" => {
                     for pair in op.args.chunks(2) {
                         if let [Object::String(lo, _), Object::String(hi, _)] = pair {
-                            if !lo.is_empty() && lo.len() <= 4 {
+                            if !lo.is_empty() && lo.len() <= 4 && m.space.len() < MAX_SPACES {
                                 m.space.push((lo.len(), code_of(lo), code_of(hi)));
                             }
                         }
@@ -207,7 +210,7 @@ impl CMap {
         }
         for &(lo, hi, cid) in &self.cid_ranges {
             if code >= lo && code <= hi {
-                return cid + (code - lo);
+                return cid.saturating_add(code - lo);
             }
         }
         if self.cids.is_empty() && self.cid_ranges.is_empty() {

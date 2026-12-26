@@ -43,7 +43,7 @@ fn an_update_in_an_object_stream_wins_over_the_older_page() {
 
 #[test]
 fn objects_that_cannot_be_read_are_counted() {
-    assert!(open(file()).unreadable_objects().is_empty());
+    assert_eq!(open(file()).unreadable_objects(), []);
     let mut b = file();
     let at = b.windows(6).position(|w| w == b"(note)").expect("note");
     b[at..at + 6].copy_from_slice(b")note)");

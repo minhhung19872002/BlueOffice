@@ -1247,7 +1247,7 @@ mod tests {
         // There, and damaged beyond both readers.
         let mut f = sample();
         let at = find(&f, b"2 0 obj", 0).expect("two") + 8;
-        f[at..at + 2].copy_from_slice(b"))");
+        f[at..at + 2].copy_from_slice(b"xx");
         let doc = ready(f).expect("lazy");
         assert_eq!(doc.unread(), [(2, 0)]);
         // An object stream that does not unpack.

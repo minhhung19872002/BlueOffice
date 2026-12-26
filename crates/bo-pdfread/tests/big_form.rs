@@ -12,7 +12,7 @@ use std::time::Instant;
 fn form(n: u32) -> Vec<u8> {
     let pages = n.div_ceil(50);
     let (page, field, group) = (10, 10 + pages, 10 + pages + n);
-    let list = |r: std::ops::Range<u32>| -> String { r.map(|i| format!("{i} 0 R ")).collect() };
+    let list = |r: std::ops::Range<u32>| r.fold(String::new(), |s, i| s + &format!("{i} 0 R "));
     let mut o = vec![
         (
             1,

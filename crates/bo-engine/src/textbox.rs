@@ -12,7 +12,7 @@
 
 use crate::edit::{Command, EditResult};
 use crate::nav::{self, Story};
-use crate::story::{sub_command, StoryState};
+use crate::story::{typed_command, StoryState};
 use crate::{Engine, EngineError, Result};
 use bo_edit::section::HfVariant;
 use bo_edit::shapes::ShapeSpec;
@@ -619,10 +619,21 @@ impl Engine {
         let mut error = None;
         let mut clip = None;
         let mut page = be.page;
+        let mut corrected = None;
         let res = {
             let layout = self.layout.document();
+            let ac = self.autocorrect.as_ref();
             nav::with_story(be.story(), || {
-                sub_command(&mut be.sub, layout, (0.0, None), cmd, &mut clip, &mut page)
+                typed_command(
+                    ac,
+                    &mut corrected,
+                    &mut be.sub,
+                    layout,
+                    (0.0, None),
+                    cmd,
+                    &mut clip,
+                    &mut page,
+                )
             })
         };
         be.page = page;
@@ -657,6 +668,7 @@ impl Engine {
         }
         self.textbox = Some(be);
         let mut r = self.box_result(dirty, error)?;
+        r.corrected = corrected;
         r.clip = clip;
         Ok(Some(r))
     }

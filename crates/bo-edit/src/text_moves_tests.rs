@@ -70,11 +70,11 @@ fn cut_and_paste_of_a_word_is_one_move() {
     let mut accepted = s.clone();
     accepted.resolve_revisions(Some(&[id]), true).unwrap();
     assert_eq!(texts(&accepted), ["one threetwo "]);
-    assert!(accepted.revisions().is_empty());
+    assert_eq!(accepted.revisions().len(), 0);
     let mut rejected = s.clone();
     rejected.resolve_revisions(Some(&[id]), false).unwrap();
     assert_eq!(texts(&rejected), ["one two three"]);
-    assert!(rejected.revisions().is_empty());
+    assert_eq!(rejected.revisions().len(), 0);
     assert!(move_groups(rejected.doc()).marker_names.is_empty());
     // Undo: the paste, then the cut; the paste again is a move again.
     s.undo();

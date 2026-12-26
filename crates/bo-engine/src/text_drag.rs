@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(r.selection.ordered(), (to, Pos::new(0, 17)));
         e.command(Command::Undo).expect("undo");
         assert_eq!(text(&e), ["one two three"]);
-        assert!(kinds(&e).is_empty());
+        assert_eq!(kinds(&e).len(), 0);
         select(&mut e, Pos::new(0, 0), Pos::new(0, 4));
         e.command(Command::MoveText { to, copy: true })
             .expect("copy");

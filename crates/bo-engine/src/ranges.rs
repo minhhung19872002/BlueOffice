@@ -231,7 +231,7 @@ impl Engine {
     }
 
     /// Selects `ranges` of the main text; the last one given is the one typing goes to.
-    fn select_ranges(
+    pub(crate) fn select_ranges(
         &mut self,
         ranges: &[Selection],
         now: Option<i64>,

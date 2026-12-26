@@ -9,6 +9,7 @@
 //! order, table cells included) and matches `bo_layout::LineSource::Body`.
 #![forbid(unsafe_code)]
 
+mod auto_style;
 pub mod autocorrect;
 pub mod blocks;
 pub mod bookmarks17;
@@ -25,8 +26,10 @@ pub mod fields;
 pub mod find;
 pub mod forms;
 pub mod html;
+pub mod include;
 mod inspect;
 mod labels16;
+mod list_change;
 pub mod lists;
 pub mod merge;
 mod moves;
@@ -39,6 +42,7 @@ mod paste;
 pub mod picture;
 pub mod picture_tools;
 pub mod proofing;
+mod range_doc;
 pub mod refs;
 pub mod revisions;
 mod row_controls;
@@ -50,6 +54,7 @@ pub mod sort_by;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
+pub mod table_style_edit;
 pub mod table_tools;
 mod text_moves;
 pub mod translate;

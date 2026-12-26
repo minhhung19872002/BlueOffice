@@ -33,6 +33,7 @@ pub mod design;
 pub mod doc_bookmarks17;
 pub mod doc_chart;
 mod doc_group;
+pub mod doc_lists;
 pub mod doc_objects;
 mod doc_ole;
 pub mod doc_picstyle;
@@ -50,6 +51,7 @@ pub mod gallery;
 pub mod gridlines;
 mod guid;
 mod hf_marks;
+pub mod include_file;
 pub mod inspect;
 mod legacy_slides;
 pub mod markup;
@@ -58,6 +60,7 @@ pub mod media;
 pub mod merge;
 mod merge16;
 pub mod merge_cmd;
+pub mod merge_rules_view;
 pub mod merge_sources;
 pub mod nav;
 mod notes;
@@ -342,6 +345,8 @@ pub struct Engine {
     field_codes: bool,
     /// Table gridlines are laid out and travel with the pages of the view.
     table_grid: bool,
+    /// Merge rules without a result are marked in the view.
+    show_rules: bool,
     /// Merge fields are shaded in the view (Mailings › Highlight Merge Fields).
     highlight_fields: bool,
     /// Author of new revisions and comments (kept across documents).
@@ -1256,6 +1261,9 @@ impl Engine {
             /// Shaded merge fields, `[x, y, w, h]` (view only).
             #[serde(skip_serializing_if = "Vec::is_empty")]
             fields: Vec<[f32; 4]>,
+            /// Merge rules that show nothing in the text (view only).
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            rules: Vec<merge_rules_view::RuleMark>,
         }
         let page = self.page(index)?;
         let markup = self.session.as_ref().and(self.page_markup(index));
@@ -1274,7 +1282,13 @@ impl Engine {
         } else {
             Vec::new()
         };
-        if markup.is_none() && marks.is_empty() && grid.is_empty() && fields.is_empty() {
+        let rules = self.merge_rule_marks(index);
+        if markup.is_none()
+            && marks.is_empty()
+            && grid.is_empty()
+            && fields.is_empty()
+            && rules.is_empty()
+        {
             return Ok(page.to_json());
         }
         Ok(serde_json::to_string(&WithMarkup {
@@ -1283,6 +1297,7 @@ impl Engine {
             marks,
             grid,
             fields,
+            rules,
         })
         .unwrap_or_default())
     }

@@ -78,3 +78,34 @@ fn parts_are_read_and_written_back_verbatim() {
         assert!(out.contains(&format!("{CELLS}{HEAD}{BAND}")), "{out}");
     }
 }
+
+#[test]
+fn a_changed_part_is_written_from_the_model_and_the_others_verbatim() {
+    let mut doc = read_docx(&docx()).unwrap();
+    let st = &mut doc.styles.styles[0];
+    let head = st
+        .table_parts
+        .iter_mut()
+        .find(|p| p.kind == K::FirstRow)
+        .unwrap();
+    head.cell.shading = Color::from_hex("112233");
+    let mut last = bo_model::table_style::TablePart::new(K::LastRow);
+    last.rpr.italic = Some(true);
+    st.table_parts.push(last);
+    let bytes = write_docx(&doc).unwrap();
+    let xml = part(&bytes, "/word/styles.xml");
+    assert!(xml.contains(CELLS) && xml.contains(BAND), "{xml}");
+    assert!(!xml.contains("D3DFEE") && xml.contains("112233"), "{xml}");
+    // What the model does not hold of the part stays, in schema order.
+    assert!(xml.contains("<w:tblPr/><w:tcPr>"), "{xml}");
+    assert!(
+        xml.contains(r#"<w:tblStylePr w:type="lastRow"><w:rPr><w:i/>"#),
+        "{xml}"
+    );
+    let back = read_docx(&bytes).unwrap();
+    assert_eq!(back.styles.styles[0].table_parts, st_parts(&doc));
+}
+
+fn st_parts(d: &bo_model::Document) -> Vec<bo_model::table_style::TablePart> {
+    d.styles.styles[0].table_parts.clone()
+}

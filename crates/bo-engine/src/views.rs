@@ -30,6 +30,9 @@ pub enum ViewMode {
     /// View › Immersive Reader (BlueDoc round 17): the web layout with a column of the
     /// chosen width centred in the window, optional wide text spacing and page colour.
     Immersive,
+    /// Read Mode in columns (DOC-VIEW-001): text flows into screens of `width` × `height`
+    /// points, one per column.
+    Read,
 }
 
 /// Immersive Reader settings of the view (none of them changes the document).
@@ -51,6 +54,8 @@ pub struct ViewLayout {
     pub mode: ViewMode,
     /// Width of the web layout page in points.
     pub width: f32,
+    /// Height of a Read Mode column in points.
+    pub height: f32,
     /// Immersive Reader settings (with [`ViewMode::Immersive`]).
     pub immersive: Immersive,
 }
@@ -103,10 +108,66 @@ pub fn view_document(doc: &Document, view: ViewLayout) -> Option<Document> {
             }
         }
     }
+    if view.mode == ViewMode::Read {
+        read_copy(
+            &mut d,
+            width,
+            view.height.clamp(READ_HEIGHT.0, READ_HEIGHT.1),
+        );
+    }
     if view.mode == ViewMode::Immersive {
         immersive_copy(&mut d, view.immersive);
     }
     Some(d)
+}
+
+/// Shortest and tallest Read Mode column (points).
+const READ_HEIGHT: (f32, f32) = (144.0, 4000.0);
+/// Margins of a Read Mode column (points).
+const READ_MARGIN: f32 = 18.0;
+
+/// Read Mode columns of the view copy: every page is one column, sections follow each other,
+/// pictures wider or taller than the column shrink to it.
+fn read_copy(d: &mut Document, width: f32, height: f32) {
+    fn walk(blocks: &mut [bo_model::Block], (w, h): (f32, f32)) {
+        for b in blocks {
+            match b {
+                bo_model::Block::Paragraph(p) => {
+                    for c in p.runs.iter_mut().flat_map(|r| &mut r.content) {
+                        let RunContent::Image(img) = c else { continue };
+                        // §20.4.2.8 inline: only pictures in the line of text.
+                        let (iw, ih) = (img.width.to_pt(), img.height.to_pt());
+                        let k = (w / iw).min(h / ih);
+                        if img.anchor.is_none() && k.is_finite() && k < 1.0 {
+                            img.width = bo_model::Emu((img.width.0 as f64 * f64::from(k)) as i64);
+                            img.height = bo_model::Emu((img.height.0 as f64 * f64::from(k)) as i64);
+                        }
+                    }
+                }
+                bo_model::Block::Table(t) => {
+                    for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
+                        walk(&mut c.blocks, (w, h));
+                    }
+                }
+                bo_model::Block::Opaque(_) => {}
+            }
+        }
+    }
+    let room = (width - 2.0 * READ_MARGIN, height - 2.0 * READ_MARGIN - 24.0);
+    for (i, s) in d.sections.iter_mut().enumerate() {
+        let p = &mut s.page;
+        p.width = twips(width);
+        p.height = twips(height);
+        let m = twips(READ_MARGIN);
+        (p.margin_left, p.margin_right, p.margin_top, p.margin_bottom) = (m, m, m, m);
+        p.header = Twips(0);
+        p.footer = Twips(0);
+        // §17.6.22 type: a section break is no new column.
+        if i > 0 {
+            s.break_type = SectionBreak::Continuous;
+        }
+        walk(&mut s.blocks, room);
+    }
 }
 
 /// Text Spacing and Page Color of the Immersive Reader on the view copy: every paragraph
@@ -327,6 +388,17 @@ fn mark(line: &Line, kind: FormatMarkKind, from: usize, to: usize) -> FormatMark
 }
 
 impl Engine {
+    /// Start of the first body line on page `page`, or on the next page that has one.
+    fn first_pos_on(&self, page: usize) -> Option<bo_edit::Pos> {
+        let pages = self.layout.document().pages.get(page..)?;
+        pages.iter().flat_map(|p| &p.lines).find_map(|l| {
+            let LineSource::Body(id) = l.source else {
+                return None;
+            };
+            Some(bo_edit::Pos::new(id as usize, l.start as usize))
+        })
+    }
+
     /// The view layout.
     pub fn view_layout(&self) -> ViewLayout {
         self.view_layout
@@ -547,8 +619,11 @@ impl Engine {
             Command::SetViewLayout {
                 mode,
                 width,
+                height,
                 immersive,
+                anchor_page,
             } => {
+                let anchor = anchor_page.and_then(|p| self.first_pos_on(p));
                 let next = ViewLayout {
                     mode: *mode,
                     immersive: if *mode == ViewMode::Immersive {
@@ -557,11 +632,19 @@ impl Engine {
                         Immersive::default()
                     },
                     width: match mode {
-                        ViewMode::Web | ViewMode::Immersive => width
+                        ViewMode::Web | ViewMode::Immersive | ViewMode::Read => width
                             .unwrap_or(self.view_layout.width)
                             .clamp(WEB_WIDTH.0, WEB_WIDTH.1)
                             .round(),
                         _ => 0.0,
+                    },
+                    height: if *mode == ViewMode::Read {
+                        height
+                            .unwrap_or(self.view_layout.height)
+                            .clamp(READ_HEIGHT.0, READ_HEIGHT.1)
+                            .round()
+                    } else {
+                        0.0
                     },
                 };
                 let mut dirty = Vec::new();
@@ -573,7 +656,11 @@ impl Engine {
                     self.view_changed = true;
                     dirty = self.relayout()?;
                 }
-                Ok(Some(self.edit_result(dirty, (None, None, None), None)?))
+                let mut r = self.edit_result(dirty, (None, None, None), None)?;
+                r.anchor_page = anchor
+                    .and_then(|a| crate::nav::caret_rect(self.layout.document(), a))
+                    .map(|c| c.page);
+                Ok(Some(r))
             }
             Command::ShowFormattingMarks { on, kinds } => {
                 let next = kinds.unwrap_or(self.mark_kinds);

@@ -225,6 +225,9 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
                 rel_type: rel_type.clone(),
                 part: target.clone(),
             };
+            if rel_type.ends_with("/chartsheet") {
+                crate::attach::show_chart_sheet(&pkg, target, &mut ws);
+            }
         }
         wb.sheets.push(ws);
     }

@@ -7,7 +7,8 @@ use crate::xls::{records, Rec, BOF, EOF};
 use crate::xls_formula::{formula_to_text, FormulaCtx};
 use bo_model::chart_style::DataLabels;
 use bo_model::sheet::{
-    AxisOptions, Chart, ChartColor, ChartKind, ChartPlot, ChartSeries, Marker, Trendline, View3D,
+    AxisOptions, Chart, ChartColor, ChartKind, ChartPlot, ChartSeries, ErrorBars, Marker,
+    Trendline, View3D,
 };
 use bo_opc::xml::{attr, XmlReader};
 use quick_xml::events::Event;
@@ -54,6 +55,8 @@ const SER_AUX_TREND: u16 = 0x104B;
 const BRAI: u16 = 0x1051;
 const SER_AUX_ERR_BAR: u16 = 0x105B;
 const SER_FMT: u16 = 0x105D;
+const SI_INDEX: u16 = 0x1065;
+const NUMBER: u16 = 0x0203;
 const BOP_POP: u16 = 0x1061;
 const AXC_EXT: u16 = 0x1062;
 const GEL_FRAME: u16 = 0x1066;
@@ -443,22 +446,96 @@ fn apply(f: &Node<'_>, line: bool, out: &mut ChartSeries) {
     }
 }
 
+/// The numbers a file keeps for the series `at`: Number records after the SIIndex of the values
+/// ([MS-XLS] §2.4.257), a column for every series.
+fn cached(root: &Node<'_>, at: usize) -> Vec<Option<f64>> {
+    let mut out = Vec::new();
+    let mut values = false;
+    for n in &root.inner {
+        match n.typ {
+            SI_INDEX => values = n.word(0) == 1,
+            NUMBER if values && usize::from(n.word(2)) == at => {
+                let row = usize::from(n.word(0));
+                if out.len() <= row {
+                    out.resize(row + 1, None);
+                }
+                out[row] = f64_at(n.data, 6).ok().filter(|v| v.is_finite());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Error bars ([MS-XLS] §2.4.250 SerAuxErrBar): one way each, put together with those of the other
+/// way. `amounts`: the range and the values of custom ones. `false`: those of the other axis,
+/// besides the ones the series has.
+fn error_bars(
+    n: &Node<'_>,
+    amounts: (Option<String>, Vec<Option<f64>>),
+    out: &mut Option<ErrorBars>,
+) -> bool {
+    let at = |k| u8_at(n.data, k).unwrap_or(0);
+    let (way, source) = (at(0), at(1));
+    let dir = (way <= 2).then(|| "x".to_owned());
+    let plus = way % 2 == 1;
+    let value_type = match source {
+        1 => "percentage",
+        3 => "stdDev",
+        4 => "cust",
+        5 => "stdErr",
+        _ => "fixedVal",
+    };
+    let bars = out.get_or_insert_with(|| ErrorBars {
+        kind: if plus { "plus" } else { "minus" }.into(),
+        value_type: value_type.into(),
+        value: f64_at(n.data, 4).unwrap_or(1.0),
+        no_end_cap: at(2) == 0,
+        dir: dir.clone(),
+        ..ErrorBars::default()
+    });
+    if bars.dir != dir {
+        return false;
+    }
+    if (bars.kind == "minus") == plus {
+        bars.kind = "both".into();
+    }
+    if source == 4 {
+        let (range, values) = amounts;
+        if plus {
+            (bars.plus_ref, bars.plus) = (range, values);
+        } else {
+            (bars.minus_ref, bars.minus) = (range, values);
+        }
+    }
+    true
+}
+
 fn series(
+    root: &Node<'_>,
     chart: &Node<'_>,
     groups: &[Group],
     ctx: &FormulaCtx,
     lost: &mut BTreeSet<Lost>,
 ) -> Vec<Series> {
     let mut out: Vec<Option<Series>> = Vec::new();
-    for n in chart.all(SERIES).take(MAX_SERIES) {
+    for (at, n) in chart.all(SERIES).take(MAX_SERIES).enumerate() {
         // Trend lines and error bars are series that name the one they are for.
         if let Some(parent) = n.get(SER_PARENT) {
             let to = usize::from(parent.word(0)).checked_sub(1);
             let to = to.and_then(|k| out.get_mut(k)).and_then(Option::as_mut);
-            if let (Some(t), Some(s)) = (n.get(SER_AUX_TREND), to) {
+            let Some(s) = to else {
+                out.push(None);
+                continue;
+            };
+            if let Some(t) = n.get(SER_AUX_TREND) {
                 s.data.trendlines.push(trend(t));
-            } else if n.get(SER_AUX_ERR_BAR).is_some() {
-                lost.insert(Lost::Charts);
+            } else if let Some(e) = n.get(SER_AUX_ERR_BAR) {
+                let brai = n.all(BRAI).find(|b| u8_at(b.data, 0).is_ok_and(|v| v == 1));
+                let amounts = (brai.and_then(|b| reference(b, ctx)), cached(root, at));
+                if !error_bars(e, amounts, &mut s.data.err_bars) {
+                    lost.insert(Lost::Charts);
+                }
             }
             out.push(None);
             continue;
@@ -780,7 +857,7 @@ pub(crate) fn read(
     out.format.classic = unformatted(chart);
     let gap = groups.iter().find_map(|g| g.gap);
     out.format.gap_width = gap.filter(|g| *g != 150);
-    for s in series(chart, &groups, ctx, lost) {
+    for s in series(&root, chart, &groups, ctx, lost) {
         let at = groups.iter().position(|g| g.index == s.group).unwrap_or(0);
         let (plain, mut s) = (s.plain, s.data);
         let kind = &groups[at].plot.kind;

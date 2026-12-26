@@ -965,7 +965,7 @@ impl Engine {
         self.pres = Some(pres);
         self.refresh_slide_links(None);
         self.images = images;
-        self.slides = Box::default();
+        *self.slides = slide_edit::SlideEditor::default();
         self.macros = false;
         self.vba = None;
         self.file_variant = Some(variant::Variant::Pptx);

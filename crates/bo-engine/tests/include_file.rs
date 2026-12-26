@@ -9,6 +9,15 @@ use serde_json::{json, Value};
 
 const PNG: &[u8] = include_bytes!("../../../apps/desktop/src-tauri/icons/32x32.png");
 
+/// Saves the document; kept in `BO_KEEP_DOCX` for `bo-cli validate` when that is set.
+fn saved_docx(e: &mut Engine, name: &str) -> Vec<u8> {
+    let bytes = e.save_docx().unwrap();
+    if let Ok(dir) = std::env::var("BO_KEEP_DOCX") {
+        std::fs::write(std::path::Path::new(&dir).join(name), &bytes).unwrap();
+    }
+    bytes
+}
+
 fn run(e: &mut Engine, c: Value) -> Value {
     serde_json::from_str(&e.command_json(&c.to_string()).unwrap()).unwrap()
 }
@@ -50,7 +59,7 @@ fn text_of_a_picked_file_is_the_fields_result_and_is_replaced() {
     select(&mut other, (1, 4), (1, 9));
     let r = run(&mut other, json!({"cmd":"bookmarkAdd","name":"Part"}));
     assert!(r["error"].is_null(), "{r}");
-    let file = other.save_docx().unwrap();
+    let file = saved_docx(&mut other, "include_file-1.docx");
 
     let mut e = document(&["Start end"]);
     let before = e.document().unwrap().clone();
@@ -67,7 +76,7 @@ fn text_of_a_picked_file_is_the_fields_result_and_is_replaced() {
     assert_eq!(text(&e), "Start \none\ntwo words\nthree\nend");
 
     // Saved as a field over three paragraphs, without the folder of the file.
-    let saved = e.save_docx().unwrap();
+    let saved = saved_docx(&mut e, "include_file-2.docx");
     let xml = String::from_utf8(
         bo_opc::Package::read(&saved, &bo_opc::Limits::default())
             .unwrap()
@@ -142,7 +151,7 @@ fn comments_only_protection_started_here_is_enforced_and_saved() {
         assert!(r["error"].is_null(), "{r}");
         assert_eq!(text(e), "alpha\nbr!avo");
     };
-    let saved = e.save_docx().unwrap();
+    let saved = saved_docx(&mut e, "include_file-3.docx");
     check(&mut e);
     let mut back = Engine::with_bundled_fonts();
     back.open(&saved, "b.docx").unwrap();

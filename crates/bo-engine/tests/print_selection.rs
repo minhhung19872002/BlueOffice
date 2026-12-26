@@ -7,6 +7,15 @@ use bo_engine::print::PrintOptions;
 use bo_engine::Engine;
 use serde_json::{json, Value};
 
+/// Saves the document; kept in `BO_KEEP_DOCX` for `bo-cli validate` when that is set.
+fn saved_docx(e: &mut Engine, name: &str) -> Vec<u8> {
+    let bytes = e.save_docx().unwrap();
+    if let Ok(dir) = std::env::var("BO_KEEP_DOCX") {
+        std::fs::write(std::path::Path::new(&dir).join(name), &bytes).unwrap();
+    }
+    bytes
+}
+
 fn run(e: &mut Engine, c: Value) -> Value {
     serde_json::from_str(&e.command_json(&c.to_string()).unwrap()).unwrap()
 }
@@ -159,7 +168,7 @@ fn silent_merge_rules_are_marked_listed_and_removed() {
     assert_eq!(r["mergeOut"]["rules"].as_array().unwrap().len(), 1);
     let r = run(&mut e, json!({"cmd":"undo"}));
     assert!(r["error"].is_null());
-    let bytes = e.save_docx().unwrap();
+    let bytes = saved_docx(&mut e, "print_selection-1.docx");
     let mut back = Engine::with_bundled_fonts();
     back.open(&bytes, "r.docx").unwrap();
     let r = run(&mut back, json!({"cmd":"mergeRules"}));

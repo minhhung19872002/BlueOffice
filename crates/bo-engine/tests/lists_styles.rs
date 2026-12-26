@@ -21,6 +21,16 @@ fn engine(text: &str) -> Engine {
 
 fn reopen(e: &Engine) -> Engine {
     let bytes = bo_docx::write_docx(e.document().unwrap()).unwrap();
+    // Kept for `bo-cli validate` when `BO_KEEP_DOCX` names a folder.
+    if let Ok(dir) = std::env::var("BO_KEEP_DOCX") {
+        let test = std::thread::current().name().unwrap_or("t").to_owned();
+        let n = bytes.len();
+        std::fs::write(
+            std::path::Path::new(&dir).join(format!("lists_styles-{test}-{n}.docx")),
+            &bytes,
+        )
+        .unwrap();
+    }
     let mut b = Engine::with_bundled_fonts();
     b.open(&bytes, "t.docx").unwrap();
     b

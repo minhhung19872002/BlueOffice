@@ -22,6 +22,7 @@ const MENU_OF: Record<string, [string, string]> = {
   'review.pane': ['review.reviewingPane', 'markup'],
   'review.acceptAll': ['review.accept', 'tracking'],
   'review.rejectAll': ['review.reject', 'tracking'],
+  'file.protect': ['review.protectMenu', 'protect'],
   'review.compare': ['review.compareMenu', 'compare'],
   'review.combine': ['review.compareMenu', 'compare'],
   'script.viewMacros': ['script.editor', 'macros'],

@@ -228,7 +228,7 @@ test('read mode: text columns, larger text, back to the same place', async ({ pa
   page.on('pageerror', (e) => errors.push(e.message));
   await headedDocument(page);
   await viewTab(page);
-  await cmd(page, 'view.read').click();
+  await cmd(page, 'view.readMode').click();
   const read = page.getByTestId('read-mode');
   await expect(read).toBeVisible();
   const first = read.getByTestId('read-page').first();

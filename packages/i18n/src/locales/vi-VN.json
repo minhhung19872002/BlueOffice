@@ -1,4 +1,129 @@
 {
+  "shapeFormatDoc": {
+    "color": "Màu",
+    "gradient": "Chuyển màu",
+    "noGradient": "Không chuyển màu",
+    "light": "Biến thể sáng",
+    "dark": "Biến thể tối",
+    "picture": "Ảnh",
+    "pictureFile": "Ảnh từ tệp…",
+    "arrows": "Mũi tên",
+    "arrowsNote": "Đầu mũi tên hiện trên đường và hình hở.",
+    "transform": "Uốn chữ",
+    "toward": {
+      "toBottomRight": "Về góc dưới phải",
+      "down": "Xuống dưới",
+      "toBottomLeft": "Về góc dưới trái",
+      "right": "Sang phải",
+      "center": "Từ giữa ra",
+      "left": "Sang trái",
+      "toTopRight": "Về góc trên phải",
+      "up": "Lên trên",
+      "toTopLeft": "Về góc trên trái"
+    },
+    "arrow": {
+      "none": "Không mũi tên",
+      "end": "Mũi tên ở cuối",
+      "start": "Mũi tên ở đầu",
+      "both": "Mũi tên hai đầu",
+      "open": "Mũi tên hở ở cuối",
+      "openBoth": "Mũi tên hở hai đầu",
+      "stealth": "Mũi tên khuyết ở cuối",
+      "dotArrow": "Chấm tròn tới mũi tên",
+      "dots": "Chấm tròn hai đầu",
+      "diamonds": "Hình thoi hai đầu"
+    },
+    "line": {
+      "line": "Đường thẳng",
+      "lineArrow": "Mũi tên",
+      "lineDoubleArrow": "Mũi tên hai đầu",
+      "elbow": "Đường nối gấp khúc",
+      "elbowArrow": "Đường gấp khúc có mũi tên",
+      "elbowDoubleArrow": "Đường gấp khúc hai mũi tên",
+      "curve": "Đường cong nối",
+      "curveArrow": "Đường cong có mũi tên",
+      "curveDoubleArrow": "Đường cong hai mũi tên"
+    },
+    "wordArt": {
+      "black": "Đen",
+      "blueShadow": "Xanh, đổ bóng",
+      "orangeLined": "Cam, viền trắng, đổ bóng",
+      "whiteBlueLine": "Trắng, viền xanh, đổ bóng",
+      "goldBrownLine": "Vàng, viền nâu",
+      "blackReflection": "Đen, phản chiếu",
+      "whiteBlackLine": "Trắng, viền đen, đổ bóng",
+      "hollowBlue": "Rỗng, viền xanh",
+      "blueGoldGlow": "Xanh, phát sáng vàng",
+      "greyReflection": "Xám, đổ bóng, phản chiếu",
+      "sunsetGradient": "Cam sang vàng",
+      "seaGradient": "Xanh dương sang lục, đổ bóng"
+    },
+    "textShadow": {
+      "offsetBottomRight": "Dưới phải",
+      "offsetBottom": "Dưới",
+      "offsetRight": "Phải",
+      "offsetCenter": "Xung quanh",
+      "offsetTopLeft": "Trên trái",
+      "perspective": "Phối cảnh"
+    },
+    "textReflection": {
+      "tight": "Sát chân chữ",
+      "half": "Một nửa",
+      "full": "Toàn bộ"
+    }
+  },
+  "drawingLayout": {
+    "more": "Tùy chọn bố trí khác…",
+    "title": "Bố trí",
+    "tab": {
+      "position": "Vị trí",
+      "wrap": "Bao chữ",
+      "size": "Kích thước"
+    },
+    "failed": "Không đổi được bố trí: {{message}}",
+    "inlineNote": "Đối tượng đang cùng dòng với chữ. Chọn kiểu bao chữ khác để đặt tự do.",
+    "alignment": "Căn theo",
+    "absolute": "Vị trí tuyệt đối",
+    "distance": "Khoảng cách:",
+    "relativeTo": "so với",
+    "from": {
+      "margin": "Lề",
+      "page": "Trang",
+      "column": "Cột",
+      "character": "Ký tự",
+      "leftMargin": "Lề trái",
+      "rightMargin": "Lề phải",
+      "insideMargin": "Lề trong",
+      "outsideMargin": "Lề ngoài",
+      "paragraph": "Đoạn văn",
+      "line": "Dòng",
+      "topMargin": "Lề trên",
+      "bottomMargin": "Lề dưới"
+    },
+    "align": {
+      "left": "Trái",
+      "center": "Giữa",
+      "right": "Phải",
+      "inside": "Phía trong",
+      "outside": "Phía ngoài",
+      "top": "Trên",
+      "bottom": "Dưới"
+    },
+    "moveWithText": "Di chuyển cùng chữ",
+    "locked": "Khoá neo",
+    "overlap": "Cho phép chồng lên nhau",
+    "inCell": "Bố trí trong ô bảng",
+    "wrapping": "Kiểu bao chữ",
+    "wrapSide": "Phía có chữ",
+    "side": {
+      "bothSides": "Hai bên",
+      "left": "Chỉ bên trái",
+      "right": "Chỉ bên phải",
+      "largest": "Chỉ bên rộng hơn"
+    },
+    "distanceText": "Khoảng cách tới chữ",
+    "original": "Cỡ gốc"
+  },
   "alignTab": {
     "title": "Tab căn chỉnh",
     "alignment": "Căn chỉnh",
@@ -19797,7 +19922,11 @@
         "outline": "Viền",
         "fill": "Tô đặc",
         "soft": "Tô nhạt",
-        "framed": "Tô đặc, viền đậm"
+        "framed": "Tô đặc, viền đậm",
+        "clear": "Không tô",
+        "shaded": "Tô chuyển màu",
+        "raised": "Tô chuyển màu, đổ bóng",
+        "glowing": "Tô nhạt, phát sáng"
       },
       "fill": "Tô hình",
       "outline": "Viền hình",

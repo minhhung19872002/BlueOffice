@@ -282,7 +282,10 @@ import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
 import { odtToHtml } from './odtToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
-import { DOC_SHAPES, ShapesMenu } from './ShapesMenu';
+import { ShapesMenu } from './ShapesMenu';
+import { shapeTool } from './shapeFormat/catalog';
+import { DrawingLayoutDialog } from './shapeFormat/LayoutDialog';
+import { useDrawingPreview } from './shapeFormat/livePreview';
 import { insertDocTextBox, TextBoxMenu } from './TextBoxMenu';
 import { insertDocWordArt, WordArtMenu } from './WordArtMenu';
 import { MergeCheckDialog } from './MergeCheckDialog';
@@ -365,8 +368,6 @@ import {
   FieldDialog,
   ControlDialog,
   ControlBar,
-  DrawingSizeDialog,
-  PicturePositionDialog,
   AlignTabDialog,
 } from './DocDialogs';
 import { ControlPropsDialog, FieldCodeDialog, FieldPromptDialog } from './FieldControlDialogs';
@@ -1377,9 +1378,9 @@ function EditorInner({
         splitView.current?.setMathMarks(m ?? null);
       },
       scrollToStart: () => activeView()?.scrollToStart(),
-      setObjectHandles: (frame, sizes) => {
-        v.setObjectHandles(frame, sizes);
-        splitView.current?.setObjectHandles(frame, sizes);
+      setObjectHandles: (frame, sizes, turn) => {
+        v.setObjectHandles(frame, sizes, turn);
+        splitView.current?.setObjectHandles(frame, sizes, turn);
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
@@ -4594,6 +4595,11 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
       run: () => store.setState({ dialog: 'drawingSize' }),
     });
+    r.register({
+      id: 'picture.wrapOptions',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: () => store.setState({ dialog: 'drawingWrap' }),
+    });
     // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
     // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
     // They act on shapes, text boxes and groups too; what is in line with the text has no layer
@@ -4832,6 +4838,13 @@ function EditorInner({
     },
     [store],
   );
+  /** Galleries of Shape Format and Picture Format shown on the page before they are applied. */
+  const drawingPreview = useDrawingPreview({
+    query: queryCommand,
+    boxOnScreen: pageBoxOnScreen,
+    viewport: useCallback(() => view.current?.scroller.getBoundingClientRect() ?? null, []),
+    edit: state.edit,
+  });
   /** The diagram's frame on screen (viewport px): where the engine laid it out. */
   const smartBox = useCallback(() => pageBoxOnScreen(docSmart?.frame), [pageBoxOnScreen, docSmart]);
   // The current shape's box (page points), marked inside the frame.
@@ -5365,13 +5378,8 @@ function EditorInner({
     />
   );
   /** A click or a drag on the page draws the shape. */
-  const insertShape = (shape: (typeof DOC_SHAPES)[number]) => {
-    armDraw({
-      cmd: 'insertShape',
-      preset: shape.preset,
-      width: shape.size[0],
-      height: shape.size[1],
-    });
+  const insertShape = (id: string) => {
+    armDraw(shapeTool(id));
     focusDoc();
   };
   /** Header & Footer › Previous / Next: the nearest page showing another header or footer. */
@@ -5515,6 +5523,7 @@ function EditorInner({
               (await queryCommand({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture
                 ?.previews ?? null,
             onResize: (width, height) => void runFocus({ cmd: 'pictureSize', width, height }),
+            preview: drawingPreview.show,
           }),
         },
       ]
@@ -5539,6 +5548,18 @@ function EditorInner({
       ? [
           shapeTab(docRibbon, {
             onShape: insertShape,
+            preview: drawingPreview.show,
+            onPictureFill: () =>
+              void (async () => {
+                try {
+                  const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+                  if (file) await runFocus({ cmd: 'shapePictureFill', data: toBase64(file.bytes) });
+                } catch (e) {
+                  fail('errors.open', e);
+                }
+              })(),
+            loadWarps: async () =>
+              (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
             steps: (cmds) => {
               void (async () => {
                 await controller.current?.atomic(async (s) => {
@@ -7192,24 +7213,21 @@ function EditorInner({
             )}
             {picture.dialogs}
             {objects.dialogs}
-            {state.dialog === 'picturePosition' && (
-              <PicturePositionDialog
-                format={fs}
-                run={runCommand}
-                language={state.language}
-                onClose={closeDialog}
-              />
-            )}
-            {state.dialog === 'drawingSize' && fs?.drawing && (
-              <DrawingSizeDialog
-                drawing={fs.drawing}
-                turns={!fs.groupTools}
-                onReset={
-                  fs.pictureTools
-                    ? () => void registry.execute('picture.resetSize', store.getState())
-                    : undefined
+            {drawingPreview.overlay}
+            {(state.dialog === 'picturePosition' ||
+              state.dialog === 'drawingWrap' ||
+              state.dialog === 'drawingSize') && (
+              <DrawingLayoutDialog
+                tab={
+                  state.dialog === 'drawingSize'
+                    ? 'size'
+                    : state.dialog === 'drawingWrap'
+                      ? 'wrap'
+                      : 'position'
                 }
                 run={runCommand}
+                query={queryCommand}
+                onError={(code) => fail('drawingLayout.failed', code)}
                 language={state.language}
                 onClose={closeDialog}
               />

@@ -95,6 +95,41 @@
   border: 1px solid #767676;
   border-radius: 50%;
   background: #fff;
+  pointer-events: auto;
+}
+/* The turning handle: a ring on a stem above (or below) the object. */
+.bo-object-knob {
+  position: absolute;
+  left: 50%;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid #767676;
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: auto;
+  cursor: grab;
+}
+.bo-object-knob[data-side='top'] {
+  top: calc(-1 * var(--bo-knob-gap));
+}
+.bo-object-knob[data-side='bottom'] {
+  top: calc(100% + var(--bo-knob-gap));
+}
+.bo-object-knob::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  width: 1px;
+  height: calc(var(--bo-knob-gap) - 7px);
+  background: #767676;
+}
+.bo-object-knob[data-side='top']::after {
+  top: 11px;
+}
+.bo-object-knob[data-side='bottom']::after {
+  bottom: 11px;
 }
 .bo-cc-frame {
   position: absolute;

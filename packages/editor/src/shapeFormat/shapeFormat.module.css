@@ -1,0 +1,221 @@
+.live {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.shapes {
+  width: 340px;
+  max-height: min(480px, 70vh);
+  padding: 4px 6px 6px;
+  overflow: auto;
+}
+
+.heading {
+  margin: 0;
+  padding: 6px 2px 2px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(12, 27px);
+}
+
+.tiles button {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.tiles button:hover,
+.tiles button:focus-visible {
+  border-color: var(--bo-app-accent);
+  background: var(--bo-hover);
+}
+
+/* Pictures of choices: styles, gradients, text effects. */
+.grid {
+  display: grid;
+  gap: 4px;
+  max-height: 340px;
+  padding: 6px;
+  overflow: auto;
+}
+
+.grid button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 1px solid var(--bo-border);
+  border-radius: 3px;
+  background: var(--bo-surface);
+  cursor: pointer;
+}
+
+.grid button:hover,
+.grid button:focus-visible {
+  border-color: var(--bo-app-accent);
+  box-shadow: 0 0 0 1px var(--bo-app-accent);
+}
+
+/* The letters stay readable as drawings in either theme: they are on paper. */
+.grid .letter {
+  background: #fff;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.warp {
+  color: var(--bo-text);
+}
+
+.warp button {
+  color: inherit;
+}
+
+/* A menu of parts: the kinds on the left, the choices of the shown one beside. */
+.parts {
+  display: flex;
+  gap: 6px;
+}
+
+.kinds {
+  display: flex;
+  flex-direction: column;
+  min-width: 118px;
+  padding: 4px 0;
+  border-right: 1px solid var(--bo-border);
+}
+
+.kinds button,
+.none {
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.none {
+  width: 100%;
+}
+
+.kinds button:hover,
+.none:hover {
+  background: var(--bo-hover);
+}
+
+.kinds button[aria-pressed='true'] {
+  background: var(--bo-hover);
+  font-weight: 600;
+}
+
+/* The Layout dialog. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(520px, 90vw);
+  min-height: 300px;
+  padding-top: 10px;
+}
+
+.page fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px 10px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+}
+
+.page fieldset:disabled {
+  opacity: 0.6;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.line label,
+.checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+
+.line .lead {
+  min-width: 110px;
+}
+
+.line select {
+  min-width: 120px;
+  height: 26px;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 14px;
+}
+
+.wraps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.wraps button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 62px;
+  padding: 6px 4px;
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.wraps button[aria-checked='true'] {
+  border-color: var(--bo-app-accent);
+  box-shadow: 0 0 0 1px var(--bo-app-accent);
+}
+
+.sizes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+.note {
+  margin: 0;
+  color: var(--bo-text-muted);
+  font-size: 12px;
+}

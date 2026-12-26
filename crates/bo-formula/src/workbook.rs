@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 use crate::ast::Expr;
-use crate::cellstore::CellStore;
+use crate::cellstore::{Blocks, CellStore};
 use crate::date::DateSystem;
 use crate::eval::{static_areas, struct_area, Ctx, EvalConfig, TextFormatter};
 use crate::format::format;
@@ -120,6 +120,40 @@ struct CellData {
     /// A legacy array formula (`Formula::fixed`), kept here so storing a result needs
     /// no look into the formula.
     fixed: bool,
+}
+
+/// Constant cells prepared for [`Workbook::load_values`]. Preparing them needs no
+/// workbook, so several threads can each take a part of a big sheet.
+#[derive(Debug)]
+pub struct LoadedValues {
+    blocks: Blocks<CellData>,
+    rows: u32,
+    cols: u32,
+}
+
+impl LoadedValues {
+    /// Values in ascending order of `(row, column)`, each cell once. Empty values are
+    /// left out: they are no cells of the engine.
+    pub fn from_sorted(values: impl Iterator<Item = ((u32, u32), Value)>) -> Self {
+        let (mut rows, mut cols) = (0, 0);
+        let blocks = Blocks::from_sorted(values.filter_map(|((row, col), value)| {
+            if matches!(value, Value::Empty) {
+                return None;
+            }
+            rows = rows.max(row + 1);
+            cols = cols.max(col + 1);
+            Some((
+                (row, col),
+                CellData {
+                    formula: None,
+                    value,
+                    pending: false,
+                    fixed: false,
+                },
+            ))
+        }));
+        LoadedValues { blocks, rows, cols }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -733,6 +767,17 @@ impl Workbook {
             },
         );
         self.touch(CellId::new(sheet, row, col));
+    }
+
+    /// Bulk loading: many constant cells of a sheet holding none of them yet, as
+    /// [`Workbook::load_value`] would add them one by one.
+    pub fn load_values(&mut self, sheet: usize, values: LoadedValues) {
+        let Some(s) = self.sheets.get_mut(sheet) else {
+            return;
+        };
+        s.cells.insert_blocks(values.blocks);
+        s.rows = s.rows.max(values.rows);
+        s.cols = s.cols.max(values.cols);
     }
 
     /// Bulk loading: a hidden row, without marking every formula for

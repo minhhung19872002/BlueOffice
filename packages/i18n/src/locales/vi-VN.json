@@ -4782,7 +4782,11 @@
       "unsupportedHash": "Không kiểm tra được kiểu mật khẩu này.",
       "sheetProtected": "Hãy bỏ khoá trang tính trước.",
       "unsupported": "Định dạng tệp này không có tuỳ chọn đó."
-    }
+    },
+    "restrictKind": "Cho phép trong tài liệu",
+    "kindReadOnly": "Không thay đổi (chỉ đọc)",
+    "kindComments": "Chỉ bình luận",
+    "restrictCommentsOn": "Đang bảo vệ: được thêm bình luận; chỉ sửa được các vùng cho phép."
   },
   "security": {
     "macroWarning": "Tài liệu chứa macro — macro sẽ được giữ nguyên nhưng không chạy",
@@ -5804,7 +5808,71 @@
     "restart": "Bắt đầu danh sách mới",
     "continue": "Tiếp tục danh sách trước",
     "value": "Đặt giá trị",
-    "notInList": "Hãy đặt con trỏ trong một đoạn của danh sách (hoặc dưới một danh sách để tiếp tục)."
+    "notInList": "Hãy đặt con trỏ trong một đoạn của danh sách (hoặc dưới một danh sách để tiếp tục).",
+    "modifyStyleTitle": "Sửa kiểu danh sách: {{name}}",
+    "newStyleTitle": "Định nghĩa kiểu danh sách mới",
+    "target": "Thay đổi",
+    "changeThis": "Sửa danh sách này",
+    "makeNew": "Tạo danh sách mới",
+    "align": "Căn số",
+    "aligns": {
+      "left": "Trái",
+      "center": "Giữa",
+      "right": "Phải"
+    },
+    "follow": "Ký tự sau số",
+    "follows": {
+      "tab": "Ký tự tab",
+      "space": "Dấu cách",
+      "nothing": "Không có"
+    },
+    "font": "Phông của số",
+    "fontOfText": "Phông của văn bản"
+  },
+  "tableStyleDialog": {
+    "title": "Sửa kiểu bảng: {{name}}",
+    "applyTo": "Áp định dạng cho",
+    "notSet": "(không đặt)",
+    "on": "Bật",
+    "off": "Tắt",
+    "borders": "Đường viền",
+    "lines": {
+      "none": "Không viền",
+      "outside": "Viền ngoài",
+      "all": "Tất cả đường viền",
+      "custom": "Khác (giữ nguyên)"
+    },
+    "lineStyle": "Kiểu đường",
+    "lineStyles": {
+      "single": "Đơn",
+      "double": "Đôi",
+      "dotted": "Chấm",
+      "dashed": "Nét đứt",
+      "thick": "Đậm"
+    },
+    "lineWidth": "Độ dày đường (pt)",
+    "lineColor": "Màu đường",
+    "vAlign": "Căn dọc",
+    "vAligns": {
+      "top": "Trên",
+      "center": "Giữa",
+      "bottom": "Dưới"
+    },
+    "parts": {
+      "wholeTable": "Cả bảng",
+      "firstRow": "Hàng tiêu đề",
+      "lastRow": "Hàng tổng",
+      "firstCol": "Cột đầu",
+      "lastCol": "Cột cuối",
+      "band1Vert": "Cột dải lẻ",
+      "band2Vert": "Cột dải chẵn",
+      "band1Horz": "Hàng dải lẻ",
+      "band2Horz": "Hàng dải chẵn",
+      "neCell": "Ô trên bên phải",
+      "nwCell": "Ô trên bên trái",
+      "seCell": "Ô dưới bên phải",
+      "swCell": "Ô dưới bên trái"
+    }
   },
   "fieldDialog": {
     "title": "Chèn trường",
@@ -5823,7 +5891,8 @@
       "numbering": "Đánh số",
       "links": "Liên kết và tham chiếu",
       "formula": "Công thức và điều kiện",
-      "index": "Mục lục và chỉ mục"
+      "index": "Mục lục và chỉ mục",
+      "files": "Tệp"
     },
     "formats": {
       "none": "(không)",
@@ -5854,7 +5923,12 @@
       "SYMBOL": "169",
       "STYLEREF": "Heading 1",
       "QUOTE": "\"Văn bản\""
-    }
+    },
+    "chooseFile": "Chọn tệp…",
+    "bookmark": "Dấu trang trong tệp (để trống: toàn bộ)",
+    "includeHint": "Nội dung tệp bạn chọn được chép vào tài liệu. Tệp không tự mở lại: muốn làm mới, đặt con trỏ trong nội dung rồi chèn lại trường.",
+    "noBookmark": "Tệp không có dấu trang này.",
+    "emptyFile": "Tệp không có gì để chèn."
   },
   "controlDialog": {
     "title": "Chèn điều khiển nội dung",
@@ -6677,7 +6751,10 @@
       "next": "Màn hình sau",
       "exit": "Thoát chế độ đọc",
       "page": "Trang {{n}} / {{total}}",
-      "pages": "Trang {{from}}–{{to}} / {{total}}"
+      "pages": "Trang {{from}}–{{to}} / {{total}}",
+      "columns": "Dàn theo cột",
+      "smaller": "Chữ nhỏ hơn",
+      "larger": "Chữ lớn hơn"
     },
     "focus": {
       "exit": "Thoát tập trung"
@@ -7854,6 +7931,16 @@
       "source": "Nguồn dữ liệu",
       "query": "Truy vấn",
       "none": "Máy chủ chưa có nguồn dữ liệu nào"
+    },
+    "rulesList": {
+      "menu": "Quy tắc trong tài liệu này…",
+      "title": "Quy tắc trộn thư trong tài liệu",
+      "none": "Tài liệu này không có quy tắc trộn thư.",
+      "hidden": "(không hiện gì trong văn bản)",
+      "goTo": "Đi tới",
+      "goToNamed": "Đi tới {{code}}",
+      "remove": "Xóa",
+      "removeNamed": "Xóa {{code}}"
     }
   },
   "print": {
@@ -9135,7 +9222,14 @@
       "organizer": "Trình sắp xếp kiểu",
       "linked": "Liên kết (đoạn văn và ký tự)",
       "confirmDelete": "Xoá kiểu “{{name}}”: văn bản đang dùng sẽ nhận kiểu gốc của nó (Hoàn tác để khôi phục).",
-      "instances": "Tìm thấy {{count}} chỗ; chỗ đầu tiên đã được chọn."
+      "instances": "Tìm thấy {{count}} chỗ; chỗ đầu tiên đã được chọn.",
+      "others": "Kiểu bảng và kiểu danh sách",
+      "newListStyle": "Kiểu danh sách mới…",
+      "applyList": "Kiểu danh sách: áp cho các đoạn đã chọn",
+      "modifyTable": "Kiểu bảng: sửa",
+      "listKind": "Danh sách",
+      "tableKind": "Bảng",
+      "modifyNamed": "Sửa {{name}}"
     },
     "selection": {
       "title": "Chọn đối tượng",

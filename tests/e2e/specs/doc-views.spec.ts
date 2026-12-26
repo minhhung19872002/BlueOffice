@@ -126,7 +126,8 @@ test('outline view: typing in a line edits the paragraph, one undo step', async 
   const edit = outline.getByTestId('outline-edit');
   await expect(edit).toBeFocused();
   await expect(edit).toHaveValue('Nội dung hai!');
-  await page.keyboard.press('Enter');
+  // ↑ sends the text (Enter splits the line, see below).
+  await page.keyboard.press('ArrowUp');
   await expect(edit).toBeHidden();
   await expect(rows.nth(3)).toContainText('Nội dung hai!');
   // A click on a heading moves the caret there; a second click types in it.
@@ -198,4 +199,54 @@ test('read mode and focus mode', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('ribbon')).toBeVisible();
   await expect(page.getByTestId('status-page')).toBeVisible();
+});
+
+test('outline view: Enter splits a heading at the caret', async ({ page }) => {
+  await headedDocument(page);
+  await viewTab(page);
+  await cmd(page, 'view.outline').click();
+  const outline = page.getByTestId('outline-view');
+  const rows = outline.getByTestId('outline-item');
+  await rows.nth(0).click();
+  await rows.nth(0).click();
+  const edit = outline.getByTestId('outline-edit');
+  await expect(edit).toBeFocused();
+  await page.keyboard.press('End');
+  for (let i = 0; i < 'đầu'.length; i++) await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(5);
+  await expect(edit).toBeFocused();
+  await page.keyboard.type('Phần ');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(0)).toContainText('Mở');
+  await expect(rows.nth(1)).toContainText('Phần đầu');
+  await expect(rows.nth(1)).toHaveAttribute('data-level', '0');
+});
+
+test('read mode: text columns, larger text, back to the same place', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await headedDocument(page);
+  await viewTab(page);
+  await cmd(page, 'view.read').click();
+  const read = page.getByTestId('read-mode');
+  await expect(read).toBeVisible();
+  const first = read.getByTestId('read-page').first();
+  const ratio = async () => {
+    const b = await first.boundingBox();
+    return b ? b.width / b.height : 0;
+  };
+  const paper = await ratio();
+  await read.getByTestId('read-columns').click();
+  await expect(read.getByTestId('read-columns')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => Math.abs((await ratio()) - paper) > 0.05).toBe(true);
+  await read.getByTestId('read-larger').click();
+  await read.getByTestId('read-larger').click();
+  await expect(read.getByTestId('read-position')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(read).toBeHidden();
+  await expect(page1(page)).toHaveAttribute('data-rendered', 'true');
+  const box = await page1(page).boundingBox();
+  expect(Math.abs((box?.width ?? 0) / (box?.height ?? 1) - paper)).toBeLessThan(0.02);
+  expect(errors).toEqual([]);
 });

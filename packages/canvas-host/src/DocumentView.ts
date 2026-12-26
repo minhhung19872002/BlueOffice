@@ -1,3 +1,4 @@
+import { drawRuleMarks } from './ruleMarks';
 import './document-view.css';
 import type {
   CaretRect,
@@ -1176,7 +1177,9 @@ export class DocumentView {
     const fields = list.fields ?? [];
     slot.el.dataset.grid = String(grid.length);
     slot.el.dataset.fields = String(fields.length);
-    if (!grid.length && !fields.length) {
+    const rules = list.rules ?? [];
+    slot.el.dataset.rules = String(rules.length);
+    if (!grid.length && !fields.length && !rules.length) {
       slot.guides?.remove();
       slot.guides = undefined;
       return;
@@ -1196,6 +1199,7 @@ export class DocumentView {
       add('rect', { x: `${x}`, y: `${y}`, width: `${w}`, height: `${h}`, class: 'bo-merge-field' });
     if (grid.length)
       add('path', { d: grid.map(([a, b, c, d]) => `M${a} ${b}L${c} ${d}`).join('') });
+    drawRuleMarks(svg, rules);
     if (!slot.guides) {
       slot.el.insertBefore(svg, slot.overlay);
       slot.guides = svg;
@@ -1216,7 +1220,7 @@ export class DocumentView {
         pageHeight: h,
         label: this.opts.markupLabel,
         open: this.openMarkup,
-        onSelect: this.opts.onMarkupSelect,
+        onSelect: (m) => this.opts.onMarkupSelect?.({ ...m, page: this.slots.indexOf(slot) }),
         onToggle: draw,
       });
     draw();

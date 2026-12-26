@@ -193,6 +193,8 @@ export interface PageDisplayList {
   grid?: [number, number, number, number][];
   /** Shaded merge fields, `[x, y, w, h]` (view only, BlueDoc). */
   fields?: [number, number, number, number][];
+  /** Merge rules that show nothing in the text (view only, BlueDoc). */
+  rules?: { x: number; y: number; h: number; p: number; o: number; kind: string; code: string }[];
 }
 
 /** Kind of a mark in the review markup (mirrors `bo_layout::MarkKind`). */
@@ -989,6 +991,10 @@ export interface ListLevelSpec {
   legal?: boolean;
   /** Number alignment (§17.9.7 lvlJc); absent = left. */
   align?: 'left' | 'center' | 'right';
+  /** Between the number and the text (§17.9.28 suff); absent = tab. */
+  suffix?: 'space' | 'nothing';
+  /** Font of the number; absent = the text's. */
+  font?: string;
 }
 
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */
@@ -1010,6 +1016,7 @@ export type EditCommand =
   /** Word count of the document and the selection → `wordCount` (CORE-UI-007). */
   | { cmd: 'wordCount'; notes?: boolean }
   | import('./docStyles').DocStyleCommand
+  | import('./docLists').DocListCommand
   /** Building blocks / AutoText (DOC-BB-001). */
   | import('./buildingBlocks').BuildingBlockCommand
   | DocSmartArtCommand
@@ -1296,6 +1303,17 @@ export type EditCommand =
   | { cmd: 'setFormFieldValue'; value?: string }
   /** Select the next (`back`: previous) form field that can be filled in. */
   | { cmd: 'nextFormField'; back?: boolean }
+  /**
+   * INCLUDETEXT / INCLUDEPICTURE with the content of a file the user picked (`data`: base64);
+   * replaces the included content at the caret. Files are never opened by name.
+   */
+  | {
+      cmd: 'includeFile';
+      kind: 'text' | 'picture';
+      name: string;
+      data: string;
+      bookmark?: string;
+    }
   /** Restrict editing (§17.15.1.29 documentProtection); `edit` defaults to `forms`. */
   | {
       cmd: 'protectDocument';
@@ -1851,6 +1869,10 @@ export interface EditResult {
   translation?: import('./translation').DocTextSegment[];
   /** Style management answer (style commands, DOC-STYLE-001). */
   styleMgr?: import('./docStyles').StyleMgrOut;
+  /** `setViewLayout`: page of the new layout where `anchorPage` starts. */
+  anchorPage?: number;
+  /** Answer of the list commands (`listDefinition`, …). */
+  listDef?: import('./docLists').ListDef;
   /** Word count of the document and the selection (`wordCount`, CORE-UI-007). */
   wordCount?: WordCountInfo;
   /** Building blocks answer (building block commands, DOC-BB-001). */

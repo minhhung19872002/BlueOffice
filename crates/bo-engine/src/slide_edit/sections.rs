@@ -12,16 +12,26 @@
 //! round-trip byte for byte. After every command that changes the slide list,
 //! [`SlideEditor::sections_sync`] gives new slides an id and puts every slide in
 //! the section it was dropped into (see [`normalize`]), in the same undo step.
+//!
+//! Which sections are collapsed in the slide pane is a view state of the editor, not an undo
+//! step. The format has no place for it, so saving writes it as an extension of the section
+//! (CT_Section `p14:extLst`), which other producers ignore.
 
 use super::ops::{PresFields, SlideOp, Tx};
 use super::{refuse, EditError, SlideEditor, SlideSel, R};
 use bo_model::slide::{Extra, Presentation, XmlElement, XmlNode};
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 /// [MS-PPTX]: `p:ext@uri` of the section list extension.
 pub const EXT_URI: &str = "{521415D9-36F7-43E2-AB2F-B90AF26B5E84}";
 /// [MS-PPTX]: PowerPoint 2010 namespace (`p14`).
 pub const P14_NS: &str = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+
+/// Extension URI of the collapsed state of a section (BlueOffice's own GUID).
+pub const VIEW_EXT_URI: &str = "{A2E5C7D4-61B8-4C0E-9F37-2D84B6E1F053}";
+/// Namespace of the extension's element.
+const NS_VIEW: &str = "urn:blueoffice/2026/slide/section-view";
 
 /// One section ([MS-PPTX] CT_Section).
 #[derive(Debug, Clone, PartialEq)]
@@ -48,6 +58,9 @@ pub struct SectionOut {
     pub first: usize,
     /// Number of slides in the section.
     pub count: usize,
+    /// Its slides are folded away in the slide pane.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
 }
 
 fn element_children(el: &XmlElement) -> impl Iterator<Item = (usize, &XmlElement)> {
@@ -281,8 +294,81 @@ pub fn normalize(sections: &[Section], ids: &[u32], moved: Option<usize>) -> Vec
     out
 }
 
-/// Sections for the UI (normalized against the current slide order).
+fn is_view_ext(n: &XmlNode) -> bool {
+    matches!(n, XmlNode::Element(e) if e.local() == "ext" && e.attr("uri") == Some(VIEW_EXT_URI))
+}
+
+/// Is the section saved as collapsed?
+fn saved_collapsed(s: &Section) -> bool {
+    s.el.iter()
+        .flat_map(XmlElement::elements)
+        .filter(|e| e.local() == "extLst")
+        .flat_map(XmlElement::elements)
+        .filter(|e| e.local() == "ext" && e.attr("uri") == Some(VIEW_EXT_URI))
+        .flat_map(XmlElement::elements)
+        .any(|v| v.local() == "view" && v.attr("collapsed") == Some("1"))
+}
+
+/// The section's element with its collapsed state.
+fn with_collapsed(el: &mut XmlElement, on: bool) {
+    for c in &mut el.children {
+        if let XmlNode::Element(l) = c {
+            if l.local() == "extLst" {
+                l.children.retain(|n| !is_view_ext(n));
+            }
+        }
+    }
+    el.children.retain(
+        |c| !matches!(c, XmlNode::Element(l) if l.local() == "extLst" && l.children.is_empty()),
+    );
+    if !on {
+        return;
+    }
+    let mut view = XmlElement::new("bosv:view");
+    view.attrs.push(("xmlns:bosv".into(), NS_VIEW.into()));
+    view.attrs.push(("collapsed".into(), "1".into()));
+    let mut ext = XmlElement::new("p:ext");
+    ext.attrs.push(("uri".into(), VIEW_EXT_URI.into()));
+    ext.children.push(XmlNode::Element(view));
+    let list = el.children.iter_mut().find_map(|c| match c {
+        XmlNode::Element(l) if l.local() == "extLst" => Some(l),
+        _ => None,
+    });
+    if let Some(l) = list {
+        l.children.push(XmlNode::Element(ext));
+    } else {
+        // CT_Section: sldIdLst then extLst.
+        let mut l = XmlElement::new(&qualified(prefix(&el.name), "extLst"));
+        l.children.push(XmlNode::Element(ext));
+        el.children.push(XmlNode::Element(l));
+    }
+}
+
+/// `extra` as it is saved while `collapsed` sections are folded (`None`: nothing to change).
+pub(crate) fn saved_extra(extra: &[Extra], collapsed: &BTreeSet<String>) -> Option<Vec<Extra>> {
+    let mut sections = read(extra);
+    let mut changed = false;
+    let pfx = section_list(extra).and_then(|l| prefix(&l.name).map(str::to_owned));
+    for s in &mut sections {
+        let on = collapsed.contains(&s.id);
+        if on != saved_collapsed(s) {
+            changed = true;
+            let mut el = section_element(s, pfx.as_deref());
+            with_collapsed(&mut el, on);
+            s.el = Some(el);
+        }
+    }
+    changed.then(|| write(extra, &sections))
+}
+
+/// Sections of the deck (normalized against the current slide order).
 pub fn sections_out(pres: &Presentation) -> Vec<SectionOut> {
+    sections_view(pres, None)
+}
+
+/// Sections for the UI (normalized against the current slide order). `collapsed`: the folded
+/// ones once the user folded or unfolded any, else what the file says.
+pub fn sections_view(pres: &Presentation, collapsed: Option<&BTreeSet<String>>) -> Vec<SectionOut> {
     let sections = read(&pres.extra);
     if sections.is_empty() {
         return Vec::new();
@@ -299,6 +385,7 @@ pub fn sections_out(pres: &Presentation) -> Vec<SectionOut> {
                 id: s.id.clone(),
                 first,
                 count: g.len(),
+                collapsed: collapsed.map_or_else(|| saved_collapsed(s), |c| c.contains(&s.id)),
             };
             first += g.len();
             o

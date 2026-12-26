@@ -8,7 +8,6 @@ use bo_engine::slide_edit::geom::place_slide;
 use bo_engine::slide_edit::present::{LinkAction, ShowSetup, ShowType, SlideRange};
 use bo_engine::slide_edit::{SlideCommand, SlideEditResult};
 use bo_engine::Engine;
-use bo_model::slide::ShapeNode;
 use bo_opc::{Limits, Package};
 use std::path::PathBuf;
 
@@ -75,20 +74,6 @@ fn part(bytes: &[u8], name: &str) -> Option<Vec<u8>> {
 
 fn part_text(bytes: &[u8], name: &str) -> String {
     String::from_utf8(part(bytes, name).unwrap()).unwrap()
-}
-
-/// Top-level shapes that are not placeholders.
-fn free_ids(e: &Engine, slide: usize) -> Vec<u32> {
-    let p = e.presentation().unwrap();
-    place_slide(p, slide)
-        .into_iter()
-        .filter(|pl| match &p.slides[slide].data.shapes[pl.path[0]] {
-            ShapeNode::Shape(s) => s.nv.placeholder.is_none(),
-            ShapeNode::Other(_) => false,
-            _ => true,
-        })
-        .map(|pl| pl.id)
-        .collect()
 }
 
 #[test]
@@ -395,21 +380,54 @@ fn hyperlinks_start_custom_shows() {
 }
 
 #[test]
-fn kept_ink_becomes_freeform_shapes() {
+fn kept_ink_becomes_ink_objects() {
     let mut e = open("slide-text-bullets.pptx");
-    let n0 = free_ids(&e, 1).len();
+    let shapes = |e: &Engine| e.presentation().unwrap().slides[1].data.shapes.len();
+    let n0 = shapes(&e);
     run(
         &mut e,
         r#"{"cmd":"keepInk","name":"Nét mực","ink":[{"slide":1,"strokes":[
             {"points":[[100,100],[150,120],[200,100]],"color":"C00000","width":2.5},
             {"points":[[50,300],[400,300]],"color":"FFFF00","width":12,"highlighter":true}]}]}"#,
     );
-    assert_eq!(free_ids(&e, 1).len(), n0 + 2);
+    assert_eq!(shapes(&e), n0 + 2);
     let bytes = save(&e, "present-ink.pptx");
     let xml = part_text(&bytes, "/ppt/slides/slide2.xml");
-    assert!(xml.contains("<a:custGeom>") && xml.contains(r#"<a:alpha val="50000"/>"#));
-    let back = reopen(&e, "present-ink-2.pptx");
-    assert_eq!(free_ids(&back, 1).len(), n0 + 2);
+    // InkML content parts ([MS-ODRAWXML] §2.1.4) with a freeform for readers without ink.
+    assert_eq!(xml.matches("<p:contentPart").count(), 2, "{xml}");
+    assert_eq!(xml.matches("<a:custGeom>").count(), 2);
+    assert!(xml.contains(r#"name="Nét mực "#));
+    let mut back = reopen(&e, "present-ink-2.pptx");
+    assert_eq!(shapes(&back), n0 + 2);
+    // Reopened, the strokes are ink again: colour, width and place.
+    run(&mut back, r#"{"cmd":"goTo","slide":1}"#);
+    let v: serde_json::Value =
+        serde_json::from_str(&back.slide_command_json(r#"{"cmd":"inkInfo"}"#).unwrap()).unwrap();
+    let objects = v["ink"]["objects"].as_array().unwrap();
+    assert_eq!(objects.len(), 2);
+    let pen = &objects[0]["strokes"][0];
+    assert_eq!(pen["color"], "C00000");
+    for (p, want) in pen["points"].as_array().unwrap().iter().zip([
+        [100.0, 100.0, 2.5],
+        [150.0, 120.0, 2.5],
+        [200.0, 100.0, 2.5],
+    ]) {
+        for (k, w) in want.iter().enumerate() {
+            assert!((p[k].as_f64().unwrap() - w).abs() < 0.05, "{p}");
+        }
+    }
+    assert_eq!(objects[1]["strokes"][0]["highlighter"], true);
+    // One undo step takes both strokes and their parts away.
+    let ink_parts = |b: &[u8]| {
+        Package::read(b, &Limits::default())
+            .unwrap()
+            .parts()
+            .iter()
+            .filter(|p| p.name.starts_with("/ppt/ink/"))
+            .count()
+    };
+    assert_eq!(ink_parts(&bytes), 2);
     run(&mut e, r#"{"cmd":"undo"}"#);
-    assert_eq!(free_ids(&e, 1).len(), n0);
+    assert_eq!(shapes(&e), n0);
+    assert_eq!(ink_parts(&e.save_pptx().unwrap()), 0);
 }

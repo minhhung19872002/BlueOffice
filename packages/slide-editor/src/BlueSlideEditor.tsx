@@ -236,6 +236,7 @@ import {
   useRemotePresenting,
 } from './remotePresenting';
 import { AudienceView } from './AudienceView';
+import { BROWSE_BAR_WIDTH, BrowseScrollbar } from './browseShow';
 import {
   ChartDialog,
   chartPreviewCommand,
@@ -430,6 +431,7 @@ import {
 import {
   SectionHeader,
   SectionRenameDialog,
+  foldToggled,
   paneEntries,
   registerSectionCommands,
   sectionState,
@@ -774,7 +776,7 @@ function SlideEditorInner({
   const [clock, setClock] = useState<RehearsalClock | null>(null);
   const rehearsing = clock !== null;
   /** Recording the show (SLIDE-REC-001): its options asked first, then the running recorder. */
-  const [recordAsk, setRecordAsk] = useState<{ from: number } | null>(null);
+  const [recordAsk, setRecordAsk] = useState<{ from: number; only?: boolean } | null>(null);
   const [recOpts, setRecOpts] = useState<RecordOptions>(DEFAULT_RECORD_OPTIONS);
   const [rec, setRec] = useState<{
     recorder: ShowRecorder;
@@ -876,8 +878,7 @@ function SlideEditorInner({
   /** Slide size dialog and master / layout rename dialog (SLIDE-MASTER-001). */
   const [sizeOpen, setSizeOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
-  /** Sections (SLIDE-VIEW-001): collapsed section ids, the header picked last, rename dialog. */
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  /** Sections (SLIDE-VIEW-001): the header picked last, rename dialog. */
   const [sectionPick, setSectionPick] = useState<number | null>(null);
   const [sectionRename, setSectionRename] = useState(false);
   /** Clipboard history panel (Clipboard group launcher). */
@@ -1226,6 +1227,7 @@ function SlideEditorInner({
     [current, goTo, run],
   );
 
+  const setup: SlideShowSetup = edit?.presenting?.setup ?? DEFAULT_SHOW_SETUP;
   // Audience screen (second window) of the presenter view.
   const audience = useMemo(
     () =>
@@ -1249,6 +1251,8 @@ function SlideEditorInner({
           white,
           zoom,
           ink: ink.strokes(pos.slide),
+          narration: setup.narration && !recording,
+          still: showRun.still,
         },
         pos.zoom,
       );
@@ -1256,16 +1260,28 @@ function SlideEditorInner({
       audience.update(current, false, true);
       audience.stop();
     }
-  }, [audience, view, current, black, pos, white, zoom, ink, inkRev]);
+  }, [
+    audience,
+    view,
+    current,
+    black,
+    pos,
+    white,
+    zoom,
+    ink,
+    inkRev,
+    setup.narration,
+    recording,
+    showRun.still,
+  ]);
 
-  const setup: SlideShowSetup = edit?.presenting?.setup ?? DEFAULT_SHOW_SETUP;
   const customShows = edit?.presenting?.customShows;
 
   const startShow = useCallback(
     (
       from: number,
       presenter: boolean,
-      opts: { custom?: number; rehearse?: boolean; record?: boolean } = {},
+      opts: { custom?: number; rehearse?: boolean; record?: boolean; only?: boolean } = {},
     ) => {
       if (!count) return;
       const pr = ctrl.last?.presenting;
@@ -1276,7 +1292,8 @@ function SlideEditorInner({
         hidden: pr?.hidden,
         custom: opts.custom ?? null,
       });
-      if (order.length === 0) order = [Math.max(0, Math.min(from, count - 1))];
+      // `only`: this slide alone (recording it again), hidden or not.
+      if (opts.only || order.length === 0) order = [Math.max(0, Math.min(from, count - 1))];
       // A kiosk loops until Esc and restarts after inactivity (§19.2.1.17).
       const kiosk = st.showType === 'kiosk' && !presenter && !opts.rehearse && !opts.record;
       const at = opts.custom !== undefined ? 0 : startAt(order, from);
@@ -1287,10 +1304,10 @@ function SlideEditorInner({
       void engine.slideCommand({ cmd: 'actionResetFollowed' }).catch(() => {});
       setLinkAsk(null);
       setLinkNotice(null);
-      showCache.clear();
+      showCache.clear(!!opts.record);
       setPlay({
         pos: { at, slide: first, click: 0, enter: 'transition', from: null },
-        run: newRun(order, { loop: st.loop || kiosk, still: !st.animation }),
+        run: newRun(order, { loop: !opts.record && (st.loop || kiosk), still: !st.animation }),
         base: order,
       });
       setBlack(false);
@@ -1324,7 +1341,9 @@ function SlideEditorInner({
 
   const endShow = useCallback(() => {
     setView(returnView);
-    const n = Math.min(pos.slide, Math.max(0, count - 1));
+    // From the end screen: the last slide of the playing order, not of the deck.
+    const last = showRun.order[showRun.order.length - 1] ?? 0;
+    const n = Math.min(pos.slide < count ? pos.slide : last, Math.max(0, count - 1));
     setCurrent(n);
     run({ cmd: 'goTo', slide: n });
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -1363,7 +1382,7 @@ function SlideEditorInner({
       setEndKey((k) => k + 1);
       setEndState({ ink: !ink.isEmpty(), timings: kept });
     }
-  }, [returnView, count, pos.slide, run, ink, clock, rec]);
+  }, [returnView, count, pos.slide, showRun, run, ink, clock, rec]);
 
   /** Keep (or drop) the show's ink and rehearsed timings: one undo step each. */
   const finishEnd = useCallback(
@@ -1650,10 +1669,31 @@ function SlideEditorInner({
       ended: showing && pos.slide >= count,
       click: showing ? pos.click : 0,
       enter: showing ? pos.enter : 'jump',
-      tools: { white: showing && white, zoom, ink: showing ? ink.strokes(pos.slide) : [] },
+      tools: {
+        white: showing && white,
+        zoom,
+        ink: showing ? ink.strokes(pos.slide) : [],
+        narration: setup.narration && !recording,
+        still: showRun.still,
+      },
       ...(showing && pos.zoom ? { zoom: pos.zoom } : {}),
     });
-  }, [onlineOn, showing, pos, current, black, white, zoom, ink, inkRev, count, remoteSend]);
+  }, [
+    onlineOn,
+    showing,
+    pos,
+    current,
+    black,
+    white,
+    zoom,
+    ink,
+    inkRev,
+    count,
+    remoteSend,
+    setup.narration,
+    recording,
+    showRun.still,
+  ]);
 
   // Live subtitles (SLIDE-REMOTE-001): speech → text through the platform's dictation provider.
   const [captionSettings, setCaptionSettings] = useState<CaptionSettings>(() => ({
@@ -1712,7 +1752,7 @@ function SlideEditorInner({
 
   /** Open the devices and start the show as a recording. */
   const startRecording = useCallback(
-    async (from: number, o: RecordOptions) => {
+    async (from: number, o: RecordOptions, only = false) => {
       setRecordAsk(null);
       setRecOpts(o);
       let session: MediaCaptureSession | null = null;
@@ -1725,7 +1765,7 @@ function SlideEditorInner({
         }
       }
       const recorder = new ShowRecorder(session);
-      startShow(from, false, { record: true });
+      startShow(from, false, { record: true, only });
       ink.setClock(() => recorder.inkTime());
       setRec({
         recorder,
@@ -1791,14 +1831,14 @@ function SlideEditorInner({
     [pos, view],
   );
   const onShowIdle = useCallback(
-    (s: SlideShowInfo) => {
+    (s: SlideShowInfo, elapsed: number) => {
       const after = s.transition?.advanceAfterMs;
       if (autoTimer.current) clearTimeout(autoTimer.current);
       // Rehearsing, recording, or timings turned off in the setup (§19.2.1.30 useTimings): by
       // hand.
       if (clock || rec || !setup.useTimings || autoPausedRef.current) return;
       if (!after || s.slide !== pos.slide || pos.click < s.clicks) return;
-      autoTimer.current = setTimeout(() => moveShow('next'), after);
+      autoTimer.current = setTimeout(() => moveShow('next'), Math.max(0, after - elapsed));
     },
     [pos, moveShow, clock, rec, setup.useTimings],
   );
@@ -2387,6 +2427,14 @@ function SlideEditorInner({
       setStatus(t(r.audioDropped ? 'slideEditor.videoNoAudio' : 'slideEditor.videoExported'));
     },
     [ctrl, engine, platform, baseName, t],
+  );
+
+  const deckNarrated = useCallback(
+    async () =>
+      !!(await ctrl.query({ cmd: 'recordingInfo' }))?.recording?.slides.some(
+        (s) => s.narration !== null,
+      ),
+    [ctrl],
   );
 
   const exportPng = useCallback(
@@ -3177,6 +3225,11 @@ function SlideEditorInner({
       id: 'show.recordFromStart',
       isEnabled: deck,
       run: () => setRecordAsk({ from: 0 }),
+    });
+    reg.register({
+      id: 'show.recordSlide',
+      isEnabled: deck,
+      run: (s) => setRecordAsk({ from: s.current, only: true }),
     });
     const clearRec = (scope: 'current' | 'all', what: 'recording' | 'timings') => () =>
       run({ cmd: 'clearRecording', scope, what });
@@ -4131,7 +4184,7 @@ function SlideEditorInner({
         section: t('slideEditor.sections.newSection'),
         first: t('slideEditor.sections.firstSection'),
       }),
-      collapse: (ids) => setCollapsed(new Set(ids)),
+      collapse: (ids) => run({ cmd: 'collapseSections', ids }),
     });
     return reg;
   }, [
@@ -4496,7 +4549,10 @@ function SlideEditorInner({
         e.preventDefault();
         return;
       }
-      if ((view === 'show' || view === 'presenter') && (linkAsk || linkNotice)) {
+      if (
+        (view === 'show' || view === 'presenter' || view === 'reading') &&
+        (linkAsk || linkNotice)
+      ) {
         // The show waits for the answer about a link: Esc says no, other keys do nothing.
         if (e.key === 'Escape') {
           e.preventDefault();
@@ -4550,7 +4606,7 @@ function SlideEditorInner({
               if (autoTimer.current) clearTimeout(autoTimer.current);
             } else {
               const info = showCache.peek(pos.slide);
-              if (info) onShowIdle(info);
+              if (info) onShowIdle(info, 0);
             }
             return;
           }
@@ -5357,7 +5413,9 @@ function SlideEditorInner({
       label={t('slideEditor.slideOf', { n: pos.slide + 1, total: count })}
       mediaLabels={mediaLabels}
       still={showRun.still}
-      onLink={view === 'show' || view === 'presenter' ? followLink : undefined}
+      onLink={
+        view === 'show' || view === 'presenter' || view === 'reading' ? followLink : undefined
+      }
       narration={setup.narration && !recording}
     />
   );
@@ -5391,6 +5449,17 @@ function SlideEditorInner({
       </ShowSurface>
     );
   };
+  /** A show browsed in the window has a scroll bar through its slides, unless turned off. */
+  const browseBar = setup.showType === 'browse' && setup.scrollbar && count > 0;
+  const linkPrompt = (
+    <ShowLinkPrompt
+      ask={linkAsk?.policy ?? null}
+      notice={linkNotice}
+      onOpen={openAskedLink}
+      onCancel={() => setLinkAsk(null)}
+      onDismiss={() => setLinkNotice(null)}
+    />
+  );
   const showOverlays = (
     <>
       {gridOpen && (
@@ -5448,34 +5517,21 @@ function SlideEditorInner({
       )}
       {rec?.session?.video && <CameraPreview session={rec.session} corner={rec.opts.corner} />}
       {captionSettings.enabled && <CaptionOverlay captions={captions} settings={captionSettings} />}
-      <ShowLinkPrompt
-        ask={linkAsk?.policy ?? null}
-        notice={linkNotice}
-        onOpen={openAskedLink}
-        onCancel={() => setLinkAsk(null)}
-        onDismiss={() => setLinkNotice(null)}
-      />
+      {linkPrompt}
     </>
   );
 
   const shown = Math.min(current, Math.max(0, count - 1));
   // Section headers (SLIDE-VIEW-001) before their slides; collapsed sections hide them.
-  const entries = paneEntries(count, edit?.sections, collapsed);
+  const entries = paneEntries(count, edit?.sections);
   const sectionHeader = (k: number, sec: NonNullable<SlideEditResult['sections']>[number]) => (
     <SectionHeader
       key={`s${sec.id}`}
       section={sec}
       index={k}
-      collapsed={collapsed.has(sec.id)}
+      collapsed={!!sec.collapsed}
       current={state.section === k}
-      onToggle={() =>
-        setCollapsed((c) => {
-          const n = new Set(c);
-          if (n.has(sec.id)) n.delete(sec.id);
-          else n.add(sec.id);
-          return n;
-        })
-      }
+      onToggle={() => run({ cmd: 'collapseSections', ids: foldToggled(edit?.sections, sec.id) })}
       onPick={() => {
         setSectionPick(sec.count > 0 ? null : k);
         if (sec.count > 0) goTo(sec.first);
@@ -6662,13 +6718,28 @@ function SlideEditorInner({
           className={styles.reading}
           ref={stageRef}
           data-testid="reading-view"
+          style={browseBar ? { paddingRight: BROWSE_BAR_WIDTH } : undefined}
           onClick={clickShow}
         >
           {count > 0 && pos.slide < count ? (
-            showStage(fit(slideSize, { width: stage.width, height: stage.height - 48 }).width)
+            showStage(
+              fit(slideSize, {
+                width: stage.width - (browseBar ? BROWSE_BAR_WIDTH : 0),
+                height: stage.height - 48,
+              }).width,
+            )
           ) : (
             <p className={styles.endText}>{t('slideEditor.end')}</p>
           )}
+          {browseBar && (
+            <BrowseScrollbar
+              at={pos.at ?? pos.slide}
+              count={showRun.order.length}
+              onGo={gotoShow}
+              labels={{ previous: t('slideEditor.previous'), next: t('slideEditor.next') }}
+            />
+          )}
+          {linkPrompt}
           <div className={styles.readingNav} onClick={(e) => e.stopPropagation()}>
             <button type="button" data-testid="reading-prev" onClick={() => moveShow('prev')}>
               {t('slideEditor.previous')}
@@ -6988,7 +7059,7 @@ function SlideEditorInner({
           devices={platform.media?.available() ?? null}
           initial={recOpts}
           onCancel={() => setRecordAsk(null)}
-          onStart={(o) => void startRecording(recordAsk.from, o)}
+          onStart={(o) => void startRecording(recordAsk.from, o, recordAsk.only)}
         />
       )}
       {exportOpen && (
@@ -7007,6 +7078,7 @@ function SlideEditorInner({
           video={platform.video}
           onClose={() => setVideoOpen(false)}
           run={exportVideo}
+          narrated={deckNarrated}
         />
       )}
       {printOpen && engine.printPdf && engine.printPreview && (

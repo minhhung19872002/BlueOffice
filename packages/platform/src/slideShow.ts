@@ -297,6 +297,8 @@ export interface SlideRecordingInfo {
 
 export type SlideRecordCommand =
   | { cmd: 'recordingInfo' }
+  /** → `show`: the slide as it plays while it is recorded (without its earlier recording). */
+  | { cmd: 'recordingShow'; slide: number }
   | {
       cmd: 'saveRecording';
       slides: SlideRecordingInput[];

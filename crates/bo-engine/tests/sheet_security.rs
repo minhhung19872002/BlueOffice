@@ -295,7 +295,7 @@ fn shared(bytes: &[u8]) -> Vec<u8> {
         let mut f = z.by_index(i).unwrap();
         let mut data = Vec::new();
         f.read_to_end(&mut data).unwrap();
-        let name = f.name().to_owned();
+        let name = f.name().unwrap().into_owned();
         let more = match name.as_str() {
             "[Content_Types].xml" => format!(
                 "<Override PartName=\"/xl/revisions/revisionHeaders.xml\" ContentType=\"{CT}.revisionHeaders+xml\"/>\
@@ -338,7 +338,9 @@ fn unsharing_takes_the_revision_log_away() {
     let revisions = |e: &mut SheetEngine| {
         let bytes = e.save("xlsx", 0).unwrap();
         let z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        z.file_names().filter(|n| n.contains("revisions/")).count()
+        z.file_names()
+            .filter(|n| n.as_ref().unwrap().contains("revisions/"))
+            .count()
     };
     assert_eq!(info(&e)["shared"], true);
     assert_eq!(revisions(&mut e), 4, "kept while it is shared");

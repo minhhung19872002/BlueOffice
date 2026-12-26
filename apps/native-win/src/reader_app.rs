@@ -528,8 +528,8 @@ impl Shell {
         let label = format!("{} (*.{ext})", ext.to_uppercase());
         let pattern = format!("*.{ext}");
         let path = win32::file_dialog(true, &[(label.as_str(), pattern.as_str())], name)?;
-        match std::fs::write(&path, bytes) {
-            Ok(()) => {
+        match bo_savefile::write(&path, bytes) {
+            Ok(_) => {
                 self.window.set_status(&format!("{}", path.display()));
                 Some(path)
             }
@@ -544,8 +544,8 @@ impl Shell {
     fn write_many(&mut self, files: &[(std::path::PathBuf, Vec<u8>)], before: usize) {
         let mut done = before;
         for (path, bytes) in files {
-            match std::fs::write(path, bytes) {
-                Ok(()) => done += 1,
+            match bo_savefile::write(path, bytes) {
+                Ok(_) => done += 1,
                 Err(e) => {
                     self.window.set_status(&format!("{}: {e}", path.display()));
                     return;
@@ -611,8 +611,14 @@ impl Shell {
             return false;
         };
         let bytes = view.doc_mut().save();
-        match bytes.and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string())) {
-            Ok(()) => true,
+        match bytes.and_then(|b| bo_savefile::write(path, &b).map_err(|e| e.to_string())) {
+            Ok(how) => {
+                if how == bo_savefile::Written::InPlace {
+                    self.window
+                        .set_status(&format!("{}: written in place", path.display()));
+                }
+                true
+            }
             Err(e) => {
                 // Closing asks again instead of dropping what was not written.
                 if let Some(view) = self.window.view_mut() {

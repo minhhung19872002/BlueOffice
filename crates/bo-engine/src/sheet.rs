@@ -3817,7 +3817,7 @@ fn pivots_to_ods(wb: &Workbook) -> Vec<bo_odf::DataPilotTable> {
                 (_, _, Some(name)) => wb.sheets.iter().find_map(|w| {
                     w.tables
                         .iter()
-                        .find(|t| t.name.eq_ignore_ascii_case(name))
+                        .find(|t| bo_formula::same_name(&t.name, name))
                         .map(|t| (w.name.clone(), t.range.to_string()))
                 }),
                 _ => None,
@@ -5591,9 +5591,7 @@ impl SheetEngine {
             UndoEntry::Group(_)
             | UndoEntry::Light(_)
             | UndoEntry::Structure(_)
-            | UndoEntry::Cols { .. } => {
-                return Err(EngineError::Sheet("nested undo group".into()))
-            }
+            | UndoEntry::Cols { .. } => return Err(EngineError::Sheet("nested undo group".into())),
         };
         if let Some(wb) = self.wb.as_deref_mut() {
             match touched {

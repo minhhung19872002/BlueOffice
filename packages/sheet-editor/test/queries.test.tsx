@@ -30,6 +30,7 @@ import {
   toBase64,
   uniqueName,
 } from '../src/queryModel';
+import { opensUnasked, rememberSource } from '../src/recentSources';
 import { MORE_STEPS, MoreStepForm } from '../src/queryMoreSteps';
 
 afterEach(cleanup);
@@ -37,6 +38,22 @@ afterEach(cleanup);
 const i18n = createI18n('en-US');
 const t = i18n.t.bind(i18n) as (k: string, o?: Record<string, unknown>) => string;
 const wrap = (n: ReactNode) => render(<I18nextProvider i18n={i18n}>{n}</I18nextProvider>);
+
+describe('files a workbook names', () => {
+  it('opens paths of this computer unasked, those of a server only when chosen here', () => {
+    localStorage.clear();
+    const server = '\\\\server\\share\\x.csv';
+    for (const key of ['C:\\data\\p.csv', 'd:/p.csv', '/home/me/p.csv'])
+      expect(opensUnasked(key), key).toBe(true);
+    const others = [server, '//server/share/x.csv', '/\\server/x.csv', '\\/server/x.csv'];
+    for (const key of [...others, 'file://server/x.csv', '/??/UNC/server/x.csv', 'p.csv'])
+      expect(opensUnasked(key), key).toBe(false);
+    rememberSource({ kind: 'csv', key: server });
+    expect(opensUnasked(server)).toBe(true);
+    expect(opensUnasked('//server/share/x.csv')).toBe(false);
+    localStorage.clear();
+  });
+});
 
 describe('query model', () => {
   it('names, kinds and the web table to start from', () => {

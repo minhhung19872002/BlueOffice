@@ -36,3 +36,16 @@ export function rememberSource(s: RecentSource): void {
     // No storage: not remembered.
   }
 }
+
+/**
+ * Whether the file or folder `key`, named by a workbook, may be read without asking: a path of
+ * this computer, or one on a server the user chose here before. Any other server path is asked
+ * for: opening it would sign the user in to a server the workbook names.
+ */
+export function opensUnasked(key: string): boolean {
+  if (/^([a-zA-Z]:[\\/]|\/(?![\\/?]))/.test(key)) return true;
+  return (
+    /^[\\/]{2}[^\\/?.]/.test(key) &&
+    recentSources().some((s) => s.kind !== 'web' && s.key === key)
+  );
+}

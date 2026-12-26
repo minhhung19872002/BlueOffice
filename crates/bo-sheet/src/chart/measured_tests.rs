@@ -609,7 +609,8 @@ fn the_group_of_a_pie_faces_the_second_plot() {
             levels: vec![],
             subtotals: vec![],
             trendlines: vec![],
-            err_bars: None,
+            err_bars: vec![],
+            xs: vec![],
             opts: elements::SerOpts::default(),
             hidden: vec![],
         };
@@ -778,6 +779,8 @@ fn a_line_over_flat_bars_keeps_its_direction() {
 /// Labels of a 3-D pie, whose disc makes room for those that may be outside.
 #[test]
 fn labels_of_a_solid_pie_stand_where_measured() {
+    // The chart measured was 22.6 pt wider.
+    let shift = -11.3;
     let mut c = chart("pie3D", &QUARTERS, &[&[8.2, 3.2, 1.4, 1.2]]);
     c.legend = Some("b".into());
     for (pos, want) in [
@@ -807,7 +810,7 @@ fn labels_of_a_solid_pie_stand_where_measured() {
         for (text, want) in ["8.2", "3.2", "1.4", "1.2"].iter().zip(want) {
             let got = middle(&texts, text);
             assert!(
-                (got.0 - want.0).abs() < 8.0 && (got.1 - want.1).abs() < 6.0,
+                (got.0 - want.0 - shift).abs() < 8.0 && (got.1 - want.1).abs() < 6.0,
                 "{pos} {text}: {got:?} instead of {want:?} in {texts:?}"
             );
         }

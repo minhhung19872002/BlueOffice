@@ -185,7 +185,21 @@ fn a_combo_box_takes_its_own_text_and_finds_options_by_letters() {
     assert_eq!(value(&w, "own"), "Hue");
     // Its button opens the list; the option's export value is stored.
     press(&mut w, 296.0, 50.0);
-    assert!(w.menu.is_some());
+    let field = w
+        .view()
+        .expect("view")
+        .doc_rect_to_window(0, field(&w, "own").rect);
+    let list = w.menu.as_ref().expect("list").0.rect();
+    let field = field.expect("shown");
+    assert!((list[2] - field[2]).abs() < 1.5, "{list:?} {field:?}");
+    assert!(
+        (list[1] - field[1] - field[3]).abs() < 2.5,
+        "{list:?} {field:?}"
+    );
+    // Its rows stand in the field's letters, not in the window's.
+    let mut rec = crate::reader_tests::Rec::default();
+    w.paint(&mut rec);
+    assert!(!rec.texts.iter().any(|t| t == "Hanoi"));
     key(&mut w, Key::Escape);
     click(&mut w, 0);
     key(&mut w, Key::Down);
@@ -296,4 +310,21 @@ fn buttons_reset_the_form_and_hidden_fields_are_not_pressed() {
     assert!(w.eleven.edit.is_none());
     click(&mut w, 3);
     assert!(w.dialog.is_some(), "told that scripts are not run");
+}
+
+#[test]
+fn a_value_is_shown_though_the_calculation_after_it_fails() {
+    let mut w = window(&["/FT /Tx /T (a)"], "");
+    let f = field(&w, "a");
+    let stamp = |w: &ReaderWindow| w.view().expect("view").stamp33(0);
+    let before = stamp(&w);
+    let kept = w.fill_then33(
+        &f,
+        |d| d.fill_text(&f, "7"),
+        |_| Err("no calculation".to_owned()),
+    );
+    assert!(kept, "the value was taken");
+    assert_eq!(value(&w, "a"), "7");
+    assert!(w.view().expect("view").modified());
+    assert_ne!(stamp(&w), before, "drawn again");
 }

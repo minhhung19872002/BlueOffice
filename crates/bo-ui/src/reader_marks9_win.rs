@@ -240,7 +240,15 @@ impl ReaderWindow {
         true
     }
 
-    fn finish_rename9(&mut self, keep: bool) {
+    /// Another document comes to the front (round 33): a bookmark's name typed so far is kept,
+    /// a drag is not.
+    pub(crate) fn leave_marks33(&mut self) {
+        self.marks9.press = None;
+        self.marks9.dragging = false;
+        self.marks9.drop = None;
+    }
+
+    pub(super) fn finish_rename9(&mut self, keep: bool) {
         let Some((path, title)) = self.marks9.editing.take() else {
             return;
         };

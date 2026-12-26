@@ -589,7 +589,11 @@ impl EditorWindow {
                 ),
             ],
             Vec::new(),
-        );
+        )
+        .with_checks(vec![(
+            self.t("pdfPrefs12.oMultiInstance"),
+            self.r.multi33(),
+        )]);
         d.layout(
             &crate::editor_window::Estimate,
             self.window_size(),
@@ -616,6 +620,10 @@ impl EditorWindow {
         } else {
             "mm".into()
         };
+        // Read when the program starts again.
+        if v.get(4).is_some_and(|on| self.r.set_multi33(on == "1")) {
+            self.push(crate::ReaderRequest::SavePreferences(self.r.preferences()));
+        }
         self.apply_view_prefs();
     }
 

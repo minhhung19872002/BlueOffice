@@ -37,7 +37,7 @@ pub(crate) struct Multi17 {
     /// Select Annotation is on: a drag on the page picks comments.
     pub annot_tool: bool,
     pub sel: Vec<Annot>,
-    /// Tab and edit count the selection was read at.
+    /// Document and edit count the selection was read at.
     pub(crate) key: Option<(usize, u32)>,
     drag: Option<Dragging>,
 }
@@ -237,7 +237,7 @@ impl EditorWindow {
             self.m17.sel.clear();
             self.m17.drag = None;
         }
-        let tab = self.r.active_tab();
+        let tab = self.r.key_base().unwrap_or_default();
         let key = self.r.view().map(|v| (tab, v.doc().edit_count()));
         if key != self.m17.key {
             let same = self.m17.key.map(|k| k.0) == key.map(|k| k.0);

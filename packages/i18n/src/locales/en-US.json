@@ -13482,6 +13482,7 @@
     "wholeWords": "Whole words only",
     "matchCase": "Case-Sensitive",
     "ignoreMarks": "Ignore diacritics",
+    "sendReply": "Send Reply",
     "addReply": "Add Reply"
   },
   "pdfShare": {
@@ -22714,11 +22715,31 @@
   "pdfRedact34": {
     "title": "Apply Redactions",
     "left": "The redacted words may still be in these places. Check them before you share the file:",
+    "pages": "text on pages: {pages}",
     "bookmarks": "bookmarks",
     "fields": "form fields",
     "comments": "comments and links",
     "attachments": "attached files (not checked)",
     "other": "scripts, names or labels",
     "properties": "Document properties that held these words were removed."
+  },
+  "pdfRound33": {
+    "replaceTitle": "Replace Files",
+    "replaceOne": "A file named “{{name}}” is there already. Replace it?",
+    "replaceMany": "{{count}} of the files are there already. Replace them?",
+    "columns": "Columns",
+    "rows": "Rows",
+    "objAlign": "Align",
+    "objCenter": "Center",
+    "objRotate": "Rotate",
+    "objFlip": "Flip",
+    "formToFile": "To File",
+    "formByMail": "Via Email",
+    "formSubject": "Form data of {{name}}",
+    "formFilled": "{{n}} form fields filled in",
+    "formFiles": "Form data",
+    "rangeList": "Put commas between pages and ranges: 1,5-9,12",
+    "rangeOpen": "A range without an end goes to the last page: 10-",
+    "rangeLabels": "Page labels of the document can be typed too: i-iv"
   }
 }

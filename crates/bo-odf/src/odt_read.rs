@@ -2578,6 +2578,17 @@ impl Reader<'_> {
                 content: vec![b],
             });
         }
+        // Controls around this and other paragraphs (ECMA-376 Part 1, §17.5.2.29).
+        let marker = |c| Run {
+            props: RunProps::default(),
+            content: vec![c],
+        };
+        let (starts, ends) = fields::read_controls_around(el);
+        runs.splice(
+            0..0,
+            (starts.into_iter()).map(|c| marker(RunContent::ControlStart(Box::new(c)))),
+        );
+        runs.extend((0..ends).map(|_| marker(RunContent::ControlEnd(true))));
         // §19 text:outline-level of a text:h whose style has another level.
         if el.name == "h" {
             let level = el
@@ -3161,6 +3172,9 @@ impl Reader<'_> {
                                 ..CellProps::default()
                             };
                             self.cell_changes(c, &mut props);
+                            if n == 1 {
+                                props.controls = fields::read_controls_around(c).0;
+                            }
                             cells.push(Cell {
                                 props,
                                 blocks: vec![Block::Paragraph(Paragraph::new(
@@ -3198,8 +3212,11 @@ impl Reader<'_> {
                         ..cell_props(cs)
                     };
                     self.cell_changes(c, &mut props);
-                    let cell = Cell { props, blocks };
                     let n = repeat(c, "number-columns-repeated").min(MAX_TABLE_CELLS);
+                    if n == 1 {
+                        props.controls = fields::read_controls_around(c).0;
+                    }
+                    let cell = Cell { props, blocks };
                     for _ in 0..n {
                         if g >= MAX_TABLE_CELLS {
                             break;
@@ -3241,6 +3258,9 @@ impl Reader<'_> {
                 ..RowProps::default()
             };
             crate::odt_revision::read_row(re, &mut props, &mut self.revisions);
+            if repeat(re, "number-rows-repeated") == 1 {
+                (props.controls, props.controls_end) = fields::read_controls_around(re);
+            }
             rows.push(Row { props, cells });
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();

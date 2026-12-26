@@ -1,0 +1,4 @@
+windows: build -p bo-cli
+linux: clippy -p bo-docx -p bo-xlsx -p bo-odf -p bo-pptx -p bo-drawingml -p bo-sheet -p bo-cli --all-targets --keep-going -- -D warnings
+linux: test -p bo-docx -p bo-xlsx -p bo-odf -p bo-pptx -p bo-drawingml -p bo-sheet --no-fail-fast
+linux: test -p bo-engine -p bo-cli --no-fail-fast

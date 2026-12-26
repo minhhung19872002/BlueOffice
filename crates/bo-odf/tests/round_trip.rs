@@ -397,6 +397,84 @@ fn form_fields_round_trip() {
     assert_eq!(items(&first(&back(&doc)).runs), content);
 }
 
+/// Controls around table rows, cells and several paragraphs (ECMA-376 Part 1, §17.5.2.32,
+/// §17.5.2.29), which have no element in ODF.
+#[test]
+fn controls_around_rows_cells_and_paragraphs_round_trip() {
+    use bo_model::{Cell, CellProps, ContentControl, ControlKind, Row, RowProps, Table};
+    let control = |id: i64, kind: ControlKind, block: bool| ContentControl {
+        id: Some(id),
+        alias: Some(format!("a < \"{id}\" & b")),
+        tag: None,
+        kind,
+        lock: None,
+        placeholder: false,
+        block,
+        props_xml: None,
+        data_binding: None,
+        appearance: None,
+        color: None,
+        temporary: false,
+    };
+    let cell = |controls: Vec<ContentControl>| Cell {
+        props: CellProps {
+            controls,
+            ..CellProps::default()
+        },
+        blocks: vec![para(|_| {}, vec![txt("x")])],
+    };
+    let row = |controls: Vec<ContentControl>, controls_end: u8, c: Vec<ContentControl>| Row {
+        props: RowProps {
+            controls,
+            controls_end,
+            ..RowProps::default()
+        },
+        cells: vec![cell(c), cell(Vec::new())],
+    };
+    let item = |id| control(id, ControlKind::RepeatingSectionItem, true);
+    let rows = vec![
+        row(
+            vec![control(1, ControlKind::RepeatingSection, true), item(2)],
+            1,
+            vec![control(3, ControlKind::RichText, true)],
+        ),
+        row(vec![item(4)], 2, Vec::new()),
+        row(Vec::new(), 0, Vec::new()),
+    ];
+    let start = |c| RunContent::ControlStart(Box::new(c));
+    let first_items = vec![start(control(5, ControlKind::Group, true)), txt("one")];
+    let last_items = vec![txt("two"), RunContent::ControlEnd(true)];
+    let doc = blocks_of(vec![
+        Block::Table(Table {
+            rows: rows.clone(),
+            ..Table::default()
+        }),
+        para(|_| {}, first_items.clone()),
+        para(|_| {}, last_items.clone()),
+    ]);
+    let got = back(&doc);
+    let blocks = &got.sections[0].blocks;
+    let Block::Table(t) = &blocks[0] else {
+        panic!("no table: {blocks:?}")
+    };
+    assert_eq!(t.rows.len(), rows.len());
+    for (a, b) in rows.iter().zip(&t.rows) {
+        assert_eq!(a.props.controls, b.props.controls);
+        assert_eq!(a.props.controls_end, b.props.controls_end);
+        for (a, b) in a.cells.iter().zip(&b.cells) {
+            assert_eq!(a.props.controls, b.props.controls);
+        }
+    }
+    let texts: Vec<_> = blocks[1..]
+        .iter()
+        .filter_map(|b| match b {
+            Block::Paragraph(p) => Some(items(&p.runs)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, [first_items, last_items]);
+}
+
 #[test]
 fn content_controls_round_trip() {
     use bo_model::{ContentControl, ControlKind};

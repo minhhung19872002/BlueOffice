@@ -28,8 +28,14 @@ pub(crate) struct SerOpts {
     pub line_w: Option<f64>,
     /// Marker of its own; `None` = the chart's.
     pub marker: Option<Marker>,
+    /// Outline of its markers: colour (`None` = the series') and width in points.
+    pub edge: (Option<Rgba>, f64),
+    /// The symbol of the markers is automatic.
+    pub auto_symbol: bool,
     /// smooth.
     pub smooth: bool,
+    /// The line is not drawn.
+    pub no_line: bool,
     /// Data labels of the series; `None` = the chart's.
     pub labels: Option<DataLabels>,
     /// Data labels of single points.
@@ -43,7 +49,10 @@ impl SerOpts {
                 .line_w
                 .map(|w| (f64::from(w) / 12_700.0).clamp(0.25, 12.0)),
             marker: s.marker.clone(),
+            edge: (None, 0.75),
+            auto_symbol: false,
             smooth: s.smooth,
+            no_line: s.no_line,
             labels: s.labels.clone(),
             point_labels: s.point_labels.clone(),
         }
@@ -374,16 +383,36 @@ fn line_stroke(c: Rgba, w: f64) -> Stroke {
 /// A straight piece of a marker: from one point to another.
 type Segment = ((f64, f64), (f64, f64));
 
-/// One marker (§21.2.2.174 symbol) of `size` points centred on `(x, y)`.
+/// The markers the reference gives to series that do not name one (§21.2.2.106, §21.2.2.174 `auto`),
+/// by the place of the series in the chart.
+const AUTO_MARKERS: [&str; 9] = [
+    "diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash",
+];
+
+/// The marker of series `idx` where it is automatic: its symbol, and a size by the width `line` of the
+/// automatic series lines unless it has one (measured: 4, 7, 9 and 12 at 0.75, 2.25, 3 and 4.5 pt).
+pub(crate) fn auto_marker(m: &mut Marker, idx: usize, line: f64) {
+    if m.symbol != "auto" {
+        return;
+    }
+    AUTO_MARKERS[idx % AUTO_MARKERS.len()].clone_into(&mut m.symbol);
+    m.size = m
+        .size
+        .or(Some((2.0 * line + 2.5).round().clamp(2.0, 72.0) as u32));
+}
+
+/// One marker (§21.2.2.174 symbol) of `size` points centred on `(x, y)`, outlined in `edge`. The box
+/// of every symbol is `size` wide; a dash is a fifth as high, a dot its right half (measured).
 pub(crate) fn draw_marker(
     symbol: &str,
     (x, y): (f64, f64),
     size: f64,
     c: Rgba,
+    edge: (Rgba, f64),
     out: &mut Vec<Command>,
 ) {
     let r = (size / 2.0).clamp(1.0, 36.0);
-    let white = Some(line_stroke(Rgba(255, 255, 255, 255), 0.75));
+    let outline = Some(line_stroke(edge.0, edge.1));
     let fill = Some(Paint::Solid { color: c });
     let poly = |pts: &[(f64, f64)]| -> Vec<PathSeg> {
         let mut segs: Vec<PathSeg> = pts
@@ -409,10 +438,9 @@ pub(crate) fn draw_marker(
         out.push(Command::Path {
             segs,
             fill: None,
-            stroke: Some(line_stroke(c, (r * 0.45).clamp(1.0, 2.5))),
+            stroke: Some(line_stroke(edge.0, edge.1)),
         });
     };
-    let k = r * std::f64::consts::FRAC_1_SQRT_2;
     match symbol {
         "none" => {}
         "square" => out.push(Command::Path {
@@ -423,68 +451,101 @@ pub(crate) fn draw_marker(
                 (x - r, y + r),
             ]),
             fill,
-            stroke: white,
+            stroke: outline,
         }),
         "diamond" => out.push(Command::Path {
-            segs: poly(&[
-                (x, y - r * 1.2),
-                (x + r * 1.2, y),
-                (x, y + r * 1.2),
-                (x - r * 1.2, y),
-            ]),
+            segs: poly(&[(x, y - r), (x + r, y), (x, y + r), (x - r, y)]),
             fill,
-            stroke: white,
+            stroke: outline,
         }),
         "triangle" => out.push(Command::Path {
-            segs: poly(&[
-                (x, y - r * 1.15),
-                (x + r * 1.15, y + r),
-                (x - r * 1.15, y + r),
-            ]),
+            segs: poly(&[(x, y - r), (x + r, y + r), (x - r, y + r)]),
             fill,
-            stroke: white,
+            stroke: outline,
         }),
         "x" => strokes(
             &[
-                ((x - k, y - k), (x + k, y + k)),
-                ((x - k, y + k), (x + k, y - k)),
+                ((x - r, y - r), (x + r, y + r)),
+                ((x - r, y + r), (x + r, y - r)),
             ],
             out,
         ),
         "plus" => strokes(&[((x - r, y), (x + r, y)), ((x, y - r), (x, y + r))], out),
         "star" => strokes(
             &[
-                ((x - k, y - k), (x + k, y + k)),
-                ((x - k, y + k), (x + k, y - k)),
+                ((x - r, y - r), (x + r, y + r)),
+                ((x - r, y + r), (x + r, y - r)),
                 ((x, y - r), (x, y + r)),
             ],
             out,
         ),
-        "dash" => strokes(&[((x - r, y), (x + r, y))], out),
-        "dot" => out.push(Command::Path {
-            segs: circle(x, y, (r * 0.5).max(1.0)),
-            fill,
-            stroke: None,
-        }),
-        // circle, auto
+        "dash" | "dot" => {
+            let (x0, h) = (if symbol == "dot" { x } else { x - r }, r * 0.207);
+            out.push(Command::Path {
+                segs: poly(&[(x0, y - h), (x + r, y - h), (x + r, y + h), (x0, y + h)]),
+                fill,
+                stroke: outline,
+            });
+        }
+        // circle
         _ => out.push(Command::Path {
             segs: circle(x, y, r),
             fill,
-            stroke: white,
+            stroke: outline,
         }),
     }
 }
 
-/// The markers of a series with a marker of its own; `false` when the chart's look applies.
-pub(crate) fn own_markers(s: &Ser, pts: &[(f64, f64)], out: &mut Vec<Command>) -> bool {
+/// The markers of a series with a marker of its own at `pts`, the points from number `first` on;
+/// `false` when the chart's look applies.
+pub(crate) fn own_markers(
+    s: &Ser,
+    first: usize,
+    pts: &[(f64, f64)],
+    out: &mut Vec<Command>,
+) -> bool {
     let Some(m) = &s.opts.marker else {
         return false;
     };
     let size = f64::from(m.size.unwrap_or(5).clamp(2, 72));
-    for p in pts {
-        draw_marker(&m.symbol, *p, size, s.color, out);
-    }
+    markers(s, m, size, (first, pts), out);
     true
+}
+
+/// The marker of `s`, or of its point `i`, in its key in a legend of `font` points: at most 0.6 em.
+pub(crate) fn key_marker(
+    s: &Ser,
+    i: usize,
+    at: (f64, f64),
+    font: f64,
+    out: &mut Vec<Command>,
+) -> bool {
+    let Some(m) = &s.opts.marker else {
+        return false;
+    };
+    let size = f64::from(m.size.unwrap_or(5).clamp(2, 72)).min(0.6 * font);
+    markers(s, m, size, (i, &[at]), out);
+    true
+}
+
+fn markers(
+    s: &Ser,
+    m: &Marker,
+    size: f64,
+    (first, pts): (usize, &[(f64, f64)]),
+    out: &mut Vec<Command>,
+) {
+    for (i, p) in (first..).zip(pts) {
+        let c = s.mark(i);
+        let edge = (s.opts.edge.0.unwrap_or(c), s.opts.edge.1);
+        // Automatic markers of varied points differ in shape too.
+        let symbol = if s.opts.auto_symbol && !s.marks.is_empty() {
+            AUTO_MARKERS[i % AUTO_MARKERS.len()]
+        } else {
+            &m.symbol
+        };
+        draw_marker(symbol, *p, size, c, edge, out);
+    }
 }
 
 /// A smooth curve through `pts` (smooth): a Catmull-Rom spline as cubic Béziers.
@@ -514,16 +575,36 @@ pub(crate) fn smooth_path(pts: &[(f64, f64)]) -> Vec<PathSeg> {
     segs
 }
 
-/// The line of a series through `pts`: straight pieces, or a smooth curve.
-pub(crate) fn series_line(s: &Ser, pts: &[(f64, f64)], width: f64) -> Command {
-    if s.opts.smooth && pts.len() > 2 {
-        Command::Path {
-            segs: smooth_path(pts),
-            fill: None,
-            stroke: Some(line_stroke(s.color, width)),
-        }
-    } else {
-        super::polyline(pts, s.color, width)
+/// The line of a series through `pts`, the points from number `first` on: straight pieces, or a
+/// smooth curve. With varied colours each piece has the colour of the point it leads to.
+pub(crate) fn series_line(
+    s: &Ser,
+    first: usize,
+    pts: &[(f64, f64)],
+    width: f64,
+    out: &mut Vec<Command>,
+) {
+    let smooth = s.opts.smooth && pts.len() > 2;
+    let curve = |segs: Vec<PathSeg>, c: Rgba| Command::Path {
+        segs,
+        fill: None,
+        stroke: Some(line_stroke(c, width)),
+    };
+    if s.marks.is_empty() {
+        out.push(if smooth {
+            curve(smooth_path(pts), s.color)
+        } else {
+            super::polyline(pts, s.color, width)
+        });
+        return;
+    }
+    let segs = if smooth { smooth_path(pts) } else { Vec::new() };
+    for (k, w) in pts.windows(2).enumerate() {
+        let c = s.point(first + k + 1);
+        out.push(match segs.get(k + 1) {
+            Some(seg) => curve(vec![PathSeg::M(w[0].0 as f32, w[0].1 as f32), *seg], c),
+            None => super::polyline(w, c, width),
+        });
     }
 }
 
@@ -546,7 +627,7 @@ pub(crate) fn labels_at<'a>(
 }
 
 /// Text of a data label: series name, category, value and percentage joined by the separator
-/// (`"; "` by default), numbers in the label's number format.
+/// (`", "` by default, measured), numbers in the label's number format.
 pub(crate) fn label_text(
     d: &DataLabels,
     series: &str,
@@ -575,7 +656,7 @@ pub(crate) fn label_text(
             None => format!("{}%", (p * 100.0).round()),
         });
     }
-    (!parts.is_empty()).then(|| parts.join(d.separator.as_deref().unwrap_or("; ")))
+    (!parts.is_empty()).then(|| parts.join(d.separator.as_deref().unwrap_or(", ")))
 }
 
 /// Least squares of `y − c0 = a₁x + … + a_k x^k` (a fit through the set intercept `c0`,

@@ -330,13 +330,17 @@ impl SheetEngine {
         if notes.is_empty() {
             return Ok(out);
         }
+        let rtl = bo_sheet::viewport::right_to_left(self.sheet(sheet)?);
         let geom = self.print_geometry(sheet)?;
         let theme = self.wb()?.theme.clone();
         for c in notes {
             let shape = c.shape();
             let b = anchor_box(&shape.anchor, &geom);
-            let (x, y) = (b.x - sx, b.y - sy);
-            let corner = (geom.col_x(c.cell.col + 1) - sx, geom.row_y(c.cell.row) - sy);
+            let (mut x, y) = (b.x - sx, b.y - sy);
+            let mut corner = (geom.col_x(c.cell.col + 1) - sx, geom.row_y(c.cell.row) - sy);
+            if rtl {
+                (x, corner.0) = (w - x - b.w, w - corner.0);
+            }
             let (left, right) = (x.min(corner.0), (x + b.w).max(corner.0));
             let (top, bottom) = (y.min(corner.1), (y + b.h).max(corner.1));
             if left > w || right < 0.0 || top > h || bottom < 0.0 {
@@ -489,10 +493,8 @@ impl SheetEngine {
                 let at = (!hidden)
                     .then(|| layout.cell_screen_rect(geom, cell.row, cell.col))
                     .flatten();
-                v["rect"] = json!(at.map(|at| {
-                    json!({ "x": at.x + b.x - geom.col_x(cell.col),
-                        "y": at.y + b.y - geom.row_y(cell.row), "w": b.w, "h": b.h })
-                }));
+                let place = at.and_then(|_| layout.box_screen_rect(cell.row, cell.col, b));
+                v["rect"] = json!(place.map(|r| json!({ "x": r.x, "y": r.y, "w": r.w, "h": r.h })));
                 v["at"] = json!(at.map(|r| json!({ "x": r.x, "y": r.y, "w": r.w, "h": r.h })));
                 v
             })
@@ -598,16 +600,18 @@ impl SheetEngine {
         if by.iter().chain(&size).any(|v| !v.is_finite()) {
             return Err(EngineError::Sheet("bad distance".into()));
         }
+        let rtl = bo_sheet::viewport::right_to_left(self.sheet(sheet)?);
         let geom = self.geometry(sheet)?.clone();
         self.edit(sheet, Recalc::No, |wb, _| {
             let c = note_mut(&mut wb.sheets[sheet], cell)?;
             let mut shape = c.shape();
             let b = anchor_box(&shape.anchor, &geom);
+            let w = (b.w + size[0]).max(LEAST);
             shape.anchor = box_anchor(
                 Rect {
-                    x: (b.x + by[0]).max(0.0),
+                    x: (b.x + super::shapes_cmd::along_dir(rtl, by[0], w - b.w)).max(0.0),
                     y: (b.y + by[1]).max(0.0),
-                    w: (b.w + size[0]).max(LEAST),
+                    w,
                     h: (b.h + size[1]).max(LEAST),
                 },
                 &geom,

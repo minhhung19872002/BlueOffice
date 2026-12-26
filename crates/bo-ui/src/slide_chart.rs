@@ -108,6 +108,7 @@ impl SlideWindow {
                 rect: None,
                 template: None,
                 texts: bo_sheet::chart_style::LayoutTexts::default(),
+                combo: None,
             }));
         }
         if let Some(menu) = MENUS

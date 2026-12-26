@@ -9,7 +9,7 @@ use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
-use bo_layout::{ArrowDeco, LineDeco, PathPaint};
+use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
     Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
     GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, Table, TextBody,
@@ -1409,7 +1409,7 @@ fn area(segs: &[PathSeg]) -> f32 {
 }
 
 /// What the plain stroke of a path cannot show: compound lines (§20.1.10.15), gradient lines
-/// (§20.1.8.33) and ends other than triangles (§20.1.10.33). `None`: the plain stroke does.
+/// (§20.1.8.33) and ends (§20.1.10.33). `None`: the plain stroke does.
 fn line_deco(
     cx: &Ctx<'_>,
     l: &Line,
@@ -1422,25 +1422,22 @@ fn line_deco(
     let end = |e: Option<&bo_model::slide::LineEnd>| {
         let e = e?;
         let kind = e.kind.as_deref().filter(|k| *k != "none")?;
-        let factor = |v: Option<&str>| match v {
-            Some("sm") => 2.0,
-            Some("lg") => 5.0,
-            _ => 3.0,
-        };
-        let base = s.width.max(1.0);
+        let (w, len) = (e.w.as_deref(), e.len.as_deref());
+        let (width, length) = end_size(kind, w.unwrap_or("med"), len.unwrap_or("med"));
+        // Ends are sized from a line of at least 2 pt (measured: a 0.75 pt line has the ends of a 2 pt one).
+        let base = s.width.max(ARROW_MIN_LINE);
         Some(ArrowDeco {
             kind: kind.to_owned(),
-            width: base * factor(e.w.as_deref()),
-            length: base * factor(e.len.as_deref()),
+            width: base * width,
+            length: base * length,
         })
     };
     let (head, tail) = (end(l.head.as_ref()), end(l.tail.as_ref()));
-    let shaped = |a: &Option<ArrowDeco>| a.as_ref().is_some_and(|a| a.kind != "triangle");
     let gradient = match &l.fill {
         Some(Fill::Gradient(g)) if g.stops.len() > 1 => Some(g),
         _ => None,
     };
-    if compound.is_none() && gradient.is_none() && !shaped(&head) && !shaped(&tail) {
+    if compound.is_none() && gradient.is_none() && head.is_none() && tail.is_none() {
         return None;
     }
     let stops = |v: Vec<GradientStop>| {
@@ -1486,6 +1483,7 @@ fn line_deco(
         compound: compound.unwrap_or("sng").to_owned(),
         head,
         tail,
+        tip_at_end: true,
         paint,
     })
 }
@@ -1578,7 +1576,6 @@ fn draw_geometry(
     let mut deco = line
         .zip(stroke.as_ref())
         .and_then(|((l, ph), s)| line_deco(cx, l, ph, s, aff, size));
-    let plain_ends = deco.is_none();
     for p in &geom.paths {
         let segs = to_segs(&p.segs, aff);
         if let (Some((f, ph)), true) = (fill, p.fill != FillMode::None) {
@@ -1602,69 +1599,6 @@ fn draw_geometry(
                 (None, _) => {}
             }
         }
-    }
-    if let (Some((l, _)), Some(s), true) = (line, &stroke, plain_ends) {
-        if let Some(first) = geom.paths.iter().find(|p| p.stroke) {
-            arrowheads(l, s, &first.segs, aff, out);
-        }
-    }
-}
-
-/// §20.1.8.38 headEnd / §20.1.8.57 tailEnd as filled triangles.
-fn arrowheads(l: &Line, s: &Stroke, segs: &[Seg], aff: Aff, out: &mut Vec<Command>) {
-    let pts: Vec<(f64, f64)> = segs
-        .iter()
-        .filter_map(|s| match *s {
-            Seg::Move(x, y)
-            | Seg::Line(x, y)
-            | Seg::Quad(_, _, x, y)
-            | Seg::Cubic(_, _, _, _, x, y) => Some(aff.apply(x, y)),
-            Seg::Close => None,
-        })
-        .collect();
-    if pts.len() < 2 {
-        return;
-    }
-    let size = |e: &bo_model::slide::LineEnd| {
-        let f = |v: Option<&str>| match v {
-            Some("sm") => 2.0,
-            Some("lg") => 5.0,
-            _ => 3.0,
-        };
-        (
-            f(e.w.as_deref()) * f64::from(s.width).max(1.0),
-            f(e.len.as_deref()) * f64::from(s.width).max(1.0),
-        )
-    };
-    let mut draw = |e: &bo_model::slide::LineEnd, tip: (f64, f64), from: (f64, f64)| {
-        if matches!(e.kind.as_deref(), None | Some("none")) {
-            return;
-        }
-        let (w, len) = size(e);
-        let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
-        let d = (dx * dx + dy * dy).sqrt();
-        if d < 1e-6 {
-            return;
-        }
-        let (ux, uy) = (dx / d, dy / d);
-        let base = (tip.0 - ux * len, tip.1 - uy * len);
-        let (nx, ny) = (-uy * w / 2.0, ux * w / 2.0);
-        out.push(Command::Path {
-            segs: vec![
-                PathSeg::M(tip.0 as f32, tip.1 as f32),
-                PathSeg::L((base.0 + nx) as f32, (base.1 + ny) as f32),
-                PathSeg::L((base.0 - nx) as f32, (base.1 - ny) as f32),
-                PathSeg::Z,
-            ],
-            fill: Some(Paint::Solid { color: s.color }),
-            stroke: None,
-        });
-    };
-    if let Some(t) = &l.tail {
-        draw(t, pts[pts.len() - 1], pts[pts.len() - 2]);
-    }
-    if let Some(h) = &l.head {
-        draw(h, pts[0], pts[1]);
     }
 }
 
@@ -1921,7 +1855,7 @@ fn draw_node(
             let math_choice: Option<Vec<&bo_model::slide::XmlElement>> = el
                 .elements()
                 .filter(|c| c.local() == "Choice")
-                .find(|c| c.elements().any(has_math))
+                .find(|c| c.elements().any(crate::equation_shape::has_math))
                 .map(|c| c.elements().collect());
             let nodes: Vec<&bo_model::slide::XmlElement> = match (choice, math_choice) {
                 (Some(frame), _) => vec![frame],
@@ -1983,11 +1917,6 @@ fn draw_ink(
         });
     }
     true
-}
-
-/// An element holding a paragraph with an equation (`a:p/a14:m`, [MS-ODRAWXML]).
-fn has_math(e: &bo_model::slide::XmlElement) -> bool {
-    (e.local() == "p" && e.elements().any(|c| c.local() == "m")) || e.elements().any(has_math)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2466,11 +2395,6 @@ fn draw_chart_frame(
             typeface: f.clone(),
             ..Default::default()
         });
-    let title = chart
-        .title
-        .as_deref()
-        .filter(|_| chart.format.title_bold)
-        .unwrap_or_default();
     // Outline and shadow of the letters (`a:defRPr/a:ln` 0.75 pt, `a:effectLst`).
     let line = chart.format.text_line.as_ref().map(|c| {
         let Rgba(r, g, b, _) = color(Some(c), 0);
@@ -2514,7 +2438,7 @@ fn draw_chart_frame(
                 runs: vec![TextRun::Run {
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
-                        b: (!title.is_empty() && text == title).then_some(true),
+                        b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
                         latin: latin.clone(),
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
@@ -2532,7 +2456,17 @@ fn draw_chart_frame(
         draw_text(&tb, &bp, &stack, rect, &env, fonts, out);
     };
     // No sheets: references never resolve, the cached values are drawn.
-    let wb = bo_model::sheet::Workbook::default();
+    let wb = bo_model::sheet::Workbook {
+        theme: Some(bo_model::sheet::ThemeColors {
+            colors: Vec::new(),
+            line_w: cx
+                .theme
+                .and_then(|t| t.formats.line_styles.first())
+                .and_then(|l| l.w)
+                .and_then(|w| u32::try_from(w).ok()),
+        }),
+        ..bo_model::sheet::Workbook::default()
+    };
     let shown = |s: usize, i: usize| mask.is_none_or(|m| m.contains(&(s, i)));
     bo_sheet::chart::draw_chart_masked(
         &wb,

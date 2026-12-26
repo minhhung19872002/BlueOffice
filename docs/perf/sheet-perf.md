@@ -211,3 +211,17 @@ Song song: không thêm `rayon`; chỉ `std::thread` có `cfg(not(target_arch = 
   triệu dòng. Các lệnh sửa cấu trúc khác (chèn/xoá hàng-cột, bảng…) vẫn dùng ảnh chụp cả sổ.
 - Mở 10 triệu ô ~14 s, bộ nhớ ~4 GB (mỗi `Cell` 152 byte trong BTreeMap + bản sao trong bộ tính).
   Hướng tiếp: lưu ô theo cột / chuỗi dùng chung dạng chỉ số, `Box` công thức trong `Cell`.
+
+## Chèn / xoá nhiều hàng trong một lượt (2026-12-26)
+
+`BO_BENCH_ONCE=1 BO_BENCH_ONLY=engine_advanced` (rồi `engine_subtotal`) trên bench `sheet_big`, Linux, máy dùng
+chung có tải nền, mỗi bên 2 lần, không chạy xen kẽ.
+
+| Ca, máy dùng chung có tải nền, 2 lần chạy | Trước: lệnh / hoàn tác | Sau: lệnh / hoàn tác |
+|---|---|---|
+| `advancedFilter` tại chỗ | 7,46 · 6,95 s / 0,26 · 0,23 s | **0,60 · 0,52 s** / 0,27 · 0,25 s |
+| `subtotal` (6 nhóm) | 10,41 · 10,74 s / 2,76 · 2,84 s | **4,32 · 5,59 s** / 3,47 · 3,38 s |
+
+Hoàn tác Subtotal chậm hơn khoảng 0,6 s. Hai bên chạy ở hai thời điểm khác nhau, không xen kẽ. Bản
+"trước" dựng khi thư mục target chung chưa tách theo worktree, nên không chắc tuyệt đối mọi crate đều từ
+mã gốc; số của nó cùng cỡ với số đã ghi (9,6 s và 12,2 s).

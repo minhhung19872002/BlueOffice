@@ -10,8 +10,8 @@ use super::{excel_unit, stacked, ChartKind, ChartPlot, Ser};
 const BAR_LABEL_EM: f64 = 4.1;
 /// Room of one ring label of a radar chart along its radius in ems (1.16 – 1.28 fit).
 pub(crate) const RING_EM: f64 = 1.23;
-/// Room of one label line on the wall of a 3-D chart in ems (1.70 – 2.14 fit).
-pub(crate) const WALL_EM: f64 = 1.9;
+/// Room of one label line on the wall of a 3-D chart in ems (1.70 – 1.77 fit).
+pub(crate) const WALL_EM: f64 = 1.75;
 
 /// The values an axis has to show.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -168,15 +168,18 @@ pub(crate) fn xy_scale(
     fit((a, b), excel_unit(b - a), fits)
 }
 
-/// The labels of a horizontal scatter axis fit as those of [`bar_scale`] do.
+/// The labels of a horizontal scatter axis fit as those of [`bar_scale`] do; an axis away from zero
+/// counts one division less for the width (144 charts measured, 18 of them on such an axis).
 pub(crate) fn x_scale(
     range: (f64, f64),
     (width, plot): (f64, f64),
     font: f64,
     label_w: &mut dyn FnMut(f64) -> f64,
 ) -> Option<(f64, f64, f64)> {
+    let (a, b) = padded(range.0, range.1, 0.05, 0.05)?;
+    let away = if a > 0.0 || b < 0.0 { 1.0 } else { 0.0 };
     xy_scale(range, &mut |n, top| {
-        width / n >= BAR_LABEL_EM * font && plot / n >= label_w(top)
+        width / (n - away) >= BAR_LABEL_EM * font && plot / n >= label_w(top)
     })
 }
 
@@ -241,6 +244,59 @@ mod tests {
         assert_eq!(y(90.0, 108.0, 194.0, 18.0), (85.0, 110.0, 5.0));
         // Spread over more than a sixth: from zero.
         assert_eq!(y(95.0, 120.0, 298.0, 8.0), (0.0, 140.0, 20.0));
+    }
+
+    /// X axes of scatter charts on sheets, read through the object model of the reference spreadsheet:
+    /// data, label size, width of the chart and of the plot → bounds and unit (every fourth of the
+    /// 144 measured).
+    #[test]
+    fn scatter_x_axes_step_by_the_width_of_the_chart() {
+        let rows = [
+            [0.0, 3.0, 8.0, 220.0, 182.95, 0.0, 4.0, 1.0],
+            [0.0, 3.0, 8.0, 640.0, 599.92, 0.0, 3.5, 0.5],
+            [0.0, 3.0, 10.0, 360.0, 314.27, 0.0, 3.5, 0.5],
+            [0.0, 3.0, 14.0, 220.0, 168.28, 0.0, 4.0, 2.0],
+            [0.0, 3.0, 14.0, 640.0, 582.98, 0.0, 3.5, 0.5],
+            [1.0, 3.4, 8.0, 360.0, 322.95, 0.0, 4.0, 0.5],
+            [1.0, 3.4, 10.0, 220.0, 178.05, 0.0, 4.0, 1.0],
+            [1.0, 3.4, 10.0, 640.0, 598.05, 0.0, 4.0, 0.5],
+            [1.0, 3.4, 14.0, 360.0, 308.28, 0.0, 4.0, 1.0],
+            [10.0, 47.0, 8.0, 220.0, 182.91, 0.0, 50.0, 10.0],
+            [10.0, 47.0, 8.0, 640.0, 602.91, 0.0, 50.0, 5.0],
+            [10.0, 47.0, 10.0, 360.0, 318.01, 0.0, 50.0, 10.0],
+            [10.0, 47.0, 14.0, 220.0, 168.23, 0.0, 60.0, 20.0],
+            [10.0, 47.0, 14.0, 640.0, 588.23, 0.0, 50.0, 5.0],
+            [100.0, 105.0, 8.0, 360.0, 316.83, 99.0, 106.0, 1.0],
+            [100.0, 105.0, 10.0, 220.0, 170.41, 98.0, 106.0, 2.0],
+            [100.0, 105.0, 10.0, 640.0, 590.41, 99.0, 106.0, 1.0],
+            [100.0, 105.0, 14.0, 360.0, 297.58, 99.0, 106.0, 1.0],
+            [0.1, 0.35, 8.0, 220.0, 175.87, 0.0, 0.4, 0.1],
+            [0.1, 0.35, 8.0, 640.0, 595.87, 0.0, 0.4, 0.05],
+            [0.1, 0.35, 10.0, 360.0, 309.2, 0.0, 0.4, 0.05],
+            [0.1, 0.35, 14.0, 220.0, 155.89, 0.0, 0.4, 0.2],
+            [0.1, 0.35, 14.0, 640.0, 575.89, 0.0, 0.4, 0.05],
+            [1000.0, 5850.0, 8.0, 360.0, 310.75, 0.0, 7000.0, 1000.0],
+            [1000.0, 5850.0, 10.0, 220.0, 162.8, 0.0, 8000.0, 2000.0],
+            [1000.0, 5850.0, 10.0, 640.0, 582.8, 0.0, 7000.0, 1000.0],
+            [1000.0, 5850.0, 14.0, 360.0, 286.94, 0.0, 8000.0, 2000.0],
+            [5.0, 19.0, 8.0, 220.0, 182.91, 0.0, 20.0, 5.0],
+            [5.0, 19.0, 8.0, 640.0, 602.91, 0.0, 20.0, 2.0],
+            [5.0, 19.0, 10.0, 360.0, 318.01, 0.0, 20.0, 5.0],
+            [5.0, 19.0, 14.0, 220.0, 168.23, 0.0, 20.0, 10.0],
+            [5.0, 19.0, 14.0, 640.0, 588.23, 0.0, 20.0, 2.0],
+            [1.0, 130.0, 8.0, 360.0, 316.83, 0.0, 140.0, 20.0],
+            [1.0, 130.0, 10.0, 220.0, 170.41, 0.0, 150.0, 50.0],
+            [1.0, 130.0, 10.0, 640.0, 590.41, 0.0, 140.0, 20.0],
+            [1.0, 130.0, 14.0, 360.0, 297.58, 0.0, 150.0, 50.0],
+        ];
+        for [lo, hi, font, width, plot, min, max, unit] in rows {
+            let (a, b, step) = x_scale((lo, hi), (width, plot), font, &mut digits(font)).unwrap();
+            let near = |x: f64, y: f64| (x - y).abs() < 1e-9 * max;
+            assert!(
+                near(a, min) && near(b, max) && near(step, unit),
+                "{lo}..{hi} at {font} pt on {width}: {a}..{b} by {step}"
+            );
+        }
     }
 
     #[test]

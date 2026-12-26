@@ -512,11 +512,19 @@ fn apply_axis(c: &mut Chart, which: &str, p: &AxisPatch) -> Result<(), String> {
             .clone()
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty());
+        let had = (c.x_title.is_some(), c.y_title.is_some());
+        let new2 = c.axes.val2.title.is_none();
         match (which, hor) {
             ("cat", false) | ("val", true) => c.x_title = t,
             ("cat", true) | ("val", false) => c.y_title = t,
-            _ => c.axes.val2.title = t,
+            _ => {
+                c.axes.val2.title = t;
+                if new2 {
+                    c.axes.val2.title_size = Some(c.format.font_size.unwrap_or(1_000));
+                }
+            }
         }
+        bo_sheet::chart::size_axis_titles(c, had);
     }
     let date = c.axes.date;
     let o: &mut AxisOptions = match which {
@@ -791,6 +799,7 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
     match p.line_width {
         Some(Some(w)) if (0.25..=12.0).contains(&w) && line_like => {
             s.line_w = Some((w * 12_700.0).round() as u32);
+            s.no_line = false;
         }
         Some(Some(_)) => return Err("bad line width".into()),
         Some(None) => s.line_w = None,
@@ -805,6 +814,7 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
             s.marker = Some(Marker {
                 symbol: m.symbol.clone(),
                 size: m.size.map(|v| v.clamp(2, 72)),
+                outline: None,
             });
         }
         Some(None) => s.marker = None,
@@ -1198,13 +1208,17 @@ pub fn info(c: &Chart) -> Value {
                 ChartKind::Line | ChartKind::Radar => Some(Marker {
                     symbol: if fmt.markers { "circle" } else { "none" }.into(),
                     size: fmt.markers.then_some(6),
+                    outline: None,
                 }),
                 ChartKind::Scatter => Some(Marker {
                     symbol: "circle".into(),
                     size: Some(5),
+                    outline: None,
                 }),
                 _ => None,
             });
+            // An automatic marker is named: the one the series is drawn with.
+            let marker = marker.map(|m| bo_sheet::chart::shown_marker(m, index));
             series.push(json!({
                 "index": index,
                 "plot": pi,
@@ -1283,9 +1297,11 @@ pub fn info(c: &Chart) -> Value {
 }
 
 /// Per-series element options (trend lines, error bars, labels, marker, line) carried from the
-/// series `old` to those of `c` by position — for edits that rebuild the series from a data grid.
-pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries]) {
-    for (s, o) in c.plots.iter_mut().flat_map(|p| &mut p.series).zip(old) {
+/// series `old` to those of `c` (`order` = where each was) — for edits that rebuild the series from a data grid.
+pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries], order: &[usize]) {
+    let new = c.plots.iter_mut().flat_map(|p| &mut p.series);
+    for (s, o) in new.zip(order) {
+        let Some(o) = old.get(*o) else { continue };
         s.trendlines.clone_from(&o.trendlines);
         s.err_bars.clone_from(&o.err_bars);
         s.labels.clone_from(&o.labels);
@@ -1298,5 +1314,6 @@ pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries])
         s.marker.clone_from(&o.marker);
         s.line_w = o.line_w;
         s.smooth = o.smooth;
+        s.no_line = o.no_line;
     }
 }

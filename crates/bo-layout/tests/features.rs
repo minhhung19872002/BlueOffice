@@ -1051,6 +1051,42 @@ fn table_edge_outdented_by_the_cell_margin_before_mode_15() {
     assert!((cell14 - body).abs() < 0.2, "{body} {cell14}");
 }
 
+/// §17.4.1 bidiVisual: a right-to-left table starts at the right margin, its indent counts from
+/// there and left / right alignment are the other way round (measured on the reference:
+/// columns of 60, 90 and 120 pt, first text at 483.7 pt before a right margin at 538.6 pt).
+#[test]
+fn right_to_left_table_starts_at_the_right_margin() {
+    let first_text = |indent: i32, align: Option<bo_model::Alignment>| {
+        let mut t = Table::simple(1, 3, Twips(5400));
+        t.grid = vec![Twips(1200), Twips(1800), Twips(2400)];
+        for (c, w) in t.rows[0].cells.iter_mut().zip([1200, 1800, 2400]) {
+            c.props.width = Some(bo_model::TableWidth::Dxa(Twips(w)));
+        }
+        t.rows[0].cells[0] = Cell {
+            blocks: vec![p("A")],
+            ..t.rows[0].cells[0].clone()
+        };
+        t.props.fixed_layout = true;
+        t.props.indent = Some(Twips(indent));
+        t.props.align = align;
+        t.props.unknown = vec![bo_model::Raw::new("<w:bidiVisual/>", 0)];
+        let mut d = doc(vec![Section::new(vec![Block::Table(t)])]);
+        d.compat_mode = Some(15);
+        let sp = d.sections[0].page;
+        let l = run(&d);
+        let x = l.pages[0].lines[0].fragments[0].x;
+        (
+            x - sp.margin_left.to_pt(),
+            (sp.width.0 - sp.margin_right.0) as f32 / 20.0 - x,
+        )
+    };
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.1, "{a} {b}");
+    near(first_text(0, None).1, 54.9);
+    near(first_text(720, None).1, 90.9);
+    near(first_text(0, Some(bo_model::Alignment::Left)).1, 54.9);
+    near(first_text(0, Some(bo_model::Alignment::Right)).0, 215.4);
+}
+
 /// Layout round 8 (office-32, the reference's export): a vertically merged, centred cell
 /// that runs on past the page shows its content centred in the part on the first page.
 #[test]

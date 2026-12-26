@@ -221,6 +221,42 @@ describe('SmartArtTextPane', () => {
     vi.useRealTimers();
   });
 
+  it('keeps what is typed while the document answers an earlier key', async () => {
+    const answers: (() => void)[] = [];
+    const onCommit = vi.fn(() => new Promise<void>((r) => answers.push(r)));
+    const pane = (items: SlideSmartArtItem[]) => (
+      <I18nextProvider i18n={i18n}>
+        <SmartArtTextPane
+          items={items}
+          node={null}
+          onNode={() => undefined}
+          onCommit={onCommit}
+          onClose={() => undefined}
+          anchor={() => null}
+          labels={labels}
+        />
+      </I18nextProvider>
+    );
+    const line = (i: number) => screen.getByTestId(`smartart-pane-line-${i}`) as HTMLInputElement;
+    const { rerender } = render(pane(list2()));
+    line(1).focus();
+    line(1).setSelectionRange(3, 3);
+    // A new shape, its text, then one level down: two commits, the first not answered yet.
+    fireEvent.keyDown(line(1), { key: 'Enter' });
+    fireEvent.change(line(2), { target: { value: 'Ba' } });
+    fireEvent.keyDown(line(2), { key: 'Tab' });
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    answers[0]?.();
+    await act(async () => rerender(pane([...list2(), it_('', 0)])));
+    expect(line(2).value).toBe('Ba');
+    answers[1]?.();
+    await act(async () => rerender(pane([...list2(), it_('Ba', 1)])));
+    expect(line(2).value).toBe('Ba');
+    // Everything answered: a change of the document (undo) shows again.
+    await act(async () => rerender(pane(list2())));
+    expect(screen.queryByTestId('smartart-pane-line-2')).toBeNull();
+  });
+
   function list2() {
     return [it_('Một', 0), it_('Hai', 0)];
   }

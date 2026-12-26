@@ -7,7 +7,8 @@ use crate::xls::{records, Rec, BOF, EOF};
 use crate::xls_formula::{formula_to_text, FormulaCtx};
 use bo_model::chart_style::DataLabels;
 use bo_model::sheet::{
-    AxisOptions, Chart, ChartColor, ChartKind, ChartPlot, ChartSeries, Marker, Trendline, View3D,
+    AxisOptions, Chart, ChartColor, ChartKind, ChartPlot, ChartSeries, ErrorBars, Font, Marker,
+    Trendline, View3D,
 };
 use bo_opc::xml::{attr, XmlReader};
 use quick_xml::events::Event;
@@ -37,6 +38,7 @@ const VALUE_RANGE: u16 = 0x101F;
 const CAT_SER_RANGE: u16 = 0x1020;
 const AXIS_LINE: u16 = 0x1021;
 const TEXT: u16 = 0x1025;
+const FONT_X: u16 = 0x1026;
 const OBJECT_LINK: u16 = 0x1027;
 const FRAME: u16 = 0x1032;
 const BEGIN: u16 = 0x1033;
@@ -54,6 +56,8 @@ const SER_AUX_TREND: u16 = 0x104B;
 const BRAI: u16 = 0x1051;
 const SER_AUX_ERR_BAR: u16 = 0x105B;
 const SER_FMT: u16 = 0x105D;
+const SI_INDEX: u16 = 0x1065;
+const NUMBER: u16 = 0x0203;
 const BOP_POP: u16 = 0x1061;
 const AXC_EXT: u16 = 0x1062;
 const GEL_FRAME: u16 = 0x1066;
@@ -156,6 +160,17 @@ fn reference(n: &Node<'_>, ctx: &FormulaCtx) -> Option<String> {
 fn title(n: &Node<'_>) -> Option<String> {
     let text = n.get(SERIES_TEXT).and_then(series_text)?;
     Some(text.replace("\r\n", "\n").replace('\r', "\n"))
+}
+
+/// A font by its number in the file.
+type FontOf<'a> = &'a dyn Fn(u16) -> Option<&'a Font>;
+
+/// FontX: size (hundredths of a point) and weight of the text of `n`, automatic or not.
+fn text_look(n: &Node<'_>, font: FontOf<'_>) -> (Option<u32>, bool) {
+    let f = n.get(FONT_X).and_then(|x| font(x.word(0)));
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let size = f.and_then(|f| f.size).map(|s| (s * 100.0).round() as u32);
+    (size, f.is_some_and(|f| f.bold))
 }
 
 /// What a ShapePropsStream ([MS-XLS] §2.4.271) says of a part of the chart: the `spPr` a `.xlsx`
@@ -373,8 +388,9 @@ fn marker(n: &Node<'_>) -> Option<Marker> {
         k => NAMES.get(usize::from(k)).copied().unwrap_or("none"),
     };
     Some(Marker {
+        size: (symbol != "none").then_some(size.clamp(2, 72)),
         symbol: symbol.to_owned(),
-        size: Some(size.clamp(2, 72)),
+        outline: None,
     })
 }
 
@@ -429,6 +445,7 @@ fn apply(f: &Node<'_>, line: bool, out: &mut ChartSeries) {
     if line {
         let s = stroke(f);
         out.line_w = s.width;
+        out.no_line = s.none;
         out.line = s.color;
         out.marker = marker(f).or(out.marker.take());
     } else {
@@ -443,22 +460,97 @@ fn apply(f: &Node<'_>, line: bool, out: &mut ChartSeries) {
     }
 }
 
+/// The numbers a file keeps for the series `at`: Number records after the SIIndex of the values
+/// ([MS-XLS] §2.4.257), a column for every series.
+fn cached(root: &Node<'_>, at: usize) -> Vec<Option<f64>> {
+    let mut out = Vec::new();
+    let mut values = false;
+    for n in &root.inner {
+        match n.typ {
+            SI_INDEX => values = n.word(0) == 1,
+            NUMBER if values && usize::from(n.word(2)) == at => {
+                let row = usize::from(n.word(0));
+                if out.len() <= row {
+                    out.resize(row + 1, None);
+                }
+                out[row] = f64_at(n.data, 6).ok().filter(|v| v.is_finite());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Error bars ([MS-XLS] §2.4.250 SerAuxErrBar): one way each, put together with those of the other
+/// way. `amounts`: the range and the values of custom ones. `false`: those of the other axis,
+/// besides the ones the series has.
+fn error_bars(
+    n: &Node<'_>,
+    amounts: (Option<String>, Vec<Option<f64>>),
+    out: &mut Option<ErrorBars>,
+) -> bool {
+    let at = |k| u8_at(n.data, k).unwrap_or(0);
+    let (way, source) = (at(0), at(1));
+    let dir = (way <= 2).then(|| "x".to_owned());
+    let plus = way % 2 == 1;
+    let value_type = match source {
+        1 => "percentage",
+        3 => "stdDev",
+        4 => "cust",
+        5 => "stdErr",
+        _ => "fixedVal",
+    };
+    let bars = out.get_or_insert_with(|| ErrorBars {
+        kind: if plus { "plus" } else { "minus" }.into(),
+        value_type: value_type.into(),
+        // Those of cells and the standard error have no amount.
+        value: (f64_at(n.data, 4).ok().filter(|_| source < 4)).unwrap_or(1.0),
+        no_end_cap: at(2) == 0,
+        dir: dir.clone(),
+        ..ErrorBars::default()
+    });
+    if bars.dir != dir {
+        return false;
+    }
+    if (bars.kind == "minus") == plus {
+        bars.kind = "both".into();
+    }
+    if source == 4 {
+        let (range, values) = amounts;
+        if plus {
+            (bars.plus_ref, bars.plus) = (range, values);
+        } else {
+            (bars.minus_ref, bars.minus) = (range, values);
+        }
+    }
+    true
+}
+
 fn series(
+    root: &Node<'_>,
     chart: &Node<'_>,
     groups: &[Group],
     ctx: &FormulaCtx,
     lost: &mut BTreeSet<Lost>,
 ) -> Vec<Series> {
     let mut out: Vec<Option<Series>> = Vec::new();
-    for n in chart.all(SERIES).take(MAX_SERIES) {
+    for (at, n) in chart.all(SERIES).take(MAX_SERIES).enumerate() {
         // Trend lines and error bars are series that name the one they are for.
         if let Some(parent) = n.get(SER_PARENT) {
             let to = usize::from(parent.word(0)).checked_sub(1);
             let to = to.and_then(|k| out.get_mut(k)).and_then(Option::as_mut);
-            if let (Some(t), Some(s)) = (n.get(SER_AUX_TREND), to) {
+            let Some(s) = to else {
+                out.push(None);
+                continue;
+            };
+            if let Some(t) = n.get(SER_AUX_TREND) {
                 s.data.trendlines.push(trend(t));
-            } else if n.get(SER_AUX_ERR_BAR).is_some() {
-                lost.insert(Lost::Charts);
+            } else if let Some(e) = n.get(SER_AUX_ERR_BAR) {
+                let brai = n.all(BRAI).find(|b| u8_at(b.data, 0).is_ok_and(|v| v == 1));
+                let amounts = (brai.and_then(|b| reference(b, ctx)), cached(root, at));
+                if !error_bars(e, amounts, &mut s.data.err_bars) {
+                    lost.insert(Lost::Charts);
+                }
             }
             out.push(None);
             continue;
@@ -738,6 +830,7 @@ fn unformatted(chart: &Node<'_>) -> bool {
 pub(crate) fn read(
     stream: &[u8],
     pos: usize,
+    font: FontOf<'_>,
     ctx: &FormulaCtx,
     lost: &mut BTreeSet<Lost>,
 ) -> Option<Chart> {
@@ -756,7 +849,7 @@ pub(crate) fn read(
                 out.axes.view3d = Some(view(v));
             }
         }
-        axes(parent, secondary, &mut out);
+        axes(parent, secondary, font, &mut out);
     }
     if groups.is_empty() {
         return None;
@@ -768,6 +861,9 @@ pub(crate) fn read(
         let of = t.get(OBJECT_LINK).map(|l| l.word(0));
         if of == Some(1) {
             out.title = title(t);
+            // Its text is that of the series.
+            out.auto_title = out.title.is_none();
+            (out.format.title_size, out.format.title_bold) = text_look(t, font);
         }
     }
     if let Some(f) = chart.get(FRAME) {
@@ -778,9 +874,13 @@ pub(crate) fn read(
         out.format.chart_no_line = line.none;
     }
     out.format.classic = unformatted(chart);
+    // Automatic lines and titles are those of the current version (black-box: the desktop
+    // reference draws them in grey, and saves these charts with `c14:style` 102).
+    out.format.tinted = true;
+    out.format.style = Some(2);
     let gap = groups.iter().find_map(|g| g.gap);
     out.format.gap_width = gap.filter(|g| *g != 150);
-    for s in series(chart, &groups, ctx, lost) {
+    for s in series(&root, chart, &groups, ctx, lost) {
         let at = groups.iter().position(|g| g.index == s.group).unwrap_or(0);
         let (plain, mut s) = (s.plain, s.data);
         let kind = &groups[at].plot.kind;
@@ -788,6 +888,17 @@ pub(crate) fn read(
             kind,
             ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie
         );
+        if matches!(
+            kind,
+            ChartKind::Line | ChartKind::Scatter | ChartKind::Radar
+        ) {
+            // The one of its place in the chart.
+            s.marker.get_or_insert_with(|| Marker {
+                symbol: "auto".into(),
+                size: None,
+                outline: None,
+            });
+        }
         let bare = s.fill.is_none() && s.line.is_none();
         out.format.auto_series |= pie || bare && (plain || *kind == ChartKind::Scatter);
         let points = s.point_labels.iter_mut().map(|l| &mut l.1);
@@ -801,7 +912,8 @@ pub(crate) fn read(
     let first = groups.iter().find(|g| !g.plot.series.is_empty());
     if let Some(s) = first.filter(|g| g.lines()).map(|g| &g.plot.series[0]) {
         out.format.line_w = s.line_w;
-        out.format.markers = s.marker.as_ref().is_some_and(|m| m.symbol != "none");
+        let own = |m: &Marker| m.symbol != "none" && m.symbol != "auto";
+        out.format.markers = s.marker.as_ref().is_some_and(own);
     }
     out.plots = groups.into_iter().map(|g| g.plot).collect();
     out.plots.retain(|p| !p.series.is_empty());
@@ -809,7 +921,7 @@ pub(crate) fn read(
 }
 
 /// Axes, their titles and the plot area.
-fn axes(parent: &Node<'_>, secondary: bool, out: &mut Chart) {
+fn axes(parent: &Node<'_>, secondary: bool, font: FontOf<'_>, out: &mut Chart) {
     for n in parent.all(AXIS) {
         let a = axis(n);
         match (n.word(0), secondary) {
@@ -835,12 +947,22 @@ fn axes(parent: &Node<'_>, secondary: bool, out: &mut Chart) {
     }
     for t in parent.all(TEXT) {
         let of = t.get(OBJECT_LINK).map(|l| l.word(0));
-        match (of, secondary) {
-            (Some(2), false) => out.y_title = title(t),
-            (Some(2), true) => out.axes.val2.title = title(t),
-            (Some(3), false) => out.x_title = title(t),
-            _ => {}
-        }
+        let axis = match (of, secondary) {
+            (Some(2), false) => {
+                out.y_title = title(t);
+                &mut out.axes.val
+            }
+            (Some(2), true) => {
+                out.axes.val2.title = title(t);
+                &mut out.axes.val2
+            }
+            (Some(3), false) => {
+                out.x_title = title(t);
+                &mut out.axes.cat
+            }
+            _ => continue,
+        };
+        (axis.title_size, axis.title_bold) = text_look(t, font);
     }
     // The frame after PlotArea is that of the plot.
     let plot = parent.inner.iter().skip_while(|n| n.typ != PLOT_AREA);
@@ -897,7 +1019,7 @@ mod tests {
             for (t, d) in recs {
                 s.extend(crate::xls::tests::rec(TYPES[t], &d));
             }
-            let _ = read(&s, 0, &FormulaCtx::default(), &mut BTreeSet::new());
+            let _ = read(&s, 0, &|_| None, &FormulaCtx::default(), &mut BTreeSet::new());
         }
     }
 }

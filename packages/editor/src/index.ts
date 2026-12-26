@@ -350,3 +350,4 @@ export {
 } from './dictationCommands';
 export { DOC_LINE_BREAK, docDictationTarget, type DictationPreviewer } from './docDictation';
 export { QuickStylesPanel, QuickStylesStrip } from './PictureStyles';
+export { AutoCorrectDialog, autoCorrectCommand, loadAutoCorrect } from './AutoCorrectDialog';

@@ -235,3 +235,23 @@ fn form_field_shading_is_a_setting_of_the_document() {
     assert_eq!(r["error"], "protected", "{r}");
     assert!(grey(&e));
 }
+
+#[test]
+fn typing_on_after_the_restriction_started_is_refused() {
+    for start in [
+        json!({"cmd": "restrictEditing", "password": ""}),
+        json!({"cmd": "restrictEditing", "password": "", "comments": true}),
+        json!({"cmd": "protectDocument", "edit": "readOnly", "password": ""}),
+        json!({"cmd": "protectDocument", "edit": "comments", "password": ""}),
+    ] {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("a.docx").unwrap();
+        cmd(&mut e, &json!({"cmd": "insertText", "text": "word"}));
+        cmd(&mut e, &start);
+        let before = saved(&e);
+        // One character at the caret would join the undo step of the word.
+        let r = cmd(&mut e, &json!({"cmd": "insertText", "text": "x"}));
+        assert!(r["error"].is_string(), "{start}: {r}");
+        assert_eq!(saved(&e), before, "{start}");
+    }
+}

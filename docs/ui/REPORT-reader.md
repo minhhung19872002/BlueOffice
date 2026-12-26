@@ -1319,3 +1319,30 @@ tìm có danh sách gợi ý. Popular Commands có Advanced Search và Typewrite
 Còn khác: số trang ở thanh trạng thái đổi khi trang tới 25 % chiều cao khung (bản đối chiếu: giữa khung); vùng tô sáng vừa tạo không
 giữ trạng thái chọn; cột dấu trang không có cuộn ngang; thanh trạng thái của ta ghi thêm số kết quả tìm. Chưa so: hộp ký và Fill & Sign (có
 thể hiện chứng thư của chủ máy), xem trước khi in của bản đối chiếu, sao chép ra bảng tạm (chỉ kiểm bằng kiểm thử).
+
+## Vòng 31 (2026-12-26): hộp In mở ngay, thao tác đọc và tô sáng, Manage Signatures
+
+- Hộp In hiện ngay; trình điều khiển máy in được hỏi ở luồng nền. Trong lúc chờ: OK, Properties và khổ giấy đợi, các mục khác dùng được. Máy in
+  lỗi, không còn hoặc im lặng quá 10 giây: báo một dòng và dùng giấy Letter; đóng hộp trước khi có trả lời thì trả lời bị bỏ qua.
+- Bấm Highlight (Underline, Strikeout, Squiggly) khi đang chọn chữ thì tô ngay và giữ nguyên công cụ. Vùng vừa tô còn được chọn, có hai tay
+  nắm ở đầu và cuối; kéo để tô thêm hoặc bớt chữ.
+- Số trang ở thanh trạng thái là trang chiếm nhiều chỗ nhất; cuối tệp là trang cuối. Tệp có hành động mở đầu thì trang nằm sát mép trên.
+- Cột dấu trang có thanh cuộn ngang. Tìm có kết quả thì thanh trạng thái không ghi số kết quả. Ô đánh dấu đang có con trỏ có nền trắng.
+  Popular Commands không còn Print và Redo.
+- Fill & Sign: dấu "+" mở thẳng Create Signature; Manage Signatures là hộp thoại (xem trước, tạo, đổi thứ tự, xoá, Flatten on Save).
+
+Còn khác: hộp Sign Document của bản đối chiếu có thêm Info…, xem trước chữ ký, danh sách lý do, phạm vi trang, khoá sau khi ký, áp cho nhiều tệp; ô
+Pages của hộp In ghi nhãn trang (i – 748), của ta ghi số thứ tự (1 – 756); thẻ Online và "Save online" không làm.
+
+Đo bản phát hành vòng 31 trên đặc tả PDF 756 trang. Hai lượt mỗi ứng dụng, trung vị 5 lần cho chuột và PageDown; CPU trong lượt yên hơn 36–72 % (của ta) và
+62–100 % (bản đối chiếu), lượt sau gần 100 %. Tải không bằng nhau nên chỉ so gần đúng.
+
+| Bước (đứng yên) | Bản đối chiếu | BlueReader |
+| --- | --- | --- |
+| Mở | 4,6 / 3,9 s | 1,6 / 0,76 s |
+| Một nấc chuột | 241 / 272 ms | 110 / 106 ms |
+| PageDown | 454 / 478 ms | 151 / 143 ms |
+| End, Home | 303, 847 / 282, 900 ms | 109, 106 / 125, 108 ms |
+| Hộp In hiện ra | 0,99 s | 0,16–0,40 s (vòng 30: 3,3 s lần đầu) |
+| Mở bản mã hoá | 4,2 s | 1,07 s |
+| Tô chữ đang chọn; tìm lần đầu / tiếp | không đo lại được | 368; 346 / 150 ms |

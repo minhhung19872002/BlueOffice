@@ -20,6 +20,7 @@ pub mod anim_text;
 mod autocorrect;
 pub mod background;
 pub mod build;
+pub mod bullets;
 pub mod chart;
 pub mod chart_kinds;
 pub mod chart_source;
@@ -29,7 +30,9 @@ pub mod collab;
 pub mod comments;
 pub mod connect;
 mod cover;
+pub mod defaults;
 pub mod designer;
+pub mod draw;
 mod duplicate;
 pub mod effects;
 mod fill_placeholder;
@@ -75,6 +78,7 @@ mod solid;
 pub mod spell;
 pub mod style_cmds;
 pub mod table;
+pub mod table_cmds;
 pub mod tabs;
 pub mod text;
 pub mod textures;
@@ -556,6 +560,18 @@ pub enum SlideCommand {
         /// Banded rows; `None` keeps them.
         #[serde(default)]
         band_row: Option<bool>,
+        /// Emphasize the total row; `None` keeps it.
+        #[serde(default)]
+        last_row: Option<bool>,
+        /// Emphasize the first column; `None` keeps it.
+        #[serde(default)]
+        first_col: Option<bool>,
+        /// Emphasize the last column; `None` keeps it.
+        #[serde(default)]
+        last_col: Option<bool>,
+        /// Banded columns; `None` keeps them.
+        #[serde(default)]
+        band_col: Option<bool>,
     },
     /// Leave table cell selection.
     TableExit,
@@ -1009,6 +1025,23 @@ pub enum SlideCommand {
         /// Thread or reply id.
         id: String,
     },
+    /// Delete every thread of the current slide, or of all slides (Review > Delete).
+    DeleteComments {
+        /// All slides.
+        #[serde(default)]
+        deck: bool,
+    },
+    /// A line or connector drawn from one point to another.
+    InsertLine(draw::NewLine),
+    /// An outline drawn point by point.
+    InsertFreeform(draw::NewFreeform),
+    /// The look of the selected object becomes the default of new shapes, text boxes or lines
+    /// of this theme.
+    SetShapeDefault,
+    /// Query: the selected objects as a PNG (`clipboard.png`); the clipboard stays.
+    SelectionPicture,
+    /// Query: the threads of all slides, in order (Review > Next, in `commentList`).
+    CommentList,
     /// Undo the last change.
     Undo,
     /// Redo the last undone change.
@@ -1044,6 +1077,8 @@ impl SlideCommand {
             | SlideCommand::KeepInk { .. }
             | SlideCommand::AddAnimation { .. }
             | SlideCommand::AddComment { .. }
+            | SlideCommand::DeleteComments { .. }
+            | SlideCommand::SetShapeDefault
             | SlideCommand::InspectRemove { .. }
             | SlideCommand::InspectFix { .. } => true,
             SlideCommand::Paste { .. } => {
@@ -1064,6 +1099,8 @@ impl SlideCommand {
                 | SlideCommand::CopyFormat
                 | SlideCommand::PasteFormat
                 | SlideCommand::HeaderFooterInfo
+                | SlideCommand::CommentList
+                | SlideCommand::SelectionPicture
                 | SlideCommand::ShapeBoxes
                 | SlideCommand::TextSelect { .. }
                 | SlideCommand::TextHit { .. }
@@ -1095,6 +1132,8 @@ impl SlideCommand {
                 | SlideCommand::FormatText { .. }
                 | SlideCommand::CopyFormat
                 | SlideCommand::PasteFormat
+                | SlideCommand::CommentList
+                | SlideCommand::SelectionPicture
                 | SlideCommand::HeaderFooterInfo
                 | SlideCommand::ShapeBoxes
                 | SlideCommand::SetText { .. }
@@ -1244,8 +1283,10 @@ fn cell_geometry(
     (r, c): (usize, usize),
     fonts: &mut bo_text::FontManager,
 ) -> Option<(bo_pptx::TextGeometry, BoxR)> {
-    let (g, [x, y, w, h]) = bo_pptx::table_cell_text_geometry(pres, slide, t, r, c, fonts)?;
+    let (g, [x, y, w, h], turn) = bo_pptx::table_cell_text_geometry(pres, slide, t, r, c, fonts)?;
     let (cx, cy) = frame.to_slide(x + w / 2.0 - frame.w / 2.0, y + h / 2.0 - frame.h / 2.0);
+    // Turned text is laid out in the box turned with it.
+    let (w, h) = if turn == 0.0 { (w, h) } else { (h, w) };
     Some((
         g,
         BoxR {
@@ -1253,7 +1294,7 @@ fn cell_geometry(
             cy,
             w,
             h,
-            rot: frame.rot,
+            rot: frame.rot + turn,
         },
     ))
 }
@@ -1390,6 +1431,9 @@ pub struct SlideEditResult {
     /// Answer of `headerFooterInfo`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub header_footer: Option<hf::HfInfo>,
+    /// Slide and id of every comment thread (`commentList`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_list: Option<Vec<comments::ThreadAt>>,
     /// Undo history length (`historyLen`, `mergeHistory`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history: Option<usize>,
@@ -1405,6 +1449,15 @@ pub struct SlideEditResult {
     /// Table being edited: cells and selection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub table: Option<table::TableOut>,
+    /// Table Design and Table Layout of the selected table (its frame or cells of it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_format: Option<table_cmds::TableFormat>,
+    /// Table style gallery (`tableStyles`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_styles: Option<Vec<table_cmds::TableStyleOut>>,
+    /// Columns, rows and edges without a border of the tables of the slide.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub table_grids: Vec<table_cmds::TableGrid>,
     /// Adjust handles of the selected preset shape (slide points).
     pub adjust: Vec<connect::AdjustOut>,
     /// The selected connector's ends and attachment.
@@ -1695,6 +1748,7 @@ struct Outcome {
     hits: Option<Vec<u32>>,
     shape_boxes: Option<ShapeBoxes>,
     header_footer: Option<hf::HfInfo>,
+    comment_list: Option<Vec<comments::ThreadAt>>,
     /// Undo history length asked for by `historyLen` / `mergeHistory`.
     history: Option<usize>,
     error: Option<String>,
@@ -2238,6 +2292,7 @@ fn format_state_at(
             Some(bo_model::slide::Bullet::Char(_) | bo_model::slide::Bullet::Blip(_))
         ),
         numbering: matches!(ppr.bullet, Some(bo_model::slide::Bullet::AutoNum { .. })),
+        bullet: Some(bullets::read(&ppr, &ctx)),
         level: ppr.lvl.unwrap_or(0),
         line_spacing: match ppr.ln_spc {
             Some(bo_model::slide::Spacing::Percent(p)) => Some(f64::from(p) / 100_000.0),
@@ -3067,6 +3122,16 @@ fn cmd_format(
             &cell_shape(&tbl, rc),
             Some((ts.start, ts.end)),
         );
+        if matches!(f, TextFormat::Body { .. }) {
+            let cell = table::TableSel {
+                id: ts.id,
+                r0: rc.0,
+                c0: rc.1,
+                r1: rc.0,
+                c1: rc.1,
+            };
+            return table_cmds::format_cells(tx, sel, cell, f);
+        }
         return edit_table(tx, sel, ts.id, |t| {
             let Some(cell) = t.rows.get_mut(rc.0).and_then(|row| row.cells.get_mut(rc.1)) else {
                 return false;
@@ -3584,7 +3649,10 @@ fn cmd_insert_connector(tx: &mut Tx<'_>, sel: &mut SlideSel, preset: Option<&str
     };
     let id = next_shape_id(tx.pres, sel.slide);
     let Some(ShapeNode::Connector(mut c)) =
-        build::connector(id, preset.unwrap_or("straightConnector1"))
+        build::connector(id, preset.unwrap_or("straightConnector1")).map(|mut n| {
+            defaults::apply(tx.pres, sel.slide, &mut n);
+            n
+        })
     else {
         return refuse("build");
     };
@@ -3804,7 +3872,13 @@ fn slide_indices(pres: &Presentation, sel: &SlideSel, indices: Option<Vec<usize>
 
 /// Paste clipboard slides after the current slide (same deck only: their
 /// layouts and media belong to it).
-fn paste_slides(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &clip::Clip, deck: u64) -> R<()> {
+fn paste_slides(
+    tx: &mut Tx<'_>,
+    sel: &mut SlideSel,
+    c: &clip::Clip,
+    deck: u64,
+    keep: bool,
+) -> R<()> {
     let clip::ClipKind::Slides(slides) = &c.kind else {
         return refuse("noClip");
     };
@@ -3813,7 +3887,7 @@ fn paste_slides(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &clip::Clip, deck: u64) 
             .source
             .as_deref()
             .ok_or(EditError::Refused("clipOtherDeck"))?;
-        return paste_slides_from(tx, sel, slides, src, false);
+        return paste_slides_from(tx, sel, slides, src, keep);
     }
     let first = if tx.pres.slides.is_empty() {
         0
@@ -4379,6 +4453,11 @@ impl Engine {
             let r = self.slide_props_command(pc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // Table Design and Table Layout.
+        if let Some(tc) = table_cmds::TableCommand::parse(json) {
+            let r = self.slide_table_command(&tc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         // Quick styles, WordArt, theme effects, reset, text to SmartArt.
         if let Some(sc) = style_cmds::StyleCommand::parse(json) {
             let r = self.slide_style_command(sc?)?;
@@ -4744,7 +4823,10 @@ impl Engine {
                         let (sw, sh) = slide_size(tx.pres);
                         let r = place_new(tx.pres, rect, sw * 0.25, sh * 0.25);
                         let id = next_shape_id(tx.pres, sel.slide);
-                        let n = build::preset_shape(id, &preset, r.x, r.y, r.w, r.h);
+                        let mut n = build::preset_shape(id, &preset, r.x, r.y, r.w, r.h);
+                        if let Some(n) = &mut n {
+                            defaults::apply(tx.pres, sel.slide, n);
+                        }
                         insert_top(tx, sel, n)
                     });
                 }
@@ -4753,7 +4835,10 @@ impl Engine {
                         let (sw, _) = slide_size(tx.pres);
                         let r = place_new(tx.pres, rect, sw * 0.4, 40.0);
                         let id = next_shape_id(tx.pres, sel.slide);
-                        let n = build::text_box(id, &text, r.x, r.y, r.w, r.h);
+                        let mut n = build::text_box(id, &text, r.x, r.y, r.w, r.h);
+                        if let Some(n) = &mut n {
+                            defaults::apply(tx.pres, sel.slide, n);
+                        }
                         insert_top(tx, sel, n)
                     });
                 }
@@ -4762,12 +4847,12 @@ impl Engine {
                         let (sw, _) = slide_size(tx.pres);
                         let r = place_new(tx.pres, rect, sw * 0.6, 120.0);
                         let id = next_shape_id(tx.pres, sel.slide);
-                        // The built-in style goes into the deck's table styles part.
-                        if let Some(part) = build::table_styles_with(tx.pres, 0) {
+                        // Its style goes into the deck's table styles part.
+                        let style = bo_pptx::table_style::default_id(tx.pres);
+                        if let Some(part) = build::table_style_part(tx.pres, &style)? {
                             ensure_part(tx, part)?;
                         }
-                        let style = bo_pptx::table_style::BUILTIN_IDS[0];
-                        let n = build::table(id, rows, cols, r.x, r.y, r.w, style);
+                        let n = build::table(id, rows, cols, r.x, r.y, r.w, &style);
                         insert_top(tx, sel, n)
                     });
                 }
@@ -4794,7 +4879,8 @@ impl Engine {
                                     let tb = cell.text.get_or_insert_with(TextBody::default);
                                     typed_lang::set_text(tb, &text, lang.as_deref());
                                     true
-                                })
+                                })?;
+                                table_cmds::fit_rows(tx, sel.slide, tid, fonts)
                             });
                             if out.error.is_none() {
                                 let plain = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -4869,16 +4955,29 @@ impl Engine {
                         (None, cur) => cur,
                     };
                     let view = ed.in_master_view();
+                    // Cells selected without a caret in one of them, or a table's frame.
+                    let cells = match ts {
+                        None => ed.table.or_else(|| whole_table(pres, &ed.sel)),
+                        Some(_) => None,
+                    };
                     ed.mutate(pres, &mut out, |tx, sel| {
-                        if view {
+                        let format = bullets::with_picture(tx, sel, &format, view)?;
+                        if let Some(s) = cells {
+                            table_cmds::format_cells(tx, sel, s, &format)?;
+                            table_cmds::fit_rows(tx, sel.slide, s.id, fonts)
+                        } else if view {
                             cmd_format_master(tx, sel, &format, ts)
                         } else {
                             cmd_format(tx, sel, &format, ts)?;
                             // A new size, font or spacing changes how much room the text
                             // takes: fit the box (or the shrink) again.
                             let mut ids = sel.ids.clone();
-                            if let Some(t) = ts.filter(|t| t.cell.is_none()) {
-                                ids.push(t.id);
+                            if let Some(t) = ts {
+                                if t.cell.is_some() {
+                                    table_cmds::fit_rows(tx, sel.slide, t.id, fonts)?;
+                                } else {
+                                    ids.push(t.id);
+                                }
                             }
                             refit_shapes(tx, sel.slide, &ids, fonts)
                         }
@@ -5160,12 +5259,22 @@ impl Engine {
                                 SlideCommand::TableOptions {
                                     first_row,
                                     band_row,
+                                    last_row,
+                                    first_col,
+                                    last_col,
+                                    band_col,
                                 } => {
-                                    if let Some(v) = first_row {
-                                        table::set_flag(t, "firstRow", *v);
-                                    }
-                                    if let Some(v) = band_row {
-                                        table::set_flag(t, "bandRow", *v);
+                                    for (name, v) in [
+                                        ("firstRow", first_row),
+                                        ("bandRow", band_row),
+                                        ("lastRow", last_row),
+                                        ("firstCol", first_col),
+                                        ("lastCol", last_col),
+                                        ("bandCol", band_col),
+                                    ] {
+                                        if let Some(v) = v {
+                                            table::set_flag(t, name, *v);
+                                        }
                                     }
                                     true
                                 }
@@ -5262,7 +5371,9 @@ impl Engine {
                 SlideCommand::Paste { keep_source } => match clipboard.as_mut() {
                     Some(c) if matches!(c.kind, clip::ClipKind::Slides(_)) => {
                         let c = c.clone();
-                        ed.mutate(pres, &mut out, |tx, sel| paste_slides(tx, sel, &c, deck));
+                        ed.mutate(pres, &mut out, |tx, sel| {
+                            paste_slides(tx, sel, &c, deck, keep_source)
+                        });
                     }
                     Some(c) => {
                         let mut work = c.clone();
@@ -5513,6 +5624,31 @@ impl Engine {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         comments::cmd_delete(tx, sel.slide, &id)
                     });
+                }
+                SlideCommand::DeleteComments { deck } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        comments::cmd_delete_all(tx, (!deck).then_some(sel.slide))
+                    });
+                }
+                SlideCommand::InsertLine(ref l) => {
+                    ed.mutate(pres, &mut out, |tx, sel| draw::cmd_line(tx, sel, l));
+                }
+                SlideCommand::InsertFreeform(ref f) => {
+                    ed.mutate(pres, &mut out, |tx, sel| draw::cmd_freeform(tx, sel, f));
+                }
+                SlideCommand::SetShapeDefault => {
+                    ed.mutate(pres, &mut out, |tx, sel| defaults::cmd_set(tx, sel));
+                }
+                SlideCommand::SelectionPicture => match copy_shapes(pres, &ed.sel, deck) {
+                    Ok((c, ids)) => {
+                        if let clip::ClipKind::Shapes { bounds, .. } = &c.kind {
+                            out.copied = Some((ed.sel.slide, ids, *bounds, String::new()));
+                        }
+                    }
+                    Err(e) => out.error = Some(e.to_string()),
+                },
+                SlideCommand::CommentList => {
+                    out.comment_list = Some(comments::list(pres));
                 }
                 SlideCommand::InsertSmartArt {
                     layout,
@@ -6284,6 +6420,13 @@ impl Engine {
                 equation: has_equation(n),
             });
         }
+        let table_format = table_cmds::table_format(pres, &ed.sel, ed.table);
+        if let (None, Some(ts)) = (&format, ed.table.or_else(|| whole_table(pres, &ed.sel))) {
+            // Cells without a caret: the first one speaks for them.
+            let ts = ts.norm();
+            format = table_of(pres, slide, ts.id)
+                .map(|t| format_state_at(pres, slide, &cell_shape(&t, (ts.r0, ts.c0)), None));
+        }
         let table_state = ed.table.and_then(|ts| {
             let p = find(&placed, ts.id)?;
             match ops::node_at(pres, slide, &p.path)? {
@@ -6296,6 +6439,7 @@ impl Engine {
                 _ => None,
             }
         });
+        let table_grids = table_cmds::table_grids(pres, slide, &placed);
         let mut adjust = Vec::new();
         let mut connector = None;
         let mut sites = Vec::new();
@@ -6414,11 +6558,15 @@ impl Engine {
             hits: out.hits,
             shape_boxes: out.shape_boxes,
             header_footer: out.header_footer,
+            comment_list: out.comment_list,
             history: out.history,
             error: out.error,
             collab: None,
             text_edit,
             table: table_state,
+            table_format,
+            table_styles: None,
+            table_grids,
             adjust,
             connector,
             sites,

@@ -1138,16 +1138,14 @@ impl SlideWindow {
             "sl.headerRow" | "sl.bandedRows" => {
                 self.ensure_table_cells();
                 let (first, band) = self.table_flags().unwrap_or((false, false));
-                self.view.run(if id == "sl.headerRow" {
-                    SlideCommand::TableOptions {
-                        first_row: Some(!first),
-                        band_row: None,
-                    }
-                } else {
-                    SlideCommand::TableOptions {
-                        first_row: None,
-                        band_row: Some(!band),
-                    }
+                let header = id == "sl.headerRow";
+                self.view.run(SlideCommand::TableOptions {
+                    first_row: header.then_some(!first),
+                    band_row: (!header).then_some(!band),
+                    last_row: None,
+                    first_col: None,
+                    last_col: None,
+                    band_col: None,
                 })
             }
             id if STYLE_TILES.iter().any(|(t, _, _)| *t == id) => {

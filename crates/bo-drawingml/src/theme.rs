@@ -5,7 +5,7 @@ use crate::color::{find_color, write_color};
 use crate::dom::{self, walk, AttrBag, El, Kids};
 use crate::props::{parse_fill, parse_line, write_fill, write_line};
 use crate::text::{parse_font, write_font};
-use bo_model::slide::{FontCollection, FormatScheme, TextFont, Theme, XmlElement};
+use bo_model::slide::{Extra, FontCollection, FormatScheme, TextFont, Theme, XmlElement, XmlNode};
 
 const THEME: &[&str] = &[
     "a:themeElements",
@@ -21,6 +21,45 @@ const CLR_SLOTS: &[&str] = &[
     "dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6",
     "hlink", "folHlink",
 ];
+
+/// The default of new objects of one kind (§20.1.6.7 objectDefaults: `a:spDef`, `a:txDef`,
+/// `a:lnDef`).
+pub fn object_default<'a>(t: &'a Theme, kind: &str) -> Option<&'a XmlElement> {
+    t.extra
+        .iter()
+        .find(|x| x.xml.name == "a:objectDefaults")?
+        .xml
+        .child(kind)
+}
+
+/// Set the default of the kind `def` is named after.
+pub fn set_object_default(t: &mut Theme, def: XmlElement) {
+    /// Schema order of the kinds (`CT_ObjectStyleDefaults`).
+    const KINDS: &[&str] = &["a:spDef", "a:lnDef", "a:txDef", "a:extLst"];
+    let place = |n: &str| KINDS.iter().position(|k| *k == n).unwrap_or(KINDS.len());
+    let i = t
+        .extra
+        .iter()
+        .position(|x| x.xml.name == "a:objectDefaults")
+        .unwrap_or_else(|| {
+            t.extra.insert(
+                0,
+                Extra {
+                    key: dom::key_for(THEME, "a:objectDefaults", 0),
+                    xml: El::new("a:objectDefaults").done(),
+                },
+            );
+            0
+        });
+    let mut kids: Vec<XmlElement> = t.extra[i].xml.elements().cloned().collect();
+    kids.retain(|k| k.name != def.name);
+    let at = kids
+        .iter()
+        .position(|k| place(&k.name) > place(&def.name))
+        .unwrap_or(kids.len());
+    kids.insert(at, def);
+    t.extra[i].xml.children = kids.into_iter().map(XmlNode::Element).collect();
+}
 
 fn parse_font_coll(el: &XmlElement) -> FontCollection {
     let mut f = FontCollection::default();

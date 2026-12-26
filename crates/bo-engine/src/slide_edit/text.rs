@@ -350,6 +350,11 @@ pub enum TextFormat {
         /// New state; toggles when absent.
         value: Option<bool>,
     },
+    /// A bullet of the library, its size, colour or first number (§21.1.2.4).
+    Bullet {
+        /// What changes.
+        bullet: super::bullets::BulletFormat,
+    },
     /// Change the list level (§21.1.2.2.7 pPr@lvl) by `delta` (Tab / Shift+Tab).
     Level {
         /// Levels to add (negative to outdent).
@@ -416,6 +421,7 @@ impl TextFormat {
             TextFormat::Align { .. }
                 | TextFormat::Bullets { .. }
                 | TextFormat::Numbering { .. }
+                | TextFormat::Bullet { .. }
                 | TextFormat::Level { .. }
                 | TextFormat::LineSpacing { .. }
                 | TextFormat::Paragraph { .. }
@@ -491,6 +497,9 @@ pub struct FormatState {
     pub bullets: bool,
     /// The paragraph is auto-numbered.
     pub numbering: bool,
+    /// The bullet in full (Bullets and Numbering).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bullet: Option<super::bullets::BulletFormat>,
     /// List level, 0-based.
     pub level: u8,
     /// Line spacing multiple (`None` = single / points).
@@ -837,6 +846,7 @@ pub(super) fn props_change(pp: &mut ParaProps, lvl: u8, f: &TextFormat, state: &
                 }
             }
         }
+        TextFormat::Bullet { bullet } => super::bullets::apply(pp, lvl, bullet, state),
         TextFormat::Level { delta } => {
             let old = i32::from(pp.lvl.unwrap_or(0));
             let new = (old + delta).clamp(0, 8);

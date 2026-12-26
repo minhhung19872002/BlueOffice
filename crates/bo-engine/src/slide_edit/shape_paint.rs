@@ -747,18 +747,16 @@ pub(super) fn props_of(n: &mut ShapeNode) -> Option<(&mut ShapeProps, Option<&Sh
     }
 }
 
-fn picture_rid(f: Option<&Fill>) -> Option<String> {
+pub(super) fn picture_rid(f: Option<&Fill>) -> Option<String> {
     match f {
         Some(Fill::Picture(b)) => b.embed.clone(),
         _ => None,
     }
 }
 
-/// `setShapeFill`.
-pub(super) fn cmd_fill(tx: &mut Tx<'_>, sel: &SlideSel, p: &PaintFill) -> R<()> {
-    // Pictures the shapes were filled with: dropped at the end when nothing uses them.
-    let mut old: Vec<String> = Vec::new();
-    let mut fill = match p {
+/// The fill `p`; the bytes of a picture become a part related to slide `slide`.
+pub(super) fn new_fill(tx: &mut Tx<'_>, slide: usize, p: &PaintFill) -> R<Fill> {
+    Ok(match p {
         PaintFill::Picture {
             data,
             tile,
@@ -773,17 +771,28 @@ pub(super) fn cmd_fill(tx: &mut Tx<'_>, sel: &SlideSel, p: &PaintFill) -> R<()> 
                 rotate: Some(*rotate),
             })?;
             if let Some(d) = data {
-                let bytes =
-                    crate::picture_tools::decode_data(d).ok_or(EditError::Refused("badImage"))?;
-                let (img, ext, mime) =
-                    crate::picture_tools::drawable(bytes).ok_or(EditError::Refused("badImage"))?;
-                let part = add_part(tx, img, ext, mime)?;
-                b.embed = Some(add_rel(tx, sel.slide, &part)?);
+                b.embed = Some(add_picture(tx, slide, d)?);
             }
             Fill::Picture(b)
         }
         _ => fill_of(p)?,
-    };
+    })
+}
+
+/// Base64 picture bytes as a part of the deck: the id of its relationship from slide `slide`.
+pub(super) fn add_picture(tx: &mut Tx<'_>, slide: usize, data: &str) -> R<String> {
+    let bytes = crate::picture_tools::decode_data(data).ok_or(EditError::Refused("badImage"))?;
+    let (img, ext, mime) =
+        crate::picture_tools::drawable(bytes).ok_or(EditError::Refused("badImage"))?;
+    let part = add_part(tx, img, ext, mime)?;
+    add_rel(tx, slide, &part)
+}
+
+/// `setShapeFill`.
+pub(super) fn cmd_fill(tx: &mut Tx<'_>, sel: &SlideSel, p: &PaintFill) -> R<()> {
+    // Pictures the shapes were filled with: dropped at the end when nothing uses them.
+    let mut old: Vec<String> = Vec::new();
+    let mut fill = new_fill(tx, sel.slide, p)?;
     let keep = matches!(&fill, Fill::Picture(b) if b.embed.is_none());
     each(tx, sel, &mut |n| {
         let ShapeNode::Shape(s) = n else { return false };
@@ -833,7 +842,7 @@ const ENDS: [&str; 6] = ["none", "triangle", "stealth", "diamond", "oval", "arro
 const END_SIZES: [&str; 3] = ["sm", "med", "lg"];
 
 /// `p` over line `l`.
-fn line_patch(p: &PaintLine) -> R<impl Fn(&mut Line)> {
+pub(super) fn line_patch(p: &PaintLine) -> R<impl Fn(&mut Line)> {
     let fill = match &p.fill {
         Some(f @ (PaintFill::None | PaintFill::Solid { .. } | PaintFill::Gradient { .. })) => {
             Some(fill_of(f)?)

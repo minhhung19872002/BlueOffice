@@ -37,7 +37,7 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
     }
 }
 
-fn is_text_box(s: &Shape) -> bool {
+pub(super) fn is_text_box(s: &Shape) -> bool {
     let props = s.nv.drawing_props.as_ref();
     props.is_some_and(|e| {
         e.attrs

@@ -283,6 +283,16 @@ fn entry_fields_are_repaired_in_every_story() {
     }
 }
 
+/// §17.15.1.78 CT_Settings is a sequence: a setting added to a file goes before `w:compat`.
+#[test]
+fn form_shading_is_added_before_compat() {
+    let mut doc = read_docx(&write_docx(&Document::default()).unwrap()).unwrap();
+    doc.design.do_not_shade_form_data = true;
+    let settings = part(&write_docx(&doc).unwrap(), "/word/settings.xml");
+    let at = settings.find("<w:doNotShadeFormData/>").unwrap();
+    assert!(at < settings.find("<w:compat>").unwrap(), "{settings}");
+}
+
 #[test]
 fn default_tab_stop_patched_before_hyphenation() {
     let mut doc = read_docx(&sample()).unwrap();

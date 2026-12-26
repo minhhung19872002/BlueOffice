@@ -2590,7 +2590,7 @@ impl Writer<'_> {
         if src.is_none_or(|p| p.do_not_shade_form_data != plain_forms) {
             s = remove_empty_element(&s, "w:doNotShadeFormData");
             if plain_forms {
-                let after = settings_after("doNotShadeFormData");
+                let after = settings_after_even_odd("doNotShadeFormData");
                 s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
             }
         }

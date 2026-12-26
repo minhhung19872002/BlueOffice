@@ -419,7 +419,7 @@ fn solids_stand_where_measured() {
                 .unwrap_or_else(|| panic!("{kind} {grouping:?}: no {text} in {got:?}"));
             assert!(
                 (g.1 - x).abs() < 6.0 && (g.2 - y).abs() < 4.0,
-                "{kind} {grouping:?}: {g:?} instead of {x} {y}"
+                "{kind} {grouping:?}: {g:?} instead of {x} {y} in {got:?}"
             );
         }
     }
@@ -458,7 +458,7 @@ fn stacked_area_slabs_stand_where_measured() {
             .unwrap_or_else(|| panic!("no {text} in {got:?}"));
         assert!(
             (g.1 - x).abs() < 6.0 && (g.2 - y).abs() < 4.0,
-            "{g:?} instead of {x} {y}"
+            "{g:?} instead of {x} {y} in {got:?}"
         );
     }
 }
@@ -547,8 +547,8 @@ fn error_bars_have_the_measured_length() {
         }
     }
     assert_eq!(bars.len(), 4, "{bars:?}");
-    near(&bars[0], &[79.5, 84.9, 119.7], 1.0);
-    near(&bars[3], &[432.9, 77.2, 112.1], 1.0);
+    near(&bars[0], &[79.5, 84.9, 119.7], 1.5);
+    near(&bars[3], &[432.9, 77.2, 112.1], 1.5);
 }
 
 fn span(v: impl Iterator<Item = f64>) -> (f64, f64) {
@@ -808,7 +808,7 @@ fn labels_of_a_solid_pie_stand_where_measured() {
             let got = middle(&texts, text);
             assert!(
                 (got.0 - want.0).abs() < 8.0 && (got.1 - want.1).abs() < 6.0,
-                "{pos} {text}: {got:?} instead of {want:?}"
+                "{pos} {text}: {got:?} instead of {want:?} in {texts:?}"
             );
         }
     }

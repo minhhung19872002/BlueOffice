@@ -424,7 +424,7 @@ fn trendlines_round_trip() {
     has(
         &xml,
         &[
-            "<c:trendline><c:name>Xu hướng A</c:name><c:trendlineType val=\"linear\"/><c:forward val=\"2\"/><c:backward val=\"0.5\"/><c:intercept val=\"0\"/><c:dispRSqr val=\"1\"/><c:dispEq val=\"1\"/></c:trendline>",
+            "<c:trendline><c:name>Xu hướng A</c:name><c:spPr><a:ln w=\"19050\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"2E6DB4\"/></a:solidFill><a:prstDash val=\"sysDot\"/></a:ln></c:spPr><c:trendlineType val=\"linear\"/><c:forward val=\"2\"/><c:backward val=\"0.5\"/><c:intercept val=\"0\"/><c:dispRSqr val=\"1\"/><c:dispEq val=\"1\"/></c:trendline>",
             "<c:trendlineType val=\"poly\"/><c:order val=\"3\"/><c:intercept val=\"4.5\"/><c:dispRSqr val=\"0\"/><c:dispEq val=\"1\"/>",
             "<c:trendlineType val=\"movingAvg\"/><c:period val=\"3\"/><c:dispRSqr val=\"0\"/>",
             "<c:trendlineType val=\"exp\"/><c:forward val=\"1\"/>",
@@ -545,6 +545,7 @@ fn bubble_sizes_and_gap_depth_round_trip() {
     assert!(back.plots[0].bubble_width);
     for kind in [ChartKind::Bar, ChartKind::Area, ChartKind::Line] {
         let mut c = chart(kind);
+        c.plots[0].grouping = Some("standard".into());
         (c.plots[0].three_d, c.plots[0].gap_depth) = (true, Some(80));
         let (xml, back) = cycle(&c);
         has(&xml, &["<c:gapDepth val=\"80\"/>"]);

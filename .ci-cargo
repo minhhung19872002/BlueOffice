@@ -1,0 +1,1 @@
+linux: test -p bo-sheet -p bo-xlsx --no-fail-fast

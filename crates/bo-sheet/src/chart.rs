@@ -4391,6 +4391,22 @@ fn fmt_dec(v: f64, digits: usize, locale: &Locale) -> String {
     }
 }
 
+/// A coefficient of a trend line: five digits from 1 on, four decimals under it, as a power of ten
+/// where these show nothing (`12327`, `24.637`, `2.0914`, `0.0119`, `1E-05` measured).
+fn fmt_coefficient(v: f64, locale: &Locale) -> String {
+    let size = v.abs();
+    if size > 0.0 && size < 0.000_05 {
+        let ten = size.log10().floor();
+        return format!("{:.0}E{ten:+03}", v / 10f64.powf(ten));
+    }
+    let whole = if size < 1.0 {
+        0
+    } else {
+        size.log10().floor() as usize
+    };
+    fmt_dec(v, 4_usize.saturating_sub(whole), locale)
+}
+
 /// The width and the colour of a trend line: thin and black when the file says nothing about it.
 fn trend_pen(t: &bo_model::sheet::Trendline, s: &Ser, look: &Look) -> (f64, Rgba) {
     if t.plain {
@@ -4572,37 +4588,52 @@ impl Fit {
     /// The equation shown on the chart: `y = 2x + 1`, `y = 3e^{0,5x}` … with its exponents between
     /// `^{` and `}`.
     fn equation(&self, locale: &Locale) -> String {
-        let n = |v: f64| fmt_dec(v, 4, locale);
-        let signed = |v: f64| {
-            if v < 0.0 {
-                format!(" - {}", n(-v))
-            } else {
-                format!(" + {}", n(v))
-            }
-        };
+        let n = |v: f64| fmt_coefficient(v, locale);
         let c = &self.c;
+        // Terms that are nothing but rounding are left out.
+        let least = 1e-9 * c.iter().fold(0.0_f64, |m, k| m.max(k.abs()));
+        // A sum of terms, the first without a plus; a factor of 1 is not written.
+        let sum = |terms: &mut dyn Iterator<Item = (f64, String)>| {
+            let mut s = String::from("y =");
+            let mut first = true;
+            for (k, name) in terms.filter(|t| t.0.abs() > least) {
+                s.push_str(match (first, k < 0.0) {
+                    (true, false) => " ",
+                    (true, true) => " -",
+                    (false, false) => " + ",
+                    (false, true) => " - ",
+                });
+                let k = n(k.abs());
+                if k != "1" || name.is_empty() || name.starts_with("ln") {
+                    s.push_str(&k);
+                }
+                s.push_str(&name);
+                first = false;
+            }
+            if first {
+                s.push_str(" 0");
+            }
+            s
+        };
+        let power = |i: usize| match i {
+            0 => String::new(),
+            1 => "x".to_owned(),
+            _ => format!("x^{{{i}}}"),
+        };
         match self.kind.as_str() {
             "exp" => format!("y = {}e^{{{}x}}", n(c[0]), n(c[1])),
-            "log" => format!("y = {}ln(x){}", n(c[1]), signed(c[0])),
-            "power" => format!("y = {}x^{{{}}}", n(c[0]), n(c[1])),
-            "poly" => {
-                let mut s = String::from("y =");
-                for (i, k) in c.iter().enumerate().rev() {
-                    let term = match i {
-                        0 => String::new(),
-                        1 => "x".to_owned(),
-                        _ => format!("x^{{{i}}}"),
-                    };
-                    if i == c.len() - 1 {
-                        s.push_str(&format!(" {}{term}", n(*k)));
-                    } else {
-                        s.push_str(&format!("{}{term}", signed(*k)));
-                    }
-                }
-                s
+            "log" => sum(&mut [(c[1], "ln(x)".to_owned()), (c[0], String::new())].into_iter()),
+            "power" => {
+                let up = n(c[1]);
+                let up = if up == "1" {
+                    "x".to_owned()
+                } else {
+                    format!("x^{{{up}}}")
+                };
+                sum(&mut std::iter::once((c[0], up)))
             }
             "movingAvg" => String::new(),
-            _ => format!("y = {}x{}", n(c[1]), signed(c[0])),
+            _ => sum(&mut c.iter().enumerate().rev().map(|(i, k)| (*k, power(i)))),
         }
     }
 }
@@ -5611,7 +5642,31 @@ mod tests {
             "{:?}",
             f.c
         );
-        assert_eq!(f.equation(&Locale::EN_US), "y = 1x^{2} - 2x + 3");
+        assert_eq!(f.equation(&Locale::EN_US), "y = x^{2} - 2x + 3");
+        // Texts of the reference spreadsheet for these points.
+        for (kind, ys, want) in [
+            ("linear", [1.0, 2.0, 3.0], "y = x"),
+            ("linear", [-1.0, -2.0, -3.0], "y = -x"),
+            ("linear", [2.0, 4.0, 6.0], "y = 2x"),
+            ("linear", [3.0, 2.0, 1.0], "y = -x + 4"),
+            ("linear", [5.0, 5.0, 5.0], "y = 5"),
+            ("power", [1.0, 2.0, 3.0], "y = x"),
+            (
+                "linear",
+                [12_345.678, 24_691.4, 37_000.1],
+                "y = 12327x + 24.637",
+            ),
+            ("linear", [1.234e-5, 2.51e-5, 3.6e-5], "y = 1E-05x + 8E-07"),
+            (
+                "linear",
+                [0.012_345_6, 0.025, 0.0361],
+                "y = 0.0119x + 0.0007",
+            ),
+        ] {
+            let pts: Vec<(f64, f64)> = [1.0, 2.0, 3.0].into_iter().zip(ys).collect();
+            let f = Fit::new(&tl(kind, 0), &pts).unwrap();
+            assert_eq!(f.equation(&Locale::EN_US), want);
+        }
         assert!(Fit::new(&tl("movingAvg", 2), &lin).is_some());
         assert_eq!(
             Fit::moving(&lin, 2),

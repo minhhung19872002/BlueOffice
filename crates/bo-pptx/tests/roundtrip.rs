@@ -230,12 +230,14 @@ fn slide_ids_out_of_range_are_replaced() {
     let at = xml.find("<p:sldId ").unwrap();
     let id = at + xml[at..].find("id=\"").unwrap() + 4;
     let end = id + xml[id..].find('"').unwrap();
-    let xml = format!("{}4294967295{}", &xml[..id], &xml[end..]);
-    p.put_part("/ppt/presentation.xml", xml.into_bytes());
-    let deck = read_pptx(&p.write().unwrap()).unwrap();
-    let back = read_pptx(&write_pptx(&deck).unwrap()).unwrap();
-    assert_eq!(back.slides.len(), deck.slides.len());
-    let ids: std::collections::HashSet<u32> = back.slides.iter().map(|s| s.slide_id).collect();
-    assert_eq!(ids.len(), back.slides.len());
-    assert!(ids.iter().all(|id| (256..1 << 31).contains(id)), "{ids:?}");
+    for bad in ["4294967295", "1"] {
+        let xml = format!("{}{bad}{}", &xml[..id], &xml[end..]);
+        p.put_part("/ppt/presentation.xml", xml.into_bytes());
+        let deck = read_pptx(&p.write().unwrap()).unwrap();
+        let back = read_pptx(&write_pptx(&deck).unwrap()).unwrap();
+        assert_eq!(back.slides.len(), deck.slides.len());
+        let ids: std::collections::HashSet<u32> = back.slides.iter().map(|s| s.slide_id).collect();
+        assert_eq!(ids.len(), back.slides.len());
+        assert!(ids.iter().all(|id| (256..1 << 31).contains(id)), "{ids:?}");
+    }
 }

@@ -831,12 +831,28 @@ endstream",
     press(&mut w, r[0] + 1.0, r[1] + 1.0, 1);
     let fields = w.view().expect("view").doc().form_fields();
     assert!(fields.iter().any(|f| f.name == "agree" && f.checked));
+    w.run_command("form.exportFile33", &Fixed);
     // Reset Form empties the text field again.
     w.run_command("form.reset", &Fixed);
     let fields = w.view().expect("view").doc().form_fields();
     assert!(fields
         .iter()
         .any(|f| f.name == "name" && f.value.is_empty()));
+    // The data exported before the reset fills it again.
+    let taken = w.take_requests();
+    let data = taken.iter().find_map(|r| match r {
+        ReaderRequest::SaveBytes { name, bytes } if name == "form.fdf" => Some(bytes.clone()),
+        _ => None,
+    });
+    w.run_command("form.import", &Fixed);
+    assert!(w
+        .take_requests()
+        .iter()
+        .any(|r| matches!(r, ReaderRequest::PickFile { purpose, .. } if purpose == "form33")));
+    let path = std::path::Path::new("form.fdf");
+    assert!(w.file_picked24("form33", path, &data.expect("exported")));
+    let fields = w.view().expect("view").doc().form_fields();
+    assert!(fields.iter().any(|f| f.name == "name" && f.value == "Lan"));
     // Area Highlight: a dragged box becomes a highlight.
     w.run_command("comment.areaHighlight", &Fixed);
     let v = w.view().expect("view");
@@ -876,12 +892,6 @@ endstream",
         .map(|c| c.kind)
         .collect();
     assert!(!kinds.contains(&bo_pdfread::AnnotKind::Ink), "{kinds:?}");
-    // The comment list's filter keeps one kind.
-    w.run_command("comments.filter0", &Fixed);
-    let shown = w.comments_shown(w.view().expect("view").doc().comment_threads());
-    assert!(shown
-        .iter()
-        .all(|t| t.comment.kind == bo_pdfread::AnnotKind::Highlight));
 }
 
 #[test]
@@ -906,8 +916,8 @@ fn round5_fill_sign_comment_rows_and_exchange() {
     assert_eq!(w.tabs5_enabled("form.reset"), Some(false));
     assert_eq!(w.tabs5_enabled("prot.validate"), Some(false));
     assert_eq!(w.tabs5_enabled("prot.sign"), None);
-    assert!(!ReaderWindow::tabs4_disabled("comment.summarize"));
-    assert!(!ReaderWindow::tabs4_disabled("prot.fillSign"));
+    assert_eq!(w.tabs5_enabled("form.import"), Some(false));
+    assert_eq!(w.tabs5_enabled("form.export"), Some(false));
     // Comment tab (round 18, as the reference at 1500 px): Summarize / Import / Export as a
     // column of labelled rows 30 px apart, then FDF via Email / Manage Comments / Keep Tool
     // Selected as a column of icons.

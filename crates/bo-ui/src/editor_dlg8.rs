@@ -46,6 +46,8 @@ pub(crate) enum FormWhat {
     Swap9,
     /// Rearrange Pages by the bookmarks (round 17, `editor_rearrange17`).
     Rearrange17,
+    /// Files that are there already are replaced (`editor_replace33`).
+    Replace33,
     /// Replace Pages with the picked file (round 9, `editor_pages9`).
     Replace9(Vec<u8>),
     /// Rotate Pages (Multi-page rotate, round 9, `editor_conv9`).
@@ -1727,6 +1729,7 @@ impl EditorWindow {
                     FormWhat::Delete9 => self.delete9_ok(&f),
                     FormWhat::Swap9 => self.swap9_ok(&f),
                     FormWhat::Rearrange17 => self.rearrange17_ok(&f),
+                    FormWhat::Replace33 => self.replace33_ok(),
                     FormWhat::Replace9(bytes) => self.replace9_ok(&f, &bytes),
                     FormWhat::Rotate9 => self.rotate9_ok(&f),
                     FormWhat::Optimize9 => self.opt10_ok(&f),

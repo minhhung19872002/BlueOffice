@@ -64,13 +64,6 @@ export function FillPage({
               onChange(c ? { color: c } : { color: '', pattern: 'none', patternColor: '' })
             }
           />
-          <span>
-            <DialogButton
-              text={t('sheetDlg.fc.fillEffects')}
-              testId="format-cells-effects"
-              onClick={() => setEffects(true)}
-            />
-          </span>
         </div>
         <div className={`${styles.stack} ${styles.grow}`}>
           <DialogField text={t('sheetDlg.fc.patternColor')} above>
@@ -122,24 +115,29 @@ export function FillPage({
               />
             ))}
           </div>
+          <span>
+            <DialogButton
+              text={t('sheetDlg.fc.fillEffects')}
+              testId="format-cells-effects"
+              onClick={() => setEffects(true)}
+            />
+          </span>
+          <DialogGroup title={t('sheetFc.sample')}>
+            <Sample testId="format-cells-fill-sample">
+              {fill && (
+                <span
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    background: fill.gradient
+                      ? gradientCss(fill.gradient)
+                      : patternCss(fill.pattern, fill.color, fill.patternColor),
+                  }}
+                />
+              )}
+            </Sample>
+          </DialogGroup>
         </div>
-      </div>
-      <div className={styles.last}>
-        <DialogGroup title={t('sheetFc.sample')}>
-          <Sample testId="format-cells-fill-sample">
-            {fill && (
-              <span
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  background: fill.gradient
-                    ? gradientCss(fill.gradient)
-                    : patternCss(fill.pattern, fill.color, fill.patternColor),
-                }}
-              />
-            )}
-          </Sample>
-        </DialogGroup>
       </div>
       {effects && (
         <FillEffects

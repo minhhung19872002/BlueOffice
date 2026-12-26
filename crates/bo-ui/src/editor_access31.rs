@@ -20,6 +20,10 @@ impl EditorWindow {
 
     /// What lies on top, if the editor has a dialog or the File page open.
     fn front31(&self) -> Option<Vec<AccessItem>> {
+        // Printing and signing lie over all else and are told by the window under it.
+        if self.r.print_open() || self.r.dialog_open25() {
+            return None;
+        }
         let dialog = self.dialog.as_ref().map(|d| &d.0);
         if let Some(d) = dialog.or(self.dialog2.as_ref().map(|d| &d.0)) {
             return Some(self.r.dialog_parts31(d));
@@ -141,7 +145,7 @@ impl EditorWindow {
 
     /// Key of the element with the keyboard focus.
     pub(crate) fn access_focus31(&self) -> Option<String> {
-        if self.r.open_menu_id().is_some() {
+        if self.r.open_menu_id().is_some() || self.r.print_open() || self.r.dialog_open25() {
             return self.r.access_focus31();
         }
         let dialog = self.dialog.as_ref().map(|d| &d.0);

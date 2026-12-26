@@ -66,12 +66,15 @@ export function Popover({
   onClose,
   children,
   testId,
+  dialog,
 }: {
   x: number;
   y: number;
   onClose: () => void;
   children: ReactNode;
   testId?: string;
+  /** Name of a panel with fields; without it the popover is a menu. */
+  dialog?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -94,7 +97,8 @@ export function Popover({
       className={styles.popover}
       style={{ left: Math.max(4, x), top: Math.max(4, y) }}
       data-testid={testId}
-      role="menu"
+      role={dialog ? 'dialog' : 'menu'}
+      aria-label={dialog}
     >
       {children}
     </div>

@@ -461,3 +461,39 @@ fn rc4_and_unencrypted_metadata_protection() {
     let saved = doc.save().expect("saves");
     assert!(String::from_utf8_lossy(&saved).contains("/EncryptMetadata false"));
 }
+
+#[test]
+fn a_snapshot_has_the_changes_and_leaves_them_to_be_saved() {
+    let mut doc = open(pages_pdf(3));
+    let first = doc.snapshot().expect("bytes");
+    assert_eq!(first, pages_pdf(3));
+    assert!(!doc.modified());
+    // A comment is an incremental change, a page taken out rewrites the file.
+    let rect = [10.0, 10.0, 60.0, 40.0];
+    doc.add_annotation(&NewAnnot {
+        kind: AnnotKind::Highlight,
+        page: 0,
+        rects: vec![rect],
+        color: [255, 237, 0],
+        author: String::new(),
+        contents: "x".to_owned(),
+    })
+    .expect("adds");
+    let one = open(doc.snapshot().expect("bytes"));
+    assert_eq!(one.annotations().len(), 1);
+    assert!(doc.modified());
+    doc.delete_pages(&[1]).expect("deletes");
+    let edits = doc.edit_count();
+    let mut two = open(doc.snapshot().expect("bytes"));
+    assert_eq!(texts(&mut two), ["Page 1", "Page 3"]);
+    assert_eq!(two.annotations().len(), 1);
+    assert!(doc.modified() && doc.has_structural_edits());
+    assert_eq!(doc.edit_count(), edits);
+    // What is kept for an edit count stays true after saving.
+    let saved = doc.save().expect("saves");
+    assert!(!doc.modified());
+    assert_eq!(texts(&mut open(saved)), ["Page 1", "Page 3"]);
+    assert_eq!(doc.edit_count(), edits);
+    doc.rotate_pages(&[0], 1).expect("rotates");
+    assert!(doc.modified() && doc.edit_count() > edits);
+}

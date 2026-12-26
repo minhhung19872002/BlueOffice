@@ -22,6 +22,7 @@ use bo_model::sheet::{
 use bo_opc::xml::XmlReader;
 use quick_xml::events::{BytesStart, Event};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// §18.18.11 ST_CellType (`n` and unknown values read as numbers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,13 +50,65 @@ impl CellType {
     }
 }
 
+/// Most bytes of text the cells may take from the shared strings, short ones not counted: each
+/// cell has a copy, so a small file can name one long string a million times.
+const MAX_SHARED_TEXT: usize = 512 << 20;
+/// Longest text that is not counted.
+const SHORT_TEXT: usize = 64;
+
+/// The shared string table (§18.4.9) while cells are read.
+#[derive(Default)]
+pub(crate) struct Strings {
+    items: Vec<CellValue>,
+    /// Bytes of text copied into cells.
+    copied: AtomicUsize,
+}
+
+impl From<Vec<CellValue>> for Strings {
+    fn from(items: Vec<CellValue>) -> Strings {
+        Strings {
+            items,
+            copied: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl Strings {
+    /// String `i`; nothing past [`MAX_SHARED_TEXT`], which [`Self::check`] then reports.
+    fn get(&self, i: usize) -> Option<CellValue> {
+        let v = self.items.get(i)?;
+        let size = match v {
+            CellValue::Text(t) => t.len(),
+            CellValue::RichText(runs) => runs.iter().map(|r| r.text.len() + SHORT_TEXT).sum(),
+            _ => 0,
+        };
+        if size > SHORT_TEXT && self.copied.fetch_add(size, Ordering::Relaxed) > MAX_SHARED_TEXT {
+            return None;
+        }
+        Some(v.clone())
+    }
+
+    /// An error when a text was left out.
+    fn check(&self) -> Result<()> {
+        if self.copied.load(Ordering::Relaxed) > MAX_SHARED_TEXT {
+            return Err(XlsxError::TooMuchText);
+        }
+        Ok(())
+    }
+}
+
 /// Reads the content of the `sheetData` element whose start tag was just read.
-pub(crate) fn read(r: &mut XmlReader<'_>, sst: &[CellValue], ws: &mut Worksheet) -> Result<()> {
+pub(crate) fn read(r: &mut XmlReader<'_>, sst: &Strings, ws: &mut Worksheet) -> Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(n) = parallel::read(r, sst, ws) {
-        // The end tag is left to the caller.
-        r.advance(n);
-        return Ok(());
+    {
+        let before = sst.copied.load(Ordering::Relaxed);
+        if let Some(n) = parallel::read(r, sst, ws) {
+            // The end tag is left to the caller.
+            r.advance(n);
+            return sst.check();
+        }
+        // What the pieces copied is gone, and the element is read again.
+        sst.copied.store(before, Ordering::Relaxed);
     }
     let mut next_row = Some(0);
     let mut out = Target::new(ws);
@@ -63,7 +116,7 @@ pub(crate) fn read(r: &mut XmlReader<'_>, sst: &[CellValue], ws: &mut Worksheet)
         read_row(r, e, empty, sst, &mut next_row, &mut out)
     })?;
     out.cells.finish();
-    Ok(())
+    sst.check()
 }
 
 /// Receives rows and cells in document order.
@@ -163,7 +216,7 @@ fn read_row(
     r: &mut XmlReader<'_>,
     e: &BytesStart<'_>,
     empty: bool,
-    sst: &[CellValue],
+    sst: &Strings,
     next_row: &mut Option<u32>,
     out: &mut impl Sink,
 ) -> Result<()> {
@@ -265,7 +318,7 @@ fn row_info(e: &BytesStart<'_>) -> (Option<u32>, RowInfo) {
 /// passed over): attributes `r`, `s` and `t` without entities, and nothing but a `v` in
 /// it. Returns the bytes used, the column and the cell; `None` leaves the cell to
 /// [`read_cell`], which reads the same from it.
-fn plain_cell(rest: &[u8], next_col: u32, sst: &[CellValue]) -> Option<(usize, u32, Cell)> {
+fn plain_cell(rest: &[u8], next_col: u32, sst: &Strings) -> Option<(usize, u32, Cell)> {
     let start = rest.iter().position(|b| !b" \t\r\n".contains(b))?;
     let mut p = rest[start..].strip_prefix(b"<c")?;
     let (mut col, mut style, mut kind) = (None, None, None);
@@ -350,13 +403,13 @@ fn plain_col(s: &[u8]) -> Option<u32> {
 }
 
 /// The value of a cell of type `t` whose `v` holds `v` (§18.18.11 ST_CellType).
-fn typed_value(t: CellType, v: &str, sst: &[CellValue]) -> CellValue {
+fn typed_value(t: CellType, v: &str, sst: &Strings) -> CellValue {
     match t {
         CellType::Shared => v
             .trim()
             .parse::<usize>()
             .ok()
-            .and_then(|i| sst.get(i).cloned())
+            .and_then(|i| sst.get(i))
             .unwrap_or_else(|| CellValue::Text(String::new())),
         CellType::Bool => CellValue::Bool(pbool(v.trim())),
         CellType::Error => CellValue::Error(CellError::parse(v.trim())),
@@ -375,7 +428,7 @@ fn read_cell(
     e: &BytesStart<'_>,
     empty: bool,
     next_col: u32,
-    sst: &[CellValue],
+    sst: &Strings,
     vbuf: &mut String,
 ) -> Result<(u32, Cell)> {
     // §18.3.1.4 c attributes, read without building an attribute list.
@@ -476,7 +529,7 @@ fn read_cell(
 /// Reading the rows of a big sheet with several threads.
 #[cfg(not(target_arch = "wasm32"))]
 mod parallel {
-    use super::{read_row, Cell, CellValue, Result, RowInfo, Sink, Target, Worksheet, XlsxError};
+    use super::{read_row, Cell, Result, RowInfo, Sink, Strings, Target, Worksheet, XlsxError};
     use bo_opc::xml::XmlReader;
     use quick_xml::events::Event;
     use std::sync::mpsc::sync_channel;
@@ -506,7 +559,7 @@ mod parallel {
     /// Reads the rows before `</sheetData>` into `ws`; returns the bytes they take, or
     /// `None` (nothing stored) to have the element read in order: it is small, there is one
     /// processor, or a piece is not made of complete, numbered rows.
-    pub(super) fn read(r: &XmlReader<'_>, sst: &[CellValue], ws: &mut Worksheet) -> Option<usize> {
+    pub(super) fn read(r: &XmlReader<'_>, sst: &Strings, ws: &mut Worksheet) -> Option<usize> {
         let threads = std::thread::available_parallelism()
             .map_or(1, usize::from)
             .min(MAX_THREADS);
@@ -544,7 +597,7 @@ mod parallel {
         pieces: &[&[u8]],
         threads: usize,
         depth: usize,
-        sst: &[CellValue],
+        sst: &Strings,
         ws: &mut Worksheet,
     ) -> bool {
         let done = std::thread::scope(|s| {
@@ -587,7 +640,7 @@ mod parallel {
         done
     }
 
-    fn read_piece(xml: &[u8], depth: usize, sst: &[CellValue]) -> Result<Piece> {
+    fn read_piece(xml: &[u8], depth: usize, sst: &Strings) -> Result<Piece> {
         let mut out = Piece::default();
         let mut next_row = None;
         let mut r = XmlReader::at_depth(xml, "", depth);
@@ -618,15 +671,30 @@ mod parallel {
 mod tests {
     use super::*;
 
-    fn sst() -> Vec<CellValue> {
-        vec![
+    fn sst() -> Strings {
+        Strings::from(vec![
             CellValue::Text("a".into()),
             CellValue::Text("ế _x0041_".into()),
             CellValue::RichText(vec![bo_model::sheet::TextRun {
                 text: "r".into(),
                 font: None,
             }]),
-        ]
+        ])
+    }
+
+    #[test]
+    fn one_long_string_named_by_many_cells() {
+        let sst = Strings::from(vec![
+            CellValue::Text("x".repeat(1 << 20)),
+            CellValue::Text("y".into()),
+        ]);
+        for _ in 0..513 {
+            assert!(sst.get(0).is_some());
+        }
+        assert!(sst.check().is_err());
+        assert!(sst.get(0).is_none());
+        assert!(sst.get(1).is_some());
+        assert!(sst.get(2).is_none());
     }
 
     fn sheet(rows: &str) -> std::result::Result<Worksheet, String> {
@@ -660,7 +728,7 @@ mod tests {
         assert_eq!(c, Cell::new(CellValue::Number(1.5)).with_style(3));
         let (n, col, c) = cell(" \n<c t=\"s\"><v>1</v></c>").unwrap();
         assert_eq!((n, col), (23, 7));
-        assert_eq!(c.value, sst[1]);
+        assert_eq!(c.value, sst.items[1]);
         assert_eq!(cell("<c r=\"XFD1\"/>").unwrap().1, MAX_COLS - 1);
         for other in [
             "<c r=\"XFE1\"/>",

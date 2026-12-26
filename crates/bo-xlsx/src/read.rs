@@ -62,7 +62,7 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
 
     // Workbook relationships (§12.3.23 workbook part).
     let wb_rels = pkg.relationships(&wb_path)?;
-    let mut sst: Vec<CellValue> = Vec::new();
+    let mut sst = crate::sheetdata::Strings::default();
     let mut sheet_rels: HashMap<String, (RelKind, String, String)> = HashMap::new();
     for rel in &wb_rels {
         let kind = rel_kind(&rel.rel_type);
@@ -77,7 +77,7 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
             }
             RelKind::SharedStrings if internal => {
                 if let Some(p) = pkg.part(&target) {
-                    sst = read_shared_strings(&p.data, &target)?;
+                    sst = read_shared_strings(&p.data, &target)?.into();
                 }
                 mark(&target);
             }
@@ -704,7 +704,7 @@ fn read_table_column(
 fn read_sheet(
     data: &[u8],
     part: &str,
-    sst: &[CellValue],
+    sst: &crate::sheetdata::Strings,
     links: &HashMap<String, String>,
     ws: &mut Worksheet,
 ) -> Result<Vec<String>> {

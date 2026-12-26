@@ -1997,15 +1997,23 @@ impl Workbook {
                 c.formula.as_ref()
             })
             .and_then(|f| f.fixed);
-        let v = match fixed {
-            Some((rows, cols)) => fit_array(v, rows, cols),
-            None => v,
-        };
         let old_area = self.spills.get(&id).copied();
         self.clear_spill_silent(id);
         self.spill_blocked.remove(&id);
+        let v = match fixed {
+            Some((rows, cols)) if self.has_room(id, rows as usize, cols as usize, true) => {
+                fit_array(v, rows, cols)
+            }
+            Some(_) => Value::Error(ErrorKind::Num),
+            None => v,
+        };
         let v = match v {
-            Value::Array(a) if a.rows() * a.cols() > MAX_SPILL => Value::Error(ErrorKind::Num),
+            Value::Array(a)
+                if a.rows() * a.cols() > MAX_SPILL
+                    || !self.has_room(id, a.rows(), a.cols(), false) =>
+            {
+                Value::Error(ErrorKind::Num)
+            }
             Value::Array(a) if a.rows() * a.cols() > 1 => {
                 let r2 = u64::from(id.row) + a.rows() as u64 - 1;
                 let c2 = u64::from(id.col) + a.cols() as u64 - 1;
@@ -2077,6 +2085,31 @@ impl Workbook {
                 }
             }
         }
+    }
+
+    /// Whether the workbook can hold one more array of `rows` × `cols` cells at `id`: large
+    /// arrays have a common limit, and those with a `fixed` range do not overlap others (only
+    /// in damaged files do they; each one would hold all its cells).
+    fn has_room(&self, id: CellId, rows: usize, cols: usize, fixed: bool) -> bool {
+        let size = rows as u64 * cols as u64;
+        if size < LARGE_ARRAY {
+            return true;
+        }
+        let r2 = u64::from(id.row) + rows as u64 - 1;
+        let c2 = u64::from(id.col) + cols as u64 - 1;
+        if r2 >= u64::from(MAX_ROWS) || c2 >= u64::from(MAX_COLS) {
+            // A result that does not fit is `#SPILL!`, a range that does not is damaged.
+            return !fixed;
+        }
+        let area = Area::new(id.sheet, id.row, id.col, r2 as u32, c2 as u32);
+        let mut total = size;
+        for a in self.spills.values() {
+            if fixed && a.size() >= LARGE_ARRAY && a.intersect(&area).is_some() {
+                return false;
+            }
+            total += a.size();
+        }
+        total <= MAX_SPILLED_CELLS
     }
 
     fn spill_is_blocked(&self, id: CellId, area: &Area) -> bool {
@@ -2617,6 +2650,12 @@ impl CellProvider for RecalcView<'_> {
 
 /// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).
 const MAX_SPILL: usize = 1 << 24;
+
+/// Arrays of this many cells count against [`MAX_SPILLED_CELLS`].
+const LARGE_ARRAY: u64 = 1 << 16;
+
+/// Most cells of all arrays of a workbook together, 32 full columns.
+const MAX_SPILLED_CELLS: u64 = 1 << 25;
 
 /// Largest range of a legacy array formula whose cells are filled (four full columns).
 const MAX_FIXED_ARRAY: usize = 1 << 22;

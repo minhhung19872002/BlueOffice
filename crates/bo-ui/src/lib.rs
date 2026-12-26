@@ -166,6 +166,8 @@ mod editor_tools_tests;
 mod editor_trans7;
 mod editor_tree20;
 mod editor_typewriter;
+#[cfg(test)]
+mod editor_typing31_tests;
 mod editor_window;
 mod filejobs28;
 mod icons;

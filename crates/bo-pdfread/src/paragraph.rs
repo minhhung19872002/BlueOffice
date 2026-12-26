@@ -21,6 +21,10 @@ use bo_render::Rgba;
 use lopdf::{Object, ObjectId};
 use std::collections::HashMap;
 
+#[path = "paragraph31.rs"]
+mod paragraph31;
+pub use paragraph31::BlockState;
+
 /// How the lines of a block line up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
@@ -418,6 +422,8 @@ pub struct BlockEdit {
     pub(crate) prefix: Vec<u8>,
     sid: Option<ObjectId>,
     metrics: HashMap<(usize, char), Metric>,
+    /// Where text was removed last and its style (`note_removed`).
+    replaced: Option<(usize, usize)>,
     /// The page content was written by this session.
     pub dirty: bool,
     /// What moves with the paragraph when it gains or loses lines (`block_edit_push`).
@@ -589,15 +595,12 @@ impl BlockEdit {
     /// Insert `s` at `at` in the style of the character before it (after it at the start).
     pub fn insert(&mut self, at: usize, s: &str) -> usize {
         let at = at.min(self.text.len());
-        let style = if at > 0 {
-            self.style_of.get(at - 1)
-        } else {
-            self.style_of.first()
-        }
-        .copied()
-        .unwrap_or(0);
+        let style = self.style_for_insert(at);
         let mut k = at;
         for c in s.chars().filter(|c| *c == '\n' || !c.is_control()) {
+            if self.join_mark(k, c) {
+                continue;
+            }
             self.text.insert(k, c);
             self.style_of.insert(k.min(self.style_of.len()), style);
             k += 1;
@@ -610,6 +613,7 @@ impl BlockEdit {
         let n = self.text.len();
         let (a, b) = (a.min(n), b.min(n));
         if a < b {
+            self.note_removed(a, b);
             self.text.drain(a..b);
             let m = self.style_of.len();
             self.style_of.drain(a.min(m)..b.min(m));
@@ -889,6 +893,7 @@ impl PdfDocument {
             prefix,
             sid: None,
             metrics: HashMap::new(),
+            replaced: None,
             dirty: false,
             push: None,
         };
@@ -900,8 +905,8 @@ impl PdfDocument {
         Ok(e)
     }
 
-    /// Encode `c` in style `k`; switches the style to an embedded bundled face when its own
-    /// font has no glyph for it (returns false then: measure again).
+    /// Encode `c` in style `k`; when the style's font has no glyph for it, moves its word to a
+    /// font that has (`paragraph31`; returns `None` then: measure again).
     fn style_code(
         &mut self,
         e: &mut BlockEdit,
@@ -922,27 +927,12 @@ impl PdfDocument {
             // only moves the next word (no codes).
             return Ok(Some(Vec::new()));
         }
-        let face = self.fallback_face(e.page, &font);
-        self.set_style_face(e, k, face)?;
+        self.move_to_other_font(e, k, c)?;
         Ok(None)
     }
 
     fn set_style_face(&mut self, e: &mut BlockEdit, k: usize, face: usize) -> Result<(), String> {
-        let (fid, _) = self.embed_text(face, "")?;
-        let name = self.add_resource(e.page, b"Font", "BoF", fid)?;
-        let st = &mut e.styles[k];
-        st.face = Some(face);
-        st.ts.font = name;
-        st.bold = face & 1 != 0;
-        st.italic = face & 2 != 0;
-        st.family = if face < fallback::SANS {
-            FAMILY_SERIF
-        } else if face >= fallback::MONO {
-            FAMILY_MONO
-        } else {
-            FAMILY_SANS
-        }
-        .into();
+        self.give_face(e.page, &mut e.styles[k], face)?;
         // Codes and widths differ in the new font.
         e.metrics.retain(|(s, _), _| *s != k);
         Ok(())

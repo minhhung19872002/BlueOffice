@@ -166,7 +166,7 @@ pub use optimize10::{
 pub use pagerefs27::portfolio29::{ContentsLine, FolioFile, FolioFolder, FolioView};
 pub use pages_edit::{LabelRange, LabelStyle};
 pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
-pub use paragraph::{text_blocks, Align, BlockEdit, RunStyle, StyleChange, TextBlock};
+pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;

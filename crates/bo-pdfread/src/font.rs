@@ -985,6 +985,17 @@ impl Font {
         (!out.is_empty()).then_some(out)
     }
 
+    /// Whether the embedded program draws `c` for the code `bytes`: subset fonts keep codes
+    /// whose glyph they left empty or without a width, and text typed in them would not show.
+    pub(crate) fn can_type(&self, c: char, bytes: &[u8], fonts: &FontManager) -> bool {
+        if self.substitute || matches!(self.program, Program::None) || c.is_whitespace() {
+            return true;
+        }
+        let code = bytes.iter().fold(0, |v, b| v << 8 | u32::from(*b));
+        let drawn = self.glyph(code).and_then(|g| self.outline(&g, fonts));
+        self.width(code) > 0.0 && drawn.is_some_and(|o| !o.is_empty())
+    }
+
     /// Glyph name of a simple font's code (Type 3 glyph procedures).
     pub(crate) fn glyph_name(&self, code: u32) -> Option<&str> {
         self.names.get(code as usize).and_then(|n| n.as_deref())

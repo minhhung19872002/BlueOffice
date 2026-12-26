@@ -1045,9 +1045,11 @@ impl PdfDocument {
                 e
             }
         }?;
+        let font = self.font_cache.get(&self.doc, &fo, &mut self.fonts)?;
         let mut out = Vec::new();
         for c in text.chars() {
-            out.extend_from_slice(enc.get(&c)?);
+            let code = enc.get(&c).filter(|b| font.can_type(c, b, &self.fonts))?;
+            out.extend_from_slice(code);
         }
         Some(out)
     }

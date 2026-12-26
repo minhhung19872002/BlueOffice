@@ -489,7 +489,9 @@ fn a_name_being_typed_suggests_its_block() {
         cmd(e, &json!({"cmd":"insertText","text":text}));
     };
     let tip = |e: &mut Engine| -> Value {
-        let r = e.command_json(r#"{"cmd":"autoTextTip"}"#).unwrap();
+        let r = e
+            .command_json(r#"{"cmd":"buildingBlocks","tip":true}"#)
+            .unwrap();
         serde_json::from_str::<Value>(&r).unwrap()["autoTextTip"]["name"].clone()
     };
     at_end(&mut e, "Gửi lời");

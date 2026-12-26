@@ -444,7 +444,7 @@ impl crate::Engine {
         Some((list.swap_remove(i), start))
     }
 
-    /// AutoComplete (`{"cmd":"autoTextTip"}` → `{"autoTextTip":{…}|null}`): the entry
+    /// AutoComplete (`{"cmd":"buildingBlocks","tip":true}` → `{"autoTextTip":{…}|null}`): the entry
     /// `acceptAutoText` would insert. Nothing while editing is restricted.
     pub fn autotext_tip(&self) -> Option<BlockInfo> {
         let locked = self.sec.read_only

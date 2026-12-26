@@ -1844,7 +1844,7 @@ export interface EditResult {
   formField?: FormFieldInfo;
   /** Form field results are not shaded; absent: they are. */
   formShadingOff?: boolean;
-  /** Answer of `autoTextTip`: the entry suggested at the caret. */
+  /** Answer of `buildingBlocks` with `tip`: the entry suggested at the caret. */
   autoTextTip?: import('./buildingBlocks').BlockInfo | null;
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;

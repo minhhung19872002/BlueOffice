@@ -96,7 +96,7 @@ export function useAutoTextTip(runner: () => Runner | null | undefined): AutoTex
         timer.current = setTimeout(() => {
           void runnerRef
             .current()
-            ?.query({ cmd: 'autoTextTip' })
+            ?.query({ cmd: 'buildingBlocks', tip: true })
             .then((r) => {
               if (turn.current === mine) show(r?.autoTextTip ?? null);
             });

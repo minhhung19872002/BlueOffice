@@ -62,7 +62,8 @@ export interface BlocksOut {
 
 export type BuildingBlockCommand =
   /** Every block (document, user, library) → `blocks.list`. */
-  | { cmd: 'buildingBlocks' }
+  /** `tip`: only the AutoText entry whose name is being typed at the caret → `autoTextTip`. */
+  | { cmd: 'buildingBlocks'; tip?: boolean }
   /** Save the selection as a block. */
   | { cmd: 'saveBuildingBlock'; spec: BlockSpec; store: 'document' | 'user' }
   /** Insert a block: at the caret or — by its gallery — as header / footer of `page`, or as cover page. */
@@ -71,9 +72,7 @@ export type BuildingBlockCommand =
   | { cmd: 'deleteBuildingBlock'; key: string }
   /** AutoText (F3): the block whose name is typed before the caret replaces it. */
   | { cmd: 'expandAutoText' }
-  /** The AutoText entry whose name is being typed at the caret → `autoTextTip`. */
-  | { cmd: 'autoTextTip' }
-  /** Insert the entry `autoTextTip` answers with. */
+  /** Insert the entry the `tip` answers with. */
   | { cmd: 'acceptAutoText' }
   /** Picture of a block → `blocks.preview`. */
   | { cmd: 'buildingBlockPreview'; key: string }

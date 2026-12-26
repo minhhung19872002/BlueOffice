@@ -43,10 +43,10 @@ describe('AutoText suggestions', () => {
     input({ type: 'insert', text: 'c' });
     expect(sent).toEqual([]);
     await pause();
-    expect(sent).toEqual(['autoTextTip']);
+    expect(sent).toEqual(['buildingBlocks']);
     expect(hook.result.current.tip).toBe(ENTRY);
     expect(input({ type: 'key', key: 'Enter' })).toBe(true);
-    expect(sent).toEqual(['autoTextTip', 'acceptAutoText']);
+    expect(sent).toEqual(['buildingBlocks', 'acceptAutoText']);
     expect(hook.result.current.tip).toBeNull();
   });
 

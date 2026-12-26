@@ -1562,6 +1562,7 @@ function EditorInner({
     };
   }, [
     app,
+    dropAutoText,
     platform,
     store,
     fail,
@@ -4699,6 +4700,7 @@ function EditorInner({
     registerObjectCommands(r, hasDoc, () => objectHub.get());
     return r;
   }, [
+    acceptAutoText,
     showMacros,
     togglePaneShown,
     platform,
@@ -5285,7 +5287,7 @@ function EditorInner({
         blocks.map((b) => ({ key: b.key, name: blockLabel(b, (k) => i18nInstance.t(k)) })),
       );
     });
-  }, [dropOpen, galleryControl, galleryName, galleryCategory]);
+  }, [dropOpen, galleryControl, galleryName, galleryCategory, i18nInstance]);
   const scrollerOf = () => view.current?.scroller;
   /** Client rectangle of a rectangle of a page (points), for overlays on the document. */
   const toClient: ToClient = (r) => {

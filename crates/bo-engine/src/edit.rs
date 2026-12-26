@@ -1775,7 +1775,10 @@ impl crate::Engine {
             let r = self.doc_bookmark_command(bc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
-        if v.get("cmd").and_then(serde_json::Value::as_str) == Some("autoTextTip") {
+        // The AutoText suggestion alone, asked at every pause in typing: no list, no layout.
+        if v.get("cmd").and_then(serde_json::Value::as_str) == Some("buildingBlocks")
+            && v.get("tip").and_then(serde_json::Value::as_bool) == Some(true)
+        {
             return Ok(serde_json::json!({ "autoTextTip": self.autotext_tip() }).to_string());
         }
         if let Some(bc) = crate::blocks::BlockCommand::parse(&v) {

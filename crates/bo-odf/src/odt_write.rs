@@ -1322,6 +1322,16 @@ struct Written<'a> {
     changes: &'a [(usize, String)],
 }
 
+/// What a run has besides its text: the lists of [`Written`].
+#[derive(Default)]
+struct RunParts {
+    notes: Vec<String>,
+    boxes: Vec<String>,
+    groups: Vec<(Vec<crate::group::Member>, Vec<String>)>,
+    comments: Vec<Option<String>>,
+    marks: Vec<Option<String>>,
+}
+
 /// (run, item) of the starts and ends of the content controls that begin and end in `runs`;
 /// one around several paragraphs has no element in ODF.
 fn paired_controls(runs: &[bo_model::Run]) -> std::collections::HashSet<(usize, usize)> {
@@ -2454,113 +2464,8 @@ impl Ctx<'_> {
         out.push_str(&format!(
             r#"<text:{tag} text:style-name="{name}"{level}{marks}>"#
         ));
-        let notes: Vec<String> = p
-            .runs
-            .iter()
-            .filter(|r| r.props.del.is_none())
-            .flat_map(|r| &r.content)
-            .filter_map(|c| match c {
-                RunContent::FootnoteRef(id) => Some((false, *id)),
-                RunContent::EndnoteRef(id) => Some((true, *id)),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .map(|(end, id)| self.note(end, id))
-            .collect();
-        let shapes: Vec<&bo_model::Shape> = p
-            .runs
-            .iter()
-            .filter(|r| r.props.del.is_none())
-            .flat_map(|r| &r.content)
-            .filter_map(|c| match c {
-                RunContent::Image(img) => img.shape.as_deref(),
-                _ => None,
-            })
-            .collect();
-        let boxes: Vec<String> = shapes
-            .into_iter()
-            .map(|sh| {
-                let mut inner = String::new();
-                // A linked text box's story is written in its first box only.
-                if let Some(blocks) = sh
-                    .text
-                    .as_ref()
-                    .filter(|_| sh.text_link.as_ref().is_none_or(|l| l.seq == 0))
-                {
-                    let open = std::mem::replace(&mut self.list_open, false);
-                    self.blocks(&mut inner, blocks, None, None, 1);
-                    self.list_open = open;
-                }
-                inner
-            })
-            .collect();
-        // Groups of shapes: each shape's text written like a text box's.
-        let group_imgs: Vec<&bo_model::Image> = p
-            .runs
-            .iter()
-            .filter(|r| r.props.del.is_none())
-            .flat_map(|r| &r.content)
-            .filter_map(|c| match c {
-                RunContent::Image(img)
-                    if img.shape.is_none() && bo_model::diagram::is_group_name(&img.media) =>
-                {
-                    Some(&**img)
-                }
-                _ => None,
-            })
-            .collect();
-        let groups: Vec<(Vec<crate::group::Member>, Vec<String>)> = group_imgs
-            .into_iter()
-            .map(|img| {
-                let members = doc
-                    .media
-                    .get(&img.media)
-                    .and_then(|d| crate::group::members(d, (img.width.0, img.height.0)))
-                    .unwrap_or_default();
-                let texts = members
-                    .iter()
-                    .map(|m| {
-                        let mut inner = String::new();
-                        if let Some(blocks) = &m.shape.text {
-                            let open = std::mem::replace(&mut self.list_open, false);
-                            self.blocks(&mut inner, blocks, None, None, 1);
-                            self.list_open = open;
-                        }
-                        inner
-                    })
-                    .collect();
-                (members, texts)
-            })
-            .collect();
-        // §14.1 office:annotation at a comment's range start (or its mark when it has no
-        // range), §14.2 office:annotation-end at the range end.
-        let comments: Vec<Option<String>> = runs
-            .iter()
-            .filter(|r| r.props.del.is_none())
-            .flat_map(|r| &r.content)
-            .filter_map(|c| match c {
-                RunContent::CommentStart(id) => Some((0, *id)),
-                RunContent::CommentEnd(id) => Some((1, *id)),
-                RunContent::CommentRef(id) => Some((2, *id)),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .into_iter()
-            .map(|(kind, id)| self.comment_mark(kind, id))
-            .collect();
-        // §6.2.1.2 / §6.2.1.3 bookmark start and end of the w:bookmarkStart / w:bookmarkEnd
-        // kept as markup.
-        let marks: Vec<Option<String>> = runs
-            .iter()
-            .filter(|r| r.props.del.is_none())
-            .flat_map(|r| &r.content)
-            .filter_map(|c| match c {
-                RunContent::Markup(raw) => Some(self.bookmark_mark(&raw.xml)),
-                _ => None,
-            })
-            .collect();
-        let mut changes = self.change_marks(&runs);
+        let parts: Vec<RunParts> = runs.iter().map(|r| self.run_parts(r)).collect();
+        let mut changes = self.change_marks(&runs, &parts);
         self.format_marks(p, tp, &run_base, &mut changes);
         if let Some(id) = joined {
             changes.insert(
@@ -2584,21 +2489,99 @@ impl Ctx<'_> {
                 self.joined = Some(id);
             }
         }
+        self.runs(out, &runs, &parts, &changes);
+        out.push_str(&format!("</text:{tag}>"));
+    }
+
+    /// The runs of a paragraph that are not deleted, with the change marks between them.
+    fn runs(
+        &mut self,
+        out: &mut String,
+        runs: &[bo_model::Run],
+        parts: &[RunParts],
+        changes: &[(usize, String)],
+    ) {
+        let mut all = RunParts::default();
+        for (_, p) in runs
+            .iter()
+            .zip(parts)
+            .filter(|(r, _)| r.props.del.is_none())
+        {
+            all.notes.extend_from_slice(&p.notes);
+            all.boxes.extend_from_slice(&p.boxes);
+            all.groups.extend_from_slice(&p.groups);
+            all.comments.extend_from_slice(&p.comments);
+            all.marks.extend_from_slice(&p.marks);
+        }
         write_inline(
             out,
-            &runs,
+            runs,
             &self.text_styles,
             &mut self.pictures,
             &Written {
-                notes: &notes,
-                boxes: &boxes,
-                groups: &groups,
-                comments: &comments,
-                marks: &marks,
-                changes: &changes,
+                notes: &all.notes,
+                boxes: &all.boxes,
+                groups: &all.groups,
+                comments: &all.comments,
+                marks: &all.marks,
+                changes,
             },
         );
-        out.push_str(&format!("</text:{tag}>"));
+    }
+
+    /// What run `r` has besides its text, written before the paragraph is.
+    fn run_parts(&mut self, r: &bo_model::Run) -> RunParts {
+        let doc = self.doc;
+        let mut out = RunParts::default();
+        for c in &r.content {
+            match c {
+                RunContent::FootnoteRef(id) => out.notes.push(self.note(false, *id)),
+                RunContent::EndnoteRef(id) => out.notes.push(self.note(true, *id)),
+                RunContent::Image(img) => {
+                    if let Some(sh) = &img.shape {
+                        // A linked text box's story is written in its first box only.
+                        let text = sh
+                            .text
+                            .as_ref()
+                            .filter(|_| sh.text_link.as_ref().is_none_or(|l| l.seq == 0));
+                        out.boxes.push(self.shape_text(text));
+                    } else if bo_model::diagram::is_group_name(&img.media) {
+                        // Groups of shapes: each shape's text written like a text box's.
+                        let members = doc
+                            .media
+                            .get(&img.media)
+                            .and_then(|d| crate::group::members(d, (img.width.0, img.height.0)))
+                            .unwrap_or_default();
+                        let texts = members
+                            .iter()
+                            .map(|m| self.shape_text(m.shape.text.as_ref()))
+                            .collect();
+                        out.groups.push((members, texts));
+                    }
+                }
+                // §14.1 office:annotation at a comment's range start (or its mark when it has no
+                // range), §14.2 office:annotation-end at the range end.
+                RunContent::CommentStart(id) => out.comments.push(self.comment_mark(0, *id)),
+                RunContent::CommentEnd(id) => out.comments.push(self.comment_mark(1, *id)),
+                RunContent::CommentRef(id) => out.comments.push(self.comment_mark(2, *id)),
+                // §6.2.1.2 / §6.2.1.3 bookmark start and end of the w:bookmarkStart /
+                // w:bookmarkEnd kept as markup.
+                RunContent::Markup(raw) => out.marks.push(self.bookmark_mark(&raw.xml)),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The text of a shape.
+    fn shape_text(&mut self, text: Option<&Vec<Block>>) -> String {
+        let mut inner = String::new();
+        if let Some(blocks) = text {
+            let open = std::mem::replace(&mut self.list_open, false);
+            self.blocks(&mut inner, blocks, None, None, 1);
+            self.list_open = open;
+        }
+        inner
     }
 
     /// A `text:changed-region` (§5.5.2) of `kind` without content; its id.
@@ -2692,7 +2675,7 @@ impl Ctx<'_> {
     /// Change marks of a paragraph's runs (§5.5.7–§5.5.9): `text:change-start` /
     /// `text:change-end` around inserted runs, `text:change` where deleted runs were, each with
     /// its `text:changed-region` (§5.5.2) added to [`Ctx::changes`].
-    fn change_marks(&mut self, runs: &[bo_model::Run]) -> Vec<(usize, String)> {
+    fn change_marks(&mut self, runs: &[bo_model::Run], parts: &[RunParts]) -> Vec<(usize, String)> {
         let mut out = Vec::new();
         let mut i = 0;
         while i < runs.len() {
@@ -2720,18 +2703,25 @@ impl Ctx<'_> {
                 own.push_str(r#" bo:moved="true""#);
             }
             if deleted {
-                let text: String = runs[i..end]
+                // §5.5.4 text:deletion: the content as it was.
+                let kept: Vec<bo_model::Run> = runs[i..end]
                     .iter()
-                    .flat_map(|r| &r.content)
-                    .map(|c| match c {
-                        RunContent::Text(t) => t.as_str(),
-                        RunContent::Tab => "\t",
-                        RunContent::LineBreak => " ",
-                        _ => "",
+                    .map(|r| bo_model::Run {
+                        props: RunProps {
+                            ins: None,
+                            del: None,
+                            ..r.props.clone()
+                        },
+                        content: r.content.clone(),
                     })
                     .collect();
                 let mut shown = String::new();
-                crate::ods::write_text(&mut shown, &text);
+                self.runs(
+                    &mut shown,
+                    &kept,
+                    parts.get(i..end).unwrap_or_default(),
+                    &[],
+                );
                 crate::odt_revision::write_mark(&mut own, "inserted", runs[i].props.ins.as_ref());
                 let body = format!("<text:p>{shown}</text:p>");
                 let id = self.region_with("deletion", &mark.info, &own, &body);

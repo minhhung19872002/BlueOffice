@@ -8166,7 +8166,8 @@
     "saveThemeFile": "Lưu chủ đề…",
     "themeSaved": "Đã lưu chủ đề vào “{{name}}”.",
     "themeApplied": "Đã áp dụng chủ đề từ “{{name}}”.",
-    "noTheme": "Tệp này không có chủ đề để dùng."
+    "noTheme": "Tệp này không có chủ đề để dùng.",
+    "savedInPlace": "Đã lưu “{{name}}”. Thư mục này không cho thay thế tệp nên tệp được ghi trực tiếp; nếu bị gián đoạn khi đang lưu, tệp có thể hỏng."
   },
   "macroViewer": {
     "title": "Macro (VBA) — chỉ xem",
@@ -22938,7 +22939,8 @@
     "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
     "save": "&Lưu",
     "dontSave": "&Không lưu",
-    "cancel": "Huỷ"
+    "cancel": "Huỷ",
+    "failed": "Chưa lưu được tệp “{{name}}”: {{error}}"
   },
   "pdfRound32": {
     "info": "Thông tin...",

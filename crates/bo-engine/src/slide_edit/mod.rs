@@ -82,6 +82,7 @@ mod typed_lang;
 pub mod video;
 pub mod views;
 pub mod zoom;
+mod zoom_summary;
 
 use crate::{DocInfo, Engine, EngineError};
 use bo_model::slide::{Fill, Presentation, Rel, RunProps, ShapeNode, TextBody, TextRun, Xfrm};

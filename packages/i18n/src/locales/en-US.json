@@ -1071,7 +1071,8 @@
       "customizeQat": "Customize the Quick Access Toolbar…"
     },
     "link": {
-      "remove": "Remove link"
+      "remove": "Remove link",
+      "open": "Open link"
     },
     "window": {
       "switch": "Switch windows",
@@ -4564,13 +4565,17 @@
       "title": {
         "summary": "Insert summary zoom",
         "section": "Insert section zoom",
-        "slide": "Insert slide zoom"
+        "slide": "Insert slide zoom",
+        "edit": "Edit summary zoom"
       },
       "hint": {
         "summary": "Pick the first slide of each section: a new summary slide is created before the first one, and sections are created where needed.",
         "section": "Pick the sections to zoom to.",
-        "slide": "Pick the slides to zoom to."
-      }
+        "slide": "Pick the slides to zoom to.",
+        "edit": "Pick the sections the summary zoom shows. Those it shows already keep their options and pictures."
+      },
+      "sections": "Edit summary…",
+      "update": "Update"
     },
     "model3d": {
       "insert": "3D Models",

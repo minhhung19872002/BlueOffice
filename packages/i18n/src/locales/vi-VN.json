@@ -1071,7 +1071,8 @@
       "customizeQat": "Tùy biến thanh truy cập nhanh…"
     },
     "link": {
-      "remove": "Bỏ liên kết"
+      "remove": "Bỏ liên kết",
+      "open": "Mở liên kết"
     },
     "window": {
       "switch": "Chuyển cửa sổ",
@@ -4564,13 +4565,17 @@
       "title": {
         "summary": "Chèn thu phóng tổng quan",
         "section": "Chèn thu phóng phần",
-        "slide": "Chèn thu phóng trang chiếu"
+        "slide": "Chèn thu phóng trang chiếu",
+        "edit": "Sửa thu phóng tổng quan"
       },
       "hint": {
         "summary": "Chọn trang đầu của mỗi phần: một trang tổng quan mới được tạo trước trang đầu tiên, các phần được tạo khi cần.",
         "section": "Chọn các phần cần thu phóng.",
-        "slide": "Chọn các trang cần thu phóng."
-      }
+        "slide": "Chọn các trang cần thu phóng.",
+        "edit": "Chọn các phần mà thu phóng tổng quan hiển thị. Phần đang có giữ nguyên tùy chọn và ảnh."
+      },
+      "sections": "Sửa phần tổng quan…",
+      "update": "Cập nhật"
     },
     "model3d": {
       "insert": "Mô hình 3D",

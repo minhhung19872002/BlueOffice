@@ -7,6 +7,7 @@ import { InkStrokes, zoomCss } from './showTools';
 import toolStyles from './showTools.module.css';
 import type { ShowPos } from './player';
 import { fit } from './show';
+import { LinkEcho, useFollowedLinks } from './showLinks';
 import { ShowCache, ShowStage } from './ShowStage';
 import styles from './SlideEditor.module.css';
 
@@ -28,9 +29,11 @@ export function AudienceView({ platform, channel }: AudienceViewProps) {
   // Closing the editor releases the decoded pictures (CORE-PERF-001).
   useEffect(() => () => images.clear(), [images]);
   const [info, setInfo] = useState<DocInfo | null>(null);
-  const cache = useMemo(() => new ShowCache(engine), [engine]);
   const [show, setShow] = useState({ slide: 0, black: false, ended: false });
   const [tools, setTools] = useState<AudienceTools | null>(null);
+  // While the show is recorded, a slide plays without its earlier recording.
+  const recording = tools?.recording ?? false;
+  const cache = useMemo(() => new ShowCache(engine, '', recording), [engine, recording]);
   const [pos, setPos] = useState<ShowPos & { from: number | null }>({
     slide: 0,
     click: 0,
@@ -149,6 +152,7 @@ export function AudienceScreen({
   children,
 }: AudienceScreenProps) {
   const { t } = useTranslation();
+  useFollowedLinks(engine, cache, info ? tools : null);
   const count = info?.pageCount ?? 0;
   const page = info?.pages[Math.min(show.slide, Math.max(0, count - 1))] ?? {
     width: 960,
@@ -198,6 +202,13 @@ export function AudienceScreen({
                 play: t('slideEditor.playMedia'),
                 unsupported: t('slideEditor.mediaUnsupported'),
               }}
+            />
+            <LinkEcho
+              engine={engine}
+              cache={cache}
+              tools={tools}
+              slide={pos.slide}
+              scale={box.width / page.width}
             />
             <InkStrokes strokes={tools?.ink ?? []} slide={page} />
           </div>

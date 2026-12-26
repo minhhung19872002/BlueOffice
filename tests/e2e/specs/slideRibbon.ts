@@ -37,7 +37,7 @@ const MENU_OF: Record<string, string> = {
 
 /** Commands of the title bar, and those of File › Export. */
 const TITLE_BAR = new Set(['file.save', 'edit.undo', 'edit.redo']);
-const FILE_EXPORT = new Set(['file.exportPng', 'file.exportVideo']);
+const FILE_EXPORT = new Set(['file.exportPng', 'file.exportVideo', 'design.saveThemeFile']);
 
 /** The button of command `id` on the open ribbon tab, its menu opened when it is in one. */
 export async function slideCommand(page: Page, id: string): Promise<Locator> {

@@ -340,6 +340,8 @@ pub const CT_THEME: &str = "application/vnd.openxmlformats-officedocument.theme+
 /// Content type of the theme manager part of a theme file (the main part of
 /// `.thmx` packages, black-box observation of theme files).
 pub const CT_THEME_MANAGER: &str = "application/vnd.openxmlformats-officedocument.themeManager+xml";
+/// Relationship type of an image part (ECMA-376 Part 1, §15.2.14).
+const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 /// ECMA-376 Part 1, §14.2.7 theme relationship.
 pub const REL_THEME: &str =
     "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
@@ -395,6 +397,12 @@ fn root_local_name(xml: &str) -> Option<String> {
 /// manager main part (`a:themeManager`, §20.1.6.11) with a theme relationship
 /// (§14.2.7) to `theme1.xml`.
 pub fn thmx_package(theme_xml: &[u8]) -> Result<Vec<u8>> {
+    thmx_package_with(theme_xml, &[])
+}
+
+/// [`thmx_package`] with the pictures of the theme's fills (§20.1.8.14 blipFill in the
+/// §20.1.4.1.15 fmtScheme): each becomes a part beside the theme, under its own id.
+pub fn thmx_package_with(theme_xml: &[u8], pictures: &[ThemePicture]) -> Result<Vec<u8>> {
     const DIR: &str = "/theme/theme";
     let manager = format!(
         r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>{}<a:themeManager xmlns:a="{NS_A}"/>"#,
@@ -426,17 +434,89 @@ pub fn thmx_package(theme_xml: &[u8]) -> Result<Vec<u8>> {
             mode: TargetMode::Internal,
         }],
     );
+    let mut rels = Vec::new();
+    for (n, p) in pictures.iter().enumerate() {
+        let file = format!("image{}.{}", n + 1, p.ext);
+        pkg.add_part(
+            &format!("/theme/media/{file}"),
+            &p.content_type,
+            p.data.clone(),
+        )
+        .map_err(opc)?;
+        rels.push(Relationship {
+            id: p.id.clone(),
+            rel_type: REL_IMAGE.into(),
+            target: format!("../media/{file}"),
+            mode: TargetMode::Internal,
+        });
+    }
+    if !rels.is_empty() {
+        pkg.set_relationships(&format!("{DIR}/theme1.xml"), &rels);
+    }
     pkg.write().map_err(opc)
+}
+
+/// A picture a theme part refers to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThemePicture {
+    /// Relationship id used in the theme.
+    pub id: String,
+    /// File extension, lower case.
+    pub ext: String,
+    /// Content type.
+    pub content_type: String,
+    /// The file.
+    pub data: Vec<u8>,
+}
+
+/// The pictures of theme part `theme` of a package (internal image relationships).
+fn theme_pictures(pkg: &Package, theme: &str) -> Vec<ThemePicture> {
+    let Ok(types) = pkg.content_types() else {
+        return Vec::new();
+    };
+    pkg.relationships(theme)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|r| r.mode == TargetMode::Internal && r.rel_type.ends_with("/image"))
+        .filter_map(|r| {
+            let name = bo_opc::resolve_target(theme, &r.target);
+            let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+            Some(ThemePicture {
+                id: r.id,
+                ext,
+                content_type: types.get(&name)?.to_string(),
+                data: pkg.part(&name)?.data.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The theme of a saved document, workbook, presentation or theme file as a theme file of
+/// its own, with the theme's pictures; `None` when the file has no theme.
+pub fn thmx_of(bytes: &[u8]) -> Option<Result<Vec<u8>>> {
+    let pkg = Package::read(bytes, &Limits::default()).ok()?;
+    let (part, xml) = theme_part_of_thmx(&pkg).or_else(|| {
+        let part = theme_part_of(&pkg)?;
+        let xml = pkg.part(&part)?.data.clone();
+        Some((part, xml))
+    })?;
+    Some(thmx_package_with(&xml, &theme_pictures(&pkg, &part)))
 }
 
 /// The theme part of a saved document, workbook or presentation (the theme of the
 /// main part — for a presentation, of its first slide master).
 pub fn theme_of_package(bytes: &[u8]) -> Option<Vec<u8>> {
     let pkg = Package::read(bytes, &Limits::default()).ok()?;
+    let part = theme_part_of(&pkg)?;
+    pkg.part(&part).map(|p| p.data.clone())
+}
+
+/// Name of that theme part.
+fn theme_part_of(pkg: &Package) -> Option<String> {
     let main = pkg.related_part("/", REL_OFFICE_DOCUMENT).ok()??;
     // WordprocessingML (§11.3.10) and SpreadsheetML (§12.3.23): theme of the main part.
     if let Some(t) = pkg.related_part(&main, REL_THEME).ok()? {
-        return pkg.part(&t).map(|p| p.data.clone());
+        return Some(t);
     }
     // PresentationML: the first slide master's theme (§13.3.6 → §13.3.10 → §14.2.7).
     let master = pkg
@@ -445,8 +525,7 @@ pub fn theme_of_package(bytes: &[u8]) -> Option<Vec<u8>> {
             "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster",
         )
         .ok()??;
-    let t = pkg.related_part(&master, REL_THEME).ok()??;
-    pkg.part(&t).map(|p| p.data.clone())
+    pkg.related_part(&master, REL_THEME).ok()?
 }
 
 #[cfg(test)]

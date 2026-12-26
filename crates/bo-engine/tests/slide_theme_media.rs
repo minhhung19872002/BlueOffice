@@ -269,3 +269,45 @@ fn a_missing_picture_leaves_no_dangling_relationship() {
     let pkg = Package::read(&out, &Limits::default()).unwrap();
     assert!(!text(&pkg, "/ppt/theme/theme1.xml").contains("rId5"));
 }
+
+/// The theme of the open deck, saved as a theme file: its picture is in it and shows again
+/// where the file is applied.
+#[test]
+fn a_saved_theme_file_holds_the_picture_of_the_theme() {
+    let deck = themed_deck().write().unwrap();
+    let mut e = open(&deck);
+    let file = e.theme_file().unwrap();
+    keep("saved-theme.thmx", &file);
+    // The same with the master view open, and from the bytes of the deck (`bo-cli convert`).
+    run(&mut e, &json!({"cmd":"masterView","on":true}));
+    assert_eq!(holds_picture(&e.theme_file().unwrap()), 1);
+    let direct = bo_engine::variant::thmx_of(&deck).unwrap().unwrap();
+    assert_eq!(holds_picture(&direct), 1);
+    // A theme file re-saved keeps it too.
+    assert_eq!(
+        holds_picture(&bo_engine::variant::thmx_of(&file).unwrap().unwrap()),
+        1
+    );
+
+    let pkg = Package::read(&file, &Limits::default()).unwrap();
+    let rels = pkg.relationships("/theme/theme/theme1.xml").unwrap();
+    assert_eq!(rels.len(), 1);
+    let part = bo_opc::resolve_target("/theme/theme/theme1.xml", &rels[0].target);
+    assert_eq!(pkg.part(&part).unwrap().data, png());
+    assert_eq!(
+        pkg.content_types().unwrap().get(&part),
+        Some("image/png"),
+        "{part}"
+    );
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&file);
+    let mut other = open(&corpus(PLAIN));
+    run(&mut other, &json!({"cmd":"applyTheme","file":b64}));
+    let saved = other.save_pptx().unwrap();
+    assert_eq!(holds_picture(&saved), 1);
+    let pkg = Package::read(&saved, &Limits::default()).unwrap();
+    assert!(pkg
+        .parts()
+        .iter()
+        .any(|p| p.name.contains("/media/") && p.data == png()));
+}

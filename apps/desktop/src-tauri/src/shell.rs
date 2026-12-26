@@ -56,10 +56,26 @@ pub fn parse_auth_callback(url: &str) -> Option<String> {
     matches!(action.trim_end_matches('/'), "auth" | "auth/oidc").then(|| url.to_owned())
 }
 
-/// Opens only web pages in the system browser (sign-in); anything else is refused.
+/// A mail link (RFC 6068): an address and at most the fields a link of a document sets.
+/// Others are refused: some mail programs attach a local file named in `attach`.
+fn is_mail_url(lower: &str) -> bool {
+    let Some(rest) = lower.strip_prefix("mailto:") else {
+        return false;
+    };
+    let (to, query) = rest.split_once('?').unwrap_or((rest, ""));
+    to.contains('@')
+        && !to.starts_with(['-', '/'])
+        && query.split('&').all(|f| {
+            let name = f.split('=').next().unwrap_or("");
+            matches!(name, "" | "subject" | "body" | "cc" | "bcc")
+        })
+}
+
+/// Opens only web pages in the system browser and mail links in the mail program;
+/// anything else is refused.
 pub fn external_url(url: &str) -> Result<&str, String> {
     let lower = url.to_ascii_lowercase();
-    let ok = (lower.starts_with("https://") || lower.starts_with("http://"))
+    let ok = (lower.starts_with("https://") || lower.starts_with("http://") || is_mail_url(&lower))
         && url.len() <= 8192
         && !url
             .chars()
@@ -67,7 +83,7 @@ pub fn external_url(url: &str) -> Result<&str, String> {
     if ok {
         Ok(url)
     } else {
-        Err("only http(s) URLs can be opened".into())
+        Err("only http(s) and mailto URLs can be opened".into())
     }
 }
 
@@ -422,6 +438,21 @@ mod tests {
         let reqs = classify_args([cb, "--bluedoc://auth?code=2&state=s"]);
         assert!(matches!(&reqs[0], LaunchRequest::Auth { url } if url == cb));
         assert!(matches!(&reqs[1], LaunchRequest::Auth { url } if url.ends_with("code=2&state=s")));
+    }
+
+    #[test]
+    fn opens_plain_mail_links() {
+        assert!(external_url("mailto:lienhe@example.vn").is_ok());
+        assert!(external_url(
+            "MAILTO:a@example.vn,b@example.vn?subject=Xin%20ch%C3%A0o&cc=c@example.vn"
+        )
+        .is_ok());
+        assert!(external_url("mailto:a@example.vn?attach=C:/Users/a/secret.txt").is_err());
+        assert!(external_url("mailto:a@example.vn?subject=x&attachment=/etc/passwd").is_err());
+        assert!(external_url("mailto:").is_err());
+        assert!(external_url("mailto:?body=x").is_err());
+        assert!(external_url("mailto:a@example.vn?subject=a b").is_err());
+        assert!(external_url("mailto:a@example.vn\" & calc").is_err());
     }
 
     #[test]

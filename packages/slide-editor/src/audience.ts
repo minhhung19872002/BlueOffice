@@ -31,6 +31,10 @@ export interface AudienceTools {
   narration?: boolean;
   /** Without animation (`showAnimation="0"`): every effect shown at once. */
   still?: boolean;
+  /** The show is being recorded: slides play without their earlier recording (SLIDE-REC-001). */
+  recording?: boolean;
+  /** Links that ran (SLIDE-ACTION-001). */
+  links?: import('./showLinks').ShowLinkState;
   /** The presenter's window on this computer makes the sound: this screen is silent. */
   silent?: boolean;
 }

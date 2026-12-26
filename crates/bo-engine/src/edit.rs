@@ -1825,6 +1825,14 @@ impl crate::Engine {
         }
     }
 
+    /// Clock of a host whose `std` has none (browser WASM): Unix milliseconds and local time
+    /// minus UTC in minutes, for the date fields of new handout / notes masters. The
+    /// document's own clock stays as [`Engine::set_clock_ms`] left it.
+    pub fn set_host_clock(ms: i64, utc_offset_minutes: i32) {
+        crate::slide_edit::page_master::set_host_clock_ms(ms);
+        crate::slide_edit::page_master::set_utc_offset_minutes(utc_offset_minutes);
+    }
+
     pub(crate) fn apply_clock_ms(&mut self, ms: i64) {
         let local = self
             .utc_offset_min

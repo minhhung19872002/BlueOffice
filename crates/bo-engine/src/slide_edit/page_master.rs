@@ -383,12 +383,31 @@ pub(crate) fn set_utc_offset_minutes(minutes: i32) {
     UTC_OFFSET_MIN.store(minutes, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Clock of a host whose `std` has none (browser WASM), Unix milliseconds; 0: not told yet.
+static HOST_CLOCK_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Remember the host's clock for new date fields (`Engine::set_host_clock`).
+pub(crate) fn set_host_clock_ms(ms: i64) {
+    HOST_CLOCK_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Today's local date as `MM/DD/YYYY`, the cached text of a new date field.
 fn today_mdy() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs()) as i64
-        + i64::from(UTC_OFFSET_MIN.load(std::sync::atomic::Ordering::Relaxed)) * 60;
+    use std::sync::atomic::Ordering::Relaxed;
+    let host = Some(HOST_CLOCK_MS.load(Relaxed)).filter(|ms| *ms > 0);
+    mdy(
+        crate::review::system_ms().or(host),
+        UTC_OFFSET_MIN.load(Relaxed),
+    )
+}
+
+/// `ms` (Unix) as `MM/DD/YYYY` `offset` minutes east of UTC. Without a clock the field has
+/// no cached date: it is worked out when the field is drawn, never shown as 1970.
+fn mdy(ms: Option<i64>, offset: i32) -> String {
+    let Some(ms) = ms else {
+        return String::new();
+    };
+    let secs = ms.div_euclid(1000) + i64::from(offset) * 60;
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     format!("{m:02}/{d:02}/{y}")
 }
@@ -1371,4 +1390,18 @@ pub(crate) fn view_out(pres: &Presentation, ed: &SlideEditor) -> Option<PageMast
         per_page: pv.per_page,
         slots,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_come_from_the_clock_told() {
+        // 2026-12-26T20:30:00Z is the 27th seven hours east.
+        let ms = Some(1_798_317_000_000);
+        assert_eq!(mdy(ms, 0), "12/26/2026");
+        assert_eq!(mdy(ms, 7 * 60), "12/27/2026");
+        assert_eq!(mdy(None, 0), "");
+    }
 }

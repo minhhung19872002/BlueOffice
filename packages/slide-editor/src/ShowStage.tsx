@@ -36,12 +36,14 @@ export class ShowCache {
   private readonly map = new Map<number, Promise<SlideShowInfo | null>>();
   private readonly done = new Map<number, SlideShowInfo>();
 
-  private recording = false;
-
-  /** `tag` only distinguishes caches built for different runs (React memo key). */
+  /**
+   * `tag` only distinguishes caches built for different runs (React memo key);
+   * `recording`: see `clear`.
+   */
   constructor(
     private readonly engine: EngineHost,
     readonly tag = '',
+    private recording = false,
   ) {}
 
   get(slide: number): Promise<SlideShowInfo | null> {

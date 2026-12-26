@@ -2411,6 +2411,7 @@
       "stdErrors": "Sai số chuẩn",
       "pareto": "Pareto (sắp theo tần số)",
       "cumulative": "Phần trăm tích lũy",
+      "chart": "Vẽ biểu đồ",
       "variables": "Số biến",
       "count": "Số lượng số ngẫu nhiên",
       "distribution": "Phân phối",
@@ -2420,6 +2421,7 @@
         "bernoulli": "Bernoulli",
         "binomial": "Nhị thức",
         "poisson": "Poisson",
+        "patterned": "Theo mẫu",
         "discrete": "Rời rạc"
       },
       "params": {
@@ -2429,7 +2431,12 @@
         "sd": "Độ lệch chuẩn",
         "p": "Giá trị p",
         "trials": "Số phép thử",
-        "lambda": "Lambda"
+        "lambda": "Lambda",
+        "from": "Từ",
+        "to": "Đến",
+        "step": "Bước nhảy",
+        "each": "Lặp mỗi số",
+        "times": "Lặp cả dãy"
       },
       "seed": "Hạt giống ngẫu nhiên (không bắt buộc)",
       "samplingMethod": "Phương pháp lấy mẫu",
@@ -2441,6 +2448,9 @@
       "confidenceLevel": "Mức tin cậy bổ sung",
       "residuals": "Phần dư",
       "stdResiduals": "Phần dư chuẩn hóa",
+      "residualPlots": "Biểu đồ phần dư",
+      "lineFitPlots": "Biểu đồ giá trị ước lượng",
+      "normalPlot": "Bảng và biểu đồ xác suất chuẩn",
       "inverse": "Biến đổi ngược",
       "output": "Kết quả",
       "newSheet": "Trang tính mới",
@@ -6524,6 +6534,10 @@
     "close": "Đóng",
     "nameRequired": "Hãy nhập tên.",
     "sessionNote": "Danh sách hàng, cột ẩn được giữ đến khi đóng tệp; mở lại tệp thì dạng xem chỉ áp dụng lại bộ lọc.",
+    "ownTitle": "Dạng xem riêng của trang tính",
+    "ownNotice": "Bạn đang ở dạng xem riêng: những gì bạn lọc hoặc ẩn ở đây chỉ mình bạn thấy.",
+    "ownLeave": "Rời dạng xem riêng",
+    "ownSortRefused": "Sắp xếp làm dời ô nên mọi người đều thấy. Hãy rời dạng xem riêng trước.",
     "tempTitle": "Dạng xem tạm của trang tính",
     "tempHint": "Chỉ lưu trên máy này trong phiên làm việc: thu phóng, vị trí cuộn và vùng chọn. Tệp và người cùng soạn không bị ảnh hưởng.",
     "tempSave": "Giữ dạng xem hiện tại",
@@ -19442,6 +19456,7 @@
       },
       "view": {
         "tempViews": "Dạng xem tạm…",
+        "ownView": "Dạng xem riêng của tôi",
         "normal": "Thường",
         "pageBreakPreview": "Xem ngắt trang",
         "pageLayout": "Bố cục trang",

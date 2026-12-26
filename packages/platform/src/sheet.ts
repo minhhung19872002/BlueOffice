@@ -228,6 +228,8 @@ export const MERGED_SIZE = 'merged cells of different sizes';
 
 /** Refusal of inserted or deleted cells that would tear a table or a pivot report. */
 export const TABLE_PART = 'part of a table';
+/** Refusal of a sort in an own view of the sheet: it would move the cells of everybody. */
+export const OWN_VIEW_SORT = 'sorting moves the shared cells';
 /** Engine error text of a wrong sheet / workbook protection password. */
 export const WRONG_PROTECTION_PASSWORD = 'wrong protection password';
 
@@ -1749,7 +1751,9 @@ export type AnalysisRandomDist =
   | { kind: 'bernoulli'; p: number }
   | { kind: 'binomial'; p: number; trials: number }
   | { kind: 'poisson'; lambda: number }
-  | { kind: 'discrete' };
+  | { kind: 'discrete' }
+  /** `from`, `from + step`, … `to`: each number `each` times, the run `times` times. */
+  | { kind: 'patterned'; from: number; to: number; step: number; each: number; times: number };
 
 /** An analysis tool with its options (`bo_sheet::analysis::Tool`). */
 export type AnalysisTool =
@@ -1780,9 +1784,21 @@ export type AnalysisTool =
       varA: number;
       varB: number;
     }
-  | { tool: 'expSmoothing'; labels?: boolean; damping?: number; stdErrors?: boolean }
-  | { tool: 'movingAverage'; labels?: boolean; interval?: number; stdErrors?: boolean }
-  | { tool: 'histogram'; labels?: boolean; pareto?: boolean; cumulative?: boolean }
+  | {
+      tool: 'expSmoothing';
+      labels?: boolean;
+      damping?: number;
+      stdErrors?: boolean;
+      chart?: boolean;
+    }
+  | {
+      tool: 'movingAverage';
+      labels?: boolean;
+      interval?: number;
+      stdErrors?: boolean;
+      chart?: boolean;
+    }
+  | { tool: 'histogram'; labels?: boolean; pareto?: boolean; cumulative?: boolean; chart?: boolean }
   | {
       tool: 'random';
       columns: number;
@@ -1803,6 +1819,9 @@ export type AnalysisTool =
       confidence?: number;
       residuals?: boolean;
       stdResiduals?: boolean;
+      residualPlots?: boolean;
+      lineFitPlots?: boolean;
+      normalPlot?: boolean;
     }
   | { tool: 'fourier'; labels?: boolean; inverse?: boolean };
 

@@ -2411,6 +2411,7 @@
       "stdErrors": "Standard errors",
       "pareto": "Pareto (sorted histogram)",
       "cumulative": "Cumulative percentage",
+      "chart": "Draw a chart",
       "variables": "Number of variables",
       "count": "Number of random numbers",
       "distribution": "Distribution",
@@ -2420,6 +2421,7 @@
         "bernoulli": "Bernoulli",
         "binomial": "Binomial",
         "poisson": "Poisson",
+        "patterned": "Patterned",
         "discrete": "Discrete"
       },
       "params": {
@@ -2429,7 +2431,12 @@
         "sd": "Standard deviation",
         "p": "p value",
         "trials": "Number of trials",
-        "lambda": "Lambda"
+        "lambda": "Lambda",
+        "from": "From",
+        "to": "To",
+        "step": "In steps of",
+        "each": "Repeat each number",
+        "times": "Repeat the sequence"
       },
       "seed": "Random seed (optional)",
       "samplingMethod": "Sampling method",
@@ -2441,6 +2448,9 @@
       "confidenceLevel": "Additional confidence level",
       "residuals": "Residuals",
       "stdResiduals": "Standardized residuals",
+      "residualPlots": "Chart the residuals",
+      "lineFitPlots": "Chart the fitted values",
+      "normalPlot": "Normal probability table and chart",
       "inverse": "Inverse",
       "output": "Output options",
       "newSheet": "New worksheet",
@@ -6524,6 +6534,10 @@
     "close": "Close",
     "nameRequired": "Enter a name.",
     "sessionNote": "Exact hidden rows and columns are kept until the file is closed; after reopening, a view re-applies its filter.",
+    "ownTitle": "Own view of the sheet",
+    "ownNotice": "You are in your own view: what you filter or hide here is seen only by you.",
+    "ownLeave": "Leave own view",
+    "ownSortRefused": "Sorting moves the cells, so everybody would see it. Leave your own view first.",
     "tempTitle": "Temporary sheet views",
     "tempHint": "Kept on this device for this session only: zoom, scroll position and selection. The file and other co-authors are not affected.",
     "tempSave": "Keep current view",
@@ -19442,6 +19456,7 @@
       },
       "view": {
         "tempViews": "Temporary Views",
+        "ownView": "My Own View",
         "normal": "Normal",
         "pageBreakPreview": "Page Break Preview",
         "pageLayout": "Page Layout",

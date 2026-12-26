@@ -95,9 +95,7 @@ test('a pivot of related tables is filtered by its measures', async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-test('query steps fill, pivot and number the rows; an added column survives a refresh', async ({
-  page,
-}) => {
+test('query steps fill down and pivot; an added column survives a refresh', async ({ page }) => {
   const errors = await openSheet(page);
   await page.getByRole('tab', { name: 'Dữ liệu', exact: true }).click();
   const csv = 'Vùng,Quý,SL\r\nBắc,Q1,5\r\n,Q2,7\r\nNam,Q1,1\r\n,Q2,4\r\n';
@@ -219,5 +217,43 @@ test('a form control takes its page when it prints and none when it does not', a
   await dlg.getByTestId('format-control-ok').click();
   await expect(dlg).toBeHidden();
   await preview('Trang 1 / 1');
+  expect(errors).toEqual([]);
+});
+
+test('analysis tools draw their charts and make patterned numbers', async ({ page }) => {
+  const errors = await openSheet(page);
+  await typeAt(page, 'A1', ['1', '2', '3', '4'], 'Enter');
+  await goTo(page, 'A1:A4');
+  await page.getByRole('tab', { name: 'Dữ liệu', exact: true }).click();
+  await page.locator('[data-command="data.analysis"]').click();
+  const dlg = page.getByTestId('analysis-dialog');
+  await dlg.getByTestId('analysis-tool').selectOption('histogram');
+  await dlg.getByTestId('analysis-chart').check();
+  await dlg.getByTestId('analysis-ok').click();
+  await expect(dlg).toBeHidden();
+  // hand: 4 values make 2 bins, up to 2.5 and up to 4, with two values each.
+  await expectInput(page, 'B2', '2');
+  await expectInput(page, 'B3', '2');
+  // The chart stands two columns right of the table: a click in it selects it.
+  const canvas = page.getByTestId('sheet-canvas');
+  await canvas.click({ position: { x: 420, y: 60 } });
+  await expect(page.locator('[data-testid="chart-selection"][data-chart="0"]')).toBeVisible();
+  await canvas.screenshot({ path: test.info().outputPath('histogram.png') });
+  await page.keyboard.press('Escape');
+
+  await page.locator('[data-command="data.analysis"]').click();
+  await dlg.getByTestId('analysis-tool').selectOption('random');
+  await dlg.getByTestId('analysis-dist').selectOption('patterned');
+  await dlg.getByTestId('analysis-p2').fill('3');
+  await dlg.getByTestId('analysis-each').fill('2');
+  await dlg.getByTestId('analysis-times').fill('2');
+  await dlg.getByTestId('analysis-ok').click();
+  await expect(dlg).toBeHidden();
+  // hand: 1 1 2 2 3 3, twice.
+  await expectInput(page, 'A2', '1');
+  await expectInput(page, 'A3', '2');
+  await expectInput(page, 'A7', '1');
+  await expectInput(page, 'A12', '3');
+  await expectInput(page, 'A13', '');
   expect(errors).toEqual([]);
 });

@@ -165,7 +165,7 @@ mod tests {
             "adj1=val 1 adj2=val 2"
         );
         // A shape without adjust values has an empty list; an unknown one keeps what it had.
-        assert!(full_adjust_list("rect", &[g("adj", 1)]).is_empty());
+        assert_eq!(full_adjust_list("rect", &[g("adj", 1)]), [] as [Guide; 0]);
         assert_eq!(full_adjust_list("noSuchShape", &[g("adj", 1)]).len(), 1);
     }
 }

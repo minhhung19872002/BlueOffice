@@ -96,4 +96,4 @@ Test: `each_key_changes_the_drawing_in_place`, `an_older_drawing_or_other_settin
   `editor_objtext.rs`, `editor_report20.rs`, `editor_tools.rs`, `editor_tools_tests.rs`, `editor_typing31_tests.rs`*,
   `editor_window.rs`, `editor_xrefs31.rs`*, `lib.rs`, `reader_menus24_win.rs`, `reader_typed31.rs`*, `reader_view.rs`
 
-Dễ xung đột khi gộp: `text.rs`, `lib.rs` (bo-pdfread) và `reader_view.rs`, `reader_menus24_win.rs` (BlueReader); mỗi tệp chỉ sửa ít dòng.
+Dễ xung đột khi gộp: `text.rs`, `lib.rs` (bo-pdfread) và `reader_view.rs`, `reader_menus24_win.rs` (BlueReader). `reader_view.rs` đổi khoảng 70 dòng, ba tệp kia ít hơn.

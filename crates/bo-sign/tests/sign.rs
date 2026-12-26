@@ -217,6 +217,7 @@ fn pdf_signs_an_empty_field_in_place() {
         rect: [10.0, 10.0, 110.0, 60.0],
         content: b"0 0 100 50 re S".to_vec(),
         image: None,
+        also: Vec::new(),
     };
     for name in ["a.Ch\u{ee}", "pl(ain"] {
         let o = SignOptions {
@@ -279,4 +280,60 @@ fn certificate_details_for_people() {
     );
     assert_eq!(bo_sign::trust::certificates_in_file(der), [der.to_vec()]);
     assert_eq!(bo_sign::trust::certificates_in_file(b"hello").len(), 0);
+}
+
+#[test]
+fn pdf_locks_the_document_and_shows_the_signature_on_more_pages() {
+    let look = bo_sign::pdf::VisibleSignature {
+        page: 0,
+        rect: [10.0, 10.0, 110.0, 60.0],
+        content: b"0 0 100 50 re S".to_vec(),
+        image: None,
+        also: vec![
+            (0, [10.0, 10.0, 110.0, 60.0]),
+            (1, [20.0, 10.0, 120.0, 60.0]),
+        ],
+    };
+    let o = SignOptions {
+        lock: true,
+        ..opts()
+    };
+    let signed = bo_sign::pdf::sign_pdf_visible(&sample_pdf(), signer(), &o, None, &look).unwrap();
+    let sigs = verify_pdf(&signed).unwrap();
+    assert!(sigs.len() == 1 && sigs[0].covers_whole_file && !sigs[0].certified);
+    let doc = lopdf::Document::load_mem(&signed).unwrap();
+    let annots = |page: u32| -> Vec<lopdf::Dictionary> {
+        let page = doc.get_object((page, 0)).unwrap().as_dict().unwrap();
+        let list = page.get(b"Annots").unwrap().as_array().unwrap();
+        list.iter()
+            .map(|a| doc.dereference(a).unwrap().1.as_dict().unwrap().clone())
+            .collect()
+    };
+    let (first, second) = (annots(4), annots(5));
+    assert_eq!((first.len(), second.len()), (1, 1), "each page once");
+    let kind = |d: &lopdf::Dictionary| d.get(b"Subtype").unwrap().as_name().unwrap().to_vec();
+    assert_eq!(kind(&first[0]), b"Widget");
+    assert_eq!(kind(&second[0]), b"Stamp");
+    assert!(second[0].has(b"AP") && !second[0].has(b"V"));
+    // Table 236 and §12.8.2.4.
+    let get =
+        |d: &lopdf::Dictionary, k: &[u8]| doc.dereference(d.get(k).unwrap()).unwrap().1.clone();
+    let lock = get(&first[0], b"Lock");
+    let lock = lock.as_dict().unwrap();
+    assert_eq!(lock.get(b"P").unwrap().as_i64().unwrap(), 1);
+    let v = get(&first[0], b"V");
+    let refs = v.as_dict().unwrap().get(b"Reference").unwrap();
+    let r = refs.as_array().unwrap()[0].as_dict().unwrap();
+    let method = r.get(b"TransformMethod").unwrap().as_name().unwrap();
+    assert_eq!(method, b"FieldMDP");
+    // An empty field of the document takes the lock too.
+    let o = SignOptions {
+        lock: true,
+        field: Some("pl(ain".into()),
+        ..opts()
+    };
+    let signed = sign_pdf(&form_pdf(), signer(), &o).unwrap();
+    let doc = lopdf::Document::load_mem(&signed).unwrap();
+    let field = doc.get_object((6, 0)).unwrap().as_dict().unwrap();
+    assert!(field.has(b"Lock") && field.has(b"V"));
 }

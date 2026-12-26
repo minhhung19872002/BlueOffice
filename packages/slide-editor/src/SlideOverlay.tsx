@@ -83,6 +83,8 @@ export function inBox(b: SlideBox, x: number, y: number, tol = 0): boolean {
 export interface SlideOverlayProps {
   /** Slide size in points. */
   slide: { width: number; height: number };
+  /** The slide on screen: `edit` is still the one before until the engine has gone there. */
+  index?: number;
   /** Displayed width in CSS pixels. */
   width: number;
   edit: SlideEditResult | null;
@@ -189,6 +191,7 @@ function boxRect(b: SlideBox, className: string | undefined, key?: string | numb
  */
 export function SlideOverlay({
   slide,
+  index,
   width,
   edit,
   preview,
@@ -280,6 +283,10 @@ export function SlideOverlay({
   // here and its selection drawn at once, the engine's own click confirms it.
   const hitBoxes = useRef<{ slide: number; boxes: SlideShapeBoxes } | null>(null);
   const boxesAsked = useRef(false);
+  // What is known of the slide before says nothing about a click on this one.
+  const arrived = index === undefined || edit?.slide === index;
+  const knownBoxes = () =>
+    arrived && hitBoxes.current?.slide === edit?.slide ? hitBoxes.current?.boxes : undefined;
   const ensureBoxes = () => {
     if (hitBoxes.current || boxesAsked.current || !edit) return;
     boxesAsked.current = true;
@@ -520,8 +527,10 @@ export function SlideOverlay({
     const extend = e.shiftKey || ctrl;
     const g = gesture.current;
     // As drawn: the engine may not have answered the click before this one.
-    const selectedIds = new Set(opt?.ids ?? (edit?.selection ?? []).map((x) => x.id));
-    const known = hitBoxes.current?.slide === edit?.slide ? hitBoxes.current?.boxes : undefined;
+    const selectedIds = new Set(
+      opt?.ids ?? (arrived ? (edit?.selection ?? []) : []).map((x) => x.id),
+    );
+    const known = knownBoxes();
     // What is typed from here on is for what this press hits.
     const waits = !extend && !painting;
     const own: { double: (() => void) | null } = { double: null };
@@ -707,7 +716,7 @@ export function SlideOverlay({
     if (!drag.current && svgRef.current) {
       // The I-beam where a click goes into a text, the move pointer where it takes a shape.
       const p = toPt(e);
-      const boxes = hitBoxes.current?.slide === edit?.slide ? hitBoxes.current?.boxes : undefined;
+      const boxes = knownBoxes();
       const own = editing && inside(textEdit?.rect ?? editing.rect, p.x, p.y, EDGE);
       const met = boxes && !drawing && !painting ? hitShape(boxes, p.x, p.y) : null;
       svgRef.current.style.cursor = own || met?.text ? 'text' : met ? 'move' : '';

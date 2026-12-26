@@ -25,6 +25,7 @@ import { WebEngineHost } from './WebEngineHost';
 import { createWebSheetHost, webSheetTransport } from './WebSheetHost';
 import { WebSigning } from './signing';
 import { WebCodecsVideo } from '../webcodecs';
+import { guardUnload, LeaveGuard } from '../unsaved';
 import { webSpeech } from '../speech';
 import { webMediaCapture } from '../mediaCapture';
 import { ServerAiProvider } from '../ai';
@@ -268,6 +269,10 @@ export class WebPrint implements PrintService {
 }
 
 class WebWindow implements WindowManager {
+  readonly leave = new LeaveGuard();
+  constructor() {
+    if (typeof window !== 'undefined') guardUnload(this.leave, window);
+  }
   setTitle(title: string): void {
     document.title = title;
   }

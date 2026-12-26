@@ -610,24 +610,33 @@ impl ReaderView {
     }
 
     /// Content y of the view top and the page it falls on, to keep the place on relayout.
-    fn anchor(&self) -> (usize, f32) {
+    /// With it: whether the page was gone to and is still the current one for that.
+    fn anchor(&self) -> (usize, f32, bool) {
         // At the very top: stay at the top (the margin above the first page shows).
         if self.scroll.1 <= 0.5
             && matches!(self.layout, Layout::Continuous | Layout::ContinuousFacing)
         {
-            return (0, f32::NEG_INFINITY);
+            return (0, f32::NEG_INFINITY, false);
         }
-        let p = self.page_at_quarter();
+        let held = self.held31();
+        let p = held.unwrap_or_else(|| self.page_at_quarter());
         let r = self.rects.get(p).copied().unwrap_or([0.0; 4]);
         let frac = if r[3] > 0.0 {
             (self.scroll.1 - r[1]) / r[3]
         } else {
             0.0
         };
-        (p, frac)
+        (p, frac, held.is_some())
     }
 
-    fn restore_anchor(&mut self, (p, frac): (usize, f32)) {
+    /// The page last gone to while the view has not scrolled since.
+    fn held31(&self) -> Option<usize> {
+        let (p, y) = self.went?;
+        let shown = |r: &[f32; 4]| r[1] < y + self.frame[3];
+        ((y - self.scroll.1).abs() < 0.01 && self.rects.get(p).is_some_and(shown)).then_some(p)
+    }
+
+    fn restore_anchor(&mut self, (p, frac, held): (usize, f32, bool)) {
         if frac == f32::NEG_INFINITY {
             self.scroll.1 = 0.0;
             self.clamp_scroll();
@@ -636,7 +645,7 @@ impl ReaderView {
         if let Some(r) = self.rects.get(p).copied() {
             self.scroll.1 = r[1] + frac * r[3];
             self.clamp_scroll();
-            self.went = Some((p, self.scroll.1));
+            self.went = held.then_some((p, self.scroll.1));
         }
     }
 
@@ -647,12 +656,8 @@ impl ReaderView {
         if matches!(self.layout, Layout::Single | Layout::Facing) {
             return self.single_page;
         }
-        if let Some((p, y)) = self.went {
-            if (y - self.scroll.1).abs() < 0.01
-                && self.rects.get(p).is_some_and(|r| r[1] < y + self.frame[3])
-            {
-                return p;
-            }
+        if let Some(p) = self.held31() {
+            return p;
         }
         let (_, end) = self.scroll_range_y();
         if end > 0.5 && self.scroll.1 >= end - 0.5 {

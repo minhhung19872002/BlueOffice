@@ -48,6 +48,8 @@ export const DOC_READ: ReadonlySet<string> = new Set([
   'click',
   'dragTo',
   'move',
+  'moveScreen',
+  'encloseInfo',
   'copy',
   'find',
   'selectMatch',

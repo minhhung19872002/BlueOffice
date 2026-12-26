@@ -1098,10 +1098,10 @@ fn line_ends_are_sized_and_placed_as_measured() {
         assert!(near(at(1, 0), 0.0, 0.0), "{width}: {p:?}");
         assert!(near(at(1, 1), len, len / 2.0), "{width}: {p:?}");
     }
-    // A medium open arrow is as wide as long: its miter ratio is √5.
+    // A medium open arrow of a 6 pt line is 21 pt wide and 18 pt long; the miter of its tip.
+    let tip = 3.0 * 18.0_f32.hypot(10.5) / 10.5;
     let p = paths(6.0, "arrow");
-    assert!(
-        near(place(&plain, &p[1][1]), 3.0 * 5.0_f32.sqrt(), 0.0),
-        "{p:?}"
-    );
+    let at = |i: usize| place(&plain, &p[1][i]);
+    assert!(near(at(1), tip, 0.0), "{p:?}");
+    assert!(near(at(0), tip + 18.0, 10.5), "{p:?}");
 }

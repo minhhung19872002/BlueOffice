@@ -5,6 +5,7 @@ import styles from './Editor.module.css';
 /** Layout › Breaks entries: page / text wrapping breaks (§17.3.3.1 br) and section breaks (§17.18.77). */
 const BREAKS: { id: string; group: 'page' | 'section'; cmd: EditCommand }[] = [
   { id: 'page', group: 'page', cmd: { cmd: 'insertPageBreak' } },
+  { id: 'column', group: 'page', cmd: { cmd: 'insertColumnBreak' } },
   // A text wrapping break is the line break of Shift+Enter (vertical tab in the text).
   { id: 'textWrapping', group: 'page', cmd: { cmd: 'insertText', text: '\u000b' } },
   { id: 'nextPage', group: 'section', cmd: { cmd: 'insertSectionBreak', kind: 'nextPage' } },

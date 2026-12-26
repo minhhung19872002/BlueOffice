@@ -19,6 +19,9 @@ mod sub6;
 #[path = "reader_print31.rs"]
 mod wait31;
 pub use wait31::PaperAnswer;
+#[path = "reader_print32.rs"]
+mod editor32;
+use editor32::Group32;
 
 /// What to print.
 #[derive(Debug, Clone, PartialEq)]
@@ -341,6 +344,10 @@ pub struct PrintDialog {
     sub: sub6::Sub6,
     /// Control with the keyboard focus ring (Tab order, `keys7`).
     kbd: Option<Part>,
+    /// BlueEditor's arrangement (round 32).
+    editor: bool,
+    /// Page labels ranges are written with; empty: page numbers.
+    names: Vec<String>,
 }
 
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
@@ -424,6 +431,8 @@ impl PrintDialog {
             window: ((1500.0, 1000.0), 1.0),
             sub: sub6::Sub6::default(),
             kbd: None,
+            editor: false,
+            names: Vec::new(),
         }
     }
 
@@ -522,7 +531,7 @@ impl PrintDialog {
         };
         let o = crate::reader_impose::PlanOptions {
             scaling: self.scaling,
-            auto_rotate: self.rotate && self.handling != Handling::Tile,
+            auto_rotate: self.rotates() && self.handling != Handling::Tile,
             auto_center: self.center,
             layout: self.print_layout(),
             copies: 1,
@@ -716,7 +725,7 @@ impl PrintDialog {
     /// Section(s) does (round 17).
     pub fn set_pages(&mut self, text: &str) {
         self.range = Range::Pages;
-        self.pages_text = text.chars().collect();
+        self.pages_text = self.with_labels(text).chars().collect();
     }
 
     /// Pages to print, in order.
@@ -725,10 +734,7 @@ impl PrintDialog {
             Range::All => (0..self.count).collect(),
             Range::Current => vec![self.current],
             Range::View => vec![self.view.map_or(self.current, |v| v.0)],
-            Range::Pages => {
-                let s: String = self.pages_text.iter().collect();
-                parse_pages(&s, self.count)
-            }
+            Range::Pages => self.typed_pages(),
         };
         // Subset by page number (1-based): odd or even.
         match self.subset {
@@ -755,7 +761,7 @@ impl PrintDialog {
             pages,
             scaling: self.scaling,
             grayscale: self.gray,
-            auto_rotate: self.rotate,
+            auto_rotate: self.rotates(),
             auto_center: self.center,
             layout: self.print_layout(),
             duplex: match (self.duplex, self.flip_long) {
@@ -869,8 +875,16 @@ impl PrintDialog {
     fn layout_at(&mut self, size: (f32, f32), scale: f32) {
         self.window = (size, scale);
         // The reference at 125 %: 1535 × 870; smaller windows get a smaller dialog.
-        self.scale = scale.min(size.0 / 1250.0).min(size.1 / 712.0).max(0.5);
-        let (w, h) = (self.px(1228.0), self.px(696.0));
+        let (uw, uh) = if self.editor {
+            editor32::EDITOR
+        } else {
+            (1228.0, 696.0)
+        };
+        self.scale = scale
+            .min(size.0 / (uw + 22.0))
+            .min(size.1 / (uh + 16.0))
+            .max(0.5);
+        let (w, h) = (self.px(uw), self.px(uh));
         let f = [
             ((size.0 - w) / 2.0).round().max(0.0),
             ((size.1 - h) / 2.0).round().max(0.0),
@@ -1032,6 +1046,9 @@ impl PrintDialog {
         self.parts
             .push((Part::Cancel, r(1110.0, 657.0, 95.0, 28.0)));
         self.preview_rect = r(818.0, 101.0, 377.0, 487.0);
+        if self.editor {
+            self.place_editor();
+        }
         // The open drop-down list under its box.
         if let Some(d) = self.drop {
             let b = self.rect(d);
@@ -1215,6 +1232,7 @@ impl PrintDialog {
                 return self.relayout_after(None);
             }
             Part::Border => self.border = !self.border,
+            Part::Rotate if self.rotate_fixed() => {}
             Part::Rotate => self.rotate = !self.rotate,
             Part::Center => self.center = !self.center,
             Part::PrevPage => self.preview_at = self.preview_at.saturating_sub(1),
@@ -1317,10 +1335,8 @@ impl PrintDialog {
             self.scale_text.truncate(4);
             self.sync_scale();
         } else if self.focus == Field::Pages {
-            self.pages_text.extend(
-                s.chars()
-                    .filter(|c| c.is_ascii_digit() || matches!(c, ',' | '-' | ' ' | ';')),
-            );
+            let typed: Vec<char> = s.chars().filter(|c| self.page_char(*c)).collect();
+            self.pages_text.extend(typed);
             self.preview_at = 0;
         } else {
             self.copies_text
@@ -1564,7 +1580,7 @@ impl PrintDialog {
             Some((xc, self.scale.max(1.0))),
         );
         // Printer and copies.
-        self.group(p, "", [17.0, 35.0, 781.0, 81.0]);
+        self.group(p, "", self.group_rect(Group32::Top));
         let pr = self.rect(Part::Printer);
         self.text_in(
             p,
@@ -1641,7 +1657,7 @@ impl PrintDialog {
             s.get("pdfPrint.grayscale"),
         );
         // Print Range.
-        self.group(p, s.get("pdfPrint.range"), [17.0, 132.0, 449.0, 235.0]);
+        self.group(p, s.get("pdfPrint.range"), self.group_rect(Group32::Range));
         let view = self.rect(Part::Range(Range::View));
         if self.view.is_some() {
             self.radio(
@@ -1698,7 +1714,7 @@ impl PrintDialog {
         self.text_in(
             p,
             s.get("pdfPrint.subset"),
-            [f[0], sb[1], 0.0, sb[3]],
+            [self.caption_x(), sb[1], 0.0, sb[3]],
             self.px(28.8),
             TEXT,
         );
@@ -1715,10 +1731,14 @@ impl PrintDialog {
             s.get("pdfPrint.reverse"),
         );
         // Print Handling.
-        self.group(p, s.get("pdfPrint.handling"), [17.0, 386.0, 449.0, 258.0]);
+        self.group(
+            p,
+            s.get("pdfPrint.handling"),
+            self.group_rect(Group32::Handling),
+        );
         self.paint_handling(p, s, caret);
         // Both sides, rotate and centre (an untitled group like the reference's).
-        self.group(p, "", [479.0, 132.0, 316.0, 235.0]);
+        self.group(p, "", self.group_rect(Group32::Sides));
         // Round 12: Tile Large Pages and Booklet fix both sides (grey, like the reference).
         if self.handling == Handling::Booklet {
             // Round 14: a booklet is printed on both sides: ticked and grey (the reference).
@@ -1741,16 +1761,7 @@ impl PrintDialog {
                 self.radio_off(p, r, s.get(key));
             }
         }
-        if self.handling == Handling::Tile {
-            self.check_off(p, self.rect(Part::Rotate), s.get("pdfPrint.autoRotate"));
-        } else {
-            self.check(
-                p,
-                self.rect(Part::Rotate),
-                self.rotate,
-                s.get("pdfPrint.autoRotate"),
-            );
-        }
+        self.paint_rotate(p, s);
         self.check(
             p,
             self.rect(Part::Center),
@@ -1761,7 +1772,7 @@ impl PrintDialog {
         self.group(
             p,
             s.get("pdfPrint.orientation"),
-            [479.2, 377.6, 316.0, 74.4],
+            self.group_rect(Group32::Orientation),
         );
         let orient = self.item_label(Part::Orientation, self.item_now(Part::Orientation), s);
         self.combo(
@@ -1770,7 +1781,7 @@ impl PrintDialog {
             &orient,
             self.drop == Some(Part::Orientation),
         );
-        self.group(p, s.get("pdfPrint.what"), [479.2, 464.0, 316.0, 108.0]);
+        self.group(p, s.get("pdfPrint.what"), self.group_rect(Group32::What));
         let what = self.item_label(Part::What, self.item_now(Part::What), s);
         self.combo(
             p,
@@ -1783,7 +1794,11 @@ impl PrintDialog {
         } else {
             self.button_off(p, Part::Summarize, s.get("pdfPrint.summarize"));
         }
-        self.group(p, s.get("pdfPrint.output"), [479.2, 580.0, 316.0, 68.0]);
+        self.group(
+            p,
+            s.get("pdfPrint.output"),
+            self.group_rect(Group32::Output),
+        );
         self.check(
             p,
             self.rect(Part::Overprint),
@@ -1832,28 +1847,30 @@ impl PrintDialog {
         let sc = self.scale;
         let f = self.frame;
         let at = |x: f32, y: f32| (f[0] + (x * sc).round(), f[1] + (y * sc).round());
-        // Reference: group (1011, 35)–(1508, 813) px at 125 %, a rule above the page buttons.
-        self.group(p, s.get("pdfPrint.preview"), [808.8, 28.0, 397.6, 622.4]);
-        let (lx, ly) = at(808.8, 598.4);
-        p.fill_rect(lx, ly, (397.6 * sc).round(), 1.0, GROUP);
+        let frame = self.group_rect(Group32::Preview);
+        self.group(p, s.get("pdfPrint.preview"), frame);
+        let to = self.preview_places();
+        let (lx, ly) = at(to[6][0], to[6][1]);
+        let rule = frame[2] - 2.0 * (to[6][0] - frame[0]);
+        p.fill_rect(lx, ly, (rule * sc).round(), 1.0, GROUP);
         let shown = self.shown();
         let paper = self.paper();
         let first = self.pages().first().copied().unwrap_or(0);
         let (dw, dh) = self.size_of(first);
         let inch = |v: f32| format!("{:.1}", v / 72.0);
-        let (x, y) = at(816.8, 53.6);
+        let (x, y) = at(to[0][0], to[0][1]);
         self.label(p, s.get("pdfPrint.zoom"), x, y, TEXT);
         if let Some(z) = shown.first().map(|it| it.zoom) {
-            let (x, y) = at(894.4, 53.6);
+            let (x, y) = at(to[1][0], to[1][1]);
             self.label(p, &format!("{:.2}%", z * 100.0), x, y, TEXT);
         }
-        let (x, y) = at(816.8, 76.0);
+        let (x, y) = at(to[2][0], to[2][1]);
         self.label(p, &format!("{}:", s.get("pdfPrint.document")), x, y, TEXT);
-        let (x, y) = at(891.2, 76.0);
+        let (x, y) = at(to[3][0], to[3][1]);
         self.label(p, &format!("{} x {} inch", inch(dw), inch(dh)), x, y, TEXT);
-        let (x, y) = at(1000.8, 76.0);
+        let (x, y) = at(to[4][0], to[4][1]);
         self.label(p, s.get("pdfPrint.paper"), x, y, TEXT);
-        let (x, y) = at(1060.8, 76.0);
+        let (x, y) = at(to[5][0], to[5][1]);
         let size = if self.waiting31() && self.sub.paper_pt().is_none() {
             "…".to_owned()
         } else {
@@ -1971,19 +1988,12 @@ impl PrintDialog {
             r[3] - self.px(4.0),
             FOCUS,
         );
-        let nr = self.rect(Part::NextPage);
         let page_of = s
             // Round 14: the reference says "Page n of m" for sheets too.
             .get("pdfPrint.pageOf")
             .replace("{{n}}", &at_n.to_string())
             .replace("{{total}}", &n.to_string());
-        self.text_in(
-            p,
-            &page_of,
-            [nr[0] + nr[2], nr[1], 0.0, nr[3]],
-            self.px(48.0),
-            TEXT,
-        );
+        self.paint_page_of(p, &page_of);
     }
 
     /// A button that is not offered: grey label.
@@ -2115,7 +2125,7 @@ impl PrintDialog {
             self.text_in(
                 p,
                 s.get(key),
-                [self.frame[0], r[1], 0.0, r[3]],
+                [self.caption_x(), r[1], 0.0, r[3]],
                 self.px(28.8),
                 TEXT,
             );

@@ -9,13 +9,14 @@ use crate::editor_form8::{
 };
 use crate::pdf_ids25::{signer, token_certificates, wipe, DigitalId, IdStore, Source, Trusted};
 use crate::{Input, Key, Painter};
-use bo_pdfread::PdfDocument;
 use bo_render::{PathSeg, Rgba};
 use bo_sign::trust::{certificate_info, common_name, CertificateInfo};
 use std::path::{Path, PathBuf};
 
 #[path = "reader_newid26_win.rs"]
 mod newid26;
+#[path = "reader_sign32_win.rs"]
+pub(crate) mod sign32;
 #[path = "reader_sigs31_win.rs"]
 mod sigs31;
 
@@ -49,6 +50,12 @@ pub(crate) struct Wording {
     pub picture: Option<Vec<u8>>,
     /// Certification: what may still change (1–3).
     pub certify: Option<u8>,
+    /// How it looks (`None`: the standard style; round 32).
+    pub look: Option<crate::pdf_looks32::SignLook>,
+    /// Nothing may change after it.
+    pub lock: bool,
+    /// Pages that show it (`None`: the one of the box).
+    pub range: Option<sign32::Range>,
 }
 
 /// The dialogs, the last one in front.
@@ -68,6 +75,10 @@ pub(super) enum Dlg {
     RemoveId(usize),
     RemoveTrust(usize),
     Sign(Target, bool),
+    /// Signing several files (round 32).
+    Files32,
+    /// An appearance: a new one or one of the list.
+    Look32(Option<usize>),
     /// A new self-signed ID (round 26).
     NewId,
     /// The document's signatures.
@@ -119,6 +130,7 @@ pub(crate) struct Ids25 {
     unsaved: Option<String>,
     /// Certificate of the ID being saved to a new file (round 26).
     created: Option<Vec<u8>>,
+    sign32: sign32::Sign32,
 }
 
 /// Keep the result for a document in place of its older one, eight documents at most.
@@ -280,10 +292,10 @@ impl ReaderWindow {
     /// Rows of the Sign & Certify menu that cannot be used now.
     pub(crate) fn dim25(&mut self, cmd: &str) -> bool {
         match cmd {
-            "sign.place" => !self.showing_doc(),
-            "sign.doc" => self.empty_fields25().is_empty(),
+            "sign.place" => !self.showing_doc() || self.sealed32(),
+            "sign.doc" => self.empty_fields25().is_empty() || self.sealed32(),
             "sign.certifyVisible" | "sign.certifyInvisible" => {
-                !self.showing_doc() || self.signed25()
+                !self.showing_doc() || self.signed25() || self.sealed32()
             }
             _ => false,
         }
@@ -671,19 +683,9 @@ impl ReaderWindow {
         let new = match self.ids25.dlg.last() {
             Some((_, Dlg::Ids)) => self.ids_form25(sel),
             Some((_, Dlg::Trusted)) => self.trusted_form25(sel),
-            Some((_, Dlg::Sign(target, certify))) => {
+            Some((_, Dlg::Sign(..))) => {
                 // An ID was added from the Sign Document dialog: choose it.
-                let (target, certify) = (target.clone(), *certify);
-                let mut f = self.sign_form25(&target, certify);
-                f.set("id", Val::Pick(sel));
-                if let Some((old, _)) = self.ids25.dlg.last_mut() {
-                    for k in ["reason", "location", "tsa", "picture"] {
-                        f.set(k, Val::Text(old.text(k)));
-                    }
-                    f.set("allow", Val::Pick(old.pick("allow")));
-                    old.wipe_secrets();
-                }
-                f
+                return self.sign_again32(Some(sel), None);
             }
             _ => return,
         };
@@ -800,110 +802,6 @@ impl ReaderWindow {
         });
     }
 
-    fn sign_form25(&self, target: &Target, certify: bool) -> Form {
-        let t = |k: &str| self.t(k);
-        let ids: Vec<String> = self
-            .ids25
-            .store
-            .ids
-            .iter()
-            .map(|d| {
-                let until = certificate_info(&d.cert)
-                    .map(|i| date_line(i.not_after).chars().take(10).collect::<String>())
-                    .unwrap_or_default();
-                cut(&format!("{} ({until})", cert_name(&d.cert)), 285.0)
-            })
-            .collect();
-        let row = |k: usize| 66.0 + 38.0 * k as f32;
-        let mut c = vec![
-            rlabel(180.0, row(0), t("pdfIds25.signAs"), On::Always),
-            combo("id", [190.0, row(0) - 14.0, 330.0, 28.0], ids, On::Always),
-            button(
-                "add",
-                [528.0, row(0) - 14.0, 108.0, 28.0],
-                t("pdfIds25.addId"),
-                On::Always,
-            ),
-        ];
-        for (k, (id, key)) in [
-            ("password", "pdfIds25.password"),
-            ("reason", "pdfSign.reason"),
-            ("location", "pdfSign.location"),
-            ("tsa", "pdfIds25.tsa"),
-            ("picture", "pdfIds25.picture"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            if id == "picture" && *target == Target::Invisible {
-                continue;
-            }
-            c.push(rlabel(180.0, row(k + 1), t(key), On::Always));
-            c.push(edit(
-                id,
-                [190.0, row(k + 1) - 14.0, 330.0, 28.0],
-                On::Always,
-            ));
-            if id == "picture" {
-                c.push(button(
-                    "browse",
-                    [528.0, row(k + 1) - 14.0, 108.0, 28.0],
-                    t("pdfIds25.browse"),
-                    On::Always,
-                ));
-            }
-        }
-        let mut k = 6;
-        if certify {
-            c.push(rlabel(180.0, row(k), t("pdfIds25.allow"), On::Always));
-            c.push(combo(
-                "allow",
-                [190.0, row(k) - 14.0, 446.0, 28.0],
-                vec![
-                    t("pdfIds25.allow1"),
-                    t("pdfIds25.allow2"),
-                    t("pdfIds25.allow3"),
-                ],
-                On::Always,
-            ));
-            k += 1;
-        }
-        let y = row(k);
-        c.push(button(
-            "ok",
-            [436.0, y + 14.0, 96.0, 28.0],
-            t("pdfIds25.sign"),
-            On::Always,
-        ));
-        c.push(button(
-            "cancel",
-            [540.0, y + 14.0, 96.0, 28.0],
-            t("pdfReader.cancel"),
-            On::Always,
-        ));
-        // The last control is the message line.
-        c.push(label(
-            24.0,
-            y - 8.0,
-            if self.ids25.store.ids.is_empty() {
-                t("pdfIds25.noIds")
-            } else {
-                String::new()
-            },
-        ));
-        let title = t(if certify {
-            "pdfIds25.certifyTitle"
-        } else {
-            "pdfIds25.signTitle"
-        });
-        let mut f = Form::new(title, (660.0, y + 60.0), c)
-            .with("id", Val::Pick(0))
-            .with("allow", Val::Pick(1))
-            .focused("password");
-        f.secret = vec!["password"];
-        f
-    }
-
     fn open_sign25(&mut self, target: Target, certify: bool) {
         self.reload25();
         let f = self.sign_form25(&target, certify);
@@ -912,8 +810,8 @@ impl ReaderWindow {
 
     /// Show `text` on the front dialog's message line.
     fn say25(&mut self, text: &str) {
-        let line = cut(text, 610.0);
         if let Some((f, _)) = self.ids25.dlg.last_mut() {
+            let line = cut(text, f.size.0 - 42.0);
             if let Some(Ctl::Label { text, .. }) = f.ctls.last_mut() {
                 *text = line;
             }
@@ -1245,10 +1143,9 @@ impl ReaderWindow {
                     }
                 }
             }
-            (Dlg::Sign(..), "browse") => {
-                self.pick_file25("ids25.picture", "pdfSign.image", "*.png;*.jpg;*.jpeg");
-            }
-            (Dlg::Sign(target, certify), "ok") => self.sign_ok25(&target, certify),
+            (Dlg::Sign(target, certify), _) => self.sign_button32(&target, certify, id),
+            (Dlg::Files32, _) => self.files_button32(id),
+            (Dlg::Look32(k), _) => self.look_button32(k, id),
             _ => {}
         }
     }
@@ -1296,12 +1193,9 @@ impl ReaderWindow {
                     self.ask_trust25(certs);
                 }
             }
-            "ids25.picture" => {
-                if let Some((f, Dlg::Sign(..))) = self.ids25.dlg.last_mut() {
-                    f.set("picture", Val::Text(path.to_string_lossy().into_owned()));
-                }
+            other => {
+                return self.path_picked32(other, path) || self.file_picked28(other, bytes);
             }
-            other => return self.file_picked28(other, bytes),
         }
         true
     }
@@ -1378,52 +1272,6 @@ impl ReaderWindow {
 
     // ---- Signing -------------------------------------------------------------------------------
 
-    fn sign_ok25(&mut self, target: &Target, certify: bool) {
-        let Some((f, _)) = self.ids25.dlg.last_mut() else {
-            return;
-        };
-        let password = f.take_secret("password");
-        let k = f.pick("id");
-        let (reason, location) = (f.text("reason"), f.text("location"));
-        let (tsa, picture) = (f.text("tsa"), f.text("picture"));
-        let allow = u8::try_from(f.pick("allow") + 1).unwrap_or(2);
-        let Some(id) = self.ids25.store.ids.get(k).cloned() else {
-            wipe(password);
-            let s = self.t("pdfIds25.noIds");
-            self.say25(&s);
-            return;
-        };
-        let picture = picture.trim().trim_matches('"').to_owned();
-        let r = self.key25(&id, password).and_then(|key| {
-            let words = Wording {
-                reason,
-                location,
-                picture: if picture.is_empty() {
-                    None
-                } else {
-                    Some(std::fs::read(&picture).map_err(|e| format!("{picture}: {e}"))?)
-                },
-                certify: certify.then_some(allow),
-            };
-            let tsa = tsa.trim();
-            let client = (!tsa.is_empty()).then(|| tsa_client(tsa));
-            self.sign25(
-                key.as_ref(),
-                target,
-                &words,
-                client
-                    .as_ref()
-                    .map(|c| c as &dyn bo_sign::timestamp::TimestampClient),
-            )
-        });
-        match r {
-            Ok(()) => {
-                self.pop25();
-            }
-            Err(e) => self.say25(&e),
-        }
-    }
-
     /// The key of `id`; the password is wiped whatever happens.
     fn key25(&self, id: &DigitalId, password: String) -> Result<Box<dyn bo_sign::Signer>, String> {
         let i = certificate_info(&id.cert);
@@ -1452,29 +1300,16 @@ impl ReaderWindow {
         Ok(key)
     }
 
-    /// The document's bytes to sign: as saved now, written again when their cross-reference
-    /// table cannot take a signature. The open document stays as (un)saved as it was.
+    /// The document's bytes to sign (see `signable32`).
     pub(crate) fn signable25(&mut self) -> Result<Vec<u8>, String> {
-        let locked = self.t("pdfIds25.protected");
-        let streams = self.t("pdfIds25.cannotAppend");
-        let doc = self.view_mut().ok_or("no document")?.doc_mut();
-        if doc.is_encrypted() {
-            return Err(locked);
-        }
-        let unsaved = doc.modified();
-        let bytes = doc.save()?;
-        if unsaved {
-            doc.save_failed();
-        }
-        if bo_sign::pdf::can_sign(&bytes) {
-            return Ok(bytes);
-        }
-        if bytes.windows(10).any(|w| w == b"/ByteRange") {
-            // Writing it again would break the signatures it has.
-            return Err(streams);
-        }
-        PdfDocument::open(bytes, bo_pdfread::standard_fonts())?
-            .save_full(bo_pdfread::SaveOptions::default())
+        let active = self.active;
+        // The document is out of its tab for as long as `self` is asked for texts.
+        let Some(mut t) = (active < self.tabs.len()).then(|| self.tabs.remove(active)) else {
+            return Err("no document".into());
+        };
+        let r = self.signable32(t.view.doc_mut());
+        self.tabs.insert(active, t);
+        r
     }
 
     /// Sign the active document; the signed copy opens in a new tab and is offered for saving.
@@ -1485,61 +1320,15 @@ impl ReaderWindow {
         words: &Wording,
         tsa: Option<&dyn bo_sign::timestamp::TimestampClient>,
     ) -> Result<(), String> {
-        let name = cert_name(key.certificate_der());
-        let now = std::time::SystemTime::now();
-        let mut lines = vec![self.t("pdfSign.signedBy"), name.clone()];
-        lines.push(format!(
-            "{}: {}",
-            self.t("pdfSign.date"),
-            date_line(now_secs())
-        ));
-        if !words.reason.is_empty() {
-            lines.push(format!("{}: {}", self.t("pdfSign.reason"), words.reason));
-        }
         let bytes = self.signable25()?;
-        let place = match target {
-            Target::Box(p, r) | Target::Field(_, p, r) => Some((*p, *r)),
-            Target::Invisible => None,
+        let job = sign32::Job {
+            key,
+            target,
+            words,
+            tsa,
         };
-        let visible = match place {
-            Some((page, rect)) => {
-                let user = self
-                    .view()
-                    .and_then(|v| v.doc().page_rect_to_user(page, rect))
-                    .ok_or("page")?;
-                let look = bo_pdfread::signature_appearance(
-                    user[2] - user[0],
-                    user[3] - user[1],
-                    &name,
-                    &lines,
-                    words.picture.as_deref(),
-                )?;
-                Some(bo_sign::pdf::VisibleSignature {
-                    page,
-                    rect: user,
-                    content: look.content,
-                    image: look.image,
-                })
-            }
-            None => None,
-        };
-        let opts = bo_sign::pdf::SignOptions {
-            name: Some(name),
-            reason: (!words.reason.is_empty()).then(|| words.reason.clone()),
-            location: (!words.location.is_empty()).then(|| words.location.clone()),
-            time: now,
-            field: match target {
-                Target::Field(n, ..) => Some(n.clone()),
-                _ => None,
-            },
-            certify: words.certify,
-            ..bo_sign::pdf::SignOptions::default()
-        };
-        let signed = match &visible {
-            Some(v) => bo_sign::pdf::sign_pdf_visible(&bytes, key, &opts, tsa, v),
-            None => bo_sign::pdf::sign_pdf_with(&bytes, key, &opts, tsa),
-        }
-        .map_err(|e| e.to_string())?;
+        let doc = self.view().ok_or("no document")?.doc();
+        let signed = self.signed32(doc, &bytes, &job)?;
         let name = format!("{}-signed.pdf", self.stem25());
         self.requests.push(ReaderRequest::SaveOpen {
             name,
@@ -1570,9 +1359,14 @@ impl ReaderWindow {
         if let Some((_, rows)) = self.ids25.rows.iter().find(|(k, _)| *k == key) {
             return rows.clone();
         }
-        let rows = self
+        let mut rows = self
             .view()
             .map_or_else(Vec::new, |v| self.check25(v.doc().bytes()));
+        if self.sealed32() {
+            if let Some(last) = rows.last_mut() {
+                last.lines.push(self.t("pdfRound32.lockedState"));
+            }
+        }
         keep(&mut self.ids25.rows, key, &rows);
         rows
     }
@@ -1787,12 +1581,19 @@ impl ReaderWindow {
         if self.capture28(input) {
             return true;
         }
-        let Some((f, _)) = self.ids25.dlg.last_mut() else {
+        let known = !self.ids25.store.ids.is_empty();
+        let Some((f, d)) = self.ids25.dlg.last_mut() else {
             return false;
         };
+        let signing = known && matches!(d, Dlg::Sign(..)) && matches!(input, Input::Text(_));
+        let before = signing.then(|| f.text("password").len());
         let out = f.input(input);
+        // Typing the password again takes back what was said about the last one.
+        let typed = before.is_some_and(|n| f.text("password").len() != n);
         if let FormOut::Button(id) = out {
             self.button25(id);
+        } else if typed {
+            self.say25("");
         }
         self.quick_input27();
         out != FormOut::Kept
@@ -1841,12 +1642,14 @@ impl ReaderWindow {
 
     /// The dialogs, over everything else.
     pub(crate) fn paint_dialogs25(&mut self, p: &mut dyn Painter) {
+        self.told_locked32();
         let (win, scale, caret) = (self.size, self.scale, self.ids25.caret);
         let n = self.ids25.dlg.len();
         for (k, (f, _)) in self.ids25.dlg.iter_mut().enumerate() {
             f.paint(p, win, scale, caret && k + 1 == n);
         }
         self.paint_sigs31(p);
+        self.paint_preview32(p);
     }
 
     /// The front dialog, for tests.

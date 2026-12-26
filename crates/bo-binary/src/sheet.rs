@@ -34,6 +34,8 @@ pub struct Workbook {
     pub images: Vec<(String, Vec<u8>)>,
     /// What the file has and the readers leave out.
     pub lost: BTreeSet<Lost>,
+    /// Pivot tables of a `.xlsb`, as the parts of an `.xlsx`.
+    pub pivots: crate::Pivots,
 }
 
 /// Contents of a sheet that are not read: saving the workbook drops them.
@@ -110,7 +112,7 @@ pub struct DefinedName {
     pub hidden: bool,
 }
 
-/// A worksheet (chart sheets and macro sheets are skipped).
+/// A worksheet or a chart sheet (macro sheets are skipped).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Worksheet {
     /// Sheet tab name.
@@ -129,6 +131,10 @@ pub struct Worksheet {
     pub drawing: Vec<OpaquePart>,
     /// Pictures, shapes and charts of a `.xls`, the lowest first.
     pub drawn: Vec<Drawn>,
+    /// A chart sheet: its chart is in `drawing` (`.xlsb`) or here (`.xls`).
+    pub chart_sheet: bool,
+    /// The chart of a chart sheet of a `.xls`.
+    pub chart: Option<Box<bo_model::sheet::Chart>>,
     /// Columns, rows, merged cells, view, links and page setup; no cells.
     pub frame: Frame,
 }

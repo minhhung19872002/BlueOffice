@@ -205,3 +205,43 @@ fn formula_bar_array_index_follows_edits() {
     e.undo().unwrap();
     assert_eq!(array(&e, 1, 3).as_deref(), Some("D1:D3"));
 }
+
+#[test]
+fn arrays_move_with_their_cells_and_are_not_split() {
+    let mut e = engine();
+    exec(
+        &mut e,
+        &json!({"cmd": "setArrayFormula", "sheet": 0, "range": rng(0, 3, 2, 3), "formula": "=A1:A3*2"}),
+    )
+    .unwrap();
+    let part = |r: Result<(), bo_engine::EngineError>| {
+        let text = r.unwrap_err().to_string();
+        assert!(text.contains(bo_engine::sheet::ARRAY_PART), "{text}");
+    };
+    // A row in the middle, and one of its rows or half of it as cells, cannot go.
+    part(e.structural(0, true, 1, 1, false));
+    part(e.structural(0, true, 1, 1, true));
+    let cells = |r0: u32, r1: u32, insert: bool| json!({"cmd": "shiftCells", "sheet": 0, "range": rng(r0, 3, r1, 3), "down": true, "insert": insert});
+    assert!(exec(&mut e, &cells(1, 1, true)).is_err());
+    assert!(exec(&mut e, &cells(0, 1, false)).is_err());
+    // Rows and columns before it: the array moves whole and is still one.
+    e.structural(0, true, 0, 2, false).unwrap();
+    e.structural(0, false, 1, 1, false).unwrap();
+    exec(
+        &mut e,
+        &json!({"cmd": "shiftCells", "sheet": 0, "range": rng(0, 4, 0, 4), "down": true, "insert": true}),
+    )
+    .unwrap();
+    assert_eq!(value(&e, "E4"), CellValue::Number(2.0));
+    assert_eq!(value(&e, "E6"), CellValue::Number(6.0));
+    let set = exec(
+        &mut e,
+        &json!({"cmd": "setArrayFormula", "sheet": 0, "range": rng(4, 4, 4, 4), "formula": "=A3:A5*5"}),
+    )
+    .unwrap();
+    assert_eq!(set["range"], rng(3, 4, 5, 4));
+    assert_eq!(value(&e, "E6"), CellValue::Number(15.0));
+    // Its rows deleted all together take it away.
+    e.structural(0, true, 3, 3, true).unwrap();
+    assert_eq!(value(&e, "E4"), CellValue::Empty);
+}

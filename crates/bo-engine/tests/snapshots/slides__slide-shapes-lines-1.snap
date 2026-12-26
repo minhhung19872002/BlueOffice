@@ -14,9 +14,9 @@ transform [1.000 0.000 0.000 1.000 36.0 18.0]
 pop transform
 path n=2 [36.0 108.0 388.5 125.6] stroke=#1f3864ff w1.50
 path n=4 [385.8 120.5 396.0 130.5] fill=#1f3864ff
-path n=2 [36.0 144.0 392.8 161.8] stroke=#1f3864ff w2.00 dashed
+path n=2 [36.0 144.0 392.9 161.8] stroke=#1f3864ff w2.00 dashed
 path n=6 [32.9 140.9 39.1 147.1] fill=#1f3864ff
-path n=3 [383.5 156.4 393.8 166.4] stroke=#1f3864ff w2.00
+path n=3 [384.7 156.5 393.9 166.4] stroke=#1f3864ff w2.00
 path n=2 [36.0 180.0 389.8 197.7] stroke=#1f3864ff w2.50 dashed
 path n=5 [383.2 191.1 396.0 203.6] fill=#1f3864ff
 path n=2 [36.0 216.0 384.8 233.4] stroke=#1f3864ff w3.00 dashed

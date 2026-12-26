@@ -9,7 +9,7 @@ use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
-use bo_layout::{ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
+use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
     Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
     GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, TextBody, Theme,
@@ -1425,17 +1425,14 @@ fn line_deco(
     let end = |e: Option<&bo_model::slide::LineEnd>| {
         let e = e?;
         let kind = e.kind.as_deref().filter(|k| *k != "none")?;
-        let factor = |v: Option<&str>| match v {
-            Some("sm") => 2.0,
-            Some("lg") => 5.0,
-            _ => 3.0,
-        };
+        let (w, len) = (e.w.as_deref(), e.len.as_deref());
+        let (width, length) = end_size(kind, w.unwrap_or("med"), len.unwrap_or("med"));
         // Ends are sized from a line of at least 2 pt (measured: a 0.75 pt line has the ends of a 2 pt one).
         let base = s.width.max(ARROW_MIN_LINE);
         Some(ArrowDeco {
             kind: kind.to_owned(),
-            width: base * factor(e.w.as_deref()),
-            length: base * factor(e.len.as_deref()),
+            width: base * width,
+            length: base * length,
         })
     };
     let (head, tail) = (end(l.head.as_ref()), end(l.tail.as_ref()));

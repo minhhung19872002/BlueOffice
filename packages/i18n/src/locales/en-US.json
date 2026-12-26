@@ -750,6 +750,7 @@
       "fontDialog": "Character effects…",
       "phoneticGuide": "Pronunciation guide…",
       "combineChars": "Two lines in one…",
+      "encloseChars": "Enclose characters…",
       "bold": "Bold",
       "italic": "Italic",
       "underline": "Underline",
@@ -762,6 +763,9 @@
       "borders": "Borders",
       "strike": "Strikethrough",
       "subscript": "Subscript",
+      "allCaps": "All caps",
+      "smallCaps": "Small caps",
+      "doubleUnderline": "Double underline",
       "superscript": "Superscript",
       "grow": "Grow font",
       "shrink": "Shrink font",
@@ -831,6 +835,7 @@
       "screenshot": "Screenshot",
       "screenClipping": "Screen Clipping",
       "textFromFile": "Text from File",
+      "columnBreak": "Column break",
       "pageBreak": "Page Break",
       "blankPage": "Blank Page",
       "sectionBreak": "Section break",
@@ -1402,6 +1407,14 @@
     "deleteSheet": "Delete sheet",
     "moveSheetLeft": "Move sheet left",
     "moveSheetRight": "Move sheet right",
+    "sheets": {
+      "moveCopyTitle": "Move or Copy",
+      "before": "Before sheet:",
+      "toEnd": "(move to end)",
+      "createCopy": "Create a copy",
+      "hide": "Hide sheet",
+      "unhide": "Unhide sheet…"
+    },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "groupFile": "File",
@@ -2419,6 +2432,9 @@
     },
     "tabColorNone": "No color",
     "protection": {
+      "unshareTitle": "Unshare Workbook",
+      "unshareText": "The workbook will no longer be shared. The history of changes kept with it is removed, and people who have it open cannot save their changes to it any more.",
+      "unshareOk": "Unshare",
       "group": "Protect",
       "protectSheet": "Protect sheet",
       "unprotectSheet": "Unprotect sheet",
@@ -2546,6 +2562,7 @@
         "errors": {
           "noColumns": "Choose at least one column for the subtotal.",
           "noData": "The list has no rows below its header.",
+          "tooManyRows": "The totals would push the end of the list past the last row of the sheet.",
           "badColumn": "The chosen columns are outside the list."
         }
       },
@@ -2921,6 +2938,14 @@
       "draw": "Drag over the cells to draw the shape",
       "formatPicture": "Format Picture"
     }
+  },
+  "unsaved": {
+    "title": "Unsaved Changes",
+    "prompt": "Do you want to save the changes you made to “{{name}}”?",
+    "detail": "Your changes will be lost if you don’t save them.",
+    "save": "&Save",
+    "dontSave": "Do&n’t Save",
+    "cancel": "Cancel"
   },
   "recovery": {
     "pane": "Document Recovery",
@@ -5110,6 +5135,12 @@
     "spaceBefore": "Space before paragraph",
     "spaceAfter": "Space after paragraph",
     "points": "{{value}} pt"
+  },
+  "tableFrame": {
+    "move": "Move the table (click to select it)",
+    "size": "Resize the table",
+    "column": "Move table column",
+    "row": "Adjust table row"
   },
   "ruler": {
     "horizontal": "Horizontal ruler",
@@ -7849,6 +7880,23 @@
       "sizePt": "Guide size (pt)",
       "raisePt": "Height above text (pt)"
     },
+    "enclose": {
+      "title": "Enclose characters",
+      "text": "Text (one or two characters)",
+      "style": "Style",
+      "styles": {
+        "none": "None",
+        "shrink": "Shrink text",
+        "enlarge": "Enlarge symbol"
+      },
+      "shape": "Enclosure",
+      "shapes": {
+        "circle": "Circle",
+        "square": "Square",
+        "triangle": "Triangle",
+        "diamond": "Diamond"
+      }
+    },
     "combine": {
       "title": "Two lines in one",
       "on": "Set the text in two stacked lines",
@@ -9930,6 +9978,8 @@
       "shapes": "Translate the selected shapes (in place)"
     },
     "done": {
+      "moved": "The slide or its text changed meanwhile: nothing was replaced.",
+      "left": "Translated {{count}} shapes; {{left}} changed meanwhile and were left as they are.",
       "document": "Opened the translation “{{name}}” ({{count}} text segments). The original document is unchanged.",
       "cells": "Translated {{count}} cells.",
       "deck": "Opened the translation “{{name}}” ({{count}} texts). The original presentation is unchanged.",
@@ -10021,6 +10071,16 @@
       "edit": "Edit",
       "delete": "Delete",
       "lostValues": "{{name}}: {{count}} values or notes you added next to rows that are no longer in the source were removed. Undo brings them back."
+    },
+    "properties": {
+      "title": "Query Properties",
+      "name": "Name",
+      "description": "Description",
+      "taken": "Another query has this name.",
+      "source": "Source",
+      "every": "Refresh every",
+      "minutes": "minutes",
+      "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
     },
     "kinds": {
       "csv": "CSV/Text",
@@ -19155,6 +19215,8 @@
     "sectionHeading": "Section breaks",
     "page": "Page",
     "pageHint": "Start the next text on a new page.",
+    "column": "Column",
+    "columnHint": "Continue the text at the top of the next column.",
     "textWrapping": "Text wrapping",
     "textWrappingHint": "Continue the text on the next line of the same paragraph.",
     "nextPage": "Next page",
@@ -19915,6 +19977,7 @@
         "sortFilterMenu": "Sort & Filter",
         "fromTable": "From Table/Range",
         "recentSources": "Recent Sources",
+        "properties": "Properties",
         "connections": "Existing Connections",
         "reapply": "Reapply",
         "forecastSheet": "Forecast Sheet"
@@ -19933,6 +19996,7 @@
         "protectSheet": "Protect Sheet",
         "protectWorkbook": "Protect Workbook",
         "allowEditRanges": "Allow Edit Ranges",
+        "unshareWorkbook": "Unshare Workbook",
         "savePassword": "Save with Password",
         "readAloud": "Read Aloud",
         "newComment": "New Comment",
@@ -22509,6 +22573,64 @@
     "close": "Close",
     "noSignatures": "No signatures yet. Create one to place it on a page."
   },
+  "pdfRound32": {
+    "info": "Info...",
+    "preview": "Signature Preview",
+    "look": "Appearance type",
+    "create": "Create...",
+    "edit": "Edit...",
+    "standard": "Standard style",
+    "textOnly": "Text only",
+    "nameOnly": "Name only",
+    "invisible": "This signature is not shown on a page.",
+    "text": "Text For Signing",
+    "noReason": "(No reason)",
+    "reason1": "I am the author of this document",
+    "reason2": "I have read this document",
+    "reason3": "I approve this document",
+    "reason4": "I agree to the content of this document",
+    "reason5": "I confirm that this document is correct",
+    "otherReason": "Other reason...",
+    "yourReason": "Your reason",
+    "range": "Page Range",
+    "all": "All pages",
+    "pages": "Pages:",
+    "of": "of {{n}}",
+    "sample": "Example: 1,5-9,12",
+    "subset": "Subset:",
+    "lock": "Lock Document After Signing",
+    "multiple": "Apply to Multiple Files...",
+    "noPages": "No page of the document is in this range.",
+    "lookTitle": "Signature Appearance",
+    "lookName": "Name of this style",
+    "graphic": "Picture or Name",
+    "gNothing": "Neither",
+    "gName": "Signer's name",
+    "gPicture": "Picture:",
+    "lines": "Text",
+    "l_name": "Name",
+    "l_date": "Date",
+    "l_reason": "Reason",
+    "l_location": "Location",
+    "l_subject": "Certificate subject",
+    "labels": "Labels before the text",
+    "needLook": "Type a name for this style.",
+    "lookTaken": "There is already a style with this name.",
+    "badPicture": "The picture cannot be read: {{error}}",
+    "yourName": "Your name",
+    "filesTitle": "Sign Multiple Files",
+    "filesNote": "The files are signed in the same place, with the same settings. Signed copies are saved in this folder; the files themselves are not changed.",
+    "addFiles": "Add Files...",
+    "removeFile": "Remove",
+    "folder": "Save to",
+    "needFiles": "Add the files to sign.",
+    "needFolder": "Choose a folder for the signed copies.",
+    "signedMany": "Signed: {{n}} of {{total}} files.",
+    "savedIn": "Saved in {{folder}}",
+    "locked": "This document was locked when it was signed. It cannot be changed; the change was taken back.",
+    "lockedState": "No changes are allowed after this signature.",
+    "needPassword": "The digital ID or its password is not usable for these files."
+  },
   "pdfFill31": {
     "title": "Form field",
     "format": "\"{{name}}\" does not take this value. It has to look like: {{example}}",
@@ -22589,6 +22711,16 @@
       "reciprocal": "One divided by",
       "point": "Decimal point"
     }
+  },
+  "pdfRedact34": {
+    "title": "Apply Redactions",
+    "left": "The redacted words may still be in these places. Check them before you share the file:",
+    "bookmarks": "bookmarks",
+    "fields": "form fields",
+    "comments": "comments and links",
+    "attachments": "attached files (not checked)",
+    "other": "scripts, names or labels",
+    "properties": "Document properties that held these words were removed."
   },
   "slideTable": {
     "look": {

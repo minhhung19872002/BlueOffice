@@ -165,28 +165,24 @@ const MAX_POINTS: usize = 400;
 
 /// Points of the outline of shape `img` in the 21 600-unit square of §20.4.2.16: its largest
 /// filled path. `None` for a rectangle, for a turned shape (the square is the box before the
-/// turn) and for what has no preset geometry.
+/// turn) and for what is not a shape.
 pub(crate) fn outline_polygon(img: &Image) -> Option<Vec<(i64, i64)>> {
     use bo_drawingml::geom::{FillMode, Seg};
-    use bo_model::slide::Guide;
+    use bo_model::slide::Geometry;
     let sh = img.shape.as_deref()?;
-    let custom = sh.style.as_ref().is_some_and(|s| s.cust_geom.is_some());
-    if img.rotation != 0 || custom || sh.preset == "rect" {
+    let geom = crate::doc_points::geometry_of(sh);
+    let plain = matches!(&geom, Geometry::Preset { name, .. } if name == "rect");
+    if img.rotation != 0 || plain {
         return None;
     }
     let (w, h) = (
         f64::from(img.width.to_pt()).max(1.0),
         f64::from(img.height.to_pt()).max(1.0),
     );
-    let av: Vec<Guide> = sh
-        .adjust
-        .iter()
-        .map(|(n, v)| Guide {
-            name: n.clone(),
-            fmla: format!("val {v}"),
-        })
-        .collect();
-    let geom = bo_drawingml::geom::eval_preset(&sh.preset, &av, w, h)?.ok()?;
+    let geom = match &geom {
+        Geometry::Preset { name, av } => bo_drawingml::geom::eval_preset(name, av, w, h)?.ok()?,
+        Geometry::Custom(c) => bo_drawingml::geom::eval_custom(c, &[], w, h).ok()?,
+    };
     let flat = |segs: &[Seg]| {
         let mut out: Vec<(f64, f64)> = Vec::new();
         let mut at = (0.0, 0.0);

@@ -218,3 +218,123 @@
   color: var(--bo-text-muted);
   font-size: 12px;
 }
+
+/* Edit Points and Edit Wrap Points over the page. */
+:global(:root[data-bo-edit-points] .bo-object-handles) {
+  visibility: hidden;
+}
+
+.points {
+  position: fixed;
+  z-index: 19;
+  inset: 0;
+  pointer-events: none;
+}
+
+.points svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.pointsBack {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.outline {
+  fill: none;
+  stroke: #c62828;
+  stroke-width: 1.25px;
+}
+
+.outlineHit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12px;
+  cursor: copy;
+  pointer-events: stroke;
+}
+
+/* 24 px to press, a small dot to see. */
+.anchor,
+.control {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.anchor::before,
+.control::before {
+  position: absolute;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  inset: 0;
+  margin: auto;
+  border: 1.5px solid #fff;
+  background: #1f1f1f;
+  content: '';
+}
+
+.control::before {
+  border-color: #1f1f1f;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.anchor[data-current]::before {
+  background: #c62828;
+}
+
+.anchor:focus-visible,
+.control:focus-visible {
+  outline: 2px solid var(--bo-app-accent);
+  outline-offset: -4px;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.editEntries {
+  display: grid;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--bo-border);
+}
+
+.editEntries button {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.editEntries button:hover:not(:disabled),
+.editEntries button:focus-visible {
+  background: var(--bo-hover);
+}
+
+.editEntries button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

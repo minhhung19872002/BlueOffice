@@ -523,6 +523,7 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
               w === 'through' ? 'commands.picture.through' : `docChart.wrap.${w}`,
             ),
           ),
+          entry('picture.wrapPoints', 'drawingPoints.wrap'),
           entry('picture.wrapOptions', 'drawingLayout.more'),
         ],
         enabled,

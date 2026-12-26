@@ -26,6 +26,7 @@ import {
   WordArtPanel,
   type WarpPictures,
 } from './shapeFormat/panels';
+import { EditShapeEntries } from './shapeFormat/EditShapeEntries';
 import { ShapesGallery } from './shapeFormat/ShapesGallery';
 import { PEN_PRESETS, PRESETS, TablePenControls, type TablePen } from './TableBorderPen';
 import {
@@ -672,6 +673,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
             ...shape,
             menuContent: (close) => (
               <GalleryPreview show={tools.preview}>
+                <EditShapeEntries c={c} close={close} />
                 <ShapesGallery
                   label={t('docRibbon.shape.edit')}
                   change

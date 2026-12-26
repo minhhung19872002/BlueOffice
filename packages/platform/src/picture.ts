@@ -239,7 +239,22 @@ export type PictureCommand =
   /** Queries (`DRAWING_QUERY_COMMANDS`): `drawingLayout`, `drawingPreview`, `textWarps`. */
   | { cmd: 'drawingLayout' }
   | { cmd: 'drawingPreview'; steps: import('./types').EditCommand[] }
-  | { cmd: 'textWarpPreviews' };
+  | { cmd: 'textWarpPreviews' }
+  /** Query: the points of the object; with an `edit`, as they are after it. */
+  | { cmd: 'drawingPoints'; of: DrawingPart; edit?: PointEdit }
+  /** Edit Points / Edit Wrap Points: one change, one undo step. */
+  | { cmd: 'editDrawingPoint'; of: DrawingPart; edit: PointEdit };
+
+/** The outline of a shape, or the polygon the text wraps around (§20.4.2.16). */
+export type DrawingPart = 'outline' | 'wrap';
+/** One change of the points of an outline, page points (`bo_engine::point_edit`, as on slides). */
+export type PointEdit = import('./types').SlidePointEdit;
+export type PointKind = import('./types').SlidePointType;
+/** Points of the object at the selection on its page. */
+export interface DrawingPoints {
+  page: number;
+  paths: import('./types').SlideFreeformInfo['paths'];
+}
 
 /** An arrow head of a line; width and length `sm`, `med` (default) or `lg`. */
 export interface LineEnd {

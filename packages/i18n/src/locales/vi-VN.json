@@ -72,6 +72,26 @@
       "full": "Toàn bộ"
     }
   },
+  "drawingPoints": {
+    "outline": "Sửa điểm",
+    "wrap": "Sửa điểm bao chữ",
+    "point": "Điểm {{n}} trên {{of}}",
+    "control": {
+      "before": "Điểm điều khiển trước điểm {{n}}",
+      "after": "Điểm điều khiển sau điểm {{n}}"
+    },
+    "curve": {
+      "before": "Uốn cong tới điểm trước",
+      "after": "Uốn cong tới điểm sau"
+    },
+    "add": "Thêm điểm",
+    "done": "Xong",
+    "moved": "Điểm {{n}}: {{x}}, {{y}}",
+    "added": "Đã thêm điểm {{n}}",
+    "removed": "Đã xoá điểm {{n}}",
+    "help": "Phím mũi tên dời điểm, thêm Shift để dời xa hơn, thêm Ctrl để dời ít hơn. Tab sang điểm kế. Insert thêm điểm, Delete xoá điểm, Enter mở bảng chọn của điểm, Esc kết thúc.",
+    "failed": "Không sửa được các điểm: {{message}}"
+  },
   "drawingLayout": {
     "more": "Tùy chọn bố trí khác…",
     "title": "Bố trí",

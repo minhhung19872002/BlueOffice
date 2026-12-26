@@ -284,6 +284,7 @@ import { odtToHtml } from './odtToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
 import { ShapesMenu } from './ShapesMenu';
 import { shapeTool } from './shapeFormat/catalog';
+import { EditPointsOverlay } from './shapeFormat/EditPoints';
 import { DrawingLayoutDialog } from './shapeFormat/LayoutDialog';
 import { useDrawingPreview } from './shapeFormat/livePreview';
 import { insertDocTextBox, TextBoxMenu } from './TextBoxMenu';
@@ -4600,6 +4601,16 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
       run: () => store.setState({ dialog: 'drawingWrap' }),
     });
+    r.register({
+      id: 'picture.wrapPoints',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing?.floating,
+      run: () => store.setState({ pointEdit: 'wrap' }),
+    });
+    r.register({
+      id: 'shape.editPoints',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: () => store.setState({ pointEdit: 'outline' }),
+    });
     // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
     // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
     // They act on shapes, text boxes and groups too; what is in line with the text has no layer
@@ -4839,10 +4850,14 @@ function EditorInner({
     [store],
   );
   /** Galleries of Shape Format and Picture Format shown on the page before they are applied. */
+  const pagesOnScreen = useCallback(
+    () => view.current?.scroller.getBoundingClientRect() ?? null,
+    [],
+  );
   const drawingPreview = useDrawingPreview({
     query: queryCommand,
     boxOnScreen: pageBoxOnScreen,
-    viewport: useCallback(() => view.current?.scroller.getBoundingClientRect() ?? null, []),
+    viewport: pagesOnScreen,
     edit: state.edit,
   });
   /** The diagram's frame on screen (viewport px): where the engine laid it out. */
@@ -7205,6 +7220,23 @@ function EditorInner({
             {picture.dialogs}
             {objects.dialogs}
             {drawingPreview.overlay}
+            {state.pointEdit && (
+              <EditPointsOverlay
+                key={state.pointEdit}
+                of={state.pointEdit}
+                query={queryCommand}
+                run={runCommand}
+                boxOnScreen={pageBoxOnScreen}
+                viewport={pagesOnScreen}
+                edit={state.edit}
+                onHistory={(cmd) => void runCommand({ cmd })}
+                onError={(code) => fail('drawingPoints.failed', code)}
+                onExit={() => {
+                  store.setState({ pointEdit: null });
+                  focusDoc();
+                }}
+              />
+            )}
             {(state.dialog === 'picturePosition' ||
               state.dialog === 'drawingWrap' ||
               state.dialog === 'drawingSize') && (

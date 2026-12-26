@@ -1741,6 +1741,8 @@ export interface EditResult {
   previews?: SmartArtPreview[];
   /** Answer of `drawingLayout`: the object at the selection (`null`: none). */
   drawingLayout?: import('./picture').DrawingLayout | null;
+  /** Answer of `drawingPoints` (`null`: none, `error` says why). */
+  drawingPoints?: import('./picture').DrawingPoints | null;
   /** Answer of `drawingPreview` (`null`: nothing to show). */
   drawingPreview?: import('./picture').DrawingPreview | null;
   /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */

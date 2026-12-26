@@ -18,7 +18,7 @@ fn changes_drawing(v: &Value) -> bool {
     if name.ends_with("Info") || name.contains("Preview") {
         return false;
     }
-    name == "setDrawingLayout"
+    matches!(name, "setDrawingLayout" | "editDrawingPoint")
         || crate::doc_picstyle::PicStyleCommand::parse(v).is_some()
         || crate::doc_shapestyle::ShapeStyleCommand::parse(v).is_some()
         || crate::picture_tools::PictureCommand::parse(v).is_some()

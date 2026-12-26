@@ -72,6 +72,26 @@
       "full": "Full"
     }
   },
+  "drawingPoints": {
+    "outline": "Edit Points",
+    "wrap": "Edit Wrap Points",
+    "point": "Point {{n}} of {{of}}",
+    "control": {
+      "before": "Control point before point {{n}}",
+      "after": "Control point after point {{n}}"
+    },
+    "curve": {
+      "before": "Curve to the previous point",
+      "after": "Curve to the next point"
+    },
+    "add": "Add Point",
+    "done": "Done",
+    "moved": "Point {{n}}: {{x}}, {{y}}",
+    "added": "Point {{n}} added",
+    "removed": "Point {{n}} deleted",
+    "help": "Arrow keys move the point, with Shift further, with Ctrl less. Tab goes to the next point. Insert adds a point, Delete removes it, Enter opens its menu, Esc ends.",
+    "failed": "The points could not be changed: {{message}}"
+  },
   "drawingLayout": {
     "more": "More Layout Options…",
     "title": "Layout",

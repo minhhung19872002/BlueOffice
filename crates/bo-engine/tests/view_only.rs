@@ -80,5 +80,5 @@ fn view_commands_and_queries_change_no_content() {
         assert!(*e.document().unwrap() == was, "{c} changed the document");
     }
     assert_eq!(run(&mut e, &json!({"cmd": "historyLen"}))["count"], steps);
-    assert!(e.save_docx().unwrap() == bytes);
+    assert_eq!(e.save_docx().unwrap(), bytes);
 }

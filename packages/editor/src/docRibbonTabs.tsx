@@ -547,8 +547,9 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
             `docR3.align${a.charAt(0).toUpperCase()}${a.slice(1)}`,
             `arrange.align.${a}`,
           ),
-        ),
-        { ...small, ...enabled },
+        ).concat(entry('view.gridlines', 'docRibbon.table.viewGridlines', 'doc.tableGrid')),
+        // Open without an object too: the alignments are grey then, the grid is not.
+        small,
       ),
       drop(
         'arrange.groupMenu',
@@ -1162,6 +1163,20 @@ export function searchOnlyTab(c: DocRibbonContext): RibbonTab {
           item('view.zoomIn', 'commands.view.zoomIn', null),
           item('view.zoomOut', 'commands.view.zoomOut', null),
           item('view.stylesPane', 'commands.view.stylesPane', null),
+        ],
+      },
+      {
+        // They have a key, a dialog or a place in a menu only.
+        id: 'font',
+        label: t('ribbon.groups.font'),
+        items: [
+          item('format.allCaps', 'commands.format.allCaps', null),
+          item('format.smallCaps', 'commands.format.smallCaps', null),
+          item('format.doubleUnderline', 'commands.format.doubleUnderline', null),
+          item('format.phoneticGuide', 'commands.format.phoneticGuide', null),
+          item('format.combineChars', 'commands.format.combineChars', null),
+          item('format.encloseChars', 'commands.format.encloseChars', null),
+          item('insert.columnBreak', 'commands.insert.columnBreak', null),
         ],
       },
       {

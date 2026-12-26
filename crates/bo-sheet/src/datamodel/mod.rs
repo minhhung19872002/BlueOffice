@@ -13,6 +13,7 @@
 //!   opaque part, byte for byte, and is only listed ([`foreign_parts`]).
 
 pub mod check;
+pub(crate) mod cube;
 pub mod eval;
 pub mod expr;
 pub mod pivot;
@@ -601,6 +602,12 @@ pub struct ModelData {
     pub problems: Vec<ModelProblem>,
 }
 
+/// Whether formulas of the workbook read its data model (the `CUBE…` functions).
+#[must_use]
+pub fn read_by_formulas(wb: &Workbook) -> bool {
+    cube::workbook_reads_cube(wb)
+}
+
 /// Find a sheet table by name: (sheet, table index).
 #[must_use]
 pub fn find_sheet_table(wb: &Workbook, name: &str) -> Option<(usize, usize)> {
@@ -613,13 +620,17 @@ pub fn find_sheet_table(wb: &Workbook, name: &str) -> Option<(usize, usize)> {
     })
 }
 
-/// Rows of a sheet table (header and totals rows left out).
-fn read_table(wb: &Workbook, si: usize, ti: usize) -> TableData {
+/// Cells a table may always have in the model; a larger one must be filled, at least one cell
+/// in sixteen (a damaged file can state the whole sheet as a table).
+const FREE_CELLS: u64 = 1 << 22;
+
+/// Rows of a sheet table (header and totals rows left out); `None` when it is too large.
+fn read_table(wb: &Workbook, si: usize, ti: usize) -> Option<TableData> {
     let ws = &wb.sheets[si];
     let t = &ws.tables[ti];
     let header = t.header_row_count.unwrap_or(1);
     let totals = t.totals_row_count.unwrap_or(0);
-    let first = t.range.first.row + header;
+    let first = t.range.first.row.saturating_add(header);
     let last = t.range.last.row.saturating_sub(totals);
     let c0 = t.range.first.col;
     let width = t.columns.len().max(t.range.cols() as usize);
@@ -629,6 +640,15 @@ fn read_table(wb: &Workbook, si: usize, ti: usize) -> TableData {
     }
     let mut rows: Vec<Vec<CellValue>> = Vec::new();
     if first <= last && t.range.last.row >= first {
+        let size = u64::from(last - first + 1).saturating_mul(width as u64);
+        if size > FREE_CELLS {
+            let filled = (ws.cells.range((first, c0)..=(last, t.range.last.col)))
+                .filter(|((_, c), _)| (c0..=t.range.last.col).contains(c))
+                .count();
+            if size / 16 > filled as u64 {
+                return None;
+            }
+        }
         rows = vec![vec![CellValue::Empty; width]; (last - first + 1) as usize];
         for (&(r, c), cell) in ws.cells.range((first, c0)..=(last, t.range.last.col)) {
             if c < c0 || c > t.range.last.col {
@@ -649,14 +669,14 @@ fn read_table(wb: &Workbook, si: usize, ti: usize) -> TableData {
             bo_model::sheet::CellRef::new(last.max(first), t.range.last.col),
         ),
     );
-    TableData {
+    Some(TableData {
         name: t.name.clone(),
         source_columns: columns.len(),
         columns,
         rows,
         source: Some((si, ti)),
         formats,
-    }
+    })
 }
 
 impl ModelData {
@@ -675,13 +695,19 @@ impl ModelData {
             ..ModelData::default()
         };
         for (i, t) in def.tables.iter().enumerate() {
-            if let Some((si, ti)) = find_sheet_table(wb, &t.name) {
-                md.tables.push(read_table(wb, si, ti));
+            let at = find_sheet_table(wb, &t.name);
+            if let Some(data) = at.and_then(|(si, ti)| read_table(wb, si, ti)) {
+                md.tables.push(data);
             } else {
+                let what = if at.is_some() {
+                    "is too large"
+                } else {
+                    "not found"
+                };
                 md.problems.push(ModelProblem {
                     kind: "table",
                     index: i,
-                    message: format!("table {} not found", t.name),
+                    message: format!("table {} {what}", t.name),
                 });
                 md.tables.push(TableData {
                     name: t.name.clone(),

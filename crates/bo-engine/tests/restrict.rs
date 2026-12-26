@@ -296,8 +296,8 @@ fn select_first(e: &mut Engine) {
     );
 }
 
-fn bold() -> Value {
-    json!({"cmd": "formatText", "format": {"kind": "bold"}})
+fn italic() -> Value {
+    json!({"cmd": "formatText", "format": {"kind": "italic"}})
 }
 
 #[test]
@@ -305,16 +305,16 @@ fn formatting_a_region_leaves_the_styles_of_the_others_alone() {
     // Free: the style takes the format.
     let mut e = self_updating();
     select_first(&mut e);
-    cmd(&mut e, &bold());
+    cmd(&mut e, &italic());
     let style = |e: &Engine| e.document().unwrap().style("Heading1").unwrap().clone();
-    assert_eq!(style(&e).rpr.bold, Some(true));
+    assert_eq!(style(&e).rpr.italic, Some(true));
 
     let mut e = self_updating();
     let r = cmd(&mut e, &json!({"cmd": "restrictEditing", "password": ""}));
     assert_eq!(r["security"]["protection"]["enforced"], true, "{r}");
     let was = saved(&e).styles;
     for c in [
-        bold(),
+        italic(),
         json!({"cmd": "formatParagraph", "format": {"kind": "align", "align": "Center"}}),
     ] {
         select_first(&mut e);
@@ -326,7 +326,7 @@ fn formatting_a_region_leaves_the_styles_of_the_others_alone() {
     let doc = saved(&e);
     let p = |i| bo_model::index::para_by_id(&doc, i).unwrap();
     assert_eq!(p(0).props.align, Some(bo_model::Alignment::Center));
-    assert!(p(0).runs.iter().any(|r| r.props.bold == Some(true)));
+    assert!(p(0).runs.iter().any(|r| r.props.italic == Some(true)));
     assert_eq!(p(1).props.align, None);
 }
 
@@ -347,5 +347,5 @@ fn a_region_takes_new_styles_but_changes_none() {
         &json!({"cmd": "defineList", "apply": true, "levels": [{"format": "decimal", "text": "%1.", "style": "Heading1"}]}),
     );
     assert_eq!(r["error"], "document protected", "{r}");
-    assert!(saved(&e) == before);
+    assert_eq!(saved(&e), before);
 }

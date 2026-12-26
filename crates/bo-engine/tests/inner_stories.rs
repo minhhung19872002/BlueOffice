@@ -188,7 +188,7 @@ fn in_font(fonts: &str) -> Engine {
     add(
         "/word/header1.xml",
         "wordprocessingml.header",
-        format!(r#"<w:hdr {ns}><w:p><w:r><w:t>Wide illicit text</w:t></w:r></w:p></w:hdr>"#),
+        format!(r"<w:hdr {ns}><w:p><w:r><w:t>Wide illicit text</w:t></w:r></w:p></w:hdr>"),
     );
     add(
         "/word/footnotes.xml",
@@ -240,7 +240,7 @@ fn the_caret_of_headers_and_notes_is_in_the_theme_font() {
             let r = run(&mut e, &json!({"cmd": "move", "motion": "docEnd"}));
             let caret = &r["caret"];
             (
-                [&caret["x"], &caret["y"], &caret["h"]].map(|v| v.as_f64()),
+                [&caret["x"], &caret["y"], &caret["h"]].map(Value::as_f64),
                 r["format"]["font"].clone(),
             )
         };

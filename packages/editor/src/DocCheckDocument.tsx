@@ -1,4 +1,10 @@
-import type { EditCommand, EditResult, InspectReport, InspectTarget } from '@blueoffice/platform';
+import type {
+  A11yRule,
+  EditCommand,
+  EditResult,
+  InspectReport,
+  InspectTarget,
+} from '@blueoffice/platform';
 import { useMemo } from 'react';
 import { CheckDocumentDialog, type CheckDocumentBridge, type CheckTab } from './CheckDocument';
 
@@ -6,6 +12,19 @@ type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
 /** Bytes of the object replacement character in the index text (U+FFFC, UTF-8). */
 const OBJECT_BYTES = 3;
+
+/**
+ * What makes the status bar say "Investigate". Measured in the desktop word processor: pictures
+ * without alt text and hard-to-read text do; a missing header row, merged cells, skipped heading
+ * levels and link texts do not. The checker still lists them all.
+ */
+const STATUS_RULES: ReadonlySet<A11yRule> = new Set(['altText', 'contrast']);
+
+/** The issues of a report that count for the status bar. */
+export function statusIssues(report: InspectReport | null | undefined) {
+  if (!report) return null;
+  return { accessibility: report.accessibility.filter((i) => STATUS_RULES.has(i.rule)) };
+}
 
 /** BlueDoc bridge of the "Check document" dialog over the edit command bridge. */
 export function docCheckBridge(run: Run): CheckDocumentBridge {

@@ -463,7 +463,7 @@ fn deleted_content_comes_back_whole() {
 /// A region that names itself, or one named again and again, is read once.
 #[test]
 fn deletions_inside_deletions_end() {
-    let regions: String = (0..60)
+    let regions = (0..60)
         .map(|i| {
             let next = (i + 1) % 60;
             let m = format!(r#"<text:change text:change-id="c{next}"/>"#);
@@ -471,7 +471,8 @@ fn deletions_inside_deletions_end() {
                 r#"<text:changed-region text:id="c{i}"><text:deletion><office:change-info/><text:p>x{m}{m}</text:p></text:deletion></text:changed-region>"#
             )
         })
-        .collect();
+        .collect::<Vec<_>>()
+        .concat();
     let odt = write_odt(&document(vec![Block::Paragraph(Paragraph::new(
         ParaProps::default(),
         vec![run("KEEP", RunProps::default())],

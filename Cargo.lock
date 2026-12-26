@@ -535,6 +535,7 @@ dependencies = [
  "bo-encoding",
  "bo-model",
  "bo-opc",
+ "bo-xlsx",
  "cfb",
  "miniz_oxide 0.8.9",
  "png",
@@ -596,6 +597,7 @@ dependencies = [
  "ecb",
  "getrandom 0.4.3",
  "hmac 0.12.1",
+ "md-5",
  "proptest",
  "quick-xml",
  "sha1 0.10.7",
@@ -612,6 +614,7 @@ dependencies = [
  "bo-gpu-win",
  "bo-raster",
  "bo-render",
+ "bo-savefile",
  "bo-sign",
  "bo-winchrome",
  "rand 0.8.8",
@@ -843,6 +846,7 @@ dependencies = [
  "bo-pdfread",
  "bo-raster",
  "bo-render",
+ "bo-savefile",
  "bo-text",
  "bo-ui",
  "png",
@@ -973,6 +977,13 @@ dependencies = [
  "bo-text",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "bo-savefile"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

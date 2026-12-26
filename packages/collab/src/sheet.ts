@@ -171,6 +171,8 @@ export interface SheetCollab {
   collabOnline(on: boolean): void;
   /** Whether the last undo / redo met a step it can no longer reach (`SheetHost`). */
   collabStepLost?(): boolean;
+  /** Whether it is this participant who refreshes queries on a timer (`SheetHost`). */
+  mayRefreshByItself(): boolean;
   /** Collaborators' selected cells / ranges, on every remote change and presence update. */
   onSheetPeers(listener: (peers: SheetPeerView[]) => void): () => void;
 }
@@ -234,6 +236,12 @@ function withPresence<H>(
   out.collabSelect = (sheet: string, range: string) => {
     cell = cellPresence(sheet, range);
     publish();
+  };
+  out.mayRefreshByItself = () => {
+    // The one who joined with the lowest number, of those who may edit.
+    const me = replica.clientId?.() ?? 0;
+    const peers = JSON.parse(replica.peersJson()) as [number, Presence][];
+    return !peers.some(([id, p]) => id < me && (p.caps?.includes(CAP_EDIT) ?? true));
   };
   out.onSheetPeers = (l) => {
     listeners.add(l);

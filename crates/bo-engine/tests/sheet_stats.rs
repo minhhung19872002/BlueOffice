@@ -85,6 +85,25 @@ fn a_coloured_cell_and_every_cell_of_an_array_count() {
     );
 }
 
+/// Hidden sheets and chart sheets are sheets of the workbook like the others.
+#[test]
+fn hidden_sheets_and_chart_sheets_count() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/chart-sheets.xlsx"
+    );
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.open(&std::fs::read(path).unwrap(), "c.xlsx").unwrap();
+    let ask = json!({ "cmd": "workbookStats", "sheet": 2 });
+    let before = run(&mut e, &ask);
+    assert_eq!(before["workbook"]["sheets"], 4);
+    assert_eq!(before["workbook"]["charts"], 7);
+    assert!(before["workbook"]["cells"].as_u64().unwrap() > 20);
+    e.exec_json(r#"{"cmd":"setSheetHidden","sheet":3,"hidden":true}"#)
+        .unwrap();
+    assert_eq!(run(&mut e, &ask), before);
+}
+
 #[test]
 fn the_summary_tells_of_filters_and_comments() {
     let mut e = SheetEngine::with_bundled_fonts();

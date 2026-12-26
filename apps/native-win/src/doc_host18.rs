@@ -565,6 +565,11 @@ impl Handler for Host {
         self.shells[0].close_requested()
     }
 
+    fn unsaved(&mut self) -> bool {
+        // The window that holds the document's engine.
+        self.shells[self.owner].unsaved()
+    }
+
     fn accepts_drops(&self) -> bool {
         true
     }

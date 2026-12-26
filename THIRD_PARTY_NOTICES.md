@@ -51,7 +51,7 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 | allocator-api2 / relative-path | 0.2.21 / 2.0.3 | MIT OR Apache-2.0 | Phụ thuộc của `rquickjs-core` |
 | cfb | 0.14.0 | MIT | Compound File Binary ([MS-CFB]) cho .doc/.xls/.ppt, vbaProject.bin, file mã hoá |
 | aes / cbc / ecb | 0.8.4 / 0.1.2 / 0.1.2 | MIT OR Apache-2.0 / MIT OR Apache-2.0 / MIT | AES-CBC/ECB cho [MS-OFFCRYPTO] |
-| sha1 / sha2 / hmac | 0.10.7 / 0.10.9 / 0.12.1 | MIT OR Apache-2.0 | Băm khoá, HMAC toàn vẹn dữ liệu, hash bảo vệ sheet; CertID của OCSP (bo-sign) |
+| sha1 / sha2 / hmac / md-5 | 0.10.7 / 0.10.9 / 0.12.1 / 0.10.6 | MIT OR Apache-2.0 | Băm khoá (MD5 chỉ để đọc .xls mã hoá kiểu cũ), HMAC toàn vẹn dữ liệu, hash bảo vệ sheet; CertID của OCSP (bo-sign) |
 | base64 | 0.22.1 | MIT OR Apache-2.0 | Thuộc tính base64 trong EncryptionInfo / sheetProtection |
 | getrandom | 0.4.3 | MIT OR Apache-2.0 | Salt / khoá ngẫu nhiên khi mã hoá (WASM: `wasm_js`, crypto.getRandomValues) |
 | tauri / tauri-build | 2.12.5 / 2.7.4 | Apache-2.0 OR MIT | Vỏ desktop |
@@ -61,6 +61,7 @@ Bảng dưới liệt kê dependency **trực tiếp**. Danh sách đầy đủ 
 | tauri-plugin-updater (feature `updater`) | 2.14.1 | Apache-2.0 OR MIT | Tự cập nhật bản desktop |
 | windows-sys (bo-winchrome, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | Binding Win32 (microsoft/windows-rs): vùng bấm snap layouts trên nút phóng to, menu hệ thống của thanh tiêu đề tự vẽ (ADR-0016) |
 | windows (thử nghiệm DirectWrite, chỉ Windows) | 0.62.2 | MIT OR Apache-2.0 | Binding Win32 của microsoft/windows-rs, dùng trong `tools/dwrite-spike`; chưa được nối vào ứng dụng. |
+| windows-sys (bo-savefile, chỉ Windows) | 0.61.2 | MIT OR Apache-2.0 | `ReplaceFileW`: thay tệp đã lưu bằng tệp tạm, giữ quyền và thuộc tính |
 | windows-version (bo-winchrome, chỉ Windows) | 0.1.7 | MIT OR Apache-2.0 | Số build Windows: Mica chỉ từ Windows 11 (build 22000), Windows 10 dùng màu đặc (ADR-0016) |
 | window-vibrancy (qua tauri, `set_effects`) | 0.8.1 | Apache-2.0 OR MIT | Nền Mica sau thanh tiêu đề và ribbon trên Windows 11 (ADR-0016) |
 | rsa, sha2, x509-cert, cms, der, spki, const-oid (bo-sign) | 0.9.10, 0.10.9, 0.2.5, 0.2.3, 0.7.10, 0.7.3, 0.9.6 | Apache-2.0 OR MIT | Ký số PAdES / OOXML (RustCrypto) |

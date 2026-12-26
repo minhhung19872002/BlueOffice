@@ -125,9 +125,11 @@ fn puts_content(cmd: &Command) -> bool {
             | Command::Paste { .. }
             | Command::InsertTable { .. }
             | Command::InsertPageBreak
+            | Command::InsertColumnBreak
             | Command::InsertSectionBreak { .. }
             | Command::InsertControl { .. }
             | Command::InsertEmptyField
+            | Command::Enclose { .. }
             | Command::InsertFormField { .. }
             | Command::InsertToc
             | Command::InsertReferenceTable { .. }

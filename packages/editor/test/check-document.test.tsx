@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CheckDocumentDialog, type CheckDocumentBridge } from '../src/CheckDocument';
-import { docCheckBridge } from '../src/DocCheckDocument';
+import { docCheckBridge, statusIssues } from '../src/DocCheckDocument';
 
 afterEach(cleanup);
 
@@ -190,6 +190,16 @@ describe('docCheckBridge', () => {
       { cmd: 'inspect' },
       { cmd: 'setSelection', selection: { anchor: { p: 5, o: 6 }, focus: { p: 5, o: 9 } } },
       { cmd: 'setSelection', selection: { anchor: { p: 1, o: 0 }, focus: { p: 1, o: 0 } } },
+    ]);
+  });
+});
+
+describe('status bar state', () => {
+  it('counts missing alt text and contrast, not header rows', () => {
+    expect(statusIssues(null)).toBeNull();
+    expect(statusIssues(report())?.accessibility.map((i) => i.rule)).toEqual([
+      'altText',
+      'contrast',
     ]);
   });
 });

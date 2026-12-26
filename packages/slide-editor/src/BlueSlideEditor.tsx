@@ -45,6 +45,7 @@ import {
   registerAiCommands,
   useBlueAi,
   translatedName,
+  useLeave,
   useTranslate,
   thesaurusMenuEntry,
   useThesaurus,
@@ -80,7 +81,9 @@ import {
   spliceEdited,
   translateDeckTexts,
   translateSelectedShapes,
+  writeShapeTexts,
 } from './translate';
+import { TypedText, useTypedPart } from './typedText';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
 import {
@@ -97,7 +100,6 @@ import type {
   SlideIssue,
   DocInfo,
   Platform,
-  SlideChartInfo,
   SlideChartKind,
   SlideCommand,
   SlideHfSpec,
@@ -116,6 +118,8 @@ import {
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
+  savedMessage,
+  type SavedFile,
   THEME_MIME,
   MODEL3D_FILES,
   WRONG_PASSWORD,
@@ -249,12 +253,13 @@ import { BROWSE_BAR_WIDTH, BrowseScrollbar } from './browseShow';
 import {
   ChartDialog,
   chartPreviewCommand,
+  kindFields,
   newChartDraft,
-  sameDraft,
   type ChartDialogMode,
   type ChartDraft,
 } from './ChartDialog';
 import { chartSwitch } from './chartSource';
+import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
 import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
@@ -532,6 +537,8 @@ export interface SlideEditorState
   bandRow?: boolean;
   /** The selection is one chart. */
   isChart?: boolean;
+  /** The data window of that chart is open. */
+  chartData?: boolean;
   /** Elements of the selected chart and their options (CORE-CHART-005). */
   chartElements?: ChartElementsInfo | null;
   /** The selection is one SmartArt. */
@@ -574,16 +581,6 @@ const MEDIA_FILES = [...VIDEO_FILES, ...AUDIO_FILES];
 
 /** Show position; `at` = place in the playing order (SLIDE-SHOW-001). */
 type Pos = ShowPos & { from: number | null; at?: number };
-
-/** Dialog fields of an existing chart. */
-function chartDraftOf(c: SlideChartInfo): ChartDraft {
-  return {
-    kind: c.kind === 'other' ? 'column' : c.kind,
-    title: c.title ?? '',
-    legend: c.legend ?? 'none',
-    data: c.data,
-  };
-}
 
 type ColorTarget = 'font' | 'fill' | 'line' | 'highlight' | 'cell';
 
@@ -911,6 +908,8 @@ function SlideEditorInner({
     mode: SlidePasteChoice;
     choices: SlidePasteChoice[];
     result: SlideEditResult;
+    /** Being pasted in another mode: the button stays, its menu may be open. */
+    switching?: boolean;
   } | null>(null);
   const [previewToken, setPreviewToken] = useState(0);
   // Bumped by the ribbon's animation painter; forgotten with the pane.
@@ -938,12 +937,7 @@ function SlideEditorInner({
   // Zooms (SLIDE-ZOOM-001): the Insert › Zoom picker.
   const [zoomDialog, setZoomDialog] = useState<ZoomDialogKind | null>(null);
   const [selectData, setSelectData] = useState(false);
-  const [chartDialog, setChartDialog] = useState<{
-    mode: ChartDialogMode;
-    initial: ChartDraft;
-    /** The empty placeholder it goes into. */
-    placeholder?: number;
-  } | null>(null);
+  const [chartDialog, setChartDialog] = useState<ChartWindow | null>(null);
   // Insert › Table: the size grid under the button.
   const [tablePick, setTablePick] = useState<{
     x: number;
@@ -1060,7 +1054,13 @@ function SlideEditorInner({
   // Cut and Copy take the slides when the slide panel was used last, shapes otherwise.
   const [panelUsed, setPanelUsed] = useState(false);
   // Chart Design gallery of the selected chart (CORE-CHART-007), loaded when a menu opens.
-  const loadGallery = useMemo(() => slideGalleryLoader((cmd) => ctrl.run(cmd)), [ctrl]);
+  // The previews and the style the chart has: read again when the chart or its style changes.
+  const chartInfo = edit?.chart;
+  const chartKey = chartInfo ? `${chartInfo.id}|${chartInfo.kind}|${chartInfo.style ?? ''}` : '';
+  const loadGallery = useMemo(() => {
+    const load = slideGalleryLoader((cmd) => ctrl.run(cmd));
+    return async () => (chartKey ? load() : null);
+  }, [ctrl, chartKey]);
   const [saveTemplate, setSaveTemplate] = useState(false);
   const runResult = useCallback((cmd: SlideCommand) => ctrl.run(cmd), [ctrl]);
   const queryResult = useCallback((cmd: SlideCommand) => ctrl.query(cmd), [ctrl]);
@@ -1201,9 +1201,15 @@ function SlideEditorInner({
     platform.window.setTitle(t('appTitle.slide'));
   }, [platform, t]);
 
+  // Asks about unsaved changes before another deck takes the place of this one.
+  const leaving = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   useEffect(() => {
     const un = platform.shell.onOpenRequest(
-      (f) => void load(f.bytes, f.name, undefined, false, f.path).catch(fail),
+      (f) =>
+        void leaving
+          .current()
+          .then((ok) => (ok ? load(f.bytes, f.name, undefined, false, f.path) : undefined))
+          .catch(fail),
     );
     return un;
   }, [platform, load, fail]);
@@ -1251,11 +1257,11 @@ function SlideEditorInner({
   // Audience screen (second window) of the presenter view.
   const audience = useMemo(
     () =>
-      new AudienceLink(platform, async () => ({
-        name: fileName || 'deck.pptx',
-        bytes: await engine.savePptx(),
-      })),
-    [platform, engine, fileName],
+      new AudienceLink(platform, async () => {
+        await ctrl.idle();
+        return { name: fileName || 'deck.pptx', bytes: await engine.savePptx() };
+      }),
+    [platform, engine, ctrl, fileName],
   );
   useEffect(() => () => audience.stop(), [audience]);
   useEffect(() => {
@@ -1300,7 +1306,7 @@ function SlideEditorInner({
 
   const customShows = edit?.presenting?.customShows;
 
-  const startShow = useCallback(
+  const openShow = useCallback(
     (
       from: number,
       presenter: boolean,
@@ -1351,6 +1357,10 @@ function SlideEditorInner({
       setView(presenter ? 'presenter' : browse ? 'reading' : 'show');
     },
     [count, view, showCache, ctrl, ink, engine],
+  );
+  const startShow = useCallback(
+    (...how: Parameters<typeof openShow>) => ctrl.settled(() => openShow(...how)),
+    [ctrl, openShow],
   );
 
   // .ppsx / .ppsm open straight into the slide show (the deck itself opens normally).
@@ -1931,6 +1941,15 @@ function SlideEditorInner({
     return insert ? { insert } : {};
   }, []);
 
+  const chartWindows = useMemo(() => new ChartWindows(ctrl, setChartDialog), [ctrl]);
+  useEffect(() => chartWindows.shown(chartDialog), [chartWindows, chartDialog]);
+  useEffect(() => ctrl.watchTyped(chartWindows.typed), [ctrl, chartWindows]);
+  const openChart = useCallback(
+    (mode?: ChartDialogMode) => void chartWindows.open(mode).catch(fail),
+    [chartWindows, fail],
+  );
+
+  const openings = useRef(0);
   const startEdit = useCallback(
     (
       shape: SlideShapeInfo,
@@ -1938,7 +1957,7 @@ function SlideEditorInner({
       how?: { selectAll?: boolean; insert?: string; sel?: [number, number] },
     ) => {
       if (shape.kind === 'chart') {
-        if (edit?.chart) setChartDialog({ mode: 'edit', initial: chartDraftOf(edit.chart) });
+        openChart();
         return;
       }
       if (shape.kind === 'smartart') {
@@ -1959,8 +1978,10 @@ function SlideEditorInner({
       }
       if (!shape.editableText) return;
       editingRef.current = { id: shape.id, confirmed: false };
+      openings.current += 1;
       setEditing({
         id: shape.id,
+        opening: openings.current,
         text: shape.text ?? '',
         rect: shape.rect,
         size: edit?.format.size ?? 18,
@@ -1969,7 +1990,27 @@ function SlideEditorInner({
         ...how,
       });
     },
-    [edit, ctrl, takeTypedAhead],
+    [edit, ctrl, openChart, takeTypedAhead],
+  );
+
+  /**
+   * Typing with nothing selected goes into the first empty placeholder of the slide; false when
+   * there is none.
+   */
+  const typeIntoEmpty = useCallback(
+    (keys: string): boolean => {
+      const id = (ctrl.last ?? edit)?.placeholderShapes?.[0];
+      if (id === undefined) return false;
+      typedAhead.current = keys;
+      void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
+        const one = r?.selection[0];
+        if (one?.id === id && one.editableText) startEdit(one);
+        typedAhead.current = null;
+        if (shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
+      });
+      return true;
+    },
+    [ctrl, edit, startEdit],
   );
 
   /** Edit the text of a table cell on the canvas (the engine placed the caret). */
@@ -2051,6 +2092,14 @@ function SlideEditorInner({
     setNotesDraft(null);
     if (text !== (edit?.notes ?? '')) run({ cmd: 'setNotes', slide: current, text });
   }, [notesDraft, edit, current, run]);
+  // Notes and outline text typed but not sent yet: Save, print and closing send it first.
+  const [typed] = useState(() => new TypedText());
+  useTypedPart(typed, {
+    pending: () =>
+      notesDraft !== null && fromEditorText(notesDraft) !== (ctrl.last?.notes ?? edit?.notes ?? ''),
+    send: () => run({ cmd: 'setNotes', slide: current, text: fromEditorText(notesDraft ?? '') }),
+  });
+  useTypedPart(typed, { pending: chartWindows.pending, send: () => void ctrl.idle() });
 
   // The native colour input is found by id (registry commands run outside render).
   const pickColor = useCallback(
@@ -2152,14 +2201,17 @@ function SlideEditorInner({
           : c === 'text'
             ? ctrl.run({ cmd: 'insertTextBox', text: fromEditorText(copy.text) })
             : ctrl.run({ cmd: 'paste', keepSource: c === 'keep' });
-      const undone = await ctrl.run({ cmd: 'undo' });
-      if (!undone || undone.error) return;
+      setPasteUi({ ...ui, mode: choice, switching: true });
+      // Both queued at once: Ctrl+Z pressed meanwhile undoes the new paste, not what was there
+      // before it.
+      const undo = ctrl.run({ cmd: 'undo' });
       let r = await pasteAs(choice);
-      if (!r || r.error) {
+      if ((!r || r.error) && !(await undo)?.error) {
         r = await pasteAs(ui.mode);
         choice = ui.mode;
       }
-      if (r && !r.error) setPasteUi({ ...ui, n: ui.n + 1, mode: choice, result: r });
+      // The same button (`n`): its menu may have been opened again meanwhile.
+      setPasteUi(r && !r.error ? { ...ui, mode: choice, result: r } : null);
     },
     [ctrl, pasteUi, edit, shapesCopy],
   );
@@ -2411,13 +2463,6 @@ function SlideEditorInner({
     if (!c?.image) setStatus(t('slideFormat.noClipboardPicture'));
     return c?.image ? pictureBase64(c.image) : null;
   }, [platform, setStatus, t]);
-  const openChart = useCallback(
-    (mode: ChartDialogMode = 'edit') => {
-      const c = ctrl.last?.chart;
-      if (c) setChartDialog({ mode, initial: chartDraftOf(c) });
-    },
-    [ctrl],
-  );
   // One element change of the selected chart = one `setChart` command (one undo step).
   /** Height and Width of the ribbon: the box of the selected object. */
   const resizeObject = useCallback(
@@ -2450,7 +2495,7 @@ function SlideEditorInner({
           () =>
             ctrl.run({
               cmd: 'insertChart',
-              kind: d.kind,
+              ...kindFields(d),
               title: d.title,
               data: d.data,
               ...tpl,
@@ -2458,16 +2503,10 @@ function SlideEditorInner({
           // Its data is edited once it is there.
         ).then(() => openChart());
       } else if (mode === 'type') {
-        run({ cmd: 'setChart', kind: d.kind, ...tpl });
-      } else if (!chartDialog || !sameDraft(d, chartDialog.initial)) {
-        run({
-          cmd: 'setChart',
-          kind: d.kind,
-          title: d.title,
-          legend: d.legend,
-          data: d.data,
-          ...tpl,
-        });
+        run({ cmd: 'setChart', ...kindFields(d), ...tpl });
+      } else {
+        // The data window: what it holds and its chart has not.
+        void ctrl.idle();
       }
     },
     [chartDialog, ctrl, insertInto, openChart, run, t],
@@ -2567,14 +2606,16 @@ function SlideEditorInner({
       }
       const notify = (reason: 'changed' | 'failed') => setStatus(t(replaceMessage(reason)));
       // Written: the name chosen in the file dialog, and where it is.
-      const written = async (saved: { path: string; name: string }) => {
+      const written = async (saved: SavedFile) => {
         setFileName(saved.name);
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
         await engine.markSaved();
+        platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
-        setStatus(t('slideEditor.saved', { name: saved.path }));
+        setStatus(t(savedMessage(saved, 'slideEditor.saved'), { name: saved.path }));
       };
+      typed.send();
       await ctrl.idle();
       // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
       if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
@@ -2611,8 +2652,21 @@ function SlideEditorInner({
         await written(saved);
       }
     },
-    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget],
+    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],
   );
+  const { mayLeave, dialog: leaveDialog } = useLeave(platform, t, {
+    name: newDeck ? deckBase(fileName) : fileName,
+    changed: () => count > 0 && (ctrl.last?.modified ?? false),
+    typing: () => typed.pending,
+    idle: () => {
+      typed.send();
+      return ctrl.idle();
+    },
+    save: () => saveDeck().catch(fail),
+  });
+  useEffect(() => {
+    leaving.current = mayLeave;
+  });
   /** Save as the type picked in the "Save as" dialog. */
   const saveAsTypeChosen = useCallback(
     async (ext: string) => {
@@ -2847,6 +2901,7 @@ function SlideEditorInner({
       shortcut: 'Ctrl+N',
       run: () =>
         guard(async () => {
+          if (!(await mayLeave())) return;
           await ctrl.idle();
           await engine.init();
           const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang });
@@ -2868,7 +2923,7 @@ function SlideEditorInner({
             // Flat OPC (CORE-FMT-003).
             ...webOpenExtensions('slide'),
           ]);
-          if (f) await load(f.bytes, f.name, undefined, false, f.path);
+          if (f && (await mayLeave())) await load(f.bytes, f.name, undefined, false, f.path);
         }),
     });
     reg.register({
@@ -2882,7 +2937,7 @@ function SlideEditorInner({
       isEnabled: () => !!templateFile,
       run: () =>
         guard(async () => {
-          if (templateFile)
+          if (templateFile && (await mayLeave()))
             await load(templateFile.bytes, templateFile.name, undefined, true, templateFile.path);
         }),
     });
@@ -2947,11 +3002,16 @@ function SlideEditorInner({
         setProtectUi('panel');
       },
     });
+    const printAll = async () => {
+      await ctrl.idle();
+      await platform.print.printPdf(await engine.exportPdf(), base());
+    };
     reg.register({
       id: 'file.exportPdf',
       isEnabled: deck,
       run: () =>
         guard(async () => {
+          await ctrl.idle();
           await platform.files.saveFile(
             await engine.exportPdf(),
             `${base()}.pdf`,
@@ -2966,13 +3026,13 @@ function SlideEditorInner({
       // The print panel (slides / notes / outline / handouts, pages per sheet, preview).
       run: () =>
         engine.printPdf && engine.printPreview
-          ? setPrintOpen(true)
-          : guard(async () => platform.print.printPdf(await engine.exportPdf(), base())),
+          ? ctrl.settled(() => setPrintOpen(true))
+          : guard(printAll),
     });
     reg.register({
       id: 'file.printNow',
       isEnabled: deck,
-      run: () => guard(async () => platform.print.printPdf(await engine.exportPdf(), base())),
+      run: () => guard(printAll),
     });
     reg.register({ id: 'file.exportPng', isEnabled: deck, run: () => setExportOpen(true) });
     reg.register({
@@ -2992,6 +3052,7 @@ function SlideEditorInner({
         isChecked: () => view === v,
         run: (s) => {
           if (v === 'reading') {
+            void ctrl.idle();
             // Reading view plays the slides like the show, in the window.
             showCache.clear();
             setPlay((x) => ({
@@ -3871,15 +3932,29 @@ function SlideEditorInner({
         const editing = !!cur()?.textEdit;
         const shapes = cur()?.selection ?? [];
         const single = !editing && shapes.length === 1 ? shapes[0] : undefined;
+        // Where the text is: the user may be on another slide once it is translated.
+        const slide = cur()?.slide ?? 0;
+        const textId = cur()?.textEdit?.id;
+        const splice = (tr: string, replace: boolean) =>
+          cur()?.slide === slide && cur()?.textEdit?.id === textId
+            ? spliceEdited(exec, cur(), tr, replace)
+            : Promise.resolve(setStatus(t('translate.done.moved')));
         const shapesAction: TranslateAction = {
           id: 'shapes',
           label: t('translate.actions.shapes'),
           run: async ({ from, to, signal, onProgress }) => {
             if (!provider) return;
-            const n = await translateSelectedShapes(exec, shapes, provider, from, to, {
-              signal,
-              onProgress,
-            });
+            let left = 0;
+            const n = await translateSelectedShapes(
+              exec,
+              shapes,
+              provider,
+              from,
+              to,
+              { signal, onProgress },
+              { slide, onLeft: (count) => (left = count) },
+            );
+            if (left) return t('translate.done.left', { count: n, left });
             return n ? t('translate.done.shapes', { count: n }) : t('translate.done.nothing');
           },
         };
@@ -3888,19 +3963,22 @@ function SlideEditorInner({
           label: t('translate.actions.deck'),
           run: async ({ from, to, signal, onProgress }) => {
             if (!provider) return;
+            await ctrl.idle();
             const texts = await readDeckTexts(
               exec,
               count,
               cur()?.slide ?? 0,
               shapes.map((s) => s.id),
             );
+            // The copy is made of what was read: edits made while translating stay out of it.
+            const bytes = await engine.savePptx();
             const { deck: done, count: n } = await translateDeckTexts(texts, provider, from, to, {
               signal,
               onProgress,
             });
             if (!n) return t('translate.done.nothing');
-            // The copy: the current state saved, opened as a new file, then rewritten.
-            const bytes = await engine.savePptx();
+            // The copy opens in this window: the changes of the open deck are asked about first.
+            if (!(await mayLeave())) return;
             const name = translatedName(fileName || 'presentation.pptx', to, 'pptx');
             await load(bytes, name);
             await applyDeckTexts(exec, done);
@@ -3912,13 +3990,15 @@ function SlideEditorInner({
             text: editing ? editedSelection(cur()) : (single?.text ?? '').replace(/\v/g, '\n'),
             ...(editing
               ? {
-                  replace: (tr: string) => spliceEdited(exec, cur(), tr, true),
-                  insert: (tr: string) => spliceEdited(exec, cur(), tr, false),
+                  replace: (tr: string) => splice(tr, true),
+                  insert: (tr: string) => splice(tr, false),
                 }
               : single
                 ? {
                     replace: async (tr: string) => {
-                      await exec({ cmd: 'setText', id: single.id, text: tr });
+                      const item = { id: single.id, was: single.text ?? '', text: tr };
+                      if (!(await writeShapeTexts(exec, slide, [item])))
+                        setStatus(t('translate.done.moved'));
                     },
                   }
                 : {}),
@@ -4136,19 +4216,21 @@ function SlideEditorInner({
     const chart = (s: SlideEditorState) => !!s.isChart;
     reg.register({ id: 'chart.edit', isEnabled: chart, run: () => openChart() });
     reg.register({ id: 'chart.changeType', isEnabled: chart, run: () => openChart('type') });
+    reg.register({ id: 'chart.saveTemplate', isEnabled: chart, run: () => setSaveTemplate(true) });
+    // These two work on the cells of the open data window.
+    const cells = (s: SlideEditorState) => chart(s) && !!s.chartData;
     reg.register({
       id: 'chart.switchRowColumn',
-      isEnabled: chart,
+      isEnabled: cells,
       run: () => {
-        const c = ctrl.last?.chart;
-        if (c) void chartSwitch(ctrl, () => transposed(c.data)).catch(fail);
+        void chartWindows.onCells((c) => chartSwitch(ctrl, () => transposed(c.data))).catch(fail);
       },
     });
     reg.register({ id: 'chart.selectData', isEnabled: chart, run: () => setSelectData(true) });
     reg.register({
       id: 'chart.refreshData',
-      isEnabled: chart,
-      run: () => run({ cmd: 'setChartSource' }),
+      isEnabled: cells,
+      run: () => void chartWindows.onCells(() => ctrl.run({ cmd: 'setChartSource' })).catch(fail),
     });
     // Add chart element choices and the Format chart pane (CORE-CHART-005).
     registerChartElementCommands<SlideEditorState>(
@@ -4331,6 +4413,7 @@ function SlideEditorInner({
     openSmartArt,
     smartApi,
     openChart,
+    chartWindows,
     pos.slide,
     runProtect,
     setProtectUi,
@@ -4380,6 +4463,10 @@ function SlideEditorInner({
     },
   });
 
+  const chartDataOf = chartDialog?.mode === 'edit' ? chartDialog.chart : undefined;
+  // Its chart is on another slide than the one shown: the data window goes.
+  const chartSlide = chartDataOf === undefined ? undefined : chartDialog?.slide;
+  if (chartSlide !== undefined && edit && edit.slide !== chartSlide) setChartDialog(null);
   const state: SlideEditorState = useMemo(() => {
     const s = edit?.selection ?? [];
     return {
@@ -4398,6 +4485,7 @@ function SlideEditorInner({
       firstRow: edit?.table?.firstRow,
       bandRow: edit?.table?.bandRow,
       isChart: s.length === 1 && s[0]?.kind === 'chart' && !!edit?.chart,
+      chartData: chartDataOf !== undefined && chartDataOf === edit?.chart?.id,
       chartElements: edit?.chart?.elements ?? null,
       isSmartArt: s.length === 1 && s[0]?.kind === 'smartart' && !!edit?.smartart,
       isPicture: s.length > 0 && s.every((x) => x.kind === 'picture'),
@@ -4416,7 +4504,7 @@ function SlideEditorInner({
       ...sectionState(edit?.sections, current, sectionPick),
       ...pageMasterState(edit),
     };
-  }, [count, current, edit, sectionPick, pointsFor, selectedId, panZoomFor]);
+  }, [count, current, edit, sectionPick, pointsFor, selectedId, panZoomFor, chartDataOf]);
   // Built-in themes and variants (one command each).
   // Every engine result carries the design list afresh: registered again only when it changed
   // (re-registering on each keystroke re-rendered the whole ribbon twice; RESULTS.md step 4).
@@ -4469,6 +4557,11 @@ function SlideEditorInner({
         else void ctrl.redoOrRepeat();
         return;
       }
+      if (/^(file|show|window)\./.test(id) && typed.pending) {
+        typed.send();
+        void ctrl.idle().then(() => registry.execute(id, state));
+        return;
+      }
       // Not possible yet (Ctrl+G right after the click that selects the second shape), or a dialog
       // that opens with the format of the moment (Ctrl+T right after an undo).
       if (id === 'format.fontDialog' || !registry.isEnabled(id, state)) {
@@ -4477,7 +4570,7 @@ function SlideEditorInner({
       }
       void registry.execute(id, state);
     },
-    [registry, state, run, ctrl],
+    [registry, state, run, ctrl, typed],
   );
   const startedBlank = useRef(false);
   useEffect(() => {
@@ -4605,15 +4698,19 @@ function SlideEditorInner({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        // In a number, a choice or a slider of a pane: Save; where nothing is typed, Undo too.
+        // In a field outside a dialog or in a window beside the slide: Save; where nothing is
+        // typed (a choice), Undo too.
         const type = (target as HTMLInputElement).type;
         const works = /^(radio|checkbox|range)$/.test(type)
           ? ['file.save', 'edit.undo', 'edit.redo']
-          : type === 'number'
+          : type === 'number' ||
+              !target.closest('[role="dialog"]') ||
+              target.closest('[data-f6-region="window"]')
             ? ['file.save']
             : [];
         const id = e.ctrlKey || e.metaKey ? registry.match(e)?.id : undefined;
-        if (id && works.includes(id)) {
+        // (The text of a shape has its own keys and has handled this one.)
+        if (id && works.includes(id) && !e.defaultPrevented) {
           e.preventDefault();
           exec(id);
         }
@@ -4957,16 +5054,8 @@ function SlideEditorInner({
       const active = document.activeElement;
       const onIt = !active || active === document.body || !!slideRef.current?.contains(active);
       if (view === 'normal' && sel.length === 0 && onIt && isTypingKey(e)) {
-        // Typing with nothing selected goes into the first empty placeholder of the slide.
-        const id = (ctrl.last ?? edit)?.placeholderShapes?.[0];
-        if (id !== undefined) {
+        if (typeIntoEmpty(e.key)) {
           e.preventDefault();
-          typedAhead.current = e.key;
-          void ctrl.run({ cmd: 'select', ids: [id] }).then((r) => {
-            const one = r?.selection[0];
-            if (one?.id === id && one.editableText) startEdit(one);
-            typedAhead.current = null;
-          });
           return;
         }
       }
@@ -4993,6 +5082,7 @@ function SlideEditorInner({
     edit,
     run,
     startEdit,
+    typeIntoEmpty,
     goTo,
     moveShow,
     kioskOn,
@@ -5248,7 +5338,6 @@ function SlideEditorInner({
             ...objectTab,
             tr: t,
             load: loadGallery,
-            onSaveTemplate: () => setSaveTemplate(true),
             element: chartElement,
             onElement: setChartElement,
             paneOpen: chartFormatOpen,
@@ -5364,7 +5453,6 @@ function SlideEditorInner({
     edit,
     run,
     loadGallery,
-    setSaveTemplate,
     setup.useTimings,
     setup.narration,
     captionSettings.enabled,
@@ -6159,6 +6247,7 @@ function SlideEditorInner({
                     )}
                     <SlideOverlay
                       slide={info?.pages[shown] ?? slideSize}
+                      index={shown}
                       width={main.width}
                       edit={edit}
                       preview={preview}
@@ -6172,6 +6261,10 @@ function SlideEditorInner({
                         const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
                         if (!on && keys && one && one.kind === 'shape' && one.editableText)
                           startEdit(one, undefined, { insert: keys });
+                        else if (!on && keys && ctrl.last?.selection.length === 0) {
+                          // The press hit nothing: the shortcuts go after these keys as well.
+                          if (typeIntoEmpty(keys)) return;
+                        }
                         if (!on && shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
                       }}
                       onClicked={smartClicked}
@@ -6458,7 +6551,7 @@ function SlideEditorInner({
             }}
           />
           <SlideClipboardUi
-            paste={pasteUi && pasteUi.result === edit ? pasteUi : null}
+            paste={pasteUi && (pasteUi.switching || pasteUi.result === edit) ? pasteUi : null}
             anchor={selectionCorner}
             onChoose={(c) => void switchPaste(c).catch(fail)}
             panel={clipPanel}
@@ -6823,6 +6916,7 @@ function SlideEditorInner({
       )}
       {view === 'outline' && (
         <OutlineView
+          typed={typed}
           runResult={runResult}
           revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
           current={shown}
@@ -6832,6 +6926,7 @@ function SlideEditorInner({
       )}
       {view === 'notesPage' && (
         <NotesPageView
+          typed={typed}
           runResult={runResult}
           run={run}
           revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
@@ -6996,7 +7091,7 @@ function SlideEditorInner({
           items={edit.smartart.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => run({ cmd: 'setSmartArt', items })}
+          onCommit={(items) => runResult({ cmd: 'setSmartArt', items })}
           onClose={() => {
             setSmartPane(false);
             focusStage();
@@ -7062,7 +7157,10 @@ function SlideEditorInner({
       )}
       {chartDialog && (
         <ChartDialog
+          key={`chart-${chartDialog.load ?? 0}`}
           open
+          modeless
+          onDraft={chartWindows.onDraft}
           mode={chartDialog.mode}
           initial={chartDialog.initial}
           onClose={() => setChartDialog(null)}
@@ -7438,6 +7536,7 @@ function SlideEditorInner({
       {readAloud.bar}
       {dictation.bar}
       {translate.pane}
+      {leaveDialog}
     </BlueFluentProvider>
   );
 }

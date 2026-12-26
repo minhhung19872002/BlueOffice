@@ -1419,6 +1419,8 @@ pub(crate) fn cell_highlight(p: &bo_model::CellProps, marks: &crate::MarkFilter)
 #[derive(Debug, Clone)]
 pub(crate) struct RowBox {
     pub h: f32,
+    /// The part of `h` its borders take, which a set height leaves out (§17.4.81 trHeight).
+    pub borders: f32,
     pub cells: Vec<CellBox>,
     pub header: bool,
     pub cant_split: bool,
@@ -1450,6 +1452,8 @@ pub(crate) struct SpacedFrame {
 /// A laid-out table.
 #[derive(Debug, Clone)]
 pub(crate) struct TableBox {
+    /// Width of every grid column.
+    pub grid: Vec<f32>,
     /// Offset of the table's left edge from the content box left.
     pub x: f32,
     pub rows: Vec<RowBox>,
@@ -1875,8 +1879,12 @@ pub(crate) fn rotate_content(
 /// Measurements of a table for the table tools (points).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TableMeasure {
+    /// Laid-out width of every grid column.
+    pub grid: Vec<f32>,
     /// Laid-out height of every row.
     pub row_heights: Vec<f32>,
+    /// The part of every row's height its borders take: a set height does not hold it.
+    pub row_borders: Vec<f32>,
     /// Width of each grid column with no line wrapped (plus the cell margins).
     pub max_widths: Vec<f32>,
 }
@@ -1944,7 +1952,9 @@ pub(crate) fn measure_table(
         }
     }
     Ok(TableMeasure {
+        grid: tb.grid.clone(),
         row_heights: tb.rows.iter().map(|r| r.h).collect(),
+        row_borders: tb.rows.iter().map(|r| r.borders).collect(),
         max_widths,
     })
 }
@@ -1997,6 +2007,10 @@ pub(crate) fn layout_table(
         _ if !ctx.doc.modern_layout() => indent - ml,
         _ => indent + half_left,
     };
+    // §17.4.1 bidiVisual: a right-to-left table starts at the right margin: its indent counts
+    // from there and left / right are the other way round (measured on the reference).
+    let bidi_visual = t.props.is_right_to_left();
+    let x = if bidi_visual { avail - total - x } else { x };
     let table_ppr = table_style_ppr(ctx.doc, t);
     let (cell_top, cell_bottom) = t
         .props
@@ -2048,13 +2062,6 @@ pub(crate) fn layout_table(
         k
     };
     let markup = ctx.view == RevisionView::Markup;
-    // §17.4.1 bidiVisual (kept verbatim among the table properties): a right-to-left table.
-    let bidi_visual = t.props.unknown.iter().any(|r| {
-        let x = r.xml.trim_start();
-        x.starts_with("<w:bidiVisual")
-            && !x.contains("w:val=\"0\"")
-            && !x.contains("w:val=\"false\"")
-    });
 
     let mut rows: Vec<RowBox> = Vec::with_capacity(nrows);
     let mut tall: Vec<(usize, usize, f32)> = Vec::new(); // (first row, span, needed height)
@@ -2416,6 +2423,11 @@ pub(crate) fn layout_table(
         };
         rows.push(RowBox {
             h: if hidden { 0.0 } else { h.max(1.0) },
+            borders: match row.props.height {
+                _ if hidden => 0.0,
+                Some((_, HeightRule::Exact)) => 0.0,
+                _ => row_top_border + row_bottom_border,
+            },
             cells,
             header,
             cant_split: row.props.cant_split,
@@ -2454,6 +2466,7 @@ pub(crate) fn layout_table(
     }
     Ok(TableBox {
         x,
+        grid,
         rows,
         float: t.props.float.clone(),
         overlap_never: t.props.overlap.as_deref() == Some("never"),

@@ -83,6 +83,19 @@ pub enum Command {
         #[serde(default)]
         extend: bool,
     },
+    /// PageUp / PageDown by one screen: the caret goes to the line at height `y` (points) of
+    /// `page`, where the view says the next screen has it, keeping its column.
+    MoveScreen {
+        /// Page index.
+        page: usize,
+        /// Height on the page, points.
+        y: f32,
+        /// PageDown (`false`: PageUp).
+        down: bool,
+        /// Shift: extend the selection.
+        #[serde(default)]
+        extend: bool,
+    },
     /// Select the whole body.
     SelectAll,
     /// Type text at the selection (replacing it).
@@ -186,6 +199,9 @@ pub enum Command {
     },
     /// Insert a page break at the caret.
     InsertPageBreak,
+    /// Insert a column break at the caret (§17.3.3.1 br type="column"): the rest of the
+    /// paragraph goes on in the next column (Ctrl+Shift+Enter).
+    InsertColumnBreak,
     /// Insert a cover page made of `html` at the document's start, then a page break, in a
     /// cover-page control (§17.5.2.11 docPartObj "Cover Pages"); replaces the current cover.
     InsertCoverPage {
@@ -988,6 +1004,18 @@ pub enum Command {
     /// Ctrl+F9 over a selection: the selected text becomes the code of a new field (§17.16.1)
     /// that shows its result at once (`count` 0: nothing selected).
     InsertFieldFromSelection,
+    /// Enclose characters (§17.16.5.17 EQ `\o\ac`): `text` in a frame in place of the start of
+    /// the selection that reads it, or of the enclosed character there (`none`: without frame).
+    Enclose {
+        /// One character, or two narrow ones.
+        text: String,
+        /// The frame.
+        shape: bo_model::enclose::EncloseShape,
+        /// Whether the text or the frame gives way.
+        style: bo_edit::enclose::EncloseStyle,
+    },
+    /// What `enclose` would act on → `enclosed`.
+    EncloseInfo,
     /// Insert a footnote (or endnote) at the caret (§17.11.14, §17.11.7).
     InsertNote {
         /// Insert an endnote instead of a footnote.
@@ -1251,6 +1279,18 @@ pub enum Command {
         /// Farthest distance in points.
         reach: f32,
     },
+    /// Where a table lies on a page (result `table_frame`; a query): the one at or near a
+    /// point, without a point the caret's.
+    TableFrame {
+        /// 0-based page index.
+        page: usize,
+        /// Points from the page's left edge.
+        #[serde(default)]
+        x: Option<f32>,
+        /// Points from the page's top edge.
+        #[serde(default)]
+        y: Option<f32>,
+    },
     /// Laid-out height of the caret's table row in twips (result `count`; a query).
     TableRowHeight,
     /// Show or hide formatting marks (¶ · → ↵) in the view's page display lists.
@@ -1492,6 +1532,9 @@ pub struct EditResult {
     /// Number of replacements of `replaceAll`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub count: Option<usize>,
+    /// Where the table asked for lies on its page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table_frame: Option<Box<crate::table_frame::TableFrame>>,
     /// Highlight rectangles of every match (`find` with `highlight`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlights: Option<Vec<SelRect>>,
@@ -1525,6 +1568,9 @@ pub struct EditResult {
     /// The phonetic guide the selection covers or the caret follows (§17.3.3.25 ruby).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ruby: Option<bo_edit::charfx::RubySpec>,
+    /// Answer of `encloseInfo`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enclosed: Option<bo_edit::enclose::EncloseInfo>,
     /// The content control around the caret (§17.5.2 sdt).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlInfo>,
@@ -2118,7 +2164,7 @@ impl crate::Engine {
             Command::Move {
                 motion: Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown,
                 ..
-            }
+            } | Command::MoveScreen { .. }
         );
         let mut targets = None;
         let mut field_prompts = None;
@@ -2199,6 +2245,7 @@ impl crate::Engine {
                     cmd,
                     Command::Click { .. }
                         | Command::Move { .. }
+                        | Command::MoveScreen { .. }
                         | Command::SetSelection { .. }
                         | Command::NextFormField { .. }
                         | Command::DragTo { .. }
@@ -2314,8 +2361,10 @@ impl crate::Engine {
                     | Command::HighlightMergeFields { .. }
                     | Command::TableRowHeight
                     | Command::TableLineAt { .. }
+                    | Command::TableFrame { .. }
                     | Command::LinkTextBoxes { .. }
                     | Command::BreakTextLink { .. }
+                    | Command::EncloseInfo
                     | Command::Outline
                     | Command::SetOutlineLevel { .. }
                     | Command::MoveOutline { .. }
@@ -2556,6 +2605,22 @@ impl crate::Engine {
                             Selection::caret(to)
                         });
                     }
+                    Command::MoveScreen {
+                        page,
+                        y,
+                        down,
+                        extend,
+                    } => {
+                        if let Some((to, x)) =
+                            nav::screen_move(layout, sel.focus, (page, y), down, self.goal_x)
+                        {
+                            self.goal_x = Some(x);
+                            s.set_selection(Selection {
+                                anchor: if extend { sel.anchor } else { to },
+                                focus: to,
+                            });
+                        }
+                    }
                     Command::SelectAll => {
                         s.select_all();
                     }
@@ -2691,6 +2756,12 @@ impl crate::Engine {
                     }
                     Command::InsertPageBreak => {
                         s.insert_page_break()?;
+                    }
+                    Command::Enclose { text, shape, style } => {
+                        s.enclose(&text, shape, style)?;
+                    }
+                    Command::InsertColumnBreak => {
+                        s.insert_column_break()?;
                     }
                     Command::InsertCoverPage { html } => {
                         s.insert_cover_page(&html)?;
@@ -3328,6 +3399,7 @@ impl crate::Engine {
             .ok_or(crate::EngineError::NoDocument)?;
         let sel = s.selection();
         Ok(EditResult {
+            table_frame: None,
             info: self.info()?,
             selection: sel,
             caret: nav::caret_rect(layout, sel.focus),
@@ -3352,6 +3424,7 @@ impl crate::Engine {
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml)),
             ruby: s.selected_ruby().map(|(_, r)| r),
+            enclosed: None,
             control: s
                 .control_at_caret()
                 .or_else(|| s.block_control_at_caret())
@@ -3413,7 +3486,8 @@ impl crate::Engine {
 
 impl crate::Engine {
     /// Laid-out height in twips of the row holding the caret (§17.4.81: an automatic row
-    /// is as tall as its content), for the Cell Size box; `None` outside a table.
+    /// is as tall as its content) without its borders, for the Cell Size box (measured on the
+    /// reference); `None` outside a table.
     pub fn caret_row_height(&mut self) -> Option<i32> {
         let s = self.session.as_ref()?;
         let row = s.format_state().table?.row;
@@ -3421,7 +3495,8 @@ impl crate::Engine {
         let m =
             bo_layout::measure_table(s.doc(), &mut self.fonts, &mut self.cache, t, avail.to_pt())
                 .ok()?;
-        m.row_heights.get(row).map(|h| (h * 20.0).round() as i32)
+        let h = m.row_heights.get(row)? - m.row_borders.get(row)?;
+        Some((h * 20.0).round() as i32)
     }
 }
 
@@ -3449,10 +3524,14 @@ fn measure_for_table_tool(
 ) {
     let wants = match edit {
         TableEdit::DistributeRows { heights } => heights.is_empty(),
+        TableEdit::ColumnLine { widths, .. } | TableEdit::Resize { widths, .. } => {
+            widths.is_empty()
+        }
         TableEdit::AutoFit {
             mode: bo_edit::table_tools::AutoFit::Contents,
             widths,
         } => widths.is_empty(),
+        TableEdit::RowLine { .. } => true,
         _ => false,
     };
     if !wants {
@@ -3465,9 +3544,32 @@ fn measure_for_table_tool(
         return;
     };
     let twips = |pt: f32| (pt * 20.0).round() as i32;
+    // A set height leaves the row's borders out (§17.4.81 trHeight).
+    let inner = || {
+        let rows = m.row_heights.iter().zip(&m.row_borders);
+        rows.map(|(h, b)| twips(h - b)).collect::<Vec<i32>>()
+    };
     match edit {
+        TableEdit::RowLine { row, height } => {
+            *height -= m.row_borders.get(*row).map_or(0, |b| twips(*b));
+        }
         TableEdit::DistributeRows { heights } => {
-            *heights = m.row_heights.iter().map(|h| twips(*h)).collect();
+            *heights = inner();
+        }
+        TableEdit::ColumnLine { widths, .. } => {
+            *widths = m.grid.iter().map(|w| twips(*w)).collect();
+        }
+        TableEdit::Resize {
+            height,
+            widths,
+            heights,
+            ..
+        } => {
+            *widths = m.grid.iter().map(|w| twips(*w)).collect();
+            *heights = inner();
+            if let Some(h) = height {
+                *h = (*h - twips(m.row_borders.iter().sum())).max(1);
+            }
         }
         TableEdit::AutoFit { widths, .. } => {
             // Columns as wide as their widest line; when the table would not fit,

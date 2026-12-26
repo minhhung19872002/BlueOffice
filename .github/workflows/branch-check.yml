@@ -1,4 +1,4 @@
-# Rust checks of one working branch (wip/ci-*): the lines of .ci-cargo are the arguments of cargo.
+# Checks of one working branch (wip/ci-*): the lines of .ci-cargo are the arguments of cargo or pnpm.
 name: Branch check
 on:
   push:
@@ -22,11 +22,11 @@ jobs:
       - uses: actions/checkout@v4
       - id: read
         run: |
-          lines=$(grep -v '^#' .ci-cargo | grep . | jq -Rnc '[inputs | capture("^(?<os>linux|windows): (?<args>.*)$")]')
+          lines=$(grep -v '^#' .ci-cargo | grep . | jq -Rnc '[inputs | capture("^(?<os>linux|windows|web): (?<args>.*)$")]')
           echo "lines=$lines" >> "$GITHUB_OUTPUT"
   cargo:
     needs: plan
-    name: ${{ matrix.job.os }} cargo ${{ matrix.job.args }}
+    name: ${{ matrix.job.os }} ${{ matrix.job.os == 'web' && 'pnpm' || 'cargo' }} ${{ matrix.job.args }}
     runs-on: ${{ matrix.job.os == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
@@ -42,6 +42,7 @@ jobs:
         with:
           shared-key: branch-check
       - name: cargo
+        if: matrix.job.os != 'web'
         shell: bash
         env:
           CARGO_ARGS: ${{ matrix.job.args }}
@@ -50,16 +51,53 @@ jobs:
           # The compiler needs a large stack for bo-engine; tests keep the one of the repository.
           case "${args[0]}" in test) ;; *) export RUST_MIN_STACK=67108864 ;; esac
           cargo "${args[@]}"
+      # "web" lines are pnpm arguments; "e2e <specs>" runs Playwright on a fresh web build.
+      - uses: pnpm/action-setup@v4
+        if: matrix.job.os == 'web'
+      - uses: actions/setup-node@v4
+        if: matrix.job.os == 'web'
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: pnpm
+        if: matrix.job.os == 'web'
+        shell: bash
+        env:
+          PNPM_ARGS: ${{ matrix.job.args }}
+        run: |
+          read -ra args <<< "$PNPM_ARGS"
+          pnpm install --frozen-lockfile
+          case "${args[0]}" in
+            lint|exec) pnpm "${args[@]}"; exit ;;
+          esac
+          command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
+          RUST_MIN_STACK=67108864 pnpm build:wasm
+          if [ "${args[0]}" = e2e ]; then
+            pnpm --filter @blueoffice/web build
+            pnpm --filter @blueoffice/e2e exec playwright install --with-deps chromium
+            pnpm --filter @blueoffice/e2e exec playwright test "${args[@]:1}"
+          else
+            case "$PNPM_ARGS" in *test*) RUST_MIN_STACK=67108864 cargo build -p bo-cli ;; esac
+            pnpm "${args[@]}"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && startsWith(matrix.job.args, 'e2e')
+        with:
+          name: e2e-${{ strategy.job-index }}
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          retention-days: 3
       # "build" lines give their programs back: gh run download <run> -n built-<n>
       - name: Keep what was built
-        if: startsWith(matrix.job.args, 'build ')
+        if: matrix.job.os != 'web' && startsWith(matrix.job.args, 'build ')
         shell: bash
         run: |
           mkdir -p built
           find target -maxdepth 3 -type f \( -name '*.exe' -o -name '*.wasm' -o -name bo-cli \) -not -path '*/deps/*' -not -path '*/build/*' -exec cp {} built/ \;
           ls -la built
       - uses: actions/upload-artifact@v4
-        if: startsWith(matrix.job.args, 'build ')
+        if: matrix.job.os != 'web' && startsWith(matrix.job.args, 'build ')
         with:
           name: built-${{ strategy.job-index }}
           path: built

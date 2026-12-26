@@ -12,6 +12,7 @@
 //! BlueSheet); a chart that is not edited stays byte-for-byte.
 
 use super::build;
+use super::chart_kinds::{self, ComboSeries};
 use super::geom::{find, place_slide};
 use super::ops::{node_at, Tx};
 use super::{insert_top, next_shape_id, slide_size, EditError, SlideSel, R};
@@ -59,6 +60,12 @@ pub struct ChartOut {
     pub id: u32,
     /// `column` | `bar` | `line` | `area` | `pie` | `doughnut` | `other`.
     pub kind: String,
+    /// The type and axis of each series of a combination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combo: Option<Vec<ComboSeries>>,
+    /// Its chart style; `None` when it was changed by hand.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<&'static str>,
     /// Chart title text; `None` = no title (§21.2.2.210 title).
     pub title: Option<String>,
     /// `r` | `l` | `t` | `b` | `tr`; `None` = no legend.
@@ -78,6 +85,9 @@ pub struct ChartSpec {
     /// New chart type: `column` | `bar` | `line` | `area` | `pie` | `doughnut`.
     #[serde(default)]
     pub kind: Option<String>,
+    /// Series by series, the types of the kind `comboCustom`.
+    #[serde(default)]
+    pub combo: Option<Vec<ComboSeries>>,
     /// Empty = no title.
     #[serde(default)]
     pub title: Option<String>,
@@ -94,6 +104,9 @@ pub struct ChartSpec {
 
 /// The slide dialog's name of the chart's type (`other` for types the dialog does not offer).
 pub(crate) fn kind_name(c: &Chart) -> &'static str {
+    if let Some(name) = chart_kinds::name_of(c) {
+        return name;
+    }
     let name = bo_sheet::chart::type_name(c);
     if matches!(
         name,
@@ -127,6 +140,7 @@ const MORE_KINDS: &[&str] = &[
     "stockVolume",
     "stockVolumeUpDown",
     "surface",
+    "surfaceWireframe3D",
     "column3D",
     "clusteredColumn3D",
     "stackedColumn3D",
@@ -190,12 +204,14 @@ fn plot_of(kind: &str, grouping: Option<String>) -> R<ChartPlot> {
         }
         _ => false,
     });
+    let pie = matches!(k, ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie);
     Ok(ChartPlot {
         // A new doughnut's hole (§21.2.2.50 holeSize), as Insert › Chart gives it.
         hole_size: (k == ChartKind::Doughnut).then_some(bo_sheet::chart::INSERT_HOLE_SIZE),
         kind: k,
         bar_dir: dir.map(str::to_owned),
         grouping,
+        vary_colors: pie,
         series: Vec::new(),
         ..ChartPlot::default()
     })
@@ -204,6 +220,9 @@ fn plot_of(kind: &str, grouping: Option<String>) -> R<ChartPlot> {
 /// Plot groups of a kind name holding the grid's series (a volume stock chart: volume columns plus
 /// a stock group on the secondary axis, `bo_sheet::chart::arrange`).
 pub(crate) fn plots_of(kind: &str, grouping: Option<String>, d: &ChartData) -> R<Vec<ChartPlot>> {
+    if let Some(plots) = chart_kinds::plots(kind, d) {
+        return Ok(plots);
+    }
     let mut plot = plot_of(kind, grouping)?;
     if matches!(kind, "stockVolume" | "stockVolumeUpDown") {
         return Ok(bo_sheet::chart::arrange(kind, series_of(d)));
@@ -228,13 +247,7 @@ pub(crate) fn data_of(c: &Chart) -> ChartData {
         categories.push((i + 1).to_string());
     }
     ChartData {
-        series: series
-            .iter()
-            .map(|s| SeriesData {
-                name: s.name.clone().unwrap_or_default(),
-                values: s.values.clone(),
-            })
-            .collect(),
+        series: chart_kinds::columns(c),
         categories,
     }
 }
@@ -295,16 +308,14 @@ pub(crate) fn series_of(d: &ChartData) -> Vec<ChartSeries> {
 }
 
 /// The embedded workbook holding the grid (`Sheet1`: categories in column A,
-/// series names in row 1).
-pub(crate) fn workbook(d: &ChartData) -> R<Vec<u8>> {
+/// series names in row 1). The X values of a scatter or bubble chart (`numbers`) are numbers.
+pub(crate) fn workbook(d: &ChartData, numbers: bool) -> R<Vec<u8>> {
     let mut wb = Workbook::new();
     let mut ws = Worksheet::new(SHEET);
     for (i, c) in d.categories.iter().enumerate() {
-        ws.set_cell(
-            i as u32 + 1,
-            0,
-            bo_model::sheet::Cell::new(CellValue::Text(c.clone())),
-        );
+        let number = c.trim().parse::<f64>().ok().filter(|_| numbers);
+        let value = number.map_or_else(|| CellValue::Text(c.clone()), CellValue::Number);
+        ws.set_cell(i as u32 + 1, 0, bo_model::sheet::Cell::new(value));
     }
     for (j, s) in d.series.iter().enumerate() {
         let col = j as u32 + 1;
@@ -428,6 +439,8 @@ pub fn chart_out(pres: &Presentation, slide: usize, id: u32) -> Option<ChartOut>
     Some(ChartOut {
         id,
         kind: kind_name(&c).to_owned(),
+        combo: chart_kinds::combo_of(&c),
+        style: bo_sheet::chart_style::style_of(&c.format),
         title: c.title.clone(),
         legend: c.legend.clone(),
         data: data_of(&c),
@@ -467,7 +480,12 @@ pub(super) fn store(tx: &mut Tx<'_>, part: &str, c: &Chart, d: &ChartData) -> R<
         .find(|r| r.rel_type == REL_PACKAGE)
         .map(|r| r.id.clone())
         .unwrap_or_default();
-    put_part(tx, &book, Some(CT_XLSX), workbook(d)?)?;
+    put_part(
+        tx,
+        &book,
+        Some(CT_XLSX),
+        workbook(d, chart_kinds::numeric(c))?,
+    )?;
     put_part(
         tx,
         &bo_opc::rels_part_name(part),
@@ -502,6 +520,8 @@ pub(crate) fn default_data() -> ChartData {
 pub struct NewChart<'a> {
     /// Chart type: `column` | `bar` | `line` | `area` | `pie` | `doughnut`.
     pub kind: &'a str,
+    /// Series by series, the types of the kind `comboCustom`.
+    pub combo: Option<Vec<ComboSeries>>,
     /// Chart title; `None` = no title.
     pub title: Option<String>,
     /// Category/series grid; `None` = the sample grid.
@@ -579,6 +599,9 @@ pub(crate) fn gallery_for(c: &Chart, accents: &[u32; 6], w: f64, h: f64) -> serd
 pub struct PreviewSpec {
     /// Chart type (`column`, `line`, `waterfall`, …).
     pub kind: String,
+    /// Series by series, the types of the kind `comboCustom`.
+    #[serde(default)]
+    pub combo: Option<Vec<ComboSeries>>,
     /// Chart title.
     #[serde(default)]
     pub title: Option<String>,
@@ -610,7 +633,7 @@ pub(crate) fn preview(
     );
     let plain = spec.template.is_none();
     let (mut c, _) = new_chart(
-        &spec.kind,
+        (&spec.kind, spec.combo.as_deref()),
         spec.title,
         None,
         spec.data,
@@ -670,7 +693,7 @@ pub(crate) fn legend_of(l: &str) -> R<Option<String>> {
 /// A new chart of type `kind` with its data grid (the sample grid by default), legend (bottom,
 /// right for pies, `none` = no legend), title and chart template; shared with BlueDoc.
 pub(crate) fn new_chart(
-    kind: &str,
+    (kind, combo): (&str, Option<&[ComboSeries]>),
     title: Option<String>,
     legend: Option<&str>,
     data: Option<ChartData>,
@@ -678,8 +701,15 @@ pub(crate) fn new_chart(
     texts: bo_sheet::chart_style::LayoutTexts,
     accents: &[u32; 6],
 ) -> R<(Chart, ChartData)> {
-    let d = clean(data.unwrap_or_else(default_data))?;
-    let plots = plots_of(kind, None, &d)?;
+    let mut d = clean(data.unwrap_or_else(default_data))?;
+    let plots = match combo {
+        Some(list) => {
+            chart_kinds::in_order(list, &mut d)
+                .ok_or(EditError::Refused("badChart"))?
+                .0
+        }
+        None => plots_of(kind, None, &d)?,
+    };
     let legend = match legend {
         Some(l) => legend_of(l)?,
         None => Some(
@@ -892,6 +922,17 @@ pub(crate) fn first_look(c: &mut Chart, legend: Option<&str>) {
         c.axes.cat.major_tick = Some("none".into());
     }
     c.axes.val.major_tick = Some("none".into());
+    // Lines 2.25 pt wide, 1.5 pt in a scatter chart; slices parted by the background.
+    let kind = c.plots.first().map(|p| p.kind.clone());
+    c.format.line_w = Some(if chart_kinds::numeric(c) {
+        19_050
+    } else {
+        28_575
+    });
+    if let Some(ChartKind::Pie | ChartKind::Doughnut | ChartKind::OfPie) = kind {
+        c.format.outline = Some(bo_model::sheet::ChartColor::Scheme("bg1".into()));
+        c.format.outline_w = 19_050;
+    }
     bo_sheet::chart::scatter_look(c);
 }
 
@@ -917,7 +958,7 @@ pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>)
     let rect = spec.rect;
     let plain = spec.template.is_none();
     let (mut c, d) = new_chart(
-        spec.kind,
+        (spec.kind, spec.combo.as_deref()),
         spec.title,
         spec.legend.as_deref(),
         spec.data,
@@ -947,15 +988,21 @@ pub fn cmd_insert_chart(tx: &mut Tx<'_>, sel: &mut SlideSel, spec: NewChart<'_>)
 }
 
 /// Chart `c` changed by `spec` (type, title, legend, data, design) with its data grid; shared
-/// with BlueDoc. A formatting-only change keeps the plots and their colours.
+/// with BlueDoc. A formatting-only change keeps the plots and their colours. With them, where each
+/// series was before.
 pub(crate) fn edit_chart(
     mut c: Chart,
     spec: &ChartSpec,
     accents: &[u32; 6],
-) -> R<(Chart, ChartData)> {
-    let d = clean(spec.data.clone().unwrap_or_else(|| data_of(&c)))?;
+) -> R<(Chart, ChartData, Vec<usize>)> {
+    let mut d = clean(spec.data.clone().unwrap_or_else(|| data_of(&c)))?;
     // Formatting only (CORE-CHART-007): the chart keeps its plots and their own colours.
-    if spec.kind.is_none() && spec.title.is_none() && spec.legend.is_none() && spec.data.is_none() {
+    if spec.kind.is_none()
+        && spec.title.is_none()
+        && spec.legend.is_none()
+        && spec.data.is_none()
+        && spec.combo.is_none()
+    {
         if spec.design.is_empty() {
             return Err(EditError::Refused("noChange"));
         }
@@ -963,13 +1010,15 @@ pub(crate) fn edit_chart(
         crate::chart_design::apply(&mut c, &design, accents)
             .map_err(|_| EditError::Refused("badChart"))?;
         // The data is rewritten into the embedded workbook: the references follow it.
-        let refs = series_of(&d);
+        let refs = chart_kinds::references(&c, &d);
         for (s, r) in c.plots.iter_mut().flat_map(|p| &mut p.series).zip(refs) {
             s.name_ref = r.name_ref;
             s.cat_ref = r.cat_ref;
             s.val_ref = r.val_ref;
+            s.size_ref = r.size_ref.or(s.size_ref.take());
         }
-        return Ok((c, d));
+        let order = (0..d.series.len()).collect();
+        return Ok((c, d, order));
     }
     let kind = spec
         .kind
@@ -984,8 +1033,23 @@ pub(crate) fn edit_chart(
     // kind: the callers write one (`switch_family`, BlueDoc's new chart part).
     let grouping = c.plots.first().and_then(|p| p.grouping.clone());
     let fresh = series_of(&d);
+    let mut order: Vec<usize> = (0..fresh.len()).collect();
     let count: usize = c.plots.iter().map(|p| p.series.len()).sum();
-    if spec.kind.is_none() && c.plots.len() > 1 && count == fresh.len() && !is_ex(&c) {
+    // The series asked for one by one, or those of a combination whose grid got more or fewer.
+    let list = spec.combo.clone().or_else(|| {
+        let mut old = chart_kinds::combo_of(&c).filter(|_| spec.kind.is_none())?;
+        let last = old.last().cloned()?;
+        (old.len() != fresh.len()).then(|| {
+            old.resize(fresh.len(), last);
+            old
+        })
+    });
+    if spec.kind.is_none()
+        && list.is_none()
+        && c.plots.len() > 1
+        && count == fresh.len()
+        && !is_ex(&c)
+    {
         // New data for a chart of several groups (a combination, a series on the secondary axis):
         // the groups stay, each series takes its column of the grid.
         for (s, n) in c.plots.iter_mut().flat_map(|p| &mut p.series).zip(fresh) {
@@ -1002,10 +1066,29 @@ pub(crate) fn edit_chart(
         // data labels, markers) and those of their group (lines, overlap) stay with them.
         let old = c.plots.clone();
         let old_series: Vec<ChartSeries> = old.iter().flat_map(|p| p.series.clone()).collect();
-        c.plots = plots_of(&kind, grouping, &d)?;
-        crate::chart_elements::carry_series_options(&mut c, &old_series);
-        for (p, o) in c.plots.iter_mut().zip(&old) {
-            if p.kind == o.kind && p.three_d == o.three_d {
+        c.plots = match list {
+            Some(l) => {
+                let (plots, moved) =
+                    chart_kinds::in_order(&l, &mut d).ok_or(EditError::Refused("badChart"))?;
+                order = moved;
+                plots
+            }
+            None => plots_of(&kind, grouping, &d)?,
+        };
+        let own: Vec<_> = lines_of(&c);
+        crate::chart_elements::carry_series_options(&mut c, &old_series, &order);
+        if spec.kind.is_some() || spec.combo.is_some() {
+            // A type brings its own markers and lines.
+            for (s, (marker, smooth, no_line)) in
+                c.plots.iter_mut().flat_map(|p| &mut p.series).zip(own)
+            {
+                (s.marker, s.smooth, s.no_line) = (marker, smooth, no_line);
+            }
+        }
+        for p in &mut c.plots {
+            let same = |o: &&ChartPlot| p.kind == o.kind && p.three_d == o.three_d;
+            let on_axis = old.iter().filter(same).find(|o| o.secondary == p.secondary);
+            if let Some(o) = on_axis.or_else(|| old.iter().find(same)) {
                 p.drop_lines = o.drop_lines;
                 p.hi_low_lines = o.hi_low_lines;
                 p.overlap = o.overlap;
@@ -1028,7 +1111,16 @@ pub(crate) fn edit_chart(
             .map_err(|_| EditError::Refused("badChart"))?;
     }
     c.dirty = true;
-    Ok((c, d))
+    Ok((c, d, order))
+}
+
+/// The markers and lines of the series of `c`.
+fn lines_of(c: &Chart) -> Vec<(Option<bo_model::sheet::Marker>, bool, bool)> {
+    c.plots
+        .iter()
+        .flat_map(|p| &p.series)
+        .map(|s| (s.marker.clone(), s.smooth, s.no_line))
+        .collect()
 }
 
 /// Change the type, title, legend or data of chart `id` (default: the selected one).
@@ -1050,11 +1142,19 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
         bo_xlsx::chart_write::parse_chart_part(data, &part).ok_or(EditError::Refused("noChart"))?;
     let was_ex = is_ex(&c);
     let old = c.clone();
-    let (c, d) = edit_chart(c, spec, &theme_accents(tx.pres))?;
+    let (mut c, d, order) = edit_chart(c, spec, &theme_accents(tx.pres))?;
+    let design = &spec.design;
+    let reset = (design.elements.as_ref()).is_some_and(|e| e.reset.as_deref() == Some("chartArea"));
+    if (reset || design.style.is_some())
+        && bo_sheet::chart_style::style_of(&c.format) == Some("standard")
+    {
+        // A new chart on a slide shows what is behind it, one on a sheet has a fill and a frame.
+        (c.format.chart_fill, c.format.chart_line) = (None, None);
+    }
     if is_ex(&c) != was_ex {
         return switch_family(tx, sel.slide, &p.path, &part, &c, &d);
     }
-    if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c)? {
+    if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c, &order)? {
         return Ok(());
     }
     store(tx, &part, &c, &d)
@@ -1072,6 +1172,26 @@ mod tests {
         assert_eq!(col_name(27), "AB");
         assert_eq!(col_name(701), "ZZ");
         assert_eq!(col_name(702), "AAA");
+    }
+
+    #[test]
+    fn a_new_chart_has_the_first_style() {
+        for kind in ["column", "bar", "line", "pie", "scatter", "combo"] {
+            let mut c = Chart {
+                plots: plots_of(kind, None, &default_data()).unwrap(),
+                ..Chart::default()
+            };
+            first_look(&mut c, None);
+            let back = bo_xlsx::chart_write::parse_chart_part(&chart_xml(&c, "rId1"), "/c.xml");
+            let style = bo_sheet::chart_style::style_of(&back.unwrap().format);
+            assert_eq!(style, Some("standard"), "{kind}");
+            // Picking it again changes nothing.
+            let was = c.format.clone();
+            assert!(bo_sheet::chart_style::apply_style(&mut c, "standard"));
+            if kind == "column" {
+                assert_eq!(c.format, was);
+            }
+        }
     }
 
     #[test]

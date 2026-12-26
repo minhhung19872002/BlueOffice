@@ -15,8 +15,11 @@ pub(super) const LINE_TEXT: f64 = 21.25;
 pub(super) struct Entry<'a> {
     pub name: String,
     pub color: Rgba,
-    /// A line instead of a square: its width, and the series with the markers on it.
+    /// A line instead of a square: its width (0 = markers only), and the series with the markers on
+    /// it.
     pub line: Option<(f64, Option<&'a Ser>)>,
+    /// The point the entry is of, in a chart with varied colours.
+    pub point: usize,
 }
 
 /// The series of `plots` in the order of the legend at `pos`, with their keys. Clustered bars are
@@ -36,17 +39,32 @@ pub(super) fn series<'a>(
     let mut out: Vec<Entry<'a>> = plots
         .iter()
         .flat_map(|(p, ss)| {
-            let line = matches!(p.kind, ChartKind::Line)
+            let line = matches!(p.kind, ChartKind::Line | ChartKind::Scatter)
                 || (p.kind == ChartKind::Radar && p.style.as_deref() != Some("filled"));
-            ss.iter().map(move |s| Entry {
-                name: s.name.clone(),
-                color: s.color,
-                line: line.then(|| (s.opts.line_w.unwrap_or(look.line_w), Some(s))),
+            let auto = look.line_w;
+            ss.iter().flat_map(move |s| {
+                // Varied colours (§21.2.2.227): the points are listed.
+                let n = if s.marks.is_empty() { 1 } else { s.vals.len() };
+                (0..n).map(move |i| Entry {
+                    name: if s.marks.is_empty() {
+                        s.name.clone()
+                    } else {
+                        let c = s.cats.get(i).filter(|c| !c.is_empty());
+                        c.cloned().unwrap_or_else(|| (i + 1).to_string())
+                    },
+                    color: s.point(i),
+                    line: line.then(|| {
+                        let w = s.opts.line_w.unwrap_or(auto);
+                        (if s.opts.no_line { 0.0 } else { w }, Some(s))
+                    }),
+                    point: i,
+                })
             })
         })
         .collect();
     if let [(p, _)] = plots {
-        if last_first(p) {
+        // The points of varied colours keep their order.
+        if last_first(p) && out.iter().all(|e| e.point == 0) {
             out.reverse();
         }
     }
@@ -58,18 +76,21 @@ pub(super) fn key(
     e: &Entry<'_>,
     (x, y): (f64, f64),
     size: f64,
-    look: &Look,
+    (look, font): (&Look, f64),
     out: &mut Vec<Command>,
 ) {
     let Some((w, s)) = e.line else {
         out.push(rect(x, y - size / 2.0, size, size, e.color));
         return;
     };
-    out.push(hline(x, x + LINE_KEY, y, e.color, w));
+    if w > 0.0 {
+        // At most 4 pt wide.
+        out.push(hline(x, x + LINE_KEY, y, e.color, w.min(4.0)));
+    }
     if let Some(s) = s {
-        let mid = [(x + LINE_KEY / 2.0, y)];
-        if !elements::own_markers(s, &mid, out) {
-            look.markers(&mid, e.color, out);
+        let mid = (x + LINE_KEY / 2.0, y);
+        if !elements::key_marker(s, e.point, mid, font, out) {
+            look.markers(&[mid], s.mark(e.point), out);
         }
     }
 }
@@ -136,7 +157,7 @@ pub(super) fn draw(
         };
         let mut x = ((w - total) / 2.0 + shift).max(4.0);
         for (e, wi) in entries.iter().zip(&widths) {
-            key(e, (x, y + row / 2.0), size, look, out);
+            key(e, (x, y + row / 2.0), size, (look, font), out);
             let tx = x + text_at(e);
             label(
                 &e.name,
@@ -187,7 +208,7 @@ pub(super) fn draw(
         } else {
             y + row * 0.3 + size / 2.0
         };
-        key(e, (x, ky), size, look, out);
+        key(e, (x, ky), size, (look, font), out);
         label(
             &e.name,
             [x + at, y - lift, x + lw - 2.0, y + row - lift],

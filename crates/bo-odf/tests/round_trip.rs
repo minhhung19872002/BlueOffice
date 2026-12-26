@@ -866,3 +866,57 @@ fn page_borders_from_the_page_edge_stay_where_they_are() {
     assert_eq!(got.sections[0].page_borders, Some(borders));
     assert_eq!(got.sections[0].page, doc.sections[0].page);
 }
+
+/// A part of the file as other applications see it.
+fn part(doc: &Document, name: &str) -> String {
+    let bytes = bo_odf::write_odt(doc).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut xml).unwrap();
+    xml
+}
+
+/// §19.475: a first page header without a default one. A `style:header` with
+/// `style:display="false"` in its place turns all headers off in other applications.
+#[test]
+fn a_first_page_header_alone_is_not_switched_off() {
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("một")])]);
+    doc.sections[0].headers.first = Some(vec![para(|_| {}, vec![txt("trang đầu")])]);
+    doc.sections[0].title_page = true;
+    let styles = part(&doc, "styles.xml");
+    assert!(styles.contains("<style:header-first>"));
+    assert!(!styles.contains("style:display=\"false\""), "{styles}");
+    let got = back(&doc);
+    assert!(got.sections[0].title_page);
+    assert!(got.sections[0].headers.first.is_some());
+    assert!(got.sections[0].headers.default.is_none());
+}
+
+/// §6.1.2: white space at the start and at the end of a paragraph collapses, also inside
+/// `text:deletion` and next to a change mark.
+#[test]
+fn spaces_beside_changes_do_not_collapse() {
+    let del = RunProps {
+        del: Some(bo_model::RevMark::default()),
+        ..RunProps::default()
+    };
+    let runs = vec![
+        Run::text(" bỏ  hết ".to_owned(), del),
+        Run::text(" còn".to_owned(), RunProps::default()),
+    ];
+    let doc = doc_of(runs);
+    let content = part(&doc, "content.xml");
+    assert!(
+        content.contains("<text:p><text:s/>bỏ <text:s/>hết<text:s/></text:p>"),
+        "{content}"
+    );
+    assert!(content.contains("/><text:s/>còn"), "{content}");
+    let text = |d: &Document| -> Vec<_> {
+        first(d)
+            .runs
+            .iter()
+            .map(|r| (r.content.clone(), r.props.del.is_some()))
+            .collect()
+    };
+    assert_eq!(text(&back(&doc)), text(&doc));
+}

@@ -552,6 +552,39 @@ fn from_reference(c: &[char]) -> Option<String> {
     Some(out)
 }
 
+/// Whether an OpenFormula expression has neither a table reference (`T[[#This Row];[Col]]`)
+/// nor a reference to a workbook known by its number only (`['1'#'S'.A1]`; the source is an
+/// IRI, ODF 1.3 Part 4 §5.8): nothing another application could not compute.
+pub(crate) fn is_portable(f: &str) -> bool {
+    let c: Vec<char> = f.chars().collect();
+    let mut i = 0;
+    while i < c.len() {
+        match c[i] {
+            q @ ('"' | '\'') => {
+                let end = quoted_end(&c, i, q).max(i + 1);
+                let inside = c.get(i + 1..end - 1).unwrap_or_default();
+                if q == '\''
+                    && c.get(end) == Some(&'#')
+                    && !inside.is_empty()
+                    && inside.iter().all(char::is_ascii_digit)
+                {
+                    return false;
+                }
+                i = end;
+            }
+            '[' => {
+                let after_name = i > 0 && is_word(c[i - 1]);
+                if after_name || matches!(c.get(i + 1), Some('[' | '#')) {
+                    return false;
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    true
+}
+
 /// `of:=…` (or a formula in another known namespace) → A1 text without `=`.
 /// `None` for formulas in an unknown syntax and for those that read other files.
 pub fn from_openformula(f: &str) -> Option<String> {

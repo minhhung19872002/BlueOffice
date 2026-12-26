@@ -3295,8 +3295,10 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             };
             // §19.475 style:display: a header or footer that is switched off.
             let shown = |tag: &str| {
-                m.child(STYLE, tag)
-                    .is_some_and(|el| el.attr(STYLE, "display") != Some("false"))
+                m.child(STYLE, tag).is_some_and(|el| {
+                    el.attr(STYLE, "display") != Some("false")
+                        && el.attr(crate::ns::BO, "absent") != Some("true")
+                })
             };
             let mut region = |tag: &str| {
                 let el = m.child(STYLE, tag)?;

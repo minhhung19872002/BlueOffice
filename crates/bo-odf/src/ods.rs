@@ -1468,7 +1468,10 @@ impl TableReader<'_> {
                 }
             }
             if let Some(v) = cell_value(c) {
-                let formula = c.attr(TABLE, "formula").map(str::to_owned);
+                let formula = c
+                    .attr(TABLE, "formula")
+                    .or_else(|| c.attr(crate::ns::BO, "formula"))
+                    .map(str::to_owned);
                 let style = c.attr(TABLE, "style-name").map(str::to_owned);
                 let link = first_link(c, 0);
                 let spans = if matches!(v, CellValue::String(_))
@@ -2599,7 +2602,14 @@ fn write_cell(
         out.push_str(&format!(r#" table:style-name="{}""#, escape(st)));
     }
     if let Some(f) = &c.formula {
-        out.push_str(&format!(r#" table:formula="{}""#, escape(f)));
+        // §19.646 table:formula. Other applications compute a formula again and show an
+        // error for what OpenFormula has no syntax for: they get the value alone.
+        let name = if crate::formula::is_portable(f) {
+            "table:formula"
+        } else {
+            "bo:formula"
+        };
+        out.push_str(&format!(r#" {name}="{}""#, escape(f)));
     }
     let text = match &c.value {
         CellValue::Float(v) => {
@@ -3663,5 +3673,44 @@ mod tests {
         assert_eq!(cells[6].row, 1_048_003);
         assert_eq!(cells[6].col, 1);
         assert_eq!(cells[6].value, CellValue::String("a  b".into()));
+    }
+
+    #[test]
+    fn formulas_openformula_cannot_say_show_their_value_elsewhere() {
+        let mut doc = sample();
+        let formulas = [
+            ("of:=SUM([.A1:.A2])", true),
+            ("of:=\"'1'#'S'.B2 T[x]\"&[.A1]", true),
+            ("of:=T[[#This Row];[Mã]]*2", false),
+            ("of:=['1'#'Bảng giá'.B2]*2", false),
+        ];
+        doc.sheets[0].cells = (0u32..)
+            .zip(formulas)
+            .map(|(row, (f, _))| Cell {
+                row,
+                col: 0,
+                value: CellValue::Float(200.0),
+                formula: Some(f.to_owned()),
+                style: None,
+                link: None,
+                spans: Vec::new(),
+            })
+            .collect();
+        let bytes = write_ods(&doc).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("content.xml").unwrap(), &mut xml).unwrap();
+        for (f, plain) in formulas {
+            let f = escape(f);
+            assert_eq!(
+                xml.contains(&format!(r#" table:formula="{f}""#)),
+                plain,
+                "{f}"
+            );
+        }
+        assert_eq!(
+            read_ods(&bytes).unwrap().sheets[0].cells,
+            doc.sheets[0].cells
+        );
     }
 }

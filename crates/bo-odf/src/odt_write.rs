@@ -1611,12 +1611,14 @@ fn write_inline(
             Atom::Note(xml) => {
                 flush(out, &mut spaces);
                 out.push_str(xml);
-                ws = false;
+                // Other applications drop a space after a mark at the start of a paragraph.
+                ws = true;
             }
             Atom::Mark(xml) => {
                 flush(out, &mut spaces);
                 out.push_str(xml);
-                ws = false;
+                // Other applications drop a space after a mark at the start of a paragraph.
+                ws = true;
             }
             Atom::Control(xml) => {
                 flush(out, &mut spaces);
@@ -1627,7 +1629,7 @@ fn write_inline(
                     out.push_str("</text:a>");
                 }
                 out.push_str(xml);
-                ws = false;
+                ws = true;
             }
             Atom::Field(open, tag, cached) => {
                 flush(out, &mut spaces);
@@ -2566,9 +2568,10 @@ impl Ctx<'_> {
                         _ => "",
                     })
                     .collect();
+                let mut shown = String::new();
+                crate::ods::write_text(&mut shown, &text);
                 self.changes.push(format!(
-                    r#"<text:changed-region text:id="{id}"><text:deletion>{info}<text:p>{}</text:p></text:deletion></text:changed-region>"#,
-                    escape(&text)
+                    r#"<text:changed-region text:id="{id}"><text:deletion>{info}<text:p>{shown}</text:p></text:deletion></text:changed-region>"#
                 ));
                 out.push((i, format!(r#"<text:change text:change-id="{id}"/>"#)));
             } else {
@@ -3520,8 +3523,14 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
                 regions.push_str(&hf.region(tag, x[0], true));
             } else if !variants.is_empty() {
                 // Left and first page variants only follow a style:header (footer); a hidden
-                // one stands for the missing default.
-                regions.push_str(&format!(r#"<style:{tag} style:display="false"/>"#));
+                // or empty one stands for the missing default. Hidden, it would switch off the
+                // others too.
+                let used = (active[1] && even.is_some()) || (active[2] && first.is_some());
+                regions.push_str(&if used {
+                    format!(r#"<style:{tag} bo:absent="true"><text:p/></style:{tag}>"#)
+                } else {
+                    format!(r#"<style:{tag} style:display="false"/>"#)
+                });
             }
             regions.push_str(&variants);
         }

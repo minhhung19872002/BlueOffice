@@ -1494,6 +1494,25 @@ fn collapse_simple_fields(runs: &mut Vec<Run>) {
                 i += 1;
                 continue;
             }
+            // Any other equation of the field (fraction, radical…): drawn as from `fldSimple`.
+            if let Some(j) = whole.filter(|_| bo_model::eq::to_omml(&instr).is_some()) {
+                let props = runs[i].props.clone();
+                let field = RunContent::Field {
+                    instr: instr.trim().to_owned(),
+                    cached,
+                    locked: false,
+                    codes: false,
+                };
+                runs.splice(
+                    i..=j,
+                    [Run {
+                        props,
+                        content: vec![field],
+                    }],
+                );
+                i += 1;
+                continue;
+            }
         }
         match end {
             Some(j) if simple && !nested => {

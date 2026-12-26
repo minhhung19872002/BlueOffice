@@ -224,3 +224,34 @@ fn enclosed_characters_of_other_producers() {
     let info = run(&mut back, json!({"cmd":"encloseInfo"}))["enclosed"].clone();
     assert_eq!(info, json!({"text":"7","shape":"circle","enlarge":false}));
 }
+
+/// An equation of the EQ field saved as a complex field (the usual form) is drawn when opened,
+/// and the file keeps its code.
+#[test]
+fn a_complex_equation_field_is_drawn_when_opened() {
+    let mut e = typed("x");
+    let bytes = e.save_docx().unwrap();
+    let mut p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let xml = document_xml(&bytes);
+    let b = xml.find("</w:p>").unwrap();
+    let field = concat!(
+        "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>",
+        "<w:r><w:instrText xml:space=\"preserve\"> EQ \\f(1,</w:instrText></w:r>",
+        "<w:r><w:instrText xml:space=\"preserve\">2) </w:instrText></w:r>",
+        "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>",
+    );
+    p.put_part(
+        "/word/document.xml",
+        format!("{}{field}{}", &xml[..b], &xml[b..]).into_bytes(),
+    );
+    let mut back = reopened(&p.write().unwrap());
+    // Numerator, denominator and bar come on top of the text.
+    let drawn = |e: &Engine| -> usize {
+        let page: Value = serde_json::from_str(&e.page_json(0).unwrap()).unwrap();
+        page["commands"].as_array().unwrap().len()
+    };
+    assert!(drawn(&back) > drawn(&e));
+    run(&mut back, json!({"cmd":"insertText","text":"y"}));
+    let kept = document_xml(&back.save_docx().unwrap());
+    assert!(kept.contains("EQ \\f(1,2)"), "{kept}");
+}

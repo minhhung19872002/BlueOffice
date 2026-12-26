@@ -256,13 +256,13 @@ fn typing_on_after_the_restriction_started_is_refused() {
     }
 }
 
-/// Three paragraphs of a style that updates itself (§17.7.4.2 autoRedefine), the first one open
-/// for everyone.
+/// Four paragraphs of a style that updates itself (§17.7.4.2 autoRedefine), the first three open
+/// for everyone: the marks of the region are in the first and the third.
 fn self_updating() -> Engine {
     let mut e = Engine::with_bundled_fonts();
     e.new_document("a.docx").unwrap();
     cmd(&mut e, &json!({"cmd": "insertText", "text": "open"}));
-    for t in ["closed", "last"] {
+    for t in ["middle", "end", "closed"] {
         cmd(&mut e, &json!({"cmd": "splitParagraph"}));
         cmd(&mut e, &json!({"cmd": "insertText", "text": t}));
     }
@@ -283,17 +283,21 @@ fn self_updating() -> Engine {
             .unwrap()
             .auto_redefine
     );
-    select_first(&mut e);
+    select(&mut e, (0, 0), (2, 3));
     cmd(&mut e, &json!({"cmd": "addEditableRegion"}));
     e
 }
 
-fn select_first(e: &mut Engine) {
+fn select(e: &mut Engine, a: (usize, usize), b: (usize, usize)) {
     cmd(
         e,
         &json!({"cmd": "setSelection", "selection":
-            {"anchor": {"p": 0, "o": 0}, "focus": {"p": 0, "o": 4}}}),
+            {"anchor": {"p": a.0, "o": a.1}, "focus": {"p": b.0, "o": b.1}}}),
     );
+}
+
+fn select_middle(e: &mut Engine) {
+    select(e, (1, 0), (1, 6));
 }
 
 fn italic() -> Value {
@@ -304,7 +308,7 @@ fn italic() -> Value {
 fn formatting_a_region_leaves_the_styles_of_the_others_alone() {
     // Free: the style takes the format.
     let mut e = self_updating();
-    select_first(&mut e);
+    select_middle(&mut e);
     cmd(&mut e, &italic());
     let style = |e: &Engine| e.document().unwrap().style("Heading1").unwrap().clone();
     assert_eq!(style(&e).rpr.italic, Some(true));
@@ -317,7 +321,7 @@ fn formatting_a_region_leaves_the_styles_of_the_others_alone() {
         italic(),
         json!({"cmd": "formatParagraph", "format": {"kind": "align", "align": "Center"}}),
     ] {
-        select_first(&mut e);
+        select_middle(&mut e);
         let r = cmd(&mut e, &c);
         // The region itself is formatted.
         assert!(r.get("error").is_none(), "{c}: {r}");
@@ -325,16 +329,16 @@ fn formatting_a_region_leaves_the_styles_of_the_others_alone() {
     }
     let doc = saved(&e);
     let p = |i| bo_model::index::para_by_id(&doc, i).unwrap();
-    assert_eq!(p(0).props.align, Some(bo_model::Alignment::Center));
-    assert!(p(0).runs.iter().any(|r| r.props.italic == Some(true)));
-    assert_eq!(p(1).props.align, None);
+    assert_eq!(p(1).props.align, Some(bo_model::Alignment::Center));
+    assert!(p(1).runs.iter().any(|r| r.props.italic == Some(true)));
+    assert_eq!(p(3).props.align, None);
 }
 
 #[test]
 fn a_region_takes_new_styles_but_changes_none() {
     let mut e = self_updating();
     cmd(&mut e, &json!({"cmd": "restrictEditing", "password": ""}));
-    select_first(&mut e);
+    select_middle(&mut e);
     // A built-in style the document does not have yet.
     assert!(e.document().unwrap().style("Heading3").is_none());
     let r = cmd(&mut e, &json!({"cmd": "applyStyle", "id": "Heading3"}));

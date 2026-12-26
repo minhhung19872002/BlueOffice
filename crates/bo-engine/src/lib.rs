@@ -88,6 +88,7 @@ pub mod props;
 mod ranges;
 mod restrict;
 pub mod review;
+mod save_point;
 pub mod security;
 mod security_cmd;
 pub mod sheet;
@@ -311,6 +312,9 @@ pub struct Engine {
     saved_doc: Option<Document>,
     /// Blocks changed since `saved_doc` (only those are compared for `modified`).
     unsaved: BlockChanges,
+    /// The state being written to a file ([`Engine::begin_save`]).
+    saving: Option<Box<save_point::SavePoint>>,
+    save_count: u32,
     /// Layout of the open document, updated incrementally after each edit.
     layout: IncrementalLayout,
     /// Optional native instrumentation; disabled for normal editing and WebAssembly.
@@ -690,6 +694,7 @@ impl Engine {
         self.name = name.to_owned();
         self.saved_doc = Some(doc.clone());
         self.unsaved = BlockChanges::default();
+        self.saving = None;
         let mut session = bo_edit::Session::new(doc);
         session.take_changes();
         if let Some(a) = &self.author {
@@ -826,6 +831,9 @@ impl Engine {
         let mut changes = s.take_changes();
         let doc = s.doc();
         self.unsaved.extend(&changes);
+        if let Some(p) = &mut self.saving {
+            p.changes.extend(&changes);
+        }
         self.words.update(doc, &changes);
         self.spell.tones.update(doc, &changes);
         // Mail-merge preview: the record's values in the merge fields (§17.16.5.35).
@@ -910,6 +918,7 @@ impl Engine {
     pub fn mark_saved(&mut self) {
         self.saved_doc = self.session.as_ref().map(|s| s.doc().clone());
         self.unsaved = BlockChanges::default();
+        self.saving = None;
         self.slides.mark_saved();
         self.sec.mark_saved();
     }
@@ -950,6 +959,7 @@ impl Engine {
         self.name = name.to_owned();
         self.session = None;
         self.saved_doc = None;
+        self.saving = None;
         self.goal_x = None;
         self.drag_origin = None;
         self.layout.reset();

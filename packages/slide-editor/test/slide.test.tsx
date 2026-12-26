@@ -308,6 +308,7 @@ function fakePlatform() {
     getMedia: async () => new Uint8Array(),
     getSlideNotes: vi.fn(async (i: number) => st.notes[i] ?? ''),
     savePptx: vi.fn(async () => new Uint8Array([80, 75])),
+    beginSave: vi.fn(async () => 1),
     markSaved: vi.fn(async () => {
       st.modified = false;
     }),
@@ -625,7 +626,11 @@ describe('BlueSlideEditor', () => {
     expect(screen.getByText('Slide 2 / 3')).toBeTruthy();
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     await waitFor(() => expect(saved).toEqual(['Báo cáo.pptx']));
-    expect(engine.markSaved).toHaveBeenCalled();
+    // The state whose bytes were written, not the one of now.
+    await waitFor(() => expect(engine.markSaved).toHaveBeenCalledWith(1));
+    expect(engine.beginSave.mock.invocationCallOrder[0]).toBeLessThan(
+      engine.savePptx.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('runs the presenter view with next slide, notes and timer, Esc exits', async () => {

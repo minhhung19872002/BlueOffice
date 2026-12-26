@@ -162,8 +162,9 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
     app,
     mode,
     fetchImpl: o.fetchImpl,
-    onSaved: (r) => {
-      dirty.set(false);
+    onSaving: (bytes) => void dirty.took(bytes),
+    onSaved: (r, bytes) => {
+      dirty.saved(bytes);
       status.setRefused(null);
       o.onSaved?.(r);
     },

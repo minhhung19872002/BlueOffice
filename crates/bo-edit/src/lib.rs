@@ -3706,6 +3706,9 @@ impl Session {
 
     /// Backspace.
     pub fn delete_backward(&mut self) -> Result<Selection> {
+        if let Some(part) = self.selected_table_part() {
+            return self.edit_table(&part);
+        }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             if a != b {

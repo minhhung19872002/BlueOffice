@@ -1023,6 +1023,29 @@ impl Session {
         )
     }
 
+    /// What Backspace deletes when cells are selected: the table, whole rows or whole columns
+    /// (measured on the reference; Delete only empties the cells). `None`: just their text.
+    pub(crate) fn selected_table_part(&self) -> Option<TableEdit> {
+        let (a, b) = self.selection.ordered();
+        let (at, end) = (cell_at(&self.doc, a.para)?, cell_at(&self.doc, b.para)?);
+        if (&at.container, at.index) != (&end.container, end.index)
+            || (at.row, at.cell) == (end.row, end.cell)
+        {
+            return None;
+        }
+        let t = table_of(&self.doc, &at)?;
+        let ((r0, r1), (g0, g1)) = self.cell_rect(&at, t);
+        let width = |r: &Row| r.cells.iter().map(span).sum::<usize>();
+        let rows = g0 == 0 && t.rows.get(r0..=r1)?.iter().all(|r| g1 + 1 >= width(r));
+        let columns = r0 == 0 && r1 + 1 == t.rows.len();
+        match (rows, columns) {
+            (true, true) => Some(TableEdit::DeleteTable),
+            (true, false) => Some(TableEdit::DeleteRow),
+            (false, true) => Some(TableEdit::DeleteColumn),
+            (false, false) => None,
+        }
+    }
+
     /// Apply a table command at the selection (one undo step).
     pub fn edit_table(&mut self, cmd: &TableEdit) -> Result<Selection> {
         if let TableEdit::FromText { separator, cols } = cmd {

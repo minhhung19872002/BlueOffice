@@ -112,15 +112,16 @@ fn the_step_holds_only_what_changed() {
         Some(UndoEntry::Structure(s)) => s.held(),
         _ => panic!("not a structure step"),
     };
-    // Nothing removed; only the formulas that read below row 36 are rewritten.
+    // Nothing removed; only the formulas that read below row 36 are rewritten
+    // (C37:C40 and the sum on the other sheet).
     e.structural(0, true, 36, 1, false).unwrap();
-    assert_eq!(held(&e), (0, 4));
+    assert_eq!(held(&e), (0, 5));
     // Row 37 is empty now.
     e.structural(0, true, 36, 1, true).unwrap();
-    assert_eq!(held(&e), (0, 4));
-    // Three cells of one row.
+    assert_eq!(held(&e), (0, 5));
+    // Three cells of one row, and the sum again.
     e.structural(0, true, 39, 1, true).unwrap();
-    assert_eq!(held(&e), (3, 0));
+    assert_eq!(held(&e), (3, 1));
 }
 
 /// Rows above, inside and at an array formula: its results move with it and fill in again,

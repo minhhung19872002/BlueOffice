@@ -33,16 +33,13 @@ impl EditorWindow {
     pub fn handle(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
         // Ctrl+Tab is a click on the next tab: whatever a click ends, it ends.
         if let Some(k) = self.r.tab_key32(&input).filter(|_| !self.busy32()) {
-            match self.r.tab_clicks32(k) {
-                Some(clicks) => {
-                    for c in clicks {
-                        self.handle(c, m);
-                    }
+            if let Some(clicks) = self.r.tab_clicks32(k) {
+                for c in clicks {
+                    self.handle(c, m);
                 }
-                None => {
-                    self.r.show_tab32(k, m);
-                    self.sync();
-                }
+            } else {
+                self.r.show_tab32(k, m);
+                self.sync();
             }
             return true;
         }

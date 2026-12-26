@@ -3,6 +3,7 @@
 use super::*;
 use bo_pdfread::{AnnotKind, NewAnnot, PrintWhat};
 use bo_ui::{Input, PrintColor, PrintSettings, ReaderWindow, TextMeasure, TextStyle};
+use std::fmt::Write as _;
 
 struct Fixed;
 impl TextMeasure for Fixed {
@@ -30,20 +31,18 @@ fn pdf() -> Vec<u8> {
     let mut at = Vec::new();
     for (i, o) in objs.iter().enumerate() {
         at.push(out.len());
-        out.push_str(&format!("{} 0 obj\n{o}\nendobj\n", i + 1));
+        let _ = write!(out, "{} 0 obj\n{o}\nendobj\n", i + 1);
     }
     let xref = out.len();
-    out.push_str(&format!(
-        "xref\n0 {}\n0000000000 65535 f \n",
-        objs.len() + 1
-    ));
+    let _ = write!(out, "xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1);
     for a in at {
-        out.push_str(&format!("{a:010} 00000 n \n"));
+        let _ = writeln!(out, "{a:010} 00000 n ");
     }
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
         objs.len() + 1
-    ));
+    );
     out.into_bytes()
 }
 
@@ -98,7 +97,12 @@ fn window() -> ReaderWindow {
 }
 
 fn count(img: &PageImage, what: impl Fn(&[u8]) -> bool) -> usize {
-    img.pixels.chunks_exact(4).filter(|p| what(p)).count()
+    img.pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| what(*p))
+        .count()
 }
 
 #[test]

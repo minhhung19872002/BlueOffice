@@ -34,15 +34,12 @@ impl ReaderWindow {
 
     /// Go to tab `k` without a click on it.
     pub(crate) fn show_tab32(&mut self, k: usize, m: &dyn TextMeasure) {
-        match k.checked_sub(1) {
-            Some(i) => {
-                self.run_command(&format!("docTab18.{i}"), m);
-            }
-            None => {
-                self.end_typed20();
-                self.show_start = true;
-                self.relayout(m);
-            }
+        if let Some(i) = k.checked_sub(1) {
+            self.run_command(&format!("docTab18.{i}"), m);
+        } else {
+            self.end_typed20();
+            self.show_start = true;
+            self.relayout(m);
         }
     }
 

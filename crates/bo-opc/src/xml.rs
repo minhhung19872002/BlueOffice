@@ -29,8 +29,7 @@ pub fn escape(s: &str) -> String {
 pub fn attr(e: &BytesStart<'_>, local_name: &[u8]) -> Option<String> {
     for a in e.attributes().flatten() {
         if a.key.local_name().as_ref().as_bytes() == local_name {
-            let raw = a.value.to_string();
-            return Some(unescape(&raw));
+            return Some(unescape(&a.value));
         }
     }
     None

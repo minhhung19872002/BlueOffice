@@ -1,0 +1,2 @@
+linux: test -p bo-docx -p bo-odf -p bo-pptx -p bo-drawingml -p bo-xlsx -p bo-sheet -p bo-binary --no-fail-fast
+linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings

@@ -22,7 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { SlideController } from './controller';
-import { HeldKeys } from './heldKeys';
+import { HeldKeys, pressKey } from './heldKeys';
 import {
   boxHandles,
   constrainMove,
@@ -1465,11 +1465,7 @@ export function TextEditor({
       Math.max(textEdit.start, textEdit.end),
       textEdit.end < textEdit.start ? 'backward' : 'forward',
     );
-    const keys = held.take();
-    if (keys) {
-      ta.setRangeText(keys, ta.selectionStart, ta.selectionEnd, 'end');
-      sendText();
-    }
+    replay();
     // Only after a new caret placement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hitSeq]);
@@ -1494,6 +1490,40 @@ export function TextEditor({
     );
     sendSelect();
     return true;
+  };
+
+  /** Backspace at the start of a bulleted / numbered paragraph takes the bullet away. */
+  const takesBullet = (ta: HTMLTextAreaElement): boolean => {
+    const at = ta.selectionStart;
+    if (!list || at !== ta.selectionEnd || (at > 0 && ta.value[at - 1] !== '\n')) return false;
+    void controller.run({ cmd: 'formatText', format: { kind: list, value: false } });
+    return true;
+  };
+
+  /** Does the keys typed while a click was on its way, in their order. */
+  const replay = () => {
+    const ta = ref.current;
+    const keys = held.take();
+    if (!ta || keys.length === 0) return;
+    let typed = false;
+    for (const [i, k] of keys.entries()) {
+      if (k.key === 'ArrowUp' || k.key === 'ArrowDown') {
+        // By the lines the engine draws: the keys after it wait for them.
+        const by = k.key === 'ArrowUp' ? -1 : 1;
+        if (typed) sendText();
+        held.giveBack(keys.slice(i + 1));
+        void controller.idle().then(() => {
+          lineMove(by, k.shift);
+          held.answered();
+          replay();
+        });
+        return;
+      }
+      if (k.key === 'Backspace' && takesBullet(ta)) continue;
+      typed = pressKey(ta, k) || typed;
+    }
+    if (typed) sendText();
+    else sendSelect();
   };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -1527,16 +1557,10 @@ export function TextEditor({
       onNextPlaceholder();
       return;
     }
-    if (e.key === 'Backspace' && !mod && !e.altKey && list) {
-      // Backspace at the start of a bulleted / numbered paragraph first takes the bullet
-      // away; the paragraph and its text stay (the next Backspace joins the paragraphs).
-      const ta = e.currentTarget;
-      const at = ta.selectionStart;
-      if (at === ta.selectionEnd && (at === 0 || ta.value[at - 1] === '\n')) {
-        e.preventDefault();
-        void controller.run({ cmd: 'formatText', format: { kind: list, value: false } });
-        return;
-      }
+    if (e.key === 'Backspace' && !mod && !e.altKey && takesBullet(e.currentTarget)) {
+      // The paragraph and its text stay (the next Backspace joins the paragraphs).
+      e.preventDefault();
+      return;
     }
     if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !mod && !e.altKey) {
       const by = e.key === 'ArrowUp' ? -1 : 1;

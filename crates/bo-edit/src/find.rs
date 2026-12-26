@@ -105,6 +105,35 @@ pub struct Searcher {
     mode: Mode,
     /// Sounds like: the Soundex code a matched word must have.
     soundex: Option<String>,
+    /// The query asks for a kind of object (`^f`, `^e`, `^d`).
+    kinds: bool,
+}
+
+/// `text` with the object character for the stand-ins of [`kind_text`].
+fn plain_objects(text: &str) -> String {
+    text.replace(
+        [pattern::FOOTNOTE, pattern::ENDNOTE, pattern::FIELD],
+        "\u{FFFC}",
+    )
+}
+
+/// Index text of a paragraph with a character of its own for footnote marks, endnote marks and
+/// fields.
+fn kind_text(p: &Paragraph) -> String {
+    let (mut text, spans) = para_index(p);
+    for s in spans.iter().rev() {
+        let kind = match &p.runs[s.run].content[s.item] {
+            RunContent::FootnoteRef(_) => pattern::FOOTNOTE,
+            RunContent::EndnoteRef(_) => pattern::ENDNOTE,
+            RunContent::Field { .. } => pattern::FIELD,
+            _ => continue,
+        };
+        text.replace_range(
+            s.start..s.start + kind.len_utf8(),
+            kind.encode_utf8(&mut [0; 4]),
+        );
+    }
+    text
 }
 
 impl Searcher {
@@ -155,7 +184,13 @@ impl Searcher {
         let soundex = (opts.sounds_like && !opts.regex && !opts.wildcards)
             .then(|| forms::soundex(query.trim()))
             .flatten();
-        Ok(Self { re, mode, soundex })
+        let kinds = pat.contains([pattern::FOOTNOTE, pattern::ENDNOTE, pattern::FIELD]);
+        Ok(Self {
+            re,
+            mode,
+            soundex,
+            kinds,
+        })
     }
 
     /// Whether the matched text `m` counts (Sounds like checks its Soundex code).
@@ -164,6 +199,18 @@ impl Searcher {
         self.soundex
             .as_deref()
             .is_none_or(|code| forms::soundex(m).as_deref() == Some(code))
+    }
+
+    /// The text searched.
+    fn stories(&self, doc: &Document) -> Vec<Story> {
+        stories_of(
+            doc,
+            if self.kinds {
+                kind_text
+            } else {
+                para_index_text
+            },
+        )
     }
 
     /// The compiled regular expression (over story text, paragraphs joined by `\n`).
@@ -177,7 +224,7 @@ impl Searcher {
     /// result is a paragraph mark.
     #[must_use]
     pub fn expand(&self, caps: &regex::Captures<'_>, with: &str) -> String {
-        match self.mode {
+        let text = match self.mode {
             Mode::Regex => {
                 let mut dst = String::new();
                 caps.expand(with, &mut dst);
@@ -185,6 +232,11 @@ impl Searcher {
             }
             Mode::Wildcard => expand_replacement(with, Some(caps), true),
             Mode::Plain => expand_replacement(with, Some(caps), false),
+        };
+        if self.kinds {
+            plain_objects(&text)
+        } else {
+            text
         }
     }
 }
@@ -266,11 +318,15 @@ fn container(path: &ParaPath) -> (&[usize], usize) {
 /// Stories of the main text, in document order.
 #[must_use]
 pub fn stories(doc: &Document) -> Vec<Story> {
+    stories_of(doc, para_index_text)
+}
+
+fn stories_of(doc: &Document, text_of: fn(&Paragraph) -> String) -> Vec<Story> {
     let paths = body_paragraphs(doc);
     let mut out: Vec<Story> = Vec::new();
     let mut prev: Option<(Vec<usize>, usize)> = None;
     for (id, path) in paths.iter().enumerate() {
-        let text = para_at(doc, path).map(para_index_text).unwrap_or_default();
+        let text = para_at(doc, path).map(text_of).unwrap_or_default();
         let (prefix, index) = container(path);
         let continues = prev
             .as_ref()
@@ -298,7 +354,7 @@ pub fn scan(
     searcher: &Searcher,
     mut f: impl FnMut(&Story, &regex::Captures<'_>, Match) -> bool,
 ) {
-    for st in stories(doc) {
+    for st in searcher.stories(doc) {
         for caps in searcher.re.captures_iter(&st.text) {
             let Some(m) = caps.get(0) else { continue };
             if m.start() == m.end() || !searcher.accepts(m.as_str()) {
@@ -861,7 +917,13 @@ pub fn replacement_for(
     query: Option<(&str, &FindOptions)>,
     with: &str,
 ) -> Result<String> {
-    let st = stories(doc)
+    let searcher = query
+        .filter(|(q, _)| !q.is_empty())
+        .map(|(q, opts)| Searcher::new(q, opts))
+        .transpose()?;
+    let st = searcher
+        .as_ref()
+        .map_or_else(|| stories(doc), |s| s.stories(doc))
         .into_iter()
         .find(|st| st.offset(m.para, 0).is_some())
         .ok_or(EditError::Conflict)?;
@@ -870,9 +932,8 @@ pub fn replacement_for(
     if a > b || b > st.text.len() || !st.text.is_char_boundary(a) || !st.text.is_char_boundary(b) {
         return Err(EditError::Conflict);
     }
-    match query.filter(|(q, _)| !q.is_empty()) {
-        Some((q, opts)) => {
-            let searcher = Searcher::new(q, opts)?;
+    match searcher {
+        Some(searcher) => {
             let found = searcher
                 .re
                 .captures_iter(&st.text)

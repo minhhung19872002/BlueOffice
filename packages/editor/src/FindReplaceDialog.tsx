@@ -30,15 +30,28 @@ import own from './dialogControls.module.css';
 import { FONT_SIZES } from './FontControls';
 import { GO_TO_KINDS, goToTarget, type GoToKind, type GoToSources } from './goTo';
 
-/** Special characters of the Special list (`replaceOnly`: only in "Replace with"). */
-export const FIND_SPECIALS: { code: string; key: string; replaceOnly?: boolean }[] = [
+/** Special characters of the Special list (`replaceOnly`: only in "Replace with", `findOnly`: only in "Find what"). */
+export const FIND_SPECIALS: { code: string; key: string; replaceOnly?: true; findOnly?: true }[] = [
   { code: '^p', key: 'paragraph' },
   { code: '^t', key: 'tab' },
   { code: '^l', key: 'lineBreak' },
   { code: '^m', key: 'pageBreak' },
-  { code: '^#', key: 'digit' },
-  { code: '^$', key: 'letter' },
-  { code: '^?', key: 'anyChar' },
+  { code: '^n', key: 'columnBreak' },
+  { code: '^#', key: 'digit', findOnly: true },
+  { code: '^$', key: 'letter', findOnly: true },
+  { code: '^?', key: 'anyChar', findOnly: true },
+  { code: '^w', key: 'whiteSpace', findOnly: true },
+  { code: '^s', key: 'nbsp' },
+  { code: '^~', key: 'nbHyphen' },
+  { code: '^-', key: 'softHyphen' },
+  { code: '^+', key: 'emDash' },
+  { code: '^=', key: 'enDash' },
+  { code: '^%', key: 'sectionSign' },
+  { code: '^v', key: 'paragraphSign' },
+  { code: '^f', key: 'footnote', findOnly: true },
+  { code: '^e', key: 'endnote', findOnly: true },
+  { code: '^d', key: 'field', findOnly: true },
+  { code: '^g', key: 'graphic', findOnly: true },
   { code: '^^', key: 'caret' },
   { code: '^&', key: 'found', replaceOnly: true },
 ];
@@ -115,7 +128,7 @@ export function FindReplaceDialog({
   /** Fonts and styles offered by Format…. */
   fonts?: string[];
   loadStyles?: () => Promise<DocStyleEntry[] | null>;
-  goTo?: { sources: () => Promise<GoToSources>; onGo: (pos: Pos) => void };
+  goTo?: { sources: (kind: GoToKind) => Promise<GoToSources>; onGo: (pos: Pos) => void };
 }) {
   const { t } = useTranslation();
   const replace = tab === 'replace';
@@ -429,7 +442,9 @@ export function FindReplaceDialog({
                       }}
                     >
                       <option value="" />
-                      {FIND_SPECIALS.filter((s) => !s.replaceOnly || target === 'with').map((s) => (
+                      {FIND_SPECIALS.filter(
+                        (s) => !(target === 'with' ? s.findOnly : s.replaceOnly),
+                      ).map((s) => (
                         <option key={s.code} value={s.code}>
                           {t(`find.sp.${s.key}`)}
                         </option>
@@ -654,7 +669,7 @@ function GoToPage({
   onGo,
   onClose,
 }: {
-  sources: () => Promise<GoToSources>;
+  sources: (kind: GoToKind) => Promise<GoToSources>;
   onGo: (pos: Pos) => void;
   onClose: () => void;
 }) {
@@ -663,7 +678,7 @@ function GoToPage({
   const [input, setInput] = useState('');
   const [missing, setMissing] = useState(false);
   const go = async (step: 1 | -1 | 0) => {
-    const pos = goToTarget(kind, input, step, await sources());
+    const pos = goToTarget(kind, input, step, await sources(kind));
     setMissing(pos === null);
     if (pos) onGo(pos);
   };

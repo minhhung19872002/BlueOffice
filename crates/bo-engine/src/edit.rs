@@ -144,6 +144,10 @@ pub enum Command {
         #[serde(default)]
         day_first: bool,
     },
+    /// Sort the selected paragraphs with the choices of the Sort Text dialog.
+    SortText(bo_edit::sort_text::TextSort),
+    /// Shift+F5: the caret goes to the place of the edit before.
+    GoToLastEdit,
     /// Ctrl+click: select the sentence at a point (with the spaces after it).
     SelectSentence {
         /// 0-based page index.
@@ -1784,6 +1788,13 @@ impl crate::Engine {
             let r = self.edit_result(Vec::new(), (None, None, None), error)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        // Go To: lines, tables, fields, equations.
+        if v.get("cmd").and_then(serde_json::Value::as_str) == Some("goToPlaces") {
+            let kind = serde_json::from_value(v["kind"].clone())
+                .map_err(|e| crate::EngineError::BadCommand(e.to_string()))?;
+            let r = self.go_to_places_result(kind)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         // The drawing objects of the Selection pane.
         if v.get("cmd").and_then(serde_json::Value::as_str) == Some("docObjects") {
             let r = self.doc_objects_result()?;
@@ -2751,6 +2762,12 @@ impl crate::Engine {
                         day_first,
                     } => {
                         s.sort_paragraphs_by(descending, by, day_first)?;
+                    }
+                    Command::SortText(sort) => {
+                        s.sort_text(&sort)?;
+                    }
+                    Command::GoToLastEdit => {
+                        s.go_to_last_edit();
                     }
                     Command::SplitParagraph => {
                         let n = s.paragraph_count();

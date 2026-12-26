@@ -2953,7 +2953,20 @@
       "letter": "Chữ cái bất kỳ (^$)",
       "anyChar": "Ký tự bất kỳ (^?)",
       "caret": "Dấu mũ (^^)",
-      "found": "Văn bản tìm được (^&)"
+      "found": "Văn bản tìm được (^&)",
+      "columnBreak": "Ngắt cột (^n)",
+      "whiteSpace": "Khoảng trắng (^w)",
+      "nbsp": "Dấu cách không ngắt (^s)",
+      "nbHyphen": "Gạch nối không ngắt (^~)",
+      "softHyphen": "Gạch nối tùy chọn (^-)",
+      "emDash": "Gạch dài (^+)",
+      "enDash": "Gạch ngắn (^=)",
+      "sectionSign": "Dấu mục § (^%)",
+      "paragraphSign": "Ký hiệu đoạn ¶ (^v)",
+      "footnote": "Dấu chú thích (^f)",
+      "endnote": "Dấu chú thích cuối (^e)",
+      "field": "Trường (^d)",
+      "graphic": "Đối tượng hoặc hình (^g)"
     }
   },
   "slideExport": {
@@ -5191,7 +5204,8 @@
     "sepComma": "Dấu phẩy",
     "sepParagraph": "Mỗi đoạn văn",
     "sepOther": "Ký tự khác",
-    "columns": "Số cột"
+    "columns": "Số cột",
+    "caseSensitive": "Phân biệt hoa thường"
   },
   "chartDesign": {
     "groupLayouts": "Bố cục biểu đồ",
@@ -19278,7 +19292,7 @@
   },
   "sortText": {
     "title": "Sắp xếp văn bản",
-    "sortBy": "Sắp theo:",
+    "sortBy": "&Sắp xếp theo",
     "paragraphs": "Đoạn văn",
     "type": "Kiểu:",
     "text": "Văn bản",
@@ -19287,7 +19301,28 @@
     "order": "Thứ tự",
     "ascending": "Tăng dần",
     "descending": "Giảm dần",
-    "dayFirst": "Ngày trước tháng (31/12)"
+    "dayFirst": "Ngày trước tháng (31/12)",
+    "thenBy": "Rồi theo",
+    "none": "(không)",
+    "field": "Trường {{n}}",
+    "list": "Danh sách",
+    "header": "&Đoạn đầu là tiêu đề, giữ nguyên chỗ",
+    "options": "&Tùy chọn…",
+    "optionsTitle": "Tùy chọn sắp xếp",
+    "separator": "Tách trường tại",
+    "separators": {
+      "tab": "&Tab",
+      "comma": "Dấu &phẩy",
+      "other": "&Khác:"
+    },
+    "otherText": "Ký tự tách",
+    "sortOptions": "Tùy chọn sắp xếp",
+    "caseSensitive": "Phân &biệt hoa thường",
+    "language": "&Ngôn ngữ:",
+    "languages": {
+      "vi": "Tiếng Việt",
+      "en": "Tiếng Anh"
+    }
   },
   "bookmark": {
     "title": "Dấu trang",
@@ -19322,7 +19357,11 @@
       "footnote": "Chú thích",
       "endnote": "Chú thích cuối",
       "graphic": "Hình",
-      "object": "Đối tượng nhúng"
+      "object": "Đối tượng nhúng",
+      "line": "Dòng",
+      "field": "Trường",
+      "table": "Bảng",
+      "equation": "Phương trình"
     }
   },
   "nextNote": {

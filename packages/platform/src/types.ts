@@ -482,11 +482,25 @@ export interface TableState {
 /** §17.18.93 ST_TextDirection (transitional names). */
 export type TextDirection = 'lrTb' | 'tbRl' | 'btLr' | 'lrTbV' | 'tbRlV' | 'tbLrV';
 
+/** Sort Text (mirrors `bo_edit::sort_text::TextSort`). */
+export interface TextSort {
+  /** Up to three; `field` (0-based) of the paragraph, else all of it. */
+  keys: { field?: number; by: 'text' | 'number' | 'date'; descending: boolean }[];
+  /** Between the fields: a tab when empty. */
+  separator?: string;
+  /** The first paragraph stays. */
+  header?: boolean;
+  caseSensitive?: boolean;
+  dayFirst?: boolean;
+  /** Letters with marks count as their base letter (English order). */
+  plainLetters?: boolean;
+}
+
 /** One level of a table sort (mirrors `bo_edit::table_tools::SortKey`). */
 export interface TableSortKey {
   /** Grid column, 0-based. */
   column: number;
-  kind: 'text' | 'number' | 'date';
+  kind: 'text' | 'textCase' | 'number' | 'date';
   descending: boolean;
 }
 
@@ -1151,6 +1165,7 @@ export type EditCommand =
       by?: 'text' | 'number' | 'date';
       dayFirst?: boolean;
     }
+  | ({ cmd: 'sortText' } & TextSort)
   | { cmd: 'move'; motion: Motion; extend?: boolean }
   | { cmd: 'insertText'; text: string }
   | { cmd: 'formatText'; format: CharFormat }

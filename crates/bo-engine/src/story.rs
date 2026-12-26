@@ -644,6 +644,9 @@ fn sub_command(
         } => {
             s.sort_paragraphs_by(*descending, *by, *day_first)?;
         }
+        Command::SortText(sort) => {
+            s.sort_text(sort)?;
+        }
         Command::SelectSentence { page, x, y } => {
             if let Some(p) = nav::hit_test(layout, hit_page.unwrap_or(*page), *x, *y - dy) {
                 s.set_selection(s.sentence_at(p));

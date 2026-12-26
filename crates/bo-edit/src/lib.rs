@@ -55,6 +55,7 @@ pub mod shapes;
 pub mod sigline;
 pub mod smartart;
 pub mod sort_by;
+pub mod sort_text;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;

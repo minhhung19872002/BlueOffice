@@ -2953,7 +2953,20 @@
       "letter": "Any letter (^$)",
       "anyChar": "Any character (^?)",
       "caret": "Caret character (^^)",
-      "found": "Found text (^&)"
+      "found": "Found text (^&)",
+      "columnBreak": "Column break (^n)",
+      "whiteSpace": "White space (^w)",
+      "nbsp": "Nonbreaking space (^s)",
+      "nbHyphen": "Nonbreaking hyphen (^~)",
+      "softHyphen": "Optional hyphen (^-)",
+      "emDash": "Em dash (^+)",
+      "enDash": "En dash (^=)",
+      "sectionSign": "Section sign § (^%)",
+      "paragraphSign": "Paragraph sign ¶ (^v)",
+      "footnote": "Footnote mark (^f)",
+      "endnote": "Endnote mark (^e)",
+      "field": "Field (^d)",
+      "graphic": "Object or picture (^g)"
     }
   },
   "slideExport": {
@@ -5191,7 +5204,8 @@
     "sepComma": "Comma",
     "sepParagraph": "Each paragraph",
     "sepOther": "Other character",
-    "columns": "Number of columns"
+    "columns": "Number of columns",
+    "caseSensitive": "Case sensitive"
   },
   "chartDesign": {
     "groupLayouts": "Chart Layouts",
@@ -19278,7 +19292,7 @@
   },
   "sortText": {
     "title": "Sort Text",
-    "sortBy": "Sort by:",
+    "sortBy": "&Sort by",
     "paragraphs": "Paragraphs",
     "type": "Type:",
     "text": "Text",
@@ -19287,7 +19301,28 @@
     "order": "Order",
     "ascending": "Ascending",
     "descending": "Descending",
-    "dayFirst": "Day before month (31/12)"
+    "dayFirst": "Day before month (31/12)",
+    "thenBy": "Then by",
+    "none": "(none)",
+    "field": "Field {{n}}",
+    "list": "My list has",
+    "header": "&Header paragraph that stays first",
+    "options": "&Options…",
+    "optionsTitle": "Sort Options",
+    "separator": "Separate fields at",
+    "separators": {
+      "tab": "&Tabs",
+      "comma": "Co&mmas",
+      "other": "&Other:"
+    },
+    "otherText": "Separator",
+    "sortOptions": "Sort options",
+    "caseSensitive": "&Case sensitive",
+    "language": "Sorting &language:",
+    "languages": {
+      "vi": "Vietnamese",
+      "en": "English"
+    }
   },
   "bookmark": {
     "title": "Bookmark",
@@ -19322,7 +19357,11 @@
       "footnote": "Footnote",
       "endnote": "Endnote",
       "graphic": "Graphic",
-      "object": "Object"
+      "object": "Object",
+      "line": "Line",
+      "field": "Field",
+      "table": "Table",
+      "equation": "Equation"
     }
   },
   "nextNote": {

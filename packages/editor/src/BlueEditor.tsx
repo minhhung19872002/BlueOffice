@@ -2530,6 +2530,25 @@ function EditorInner({
       run: () => store.setState({ panel: 'replace' }),
     });
     // Find › Go To: a page, section, heading or comment.
+    // Back to the places of the last edits, round and round.
+    for (const [id, shortcut] of [
+      ['edit.lastEdit', 'Shift+F5'],
+      ['edit.lastEditBack', 'Ctrl+Alt+Z'],
+    ] as const) {
+      r.register({ id, shortcut, isEnabled: hasDoc, run: () => run({ cmd: 'goToLastEdit' }) });
+    }
+    for (const [id, shortcut, text] of [
+      ['insert.copyrightSign', 'Ctrl+Alt+C', '©'],
+      ['insert.registeredSign', 'Ctrl+Alt+R', '®'],
+      ['insert.trademarkSign', 'Ctrl+Alt+T', '™'],
+    ] as const) {
+      r.register({
+        id,
+        shortcut,
+        isEnabled: hasDoc,
+        run: () => run({ cmd: 'insertText', text }),
+      });
+    }
     r.register({
       id: 'edit.goTo',
       shortcut: 'Ctrl+G',
@@ -8290,14 +8309,15 @@ function EditorInner({
                 fonts={state.fonts.map((f) => f.name)}
                 loadStyles={loadStyles}
                 goTo={{
-                  sources: async () => {
+                  sources: async (kind) => {
                     const c = controller.current;
-                    const [o, rv, bm, nt, ob] = await Promise.all([
+                    const [o, rv, bm, nt, ob, pl] = await Promise.all([
                       c?.query({ cmd: 'outline' }),
                       c?.query({ cmd: 'review' }),
                       c?.query({ cmd: 'bookmarkList' }),
                       c?.query({ cmd: 'notes' }),
                       c?.query({ cmd: 'docObjects' }),
+                      isPlaceKind(kind) ? c?.query({ cmd: 'goToPlaces', kind }) : null,
                     ]);
                     const st = store.getState();
                     return {
@@ -8306,7 +8326,9 @@ function EditorInner({
                       bookmarks: bm?.bookmarks,
                       notes: nt?.notes,
                       objects: ob?.objects,
+                      places: pl?.places,
                       para: st.edit?.selection.focus.p ?? 0,
+                      offset: st.edit?.selection.focus.o,
                     };
                   },
                   onGo: (pos) =>

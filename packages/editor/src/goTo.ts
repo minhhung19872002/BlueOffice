@@ -10,11 +10,15 @@ import type {
 export const GO_TO_KINDS = [
   'page',
   'section',
+  'line',
   'bookmark',
   'comment',
   'footnote',
   'endnote',
+  'field',
+  'table',
   'graphic',
+  'equation',
   'object',
   'heading',
 ] as const;
@@ -27,9 +31,18 @@ export interface GoToSources {
   bookmarks?: BookmarkInfo[];
   notes?: NoteInfo[];
   objects?: DocObject[];
+  /** Lines, tables, fields or equations: the places of the kind gone to. */
+  places?: Pos[];
   /** Paragraph of the caret. */
   para: number;
+  /** The caret in that paragraph (several lines or fields of one paragraph). */
+  offset?: number;
 }
+
+/** Kinds the engine lists on request (`goToPlaces`). */
+export const PLACE_KINDS = ['line', 'field', 'table', 'equation'] as const;
+export const isPlaceKind = (k: GoToKind): k is (typeof PLACE_KINDS)[number] =>
+  (PLACE_KINDS as readonly string[]).includes(k);
 
 const byPlace = (list: Pos[]) => list.sort((a, b) => a.p - b.p || a.o - b.o);
 
@@ -70,6 +83,8 @@ export function goToTarget(
       last = firsts.get(k) ?? last;
       list.push(at(last));
     }
+  } else if (isPlaceKind(kind)) {
+    list = src.places ?? [];
   } else if (kind === 'heading') {
     list = src.outline.filter((i) => i.level !== null).map((i) => at(i.para));
   } else if (kind === 'bookmark') {
@@ -90,9 +105,10 @@ export function goToTarget(
     list = anchoredComments(src.comments).map((c) => c.pos);
   }
   if (list.length === 0) return null;
+  const offset = isPlaceKind(kind) ? (src.offset ?? 0) : Infinity;
   let current = -1;
   list.forEach((pos, i) => {
-    if (pos.p <= src.para) current = i;
+    if (pos.p < src.para || (pos.p === src.para && pos.o <= offset)) current = i;
   });
   const text = input.trim();
   let index: number;
@@ -100,7 +116,13 @@ export function goToTarget(
   else if (/^\d+$/.test(text)) index = Number(text) - 1;
   else if (text === '' && step !== 0) {
     // Next from before the first target is the first one.
-    index = step > 0 ? current + 1 : current - (list[current]?.p === src.para ? 1 : 0);
+    index =
+      step > 0
+        ? current + 1
+        : current -
+          (list[current]?.p === src.para && (offset === Infinity || list[current]?.o === offset)
+            ? 1
+            : 0);
     if (step < 0 && current < 0) index = -1;
   } else return null;
   return list[index] ?? null;

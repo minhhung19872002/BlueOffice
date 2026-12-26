@@ -83,6 +83,11 @@ export function docDrawTab(c: DocRibbonContext, draw: DrawState): RibbonTab {
         label: t('drawTools.groupReplay'),
         items: [big('draw.replay', 'drawTools.replay', 'ink.replay')],
       },
+      {
+        id: 'drawInsert',
+        label: t('docDraw.groupInsert'),
+        items: [big('draw.canvas', 'docDraw.canvas', 'ink.canvas')],
+      },
     ],
   };
 }

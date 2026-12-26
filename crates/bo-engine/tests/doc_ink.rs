@@ -447,3 +447,222 @@ fn formats_without_ink_get_a_picture() {
     let html = String::from_utf8(e.export_as("html").unwrap()).unwrap();
     assert!(!html.contains("data:image/png"));
 }
+
+/// A document with an empty drawing canvas in its second paragraph; its frame on the page.
+fn canvas_doc() -> (Engine, [f64; 4]) {
+    let mut e = doc();
+    let r = run(&mut e, &json!({"cmd": "insertCanvas"}));
+    let c = r["ink"]["canvases"].as_array().unwrap().clone();
+    assert_eq!(c.len(), 1);
+    let rect = serde_json::from_value(c[0]["rect"].clone()).unwrap();
+    (e, rect)
+}
+
+fn canvas(e: &mut Engine) -> [f64; 4] {
+    let r = run(e, &json!({"cmd": "inkInfo"}));
+    serde_json::from_value(r["ink"]["canvases"][0]["rect"].clone()).unwrap()
+}
+
+fn kinds(e: &Engine) -> Vec<String> {
+    e.doc_objects()
+        .unwrap()
+        .iter()
+        .map(|o| {
+            serde_json::to_value(o.kind)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+// [MS-ODRAWXML] wordprocessingCanvas
+#[test]
+fn a_canvas_holds_the_ink_drawn_on_it() {
+    let (mut e, [x, y, w, h]) = canvas_doc();
+    // As wide as the text (A4 or Letter with its margins), and selected.
+    assert!(w > 400.0 && h > 200.0, "{w} x {h}");
+    assert_eq!(kinds(&e), ["canvas"]);
+    assert!(e.doc_objects().unwrap()[0].selected);
+
+    add(
+        &mut e,
+        0,
+        &line([x + 40.0, y + 40.0], [x + 140.0, y + 90.0]),
+    );
+    // Still one object: the stroke is on the canvas.
+    assert_eq!(kinds(&e), ["canvas"]);
+    let all = ink(&mut e);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["at"].as_array().unwrap().len(), 3);
+    assert!(near(point(&all[0], 0), [x + 40.0, y + 40.0]));
+    assert!(near(point(&all[0], 20), [x + 140.0, y + 90.0]));
+    assert!(red_paths(&e, 0) > 0);
+
+    // A stroke that leaves the canvas is drawn on the page.
+    add(&mut e, 0, &line([x + 40.0, y + 40.0], [x + 60.0, y - 60.0]));
+    assert_eq!(kinds(&e).iter().filter(|k| *k == "ink").count(), 1);
+    run(&mut e, &json!({"cmd": "undo"}));
+
+    // What is on it goes with it.
+    run(
+        &mut e,
+        &json!({"cmd": "setSelection", "selection": {"anchor": {"p": 0, "o": 0}, "focus": {"p": 0, "o": 0}}}),
+    );
+    run(&mut e, &json!({"cmd": "splitParagraph"}));
+    let moved = canvas(&mut e);
+    assert!(moved[1] > y + 5.0);
+    let now = ink(&mut e);
+    assert!(near(point(&now[0], 0), [x + 40.0, moved[1] + 40.0]));
+
+    // One undo step each: the paragraph, the stroke, the canvas.
+    run(&mut e, &json!({"cmd": "undo"}));
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert!(ink(&mut e).is_empty());
+    assert_eq!(kinds(&e), ["canvas"]);
+    run(&mut e, &json!({"cmd": "undo"}));
+    assert!(kinds(&e).is_empty());
+}
+
+#[test]
+fn ink_on_a_canvas_is_erased_moved_converted_and_hidden_there() {
+    let (mut e, [x, y, w, _]) = canvas_doc();
+    add(
+        &mut e,
+        0,
+        &line([x + 40.0, y + 40.0], [x + 140.0, y + 40.0]),
+    );
+    add(&mut e, 0, &rectangle(x + 200.0, y + 60.0, 90.0, 60.0));
+    let all = ink(&mut e);
+    assert_eq!(all.len(), 2);
+
+    // Moved together, and no further than the edge.
+    let at: Vec<_> = all.iter().map(|o| o["at"].clone()).collect();
+    run(
+        &mut e,
+        &json!({"cmd": "moveInk", "objects": at, "dx": 10.0, "dy": 5.0}),
+    );
+    assert!(near(point(&ink(&mut e)[0], 0), [x + 50.0, y + 45.0]));
+    run(
+        &mut e,
+        &json!({"cmd": "moveInk", "objects": [at[0]], "dx": 5000.0, "dy": 0.0}),
+    );
+    let o = &ink(&mut e)[0];
+    let end = o["rect"][0].as_f64().unwrap() + o["rect"][2].as_f64().unwrap();
+    assert!((end - (x + w)).abs() < 0.1, "{end}");
+    run(&mut e, &json!({"cmd": "undo"}));
+
+    // The points under the eraser.
+    run(
+        &mut e,
+        &json!({"cmd": "eraseInk", "page": 0, "points": [[x + 100.0, y + 30.0], [x + 100.0, y + 60.0]], "radius": 6.0, "mode": "point"}),
+    );
+    let left = ink(&mut e);
+    assert_eq!(left.len(), 2);
+    assert_eq!(left[0]["strokes"].as_array().unwrap().len(), 2);
+    assert!(near(point(&left[0], 0), [x + 50.0, y + 45.0]));
+
+    // Hidden, it is not drawn; the canvas stays.
+    run(&mut e, &json!({"cmd": "hideInk", "hidden": true}));
+    assert_eq!(red_paths(&e, 0), 0);
+    run(&mut e, &json!({"cmd": "hideInk", "hidden": false}));
+    assert!(red_paths(&e, 0) > 0);
+
+    // A rectangle becomes a shape on the canvas.
+    let r = run(
+        &mut e,
+        &json!({"cmd": "inkToShapes", "objects": [left[1]["at"]]}),
+    );
+    assert_eq!(r["ink"]["converted"]["shapes"][0]["kind"], "rectangle");
+    assert_eq!(kinds(&e), ["canvas"]);
+    assert_eq!(ink(&mut e).len(), 1);
+
+    // A canvas comes apart into its shapes and ink.
+    let sel = e.doc_objects().unwrap()[0].selection;
+    run(&mut e, &json!({"cmd": "setSelection", "selection": sel}));
+    run(&mut e, &json!({"cmd": "ungroupDrawing"}));
+    let mut k = kinds(&e);
+    k.sort();
+    assert_eq!(k, ["ink", "shape"]);
+    run(&mut e, &json!({"cmd": "undo"}));
+
+    run(&mut e, &json!({"cmd": "deleteInk"}));
+    assert!(ink(&mut e).is_empty());
+    assert_eq!(kinds(&e), ["canvas"]);
+}
+
+#[test]
+fn a_canvas_is_saved_and_opens_again_with_what_is_on_it() {
+    let (mut e, [x, y, ..]) = canvas_doc();
+    // Empty first.
+    let bytes = e.save_docx().unwrap();
+    let mut again = Engine::with_bundled_fonts();
+    again.open(&bytes, "canvas.docx").unwrap();
+    assert_eq!(kinds(&again), ["canvas"]);
+
+    add(
+        &mut e,
+        0,
+        &line([x + 40.0, y + 40.0], [x + 140.0, y + 90.0]),
+    );
+    run(
+        &mut e,
+        &json!({"cmd": "addInk", "page": 0, "autoShape": true, "stroke": {
+            "points": rectangle(x + 200.0, y + 60.0, 90.0, 60.0), "color": "1F6FD0", "width": 2.0}}),
+    );
+    assert_eq!(ink(&mut e).len(), 1);
+    let was = ink(&mut e);
+    let bytes = e.save_docx().unwrap();
+    let mut again = Engine::with_bundled_fonts();
+    again.open(&bytes, "canvas.docx").unwrap();
+    assert_eq!(kinds(&again), ["canvas"]);
+    let now = ink(&mut again);
+    assert_eq!(now.len(), 1);
+    assert!(near(point(&now[0], 0), point(&was[0], 0)));
+    assert!(near(point(&now[0], 20), point(&was[0], 20)));
+    // Unchanged it is written back as it was; drawn on again it keeps everything.
+    assert_eq!(again.save_docx().unwrap().len(), bytes.len());
+    add(
+        &mut again,
+        0,
+        &line([x + 40.0, y + 100.0], [x + 140.0, y + 100.0]),
+    );
+    let bytes = again.save_docx().unwrap();
+    let mut third = Engine::with_bundled_fonts();
+    third.open(&bytes, "canvas.docx").unwrap();
+    assert_eq!(ink(&mut third).len(), 2);
+    let sel = third.doc_objects().unwrap()[0].selection;
+    run(
+        &mut third,
+        &json!({"cmd": "setSelection", "selection": sel}),
+    );
+    run(&mut third, &json!({"cmd": "ungroupDrawing"}));
+    let mut k = kinds(&third);
+    k.sort();
+    assert_eq!(k, ["ink", "ink", "shape"]);
+}
+
+#[test]
+fn formats_without_canvases_get_a_picture() {
+    let (mut e, [x, y, ..]) = canvas_doc();
+    let without = e.export_pdf().unwrap();
+    add(
+        &mut e,
+        0,
+        &line([x + 40.0, y + 40.0], [x + 140.0, y + 90.0]),
+    );
+    let with = e.export_pdf().unwrap();
+    assert_ne!(with, without);
+    let odt = e.export_as("odt").unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odt, "canvas.odt").unwrap();
+    assert_eq!(kinds(&back), ["picture"]);
+    let html = |e: &Engine| String::from_utf8(e.export_as("html").unwrap()).unwrap();
+    let shown = html(&e);
+    assert!(shown.contains("data:image/png;base64,"));
+    // Hidden ink is left out, the canvas is not.
+    run(&mut e, &json!({"cmd": "hideInk", "hidden": true}));
+    let hidden = html(&e);
+    assert!(hidden.contains("data:image/png;base64,") && hidden != shown);
+}

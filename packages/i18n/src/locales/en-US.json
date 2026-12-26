@@ -2790,6 +2790,8 @@
     "autoShape": "Convert While Drawing",
     "hideInk": "Hide Ink",
     "deleteInk": "Delete All Ink in Document",
+    "groupInsert": "Insert",
+    "canvas": "Drawing canvas",
     "layer": "Ink drawing area, page {{page}}",
     "noInkOnPage": "This page has no ink.",
     "noInk": "There is no ink here.",
@@ -20463,7 +20465,8 @@
       "textBox": "Text Box {{n}}",
       "embedded": "Object {{n}}",
       "group": "Group {{n}}",
-      "ink": "Ink {{n}}"
+      "ink": "Ink {{n}}",
+      "canvas": "Drawing canvas {{n}}"
     },
     "noObjects": "This document has no pictures, shapes or text boxes.",
     "altHint": "Describe the picture for people who cannot see it",

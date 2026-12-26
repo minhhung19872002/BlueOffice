@@ -6,6 +6,7 @@
  */
 import { PX_PER_PT, type DocumentView } from '@blueoffice/canvas-host';
 import type {
+  DocCanvas,
   DocInkAt,
   DocInkObject,
   EditCommand,
@@ -47,6 +48,7 @@ export const DOC_DRAW_COMMANDS: readonly string[] = [
   'draw.inkToShape',
   'draw.autoShape',
   'draw.replay',
+  'draw.canvas',
   ...DOC_COMMANDS,
 ];
 
@@ -178,6 +180,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
   const { hub, enabled, revision } = host;
   const [state, setState] = useState<DocDrawState>({ ...INITIAL_DRAW, touch: true });
   const [ink, setInk] = useState<DocInkObject[]>([]);
+  const [canvases, setCanvases] = useState<DocCanvas[]>([]);
   const [picks, setPicks] = useState<Picked>(NOTHING);
   const [hiddenOf, setHiddenOf] = useState<number | null>(null);
   const [replay, setReplay] = useState<{
@@ -193,9 +196,6 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
   const lastLine = useRef<{ page: number; at: DocInkAt } | null>(null);
   const hidden = host.document !== null && hiddenOf === host.document;
   const active = enabled && state.tool !== 'select';
-  const readsInk =
-    active &&
-    (state.tool === 'eraserStroke' || state.tool === 'eraserPoint' || state.tool === 'lasso');
   const picked = useMemo(
     () => (active && state.tool === 'lasso' ? pickedInk(ink, picks) : []),
     [active, state.tool, ink, picks],
@@ -209,14 +209,15 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
   const take = useCallback((r: EditResult | null): EditResult | null => {
     const i = r?.ink;
     if (i?.objects) setInk(i.objects);
+    if (i?.canvases) setCanvases(i.canvases);
     if (i) setHiddenOf(i.hidden ? live.current.document : null);
     if (r?.error === 'inkPlace' || r?.error === 'noInk') live.current.notify(`docDraw.${r.error}`);
     return r;
   }, []);
 
-  // The eraser and the lasso need to know where the ink is.
+  // The eraser and the lasso need to know where the ink is, every tool where the canvases are.
   useEffect(() => {
-    if (!readsInk) return;
+    if (!active) return;
     let on = true;
     void live.current.read({ cmd: 'inkInfo' }).then((r) => {
       if (on) take(r);
@@ -224,7 +225,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
     return () => {
       on = false;
     };
-  }, [readsInk, revision, host.document, take]);
+  }, [active, revision, host.document, take]);
 
   const putDown = useCallback(() => {
     lastLine.current = null;
@@ -254,6 +255,11 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
         case 'draw.touch':
           setState((s) => ({ ...s, touch: !s.touch }));
           return;
+        case 'draw.canvas': {
+          putDown();
+          take(await h.run({ cmd: 'insertCanvas' }));
+          return;
+        }
         case 'draw.replay': {
           const r = take(await h.read({ cmd: 'inkInfo', backdrop: h.page }));
           const objects = ofPage(r);
@@ -310,7 +316,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
           if (id !== 'draw.lasso') setPicks(NOTHING);
       }
     },
-    [pick, take],
+    [pick, putDown, take],
   );
 
   useEffect(() => {
@@ -393,6 +399,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
         host={host}
         state={state}
         ink={ink}
+        canvases={canvases}
         picked={picked}
         replay={replay}
         onReplayDone={() => setReplay(null)}
@@ -419,6 +426,7 @@ interface DrawPagesProps {
   host: DocDrawHost;
   state: DocDrawState;
   ink: DocInkObject[];
+  canvases: DocCanvas[];
   picked: DocInkObject[];
   replay: { page: number; backdrop: PageDisplayList; objects: DocInkObject[] } | null;
   onReplayDone: () => void;
@@ -518,6 +526,7 @@ function PageDrawLayer({
   host: { t },
   state,
   ink,
+  canvases,
   picked,
   page,
   size,
@@ -551,6 +560,18 @@ function PageDrawLayer({
         preserveAspectRatio="none"
         aria-hidden="true"
       >
+        {canvases
+          .filter((c) => c.page === page)
+          .map((c) => (
+            <rect
+              key={`canvas ${c.at.join(' ')}`}
+              className={styles.canvas}
+              x={c.rect[0]}
+              y={c.rect[1]}
+              width={c.rect[2]}
+              height={c.rect[3]}
+            />
+          ))}
         {wet.map(({ key, stroke: s }) => (
           <polyline
             key={key}

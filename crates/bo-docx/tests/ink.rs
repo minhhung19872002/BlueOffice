@@ -240,3 +240,84 @@ fn ink_of_another_application_is_kept_as_it_is() {
     let saved = part(&write_docx(&back).unwrap(), "word/document.xml").unwrap();
     assert!(saved.contains("noRot=\"1\""), "{saved}");
 }
+
+/// A canvas as other producers write it: a shape, a group and ink in a choice of its own.
+fn foreign_canvas(bg: &str) -> Vec<u8> {
+    let (doc, _) = document(&[stroke(&[[10.0, 10.0], [60.0, 30.0]], false)]);
+    let mut pkg = Package::read(&write_docx(&doc).unwrap(), &Limits::default()).unwrap();
+    let main = pkg.part("/word/document.xml").unwrap().data.clone();
+    let main = String::from_utf8(main).unwrap();
+    let rid = main
+        .split("<w14:contentPart")
+        .nth(1)
+        .and_then(|x| x.split("r:id=\"").nth(1))
+        .and_then(|x| x.split('"').next())
+        .unwrap()
+        .to_owned();
+    let (from, to) = (
+        main.find("<mc:AlternateContent").unwrap(),
+        main.find("</mc:AlternateContent>").unwrap() + "</mc:AlternateContent>".len(),
+    );
+    let shape = |x: i64| {
+        format!(
+            "<wps:wsp><wps:cNvPr id=\"9\" name=\"S\"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"{x}\" y=\"100000\"/><a:ext cx=\"600000\" cy=\"400000\"/></a:xfrm><a:prstGeom prst=\"ellipse\"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>"
+        )
+    };
+    let canvas = format!(
+        "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" Requires=\"wpc\"><w:drawing><wp:inline xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"5486400\" cy=\"3200400\"/><wp:docPr id=\"4\" name=\"Canvas 4\"/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\"><wpc:wpc xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\"><wpc:bg>{bg}</wpc:bg><wpc:whole><a:ln><a:noFill/></a:ln></wpc:whole>{}<wpg:wgp><wpg:cNvPr id=\"5\" name=\"G\"/><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x=\"2000000\" y=\"1000000\"/><a:ext cx=\"1400000\" cy=\"600000\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"1400000\" cy=\"600000\"/></a:xfrm></wpg:grpSpPr>{}{}</wpg:wgp><mc:AlternateContent><mc:Choice xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" Requires=\"wpi\"><w14:contentPart xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"{rid}\"><w14:nvContentPartPr><w14:cNvPr id=\"6\" name=\"Ink 6\"/><w14:cNvContentPartPr/></w14:nvContentPartPr><w14:xfrm><a:off x=\"1000000\" y=\"2000000\"/><a:ext cx=\"660000\" cy=\"280000\"/></w14:xfrm></w14:contentPart></mc:Choice><mc:Fallback/></mc:AlternateContent></wpc:wpc></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice><mc:Fallback/></mc:AlternateContent>",
+        shape(100_000),
+        shape(0),
+        shape(800_000)
+    );
+    let main = format!("{}{canvas}{}", &main[..from], &main[to..]);
+    pkg.put_part("/word/document.xml", main.into_bytes());
+    pkg.write().unwrap()
+}
+
+// [MS-ODRAWXML] wordprocessingCanvas
+#[test]
+fn a_canvas_is_read_kept_and_written_at_the_size_it_is_shown_at() {
+    let bytes = foreign_canvas("<a:noFill/>");
+    let mut doc = read_docx(&bytes).unwrap();
+    let img = images(&doc)[0].clone();
+    let tree = doc.media.get(&img.media).unwrap().clone();
+    assert!(bo_docx::is_canvas(&tree));
+    let ink = bo_docx::canvas_ink(&tree);
+    assert_eq!(ink.len(), 1);
+    assert_eq!(ink[0].rect, [1_000_000, 2_000_000, 660_000, 280_000]);
+    assert!(doc.media.contains_key(&ink[0].part));
+    // Unchanged: as it was.
+    let main = part(&bytes, "word/document.xml").unwrap();
+    let same = part(&write_docx(&doc).unwrap(), "word/document.xml").unwrap();
+    assert_eq!(main, same);
+
+    // Half as wide: what is on it is written half as wide, the shapes of the group too.
+    image_mut(&mut doc).width = Emu(2_743_200);
+    let out = write_docx(&doc).unwrap();
+    let main = part(&out, "word/document.xml").unwrap();
+    assert!(main.contains("Requires=\"wpc\"") && main.contains("<wpg:wgp>"));
+    assert!(!main.contains("<wpg:grpSp>"));
+    assert!(main.contains("<v:group "));
+    assert!(has_ink_type(&out, 1));
+    let again = read_docx(&out).unwrap();
+    let img = images(&again)[0].clone();
+    let tree = again.media.get(&img.media).unwrap();
+    assert_eq!(bo_docx::canvas_space(tree), Some((2_743_200, 3_200_400)));
+    assert_eq!(
+        bo_docx::canvas_ink(tree)[0].rect,
+        [500_000, 2_000_000, 330_000, 280_000]
+    );
+}
+
+#[test]
+fn a_canvas_with_a_background_is_kept_as_it_is() {
+    let bytes = foreign_canvas("<a:solidFill><a:srgbClr val=\"FFEECC\"/></a:solidFill>");
+    let doc = read_docx(&bytes).unwrap();
+    assert!(images(&doc)
+        .iter()
+        .all(|i| !bo_model::diagram::is_group_name(&i.media)));
+    let main = part(&bytes, "word/document.xml").unwrap();
+    let same = write_docx(&doc).unwrap();
+    assert_eq!(main, part(&same, "word/document.xml").unwrap());
+    assert!(has_ink_type(&same, 1));
+}

@@ -2790,6 +2790,8 @@
     "autoShape": "Chuyển ngay khi vẽ",
     "hideInk": "Ẩn nét vẽ",
     "deleteInk": "Xoá mọi nét vẽ trong tài liệu",
+    "groupInsert": "Chèn",
+    "canvas": "Khung vẽ",
     "layer": "Vùng vẽ nét mực, trang {{page}}",
     "noInkOnPage": "Trang này chưa có nét vẽ nào.",
     "noInk": "Ở đây không có nét vẽ.",
@@ -20463,7 +20465,8 @@
       "textBox": "Hộp văn bản {{n}}",
       "embedded": "Đối tượng {{n}}",
       "group": "Nhóm {{n}}",
-      "ink": "Nét vẽ {{n}}"
+      "ink": "Nét vẽ {{n}}",
+      "canvas": "Khung vẽ {{n}}"
     },
     "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
     "altHint": "Mô tả ảnh cho người không nhìn thấy",

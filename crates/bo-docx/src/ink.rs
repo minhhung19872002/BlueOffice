@@ -31,7 +31,11 @@ pub(crate) fn content_part_rid(xml: &str, part: &str) -> Option<String> {
     if find_local(&dom, "wgp").is_some() || find_local(&dom, "wpc").is_some() {
         return None;
     }
-    let cp = find_local(&dom, "contentPart")?;
+    rid_of(find_local(&dom, "contentPart")?)
+}
+
+/// `r:id` of a content part, whatever the prefix.
+pub(crate) fn rid_of(cp: &bo_model::slide::XmlElement) -> Option<String> {
     cp.attrs
         .iter()
         .find(|(k, _)| k.ends_with(":id") && k != "xml:id")
@@ -57,17 +61,30 @@ pub(crate) fn ink_fingerprint(img: &Image) -> u64 {
 
 /// `a:graphic` of an ink frame: the content part of relationship `rid`.
 pub(crate) fn ink_graphic(img: &Image, rid: &str) -> String {
-    let rot = if img.rotation == 0 {
-        String::new()
-    } else {
-        format!(" rot=\"{}\"", img.rotation)
-    };
+    let rot = crate::canvas::turn(img.rotation);
     // §20.1.2.2.17 graphicData; [MS-DOCX] w14:nvContentPartPr / w14:cNvContentPartPr / w14:xfrm
     // (an a:CT_Transform2D: §20.1.7.6).
     format!(
         "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{WPI_NS}\"><w14:contentPart xmlns:w14=\"{W14_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"><w14:nvContentPartPr><w14:cNvContentPartPr/></w14:nvContentPartPr><w14:xfrm{rot}><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{}\" cy=\"{}\"/></w14:xfrm></w14:contentPart></a:graphicData></a:graphic>",
         img.width.0.max(1),
         img.height.0.max(1)
+    )
+}
+
+/// Ink on a canvas in its choice ([MS-ODRAWXML] wordprocessingInk): the content part of
+/// relationship `rid` with its frame.
+pub(crate) fn ink_node(
+    id: u32,
+    rid: &str,
+    (x, y): (i64, i64),
+    (w, h): (i64, i64),
+    rotation: i32,
+) -> String {
+    let rot = crate::canvas::turn(rotation);
+    format!(
+        "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice xmlns:wpi=\"{WPI_NS}\" Requires=\"wpi\"><w14:contentPart xmlns:w14=\"{W14_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"><w14:nvContentPartPr><w14:cNvPr id=\"{id}\" name=\"Ink {id}\"/><w14:cNvContentPartPr/></w14:nvContentPartPr><w14:xfrm{rot}><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{}\" cy=\"{}\"/></w14:xfrm></w14:contentPart></mc:Choice><mc:Fallback/></mc:AlternateContent>",
+        w.max(1),
+        h.max(1)
     )
 }
 
@@ -78,14 +95,25 @@ pub(crate) fn alternate(frame: &str, fallback: &str) -> String {
     )
 }
 
-/// The strokes as a `v:shape` (ECMA-376 Part 4, §19.1.2.19) in a `w:pict`: one path in the colour
-/// and nominal width of the first stroke. `place` is the shape's position style.
+/// The strokes as a `v:shape` in a `w:pict`; `place` is the shape's position style.
 pub(crate) fn fallback_vml(ink: &[u8], img: &Image, id: u32, place: &str) -> Option<String> {
+    let shape = vml_shape(
+        ink,
+        (img.width.0, img.height.0),
+        &format!("BlueOfficeInk{id}"),
+        place,
+    )?;
+    Some(format!("<w:pict xmlns:v=\"{V_NS}\">{shape}</w:pict>"))
+}
+
+/// The strokes in a frame of (`w`, `h`) EMU as a `v:shape` (ECMA-376 Part 4, §19.1.2.19): one path
+/// in the colour and nominal width of the first stroke.
+pub(crate) fn vml_shape(ink: &[u8], (w, h): (i64, i64), id: &str, place: &str) -> Option<String> {
     let traces = InkDoc::parse(ink)?.traces();
     let first = traces.iter().find(|t| !t.samples.is_empty())?;
     let (w, h) = (
-        f64::from(img.width.to_pt()).max(0.01),
-        f64::from(img.height.to_pt()).max(0.01),
+        (w as f64 / 12_700.0).max(0.01),
+        (h as f64 / 12_700.0).max(0.01),
     );
     let fit = Placement::fit(&traces, w, h)?;
     // Path coordinates in hundredths of a point (§19.1.2.19 coordsize).
@@ -112,7 +140,7 @@ pub(crate) fn fallback_vml(ink: &[u8], img: &Image, id: u32, place: &str) -> Opt
     let width = (first.brush.width * fit.scale.0.midpoint(fit.scale.1)).clamp(0.25, 200.0);
     // §19.1.2.21 stroke: round ends and joins.
     Some(format!(
-        "<w:pict xmlns:v=\"{V_NS}\"><v:shape id=\"BlueOfficeInk{id}\" style=\"{place}\" coordsize=\"{},{}\" path=\"{path}\" filled=\"f\" strokecolor=\"#{}\" strokeweight=\"{}pt\"><v:stroke{opacity} joinstyle=\"round\" endcap=\"round\"/></v:shape></w:pict>",
+        "<v:shape id=\"{id}\" style=\"{place}\" coordsize=\"{},{}\" path=\"{path}\" filled=\"f\" strokecolor=\"#{}\" strokeweight=\"{}pt\"><v:stroke{opacity} joinstyle=\"round\" endcap=\"round\"/></v:shape>",
         u(w).max(1),
         u(h).max(1),
         first.brush.hex(),

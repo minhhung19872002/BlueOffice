@@ -32,6 +32,8 @@ pub enum ObjectKind {
     Group,
     /// Hand drawing.
     Ink,
+    /// A drawing canvas.
+    Canvas,
 }
 
 /// A drawing object of the main text, in reading order.
@@ -123,7 +125,7 @@ impl crate::Engine {
     pub fn doc_objects(&self) -> Result<Vec<DocObject>> {
         let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
         let current = s.selection().ordered();
-        let mut counts = [0_usize; 6];
+        let mut counts = [0_usize; 7];
         let mut out = Vec::new();
         for para in 0..s.paragraph_count() {
             let Some(p) = bo_model::index::para_by_id(s.doc(), para) else {
@@ -143,7 +145,14 @@ impl crate::Engine {
                     _ if img.ole.is_some() => ObjectKind::Embedded,
                     Some(sh) if sh.text.is_some() => ObjectKind::TextBox,
                     Some(_) => ObjectKind::Shape,
-                    None if bo_model::diagram::is_group_name(&img.media) => ObjectKind::Group,
+                    None if bo_model::diagram::is_group_name(&img.media) => {
+                        let tree = s.doc().media.get(&img.media);
+                        if tree.is_some_and(|t| bo_docx::is_canvas(t)) {
+                            ObjectKind::Canvas
+                        } else {
+                            ObjectKind::Group
+                        }
+                    }
                     None if bo_model::ink::is_ink_name(&img.media) => ObjectKind::Ink,
                     None => ObjectKind::Picture,
                 };

@@ -5,8 +5,10 @@
 //!
 //! Commands (`cmd`, one undo step each): `inkInfo` (the ink of the document in page points),
 //! `addInk`, `eraseInk`, `moveInk`, `deleteInk`, `inkToShapes`, and `hideInk` (Review › Hide Ink:
-//! a view setting, not saved). Their answer is [`DocInkOut`] in `ink`.
+//! a view setting, not saved), `insertCanvas` (Draw › Drawing Canvas, `crate::doc_canvas`). Their
+//! answer is [`DocInkOut`] in `ink`.
 
+use crate::doc_canvas::{Canvas, DocCanvas};
 use crate::edit::EditResult;
 use crate::slide_edit::ink::{InkStrokeIn, InkStrokeOut};
 use crate::slide_edit::ink_recognize::{self as rec, Fit, Pt, Recognized, ShapeKind};
@@ -20,7 +22,7 @@ use bo_model::{Anchor, Block, Color, Document, Emu, Image, RunContent, Shape, Sh
 use bo_render::{Command, PageList, Paint, PathSeg, Rgba};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 /// EMU per point.
@@ -32,6 +34,8 @@ const LAYER_STEP: u32 = 1_024;
 
 /// Body paragraph and index-text offset of a drawing object.
 pub type At = (usize, usize);
+/// An ink object as the commands name it: its [`At`], and for ink on a canvas its number there.
+pub type InkRef = Vec<usize>;
 type R<T> = std::result::Result<T, String>;
 
 /// Ink commands of a document.
@@ -72,7 +76,7 @@ pub enum DocInkCommand {
     /// Move ink by (`dx`, `dy`) points.
     MoveInk {
         /// The ink objects.
-        objects: Vec<At>,
+        objects: Vec<InkRef>,
         /// To the right.
         dx: f64,
         /// Down.
@@ -82,14 +86,16 @@ pub enum DocInkCommand {
     DeleteInk {
         /// The ink objects; empty: all ink of the document.
         #[serde(default)]
-        objects: Vec<At>,
+        objects: Vec<InkRef>,
     },
     /// Turn recognised strokes into shapes.
     InkToShapes {
         /// The ink objects; empty: all ink of the document.
         #[serde(default)]
-        objects: Vec<At>,
+        objects: Vec<InkRef>,
     },
+    /// Put a drawing canvas into the text at the caret.
+    InsertCanvas,
     /// Hide the ink of the document or show it again (view only).
     HideInk {
         /// Hidden.
@@ -97,13 +103,14 @@ pub enum DocInkCommand {
     },
 }
 
-const COMMANDS: [&str; 7] = [
+const COMMANDS: [&str; 8] = [
     "inkInfo",
     "addInk",
     "eraseInk",
     "moveInk",
     "deleteInk",
     "inkToShapes",
+    "insertCanvas",
     "hideInk",
 ];
 
@@ -114,6 +121,9 @@ pub struct DocInkOut {
     /// The ink objects from the bottom up (absent after `addInk`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub objects: Option<Vec<DocInkObject>>,
+    /// The drawing canvases, with `objects`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub canvases: Option<Vec<DocCanvas>>,
     /// Ink is hidden.
     pub hidden: bool,
     /// The page drawn without its ink.
@@ -130,8 +140,8 @@ pub struct DocInkOut {
 pub struct DocInkObject {
     /// Number in this list.
     pub id: usize,
-    /// The place it stands at in the text.
-    pub at: At,
+    /// The place it stands at in the text, and its number on the canvas there.
+    pub at: InkRef,
     /// Page, from 0.
     pub page: usize,
     /// Its name, if it was given one.
@@ -162,7 +172,7 @@ pub struct DocInkShape {
     pub kind: ShapeKind,
 }
 
-fn emu(pt: f64) -> i64 {
+pub(crate) fn emu(pt: f64) -> i64 {
     (pt * EMU_PT).round() as i64
 }
 
@@ -268,14 +278,43 @@ struct Obj {
     at: At,
     img: Image,
     page: usize,
+    /// Stacking order.
+    layer: u32,
     /// Where the unturned frame is (page points).
     rect: [f64; 4],
     doc: InkDoc,
     traces: Vec<Trace>,
     place: Placement,
+    /// The canvas it is on, with its number there.
+    on: Option<(Canvas, usize)>,
 }
 
 impl Obj {
+    fn new(at: At, img: Image, page: usize, rect: [f64; 4], doc: InkDoc) -> Option<Obj> {
+        let traces = doc.traces();
+        let place = Placement::fit(&traces, rect[2], rect[3])?;
+        Some(Obj {
+            layer: img.anchor.as_ref().map_or(0, |a| a.relative_height),
+            at,
+            img,
+            page,
+            rect,
+            doc,
+            traces,
+            place,
+            on: None,
+        })
+    }
+
+    /// What the commands call it.
+    fn name(&self) -> InkRef {
+        let (para, at) = self.at;
+        match &self.on {
+            Some((_, n)) => vec![para, at, *n],
+            None => vec![para, at],
+        }
+    }
+
     fn turn(&self) -> Turn {
         let [x, y, w, h] = self.rect;
         Turn::new(self.img.rotation, (x + w / 2.0, y + h / 2.0))
@@ -294,8 +333,8 @@ impl Obj {
     }
 
     /// The object showing `doc` instead, what is left of its ink staying where it is; `None`
-    /// when nothing is left. The media name is the caller's.
-    fn with(&self, doc: &InkDoc) -> Option<Image> {
+    /// when nothing is left. The media name is the caller's. With its frame on the page.
+    fn with(&self, doc: &InkDoc) -> Option<(Image, [f64; 4])> {
         let traces = doc.traces();
         let (np, size) = Placement::natural(&traces)?;
         if traces.iter().all(|t| t.samples.is_empty()) {
@@ -314,9 +353,10 @@ impl Obj {
         let mut img = self.img.clone();
         img.width = Emu(emu(w).max(1));
         img.height = Emu(emu(h).max(1));
-        self.shift(&mut img, c.0 - w / 2.0 - x, c.1 - h / 2.0 - y);
+        let rect = [c.0 - w / 2.0, c.1 - h / 2.0, w, h];
+        self.shift(&mut img, rect[0] - x, rect[1] - y);
         img.src = None;
-        Some(img)
+        Some((img, rect))
     }
 
     /// Move the anchor of `img` (a copy of this object's, or what takes its place).
@@ -335,6 +375,9 @@ impl Obj {
         a.y = Emu(a.y.0 + emu(dy));
     }
 }
+
+/// An object with its unturned frame on the page.
+type Placed = (Image, [f64; 4]);
 
 /// Colour, width (points) and opacity a converted shape is drawn with.
 struct Pen {
@@ -433,7 +476,7 @@ fn shape_of(r: &Recognized, pen: &Pen) -> (Image, [f64; 4]) {
 }
 
 /// An object of the size of `rect` showing `media`.
-fn frame(media: String, rect: [f64; 4]) -> Image {
+pub(crate) fn frame(media: String, rect: [f64; 4]) -> Image {
     Image {
         media,
         width: Emu(emu(rect[2]).max(0)),
@@ -493,23 +536,32 @@ impl crate::Engine {
                 ) else {
                     continue;
                 };
-                let traces = doc.traces();
-                let rect = [f[0], f[1], f[2], f[3]].map(f64::from);
-                let Some(place) = Placement::fit(&traces, rect[2], rect[3]) else {
-                    continue;
-                };
-                out.push(Obj {
-                    at: (para, at),
-                    img: img.clone(),
+                out.extend(Obj::new(
+                    (para, at),
+                    img.clone(),
                     page,
-                    rect,
+                    f.map(f64::from),
                     doc,
-                    traces,
-                    place,
-                });
+                ));
             }
         }
-        out.sort_by_key(|o| o.img.anchor.as_ref().map_or(0, |a| a.relative_height));
+        for c in self.canvases() {
+            for i in c.ink() {
+                let rect = c.on_page(i.rect);
+                let Some(doc) = s.doc().media.get(&i.part).and_then(|b| InkDoc::parse(b)) else {
+                    continue;
+                };
+                let mut img = frame(i.part, rect);
+                img.rotation = i.rotation;
+                if let Some(mut o) = Obj::new(c.place.at, img, c.place.page, rect, doc) {
+                    // Stacked as its canvas is.
+                    o.layer = c.img.anchor.as_ref().map_or(0, |a| a.relative_height);
+                    o.on = Some((c.clone(), i.index));
+                    out.push(o);
+                }
+            }
+        }
+        out.sort_by_key(|o| o.layer);
         out
     }
 
@@ -519,7 +571,7 @@ impl crate::Engine {
             .enumerate()
             .map(|(id, o)| DocInkObject {
                 id,
-                at: o.at,
+                at: o.name(),
                 page: o.page,
                 name: o
                     .img
@@ -546,6 +598,10 @@ impl crate::Engine {
                     .collect(),
             })
             .collect()
+    }
+
+    fn canvas_list(&self) -> Vec<DocCanvas> {
+        self.canvases().into_iter().map(|c| c.place).collect()
     }
 
     /// Names for `n` new ink parts.
@@ -688,6 +744,10 @@ impl crate::Engine {
         ];
         let name = self.ink_names(1).pop().ok_or("badInk")?;
         let part = (name.clone(), Arc::new(doc.to_bytes()));
+        if let Some(c) = self.canvas_under(page, rect) {
+            let item = c.ink_item(name, rect, 0);
+            return self.draw_on_canvas(&c, item, Some(part));
+        }
         self.place_drawing(page, rect, frame(name, rect), Some(part))
             .map(|(_, d)| d)
     }
@@ -740,11 +800,14 @@ impl crate::Engine {
             opacity: 1.0,
         };
         let (img, rect) = shape_of(&r, &pen);
-        let (at, dirty) = self.place_drawing(page, rect, img, None)?;
-        let made = DocInkShape {
-            at: Some(at),
-            kind: r.kind,
+        let (at, dirty) = if let Some(c) = self.canvas_under(page, rect) {
+            let item = c.object_item(img, rect);
+            (None, self.draw_on_canvas(&c, item, None)?)
+        } else {
+            let (at, dirty) = self.place_drawing(page, rect, img, None)?;
+            (Some(at), dirty)
         };
+        let made = DocInkShape { at, kind: r.kind };
         Ok(Some((made, dirty)))
     }
 
@@ -762,21 +825,47 @@ impl crate::Engine {
         Some(((x0, y0), (x1, y1)))
     }
 
-    /// Put `changed` ink (with what else comes in the place of the object) into the document.
-    fn put_ink(&mut self, changed: Vec<(&Obj, Option<InkDoc>, Vec<Image>)>) -> R<()> {
+    /// Put `changed` ink (with what else comes in the place of the object, and where on the page)
+    /// into the document.
+    fn put_ink(&mut self, changed: Vec<(&Obj, Option<InkDoc>, Vec<Placed>)>) -> R<()> {
         let mut names = self.ink_names(changed.len()).into_iter();
         let mut parts = Vec::new();
         let mut changes = Vec::new();
-        for (o, doc, mut extra) in changed {
+        // What is on a canvas changes with it, all of one canvas at once.
+        let mut on: BTreeMap<At, (&Canvas, BTreeMap<usize, Vec<_>>)> = BTreeMap::new();
+        for (o, doc, extra) in changed {
             let mut to = Vec::new();
-            if let Some((doc, mut img)) = doc.and_then(|d| o.with(&d).map(|i| (d, i))) {
+            if let Some((doc, (mut img, rect))) = doc.and_then(|d| o.with(&d).map(|i| (d, i))) {
                 let name = names.next().ok_or("badInk")?;
                 img.media.clone_from(&name);
                 parts.push((name, Arc::new(doc.to_bytes())));
-                to.push(img);
+                to.push((img, rect));
             }
-            to.append(&mut extra);
-            changes.push(DrawingChange { at: o.at, to });
+            to.extend(extra);
+            if let Some((canvas, n)) = &o.on {
+                let items = to
+                    .into_iter()
+                    .map(|(img, rect)| {
+                        if img.shape.is_some() {
+                            canvas.object_item(img, rect)
+                        } else {
+                            canvas.ink_item(img.media, rect, img.rotation)
+                        }
+                    })
+                    .collect();
+                let of = on.entry(o.at).or_insert((canvas, BTreeMap::new()));
+                of.1.insert(*n, items);
+            } else {
+                let to = to.into_iter().map(|t| t.0).collect();
+                changes.push(DrawingChange { at: o.at, to });
+            }
+        }
+        for (canvas, replace) in on.into_values() {
+            let (change, tree) = self
+                .canvas_change(canvas, &replace, &[], &parts)
+                .ok_or("inkPlace")?;
+            changes.push(change);
+            parts.push(tree);
         }
         if changes.is_empty() {
             return Ok(());
@@ -813,40 +902,60 @@ impl crate::Engine {
         self.put_ink(changed)
     }
 
-    fn move_ink(&mut self, at: &[At], dx: f64, dy: f64) -> R<()> {
+    fn move_ink(&mut self, at: &[InkRef], dx: f64, dy: f64) -> R<()> {
         if !dx.is_finite() || !dy.is_finite() || dx.abs() > 1e5 || dy.abs() > 1e5 {
             return Err("badInk".into());
         }
-        let changes: Vec<DrawingChange> = self
-            .ink_objects()
-            .iter()
-            .filter(|o| at.contains(&o.at) && o.img.anchor.is_some())
-            .map(|o| {
+        let mut changes = Vec::new();
+        let mut parts = Vec::new();
+        let mut on: BTreeMap<At, (Canvas, BTreeMap<usize, Vec<_>>)> = BTreeMap::new();
+        for o in self.ink_objects() {
+            if !at.contains(&o.name()) {
+                continue;
+            }
+            if let Some((canvas, n)) = &o.on {
+                // It stays on its canvas.
+                let [x, y, w, h] = o.rect;
+                let (dx, dy) = canvas.keep(o.rect, dx, dy);
+                let item =
+                    canvas.ink_item(o.img.media.clone(), [x + dx, y + dy, w, h], o.img.rotation);
+                on.entry(o.at)
+                    .or_insert_with(|| (canvas.clone(), BTreeMap::new()))
+                    .1
+                    .insert(*n, vec![item]);
+            } else if o.img.anchor.is_some() {
                 let mut img = o.img.clone();
                 o.shift(&mut img, dx, dy);
-                DrawingChange {
+                changes.push(DrawingChange {
                     at: o.at,
                     to: vec![img],
-                }
-            })
-            .collect();
+                });
+            }
+        }
+        for (canvas, replace) in on.into_values() {
+            let (change, tree) = self
+                .canvas_change(&canvas, &replace, &[], &parts)
+                .ok_or("noInk")?;
+            changes.push(change);
+            parts.push(tree);
+        }
         if changes.is_empty() {
             return Err("noInk".into());
         }
         let s = self.session.as_mut().ok_or("noInk")?;
-        s.change_drawings(changes, Vec::new())
+        s.change_drawings(changes, parts)
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
 
-    fn ink_to_shapes(&mut self, at: &[At]) -> R<DocInkConverted> {
+    fn ink_to_shapes(&mut self, at: &[InkRef]) -> R<DocInkConverted> {
         let objects: Vec<Obj> = self
             .ink_objects()
             .into_iter()
-            .filter(|o| at.is_empty() || at.contains(&o.at))
+            .filter(|o| at.is_empty() || at.contains(&o.name()))
             .collect();
         let mut gone: Vec<Vec<usize>> = vec![Vec::new(); objects.len()];
-        let mut extra: Vec<Vec<Image>> = vec![Vec::new(); objects.len()];
+        let mut extra: Vec<Vec<Placed>> = vec![Vec::new(); objects.len()];
         let mut out = DocInkConverted::default();
         let mut pages: Vec<usize> = objects.iter().map(|o| o.page).collect();
         pages.sort_unstable();
@@ -890,7 +999,7 @@ impl crate::Engine {
                 let (mut img, rect) = shape_of(&u.rec, &pen);
                 img.anchor.clone_from(&o.img.anchor);
                 o.shift(&mut img, rect[0] - o.rect[0], rect[1] - o.rect[1]);
-                extra[oi].push(img);
+                extra[oi].push((img, rect));
                 for &(o, t) in u.strokes.iter().filter_map(|&i| refs.get(i)) {
                     gone[o].push(t);
                 }
@@ -960,6 +1069,7 @@ impl crate::Engine {
                 let mut r = self.query_result()?;
                 r.ink = Some(Box::new(DocInkOut {
                     objects: Some(self.ink_list()),
+                    canvases: Some(self.canvas_list()),
                     hidden: self.hide_ink,
                     backdrop: backdrop.and_then(|p| self.page_without_ink(p)),
                     converted: None,
@@ -1041,7 +1151,7 @@ impl crate::Engine {
                 let all = self.ink_objects();
                 let changed = all
                     .iter()
-                    .filter(|o| objects.is_empty() || objects.contains(&o.at))
+                    .filter(|o| objects.is_empty() || objects.contains(&o.name()))
                     .map(|o| (o, None, Vec::new()))
                     .collect();
                 self.put_ink(changed)
@@ -1049,6 +1159,7 @@ impl crate::Engine {
             DocInkCommand::InkToShapes { objects } => self
                 .ink_to_shapes(&objects)
                 .map(|c| out.converted = Some(c)),
+            DocInkCommand::InsertCanvas => self.insert_canvas(),
             DocInkCommand::InkInfo { .. } | DocInkCommand::HideInk { .. } => Ok(()),
         }
         .err();
@@ -1062,6 +1173,7 @@ impl crate::Engine {
         }
         if list {
             out.objects = Some(self.ink_list());
+            out.canvases = Some(self.canvas_list());
         }
         out.hidden = self.hide_ink;
         let mut r = self.edit_result(dirty, (None, None, None), error)?;
@@ -1070,16 +1182,36 @@ impl crate::Engine {
         Ok(Some(r))
     }
 
-    /// The document with its ink as pictures, for the formats that know no ink; hidden ink is
+    /// The document with its ink and drawing canvases as pictures, for the formats that know no ink; hidden ink is
     /// left out.
     pub(crate) fn document_with_ink_pictures(&self) -> Result<Cow<'_, Document>> {
         let doc = self.document().ok_or(EngineError::NoDocument)?;
-        if !doc.media.keys().any(|k| bo_model::ink::is_ink_name(k)) {
+        if !doc.media.iter().any(|(k, b)| {
+            bo_model::ink::is_ink_name(k)
+                || (bo_model::diagram::is_group_name(k) && bo_docx::is_canvas(b))
+        }) {
             return Ok(Cow::Borrowed(doc));
         }
         let mut out = doc.clone();
         let mut pictures = std::collections::BTreeMap::new();
         let mut f = |i: &mut Image| {
+            let group = doc
+                .media
+                .get(&i.media)
+                .filter(|_| bo_model::diagram::is_group_name(&i.media));
+            if group.is_some_and(|t| bo_docx::is_canvas(t)) {
+                let png = self
+                    .smartart_png
+                    .canvas_png(&i.media, !self.hide_ink, &self.fonts);
+                let Some(png) = png else { return true };
+                i.media = i
+                    .media
+                    .replace("/shapegroups/drawing", "/media/canvas")
+                    .replace(".xml", ".png");
+                i.src = None;
+                pictures.insert(i.media.clone(), Arc::new(png));
+                return true;
+            }
             if !bo_model::ink::is_ink_name(&i.media) {
                 return true;
             }

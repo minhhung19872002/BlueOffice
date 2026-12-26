@@ -1795,31 +1795,42 @@ fn txbx_blocks(
 
 /// A group of preset shapes with text (`wpg:wgp`, [MS-ODRAWXML] wordprocessingGroup) in the XML of
 /// a `w:drawing` or `mc:AlternateContent`: its shapes become the media of a shape group
-/// (`bo_model::diagram::group_name`, see the `group` module), drawn as they are. Other groups
-/// (pictures, canvases, custom geometry) keep the handling they had.
+/// (`bo_model::diagram::group_name`, see the `group` module), drawn as they are; a
+/// canvas (`wpc:wpc`, [MS-ODRAWXML] wordprocessingCanvas) becomes one too, see the `canvas` module.
+/// Others keep the handling they had.
 fn drawing_group(
     xml: &str,
     ctx: &Ctx<'_>,
     media: &mut BTreeMap<String, Arc<Vec<u8>>>,
 ) -> Option<Image> {
     use crate::shape::find_local;
-    if !xml.contains(":wgp") {
+    if !xml.contains(":wgp") && !xml.contains(":wpc") {
         return None;
     }
     let dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
-    if find_local(&dom, "wpc").is_some() {
-        return None;
-    }
-    let wgp = find_local(&dom, "wgp")?;
+    let canvas = find_local(&dom, "wpc");
     let mut pictures: Vec<String> = Vec::new();
+    let mut inks: Vec<(String, Arc<Vec<u8>>)> = Vec::new();
     let tree = {
         let mut blip = |rid: &str| {
             let name = ctx.target(rid)?;
-            ctx.pkg.part(&name)?;
+            let data = &ctx.pkg.part(&name)?.data;
+            if canvas.is_some() && crate::ink::is_ink(data) {
+                let key = ink_key(&name, data, ctx, media, &inks);
+                inks.push((key.clone(), Arc::new(data.clone())));
+                return Some(key);
+            }
             pictures.push(name.clone());
             Some(name)
         };
-        crate::group::drawing_from_wgp(wgp, &mut blip)?
+        if let Some(wpc) = canvas {
+            // §20.4.2.7 extent: the space of what is on the canvas.
+            let e = find_local(&dom, "extent")?;
+            let side = |a: &str| e.attr(a)?.parse::<i64>().ok().filter(|v| *v > 0);
+            crate::group::drawing_from_wpc(wpc, (side("cx")?, side("cy")?), &mut blip)?
+        } else {
+            crate::group::drawing_from_wgp(find_local(&dom, "wgp")?, &mut blip)?.into_bytes()
+        }
     };
     // Position and extent from the DrawingML container (§20.4.2.3 / §20.4.2.8).
     let mut r = XmlReader::new(xml.as_bytes(), &ctx.part);
@@ -1848,10 +1859,33 @@ fn drawing_group(
         }
         n += 1;
     };
-    media.insert(group.clone(), Arc::new(tree.into_bytes()));
+    media.insert(group.clone(), Arc::new(tree));
+    media.extend(inks);
     img.media = group;
     img.shape = None;
     Some(img)
+}
+
+/// The media name of the ink part `name` holding `data`: its own, or one of ink's when it is none.
+fn ink_key(
+    name: &str,
+    data: &[u8],
+    ctx: &Ctx<'_>,
+    media: &BTreeMap<String, Arc<Vec<u8>>>,
+    more: &[(String, Arc<Vec<u8>>)],
+) -> String {
+    let mut key = name.to_owned();
+    let mut n = 1;
+    while !bo_model::ink::is_ink_name(&key)
+        || (key != name
+            && (ctx.pkg.part(&key).is_some()
+                || media.get(&key).is_some_and(|b| b.as_slice() != data)
+                || more.iter().any(|(k, b)| *k == key && b.as_slice() != data)))
+    {
+        key = bo_model::ink::ink_name("/word", n);
+        n += 1;
+    }
+    key
 }
 
 /// Ink (`w14:contentPart`) in the XML of a `w:drawing` or `mc:AlternateContent`: its InkML part
@@ -1880,19 +1914,7 @@ fn drawing_ink(
     if img.width.0 <= 0 || img.height.0 <= 0 {
         return None;
     }
-    // A part under a name that is not one of ink's is known by one that is.
-    let mut key = name_in_file.clone();
-    let mut n = 1;
-    while !bo_model::ink::is_ink_name(&key)
-        || (key != name_in_file
-            && (ctx.pkg.part(&key).is_some()
-                || media
-                    .get(&key)
-                    .is_some_and(|b| b.as_slice() != data.as_slice())))
-    {
-        key = bo_model::ink::ink_name("/word", n);
-        n += 1;
-    }
+    let key = ink_key(&name_in_file, data, ctx, media, &[]);
     media
         .entry(key.clone())
         .or_insert_with(|| Arc::new(data.clone()));
@@ -1911,7 +1933,7 @@ fn drawing_shape(
 ) -> Option<Image> {
     use crate::shape::{find_local, shape_from_wsp, vml_shape};
     let dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
-    // Groups and canvases (wpg:wgp, wpc:wpc) are not modelled: use the VML fallback.
+    // Groups and canvases (wpg:wgp, wpc:wpc) not read above: use the VML fallback.
     let grouped = find_local(&dom, "wgp").is_some() || find_local(&dom, "wpc").is_some();
     let wsp = (!grouped).then(|| find_local(&dom, "wsp")).flatten();
     let mut img = if let Some(wsp) = wsp {

@@ -800,6 +800,7 @@ impl Writer<'_> {
                                 && img.shape.is_none()
                                 && (!Self::image_changed(img)
                                     || (img.media.ends_with(".xml")
+                                        && !self.is_canvas(img)
                                         && !bo_model::chart_part::is_chart_name(&img.media))) =>
                         {
                             self.patched_picture(&r.xml, img)
@@ -1210,6 +1211,12 @@ impl Writer<'_> {
         Self::frame(img, id, "Picture", &graphic)
     }
 
+    /// A drawing canvas: resized, what is on it is written anew at its new size.
+    fn is_canvas(&self, img: &Image) -> bool {
+        bo_model::diagram::is_group_name(&img.media)
+            && (self.doc.media.get(&img.media)).is_some_and(|t| crate::canvas::is_canvas(t))
+    }
+
     /// A group of shapes (CORE-SMART-004, a diagram converted to shapes): a `wpg:wgp`
     /// ([MS-ODRAWXML] wordprocessingGroup) written from the group's shape tree (`crate::group`);
     /// the pictures of its shapes become image relationships of this part.
@@ -1220,9 +1227,26 @@ impl Writer<'_> {
         let mut next = id + 1;
         let mut pictures: Vec<String> = Vec::new();
         let mut charts: Vec<String> = Vec::new();
+        let canvas = crate::canvas::is_canvas(&bytes);
+        let ink: std::collections::BTreeMap<String, String> = if canvas {
+            crate::canvas::canvas_ink(&bytes)
+                .into_iter()
+                .filter_map(|i| {
+                    let b = self.doc.media.get(&i.part)?.clone();
+                    let rid = self.ink_rel(&i.part, &b);
+                    Some((i.part, rid))
+                })
+                .collect()
+        } else {
+            std::collections::BTreeMap::new()
+        };
+        let size = (img.width.0, img.height.0);
         let graphic = {
             let (rels, media) = (&mut self.rels, &self.doc.media);
             let mut blip = |name: &str| {
+                if let Some(rid) = ink.get(name) {
+                    return Some(rid.clone());
+                }
                 media.contains_key(name).then(|| {
                     if bo_model::chart_part::is_chart_name(name) {
                         charts.push(name.to_owned());
@@ -1232,11 +1256,23 @@ impl Writer<'_> {
                     rels.id_for(REL_IMAGE, name, false)
                 })
             };
-            crate::group::group_graphic(&bytes, (img.width.0, img.height.0), &mut next, &mut blip)?
+            if canvas {
+                crate::canvas::canvas_graphic(&bytes, size, &mut next, &mut blip)?
+            } else {
+                crate::group::group_graphic(&bytes, size, &mut next, &mut blip)?
+            }
         };
         self.drawing_id = next - 1;
         self.picture_media.extend(pictures);
         self.chart_media.extend(charts);
+        if canvas {
+            let frame = Self::frame(img, id, "Canvas", &graphic);
+            let part = |n: &str| self.doc.media.get(n).map(|b| b.to_vec());
+            let place = Self::vml_place(img, id);
+            return Some(crate::canvas::alternate(
+                &frame, &bytes, size, id, &place, &part,
+            ));
+        }
         Some(Self::frame(img, id, "Group", &graphic))
     }
 
@@ -1325,6 +1361,22 @@ impl Writer<'_> {
         )
     }
 
+    /// Relationship id of the InkML `bytes`, known as `name`, whose part is written with the file.
+    fn ink_rel(&mut self, name: &str, bytes: &std::sync::Arc<Vec<u8>>) -> String {
+        // A part of that name in the source file may hold other ink (inside a canvas, say).
+        let mut part = name.to_owned();
+        let mut n = 1;
+        while self.pkg.part(&part).is_some_and(|p| p.data != **bytes)
+            || self.ink_parts.get(&part).is_some_and(|b| b != bytes)
+        {
+            part = bo_model::ink::ink_name("/word", n);
+            n += 1;
+        }
+        let rid = self.rels.id_for(bo_drawingml::ink::REL_TYPE, &part, false);
+        self.ink_parts.insert(part, bytes.clone());
+        rid
+    }
+
     /// An ink frame: its source XML while it is unchanged, else a new one (`crate::ink`).
     fn ink(&mut self, img: &Image) -> String {
         if let Some(r) = img
@@ -1337,17 +1389,7 @@ impl Writer<'_> {
         let Some(bytes) = self.doc.media.get(&img.media).cloned() else {
             return String::new();
         };
-        // A part of that name in the source file may hold other ink (inside a canvas, say).
-        let mut part = img.media.clone();
-        let mut n = 1;
-        while self.pkg.part(&part).is_some_and(|p| p.data != *bytes)
-            || self.ink_parts.get(&part).is_some_and(|b| *b != bytes)
-        {
-            part = bo_model::ink::ink_name("/word", n);
-            n += 1;
-        }
-        let rid = self.rels.id_for(bo_drawingml::ink::REL_TYPE, &part, false);
-        self.ink_parts.insert(part, bytes.clone());
+        let rid = self.ink_rel(&img.media, &bytes);
         self.drawing_id += 1;
         let id = self.drawing_id;
         let frame = Self::frame(img, id, "Ink", &crate::ink::ink_graphic(img, &rid));

@@ -26,19 +26,19 @@ const WPS_NS: &str = crate::shape::WPS_NS;
 /// §20.2 pictures.
 const PIC_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 const A_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(crate) const R_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const DGM_NS: &str = "http://schemas.openxmlformats.org/drawingml/2006/diagram";
 const DSP_NS: &str = "http://schemas.microsoft.com/office/drawing/2008/diagram";
 
-fn kid<'a>(el: &'a XmlElement, local: &str) -> Option<&'a XmlElement> {
+pub(crate) fn kid<'a>(el: &'a XmlElement, local: &str) -> Option<&'a XmlElement> {
     el.elements().find(|c| c.local() == local)
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     bo_opc::xml::escape(s)
 }
 
-fn xml_of(el: &XmlElement) -> String {
+pub(crate) fn xml_of(el: &XmlElement) -> String {
     let mut s = String::new();
     write_element(el, &mut s);
     s
@@ -156,13 +156,16 @@ fn w_paragraph(p: &XmlElement) -> String {
     out
 }
 
-/// A shape, picture, chart or group of a `dsp:spTree`.
-fn is_node(el: &XmlElement) -> bool {
-    matches!(el.local(), "sp" | "pic" | "grpSp" | "graphicFrame")
+/// A shape, picture, chart, group or (on a canvas) ink of a `dsp:spTree`.
+pub(crate) fn is_node(el: &XmlElement) -> bool {
+    matches!(
+        el.local(),
+        "sp" | "pic" | "grpSp" | "graphicFrame" | "contentPart"
+    )
 }
 
 /// The `a:xfrm` of a node (§20.1.7.6; a frame has its own).
-fn xfrm_of(el: &XmlElement) -> Option<&XmlElement> {
+pub(crate) fn xfrm_of(el: &XmlElement) -> Option<&XmlElement> {
     kid(el, "xfrm").or_else(|| {
         kid(el, "spPr")
             .or_else(|| kid(el, "grpSpPr"))
@@ -262,7 +265,11 @@ fn own_name(cnv: Option<&XmlElement>) -> Option<String> {
 
 #[allow(clippy::single_match_else)]
 /// One `dsp:sp` → `wps:wsp`, or `dsp:grpSp` → `wpg:grpSp` (`id`: the next free drawing id).
-fn w_node(el: &XmlElement, id: &mut u32, blip: &mut dyn FnMut(&str) -> Option<String>) -> String {
+pub(crate) fn w_node(
+    el: &XmlElement,
+    id: &mut u32,
+    blip: &mut dyn FnMut(&str) -> Option<String>,
+) -> String {
     let me = *id;
     *id += 1;
     let name = |nv: &str, kind: &str| {
@@ -300,6 +307,18 @@ fn w_node(el: &XmlElement, id: &mut u32, blip: &mut dyn FnMut(&str) -> Option<St
                 frame_xfrm("wpg:xfrm", at, ext),
                 chart_graphic(&rid)
             )
+        }
+        // Ink on a canvas (`crate::canvas`): `xfrm` and the part `r:id`.
+        "contentPart" => {
+            let x = xfrm_of(el);
+            let at = pair(x.and_then(|x| kid(x, "off")), "x", "y").unwrap_or((0, 0));
+            let ext = pair(x.and_then(|x| kid(x, "ext")), "cx", "cy").unwrap_or((1, 1));
+            let rot = x.and_then(|x| x.attr("rot")).and_then(|v| v.parse().ok());
+            el.attr("r:id")
+                .and_then(&mut *blip)
+                .map_or_else(String::new, |rid| {
+                    crate::ink::ink_node(me, &rid, at, ext, rot.unwrap_or(0))
+                })
         }
         // §20.2.2.5 pic: nvPicPr, blipFill, spPr.
         "pic" => {
@@ -465,7 +484,8 @@ fn d_node(
     let me = *n;
     let name = own_name(kid(el, "cNvPr")).map_or_else(String::new, |n| esc(&n));
     match el.local() {
-        "grpSp" => {
+        // On a canvas a group is a `wpg:wgp`.
+        "grpSp" | "wgp" => {
             let pr = kid(el, "grpSpPr").map_or_else(
                 || "<dsp:grpSpPr/>".to_owned(),
                 |p| xml_of(&renamed(p, "dsp:grpSpPr", blip)),
@@ -576,6 +596,44 @@ pub(crate) fn drawing_from_wgp(
     ))
 }
 
+/// The things on a `wpc:wpc` as a canvas's media (`crate::canvas`); `size`: its extent. `blip` as
+/// for [`drawing_from_wgp`], for ink giving the media name of its part. `None` when it shows
+/// something the model does not hold.
+pub(crate) fn drawing_from_wpc(
+    wpc: &XmlElement,
+    size: (i64, i64),
+    blip: &mut dyn FnMut(&str) -> Option<String>,
+) -> Option<Vec<u8>> {
+    let mut body = String::new();
+    let mut n = 0;
+    for c in crate::canvas::nodes(wpc)? {
+        // ECMA-376 Part 3, §10.2.1: ink stands in a choice of its own.
+        let c = if c.local() == "AlternateContent" {
+            kid(c, "Choice")?.elements().next()?
+        } else {
+            c
+        };
+        if c.local() != "contentPart" {
+            body.push_str(&d_node(c, &mut n, blip)?);
+            continue;
+        }
+        n += 1;
+        let (rid, x) = (crate::ink::rid_of(c)?, kid(c, "xfrm")?);
+        let (left, top) = pair(kid(x, "off"), "x", "y")?;
+        let (w, h) = pair(kid(x, "ext"), "cx", "cy")?;
+        body.push_str(&crate::canvas::ink_node(&crate::canvas::CanvasInk {
+            index: 0,
+            part: blip(&rid)?,
+            rect: [left, top, w, h],
+            rotation: x.attr("rot").and_then(|v| v.parse().ok()).unwrap_or(0),
+        }));
+    }
+    Some(crate::canvas::marked(
+        &group_xfrm((0, 0), size, size),
+        &body,
+    ))
+}
+
 /// One drawing object taken out of a group ([`ungroup_shapes`]).
 #[derive(Debug, Clone)]
 pub struct Ungrouped {
@@ -587,14 +645,14 @@ pub struct Ungrouped {
     pub group: Option<Vec<u8>>,
 }
 
-fn drawing_xml(gr_pr: &str, body: &str) -> String {
+pub(crate) fn drawing_xml(gr_pr: &str, body: &str) -> String {
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<dsp:drawing xmlns:dgm=\"{DGM_NS}\" xmlns:dsp=\"{DSP_NS}\" xmlns:a=\"{A_NS}\" xmlns:r=\"{R_NS}\"><dsp:spTree><dsp:nvGrpSpPr><dsp:cNvPr id=\"0\" name=\"\"/><dsp:cNvGrpSpPr/></dsp:nvGrpSpPr>{gr_pr}{body}</dsp:spTree></dsp:drawing>"
     )
 }
 
 /// §20.1.7.5 group xfrm: place and size of the group, and the space its shapes are laid out in.
-fn group_xfrm((x, y): (i64, i64), (w, h): (i64, i64), (cw, ch): (i64, i64)) -> String {
+pub(crate) fn group_xfrm((x, y): (i64, i64), (w, h): (i64, i64), (cw, ch): (i64, i64)) -> String {
     format!(
         "<dsp:grpSpPr><a:xfrm><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{w}\" cy=\"{h}\"/><a:chOff x=\"0\" y=\"0\"/><a:chExt cx=\"{cw}\" cy=\"{ch}\"/></a:xfrm></dsp:grpSpPr>"
     )
@@ -690,7 +748,11 @@ pub fn group_shapes(
                 body.push_str(&picture_node(img, *at, n)?);
                 continue;
             }
-            let root = bo_drawingml::dom::parse(&media(&img.media)?, "/group.xml").ok()?;
+            let bytes = media(&img.media)?;
+            if crate::canvas::is_canvas(&bytes) {
+                return None;
+            }
+            let root = bo_drawingml::dom::parse(&bytes, "/group.xml").ok()?;
             let tree = kid(&root, "spTree")?;
             let ch = child_space(tree).unwrap_or(ext);
             n += 1;
@@ -799,13 +861,13 @@ fn place(el: &mut XmlElement, at: (i64, i64)) {
     }
 }
 
-fn pair(el: Option<&XmlElement>, a: &str, b: &str) -> Option<(i64, i64)> {
+pub(crate) fn pair(el: Option<&XmlElement>, a: &str, b: &str) -> Option<(i64, i64)> {
     let el = el?;
     Some((el.attr(a)?.parse().ok()?, el.attr(b)?.parse().ok()?))
 }
 
 /// Size the shapes of a group were laid out for (§20.1.7.2 chExt).
-fn child_space(group: &XmlElement) -> Option<(i64, i64)> {
+pub(crate) fn child_space(group: &XmlElement) -> Option<(i64, i64)> {
     let x = kid(group, "grpSpPr").and_then(|g| kid(g, "xfrm"))?;
     pair(kid(x, "chExt"), "cx", "cy").filter(|(w, h)| *w > 0 && *h > 0)
 }
@@ -886,6 +948,7 @@ pub fn ungroup_shapes(
     for el in tree.elements().filter(|c| is_node(c)) {
         let nested = el.local() == "grpSp";
         let picture = el.local() == "pic";
+        let ink = el.local() == "contentPart";
         let chart = el.local() == "graphicFrame";
         let nv = match el.local() {
             "grpSp" => "nvGrpSpPr",
@@ -932,6 +995,9 @@ pub fn ungroup_shapes(
                 .and_then(|c| c.attr("descr"))
                 .unwrap_or_default()
                 .clone_into(&mut image.description);
+            None
+        } else if ink {
+            el.attr("r:id")?.clone_into(&mut image.media);
             None
         } else if picture {
             let p = crate::picture::props_of(el);

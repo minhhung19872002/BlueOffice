@@ -31,6 +31,7 @@ mod controls_icon;
 pub mod custom_xml;
 pub mod design;
 pub mod doc_bookmarks17;
+mod doc_canvas;
 pub mod doc_chart;
 mod doc_group;
 pub mod doc_ink;

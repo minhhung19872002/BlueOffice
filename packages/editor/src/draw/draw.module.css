@@ -142,3 +142,11 @@
   overflow: visible;
   pointer-events: none;
 }
+
+/* Edge of a drawing canvas while something is drawn. */
+.canvas {
+  fill: none;
+  stroke: #6b7280;
+  stroke-width: 0.75;
+  stroke-dasharray: 4 3;
+}

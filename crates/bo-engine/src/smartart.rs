@@ -75,6 +75,9 @@ fn render_group(
     if size.0 <= 0 || size.1 <= 0 {
         return None;
     }
+    // The ink of a canvas is drawn over its picture.
+    let plain = bo_docx::canvas_without_ink(bytes);
+    let bytes = plain.as_deref().unwrap_or(bytes);
     // Charts of the group are drawn by the chart renderer and placed as pictures.
     let (tree, charts) = bo_docx::charts_as_pictures(bytes).unzip();
     let mut drawn: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -180,6 +183,30 @@ struct Rendered {
     size: (i64, i64),
     png: Vec<u8>,
     vector: Option<bo_render::PageList>,
+    /// The ink of a drawing canvas, drawn over its picture.
+    ink: Option<bo_render::PageList>,
+}
+
+/// The transform that shows `page` in the box `[x, y, w, h]` turned about its centre by
+/// `rotation` degrees (§20.1.7.6 xfrm `rot`).
+pub(crate) fn placed(
+    page: &bo_render::PageList,
+    [x, y, w, h]: [f32; 4],
+    rotation: f32,
+) -> bo_render::Command {
+    let (sin, cos) = rotation.to_radians().sin_cos();
+    let (sx, sy) = (w / page.width, h / page.height);
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    bo_render::Command::PushTransform {
+        m: [
+            cos * sx,
+            sin * sx,
+            -sin * sy,
+            cos * sy,
+            cx - (cos * w).midpoint(-sin * h),
+            cy - (sin * w).midpoint(cos * h),
+        ],
+    }
 }
 
 /// Is a media part one this cache draws (a SmartArt diagram part, a chart part or ink)?
@@ -211,6 +238,38 @@ impl SmartArtImages {
         self.map.get(name).and_then(|r| r.vector.as_ref())
     }
 
+    /// The drawing canvas `name` as one picture, with its ink or without: for the formats that know
+    /// neither.
+    pub fn canvas_png(&self, name: &str, ink: bool, fonts: &FontManager) -> Option<Vec<u8>> {
+        let png = self.get(name)?;
+        let Some(v) = self.ink(name).filter(|_| ink) else {
+            return Some(png.to_vec());
+        };
+        let mut page = bo_render::PageList {
+            width: v.width,
+            height: v.height,
+            commands: vec![bo_render::Command::Image {
+                x: 0.0,
+                y: 0.0,
+                w: v.width,
+                h: v.height,
+                image: name.to_owned(),
+                crop: None,
+                rotation: 0.0,
+            }],
+        };
+        self.vectorize(&mut page, false);
+        transparent_png(&page, fonts, self)
+    }
+
+    /// The ink on the drawing canvas `name`.
+    fn ink(&self, name: &str) -> Option<&bo_render::PageList> {
+        self.map
+            .get(name)
+            .and_then(|r| r.ink.as_ref())
+            .filter(|v| v.width > 0.0 && v.height > 0.0)
+    }
+
     /// Replace the pictures of charts and ink in `list` by their vector drawing, scaled to the
     /// picture box; `hide_ink` leaves the ink out.
     pub fn vectorize(&self, list: &mut bo_render::PageList, hide_ink: bool) {
@@ -218,7 +277,7 @@ impl SmartArtImages {
         use bo_render::Command;
         if !list.commands.iter().any(|c| {
             matches!(c, Command::Image { image, .. }
-                if self.vector(image).is_some() || is_ink_name(image))
+                if self.vector(image).is_some() || self.ink(image).is_some() || is_ink_name(image))
         }) {
             return;
         }
@@ -240,22 +299,25 @@ impl SmartArtImages {
                     else {
                         continue;
                     };
-                    // Turned about the centre of its box (§20.1.7.6 xfrm `rot`).
-                    let (sin, cos) = rotation.to_radians().sin_cos();
-                    let (sx, sy) = (w / v.width, h / v.height);
-                    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
-                    out.push(Command::PushTransform {
-                        m: [
-                            cos * sx,
-                            sin * sx,
-                            -sin * sy,
-                            cos * sy,
-                            cx - (cos * w).midpoint(-sin * h),
-                            cy - (sin * w).midpoint(cos * h),
-                        ],
-                    });
+                    out.push(placed(v, [*x, *y, *w, *h], *rotation));
                     out.extend(v.commands.iter().cloned());
                     out.push(Command::PopTransform);
+                }
+                Command::Image {
+                    x,
+                    y,
+                    w,
+                    h,
+                    image,
+                    rotation,
+                    ..
+                } if self.ink(image).is_some() => {
+                    out.push(c.clone());
+                    if let Some(v) = self.ink(image).filter(|_| !hide_ink) {
+                        out.push(placed(v, [*x, *y, *w, *h], *rotation));
+                        out.extend(v.commands.iter().cloned());
+                        out.push(Command::PopTransform);
+                    }
                 }
                 Command::Image {
                     x,
@@ -341,6 +403,7 @@ impl SmartArtImages {
                                 size: (w, h),
                                 png: Vec::new(),
                                 vector: Some(page),
+                                ink: None,
                             },
                         );
                     }
@@ -355,6 +418,10 @@ impl SmartArtImages {
                         None => render_png(bytes, w, h, fonts),
                     };
                     if let Some(png) = png {
+                        let canvas = diagram::is_group_name(&name) && bo_docx::is_canvas(bytes);
+                        let ink = canvas
+                            .then(|| crate::doc_canvas::ink_page(doc, bytes, (w, h)))
+                            .flatten();
                         next.insert(
                             name,
                             Rendered {
@@ -362,6 +429,7 @@ impl SmartArtImages {
                                 size: (w, h),
                                 png,
                                 vector: None,
+                                ink,
                             },
                         );
                     }
@@ -386,6 +454,7 @@ impl SmartArtImages {
                             size: (w, h),
                             png,
                             vector: Some(page),
+                            ink: None,
                         },
                     );
                 }

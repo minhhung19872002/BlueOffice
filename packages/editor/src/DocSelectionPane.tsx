@@ -11,7 +11,7 @@ export const keyOf = (o: DocObject) => `${o.kind}:${o.selection.anchor.p}:${o.se
 export function groupable(objects: DocObject[]): boolean {
   return (
     objects.length > 1 &&
-    objects.every((o) => o.floating && !o.hidden && o.kind !== 'embedded' && o.kind !== 'ink')
+    objects.every((o) => o.floating && !o.hidden && o.kind !== 'embedded' && o.kind !== 'ink' && o.kind !== 'canvas')
   );
 }
 

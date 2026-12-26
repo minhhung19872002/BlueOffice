@@ -6,6 +6,7 @@
 //! tables, drawings and lossless round-trip of unknown elements arrive in Phase 2.
 #![forbid(unsafe_code)]
 
+mod canvas;
 mod custom_xml;
 pub mod diagram;
 mod forms;
@@ -26,6 +27,10 @@ pub mod sigline;
 pub(crate) mod textfx;
 mod writer;
 
+pub use canvas::{
+    canvas_ink, canvas_space, canvas_without_ink, edit_canvas, empty_canvas, is_canvas, CanvasInk,
+    CanvasItem,
+};
 pub use group::{charts_as_pictures, group_shapes, ungroup_shapes, Ungrouped};
 pub use reader::read_docx;
 pub use writer::glossary::CT_GLOSSARY;

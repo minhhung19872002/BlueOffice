@@ -90,6 +90,7 @@ mod pagetags20;
 mod paragraph;
 mod paragraph_push;
 mod pdfa24;
+mod place33;
 mod prefetch28;
 #[cfg(test)]
 mod prefetch28_tests;
@@ -179,6 +180,7 @@ pub use pages_edit::{LabelRange, LabelStyle};
 pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
 pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
+pub use place33::PagePlace;
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
 pub use shapes11::ShapeStyle;

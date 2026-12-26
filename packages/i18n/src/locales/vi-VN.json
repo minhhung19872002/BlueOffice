@@ -2933,7 +2933,8 @@
     "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
     "save": "&Lưu",
     "dontSave": "&Không lưu",
-    "cancel": "Huỷ"
+    "cancel": "Huỷ",
+    "failed": "Chưa lưu được tệp “{{name}}”: {{error}}"
   },
   "recovery": {
     "pane": "Khôi phục tài liệu",
@@ -8063,6 +8064,7 @@
   },
   "fileVariants": {
     "changedElsewhere": "Tệp đã bị chương trình khác thay đổi sau khi mở. Hãy lưu bản của bạn với tên khác.",
+    "savedInPlace": "Đã lưu “{{name}}”. Thư mục này không cho thay thế tệp nên tệp được ghi trực tiếp; nếu bị gián đoạn khi đang lưu, tệp có thể hỏng.",
     "cannotReplace": "Không ghi được vào tệp (chỉ đọc, đang mở ở chương trình khác, hoặc đã bị chuyển đi). Hãy chọn nơi lưu.",
     "saveAsTitle": "Lưu thành",
     "type": "Kiểu tệp",
@@ -13480,6 +13482,7 @@
     "wholeWords": "Chỉ nguyên từ",
     "matchCase": "Phân biệt hoa thường",
     "ignoreMarks": "Bỏ qua dấu",
+    "sendReply": "Gửi trả lời",
     "addReply": "Thêm trả lời"
   },
   "pdfShare": {
@@ -22712,11 +22715,31 @@
   "pdfRedact34": {
     "title": "Áp dụng che nội dung",
     "left": "Các từ đã che có thể vẫn còn ở những chỗ sau. Hãy kiểm tra trước khi gửi tệp:",
+    "pages": "chữ trên các trang: {pages}",
     "bookmarks": "dấu trang",
     "fields": "trường biểu mẫu",
     "comments": "chú thích và liên kết",
     "attachments": "tệp đính kèm (chưa kiểm tra)",
     "other": "tập lệnh, tên hoặc nhãn",
     "properties": "Đã xoá các thuộc tính tài liệu có chứa những từ này."
+  },
+  "pdfRound33": {
+    "replaceTitle": "Thay thế tệp",
+    "replaceOne": "Đã có tệp tên “{{name}}”. Thay thế tệp đó?",
+    "replaceMany": "{{count}} tệp đã có sẵn trong thư mục. Thay thế các tệp đó?",
+    "columns": "Số cột",
+    "rows": "Số hàng",
+    "objAlign": "Căn chỉnh",
+    "objCenter": "Đặt giữa",
+    "objRotate": "Xoay",
+    "objFlip": "Lật",
+    "formToFile": "Ra tệp",
+    "formByMail": "Qua email",
+    "formSubject": "Dữ liệu biểu mẫu của {{name}}",
+    "formFilled": "Đã điền {{n}} trường biểu mẫu",
+    "formFiles": "Dữ liệu biểu mẫu",
+    "rangeList": "Đặt dấu phẩy giữa các trang và khoảng trang: 1,5-9,12",
+    "rangeOpen": "Khoảng không ghi trang cuối thì tới trang cuối: 10-",
+    "rangeLabels": "Có thể gõ nhãn trang của tài liệu: i-iv"
   }
 }

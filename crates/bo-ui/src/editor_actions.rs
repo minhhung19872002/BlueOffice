@@ -466,6 +466,18 @@ impl EditorWindow {
     fn tell_redacted(&mut self, r: &bo_pdfread::Redacted) {
         use bo_pdfread::Leftover;
         let mut lines = Vec::new();
+        if !(r.left.is_empty() && r.pages.is_empty()) {
+            lines.push(self.t("pdfRedact34.left"));
+        }
+        if !r.pages.is_empty() {
+            let mut all = crate::editor_dlg8::ranges_label(&r.pages).replace(',', ", ");
+            // One line of the message.
+            if let Some(cut) = all.get(..60).and_then(|s| s.rfind(", ")) {
+                all.truncate(cut);
+                all.push_str(", …");
+            }
+            lines.push(self.t("pdfRedact34.pages").replace("{pages}", &all));
+        }
         if !r.left.is_empty() {
             let name = |l: &Leftover| {
                 let key = match l {
@@ -478,7 +490,6 @@ impl EditorWindow {
                 self.t(&format!("pdfRedact34.{key}"))
             };
             let places: Vec<String> = r.left.iter().map(name).collect();
-            lines.push(self.t("pdfRedact34.left"));
             lines.push(places.join(", "));
         }
         if r.properties {

@@ -22609,6 +22609,7 @@
   "pdfRedact34": {
     "title": "Áp dụng che nội dung",
     "left": "Các từ đã che có thể vẫn còn ở những chỗ sau. Hãy kiểm tra trước khi gửi tệp:",
+    "pages": "chữ trên các trang: {pages}",
     "bookmarks": "dấu trang",
     "fields": "trường biểu mẫu",
     "comments": "chú thích và liên kết",

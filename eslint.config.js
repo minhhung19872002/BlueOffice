@@ -42,6 +42,7 @@ export default tseslint.config(
       'packages/*/scripts/**/*.mjs',
       'tests/e2e-desktop/**/*.mjs',
       'tests/e2e/collab/**/*.mjs',
+      'tests/e2e/*.mjs',
       '**/*.config.{js,ts}',
     ],
     languageOptions: { globals: globals.node },

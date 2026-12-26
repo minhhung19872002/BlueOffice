@@ -1,5 +1,4 @@
-web: e2e unsaved.spec.ts sheet-ribbon-r5.spec.ts titlebar-icons.spec.ts sheet-rtl.spec.ts sheet-tabs-drag.spec.ts
-web: e2e office-behaviour-sheet-data.spec.ts office-behaviour-sheet-nav.spec.ts sheet-autosum.spec.ts sheet-grid-feel.spec.ts sheet-merged-cells.spec.ts
-web: e2e office-behaviour-sheet-nav-paste.spec.ts --no-deps
-web: --filter @blueoffice/sheet-editor --filter @blueoffice/editor test
+web: e2e office-behaviour-sheet-data.spec.ts sheet-tabs-drag.spec.ts sheet-ribbon-r5.spec.ts
+web: --filter @blueoffice/sheet-editor test
+web: lint
 web: typecheck

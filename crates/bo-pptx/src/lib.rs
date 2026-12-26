@@ -79,7 +79,8 @@ pub type Result<T> = std::result::Result<T, PptxError>;
 /// Decided by the content type of the main part (ECMA-376 Part 1, §13.3.6; the
 /// macro-enabled types of [MS-OFFMACRO2] are `application/vnd.ms-powerpoint.*`).
 pub fn is_pptx(bytes: &[u8]) -> bool {
-    let Ok(pkg) = bo_opc::Package::read(bytes, &bo_opc::Limits::default()) else {
+    let root_rels = |n: &str| n.eq_ignore_ascii_case("/_rels/.rels");
+    let Ok(pkg) = bo_opc::Package::read_parts(bytes, &bo_opc::Limits::default(), root_rels) else {
         return false;
     };
     let Ok(Some(main)) = pkg.related_part("/", bo_opc::REL_OFFICE_DOCUMENT) else {

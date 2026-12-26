@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 
 use crate::ast::Expr;
-use crate::cellstore::CellStore;
+use crate::cellstore::{Blocks, CellStore};
 use crate::date::DateSystem;
 use crate::eval::{static_areas, struct_area, Ctx, EvalConfig, TextFormatter};
 use crate::format::format;
@@ -120,6 +120,40 @@ struct CellData {
     /// A legacy array formula (`Formula::fixed`), kept here so storing a result needs
     /// no look into the formula.
     fixed: bool,
+}
+
+/// Constant cells prepared for [`Workbook::load_values`]. Preparing them needs no
+/// workbook, so several threads can each take a part of a big sheet.
+#[derive(Debug)]
+pub struct LoadedValues {
+    blocks: Blocks<CellData>,
+    rows: u32,
+    cols: u32,
+}
+
+impl LoadedValues {
+    /// Values in ascending order of `(row, column)`, each cell once. Empty values are
+    /// left out: they are no cells of the engine.
+    pub fn from_sorted(values: impl Iterator<Item = ((u32, u32), Value)>) -> Self {
+        let (mut rows, mut cols) = (0, 0);
+        let blocks = Blocks::from_sorted(values.filter_map(|((row, col), value)| {
+            if matches!(value, Value::Empty) {
+                return None;
+            }
+            rows = rows.max(row + 1);
+            cols = cols.max(col + 1);
+            Some((
+                (row, col),
+                CellData {
+                    formula: None,
+                    value,
+                    pending: false,
+                    fixed: false,
+                },
+            ))
+        }));
+        LoadedValues { blocks, rows, cols }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -733,6 +767,17 @@ impl Workbook {
             },
         );
         self.touch(CellId::new(sheet, row, col));
+    }
+
+    /// Bulk loading: many constant cells of a sheet holding none of them yet, as
+    /// [`Workbook::load_value`] would add them one by one.
+    pub fn load_values(&mut self, sheet: usize, values: LoadedValues) {
+        let Some(s) = self.sheets.get_mut(sheet) else {
+            return;
+        };
+        s.cells.insert_blocks(values.blocks);
+        s.rows = s.rows.max(values.rows);
+        s.cols = s.cols.max(values.cols);
     }
 
     /// Bulk loading: a hidden row, without marking every formula for
@@ -1960,6 +2005,7 @@ impl Workbook {
         self.clear_spill_silent(id);
         self.spill_blocked.remove(&id);
         let v = match v {
+            Value::Array(a) if a.rows() * a.cols() > MAX_SPILL => Value::Error(ErrorKind::Num),
             Value::Array(a) if a.rows() * a.cols() > 1 => {
                 let r2 = u64::from(id.row) + a.rows() as u64 - 1;
                 let c2 = u64::from(id.col) + a.cols() as u64 - 1;
@@ -2524,6 +2570,25 @@ impl CellProvider for RecalcView<'_> {
         Some(arr)
     }
 
+    fn stored_cells(&self, area: &Area) -> Option<Vec<(u32, u32)>> {
+        let sheet = self.wb.sheets.get(area.sheet)?;
+        let spilled = self.wb.spill_owner.keys();
+        let mut cells: Vec<(u32, u32)> = sheet
+            .cells
+            .iter()
+            .map(|(at, _)| at)
+            .chain(
+                spilled
+                    .filter(|id| id.sheet == area.sheet)
+                    .map(|id| (id.row, id.col)),
+            )
+            .filter(|&(r, c)| area.contains(area.sheet, r, c))
+            .collect();
+        cells.sort_unstable();
+        cells.dedup();
+        Some(cells)
+    }
+
     fn exact_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {
         if !self.cache {
             return None;
@@ -2550,6 +2615,12 @@ impl CellProvider for RecalcView<'_> {
     }
 }
 
+/// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).
+const MAX_SPILL: usize = 1 << 24;
+
+/// Largest range of a legacy array formula whose cells are filled (four full columns).
+const MAX_FIXED_ARRAY: usize = 1 << 22;
+
 /// The result of a legacy array formula fitted to its `rows` × `cols` range (ECMA-376
 /// Part 1, §18.17.2.4): a single value repeats, a one-row / one-column array repeats down /
 /// across, positions beyond a larger array are `#N/A`, and a bigger array is cut.
@@ -2560,6 +2631,9 @@ fn fit_array(v: Value, rows: u32, cols: u32) -> Value {
             Value::Array(a) => a.get(0, 0).clone(),
             v => v,
         };
+    }
+    if rows * cols > MAX_FIXED_ARRAY {
+        return Value::Error(ErrorKind::Num);
     }
     let data: Vec<Value> = match &v {
         Value::Array(a) => {

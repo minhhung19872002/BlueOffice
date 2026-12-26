@@ -2,7 +2,7 @@
 //! Arabic numerals, `BASE` / `DECIMAL`, matrix functions, `PERCENTOF` and `SERIESSUM`.
 
 use super::{f, flatten, num, opt_num, s, shape, FnSpec};
-use crate::eval::{Ctx, R};
+use crate::eval::{array_cells, Ctx, R};
 use crate::value::{Array, ErrorKind, Value};
 
 pub(super) const FUNCTIONS: &[FnSpec] = &[
@@ -180,7 +180,7 @@ fn decimal(ctx: &mut Ctx, args: &[Value]) -> R {
 fn matrix(ctx: &Ctx, v: &Value) -> Result<(usize, usize, Vec<f64>), ErrorKind> {
     let (r, c) = shape(ctx, v);
     let mut out = Vec::with_capacity(r * c);
-    for x in flatten(ctx, v) {
+    for x in flatten(ctx, v)? {
         match x {
             Value::Number(n) => out.push(n),
             Value::Error(e) => return Err(e),
@@ -205,7 +205,7 @@ fn mmult(ctx: &mut Ctx, args: &[Value]) -> R {
     if ac != br {
         return Err(ErrorKind::Value);
     }
-    let mut out = vec![0.0; ar * bc];
+    let mut out = vec![0.0; array_cells(ar, bc)?];
     for i in 0..ar {
         for j in 0..bc {
             out[i * bc + j] = (0..ac).map(|k| a[i * ac + k] * b[k * bc + j]).sum();
@@ -297,7 +297,7 @@ fn munit(ctx: &mut Ctx, args: &[Value]) -> R {
 /// Sum of the numbers of a range or array (text and blanks ignored).
 fn total(ctx: &Ctx, v: &Value) -> Result<f64, ErrorKind> {
     let mut s = 0.0;
-    for x in flatten(ctx, v) {
+    for x in flatten(ctx, v)? {
         match x {
             Value::Number(n) => s += n,
             Value::Error(e) => return Err(e),
@@ -321,7 +321,7 @@ fn seriessum(ctx: &mut Ctx, args: &[Value]) -> R {
     let n = ctx.num(&args[1])?;
     let m = ctx.num(&args[2])?;
     let mut sum = 0.0;
-    for (i, c) in flatten(ctx, &args[3]).into_iter().enumerate() {
+    for (i, c) in flatten(ctx, &args[3])?.into_iter().enumerate() {
         let c = match c {
             Value::Number(c) => c,
             Value::Error(e) => return Err(e),

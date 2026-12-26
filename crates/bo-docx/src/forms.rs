@@ -10,8 +10,8 @@ use bo_opc::xml::{attr, escape, XmlReader};
 use quick_xml::events::{BytesStart, Event};
 use std::fmt::Write as _;
 
-fn local(e: &BytesStart<'_>) -> Vec<u8> {
-    e.local_name().as_ref().as_bytes().to_vec()
+fn local<'e>(e: &'e BytesStart<'_>) -> &'e [u8] {
+    e.local_name().into_inner().as_bytes()
 }
 
 /// §17.17.4 `ST_OnOff`: an absent `w:val` means true.
@@ -65,7 +65,7 @@ pub(crate) fn parse_ff_data(xml: &str, keyword: &str) -> Option<FormField> {
             auto_text: attr(e, b"type").as_deref() == Some("autoText"),
             text: attr(e, b"val").unwrap_or_default(),
         };
-        match local(&e).as_slice() {
+        match local(&e) {
             // §17.16.27 name
             b"name" => f.name = attr(&e, b"val"),
             // §17.16.14 enabled
@@ -82,7 +82,7 @@ pub(crate) fn parse_ff_data(xml: &str, keyword: &str) -> Option<FormField> {
             b"checkBox" => {
                 let mut c = FormCheckBox::default();
                 if start {
-                    read_children(&mut r, &mut |e| match local(e).as_slice() {
+                    read_children(&mut r, &mut |e| match local(e) {
                         b"size" => c.size = num(e),                // §17.16.29 size
                         b"sizeAuto" => c.size = None,              // §17.16.30 sizeAuto
                         b"default" => c.default = on_off(e),       // §17.16.10 default
@@ -96,7 +96,7 @@ pub(crate) fn parse_ff_data(xml: &str, keyword: &str) -> Option<FormField> {
             b"ddList" => {
                 let mut d = FormDropDown::default();
                 if start {
-                    read_children(&mut r, &mut |e| match local(e).as_slice() {
+                    read_children(&mut r, &mut |e| match local(e) {
                         b"result" => d.result = num(e),   // §17.16.28 result
                         b"default" => d.default = num(e), // §17.16.12 default
                         // §17.16.25 listEntry
@@ -110,7 +110,7 @@ pub(crate) fn parse_ff_data(xml: &str, keyword: &str) -> Option<FormField> {
             b"textInput" => {
                 let mut t = FormTextInput::default();
                 if start {
-                    read_children(&mut r, &mut |e| match local(e).as_slice() {
+                    read_children(&mut r, &mut |e| match local(e) {
                         // §17.16.34 type
                         b"type" => {
                             t.input_type =
@@ -133,7 +133,7 @@ pub(crate) fn parse_ff_data(xml: &str, keyword: &str) -> Option<FormField> {
                 continue;
             }
         }
-        if start && !matches!(local(&e).as_slice(), b"checkBox" | b"ddList" | b"textInput") {
+        if start && !matches!(local(&e), b"checkBox" | b"ddList" | b"textInput") {
             r.skip_element().ok()?;
         }
     }

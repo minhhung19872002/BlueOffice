@@ -301,7 +301,7 @@ fn phonetic(ctx: &mut Ctx, args: &[Value]) -> R {
         Value::Error(e) => return Err(*e),
         _ => return Err(ErrorKind::Value),
     }
-    let first = flatten(ctx, &args[0])
+    let first = flatten(ctx, &args[0])?
         .into_iter()
         .next()
         .unwrap_or(Value::Empty);
@@ -335,7 +335,7 @@ fn format_arg(ctx: &Ctx, args: &[Value], i: usize) -> Result<bool, ErrorKind> {
 fn arraytotext(ctx: &mut Ctx, args: &[Value]) -> R {
     let strict = format_arg(ctx, args, 1)?;
     let (rows, cols) = shape(ctx, &args[0]);
-    let values = flatten(ctx, &args[0]);
+    let values = flatten(ctx, &args[0])?;
     if !strict {
         let parts: Vec<String> = values.iter().map(|v| value_text(v, false)).collect();
         return Ok(Value::Text(parts.join(", ")));

@@ -116,7 +116,7 @@ fn sumproduct(ctx: &mut Ctx, args: &[Value]) -> R {
         if shape(ctx, a) != first_shape {
             return Err(ErrorKind::Value);
         }
-        let vals: Vec<f64> = flatten(ctx, a)
+        let vals: Vec<f64> = flatten(ctx, a)?
             .into_iter()
             .map(|v| match v {
                 Value::Number(n) => Ok(n),
@@ -145,13 +145,13 @@ pub(crate) fn resized_range(
             let r2 = a.r1 + rows as u32 - 1;
             let c2 = a.c1 + cols as u32 - 1;
             let area = crate::value::Area::new(a.sheet, a.r1, a.c1, r2, c2);
-            Ok(flatten(ctx, &Value::Ref(area)))
+            Ok(flatten(ctx, &Value::Ref(area))?)
         }
         v => {
             if shape(ctx, v) != (rows, cols) {
                 return Err(ErrorKind::Value);
             }
-            Ok(flatten(ctx, v))
+            Ok(flatten(ctx, v)?)
         }
     }
 }
@@ -174,7 +174,7 @@ pub(crate) fn ifs_mask(
             return Err(ErrorKind::Value);
         }
         let crit = Criterion::parse(&ctx.scalar(&pair[1]), ctx.date_system);
-        let vals = flatten(ctx, &pair[0]);
+        let vals = flatten(ctx, &pair[0])?;
         let m: Vec<bool> = vals.iter().map(|v| crit.matches(v)).collect();
         mask = Some(match mask {
             None => m,
@@ -202,7 +202,7 @@ fn sumif(ctx: &mut Ctx, args: &[Value]) -> R {
     let (mask, _) = ifs_mask(ctx, &args[..2])?;
     let target = match args.get(2) {
         Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v)?,
-        _ => flatten(ctx, &args[0]),
+        _ => flatten(ctx, &args[0])?,
     };
     sum_masked(&target, &mask)
 }
@@ -212,7 +212,7 @@ fn sumifs(ctx: &mut Ctx, args: &[Value]) -> R {
     if shape(ctx, &args[0]) != shp {
         return Err(ErrorKind::Value);
     }
-    sum_masked(&flatten(ctx, &args[0]), &mask)
+    sum_masked(&flatten(ctx, &args[0])?, &mask)
 }
 
 /// Round half away from zero at `digits` decimals, after snapping to 15
@@ -663,7 +663,7 @@ fn factdouble(ctx: &mut Ctx, args: &[Value]) -> R {
 fn int_args(ctx: &Ctx, args: &[Value]) -> Result<Vec<f64>, ErrorKind> {
     let mut out = Vec::new();
     for a in args {
-        for v in flatten(ctx, a) {
+        for v in flatten(ctx, a)? {
             let n = match v {
                 Value::Number(n) => n,
                 Value::Empty => continue,

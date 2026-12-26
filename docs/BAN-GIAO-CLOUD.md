@@ -14,15 +14,17 @@ Hung làm tiếp trên máy; các phiên cloud đã dừng. Việc trên máy Wi
 | ODF | `wip/cloud-odf` | `cead5f6b` |
 | Việc của agent: dàn trang vòng 16, BlueSlide, PDF, giao diện Anh/Việt, CI | không có nhánh riêng | trong các commit gộp |
 
-@@RESULT@@
+**Đã kiểm trên bản gộp:** test Rust 4466 đạt, 0 lỗi (các crate đã đổi, gồm `bo-desktop`); clippy sạch, gồm
+`bo-native-win` cho đích Windows; 12 gói vitest đạt; kiểu, ESLint, build web đạt; test trình duyệt 662 đạt, 19 đỏ, 3 bỏ qua
+(xem dưới). **Chưa kiểm:** chạy exe trên Windows, OpenXmlValidator, .NET, E2E cộng tác, so với bản tham chiếu.
 
 ## Chưa vào main
 | Nhánh | Commit | Xung đột với main mới |
 |---|---|---|
-| `wip/cloud-doc-review` (đợt hai) | @@REVIEW@@ | `bo-engine/src/blocks/mod.rs`, `tests/building_blocks.rs`, `BlueEditor.tsx`, `platform/src/buildingBlocks.ts` |
+| `wip/cloud-doc-review` (đợt hai) | `a7d0e210` | `bo-engine/src/blocks/mod.rs`, `tests/building_blocks.rs`, `BlueEditor.tsx`, `platform/src/buildingBlocks.ts` |
 | `wip/cloud-doc-shapes` (đợt hai) | @@SHAPES@@ | `bo-docx/src/reader.rs` |
-| BlueDoc của agent (phím, ngắt cột, PageUp/PageDown, đóng khung ký tự) | `29aaf23e` @@AGENTS@@ | `BlueEditor.tsx` |
-| BlueSheet của agent (hàm CUBE, sao chép trang, kéo thẻ trang, outline) | `28c003b0` @@AGENTS@@ | 7 tệp, xem dưới |
+| `wip/cloud-agent-bluedoc` (phím, ngắt cột, PageUp/PageDown, đóng khung ký tự) | `29aaf23e` | `BlueEditor.tsx` |
+| `wip/cloud-agent-bluesheet` (hàm CUBE, sao chép trang, kéo thẻ trang, outline) | `28c003b0` | 7 tệp, xem dưới |
 | `wip/cloud-handoff-merge-next3` | `0a297c81` | `bo-ui/src/lib.rs`, `reader_view.rs`, hai tệp i18n |
 | `wip/cloud-handoff-bluedoc` | `6a3d9a14` | như trên, thêm `bo-engine/src/lib.rs`, `BlueEditor.tsx` |
 | `wip/cloud-handoff-blueslide` | `60e36433` | như trên, thêm `SlideOverlay.tsx`, `copy-in-flight.spec.ts` |
@@ -30,15 +32,15 @@ Hung làm tiếp trên máy; các phiên cloud đã dừng. Việc trên máy Wi
 | `wip/cloud-handoff-pdf` | `6179e07c` | như trên, thêm `bo-pdfread/src/edit.rs` |
 
 **Thứ tự nên gộp:** `handoff-merge-next3` trước (giải một lần phần PDF và i18n mà cả năm nhánh cùng đụng), rồi
-`handoff-bluedoc`, `doc-review`, `doc-shapes`, BlueDoc của agent, `handoff-blueslide`, `handoff-bluesheet`,
-BlueSheet của agent, `handoff-pdf`.
+`handoff-bluedoc`, `doc-review` (đã chứa `doc-shapes` tới `28ee35bc`), phần `doc-shapes` mới hơn nếu có,
+`agent-bluedoc`, `handoff-blueslide`, `handoff-bluesheet`, `agent-bluesheet`, `handoff-pdf`.
 
 ### Cách giải đã biết
 - `en-US.json`, `vi-VN.json`: gộp theo khoá, sau đó chạy test i18n.
 - `reader_view.rs` (tìm chữ): `Some(r) => r.text.layer().find_with(&query, case, whole, marks)`.
 - `name()` trong `bo-docx` nay trả `&[u8]`: bỏ `.as_slice()` ở chỗ gọi cũ.
 - `sheet-pivot-extras:45` và Field Settings đã sửa ở `handoff-bluesheet`; `DOC_QUERY_COMMANDS` cần thêm `encloseInfo`.
-- BlueSheet của agent (đã đọc, chưa biên dịch bản gộp):
+- `agent-bluesheet` (đã đọc, chưa biên dịch bản gộp):
   - `bo-engine/src/sheet.rs`: `structural()` lấy bản main (`structure_undo`); nhánh "nested undo group" gồm đủ `Group`,
     `Light`, `Structure`, `Cols`. `sheet/cmd.rs`: lấy bản main (`self.shift_cells`).
   - `datamodel/mod.rs`: giữ cả `check` và `cube`. `formula.rs`: gộp import; vòng nạp công thức lấy bản main, gọi

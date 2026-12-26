@@ -1637,10 +1637,8 @@ pub struct EditResult {
 }
 
 impl crate::Engine {
-    /// Run a JSON command and return the [`EditResult`] as JSON. Besides the command
-    /// fields the object may carry `now` (Unix milliseconds): the host clock used to date
-    /// new revisions and comments (browser WASM has no clock of its own).
-    pub fn command_json(&mut self, json: &str) -> crate::Result<String> {
+    /// [`crate::Engine::command_json`] without the watch on restricted editing.
+    pub(crate) fn command_json_free(&mut self, json: &str) -> crate::Result<String> {
         let mut v: serde_json::Value = serde_json::from_str(json)
             .map_err(|e| crate::EngineError::BadCommand(e.to_string()))?;
         let now = v
@@ -1765,11 +1763,6 @@ impl crate::Engine {
             serde_json::from_value(v).map_err(|e| crate::EngineError::BadCommand(e.to_string()))?;
         let r = self.command_at(cmd, now.map(|ms| ms as i64))?;
         Ok(serde_json::to_string(&r).unwrap_or_default())
-    }
-
-    /// Run a command.
-    pub fn command(&mut self, cmd: Command) -> crate::Result<EditResult> {
-        self.command_at(cmd, None)
     }
 
     /// Set the clock (Unix milliseconds) used to date new revisions and comments.
@@ -1912,7 +1905,7 @@ impl crate::Engine {
         }
         // Read-only files and restricted editing: headers, notes and drawings
         // cannot be opened for editing (CORE-SEC-001).
-        if (self.sec.read_only || self.sec.regions_enforced() || self.doc_restricted().is_some())
+        if self.stories_closed()
             && matches!(
                 cmd,
                 Command::EditHeaderFooter { .. }
@@ -1925,7 +1918,11 @@ impl crate::Engine {
             )
         {
             let mut r = self.query_result()?;
-            r.error = Some(self.sec.refusal().into());
+            r.error = Some(if self.editing_restricted() {
+                self.sec.refusal().into()
+            } else {
+                crate::forms::PROTECTED.into()
+            });
             return Ok(r);
         }
         if let Some(mut r) = self.special_command(&cmd)? {

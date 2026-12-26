@@ -388,6 +388,7 @@ impl Engine {
     /// application: it goes into a shape, in place of the text the shape has; beside a line, a
     /// picture or a group it goes to the anchor. The object itself is never replaced.
     fn type_on_object(&mut self, cmd: &Command) -> Result<Option<EditResult>> {
+        let closed = self.stories_closed();
         let Some(s) = self.session.as_mut() else {
             return Ok(None);
         };
@@ -407,7 +408,7 @@ impl Engine {
             }
         };
         let typing = matches!(cmd, Command::InsertText { .. } | Command::SplitParagraph);
-        if !typing || self.sec.read_only || self.sec.regions_enforced() {
+        if !typing || closed {
             s.set_selection(Selection::caret(a));
             return Ok(None);
         }
@@ -576,7 +577,7 @@ impl Engine {
                     .as_ref()
                     .is_some_and(|d| nav::on_frame_border(d.x, d.y, d.w, d.h, *x, *y));
                 match &hit {
-                    Some(d) if d.text_box && *count == 1 && !border => {
+                    Some(d) if d.text_box && *count == 1 && !border && !self.stories_closed() => {
                         if current != Some((d.para, d.at)) {
                             self.open_text_box(d.para, d.at, *page)?;
                         }

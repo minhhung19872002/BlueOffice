@@ -75,6 +75,7 @@ pub mod proof;
 pub mod proof_text;
 pub mod props;
 mod ranges;
+mod restrict;
 pub mod review;
 pub mod security;
 mod security_cmd;

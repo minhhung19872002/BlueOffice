@@ -3425,6 +3425,23 @@ impl Session {
         true
     }
 
+    /// Every step recorded since the history had `depth` of them changes the text (with the
+    /// styles, lists, notes and media the new text brings along) or, with `comments`, the
+    /// comments: not the page setup, the design, the styles or the notes themselves.
+    pub fn edits_text_only(&self, depth: usize, comments: bool) -> bool {
+        self.undo.iter().skip(depth).all(|t| {
+            let text = t.ops.iter().any(|o| matches!(o, Op::Blocks { .. }));
+            t.ops.iter().all(|o| match o {
+                Op::Blocks { .. } => true,
+                Op::Media { .. } | Op::Numbering { .. } | Op::Styles { .. } | Op::Notes { .. } => {
+                    text
+                }
+                Op::Comments { .. } => text || comments,
+                _ => false,
+            })
+        })
+    }
+
     /// Revert the last transaction without keeping it for redo (an edit refused
     /// after it was applied, e.g. by document protection). `false` when none.
     pub fn discard_last(&mut self) -> bool {

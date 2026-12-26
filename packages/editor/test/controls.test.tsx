@@ -87,6 +87,21 @@ describe('font controls', () => {
     expect(commands[0]).toEqual({ cmd: 'formatText', format: { kind: 'font', name: 'Tinos' } });
   });
 
+  it('size box: after Enter the next keys are for the text, the size is sent once', () => {
+    const run = vi.fn(() => new Promise<null>(() => {}));
+    const text = document.createElement('textarea');
+    document.body.append(text);
+    wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => text.focus()} />);
+    const box = screen.getByTestId('font-size');
+    box.focus();
+    fireEvent.change(box, { target: { value: '14' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    // The document has not answered yet.
+    expect(document.activeElement).toBe(text);
+    expect(run).toHaveBeenCalledTimes(1);
+    text.remove();
+  });
+
   it('size box accepts typed sizes in half points', () => {
     const run = vi.fn(async () => {});
     wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => {}} />);

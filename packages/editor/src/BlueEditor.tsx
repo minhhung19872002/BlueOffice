@@ -269,6 +269,7 @@ import {
 import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
+import { goToPlace } from './goTo';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { ScreenClipDialog } from './ScreenClipDialog';
@@ -2003,6 +2004,14 @@ function EditorInner({
     };
     const fmt = (format: CharFormat) => run({ cmd: 'formatText', format });
     const para = (format: ParaFormat) => run({ cmd: 'formatParagraph', format });
+    /** A size counted from the one there: the state is read once the keys before are applied. */
+    const resize = async (next: (halfPoints: number) => number) => {
+      await controller.current?.runWith(() => ({
+        cmd: 'formatText',
+        format: { kind: 'size', halfPoints: next(size(store.getState())) },
+      }));
+      view.current?.focus();
+    };
     const exportPdf = async (choices?: PdfExport) => {
       store.setState({ status: { kind: 'busy', key: 'status.exporting' } });
       try {
@@ -2536,13 +2545,13 @@ function EditorInner({
       id: 'format.grow',
       shortcut: 'Ctrl+]',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: size(s) + 2 }),
+      run: () => resize((now) => now + 2),
     });
     r.register({
       id: 'format.shrink',
       shortcut: 'Ctrl+[',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: Math.max(2, size(s) - 2) }),
+      run: () => resize((now) => Math.max(2, now - 2)),
     });
     r.register({
       id: 'format.color',
@@ -2734,13 +2743,13 @@ function EditorInner({
       id: 'format.growStep',
       shortcut: 'Ctrl+Shift+>',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: nextFontSize(size(s) / 2, 1) * 2 }),
+      run: () => resize((now) => nextFontSize(now / 2, 1) * 2),
     });
     r.register({
       id: 'format.shrinkStep',
       shortcut: 'Ctrl+Shift+<',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: nextFontSize(size(s) / 2, -1) * 2 }),
+      run: () => resize((now) => nextFontSize(now / 2, -1) * 2),
     });
     // Line spacing (§17.3.1.33 spacing @w:line, 240ths of a line): single, double, 1.5.
     for (const [id, value, shortcut] of [
@@ -8174,30 +8183,10 @@ function EditorInner({
                 fonts={state.fonts.map((f) => f.name)}
                 loadStyles={loadStyles}
                 goTo={{
-                  sources: async () => {
-                    const c = controller.current;
-                    const [o, rv, bm, nt, ob] = await Promise.all([
-                      c?.query({ cmd: 'outline' }),
-                      c?.query({ cmd: 'review' }),
-                      c?.query({ cmd: 'bookmarkList' }),
-                      c?.query({ cmd: 'notes' }),
-                      c?.query({ cmd: 'docObjects' }),
-                    ]);
-                    const st = store.getState();
-                    return {
-                      outline: o?.outline ?? [],
-                      comments: rv?.review?.comments ?? st.review?.comments ?? [],
-                      bookmarks: bm?.bookmarks,
-                      notes: nt?.notes,
-                      objects: ob?.objects,
-                      para: st.edit?.selection.focus.p ?? 0,
-                    };
-                  },
-                  onGo: (pos) =>
-                    void controller.current?.run({
-                      cmd: 'setSelection',
-                      selection: { anchor: pos, focus: pos },
-                    }),
+                  go: async (target) =>
+                    (await controller.current?.atomic((s) =>
+                      goToPlace(s, target, () => store.getState()),
+                    )) ?? false,
                 }}
               />
             )}

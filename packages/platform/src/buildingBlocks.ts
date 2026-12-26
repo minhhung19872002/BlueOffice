@@ -71,6 +71,10 @@ export type BuildingBlockCommand =
   | { cmd: 'deleteBuildingBlock'; key: string }
   /** AutoText (F3): the block whose name is typed before the caret replaces it. */
   | { cmd: 'expandAutoText' }
+  /** The AutoText entry whose name is being typed at the caret → `autoTextTip`. */
+  | { cmd: 'autoTextTip' }
+  /** Insert the entry `autoTextTip` answers with. */
+  | { cmd: 'acceptAutoText' }
   /** Picture of a block → `blocks.preview`. */
   | { cmd: 'buildingBlockPreview'; key: string }
   /** Load the user's building blocks file (`.dotx`, base64; empty: none). */

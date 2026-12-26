@@ -327,6 +327,10 @@ pub struct DocDesign {
     /// (§17.3.2.6); follows the theme when it changes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub theme_colors: Vec<(String, Color)>,
+    /// §17.15.1.20 clrSchemeMapping: the entries that are not the default mapping
+    /// ([`crate::theme_color::scheme_map`]). Read only; the settings part keeps the element.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub color_map: Vec<(String, String)>,
     /// Id of the BlueOffice theme applied (`theme_xml`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_id: Option<String>,
@@ -540,7 +544,7 @@ impl Document {
     pub fn run_color(&self, rp: &RunProps) -> Option<Color> {
         rp.theme_color
             .as_ref()
-            .and_then(|t| t.resolve(&self.design.theme_colors))
+            .and_then(|t| t.resolve_mapped(&self.design.theme_colors, &self.design.color_map))
             .or(rp.color)
     }
 

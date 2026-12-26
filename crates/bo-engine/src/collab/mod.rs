@@ -1728,6 +1728,12 @@ impl Engine {
                     new: st.custom_xml,
                 });
             }
+            if st.glossary != doc.glossary {
+                ops.push(Op::Glossary {
+                    old: doc.glossary.clone(),
+                    new: st.glossary,
+                });
+            }
             if st.protection != doc.protection {
                 protection = Some(st.protection);
             }

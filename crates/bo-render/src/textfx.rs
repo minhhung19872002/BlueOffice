@@ -135,6 +135,124 @@ fn relief(f: &Fragment) -> f32 {
     (f.size / 20.0).max(0.25)
 }
 
+/// Bands a blurred reflection or a gradient outline is drawn in.
+const BANDS: u8 = 12;
+
+fn quad(p: [(f32, f32); 4]) -> Vec<PathSeg> {
+    let mut v = vec![PathSeg::M(p[0].0, p[0].1)];
+    v.extend(p[1..].iter().map(|&(x, y)| PathSeg::L(x, y)));
+    v.push(PathSeg::Z);
+    v
+}
+
+/// [MS-DOCX] w14:reflection with `w14:blurRad`: the mirrored glyphs `segs` softened, in bands
+/// of falling opacity from `top` over `len`.
+fn blurred_reflection(
+    f: &Fragment,
+    r: &bo_layout::FxReflection,
+    segs: &[PathSeg],
+    (top, len): (f32, f32),
+    at: &dyn Fn(f32) -> Rgba,
+    out: &mut Vec<Command>,
+) {
+    let (x0, x1) = (f.x - 2.0 * r.blur, f.x + f.width + 2.0 * r.blur);
+    let n = f32::from(BANDS);
+    for i in 0..BANDS {
+        let i = f32::from(i);
+        // The first band also holds the softened edge above it.
+        let y0 = top + len * i / n - if i < 1.0 { 2.0 * r.blur } else { 0.0 };
+        let y1 = top + len * (i + 1.0) / n;
+        let t = (i + 0.5) / n;
+        let color = at(r.start_alpha + (r.end_alpha - r.start_alpha) * t);
+        if color.3 == 0 {
+            continue;
+        }
+        out.push(Command::PushClipPath {
+            segs: quad([(x0, y0), (x1, y0), (x1, y1), (x0, y1)]),
+        });
+        out.push(Command::BlurPath {
+            segs: segs.to_vec(),
+            color,
+            radius: r.blur,
+            spread: 0.0,
+        });
+        out.push(Command::PopClip);
+    }
+}
+
+/// The colour of `stops` at `t` (0..=1).
+fn stop_color(stops: &[(f32, FxRgba)], t: f32) -> Option<Rgba> {
+    let after = stops.iter().position(|(o, _)| *o >= t);
+    let (a, b) = match after {
+        Some(0) => (stops.first()?, stops.first()?),
+        Some(i) => (&stops[i - 1], &stops[i]),
+        None => (stops.last()?, stops.last()?),
+    };
+    let k = if b.0 > a.0 {
+        (t - a.0) / (b.0 - a.0)
+    } else {
+        0.0
+    };
+    let (p, q) = (rgba(a.1), rgba(b.1));
+    let mix = |u: u8, v: u8| {
+        (f32::from(u) + (f32::from(v) - f32::from(u)) * k)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Some(Rgba(
+        mix(p.0, q.0),
+        mix(p.1, q.1),
+        mix(p.2, q.2),
+        mix(p.3, q.3),
+    ))
+}
+
+/// [MS-DOCX] w14:textOutline with a linear gradient: the outline stroked `w` wide in bands
+/// across the gradient line, each in the colour of its middle.
+fn gradient_outline(
+    f: &Fragment,
+    fonts: &FontManager,
+    segs: &[PathSeg],
+    w: f32,
+    (angle, stops): (f32, &[(f32, FxRgba)]),
+    out: &mut Vec<Command>,
+) {
+    let (asc, desc) = extent(f, fonts);
+    let (hw, hh) = (f.width / 2.0, f32::midpoint(asc, desc));
+    let (cx, cy) = (f.x + hw, f.y + (desc - asc) / 2.0);
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let half = hw * cos.abs() + hh * sin.abs();
+    // Far enough across the gradient, and past its ends for the stroke outside the box.
+    let far = hw + hh + w + f.size;
+    let n = f32::from(BANDS);
+    for i in 0..BANDS {
+        let k = f32::from(i);
+        let Some(color) = stop_color(stops, (k + 0.5) / n) else {
+            return;
+        };
+        let edge = |k: f32| {
+            if k <= 0.0 {
+                -half - far
+            } else if k >= n {
+                half + far
+            } else {
+                half * (2.0 * k / n - 1.0)
+            }
+        };
+        let (a, b) = (edge(k), edge(k + 1.0));
+        let p = |u: f32, v: f32| (cx + cos * u - sin * v, cy + sin * u + cos * v);
+        out.push(Command::PushClipPath {
+            segs: quad([p(a, -far), p(b, -far), p(b, far), p(a, far)]),
+        });
+        out.push(Command::Path {
+            segs: segs.to_vec(),
+            fill: None,
+            stroke: Some(stroke(w, color)),
+        });
+        out.push(Command::PopClip);
+    }
+}
+
 /// Effects painted before the glyph run.
 pub(crate) fn behind(
     f: &Fragment,
@@ -151,26 +269,30 @@ pub(crate) fn behind(
         let segs = glyph_segs(f, fonts, 0.0, 0.0, Some(m));
         let len = (asc + desc) * r.end_pos.max(0.01);
         let at = |a: f32| Rgba(color.0, color.1, color.2, (a.clamp(0.0, 1.0) * 255.0) as u8);
-        out.push(Command::Path {
-            segs,
-            fill: Some(Paint::Linear {
-                x1: f.x,
-                y1: m,
-                x2: f.x,
-                y2: m + len,
-                stops: vec![
-                    GradientStop {
-                        offset: 0.0,
-                        color: at(r.start_alpha),
-                    },
-                    GradientStop {
-                        offset: 1.0,
-                        color: at(r.end_alpha),
-                    },
-                ],
-            }),
-            stroke: None,
-        });
+        if r.blur > 0.0 {
+            blurred_reflection(f, r, &segs, (m, len), &at, out);
+        } else {
+            out.push(Command::Path {
+                segs,
+                fill: Some(Paint::Linear {
+                    x1: f.x,
+                    y1: m,
+                    x2: f.x,
+                    y2: m + len,
+                    stops: vec![
+                        GradientStop {
+                            offset: 0.0,
+                            color: at(r.start_alpha),
+                        },
+                        GradientStop {
+                            offset: 1.0,
+                            color: at(r.end_alpha),
+                        },
+                    ],
+                }),
+                stroke: None,
+            });
+        }
     }
     // [MS-DOCX] w14:glow: the outline grown by half the radius, then softened over the
     // other half, so the halo ends about one radius from the glyph (black-box comparison
@@ -317,9 +439,11 @@ pub(crate) fn front(
             stroke: Some(stroke((f.size / 30.0).max(0.4), color)),
         });
     }
-    // w14:textOutline (a gradient stroke is drawn in its first colour).
+    // w14:textOutline (a radial gradient is drawn in its first colour).
     if let Some((w, p)) = &fx.stroke {
-        if let Some(c) = p.first() {
+        if let FxPaint::Linear { angle, stops } = p {
+            gradient_outline(f, fonts, &segs, *w, (*angle, stops), out);
+        } else if let Some(c) = p.first() {
             out.push(Command::Path {
                 segs,
                 fill: None,

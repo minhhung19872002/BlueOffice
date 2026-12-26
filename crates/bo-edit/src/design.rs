@@ -497,11 +497,21 @@ fn styled_heads(sheet: &StyleSheet, set: &DocStyleSetDef) -> StyleSheet {
 }
 
 /// Is `img` a watermark shape?
+///
+/// The VML shapes say so by their id (read into [`ShapeArt::watermark`]); a DrawingML one
+/// (§20.4.2.3 anchor) is a floating object behind the text named a watermark (§20.4.2.5 docPr
+/// `name`), the only mark other word processors leave on it.
 fn is_watermark(img: &Image) -> bool {
+    let named = || {
+        img.label
+            .as_ref()
+            .is_some_and(|l| l.name.to_ascii_lowercase().contains("watermark"))
+    };
     img.shape
         .as_ref()
         .and_then(|s| s.art.as_ref())
         .is_some_and(|a| a.watermark)
+        || (img.anchor.as_ref().is_some_and(|a| a.behind) && named())
 }
 
 /// `blocks` without watermark shapes (runs left empty are dropped); `None` when
@@ -814,8 +824,25 @@ impl Session {
                 .flatten()
                 .find_map(|b| watermarks_in(b).next())
         })?;
-        let shape = img.shape.as_ref()?;
-        let art = shape.art.as_ref()?;
+        let shape = img.shape.as_ref();
+        let Some((shape, art)) = shape.and_then(|s| s.art.as_ref().map(|a| (s, a))) else {
+            // DrawingML: the text of a box, or a picture.
+            let lines: Vec<&Paragraph> = (shape.and_then(|s| s.text.as_ref()).into_iter())
+                .flatten()
+                .filter_map(Block::as_paragraph)
+                .collect();
+            let text: Vec<String> = lines.iter().map(|p| p.plain_text()).collect();
+            let run = lines.iter().flat_map(|p| &p.runs).next();
+            return Some(WatermarkInfo {
+                text: shape.map(|_| text.join("\n")),
+                font: run.and_then(|r| r.props.font.clone()),
+                color: run.and_then(|r| r.props.color).map(Color::to_hex),
+                picture: shape.is_none(),
+                washout: false,
+                semitransparent: false,
+                diagonal: img.rotation != 0,
+            });
+        };
         Some(WatermarkInfo {
             text: art.text.as_ref().map(|t| t.text.clone()),
             font: art.text.as_ref().map(|t| t.font.clone()),
@@ -1207,5 +1234,52 @@ mod tests {
             assert_eq!(th.fonts.major.latin.typeface, t.major);
             assert_eq!(th.fonts.minor.latin.typeface, t.minor);
         }
+    }
+
+    /// A DrawingML watermark (a text box or a picture named so behind the text) is the
+    /// document's watermark: it is shown, replaced and removed as one; other objects stay.
+    #[test]
+    fn a_drawingml_watermark_is_replaced_and_removed() {
+        let mut s = session(1);
+        s.set_watermark(Some(&text_wm("X"))).unwrap();
+        let sample = (s.doc.sections[0].headers.default.as_ref())
+            .and_then(|b| watermarks_in(b).next().cloned())
+            .unwrap();
+        let named = |name: &str, behind: bool| {
+            let mut img = sample.clone();
+            let shape = img.shape.as_mut().unwrap();
+            shape.art = None;
+            shape.text = Some(vec![para("NHÁP")]);
+            img.anchor.as_mut().unwrap().behind = behind;
+            img.label = Some(Box::new(bo_model::ObjectLabel {
+                name: name.into(),
+                hidden: false,
+            }));
+            Block::Paragraph(Paragraph::new(
+                ParaProps::default(),
+                vec![Run {
+                    content: vec![RunContent::Image(Box::new(img))],
+                    ..Run::default()
+                }],
+            ))
+        };
+        s.doc.sections[0].headers.default = Some(vec![
+            named("PowerPlusWaterMarkObject1", true),
+            named("Logo", true),
+            named("Watermark in front", false),
+        ]);
+        let w = s.watermark().unwrap();
+        assert_eq!((w.text.as_deref(), w.picture), (Some("NHÁP"), false));
+        assert!(w.diagonal);
+        s.set_watermark(Some(&text_wm("MẬT"))).unwrap();
+        assert_eq!(count_watermarks(&s), 1);
+        assert_eq!(s.watermark().and_then(|w| w.text).as_deref(), Some("MẬT"));
+        s.set_watermark(None).unwrap();
+        assert_eq!(s.watermark(), None);
+        let h = s.doc().sections[0].headers.default.as_ref().unwrap();
+        let left: usize = (h.iter().filter_map(Block::as_paragraph))
+            .map(|p| p.runs.iter().filter(|r| !r.content.is_empty()).count())
+            .sum();
+        assert_eq!(left, 2);
     }
 }

@@ -1453,3 +1453,21 @@
   color: inherit;
   cursor: pointer;
 }
+
+/* AutoText suggestion above the caret while its name is being typed. */
+.autoTextTip {
+  position: fixed;
+  z-index: 40;
+  min-height: 24px;
+  max-width: 420px;
+  padding: 3px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--bo-surface, #fff);
+  color: var(--bo-text, #222);
+  border: 1px solid var(--bo-border, #b8b8b8);
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}

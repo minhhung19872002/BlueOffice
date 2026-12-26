@@ -41,12 +41,49 @@ pub fn scheme_slot(name: &str) -> Option<&'static str> {
     })
 }
 
+/// The entries of a `w:clrSchemeMapping` (§17.15.1.20) that are not the default mapping, as
+/// (`ST_ThemeColor` value, `ST_WmlColorSchemeIndex` value), from its attributes.
+#[must_use]
+pub fn scheme_map<'a>(attrs: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = attrs
+        .filter_map(|(k, v)| {
+            let name = match k {
+                "bg1" => "background1",
+                "t1" => "text1",
+                "bg2" => "background2",
+                "t2" => "text2",
+                "accent1" | "accent2" | "accent3" | "accent4" | "accent5" | "accent6"
+                | "hyperlink" | "followedHyperlink" => k,
+                _ => return None,
+            };
+            (scheme_slot(v)? != scheme_slot(name)?).then(|| (name.to_owned(), v.to_owned()))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 impl ThemeColorRef {
     /// The colour in a theme whose scheme is `slots` (`(slot, sRGB)` pairs), `None`
     /// when the slot is missing (`none` included).
     #[must_use]
     pub fn resolve(&self, slots: &[(String, Color)]) -> Option<Color> {
-        let slot = scheme_slot(&self.name)?;
+        self.resolve_mapped(slots, &[])
+    }
+
+    /// [`Self::resolve`] with the document's colour scheme mapping `map` (§17.15.1.20
+    /// clrSchemeMapping: `(ST_ThemeColor, scheme colour)` pairs that are not the default ones).
+    #[must_use]
+    pub fn resolve_mapped(
+        &self,
+        slots: &[(String, Color)],
+        map: &[(String, String)],
+    ) -> Option<Color> {
+        let name = map
+            .iter()
+            .find(|(k, _)| *k == self.name)
+            .map_or(self.name.as_str(), |(_, v)| v);
+        let slot = scheme_slot(name)?;
         let base = slots.iter().find(|(k, _)| k == slot)?.1;
         Some(self.apply(base))
     }
@@ -200,5 +237,36 @@ mod tests {
         .resolve(&slots())
         .unwrap();
         assert!(c.b > c.r && u32::from(c.b) < 0xC4);
+    }
+
+    #[test]
+    fn a_colour_scheme_mapping_swaps_text_and_background() {
+        let map = scheme_map(
+            [
+                ("bg1", "dark1"),
+                ("t1", "light1"),
+                ("bg2", "light2"),
+                ("x", "dark1"),
+                ("t2", "?"),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            map,
+            [
+                ("background1".to_owned(), "dark1".to_owned()),
+                ("text1".to_owned(), "light1".to_owned())
+            ]
+        );
+        let text = ThemeColorRef {
+            name: "text1".into(),
+            ..ThemeColorRef::default()
+        };
+        let white = ThemeColorRef {
+            name: "light1".into(),
+            ..ThemeColorRef::default()
+        };
+        assert_eq!(text.resolve_mapped(&slots(), &map), white.resolve(&slots()));
+        assert_ne!(text.resolve(&slots()), white.resolve(&slots()));
     }
 }

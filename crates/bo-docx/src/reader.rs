@@ -772,6 +772,20 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 b"bordersDoNotSurroundFooter" => {
                     doc.design.borders_do_not_surround_footer = on_off(&e);
                 }
+                // §17.15.1.20 clrSchemeMapping
+                b"clrSchemeMapping" => {
+                    let attrs: Vec<(String, String)> = e
+                        .attributes()
+                        .flatten()
+                        .map(|a| {
+                            let key = a.key.local_name().into_inner().to_owned();
+                            (key, a.value.to_string())
+                        })
+                        .collect();
+                    doc.design.color_map = bo_model::theme_color::scheme_map(
+                        attrs.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                    );
+                }
                 // §17.15.1 doNotShadeFormData (CT_OnOff)
                 b"doNotShadeFormData" => doc.design.do_not_shade_form_data = on_off(&e),
                 // §17.15.1.29 documentProtection

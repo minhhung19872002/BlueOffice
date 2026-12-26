@@ -97,6 +97,8 @@ pub enum BlockCommand {
     },
     /// AutoText (F3): replace the block name typed before the caret by the block.
     ExpandAutoText,
+    /// Insert the AutoText entry suggested while typing ([`crate::Engine::autotext_tip`]).
+    AcceptAutoText,
     /// Picture of block `key` → `blocks.preview` (PNG, base64).
     BuildingBlockPreview {
         /// Key from `blocks.list`.
@@ -116,6 +118,7 @@ const NAMES: &[&str] = &[
     "editBuildingBlock",
     "deleteBuildingBlock",
     "expandAutoText",
+    "acceptAutoText",
     "buildingBlockPreview",
     "loadBlockStore",
 ];
@@ -136,7 +139,9 @@ impl BlockCommand {
             BlockCommand::SaveBuildingBlock { store, .. } => *store == BlockStore::Document,
             BlockCommand::EditBuildingBlock { key, .. }
             | BlockCommand::DeleteBuildingBlock { key } => key.starts_with("doc:"),
-            BlockCommand::InsertBuildingBlock { .. } | BlockCommand::ExpandAutoText => true,
+            BlockCommand::InsertBuildingBlock { .. }
+            | BlockCommand::ExpandAutoText
+            | BlockCommand::AcceptAutoText => true,
             _ => false,
         }
     }
@@ -425,6 +430,33 @@ impl crate::Engine {
         out
     }
 
+    /// The AutoText entry whose name is being typed at the caret of the body, and where the
+    /// typed text starts.
+    fn autotext_at_caret(&self) -> Option<(BlockInfo, usize)> {
+        if self.hf.is_some() || self.note.is_some() || self.textbox.is_some() {
+            return None;
+        }
+        let s = self.session.as_ref()?;
+        let mut list = self.building_blocks();
+        list.retain(|b| b.gallery == "autoTxt");
+        let names: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
+        let (i, start) = s.autotext_tip(&names)?;
+        Some((list.swap_remove(i), start))
+    }
+
+    /// AutoComplete (`{"cmd":"autoTextTip"}` → `{"autoTextTip":{…}|null}`): the entry
+    /// `acceptAutoText` would insert. Nothing while editing is restricted.
+    pub fn autotext_tip(&self) -> Option<BlockInfo> {
+        let locked = self.sec.read_only
+            || (self.session.as_ref())
+                .and_then(|s| s.protection())
+                .is_some_and(|p| p.enforced);
+        (!locked)
+            .then(|| self.autotext_at_caret())
+            .flatten()
+            .map(|t| t.0)
+    }
+
     /// Block `key` with the scratch document that defines its styles, numbering
     /// and pictures.
     fn block(&self, key: &str) -> Option<(Document, DocPart)> {
@@ -614,6 +646,15 @@ impl crate::Engine {
                 let s = self.session.as_ref().ok_or("noDocument")?;
                 let (i, start) = s.autotext_match(&names).ok_or("noAutoText")?;
                 let (from, part) = self.block(&list[i].key).ok_or("noBlock")?;
+                let s = self.session.as_mut().ok_or("noDocument")?;
+                s.expand_autotext(start, &from, &part.blocks, part.props.behavior())
+                    .map_err(key_err)?;
+                out.inserted = Some(part.props.name);
+                Ok(())
+            }
+            BlockCommand::AcceptAutoText => {
+                let (tip, start) = self.autotext_at_caret().ok_or("noAutoText")?;
+                let (from, part) = self.block(&tip.key).ok_or("noBlock")?;
                 let s = self.session.as_mut().ok_or("noDocument")?;
                 s.expand_autotext(start, &from, &part.blocks, part.props.behavior())
                     .map_err(key_err)?;

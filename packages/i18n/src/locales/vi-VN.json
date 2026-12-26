@@ -10485,6 +10485,138 @@
     "unhide": "Hiện cửa sổ sổ tính"
   },
   "blocks": {
+    "tip": "{{text}} – nhấn Enter để chèn",
+    "adminCategory": "Văn bản hành chính",
+    "builtin": {
+      "coverRule": {
+        "name": "Bìa – Đường kẻ đậm",
+        "description": "Tiêu đề lớn canh trái trên một đường kẻ đậm"
+      },
+      "coverFrame": {
+        "name": "Bìa – Khung giữa",
+        "description": "Tiêu đề trong khung ở giữa trang"
+      },
+      "coverPlain": {
+        "name": "Bìa – Tối giản",
+        "description": "Tiêu đề canh phải với đường kẻ mảnh"
+      },
+      "headerThree": {
+        "name": "Đầu trang – Ba cột",
+        "description": "Ba ô giữ chỗ: trái, giữa, phải"
+      },
+      "headerTitle": {
+        "name": "Đầu trang – Tên tài liệu",
+        "description": "Tên tài liệu bên trái, đường kẻ bên dưới"
+      },
+      "headerOrgDate": {
+        "name": "Đầu trang – Cơ quan và ngày",
+        "description": "Tên cơ quan bên trái, ngày bên phải, đường kẻ bên dưới"
+      },
+      "headerBand": {
+        "name": "Đầu trang – Dải nền",
+        "description": "Tên tài liệu trên dải nền nhạt, số trang bên phải"
+      },
+      "footerThree": {
+        "name": "Chân trang – Ba cột",
+        "description": "Ba ô giữ chỗ: trái, giữa, phải"
+      },
+      "footerTitlePage": {
+        "name": "Chân trang – Tên tài liệu và số trang",
+        "description": "Tên tài liệu bên trái, \"Trang X / Y\" bên phải, đường kẻ bên trên"
+      },
+      "footerInternal": {
+        "name": "Chân trang – Lưu hành nội bộ",
+        "description": "Dòng \"Tài liệu lưu hành nội bộ\" và số trang ở giữa"
+      },
+      "footerContact": {
+        "name": "Chân trang – Thông tin liên hệ",
+        "description": "Tên, địa chỉ, điện thoại của cơ quan ở giữa, đường kẻ bên trên"
+      },
+      "pageBottomCenter": {
+        "name": "Số trang – Dưới giữa",
+        "description": "Số trang ở giữa chân trang"
+      },
+      "pageBottomRight": {
+        "name": "Số trang – Dưới phải",
+        "description": "Số trang bên phải chân trang"
+      },
+      "pageOfPages": {
+        "name": "Số trang – Trang X / Y",
+        "description": "\"Trang X / Y\" ở giữa chân trang"
+      },
+      "pageDashes": {
+        "name": "Số trang – Gạch hai bên",
+        "description": "\"– X –\" ở giữa chân trang"
+      },
+      "pageTopCenter": {
+        "name": "Số trang – Trên giữa",
+        "description": "Số trang ở giữa lề trên (thể thức văn bản hành chính)"
+      },
+      "pageTopRight": {
+        "name": "Số trang – Trên phải",
+        "description": "\"Trang X / Y\" bên phải đầu trang"
+      },
+      "quoteFrame": {
+        "name": "Trích dẫn – Khung viền",
+        "description": "Khung trích dẫn bên phải, viền mảnh"
+      },
+      "quoteTint": {
+        "name": "Trích dẫn – Nền nhạt",
+        "description": "Khung trích dẫn bên trái, nền nhạt không viền"
+      },
+      "quoteBand": {
+        "name": "Trích dẫn – Dải ngang",
+        "description": "Khung trích dẫn rộng ở giữa, kẻ trên và dưới"
+      },
+      "tableCalendar": {
+        "name": "Lịch tháng",
+        "description": "Lịch một tháng, tuần bắt đầu từ thứ Hai, chủ nhật màu đỏ"
+      },
+      "tableMatrix": {
+        "name": "Bảng – Ma trận",
+        "description": "Ma trận phân công: công việc theo hàng, người thực hiện theo cột"
+      },
+      "tableSubheads": {
+        "name": "Bảng – Có tiêu đề phụ",
+        "description": "Bảng kê có các nhóm (tiêu đề phụ tô nền) và cột số căn phải"
+      },
+      "tableQuarters": {
+        "name": "Bảng – Số liệu theo quý",
+        "description": "Danh sách chỉ tiêu với số liệu bốn quý, chỉ có đường kẻ ngang"
+      },
+      "tableList": {
+        "name": "Bảng – Danh sách",
+        "description": "Bảng ba cột có hàng tiêu đề: STT, nội dung, ghi chú"
+      },
+      "tableSchedule": {
+        "name": "Bảng – Lịch công tác",
+        "description": "Bảng bốn cột: thời gian, nội dung, chủ trì, địa điểm"
+      },
+      "adminRecipients": {
+        "name": "Nơi nhận",
+        "description": "Khối \"Nơi nhận\" (ô 9b): cỡ 12 đậm nghiêng, danh sách cỡ 11"
+      },
+      "adminSignature": {
+        "name": "Chữ ký",
+        "description": "Quyền hạn, chức vụ, chữ ký và họ tên người ký (ô 7a–7c)"
+      },
+      "adminClosing": {
+        "name": "Nơi nhận và chữ ký",
+        "description": "Nơi nhận bên trái, khối chữ ký bên phải"
+      },
+      "adminHeading": {
+        "name": "Quốc hiệu",
+        "description": "Tên cơ quan, số ký hiệu bên trái; Quốc hiệu, Tiêu ngữ, địa danh và ngày bên phải"
+      },
+      "adminTo": {
+        "name": "Kính gửi",
+        "description": "Dòng \"Kính gửi:\" cỡ 14"
+      },
+      "adminBasis": {
+        "name": "Căn cứ",
+        "description": "Đoạn căn cứ ban hành văn bản, chữ nghiêng"
+      }
+    },
     "groups": {
       "quickParts": "Khối dựng sẵn và văn bản tự động",
       "header": "Đầu trang",
@@ -10546,6 +10678,7 @@
       "hint": "Gõ tên khối trong văn bản rồi nhấn F3 để chèn. Tên không được chứa dấu phẩy."
     },
     "organizer": {
+      "tips": "Gợi ý văn bản tự động khi đang gõ tên",
       "title": "Quản lý khối dựng sẵn",
       "pick": "Chọn một khối để xem trước.",
       "edit": "Sửa thuộc tính…",

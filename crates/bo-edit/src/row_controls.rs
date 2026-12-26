@@ -228,7 +228,7 @@ impl Session {
             })
             .map(|(id, _)| id);
         let first = rows.next()?;
-        let last = rows.last().unwrap_or(first);
+        let last = rows.next_back().unwrap_or(first);
         let len = self.para_text(last).map_or(0, |t| t.len());
         Some(Selection {
             anchor: Pos::new(first, 0),

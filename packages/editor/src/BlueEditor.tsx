@@ -311,6 +311,8 @@ import {
 } from './TrackingControls';
 import { PasswordDialog, SavePasswordPanel } from './SecurityPanels';
 import { SaveAsTypeDialog, copyName, planOpen, saveName } from './FileVariants';
+import { AutoTextTip, useAutoTextTip } from './AutoTextTip';
+import { blockLabel } from './builtinBlocks';
 import {
   BlockGalleryMenu,
   BlocksOrganizer,
@@ -1221,11 +1223,17 @@ function EditorInner({
 
   /** Embedded / linked workbooks (CORE-EMBED-001), behind the `object.*` commands. */
   const [objectHub] = useState(() => new ObjectActionsHub());
+  /** AutoText entry suggested while its name is typed (DOC-BB-001). */
+  const autoText = useAutoTextTip(() => controller.current);
+  const autoTextInput = autoText.onInput;
+  const acceptAutoText = autoText.accept;
+  const dropAutoText = autoText.dismiss;
   // Typing: the Insert key switches overtype mode, in which text replaces what follows.
   const handleInput = useCallback(
     (e: ImeEvent) => {
       const c = controller.current;
       if (!c) return;
+      if (autoTextInput(e)) return;
       if (e.type === 'key' && e.key === 'Insert' && !e.ctrl && !e.shift && !e.alt) {
         store.setState({ overtype: !store.getState().overtype });
         return;
@@ -1238,7 +1246,7 @@ function EditorInner({
       }
       c.input(e);
     },
-    [store],
+    [store, autoTextInput],
   );
   /** The pane that has the keyboard: page number and zoom in the status bar are its. */
   const activatePane = useCallback(
@@ -1281,7 +1289,10 @@ function EditorInner({
       },
       onInput: handleInput,
       onPointer: (e) => {
-        if (e.type === 'down') pickGesture = false;
+        if (e.type === 'down') {
+          pickGesture = false;
+          dropAutoText();
+        }
         if (pickGesture) return;
         // Ctrl / Shift + click on another floating object: both are picked (Arrange › Group).
         if (
@@ -4498,7 +4509,7 @@ function EditorInner({
       id: 'insert.autoText',
       shortcut: 'F3',
       isEnabled: (s) => hasDoc(s) && !s.edit?.story,
-      run: () => run({ cmd: 'expandAutoText' }),
+      run: () => (acceptAutoText() ? undefined : run({ cmd: 'expandAutoText' })),
     });
     // Footnotes and endnotes (§17.11).
     r.register({
@@ -5270,7 +5281,9 @@ function EditorInner({
         : list.filter((b) => b.gallery === galleryName);
       const inCategory = blocks.filter((b) => b.category === galleryCategory);
       if (galleryCategory && inCategory.length) blocks = inCategory;
-      setGalleryBlocks(blocks.map((b) => ({ key: b.key, name: b.name })));
+      setGalleryBlocks(
+        blocks.map((b) => ({ key: b.key, name: blockLabel(b, (k) => i18nInstance.t(k)) })),
+      );
     });
   }, [dropOpen, galleryControl, galleryName, galleryCategory]);
   const scrollerOf = () => view.current?.scroller;
@@ -7550,6 +7563,17 @@ function EditorInner({
                 onInsert={(instr) => {
                   closeDialog();
                   void insertFieldAsking(instr);
+                }}
+              />
+            )}
+            {autoText.tip && !state.edit?.story && (
+              <AutoTextTip
+                tip={autoText.tip}
+                caret={state.edit?.caret ?? null}
+                toClient={toClient}
+                onAccept={() => {
+                  acceptAutoText();
+                  focusDoc();
                 }}
               />
             )}

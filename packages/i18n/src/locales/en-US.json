@@ -10485,6 +10485,138 @@
     "unhide": "Unhide workbook window"
   },
   "blocks": {
+    "tip": "{{text}} – press Enter to insert",
+    "adminCategory": "Administrative documents",
+    "builtin": {
+      "coverRule": {
+        "name": "Cover – Heavy rule",
+        "description": "Large left-aligned title above a heavy rule"
+      },
+      "coverFrame": {
+        "name": "Cover – Centred frame",
+        "description": "Title in a frame in the middle of the page"
+      },
+      "coverPlain": {
+        "name": "Cover – Minimal",
+        "description": "Right-aligned title with a thin rule"
+      },
+      "headerThree": {
+        "name": "Header – Three columns",
+        "description": "Three placeholders: left, centre, right"
+      },
+      "headerTitle": {
+        "name": "Header – Document title",
+        "description": "Document title on the left, rule below"
+      },
+      "headerOrgDate": {
+        "name": "Header – Organization and date",
+        "description": "Organization on the left, date on the right, rule below"
+      },
+      "headerBand": {
+        "name": "Header – Shaded band",
+        "description": "Document title on a light band, page number on the right"
+      },
+      "footerThree": {
+        "name": "Footer – Three columns",
+        "description": "Three placeholders: left, centre, right"
+      },
+      "footerTitlePage": {
+        "name": "Footer – Title and page number",
+        "description": "Document title on the left, page X / Y on the right, rule above"
+      },
+      "footerInternal": {
+        "name": "Footer – Internal use only",
+        "description": "An internal-use notice and the page number in the centre"
+      },
+      "footerContact": {
+        "name": "Footer – Contact details",
+        "description": "Name, address and phone of the organization in the centre, rule above"
+      },
+      "pageBottomCenter": {
+        "name": "Page number – Bottom centre",
+        "description": "Page number in the centre of the footer"
+      },
+      "pageBottomRight": {
+        "name": "Page number – Bottom right",
+        "description": "Page number on the right of the footer"
+      },
+      "pageOfPages": {
+        "name": "Page number – Page X / Y",
+        "description": "Page X / Y in the centre of the footer"
+      },
+      "pageDashes": {
+        "name": "Page number – Between dashes",
+        "description": "– X – in the centre of the footer"
+      },
+      "pageTopCenter": {
+        "name": "Page number – Top centre",
+        "description": "Page number in the centre of the top margin (Vietnamese administrative layout)"
+      },
+      "pageTopRight": {
+        "name": "Page number – Top right",
+        "description": "Page X / Y on the right of the header"
+      },
+      "quoteFrame": {
+        "name": "Quote – Framed",
+        "description": "Quote box on the right with a thin border"
+      },
+      "quoteTint": {
+        "name": "Quote – Light tint",
+        "description": "Quote box on the left, light fill without a border"
+      },
+      "quoteBand": {
+        "name": "Quote – Wide band",
+        "description": "Wide centred quote box, rules above and below"
+      },
+      "tableCalendar": {
+        "name": "Month calendar",
+        "description": "One month, weeks start on Monday, Sundays in red"
+      },
+      "tableMatrix": {
+        "name": "Table – Matrix",
+        "description": "Assignment matrix: tasks in rows, people in columns"
+      },
+      "tableSubheads": {
+        "name": "Table – With subheads",
+        "description": "List in groups (shaded subheads) with right-aligned number columns"
+      },
+      "tableQuarters": {
+        "name": "Table – Quarterly figures",
+        "description": "Indicators with figures for four quarters, horizontal rules only"
+      },
+      "tableList": {
+        "name": "Table – List",
+        "description": "Three columns with a header row: number, content, notes"
+      },
+      "tableSchedule": {
+        "name": "Table – Work schedule",
+        "description": "Four columns: time, content, chair, place"
+      },
+      "adminRecipients": {
+        "name": "Recipients",
+        "description": "“Nơi nhận” block (field 9b): 12 pt bold italic, list at 11 pt"
+      },
+      "adminSignature": {
+        "name": "Signature",
+        "description": "Authority, position, signature and full name of the signer (fields 7a–7c)"
+      },
+      "adminClosing": {
+        "name": "Recipients and signature",
+        "description": "Recipients on the left, signature block on the right"
+      },
+      "adminHeading": {
+        "name": "National heading",
+        "description": "Issuing body and number on the left; national heading, motto, place and date on the right"
+      },
+      "adminTo": {
+        "name": "Addressee",
+        "description": "“Kính gửi:” line at 14 pt"
+      },
+      "adminBasis": {
+        "name": "Legal basis",
+        "description": "Paragraph citing the legal basis of the document, in italics"
+      }
+    },
     "groups": {
       "quickParts": "Building blocks and auto text",
       "header": "Headers",
@@ -10546,6 +10678,7 @@
       "hint": "Type the name of a block in the text and press F3 to insert it. A name cannot contain a comma."
     },
     "organizer": {
+      "tips": "Suggest AutoText while typing its name",
       "title": "Building Blocks Organizer",
       "pick": "Select a building block to see its preview.",
       "edit": "Edit properties…",

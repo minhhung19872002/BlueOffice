@@ -20,6 +20,8 @@ import {
 import { Dialog, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { autoTextTipsOn, setAutoTextTips } from './AutoTextTip';
+import { blockDescription, blockLabel, categoryLabel } from './builtinBlocks';
 import own from './BuildingBlocks.module.css';
 import styles from './Editor.module.css';
 
@@ -71,6 +73,7 @@ export function clearBlockPreviews(): void {
 
 /** Picture of a block drawn by the engine (`buildingBlockPreview`); its text until it arrives. */
 export function BlockPreview({ block, query }: { block: BlockInfo; query: Run }) {
+  const { t } = useTranslation();
   const id = cacheKey(block);
   const blockKey = block.key;
   // The picture fetched for this block; the cache answers at once when it has it.
@@ -97,7 +100,7 @@ export function BlockPreview({ block, query }: { block: BlockInfo; query: Run })
       src={`data:image/png;base64,${png}`}
     />
   ) : (
-    <span className={own.previewText}>{block.text || block.name}</span>
+    <span className={own.previewText}>{block.text || blockLabel(block, t)}</span>
   );
 }
 
@@ -131,14 +134,14 @@ export function BlockGallery({
         {t('blocks.menu.empty')}
       </div>
     );
-  const categories = [...new Set(blocks.map((b) => b.category))];
+  const categories = [...new Set(blocks.map((b) => categoryLabel(b, t)))];
   return (
     <div className={own.gallery} data-testid={`block-gallery-${group}`}>
       {categories.map((c) => (
         <section key={c}>
           <h4 className={own.category}>{c}</h4>
           {blocks
-            .filter((b) => b.category === c)
+            .filter((b) => categoryLabel(b, t) === c)
             .map((b) => (
               <button
                 key={b.key}
@@ -147,12 +150,12 @@ export function BlockGallery({
                 className={own.item}
                 data-block={b.name}
                 data-store={b.store}
-                title={b.description || b.name}
+                title={blockDescription(b, t) || blockLabel(b, t)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onPick(b)}
               >
                 <BlockPreview block={b} query={query} />
-                <span className={own.itemName}>{b.name}</span>
+                <span className={own.itemName}>{blockLabel(b, t)}</span>
               </button>
             ))}
         </section>
@@ -440,11 +443,12 @@ export function BlocksOrganizer({
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState<BlockSpec | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [tips, setTips] = useState(autoTextTipsOn);
   const blocks = [...(list ?? [])].sort(
     (a, b) =>
       a.gallery.localeCompare(b.gallery) ||
       STORE_ORDER[a.store] - STORE_ORDER[b.store] ||
-      a.name.localeCompare(b.name),
+      blockLabel(a, t).localeCompare(blockLabel(b, t)),
   );
   const current = blocks.find((b) => b.key === picked) ?? null;
   const readOnly = !current || current.store === 'builtin';
@@ -546,9 +550,9 @@ export function BlocksOrganizer({
                     setError(null);
                   }}
                 >
-                  <td>{b.name}</td>
+                  <td>{blockLabel(b, t)}</td>
                   <td>{t(galleryLabelKey(b.gallery))}</td>
-                  <td>{b.category}</td>
+                  <td>{categoryLabel(b, t)}</td>
                   <td>{t(`blocks.stores.${b.store}`)}</td>
                 </tr>
               ))}
@@ -583,9 +587,9 @@ export function BlocksOrganizer({
                 <BlockPreview block={current} query={query} />
               </div>
               <p className={own.detail}>
-                <strong>{current.name}</strong>
+                <strong>{blockLabel(current, t)}</strong>
                 <br />
-                {current.description}
+                {blockDescription(current, t)}
               </p>
               <p className={styles.hint}>{t(`blocks.behaviors.${current.behavior}`)}</p>
               {current.store === 'builtin' && (
@@ -593,6 +597,18 @@ export function BlocksOrganizer({
               )}
             </>
           )}
+          <label className={own.tips}>
+            <input
+              type="checkbox"
+              data-testid="organizer-tips"
+              checked={tips}
+              onChange={(e) => {
+                setAutoTextTips(e.target.checked);
+                setTips(e.target.checked);
+              }}
+            />
+            {t('blocks.organizer.tips')}
+          </label>
           {error && (
             <p className={styles.error} role="alert" data-testid="organizer-error">
               {t(blockErrorKey(error) ?? 'blocks.errors.failed')}

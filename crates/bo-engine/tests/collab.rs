@@ -1526,3 +1526,44 @@ fn ranges_follow_a_co_authors_change_or_end() {
     settle(&mut a, &mut b);
     assert_eq!(a.model(), b.model());
 }
+
+/// Building blocks kept in the document (§17.12 glossary) reach the other replica, which can
+/// insert and change them.
+#[test]
+fn document_building_blocks_converge() {
+    let (mut a, mut b) = pair("Kính gửi\nhai");
+    a.cmd(r#"{"cmd":"selectAll"}"#);
+    a.cmd(r#"{"cmd":"saveBuildingBlock","store":"document","spec":{"name":"kg","gallery":"autoTxt","category":"Chung","description":"","behavior":"content"}}"#);
+    settle(&mut a, &mut b);
+    let names = |p: &Peer| -> Vec<String> {
+        let g = p.engine.document().unwrap().glossary.clone().unwrap();
+        g.parts.iter().map(|p| p.props.name.clone()).collect()
+    };
+    assert_eq!(names(&b), ["kg"]);
+    assert_eq!(
+        a.engine
+            .document()
+            .unwrap()
+            .glossary
+            .as_ref()
+            .unwrap()
+            .parts[0]
+            .blocks,
+        b.engine
+            .document()
+            .unwrap()
+            .glossary
+            .as_ref()
+            .unwrap()
+            .parts[0]
+            .blocks
+    );
+    b.cmd(r#"{"cmd":"editBuildingBlock","key":"doc:0","spec":{"name":"kg2","gallery":"autoTxt","category":"Chung","description":"","behavior":"content"}}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(names(&a), ["kg2"]);
+    converged(&a, &b);
+    // Both replicas save it.
+    let bytes = b.engine.save_docx().unwrap();
+    let back = bo_docx::read_docx(&bytes).unwrap();
+    assert_eq!(back.glossary.unwrap().parts[0].props.name, "kg2");
+}

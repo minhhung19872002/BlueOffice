@@ -33,6 +33,7 @@ pub mod design;
 pub mod doc_bookmarks17;
 pub mod doc_chart;
 mod doc_drawing_layout;
+mod doc_drawing_steps;
 mod doc_group;
 pub mod doc_objects;
 mod doc_ole;

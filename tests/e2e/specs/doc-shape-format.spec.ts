@@ -139,15 +139,12 @@ test('a style strip choice restyles in one step; Change Shape keeps it', async (
   await newDocument(page);
   await draw(page, 'rect', [200, 200, 160, 100]);
   const plain = documentXml(await save(page));
-  await page.getByTestId('shape-styles-strip-more').click();
+  await page.getByTestId('shape-styles').click();
   await page.locator('[data-shape-look="raised-C8641B"]').hover();
   await expect(page.getByTestId('drawing-live-preview')).toBeVisible();
   await page.locator('[data-shape-look="raised-C8641B"]').click();
   await expect.poll(async () => documentXml(await save(page))).toContain('<a:outerShdw');
-  await page
-    .locator('[data-command="shape.edit"], [data-testid="shape.edit-menu"]')
-    .first()
-    .click();
+  await page.getByTestId('shape.change-menu').click();
   await page.locator('[data-shape-preset="star5"]').click();
   await expect.poll(async () => documentXml(await save(page))).toContain('prst="star5"');
   await undo(page);
@@ -212,6 +209,7 @@ test('shapes are grouped, turned back into shapes, and laid out by the dialog', 
   await expect.poll(async () => documentXml(await save(page))).not.toContain('<wpg:wgp');
 
   await page.mouse.click(c.x + 200, c.y + 230);
+  await tab(page, 'Shape Format').click();
   await page.getByTestId('picture.wrapMenu-menu').click();
   await page.locator('[data-command="picture.wrapOptions"]').click();
   await page.getByTestId('layout-wrap-tight').click();

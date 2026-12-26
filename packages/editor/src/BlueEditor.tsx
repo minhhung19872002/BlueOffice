@@ -5560,16 +5560,7 @@ function EditorInner({
               })(),
             loadWarps: async () =>
               (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
-            steps: (cmds) => {
-              void (async () => {
-                await controller.current?.atomic(async (s) => {
-                  const since = (await s.run({ cmd: 'historyLen' }))?.count;
-                  for (const cmd of cmds) await s.run(cmd);
-                  if (since !== undefined) await s.run({ cmd: 'mergeHistory', since });
-                });
-                view.current?.focus();
-              })();
-            },
+            steps: (cmds) => void runFocus({ cmd: 'drawingSteps', steps: cmds }),
           }),
         ]
       : [];

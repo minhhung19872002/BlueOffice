@@ -1690,6 +1690,9 @@ impl crate::Engine {
             let r = self.doc_objects_result()?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        if let Some(r) = self.doc_drawing_steps_command(&v)? {
+            return Ok(r);
+        }
         if let Some(r) = self.doc_group_command(&v)? {
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }

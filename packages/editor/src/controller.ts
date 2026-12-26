@@ -178,18 +178,6 @@ export class DocController {
     return degrees === undefined ? undefined : { degrees, knob: knobSide(d) };
   }
 
-  /** The turning handle was let go: one undo step, on the object itself (not its text). */
-  private turnObject(d: DrawingInfo, rotation: number): Promise<void> {
-    return this.atomic(async (steps) => {
-      if (this.last?.story?.kind === 'textBox')
-        await steps.run({
-          cmd: 'selectDrawing',
-          selection: objectSelection(d),
-        });
-      await steps.run({ cmd: 'setDrawingLayout', rotation });
-    });
-  }
-
   /** Show a result produced elsewhere (a collaborator's edit): no scrolling to the caret. */
   external(r: EditResult): void {
     if (r.dirty.length || r.info) this.view.refresh(r.info, r.dirty);
@@ -843,7 +831,8 @@ export class DocController {
         }
         this.objectDrag = null;
         if (e.type === 'up') {
-          if (o.moved && degrees !== o.d.rotation) void this.turnObject(o.d, degrees);
+          if (o.moved && degrees !== o.d.rotation)
+            void this.run({ cmd: 'setDrawingLayout', rotation: degrees });
           else this.showHandles();
           return;
         }

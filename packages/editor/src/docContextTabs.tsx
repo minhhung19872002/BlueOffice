@@ -726,7 +726,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
             menuContent: (close) =>
               live((pick) => (
                 <ShapeFillPanel
-                  color="4472C4"
+                  color="2E75B6"
                   pick={pick}
                   onPicture={() => {
                     close();

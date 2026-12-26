@@ -449,6 +449,30 @@ impl Engine {
         Ok(true)
     }
 
+    /// The open text box and the selection in it.
+    pub(crate) fn open_box_place(&self) -> Option<(usize, usize, usize, Selection)> {
+        let b = self.textbox.as_ref()?;
+        Some((b.para, b.at, b.page, b.sub.selection()))
+    }
+
+    /// Open the text box of [`Self::open_box_place`] again after a command on its shape; `None`:
+    /// the shape is no more, or has no text now.
+    pub(crate) fn open_box_again(
+        &mut self,
+        (para, at, page, selection): (usize, usize, usize, Selection),
+    ) -> Result<Option<EditResult>> {
+        let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
+        if s.text_box_story(para, at).is_none() {
+            return Ok(None);
+        }
+        let page = self.drawing_frame(para, at).map_or(page, |d| d.page);
+        self.open_shape_text(para, at, page, None)?;
+        if let Some(b) = self.textbox.as_mut() {
+            b.sub.set_selection(selection);
+        }
+        self.box_result(Vec::new(), None).map(Some)
+    }
+
     /// Text typed while exactly one drawing object is selected. Measured in the reference
     /// application: it goes into a shape, in place of the text the shape has; beside a line, a
     /// picture or a group it goes to the anchor. The object itself is never replaced.

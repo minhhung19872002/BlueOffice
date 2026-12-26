@@ -148,23 +148,25 @@ fn move_with_text_keeps_the_place_on_the_page() {
     }
 }
 
+/// Points of the first wrap polygon of a document tree.
+fn polygon_points(v: &Value) -> Option<usize> {
+    match v {
+        Value::Object(m) => m
+            .get("polygon_points")
+            .and_then(Value::as_array)
+            .map(Vec::len)
+            .or_else(|| m.values().find_map(polygon_points)),
+        Value::Array(a) => a.iter().find_map(polygon_points),
+        _ => None,
+    }
+}
+
 #[test]
 fn tight_text_follows_the_outline_of_a_shape() {
     let polygon = |e: &Engine| {
         let d = e.document().expect("doc");
         let v = serde_json::to_value(&d.sections[0].blocks).expect("json");
-        fn find(v: &Value) -> Option<usize> {
-            match v {
-                Value::Object(m) => m
-                    .get("polygon_points")
-                    .and_then(Value::as_array)
-                    .map(Vec::len)
-                    .or_else(|| m.values().find_map(find)),
-                Value::Array(a) => a.iter().find_map(find),
-                _ => None,
-            }
-        }
-        find(&v).unwrap_or(0)
+        polygon_points(&v).unwrap_or(0)
     };
     let mut e = with_shape("triangle");
     ok(&mut e, &json!({"cmd": "pictureWrap", "wrap": "tight"}));
@@ -287,4 +289,75 @@ fn a_picture_has_a_frame_a_layout_and_a_preview() {
         &json!({"cmd": "drawingPreview", "steps": [{"cmd": "pictureQuickStyle", "index": 1}]}),
     );
     assert!(p["drawingPreview"]["svg"].is_string(), "{p}");
+}
+
+/// Text typed in the shape at the selection.
+fn type_text(e: &mut Engine, text: &str) {
+    ok(e, &json!({"cmd": "insertText", "text": text}));
+}
+
+fn shape_text(e: &Engine) -> Value {
+    serde_json::to_value(&e.document().expect("doc").sections[0].blocks).expect("json")
+}
+
+/// A command on a shape whose text is being typed comes after the typing in the undo order, and
+/// the caret stays in the text.
+#[test]
+fn commands_on_a_shape_with_open_text_undo_in_order() {
+    let mut e = with_shape("cloud");
+    type_text(&mut e, "Blue");
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "shapeTextWarp", "preset": "textWave1"}),
+    );
+    assert_eq!(r["story"]["kind"], "textBox");
+    assert_eq!(r["selection"]["focus"]["o"], 4);
+    type_text(&mut e, "Office");
+    let saved = |e: &Engine| shape_text(e).to_string();
+    assert!(saved(&e).contains("BlueOffice") && saved(&e).contains("textWave1"));
+    ok(&mut e, &json!({"cmd": "undo"}));
+    assert!(!saved(&e).contains("Office") && saved(&e).contains("textWave1"));
+    ok(&mut e, &json!({"cmd": "undo"}));
+    assert!(saved(&e).contains("Blue") && !saved(&e).contains("textWave1"));
+    ok(&mut e, &json!({"cmd": "undo"}));
+    assert!(!saved(&e).contains("Blue"));
+}
+
+/// The text fill given while the text is open is kept by what is typed next.
+#[test]
+fn text_typed_after_a_text_fill_keeps_it() {
+    let mut e = with_shape("rect");
+    type_text(&mut e, "a");
+    ok(&mut e, &json!({"cmd": "shapeTextFill", "color": "C00000"}));
+    type_text(&mut e, "b");
+    ok(&mut e, &json!({"cmd": "closeTextBox"}));
+    let bytes = e.save_docx().expect("save");
+    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).expect("zip");
+    let xml =
+        String::from_utf8_lossy(&pkg.part("/word/document.xml").expect("part").data).into_owned();
+    assert!(xml.contains("C00000") && xml.contains("ab"), "{xml}");
+}
+
+#[test]
+fn drawing_steps_are_one_undo_step() {
+    let mut e = with_shape("rect");
+    type_text(&mut e, "a");
+    let before = shape_text(&e);
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "drawingSteps", "steps": [
+            {"cmd": "pictureShapeFill", "color": "C00000"},
+            {"cmd": "shapeEffect", "kind": "shadow", "preset": "outerBottom"},
+            {"cmd": "shapeTextFill", "color": "FFFFFF"},
+        ]}),
+    );
+    assert_eq!(r["story"]["kind"], "textBox");
+    assert_ne!(shape_text(&e), before);
+    ok(&mut e, &json!({"cmd": "undo"}));
+    assert_eq!(shape_text(&e), before);
+    // Only commands on drawing objects.
+    for steps in [json!([]), json!([{"cmd": "selectAll"}])] {
+        let v = json!({"cmd": "drawingSteps", "steps": steps});
+        assert!(e.command_json(&v.to_string()).is_err());
+    }
 }

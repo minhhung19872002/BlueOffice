@@ -234,6 +234,8 @@ export type PictureCommand =
     }
   /** Layout dialog: any part of the position, wrapping and size, one undo step. */
   | ({ cmd: 'setDrawingLayout' } & Partial<Omit<DrawingLayout, 'original'>>)
+  /** Several commands on the object at the selection as one undo step. */
+  | { cmd: 'drawingSteps'; steps: import('./types').EditCommand[] }
   /** Queries (`DRAWING_QUERY_COMMANDS`): `drawingLayout`, `drawingPreview`, `textWarps`. */
   | { cmd: 'drawingLayout' }
   | { cmd: 'drawingPreview'; steps: import('./types').EditCommand[] }

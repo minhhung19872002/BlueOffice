@@ -228,6 +228,9 @@ fn pos(p: bo_edit::Pos) -> (u32, u32) {
     )
 }
 
+/// Balloon text of a tracked cell deletion (§17.13.5.3 cellDel).
+pub(crate) const DELETED_CELLS: &str = "Deleted Cells";
+
 impl MarkupOptions {
     /// Version of the text laid out for this mode.
     pub fn layout_view(&self) -> RevisionView {
@@ -346,7 +349,7 @@ impl MarkupOptions {
                     // Table cell changes are named in their balloon (black-box, all markup:
                     // "Inserted Cells", "Deleted Cells", "Merged Cells", "Split Cells").
                     RevKind::CellInsert => "Inserted Cells".to_owned(),
-                    RevKind::CellDelete => "Deleted Cells".to_owned(),
+                    RevKind::CellDelete => DELETED_CELLS.to_owned(),
                     RevKind::CellMerge if r.detail.contains(&"split") => "Split Cells".to_owned(),
                     RevKind::CellMerge => "Merged Cells".to_owned(),
                     _ if kind == MarkKind::Format => format_text(&r.detail),

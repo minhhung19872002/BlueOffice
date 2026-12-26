@@ -256,8 +256,11 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
           setState((s) => ({ ...s, touch: !s.touch }));
           return;
         case 'draw.canvas': {
-          putDown();
+          // With the pen in hand: that shows where the canvas is.
+          h.onTool();
           take(await h.run({ cmd: 'insertCanvas' }));
+          setPicks(NOTHING);
+          setState((s) => ({ ...s, tool: 'pen' }));
           return;
         }
         case 'draw.replay': {
@@ -316,7 +319,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
           if (id !== 'draw.lasso') setPicks(NOTHING);
       }
     },
-    [pick, putDown, take],
+    [pick, take],
   );
 
   useEffect(() => {

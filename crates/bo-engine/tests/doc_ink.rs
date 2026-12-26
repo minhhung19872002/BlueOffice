@@ -481,10 +481,10 @@ fn kinds(e: &Engine) -> Vec<String> {
 #[test]
 fn a_canvas_holds_the_ink_drawn_on_it() {
     let (mut e, [x, y, w, h]) = canvas_doc();
-    // As wide as the text (A4 or Letter with its margins), and selected.
+    // As wide as the text (A4 or Letter with its margins); the caret is behind it.
     assert!(w > 400.0 && h > 200.0, "{w} x {h}");
     assert_eq!(kinds(&e), ["canvas"]);
-    assert!(e.doc_objects().unwrap()[0].selected);
+    assert!(!e.doc_objects().unwrap()[0].selected);
 
     add(
         &mut e,
@@ -519,10 +519,10 @@ fn a_canvas_holds_the_ink_drawn_on_it() {
     // One undo step each: the paragraph, the stroke, the canvas.
     run(&mut e, &json!({"cmd": "undo"}));
     run(&mut e, &json!({"cmd": "undo"}));
-    assert!(ink(&mut e).is_empty());
+    assert_eq!(ink(&mut e), Vec::<Value>::new());
     assert_eq!(kinds(&e), ["canvas"]);
     run(&mut e, &json!({"cmd": "undo"}));
-    assert!(kinds(&e).is_empty());
+    assert_eq!(kinds(&e), Vec::<String>::new());
 }
 
 #[test]
@@ -588,7 +588,7 @@ fn ink_on_a_canvas_is_erased_moved_converted_and_hidden_there() {
     run(&mut e, &json!({"cmd": "undo"}));
 
     run(&mut e, &json!({"cmd": "deleteInk"}));
-    assert!(ink(&mut e).is_empty());
+    assert_eq!(ink(&mut e), Vec::<Value>::new());
     assert_eq!(kinds(&e), ["canvas"]);
 }
 

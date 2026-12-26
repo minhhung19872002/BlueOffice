@@ -308,18 +308,6 @@ pub(crate) fn w_node(
                 chart_graphic(&rid)
             )
         }
-        // Ink on a canvas (`crate::canvas`): `xfrm` and the part `r:id`.
-        "contentPart" => {
-            let x = xfrm_of(el);
-            let at = pair(x.and_then(|x| kid(x, "off")), "x", "y").unwrap_or((0, 0));
-            let ext = pair(x.and_then(|x| kid(x, "ext")), "cx", "cy").unwrap_or((1, 1));
-            let rot = x.and_then(|x| x.attr("rot")).and_then(|v| v.parse().ok());
-            el.attr("r:id")
-                .and_then(&mut *blip)
-                .map_or_else(String::new, |rid| {
-                    crate::ink::ink_node(me, &rid, at, ext, rot.unwrap_or(0))
-                })
-        }
         // §20.2.2.5 pic: nvPicPr, blipFill, spPr.
         "pic" => {
             let part = |local: &str, blip: &mut dyn FnMut(&str) -> Option<String>| {

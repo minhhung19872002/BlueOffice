@@ -1257,7 +1257,10 @@ impl Writer<'_> {
                 })
             };
             if canvas {
-                crate::canvas::canvas_graphic(&bytes, size, &mut next, &mut blip)?
+                {
+                    let part = |n: &str| media.get(n).map(|b| b.to_vec());
+                    crate::canvas::canvas_graphic(&bytes, size, &mut next, &mut blip, &part)?
+                }
             } else {
                 crate::group::group_graphic(&bytes, size, &mut next, &mut blip)?
             }

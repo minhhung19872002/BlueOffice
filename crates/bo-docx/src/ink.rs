@@ -72,17 +72,13 @@ pub(crate) fn ink_graphic(img: &Image, rid: &str) -> String {
 }
 
 /// Ink on a canvas in its choice ([MS-ODRAWXML] wordprocessingInk): the content part of
-/// relationship `rid` with its frame.
-pub(crate) fn ink_node(
-    id: u32,
-    rid: &str,
-    (x, y): (i64, i64),
-    (w, h): (i64, i64),
-    rotation: i32,
-) -> String {
-    let rot = crate::canvas::turn(rotation);
+/// relationship `rid` with its frame; for consumers that do not know ink, its strokes as a shape.
+pub(crate) fn ink_node(id: u32, rid: &str, i: &crate::canvas::CanvasInk, ink: &[u8]) -> String {
+    let [x, y, w, h] = i.rect;
+    let rot = crate::canvas::turn(i.rotation);
+    let fallback = freeform(ink, i, id).unwrap_or_default();
     format!(
-        "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice xmlns:wpi=\"{WPI_NS}\" Requires=\"wpi\"><w14:contentPart xmlns:w14=\"{W14_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"><w14:nvContentPartPr><w14:cNvPr id=\"{id}\" name=\"Ink {id}\"/><w14:cNvContentPartPr/></w14:nvContentPartPr><w14:xfrm{rot}><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{}\" cy=\"{}\"/></w14:xfrm></w14:contentPart></mc:Choice><mc:Fallback/></mc:AlternateContent>",
+        "<mc:AlternateContent xmlns:mc=\"{MC_NS}\"><mc:Choice xmlns:wpi=\"{WPI_NS}\" Requires=\"wpi\"><w14:contentPart xmlns:w14=\"{W14_NS}\" xmlns:r=\"{R_NS}\" r:id=\"{rid}\"><w14:nvContentPartPr><w14:cNvPr id=\"{id}\" name=\"Ink {id}\"/><w14:cNvContentPartPr/></w14:nvContentPartPr><w14:xfrm{rot}><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{}\" cy=\"{}\"/></w14:xfrm></w14:contentPart></mc:Choice><mc:Fallback>{fallback}</mc:Fallback></mc:AlternateContent>",
         w.max(1),
         h.max(1)
     )
@@ -104,6 +100,43 @@ pub(crate) fn fallback_vml(ink: &[u8], img: &Image, id: u32, place: &str) -> Opt
         place,
     )?;
     Some(format!("<w:pict xmlns:v=\"{V_NS}\">{shape}</w:pict>"))
+}
+
+/// The strokes as a `wps:wsp` with a path of its own (ECMA-376 Part 1, §20.1.9.8 custGeom) in the
+/// colour and nominal width of the first stroke.
+fn freeform(ink: &[u8], i: &crate::canvas::CanvasInk, id: u32) -> Option<String> {
+    let traces = InkDoc::parse(ink)?.traces();
+    let first = traces.iter().find(|t| !t.samples.is_empty())?;
+    let [x, y, w, h] = i.rect;
+    let (w, h) = (w.max(1), h.max(1));
+    let fit = Placement::fit(&traces, w as f64, h as f64)?;
+    let mut path = String::new();
+    for t in traces.iter().filter(|t| !t.samples.is_empty()) {
+        // A dot is a line to itself, so that the round cap shows.
+        let dot = (t.samples.len() == 1).then(|| &t.samples[0]);
+        for (n, s) in t.samples.iter().chain(dot).enumerate() {
+            let (px, py) = fit.map(s.x, s.y);
+            let to = if n == 0 { "moveTo" } else { "lnTo" };
+            let _ = write!(
+                path,
+                "<a:{to}><a:pt x=\"{}\" y=\"{}\"/></a:{to}>",
+                px.round() as i64,
+                py.round() as i64
+            );
+        }
+    }
+    let alpha = match first.brush.opacity() {
+        o if o < 1.0 => format!("<a:alpha val=\"{}\"/>", (o * 100_000.0).round() as i64),
+        _ => String::new(),
+    };
+    // §20.1.2.2.24 ln: width in EMU, at most 1584 points.
+    let width = (first.brush.width * fit.scale.0.midpoint(fit.scale.1)).clamp(3_175.0, 2.0e7);
+    Some(format!(
+        "<wps:wsp><wps:cNvPr id=\"{id}\" name=\"Ink {id}\"/><wps:cNvSpPr/><wps:spPr><a:xfrm{}><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{w}\" cy=\"{h}\"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l=\"0\" t=\"0\" r=\"r\" b=\"b\"/><a:pathLst><a:path w=\"{w}\" h=\"{h}\" fill=\"none\">{path}</a:path></a:pathLst></a:custGeom><a:noFill/><a:ln w=\"{}\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"{}\">{alpha}</a:srgbClr></a:solidFill><a:round/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp>",
+        crate::canvas::turn(i.rotation),
+        width.round() as i64,
+        first.brush.hex(),
+    ))
 }
 
 /// The strokes in a frame of (`w`, `h`) EMU as a `v:shape` (ECMA-376 Part 4, §19.1.2.19): one path

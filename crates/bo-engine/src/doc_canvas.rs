@@ -262,7 +262,8 @@ impl crate::Engine {
         self.relayout().map_err(|e| e.to_string())
     }
 
-    /// Put an empty canvas as wide as the text at the caret; it is selected.
+    /// Put an empty canvas as wide as the text at the caret, which goes behind it: selected, it
+    /// would be covered by the selection while it is drawn on.
     pub(crate) fn insert_canvas(&mut self) -> Result<(), String> {
         let s = self.session.as_ref().ok_or("inkPlace")?;
         let para = s.selection().ordered().0.para;
@@ -288,8 +289,10 @@ impl crate::Engine {
         let name = self.new_group_name(&[]).ok_or("inkPlace")?;
         let tree = bo_docx::empty_canvas((emu(rect[2]), emu(rect[3])));
         let s = self.session.as_mut().ok_or("inkPlace")?;
-        s.insert_chart(vec![(name.clone(), Arc::new(tree))], frame(name, rect))
-            .map(|_| ())
-            .map_err(|e| e.to_string())
+        let new = s
+            .insert_chart(vec![(name.clone(), Arc::new(tree))], frame(name, rect))
+            .map_err(|e| e.to_string())?;
+        s.set_selection(bo_edit::Selection::caret(new.ordered().1));
+        Ok(())
     }
 }

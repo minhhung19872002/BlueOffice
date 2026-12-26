@@ -298,6 +298,8 @@ fn a_canvas_is_read_kept_and_written_at_the_size_it_is_shown_at() {
     assert!(main.contains("Requires=\"wpc\"") && main.contains("<wpg:wgp>"));
     assert!(!main.contains("<wpg:grpSp>"));
     assert!(main.contains("<v:group "));
+    // Consumers that know canvases but no ink get the stroke as a freeform.
+    assert!(main.contains("<mc:Fallback><wps:wsp>") && main.contains("<a:custGeom>"));
     assert!(has_ink_type(&out, 1));
     let again = read_docx(&out).unwrap();
     let img = images(&again)[0].clone();

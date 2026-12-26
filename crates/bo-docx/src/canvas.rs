@@ -222,12 +222,14 @@ fn shown(tree: &[u8], (cx, cy): (i64, i64)) -> Option<Vec<XmlElement>> {
 }
 
 /// The `a:graphic` holding the `wpc:wpc` of canvas `tree` in a frame of `size` EMU; `id` and
-/// `blip` as for [`crate::group::group_graphic`], `blip` also giving the ids of ink parts.
+/// `blip` as for [`crate::group::group_graphic`], `blip` also giving the ids of ink parts, whose
+/// InkML `part` gives.
 pub(crate) fn canvas_graphic(
     tree: &[u8],
     size: (i64, i64),
     id: &mut u32,
     blip: &mut dyn FnMut(&str) -> Option<String>,
+    part: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> Option<String> {
     let mut out = format!(
         "<a:graphic xmlns:a=\"{A_NS}\"><a:graphicData uri=\"{WPC_NS}\"><wpc:wpc xmlns:wpc=\"{WPC_NS}\" xmlns:wpg=\"{}\" xmlns:wps=\"{}\"><wpc:bg/><wpc:whole/>",
@@ -235,6 +237,14 @@ pub(crate) fn canvas_graphic(
         crate::shape::WPS_NS
     );
     for c in shown(tree, size)? {
+        if c.local() == "contentPart" {
+            let Some(i) = ink_of(&c, 0) else { continue };
+            if let (Some(rid), Some(ink)) = (blip(&i.part), part(&i.part)) {
+                out.push_str(&crate::ink::ink_node(*id, &rid, &i, &ink));
+                *id += 1;
+            }
+            continue;
+        }
         let xml = w_node(&c, id, blip);
         // [MS-ODRAWXML] wordprocessingCanvas: a group on a canvas is a `wpg:wgp`.
         if c.local() == "grpSp" {

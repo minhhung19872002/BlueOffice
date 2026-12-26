@@ -398,7 +398,7 @@ describe('picked ink', () => {
     expect([edge.getAttribute('x'), edge.getAttribute('y')]).toEqual(['50', '60']);
     await h.exec('draw.canvas');
     expect(h.edits()).toEqual([{ cmd: 'insertCanvas' }]);
-    // The new canvas is selected: the pen is down.
-    expect(screen.queryAllByTestId('draw-layer')).toHaveLength(0);
+    // The pen is taken: the next stroke can go onto it.
+    expect(h.registry.isChecked('draw.pen', {})).toBe(true);
   });
 });

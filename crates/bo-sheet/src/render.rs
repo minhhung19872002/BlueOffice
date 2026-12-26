@@ -14,11 +14,12 @@
 //! with a transform (§18.8.1 `textRotation`).
 
 use crate::cell_layout::{
-    layout_line, rotated_extent, rotation_degrees, shrink_scale, Place, RotatedLine,
+    layout_line, mirrored_rotation, rotated_extent, rotation_degrees, shrink_scale, wrap_lines,
+    Place, RotatedLine,
 };
 use crate::cf::CellFormat;
 use crate::color::resolve_color;
-use crate::geometry::{col_to_letters, Rect, SheetGeometry, PT_PER_PX};
+use crate::geometry::{col_to_letters, Rect, SheetGeometry, SheetMetrics, PT_PER_PX};
 use crate::numfmt::{format_code, FormatOptions, Formatted, Locale, NumberFormat};
 use crate::viewport::{PaneKind, PaneRegion, ViewLayout, Viewport};
 use bo_model::sheet::{
@@ -177,44 +178,74 @@ pub fn format_cell(wb: &Workbook, cell: &Cell, locale: &Locale) -> Formatted {
     )
 }
 
-/// Width and height in points that the displayed text of `cell` needs,
-/// cell padding included (column / row AutoFit).
+/// Width and height in points that the displayed text of `cell` needs in a column `col_width`
+/// wide, cell padding included (column / row AutoFit). Wrapped text keeps the lines it has in
+/// that column. Measured black-box with "Hello world" in Calibri 11: 55.8 × 14.4 pt upright,
+/// 51 × 48.6 at 45°, 19.2 × 55.8 at 90°, one indent 7.2 pt wider.
 pub fn measure_cell(
     wb: &Workbook,
     cell: &Cell,
     fonts: &mut FontManager,
     locale: &Locale,
+    metrics: SheetMetrics,
+    col_width: f64,
 ) -> (f64, f64) {
     let text = format_cell(wb, cell, locale).text;
-    let font = wb
-        .styles
-        .xf(cell.style)
+    let xf = wb.styles.xf(cell.style);
+    let align = xf.and_then(|x| x.alignment.clone()).unwrap_or_default();
+    let font = xf
         .and_then(|x| wb.styles.fonts.get(x.font_id as usize))
         .or_else(|| wb.styles.fonts.first())
         .cloned()
         .unwrap_or_default();
     let size = font.size.unwrap_or(11.0);
     let name = font.name.unwrap_or_else(|| "Calibri".into());
-    let lines: Vec<&str> = text.split('\n').collect();
-    let n = lines.len() as f64;
-    let Some(face) = fonts.resolve(&name, font.bold, font.italic) else {
-        let chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
-        return (chars * size * 0.55 + 6.0, n * size * 1.3 + 2.0);
+    let face = fonts.resolve(&name, font.bold, font.italic);
+    let mut measure = |t: &str| match face {
+        Some(face) => f64::from(fonts.measure(face, t, size as f32)),
+        None => t.chars().count() as f64 * size * 0.55,
     };
-    let w = lines
-        .iter()
-        .map(|l| f64::from(fonts.measure(face, l, size as f32)))
-        .fold(0.0, f64::max);
-    let info = fonts.info(face);
-    let upem = f64::from(info.units_per_em.max(1));
-    let line_h = f64::from(
-        i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap.max(0)),
-    ) * size
-        / upem;
-    (
-        w + 6.0 * PT_PER_PX,
-        ((line_h * n) / PT_PER_PX).ceil() * PT_PER_PX + 2.0 * PT_PER_PX,
-    )
+    let pad = 6.0 * PT_PER_PX;
+    let indent = f64::from(align.indent.unwrap_or(0)) * metrics.indent_pt;
+    let rotation = align
+        .text_rotation
+        .filter(|r| *r != 0 && (*r <= 180 || *r == 255));
+    let is_number = matches!(cell.value, CellValue::Number(_));
+    let mut lines: Vec<String> = if rotation == Some(255) {
+        let one = |c: char| c.to_string();
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .map(one)
+            .collect()
+    } else if rotation.is_some() {
+        vec![text.replace('\n', " ")]
+    } else if align.wrap_text && !is_number {
+        let avail = (col_width - 4.0 * PT_PER_PX - indent).max(1.0);
+        wrap_lines(&text, avail, &mut measure)
+    } else {
+        text.split('\n').map(str::to_owned).collect()
+    };
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    let w = lines.iter().map(|l| measure(l)).fold(0.0, f64::max);
+    let line_h = face.map_or(size * 1.3, |face| {
+        let info = fonts.info(face);
+        let upem = f64::from(info.units_per_em.max(1));
+        let units =
+            i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap.max(0));
+        f64::from(units) * size / upem
+    });
+    let px = |pt: f64| (pt / PT_PER_PX).ceil() * PT_PER_PX;
+    let h = line_h * lines.len() as f64;
+    match rotation.and_then(rotation_degrees) {
+        Some(deg) => {
+            let (bw, bh) = rotated_extent(w, h, deg);
+            let ends = 4.0 * PT_PER_PX * deg.to_radians().sin().abs();
+            (bw + pad + indent, px(bh + ends) + 2.0 * PT_PER_PX)
+        }
+        None => (w + pad + indent, px(h) + 2.0 * PT_PER_PX),
+    }
 }
 
 /// Render the visible cells of sheet `sheet` into one display-list page whose
@@ -1779,13 +1810,29 @@ impl Renderer<'_> {
         };
         let rect = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
         let pad = 2.0 * PT_PER_PX;
-        let indent =
-            f64::from(align.indent.unwrap_or(0)) * 3.0 * self.geom.metrics.mdw_px * PT_PER_PX;
+        let indent = f64::from(align.indent.unwrap_or(0)) * self.geom.metrics.indent_pt;
         let info = self.fonts.info(face).clone();
         let upem = f64::from(info.units_per_em.max(1));
         let rotation = align
             .text_rotation
-            .filter(|r| *r != 0 && (*r <= 180 || *r == 255));
+            .filter(|r| *r != 0 && (*r <= 180 || *r == 255))
+            .map(|r| if p.rtl { mirrored_rotation(r) } else { r });
+        // Turned text and numbers of the General alignment stand where the line starts from the
+        // bottom of the cell: rising text at the left and falling text at the right, straight up
+        // at the right and straight down at the left, all the other way round in a right-to-left
+        // sheet; stacked text in the middle (measured black-box).
+        let general = matches!(align.horizontal.as_deref(), None | Some("general"));
+        let halign = match rotation {
+            Some(255) if general => HAlign::Center,
+            Some(r) if general && halign != HAlign::Center => {
+                if matches!(r, 1..=89 | 180) == p.rtl {
+                    HAlign::Right
+                } else {
+                    HAlign::Left
+                }
+            }
+            _ => halign,
+        };
         // §18.8.1 alignment/@shrinkToFit: scale the font down until the (unwrapped,
         // possibly rotated) text fits the cell width.
         if align.shrink_to_fit && !align.wrap_text && rotation != Some(255) {
@@ -1902,23 +1949,7 @@ impl Renderer<'_> {
             fmt.text.clone()
         };
         if align.wrap_text && !is_number {
-            for para in text.split('\n') {
-                let mut cur = String::new();
-                for word in para.split(' ') {
-                    let cand = if cur.is_empty() {
-                        word.to_owned()
-                    } else {
-                        format!("{cur} {word}")
-                    };
-                    if !cur.is_empty() && self.measure(face, &cand, size) > avail {
-                        lines.push(std::mem::take(&mut cur));
-                        cur = word.to_owned();
-                    } else {
-                        cur = cand;
-                    }
-                }
-                lines.push(cur);
-            }
+            lines = wrap_lines(&text, avail, &mut |t| self.measure(face, t, size));
         } else {
             lines.push(single.text.clone());
         }
@@ -2780,6 +2811,117 @@ mod tests {
         // Row 7 is blue across the visible columns; column F green on the other rows.
         assert!(fill(0, 0, 255) >= 5, "row style");
         assert!(fill(0, 255, 0) >= 5, "column style");
+    }
+
+    /// Bounding box of the only turned line of a sheet with `text` in C3, drawn at 0,0.
+    fn turned(value: CellValue, rotation: u32, rtl: bool) -> (Rect, f64) {
+        let mut wb = workbook();
+        let xf = wb.styles.add_xf(CellXf {
+            alignment: Some(CellAlignment {
+                text_rotation: Some(rotation),
+                ..CellAlignment::default()
+            }),
+            ..CellXf::default()
+        });
+        let ws = &mut wb.sheets[0];
+        ws.cells.clear();
+        ws.set_cell(2, 2, Cell::new(value).with_style(xf));
+        ws.rows.entry(2).or_default().height = Some(80.0);
+        ws.rows.entry(2).or_default().custom_height = true;
+        ws.views = vec![SheetView {
+            right_to_left: rtl,
+            ..SheetView::default()
+        }];
+        let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+        let vp = Viewport::new(400.0, 200.0);
+        let page = render_viewport(&wb, 0, &geom, &vp, &RenderOptions::default(), &mut fonts());
+        let i = page
+            .commands
+            .iter()
+            .position(|c| matches!(c, Command::PushTransform { .. }))
+            .expect("rotation transform");
+        let (Command::PushTransform { m }, Command::PushClip { x, y, w, h }) =
+            (&page.commands[i], &page.commands[i - 1])
+        else {
+            panic!("a clip and a transform");
+        };
+        let cell = Rect {
+            x: f64::from(*x),
+            y: f64::from(*y),
+            w: f64::from(*w),
+            h: f64::from(*h),
+        };
+        // Middle of the line within the cell, 0 left to 1 right, and the sine on the screen.
+        let middle = (f64::from(m[4]) - cell.x) / cell.w;
+        (Rect { x: middle, ..cell }, -f64::from(m[1]))
+    }
+
+    #[test]
+    fn turned_text_of_the_general_alignment_and_right_to_left() {
+        if fonts().is_empty() {
+            return;
+        }
+        let text = || CellValue::Text("Ab".into());
+        // (stored rotation, right-to-left, rises, at the left), as the reference draws them.
+        for (rotation, rtl, rises, left) in [
+            (45, false, true, true),
+            (20, false, true, true),
+            (135, false, false, false),
+            (90, false, true, false),
+            (180, false, false, true),
+            (135, true, true, false),
+            (45, true, false, true),
+            (90, true, true, true),
+            (180, true, false, false),
+        ] {
+            for value in [text(), CellValue::Number(12.0)] {
+                let (at, sin) = turned(value, rotation, rtl);
+                assert_eq!(sin > 0.0, rises, "{rotation} {rtl}");
+                assert_eq!(at.x < 0.5, left, "{rotation} {rtl}");
+            }
+            let (at, _) = turned(CellValue::Bool(true), rotation, rtl);
+            assert!((at.x - 0.5).abs() < 1e-3, "{rotation} {rtl}");
+        }
+    }
+
+    #[test]
+    fn autofit_counts_the_indent_the_rotation_and_the_wrapped_lines() {
+        let mut fm = fonts();
+        if fm.is_empty() {
+            return;
+        }
+        let mut wb = workbook();
+        let metrics = SheetMetrics::from_styles(&wb.styles, &mut fm);
+        let mut size = |text: &str, a: CellAlignment, col: f64| {
+            let xf = wb.styles.add_xf(CellXf {
+                alignment: Some(a),
+                ..CellXf::default()
+            });
+            let cell = Cell::new(CellValue::Text(text.into())).with_style(xf);
+            measure_cell(&wb, &cell, &mut fm, &Locale::default(), metrics, col)
+        };
+        let plain = CellAlignment::default;
+        let (w, h) = size("Hello world", plain(), 50.0);
+        let indented = CellAlignment {
+            indent: Some(2),
+            ..plain()
+        };
+        let (w2, h2) = size("Hello world", indented, 50.0);
+        assert!((w2 - w - 2.0 * metrics.indent_pt).abs() < 1e-6 && h2 == h);
+        // Three spaces of Calibri 11 (7.46 pt), not three digits (15.75 pt).
+        assert!((7.0..8.0).contains(&metrics.indent_pt), "{metrics:?}");
+        let up = CellAlignment {
+            text_rotation: Some(90),
+            ..plain()
+        };
+        let (wu, hu) = size("Hello world", up, 50.0);
+        assert!(wu < 22.0 && (hu - w).abs() < 3.0, "{wu} {hu} {w}");
+        let wrapped = CellAlignment {
+            wrap_text: true,
+            ..plain()
+        };
+        let (ww, hw) = size("Hello world", wrapped, 50.0);
+        assert!(ww < w && hw > 1.8 * h - 3.0, "{ww} {hw} {h}");
     }
 
     #[test]

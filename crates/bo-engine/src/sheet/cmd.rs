@@ -6351,12 +6351,15 @@ impl SheetEngine {
 
     fn autofit(&mut self, sheet: usize, rows: bool, first: u32, last: u32) -> Result<Value> {
         let locale = self.locale;
-        let metrics = self.geometry(sheet)?.metrics;
+        let geom = self.geometry(sheet)?.clone();
+        let metrics = geom.metrics;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
             .sheets
             .get(sheet)
             .ok_or(EngineError::PageOutOfRange(sheet))?;
+        // A sheet whose rows without a height are all as high as each other keeps the number.
+        let own_default = ws.format.custom_height;
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -6364,8 +6367,13 @@ impl SheetEngine {
                 let mut h: f64 = 0.0;
                 for (&(rr, cc), cell) in ws.cells.range((r, 0)..=(r, MAX_COLS)) {
                     if non_empty(cell) && !in_merge(rr, cc) {
+                        let width = geom.col_width(cc);
+                        let fonts = &mut self.fonts;
                         h = h.max(
-                            bo_sheet::render::measure_cell(wb, cell, &mut self.fonts, &locale).1,
+                            bo_sheet::render::measure_cell(
+                                wb, cell, fonts, &locale, metrics, width,
+                            )
+                            .1,
                         );
                     }
                 }
@@ -6385,7 +6393,10 @@ impl SheetEngine {
             let mut widths = std::collections::HashMap::<u32, f64>::new();
             for (&(rr, cc), cell) in &ws.cells {
                 if cc >= first && cc <= last && non_empty(cell) && !in_merge(rr, cc) {
-                    let w = bo_sheet::render::measure_cell(wb, cell, &mut self.fonts, &locale).0;
+                    let width = geom.col_width(cc);
+                    let fonts = &mut self.fonts;
+                    let w =
+                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0;
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }
@@ -6408,11 +6419,15 @@ impl SheetEngine {
         self.edit(sheet, Recalc::No, |wb, _| {
             bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
                 for (i, s) in &sizes {
-                    if rows {
+                    if rows && own_default {
                         bo_sheet::rowcol::set_row_height(ws, *i, *i, *s);
-                    } else {
+                    } else if !rows {
                         bo_sheet::rowcol::set_col_width(ws, &metrics, *i, *i, *s);
                     }
+                }
+                // The row follows its text again, as it did before somebody set its height.
+                if let (true, false, Some(end)) = (rows, own_default, sizes.last()) {
+                    bo_sheet::rowcol::free_row_height(ws, first, end.0);
                 }
             });
             Ok(json!({ "ok": true, "sizes": sizes }))
@@ -7513,6 +7528,25 @@ mod tests {
         );
         let w = e.geometry(0).unwrap().col_width(0);
         assert!(w > 150.0, "autofit width {w}");
+        // A row set by hand follows its wrapped text again.
+        let at = rng(8, 1, 8, 1);
+        e.set_input(0, 8, 1, "several words that need lines")
+            .unwrap();
+        run(
+            &mut e,
+            json!({ "cmd": "format", "sheet": 0, "range": at, "patch": { "wrap": true } }),
+        );
+        let wrapped = e.geometry(0).unwrap().row_height(8);
+        run(
+            &mut e,
+            json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 8, "last": 8, "size": 15 }),
+        );
+        run(
+            &mut e,
+            json!({ "cmd": "autofit", "sheet": 0, "rows": true, "first": 8, "last": 8 }),
+        );
+        let h = e.geometry(0).unwrap().row_height(8);
+        assert!(h > 30.0 && (h - wrapped).abs() < 1e-6, "{h} {wrapped}");
         run(
             &mut e,
             json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 2, "last": 3, "size": 30 }),

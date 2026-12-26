@@ -449,7 +449,7 @@ import {
   SizeDialog,
   SplitButton,
 } from './homeControls';
-import { VERTICAL_TEXT } from './orientation';
+import { VERTICAL_TEXT, shownRotation } from './orientation';
 import { PageSetupDialog, PrintPreviewDialog } from './pageSetup';
 import { rememberFunction } from './functionCategories';
 import {
@@ -8222,7 +8222,7 @@ function SheetEditorInner({
         return;
       }
       // The same choice again goes back to horizontal text.
-      const rotation = ORIENTATIONS[id] ?? 0;
+      const rotation = shownRotation(ORIENTATIONS[id] ?? 0, rtl);
       void formatSel({ rotation: fmt?.rotation === rotation ? 0 : rotation });
       focusInput();
       return;
@@ -10072,13 +10072,15 @@ function SheetEditorInner({
       {dialog?.kind === 'format' && (
         <FormatCellsDialog
           open
-          initial={fmt}
+          initial={fmt && { ...fmt, rotation: shownRotation(fmt.rotation, rtl) }}
           tab={dialog.tab}
           presets={presets.numberFormats}
           onClose={common.onClose}
           onApply={(patch, borders) => {
             void (async () => {
-              if (Object.keys(patch).length) await formatSel(patch);
+              const own = { ...patch };
+              if (own.rotation !== undefined) own.rotation = shownRotation(own.rotation, rtl);
+              if (Object.keys(own).length) await formatSel(own);
               for (const b of borders) await borderSel(b);
               common.onClose();
             })();

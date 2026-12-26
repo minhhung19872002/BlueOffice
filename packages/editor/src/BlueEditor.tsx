@@ -896,13 +896,13 @@ function EditorInner({
     (c: EditCommand) => controller.current?.query(c) ?? Promise.resolve(null),
     [],
   );
-  /** New Style / Organizer dialog asked of the Styles pane (DOC-STYLE-001). */
   /** The comment thread opened from its balloon. */
   const [balloon, setBalloon] = useState<BalloonAt | null>(null);
   const closeBalloon = useCallback((focus: boolean) => {
     setBalloon(null);
     if (focus) view.current?.focus();
   }, []);
+  /** New Style / Organizer dialog asked of the Styles pane (DOC-STYLE-001). */
   const [stylesRequest, setStylesRequest] = useState<StylesPaneRequest | null>(null);
   // "Convert macro VBA to BlueScript" (CORE-SCRIPT-003): opens the converter of the script pane.
   const [vbaRequest, setVbaRequest] = useState(0);

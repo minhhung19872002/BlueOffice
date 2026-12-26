@@ -490,6 +490,12 @@ pub(crate) fn points(word: &str) -> Vec<usize> {
         out.retain(|&p| p != n - 4);
         out.push(n - 3);
     }
+    // The endings -ed and -es take no consonant with them (measured, layout round 17: 57 of
+    // 57 words in -ed and 35 of 36 in -es): re-ported, ap-pended, col-lated, switched.
+    if w.ends_with(b"ed") || w.ends_with(b"es") {
+        let sound = w.ends_with(b"hed") || w.ends_with(b"hes");
+        out.retain(|&p| p != n - 3 && !(sound && p == n - 4));
+    }
     // Both parts keep a vowel and enough letters.
     let has_vowel = |r: std::ops::Range<usize>| r.into_iter().any(|i| is_vowel(&w, i));
     out.sort_unstable();
@@ -573,6 +579,23 @@ mod tests {
             "uni-ver-sity",
             "na-tional",
             "com-pletely",
+        ] {
+            assert_eq!(show(&w.replace('-', "")), w);
+        }
+    }
+
+    /// Measured in the reference (layout round 17): nothing breaks inside -ted, -ses, -ched.
+    #[test]
+    fn silent_endings_keep_their_consonant() {
+        for w in [
+            "re-ported",
+            "ap-pended",
+            "col-lated",
+            "trans-lated",
+            "shifted",
+            "guides",
+            "bridges",
+            "de-tached",
         ] {
             assert_eq!(show(&w.replace('-', "")), w);
         }

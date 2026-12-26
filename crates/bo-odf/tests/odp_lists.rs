@@ -117,7 +117,8 @@ fn a_formatted_link_is_inside_its_span() {
         runs: vec![
             run("Xem ", false, None),
             run("trang", true, link),
-            run(" này", false, link),
+            run("  này  nhé ", false, link),
+            run("sau", false, None),
         ],
         ..OdpParagraph::default()
     }]);
@@ -125,7 +126,7 @@ fn a_formatted_link_is_inside_its_span() {
     with_content(&odp, |c| {
         for a in c.split("<text:a ").skip(1) {
             let a = a.split("</text:a>").next().unwrap();
-            assert!(!a.contains("<text:span"), "{a}");
+            assert!(!a.contains("<text:"), "{a}");
         }
         c.to_owned()
     });
@@ -140,7 +141,8 @@ fn a_formatted_link_is_inside_its_span() {
         [
             ("Xem ", false, None),
             ("trang", true, link),
-            (" này", false, link)
+            ("  này  nhé ", false, link),
+            ("sau", false, None)
         ]
     );
 }

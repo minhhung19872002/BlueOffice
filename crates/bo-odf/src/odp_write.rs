@@ -403,29 +403,30 @@ impl Styles {
 }
 
 /// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028,
-/// `text:a` (§6.1.8) in the span of each run of a hyperlink: Impress drops the text of a span
-/// inside a link.
+/// `text:a` (§6.1.8) in the span of each run of a hyperlink ([`crate::ods::write_links`]).
 fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
     for r in runs {
         let style = styles.text(r);
         if let Some(s) = &style {
             let _ = write!(out, r#"<text:span text:style-name="{s}">"#);
         }
-        if let Some(href) = &r.link {
-            let _ = write!(
-                out,
-                r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                escape(href)
-            );
-        }
+        let mut inner = String::new();
         for (i, part) in r.text.split('\u{2028}').enumerate() {
             if i > 0 {
-                out.push_str("<text:line-break/>");
+                inner.push_str("<text:line-break/>");
             }
-            write_text(out, part);
+            write_text(&mut inner, part);
         }
-        if r.link.is_some() {
-            out.push_str("</text:a>");
+        if let Some(href) = r.link.as_deref().map(escape) {
+            // Spaces and breaks say themselves that they are the link's.
+            crate::ods::write_links(
+                out,
+                &inner,
+                &format!(r#"xlink:type="simple" xlink:href="{href}""#),
+                &format!(r#" bo:href="{href}""#),
+            );
+        } else {
+            out.push_str(&inner);
         }
         if style.is_some() {
             out.push_str("</text:span>");

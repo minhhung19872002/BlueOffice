@@ -245,6 +245,7 @@ pub fn workbook_to_ods(wb: &Workbook) -> SpreadsheetDoc {
                             B::Error(e) => O::String(e.clone()),
                         };
                         Some(bo_odf::Cell {
+                            link_title: None,
                             row: c.row,
                             col: c.col,
                             value,

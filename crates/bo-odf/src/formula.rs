@@ -269,7 +269,11 @@ fn sheets(c: &[char], i: usize) -> Option<Sheets> {
             }
             j += 1;
         }
-        while j < c.len() && (is_word(c[j]) || c[j] == ':') {
+        // At most one colon: a chain of them is no sheet part, and looking to its end from each
+        // of its words would take time by the square of its length.
+        let mut colons = 0;
+        while j < c.len() && (is_word(c[j]) || (c[j] == ':' && colons == 0)) {
+            colons += usize::from(c[j] == ':');
             j += 1;
         }
         name = c[i..j].iter().collect();

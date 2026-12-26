@@ -300,3 +300,46 @@ fn threads_come_back_and_their_talk_is_in_the_note() {
     }
     assert!(seen > 0);
 }
+
+#[test]
+fn spaces_of_a_linked_cell_are_outside_its_link() {
+    // Calc keeps only the characters of a link: a text:s or text:tab in it would be lost.
+    let mut doc = bo_odf::SpreadsheetDoc::default();
+    let text = "Xem  trang  chủ ";
+    let span = |text: &str, style: Option<&str>| bo_odf::TextSpan {
+        text: text.into(),
+        style: style.map(str::to_owned),
+    };
+    doc.text_styles.push(bo_odf::TextStyle {
+        name: "T1".into(),
+        bold: Some(true),
+        ..Default::default()
+    });
+    doc.sheets.push(bo_odf::Sheet {
+        name: "A".into(),
+        cells: vec![bo_odf::Cell {
+            value: bo_odf::CellValue::String(text.into()),
+            link: Some("https://example.com/".into()),
+            spans: vec![span("Xem", Some("T1")), span("  trang  chủ ", None)],
+            row: 0,
+            col: 0,
+            formula: None,
+            style: None,
+            link_title: None,
+        }],
+        ..Default::default()
+    });
+    let file = bo_odf::write_ods(&doc).unwrap();
+    let xml = content(&file);
+    let mut links = 0;
+    for l in xml.split("<text:a ").skip(1) {
+        let l = &l[..l.find("</text:a>").unwrap()];
+        assert!(!l.contains("<text:"), "{l}");
+        links += 1;
+    }
+    assert!(links > 1);
+    let back = bo_odf::read_ods(&file).unwrap();
+    let c = &back.sheets[0].cells[0];
+    assert_eq!(c.value, bo_odf::CellValue::String(text.into()));
+    assert_eq!(c.link.as_deref(), Some("https://example.com/"));
+}

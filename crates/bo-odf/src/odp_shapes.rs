@@ -999,7 +999,8 @@ impl Styles {
                     .attr(FO, "font-size")
                     .and_then(parse_length)
                     .and_then(|t| u32::try_from(t.0).ok())
-                    .map(|tw| tw * 5);
+                    // ECMA-376 Part 1, §20.1.10.72 ST_TextFontSize: at most 4000 pt.
+                    .map(|tw| tw.min(80_000) * 5);
                 p.color = e.attr(FO, "color").and_then(hex);
                 p.font = e
                     .attr(STYLE, "font-name")
@@ -1184,11 +1185,13 @@ impl Ctx<'_> {
                         .and_then(|c| c.parse().ok())
                         .unwrap_or(1usize)
                         .clamp(1, 1000);
-                    push_run(out, " ".repeat(c), base);
+                    push_run(out, " ".repeat(c), &linked(e, base));
                 }
-                Node::Element(e) if e.is(TEXT, "tab") => push_run(out, "\t".into(), base),
+                Node::Element(e) if e.is(TEXT, "tab") => {
+                    push_run(out, "\t".into(), &linked(e, base));
+                }
                 Node::Element(e) if e.is(TEXT, "line-break") => {
-                    push_run(out, "\u{2028}".into(), base);
+                    push_run(out, "\u{2028}".into(), &linked(e, base));
                 }
                 Node::Element(e) if e.is(TEXT, "a") => {
                     // §6.1.8 text:a: its address, over the formatting around it.
@@ -1562,6 +1565,17 @@ fn walk<'a>(
             }
             _ => {}
         }
+    }
+}
+
+/// The properties of a space or break: those around it, with the link it was written in.
+fn linked<'a>(e: &Element, base: &'a Props) -> std::borrow::Cow<'a, Props> {
+    match e.attr(crate::ns::BO, "href") {
+        Some(href) if base.link.is_none() => std::borrow::Cow::Owned(Props {
+            link: Some(href.to_owned()),
+            ..base.clone()
+        }),
+        _ => std::borrow::Cow::Borrowed(base),
     }
 }
 

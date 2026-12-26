@@ -30,6 +30,16 @@ pub fn parse_length(s: &str) -> Option<Twips> {
     Some(Twips(tw as i32))
 }
 
+/// Longest length read of a text document, twips (18 m; no page or table is near it).
+const MAX_TEXT_LENGTH: i32 = 1 << 20;
+
+/// [`parse_length`] for text documents, whose lengths are added up in 32 bits here, by the
+/// layout and by the writers: `None` for one so long that the margins of a page or the columns
+/// of a table could overflow.
+pub(crate) fn parse_text_length(s: &str) -> Option<Twips> {
+    parse_length(s).filter(|t| (-MAX_TEXT_LENGTH..=MAX_TEXT_LENGTH).contains(&t.0))
+}
+
 /// Parse a percentage like `150%`.
 pub fn parse_percent(s: &str) -> Option<f64> {
     let v: f64 = s.trim().strip_suffix('%')?.trim().parse().ok()?;

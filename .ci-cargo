@@ -1,0 +1,3 @@
+linux: test -p bo-pdfread -p bo-render --no-fail-fast -- --nocapture
+windows: test -p bo-gpu-win --no-fail-fast
+windows: clippy -p bo-render -p bo-pdfread -p bo-gpu-win -p bo-ui --all-targets --keep-going -- -D warnings

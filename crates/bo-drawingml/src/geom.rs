@@ -61,7 +61,25 @@ pub struct Evaluated {
     pub text_rect: [f64; 4],
 }
 
+/// EMU per point (§20.1.2.1).
+pub const EMU_PT: f64 = 12_700.0;
+
 impl Evaluated {
+    /// The outline of an evaluation in EMU, in points.
+    fn in_points(mut self) -> Evaluated {
+        let k = |v: &mut f64| *v /= EMU_PT;
+        for s in self.paths.iter_mut().flat_map(|p| &mut p.segs) {
+            match s {
+                Seg::Move(x, y) | Seg::Line(x, y) => [x, y].into_iter().for_each(k),
+                Seg::Quad(a, b, x, y) => [a, b, x, y].into_iter().for_each(k),
+                Seg::Cubic(a, b, c, d, x, y) => [a, b, c, d, x, y].into_iter().for_each(k),
+                Seg::Close => {}
+            }
+        }
+        self.text_rect.iter_mut().for_each(k);
+        self
+    }
+
     /// Bounding box of all path points (control points included), `[minx, miny, maxx, maxy]`.
     pub fn bounds(&self) -> Option<[f64; 4]> {
         let mut b: Option<[f64; 4]> = None;
@@ -459,6 +477,17 @@ pub fn eval_custom(
     Ok(Evaluated { paths, text_rect })
 }
 
+/// [`eval_custom`] for a shape of `w × h` points, in points. The numbers a custom geometry
+/// writes out (guides, and paths without a size of their own, §20.1.9.15) are EMU.
+pub fn eval_custom_pt(
+    def: &CustomGeometry,
+    av: &[Guide],
+    w: f64,
+    h: f64,
+) -> Result<Evaluated, GeomError> {
+    eval_custom(def, av, w * EMU_PT, h * EMU_PT).map(Evaluated::in_points)
+}
+
 /// Evaluate a preset by name; `None` for unknown presets.
 pub fn eval_preset(
     name: &str,
@@ -488,8 +517,23 @@ pub fn rect_geometry(w: f64, h: f64) -> Evaluated {
     }
 }
 
-/// Evaluate any geometry; unknown presets and evaluation errors fall back to a
-/// rectangle and push a warning.
+/// [`evaluate`] for a shape of `w × h` points, in points (the presets have only numbers
+/// relative to the size of the shape; custom geometries: [`eval_custom_pt`]).
+pub fn evaluate_pt(
+    geom: Option<&Geometry>,
+    w: f64,
+    h: f64,
+    warnings: &mut Vec<String>,
+) -> Evaluated {
+    if matches!(geom, Some(Geometry::Custom(_))) {
+        evaluate(geom, w * EMU_PT, h * EMU_PT, warnings).in_points()
+    } else {
+        evaluate(geom, w, h, warnings)
+    }
+}
+
+/// Evaluate any geometry for a shape of `w × h` EMU; unknown presets and evaluation errors fall
+/// back to a rectangle and push a warning.
 pub fn evaluate(geom: Option<&Geometry>, w: f64, h: f64, warnings: &mut Vec<String>) -> Evaluated {
     let res = match geom {
         None => return rect_geometry(w, h),

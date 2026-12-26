@@ -10,6 +10,15 @@ use crate::{
 };
 use std::cell::RefCell;
 
+/// Programs round the tints of a theme colour in different ways: this much per channel.
+const ROUNDING: u8 = 2;
+
+fn near(a: Color, b: Color, slack: u8) -> bool {
+    [(a.r, b.r), (a.g, b.g), (a.b, b.b)]
+        .iter()
+        .all(|(a, b)| a.abs_diff(*b) <= slack)
+}
+
 /// Called with each colour that has a theme reference, always in the same order.
 type Visit<'a> = dyn FnMut(&mut Option<Color>, &ThemeColorRef) + 'a;
 
@@ -142,8 +151,18 @@ impl Document {
     /// that an untouched paragraph is written back as it was.
     pub fn refresh_theme_colors_read(&mut self) {
         if !self.design.theme_colors.is_empty() {
-            self.refresh(&self.design.theme_colors.clone(), 2);
+            self.refresh(&self.design.theme_colors.clone(), ROUNDING);
         }
+    }
+
+    /// The colours with a theme reference are those of the present theme (the default one when
+    /// the document has none), but for rounding.
+    pub fn themed_colors_fit(&mut self) -> bool {
+        let (now, new) = self.themed_colors();
+        now.iter().zip(&new).all(|(a, b)| match (a, b) {
+            (Some(a), Some(b)) => near(*a, *b, ROUNDING),
+            _ => a == b,
+        })
     }
 
     fn refresh(&mut self, slots: &[(String, Color)], slack: u8) {
@@ -152,12 +171,7 @@ impl Document {
             let Some(new) = theme.resolve_mapped(slots, &map) else {
                 return;
             };
-            let near = |c: Color| {
-                [(c.r, new.r), (c.g, new.g), (c.b, new.b)]
-                    .iter()
-                    .all(|(a, b)| a.abs_diff(*b) <= slack)
-            };
-            if !color.is_some_and(near) {
+            if !color.is_some_and(|c| near(c, new, slack)) {
                 *color = Some(new);
             }
         });

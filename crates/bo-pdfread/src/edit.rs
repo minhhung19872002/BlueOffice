@@ -109,6 +109,8 @@ pub(crate) struct EditState {
     pub structural: bool,
     /// Edits since the last save.
     pub edits: u32,
+    /// Edits before the last save.
+    pub counted: u32,
     /// Content streams made by editing a page (one per page, already wrapped in `q … Q`).
     pub own_streams: HashSet<ObjectId>,
     /// Character encoders of fonts by font object (`None`: text cannot be encoded).
@@ -942,9 +944,10 @@ impl PdfDocument {
         self.edit.structural
     }
 
-    /// Edits since opening (or the last save), undo and redo included.
+    /// Edits since opening, undo and redo included; saving does not start it again, so what is
+    /// kept for a count stays true to the document.
     pub fn edit_count(&self) -> u32 {
-        self.edit.edits
+        self.edit.counted + self.edit.edits
     }
 
     /// Whether the file was encrypted (it is written back with the same security handler).
@@ -975,6 +978,11 @@ impl PdfDocument {
         Ok(out)
     }
 
+    /// The bytes [`PdfDocument::save_full`] would write, for a copy: the document stays as it is.
+    pub fn snapshot_full(&self, opts: SaveOptions) -> Result<Vec<u8>, String> {
+        Ok(write_document(self.clean_doc(), opts, true)?.0)
+    }
+
     /// Compress changed streams written without a filter (typed text, embedded faces)
     /// before an incremental save.
     pub(crate) fn compress_changed(&mut self) {
@@ -996,7 +1004,7 @@ impl PdfDocument {
         self.bytes = std::sync::Arc::new(bytes);
         self.changed.clear();
         self.edit.structural = false;
-        self.edit.edits = 0;
+        self.edit.counted += std::mem::take(&mut self.edit.edits);
         // What a saved redaction took out cannot come back into the file.
         if let Some(k) = self.edit.undo.iter().rposition(|s| s.for_good) {
             self.edit.undo.drain(..=k);

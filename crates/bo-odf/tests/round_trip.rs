@@ -397,6 +397,84 @@ fn form_fields_round_trip() {
     assert_eq!(items(&first(&back(&doc)).runs), content);
 }
 
+/// Controls around table rows, cells and several paragraphs (ECMA-376 Part 1, §17.5.2.32,
+/// §17.5.2.29), which have no element in ODF.
+#[test]
+fn controls_around_rows_cells_and_paragraphs_round_trip() {
+    use bo_model::{Cell, CellProps, ContentControl, ControlKind, Row, RowProps, Table};
+    let control = |id: i64, kind: ControlKind, block: bool| ContentControl {
+        id: Some(id),
+        alias: Some(format!("a < \"{id}\" & b")),
+        tag: None,
+        kind,
+        lock: None,
+        placeholder: false,
+        block,
+        props_xml: None,
+        data_binding: None,
+        appearance: None,
+        color: None,
+        temporary: false,
+    };
+    let cell = |controls: Vec<ContentControl>| Cell {
+        props: CellProps {
+            controls,
+            ..CellProps::default()
+        },
+        blocks: vec![para(|_| {}, vec![txt("x")])],
+    };
+    let row = |controls: Vec<ContentControl>, controls_end: u8, c: Vec<ContentControl>| Row {
+        props: RowProps {
+            controls,
+            controls_end,
+            ..RowProps::default()
+        },
+        cells: vec![cell(c), cell(Vec::new())],
+    };
+    let item = |id| control(id, ControlKind::RepeatingSectionItem, true);
+    let rows = vec![
+        row(
+            vec![control(1, ControlKind::RepeatingSection, true), item(2)],
+            1,
+            vec![control(3, ControlKind::RichText, true)],
+        ),
+        row(vec![item(4)], 2, Vec::new()),
+        row(Vec::new(), 0, Vec::new()),
+    ];
+    let start = |c| RunContent::ControlStart(Box::new(c));
+    let first_items = vec![start(control(5, ControlKind::Group, true)), txt("one")];
+    let last_items = vec![txt("two"), RunContent::ControlEnd(true)];
+    let doc = blocks_of(vec![
+        Block::Table(Table {
+            rows: rows.clone(),
+            ..Table::default()
+        }),
+        para(|_| {}, first_items.clone()),
+        para(|_| {}, last_items.clone()),
+    ]);
+    let got = back(&doc);
+    let blocks = &got.sections[0].blocks;
+    let Block::Table(t) = &blocks[0] else {
+        panic!("no table: {blocks:?}")
+    };
+    assert_eq!(t.rows.len(), rows.len());
+    for (a, b) in rows.iter().zip(&t.rows) {
+        assert_eq!(a.props.controls, b.props.controls);
+        assert_eq!(a.props.controls_end, b.props.controls_end);
+        for (a, b) in a.cells.iter().zip(&b.cells) {
+            assert_eq!(a.props.controls, b.props.controls);
+        }
+    }
+    let texts: Vec<_> = blocks[1..]
+        .iter()
+        .filter_map(|b| match b {
+            Block::Paragraph(p) => Some(items(&p.runs)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, [first_items, last_items]);
+}
+
 #[test]
 fn content_controls_round_trip() {
     use bo_model::{ContentControl, ControlKind};
@@ -880,20 +958,90 @@ fn part(doc: &Document, name: &str) -> String {
     xml
 }
 
-/// §19.475: a first page header without a default one. A `style:header` with
-/// `style:display="false"` in its place turns all headers off in other applications.
+/// §19.402: a different first page is a master page followed by that of the other pages. The
+/// reference refuses a file with `style:header-first` (observed).
 #[test]
 fn a_first_page_header_alone_is_not_switched_off() {
     let mut doc = blocks_of(vec![para(|_| {}, vec![txt("một")])]);
     doc.sections[0].headers.first = Some(vec![para(|_| {}, vec![txt("trang đầu")])]);
     doc.sections[0].title_page = true;
     let styles = part(&doc, "styles.xml");
-    assert!(styles.contains("<style:header-first>"));
-    assert!(!styles.contains("style:display=\"false\""), "{styles}");
+    assert!(!styles.contains("-first"), "{styles}");
+    assert!(
+        styles.contains(r#"style:name="StandardFirst" style:page-layout-name="pm1" style:next-style-name="Standard"><style:header>"#),
+        "{styles}"
+    );
+    let content = part(&doc, "content.xml");
+    assert!(
+        content.contains(r#"style:master-page-name="StandardFirst""#),
+        "{content}"
+    );
     let got = back(&doc);
     assert!(got.sections[0].title_page);
     assert!(got.sections[0].headers.first.is_some());
     assert!(got.sections[0].headers.default.is_none());
+}
+
+/// A first page without a header, a second section with a first page header of its own, and a
+/// `style:header-first` (§16.11) of another application.
+#[test]
+fn different_first_pages_round_trip() {
+    let hf = |t: &str| Some(vec![para(|_| {}, vec![txt(t)])]);
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("một")])]);
+    doc.sections[0].headers.default = hf("đầu");
+    doc.sections[0].title_page = true;
+    let mut second = Section::new(vec![para(|_| {}, vec![txt("hai")])]);
+    second.headers.first = hf("trang đầu");
+    second.footers.default = hf("chân");
+    second.title_page = true;
+    second.page_number_start = Some(5);
+    doc.sections.push(second);
+    let got = back(&doc);
+    assert_eq!(got.sections.len(), 2);
+    let (a, b) = (&got.sections[0], &got.sections[1]);
+    assert!(a.title_page && b.title_page);
+    assert_eq!(a.headers, doc.sections[0].headers);
+    assert_eq!(b.headers.first, doc.sections[1].headers.first);
+    assert_eq!(b.headers.default, doc.sections[0].headers.default);
+    assert_eq!(b.footers, doc.sections[1].footers);
+    assert_eq!(b.page_number_start, Some(5));
+
+    let bytes = bo_odf::write_odt(&doc).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).unwrap();
+        let name = f.name().unwrap().into_owned();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut data).unwrap();
+        if name == "styles.xml" {
+            let xml = String::from_utf8(data).unwrap();
+            let at = xml.find(r#"<style:master-page style:name="StandardFirst""#);
+            let own = "<style:header-first><text:p>khác</text:p></style:header-first>";
+            let (head, tail) = xml.split_at(at.unwrap());
+            let head = head.strip_suffix("</style:master-page>").unwrap();
+            let tail = tail.replace(r#" style:next-style-name="Standard""#, "");
+            data = format!("{head}{own}</style:master-page>{tail}").into_bytes();
+        }
+        if name == "content.xml" {
+            let xml = String::from_utf8(data).unwrap();
+            data = xml.replace("StandardFirst", "Standard").into_bytes();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut out, &data).unwrap();
+    }
+    let got = bo_odf::read_odt(&out.finish().unwrap().into_inner()).unwrap();
+    assert!(got.sections[0].title_page);
+    assert_eq!(
+        items(
+            &got.sections[0].headers.first.as_ref().unwrap()[0]
+                .as_paragraph()
+                .unwrap()
+                .runs
+        ),
+        [txt("khác")]
+    );
 }
 
 /// §6.1.2: white space at the start and at the end of a paragraph collapses, also inside

@@ -175,7 +175,7 @@ fn region_of(pres: &Presentation, slide: usize, p: &Placed, n: &ShapeNode) -> Op
     let ShapeNode::Shape(s) = n else { return None };
     let f = visual(p, flips(pres, slide, n));
     let mut warn = Vec::new();
-    let e = bo_drawingml::evaluate_geometry(s.props.geometry.as_ref(), p.b.w, p.b.h, &mut warn);
+    let e = bo_drawingml::evaluate_geometry_pt(s.props.geometry.as_ref(), p.b.w, p.b.h, &mut warn);
     let polys: Vec<Vec<Contour>> = e
         .paths
         .iter()
@@ -348,7 +348,7 @@ pub fn connector_points(pres: &Presentation, slide: usize, id: u32) -> Option<Ve
     };
     let f = visual(p, flips(pres, slide, n));
     let mut warn = Vec::new();
-    let e = bo_drawingml::evaluate_geometry(c.props.geometry.as_ref(), p.b.w, p.b.h, &mut warn);
+    let e = bo_drawingml::evaluate_geometry_pt(c.props.geometry.as_ref(), p.b.w, p.b.h, &mut warn);
     let path = e.paths.first()?;
     Some(
         path.segs

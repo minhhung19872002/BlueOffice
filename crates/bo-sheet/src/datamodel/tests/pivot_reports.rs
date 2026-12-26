@@ -336,6 +336,10 @@ fn calculated_field_over_measures_and_columns() {
     update(&mut wb, &spec);
     let formula = "=[Revenue]/Sales[Qty]";
     let f = set_calculated_field(&mut wb, 1, 0, None, "Average", formula, &labels()).unwrap();
+    // §18.10.1.3: names with brackets are quoted in the file (the reference refuses them bare).
+    let stored = wb.pivot_caches.iter().flat_map(|c| &c.fields);
+    let stored: Vec<_> = stored.filter_map(|x| x.formula.as_deref()).collect();
+    assert_eq!(stored, ["'[Revenue]'/'Sales[Qty]'"]);
     let check = |wb: &Workbook| {
         for c in ["Food", "Office"] {
             let t = totals(|j| cat(j) == c);
@@ -345,7 +349,12 @@ fn calculated_field_over_measures_and_columns() {
         same(&values_of(wb, "Grand Total"), &[t[1], t[1] / t[0]]);
     };
     check(&wb);
-    let mut back = bo_xlsx::read_xlsx(&bo_xlsx::write_xlsx(&wb).unwrap()).unwrap();
+    let saved = bo_xlsx::write_xlsx(&wb).unwrap();
+    // BO_PIVOT_OUT=<file.xlsx> keeps the workbook, to open it elsewhere.
+    if let Ok(out) = std::env::var("BO_PIVOT_OUT") {
+        std::fs::write(out, &saved).unwrap();
+    }
+    let mut back = bo_xlsx::read_xlsx(&saved).unwrap();
     check(&back);
     refresh_pivot(&mut back, 1, 0, &labels()).unwrap();
     check(&back);

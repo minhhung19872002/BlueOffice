@@ -181,7 +181,7 @@ test('BlueSlide: views, panes, zoom and settings alone never bring the question'
   await run('master.close');
 
   // Another slide, a selection, its pane, the zoom.
-  await page.getByTestId('thumb-1').click();
+  await page.getByTestId('thumb-2').click();
   await page.getByTestId('slide-overlay').click({ position: { x: 200, y: 80 } });
   await page.keyboard.press('Alt+F10');
   await expect(page.getByTestId('selection-pane')).toBeVisible();
@@ -192,8 +192,8 @@ test('BlueSlide: views, panes, zoom and settings alone never bring the question'
   expect(await asksOnClose(page)).toBe(false);
 
   // A new presentation opens without a question.
-  await page.getByTestId('thumb-0').click();
+  await page.getByTestId('thumb-1').click();
   await page.keyboard.press('Control+n');
-  await expect(page.getByTestId('thumb-1')).toHaveCount(0);
+  await expect(page.getByTestId('thumb-2')).toHaveCount(0);
   await expect(page.getByTestId('unsaved-dialog')).toHaveCount(0);
 });

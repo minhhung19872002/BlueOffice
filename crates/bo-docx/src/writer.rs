@@ -1090,14 +1090,13 @@ impl Writer<'_> {
         // A moved floating picture (§20.4.2.3 anchor position) is written again; the
         // reader stores the fingerprint of the position it read.
         let moved = src.fingerprint != 0 && src.fingerprint != fingerprint(&img.anchor);
-        let locked = x
-            .split_once("graphicFrameLocks")
-            .and_then(|(_, r)| r.split_once("noChangeAspect=\""))
-            .map(|(_, r)| r.starts_with('1') || r.starts_with("true"));
+        // The drawing the reader took the picture from.
+        let in_choice = bo_model::chart_part::is_chart_name(&img.media)
+            || bo_model::diagram::is_group_name(&img.media);
         moved
-            || locked != img.lock_aspect()
-            || !(x.contains(&format!("cx=\"{}\"", img.width.0))
-                && x.contains(&format!("cy=\"{}\"", img.height.0)))
+            || crate::frame::read(x, in_choice).is_none_or(|f| {
+                f.lock_aspect != img.lock_aspect() || f.size != (img.width, img.height)
+            })
     }
 
     /// Source XML of an unmoved picture, patched when its media, adjustments, crop or
@@ -1124,6 +1123,13 @@ impl Writer<'_> {
     }
 
     fn patched_picture(&mut self, xml: &str, img: &Image) -> String {
+        // A picture in a chart, diagram, group or canvas is a part of that object, not `img`.
+        if img.media.ends_with(".xml")
+            || bo_model::chart_part::is_chart_name(&img.media)
+            || bo_model::diagram::is_group_name(&img.media)
+        {
+            return xml.to_owned();
+        }
         let Some(mut p) = crate::picture::read(xml) else {
             return xml.to_owned();
         };
@@ -2883,8 +2889,7 @@ impl Writer<'_> {
             return Ok(false);
         }
         // Colours that came from another theme keep the colour stored with them.
-        let (now, default) = self.doc.clone().themed_colors();
-        if now != default {
+        if !self.doc.clone().themed_colors_fit() {
             return Ok(false);
         }
         Ok(match &self.doc.source {

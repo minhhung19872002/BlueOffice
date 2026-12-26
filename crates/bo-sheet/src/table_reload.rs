@@ -245,7 +245,7 @@ fn unshare(ws: &mut Worksheet) {
             kind: FormulaKind::Shared { index, .. },
             text,
             ..
-        }) = &cell.formula
+        }) = cell.formula.as_deref()
         {
             if let (false, Ok(e)) = (text.is_empty(), parse(text)) {
                 masters.entry(*index).or_insert((r, c, e));

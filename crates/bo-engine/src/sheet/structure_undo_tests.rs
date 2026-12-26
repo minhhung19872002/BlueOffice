@@ -209,12 +209,15 @@ fn rows_of_an_entered_array_go_together() {
         let mut cell =
             bo_model::sheet::Cell::new(bo_model::sheet::CellValue::Number(f64::from(r + 1) * 2.0));
         if r == 0 {
-            cell.formula = Some(bo_model::sheet::Formula {
-                kind: bo_model::sheet::FormulaKind::Array {
-                    range: "B1:B3".into(),
-                },
-                ..bo_model::sheet::Formula::normal("A1:A3*2")
-            });
+            cell.formula = Some(
+                bo_model::sheet::Formula {
+                    kind: bo_model::sheet::FormulaKind::Array {
+                        range: "B1:B3".into(),
+                    },
+                    ..bo_model::sheet::Formula::normal("A1:A3*2")
+                }
+                .into(),
+            );
         }
         wb.sheets[0].cells.insert((r, 1), cell);
     }

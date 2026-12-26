@@ -144,7 +144,7 @@ fn dedupe_sheet() -> Worksheet {
 fn removes_duplicates_on_chosen_columns() {
     let mut ws = dedupe_sheet();
     let mut f = Cell::new(num(6.0));
-    f.formula = Some(Formula::normal("B6*2"));
+    f.formula = Some(Formula::normal("B6*2").into());
     ws.set_cell(5, 3, f);
     let r = remove_duplicates(&mut ws, rng("A1:D6"), &[0, 1], true, &BoFormula::default());
     // Keys (A, B): hà nội|1, hà nội|1 (dup), huế|2, hà nội|1 (dup), huế|3.

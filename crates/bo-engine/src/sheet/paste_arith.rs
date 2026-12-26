@@ -142,10 +142,13 @@ pub(crate) fn combine(
                 Operand::Other => String::new(),
             };
             let f = format!("{}{sym}{}", text(l), text(r));
-            cell.formula = Some(Formula {
-                text: f,
-                ..Formula::default()
-            });
+            cell.formula = Some(
+                Formula {
+                    text: f,
+                    ..Formula::default()
+                }
+                .into(),
+            );
             // Calculated by the paste's recalculation.
             cell.value = CellValue::Empty;
         }
@@ -168,10 +171,13 @@ mod tests {
 
     fn formula(t: &str) -> Cell {
         Cell {
-            formula: Some(Formula {
-                text: t.into(),
-                ..Formula::default()
-            }),
+            formula: Some(
+                Formula {
+                    text: t.into(),
+                    ..Formula::default()
+                }
+                .into(),
+            ),
             ..Cell::default()
         }
     }

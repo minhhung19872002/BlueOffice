@@ -809,11 +809,11 @@ impl Reader {
                         .and_then(|a| r1c1_to_a1(a, row, col))
                         .filter(|a| CellRange::parse(a).is_some())
                         .map_or(FormulaKind::Normal, |range| FormulaKind::Array { range });
-                    Formula {
+                    Box::new(Formula {
                         text,
                         kind,
                         ..Formula::default()
-                    }
+                    })
                 });
             if value != CellValue::Empty || formula.is_some() || style != 0 {
                 ws.set_cell(

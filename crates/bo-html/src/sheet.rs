@@ -933,7 +933,7 @@ mod tests {
             0,
             Cell {
                 value: CellValue::Number(1234.6928),
-                formula: Some(Formula::normal("SUM(A2:B1)+\"x<y\"")),
+                formula: Some(Formula::normal("SUM(A2:B1)+\"x<y\"").into()),
                 ..Cell::default()
             },
         );

@@ -329,7 +329,7 @@ mod tests {
 
     fn put(wb: &mut Workbook, sheet: usize, row: u32, text: &str) {
         let mut c = Cell::new(CellValue::Number(0.0));
-        c.formula = Some(Formula::normal(text));
+        c.formula = Some(Formula::normal(text).into());
         wb.sheets[sheet].set_cell(row, 0, c);
     }
 

@@ -1809,12 +1809,15 @@ impl SheetEngine {
             let mut cell = Cell::default();
             if let Some(sc) = want_v.and_then(|j| serde_json::from_str::<SharedCell>(j).ok()) {
                 cell.value = sc.v.unwrap_or_default();
-                cell.formula = sc.f.as_ref().map(|f| Formula {
-                    text: c.formula_text(wb, &keys, sk, f),
-                    kind: f.kind.clone(),
-                    calc_always: f.ca,
-                    attrs: f.attrs.clone(),
-                    dynamic: f.dy,
+                cell.formula = sc.f.as_ref().map(|f| {
+                    Formula {
+                        text: c.formula_text(wb, &keys, sk, f),
+                        kind: f.kind.clone(),
+                        calc_always: f.ca,
+                        attrs: f.attrs.clone(),
+                        dynamic: f.dy,
+                    }
+                    .into()
                 });
                 cell.cm = sc.cm;
                 cell.vm = sc.vm;

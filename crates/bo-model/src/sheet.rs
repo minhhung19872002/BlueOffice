@@ -696,8 +696,9 @@ pub struct ColInfo {
 pub struct Cell {
     /// Value (cached result for formula cells).
     pub value: CellValue,
-    /// Formula (`f`), if any.
-    pub formula: Option<Formula>,
+    /// Formula (`f`), if any. Boxed: most cells have none, and a big sheet holds millions
+    /// of cells.
+    pub formula: Option<Box<Formula>>,
     /// Index into [`Stylesheet::cell_xfs`] (`s`, default 0).
     pub style: u32,
     /// Cell metadata index (`cm`, used e.g. by dynamic arrays).
@@ -732,7 +733,7 @@ impl Cell {
     /// Builder: set a normal formula.
     #[must_use]
     pub fn with_formula(mut self, text: &str) -> Self {
-        self.formula = Some(Formula::normal(text));
+        self.formula = Some(Formula::normal(text).into());
         self
     }
 }
@@ -4382,6 +4383,13 @@ pub struct TableStyleElementParts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A big sheet holds millions of cells: what few of them have is boxed.
+    #[test]
+    fn a_cell_is_small() {
+        let size = std::mem::size_of::<Cell>();
+        assert!(size <= 72, "{size} bytes");
+    }
 
     #[test]
     fn column_letters() {

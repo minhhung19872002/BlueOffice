@@ -167,10 +167,13 @@ fn formula_criterion() {
     let ws = &mut wb.sheets[0];
     ws.set_cell(0, 7, Cell::new(text("Trên TB")));
     let mut f = Cell::new(CellValue::Bool(false));
-    f.formula = Some(Formula {
-        text: "C2>AVERAGE($C$2:$C$9)".into(),
-        ..Formula::default()
-    });
+    f.formula = Some(
+        Formula {
+            text: "C2>AVERAGE($C$2:$C$9)".into(),
+            ..Formula::default()
+        }
+        .into(),
+    );
     ws.set_cell(1, 7, f);
     // Sum 1075 / 8 = 134.375: rows with 200, 150 and 300.
     let s = spec(CellRange::parse("H1:H2").unwrap());

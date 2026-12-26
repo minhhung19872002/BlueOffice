@@ -32,7 +32,7 @@ fn web(url: &str, sizing: ImageSizing, size: Option<(f64, f64)>, alt: Option<&st
 fn image_cell(formula: &str, img: CellImage) -> Cell {
     Cell {
         value: CellValue::Error(CellError::Value),
-        formula: Some(Formula::normal(formula)),
+        formula: Some(Formula::normal(formula).into()),
         image: Some(Box::new(img)),
         ..Cell::default()
     }
@@ -194,7 +194,7 @@ fn a_changed_image_gets_a_new_rich_value() {
     // still points at the old rich value.
     let url = "https://example.vn/moi.png";
     let cell = back.sheets[0].cells.get_mut(&(1, 1)).unwrap();
-    cell.formula = Some(Formula::normal(&format!("IMAGE(\"{url}\")")));
+    cell.formula = Some(Formula::normal(&format!("IMAGE(\"{url}\")")).into());
     cell.image = Some(Box::new(web(url, ImageSizing::Fit, None, None)));
     let again = read_xlsx(&write_xlsx(&back).unwrap()).unwrap();
     let ws = &again.sheets[0];

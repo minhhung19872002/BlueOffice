@@ -2491,7 +2491,7 @@ mod tests {
     fn show_formulas_draws_formula_text_and_widens_columns() {
         let mut wb = workbook();
         let mut c = Cell::new(CellValue::Number(2.0));
-        c.formula = Some(bo_model::sheet::Formula::normal("1+1"));
+        c.formula = Some(bo_model::sheet::Formula::normal("1+1").into());
         wb.sheets[0].set_cell(5, 0, c);
         let texts = |wb: &Workbook, opts: &RenderOptions| -> Vec<String> {
             let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());

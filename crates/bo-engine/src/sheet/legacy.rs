@@ -60,9 +60,12 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
             let mut cell = Cell::new(value);
             cell.style = c.style;
             // Newer functions carry the prefix of their file name (`_xlfn.`).
-            cell.formula = c.formula.map(|f| Formula {
-                text: bo_formula::from_storage(&f),
-                ..Formula::default()
+            cell.formula = c.formula.map(|f| {
+                Formula {
+                    text: bo_formula::from_storage(&f),
+                    ..Formula::default()
+                }
+                .into()
             });
             ws.cells.insert((c.row, c.col), cell);
         }

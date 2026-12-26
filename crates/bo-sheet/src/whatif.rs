@@ -223,7 +223,7 @@ fn tables(wb: &Workbook) -> Vec<(usize, DataTable)> {
     let mut out = Vec::new();
     for (si, ws) in wb.sheets.iter().enumerate() {
         for cell in ws.cells.values() {
-            if let Some(t) = cell.formula.as_ref().and_then(DataTable::of) {
+            if let Some(t) = cell.formula.as_deref().and_then(DataTable::of) {
                 out.push((si, t));
             }
         }
@@ -236,7 +236,7 @@ pub fn has_data_tables(wb: &Workbook) -> bool {
     wb.sheets.iter().any(|ws| {
         ws.cells
             .values()
-            .any(|c| c.formula.as_ref().and_then(DataTable::of).is_some())
+            .any(|c| c.formula.as_deref().and_then(DataTable::of).is_some())
     })
 }
 
@@ -366,7 +366,7 @@ mod tests {
             2,
             1,
             Cell {
-                formula: Some(t.formula()),
+                formula: Some(t.formula().into()),
                 ..Cell::default()
             },
         );
@@ -404,7 +404,7 @@ mod tests {
             6,
             6,
             Cell {
-                formula: Some(t.formula()),
+                formula: Some(t.formula().into()),
                 ..Cell::default()
             },
         );

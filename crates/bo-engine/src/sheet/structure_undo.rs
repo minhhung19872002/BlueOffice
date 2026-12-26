@@ -25,7 +25,7 @@ pub(crate) struct Structure {
     /// Cells of that state which do not exist in the current one.
     cells: Vec<(Key, Cell)>,
     /// Formulas which differ in that state, by sheet and cell (its positions).
-    formulas: Vec<(usize, Key, Formula)>,
+    formulas: Vec<(usize, Key, Box<Formula>)>,
     /// Results of the array formulas in that state, by sheet.
     results: Vec<Vec<(Key, Cell)>>,
 }
@@ -52,7 +52,7 @@ pub(crate) struct Before {
     sheet: usize,
     shift: Shift,
     cells: Vec<(Key, Cell)>,
-    formulas: Vec<(usize, Key, Formula)>,
+    formulas: Vec<(usize, Key, Box<Formula>)>,
     results: Vec<Vec<(Key, Cell)>>,
 }
 

@@ -5,9 +5,9 @@
 
 use bo_layout::{layout_document, LayoutCache, LayoutDocument};
 use bo_model::{
-    Block, Border, Borders, Cell, CellProps, Document, HalfPoints, LineSpacing, ParaProps,
-    Paragraph, Row, RowProps, Run, RunContent, RunProps, Section, SectionBreak, TabAlign,
-    TabLeader, TabStop, Table, TableWidth, Twips,
+    Anchor, Block, Border, Borders, Cell, CellProps, Document, Emu, HalfPoints, Image, LineSpacing,
+    ParaProps, Paragraph, Row, RowProps, Run, RunContent, RunProps, Section, SectionBreak,
+    TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Wrap, WrapText,
 };
 use bo_text::FontManager;
 
@@ -951,4 +951,254 @@ fn contextual_spacing_leaves_out_its_own_space_only() {
             "{after} {before} {above} {below}: {ours}"
         );
     }
+}
+
+/// §17.3.1.37 tab: a tab with no text after it stays on the line when it has a stop of the
+/// paragraph's own, past the edge too; with only a default stop beyond the edge it wraps.
+#[test]
+fn a_last_tab_without_a_stop_opens_a_line() {
+    let lines = |stop: i32, chars: usize, tabs: usize| {
+        let mut p = mono(
+            &format!("{} {}", "a".repeat(chars - 10), "a".repeat(9)),
+            ParaProps {
+                tabs: Some(vec![TabStop {
+                    pos: Twips(stop),
+                    align: TabAlign::Right,
+                    leader: TabLeader::Dot,
+                }]),
+                ..ParaProps::default()
+            },
+        );
+        for _ in 0..tabs {
+            p.runs[0].content.push(RunContent::Tab);
+        }
+        let mut sec = Section::new(vec![Block::Paragraph(p)]);
+        sec.page.width = Twips(11_906);
+        sec.page.margin_left = Twips(1701);
+        sec.page.margin_right = Twips(1134);
+        lay(&Document {
+            sections: vec![sec],
+            compat_mode: Some(15),
+            ..Document::default()
+        })
+        .pages[0]
+            .lines
+            .len()
+    };
+    for (stop, chars, tabs, measured) in [
+        (9070, 75, 1, 1),
+        (9200, 75, 1, 1),
+        (8900, 74, 1, 1),
+        (8900, 75, 1, 2),
+        (7200, 70, 1, 1),
+        (7200, 74, 1, 2),
+        (9070, 60, 2, 2),
+    ] {
+        assert_eq!(lines(stop, chars, tabs), measured, "{stop} {chars} {tabs}");
+    }
+}
+
+/// A square-wrapped picture `x` pt from the column, `w` pt wide and 40 pt tall, 9 pt clear.
+fn picture(x: i64, w: i64) -> RunContent {
+    let pt = |v: i64| Emu(v * 12_700);
+    RunContent::Image(Box::new(Image {
+        label: None,
+        media: "/word/media/image1.png".into(),
+        width: pt(w),
+        height: pt(40),
+        anchor: Some(Anchor {
+            h_relative: "column".into(),
+            v_relative: "paragraph".into(),
+            x: pt(x),
+            y: Emu(0),
+            wrap: Wrap::Square,
+            wrap_text: WrapText::BothSides,
+            dist: [Emu(0), Emu(0), pt(9), pt(9)],
+            ..Anchor::default()
+        }),
+        crop: None,
+        rotation: 0,
+        description: String::new(),
+        shape: None,
+        format: None,
+        src: None,
+        ole: None,
+    }))
+}
+
+/// §17.3.1.12 ind beside a square-wrapped picture (§20.4.2.17): where the first and the
+/// second line start, from the column's edge, and the characters of 6 pt each part holds.
+#[test]
+fn indents_start_from_the_picture_beside_the_line() {
+    type Parts = Vec<(f32, usize)>;
+    let rows = |compat: u16, x: i64, w: i64, ind: [i32; 3]| -> Vec<Parts> {
+        let mut p = mono(
+            &"q ".repeat(110),
+            ParaProps {
+                indent_left: Some(Twips(ind[0] * 20)),
+                indent_first_line: Some(Twips(ind[1] * 20)),
+                indent_right: Some(Twips(ind[2] * 20)),
+                line_spacing: Some(LineSpacing::Exact(Twips(240))),
+                ..ParaProps::default()
+            },
+        );
+        p.runs[0].content.insert(0, picture(x, w));
+        let mut sec = Section::new(vec![Block::Paragraph(p)]);
+        sec.page.width = Twips(11_906);
+        sec.page.margin_left = Twips(1701);
+        sec.page.margin_right = Twips(1134);
+        let l = lay(&Document {
+            sections: vec![sec],
+            compat_mode: Some(compat),
+            ..Document::default()
+        });
+        let mut rows: Vec<(f32, Parts)> = Vec::new();
+        for line in &l.pages[0].lines {
+            let chars = line_text(line).matches('q').count();
+            if chars == 0 {
+                continue;
+            }
+            let part = ((line.fragments[0].x - 85.05).round(), chars);
+            match rows.last_mut() {
+                Some((y, parts)) if (*y - line.y).abs() < 0.1 => parts.push(part),
+                _ => rows.push((line.y, vec![part])),
+            }
+        }
+        rows.into_iter().take(2).map(|r| r.1).collect()
+    };
+    for (compat, x, w, ind, first, second) in [
+        (15, -30, 60, [0, 24, 0], vec![(63.0, 33)], vec![(39.0, 35)]),
+        (15, -30, 60, [0, 60, 0], vec![(99.0, 30)], vec![(39.0, 35)]),
+        (
+            15,
+            0,
+            100,
+            [0, 120, 0],
+            vec![(229.0, 19)],
+            vec![(109.0, 29)],
+        ),
+        (15, -30, 60, [30, 24, 0], vec![(63.0, 33)], vec![(39.0, 35)]),
+        (
+            15,
+            -30,
+            60,
+            [60, -24, 0],
+            vec![(39.0, 35)],
+            vec![(60.0, 33)],
+        ),
+        (
+            14,
+            -30,
+            60,
+            [60, -24, 0],
+            vec![(75.0, 32)],
+            vec![(60.0, 33)],
+        ),
+        (
+            14,
+            0,
+            100,
+            [130, -24, 0],
+            vec![(215.0, 20)],
+            vec![(130.0, 27)],
+        ),
+        (
+            15,
+            150,
+            100,
+            [130, 24, 0],
+            vec![(283.0, 14)],
+            vec![(130.0, 1), (259.0, 16)],
+        ),
+        (
+            15,
+            150,
+            100,
+            [130, -24, 0],
+            vec![(106.0, 3), (259.0, 16)],
+            vec![(130.0, 1), (259.0, 16)],
+        ),
+        (
+            15,
+            210,
+            100,
+            [0, 0, 124],
+            vec![(0.0, 17), (319.0, 1)],
+            vec![(0.0, 17), (319.0, 1)],
+        ),
+    ] {
+        assert_eq!(
+            rows(compat, x, w, ind),
+            [first, second],
+            "{compat} {x} {w} {ind:?}"
+        );
+    }
+}
+
+/// A paragraph beside a picture that has no room for its first lines there is laid out for
+/// the page it moves to, not for the picture it leaves.
+#[test]
+fn a_paragraph_that_leaves_a_picture_takes_the_full_width() {
+    let mut blocks: Vec<Block> = (0..33).map(|_| lines_of("f", 1, false)).collect();
+    let Block::Paragraph(mut p) = lines_of("p", 1, false) else {
+        unreachable!()
+    };
+    p.runs[0].content.insert(0, picture(0, 100));
+    blocks.push(Block::Paragraph(p));
+    blocks.push(lines_of("moved", 4, false));
+    let mut sec = Section::new(blocks);
+    page_35_lines(&mut sec);
+    let l = lay(&Document {
+        sections: vec![sec],
+        compat_mode: Some(15),
+        ..Document::default()
+    });
+    assert_eq!(l.pages.len(), 2);
+    let xs: Vec<f32> = l.pages[1].lines.iter().map(|l| l.fragments[0].x).collect();
+    assert_eq!(xs.len(), 4);
+    assert!(xs.iter().all(|x| (x - 72.0).abs() < 0.1), "{xs:?}");
+}
+
+/// §17.3.1.33: the extra space of a line spaced by a multiple may reach into the notes
+/// below the text before compatibility mode 15 (two files of 125 and 134 lines).
+#[test]
+fn line_spacing_may_reach_into_the_notes_of_older_files() {
+    let last_on_first_page = |compat: u16| {
+        let mut blocks: Vec<Block> = (0..32).map(|_| lines_of("f", 1, false)).collect();
+        let Block::Paragraph(mut p) = lines_of("ref", 1, false) else {
+            unreachable!()
+        };
+        p.runs[0].content.push(RunContent::FootnoteRef(1));
+        blocks.insert(0, Block::Paragraph(p));
+        blocks.push(Block::Paragraph(mono(
+            "last",
+            ParaProps {
+                line_spacing: Some(LineSpacing::Auto(480)),
+                ..ParaProps::default()
+            },
+        )));
+        let mut sec = Section::new(blocks);
+        page_35_lines(&mut sec);
+        let mut d = Document {
+            sections: vec![sec],
+            compat_mode: Some(compat),
+            ..Document::default()
+        };
+        let mut note = mono(
+            "note",
+            ParaProps {
+                line_spacing: Some(LineSpacing::Exact(Twips(200))),
+                ..ParaProps::default()
+            },
+        );
+        note.runs[0].content.insert(0, RunContent::NoteMark);
+        d.footnotes.insert(1, vec![Block::Paragraph(note)]);
+        d.default_para.line_spacing = Some(LineSpacing::Exact(Twips(240)));
+        lay(&d).pages[0]
+            .lines
+            .iter()
+            .any(|l| line_text(l) == "last")
+    };
+    assert!(last_on_first_page(14));
+    assert!(!last_on_first_page(15));
 }

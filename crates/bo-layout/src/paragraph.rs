@@ -156,6 +156,56 @@ fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f
     }
 }
 
+/// Indents of one line (ECMA-376 Part 1, §17.3.1.12 ind), in the content box.
+struct LineIndent {
+    left: f32,
+    /// First-line (positive) or hanging (negative) indent; 0 after the first line.
+    first: f32,
+    /// Where the line ends: the box's width less the right indent.
+    right: f32,
+    /// Compatibility mode 15 or later.
+    modern: bool,
+}
+
+/// [`segments`] of the content box, `width` wide, inside the line's indents. Measured
+/// (layout round 17, 314 paragraphs of 6 pt characters beside pictures): whether a gap
+/// takes text is decided before the indents, which may leave it narrower; an object that
+/// pushes the line's start in replaces the left indent when it reaches further, and the
+/// first-line indent starts from there. A hanging indent does not move a pushed line back
+/// past the object; before compatibility mode 15 the hanging line's own start is added to
+/// the object's edge instead.
+fn indented_segments(
+    zones: &[WrapZone],
+    ind: &LineIndent,
+    width: f32,
+    y: f32,
+    h: f32,
+) -> Vec<(f32, f32)> {
+    let hung = ind.left + ind.first;
+    let (lo, hi) = (hung.min(ind.left).min(0.0), width.max(ind.right));
+    let mut out = Vec::new();
+    for (a, b) in segments(zones, lo, hi, y, h) {
+        let pushed = a > lo + 0.01;
+        let start = if !out.is_empty() {
+            a.max(ind.left)
+        } else if ind.first >= 0.0 {
+            a.max(ind.left) + ind.first
+        } else if pushed && !ind.modern {
+            a + hung
+        } else {
+            a.max(hung)
+        };
+        let end = (a + b).min(ind.right);
+        if end - start > 0.5 {
+            out.push((start, end - start));
+        }
+    }
+    if out.is_empty() {
+        out.push((hung, (ind.right - hung).max(1.0)));
+    }
+    out
+}
+
 /// Text extents of a line's runs (ECMA-376 Part 1, §17.3.1.33), in points. Measured
 /// black-box in the reference word processor (docs/ui/REPORT.md "Dàn trang vòng 2"):
 /// the line top is the highest ascent + external leading of any run (an 11 pt Times
@@ -1723,14 +1773,13 @@ fn layout_uncached(
             if row.is_empty() {
                 let h = prev_h
                     .unwrap_or_else(|| row_height(&word.pieces, &styles, &mark_style, spacing));
-                let x0 = indent_left + if is_first { first } else { 0.0 };
-                row = segments(wrap, x0, x1, y, h);
-                // A first line pushed right by a wrapped object keeps its first-line indent
-                // from the object's edge (measured: office-31, text box at the left margin,
-                // the paragraph's 1 cm indent starts at the box's wrap distance).
-                if is_first && first > 0.0 && row[0].0 > x0 + 0.01 && row[0].1 > first {
-                    row[0] = (row[0].0 + first, row[0].1 - first);
-                }
+                let ind = LineIndent {
+                    left: indent_left,
+                    first: if is_first { first } else { 0.0 },
+                    right: x1,
+                    modern: doc.modern_layout(),
+                };
+                row = indented_segments(wrap, &ind, inp.width, y, h);
                 cur_segs = vec![(0, row[0].0, row[0].1)];
             }
             let seg = cur_segs.len() - 1;
@@ -1738,7 +1787,11 @@ fn layout_uncached(
             let mut trial = cur[seg_start..].to_vec();
             trial.extend(word.pieces.iter().cloned());
             let (_, ink) = position(&trial, start_x, &tab_ctx);
-            let ink = if only_tabs(&word) { 0.0 } else { ink };
+            let ink = if hanging_tabs(&word, &cur[seg_start..], start_x, &tab_ctx) {
+                0.0
+            } else {
+                ink
+            };
             let room = if align == Alignment::Justify && doc.modern_layout() {
                 let (_, before) = position(&cur[seg_start..], start_x, &tab_ctx);
                 max + squeeze_room(&trial, ink - before)
@@ -1895,7 +1948,11 @@ fn layout_uncached(
         let max = max + room_past_indent(&cur, start_x, &tab_ctx);
         word.pieces = cur.split_off(base);
         // Only a tab with text after it takes that text to the next line.
-        let ink = if only_tabs(&word) { 0.0 } else { ink };
+        let ink = if hanging_tabs(&word, &cur, start_x, &tab_ctx) {
+            0.0
+        } else {
+            ink
+        };
         let room = if align == Alignment::Justify && doc.modern_layout() && !cur.is_empty() {
             let (_, before) = position(&cur, start_x, &tab_ctx);
             cur.append(&mut word.pieces);
@@ -3002,14 +3059,32 @@ fn split_tabs(word: &Word) -> Option<(Word, Word)> {
     })
 }
 
-/// Tabs with no text after them: they hang past the end of the line.
-fn only_tabs(word: &Word) -> bool {
-    word.pieces.iter().any(|p| p.kind == Kind::Tab)
-        && word.pieces.iter().all(|p| {
-            matches!(
-                p.kind,
-                Kind::Tab | Kind::LineBreak | Kind::PageBreak | Kind::ColumnBreak
-            )
+/// Tabs with no text after them that stay on the line of `cur`: they go to a stop set for
+/// the paragraph, past the right edge too. One that finds only a default stop beyond the
+/// edge starts the next line (measured, layout round 17: 160 lines of 5 to 75 characters).
+fn hanging_tabs(word: &Word, cur: &[Piece], start_x: f32, t: &TabCtx<'_>) -> bool {
+    let breaks = |k| matches!(k, Kind::LineBreak | Kind::PageBreak | Kind::ColumnBreak);
+    if !word.pieces.iter().any(|p| p.kind == Kind::Tab)
+        || !word
+            .pieces
+            .iter()
+            .all(|p| p.kind == Kind::Tab || breaks(p.kind))
+    {
+        return false;
+    }
+    let set = |stop: f32| {
+        stop <= t.right_edge + 0.5 || t.stops.iter().any(|s| (s.pos.to_pt() - stop).abs() < 0.5)
+    };
+    let mut x = position(cur, start_x, t)
+        .0
+        .last()
+        .copied()
+        .unwrap_or(start_x);
+    cur.is_empty()
+        || word.pieces.iter().filter(|p| p.kind == Kind::Tab).all(|p| {
+            let stop = stop_of(t, p, x).0;
+            x = stop.max(x);
+            set(stop)
         })
 }
 

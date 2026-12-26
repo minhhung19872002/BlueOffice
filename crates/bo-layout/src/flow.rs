@@ -2325,6 +2325,23 @@ impl Flow {
         Ok(())
     }
 
+    /// The wrapped pictures beside a paragraph that starts at the current position.
+    fn zones_here(&self) -> Vec<WrapZone> {
+        let (top, cx) = (self.y, self.col_x());
+        self.sides
+            .iter()
+            .filter(|z| z.y1 > top)
+            .map(|z| WrapZone {
+                top: z.y0 - top,
+                bottom: z.y1 - top,
+                left: z.x0 - cx,
+                right: z.x1 - cx,
+                side: z.side,
+                outline: z.outline.as_ref().map(|o| o.offset(cx, top)),
+            })
+            .collect()
+    }
+
     /// How many of `lines` fit from the current position.
     fn fit_count(&mut self, ctx: &mut Ctx<'_>, lines: &[Band]) -> Result<usize, LayoutError> {
         let mut y = self.y;
@@ -2369,8 +2386,9 @@ impl Flow {
             // The extra space a multiple of single spacing adds below the text may pass the
             // bottom margin (only the text must fit), but not into a footnote area on the
             // page: measured black-box, docs/ui/REPORT.md "Dàn trang vòng 3" (cal-31:
-            // Calibri 11 pt at 1.15 / 1.5 lines, with and without footnotes).
-            let need = if foot > 0.0 { l.h } else { l.text_h };
+            // Calibri 11 pt at 1.15 / 1.5 lines, with and without footnotes); before
+            // compatibility mode 15 it may (layout round 17, two files of 125 and 134 lines).
+            let need = if foot > 0.0 && modern { l.h } else { l.text_h };
             if ly + need > self.bottom - foot + here + EPS {
                 return Ok(i);
             }
@@ -2565,20 +2583,7 @@ impl Flow {
                 if self.sides.iter().any(|z| z.y1 > self.y)
                     || (self.col_w() - pb.width).abs() > 0.01 =>
             {
-                let (top, cx) = (self.y, self.col_x());
-                let zones: Vec<WrapZone> = self
-                    .sides
-                    .iter()
-                    .filter(|z| z.y1 > top)
-                    .map(|z| WrapZone {
-                        top: z.y0 - top,
-                        bottom: z.y1 - top,
-                        left: z.x0 - cx,
-                        right: z.x1 - cx,
-                        side: z.side,
-                        outline: z.outline.as_ref().map(|o| o.offset(cx, top)),
-                    })
-                    .collect();
+                let zones = self.zones_here();
                 rewrapped = if joined_above || joined_below {
                     regroup(
                         &rewrap_para(ctx, p, pb, self.col_w(), &zones)?,
@@ -2594,6 +2599,7 @@ impl Flow {
         };
 
         let first = pb;
+        let wrapped = self.sides.iter().any(|z| z.y1 > self.y);
         // Laid out again when it continues in a column of another width.
         let mut owned: Option<ParaBlock> = None;
         // Placed parts of the paragraph: (top, bottom, width) from its first line's top.
@@ -2640,6 +2646,20 @@ impl Flow {
                 }
                 if take == 0 && self.room_ahead() {
                     self.next_room();
+                    // Nothing of it stands beside the pictures it was wrapped around: the
+                    // whole paragraph is laid out for the place it starts in (measured,
+                    // layout round 17).
+                    if let Some(p) = src.filter(|_| i == 0 && wrapped && first.floats.is_empty()) {
+                        let again = rewrap_para(ctx, p, first, self.col_w(), &self.zones_here())?;
+                        let again = if joined_above || joined_below {
+                            regroup(&again, joined_above, joined_below)
+                        } else {
+                            again
+                        };
+                        part_w = self.col_w();
+                        n = again.lines.len();
+                        owned = Some(again);
+                    }
                     continue;
                 }
                 take = take.max(1);

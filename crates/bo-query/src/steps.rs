@@ -6,17 +6,17 @@ use crate::value::{unique_names, ColType, QTable, Val};
 use crate::QueryError;
 use std::collections::{HashMap, HashSet};
 
-fn col(t: &QTable, name: &str) -> Result<usize, QueryError> {
+pub(crate) fn col(t: &QTable, name: &str) -> Result<usize, QueryError> {
     t.col(name)
         .ok_or_else(|| QueryError::Column(name.to_owned()))
 }
 
-fn cols(t: &QTable, names: &[String]) -> Result<Vec<usize>, QueryError> {
+pub(crate) fn cols(t: &QTable, names: &[String]) -> Result<Vec<usize>, QueryError> {
     names.iter().map(|n| col(t, n)).collect()
 }
 
 /// Keep the columns `keep` (in that order).
-fn project(t: QTable, keep: &[usize]) -> QTable {
+pub(crate) fn project(t: QTable, keep: &[usize]) -> QTable {
     QTable {
         columns: keep.iter().map(|&i| t.columns[i].clone()).collect(),
         types: keep.iter().map(|&i| t.types[i]).collect(),
@@ -300,11 +300,12 @@ pub fn apply(
             t.rows.retain(|r| !r.iter().all(Val::is_blank));
             Ok(t)
         }
+        other => crate::steps_shape::apply(other, t),
     }
 }
 
 /// A replacement typed as the column (numbers stay numbers).
-fn retype(text: &str, ty: ColType) -> Val {
+pub(crate) fn retype(text: &str, ty: ColType) -> Val {
     match ty {
         ColType::Any | ColType::Text => Val::Text(text.to_owned()),
         other => other.convert(&Val::Text(text.to_owned()), '.', false),
@@ -435,7 +436,7 @@ fn group_by(t: &QTable, keys: &[String], aggs: &[Aggregate]) -> Result<QTable, Q
     })
 }
 
-fn aggregate(op: &str, count: usize, vals: &[&Val]) -> Result<Val, QueryError> {
+pub(crate) fn aggregate(op: &str, count: usize, vals: &[&Val]) -> Result<Val, QueryError> {
     let nums: Vec<f64> = vals
         .iter()
         .filter(|v| !v.is_blank())

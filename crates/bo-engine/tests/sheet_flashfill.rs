@@ -157,3 +157,96 @@ fn flash_fill_writes_month_names() {
     assert_eq!(r["filled"], 1);
     assert_eq!(text(&e, 1, 1), "November");
 }
+
+fn sheet(cells: &[(u32, u32, &str)]) -> SheetEngine {
+    let mut e = SheetEngine::new();
+    e.new_workbook("t.xlsx").unwrap();
+    let cells: Vec<_> = cells.iter().map(|c| (c.0, c.1, c.2.to_owned())).collect();
+    e.set_inputs(0, &cells).unwrap();
+    e
+}
+
+fn row_text(e: &SheetEngine, row: u32, n: u32) -> Vec<String> {
+    (0..n).map(|c| text(e, row, c)).collect()
+}
+
+/// Names across, with a label at the start of each row.
+const ACROSS: &[(u32, u32, &str)] = &[
+    (0, 0, "Họ và tên"),
+    (0, 1, "Nguyễn Văn An"),
+    (0, 2, "Trần Thị Bích"),
+    (0, 3, "Lê Minh Tuấn"),
+    (1, 0, "Viết tắt"),
+    (1, 1, "NVA"),
+];
+
+#[test]
+fn flash_fill_along_a_row() {
+    let mut e = sheet(ACROSS);
+    let cmd = json!({"cmd": "flashFill", "sheet": 0, "row": 1, "col": 2});
+    assert_eq!(
+        exec(&mut e, &cmd).unwrap(),
+        json!({"found": true, "filled": 2})
+    );
+    let want = ["Viết tắt", "NVA", "TTB", "LMT"];
+    assert_eq!(row_text(&e, 1, 4), want);
+    e.undo().unwrap();
+    assert_eq!(row_text(&e, 1, 4), ["Viết tắt", "NVA", "", ""]);
+    e.redo().unwrap();
+    let bytes = e.save("xlsx", 0).unwrap();
+    let mut f = SheetEngine::new();
+    f.open(&bytes, "t.xlsx").unwrap();
+    assert_eq!(row_text(&f, 1, 4), want);
+}
+
+#[test]
+fn flash_fill_along_a_row_stops_at_a_merged_range() {
+    let mut e = sheet(ACROSS);
+    e.set_input(0, 0, 4, "Võ Anh Thư").unwrap();
+    exec(
+        &mut e,
+        &json!({"cmd": "merge", "sheet": 0, "range": {"r0": 1, "c0": 3, "r1": 2, "c1": 3}}),
+    )
+    .unwrap();
+    let cmd = json!({"cmd": "flashFill", "sheet": 0, "row": 1, "col": 2});
+    exec(&mut e, &cmd).unwrap();
+    assert_eq!(row_text(&e, 1, 5)[2..], ["TTB", "", ""]);
+}
+
+#[test]
+fn flash_fill_suggests_along_a_row_while_typing() {
+    let mut e = sheet(ACROSS);
+    let ask = |e: &mut SheetEngine, t: &str| {
+        exec(
+            e,
+            &json!({"cmd": "flashFillPreview", "sheet": 0, "row": 1, "col": 2, "text": t}),
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        ask(&mut e, "TT"),
+        json!({"cells": [[3, "LMT"]], "across": true})
+    );
+    assert_eq!(ask(&mut e, "X")["cells"], json!([]));
+    // Accepting: the typed cell, then the row.
+    e.set_input(0, 1, 2, "TTB").unwrap();
+    let cmd = json!({"cmd": "flashFill", "sheet": 0, "row": 1, "col": 2, "across": true});
+    assert_eq!(exec(&mut e, &cmd).unwrap()["filled"], 1);
+    assert_eq!(text(&e, 1, 3), "LMT");
+}
+
+#[test]
+fn a_table_filled_downwards_never_reads_the_rows_above() {
+    // No pattern for the codes; across, "An" would copy the name above.
+    let mut e = sheet(&[
+        (0, 0, "Tên"),
+        (0, 1, "Mã"),
+        (1, 0, "An"),
+        (1, 1, "7Q"),
+        (2, 0, "An"),
+        (3, 0, "Bình"),
+    ]);
+    let cmd = json!({"cmd": "flashFill", "sheet": 0, "row": 2, "col": 1});
+    assert_eq!(exec(&mut e, &cmd).unwrap()["found"], false);
+    assert_eq!(text(&e, 2, 1), "");
+}

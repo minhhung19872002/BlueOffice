@@ -1419,6 +1419,10 @@
       "title": "Array formula",
       "partRefused": "This cell belongs to an array formula, which changes only as a whole. Select every cell of the array to clear it, or edit the formula and press Ctrl+Shift+Enter. Press Esc to discard the entry."
     },
+    "tablePart": {
+      "title": "Cells of a table",
+      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead."
+    },
     "mergedCells": {
       "title": "Merged cells",
       "part": "That can't be done to part of a merged cell. Select the whole merged cell, or unmerge it first.",
@@ -2533,6 +2537,7 @@
       "stdErrors": "Standard errors",
       "pareto": "Pareto (sorted histogram)",
       "cumulative": "Cumulative percentage",
+      "chart": "Draw a chart",
       "variables": "Number of variables",
       "count": "Number of random numbers",
       "distribution": "Distribution",
@@ -2542,6 +2547,7 @@
         "bernoulli": "Bernoulli",
         "binomial": "Binomial",
         "poisson": "Poisson",
+        "patterned": "Patterned",
         "discrete": "Discrete"
       },
       "params": {
@@ -2551,7 +2557,12 @@
         "sd": "Standard deviation",
         "p": "p value",
         "trials": "Number of trials",
-        "lambda": "Lambda"
+        "lambda": "Lambda",
+        "from": "From",
+        "to": "To",
+        "step": "In steps of",
+        "each": "Repeat each number",
+        "times": "Repeat the sequence"
       },
       "seed": "Random seed (optional)",
       "samplingMethod": "Sampling method",
@@ -2563,6 +2574,9 @@
       "confidenceLevel": "Additional confidence level",
       "residuals": "Residuals",
       "stdResiduals": "Standardized residuals",
+      "residualPlots": "Chart the residuals",
+      "lineFitPlots": "Chart the fitted values",
+      "normalPlot": "Normal probability table and chart",
       "inverse": "Inverse",
       "output": "Output options",
       "newSheet": "New worksheet",
@@ -2787,7 +2801,8 @@
         "move": "Move but don't size with cells",
         "moveAndSize": "Move and size with cells",
         "fixed": "Don't move or size with cells"
-      }
+      },
+      "print": "Print the control"
     },
     "cellMedia": {
       "pictureInCell": "Picture in cell",
@@ -6742,6 +6757,10 @@
     "close": "Close",
     "nameRequired": "Enter a name.",
     "sessionNote": "Exact hidden rows and columns are kept until the file is closed; after reopening, a view re-applies its filter.",
+    "ownTitle": "Own view of the sheet",
+    "ownNotice": "You are in your own view: what you filter or hide here is seen only by you.",
+    "ownLeave": "Leave own view",
+    "ownSortRefused": "Sorting moves the cells, so everybody would see it. Leave your own view first.",
     "tempTitle": "Temporary sheet views",
     "tempHint": "Kept on this device for this session only: zoom, scroll position and selection. The file and other co-authors are not affected.",
     "tempSave": "Keep current view",
@@ -9877,7 +9896,8 @@
       "foreignHint": "The file holds queries made by other software ([MS-QDEFF]). BlueOffice keeps them when saving but cannot run them.",
       "refresh": "Refresh",
       "edit": "Edit",
-      "delete": "Delete"
+      "delete": "Delete",
+      "lostValues": "{{name}}: {{count}} values or notes you added next to rows that are no longer in the source were removed. Undo brings them back."
     },
     "kinds": {
       "csv": "CSV/Text",
@@ -9886,7 +9906,8 @@
       "workbook": "Workbook",
       "folder": "Folder",
       "web": "Web",
-      "query": "Query"
+      "query": "Query",
+      "table": "Table"
     },
     "reload": {
       "title": "Pick the data sources again",
@@ -9939,7 +9960,22 @@
       "removeTop": "Remove top rows",
       "unpivot": "Unpivot columns",
       "merge": "Merge queries",
-      "append": "Append queries"
+      "append": "Append queries",
+      "keepBottom": "Keep bottom rows",
+      "removeBottom": "Remove bottom rows",
+      "reverseRows": "Reverse rows",
+      "transpose": "Transpose",
+      "fill": "Fill blanks",
+      "pivot": "Pivot column",
+      "transformText": "Change text",
+      "extractText": "Extract part of text",
+      "mergeColumns": "Combine columns",
+      "duplicateColumn": "Duplicate column",
+      "indexColumn": "Add row number column",
+      "round": "Round numbers",
+      "datePart": "Extract part of date",
+      "removeErrors": "Remove rows with errors",
+      "replaceErrors": "Replace errors"
     },
     "stepText": {
       "promoteHeaders": "First row as headers",
@@ -9962,7 +9998,22 @@
       "addColumn": "Column {{name}} = {{formula}}",
       "keepTop": "Kept first {{count}} rows",
       "removeTop": "Removed first {{count}} rows",
-      "removeBlankRows": "Removed blank rows"
+      "removeBlankRows": "Removed blank rows",
+      "keepBottom": "Kept last {{count}} rows",
+      "removeBottom": "Removed last {{count}} rows",
+      "reverseRows": "Reversed rows",
+      "transpose": "Transposed",
+      "fill": "Filled blanks {{up}}: {{columns}}",
+      "pivot": "Pivoted {{column}}: {{aggregate}} of {{value}}",
+      "transformText": "{{how}}: {{columns}}",
+      "extractText": "{{column}}: {{how}}",
+      "mergeColumns": "Combined {{columns}} into {{name}}",
+      "duplicateColumn": "Copied {{column}} to {{name}}",
+      "indexColumn": "Row numbers in {{name}}",
+      "round": "Rounded to {{digits}} decimals: {{columns}}",
+      "datePart": "{{column}}: {{part}}",
+      "removeErrors": "Removed rows with errors: {{columns}}",
+      "replaceErrors": "Replaced errors with “{{value}}” ({{columns}})"
     },
     "sourceText": {
       "csv": "Source: CSV {{key}}",
@@ -10065,7 +10116,12 @@
       "removeDuplicates": "Remove duplicates",
       "groupBy": "Group by…",
       "unpivot": "Unpivot this column",
-      "unpivotOthers": "Unpivot other columns"
+      "unpivotOthers": "Unpivot other columns",
+      "fillDown": "Fill blanks from above",
+      "fillUp": "Fill blanks from below",
+      "transformText": "Change text…",
+      "extractText": "Extract part of text…",
+      "pivot": "Pivot this column…"
     },
     "form": {
       "countName": "Count",
@@ -10109,6 +10165,57 @@
       "query": "There is no query {{detail}}.",
       "cycle": "Query {{detail}} refers to itself.",
       "atStep": "Step {{step}}: {{error}}"
+    },
+    "more": {
+      "up": {
+        "label": "Fill from the cell below",
+        "yes": "from below",
+        "no": "from above"
+      },
+      "pivotNames": "Names of the new columns",
+      "pivotValues": "Values",
+      "aggregate": "Combine values with",
+      "textChange": "Change",
+      "textChanges": {
+        "trim": "Remove spaces at both ends",
+        "clean": "Remove control characters",
+        "upper": "Upper case",
+        "lower": "Lower case",
+        "proper": "Capitalize each word"
+      },
+      "textPart": "Part",
+      "textParts": {
+        "first": "First characters",
+        "last": "Last characters",
+        "range": "Characters from a position",
+        "before": "Text before the delimiter",
+        "after": "Text after the delimiter",
+        "afterLast": "Text after the last delimiter",
+        "length": "Number of characters"
+      },
+      "start": "First character",
+      "count": "Count",
+      "delimiter": "Delimiter",
+      "optionalName": "New column (empty: change this column)",
+      "separator": "Separator",
+      "name": "New name",
+      "firstNumber": "First number",
+      "step": "Step",
+      "digits": "Decimal places",
+      "datePart": "Part",
+      "dateParts": {
+        "year": "Year",
+        "quarter": "Quarter",
+        "month": "Month",
+        "day": "Day of the month",
+        "weekday": "Day of the week (Monday = 1)",
+        "date": "Date without time",
+        "monthStart": "First day of the month",
+        "time": "Time of day"
+      },
+      "value": "Value (empty: blank)",
+      "noneIsAll": "Columns (none picked: all)",
+      "wholeNumber": "Enter a whole number in range."
     }
   },
   "showRecord": {
@@ -10259,6 +10366,7 @@
       "save": "Save",
       "none": "No measures or calculated columns yet.",
       "ok": "No errors.",
+      "goToError": "Select error",
       "errorAt": "Error at character {{pos}}: {{message}}",
       "error": "Error: {{message}}",
       "suggestions": "Suggestions",
@@ -19631,6 +19739,7 @@
       },
       "view": {
         "tempViews": "Temporary Views",
+        "ownView": "My Own View",
         "normal": "Normal",
         "pageBreakPreview": "Page Break Preview",
         "pageLayout": "Page Layout",

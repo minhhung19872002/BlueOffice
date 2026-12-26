@@ -107,6 +107,8 @@ import {
   ARRAY_PART,
   MERGED_PART,
   MERGED_SIZE,
+  TABLE_PART,
+  OWN_VIEW_SORT,
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
@@ -752,8 +754,9 @@ interface FlashHint {
   row: number;
   col: number;
   text: string;
-  /** Other cells of the column and what they would get. */
+  /** Other cells of the column (rows) or of the row (`across`: columns) and what they would get. */
   cells: [number, string][];
+  across: boolean;
 }
 /** Selection statistics in the order the status bar shows them: item id, label key. */
 const STAT_ITEMS: readonly (readonly [string, string])[] = [
@@ -1332,6 +1335,19 @@ function SheetEditorInner({
               ? 'sheetEditor.mergedCells.part'
               : 'sheetEditor.mergedCells.size',
           ),
+        });
+      // Inserted or deleted cells would tear a table.
+      else if (message.includes(TABLE_PART))
+        setDialog({
+          kind: 'message',
+          title: t('sheetEditor.tablePart.title'),
+          message: t('sheetEditor.tablePart.refused'),
+        });
+      else if (message.includes(OWN_VIEW_SORT))
+        setDialog({
+          kind: 'message',
+          title: t('sheetViews.ownTitle'),
+          message: t('sheetViews.ownSortRefused'),
         });
       // Refusals of sheet / workbook protection get their own message.
       else if (message.includes(SHEET_PROTECTED)) setStatus(t('sheetEditor.protection.refused'));
@@ -2246,7 +2262,7 @@ function SheetEditorInner({
     let live = true;
     const id = window.setTimeout(() => {
       void host
-        ?.exec<{ cells: [number, string][] }>({
+        ?.exec<{ cells: [number, string][]; across?: boolean }>({
           cmd: 'flashFillPreview',
           sheet,
           row: flashRow,
@@ -2257,7 +2273,14 @@ function SheetEditorInner({
           if (!live) return;
           setFlashHint(
             r && r.cells.length > 0
-              ? { sheet, row: flashRow, col: flashCol, text: flashText, cells: r.cells }
+              ? {
+                  sheet,
+                  row: flashRow,
+                  col: flashCol,
+                  text: flashText,
+                  cells: r.cells,
+                  across: r.across === true,
+                }
               : null,
           );
         })
@@ -2457,6 +2480,7 @@ function SheetEditorInner({
     setMode: setViewMode,
     toggleFormulas,
     toggleOutlineSymbols,
+    toggleOwn,
     toggleShown,
   } = sheetViews;
   const gridlinesShown = sheetViews.state?.gridlines ?? true;
@@ -2823,8 +2847,14 @@ function SheetEditorInner({
           hint.col === e.pos.col &&
           hint.text === e.text
         ) {
-          // Enter on a Flash Fill suggestion fills the rest of the column as shown.
-          await host.exec({ cmd: 'flashFill', sheet: target, row: e.pos.row, col: e.pos.col });
+          // Enter on a Flash Fill suggestion fills the rest of the column or row as shown.
+          await host.exec({
+            cmd: 'flashFill',
+            sheet: target,
+            row: e.pos.row,
+            col: e.pos.col,
+            across: hint.across,
+          });
         }
         await refreshInfo();
       } catch (err) {
@@ -4592,7 +4622,7 @@ function SheetEditorInner({
       async () => {
         if (activePivot) setDialog({ kind: 'frameInsert', pivot: activePivot, frames: 'timeline' });
       },
-      { isEnabled: (s) => s.pivot !== null && !!activePivot && !activePivot.model },
+      { isEnabled: (s) => s.pivot !== null && !!activePivot },
     );
     add('pivot.showDetails', (s) => drillDown(s.selection.active.row, s.selection.active.col), {
       isEnabled: (s) => {
@@ -5453,6 +5483,10 @@ function SheetEditorInner({
     });
     add('view.customViews', open({ kind: 'customViews' }), has);
     add('view.tempViews', open({ kind: 'tempViews' }), has);
+    add('view.ownView', () => toggleOwn(), {
+      isChecked: () => sheetViews.state?.own ?? false,
+      ...has,
+    });
 
     // Formulas: auditing and calculation (SHEET-AUDIT-001)
     const traceCmd = (dependents: boolean) => async (s: SheetEditorState) => {
@@ -5629,6 +5663,7 @@ function SheetEditorInner({
     setViewMode,
     toggleFormulas,
     toggleOutlineSymbols,
+    toggleOwn,
     rulerShown,
     sheetViews.state,
     showingFormulas,
@@ -8297,6 +8332,21 @@ function SheetEditorInner({
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
       />
+      {sheetViews.state?.own && (
+        <div className={styles.macroBar} role="status" data-testid="own-view-bar">
+          <span>{t('sheetViews.ownNotice')}</span>
+          <button
+            type="button"
+            data-testid="own-view-leave"
+            onClick={() => {
+              void sheetViews.toggleOwn();
+              focusInput();
+            }}
+          >
+            {t('sheetViews.ownLeave')}
+          </button>
+        </div>
+      )}
       {lostNotice.length > 0 && (
         <div className={styles.macroBar} role="status" data-testid="lost-notice">
           <span>{t('legacy.lost.notice', { parts: lostNames(lostNotice) })}</span>
@@ -9084,16 +9134,23 @@ function SheetEditorInner({
               {shownFlash && grid && (
                 <div aria-hidden="true" data-testid="flash-fill-hint">
                   {shownFlash.cells
-                    .filter(([r]) => grid.g.rows.some((p) => r >= p.min && r <= p.max))
+                    .filter(([i]) =>
+                      (shownFlash.across ? grid.g.cols : grid.g.rows).some(
+                        (p) => i >= p.min && i <= p.max,
+                      ),
+                    )
                     .slice(0, FLASH_HINT_SHOWN)
-                    .map(([r, text]) => {
-                      const b = localBox({ r0: r, c0: shownFlash.col, r1: r, c1: shownFlash.col });
+                    .map(([i, text]) => {
+                      const r = shownFlash.across ? shownFlash.row : i;
+                      const c = shownFlash.across ? i : shownFlash.col;
+                      const b = localBox({ r0: r, c0: c, r1: r, c1: c });
                       return (
                         b && (
                           <div
-                            key={r}
+                            key={i}
                             className={styles.flashHint}
                             data-row={r}
+                            data-col={c}
                             style={{
                               left: b.x,
                               top: b.y,

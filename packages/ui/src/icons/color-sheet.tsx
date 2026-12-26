@@ -1237,6 +1237,14 @@ export const SHEET_COLOR_ICONS: Record<string, IconSpec> = {
       <circle cx="15.2" cy="16.5" r="1.7" fill={BLUE} stroke={BLUE} />
     </>,
   ),
+  'view.ownView': icon(
+    'ColorOwnView',
+    <>
+      {cellsBadge}
+      <circle cx="15.2" cy="12.4" r="2.7" fill={PAGE} stroke={BLUE} strokeWidth={1.7} />
+      <path d="M10 20.5c0-6 10.4-6 10.4 0z" fill={BLUE} stroke={BLUE} strokeWidth={1.4} />
+    </>,
+  ),
   'view.outlineSymbols': icon(
     'ColorOutlineSymbols',
     <>

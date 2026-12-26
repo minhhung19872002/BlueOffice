@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{f, l, s, FnSpec, VAR};
 use crate::ast::Expr;
-use crate::eval::{elem, Ctx, R};
+use crate::eval::{array_cells, elem, Ctx, R};
 use crate::value::{compare_values, Array, ErrorKind, Lambda, Value};
 
 pub(super) const FUNCTIONS: &[FnSpec] = &[
@@ -241,7 +241,7 @@ fn map(ctx: &mut Ctx, args: &[Value]) -> R {
         .collect::<Result<_, _>>()?;
     let rows = arrays.iter().map(|a| a.rows()).max().unwrap_or(1);
     let cols = arrays.iter().map(|a| a.cols()).max().unwrap_or(1);
-    let mut data = Vec::with_capacity(rows * cols);
+    let mut data = Vec::with_capacity(array_cells(rows, cols)?);
     for r in 0..rows {
         for c in 0..cols {
             let call: Option<Vec<Value>> = arrays

@@ -38,6 +38,7 @@ function ctl(kind: FormControlKind, index: number, extra: Partial<FormControlInf
     selType: 'single',
     multiSel: [],
     placement: 'move',
+    print: true,
     val: 0,
     min: 0,
     max: 100,
@@ -364,6 +365,7 @@ describe('FormatControlDialog', () => {
       horiz: true,
       noThreeD: false,
       placement: 'move',
+      print: true,
     });
   });
 
@@ -380,12 +382,14 @@ describe('FormatControlDialog', () => {
     );
     fireEvent.click(screen.getByTestId('fc-seltype-extend'));
     fireEvent.click(screen.getByTestId('fc-placement-moveAndSize'));
+    fireEvent.click(screen.getByTestId('fc-print'));
     fireEvent.click(screen.getByTestId('format-control-ok'));
     await waitFor(() => expect(onApply).toHaveBeenCalled());
     expect(onApply.mock.calls[0]![0]).toMatchObject({
       inputRange: '$A$1:$A$3',
       selType: 'extend',
       placement: 'moveAndSize',
+      print: false,
     });
   });
 

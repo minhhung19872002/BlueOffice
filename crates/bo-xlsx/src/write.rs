@@ -1109,7 +1109,7 @@ fn write_pivot_tables(
             if !pt.options.grid_drop_zones {
                 patches.push(("pivotTableDefinition", "gridDropZones", "0"));
             }
-            let mut data = None;
+            let mut data: Option<Vec<u8>> = None;
             for (element, attr, value) in patches {
                 let now = data.as_deref().unwrap_or(&p.data);
                 if let Some(x) = patch_attr(now, element, attr, value) {

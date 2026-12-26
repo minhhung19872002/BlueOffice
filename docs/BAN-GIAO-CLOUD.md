@@ -14,9 +14,10 @@ Hung làm tiếp trên máy; các phiên cloud đã dừng. Việc trên máy Wi
 | ODF | `wip/cloud-odf` | `cead5f6b` |
 | Việc của agent: dàn trang vòng 16, BlueSlide, PDF, giao diện Anh/Việt, CI | không có nhánh riêng | trong các commit gộp |
 
-**Đã kiểm trên bản gộp:** test Rust 4466 đạt, 0 lỗi (các crate đã đổi, gồm `bo-desktop`); clippy sạch, gồm
-`bo-native-win` cho đích Windows; 12 gói vitest đạt; kiểu, ESLint, build web đạt; test trình duyệt 662 đạt, 19 đỏ, 3 bỏ qua
-(xem dưới). **Chưa kiểm:** chạy exe trên Windows, OpenXmlValidator, .NET, E2E cộng tác, so với bản tham chiếu.
+**Đã kiểm trên bản gộp:** test Rust 0 lỗi (4148 ở lượt cuối trên 14 crate; các crate khác đã đạt ở lượt trước và không đổi);
+clippy sạch; `bo-desktop` và `bo-native-win` (đích Windows) sạch ở lượt trước lần gộp main cuối; 12 gói vitest, kiểu, ESLint,
+build WASM và web đạt; test trình duyệt 680 đạt, 11 đỏ, 3 bỏ qua (xem dưới). **Chưa kiểm:** chạy exe trên Windows,
+OpenXmlValidator, .NET, E2E cộng tác, so với bản tham chiếu.
 
 ## Chưa vào main
 | Nhánh | Commit | Xung đột với main mới |
@@ -49,7 +50,26 @@ Hung làm tiếp trên máy; các phiên cloud đã dừng. Việc trên máy Wi
   - Chạy lại `sheet_array_formulas`, `structure_undo_tests`, `light_undo_tests`; E2E `sheet-tabs-drag` chưa chạy lần nào.
 
 ## Test đỏ hoặc chập chờn đã biết
-@@RED@@
+Trên máy cloud, bản gộp và main `a7d0e210` chạy lặp đều đỏ hoặc chập chờn ở cùng các ca này:
+
+| Ca | Bản gộp | main cũ | Ghi chú |
+|---|---|---|---|
+| `ribbon-labels` "Table styles and style options…" | 3/3 | 3/3 | ô "bandedRows" không đổi ngay khi bấm; mới đỏ từ đợt BlueDoc hai |
+| `paste` "BlueSlide: paste options for copied shapes" | 3/3 | 3/3 | chưa rõ |
+| `slide-rich` "bolds part of a shape text…" | 3/3 | 3/3 | chưa rõ |
+| `office-behaviour-doc` "font size: Ctrl+]…" | 2/3 | 3/3 | nghi `growStep` tính từ cỡ cũ khi lệnh trước chưa xong |
+| `ribbon-labels` "Block selection…" | 2/3 | 3/3 | đã sửa ở `agent-bluedoc` |
+| `ribbon-labels` "Go To…" | 1/3 | 2/3 | chưa rõ |
+| `sheet-pivot-extras` "typed dates…" | 1/3 | 2/3 | đã sửa ở `handoff-bluesheet` |
+| `paste` "a pasted web address…" | 1/3 | 1/3 | chập chờn |
+| `office-behaviour-slide` "F12 opens Save as…" | 5/8 | 3/12 | test đọc phần trăm trước khi ngăn Comments mở xong |
+| `smartart-design` "BlueDoc: text pane…" | 0/15 | 1/15 | chập chờn: ô chữ mất phần vừa gõ, cần xem có phải lỗi sản phẩm |
+| `slide-everyday` "typing with nothing selected…" | 0/3 | 0/3 | đỏ một lần khi máy tải nặng |
+
+Từng đỏ ở lượt trước, đạt ở lượt cuối: `doc-features:51`, `fields-controls:27` và `:87`, `office-behaviour-doc` "a drag past…" và
+"line spacing…", `ribbon-labels` "Font set as default…" (đã sửa thêm ở `agent-bluedoc`), `sheet-binary:66`,
+`sheet-grid-feel:404`, `slide-everyday` "a double-click at any speed…" (đã sửa thêm ở `handoff-blueslide`).
+
 - CI: job .NET đỏ vì thiếu secret `BLUEID_PACKAGES_TOKEN` (token chỉ có `read:packages`; đặt ở Settings → Secrets and
   variables → Actions). Job Fidelity đỏ vì ảnh mẫu biểu đồ: 61 ảnh cần Hung xem và duyệt.
 

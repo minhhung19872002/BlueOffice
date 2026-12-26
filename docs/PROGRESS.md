@@ -14,6 +14,14 @@ giữa các phase; ưu tiên bộ ứng dụng văn phòng (BlueDoc/BlueSheet/Bl
 | BlueDoc: tab Draw, Shape Format, soát xét, kiểu và danh sách | `docs/cloud/2026-12-26-doc-merge.md` |
 | Dàn trang: phải sang trái, lưới ký tự, dàn trang từng phần, bong bóng khi in | `docs/cloud/2026-12-26-layout.md` |
 | Kịch bản, test CI | `docs/cloud/2026-12-26-ci.md` |
+| BlueSheet: dữ liệu, truy vấn, mô hình | `docs/cloud/2026-12-26-sheet-data.md` |
+| BlueSlide: trình chiếu, gõ chữ | `docs/cloud/2026-12-26-slide-show.md` |
+| BlueReader, BlueEditor | `docs/cloud/2026-12-26-editor-pdf.md` |
+| ODF | `docs/cloud/2026-12-26-odf.md` |
+| Giao diện Anh/Việt | `docs/cloud/2026-12-26-ui-language.md` |
+| Tệp lớn, tệp hỏng | `docs/cloud/2026-12-26-robust-perf.md` |
+
+Việc chưa gộp, test đỏ đã biết và việc phải thử trên Windows: [`docs/BAN-GIAO-CLOUD.md`](BAN-GIAO-CLOUD.md).
 
 Chưa kiểm: so với ứng dụng tham chiếu, Windows/Tauri, OpenXmlValidator và server (.NET), E2E cộng tác.
 Ca E2E chập chờn có sẵn trên máy chậm (cũng đỏ ở `bd9cb3a8`): `doc-features:51`, `fields-controls:87`,

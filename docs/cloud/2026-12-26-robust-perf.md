@@ -27,12 +27,21 @@ if !self.col_has_content || moved {  // thay cho `if !self.col_has_content`
 |---|---|---|
 | Quan hệ glossary của `.docx` trỏ tới phần không có trong gói (bo-docx `writer/glossary.rs`) | **Lưu là xoá mọi phần trong `/word`, tệp lưu ra không mở được** | `a_dangling_glossary_relationship_removes_nothing`, `a_glossary_beside_the_document_is_removed_alone` |
 | Chiều cao hàng / rộng cột âm trong `.xlsx` | vẽ khung nhìn mất hơn 20 giây | `negative_sizes_are_ignored` |
+| Công thức mảng `ref` / `ss:ArrayRange` = cả trang (tệp 1,2 KB) | xin 512 GB, **tiến trình chết khi mở**; sau đó còn đi qua 17 tỷ ô | `array_formula_over_the_whole_sheet`, `an_array_formula_over_the_whole_sheet_is_an_error` |
+| Gõ `=ROW(A1:A1048576)*COLUMN(A1:XFD1)`; hoặc công thức trên cả trang khi ô XFD1048576 có dữ liệu | **ứng dụng chết ngay**, không cần tệp hỏng; `SUM` thì treo | `arrays_as_large_as_the_grid_are_an_error`, `aggregates_of_the_whole_grid_visit_the_used_cells`, `aggregates_see_spilled_cells` |
+| 200 công thức mảng chồng nhau trên bốn cột | mở mất 9 phút (bản dev), nay ~16 giây | `many_overlapping_array_formulas`, `large_array_formulas_do_not_overlap` |
 | Số đo ±2³¹ trong `.docx` (lề, gutter, thụt lề, giãn dòng, bảng) | tràn số | `huge_measurements_are_held_to_a_range` |
 | Số bắt đầu danh sách 2³¹−1 | tràn số | `list_starts_leave_room_to_count` |
 | `sheetId` = 2³²−1 | tràn số khi lưu | `sheet_ids_out_of_range_are_replaced` |
 | Id slide ngoài phạm vi §19.7.13 | tràn số khi lưu | `slide_ids_out_of_range_are_replaced` |
 
 "Tràn số" là panic ở bản có kiểm tràn số (dev, test); bản phát hành thì số bị quay vòng.
+
+**Giới hạn mới của bộ tính (đổi hành vi):** một mảng ≤ 2²⁵ ô, một công thức trải ≤ 2²⁴ ô, mọi mảng lớn trong sổ cộng lại
+≤ 2²⁵ ô; vượt thì `#NUM!`. Vùng của công thức mảng kiểu cũ ≤ 2²² ô, lớn hơn thì coi là công thức thường và các ô khác giữ giá
+trị. Vì vậy `COUNTIF`, `INDEX`, `VLOOKUP`, `MATCH`… trên **cả trang** trả `#NUM!` nếu vùng đang dùng rộng hơn 2²⁵ ô (chỉ xảy
+ra khi có dữ liệu ở góc rất xa); `SUM`, `COUNT`, `COUNTA`, `COUNTBLANK`, `MAX`, `AVERAGE`, `SUBTOTAL`, `AND` vẫn tính đúng.
+Chưa so với Excel.
 
 ## Lỗi chỉ ghi lại (vùng tránh: biểu đồ)
 
@@ -48,7 +57,21 @@ if !self.col_has_content || moved {  // thay cho `if !self.col_has_content`
 `crates/bo-engine/tests/fuzz_cycle.rs` (mới): đột biến có cấu trúc trên corpus → mở → dàn trang/vẽ → lưu → mở lại; giới hạn
 20 giây và 768 MB mỗi tệp. Chạy ngắn trong `cargo test`; chạy dài bằng `BO_FUZZ_SECONDS=3600 BO_FUZZ_KIND=docx|xlsx|pptx|text`.
 
-(đang chạy; bổ sung số liệu khi xong)
+Mỗi dòng là lượt cuối của nhóm, sau khi sửa lỗi của các lượt trước. Bản fuzz có bản vá bo-layout ở trên và giới hạn điểm biểu
+đồ hạ còn 4 096 (không commit), để không dừng mãi ở hai lỗi đã biết.
+
+| Nhóm | Tệp đột biến | Thời gian | Lỗi mới |
+|---|---|---|---|
+| docx | 20 448 | 3 978 giây | 0 |
+| pptx | 21 600 | 3 922 giây | 0 (gặp lại lỗi Treemap) |
+| xlsx | 43 848 | 3 666 giây | 0 (gặp lại lỗi Treemap) |
+| xlsx, sau khi sửa công thức mảng | 30 856 | 2 356 giây | 0 (gặp lại lỗi Treemap) |
+| text (html, mht, xml, csv, slk, dif, prn…), sau khi sửa công thức mảng | 32 040 | 2 398 giây | 0 |
+
+**Nhóm text chưa đủ một giờ liên tục**: dừng ở phút 40 vì được yêu cầu chốt. docx và pptx không chạy lại sau lần sửa bộ tính.
+
+cargo-fuzz (nightly): 10 target (drawingml mới, html, opc, flat_opc, formula, tabular, crypto, docx, xlsx, pptx) × 360 giây, thêm
+900 giây cho html, drawingml, flat_opc, docx, xlsx, tabular: 0 crash, 0 oom, 0 timeout. Chạy trước lần sửa bộ tính.
 
 ## Chưa kiểm
 
@@ -93,10 +116,30 @@ if !self.col_has_content || moved {  // thay cho `if !self.col_has_content`
 - `crates/bo-engine/src/props.rs`
 - `crates/bo-engine/src/security.rs`
 - `crates/bo-engine/src/variant.rs`
+- `crates/bo-engine/tests/damaged_sheets.rs`
 - `crates/bo-engine/tests/fuzz_cycle.rs`
 - `crates/bo-formula/src/cellstore.rs`
+- `crates/bo-formula/src/eval.rs`
+- `crates/bo-formula/src/functions/bonds.rs`
+- `crates/bo-formula/src/functions/database.rs`
+- `crates/bo-formula/src/functions/datetime.rs`
+- `crates/bo-formula/src/functions/distributions.rs`
+- `crates/bo-formula/src/functions/engineering.rs`
+- `crates/bo-formula/src/functions/financial.rs`
+- `crates/bo-formula/src/functions/logical.rs`
+- `crates/bo-formula/src/functions/lookup.rs`
+- `crates/bo-formula/src/functions/lookup_more.rs`
+- `crates/bo-formula/src/functions/math.rs`
+- `crates/bo-formula/src/functions/math_more.rs`
+- `crates/bo-formula/src/functions/mod.rs`
+- `crates/bo-formula/src/functions/regression.rs`
+- `crates/bo-formula/src/functions/stats.rs`
+- `crates/bo-formula/src/functions/text.rs`
+- `crates/bo-formula/src/functions/text_more.rs`
 - `crates/bo-formula/src/lib.rs`
+- `crates/bo-formula/src/provider.rs`
 - `crates/bo-formula/src/workbook.rs`
+- `crates/bo-formula/tests/huge_ranges.rs`
 - `crates/bo-model/src/write.rs`
 - `crates/bo-opc/src/package.rs`
 - `crates/bo-opc/src/xml.rs`

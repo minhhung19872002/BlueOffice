@@ -1,6 +1,6 @@
 /**
- * The chart windows of BlueSlide. The data window stays open beside the slide: the commands on its
- * cells (Switch Row/Column, Refresh Data) and another chart window first write what it holds.
+ * The chart windows of BlueSlide. The data window stays open beside the slide: whatever is done
+ * outside it (another slide, saving, a show) first writes what it holds (`SlideController.typed`).
  */
 import type { SlideChartInfo, SlideCommand, SlideEditResult } from '@blueoffice/platform';
 import { changedFields, type ChartDialogMode, type ChartDraft } from './ChartDialog';
@@ -19,7 +19,7 @@ export interface ChartWindow {
 
 interface Channel {
   last: SlideEditResult | null;
-  run: (cmd: SlideCommand) => Promise<SlideEditResult | null>;
+  idle: () => Promise<unknown>;
 }
 
 type SetWindow = (next: (now: ChartWindow | null) => ChartWindow | null) => void;
@@ -54,25 +54,23 @@ export class ChartWindows {
     this.now = now;
   }
 
-  /** What the open data window holds goes into its chart. */
-  private async write(): Promise<void> {
+  /** What the open data window holds and its chart has not: given once, the window stays. */
+  readonly typed = (): SlideCommand | null => {
     const { now, read } = this;
-    if (now?.mode !== 'edit' || now.chart === undefined || !read) return;
-    const changed = changedFields(read(), now.initial);
-    if (changed) await this.ctrl.run({ cmd: 'setChart', id: now.chart, ...changed });
-  }
-
-  /** What the open data window holds goes into its chart; the window stays as it is. */
-  async flush(): Promise<void> {
-    const initial = this.read?.();
-    await this.write();
-    if (!initial) return;
-    this.set((was) => (was?.mode === 'edit' ? { ...was, initial } : was));
-  }
+    if (now?.mode !== 'edit' || now.chart === undefined || !read) return null;
+    const initial = read();
+    const changed = changedFields(initial, now.initial);
+    if (!changed) return null;
+    this.now = { ...now, initial };
+    this.set((was) =>
+      was?.mode === 'edit' && was.chart === now.chart ? { ...was, initial } : was,
+    );
+    return { cmd: 'setChart', id: now.chart, ...changed };
+  };
 
   /** Opens a window about the selected chart. */
   async open(mode: ChartDialogMode = 'edit'): Promise<void> {
-    await this.write();
+    await this.ctrl.idle();
     const last = this.ctrl.last;
     const c = last?.chart;
     if (!c) return;
@@ -87,7 +85,7 @@ export class ChartWindows {
 
   /** Runs a command on the cells of the open data window, which then shows them afresh. */
   async onCells(work: (c: SlideChartInfo) => Promise<unknown>): Promise<void> {
-    await this.write();
+    await this.ctrl.idle();
     const chart = this.ctrl.last?.chart;
     if (!chart) return;
     await work(chart);

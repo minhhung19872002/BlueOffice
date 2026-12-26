@@ -1776,6 +1776,51 @@ describe('BlueSlideEditor transitions, effects, charts and pictures', () => {
     expect(set()).toHaveLength(2);
   });
 
+  it('writes the cells of the open chart data window before the slide is left', async () => {
+    const { p, cmds, saved } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
+    fireEvent.click(await screen.findByText('Biểu đồ'));
+    fireEvent.click(await screen.findByTestId('chart-ok'));
+    await screen.findByTestId('chart-data-dialog');
+    const type = (value: string) =>
+      fireEvent.change(screen.getByTestId('chart-cell-0-0'), { target: { value } });
+    const set = () => cmds().filter((c) => c.cmd === 'setChart');
+    type('7,5');
+    fireEvent.click(screen.getByTestId('thumb-2'));
+    await waitFor(() => expect(cmds()).toContainEqual({ cmd: 'goTo', slide: 1 }));
+    expect(set()).toMatchObject([{ id: 7, data: { series: [{ values: [7.5, 2] }] } }]);
+    const at = (cmd: string) => cmds().findLastIndex((c) => c.cmd === cmd);
+    expect(at('setChart')).toBeLessThan(at('goTo'));
+    expect(saved).toHaveLength(0);
+  });
+
+  it('saves as a show and plays with what the open chart data window holds', async () => {
+    const { p, cmds, saved } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Chèn' }));
+    fireEvent.click(await screen.findByText('Biểu đồ'));
+    fireEvent.click(await screen.findByTestId('chart-ok'));
+    await screen.findByTestId('chart-data-dialog');
+    const title = (value: string) =>
+      fireEvent.change(screen.getByTestId('chart-title'), { target: { value } });
+    const all = () => cmds().map((c) => (c.cmd === 'setChart' ? c.title : c.cmd));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Ghi' }));
+    title('Một');
+    const show = document.querySelector('button[data-command="file.saveAsShow"]');
+    fireEvent.click(show!);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(all().indexOf('Một')).toBeGreaterThan(-1);
+    expect(all().indexOf('Một')).toBeLessThan(all().indexOf('saveFormat'));
+    title('Hai');
+    fireEvent.keyDown(window, { key: 'F5' });
+    await screen.findByTestId('show-stage');
+    expect(all().indexOf('Hai')).toBeGreaterThan(-1);
+    expect(all().indexOf('Hai')).toBeLessThan(all().lastIndexOf('show'));
+  });
+
   it('offers chartex and volume stock charts in the chart dialog', async () => {
     const { p, cmds } = fakePlatform();
     render(<BlueSlideEditor platform={p} language="vi-VN" />);

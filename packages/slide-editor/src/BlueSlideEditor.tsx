@@ -248,7 +248,6 @@ import { BROWSE_BAR_WIDTH, BrowseScrollbar } from './browseShow';
 import {
   ChartDialog,
   chartPreviewCommand,
-  changedFields,
   kindFields,
   newChartDraft,
   type ChartDialogMode,
@@ -1245,11 +1244,11 @@ function SlideEditorInner({
   // Audience screen (second window) of the presenter view.
   const audience = useMemo(
     () =>
-      new AudienceLink(platform, async () => ({
-        name: fileName || 'deck.pptx',
-        bytes: await engine.savePptx(),
-      })),
-    [platform, engine, fileName],
+      new AudienceLink(platform, async () => {
+        await ctrl.idle();
+        return { name: fileName || 'deck.pptx', bytes: await engine.savePptx() };
+      }),
+    [platform, engine, ctrl, fileName],
   );
   useEffect(() => () => audience.stop(), [audience]);
   useEffect(() => {
@@ -1294,7 +1293,7 @@ function SlideEditorInner({
 
   const customShows = edit?.presenting?.customShows;
 
-  const startShow = useCallback(
+  const openShow = useCallback(
     (
       from: number,
       presenter: boolean,
@@ -1345,6 +1344,10 @@ function SlideEditorInner({
       setView(presenter ? 'presenter' : browse ? 'reading' : 'show');
     },
     [count, view, showCache, ctrl, ink, engine],
+  );
+  const startShow = useCallback(
+    (...how: Parameters<typeof openShow>) => ctrl.settled(() => openShow(...how)),
+    [ctrl, openShow],
   );
 
   // .ppsx / .ppsm open straight into the slide show (the deck itself opens normally).
@@ -1927,6 +1930,12 @@ function SlideEditorInner({
 
   const chartWindows = useMemo(() => new ChartWindows(ctrl, setChartDialog), [ctrl]);
   useEffect(() => chartWindows.shown(chartDialog), [chartWindows, chartDialog]);
+  useEffect(() => {
+    ctrl.typed = chartWindows.typed;
+    return () => {
+      ctrl.typed = null;
+    };
+  }, [ctrl, chartWindows]);
   const openChart = useCallback(
     (mode?: ChartDialogMode) => void chartWindows.open(mode).catch(fail),
     [chartWindows, fail],
@@ -2456,9 +2465,9 @@ function SlideEditorInner({
         ).then(() => openChart());
       } else if (mode === 'type') {
         run({ cmd: 'setChart', ...kindFields(d), ...tpl });
-      } else if (chartDialog) {
-        const changed = changedFields(d, chartDialog.initial);
-        if (changed) run({ cmd: 'setChart', id: chartDialog.chart, ...changed });
+      } else {
+        // The data window: what it holds and its chart has not.
+        void ctrl.idle();
       }
     },
     [chartDialog, ctrl, insertInto, openChart, run, t],
@@ -2866,11 +2875,7 @@ function SlideEditorInner({
       id: 'file.save',
       shortcut: 'Ctrl+S',
       isEnabled: deck,
-      run: () =>
-        guard(async () => {
-          await chartWindows.flush();
-          await saveDeck();
-        }),
+      run: () => guard(() => saveDeck()),
     });
     reg.register({
       id: 'file.editTemplate',
@@ -2942,11 +2947,16 @@ function SlideEditorInner({
         setProtectUi('panel');
       },
     });
+    const printAll = async () => {
+      await ctrl.idle();
+      await platform.print.printPdf(await engine.exportPdf(), base());
+    };
     reg.register({
       id: 'file.exportPdf',
       isEnabled: deck,
       run: () =>
         guard(async () => {
+          await ctrl.idle();
           await platform.files.saveFile(
             await engine.exportPdf(),
             `${base()}.pdf`,
@@ -2961,13 +2971,13 @@ function SlideEditorInner({
       // The print panel (slides / notes / outline / handouts, pages per sheet, preview).
       run: () =>
         engine.printPdf && engine.printPreview
-          ? setPrintOpen(true)
-          : guard(async () => platform.print.printPdf(await engine.exportPdf(), base())),
+          ? ctrl.settled(() => setPrintOpen(true))
+          : guard(printAll),
     });
     reg.register({
       id: 'file.printNow',
       isEnabled: deck,
-      run: () => guard(async () => platform.print.printPdf(await engine.exportPdf(), base())),
+      run: () => guard(printAll),
     });
     reg.register({ id: 'file.exportPng', isEnabled: deck, run: () => setExportOpen(true) });
     reg.register({
@@ -2987,6 +2997,7 @@ function SlideEditorInner({
         isChecked: () => view === v,
         run: (s) => {
           if (v === 'reading') {
+            void ctrl.idle();
             // Reading view plays the slides like the show, in the window.
             showCache.clear();
             setPlay((x) => ({
@@ -3895,6 +3906,7 @@ function SlideEditorInner({
             });
             if (!n) return t('translate.done.nothing');
             // The copy: the current state saved, opened as a new file, then rewritten.
+            await ctrl.idle();
             const bytes = await engine.savePptx();
             const name = translatedName(fileName || 'presentation.pptx', to, 'pptx');
             await load(bytes, name);

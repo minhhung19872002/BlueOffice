@@ -56,6 +56,14 @@ const SEVERAL: i64 = 1 << 21;
 const NO_TOGGLE_OFF: i64 = 1 << 14;
 const IN_UNISON: i64 = 1 << 25;
 
+impl FormField {
+    /// Number and generation of the field's widget.
+    #[must_use]
+    pub fn object_number(&self) -> (u32, u16) {
+        self.widget
+    }
+}
+
 impl PdfDocument {
     fn attr31(&self, f: &FormField, key: &[u8]) -> Option<Object> {
         attr(&self.doc, self.doc.get_dictionary(f.widget).ok()?, key).cloned()

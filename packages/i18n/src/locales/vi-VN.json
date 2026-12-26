@@ -8394,6 +8394,21 @@
     "editReply": "Sửa trả lời cuối…",
     "deleteReply": "Xóa trả lời cuối"
   },
+  "pdfA11y31": {
+    "comment": "{{kind}} của {{author}}, trang {{page}}: {{text}}",
+    "checkBox": "ô đánh dấu",
+    "radio": "nút chọn",
+    "combo": "hộp chọn",
+    "list": "danh sách",
+    "signature": "ô chữ ký",
+    "checked": "đã chọn",
+    "unchecked": "chưa chọn",
+    "password": "mật khẩu",
+    "required": "bắt buộc",
+    "expanded": "đang mở",
+    "collapsed": "đang đóng",
+    "changed": "đã sửa"
+  },
   "pdfRound31": {
     "mouseNote": "Khoảng cách thường giữa các lệnh",
     "touchNote": "Các lệnh cách xa hơn, dễ chạm bằng ngón tay"

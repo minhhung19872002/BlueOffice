@@ -171,6 +171,9 @@ mod long31;
 // The touch mode menu, the File commands of More Commands (round 31).
 #[path = "reader_touch31_win.rs"]
 mod touch31;
+// Form fields, panel rows, dialogs and their focus for assistive technology (round 31).
+#[path = "reader_access31_win.rs"]
+mod access31;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 

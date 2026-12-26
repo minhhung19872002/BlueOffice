@@ -18,7 +18,7 @@ pub(crate) struct Comments31 {
 }
 
 /// Paints nothing: the list lays itself out while it is painted.
-struct Nowhere;
+pub(crate) struct Nowhere;
 
 impl Painter for Nowhere {
     fn clear(&mut self, _: Rgba) {}
@@ -98,6 +98,11 @@ impl ReaderWindow {
         if let Some(t) = self.tabs.get_mut(self.active) {
             t.panel_scroll = (t.panel_scroll + by).max(0.0);
         }
+    }
+
+    /// The comment list has the arrow keys.
+    pub(crate) fn comments_have_keys31(&self) -> bool {
+        self.comments31.keys && self.panel_open() == Some(Panel::Comments)
     }
 
     /// How far the open panel scrolls.

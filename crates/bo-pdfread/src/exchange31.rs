@@ -39,6 +39,12 @@ impl Annot {
             _ => self == o,
         }
     }
+
+    /// Number and generation of the comment's object; none before it is written.
+    #[must_use]
+    pub fn object_number(&self) -> Option<(u32, u16)> {
+        self.id
+    }
 }
 
 impl PdfDocument {

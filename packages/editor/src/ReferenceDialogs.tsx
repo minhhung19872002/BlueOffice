@@ -10,6 +10,7 @@ import type { EditCommand, EditResult, RefTarget } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
+import { TocDialog, TocEntryDialog, UpdateTocDialog } from './TocDialogs';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 
@@ -21,6 +22,9 @@ export const REFERENCE_DIALOGS = [
   'markCitation',
   'insertToa',
   'convertNotes',
+  'toc',
+  'updateToc',
+  'tocEntry',
 ] as const;
 export type ReferenceDialogId = (typeof REFERENCE_DIALOGS)[number];
 
@@ -749,5 +753,11 @@ export function ReferenceDialog({
       return <AuthoritiesDialog run={run} onClose={onClose} />;
     case 'convertNotes':
       return <ConvertNotesDialog run={run} onClose={onClose} />;
+    case 'toc':
+      return <TocDialog run={run} onClose={onClose} />;
+    case 'updateToc':
+      return <UpdateTocDialog run={run} onClose={onClose} />;
+    case 'tocEntry':
+      return <TocEntryDialog run={run} onClose={onClose} />;
   }
 }

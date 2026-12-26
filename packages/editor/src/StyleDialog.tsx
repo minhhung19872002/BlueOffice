@@ -9,6 +9,8 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { Alignment, DocStyleEntry, DocStyleSpec } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useState, type CSSProperties } from 'react';
+import { ColorDrop } from './dialogControls';
+import { cssColor } from './DocColorPalette';
 import styles from './Editor.module.css';
 
 /** Empty spec for a new style. */
@@ -58,7 +60,7 @@ export function previewCss(s: DocStyleSpec): CSSProperties {
     fontWeight: s.bold ? 700 : 400,
     fontStyle: s.italic ? 'italic' : 'normal',
     textDecoration: s.underline ? 'underline' : 'none',
-    color: s.color ? `#${s.color}` : undefined,
+    color: s.color ? cssColor(s.color) : undefined,
     textAlign:
       s.align === 'Center'
         ? 'center'
@@ -73,13 +75,13 @@ export function previewCss(s: DocStyleSpec): CSSProperties {
     marginRight: `${(s.indentRight ?? 0) / 20}pt`,
     textIndent: `${(s.indentFirstLine ?? 0) / 20}pt`,
     lineHeight: s.lineSpacing ? String(s.lineSpacing / 240) : undefined,
-    background: s.shading ? `#${s.shading}` : undefined,
+    background: s.shading ? cssColor(s.shading) : undefined,
     padding: s.border || s.shading ? '2px 4px' : undefined,
   };
   if (s.border) {
     const kind =
       s.border.style === 'double' ? 'double' : s.border.style === 'dotted' ? 'dotted' : 'solid';
-    css.border = `${Math.max(1, s.border.size / 8)}px ${kind} ${s.border.color ? `#${s.border.color}` : 'currentColor'}`;
+    css.border = `${Math.max(1, s.border.size / 8)}px ${kind} ${cssColor(s.border.color, 'currentColor')}`;
   }
   return css;
 }
@@ -248,11 +250,11 @@ export function StyleDialog({
         )}
         <label className={styles.field}>
           <span>{t('docStyles.dialog.color')}</span>
-          <input
-            type="color"
-            data-testid="style-dlg-color"
-            value={`#${s.color ?? '000000'}`}
-            onChange={(e) => set({ color: e.target.value.slice(1).toUpperCase() })}
+          <ColorDrop
+            testId="style-dlg-color"
+            label={t('docStyles.dialog.color')}
+            value={s.color}
+            onChange={(color) => set({ color })}
           />
         </label>
         {para && (
@@ -318,19 +320,12 @@ export function StyleDialog({
             </label>
             <label className={styles.field}>
               <span>{t('docStyles.dialog.shading')}</span>
-              <input
-                type="checkbox"
-                aria-label={t('docStyles.dialog.shading')}
-                data-testid="style-dlg-shading-on"
-                checked={s.shading !== null}
-                onChange={(e) => set({ shading: e.target.checked ? 'F2F2F2' : null })}
-              />
-              <input
-                type="color"
-                aria-label={t('docStyles.dialog.shading')}
-                disabled={s.shading === null}
-                value={`#${s.shading ?? 'FFFFFF'}`}
-                onChange={(e) => set({ shading: e.target.value.slice(1).toUpperCase() })}
+              <ColorDrop
+                kind="shading"
+                testId="style-dlg-shading"
+                label={t('docStyles.dialog.shading')}
+                value={s.shading}
+                onChange={(shading) => set({ shading })}
               />
             </label>
             <label className={styles.field}>

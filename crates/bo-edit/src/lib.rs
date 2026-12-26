@@ -14,6 +14,7 @@ pub mod autocorrect;
 mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
+pub mod captions;
 pub mod charfx;
 pub mod cite;
 mod collate;
@@ -32,6 +33,7 @@ pub mod include;
 pub mod ink;
 mod inspect;
 mod labels16;
+pub mod link;
 mod list_change;
 pub mod lists;
 pub mod merge;
@@ -54,13 +56,16 @@ pub mod shapes;
 pub mod sigline;
 pub mod smartart;
 pub mod sort_by;
+pub mod sort_text;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
 pub mod table_look;
+mod table_sets;
 pub mod table_style_edit;
 pub mod table_tools;
 mod text_moves;
+pub mod toc;
 pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
@@ -78,9 +83,10 @@ pub use table::{BorderPen, BorderPreset, CellEdge, PatternSpec, TableCells, Tabl
 use bo_model::change::BlockChanges;
 use bo_model::index::{blocks_at, body_paragraphs, para_at, ParaPath};
 use bo_model::{
-    Alignment, Block, Color, ContentControl, ControlKind, Document, HalfPoints, Image, LineSpacing,
-    NumRef, ParaProps, Paragraph, RevMark, RunContent, RunProps, Section, SectionBreak, StyleKind,
-    TabAlign, TabLeader, TabStop, Table, Twips, Underline, VertAlign,
+    theme_color::ColorSpec, Alignment, Block, Color, ContentControl, ControlKind, Document,
+    HalfPoints, Image, LineSpacing, NumRef, ParaProps, Paragraph, RevMark, RunContent, RunProps,
+    Section, SectionBreak, StyleKind, TabAlign, TabLeader, TabStop, Table, Twips, Underline,
+    VertAlign,
 };
 use para::Atom;
 use serde::{Deserialize, Serialize};
@@ -592,6 +598,16 @@ pub struct SectionState {
     pub footnote_pos: Option<bo_model::NotePos>,
 }
 
+/// Numbering and placement of the notes at the caret, for the Footnote and Endnote dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSetup {
+    /// §17.11.11 footnotePr of the section, else of the document.
+    pub footnotes: section::NoteOptions,
+    /// §17.11.4 endnotePr.
+    pub endnotes: section::NoteOptions,
+}
+
 /// The table holding the caret.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -608,6 +624,9 @@ pub struct TableState {
     pub header_row: bool,
     /// Fill of the caret's cell (§17.4.33 shd).
     pub shading: Option<String>,
+    /// Theme colour of that fill ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<String>,
     /// Table alignment on the page (§17.4.28 jc).
     pub align: Alignment,
     /// Preferred width: `pct` in percent, else `dxa` twips (0 = auto) (§17.4.63 tblW).
@@ -663,9 +682,10 @@ pub struct TableState {
     /// The table's style (§17.4.62 tblStyle).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
-    /// The quick look whose style the table has (one of `table_tools::LOOKS`), or empty.
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub look: &'static str,
+    /// The quick look whose style the table has (one of `table_tools::LOOKS` or of the themed
+    /// designs, as `banner-accent1`), or empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub look: String,
     /// The parts of its style the table shows (§17.4.56 tblLook).
     pub look_options: table_tools::LookOptions,
     /// Floating position when the text wraps around the table (§17.4.58 tblpPr).
@@ -700,6 +720,9 @@ pub struct FormatState {
     pub size_half_points: Option<u32>,
     /// Text colour `RRGGBB`, `None` = automatic.
     pub color: Option<String>,
+    /// Theme colour it comes from ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_theme: Option<String>,
     /// Highlight colour `RRGGBB`, if any.
     pub highlight: Option<String>,
     /// Proofing language of Latin text (§17.3.2.20 lang `@w:val`), `None` when not set anywhere.
@@ -734,6 +757,9 @@ pub struct FormatState {
     pub tabs: Vec<TabSpec>,
     /// Paragraph shading.
     pub shading: Option<String>,
+    /// Theme colour of the shading ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<String>,
     /// Effective paragraph borders (§17.3.1.24 pBdr).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub para_borders: Option<Box<bo_model::Borders>>,
@@ -769,6 +795,9 @@ pub struct FormatState {
     /// Target of the hyperlink at the caret (§17.16.22 hyperlink), if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// Its screen tip and target frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_extra: Option<Box<bo_model::LinkExtra>>,
 }
 
 /// Content copied to the clipboard.
@@ -1379,6 +1408,7 @@ impl Tx<'_> {
                     },
                     _ => RunProps {
                         link: props.link.clone(),
+                        link_extra: props.link_extra.clone(),
                         ..RunProps::default()
                     },
                 };
@@ -2379,107 +2409,21 @@ impl Session {
     /// Insert a table of contents (`TOC \o "1-3" \h \z \u`, §17.16.5.68) at the caret
     /// and fill it.
     pub fn insert_toc(&mut self, pages_of: &mut dyn FnMut(&Document) -> Vec<u32>) -> Result<usize> {
-        let mut n = 0;
-        let env = self.fields_now();
-        self.leave_floating_object();
-        self.edit(|tx, sel| {
-            let (a, b) = sel.ordered();
-            let at = tx.delete_range(a, b)?;
-            let paths = tx.paths();
-            let path = path_of(tx.doc, &paths, at.para)?;
-            if path.len() != 2 {
-                return Err(EditError::Unsupported(
-                    "table of contents inside a table".into(),
-                ));
-            }
-            let p = para_clone(tx.doc, &path)?;
-            let len = para_len(&p);
-            let (prefix, index) = split_path(&path);
-            let insert_at = if at.offset == 0 {
-                index
-            } else {
-                if at.offset < len {
-                    tx.split(at)?;
-                }
-                index + 1
-            };
-            let toc = fields::new_toc_paragraph("TOC \\o \"1-3\" \\h \\z \\u");
-            tx.insert_blocks(prefix, insert_at, vec![Block::Paragraph(toc)])?;
-            n = tx.update_fields(pages_of, &env)?;
-            let caret = Pos::new(at.para.min(tx.paths().len().saturating_sub(1)), 0);
-            Ok(Selection::caret(caret))
-        })?;
-        self.fix_selection();
-        Ok(n)
-    }
-
-    /// Remove the first table of contents of the body (§17.16.5.68 TOC field with its result
-    /// paragraphs) in one undo step; `false` when the body has none.
-    pub fn remove_toc(&mut self) -> Result<bool> {
-        let found = self.doc.sections.iter().enumerate().find_map(|(si, s)| {
-            fields::toc_ranges(&s.blocks)
-                .into_iter()
-                .find(|t| fields::field_kind(t.instr()) == "TOC")
-                .map(|t| (si, t.first, t.last, s.blocks.len()))
-        });
-        let Some((si, first, last, len)) = found else {
-            return Ok(false);
-        };
-        self.edit(|tx, _| {
-            let remove = tx.doc.sections[si].blocks[first..=last].to_vec();
-            // A section keeps at least one paragraph.
-            let insert = if remove.len() == len {
-                vec![Block::Paragraph(Paragraph::new(
-                    ParaProps::default(),
-                    Vec::new(),
-                ))]
-            } else {
-                Vec::new()
-            };
-            tx.push(Op::Blocks {
-                path: vec![si],
-                index: first,
-                remove,
-                insert,
-            })?;
-            let paths = tx.paths();
-            let at = paths
-                .iter()
-                .position(|p| p.len() == 2 && p[0] == si && p[1] >= first)
-                .unwrap_or(paths.len().saturating_sub(1));
-            Ok(Selection::caret(Pos::new(at, 0)))
-        })?;
-        self.fix_selection();
-        Ok(true)
+        self.insert_toc_with(&toc::TocInsert::default(), pages_of)
     }
 
     /// Insert a caption paragraph after the caret's paragraph: `label n: text` with a
     /// `SEQ label` field (§17.16.5.56).
     pub fn insert_caption(&mut self, label: &str, text: &str) -> Result<Selection> {
-        let label = label.trim();
-        if label.is_empty() || label.contains(char::is_whitespace) {
-            return Err(EditError::Unsupported("caption label".into()));
-        }
-        let at = self.selection.ordered().1;
-        let n = fields::next_seq(&self.doc, label, at.para);
-        let cap = fields::caption_paragraph(label, n, text);
-        let need = fields::ensure_styles(&self.doc.styles, &["Caption".to_owned()]);
-        self.edit(|tx, _| {
-            if let Some(new) = need {
-                tx.push(Op::Styles {
-                    old: Box::new(tx.doc.styles.clone()),
-                    new: Box::new(new),
-                })?;
-            }
-            let paths = tx.paths();
-            let path = path_of(tx.doc, &paths, at.para)?;
-            let (prefix, index) = split_path(&path);
-            let mut cap = cap;
-            tx.new_mark(&mut cap.props);
-            cap.runs = para::rebuild(tx.mark_new(&[], 0, para::flatten(&cap)));
-            let len = para_len(&cap);
-            tx.insert_blocks(prefix, index + 1, vec![Block::Paragraph(cap)])?;
-            Ok(Selection::caret(Pos::new(at.para + 1, len)))
+        let text = text.trim();
+        self.insert_caption_with(&captions::CaptionSpec {
+            label: label.to_owned(),
+            text: if text.is_empty() {
+                String::new()
+            } else {
+                format!(": {text}")
+            },
+            ..captions::CaptionSpec::default()
         })
     }
 
@@ -3819,6 +3763,7 @@ impl Session {
         if self.para_text(r.focus.para).is_some_and(|t| t.is_empty()) {
             let mut c = carry;
             c.link = None;
+            c.link_extra = None;
             c.ins = None;
             c.del = None;
             c.change = None;
@@ -4013,11 +3958,11 @@ impl Session {
                 Box::new(move |r| r.size = Some(HalfPoints(v)))
             }
             CharFormat::Color { hex } => {
-                let c = hex.as_deref().and_then(Color::from_hex);
                 // A colour chosen replaces the theme colour too (§17.3.2.6).
+                let (c, theme) = ColorSpec::split(hex.as_deref());
                 Box::new(move |r| {
                     r.color = c;
-                    r.theme_color = None;
+                    r.theme_color.clone_from(&theme);
                 })
             }
             CharFormat::Highlight { hex } => {
@@ -4041,9 +3986,10 @@ impl Session {
                 Box::new(move |r| patch.apply(r))
             }
             CharFormat::Clear => Box::new(|r| {
-                let link = r.link.take();
+                let (link, link_extra) = (r.link.take(), r.link_extra.take());
                 *r = RunProps {
                     link,
+                    link_extra,
                     ..RunProps::default()
                 };
             }),
@@ -4223,7 +4169,7 @@ impl Session {
                     }
                     ParaFormat::Shading { hex, pattern } => {
                         pr.shading_pattern = pattern.as_ref().and_then(table::PatternSpec::model);
-                        pr.shading = hex.as_deref().and_then(Color::from_hex);
+                        (pr.shading, pr.shading_theme) = ColorSpec::split(hex.as_deref());
                     }
                     ParaFormat::SetBorders { edges, space } => {
                         let table::BorderEdges {
@@ -4466,7 +4412,8 @@ impl Session {
                 if heading { "+Headings" } else { "+Body" }.to_owned()
             }),
             size_half_points: r.size.map(|s| s.0),
-            color: r.color.map(Color::to_hex),
+            color: doc.run_color(&r).map(Color::to_hex),
+            color_theme: r.theme_color.as_ref().map(bo_model::ThemeColorRef::text),
             highlight: r.highlight.map(Color::to_hex),
             lang: r.lang.as_ref().and_then(|l| l.val.clone()),
             no_proof: r.no_proof.unwrap_or(false),
@@ -4502,6 +4449,10 @@ impl Session {
                 .filter_map(|t| TabSpec::from_model(*t))
                 .collect(),
             shading: eff.shading.map(Color::to_hex),
+            shading_theme: eff
+                .shading_theme
+                .as_ref()
+                .map(bo_model::ThemeColorRef::text),
             para_borders: eff.borders.clone().map(Box::new),
             section: self.section_state(),
             table: self.table_state(),
@@ -4521,6 +4472,7 @@ impl Session {
             ole: self.ole_at_selection().is_some(),
             advanced: charfx::CharAdvanced::of(&r),
             link: self.link_at_selection(),
+            link_extra: self.link_extra_at_selection(),
         }
     }
 

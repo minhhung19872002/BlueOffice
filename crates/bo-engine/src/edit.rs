@@ -120,6 +120,8 @@ pub enum Command {
         #[serde(default)]
         display: String,
     },
+    /// Set the link with a screen tip and a target frame, or to a heading (Link dialog).
+    SetLinkWith(bo_edit::link::LinkSpec),
     /// Change the case of the selection (Shift+F3 cycles).
     ChangeCase {
         /// How the letters change.
@@ -144,6 +146,10 @@ pub enum Command {
         #[serde(default)]
         day_first: bool,
     },
+    /// Sort the selected paragraphs with the choices of the Sort Text dialog.
+    SortText(bo_edit::sort_text::TextSort),
+    /// Shift+F5: the caret goes to the place of the edit before.
+    GoToLastEdit,
     /// Ctrl+click: select the sentence at a point (with the spaces after it).
     SelectSentence {
         /// 0-based page index.
@@ -590,8 +596,25 @@ pub enum Command {
         #[serde(default)]
         print: bool,
     },
-    /// Insert a table of contents at the caret.
-    InsertToc,
+    /// Insert a table of contents at the caret (References › Table of Contents: gallery and
+    /// dialog; the usual one without choices).
+    InsertToc(bo_edit::toc::TocInsert),
+    /// The document's table of contents for the dialogs (`toc` of the result).
+    TocState,
+    /// Update the table of contents at the caret, else the first one: only its page numbers
+    /// (`pages`) or all of it; `noToc` when the document has none.
+    UpdateToc {
+        /// Only the page numbers.
+        #[serde(default)]
+        pages: bool,
+    },
+    /// Mark an entry of the table of contents after the selection (TC field, §17.16.5.66).
+    MarkTocEntry {
+        /// Text of the entry.
+        text: String,
+        /// Its level, 1 to 9.
+        level: u8,
+    },
     /// Remove the table of contents (References › Table of Contents › Remove; `noToc` when
     /// the document has none).
     RemoveToc,
@@ -641,6 +664,13 @@ pub enum Command {
         #[serde(default)]
         text: String,
     },
+    /// Insert a caption with the choices of the Caption dialog: above or below, number format,
+    /// without its label; the text follows the number as typed.
+    InsertCaptionWith(bo_edit::captions::CaptionSpec),
+    /// The kinds of captions in the document with their next number (`captions`).
+    CaptionState,
+    /// Numbering and placement of the footnotes and endnotes at the caret (`noteSetup`).
+    NoteSetup,
     /// List the cross-reference targets (bookmarks and captions).
     CrossReferenceTargets,
     /// Insert a cross-reference to a target: its text or (`page`) its page number.
@@ -1577,6 +1607,18 @@ pub struct EditResult {
     /// ASK / FILLIN questions of `fieldPrompts`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field_prompts: Option<Vec<bo_edit::merge::rules::Prompt>>,
+    /// The table of contents (`tocState`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub toc: Option<Box<bo_edit::toc::TocState>>,
+    /// Footnote and endnote options at the caret (`noteSetup`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note_setup: Option<Box<bo_edit::NoteSetup>>,
+    /// Kinds of captions (`captionState`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub captions: Option<Vec<bo_edit::captions::CaptionSeq>>,
+    /// Places Go To can move to (`goToPlaces`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub places: Option<Vec<Pos>>,
     /// The field the selection covers or the caret touches (§17.16).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<FieldInfo>,
@@ -1746,6 +1788,13 @@ impl crate::Engine {
                 s.set_style_key(key, style).err().map(|e| e.to_string())
             };
             let r = self.edit_result(Vec::new(), (None, None, None), error)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Go To: lines, tables, fields, equations.
+        if v.get("cmd").and_then(serde_json::Value::as_str) == Some("goToPlaces") {
+            let kind = serde_json::from_value(v["kind"].clone())
+                .map_err(|e| EngineError::BadCommand(e.to_string()))?;
+            let r = self.go_to_places_result(kind)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // The drawing objects of the Selection pane.
@@ -2168,6 +2217,9 @@ impl crate::Engine {
         );
         let mut targets = None;
         let mut field_prompts = None;
+        let mut toc_state = None;
+        let mut note_setup = None;
+        let mut captions = None;
         let mut new_note = None;
         let mut corrected = None;
         {
@@ -2700,6 +2752,9 @@ impl crate::Engine {
                     Command::SetLink { target, display } => {
                         s.set_link(&target, &display)?;
                     }
+                    Command::SetLinkWith(spec) => {
+                        s.set_link_with(&spec)?;
+                    }
                     Command::ChangeCase { mode } => {
                         s.change_case(mode)?;
                     }
@@ -2712,6 +2767,12 @@ impl crate::Engine {
                         day_first,
                     } => {
                         s.sort_paragraphs_by(descending, by, day_first)?;
+                    }
+                    Command::SortText(sort) => {
+                        s.sort_text(&sort)?;
+                    }
+                    Command::GoToLastEdit => {
+                        s.go_to_last_edit();
                     }
                     Command::SplitParagraph => {
                         let n = s.paragraph_count();
@@ -3016,8 +3077,19 @@ impl crate::Engine {
                             s.field_prompts()
                         });
                     }
-                    Command::InsertToc => {
-                        extra.1 = Some(s.insert_toc(&mut pages_of)?);
+                    Command::InsertToc(toc) => {
+                        extra.1 = Some(s.insert_toc_with(&toc, &mut pages_of)?);
+                    }
+                    Command::TocState => toc_state = Some(Box::new(s.toc_state())),
+                    Command::UpdateToc { pages } => {
+                        let n = s.update_toc(pages, &mut pages_of)?;
+                        extra.1 =
+                            Some(n.ok_or_else(|| {
+                                bo_edit::EditError::Unsupported("noToc".into())
+                            })?);
+                    }
+                    Command::MarkTocEntry { text, level } => {
+                        extra.1 = Some(s.mark_toc_entry(&text, level)?);
                     }
                     Command::RemoveToc => {
                         if !s.remove_toc()? {
@@ -3054,6 +3126,11 @@ impl crate::Engine {
                     Command::InsertCaption { label, text } => {
                         s.insert_caption(&label, &text)?;
                     }
+                    Command::InsertCaptionWith(spec) => {
+                        s.insert_caption_with(&spec)?;
+                    }
+                    Command::CaptionState => captions = Some(s.caption_seqs()),
+                    Command::NoteSetup => note_setup = Some(Box::new(s.note_setup())),
                     Command::CrossReferenceTargets => targets = Some(s.ref_targets()),
                     Command::InsertCrossReference { target, page } => {
                         s.insert_cross_reference(&target, page, &mut pages_of)?;
@@ -3205,6 +3282,9 @@ impl crate::Engine {
         }
         r.targets = targets;
         r.field_prompts = field_prompts;
+        r.toc = toc_state;
+        r.note_setup = note_setup;
+        r.captions = captions;
         r.corrected = corrected;
         if note_cmd {
             r.notes = self.session.as_ref().map(bo_edit::Session::notes);
@@ -3434,6 +3514,10 @@ impl crate::Engine {
                     i
                 }),
             field_prompts: None,
+            toc: None,
+            note_setup: None,
+            captions: None,
+            places: None,
             field: s.field_at().map(|(code, codes)| FieldInfo { code, codes }),
             form_field: s.form_field_info(),
             form_shading_off: s.doc().design.do_not_shade_form_data,

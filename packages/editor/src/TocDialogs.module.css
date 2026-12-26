@@ -1,0 +1,164 @@
+.gallery {
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+}
+
+.heading {
+  margin: 0 0 4px;
+  padding: 4px 8px;
+  background: var(--bo-surface-2);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.design {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.design:hover,
+.design:focus-visible,
+.entry:hover,
+.entry:focus-visible {
+  background: var(--bo-hover);
+}
+
+.design:focus-visible,
+.entry:focus-visible {
+  outline: 2px solid var(--bo-focus);
+  outline-offset: -2px;
+}
+
+.name {
+  font-size: 12px;
+}
+
+/* A sheet of paper: its colours do not follow the theme of the window. */
+.paper {
+  display: block;
+  padding: 8px 12px;
+  border: 1px solid var(--bo-border);
+  background: #fff;
+  color: #1b1b1b;
+  font:
+    11px/1.35 Carlito,
+    Calibri,
+    sans-serif;
+}
+
+.line {
+  display: flex;
+  align-items: flex-end;
+}
+
+.leader {
+  flex: 1;
+  height: 0.75em;
+  margin: 0 3px 0.25em;
+  border-bottom: 1px none #1b1b1b;
+}
+
+.leader[data-leader='dot'] {
+  border-bottom-style: dotted;
+}
+
+.leader[data-leader='hyphen'] {
+  border-bottom-style: dashed;
+}
+
+.leader[data-leader='underscore'] {
+  border-bottom-style: solid;
+  margin-bottom: 0.1em;
+}
+
+.leader[data-leader='space'] {
+  flex: none;
+  width: 0;
+}
+
+.entry {
+  padding: 6px 10px;
+  border: 0;
+  border-top: 1px solid var(--bo-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.entry + .entry {
+  border-top: 0;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.preview {
+  height: 128px;
+  overflow: auto;
+  border-color: var(--bo-gray-9);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.styles {
+  height: 190px;
+  overflow-y: auto;
+  border: 1px solid var(--bo-gray-9);
+  background: var(--bo-surface);
+}
+
+.styles table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.styles th {
+  position: sticky;
+  top: 0;
+  padding: 3px 8px;
+  background: var(--bo-surface-2);
+  text-align: start;
+  font-weight: 600;
+}
+
+.styles td {
+  padding: 1px 8px;
+}
+
+.styles input {
+  width: 40px;
+  height: 22px;
+  border: 1px solid var(--bo-gray-9);
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+
+.styles input[aria-invalid='true'] {
+  border-color: var(--bo-danger-border);
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+}

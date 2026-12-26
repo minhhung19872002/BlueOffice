@@ -25,6 +25,7 @@ import {
   type DocPasteRecord,
   type PasteDefaults,
 } from './clipboard/docPaste';
+import type { PasteClip, PasteForm } from './PasteSpecialDialog';
 
 /** What the controller needs from the view (DocumentView implements it). */
 export interface EditView {
@@ -1198,6 +1199,22 @@ export class DocController {
       text: rec.text,
       mode,
     });
+  }
+
+  /** Paste Special: `clip` in the form chosen in the dialog. */
+  pasteSpecial(clip: PasteClip, form: PasteForm): Promise<EditResult | null> {
+    this.setPaste(null);
+    const mode = form === 'document' || form === 'html' ? 'keep' : form;
+    return this.pasteAs(
+      {
+        ...clip,
+        // The HTML of a copy made here instead of the content itself.
+        internal: form === 'html' ? '' : clip.internal,
+        source: clip.internal ? 'same' : clip.html ? 'other' : 'plain',
+        mode,
+      },
+      mode,
+    );
   }
 
   /** Redo the last paste in another mode: undo it, paste again (one undo step overall). */

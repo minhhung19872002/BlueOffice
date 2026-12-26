@@ -2,9 +2,10 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, FontChoice, FormatState } from '@blueoffice/platform';
 import { Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { useState, type HTMLAttributes } from 'react';
+import { useState } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
+import { ColorPalette, cssColor, type ColorKind } from './DocColorPalette';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<unknown>;
@@ -27,26 +28,6 @@ export function nextFontSize(points: number, dir: 1 | -1): number {
   if (points <= first) return Math.max(1, Math.ceil(points) - 1);
   return [...FONT_SIZES].reverse().find((s) => s < points) ?? first;
 }
-
-/**
- * Text colours: BlueOffice's own palette — neutral greys, then deep, mid and light
- * rows of the hues used in Vietnamese administrative and business documents.
- */
-export const TEXT_PALETTE = [
-  ['000000', '3A3F47', '5E6672', '8A929E', 'B9C0CA', 'FFFFFF'],
-  ['8E1B1B', '9A4A00', '7A6400', '1F6B3A', '0F4C81', '5B2A86'],
-  ['C62828', 'D9730D', 'C9A400', '2E8B57', '1D6FD1', '7E4BC2'],
-  ['EF9A9A', 'F5B971', 'EBD86A', '8FD3A8', '8DB8F0', 'C2A5E8'],
-];
-
-/** Highlight colours (ECMA-376 Part 1, §17.18.40 ST_HighlightColor). */
-export const HIGHLIGHT_PALETTE = [
-  ['FFFF00', '00FF00', '00FFFF', 'FF00FF', '0000FF', 'FF0000'],
-  ['000080', '008080', '008000', '800080', '800000', '808000'],
-  ['808080', 'C0C0C0', '000000'],
-];
-
-const HEX = /^#?([0-9a-f]{6})$/i;
 
 /**
  * Font family list: loaded families plus substituted names. As in the desktop word processor,
@@ -186,80 +167,6 @@ export function FontSizeBox({
   );
 }
 
-type ColorKind = 'color' | 'highlight' | 'shading';
-
-/** Colour palette with "automatic"/"none" and a custom hex value. */
-export function ColorPalette({
-  kind,
-  value,
-  onPick,
-  testId,
-  hover,
-}: {
-  kind: ColorKind;
-  value: string | null | undefined;
-  onPick: (hex: string | null) => void;
-  testId: string;
-  /** Handlers of a swatch that previews its colour. */
-  hover?: (hex: string | null) => HTMLAttributes<HTMLButtonElement>;
-}) {
-  const { t } = useTranslation();
-  const [custom, setCustom] = useState('');
-  const palette = kind === 'highlight' ? HIGHLIGHT_PALETTE : TEXT_PALETTE;
-  return (
-    <div className={styles.palette}>
-      <button
-        type="button"
-        className={styles.paletteWide}
-        data-color="auto"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => onPick(null)}
-        {...hover?.(null)}
-      >
-        {t(kind === 'color' ? 'font.automatic' : 'font.noFill')}
-      </button>
-      {palette.map((row, i) => (
-        <div key={i} className={styles.paletteRow}>
-          {row.map((hex) => (
-            <button
-              key={hex}
-              type="button"
-              className={styles.swatch}
-              data-color={hex}
-              aria-label={`#${hex}`}
-              aria-pressed={value?.toUpperCase() === hex}
-              title={`#${hex}`}
-              style={{ background: `#${hex}` }}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => onPick(hex)}
-              {...hover?.(hex)}
-            />
-          ))}
-        </div>
-      ))}
-      <form
-        className={styles.customColor}
-        onSubmit={(e) => {
-          e.preventDefault();
-          const m = HEX.exec(custom.trim());
-          if (m?.[1]) onPick(m[1].toUpperCase());
-        }}
-      >
-        <input
-          aria-label={t('font.customColor')}
-          placeholder="#1D4F91"
-          value={custom}
-          data-testid={`${testId}-custom`}
-          onChange={(e) => setCustom(e.target.value)}
-        />
-        <button type="submit" disabled={!HEX.test(custom.trim())}>
-          {t('font.apply')}
-        </button>
-      </form>
-    </div>
-  );
-}
-
 /** The colour each button applies: the last one picked with it (`null`: automatic / none). */
 const lastColors = createStore<Record<ColorKind, string | null>>(() => ({
   color: 'FF0000',
@@ -314,7 +221,7 @@ export function ColorPicker({
           <span
             className={styles.colorBar}
             style={{
-              background: last ? `#${last}` : kind === 'color' ? 'var(--bo-text)' : 'transparent',
+              background: cssColor(last, kind === 'color' ? 'var(--bo-text)' : 'transparent'),
             }}
           />
         </span>

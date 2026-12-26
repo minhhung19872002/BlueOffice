@@ -91,6 +91,7 @@ fn line(size: u32, hex: &str) -> Border {
         style: "single".into(),
         size,
         color: color(hex),
+        theme: None,
         space: 4,
         shadow: false,
         frame: false,

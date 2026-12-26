@@ -156,6 +156,8 @@ export type DocStyleCommand =
   | { cmd: 'styleUpdateToMatch'; id: string }
   | { cmd: 'tableStyleParts'; id: string }
   | { cmd: 'tableStyleModify'; id: string; parts: TablePartSpec[] }
+  /** New Table Style: like style `from`, with `parts` changed. */
+  | { cmd: 'tableStyleNew'; name: string; from?: string; parts?: TablePartSpec[] }
   | { cmd: 'styleInspector' }
   | { cmd: 'styleClear'; level: StyleClearLevel }
   | { cmd: 'revealFormatting' }

@@ -74,6 +74,17 @@ pub enum StyleCommand {
         /// The changed parts.
         parts: Vec<bo_edit::table_style_edit::TablePartSpec>,
     },
+    /// Add a table style like style `from`, with parts changed (New Table Style).
+    TableStyleNew {
+        /// Its name.
+        name: String,
+        /// The style it starts from.
+        #[serde(default)]
+        from: Option<String>,
+        /// The changed parts.
+        #[serde(default)]
+        parts: Vec<bo_edit::table_style_edit::TablePartSpec>,
+    },
     /// Style Inspector at the caret → `styleMgr.inspector`.
     StyleInspector,
     /// Clear one formatting level of the selection (Style Inspector).
@@ -140,6 +151,7 @@ impl StyleCommand {
             | StyleCommand::StyleDelete { .. }
             | StyleCommand::StyleUpdateToMatch { .. }
             | StyleCommand::TableStyleModify { .. }
+            | StyleCommand::TableStyleNew { .. }
             | StyleCommand::StyleClear { .. } => true,
             StyleCommand::StyleOrganizerApply { to_file, .. } => !to_file,
             _ => false,
@@ -277,6 +289,9 @@ impl crate::Engine {
                     .modify_table_style(&id, &parts)
                     .and_then(|_| s.table_style_parts(&id))
                     .map(|p| out.table_parts = Some(p)),
+                StyleCommand::TableStyleNew { name, from, parts } => s
+                    .new_table_style(&name, from.as_deref(), &parts)
+                    .map(|id| out.created = Some(id)),
                 StyleCommand::StyleUpdateToMatch { id } => s.update_style_to_match(&id).map(|_| ()),
                 // Selecting instances was answered above.
                 StyleCommand::StyleInspector | StyleCommand::StyleSelectAll { .. } => Ok(()),

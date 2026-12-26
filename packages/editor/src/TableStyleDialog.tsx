@@ -7,6 +7,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { TablePartName, TablePartSpec } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useState, type CSSProperties } from 'react';
+import { cssColor } from './DocColorPalette';
 import { ColorDrop } from './dialogControls';
 import styles from './Editor.module.css';
 
@@ -31,21 +32,26 @@ export function previewParts(row: number, col: number): TablePartName[] {
   return out;
 }
 
-function cellCss(parts: TablePartSpec[], row: number, col: number): CSSProperties {
+export function cellCss(parts: TablePartSpec[], row: number, col: number): CSSProperties {
   const css: CSSProperties = { padding: '2px 8px', fontSize: 11 };
   for (const name of previewParts(row, col)) {
     const p = parts.find((x) => x.part === name);
     if (!p) continue;
-    if (p.fill) css.background = `#${p.fill}`;
-    if (p.color) css.color = `#${p.color}`;
+    if (p.fill) css.background = cssColor(p.fill);
+    if (p.color) css.color = cssColor(p.color);
     if (p.bold !== null) css.fontWeight = p.bold ? 700 : 400;
     if (p.italic !== null) css.fontStyle = p.italic ? 'italic' : 'normal';
     if (p.font) css.fontFamily = `"${p.font}", serif`;
     if (p.vAlign) css.verticalAlign = p.vAlign === 'center' ? 'middle' : p.vAlign;
     if (p.lines === 'all' && p.border) {
-      css.border = `${Math.max(1, Math.round(p.border.size / 6))}px solid ${
-        p.border.color ? `#${p.border.color}` : 'currentColor'
-      }`;
+      css.border = `${Math.max(1, Math.round(p.border.size / 6))}px solid ${cssColor(
+        p.border.color,
+        'currentColor',
+      )}`;
+    } else if (p.lines === 'custom' && p.border) {
+      // Some of the lines: those between the rows stand for them.
+      css.borderTop = `1px solid ${cssColor(p.border.color, 'currentColor')}`;
+      css.borderBottom = css.borderTop;
     } else if (p.lines === 'none') css.border = 'none';
   }
   return css;
@@ -55,6 +61,7 @@ export function TableStyleDialog({
   name,
   initial,
   error,
+  naming,
   onOk,
   onCancel,
 }: {
@@ -63,11 +70,14 @@ export function TableStyleDialog({
   initial: TablePartSpec[];
   error?: string | null;
   /** The changed parts. */
-  onOk: (parts: TablePartSpec[]) => void;
+  onOk: (parts: TablePartSpec[], name: string) => void;
+  /** A new style: its name is asked for (`name` is the one it starts from). */
+  naming?: boolean;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
   const [parts, setParts] = useState(initial);
+  const [newName, setNewName] = useState('');
   const [sel, setSel] = useState<TablePartName>('wholeTable');
   const p = parts.find((x) => x.part === sel) ?? parts[0];
   if (!p) return null;
@@ -92,7 +102,7 @@ export function TableStyleDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onCancel()}
-      title={t('tableStyleDialog.title', { name })}
+      title={naming ? t('tableStyleDialog.newTitle') : t('tableStyleDialog.title', { name })}
       testId="table-style-dialog"
       footer={
         <>
@@ -103,13 +113,33 @@ export function TableStyleDialog({
             type="button"
             className={styles.dialogPrimary}
             data-testid="table-style-ok"
-            onClick={() => onOk(parts.filter((x, i) => x !== initial[i]))}
+            disabled={naming && !newName.trim()}
+            onClick={() =>
+              onOk(
+                parts.filter((x, i) => x !== initial[i]),
+                newName.trim(),
+              )
+            }
           >
             {t('listDialog.ok')}
           </button>
         </>
       }
     >
+      {naming && (
+        <>
+          <label className={styles.field}>
+            <span>{t('tableStyleDialog.name')}</span>
+            <input
+              data-testid="table-style-name"
+              data-autofocus
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+            />
+          </label>
+          {name && <p className={styles.hint}>{t('tableStyleDialog.basedOn', { name })}</p>}
+        </>
+      )}
       <label className={styles.field}>
         <span>{t('tableStyleDialog.applyTo')}</span>
         <select

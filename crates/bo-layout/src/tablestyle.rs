@@ -71,6 +71,7 @@ fn styled_cell(
         rpr = a.part.rpr.inherit(&rpr);
         if !own_shade && (c.shading.is_some() || c.shading_pattern.is_some()) {
             props.shading = c.shading;
+            props.shading_theme.clone_from(&c.shading_theme);
             props.shading_pattern.clone_from(&c.shading_pattern);
         }
         if cell.props.v_align.is_none() && c.v_align.is_some() {

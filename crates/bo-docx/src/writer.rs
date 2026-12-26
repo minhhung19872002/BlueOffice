@@ -560,7 +560,13 @@ impl Writer<'_> {
         let bg = self.doc.design.background;
         let fill = self.doc.design.background_fill.as_ref();
         let prefix = match &self.doc.source {
-            Some(s) if s.background == bg && s.background_fill.as_ref() == fill => prefix,
+            Some(s)
+                if s.background == bg
+                    && s.background_theme == self.doc.design.background_theme
+                    && s.background_fill.as_ref() == fill =>
+            {
+                prefix
+            }
             _ => match fill {
                 // Fill effect: a VML background (ECMA-376 Part 4, §19.1.2.2, §19.1.2.5).
                 Some(f) => {
@@ -576,7 +582,7 @@ impl Writer<'_> {
                     }
                     s
                 }
-                None => with_background(&prefix, bg),
+                None => with_background(&prefix, bg, self.doc.design.background_theme.as_ref()),
             },
         };
         let prefix = ignorable_w15(&prefix, "w:document", &body);
@@ -635,21 +641,33 @@ impl Writer<'_> {
             if let Some(link) = &run.props.link {
                 // Group consecutive runs with the same link into one w:hyperlink (§17.16.22).
                 let mut j = i;
-                while j < p.runs.len() && p.runs[j].props.link.as_ref() == Some(link) {
+                let extra = &run.props.link_extra;
+                while j < p.runs.len()
+                    && p.runs[j].props.link.as_ref() == Some(link)
+                    && p.runs[j].props.link_extra == *extra
+                {
                     j += 1;
                 }
                 let inner = self.tracked_runs(&p.runs[i..j]);
+                let mut more = String::new();
+                if let Some(x) = extra {
+                    for (name, v) in [("tgtFrame", &x.frame), ("tooltip", &x.tip)] {
+                        if let Some(v) = v {
+                            let _ = write!(more, " w:{name}=\"{}\"", escape(v));
+                        }
+                    }
+                }
                 if let Some(anchor) = link.strip_prefix('#') {
                     let _ = write!(
                         s,
-                        "<w:hyperlink w:anchor=\"{}\">{inner}</w:hyperlink>",
+                        "<w:hyperlink w:anchor=\"{}\"{more}>{inner}</w:hyperlink>",
                         escape(anchor)
                     );
                 } else {
                     let id = self.rels.id_for(REL_HYPERLINK, link, true);
                     let _ = write!(
                         s,
-                        "<w:hyperlink xmlns:r=\"{R_NS}\" r:id=\"{id}\">{inner}</w:hyperlink>"
+                        "<w:hyperlink xmlns:r=\"{R_NS}\" r:id=\"{id}\"{more}>{inner}</w:hyperlink>"
                     );
                 }
                 i = j;
@@ -2706,6 +2724,23 @@ impl Writer<'_> {
             {
                 model_theme_xml(&self.doc.theme_fonts, &self.doc.design.theme_colors).into()
             }
+            // Theme colours chosen in a document without a theme: the default one they were
+            // taken from goes along.
+            None if self.pkg.related_part(main, REL_THEME)?.is_none()
+                && self.new_theme_colors(main)? =>
+            {
+                let mut fonts = self.doc.theme_fonts.clone();
+                let normal = self.doc.style("Normal").and_then(|s| s.rpr.font.clone());
+                let font = normal
+                    .or_else(|| self.doc.default_run.font.clone())
+                    .unwrap_or_else(|| "Times New Roman".to_owned());
+                for f in [&mut fonts.major_latin, &mut fonts.minor_latin] {
+                    if f.is_empty() {
+                        f.clone_from(&font);
+                    }
+                }
+                model_theme_xml(&fonts, &self.doc.theme_slots()).into()
+            }
             None => return Ok(()),
         };
         let existing = if self.doc.source.is_some() {
@@ -2727,6 +2762,26 @@ impl Writer<'_> {
             .add_part(&part, CT_THEME, xml.as_bytes().to_vec())?;
         self.rels.id_for(REL_THEME, &part, false);
         Ok(())
+    }
+
+    /// The written parts refer to theme colours and those of the source did not.
+    fn new_theme_colors(&self, main: &str) -> Result<bool> {
+        let themed = |pkg: &Package| {
+            pkg.parts().iter().any(|p| {
+                p.name
+                    .starts_with(main.rsplit_once('/').map_or("", |(d, _)| d))
+                    && [b" w:themeColor=".as_slice(), b" w:themeFill="]
+                        .iter()
+                        .any(|n| p.data.windows(n.len()).any(|w| w == *n))
+            })
+        };
+        if !themed(&self.pkg) {
+            return Ok(false);
+        }
+        Ok(match &self.doc.source {
+            Some(src) => !themed(&Package::read(&src.bytes, &Limits::default())?),
+            None => true,
+        })
     }
 
     fn write_settings(&mut self, _main: &str) -> Result<()> {
@@ -2989,10 +3044,18 @@ impl Writer<'_> {
 
 /// The main part's text before the body with its §17.2.1 background (the page
 /// colour, first child of `w:document`) replaced by `color` (`None` removes it).
-fn with_background(prefix: &str, color: Option<bo_model::Color>) -> String {
+fn with_background(
+    prefix: &str,
+    color: Option<bo_model::Color>,
+    theme: Option<&bo_model::ThemeColorRef>,
+) -> String {
     let mut s = remove_empty_element(prefix, "w:background");
     if let (Some(c), Some(at)) = (color, find_element(&s, "w:body")) {
-        s.insert_str(at, &format!("<w:background w:color=\"{}\"/>", c.to_hex()));
+        let theme = theme_attrs(THEME_COLOR, theme);
+        s.insert_str(
+            at,
+            &format!("<w:background w:color=\"{}\"{theme}/>", c.to_hex()),
+        );
     }
     s
 }
@@ -3315,12 +3378,13 @@ fn page_borders_xml(pb: &bo_model::PageBorders) -> String {
         let b = &e.line;
         let _ = write!(
             s,
-            "<w:{tag} w:val=\"{}\" w:sz=\"{}\" w:space=\"{}\" w:color=\"{}\"{}{}/>",
+            "<w:{tag} w:val=\"{}\" w:sz=\"{}\" w:space=\"{}\" w:color=\"{}\"{}{}{}/>",
             escape(&b.style),
             b.size,
             b.space.min(31),
             b.color
                 .map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex),
+            theme_attrs(THEME_COLOR, b.theme.as_ref()),
             if e.shadow { " w:shadow=\"1\"" } else { "" },
             if e.frame { " w:frame=\"1\"" } else { "" },
         );
@@ -3589,7 +3653,14 @@ fn tcpr_items(p: &bo_model::CellProps) -> Vec<(String, String)> {
     }
     if p.shading.is_some() || p.shading_pattern.is_some() {
         // §17.4.32 shd: pattern (§17.18.78), pattern colour and fill.
-        items.push(("shd".into(), shd_xml(p.shading, p.shading_pattern.as_ref())));
+        items.push((
+            "shd".into(),
+            shd_xml(
+                p.shading,
+                p.shading_theme.as_ref(),
+                p.shading_pattern.as_ref(),
+            ),
+        ));
     }
     // ECMA-376 Part 1, §17.4.72 textDirection.
     if let Some(d) = p.text_direction {
@@ -3892,28 +3963,51 @@ fn jc(a: Alignment) -> &'static str {
 fn border_xml(tag: &str, b: &Border) -> String {
     // §17.18.2 CT_Border: w:val, w:sz, w:space, w:color, w:shadow, w:frame.
     format!(
-        "<w:{tag} w:val=\"{}\" w:sz=\"{}\" w:space=\"{}\" w:color=\"{}\"{}{}/>",
+        "<w:{tag} w:val=\"{}\" w:sz=\"{}\" w:space=\"{}\" w:color=\"{}\"{}{}{}/>",
         escape(&b.style),
         b.size,
         b.space,
         b.color.map_or("auto".to_owned(), bo_model::Color::to_hex),
+        theme_attrs(THEME_COLOR, b.theme.as_ref()),
         if b.shadow { " w:shadow=\"1\"" } else { "" },
         if b.frame { " w:frame=\"1\"" } else { "" },
     )
 }
 
-/// §17.3.5 CT_Shd (`w:val` §17.18.78 pattern, `w:color` pattern colour, `w:fill`) of a
-/// paragraph or cell; no pattern = `clear`.
+/// Attribute names of a theme colour: the colour, its tint and its shade.
+const THEME_COLOR: [&str; 3] = ["themeColor", "themeTint", "themeShade"];
+const THEME_FILL: [&str; 3] = ["themeFill", "themeFillTint", "themeFillShade"];
+
+/// Theme colour attributes (§17.18.97 ST_ThemeColor, §17.18.38 ST_UcharHexNumber), each after
+/// a space; empty without a theme colour.
+fn theme_attrs(names: [&str; 3], theme: Option<&bo_model::ThemeColorRef>) -> String {
+    let Some(t) = theme else {
+        return String::new();
+    };
+    let mut x = format!(" w:{}=\"{}\"", names[0], escape(&t.name));
+    for (name, v) in [(names[1], t.tint), (names[2], t.shade)] {
+        if let Some(v) = v {
+            let _ = write!(x, " w:{name}=\"{v:02X}\"");
+        }
+    }
+    x
+}
+
+/// §17.3.5 CT_Shd (`w:val` §17.18.78 pattern, `w:color` pattern colour, `w:fill`, each with
+/// its theme colour) of a run, paragraph or cell; no pattern = `clear`.
 fn shd_xml(
     fill: Option<bo_model::Color>,
+    fill_theme: Option<&bo_model::ThemeColorRef>,
     pat: Option<&bo_model::run_fx::ShadingPattern>,
 ) -> String {
     let (val, color) = pat.map_or(("clear", None), |s| (s.val.as_str(), s.color));
     format!(
-        "<w:shd w:val=\"{}\" w:color=\"{}\" w:fill=\"{}\"/>",
+        "<w:shd w:val=\"{}\" w:color=\"{}\"{} w:fill=\"{}\"{}/>",
         escape(val),
         color.map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex),
-        fill.map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex)
+        theme_attrs(THEME_COLOR, pat.and_then(|p| p.theme.as_ref())),
+        fill.map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex),
+        theme_attrs(THEME_FILL, fill_theme),
     )
 }
 
@@ -4122,7 +4216,14 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
     }
     if p.shading.is_some() || p.shading_pattern.is_some() {
         // §17.3.1.31 shd: pattern (§17.18.78), pattern colour and fill.
-        v.push(("shd".into(), shd_xml(p.shading, p.shading_pattern.as_ref())));
+        v.push((
+            "shd".into(),
+            shd_xml(
+                p.shading,
+                p.shading_theme.as_ref(),
+                p.shading_pattern.as_ref(),
+            ),
+        ));
     }
     if let Some(tabs) = &p.tabs {
         let mut s = String::from("<w:tabs>");
@@ -4358,21 +4459,12 @@ fn rpr_children(p: &RunProps) -> Vec<(String, String)> {
     // §17.3.2.6 color: `w:val` plus the theme colour it came from (themeColor,
     // themeTint, themeShade); `auto` when only the theme colour is known.
     if p.color.is_some() || p.theme_color.is_some() {
-        let mut x = format!(
-            "<w:color w:val=\"{}\"",
+        let x = format!(
+            "<w:color w:val=\"{}\"{}/>",
             p.color
-                .map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex)
+                .map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex),
+            theme_attrs(THEME_COLOR, p.theme_color.as_ref()),
         );
-        if let Some(t) = &p.theme_color {
-            let _ = write!(x, " w:themeColor=\"{}\"", escape(&t.name));
-            if let Some(v) = t.tint {
-                let _ = write!(x, " w:themeTint=\"{v:02X}\"");
-            }
-            if let Some(v) = t.shade {
-                let _ = write!(x, " w:themeShade=\"{v:02X}\"");
-            }
-        }
-        x.push_str("/>");
         v.push(("color".into(), x));
     }
     if let Some(s) = p.spacing {
@@ -4393,9 +4485,10 @@ fn rpr_children(p: &RunProps) -> Vec<(String, String)> {
     if let Some(u) = p.underline {
         // §17.3.2.40 u, §17.18.99 ST_Underline
         // §17.3.2.40 @w:color: the underline colour (absent = automatic).
-        let color = p
-            .underline_color
-            .map_or_else(String::new, |c| format!(" w:color=\"{}\"", c.to_hex()));
+        let color = p.underline_color.map_or_else(String::new, |c| {
+            let theme = theme_attrs(THEME_COLOR, p.underline_theme.as_ref());
+            format!(" w:color=\"{}\"{theme}", c.to_hex())
+        });
         v.push((
             "u".into(),
             format!("<w:u w:val=\"{}\"{color}/>", u.as_str()),
@@ -4403,18 +4496,12 @@ fn rpr_children(p: &RunProps) -> Vec<(String, String)> {
     }
     if p.shading.is_some() || p.shading_pattern.is_some() {
         // §17.3.2.32 shd: pattern (§17.18.78), pattern colour and fill.
-        let (val, color) = p
-            .shading_pattern
-            .as_ref()
-            .map_or(("clear", None), |s| (s.val.as_str(), s.color));
         v.push((
             "shd".into(),
-            format!(
-                "<w:shd w:val=\"{}\" w:color=\"{}\" w:fill=\"{}\"/>",
-                escape(val),
-                color.map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex),
-                p.shading
-                    .map_or_else(|| "auto".to_owned(), bo_model::Color::to_hex)
+            shd_xml(
+                p.shading,
+                p.shading_theme.as_ref(),
+                p.shading_pattern.as_ref(),
             ),
         ));
     }

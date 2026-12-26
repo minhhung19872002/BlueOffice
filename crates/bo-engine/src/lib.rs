@@ -55,6 +55,7 @@ mod form_shading;
 pub mod forms;
 mod fxbake28;
 pub mod gallery;
+mod go_to;
 pub mod gridlines;
 mod guid;
 mod hf_marks;

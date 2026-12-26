@@ -1,9 +1,10 @@
 /** Controls shared by the desktop-style dialogs of BlueDoc: colour box, drawn line list. */
 import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, EditResult } from '@blueoffice/platform';
+import { MenuCloseContext, type Translate } from '@blueoffice/ui';
 import { useEffect, useRef, useState } from 'react';
 import own from './dialogControls.module.css';
-import { ColorPalette } from './FontControls';
+import { ColorPalette, colorTextName, cssColor } from './DocColorPalette';
 
 export type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 /** Commands sent together: one undo step. */
@@ -41,14 +42,16 @@ export function ColorDrop({
   const box = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!open) return;
-    box.current?.querySelector<HTMLElement>('[data-color]')?.focus();
+    box.current?.querySelector<HTMLElement>('[data-color][tabindex="0"]')?.focus();
     const away = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', away, true);
     return () => document.removeEventListener('pointerdown', away, true);
   }, [open]);
-  const name = value ? `#${value}` : t(kind === 'color' ? 'font.automatic' : 'font.noFill');
+  const name = value
+    ? colorTextName(value, t as Translate)
+    : t(kind === 'color' ? 'font.automatic' : 'font.noFill');
   const close = () => {
     setOpen(false);
     box.current?.querySelector('button')?.focus();
@@ -85,22 +88,24 @@ export function ColorDrop({
       >
         <span
           className={own.colorSample}
-          style={{ background: value ? `#${value}` : kind === 'color' ? '#000' : 'transparent' }}
+          style={{ background: cssColor(value, kind === 'color' ? '#000' : 'transparent') }}
         />
         <span className={own.colorName}>{name}</span>
         <Arrow />
       </button>
       {open && (
         <span className={own.colorPanel}>
-          <ColorPalette
-            kind={kind}
-            value={value}
-            testId={testId}
-            onPick={(hex) => {
-              onChange(hex);
-              close();
-            }}
-          />
+          <MenuCloseContext.Provider value={close}>
+            <ColorPalette
+              kind={kind}
+              value={value}
+              testId={testId}
+              onPick={(hex) => {
+                onChange(hex);
+                close();
+              }}
+            />
+          </MenuCloseContext.Provider>
         </span>
       )}
     </span>

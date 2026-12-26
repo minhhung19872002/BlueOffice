@@ -5,6 +5,7 @@
 //! font pairs) and paragraph-spacing style sets. Every change is one undo step.
 
 use crate::{EditError, Op, Result, Session, SetupScope};
+use bo_model::theme_color::{ColorSpec, ThemeColorRef};
 use bo_model::{
     Anchor, Block, Border, Color, DocDesign, Emu, HalfPoints, Image, LineSpacing, PageBorder,
     PageBorderDisplay, PageBorders, ParaProps, Paragraph, Run, RunContent, RunProps, Section,
@@ -63,12 +64,14 @@ fn all_sides() -> [bool; 4] {
 impl PageBordersSpec {
     /// The model page borders (spacing clamped to the schema's 0–31 points).
     pub fn to_model(&self) -> PageBorders {
+        let (color, theme) = ColorSpec::split(self.color.as_deref());
         let line = Border {
             style: self.style.clone(),
             size: self
                 .size
                 .clamp(1, if is_art(&self.style) { 31 } else { 96 }),
-            color: self.color.as_deref().and_then(Color::from_hex),
+            color,
+            theme,
             space: self.space.min(31),
             shadow: false,
             frame: false,
@@ -100,6 +103,7 @@ fn is_art(style: &str) -> bool {
         style: style.to_owned(),
         size: 1,
         color: None,
+        theme: None,
         space: 0,
         shadow: false,
         frame: false,
@@ -260,6 +264,48 @@ fn theme_colors(t: &ThemeDef) -> Vec<(String, Color)> {
         .iter()
         .zip(t.colors)
         .filter_map(|(n, c)| Some(((*n).to_owned(), Color::from_hex(c)?)))
+        .collect()
+}
+
+/// Theme colour `name` (`accent1`, with `+TT` / `-SS`, see [`ColorSpec`]) in the document's theme.
+pub(crate) fn accent_color(doc: &bo_model::Document, name: &str) -> ColorSpec {
+    let theme = ThemeColorRef::parse(name);
+    let color = theme
+        .as_ref()
+        .and_then(|r| r.resolve_mapped(&doc.theme_slots(), &doc.design.color_map));
+    ColorSpec {
+        color: color.unwrap_or(Color::BLACK),
+        theme,
+    }
+}
+
+/// The ten colours the colour pickers build their theme part from, by `ST_ThemeColor` value
+/// (§17.18.97), in the document's theme and colour mapping.
+#[must_use]
+pub fn picker_colors(doc: &bo_model::Document) -> Vec<(String, String)> {
+    const NAMES: [&str; 10] = [
+        "background1",
+        "text1",
+        "background2",
+        "text2",
+        "accent1",
+        "accent2",
+        "accent3",
+        "accent4",
+        "accent5",
+        "accent6",
+    ];
+    let slots = doc.theme_slots();
+    NAMES
+        .iter()
+        .filter_map(|name| {
+            let r = ThemeColorRef {
+                name: (*name).to_owned(),
+                ..ThemeColorRef::default()
+            };
+            let c = r.resolve_mapped(&slots, &doc.design.color_map)?;
+            Some(((*name).to_owned(), c.to_hex()))
+        })
         .collect()
 }
 
@@ -572,10 +618,12 @@ fn with_watermark(blocks: &[Block], run: &Run, empty_para: &Paragraph) -> Vec<Bl
 impl Session {
     /// Set or remove the page colour (§17.2.1 background); a colour also turns on
     /// §17.15.1.32 displayBackgroundShape so other applications show it.
-    pub fn set_page_color(&mut self, color: Option<Color>) -> Result<()> {
+    pub fn set_page_color(&mut self, color: Option<ColorSpec>) -> Result<()> {
         let old = (self.doc.design.clone(), self.doc.theme_fonts.clone());
         let mut new = old.clone();
+        let (color, theme) = color.map_or((None, None), |c| (Some(c.color), c.theme));
         new.0.background = color;
+        new.0.background_theme = theme;
         new.0.background_fill = None;
         if color.is_some() {
             new.0.display_background_shape = true;
@@ -596,6 +644,7 @@ impl Session {
         let old = (self.doc.design.clone(), self.doc.theme_fonts.clone());
         let mut new = old.clone();
         new.0.background = color.or(Some(Color::WHITE));
+        new.0.background_theme = None;
         new.0.background_fill = fill;
         new.0.display_background_shape = true;
         if old == new && media.is_none() {
@@ -656,12 +705,13 @@ impl Session {
             minor_latin: t.minor.to_owned(),
             ..old.1.clone()
         };
-        let styles = themed_styles(&self.doc.styles, t);
         self.edit(|tx, sel| {
             tx.push(Op::Design {
                 old: Box::new(old),
                 new: Box::new(new),
             })?;
+            // The new theme has recoloured what refers to it ([`Op::Design`]).
+            let styles = themed_styles(&tx.doc.styles, t);
             if styles != tx.doc.styles {
                 tx.push(Op::Styles {
                     old: Box::new(tx.doc.styles.clone()),
@@ -1046,7 +1096,7 @@ mod tests {
     #[test]
     fn page_colour_undo_redo() {
         let mut s = session(1);
-        s.set_page_color(Color::from_hex("FDF6E3")).unwrap();
+        s.set_page_color(ColorSpec::parse("FDF6E3")).unwrap();
         assert_eq!(s.doc().design.background, Color::from_hex("FDF6E3"));
         assert!(s.doc().design.display_background_shape);
         assert!(s.undo());

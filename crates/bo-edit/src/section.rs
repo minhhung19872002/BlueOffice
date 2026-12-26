@@ -445,6 +445,22 @@ impl Session {
         }
     }
 
+    /// Numbering and placement of the footnotes and endnotes at the caret.
+    #[must_use]
+    pub fn note_setup(&self) -> crate::NoteSetup {
+        let si = self.section_state().index;
+        let of = |p: NoteProps| NoteOptions {
+            pos: p.pos,
+            fmt: p.fmt.map(|f| f.as_str().to_owned()),
+            start: p.start,
+            restart: p.restart,
+        };
+        crate::NoteSetup {
+            footnotes: of(self.doc.footnote_props(si)),
+            endnotes: of(self.doc.endnote_props(si)),
+        }
+    }
+
     /// Footnote (`endnote` false) or endnote numbering and placement of the caret's
     /// section or every section (§17.11.11 footnotePr, §17.11.4 endnotePr; one undo step).
     pub fn set_note_options(
@@ -968,10 +984,11 @@ impl Session {
                 let (path, p, mut atoms) = tx.atoms(id)?;
                 if s < e {
                     para::format(&mut atoms, s, e, &|r| {
-                        let link = r.link.take();
+                        let (link, link_extra) = (r.link.take(), r.link_extra.take());
                         let (ins, del) = (r.ins.take(), r.del.take());
                         *r = RunProps {
                             link,
+                            link_extra,
                             ins,
                             del,
                             ..RunProps::default()
@@ -1051,9 +1068,11 @@ impl Session {
                 let (path, p, mut atoms) = tx.atoms(id)?;
                 if s < e {
                     para::format(&mut atoms, s, e, &|r| {
+                        let extra = r.link_extra.take();
                         let keep = (r.link.take(), r.ins.take(), r.del.take());
                         *r = picked.run.clone();
                         (r.link, r.ins, r.del) = keep;
+                        r.link_extra = extra;
                     });
                 }
                 let mut q = para::with_atoms(&p, atoms);

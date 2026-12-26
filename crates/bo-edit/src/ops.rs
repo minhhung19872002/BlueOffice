@@ -354,8 +354,13 @@ impl Op {
                 if doc.design != old.0 || doc.theme_fonts != old.1 {
                     return Err(EditError::Conflict);
                 }
+                let recolour =
+                    old.0.theme_colors != new.0.theme_colors || old.0.color_map != new.0.color_map;
                 doc.design = new.0.clone();
                 doc.theme_fonts = new.1.clone();
+                if recolour {
+                    doc.refresh_theme_colors();
+                }
             }
             Op::Hyphenation { old, new } => {
                 if doc.hyphenation != *old {

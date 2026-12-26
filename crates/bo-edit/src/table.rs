@@ -12,9 +12,9 @@ use crate::table_tools::{self as tools, AutoFit, SortKey};
 use crate::{id_of, EditError, Op, Pos, Result, Selection, Session, TableState};
 use bo_model::index::{blocks_at, body_paragraphs};
 use bo_model::{
-    Alignment, Block, Border, Borders, Cell, CellMerge, CellPropsChange, Color, Document,
-    GridChange, ParaProps, Paragraph, RevMark, Row, RowProps, Table, TableProps, TablePropsChange,
-    TableView, TableWidth, TextDirection, Twips, VMerge,
+    theme_color::ColorSpec, Alignment, Block, Border, Borders, Cell, CellMerge, CellPropsChange,
+    Color, Document, GridChange, ParaProps, Paragraph, RevMark, Row, RowProps, Table, TableProps,
+    TablePropsChange, TableView, TableWidth, TextDirection, Twips, VMerge,
 };
 use serde::{Deserialize, Serialize};
 
@@ -73,10 +73,12 @@ impl BorderPen {
     }
 
     fn border(&self) -> Border {
+        let (color, theme) = ColorSpec::split(self.color.as_deref());
         Border {
             style: self.style.clone(),
             size: self.size.clamp(2, 96),
-            color: self.color.as_deref().and_then(Color::from_hex),
+            color,
+            theme,
             space: 0,
             shadow: self.shadow,
             frame: self.frame,
@@ -99,9 +101,11 @@ impl PatternSpec {
     /// The model pattern (`None` for clear).
     #[must_use]
     pub fn model(&self) -> Option<bo_model::run_fx::ShadingPattern> {
+        let (color, theme) = ColorSpec::split(self.color.as_deref());
         (!self.val.is_empty() && self.val != "clear").then(|| bo_model::run_fx::ShadingPattern {
             val: self.val.clone(),
-            color: self.color.as_deref().and_then(Color::from_hex),
+            color,
+            theme,
         })
     }
 }
@@ -888,6 +892,7 @@ pub(crate) fn nil_border() -> Border {
         style: "nil".into(),
         size: 0,
         color: None,
+        theme: None,
         space: 0,
         shadow: false,
         frame: false,
@@ -920,6 +925,11 @@ impl Session {
             col: starts(row).get(at.cell).copied().unwrap_or(0),
             header_row: row.props.header,
             shading: (self.doc.styles.cell_fill(t, at.row, at.cell)).map(Color::to_hex),
+            shading_theme: cell
+                .props
+                .shading_theme
+                .as_ref()
+                .map(bo_model::ThemeColorRef::text),
             align: t.props.align.unwrap_or_default(),
             width_pct,
             width,
@@ -1405,12 +1415,13 @@ impl Session {
                 whole,
                 pattern,
             } => {
-                let c = hex.as_deref().and_then(Color::from_hex);
+                let (c, theme) = ColorSpec::split(hex.as_deref());
                 let pat = pattern.as_ref().and_then(PatternSpec::model);
                 if *whole {
                     for row in &mut t.rows {
                         for cell in &mut row.cells {
                             cell.props.shading = c;
+                            cell.props.shading_theme.clone_from(&theme);
                             cell.props.shading_pattern.clone_from(&pat);
                         }
                     }
@@ -1419,6 +1430,7 @@ impl Session {
                     for g in g0..=g1 {
                         if let Some(i) = cell_covering(&t.rows[r], g) {
                             t.rows[r].cells[i].props.shading = c;
+                            t.rows[r].cells[i].props.shading_theme.clone_from(&theme);
                             t.rows[r].cells[i].props.shading_pattern.clone_from(&pat);
                         }
                     }
@@ -1589,7 +1601,8 @@ impl Session {
             } => tools::resize(&mut t, *width, *height, (widths, heights)),
             TableEdit::Look { preset, options } => {
                 let mut sheet = self.doc.styles.clone();
-                if !crate::table_look::apply(&mut t, preset, *options, &mut sheet) {
+                let slots = self.doc.theme_slots();
+                if !crate::table_look::apply(&mut t, preset, *options, &mut sheet, &slots) {
                     return Err(EditError::Unsupported(format!("table look {preset}")));
                 }
                 styles = (sheet != self.doc.styles).then_some(sheet);

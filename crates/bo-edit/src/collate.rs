@@ -71,6 +71,26 @@ pub fn vi_cmp(a: &str, b: &str) -> Ordering {
         .then_with(|| a.cmp(b))
 }
 
+/// Compare two strings with the choices of the sort dialogs: `plain`, letters with marks sort
+/// as their base letter (the marks only order words that are otherwise equal); `upper_first`,
+/// upper case before lower case of the same word.
+#[must_use]
+pub fn text_cmp(a: &str, b: &str, plain: bool, upper_first: bool) -> Ordering {
+    let (ka, kb) = (key(a), key(b));
+    let base = |k: &Key| k.0.iter().map(|l| l / 4).collect::<Vec<_>>();
+    let letters = if plain {
+        base(&ka).cmp(&base(&kb))
+    } else {
+        Ordering::Equal
+    };
+    let case = ka.2.cmp(&kb.2);
+    letters
+        .then_with(|| ka.0.cmp(&kb.0))
+        .then_with(|| ka.1.cmp(&kb.1))
+        .then(if upper_first { case.reverse() } else { case })
+        .then_with(|| a.cmp(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -35,6 +35,8 @@ pub enum SortKind {
     /// Text in Vietnamese dictionary order.
     #[default]
     Text,
+    /// The same, upper case before lower case of the same word.
+    TextCase,
     /// The first number of the cell.
     Number,
     /// A date written day first (`dd/mm/yyyy`) or ISO (`yyyy-mm-dd`).
@@ -360,6 +362,7 @@ pub(crate) fn parse_date(s: &str) -> Option<(i32, u32, u32)> {
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
     Text(String),
+    TextCase(String),
     Num(f64),
     Date((i32, u32, u32)),
 }
@@ -370,6 +373,7 @@ fn value(text: &str, kind: SortKind) -> Option<Value> {
     }
     match kind {
         SortKind::Text => Some(Value::Text(text.to_owned())),
+        SortKind::TextCase => Some(Value::TextCase(text.to_owned())),
         SortKind::Number => first_number(text).map(Value::Num),
         SortKind::Date => parse_date(text).map(Value::Date),
     }
@@ -378,6 +382,7 @@ fn value(text: &str, kind: SortKind) -> Option<Value> {
 fn cmp_values(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::Text(x), Value::Text(y)) => vi_cmp(x, y),
+        (Value::TextCase(x), Value::TextCase(y)) => crate::collate::text_cmp(x, y, false, true),
         (Value::Num(x), Value::Num(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
         (Value::Date(x), Value::Date(y)) => x.cmp(y),
         _ => Ordering::Equal,

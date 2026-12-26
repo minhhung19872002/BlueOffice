@@ -10,8 +10,8 @@ use crate::para::{self, Atom};
 use crate::refs;
 use bo_model::index::{body_paragraphs, para_at};
 use bo_model::{
-    fingerprint, Alignment, Block, Document, HalfPoints, ParaProps, Paragraph, Raw, Run,
-    RunContent, RunProps, Style, StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Twips,
+    fingerprint, Block, Document, HalfPoints, ParaProps, Paragraph, Raw, RunContent, RunProps,
+    Style, StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Twips,
 };
 use std::collections::HashMap;
 
@@ -964,6 +964,20 @@ pub fn update_for_print(doc: &Document, pages: &[u32], env: &FieldEnv) -> FieldU
     update_all(doc, pages, env, &skip)
 }
 
+/// The page numbers (PAGEREF) of the fields in `scope`, block fields being left as they are:
+/// a table of contents whose entries stay.
+pub(crate) fn update_page_numbers(
+    doc: &Document,
+    pages: &[u32],
+    env: &FieldEnv,
+    scope: &Scope,
+) -> FieldUpdate {
+    let (probe, _) = mark(doc, scope);
+    let mut up = update_for_print(&probe, pages, env);
+    unmark(&mut up.sections);
+    up
+}
+
 /// The ASK / FILLIN questions an update of the fields in `scope` asks.
 pub fn prompts_in(doc: &Document, scope: &Scope) -> Vec<crate::merge::rules::Prompt> {
     prompts(&mark(doc, scope).0)
@@ -1022,6 +1036,8 @@ fn update_all(
             .flat_map(|(_, t)| toc_style_map(&t.instr))
             .map(|(k, _)| k)
             .collect();
+        // Entries marked by TC fields (`\f`).
+        let marked_toc = tocs_only().any(|(_, t)| bo_model::field::has_switch(&t.instr, "\\f"));
         let labels: Vec<String> = tocs_only()
             .filter_map(|(_, t)| refs::figure_label(&t.instr))
             .map(|(l, _)| l.to_lowercase())
@@ -1050,11 +1066,16 @@ fn update_all(
             };
             let styles = style_keys(doc, p);
             let listed = styles.iter().any(|k| mapped.contains(k));
-            if level.is_none() && caption.is_none() && !listed {
+            let entries = if marked_toc {
+                refs::toc_entries(&atoms)
+            } else {
+                Vec::new()
+            };
+            if level.is_none() && caption.is_none() && !listed && entries.is_empty() {
                 continue;
             }
             let text = display_text(&atoms).trim().to_owned();
-            if text.is_empty() {
+            if text.is_empty() && entries.is_empty() {
                 continue;
             }
             let existing = bookmark_marks(&atoms)
@@ -1088,6 +1109,7 @@ fn update_all(
                 level: level.map(|l| l + 1),
                 caption,
                 text,
+                entries,
                 name,
                 page: pg,
             });
@@ -1948,33 +1970,6 @@ pub fn next_seq(doc: &Document, label: &str, before: usize) -> i64 {
     n + 1
 }
 
-/// Caption paragraph: `label n[: text]` with a `SEQ label` field (§17.16.5.56).
-pub fn caption_paragraph(label: &str, n: i64, text: &str) -> Paragraph {
-    let mut runs = vec![
-        Run::text(format!("{label} "), RunProps::default()),
-        Run {
-            props: RunProps::default(),
-            content: vec![RunContent::Field {
-                instr: format!("SEQ {label} \\* ARABIC"),
-                cached: n.to_string(),
-                locked: false,
-                codes: false,
-            }],
-        },
-    ];
-    if !text.trim().is_empty() {
-        runs.push(Run::text(format!(": {}", text.trim()), RunProps::default()));
-    }
-    Paragraph::new(
-        ParaProps {
-            style: Some("Caption".into()),
-            align: Some(Alignment::Center),
-            ..ParaProps::default()
-        },
-        runs,
-    )
-}
-
 /// A cross-reference target for the UI.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2080,7 +2075,7 @@ mod tests {
 #[allow(clippy::unwrap_used)]
 mod eval_tests {
     use super::*;
-    use bo_model::{Cell, Row, Section, Table};
+    use bo_model::{Cell, Row, Run, Section, Table};
 
     fn field(instr: &str) -> Paragraph {
         Paragraph::new(

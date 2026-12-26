@@ -732,7 +732,9 @@
       "dictatePause": "Tạm dừng hoặc tiếp tục đọc chính tả",
       "dictateStop": "Dừng đọc chính tả",
       "selectObjects": "Chọn đối tượng",
-      "selectSimilar": "Chọn văn bản cùng định dạng"
+      "selectSimilar": "Chọn văn bản cùng định dạng",
+      "lastEdit": "Về chỗ sửa trước",
+      "lastEditBack": "Trở lại chỗ sửa trước"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -877,7 +879,10 @@
       "wordArt": "Chữ nghệ thuật",
       "dateTime": "Ngày & giờ",
       "bookmark": "Dấu trang",
-      "tableDialog": "Chèn bảng…"
+      "tableDialog": "Chèn bảng…",
+      "copyrightSign": "Chèn ©",
+      "registeredSign": "Chèn ®",
+      "trademarkSign": "Chèn ™"
     },
     "layout": {
       "margins": "Lề",
@@ -1019,7 +1024,10 @@
       "citationStyle": "Kiểu trích dẫn",
       "insertBibliography": "Tài liệu tham khảo",
       "convertNotes": "Chuyển đổi chú thích",
-      "toc": "Mục lục"
+      "toc": "Mục lục",
+      "customToc": "Mục lục tùy chỉnh…",
+      "markTocEntry": "Đánh dấu mục cho mục lục",
+      "noteDialog": "Chú thích và chú thích cuối…"
     },
     "mailings": {
       "highlightFields": "Tô nền trường trộn",
@@ -1085,7 +1093,9 @@
       "fromText": "Đổi văn bản thành bảng…",
       "draw": "Vẽ bảng",
       "textDirection": "Xoay chữ",
-      "wrap": "Cho chữ bao quanh bảng"
+      "wrap": "Cho chữ bao quanh bảng",
+      "modifyStyle": "Sửa kiểu bảng",
+      "newStyle": "Kiểu bảng mới"
     },
     "chart": {
       "edit": "Sửa dữ liệu biểu đồ",
@@ -2950,7 +2960,20 @@
       "letter": "Chữ cái bất kỳ (^$)",
       "anyChar": "Ký tự bất kỳ (^?)",
       "caret": "Dấu mũ (^^)",
-      "found": "Văn bản tìm được (^&)"
+      "found": "Văn bản tìm được (^&)",
+      "columnBreak": "Ngắt cột (^n)",
+      "whiteSpace": "Khoảng trắng (^w)",
+      "nbsp": "Dấu cách không ngắt (^s)",
+      "nbHyphen": "Gạch nối không ngắt (^~)",
+      "softHyphen": "Gạch nối tùy chọn (^-)",
+      "emDash": "Gạch dài (^+)",
+      "enDash": "Gạch ngắn (^=)",
+      "sectionSign": "Dấu mục § (^%)",
+      "paragraphSign": "Ký hiệu đoạn ¶ (^v)",
+      "footnote": "Dấu chú thích (^f)",
+      "endnote": "Dấu chú thích cuối (^e)",
+      "field": "Trường (^d)",
+      "graphic": "Đối tượng hoặc hình (^g)"
     }
   },
   "slideExport": {
@@ -5108,7 +5131,22 @@
       "a5": "A5 (14,8 × 21 cm)",
       "letter": "Letter (21,59 × 27,94 cm)",
       "legal": "Legal (21,59 × 35,56 cm)",
-      "custom": "Tuỳ chỉnh"
+      "custom": "Tuỳ chỉnh",
+      "a3": "A3 (29,7 × 42 cm)",
+      "a6": "A6 (10,5 × 14,8 cm)",
+      "b4": "B4 (JIS) (25,7 × 36,4 cm)",
+      "b5": "B5 (JIS) (18,2 × 25,7 cm)",
+      "executive": "Executive (18,4 × 26,7 cm)",
+      "tabloid": "Tabloid (27,9 × 43,2 cm)",
+      "statement": "Statement (14 × 21,6 cm)",
+      "folio": "Folio (21,6 × 33 cm)",
+      "postcard": "Bưu thiếp (10 × 14,8 cm)",
+      "envelope10": "Phong bì số 10 (10,5 × 24,1 cm)",
+      "envelopeMonarch": "Phong bì Monarch (9,8 × 19 cm)",
+      "envelopeDL": "Phong bì DL (11 × 22 cm)",
+      "envelopeC5": "Phong bì C5 (16,2 × 22,9 cm)",
+      "envelopeC6": "Phong bì C6 (11,4 × 16,2 cm)",
+      "envelopeB5": "Phong bì B5 (17,6 × 25 cm)"
     },
     "orientation": "Hướng giấy",
     "portrait": "Dọc",
@@ -5140,22 +5178,55 @@
   "docLink": {
     "title": "Chèn liên kết",
     "edit": "Sửa liên kết…",
-    "display": "Văn bản hiển thị",
     "displayPlaceholder": "(phần đang chọn)",
-    "address": "Địa chỉ (trang web, thư điện tử, #dấu trang)",
-    "remove": "Gỡ liên kết",
-    "ok": "Đồng ý"
+    "displayText": "&Văn bản hiển thị:",
+    "removeLink": "&Gỡ liên kết",
+    "screenTip": "&Chú giải…",
+    "linkTo": "Liên kết tới",
+    "pages": {
+      "web": "Trang web hoặc tệp",
+      "place": "Vị trí trong tài liệu",
+      "mail": "Địa chỉ thư điện tử"
+    },
+    "webAddress": "Đị&a chỉ:",
+    "selectPlace": "Chọn &vị trí trong tài liệu:",
+    "top": "Đầu tài liệu",
+    "headings": "Đề mục",
+    "bookmarks": "Dấu trang",
+    "mailAddress": "Địa chỉ &thư:",
+    "subject": "Tiêu đề t&hư:",
+    "frame": "&Mở trong:",
+    "frames": {
+      "default": "Mặc định (không)",
+      "blank": "Cửa sổ mới",
+      "self": "Khung hiện tại",
+      "parent": "Khung cha",
+      "top": "Cả trang"
+    },
+    "tipTitle": "Đặt chú giải cho liên kết",
+    "tipText": "&Nội dung chú giải:"
   },
   "paste": {
     "title": "Dán đặc biệt",
-    "ok": "Dán",
-    "as": "Dán dưới dạng",
-    "html": "Văn bản có định dạng (HTML)",
-    "text": "Văn bản không định dạng",
-    "formatting": "Định dạng",
-    "keep": "Giữ định dạng nguồn",
-    "merge": "Hợp nhất với định dạng đích",
-    "empty": "Bộ nhớ tạm không có nội dung có thể dán (hoặc trình duyệt chưa cho phép đọc)."
+    "empty": "Bộ nhớ tạm không có nội dung có thể dán (hoặc trình duyệt chưa cho phép đọc).",
+    "asList": "&Dán dưới dạng:",
+    "result": "Kết quả",
+    "forms": {
+      "document": "Nội dung BlueDoc",
+      "html": "Dạng HTML",
+      "merge": "Văn bản theo định dạng nơi dán",
+      "text": "Văn bản không định dạng",
+      "link": "Liên kết",
+      "picture": "Hình (PNG)"
+    },
+    "about": {
+      "document": "Chèn nội dung đã sao chép với văn bản, định dạng, bảng và hình.",
+      "html": "Chèn nội dung bảng tạm dưới dạng văn bản có định dạng của trang web.",
+      "merge": "Chèn văn bản theo phông của nơi dán; giữ đậm, nghiêng và gạch chân.",
+      "text": "Chèn văn bản không kèm định dạng.",
+      "link": "Chèn địa chỉ thành một liên kết mở được.",
+      "picture": "Chèn nội dung bảng tạm dưới dạng hình."
+    }
   },
   "table": {
     "properties": "Thuộc tính bảng",
@@ -5188,7 +5259,8 @@
     "sepComma": "Dấu phẩy",
     "sepParagraph": "Mỗi đoạn văn",
     "sepOther": "Ký tự khác",
-    "columns": "Số cột"
+    "columns": "Số cột",
+    "caseSensitive": "Phân biệt hoa thường"
   },
   "chartDesign": {
     "groupLayouts": "Bố cục biểu đồ",
@@ -6117,7 +6189,10 @@
       "nwCell": "Ô trên bên trái",
       "seCell": "Ô dưới bên phải",
       "swCell": "Ô dưới bên trái"
-    }
+    },
+    "newTitle": "Kiểu bảng mới",
+    "name": "Tên",
+    "basedOn": "Bắt đầu từ: {{name}}"
   },
   "fieldDialog": {
     "title": "Chèn trường",
@@ -19275,7 +19350,7 @@
   },
   "sortText": {
     "title": "Sắp xếp văn bản",
-    "sortBy": "Sắp theo:",
+    "sortBy": "&Sắp xếp theo",
     "paragraphs": "Đoạn văn",
     "type": "Kiểu:",
     "text": "Văn bản",
@@ -19284,7 +19359,28 @@
     "order": "Thứ tự",
     "ascending": "Tăng dần",
     "descending": "Giảm dần",
-    "dayFirst": "Ngày trước tháng (31/12)"
+    "dayFirst": "Ngày trước tháng (31/12)",
+    "thenBy": "Rồi theo",
+    "none": "(không)",
+    "field": "Trường {{n}}",
+    "list": "Danh sách",
+    "header": "&Đoạn đầu là tiêu đề, giữ nguyên chỗ",
+    "options": "&Tùy chọn…",
+    "optionsTitle": "Tùy chọn sắp xếp",
+    "separator": "Tách trường tại",
+    "separators": {
+      "tab": "&Tab",
+      "comma": "Dấu &phẩy",
+      "other": "&Khác:"
+    },
+    "otherText": "Ký tự tách",
+    "sortOptions": "Tùy chọn sắp xếp",
+    "caseSensitive": "Phân &biệt hoa thường",
+    "language": "&Ngôn ngữ:",
+    "languages": {
+      "vi": "Tiếng Việt",
+      "en": "Tiếng Anh"
+    }
   },
   "bookmark": {
     "title": "Dấu trang",
@@ -19319,7 +19415,11 @@
       "footnote": "Chú thích",
       "endnote": "Chú thích cuối",
       "graphic": "Hình",
-      "object": "Đối tượng nhúng"
+      "object": "Đối tượng nhúng",
+      "line": "Dòng",
+      "field": "Trường",
+      "table": "Bảng",
+      "equation": "Phương trình"
     }
   },
   "nextNote": {
@@ -19373,6 +19473,34 @@
       "listBlue": "Danh sách xanh dương",
       "gridGreen": "Lưới xanh lá",
       "gridOrange": "Lưới cam"
+    },
+    "groups": {
+      "own": "Trong tài liệu này",
+      "basic": "Bảng đơn giản",
+      "theme": "Màu chủ đề"
+    },
+    "setName": "{{design}}, {{color}}",
+    "modify": "Sửa kiểu bảng…",
+    "clear": "Xoá kiểu",
+    "new": "Kiểu bảng mới…",
+    "colors": {
+      "text1": "Màu chữ",
+      "accent1": "Màu nhấn 1",
+      "accent2": "Màu nhấn 2",
+      "accent3": "Màu nhấn 3",
+      "accent4": "Màu nhấn 4",
+      "accent5": "Màu nhấn 5",
+      "accent6": "Màu nhấn 6"
+    },
+    "designs": {
+      "rules": "Kẻ đầu cuối",
+      "ledger": "Sổ cái",
+      "frame": "Khung",
+      "mesh": "Lưới màu",
+      "soft": "Nhạt",
+      "banner": "Dải tiêu đề",
+      "block": "Khối",
+      "night": "Nền tối"
     }
   },
   "tableBorders": {
@@ -22638,5 +22766,112 @@
     "new": "Mới",
     "current": "Hiện tại",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "toc": {
+    "contents": "Mục lục",
+    "builtIn": "Có sẵn",
+    "sample": "Đề mục {{n}}",
+    "typeHere": "Nhập tiêu đề cấp {{n}}",
+    "designs": {
+      "dotted": "Dẫn chấm",
+      "ruled": "Chương có đường kẻ",
+      "accent": "Màu nhấn",
+      "report": "Báo cáo",
+      "chapters": "Chỉ các chương",
+      "manual": "Tự nhập (không theo đề mục)"
+    },
+    "title": "Mục lục",
+    "printPreview": "Xem trước bản in",
+    "webPreview": "Xem trước dạng web",
+    "pageNumbers": "Hiện &số trang",
+    "rightAlign": "Canh &phải số trang",
+    "leader": "Dấu &dẫn:",
+    "leaders": {
+      "none": "(không)",
+      "dot": "Chấm ……",
+      "hyphen": "Gạch - - -",
+      "underscore": "Đường kẻ ____"
+    },
+    "links": "Trên &web dùng liên kết thay cho số trang",
+    "general": "Chung",
+    "formats": "Kiể&u dáng:",
+    "formatNames": {
+      "template": "Theo mẫu",
+      "clear": "Rõ ràng",
+      "ruled": "Có đường kẻ",
+      "compact": "Gọn",
+      "accent": "Màu nhấn",
+      "report": "Báo cáo"
+    },
+    "showLevels": "Số &cấp:",
+    "options": "Tù&y chọn…",
+    "modify": "Sử&a kiểu…",
+    "optionsTitle": "Tùy chọn mục lục",
+    "buildFrom": "Dựng mục lục từ:",
+    "fromStyles": "&Kiểu",
+    "fromOutline": "Cấp &dàn bài",
+    "fromEntries": "Các &mục đã đánh dấu",
+    "availableStyles": "Các kiểu",
+    "level": "Cấp",
+    "levelOf": "Cấp của {{style}}",
+    "reset": "Đặt &lại",
+    "stylesTitle": "Kiểu của mục lục",
+    "styles": "&Kiểu:",
+    "styleN": "Mục lục cấp {{n}}",
+    "replaceQuestion": "Thay mục lục đang có trong tài liệu?",
+    "yes": "&Có",
+    "no": "&Không",
+    "updateTitle": "Cập nhật mục lục",
+    "updateHint": "Cập nhật phần nào của mục lục?",
+    "updatePages": "Chỉ số &trang",
+    "updateAll": "Toàn &bộ mục lục",
+    "entryTitle": "Đánh dấu mục cho mục lục",
+    "entry": "&Mục:",
+    "mark": "Đánh &dấu"
+  },
+  "noteDialog": {
+    "title": "Chú thích và chú thích cuối",
+    "location": "Vị trí",
+    "footnotes": "&Chú thích:",
+    "endnotes": "Chú thích cu&ối:",
+    "footnotePlace": "Vị trí của chú thích",
+    "endnotePlace": "Vị trí của chú thích cuối",
+    "places": {
+      "pageBottom": "Cuối trang",
+      "beneathText": "Dưới văn bản",
+      "sectEnd": "Cuối phần",
+      "docEnd": "Cuối tài liệu"
+    },
+    "convert": "Ch&uyển đổi…",
+    "format": "Định dạng",
+    "numberFormat": "&Kiểu số:",
+    "startAt": "&Bắt đầu từ:",
+    "numbering": "Đánh &số:",
+    "applyGroup": "Áp dụng thay đổi",
+    "applyTo": "Áp dụng &cho:",
+    "scopes": {
+      "section": "Phần này",
+      "forward": "Phần này về sau",
+      "document": "Cả tài liệu"
+    },
+    "insert": "Chèn",
+    "apply": "Áp &dụng"
+  },
+  "captionDialog": {
+    "title": "Chú thích hình, bảng",
+    "caption": "&Chú thích:",
+    "after": "Văn bản sau {{lead}}",
+    "options": "Tùy chọn",
+    "label": "&Nhãn:",
+    "position": "&Vị trí:",
+    "above": "Trên mục đang chọn",
+    "below": "Dưới mục đang chọn",
+    "exclude": "&Bỏ nhãn khỏi chú thích",
+    "newLabel": "Nhãn &mới…",
+    "deleteLabel": "&Xóa nhãn",
+    "numbering": "Đánh &số…",
+    "newLabelTitle": "Nhãn mới",
+    "numberingTitle": "Đánh số chú thích",
+    "format": "&Kiểu số:"
   }
 }

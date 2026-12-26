@@ -6,8 +6,9 @@
 use crate::styles::BorderSpec;
 use crate::{EditError, Op, Result, Selection, Session};
 use bo_model::table_style::{TablePart, TablePartKind as K};
+use bo_model::theme_color::ColorSpec;
 use bo_model::{
-    Border, Borders, CellVAlign, Color, HalfPoints, Raw, RunProps, Style, StyleKind, TableProps,
+    Border, Borders, CellVAlign, HalfPoints, Raw, RunProps, Style, StyleKind, TableProps,
 };
 use serde::{Deserialize, Serialize};
 
@@ -111,13 +112,13 @@ fn spec(name: &str, rpr: &RunProps, part: Option<&TablePart>) -> TablePartSpec {
         size: rpr.size.map(|s| s.0),
         bold: rpr.bold,
         italic: rpr.italic,
-        color: rpr.color.map(Color::to_hex),
-        fill: cell.and_then(|c| c.shading).map(Color::to_hex),
+        color: ColorSpec::text(rpr.color, rpr.theme_color.as_ref()),
+        fill: cell.and_then(|c| ColorSpec::text(c.shading, c.shading_theme.as_ref())),
         lines: borders.map(lines_of),
         border: line.map(|e| BorderSpec {
             style: e.style.clone(),
             size: e.size,
-            color: e.color.map(Color::to_hex),
+            color: ColorSpec::text(e.color, e.theme.as_ref()),
         }),
         v_align: cell.and_then(|c| c.v_align).map(|v| {
             match v {
@@ -147,15 +148,14 @@ fn set_text(r: &mut RunProps, new: &TablePartSpec, cur: &TablePartSpec) {
         r.italic = new.italic;
     }
     if new.color != cur.color {
-        r.color = new.color.as_deref().and_then(Color::from_hex);
-        r.theme_color = None;
+        (r.color, r.theme_color) = ColorSpec::split(new.color.as_deref());
     }
 }
 
 fn set_cell(p: &mut TablePart, new: &TablePartSpec, cur: &TablePartSpec) {
     let c = &mut p.cell;
     if new.fill != cur.fill {
-        c.shading = new.fill.as_deref().and_then(Color::from_hex);
+        (c.shading, c.shading_theme) = ColorSpec::split(new.fill.as_deref());
         c.shading_pattern = None;
     }
     if new.v_align != cur.v_align {
@@ -176,7 +176,7 @@ fn set_cell(p: &mut TablePart, new: &TablePartSpec, cur: &TablePartSpec) {
             .unwrap_or("single")
             .to_owned();
         line.size = b.size.clamp(2, 96);
-        line.color = b.color.as_deref().and_then(Color::from_hex);
+        (line.color, line.theme) = ColorSpec::split(b.color.as_deref());
     }
     let mut off = Border::single(0);
     off.style = "nil".into();
@@ -232,36 +232,130 @@ fn band_size(st: &mut Style, kind: K) {
     }
 }
 
+/// The parts of table style `id` (its base styles folded in), in the dialog's order.
+fn parts_in(sheet: &bo_model::StyleSheet, id: &str) -> Result<Vec<TablePartSpec>> {
+    sheet
+        .styles
+        .iter()
+        .find(|s| s.id == id && s.kind == StyleKind::Table)
+        .ok_or_else(|| EditError::Unsupported("noStyle".into()))?;
+    let st = sheet.table_style(id);
+    let none = RunProps::default();
+    // Lines of the style's own table properties (§17.4.39 tblBorders): the whole table's.
+    let lines = (sheet.chain(id).into_iter().rev())
+        .filter(|s| s.kind == StyleKind::Table)
+        .find_map(|s| s.tblpr.as_ref()?.borders.clone());
+    Ok(PARTS
+        .iter()
+        .map(|(name, kind)| {
+            let part = st
+                .as_ref()
+                .and_then(|s| s.parts.iter().find(|p| p.kind == *kind));
+            let own = part.map_or(&none, |p| &p.rpr);
+            if *kind == K::Whole && lines.is_some() {
+                let mut p = part.cloned().unwrap_or_else(|| TablePart::new(K::Whole));
+                p.cell.borders = p.cell.borders.or_else(|| lines.clone());
+                let base = st.as_ref().map_or(&none, |s| &s.rpr);
+                return spec(name, &own.inherit(base), Some(&p));
+            }
+            match (kind, &st) {
+                // The style's own text formatting is the whole table's.
+                (K::Whole, Some(s)) => spec(name, &own.inherit(&s.rpr), part),
+                _ => spec(name, own, part),
+            }
+        })
+        .collect())
+}
+
 impl Session {
     /// The parts of table style `id` (its base styles folded in), in the dialog's order.
     pub fn table_style_parts(&self, id: &str) -> Result<Vec<TablePartSpec>> {
-        self.doc
-            .style(id)
-            .filter(|s| s.kind == StyleKind::Table)
-            .ok_or_else(|| EditError::Unsupported("noStyle".into()))?;
-        let st = self.doc.styles.table_style(id);
-        let none = RunProps::default();
-        Ok(PARTS
-            .iter()
-            .map(|(name, kind)| {
-                let part = st
-                    .as_ref()
-                    .and_then(|s| s.parts.iter().find(|p| p.kind == *kind));
-                let own = part.map_or(&none, |p| &p.rpr);
-                match (kind, &st) {
-                    // The style's own text formatting is the whole table's.
-                    (K::Whole, Some(s)) => spec(name, &own.inherit(&s.rpr), part),
-                    _ => spec(name, own, part),
-                }
-            })
-            .collect())
+        parts_in(&self.doc.styles, id)
     }
 
     /// Changes parts of table style `id`; what a spec leaves as it was stays untouched. One
     /// undo step.
     pub fn modify_table_style(&mut self, id: &str, parts: &[TablePartSpec]) -> Result<Selection> {
-        let now = self.table_style_parts(id)?;
         let mut sheet = self.doc.styles.clone();
+        Self::change_parts(&mut sheet, id, parts)?;
+        self.set_sheet(sheet)
+    }
+
+    /// Adds table style `name` like table style `from` (none: like the default one) with `parts`
+    /// changed; gives its id. One undo step.
+    pub fn new_table_style(
+        &mut self,
+        name: &str,
+        from: Option<&str>,
+        parts: &[TablePartSpec],
+    ) -> Result<String> {
+        let name = name.trim();
+        let mut sheet = self.doc.styles.clone();
+        if name.is_empty() {
+            return Err(EditError::Unsupported("noName".into()));
+        }
+        if sheet
+            .styles
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(name))
+        {
+            return Err(EditError::Unsupported("nameTaken".into()));
+        }
+        let mut base: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+        if base.is_empty() {
+            base.push_str("TableStyle");
+        }
+        let mut id = base.clone();
+        let mut n = 1;
+        while sheet.styles.iter().any(|s| s.id == id) {
+            n += 1;
+            id = format!("{base}{n}");
+        }
+        let like = from
+            .and_then(|f| sheet.styles.iter().find(|s| s.id == f))
+            .filter(|s| s.kind == StyleKind::Table)
+            .cloned();
+        let mut st = Style::new(&id, name, StyleKind::Table);
+        st.custom = true;
+        match like {
+            Some(l) => {
+                st.based_on = l.based_on;
+                st.ppr = l.ppr;
+                st.rpr = l.rpr;
+                st.tblpr = l.tblpr;
+                st.table_parts = l.table_parts;
+            }
+            None => {
+                st.based_on = (sheet.default_of(StyleKind::Table)).map(|s| s.id.clone());
+            }
+        }
+        sheet.styles.push(st);
+        Self::change_parts(&mut sheet, &id, parts)?;
+        self.set_sheet(sheet)?;
+        Ok(id)
+    }
+
+    fn set_sheet(&mut self, sheet: bo_model::StyleSheet) -> Result<Selection> {
+        if sheet == self.doc.styles {
+            return Ok(self.selection);
+        }
+        let old = self.doc.styles.clone();
+        self.edit(move |tx, sel| {
+            tx.push(Op::Styles {
+                old: Box::new(old),
+                new: Box::new(sheet),
+            })?;
+            Ok(sel)
+        })
+    }
+
+    /// Changes `parts` of table style `id` in `sheet`.
+    fn change_parts(
+        sheet: &mut bo_model::StyleSheet,
+        id: &str,
+        parts: &[TablePartSpec],
+    ) -> Result<()> {
+        let now = parts_in(sheet, id)?;
         let Some(st) = sheet.styles.iter_mut().find(|s| s.id == id) else {
             return Err(EditError::Unsupported("noStyle".into()));
         };
@@ -302,16 +396,6 @@ impl Session {
             }
             band_size(st, *kind);
         }
-        if sheet == self.doc.styles {
-            return Ok(self.selection);
-        }
-        let old = self.doc.styles.clone();
-        self.edit(move |tx, sel| {
-            tx.push(Op::Styles {
-                old: Box::new(old),
-                new: Box::new(sheet),
-            })?;
-            Ok(sel)
-        })
+        Ok(())
     }
 }

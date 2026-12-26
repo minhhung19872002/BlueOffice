@@ -558,3 +558,39 @@ fn tracked_replacement_of_an_insertion_has_its_own_author() {
     let rest = got.iter().find(|r| r.0 == "nserted").unwrap();
     assert_eq!(rest.1.ins.as_ref().unwrap().info.author, "Ana");
 }
+
+#[test]
+fn marks_and_fields_are_found_by_kind() {
+    let field = RunContent::Field {
+        instr: "PAGE".into(),
+        cached: "1".into(),
+        locked: false,
+        codes: false,
+    };
+    let content = vec![
+        RunContent::Text("ab".into()),
+        RunContent::FootnoteRef(2),
+        RunContent::EndnoteRef(2),
+        field,
+    ];
+    let mut s = Session::new(Document {
+        sections: vec![Section::new(vec![Block::Paragraph(Paragraph::new(
+            ParaProps::default(),
+            vec![Run {
+                props: RunProps::default(),
+                content,
+            }],
+        ))])],
+        ..Document::default()
+    });
+    // Each object takes three bytes of the index text, after "ab".
+    let at = |s: &Session, q: &str| ranges(&s.find(q, &PLAIN).unwrap());
+    assert_eq!(at(&s, "^f"), [(0, 2, 5, None)]);
+    assert_eq!(at(&s, "^e"), [(0, 5, 8, None)]);
+    assert_eq!(at(&s, "^d"), [(0, 8, 11, None)]);
+    assert_eq!(at(&s, "^g").len(), 3);
+    assert_eq!(at(&s, "b^f^g"), [(0, 1, 8, None)]);
+    // The number of footnotes goes, the rest stays.
+    assert_eq!(s.replace_all("^f", &PLAIN, "").unwrap(), 1);
+    assert_eq!(texts(&s), ["ab\u{FFFC}\u{FFFC}"]);
+}

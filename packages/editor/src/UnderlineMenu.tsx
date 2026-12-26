@@ -1,7 +1,8 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { CharFormat } from '@blueoffice/platform';
-import { Popover, TEXT_COLORS } from '@blueoffice/ui';
+import { Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
+import { ColorPalette } from './DocColorPalette';
 import styles from './Editor.module.css';
 
 /** Underline styles of the Home › Font › Underline drop-down (§17.18.99 ST_Underline). */
@@ -32,11 +33,14 @@ const SAMPLE: Record<(typeof UNDERLINE_STYLES)[number], string> = {
 export function UnderlineMenu({
   disabled,
   underlined = false,
+  color,
   onPick,
 }: {
   disabled: boolean;
   /** The selection is underlined: a colour keeps its style, else it adds a single line. */
   underlined?: boolean;
+  /** Its colour now (absent: not known). */
+  color?: string | null;
   onPick: (format: CharFormat) => void;
 }) {
   const { t } = useTranslation();
@@ -50,77 +54,66 @@ export function UnderlineMenu({
       trigger={<ChevronDown size={12} />}
     >
       {(close) => (
-        <div className={styles.menu} role="menu" aria-label={label}>
-          {UNDERLINE_STYLES.map((u) => (
+        <>
+          <div className={styles.menu} role="menu" aria-label={label}>
+            {UNDERLINE_STYLES.map((u) => (
+              <button
+                key={u}
+                type="button"
+                role="menuitem"
+                data-underline={u}
+                aria-label={t(`underlineMenu.styles.${u}`)}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  close();
+                  onPick({ kind: 'advanced', patch: { underline: u } });
+                }}
+              >
+                <span
+                  className={styles.underlineSample}
+                  style={{
+                    borderBottom: SAMPLE[u],
+                    textDecoration: u === 'wave' ? 'underline wavy' : undefined,
+                  }}
+                >
+                  {t(`underlineMenu.styles.${u}`)}
+                </span>
+              </button>
+            ))}
             <button
-              key={u}
               type="button"
               role="menuitem"
-              data-underline={u}
-              aria-label={t(`underlineMenu.styles.${u}`)}
+              data-underline="none"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 close();
-                onPick({ kind: 'advanced', patch: { underline: u } });
+                onPick({ kind: 'advanced', patch: { underline: '' } });
               }}
             >
-              <span
-                className={styles.underlineSample}
-                style={{
-                  borderBottom: SAMPLE[u],
-                  textDecoration: u === 'wave' ? 'underline wavy' : undefined,
-                }}
-              >
-                {t(`underlineMenu.styles.${u}`)}
-              </span>
+              {t('underlineMenu.none')}
             </button>
-          ))}
-          <button
-            type="button"
-            role="menuitem"
-            data-underline="none"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              close();
-              onPick({ kind: 'advanced', patch: { underline: '' } });
-            }}
-          >
-            {t('underlineMenu.none')}
-          </button>
-          {/* Underline Color (§17.3.2.40 u@w:color): automatic or a colour. */}
-          <div role="group" aria-label={t('underlineMenu.color')}>
-            <div className={styles.menuHeading}>{t('underlineMenu.color')}</div>
-            <div className={styles.effectsRow}>
-              {[{ id: 'auto', hex: null as string | null }, ...TEXT_COLORS].map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  role="menuitem"
-                  data-underline-color={c.id}
-                  aria-label={c.hex ? `#${c.hex}` : t('underlineMenu.automatic')}
-                  title={c.hex ? `#${c.hex}` : t('underlineMenu.automatic')}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    close();
-                    onPick({
-                      kind: 'advanced',
-                      patch: {
-                        underlineColor: c.hex,
-                        ...(underlined ? {} : { underline: 'single' }),
-                      },
-                    });
-                  }}
-                >
-                  {c.hex ? (
-                    <span className={styles.effectsSwatch} style={{ background: `#${c.hex}` }} />
-                  ) : (
-                    t('underlineMenu.automatic')
-                  )}
-                </button>
-              ))}
-            </div>
           </div>
-        </div>
+          {/* Underline Color (§17.3.2.40 u@w:color): automatic or a colour. */}
+          <div
+            role="group"
+            aria-label={t('underlineMenu.color')}
+            className={styles.underlineColors}
+          >
+            <div className={styles.menuHeading}>{t('underlineMenu.color')}</div>
+            <ColorPalette
+              kind="color"
+              value={color}
+              testId="underline-color"
+              onPick={(underlineColor) => {
+                close();
+                onPick({
+                  kind: 'advanced',
+                  patch: { underlineColor, ...(underlined ? {} : { underline: 'single' }) },
+                });
+              }}
+            />
+          </div>
+        </>
       )}
     </Popover>
   );

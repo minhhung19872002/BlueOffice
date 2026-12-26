@@ -407,6 +407,7 @@ mod tests {
         let pat = |val: &str, color: Option<Color>| ShadingPattern {
             val: val.into(),
             color,
+            theme: None,
         };
         // Auto colour on an auto fill: percentages are a flat grey, stripes stay.
         assert_eq!(shade_pattern(None, Some(&pat("pct25", None))), None);
@@ -543,6 +544,7 @@ mod tests {
             shading_pattern: Some(ShadingPattern {
                 val: "pct25".into(),
                 color: None,
+                theme: None,
             }),
             ..RunProps::default()
         };

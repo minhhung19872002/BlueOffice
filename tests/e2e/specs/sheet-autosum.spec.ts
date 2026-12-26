@@ -73,10 +73,10 @@ test('BlueSheet: Alt+= on a selected column puts the total below it (C2:C4 → C
   await goTo(page, 'C2');
   await page.keyboard.press('Shift+ArrowDown');
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('C2:C4');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C2:C4');
   await page.keyboard.press('Alt+=');
   // The selection grows over the total; nothing is written on the right.
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('C2:C5');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C2:C5');
   // 12,5 + 25 + 37,5 = 75
   await expectCell(page, 'C5', '=SUM(C2:C4)', '75');
   await expectEmpty(page, 'D2');
@@ -113,13 +113,13 @@ test('BlueSheet: the Σ button totals a column selected with the mouse', async (
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 4 });
   await page.mouse.up();
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('C2:C4');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C2:C4');
   // Home tab, Editing group.
   const sigma = page.locator('[data-command="formula.autoSum"]');
   await expect(sigma).toBeVisible();
   await expect(sigma).toHaveAttribute('aria-keyshortcuts', 'Alt+=');
   await sigma.click();
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('C2:C5');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C2:C5');
   await expectCell(page, 'C5', '=SUM(C2:C4)', '75');
   // The same button in the Formulas tab, with its label.
   await page.getByRole('tab', { name: 'Công thức' }).click();
@@ -142,7 +142,7 @@ test('BlueSheet: Alt+= on a row puts the total on its right, on a block under ea
   // One row: A1:C1 → D1 = 1 + 2 + 3.
   await goTo(page, 'A1:C1');
   await page.keyboard.press('Alt+=');
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('A1:D1');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:D1');
   await expectCell(page, 'D1', '=SUM(A1:C1)', '6');
   await expectEmpty(page, 'A4');
   await page.keyboard.press('Control+z');
@@ -150,7 +150,7 @@ test('BlueSheet: Alt+= on a row puts the total on its right, on a block under ea
   // The block A1:C3 → row 4: 1+4+7, 2+5+8, 3+6+9; nothing in column D.
   await goTo(page, 'A1:C3');
   await page.keyboard.press('Alt+=');
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('A1:C4');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:C4');
   await expectCell(page, 'A4', '=SUM(A1:A3)', '12');
   await expectCell(page, 'B4', '=SUM(B1:B3)', '15');
   await expectCell(page, 'C4', '=SUM(C1:C3)', '18');
@@ -249,7 +249,7 @@ test('BlueSheet: the Σ menu averages, and More functions starts a formula', asy
     'Hàm khác…',
   ]);
   await menu.locator('[data-command="formula.autoAverage"]').click();
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('C2:C5');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C2:C5');
   // (12,5 + 25 + 37,5) / 3 = 25
   await expectCell(page, 'C5', '=AVERAGE(C2:C4)', '25');
   await page.keyboard.press('Control+z');
@@ -340,7 +340,7 @@ test('BlueSheet: the status bar summarises two or more filled cells', async ({ p
   await expect(page.getByTestId('status-sum')).toHaveText('Tổng: 75');
   // One filled cell among empty ones: nothing to summarise.
   await goTo(page, 'C4:C6');
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('C4:C6');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C4:C6');
   await expect(page.getByTestId('status-sum')).toHaveCount(0);
   await expect(page.getByTestId('status-count')).toHaveCount(0);
   expect(errors).toEqual([]);

@@ -61,7 +61,7 @@ test('copy marks the cells until Esc; Enter pastes once and ends the mark', asyn
   await goTo(page, 'C1');
   await page.keyboard.press('Enter');
   await expect(mark).toHaveCount(0);
-  await expect(nameBox(page)).toHaveValue('C1:C2');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'C1:C2');
   await expectInput(page, 'C2', '2');
   // A plain Enter afterwards just moves.
   await goTo(page, 'E1');
@@ -88,7 +88,7 @@ test('a paste repeats over a selection that is a multiple of the copied size', a
   await page.keyboard.press('Control+c');
   await goTo(page, 'D1:G3');
   await page.keyboard.press('Control+v');
-  await expect(nameBox(page)).toHaveValue('D1:G3');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'D1:G3');
   for (const [ref, v] of [
     ['D1', 'a'],
     ['E1', 'b'],

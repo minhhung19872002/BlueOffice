@@ -832,6 +832,42 @@ mod tests {
     }
 
     #[test]
+    fn rule_widths_round_down_to_whole_pixels() {
+        use bo_render::{Command, PageList, Rgba};
+        let device = super::Device::new().expect("Direct2D hardware or WARP");
+        let fonts = bo_text::FontManager::new();
+        // Measured on the reference word processor at 120 dpi.
+        for (points, pixels) in [(0.5, 1), (1.0, 1), (1.5, 2), (2.25, 3)] {
+            let line = |x1, y1, x2, y2| Command::Line {
+                x1,
+                y1,
+                x2,
+                y2,
+                width: points,
+                color: Rgba(0, 0, 0, 255),
+                dash: None,
+            };
+            let page = PageList {
+                width: 48.0,
+                height: 48.0,
+                commands: vec![line(0.0, 12.3, 48.0, 12.3), line(30.4, 0.0, 30.4, 48.0)],
+            };
+            let image = device
+                .render_page(&page, &fonts, 120.0 / 72.0, &|_| None)
+                .unwrap();
+            let width = image.width as usize;
+            let grey = |x: usize, y: usize| image.pixels[(y * width + x) * 4];
+            let column: Vec<u8> = (0..image.height as usize).map(|y| grey(8, y)).collect();
+            let row: Vec<u8> = (0..width).map(|x| grey(x, 60)).collect();
+            for across in [column, row] {
+                assert!(across.iter().all(|&v| v == 0 || v == 255), "{across:?}");
+                let dark = across.iter().filter(|&&v| v == 0).count();
+                assert_eq!(dark, pixels, "{points} pt");
+            }
+        }
+    }
+
+    #[test]
     fn a_region_matches_the_same_band_of_the_full_page() {
         use bo_render::{Command, Glyph, PageList, Rgba};
         let device = super::Device::new().expect("Direct2D hardware or WARP");

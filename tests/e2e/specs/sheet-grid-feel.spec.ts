@@ -184,13 +184,14 @@ test('BlueSheet grid: dragging extends the range live; Shift / Ctrl clicks; head
     expect(await overlay.getAttribute('data-sel')).toBe(ref);
   }
   await page.mouse.up();
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('B2:D5');
+  await expect(page.getByLabel('Hộp tên')).toHaveValue('B2');
+  await expect(overlay).toHaveAttribute('data-sel', 'B2:D5');
 
   // Shift+click extends from the active cell (B2).
   await clickCell(page, 1, 1);
   await clickCell(page, 5, 2, ['Shift']);
   await expect(overlay).toHaveAttribute('data-sel', 'B2:C6');
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('B2:C6');
+  await expect(page.getByLabel('Hộp tên')).toHaveValue('B2');
   // Ctrl+click adds a range: the first one stays drawn.
   await clickCell(page, 8, 4, ['Control']);
   await expect(overlay).toHaveAttribute('data-sel', 'E9');
@@ -314,7 +315,7 @@ test('BlueSheet grid: cursors, fill handle drag outline, moving the selection by
   expect(Math.round(pb.height)).toBe(80);
   await page.mouse.up();
   await expect(preview).toHaveCount(0);
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('B2:B5');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B2:B5');
 
   // Drag the selection by its border: B2:B5 moves to D2:D5 (one undo step).
   const from = await cellPoint(page, 1, 1, 32, 0);
@@ -325,7 +326,7 @@ test('BlueSheet grid: cursors, fill handle drag outline, moving the selection by
   await page.mouse.move(drop.x, drop.y, { steps: 4 });
   await expect(preview).toBeVisible();
   await page.mouse.up();
-  await expect(page.getByLabel('Hộp tên')).toHaveValue('D2:D5');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'D2:D5');
   await goTo(page, 'D2');
   await expect(page.getByLabel('Thanh công thức')).toHaveValue('5');
   await goTo(page, 'B2');

@@ -7628,7 +7628,13 @@ function SheetEditorInner({
     tabs: () => ribbonTabsRef.current,
     extraCommands: () => shortcutCommands([], registry, (id) => commandLabel(i18n, id)),
     shortcuts,
-    enabled: (id) => !!state && registry.isEnabled(id, state),
+    // Undo and Redo are grey with nothing to undo or redo. The shortcuts still ask the engine,
+    // which may know of an edit this window has not heard of yet.
+    enabled: (id) =>
+      !!state &&
+      registry.isEnabled(id, state) &&
+      (id !== 'edit.undo' || (!!info && info.canUndo !== false)) &&
+      (id !== 'edit.redo' || (!!info && info.canRedo !== false)),
     run: (id) => run(id),
   });
   const shortcutsVersion = shortcuts.version;
@@ -8253,7 +8259,7 @@ function SheetEditorInner({
   ];
 
   const r = rangeOf(selection);
-  /** The Name Box: the selected object, else the selected cells. */
+  /** The Name Box: the selected object, the size of a range being dragged, else the active cell. */
   const pageSelection = useMemo(
     () => ({ active: selection.active, range: rangeOf(selection) }),
     [selection],
@@ -8262,11 +8268,9 @@ function SheetEditorInner({
     windowHidden || picks.length > 1
       ? ''
       : (shapeSel.name ??
-        (isOneCell(r, merges)
-          ? a1(selection.active)
-          : dragSelecting
-            ? `${r.r1 - r.r0 + 1}R x ${r.c1 - r.c0 + 1}C`
-            : rangeA1(r)));
+        (dragSelecting && !isOneCell(r, merges)
+          ? `${r.r1 - r.r0 + 1}R x ${r.c1 - r.c0 + 1}C`
+          : a1(selection.active)));
   const statCells = allRanges.reduce((n, x) => n + (isOneCell(x, merges) ? 1 : cellsOf(x)), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
@@ -10010,7 +10014,8 @@ function SheetEditorInner({
                 }}
                 onDoubleClick={() => setRenaming(i)}
               >
-                {s.protected && (
+                {/* A chart sheet takes no typing either way: no lock for that. */}
+                {s.protected && !s.noCells && (
                   <Lock size={10} aria-label={t('sheetEditor.protection.protectedSheet')} />
                 )}
                 {s.name}

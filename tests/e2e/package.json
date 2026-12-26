@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "playwright test && playwright test -c playwright.collab.config.ts",
+    "test": "node run-all.mjs",
     "test:web": "playwright test",
     "test:collab": "playwright test -c playwright.collab.config.ts",
     "collab:stack": "node collab/stack.mjs",

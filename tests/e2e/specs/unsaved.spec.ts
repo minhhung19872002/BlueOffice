@@ -2,6 +2,7 @@ import { expect, test, type Page } from '../test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickNew } from './sheetFile';
 import { openPresentation } from './slideRibbon';
 import { readZip } from './zip';
 
@@ -74,7 +75,7 @@ test('BlueSheet: New asks; Cancel, Save and Don’t save do what they say', asyn
   const dialog = page.getByTestId('unsaved-dialog');
   // Nothing changed: no question.
   const first = await seq();
-  await page.locator('[data-command="file.new"]').click();
+  await clickNew(page);
   await expect.poll(seq).toBeGreaterThan(first);
   await expect(root).toHaveAttribute('aria-busy', 'false');
   await expect(dialog).toHaveCount(0);
@@ -83,7 +84,7 @@ test('BlueSheet: New asks; Cancel, Save and Don’t save do what they say', asyn
   await page.keyboard.type('Doanh thu');
   await page.keyboard.press('Enter');
   const second = await seq();
-  await page.locator('[data-command="file.new"]').click();
+  await clickNew(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Lưu', exact: true })).toBeFocused();
   await expect(dialog.getByRole('button', { name: 'Không lưu', exact: true })).toBeVisible();
@@ -95,7 +96,7 @@ test('BlueSheet: New asks; Cancel, Save and Don’t save do what they say', asyn
 
   // Save writes the file, then the new workbook opens.
   await page.getByLabel('Ô đang nhập').focus();
-  await page.locator('[data-command="file.new"]').click();
+  await clickNew(page);
   const parts = await savedBy(page, () => page.getByTestId('unsaved-save').click());
   expect(text(parts, 'xl/sharedStrings.xml') + text(parts, 'xl/worksheets/sheet1.xml')).toContain(
     'Doanh thu',
@@ -108,7 +109,7 @@ test('BlueSheet: New asks; Cancel, Save and Don’t save do what they say', asyn
   await page.keyboard.type('nháp');
   await page.keyboard.press('Enter');
   const third = await seq();
-  await page.locator('[data-command="file.new"]').click();
+  await clickNew(page);
   await page.getByTestId('unsaved-discard').click();
   await expect.poll(seq).toBeGreaterThan(third);
   expect(await asksOnClose(page)).toBe(false);

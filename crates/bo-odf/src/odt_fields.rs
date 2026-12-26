@@ -478,6 +478,47 @@ const OTHER_KINDS: &[&str] = &["citation", "bibliography", "equation"];
 /// End tag of a content control.
 pub(crate) const CONTROL_END: &str = "</loext:content-control>";
 
+/// The controls that `loext:content-control` cannot hold, as our own attributes of the element
+/// they open before and close after: around rows or cells of a table (ECMA-376 Part 1, §17.5.2.32)
+/// or around several paragraphs (§17.5.2.29). Other consumers skip them.
+pub(crate) fn controls_around<'a>(
+    starts: impl Iterator<Item = &'a ContentControl>,
+    ends: usize,
+) -> String {
+    let xml: String = starts.map(|c| control_start(c) + CONTROL_END).collect();
+    let mut a = String::new();
+    if !xml.is_empty() {
+        a.push_str(&format!(r#" bo:controls="{}""#, escape(&xml)));
+    }
+    if ends > 0 {
+        a.push_str(&format!(r#" bo:controls-end="{ends}""#));
+    }
+    a
+}
+
+/// The controls opening before `e` and how many close after it (see [`controls_around`]).
+pub(crate) fn read_controls_around(e: &Element) -> (Vec<ContentControl>, u8) {
+    const MAX_CONTROLS: usize = 64;
+    let starts = e
+        .attr(BO, "controls")
+        .and_then(|xml| {
+            let xml = format!(r#"<c xmlns:loext="{LOEXT}" xmlns:bo="{BO}">{xml}</c>"#);
+            crate::dom::parse(xml.as_bytes(), "bo:controls").ok()
+        })
+        .map(|root| {
+            root.children_named(LOEXT, "content-control")
+                .take(MAX_CONTROLS)
+                .map(control)
+                .collect()
+        })
+        .unwrap_or_default();
+    let ends = e
+        .attr(BO, "controls-end")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    (starts, ends)
+}
+
 /// The content control `e` (`loext:content-control`).
 pub(crate) fn control(e: &Element) -> ContentControl {
     let get = |n: &str| e.attr(LOEXT, n).map(str::to_owned);

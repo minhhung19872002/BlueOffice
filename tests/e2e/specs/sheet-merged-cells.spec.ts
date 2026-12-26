@@ -101,9 +101,9 @@ test('a selection takes merged cells in whole, Ctrl+Enter fills each once', asyn
   const errors = await mergedSheet(page);
   await goTo(page, 'B16');
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(nameBox(page)).toHaveValue('A16:C18');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A16:C18');
   await page.keyboard.press('Shift+ArrowDown');
-  await expect(nameBox(page)).toHaveValue('A16:C19');
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A16:C19');
   // Ctrl+Enter: every cell that shows gets the text, none that is covered.
   await page.keyboard.type('x');
   await page.keyboard.press('Control+Enter');

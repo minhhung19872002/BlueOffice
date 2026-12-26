@@ -14,7 +14,9 @@
 //! Every object carries `zmPr` (p166:CT_ZoomObjectProperties, `…/2016/6/main`): `id`,
 //! `returnToParent` (default true), `imageType` (`preview` | `cover`), `transitionDur`
 //! (p14:ST_UniversalTimeOffset; absent = the destination's own transition), `showBg`, and the
-//! children `p166:blipFill` (the image) and `p166:spPr` (box and outline).
+//! children `p166:blipFill` (the image) and `p166:spPr` (box and outline). The element itself is
+//! declared by the schema of the zoom kind, so it is `pslz:zmPr`, `psez:zmPr` or `psuz:zmPr`;
+//! desktop applications refuse a file with `p166:zmPr` (observed).
 //!
 //! Producers wrap the frame in `mc:AlternateContent` (ECMA-376 Part 3, §10.2.1) with a picture
 //! fallback (a group of pictures for a summary zoom) carrying `ppaction://hlinksldjump`
@@ -509,6 +511,19 @@ pub fn sync_rects(f: &mut GraphicFrame, old: &Xfrm) {
     }
 }
 
+/// Give the `zmPr` of every object the namespace of its kind: files written by earlier versions
+/// have `p166:zmPr`, which other applications refuse ([MS-PPTX] §5.8–§5.10).
+pub fn repair_props_name(f: &mut GraphicFrame) {
+    for o in object_elements_mut(f) {
+        let Some(name) = o.name.split_once(':').map(|(p, _)| format!("{p}:zmPr")) else {
+            continue;
+        };
+        if let Some(zm) = child_mut(o, "zmPr").filter(|z| z.name.starts_with("p166:")) {
+            zm.name = name;
+        }
+    }
+}
+
 /// The frame as read from its wrapper (to tell whether it moved).
 fn read_frame(alt: &XmlElement) -> Option<GraphicFrame> {
     match alternate_zoom_frame(alt).map(crate::parse_node) {
@@ -730,7 +745,7 @@ fn xfrm_xml(tag: &str, r: [i64; 4]) -> String {
 const OUTLINE: &str =
     r#"<a:ln w="3175"><a:solidFill><a:srgbClr val="BFBFBF"/></a:solidFill></a:ln>"#;
 
-fn zm_pr_xml(o: &NewObject) -> String {
+fn zm_pr_xml(pfx: &str, o: &NewObject) -> String {
     let p = &o.props;
     let mut attrs = format!(r#" id="{}""#, esc(&p.id));
     if !p.return_to_parent {
@@ -748,10 +763,11 @@ fn zm_pr_xml(o: &NewObject) -> String {
     format!(
         concat!(
             // [MS-PPTX] §2.8.3.1 CT_ZoomObjectProperties: blipFill, spPr.
-            r#"<p166:zmPr xmlns:p166="{p166}"{attrs}>"#,
+            r#"<{pfx}:zmPr xmlns:p166="{p166}"{attrs}>"#,
             r#"<p166:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p166:blipFill>"#,
-            r#"<p166:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{ln}</p166:spPr></p166:zmPr>"#
+            r#"<p166:spPr>{xfrm}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{ln}</p166:spPr></{pfx}:zmPr>"#
         ),
+        pfx = pfx,
         p166 = NS_P166,
         attrs = attrs,
         rid = esc(&o.image_rid),
@@ -774,7 +790,7 @@ fn object_xml(kind: ZoomKind, o: &NewObject) -> String {
     format!(
         "<{pfx}:{obj}{target}{title}>{zm}</{pfx}:{obj}>",
         obj = kind.object(),
-        zm = zm_pr_xml(o),
+        zm = zm_pr_xml(pfx, o),
     )
 }
 
@@ -1145,6 +1161,24 @@ mod tests {
             );
         }
         assert_eq!(zoom_objects(&f)[0].props.transition_ms, None);
+    }
+
+    /// `zmPr` belongs to the namespace of the zoom kind, in new zooms and in files of earlier versions.
+    #[test]
+    fn the_properties_have_the_namespace_of_the_kind() {
+        let target = |kind| match kind {
+            ZoomKind::Slide => ZoomTarget::Slide { sld_id: 257 },
+            _ => ZoomTarget::Section { id: "{A}".into() },
+        };
+        for kind in [ZoomKind::Slide, ZoomKind::Section, ZoomKind::Summary] {
+            let rect = [0, 0, 1000, 500];
+            let xml = node_xml(kind, 4, "z", rect, &[obj(target(kind), rect)], &[]);
+            let own = format!("{}:zmPr", kind.prefix());
+            assert!(xml.contains(&format!("<{own} xmlns:p166=")), "{xml}");
+            let earlier = xml.replace(&own, "p166:zmPr");
+            let back = crate::write_node(&crate::parse_node(&parse(&earlier)));
+            assert_eq!(back, parse(&xml));
+        }
     }
 
     /// Markup written by another producer: its own prefixes, `cId`, an `extLst`, a fixed

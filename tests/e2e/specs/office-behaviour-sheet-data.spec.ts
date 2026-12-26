@@ -84,7 +84,7 @@ test.describe('Trang đầu › Điền (fill handle, Ctrl+D / Ctrl+R)', () => {
     ]);
     // Two numbers: their step continues (1, 2 → 3, 4, 5).
     await dragFill(page, 'A1:A2', 'A5');
-    await expect(page.getByLabel('Hộp tên')).toHaveValue('A1:A5');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:A5');
     await expectValue(page, 'A3', '3');
     await expectValue(page, 'A5', '5');
     // One number is copied …
@@ -151,7 +151,7 @@ test.describe('Trang đầu › Điền (fill handle, Ctrl+D / Ctrl+R)', () => {
     await goTo(page, 'B1');
     const h = (await page.getByTestId('fill-handle').boundingBox())!;
     await page.mouse.dblclick(h.x + h.width / 2, h.y + h.height / 2);
-    await expect(page.getByLabel('Hộp tên')).toHaveValue('B1:B4');
+    await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'B1:B4');
     await expectValue(page, 'B4', '60');
     await expectEmpty(page, 'B5');
     expect(errors).toEqual([]);

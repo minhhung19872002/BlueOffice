@@ -97,3 +97,13 @@ Test: `each_key_changes_the_drawing_in_place`, `an_older_drawing_or_other_settin
   `editor_window.rs`, `editor_xrefs31.rs`*, `lib.rs`, `reader_menus24_win.rs`, `reader_typed31.rs`*, `reader_view.rs`
 
 Dễ xung đột khi gộp: `text.rs`, `lib.rs` (bo-pdfread) và `reader_view.rs`, `reader_menus24_win.rs` (BlueReader). `reader_view.rs` đổi khoảng 70 dòng, ba tệp kia ít hơn.
+
+# Phần tiếp: việc phiên điều phối giao thêm
+
+## Gộp nhánh `wip/cloud-reader`
+
+Gộp `eadfe7f` vào nhánh này, git tự gộp không xung đột, giữ đủ hai phần. Kiểm sau khi gộp:
+
+- `bo-pdfread`: 336 đạt, 3 bỏ qua. `bo-ui` (`reader_`, `pdf_`, `editor_`, i18n, tương phản): 265 + 266 đạt, 5 bỏ qua. Không có test lỗi.
+- clippy `-D warnings` cho hai crate và fmt sạch. `packages/i18n` (vitest): 5 đạt. `cargo deny check licenses bans sources`: qua.
+- Phần BlueDoc / BlueSheet / BlueSlide của bo-ui chưa chạy lại sau khi gộp; trước khi gộp mỗi nhánh đều đạt.

@@ -277,6 +277,7 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
         ..Workbook::default()
     };
     let mut budget = Budget {
+        text: Some(crate::MAX_SHARED_TEXT),
         cells: MAX_CELLS,
         blanks: MAX_BLANKS,
         runs: MAX_RUNS,
@@ -338,6 +339,8 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
             // A damaged sheet substream yields an empty sheet rather than failing the book.
             if let Ok(cells) = parse_sheet(stream, pos, &g, &mut budget) {
                 ws.cells = cells;
+            } else if budget.text.is_none() {
+                return Err(malformed("too much text"));
             }
         }
         ws.frame.state = match bs.state {
@@ -393,6 +396,8 @@ pub(crate) fn parse_workbook_stream(stream: &[u8]) -> Result<Workbook> {
 
 /// What may still be read from a workbook.
 struct Budget {
+    /// Bytes of shared strings copied into cells; `None`: one was left out.
+    text: Option<usize>,
     cells: usize,
     blanks: usize,
     runs: usize,
@@ -821,6 +826,11 @@ fn parse_sheet(stream: &[u8], pos: usize, g: &Globals, budget: &mut Budget) -> R
             LABELSST => {
                 let (r, c, x) = rc()?;
                 let s = g.sst.get(u32_at(d, 6)? as usize);
+                let size = s.map_or(0, |s| s.text.len());
+                budget.text = budget.text.and_then(|t| t.checked_sub(size));
+                if budget.text.is_none() {
+                    return Err(malformed("too much text"));
+                }
                 let text = s.map(|s| s.text.clone()).unwrap_or_default();
                 let at = add(&mut cells, r, c, x, CellValue::Text(text))?;
                 if let Some(s) = s {

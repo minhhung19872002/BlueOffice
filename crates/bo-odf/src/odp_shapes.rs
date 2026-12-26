@@ -1301,7 +1301,12 @@ pub(crate) fn transform(t: &str) -> (f64, Option<(i64, i64)>) {
     (angle, tr)
 }
 
+/// Most table cells of a deck made by repeating one, a long text counted as several.
+const MAX_REPEATED: usize = 500_000;
+
 struct Ctx<'a> {
+    /// What is left of [`MAX_REPEATED`].
+    repeats: std::cell::Cell<usize>,
     styles: &'a Styles,
     pkg: &'a OdfPackage,
 }
@@ -1588,10 +1593,19 @@ impl Ctx<'_> {
                     &mut cell.paragraphs,
                     depth + 1,
                 );
-                for _ in 0..n {
+                let runs = cell.paragraphs.iter().flat_map(|p| &p.runs);
+                let size = 1 + runs.map(|r| 1 + r.text.len() / 64).sum::<usize>();
+                for k in 0..n {
                     count += 1;
                     if count > MAX_CELLS {
                         break;
+                    }
+                    if k > 0 {
+                        let left = self.repeats.get().checked_sub(size);
+                        self.repeats.set(left.unwrap_or(0));
+                        if left.is_none() {
+                            break;
+                        }
                     }
                     row.cells.push(cell.clone());
                 }
@@ -1873,6 +1887,7 @@ pub fn read_odp_deck(bytes: &[u8]) -> Result<OdpDeck> {
         .and_then(|b| b.child(OFFICE, "presentation"))
         .ok_or_else(|| OdfError::Missing("office:body/office:presentation".into()))?;
     let ctx = Ctx {
+        repeats: std::cell::Cell::new(MAX_REPEATED),
         styles: &styles,
         pkg: &pkg,
     };

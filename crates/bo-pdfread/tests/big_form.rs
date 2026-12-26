@@ -96,3 +96,19 @@ fn a_big_form_is_filled() {
         .count();
     assert!(filled >= 50, "{filled}");
 }
+
+/// The kept list of fields follows the edits and the pages.
+#[test]
+fn the_list_of_fields_follows_every_change() {
+    let mut d = PdfDocument::open(form(120), bo_pdfread::standard_fonts()).expect("opens");
+    let first = d.form_fields();
+    assert_eq!(d.form_fields(), first);
+    d.fill_text(&first[7], "seven").expect("fills");
+    assert_eq!(d.form_fields()[7].value, "seven");
+    d.undo();
+    assert_eq!(d.form_fields()[7].value, first[7].value);
+    d.insert_blank_page(0, 200.0, 200.0).expect("inserts");
+    assert_eq!(d.form_fields()[7].page, first[7].page + 1);
+    d.rotate_pages(&[1], 1).expect("rotates");
+    assert_ne!(d.form_fields()[7].rect, first[7].rect);
+}

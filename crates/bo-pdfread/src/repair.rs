@@ -10,7 +10,7 @@
 //! dictionary, §7.5.8), or the object typed `/Catalog` when no trailer names one. Objects packed
 //! in object streams (§7.5.7) are listed too.
 
-use std::collections::btree_map::{BTreeMap, Entry};
+use std::collections::BTreeMap;
 
 /// The file with a rebuilt cross-reference table, or `None` when no objects or no catalog were
 /// found.
@@ -25,14 +25,16 @@ pub(crate) fn rebuild(bytes: &[u8]) -> Option<Vec<u8>> {
         rows.insert(o.0, Row::At(o.2, o.1));
     }
     // Objects packed in object streams (§7.5.7) are in no plain table: the newest stream that
-    // has one gives it.
+    // has one gives it, unless a plain definition stands after that stream (§7.5.6).
     let (mut catalog, mut unpacked) = (None, 0);
     for &(num, _, at) in objects.iter().rev() {
         let end = bytes.len().min(at + HEAD);
         let Some(d) = dict_at(&bytes[..end], at) else {
             continue;
         };
-        if !has_name(d, b"/Type", b"/ObjStm") {
+        // Rows name a stream by its number: one that was replaced is out of reach.
+        let newest = matches!(rows.get(&num), Some(&Row::At(p, _)) if p == at);
+        if !newest || !has_name(d, b"/Type", b"/ObjStm") {
             continue;
         }
         let read = (unpacked < crate::store::MAX_UNPACKED).then_some(at);
@@ -42,8 +44,14 @@ pub(crate) fn rebuild(bytes: &[u8]) -> Option<Vec<u8>> {
         };
         unpacked += size;
         for (k, (id, o)) in packed.into_iter().enumerate() {
-            if let Entry::Vacant(e) = rows.entry(id.0) {
-                e.insert(Row::In(num, k as u16));
+            // Packed objects have generation 0 (§7.5.7).
+            let wins = match rows.get(&id.0) {
+                Some(&Row::At(p, gen)) => p < at && gen == 0,
+                Some(Row::In(..)) => false,
+                None => true,
+            };
+            if wins && id.0 != num {
+                rows.insert(id.0, Row::In(num, k as u16));
                 if catalog.is_none() && o.as_dict().is_ok_and(|d| d.has_type(b"Catalog")) {
                     catalog = Some(format!("/Root {} {} R", id.0, id.1));
                 }

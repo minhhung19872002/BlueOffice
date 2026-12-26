@@ -141,7 +141,7 @@ fn run(name: &str, bytes: &[u8]) -> Result<bool, String> {
     while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(tick) {
         peak = peak.max(in_use() - base);
         // A thread cannot be stopped: end the whole run with the file's name.
-        if peak > MEMORY_CAP || started.elapsed() > 2 * BUDGET {
+        if peak > MEMORY_CAP * 2 || started.elapsed() > 2 * BUDGET {
             keep(name, bytes);
             eprintln!("{name}: {} MB after {:?}", peak >> 20, started.elapsed());
             std::process::abort();

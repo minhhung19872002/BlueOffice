@@ -7,6 +7,13 @@ use crate::interp::{mul, IDENTITY, M};
 use crate::{page_matrix, resolve, text_string, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId, StringFormat};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// The form fields of a document, and the pages they were placed on.
+pub(crate) struct FieldList {
+    pages: Vec<(ObjectId, [f32; 4], u16)>,
+    fields: Arc<Vec<FormField>>,
+}
 
 /// Kind of a form field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,6 +149,32 @@ impl PdfDocument {
 
     /// Widgets of every form field, in field tree order.
     pub fn form_fields(&self) -> Vec<FormField> {
+        self.field_list().as_ref().clone()
+    }
+
+    /// [`Self::form_fields`] kept until the document or its pages change: a window asks for it
+    /// several times for each key typed, and a form may have thousands of fields.
+    pub(crate) fn field_list(&self) -> Arc<Vec<FormField>> {
+        let mut kept = self
+            .doc
+            .fields
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let page = |p: &crate::PageInfo| (p.id, p.crop, p.rotate);
+        if let Some(l) = kept.as_ref() {
+            if l.pages.iter().copied().eq(self.pages.iter().map(page)) {
+                return l.fields.clone();
+            }
+        }
+        let fields = Arc::new(self.read_fields());
+        *kept = Some(Arc::new(FieldList {
+            pages: self.pages.iter().map(page).collect(),
+            fields: fields.clone(),
+        }));
+        fields
+    }
+
+    fn read_fields(&self) -> Vec<FormField> {
         let doc = &self.doc;
         let Some(fields) = doc
             .catalog()

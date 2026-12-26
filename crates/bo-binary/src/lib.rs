@@ -84,6 +84,9 @@ pub enum BinaryError {
 /// Result alias for this crate.
 pub type Result<T> = std::result::Result<T, BinaryError>;
 
+/// Most bytes of shared strings copied into the cells of a workbook (each cell has a copy).
+pub(crate) const MAX_SHARED_TEXT: usize = 512 << 20;
+
 /// Maximum size of one compound-file stream read into memory (512 MiB).
 pub const MAX_STREAM: u64 = 512 * 1024 * 1024;
 

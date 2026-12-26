@@ -48,6 +48,8 @@ pub(crate) struct Document {
     full: OnceLock<lopdf::Document>,
     /// Objects that are in the file and could not be read, once all were asked for.
     unread: OnceLock<Vec<ObjectId>>,
+    /// The list of form fields, until the next edit (see `forms.rs`).
+    pub(crate) fields: Mutex<Option<Arc<crate::forms::FieldList>>>,
     /// The on-demand reader; `None` once the full document replaced it for writing.
     lazy: Option<Arc<Lazy>>,
 }
@@ -95,6 +97,7 @@ impl Clone for Document {
             None => Self {
                 full: OnceLock::new(),
                 unread: OnceLock::new(),
+                fields: Mutex::default(),
                 lazy: self.lazy.clone(),
             },
         }
@@ -114,6 +117,7 @@ impl From<lopdf::Document> for Document {
         Self {
             full: OnceLock::from(d),
             unread: OnceLock::new(),
+            fields: Mutex::default(),
             lazy: None,
         }
     }
@@ -135,6 +139,10 @@ impl std::ops::DerefMut for Document {
         }
         // Edits change objects: the on-demand reader of the original bytes is stale from now.
         self.lazy = None;
+        *self
+            .fields
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         match self.full.get_mut() {
             Some(d) => d,
             None => unreachable!("set above"),
@@ -159,6 +167,7 @@ impl Document {
         Opened::Ready(Box::new(Self {
             full: OnceLock::new(),
             unread: OnceLock::new(),
+            fields: Mutex::default(),
             lazy: Some(Arc::new(lazy)),
         }))
     }
@@ -353,9 +362,6 @@ impl Lazy {
             .filter(|id| !own.objects.contains_key(id))
             .collect();
         let mut unread = self.present(&missing);
-        if missing.len() <= (own.objects.len() + missing.len()) / 50 || true {
-            return (own, Vec::new());
-        }
         // Many places that hold nothing: perhaps it is this reader that looks in the wrong ones.
         let all = own.objects.len() + missing.len();
         if unread.is_empty() && missing.len() <= all / 50 {

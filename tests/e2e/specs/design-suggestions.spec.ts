@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPresentation } from './slideRibbon';
+import { clickOpen } from './sheetFile';
 
 /**
  * CORE-DESIGN-001: BlueSlide design suggestions (apply a layout, undo, save / reopen) and
@@ -161,7 +162,7 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
   await expect(root).toHaveAttribute('aria-busy', 'false');
   const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await expect
     .poll(async () => Number(await root.getAttribute('data-load-seq')))

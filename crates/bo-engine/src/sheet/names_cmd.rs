@@ -159,7 +159,7 @@ fn find(wb: &Workbook, name: &str, scope: Option<usize>) -> Option<usize> {
     let id = scope_id(scope);
     wb.defined_names
         .iter()
-        .position(|d| d.local_sheet == id && d.name.eq_ignore_ascii_case(name))
+        .position(|d| d.local_sheet == id && bo_formula::same_name(&d.name, name))
 }
 
 fn comment_of(d: &DefinedName) -> Option<&str> {
@@ -240,7 +240,7 @@ impl SheetEngine {
                 }
                 let same = old
                     .as_ref()
-                    .is_some_and(|o| o.name.eq_ignore_ascii_case(&name) && o.scope == scope);
+                    .is_some_and(|o| bo_formula::same_name(&o.name, &name) && o.scope == scope);
                 if !same && find(self.wb()?, &name, scope).is_some() {
                     return Err(bad("name exists"));
                 }
@@ -322,7 +322,7 @@ impl SheetEngine {
         let mut add = |text: String, cells: CellRange| {
             if let Some(n) = name_from_label(&text) {
                 let f = bo_sheet::cells::abs_ref(&ws.name, cells);
-                out.retain(|(x, _)| !x.eq_ignore_ascii_case(&n));
+                out.retain(|(x, _)| !bo_formula::same_name(x, &n));
                 out.push((n, f));
             }
         };
@@ -411,6 +411,7 @@ mod tests {
         for bad in [
             json!({ "cmd": "defineName", "name": "A1", "refersTo": "=1" }),
             json!({ "cmd": "defineName", "name": "Thuế", "refersTo": "=1" }),
+            json!({ "cmd": "defineName", "name": "THUẾ", "refersTo": "=1" }),
             json!({ "cmd": "defineName", "name": "x", "refersTo": "=1+" }),
         ] {
             assert!(e.exec_json(&bad.to_string()).is_err(), "{bad}");

@@ -393,8 +393,20 @@ fn trend_lines_with_intercept_forecast_and_name() {
     let last = |out: &[Command]| {
         out.iter()
             .filter_map(|cmd| match cmd {
-                Command::FillRect { x, w, color, .. } if *color == PALETTE[0] && *w == 5.0 => {
-                    Some(x + 2.5)
+                // A circle: midway between its left and right ends.
+                Command::Path {
+                    segs,
+                    fill: Some(Paint::Solid { color }),
+                    ..
+                } if *color == PALETTE[0] => {
+                    let xs = segs.iter().filter_map(|s| match s {
+                        PathSeg::M(x, _) | PathSeg::L(x, _) | PathSeg::C(_, _, _, _, x, _) => {
+                            Some(*x)
+                        }
+                        _ => None,
+                    });
+                    let (a, z) = xs.fold((f32::MAX, f32::MIN), |(a, z), x| (a.min(x), z.max(x)));
+                    Some(f32::midpoint(a, z))
                 }
                 _ => None,
             })
@@ -486,6 +498,7 @@ fn series_lines_markers_and_bar_overlap() {
     c.plots[0].series[1].marker = Some(Marker {
         symbol: "square".into(),
         size: Some(8),
+        outline: None,
     });
     let (out, _) = draw(&wb, &c);
     let curve = out.iter().any(|cmd| {
@@ -785,7 +798,6 @@ fn parts_without_a_look_are_automatic_each_on_its_own() {
     let mut c = base.clone();
     c.format.chart_no_line = true;
     assert_eq!(parts(&c, true), (None, bare.1, bare.2, BLACK));
-    // On a slide: no frame, lines 0.75 pt.
-    let thick = Some((BLACK, 0.75));
-    assert_eq!(parts(&base, false), (None, thick, thick, BLACK));
+    // On a slide: no frame.
+    assert_eq!(parts(&base, false), (None, bare.1, bare.2, BLACK));
 }

@@ -968,6 +968,7 @@ impl EditorWindow {
 
     /// The document changed: redraw it.
     pub(crate) fn after_doc_edit(&mut self) {
+        self.follow33();
         self.after_edit();
     }
 

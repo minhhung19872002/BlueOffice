@@ -266,7 +266,7 @@ fn pages_that_repeat_the_words_are_told() {
     let r = d
         .redact(&[(1, [0.0, 200.0, 300.0, 300.0])])
         .expect("redacts");
-    assert!(r.pages.is_empty());
+    assert_eq!(r.pages, [] as [usize; 0]);
 }
 
 #[test]

@@ -203,6 +203,16 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         w.pkg.set_relationships(&main, &rels);
     }
     bo_opc::chart_style::complete(&mut w.pkg)?;
+    let fixed: Vec<(String, String)> = (w.pkg.parts().iter())
+        .filter(|p| p.name.starts_with("/word/") && p.name.ends_with(".xml"))
+        .filter_map(|p| {
+            let xml = std::str::from_utf8(&p.data).ok()?;
+            Some((p.name.clone(), complex_marker_fields(xml)?))
+        })
+        .collect();
+    for (name, xml) in fixed {
+        w.pkg.put_part(&name, xml.into_bytes());
+    }
     Ok(w.pkg.write()?)
 }
 
@@ -304,6 +314,93 @@ const SETTINGS_AFTER_BG: &[&str] = &[
     "decimalSymbol",
     "listSeparator",
 ];
+
+/// Whether `instr` is a field that marks a place and shows nothing (ECMA-376 Part 1, §17.16.5.72
+/// XE, §17.16.5.62 TA, §17.16.5.69 TC, RD and PRIVATE).
+fn is_marker_field(instr: &str) -> bool {
+    let kind = instr.split_whitespace().next().unwrap_or_default();
+    ["XE", "TA", "TC", "RD", "PRIVATE"]
+        .iter()
+        .any(|k| kind.eq_ignore_ascii_case(k))
+}
+
+/// `xml` with every marker field written as `w:fldSimple` (§17.16.19) turned into a complex field
+/// (§17.16.18 fldChar), or `None` when it has none. The reference drops text before a simple one
+/// and takes the text after it for field code (observed); files saved by earlier versions have
+/// them, also in paragraphs that are kept as they were.
+fn complex_marker_fields(xml: &str) -> Option<String> {
+    const CLOSE: &str = "</w:fldSimple>";
+    let mut out = String::new();
+    let mut from = 0;
+    let mut kept = 0;
+    while let Some(at) = find_element(&xml[from..], "w:fldSimple").map(|i| from + i) {
+        // A `>` may stand in an attribute value.
+        let mut quote = None;
+        let end = xml[at..].find(|c| match (quote, c) {
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                false
+            }
+            (Some(q), c) if c == q => {
+                quote = None;
+                false
+            }
+            (q, c) => q.is_none() && c == '>',
+        });
+        let Some(end) = end.map(|i| at + i) else {
+            break;
+        };
+        let tag = &xml[at..end];
+        let (inner, next) = if tag.ends_with('/') {
+            ("", end + 1)
+        } else if let Some(i) = xml[end..].find(CLOSE) {
+            (&xml[end + 1..end + i], end + i + CLOSE.len())
+        } else {
+            break;
+        };
+        from = end + 1;
+        let instr = tag
+            .split_once(" w:instr=\"")
+            .and_then(|(_, v)| v.split_once('"'))
+            .map_or("", |(v, _)| v);
+        if !is_marker_field(instr) || inner.contains("<w:fldSimple") {
+            continue;
+        }
+        let rpr = inner
+            .strip_prefix("<w:r><w:rPr>")
+            .and_then(|r| r.split_once("</w:rPr>"))
+            .filter(|(p, _)| !p.contains("<w:rPrChange"))
+            .map_or(String::new(), |(p, _)| format!("<w:rPr>{p}</w:rPr>"));
+        let lock = if tag.contains(" w:fldLock=\"1\"") {
+            " w:fldLock=\"1\""
+        } else {
+            ""
+        };
+        out.push_str(&xml[kept..at]);
+        let _ = write!(
+            out,
+            "<w:r>{rpr}<w:fldChar w:fldCharType=\"begin\"{lock}/></w:r><w:r>{rpr}<w:instrText xml:space=\"preserve\">{instr}</w:instrText></w:r>"
+        );
+        // A marker has no result, so no separator either.
+        if inner
+            .split('<')
+            .any(|t| t.split_once('>').is_some_and(|(_, text)| !text.is_empty()))
+        {
+            let _ = write!(
+                out,
+                "<w:r>{rpr}<w:fldChar w:fldCharType=\"separate\"/></w:r>{inner}"
+            );
+        }
+        let _ = write!(out, "<w:r>{rpr}<w:fldChar w:fldCharType=\"end\"/></w:r>");
+        kept = next;
+        from = next;
+    }
+    if kept == 0 {
+        return None;
+    }
+    out.push_str(&xml[kept..]);
+    Some(out)
+}
 
 /// The settings following `name` in [`SETTINGS_AFTER_BG`].
 /// The CT_Settings children after `name` of [`SETTINGS_AFTER_EVEN_ODD`].
@@ -810,6 +907,46 @@ impl Writer<'_> {
                         _ => self.drawing(img),
                     };
                     cur.push_str(&xml);
+                }
+                // §17.16.5.17 EQ enclosing a character: a complex field, for its frame and its
+                // text have sizes of their own; it is drawn from its code and stores no result.
+                RunContent::Field { instr, locked, .. }
+                    if bo_model::enclose::Enclosed::parse(instr).is_some() =>
+                {
+                    flush(&mut out, &mut cur);
+                    let size = run
+                        .props
+                        .size
+                        .or(self.doc.default_run.size)
+                        .map_or(20, |s| s.0);
+                    let parts = bo_model::enclose::Enclosed::parse(instr)
+                        .map(|e| e.parts(size))
+                        .unwrap_or_default();
+                    let it = if deleted { "delInstrText" } else { "instrText" };
+                    let lock = if *locked { " w:fldLock=\"1\"" } else { "" };
+                    let _ = write!(
+                        out,
+                        "<w:r>{rpr}<w:fldChar w:fldCharType=\"begin\"{lock}/></w:r>"
+                    );
+                    for p in parts {
+                        let mut props = run.props.clone();
+                        if p.half_points != size {
+                            props.size = Some(bo_model::HalfPoints(p.half_points));
+                        }
+                        if p.position.is_some() {
+                            props.position = p.position;
+                        }
+                        if p.frame {
+                            props.font_hint = Some("eastAsia".into());
+                        }
+                        let _ = write!(
+                            out,
+                            "<w:r><w:rPr>{}</w:rPr><w:{it} xml:space=\"preserve\">{}</w:{it}></w:r>",
+                            ordered(RPR_ORDER, rpr_children(&props)),
+                            escape(&p.code)
+                        );
+                    }
+                    let _ = write!(out, "<w:r>{rpr}<w:fldChar w:fldCharType=\"end\"/></w:r>");
                 }
                 RunContent::Field {
                     instr,

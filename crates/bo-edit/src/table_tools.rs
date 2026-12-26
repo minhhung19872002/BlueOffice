@@ -9,8 +9,8 @@
 use crate::collate::vi_cmp;
 use crate::table::{cell_covering, span, starts};
 use bo_model::{
-    Block, Cell, HeightRule, ParaProps, Paragraph, Run, RunContent, Table, TableFloat, TableWidth,
-    TextDirection, Twips, VMerge,
+    Alignment, Block, Cell, HeightRule, ParaProps, Paragraph, Run, RunContent, Table, TableFloat,
+    TableWidth, TextDirection, Twips, VMerge,
 };
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -136,6 +136,84 @@ pub(crate) fn set_column_width(t: &mut Table, g0: usize, g1: usize, twips: i32) 
         w.0 = twips;
     }
     sync_cell_widths(t);
+}
+
+/// Narrowest column a dragged line leaves: the cell margins and a little text (twips).
+fn min_column(t: &Table) -> i32 {
+    t.props.cell_margin.map_or(216, |(l, r)| l.0 + r.0) + 20
+}
+
+/// Move grid line `line` by `delta` twips. A line between two columns keeps the table's
+/// width; the right edge changes it, the left edge changes it and the indent (§17.4.50
+/// tblInd). `widths`: the columns as laid out, when they differ from the stored grid. Lines
+/// count from the left as seen: in a right-to-left table (§17.4.1 bidiVisual) the last column
+/// is there, and the table starts at its right edge.
+pub(crate) fn move_column_line(t: &mut Table, line: usize, delta: i32, widths: &[i32]) {
+    use_widths(t, widths);
+    let n = t.grid.len();
+    if n == 0 || line > n || delta == 0 {
+        return;
+    }
+    let min = min_column(t);
+    let (line, mut d) = if t.props.is_right_to_left() {
+        (n - line, -delta)
+    } else {
+        (line, delta)
+    };
+    if line > 0 {
+        d = d.max((min - t.grid[line - 1].0).min(0));
+    }
+    if line < n {
+        d = d.min((t.grid[line].0 - min).max(0));
+    }
+    if line > 0 {
+        t.grid[line - 1].0 += d;
+    }
+    if line < n {
+        t.grid[line].0 -= d;
+    }
+    if line == 0 || line == n {
+        t.props.width = Some(TableWidth::Dxa(Twips(t.grid.iter().map(|w| w.0).sum())));
+    }
+    if line == 0 && t.props.align.unwrap_or_default() == Alignment::Left {
+        t.props.indent = Some(Twips(t.props.indent.map_or(0, |i| i.0) + d));
+    }
+    sync_cell_widths(t);
+}
+
+fn use_widths(t: &mut Table, widths: &[i32]) {
+    if widths.len() >= t.grid.len() && !widths.is_empty() && widths.iter().all(|w| *w > 0) {
+        t.grid = widths.iter().map(|w| Twips(*w)).collect();
+    }
+}
+
+/// Scale the columns to `width` and the rows to `height` (twips) in proportion; `now` holds
+/// the columns and rows as laid out.
+pub(crate) fn resize(
+    t: &mut Table,
+    width: Option<i32>,
+    height: Option<i32>,
+    now: (&[i32], &[i32]),
+) {
+    use_widths(t, now.0);
+    let total: i64 = t.grid.iter().map(|w| i64::from(w.0)).sum();
+    if let Some(w) = width.filter(|w| *w > 0 && total > 0) {
+        let min = min_column(t);
+        for g in &mut t.grid {
+            g.0 = i32::try_from(i64::from(g.0) * i64::from(w) / total)
+                .unwrap_or(g.0)
+                .max(min);
+        }
+        t.props.width = Some(TableWidth::Dxa(Twips(t.grid.iter().map(|w| w.0).sum())));
+        sync_cell_widths(t);
+    }
+    let rows: i64 = now.1.iter().map(|h| i64::from(*h)).sum();
+    if let Some(h) = height.filter(|h| *h > 0 && rows > 0) {
+        for (r, old) in now.1.iter().enumerate() {
+            let new = i32::try_from(i64::from(*old) * i64::from(h) / rows).unwrap_or(*old);
+            set_row_height(t, r, r, Some(new.max(1)));
+        }
+    }
 }
 
 /// Give grid columns `g0..=g1` (all columns when only one is selected) the same width,
@@ -892,6 +970,55 @@ mod tests {
             .rows
             .iter()
             .all(|r| r.props.height == Some((Twips(400), HeightRule::AtLeast))));
+    }
+
+    #[test]
+    fn dragged_lines_and_size() {
+        let mut t = table(&[&["a", "b", "c"]]);
+        t.grid = vec![Twips(1000), Twips(2000), Twips(3000)];
+        let grid = |t: &Table| t.grid.iter().map(|w| w.0).collect::<Vec<_>>();
+        move_column_line(&mut t, 1, 300, &[]);
+        assert_eq!(grid(&t), [1300, 1700, 3000]);
+        // Never narrower than the margins and some text.
+        move_column_line(&mut t, 1, 5000, &[]);
+        assert_eq!(grid(&t), [2764, 236, 3000]);
+        move_column_line(&mut t, 3, -500, &[2000, 2000, 2000]);
+        assert_eq!(grid(&t), [2000, 2000, 1500]);
+        assert_eq!(t.props.width, Some(TableWidth::Dxa(Twips(5500))));
+        move_column_line(&mut t, 0, 200, &[]);
+        assert_eq!(grid(&t), [1800, 2000, 1500]);
+        assert_eq!(t.props.indent, Some(Twips(200)));
+        resize(&mut t, Some(10_600), Some(800), (&[], &[400]));
+        assert_eq!(grid(&t), [3600, 4000, 3000]);
+        assert_eq!(
+            t.rows[0].props.height,
+            Some((Twips(800), HeightRule::AtLeast))
+        );
+        assert_eq!(
+            t.rows[0].cells[1].props.width,
+            Some(TableWidth::Dxa(Twips(4000)))
+        );
+    }
+
+    #[test]
+    fn lines_of_a_right_to_left_table_count_from_the_left() {
+        let mut t = table(&[&["a", "b", "c"]]);
+        t.props
+            .unknown
+            .push(bo_model::Raw::new("<w:bidiVisual/>", 0));
+        t.grid = vec![Twips(1000), Twips(2000), Twips(3000)];
+        let grid = |t: &Table| t.grid.iter().map(|w| w.0).collect::<Vec<_>>();
+        // The outer right edge belongs to the first column and to the indent.
+        move_column_line(&mut t, 3, 500, &[]);
+        assert_eq!(grid(&t), [1500, 2000, 3000]);
+        assert_eq!(t.props.indent, Some(Twips(-500)));
+        // Between the third column (left) and the second.
+        move_column_line(&mut t, 1, 200, &[]);
+        assert_eq!(grid(&t), [1500, 1800, 3200]);
+        // The left edge is the end of the table: its place stays.
+        move_column_line(&mut t, 0, 200, &[]);
+        assert_eq!(grid(&t), [1500, 1800, 3000]);
+        assert_eq!(t.props.indent, Some(Twips(-500)));
     }
 
     #[test]

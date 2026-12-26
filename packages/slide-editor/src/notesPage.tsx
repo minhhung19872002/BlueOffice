@@ -9,8 +9,9 @@
  */
 import { useTranslation } from '@blueoffice/i18n';
 import type { SlideCommand, SlideEditResult, SlideNotesPage } from '@blueoffice/platform';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { fromEditorText, toEditorText } from './editing';
+import { useTypedPart, type TypedText } from './typedText';
 import styles from './views.module.css';
 
 export interface NotesPageViewProps {
@@ -24,6 +25,7 @@ export interface NotesPageViewProps {
   canvas: (index: number, width: number) => ReactNode;
   /** Width of a page on screen (CSS pixels). */
   pageWidth?: number;
+  typed?: TypedText;
 }
 
 /** Page box → CSS (pixels) at `k` pixels per point. */
@@ -39,6 +41,7 @@ export function NotesPageView({
   onSelect,
   canvas,
   pageWidth = 560,
+  typed,
 }: NotesPageViewProps) {
   const { t } = useTranslation();
   const [pages, setPages] = useState<SlideNotesPage[]>([]);
@@ -54,16 +57,34 @@ export function NotesPageView({
     };
   }, [revision, runResult]);
 
+  /** Texts of open fields the engine has already got. */
+  const sent = useRef<Record<number, string>>({});
+  const unsent = () =>
+    Object.entries(drafts)
+      .map(([i, d]) => ({ slide: Number(i), text: fromEditorText(d) }))
+      .filter(({ slide, text }) => text !== (sent.current[slide] ?? pages[slide]?.text ?? ''));
+  useTypedPart(typed, {
+    pending: () => unsent().length > 0,
+    send: () => {
+      for (const { slide, text } of unsent()) {
+        sent.current[slide] = text;
+        run({ cmd: 'setNotes', slide, text });
+      }
+    },
+  });
+
   const commit = (i: number) => {
     const d = drafts[i];
     if (d === undefined) return;
+    const had = sent.current[i];
+    delete sent.current[i];
     setDrafts((all) => {
       const rest = { ...all };
       delete rest[i];
       return rest;
     });
     const text = fromEditorText(d);
-    if (text !== (pages[i]?.text ?? '')) run({ cmd: 'setNotes', slide: i, text });
+    if (text !== (had ?? pages[i]?.text ?? '')) run({ cmd: 'setNotes', slide: i, text });
   };
 
   return (

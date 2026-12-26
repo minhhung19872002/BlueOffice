@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runSlideCommand, slideCommand } from './slideRibbon';
@@ -810,11 +810,13 @@ test.describe('File, View, status bar', () => {
     await tab(page, 'Xem lại');
     await expect(command(page, 'review.comments')).toHaveAttribute('aria-pressed', 'false');
     await clickSlide(page, 0.01, 0.02);
-    await page.keyboard.press('Control+Alt+m');
-    await expect(command(page, 'review.comments')).toHaveAttribute('aria-pressed', 'true');
-
     const zoom = page.getByTestId('status-zoom');
     const percent = async () => Number((await zoom.innerText()).replace(/\D/g, ''));
+    const alone = await percent();
+    await page.keyboard.press('Control+Alt+m');
+    await expect(command(page, 'review.comments')).toHaveAttribute('aria-pressed', 'true');
+    // The slide is fitted into the room the pane leaves.
+    await expect.poll(percent).toBeLessThan(alone);
     const before = await percent();
     const width = (await page.getByTestId('slide-overlay').boundingBox())!.width;
     await page.getByTestId('status-zoom-in').click();

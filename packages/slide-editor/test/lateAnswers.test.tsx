@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import type { SlideEditResult, SlideTextEdit } from '@blueoffice/platform';
 import type { SlideController } from '../src/controller';
+import { HeldKeys } from '../src/heldKeys';
 import { TextEditor } from '../src/SlideOverlay';
 
 afterEach(cleanup);
@@ -34,8 +35,7 @@ it('an answer with a correction drawn after the next key does not take that key 
       editing={{ id: 7, rect, text: '', size: 18 } as Parameters<typeof TextEditor>[0]['editing']}
       textEdit={textEdit}
       hitSeq={0}
-      holdKey={() => false}
-      takeKeys={() => ''}
+      held={new HeldKeys()}
       scale={1}
       label="text"
       controller={controller}

@@ -2496,7 +2496,7 @@ mod tests {
         assert_eq!(d.shown()[0].src, [0.0, 0.0, 1224.0, 1584.0]);
         // Landscape, Annotations only, overprint, as image.
         click(&mut d, Part::Orientation);
-        click(&mut d, Part::Item(2));
+        click(&mut d, Part::Item(1));
         assert_eq!(d.paper().size, (792.0, 612.0));
         click(&mut d, Part::What);
         click(&mut d, Part::Item(4));

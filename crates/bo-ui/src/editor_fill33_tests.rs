@@ -1,5 +1,5 @@
 //! Round 33: Fill & Sign and several windows in BlueEditor.
-use crate::editor_tests::{window, Fixed, Rec};
+use crate::editor_tests::{window, Fixed, Rec, Store};
 use crate::editor_window::EditorWindow;
 use crate::{Input, Key, Mods, ReaderRequest};
 
@@ -162,11 +162,14 @@ fn a_drop_down_list_is_white_while_it_has_the_keyboard() {
         .doc_rect_to_window(0, city.expect("field").rect)
         .expect("shown");
     press(&mut w, r[0] + r[2] - 4.0, r[1] + r[3] / 2.0);
+    let mut store = Store::default();
+    w.prepare(&mut store);
     let plain = w.view().expect("view").plain33();
     assert_eq!(plain, Some((0, (5, 0))));
     key(&mut w, Key::Escape);
     let d = w.r.doc_area();
     press(&mut w, d[0] + d[2] / 2.0, d[1] + d[3] - 40.0);
+    w.prepare(&mut store);
     assert_eq!(w.view().expect("view").plain33(), None);
 }
 

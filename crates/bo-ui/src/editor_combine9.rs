@@ -172,7 +172,9 @@ impl EditorWindow {
     pub(crate) fn open_combine9(&mut self) {
         if self.comb9.is_none() {
             self.combine9.clear();
-            let name = self.doc_name();
+            // Its tab's name, so that Add Open Files does not list it a second time.
+            let name = self.r.doc_tab_name(self.r.active_tab());
+            let name = name.map_or_else(|| self.doc_name(), str::to_owned);
             let name = if name.to_ascii_lowercase().ends_with(".pdf") {
                 name
             } else {

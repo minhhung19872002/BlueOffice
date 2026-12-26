@@ -118,6 +118,8 @@ import {
   countSheetChanges,
   type LeaveGuard,
   replaceMessage,
+  savedMessage,
+  type SavedFile,
   SECURITY_ERRORS,
   SHEET_PROTECTED,
   THEME_MIME,
@@ -3689,10 +3691,10 @@ function SheetEditorInner({
 
   /** The workbook was written: the name chosen in the file dialog, and where it is. */
   const showSaved = useCallback(
-    (saved: { path: string; name: string }) => {
+    (saved: SavedFile) => {
       setFileName(saved.name);
       platform.window.setTitle(`${saved.name} — ${t('app.sheet')}`);
-      setStatus(t('sheetEditor.saved', { name: saved.path }));
+      setStatus(t(savedMessage(saved, 'sheetEditor.saved'), { name: saved.path }));
     },
     [platform, t],
   );

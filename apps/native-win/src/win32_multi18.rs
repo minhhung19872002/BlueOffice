@@ -77,6 +77,11 @@ pub(super) fn window_opened() {
     OPEN.with(|c| c.set(c.get() + 1));
 }
 
+/// Whether one document window is open.
+pub(super) fn only_window() -> bool {
+    OPEN.with(Cell::get) <= 1
+}
+
 /// A document window was destroyed: `true` when it was the last one.
 pub(super) fn window_closed() -> bool {
     OPEN.with(|c| {

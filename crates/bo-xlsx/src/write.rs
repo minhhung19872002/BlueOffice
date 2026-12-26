@@ -689,6 +689,7 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
         .filter(|p| !dropped.contains(&p.name))
     {
         let data = overrides.remove(&p.name).unwrap_or_else(|| p.data.clone());
+        let data = crate::hfpicture::repaired(&p.name, &data).unwrap_or(data);
         pkg.put_part(&p.name, data);
     }
     crate::repair::sliced_pivots(&mut pkg);

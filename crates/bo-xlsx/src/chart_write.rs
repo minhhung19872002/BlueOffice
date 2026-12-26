@@ -476,7 +476,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, gap: u32) -> Option<bool
             let g = if p.kind == ChartKind::Line {
                 "standard"
             } else {
-                g.unwrap_or("standard")
+                g.filter(|g| *g != "clustered").unwrap_or("standard")
             };
             let _ = write!(
                 out,
@@ -561,7 +561,9 @@ fn plot(
             } else {
                 "areaChart"
             };
-            let g = grouping.unwrap_or("standard");
+            // §21.2.3.17 ST_Grouping: only bars are clustered (§21.2.3.4 ST_BarGrouping); a line
+            // or area chart made from a bar chart is refused with it by the reference.
+            let g = grouping.filter(|g| *g != "clustered").unwrap_or("standard");
             let _ = write!(
                 out,
                 "<c:{tag}><c:grouping val=\"{g}\"/><c:varyColors val=\"0\"/>{sers}"
@@ -1902,11 +1904,18 @@ mod tests {
         let mut extra = chart(ChartKind::Line);
         extra.from = CellRef::new(20, 4);
         wb2.sheets[0].charts.push(extra);
-        let again = crate::read_xlsx(&crate::write_xlsx(&wb2).unwrap()).unwrap();
+        let saved = crate::write_xlsx(&wb2).unwrap();
+        // BO_CHART_OUT=<file.xlsx> keeps the workbook, to open it elsewhere.
+        if let Ok(out) = std::env::var("BO_CHART_OUT") {
+            std::fs::write(out, &saved).unwrap();
+        }
+        let again = crate::read_xlsx(&saved).unwrap();
         let cs = &again.sheets[0].charts;
         assert_eq!(cs.len(), 2);
         assert_eq!(cs[0].title.as_deref(), Some("Mới"));
         assert_eq!(cs[1].plots[0].kind, ChartKind::Line);
+        // §21.2.3.17: a line chart is never "clustered" (the reference refuses the workbook).
+        assert_eq!(cs[1].plots[0].grouping.as_deref(), Some("standard"));
         assert_eq!(cs[1].from, CellRef::new(20, 4));
         // Untouched charts stay byte-for-byte.
         let third = crate::read_xlsx(&crate::write_xlsx(&again).unwrap()).unwrap();

@@ -22496,7 +22496,15 @@
     "close": "Đóng",
     "noSignatures": "Chưa có chữ ký. Hãy tạo một chữ ký để đặt lên trang.",
     "mouseNote": "Khoảng cách thường giữa các lệnh",
-    "touchNote": "Các lệnh cách xa hơn, dễ chạm bằng ngón tay"
+    "touchNote": "Các lệnh cách xa hơn, dễ chạm bằng ngón tay",
+    "printerAsking": "Đang hỏi máy in về khổ giấy…",
+    "printerSilent": "Máy in không trả lời. Đang hiển thị giấy Letter.",
+    "initials": "chữ ký tắt",
+    "moveUp": "Chuyển lên",
+    "moveDown": "Chuyển xuống",
+    "delete": "Xóa",
+    "close": "Đóng",
+    "noSignatures": "Chưa có chữ ký. Hãy tạo một chữ ký để đặt lên trang."
   },
   "pdfFill31": {
     "title": "Trường biểu mẫu",

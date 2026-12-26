@@ -634,13 +634,9 @@ impl ReaderView {
             return;
         }
         if let Some(r) = self.rects.get(p).copied() {
-            // Only a page gone to stays the current one; after scrolling the largest part counts.
-            let kept = self
-                .went
-                .is_some_and(|(q, y)| q == p && (y - self.scroll.1).abs() < 0.01);
             self.scroll.1 = r[1] + frac * r[3];
             self.clamp_scroll();
-            self.went = kept.then_some((p, self.scroll.1));
+            self.went = Some((p, self.scroll.1));
         }
     }
 
@@ -817,7 +813,6 @@ impl ReaderView {
         if matches!(self.layout, Layout::Continuous | Layout::ContinuousFacing) {
             self.scroll.1 += self.margin();
             self.clamp_scroll();
-            self.went = Some((i, self.scroll.1));
         }
     }
 

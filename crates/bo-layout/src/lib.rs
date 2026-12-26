@@ -23,6 +23,7 @@ mod bidi;
 mod blocks;
 mod charfx;
 mod drawing;
+mod enclose;
 mod flow;
 mod hidden15;
 mod hyphen;

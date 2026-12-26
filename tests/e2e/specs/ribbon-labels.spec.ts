@@ -5,8 +5,10 @@ import { crc32, inflateRawSync } from 'node:zlib';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { docCommand, insertDocTable, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
 
-/** For pictures of the page: no blinking caret, no status item that comes in by itself. */
+/** For pictures of the page: no blinking caret, no table handles (hidden while a drawing tool is
+ * on), no status item that comes in by itself. */
 const STILL = `[data-testid="caret"] { visibility: hidden !important; }
+[data-testid="table-frame"] { visibility: hidden !important; }
 [data-testid="status-accessibility"] { display: none !important; }`;
 
 /** Pick a colour in the drop-down colour box of a dialog. */
@@ -214,7 +216,7 @@ test('Layout breaks menu inserts page and section breaks', async ({ page }) => {
   await page.keyboard.insertText('One');
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   await page.getByTestId('layout.breaks-menu').click();
-  await expect(page.locator('[data-break]')).toHaveCount(6);
+  await expect(page.locator('[data-break]')).toHaveCount(7);
   await page.locator('[data-break="page"]').click();
   await expect(page.getByTestId('status-page')).toContainText('2');
   await page.getByTestId('layout.breaks-menu').click();
@@ -1758,6 +1760,8 @@ test('Font set as default changes the document default size', async ({ page }) =
   await page.keyboard.insertText('Body text');
   await page.keyboard.press('Control+a');
   const size = page.getByTestId('font-size');
+  // The ribbon follows the document a little later: the box is empty until then.
+  await expect(size).not.toHaveValue('');
   const before = await size.inputValue();
   await size.fill('20');
   await size.press('Enter');
@@ -1786,6 +1790,8 @@ test('Block selection from the keyboard and with Alt+drag', async ({ page }) => 
   await page.getByTestId('new-document').click();
   const caret = page.getByTestId('caret');
   await expect(caret).toBeVisible();
+  // The start of the text.
+  const home = (await caret.boundingBox())!;
   const lines = async () => {
     await page.getByRole('tab', { name: 'View', exact: true }).click();
     await page.locator('[data-command="view.focusedReader"]').first().click();
@@ -1814,12 +1820,27 @@ test('Block selection from the keyboard and with Alt+drag', async ({ page }) => 
   expect(await lines()).toEqual(['1456', '2567', '3678']);
   // Mouse: Alt+drag over the same rectangle.
   await type();
-  const from = (await caret.boundingBox())!;
+  // Keys are applied one after the other, after `press` returns: with all the text there, the
+  // caret is one digit into the first line; later two lines down and two digits further.
+  const box = async () => (await caret.boundingBox())!;
+  await expect
+    .poll(() => page.getByTestId('doc-a11y-mirror').locator('[data-p]').allTextContents())
+    .toEqual(['123456', '234567', '345678']);
+  await expect
+    .poll(async () => {
+      const b = await box();
+      return Math.abs(b.y - home.y) < 1 && b.x > home.x + 2;
+    })
+    .toBe(true);
+  const from = await box();
+  const digit = from.x - home.x;
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  const to = (await caret.boundingBox())!;
+  await expect.poll(async () => (await box()).x).toBeGreaterThan(from.x + 1.5 * digit);
+  const to = await box();
+  expect(to.y).toBeGreaterThan(from.y + from.height);
   await page.keyboard.down('Alt');
   await page.mouse.move(from.x + 1, from.y + from.height / 2);
   await page.mouse.down();
@@ -2171,6 +2192,8 @@ test('Table Layout sets the row height and the alignment', async ({ page }) => {
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
   const height = page.getByTestId('layout-rowHeight');
+  // The measured height of the automatic row arrives a moment later.
+  await expect(height).not.toHaveValue('0');
   await height.fill('1');
   await height.press('Enter');
   await expect(height).toHaveValue('1');

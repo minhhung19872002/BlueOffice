@@ -748,6 +748,7 @@
       "fontDialog": "Character effects…",
       "phoneticGuide": "Pronunciation guide…",
       "combineChars": "Two lines in one…",
+      "encloseChars": "Enclose characters…",
       "bold": "Bold",
       "italic": "Italic",
       "underline": "Underline",
@@ -760,6 +761,9 @@
       "borders": "Borders",
       "strike": "Strikethrough",
       "subscript": "Subscript",
+      "allCaps": "All caps",
+      "smallCaps": "Small caps",
+      "doubleUnderline": "Double underline",
       "superscript": "Superscript",
       "grow": "Grow font",
       "shrink": "Shrink font",
@@ -826,6 +830,7 @@
       "screenshot": "Screenshot",
       "screenClipping": "Screen Clipping",
       "textFromFile": "Text from File",
+      "columnBreak": "Column break",
       "pageBreak": "Page Break",
       "blankPage": "Blank Page",
       "sectionBreak": "Section break",
@@ -5076,6 +5081,12 @@
     "spaceAfter": "Space after paragraph",
     "points": "{{value}} pt"
   },
+  "tableFrame": {
+    "move": "Move the table (click to select it)",
+    "size": "Resize the table",
+    "column": "Move table column",
+    "row": "Adjust table row"
+  },
   "ruler": {
     "horizontal": "Horizontal ruler",
     "vertical": "Vertical ruler",
@@ -7812,6 +7823,23 @@
       },
       "sizePt": "Guide size (pt)",
       "raisePt": "Height above text (pt)"
+    },
+    "enclose": {
+      "title": "Enclose characters",
+      "text": "Text (one or two characters)",
+      "style": "Style",
+      "styles": {
+        "none": "None",
+        "shrink": "Shrink text",
+        "enlarge": "Enlarge symbol"
+      },
+      "shape": "Enclosure",
+      "shapes": {
+        "circle": "Circle",
+        "square": "Square",
+        "triangle": "Triangle",
+        "diamond": "Diamond"
+      }
     },
     "combine": {
       "title": "Two lines in one",
@@ -19122,6 +19150,8 @@
     "sectionHeading": "Section breaks",
     "page": "Page",
     "pageHint": "Start the next text on a new page.",
+    "column": "Column",
+    "columnHint": "Continue the text at the top of the next column.",
     "textWrapping": "Text wrapping",
     "textWrappingHint": "Continue the text on the next line of the same paragraph.",
     "nextPage": "Next page",

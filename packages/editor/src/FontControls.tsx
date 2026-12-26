@@ -2,7 +2,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, FontChoice, FormatState } from '@blueoffice/platform';
 import { Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { useState, type HTMLAttributes } from 'react';
+import { useRef, useState, type HTMLAttributes } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import styles from './Editor.module.css';
@@ -121,6 +121,8 @@ export function FontSizeBox({
   // Text being typed; the selection's size otherwise.
   const [edit, setEdit] = useState<string | null>(null);
   const text = edit ?? shown;
+  // Escape moves the focus before the text is dropped: the blur must not apply it.
+  const cancelled = useRef(false);
   const apply = (value: string) => {
     setEdit(null);
     const v = Number(value.replace(',', '.'));
@@ -143,15 +145,18 @@ export function FontSizeBox({
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            apply(text);
+            // From the box itself: the state may be one drawing behind the keys.
+            apply(e.currentTarget.value);
           }
           if (e.key === 'Escape') {
+            cancelled.current = true;
             setEdit(null);
             onDone();
+            cancelled.current = false;
           }
         }}
         onBlur={() => {
-          if (edit !== null && edit !== shown) apply(edit);
+          if (!cancelled.current && edit !== null && edit !== shown) apply(edit);
           else setEdit(null);
         }}
       />

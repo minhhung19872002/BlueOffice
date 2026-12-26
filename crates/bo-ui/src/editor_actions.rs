@@ -419,11 +419,13 @@ impl EditorWindow {
                 true
             }
             Input::Release { .. } => {
-                if let Some((page, a, b)) = self.x.marking.take() {
-                    let r = [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)];
-                    if r[2] - r[0] > 2.0 && r[3] - r[1] > 2.0 {
-                        self.x.marks.push((page, r));
-                    }
+                // A press elsewhere (the ribbon, a panel) ends there.
+                let Some((page, a, b)) = self.x.marking.take() else {
+                    return false;
+                };
+                let r = [a.0.min(b.0), a.1.min(b.1), a.0.max(b.0), a.1.max(b.1)];
+                if r[2] - r[0] > 2.0 && r[3] - r[1] > 2.0 {
+                    self.x.marks.push((page, r));
                 }
                 true
             }

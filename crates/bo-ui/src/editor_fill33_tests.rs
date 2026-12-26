@@ -169,3 +169,22 @@ fn a_drop_down_list_is_white_while_it_has_the_keyboard() {
     press(&mut w, d[0] + d[2] / 2.0, d[1] + d[3] - 40.0);
     assert_eq!(w.view().expect("view").plain33(), None);
 }
+
+/// A tool that draws on the page leaves the clicks outside it alone.
+#[test]
+fn the_ribbon_works_while_a_page_tool_is_on() {
+    let protect = crate::editor_window::TABS
+        .iter()
+        .position(|t| t.contains("rotect"))
+        .expect("tab");
+    let mut w = window(1);
+    for cmd in ["prot.redact", "cm.polygon", "cm.cloud", "cm.rect"] {
+        w.run(cmd, &Fixed);
+        assert!(w.tool.is_some() || w.comment.tool.is_some(), "{cmd}");
+        w.r.set_ribbon_tab(protect, &Fixed);
+        choose(&mut w, "prot.redactMenu");
+        assert_eq!(w.r.open_menu_id(), Some("prot.redactMenu"), "{cmd}");
+        key(&mut w, Key::Escape);
+        assert_eq!(w.r.open_menu_id(), None, "{cmd}");
+    }
+}

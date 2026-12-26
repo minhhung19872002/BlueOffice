@@ -169,6 +169,9 @@ mod comments31;
 #[path = "reader_long31_win.rs"]
 mod long31;
 // The touch mode menu, the File commands of More Commands (round 31).
+#[cfg(test)]
+#[path = "reader_redraw31_tests.rs"]
+mod redraw31_tests;
 #[path = "reader_touch31_win.rs"]
 mod touch31;
 // Form fields, panel rows, dialogs and their focus for assistive technology (round 31).

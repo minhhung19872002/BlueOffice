@@ -2002,6 +2002,10 @@ pub(crate) fn layout_table(
         _ if !ctx.doc.modern_layout() => indent - ml,
         _ => indent + half_left,
     };
+    // §17.4.1 bidiVisual: a right-to-left table starts at the right margin: its indent counts
+    // from there and left / right are the other way round (measured on the reference).
+    let bidi_visual = t.props.is_right_to_left();
+    let x = if bidi_visual { avail - total - x } else { x };
     let table_ppr = table_style_ppr(ctx.doc, t);
     let (cell_top, cell_bottom) = t
         .props
@@ -2053,7 +2057,6 @@ pub(crate) fn layout_table(
         k
     };
     let markup = ctx.view == RevisionView::Markup;
-    let bidi_visual = t.props.is_right_to_left();
 
     let mut rows: Vec<RowBox> = Vec::with_capacity(nrows);
     let mut tall: Vec<(usize, usize, f32)> = Vec::new(); // (first row, span, needed height)

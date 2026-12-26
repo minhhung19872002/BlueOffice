@@ -50,6 +50,8 @@ export function TableFrameLayer({
   const scale = box.k;
   const left = (pt: number) => box.x + pt * scale;
   const top = (pt: number) => box.y + pt * scale;
+  // A right-to-left table starts at its right edge: the handles change sides.
+  const side = frame.rtl ? -1 : 1;
   const grip = held ?? (hover && !drag ? gripAt(frame, hover.x, hover.y, GRIP) : null);
 
   const edit = (d: Drag, g: Grip | null): EditCommand[] => {
@@ -70,7 +72,7 @@ export function TableFrameLayer({
           cmd: 'tableEdit',
           edit: {
             kind: 'resize',
-            width: Math.abs(d.dx) > SLOP ? Math.max(1, twips(b.w + dx)) : null,
+            width: Math.abs(d.dx) > SLOP ? Math.max(1, twips(b.w + side * dx)) : null,
             // Only a table that is whole on the page has a height to scale.
             height: frame.starts && Math.abs(d.dy) > SLOP ? Math.max(1, twips(b.h + dy)) : null,
           },
@@ -152,9 +154,9 @@ export function TableFrameLayer({
         }
       : drag?.kind === 'size'
         ? {
-            left: left(b.x),
+            left: left(b.x) + (frame.rtl ? Math.min(drag.dx, b.w * scale - 8) : 0),
             top: top(b.y),
-            width: Math.max(8, b.w * scale + drag.dx),
+            width: Math.max(8, b.w * scale + side * drag.dx),
             height: Math.max(8, b.h * scale + drag.dy),
           }
         : null;
@@ -198,7 +200,7 @@ export function TableFrameLayer({
           className={`${styles.handle} ${styles.move}`}
           data-testid="table-move-handle"
           title={t('tableFrame.move')}
-          style={{ left: left(b.x) - 19, top: top(b.y) - 19 }}
+          style={{ left: frame.rtl ? left(b.x + b.w) + 1 : left(b.x) - 19, top: top(b.y) - 19 }}
           onPointerDown={(e) => start(e, 'move', null)}
         >
           <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
@@ -216,7 +218,11 @@ export function TableFrameLayer({
           className={`${styles.handle} ${styles.size}`}
           data-testid="table-size-handle"
           title={t('tableFrame.size')}
-          style={{ left: left(b.x + b.w) + 1, top: top(b.y + b.h) + 1 }}
+          style={{
+            left: frame.rtl ? left(b.x) - 19 : left(b.x + b.w) + 1,
+            top: top(b.y + b.h) + 1,
+            cursor: frame.rtl ? 'nesw-resize' : undefined,
+          }}
           onPointerDown={(e) => start(e, 'size', null)}
         />
       )}

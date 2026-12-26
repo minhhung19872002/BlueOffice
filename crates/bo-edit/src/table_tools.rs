@@ -147,7 +147,7 @@ fn min_column(t: &Table) -> i32 {
 /// width; the right edge changes it, the left edge changes it and the indent (§17.4.50
 /// tblInd). `widths`: the columns as laid out, when they differ from the stored grid. Lines
 /// count from the left as seen: in a right-to-left table (§17.4.1 bidiVisual) the last column
-/// is there, and the layout still places the table by its left edge.
+/// is there, and the table starts at its right edge.
 pub(crate) fn move_column_line(t: &mut Table, line: usize, delta: i32, widths: &[i32]) {
     use_widths(t, widths);
     let n = t.grid.len();
@@ -155,7 +155,6 @@ pub(crate) fn move_column_line(t: &mut Table, line: usize, delta: i32, widths: &
         return;
     }
     let min = min_column(t);
-    let left_edge = line == 0;
     let (line, mut d) = if t.props.is_right_to_left() {
         (n - line, -delta)
     } else {
@@ -176,9 +175,8 @@ pub(crate) fn move_column_line(t: &mut Table, line: usize, delta: i32, widths: &
     if line == 0 || line == n {
         t.props.width = Some(TableWidth::Dxa(Twips(t.grid.iter().map(|w| w.0).sum())));
     }
-    if left_edge && t.props.align.unwrap_or_default() == Alignment::Left {
-        let moved = if line == 0 { d } else { -d };
-        t.props.indent = Some(Twips(t.props.indent.map_or(0, |i| i.0) + moved));
+    if line == 0 && t.props.align.unwrap_or_default() == Alignment::Left {
+        t.props.indent = Some(Twips(t.props.indent.map_or(0, |i| i.0) + d));
     }
     sync_cell_widths(t);
 }
@@ -1010,17 +1008,17 @@ mod tests {
             .push(bo_model::Raw::new("<w:bidiVisual/>", 0));
         t.grid = vec![Twips(1000), Twips(2000), Twips(3000)];
         let grid = |t: &Table| t.grid.iter().map(|w| w.0).collect::<Vec<_>>();
-        // The outer right edge belongs to the first column.
+        // The outer right edge belongs to the first column and to the indent.
         move_column_line(&mut t, 3, 500, &[]);
         assert_eq!(grid(&t), [1500, 2000, 3000]);
-        assert_eq!(t.props.indent, None);
+        assert_eq!(t.props.indent, Some(Twips(-500)));
         // Between the third column (left) and the second.
         move_column_line(&mut t, 1, 200, &[]);
         assert_eq!(grid(&t), [1500, 1800, 3200]);
-        // The left edge of the last column takes the table's place along.
+        // The left edge is the end of the table: its place stays.
         move_column_line(&mut t, 0, 200, &[]);
         assert_eq!(grid(&t), [1500, 1800, 3000]);
-        assert_eq!(t.props.indent, Some(Twips(200)));
+        assert_eq!(t.props.indent, Some(Twips(-500)));
     }
 
     #[test]

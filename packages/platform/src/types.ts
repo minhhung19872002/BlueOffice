@@ -555,6 +555,8 @@ export interface TableFrame {
   text: [number, number];
   /** Default left and right cell margins. */
   margins: [number, number];
+  /** A right-to-left table: it starts at its right edge. */
+  rtl: boolean;
   /** The first / the last row is on this page. */
   starts: boolean;
   ends: boolean;

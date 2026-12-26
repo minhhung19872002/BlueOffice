@@ -44,6 +44,8 @@ pub struct TableFrame {
     pub text: [f32; 2],
     /// Default left and right cell margins.
     pub margins: [f32; 2],
+    /// A right-to-left table: it starts at its right edge (§17.4.1 bidiVisual).
+    pub rtl: bool,
     /// The table's first row is on this page.
     pub starts: bool,
     /// The table's last row is on this page.
@@ -117,7 +119,8 @@ impl Engine {
         let ends = cells
             .iter()
             .any(|c| c.row + 1 == t.table.rows.len() || rows_below(t.table, c) == 0);
-        if t.table.props.is_right_to_left() {
+        let rtl = t.table.props.is_right_to_left();
+        if rtl {
             let last = cells.iter().map(|c| c.to).max().unwrap_or(0);
             let n = t.table.grid.len().max(last);
             for c in &mut cells {
@@ -133,6 +136,7 @@ impl Engine {
             row: t.row,
             text: [here[0] + margins[0], here[0] + here[2] - margins[1]],
             margins,
+            rtl,
             starts: has(0) && next.is_none_or(|r| r == 1),
             ends,
             cells,

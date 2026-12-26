@@ -112,6 +112,7 @@ fn lines_of_a_right_to_left_table_follow_the_mouse() {
         (&json!(2), &json!(3))
     );
     assert!(cell(&f, 0)[0] > cell(&f, 1)[0]);
+    assert_eq!(f["rtl"], true);
     let mut drag = |line: usize, delta: i32| {
         let edit = json!({"kind":"columnLine","line":line,"delta":delta});
         cmd(&mut e, &json!({"cmd":"tableEdit","edit":edit}));
@@ -126,4 +127,10 @@ fn lines_of_a_right_to_left_table_follow_the_mouse() {
     let g2 = drag(1, 200);
     assert!((right(cell(&g2, 2)) - right(cell(&g, 2)) - 10.0).abs() < 0.1);
     assert!((cell(&g2, 2)[0] - cell(&g, 2)[0]).abs() < 0.1);
+    // Made narrower it stays at the right margin.
+    let edit = json!({"kind":"resize","width":4000,"height":null});
+    cmd(&mut e, &json!({"cmd":"tableEdit","edit":edit}));
+    let g3 = frame(&mut e);
+    assert!((right(cell(&g3, 0)) - right(cell(&g2, 0))).abs() < 0.1);
+    assert!((cell(&g3, 2)[0] - right(cell(&g3, 0)) + 200.0).abs() < 0.5);
 }

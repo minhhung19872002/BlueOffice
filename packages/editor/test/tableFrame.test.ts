@@ -9,6 +9,7 @@ const frame: TableFrame = {
   row: 1,
   text: [105, 145],
   margins: [5, 5],
+  rtl: false,
   starts: true,
   ends: true,
   cells: [

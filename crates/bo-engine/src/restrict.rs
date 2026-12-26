@@ -85,6 +85,16 @@ impl Engine {
         })
     }
 
+    /// The restriction started with this command: the next typed character is an undo step of its
+    /// own. Joined to the word typed before, it would not be seen as a change to take back.
+    fn end_run_when_closed(&mut self) {
+        if self.stories_closed() {
+            if let Some(s) = self.session.as_mut() {
+                s.end_typing();
+            }
+        }
+    }
+
     fn refused(&mut self, reason: &str) -> crate::Result<EditResult> {
         let dirty = self.relayout()?;
         let mut r = self.edit_result(dirty, (None, None, None), Some(reason.to_owned()))?;
@@ -98,7 +108,9 @@ impl Engine {
     /// new revisions and comments (browser WASM has no clock of its own).
     pub fn command_json(&mut self, json: &str) -> crate::Result<String> {
         let Some(before) = self.before_command()? else {
-            return self.command_json_free(json);
+            let out = self.command_json_free(json);
+            self.end_run_when_closed();
+            return out;
         };
         let v: serde_json::Value = serde_json::from_str(json)
             .map_err(|e| crate::EngineError::BadCommand(e.to_string()))?;
@@ -129,7 +141,9 @@ impl Engine {
     /// Run a command.
     pub fn command(&mut self, cmd: Command) -> crate::Result<EditResult> {
         let Some(before) = self.before_command()? else {
-            return self.command_at(cmd, None);
+            let out = self.command_at(cmd, None);
+            self.end_run_when_closed();
+            return out;
         };
         let hold = std::mem::replace(&mut self.collab_hold, true);
         let out = self.command_at(cmd, None);

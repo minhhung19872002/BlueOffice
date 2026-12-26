@@ -264,7 +264,7 @@ impl TextStyleStack {
             .map(|p| master_kind(norm_kind(p.kind.as_deref())).to_owned());
         if let Some(d) = &pres.default_text_style {
             if ph_kind.is_none() {
-                layers.push(d.clone());
+                layers.push((**d).clone());
             }
         }
         if let Some(m) = master {

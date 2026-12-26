@@ -1,4 +1,5 @@
-web: e2e office-behaviour-sheet-data.spec.ts sheet-tabs-drag.spec.ts sheet-ribbon-r5.spec.ts
-web: --filter @blueoffice/sheet-editor test
-web: lint
+linux: test -p bo-engine --no-fail-fast
+windows: clippy -p bo-engine -p bo-desktop -p bo-ui --all-targets --keep-going -- -D warnings
+web: e2e save-while-typing.spec.ts unsaved.spec.ts
+web: --filter @blueoffice/editor --filter @blueoffice/slide-editor --filter @blueoffice/platform --filter @blueoffice/hosted --filter @blueoffice/sheet-editor test
 web: typecheck

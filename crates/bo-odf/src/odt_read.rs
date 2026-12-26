@@ -1765,6 +1765,9 @@ struct Reader<'a> {
     open_comments: HashMap<String, i32>,
     /// A change of formatting that goes on in the next paragraph.
     format: Option<OpenFormat>,
+    /// What is left of [`MAX_SPACES`] and [`MAX_REPEATED`].
+    spaces: usize,
+    repeats: usize,
     /// Id of the last revision without a region.
     revisions: i32,
     /// `text:changed-region`s by id (§5.5.2).
@@ -1969,6 +1972,33 @@ fn flat_text(e: &Element) -> String {
     out
 }
 
+/// Most spaces a document takes from `text:s` elements that stand for many (§6.1.3).
+const MAX_SPACES: usize = 1_000_000;
+/// Most blocks, runs and cells of a document made by repeating table cells and rows.
+const MAX_REPEATED: usize = 100_000;
+/// Bytes of text that count as one more run.
+const TEXT_UNIT: usize = 64;
+
+/// The size of `blocks` in blocks, runs and cells.
+fn weight(blocks: &[Block]) -> usize {
+    let size = |c: &RunContent| match c {
+        RunContent::Text(t) => 1 + t.len() / TEXT_UNIT,
+        _ => 1,
+    };
+    let run = |r: &bo_model::Run| r.content.iter().map(size).sum::<usize>();
+    blocks
+        .iter()
+        .map(|b| match b {
+            Block::Paragraph(p) => 1 + p.runs.iter().map(run).sum::<usize>(),
+            Block::Table(t) => {
+                let cells = t.rows.iter().flat_map(|r| &r.cells);
+                1 + cells.map(|c| 1 + weight(&c.blocks)).sum::<usize>()
+            }
+            Block::Opaque(_) => 1,
+        })
+        .sum()
+}
+
 /// Most columns or rows taken from a table (repeat counts are capped to this).
 const MAX_TABLE_CELLS: usize = 1024;
 
@@ -1989,7 +2019,9 @@ impl Reader<'_> {
                                     .attr(TEXT, "c")
                                     .and_then(|c| c.parse().ok())
                                     .unwrap_or(1)
-                                    .min(10_000);
+                                    .min(10_000)
+                                    .min(self.spaces);
+                                self.spaces -= c;
                                 b.literal(props, &" ".repeat(c.max(1)));
                             }
                             // §6.1.4 text:tab, §6.1.5 text:line-break
@@ -3068,7 +3100,7 @@ impl Reader<'_> {
         &self,
         el: &'e Element,
         cols: &mut Vec<Option<Twips>>,
-        rows: &mut Vec<(&'e Element, bool)>,
+        rows: &mut Vec<(&'e Element, bool, bool)>,
         header: bool,
         depth: usize,
     ) {
@@ -3101,12 +3133,19 @@ impl Reader<'_> {
                 "table-row" => {
                     let n = repeat(e, "number-rows-repeated")
                         .min(MAX_TABLE_CELLS - rows.len().min(MAX_TABLE_CELLS));
-                    rows.extend(std::iter::repeat_n((e, header), n));
+                    rows.extend((0..n).map(|k| (e, header, k > 0)));
                 }
                 "table-header-rows" => self.table_parts(e, cols, rows, true, depth + 1),
                 _ => {}
             }
         }
+    }
+
+    /// Whether `n` more blocks may be made by repeating.
+    fn repeat(&mut self, n: usize) -> bool {
+        let left = self.repeats.checked_sub(n);
+        self.repeats = left.unwrap_or(0);
+        left.is_some()
     }
 
     /// The tracked changes of the cell `e`.
@@ -3136,7 +3175,11 @@ impl Reader<'_> {
         // Borders of the merged cell that starts in a grid column.
         let mut merged: HashMap<usize, Borders> = HashMap::new();
         let mut rows = Vec::with_capacity(parts.len());
-        for (re, header) in parts {
+        let mut row_weight = 0;
+        for (re, header, again) in parts {
+            if again && !self.repeat(row_weight) {
+                continue;
+            }
             let rs = self
                 .styles
                 .resolve("table-row", re.attr(TABLE, "style-name"))
@@ -3200,8 +3243,9 @@ impl Reader<'_> {
                     self.cell_changes(c, &mut props);
                     let cell = Cell { props, blocks };
                     let n = repeat(c, "number-columns-repeated").min(MAX_TABLE_CELLS);
-                    for _ in 0..n {
-                        if g >= MAX_TABLE_CELLS {
+                    let size = 1 + weight(&cell.blocks);
+                    for k in 0..n {
+                        if g >= MAX_TABLE_CELLS || (k > 0 && !self.repeat(size)) {
                             break;
                         }
                         if rows_down > 1 {
@@ -3241,6 +3285,7 @@ impl Reader<'_> {
                 ..RowProps::default()
             };
             crate::odt_revision::read_row(re, &mut props, &mut self.revisions);
+            row_weight = 1 + cells.iter().map(|c| 1 + weight(&c.blocks)).sum::<usize>();
             rows.push(Row { props, cells });
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
@@ -3390,6 +3435,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         threads: Vec::new(),
         ins: None,
         format: None,
+        spaces: MAX_SPACES,
+        repeats: MAX_REPEATED,
         revisions: FIRST_OWN_ID,
         bookmark_ids: HashMap::new(),
         inline: vec![false],

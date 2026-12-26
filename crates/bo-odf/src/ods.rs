@@ -1301,7 +1301,15 @@ fn repeat(e: &Element, attr: &str) -> u32 {
         .max(1)
 }
 
+/// Most cells of a document made by repeating one (`table:number-…-repeated`), a long text
+/// counted as several ([`TEXT_UNIT`]).
+const MAX_REPEATED: usize = 4_000_000;
+/// Bytes of text that count as one more cell.
+const TEXT_UNIT: usize = 64;
+
 struct TableReader<'a> {
+    /// What is left of [`MAX_REPEATED`].
+    repeats: &'a mut usize,
     row: u32,
     title_rows: Option<(u32, u32)>,
     /// Row groups around the rows being read.
@@ -1350,6 +1358,13 @@ impl TableReader<'_> {
         Ok(())
     }
 
+    /// Counts `n` cells made by repeating.
+    fn repeat(&mut self, n: usize) -> Result<()> {
+        *self.repeats = (self.repeats.checked_sub(n))
+            .ok_or_else(|| OdfError::LimitExceeded("too many cells".into()))?;
+        Ok(())
+    }
+
     fn row(&mut self, r: &Element) -> Result<()> {
         let reps = repeat(r, "number-rows-repeated");
         let height = r
@@ -1388,6 +1403,7 @@ impl TableReader<'_> {
         // Parse once; expand only if the row has values.
         let mut col = 0u32;
         let mut row_cells = Vec::new();
+        let mut weight = 0;
         for c in r.elements() {
             if !(c.is(TABLE, "table-cell") || c.is(TABLE, "covered-table-cell")) {
                 continue;
@@ -1507,11 +1523,19 @@ impl TableReader<'_> {
                 } else {
                     Vec::new()
                 };
+                let size = match &v {
+                    CellValue::String(s) => 1 + s.len() / TEXT_UNIT,
+                    _ => 1,
+                };
                 for k in 0..creps {
                     let cc = col.saturating_add(k);
                     if cc >= MAX_COLS {
                         break;
                     }
+                    if k > 0 {
+                        self.repeat(size)?;
+                    }
+                    weight += size;
                     row_cells.push((
                         cc,
                         v.clone(),
@@ -1531,9 +1555,12 @@ impl TableReader<'_> {
             self.row = self.row.saturating_add(reps);
             return Ok(());
         }
-        for _ in 0..reps {
+        for k in 0..reps {
             if self.row >= MAX_ROWS {
                 break;
+            }
+            if k > 0 {
+                self.repeat(weight)?;
             }
             if self.cells.len() + row_cells.len() > MAX_CELLS {
                 return Err(OdfError::LimitExceeded("too many cells".into()));
@@ -1714,9 +1741,11 @@ pub fn read_ods(bytes: &[u8]) -> Result<SpreadsheetDoc> {
             }
         }
     }
+    let mut repeats = MAX_REPEATED;
     for (ti, t) in ss.children_named(TABLE, "table").enumerate() {
         read_names(t, Some(ti), &mut doc.names);
         let mut r = TableReader {
+            repeats: &mut repeats,
             row: 0,
             title_rows: None,
             level: 0,

@@ -19,9 +19,12 @@ import {
 
 const PAGE = { width: 600, height: 800 };
 
+const partOf = (id: number) => `/word/ink/ink${id + 1}.xml`;
+
 const ink = (id: number, page: number, x: number, y: number): DocInkObject => ({
   id,
   at: [id, 0],
+  part: partOf(id),
   page,
   name: '',
   rect: [x, y, 40, 20],
@@ -263,11 +266,12 @@ describe('Draw tab of BlueDoc', () => {
     expect(h.notes.at(-1)).toEqual(['drawTools.picked', { count: '1' }]);
     expect(screen.getAllByTestId('draw-picked')).toHaveLength(1);
     // A drag from the picked ink moves it.
+    const parts = [partOf(0)];
     drag(layer(), [
       [120, 110],
       [140, 115],
     ]);
-    expect(h.edits()).toEqual([{ cmd: 'moveInk', objects: [[0, 0]], dx: 20, dy: 5 }]);
+    expect(h.edits()).toEqual([{ cmd: 'moveInk', objects: [[0, 0]], parts, dx: 20, dy: 5 }]);
     await act(async () => {
       fireEvent.keyDown(h.input, { key: 'ArrowDown' });
     });
@@ -275,8 +279,8 @@ describe('Draw tab of BlueDoc', () => {
       fireEvent.keyDown(h.input, { key: 'ArrowLeft', ctrlKey: true });
     });
     expect(h.edits().slice(1)).toEqual([
-      { cmd: 'moveInk', objects: [[0, 0]], dx: 0, dy: NUDGE },
-      { cmd: 'moveInk', objects: [[0, 0]], dx: -NUDGE_SMALL, dy: 0 },
+      { cmd: 'moveInk', objects: [[0, 0]], parts, dx: 0, dy: NUDGE },
+      { cmd: 'moveInk', objects: [[0, 0]], parts, dx: -NUDGE_SMALL, dy: 0 },
     ]);
     // Keys of the ribbon are its own.
     fireEvent.keyDown(screen.getByText('ribbon'), { key: 'Delete' });
@@ -284,10 +288,23 @@ describe('Draw tab of BlueDoc', () => {
     await act(async () => {
       fireEvent.keyDown(h.input, { key: 'Delete' });
     });
-    expect(h.edits()[3]).toEqual({ cmd: 'deleteInk', objects: [[0, 0]] });
+    expect(h.edits()[3]).toEqual({ cmd: 'deleteInk', objects: [[0, 0]], parts });
     fireEvent.keyDown(h.input, { key: 'Escape' });
     expect(screen.queryByTestId('draw-layer')).toBeNull();
     expect(h.registry.isChecked('draw.select', {})).toBe(true);
+  });
+
+  it('sends nothing for ink that is being deleted', async () => {
+    const h = setup([ink(0, 0, 100, 100), ink(1, 0, 100, 100)]);
+    await h.exec('draw.nextInk');
+    // The keys come before the first answer: the place is another stroke's by then.
+    await act(async () => {
+      fireEvent.keyDown(h.input, { key: 'Delete' });
+      fireEvent.keyDown(h.input, { key: 'Delete' });
+      fireEvent.keyDown(h.input, { key: 'ArrowRight' });
+    });
+    expect(h.edits()).toEqual([{ cmd: 'deleteInk', objects: [[0, 0]], parts: [partOf(0)] }]);
+    expect(screen.queryAllByTestId('draw-picked')).toHaveLength(0);
   });
 
   it('picks ink without a pointer', async () => {
@@ -318,7 +335,7 @@ describe('Draw tab of BlueDoc', () => {
     const h = setup([ink(0, 0, 100, 100), ink(1, 1, 100, 100)]);
     h.convert({ shapes: [{ kind: 'line' }], kept: 2 });
     await h.exec('draw.inkToShape');
-    expect(h.edits()).toEqual([{ cmd: 'inkToShapes', objects: [[0, 0]] }]);
+    expect(h.edits()).toEqual([{ cmd: 'inkToShapes', objects: [[0, 0]], parts: [partOf(0)] }]);
     expect(h.notes.at(-1)).toEqual(['drawTools.converted', { count: '1', kept: '2' }]);
     const empty = setup([]);
     await empty.exec('draw.inkToShape');

@@ -7,7 +7,7 @@ use crate::inherit::{
 use crate::text_layout::{draw_text, draw_text_fx, TextEnv};
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
-use bo_drawingml::geom::{evaluate, rect_geometry, Evaluated, FillMode, Seg};
+use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
 use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
@@ -1625,7 +1625,7 @@ fn draw_node(
                 return;
             };
             let aff = frame.shape_aff(&x, r);
-            let geom = evaluate(props.geometry.as_ref(), r.2, r.3, &mut warnings);
+            let geom = evaluate_pt(props.geometry.as_ref(), r.2, r.3, &mut warnings);
             let style = ch.iter().find_map(|s| s.style.as_ref());
             let fx_list = effects_of(cx, props.effects.as_ref(), style);
             // §20.1.8.50 reflection: everything the shape draws, mirrored below it.
@@ -1778,7 +1778,7 @@ fn draw_node(
                 return;
             };
             let aff = frame.shape_aff(&x, r);
-            let geom = evaluate(c.props.geometry.as_ref(), r.2, r.3, &mut warnings);
+            let geom = evaluate_pt(c.props.geometry.as_ref(), r.2, r.3, &mut warnings);
             let (line, lph) = effective_line(cx, c.props.line.as_ref(), c.style.as_ref());
             draw_geometry(
                 cx,
@@ -2012,7 +2012,7 @@ pub fn shape_text_geometry(
     let ch = chain(pres, level, shape);
     let props = effective_props(&ch);
     let mut warnings = Vec::new();
-    let geom = evaluate(props.geometry.as_ref(), w, h, &mut warnings);
+    let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
     let bp = effective_body(&ch);
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);

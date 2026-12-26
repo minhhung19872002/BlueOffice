@@ -255,3 +255,101 @@ fn typing_on_after_the_restriction_started_is_refused() {
         assert_eq!(saved(&e), before, "{start}");
     }
 }
+
+/// Four paragraphs of a style that updates itself (§17.7.4.2 autoRedefine), the first three open
+/// for everyone: the marks of the region are in the first and the third.
+fn self_updating() -> Engine {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("a.docx").unwrap();
+    cmd(&mut e, &json!({"cmd": "insertText", "text": "open"}));
+    for t in ["middle", "end", "closed"] {
+        cmd(&mut e, &json!({"cmd": "splitParagraph"}));
+        cmd(&mut e, &json!({"cmd": "insertText", "text": t}));
+    }
+    cmd(&mut e, &json!({"cmd": "selectAll"}));
+    cmd(&mut e, &json!({"cmd": "applyStyle", "id": "Heading1"}));
+    let d = cmd(&mut e, &json!({"cmd": "styleDetails", "id": "Heading1"}));
+    let mut spec = d["styleMgr"]["spec"].clone();
+    spec["autoUpdate"] = json!(true);
+    let r = cmd(
+        &mut e,
+        &json!({"cmd": "styleModify", "id": "Heading1", "spec": spec}),
+    );
+    assert!(r.get("error").is_none(), "{r}");
+    assert!(
+        e.document()
+            .unwrap()
+            .style("Heading1")
+            .unwrap()
+            .auto_redefine
+    );
+    select(&mut e, (0, 0), (2, 3));
+    cmd(&mut e, &json!({"cmd": "addEditableRegion"}));
+    e
+}
+
+fn select(e: &mut Engine, a: (usize, usize), b: (usize, usize)) {
+    cmd(
+        e,
+        &json!({"cmd": "setSelection", "selection":
+            {"anchor": {"p": a.0, "o": a.1}, "focus": {"p": b.0, "o": b.1}}}),
+    );
+}
+
+fn select_middle(e: &mut Engine) {
+    select(e, (1, 0), (1, 6));
+}
+
+fn italic() -> Value {
+    json!({"cmd": "formatText", "format": {"kind": "italic"}})
+}
+
+#[test]
+fn formatting_a_region_leaves_the_styles_of_the_others_alone() {
+    // Free: the style takes the format.
+    let mut e = self_updating();
+    select_middle(&mut e);
+    cmd(&mut e, &italic());
+    let style = |e: &Engine| e.document().unwrap().style("Heading1").unwrap().clone();
+    assert_eq!(style(&e).rpr.italic, Some(true));
+
+    let mut e = self_updating();
+    let r = cmd(&mut e, &json!({"cmd": "restrictEditing", "password": ""}));
+    assert_eq!(r["security"]["protection"]["enforced"], true, "{r}");
+    let was = saved(&e).styles;
+    for c in [
+        italic(),
+        json!({"cmd": "formatParagraph", "format": {"kind": "align", "align": "Center"}}),
+    ] {
+        select_middle(&mut e);
+        let r = cmd(&mut e, &c);
+        // The region itself is formatted.
+        assert!(r.get("error").is_none(), "{c}: {r}");
+        assert!(saved(&e).styles == was, "{c} changed the styles");
+    }
+    let doc = saved(&e);
+    let p = |i| bo_model::index::para_by_id(&doc, i).unwrap();
+    assert_eq!(p(1).props.align, Some(bo_model::Alignment::Center));
+    assert!(p(1).runs.iter().any(|r| r.props.italic == Some(true)));
+    assert_eq!(p(3).props.align, None);
+}
+
+#[test]
+fn a_region_takes_new_styles_but_changes_none() {
+    let mut e = self_updating();
+    cmd(&mut e, &json!({"cmd": "restrictEditing", "password": ""}));
+    select_middle(&mut e);
+    // A built-in style the document does not have yet.
+    assert!(e.document().unwrap().style("Heading3").is_none());
+    let r = cmd(&mut e, &json!({"cmd": "applyStyle", "id": "Heading3"}));
+    assert!(r.get("error").is_none(), "{r}");
+    assert!(e.document().unwrap().style("Heading3").is_some());
+    // A list linked to the style of the protected paragraphs would number them all.
+    let before = saved(&e);
+    let r = cmd(
+        &mut e,
+        &json!({"cmd": "defineList", "apply": true, "levels": [{"format": "decimal", "text": "%1.", "style": "Heading1"}]}),
+    );
+    assert_eq!(r["error"], "document protected", "{r}");
+    assert_eq!(saved(&e), before);
+}

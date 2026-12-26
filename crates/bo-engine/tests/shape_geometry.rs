@@ -603,3 +603,66 @@ fn merge_shapes_inside_a_group() {
     let bytes = e.save_pptx().unwrap();
     save_for_validation(&bytes, "merge-in-group.pptx");
 }
+
+/// §20.1.9.15 path@w/@h: the coordinates of a path that does not say its size are EMU.
+#[test]
+fn a_path_without_a_size_is_drawn_and_edited_in_emu() {
+    let mut e = open();
+    let id = insert(&mut e, "rect", 100.0, 100.0, 100.0, 60.0);
+    run(
+        &mut e,
+        r#"{"cmd":"editPoint","edit":{"kind":"move","path":0,"point":2,"x":250,"y":200}}"#,
+    );
+    let bytes = e.save_pptx().unwrap();
+    let mut pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let part = "/ppt/slides/slide1.xml";
+    let xml = String::from_utf8(pkg.part(part).unwrap().data.clone()).unwrap();
+    // The path of the new shape is as large as the shape: 150 × 100 pt.
+    let size = r#"<a:path w="1905000" h="1270000""#;
+    assert_eq!(xml.matches(size).count(), 1, "{xml}");
+    pkg.put_part(part, xml.replace(size, "<a:path").into_bytes());
+    let (mut sized, mut bare) = (Engine::with_bundled_fonts(), Engine::with_bundled_fonts());
+    sized.open(&bytes, "a.pptx").unwrap();
+    bare.open(&pkg.write().unwrap(), "a.pptx").unwrap();
+    // Drawn the same.
+    let numbers = |e: &Engine| -> Vec<f64> {
+        e.page_json(0)
+            .unwrap()
+            .split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | 'e')))
+            .filter_map(|n| n.parse().ok())
+            .collect()
+    };
+    let (a, b) = (numbers(&sized), numbers(&bare));
+    assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(&b) {
+        assert!(near(*a, *b, 0.05), "{a} {b}");
+    }
+    // The points are on the outline and go where they are put.
+    let at = |r: &SlideEditResult| -> Vec<[f64; 2]> {
+        r.freeform.as_ref().unwrap().paths[0]
+            .points
+            .iter()
+            .map(|p| [p.x, p.y])
+            .collect()
+    };
+    let same = |a: &[[f64; 2]], b: &[[f64; 2]]| {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(a, b)| near(a[0], b[0], 0.01) && near(a[1], b[1], 0.01))
+    };
+    let mut want = vec![
+        [100.0, 100.0],
+        [200.0, 100.0],
+        [250.0, 200.0],
+        [100.0, 160.0],
+    ];
+    let got = at(&select(&mut bare, &[id]));
+    assert!(same(&got, &want), "{got:?}");
+    let r = run(
+        &mut bare,
+        r#"{"cmd":"editPoint","edit":{"kind":"move","path":0,"point":0,"x":90,"y":80}}"#,
+    );
+    want[0] = [90.0, 80.0];
+    assert!(same(&at(&r), &want), "{:?}", at(&r));
+}

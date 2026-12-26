@@ -1097,16 +1097,28 @@ fn write_pivot_tables(
             ));
         } else if pt.dirty && wb.opaque.parts.iter().any(|p| p.name == pt.part) {
             overrides.insert(pt.part.clone(), pivot_table_xml(pt, cache).into_bytes());
-        } else if let Some(x) = wb
-            .opaque
-            .parts
-            .iter()
-            .find(|p| p.name == pt.part)
-            .and_then(|p| patch_attr(&p.data, "location", "ref", &pt.location.to_string()))
-        {
-            // Report moved by inserted / deleted rows or columns (§18.10.1.49
-            // location ref); the rest of the part is kept.
-            overrides.insert(pt.part.clone(), x);
+        } else if let Some(p) = wb.opaque.parts.iter().find(|p| p.name == pt.part) {
+            // Report moved by inserted / deleted rows or columns (§18.10.1.49 location ref), or
+            // a header line our own older files gave wrongly (see `read_pivot_table`); the rest
+            // of the part is kept.
+            let (place, header) = (pt.location.to_string(), pt.first_header_row.to_string());
+            let mut patches = vec![
+                ("location", "ref", place.as_str()),
+                ("location", "firstHeaderRow", header.as_str()),
+            ];
+            if !pt.options.grid_drop_zones {
+                patches.push(("pivotTableDefinition", "gridDropZones", "0"));
+            }
+            let mut data = None;
+            for (element, attr, value) in patches {
+                let now = data.as_deref().unwrap_or(&p.data);
+                if let Some(x) = patch_attr(now, element, attr, value) {
+                    data = Some(x);
+                }
+            }
+            if let Some(x) = data {
+                overrides.insert(pt.part.clone(), x);
+            }
         }
     }
 }

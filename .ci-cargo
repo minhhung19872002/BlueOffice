@@ -1,0 +1,4 @@
+linux: test -p bo-sheet -p bo-xlsx -p bo-binary --no-fail-fast
+linux: test -p bo-engine --no-fail-fast --lib --test sheet_datamodel --test sheet_charts --test sheet_native_options --test sheet_cube --test pdf_export --test chart_objects --test chart_elements
+linux: test -p bo-ui --lib --no-fail-fast sheet_
+linux: clippy -p bo-sheet -p bo-xlsx -p bo-binary -p bo-engine -p bo-ui --all-targets -- -D warnings

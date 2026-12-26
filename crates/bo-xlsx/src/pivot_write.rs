@@ -649,10 +649,10 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
         PivotLayout::Tabular => {
             a(&mut out, "compact", "0");
             a(&mut out, "compactData", "0");
-            a(&mut out, "gridDropZones", "1");
         }
     }
-    if o.grid_drop_zones && pt.layout != PivotLayout::Tabular {
+    // The classic layout: one more line without column fields, so never by itself.
+    if o.grid_drop_zones {
         a(&mut out, "gridDropZones", "1");
     }
     out.push('>');

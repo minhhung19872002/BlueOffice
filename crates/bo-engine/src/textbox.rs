@@ -408,7 +408,7 @@ impl Engine {
             blocks.push(Block::Paragraph(Paragraph::default()));
         }
         let mut sub = Session::new(box_doc(s.doc(), blocks));
-        sub.set_author(s.author());
+        crate::story::sync_tracking(&mut sub, s);
         if let Some(sel) = s.drawing_selection(para, at) {
             s.set_selection(sel);
         }
@@ -707,6 +707,9 @@ impl Engine {
         let Some(mut be) = self.textbox.take() else {
             return Ok(None);
         };
+        if let Some(s) = self.session.as_ref() {
+            crate::story::sync_tracking(&mut be.sub, s);
+        }
         let mut error = None;
         let mut clip = None;
         let mut page = be.page;

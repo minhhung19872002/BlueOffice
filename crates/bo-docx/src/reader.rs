@@ -2173,6 +2173,7 @@ fn read_drawing_frame(
     };
     let mut anchor: Option<Anchor> = None;
     let mut in_polygon = false;
+    let mut in_graphic = false;
     let mut in_align = false;
     let mut percent = PercentReader::default();
     let mut axis = 0u8; // 1 = positionH, 2 = positionV
@@ -2231,11 +2232,11 @@ fn read_drawing_frame(
             percent.start(name(&e), attr(&e, b"relativeFrom"));
         }
         match name(&e) {
+            // What follows is in the frame; an object there may have locks of its own.
+            b"graphicData" => in_graphic = true,
             // §20.1.2.2.19 graphicFrameLocks (Lock aspect ratio)
-            b"graphicFrameLocks" => {
-                img.set_lock_aspect(
-                    attr(&e, b"noChangeAspect").map(|v| matches!(v.as_str(), "1" | "true")),
-                );
+            b"graphicFrameLocks" if !in_graphic => {
+                img.set_lock_aspect(crate::frame::lock_aspect(&e));
             }
             // §20.4.2.3 anchor
             b"anchor" => {

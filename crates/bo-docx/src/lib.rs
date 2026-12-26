@@ -10,6 +10,7 @@ mod canvas;
 mod custom_xml;
 pub mod diagram;
 mod forms;
+mod frame;
 mod fxcopy28;
 mod group;
 mod ink;

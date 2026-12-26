@@ -77,6 +77,10 @@ pub enum DocInkCommand {
     MoveInk {
         /// The ink objects.
         objects: Vec<InkRef>,
+        /// Their [`DocInkObject::part`]s, in the same order: when one is not there any more,
+        /// nothing is done.
+        #[serde(default)]
+        parts: Vec<String>,
         /// To the right.
         dx: f64,
         /// Down.
@@ -87,12 +91,18 @@ pub enum DocInkCommand {
         /// The ink objects; empty: all ink of the document.
         #[serde(default)]
         objects: Vec<InkRef>,
+        /// As in `moveInk`.
+        #[serde(default)]
+        parts: Vec<String>,
     },
     /// Turn recognised strokes into shapes.
     InkToShapes {
         /// The ink objects; empty: all ink of the document.
         #[serde(default)]
         objects: Vec<InkRef>,
+        /// As in `moveInk`.
+        #[serde(default)]
+        parts: Vec<String>,
     },
     /// Put a drawing canvas into the text at the caret.
     InsertCanvas,
@@ -142,6 +152,8 @@ pub struct DocInkObject {
     pub id: usize,
     /// The place it stands at in the text, and its number on the canvas there.
     pub at: InkRef,
+    /// The part its strokes are in: another object standing at `at` later has another one.
+    pub part: String,
     /// Page, from 0.
     pub page: usize,
     /// Its name, if it was given one.
@@ -572,6 +584,7 @@ impl crate::Engine {
             .map(|(id, o)| DocInkObject {
                 id,
                 at: o.name(),
+                part: o.img.media.clone(),
                 page: o.page,
                 name: o
                     .img
@@ -1056,6 +1069,21 @@ impl crate::Engine {
         .then(|| self.sec.refusal().to_owned())
     }
 
+    /// The objects a command names are those its host saw: a command sent before the answer to
+    /// the one before may name places other ink has moved to.
+    fn ink_is(&self, at: &[InkRef], parts: &[String]) -> R<()> {
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let all = self.ink_objects();
+        let known = at.len() == parts.len()
+            && at
+                .iter()
+                .zip(parts)
+                .all(|(a, p)| all.iter().any(|o| o.name() == *a && o.img.media == *p));
+        known.then_some(()).ok_or_else(|| "noInk".to_owned())
+    }
+
     /// Run an ink command; `None` when `v` is not one.
     pub(crate) fn doc_ink_command(&mut self, v: &serde_json::Value) -> Result<Option<EditResult>> {
         let name = v.get("cmd").and_then(serde_json::Value::as_str);
@@ -1146,18 +1174,28 @@ impl crate::Engine {
                     Err("badInk".to_owned())
                 }
             }
-            DocInkCommand::MoveInk { objects, dx, dy } => self.move_ink(&objects, dx, dy),
-            DocInkCommand::DeleteInk { objects } => {
-                let all = self.ink_objects();
-                let changed = all
-                    .iter()
-                    .filter(|o| objects.is_empty() || objects.contains(&o.name()))
-                    .map(|o| (o, None, Vec::new()))
-                    .collect();
-                self.put_ink(changed)
+            DocInkCommand::MoveInk {
+                objects,
+                parts,
+                dx,
+                dy,
+            } => self
+                .ink_is(&objects, &parts)
+                .and_then(|()| self.move_ink(&objects, dx, dy)),
+            DocInkCommand::DeleteInk { objects, parts } => {
+                self.ink_is(&objects, &parts).and_then(|()| {
+                    let all = self.ink_objects();
+                    let changed = all
+                        .iter()
+                        .filter(|o| objects.is_empty() || objects.contains(&o.name()))
+                        .map(|o| (o, None, Vec::new()))
+                        .collect();
+                    self.put_ink(changed)
+                })
             }
-            DocInkCommand::InkToShapes { objects } => self
-                .ink_to_shapes(&objects)
+            DocInkCommand::InkToShapes { objects, parts } => self
+                .ink_is(&objects, &parts)
+                .and_then(|()| self.ink_to_shapes(&objects))
                 .map(|c| out.converted = Some(c)),
             DocInkCommand::InsertCanvas => self.insert_canvas(),
             DocInkCommand::InkInfo { .. } | DocInkCommand::HideInk { .. } => Ok(()),

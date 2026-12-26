@@ -114,6 +114,12 @@ interface Picked {
 }
 const NOTHING: Picked = { ids: [], looks: [] };
 
+/** The objects as a command names them. */
+const named = (o: readonly DocInkObject[]) => ({
+  objects: o.map((x) => x.at),
+  parts: o.map((x) => x.part),
+});
+
 /** What stays the same when an object is only moved: a list that changed keeps what is picked
  * while each picked object is still the same ink. */
 const lookOf = (o: DocInkObject | undefined): string =>
@@ -286,7 +292,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
             h.notify('docDraw.noInkOnPage');
             return;
           }
-          const r = take(await h.run({ cmd: 'inkToShapes', objects: from.map((o) => o.at) }));
+          const r = take(await h.run({ cmd: 'inkToShapes', ...named(from) }));
           const c = r?.ink?.converted;
           if (!c) return;
           setPicks(NOTHING);
@@ -354,7 +360,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
     async (dx: number, dy: number) => {
       const objects = pickedRef.current;
       if (objects.length === 0) return;
-      take(await live.current.run({ cmd: 'moveInk', objects: objects.map((o) => o.at), dx, dy }));
+      take(await live.current.run({ cmd: 'moveInk', ...named(objects), dx, dy }));
     },
     [take],
   );
@@ -374,8 +380,11 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
       else if (pickedRef.current.length === 0) return;
       else if (step) void move(step[0], step[1]);
       else if (e.key === 'Delete' || e.key === 'Backspace') {
-        const objects = pickedRef.current.map((o) => o.at);
-        void live.current.run({ cmd: 'deleteInk', objects }).then(take);
+        const gone = named(pickedRef.current);
+        // The next key may come before the answer: other ink stands there by then.
+        pickedRef.current = [];
+        setPicks(NOTHING);
+        void live.current.run({ cmd: 'deleteInk', ...gone }).then(take);
       } else return;
       e.preventDefault();
       e.stopPropagation();

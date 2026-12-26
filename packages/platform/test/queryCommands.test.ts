@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { DRAWING_QUERY_COMMANDS } from '../src/drawingQueries';
 import { DOC_QUERY_COMMANDS } from '../src/queryCommands';
 
 const packages = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -16,13 +17,14 @@ function sources(dir: string): string[] {
 
 describe('DOC_QUERY_COMMANDS', () => {
   it('knows every query the BlueDoc editor and its text layer send', () => {
-    const known = new Set(DOC_QUERY_COMMANDS);
+    const known = new Set([...DOC_QUERY_COMMANDS, ...DRAWING_QUERY_COMMANDS]);
     const sent = new Set<string>();
-    // `controller.query({ cmd: '…' })` in the editor, and the engine queries of the
-    // accessibility text layer in canvas-host.
+    // `controller.query({ cmd: '…' })`, `query({ … })`, `queryCommand({ … })` in the editor,
+    // and the engine queries of the accessibility text layer in canvas-host.
     for (const f of sources(join(packages, 'editor', 'src'))) {
       const text = readFileSync(f, 'utf8');
-      for (const m of text.matchAll(/\.query\(\{\s*cmd:\s*'([A-Za-z0-9_]+)'/g)) sent.add(m[1]!);
+      for (const m of text.matchAll(/\bquery(?:Command)?\(\{\s*cmd:\s*'([A-Za-z0-9_]+)'/g))
+        sent.add(m[1]!);
     }
     const a11y = readFileSync(join(packages, 'canvas-host', 'src', 'a11y.ts'), 'utf8');
     for (const m of a11y.matchAll(/cmd:\s*'([A-Za-z0-9_]+)'/g)) sent.add(m[1]!);

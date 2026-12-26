@@ -159,6 +159,12 @@ mod groups25;
 // Articles panel (round 25).
 #[path = "reader_articles25_win.rs"]
 mod articles25;
+// Everyday form filling: formats, ranges, choices, keys (round 31).
+#[path = "reader_fill31_win.rs"]
+mod fill31;
+// The comment list from day to day: replies, keys, scrolling (round 31).
+#[path = "reader_comments31_win.rs"]
+mod comments31;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -752,6 +758,8 @@ pub struct ReaderWindow {
     ten: popups10::Ten,
     /// Forms, Fill & Sign, Read Aloud of round 11.
     eleven: fill11::Eleven,
+    fill31: fill31::Fill31,
+    comments31: comments31::Comments31,
     /// Round 12 additions.
     twelve: r12::Twelve,
 }
@@ -863,6 +871,8 @@ impl ReaderWindow {
             marks27: marks27::Marks27::default(),
             ten: popups10::Ten::default(),
             eleven: fill11::Eleven::default(),
+            fill31: fill31::Fill31::default(),
+            comments31: comments31::Comments31::default(),
             twelve: r12::Twelve::default(),
         }
     }
@@ -3094,10 +3104,11 @@ impl ReaderWindow {
     /// Scroll the panel under the pointer instead of the document (wheel over the panel).
     pub fn wheel_at(&mut self, x: f32, y: f32, dy: f32) -> bool {
         if inside(self.panel_rect, x, y) {
+            let limit = self.panel_limit31();
             if let Some(t) = self.tabs.get_mut(self.active) {
                 // 60 px per notch at 125 % like the document (measured on the reference's
                 // page thumbnails too).
-                t.panel_scroll = (t.panel_scroll + dy * 0.8).max(0.0);
+                t.panel_scroll = (t.panel_scroll + dy * 0.8).clamp(0.0, limit);
                 return true;
             }
         }
@@ -3997,6 +4008,7 @@ impl ReaderWindow {
             // Measured at 125 %: title 3 px higher and larger than the shared one.
             let ts = self.style(17.5, false);
             p.text(&title, r[0] + self.px(8.8), r[1] + self.px(7.6), ts, TEXT);
+            self.reveal31(r, panel);
             self.paint_panel8(p, r, panel);
             return;
         }

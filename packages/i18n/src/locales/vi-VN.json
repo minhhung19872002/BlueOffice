@@ -8390,6 +8390,18 @@
     "changedAfter": "chữ ký hợp lệ, tài liệu đã đổi sau khi ký",
     "invalid": "Không kiểm tra được chữ ký"
   },
+  "pdfComments31": {
+    "editReply": "Sửa trả lời cuối…",
+    "deleteReply": "Xóa trả lời cuối"
+  },
+  "pdfFill31": {
+    "title": "Trường biểu mẫu",
+    "format": "\"{{name}}\" không nhận giá trị này. Giá trị phải có dạng: {{example}}",
+    "between": "\"{{name}}\" nhận số từ {{low}} đến {{high}}.",
+    "atLeast": "\"{{name}}\" nhận số từ {{low}} trở lên.",
+    "atMost": "\"{{name}}\" nhận số từ {{high}} trở xuống.",
+    "notRun": "Nút này chạy kịch bản hoặc chương trình khác, chưa được hỗ trợ."
+  },
   "pdfFill": {
     "tab": "Điền & Ký",
     "text": "Thêm chữ",

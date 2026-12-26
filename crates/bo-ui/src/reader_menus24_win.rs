@@ -1100,7 +1100,7 @@ impl ReaderWindow {
         let Some(t) = self.tabs.get(self.active) else {
             return;
         };
-        match t.view.doc().export_fdf_of(&t.name, Some(&[a])) {
+        match t.view.doc().export_fdf_threads(&t.name, Some(&[a])) {
             Ok(bytes) => self.requests.push(ReaderRequest::SaveBytes { name, bytes }),
             Err(e) => self.status = e,
         }

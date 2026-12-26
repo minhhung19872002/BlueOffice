@@ -8390,6 +8390,18 @@
     "changedAfter": "signature valid, the document was changed after signing",
     "invalid": "Signature cannot be verified"
   },
+  "pdfComments31": {
+    "editReply": "Edit Last Reply…",
+    "deleteReply": "Delete Last Reply"
+  },
+  "pdfFill31": {
+    "title": "Form field",
+    "format": "\"{{name}}\" does not take this value. It has to look like: {{example}}",
+    "between": "\"{{name}}\" takes numbers from {{low}} to {{high}}.",
+    "atLeast": "\"{{name}}\" takes numbers of {{low}} or more.",
+    "atMost": "\"{{name}}\" takes numbers of {{high}} or less.",
+    "notRun": "This button runs a script or another program, which is not supported."
+  },
   "pdfFill": {
     "tab": "Fill & Sign",
     "text": "Add Text",

@@ -120,7 +120,7 @@ pub(crate) enum Hit {
     /// An article thread (round 25).
     Article(usize),
     Group(String),
-    Card(usize, [f32; 4]),
+    Card(Box<Annot>),
 }
 
 /// Comments with their review / marked states.
@@ -135,7 +135,7 @@ pub(crate) struct Panels8 {
     /// The pointer is over Full Screen's exit button.
     exit_hover: bool,
     /// Reply being typed in the selected card's Add Reply box (focused when `Some`).
-    reply: Option<String>,
+    pub(crate) reply: Option<String>,
     /// Search box options (the reference's Whole words only / Case-Sensitive).
     find_case: bool,
     find_word: bool,
@@ -144,7 +144,7 @@ pub(crate) struct Panels8 {
     attach_selected: Option<usize>,
     layer_selected: Option<usize>,
     search: String,
-    search_focus: bool,
+    pub(crate) search_focus: bool,
     search_box: [f32; 4],
     funnel: [f32; 4],
     pub(crate) sort: SortBy,
@@ -941,7 +941,7 @@ impl ReaderWindow {
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));
         let mut y = r[1] + self.q(150.0) - scroll;
         let cx0 = r[0] + self.q(11.0);
-        let cw = r[2] - self.q(23.0);
+        let cw = r[2] - self.q(23.0) - self.bar_room31();
         let sort = self.panels8.sort;
         let mut groups: Vec<(String, String, Shown)> = Vec::new();
         for (th, s) in list {
@@ -1031,7 +1031,7 @@ impl ReaderWindow {
                     .extra
                     .selected
                     .as_ref()
-                    .is_some_and(|s| s.page == a.page && s.rect == a.rect);
+                    .is_some_and(|s| s.same_comment(a));
                 let replies: Vec<Annot> = th.replies.clone();
                 for rp in &replies {
                     let rx = cx0 + self.q(37.0);
@@ -1217,12 +1217,15 @@ impl ReaderWindow {
                         self.line8(p, text, x, y + cy, st, INK);
                     }
                 }
-                self.panels8.rows.push((card, Hit::Card(a.page, a.rect)));
+                self.panels8
+                    .rows
+                    .push((card, Hit::Card(Box::new(a.clone()))));
                 y += h + self.q(8.0);
             }
             y += self.q(5.0);
         }
         p.pop_clip();
+        self.paint_panel_bar30(p, list_top, y + scroll - list_top);
     }
 
     /// Strings the panels draw, measured for alignment (the painter cannot measure).
@@ -1413,9 +1416,9 @@ impl ReaderWindow {
                             self.panels8.toggled.insert(k);
                         }
                     }
-                    Some(Hit::Card(page, rect)) => {
+                    Some(Hit::Card(a)) => {
                         self.panels8.reply = None;
-                        self.select_comment8(page, rect);
+                        self.select_comment31(&a);
                     }
                     Some(Hit::More) => {
                         let items = self.comment_menu8();
@@ -1442,8 +1445,8 @@ impl ReaderWindow {
                     .iter()
                     .find(|(b, _)| inside(*b, *x, *y))
                     .map(|r| r.1.clone());
-                if let Some(Hit::Card(page, rect)) = hit {
-                    self.select_comment8(page, rect);
+                if let Some(Hit::Card(a)) = hit {
+                    self.select_comment31(&a);
                     let items = self.comment_menu8();
                     self.menu_at(items, [*x, *y, 0.0, 0.0], "comment");
                     return Some(true);
@@ -1520,6 +1523,7 @@ impl ReaderWindow {
         self.after_comment_change(Some(a.rect), (0.0, 0.0));
     }
 
+    #[cfg(test)]
     fn select_comment8(&mut self, page: usize, rect: [f32; 4]) {
         let Some(t) = self.tabs.get_mut(self.active) else {
             return;
@@ -1546,13 +1550,15 @@ impl ReaderWindow {
             checked,
             dim: false,
         };
-        vec![
+        let mut items = vec![
             item("comment.edit", self.t("pdfExtra.editText"), false),
             item("comment.reply", self.t("pdfExtra.reply"), false),
             item("comment.delete", self.t("pdfExtra.delete"), false),
             item("comment.setStatus", self.t("pdfPanels.setStatus"), false),
             item("comment.mark", self.t("pdfPanels.mark"), marked),
-        ]
+        ];
+        items.extend(self.reply_items31());
+        items
     }
 
     /// Commands of the round 8 panels and the comment status menu.
@@ -1675,10 +1681,10 @@ impl ReaderWindow {
 
     /// Select the previous / next comment of the list (in its order).
     fn step_comment8(&mut self, next: bool) {
-        let list: Vec<(usize, [f32; 4])> = self
+        let list: Vec<Annot> = self
             .comments8()
             .into_iter()
-            .map(|(t, _)| (t.comment.page, t.comment.rect))
+            .map(|(t, _)| t.comment)
             .collect();
         if list.is_empty() {
             return;
@@ -1687,17 +1693,17 @@ impl ReaderWindow {
             .extra
             .selected
             .as_ref()
-            .and_then(|a| list.iter().position(|(p, r)| *p == a.page && *r == a.rect));
+            .and_then(|a| list.iter().position(|c| c.same_comment(a)));
         let k = match cur {
             Some(c) if next => (c + 1).min(list.len() - 1),
             Some(c) => c.saturating_sub(1),
             None => 0,
         };
-        let (page, rect) = list[k];
+        self.panels8.reply = None;
         // The comment's group opens.
         self.panels8.all_open = Some(true);
         self.panels8.toggled.clear();
-        self.select_comment8(page, rect);
+        self.select_comment31(&list[k]);
     }
 
     fn set_state8(&mut self, model: &str, state: &str) {

@@ -1084,7 +1084,7 @@ impl ReaderWindow {
         self.ten.clip = Some((a.clone(), text));
         if cut {
             if let Some(t) = self.tabs.get_mut(self.active) {
-                if let Err(e) = t.view.doc_mut().delete_annotation(&a) {
+                if let Err(e) = t.view.doc_mut().delete_comment_thread(&a) {
                     self.status = e;
                 }
             }

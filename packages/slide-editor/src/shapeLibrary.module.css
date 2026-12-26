@@ -1,0 +1,54 @@
+.library {
+  width: 356px;
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+}
+
+.heading {
+  padding: 6px 4px 2px;
+  font-weight: 600;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(12, 28px);
+}
+
+.tiles button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+}
+
+.tiles button:hover,
+.tiles button:focus-visible {
+  border-color: var(--bo-border-strong, #8a8f98);
+  background: var(--bo-hover, #e8eaed);
+}
+
+.tiles button:disabled {
+  opacity: 0.4;
+}
+
+.layer {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  outline: none;
+  touch-action: none;
+}
+
+.trace {
+  fill: none;
+  stroke: var(--bo-slide-accent-strong, #ad1457);
+  stroke-width: 1.5px;
+}

@@ -378,7 +378,9 @@
       "new": "New Slide",
       "layout": "Layout",
       "duplicate": "Duplicate Slide",
-      "delete": "Delete Slide"
+      "delete": "Delete Slide",
+      "pasteKeep": "Paste, Keep Source Look",
+      "reset": "Reset Slide"
     },
     "show": {
       "fromStart": "From Beginning",
@@ -811,7 +813,10 @@
       "copyFormat": "Copy formatting",
       "pasteFormat": "Paste formatting",
       "fontSettings": "Font settings",
-      "paragraphSettings": "Paragraph settings"
+      "paragraphSettings": "Paragraph settings",
+      "objectPane": "Format Object…",
+      "sizePane": "Size and Position…",
+      "textPane": "Format Text Effects…"
     },
     "insert": {
       "alignTab": "Insert Alignment Tab",
@@ -928,7 +933,8 @@
       "pageMovementVertical": "Vertical",
       "pageMovementSide": "Side to side",
       "zoomDialog": "Zoom…",
-      "pageWidth": "Page Width"
+      "pageWidth": "Page Width",
+      "gridSettings": "Grid and Guides…"
     },
     "review": {
       "deleteAllComments": "Delete all comments",
@@ -992,7 +998,8 @@
       "translateCellsInPlace": "Translate selected cells in place",
       "translateDeck": "Translate presentation",
       "translateShapes": "Translate selected shapes",
-      "wordCount": "Word Count"
+      "wordCount": "Word Count",
+      "deleteSlideComments": "Delete all comments on this slide"
     },
     "references": {
       "removeToc": "Remove table of contents",
@@ -1154,7 +1161,9 @@
       "split": "Split",
       "sideBySide": "View Side by Side",
       "syncScroll": "Synchronous Scrolling",
-      "resetPosition": "Reset Window Position"
+      "resetPosition": "Reset Window Position",
+      "cascade": "Cascade",
+      "moveSplit": "Move Split"
     },
     "controls": {
       "properties": "Content control properties",
@@ -1170,7 +1179,10 @@
     "shape": {
       "createLink": "Create or Break Text Box Link",
       "editText": "Edit Text",
-      "styleMore": "More Shape Styles"
+      "styleMore": "More Shape Styles",
+      "savePicture": "Save as Picture…",
+      "setDefault": "Set as Default",
+      "editPoints": "Edit Points"
     }
   },
   "status": {
@@ -10813,7 +10825,6 @@
     "views": "Views",
     "zoomSlider": "Zoom",
     "zoomPercent": "Zoom {{value}}% (click for 100%)",
-    "zoomPercentFit": "Zoom {{value}}% (click to fit the window)",
     "enter": "Enter",
     "numericalCount": "Numerical count",
     "min": "Min",
@@ -22577,6 +22588,147 @@
       "clearEntry": "Clear entry",
       "reciprocal": "One divided by",
       "point": "Decimal point"
+    }
+  },
+  "slideTable": {
+    "look": {
+      "plain": "Plain",
+      "grid": "Grid",
+      "themed": "Theme look {{n}}",
+      "light": "Light {{n}}",
+      "medium": "Medium {{n}}",
+      "dark": "Dark {{n}}"
+    },
+    "withAccent": "{{name}}, accent {{n}}",
+    "group": {
+      "custom": "In this presentation",
+      "document": "Follows the theme",
+      "light": "Light",
+      "medium": "Medium",
+      "dark": "Dark"
+    },
+    "apply": "Apply, clear cell formatting",
+    "applyKeep": "Apply, keep cell formatting",
+    "clear": "Clear Table",
+    "picture": "Picture…",
+    "gradient": "Gradient",
+    "gradientOf": "Accent {{n}}, {{way}}",
+    "way": {
+      "down": "downwards",
+      "right": "to the right",
+      "downRight": "to the lower right",
+      "upRight": "to the upper right",
+      "centre": "from the center"
+    },
+    "background": "Table Background",
+    "noBackground": "No background",
+    "penStyle": "Pen style",
+    "penWeight": "Pen weight",
+    "drawBorders": "Draw Borders",
+    "border": {
+      "none": "No Border",
+      "all": "All Borders",
+      "outside": "Outside Borders",
+      "inside": "Inside Borders",
+      "top": "Top Border",
+      "bottom": "Bottom Border",
+      "left": "Left Border",
+      "right": "Right Border",
+      "insideH": "Inside Horizontal Border",
+      "insideV": "Inside Vertical Border",
+      "diagDown": "Diagonal Down Border",
+      "diagUp": "Diagonal Up Border"
+    },
+    "deleteColumns": "Delete Columns",
+    "deleteRows": "Delete Rows",
+    "deleteTable": "Delete Table",
+    "rowHeight": "Row height",
+    "colWidth": "Column width",
+    "distributeRows": "Distribute Rows",
+    "distributeColumns": "Distribute Columns",
+    "alignLeft": "Align Left",
+    "alignCenter": "Center",
+    "alignRight": "Align Right",
+    "alignTop": "Align Top",
+    "alignMiddle": "Center Vertically",
+    "alignBottom": "Align Bottom",
+    "anchorTop": "Top",
+    "anchorMiddle": "Middle",
+    "anchorBottom": "Bottom",
+    "vert": {
+      "horz": "Horizontal",
+      "vert": "Rotate all text 90°",
+      "vert270": "Rotate all text 270°",
+      "wordArtVert": "Stacked"
+    },
+    "margin": {
+      "normal": "Normal",
+      "none": "None",
+      "narrow": "Narrow",
+      "wide": "Wide",
+      "custom": "Custom Margins…"
+    },
+    "tableSize": "Table Size",
+    "lockAspect": "Lock Aspect Ratio",
+    "cellText": "Cell Text Layout",
+    "textLayout": "Text layout",
+    "vertical": "Vertical alignment",
+    "innerMargin": "Internal margin",
+    "drawHint": "Table pen: draw along a line to paint it, across a cell to split it. Escape ends it.",
+    "eraseHint": "Eraser: click a line between two cells to join them. Escape ends it."
+  },
+  "slideBullets": {
+    "none": "None",
+    "more": "Bullets and Numbering…",
+    "title": "Bullets and Numbering",
+    "size": "Size (% of text)",
+    "startAt": "Start at",
+    "picture": "Picture…",
+    "customize": "Other character…",
+    "pictureChosen": "Chosen picture",
+    "use": "Use"
+  },
+  "slideView": {
+    "fit": "Fit",
+    "gridTitle": "Grid and Guides",
+    "snapTo": "Snap to",
+    "snapGrid": "Snap objects to the grid",
+    "grid": "Grid settings",
+    "spacing": "Spacing:",
+    "spacingValue": "Distance:",
+    "cm": "{{value}} cm",
+    "inch": "{{value}} inch",
+    "custom": "Custom",
+    "showGrid": "Show the grid on screen",
+    "guides": "Guides",
+    "showGuides": "Show drawing guides on screen",
+    "smart": "Show smart guides when objects line up",
+    "reset": "Restore defaults",
+    "switchWindows": "Switch Windows",
+    "pasteOptions": "Paste Options",
+    "deleteComments": "Delete",
+    "previous": "Previous",
+    "next": "Next",
+    "commentsPane": "Comments pane",
+    "showMarkup": "Show Markup",
+    "marker": "Comment by {{author}}: {{text}}",
+    "picture": "Picture",
+    "zoomStatus": "Zoom {{value}}% (click for the Zoom dialog)",
+    "draw": {
+      "recent": "Recently used",
+      "curve": "Curve",
+      "freeform": "Freeform: Shape",
+      "scribble": "Freeform: Scribble",
+      "layer": "Drawing area",
+      "lineHint": "Drag on the slide to draw the line (Esc to stop).",
+      "pathHint": "Click point after point, or drag to draw freehand; double-click or press Enter to finish, click the first point to close."
+    },
+    "variants": "Variants",
+    "variant": {
+      "light": "Light background",
+      "tint": "Tinted background",
+      "deep": "Deep color background",
+      "dark": "Dark background"
     }
   }
 }

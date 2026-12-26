@@ -107,6 +107,7 @@ import type {
   SlideShapeInfo,
   SlideSmartArtNode,
   SlideShowInfo,
+  SlideTableFormat,
   SlideTextEdit,
   SlideTransitionKind,
 } from '@blueoffice/platform';
@@ -181,28 +182,19 @@ import {
   type SlideMenuContext,
 } from '@blueoffice/ui';
 import {
-  ArrowDownToLine,
-  ArrowLeftToLine,
-  ArrowRightToLine,
-  ArrowUpToLine,
   BookOpen,
   History,
   Layers,
-  Columns3,
   FileStack,
   LayoutGrid,
   StickyNote,
-  Merge,
-  PaintBucket,
   PanelRight,
-  PanelTop,
   Pencil,
   Presentation,
   Rows3,
   Shapes,
   SlidersHorizontal,
   Sparkles,
-  Split,
   MessageSquareText,
   SquareTerminal,
   Maximize2,
@@ -332,7 +324,6 @@ import { SetupShowDialog } from './setupShow';
 import {
   ANIMATION_CLASSES,
   CHAR_SPACINGS,
-  SHAPE_TILES,
   SLIDE_ICONS,
   TEXT_ANCHORS,
   TEXT_COLUMNS,
@@ -399,6 +390,21 @@ import { usePromptFonts } from './promptFonts';
 import { registerShapeTools, shapeFormatTab } from './shapeFormat';
 import { AltTextDialog } from './altText';
 import { chartTabs, pictureTab, transposed } from './objectTabs';
+import { shapeFormatGroups } from './shapeTab';
+import { BulletsDialog } from './bullets';
+import { CommentMarkers, registerCommentTools, useCommentTools } from './commentTools';
+import { registerMenuCommands, withSubmenus } from './slideMenus';
+import { DrawLayer, registerShapeLibrary, rememberShape, type LineTool } from './shapeLibrary';
+import { ViewDialogs, registerViewTools, useViewTools, windowItems } from './viewTools';
+import { TableLines } from './tableLines';
+import {
+  TableDialogs,
+  onTable,
+  registerTableTools,
+  tableDesignTab,
+  tableLayoutTab,
+  useTableTools,
+} from './tableTabs';
 import { Model3dLayer } from './model3d/Model3dLayer';
 import {
   ZoomInsertDialog,
@@ -526,10 +532,9 @@ export interface SlideEditorState
   canRedo: boolean;
   /** What the internal clipboard holds. */
   clip?: 'shapes' | 'slides';
-  /** A table is being edited (cells selected). */
-  hasTable?: boolean;
-  firstRow?: boolean;
-  bandRow?: boolean;
+  /** A table is selected (its frame or cells of it). */
+  hasTable: boolean;
+  table?: SlideTableFormat;
   /** The selection is one chart. */
   isChart?: boolean;
   /** The data window of that chart is open. */
@@ -548,6 +553,12 @@ export interface SlideEditorState
   mergeable?: boolean;
   /** The point editor is open on the selected shape. */
   editingPoints?: boolean;
+  /** The slide has comments. */
+  hasComments?: boolean;
+  /** One object whose text can be edited. */
+  canEditText?: boolean;
+  /** One shape, text box or line. */
+  oneObject?: boolean;
 }
 
 /** Is the keyboard focus on the slide (not in the ribbon, a pane or the slide panel)? */
@@ -577,7 +588,7 @@ const MEDIA_FILES = [...VIDEO_FILES, ...AUDIO_FILES];
 /** Show position; `at` = place in the playing order (SLIDE-SHOW-001). */
 type Pos = ShowPos & { from: number | null; at?: number };
 
-type ColorTarget = 'font' | 'fill' | 'line' | 'highlight' | 'cell';
+type ColorTarget = 'font' | 'fill' | 'line' | 'highlight';
 
 /** Attribute marking BlueSlide's own copies in the system clipboard's HTML. */
 const CLIP_MARK = 'data-bo-slide-clip';
@@ -863,6 +874,11 @@ function SlideEditorInner({
   // Design suggestions pane (CORE-DESIGN-001).
   const [designOpen, setDesignOpen] = useState(false);
   const [formatOpen, setFormatOpen] = useState(false);
+  // Where the pane opens; `n` counts the calls.
+  const [formatPart, setFormatPart] = useState<{ part: 'shape' | 'text' | 'size'; n: number }>({
+    part: 'shape',
+    n: 0,
+  });
   const [replaceFonts, setReplaceFonts] = useState(false);
   /** The captured screen a part of is being picked (Screenshot › Screen clipping). */
   const [screenClip, setScreenClip] = useState<Uint8Array | null>(null);
@@ -2652,6 +2668,7 @@ function SlideEditorInner({
   const {
     newWindow: windowNew,
     arrangeAll: windowArrange,
+    cascade: windowCascade,
     sideBySide: windowSideBySide,
     toggleSynchronous: windowToggleSync,
     resetPosition: windowReset,
@@ -2665,10 +2682,13 @@ function SlideEditorInner({
   const [drawing, setDrawing] = useState<
     { kind: 'shape'; preset: string } | { kind: 'text' } | null
   >(null);
+  // A line or an outline drawn point by point.
+  const [lineTool, setLineTool] = useState<LineTool | null>(null);
   // Format painter: loaded (one use) or kept (double-click), until Esc.
   const [painter, setPainter] = useState<{ sticky: boolean; at: number } | null>(null);
   const [fontDialog, setFontDialog] = useState<FontChoice | null>(null);
   const [paragraphOpen, setParagraphOpen] = useState(false);
+  const [bulletsDialog, setBulletsDialog] = useState<'bullet' | 'number' | null>(null);
   // Paste special: its choices and what the clipboard held when it opened.
   const [pasteSpecial, setPasteSpecial] = useState<{
     choices: PasteSpecialChoice[];
@@ -3487,6 +3507,11 @@ function SlideEditorInner({
         }),
     });
     simple('slide.paste', { cmd: 'paste' }, (s) => s.hasDeck && s.clip === 'slides');
+    simple(
+      'slide.pasteKeep',
+      { cmd: 'paste', keepSource: true },
+      (s) => s.hasDeck && s.clip === 'slides',
+    );
 
     // Slides.
     simple('slide.new', { cmd: 'addSlide' }, deck, 'Ctrl+M');
@@ -3653,6 +3678,20 @@ function SlideEditorInner({
       isChecked: () => formatOpen,
       run: () => setFormatOpen((o) => !o),
     });
+    // The launchers of Shape Styles and WordArt Styles: the pane at the shape or at its text.
+    for (const [id, part] of [
+      ['format.objectPane', 'shape'],
+      ['format.textPane', 'text'],
+      ['format.sizePane', 'size'],
+    ] as const)
+      reg.register({
+        id,
+        isEnabled: (s) => s.hasSelection,
+        run: () => {
+          setFormatPart((f) => ({ part, n: f.n + 1 }));
+          setFormatOpen(true);
+        },
+      });
     // The pane shows the background while no object is selected.
     reg.register({
       id: 'design.formatBackground',
@@ -3697,6 +3736,11 @@ function SlideEditorInner({
     }
     simple('format.bullets', { cmd: 'formatText', format: { kind: 'bullets' } }, text);
     simple('format.numbering', { cmd: 'formatText', format: { kind: 'numbering' } }, text);
+    for (const [id, tab] of [
+      ['format.bulletsDialog', 'bullet'],
+      ['format.numberingDialog', 'number'],
+    ] as const)
+      reg.register({ id, isEnabled: text, run: () => setBulletsDialog(tab) });
     simple(
       'format.strike',
       { cmd: 'formatText', format: { kind: 'strike' } },
@@ -3770,9 +3814,6 @@ function SlideEditorInner({
       ['insert.ellipse', { kind: 'shape', preset: 'ellipse' }],
       ['insert.arrow', { kind: 'shape', preset: 'rightArrow' }],
       ['insert.triangle', { kind: 'shape', preset: 'triangle' }],
-      ...SHAPE_TILES.flatMap((x): [string, NonNullable<typeof drawing>][] =>
-        x.preset ? [[x.id, { kind: 'shape', preset: x.preset }]] : [],
-      ),
     ];
     for (const [id, mode] of armed) {
       reg.register({
@@ -3780,7 +3821,9 @@ function SlideEditorInner({
         isEnabled: deck,
         isChecked: () => !!drawing && JSON.stringify(drawing) === JSON.stringify(mode),
         run: async () => {
+          rememberShape(id);
           setPainter(null);
+          setLineTool(null);
           setDrawing(mode);
           setStatus(t(mode.kind === 'text' ? 'slideFeel.draw.text' : 'slideFeel.draw.shape'));
           focusStage();
@@ -4184,21 +4227,6 @@ function SlideEditorInner({
     simple('table.insertColRight', { cmd: 'tableInsertCol', right: true }, tbl);
     simple('table.deleteRows', { cmd: 'tableDeleteRows' }, tbl);
     simple('table.deleteCols', { cmd: 'tableDeleteCols' }, tbl);
-    simple('table.merge', { cmd: 'tableMerge' }, tbl);
-    simple('table.split', { cmd: 'tableSplit' }, tbl);
-    reg.register({ id: 'table.fill', isEnabled: tbl, run: () => pickColor('cell') });
-    reg.register({
-      id: 'table.headerRow',
-      isEnabled: tbl,
-      isChecked: (s) => !!s.firstRow,
-      run: (s) => run({ cmd: 'tableOptions', firstRow: !s.firstRow }),
-    });
-    reg.register({
-      id: 'table.bandedRows',
-      isEnabled: tbl,
-      isChecked: (s) => !!s.bandRow,
-      run: (s) => run({ cmd: 'tableOptions', bandRow: !s.bandRow }),
-    });
 
     // Arrange.
     simple('arrange.front', { cmd: 'zOrder', to: 'front' }, sel, 'Ctrl+Shift+]');
@@ -4397,15 +4425,14 @@ function SlideEditorInner({
       count,
       hasSelection: s.length > 0,
       multi: s.length > 1,
-      // Selected shapes with text, or a table cell's text being edited.
-      hasText: s.some((x) => x.editableText) || !!edit?.textEdit,
+      // Selected shapes with text, a table, or a table cell's text being edited.
+      hasText: s.some((x) => x.editableText) || !!edit?.textEdit || !!edit?.tableFormat,
       isGroup: s.some((x) => x.kind === 'group'),
       canUndo: edit?.canUndo ?? false,
       canRedo: edit?.canRedo ?? false,
       clip: edit?.clip,
       hasTable: !!edit?.table || (s.length === 1 && s[0]?.kind === 'table'),
-      firstRow: edit?.table?.firstRow,
-      bandRow: edit?.table?.bandRow,
+      table: edit?.tableFormat,
       isChart: s.length === 1 && s[0]?.kind === 'chart' && !!edit?.chart,
       chartData: chartDataOf !== undefined && chartDataOf === edit?.chart?.id,
       chartElements: edit?.chart?.elements ?? null,
@@ -4422,6 +4449,9 @@ function SlideEditorInner({
       styleable: s.some((x) => ['shape', 'connector', 'group'].includes(x.kind)),
       mergeable: s.length > 1 && s.every((x) => x.kind === 'shape'),
       editingPoints: pointsFor !== null && pointsFor === selectedId,
+      hasComments: (edit?.comments?.length ?? 0) > 0,
+      canEditText: s.length === 1 && !!s[0]?.editableText,
+      oneObject: s.length === 1 && ['shape', 'connector'].includes(s[0]!.kind),
       ...masterState(edit),
       ...sectionState(edit?.sections, current, sectionPick),
       ...pageMasterState(edit),
@@ -4446,12 +4476,79 @@ function SlideEditorInner({
   useEffect(
     () =>
       registerStyleTools(registry, {
-        run,
+        run: (cmd) => run(onTable(cmd, ctrl.last)),
         slides: selectedSlides,
         wordArtText: () => t('slideStyles.wordArtText'),
       }),
-    [registry, run, selectedSlides, t],
+    [registry, run, ctrl, selectedSlides, t],
   );
+  const tableTools = useTableTools();
+  useEffect(
+    () =>
+      registerShapeLibrary(
+        registry,
+        (preset) => {
+          setPainter(null);
+          setLineTool(null);
+          setDrawing({ kind: 'shape', preset });
+          setStatus(t('slideFeel.draw.shape'));
+          focusStage();
+        },
+        (tool) => {
+          setPainter(null);
+          setDrawing(null);
+          setLineTool(tool);
+          setStatus(
+            t(tool.kind === 'line' ? 'slideView.draw.lineHint' : 'slideView.draw.pathHint'),
+          );
+        },
+        {
+          ...(drawing?.kind === 'shape' ? { preset: drawing.preset } : {}),
+          ...(lineTool ? { tool: lineTool } : {}),
+        },
+      ),
+    [registry, t, drawing, lineTool],
+  );
+  const viewTools = useViewTools();
+  useEffect(
+    () =>
+      registerViewTools(registry, viewTools, {
+        cascade: windowCascade,
+        showNotes: () => setNotesShown(true),
+      }),
+    [registry, viewTools, windowCascade],
+  );
+  const commentTools = useCommentTools();
+  useEffect(
+    () =>
+      registerCommentTools(registry, commentTools, {
+        last: () => ctrl.last,
+        run: (cmd) => ctrl.run(cmd),
+        query: (cmd) => ctrl.query(cmd),
+        goTo,
+        openPane: () => setCommentsOpen(true),
+      }),
+    [registry, commentTools, ctrl, goTo],
+  );
+  useEffect(
+    () =>
+      registerMenuCommands(registry, {
+        run,
+        editText: () => {
+          const one = ctrl.last?.selection[0];
+          if (one) startEdit(one, undefined, { selectAll: true });
+        },
+        savePicture: async () => {
+          const r = await ctrl.query({ cmd: 'selectionPicture' });
+          const png = r?.clipboard?.png;
+          if (!png) return;
+          const name = ctrl.last?.selection[0]?.name || t('slideView.picture');
+          await platform.files.saveFile(fromBase64(png), `${name}.png`, 'image/png');
+        },
+      }),
+    [registry, run, ctrl, startEdit, platform, t],
+  );
+  useEffect(() => registerTableTools(registry, run, tableTools), [registry, run, tableTools]);
   // The style galleries are drawn in the theme of the current slide: asked again with it.
   const styleKey = `${designJson}|${current}`;
   const loadStyles = useMemo<GalleryLoader>(
@@ -4463,6 +4560,10 @@ function SlideEditorInner({
     () => async () =>
       styleKey ? ((await queryResult({ cmd: 'paintPalette' }))?.paintPalette ?? null) : null,
     [queryResult, styleKey],
+  );
+  const loadTableStyles = useCallback(
+    async () => (await queryResult({ cmd: 'tableStyles' }))?.tableStyles ?? null,
+    [queryResult],
   );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
   // Commands that need what the engine has not answered yet: run once it has, on that state.
@@ -5116,6 +5217,16 @@ function SlideEditorInner({
     ),
     [t, state.hasText, edit, run],
   );
+  const { peers: windowPeers, switchTo: windowSwitchTo } = windowTools;
+  const openWindows = useMemo(
+    () =>
+      windowItems(
+        { peers: windowPeers, switchTo: windowSwitchTo },
+        fileName,
+        t('windows.untitled'),
+      ),
+    [windowPeers, windowSwitchTo, fileName, t],
+  );
   const ribbonContext: RibbonContext = useMemo(() => {
     // Rebuilt when the user's shortcuts change (tooltips show them).
     void shortcutsVersion;
@@ -5171,6 +5282,15 @@ function SlideEditorInner({
       size: picked ? { width: picked.rect.w, height: picked.rect.h } : null,
       onResize: resizeObject,
     };
+    const tableTab = {
+      tools: tableTools,
+      language: uiLang,
+      query: queryResult,
+      pickPicture: pickPictureData,
+      look: styleKey,
+      loadStyles: loadTableStyles,
+      wordArt: shapeStyleGroups(t, item, loadStyles, true).filter((g) => g.id === 'wordArtStyles'),
+    };
     const host = {
       capture: !!platform.shell.captureScreen,
       record: !!platform.shell.recordScreen,
@@ -5217,10 +5337,12 @@ function SlideEditorInner({
               enabled: (id) => registry.isEnabled(id, state),
               exec,
               shapes: shapesGallery(rc),
-              extraGroups: [
-                ...shapeStyleGroups(t, item, loadStyles, state.hasText),
-                shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }),
-              ],
+              extraGroups: shapeFormatGroups(
+                rc,
+                objectTab,
+                shapeStyleGroups(t, item, loadStyles, state.hasText),
+                shapeEffectsGroup({ t, state, exec, loadPreviews: loadWarpPreviews }).items,
+              ),
             }),
           ]
         : []),
@@ -5277,71 +5399,7 @@ function SlideEditorInner({
             }),
           ]
         : []),
-      ...(state.hasTable
-        ? [
-            {
-              id: 'table',
-              context: 'table' as const,
-              label: t('slideEditor.tableTab'),
-              groups: [
-                {
-                  id: 'rowsCols',
-                  label: t('slideEditor.groupRowsCols'),
-                  items: [
-                    item(
-                      'table.insertRowAbove',
-                      t('slideEditor.insertRowAbove'),
-                      <ArrowUpToLine size={16} />,
-                      sm,
-                    ),
-                    item(
-                      'table.insertRowBelow',
-                      t('slideEditor.insertRowBelow'),
-                      <ArrowDownToLine size={16} />,
-                      sm,
-                    ),
-                    item(
-                      'table.insertColLeft',
-                      t('slideEditor.insertColLeft'),
-                      <ArrowLeftToLine size={16} />,
-                      sm,
-                    ),
-                    item(
-                      'table.insertColRight',
-                      t('slideEditor.insertColRight'),
-                      <ArrowRightToLine size={16} />,
-                      sm,
-                    ),
-                    item('table.deleteRows', t('slideEditor.deleteRow'), <Rows3 size={16} />, sm),
-                    item(
-                      'table.deleteCols',
-                      t('slideEditor.deleteCol'),
-                      <Columns3 size={16} />,
-                      sm,
-                    ),
-                  ],
-                },
-                {
-                  id: 'merge',
-                  label: t('slideEditor.groupMerge'),
-                  items: [
-                    item('table.merge', t('slideEditor.mergeCells'), <Merge size={16} />, sm),
-                    item('table.split', t('slideEditor.splitCell'), <Split size={16} />, sm),
-                  ],
-                },
-                {
-                  id: 'tableStyle',
-                  label: t('slideEditor.groupTableStyle'),
-                  items: [
-                    item('table.headerRow', t('slideEditor.headerRow'), <PanelTop size={16} />, sm),
-                    item('table.bandedRows', t('slideEditor.bandedRows'), <Rows3 size={16} />, sm),
-                    item('table.fill', t('slideEditor.cellFill'), <PaintBucket size={16} />, sm),
-                  ],
-                },
-              ],
-            },
-          ]
-        : []),
+      ...(state.hasTable ? [tableDesignTab(rc, tableTab), tableLayoutTab(rc, tableTab)] : []),
       // Equation, embedded object and ink tabs (CORE-UI-008).
       ...slideObjectTabs(
         t,
@@ -5349,7 +5407,7 @@ function SlideEditorInner({
         slideObjectContexts(edit?.selection, draw.state.tool),
         draw.state,
       ),
-      stacked(viewTab(rc, aids, colorMode)),
+      stacked(viewTab(rc, aids, colorMode, openWindows)),
       helpTab(rc, host),
     ];
   }, [
@@ -5357,6 +5415,11 @@ function SlideEditorInner({
     registry,
     platform,
     state,
+    tableTools,
+    queryResult,
+    pickPictureData,
+    styleKey,
+    loadTableStyles,
     aids,
     colorMode,
     painter,
@@ -5384,6 +5447,7 @@ function SlideEditorInner({
     draw.state,
     draw.handwriting,
     smartApi,
+    openWindows,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.
@@ -5401,8 +5465,21 @@ function SlideEditorInner({
   );
   const slideMenu = useContextMenu<SlideMenu>(t('contextMenu.label'), (m) => {
     const onLink = !!linkOf(m.action);
+    const copied = ctrl.shapesCopy;
+    const layout = allRibbonTabs
+      .flatMap((tb) => tb.groups.flatMap((g) => g.items))
+      .find((i) => i.id === 'slide.layout');
+    const lookup = withSubmenus(menuLookup, {
+      layout: layout ? { label: layout.label, items: layout.menu ?? [] } : null,
+      paste: {
+        label: t('slideView.pasteOptions'),
+        choices: copied && ctrl.last?.clip === 'shapes' ? slidePasteChoices(copied) : [],
+        name: (c) => t(`pasteOptions.slide.${c}`),
+        onPick: (c) => void pasteSpecialAs(c, null).catch(fail),
+      },
+    });
     const lines = resolveMenu(slideMenuSpec(m.context, m.action, current, count), (id) => {
-      const e = menuLookup(id);
+      const e = lookup(id);
       return e && id === 'insert.link' && onLink ? { ...e, label: t('docLink.edit') } : e;
     });
     // Synonyms of the word at the caret of the edited text (CORE-THES-001).
@@ -5897,6 +5974,10 @@ function SlideEditorInner({
         <TableSizePicker
           anchor={tablePick}
           onClose={() => setTablePick(null)}
+          onDraw={() => {
+            setTablePick(null);
+            tableTools.setTool('draw');
+          }}
           onPick={(rows, cols) => {
             const { placeholder } = tablePick;
             setTablePick(null);
@@ -5948,6 +6029,28 @@ function SlideEditorInner({
           }}
         />
       )}
+      {bulletsDialog && (
+        <BulletsDialog
+          tab={bulletsDialog}
+          bullet={edit?.format.bullet}
+          palette={loadPalette}
+          pickPicture={pickPictureData}
+          onClose={() => setBulletsDialog(null)}
+          onApply={(bullet) => {
+            setBulletsDialog(null);
+            run({ cmd: 'formatText', format: { kind: 'bullet', bullet } });
+            refocusText();
+          }}
+        />
+      )}
+      <ViewDialogs
+        tools={viewTools}
+        zoom={{ set: stageZoom, shown: shownZoom }}
+        onZoom={setStageZoom}
+        aids={aids}
+        toggle={toggleAid}
+      />
+      <TableDialogs tools={tableTools} table={edit?.tableFormat} run={run} />
       {replaceFonts && (
         <ReplaceFontsDialog
           fonts={FONTS}
@@ -6214,7 +6317,12 @@ function SlideEditorInner({
                         if (!painter?.sticky) setPainter(null);
                         run({ cmd: 'pasteFormat' });
                       }}
-                      grid={{ show: aids.grid, step: 6 }}
+                      grid={{
+                        show: aids.grid,
+                        step: viewTools.grid.spacing,
+                        snap: viewTools.grid.snap,
+                        smart: viewTools.grid.smart,
+                      }}
                       guides={
                         aids.guides
                           ? (guidePos ?? {
@@ -6250,6 +6358,32 @@ function SlideEditorInner({
                           return { ...p, name, label: t('collab.selected', { name }) };
                         })}
                     />
+                    {lineTool && (
+                      <DrawLayer
+                        tool={lineTool}
+                        slide={info?.pages[shown] ?? slideSize}
+                        width={main.width}
+                        label={t('slideView.draw.layer')}
+                        onDone={(cmd) => {
+                          setLineTool(null);
+                          setStatus('');
+                          if (cmd) run(cmd);
+                          focusStage();
+                        }}
+                      />
+                    )}
+                    {commentTools.markup && edit?.slide === shown && (
+                      <CommentMarkers
+                        threads={edit.comments ?? []}
+                        edit={edit}
+                        scale={main.width / (slideSize.width || 1)}
+                        active={commentTools.active}
+                        onPick={(id) => {
+                          commentTools.setActive(id);
+                          setCommentsOpen(true);
+                        }}
+                      />
+                    )}
                     <HandoutSlots
                       info={edit?.pageMaster}
                       scale={main.width / (slideSize.width || 1)}
@@ -6302,6 +6436,19 @@ function SlideEditorInner({
                           </>
                         );
                       })()}
+                    {edit?.slide === shown && ((edit.tableGrids?.length ?? 0) > 0 || tableTools.tool === 'draw') && (
+                      <TableLines
+                        slide={info?.pages[shown] ?? slideSize}
+                        width={main.width}
+                        edit={edit}
+                        tools={tableTools}
+                        run={run}
+                        labels={{
+                          draw: t('slideTable.drawHint'),
+                          erase: t('slideTable.eraseHint'),
+                        }}
+                      />
+                    )}
                     {state.editingPoints && edit?.freeform && edit.slide === shown && (
                       <EditPointsOverlay
                         key={edit.freeform.id}
@@ -6542,6 +6689,7 @@ function SlideEditorInner({
                       content:
                         state.hasSelection || state.pageMaster ? (
                           <FormatShapePane
+                            open={formatPart}
                             edit={edit}
                             query={queryResult}
                             run={run}
@@ -6653,6 +6801,8 @@ function SlideEditorInner({
                           onReply={(parent, _text, extra) => void postComment(parent, extra)}
                           onResolve={(id, done) => run({ cmd: 'resolveComment', id, done })}
                           onDelete={(id) => run({ cmd: 'deleteComment', id })}
+                          activeId={commentTools.active}
+                          onSelect={commentTools.setActive}
                           onClose={() => setCommentsOpen(false)}
                         />
                       ),
@@ -6982,7 +7132,6 @@ function SlideEditorInner({
           if (!hex) return;
           const target = colorTarget;
           if (target === 'font') run({ cmd: 'formatText', format: { kind: 'color', hex } });
-          else if (target === 'cell') run({ cmd: 'tableFill', color: hex });
           else if (target === 'highlight') {
             run({ cmd: 'formatText', format: { kind: 'highlight', hex } });
           } else if (target === 'fill') run({ cmd: 'setFill', color: hex });
@@ -7417,12 +7566,12 @@ function SlideEditorInner({
                     slider={statusBar.shown('zoomSlider')}
                     percent={statusBar.shown('zoom')}
                     onZoom={setStageZoom}
-                    onPercent={() => setStageZoom(null)}
+                    onPercent={() => exec('view.zoomDialog')}
                     labels={{
                       slider: t('statusBar.zoomSlider'),
                       zoomIn: t('commands.view.zoomIn'),
                       zoomOut: t('commands.view.zoomOut'),
-                      percent: t('statusBar.zoomPercentFit', {
+                      percent: t('slideView.zoomStatus', {
                         value: Math.round(shownZoom * 100),
                       }),
                     }}

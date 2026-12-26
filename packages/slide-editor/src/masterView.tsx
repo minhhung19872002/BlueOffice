@@ -201,6 +201,16 @@ export function registerDesignChoices<S extends MasterState>(
       }),
     );
   }
+  for (const c of design?.grounds ?? []) {
+    off.push(
+      reg.register({
+        id: `design.ground.${c.id}`,
+        isEnabled: deck,
+        isChecked: () => design?.ground === c.id,
+        run: () => run({ cmd: 'themeVariant', ground: c.id }),
+      }),
+    );
+  }
   for (const c of design?.fontVariants ?? []) {
     off.push(
       reg.register({

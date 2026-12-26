@@ -41,6 +41,7 @@ import { CoverMasks, coverMask } from './covers';
 import { PlaceholderPrompts, type PromptInsert } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
+import { gridMove } from './viewTools';
 
 /** Text being edited inside a shape. */
 export interface TextEditing {
@@ -133,7 +134,7 @@ export interface SlideOverlayProps {
   painting?: boolean;
   onPaint?: () => void;
   /** Gridlines shown every `step` points; drawn objects snap to them. */
-  grid?: { show: boolean; step: number } | null;
+  grid?: { show: boolean; step: number; snap?: boolean; smart?: boolean } | null;
   /** Drawing guides (vertical lines at `x`, horizontal at `y`, slide points); draggable. */
   guides?: { x: number[]; y: number[] } | null;
   /** A guide was dragged (`to` null: dragged off the slide, removed). */
@@ -332,8 +333,12 @@ export function SlideOverlay({
     };
   };
 
+  /** Smart guides: on unless turned off, or while Alt is held. */
+  const guided = (e: { altKey: boolean }) => !e.altKey && grid?.smart !== false;
+
   /** A drawn point snapped to the grid (snap to grid is on by default, as in the reference). */
   const snapped = (q: { x: number; y: number }) => {
+    if (grid?.snap === false) return q;
     const step = grid?.step ?? 6;
     return { x: snapTo(q.x, step, step / 2), y: snapTo(q.y, step, step / 2) };
   };
@@ -342,7 +347,7 @@ export function SlideOverlay({
     d: Drag,
     x: number,
     y: number,
-    { shiftKey: shift, ctrlKey, metaKey }: ReactPointerEvent,
+    { shiftKey: shift, ctrlKey, metaKey, altKey }: ReactPointerEvent,
   ): SlideTransform => {
     if (d.mode === 'rotate') return { kind: 'rotate', x, y, step: shift };
     if (d.mode === 'resize') {
@@ -357,7 +362,11 @@ export function SlideOverlay({
       };
     }
     // Shift keeps the move on one axis.
-    return { kind: 'move', ...constrainMove(x - d.sx, y - d.sy, shift) };
+    const by = constrainMove(x - d.sx, y - d.sy, shift);
+    const b = edit?.bounds;
+    if (!b || !grid || grid.snap === false || altKey) return { kind: 'move', ...by };
+    // The top left corner lands on the grid.
+    return { kind: 'move', ...gridMove({ x: b.cx - b.w / 2, y: b.cy - b.h / 2 }, by, grid.step) };
   };
 
   /** Ctrl+drag: a copy of the selection lands at the drop point, as one undo step. */
@@ -756,7 +765,7 @@ export function SlideOverlay({
       return;
     }
     d.last = transformOf(d, p.x, p.y, e);
-    controller.preview(d.last, !e.altKey, SNAP_PX / scale);
+    controller.preview(d.last, guided(e), SNAP_PX / scale);
   };
 
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -836,12 +845,12 @@ export function SlideOverlay({
     const t = d.ready ? transformOf(d, p.x, p.y, e) : d.last;
     controller.cancelPreview();
     if (t && d.mode === 'move' && (e.ctrlKey || e.metaKey)) {
-      void dropCopy(t, !e.altKey);
+      void dropCopy(t, guided(e));
     } else if (t) {
       void controller.run({
         cmd: 'transform',
         transform: t,
-        snap: !e.altKey,
+        snap: guided(e),
         tolerance: SNAP_PX / scale,
       });
     }

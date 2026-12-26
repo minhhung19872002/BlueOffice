@@ -378,7 +378,9 @@
       "new": "Trang chiếu mới",
       "layout": "Bố cục",
       "duplicate": "Nhân bản trang chiếu",
-      "delete": "Xoá trang chiếu"
+      "delete": "Xoá trang chiếu",
+      "pasteKeep": "Dán, giữ kiểu gốc",
+      "reset": "Đặt lại trang"
     },
     "show": {
       "fromStart": "Từ đầu",
@@ -811,7 +813,10 @@
       "copyFormat": "Sao chép định dạng",
       "pasteFormat": "Dán định dạng",
       "fontSettings": "Thiết lập phông chữ",
-      "paragraphSettings": "Thiết lập đoạn văn"
+      "paragraphSettings": "Thiết lập đoạn văn",
+      "objectPane": "Định dạng đối tượng…",
+      "sizePane": "Kích thước và vị trí…",
+      "textPane": "Định dạng hiệu ứng chữ…"
     },
     "insert": {
       "alignTab": "Chèn tab căn chỉnh",
@@ -928,7 +933,8 @@
       "pageMovementVertical": "Dọc",
       "pageMovementSide": "Sang ngang",
       "zoomDialog": "Thu phóng…",
-      "pageWidth": "Vừa chiều rộng trang"
+      "pageWidth": "Vừa chiều rộng trang",
+      "gridSettings": "Lưới và đường dóng…"
     },
     "review": {
       "deleteAllComments": "Xoá mọi chú thích",
@@ -992,7 +998,8 @@
       "translateCellsInPlace": "Dịch ô chọn tại chỗ",
       "translateDeck": "Dịch bản trình chiếu",
       "translateShapes": "Dịch các hình đã chọn",
-      "wordCount": "Đếm từ"
+      "wordCount": "Đếm từ",
+      "deleteSlideComments": "Xoá mọi bình luận trên trang này"
     },
     "references": {
       "removeToc": "Xoá mục lục",
@@ -1154,7 +1161,9 @@
       "split": "Tách",
       "sideBySide": "Xem song song",
       "syncScroll": "Cuộn đồng bộ",
-      "resetPosition": "Đặt lại vị trí cửa sổ"
+      "resetPosition": "Đặt lại vị trí cửa sổ",
+      "cascade": "Xếp tầng",
+      "moveSplit": "Di chuyển đường chia"
     },
     "controls": {
       "properties": "Thuộc tính điều khiển nội dung",
@@ -1170,7 +1179,10 @@
     "shape": {
       "createLink": "Tạo hoặc ngắt liên kết hộp văn bản",
       "editText": "Sửa chữ",
-      "styleMore": "Thêm kiểu hình"
+      "styleMore": "Thêm kiểu hình",
+      "savePicture": "Lưu thành ảnh…",
+      "setDefault": "Đặt làm mặc định",
+      "editPoints": "Sửa điểm"
     }
   },
   "status": {
@@ -10813,7 +10825,6 @@
     "views": "Chế độ xem",
     "zoomSlider": "Thu phóng",
     "zoomPercent": "Thu phóng {{value}}% (nhấp để về 100%)",
-    "zoomPercentFit": "Thu phóng {{value}}% (nhấp để vừa cửa sổ)",
     "enter": "Nhập",
     "numericalCount": "Số ô chứa số",
     "min": "Nhỏ nhất",
@@ -22577,6 +22588,147 @@
       "clearEntry": "Xóa số đang nhập",
       "reciprocal": "Nghịch đảo",
       "point": "Dấu thập phân"
+    }
+  },
+  "slideTable": {
+    "look": {
+      "plain": "Trơn",
+      "grid": "Lưới",
+      "themed": "Theo chủ đề {{n}}",
+      "light": "Nhạt {{n}}",
+      "medium": "Vừa {{n}}",
+      "dark": "Đậm {{n}}"
+    },
+    "withAccent": "{{name}}, màu nhấn {{n}}",
+    "group": {
+      "custom": "Trong bài này",
+      "document": "Theo chủ đề",
+      "light": "Nhạt",
+      "medium": "Vừa",
+      "dark": "Đậm"
+    },
+    "apply": "Áp dụng, xoá định dạng ô",
+    "applyKeep": "Áp dụng, giữ định dạng ô",
+    "clear": "Xoá kiểu bảng",
+    "picture": "Hình ảnh…",
+    "gradient": "Chuyển màu",
+    "gradientOf": "Màu nhấn {{n}}, {{way}}",
+    "way": {
+      "down": "từ trên xuống",
+      "right": "sang phải",
+      "downRight": "xuống góc phải",
+      "upRight": "lên góc phải",
+      "centre": "từ giữa ra"
+    },
+    "background": "Nền bảng",
+    "noBackground": "Không có nền",
+    "penStyle": "Kiểu bút",
+    "penWeight": "Độ dày bút",
+    "drawBorders": "Vẽ viền",
+    "border": {
+      "none": "Không viền",
+      "all": "Tất cả viền",
+      "outside": "Viền ngoài",
+      "inside": "Viền trong",
+      "top": "Viền trên",
+      "bottom": "Viền dưới",
+      "left": "Viền trái",
+      "right": "Viền phải",
+      "insideH": "Viền ngang bên trong",
+      "insideV": "Viền dọc bên trong",
+      "diagDown": "Viền chéo xuống",
+      "diagUp": "Viền chéo lên"
+    },
+    "deleteColumns": "Xoá cột",
+    "deleteRows": "Xoá hàng",
+    "deleteTable": "Xoá bảng",
+    "rowHeight": "Chiều cao hàng",
+    "colWidth": "Chiều rộng cột",
+    "distributeRows": "Chia đều hàng",
+    "distributeColumns": "Chia đều cột",
+    "alignLeft": "Căn trái",
+    "alignCenter": "Căn giữa",
+    "alignRight": "Căn phải",
+    "alignTop": "Căn trên",
+    "alignMiddle": "Căn giữa theo chiều dọc",
+    "alignBottom": "Căn dưới",
+    "anchorTop": "Trên",
+    "anchorMiddle": "Giữa",
+    "anchorBottom": "Dưới",
+    "vert": {
+      "horz": "Ngang",
+      "vert": "Xoay chữ 90°",
+      "vert270": "Xoay chữ 270°",
+      "wordArtVert": "Xếp chồng"
+    },
+    "margin": {
+      "normal": "Bình thường",
+      "none": "Không",
+      "narrow": "Hẹp",
+      "wide": "Rộng",
+      "custom": "Lề tuỳ chỉnh…"
+    },
+    "tableSize": "Kích thước bảng",
+    "lockAspect": "Khoá tỉ lệ",
+    "cellText": "Bố cục chữ trong ô",
+    "textLayout": "Bố cục chữ",
+    "vertical": "Căn theo chiều dọc",
+    "innerMargin": "Lề trong",
+    "drawHint": "Bút bảng: kéo dọc theo đường kẻ để tô viền, kéo ngang qua ô để tách ô. Nhấn Escape để thôi.",
+    "eraseHint": "Tẩy: bấm vào đường kẻ giữa hai ô để gộp chúng. Nhấn Escape để thôi."
+  },
+  "slideBullets": {
+    "none": "Không",
+    "more": "Dấu đầu dòng và đánh số…",
+    "title": "Dấu đầu dòng và đánh số",
+    "size": "Cỡ (% cỡ chữ)",
+    "startAt": "Bắt đầu từ",
+    "picture": "Hình ảnh…",
+    "customize": "Ký tự khác…",
+    "pictureChosen": "Hình đã chọn",
+    "use": "Dùng"
+  },
+  "slideView": {
+    "fit": "Vừa khung",
+    "gridTitle": "Lưới và đường dóng",
+    "snapTo": "Bắt dính",
+    "snapGrid": "Bắt dính đối tượng vào lưới",
+    "grid": "Thiết lập lưới",
+    "spacing": "Khoảng cách:",
+    "spacingValue": "Giá trị:",
+    "cm": "{{value}} cm",
+    "inch": "{{value}} inch",
+    "custom": "Tuỳ chỉnh",
+    "showGrid": "Hiện lưới trên màn hình",
+    "guides": "Đường dóng",
+    "showGuides": "Hiện đường dóng vẽ trên màn hình",
+    "smart": "Hiện đường dóng thông minh khi đối tượng thẳng hàng",
+    "reset": "Khôi phục mặc định",
+    "switchWindows": "Chuyển cửa sổ",
+    "pasteOptions": "Tuỳ chọn dán",
+    "deleteComments": "Xoá",
+    "previous": "Trước",
+    "next": "Tiếp",
+    "commentsPane": "Ngăn bình luận",
+    "showMarkup": "Hiện đánh dấu",
+    "marker": "Bình luận của {{author}}: {{text}}",
+    "picture": "Ảnh",
+    "zoomStatus": "Thu phóng {{value}}% (nhấp để mở hộp thoại)",
+    "draw": {
+      "recent": "Dùng gần đây",
+      "curve": "Đường cong",
+      "freeform": "Vẽ tự do: hình",
+      "scribble": "Vẽ tự do: nét tay",
+      "layer": "Vùng vẽ",
+      "lineHint": "Kéo trên trang để vẽ đường (Esc để dừng).",
+      "pathHint": "Nhấp từng điểm hoặc kéo để vẽ tay; nhấp đúp hay nhấn Enter để xong, nhấp điểm đầu để khép kín."
+    },
+    "variants": "Biến thể",
+    "variant": {
+      "light": "Nền sáng",
+      "tint": "Nền nhạt màu",
+      "deep": "Nền màu đậm",
+      "dark": "Nền tối"
     }
   }
 }

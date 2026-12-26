@@ -1,0 +1,2 @@
+linux: test -p bo-engine --no-fail-fast
+linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings

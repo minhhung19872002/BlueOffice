@@ -15,6 +15,8 @@ thiserror.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 png.workspace = true
+# The corpus comparisons (tests/corpus_*.rs): .docx → .odt → .docx and the like.
+bo-docx.workspace = true
 
 [lints]
 workspace = true

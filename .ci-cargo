@@ -1,4 +1,5 @@
-windows: test -p bo-gpu-win --no-fail-fast
-windows: clippy -p bo-gpu-win -p bo-layout --all-targets --keep-going -- -D warnings
-linux: test -p bo-layout -p bo-render -p bo-docx --no-fail-fast
-linux: test -p bo-engine --test doc_ink --test doc_features --test editing --no-fail-fast
+web: e2e doc-table-frame.spec.ts doc-keys26.spec.ts doc-views.spec.ts doc-draw.spec.ts doc-word-feel.spec.ts ribbon-labels.spec.ts perf-renders.spec.ts command-ui.spec.ts unsaved.spec.ts office-feel-doc.spec.ts
+web: e2e equation-inline.spec.ts equation.spec.ts smartart-library.spec.ts smartart-pictures.spec.ts smartart.spec.ts smartart-design.spec.ts doc-bookmark.spec.ts doc-building-blocks.spec.ts doc-chart.spec.ts doc-controls-data.spec.ts doc-edit-points.spec.ts doc-features.spec.ts doc-include.spec.ts doc-picture-format.spec.ts doc-pictures.spec.ts
+web: e2e doc-recovery.spec.ts doc-relative-size.spec.ts doc-review-lists.spec.ts doc-ribbon-height.spec.ts doc-shape-fills.spec.ts doc-shape-format.spec.ts doc-styles.spec.ts editing.spec.ts content-controls.spec.ts fields.spec.ts fields-controls.spec.ts review.spec.ts review-markup.spec.ts review-structure.spec.ts a11y.spec.ts a11y-keyboard.spec.ts
+web: typecheck
+web: lint

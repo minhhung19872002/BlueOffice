@@ -72,8 +72,9 @@ pub fn end_size(kind: &str, w: &str, len: &str) -> (f32, f32) {
     (width, length)
 }
 
-/// The arrow `a` on a line `w` points wide: [`end_size`] times the line width, taken from at least a 2 pt line (measured on the reference: a medium arrow is 9 × 9 pt
-/// on a 3 pt line, 6 × 5.4 pt on a 0.75 pt line; docs/ui/REPORT.md "Vòng 27").
+/// The arrow `a` on a line `w` points wide: [`end_size`] times the line width, taken from at least
+/// a 2 pt line (measured on the reference: a medium arrow is 9 × 9 pt on a 3 pt line, 6 × 5.4 pt on
+/// a 0.75 pt line; docs/ui/REPORT.md "Vòng 27").
 fn arrow(a: Option<&LineArrow>, w: f32) -> Option<ArrowDeco> {
     let a = a?;
     if !matches!(

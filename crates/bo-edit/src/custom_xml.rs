@@ -5,7 +5,7 @@
 //! update its node in the same step (see [`sync_in`], run by `Session::edit`).
 
 use crate::{para, EditError, Op, Result, Session, Tx};
-use bo_model::custom_xml::binding::{self, SyncMode};
+use bo_model::custom_xml::binding::{self, StoryEdit, SyncMode};
 use bo_model::custom_xml::{
     dom, new_item_id, new_part_names, resolve, resolve_in, xpath, CustomXmlPart, DataBinding,
     OUTLINE_LIMIT,
@@ -19,6 +19,16 @@ pub const MAX_PART_LEN: usize = 4 * 1024 * 1024;
 /// Synchronise bound controls and parts inside a transaction, recording the changes.
 pub(crate) fn sync_in(tx: &mut Tx<'_>, mode: SyncMode) {
     let out = binding::sync(tx.doc, mode, true);
+    for e in out.stories {
+        tx.record_applied(match e {
+            StoryEdit::Section { index, old, new } => Op::Sections {
+                index,
+                remove: vec![*old],
+                insert: vec![*new],
+            },
+            StoryEdit::Notes { endnote, old, new } => Op::Notes { endnote, old, new },
+        });
+    }
     for e in out.edits {
         tx.record_applied(Op::Blocks {
             path: e.path,
@@ -64,6 +74,15 @@ fn err(key: &str) -> EditError {
     EditError::Unsupported(key.to_owned())
 }
 
+/// Controls whose content is a value (not a picture, a group or a repeating section).
+fn bindable_kind(cc: &bo_model::ContentControl) -> bool {
+    use bo_model::ControlKind as K;
+    !matches!(
+        cc.kind,
+        K::Picture | K::Group | K::RepeatingSection | K::RepeatingSectionItem
+    )
+}
+
 /// Check and normalise the text of a new part: well-formed XML, written back as UTF-8.
 fn checked_xml(xml: &str) -> Result<String> {
     if xml.len() > MAX_PART_LEN {
@@ -78,15 +97,7 @@ impl Session {
     #[must_use]
     pub fn custom_xml_parts(&self) -> Vec<CustomXmlInfo> {
         let doc = self.doc();
-        let bindings: Vec<DataBinding> = bo_model::index::body_paragraphs(doc)
-            .iter()
-            .filter_map(|path| bo_model::index::para_at(doc, path))
-            .flat_map(|p| p.runs.iter().flat_map(|r| &r.content))
-            .filter_map(|c| match c {
-                RunContent::ControlStart(cc) => cc.data_binding.clone(),
-                _ => None,
-            })
-            .collect();
+        let bindings: Vec<DataBinding> = binding::bindings(doc);
         let parsed_all: Vec<Option<dom::XDocument>> =
             doc.custom_xml.iter().map(CustomXmlPart::parse).collect();
         let mut counts = vec![0; doc.custom_xml.len()];
@@ -229,18 +240,12 @@ impl Session {
     /// # Errors
     /// `noControl`, `badPart`, `badXPath`, `noNode`, `locked` (§17.5.2.23 sdtLocked).
     pub fn bind_control(&mut self, index: usize, path: &str, mappings: &str) -> Result<()> {
-        let (cc, para_id, s, _) = self.control_span().ok_or_else(|| err("noControl"))?;
+        let (cc, para_id, s) = self.bindable().ok_or_else(|| err("noControl"))?;
         if cc.lock.as_deref() == Some("sdtLocked") || cc.lock.as_deref() == Some("sdtContentLocked")
         {
             return Err(err("locked"));
         }
-        if matches!(
-            cc.kind,
-            bo_model::ControlKind::Picture
-                | bo_model::ControlKind::Group
-                | bo_model::ControlKind::RepeatingSection
-                | bo_model::ControlKind::RepeatingSectionItem
-        ) {
+        if !bindable_kind(&cc) {
             return Err(err("notBindable"));
         }
         let part = self
@@ -281,7 +286,7 @@ impl Session {
     /// # Errors
     /// Stale document positions.
     pub fn unbind_control(&mut self) -> Result<bool> {
-        let Some((cc, para_id, s, _)) = self.control_span() else {
+        let Some((cc, para_id, s)) = self.bindable() else {
             return Ok(false);
         };
         if cc.data_binding.is_none() {
@@ -299,9 +304,24 @@ impl Session {
         Ok(true)
     }
 
-    /// Text of the inline control around the caret.
+    /// The control a binding goes to: the inline one around the caret, else the innermost
+    /// block-level one holding content, with the paragraph and item of its start.
+    fn bindable(&self) -> Option<(bo_model::ContentControl, usize, usize)> {
+        if let Some((cc, para, s, _)) = self.control_span() {
+            return Some((cc, para, s));
+        }
+        self.block_span_at(bindable_kind)
+            .map(|b| (b.cc, b.first, b.first_atom))
+    }
+
+    /// Text of the control around the caret.
     fn control_text(&self) -> Option<String> {
-        let (_, para_id, s, e) = self.control_span()?;
+        let Some((_, para_id, s, e)) = self.control_span() else {
+            let b = self.block_span_at(bindable_kind)?;
+            let lines: Option<Vec<String>> =
+                (b.first..=b.last).map(|p| self.para_text(p)).collect();
+            return lines.map(|l| l.join("\n"));
+        };
         let paths = bo_model::index::body_paragraphs(self.doc());
         let p = bo_model::index::para_at(self.doc(), paths.get(para_id)?)?;
         let atoms = para::flatten(p);
@@ -316,7 +336,7 @@ impl Session {
     /// node, `Some(false)` its node is missing, `None` not bound.
     #[must_use]
     pub fn control_binding_status(&self) -> Option<bool> {
-        let (cc, ..) = self.control_span()?;
+        let (cc, ..) = self.bindable()?;
         binding::status(self.doc(), &cc)
     }
 }
@@ -427,6 +447,105 @@ mod tests {
         ));
         assert!(s.undo());
         assert_eq!(texts(&s), ["Name: An", "An", "Free: abc"]);
+    }
+
+    /// Headers and footnotes with controls bound to the same node follow the body, and an
+    /// edited one leads it; one undo step.
+    #[test]
+    fn controls_of_headers_and_notes_are_in_step_with_the_body() {
+        let text = || ControlKind::Text { multi_line: false };
+        let bound = || para("H: ", control(Some("/ns0:r/ns0:name"), text()), "An");
+        let mut doc = session().doc().clone();
+        doc.sections[0].headers.default = Some(vec![bound()]);
+        let mut row = bo_model::Row::default();
+        row.cells.push(bo_model::Cell {
+            blocks: vec![bound()],
+            ..bo_model::Cell::default()
+        });
+        doc.sections[0].footers.first = Some(vec![Block::Table(bo_model::Table {
+            rows: vec![row],
+            ..bo_model::Table::default()
+        })]);
+        doc.footnotes.insert(1, vec![bound()]);
+        let start = doc.clone();
+        let mut s = Session::new(doc);
+        assert_eq!(s.custom_xml_parts()[0].bound_controls, 5);
+        let shown = |s: &Session| {
+            let d = s.doc();
+            let text = |b: &[Block]| match &b[0] {
+                Block::Paragraph(p) => p.plain_text(),
+                Block::Table(t) => match &t.rows[0].cells[0].blocks[0] {
+                    Block::Paragraph(p) => p.plain_text(),
+                    _ => String::new(),
+                },
+                Block::Opaque(_) => String::new(),
+            };
+            [
+                text(d.sections[0].headers.default.as_ref().unwrap()),
+                text(d.sections[0].footers.first.as_ref().unwrap()),
+                text(&d.footnotes[&1]),
+            ]
+        };
+        s.set_custom_xml_value(0, "/ns0:r/ns0:name", MAPS, "Bảo")
+            .unwrap();
+        assert_eq!(texts(&s), ["Name: Bảo", "Bảo", "Free: abc"]);
+        assert_eq!(shown(&s), ["H: Bảo", "H: Bảo", "H: Bảo"]);
+        assert!(s.undo());
+        assert_eq!(*s.doc(), start);
+        assert!(s.redo());
+        assert_eq!(shown(&s), ["H: Bảo", "H: Bảo", "H: Bảo"]);
+        // The footnote is edited: the node and the others follow.
+        let old = s.doc().footnotes.clone();
+        let mut new = old.clone();
+        new.insert(
+            1,
+            vec![para("H: ", control(Some("/ns0:r/ns0:name"), text()), "Chi")],
+        );
+        s.edit(|tx, sel| {
+            tx.push(Op::Notes {
+                endnote: false,
+                old,
+                new,
+            })?;
+            Ok(sel)
+        })
+        .unwrap();
+        assert!(s.doc().custom_xml[0].xml.contains("<name>Chi</name>"));
+        assert_eq!(texts(&s), ["Name: Chi", "Chi", "Free: abc"]);
+        assert_eq!(shown(&s), ["H: Chi", "H: Chi", "H: Chi"]);
+    }
+
+    /// A control around whole paragraphs is bound from the pane too.
+    #[test]
+    fn a_block_level_control_is_bound() {
+        let mut cc = control(None, ControlKind::RichText);
+        cc.block = true;
+        let line = |items: Vec<RunContent>| {
+            let runs = items.into_iter().map(run).collect();
+            Block::Paragraph(Paragraph::new(ParaProps::default(), runs))
+        };
+        let mut doc = session().doc().clone();
+        doc.sections[0].blocks = vec![
+            line(vec![
+                RunContent::ControlStart(Box::new(cc)),
+                RunContent::Text("một".into()),
+            ]),
+            line(vec![
+                RunContent::Text("hai".into()),
+                RunContent::ControlEnd(true),
+            ]),
+        ];
+        let mut s = Session::new(doc);
+        s.set_selection(Selection::caret(Pos::new(1, 1)));
+        // The node is empty: it takes the content.
+        s.bind_control(0, "/ns0:r/ns0:code", MAPS).unwrap();
+        assert_eq!(s.control_binding_status(), Some(true));
+        assert!(s.doc().custom_xml[0].xml.contains("một\nhai</code>"));
+        s.set_custom_xml_value(0, "/ns0:r/ns0:code", MAPS, "ba")
+            .unwrap();
+        assert_eq!(s.para_text(0).as_deref(), Some("ba"));
+        assert!(s.unbind_control().unwrap());
+        assert_eq!(s.control_binding_status(), None);
     }
 
     #[test]

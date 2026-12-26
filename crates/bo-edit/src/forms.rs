@@ -305,12 +305,41 @@ impl Session {
     /// Set or clear the editing restriction (a document setting: not undoable).
     pub fn set_protection(&mut self, p: Option<DocProtection>) {
         if self.doc.protection != p {
+            let enforced = |p: Option<&DocProtection>| p.is_some_and(|p| p.enforced);
+            let (was, now) = (enforced(self.doc.protection.as_ref()), enforced(p.as_ref()));
             self.doc.protection = p;
             self.version += 1;
-            // Earlier edits cannot be undone across a change of protection.
-            self.undo.clear();
-            self.redo.clear();
+            if was != now {
+                // Edits made before an enforced restriction cannot be undone while it holds;
+                // they can again once it is stopped.
+                self.held_undo.append(&mut self.undo);
+                if !now {
+                    self.undo = std::mem::take(&mut self.held_undo);
+                }
+                self.redo.clear();
+            }
         }
+    }
+
+    /// Shade the results of form fields or not (§17.15.1 doNotShadeFormData); one undo step.
+    ///
+    /// # Errors
+    /// The document changed under the edit.
+    pub fn set_form_shading(&mut self, on: bool) -> crate::Result<()> {
+        if self.doc.design.do_not_shade_form_data != on {
+            return Ok(());
+        }
+        self.edit(|tx, sel| {
+            let old = (tx.doc.design.clone(), tx.doc.theme_fonts.clone());
+            let mut new = old.clone();
+            new.0.do_not_shade_form_data = !on;
+            tx.push(crate::Op::Design {
+                old: Box::new(old),
+                new: Box::new(new),
+            })?;
+            Ok(sel)
+        })?;
+        Ok(())
     }
 
     /// Filling in forms is enforced (§17.15.1.29 `w:edit="forms"`).

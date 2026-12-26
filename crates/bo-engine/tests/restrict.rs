@@ -203,3 +203,35 @@ fn locked_tracking_holds_in_headers_and_notes() {
         assert_eq!(r["review"]["trackChanges"], true);
     }
 }
+
+/// §17.15.1 doNotShadeFormData: drawn, undone, written and read; refused while protected.
+#[test]
+fn form_field_shading_is_a_setting_of_the_document() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("a.docx").unwrap();
+    cmd(&mut e, &json!({"cmd": "insertFormField", "kind": "text"}));
+    let grey = |e: &Engine| e.page_json(0).unwrap().contains("[217,217,217,255]");
+    assert!(grey(&e));
+    let r = cmd(&mut e, &json!({"cmd": "setFormShading", "on": false}));
+    assert_eq!(r["formShadingOff"], true, "{r}");
+    assert!(!grey(&e));
+    let mut back = Engine::with_bundled_fonts();
+    let bytes = e.save_docx().unwrap();
+    back.open(&bytes, "b.docx").unwrap();
+    assert!(!grey(&back));
+    // A file that has the setting is patched.
+    cmd(&mut back, &json!({"cmd": "setFormShading", "on": true}));
+    let bytes = back.save_docx().unwrap();
+    back.open(&bytes, "c.docx").unwrap();
+    assert!(grey(&back));
+    cmd(&mut back, &json!({"cmd": "setFormShading", "on": false}));
+    let bytes = back.save_docx().unwrap();
+    back.open(&bytes, "d.docx").unwrap();
+    assert!(!grey(&back));
+    cmd(&mut e, &json!({"cmd": "undo"}));
+    assert!(grey(&e));
+    protect(&mut e, "forms");
+    let r = cmd(&mut e, &json!({"cmd": "setFormShading", "on": false}));
+    assert_eq!(r["error"], "protected", "{r}");
+    assert!(grey(&e));
+}

@@ -185,6 +185,9 @@ pub struct SourcePackage {
     /// settings patched).
     #[serde(default)]
     pub borders_do_not_surround: (bool, bool),
+    /// §17.15.1 doNotShadeFormData as read (changed ⇒ settings patched).
+    #[serde(default)]
+    pub do_not_shade_form_data: bool,
     /// `documentProtection` as read (changed ⇒ the settings part is patched).
     #[serde(default)]
     pub protection: Option<crate::form::DocProtection>,
@@ -312,6 +315,9 @@ pub struct DocDesign {
     /// §17.15.1.19 bordersDoNotSurroundFooter: the same for the footer.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub borders_do_not_surround_footer: bool,
+    /// §17.15.1 doNotShadeFormData: form field results are not drawn on grey.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_shade_form_data: bool,
     /// Theme part authored by BlueOffice (`word/theme/theme1.xml`, DrawingML
     /// §20.1.6.9 theme) replacing the one of the source package; `None` keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

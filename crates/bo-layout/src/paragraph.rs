@@ -531,6 +531,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.doc.theme_fonts.hash(&mut h);
     inp.doc.hyphenation.hash(&mut h);
     inp.doc.compat_mode.hash(&mut h);
+    inp.doc.design.do_not_shade_form_data.hash(&mut h);
     // Run properties coming from the style definitions (ECMA-376 Part 1,
     // §17.7.2 style hierarchy): the paragraph style chain and the character
     // styles of the runs. The paragraph and runs above only name the styles, so
@@ -1224,7 +1225,7 @@ fn layout_uncached(
             };
             style = *form_styles.entry((style, size)).or_insert_with(|| {
                 let mut st = styles[style].clone();
-                if st.highlight.is_none() {
+                if st.highlight.is_none() && !doc.design.do_not_shade_form_data {
                     st.highlight = Some(FORM_SHADING);
                 }
                 if let Some(hp) = size {

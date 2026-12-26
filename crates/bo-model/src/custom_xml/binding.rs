@@ -7,8 +7,9 @@
 //!   longer matches its node was edited, so its value goes to the node, then every other
 //!   control bound to that node shows the new value.
 //!
-//! A control whose node does not exist keeps its content ("unbound"). Only body controls are
-//! synchronised; a bound control inside another bound control follows the outer one.
+//! A control whose node does not exist keeps its content ("unbound"). Controls of the body,
+//! of headers and footers and of footnotes and endnotes are synchronised; a bound control
+//! inside another bound control follows the outer one.
 //!
 //! Values and content: text controls show the node's text (a line feed is a line break, or a
 //! new paragraph in a block-level control); a list control shows the display text of the item
@@ -19,8 +20,11 @@
 
 use super::{dom, resolve_in, xpath, CustomXmlPart, DataBinding};
 use crate::field::{format_date, DateTime};
-use crate::index::{blocks_at_mut, body_paragraphs, para_at, ParaPath};
-use crate::{Block, ContentControl, ControlKind, Document, Paragraph, Run, RunContent, RunProps};
+use crate::index::{collect, descend_mut, ParaPath};
+use crate::{
+    Block, ContentControl, ControlKind, Document, HeaderFooter, Paragraph, Run, RunContent,
+    RunProps, Section,
+};
 use std::collections::BTreeMap;
 
 /// One replacement in a block container, already applied (the data of an undoable edit).
@@ -36,6 +40,151 @@ pub struct BlockEdit {
     pub insert: Vec<Block>,
 }
 
+/// A change outside the body, already applied.
+#[derive(Debug, Clone, PartialEq)]
+pub enum StoryEdit {
+    /// The headers or footers of section `index` changed.
+    Section {
+        /// Index of the section.
+        index: usize,
+        /// The section before.
+        old: Box<Section>,
+        /// The section after (its body unchanged).
+        new: Box<Section>,
+    },
+    /// Footnotes or endnotes changed.
+    Notes {
+        /// `true` for endnotes.
+        endnote: bool,
+        /// The notes before.
+        old: BTreeMap<i32, Vec<Block>>,
+        /// The notes after.
+        new: BTreeMap<i32, Vec<Block>>,
+    },
+}
+
+/// Where a story outside the body is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StoryAt {
+    /// `slot`: default, first, even.
+    Header {
+        section: usize,
+        footer: bool,
+        slot: u8,
+    },
+    Note {
+        endnote: bool,
+        id: i32,
+    },
+}
+
+fn slot_of(h: &mut HeaderFooter, slot: u8) -> Option<&mut Vec<Block>> {
+    match slot {
+        0 => h.default.as_mut(),
+        1 => h.first.as_mut(),
+        _ => h.even.as_mut(),
+    }
+}
+
+impl StoryAt {
+    fn blocks_mut(self, doc: &mut Document) -> Option<&mut Vec<Block>> {
+        match self {
+            StoryAt::Header {
+                section,
+                footer,
+                slot,
+            } => {
+                let s = doc.sections.get_mut(section)?;
+                slot_of(
+                    if footer {
+                        &mut s.footers
+                    } else {
+                        &mut s.headers
+                    },
+                    slot,
+                )
+            }
+            StoryAt::Note { endnote: true, id } => doc.endnotes.get_mut(&id),
+            StoryAt::Note { endnote: false, id } => doc.footnotes.get_mut(&id),
+        }
+    }
+}
+
+/// Some control in `blocks` is bound.
+fn has_bound(blocks: &[Block]) -> bool {
+    blocks.iter().any(|b| match b {
+        Block::Paragraph(p) => p
+            .runs
+            .iter()
+            .flat_map(|r| &r.content)
+            .any(|c| matches!(c, RunContent::ControlStart(cc) if cc.data_binding.is_some())),
+        Block::Table(t) => (t.rows.iter().flat_map(|r| &r.cells)).any(|c| has_bound(&c.blocks)),
+        Block::Opaque(_) => false,
+    })
+}
+
+/// Every data binding of the document, in the body, headers, footers and notes.
+#[must_use]
+pub fn bindings(doc: &Document) -> Vec<DataBinding> {
+    fn walk(blocks: &[Block], out: &mut Vec<DataBinding>) {
+        for b in blocks {
+            match b {
+                Block::Paragraph(p) => {
+                    out.extend(
+                        p.runs
+                            .iter()
+                            .flat_map(|r| &r.content)
+                            .filter_map(|c| match c {
+                                RunContent::ControlStart(cc) => cc.data_binding.clone(),
+                                _ => None,
+                            }),
+                    );
+                }
+                Block::Table(t) => {
+                    for c in t.rows.iter().flat_map(|r| &r.cells) {
+                        walk(&c.blocks, out);
+                    }
+                }
+                Block::Opaque(_) => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for s in &doc.sections {
+        walk(&s.blocks, &mut out);
+    }
+    for (_, blocks) in bound_stories(doc) {
+        walk(blocks, &mut out);
+    }
+    out
+}
+
+/// The stories outside the body with bound controls.
+fn bound_stories(doc: &Document) -> Vec<(StoryAt, &[Block])> {
+    let mut out: Vec<(StoryAt, &[Block])> = Vec::new();
+    for (section, s) in doc.sections.iter().enumerate() {
+        for (footer, h) in [(false, &s.headers), (true, &s.footers)] {
+            for (slot, blocks) in (0u8..).zip([&h.default, &h.first, &h.even]) {
+                if let Some(b) = blocks {
+                    let at = StoryAt::Header {
+                        section,
+                        footer,
+                        slot,
+                    };
+                    out.push((at, b));
+                }
+            }
+        }
+    }
+    for (endnote, notes) in [(false, &doc.footnotes), (true, &doc.endnotes)] {
+        for (id, b) in notes {
+            out.push((StoryAt::Note { endnote, id: *id }, b));
+        }
+    }
+    out.retain(|(_, b)| has_bound(b));
+    out
+}
+
 /// Direction of a synchronisation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SyncMode {
@@ -48,6 +197,8 @@ pub enum SyncMode {
 /// What a synchronisation changed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SyncOutcome {
+    /// Changes of headers, footers and notes, applied before `edits`.
+    pub stories: Vec<StoryEdit>,
     /// Container edits applied to the body, in order.
     pub edits: Vec<BlockEdit>,
     /// The parts before, when a node value changed (the parts were rewritten).
@@ -117,18 +268,45 @@ fn push_value_text(c: &RunContent, out: &mut String) {
     }
 }
 
-/// Every outermost bound control of the body, in document order.
-fn find_bound(doc: &Document) -> Vec<Found> {
+/// Every outermost bound control: those of the body in document order, then those of
+/// `stories` (story `k` has the paths of a section `k` after the last).
+fn find_bound(doc: &Document, stories: &[(StoryAt, &[Block])]) -> Vec<Found> {
+    let body = doc.sections.iter().map(|s| s.blocks.as_slice());
+    let mut out = Vec::new();
+    // Block-level controls of the body may span sections; those of a story end in it.
+    find_in(body.enumerate(), &mut out);
+    for (k, (_, blocks)) in stories.iter().enumerate() {
+        find_in(std::iter::once((doc.sections.len() + k, *blocks)), &mut out);
+    }
+    out.sort_by(|a, b| (&a.first, a.start).cmp(&(&b.first, b.start)));
+    out
+}
+
+fn para_in<'d>(mut blocks: &'d [Block], mut rest: &[usize]) -> Option<&'d Paragraph> {
+    while let [b, r, c, tail @ ..] = rest {
+        let Block::Table(t) = blocks.get(*b)? else {
+            return None;
+        };
+        blocks = &t.rows.get(*r)?.cells.get(*c)?.blocks;
+        rest = tail;
+    }
+    blocks.get(*rest.first()?)?.as_paragraph()
+}
+
+fn find_in<'d>(roots: impl Iterator<Item = (usize, &'d [Block])>, out: &mut Vec<Found>) {
     struct Open {
         found: Option<Found>,
         block: bool,
     }
-    let mut out = Vec::new();
     let mut stack: Vec<Open> = Vec::new();
-    for path in body_paragraphs(doc) {
-        let Some(p) = para_at(doc, &path) else {
-            continue;
-        };
+    let paragraphs = roots.flat_map(|(k, blocks)| {
+        let mut paths = Vec::new();
+        collect(blocks, &mut vec![k], &mut paths);
+        paths
+            .into_iter()
+            .filter_map(move |p: ParaPath| para_in(blocks, &p[1..]).map(|q| (p, q)))
+    });
+    for (path, p) in paragraphs {
         let has_markers = p
             .runs
             .iter()
@@ -193,8 +371,6 @@ fn find_bound(doc: &Document) -> Vec<Found> {
             stack.pop();
         }
     }
-    out.sort_by(|a, b| (&a.first, a.start).cmp(&(&b.first, b.start)));
-    out
 }
 
 fn parse_bool(v: &str) -> bool {
@@ -321,13 +497,25 @@ fn split_path(p: &[usize]) -> (Vec<usize>, usize) {
 }
 
 /// Replace a control's content by `display`; the edit is applied and returned.
-fn rewrite(doc: &mut Document, f: &Found, cc: ContentControl, display: &str) -> Option<BlockEdit> {
+fn rewrite(
+    doc: &mut Document,
+    stories: &[StoryAt],
+    f: &Found,
+    cc: ContentControl,
+    display: &str,
+) -> Option<BlockEdit> {
     let (prefix, a) = split_path(&f.first);
     let (prefix_b, b) = split_path(&f.last);
     if prefix != prefix_b || b < a {
         return None;
     }
-    let blocks = blocks_at_mut(doc, &prefix)?;
+    let (&root, rest) = prefix.split_first()?;
+    let sections = doc.sections.len();
+    let top = match root.checked_sub(sections) {
+        None => &mut doc.sections.get_mut(root)?.blocks,
+        Some(k) => stories.get(k)?.blocks_mut(doc)?,
+    };
+    let blocks = descend_mut(top, rest)?;
     let old: Vec<Block> = blocks.get(a..=b)?.to_vec();
     let paras: Vec<&Paragraph> = old.iter().filter_map(Block::as_paragraph).collect();
     if paras.len() != old.len() {
@@ -400,6 +588,64 @@ fn rewrite(doc: &mut Document, f: &Found, cc: ContentControl, display: &str) -> 
     })
 }
 
+/// Refresh controls of headers, footers and notes, recording the sections and note maps before
+/// and after.
+fn refresh_stories(
+    doc: &mut Document,
+    stories: &[StoryAt],
+    refresh: &[(&Found, ContentControl, String)],
+    out: &mut Vec<StoryEdit>,
+) {
+    if refresh.is_empty() {
+        return;
+    }
+    let sections = doc.sections.len();
+    let touched: Vec<StoryAt> = (refresh.iter())
+        .filter_map(|(f, ..)| stories.get(f.first[0].checked_sub(sections)?).copied())
+        .collect();
+    let mut old_sections: BTreeMap<usize, Section> = BTreeMap::new();
+    let mut old_notes: BTreeMap<bool, BTreeMap<i32, Vec<Block>>> = BTreeMap::new();
+    for at in touched {
+        match at {
+            StoryAt::Header { section, .. } => {
+                (old_sections.entry(section)).or_insert_with(|| doc.sections[section].clone());
+            }
+            StoryAt::Note { endnote, .. } => {
+                old_notes.entry(endnote).or_insert_with(|| {
+                    if endnote {
+                        doc.endnotes.clone()
+                    } else {
+                        doc.footnotes.clone()
+                    }
+                });
+            }
+        }
+    }
+    for (f, cc, shown) in refresh.iter().rev() {
+        rewrite(doc, stories, f, cc.clone(), shown);
+    }
+    for (index, old) in old_sections {
+        let new = doc.sections[index].clone();
+        if new != old {
+            out.push(StoryEdit::Section {
+                index,
+                old: Box::new(old),
+                new: Box::new(new),
+            });
+        }
+    }
+    for (endnote, old) in old_notes {
+        let new = if endnote {
+            doc.endnotes.clone()
+        } else {
+            doc.footnotes.clone()
+        };
+        if new != old {
+            out.push(StoryEdit::Notes { endnote, old, new });
+        }
+    }
+}
+
 /// Bring bound controls and their nodes in step (see the module documentation). `vi`: format
 /// dates the Vietnamese way (month names).
 pub fn sync(doc: &mut Document, mode: SyncMode, vi: bool) -> SyncOutcome {
@@ -407,7 +653,9 @@ pub fn sync(doc: &mut Document, mode: SyncMode, vi: bool) -> SyncOutcome {
     if doc.custom_xml.is_empty() {
         return outcome;
     }
-    let found = find_bound(doc);
+    let stories = bound_stories(doc);
+    let found = find_bound(doc, &stories);
+    let stories: Vec<StoryAt> = stories.into_iter().map(|s| s.0).collect();
     if found.is_empty() {
         return outcome;
     }
@@ -441,8 +689,9 @@ pub fn sync(doc: &mut Document, mode: SyncMode, vi: bool) -> SyncOutcome {
             values.insert(key, new);
         }
     }
-    // Refresh in reverse order so earlier locations stay valid.
-    for (i, f) in found.iter().enumerate().rev() {
+    // The controls to refresh, with what they will show.
+    let mut refresh: Vec<(&Found, ContentControl, String)> = Vec::new();
+    for (i, f) in found.iter().enumerate() {
         let Some(r) = &resolved[i] else { continue };
         if sources[i] {
             continue;
@@ -460,7 +709,14 @@ pub fn sync(doc: &mut Document, mode: SyncMode, vi: bool) -> SyncOutcome {
         } else {
             display_value(&cc, &value, vi)
         };
-        if let Some(e) = rewrite(doc, f, cc, &shown) {
+        refresh.push((f, cc, shown));
+    }
+    let sections = doc.sections.len();
+    let body = refresh.partition_point(|(f, ..)| f.first[0] < sections);
+    refresh_stories(doc, &stories, &refresh[body..], &mut outcome.stories);
+    // Refresh in reverse order so earlier locations stay valid.
+    for (f, cc, shown) in refresh[..body].iter().rev() {
+        if let Some(e) = rewrite(doc, &[], f, cc.clone(), shown) {
             outcome.edits.push(e);
         }
     }
@@ -513,6 +769,7 @@ pub fn status(doc: &Document, cc: &ContentControl) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::index::{body_paragraphs, para_at};
     use crate::{Paragraph, Section};
 
     const ID: &str = "{6A1C0DE1-0000-4000-8000-000000000001}";

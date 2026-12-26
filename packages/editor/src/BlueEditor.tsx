@@ -139,6 +139,7 @@ import {
   Bold,
   ClipboardType,
   LayoutTemplate,
+  PaintBucket,
   Paintbrush,
   ChevronLeft,
   ChevronRight,
@@ -3205,6 +3206,12 @@ function EditorInner({
       id: 'insert.formProperties',
       isEnabled: (s) => canDesign(s) && !!s.edit?.formField,
       run: () => store.setState({ dialog: 'formField' }),
+    });
+    r.register({
+      id: 'insert.formShading',
+      isEnabled: (s) => hasDoc(s) && !s.edit?.protection?.enforced,
+      isChecked: (s) => hasDoc(s) && !s.edit?.formShadingOff,
+      run: (s) => run({ cmd: 'setFormShading', on: !!s.edit?.formShadingOff }),
     });
     r.register({
       id: 'review.protectForms',
@@ -6301,6 +6308,7 @@ function EditorInner({
               'commands.insert.formProperties',
               <SlidersHorizontal size={SMALL} />,
             ),
+            s('insert.formShading', 'commands.insert.formShading', <PaintBucket size={SMALL} />),
             item(
               'review.protectForms',
               'commands.review.protectForms',

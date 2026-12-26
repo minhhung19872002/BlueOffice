@@ -204,6 +204,38 @@ impl Session {
             .map(|s| s.cc)
     }
 
+    /// The rows of the row-level control around the caret (the whole repeating section for one
+    /// of its items), for the frame drawn around them.
+    pub(crate) fn row_control_extent(&self) -> Option<Selection> {
+        let at = cell_at(&self.doc, self.selection.focus.para)?;
+        let span = if let Some((_, _, _, section)) = self.row_item_at() {
+            section
+        } else {
+            row_spans(table_of(&self.doc, &at)?)
+                .into_iter()
+                .filter(|s| s.first <= at.row && at.row <= s.last)
+                .max_by_key(|s| s.depth)?
+        };
+        let n = at.container.len();
+        let mut rows = bo_model::index::body_paragraphs(&self.doc)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.len() > n + 1
+                    && p[..n] == at.container[..]
+                    && p[n] == at.index
+                    && (span.first..=span.last).contains(&p[n + 1])
+            })
+            .map(|(id, _)| id);
+        let first = rows.next()?;
+        let last = rows.last().unwrap_or(first);
+        let len = self.para_text(last).map_or(0, |t| t.len());
+        Some(Selection {
+            anchor: Pos::new(first, 0),
+            focus: Pos::new(last, len),
+        })
+    }
+
     /// The caret is in a row-level repeating-section item.
     pub(crate) fn in_repeating_row_item(&self) -> bool {
         self.row_item_at().is_some()
@@ -274,11 +306,6 @@ impl Session {
         if content_locked(&section.cc) {
             return Ok(false);
         }
-        if self.track {
-            return Err(EditError::Unsupported(
-                "deleting a repeating section item is not recorded as a tracked change".into(),
-            ));
-        }
         let items = row_spans(&old)
             .into_iter()
             .filter(|s| {
@@ -286,10 +313,24 @@ impl Session {
                     && s.depth == item.depth
                     && section.first <= s.first
                     && s.last <= section.last
+                    // Items deleted as a tracked change are going away.
+                    && old.rows[s.first..=s.last].iter().any(|r| r.props.del.is_none())
             })
             .count();
         if items < 2 {
             return Ok(false);
+        }
+        if self.track {
+            // Marked rows (§17.13.5.12): the item's controls go when the deletion is accepted.
+            if old.rows[item.first..=item.last]
+                .iter()
+                .all(|r| r.props.del.is_some())
+            {
+                return Ok(false);
+            }
+            self.track_delete_rows(&at, old, item.first, item.last)?;
+            self.fix_selection();
+            return Ok(true);
         }
         let mut t = old.clone();
         t.src = None;
@@ -501,6 +542,48 @@ mod tests {
             vec![(vec![], 0), (vec![10, 11], 2), (vec![], 0)]
         );
         assert_eq!(s.selection().focus.para, 1);
+    }
+
+    /// The frame goes around every row of the repeating section.
+    #[test]
+    fn the_frame_covers_the_rows_of_the_section() {
+        let mut s = Session::new(doc());
+        s.set_selection(Selection::caret(Pos::new(2, 0)));
+        let x = s.control_extent().unwrap();
+        assert_eq!((x.anchor, x.focus), (Pos::new(1, 0), Pos::new(2, 5)));
+        s.set_selection(Selection::caret(Pos::new(0, 0)));
+        assert_eq!(s.control_extent(), None);
+    }
+
+    /// With track changes an item is marked; accepting removes it with its control, rejecting
+    /// keeps it. The controls stay balanced, also when a row of one's own insertion goes.
+    #[test]
+    fn delete_row_items_as_a_tracked_change() {
+        let mut s = Session::new(doc());
+        s.set_track_changes(true);
+        s.set_selection(Selection::caret(Pos::new(1, 0)));
+        assert!(s.delete_repeating_item().unwrap());
+        let t = table(&s);
+        assert!(t.rows[1].props.del.is_some());
+        assert_eq!(shape(&t), shape(&table(&Session::new(doc()))));
+        // Marked already, and the other item is the last one left.
+        assert!(!s.delete_repeating_item().unwrap());
+        s.set_selection(Selection::caret(Pos::new(2, 0)));
+        assert!(!s.delete_repeating_item().unwrap());
+        s.resolve_revisions(None, false).unwrap();
+        assert_eq!(table(&s), table(&Session::new(doc())));
+        assert!(s.undo());
+        s.resolve_revisions(None, true).unwrap();
+        assert_eq!(
+            shape(&table(&s)),
+            vec![(vec![], 0), (vec![10, 12], 2), (vec![], 0)]
+        );
+        // An item added with track changes and deleted again leaves nothing.
+        let before = table(&s);
+        s.set_selection(Selection::caret(Pos::new(1, 0)));
+        assert!(s.add_repeating_item().unwrap());
+        assert!(s.delete_repeating_item().unwrap());
+        assert_eq!(shape(&table(&s)), shape(&before));
     }
 
     /// Table commands keep the row-level controls balanced: a row inserted inside an item has no

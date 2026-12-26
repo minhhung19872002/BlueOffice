@@ -45,6 +45,7 @@ pub mod edit;
 pub mod equation;
 pub mod fill;
 pub mod fonts;
+mod form_shading;
 pub mod forms;
 mod fxbake28;
 pub mod gallery;

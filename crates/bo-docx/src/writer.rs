@@ -163,6 +163,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                     doc.design.borders_do_not_surround_header,
                     doc.design.borders_do_not_surround_footer,
                 )
+            || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -2335,6 +2336,15 @@ impl Writer<'_> {
                 );
             }
         }
+        // §17.15.1 doNotShadeFormData at its CT_Settings place.
+        let plain_forms = self.doc.design.do_not_shade_form_data;
+        if src.is_none_or(|p| p.do_not_shade_form_data != plain_forms) {
+            s = remove_empty_element(&s, "w:doNotShadeFormData");
+            if plain_forms {
+                let after = settings_after("doNotShadeFormData");
+                s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
+            }
+        }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
         // place (§17.15.1.78).
@@ -2575,6 +2585,10 @@ impl Writer<'_> {
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne (after evenAndOddHeaders).
         if self.doc.pages.book_fold {
             s.push_str("<w:bookFoldPrinting/>");
+        }
+        // §17.15.1 doNotShadeFormData, between bookFoldPrintingSheets and printTwoOnOne.
+        if self.doc.design.do_not_shade_form_data {
+            s.push_str("<w:doNotShadeFormData/>");
         }
         if self.doc.pages.two_on_one {
             s.push_str("<w:printTwoOnOne/>");

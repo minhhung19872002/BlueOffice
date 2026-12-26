@@ -153,7 +153,10 @@ impl Session {
     }
 
     /// The innermost block-level control around the caret's paragraph matching `pick`.
-    fn block_span_at(&self, pick: impl Fn(&ContentControl) -> bool) -> Option<BlockSpan> {
+    pub(crate) fn block_span_at(
+        &self,
+        pick: impl Fn(&ContentControl) -> bool,
+    ) -> Option<BlockSpan> {
         let pid = self.selection.focus.para;
         self.block_spans()
             .into_iter()
@@ -266,9 +269,12 @@ impl Session {
                 focus: Pos::new(para, to),
             });
         }
-        let s = self
+        let Some(s) = self
             .block_span_at(|c| c.kind == ControlKind::RepeatingSection)
-            .or_else(|| self.block_span_at(|_| true))?;
+            .or_else(|| self.block_span_at(|_| true))
+        else {
+            return self.row_control_extent();
+        };
         let len = self.para_text(s.last).map_or(0, |t| t.len());
         Some(Selection {
             anchor: Pos::new(s.first, 0),

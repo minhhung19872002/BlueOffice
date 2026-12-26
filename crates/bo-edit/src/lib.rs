@@ -1505,6 +1505,8 @@ pub struct Session {
     doc: Document,
     selection: Selection,
     undo: Vec<Transaction>,
+    /// Undo steps from before an enforced editing restriction (§17.15.1.29).
+    held_undo: Vec<Transaction>,
     redo: Vec<Transaction>,
     /// Formatting applied to the next typed text (collapsed-selection formatting).
     pending: Option<RunProps>,
@@ -1595,6 +1597,7 @@ impl Session {
             doc,
             selection: Selection::default(),
             undo: Vec::new(),
+            held_undo: Vec::new(),
             redo: Vec::new(),
             pending: None,
             typing: false,
@@ -3394,6 +3397,7 @@ impl Session {
         crate::ops::record_ops(&t.ops, &self.doc, &mut self.changes);
         self.version += 1;
         self.undo.clear();
+        self.held_undo.clear();
         self.redo.clear();
         self.typing = false;
         let s = Selection {

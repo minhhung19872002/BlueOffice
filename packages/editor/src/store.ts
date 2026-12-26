@@ -158,6 +158,7 @@ export interface EditorState {
     | 'fontEffects'
     | 'phoneticGuide'
     | 'combineChars'
+    | 'encloseChars'
     | 'signatureLine'
     | 'signLine'
     | ReferenceDialogId

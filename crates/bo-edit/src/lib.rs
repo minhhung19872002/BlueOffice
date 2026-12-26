@@ -21,6 +21,7 @@ pub mod controls;
 pub mod cover;
 pub mod custom_xml;
 pub mod design;
+pub mod enclose;
 pub mod fields;
 pub mod find;
 pub mod forms;
@@ -4550,6 +4551,22 @@ impl Session {
             let props = para::props_at(&atoms, at.offset);
             let after = tx.insert_atoms(at, vec![(props, RunContent::PageBreak)])?;
             Ok(Selection::caret(tx.split(after)?))
+        })
+    }
+
+    /// Insert a column break at the caret (§17.3.3.1 br type="column"). The text after it stays
+    /// in the paragraph and goes on in the next column (the next page after the last one).
+    pub fn insert_column_break(&mut self) -> Result<Selection> {
+        self.leave_floating_object();
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            let at = tx.delete_range(a, b)?;
+            let (_, _, atoms) = tx.atoms(at.para)?;
+            let props = para::props_at(&atoms, at.offset);
+            Ok(Selection::caret(tx.insert_atoms(
+                at,
+                vec![(props, RunContent::ColumnBreak)],
+            )?))
         })
     }
 

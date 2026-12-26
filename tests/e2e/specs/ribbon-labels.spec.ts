@@ -214,7 +214,7 @@ test('Layout breaks menu inserts page and section breaks', async ({ page }) => {
   await page.keyboard.insertText('One');
   await page.getByRole('tab', { name: 'Layout', exact: true }).click();
   await page.getByTestId('layout.breaks-menu').click();
-  await expect(page.locator('[data-break]')).toHaveCount(6);
+  await expect(page.locator('[data-break]')).toHaveCount(7);
   await page.locator('[data-break="page"]').click();
   await expect(page.getByTestId('status-page')).toContainText('2');
   await page.getByTestId('layout.breaks-menu').click();

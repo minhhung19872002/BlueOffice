@@ -554,6 +554,7 @@
       "fontDialog": "Hiệu ứng ký tự…",
       "phoneticGuide": "Chú âm…",
       "combineChars": "Hai dòng trong một…",
+      "encloseChars": "Đóng khung ký tự…",
       "bold": "Đậm",
       "italic": "Nghiêng",
       "underline": "Gạch chân",
@@ -566,6 +567,9 @@
       "borders": "Viền",
       "strike": "Gạch ngang",
       "subscript": "Chỉ số dưới",
+      "allCaps": "Chữ hoa toàn bộ",
+      "smallCaps": "Chữ hoa nhỏ",
+      "doubleUnderline": "Gạch chân đôi",
       "superscript": "Chỉ số trên",
       "grow": "Tăng cỡ chữ",
       "shrink": "Giảm cỡ chữ",
@@ -632,6 +636,7 @@
       "screenshot": "Ảnh chụp màn hình",
       "screenClipping": "Cắt vùng màn hình",
       "textFromFile": "Văn bản từ tệp",
+      "columnBreak": "Ngắt cột",
       "pageBreak": "Ngắt trang",
       "blankPage": "Trang trắng",
       "sectionBreak": "Ngắt phần",
@@ -7480,6 +7485,23 @@
       },
       "sizePt": "Cỡ chữ chú âm (pt)",
       "raisePt": "Độ cao trên chữ (pt)"
+    },
+    "enclose": {
+      "title": "Đóng khung ký tự",
+      "text": "Chữ (một hoặc hai ký tự)",
+      "style": "Kiểu",
+      "styles": {
+        "none": "Không khung",
+        "shrink": "Thu nhỏ chữ",
+        "enlarge": "Phóng to khung"
+      },
+      "shape": "Khung",
+      "shapes": {
+        "circle": "Hình tròn",
+        "square": "Hình vuông",
+        "triangle": "Hình tam giác",
+        "diamond": "Hình thoi"
+      }
     },
     "combine": {
       "title": "Hai dòng trong một",
@@ -18509,6 +18531,8 @@
     "sectionHeading": "Ngắt section",
     "page": "Trang",
     "pageHint": "Đưa phần chữ sau sang trang mới.",
+    "column": "Cột",
+    "columnHint": "Đưa phần chữ sau sang đầu cột kế tiếp.",
     "textWrapping": "Xuống dòng",
     "textWrappingHint": "Tiếp tục chữ ở dòng sau, vẫn trong đoạn này.",
     "nextPage": "Trang kế tiếp",

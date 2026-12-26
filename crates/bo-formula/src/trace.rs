@@ -149,6 +149,23 @@ pub fn trace_formula(
     }
 }
 
+/// Areas the calls of `INDIRECT` and `OFFSET` in a formula name with the current values, in
+/// the order they are used (only those of the branches the formula takes).
+pub(crate) fn dynamic_references(
+    expr: &Expr,
+    provider: &dyn CellProvider,
+    at: CellId,
+    config: &EvalConfig,
+) -> Vec<Area> {
+    let rng = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
+    let mut ctx = Ctx::new(provider, at.sheet, at.row, at.col, config, &rng);
+    ctx.web = None;
+    ctx.dynamic = Some(Vec::new());
+    let v = ctx.eval(expr);
+    ctx.finalize(v);
+    ctx.dynamic.unwrap_or_default()
+}
+
 /// Whether a node needs no evaluation step.
 fn is_done(e: &Expr) -> bool {
     match e {

@@ -41,7 +41,15 @@ export const ANALYSIS_TOOL_IDS = [
 ] as const;
 export type AnalysisToolId = (typeof ANALYSIS_TOOL_IDS)[number];
 
-const DISTS = ['uniform', 'normal', 'bernoulli', 'binomial', 'poisson', 'discrete'] as const;
+const DISTS = [
+  'uniform',
+  'normal',
+  'bernoulli',
+  'binomial',
+  'poisson',
+  'patterned',
+  'discrete',
+] as const;
 type DistKind = (typeof DISTS)[number];
 
 const TWO_SAMPLE: AnalysisToolId[] = [
@@ -101,6 +109,14 @@ export interface AnalysisForm {
   regConfidence: boolean;
   residuals: boolean;
   stdResiduals: boolean;
+  residualPlots: boolean;
+  lineFitPlots: boolean;
+  normalPlot: boolean;
+  chart: boolean;
+  /** Patterned numbers: bounds and step are `p1`, `p2` and this. */
+  step: string;
+  each: string;
+  times: string;
   inverse: boolean;
 }
 
@@ -111,6 +127,7 @@ const DIST_DEFAULTS: Record<DistKind, [string, string]> = {
   bernoulli: ['0.5', ''],
   binomial: ['0.5', '10'],
   poisson: ['1', ''],
+  patterned: ['1', '10'],
   discrete: ['', ''],
 };
 
@@ -121,6 +138,7 @@ const DIST_PARAMS: Record<DistKind, string[]> = {
   bernoulli: ['p'],
   binomial: ['p', 'trials'],
   poisson: ['lambda'],
+  patterned: ['from', 'to'],
   discrete: [],
 };
 
@@ -141,6 +159,15 @@ function dist(f: AnalysisForm): AnalysisRandomDist {
       return { kind: 'binomial', p: a, trials: Math.trunc(b) };
     case 'poisson':
       return { kind: 'poisson', lambda: a };
+    case 'patterned':
+      return {
+        kind: 'patterned',
+        from: a,
+        to: b,
+        step: num(f.step),
+        each: Math.trunc(num(f.each)),
+        times: Math.trunc(num(f.times)),
+      };
     case 'discrete':
       return { kind: 'discrete' };
   }
@@ -201,6 +228,7 @@ export function toolSpec(f: AnalysisForm): AnalysisTool | null {
         labels: f.labels,
         damping: num(f.damping),
         stdErrors: f.stdErrors,
+        chart: f.chart,
       };
       break;
     case 'movingAverage':
@@ -209,16 +237,24 @@ export function toolSpec(f: AnalysisForm): AnalysisTool | null {
         labels: f.labels,
         interval: Math.trunc(num(f.interval)),
         stdErrors: f.stdErrors,
+        chart: f.chart,
       };
       break;
     case 'histogram':
-      spec = { tool: 'histogram', labels: f.labels, pareto: f.pareto, cumulative: f.cumulative };
+      spec = {
+        tool: 'histogram',
+        labels: f.labels,
+        pareto: f.pareto,
+        cumulative: f.cumulative,
+        chart: f.chart,
+      };
       break;
     case 'random':
       spec = {
         tool: 'random',
         columns: Math.trunc(num(f.columns)),
-        count: Math.trunc(num(f.count)),
+        // Patterned numbers are as many as their pattern makes.
+        count: f.dist === 'patterned' ? 1 : Math.trunc(num(f.count)),
         seed: seedOf(f.seed),
         dist: dist(f),
       };
@@ -242,6 +278,9 @@ export function toolSpec(f: AnalysisForm): AnalysisTool | null {
         confidence: f.regConfidence ? num(f.confidence) / 100 : 0.95,
         residuals: f.residuals,
         stdResiduals: f.stdResiduals,
+        residualPlots: f.residualPlots,
+        lineFitPlots: f.lineFitPlots,
+        normalPlot: f.normalPlot,
       };
       break;
     case 'fourier':
@@ -329,6 +368,13 @@ export function AnalysisDialog({
     regConfidence: false,
     residuals: false,
     stdResiduals: false,
+    residualPlots: false,
+    lineFitPlots: false,
+    normalPlot: false,
+    chart: false,
+    step: '1',
+    each: '1',
+    times: '1',
     inverse: false,
   });
   const [output, setOutput] = useState<'newSheet' | 'cell'>('newSheet');
@@ -482,16 +528,18 @@ export function AnalysisDialog({
         {tool === 'movingAverage' && text('interval', tl('interval'))}
         {(tool === 'expSmoothing' || tool === 'movingAverage') &&
           check('stdErrors', tl('stdErrors'))}
+        {(tool === 'expSmoothing' || tool === 'movingAverage') && check('chart', tl('chart'))}
         {tool === 'histogram' && (
           <>
             {check('pareto', tl('pareto'))}
             {check('cumulative', tl('cumulative'))}
+            {check('chart', tl('chart'))}
           </>
         )}
         {tool === 'random' && (
           <>
             {text('columns', tl('variables'))}
-            {text('count', tl('count'))}
+            {f.dist !== 'patterned' && text('count', tl('count'))}
             <label>
               {tl('distribution')}
               <select
@@ -513,7 +561,15 @@ export function AnalysisDialog({
             {DIST_PARAMS[f.dist].map((p, i) =>
               text(i === 0 ? 'p1' : 'p2', t(`sheetEditor.analysis.params.${p}`)),
             )}
-            {text('seed', tl('seed'))}
+            {f.dist === 'patterned' ? (
+              <>
+                {text('step', t('sheetEditor.analysis.params.step'))}
+                {text('each', t('sheetEditor.analysis.params.each'))}
+                {text('times', t('sheetEditor.analysis.params.times'))}
+              </>
+            ) : (
+              text('seed', tl('seed'))
+            )}
           </>
         )}
         {tool === 'sampling' && (
@@ -542,6 +598,9 @@ export function AnalysisDialog({
             {f.regConfidence && text('confidence', tl('confidence'))}
             {check('residuals', tl('residuals'))}
             {check('stdResiduals', tl('stdResiduals'))}
+            {check('residualPlots', tl('residualPlots'))}
+            {check('lineFitPlots', tl('lineFitPlots'))}
+            {check('normalPlot', tl('normalPlot'))}
           </>
         )}
         {tool === 'fourier' && check('inverse', tl('inverse'))}

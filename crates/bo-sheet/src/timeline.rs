@@ -319,8 +319,7 @@ fn is_date_field(wb: &Workbook, f: &bo_model::sheet::PivotCacheField) -> bool {
 /// index on the sheet.
 ///
 /// # Errors
-/// An unknown pivot table or field, a field without dates, or a pivot table over the data
-/// model.
+/// An unknown pivot table or field, or a field without dates.
 pub fn insert_timeline(
     wb: &mut Workbook,
     sheet: usize,
@@ -339,9 +338,7 @@ pub fn insert_timeline(
         .and_then(|s| s.pivots.get(pivot))
         .ok_or("no such pivot table")?;
     let (cache_id, pivot_name) = (pt.cache_id, pt.name.clone());
-    if crate::datamodel::pivot::is_model_cache(wb, cache_id) {
-        return Err("not available for a pivot table over the data model".into());
-    }
+    let model = crate::datamodel::pivot::is_model_cache(wb, cache_id);
     let f = wb
         .pivot_caches
         .iter()
@@ -360,8 +357,12 @@ pub fn insert_timeline(
     if let Some(c) = wb.pivot_caches.iter_mut().find(|c| c.cache_id == cache_id) {
         c.timeline_data = true;
     }
-    let clean: String = f
-        .name
+    // Over the data model a field is `Table[Column]`: the timeline shows the column.
+    let caption = match f.name.split_once('[') {
+        Some((_, c)) if model => c.strip_suffix(']').unwrap_or(c).to_owned(),
+        _ => f.name.clone(),
+    };
+    let clean: String = caption
         .chars()
         .map(|c| if c.is_alphanumeric() { c } else { '_' })
         .collect();
@@ -384,7 +385,7 @@ pub fn insert_timeline(
     } else {
         stem
     };
-    let name = crate::slicer::frame_name(wb, &f.name);
+    let name = crate::slicer::frame_name(wb, &caption);
     wb.defined_names.push(bo_model::sheet::DefinedName {
         name: cache.clone(),
         formula: "#N/A".into(),
@@ -393,7 +394,7 @@ pub fn insert_timeline(
     let list = &mut wb.sheets[sheet].timelines;
     list.push(bo_model::sheet::Timeline {
         name,
-        caption: f.name.clone(),
+        caption,
         cache,
         field: f.name,
         pivots: vec![pivot_name],

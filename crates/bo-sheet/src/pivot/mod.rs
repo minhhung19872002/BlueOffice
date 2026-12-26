@@ -647,7 +647,7 @@ fn render(
         .ok_or("no such pivot table")?;
     // A pivot table over the data model: its cache is rebuilt from the model first.
     let model = if crate::datamodel::pivot::is_model_cache(wb, cache_id) {
-        Some(crate::datamodel::pivot::sync(wb, cache_id)?)
+        Some(crate::datamodel::pivot::sync(wb, cache_id, labels)?)
     } else {
         None
     };
@@ -659,8 +659,7 @@ fn render(
         .ok_or("pivot cache missing")?;
     let mut lay = match &model {
         Some(m) => {
-            let mut spec = PivotSpec::of(&pt);
-            m.effective_spec(wb, &mut spec, labels);
+            let spec = PivotSpec::of_in(wb, &pt);
             compute::Engine::with_measures(cache, &spec, labels, date_system(wb), Some(m))?
                 .layout()?
         }
@@ -1102,8 +1101,8 @@ pub(crate) fn render_pivot(
     render(wb, sheet, index, labels)
 }
 
-/// Grouping, calculated fields / items and source changes are not available over the
-/// data model.
+/// Calculated items, source changes and the records of a cell are not available over the data
+/// model.
 fn refuse_model(wb: &Workbook, cache_id: u32) -> Result<(), String> {
     if crate::datamodel::pivot::is_model_cache(wb, cache_id) {
         return Err("not available for a pivot table over the data model".into());
@@ -1170,10 +1169,14 @@ pub(crate) fn remap_pivot(pt: &mut PivotTable, remap: &dyn Fn(u32) -> Option<u32
     pt.dirty = true;
 }
 
-/// Recompute the bounds (when automatic) and captions of every range group.
+/// Value bounds of a field ([`group::value_bounds`]).
+type Bounds = Option<(f64, f64, bool, bool)>;
+
+/// Recompute the bounds (when automatic) and captions of every range group from the bounds of
+/// the values of its base field.
 fn regroup(
     fields: &mut [PivotCacheField],
-    records: &[Vec<CellValue>],
+    bounds: &dyn Fn(usize) -> Bounds,
     labels: &PivotLabels,
     sys: DateSystem,
 ) {
@@ -1185,12 +1188,7 @@ fn regroup(
             continue;
         };
         let base = g.base.unwrap_or(i as u32) as usize;
-        let Some((lo, hi, ints, blank)) = group::value_bounds(
-            records
-                .iter()
-                .map(|rec| rec.get(base).unwrap_or(&CellValue::Empty)),
-            sys,
-        ) else {
+        let Some((lo, hi, ints, blank)) = bounds(base) else {
             continue;
         };
         let (lo, hi) = if r.dates {
@@ -1211,6 +1209,68 @@ fn regroup(
             ..g
         });
     }
+}
+
+/// Point the manual groups at the items their base fields have now: `discretePr` (§18.10.1.26)
+/// is one group per item, by position. New items show as themselves.
+fn realign_groups(fields: &mut [PivotCacheField], old: &[PivotCacheField]) {
+    for i in 0..fields.len() {
+        let Some(mut g) = (fields[i].group.clone()).filter(|g| !g.discrete.is_empty()) else {
+            continue;
+        };
+        let base = g.base.unwrap_or(i as u32) as usize;
+        let Some(now) = fields.get(base) else {
+            continue;
+        };
+        let name = now.name.to_lowercase();
+        let Some(was) = (old.iter()).find(|f| !f.derived && f.name.to_lowercase() == name) else {
+            continue;
+        };
+        let group_of: HashMap<PivotItemKey, u32> = (was.items.iter().zip(&g.discrete))
+            .map(|(v, x)| (PivotItemKey::of(v), *x))
+            .collect();
+        let mut discrete = Vec::with_capacity(now.items.len());
+        for v in &now.items {
+            let key = PivotItemKey::of(v);
+            let x = group_of.get(&key).copied().unwrap_or_else(|| {
+                let at = g.items.iter().position(|x| PivotItemKey::of(x) == key);
+                at.unwrap_or_else(|| {
+                    g.items.push(v.clone());
+                    g.items.len() - 1
+                }) as u32
+            });
+            discrete.push(x);
+        }
+        g.discrete = discrete;
+        fields[i].group = Some(g);
+    }
+}
+
+/// [`regroup`] and [`realign_groups`] of a data model cache: the values of a field are its
+/// items, which include those no record uses.
+pub(crate) fn regroup_items(
+    fields: &mut [PivotCacheField],
+    old: &[PivotCacheField],
+    labels: &PivotLabels,
+    sys: DateSystem,
+) {
+    realign_groups(fields, old);
+    let bounds: Vec<Bounds> = fields
+        .iter()
+        .map(|f| {
+            f.group.as_ref()?;
+            group::value_bounds(f.items.iter(), sys)
+        })
+        .collect();
+    regroup(fields, &|i| bounds.get(i).copied().flatten(), labels, sys);
+}
+
+/// The cache fields a calculated field's formula names (none when it does not compile).
+pub(crate) fn formula_fields(formula: &str, fields: &[PivotCacheField]) -> Vec<u32> {
+    calc::compile(formula, fields).map_or_else(
+        |_| Vec::new(),
+        |c| c.refs.into_iter().map(|(_, f)| f).collect(),
+    )
 }
 
 /// Rebuild the cache of pivot `index` from its source and re-render every
@@ -1310,7 +1370,14 @@ fn refresh_cache(
             g.par = g.par.and_then(|b| map.get(b as usize).copied().flatten());
         }
     }
-    regroup(&mut fields, &records, labels, sys);
+    realign_groups(&mut fields, &old);
+    let bounds = |i: usize| {
+        let values = records
+            .iter()
+            .map(|rec| rec.get(i).unwrap_or(&CellValue::Empty));
+        group::value_bounds(values, sys)
+    };
+    regroup(&mut fields, &bounds, labels, sys);
     // Calculated items follow their field and stay items of it (§18.10.1.8).
     let mut calcs = wb.pivot_caches[ci].calculated_items.clone();
     calcs.retain_mut(|c| match map.get(c.field as usize).copied().flatten() {
@@ -1550,6 +1617,35 @@ fn remove_cache_fields(wb: &mut Workbook, cache_id: u32, gone: &[u32]) -> Result
     Ok(())
 }
 
+/// The name of a new grouping field `base` of field `of`, not yet used by the cache: over
+/// the data model it is a column of the same table (`Table[base]`).
+fn group_name(cache: &PivotCache, of: u32, base: &str) -> String {
+    let table = (cache.model)
+        .then(|| cache.fields.get(of as usize)?.name.split_once('['))
+        .flatten()
+        .map(|(t, _)| t);
+    let Some(table) = table else {
+        return unique_name(cache, base);
+    };
+    // One more candidate than there are fields: one of them is free.
+    (1..=cache.fields.len() + 1)
+        .map(|n| match n {
+            1 => format!("{table}[{base}]"),
+            n => format!("{table}[{base}{n}]"),
+        })
+        .find(|cand| {
+            let l = cand.to_lowercase();
+            cache.fields.iter().all(|f| f.name.to_lowercase() != l)
+        })
+        .unwrap_or_default()
+}
+
+/// Field `field` of the cache is a measure of the data model.
+fn is_measure(cache: &PivotCache, field: u32) -> bool {
+    cache.model
+        && (cache.fields.get(field as usize)).is_some_and(|f| !f.derived && f.name.starts_with('['))
+}
+
 /// A field name not yet used by the cache.
 fn unique_name(cache: &PivotCache, base: &str) -> String {
     let taken = |n: &str| {
@@ -1583,7 +1679,6 @@ pub fn group_field(
     labels: &PivotLabels,
 ) -> Result<(), String> {
     let cache_id = ensure_records(wb, sheet, index, labels)?;
-    refuse_model(wb, cache_id)?;
     let sys = date_system(wb);
     {
         let cache = cache_mut(wb, cache_id)?;
@@ -1591,7 +1686,7 @@ pub fn group_field(
             .fields
             .get(field as usize)
             .ok_or("unknown pivot field")?;
-        if f.derived || f.formula.is_some() {
+        if f.derived || f.formula.is_some() || is_measure(cache, field) {
             return Err("only a source field can be grouped".into());
         }
     }
@@ -1613,11 +1708,16 @@ pub fn group_field(
     };
     remove_cache_fields(wb, cache_id, &gone)?;
     let cache = cache_mut(wb, cache_id)?;
-    let values: Vec<CellValue> = cache
-        .records
-        .iter()
-        .map(|r| r.get(field as usize).cloned().unwrap_or_default())
-        .collect();
+    let values: Vec<CellValue> = if cache.model {
+        // Items of a dimension may have no record.
+        cache.fields[field as usize].items.clone()
+    } else {
+        cache
+            .records
+            .iter()
+            .map(|r| r.get(field as usize).cloned().unwrap_or_default())
+            .collect()
+    };
     let mut added: Vec<u32> = Vec::new();
     match req {
         GroupRequest::None => {
@@ -1724,7 +1824,7 @@ pub fn group_field(
                     PivotGroupBy::Minutes => &labels.minutes_field,
                     _ => &labels.months_field,
                 };
-                let name = unique_name(cache, name);
+                let name = group_name(cache, field, name);
                 let r = range(*by);
                 let items = group::range_items(&r, true, blank, labels, sys);
                 let par = (j > 0).then(|| first_new + j as u32 - 1);
@@ -1799,7 +1899,6 @@ pub fn set_calculated_field(
     labels: &PivotLabels,
 ) -> Result<u32, String> {
     let cache_id = ensure_records(wb, sheet, index, labels)?;
-    refuse_model(wb, cache_id)?;
     let name = name.trim();
     if name.is_empty() {
         return Err("the field needs a name".into());
@@ -2129,7 +2228,12 @@ fn store_discrete(
         }
     } else {
         {
-            let name = unique_name(cache, &cache.fields[base as usize].name.clone());
+            let own = &cache.fields[base as usize].name;
+            let own = match own.split_once('[') {
+                Some((_, c)) if cache.model => c.strip_suffix(']').unwrap_or(c),
+                _ => own,
+            };
+            let name = group_name(cache, base, own);
             cache.fields.push(PivotCacheField {
                 name,
                 derived: true,
@@ -2173,8 +2277,10 @@ pub fn group_items(
     labels: &PivotLabels,
 ) -> Result<u32, String> {
     let cache_id = ensure_records(wb, sheet, index, labels)?;
-    refuse_model(wb, cache_id)?;
     let cache = cache_mut(wb, cache_id)?;
+    if is_measure(cache, field) {
+        return Err("only a source field can be grouped".into());
+    }
     if cache.calculated_items.iter().any(|c| c.field == field) {
         return Err("a field with calculated items cannot be grouped".into());
     }

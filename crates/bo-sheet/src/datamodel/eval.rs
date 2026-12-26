@@ -14,11 +14,12 @@
 //!   of a table (evaluated in the outer context) and a condition over one column replaces the
 //!   filters of that column (`Table[Column] = "x"`).
 
+pub use super::check::{check, CheckError, Kind};
 use super::expr::{Expr, Op, FUNCTIONS};
 use super::{Key, ModelData};
 use bo_model::sheet::{CellError, CellValue};
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// A value of the language.
@@ -126,11 +127,45 @@ impl Filter {
     }
 }
 
+/// A column of a filter: table, column and code of every value.
+pub type CodedColumn = (usize, usize, Rc<HashMap<Key, u32>>);
+
+/// A filter on combinations of columns, possibly of several tables: the row and column
+/// items a label, value or top-N filter of a report left visible. A row passes when the
+/// combination of its values — in the columns its table reaches — is one of those kept.
+#[derive(Debug, Clone)]
+pub struct Tuples {
+    /// Table, column and code of every value (values of one report item share a code).
+    pub cols: Vec<CodedColumn>,
+    /// Combinations kept, one code per column.
+    pub keep: Rc<HashSet<Vec<u32>>>,
+}
+
+impl Tuples {
+    /// Code of a value that belongs to no item.
+    const NONE: u32 = u32::MAX;
+
+    /// The filter on the columns `on` (indexes in [`Tuples::cols`]) alone.
+    fn project(&self, on: &[usize]) -> Rc<HashSet<Vec<u32>>> {
+        if on.len() == self.cols.len() {
+            return Rc::clone(&self.keep);
+        }
+        Rc::new(
+            self.keep
+                .iter()
+                .map(|k| on.iter().map(|i| k[*i]).collect())
+                .collect(),
+        )
+    }
+}
+
 /// A filter context.
 #[derive(Debug, Clone, Default)]
 pub struct Context {
     /// Filters (all must pass).
     pub filters: Vec<Filter>,
+    /// Filters on combinations of columns (all must pass).
+    pub tuples: Vec<Tuples>,
     /// Relationships activated by `USERELATIONSHIP`.
     pub use_rels: Vec<usize>,
 }
@@ -144,6 +179,20 @@ impl Context {
             keys: Rc::new(values.iter().map(Key::of).collect()),
             exclude: false,
         });
+    }
+
+    /// Remove the filters on the columns `gone` names from the combinations.
+    fn free_tuples(&mut self, gone: impl Fn(usize, usize) -> bool) {
+        for t in &mut self.tuples {
+            let on: Vec<usize> = (0..t.cols.len())
+                .filter(|i| !gone(t.cols[*i].0, t.cols[*i].1))
+                .collect();
+            if on.len() < t.cols.len() {
+                t.keep = t.project(&on);
+                t.cols = on.iter().map(|i| t.cols[*i].clone()).collect();
+            }
+        }
+        self.tuples.retain(|t| !t.cols.is_empty());
     }
 
     /// Drop the rows of `table` whose `col` is one of `values`.
@@ -290,11 +339,14 @@ impl<'a> Evaluator<'a> {
     #[must_use]
     pub fn visible(&self, t: usize, ctx: &Context) -> Option<Vec<bool>> {
         let filtered: HashSet<usize> = ctx.filters.iter().map(Filter::table).collect();
-        if filtered.is_empty() {
+        if filtered.is_empty() && ctx.tuples.is_empty() {
             return None;
         }
         let reach = self.md.reachable(t, &ctx.use_rels);
-        if !reach.iter().any(|(u, _)| filtered.contains(u)) {
+        let reached = |u: usize| reach.iter().any(|(x, _)| *x == u);
+        if !filtered.iter().any(|u| reached(*u))
+            && !(ctx.tuples.iter()).any(|x| x.cols.iter().any(|c| reached(c.0)))
+        {
             return None;
         }
         let n = self.md.tables[t].rows.len();
@@ -314,18 +366,37 @@ impl<'a> Evaluator<'a> {
                 if !*v {
                     continue;
                 }
-                let mut cur = Some(r as u32);
-                for ri in path {
-                    cur = cur.and_then(|x| {
-                        self.md.rels[*ri]
-                            .as_ref()
-                            .and_then(|rel| rel.map.get(x as usize).copied().flatten())
-                    });
-                }
-                *v = match cur {
+                *v = match self.md.follow(r as u32, path) {
                     Some(x) => mask.get(x as usize).copied().unwrap_or(false),
                     None => blank_ok,
                 };
+            }
+        }
+        for x in &ctx.tuples {
+            // The columns `t` reaches; the others do not filter it.
+            let on: Vec<(usize, &Vec<usize>)> = (x.cols.iter().enumerate())
+                .filter_map(|(i, c)| {
+                    let (_, path) = reach.iter().find(|(u, _)| *u == c.0)?;
+                    Some((i, path))
+                })
+                .collect();
+            if on.is_empty() {
+                continue;
+            }
+            let keep = x.project(&on.iter().map(|(i, _)| *i).collect::<Vec<_>>());
+            let mut code = vec![Tuples::NONE; on.len()];
+            for (r, v) in vis.iter_mut().enumerate() {
+                if !*v {
+                    continue;
+                }
+                for (slot, (i, path)) in code.iter_mut().zip(&on) {
+                    let (u, c, codes) = &x.cols[*i];
+                    let key = (self.md.follow(r as u32, path))
+                        .and_then(|k| self.md.tables[*u].rows.get(k as usize)?.get(*c))
+                        .map_or(Key::Empty, Key::of);
+                    *slot = codes.get(&key).copied().unwrap_or(Tuples::NONE);
+                }
+                *v = keep.contains(&code);
             }
         }
         Some(vis)
@@ -361,6 +432,7 @@ impl<'a> Evaluator<'a> {
         let mut c = ctx.clone();
         for &(t, r) in rows {
             c.filters.retain(|f| f.table() != t);
+            c.free_tuples(|u, _| u == t);
             c.filters.push(Filter::Row { table: t, row: r });
         }
         c
@@ -580,14 +652,7 @@ impl<'a> Evaluator<'a> {
                     }
                     let reach = self.md.reachable(t, &ctx.use_rels);
                     if let Some((_, path)) = reach.iter().find(|(x, _)| *x == u) {
-                        let mut cur = Some(r as u32);
-                        for ri in path {
-                            cur = cur.and_then(|x| {
-                                self.md.rels[*ri]
-                                    .as_ref()
-                                    .and_then(|rel| rel.map.get(x as usize).copied().flatten())
-                            });
-                        }
+                        let cur = self.md.follow(r as u32, path);
                         return cur.map_or(V::Blank, |x| self.cell(u, x as usize, c));
                     }
                 }
@@ -647,6 +712,7 @@ impl<'a> Evaluator<'a> {
                     let (t, c) = tri!(self.col(table, column));
                     new.filters
                         .retain(|x| !matches!(x, Filter::Values { table, col, .. } if *table == t && *col == c));
+                    new.free_tuples(|u, x| (u, x) == (t, c));
                 }
                 ("ALL", [Expr::Table(name)]) => {
                     let t = tri!(self.md.table(name).ok_or(V::Err(CellError::Name)));
@@ -658,6 +724,7 @@ impl<'a> Evaluator<'a> {
                         .map(|(u, _)| u)
                         .collect();
                     new.filters.retain(|x| !reach.contains(&x.table()));
+                    new.free_tuples(|u, _| reach.contains(&u));
                 }
                 (
                     "USERELATIONSHIP",
@@ -691,6 +758,7 @@ impl<'a> Evaluator<'a> {
                 Expr::Call(f, _) if f == "FILTER" => {
                     let (t, mask) = tri!(self.table_expr(m, &outer, &[]));
                     new.filters.retain(|x| x.table() != t);
+                    new.free_tuples(|u, _| u == t);
                     new.filters.push(Filter::Rows {
                         table: t,
                         rows: Rc::new(mask),
@@ -727,6 +795,7 @@ impl<'a> Evaluator<'a> {
                         new.filters.retain(
                             |x| !matches!(x, Filter::Values { table, col, .. } if *table == t && *col == c),
                         );
+                        new.free_tuples(|u, x| (u, x) == (t, c));
                         new.filters.push(Filter::Values {
                             table: t,
                             col: c,
@@ -735,6 +804,7 @@ impl<'a> Evaluator<'a> {
                         });
                     } else {
                         new.filters.retain(|x| x.table() != t);
+                        new.free_tuples(|u, _| u == t);
                         new.filters.push(Filter::Rows {
                             table: t,
                             rows: Rc::new(mask),
@@ -744,6 +814,54 @@ impl<'a> Evaluator<'a> {
             }
         }
         self.eval(&args[0], &new, &[])
+    }
+}
+
+/// Measure `mi` is certainly blank in a context where no row of table `t` is visible.
+/// Expressions that change the context (`CALCULATE`, `ALL`) or read other tables are not
+/// certain.
+#[must_use]
+pub fn blank_without_rows(md: &ModelData, mi: usize, t: usize) -> bool {
+    fn blank(md: &ModelData, e: &Expr, t: usize, depth: usize) -> bool {
+        let own = |name: &str| md.table(name) == Some(t);
+        // A table expression over the visible rows of `t`.
+        let rows = |e: &Expr| match e {
+            Expr::Table(n) => own(n),
+            Expr::Call(f, a) if f == "FILTER" => {
+                matches!(a.first(), Some(Expr::Table(n)) if own(n))
+            }
+            _ => false,
+        };
+        let sub = |e: &Expr| blank(md, e, t, depth);
+        match e {
+            Expr::Bracket(n) => {
+                depth < MAX_DEPTH
+                    && md
+                        .def
+                        .measure(n)
+                        .and_then(|i| md.measures.get(i)?.as_ref().ok())
+                        .is_some_and(|x| blank(md, x, t, depth + 1))
+            }
+            Expr::Neg(a) | Expr::Bin(Op::Div, a, _) => sub(a),
+            Expr::Bin(Op::Add | Op::Sub, a, b) => sub(a) && sub(b),
+            Expr::Bin(Op::Mul, a, b) => sub(a) || sub(b),
+            Expr::Call(f, a) => match (f.as_str(), a.as_slice()) {
+                (
+                    "SUM" | "AVERAGE" | "MIN" | "MAX" | "COUNT" | "COUNTA" | "DISTINCTCOUNT",
+                    [Expr::Col { table, .. }],
+                ) => own(table),
+                ("COUNTROWS", [x]) | ("SUMX" | "AVERAGEX" | "MINX" | "MAXX", [x, _]) => rows(x),
+                ("DIVIDE" | "ROUND", [x, _]) | ("ABS", [x]) | ("IF", [_, x]) => sub(x),
+                ("IF", [_, x, y]) => sub(x) && sub(y),
+                ("BLANK", _) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+    match md.measures.get(mi) {
+        Some(Ok(e)) => blank(md, e, t, 0),
+        _ => false,
     }
 }
 
@@ -832,131 +950,5 @@ fn binary(op: Op, x: &V, y: &V) -> V {
                 }
             }
         }
-    }
-}
-
-/// A problem found by [`check`]: message and character range (`0..0` when not tied to a
-/// position).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CheckError {
-    /// What is wrong.
-    pub message: String,
-    /// First character.
-    pub start: usize,
-    /// One past the last character.
-    pub end: usize,
-}
-
-/// What an expression is written for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    /// A measure (filter context).
-    Measure,
-    /// A calculated column of the given table (row context).
-    Column(usize),
-}
-
-/// Check `src` against the model: syntax, tables, columns, functions and their argument
-/// counts, measures (a measure may not use itself, `self_measure`).
-///
-/// # Errors
-/// The first problem.
-pub fn check(
-    md: &ModelData,
-    src: &str,
-    kind: Kind,
-    self_measure: Option<&str>,
-) -> Result<Expr, CheckError> {
-    let e = super::expr::parse(src).map_err(|p| CheckError {
-        message: p.message,
-        start: p.start,
-        end: p.end,
-    })?;
-    let at = |message: String| CheckError {
-        message,
-        start: 0,
-        end: 0,
-    };
-    let mut problem: Option<CheckError> = None;
-    let mut visit = |x: &Expr| {
-        if problem.is_some() {
-            return;
-        }
-        match x {
-            Expr::Col { table, column } => {
-                if md.table(table).is_none() {
-                    problem = Some(at(format!("unknown table {table}")));
-                } else if md.column(table, column).is_none() {
-                    problem = Some(at(format!("unknown column {table}[{column}]")));
-                }
-            }
-            Expr::Table(t) => {
-                if md.table(t).is_none() {
-                    problem = Some(at(format!("unknown table {t}")));
-                }
-            }
-            Expr::Bracket(n) => {
-                if self_measure.is_some_and(|s| s.eq_ignore_ascii_case(n)) {
-                    problem = Some(at(format!("measure [{n}] refers to itself")));
-                    return;
-                }
-                let col = match kind {
-                    Kind::Column(t) => md.tables[t].column(n).is_some(),
-                    Kind::Measure => false,
-                };
-                if md.def.measure(n).is_none() && !col {
-                    problem = Some(at(format!("unknown measure or column [{n}]")));
-                }
-            }
-            Expr::Call(name, args) => match FUNCTIONS.iter().find(|(f, _, _)| f == name) {
-                None => problem = Some(at(format!("unknown function {name}"))),
-                Some((_, lo, hi)) if args.len() < *lo || args.len() > *hi => {
-                    problem = Some(at(format!("wrong number of arguments for {name}")));
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-    };
-    walk(&e, &mut visit);
-    if let Some(p) = problem {
-        return Err(p);
-    }
-    // Indirect self reference through other measures.
-    if let Some(me) = self_measure {
-        let mut seen: Vec<String> = Vec::new();
-        let mut todo: Vec<String> = e.brackets().iter().map(|s| s.to_lowercase()).collect();
-        while let Some(n) = todo.pop() {
-            if n == me.to_lowercase() {
-                return Err(at(format!("measure [{me}] refers to itself")));
-            }
-            if seen.contains(&n) {
-                continue;
-            }
-            seen.push(n.clone());
-            if let Some(mi) = md.def.measure(&n) {
-                if let Some(Ok(x)) = md.measures.get(mi) {
-                    todo.extend(x.brackets().iter().map(|s| s.to_lowercase()));
-                }
-            }
-        }
-    }
-    Ok(e)
-}
-
-fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
-    f(e);
-    match e {
-        Expr::Neg(a) => walk(a, f),
-        Expr::Bin(_, a, b) => {
-            walk(a, f);
-            walk(b, f);
-        }
-        Expr::Call(_, args) => {
-            for a in args {
-                walk(a, f);
-            }
-        }
-        _ => {}
     }
 }

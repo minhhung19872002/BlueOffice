@@ -20,6 +20,7 @@ bo-crypto = { path = "../crates/bo-crypto" }
 bo-odf = { path = "../crates/bo-odf" }
 bo-encoding = { path = "../crates/bo-encoding" }
 bo-opc = { path = "../crates/bo-opc" }
+bo-drawingml = { path = "../crates/bo-drawingml" }
 bo-docx = { path = "../crates/bo-docx" }
 bo-xlsx = { path = "../crates/bo-xlsx" }
 bo-pptx = { path = "../crates/bo-pptx" }
@@ -149,6 +150,13 @@ bench = false
 [[bin]]
 name = "flat_opc"
 path = "fuzz_targets/flat_opc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "drawingml"
+path = "fuzz_targets/drawingml.rs"
 test = false
 doc = false
 bench = false

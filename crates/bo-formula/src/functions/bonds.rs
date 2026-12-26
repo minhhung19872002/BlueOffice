@@ -744,7 +744,7 @@ fn dollarfr(ctx: &mut Ctx, args: &[Value]) -> R {
 
 fn fvschedule(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut p = ctx.num(&args[0])?;
-    for r in flatten(ctx, &args[1]) {
+    for r in flatten(ctx, &args[1])? {
         match r {
             Value::Number(r) => p *= 1.0 + r,
             Value::Empty => {}
@@ -768,7 +768,7 @@ fn ispmt(ctx: &mut Ctx, args: &[Value]) -> R {
 
 fn mirr(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut v = Vec::new();
-    for x in flatten(ctx, &args[0]) {
+    for x in flatten(ctx, &args[0])? {
         match x {
             Value::Number(n) => v.push(n),
             Value::Error(e) => return Err(e),

@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkText,
+  errorParts,
   MeasuresDialog,
   ModelTablesDialog,
   RelationshipsDialog,
@@ -277,5 +278,41 @@ describe('data model dialogs', () => {
       name: 'Category',
       expression: 'RELATED(Products[Category])',
     });
+  });
+});
+
+describe('formula errors', () => {
+  const failed = (start: number, end: number) => ({
+    ok: false,
+    error: { message: 'unknown column', start, end },
+  });
+
+  it('cuts the formula at the characters the engine counts', () => {
+    expect(errorParts('SUM(Sales[X])', failed(4, 12))).toEqual({
+      from: 4,
+      before: 'SUM(',
+      bad: 'Sales[X]',
+      after: ')',
+    });
+    // The emoji is one character for the engine and two units in a text box.
+    expect(errorParts('"😀" & [X]', failed(6, 9))).toMatchObject({ from: 7, bad: '[X]' });
+    expect(errorParts('SUM(', failed(4, 5))).toMatchObject({ from: 4, bad: '', after: '' });
+    expect(errorParts('1', failed(0, 0))).toBeNull();
+    expect(errorParts('1', { ok: true })).toBeNull();
+  });
+
+  it('marks the wrong characters and selects them in the formula box', async () => {
+    const host = {
+      exec: vi.fn(async () => failed(4, 12)),
+    } as unknown as SheetHost;
+    wrap(<MeasuresDialog host={host} info={info} edit={vi.fn()} onClose={() => undefined} />);
+    fireEvent.click(screen.getByTestId('model-measure-new'));
+    const box = screen.getByTestId<HTMLTextAreaElement>('model-measure-expression');
+    fireEvent.change(box, { target: { value: 'SUM(Sales[X])' } });
+    const mark = await screen.findByTestId('model-measure-error-mark');
+    expect(mark.textContent).toBe('Sales[X]');
+    expect(box.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.click(screen.getByTestId('model-measure-error-select'));
+    expect([box.selectionStart, box.selectionEnd]).toEqual([4, 12]);
   });
 });

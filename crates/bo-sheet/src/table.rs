@@ -138,7 +138,7 @@ fn clear(ws: &mut Worksheet, row: u32, col: u32) {
 }
 
 /// A name unique among `names` (case-insensitive): `base`, `base2`, `base3`, …
-fn unique_name(base: &str, names: &[String]) -> String {
+pub(crate) fn unique_name(base: &str, names: &[String]) -> String {
     let mut name = base.to_owned();
     let mut n = 2;
     while names
@@ -292,15 +292,15 @@ pub fn valid_table_name(name: &str) -> bool {
 
 /// Where a formula lives: sheet and cell (`None` for defined names).
 #[derive(Clone, Copy)]
-struct Site {
-    sheet: Option<usize>,
+pub(crate) struct Site {
+    pub(crate) sheet: Option<usize>,
     row: u32,
     col: u32,
 }
 
 /// Rewrite every formula of the workbook (cells, defined names, table column formulas,
 /// conditional formats, data validations) with `f`; texts change only when the expression does.
-fn rewrite_formulas(wb: &mut Workbook, f: &mut dyn FnMut(Expr, Site) -> Expr) {
+pub(crate) fn rewrite_formulas(wb: &mut Workbook, f: &mut dyn FnMut(Expr, Site) -> Expr) {
     let mut apply = |text: &mut String, site: Site| {
         if text.is_empty() {
             return;
@@ -438,7 +438,29 @@ pub fn rename_table(wb: &mut Workbook, sheet: usize, ti: usize, name: &str) -> R
     Ok(())
 }
 
-/// Rename column `k` of the table at (`sheet`, `ti`) in the model and in formulas.
+/// Give column `k` of the table at (`sheet`, `ti`) the name `name`, as typing it in the header
+/// cell does. Returns whether it could (another column may have the name).
+pub fn rename_header(wb: &mut Workbook, sheet: usize, ti: usize, k: usize, name: &str) -> bool {
+    let Some(t) = wb.sheets.get(sheet).and_then(|s| s.tables.get(ti)) else {
+        return false;
+    };
+    let low = name.to_lowercase();
+    if k >= t.columns.len()
+        || (t.columns.iter().enumerate()).any(|(i, c)| i != k && c.name.to_lowercase() == low)
+    {
+        return false;
+    }
+    if has_header(t) {
+        let (row, col) = (t.range.first.row, t.range.first.col + k as u32);
+        let text = CellValue::Text(name.to_owned());
+        put(&mut wb.sheets[sheet], row, col, text, None);
+    }
+    rename_column(wb, sheet, ti, k, name);
+    true
+}
+
+/// Rename column `k` of the table at (`sheet`, `ti`) in the workbook, in formulas and in the
+/// data model.
 fn rename_column(wb: &mut Workbook, sheet: usize, ti: usize, k: usize, name: &str) {
     let info = table_info(&wb.sheets[sheet].tables[ti], sheet);
     let old = info.columns[k].clone();
@@ -468,6 +490,7 @@ fn rename_column(wb: &mut Workbook, sheet: usize, ti: usize, k: usize, name: &st
         other => other,
     });
     wb.sheets[sheet].tables[ti].columns[k].name = name.to_owned();
+    crate::datamodel::rename::rename_column(wb, &info.name, &old, name);
 }
 
 // ---------------------------------------------------------------------------

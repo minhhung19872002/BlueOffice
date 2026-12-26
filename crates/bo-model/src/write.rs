@@ -127,7 +127,28 @@ impl Raw {
 
 /// Stable hash used for fingerprints (FNV-1a over a `Hash` impl; deterministic across runs and targets).
 pub fn fingerprint<T: std::hash::Hash + ?Sized>(v: &T) -> u64 {
+    /// `P[n]`: the FNV prime to the power `n`, i.e. `n` zero bytes hashed at once.
+    const P: [u64; 9] = {
+        let mut p = [1u64; 9];
+        let mut i = 1;
+        while i < p.len() {
+            p[i] = p[i - 1].wrapping_mul(0x0100_0000_01b3);
+            i += 1;
+        }
+        p
+    };
     struct Fnv(u64);
+    impl Fnv {
+        /// The `len` little-endian bytes of `v`; most integers of a model are small.
+        fn integer(&mut self, mut v: u64, mut len: usize) {
+            while v != 0 {
+                self.0 = (self.0 ^ (v & 0xff)).wrapping_mul(P[1]);
+                v >>= 8;
+                len -= 1;
+            }
+            self.0 = self.0.wrapping_mul(P[len]);
+        }
+    }
     impl std::hash::Hasher for Fnv {
         fn finish(&self) -> u64 {
             self.0
@@ -135,8 +156,17 @@ pub fn fingerprint<T: std::hash::Hash + ?Sized>(v: &T) -> u64 {
         fn write(&mut self, bytes: &[u8]) {
             for b in bytes {
                 self.0 ^= u64::from(*b);
-                self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+                self.0 = self.0.wrapping_mul(P[1]);
             }
+        }
+        fn write_u32(&mut self, v: u32) {
+            self.integer(v.to_le().into(), 4);
+        }
+        fn write_u64(&mut self, v: u64) {
+            self.integer(v.to_le(), 8);
+        }
+        fn write_usize(&mut self, v: usize) {
+            self.integer(v.to_le() as u64, size_of::<usize>());
         }
     }
     let mut h = Fnv(0xcbf2_9ce4_8422_2325);
@@ -4258,9 +4288,25 @@ mod tests {
         assert_eq!(n.start(r), 1);
     }
 
+    /// Integers hash like their bytes: fingerprints are stored in files as ids.
+    struct Bytes<'a>(&'a [u8]);
+    impl std::hash::Hash for Bytes<'_> {
+        fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+            h.write(self.0);
+        }
+    }
+
     #[test]
     fn fingerprint_is_stable() {
         assert_eq!(fingerprint("abc"), fingerprint("abc"));
         assert_ne!(fingerprint("abc"), fingerprint("abd"));
+        for v in [0u64, 1, 0xff00, 0x0100_0000_0000_0000, u64::MAX, 1 << 31] {
+            assert_eq!(fingerprint(&v), fingerprint(&Bytes(&v.to_ne_bytes())));
+            let (w, n) = (v as u32, v as usize);
+            assert_eq!(fingerprint(&w), fingerprint(&Bytes(&w.to_ne_bytes())));
+            assert_eq!(fingerprint(&n), fingerprint(&Bytes(&n.to_ne_bytes())));
+            let i = v as isize;
+            assert_eq!(fingerprint(&i), fingerprint(&Bytes(&i.to_ne_bytes())));
+        }
     }
 }

@@ -1021,7 +1021,9 @@ export function PivotCalcDialog(c: Common) {
           {t('sheetEditor.pivot.calcInsert')}
           {source.map((f) => {
             const n = p.fields[f]?.name ?? '';
-            const ref = /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
+            // Data model fields are written as in a measure: Table[Column], [Measure].
+            const ref =
+              p.model || /^[\p{L}_][\p{L}\p{N}_.]*$/u.test(n) ? n : `'${n.replace(/'/g, "''")}'`;
             return (
               <button
                 key={f}

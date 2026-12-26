@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use super::{f, flatten, opt_bool, opt_num, shape, FnSpec, VAR};
-use crate::eval::{Ctx, R};
+use crate::eval::{array_cells, Ctx, R};
 use crate::value::{compare_values, Array, ErrorKind, ImageValue, Lambda, Value};
 
 pub(super) const FUNCTIONS: &[FnSpec] = &[
@@ -38,7 +38,7 @@ fn grid(ctx: &Ctx, v: &Value) -> Result<(usize, usize, Vec<Value>), ErrorKind> {
         return Err(*e);
     }
     let (r, c) = shape(ctx, v);
-    Ok((r, c, flatten(ctx, v)))
+    Ok((r, c, flatten(ctx, v)?))
 }
 
 // ------------------------------------------------------------------ shaping
@@ -134,6 +134,7 @@ fn wrap(ctx: &Ctx, args: &[Value], by_rows: bool) -> R {
     let pad = ctx.scalar(&pad_arg(args, 2));
     let n = data.len();
     let lines = n.div_ceil(count);
+    array_cells(lines, count)?;
     let at = |i: usize| data.get(i).cloned().unwrap_or_else(|| pad.clone());
     if by_rows {
         array_value(lines, count, (0..lines * count).map(at).collect())
@@ -261,7 +262,7 @@ fn filter_mask(ctx: &Ctx, arg: Option<&Value>, n: usize) -> Result<Vec<bool>, Er
     match arg {
         None | Some(Value::Empty) => Ok(vec![true; n]),
         Some(v) => {
-            let f = flatten(ctx, v);
+            let f = flatten(ctx, v)?;
             if f.len() != n {
                 return Err(ErrorKind::Value);
             }

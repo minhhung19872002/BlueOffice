@@ -340,7 +340,7 @@ impl SheetEngine {
 
 /// The data rows (header excluded, totals row excluded) a table's filter covers, header
 /// row included in the range as `autoFilter/@ref` has it (§18.3.1.2).
-fn table_filter_range(t: &bo_model::sheet::Table) -> CellRange {
+pub(super) fn table_filter_range(t: &bo_model::sheet::Table) -> CellRange {
     let last = t.range.last.row - u32::from(bo_sheet::table::has_totals(t));
     CellRange::new(t.range.first, CellRef::new(last, t.range.last.col))
 }

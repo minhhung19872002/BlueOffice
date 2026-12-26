@@ -814,7 +814,7 @@ fn fold(ctx: &Ctx, args: &[Value], init: C, op: fn(C, C) -> C) -> R {
     let mut acc = init;
     let mut suffixes = Vec::new();
     for a in args {
-        for v in flatten(ctx, a) {
+        for v in flatten(ctx, a)? {
             if matches!(v, Value::Empty) {
                 continue;
             }

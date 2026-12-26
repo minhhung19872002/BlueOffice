@@ -234,13 +234,9 @@ fn model_pivot_by_dimension_with_measures_and_undo() {
                "settings": {"layout": "tabular"}}),
     );
     let b = body(&mut e, 0);
-    // Header, the groups with sales (text order; a group without sales has no fact rows),
-    // grand total.
-    let mut groups: Vec<&str> = PRODUCTS
-        .iter()
-        .map(|p| p.2)
-        .filter(|g| qty(Some(g), None) > 0.0)
-        .collect();
+    // Header, every group in text order ("Gia dụng" has no sales, but `SL mỗi đơn` gives 0
+    // for it, so it has its own line), grand total.
+    let mut groups: Vec<&str> = PRODUCTS.iter().map(|p| p.2).collect();
     groups.sort_by_key(|g| g.to_lowercase());
     groups.dedup();
     assert_eq!(b.len(), groups.len() + 2, "{b:?}");
@@ -250,8 +246,10 @@ fn model_pivot_by_dimension_with_measures_and_undo() {
         let row = &b[k + 1];
         assert_eq!(row[0], *g);
         let q = qty(Some(g), None);
-        assert_eq!(row[1], fmt(q), "{g}");
-        assert_eq!(row[2], fmt(q), "{g}");
+        let shown = if q > 0.0 { fmt(q) } else { String::new() };
+        assert_eq!(row[1], shown, "{g}");
+        assert_eq!(row[2], shown, "{g}");
+        assert_eq!(row[3] == "0", q == 0.0, "{g}: {row:?}");
     }
     let last = b.last().unwrap();
     assert_eq!(last[1], fmt(qty(None, None)));
@@ -449,4 +447,170 @@ fn foreign_data_model_parts_are_kept_byte_for_byte() {
     g.open(&out, "dm.xlsx").unwrap();
     let info = run(&mut g, json!({"cmd": "modelInfo"}));
     assert_eq!(info["measures"].as_array().unwrap().len(), 4);
+}
+
+/// A report of `Nhóm` × `[Tổng SL]` at A15 of sheet 0; field indexes of both.
+fn group_report(e: &mut SheetEngine, p: &str) -> (usize, usize) {
+    run(
+        e,
+        json!({"cmd": "modelPivotCreate", "dest": {"sheet": 0, "row": 14, "col": 0}}),
+    );
+    let group = field(e, 0, &format!("{p}[Nhóm]"));
+    let total = field(e, 0, "[Tổng SL]");
+    run(
+        e,
+        json!({"cmd": "pivotUpdate", "sheet": 0, "index": 0, "rows": [group],
+               "values": [{"field": total}], "settings": {"layout": "tabular"}}),
+    );
+    (group, total)
+}
+
+/// Undo returns to `before`, redo to the report now shown, and both the saved file and a
+/// refresh of the reopened one keep it. The reopened workbook is returned.
+fn undo_redo_reopen(e: &mut SheetEngine, before: &[Vec<String>]) -> SheetEngine {
+    let after = body(e, 0);
+    assert_ne!(after, before);
+    e.undo().unwrap();
+    assert_eq!(body(e, 0), before);
+    e.redo().unwrap();
+    assert_eq!(body(e, 0), after);
+    let bytes = e.save("xlsx", 0).unwrap();
+    // `BO_KEEP_FILES=<dir>` keeps the files for `bo-cli validate`.
+    if let Some(dir) = std::env::var_os("BO_KEEP_FILES") {
+        let n = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::write(PathBuf::from(dir).join(format!("dm-{n}.xlsx")), &bytes).unwrap();
+    }
+    let mut f = SheetEngine::new();
+    f.open(&bytes, "dm.xlsx").unwrap();
+    assert_eq!(body(&mut f, 0), after);
+    run(&mut f, json!({"cmd": "pivotRefreshAll"}));
+    assert_eq!(body(&mut f, 0), after);
+    f
+}
+
+fn labels_of(b: &[Vec<String>]) -> Vec<&str> {
+    b[1..].iter().map(|r| r[0].as_str()).collect()
+}
+
+#[test]
+fn field_slicer_on_a_model_pivot() {
+    let mut e = SheetEngine::new();
+    let (p, r, _) = build_first(&mut e);
+    let (_, total) = group_report(&mut e, &p);
+    // A measure has no items to choose from.
+    assert!(exec(
+        &mut e,
+        &json!({"cmd": "insertPivotSlicer", "sheet": 0, "pivot": 0, "field": total})
+    )
+    .is_err());
+    // The slicer is on a field of another table that the report does not show.
+    let region = field(&mut e, 0, &format!("{r}[Vùng]"));
+    run(
+        &mut e,
+        json!({"cmd": "insertPivotSlicer", "sheet": 0, "pivot": 0, "field": region}),
+    );
+    let s = run(&mut e, json!({"cmd": "slicers", "sheet": 0}));
+    assert_eq!(s[0]["caption"], "Vùng", "{s}");
+    let before = body(&mut e, 0);
+    run(
+        &mut e,
+        json!({"cmd": "slicerSelect", "sheet": 0, "index": 0, "items": ["Bắc"]}),
+    );
+    let b = body(&mut e, 0);
+    assert_eq!(b.last().unwrap()[1], fmt(qty(None, Some("N"))), "{b:?}");
+    let mut f = undo_redo_reopen(&mut e, &before);
+    // The reopened slicer still works.
+    run(
+        &mut f,
+        json!({"cmd": "slicerSelect", "sheet": 0, "index": 0, "items": []}),
+    );
+    assert_eq!(body(&mut f, 0), before);
+}
+
+#[test]
+fn value_and_top_filters_by_measure() {
+    let mut e = SheetEngine::new();
+    let (p, _, _) = build_first(&mut e);
+    let (group, total) = group_report(&mut e, &p);
+    let before = body(&mut e, 0);
+    let filter = |kind: &str, v: &str, count: u32| {
+        json!({"cmd": "pivotUpdate", "sheet": 0, "index": 0, "rows": [group],
+               "values": [{"field": total}],
+               "fieldFilters": [{"field": group, "kind": kind, "measure": 0, "value1": v,
+                                 "value2": "", "top": true, "count": count}]})
+    };
+    // Food sold 46, office supplies 21: the total covers what is left.
+    run(&mut e, filter("count", "", 1));
+    let b = body(&mut e, 0);
+    assert_eq!(b.len(), 3, "{b:?}");
+    assert_eq!(b[1], ["Thực phẩm", "46"]);
+    assert_eq!(b[2][1], "46");
+    undo_redo_reopen(&mut e, &before);
+    e.undo().unwrap();
+    run(&mut e, filter("valueLessThan", "30", 0));
+    let b = body(&mut e, 0);
+    assert_eq!(b[1], ["Văn phòng", "21"], "{b:?}");
+    assert_eq!(b.last().unwrap()[1], "21");
+    undo_redo_reopen(&mut e, &before);
+}
+
+#[test]
+fn grouping_and_calculated_field_on_a_model_pivot() {
+    let mut e = SheetEngine::new();
+    let (p, _, s) = build_first(&mut e);
+    let (_, total) = group_report(&mut e, &p);
+    let order = field(&mut e, 0, &format!("{s}[Đơn]"));
+    run(
+        &mut e,
+        json!({"cmd": "pivotUpdate", "sheet": 0, "index": 0, "rows": [order],
+               "values": [{"field": total}]}),
+    );
+    let before = body(&mut e, 0);
+    run(
+        &mut e,
+        json!({"cmd": "pivotGroup", "sheet": 0, "index": 0, "field": order, "by": "numbers",
+               "start": 1, "end": 10, "interval": 5}),
+    );
+    let b = body(&mut e, 0);
+    let first: f64 = SALES[..5].iter().map(|x| x.3).sum();
+    let second: f64 = SALES[5..].iter().map(|x| x.3).sum();
+    assert_eq!(labels_of(&b).len(), 3, "{b:?}");
+    assert_eq!(b[1][1], fmt(first), "{b:?}");
+    assert_eq!(b[2][1], fmt(second), "{b:?}");
+    undo_redo_reopen(&mut e, &before);
+
+    // A calculated field over a measure and a column of the model.
+    let before = body(&mut e, 0);
+    run(
+        &mut e,
+        json!({"cmd": "pivotCalcField", "sheet": 0, "index": 0, "name": "Gấp đôi",
+               "formula": format!("=[Tổng SL] + {s}[SL]")}),
+    );
+    let b = body(&mut e, 0);
+    assert_eq!(b[1].last().unwrap(), &fmt(first * 2.0), "{b:?}");
+    assert_eq!(
+        b.last().unwrap().last().unwrap(),
+        &fmt(qty(None, None) * 2.0)
+    );
+    undo_redo_reopen(&mut e, &before);
+    assert!(exec(
+        &mut e,
+        &json!({"cmd": "pivotCalcField", "sheet": 0, "index": 0, "name": "X",
+                "formula": "=[Không có] * 2"})
+    )
+    .is_err());
+}
+
+#[test]
+fn checks_give_the_place_of_unknown_names() {
+    let mut e = SheetEngine::new();
+    let (_, _, s) = build_first(&mut e);
+    let text = format!("= SUM({s}[Không có])");
+    let c = run(&mut e, json!({"cmd": "modelCheck", "expression": text}));
+    let (a, b) = (
+        c["error"]["start"].as_u64().unwrap() as usize,
+        c["error"]["end"].as_u64().unwrap() as usize,
+    );
+    let bad: String = text.chars().skip(a).take(b - a).collect();
+    assert!(bad.contains("Không có") && !bad.contains(')'), "{bad}: {c}");
 }

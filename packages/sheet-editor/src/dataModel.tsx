@@ -104,6 +104,27 @@ export function checkText(
     : t('sheetModel.measure.error', { message: e.message });
 }
 
+/**
+ * The formula cut at the place of its error: text before, the wrong characters, text after.
+ * The engine counts characters (code points); `from` is the same place for a text box.
+ * `null` when the check has no position.
+ */
+export function errorParts(
+  expression: string,
+  r: ModelCheckResult | null,
+): { from: number; before: string; bad: string; after: string } | null {
+  const e = r && !r.ok ? r.error : undefined;
+  if (!e || e.end <= e.start) return null;
+  const chars = Array.from(expression);
+  const before = chars.slice(0, e.start).join('');
+  return {
+    from: before.length,
+    before,
+    bad: chars.slice(e.start, e.end).join(''),
+    after: chars.slice(e.end).join(''),
+  };
+}
+
 /** Options of {@link useDataModel}. */
 export interface DataModelOptions {
   host: SheetHost | null | undefined;
@@ -571,6 +592,13 @@ export function MeasuresDialog({
     ? suggest(info, draft.expression, caret, draft.kind === 'column' ? draft.table : undefined)
     : { from: 0, items: [] };
 
+  const wrong = draft ? errorParts(draft.expression, check) : null;
+  const goToError = () => {
+    if (!wrong) return;
+    box.current?.focus();
+    box.current?.setSelectionRange(wrong.from, wrong.from + wrong.bad.length);
+  };
+
   const pick = (s: ModelSuggestion) => {
     if (!draft) return;
     const text =
@@ -741,6 +769,8 @@ export function MeasuresDialog({
                 ref={box}
                 rows={3}
                 data-testid="model-measure-expression"
+                aria-invalid={!!check && !check.ok}
+                aria-describedby="model-measure-check"
                 spellCheck={false}
                 value={draft.expression}
                 onChange={(e) => {
@@ -774,10 +804,30 @@ export function MeasuresDialog({
             )}
             <p
               className={check && !check.ok ? styles.error : styles.hint}
+              id="model-measure-check"
               data-testid="model-measure-check"
             >
               {checkText(check, t)}
             </p>
+            {wrong && (
+              <div className={styles.row}>
+                <code data-testid="model-measure-error-text">
+                  {wrong.before}
+                  <mark className={styles.wrongText} data-testid="model-measure-error-mark">
+                    {wrong.bad || ' '}
+                  </mark>
+                  {wrong.after}
+                </code>
+                <button
+                  type="button"
+                  className={styles.btn}
+                  data-testid="model-measure-error-select"
+                  onClick={goToError}
+                >
+                  {t('sheetModel.measure.goToError')}
+                </button>
+              </div>
+            )}
             {draft.kind === 'measure' && (
               <label>
                 {t('sheetModel.measure.format')}

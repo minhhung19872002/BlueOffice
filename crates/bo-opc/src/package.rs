@@ -104,6 +104,18 @@ impl Package {
     /// Read a package from ZIP bytes, or from a Flat OPC document
     /// ([`crate::flat`], sniffed by its `pkg:package` root).
     pub fn read(bytes: &[u8], limits: &Limits) -> Result<Package> {
+        Self::read_parts(bytes, limits, |_| true)
+    }
+
+    /// [`Package::read`] inflating only the parts `wanted` names (absolute part names, as
+    /// stored); the others are left out of the package. For looking up a few small parts
+    /// of a file that may be big. The content types stream is always read; a Flat OPC
+    /// document is read whole.
+    pub fn read_parts(
+        bytes: &[u8],
+        limits: &Limits,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<Package> {
         if crate::flat::is_flat_opc(bytes) {
             return crate::flat::read_flat(bytes, limits);
         }
@@ -134,6 +146,9 @@ impl Package {
                     "part {name} compression ratio {}",
                     declared / compressed
                 )));
+            }
+            if !name.eq_ignore_ascii_case(CONTENT_TYPES) && !wanted(&name) {
+                continue;
             }
             // Do not trust the declared size: cap the actual read as well.
             let mut data = Vec::with_capacity(declared.min(64 * 1024 * 1024) as usize);
@@ -189,6 +204,11 @@ impl Package {
     /// All parts in order.
     pub fn parts(&self) -> &[Part] {
         &self.parts
+    }
+
+    /// All parts in order, taken out of the package.
+    pub fn into_parts(self) -> Vec<Part> {
+        self.parts
     }
 
     /// Look up a part by name (ASCII case-insensitive, §9.1.1.1).
@@ -334,6 +354,28 @@ mod tests {
         a.sort();
         b.sort();
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn reads_only_the_wanted_parts() {
+        let bytes = sample().write().unwrap();
+        let p = Package::read_parts(&bytes, &Limits::default(), |n| {
+            assert_ne!(n, CONTENT_TYPES);
+            n.ends_with(".rels")
+        })
+        .unwrap();
+        let names: Vec<&str> = p.parts().iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, [CONTENT_TYPES, "/_rels/.rels"]);
+        assert_eq!(
+            p.related_part("/", REL_OFFICE_DOCUMENT).unwrap().as_deref(),
+            Some("/word/document.xml")
+        );
+        // The limits hold for parts left out as well.
+        let limits = Limits {
+            max_part_size: 4,
+            ..Limits::default()
+        };
+        assert!(Package::read_parts(&bytes, &limits, |_| false).is_err());
     }
 
     #[test]

@@ -391,7 +391,15 @@ fn on_off_value(v: &str) -> bool {
 fn twips(e: &BytesStart<'_>, a: &[u8]) -> Option<Twips> {
     attr(e, a)
         .and_then(|v| v.parse::<f64>().ok())
-        .map(|v| Twips(v as i32))
+        .map(|v| measure(v as i64))
+}
+
+/// Largest measurement kept, in twips (over 17 m; Word accepts 31 680). Larger values only
+/// come from damaged files, and sums of them would not fit an `i32`.
+const MAX_TWIPS: i64 = 1_000_000;
+
+fn measure(v: i64) -> Twips {
+    Twips(v.clamp(-MAX_TWIPS, MAX_TWIPS) as i32)
 }
 
 fn int(e: &BytesStart<'_>, a: &[u8]) -> Option<i64> {
@@ -2339,7 +2347,7 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
                 p.space_before = twips(e, b"before").or(p.space_before);
                 p.space_after = twips(e, b"after").or(p.space_after);
                 if let Some(line) = int(e, b"line") {
-                    let line = line as i32;
+                    let line = measure(line).0;
                     p.line_spacing = Some(match attr(e, b"lineRule").as_deref() {
                         Some("exact") => LineSpacing::Exact(Twips(line.abs())),
                         Some("atLeast") => LineSpacing::AtLeast(Twips(line.abs())),
@@ -2712,7 +2720,7 @@ fn table_width(e: &BytesStart<'_>) -> Option<TableWidth> {
             }
         }
         Some("auto" | "nil") => Some(TableWidth::Auto),
-        _ => Some(TableWidth::Dxa(Twips(w as i32))),
+        _ => Some(TableWidth::Dxa(measure(w))),
     }
 }
 
@@ -3089,7 +3097,7 @@ fn fold_h_merge(row: &mut Row) {
                 if let (Some(TableWidth::Dxa(a)), Some(TableWidth::Dxa(b))) =
                     (prev.props.width, c.props.width)
                 {
-                    prev.props.width = Some(TableWidth::Dxa(Twips(a.0 + b.0)));
+                    prev.props.width = Some(TableWidth::Dxa(Twips(a.0.saturating_add(b.0))));
                 }
                 // Text left in a continuing cell joins the merged cell.
                 let has_text = c
@@ -3322,12 +3330,7 @@ fn read_sect_pr(
                     .and_then(|t| bo_model::DocGridType::parse(&t))
                     .map(|kind| bo_model::DocGrid {
                         kind,
-                        line_pitch: Twips(
-                            int(e, b"linePitch")
-                                .and_then(|v| i32::try_from(v).ok())
-                                .unwrap_or(360)
-                                .max(0),
-                        ),
+                        line_pitch: measure(int(e, b"linePitch").unwrap_or(360).max(0)),
                         char_space: int(e, b"charSpace")
                             .and_then(|v| i32::try_from(v).ok())
                             .unwrap_or(0),

@@ -1,1 +1,5 @@
-linux: test -p bo-engine --no-fail-fast --test slides
+linux: test -p bo-engine --no-fail-fast
+linux: test -p bo-pptx -p bo-drawingml -p bo-ui -p bo-odf --no-fail-fast
+linux: clippy -p bo-pptx -p bo-drawingml -p bo-engine -p bo-ui -p bo-odf --all-targets --keep-going -- -D warnings
+windows: clippy -p bo-native-win -p bo-desktop --all-targets --keep-going -- -D warnings
+windows: test -p bo-desktop --no-fail-fast

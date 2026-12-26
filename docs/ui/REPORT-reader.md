@@ -1364,3 +1364,22 @@ Xem trong ứng dụng (bản dev), cạnh bản đối chiếu khi có cùng ch
 Còn khác: tệp đã khoá thì bản đối chiếu làm mờ công cụ, của ta báo và bỏ thay đổi; dòng Location chỉ có trong chữ ký khi tạo kiểu riêng; xem trước chữ
 ký trống khi có hộp khác nằm trên. Chưa kiểm: kéo thả thật từ Explorer (chỉ gửi thông điệp), SnapShot (dùng
 bảng tạm), in với "Smooth text" tắt trong ứng dụng, máy chủ dấu thời gian, token; hộp ký của bản đối chiếu không chụp (có chứng thư của chủ máy).
+
+## Vòng 33 (2026-12-26): hộp In theo máy in, tệp đã khoá, trả lời chú thích, trình đọc màn hình
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf33-*.png`. Hộp In chỉ mở xem rồi bấm Cancel, không in.
+
+- Hộp In theo khả năng của máy in: máy chỉ in một mặt thì Print on both sides và Collate mờ; Booklet tự bật in hai mặt và trả lại lựa chọn cũ khi rời;
+  Auto portrait/landscape chỉ có ở Scale; dấu "i" cạnh ô Pages giải thích cách ghi trang; mức thu phóng của xem trước ghi hai số lẻ. Tile Large
+  Pages xem trước cả trang với mép từng tờ, đặt vào giữa khi bật Auto-Center.
+- Tệp đã khoá: công cụ sửa mờ như bản đối chiếu, thay cho báo lỗi rồi bỏ thay đổi. Validate dùng được ngay khi tệp có chữ ký (đính chính mục
+  Validate phía trên: không cần chọn chữ ký trước).
+- Sign Document: Location có trong kiểu chuẩn, giờ theo máy kèm múi giờ, xem trước vẫn hiện khi có hộp khác nằm trên.
+- Form › Import và Export dùng được (trước đây luôn mờ): To File (FDF) và Via Email (mở thư mới, chưa tự
+  đính kèm). Trường đang điền giữ khung của nó; danh sách của ô chọn dùng
+  phông của trường.
+- Trả lời chú thích: Enter xuống dòng, nút tròn hoặc Ctrl+Enter thì gửi; ô trả lời cao dần theo số dòng.
+- Trình đọc màn hình (UI Automation): hộp In, Sign Document, Digital IDs và các hộp mở từ chúng nay có đủ tên, giá trị, trạng thái; trước đây cả cửa
+  sổ bị báo là không dùng được mà không có phần tử nào của hộp.
+
+Còn khác: Form › Export của tệp có chữ ký mà không có trường xuất FDF trống; kéo trang trong cột Pages: trang đang chọn có khung cam, bản đối chiếu có nền xanh.

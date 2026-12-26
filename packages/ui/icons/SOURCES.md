@@ -725,6 +725,7 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.translate` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTranslate) |
 | `slide.trigger` | Bluestar — tự vẽ (`custom.tsx` ColorSlideTrigger) |
 | `slide.underline` | Bluestar — tự vẽ (`custom.tsx` ColorSlideUnderline) |
+| `slide.variants` | Bluestar — tự vẽ (`custom.tsx` ColorSlideVariants) |
 | `slide.video` | Bluestar — tự vẽ (`custom.tsx` ColorSlideVideo) |
 | `slide.viewNormal` | Bluestar — tự vẽ (`custom.tsx` ColorSlideViewNormal) |
 | `slide.viewNotesPage` | Bluestar — tự vẽ (`custom.tsx` ColorSlideViewNotesPage) |

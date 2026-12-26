@@ -156,10 +156,11 @@ pub fn read_pptx(bytes: &[u8]) -> Result<Presentation> {
             // §19.2.1.34 sldIdLst
             "p:sldIdLst" => {
                 for s in c.elements() {
-                    // §19.7.13 ST_SlideId is below 2^31: a larger id is replaced when saving.
+                    // §19.7.13 ST_SlideId is 256 or more and below 2^31: any other id is replaced
+                    // when saving (the reference refuses the file).
                     slide_ids.push((
                         attr_int(s, "id")
-                            .filter(|id| i32::try_from(*id).is_ok())
+                            .filter(|id: &u32| (256..1 << 31).contains(id))
                             .unwrap_or(0),
                         s.attr("r:id").unwrap_or_default().to_owned(),
                     ));

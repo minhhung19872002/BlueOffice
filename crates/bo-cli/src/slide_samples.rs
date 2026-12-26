@@ -2099,7 +2099,8 @@ fn media_decks() -> Vec<(&'static str, Vec<u8>)> {
     ];
     let mut s3 = blank_slide(
         "Video liên kết ngoài và âm thanh",
-        video(4, "rId2", "rId3") + &audio,
+        // [MS-PPTX] §2.3.1.18 CT_Media: a clip outside the package is `r:link`, never `r:embed`.
+        video(4, "rId2", "rId3").replace(r#"r:embed="rId3""#, r#"r:link="rId3""#) + &audio,
     );
     s3.rels = vec![
         r("rId2", "video", "https://example.invalid/clip.mp4"),

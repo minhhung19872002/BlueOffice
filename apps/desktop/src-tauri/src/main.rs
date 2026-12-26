@@ -826,6 +826,7 @@ fn set_title(window: tauri::WebviewWindow, title: String) -> Result<(), String> 
 
 fn main() {
     perf::mark("process-main", None);
+    chrome_cmds::follow_region();
     let builder = tauri::Builder::default();
     // Must be the first plugin: a second launch forwards its args here. A measured run
     // (BLUEOFFICE_PERF_LOG) is its own instance, so a copy already open elsewhere on the

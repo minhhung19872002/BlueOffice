@@ -3,14 +3,23 @@
  * Web Worker hosting the BlueSheet WASM engine (`WasmSheet`), separate from
  * the document engine worker so a large recalculation never blocks either.
  */
-import init, { WasmSheet } from '@blueoffice/engine-wasm';
+import init, { setRegion, WasmSheet } from '@blueoffice/engine-wasm';
 import wasmUrl from '@blueoffice/engine-wasm/wasm?url';
 import type { SheetMethod } from '../sheet';
+import type { Region } from './region';
 
 declare const self: DedicatedWorkerGlobalScope;
 
 export type SheetWorkerRequest =
-  | { id: number; method: 'init'; fonts: Uint8Array[]; locale: string }
+  | {
+      id: number;
+      method: 'init';
+      fonts: Uint8Array[];
+      /** Language of the interface. */
+      locale: string;
+      /** Region of the numbers; `null` = they follow `locale`. */
+      region: Region | null;
+    }
   /** Spelling dictionary (`.aff`, `.dic`) loaded after start-up (CORE-SPELL-006). */
   | { id: number; method: 'loadDictionary'; aff: Uint8Array; dic: Uint8Array }
   | { id: number; method: SheetMethod; args: unknown[] };
@@ -100,8 +109,13 @@ self.onmessage = async (ev: MessageEvent<SheetWorkerRequest>) => {
     if (req.method === 'init') {
       if (!engine) {
         await init({ module_or_path: wasmUrl });
+        if (req.region) setRegion(JSON.stringify(req.region));
         engine = new WasmSheet();
-        engine.setLocale(req.locale);
+        if (req.region) {
+          engine.exec(
+            JSON.stringify({ cmd: 'setUiLanguage', language: req.locale, numbers: true }),
+          );
+        } else engine.setLocale(req.locale);
         for (const f of req.fonts) engine.addFont(f);
       }
       result = null;

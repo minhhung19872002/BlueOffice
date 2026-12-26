@@ -956,7 +956,7 @@ fn cell_text(wb: &Workbook, sheet: usize, row: u32, col: u32) -> String {
     wb.sheets
         .get(sheet)
         .and_then(|ws| ws.cell(row, col))
-        .map(|c| format_cell(wb, c, &Locale::default()).text)
+        .map(|c| format_cell(wb, c, &Locale::of_interface()).text)
         .unwrap_or_default()
 }
 

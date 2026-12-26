@@ -1,0 +1,3 @@
+linux: test -p bo-engine -p bo-sheet -p bo-pptx -p bo-xlsx --no-fail-fast
+windows: clippy -p bo-engine -p bo-winchrome -p bo-native-win -p bo-desktop -p bo-wasm --all-targets --keep-going -- -D warnings
+web: e2e region.spec.ts sheet-autosum.spec.ts sheet-formula-bar.spec.ts slide-chartex.spec.ts

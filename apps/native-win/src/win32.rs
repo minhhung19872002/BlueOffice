@@ -312,9 +312,23 @@ pub fn keyboard_cues() -> bool {
     on.as_bool()
 }
 
+/// Numbers and dates drawn from number formats follow the Windows region settings of the user.
+#[allow(dead_code)] // not in the PDF apps (each window is its own binary)
+pub fn follow_region() {
+    bo_engine::set_region(&bo_engine::Region {
+        language: region_value("LocaleName").unwrap_or_default(),
+        decimal: region_value("sDecimal"),
+        thousands: region_value("sThousand"),
+        list: region_value("sList"),
+        short_date: region_value("sShortDate"),
+        long_date: region_value("sLongDate"),
+        long_time: region_value("sTimeFormat"),
+    });
+}
+
 /// A value of the user's region settings (`HKCU\Control Panel\International`), such as
 /// `sShortDate` (`M/d/yyyy`) or `sDecimal`.
-#[allow(dead_code)] // BlueSheet only (each window is its own binary)
+#[allow(dead_code)] // not in the PDF apps (each window is its own binary)
 pub fn region_value(name: &str) -> Option<String> {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut buf = [0_u16; 128];

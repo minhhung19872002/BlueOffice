@@ -1,5 +1,6 @@
 import { RpcSheetHost, type SheetMethod, type SheetRpc } from '../sheet';
 import type { FontSource } from '../types';
+import type { Region } from './region';
 
 /** Spelling dictionaries (`.aff`, `.dic`) loaded in the background after start-up. */
 export type Dictionaries = () => Promise<{ aff: Uint8Array; dic: Uint8Array }[]>;
@@ -13,8 +14,9 @@ export function createWebSheetHost(
   locale: () => string = () => 'en-US',
   createWorker?: () => Worker,
   dictionaries?: Dictionaries,
+  region?: () => Region | null,
 ): RpcSheetHost {
-  const t = webSheetTransport(fonts, locale, createWorker, dictionaries);
+  const t = webSheetTransport(fonts, locale, createWorker, dictionaries, region);
   return new RpcSheetHost(t.rpc, t.init);
 }
 
@@ -25,6 +27,8 @@ export function webSheetTransport(
   createWorker: () => Worker = () =>
     new Worker(new URL('./sheet.worker.ts', import.meta.url), { type: 'module' }),
   dictionaries?: Dictionaries,
+  /** Region of the numbers; `null` = they follow `locale`. */
+  region: () => Region | null = () => null,
 ): { rpc: SheetRpc; init: () => Promise<void> } {
   let worker: Worker | null = null;
   let seq = 0;
@@ -60,7 +64,7 @@ export function webSheetTransport(
       const list = await fonts.list();
       const data = await Promise.all(list.map((f) => fonts.load(f.file)));
       await post(
-        { method: 'init', fonts: data, locale: locale() },
+        { method: 'init', fonts: data, locale: locale(), region: region() },
         data.map((d) => d.buffer as ArrayBuffer),
       );
       // English spelling is optional: Vietnamese works without data, a missing file is ignored.

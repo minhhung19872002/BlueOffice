@@ -268,8 +268,9 @@ pub enum SheetCommand {
     SetUiLanguage {
         /// Language tag.
         language: String,
-        /// The separators and date patterns follow the language too (hosts that do not
-        /// pass the regional settings of the system).
+        /// The separators and date patterns are those of the region ([`crate::set_region`]), or
+        /// follow the language where a host sets no region. The answer names the decimal
+        /// separator.
         #[serde(default)]
         numbers: bool,
     },
@@ -3498,11 +3499,11 @@ impl SheetEngine {
         self.guard(&cmd)?;
         match cmd {
             C::SetUiLanguage { language, numbers } => {
-                if numbers {
+                if numbers && !self.follow_region() {
                     self.set_locale(&language);
                 }
                 self.set_ui_language(&language);
-                Ok(json!({ "ok": true }))
+                Ok(json!({ "ok": true, "decimal": self.locale.decimal }))
             }
             C::SetPdfExport {
                 pdfa,

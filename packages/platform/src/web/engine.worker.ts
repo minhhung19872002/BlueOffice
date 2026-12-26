@@ -5,6 +5,7 @@
  */
 import init, {
   revocationRequests,
+  setRegion,
   signPrepare,
   verifySignatures,
   WasmEngine,
@@ -30,6 +31,7 @@ async function handle(req: EngineRequest): Promise<{ result: unknown; transfer?:
   if (req.method === 'init') {
     if (!engine) {
       await init({ module_or_path: wasmUrl });
+      if (req.region) setRegion(JSON.stringify(req.region));
       engine = new WasmEngine();
       for (const f of req.fonts) engine.addFont(f);
       engine.setUiLanguage(req.language);

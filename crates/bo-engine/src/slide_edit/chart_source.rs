@@ -94,8 +94,15 @@ pub(super) fn chart_source(
 ) -> Result<Value, &'static str> {
     let o = open(pres, slide, id).ok_or("noChart")?;
     match range {
-        Some(r) => preview(&o.wb, 0, &o.chart, r.trim(), by_row, &Locale::default())
-            .map_err(|_| "badRange"),
+        Some(r) => preview(
+            &o.wb,
+            0,
+            &o.chart,
+            r.trim(),
+            by_row,
+            &Locale::of_interface(),
+        )
+        .map_err(|_| "badRange"),
         None => Ok(describe(&o.wb, 0, &o.chart, &o.chart)),
     }
 }
@@ -123,7 +130,7 @@ pub(super) fn cmd_set_chart_source(
             series: spec.series.as_deref(),
             categories: spec.categories.as_deref(),
         },
-        &Locale::default(),
+        &Locale::of_interface(),
     )
     .map_err(|_| EditError::Refused("badRange"))?;
     if o.rid.is_none() {

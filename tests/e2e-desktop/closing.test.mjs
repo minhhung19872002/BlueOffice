@@ -5,6 +5,7 @@
 //   MSEDGEDRIVER=<msedgedriver.exe> BLUEDOC_EXE=<webdriver build> node --test tests/e2e-desktop/closing.test.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, it } from 'node:test';
@@ -17,15 +18,16 @@ const windows = process.platform === 'win32';
 const exe =
   process.env.BLUEDOC_EXE ?? join(root, 'target/release', windows ? 'bluedoc.exe' : 'bluedoc');
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
-const port = Number(process.env.TAURI_DRIVER_PORT ?? 4444) + 80;
-const base = `http://127.0.0.1:${port}`;
 const skip = !existsSync(exe)
   ? `missing ${exe} (build the desktop app first)`
   : !windows && 'closes the window through the Windows message';
 
 let driver;
+let ports = [];
+let base;
 let session;
 let dir;
+let app;
 
 async function wd(method, path, body) {
   const res = await fetch(`${base}${path}`, {
@@ -92,19 +94,91 @@ const alive = (pid) => {
 const closeFromOutside = (pid) =>
   assert.equal(powershell(`(Get-Process -Id ${pid}).CloseMainWindow()`), 'True');
 
+/** Ports nobody listens on; all are held until the last is known, so they differ. */
+async function freePorts(count) {
+  const servers = [];
+  for (let i = 0; i < count; i++) {
+    const server = createServer();
+    await new Promise((ok, no) => server.once('error', no).listen(0, '127.0.0.1', ok));
+    servers.push(server);
+  }
+  const found = servers.map((server) => server.address().port);
+  await Promise.all(servers.map((server) => new Promise((done) => server.close(done))));
+  return found;
+}
+const listens = (port) =>
+  new Promise((done) => {
+    const socket = connect(port, '127.0.0.1');
+    const end = (answer) => {
+      socket.destroy();
+      done(answer);
+    };
+    socket.once('connect', () => end(true)).once('error', () => end(false));
+  });
+
+/** Starts tauri-driver on ports of its own; its output is in the error when it does not answer. */
+async function startDriver() {
+  ports = await freePorts(2);
+  base = `http://127.0.0.1:${ports[0]}`;
+  const args = ['--port', String(ports[0]), '--native-port', String(ports[1])];
+  if (process.env.MSEDGEDRIVER) args.push('--native-driver', process.env.MSEDGEDRIVER);
+  const child = spawn('tauri-driver', args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, BLUEOFFICE_E2E_CACHE_DIR: join(dir, 'cache') },
+  });
+  driver = child;
+  let log = '';
+  let ended = false;
+  const keep = (text) => {
+    log = (log + text).slice(-8000);
+  };
+  child.stdout.on('data', keep);
+  child.stderr.on('data', keep);
+  child.on('error', (e) => {
+    ended = true;
+    keep(`${e}\n`);
+  });
+  child.on('exit', (code, signal) => {
+    ended = true;
+    keep(`tauri-driver exited with ${code ?? signal}\n`);
+  });
+  try {
+    await waitFor(
+      async () =>
+        ended || (await fetch(`${base}/status`, { signal: AbortSignal.timeout(5000) })).ok,
+      'tauri-driver',
+    );
+    if (ended) throw new Error('tauri-driver ended before it answered');
+  } catch (e) {
+    throw new Error(`${e.message}\n--- tauri-driver ${args.join(' ')} ---\n${log}`, { cause: e });
+  }
+}
+
+/** Ends the driver, the WebView driver and the app, and waits until all three are gone. */
+async function stopDriver() {
+  const child = driver;
+  const own = app;
+  driver = null;
+  app = null;
+  if (child?.pid && child.exitCode === null && child.signalCode === null)
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  if (own && alive(own))
+    spawnSync('taskkill', ['/pid', String(own), '/T', '/F'], { stdio: 'ignore' });
+  if (child?.pid)
+    await waitFor(() => child.exitCode !== null || child.signalCode !== null, 'the driver to end');
+  for (const port of ports)
+    await waitFor(async () => !(await listens(port)), `port ${port} to be free`);
+  ports = [];
+  if (own) await waitFor(() => !alive(own), 'the app to end');
+}
+
 /** Opens a copy of a corpus file in the app; returns its path and the app's process id. */
 async function open(corpus) {
   dir = mkdtempSync(join(tmpdir(), 'bo-closing-'));
   const file = join(dir, basename(corpus));
   copyFileSync(join(root, 'tests/corpus', corpus), file);
   mkdirSync(join(dir, 'cache'));
-  const args = ['--port', String(port), '--native-port', String(port + 1)];
-  if (process.env.MSEDGEDRIVER) args.push('--native-driver', process.env.MSEDGEDRIVER);
-  driver = spawn('tauri-driver', args, {
-    stdio: 'ignore',
-    env: { ...process.env, BLUEOFFICE_E2E_CACHE_DIR: join(dir, 'cache') },
-  });
-  await waitFor(async () => (await fetch(`${base}/status`)).ok, 'tauri-driver');
+  await startDriver();
   const created = await wd('POST', '/session', {
     capabilities: {
       alwaysMatch: { browserName: 'wry', 'tauri:options': { application: exe, args: [file] } },
@@ -118,6 +192,7 @@ async function open(corpus) {
   assert.equal(isolated, true);
   await waitFor(async () => (await wd('GET', s('/title'))).includes(basename(file)), 'the title');
   const pid = await waitFor(() => appPid(), 'the process of the app');
+  app = pid;
   return { file, pid };
 }
 
@@ -142,9 +217,12 @@ describe('closing a desktop window', { skip }, () => {
   afterEach(async () => {
     if (session) await wd('DELETE', s('')).catch(() => {});
     session = null;
-    if (driver?.pid && driver.exitCode === null)
-      spawnSync('taskkill', ['/pid', String(driver.pid), '/T', '/F'], { stdio: 'ignore' });
-    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    try {
+      await stopDriver();
+    } finally {
+      if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      dir = null;
+    }
   });
 
   const DOC = 'doc/review-01-insert-delete.docx';

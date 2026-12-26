@@ -428,7 +428,7 @@ fn an_unfilled_box_holding_an_equation_is_met_by_a_click() {
             .join("../../tests/corpus/slide/slide-equation.pptx"),
     )
     .unwrap();
-    let mut e = Engine::new();
+    let mut e = Engine::with_bundled_fonts();
     e.open(&bytes, "slide-equation.pptx").unwrap();
     // The text box of the equation; it has no fill and no text beside it.
     let r = run(&mut e, r#"{"cmd":"click","x":468,"y":324}"#);

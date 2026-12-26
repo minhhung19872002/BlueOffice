@@ -260,7 +260,7 @@ enum Lit {
     Behind,
     /// The upper side of a tape.
     Tape,
-    /// The upper side of a surface.
+    /// By a lamp on the right, which a surface reflects.
     Sheet,
 }
 
@@ -332,11 +332,13 @@ fn shade(c: Rgba, n: P3, lit: Lit, cam: &Cam) -> Rgba {
             let up = n[1].signum();
             0.394 + up * (0.233 * n[0] + 0.359 * n[1] - 0.606 * n[2])
         }
-        // Fitted to the 18 parts of a surface seen from the side and from above (± .13).
+        // Fitted to 17 parts of a surface seen from the side and from above (± .01): a lamp to the
+        // right of the viewer and its reflection.
         Lit::Sheet => {
-            let up = n[1].signum();
-            let k = up * (0.574 * n[0] + 0.942 * n[1] + 0.39 * n[2]);
-            (k + 0.15 - 0.14 * cam.tilt.abs()).clamp(0.39, 1.35)
+            let v = cam.turned(n);
+            let light = dot(v, [0.585, 0.577, -0.57]).max(0.0);
+            let glare = dot(v, [0.33, 0.326, -0.886]).max(0.0);
+            0.398 + 0.747 * light + 0.454 * glare.powf(32.9)
         }
     };
     scaled(c, k)
@@ -848,7 +850,7 @@ pub(super) fn draw(
     let room = if horizontal {
         scales::BAR_LABEL_EM
     } else {
-        scales::WALL_EM
+        scales::wall_em(&plot.kind)
     } * font;
     // The walls depend on the width of the labels, these on the length of the walls.
     let mut scale = bands.unwrap_or_else(|| value_scale(plot, ss, chart_axes, (b - t, room)));
@@ -1609,9 +1611,26 @@ mod tests {
             ([0.25, 0.94, -0.23], 1.056),
             ([-0.14, 0.96, -0.24], 0.859),
             ([-0.28, 0.95, -0.15], 0.776),
+            ([0.35, 0.91, 0.2], 1.03),
         ] {
-            assert!((k(n, Lit::Sheet, &side) - want).abs() < 0.05, "{n:?}");
+            assert!((k(n, Lit::Sheet, &side) - want).abs() < 0.02, "{n:?}");
         }
+        // The same from straight above, and a part seen from below.
+        let top = Cam::new(
+            &view(0, 90, 30),
+            [0.0; 3],
+            &corners(1.0, 1.0, 1.0),
+            [0.0, 0.0, 9.0, 9.0],
+        );
+        for (n, want) in [
+            ([0.25, 0.94, -0.23], 0.808),
+            ([-0.14, 0.95, -0.28], 0.626),
+            ([-0.28, 0.93, 0.23], 0.776),
+            ([-0.14, 0.94, 0.3], 0.881),
+        ] {
+            assert!((k(n, Lit::Sheet, &top) - want).abs() < 0.03, "{n:?}");
+        }
+        assert!((k([0.14, -0.97, -0.22], Lit::Sheet, &side) - 0.398).abs() < 0.02);
         // The rim of a pie seen from 30° above, by the angle from its front: grey 165 is 91 at 0°,
         // 126 at −40°, and .394 of the colour from 30° on.
         let cam = Cam::new(

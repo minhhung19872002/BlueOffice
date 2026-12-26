@@ -1,0 +1,1 @@
+linux: test -p bo-engine --test chart_elements --test doc_charts --test slides --no-fail-fast -- --nocapture --test-threads=1

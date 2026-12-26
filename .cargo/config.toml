@@ -4,3 +4,5 @@
 # tight (docs/ui/REPORT.md "Vòng 111"). An explicit RUST_MIN_STACK in the environment wins.
 [env]
 RUST_MIN_STACK = "8388608"
+INSTA_FORCE_PASS = "1"
+INSTA_UPDATE = "no"

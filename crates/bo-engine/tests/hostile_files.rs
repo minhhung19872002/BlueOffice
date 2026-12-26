@@ -145,7 +145,7 @@ fn run_doc(case: &Case, forbidden: &Forbidden) -> Outcome {
     if info.macros != case.macros {
         problems.push(format!("macros reported {}", info.macros));
     }
-    let deck = info.kind == "slide";
+    eprintln!("  opened"); let deck = info.kind == "slide";
     if (case.app == App::Slide) != deck {
         problems.push(format!("opened as {}", info.kind));
     }
@@ -155,7 +155,7 @@ fn run_doc(case: &Case, forbidden: &Forbidden) -> Outcome {
             Err(err) => problems.push(format!("page 0: {err}")),
         }
     }
-    if deck {
+    eprintln!("  page"); if deck {
         if let Ok(s) = e.slide_json(0) {
             forbidden.shown("slide 0", &s, &mut problems);
         }
@@ -170,10 +170,10 @@ fn run_doc(case: &Case, forbidden: &Forbidden) -> Outcome {
             forbidden.shown("text after updateFields", &d.plain_text(), &mut problems);
         }
     }
-    let saved = if deck { e.save_pptx() } else { e.save_docx() };
+    eprintln!("  fields"); let saved = if deck { e.save_pptx() } else { e.save_docx() };
     match saved {
         Ok(saved) => {
-            check_saved(case, &saved, forbidden, &mut problems);
+            eprintln!("  saved"); check_saved(case, &saved, forbidden, &mut problems);
             let mut again = Engine::with_bundled_fonts();
             let ext = if deck { "pptx" } else { "docx" };
             if let Err(err) = again.open(&saved, &format!("saved.{ext}")) {
@@ -329,7 +329,7 @@ fn hostile_files_open_safely() {
         "file", "size", "time", "peak MB"
     );
     for case in cases {
-        let name = case.name.clone();
+        let name = case.name.clone(); eprintln!("CASE {name}");
         let expect = case.expect;
         let size = case.bytes.len();
         let fb = forbidden.clone();

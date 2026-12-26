@@ -214,6 +214,34 @@ test('BlueDoc: start screen, ribbon, File screen, dialogs, task panes, themes', 
     await tab(page, tabName);
     await runDocCommand(page, id);
   }
+  // Shape Format: the panels, the Layout dialog, the points of the outline.
+  await tab(page, 'Chèn');
+  await page.getByTestId('shapes-menu').click();
+  await page.locator('[data-shape-preset="rect"]').click();
+  await page.keyboard.press('Enter');
+  const shapeTab = page.getByRole('tab', { name: 'Định dạng hình', exact: true });
+  await expect(shapeTab).toHaveAttribute('aria-selected', 'true');
+  await scan(page, 'doc tab Shape Format');
+  for (const button of [
+    'shape.fill',
+    'shape.outline',
+    'shape.effects',
+    'shape.wordArt',
+    'shape.textFill',
+    'shape.textOutline',
+    'shape.textEffects',
+  ]) {
+    await page.getByTestId(`${button}-menu`).click();
+    await scan(page, `doc ${button}`);
+    const parts = page.locator('[data-bo-popover] [data-part]');
+    const ids = await parts.evaluateAll((all) => all.map((el) => el.getAttribute('data-part')));
+    for (const part of ids.slice(1)) {
+      await page.locator(`[data-bo-popover] [data-part="${part}"]`).click();
+      await scan(page, `doc ${button} › ${part}`);
+    }
+    await closeWithEscape(page);
+  }
+  await scanDialog(page, 'doc Layout', () => cmd(page, 'picture.sizeDialog').click());
   await themes(page, 'doc', async () => {
     await scanDialog(page, 'doc Font (theme)', () => run(page, 'Trang đầu', 'format.fontDialog'));
   });

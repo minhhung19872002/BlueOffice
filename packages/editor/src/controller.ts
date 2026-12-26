@@ -11,6 +11,7 @@ import type {
 } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
 import type { DocShapeTool } from './shapeFormat/catalog';
+import { keySize, objectKey, type ObjectKeyAction } from './shapeFormat/objectKeys';
 import { DOC_REPEATABLE, RepeatTracker } from './repeat';
 import { clipboardHistory, type ClipboardHistory, type ClipItem } from './clipboard/history';
 import { GRIP, dragged, handleAt, inFrame, knobSide, onKnob, turnTo } from './objectHandles';
@@ -463,34 +464,46 @@ export class DocController {
     return this.drawArmed !== null;
   }
 
-  /** Inserts the armed object with its frame from `from` to `to` (page points). */
+  /**
+   * Inserts the armed object with its frame from `from` to `to` (page points); without them at
+   * the caret, in its default size.
+   */
   private async drawObject(
     steps: DocSteps,
     { then, line, ...cmd }: ShapeTool,
-    from: { page: number; x: number; y: number },
-    to: { x: number; y: number },
+    from?: { page: number; x: number; y: number },
+    to?: { x: number; y: number },
   ): Promise<void> {
-    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const [dx, dy] = from && to ? [to.x - from.x, to.y - from.y] : [0, 0];
     // A line can be level or upright.
     const drawn = line ? Math.hypot(dx, dy) >= 4 : Math.abs(dx) >= 4 && Math.abs(dy) >= 4;
     const width = drawn ? Math.max(1, Math.abs(dx)) : cmd.width;
     const height = drawn ? Math.max(1, Math.abs(dy)) : cmd.height;
-    const left = drawn ? Math.min(from.x, to.x) : from.x;
-    const top = drawn ? Math.min(from.y, to.y) : from.y;
     const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     try {
       // The anchor goes to the paragraph under the press; the frame then moves to the point.
-      await steps.run({
-        cmd: 'click',
-        page: from.page,
-        x: from.x,
-        y: from.y,
-        extend: false,
-        count: 1,
-      });
+      if (from)
+        await steps.run({
+          cmd: 'click',
+          page: from.page,
+          x: from.x,
+          y: from.y,
+          extend: false,
+          count: 1,
+        });
+      // At the caret: beside a selected object, not in its place.
+      else if (this.drawing) await steps.run({ cmd: 'move', motion: 'right' });
       const r = await steps.run({ ...cmd, width, height });
       const d = r?.drawing;
-      if (d && d.anchored && (d.x !== left || d.y !== top)) {
+      const left = from ? from.x + Math.min(0, drawn ? dx : 0) : d?.x;
+      const top = from ? from.y + Math.min(0, drawn ? dy : 0) : d?.y;
+      if (
+        d &&
+        d.anchored &&
+        left !== undefined &&
+        top !== undefined &&
+        (d.x !== left || d.y !== top)
+      ) {
         await steps.run({
           cmd: 'setDrawingFrame',
           para: d.para,
@@ -956,6 +969,66 @@ export class DocController {
     }
   }
 
+  /**
+   * The keyboard's way to do what the pointer does with drawing objects: Enter inserts the
+   * armed shape at its default size, and `objectKey` tells the keys of the selected object.
+   */
+  private objectInput(e: Extract<ImeEvent, { type: 'key' }>): boolean {
+    const armed = this.drawArmed;
+    if (armed && typeof armed.cmd !== 'string') {
+      if (e.key !== 'Enter' || e.ctrl || e.alt) return false;
+      const { cmd, onEnd } = armed;
+      this.drawArmed = null;
+      void this.atomic((steps) => this.drawObject(steps, cmd)).finally(onEnd);
+      return true;
+    }
+    if (!this.drawing?.d.anchored || this.last?.story?.kind === 'textBox') return false;
+    const action = objectKey(e);
+    if (!action) return false;
+    if (action.do === 'move' && this.picked().length > 1) {
+      void this.movePicked(action.dx, action.dy);
+      return true;
+    }
+    void this.atomic((steps) => this.objectAction(steps, action)).catch((err: unknown) =>
+      this.onError(err),
+    );
+    return true;
+  }
+
+  /** In turn: keys pressed quickly each start from what the one before made. */
+  private async objectAction(steps: DocSteps, action: ObjectKeyAction): Promise<void> {
+    const d = this.drawing?.d;
+    if (!d) return;
+    const at = { cmd: 'setDrawingFrame', para: d.para, at: d.at } as const;
+    switch (action.do) {
+      case 'move':
+        await steps.run({ ...at, dx: action.dx, dy: action.dy });
+        break;
+      case 'size':
+        await steps.run({ ...at, ...keySize(d, action.dw, action.dh) });
+        break;
+      case 'turn':
+        if (d.rotation !== undefined)
+          await steps.run({ cmd: 'setDrawingLayout', rotation: (d.rotation + action.by) % 360 });
+        break;
+      case 'text':
+        // As a click in the text; Enter never replaces the object.
+        if (d.textBox)
+          await steps.run({
+            cmd: 'click',
+            page: d.page,
+            x: d.x + d.w / 2,
+            y: d.y + d.h / 2,
+            extend: false,
+            count: 1,
+          });
+        break;
+      case 'leave':
+        await steps.run({ cmd: 'move', motion: 'right' });
+        break;
+    }
+  }
+
   input(e: ImeEvent): void {
     switch (e.type) {
       case 'insert':
@@ -963,6 +1036,7 @@ export class DocController {
         break;
       case 'key': {
         if (e.key === 'Escape' && this.cancelDraw()) break;
+        if (this.objectInput(e)) break;
         // Block selection from the keyboard: the arrows extend it, Esc ends it.
         if (this.blockKeys) {
           const motion = blockMotion(e);

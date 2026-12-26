@@ -1,6 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import { shapeIconPath } from '@blueoffice/ui';
 import { DOC_LINES, DOC_SHAPE_GROUPS, changeShape } from './catalog';
+import { gridKeys } from './gridKeys';
 import { usePreview } from './livePreview';
 import styles from './shapeFormat.module.css';
 
@@ -19,7 +20,7 @@ export function ShapesGallery({
   const name = (id: string) =>
     t(id in DOC_LINES ? `shapeFormatDoc.line.${id}` : `presetShapes.name.${id}`);
   return (
-    <div className={styles.shapes} role="menu" aria-label={label}>
+    <div className={styles.shapes} role="menu" aria-label={label} onKeyDown={gridKeys}>
       {DOC_SHAPE_GROUPS.map((g) => {
         const title = t(`presetShapes.group.${g.id}`);
         return (

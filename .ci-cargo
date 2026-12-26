@@ -1,0 +1,5 @@
+web: lint
+web: typecheck
+web: --filter @blueoffice/slide-editor --filter @blueoffice/ui --filter @blueoffice/i18n --filter @blueoffice/editor --filter @blueoffice/platform --filter @blueoffice/hosted --filter @blueoffice/script test
+web: e2e slide-ui.spec.ts
+web: e2e slide-editing.spec.ts slide-format.spec.ts slide-rich.spec.ts slide-object-tabs.spec.ts slide-styles.spec.ts slide-views.spec.ts slide-everyday.spec.ts slide-feel.spec.ts slide-panes.spec.ts slide-links-zoom.spec.ts a11y.spec.ts a11y-keyboard.spec.ts

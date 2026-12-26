@@ -414,6 +414,35 @@ mod tests {
         }
     }
 
+    /// Comments made elsewhere and long ago: neither their names nor their dates are what this
+    /// document would give them now.
+    #[test]
+    fn imported_comments_keep_their_names_dates_and_threads() {
+        let d = talked();
+        let fdf = d.export_fdf_threads("a.pdf", None).expect("fdf");
+        let xfdf = d.export_xfdf_threads("a.pdf");
+        for file in [fdf.as_slice(), xfdf.as_bytes()] {
+            let mut old = file.to_vec();
+            for i in 0..old.len() - 4 {
+                match &old[i..i + 4] {
+                    b"D:20" => old[i..i + 4].copy_from_slice(b"D:19"),
+                    b"(bo-" | b"\"bo-" => old[i + 1..i + 3].copy_from_slice(b"xx"),
+                    _ => {}
+                }
+            }
+            let mut to = blank();
+            assert_eq!(to.import_comment_threads(&old), Ok(4));
+            check(&to);
+            for i in to.items() {
+                assert!(i.name.starts_with("xx-"), "{}", i.name);
+                assert!(i.date.starts_with("D:19"), "{}", i.date);
+            }
+            assert_eq!(to.import_comment_threads(&old), Ok(0));
+            assert!(to.undo() && to.redo());
+            check(&to);
+        }
+    }
+
     #[test]
     fn a_reply_joins_the_comment_the_document_already_has() {
         let mut mine = blank();

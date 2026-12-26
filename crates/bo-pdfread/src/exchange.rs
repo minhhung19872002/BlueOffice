@@ -619,7 +619,8 @@ impl PdfDocument {
             author: it.author.clone(),
             contents: it.contents.clone(),
         };
-        let before = self.edit_count();
+        // Not the edit count: it stands still inside a group of edits.
+        let before = self.last_annot(info.id);
         match it.subtype.as_str() {
             "Highlight" | "Underline" | "StrikeOut" | "Squiggly" => {
                 let kind = match it.subtype.as_str() {
@@ -686,7 +687,7 @@ impl PdfDocument {
             _ => return Err("not imported".into()),
         }
         // Keep the comment's own name and date so a second import is recognised.
-        if self.edit_count() != before && (!it.name.is_empty() || !it.date.is_empty()) {
+        if self.last_annot(info.id) != before && (!it.name.is_empty() || !it.date.is_empty()) {
             if let Some(id) = self.last_annot(info.id) {
                 if let Ok(d) = self.doc.get_dictionary_mut(id) {
                     if !it.name.is_empty() {

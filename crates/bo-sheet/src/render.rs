@@ -178,6 +178,31 @@ pub fn format_cell(wb: &Workbook, cell: &Cell, locale: &Locale) -> Formatted {
     )
 }
 
+/// `text` in the font of `cell` as lines at most `width` points wide, broken between words.
+pub fn text_lines(
+    wb: &Workbook,
+    cell: &Cell,
+    fonts: &mut FontManager,
+    text: &str,
+    width: f64,
+) -> Vec<String> {
+    let font = wb
+        .styles
+        .xf(cell.style)
+        .and_then(|x| wb.styles.fonts.get(x.font_id as usize))
+        .or_else(|| wb.styles.fonts.first())
+        .cloned()
+        .unwrap_or_default();
+    let size = font.size.unwrap_or(11.0);
+    let name = font.name.unwrap_or_else(|| "Calibri".into());
+    let face = fonts.resolve(&name, font.bold, font.italic);
+    let mut measure = |t: &str| match face {
+        Some(face) => f64::from(fonts.measure(face, t, size as f32)),
+        None => t.chars().count() as f64 * size * 0.55,
+    };
+    wrap_lines(text, width.max(1.0), &mut measure)
+}
+
 /// Width and height in points that the displayed text of `cell` needs in a column `col_width`
 /// wide, cell padding included (column / row AutoFit). Wrapped text keeps the lines it has in
 /// that column. Measured black-box with "Hello world" in Calibri 11: 55.8 × 14.4 pt upright,
@@ -649,6 +674,7 @@ impl Renderer<'_> {
             let rect = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
             self.cell_borders(at, cell, rect, p.rtl);
         }
+        self.rule_borders(p, &merges);
         self.filter_buttons(p);
         // Objects over the cells, the last one on top (§20.5.2.35 wsDr).
         for (r, _) in self.ws.drawings() {
@@ -1336,7 +1362,7 @@ impl Renderer<'_> {
             Fill::Pattern(pf) => {
                 // §18.8.32 patternFill: a solid pattern paints fgColor.
                 let pattern = match pf.pattern.as_deref() {
-                    None | Some("none" | "gray125") => return false,
+                    None | Some("none") => return false,
                     Some(p) => p,
                 };
                 let fg = pf
@@ -1374,6 +1400,7 @@ impl Renderer<'_> {
             "mediumGray" | "darkGrid" => Some(0.5),
             "lightTrellis" => Some(0.375),
             "lightGray" => Some(0.25),
+            "gray125" => Some(0.125),
             "gray0625" => Some(0.0625),
             _ => None,
         };
@@ -1624,6 +1651,30 @@ impl Renderer<'_> {
         }
     }
 
+    /// Lines of conditional formats (§18.8.15 dxf border), over those of the cells.
+    fn rule_borders(&mut self, p: &PaneRegion, merges: &[CellRange]) {
+        let mut list: Vec<(CellRef, bo_model::sheet::Border)> = self
+            .cf
+            .iter()
+            .filter(|((r, c), _)| p.rows.contains(r) && p.cols.contains(c))
+            .filter_map(|((r, c), f)| Some((CellRef::new(*r, *c), f.border.clone()?)))
+            .filter(|(at, _)| !merges.iter().any(|m| m.contains(*at) && m.first != *at))
+            .collect();
+        list.sort_by_key(|(at, _)| (at.row, at.col));
+        for (at, b) in list {
+            if self.geom.row_height(at.row) <= 0.0 || self.geom.col_width(at.col) <= 0.0 {
+                continue;
+            }
+            let r = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
+            let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
+            let (xl, xr) = if p.rtl { (x1, x0) } else { (x0, x1) };
+            self.edge(&b.top, x0, y0, x1, y0, false);
+            self.edge(&b.bottom, x0, y1, x1, y1, false);
+            self.edge(&b.left, xl, y0, xl, y1, true);
+            self.edge(&b.right, xr, y0, xr, y1, true);
+        }
+    }
+
     /// The left and right borders change sides where the columns run right to left; the
     /// diagonals stay as they are.
     fn cell_borders(&mut self, at: CellRef, cell: &Cell, r: Rect, rtl: bool) {
@@ -1721,6 +1772,24 @@ impl Renderer<'_> {
         self.shape_runs(face, text, size).1
     }
 
+    /// The value in its number format, that of a conditional format first (§18.8.14).
+    fn shown(&self, at: CellRef, cell: &Cell) -> Formatted {
+        let code = self
+            .cf
+            .get(&(at.row, at.col))
+            .and_then(|c| c.num_fmt.as_deref());
+        let Some(code) = code else {
+            return format_cell(self.wb, cell, &self.opts.locale);
+        };
+        NumberFormat::parse_with(code, &self.opts.locale).format(
+            &cell.value,
+            &FormatOptions {
+                locale: self.opts.locale,
+                date1904: self.wb.date1904,
+            },
+        )
+    }
+
     #[allow(clippy::too_many_lines)]
     fn cell_text(&mut self, p: &PaneRegion, at: CellRef, cell: &Cell, merges: &[CellRange]) {
         if matches!(cell.value, CellValue::Empty) {
@@ -1742,7 +1811,7 @@ impl Renderer<'_> {
                 text,
                 ..Formatted::default()
             },
-            None => format_cell(self.wb, cell, &self.opts.locale),
+            None => self.shown(at, cell),
         };
         if let (false, CellValue::Error(_), Some(t)) =
             (as_formula, &cell.value, &self.opts.error_text)
@@ -1805,6 +1874,8 @@ impl Renderer<'_> {
             _ => match cell.value {
                 CellValue::Number(_) | CellValue::Date(_) => HAlign::Right,
                 CellValue::Bool(_) | CellValue::Error(_) => HAlign::Center,
+                // §18.8.1 readingOrder: right-to-left text starts at the right.
+                _ if align.reading_order == Some(2) => HAlign::Right,
                 _ => HAlign::Left,
             },
         };

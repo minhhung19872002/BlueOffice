@@ -13,8 +13,8 @@ use crate::color::resolve_color;
 use bo_formula::value::compare_values;
 use bo_formula::{parse, Value};
 use bo_model::sheet::{
-    CellRange, CellRef, CfRule, Cfvo, ColorScale, ConditionalFormat, DataBar, DataBarX14, Dxf,
-    Fill, Font, IconSet, PatternFill, SheetColor, Workbook, Worksheet,
+    Border, BorderEdge, CellRange, CellRef, CfRule, Cfvo, ColorScale, ConditionalFormat, DataBar,
+    DataBarX14, Dxf, Fill, Font, IconSet, NumFmt, PatternFill, SheetColor, Workbook, Worksheet,
 };
 use bo_render::Rgba;
 use serde::{Deserialize, Serialize};
@@ -129,6 +129,10 @@ pub struct CellFormat {
     pub strike: Option<bool>,
     /// Underline override (`u`), `None` = unchanged.
     pub underline: Option<bool>,
+    /// Number format code of the matching rule (§18.8.30).
+    pub num_fmt: Option<String>,
+    /// Lines around the cell (§18.8.4), over those of the cell.
+    pub border: Option<Border>,
     /// Data bar to draw behind the value (§18.3.1.28).
     pub bar: Option<BarDraw>,
     /// Icon to draw before the value (§18.3.1.49 `iconSet`).
@@ -145,6 +149,12 @@ impl CellFormat {
         self.italic = self.italic.or(o.italic);
         self.strike = self.strike.or(o.strike);
         self.underline = self.underline.or(o.underline);
+        if self.num_fmt.is_none() {
+            self.num_fmt.clone_from(&o.num_fmt);
+        }
+        if self.border.is_none() {
+            self.border.clone_from(&o.border);
+        }
         if self.bar.is_none() {
             self.bar = o.bar;
         }
@@ -175,6 +185,8 @@ fn dxf_format(dxf: &Dxf, wb: &Workbook) -> CellFormat {
         Some(Fill::Gradient(g)) => g.stops.first().and_then(|(_, c)| resolve_color(c, theme)),
         _ => None,
     };
+    out.num_fmt = dxf.num_fmt.as_ref().map(|n| n.code.clone());
+    out.border.clone_from(&dxf.border);
     out
 }
 
@@ -391,6 +403,10 @@ impl<'r> Prepared<'r> {
                 }
             }
             "expression" => truthy(&self.eval(m, sheet, 0, row, col)),
+            // The rule carries the condition of its period as a formula.
+            "timePeriod" => {
+                matches!(v, Value::Number(_)) && truthy(&self.eval(m, sheet, 0, row, col))
+            }
             "containsText" => text().to_lowercase().contains(&needle()),
             "notContainsText" => !text().to_lowercase().contains(&needle()),
             "beginsWith" => text().to_lowercase().starts_with(&needle()),
@@ -721,6 +737,14 @@ pub struct CfStyle {
     pub bold: bool,
     /// Italic text (`dxf/font/i`).
     pub italic: bool,
+    /// Underlined text (`dxf/font/u`).
+    pub underline: bool,
+    /// Struck text (`dxf/font/strike`).
+    pub strike: bool,
+    /// Thin line around the cell, `RRGGBB` (`dxf/border`).
+    pub border: Option<String>,
+    /// Number format code (`dxf/numFmt`).
+    pub num_fmt: Option<String>,
 }
 
 /// A threshold of a data bar or icon set (§18.3.1.11 `cfvo`).
@@ -854,10 +878,14 @@ pub enum CfRuleSpec {
         /// Formatting applied to matching cells.
         style: CfStyle,
     },
-    /// §18.18.12 `containsText`: the cell text contains `text` (case-insensitive).
+    /// §18.18.12 text rules: the cell text contains `text` (case-insensitive), or does not,
+    /// or begins or ends with it.
     ContainsText {
-        /// Substring searched for.
+        /// Text searched for.
         text: String,
+        /// `containsText` (default), `notContainsText`, `beginsWith` or `endsWith`.
+        #[serde(default = "contains_text", rename = "match")]
+        kind: String,
         /// Formatting applied to matching cells.
         style: CfStyle,
     },
@@ -874,8 +902,40 @@ pub enum CfRuleSpec {
         /// Formatting applied to matching cells.
         style: CfStyle,
     },
-    /// §18.18.12 `duplicateValues`: values that occur more than once in the range.
+    /// §18.18.12 rules on what the cell holds.
+    Content {
+        /// `containsBlanks`, `notContainsBlanks`, `containsErrors` or `notContainsErrors`.
+        content: String,
+        /// Formatting applied to matching cells.
+        style: CfStyle,
+    },
+    /// §18.18.12 `aboveAverage`: numbers above (or below) the mean of the range.
+    AboveAverage {
+        /// Below the mean instead.
+        #[serde(default)]
+        below: bool,
+        /// The mean itself counts (`equalAverage`).
+        #[serde(default)]
+        equal: bool,
+        /// Standard deviations away from the mean (`stdDev`), 0 = the mean.
+        #[serde(default)]
+        std_dev: u32,
+        /// Formatting applied to matching cells.
+        style: CfStyle,
+    },
+    /// §18.18.12 `timePeriod`: dates of a period around today.
+    TimePeriod {
+        /// §18.18.82 `ST_TimePeriod`: `today`, `last7Days`, `thisMonth`, …
+        period: String,
+        /// Formatting applied to matching cells.
+        style: CfStyle,
+    },
+    /// §18.18.12 `duplicateValues` / `uniqueValues`: values that occur more than once in
+    /// the range, or only once.
     DuplicateValues {
+        /// Values that occur once.
+        #[serde(default)]
+        unique: bool,
         /// Formatting applied to the duplicated cells.
         style: CfStyle,
     },
@@ -888,6 +948,15 @@ pub enum CfRuleSpec {
         mid_color: Option<String>,
         /// Colour (`RRGGBB`) of the highest value.
         max_color: String,
+        /// Where the first colour stands; `None` = the lowest value.
+        #[serde(default)]
+        min: Option<CfvoSpec>,
+        /// Where the middle colour stands; `None` = the 50th percentile.
+        #[serde(default)]
+        mid: Option<CfvoSpec>,
+        /// Where the last colour stands; `None` = the highest value.
+        #[serde(default)]
+        max: Option<CfvoSpec>,
     },
     /// §18.3.1.28 `dataBar` with its x14 extension (negative bars, axis, border).
     DataBar {
@@ -912,14 +981,18 @@ pub enum CfRuleSpec {
 }
 
 fn rgb(hex: &str) -> SheetColor {
-    SheetColor::rgb(&hex.trim_start_matches('#').to_ascii_uppercase())
+    crate::style::color_of(hex)
+        .unwrap_or_else(|| SheetColor::rgb(&hex.trim_start_matches('#').to_ascii_uppercase()))
 }
 
 fn dxf_of(s: &CfStyle) -> Dxf {
     let color = |h: &Option<String>| h.as_deref().filter(|h| h.len() >= 6).map(rgb);
-    let font = (s.bold || s.italic || s.font_color.is_some()).then(|| Font {
+    let any = s.bold || s.italic || s.underline || s.strike || s.font_color.is_some();
+    let font = any.then(|| Font {
         bold: s.bold,
         italic: s.italic,
+        strike: s.strike,
+        underline: s.underline.then(|| "single".to_owned()),
         color: color(&s.font_color),
         ..Font::default()
     });
@@ -930,9 +1003,28 @@ fn dxf_of(s: &CfStyle) -> Dxf {
             bg: Some(c),
         })
     });
+    let border = color(&s.border).map(|c| {
+        let line = BorderEdge {
+            style: Some("thin".into()),
+            color: Some(c),
+        };
+        Border {
+            left: line.clone(),
+            right: line.clone(),
+            top: line.clone(),
+            bottom: line,
+            ..Border::default()
+        }
+    });
+    let num_fmt = s.num_fmt.as_ref().map(|code| NumFmt {
+        id: 0,
+        code: code.clone(),
+    });
     Dxf {
         font,
         fill,
+        border,
+        num_fmt,
         ..Dxf::default()
     }
 }
@@ -965,9 +1057,8 @@ fn cfvo_of(s: &CfvoSpec) -> Cfvo {
     }
 }
 
-/// `"text"` literal for formulas.
-fn quoted(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
+fn contains_text() -> String {
+    "containsText".into()
 }
 
 /// Builds the model rule of `spec` for `range` (dxfs are added to the workbook).
@@ -975,7 +1066,12 @@ fn quoted(s: &str) -> String {
 #[allow(clippy::too_many_lines)]
 pub fn build_rule(wb: &mut Workbook, range: CellRange, spec: &CfRuleSpec) -> Option<CfRule> {
     let mut add_dxf = |s: &CfStyle| -> u32 {
-        wb.styles.dxfs.push(dxf_of(s));
+        let mut dxf = dxf_of(s);
+        if let Some(n) = &mut dxf.num_fmt {
+            // One id for one code in the whole workbook.
+            n.id = crate::style::num_fmt_id(&mut wb.styles, &n.code);
+        }
+        wb.styles.dxfs.push(dxf);
         u32::try_from(wb.styles.dxfs.len() - 1).unwrap_or(0)
     };
     let top_left = range.first.to_string();
@@ -1012,13 +1108,41 @@ pub fn build_rule(wb: &mut Workbook, range: CellRange, spec: &CfRuleSpec) -> Opt
             rule.dxf_id = Some(add_dxf(style));
             rule.formulas.push(f.to_owned());
         }
-        CfRuleSpec::ContainsText { text, style } => {
-            rule.kind = "containsText".into();
-            rule.operator = Some("containsText".into());
-            rule.text = Some(text.clone());
+        CfRuleSpec::ContainsText { text, kind, style } => {
+            if !crate::cf_formulas::text_rule(&mut rule, kind, text, &top_left) {
+                return None;
+            }
             rule.dxf_id = Some(add_dxf(style));
-            rule.formulas
-                .push(format!("NOT(ISERROR(SEARCH({},{top_left})))", quoted(text)));
+        }
+        CfRuleSpec::Content { content, style } => {
+            if !crate::cf_formulas::content_rule(&mut rule, content, &top_left) {
+                return None;
+            }
+            rule.dxf_id = Some(add_dxf(style));
+        }
+        CfRuleSpec::AboveAverage {
+            below,
+            equal,
+            std_dev,
+            style,
+        } => {
+            rule.kind = "aboveAverage".into();
+            rule.dxf_id = Some(add_dxf(style));
+            let attrs = [
+                ("aboveAverage", *below, 0),
+                ("equalAverage", *equal, 1),
+                ("stdDev", *std_dev > 0, *std_dev),
+            ];
+            for (name, _, value) in attrs.into_iter().filter(|a| a.1) {
+                rule.attrs.push((name.into(), value.to_string()));
+            }
+        }
+        CfRuleSpec::TimePeriod { period, style } => {
+            let f = crate::cf_formulas::period(period, &top_left)?;
+            rule.kind = "timePeriod".into();
+            rule.dxf_id = Some(add_dxf(style));
+            rule.attrs.push(("timePeriod".into(), period.clone()));
+            rule.formulas.push(f);
         }
         CfRuleSpec::Top10 {
             rank,
@@ -1036,24 +1160,35 @@ pub fn build_rule(wb: &mut Workbook, range: CellRange, spec: &CfRuleSpec) -> Opt
             }
             rule.attrs.push(("rank".into(), (*rank).max(1).to_string()));
         }
-        CfRuleSpec::DuplicateValues { style } => {
-            rule.kind = "duplicateValues".into();
+        CfRuleSpec::DuplicateValues { unique, style } => {
+            rule.kind = if *unique {
+                "uniqueValues"
+            } else {
+                "duplicateValues"
+            }
+            .into();
             rule.dxf_id = Some(add_dxf(style));
         }
         CfRuleSpec::ColorScale {
             min_color,
             mid_color,
             max_color,
+            min,
+            mid,
+            max,
         } => {
+            let at = |c: &Option<CfvoSpec>, kind: &str, val: Option<&str>| {
+                c.as_ref().map_or_else(|| cfvo(kind, val), cfvo_of)
+            };
             rule.kind = "colorScale".into();
             let mut cs = ColorScale::default();
-            cs.cfvos.push(cfvo("min", None));
+            cs.cfvos.push(at(min, "min", None));
             cs.colors.push(rgb(min_color));
-            if let Some(mid) = mid_color {
-                cs.cfvos.push(cfvo("percentile", Some("50")));
-                cs.colors.push(rgb(mid));
+            if let Some(middle) = mid_color {
+                cs.cfvos.push(at(mid, "percentile", Some("50")));
+                cs.colors.push(rgb(middle));
             }
-            cs.cfvos.push(cfvo("max", None));
+            cs.cfvos.push(at(max, "max", None));
             cs.colors.push(rgb(max_color));
             rule.color_scale = Some(cs);
         }
@@ -1222,21 +1357,36 @@ pub fn add_rule_in(
     Some((ws.conditional_formats.len() - 1, 0))
 }
 
-/// Removes conditional formats whose ranges overlap `range`; returns how many.
+/// Takes the cells of `range` out of every conditional format of the sheet; returns how many
+/// formats changed. What is left keeps testing the same cells.
 pub fn clear_rules(wb: &mut Workbook, sheet: usize, range: CellRange) -> usize {
     let Some(ws) = wb.sheets.get_mut(sheet) else {
         return 0;
     };
-    let before = ws.conditional_formats.len();
-    ws.conditional_formats.retain(|cf| {
-        !cf.sqref.iter().any(|r| {
-            r.first.row <= range.last.row
-                && range.first.row <= r.last.row
-                && r.first.col <= range.last.col
-                && range.first.col <= r.last.col
-        })
-    });
-    before - ws.conditional_formats.len()
+    let origin = |cf: &ConditionalFormat| {
+        cf.sqref
+            .first()
+            .map_or((0, 0), |r| (r.first.row, r.first.col))
+    };
+    let mut changed = 0;
+    for cf in &mut ws.conditional_formats {
+        let left = crate::validation::without(&cf.sqref, &[range]);
+        if left == cf.sqref {
+            continue;
+        }
+        changed += 1;
+        let was = origin(cf);
+        cf.sqref = left;
+        let now = origin(cf);
+        if now == was || cf.sqref.is_empty() {
+            continue;
+        }
+        for f in cf.rules.iter_mut().flat_map(|r| &mut r.formulas) {
+            *f = crate::validation::rebase(f, was, now);
+        }
+    }
+    ws.conditional_formats.retain(|cf| !cf.sqref.is_empty());
+    changed
 }
 
 #[cfg(test)]
@@ -1323,6 +1473,7 @@ mod tests {
             rng("B1:B5"),
             &CfRuleSpec::ContainsText {
                 text: "nội".into(),
+                kind: "containsText".into(),
                 style: style("0000FF"),
             },
         );
@@ -1334,7 +1485,17 @@ mod tests {
             m.get(&(1, 1)).and_then(|f| f.fill),
             Some(Rgba(0, 0, 255, 255))
         );
+        // Cleared from one cell: the rest of the range keeps the rule, written for its corner.
         assert_eq!(clear_rules(&mut wb, 0, rng("B1")), 2);
+        let text = wb.sheets[0]
+            .conditional_formats
+            .iter()
+            .find(|cf| cf.rules[0].kind == "containsText")
+            .unwrap();
+        assert_eq!(text.sqref, vec![rng("B2:B5")]);
+        assert!(text.rules[0].formulas[0].contains("B2"));
+        assert_eq!(clear_rules(&mut wb, 0, rng("A1:XFD1048576")), 3);
+        assert_eq!(wb.sheets[0].conditional_formats, vec![]);
     }
 
     #[test]
@@ -1348,6 +1509,9 @@ mod tests {
                 min_color: "FFFFFF".into(),
                 mid_color: None,
                 max_color: "000000".into(),
+                min: None,
+                mid: None,
+                max: None,
             },
         );
         let m = evaluate(&wb, 0, 0..5, 0..1, None);
@@ -1407,6 +1571,7 @@ mod tests {
             0,
             rng("A1:A6"),
             &CfRuleSpec::DuplicateValues {
+                unique: false,
                 style: style("111111"),
             },
         );

@@ -53,7 +53,8 @@ fn drawn(c: &Chart, w: Option<u32>) -> (Vec<Command>, Vec<Text>) {
         &default_color,
         false,
         &mut |t, r, _, size, _, _| {
-            if r[0] < 1e6 {
+            // Not the texts that are only measured.
+            if r[2] - r[0] < MEASURE {
                 texts.push((t.to_owned(), r, size));
             }
         },

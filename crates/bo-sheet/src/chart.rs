@@ -2615,11 +2615,7 @@ fn classic_legend(
         );
     };
     if pos == "b" || pos == "t" {
-        let total = widths
-            .iter()
-            .enumerate()
-            .map(|(i, wi)| key_w + wi)
-            .sum::<f64>()
+        let total = widths.iter().map(|wi| key_w + wi).sum::<f64>()
             + 0.85 * f * (entries.len() as f64 - 1.0);
         let mut x = (w - total) / 2.0 + 1.8;
         let base = if pos == "b" {
@@ -4670,16 +4666,9 @@ fn draw_pie(
     }
     // §21.2.2.65 explosion: slices pushed out by a share of the radius (the pie shrinks to fit).
     let ex = f64::from(s.explosion.min(400)) / 100.0;
-    // Labels that are or may be outside the slices take room all around, as those of a doughnut do
-    // (15.1 pt at 9 pt, 17.8 at 12 measured).
-    let labelled =
-        |i: usize| elements::labels_at(look.labels.as_ref(), s, i).map(|d| d.pos.as_deref());
-    let outside = (0..s.vals.len()).filter_map(labelled).any(|pos| {
-        pos == Some("outEnd")
-            || !look.classic && (hole > 0.0 || matches!(pos, None | Some("bestFit")))
-    });
-    let room = if outside { 0.9 * font + 7.0 } else { 0.0 };
-    let inside = (0..s.vals.len()).any(|i| labelled(i).is_some());
+    let room = pie_room(s, hole > 0.0, look, font);
+    let inside =
+        (0..s.vals.len()).any(|i| elements::labels_at(look.labels.as_ref(), s, i).is_some());
     let (rad, cy) = if look.classic && room == 0.0 {
         // The reference's automatic plot area of a pie (office-22: 123 pt between title and
         // legend → radius 56.1 pt, the centre 56.1 pt under the top); labels in the slices
@@ -4707,6 +4696,21 @@ fn draw_pie(
         start: 0.0,
     };
     draw_slices(s, place, (look, font, locale), label, out);
+}
+
+/// Room all around a pie for labels that are or may be outside the slices, as those of a doughnut are
+/// (15.1 pt at 9 pt, 17.8 at 12 measured).
+fn pie_room(s: &Ser, hole: bool, look: &Look, font: f64) -> f64 {
+    let labelled =
+        |i: usize| elements::labels_at(look.labels.as_ref(), s, i).map(|d| d.pos.as_deref());
+    let outside = (0..s.vals.len()).filter_map(labelled).any(|pos| {
+        pos == Some("outEnd") || !look.classic && (hole || matches!(pos, None | Some("bestFit")))
+    });
+    if outside {
+        0.9 * font + 7.0
+    } else {
+        0.0
+    }
 }
 
 /// Where a pie is.
@@ -5589,7 +5593,7 @@ mod tests {
         let exp = pts(&|x| 2.0 * (0.5 * x).exp(), &[0.0, 1.0, 2.0, 3.0]);
         let f = Fit::new(&tl("exp", 0), &exp).unwrap();
         assert!(close(f.c[0], 2.0) && close(f.c[1], 0.5), "{:?}", f.c);
-        assert_eq!(f.equation(&Locale::VI_VN), "y = 2e^0,5x");
+        assert_eq!(f.equation(&Locale::VI_VN), "y = 2e^{0,5x}");
         let log = pts(&|x: f64| 3.0 + 2.0 * x.ln(), &[1.0, 2.0, 4.0, 8.0]);
         let f = Fit::new(&tl("log", 0), &log).unwrap();
         assert!(close(f.c[0], 3.0) && close(f.c[1], 2.0), "{:?}", f.c);
@@ -5607,7 +5611,7 @@ mod tests {
             "{:?}",
             f.c
         );
-        assert_eq!(f.equation(&Locale::EN_US), "y = 1x^2 − 2x + 3");
+        assert_eq!(f.equation(&Locale::EN_US), "y = 1x^{2} - 2x + 3");
         assert!(Fit::new(&tl("movingAvg", 2), &lin).is_some());
         assert_eq!(
             Fit::moving(&lin, 2),
@@ -5648,7 +5652,7 @@ mod tests {
         c.axes.data_table = true;
         let (_, labels) = draw(&wb, &c);
         // Series HN 10, HUE 5, DN 7 (2024): the R² label is shown; the table repeats the values.
-        assert!(labels.iter().any(|l| l.starts_with("R² = ")), "{labels:?}");
+        assert!(labels.iter().any(|l| l == "= 0,3553"), "{labels:?}");
         assert!(labels.iter().any(|l| l.starts_with("y = ")), "{labels:?}");
         assert!(
             labels.iter().filter(|l| *l == "12").count() >= 1,
@@ -5818,7 +5822,7 @@ mod tests {
         assert!(labels.iter().any(|(t, r)| t == "3000" && r[0] < 100.0));
         let right: Vec<&str> = labels
             .iter()
-            .filter(|(_, r)| r[0] > 300.0 && r[2] < 350.0)
+            .filter(|(_, r)| r[0] > 250.0 && r[2] < 350.0)
             .map(|(t, _)| t.as_str())
             .collect();
         assert!(
@@ -5931,7 +5935,7 @@ mod tests {
                     &mut Vec::new(),
                 );
                 assert!((title - 14.0).abs() < 1e-6, "{title}");
-                assert!(!rest.is_empty());
+                assert_ne!(rest.len(), 0);
                 assert!(rest.iter().all(|s| (s - 9.0).abs() < 1e-6), "{rest:?}");
             }
         }

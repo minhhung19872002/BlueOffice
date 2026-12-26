@@ -151,7 +151,7 @@ impl Names {
         label: &mut LabelFn<'_>,
         out: &mut Vec<Command>,
     ) {
-        let Some(lines) = self.lines.get(i).filter(|_| i % self.every == 0) else {
+        let Some(lines) = self.lines.get(i).filter(|_| i.is_multiple_of(self.every)) else {
             return;
         };
         let half = 0.6 * font;

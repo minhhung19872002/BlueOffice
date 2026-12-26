@@ -7454,7 +7454,7 @@ function EditorInner({
                 items={docSmart.items}
                 node={smartNode}
                 onNode={setSmartNode}
-                onCommit={(items) => void smartApplyDoc({ cmd: 'setSmartArt', items })}
+                onCommit={(items) => smartApplyDoc({ cmd: 'setSmartArt', items })}
                 onClose={() => {
                   setSmartPane(false);
                   focusDoc();

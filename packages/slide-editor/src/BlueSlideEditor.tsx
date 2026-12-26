@@ -6996,7 +6996,7 @@ function SlideEditorInner({
           items={edit.smartart.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => run({ cmd: 'setSmartArt', items })}
+          onCommit={(items) => runResult({ cmd: 'setSmartArt', items })}
           onClose={() => {
             setSmartPane(false);
             focusStage();

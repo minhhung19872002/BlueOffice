@@ -10650,7 +10650,7 @@ function SheetEditorInner({
           items={smartInfo.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => void exec({ cmd: 'setSmartArt', sheet, index: smartArt, items })}
+          onCommit={(items) => exec({ cmd: 'setSmartArt', sheet, index: smartArt, items })}
           onClose={() => {
             setSmartPane(false);
             focusInput();

@@ -8,7 +8,7 @@ use crate::chart::parse_chart_space;
 use crate::chart_write::chart_space_xml;
 use bo_model::chart_style::DataLabels;
 use bo_model::sheet::{
-    AxisOptions, Chart, ChartKind, ChartPlot, ChartSeries, ErrorBars, Marker, Trendline,
+    AxisOptions, Chart, ChartColor, ChartKind, ChartPlot, ChartSeries, ErrorBars, Marker, Trendline,
 };
 
 fn series(name: &str, values: [f64; 4]) -> ChartSeries {
@@ -551,6 +551,51 @@ fn bubble_sizes_and_gap_depth_round_trip() {
         has(&xml, &["<c:gapDepth val=\"80\"/>"]);
         assert_eq!(back.plots[0].gap_depth, Some(80));
     }
+}
+
+// source: §21.2.2.57 errDir: an XY series has bars in both directions; §21.2.2.216 txPr of the labels.
+#[test]
+fn error_bars_of_both_directions_and_the_label_colour_round_trip() {
+    let mut c = chart(ChartKind::Scatter);
+    let bars = |dir: Option<&str>, value: f64| {
+        Some(ErrorBars {
+            kind: "both".into(),
+            value_type: "fixedVal".into(),
+            value,
+            dir: dir.map(str::to_owned),
+            ..ErrorBars::default()
+        })
+    };
+    let s = &mut c.plots[0].series[0];
+    s.err_bars = bars(None, 1.0);
+    s.err_bars_x = bars(Some("x"), 0.5);
+    s.labels = Some(DataLabels {
+        value: true,
+        color: Some(ChartColor::SchemeMod(
+            "tx1".into(),
+            vec![("lumMod".into(), 75_000), ("lumOff".into(), 25_000)],
+        )),
+        ..DataLabels::default()
+    });
+    let (xml, back) = cycle(&c);
+    has(
+        &xml,
+        &[
+            "<c:errDir val=\"y\"/>",
+            "<c:errDir val=\"x\"/>",
+            "<a:schemeClr val=\"tx1\"><a:lumMod val=\"75000\"/><a:lumOff val=\"25000\"/></a:schemeClr>",
+        ],
+    );
+    let got = &back.plots[0].series[0];
+    let want = &c.plots[0].series[0];
+    assert_eq!(got.err_bars, want.err_bars);
+    assert_eq!(got.err_bars_x, want.err_bars_x);
+    assert_eq!(got.labels, want.labels);
+    // X bars alone stay where the editor finds them.
+    let s = &mut c.plots[0].series[0];
+    (s.err_bars, s.err_bars_x) = (s.err_bars_x.take(), None);
+    let (_, back) = cycle(&c);
+    assert_eq!(back.plots[0].series[0].err_bars, bars(Some("x"), 0.5));
 }
 
 // source: ST_TickMark's default and the reference's drawing: an axis without the tick mark elements

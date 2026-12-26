@@ -1358,7 +1358,10 @@ fn draw_pie(
             0.5 * auto_layout::line(font),
         );
         let (sin, cos) = mid.sin_cos();
-        let end = (wide - 6.0 - half_w * sin.abs() - half_h * cos.abs()) / wide;
+        // The room between label and edge is on the page, where the disc is flattened.
+        let flat = sin.hypot(0.46 * cos).max(0.1);
+        let inset = (6.0 + half_w * sin.abs() + half_h * cos.abs()) / flat;
+        let end = (wide - inset) / wide;
         let fits = sweep >= std::f64::consts::PI || end * wide * (sweep / 2.0).sin() >= half_w;
         let pos = d.pos.as_deref();
         let off = (mid.sin() * ex, mid.cos() * ex);

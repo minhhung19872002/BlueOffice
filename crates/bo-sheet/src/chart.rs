@@ -122,15 +122,34 @@ pub fn series_data(
                     .into_iter()
                     .map(|c| match c.map(|c| &c.value) {
                         Some(CellValue::Number(n)) => Some(*n),
-                        // Text among the values is drawn as zero (the caches of the reference
-                        // spreadsheet say so too).
-                        Some(CellValue::Text(_)) => Some(0.0),
                         _ => None,
                     })
                     .collect()
             },
         );
     (name, cats, vals)
+}
+
+/// Text among the values of a series counts as zero, except on a map (measured; the caches of the
+/// reference spreadsheet say so too).
+fn text_as_zero(
+    wb: &Workbook,
+    sheet: usize,
+    s: &ChartSeries,
+    kind: &ChartKind,
+    vals: &mut [Option<f64>],
+) {
+    if *kind == ChartKind::RegionMap {
+        return;
+    }
+    let Some((si, r)) = s.val_ref.as_deref().and_then(|f| resolve_ref(wb, sheet, f)) else {
+        return;
+    };
+    for (v, c) in vals.iter_mut().zip(range_cells(wb, si, r)) {
+        if c.is_some_and(|c| matches!(c.value, CellValue::Text(_))) {
+            *v = Some(0.0);
+        }
+    }
 }
 
 /// Numbers of a referenced range (`None` for cells without a number); `None` when the reference
@@ -1214,7 +1233,8 @@ pub fn refresh_one(wb: &Workbook, sheet: usize, chart: &mut Chart) {
     for p in &mut chart.plots {
         let hierarchical = matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
         for s in &mut p.series {
-            let (name, cats, vals) = series_data(wb, sheet, s, &Locale::EN_US);
+            let (name, cats, mut vals) = series_data(wb, sheet, s, &Locale::EN_US);
+            text_as_zero(wb, sheet, s, &p.kind, &mut vals);
             s.name = name;
             s.values = vals;
             // A category range of several columns holds the levels (outer column first).
@@ -1937,7 +1957,8 @@ fn draw_body(
         let mut v = Vec::new();
         let varies = chart.varies(p);
         for s in &p.series {
-            let (name, cats, vals) = series_data(wb, sheet, s, locale);
+            let (name, cats, mut vals) = series_data(wb, sheet, s, locale);
+            text_as_zero(wb, sheet, s, &p.kind, &mut vals);
             let own = if p.kind == ChartKind::Line {
                 s.line.as_ref().or(s.fill.as_ref())
             } else {
@@ -5017,9 +5038,13 @@ fn bins(vals: &[f64], style: Option<&str>) -> Vec<(f64, f64, usize)> {
         Some(st) if st.starts_with("size:") => st[5..].trim().parse().unwrap_or(1.0_f64).max(1e-9),
         _ => {
             let mean = vals.iter().sum::<f64>() / n;
-            let sd = (vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n.max(1.0)).sqrt();
+            let squares = vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+            let sd = (squares / (n - 1.0).max(1.0)).sqrt();
             if sd > 0.0 {
-                3.5 * sd / n.cbrt()
+                // Of two digits, as the reference has it (8.2 for 8.213).
+                let w = 3.5 * sd / n.cbrt();
+                let unit = 10f64.powf(w.log10().floor() - 1.0);
+                (w / unit).round() * unit
             } else {
                 1.0
             }
@@ -5069,7 +5094,10 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
     let (mut rx, mut ry, mut rw, mut rh) = (x, y, w, h);
     let mut i = 0;
     while i < areas.len() {
-        let side = rw.min(rh).max(1e-9);
+        // A room about as wide as high is parted from left to right (measured: 107.9 × 110.3 is,
+        // 103.4 × 118.9 is not).
+        let across = rw >= 0.95 * rh;
+        let side = if across { rh } else { rw }.max(1e-9);
         let worst = |row: &[f64]| {
             let s: f64 = row.iter().sum();
             let (mx, mn) = row
@@ -5091,14 +5119,14 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
         let mut off = 0.0;
         for (k, a) in row.iter().enumerate() {
             let len = if thick > 0.0 { a / thick } else { 0.0 };
-            out[i + k] = if rw >= rh {
+            out[i + k] = if across {
                 [rx, ry + off, thick, len]
             } else {
                 [rx + off, ry, len, thick]
             };
             off += len;
         }
-        if rw >= rh {
+        if across {
             rx += thick;
             rw -= thick;
         } else {
@@ -5733,6 +5761,19 @@ mod tests {
         let f = Fit::new(&tl("exp", 0), &exp).unwrap();
         assert!(close(f.c[0], 2.0) && close(f.c[1], 0.5), "{:?}", f.c);
         assert_eq!(f.equation(&Locale::VI_VN), "y = 2e^{0,5x}");
+        // R² of the reference for curves that are fitted to logarithms.
+        let xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+        let ys = [2.1, 3.9, 6.8, 7.2, 11.5, 12.1];
+        let data: Vec<(f64, f64)> = xs.into_iter().zip(ys).collect();
+        for (kind, want) in [
+            ("exp", 0.9019),
+            ("power", 0.9624),
+            ("log", 0.8998),
+            ("linear", 0.9624),
+        ] {
+            let r2 = Fit::new(&tl(kind, 0), &data).unwrap().r2(&data);
+            assert!((r2 - want).abs() < 6e-5, "{kind} {r2}");
+        }
         let log = pts(&|x: f64| 3.0 + 2.0 * x.ln(), &[1.0, 2.0, 4.0, 8.0]);
         let f = Fit::new(&tl("log", 0), &log).unwrap();
         assert!(close(f.c[0], 3.0) && close(f.c[1], 2.0), "{:?}", f.c);

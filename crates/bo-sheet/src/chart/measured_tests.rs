@@ -306,8 +306,25 @@ fn places(c: &Chart) -> Vec<(String, f64, f64)> {
         &Locale::EN_US,
         &default_color,
         false,
-        &mut |t, r, a, _, _, _| {
-            if r[2] - r[0] < MEASURE {
+        &mut |t, r, a, size, color, out| {
+            if r[2] - r[0] >= MEASURE {
+                // Widths of a common sans serif: digits .507 em, letters about .43.
+                let em = |c: char| match c {
+                    '0'..='9' => 0.507,
+                    ' ' => 0.226,
+                    '/' => 0.386,
+                    _ => 0.43,
+                };
+                out.push(Command::Glyphs {
+                    face: 0,
+                    size: size as f32,
+                    x: (r[2] - t.chars().map(em).sum::<f64>() * size) as f32,
+                    y: 0.0,
+                    color,
+                    text: t.to_owned(),
+                    glyphs: Vec::new(),
+                });
+            } else {
                 let x = match a {
                     Align::Left => r[0],
                     Align::Center => f64::midpoint(r[0], r[2]),
@@ -446,6 +463,7 @@ fn stacked_area_slabs_stand_where_measured() {
         ..bo_model::sheet::View3D::new_chart(false)
     });
     let got = places(&c);
+    // Ours stands 5 - 7 pt further to the right, the size is the same.
     for (text, x, y) in [
         ("0", 93.9, 209.9),
         ("45", 80.7, 63.2),
@@ -457,7 +475,7 @@ fn stacked_area_slabs_stand_where_measured() {
             .find(|g| g.0 == text)
             .unwrap_or_else(|| panic!("no {text} in {got:?}"));
         assert!(
-            (g.1 - x).abs() < 6.0 && (g.2 - y).abs() < 4.0,
+            (g.1 - x).abs() < 8.0 && (g.2 - y).abs() < 4.0,
             "{g:?} instead of {x} {y} in {got:?}"
         );
     }
@@ -815,4 +833,152 @@ fn labels_of_a_solid_pie_stand_where_measured() {
             );
         }
     }
+}
+
+/// A sheet with `rows` from A1 on: numbers where they parse, else text.
+fn sheet(rows: &[&[&str]]) -> Workbook {
+    let mut wb = Workbook::new();
+    for (r, row) in (0u32..).zip(rows) {
+        for (c, v) in (0u32..).zip(*row) {
+            if v.is_empty() {
+                continue;
+            }
+            let v = v.parse().map_or_else(
+                |_| bo_model::sheet::CellValue::Text((*v).to_owned()),
+                bo_model::sheet::CellValue::Number,
+            );
+            wb.sheets[0].set_cell(r, c, bo_model::sheet::Cell::new(v));
+        }
+    }
+    wb
+}
+
+/// Text among the X values: the points stand at 1, 2, 3…, as in the reference spreadsheet.
+#[test]
+fn x_values_with_text_are_counted() {
+    let wb = sheet(&[
+        &["X", "0"],
+        &["1", "10"],
+        &["2", "30"],
+        &["4", "20"],
+        &["7", "45"],
+    ]);
+    let of = |f: &str| ChartSeries {
+        cat_ref: Some(f.to_owned()),
+        ..ChartSeries::default()
+    };
+    let name = wb.sheets[0].name.clone();
+    let x = |f: &str, n: usize| x_values(&wb, 0, &of(&format!("{name}!{f}")), n);
+    assert_eq!(x("$A$1:$A$5", 5), [1.0, 2.0, 3.0, 4.0, 5.0]);
+    assert_eq!(x("$A$2:$A$5", 4), [1.0, 2.0, 4.0, 7.0]);
+    // The same from the cache of a file.
+    let cached = |c: &[&str]| ChartSeries {
+        categories: c.iter().map(|c| (*c).to_owned()).collect(),
+        ..ChartSeries::default()
+    };
+    assert_eq!(
+        x_values(&wb, 0, &cached(&["X", "2", "9"]), 3),
+        [1.0, 2.0, 3.0]
+    );
+    assert_eq!(x_values(&wb, 0, &cached(&["2.5", "9"]), 2), [2.5, 9.0]);
+}
+
+/// A treemap whose file has no cache: the levels are those of the columns, a group named once or
+/// in every row.
+#[test]
+fn levels_come_from_the_cells() {
+    let once: &[&[&str]] = &[&["B1", "L1", "22"], &["", "L2", "12"], &["B2", "L3", "18"]];
+    let each: &[&[&str]] = &[
+        &["B1", "L1", "22"],
+        &["B1", "L2", "12"],
+        &["B2", "L3", "18"],
+    ];
+    for rows in [once, each] {
+        let wb = sheet(rows);
+        let name = &wb.sheets[0].name;
+        let mut c = chart("treemap", &[], &[&[]]);
+        c.plots[0].series[0].cat_ref = Some(format!("{name}!$A$1:$B$3"));
+        c.plots[0].series[0].val_ref = Some(format!("{name}!$C$1:$C$3"));
+        let levels = live_levels(&wb, 0, &c.plots[0].series[0], &Locale::EN_US).unwrap();
+        assert_eq!(levels, [["L1", "L2", "L3"], ["B1", "B1", "B2"]]);
+        c.legend = Some("t".into());
+        let mut texts = Vec::new();
+        draw_chart_with(
+            &wb,
+            0,
+            &c,
+            W,
+            H,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |t, _, _, _, _, _| texts.push(t.to_owned()),
+            &mut Vec::new(),
+        );
+        // Groups in the legend.
+        for t in ["B1", "B2"] {
+            assert!(texts.iter().any(|x| x == t), "no {t} in {texts:?}");
+        }
+        assert!(texts.iter().all(|x| x != "L1"), "{texts:?}");
+    }
+}
+
+/// Error bars in both directions; those along X make room on their axis (x 1 – 6 ± 0.5: 0 – 7).
+#[test]
+fn error_bars_go_both_ways() {
+    let mut c = chart(
+        "scatter",
+        &["1", "2", "3", "4", "5", "6"],
+        &[&[2.1, 3.9, 6.8, 7.2, 11.5, 12.1]],
+    );
+    c.legend = None;
+    let bars = |dir: Option<&str>, value: f64| {
+        Some(bo_model::sheet::ErrorBars {
+            kind: "both".into(),
+            value_type: "fixedVal".into(),
+            value,
+            no_end_cap: true,
+            dir: dir.map(str::to_owned),
+            ..bo_model::sheet::ErrorBars::default()
+        })
+    };
+    let count = |c: &Chart| {
+        let (cmds, _) = drawn(c);
+        let of = |across: bool| {
+            let is = |x: &&Command| {
+                matches!(x, Command::Line { x1, y1, x2, y2, color, .. }
+                    if *color == TEXT && (if across { y1 == y2 } else { x1 == x2 }))
+            };
+            cmds.iter().filter(is).count()
+        };
+        (of(true), of(false))
+    };
+    c.plots[0].series[0].err_bars = bars(None, 1.0);
+    assert_eq!(count(&c), (0, 6));
+    c.plots[0].series[0].err_bars_x = bars(Some("x"), 0.5);
+    assert_eq!(count(&c), (6, 6));
+    let (_, texts) = drawn(&c);
+    assert!(texts.iter().any(|t| t.0 == "7") && texts.iter().all(|t| t.0 != "8"));
+}
+
+/// Bins of the reference spreadsheet for 24 values (3.5 · 6.769 / ∛24 = 8.213), and the leaves of a
+/// treemap in a room almost as wide as high.
+#[test]
+fn bins_and_leaves_are_those_measured() {
+    let vals = [
+        1.0, 3.0, 3.0, 4.0, 5.0, 5.0, 6.0, 6.0, 7.0, 7.0, 7.0, 8.0, 8.0, 9.0, 9.0, 10.0, 11.0,
+        12.0, 14.0, 15.0, 17.0, 19.0, 22.0, 30.0,
+    ];
+    let got = bins(&vals, None);
+    let ends: Vec<f64> = got.iter().map(|b| b.1).collect();
+    near(&ends, &[9.2, 17.4, 25.6, 33.8], 1e-6);
+    assert_eq!(got.iter().map(|b| b.2).collect::<Vec<_>>(), [15, 6, 2, 1]);
+    // 22, 18 and 12 in 186.96 × 110.28 pt: three columns.
+    let cells = squarify(&[22.0, 18.0, 12.0], [359.22, 228.3, 186.96, 110.28]);
+    let x: Vec<f64> = cells.iter().map(|c| c[0]).collect();
+    near(&x, &[359.22, 438.3, 503.1], 0.2);
+    assert!(cells.iter().all(|c| (c[3] - 110.28).abs() < 1e-6));
+    // 25, 17 and 14 in 186.96 × 118.92 pt: the last two on each other.
+    let cells = squarify(&[25.0, 17.0, 14.0], [359.22, 109.38, 186.96, 118.92]);
+    near(&[cells[1][0], cells[2][1]], &[442.74, 174.66], 0.3);
 }

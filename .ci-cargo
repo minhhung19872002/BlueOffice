@@ -1,2 +1,2 @@
-linux: clippy -p bo-odf --all-targets --keep-going -- -D warnings
-linux: test -p bo-odf --no-fail-fast
+windows: build -p bo-cli
+linux: test -p bo-odf -p bo-pptx -p bo-xlsx -p bo-docx --no-fail-fast

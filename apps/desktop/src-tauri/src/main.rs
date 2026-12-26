@@ -777,9 +777,14 @@ fn dispatch_requests(app: &tauri::AppHandle, requests: Vec<LaunchRequest>) {
 }
 
 /// View › Arrange All: tiles the visible document windows over the monitor of the calling
-/// window (a strip is left for the task bar). Returns how many windows were placed.
+/// window (a strip is left for the task bar); `cascade`: one over the other, a step apart
+/// (View › Cascade). Returns how many windows were placed.
 #[tauri::command]
-fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<usize, String> {
+fn arrange_windows(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    cascade: Option<bool>,
+) -> Result<usize, String> {
     /// Height kept free for the task bar / dock (logical pixels).
     const BAR: f64 = 48.0;
     let monitor = window
@@ -793,7 +798,15 @@ fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resul
         .filter(|(label, w)| shell::is_document_window(label) && w.is_visible().unwrap_or(false))
         .collect();
     wins.sort_by(|a, b| a.0.cmp(&b.0));
-    let rects = shell::tile_windows(wins.len(), (x, y, w, (h - BAR).max(240.0)));
+    let area = (x, y, w, (h - BAR).max(240.0));
+    let cascade = cascade.unwrap_or(false);
+    let rects = if cascade {
+        // The calling window last: on top.
+        wins.sort_by_key(|(label, _)| label == window.label());
+        shell::cascade_windows(wins.len(), area)
+    } else {
+        shell::tile_windows(wins.len(), area)
+    };
     for ((_, win), (left, top, width, height)) in wins.iter().zip(rects) {
         let _ = win.unminimize();
         let _ = win.unmaximize();
@@ -801,6 +814,9 @@ fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resul
             .map_err(|e| e.to_string())?;
         win.set_size(tauri::LogicalSize::new(width, height))
             .map_err(|e| e.to_string())?;
+        if cascade {
+            let _ = win.set_focus();
+        }
     }
     Ok(wins.len())
 }

@@ -30,7 +30,7 @@ fn select(e: &mut Engine, a: usize, b: usize) {
 
 fn document_xml(bytes: &[u8]) -> String {
     let p = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
-    String::from_utf8(p.part("/word/document.xml").unwrap().data.to_vec()).unwrap()
+    String::from_utf8(p.part("/word/document.xml").unwrap().data.clone()).unwrap()
 }
 
 fn reopened(bytes: &[u8]) -> Engine {
@@ -142,7 +142,7 @@ fn enclosed_characters_are_drawn_changed_saved_and_taken_away() {
     select(&mut e, 0, 6);
     let info = run(&mut e, json!({"cmd":"encloseInfo"}))["enclosed"].clone();
     assert_eq!(info, json!({"text":"10","shape":null,"enlarge":false}));
-    assert!(ops(&e, "path").is_empty());
+    assert_eq!(ops(&e, "path").len(), 0);
     let enclose =
         |shape: &str, style: &str| json!({"cmd":"enclose","text":"10","shape":shape,"style":style});
     run(&mut e, enclose("circle", "shrink"));
@@ -182,7 +182,7 @@ fn enclosed_characters_are_drawn_changed_saved_and_taken_away() {
     assert_eq!(ops(&again, "path").len(), 1);
     run(&mut back, enclose("square", "none"));
     assert_eq!(back.session().unwrap().para_text(0).unwrap(), "10 abc");
-    assert!(ops(&back, "path").is_empty());
+    assert_eq!(ops(&back, "path").len(), 0);
     run(&mut back, json!({"cmd":"undo"}));
     assert_eq!(ops(&back, "path").len(), 1);
 }

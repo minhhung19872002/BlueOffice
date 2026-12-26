@@ -191,10 +191,6 @@ impl crate::Engine {
             } else {
                 MathMotion::Next
             })?,
-            Command::MoveScreen { extend: false, .. } => {
-                self.math_leave(true);
-                return Ok(None);
-            }
             Command::Move {
                 motion,
                 extend: false,

@@ -135,3 +135,81 @@ test('BlueSheet: workbook views — formulas, page breaks, page layout, custom v
 
   expect(errors).toEqual([]);
 });
+
+test('BlueSheet: an empty page in the page layout view takes data and becomes a page', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  await goTo(page, 'A1');
+  await page.keyboard.type('đầu');
+  await page.keyboard.press('Enter');
+  await viewTab(page).click();
+  await cmd(page, 'view.pageLayout').click();
+  // One page prints; the pages after it stand empty and say what to do.
+  const hint = 'Bấm để thêm dữ liệu';
+  await expect(page.getByTestId('page-layout-page-0')).not.toContainText(hint);
+  const empty = page.getByTestId('page-layout-page-1');
+  await empty.scrollIntoViewIfNeeded();
+  await expect(empty).toContainText(hint);
+  await empty.click();
+  await expect(page.getByTestId('page-layout-active-1')).toBeVisible();
+  const at = await page.getByLabel('Hộp tên').inputValue();
+  expect(at).not.toBe('A2');
+  await page.keyboard.type('mới');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('page-layout-page-1')).not.toContainText(hint);
+  await cmd(page, 'view.normal').click();
+  await goTo(page, at);
+  await expect(page.getByLabel('Thanh công thức')).toHaveValue('mới');
+  expect(errors).toEqual([]);
+});
+
+test('BlueSheet: a filter in the own view goes away with it', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  await goTo(page, 'A1');
+  for (const v of ['Mã', 'x', 'y', 'x']) {
+    await page.keyboard.type(v);
+    await page.keyboard.press('Enter');
+  }
+  /** The row reached from A1 with the down arrow: the first one shown below it. */
+  const below = async () => {
+    await goTo(page, 'A1');
+    await page.keyboard.press('ArrowDown');
+    return page.getByLabel('Hộp tên').inputValue();
+  };
+  await viewTab(page).click();
+  await page.getByTestId('view.customViews-menu').click();
+  await cmd(page, 'view.ownView').click();
+  const bar = page.getByTestId('own-view-bar');
+  await expect(bar).toBeVisible();
+
+  await goTo(page, 'A1');
+  await page.getByRole('tab', { name: 'Dữ liệu', exact: true }).click();
+  await cmd(page, 'data.filter').click();
+  await expect(cmd(page, 'data.filter')).toHaveAttribute('aria-pressed', 'true');
+  await goTo(page, 'A1');
+  await page.keyboard.press('Alt+ArrowDown');
+  const menu = page.getByTestId('filter-menu');
+  await page.getByTestId('filter-search').fill('y');
+  await page.getByTestId('filter-ok').click();
+  await expect(menu).toHaveCount(0);
+  expect(await below()).toBe('A3');
+
+  // Sorting would move the cells of everybody.
+  await goTo(page, 'A1');
+  await page.keyboard.press('Alt+ArrowDown');
+  await menu.getByRole('button', { name: 'Sắp xếp Z → A' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Hãy rời dạng xem riêng trước');
+  await page.keyboard.press('Escape');
+
+  await page.getByTestId('own-view-leave').click();
+  await expect(bar).toHaveCount(0);
+  expect(await below()).toBe('A2');
+  expect(errors).toEqual([]);
+});

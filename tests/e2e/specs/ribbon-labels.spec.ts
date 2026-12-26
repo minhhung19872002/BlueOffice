@@ -1903,7 +1903,7 @@ test('Shapes and text box are drawn on the page', async ({ page }) => {
   let before = await shot();
   // Esc after picking: nothing is drawn.
   await page.getByTestId('shapes-menu').click();
-  await expect(page.locator('[data-shape-preset]')).toHaveCount(14);
+  await expect(page.locator('[data-shape-preset]')).toHaveCount(156);
   await page.locator('[data-shape-preset="star5"]').click();
   await page.keyboard.press('Escape');
   const p0 = await pagePoint(page, 300, 300);
@@ -1959,6 +1959,7 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
   });
   await changes(async () => {
     await page.getByTestId('shape.outline-menu').click();
+    await page.locator('[data-part="weight"]').click();
     await page.locator('[data-choice="weight:6"]').click();
   });
   await changes(async () => {

@@ -122,6 +122,8 @@ pub struct Menu {
     /// then that row and every row above it highlighted, and the last row (the footer) reads
     /// this text with `{{n}}` = the number of rows chosen.
     range_footer: Option<String>,
+    /// A second, muted line of each row saying what it does (round 31); empty: none.
+    notes: Vec<String>,
     /// Round 28: entries drawn as a grid of samples (`pictures28`).
     pub(crate) pictures: Option<pictures28::Pictures>,
 }
@@ -240,6 +242,7 @@ impl Menu {
             access: Vec::new(),
             cues: false,
             range_footer: None,
+            notes: Vec::new(),
             pictures: None,
         };
         // Show the current value in the middle of the list.
@@ -370,6 +373,13 @@ impl Menu {
     #[must_use]
     pub(crate) fn with_separators(mut self, at: Vec<usize>) -> Self {
         self.separators = at;
+        self
+    }
+
+    /// A muted line under each row's label (the look's rows must be high enough for two).
+    #[must_use]
+    pub(crate) fn with_notes(mut self, notes: Vec<String>) -> Self {
+        self.notes = notes;
         self
     }
 
@@ -768,7 +778,16 @@ impl Menu {
                 } else {
                     (look.text_x.1 * s).round()
                 };
-            let ty = y + (self.item_h - line) / 2.0;
+            let mut ty = y + (self.item_h - line) / 2.0;
+            if let Some(note) = self.notes.get(i) {
+                ty -= (line * 0.55).round();
+                let muted = if self.hover == Some(i) || item.dim {
+                    color
+                } else {
+                    t.text_muted
+                };
+                p.text(note, tx, ty + (line * 1.1).round(), style, muted);
+            }
             p.text(label, tx, ty, style, color);
             if let Some(Some((_, ux, uw))) = self.access.get(i).filter(|_| self.cues) {
                 // The access key's underline just under the baseline.

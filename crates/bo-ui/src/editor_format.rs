@@ -131,6 +131,26 @@ pub(crate) struct FormatPane {
     pub obj_style: crate::editor_objtext::ObjStyleCache,
     /// Whether the selected text runs have kerning: (page, runs, edit count) and the answer.
     pub kerning: crate::editor_objtext::KerningCache,
+    /// Words and text style of the last paint, for assistive technology.
+    pub said31: crate::heard31::Heard31,
+    pub style31: Option<(bo_pdfread::RunStyle, Align)>,
+}
+
+/// Whether text of style `s`, aligned `a`, has what button `cmd` gives.
+pub(crate) fn on31(s: &bo_pdfread::RunStyle, a: Align, cmd: &str) -> bool {
+    match cmd {
+        "fmt.bold" => s.bold,
+        "fmt.italic" => s.italic,
+        "fmt.underline" => s.underline,
+        "fmt.strike" => s.strike,
+        "fmt.super" => s.script > 0,
+        "fmt.sub" => s.script < 0,
+        "fmt.alignLeft" => a == Align::Left,
+        "fmt.alignCenter" => a == Align::Center,
+        "fmt.alignRight" => a == Align::Right,
+        "fmt.justify" => a == Align::Justify,
+        _ => false,
+    }
 }
 
 fn button_xy(k: usize) -> f32 {
@@ -655,8 +675,15 @@ impl EditorWindow {
     }
 
     /// Paint the Format pane.
-    #[allow(clippy::too_many_lines)]
     pub(crate) fn paint_format(&mut self, p: &mut dyn Painter) {
+        let mut p = crate::heard31::Listener31::new(p);
+        self.pane.style31 = None;
+        self.paint_pane(&mut p);
+        self.pane.said31 = p.heard;
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn paint_pane(&mut self, p: &mut dyn Painter) {
         let r = self.r.right_pane_rect();
         self.pane.hits.clear();
         // Advanced Search has the place while it is open.
@@ -813,6 +840,7 @@ impl EditorWindow {
         } else {
             self.edit.current_style()
         };
+        self.pane.style31.clone_from(&cur);
         // Edit Object offers only some controls on a text object, as the reference.
         let live = |cmd: &str| !object || crate::editor_objtext::OBJECT_TEXT_CMDS.contains(&cmd);
         let grey = crate::editor_objtext::OFF;
@@ -867,22 +895,7 @@ impl EditorWindow {
         frame(p, sw, EDGE);
         self.pane.hits.push((sw, "fmt.color"));
         // Character and paragraph rows (plain ink, as the reference draws them).
-        let script = cur.as_ref().map_or(0, |(s, _)| s.script);
-        let on = |cmd: &str| -> bool {
-            cur.as_ref().is_some_and(|(s, a)| match cmd {
-                "fmt.bold" => s.bold,
-                "fmt.italic" => s.italic,
-                "fmt.underline" => s.underline,
-                "fmt.strike" => s.strike,
-                "fmt.super" => script > 0,
-                "fmt.sub" => script < 0,
-                "fmt.alignLeft" => *a == Align::Left,
-                "fmt.alignCenter" => *a == Align::Center,
-                "fmt.alignRight" => *a == Align::Right,
-                "fmt.justify" => *a == Align::Justify,
-                _ => false,
-            })
-        };
+        let on = |cmd: &str| cur.as_ref().is_some_and(|(s, a)| on31(s, *a, cmd));
         let _ = (accent, ink);
         for (row, items) in [(131.0, &CHAR_ROW[..]), (178.0, &ALIGN_ROW[..])] {
             for (i, (cmd, icon)) in items.iter().enumerate() {

@@ -685,9 +685,31 @@ fn styled_path_commands(
                 r: *r,
                 stops: stops(s),
             }),
-            Some(PathPaint::Picture { .. }) => None,
+            Some(PathPaint::Picture { .. } | PathPaint::Pattern { .. }) => None,
         });
-        if let (
+        if let (Some(PathPaint::Pattern { rect, tile, fg, bg }), Some(_)) = (&st.paint, p.fill) {
+            // §20.1.8.47 pattFill: the pixels of the pattern inside the outline.
+            let color = |(c, a): (bo_model::Color, f32)| with_alpha(c, a * st.fill_alpha);
+            out.push(Command::PushClipPath { segs: segs.clone() });
+            out.push(Command::FillPattern {
+                x: x + rect[0],
+                y: y + rect[1],
+                w: rect[2],
+                h: rect[3],
+                tile: *tile,
+                fg: color(*fg),
+                bg: color(*bg),
+                paper: true,
+            });
+            out.push(Command::PopClip);
+            if stroke.is_some() {
+                out.push(Command::Path {
+                    segs,
+                    fill: None,
+                    stroke,
+                });
+            }
+        } else if let (
             Some(PathPaint::Picture {
                 media,
                 rect,

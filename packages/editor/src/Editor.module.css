@@ -270,6 +270,8 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  /* In a comment the item is a column: its text ends at the frame. */
+  align-self: stretch;
 }
 
 .reviewKind {
@@ -1425,4 +1427,49 @@
 
 .menu .quickTable {
   padding-left: 32px;
+}
+
+/* A comment thread opened from its balloon. */
+.balloonThread {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 30px 8px 8px;
+  border: 1px solid var(--bo-border);
+  border-radius: var(--bo-radius);
+  background: var(--bo-surface);
+  color: var(--bo-text);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 20%);
+}
+
+.balloonClose {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+/* AutoText suggestion above the caret while its name is being typed. */
+.autoTextTip {
+  position: fixed;
+  z-index: 40;
+  min-height: 24px;
+  max-width: 420px;
+  padding: 3px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--bo-surface, #fff);
+  color: var(--bo-text, #222);
+  border: 1px solid var(--bo-border, #b8b8b8);
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
 }

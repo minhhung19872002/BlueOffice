@@ -27,6 +27,7 @@ import {
 } from './PageBackgroundDialogs';
 import { ArtisticPanel, PictureSize, PositionPanel } from './PictureFormat';
 import { PictureBorderPanel, PictureEffectsPanel, QuickStylesPanel } from './PictureStyles';
+import { GalleryPreview, type ShowPreview } from './shapeFormat/livePreview';
 import { setupOf } from './Ruler';
 import styles from './Editor.module.css';
 import type { EditorState } from './store';
@@ -515,12 +516,16 @@ export function arrangeGroup(c: DocRibbonContext, id: string, large: boolean): R
         'picture.wrapMenu',
         'docRibbon.wrapText',
         'doc.wrap',
-        PICTURE_WRAPS.map((w) =>
-          entry(
-            `picture.wrap.${w}`,
-            w === 'through' ? 'commands.picture.through' : `docChart.wrap.${w}`,
+        [
+          ...PICTURE_WRAPS.map((w) =>
+            entry(
+              `picture.wrap.${w}`,
+              w === 'through' ? 'commands.picture.through' : `docChart.wrap.${w}`,
+            ),
           ),
-        ),
+          entry('picture.wrapPoints', 'drawingPoints.wrap'),
+          entry('picture.wrapOptions', 'drawingLayout.more'),
+        ],
         enabled,
       ),
       split(layer('picture.order.forward', 'commands.arrange.forward', 'doc.forward'), [
@@ -579,6 +584,8 @@ export interface DocPictureTools {
   /** Previews of the artistic effects. */
   artistic: () => Promise<string[] | null>;
   onResize: (width: number, height: number) => void;
+  /** Live preview of the galleries. */
+  preview: ShowPreview;
 }
 
 /** The Picture Format tab: Adjust, Picture Styles, Accessibility, Arrange and Size. */
@@ -588,6 +595,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
   const { info, panels } = tools;
   const enabled = { enabled: !!state.doc && !!state.edit?.format.pictureTools };
   const send = (cmd: EditCommand) => void c.runFocus(cmd);
+  const live = (panel: ReactNode) => <GalleryPreview show={tools.preview}>{panel}</GalleryPreview>;
   const options = [entry('picture.adjust', 'pictureTools.adjust')];
   const remove = big(
     'picture.removeBackground',
@@ -643,17 +651,17 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
       items: [
         drop('picture.quickStyles', 'pictureStyles.quick', 'doc.quickStyles', [], {
           ...enabled,
-          menuContent: (close) => <QuickStylesPanel send={send} close={close} />,
+          menuContent: (close) => live(<QuickStylesPanel send={send} close={close} />),
         }),
         drop('picture.border', 'pictureStyles.border', 'doc.pictureBorder', [], {
           ...small,
           ...enabled,
-          menuContent: (close) => <PictureBorderPanel send={send} close={close} />,
+          menuContent: (close) => live(<PictureBorderPanel send={send} close={close} />),
         }),
         drop('picture.effects', 'pictureStyles.effects', 'doc.pictureEffects', [], {
           ...small,
           ...enabled,
-          menuContent: (close) => <PictureEffectsPanel send={send} close={close} />,
+          menuContent: (close) => live(<PictureEffectsPanel send={send} close={close} />),
         }),
       ],
     },
@@ -689,6 +697,7 @@ export function pictureTabGroups(c: DocRibbonContext, tools: DocPictureTools): R
           t('pictureTools.groupSize'),
           <PictureSize
             size={state.edit?.format.drawing ?? null}
+            free={state.edit?.format.drawing?.lockAspect === false}
             language={state.language}
             onResize={tools.onResize}
           />,

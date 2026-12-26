@@ -49,7 +49,7 @@ impl EditorWindow {
     }
 
     /// The selected items of the page being edited.
-    fn selected_items(&mut self) -> (Option<usize>, Vec<Item>) {
+    pub(crate) fn selected_items(&mut self) -> (Option<usize>, Vec<Item>) {
         let Some(page) = self.edit.page else {
             return (None, Vec::new());
         };
@@ -274,7 +274,7 @@ impl EditorWindow {
 
 impl EditorWindow {
     /// Page and run ids of the selected objects other than text.
-    fn selected_graphics(&mut self) -> Option<(usize, Vec<usize>, [f32; 4])> {
+    pub(crate) fn selected_graphics(&mut self) -> Option<(usize, Vec<usize>, [f32; 4])> {
         let (page, items) = self.selected_items();
         let page = page?;
         let g: Vec<&Item> = items

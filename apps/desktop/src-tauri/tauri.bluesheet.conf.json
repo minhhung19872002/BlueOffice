@@ -25,14 +25,14 @@
       "icons/sheet/icon.icns",
       "icons/sheet/icon.ico"
     ],
-    "shortDescription": "BlueSheet – Bảng tính",
+    "shortDescription": "BlueSheet – Spreadsheets",
     "fileAssociations": [
       {
         "ext": [
           "xlsx"
         ],
         "name": "BlueSheet workbook",
-        "description": "Tương thích định dạng Microsoft Excel (.xlsx)",
+        "description": "Workbook compatible with Microsoft Excel (.xlsx)",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       },
@@ -41,7 +41,7 @@
           "xlsm"
         ],
         "name": "BlueSheet macro-enabled workbook",
-        "description": "Tương thích định dạng bảng tính có macro (.xlsm)",
+        "description": "Macro-enabled workbook (.xlsm)",
         "role": "Editor",
         "mimeType": "application/vnd.ms-excel.sheet.macroEnabled.12"
       },
@@ -50,7 +50,7 @@
           "xltx"
         ],
         "name": "BlueSheet template",
-        "description": "Tương thích định dạng mẫu bảng tính (.xltx)",
+        "description": "Workbook template (.xltx)",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.template"
       },
@@ -59,7 +59,7 @@
           "xltm"
         ],
         "name": "BlueSheet macro-enabled template",
-        "description": "Tương thích định dạng mẫu bảng tính có macro (.xltm)",
+        "description": "Macro-enabled workbook template (.xltm)",
         "role": "Editor",
         "mimeType": "application/vnd.ms-excel.template.macroEnabled.12"
       }

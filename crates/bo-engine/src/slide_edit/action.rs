@@ -22,14 +22,20 @@
 //! — programs, macros, files, other presentations, other URL schemes, unknown
 //! actions — is `blocked`. Program and macro actions cannot be created here.
 
-use super::geom::{find, place_slide, Placed, Rect};
+use super::geom::{find, place_slide, BoxR, Placed, Rect};
 use super::ops::{node_at, OpError, SlideOp, Tx};
 use super::present::{custom_shows, LinkAction};
 use super::show::SoundOut;
-use super::{build, clip, refuse, rich, text, EditError, Outcome, SlideEditResult, SlideSel, R};
+use super::{
+    build, cell_geometry, clip, edit_table, refuse, rich, table_of, text, EditError, Outcome,
+    SlideEditResult, SlideSel, R,
+};
 use crate::{Engine, EngineError, Result};
 use bo_drawingml::hlink::{self, ActionKind, HlinkSound, Hyperlink, ShowJump};
-use bo_model::slide::{Extra, Presentation, RawPart, Rel, RunProps, ShapeNode, TextRun};
+use bo_model::slide::{
+    Extra, GraphicContent, Presentation, RawPart, Rel, RunProps, ShapeNode, Table, TextBody,
+    TextRun,
+};
 use bo_text::FontManager;
 use serde::{Deserialize, Serialize};
 
@@ -224,6 +230,10 @@ pub struct ActionInfoOut {
     pub hover: Option<ActionOut>,
     /// The selected text, or the text of the selected shape.
     pub text: String,
+    /// The text range the action is on (UTF-16 offsets): the selection, or the link the
+    /// caret is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<[usize; 2]>,
     /// Title of every slide (the slide picker).
     pub slides: Vec<String>,
 }
@@ -445,49 +455,90 @@ pub fn links_out(pres: &Presentation, slide: usize, fonts: &mut FontManager) -> 
                 out.extend(hot(pres, slide, p.id, rect, on, false, x));
             }
         }
-        let ShapeNode::Shape(s) = node else {
-            continue;
-        };
-        let Some(tb) = &s.text else {
-            continue;
-        };
-        let linked = |r: &TextRun| match r {
-            TextRun::Run { props, .. } | TextRun::Field { props, .. } => {
-                props.extra.iter().any(|x| hlink::is_hyperlink(&x.xml))
-            }
-            _ => false,
-        };
-        if !tb.paragraphs.iter().any(|p| p.runs.iter().any(linked)) {
-            continue;
-        }
-        let b = rich::text_box(p, node);
-        let Some(g) = rich::geometry(pres, slide, s, &b, fonts) else {
-            continue;
-        };
-        for (para, (start, _)) in tb.paragraphs.iter().zip(text::para_ranges(tb)) {
-            let mut at = start;
-            for run in &para.runs {
-                let len = text::run_len(run);
-                let (from, to) = (at, at + len);
-                at = to;
-                let (TextRun::Run { props, .. } | TextRun::Field { props, .. }) = run else {
+        match node {
+            ShapeNode::Shape(s) => {
+                let Some(tb) = s.text.as_ref().filter(|tb| has_text_links(tb)) else {
                     continue;
                 };
-                for on in [Trigger::Click, Trigger::Hover] {
-                    let (name, _) = names(true, on);
-                    let Some(x) = link_in(&props.extra, name) else {
-                        continue;
-                    };
-                    let (_, boxes) = rich::selection_shapes(&g, &b, from, to);
-                    for bx in boxes {
-                        let r = bx.bounds();
-                        out.extend(hot(pres, slide, p.id, [r.x, r.y, r.w, r.h], on, true, x));
+                let b = rich::text_box(p, node);
+                if let Some(g) = rich::geometry(pres, slide, s, &b, fonts) {
+                    text_links(pres, slide, p.id, tb, &g, &b, &mut out);
+                }
+            }
+            // §21.1.3.13 tbl: the text of each cell, in the cell's own box.
+            ShapeNode::Frame(f) => {
+                let GraphicContent::Table(t) = &f.content else {
+                    continue;
+                };
+                for (rc, tb) in cells_with_links(t) {
+                    if let Some((g, b)) = cell_geometry(pres, slide, &p.b, t, rc, fonts) {
+                        text_links(pres, slide, p.id, tb, &g, &b, &mut out);
                     }
                 }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn has_text_links(tb: &TextBody) -> bool {
+    tb.paragraphs.iter().flat_map(|p| &p.runs).any(|r| match r {
+        TextRun::Run { props, .. } | TextRun::Field { props, .. } => {
+            props.extra.iter().any(|x| hlink::is_hyperlink(&x.xml))
+        }
+        _ => false,
+    })
+}
+
+/// The cells of a table whose text has links; cells merged into another are not shown
+/// (§21.1.3.16 tc hMerge / vMerge).
+fn cells_with_links(t: &Table) -> Vec<((usize, usize), &TextBody)> {
+    let mut out = Vec::new();
+    for (r, row) in t.rows.iter().enumerate() {
+        for (c, cell) in row.cells.iter().enumerate() {
+            if cell.h_merge == Some(true) || cell.v_merge == Some(true) {
+                continue;
+            }
+            if let Some(tb) = cell.text.as_ref().filter(|tb| has_text_links(tb)) {
+                out.push(((r, c), tb));
             }
         }
     }
     out
+}
+
+/// The linked runs of one text body laid out as `g` in box `b`: one area per line.
+fn text_links(
+    pres: &Presentation,
+    slide: usize,
+    id: u32,
+    tb: &TextBody,
+    g: &bo_pptx::TextGeometry,
+    b: &BoxR,
+    out: &mut Vec<LinkOut>,
+) {
+    for (para, (start, _)) in tb.paragraphs.iter().zip(text::para_ranges(tb)) {
+        let mut at = start;
+        for run in &para.runs {
+            let (from, to) = (at, at + text::run_len(run));
+            at = to;
+            let (TextRun::Run { props, .. } | TextRun::Field { props, .. }) = run else {
+                continue;
+            };
+            for on in [Trigger::Click, Trigger::Hover] {
+                let (name, _) = names(true, on);
+                let Some(x) = link_in(&props.extra, name) else {
+                    continue;
+                };
+                let (_, boxes) = rich::selection_shapes(g, b, from, to);
+                for bx in boxes {
+                    let r = bx.bounds();
+                    out.extend(hot(pres, slide, id, [r.x, r.y, r.w, r.h], on, true, x));
+                }
+            }
+        }
+    }
 }
 
 /// Whether any shape or text run of `slide` carries a hyperlink element.
@@ -504,16 +555,11 @@ fn has_links(pres: &Presentation, slide: usize) -> bool {
             .nv()
             .is_some_and(|nv| nv.cnv_extra.iter().any(|x| hlink::is_hyperlink(&x.xml)));
         let in_text = match n {
-            ShapeNode::Shape(sh) => sh.text.as_ref().is_some_and(|tb| {
-                tb.paragraphs.iter().any(|p| {
-                    p.runs.iter().any(|r| match r {
-                        TextRun::Run { props, .. } | TextRun::Field { props, .. } => {
-                            props.extra.iter().any(|x| hlink::is_hyperlink(&x.xml))
-                        }
-                        _ => false,
-                    })
-                })
-            }),
+            ShapeNode::Shape(sh) => sh.text.as_ref().is_some_and(has_text_links),
+            ShapeNode::Frame(f) => match &f.content {
+                GraphicContent::Table(t) => !cells_with_links(t).is_empty(),
+                GraphicContent::Other(_) => false,
+            },
             _ => false,
         };
         found = on_shape || in_text;
@@ -869,26 +915,35 @@ pub fn set_action(
     };
     if let Some(ts) = text_sel {
         // A range of the text of one shape (§21.1.2.3.9 rPr).
-        if ts.cell.is_some() {
-            return refuse("unsupportedLink");
-        }
-        let Some(p) = find(&placed, ts.id) else {
-            return refuse("noSelection");
-        };
-        let Some(ShapeNode::Shape(s)) = node_at(tx.pres, slide, &p.path) else {
-            return refuse("noSelection");
-        };
-        let mut s = s.clone();
-        let Some(tb) = s.text.as_mut() else {
-            return refuse("noSelection");
-        };
         let (name, key) = names(true, on);
-        text::map_runs_range(tb, ts.start, ts.end, &mut |rp: &mut RunProps| {
-            let old = old_link(&rp.extra, name);
-            note(old.as_ref());
-            put(&mut rp.extra, name, key, built.apply(old.as_ref()).as_ref());
-        });
-        tx.replace_node(slide, &p.path, ShapeNode::Shape(s))?;
+        let mut change = |tb: &mut TextBody| {
+            text::map_runs_range(tb, ts.start, ts.end, &mut |rp: &mut RunProps| {
+                let old = old_link(&rp.extra, name);
+                note(old.as_ref());
+                put(&mut rp.extra, name, key, built.apply(old.as_ref()).as_ref());
+            });
+        };
+        if let Some((r, c)) = ts.cell {
+            edit_table(tx, sel, ts.id, |t| {
+                let cell = t.rows.get_mut(r).and_then(|row| row.cells.get_mut(c));
+                cell.and_then(|c| c.text.as_mut())
+                    .map(&mut change)
+                    .is_some()
+            })?;
+        } else {
+            let Some(p) = find(&placed, ts.id) else {
+                return refuse("noSelection");
+            };
+            let Some(ShapeNode::Shape(s)) = node_at(tx.pres, slide, &p.path) else {
+                return refuse("noSelection");
+            };
+            let mut s = s.clone();
+            let Some(tb) = s.text.as_mut() else {
+                return refuse("noSelection");
+            };
+            change(tb);
+            tx.replace_node(slide, &p.path, ShapeNode::Shape(s))?;
+        }
     } else {
         let (name, key) = names(false, on);
         for &id in &sel.ids {
@@ -1010,9 +1065,73 @@ fn cmd_action_button(
     set_action(tx, sel, None, Trigger::Click, &spec)
 }
 
-/// The text range a command applies to, when a range of a shape's text is selected.
-fn text_scope(ts: Option<rich::TextSel>) -> Option<rich::TextSel> {
-    ts.filter(|t| t.start != t.end && t.cell.is_none())
+/// The text body a text selection is in: the shape's or the table cell's.
+fn body_of(pres: &Presentation, slide: usize, ts: rich::TextSel) -> Option<TextBody> {
+    if let Some((r, c)) = ts.cell {
+        return table_of(pres, slide, ts.id)?
+            .rows
+            .get(r)?
+            .cells
+            .get(c)?
+            .text
+            .clone();
+    }
+    let placed = place_slide(pres, slide);
+    match node_at(pres, slide, &find(&placed, ts.id)?.path)? {
+        ShapeNode::Shape(s) => s.text.clone(),
+        _ => None,
+    }
+}
+
+/// The text range a command applies to: the selected text, or the whole link the caret is
+/// in (a link is often several runs: formatting, spelling).
+fn text_scope(
+    pres: &Presentation,
+    slide: usize,
+    ts: Option<rich::TextSel>,
+) -> Option<rich::TextSel> {
+    let ts = ts?;
+    if ts.start != ts.end {
+        return Some(ts);
+    }
+    let tb = body_of(pres, slide, ts)?;
+    let (start, end) = link_around(&tb, ts.start)?;
+    Some(rich::TextSel { start, end, ..ts })
+}
+
+/// The characters of the click link at `offset`; one that starts there wins over one that
+/// ends there.
+fn link_around(tb: &TextBody, offset: usize) -> Option<(usize, usize)> {
+    let mut found = None;
+    for (para, (start, _)) in tb.paragraphs.iter().zip(text::para_ranges(tb)) {
+        let mut at = start;
+        let mut cur: Option<(Hyperlink, usize, usize)> = None;
+        let mut links = Vec::new();
+        for run in &para.runs {
+            let (from, to) = (at, at + text::run_len(run));
+            at = to;
+            let h = match run {
+                TextRun::Run { props, .. } | TextRun::Field { props, .. } => {
+                    old_link(&props.extra, names(true, Trigger::Click).0)
+                }
+                _ => None,
+            };
+            match (&mut cur, h) {
+                (Some(c), Some(h)) if c.0 == h => c.2 = to,
+                (c, h) => links.extend(std::mem::replace(c, h.map(|h| (h, from, to)))),
+            }
+        }
+        links.extend(cur);
+        for (_, a, b) in links {
+            if a <= offset && offset < b {
+                return Some((a, b));
+            }
+            if offset == b && a < b {
+                found = Some((a, b));
+            }
+        }
+    }
+    found
 }
 
 fn info(pres: &Presentation, sel: &SlideSel, ts: Option<rich::TextSel>) -> ActionInfoOut {
@@ -1032,23 +1151,25 @@ fn info(pres: &Presentation, sel: &SlideSel, ts: Option<rich::TextSel>) -> Actio
         click: None,
         hover: None,
         text: String::new(),
+        range: None,
         slides,
     };
-    if let Some(ts) = text_scope(ts) {
-        let Some(ShapeNode::Shape(s)) = node_of(ts.id) else {
-            return none;
-        };
-        let Some(tb) = &s.text else {
+    if let Some(ts) = text_scope(pres, slide, ts) {
+        let Some(tb) = body_of(pres, slide, ts) else {
             return none;
         };
         let (from, to) = (ts.start.min(ts.end), ts.start.max(ts.end));
-        let (_, props) = text::props_at_offset(tb, from, true);
-        let body = text::body_text(tb);
+        let (_, props) = text::props_at_offset(&tb, from, true);
+        let body = text::body_text(&tb);
         return ActionInfoOut {
             scope: "text",
             click: read(&props.extra, true, Trigger::Click),
             hover: read(&props.extra, true, Trigger::Hover),
             text: body.chars().skip(from).take(to - from).collect(),
+            range: Some([
+                text::utf16_offset(&body, from),
+                text::utf16_offset(&body, to),
+            ]),
             ..none
         };
     }
@@ -1094,7 +1215,7 @@ impl Engine {
                     ActionCommand::ActionInfo => {}
                     ActionCommand::ActionSet { on, spec, scope } => {
                         let ts = match scope {
-                            Scope::Auto => text_scope(ed.text),
+                            Scope::Auto => text_scope(pres, ed.sel.slide, ed.text),
                             Scope::Shape => None,
                         };
                         ed.mutate(pres, &mut out, |tx, sel| set_action(tx, sel, ts, on, &spec));

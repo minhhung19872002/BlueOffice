@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sameContent, stableMemo } from '../src/stableMemo';
 
 afterEach(cleanup);
@@ -66,6 +66,43 @@ describe('stableMemo', () => {
     expect(screen.getByRole('button', { name: 'Italic' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Italic' }));
     expect(clicks).toEqual([3, 4]);
+  });
+
+  it('children written one after the other need no keys; a list still does', () => {
+    const printed = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { rerender } = render(
+      <StableBar
+        items={[]}
+        extra={
+          <p>
+            <button type="button" onClick={() => {}}>
+              one
+            </button>
+            <button type="button" onClick={() => {}}>
+              two
+            </button>
+          </p>
+        }
+      />,
+    );
+    expect(printed).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['one', 'two']);
+    rerender(
+      <StableBar
+        items={[]}
+        extra={
+          <section>
+            {['three', 'four'].map((x) => (
+              <button type="button" onClick={() => {}}>
+                {x}
+              </button>
+            ))}
+          </section>
+        }
+      />,
+    );
+    expect(printed).toHaveBeenCalledOnce();
+    printed.mockRestore();
   });
 
   it('counts renders of the wrapped component only on content changes', () => {

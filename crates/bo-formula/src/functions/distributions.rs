@@ -576,8 +576,8 @@ fn chisq_test(ctx: &mut Ctx, args: &[Value]) -> R {
     if shape(ctx, &args[1]) != (r, c) {
         return Err(ErrorKind::NA);
     }
-    let a = flatten(ctx, &args[0]);
-    let e = flatten(ctx, &args[1]);
+    let a = flatten(ctx, &args[0])?;
+    let e = flatten(ctx, &args[1])?;
     let mut x2 = 0.0;
     for (a, e) in a.iter().zip(&e) {
         if let (Value::Number(a), Value::Number(e)) = (a, e) {
@@ -706,7 +706,7 @@ fn sample_var(v: &[f64]) -> Result<(f64, f64), ErrorKind> {
 
 fn range_numbers(ctx: &Ctx, v: &Value) -> Result<Vec<f64>, ErrorKind> {
     let mut out = Vec::new();
-    for x in flatten(ctx, v) {
+    for x in flatten(ctx, v)? {
         match x {
             Value::Number(n) => out.push(n),
             Value::Error(e) => return Err(e),
@@ -980,8 +980,8 @@ fn t_test(ctx: &mut Ctx, args: &[Value]) -> R {
         {
             return Err(ErrorKind::NA);
         }
-        let a = flatten(ctx, &args[0]);
-        let b = flatten(ctx, &args[1]);
+        let a = flatten(ctx, &args[0])?;
+        let b = flatten(ctx, &args[1])?;
         let d: Vec<f64> = a
             .iter()
             .zip(&b)
@@ -1247,8 +1247,8 @@ fn prob(ctx: &mut Ctx, args: &[Value]) -> R {
     if shape(ctx, &args[1]) != (r, c) {
         return Err(ErrorKind::NA);
     }
-    let xs = flatten(ctx, &args[0]);
-    let ps = flatten(ctx, &args[1]);
+    let xs = flatten(ctx, &args[0])?;
+    let ps = flatten(ctx, &args[1])?;
     let lo = ctx.num(&args[2])?;
     let hi = match args.get(3) {
         None | Some(Value::Empty) => lo,

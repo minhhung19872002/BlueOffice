@@ -23,7 +23,14 @@ pub(crate) const WPS_NS: &str = "http://schemas.microsoft.com/office/word/2010/w
 
 /// Fingerprint of what the writer generates for a shape (unchanged ⇒ source XML kept).
 pub(crate) fn shape_fingerprint(img: &Image) -> u64 {
-    fingerprint(&(img.width, img.height, &img.anchor, img.rotation, &img.shape))
+    fingerprint(&(
+        img.width,
+        img.height,
+        &img.anchor,
+        img.rotation,
+        &img.shape,
+        img.lock_aspect(),
+    ))
 }
 
 /// First descendant (or `el` itself) with local name `local`.

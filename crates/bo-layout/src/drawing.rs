@@ -1094,12 +1094,17 @@ fn art_drawing(
     // centred on its anchor has the bounding box of its turned ink centred there — the
     // vertical centre of that box sat at the margins' centre within 0.3 pt in every sample,
     // the horizontal one within 6 pt — not the turned box's centre (up to 12.6 pt off).
+    // Layout round 16: the 6 pt are those of the long texts. The offsets recorded in rounds
+    // 11 and 12 (box centre right for CONFIDENTIAL and DO NOT COPY both ways and for TOP
+    // SECRET horizontally, ink centre right for DRAFT, ASAP and SAMPLE) are what the ink of
+    // these texts gives with a long, low box (`LONG_TEXT_PATH`) kept in its place
+    // horizontally. URGENT lies halfway: 4 pt off either way.
     let turned = img.rotation.rem_euclid(90 * 60_000) != 0;
     if t.trim && turned {
         let anchor = img.anchor.as_ref();
         let centred = |a: Option<&String>| a.is_some_and(|a| a == "center");
         let (cx, cy) = (
-            centred(anchor.and_then(|a| a.h_align.as_ref())),
+            centred(anchor.and_then(|a| a.h_align.as_ref())) && w < LONG_TEXT_PATH * h,
             centred(anchor.and_then(|a| a.v_align.as_ref())),
         );
         if cx || cy {
@@ -1128,6 +1133,10 @@ fn art_drawing(
     });
     out
 }
+
+/// Width to height of the box from which a turned text path counts as long: between
+/// URGENT (2.33) and DO NOT COPY (3.0) at the sizes the reference gives them.
+const LONG_TEXT_PATH: f32 = 2.7;
 
 /// Move the outline `segs` so the bounding box of its on-curve points is centred on
 /// `centre` along the axes asked for.

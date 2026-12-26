@@ -116,3 +116,12 @@ test('a table shows its handles under the pointer, wherever the caret is', async
   await expect(column(page, 1)).toBeVisible();
   expect((await mid(column(page, 1))).x - line).toBeCloseTo(30, -0.7);
 });
+
+test('a pen draws over the table: no handles in its way', async ({ page }) => {
+  await tableInNewDocument(page);
+  await page.getByRole('tab', { name: 'Draw', exact: true }).click();
+  await page.locator('[data-command="draw.pen"]').first().click();
+  await expect(page.getByTestId('table-move-handle')).toHaveCount(0);
+  await page.locator('[data-command="draw.select"]').first().click();
+  await expect(page.getByTestId('table-move-handle')).toBeVisible();
+});

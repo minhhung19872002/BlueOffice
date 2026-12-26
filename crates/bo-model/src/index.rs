@@ -297,7 +297,7 @@ pub fn body_paragraphs(doc: &Document) -> Vec<ParaPath> {
     out
 }
 
-fn collect(blocks: &[Block], prefix: &mut Vec<usize>, out: &mut Vec<ParaPath>) {
+pub(crate) fn collect(blocks: &[Block], prefix: &mut Vec<usize>, out: &mut Vec<ParaPath>) {
     for (bi, b) in blocks.iter().enumerate() {
         prefix.push(bi);
         match b {
@@ -413,8 +413,14 @@ pub fn blocks_at<'d>(doc: &'d Document, path: &[usize]) -> Option<&'d Vec<Block>
 /// Mutable variant of [`blocks_at`].
 pub fn blocks_at_mut<'d>(doc: &'d mut Document, path: &[usize]) -> Option<&'d mut Vec<Block>> {
     let (&si, rest) = path.split_first()?;
-    let mut blocks = &mut doc.sections.get_mut(si)?.blocks;
-    let mut rest = rest;
+    descend_mut(&mut doc.sections.get_mut(si)?.blocks, rest)
+}
+
+/// Container at `rest` (`(table block, row, cell)*`) inside `blocks`.
+pub(crate) fn descend_mut<'d>(
+    mut blocks: &'d mut Vec<Block>,
+    mut rest: &[usize],
+) -> Option<&'d mut Vec<Block>> {
     while rest.len() >= 3 {
         let Block::Table(t) = blocks.get_mut(rest[0])? else {
             return None;

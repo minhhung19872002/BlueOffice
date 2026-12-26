@@ -473,3 +473,82 @@ fn read_only_documents_refuse_edits_but_list_blocks() {
         "noBlock"
     );
 }
+
+#[test]
+fn library_follows_the_language_of_the_interface() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("x").unwrap();
+    let names = |r: &Value| -> Vec<String> {
+        r["blocks"]["list"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let vi = names(&cmd(&mut e, &json!({"cmd":"buildingBlocks"})));
+    let en = names(&cmd(
+        &mut e,
+        &json!({"cmd":"buildingBlocks","language":"en-US"}),
+    ));
+    assert_eq!(vi.len(), en.len());
+    assert!(vi.contains(&"Lịch tháng".to_owned()));
+    let at = en.iter().position(|n| n == "Calendar").unwrap();
+    // The language stays for the commands that follow (insert by the listed key).
+    cmd(
+        &mut e,
+        &json!({"cmd":"insertBuildingBlock","key":format!("builtin:{at}")}),
+    );
+    let text = format!("{:?}", e.document().unwrap().sections);
+    assert!(text.contains("July 2026") && text.contains("Mon"));
+    assert!(!text.contains("Tháng"));
+    let back = names(&cmd(
+        &mut e,
+        &json!({"cmd":"buildingBlocks","language":"vi-VN"}),
+    ));
+    assert_eq!(back, vi);
+}
+
+/// AutoComplete: four characters of an AutoText name suggest the entry; accepting it replaces
+/// what was typed in one undo step.
+#[test]
+fn a_name_being_typed_suggests_its_block() {
+    let mut e = engine(bo_engine::plain_text_document("Trân trọng"));
+    select(&mut e, 0, 0, "Trân trọng".len());
+    cmd(
+        &mut e,
+        &json!({"cmd":"saveBuildingBlock","spec":spec("Lời chào cuối","autoTxt","content"),"store":"document"}),
+    );
+    let at_end = |e: &mut Engine, text: &str| {
+        cmd(e, &json!({"cmd":"selectAll"}));
+        cmd(e, &json!({"cmd":"insertText","text":text}));
+    };
+    let tip = |e: &mut Engine| -> Value {
+        let r = e
+            .command_json(r#"{"cmd":"buildingBlocks","tip":true}"#)
+            .unwrap();
+        serde_json::from_str::<Value>(&r).unwrap()["autoTextTip"]["name"].clone()
+    };
+    at_end(&mut e, "Gửi lời");
+    assert_eq!(tip(&mut e), Value::Null, "three characters are too few");
+    at_end(&mut e, "Gửi lời ch");
+    assert_eq!(tip(&mut e), "Lời chào cuối");
+    let r = cmd(&mut e, &json!({"cmd":"acceptAutoText"}));
+    assert_eq!(r["blocks"]["inserted"], "Lời chào cuối");
+    let text = |e: &Engine| {
+        let d = e.document().unwrap();
+        d.sections[0].blocks[0].as_paragraph().unwrap().plain_text()
+    };
+    assert_eq!(text(&e), "Gửi Trân trọng");
+    cmd(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(text(&e), "Gửi lời ch");
+    // Inside a word, or the whole name typed: nothing to suggest.
+    at_end(&mut e, "xlời ch");
+    assert_eq!(tip(&mut e), Value::Null);
+    at_end(&mut e, "lời chào cuối");
+    assert_eq!(tip(&mut e), Value::Null);
+    assert_eq!(
+        cmd_err(&mut e, &json!({"cmd":"acceptAutoText"})),
+        "noAutoText"
+    );
+}

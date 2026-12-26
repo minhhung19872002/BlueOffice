@@ -21,7 +21,12 @@ export interface DocPrintOptions {
   properties?: boolean;
   /** Print the page colour (off by default, as word processors do). */
   background?: boolean;
-  /** Labels of the properties page by key (`title`, `author`, …). */
+  /**
+   * Tracked deletions of a job with markup: in balloons beside the page (true), struck through
+   * in the text (false), absent as the view shows them.
+   */
+  deletionBalloons?: boolean;
+  /** Labels of the properties page by key (`title`, `author`, …) and of deletion balloons (`deleted`). */
   labels?: Record<string, string>;
 }
 

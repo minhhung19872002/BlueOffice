@@ -488,6 +488,9 @@ struct PrintArgs {
     /// markup" export.
     #[arg(long)]
     markup: bool,
+    /// --markup: tracked deletions in balloons ("Deleted: …") or struck through in the text.
+    #[arg(long, requires = "markup", value_parser = ["balloons", "inline"])]
+    deletions: Option<String>,
 }
 
 impl PrintArgs {
@@ -517,7 +520,11 @@ impl PrintArgs {
             o.insert("perSheet".into(), n.into());
         }
         if self.markup {
-            o.insert("doc".into(), serde_json::json!({ "markup": true }));
+            let mut doc = serde_json::json!({ "markup": true });
+            if let Some(d) = &self.deletions {
+                doc["deletionBalloons"] = (d == "balloons").into();
+            }
+            o.insert("doc".into(), doc);
         }
         if let Some(p) = &self.paper {
             o.insert("paper".into(), p.clone().into());
@@ -1289,9 +1296,8 @@ fn run_convert(
     }
     // CORE-FMT-001: a theme file from the input's theme part.
     if to == "thmx" {
-        let theme = bo_engine::theme_file::theme_xml_of(&bytes)
-            .ok_or("the input has no theme part (§14.2.7)")?;
-        let data = bo_engine::variant::thmx_package(&theme)?;
+        let data = bo_engine::variant::thmx_of(&bytes)
+            .ok_or("the input has no theme part (§14.2.7)")??;
         let out = out.unwrap_or_else(|| input.with_extension("thmx"));
         write_file(&out, &data)?;
         println!("{} ({} bytes)", out.display(), data.len());

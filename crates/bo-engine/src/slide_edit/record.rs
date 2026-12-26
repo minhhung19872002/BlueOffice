@@ -24,7 +24,10 @@
 //! list (`a:extLst/a:ext[@uri=REC_EXT_URI]`, §20.1.2.2 ext — an extension other producers
 //! ignore), so "clear recording" removes exactly them.
 //!
-//! Commands (`cmd`): `recordingInfo`, `saveRecording`, `clearRecording`; saving and clearing
+//! How the effects started before the recording is kept ([`super::record_timing`]), so clearing
+//! the timings puts them back.
+//!
+//! Commands (`cmd`): `recordingInfo`, `recordingShow`, `saveRecording`, `clearRecording`; saving and clearing
 //! are one undo step each.
 
 use super::build;
@@ -33,6 +36,7 @@ use super::media::{poster_page, REL_MEDIA};
 use super::media_playback::{new_media_node, parse_el, start_effect};
 use super::ops::{OpError, SlideOp, Tx};
 use super::present::{self, ShowSetup, SlideTiming};
+use super::record_timing;
 use super::{next_shape_id, slide_size, EditError, Outcome, SlideEditResult, SlideSel, R};
 use crate::{EngineError, Result};
 use bo_model::slide::{
@@ -199,6 +203,12 @@ pub enum ClearWhat {
 pub enum RecordCommand {
     /// What every slide has recorded → `recording`.
     RecordingInfo,
+    /// The slide as it plays while it is recorded: its previous recording left out, its
+    /// effects started by clicks → `show`.
+    RecordingShow {
+        /// 0-based slide.
+        slide: usize,
+    },
     /// Store a recording (each slide's previous recording is replaced).
     SaveRecording {
         /// Recorded slides.
@@ -219,7 +229,12 @@ pub enum RecordCommand {
 }
 
 /// Command names of [`RecordCommand`].
-pub const COMMANDS: &[&str] = &["recordingInfo", "saveRecording", "clearRecording"];
+pub const COMMANDS: &[&str] = &[
+    "recordingInfo",
+    "recordingShow",
+    "saveRecording",
+    "clearRecording",
+];
 
 impl RecordCommand {
     /// Parses a JSON command when it is a recording command.
@@ -374,6 +389,13 @@ fn rids_of(n: &ShapeNode) -> Vec<String> {
 /// Remove the recorded objects of `slide` (their effects, media nodes, relationships and the
 /// parts nothing else uses). True when something was removed.
 fn clear_slide(tx: &mut Tx<'_>, slide: usize) -> R<bool> {
+    let (changed, gone) = clear_objects(tx, slide)?;
+    drop_unused_parts(tx, &gone)?;
+    Ok(changed)
+}
+
+/// [`clear_slide`] without its parts: whether something was removed, and the parts it used.
+fn clear_objects(tx: &mut Tx<'_>, slide: usize) -> R<(bool, Vec<String>)> {
     let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
     let found: Vec<(usize, u32)> = s
         .data
@@ -383,7 +405,7 @@ fn clear_slide(tx: &mut Tx<'_>, slide: usize) -> R<bool> {
         .filter_map(|(i, n)| recorded(n).map(|(_, id)| (i, id)))
         .collect();
     if found.is_empty() {
-        return Ok(false);
+        return Ok((false, Vec::new()));
     }
     let mut rids = Vec::new();
     let mut ids = Vec::new();
@@ -409,12 +431,19 @@ fn clear_slide(tx: &mut Tx<'_>, slide: usize) -> R<bool> {
     tx.fields(slide, |f| {
         f.rels.retain(|r| !rids.contains(&r.id));
         if let Some(t) = &mut f.timing {
-            t.animations.retain(|a| !ids.contains(&a.shape_id));
+            super::record_timing::remove_effects(t, &ids);
             super::media_playback::forget_clips(t, &ids);
         }
     })?;
-    drop_unused_parts(tx, &gone)?;
-    Ok(true)
+    Ok((true, gone))
+}
+
+/// `slide` as the presenter sees it while recording: without its previous recording, its
+/// effects waiting for the clicks again.
+fn as_recorded(tx: &mut Tx<'_>, slide: usize) -> R<()> {
+    clear_objects(tx, slide)?;
+    record_timing::restore(tx, slide, true)?;
+    Ok(())
 }
 
 /// Remove the parts `names` when no slide relationship targets them any more.
@@ -472,6 +501,17 @@ fn cmd_clear(tx: &mut Tx<'_>, sel: &SlideSel, scope: ClearScope, what: ClearWhat
             .collect();
         changed |= !timed.is_empty();
         present::cmd_set_timings(tx, &timed, None)?;
+    }
+    // Without a time of its own the slide goes back to how its effects started.
+    for &s in &slides {
+        let timed = tx.pres.slides.get(s).is_some_and(|x| {
+            x.transition
+                .as_ref()
+                .is_some_and(|t| t.advance_after_ms.is_some())
+        });
+        if !timed {
+            changed |= record_timing::restore(tx, s, false)?;
+        }
     }
     if changed {
         Ok(())
@@ -757,6 +797,7 @@ fn save_slide(tx: &mut Tx<'_>, r: &SlideRecordingIn, names: &RecNames, posters: 
         return Err(EditError::Refused("badTime"));
     }
     clear_slide(tx, slide)?;
+    record_timing::restore(tx, slide, true)?;
     let size = slide_size(tx.pres);
     let mut starts = Vec::new();
     let mut nodes = Vec::new();
@@ -819,6 +860,7 @@ fn save_slide(tx: &mut Tx<'_>, r: &SlideRecordingIn, names: &RecNames, posters: 
         inks.push((at, ink_appear(id)));
     }
     if !starts.is_empty() || !inks.is_empty() || !r.clicks.is_empty() {
+        record_timing::keep(tx, slide)?;
         let s = &tx.pres.slides[slide];
         let mut t = s.timing.clone().unwrap_or_default();
         t.others.extend(nodes);
@@ -867,6 +909,18 @@ fn cmd_save(
 }
 
 impl crate::Engine {
+    /// Show data of `slide` as it plays while it is recorded; the deck stays as it is.
+    fn recording_show(&mut self, slide: usize) -> Option<super::show::ShowOut> {
+        let mut tx = Tx::new(self.pres.as_mut()?);
+        let ready = as_recorded(&mut tx, slide).is_ok();
+        let ops = std::mem::take(&mut tx.ops);
+        let show = if ready { self.slide_show(slide) } else { None };
+        let mut tx = Tx::new(self.pres.as_mut()?);
+        tx.ops = ops;
+        tx.rollback();
+        show
+    }
+
     /// Run a recording command.
     pub fn slide_record_command(&mut self, cmd: RecordCommand) -> Result<SlideEditResult> {
         let _salt = build::salt_names(
@@ -889,6 +943,15 @@ impl crate::Engine {
             }
         };
         let mut out = Outcome::default();
+        if let RecordCommand::RecordingShow { slide } = cmd {
+            let show = self.recording_show(slide);
+            if show.is_none() {
+                out.error = Some("noSlide".into());
+            }
+            let mut r = self.finish_slide_command(out)?;
+            r.show = show;
+            return Ok(r);
+        }
         {
             let pres = self.pres.as_mut().ok_or(EngineError::NoDocument)?;
             let ed = &mut self.slides;
@@ -900,7 +963,7 @@ impl crate::Engine {
                 out.error = Some("masterView".into());
             } else {
                 match cmd {
-                    RecordCommand::RecordingInfo => {}
+                    RecordCommand::RecordingInfo | RecordCommand::RecordingShow { .. } => {}
                     RecordCommand::SaveRecording { slides, names } => {
                         ed.mutate(pres, &mut out, |tx, sel| {
                             cmd_save(tx, &slides, &names, &posters)?;

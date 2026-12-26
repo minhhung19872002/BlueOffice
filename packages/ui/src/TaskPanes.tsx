@@ -362,11 +362,17 @@ export function TaskPaneHost({
   useEffect(() => {
     const fresh = panes.filter((p) => !seen.current.includes(p.id));
     if (fresh.length === 0 && seen.current.length === panes.length) return;
+    // Panes that come back together: the tab in front stays (the one last used, or chosen by a
+    // shortcut before they were on the screen).
+    const back = seen.current.length === 0;
     seen.current = panes.map((p) => p.id);
     let next = layout;
     for (const p of fresh) {
       const d = taskPaneDock(next, p);
-      if (d !== 'float') next = activateTaskPane(next, d, p.id);
+      if (d === 'float') continue;
+      const front = layout.active[d];
+      if (back && panes.some((q) => q.id === front && taskPaneDock(layout, q) === d)) continue;
+      next = activateTaskPane(next, d, p.id);
     }
     if (next !== layout) onLayout(next);
   }, [panes, layout, onLayout]);

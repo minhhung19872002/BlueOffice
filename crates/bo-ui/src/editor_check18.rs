@@ -259,7 +259,11 @@ impl EditorWindow {
             "acc.alt" => self.open_alt18(),
             "acc.autotag" => self.autotag20(),
             "acc.autotagField" => self.autotag_fields20(),
-            _ => return self.report20_command(cmd) || self.area20_command(cmd),
+            _ => {
+                return self.report20_command(cmd)
+                    || self.xrefs31_command(cmd)
+                    || self.area20_command(cmd)
+            }
         }
         true
     }

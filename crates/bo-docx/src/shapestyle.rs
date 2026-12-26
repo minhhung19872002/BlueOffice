@@ -1,12 +1,12 @@
 //! Shape Format fills and effects of `wps:wsp` (BlueDoc round 20, `bo_model::shape_style`):
 //! read from and written to `wps:spPr` — §20.1.8.33 gradFill (§20.1.8.37 gs, §20.1.8.41 lin,
 //! §20.1.8.46 path with §20.1.8.31 fillToRect), §20.1.8.14 blipFill (§20.1.8.56 stretch /
-//! §20.1.8.58 tile, §20.1.8.4 alphaModFix), §20.1.2.3.1 alpha of solid fills and lines,
+//! §20.1.8.58 tile, §20.1.8.4 alphaModFix), §20.1.8.47 pattFill, §20.1.2.3.1 alpha of solid fills and lines,
 //! §20.1.8.26 effectLst / §20.1.5.9 scene3d / §20.1.5.12 sp3d (as Picture Effects).
 
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::dom::attr_int;
-use bo_model::shape_style::{ShapeGradient, ShapePicture, ShapeStop, ShapeStyle};
+use bo_model::shape_style::{ShapeGradient, ShapePattern, ShapePicture, ShapeStop, ShapeStyle};
 use bo_model::slide::{Fill, GradientShade, XmlElement};
 
 /// The exact :alpha (1/1000 %) of the colour in fill element ill (a child of parent).
@@ -84,6 +84,21 @@ pub(crate) fn read(
                 tile: b.tile.is_some(),
                 scale,
                 alpha,
+            });
+        }
+        Some(Fill::Pattern(p)) => {
+            let color = |c: &Option<bo_model::slide::Color>, default: u32| {
+                c.as_ref().map_or((default, 100_000), |c| {
+                    let rgba = resolve(c, ctx);
+                    (rgba.to_hex() & 0xFF_FFFF, alpha_of(rgba.to_u8()[3]))
+                })
+            };
+            let (fg, bg) = (color(&p.fg, 0), color(&p.bg, 0xFF_FFFF));
+            s.pattern = Some(ShapePattern {
+                preset: p.preset.clone().unwrap_or_else(|| "pct5".into()),
+                fg: fg.0,
+                bg: bg.0,
+                alpha: [fg.1, bg.1],
             });
         }
         _ => {}
@@ -169,6 +184,14 @@ pub(crate) fn fill_xml(
         }
         x.push_str("</a:gradFill>");
         return Some(x);
+    }
+    if let Some(p) = &s.pattern {
+        return Some(format!(
+            "<a:pattFill prst=\"{}\"><a:fgClr>{}</a:fgClr><a:bgClr>{}</a:bgClr></a:pattFill>",
+            bo_opc::xml::escape(&p.preset),
+            srgb(p.fg, p.alpha[0]),
+            srgb(p.bg, p.alpha[1])
+        ));
     }
     if let (Some(p), Some(rid)) = (&s.picture, rid) {
         let amt = if p.alpha > 0 && p.alpha < 100_000 {

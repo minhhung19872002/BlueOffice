@@ -136,8 +136,7 @@ impl crate::Engine {
     /// unless the command keeps it, e.g. undo).
     pub(crate) fn math_command(&mut self, cmd: &Command) -> crate::Result<Option<EditResult>> {
         // Read-only files and restricted editing edit equations as other text: not in place.
-        let restricted = self.sec.read_only
-            || self.sec.regions_enforced()
+        let restricted = self.editing_restricted()
             || self.session.as_ref().is_none_or(|s| {
                 crate::forms::gate(Command::InsertText { text: "x".into() }, s).is_err()
             });

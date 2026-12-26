@@ -7,7 +7,7 @@
 //! stored in a theme part (§14.2.7). The package layout of a theme file is in
 //! [`crate::variant::thmx_package`].
 
-use crate::variant::{theme_of_package, theme_of_thmx, thmx_package};
+use crate::variant::{theme_of_package, theme_of_thmx, thmx_of, thmx_package};
 use crate::{Engine, EngineError, Result};
 use base64::Engine as _;
 use bo_model::ThemeFonts;
@@ -54,20 +54,19 @@ impl Engine {
     /// presentation, the theme of its first slide master). Errors with
     /// [`EngineError::Unsupported`] when the file has no theme part.
     pub fn theme_file(&self) -> Result<Vec<u8>> {
-        let xml = if let Some(doc) = self.document() {
-            match &doc.design.theme_xml {
-                Some(x) => Some(x.as_bytes().to_vec()),
-                None => theme_of_package(&bo_docx::write_docx(doc)?),
+        let saved = if let Some(doc) = self.document() {
+            if let Some(x) = &doc.design.theme_xml {
+                return thmx_package(x.as_bytes());
             }
+            bo_docx::write_docx(doc)?
         } else {
             let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
             // While the master view is open the deck's slides are set aside.
             let assembled = crate::slide_edit::master::assemble(pres, &self.slides)
                 .or_else(|| crate::slide_edit::page_master::assemble(pres, &self.slides));
-            theme_of_package(&bo_pptx::write_pptx(assembled.as_ref().unwrap_or(pres))?)
+            bo_pptx::write_pptx(assembled.as_ref().unwrap_or(pres))?
         };
-        let xml = xml.ok_or_else(|| EngineError::Unsupported("noTheme".into()))?;
-        thmx_package(&xml)
+        thmx_of(&saved).unwrap_or_else(|| Err(EngineError::Unsupported("noTheme".into())))
     }
 }
 

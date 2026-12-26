@@ -1149,7 +1149,12 @@ impl Session {
                 _ => None,
             })
             .collect();
-        self.paste_blocks_inner(blocks, true)
+        let depth = self.undo.len();
+        let sel = self.paste_blocks_inner(blocks, true)?;
+        if let Some(j) = internal {
+            self.link_paste_to_cut(j, depth)?;
+        }
+        Ok(sel)
     }
 }
 

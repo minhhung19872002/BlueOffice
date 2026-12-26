@@ -6,7 +6,7 @@
 use bo_engine::Engine;
 use serde_json::{json, Value};
 
-fn cmd(e: &mut Engine, v: Value) -> Value {
+fn cmd(e: &mut Engine, v: &Value) -> Value {
     let r: Value = serde_json::from_str(&e.command_json(&v.to_string()).unwrap()).unwrap();
     assert!(r.get("error").is_none(), "{v}: {:?}", r.get("error"));
     r
@@ -15,13 +15,13 @@ fn cmd(e: &mut Engine, v: Value) -> Value {
 fn engine() -> Engine {
     let mut e = Engine::with_bundled_fonts();
     e.new_document("a.docx").unwrap();
-    cmd(&mut e, json!({"cmd":"insertText","text":"Trên bảng\n"}));
-    cmd(&mut e, json!({"cmd":"insertTable","rows":3,"cols":3}));
+    cmd(&mut e, &json!({"cmd":"insertText","text":"Trên bảng\n"}));
+    cmd(&mut e, &json!({"cmd":"insertTable","rows":3,"cols":3}));
     e
 }
 
 fn frame(e: &mut Engine) -> Value {
-    cmd(e, json!({"cmd":"tableFrame","page":0}))["tableFrame"].clone()
+    cmd(e, &json!({"cmd":"tableFrame","page":0}))["tableFrame"].clone()
 }
 
 fn num(v: &Value) -> f64 {
@@ -47,11 +47,11 @@ fn frame_of_the_caret_or_of_a_point() {
     // Out of the table: none for the caret, the table for a point in or beside it.
     cmd(
         &mut e,
-        json!({"cmd":"click","page":0,"x":100,"y":60,"count":1}),
+        &json!({"cmd":"click","page":0,"x":100,"y":60,"count":1}),
     );
     assert!(frame(&mut e).is_null());
     let mut at = |x: f64, y: f64| {
-        cmd(&mut e, json!({"cmd":"tableFrame","page":0,"x":x,"y":y}))["tableFrame"].clone()
+        cmd(&mut e, &json!({"cmd":"tableFrame","page":0,"x":x,"y":y}))["tableFrame"].clone()
     };
     let last = cell(&f, 8);
     assert_eq!(at(last[0] + 5.0, last[1] + 5.0)["row"], 2);
@@ -64,7 +64,7 @@ fn lines_and_size_move_as_dragged() {
     let mut e = engine();
     let f = frame(&mut e);
     let edit = |e: &mut Engine, v: Value| {
-        cmd(e, json!({"cmd":"tableEdit","edit":v}));
+        cmd(e, &json!({"cmd":"tableEdit","edit":v}));
         frame(e)
     };
     // 20 pt to the right: the columns beside the line share it.
@@ -87,7 +87,7 @@ fn lines_and_size_move_as_dragged() {
     assert!((w - 300.0).abs() < 0.5, "{w}");
     assert!((h - 200.0).abs() < 4.0, "{h}");
     for _ in 0..4 {
-        cmd(&mut e, json!({"cmd":"undo"}));
+        cmd(&mut e, &json!({"cmd":"undo"}));
     }
     assert_eq!(frame(&mut e)["cells"], f["cells"]);
 }

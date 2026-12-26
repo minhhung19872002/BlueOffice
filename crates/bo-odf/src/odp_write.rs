@@ -15,8 +15,8 @@
 
 use crate::dom::escape;
 use crate::odp_shapes::{
-    OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker, OdpParagraph, OdpRun, OdpShape,
-    OdpSlide, OdpTable, Paint,
+    number_format, OdpAutofit, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker,
+    OdpParagraph, OdpRun, OdpShape, OdpSlide, OdpTable, Paint,
 };
 use crate::ods::write_text;
 use crate::package::{meta_xml, OdfPackage};
@@ -43,6 +43,8 @@ struct Styles {
     counts: HashMap<&'static str, usize>,
     /// Font family → font-face name.
     fonts: Vec<String>,
+    /// Slide and shape whose paragraphs get ids: an effect plays on some of them.
+    paragraph_ids: Option<(usize, usize)>,
     /// Named gradients of `office:styles` (§16.40), in first-use order.
     gradients: Vec<OdpGradient>,
     /// Named hatches of `office:styles` (§16.39), without their background, in first-use
@@ -52,6 +54,25 @@ struct Styles {
     dashes: Vec<OdpDash>,
     /// Named markers (§16.37) by shape and length / width in percent.
     markers: Vec<(String, i64)>,
+    /// Automatic list styles (`L1`, …), in first-use order.
+    lists: Vec<ListKind>,
+}
+
+/// What a list marks its items with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Mark {
+    None,
+    Bullet,
+    /// Scheme and first number.
+    Number(String, i32),
+}
+
+/// An automatic list style: every level has the same mark and, when given, the same margin of
+/// the text and label width.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListKind {
+    mark: Mark,
+    indents: Option<(i64, i64)>,
 }
 
 /// The `svg:d` of a marker in a `100 × h` view box, tip at the top centre (§16.37: the
@@ -313,6 +334,32 @@ impl Styles {
             };
             let _ = write!(g, r#" draw:textarea-vertical-align="{v}""#);
         }
+        if let Some(fit) = s.autofit {
+            // §20.98 draw:auto-grow-height, §20.360 style:shrink-to-fit.
+            let grow = fit == OdpAutofit::Grow;
+            let shrink = matches!(fit, OdpAutofit::Shrink { .. });
+            let _ = write!(
+                g,
+                r#" draw:auto-grow-height="{grow}" style:shrink-to-fit="{shrink}""#
+            );
+            if let OdpAutofit::Shrink {
+                font_scale,
+                line_reduction,
+            } = fit
+            {
+                for (name, v) in [
+                    ("font-scale", font_scale),
+                    ("line-space-reduction", line_reduction),
+                ] {
+                    if let Some(v) = v {
+                        let _ = write!(g, r#" bo:{name}="{v}""#);
+                    }
+                }
+            }
+        } else if !s.paragraphs.is_empty() {
+            // Applications grow a shape that says nothing; on its own, this reads as unsaid.
+            g.push_str(r#" draw:auto-grow-height="false""#);
+        }
         self.get("graphic", "gr", format!("<style:graphic-properties{g}/>"))
     }
 
@@ -356,18 +403,91 @@ impl Styles {
         )
     }
 
-    fn paragraph(&mut self, align: Option<&str>) -> Option<String> {
-        let a = match align? {
-            "ctr" => "center",
-            "r" => "end",
-            "just" => "justify",
-            _ => "start",
-        };
-        Some(self.get(
-            "paragraph",
-            "P",
-            format!(r#"<style:paragraph-properties fo:text-align="{a}"/>"#),
-        ))
+    /// A paragraph style: alignment, margin and first-line indent (§20.207, §20.225).
+    fn paragraph(&mut self, align: Option<&str>, indents: Option<(i64, i64)>) -> Option<String> {
+        let mut p = String::new();
+        if let Some((margin, first)) = indents {
+            let _ = write!(
+                p,
+                r#" fo:margin-left="{}" fo:text-indent="{}""#,
+                pt(margin),
+                pt(first)
+            );
+        }
+        if let Some(align) = align {
+            let a = match align {
+                "ctr" => "center",
+                "r" => "end",
+                "just" => "justify",
+                _ => "start",
+            };
+            let _ = write!(p, r#" fo:text-align="{a}""#);
+        }
+        (!p.is_empty()).then(|| {
+            self.get(
+                "paragraph",
+                "P",
+                format!("<style:paragraph-properties{p}/>"),
+            )
+        })
+    }
+
+    /// The name of a list style, registered on first use.
+    fn list(&mut self, kind: ListKind) -> String {
+        let i = self
+            .lists
+            .iter()
+            .position(|k| *k == kind)
+            .unwrap_or_else(|| {
+                self.lists.push(kind);
+                self.lists.len() - 1
+            });
+        format!("L{}", i + 1)
+    }
+
+    /// The automatic list styles (§16.32 `text:list-style`): bullets (§16.33
+    /// `text:list-level-style-bullet`) or numbers (§16.34 `text:list-level-style-number`).
+    fn lists_xml(&self) -> String {
+        let mut out = String::new();
+        for (i, k) in self.lists.iter().enumerate() {
+            let _ = write!(out, r#"<text:list-style style:name="L{}">"#, i + 1);
+            for l in 1..=10i64 {
+                // §20.435 text:space-before, §20.433 text:min-label-width.
+                let (margin, label) = k.indents.unwrap_or((288_000 * (l - 1) + 216_000, 216_000));
+                let indent = format!(
+                    r#"<style:list-level-properties text:space-before="{}" text:min-label-width="{}"{}/>"#,
+                    pt(margin - label),
+                    pt(label),
+                    // The deck does not say where the text is.
+                    if k.indents.is_some() {
+                        ""
+                    } else {
+                        r#" bo:default-indents="true""#
+                    }
+                );
+                let _ = match &k.mark {
+                    Mark::Bullet => write!(
+                        out,
+                        r#"<text:list-level-style-bullet text:level="{l}" text:bullet-char="•">{indent}</text:list-level-style-bullet>"#
+                    ),
+                    // §19.504: an empty format shows no number.
+                    Mark::None => write!(
+                        out,
+                        r#"<text:list-level-style-number text:level="{l}" style:num-format="">{indent}</text:list-level-style-number>"#
+                    ),
+                    Mark::Number(scheme, start) => {
+                        let (prefix, format, suffix) = number_format(scheme);
+                        write!(
+                            out,
+                            r#"<text:list-level-style-number text:level="{l}" style:num-prefix="{prefix}" style:num-suffix="{suffix}" style:num-format="{format}" text:start-value="{start}" bo:num-scheme="{}">{indent}</text:list-level-style-number>"#,
+                            escape(scheme)
+                        )
+                    }
+                };
+            }
+            out.push_str("</text:list-style>");
+        }
+        out
     }
 
     fn text(&mut self, r: &OdpRun) -> Option<String> {
@@ -400,101 +520,129 @@ impl Styles {
     }
 }
 
-/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028, one
-/// `text:a` (§6.1.8) around the runs of a hyperlink.
+/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028,
+/// `text:a` (§6.1.8) in the span of each run of a hyperlink ([`crate::ods::write_links`]).
 fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
-    let mut link: Option<&str> = None;
     for r in runs {
-        if r.link.as_deref() != link {
-            if link.is_some() {
-                out.push_str("</text:a>");
-            }
-            link = r.link.as_deref();
-            if let Some(href) = link {
-                let _ = write!(
-                    out,
-                    r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                    escape(href)
-                );
-            }
-        }
         let style = styles.text(r);
         if let Some(s) = &style {
             let _ = write!(out, r#"<text:span text:style-name="{s}">"#);
         }
+        let mut inner = String::new();
         for (i, part) in r.text.split('\u{2028}').enumerate() {
             if i > 0 {
-                out.push_str("<text:line-break/>");
+                inner.push_str("<text:line-break/>");
             }
-            write_text(out, part);
+            write_text(&mut inner, part);
+        }
+        if let Some(href) = r.link.as_deref().map(escape) {
+            // Spaces and breaks say themselves that they are the link's.
+            crate::ods::write_links(
+                out,
+                &inner,
+                &format!(r#"xlink:type="simple" xlink:href="{href}""#),
+                &format!(r#" bo:href="{href}""#),
+            );
+        } else {
+            out.push_str(&inner);
         }
         if style.is_some() {
             out.push_str("</text:span>");
         }
     }
-    if link.is_some() {
-        out.push_str("</text:a>");
-    }
 }
 
-/// The automatic list styles (§16.30 `text:list-style`): `L1` bullets every level
-/// (§16.31 `text:list-level-style-bullet`), `L2` numbers them "1." (§16.32
-/// `text:list-level-style-number`, §19.500 `style:num-format`).
-fn list_styles() -> String {
-    let mut bullets = String::new();
-    let mut numbers = String::new();
-    for l in 1..=10u8 {
-        // §20.223 text:space-before / §20.244 text:min-label-width: the indent of the level.
-        let indent = format!(
-            r#"<style:list-level-properties text:space-before="{}cm" text:min-label-width="0.6cm"/>"#,
-            fmt_num(f64::from(l - 1) * 0.8, 2)
-        );
-        let _ = write!(
-            bullets,
-            r#"<text:list-level-style-bullet text:level="{l}" text:bullet-char="•">{indent}</text:list-level-style-bullet>"#
-        );
-        let _ = write!(
-            numbers,
-            r#"<text:list-level-style-number text:level="{l}" style:num-suffix="." style:num-format="1">{indent}</text:list-level-style-number>"#
-        );
-    }
-    format!(
-        r#"<text:list-style style:name="L1">{bullets}</text:list-style><text:list-style style:name="L2">{numbers}</text:list-style>"#
-    )
-}
-
-/// Paragraphs, list paragraphs inside `text:list` / `text:list-item` nested to their level
-/// (§5.3.1, §5.3.2), the outer list naming the bullet or number list style.
+/// Paragraphs. Consecutive list paragraphs share one `text:list` (§5.3.1), nested to their
+/// level in its items (§5.3.2), so that numbers go on from one to the next; every list names
+/// the bullet or number style. An indented paragraph without a mark is the header of a list of
+/// its own (§5.3.3 `text:list-header`).
 fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph]) {
-    for p in paras {
-        let style = styles.paragraph(p.align.as_deref());
-        let depth = if p.bullet {
+    // The list of every level open.
+    let mut open: Vec<ListKind> = Vec::new();
+    for (n, p) in paras.iter().enumerate() {
+        // §19.920 xml:id (with the older §19.815 text:id): an effect plays on this paragraph.
+        let id = styles.paragraph_ids.map_or_else(String::new, |(slide, z)| {
+            let id = crate::odp_anim::paragraph_id(slide, z, n);
+            format!(r#" xml:id="{id}" text:id="{id}""#)
+        });
+        let indents = (p.margin_left.is_some() || p.indent.is_some())
+            .then(|| (p.margin_left.unwrap_or(0), p.indent.unwrap_or(0)));
+        let mark = if p.numbered {
+            let scheme = p.number_scheme.as_deref().unwrap_or("arabicPeriod");
+            Mark::Number(scheme.to_owned(), p.number_start.unwrap_or(1).max(1))
+        } else {
+            Mark::Bullet
+        };
+        let depth = if p.bullet || p.level > 0 {
             usize::from(p.level) + 1
         } else {
             0
         };
-        for i in 0..depth {
-            if i == 0 {
+        // Other indents alone do not end a list: its numbers go on.
+        let same = |k: &ListKind| k.mark == mark && k.indents.is_some() == indents.is_some();
+        let keep = if p.bullet { depth } else { 0 };
+        while open.len() > keep || (open.len() == depth && open.last().is_some_and(|l| !same(l))) {
+            out.push_str("</text:list-item></text:list>");
+            open.pop();
+        }
+        // What the paragraph's own style adds to the indents of the list level.
+        let mut own = indents;
+        if p.bullet {
+            if open.len() == depth {
+                out.push_str("</text:list-item><text:list-item>");
+            }
+            while open.len() < depth {
+                let kind = ListKind {
+                    mark: mark.clone(),
+                    indents: indents.map(|(m, i)| (m, (-i).max(0))),
+                };
+                let name = styles.list(kind.clone());
                 let _ = write!(
                     out,
-                    r#"<text:list text:style-name="{}"><text:list-item>"#,
-                    if p.numbered { "L2" } else { "L1" }
+                    r#"<text:list text:style-name="{name}"><text:list-item>"#
                 );
-            } else {
-                out.push_str("<text:list><text:list-item>");
+                open.push(kind);
+            }
+            let level = open.last().and_then(|l| l.indents);
+            own = indents
+                .zip(level)
+                .map(|((m, i), (margin, label))| (m - margin, i + label))
+                .filter(|v| *v != (0, 0));
+        } else if depth > 0 {
+            // The level has no space of its own when the paragraph says where it is.
+            let name = styles.list(ListKind {
+                mark: if indents.is_some() {
+                    Mark::None
+                } else {
+                    Mark::Bullet
+                },
+                indents: indents.map(|_| (0, 0)),
+            });
+            for _ in 0..depth {
+                let _ = write!(
+                    out,
+                    r#"<text:list text:style-name="{name}"><text:list-header>"#
+                );
             }
         }
-        match &style {
+        match styles.paragraph(p.align.as_deref(), own) {
             Some(s) => {
-                let _ = write!(out, r#"<text:p text:style-name="{s}">"#);
+                let _ = write!(out, r#"<text:p text:style-name="{s}"{id}>"#);
             }
-            None => out.push_str("<text:p>"),
+            None => {
+                let _ = write!(out, "<text:p{id}>");
+            }
         }
         write_runs(out, styles, &p.runs);
         out.push_str("</text:p>");
-        for _ in 0..depth {
-            out.push_str("</text:list-item></text:list>");
+        if !p.bullet {
+            for _ in 0..depth {
+                out.push_str("</text:list-header></text:list>");
+            }
         }
+    }
+    for _ in open {
+        out.push_str("</text:list-item></text:list>");
     }
 }
 
@@ -777,6 +925,25 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
             let _ = write!(a, r##" smil:fadeColor="#{c}""##);
         }
     }
+    // SMIL has no type for these: the exact transition is ours, others play the one above.
+    if let Some(o) = &t.original {
+        let attrs: Vec<String> = o.attrs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let _ = write!(a, r#" bo:transition="{}""#, escape(&o.effect));
+        if !attrs.is_empty() {
+            let _ = write!(
+                a,
+                r#" bo:transition-attributes="{}""#,
+                escape(&attrs.join(" "))
+            );
+        }
+        if let Some(ms) = o.dur_ms {
+            let _ = write!(
+                a,
+                r#" bo:transition-duration="PT{}S""#,
+                fmt_num(f64::from(ms) / 1000.0, 3)
+            );
+        }
+    }
     a
 }
 
@@ -871,6 +1038,11 @@ fn write_slide(
         }
         // §19.914 xml:id (with the older §19.126 draw:id) names the shape the effects target.
         let mut el = String::new();
+        let by_paragraph = slide
+            .animations
+            .iter()
+            .any(|a| a.paragraphs.is_some() && a.shapes.contains(&z));
+        styles.paragraph_ids = (by_paragraph && s.table.is_none()).then_some((i, z));
         write_shape(&mut el, styles, pics, s, z);
         let id = crate::odp_anim::shape_id(i, z);
         let z_attr = format!(r#" draw:z-index="{z}""#);
@@ -879,6 +1051,7 @@ fn write_slide(
             &format!(r#"{z_attr} xml:id="{id}" draw:id="{id}""#),
             1,
         ));
+        styles.paragraph_ids = None;
     }
     out.push_str(&"</draw:g>".repeat(open.len()));
     crate::odp_anim::write_animations(out, i, &slide.animations);
@@ -939,7 +1112,7 @@ pub fn write_odp_deck(deck: &OdpDeck) -> Result<Vec<u8>> {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-content {} {NS_PRESENTATION}><office:font-face-decls>{fonts}</office:font-face-decls><office:automatic-styles>{}{}</office:automatic-styles><office:body><office:presentation>{body}</office:presentation></office:body></office:document-content>",
         crate::odt_write::XMLNS,
         styles.xml,
-        list_styles()
+        styles.lists_xml()
     );
     let orientation = if deck.height > deck.width {
         "portrait"
@@ -1044,6 +1217,7 @@ mod tests {
                                     level: 1,
                                     align: Some("r".into()),
                                     numbered: true,
+                                    ..OdpParagraph::default()
                                 },
                             ],
                             ..OdpShape::default()
@@ -1624,6 +1798,7 @@ mod tests {
             fade_color: None,
             speed: Some("fast".into()),
             advance_after_ms: Some(2500),
+            original: None,
         };
         let deck = OdpDeck {
             width: 12_192_000,
@@ -1668,6 +1843,7 @@ mod tests {
         let anim =
             |shapes: Vec<usize>, exit: bool, effect: &str, dir: Option<&str>, trigger: &str| {
                 OdpAnim {
+                    paragraphs: None,
                     shapes,
                     class: if exit {
                         OdpAnimClass::Exit
@@ -1706,13 +1882,39 @@ mod tests {
                 path: Some("M 0 0 L 0.25 0.1".into()),
                 ..anim(vec![0], false, "custom", None, "after-previous")
             },
+            // Paragraphs of a shape, and calls to a clip.
+            OdpAnim {
+                paragraphs: Some((1, 1)),
+                ..anim(vec![0], false, "fade", None, "on-click")
+            },
+            OdpAnim {
+                paragraphs: Some((0, 1)),
+                ..anim(vec![0], false, "wipe", Some("l"), "on-click")
+            },
+            OdpAnim {
+                class: OdpAnimClass::MediaCall,
+                dur_ms: 1,
+                ..anim(vec![2], false, "mediaStart", None, "with-previous")
+            },
+            OdpAnim {
+                class: OdpAnimClass::MediaCall,
+                dur_ms: 1,
+                ..anim(vec![2], false, "mediaTogglePause", None, "on-click")
+            },
         ];
         let deck = OdpDeck {
             width: 12_192_000,
             height: 6_858_000,
             slides: vec![OdpSlide {
                 name: "page1".into(),
-                shapes: vec![shape(0), shape(2_000_000), shape(4_000_000)],
+                shapes: vec![
+                    OdpShape {
+                        paragraphs: vec![OdpParagraph::default(); 2],
+                        ..shape(0)
+                    },
+                    shape(2_000_000),
+                    shape(4_000_000),
+                ],
                 animations: animations.clone(),
                 ..OdpSlide::default()
             }],

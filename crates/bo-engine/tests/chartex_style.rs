@@ -244,3 +244,13 @@ fn charts_of_a_workbook() {
         assert_eq!(of(&e.save("xlsx", 0).unwrap()), of(&again), "{kind}");
     }
 }
+
+/// A treemap or sunburst whose labels outnumber its values (a damaged file) is drawn, the
+/// missing values as nothing.
+#[test]
+fn a_treemap_with_labels_but_no_values_is_drawn() {
+    let bytes = include_bytes!("../../../docs/cloud/2026-12-26-repro/chart-treemap-panic.xlsx");
+    let mut e = SheetEngine::new();
+    e.open(bytes, "treemap.xlsx").unwrap();
+    assert!(e.export_pdf().unwrap().starts_with(b"%PDF"));
+}

@@ -93,6 +93,8 @@ export interface ShowMediaClipProps {
   onBookmark?: (shapeId: number, name: string) => void;
   /** "Hide while not playing": the clip's layer is hidden (`true`) or shown. */
   onHidden?: (shapeId: number, hidden: boolean) => void;
+  /** The picture only: another window plays the sound. */
+  silent?: boolean;
 }
 
 /**
@@ -111,8 +113,10 @@ export function ShowMediaClip({
   labels,
   onBookmark,
   onHidden,
+  silent = false,
 }: ShowMediaClipProps) {
-  const pb = clip.playback ?? DEFAULT_PLAYBACK;
+  const own = clip.playback ?? DEFAULT_PLAYBACK;
+  const pb = silent ? { ...own, mute: true } : own;
   const playable = !!clip.part && canPlay(clip.mime, clip.kind);
   const url = usePartUrl(engine, playable ? clip.part : null, clip.mime ?? '');
   const el = useRef<HTMLVideoElement & HTMLAudioElement>(null);

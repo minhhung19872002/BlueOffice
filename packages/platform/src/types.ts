@@ -193,6 +193,8 @@ export interface PageDisplayList {
   grid?: [number, number, number, number][];
   /** Shaded merge fields, `[x, y, w, h]` (view only, BlueDoc). */
   fields?: [number, number, number, number][];
+  /** Merge rules that show nothing in the text (view only, BlueDoc). */
+  rules?: { x: number; y: number; h: number; p: number; o: number; kind: string; code: string }[];
 }
 
 /** Kind of a mark in the review markup (mirrors `bo_layout::MarkKind`). */
@@ -318,7 +320,14 @@ export interface FormatState {
   /** A group of shapes is at the selection. */
   groupTools?: boolean;
   /** The picture, shape or group the Arrange commands act on (points, degrees). */
-  drawing?: { width: number; height: number; rotation: number; floating: boolean } | null;
+  drawing?: {
+    width: number;
+    height: number;
+    rotation: number;
+    floating: boolean;
+    /** Lock aspect ratio: one side follows the other. */
+    lockAspect?: boolean;
+  } | null;
   /** The generated table the caret is in. */
   reference?: 'TOC' | 'FIGURES' | 'INDEX' | 'TOA' | 'BIBLIOGRAPHY';
   /** The document has footnotes or endnotes. */
@@ -443,6 +452,19 @@ export interface TableState {
   cellMarginV?: [number, number];
   /** Space between cells in twips (0 = none). */
   cellSpacing?: number;
+  /** The table's style (§17.4.62 tblStyle); absent: none. */
+  style?: string;
+  /** The quick look whose style the table has; absent: another style or none. */
+  look?: string;
+  /** The parts of its style the table shows (§17.4.56 tblLook). */
+  lookOptions?: {
+    headerRow: boolean;
+    totalRow: boolean;
+    firstColumn: boolean;
+    lastColumn: boolean;
+    bandedRows: boolean;
+    bandedColumns: boolean;
+  };
   /** Alternative text (§17.4.62 tblCaption, §17.4.47 tblDescription). */
   caption?: string;
   description?: string;
@@ -1023,6 +1045,10 @@ export interface ListLevelSpec {
   legal?: boolean;
   /** Number alignment (§17.9.7 lvlJc); absent = left. */
   align?: 'left' | 'center' | 'right';
+  /** Between the number and the text (§17.9.28 suff); absent = tab. */
+  suffix?: 'space' | 'nothing';
+  /** Font of the number; absent = the text's. */
+  font?: string;
 }
 
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */
@@ -1044,6 +1070,7 @@ export type EditCommand =
   /** Word count of the document and the selection → `wordCount` (CORE-UI-007). */
   | { cmd: 'wordCount'; notes?: boolean }
   | import('./docStyles').DocStyleCommand
+  | import('./docLists').DocListCommand
   /** Building blocks / AutoText (DOC-BB-001). */
   | import('./buildingBlocks').BuildingBlockCommand
   | DocSmartArtCommand
@@ -1330,8 +1357,21 @@ export type EditCommand =
   | { cmd: 'setFormField'; field: FormFieldData }
   /** Fill in the form field at the caret: text, a check box (`''` toggles, `'1'` / `'0'`), an entry. */
   | { cmd: 'setFormFieldValue'; value?: string }
+  /** Shade the results of form fields (§17.15.1 doNotShadeFormData off) or not. */
+  | { cmd: 'setFormShading'; on: boolean }
   /** Select the next (`back`: previous) form field that can be filled in. */
   | { cmd: 'nextFormField'; back?: boolean }
+  /**
+   * INCLUDETEXT / INCLUDEPICTURE with the content of a file the user picked (`data`: base64);
+   * replaces the included content at the caret. Files are never opened by name.
+   */
+  | {
+      cmd: 'includeFile';
+      kind: 'text' | 'picture';
+      name: string;
+      data: string;
+      bookmark?: string;
+    }
   /** Restrict editing (§17.15.1.29 documentProtection); `edit` defaults to `forms`. */
   | {
       cmd: 'protectDocument';
@@ -1400,6 +1440,8 @@ export type EditCommand =
   | { cmd: 'inspectFix'; fix: InspectFix }
   /** Drawing objects of the document → `objects` (Selection pane). */
   | { cmd: 'docObjects' }
+  /** Draw tab: ink of the document → `ink`. */
+  | import('./docInk').DocInkCommand
   /** View layouts, formatting marks, outline, navigation-pane results. */
   | ViewCommand
   /** Layout tab state (columns, line numbers, hyphenation, text direction, drop cap). */
@@ -1745,6 +1787,10 @@ export interface DrawingInfo {
   linked?: boolean;
   /** Floating: it can be moved; inline objects only resize. */
   anchored: boolean;
+  /** Turn in degrees clockwise: the frame is the box before the turn. Absent for a group. */
+  rotation?: number;
+  /** Lock aspect ratio (pictures, unless unlocked): the corners keep the proportions. */
+  picture?: boolean;
 }
 
 /** A ready-made equation (`equationTemplates`). */
@@ -1771,6 +1817,16 @@ export interface EditResult {
   smartArt?: DocSmartArtInfo | null;
   /** Answer of `smartArtPreviews`: thumbnails of the layout library. */
   previews?: SmartArtPreview[];
+  /** Answer of `drawingLayout`: the object at the selection (`null`: none). */
+  drawingLayout?: import('./picture').DrawingLayout | null;
+  /** Answer of `drawingPoints` (`null`: none, `error` says why). */
+  drawingPoints?: import('./picture').DrawingPoints | null;
+  /** Answer of `drawingPreview` (`null`: nothing to show). */
+  drawingPreview?: import('./picture').DrawingPreview | null;
+  /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
+  textWarps?: { name: string; d: string }[];
+  /** Answer of `patternFills`. */
+  patternFills?: import('./picture').PatternFills;
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */
   smartArtNode?: (SelRect & { node: number; text: string }) | null;
   /** The chart at the selection after a chart command (`null`: none). */
@@ -1847,6 +1903,10 @@ export interface EditResult {
   field?: FieldAtCaret;
   /** The legacy form field at the caret. */
   formField?: FormFieldInfo;
+  /** Form field results are not shaded; absent: they are. */
+  formShadingOff?: boolean;
+  /** Answer of `buildingBlocks` with `tip`: the entry suggested at the caret. */
+  autoTextTip?: import('./buildingBlocks').BlockInfo | null;
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
   /** Equation templates (`equationTemplates`). */
@@ -1861,6 +1921,8 @@ export interface EditResult {
   security?: import('./security').SecurityInfo;
   /** Drawing objects of the document (`docObjects`). */
   objects?: import('./picture').DocObject[];
+  /** Ink of the document (Draw tab commands). */
+  ink?: import('./docInk').DocInkInfo;
   /** The picture at the selection (picture tools commands, CORE-PIC-001). */
   picture?: import('./picture').PictureInfo;
   /** Custom XML parts (`customXml*` commands, §15.2.4). */
@@ -1889,6 +1951,10 @@ export interface EditResult {
   translation?: import('./translation').DocTextSegment[];
   /** Style management answer (style commands, DOC-STYLE-001). */
   styleMgr?: import('./docStyles').StyleMgrOut;
+  /** `setViewLayout`: page of the new layout where `anchorPage` starts. */
+  anchorPage?: number;
+  /** Answer of the list commands (`listDefinition`, …). */
+  listDef?: import('./docLists').ListDef;
   /** Word count of the document and the selection (`wordCount`, CORE-UI-007). */
   wordCount?: WordCountInfo;
   /** Building blocks answer (building block commands, DOC-BB-001). */
@@ -2426,11 +2492,31 @@ export interface SlideTextEdit {
   text: string;
   /** Table cell `[row, col]` being edited (`rect` is the cell's box). */
   cell?: [number, number];
+  /** The lines as drawn (none for vertical or very long text). */
+  lines?: SlideTextLine[];
+  /** Number of AutoCorrect corrections made so far. */
+  rev?: number;
+}
+
+/** A line of the edited text as drawn (UTF-16 offsets). */
+export interface SlideTextLine {
+  start: number;
+  /** Last caret offset; the start of the next line when the text only wraps there. */
+  end: number;
+  /** Caret x of every offset `start..=end`, points. */
+  xs: number[];
 }
 
 export type SlideTransform =
   | { kind: 'move'; dx: number; dy: number }
-  | { kind: 'resize'; handle: HandleKind; dx: number; dy: number; keepAspect?: boolean }
+  /** `resizeCenter`: the centre stays in place. */
+  | {
+      kind: 'resize' | 'resizeCenter';
+      handle: HandleKind;
+      dx: number;
+      dy: number;
+      keepAspect?: boolean;
+    }
   | { kind: 'rotate'; x: number; y: number; step?: boolean };
 
 export type SlideTextFormat =
@@ -2688,7 +2774,13 @@ export type SlideCommand =
       cell?: [number, number];
       /** Input language of the keyboard, when known; else the text decides. */
       lang?: string;
+      /** The character just typed (`\n`: Enter): AutoCorrect looks at it. */
+      typed?: string;
+      /** The last correction (`textEdit.rev`) this text has. */
+      rev?: number;
     }
+  /** AutoCorrect as you type: set (`options`), restore defaults (`reset`) or query. */
+  | { cmd: 'autoCorrect'; options?: AutoCorrectOptions; reset?: boolean }
   | { cmd: 'formatText'; format: SlideTextFormat; range?: [number, number] }
   | { cmd: 'textSelect'; id?: number; start: number; end: number; cell?: [number, number] }
   | { cmd: 'textHit'; x: number; y: number; extend?: boolean }
@@ -3192,6 +3284,12 @@ export interface SlideMediaInfo {
 }
 
 /** What the slide show needs to play one slide. */
+/** Recorded strokes of a show layer; `times`: ms from the start of the layer's effect. */
+export interface SlideLayerInk {
+  durationMs: number;
+  strokes: import('./slideInk').SlideInkStrokeOut[];
+}
+
 export interface SlideShowInfo {
   slide: number;
   width: number;
@@ -3205,6 +3303,8 @@ export interface SlideShowInfo {
     text?: SlideTextSplit;
     /** Cut into pieces for effects on parts of its shape. */
     parts?: SlideLayerParts;
+    /** Recorded ink, drawn again point by point when its effect plays (SLIDE-REC-001). */
+    ink?: SlideLayerInk;
   }[];
   animations: SlideAnimInfo[];
   clicks: number;
@@ -3456,6 +3556,10 @@ export interface SlideEditResult {
   preview?: SlidePreview;
   hits?: number[];
   /** Answer of `shapeBoxes`. */
+  /** Current AutoCorrect options (`autoCorrect`). */
+  autocorrect?: AutoCorrectOptions;
+  /** The AutoCorrect rule applied after the typed character (undo reverts only it). */
+  corrected?: AutoCorrectRule;
   shapeBoxes?: SlideShapeBoxes;
   /** Answer of `headerFooterInfo`. */
   headerFooter?: SlideHfSpec;
@@ -3785,7 +3889,16 @@ export interface VideoEncoding {
     source: AudioSource,
     signal?: AbortSignal,
   ): Promise<EncodedAudioTrack | null>;
-  probe(width: number, height: number, fps: number): Promise<VideoCodecChoice | null>;
+  /**
+   * The first usable codec; with `sound`, one whose container can carry it encoded, if there is
+   * any.
+   */
+  probe(
+    width: number,
+    height: number,
+    fps: number,
+    sound?: { sampleRate: number; channels: number },
+  ): Promise<VideoCodecChoice | null>;
   open(
     choice: VideoCodecChoice,
     width: number,

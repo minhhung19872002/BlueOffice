@@ -8,8 +8,8 @@
 use crate::{builtin_style, style_para_props, EditError, Op, Result, Selection, Session};
 use bo_model::index::{body_paragraphs, para_at};
 use bo_model::{
-    AbstractNum, Alignment, Document, Level, Num, NumFormat, NumRef, ParaProps, Paragraph,
-    RunProps, StyleKind, Twips,
+    AbstractNum, Alignment, Document, Level, Num, NumFormat, NumRef, Paragraph, RunProps,
+    StyleKind, StyleSheet, Twips,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -48,6 +48,13 @@ pub struct ListLevelSpec {
     /// Number alignment (§17.9.7 lvlJc): `left` (default), `center` or `right`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub align: Option<String>,
+    /// What stands between the number and the text (§17.9.28 suff): `tab` (default),
+    /// `space` or `nothing`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suffix: Option<String>,
+    /// Font of the number (§17.9.24 rPr / §17.3.2.26 rFonts; `None`: the text's font).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
 }
 
 fn one() -> i32 {
@@ -106,6 +113,8 @@ pub fn default_level(i: u8) -> ListLevelSpec {
         restart: None,
         legal: false,
         align: None,
+        suffix: None,
+        font: None,
     }
 }
 
@@ -135,31 +144,49 @@ fn is_bullet(doc: &Document, n: NumRef) -> bool {
         .is_some_and(|l| l.format == NumFormat::Bullet)
 }
 
-/// Build the 9 levels of a new abstract numbering from `specs` (missing levels get
-/// [`default_level`]); a style is linked to its first level only.
-fn build_levels(specs: &[ListLevelSpec]) -> Result<Vec<Level>> {
+/// Build the 9 levels of an abstract numbering from `specs` (missing levels get
+/// [`default_level`]); a style is linked to its first level only. `base` are the levels the
+/// list has now: what a spec does not show (number colour, size, other indents) stays.
+pub(crate) fn build_levels(specs: &[ListLevelSpec], base: &[Level]) -> Result<Vec<Level>> {
     if specs.len() > 9 {
         return Err(EditError::Unsupported("a list has at most 9 levels".into()));
     }
     let mut linked = BTreeSet::new();
     (0u8..9)
         .map(|i| {
+            let old = base.iter().find(|l| l.ilvl == i);
             let spec = specs
                 .get(usize::from(i))
                 .cloned()
-                .unwrap_or_else(|| default_level(i));
-            if !FORMATS.contains(&spec.format.as_str()) {
+                .unwrap_or_else(|| old.map_or_else(|| default_level(i), level_spec));
+            if !FORMATS.contains(&spec.format.as_str())
+                && old.is_none_or(|l| l.format.as_str() != spec.format)
+            {
                 return Err(EditError::Unsupported(format!(
                     "number format {}",
                     spec.format
                 )));
             }
             let indent = spec.indent.clamp(0, 31680);
-            let hanging = spec.hanging.clamp(0, indent);
+            let hanging = spec.hanging.clamp(-31680, indent);
             let pstyle = spec
                 .style
+                .clone()
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty() && linked.insert(s.clone()));
+            let mut ppr = old.map(|l| l.ppr.clone()).unwrap_or_default();
+            // §17.9.6 lvl/pPr: ind of the level's paragraphs.
+            if old.is_none_or(|l| {
+                let s = level_spec(l);
+                (s.indent, s.hanging) != (spec.indent, spec.hanging)
+            }) {
+                ppr.indent_left = Some(Twips(indent));
+                ppr.indent_first_line = Some(Twips(-hanging));
+            }
+            let mut rpr = old.map(|l| l.rpr.clone()).unwrap_or_default();
+            if old.and_then(|l| level_spec(l).font) != spec.font {
+                set_number_font(&mut rpr, spec.font.as_deref());
+            }
             Ok(Level {
                 ilvl: i,
                 start: spec.start.clamp(0, MAX_START),
@@ -172,22 +199,96 @@ fn build_levels(specs: &[ListLevelSpec]) -> Result<Vec<Level>> {
                     Some("right") => Alignment::Right,
                     _ => Alignment::Left,
                 },
-                // §17.9.6 lvl/pPr: ind of the level's paragraphs.
-                ppr: ParaProps {
-                    indent_left: Some(Twips(indent)),
-                    indent_first_line: Some(Twips(-hanging)),
-                    ..ParaProps::default()
-                },
-                rpr: RunProps::default(),
+                ppr,
+                rpr,
                 // §17.9.10 lvlRestart: only a level above this one makes sense.
                 restart: spec.restart.map(|r| r.min(i)),
-                suffix: "tab".into(),
+                // §17.9.28 suff.
+                suffix: match spec.suffix.as_deref() {
+                    Some(s @ ("space" | "nothing")) => s.into(),
+                    _ => "tab".into(),
+                },
                 pstyle,
                 // §17.9.4 isLgl.
                 is_lgl: spec.legal,
             })
         })
         .collect()
+}
+
+/// The number's font in every script (§17.3.2.26 rFonts); `None` takes the text's.
+fn set_number_font(r: &mut RunProps, font: Option<&str>) {
+    let font = font
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+        .map(str::to_owned);
+    r.theme_ascii = None;
+    r.theme_h_ansi = None;
+    r.theme_east_asia = None;
+    r.theme_cs = None;
+    r.font_h_ansi.clone_from(&font);
+    r.font_east_asia = None;
+    r.font_cs.clone_from(&font);
+    r.font = font;
+}
+
+/// What the list dialog shows of a level.
+pub fn level_spec(l: &Level) -> ListLevelSpec {
+    ListLevelSpec {
+        format: l.format.as_str().to_owned(),
+        text: l.text.clone(),
+        start: l.start,
+        indent: l.ppr.indent_left.map_or(0, |t| t.0),
+        hanging: l.ppr.indent_first_line.map_or(0, |t| -t.0),
+        style: l.pstyle.clone(),
+        restart: l.restart,
+        legal: l.is_lgl,
+        align: match l.align {
+            Alignment::Center => Some("center".into()),
+            Alignment::Right => Some("right".into()),
+            _ => None,
+        },
+        suffix: Some(l.suffix.clone()).filter(|s| s != "tab"),
+        font: l.rpr.font.clone().or_else(|| l.rpr.font_h_ansi.clone()),
+    }
+}
+
+/// Links paragraph styles to levels of list `num_id` (§17.9.23 pStyle + the style's
+/// §17.3.1.19 numPr): missing built-in heading styles are added.
+pub(crate) fn link_styles(
+    styles: &mut StyleSheet,
+    links: &[(String, u8)],
+    num_id: i32,
+) -> Result<()> {
+    for (id, ilvl) in links {
+        if !styles.styles.iter().any(|s| &s.id == id) {
+            let Some(b) = builtin_style(id) else {
+                return Err(EditError::Unsupported(format!("unknown style {id}")));
+            };
+            if b.based_on.as_deref() == Some("Normal")
+                && !styles.styles.iter().any(|s| s.id == "Normal")
+            {
+                if let Some(n) = builtin_style("Normal") {
+                    styles.styles.push(n);
+                }
+            }
+            styles.styles.push(b);
+        }
+        if let Some(st) = styles.styles.iter_mut().find(|s| &s.id == id) {
+            if st.kind != StyleKind::Paragraph {
+                return Err(EditError::Unsupported(format!(
+                    "{id} is not a paragraph style"
+                )));
+            }
+            // §17.3.1.19 numPr in the style's pPr (ilvl written for clarity; the
+            // linked level decides, §17.9.23).
+            st.ppr.num = Some(NumRef {
+                num_id,
+                ilvl: *ilvl,
+            });
+        }
+    }
+    Ok(())
 }
 
 impl Session {
@@ -199,7 +300,7 @@ impl Session {
     /// paragraphs join the list: paragraphs of a linked style through their style,
     /// others at their current list level (or level 1). One undo step.
     pub fn define_list(&mut self, specs: &[ListLevelSpec], apply: bool) -> Result<i32> {
-        let levels = build_levels(specs)?;
+        let levels = build_levels(specs, &[])?;
         let links: Vec<(String, u8)> = levels
             .iter()
             .filter_map(|l| l.pstyle.clone().map(|s| (s, l.ilvl)))
@@ -227,34 +328,7 @@ impl Session {
         });
         let old_styles = self.doc.styles.clone();
         let mut new_styles = old_styles.clone();
-        for (id, ilvl) in &links {
-            if !new_styles.styles.iter().any(|s| &s.id == id) {
-                let Some(b) = builtin_style(id) else {
-                    return Err(EditError::Unsupported(format!("unknown style {id}")));
-                };
-                if b.based_on.as_deref() == Some("Normal")
-                    && !new_styles.styles.iter().any(|s| s.id == "Normal")
-                {
-                    if let Some(n) = builtin_style("Normal") {
-                        new_styles.styles.push(n);
-                    }
-                }
-                new_styles.styles.push(b);
-            }
-            if let Some(st) = new_styles.styles.iter_mut().find(|s| &s.id == id) {
-                if st.kind != StyleKind::Paragraph {
-                    return Err(EditError::Unsupported(format!(
-                        "{id} is not a paragraph style"
-                    )));
-                }
-                // §17.3.1.19 numPr in the style's pPr (ilvl written for clarity; the
-                // linked level decides, §17.9.23).
-                st.ppr.num = Some(NumRef {
-                    num_id,
-                    ilvl: *ilvl,
-                });
-            }
-        }
+        link_styles(&mut new_styles, &links, num_id)?;
         let ids: Vec<usize> = if apply {
             let (a, b) = self.selection.ordered();
             (a.para..=b.para).collect()
@@ -366,7 +440,7 @@ impl Session {
 mod tests {
     use super::*;
     use crate::{Pos, Selection};
-    use bo_model::{Block, Run, Section};
+    use bo_model::{Block, ParaProps, Run, Section};
 
     fn doc(texts: &[(&str, Option<&str>)]) -> Document {
         let blocks = texts

@@ -709,7 +709,9 @@ function viewTab(c: TabContext): RibbonTab {
         b.big('view.normal'),
         b.big('view.pageBreakPreview'),
         b.big('view.pageLayout'),
-        b.big('view.customViews', { menu: b.menu('view.customViews', 'view.tempViews') }),
+        b.big('view.customViews', {
+          menu: b.menu('view.customViews', 'view.tempViews', 'view.ownView'),
+        }),
       ]),
       b.group(
         'show',

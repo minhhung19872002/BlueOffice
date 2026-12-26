@@ -92,9 +92,14 @@ const boCli = findBoCli(root);
 for (const project of ['tests/mock-bluedrive', 'apps/server/BlueOffice.Api']) {
   const r = spawnSync('dotnet', ['build', project, '-nologo', '-v', 'q'], {
     cwd: root,
-    stdio: verbose ? 'inherit' : ['ignore', 'ignore', 'inherit'],
+    encoding: 'utf8',
+    stdio: verbose ? 'inherit' : ['ignore', 'pipe', 'inherit'],
   });
   if (r.status !== 0) {
+    // MSBuild reports its errors on stdout.
+    if (r.error) console.error(`[stack] ${r.error.message}`);
+    const errors = (r.stdout ?? '').split(/\r?\n/).filter((l) => /\berror\b/i.test(l));
+    for (const line of [...new Set(errors)].slice(0, 20)) console.error(`[stack] ${line.trim()}`);
     console.error(`[stack] dotnet build ${project} failed`);
     process.exit(1);
   }

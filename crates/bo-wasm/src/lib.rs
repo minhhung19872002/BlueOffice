@@ -173,6 +173,13 @@ impl WasmEngine {
         self.inner.save_pptx().map_err(err)
     }
 
+    /// Tell the engine the time (`std` has no clock here): Unix milliseconds and minutes
+    /// local time is ahead of UTC.
+    #[wasm_bindgen(js_name = setHostClock)]
+    pub fn set_host_clock(&self, ms: f64, utc_offset_minutes: i32) {
+        Engine::set_host_clock(ms as i64, utc_offset_minutes);
+    }
+
     /// Run a slide editing command (JSON `SlideCommand`); returns `SlideEditResult` as JSON.
     #[wasm_bindgen(js_name = slideCommand)]
     pub fn slide_command(&mut self, json: &str) -> Result<String, JsError> {

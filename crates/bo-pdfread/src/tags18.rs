@@ -85,6 +85,10 @@ impl Walk<'_> {
                 }
             }
             Object::Array(a) => {
+                // An array that holds itself would never end.
+                if id.is_some_and(|i| !self.seen.insert(i)) {
+                    return;
+                }
                 for k in a {
                     self.kid(k, page, depth, owner);
                 }

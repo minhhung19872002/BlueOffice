@@ -9,6 +9,11 @@ use lopdf::{Dictionary, Object};
 
 /// Largest decoded image (pixels); bigger images are sampled down.
 const MAX_PIXELS: u64 = 24 * 1024 * 1024;
+/// Largest picture read (pixels, before it is sampled down): black and white at 600 dots per
+/// inch on A0 paper.
+pub(crate) const MAX_SOURCE: u64 = 600 * 1_000_000;
+/// Largest JPEG read: the camera's 108 megapixels.
+const MAX_JPEG: u64 = 128 * 1_000_000;
 
 /// A decoded picture: premultiplied RGBA rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +68,56 @@ impl Samples<'_> {
     }
 }
 
+impl Samples<'_> {
+    /// Rows of `h` that have data; the others are all zero.
+    fn rows(&self, h: usize) -> usize {
+        h.min(self.data.len().div_ceil(self.row_bytes.max(1)))
+    }
+}
+
+/// A picture of more than [`MAX_PIXELS`], each of its pixels the mean of a square of `px`.
+/// From row `rows` on every pixel is like the one below the last row.
+fn reduced(
+    (w, h): (usize, usize),
+    rows: usize,
+    px: &dyn Fn(usize, usize) -> ([u8; 3], u8),
+    p: &Params<'_>,
+    dict: &Dictionary,
+) -> Image {
+    let mut k = 2;
+    while (w.div_ceil(k) as u64) * (h.div_ceil(k) as u64) > MAX_PIXELS {
+        k += 1;
+    }
+    let (ow, oh) = (w.div_ceil(k), h.div_ceil(k));
+    let mut rgb = Vec::with_capacity(ow * oh);
+    let mut alpha = Vec::with_capacity(ow * oh);
+    for oy in 0..oh {
+        if oy * k > rows {
+            let (c, a) = px(0, oy * k);
+            rgb.resize(ow * oh, c);
+            alpha.resize(ow * oh, a);
+            break;
+        }
+        let mut sums = vec![[0_u32; 5]; ow];
+        for y in oy * k..((oy + 1) * k).min(h) {
+            for (ox, s) in sums.iter_mut().enumerate() {
+                for x in ox * k..((ox + 1) * k).min(w) {
+                    let (c, a) = px(x, y);
+                    for (v, c) in s.iter_mut().zip([c[0], c[1], c[2], a, 1]) {
+                        *v += u32::from(c);
+                    }
+                }
+            }
+        }
+        for s in sums {
+            let mean = |i: usize| ((s[i] + s[4] / 2) / s[4].max(1)) as u8;
+            rgb.push([mean(0), mean(1), mean(2)]);
+            alpha.push(mean(3));
+        }
+    }
+    finish(&rgb, alpha, ow, oh, p, dict)
+}
+
 /// Everything needed to decode one image.
 pub(crate) struct Params<'a> {
     pub doc: &'a Document,
@@ -83,6 +138,9 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
         return None;
     }
     let (w, h) = (width as usize, height as usize);
+    if (w as u64) * (h as u64) > MAX_SOURCE {
+        return None;
+    }
     let (bytes, codec) = filters::decode(doc, dict, p.data).ok()?;
     // Bi-level codecs become plain 1-bit samples.
     let (bytes, codec, bilevel) = match codec {
@@ -121,6 +179,13 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
                 }
             }
             let (rgb, jw, jh) = jpeg(&bytes)?;
+            if (jw as u64) * (jh as u64) > MAX_PIXELS {
+                let px = |x: usize, y: usize| {
+                    let c = rgb.get(y * jw + x).copied().unwrap_or([255; 3]);
+                    (c, 255)
+                };
+                return Some(reduced((jw, jh), jh, &px, p, dict));
+            }
             if (jw, jh) != (w, h) {
                 // Trust the JPEG's own size.
                 return Some(finish(&rgb, vec![255; jw * jh], jw, jh, p, dict));
@@ -155,9 +220,13 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
             };
             let paint_one = decode_arr.first().is_some_and(|v| *v >= 0.5);
             let c = p.fill.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-            let n = w.checked_mul(h)?;
+            let n = w * h;
             if n as u64 > MAX_PIXELS {
-                return None;
+                let px = |x: usize, y: usize| {
+                    let on = (s.get(y, x) == 1) == paint_one;
+                    (c, if on { 255 } else { 0 })
+                };
+                return Some(reduced((w, h), s.rows(h), &px, p, dict));
             }
             let mut a = Vec::with_capacity(n);
             for y in 0..h {
@@ -186,10 +255,7 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
                 bpc,
                 row_bytes,
             };
-            let n = w.checked_mul(h)?;
-            if n as u64 > MAX_PIXELS {
-                return None;
-            }
+            let n = w * h;
             let max = ((1_u64 << bpc) - 1) as f32;
             let indexed = matches!(space, ColorSpace::Indexed { .. });
             let dmap = |k: usize, v: u32| -> f32 {
@@ -200,6 +266,41 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
                 };
                 d0 + v as f32 * (d1 - d0) / max
             };
+            // Colour-key mask: samples within the ranges are not painted.
+            let ranges: Vec<i64> = match dict.get(b"Mask").ok().map(|o| resolve(doc, o)) {
+                Some(Object::Array(ranges)) => ranges
+                    .iter()
+                    .filter_map(|o| resolve(doc, o).as_i64().ok())
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let keyed = ranges.len() >= comps * 2;
+            let masked = |x: usize, y: usize| {
+                (0..comps).all(|k| {
+                    let v = i64::from(s.get(y, x * comps + k));
+                    v >= ranges[2 * k] && v <= ranges[2 * k + 1]
+                })
+            };
+            if n as u64 > MAX_PIXELS {
+                let lut: Vec<[u8; 3]> = if comps == 1 && bpc <= 8 {
+                    let all = 0..=max as u32;
+                    all.map(|v| to8(space.rgb(&[dmap(0, v)]))).collect()
+                } else {
+                    Vec::new()
+                };
+                let px = |x: usize, y: usize| {
+                    let c = if lut.is_empty() {
+                        let v: Vec<f32> = (0..comps)
+                            .map(|k| dmap(k, s.get(y, x * comps + k)))
+                            .collect();
+                        to8(space.rgb(&v))
+                    } else {
+                        lut[(s.get(y, x) as usize).min(lut.len() - 1)]
+                    };
+                    (c, if keyed && masked(x, y) { 0 } else { 255 })
+                };
+                return Some(reduced((w, h), s.rows(h), &px, p, dict));
+            }
             let mut rgb = Vec::with_capacity(n);
             // One-component images go through a lookup table of every sample value.
             if comps == 1 && bpc <= 8 {
@@ -245,23 +346,12 @@ pub(crate) fn decode(p: &Params<'_>) -> Option<Image> {
                     }
                 }
             }
-            // Colour-key mask: samples within the ranges are not painted.
             let mut a = vec![255_u8; n];
-            if let Some(Object::Array(ranges)) = dict.get(b"Mask").ok().map(|o| resolve(doc, o)) {
-                let r: Vec<i64> = ranges
-                    .iter()
-                    .filter_map(|o| resolve(doc, o).as_i64().ok())
-                    .collect();
-                if r.len() >= comps * 2 {
-                    for y in 0..h {
-                        for x in 0..w {
-                            let masked = (0..comps).all(|k| {
-                                let v = i64::from(s.get(y, x * comps + k));
-                                v >= r[2 * k] && v <= r[2 * k + 1]
-                            });
-                            if masked {
-                                a[y * w + x] = 0;
-                            }
+            if keyed {
+                for y in 0..h {
+                    for x in 0..w {
+                        if masked(x, y) {
+                            a[y * w + x] = 0;
                         }
                     }
                 }
@@ -302,10 +392,17 @@ fn finish(
         .ok()
         .map(|o| resolve(doc, o))
         .and_then(|o| o.as_stream().ok());
+    // A mask has no masks of its own (§11.6.5.3); one that names itself would never end.
+    let plain = |s: &lopdf::Stream| {
+        let mut d = s.dict.clone();
+        d.remove(b"SMask");
+        d.remove(b"Mask");
+        d
+    };
     if let Some(s) = soft {
         if let Some(m) = decode(&Params {
             doc,
-            dict: &s.dict,
+            dict: &plain(s),
             data: &s.content,
             space: Some(ColorSpace::Gray),
             fill: [0.0; 3],
@@ -316,7 +413,7 @@ fn finish(
         // Explicit mask: an image mask whose 1 samples (default decode) are not painted.
         if let Some(m) = decode(&Params {
             doc,
-            dict: &s.dict,
+            dict: &plain(s),
             data: &s.content,
             space: None,
             fill: [1.0; 3],
@@ -394,13 +491,20 @@ fn jpeg_opaque(bytes: &[u8]) -> Option<Image> {
 fn jpeg(bytes: &[u8]) -> Option<(Vec<[u8; 3]>, usize, usize)> {
     use zune_jpeg::zune_core::colorspace::ColorSpace as Zcs;
     use zune_jpeg::zune_core::options::DecoderOptions;
-    let mut probe = zune_jpeg::JpegDecoder::new(bytes);
+    let wide = DecoderOptions::default()
+        .set_max_width(1 << 16)
+        .set_max_height(1 << 16);
+    let mut probe = zune_jpeg::JpegDecoder::new_with_options(bytes, wide);
     probe.decode_headers().ok()?;
     let input = probe.get_input_colorspace()?;
     let cmyk = matches!(input, Zcs::CMYK | Zcs::YCCK);
     // Greyscale JPEGs are decoded as one channel and widened here (the decoder does not
     // expand Luma to RGB: asking for RGB gave one byte per pixel read as three).
     let gray = matches!(input, Zcs::Luma);
+    let (w, h) = probe.dimensions()?;
+    if (w as u64) * (h as u64) > MAX_JPEG {
+        return None;
+    }
     let out = if cmyk {
         Zcs::CMYK
     } else if gray {
@@ -415,9 +519,6 @@ fn jpeg(bytes: &[u8]) -> Option<(Vec<[u8; 3]>, usize, usize)> {
     let mut dec = zune_jpeg::JpegDecoder::new_with_options(bytes, opts);
     let data = dec.decode().ok()?;
     let (w, h) = dec.dimensions()?;
-    if (w as u64) * (h as u64) > MAX_PIXELS {
-        return None;
-    }
     let px: Vec<[u8; 3]> = if cmyk {
         // Adobe CMYK JPEGs store inverted values (APP14 "Adobe").
         let inverted = bytes.windows(5).take(4096).any(|w| w == b"Adobe");

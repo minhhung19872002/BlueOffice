@@ -7,6 +7,7 @@
  * The tabs only gather registry commands that already exist (`arrange.*`, `edit.*`,
  * `object.*`, `draw.*`).
  */
+import { INITIAL_DRAW, isDrawChecked, type DrawState } from '@blueoffice/editor';
 import type { SlideShapeInfo } from '@blueoffice/platform';
 import type { RibbonContext, RibbonItem, RibbonTab } from '@blueoffice/ui';
 import {
@@ -25,8 +26,6 @@ import {
   Trash,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { isChecked } from './draw/drawTab';
-import { INITIAL_DRAW, type DrawState } from './draw/inkTools';
 
 type Item = (
   id: string,
@@ -61,7 +60,7 @@ export function slideObjectTabs(
   // The Draw tools' pressed state comes from the tool state itself (the registry reads it
   // from a hub updated after the render).
   const tool = (id: string, label: string, icon: ReactNode, size?: 'large' | 'small') =>
-    item(id, label, icon, size, isChecked(draw, id));
+    item(id, label, icon, size, isDrawChecked(draw, id));
   const tabs: RibbonTab[] = [];
   for (const c of contexts) {
     if (c === 'equation') {

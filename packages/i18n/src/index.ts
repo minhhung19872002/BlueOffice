@@ -88,4 +88,5 @@ export function formatNumber(n: number, lng: Language, opts?: Intl.NumberFormatO
   return new Intl.NumberFormat(lng, opts).format(n);
 }
 
+export { engineErrorText } from './engineErrors';
 export { I18nextProvider, useTranslation } from 'react-i18next';

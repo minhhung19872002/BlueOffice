@@ -121,6 +121,16 @@ pub(crate) struct EditState {
     pub hidden_text: Option<crate::convert::HiddenText>,
 }
 
+impl EditState {
+    /// A document just opened; `structural`: its next save rewrites the file.
+    pub(crate) fn whole_file(structural: bool) -> Self {
+        Self {
+            structural,
+            ..Self::default()
+        }
+    }
+}
+
 const UNDO_LIMIT: usize = 100;
 
 /// Codes of each character in one font.
@@ -301,6 +311,12 @@ impl PdfDocument {
     /// Whether an undone edit can be redone.
     pub fn can_redo(&self) -> bool {
         !self.edit.redo.is_empty()
+    }
+
+    /// Objects the newest edit changed; `None` when it changed the page tree.
+    pub(crate) fn last_step31(&self) -> Option<Vec<ObjectId>> {
+        let s = self.edit.undo.last().filter(|s| !s.structural)?;
+        Some(s.before.iter().map(|b| b.0).collect())
     }
 
     /// Name of the edit [`PdfDocument::undo`] would revert.
@@ -715,14 +731,7 @@ impl PdfDocument {
         over: &[usize],
         whole: Option<&str>,
     ) -> Result<usize, String> {
-        let start = bytes
-            .windows(5)
-            .take(1024)
-            .position(|w| w == b"%PDF-")
-            .ok_or("not a PDF file")?;
-        let mut other = Document::from(
-            lopdf::Document::load_mem(&bytes[start..]).map_err(|e| format!("PDF: {e}"))?,
-        );
+        let mut other = crate::whole_document(bytes)?;
         if other.is_encrypted() && other.encryption_state.is_none() {
             return Err("the document is protected by a password".into());
         }
@@ -1042,7 +1051,9 @@ pub(crate) fn write_document(
         doc.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
         doc.save_to(&mut out).map_err(|e| e.to_string())?;
     } else if opts.object_streams {
+        let first = doc.max_id + 1;
         doc.save_modern(&mut out).map_err(|e| e.to_string())?;
+        out = crate::xreflist31::complete(out, first)?;
     } else {
         doc.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
         doc.save_to(&mut out).map_err(|e| e.to_string())?;

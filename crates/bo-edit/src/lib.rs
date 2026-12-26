@@ -9,7 +9,9 @@
 //! order, table cells included) and matches `bo_layout::LineSource::Body`.
 #![forbid(unsafe_code)]
 
+mod auto_style;
 pub mod autocorrect;
+mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
 pub mod charfx;
@@ -25,8 +27,11 @@ pub mod fields;
 pub mod find;
 pub mod forms;
 pub mod html;
+pub mod include;
+pub mod ink;
 mod inspect;
 mod labels16;
+mod list_change;
 pub mod lists;
 pub mod merge;
 mod moves;
@@ -39,6 +44,7 @@ mod paste;
 pub mod picture;
 pub mod picture_tools;
 pub mod proofing;
+mod range_doc;
 pub mod refs;
 pub mod revisions;
 mod row_controls;
@@ -50,7 +56,10 @@ pub mod sort_by;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
+pub mod table_look;
+pub mod table_style_edit;
 pub mod table_tools;
+mod text_moves;
 pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
@@ -650,6 +659,14 @@ pub struct TableState {
     /// Description of the table's alternative text (§17.4.58 tblDescription).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// The table's style (§17.4.62 tblStyle).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// The quick look whose style the table has (one of `table_tools::LOOKS`), or empty.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub look: &'static str,
+    /// The parts of its style the table shows (§17.4.56 tblLook).
+    pub look_options: table_tools::LookOptions,
     /// Floating position when the text wraps around the table (§17.4.58 tblpPr).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub float: Option<Box<bo_model::TableFloat>>,
@@ -957,6 +974,85 @@ impl Tx<'_> {
     /// Record an op already applied to the document.
     fn record_applied(&mut self, op: Op) {
         self.ops.push(op);
+    }
+
+    /// Remove the media parts of pictures the ops from `from` on replaced by others (a bound
+    /// picture control showing its node's picture), when nothing else shows them.
+    fn drop_replaced_media(&mut self, from: usize) {
+        if !self.ops[from..]
+            .iter()
+            .any(|o| matches!(o, Op::Media { .. }))
+        {
+            return;
+        }
+        let mut gone = std::collections::BTreeSet::new();
+        for op in &self.ops[from..] {
+            if let Op::Blocks { remove, .. } = op {
+                let d = Document {
+                    sections: vec![bo_model::Section::new(remove.clone())],
+                    ..Document::default()
+                };
+                gone.extend(media_in_body(&d));
+            }
+        }
+        for name in gone {
+            if picture_tools::media_in_use(self.doc, &name) {
+                continue;
+            }
+            if let Some(old) = self.doc.media.remove(&name) {
+                self.record_applied(Op::Media {
+                    name,
+                    old: Some(old),
+                    new: None,
+                });
+            }
+        }
+    }
+
+    /// Drawings sized or placed in percent (`bo_model::relative`) follow the page of the
+    /// sections whose page setup this transaction changed.
+    fn fit_percents(&mut self) -> Result<()> {
+        let mut pages: Vec<usize> = Vec::new();
+        for op in &self.ops {
+            if let Op::Sections {
+                index,
+                remove,
+                insert,
+            } = op
+            {
+                pages.extend(
+                    insert
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| remove.iter().all(|r| r.page != s.page))
+                        .map(|(i, _)| index + i),
+                );
+            }
+        }
+        for si in pages {
+            let Some(s) = self.doc.sections.get(si) else {
+                continue;
+            };
+            let fitted: Vec<(usize, Block)> = s
+                .blocks
+                .iter()
+                .enumerate()
+                .filter_map(|(bi, b)| {
+                    let mut b = b.clone();
+                    bo_model::relative::fit_block(&mut b, &s.page).then_some((bi, b))
+                })
+                .collect();
+            for (index, new) in fitted {
+                let old = self.doc.sections[si].blocks[index].clone();
+                self.push(Op::Blocks {
+                    path: vec![si],
+                    index,
+                    remove: vec![old],
+                    insert: vec![new],
+                })?;
+            }
+        }
+        Ok(())
     }
 
     /// Remove the notes whose last reference this transaction removed and, in
@@ -1490,6 +1586,8 @@ pub struct Session {
     doc: Document,
     selection: Selection,
     undo: Vec<Transaction>,
+    /// Undo steps from before an enforced editing restriction (§17.15.1.29).
+    held_undo: Vec<Transaction>,
     redo: Vec<Transaction>,
     /// Formatting applied to the next typed text (collapsed-selection formatting).
     pending: Option<RunProps>,
@@ -1523,6 +1621,8 @@ pub struct Session {
     id_seed: Option<u16>,
     /// What fields read from outside the text (clock, properties, user, variables).
     field_env: fields::FieldEnv,
+    /// The last cut made in track-changes mode: pasting it makes a tracked move.
+    last_cut: Option<text_moves::TrackedCut>,
 }
 
 /// Smallest id ≥ `candidate` that is ≡ `seed` (mod 65 536); `candidate` itself
@@ -1578,6 +1678,7 @@ impl Session {
             doc,
             selection: Selection::default(),
             undo: Vec::new(),
+            held_undo: Vec::new(),
             redo: Vec::new(),
             pending: None,
             typing: false,
@@ -1597,6 +1698,7 @@ impl Session {
                 vi: true,
                 ..fields::FieldEnv::default()
             },
+            last_cut: None,
         }
     }
 
@@ -3329,6 +3431,12 @@ impl Session {
                 res = Err(e);
             }
         }
+        if res.is_ok() {
+            // Sizes and positions in percent follow a page of another size, in this step.
+            if let Err(e) = tx.fit_percents() {
+                res = Err(e);
+            }
+        }
         if res.is_ok() && !tx.doc.custom_xml.is_empty() {
             // Bound content controls edited here update their nodes (§17.5.2.6), in this step.
             custom_xml::sync_in(
@@ -3376,6 +3484,7 @@ impl Session {
         crate::ops::record_ops(&t.ops, &self.doc, &mut self.changes);
         self.version += 1;
         self.undo.clear();
+        self.held_undo.clear();
         self.redo.clear();
         self.typing = false;
         let s = Selection {
@@ -3419,6 +3528,23 @@ impl Session {
         self.typing = false;
         self.math_group = None;
         true
+    }
+
+    /// Every step recorded since the history had `depth` of them changes the text (with the
+    /// styles, lists, notes and media the new text brings along) or, with `comments`, the
+    /// comments: not the page setup, the design, the styles or the notes themselves.
+    pub fn edits_text_only(&self, depth: usize, comments: bool) -> bool {
+        self.undo.iter().skip(depth).all(|t| {
+            let text = t.ops.iter().any(|o| matches!(o, Op::Blocks { .. }));
+            t.ops.iter().all(|o| match o {
+                Op::Blocks { .. } => true,
+                Op::Media { .. } | Op::Numbering { .. } | Op::Styles { .. } | Op::Notes { .. } => {
+                    text
+                }
+                Op::Comments { .. } => text || comments,
+                _ => false,
+            })
+        })
     }
 
     /// Revert the last transaction without keeping it for redo (an edit refused
@@ -4854,13 +4980,27 @@ impl Session {
     pub fn cut(&mut self) -> Result<Clip> {
         let c = self.copy();
         if !self.selection.is_collapsed() {
+            let before = if self.track {
+                revisions::max_id(&self.doc).max(self.id_floor)
+            } else {
+                0
+            };
             self.delete_backward()?;
+            self.remember_cut(&c.internal, before);
         }
         Ok(c)
     }
 
-    /// Paste blocks produced by [`Session::copy`] (internal format).
+    /// Paste blocks produced by [`Session::copy`] (internal format). Text cut and pasted in
+    /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
+        let depth = self.undo.len();
+        let sel = self.paste_clip(json)?;
+        self.link_paste_to_cut(json, depth)?;
+        Ok(sel)
+    }
+
+    fn paste_clip(&mut self, json: &str) -> Result<Selection> {
         let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
             Ok(blocks) => ClipBlocks {
                 blocks,
@@ -4971,7 +5111,10 @@ impl Session {
         let paras: Vec<Paragraph> = blocks
             .into_iter()
             .filter_map(|b| match b {
-                Block::Paragraph(p) => Some(p),
+                Block::Paragraph(p) => Some(Paragraph {
+                    runs: para::rebuild(text_moves::without_deleted(&p)),
+                    ..p
+                }),
                 _ => None,
             })
             .collect();

@@ -25,6 +25,7 @@ export interface OpenOptions {
   accessToken: string;
   host: string;
   mode?: EditorMode;
+  /** Language of the interface (English when absent, as in the web and desktop apps). */
   lang?: EditorLang;
   theme?: EditorTheme;
   ui?: EditorUiOptions;
@@ -82,7 +83,7 @@ export function connectEditor(
     accessToken: options.accessToken,
     host: options.host,
     mode: options.mode ?? 'edit',
-    lang: options.lang ?? 'vi-VN',
+    lang: options.lang ?? 'en-US',
     theme: options.theme ?? 'auto',
     ui: options.ui ?? {},
   };

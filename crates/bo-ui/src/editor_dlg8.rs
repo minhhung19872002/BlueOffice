@@ -1267,7 +1267,8 @@ impl EditorWindow {
         let t = |k: &str| self.t(k);
         let n = self.page_total();
         let sel = self.target_pages();
-        let range = if self.organize_on() && !self.org.selected.is_empty() {
+        let grid = self.organize_on() && !self.org.selected.is_empty();
+        let range = if grid || sel.len() > 1 {
             crate::editor_dlg8::ranges_label(&sel)
         } else {
             String::new()

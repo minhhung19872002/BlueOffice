@@ -16,17 +16,12 @@ fn name(out: &mut Vec<u8>, n: &[u8]) {
     }
 }
 
+/// A number as short as it reads back the same (§7.3.3 has no exponents, nor does `{v}`).
 fn real(v: f32) -> String {
-    if !v.is_finite() {
+    if !v.is_finite() || v == 0.0 {
         return "0".into();
     }
-    let s = format!("{v:.4}");
-    let s = s.trim_end_matches('0').trim_end_matches('.');
-    if s == "-0" || s.is_empty() {
-        "0".into()
-    } else {
-        s.to_owned()
-    }
+    format!("{v}")
 }
 
 /// Serialise an object (streams get their `/Length` from the content).
@@ -116,6 +111,9 @@ pub(crate) fn incremental(
         return Err("the document is protected by a password".into());
     }
     let prev = last_startxref(original).ok_or("no startxref in the original file")?;
+    // Offsets count from the header, which other bytes may come before (Annex H.3, note 13).
+    let head = original.windows(5).take(1024).position(|w| w == b"%PDF-");
+    let head = head.unwrap_or(0);
     let mut out = original.to_vec();
     if !out.ends_with(b"\n") {
         out.push(b'\n');
@@ -128,7 +126,7 @@ pub(crate) fn incremental(
     ids.retain(|id| doc.objects.contains_key(id));
     for id in &ids {
         let o = doc.get_object(*id).map_err(|e| e.to_string())?;
-        offsets.push((*id, out.len()));
+        offsets.push((*id, out.len() - head));
         out.extend_from_slice(format!("{} {} obj\n", id.0, id.1).as_bytes());
         if let Some(state) = state {
             // Strings and streams of an encrypted file are encrypted per object (§7.6.2).
@@ -154,7 +152,20 @@ pub(crate) fn incremental(
             trailer.set(k.to_vec(), v.clone());
         }
     }
-    let xref_at = out.len();
+    // A dictionary written in the trailer itself (§7.5.5) was given a number when it was read,
+    // but the file has no such object: without it the saved file could not be opened again.
+    if let Ok(id) = trailer.get(b"Encrypt").and_then(Object::as_reference) {
+        let header = format!("{} {} obj", id.0, id.1);
+        if !original
+            .windows(header.len())
+            .any(|w| w == header.as_bytes())
+        {
+            if let Ok(d) = doc.get_object(id) {
+                trailer.set("Encrypt", d.clone());
+            }
+        }
+    }
+    let xref_at = out.len() - head;
     if xref_stream {
         // Cross-reference stream: type 1 entries, offsets in 4 bytes, generation in 2.
         let mut entries = offsets.clone();

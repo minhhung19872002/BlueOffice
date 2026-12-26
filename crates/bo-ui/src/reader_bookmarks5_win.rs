@@ -265,6 +265,12 @@ impl ReaderWindow {
         let mut cont = [false; 18];
         let b = self.px(7.2);
         let mut out = Vec::new();
+        // Titles on several lines: the whole list is as high as it will be shown.
+        let end = self.wrapped27().then(|| {
+            let titles = rows.iter().map(|w| (w.1.title.as_str(), w.1.bold, w.2));
+            let more = self.wrapped_lines31(titles, body, r[2] - self.px(46.4), step);
+            y + rows.len() as f32 * row_h + more as f32 * line_h
+        });
         for (i, (path, item, depth, has_kids, open)) in rows.into_iter().enumerate() {
             if y > r[1] + r[3] {
                 break;
@@ -351,7 +357,7 @@ impl ReaderWindow {
         }
         y += depths.len().saturating_sub(out.len()) as f32 * row_h;
         self.panel_rows = out;
-        y
+        end.unwrap_or(y)
     }
 
     /// Bookmark panel commands; `true` when `cmd` was one.

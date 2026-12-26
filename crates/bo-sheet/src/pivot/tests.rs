@@ -1482,6 +1482,38 @@ fn manual_groups_and_ungroup() {
     assert!(group_items(&mut wb, 1, i, 0, &[0, 1], &l).is_err());
 }
 
+/// `discretePr` lists groups by item position: a refresh that adds an item between the
+/// members must not move them.
+#[test]
+fn manual_groups_keep_their_members_on_refresh() {
+    let mut wb = sales();
+    let spec = PivotSpec {
+        rows: vec![0],
+        values: vec![sum_of(2, PivotFunction::Sum)],
+        ..PivotSpec::default()
+    };
+    let i = pivot_on(&mut wb, &spec);
+    let l = PivotLabels::default();
+    group_items(&mut wb, 1, i, 0, &[1, 2], &l).unwrap();
+    let total = |wb: &Workbook, label: &str| {
+        let ws = &wb.sheets[1];
+        (3..12).find_map(|r| {
+            let at = format!("A{r}");
+            (text(ws, &at) == label).then(|| text(ws, &format!("C{r}")))
+        })
+    };
+    // Nam 6 + Trung 2.
+    assert_eq!(total(&wb, "Group1 Total").as_deref(), Some("8"));
+    // One record of Bắc becomes "Đông", which sorts between Bắc and Nam.
+    let r = (1..20)
+        .find(|r| text(&wb.sheets[0], &format!("A{}", r + 1)) == "Bắc")
+        .unwrap();
+    wb.sheets[0].set_cell(r, 0, Cell::new(CellValue::Text("Đông".into())));
+    refresh_pivot(&mut wb, 1, i, &l).unwrap();
+    assert_eq!(total(&wb, "Group1 Total").as_deref(), Some("8"));
+    assert!(total(&wb, "Đông Total").is_some());
+}
+
 // -------------------------------------------------------------- date filters
 
 fn dated() -> Workbook {

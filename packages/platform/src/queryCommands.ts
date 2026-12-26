@@ -59,4 +59,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'styleInspector',
   'styleOrganizer',
   'copy',
+  // The list at the caret, the parts of a table style and the custom XML parts (dialogs, panes).
+  'listDefinition',
+  'tableStyleParts',
+  'customXmlParts',
 ];

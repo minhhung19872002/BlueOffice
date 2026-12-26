@@ -2,7 +2,7 @@ import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, FontChoice, FormatState } from '@blueoffice/platform';
 import { Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type HTMLAttributes } from 'react';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import styles from './Editor.module.css';
@@ -193,11 +193,14 @@ export function ColorPalette({
   value,
   onPick,
   testId,
+  hover,
 }: {
   kind: ColorKind;
   value: string | null | undefined;
   onPick: (hex: string | null) => void;
   testId: string;
+  /** Handlers of a swatch that previews its colour. */
+  hover?: (hex: string | null) => HTMLAttributes<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
   const [custom, setCustom] = useState('');
@@ -210,6 +213,7 @@ export function ColorPalette({
         data-color="auto"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onPick(null)}
+        {...hover?.(null)}
       >
         {t(kind === 'color' ? 'font.automatic' : 'font.noFill')}
       </button>
@@ -227,6 +231,7 @@ export function ColorPalette({
               style={{ background: `#${hex}` }}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onPick(hex)}
+              {...hover?.(hex)}
             />
           ))}
         </div>

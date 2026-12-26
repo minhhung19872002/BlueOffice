@@ -2,6 +2,7 @@
 
 use crate::dom::{self, Element, Node};
 use crate::ns::{FO, LOEXT, OFFICE, STYLE, SVG, TABLE, TEXT};
+use crate::odt_fields as fields;
 use crate::package::OdfPackage;
 use crate::units::{parse_length, parse_percent};
 use crate::{OdfError, Result, MIME_ODT};
@@ -73,7 +74,10 @@ struct StyleDef {
     text: RunProps,
     master_page: Option<String>,
     /// fo:break-after="page" (§20.191).
-    break_after: bool,
+    /// §20.184 fo:break-after: the break it puts after the paragraph.
+    break_after: Option<RunContent>,
+    /// §20.195 fo:hyphenate.
+    hyphenate: Option<bool>,
     /// §20.322 style:page-number: the page number the master page starts with.
     page_number: Option<u32>,
     /// §20.334 text:line-number: line numbering restarts at this number.
@@ -87,8 +91,12 @@ struct StyleDef {
 /// What a table, column, row or cell style sets (ODF 1.3 Part 3, §17.15–§17.18).
 #[derive(Debug, Clone, Default)]
 struct TableBits {
-    /// §20.281 style:width of the table.
-    width: Option<Twips>,
+    /// §20.426 style:width of the table.
+    width: Option<bo_model::TableWidth>,
+    /// §20.404.7 style:writing-mode="rl-tb" of the table.
+    right_to_left: bool,
+    /// §20.404.6 style:writing-mode of a cell.
+    direction: Option<bo_model::TextDirection>,
     /// §20.389 table:align.
     align: Option<Alignment>,
     /// fo:margin-left of the table.
@@ -107,6 +115,8 @@ struct TableBits {
     borders: Option<Borders>,
     /// §20.218 fo:padding-left / -right / -top / -bottom of a cell.
     cell_padding: Option<[Twips; 4]>,
+    /// §20.186 fo:clip of a graphic style.
+    clip: Option<String>,
     /// §20.380 style:wrap of a graphic style.
     wrap: Option<String>,
     /// §20.363 style:run-through of a graphic style.
@@ -163,10 +173,46 @@ fn border(v: &str) -> Option<Border> {
     })
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1 to 50 000
+fn rel_width(percent: f64) -> bo_model::TableWidth {
+    bo_model::TableWidth::Pct((percent * 50.0).round() as u32)
+}
+
+/// Text direction of a cell (§20.404.6 style:writing-mode).
+fn cell_direction(p: &Element) -> Option<bo_model::TextDirection> {
+    use bo_model::TextDirection as D;
+    if let Some(d) = p.attr(crate::ns::BO, "text-direction") {
+        return D::parse(d);
+    }
+    if p.attr(LOEXT, "writing-mode") == Some("bt-lr") {
+        return Some(D::BtLr);
+    }
+    match p.attr(STYLE, "writing-mode")? {
+        "tb-rl" | "tb" => Some(D::TbRl),
+        "tb-lr" => Some(D::TbLrV),
+        "bt-lr" => Some(D::BtLr),
+        _ => None,
+    }
+}
+
 fn table_bits(e: &Element) -> TableBits {
     let mut t = TableBits::default();
     if let Some(p) = e.child(STYLE, "table-properties") {
-        t.width = p.attr(STYLE, "width").and_then(parse_length);
+        // §20.340 style:rel-width, §20.426 style:width.
+        t.width = match p.attr(crate::ns::BO, "width") {
+            Some("auto") => None,
+            Some(w) => parse_length(w).map(bo_model::TableWidth::Dxa),
+            None => p
+                .attr(STYLE, "rel-width")
+                .and_then(|w| w.strip_suffix('%')?.trim().parse::<f64>().ok())
+                .filter(|w| (0.02..=1000.0).contains(w))
+                .map(rel_width)
+                .or_else(|| {
+                    let w = p.attr(STYLE, "width").and_then(parse_length)?;
+                    (w.0 > 0).then_some(bo_model::TableWidth::Dxa(w))
+                }),
+        };
+        t.right_to_left = p.attr(STYLE, "writing-mode") == Some("rl-tb");
         t.align = match p.attr(TABLE, "align") {
             Some("center") => Some(Alignment::Center),
             Some("right") => Some(Alignment::Right),
@@ -195,6 +241,7 @@ fn table_bits(e: &Element) -> TableBits {
     if let Some(p) = e.child(STYLE, "graphic-properties") {
         let own = |n: &str| p.attr(STYLE, n).map(str::to_owned);
         t.wrap = own("wrap");
+        t.clip = p.attr(FO, "clip").map(str::to_owned);
         t.run_through = own("run-through");
         t.rel = (own("horizontal-rel"), own("vertical-rel"));
         let m = |n: &str| p.attr(FO, n).and_then(parse_length);
@@ -237,6 +284,7 @@ fn table_bits(e: &Element) -> TableBits {
             .attr(FO, "background-color")
             .and_then(|c| c.strip_prefix('#'))
             .and_then(Color::from_hex);
+        t.direction = cell_direction(p);
         t.v_align = match p.attr(STYLE, "vertical-align") {
             Some("top") => Some(CellVAlign::Top),
             Some("middle") => Some(CellVAlign::Center),
@@ -299,6 +347,8 @@ struct Styles {
     lists: HashMap<String, Vec<(Level, Option<String>)>>,
     /// Section style name → its columns (§17.11 `style:section-properties`).
     section_columns: HashMap<String, RawColumns>,
+    /// Automatic hyphenation (§20.195 fo:hyphenate of the default style).
+    hyphenation: bo_model::Hyphenation,
     /// Numbering of the common styles: list style → numbering instance id, definitions.
     list_ids: HashMap<String, i32>,
     numbering: Numbering,
@@ -449,15 +499,27 @@ fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
                 text,
                 align: Alignment::Left,
                 ppr: ParaProps {
+                    // §19.836 text:list-tab-stop-position away from the text's indent
+                    tabs: len(label, TEXT, "list-tab-stop-position")
+                        .filter(|t| suffix == "tab" && t.0 > 0 && Some(*t) != left)
+                        .map(|pos| {
+                            vec![TabStop {
+                                pos,
+                                align: TabAlign::Left,
+                                leader: TabLeader::None,
+                            }]
+                        }),
                     indent_left: left.filter(|t| t.0 != 0),
                     indent_first_line: first.filter(|t| t.0 != 0),
                     ..ParaProps::default()
                 },
                 rpr: RunProps::default(),
-                restart: None,
+                restart: c
+                    .attr(crate::ns::BO, "restart")
+                    .and_then(|v| v.parse().ok()),
                 suffix: suffix.into(),
                 pstyle: None,
-                is_lgl: false,
+                is_lgl: c.attr(crate::ns::BO, "legal") == Some("true"),
             },
             label_style,
         ));
@@ -523,10 +585,18 @@ impl Styles {
                         .attr(STYLE, "master-page-name")
                         .filter(|s| !s.is_empty())
                         .map(str::to_owned),
-                    break_after: e
+                    break_after: match e
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.attr(FO, "break-after"))
-                        == Some("page"),
+                    {
+                        Some("page") => Some(RunContent::PageBreak),
+                        Some("column") => Some(RunContent::ColumnBreak),
+                        _ => None,
+                    },
+                    hyphenate: e
+                        .child(STYLE, "text-properties")
+                        .and_then(|t| t.attr(FO, "hyphenate"))
+                        .map(|h| h == "true"),
                     drop_cap: e
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.child(STYLE, "drop-cap"))
@@ -560,7 +630,15 @@ impl Styles {
                 self.defs.insert((family.to_owned(), name.to_owned()), def);
             } else if e.is(STYLE, "default-style") && e.attr(STYLE, "family") == Some("paragraph") {
                 if let Some(p) = e.child(STYLE, "paragraph-properties") {
-                    self.default_para = para_props(p).inherit(&self.default_para);
+                    let mut own = para_props(p);
+                    // Controlled widows are what the model takes for granted.
+                    own.widow_control = own.widow_control.filter(|w| !w);
+                    self.default_para = own.inherit(&self.default_para);
+                    self.hyphenation.consecutive_limit = p
+                        .attr(FO, "hyphenation-ladder-count")
+                        .and_then(|n| n.parse().ok());
+                    self.hyphenation.zone =
+                        p.attr(LOEXT, "hyphenation-zone").and_then(parse_length);
                     if let Some(t) = tab_stops(p) {
                         self.any_tabs |= !t.is_empty();
                         self.default_tabs = t;
@@ -568,6 +646,8 @@ impl Styles {
                 }
                 if let Some(t) = e.child(STYLE, "text-properties") {
                     self.default_text = text_props(t, &self.fonts).inherit(&self.default_text);
+                    self.hyphenation.auto = t.attr(FO, "hyphenate") == Some("true");
+                    self.hyphenation.no_caps = t.attr(LOEXT, "hyphenation-no-caps") == Some("true");
                 }
             } else if e.is(TEXT, "list-style") {
                 if let Some(name) = e.attr(STYLE, "name") {
@@ -581,9 +661,30 @@ impl Styles {
         }
     }
 
+    /// §20.195 fo:hyphenate: a document with hyphenated text hyphenates automatically (ECMA-376
+    /// Part 1, §17.15.1.10), the styles that do not are left out of it (§17.3.1.34).
+    fn hyphenation(&mut self) {
+        let on = |d: &StyleDef| d.hyphenate == Some(true);
+        if !self.hyphenation.auto {
+            if !self.defs.values().any(on) {
+                return;
+            }
+            self.hyphenation.auto = true;
+            self.default_para.suppress_auto_hyphens = Some(true);
+        }
+        for d in self
+            .defs
+            .values_mut()
+            .chain(self.common.iter_mut().map(|(_, d)| d))
+        {
+            d.para.suppress_auto_hyphens = d.hyphenate.map(|h| !h);
+        }
+    }
+
     /// The common paragraph styles as styles of the model. A package with nothing but an empty
     /// "Standard" has none.
     fn build_sheet(&mut self) {
+        self.hyphenation();
         let plain = |d: &StyleDef| {
             d.para == ParaProps::default()
                 && d.text == RunProps::default()
@@ -833,7 +934,7 @@ impl Styles {
             out.text = out.text.inherit(&def.text);
             if i == 0 {
                 out.master_page.clone_from(&def.master_page);
-                out.break_after = def.break_after;
+                out.break_after.clone_from(&def.break_after);
                 out.page_number = def.page_number;
                 out.line_number = def.line_number;
                 out.drop_cap.clone_from(&def.drop_cap);
@@ -860,6 +961,11 @@ impl Styles {
             .find(|(n, _)| n == master)
             .map(|(_, l)| l)?;
         self.page_layouts.get(layout)?.1.clone()
+    }
+
+    fn page_extra(&self, master: &str) -> Option<PageExtra> {
+        let (_, layout) = self.masters.iter().find(|(n, _)| n == master)?;
+        self.page_layouts.get(layout).map(|l| l.4)
     }
 
     /// Text columns of the master page's layout.
@@ -931,6 +1037,18 @@ fn para_props(e: &Element) -> ParaProps {
         // §17.6: fo:keep-with-next, fo:keep-together
         keep_next: e.attr(FO, "keep-with-next").map(|k| k == "always"),
         keep_lines: e.attr(FO, "keep-together").map(|k| k == "always"),
+        // §20.228 fo:widows, §20.214 fo:orphans
+        widow_control: e
+            .attr(FO, "widows")
+            .or_else(|| e.attr(FO, "orphans"))
+            .and_then(|n| n.parse::<u32>().ok())
+            .map(|n| n >= 2),
+        // §20.404 style:writing-mode
+        bidi: match e.attr(STYLE, "writing-mode") {
+            Some("rl-tb" | "rl") => Some(true),
+            Some("lr-tb" | "lr") => Some(false),
+            _ => None,
+        },
         contextual_spacing: e
             .attr(LOEXT, "contextual-spacing")
             .or_else(|| e.attr(STYLE, "contextual-spacing"))
@@ -938,6 +1056,36 @@ fn para_props(e: &Element) -> ParaProps {
         // §20.335 text:number-lines
         suppress_line_numbers: (e.attr(TEXT, "number-lines") == Some("false")).then_some(true),
         ..ParaProps::default()
+    }
+}
+
+/// The formatting of a paragraph without text: that of its mark (ECMA-376 Part 1, §17.3.1.29),
+/// which gives the line its height.
+fn mark_run(p: &mut ParaProps, text: &RunProps) {
+    let mut xml = String::new();
+    if let Some(f) = &text.font {
+        let f = dom::escape(f);
+        xml.push_str(&format!(r#"<w:rFonts w:ascii="{f}" w:hAnsi="{f}"/>"#));
+    }
+    for (tag, on) in [("b", text.bold), ("i", text.italic)] {
+        if let Some(on) = on {
+            let val = if on { "" } else { r#" w:val="0""# };
+            xml.push_str(&format!("<w:{tag}{val}/>"));
+        }
+    }
+    if let Some(s) = text.size {
+        xml.push_str(&format!(r#"<w:sz w:val="{}"/>"#, s.0));
+    }
+    if !xml.is_empty() {
+        p.mark_run = Some(Box::new(RunProps {
+            font: text.font.clone(),
+            bold: text.bold,
+            italic: text.italic,
+            size: text.size,
+            ..RunProps::default()
+        }));
+        p.unknown
+            .push(bo_model::Raw::new(format!("<w:rPr>{xml}</w:rPr>"), 0));
     }
 }
 
@@ -995,17 +1143,73 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
     // §20.389 style:text-underline-style, §20.390 style:text-underline-type
     let underline = e.attr(STYLE, "text-underline-style").map(|s| {
         if s == "none" {
-            Underline::None
-        } else if e.attr(STYLE, "text-underline-type") == Some("double") {
-            Underline::Double
-        } else {
-            Underline::Single
+            return Underline::None;
         }
+        let double = e.attr(STYLE, "text-underline-type") == Some("double");
+        let bold = matches!(
+            e.attr(STYLE, "text-underline-width"),
+            Some("bold" | "thick")
+        );
+        let words = e.attr(STYLE, "text-underline-mode") == Some("skip-white-space");
+        // The kind with all four, else with the line's style and weight, else a plain line.
+        let kinds = crate::odt_write::UNDERLINES;
+        let (kind, width) = (
+            if double { "double" } else { "single" },
+            if bold { "bold" } else { "auto" },
+        );
+        kinds
+            .iter()
+            .find(|k| (k.1, k.2, k.3, k.4) == (s, kind, width, words))
+            .or_else(|| kinds.iter().find(|k| (k.1, k.2) == (s, kind)))
+            .or_else(|| kinds.iter().find(|k| k.1 == s))
+            .map_or(Underline::Single, |k| k.0)
     });
-    // §20.375 style:text-line-through-style
-    let strike = e
-        .attr(STYLE, "text-line-through-style")
-        .map(|s| s != "none");
+    // §20.388 style:text-underline-color
+    let underline_color = e
+        .attr(STYLE, "text-underline-color")
+        .and_then(|c| c.strip_prefix('#'))
+        .and_then(Color::from_hex);
+    // §20.373 style:text-line-through-style, §20.376 style:text-line-through-type
+    let through = e.attr(STYLE, "text-line-through-style");
+    let through_type = e.attr(STYLE, "text-line-through-type");
+    let double_strike = match (through, through_type) {
+        (Some("none") | None, Some("none" | "single")) => Some(false),
+        (Some("none") | None, _) => None,
+        (_, Some("double")) => Some(true),
+        _ => None,
+    };
+    let strike = through.map(|s| s != "none" && double_strike != Some(true));
+    // §20.394 style:text-position without a smaller size: a shift only, in percent of the size.
+    let position = e.attr(STYLE, "text-position").and_then(|p| {
+        let mut parts = p.split_whitespace();
+        let shift = parts.next().and_then(parse_percent)?;
+        let full = parts.next().and_then(parse_percent)? >= 100.0;
+        let size = size.unwrap_or(HalfPoints(24));
+        (full && shift != 0.0).then(|| (shift * f64::from(size.0) / 100.0).round() as i32)
+    });
+    let relief = e.attr(STYLE, "font-relief");
+    // §20.202 fo:language, §20.222 fo:script, §20.188 fo:country and those of the other scripts
+    let language = |ns: &str, suffix: &str| {
+        let part = |n: &str| {
+            e.attr(ns, &format!("{n}{suffix}"))
+                .filter(|v| !v.is_empty() && !matches!(*v, "none" | "zxx"))
+        };
+        let mut tag = part("language")?.to_owned();
+        for p in [part("script"), part("country")].into_iter().flatten() {
+            tag.push('-');
+            tag.push_str(p);
+        }
+        Some(tag)
+    };
+    let lang = bo_model::Lang {
+        val: language(FO, ""),
+        east_asia: language(STYLE, "-asian"),
+        bidi: language(STYLE, "-complex"),
+    };
+    let named = |n: &str| {
+        e.attr(STYLE, n)
+            .map(|n| fonts.get(n).cloned().unwrap_or_else(|| n.to_owned()))
+    };
     // §20.394 style:text-position: "super", "sub" or a shift in percent, then the size
     let vert_align = e.attr(STYLE, "text-position").and_then(|p| {
         let mut parts = p.split_whitespace();
@@ -1036,6 +1240,21 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
     // fo:text-transform (only capitals have a counterpart) and §20.189 fo:font-variant
     let caps = e.attr(FO, "text-transform").map(|t| t == "uppercase");
     let small_caps = e.attr(FO, "font-variant").map(|v| v == "small-caps");
+    let own = |n: &str| e.attr(crate::ns::BO, n);
+    let word = |n: &str| own(n).filter(|v| v.len() <= 64).map(str::to_owned);
+    let effects = bo_model::run_fx::TextEffects {
+        ligatures: word("ligatures"),
+        num_form: word("num-form"),
+        num_spacing: word("num-spacing"),
+        contextual_alternates: own("contextual-alternates").map(|c| c == "true"),
+        stylistic_sets: own("stylistic-sets").map(|s| {
+            s.split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .filter(|n| (1..=20).contains(n))
+                .collect()
+        }),
+        ..bo_model::run_fx::TextEffects::default()
+    };
     // §20.180 fo:color
     let color = e
         .attr(FO, "color")
@@ -1054,6 +1273,38 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
         vert_align,
         highlight,
         shading: background.filter(|_| highlight.is_none()),
+        // Kept as they are until [`own_scripts`] knows the fonts around them.
+        font_east_asia: named("font-name-asian"),
+        font_cs: named("font-name-complex"),
+        underline_color,
+        double_strike,
+        position,
+        // §20.203 fo:letter-spacing
+        spacing: e.attr(FO, "letter-spacing").and_then(|v| match v {
+            "normal" => Some(Twips(0)),
+            v => parse_length(v),
+        }),
+        // §20.316 style:letter-kerning: ECMA-376 Part 1, §17.3.2.19 kern from 1 pt on
+        kern: e
+            .attr(STYLE, "letter-kerning")
+            .map(|k| HalfPoints(if k == "true" { 2 } else { 0 })),
+        // §20.387 style:text-scale (ECMA-376 Part 1, §17.18.95: 1 to 600)
+        scale: e
+            .attr(STYLE, "text-scale")
+            .and_then(parse_percent)
+            .map(|p| p.round().clamp(1.0, 600.0) as u32),
+        no_proof: own("no-proof").map(|n| n == "true"),
+        effects: (effects != bo_model::run_fx::TextEffects::default()).then(|| Box::new(effects)),
+        // §20.427 text:display
+        hidden: e.attr(TEXT, "display").map(|d| d == "none"),
+        // §20.378 style:text-outline
+        outline: e.attr(STYLE, "text-outline").map(|o| o == "true"),
+        // §20.226 fo:text-shadow
+        shadow: e.attr(FO, "text-shadow").map(|s| s != "none"),
+        // §20.283 style:font-relief
+        emboss: relief.map(|r| r == "embossed"),
+        imprint: relief.map(|r| r == "engraved"),
+        lang: (!lang.is_empty()).then_some(lang),
         ..RunProps::default()
     }
 }
@@ -1093,17 +1344,66 @@ type PageLayout = (
     Option<bo_model::PageBorders>,
     bo_model::Columns,
     bo_model::PageNumberFormat,
+    PageExtra,
 );
+
+/// What a page layout says beside its size and margins.
+#[derive(Debug, Clone, Copy, Default)]
+struct PageExtra {
+    /// The part of the margin that is a gutter (ECMA-376 Part 1, §17.6.11 pgMar).
+    gutter: Twips,
+    gutter_at_top: bool,
+    /// §19.509 style:page-usage="mirrored".
+    mirrored: bool,
+    /// §20.175 fo:background-color.
+    background: Option<Color>,
+    /// §20.404.3 style:writing-mode.
+    direction: Option<bo_model::TextDirection>,
+}
 
 fn page_layout(e: &Element) -> PageLayout {
     let props = e.child(STYLE, "page-layout-properties");
     let mut page = props.map_or_else(PageSetup::default, page_props);
+    let own = |n: &str| props.and_then(|p| p.attr(crate::ns::BO, n));
+    let extra = PageExtra {
+        gutter: own("gutter").and_then(parse_length).unwrap_or_default(),
+        gutter_at_top: own("gutter-side") == Some("top"),
+        mirrored: e.attr(STYLE, "page-usage") == Some("mirrored"),
+        background: props
+            .and_then(|p| p.attr(FO, "background-color"))
+            .and_then(|c| c.strip_prefix('#'))
+            .and_then(Color::from_hex),
+        direction: props.and_then(cell_direction),
+    };
+    if extra.gutter_at_top {
+        page.margin_top.0 -= extra.gutter.0;
+    } else {
+        page.margin_left.0 -= extra.gutter.0;
+    }
     // Page borders (§20.176, §20.218): the text starts inside the border and its padding.
     let mut borders = None;
     if let Some(b) = props.and_then(para_borders) {
-        let edge = |x: Option<Border>, margin: &mut Twips| {
-            let x = x?;
-            let pad = Twips(i32::try_from(x.space * 20).unwrap_or(0));
+        let pad = |side: &str| {
+            props
+                .and_then(|p| {
+                    p.attr(FO, &format!("padding-{side}"))
+                        .or(p.attr(FO, "padding"))
+                })
+                .and_then(parse_length)
+                .unwrap_or_default()
+        };
+        let from_page = own("border-offset") == Some("page");
+        let edge = |x: Option<Border>, side: &str, margin: &mut Twips| {
+            let mut x = x?;
+            let pad = pad(side);
+            if from_page {
+                x.space = u32::try_from(margin.0 / 20).unwrap_or(0);
+            }
+            if let Some(style) = own(&format!("border-{side}-style")) {
+                if style.len() <= 64 && style.chars().all(|c| c.is_ascii_alphanumeric()) {
+                    style.clone_into(&mut x.style);
+                }
+            }
             margin.0 += pad.0 + i32::try_from(x.size * 5 / 2).unwrap_or(0);
             Some(bo_model::PageBorder {
                 line: x,
@@ -1112,11 +1412,15 @@ fn page_layout(e: &Element) -> PageLayout {
             })
         };
         borders = Some(bo_model::PageBorders {
-            top: edge(b.top, &mut page.margin_top),
-            bottom: edge(b.bottom, &mut page.margin_bottom),
-            left: edge(b.left, &mut page.margin_left),
-            right: edge(b.right, &mut page.margin_right),
-            ..bo_model::PageBorders::default()
+            top: edge(b.top, "top", &mut page.margin_top),
+            bottom: edge(b.bottom, "bottom", &mut page.margin_bottom),
+            left: edge(b.left, "left", &mut page.margin_left),
+            right: edge(b.right, "right", &mut page.margin_right),
+            offset_from_page: from_page,
+            display: own("border-display")
+                .map(bo_model::PageBorderDisplay::parse)
+                .unwrap_or_default(),
+            behind: own("border-behind") == Some("true"),
         });
     }
     let area = |tag: &str| {
@@ -1140,12 +1444,22 @@ fn page_layout(e: &Element) -> PageLayout {
         page.footer = page.margin_bottom;
         page.margin_bottom = Twips(page.margin_bottom.0 + room);
     }
+    let side_gutter = if extra.gutter_at_top {
+        0
+    } else {
+        extra.gutter.0
+    };
     let columns = props
         .and_then(|p| p.child(STYLE, "columns"))
-        .map(|c| page_columns(c, page.width.0 - page.margin_left.0 - page.margin_right.0))
+        .map(|c| {
+            page_columns(
+                c,
+                page.width.0 - page.margin_left.0 - page.margin_right.0 - side_gutter,
+            )
+        })
         .unwrap_or_default();
     let format = props.map_or_else(Default::default, page_number_format);
-    (page, borders, columns, format)
+    (page, borders, columns, format, extra)
 }
 
 /// `style:columns` (ODF 1.3 Part 3, §17.12): the count and gap (§20.188, §20.189), a
@@ -1265,21 +1579,61 @@ struct RunBuilder {
     last_space: bool,
     /// Inside a tracked insertion (§5.5.8 `text:change-start` … `text:change-end`).
     ins: Option<bo_model::RevMark>,
+    /// Inside a tracked change of formatting.
+    format: Option<OpenFormat>,
+    /// Id of the change of the paragraph's own formatting.
+    para_change: Option<String>,
+    /// Formatting of the paragraph's text.
+    base: RunProps,
+    /// The last run is one of its own ([`RunBuilder::push_apart`]).
+    apart: bool,
+}
+
+/// A change of formatting (§5.5.5) that has begun.
+#[derive(Clone)]
+struct OpenFormat {
+    id: String,
+    info: bo_model::RevisionInfo,
+    /// The formatting before; `None`: not said.
+    old: Option<RunProps>,
 }
 
 impl RunBuilder {
+    /// `props` with the tracked changes that are open.
+    fn marked(&self, props: &RunProps) -> RunProps {
+        let mut out = props.clone();
+        if props.del.is_none() {
+            if self.ins.is_some() {
+                out.ins.clone_from(&self.ins);
+            }
+            out.change = self.format.as_ref().map(|f| {
+                Box::new(bo_model::RunPropsChange {
+                    info: f.info.clone(),
+                    old: f.old.clone().unwrap_or_else(|| RunProps {
+                        link: None,
+                        ..props.clone()
+                    }),
+                })
+            });
+        }
+        out
+    }
+
     fn push(&mut self, props: &RunProps, item: RunContent) {
         let marked;
-        let props = match &self.ins {
-            Some(m) if props.del.is_none() => {
-                marked = RunProps {
-                    ins: Some(m.clone()),
-                    ..props.clone()
-                };
-                &marked
-            }
-            _ => props,
+        let props = if self.ins.is_some() || self.format.is_some() {
+            marked = self.marked(props);
+            &marked
+        } else {
+            props
         };
+        if std::mem::take(&mut self.apart) {
+            self.runs.push(Run {
+                props: props.clone(),
+                content: vec![item],
+            });
+            return;
+        }
         if let (Some(last), RunContent::Text(t)) = (self.runs.last_mut(), &item) {
             if last.props == *props {
                 if let Some(RunContent::Text(prev)) = last.content.last_mut() {
@@ -1297,11 +1651,33 @@ impl RunBuilder {
         }
     }
 
+    /// `item` in a run of its own.
+    fn push_apart(&mut self, props: &RunProps, item: RunContent) {
+        self.runs.push(Run {
+            props: self.marked(props),
+            content: vec![item],
+        });
+        self.apart = true;
+    }
+
     /// Text node: white-space sequences collapse to one space (ODF 1.3 Part 3, §6.1.2).
     fn text(&mut self, props: &RunProps, s: &str) {
         let mut out = String::new();
         for c in s.chars() {
-            if matches!(c, ' ' | '\t' | '\n' | '\r') {
+            // The characters of ECMA-376 Part 1, §17.3.3.18 noBreakHyphen and §17.3.3.29
+            // softHyphen.
+            let hyphen = match c {
+                '\u{2011}' => Some(RunContent::NoBreakHyphen),
+                '\u{AD}' => Some(RunContent::SoftHyphen),
+                _ => None,
+            };
+            if let Some(h) = hyphen {
+                if !out.is_empty() {
+                    self.push(props, RunContent::Text(std::mem::take(&mut out)));
+                }
+                self.push(props, h);
+                self.last_space = false;
+            } else if matches!(c, ' ' | '\t' | '\n' | '\r') {
                 if !self.last_space {
                     out.push(' ');
                     self.last_space = true;
@@ -1341,6 +1717,14 @@ impl RunBuilder {
     }
 }
 
+/// §10.3.18 svg:desc of a frame or shape, else its §10.3.17 svg:title.
+fn description(e: &Element) -> String {
+    e.child(SVG, "desc")
+        .or_else(|| e.child(SVG, "title"))
+        .map(flat_text)
+        .unwrap_or_default()
+}
+
 /// Pictures read from the package.
 #[derive(Default)]
 struct Media {
@@ -1357,8 +1741,13 @@ struct Reader<'a> {
     sections: Vec<Section>,
     /// Blocks of the table cells being read (innermost last); empty in the body.
     cells: Vec<Vec<Block>>,
-    /// Open lists, outermost first: (list style, the current item's label is still unused).
-    lists: Vec<(Option<String>, bool)>,
+    /// Open lists, outermost first: (list style, the current item's label is still unused,
+    /// numbering instance of an outermost list).
+    lists: Vec<(Option<String>, bool, Option<i32>)>,
+    /// `xml:id` → numbering instance of the lists read.
+    lists_by_id: HashMap<String, i32>,
+    /// List style → numbering instance of the last list with it.
+    lists_by_style: HashMap<String, i32>,
     /// List style → numbering instance id.
     list_ids: HashMap<String, i32>,
     numbering: Numbering,
@@ -1374,8 +1763,14 @@ struct Reader<'a> {
     comments: Vec<bo_model::Comment>,
     /// Annotation names whose `office:annotation-end` is still to come → comment id.
     open_comments: HashMap<String, i32>,
+    /// A change of formatting that goes on in the next paragraph.
+    format: Option<OpenFormat>,
+    /// Id of the last revision without a region.
+    revisions: i32,
     /// `text:changed-region`s by id (§5.5.2).
     changes: HashMap<String, Change>,
+    /// Name of each comment and of the one it answers (empty: none).
+    threads: Vec<(String, String)>,
     /// An insertion is open across paragraphs.
     ins: Option<bo_model::RevMark>,
     /// Bookmark name → (`w:id`, its end is still to come).
@@ -1386,6 +1781,28 @@ struct Reader<'a> {
     after_inline: bool,
     /// The line number each section's first paragraph restarts at (§20.334).
     line_restarts: Vec<Option<u32>>,
+    /// Open field marks, outermost first.
+    fields: Vec<OpenField>,
+    /// The number of the paragraph being read, and how many were read.
+    paragraphs: usize,
+    count: usize,
+}
+
+/// A field whose `field:fieldmark-end` is still to come.
+enum OpenField {
+    /// Until its separator: the paragraph ([`Reader::paragraphs`]) and the run its result
+    /// begins at.
+    Code(Option<(usize, usize)>),
+    Form,
+    Unknown,
+}
+
+/// The separator of a field (ECMA-376 Part 1, §17.16.18) as a run.
+fn separator(props: &RunProps) -> Run {
+    Run {
+        props: props.clone(),
+        content: vec![fields::fld("separate")],
+    }
 }
 
 /// A tracked change of `text:tracked-changes` (ODF 1.3 Part 3, §5.5).
@@ -1394,13 +1811,24 @@ struct Change {
     mark: bo_model::RevMark,
     /// Deleted text (`None`: an insertion or a format change).
     deleted: Option<String>,
-    /// A format change (§5.5.5), not kept.
+    /// The deleted text had been inserted.
+    inserted: Option<bo_model::RevMark>,
+    /// A format change (§5.5.5).
     format: bool,
+    /// The text style before a format change ("" for none; `None`: not said).
+    old_style: Option<String>,
+    /// The paragraph style before a change of a paragraph's formatting, and the level it had
+    /// in its list.
+    old_para: Option<(String, Option<u8>)>,
 }
+
+/// Revision ids of the changes that have no region begin after this.
+const FIRST_OWN_ID: i32 = 1_000_000;
 
 /// The changes of `text:tracked-changes` (at most 100 000).
 fn read_changes(text: &Element) -> HashMap<String, Change> {
     let mut out = HashMap::new();
+    let mut own_ids = FIRST_OWN_ID / 2;
     for (k, region) in text
         .children_named(TEXT, "tracked-changes")
         .flat_map(|t| t.children_named(TEXT, "changed-region"))
@@ -1456,10 +1884,20 @@ fn read_changes(text: &Element) -> HashMap<String, Change> {
                         author,
                         date,
                     },
-                    ..bo_model::RevMark::default()
+                    moved: el.attr(crate::ns::BO, "moved") == Some("true"),
                 },
+                inserted: crate::odt_revision::read_mark(el, "inserted", &mut own_ids),
                 deleted,
                 format: kind == "format-change",
+                old_style: el.attr(crate::ns::BO, "style-name").map(str::to_owned),
+                old_para: el.attr(crate::ns::BO, "paragraph-style-name").map(|n| {
+                    let level = el
+                        .attr(crate::ns::BO, "list-level")
+                        .and_then(|l| l.parse::<u8>().ok())
+                        .and_then(|l| l.checked_sub(1))
+                        .filter(|l| *l < 9);
+                    (n.to_owned(), level)
+                }),
             },
         );
     }
@@ -1583,25 +2021,50 @@ impl Reader<'_> {
                             | "alphabetical-index-mark" => {}
                             // §5.5.8 / §5.5.9: an insertion between its start and end marks.
                             "change-start" => {
-                                b.ins = e
-                                    .attr(TEXT, "change-id")
-                                    .and_then(|id| self.changes.get(id))
-                                    .filter(|c| c.deleted.is_none() && !c.format)
-                                    .map(|c| c.mark.clone());
+                                let id = e.attr(TEXT, "change-id").unwrap_or_default();
+                                match self.changes.get(id) {
+                                    Some(c) if c.old_para.is_some() => {
+                                        b.para_change = Some(id.to_owned());
+                                    }
+                                    Some(c) if c.format => {
+                                        b.format = Some(OpenFormat {
+                                            id: id.to_owned(),
+                                            info: c.mark.info.clone(),
+                                            old: c.old_style.as_deref().map(|n| {
+                                                let n = Some(n).filter(|n| !n.is_empty());
+                                                self.styles.span(n, &b.base)
+                                            }),
+                                        });
+                                    }
+                                    Some(c) if c.deleted.is_none() => {
+                                        b.ins = Some(c.mark.clone());
+                                    }
+                                    _ => {}
+                                }
                             }
-                            "change-end" => b.ins = None,
+                            "change-end" => {
+                                let id = e.attr(TEXT, "change-id").unwrap_or_default();
+                                if b.format.as_ref().is_some_and(|f| f.id == id) {
+                                    b.format = None;
+                                } else if self.changes.get(id).is_none_or(|c| !c.format) {
+                                    b.ins = None;
+                                }
+                            }
                             // §5.5.7 text:change: the deleted text where it was.
                             "change" => {
-                                if let Some((mark, text)) = e
+                                if let Some((mark, text, ins)) = e
                                     .attr(TEXT, "change-id")
                                     .and_then(|id| self.changes.get(id))
-                                    .and_then(|c| Some((c.mark.clone(), c.deleted.clone()?)))
-                                    .filter(|(_, t)| !t.is_empty())
+                                    .and_then(|c| {
+                                        let text = c.deleted.clone()?;
+                                        Some((c.mark.clone(), text, c.inserted.clone()))
+                                    })
+                                    .filter(|(_, t, _)| !t.is_empty())
                                 {
                                     b.last_space = false;
                                     let p = RunProps {
                                         del: Some(mark),
-                                        ins: None,
+                                        ins,
                                         ..props.clone()
                                     };
                                     b.push(&p, RunContent::Text(text));
@@ -1615,6 +2078,19 @@ impl Reader<'_> {
                                     .filter(|h| !h.is_empty())
                                     .map(str::to_owned);
                                 self.inline(e, &p, b, depth + 1);
+                            }
+                            "sequence" if fields::sequence_instr(e).is_some() => {
+                                // §7.4.13 text:sequence
+                                b.last_space = false;
+                                b.push(
+                                    props,
+                                    RunContent::Field {
+                                        instr: fields::sequence_instr(e).unwrap_or_default(),
+                                        cached: flat_text(e),
+                                        locked: false,
+                                        codes: false,
+                                    },
+                                );
                             }
                             // §7 fields with a field instruction of their own.
                             "page-number" | "page-count" | "word-count" | "character-count"
@@ -1645,6 +2121,16 @@ impl Reader<'_> {
                             // Other fields (text:date, ...) show their content.
                             _ => self.inline(e, props, b, depth + 1),
                         }
+                    } else if e.ns == crate::ns::FIELD {
+                        self.field_mark(e, props, b);
+                    } else if e.is(LOEXT, "content-control") {
+                        b.last_space = false;
+                        let control = Box::new(fields::control(e));
+                        let block = control.block;
+                        b.push_apart(props, RunContent::ControlStart(control));
+                        self.inline(e, props, b, depth + 1);
+                        b.last_space = false;
+                        b.push_apart(props, RunContent::ControlEnd(block));
                     } else if e.is(OFFICE, "annotation") {
                         // §14.1: a comment on the text up to its office:annotation-end, or at
                         // this point when it has no name.
@@ -1694,6 +2180,58 @@ impl Reader<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// A mark of a field ODF has no element for ([`crate::odt_fields`]).
+    fn field_mark(&mut self, e: &Element, props: &RunProps, b: &mut RunBuilder) {
+        b.last_space = false;
+        match e.name.as_str() {
+            "fieldmark-start" | "fieldmark" => {
+                let point = e.name == "fieldmark";
+                let mark = match fields::field_mark(e) {
+                    Some(fields::FieldMark::Code(code)) => {
+                        for c in fields::begin(&code) {
+                            b.push_apart(props, c);
+                        }
+                        if point {
+                            b.push_apart(props, fields::fld("end"));
+                        }
+                        OpenField::Code(Some((self.paragraphs, b.runs.len())))
+                    }
+                    Some(fields::FieldMark::Form(f)) => {
+                        b.push_apart(props, RunContent::FormField(f));
+                        if point {
+                            b.push_apart(props, RunContent::FormEnd);
+                        }
+                        OpenField::Form
+                    }
+                    None => OpenField::Unknown,
+                };
+                if !point {
+                    self.fields.push(mark);
+                }
+            }
+            "fieldmark-separator" => {
+                if let Some(OpenField::Code(at @ Some(_))) = self.fields.last_mut() {
+                    *at = None;
+                    b.push_apart(props, fields::fld("separate"));
+                }
+            }
+            "fieldmark-end" => match self.fields.pop() {
+                Some(OpenField::Code(at)) => {
+                    // A result without a separator before it.
+                    if let Some((p, at)) = at {
+                        if p == self.paragraphs && at < b.runs.len() {
+                            b.runs.insert(at, separator(props));
+                        }
+                    }
+                    b.push_apart(props, fields::fld("end"));
+                }
+                Some(OpenField::Form) => b.push_apart(props, RunContent::FormEnd),
+                Some(OpenField::Unknown) | None => {}
+            },
+            _ => {}
         }
     }
 
@@ -1765,7 +2303,7 @@ impl Reader<'_> {
             media.parts.insert(key.clone(), Arc::new(xml.into_bytes()));
             key
         };
-        let (_, _, mut anchor) = self.placement(g);
+        let (_, _, mut anchor, _) = self.placement(g);
         if let Some(a) = &mut anchor {
             a.x = Emu(x0);
             a.y = Emu(y0);
@@ -1810,28 +2348,26 @@ impl Reader<'_> {
                 k
             }
         };
-        let (width, height, anchor) = self.placement(frame);
-        let description = frame
-            .child(SVG, "desc")
-            .map(|d| {
-                d.children
-                    .iter()
-                    .filter_map(|n| match n {
-                        Node::Text(t) => Some(t.as_str()),
-                        Node::Element(_) => None,
-                    })
-                    .collect::<String>()
-            })
-            .unwrap_or_default();
+        let (width, height, anchor, rotation) = self.placement(frame);
+        // §20.186 fo:clip
+        let clip = self
+            .styles
+            .resolve("graphic", frame.attr(crate::ns::DRAW, "style-name"))
+            .table
+            .clip;
+        let crop = clip.and_then(|c| {
+            let media = self.media.borrow();
+            crate::picture::crop(&c, media.parts.get(&key)?)
+        });
         Some(Image {
             label: None,
             media: key,
             width,
             height,
             anchor,
-            crop: None,
-            rotation: 0,
-            description,
+            crop,
+            rotation,
+            description: description(frame),
             shape: None,
             format: None,
             ole: None,
@@ -1852,7 +2388,7 @@ impl Reader<'_> {
         if depth > dom::MAX_DEPTH || self.in_shape {
             return None;
         }
-        let (width, height, anchor) = self.placement(el);
+        let (width, height, anchor, rotation) = self.placement(el);
         let g = self
             .styles
             .resolve("graphic", el.attr(crate::ns::DRAW, "style-name"))
@@ -1902,8 +2438,8 @@ impl Reader<'_> {
             height,
             anchor,
             crop: None,
-            rotation: 0,
-            description: String::new(),
+            rotation,
+            description: description(el),
             shape: Some(Box::new(shape)),
             format: None,
             ole: None,
@@ -1913,7 +2449,7 @@ impl Reader<'_> {
 
     /// Size and anchoring of a frame or shape (§19.27 text:anchor-type, svg:x / svg:y,
     /// svg:width / svg:height) with the wrap of its graphic style.
-    fn placement(&self, frame: &Element) -> (Emu, Emu, Option<Anchor>) {
+    fn placement(&self, frame: &Element) -> (Emu, Emu, Option<Anchor>, i32) {
         let len = |n: &str| {
             frame
                 .attr(SVG, n)
@@ -1946,7 +2482,29 @@ impl Reader<'_> {
                 ..Anchor::default()
             }
         });
-        (emu(len("width")), emu(len("height")), anchor)
+        let (width, height) = (emu(len("width")), emu(len("height")));
+        let mut anchor = anchor;
+        let mut rotation = 0;
+        // §19.228 draw:transform
+        if let Some(t) = frame.attr(crate::ns::DRAW, "transform") {
+            let (angle, to) = crate::odp_shapes::transform(t);
+            #[allow(clippy::cast_possible_truncation)] // below 21 600 000
+            {
+                let turn = (-angle.to_degrees()).rem_euclid(360.0) * 60_000.0;
+                rotation = turn.round() as i32 % 21_600_000;
+            }
+            if let (Some(a), Some((x, y))) = (&mut anchor, to) {
+                #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+                {
+                    let (hw, hh) = (width.0 as f64 / 2.0, height.0 as f64 / 2.0);
+                    let cx = x as f64 + hw * angle.cos() + hh * angle.sin();
+                    let cy = y as f64 - hw * angle.sin() + hh * angle.cos();
+                    a.x = Emu((cx - hw).round() as i64);
+                    a.y = Emu((cy - hh).round() as i64);
+                }
+            }
+        }
+        (width, height, anchor, rotation)
     }
 
     fn paragraph(&mut self, el: &Element) {
@@ -1976,21 +2534,48 @@ impl Reader<'_> {
         let mut b = RunBuilder {
             runs: Vec::new(),
             last_space: true,
+            apart: false,
             ins: self.ins.take(),
+            format: self.format.take(),
+            para_change: None,
+            base: text.clone(),
         };
+        let outer = self.paragraphs;
+        self.count += 1;
+        self.paragraphs = self.count;
         self.inline(el, &text, &mut b, 0);
+        // The result of a field that goes on in the next paragraph began in this one.
+        for f in self.fields.iter_mut().rev() {
+            if let OpenField::Code(at) = f {
+                if let Some((_, i)) = at.filter(|(p, _)| *p == self.paragraphs) {
+                    *at = None;
+                    b.runs.insert(i.min(b.runs.len()), separator(&text));
+                }
+            }
+        }
+        self.paragraphs = outer;
         self.ins.clone_from(&b.ins);
+        self.format.clone_from(&b.format);
+        // A paragraph whose end is in an insertion was inserted with it.
+        props.mark_ins = crate::odt_revision::read_mark(el, "mark-inserted", &mut self.revisions)
+            .or_else(|| b.ins.clone());
+        props.mark_del = crate::odt_revision::read_mark(el, "mark-deleted", &mut self.revisions);
+        let para_change = b.para_change.take();
         let mut runs = b.finish();
+        fields::collapse(&mut runs);
         if let Some(dc) = &style.drop_cap {
             if let Some(cap) = self.split_drop_cap(&mut runs, dc) {
                 self.push(cap);
             }
         }
-        if style.break_after {
-            // §20.183 fo:break-after="page" ↔ a trailing page break in the model.
+        if runs.is_empty() && text != RunProps::default() {
+            mark_run(&mut props, &text);
+        }
+        if let Some(b) = style.break_after {
+            // §20.184 fo:break-after ↔ a trailing page or column break in the model.
             runs.push(Run {
                 props: RunProps::default(),
-                content: vec![RunContent::PageBreak],
+                content: vec![b],
             });
         }
         // §19 text:outline-level of a text:h whose style has another level.
@@ -2046,7 +2631,31 @@ impl Reader<'_> {
             let tabs = self.styles.tabs(el.attr(TEXT, "style-name"), left);
             props.tabs = own_tabs(&tabs, base.as_deref().unwrap_or_default());
         }
+        props.change = para_change.and_then(|id| self.old_paragraph(&id, &props));
         self.push(Block::Paragraph(Paragraph::new(props, runs)));
+    }
+
+    /// The change `id` of the formatting of a paragraph that is now `props`.
+    fn old_paragraph(&self, id: &str, props: &ParaProps) -> Option<Box<bo_model::ParaPropsChange>> {
+        let c = self.changes.get(id)?;
+        let (style, level) = c.old_para.as_ref()?;
+        let (mut old, _, named) = self.styles.direct(Some(style));
+        old.style = named;
+        old.num = level.zip(props.num).map(|(ilvl, n)| NumRef { ilvl, ..n });
+        if self.styles.any_tabs {
+            let sheet = &self.styles.sheet;
+            let base = (old.style.as_deref())
+                .map(|id| sheet.resolve_paragraph(id).0)
+                .unwrap_or_default()
+                .inherit(&self.styles.default_para)
+                .tabs;
+            let tabs = self.styles.tabs(Some(style), None);
+            old.tabs = own_tabs(&tabs, base.as_deref().unwrap_or_default());
+        }
+        Some(Box::new(bo_model::ParaPropsChange {
+            info: c.mark.info.clone(),
+            old,
+        }))
     }
 
     /// `text:bookmark`, `text:bookmark-start` or `text:bookmark-end` (ODF 1.3 Part 3, §6.2.1) as
@@ -2120,8 +2729,15 @@ impl Reader<'_> {
         self.in_note = false;
         self.lists = lists;
         let id = i32::try_from(self.comments.len()).ok()?;
+        let name = el
+            .attr(OFFICE, "name")
+            .or_else(|| el.attr(crate::ns::BO, "name"))
+            .unwrap_or_default();
+        let parent = el.attr(LOEXT, "parent-name").unwrap_or_default();
+        self.threads.push((name.to_owned(), parent.to_owned()));
         self.comments.push(bo_model::Comment {
             id,
+            done: el.attr(LOEXT, "resolved") == Some("true"),
             author: text(crate::ns::DC, "creator").unwrap_or_default(),
             initials: text(crate::ns::META, "creator-initials"),
             date: text(crate::ns::DC, "date"),
@@ -2193,18 +2809,110 @@ impl Reader<'_> {
             .attr(TEXT, "style-name")
             .map(str::to_owned)
             .or_else(|| self.lists.last().and_then(|l| l.0.clone()));
-        self.lists.push((style, false));
+        let num = match &style {
+            Some(name) if self.lists.is_empty() => self.list_num(el, name),
+            _ => None,
+        };
+        self.lists.push((style, false, num));
         self.block(el, depth);
         self.lists.pop();
     }
 
+    /// The numbering instance of an outermost list with the style `name`: that of the list it
+    /// continues (§19.785 text:continue-list, §19.786 text:continue-numbering), else one that
+    /// starts again when the style was used before.
+    fn list_num(&mut self, el: &Element, name: &str) -> Option<i32> {
+        let before = self.lists_by_style.get(name).copied();
+        let continued = el
+            .attr(TEXT, "continue-list")
+            .and_then(|id| self.lists_by_id.get(id))
+            .copied();
+        let num = if let Some(num) = continued.filter(|n| self.of_style(name, *n)) {
+            num
+        } else if let Some(num) = before
+            .filter(|_| continued.is_some() || el.attr(TEXT, "continue-numbering") == Some("true"))
+        {
+            num
+        } else {
+            let known = self.list_ids.contains_key(name);
+            let own = self
+                .styles
+                .list_id(name, &mut self.list_ids, &mut self.numbering)?;
+            if before.is_some() {
+                self.restarted(own)
+            } else {
+                if let Some(other) = continued.filter(|_| !known) {
+                    self.share_definition(own, other);
+                }
+                own
+            }
+        };
+        self.lists_by_style.insert(name.to_owned(), num);
+        if let Some(id) = el.attr("http://www.w3.org/XML/1998/namespace", "id") {
+            self.lists_by_id.insert(id.to_owned(), num);
+        }
+        Some(num)
+    }
+
+    /// Whether the numbering instance `num` was made from the list style `name`.
+    fn of_style(&self, name: &str, num: i32) -> bool {
+        let of = |n: i32| self.numbering.abstract_of(n);
+        self.list_ids
+            .get(name)
+            .is_some_and(|own| of(*own).is_some() && of(*own) == of(num))
+    }
+
+    /// A numbering instance with the definition of `own` that starts again (ECMA-376 Part 1,
+    /// §17.9.26 startOverride); `own` itself when it has bullets only.
+    fn restarted(&mut self, own: i32) -> i32 {
+        let Some(definition) = self.numbering.abstract_of(own) else {
+            return own;
+        };
+        let starts: Vec<(u8, i32)> = self
+            .numbering
+            .abstracts
+            .iter()
+            .filter(|a| a.id == definition)
+            .flat_map(|a| &a.levels)
+            .filter(|l| l.format != NumFormat::Bullet)
+            .map(|l| (l.ilvl, l.start))
+            .collect();
+        if starts.is_empty() {
+            return own;
+        }
+        let id = self.numbering.next_num_id();
+        self.numbering.nums.push(Num {
+            id,
+            abstract_id: definition,
+            start_overrides: starts,
+        });
+        // The id is taken: a list style read later gets another one.
+        self.list_ids.insert(format!("\u{0}{id}"), id);
+        id
+    }
+
+    /// Lets `num` count with `other` when both have the same levels.
+    fn share_definition(&mut self, num: i32, other: i32) {
+        let n = &self.numbering;
+        let (Some(a), Some(b)) = (n.abstract_of(num), n.abstract_of(other)) else {
+            return;
+        };
+        let levels = |id: i32| n.abstracts.iter().find(|x| x.id == id).map(|x| &x.levels);
+        if a == b || levels(a) != levels(b) {
+            return;
+        }
+        self.numbering.abstracts.retain(|x| x.id != a);
+        for x in &mut self.numbering.nums {
+            if x.id == num {
+                x.abstract_id = b;
+            }
+        }
+    }
+
     /// The numbering of a list paragraph at the current depth.
     fn list_ref(&mut self) -> Option<NumRef> {
-        let name = self.lists.first()?.0.clone()?;
+        let num_id = self.lists.first()?.2?;
         let ilvl = u8::try_from(self.lists.len() - 1).ok().filter(|l| *l < 9)?;
-        let num_id = self
-            .styles
-            .list_id(&name, &mut self.list_ids, &mut self.numbering)?;
         Some(NumRef { num_id, ilvl })
     }
 
@@ -2401,6 +3109,14 @@ impl Reader<'_> {
         }
     }
 
+    /// The tracked changes of the cell `e`.
+    fn cell_changes(&mut self, e: &Element, props: &mut CellProps) {
+        let styles = self.styles;
+        crate::odt_revision::read_cell(e, props, &mut self.revisions, |style| {
+            cell_props(styles.resolve("table-cell", Some(style)).table)
+        });
+    }
+
     /// `table:table` (§9.1.2) → a table: spans and covered cells (§9.1.4, §9.1.5) become grid
     /// spans and vertical merges.
     fn table(&mut self, el: &Element, depth: usize) {
@@ -2437,14 +3153,16 @@ impl Reader<'_> {
                             skip -= 1;
                         } else if let Some(&(rest, span)) = down.get(g).filter(|d| d.0 > 0) {
                             let _ = rest;
+                            let mut props = CellProps {
+                                grid_span: u32::try_from(span).unwrap_or(1),
+                                v_merge: Some(VMerge::Continue),
+                                // Each part of a merged cell draws its own sides.
+                                borders: merged.get(&g).cloned(),
+                                ..CellProps::default()
+                            };
+                            self.cell_changes(c, &mut props);
                             cells.push(Cell {
-                                props: CellProps {
-                                    grid_span: u32::try_from(span).unwrap_or(1),
-                                    v_merge: Some(VMerge::Continue),
-                                    // Each part of a merged cell draws its own sides.
-                                    borders: merged.get(&g).cloned(),
-                                    ..CellProps::default()
-                                },
+                                props,
                                 blocks: vec![Block::Paragraph(Paragraph::new(
                                     ParaProps::default(),
                                     Vec::new(),
@@ -2474,17 +3192,13 @@ impl Reader<'_> {
                             Vec::new(),
                         )));
                     }
-                    let cell = Cell {
-                        props: CellProps {
-                            grid_span: u32::try_from(span).unwrap_or(1),
-                            v_merge: (rows_down > 1).then_some(VMerge::Restart),
-                            shading: cs.background,
-                            v_align: cs.v_align,
-                            borders: cs.borders,
-                            ..CellProps::default()
-                        },
-                        blocks,
+                    let mut props = CellProps {
+                        grid_span: u32::try_from(span).unwrap_or(1),
+                        v_merge: (rows_down > 1).then_some(VMerge::Restart),
+                        ..cell_props(cs)
                     };
+                    self.cell_changes(c, &mut props);
+                    let cell = Cell { props, blocks };
                     let n = repeat(c, "number-columns-repeated").min(MAX_TABLE_CELLS);
                     for _ in 0..n {
                         if g >= MAX_TABLE_CELLS {
@@ -2520,20 +3234,34 @@ impl Reader<'_> {
                     d.0 -= 1;
                 }
             }
-            rows.push(Row {
-                props: RowProps {
-                    header,
-                    cant_split: rs.keep_together,
-                    height: rs.row_height,
-                    ..RowProps::default()
-                },
-                cells,
-            });
+            let mut props = RowProps {
+                header,
+                cant_split: rs.keep_together,
+                height: rs.row_height,
+                ..RowProps::default()
+            };
+            crate::odt_revision::read_row(re, &mut props, &mut self.revisions);
+            rows.push(Row { props, cells });
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
         let [l, r, top, bottom] = padding.unwrap_or(DEFAULT_PADDING);
+        // §9.1.13 table:title, §9.1.14 table:desc
+        let words = |n: &str| {
+            el.child(TABLE, n)
+                .map(flat_text)
+                .filter(|t| !t.trim().is_empty())
+        };
         self.push(Block::Table(Table {
             props: TableProps {
+                width: ts.table.width,
+                caption: words("title"),
+                description: words("desc"),
+                // ECMA-376 Part 1, §17.4.1 bidiVisual
+                unknown: if ts.table.right_to_left {
+                    vec![bo_model::Raw::new("<w:bidiVisual/>", 0)]
+                } else {
+                    Vec::new()
+                },
                 align: ts.table.align,
                 indent: ts.table.indent,
                 cell_margin: ([l, r] != DEFAULT_PADDING[..2]).then_some((l, r)),
@@ -2596,6 +3324,17 @@ impl Reader<'_> {
     }
 }
 
+/// The model's properties of a cell style.
+fn cell_props(cs: TableBits) -> CellProps {
+    CellProps {
+        shading: cs.background,
+        v_align: cs.v_align,
+        text_direction: cs.direction,
+        borders: cs.borders,
+        ..CellProps::default()
+    }
+}
+
 /// Read an `.odt` package.
 pub fn read_odt(bytes: &[u8]) -> Result<Document> {
     let pkg = OdfPackage::read(bytes)?;
@@ -2636,6 +3375,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         }],
         cells: Vec::new(),
         lists: Vec::new(),
+        lists_by_id: HashMap::new(),
+        lists_by_style: HashMap::new(),
         list_ids: styles.list_ids.clone(),
         numbering: styles.numbering.clone(),
         section_masters: vec![None],
@@ -2646,10 +3387,16 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         comments: Vec::new(),
         open_comments: HashMap::new(),
         changes: read_changes(text),
+        threads: Vec::new(),
         ins: None,
+        format: None,
+        revisions: FIRST_OWN_ID,
         bookmark_ids: HashMap::new(),
         inline: vec![false],
         after_inline: false,
+        fields: Vec::new(),
+        paragraphs: 0,
+        count: 0,
         line_restarts: Vec::new(),
         pkg: &pkg,
         media: RefCell::new(Media::default()),
@@ -2741,6 +3488,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
     }
     // Headers and footers of each section's master page (§16.9–§16.11).
     let mut even_and_odd = false;
+    let mut pages = bo_model::PagesSettings::default();
+    let mut background = None;
     if let Some(root) = &styles_root {
         let default_master = styles.masters.first().map(|(n, _)| n.clone());
         let masters = std::mem::take(&mut reader.section_masters);
@@ -2750,6 +3499,13 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 reader.sections.get_mut(i),
             ) {
                 sec.page_borders = styles.page_borders(n);
+                if let Some(x) = styles.page_extra(n) {
+                    sec.layout.gutter = x.gutter;
+                    sec.text_direction = x.direction;
+                    pages.gutter_at_top |= x.gutter_at_top;
+                    pages.mirror_margins |= x.mirrored;
+                    background = background.or(x.background);
+                }
                 if let Some(f) = styles.page_format(n) {
                     sec.layout.page_number_format = f;
                 }
@@ -2766,11 +3522,22 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             else {
                 continue;
             };
+            // §19.475 style:display: a header or footer that is switched off.
+            let shown = |tag: &str| {
+                m.child(STYLE, tag).is_some_and(|el| {
+                    el.attr(STYLE, "display") != Some("false")
+                        && el.attr(crate::ns::BO, "absent") != Some("true")
+                })
+            };
             let mut region = |tag: &str| {
-                let el = m.child(STYLE, tag)?;
-                if el.attr(STYLE, "display") == Some("false") {
+                let el = m
+                    .child(STYLE, tag)
+                    .or_else(|| m.child(crate::ns::BO, tag))?;
+                if !shown(tag) && (!tag.contains('-') || el.elements().next().is_none()) {
                     return None;
                 }
+                // §5.5.2: the changes of a header are its own.
+                reader.changes = read_changes(el);
                 reader.cells.push(Vec::new());
                 reader.block(el, 0);
                 reader.cells.pop()
@@ -2785,15 +3552,16 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 even: region("footer-left"),
                 first: region("footer-first"),
             };
-            even_and_odd |= headers.even.is_some() || footers.even.is_some();
+            even_and_odd |= shown("header-left") || shown("footer-left");
             if let Some(sec) = reader.sections.get_mut(i) {
-                sec.title_page = headers.first.is_some() || footers.first.is_some();
+                sec.title_page = shown("header-first") || shown("footer-first");
                 sec.headers = headers;
                 sec.footers = footers;
             }
         }
     }
-    Ok(Document {
+    link_threads(&mut reader.comments, &reader.threads);
+    let mut doc = Document {
         media: reader.media.into_inner().parts,
         numbering: reader.numbering,
         even_and_odd_headers: even_and_odd,
@@ -2806,8 +3574,144 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         styles: styles.sheet.clone(),
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,
+        pages,
+        design: bo_model::DocDesign {
+            background,
+            display_background_shape: background.is_some(),
+            ..bo_model::DocDesign::default()
+        },
+        hyphenation: if styles.hyphenation.auto {
+            styles.hyphenation
+        } else {
+            bo_model::Hyphenation::default()
+        },
         ..Document::default()
-    })
+    };
+    own_scripts(&mut doc);
+    Ok(doc)
+}
+
+/// Comments of a thread know each other by the id of their last paragraph (`w14:paraId`,
+/// [MS-DOCX] §2.5.4.1 commentEx).
+fn link_threads(comments: &mut [bo_model::Comment], names: &[(String, String)]) {
+    if !comments.iter().any(|c| c.done) && names.iter().all(|(_, p)| p.is_empty()) {
+        return;
+    }
+    let ids: Vec<String> = (1..=comments.len()).map(|i| format!("{i:08X}")).collect();
+    let by_name: HashMap<&str, usize> = names
+        .iter()
+        .enumerate()
+        .filter(|(_, (n, _))| !n.is_empty())
+        .map(|(i, (n, _))| (n.as_str(), i))
+        .collect();
+    for (i, (c, (_, parent))) in comments.iter_mut().zip(names).enumerate() {
+        c.para_id = Some(ids[i].clone());
+        c.parent_para_id = by_name
+            .get(parent.as_str())
+            .filter(|p| **p != i)
+            .map(|p| ids[*p].clone());
+    }
+}
+
+/// ODF names the font of every script, most often the same one; the model names the East Asian
+/// and complex script fonts only where they are not the Latin one (ECMA-376 Part 1,
+/// §17.3.2.26). Drops those of the document that say nothing new.
+fn own_scripts(doc: &mut Document) {
+    fn settle(r: &mut RunProps, base: &RunProps) {
+        let latin = r.font.as_ref().or(base.font.as_ref()).cloned();
+        for (own, inherited) in [
+            (&mut r.font_east_asia, &base.font_east_asia),
+            (&mut r.font_cs, &base.font_cs),
+        ] {
+            if own.is_some() && *own == latin && inherited.is_none() {
+                *own = None;
+            }
+        }
+    }
+    fn blocks(blocks: &mut [Block], sheet: &bo_model::StyleSheet, base: &RunProps) {
+        for b in blocks {
+            match b {
+                Block::Paragraph(p) => {
+                    let id = p.props.style.as_deref().or_else(|| {
+                        sheet
+                            .default_of(bo_model::StyleKind::Paragraph)
+                            .map(|s| s.id.as_str())
+                    });
+                    let around = id
+                        .map(|id| sheet.resolve_paragraph(id).1)
+                        .unwrap_or_default()
+                        .inherit(base);
+                    for r in &mut p.runs {
+                        match &r.props.style {
+                            Some(id) => {
+                                let around = sheet.resolve_character(id).inherit(&around);
+                                settle(&mut r.props, &around);
+                            }
+                            None => settle(&mut r.props, &around),
+                        }
+                        for c in &mut r.content {
+                            if let RunContent::Image(i) = c {
+                                if let Some(t) = i.shape.as_mut().and_then(|s| s.text.as_mut()) {
+                                    blocks_of(t, sheet, base);
+                                }
+                            }
+                        }
+                    }
+                }
+                Block::Table(t) => {
+                    for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
+                        blocks_of(&mut c.blocks, sheet, base);
+                    }
+                }
+                Block::Opaque(_) => {}
+            }
+        }
+    }
+    use blocks as blocks_of;
+    settle(&mut doc.default_run, &RunProps::default());
+    // Styles from the root of each chain down: a style's own base is settled before it.
+    let depth: Vec<usize> = doc
+        .styles
+        .styles
+        .iter()
+        .map(|s| doc.styles.chain(&s.id).len())
+        .collect();
+    let mut order: Vec<usize> = (0..depth.len()).collect();
+    order.sort_by_key(|i| depth[*i]);
+    for i in order {
+        let base = match doc.styles.styles[i].based_on.clone() {
+            Some(id) => doc.styles.resolve_paragraph(&id).1,
+            None => RunProps::default(),
+        }
+        .inherit(&doc.default_run);
+        settle(&mut doc.styles.styles[i].rpr, &base);
+    }
+    let (sheet, base) = (&doc.styles, &doc.default_run);
+    for s in &mut doc.sections {
+        blocks(&mut s.blocks, sheet, base);
+        for h in [&mut s.headers, &mut s.footers] {
+            for b in [&mut h.default, &mut h.first, &mut h.even]
+                .into_iter()
+                .flatten()
+            {
+                blocks(b, sheet, base);
+            }
+        }
+    }
+    for b in doc.footnotes.values_mut().chain(doc.endnotes.values_mut()) {
+        blocks(b, sheet, base);
+    }
+    for c in &mut doc.comments {
+        blocks(&mut c.blocks, sheet, base);
+    }
+    for l in doc
+        .numbering
+        .abstracts
+        .iter_mut()
+        .flat_map(|a| &mut a.levels)
+    {
+        settle(&mut l.rpr, base);
+    }
 }
 
 /// A positive count attribute of the table namespace (1 when absent or invalid).

@@ -62,7 +62,9 @@ test('every drawn shape is selected and opens Shape Format', async ({ page }) =>
     await expect(tab(page, 'Shape Format')).toHaveAttribute('aria-selected', 'true');
     const handles = page.getByTestId('object-handles');
     await expect(handles).toHaveCount(1);
-    await expect(handles.locator('> *')).toHaveCount(8);
+    // Eight sizing handles, and the one that turns the shape.
+    await expect(handles.locator('> *')).toHaveCount(9);
+    await expect(handles.getByTestId('object-knob')).toHaveCount(1);
   }
 });
 

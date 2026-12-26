@@ -77,9 +77,15 @@ fn is_group(item: &RunContent) -> bool {
         if img.shape.is_none() && bo_model::diagram::is_group_name(&img.media))
 }
 
-/// What the Arrange commands act on: a picture, a shape, a text box or a group.
+/// Hand drawing ([`bo_model::ink`]).
+fn is_ink(item: &RunContent) -> bool {
+    matches!(item, RunContent::Image(img)
+        if img.shape.is_none() && bo_model::ink::is_ink_name(&img.media))
+}
+
+/// What the Arrange commands act on: a picture, a shape, a text box, a group or ink.
 fn is_object(item: &RunContent) -> bool {
-    is_picture(item) || is_shape(item) || is_group(item)
+    is_picture(item) || is_shape(item) || is_group(item) || is_ink(item)
 }
 
 /// [`picture_index`] for the objects `pick` accepts.
@@ -220,6 +226,15 @@ impl Session {
             RunContent::Image(img) => Some(*img),
             _ => None,
         }
+    }
+
+    /// (paragraph id, byte offset) of the object the Arrange commands act on.
+    pub fn tools_object_position(&self) -> Option<(usize, usize)> {
+        let (id, k) = self.object_target_of(is_object)?;
+        let p = bo_model::index::para_by_id(&self.doc, id)?;
+        // The spans are the content items in order, like the atoms.
+        let (_, spans) = bo_model::index::para_index(p);
+        Some((id, spans.get(k)?.start))
     }
 
     /// Size, turn and anchoring of the object the Arrange commands act on.

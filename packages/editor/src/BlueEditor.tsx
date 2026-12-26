@@ -244,6 +244,8 @@ import {
   viewTab,
   type DocRibbonContext,
 } from './docRibbonTabs';
+import { DocDrawHub, registerDocDrawCommands, useDocDraw } from './draw/docDraw';
+import { docDrawTab, inkGroup } from './draw/docDrawTab';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import {
@@ -283,7 +285,10 @@ import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
 import { odtToHtml } from './odtToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
-import { DOC_SHAPES, ShapesMenu } from './ShapesMenu';
+import { ShapesMenu } from './ShapesMenu';
+import { shapeTool } from './shapeFormat/catalog';
+import { DrawingLayoutDialog } from './shapeFormat/LayoutDialog';
+import { useDrawingPreview } from './shapeFormat/livePreview';
 import { insertDocTextBox, TextBoxMenu } from './TextBoxMenu';
 import { insertDocWordArt, WordArtMenu } from './WordArtMenu';
 import { MergeCheckDialog } from './MergeCheckDialog';
@@ -368,8 +373,6 @@ import {
   FieldDialog,
   ControlDialog,
   ControlBar,
-  DrawingSizeDialog,
-  PicturePositionDialog,
   AlignTabDialog,
 } from './DocDialogs';
 import { ControlPropsDialog, FieldCodeDialog, FieldPromptDialog } from './FieldControlDialogs';
@@ -536,6 +539,7 @@ export interface BlueEditorProps {
 }
 
 const ICON = 20;
+const NO_PAGES: DocInfo['pages'] = [];
 const SMALL = 16;
 /** Room the docked reviewing pane takes from the pages (CSS px, see ReviewingPane.module.css). */
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
@@ -1262,6 +1266,11 @@ function EditorInner({
     () => (activePane.current === 1 && splitView.current) || view.current,
     [],
   );
+  /** The panes that show the document (the Draw tab lays its pages over them). */
+  const drawViews = useCallback(
+    () => [view.current, splitView.current].filter((v): v is DocumentView => !!v),
+    [],
+  );
   // Engine + view lifecycle.
   useEffect(() => {
     if (app !== 'doc' || !viewHost.current) return;
@@ -1399,9 +1408,9 @@ function EditorInner({
         splitView.current?.setMathMarks(m ?? null);
       },
       scrollToStart: () => activeView()?.scrollToStart(),
-      setObjectHandles: (frame, sizes) => {
-        v.setObjectHandles(frame, sizes);
-        splitView.current?.setObjectHandles(frame, sizes);
+      setObjectHandles: (frame, sizes, turn) => {
+        v.setObjectHandles(frame, sizes, turn);
+        splitView.current?.setObjectHandles(frame, sizes, turn);
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
@@ -1946,6 +1955,7 @@ function EditorInner({
     tLatest.current = t;
   }, [t]);
   const [pictureHub] = useState(() => new PictureActionsHub());
+  const [drawHub] = useState(() => new DocDrawHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
   const armDraw = useCallback(
@@ -1953,6 +1963,7 @@ function EditorInner({
       const c = controller.current;
       const host = viewHost.current;
       if (!c) return;
+      drawHub.get()?.putDown();
       host?.setAttribute('data-draw', cmd === 'select' ? 'select' : '');
       c.armDraw(cmd, () => {
         host?.removeAttribute('data-draw');
@@ -1967,7 +1978,7 @@ function EditorInner({
       });
       if (typeof cmd === 'string') store.setState({ drawTool: cmd });
     },
-    [store],
+    [store, drawHub],
   );
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
@@ -4623,6 +4634,11 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
       run: () => store.setState({ dialog: 'drawingSize' }),
     });
+    r.register({
+      id: 'picture.wrapOptions',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: () => store.setState({ dialog: 'drawingWrap' }),
+    });
     // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
     // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
     // They act on shapes, text boxes and groups too; what is in line with the text has no layer
@@ -4698,6 +4714,7 @@ function EditorInner({
     );
     // Embedded / linked workbooks (CORE-EMBED-001).
     registerObjectCommands(r, hasDoc, () => objectHub.get());
+    registerDocDrawCommands(r, drawHub);
     return r;
   }, [
     acceptAutoText,
@@ -4715,6 +4732,7 @@ function EditorInner({
     printLayoutPdf,
     pictureHub,
     objectHub,
+    drawHub,
     recorder,
     translateLink,
     aiLink,
@@ -4862,6 +4880,13 @@ function EditorInner({
     },
     [store],
   );
+  /** Galleries of Shape Format and Picture Format shown on the page before they are applied. */
+  const drawingPreview = useDrawingPreview({
+    query: queryCommand,
+    boxOnScreen: pageBoxOnScreen,
+    viewport: useCallback(() => view.current?.scroller.getBoundingClientRect() ?? null, []),
+    edit: state.edit,
+  });
   /** The diagram's frame on screen (viewport px): where the engine laid it out. */
   const smartBox = useCallback(() => pageBoxOnScreen(docSmart?.frame), [pageBoxOnScreen, docSmart]);
   // The current shape's box (page points), marked inside the frame.
@@ -5397,13 +5422,8 @@ function EditorInner({
     />
   );
   /** A click or a drag on the page draws the shape. */
-  const insertShape = (shape: (typeof DOC_SHAPES)[number]) => {
-    armDraw({
-      cmd: 'insertShape',
-      preset: shape.preset,
-      width: shape.size[0],
-      height: shape.size[1],
-    });
+  const insertShape = (id: string) => {
+    armDraw(shapeTool(id));
     focusDoc();
   };
   /** Header & Footer › Previous / Next: the nearest page showing another header or footer. */
@@ -5484,6 +5504,28 @@ function EditorInner({
       />,
     ),
   ];
+  // Hand drawing on the pages (Draw tab, CORE-INK-001).
+  const draw = useDocDraw({
+    t,
+    hub: drawHub,
+    enabled:
+      app === 'doc' &&
+      !!state.doc &&
+      state.viewMode === 'print' &&
+      !state.edit?.story &&
+      !state.security?.readOnly,
+    document: state.doc ? documentSeq : null,
+    pages: state.doc?.pages ?? NO_PAGES,
+    page: state.page,
+    zoom: state.zoom,
+    revision: state.layoutVersion,
+    views: drawViews,
+    run: runCommand,
+    read: queryCommand,
+    onTool: () => controller.current?.cancelDraw(),
+    focus: () => activeView()?.focus(),
+    notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
+  });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
   const docRibbon: DocRibbonContext = {
     t,
@@ -5527,11 +5569,13 @@ function EditorInner({
   };
   // The callbacks of the context read refs when a command runs, never while rendering.
   /* eslint-disable react-hooks/refs */
+  const review = reviewTab(docRibbon);
   const docTabs = {
     design: designTab(docRibbon),
     layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
     references: referencesTab(docRibbon),
-    review: reviewTab(docRibbon),
+    review: { ...review, groups: [...review.groups, inkGroup(docRibbon)] },
+    draw: docDrawTab(docRibbon, draw.state),
     view: viewTab(docRibbon),
     searchOnly: searchOnlyTab(docRibbon),
   };
@@ -5547,6 +5591,7 @@ function EditorInner({
               (await queryCommand({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture
                 ?.previews ?? null,
             onResize: (width, height) => void runFocus({ cmd: 'pictureSize', width, height }),
+            preview: drawingPreview.show,
           }),
         },
       ]
@@ -5571,16 +5616,19 @@ function EditorInner({
       ? [
           shapeTab(docRibbon, {
             onShape: insertShape,
-            steps: (cmds) => {
+            preview: drawingPreview.show,
+            onPictureFill: () =>
               void (async () => {
-                await controller.current?.atomic(async (s) => {
-                  const since = (await s.run({ cmd: 'historyLen' }))?.count;
-                  for (const cmd of cmds) await s.run(cmd);
-                  if (since !== undefined) await s.run({ cmd: 'mergeHistory', since });
-                });
-                view.current?.focus();
-              })();
-            },
+                try {
+                  const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+                  if (file) await runFocus({ cmd: 'shapePictureFill', data: toBase64(file.bytes) });
+                } catch (e) {
+                  fail('errors.open', e);
+                }
+              })(),
+            loadWarps: async () =>
+              (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
+            steps: (cmds) => void runFocus({ cmd: 'drawingSteps', steps: cmds }),
           }),
         ]
       : [];
@@ -6287,6 +6335,7 @@ function EditorInner({
         },
       ],
     },
+    docTabs.draw,
     docTabs.design,
     docTabs.layout,
     docTabs.references,
@@ -7050,6 +7099,7 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
+            {draw.layer}
             {splitOn && (
               <>
                 <div
@@ -7235,24 +7285,21 @@ function EditorInner({
             )}
             {picture.dialogs}
             {objects.dialogs}
-            {state.dialog === 'picturePosition' && (
-              <PicturePositionDialog
-                format={fs}
-                run={runCommand}
-                language={state.language}
-                onClose={closeDialog}
-              />
-            )}
-            {state.dialog === 'drawingSize' && fs?.drawing && (
-              <DrawingSizeDialog
-                drawing={fs.drawing}
-                turns={!fs.groupTools}
-                onReset={
-                  fs.pictureTools
-                    ? () => void registry.execute('picture.resetSize', store.getState())
-                    : undefined
+            {drawingPreview.overlay}
+            {(state.dialog === 'picturePosition' ||
+              state.dialog === 'drawingWrap' ||
+              state.dialog === 'drawingSize') && (
+              <DrawingLayoutDialog
+                tab={
+                  state.dialog === 'drawingSize'
+                    ? 'size'
+                    : state.dialog === 'drawingWrap'
+                      ? 'wrap'
+                      : 'position'
                 }
                 run={runCommand}
+                query={queryCommand}
+                onError={(code) => fail('drawingLayout.failed', code)}
                 language={state.language}
                 onClose={closeDialog}
               />

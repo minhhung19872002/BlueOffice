@@ -31,13 +31,18 @@ mod controls_icon;
 pub mod custom_xml;
 pub mod design;
 pub mod doc_bookmarks17;
+mod doc_canvas;
 pub mod doc_chart;
+mod doc_drawing_layout;
+mod doc_drawing_steps;
 mod doc_group;
+pub mod doc_ink;
 pub mod doc_lists;
 pub mod doc_objects;
 mod doc_ole;
 pub mod doc_picstyle;
 mod doc_picture;
+mod doc_preview;
 pub mod doc_shapestyle;
 pub mod doc_smartart;
 pub mod doc_styles;
@@ -317,6 +322,8 @@ pub struct Engine {
     /// View display lists draw the header's decorative art (text watermarks) faded, as
     /// the reference does on screen while the body is edited (layout round 11).
     header_fade: bool,
+    /// Review › Hide Ink of BlueDoc (a view setting, not saved).
+    hide_ink: bool,
     words: WordCount,
     /// Display lists of the open presentation's slides.
     display: Option<DisplayList>,
@@ -705,6 +712,7 @@ impl Engine {
         self.pres = None;
         self.images.clear();
         self.smartart_png.clear();
+        self.hide_ink = false;
         if let Some(s) = &self.session {
             self.smartart_png.refresh(s.doc(), &mut self.fonts);
         }
@@ -945,6 +953,7 @@ impl Engine {
         self.page_markup.clear();
         self.print_cache.clear();
         self.smartart_png.clear();
+        self.hide_ink = false;
         self.hf = None;
         self.note = None;
         self.textbox = None;
@@ -1244,7 +1253,7 @@ impl Engine {
             let faded = self.header_fade.then(|| faded_header_art(page)).flatten();
             let mut list = build_page_list(faded.as_ref().unwrap_or(page), &self.fonts);
             // Charts are drawn as vectors (CORE-CHART-007 in BlueDoc).
-            self.smartart_png.vectorize(&mut list);
+            self.smartart_png.vectorize(&mut list, self.hide_ink);
             list
         }))
     }

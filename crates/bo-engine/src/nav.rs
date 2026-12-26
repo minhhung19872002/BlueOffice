@@ -383,6 +383,23 @@ pub(crate) fn on_frame_border(sx: f32, sy: f32, w: f32, h: f32, x: f32, y: f32) 
     inside_outer && !inside_inner
 }
 
+/// Turn of a drawing object in degrees clockwise, 0 to 360 (§20.1.7.6 xfrm rot).
+pub(crate) fn turn_degrees(img: &bo_model::Image) -> f32 {
+    ((f64::from(img.rotation) / 60_000.0).rem_euclid(360.0)) as f32
+}
+
+/// Page point (`x`, `y`) turned back about the centre of `frame` (`[x, y, w, h]`), which is
+/// turned by `degrees`: it can then be compared with the frame before the turn.
+pub(crate) fn turned_back(frame: [f32; 4], degrees: f32, x: f32, y: f32) -> (f32, f32) {
+    if degrees == 0.0 {
+        return (x, y);
+    }
+    let (cx, cy) = (frame[0] + frame[2] / 2.0, frame[1] + frame[3] / 2.0);
+    let (sin, cos) = (-degrees).to_radians().sin_cos();
+    let (dx, dy) = (x - cx, y - cy);
+    (cx + dx * cos - dy * sin, cy + dx * sin + dy * cos)
+}
+
 /// A drawing shape selected by a click (round 22, like the reference word processor): a
 /// click on the border of any shape, or anywhere inside a shape without a text box,
 /// selects the whole object instead of placing the caret.
@@ -413,12 +430,14 @@ pub fn shape_at(
         if *para == LineSource::NO_PARA || *layer == bo_layout::Layer::Back {
             return None;
         }
+        let img = s.drawing(*para as usize, *at as usize)?;
+        // A turned shape: the box is the one before the turn.
+        let (x, y) = turned_back([*sx, *sy, *w, *h], turn_degrees(img), x, y);
         let inside = x >= *sx && x <= sx + w && y >= *sy && y <= sy + h;
         let border = on_frame_border(*sx, *sy, *w, *h, x, y);
         if !inside && !border {
             return None;
         }
-        let img = s.drawing(*para as usize, *at as usize)?;
         let text_box = img.shape.as_ref().is_some_and(|sh| sh.text.is_some());
         (border || !text_box)
             .then(|| s.drawing_selection(*para as usize, *at as usize))

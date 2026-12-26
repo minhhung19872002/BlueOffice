@@ -1555,7 +1555,8 @@ fn read_run(
                     .contains(":wsp")
                     .then(|| drawing_shape(&raw.xml, ctx, media))
                     .flatten();
-                match drawing_group(&raw.xml, ctx, media)
+                match drawing_ink(&raw.xml, ctx, media)
+                    .or_else(|| drawing_group(&raw.xml, ctx, media))
                     .or(shape_first)
                     .or(img)
                     .or_else(|| drawing_shape(&raw.xml, ctx, media))
@@ -1570,7 +1571,8 @@ fn read_run(
             // (DrawingML choice or VML fallback), else verbatim.
             b"AlternateContent" if s => {
                 let raw = capture(r, true, before)?;
-                match drawing_group(&raw.xml, ctx, media)
+                match drawing_ink(&raw.xml, ctx, media)
+                    .or_else(|| drawing_group(&raw.xml, ctx, media))
                     .or_else(|| alternate_content_picture(&raw.xml, ctx, media))
                     .or_else(|| drawing_shape(&raw.xml, ctx, media))
                 {
@@ -1774,6 +1776,8 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
     let fp = if img.shape.is_some() {
         img.format = None;
         crate::shape::shape_fingerprint(&img)
+    } else if bo_model::ink::is_ink_name(&img.media) {
+        crate::ink::ink_fingerprint(&img)
     } else {
         // Adjustments and crop shape of the picture (CORE-PIC-001).
         let read_format = img.format.take();
@@ -1880,31 +1884,42 @@ fn txbx_blocks(
 
 /// A group of preset shapes with text (`wpg:wgp`, [MS-ODRAWXML] wordprocessingGroup) in the XML of
 /// a `w:drawing` or `mc:AlternateContent`: its shapes become the media of a shape group
-/// (`bo_model::diagram::group_name`, see the `group` module), drawn as they are. Other groups
-/// (pictures, canvases, custom geometry) keep the handling they had.
+/// (`bo_model::diagram::group_name`, see the `group` module), drawn as they are; a
+/// canvas (`wpc:wpc`, [MS-ODRAWXML] wordprocessingCanvas) becomes one too, see the `canvas` module.
+/// Others keep the handling they had.
 fn drawing_group(
     xml: &str,
     ctx: &Ctx<'_>,
     media: &mut BTreeMap<String, Arc<Vec<u8>>>,
 ) -> Option<Image> {
     use crate::shape::find_local;
-    if !xml.contains(":wgp") {
+    if !xml.contains(":wgp") && !xml.contains(":wpc") {
         return None;
     }
     let dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
-    if find_local(&dom, "wpc").is_some() {
-        return None;
-    }
-    let wgp = find_local(&dom, "wgp")?;
+    let canvas = find_local(&dom, "wpc");
     let mut pictures: Vec<String> = Vec::new();
+    let mut inks: Vec<(String, Arc<Vec<u8>>)> = Vec::new();
     let tree = {
         let mut blip = |rid: &str| {
             let name = ctx.target(rid)?;
-            ctx.pkg.part(&name)?;
+            let data = &ctx.pkg.part(&name)?.data;
+            if canvas.is_some() && crate::ink::is_ink(data) {
+                let key = ink_key(&name, data, ctx, media, &inks);
+                inks.push((key.clone(), Arc::new(data.clone())));
+                return Some(key);
+            }
             pictures.push(name.clone());
             Some(name)
         };
-        crate::group::drawing_from_wgp(wgp, &mut blip)?
+        if let Some(wpc) = canvas {
+            // §20.4.2.7 extent: the space of what is on the canvas.
+            let e = find_local(&dom, "extent")?;
+            let side = |a: &str| e.attr(a)?.parse::<i64>().ok().filter(|v| *v > 0);
+            crate::group::drawing_from_wpc(wpc, (side("cx")?, side("cy")?), &mut blip)?
+        } else {
+            crate::group::drawing_from_wgp(find_local(&dom, "wgp")?, &mut blip)?.into_bytes()
+        }
     };
     // Position and extent from the DrawingML container (§20.4.2.3 / §20.4.2.8).
     let mut r = XmlReader::new(xml.as_bytes(), &ctx.part);
@@ -1933,9 +1948,68 @@ fn drawing_group(
         }
         n += 1;
     };
-    media.insert(group.clone(), Arc::new(tree.into_bytes()));
+    media.insert(group.clone(), Arc::new(tree));
+    media.extend(inks);
     img.media = group;
     img.shape = None;
+    Some(img)
+}
+
+/// The media name of the ink part `name` holding `data`: its own, or one of ink's when it is none.
+fn ink_key(
+    name: &str,
+    data: &[u8],
+    ctx: &Ctx<'_>,
+    media: &BTreeMap<String, Arc<Vec<u8>>>,
+    more: &[(String, Arc<Vec<u8>>)],
+) -> String {
+    let mut key = name.to_owned();
+    let mut n = 1;
+    while !bo_model::ink::is_ink_name(&key)
+        || (key != name
+            && (ctx.pkg.part(&key).is_some()
+                || media.get(&key).is_some_and(|b| b.as_slice() != data)
+                || more.iter().any(|(k, b)| *k == key && b.as_slice() != data)))
+    {
+        key = bo_model::ink::ink_name("/word", n);
+        n += 1;
+    }
+    key
+}
+
+/// Ink (`w14:contentPart`) in the XML of a `w:drawing` or `mc:AlternateContent`: its InkML part
+/// is the frame's media (see the `ink` module).
+fn drawing_ink(
+    xml: &str,
+    ctx: &Ctx<'_>,
+    media: &mut BTreeMap<String, Arc<Vec<u8>>>,
+) -> Option<Image> {
+    let name_in_file = ctx.target(&crate::ink::content_part_rid(xml, &ctx.part)?)?;
+    let data = &ctx.pkg.part(&name_in_file)?.data;
+    if !crate::ink::is_ink(data) {
+        return None;
+    }
+    // Position and extent from the DrawingML container (§20.4.2.3 / §20.4.2.8).
+    let mut r = XmlReader::new(xml.as_bytes(), &ctx.part);
+    let mut img = loop {
+        match r.read().ok()? {
+            Event::Start(e) if name(&e) == b"drawing" => {
+                break read_drawing_frame(&mut r, ctx, media).ok()?;
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    if img.width.0 <= 0 || img.height.0 <= 0 {
+        return None;
+    }
+    let key = ink_key(&name_in_file, data, ctx, media, &[]);
+    media
+        .entry(key.clone())
+        .or_insert_with(|| Arc::new(data.clone()));
+    img.media = key;
+    img.shape = None;
+    img.format = None;
     Some(img)
 }
 
@@ -1948,7 +2022,7 @@ fn drawing_shape(
 ) -> Option<Image> {
     use crate::shape::{find_local, shape_from_wsp, vml_shape};
     let dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
-    // Groups and canvases (wpg:wgp, wpc:wpc) are not modelled: use the VML fallback.
+    // Groups and canvases (wpg:wgp, wpc:wpc) not read above: use the VML fallback.
     let grouped = find_local(&dom, "wgp").is_some() || find_local(&dom, "wpc").is_some();
     let wsp = (!grouped).then(|| find_local(&dom, "wsp")).flatten();
     let mut img = if let Some(wsp) = wsp {
@@ -2143,6 +2217,13 @@ fn read_drawing_frame(
                     relative_height: attr(&e, b"relativeHeight")
                         .and_then(|v| v.trim().parse().ok())
                         .unwrap_or(0),
+                    flags: bo_model::AnchorFlags {
+                        locked: attr(&e, b"locked").is_some_and(|v| v == "1" || v == "true"),
+                        no_overlap: attr(&e, b"allowOverlap")
+                            .is_some_and(|v| v == "0" || v == "false"),
+                        out_of_cell: attr(&e, b"layoutInCell")
+                            .is_some_and(|v| v == "0" || v == "false"),
+                    },
                     ..Default::default()
                 });
             }

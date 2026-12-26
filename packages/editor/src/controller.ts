@@ -10,8 +10,10 @@ import type {
   SelRect,
 } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
+import type { DocShapeTool } from './shapeFormat/catalog';
 import { DOC_REPEATABLE, RepeatTracker } from './repeat';
 import { clipboardHistory, type ClipboardHistory, type ClipItem } from './clipboard/history';
+import { GRIP, dragged, handleAt, inFrame, knobSide, onKnob, turnTo } from './objectHandles';
 import { CopyInFlight } from './clipboard/copyInFlight';
 import {
   DEFAULT_PASTE,
@@ -36,7 +38,11 @@ export interface EditView {
   /** Scroll to the top of the first page. */
   scrollToStart?(): void;
   /** Frame of the selected drawing object, with its sizing handles unless its text is edited. */
-  setObjectHandles?(frame: SelRect | null, sizes?: boolean): void;
+  setObjectHandles?(
+    frame: SelRect | null,
+    sizes?: boolean,
+    turn?: import('@blueoffice/canvas-host').ObjectTurn,
+  ): void;
   /** The caret for the screen-reader mirror (`edited`: the result changed the document). */
   setAccessibleSelection?(focus: EditResult['selection']['focus'], edited: boolean): void;
 }
@@ -45,42 +51,7 @@ export interface EditView {
  * selected instead; ADR-0015 addendum). */
 export const MATH_UNSUPPORTED = 'mathUnsupported';
 
-/** How near (points) a press must be to the edge or a sizing handle of an object. */
-const GRIP = 5;
-
-/**
- * The sizing handle of `d` at (`x`, `y`): which edges it moves (-1 left / top, 1 right / bottom,
- * 0 neither); `null` off the handles.
- */
-export function handleAt(
-  d: { x: number; y: number; w: number; h: number },
-  x: number,
-  y: number,
-): { ex: -1 | 0 | 1; ey: -1 | 0 | 1 } | null {
-  const on = (v: number, from: number, size: number): -1 | 0 | 1 | null =>
-    Math.abs(v - from) <= GRIP
-      ? -1
-      : Math.abs(v - from - size) <= GRIP
-        ? 1
-        : Math.abs(v - from - size / 2) <= GRIP
-          ? 0
-          : null;
-  const ex = on(x, d.x, d.w);
-  const ey = on(y, d.y, d.h);
-  return ex === null || ey === null || (ex === 0 && ey === 0) ? null : { ex, ey };
-}
-
-/** The frame of an object after its handle was dragged by (`dx`, `dy`). */
-export function resized(
-  d: { x: number; y: number; w: number; h: number },
-  { ex, ey }: { ex: -1 | 0 | 1; ey: -1 | 0 | 1 },
-  dx: number,
-  dy: number,
-): { x: number; y: number; w: number; h: number } {
-  const w = Math.max(8, d.w + ex * dx);
-  const h = Math.max(8, d.h + ey * dy);
-  return { x: ex < 0 ? d.x + d.w - w : d.x, y: ey < 0 ? d.y + d.h - h : d.y, w, h };
-}
+export { handleAt, resized } from './objectHandles';
 
 /** The selection is exactly an equation (not the caret after one) and no equation is being
  * edited in place: Enter / a double click open the equation dialog for it. */
@@ -95,6 +66,16 @@ export function equationSelected(r: EditResult | null | undefined): boolean {
  * single source of truth), applies each result to the view and reports it.
  * Mouse drags are coalesced so only the latest pointer position is sent.
  */
+/** What a drawing pointer inserts: a shape, with what the Shapes gallery adds to it. */
+type ShapeTool = Extract<EditCommand, { cmd: 'insertShape' }> &
+  Partial<Pick<DocShapeTool, 'line' | 'then'>>;
+
+/** The selection that is object `d`: one character of the text, three bytes of UTF-8. */
+const objectSelection = (d: DrawingInfo): EditResult['selection'] => ({
+  anchor: { p: d.para, o: d.at },
+  focus: { p: d.para, o: d.at + 3 },
+});
+
 /** The commands of an operation that runs as one unit (`DocController.atomic`). */
 export interface DocSteps {
   run(cmd: EditCommand): Promise<EditResult | null>;
@@ -193,7 +174,13 @@ export class DocController {
     this.view.setObjectHandles?.(
       d ? { page: d.page, x: d.x, y: d.y, w: d.w, h: d.h } : null,
       sizes,
+      d && this.turnOf(d),
     );
+  }
+
+  /** Turn of `d` and the side of its turning handle, for the view; a group has none. */
+  private turnOf(d: DrawingInfo, degrees = d.rotation) {
+    return degrees === undefined ? undefined : { degrees, knob: knobSide(d) };
   }
 
   /** Show a result produced elsewhere (a collaborator's edit): no scrolling to the caret. */
@@ -422,6 +409,8 @@ export class DocController {
     x: number;
     y: number;
     handle: ReturnType<typeof handleAt>;
+    /** From the turning handle: the side it is on. */
+    knob?: 'top' | 'bottom';
     moved: boolean;
   } | null = null;
 
@@ -482,15 +471,17 @@ export class DocController {
   /** Inserts the armed object with its frame from `from` to `to` (page points). */
   private async drawObject(
     steps: DocSteps,
-    cmd: Extract<EditCommand, { cmd: 'insertShape' }>,
+    { then, line, ...cmd }: ShapeTool,
     from: { page: number; x: number; y: number },
     to: { x: number; y: number },
   ): Promise<void> {
-    const dragged = Math.abs(to.x - from.x) >= 4 && Math.abs(to.y - from.y) >= 4;
-    const width = dragged ? Math.abs(to.x - from.x) : cmd.width;
-    const height = dragged ? Math.abs(to.y - from.y) : cmd.height;
-    const left = dragged ? Math.min(from.x, to.x) : from.x;
-    const top = dragged ? Math.min(from.y, to.y) : from.y;
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    // A line can be level or upright.
+    const drawn = line ? Math.hypot(dx, dy) >= 4 : Math.abs(dx) >= 4 && Math.abs(dy) >= 4;
+    const width = drawn ? Math.max(1, Math.abs(dx)) : cmd.width;
+    const height = drawn ? Math.max(1, Math.abs(dy)) : cmd.height;
+    const left = drawn ? Math.min(from.x, to.x) : from.x;
+    const top = drawn ? Math.min(from.y, to.y) : from.y;
     const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
     try {
       // The anchor goes to the paragraph under the press; the frame then moves to the point.
@@ -512,6 +503,13 @@ export class DocController {
           dx: left - d.x,
           dy: top - d.y,
         });
+      }
+      if (d && (then?.length || line)) {
+        // The commands act on the selected object.
+        await steps.run({ cmd: 'selectDrawing', selection: objectSelection(d) });
+        for (const c of then ?? []) await steps.run(c);
+        if (line && drawn && dx < 0) await steps.run({ cmd: 'pictureFlip', axis: 'horizontal' });
+        if (line && drawn && dy < 0) await steps.run({ cmd: 'pictureFlip', axis: 'vertical' });
       }
     } finally {
       if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
@@ -803,9 +801,15 @@ export class DocController {
       d &&
       d.page === e.page
     ) {
-      const handle = handleAt(d, e.x, e.y);
+      if (onKnob(d, e.x, e.y)) {
+        this.objectDrag = { d, x: e.x, y: e.y, handle: null, knob: knobSide(d), moved: false };
+        return;
+      }
+      // A turned object: its frame and handles turn with it.
+      const p = inFrame(d, e.x, e.y);
+      const handle = handleAt(d, p.x, p.y);
       const within = (by: number) =>
-        e.x >= d.x - by && e.x <= d.x + d.w + by && e.y >= d.y - by && e.y <= d.y + d.h + by;
+        p.x >= d.x - by && p.x <= d.x + d.w + by && p.y >= d.y - by && p.y <= d.y + d.h + by;
       const body = d.textBox ? within(GRIP) && !within(-GRIP) : within(0);
       if (handle || (body && d.anchored)) {
         this.objectDrag = { d, x: e.x, y: e.y, handle, moved: false };
@@ -816,13 +820,37 @@ export class DocController {
       const o = this.objectDrag;
       const dx = e.x - o.x;
       const dy = e.y - o.y;
+      if (o.knob) {
+        const degrees = turnTo(o.d, o.knob, e.x, e.y, e.shift);
+        if (e.type === 'drag') {
+          o.moved = true;
+          this.view.setObjectHandles?.(
+            { page: o.d.page, x: o.d.x, y: o.d.y, w: o.d.w, h: o.d.h },
+            true,
+            {
+              degrees,
+              knob: o.knob,
+            },
+          );
+          return;
+        }
+        this.objectDrag = null;
+        if (e.type === 'up') {
+          if (o.moved && degrees !== o.d.rotation)
+            void this.run({ cmd: 'setDrawingLayout', rotation: degrees });
+          else this.showHandles();
+          return;
+        }
+      }
+      // Shift, and a picture's corner always, keep the proportions.
       const to = o.handle
-        ? resized(o.d, o.handle, dx, dy)
+        ? dragged(o.d, o.handle, dx, dy, e.shift || !!o.d.picture)
         : { x: o.d.x + dx, y: o.d.y + dy, w: o.d.w, h: o.d.h };
       if (e.type === 'drag') {
         o.moved = true;
         // The frame shows where the object goes.
-        if (e.page === o.d.page) this.view.setObjectHandles?.({ page: o.d.page, ...to });
+        if (e.page === o.d.page)
+          this.view.setObjectHandles?.({ page: o.d.page, ...to }, true, this.turnOf(o.d));
         return;
       }
       this.objectDrag = null;

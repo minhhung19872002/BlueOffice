@@ -1617,6 +1617,9 @@ pub struct EditResult {
     /// Drawing objects of the document (`docObjects`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub objects: Option<Vec<crate::doc_objects::DocObject>>,
+    /// Hand drawing of the document (Draw tab commands).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ink: Option<Box<crate::doc_ink::DocInkOut>>,
     /// The picture at the selection (picture tools commands, CORE-PIC-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<Box<crate::picture_tools::PictureInfo>>,
@@ -1704,8 +1707,22 @@ impl crate::Engine {
             let r = self.doc_objects_result()?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        if let Some(r) = self.doc_drawing_steps_command(&v, now)? {
+            return Ok(r);
+        }
         if let Some(r) = self.doc_group_command(&v)? {
             return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Draw tab: ink (CORE-INK-001 in BlueDoc).
+        if let Some(r) = self.doc_ink_command(&v)? {
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // The Layout dialog of a drawing object and the live preview of the galleries.
+        if let Some(r) = self.doc_drawing_layout_command(&v, now.map(|ms| ms as i64))? {
+            return Ok(r);
+        }
+        if let Some(r) = self.doc_preview_command(&v) {
+            return Ok(r);
         }
         // Round 19: Picture Styles (border, effects, artistic effects, quick styles).
         if let Some(pc) = crate::doc_picstyle::PicStyleCommand::parse(&v) {
@@ -1821,7 +1838,7 @@ impl crate::Engine {
         }
     }
 
-    fn apply_clock_ms(&mut self, ms: i64) {
+    pub(crate) fn apply_clock_ms(&mut self, ms: i64) {
         let local = self
             .utc_offset_min
             .map(|m| crate::review::iso_date(ms + i64::from(m) * 60_000));
@@ -1878,14 +1895,7 @@ impl crate::Engine {
         }
         // So does whatever leaves a shape selected (Esc in its text, undo, a new format).
         if r.drawing.is_none() {
-            if let Some(sel) = self
-                .session
-                .as_ref()
-                .and_then(bo_edit::Session::selected_object)
-            {
-                let (a, _) = sel.ordered();
-                r.drawing = self.drawing_frame(a.para, a.offset);
-            }
+            r.drawing = self.selected_drawing();
         }
         Ok(r)
     }
@@ -3365,6 +3375,7 @@ impl crate::Engine {
             signature_lines: None,
             signature_line_images: None,
             objects: None,
+            ink: None,
             picture: None,
             custom_xml: None,
             cite: None,

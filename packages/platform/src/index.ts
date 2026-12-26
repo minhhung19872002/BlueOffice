@@ -69,6 +69,7 @@ export * from './slideViews';
 export type * from './slideReuse';
 export * from './slideShow';
 export * from './slideInk';
+export type * from './docInk';
 export * from './slideModel3d';
 export * from './slideZoom';
 export * from './designIdeas';
@@ -100,6 +101,7 @@ export * from './remoteShow';
 export * from './qr';
 export * from './mediaCapture';
 export * from './queryCommands';
+export * from './drawingQueries';
 export * from './sheetCommandKinds';
 // Both modules have a WAV encoder; the package's is the recorder's (`dictation` keeps its own).
 export { encodeWav } from './mediaCapture';

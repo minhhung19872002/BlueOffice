@@ -2449,6 +2449,31 @@ pub struct Anchor {
     /// over lower (equal values keep document order). 0 when not given.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub relative_height: u32,
+    /// Layout › Position options (`locked`, `allowOverlap`, `layoutInCell`).
+    #[serde(default, skip_serializing_if = "AnchorFlags::is_default")]
+    pub flags: AnchorFlags,
+}
+
+/// Switches of a floating object (ECMA-376 Part 1, §20.4.2.3 anchor), each `false` for the value
+/// new objects have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AnchorFlags {
+    /// `locked="1"`: the anchor stays in its paragraph.
+    pub locked: bool,
+    /// `allowOverlap="0"`.
+    pub no_overlap: bool,
+    /// `layoutInCell="0"`.
+    pub out_of_cell: bool,
+}
+
+impl AnchorFlags {
+    /// Nothing differs from a new object.
+    #[must_use]
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub fn is_default(&self) -> bool {
+        *self == AnchorFlags::default()
+    }
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -2646,8 +2671,8 @@ impl ObjectLabel {
     /// The label of a `docPr`: `None` for a shown object without a name of its own. Names
     /// of a kind and a number are the application's.
     pub fn read(name: &str, hidden: bool) -> Option<Box<Self>> {
-        const KINDS: [&str; 7] = [
-            "picture", "image", "shape", "text box", "textbox", "object", "chart",
+        const KINDS: [&str; 8] = [
+            "ink", "picture", "image", "shape", "text box", "textbox", "object", "chart",
         ];
         let name = name.trim();
         let auto = name.rsplit_once(' ').is_some_and(|(kind, n)| {

@@ -28,6 +28,7 @@ pub mod find;
 pub mod forms;
 pub mod html;
 pub mod include;
+pub mod ink;
 mod inspect;
 mod labels16;
 mod list_change;

@@ -8,6 +8,14 @@ pub const MAX_ROWS: u32 = 1_048_576;
 /// Number of columns in a worksheet (`XFD`).
 pub const MAX_COLS: u32 = 16_384;
 
+/// Whether two names (of sheets, tables, defined names) are the same name: letter case does not
+/// count, in any language (`Đơn hàng` is `đơn hàng`).
+#[must_use]
+pub fn same_name(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
+        || (!(a.is_ascii() && b.is_ascii()) && a.to_lowercase() == b.to_lowercase())
+}
+
 /// A single cell position with absolute/relative markers (0-based).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CellAddr {

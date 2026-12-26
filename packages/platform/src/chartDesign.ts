@@ -49,6 +49,8 @@ export interface ChartPreview {
 /** Gallery of the Chart Design tab for one chart. */
 export interface ChartGallery {
   styles: ChartPreview[];
+  /** The style the chart has; `null` when it was changed by hand. */
+  style?: string | null;
   /** Colour variations: id and swatches (`#RRGGBB`). */
   colors: { id: string; colors: string[] }[];
   layouts: ChartPreview[];

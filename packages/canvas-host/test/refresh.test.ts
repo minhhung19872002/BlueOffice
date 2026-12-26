@@ -183,6 +183,49 @@ describe('DocumentView.refresh', () => {
     deviceRatio.mockRestore();
   });
 
+  it('steps by one screen, across the gap between two pages', () => {
+    const view = new DocumentView(document.createElement('div'), {
+      getPage: () => new Promise(() => {}),
+    } as never as EngineHost);
+    view.setDocument(info(3));
+    const { slots, scroller } = view as unknown as {
+      slots: { el: HTMLElement }[];
+      scroller: HTMLElement;
+    };
+    expect(view.screenStep(true)).toBeNull();
+    slots.forEach((slot, i) => {
+      Object.defineProperty(slot.el, 'offsetTop', { value: i * 1000 });
+      Object.defineProperty(slot.el, 'offsetHeight', { value: 980 });
+      Object.defineProperty(slot.el, 'offsetWidth', { value: 700 });
+      Object.defineProperty(slot.el, 'offsetLeft', { value: 0 });
+    });
+    Object.defineProperty(scroller, 'clientHeight', { value: 620 });
+    const k = 96 / 72;
+    const caret = (page: number, y: number) =>
+      view.setSelection({ page, x: 0, y: y / k, h: 20 / k }, [], false);
+    // A window of 620 px less the caret's line: 600 px, the caret at the same height in it.
+    caret(0, 100);
+    const a = view.screenStep(true)!;
+    expect([a.page, a.scrollTop]).toEqual([0, 600]);
+    expect(a.y * k).toBeCloseTo(710);
+    // In the gap: the top of the page after it on the way.
+    scroller.scrollTop = 300;
+    caret(0, 380);
+    const b = view.screenStep(true)!;
+    expect(b.page).toBe(1);
+    expect(b.y * k).toBeCloseTo(-10);
+    caret(1, 580);
+    scroller.scrollTop = 1200;
+    const c = view.screenStep(false)!;
+    expect([c.page, c.scrollTop]).toEqual([0, 600]);
+    expect(c.y * k).toBeCloseTo(990);
+    // Scrolled away from the caret: from the edge of the window.
+    scroller.scrollTop = 1500;
+    caret(0, 100);
+    expect(view.screenStep(true)!.y * k).toBeCloseTo(110);
+    view.dispose();
+  });
+
   it('releases the backing store of a page far outside the viewport', () => {
     const host = document.createElement('div');
     const view = new DocumentView(

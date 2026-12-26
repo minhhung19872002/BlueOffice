@@ -5,9 +5,10 @@ use super::cmd::Recalc;
 use super::shape_arrange::{frame_of, holds_chart, is_group, place_chart, place_frame, turn};
 use super::{drawing_cells, SheetEngine, ViewRequest};
 use crate::{EngineError, Result};
-use bo_model::sheet::{Chart, DrawingKind, SheetShapeGroup};
+use bo_model::sheet::{Chart, DrawingKind, SheetShapeGroup, Worksheet};
 use bo_sheet::geometry::{Rect, SheetGeometry};
 use bo_sheet::shapes::chart_box;
+use bo_sheet::viewport::right_to_left;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -145,6 +146,11 @@ impl HitArea {
         }
     }
 
+    /// Its box before turning, in points of the sheet.
+    pub(super) fn frame(&self, geom: &SheetGeometry) -> Rect {
+        frame_of(&self.shape, self.rot, geom)
+    }
+
     /// Whether point (`x`, `y`) of the sheet is on the object.
     pub(super) fn contains(&self, geom: &SheetGeometry, x: f64, y: f64) -> bool {
         let r = frame_of(&self.shape, self.rot, geom);
@@ -175,6 +181,21 @@ impl HitArea {
                 grown(REACH) && off.abs() <= REACH
             }
         }
+    }
+}
+
+/// How far the start of a box goes along the columns of `ws` when its left edge goes `by`
+/// points to the right on screen and it gets `wider`: on a sheet that runs from the right
+/// it starts at its right edge.
+pub(super) fn along(ws: &Worksheet, by: f64, wider: f64) -> f64 {
+    along_dir(right_to_left(ws), by, wider)
+}
+
+pub(super) fn along_dir(rtl: bool, by: f64, wider: f64) -> f64 {
+    if rtl {
+        -by - wider
+    } else {
+        by
     }
 }
 
@@ -245,10 +266,9 @@ impl SheetEngine {
                         h: (geom.row_y(to.row) - y).max(0.0),
                     }
                 };
-                v["rect"] = json!(layout.cell_screen_rect(geom, from.row, from.col).map(|at| {
-                    json!({ "x": at.x + b.x - geom.col_x(from.col),
-                        "y": at.y + b.y - geom.row_y(from.row), "w": b.w, "h": b.h })
-                }));
+                v["rect"] = json!(layout
+                    .box_screen_rect(from.row, from.col, b)
+                    .map(|at| json!({ "x": at.x, "y": at.y, "w": at.w, "h": at.h })));
                 v
             })
             .collect())
@@ -271,10 +291,11 @@ impl SheetEngine {
             .ok_or_else(|| EngineError::Sheet("no such chart".into()))?;
         let geom = self.geometry(sheet)?.clone();
         let b = chart_box(&c, &geom);
+        let w = (b.w + size[0]).max(1.0);
         let to = Rect {
-            x: (b.x + by[0]).max(0.0),
+            x: (b.x + along(self.sheet(sheet)?, by[0], w - b.w)).max(0.0),
             y: (b.y + by[1]).max(0.0),
-            w: (b.w + size[0]).max(1.0),
+            w,
             h: (b.h + size[1]).max(1.0),
         };
         if to == b {
@@ -304,15 +325,18 @@ impl SheetEngine {
             .get(index)
             .ok_or_else(missing)?
             .clone();
+        let rtl = right_to_left(self.sheet(sheet)?);
+        let dx = |by, wider| along_dir(rtl, by, wider);
         let geom = self.geometry(sheet)?;
         let rot = turn(&g.grp_sp).rot;
         let b = frame_of(&g, rot, geom);
         // A line may be flat; anything else keeps a point to hold.
         let least = |was: f64| was.min(1.0);
+        let w = (b.w + size[0]).max(least(b.w));
         let to = Rect {
-            x: b.x + by[0],
+            x: b.x + dx(by[0], w - b.w),
             y: b.y + by[1],
-            w: (b.w + size[0]).max(least(b.w)),
+            w,
             h: (b.h + size[1]).max(least(b.h)),
         };
         if to == b {

@@ -228,6 +228,9 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
                 rel_type: rel_type.clone(),
                 part: target.clone(),
             };
+            if rel_type.ends_with("/chartsheet") {
+                crate::attach::show_chart_sheet(&pkg, target, &mut ws);
+            }
         }
         wb.sheets.push(ws);
     }
@@ -427,16 +430,28 @@ fn read_theme(data: &[u8], part: &str) -> Result<Option<ThemeColors>> {
     ];
     let mut found: HashMap<String, String> = HashMap::new();
     let mut current: Option<String> = None;
+    // §20.1.4.1.21 lnStyleLst: its first line.
+    let (mut in_lines, mut line_w) = (false, None);
+    let width = |e| take(&mut attrs(e), "w").and_then(|w| w.trim().parse::<u32>().ok());
     loop {
         match r.read()? {
             quick_xml::events::Event::Start(e) => {
                 let n = lname(&e);
                 if order.contains(&n.as_str()) {
                     current = Some(n);
+                } else if n == "lnStyleLst" {
+                    in_lines = true;
+                } else if in_lines && n == "ln" {
+                    line_w = width(&e);
+                    break;
                 }
             }
             quick_xml::events::Event::Empty(e) => {
                 let n = lname(&e);
+                if in_lines && n == "ln" {
+                    line_w = width(&e);
+                    break;
+                }
                 if let Some(slot) = &current {
                     let mut at = attrs(&e);
                     let v = match n.as_str() {
@@ -452,6 +467,8 @@ fn read_theme(data: &[u8], part: &str) -> Result<Option<ThemeColors>> {
             quick_xml::events::Event::End(e) => {
                 let n: &str = &e;
                 if n.ends_with("clrScheme") {
+                    current = None;
+                } else if n.ends_with("lnStyleLst") {
                     break;
                 }
             }
@@ -467,6 +484,7 @@ fn read_theme(data: &[u8], part: &str) -> Result<Option<ThemeColors>> {
             .iter()
             .map(|k| found.get(*k).cloned().unwrap_or_else(|| "000000".into()))
             .collect(),
+        line_w,
     }))
 }
 

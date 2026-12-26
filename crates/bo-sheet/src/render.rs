@@ -14,11 +14,12 @@
 //! with a transform (§18.8.1 `textRotation`).
 
 use crate::cell_layout::{
-    layout_line, rotated_extent, rotation_degrees, shrink_scale, Place, RotatedLine,
+    layout_line, mirrored_rotation, rotated_extent, rotation_degrees, shrink_scale, wrap_lines,
+    Place, RotatedLine,
 };
 use crate::cf::CellFormat;
 use crate::color::resolve_color;
-use crate::geometry::{col_to_letters, Rect, SheetGeometry, PT_PER_PX};
+use crate::geometry::{col_to_letters, Rect, SheetGeometry, SheetMetrics, PT_PER_PX};
 use crate::numfmt::{format_code, FormatOptions, Formatted, Locale, NumberFormat};
 use crate::viewport::{PaneKind, PaneRegion, ViewLayout, Viewport};
 use bo_model::sheet::{
@@ -177,44 +178,74 @@ pub fn format_cell(wb: &Workbook, cell: &Cell, locale: &Locale) -> Formatted {
     )
 }
 
-/// Width and height in points that the displayed text of `cell` needs,
-/// cell padding included (column / row AutoFit).
+/// Width and height in points that the displayed text of `cell` needs in a column `col_width`
+/// wide, cell padding included (column / row AutoFit). Wrapped text keeps the lines it has in
+/// that column. Measured black-box with "Hello world" in Calibri 11: 55.8 × 14.4 pt upright,
+/// 51 × 48.6 at 45°, 19.2 × 55.8 at 90°, one indent 7.2 pt wider.
 pub fn measure_cell(
     wb: &Workbook,
     cell: &Cell,
     fonts: &mut FontManager,
     locale: &Locale,
+    metrics: SheetMetrics,
+    col_width: f64,
 ) -> (f64, f64) {
     let text = format_cell(wb, cell, locale).text;
-    let font = wb
-        .styles
-        .xf(cell.style)
+    let xf = wb.styles.xf(cell.style);
+    let align = xf.and_then(|x| x.alignment.clone()).unwrap_or_default();
+    let font = xf
         .and_then(|x| wb.styles.fonts.get(x.font_id as usize))
         .or_else(|| wb.styles.fonts.first())
         .cloned()
         .unwrap_or_default();
     let size = font.size.unwrap_or(11.0);
     let name = font.name.unwrap_or_else(|| "Calibri".into());
-    let lines: Vec<&str> = text.split('\n').collect();
-    let n = lines.len() as f64;
-    let Some(face) = fonts.resolve(&name, font.bold, font.italic) else {
-        let chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64;
-        return (chars * size * 0.55 + 6.0, n * size * 1.3 + 2.0);
+    let face = fonts.resolve(&name, font.bold, font.italic);
+    let mut measure = |t: &str| match face {
+        Some(face) => f64::from(fonts.measure(face, t, size as f32)),
+        None => t.chars().count() as f64 * size * 0.55,
     };
-    let w = lines
-        .iter()
-        .map(|l| f64::from(fonts.measure(face, l, size as f32)))
-        .fold(0.0, f64::max);
-    let info = fonts.info(face);
-    let upem = f64::from(info.units_per_em.max(1));
-    let line_h = f64::from(
-        i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap.max(0)),
-    ) * size
-        / upem;
-    (
-        w + 6.0 * PT_PER_PX,
-        ((line_h * n) / PT_PER_PX).ceil() * PT_PER_PX + 2.0 * PT_PER_PX,
-    )
+    let pad = 6.0 * PT_PER_PX;
+    let indent = f64::from(align.indent.unwrap_or(0)) * metrics.indent_pt;
+    let rotation = align
+        .text_rotation
+        .filter(|r| *r != 0 && (*r <= 180 || *r == 255));
+    let is_number = matches!(cell.value, CellValue::Number(_));
+    let mut lines: Vec<String> = if rotation == Some(255) {
+        let one = |c: char| c.to_string();
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .map(one)
+            .collect()
+    } else if rotation.is_some() {
+        vec![text.replace('\n', " ")]
+    } else if align.wrap_text && !is_number {
+        let avail = (col_width - 4.0 * PT_PER_PX - indent).max(1.0);
+        wrap_lines(&text, avail, &mut measure)
+    } else {
+        text.split('\n').map(str::to_owned).collect()
+    };
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    let w = lines.iter().map(|l| measure(l)).fold(0.0, f64::max);
+    let line_h = face.map_or(size * 1.3, |face| {
+        let info = fonts.info(face);
+        let upem = f64::from(info.units_per_em.max(1));
+        let units =
+            i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap.max(0));
+        f64::from(units) * size / upem
+    });
+    let px = |pt: f64| (pt / PT_PER_PX).ceil() * PT_PER_PX;
+    let h = line_h * lines.len() as f64;
+    match rotation.and_then(rotation_degrees) {
+        Some(deg) => {
+            let (bw, bh) = rotated_extent(w, h, deg);
+            let ends = 4.0 * PT_PER_PX * deg.to_radians().sin().abs();
+            (bw + pad + indent, px(bh + ends) + 2.0 * PT_PER_PX)
+        }
+        None => (w + pad + indent, px(h) + 2.0 * PT_PER_PX),
+    }
 }
 
 /// Render the visible cells of sheet `sheet` into one display-list page whose
@@ -250,7 +281,7 @@ pub fn render_viewport(
         vp.header_height = 0.0;
     }
     let layout = if opts.ignore_frozen {
-        ViewLayout::compute(geom, &vp, 0, 0)
+        ViewLayout::for_panes(geom, ws, &vp, 0, 0)
     } else {
         ViewLayout::for_sheet(geom, ws, &vp)
     };
@@ -263,6 +294,9 @@ pub fn render_viewport(
         sheet,
         show_formulas,
         cf: std::collections::HashMap::new(),
+        grid: show_grid,
+        filled: std::collections::HashSet::new(),
+        open: std::collections::HashSet::new(),
         geom,
         opts,
         fonts,
@@ -304,6 +338,13 @@ struct Renderer<'a> {
     show_formulas: bool,
     /// Conditional formatting of the pane being drawn.
     cf: std::collections::HashMap<(u32, u32), CellFormat>,
+    /// Gridlines are drawn.
+    grid: bool,
+    /// Cells of the pane being drawn that have a fill.
+    filled: std::collections::HashSet<(u32, u32)>,
+    /// Cells of the pane being drawn whose edge towards the column before is under a text that
+    /// runs over it.
+    open: std::collections::HashSet<(u32, u32)>,
     geom: &'a SheetGeometry,
     opts: &'a RenderOptions,
     fonts: &'a mut FontManager,
@@ -356,12 +397,7 @@ impl Renderer<'_> {
     }
 
     fn screen_rect(p: &PaneRegion, r: Rect) -> Rect {
-        Rect {
-            x: p.to_screen_x(r.x),
-            y: p.to_screen_y(r.y),
-            w: r.w,
-            h: r.h,
-        }
+        p.to_screen_rect(r)
     }
 
     fn xf(&self, cell: &Cell) -> Option<&CellXf> {
@@ -405,9 +441,8 @@ impl Renderer<'_> {
         let s = p.screen;
         // Screen position of the sheet's origin, then the first tile reaching the pane.
         let (ox, oy) = (p.to_screen_x(0.0), p.to_screen_y(0.0));
-        let first = |edge: f64, origin: f64, size: f64| {
-            origin + ((edge - origin) / size).floor().max(0.0) * size
-        };
+        let first =
+            |edge: f64, origin: f64, size: f64| origin + ((edge - origin) / size).floor() * size;
         let (x0, mut y) = (first(s.x, ox, w), first(s.y, oy, h));
         let mut left = MAX_TILES;
         while y < s.y + s.h {
@@ -453,6 +488,8 @@ impl Renderer<'_> {
             }
         }
         self.backdrop(p);
+        self.filled.clear();
+        self.open.clear();
         let merges: Vec<CellRange> = self
             .geom
             .merges()
@@ -506,7 +543,9 @@ impl Renderer<'_> {
         );
         for &(at, cell) in &cells {
             let rect = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
-            self.cell_fill(cell, rect);
+            if self.cell_fill(cell, rect) {
+                self.filled.insert((at.row, at.col));
+            }
         }
         // Conditional fills (also on positions without a cell).
         let mut cf: Vec<((u32, u32), CellFormat)> =
@@ -523,12 +562,16 @@ impl Renderer<'_> {
             let rect = Self::screen_rect(p, self.geom.cell_rect(*r, *c));
             if let Some(color) = f.fill {
                 self.fill_rect(rect, color);
+                self.filled.insert((*r, *c));
             }
             if let Some(bar) = f.bar {
                 // Inset 1 px at the left and top, 2 px at the right and 2.4 px at the
                 // bottom (the bar lines up with a desktop spreadsheet's at 125 %: one pixel
                 // from the cell's left and top edges, three above the gridline below).
-                let (left, right) = (PT_PER_PX, 2.0 * PT_PER_PX);
+                let (mut left, mut right) = (PT_PER_PX, 2.0 * PT_PER_PX);
+                if p.rtl {
+                    std::mem::swap(&mut left, &mut right);
+                }
                 let (top, bottom) = (PT_PER_PX, 2.4 * PT_PER_PX);
                 let inner = Rect {
                     x: rect.x + left,
@@ -604,7 +647,7 @@ impl Renderer<'_> {
         self.table_borders(p, &merges);
         for &(at, cell) in &cells {
             let rect = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
-            self.cell_borders(cell, rect);
+            self.cell_borders(at, cell, rect, p.rtl);
         }
         self.filter_buttons(p);
         // Objects over the cells, the last one on top (§20.5.2.35 wsDr).
@@ -710,7 +753,8 @@ impl Renderer<'_> {
             let y0 = self.geom.row_y(fr.from.row);
             let w = (self.geom.col_x(fr.to.col) - x0).max(60.0);
             let h = (self.geom.row_y(fr.to.row) - y0).max(40.0);
-            let (sx, sy) = (p.to_screen_x(x0), p.to_screen_y(y0));
+            let at = p.to_screen_rect(Rect { x: x0, y: y0, w, h });
+            let (sx, sy) = (at.x, at.y);
             let s = p.screen;
             if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
                 continue;
@@ -956,7 +1000,7 @@ impl Renderer<'_> {
             let px = 0.6;
             let s = (r.h - 3.0 * px).clamp(6.0, 14.0);
             let b = Rect {
-                x: r.x + r.w - s - px,
+                x: if p.rtl { r.x + px } else { r.x + r.w - s - px },
                 y: r.y + px + ((r.h - 3.0 * px) - s).max(0.0) / 2.0,
                 w: s,
                 h: s,
@@ -1061,8 +1105,8 @@ impl Renderer<'_> {
         if w <= 0.0 || h <= 0.0 || ov.w <= 0.0 || ov.h <= 0.0 {
             return;
         }
-        let sx = p.to_screen_x(x0);
-        let sy = p.to_screen_y(y0);
+        let at = p.to_screen_rect(Rect { x: x0, y: y0, w, h });
+        let (sx, sy) = (at.x, at.y);
         let s = p.screen;
         if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
             return;
@@ -1093,7 +1137,8 @@ impl Renderer<'_> {
         if ov.w <= 0.0 || ov.h <= 0.0 {
             return;
         }
-        let (sx, sy) = (p.to_screen_x(b.x), p.to_screen_y(b.y));
+        let at = p.to_screen_rect(b);
+        let (sx, sy) = (at.x, at.y);
         let s = p.screen;
         // How far a turned box or a shadow may reach.
         let more = b.w.max(b.h) + 20.0;
@@ -1119,8 +1164,8 @@ impl Renderer<'_> {
         };
         let b = crate::shapes::chart_rect(self.ws, chart, self.geom);
         let (x0, y0, w, h) = (b.x, b.y, b.w.max(60.0), b.h.max(40.0));
-        let sx = p.to_screen_x(x0);
-        let sy = p.to_screen_y(y0);
+        let at = p.to_screen_rect(Rect { x: x0, y: y0, w, h });
+        let (sx, sy) = (at.x, at.y);
         let s = p.screen;
         if sx > s.x + s.w || sy > s.y + s.h || sx + w < s.x || sy + h < s.y {
             return;
@@ -1147,11 +1192,6 @@ impl Renderer<'_> {
         });
         let regular = self.fonts.resolve(&name, false, false);
         let bold = self.fonts.resolve(&name, true, false).or(regular);
-        let title = chart
-            .title
-            .clone()
-            .filter(|_| chart.format.title_bold)
-            .unwrap_or_default();
         let locale = self.opts.locale;
         {
             let fonts = &mut *self.fonts;
@@ -1161,7 +1201,7 @@ impl Renderer<'_> {
                              size: f64,
                              color: Rgba,
                              out: &mut Vec<Command>| {
-                let face = if !title.is_empty() && text == title {
+                let face = if crate::chart::is_bold_title(chart, text, align, size) {
                     bold
                 } else {
                     regular
@@ -1230,7 +1270,9 @@ impl Renderer<'_> {
             if self.geom.col_width(c) <= 0.0 {
                 continue;
             }
-            let x = p.to_screen_x(self.geom.col_x(c + 1)) - w / 2.0;
+            // The last pixel of the column: at its left where the columns run right to left.
+            let inside = if p.rtl { w / 2.0 } else { -w / 2.0 };
+            let x = p.to_screen_x(self.geom.col_x(c + 1)) + inside;
             self.line(x, s.y, x, s.y + s.h, w, color);
         }
         for r in p.rows.clone() {
@@ -1244,7 +1286,7 @@ impl Renderer<'_> {
         for m in merges {
             let r = Self::screen_rect(p, self.geom.range_rect(*m));
             let inner = Rect {
-                x: r.x,
+                x: if p.rtl { r.x + w } else { r.x },
                 y: r.y,
                 w: r.w - w,
                 h: r.h - w,
@@ -1253,16 +1295,43 @@ impl Renderer<'_> {
         }
     }
 
-    fn cell_fill(&mut self, cell: &Cell, rect: Rect) {
-        let Some(xf) = self.xf(cell) else { return };
+    /// The line after each of `cols` goes where the text from `x0` to `x1` runs across it: the
+    /// gridline, and later the borders of the cells beside it (measured in the reference).
+    fn open_between(
+        &mut self,
+        p: &PaneRegion,
+        row: u32,
+        cols: std::ops::Range<u32>,
+        (x0, x1): (f64, f64),
+    ) {
+        let r = self.geom.cell_rect(row, cols.start);
+        let (y, w) = (p.to_screen_y(r.y), PT_PER_PX);
+        for c in cols {
+            let x = p.to_screen_x(self.geom.col_x(c + 1));
+            if x0 >= x || x1 <= x || self.geom.col_width(c) <= 0.0 {
+                continue;
+            }
+            self.open.insert((row, c + 1));
+            if self.grid && !self.filled.contains(&(row, c)) {
+                let x = x + if p.rtl { w / 2.0 } else { -w / 2.0 };
+                self.line(x, y, x, y + r.h - w, w, self.opts.background);
+            }
+        }
+    }
+
+    /// Fills a cell; `false`: it has no fill.
+    fn cell_fill(&mut self, cell: &Cell, rect: Rect) -> bool {
+        let Some(xf) = self.xf(cell) else {
+            return false;
+        };
         let Some(fill) = self.wb.styles.fills.get(xf.fill_id as usize) else {
-            return;
+            return false;
         };
         match fill {
             Fill::Pattern(pf) => {
                 // §18.8.32 patternFill: a solid pattern paints fgColor.
                 let pattern = match pf.pattern.as_deref() {
-                    None | Some("none" | "gray125") => return,
+                    None | Some("none" | "gray125") => return false,
                     Some(p) => p,
                 };
                 let fg = pf
@@ -1272,7 +1341,7 @@ impl Renderer<'_> {
                     .unwrap_or(Rgba(0, 0, 0, 255));
                 if pattern == "solid" {
                     self.fill_rect(rect, fg);
-                    return;
+                    return true;
                 }
                 let bg = pf
                     .bg
@@ -1283,6 +1352,7 @@ impl Renderer<'_> {
             }
             Fill::Gradient(g) => self.gradient_fill(g, rect),
         }
+        true
     }
 
     /// §18.18.55 ST_PatternType drawn as a desktop spreadsheet shows it on screen: the
@@ -1515,15 +1585,22 @@ impl Renderer<'_> {
             ];
             let rect = Self::screen_rect(p, self.geom.cell_rect(r, c));
             let (x0, y0, x1, y1) = (rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
+            let (xl, xr) = if p.rtl { (x1, x0) } else { (x0, x1) };
             let lines = [
                 (x0, y0, x1, y0, false),
                 (x0, y1, x1, y1, false),
-                (x0, y0, x0, y1, true),
-                (x1, y0, x1, y1, true),
+                (xl, y0, xl, y1, true),
+                (xr, y0, xr, y1, true),
             ];
             for (k, e) in edges.iter().enumerate() {
                 let Some(e) = e else { continue };
-                if mine[k] {
+                // None where a text runs from one cell into the next.
+                let open = match k {
+                    2 => self.open.contains(&(r, c)),
+                    3 => self.open.contains(&(r, c + 1)),
+                    _ => false,
+                };
+                if mine[k] || open {
                     continue;
                 }
                 let style = match (e.double, e.width) {
@@ -1542,7 +1619,9 @@ impl Renderer<'_> {
         }
     }
 
-    fn cell_borders(&mut self, cell: &Cell, r: Rect) {
+    /// The left and right borders change sides where the columns run right to left; the
+    /// diagonals stay as they are.
+    fn cell_borders(&mut self, at: CellRef, cell: &Cell, r: Rect, rtl: bool) {
         let Some(xf) = self.xf(cell) else { return };
         let Some(b) = self.wb.styles.borders.get(xf.border_id as usize).cloned() else {
             return;
@@ -1550,8 +1629,14 @@ impl Renderer<'_> {
         let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
         self.edge(&b.top, x0, y0, x1, y0, false);
         self.edge(&b.bottom, x0, y1, x1, y1, false);
-        self.edge(&b.left, x0, y0, x0, y1, true);
-        self.edge(&b.right, x1, y0, x1, y1, true);
+        let (xl, xr) = if rtl { (x1, x0) } else { (x0, x1) };
+        // None where a text runs from one cell into the next.
+        if !self.open.contains(&(at.row, at.col)) {
+            self.edge(&b.left, xl, y0, xl, y1, true);
+        }
+        if !self.open.contains(&(at.row, at.col + 1)) {
+            self.edge(&b.right, xr, y0, xr, y1, true);
+        }
         if b.diagonal_down {
             self.edge(&b.diagonal, x0, y0, x1, y1, false);
         }
@@ -1720,13 +1805,29 @@ impl Renderer<'_> {
         };
         let rect = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
         let pad = 2.0 * PT_PER_PX;
-        let indent =
-            f64::from(align.indent.unwrap_or(0)) * 3.0 * self.geom.metrics.mdw_px * PT_PER_PX;
+        let indent = f64::from(align.indent.unwrap_or(0)) * self.geom.metrics.indent_pt;
         let info = self.fonts.info(face).clone();
         let upem = f64::from(info.units_per_em.max(1));
         let rotation = align
             .text_rotation
-            .filter(|r| *r != 0 && (*r <= 180 || *r == 255));
+            .filter(|r| *r != 0 && (*r <= 180 || *r == 255))
+            .map(|r| if p.rtl { mirrored_rotation(r) } else { r });
+        // Turned text and numbers of the General alignment stand where the line starts from the
+        // bottom of the cell: rising text at the left and falling text at the right, straight up
+        // at the right and straight down at the left, all the other way round in a right-to-left
+        // sheet; stacked text in the middle (measured black-box).
+        let general = matches!(align.horizontal.as_deref(), None | Some("general"));
+        let halign = match rotation {
+            Some(255) if general => HAlign::Center,
+            Some(r) if general && halign != HAlign::Center => {
+                if matches!(r, 1..=89 | 180) == p.rtl {
+                    HAlign::Right
+                } else {
+                    HAlign::Left
+                }
+            }
+            _ => halign,
+        };
         // §18.8.1 alignment/@shrinkToFit: scale the font down until the (unwrapped,
         // possibly rotated) text fits the cell width.
         if align.shrink_to_fit && !align.wrap_text && rotation != Some(255) {
@@ -1843,30 +1944,16 @@ impl Renderer<'_> {
             fmt.text.clone()
         };
         if align.wrap_text && !is_number {
-            for para in text.split('\n') {
-                let mut cur = String::new();
-                for word in para.split(' ') {
-                    let cand = if cur.is_empty() {
-                        word.to_owned()
-                    } else {
-                        format!("{cur} {word}")
-                    };
-                    if !cur.is_empty() && self.measure(face, &cand, size) > avail {
-                        lines.push(std::mem::take(&mut cur));
-                        cur = word.to_owned();
-                    } else {
-                        cur = cand;
-                    }
-                }
-                lines.push(cur);
-            }
+            lines = wrap_lines(&text, avail, &mut |t| self.measure(face, t, size));
         } else {
             lines.push(single.text.clone());
         }
         let mut use_single = !align.wrap_text || is_number;
-        // Numbers that do not fit show `#` across the cell (shrunk numbers are
-        // allowed a rounding tolerance).
-        let tolerance = if align.shrink_to_fit { 0.5 } else { 0.0 };
+        // Numbers that do not fit show `#` across the cell. The reference application counts
+        // whole pixels of digits, which on a screen are up to 3 % narrower than the font says:
+        // a date in Calibri 11 (56.1 pt with its margins) still shows in a column of 55.8 pt.
+        // The margins have room for the difference.
+        let tolerance = (single.width * 0.03).clamp(0.5, 2.0);
         if is_number && (fmt.invalid || single.width > avail + tolerance) {
             let hw = self.measure(face, "#", size).max(0.1);
             let n = ((avail / hw).floor() as usize).max(1);
@@ -1880,6 +1967,8 @@ impl Renderer<'_> {
 
         // Clip: the cell, or for unwrapped left/right text the run of empty cells it overflows into.
         let mut clip = rect;
+        // The columns it covers.
+        let (mut low, mut high) = (at.col, at.col);
         let width0 = if use_single {
             single.width
         } else {
@@ -1895,49 +1984,60 @@ impl Renderer<'_> {
                     .cell(at.row, c)
                     .is_some_and(|c| !matches!(c.value, CellValue::Empty))
             };
+            // The text runs over the empty cells after it (`true`: towards higher columns) or
+            // before it, on the side its alignment leaves open.
             match halign {
-                HAlign::Left => {
+                HAlign::Left | HAlign::Right if (halign == HAlign::Left) != p.rtl => {
                     let mut c = at.col + 1;
-                    let mut right = rect.x + rect.w;
+                    let mut more = 0.0;
                     while c < p.cols.end
                         && !row_cells(c)
-                        && right - rect.x - pad - indent < width0 + pad
+                        && rect.w + more - pad - indent < width0 + pad
                     {
-                        right += self.geom.col_width(c);
+                        more += self.geom.col_width(c);
                         c += 1;
                     }
-                    clip.w = right - rect.x;
+                    high = c - 1;
+                    clip.w += more;
+                    if p.rtl {
+                        clip.x -= more;
+                    }
                 }
-                HAlign::Right => {
+                HAlign::Left | HAlign::Right => {
                     let mut c = at.col;
-                    let mut left = rect.x;
+                    let mut more = 0.0;
                     while c > p.cols.start
                         && !row_cells(c - 1)
-                        && rect.x + rect.w - left - pad < width0 + pad
+                        && rect.w + more - pad - indent < width0 + pad
                     {
                         c -= 1;
-                        left -= self.geom.col_width(c);
+                        more += self.geom.col_width(c);
                     }
-                    clip.w += rect.x - left;
-                    clip.x = left;
+                    low = c;
+                    clip.w += more;
+                    if !p.rtl {
+                        clip.x -= more;
+                    }
                 }
                 HAlign::Center
                     if matches!(cell.value, CellValue::Text(_) | CellValue::RichText(_)) =>
                 {
                     let over = (width0 - rect.w) / 2.0;
-                    let (mut left, mut right) = (0.0, 0.0);
+                    let (mut before, mut after) = (0.0, 0.0);
                     let mut c = at.col;
-                    while c > 0 && left < over && !row_cells(c - 1) {
+                    while c > 0 && before < over && !row_cells(c - 1) {
                         c -= 1;
-                        left += self.geom.col_width(c);
+                        before += self.geom.col_width(c);
                     }
+                    low = c;
                     let mut c = at.col + 1;
-                    while c < p.cols.end && right < over && !row_cells(c) {
-                        right += self.geom.col_width(c);
+                    while c < p.cols.end && after < over && !row_cells(c) {
+                        after += self.geom.col_width(c);
                         c += 1;
                     }
-                    clip.x -= left;
-                    clip.w += left + right;
+                    high = c - 1;
+                    clip.x -= if p.rtl { after } else { before };
+                    clip.w += before + after;
                 }
                 HAlign::Center => {}
             }
@@ -1945,6 +2045,14 @@ impl Renderer<'_> {
         let outside = !p.cols.contains(&at.col) && self.geom.merge_at(at).is_none();
         if outside && (clip.x + clip.w <= p.screen.x || clip.x >= p.screen.x + p.screen.w) {
             return;
+        }
+        if low < high {
+            let x = match halign {
+                HAlign::Left => rect.x + pad + indent,
+                HAlign::Right => rect.x + rect.w - pad - width0 - indent,
+                HAlign::Center => rect.x + (rect.w - width0) / 2.0,
+            };
+            self.open_between(p, at.row, low..high, (x, x + width0));
         }
         self.out.push(Command::PushClip {
             x: f(clip.x),
@@ -2031,6 +2139,15 @@ impl Renderer<'_> {
         let vp = layout.viewport;
         let (bg, line) = (self.opts.header_background, self.opts.header_line);
         let lw = PT_PER_PX;
+        let rtl = layout.rtl;
+        // The row headers: at the left, or at the right of a right-to-left sheet; `edge` is
+        // their line towards the cells.
+        let (side, edge) = if rtl {
+            let x = vp.width - vp.header_width;
+            (x, x + lw / 2.0)
+        } else {
+            (0.0, vp.header_width - lw / 2.0)
+        };
         // Column headers above the bottom regions (main + left), row headers left
         // of the right regions (main + top).
         for p in &layout.panes {
@@ -2054,22 +2171,23 @@ impl Renderer<'_> {
                         if w <= 0.0 {
                             continue;
                         }
-                        let x = p.to_screen_x(self.geom.col_x(c));
                         let cell = Rect {
-                            x,
                             y: 0.0,
-                            w,
                             h: vp.header_height,
+                            ..p.to_screen_rect(Rect {
+                                x: self.geom.col_x(c),
+                                y: 0.0,
+                                w,
+                                h: 0.0,
+                            })
                         };
                         self.header_label(&col_to_letters(c), cell);
-                        self.line(
-                            x + w - lw / 2.0,
-                            0.0,
-                            x + w - lw / 2.0,
-                            vp.header_height,
-                            lw,
-                            line,
-                        );
+                        let end = if rtl {
+                            cell.x + lw / 2.0
+                        } else {
+                            cell.x + w - lw / 2.0
+                        };
+                        self.line(end, 0.0, end, vp.header_height, lw, line);
                     }
                     self.line(
                         band.x,
@@ -2084,7 +2202,7 @@ impl Renderer<'_> {
             }
             if matches!(p.kind, PaneKind::Main | PaneKind::Top) && vp.header_width > 0.0 {
                 let band = Rect {
-                    x: 0.0,
+                    x: side,
                     y: p.screen.y,
                     w: vp.header_width,
                     h: p.screen.h,
@@ -2104,53 +2222,39 @@ impl Renderer<'_> {
                         }
                         let y = p.to_screen_y(self.geom.row_y(r));
                         let cell = Rect {
-                            x: 0.0,
+                            x: side,
                             y,
                             w: vp.header_width,
                             h,
                         };
                         self.header_label(&(r + 1).to_string(), cell);
                         self.line(
-                            0.0,
+                            side,
                             y + h - lw / 2.0,
-                            vp.header_width,
+                            side + vp.header_width,
                             y + h - lw / 2.0,
                             lw,
                             line,
                         );
                     }
-                    self.line(
-                        band.w - lw / 2.0,
-                        band.y,
-                        band.w - lw / 2.0,
-                        band.y + band.h,
-                        lw,
-                        line,
-                    );
+                    self.line(edge, band.y, edge, band.y + band.h, lw, line);
                     self.out.push(Command::PopClip);
                 }
             }
         }
         if vp.header_width > 0.0 && vp.header_height > 0.0 {
             let corner = Rect {
-                x: 0.0,
+                x: side,
                 y: 0.0,
                 w: vp.header_width,
                 h: vp.header_height,
             };
             self.fill_rect(corner, bg);
+            self.line(edge, 0.0, edge, corner.h, lw, line);
             self.line(
-                corner.w - lw / 2.0,
-                0.0,
-                corner.w - lw / 2.0,
-                corner.h,
-                lw,
-                line,
-            );
-            self.line(
-                0.0,
+                side,
                 corner.h - lw / 2.0,
-                corner.w,
+                side + corner.w,
                 corner.h - lw / 2.0,
                 lw,
                 line,
@@ -2161,20 +2265,15 @@ impl Renderer<'_> {
             if let Some(main) = layout.panes.iter().find(|p| p.kind == PaneKind::Main) {
                 let c = Rgba(0x9A, 0xA0, 0xA6, 255);
                 if layout.frozen_cols > 0 {
-                    self.line(
-                        main.screen.x,
-                        vp.header_height,
-                        main.screen.x,
-                        vp.height,
-                        lw,
-                        c,
-                    );
+                    let x = main.screen.x + if rtl { main.screen.w } else { 0.0 };
+                    self.line(x, vp.header_height, x, vp.height, lw, c);
                 }
                 if layout.frozen_rows > 0 {
+                    let from = if rtl { 0.0 } else { vp.header_width };
                     self.line(
-                        vp.header_width,
+                        from,
                         main.screen.y,
-                        vp.width,
+                        from + vp.width - vp.header_width,
                         main.screen.y,
                         lw,
                         c,
@@ -2336,6 +2435,48 @@ mod tests {
         // Another cell stops it.
         wb.sheets[0].set_cell(0, 1, Cell::new(CellValue::Number(1.0)));
         assert_eq!(texts(&wb, 2), 0);
+    }
+
+    /// The narrowest columns that still show a number, measured in the reference application
+    /// (pixels of 0.6 pt): a date 55.8 pt, eight digits with a comma 49.8 pt.
+    #[test]
+    fn a_number_shows_in_the_columns_that_are_wide_enough() {
+        let narrowest = |format: &str, n: f64| {
+            let mut wb = Workbook::new();
+            let mut ss = Stylesheet::default_styles();
+            let num_fmt_id = ss.add_num_fmt(format);
+            let xf = ss.add_xf(CellXf {
+                num_fmt_id,
+                ..CellXf::default()
+            });
+            wb.styles = ss;
+            let cell = Cell::new(CellValue::Number(n)).with_style(xf);
+            wb.sheets[0].set_cell(0, 0, cell);
+            let shown = |wb: &mut Workbook, width: f64| {
+                wb.sheets[0].cols = vec![bo_model::sheet::ColInfo {
+                    min: 0,
+                    max: 0,
+                    width: Some(width),
+                    custom_width: true,
+                    ..bo_model::sheet::ColInfo::default()
+                }];
+                let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+                let vp = Viewport::new(200.0, 60.0);
+                let page =
+                    render_viewport(wb, 0, &geom, &vp, &RenderOptions::default(), &mut fonts());
+                let hashes = (page.commands.iter())
+                    .any(|c| matches!(c, Command::Glyphs { text, .. } if text.starts_with('#')));
+                (!hashes).then(|| geom.col_width(0))
+            };
+            (0..100)
+                .map_while(|k| shown(&mut wb, 14.0 - f64::from(k) * 0.1))
+                .last()
+                .unwrap()
+        };
+        let date = narrowest("dd/mm/yyyy", 45_306.0);
+        assert!((54.0..=55.8).contains(&date), "{date}");
+        let number = narrowest("0.0", 1_234_567.0);
+        assert!((48.0..=49.8).contains(&number), "{number}");
     }
 
     #[test]
@@ -2524,6 +2665,41 @@ mod tests {
         assert_eq!(empty.commands.len(), 0);
     }
 
+    // Measured in the reference: the gridline and the border between two cells go where a text
+    // runs across them, and only there; a filled cell keeps its colour.
+    #[test]
+    fn a_text_over_the_next_cells_has_no_lines_through_it() {
+        let mut wb = workbook();
+        let text = |s: &str| Cell::new(CellValue::Text(s.into()));
+        let ws = &mut wb.sheets[0];
+        ws.cells.clear();
+        ws.cells
+            .insert((0, 0), text("A text long enough for two more cells"));
+        ws.cells.insert((1, 0), text("Hi"));
+        let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+        let vp = Viewport::new(600.0, 200.0);
+        let opts = RenderOptions::default();
+        let page = render_viewport(&wb, 0, &geom, &vp, &opts, &mut fonts());
+        let row = f(vp.header_height + geom.row_height(0));
+        let gone: Vec<(f32, f32)> = page
+            .commands
+            .iter()
+            .filter_map(|c| match c {
+                Command::Line {
+                    x1, x2, y2, color, ..
+                } if x1 == x2 && *color == opts.background => Some((*x1, *y2)),
+                _ => None,
+            })
+            .collect();
+        assert!(!gone.is_empty(), "the gridline after A1 is covered");
+        assert!(
+            gone.iter().all(|(_, y)| *y <= row),
+            "only in row 1: {gone:?}"
+        );
+        let first = f(vp.header_width + geom.col_width(0) - PT_PER_PX / 2.0);
+        assert!((gone[0].0 - first).abs() < 0.01, "{gone:?} {first}");
+    }
+
     #[test]
     fn pattern_and_gradient_fills_are_drawn() {
         let mut wb = workbook();
@@ -2630,6 +2806,117 @@ mod tests {
         // Row 7 is blue across the visible columns; column F green on the other rows.
         assert!(fill(0, 0, 255) >= 5, "row style");
         assert!(fill(0, 255, 0) >= 5, "column style");
+    }
+
+    /// Bounding box of the only turned line of a sheet with `text` in C3, drawn at 0,0.
+    fn turned(value: CellValue, rotation: u32, rtl: bool) -> (Rect, f64) {
+        let mut wb = workbook();
+        let xf = wb.styles.add_xf(CellXf {
+            alignment: Some(CellAlignment {
+                text_rotation: Some(rotation),
+                ..CellAlignment::default()
+            }),
+            ..CellXf::default()
+        });
+        let ws = &mut wb.sheets[0];
+        ws.cells.clear();
+        ws.set_cell(2, 2, Cell::new(value).with_style(xf));
+        ws.rows.entry(2).or_default().height = Some(80.0);
+        ws.rows.entry(2).or_default().custom_height = true;
+        ws.views = vec![SheetView {
+            right_to_left: rtl,
+            ..SheetView::default()
+        }];
+        let geom = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
+        let vp = Viewport::new(400.0, 200.0);
+        let page = render_viewport(&wb, 0, &geom, &vp, &RenderOptions::default(), &mut fonts());
+        let i = page
+            .commands
+            .iter()
+            .position(|c| matches!(c, Command::PushTransform { .. }))
+            .expect("rotation transform");
+        let (Command::PushTransform { m }, Command::PushClip { x, y, w, h }) =
+            (&page.commands[i], &page.commands[i - 1])
+        else {
+            panic!("a clip and a transform");
+        };
+        let cell = Rect {
+            x: f64::from(*x),
+            y: f64::from(*y),
+            w: f64::from(*w),
+            h: f64::from(*h),
+        };
+        // Middle of the line within the cell, 0 left to 1 right, and the sine on the screen.
+        let middle = (f64::from(m[4]) - cell.x) / cell.w;
+        (Rect { x: middle, ..cell }, -f64::from(m[1]))
+    }
+
+    #[test]
+    fn turned_text_of_the_general_alignment_and_right_to_left() {
+        if fonts().is_empty() {
+            return;
+        }
+        let text = || CellValue::Text("Ab".into());
+        // (stored rotation, right-to-left, rises, at the left), as the reference draws them.
+        for (rotation, rtl, rises, left) in [
+            (45, false, true, true),
+            (20, false, true, true),
+            (135, false, false, false),
+            (90, false, true, false),
+            (180, false, false, true),
+            (135, true, true, false),
+            (45, true, false, true),
+            (90, true, true, true),
+            (180, true, false, false),
+        ] {
+            for value in [text(), CellValue::Number(12.0)] {
+                let (at, sin) = turned(value, rotation, rtl);
+                assert_eq!(sin > 0.0, rises, "{rotation} {rtl}");
+                assert_eq!(at.x < 0.5, left, "{rotation} {rtl}");
+            }
+            let (at, _) = turned(CellValue::Bool(true), rotation, rtl);
+            assert!((at.x - 0.5).abs() < 1e-3, "{rotation} {rtl}");
+        }
+    }
+
+    #[test]
+    fn autofit_counts_the_indent_the_rotation_and_the_wrapped_lines() {
+        let mut fm = fonts();
+        if fm.is_empty() {
+            return;
+        }
+        let mut wb = workbook();
+        let metrics = SheetMetrics::from_styles(&wb.styles, &mut fm);
+        let mut size = |text: &str, a: CellAlignment, col: f64| {
+            let xf = wb.styles.add_xf(CellXf {
+                alignment: Some(a),
+                ..CellXf::default()
+            });
+            let cell = Cell::new(CellValue::Text(text.into())).with_style(xf);
+            measure_cell(&wb, &cell, &mut fm, &Locale::default(), metrics, col)
+        };
+        let plain = CellAlignment::default;
+        let (w, h) = size("Hello world", plain(), 50.0);
+        let indented = CellAlignment {
+            indent: Some(2),
+            ..plain()
+        };
+        let (w2, h2) = size("Hello world", indented, 50.0);
+        assert!((w2 - w - 2.0 * metrics.indent_pt).abs() < 1e-6 && h2 == h);
+        // Three spaces of Calibri 11 (7.46 pt), not three digits (15.75 pt).
+        assert!((7.0..8.0).contains(&metrics.indent_pt), "{metrics:?}");
+        let up = CellAlignment {
+            text_rotation: Some(90),
+            ..plain()
+        };
+        let (wu, hu) = size("Hello world", up, 50.0);
+        assert!(wu < 22.0 && (hu - w).abs() < 3.0, "{wu} {hu} {w}");
+        let wrapped = CellAlignment {
+            wrap_text: true,
+            ..plain()
+        };
+        let (ww, hw) = size("Hello world", wrapped, 50.0);
+        assert!(ww < w && hw > 1.8 * h - 3.0, "{ww} {hw} {h}");
     }
 
     #[test]

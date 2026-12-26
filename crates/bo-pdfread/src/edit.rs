@@ -92,6 +92,8 @@ pub(crate) struct Step {
     seen: HashSet<ObjectId>,
     /// Page tree order changed (pages info must be rescanned).
     structural: bool,
+    /// It takes something out for good ([`PdfDocument::for_good`]).
+    for_good: bool,
     label: String,
     /// The file identifier before the step (null: none), when it changed.
     id: Option<Object>,
@@ -111,6 +113,8 @@ pub(crate) struct EditState {
     pub own_streams: HashSet<ObjectId>,
     /// Character encoders of fonts by font object (`None`: text cannot be encoded).
     pub encoders: HashMap<ObjectId, Option<Encoder>>,
+    /// Page objects are listed with those of hidden layers and those that cannot be shown.
+    pub every_object: bool,
     /// An undo group is open ([`PdfDocument::begin_group`]).
     pub group: bool,
     /// Embedded fallback fonts (serif?) by font object.
@@ -240,6 +244,22 @@ impl PdfDocument {
         }
     }
 
+    /// The open step takes something out for good: the next save writes the file anew (an
+    /// appended update keeps what was there), and then the step cannot be undone any more.
+    pub(crate) fn for_good(&mut self) {
+        if let Some(step) = self.edit.open.as_mut() {
+            step.structural = true;
+            step.for_good = true;
+        }
+    }
+
+    /// Take the newest step back without a trace.
+    pub(crate) fn drop_last_step(&mut self) {
+        if self.undo() {
+            self.edit.redo.pop();
+        }
+    }
+
     /// Remember `id`'s current value in the open step before it changes.
     pub(crate) fn touch(&mut self, id: ObjectId) {
         // A picture being decoded ahead may be the one that changes.
@@ -310,6 +330,7 @@ impl PdfDocument {
                 }
             }
             first.structural |= s.structural;
+            first.for_good |= s.for_good;
             first.id = first.id.take().or(s.id);
         }
         self.edit.undo.push(first);
@@ -340,6 +361,7 @@ impl PdfDocument {
         let mut inverse = Step {
             label: step.label.clone(),
             structural: step.structural,
+            for_good: step.for_good,
             ..Step::default()
         };
         for (id, value) in step.before.into_iter().rev() {
@@ -975,6 +997,10 @@ impl PdfDocument {
         self.changed.clear();
         self.edit.structural = false;
         self.edit.edits = 0;
+        // What a saved redaction took out cannot come back into the file.
+        if let Some(k) = self.edit.undo.iter().rposition(|s| s.for_good) {
+            self.edit.undo.drain(..=k);
+        }
     }
 }
 

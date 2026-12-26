@@ -72,6 +72,7 @@ pub(crate) fn gate(cmd: Command, s: &Session) -> Result<Command, &'static str> {
             | C::Click { .. }
             | C::DragTo { .. }
             | C::Move { .. }
+            | C::MoveScreen { .. }
             | C::SelectAll
             | C::Find { .. }
             | C::SelectMatch { .. }
@@ -84,6 +85,7 @@ pub(crate) fn gate(cmd: Command, s: &Session) -> Result<Command, &'static str> {
             | C::HighlightMergeFields { .. }
             | C::TableRowHeight
             | C::TableLineAt { .. }
+            | C::TableFrame { .. }
             | C::NextRevision { .. }
             | C::SelectComment { .. }
             | C::NextComment { .. }
@@ -98,6 +100,7 @@ pub(crate) fn gate(cmd: Command, s: &Session) -> Result<Command, &'static str> {
             | C::SpellAddWord { .. }
             | C::EquationTemplates
             | C::Equation
+            | C::EncloseInfo
             | C::AutoCorrect { .. }
             | C::SetSpelling { .. }
             | C::SetGrammar { .. }

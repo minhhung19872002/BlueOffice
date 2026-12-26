@@ -699,14 +699,184 @@ fn an_xlsb_keeps_its_notes_and_comments() {
     assert_eq!(differences(&got, &after), "");
 }
 
+/// Error bars, and the charts that are sheets of their own.
+#[test]
+fn error_bars_and_chart_sheets_are_kept() {
+    let xlsx = opened("chart-sheets.xlsx");
+    let want = xlsx.workbook().unwrap();
+    let bars = |wb: &Workbook| -> Vec<String> {
+        let mut out = Vec::new();
+        for ws in &wb.sheets {
+            for (k, s) in (ws.charts.iter().flat_map(|c| &c.plots))
+                .flat_map(|p| &p.series)
+                .enumerate()
+            {
+                let e = &s.err_bars;
+                out.push(format!("{} {k} {:?} {e:?}", ws.name, s.val_ref));
+            }
+        }
+        out
+    };
+    assert_eq!(
+        bars(want).iter().filter(|l| l.contains("Some(E")).count(),
+        7
+    );
+    for ext in ["xls", "xlsb"] {
+        let mut e = opened(&format!("chart-sheets.{ext}"));
+        let info = e.info().unwrap();
+        // One series has bars of both directions; a chart has one of them.
+        let lost: &[&str] = if ext == "xls" { &["charts"] } else { &NOTHING };
+        assert_eq!(info.lost, lost, "{ext}");
+        let of = |s: &bo_engine::sheet::SheetInfo| (s.name.clone(), s.no_cells, s.charts);
+        assert_eq!(
+            info.sheets.iter().map(of).collect::<Vec<_>>(),
+            [
+                ("Big chart".into(), true, 1),
+                ("Pie".into(), true, 1),
+                ("After".into(), false, 0),
+                ("Data".into(), false, 5),
+            ]
+        );
+        assert_eq!(info.sheets[1].tab_color.as_deref(), Some("00FF00"));
+        let got = bars(e.workbook().unwrap());
+        assert_eq!(differences(&bars(want), &got), "", "{ext}");
+        // A chart sheet stays one, and nothing is typed on it.
+        assert!(e.set_input(0, 0, 0, "1").is_err());
+        let saved = e.save("xlsx", 0).unwrap();
+        let mut back = SheetEngine::new();
+        back.open(&saved, "back.xlsx").unwrap();
+        let after = bars(back.workbook().unwrap());
+        assert_eq!(differences(&bars(want), &after), "", "{ext}");
+        assert!(back.info().unwrap().sheets[1].no_cells);
+    }
+}
+
+#[test]
+fn an_xlsb_keeps_its_tables() {
+    let tables = |wb: &Workbook| -> Vec<String> {
+        let mut out = Vec::new();
+        for ws in &wb.sheets {
+            let mut tables = ws.tables.clone();
+            tables.sort_by_key(|t| t.id);
+            for t in &mut tables {
+                t.rels.clear();
+                // The numbers of revisions.
+                let own = |k: &str| !["uid", "xmlns", "Ignorable"].iter().any(|n| k.contains(n));
+                t.attrs.retain(|(k, _)| own(k));
+                if let Some(f) = &mut t.auto_filter {
+                    if let Some(at) = f.find(" xr:uid=\"") {
+                        let end = at + 9 + f[at + 9..].find('"').unwrap() + 1;
+                        f.replace_range(at..end, "");
+                    }
+                }
+                for c in &mut t.columns {
+                    c.attrs.retain(|(k, _)| !k.contains("uid"));
+                    c.attrs.sort();
+                }
+                let lines = format!("{t:#?}");
+                out.extend(lines.lines().map(|l| format!("{}: {l}", t.name)));
+            }
+            for ((r, c), cell) in &ws.cells {
+                if let Some(f) = &cell.formula {
+                    out.push(format!("{} {r} {c} {}", ws.name, f.text));
+                }
+            }
+        }
+        out
+    };
+    let want = opened("tables.xlsx");
+    let mut e = opened("tables.xlsb");
+    assert_eq!(e.info().unwrap().lost, NOTHING);
+    let got = tables(e.workbook().unwrap());
+    assert_eq!(differences(&tables(want.workbook().unwrap()), &got), "");
+    let saved = e.save("xlsx", 0).unwrap();
+    let mut back = SheetEngine::new();
+    back.open(&saved, "back.xlsx").unwrap();
+    assert_eq!(differences(&got, &tables(back.workbook().unwrap())), "");
+}
+
+/// The parts of a workbook whose names hold `kind`: every element with its attributes, without
+/// extensions, revision numbers and the program's own marks.
+fn elements_of(file: &[u8], kind: &str) -> Vec<Vec<String>> {
+    let pkg = bo_opc::Package::read(file, &bo_opc::Limits::default()).unwrap();
+    let mut out = Vec::new();
+    for p in pkg.parts().iter().filter(|p| p.name.contains(kind)) {
+        if !p.name.ends_with(".xml") {
+            continue;
+        }
+        let text = String::from_utf8(p.data.clone()).unwrap();
+        let text = text.split("<extLst").next().unwrap();
+        let mut lines = Vec::new();
+        for tag in text.split('<').skip(1) {
+            let tag = tag.trim_end().trim_end_matches(['/', '>']);
+            if tag.starts_with(['?', '/']) {
+                continue;
+            }
+            let mut words: Vec<String> = (tag.split("\" "))
+                .map(|w| w.trim_end_matches('"').to_owned())
+                .filter(|w| !["xmlns", "mc:", "xr:"].iter().any(|n| w.contains(n)))
+                .filter(|w| !w.contains("r:id"))
+                .collect();
+            words.sort();
+            lines.push(words.join(" | "));
+        }
+        out.push(lines);
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn an_xlsb_keeps_its_pivot_tables() {
+    for name in ["pivots", "tables"] {
+        let mut e = opened(&format!("{name}.xlsb"));
+        assert_eq!(e.info().unwrap().lost, NOTHING);
+        let saved = e.save("xlsx", 0).unwrap();
+        let xlsx = fixture(&format!("{name}.xlsx"));
+        for kind in ["/pivotTables/pivotTable", "/pivotCacheRecords"] {
+            let (want, got) = (elements_of(&xlsx, kind), elements_of(&saved, kind));
+            assert_eq!(want.len(), got.len(), "{kind}");
+            for (a, b) in want.iter().zip(&got) {
+                assert_eq!(differences(a, b), "", "{name} {kind}");
+            }
+        }
+        let count = |e: &SheetEngine| -> Vec<usize> {
+            e.info().unwrap().sheets.iter().map(|s| s.pivots).collect()
+        };
+        let mut twin = SheetEngine::new();
+        twin.open(&xlsx, "twin.xlsx").unwrap();
+        assert_eq!(count(&twin), count(&e));
+        // The engine works with it as with one of an .xlsx.
+        let counts = count(&e);
+        for k in (0..counts.len()).filter(|k| counts[*k] > 0) {
+            let ask = format!("{{\"cmd\":\"pivots\",\"sheet\":{k}}}");
+            let lines = |e: &mut SheetEngine| -> Vec<String> {
+                let text = e.exec_json(&ask).unwrap();
+                // Tables of one sheet are in the order of the file's parts.
+                let mut words: Vec<String> =
+                    text.split(['[', '{', ',']).map(str::to_owned).collect();
+                words.sort();
+                words
+            };
+            let (a, b) = (lines(&mut twin), lines(&mut e));
+            assert_eq!(differences(&a, &b), "", "{name} {k}");
+        }
+    }
+}
+
 #[test]
 fn what_is_not_read_is_told() {
     for ext in ["xls", "xlsb"] {
         let e = opened(&format!("parts.{ext}"));
         assert_eq!(e.info().unwrap().lost, NOTHING, "{ext}");
-        // A chart sheet and a pivot table.
+        // A pivot table is kept from one of them.
         let mut e = opened(&format!("lost.{ext}"));
-        assert_eq!(e.info().unwrap().lost, ["charts", "pivotTables"], "{ext}");
+        let lost: &[&str] = if ext == "xls" {
+            &["pivotTables"]
+        } else {
+            &NOTHING
+        };
+        assert_eq!(e.info().unwrap().lost, lost, "{ext}");
         // The next workbook starts anew.
         e.new_workbook("new.xlsx").unwrap();
         assert_eq!(e.info().unwrap().lost, NOTHING);

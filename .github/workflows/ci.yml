@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, work/desktop-performance]
+    branches: [main, work/desktop-performance, wip/cloud-handoff-merge-next3]
   pull_request:
 
 concurrency:
@@ -39,7 +39,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
       - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
       - name: Check diagnostic desktop allocator build
         if: runner.os == 'Windows'
         run: cargo clippy -p bo-desktop --features updater,webdriver,heap-profile -- -D warnings
@@ -49,7 +49,9 @@ jobs:
           cargo fmt --manifest-path tools/dwrite-spike/Cargo.toml -- --check
           cargo clippy --manifest-path tools/dwrite-spike/Cargo.toml --locked -- -D warnings
           cargo run --manifest-path tools/dwrite-spike/Cargo.toml --locked
+      # A lint error must not hide what the tests say.
       - run: cargo test --workspace --no-fail-fast
+        if: ${{ !cancelled() }}
       - run: cargo clippy -p bo-wasm -p bo-collab -p bo-formula --target wasm32-unknown-unknown -- -D warnings
       - run: cargo build -p bo-wasm --target wasm32-unknown-unknown --release
 
@@ -84,7 +86,10 @@ jobs:
       - name: Run every fuzz target
         working-directory: fuzz
         run: |
-          for t in $(cargo +nightly fuzz list); do
+          # An empty list, or a list that fails, would run nothing and stay green.
+          targets=$(cargo +nightly fuzz list)
+          [ -n "$targets" ]
+          for t in $targets; do
             cargo +nightly fuzz run "$t" -- -max_total_time=60 -rss_limit_mb=2048
           done
 
@@ -171,7 +176,9 @@ jobs:
       - run: cargo build -p bo-cli
       - run: npm i -g pnpm@9 && pnpm install --frozen-lockfile
       - run: node scripts/fidelity-report.mjs
+      # An invalid file must not hide what the pages look like.
       - run: node scripts/visual-diff.mjs
+        if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

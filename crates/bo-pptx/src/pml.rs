@@ -240,6 +240,16 @@ pub fn parse_node(el: &XmlElement) -> ShapeNode {
                 _ => ShapeNode::Other(el.clone()),
             }
         }
+        // A text box with an equation ([MS-ODRAWXML] a14:m) in mc:AlternateContent: the same.
+        _ if crate::equation_shape::alternate_equation_shape(el).is_some() => {
+            match crate::equation_shape::alternate_equation_shape(el).map(parse_node) {
+                Some(ShapeNode::Shape(mut s)) => {
+                    s.alt = Some(Box::new(el.clone()));
+                    ShapeNode::Shape(s)
+                }
+                _ => ShapeNode::Other(el.clone()),
+            }
+        }
         // A chartex chart ([MS-ODRAWXML] 2.24) in mc:AlternateContent: the same.
         _ if crate::chartex_frame::alternate_chartex_frame(el).is_some() => {
             match crate::chartex_frame::alternate_chartex_frame(el).map(parse_node) {
@@ -319,7 +329,11 @@ pub fn write_node(n: &ShapeNode) -> XmlElement {
             k.push_opt(s.style.as_ref().map(|x| write_style(x, "p:style")));
             k.push_opt(s.text.as_ref().map(|t| write_text_body(t, "p:txBody")));
             k.extras(&s.extra);
-            k.build(El::new("p:sp").rest(&s.attrs))
+            let sp = k.build(El::new("p:sp").rest(&s.attrs));
+            match s.alt.as_deref() {
+                Some(alt) => crate::equation_shape::write_alternate(s, alt, sp),
+                None => sp,
+            }
         }
         ShapeNode::Picture(p) => {
             let mut k = Kids::new(PIC);

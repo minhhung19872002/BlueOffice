@@ -23,8 +23,9 @@ pub const DEFAULT_ACCENTS: [u32; 6] = [
     0x2E_6DB4, 0xF2_8C28, 0x2F_A36B, 0xD6_4545, 0x7E_57C2, 0xC9_A227,
 ];
 
-/// Chart style ids, in gallery order.
+/// Chart style ids, in gallery order: the look of a new chart first.
 pub const STYLES: &[&str] = &[
+    "standard",
     "clean",
     "outline",
     "slate",
@@ -59,6 +60,16 @@ pub const LAYOUTS: &[&str] = &[
 /// Version of the template format.
 pub const TEMPLATE_VERSION: u32 = 1;
 
+/// `part` % of the text colour, the rest white.
+#[allow(clippy::unnecessary_wraps)]
+fn tx1(part: i32) -> Option<ChartColor> {
+    let mods = vec![
+        ("lumMod".to_owned(), part * 1_000),
+        ("lumOff".to_owned(), (100 - part) * 1_000),
+    ];
+    Some(ChartColor::SchemeMod("tx1".into(), mods))
+}
+
 #[allow(clippy::unnecessary_wraps)]
 fn rgb(v: u32) -> Option<ChartColor> {
     Some(ChartColor::Rgb(v))
@@ -76,6 +87,27 @@ pub fn style_format(id: &str, base: &ChartFormat) -> Option<ChartFormat> {
         ..ChartFormat::default()
     };
     match id {
+        "standard" => {
+            // A new chart: grey text and light grey lines (tx1 with §20.1.2.3.20 lumMod, §20.1.2.3.21
+            // lumOff), slices parted by the background, darker axes on a scatter chart.
+            let bg1 = Some(ChartColor::Scheme("bg1".into()));
+            f.text_color = tx1(65);
+            f.grid_color = tx1(15);
+            f.axis_line = base
+                .axis_line
+                .clone()
+                .filter(|c| Some(c) == tx1(25).as_ref());
+            f.axis_line = f.axis_line.or(tx1(15));
+            if base.outline == bg1 {
+                f.outline = bg1;
+                f.outline_w = base.outline_w;
+            }
+            f.gap_width = Some(match base.gap_width {
+                Some(182) => 182,
+                _ => 219,
+            });
+            f.chart_line = base.chart_line.as_ref().and(tx1(15));
+        }
         "clean" => {
             f.grid_color = rgb(0xD9_DDE3);
             f.text_color = rgb(0x40_4040);
@@ -176,6 +208,8 @@ pub fn style_format(id: &str, base: &ChartFormat) -> Option<ChartFormat> {
     f.text_color = f.text_color.or(rgb(0x3C_4043));
     f.axis_line = f.axis_line.or(rgb(0x8A_9099));
     f.title_size = base.title_size;
+    // The width the writer gives a series line without one.
+    f.line_w = f.line_w.or(Some(28_575));
     // The size of `minimal` goes with that style.
     f.font_size = f.font_size.or(match base.font_size {
         Some(800) => Some(900),
@@ -198,7 +232,8 @@ pub fn style_of(f: &ChartFormat) -> Option<&'static str> {
                 && s.outline == f.outline
                 && s.outline_w == f.outline_w
                 && s.text_color == f.text_color
-                && s.axis_line == f.axis_line
+                // A pie has no axes to say it.
+                && (f.axis_line.is_none() || s.axis_line == f.axis_line)
                 && s.title_bold == f.title_bold
         })
     })
@@ -299,6 +334,13 @@ pub fn apply_style(c: &mut Chart, id: &str) -> bool {
         return false;
     };
     c.format = f;
+    if id == "standard" {
+        if is_pie(c) {
+            c.format.outline = Some(ChartColor::Scheme("bg1".into()));
+            c.format.outline_w = 19_050;
+        }
+        chart::scatter_look(c);
+    }
     c.dirty = true;
     true
 }
@@ -455,6 +497,7 @@ pub fn apply_layout(c: &mut Chart, id: &str, texts: &LayoutTexts) -> bool {
     c.title = want_text(c.title.as_ref(), l.title, texts.title.as_ref(), "Chart");
     c.legend = l.legend.map(str::to_owned);
     if !is_pie(c) {
+        let had = (c.x_title.is_some(), c.y_title.is_some());
         c.x_title = want_text(
             c.x_title.as_ref(),
             l.axis_titles.0,
@@ -467,6 +510,7 @@ pub fn apply_layout(c: &mut Chart, id: &str, texts: &LayoutTexts) -> bool {
             texts.y_title.as_ref(),
             "Y",
         );
+        chart::size_axis_titles(c, had);
         c.axes.data_table = l.table;
     }
     c.format.data_labels = l.labels;
@@ -565,8 +609,10 @@ pub fn apply_template(c: &mut Chart, t: &ChartTemplate, texts: &LayoutTexts) {
     }
     c.legend = t.legend.clone();
     c.title = want_text(c.title.as_ref(), t.title, texts.title.as_ref(), "Chart");
+    let had = (c.x_title.is_some(), c.y_title.is_some());
     c.x_title = want_text(c.x_title.as_ref(), t.x_title, texts.x_title.as_ref(), "X");
     c.y_title = want_text(c.y_title.as_ref(), t.y_title, texts.y_title.as_ref(), "Y");
+    chart::size_axis_titles(c, had);
     c.axes.data_table = t.data_table;
     if c.plots.iter().any(|p| p.three_d) {
         if let Some(v) = &t.view3d {
@@ -935,6 +981,7 @@ mod tests {
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
+                line_w: None,
             }),
             ..Workbook::default()
         };
@@ -1089,6 +1136,6 @@ mod tests {
             &mut Vec::new(),
         );
         // Category and percentage: 3 / 10 = 30 %.
-        assert!(labels.contains(&"A; 30%".to_owned()), "{labels:?}");
+        assert!(labels.contains(&"A, 30%".to_owned()), "{labels:?}");
     }
 }

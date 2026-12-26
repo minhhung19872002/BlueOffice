@@ -59,6 +59,21 @@ pub struct FormulaCtx {
     pub extern_names: Vec<Vec<String>>,
     /// Defined names (Lbl / BrtName records, 1-based in `PtgName`).
     pub names: Vec<String>,
+    /// Tables of a `.xlsb` (`PtgList`).
+    pub lists: Vec<ListRef>,
+    /// What a formula of a pivot cache names (`PtgSxName`).
+    pub pivot_names: Vec<String>,
+}
+
+/// A table as formulas name it.
+#[derive(Debug, Clone, Default)]
+pub struct ListRef {
+    /// Its number in the workbook.
+    pub id: u32,
+    /// `displayName`.
+    pub name: String,
+    /// The names of its columns.
+    pub columns: Vec<String>,
 }
 
 include!("ftab.rs");
@@ -405,6 +420,22 @@ pub fn formula_to_text_with(
                 };
                 push(&mut stack, format!("\"{}\"", s.replace('"', "\"\"")))?;
             }
+            // [MS-XLSB] §2.5.98.52 PtgList, §2.5.98.76 PtgSxName
+            0x18 if dialect == Dialect::Biff12 => {
+                let s = match u8_at(d, 0)? {
+                    0x19 => {
+                        used = 13;
+                        crate::xlsb_table::list_text(slice(d, 1, 12)?, &ctx.lists)?
+                    }
+                    0x1D => {
+                        used = 5;
+                        let name = ctx.pivot_names.get(u32_at(d, 1)? as usize);
+                        name.cloned().ok_or_else(|| malformed("PtgSxName"))?
+                    }
+                    other => return Err(malformed(format!("unsupported ptg 0x18{other:02X}"))),
+                };
+                push(&mut stack, s)?;
+            }
             // §2.5.198.34 PtgAttr*
             0x19 => {
                 let t = u8_at(d, 0)?;
@@ -697,6 +728,7 @@ mod tests {
             supbook_self: vec![true, false],
             extern_names: vec![Vec::new(), vec!["_xlfn.IFERROR".into()]],
             names: vec!["Thuế".into()],
+            ..FormulaCtx::default()
         };
         let f = |v: &[u8]| formula_to_text(v, &[], &ctx, (0, 0)).unwrap();
         assert_eq!(f(&[0x3A, 0, 0, 4, 0, 2, 0xC0]), "'Bảng 2'!C5");

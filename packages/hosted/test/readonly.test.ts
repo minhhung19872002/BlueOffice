@@ -89,6 +89,8 @@ describe('view-mode guard', () => {
 
     await g.sheet!.setInputs(0, [[0, 0, '1']]);
     await expect(g.sheet!.undo()).resolves.toBe(false);
+    expect(g.sheet!.mayRefreshByItself?.()).toBe(false);
+    expect(guardPlatform(p, new SessionMode('edit')).sheet!.mayRefreshByItself?.()).toBe(true);
     await expect(g.sheet!.exec({ cmd: 'find' } as never)).resolves.toBe('find');
     await expect(g.sheet!.exec({ cmd: 'format' } as never)).rejects.toThrow(READ_ONLY_ERROR);
     expect(sheet.calls).toEqual(['exec:find']);

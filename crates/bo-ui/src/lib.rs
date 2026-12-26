@@ -69,6 +69,8 @@ mod editor_close;
 #[cfg(test)]
 mod editor_close_tests;
 mod editor_colors17;
+#[cfg(test)]
+mod editor_combine31_tests;
 mod editor_combine9;
 mod editor_comment;
 #[cfg(test)]

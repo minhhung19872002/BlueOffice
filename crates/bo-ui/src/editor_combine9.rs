@@ -715,12 +715,7 @@ impl EditorWindow {
                         accent,
                     },
                 );
-                let stem = it
-                    .name
-                    .strip_suffix(".pdf")
-                    .or_else(|| it.name.strip_suffix(".PDF"))
-                    .unwrap_or(&it.name)
-                    .to_owned();
+                let stem = stem(&it.name).to_owned();
                 let range = if it.range.trim().is_empty() {
                     all.clone()
                 } else {
@@ -780,11 +775,10 @@ pub(crate) fn combine_with(
         let mut rows = String::new();
         for (c, (start, _)) in items.iter().zip(&starts) {
             use std::fmt::Write as _;
-            let stem = c.name.strip_suffix(".pdf").unwrap_or(&c.name);
             let _ = write!(
                 rows,
                 "<tr><td>{}</td><td style='text-align:right'>{}</td></tr>",
-                html_escape(stem),
+                html_escape(stem(&c.name)),
                 start + 2
             );
         }
@@ -827,6 +821,14 @@ fn html_escape(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// A file's name without its type.
+fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map_or(
+        name,
+        |(s, t)| if s.is_empty() || t.len() > 5 { name } else { s },
+    )
+}
+
 /// A new PDF of the items' page ranges in order.
 pub(crate) fn combine(items: &[CombineItem]) -> Result<Vec<u8>, String> {
     let first = items.first().ok_or("no files")?;
@@ -839,13 +841,47 @@ pub(crate) fn combine(items: &[CombineItem]) -> Result<Vec<u8>, String> {
     if !drop.is_empty() {
         doc.delete_pages(&drop)?;
     }
+    // One bookmark for each file (the list's "Bookmark for File"), its own ones below it when
+    // the whole file goes in.
+    let whole = |c: &CombineItem, pick: &[usize]| pick.iter().copied().eq(0..c.pages);
+    let own = if whole(first, &keep) {
+        doc.outline()
+    } else {
+        Vec::new()
+    };
+    let mut marks = vec![(first.name.as_str(), 0, own)];
+    doc.set_outline(&[])?;
     for c in &items[1..] {
         let pick = range_pages(&c.range, c.pages);
         if pick.is_empty() {
             continue;
         }
         let at = doc.page_count();
-        doc.insert_pdf(at, &c.bytes, Some(&pick))?;
+        let mut own = Vec::new();
+        if whole(c, &pick) {
+            let before = doc.outline().len();
+            doc.insert_file(at, &c.bytes, &c.name)?;
+            // The bookmark that came with the file holds the file's own.
+            own = doc.outline().split_off(before);
+            own = own.pop().map(|m| m.children).unwrap_or_default();
+        } else {
+            doc.insert_pdf(at, &c.bytes, Some(&pick))?;
+        }
+        marks.push((c.name.as_str(), at, own));
     }
+    let outline: Vec<bo_pdfread::OutlineItem> = marks
+        .into_iter()
+        .map(|(name, index, children)| bo_pdfread::OutlineItem {
+            title: stem(name).to_owned(),
+            target: Some(bo_pdfread::LinkTarget::Page { index, top: None }),
+            open: true,
+            children,
+            color: None,
+            bold: false,
+            italic: false,
+            id: None,
+        })
+        .collect();
+    doc.set_outline(&outline)?;
     doc.save()
 }

@@ -322,7 +322,7 @@ export interface StylePatch {
   fontSize?: number;
   bold?: boolean;
   italic?: boolean;
-  underline?: 'none' | 'single' | 'double';
+  underline?: 'none' | 'single' | 'double' | 'singleAccounting' | 'doubleAccounting';
   strike?: boolean;
   fontColor?: string;
   fillColor?: string;
@@ -337,6 +337,88 @@ export interface StylePatch {
   locked?: boolean;
   /** `protection/@hidden` (§18.8.33). */
   formulaHidden?: boolean;
+  /** Pattern of the fill (§18.18.55); `keep`: each cell keeps its own, only colours change. */
+  fillPattern?: string;
+  patternColor?: string;
+  gradient?: CellGradient;
+  vertAlign?: string;
+  /** 0 context, 1 left-to-right, 2 right-to-left. */
+  readingOrder?: number;
+  justifyLastLine?: boolean;
+}
+
+/** A gradient fill (§18.8.24). */
+export interface CellGradient {
+  /** From an inner rectangle (`inner`: distances 0–1 from left, right, top, bottom). */
+  path: boolean;
+  /** Angle of a linear gradient, clockwise from left to right. */
+  degree: number;
+  inner: [number, number, number, number];
+  /** Position 0–1 and `RRGGBB`. */
+  stops: [number, string][];
+}
+
+/** The lines a selection can have (§18.8.4). */
+export type EdgeName =
+  | 'top'
+  | 'innerHorizontal'
+  | 'bottom'
+  | 'left'
+  | 'innerVertical'
+  | 'right'
+  | 'diagonalUp'
+  | 'diagonalDown';
+
+/** A line: style (`''` = none) and `RRGGBB` (`''` = automatic). */
+export interface EdgeLine {
+  style: string;
+  color: string;
+}
+
+export interface FillState {
+  /** `none`, `solid` or a pattern. */
+  pattern: string;
+  color: string;
+  patternColor: string;
+  gradient: CellGradient | null;
+}
+
+/** What the selected cells share (`rangeFormat`); `null`: they differ. */
+export interface RangeFormat {
+  numFmt: string | null;
+  fontName: string | null;
+  fontSize: number | null;
+  bold: boolean | null;
+  italic: boolean | null;
+  underline: string | null;
+  strike: boolean | null;
+  vertAlign: string | null;
+  fontColor: string | null;
+  fill: FillState | null;
+  hAlign: string | null;
+  vAlign: string | null;
+  wrap: boolean | null;
+  indent: number | null;
+  rotation: number | null;
+  shrink: boolean | null;
+  readingOrder: number | null;
+  justifyLastLine: boolean | null;
+  locked: boolean | null;
+  formulaHidden: boolean | null;
+  merged: boolean | null;
+  hasRows: boolean;
+  hasCols: boolean;
+  edges: Record<EdgeName, EdgeLine | null>;
+  normalFont: [string, number];
+  customFormats: string[];
+}
+
+/** A value shown in a number format (`numberSamples`). */
+export interface NumberSample {
+  text: string;
+  color: string | null;
+  /** The code can be read. */
+  valid: boolean;
 }
 
 export type BorderPreset =
@@ -378,15 +460,50 @@ export interface CfStyle {
   fontColor?: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  /** Colour of a thin line around the cell. */
+  border?: string | null;
+  /** Number format code. */
+  numFmt?: string | null;
 }
 
 export type CfRuleSpec =
   | { kind: 'cellIs'; operator: string; formula1: string; formula2?: string; style: CfStyle }
   | { kind: 'expression'; formula: string; style: CfStyle }
-  | { kind: 'containsText'; text: string; style: CfStyle }
+  | {
+      kind: 'containsText';
+      text: string;
+      match?: 'containsText' | 'notContainsText' | 'beginsWith' | 'endsWith';
+      style: CfStyle;
+    }
+  | {
+      kind: 'content';
+      content: 'containsBlanks' | 'notContainsBlanks' | 'containsErrors' | 'notContainsErrors';
+      style: CfStyle;
+    }
+  | {
+      kind: 'aboveAverage';
+      below?: boolean;
+      equal?: boolean;
+      /** Standard deviations away from the average, 0: the average itself. */
+      stdDev?: number;
+      style: CfStyle;
+    }
+  /** Dates around today (`today`, `last7Days`, `thisMonth`…: ST_TimePeriod). */
+  | { kind: 'timePeriod'; period: string; style: CfStyle }
   | { kind: 'top10'; rank: number; bottom?: boolean; percent?: boolean; style: CfStyle }
-  | { kind: 'duplicateValues'; style: CfStyle }
-  | { kind: 'colorScale'; minColor: string; midColor?: string; maxColor: string }
+  | { kind: 'duplicateValues'; unique?: boolean; style: CfStyle }
+  | {
+      kind: 'colorScale';
+      minColor: string;
+      midColor?: string | null;
+      maxColor: string;
+      /** Where the colours stand (lowest value, 50th percentile, highest value). */
+      min?: CfvoSpec | null;
+      mid?: CfvoSpec | null;
+      max?: CfvoSpec | null;
+    }
   | { kind: 'dataBar'; color: string; options?: DataBarOptions }
   | { kind: 'iconSet'; set: string; reverse?: boolean; options?: IconSetOptions };
 
@@ -433,6 +550,60 @@ export interface IconSetOptions {
   icons?: CfIconSpec[];
 }
 
+/** What Go To Special looks for. */
+export type SpecialKind =
+  | 'comments'
+  | 'constants'
+  | 'formulas'
+  | 'blanks'
+  | 'currentArray'
+  | 'rowDifferences'
+  | 'columnDifferences'
+  | 'precedents'
+  | 'dependents'
+  | 'lastCell'
+  | 'visible'
+  | 'conditionalFormats'
+  | 'validation';
+
+export type ValueKind = 'numbers' | 'text' | 'logicals' | 'errors';
+
+export interface SpecialCells {
+  ranges: SheetRange[];
+  /** More separate ranges than a selection holds. */
+  tooMany: boolean;
+}
+
+/** A search with everything the Find dialog offers. `query`: `*`, `?` and `~`. */
+export interface FindSpec {
+  query: string;
+  matchCase?: boolean;
+  wholeCell?: boolean;
+  lookIn?: 'formulas' | 'values' | 'notes' | 'comments';
+  byColumns?: boolean;
+  /** One sheet; left out: the workbook. */
+  sheet?: number | null;
+  /** Formatting the cells must have. */
+  format?: StylePatch | null;
+}
+
+export interface FoundCell extends CellAt {
+  sheetName: string;
+  /** Defined name of the cell. */
+  name: string;
+  value: string;
+  formula: string;
+}
+
+export interface FoundCells {
+  matches: FoundCell[];
+  /** The list was cut. */
+  more: boolean;
+}
+
+/** One side of copied cells (Paste Special). */
+export type PasteAspect = 'numberFormats' | 'widths' | 'comments' | 'validation' | 'link';
+
 /** A rule listed by the conditional formatting rules manager (`listCf`). */
 export interface CfRuleInfo {
   block: number;
@@ -471,6 +642,31 @@ export interface ValidationSpec {
   showError?: boolean;
   /** Lists: offer the in-cell drop-down (default true). */
   inCellDropdown?: boolean;
+}
+
+/** The data validation of a selection (`validationRules`), its texts in the user's notation. */
+export interface ValidationRules {
+  /** No rule, one rule on all cells, one on some of them, or different rules. */
+  coverage: 'none' | 'all' | 'part' | 'mixed';
+  /** The active cell's rule, else the first one found. */
+  rule: Required<ValidationSpec> | null;
+}
+
+/** Why `setValidationRule` changed nothing, and the box to go back to. */
+export interface ValidationProblem {
+  problem:
+    | 'missing'
+    | 'notNumber'
+    | 'notWhole'
+    | 'notDate'
+    | 'notTime'
+    | 'order'
+    | 'badFormula'
+    | 'listShape'
+    | 'listTooLong'
+    /** The formula gives an error now; `confirmed` keeps it. */
+    | 'error';
+  field: 'formula1' | 'formula2';
 }
 
 export interface FilterSpec {
@@ -1098,11 +1294,100 @@ export type SheetCommand =
       step: number;
       stop?: number | null;
     }
-  | { cmd: 'addCf'; sheet: number; range: SheetRange; rule: CfRuleSpec; pivot?: boolean }
+  | {
+      cmd: 'addCf';
+      sheet: number;
+      range: SheetRange;
+      /** Further ranges of the same rule. */
+      more?: SheetRange[];
+      rule: CfRuleSpec;
+      pivot?: boolean;
+    }
   | { cmd: 'listCf'; sheet: number }
   | { cmd: 'editCf'; sheet: number; block: number; rule: number; op: CfOp }
   | { cmd: 'clearCf'; sheet: number; range: SheetRange }
+  /** Go To Special → {@link SpecialCells}. One cell in `ranges` stands for the whole sheet. */
+  | {
+      cmd: 'specialCells';
+      sheet: number;
+      ranges: SheetRange[];
+      row: number;
+      col: number;
+      kind: SpecialKind;
+      values?: Partial<Record<ValueKind, boolean>>;
+      /** Only the cells sharing the rule of the active cell; only direct links. */
+      same?: boolean;
+    }
+  /** Every cell a search finds → {@link FoundCells}. */
+  | { cmd: 'findCells'; spec: FindSpec }
+  /** Replace text and formatting in one step → `{ count }`; `at`: only this cell. */
+  | { cmd: 'replaceCells'; spec: FindSpec; with: string; format?: StylePatch | null; at?: CellAt }
+  | { cmd: 'clearComments'; sheet: number; ranges: SheetRange[] }
+  | { cmd: 'clearLinks'; sheet: number; ranges: SheetRange[] }
+  /** Fill › Up / Left → `{ ok }`. */
+  | { cmd: 'fillBack'; sheet: number; range: SheetRange; up: boolean }
+  /** Colours of the theme by `clrMap` name (`bg1`, `tx1`, … `accent6`) → `RRGGBB` each. */
+  | { cmd: 'themeColors' }
+  /** Standard column width in characters → `{ size }`; with `width` it is set first. */
+  | { cmd: 'defaultWidth'; sheet: number; width?: number }
+  /** Fill › Justify → `{ ok }`; `problem`: `notText`, or `longer` with `rows`. */
+  | { cmd: 'justify'; sheet: number; range: SheetRange; extend?: boolean }
+  /** Fill › Across Worksheets → `{ ok }`. */
+  | {
+      cmd: 'fillSheets';
+      sheet: number;
+      range: SheetRange;
+      sheets: number[];
+      contents: boolean;
+      formats: boolean;
+    }
+  /** One side of the copied cells → `{ range }` or `null` when nothing is copied. */
+  | {
+      cmd: 'pasteAspect';
+      sheet: number;
+      row: number;
+      col: number;
+      aspect: PasteAspect;
+      transpose?: boolean;
+      range?: SheetRange;
+    }
+  /** Icons of the icon sets as SVG shapes in a 16 × 16 box → `Record<set, string[]>`. */
+  | { cmd: 'iconPictures' }
   | { cmd: 'validation'; sheet: number; row: number; col: number }
+  | { cmd: 'validationRules'; sheet: number; ranges: SheetRange[]; row: number; col: number }
+  /** Formulas as seen from the active cell → `{ ok }` with a {@link ValidationProblem}. */
+  | {
+      cmd: 'setValidationRule';
+      sheet: number;
+      ranges: SheetRange[];
+      row: number;
+      col: number;
+      spec: ValidationSpec;
+      /** Change every cell with the same settings as the rule shown. */
+      same?: boolean;
+      /** Take a formula whose value is an error now. */
+      confirmed?: boolean;
+    }
+  /** → {@link RangeFormat}. */
+  | { cmd: 'rangeFormat'; sheet: number; ranges: SheetRange[] }
+  /** → {@link NumberSample}[]; without `value` the cell's own value is shown. */
+  | {
+      cmd: 'numberSamples';
+      sheet: number;
+      row: number;
+      col: number;
+      items: { code: string; value?: number }[];
+    }
+  /** Format Cells in one step → `{ ok }`. */
+  | {
+      cmd: 'setRangeFormat';
+      sheet: number;
+      ranges: SheetRange[];
+      patch?: StylePatch;
+      edges?: ({ edge: EdgeName } & EdgeLine)[];
+    }
+  /** → `{ refused: Rejection | null }`. */
+  | { cmd: 'checkInput'; sheet: number; row: number; col: number; input: string }
   /** The cell's hyperlink → `{ target, location, display, tooltip }` or `null`. */
   | { cmd: 'hyperlink'; sheet: number; row: number; col: number }
   /** Set (or with neither target nor location remove) the cell's hyperlink. */

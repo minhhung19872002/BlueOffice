@@ -8394,6 +8394,10 @@
     "editReply": "Edit Last Reply…",
     "deleteReply": "Delete Last Reply"
   },
+  "pdfRound31": {
+    "mouseNote": "Standard spacing between commands",
+    "touchNote": "More space between commands, for fingers"
+  },
   "pdfFill31": {
     "title": "Form field",
     "format": "\"{{name}}\" does not take this value. It has to look like: {{example}}",

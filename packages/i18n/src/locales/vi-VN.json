@@ -8394,6 +8394,10 @@
     "editReply": "Sửa trả lời cuối…",
     "deleteReply": "Xóa trả lời cuối"
   },
+  "pdfRound31": {
+    "mouseNote": "Khoảng cách thường giữa các lệnh",
+    "touchNote": "Các lệnh cách xa hơn, dễ chạm bằng ngón tay"
+  },
   "pdfFill31": {
     "title": "Trường biểu mẫu",
     "format": "\"{{name}}\" không nhận giá trị này. Giá trị phải có dạng: {{example}}",

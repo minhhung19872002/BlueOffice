@@ -168,6 +168,9 @@ mod comments31;
 // Thumbnails and bookmarks of long documents (round 31).
 #[path = "reader_long31_win.rs"]
 mod long31;
+// The touch mode menu, the File commands of More Commands (round 31).
+#[path = "reader_touch31_win.rs"]
+mod touch31;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 

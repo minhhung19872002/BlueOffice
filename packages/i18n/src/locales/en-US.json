@@ -8166,7 +8166,8 @@
     "saveThemeFile": "Save theme…",
     "themeSaved": "Theme saved to “{{name}}”.",
     "themeApplied": "Theme applied from “{{name}}”.",
-    "noTheme": "This file has no theme to use."
+    "noTheme": "This file has no theme to use.",
+    "savedInPlace": "Saved “{{name}}”. This folder does not allow replacing files: the file was written directly, so an interruption while saving could damage it."
   },
   "macroViewer": {
     "title": "Macros (VBA) — view only",
@@ -22938,7 +22939,8 @@
     "detail": "Your changes will be lost if you don’t save them.",
     "save": "&Save",
     "dontSave": "Do&n’t Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "failed": "The file “{{name}}” was not saved: {{error}}"
   },
   "pdfRound32": {
     "info": "Info...",

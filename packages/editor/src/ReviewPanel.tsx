@@ -15,7 +15,7 @@ import {
   type MentionComposerLabels,
   type MentionSubmit,
 } from '@blueoffice/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -209,8 +209,12 @@ function CommentCard({
 }) {
   const { t } = useTranslation();
   const [replying, setReplying] = useState(replyOpen);
+  const replyButton = useRef<HTMLButtonElement>(null);
   const send = async (v: MentionSubmit) => {
     await postComment(run, people, c.id, v);
+    // The box goes away: the keyboard stays in the thread.
+    const thread = replyButton.current?.closest('li');
+    if (thread?.contains(document.activeElement)) replyButton.current?.focus();
     setReplying(false);
   };
   return (
@@ -257,6 +261,7 @@ function CommentCard({
       )}
       <span className={styles.commentActions}>
         <button
+          ref={replyButton}
           type="button"
           data-testid="comment-reply-button"
           aria-pressed={replying}

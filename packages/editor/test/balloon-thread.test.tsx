@@ -61,10 +61,14 @@ describe('comment thread of a balloon', () => {
     const left = Number.parseFloat(screen.getByTestId('balloon-thread').style.left);
     expect(left).toBeLessThan(window.innerWidth);
     const input = screen.getByTestId('comment-reply-input');
+    input.focus();
     fireEvent.change(input, { target: { value: 'done' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ cmd: 'replyComment', id: 1, text: 'done' });
+    // The box closes; the keyboard stays in the thread (Escape still closes it).
+    await waitFor(() => expect(screen.queryByTestId('comment-reply-input')).toBeNull());
+    expect(document.activeElement).toBe(screen.getByTestId('comment-reply-button'));
   });
 
   it('closes with Escape, a press elsewhere, and when the comment is gone', () => {

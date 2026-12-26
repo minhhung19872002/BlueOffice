@@ -15,6 +15,8 @@ use std::time::Instant;
 struct Store {
     whole: Vec<usize>,
     bands: Vec<(usize, [u32; 4])>,
+    /// Pixels drawn.
+    pixels: f64,
     /// The commands of the last list drawn into each image.
     lists: BTreeMap<usize, String>,
 }
@@ -26,8 +28,9 @@ impl PdfStore for Store {
         list: &PageList,
         _: &bo_text::FontManager,
         _: &HashMap<String, Arc<bo_pdfread::Image>>,
-        _: f32,
+        scale: f32,
     ) -> Result<(), String> {
+        self.pixels += f64::from(list.width * scale) * f64::from(list.height * scale);
         self.whole.push(key);
         self.lists.insert(key, format!("{:?}", list.commands));
         Ok(())
@@ -41,6 +44,7 @@ impl PdfStore for Store {
         _: f32,
         band: [u32; 4],
     ) -> Result<(), String> {
+        self.pixels += f64::from(band[2]) * f64::from(band[3]);
         self.bands.push((key, band));
         self.lists.insert(key, format!("{:?}", list.commands));
         Ok(())
@@ -206,7 +210,7 @@ fn times_of_filling_a_long_form() {
     let (mut fill, mut draw) = (0.0, 0.0);
     enter(&mut w, "p0.f0");
     settle(&mut w, &mut store);
-    (store.whole, store.bands) = Default::default();
+    (store.whole, store.bands, store.pixels) = Default::default();
     let n = 10;
     for i in 0..n {
         w.handle(Input::Text(format!("{i}")), &Fixed);
@@ -233,11 +237,12 @@ fn times_of_filling_a_long_form() {
     doc.fill_text(&f, "7").expect("fills");
     println!("write {:.1} ms,", t.elapsed().as_secs_f64() * 1000.0);
     println!(
-        "fill {:.1} ms, redraw {:.1} ms, whole pages {}, bands {}",
+        "fill {:.1} ms, redraw {:.1} ms, whole pages {}, bands {}, {:.0} pixels",
         fill / n,
         draw / n,
         store.whole.len(),
-        store.bands.len()
+        store.bands.len(),
+        store.pixels / n
     );
 }
 

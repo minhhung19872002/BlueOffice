@@ -153,3 +153,26 @@ fn exported_comments_bring_their_replies() {
         assert_eq!((t.len(), t[0].replies.len()), (1, 1), "{cmd}");
     }
 }
+
+#[test]
+fn a_deleted_comment_takes_its_replies_whichever_way() {
+    for way in ["command", "key", "cut"] {
+        let mut w = window(2);
+        let b = card(&w, "P0");
+        click(&mut w, b);
+        w.panels8.reply = Some("answer".into());
+        key(&mut w, Key::Enter);
+        assert_eq!(selected(&w), "P0");
+        let count = |w: &ReaderWindow| w.view().expect("view").doc().annotations().len();
+        assert_eq!(count(&w), 3);
+        match way {
+            "command" => w.run_command("comment.delete", &Fixed),
+            "key" => key(&mut w, Key::Delete),
+            _ => w.copy_comment10(true),
+        }
+        // The other comment is left, and nothing of the thread.
+        assert_eq!(count(&w), 1, "{way}");
+        assert!(w.view_mut().expect("view").doc_mut().undo());
+        assert_eq!(count(&w), 3, "{way}");
+    }
+}

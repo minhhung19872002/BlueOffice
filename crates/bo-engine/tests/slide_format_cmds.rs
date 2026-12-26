@@ -1051,3 +1051,57 @@ fn a_chart_element_goes_back_to_its_style() {
     run(&mut e, &json!({"cmd":"undo"}));
     assert_eq!(chart_parts(&mut e).0, plain);
 }
+
+#[test]
+fn line_ends_are_sized_and_placed_as_measured() {
+    use bo_render::{Command, PathSeg};
+    // Measured in the presentation app: ends grow with the line from 2 pt on, the line stops inside
+    // a filled end, and the mitred tip of an open one stands at the end of the line.
+    let mut e = open();
+    let line = json!({"cmd":"insertShape","preset":"line","rect":{"x":100,"y":100,"w":200,"h":0}});
+    run(&mut e, &line);
+    let mut paths = |width: f64, kind: &str| {
+        let tail = json!({"kind":kind,"w":"med","len":"med"});
+        run(
+            &mut e,
+            &json!({"cmd":"setShapeLine","line":{"width":width,"tail":tail}}),
+        );
+        let page = e.page(0).unwrap();
+        let segs = page.commands.iter().filter_map(|c| match c {
+            Command::Path { segs, .. } => Some(segs.clone()),
+            _ => None,
+        });
+        let mut last: Vec<_> = segs.collect();
+        last.split_off(last.len() - 2)
+    };
+    // From the end of the line back along it, and across it.
+    let place = |line: &[PathSeg], s: &PathSeg| {
+        let (PathSeg::M(ax, ay), PathSeg::L(bx, by)) = (line[0], line[1]) else {
+            panic!("a line: {line:?}");
+        };
+        let (dx, dy) = (ax - bx, ay - by);
+        let l = dx.hypot(dy);
+        match *s {
+            PathSeg::M(x, y) | PathSeg::L(x, y) => {
+                let (x, y) = (x - bx, y - by);
+                ((x * dx + y * dy) / l, (y * dx - x * dy).abs() / l)
+            }
+            _ => panic!("{s:?}"),
+        }
+    };
+    let near = |(a, b): (f32, f32), x: f32, y: f32| (a - x).abs() < 0.02 && (b - y).abs() < 0.02;
+    let plain = paths(1.0, "none").pop().unwrap();
+    for (width, len) in [(0.75, 6.0), (2.25, 6.75), (6.0, 18.0)] {
+        let p = paths(width, "triangle");
+        let at = |path: usize, i: usize| place(&plain, &p[path][i]);
+        assert!(near(at(0, 1), len * 0.75, 0.0), "{width}: {p:?}");
+        assert!(near(at(1, 0), 0.0, 0.0), "{width}: {p:?}");
+        assert!(near(at(1, 1), len, len / 2.0), "{width}: {p:?}");
+    }
+    // A medium open arrow is as wide as long: its miter ratio is √5.
+    let p = paths(6.0, "arrow");
+    assert!(
+        near(place(&plain, &p[1][1]), 3.0 * 5.0_f32.sqrt(), 0.0),
+        "{p:?}"
+    );
+}

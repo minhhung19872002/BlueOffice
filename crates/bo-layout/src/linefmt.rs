@@ -34,6 +34,10 @@ pub struct LineDeco {
     /// Arrow at the end of the path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tail: Option<ArrowDeco>,
+    /// The mitred tip of an open arrow (`arrow`) stands at the end of the line, not half a line
+    /// beyond it (measured on slides).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tip_at_end: bool,
     /// Gradient paint of the line (shape-box coordinates).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paint: Option<PathPaint>,
@@ -92,6 +96,7 @@ pub fn deco(f: &LineFormat, width: f32, w: f32, h: f32) -> LineDeco {
         },
         head: arrow(f.head.as_ref(), width),
         tail: arrow(f.tail.as_ref(), width),
+        tip_at_end: false,
         paint: f
             .gradient
             .as_ref()

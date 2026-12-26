@@ -152,7 +152,7 @@ fn package_of_stories(para: &str) -> Vec<u8> {
     const WML: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml";
     const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     let boxed = format!(
-        r##"<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="b1" style="width:200pt;height:60pt"><v:textbox><w:txbxContent>{para}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"##
+        r#"<w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" id="b1" style="width:200pt;height:60pt"><v:textbox><w:txbxContent>{para}</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>"#
     );
     let ns = format!(r#"xmlns:w="{W}" xmlns:r="{REL}""#);
     let note = |one: &str| {

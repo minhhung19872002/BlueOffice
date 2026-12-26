@@ -370,10 +370,10 @@ test('status bar shows the accessibility state and opens the checker', async ({ 
   const state = page.getByTestId('status-accessibility');
   await expect(state).toHaveAttribute('data-state', 'good', { timeout: 15_000 });
   // Hard-to-read text (a table without a header row does not count, as in the reference).
-  await page.keyboard.insertText('Pale words');
+  await page.keyboard.insertText('Red words');
   await page.keyboard.press('Control+a');
-  await page.getByTestId('text-color').click();
-  await page.getByTestId('text-color-panel').locator('[data-color="FFFF00"]').first().click();
+  // The button's first colour is red: 4.0 : 1 on white.
+  await page.getByTestId('text-color-apply').click();
   await expect(state).toHaveAttribute('data-state', 'investigate', { timeout: 15_000 });
   await state.click();
   await expect(page.getByTestId('inspect-panel-accessibility')).toBeVisible();

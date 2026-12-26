@@ -65,13 +65,13 @@ test('a line dragged on the page or on the ruler sizes its columns and row', asy
   await page.keyboard.press('Escape');
   await page.mouse.up();
   expect(Math.abs((await x(2)) - x2)).toBeLessThan(1.5);
-  // The right edge from the ruler: the table gets narrower.
+  // The right edge from the ruler (steps of 1/16 inch): the table gets narrower.
   await drag(page, await mid(column(page, 3)), -50, 0);
-  await expect.poll(async () => (await x(3)) - x3).toBeCloseTo(-50, -0.7);
+  await expect.poll(async () => (await x(3)) - x3).toBeCloseTo(-50, -1);
   // A row from the ruler; the rows below move down.
   const [y0, y1] = [(await mid(row(page, 0))).y, (await mid(row(page, 1))).y];
   await drag(page, await mid(row(page, 0)), 0, 30);
-  await expect.poll(async () => (await mid(row(page, 0))).y - y0).toBeCloseTo(30, -0.7);
+  await expect.poll(async () => (await mid(row(page, 0))).y - y0).toBeCloseTo(30, -1);
   expect((await mid(row(page, 1))).y - y1).toBeCloseTo((await mid(row(page, 0))).y - y0, 0);
   // Every drag is one step back.
   for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
@@ -86,7 +86,8 @@ test('the handles select, size and move the table', async ({ page }) => {
   const [m0, s0] = [await mid(move), await mid(size)];
   await drag(page, s0, -120, 45);
   await expect.poll(async () => (await mid(size)).x - s0.x).toBeCloseTo(-120, -0.7);
-  expect((await mid(size)).y - s0.y).toBeCloseTo(45, -0.7);
+  // Each row is its set height and its half-point border.
+  expect((await mid(size)).y - s0.y).toBeCloseTo(45, -1);
   expect(Math.abs((await mid(move)).x - m0.x)).toBeLessThan(1);
   await drag(page, m0, 80, 60);
   await expect.poll(async () => (await mid(move)).x - m0.x).toBeCloseTo(80, -0.7);

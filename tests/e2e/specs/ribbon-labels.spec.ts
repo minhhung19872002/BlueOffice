@@ -5,8 +5,10 @@ import { crc32, inflateRawSync } from 'node:zlib';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { docCommand, insertDocTable, openDocMenu, runDocCommand, unfoldGroup } from './docRibbon';
 
-/** For pictures of the page: no blinking caret, no status item that comes in by itself. */
+/** For pictures of the page: no blinking caret, no table handles (hidden while a drawing tool is
+ * on), no status item that comes in by itself. */
 const STILL = `[data-testid="caret"] { visibility: hidden !important; }
+[data-testid="table-frame"] { visibility: hidden !important; }
 [data-testid="status-accessibility"] { display: none !important; }`;
 
 /** Pick a colour in the drop-down colour box of a dialog. */
@@ -2170,6 +2172,8 @@ test('Table Layout sets the row height and the alignment', async ({ page }) => {
   await page.keyboard.insertText('A');
   await page.getByRole('tab', { name: 'Table Layout', exact: true }).click();
   const height = page.getByTestId('layout-rowHeight');
+  // The measured height of the automatic row arrives a moment later.
+  await expect(height).not.toHaveValue('0');
   await height.fill('1');
   await height.press('Enter');
   await expect(height).toHaveValue('1');

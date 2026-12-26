@@ -232,6 +232,8 @@ interface View {
 
 interface Hover {
   frame: TableFrame | null;
+  /** The caret's table then: with another one the document has changed. */
+  of: TableFrame | null;
   page: number;
   x: number;
   y: number;
@@ -302,14 +304,14 @@ export function TableFrames({
       };
       const k = known.current;
       const f = [k.caret, k.hover].find((v2) => v2 && near(v2, p)) ?? null;
-      setHover((old) => (f || old?.frame ? { ...p, box, frame: f } : null));
+      setHover((old) => (f || old?.frame ? { ...p, box, frame: f, of: k.caret } : null));
       if (f) return;
       const mine = ++turn;
       void query({ cmd: 'tableFrame', page: p.page, x: p.x, y: p.y }).then((res) => {
         if (mine !== turn) return;
         const found = res?.tableFrame ?? null;
         known.current.hover = found;
-        setHover(found && { ...p, box, frame: found });
+        setHover(found && { ...p, box, frame: found, of: k.caret });
       });
     };
     const move = (e: PointerEvent) => {
@@ -333,8 +335,9 @@ export function TableFrames({
     };
   }, [workspace, view, query]);
 
-  const f = hover?.frame ?? caret;
-  const box = hover?.frame ? hover.box : pageBox;
+  const over = hover?.of === caret ? hover : null;
+  const f = over?.frame ?? caret;
+  const box = over?.frame ? over.box : pageBox;
   if (!f || !box) return null;
-  return <TableFrameLayer box={box} frame={f} hover={hover} run={run} />;
+  return <TableFrameLayer box={box} frame={f} hover={over} run={run} />;
 }

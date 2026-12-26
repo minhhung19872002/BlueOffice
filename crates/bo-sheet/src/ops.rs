@@ -120,6 +120,7 @@ fn structural(
 
 #[allow(clippy::too_many_lines)]
 fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
+    crate::spill_cells::shift_arrays(ws, m);
     // Cells.
     let cells = std::mem::take(&mut ws.cells);
     ws.cells = cells

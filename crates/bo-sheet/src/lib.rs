@@ -53,6 +53,7 @@ pub(crate) mod solver_nl;
 pub mod solver_report;
 pub mod sort;
 pub mod sparkline;
+pub mod spill_cells;
 pub mod style;
 pub mod table;
 pub mod table_reload;

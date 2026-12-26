@@ -958,20 +958,90 @@ fn part(doc: &Document, name: &str) -> String {
     xml
 }
 
-/// §19.475: a first page header without a default one. A `style:header` with
-/// `style:display="false"` in its place turns all headers off in other applications.
+/// §19.402: a different first page is a master page followed by that of the other pages. The
+/// reference refuses a file with `style:header-first` (observed).
 #[test]
 fn a_first_page_header_alone_is_not_switched_off() {
     let mut doc = blocks_of(vec![para(|_| {}, vec![txt("một")])]);
     doc.sections[0].headers.first = Some(vec![para(|_| {}, vec![txt("trang đầu")])]);
     doc.sections[0].title_page = true;
     let styles = part(&doc, "styles.xml");
-    assert!(styles.contains("<style:header-first>"));
-    assert!(!styles.contains("style:display=\"false\""), "{styles}");
+    assert!(!styles.contains("-first"), "{styles}");
+    assert!(
+        styles.contains(r#"style:name="StandardFirst" style:page-layout-name="pm1" style:next-style-name="Standard"><style:header>"#),
+        "{styles}"
+    );
+    let content = part(&doc, "content.xml");
+    assert!(
+        content.contains(r#"style:master-page-name="StandardFirst""#),
+        "{content}"
+    );
     let got = back(&doc);
     assert!(got.sections[0].title_page);
     assert!(got.sections[0].headers.first.is_some());
     assert!(got.sections[0].headers.default.is_none());
+}
+
+/// A first page without a header, a second section with a first page header of its own, and a
+/// `style:header-first` (§16.11) of another application.
+#[test]
+fn different_first_pages_round_trip() {
+    let hf = |t: &str| Some(vec![para(|_| {}, vec![txt(t)])]);
+    let mut doc = blocks_of(vec![para(|_| {}, vec![txt("một")])]);
+    doc.sections[0].headers.default = hf("đầu");
+    doc.sections[0].title_page = true;
+    let mut second = Section::new(vec![para(|_| {}, vec![txt("hai")])]);
+    second.headers.first = hf("trang đầu");
+    second.footers.default = hf("chân");
+    second.title_page = true;
+    second.page_number_start = Some(5);
+    doc.sections.push(second);
+    let got = back(&doc);
+    assert_eq!(got.sections.len(), 2);
+    let (a, b) = (&got.sections[0], &got.sections[1]);
+    assert!(a.title_page && b.title_page);
+    assert_eq!(a.headers, doc.sections[0].headers);
+    assert_eq!(b.headers.first, doc.sections[1].headers.first);
+    assert_eq!(b.headers.default, doc.sections[0].headers.default);
+    assert_eq!(b.footers, doc.sections[1].footers);
+    assert_eq!(b.page_number_start, Some(5));
+
+    let bytes = bo_odf::write_odt(&doc).unwrap();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).unwrap();
+        let name = f.name().to_owned();
+        let mut data = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut data).unwrap();
+        if name == "styles.xml" {
+            let xml = String::from_utf8(data).unwrap();
+            let at = xml.find(r#"<style:master-page style:name="StandardFirst""#);
+            let own = "<style:header-first><text:p>khác</text:p></style:header-first>";
+            let (head, tail) = xml.split_at(at.unwrap());
+            let head = head.strip_suffix("</style:master-page>").unwrap();
+            let tail = tail.replace(r#" style:next-style-name="Standard""#, "");
+            data = format!("{head}{own}</style:master-page>{tail}").into_bytes();
+        }
+        if name == "content.xml" {
+            let xml = String::from_utf8(data).unwrap();
+            data = xml.replace("StandardFirst", "Standard").into_bytes();
+        }
+        out.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut out, &data).unwrap();
+    }
+    let got = bo_odf::read_odt(&out.finish().unwrap().into_inner()).unwrap();
+    assert!(got.sections[0].title_page);
+    assert_eq!(
+        items(
+            &got.sections[0].headers.first.as_ref().unwrap()[0]
+                .as_paragraph()
+                .unwrap()
+                .runs
+        ),
+        [txt("khác")]
+    );
 }
 
 /// §6.1.2: white space at the start and at the end of a paragraph collapses, also inside

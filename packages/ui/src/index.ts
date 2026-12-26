@@ -1,5 +1,6 @@
 export { BlueFluentProvider, blueOfficeBrand, blueOfficeFluentTheme } from './BlueFluentProvider';
 export { Dialog, type DialogProps } from './Dialog';
+export { UnsavedDialog, type UnsavedAnswer, type UnsavedDialogLabels } from './UnsavedDialog';
 export {
   Accel,
   accelText,

@@ -34,6 +34,10 @@ pub struct LineDeco {
     /// Arrow at the end of the path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tail: Option<ArrowDeco>,
+    /// The mitred tip of an open arrow (`arrow`) stands at the end of the line, not half a line
+    /// beyond it (measured on slides and in the word processor).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tip_at_end: bool,
     /// Gradient paint of the line (shape-box coordinates).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paint: Option<PathPaint>,
@@ -48,9 +52,29 @@ fn size_factor(v: &str) -> f32 {
     }
 }
 
-/// The arrow `a` on a line `w` points wide: 2 / 3 / 5 times the line width for `sm` / `med` /
-/// `lg`, taken from at least a 2 pt line (measured on the reference: a medium arrow is 9 × 9 pt
-/// on a 3 pt line, 6 × 5.4 pt on a 0.75 pt line; docs/ui/REPORT.md "Vòng 27").
+/// Width and length of a line end in line widths (§20.1.10.32 ST_LineEndWidth, §20.1.10.31
+/// ST_LineEndLength). The open `arrow` is measured along the middle of its arms, in the presentation
+/// and the word processing app: width 2.5 / 3.5 / 5, length 2 / 3 / 4.5.
+pub fn end_size(kind: &str, w: &str, len: &str) -> (f32, f32) {
+    if kind != "arrow" {
+        return (size_factor(w), size_factor(len));
+    }
+    let width = match w {
+        "sm" => 2.5,
+        "lg" => 5.0,
+        _ => 3.5,
+    };
+    let length = match len {
+        "sm" => 2.0,
+        "lg" => 4.5,
+        _ => 3.0,
+    };
+    (width, length)
+}
+
+/// The arrow `a` on a line `w` points wide: [`end_size`] times the line width, taken from at least
+/// a 2 pt line (measured on the reference: a medium arrow is 9 × 9 pt on a 3 pt line, 6 × 5.4 pt on
+/// a 0.75 pt line; docs/ui/REPORT.md "Vòng 27").
 fn arrow(a: Option<&LineArrow>, w: f32) -> Option<ArrowDeco> {
     let a = a?;
     if !matches!(
@@ -60,10 +84,11 @@ fn arrow(a: Option<&LineArrow>, w: f32) -> Option<ArrowDeco> {
         return None;
     }
     let base = w.max(ARROW_MIN_LINE);
+    let (width, length) = end_size(&a.kind, &a.w, &a.len);
     Some(ArrowDeco {
         kind: a.kind.clone(),
-        width: base * size_factor(&a.w),
-        length: base * size_factor(&a.len),
+        width: base * width,
+        length: base * length,
     })
 }
 
@@ -92,6 +117,7 @@ pub fn deco(f: &LineFormat, width: f32, w: f32, h: f32) -> LineDeco {
         },
         head: arrow(f.head.as_ref(), width),
         tail: arrow(f.tail.as_ref(), width),
+        tip_at_end: true,
         paint: f
             .gradient
             .as_ref()
@@ -160,6 +186,28 @@ mod tests {
         let g = custom_geometry(&shape, 200.0, 100.0).expect("geometry");
         let segs: usize = g.paths.iter().map(|p| p.segs.len()).sum();
         assert_eq!(segs, 3);
+    }
+
+    #[test]
+    fn open_arrows_have_their_own_sizes_and_end_with_the_line() {
+        let open = |w: &str, len: &str| LineFormat {
+            tail: Some(LineArrow {
+                kind: "arrow".into(),
+                w: w.into(),
+                len: len.into(),
+            }),
+            ..LineFormat::default()
+        };
+        // Measured in the word processor's PDF export; lines under 2 pt have the arrows of 2 pt.
+        for (w, len, line, size) in [
+            ("sm", "lg", 4.0, (10.0, 18.0)),
+            ("med", "med", 4.0, (14.0, 12.0)),
+            ("lg", "sm", 1.0, (10.0, 4.0)),
+        ] {
+            let d = deco(&open(w, len), line, 100.0, 10.0);
+            assert!(d.tip_at_end);
+            assert_eq!(d.tail.map(|t| (t.width, t.length)), Some(size));
+        }
     }
 
     #[test]

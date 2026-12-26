@@ -102,6 +102,7 @@ pub mod spell;
 mod spell_typing;
 pub mod story;
 mod story_markup;
+pub mod table_frame;
 pub mod templates;
 mod text_drag;
 pub mod textbox;

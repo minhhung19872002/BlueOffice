@@ -348,6 +348,10 @@ pub struct CellStyle {
 /// Protection of a table or of the document structure (`table:protected` /
 /// `table:structure-protected`, §19.698 `table:protection-key`, §19.699
 /// `table:protection-key-digest-algorithm`).
+///
+/// The key is written as `bo:protection-key`: the reference spreadsheet refuses to open a file
+/// with a `table:protection-key` of any algorithm (observed), and opens one without it as
+/// protected with no password.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Protection {
     /// Base64 digest of the password.
@@ -358,10 +362,10 @@ pub struct Protection {
 
 fn write_protection(out: &mut String, p: &Protection) {
     if let Some(k) = &p.key {
-        out.push_str(&format!(r#" table:protection-key="{}""#, escape(k)));
+        out.push_str(&format!(r#" bo:protection-key="{}""#, escape(k)));
         if let Some(a) = &p.algorithm {
             out.push_str(&format!(
-                r#" table:protection-key-digest-algorithm="{}""#,
+                r#" bo:protection-key-digest-algorithm="{}""#,
                 escape(a)
             ));
         }
@@ -369,10 +373,15 @@ fn write_protection(out: &mut String, p: &Protection) {
 }
 
 fn read_protection(e: &Element) -> Protection {
+    let ns = if e.attr(crate::ns::BO, "protection-key").is_some() {
+        crate::ns::BO
+    } else {
+        TABLE
+    };
     Protection {
-        key: e.attr(TABLE, "protection-key").map(str::to_owned),
+        key: e.attr(ns, "protection-key").map(str::to_owned),
         algorithm: e
-            .attr(TABLE, "protection-key-digest-algorithm")
+            .attr(ns, "protection-key-digest-algorithm")
             .map(str::to_owned),
     }
 }
@@ -3702,6 +3711,29 @@ mod tests {
                 },
             ],
         }
+    }
+
+    /// §19.698: a key under its ODF name makes the reference spreadsheet refuse the file; a file of
+    /// another application that has one is still read.
+    #[test]
+    fn a_protection_key_is_not_written_under_its_odf_name() {
+        let p = Protection {
+            key: Some("qrs=".into()),
+            algorithm: Some("urn:a".into()),
+        };
+        let mut xml = String::new();
+        write_protection(&mut xml, &p);
+        assert!(!xml.contains("table:") && xml.contains(" bo:protection-key=\"qrs=\""));
+        let doc = SpreadsheetDoc {
+            sheets: vec![Sheet {
+                name: "S".into(),
+                protection: Some(p.clone()),
+                ..Sheet::default()
+            }],
+            ..SpreadsheetDoc::default()
+        };
+        let ours = write_ods(&doc).unwrap();
+        assert_eq!(read_ods(&ours).unwrap().sheets[0].protection, Some(p));
     }
 
     #[test]

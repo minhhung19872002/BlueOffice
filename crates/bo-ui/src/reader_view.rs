@@ -1848,6 +1848,18 @@ impl ReaderView {
         }
     }
 
+    /// The field drawn without the tint.
+    #[cfg(test)]
+    pub(crate) fn plain33(&self) -> Option<(usize, (u32, u16))> {
+        self.plain_widget
+    }
+
+    /// What changes when page `i` is to be drawn again.
+    #[cfg(test)]
+    pub(crate) fn stamp33(&self, i: usize) -> (Option<u64>, bool) {
+        (self.generation.get(i).copied(), self.bands.contains_key(&i))
+    }
+
     /// Form fields changed in these places (page, box in page points): only they are drawn
     /// again, and the other pages stay as they are.
     pub(crate) fn fields_changed31(&mut self, places: &[(usize, [f32; 4])]) {

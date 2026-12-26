@@ -82,7 +82,14 @@ export function controlBox(
   whole: Box,
   toCell: Box | null,
   scale: number,
+  rtl?: boolean,
 ): Box {
+  if (rtl) {
+    // It starts at its right edge and goes to the left.
+    const flip = (b: Box) => ({ ...b, x: -b.x - b.w });
+    const b = controlBox(info, flip(whole), toCell && flip(toCell), scale);
+    return { ...b, x: -b.x - b.w };
+  }
   const x = whole.x + info.fromOff[0];
   const y = whole.y + info.fromOff[1];
   const right = toCell ? toCell.x + info.toOff[0] : whole.x + whole.w;
@@ -108,7 +115,7 @@ export async function placeControls(
         host.rangeRect(view, info.from[0], info.from[1], info.to[0], info.to[1]),
         host.rangeRect(view, info.to[0], info.to[1], info.to[0], info.to[1]),
       ]);
-      return whole ? { info, box: controlBox(info, whole, toCell, scale) } : null;
+      return whole ? { info, box: controlBox(info, whole, toCell, scale, view.rtl) } : null;
     }),
   );
   return placed.filter((p): p is PlacedControl => !!p);
@@ -258,13 +265,13 @@ function ControlView({
       if (drag.resize) {
         void (async () => {
           // Bottom-right corner in sheet points → the cell under it and the offset into it.
-          const x = (box.x + box.w + dx) / scale;
+          const x = (box.x + (view.rtl ? 0 : box.w) + dx) / scale;
           const y = (box.y + box.h + dy) / scale;
           const hit = await host.hitTest(view, Math.max(x, 0), Math.max(y, 0));
           if (hit.kind !== 'cell') return;
           const cell = await host.rangeRect(view, hit.row, hit.col, hit.row, hit.col);
           const off: [number, number] = cell
-            ? [Math.max(x - cell.x, 0), Math.max(y - cell.y, 0)]
+            ? [Math.max(view.rtl ? cell.x + cell.w - x : x - cell.x, 0), Math.max(y - cell.y, 0)]
             : [0, 0];
           await exec({
             cmd: 'resizeFormControl',
@@ -279,13 +286,13 @@ function ControlView({
       }
       void (async () => {
         // Top-left corner in sheet points → the cell under it and the offset into it.
-        const x = (box.x + dx) / scale;
+        const x = (box.x + (view.rtl ? box.w : 0) + dx) / scale;
         const y = (box.y + dy) / scale;
         const hit = await host.hitTest(view, Math.max(x, 0), Math.max(y, 0));
         if (hit.kind !== 'cell') return;
         const cell = await host.rangeRect(view, hit.row, hit.col, hit.row, hit.col);
         const off: [number, number] = cell
-          ? [Math.max(x - cell.x, 0), Math.max(y - cell.y, 0)]
+          ? [Math.max(view.rtl ? cell.x + cell.w - x : x - cell.x, 0), Math.max(y - cell.y, 0)]
           : [0, 0];
         await exec({
           cmd: 'moveFormControl',
@@ -320,7 +327,9 @@ function ControlView({
       // Keyboard alternative to dragging: move by a cell, Shift resizes by a cell.
       e.preventDefault();
       const dr = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-      const dc = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      const next = view.rtl ? 'ArrowLeft' : 'ArrowRight';
+      const back = view.rtl ? 'ArrowRight' : 'ArrowLeft';
+      const dc = e.key === next ? 1 : e.key === back ? -1 : 0;
       if (e.shiftKey) {
         void exec({
           cmd: 'resizeFormControl',

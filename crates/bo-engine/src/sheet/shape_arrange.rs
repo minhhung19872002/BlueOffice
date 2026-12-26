@@ -14,6 +14,7 @@ use bo_model::slide::{XmlElement, XmlNode};
 use bo_pptx::diagram::turned_upright;
 use bo_sheet::geometry::{Rect, SheetGeometry};
 use bo_sheet::shapes::{chart_box, markers_of, place_shape, rect_emu, shape_box};
+use bo_sheet::viewport::right_to_left;
 use bo_xlsx::chart_write::detach_chart;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -193,6 +194,15 @@ fn union(list: &[Rect]) -> Rect {
 }
 
 /// How far each of `boxes` moves.
+/// Box `r` in `frame` seen from its other side: what is in a group keeps its place on
+/// screen, whichever way the columns run.
+fn mirrored_in(r: Rect, frame: Rect) -> Rect {
+    Rect {
+        x: 2.0 * frame.x + frame.w - r.x - r.w,
+        ..r
+    }
+}
+
 fn aligned(boxes: &[Rect], how: ShapeAlign) -> Vec<(f64, f64)> {
     use ShapeAlign as A;
     let all = union(boxes);
@@ -488,6 +498,12 @@ impl SheetEngine {
         let gaps = matches!(how, ShapeAlign::DistributeH | ShapeAlign::DistributeV);
         let mut list = self.picked(sheet, picks, if gaps { 3 } else { 2 })?;
         let boxes: Vec<Rect> = list.iter().map(|(_, _, t, r)| bounds(*r, t.rot)).collect();
+        // As they are seen: on a sheet that runs from the right a box starts at its right edge.
+        let how = match how {
+            ShapeAlign::Left if right_to_left(self.sheet(sheet)?) => ShapeAlign::Right,
+            ShapeAlign::Right if right_to_left(self.sheet(sheet)?) => ShapeAlign::Left,
+            other => other,
+        };
         let moves = aligned(&boxes, how);
         if moves.iter().all(|(x, y)| x.abs() < 0.01 && y.abs() < 0.01) {
             return Ok(json!({ "changed": false }));
@@ -576,6 +592,11 @@ impl SheetEngine {
             return Err(bad("this type of chart cannot be grouped"));
         }
         let frame = union(&list.iter().map(|(.., r)| *r).collect::<Vec<_>>());
+        if right_to_left(self.sheet(sheet)?) {
+            for (.., r) in &mut list {
+                *r = mirrored_in(*r, frame);
+            }
+        }
         let geom = self.geometry(sheet)?.clone();
         self.edit(sheet, Recalc::No, |wb, _| {
             let id = last_id(&wb.sheets[sheet].shape_groups) + 1;
@@ -679,6 +700,7 @@ impl SheetEngine {
         if list.is_empty() {
             return Err(bad("no group"));
         }
+        let rtl = right_to_left(self.sheet(sheet)?);
         let geom = self.geometry(sheet)?.clone();
         self.edit(sheet, Recalc::No, |wb, _| {
             let mut new = Vec::new();
@@ -686,6 +708,7 @@ impl SheetEngine {
             for (i, g, _, r) in list.iter().rev() {
                 let e = shape_xml::parse(&g.grp_sp).ok_or_else(missing)?;
                 for (n, (mut child, b, t)) in freed(&e, *r).into_iter().enumerate() {
+                    let b = if rtl { mirrored_in(b, *r) } else { b };
                     if local(&child.name) == "graphicFrame" {
                         let id = bo_xlsx::group::frame_chart(&shape_xml::to_text(&child));
                         charts.push((id.ok_or_else(missing)?, g.key.clone(), b, g.z));

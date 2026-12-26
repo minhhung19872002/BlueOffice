@@ -286,7 +286,10 @@ pub fn write_geometry(g: &Geometry) -> XmlElement {
     match g {
         Geometry::Preset { name, av } => El::new("a:prstGeom")
             .a("prst", name)
-            .child(write_guides("a:avLst", av))
+            .child(write_guides(
+                "a:avLst",
+                &crate::presets::full_adjust_list(name, av),
+            ))
             .done(),
         Geometry::Custom(c) => write_cust_geom(c),
     }

@@ -1343,7 +1343,11 @@ fn layout_uncached(
                         .next()
                         .is_some_and(|k| k.eq_ignore_ascii_case("EQ")) =>
             {
-                bo_model::eq::to_omml(instr).and_then(|x| math_object(&x, &styles[style], fonts))
+                match bo_model::enclose::Enclosed::parse(instr) {
+                    Some(e) => crate::enclose::enclosed_object(&e, &styles[style], fonts),
+                    None => bo_model::eq::to_omml(instr)
+                        .and_then(|x| math_object(&x, &styles[style], fonts)),
+                }
             }
             _ => None,
         };

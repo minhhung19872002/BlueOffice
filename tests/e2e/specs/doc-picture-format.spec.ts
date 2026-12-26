@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test';
 
 /**
  * Insert › 3D Models, the Selection pane and the Picture Styles and Alt Text commands of BlueDoc

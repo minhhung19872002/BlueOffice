@@ -114,7 +114,8 @@ export function FindReplaceDialog({
   /** Fonts and styles offered by Format…. */
   fonts?: string[];
   loadStyles?: () => Promise<DocStyleEntry[] | null>;
-  goTo?: { sources: () => Promise<GoToSources>; onGo: (pos: Pos) => void };
+  /** Moves the caret to the place `target` finds; false when there is none. */
+  goTo?: { go: (target: (src: GoToSources) => Pos | null) => Promise<boolean> };
 }) {
   const { t } = useTranslation();
   const replace = tab === 'replace';
@@ -649,12 +650,10 @@ function FormatPick({
 
 /** Go To: an item of the chosen kind by number or step, a bookmark also by name. */
 function GoToPage({
-  sources,
-  onGo,
+  go: goTo,
   onClose,
 }: {
-  sources: () => Promise<GoToSources>;
-  onGo: (pos: Pos) => void;
+  go: (target: (src: GoToSources) => Pos | null) => Promise<boolean>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -662,9 +661,7 @@ function GoToPage({
   const [input, setInput] = useState('');
   const [missing, setMissing] = useState(false);
   const go = async (step: 1 | -1 | 0) => {
-    const pos = goToTarget(kind, input, step, await sources());
-    setMissing(pos === null);
-    if (pos) onGo(pos);
+    setMissing(!(await goTo((src) => goToTarget(kind, input, step, src))));
   };
   const empty = input.trim() === '';
   return (

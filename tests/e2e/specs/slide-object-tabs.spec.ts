@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from '../test';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -143,10 +143,23 @@ test('Chart Design and Format: row and column switched, type, element, size; sav
   const series = async () =>
     (parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/).match(/<c:ser>/g) ?? []).length;
   const before = await series();
+  // The style of a new chart is the first of the gallery; its cells are switched in the data
+  // window, what is typed there going along.
+  await expect(page.getByTestId('chart.styles-menu-strip-standard')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(cmd(page, 'chart.switchRowColumn')).toBeDisabled();
+  await cmd(page, 'chart.edit').click();
+  await page.getByTestId('chart-cell-0-0').fill('77');
   await cmd(page, 'chart.switchRowColumn').click();
   await expect.poll(series).not.toBe(before);
+  await expect(page.getByTestId('chart-cell-0-0')).toHaveValue('77');
   await cmd(page, 'chart.switchRowColumn').click();
   await expect.poll(series).toBe(before);
+  await page.getByTestId('chart-data-ok').click();
+  await expect(page.getByTestId('chart-data-dialog')).toHaveCount(0);
+  await expect(cmd(page, 'chart.switchRowColumn')).toBeDisabled();
   await cmd(page, 'chart.changeType').click();
   await page.getByTestId('chart-group-line').check();
   await page.getByTestId('chart-ok').click();
@@ -160,6 +173,39 @@ test('Chart Design and Format: row and column switched, type, element, size; sav
   // A chart does not turn.
   await expect(page.getByTestId('arrange.rotateMenu-menu').first()).toBeDisabled();
   expect(parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/)).toContain('<c:lineChart>');
+  expect(errors).toEqual([]);
+});
+
+test('scatter and combined charts, recent types, and the chart menu; saved', async ({ page }) => {
+  const errors = await start(page);
+  const chart = async () => parts(await saved(page), /^ppt\/charts\/chart\d+\.xml$/);
+  await cmd(page, 'insert.chart').click();
+  await page.getByTestId('chart-group-combo').check();
+  await page.getByTestId('chart-combo-axis-2').check();
+  await page.getByTestId('chart-ok').click();
+  await page.getByTestId('chart-data-ok').click();
+  const xml = await chart();
+  expect(xml).toContain('<c:barChart>');
+  expect(xml).toContain('<c:lineChart>');
+  expect(xml.match(/<c:valAx>/g)).toHaveLength(2);
+
+  // Its own menu changes the type; the type used last is on the page of recent charts.
+  const box = (await page.getByTestId('selection-box').boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+  await expect(page.locator('[role="menu"]')).toContainText('Lưu thành mẫu');
+  await page.locator('[role="menu"]').getByText('Đổi loại biểu đồ').click();
+  // The last series on a second axis: that is the combination with a name of its own.
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'comboSecondary');
+  await page.getByTestId('chart-group-scatter').check();
+  await page.getByTestId('chart-kind-scatterLinesMarker').check();
+  await page.getByTestId('chart-ok').click();
+  await expect.poll(chart).toContain('<c:scatterChart>');
+  // The new chart is selected and its Design tab is in front.
+  await page.getByRole('tab', { name: 'Chèn' }).click();
+  await cmd(page, 'insert.chart').click();
+  await page.getByTestId('chart-group-recent').check();
+  await expect(page.getByTestId('chart-kind')).toHaveAttribute('data-value', 'scatterLinesMarker');
+  await page.keyboard.press('Escape');
   expect(errors).toEqual([]);
 });
 
@@ -232,9 +278,11 @@ test('Select Data and the Format tab of a chart: range, series, fill, outline, r
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => series(await chart())).toBe(2);
   // Rows as series; the workbook still has the third column.
+  await cmd(page, 'chart.edit').click();
   await cmd(page, 'chart.switchRowColumn').click();
   await expect.poll(async () => series(await chart())).toBe(3);
   await cmd(page, 'chart.refreshData').click();
+  await page.getByTestId('chart-data-ok').click();
 
   await page.getByRole('tab', { name: 'Định dạng', exact: true }).click();
   const before = await chart();

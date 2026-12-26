@@ -293,7 +293,6 @@ export interface ChartTabOptions extends ObjectTabOptions {
   /** Translator of the shared chart controls. */
   tr: ReturnType<typeof useTranslation>['t'];
   load: () => Promise<ChartGallery | null>;
-  onSaveTemplate: () => void;
   /** The element the format pane shows. */
   element: string;
   onElement: (id: string) => void;
@@ -387,21 +386,6 @@ export function chartTabs(c: RibbonContext, o: ChartTabOptions): RibbonTab[] {
           id: 'chartType',
           label: t('slideObject.type'),
           items: [big('chart.changeType', t('slideObject.changeType'), 'insert.chart')],
-        },
-        {
-          id: 'chartTemplates',
-          label: t('chartDesign.groupTemplates'),
-          collapseFirst: true,
-          items: [
-            {
-              id: 'chart.saveTemplate',
-              label: t('chartDesign.saveTemplate'),
-              iconName: 'sheet.chart.saveTemplate',
-              size: 'large',
-              enabled: true,
-              onSelect: o.onSaveTemplate,
-            },
-          ],
         },
       ],
     },

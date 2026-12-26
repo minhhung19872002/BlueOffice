@@ -1,14 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const corpus = join(dirname(fileURLToPath(import.meta.url)), '../../corpus/sheet');
-
-// The browser hands its file dialogs to the test only while somebody listens, and is told so
-// without waiting: a key right after the first listener can open a dialog nobody hears of.
-test.beforeEach(({ page }) => {
-  page.on('filechooser', () => undefined);
-});
 
 async function openFile(page: Page, path: string) {
   const chooser = page.waitForEvent('filechooser');

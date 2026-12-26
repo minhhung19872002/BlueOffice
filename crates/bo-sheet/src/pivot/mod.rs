@@ -530,7 +530,7 @@ pub fn cache_source(wb: &Workbook, cache: &PivotCache) -> Option<(usize, CellRan
         if let Some(t) = wb.sheets.iter().enumerate().find_map(|(i, s)| {
             s.tables
                 .iter()
-                .find(|t| t.name.eq_ignore_ascii_case(name))
+                .find(|t| bo_formula::same_name(&t.name, name))
                 .map(|t| (i, t.range))
         }) {
             return Some(t);
@@ -1913,8 +1913,7 @@ pub fn set_calculated_field(
         return Err("a field with this name exists".into());
     }
     calc::compile(formula, &cache.fields)?;
-    let text = formula.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim().to_owned();
+    let text = calc::stored(formula, &cache.fields)?;
     let fi = if let Some(f) = field {
         let fld = cache
             .fields
@@ -2049,8 +2048,7 @@ pub fn set_calculated_item(
         })
         .collect();
     calc::compile(formula, &others)?;
-    let text = formula.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim().to_owned();
+    let text = calc::stored(formula, &others)?;
     let items = &mut cache.fields[field as usize].items;
     if let Some(o) = old {
         let ok = key(o);

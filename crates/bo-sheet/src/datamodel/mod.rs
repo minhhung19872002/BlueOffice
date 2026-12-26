@@ -13,6 +13,7 @@
 //!   opaque part, byte for byte, and is only listed ([`foreign_parts`]).
 
 pub mod check;
+pub(crate) mod cube;
 pub mod eval;
 pub mod expr;
 pub mod pivot;
@@ -599,6 +600,12 @@ pub struct ModelData {
     pub measures: Vec<Result<expr::Expr, expr::ParseError>>,
     /// Problems found while loading.
     pub problems: Vec<ModelProblem>,
+}
+
+/// Whether formulas of the workbook read its data model (the `CUBE…` functions).
+#[must_use]
+pub fn read_by_formulas(wb: &Workbook) -> bool {
+    cube::workbook_reads_cube(wb)
 }
 
 /// Find a sheet table by name: (sheet, table index).

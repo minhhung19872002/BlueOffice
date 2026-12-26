@@ -48,6 +48,8 @@ import {
   wheelScrollPt,
   type FontMetrics,
 } from './gridFeel';
+import { MoveCopySheetDialog, UnhideSheetDialog } from './sheetTabs';
+import { DRAG_SCROLL_MS, dragScrollPt, dragStep } from './dragScroll';
 import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
 import {
   createI18n,
@@ -660,6 +662,9 @@ const COMMAND_MENUS: Record<string, [string, string][]> = {
     ['sheet.rename', 'sheetEditor.renameSheet'],
     ['sheet.moveLeft', 'sheetEditor.moveSheetLeft'],
     ['sheet.moveRight', 'sheetEditor.moveSheetRight'],
+    ['sheet.moveCopy', 'sheetNative.tabMoveCopy'],
+    ['sheet.hide', 'sheetEditor.sheets.hide'],
+    ['sheet.unhide', 'sheetEditor.sheets.unhide'],
     ['format.lockCell', 'sheetEditor.protection.lockCell'],
     ['format.cells', 'sheetEditor.fmt.title'],
   ],
@@ -914,6 +919,8 @@ type DialogState =
   | { kind: 'pivotCalc'; pivot: PivotInfo }
   | { kind: 'pivotCalcItem'; pivot: PivotInfo }
   | { kind: 'pivotMove'; pivot: PivotInfo }
+  | { kind: 'moveCopySheet' }
+  | { kind: 'unhideSheet' }
   | { kind: 'pivotSource'; pivot: PivotInfo }
   /** Slicers / timelines to insert over the fields of a pivot table. */
   | { kind: 'frameInsert'; pivot: PivotInfo; frames: 'slicer' | 'timeline' }
@@ -1281,6 +1288,8 @@ function SheetEditorInner({
   const renderSeq = useRef(0);
   const drag = useRef<Drag | null>(null);
   const fillTo = useRef<Range | null>(null);
+  /** Cells are being selected with the mouse: the Name Box tells how many. */
+  const [dragSelecting, setDragSelecting] = useState(false);
   const composing = useRef(false);
   /** TSV text of our last copy (paste uses the internal cell records when it matches). */
   const [lastCopy, setLastCopy] = useState<string | null>(null);
@@ -2165,6 +2174,26 @@ function SheetEditorInner({
     },
     [host, refreshInfo, fail],
   );
+
+  /** Shows sheet `i` with its own selection. */
+  const goSheet = useCallback(
+    (i: number) => {
+      setSheet(i);
+      setSelection(enterSheet(i));
+      clearShape();
+    },
+    [enterSheet, clearShape],
+  );
+  /** Moves sheet `from`, or puts a copy of it, before sheet `before`. */
+  const placeSheet = (from: number, before: number, copy: boolean) => {
+    const to = !copy && before > from ? before - 1 : before;
+    if (!copy && to === from) return;
+    void exec(copy ? { cmd: 'copySheet', sheet: from, to } : { cmd: 'moveSheet', from, to }).then(
+      (r) => {
+        if (r !== null) goSheet(to);
+      },
+    );
+  };
 
   const shapeSel = useShapeSelection({
     host: host ?? null,
@@ -4365,6 +4394,23 @@ function SheetEditorInner({
       isEnabled: (s) => s.sheet + 1 < (info?.sheets.length ?? 0),
     });
 
+    add('sheet.moveCopy', open({ kind: 'moveCopySheet' }), has);
+    add(
+      'sheet.hide',
+      async (s) => {
+        const sheets = info?.sheets ?? [];
+        const next = sheets.findIndex((x, i) => i > s.sheet && !x.hidden);
+        const r = await exec({ cmd: 'setSheetHidden', sheet: s.sheet, hidden: true });
+        if (r === null) return;
+        const back = sheets.findLastIndex((x, i) => i < s.sheet && !x.hidden);
+        goSheet(next >= 0 ? next : Math.max(0, back));
+      },
+      { isEnabled: () => (info?.sheets.filter((x) => !x.hidden).length ?? 0) > 1 },
+    );
+    add('sheet.unhide', open({ kind: 'unhideSheet' }), {
+      isEnabled: () => info?.sheets.some((x) => x.hidden) ?? false,
+    });
+
     // Comments ([MS-XLSX] threaded comments)
     add('review.comments', async () => setCommentsOpen((o) => !o), {
       ...has,
@@ -4518,6 +4564,36 @@ function SheetEditorInner({
         if (res) selectChart(res.index);
       },
       { shortcut: 'Alt+F1', ...has },
+    );
+    // F11: the same chart on a new sheet of its own before this one, as one undo step.
+    add(
+      'insert.chartSheet',
+      async (s) => {
+        const since = (await s.host.exec<{ history: number } | null>({ cmd: 'historyLen' }))
+          ?.history;
+        const made = await exec<{ index: number }>({
+          cmd: 'insertChart',
+          sheet: s.sheet,
+          range: toRange(rangeOf(s.selection)),
+          kind: 'column',
+          texts: layoutTexts(t),
+        });
+        if (!made) return;
+        const names = new Set(info?.sheets.map((x) => x.name.toLowerCase()));
+        const base = t('sheetChart.chartSheetPrefix');
+        let n = 1;
+        while (names.has(`${base}${n}`.toLowerCase())) n += 1;
+        const moved = await exec<{ sheet: number; index: number }>({
+          cmd: 'moveChartTo',
+          sheet: s.sheet,
+          index: made.index,
+          newSheet: `${base}${n}`,
+        });
+        if (since !== undefined) await s.host.exec({ cmd: 'mergeHistory', since });
+        await refreshInfo();
+        if (moved) goSheet(moved.sheet);
+      },
+      { shortcut: 'F11', ...has },
     );
     add('insert.chartRecommended', async () => setRecommendOpen(true), has);
     // Quick Analysis of a multi-cell selection (CORE-DESIGN-001).
@@ -5626,6 +5702,7 @@ function SheetEditorInner({
   }, [
     i18n,
     onLanguageChange,
+    goSheet,
     enterSheet,
     fileBytes,
     windowPeers.length,
@@ -6963,10 +7040,12 @@ function SheetEditorInner({
     if (d.kind === 'select') {
       if (grid) {
         // Live, from the drawn grid; past the edge the range stops at the last visible cell.
-        if (near)
+        if (near) {
           setSelection((s) =>
             s.focus.row === near.row && s.focus.col === near.col ? s : { ...s, focus: near },
           );
+          setDragSelecting(true);
+        }
         return;
       }
       const hit = await hitAt(e);
@@ -6995,14 +7074,61 @@ function SheetEditorInner({
       return;
     }
   };
+  /** Scrolls one step while a drag rests past an edge of the grid; `false` inside it. */
+  const dragScroll = (e: MouseEvent): boolean => {
+    const d = drag.current;
+    const at = gridPoint(e);
+    const el = scrollerRef.current;
+    if (!d || !at || !grid || !el || d.kind === 'resize' || d.kind === 'frame') return false;
+    const step = dragStep(grid.g, at.x, at.y, {
+      rows: d.kind !== 'headers' || d.rows,
+      cols: d.kind !== 'headers' || !d.rows,
+    });
+    if (step.rows === 0 && step.cols === 0) return false;
+    const by = dragScrollPt(grid.g, step);
+    const [x, y] = [by.x * grid.scale, by.y * grid.scale];
+    // Past the used cells: room for the rows and columns still to come.
+    const right = scrolledX(el) + x + el.clientWidth - el.scrollWidth;
+    const below = el.scrollTop + y + el.clientHeight - el.scrollHeight;
+    if ((x > 0 && right > 0) || (y > 0 && below > 0))
+      setContent((c) => ({
+        ...c,
+        w: x > 0 && right > 0 ? c.w + (right + el.clientWidth) / scale : c.w,
+        h: y > 0 && below > 0 ? c.h + (below + el.clientHeight) / scale : c.h,
+      }));
+    el.scrollBy({ left: grid.g.rtl ? -x : x, top: y, behavior: 'instant' });
+    return true;
+  };
   const dragMove = useRef<(e: MouseEvent) => void>(() => {});
+  const dragPast = useRef<(e: MouseEvent) => boolean>(() => false);
   useEffect(() => {
     dragMove.current = (e) => void onDragMove(e);
+    dragPast.current = dragScroll;
   });
   useEffect(() => {
-    const move = (e: MouseEvent) => dragMove.current(e);
+    let timer: number | null = null;
+    let last: MouseEvent | null = null;
+    const stop = () => {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+    };
+    const tick = () => {
+      // The grid drawn since the last step gives the cell under the resting pointer.
+      if (last) dragMove.current(last);
+      if (!last || !dragPast.current(last)) stop();
+    };
+    const move = (e: MouseEvent) => {
+      last = e;
+      dragMove.current(e);
+      if (timer === null && dragPast.current(e)) timer = window.setInterval(tick, DRAG_SCROLL_MS);
+    };
     window.addEventListener('mousemove', move);
-    return () => window.removeEventListener('mousemove', move);
+    window.addEventListener('mouseup', stop, true);
+    return () => {
+      stop();
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', stop, true);
+    };
   }, []);
 
   /** Hover cursor from the drawn grid (synchronous). */
@@ -7145,6 +7271,7 @@ function SheetEditorInner({
   const onDragEnd = (e: MouseEvent) => {
     const d = drag.current;
     drag.current = null;
+    setDragSelecting(false);
     if (!d || !host) return;
     if (d.kind === 'resize') {
       setGuide(null);
@@ -8057,7 +8184,12 @@ function SheetEditorInner({
   const boxName =
     windowHidden || picks.length > 1
       ? ''
-      : (shapeSel.name ?? (isOneCell(r, merges) ? a1(selection.active) : rangeA1(r)));
+      : (shapeSel.name ??
+        (isOneCell(r, merges)
+          ? a1(selection.active)
+          : dragSelecting
+            ? `${r.r1 - r.r0 + 1}R x ${r.c1 - r.c0 + 1}C`
+            : rangeA1(r)));
   const statCells = allRanges.reduce((n, x) => n + (isOneCell(x, merges) ? 1 : cellsOf(x)), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
@@ -9749,17 +9881,25 @@ function SheetEditorInner({
                 draggable
                 onDragStart={(e) => {
                   setDragTab(i);
-                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.effectAllowed = 'copyMove';
                   e.dataTransfer.setData('text/plain', String(i));
                 }}
                 onDragOver={(e) => {
-                  if (dragTab !== null) e.preventDefault();
+                  if (dragTab === null) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = e.ctrlKey || e.metaKey ? 'copy' : 'move';
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
                   const from = dragTab ?? Number(e.dataTransfer.getData('text/plain'));
                   setDragTab(null);
-                  if (!Number.isInteger(from) || from === i) return;
+                  const copy = e.ctrlKey || e.metaKey;
+                  if (!Number.isInteger(from) || (from === i && !copy)) return;
+                  // With Ctrl a copy goes there, before the tab it is dropped on.
+                  if (e.ctrlKey || e.metaKey) {
+                    placeSheet(from, i, true);
+                    return;
+                  }
                   void exec({ cmd: 'moveSheet', from, to: i }).then((r) => {
                     if (r !== null) setSheet(i);
                   });
@@ -10904,6 +11044,25 @@ function SheetEditorInner({
                 if (p) setSelection(single({ row: p.location.r0, col: p.location.c0 }));
               })
               .catch(fail);
+          }}
+        />
+      )}
+      {dialog?.kind === 'moveCopySheet' && info && (
+        <MoveCopySheetDialog
+          sheets={info.sheets}
+          sheet={sheet}
+          onClose={common.onClose}
+          onPick={(to, copy) => placeSheet(sheet, to, copy)}
+        />
+      )}
+      {dialog?.kind === 'unhideSheet' && info && (
+        <UnhideSheetDialog
+          sheets={info.sheets}
+          onClose={common.onClose}
+          onPick={(i) => {
+            void exec({ cmd: 'setSheetHidden', sheet: i, hidden: false }).then((r) => {
+              if (r !== null) goSheet(i);
+            });
           }}
         />
       )}

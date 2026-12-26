@@ -1805,6 +1805,16 @@ pub enum SheetCommand {
         /// 0-based index the sheet ends up at.
         to: usize,
     },
+    /// Puts a copy of sheet `sheet` at position `to` (the end when left out) → `{ sheet }`,
+    /// its index. The copy is named `Name (2)`; what refers to the sheet within itself refers
+    /// to the copy there. One undo step.
+    CopySheet {
+        /// 0-based index of the sheet.
+        sheet: usize,
+        /// 0-based index the copy ends up at.
+        #[serde(default)]
+        to: Option<usize>,
+    },
     /// Hides or shows a sheet (§18.2.19 sheet/@state `hidden`); the last visible sheet
     /// cannot be hidden. One undo step.
     SetSheetHidden {
@@ -3302,7 +3312,9 @@ impl SheetEngine {
             | C::PivotMove { sheet, .. }
             | C::PivotChangeSource { sheet, .. }
             | C::PivotRefresh { sheet, .. } => check(ws(*sheet)?, A::PivotTables),
-            C::MoveSheet { .. } | C::SetSheetHidden { .. } => super::protect::check_structure(wb),
+            C::MoveSheet { .. } | C::CopySheet { .. } | C::SetSheetHidden { .. } => {
+                super::protect::check_structure(wb)
+            }
             C::Subtotal { sheet, .. } | C::RemoveSubtotals { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::InsertRows)?;
@@ -3634,6 +3646,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 Ok(out)
             }
+            C::CopySheet { sheet, to } => self.copy_sheet(sheet, to),
             C::SetSheetHidden { sheet, hidden } => {
                 use bo_model::sheet::SheetState;
                 let wb = self.wb()?;

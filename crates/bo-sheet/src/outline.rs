@@ -14,7 +14,7 @@
 use crate::calc::FormulaAdjuster;
 use crate::datatools::ConsolidateFn;
 use crate::numfmt::Locale;
-use crate::ops::{delete_rows, insert_rows};
+use crate::ops::{delete_row_set, insert_row_set, RowsChange};
 use crate::render::format_cell;
 use crate::rowcol::update_cols;
 use bo_formula::{Expr, RefKind};
@@ -463,6 +463,47 @@ fn span_of(iv: Vec<(u32, u32)>, at: u32) -> Option<Span> {
     })
 }
 
+/// The spans as runs `(first, last, level)` in order, the level being the number of spans
+/// covering the run (at most [`MAX_LEVEL`]).
+fn level_runs(spans: &BTreeSet<Span>) -> Vec<(u32, u32, u8)> {
+    let mut edges: Vec<(u32, i64)> = spans
+        .iter()
+        .flat_map(|s| [(s.first, 1), (s.last + 1, -1)])
+        .collect();
+    edges.sort_unstable_by_key(|e| e.0);
+    let mut out: Vec<(u32, u32, u8)> = Vec::new();
+    let (mut depth, mut from) = (0i64, 0);
+    for (at, step) in edges {
+        if depth > 0 && at > from {
+            let level = u8::try_from(depth).unwrap_or(MAX_LEVEL).min(MAX_LEVEL);
+            out.push((from, at - 1, level));
+        }
+        depth += step;
+        from = at;
+    }
+    out
+}
+
+/// Gives the rows of `runs` (from [`level_runs`]) their level, new row settings in one merge.
+fn set_row_levels(ws: &mut Worksheet, runs: &[(u32, u32, u8)]) {
+    let mut new: Vec<(u32, RowInfo)> = Vec::new();
+    for &(a, b, level) in runs {
+        let mut known = ws.rows.range_mut(a..=b).peekable();
+        for r in a..=b {
+            if let Some((_, info)) = known.next_if(|(k, _)| **k == r) {
+                info.outline_level = level;
+            } else {
+                let info = RowInfo {
+                    outline_level: level,
+                    ..RowInfo::default()
+                };
+                new.push((r, info));
+            }
+        }
+    }
+    ws.rows.append(&mut new.into_iter().collect());
+}
+
 /// Result of [`auto_outline`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -522,10 +563,6 @@ pub fn auto_outline(ws: &mut Worksheet, range: CellRange, rows: bool, cols: bool
         }
     }
     let mut out = AutoOutline::default();
-    let level = |spans: &BTreeSet<Span>, x: u32| -> u8 {
-        let n = spans.iter().filter(|s| s.first <= x && x <= s.last).count();
-        u8::try_from(n).unwrap_or(MAX_LEVEL).min(MAX_LEVEL)
-    };
     if rows {
         let keys: Vec<u32> = ws
             .rows
@@ -535,12 +572,9 @@ pub fn auto_outline(ws: &mut Worksheet, range: CellRange, rows: bool, cols: bool
         for r in keys {
             set_row_level(ws, r, 0);
         }
-        let touched: BTreeSet<u32> = row_spans.iter().flat_map(|s| s.first..=s.last).collect();
-        for r in touched {
-            let l = level(&row_spans, r);
-            set_row_level(ws, r, l);
-            out.row_levels = out.row_levels.max(l);
-        }
+        let runs = level_runs(&row_spans);
+        out.row_levels = runs.iter().map(|r| r.2).max().unwrap_or(0);
+        set_row_levels(ws, &runs);
         if !row_spans.is_empty() {
             let all_before = row_spans.iter().all(|s| !s.after);
             ws.props.summary_below = if all_before {
@@ -557,10 +591,8 @@ pub fn auto_outline(ws: &mut Worksheet, range: CellRange, rows: bool, cols: bool
             c.outline_level = 0;
             c.collapsed = false;
         });
-        let touched: BTreeSet<u32> = col_spans.iter().flat_map(|s| s.first..=s.last).collect();
-        for c in touched {
-            let l = level(&col_spans, c);
-            update_cols(ws, c, c, |ci| ci.outline_level = l);
+        for (a, b, l) in level_runs(&col_spans) {
+            update_cols(ws, a, b, |ci| ci.outline_level = l);
             out.col_levels = out.col_levels.max(l);
         }
         if !col_spans.is_empty() {
@@ -604,7 +636,7 @@ pub struct SubtotalSpec {
 }
 
 /// Result of [`subtotal`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SubtotalResult {
     /// Groups found.
     pub groups: u32,
@@ -612,6 +644,8 @@ pub struct SubtotalResult {
     pub range: CellRange,
     /// Deepest row outline level.
     pub levels: u8,
+    /// Rows deleted and inserted.
+    pub change: RowsChange,
 }
 
 /// Whether a row of the list is a subtotal row (a cell with a `SUBTOTAL` formula).
@@ -625,20 +659,18 @@ fn is_subtotal_row(ws: &Worksheet, r: u32, c0: u32, c1: u32) -> bool {
 }
 
 /// Deletes the subtotal rows of `range` (sheet `sheet`) and its row outline and page
-/// breaks. Returns the list's new range.
+/// breaks. Returns the list's new range and the change of rows.
 pub fn remove_subtotals(
     wb: &mut Workbook,
     sheet: usize,
     range: CellRange,
     adj: &dyn FormulaAdjuster,
-) -> Result<CellRange, String> {
+) -> Result<(CellRange, RowsChange), String> {
     let ws = wb.sheets.get(sheet).ok_or("no such sheet")?;
     let rows: Vec<u32> = (range.first.row..=range.last.row)
         .filter(|&r| is_subtotal_row(ws, r, range.first.col, range.last.col))
         .collect();
-    for &r in rows.iter().rev() {
-        delete_rows(wb, sheet, r, 1, adj).map_err(|e| format!("{e:?}"))?;
-    }
+    let change = delete_row_set(wb, sheet, &rows, adj).map_err(|e| format!("{e:?}"))?;
     let last = range.last.row - rows.len() as u32;
     let new = CellRange::new(
         range.first,
@@ -655,7 +687,7 @@ pub fn remove_subtotals(
             CellRef::new(new.last.row, MAX_COLS - 1),
         )),
     );
-    Ok(new)
+    Ok((new, change))
 }
 
 /// Inserts subtotal rows in the list `spec.range` of sheet `sheet`: at each change
@@ -678,9 +710,6 @@ pub fn subtotal(
     {
         return Err("badColumn".into());
     }
-    if spec.replace {
-        range = remove_subtotals(wb, sheet, range, adj)?;
-    }
     let header = range.first.row;
     if range.last.row <= header {
         return Err("noData".into());
@@ -695,15 +724,19 @@ pub fn subtotal(
         .clone()
         .unwrap_or_else(|| (if vi { "Tổng cộng" } else { "Total of all" }).to_owned());
     // Runs of equal values (displayed text, case-insensitive); existing subtotal rows
-    // end a run and get no subtotal of their own.
+    // end a run and get no subtotal of their own. When they are to be removed they do not
+    // count, and rows are numbered as if they were gone. Nothing changes before the checks.
     let mut groups: Vec<(u32, u32, String)> = Vec::new();
     {
         let wbr: &Workbook = wb;
-        let ws = &wbr.sheets[sheet];
+        let ws = wbr.sheets.get(sheet).ok_or("no such sheet")?;
         let mut cur: Option<(u32, u32, String, String)> = None;
+        let mut gone = 0;
         for r in header + 1..=range.last.row {
             if is_subtotal_row(ws, r, c0, c1) {
-                if let Some((a, b, _, t)) = cur.take() {
+                if spec.replace {
+                    gone += 1;
+                } else if let Some((a, b, _, t)) = cur.take() {
                     groups.push((a, b, t));
                 }
                 continue;
@@ -712,6 +745,7 @@ pub fn subtotal(
                 .cell(r, spec.group_by)
                 .map(|c| format_cell(wbr, c, locale).text)
                 .unwrap_or_default();
+            let r = r - gone;
             let key = text.trim().to_lowercase();
             match &mut cur {
                 Some((_, b, k, _)) if *k == key => *b = r,
@@ -726,9 +760,19 @@ pub fn subtotal(
         if let Some((a, b, _, t)) = cur {
             groups.push((a, b, t));
         }
+        range.last.row -= gone;
     }
     if groups.is_empty() {
         return Err("noData".into());
+    }
+    let count = groups.len() as u32;
+    let end = range.last.row + count;
+    if end + 1 >= MAX_ROWS {
+        return Err("tooManyRows".into());
+    }
+    let mut change = RowsChange::default();
+    if spec.replace {
+        (range, change) = remove_subtotals(wb, sheet, spec.range, adj)?;
     }
     let n = spec.function.subtotal_number();
     let formula = |col: u32, a: u32, b: u32| {
@@ -753,49 +797,46 @@ pub fn subtotal(
             ws.set_cell(at, c, cell);
         }
     };
-    let insert = |wb: &mut Workbook, at: u32| {
-        insert_rows(wb, sheet, at, 1, adj).map_err(|e| format!("{e:?}"))
-    };
-    let count = groups.len() as u32;
+    // All the rows go in at once: `at` are the rows (before the insertion) each new row
+    // goes in front of, first to last.
+    let inserted: RowsChange;
     let mut summary_rows = Vec::with_capacity(groups.len());
     if spec.summary_below {
-        for (i, (a, b, text)) in groups.iter().enumerate().rev() {
-            insert(wb, b + 1)?;
-            write(wb, b + 1, *a, *b, *b, &label.replace("{0}", text));
-            // Rows of the groups below moved down by the rows inserted before them.
-            summary_rows.push(b + 1 + i as u32);
+        let mut at: Vec<u32> = groups.iter().map(|g| g.1 + 1).collect();
+        at.push(range.last.row + 1);
+        inserted = insert_row_set(wb, sheet, &at, adj).map_err(|e| format!("{e:?}"))?;
+        for (i, (a, b, text)) in groups.iter().enumerate() {
+            // Every group moved down by the subtotal rows of the groups above it.
+            let (a, b) = (a + i as u32, b + i as u32);
+            write(wb, b + 1, a, b, b, &label.replace("{0}", text));
+            summary_rows.push(b + 1);
         }
-        let end = range.last.row + count;
-        insert(wb, end + 1)?;
         write(wb, end + 1, header + 1, end, end, &grand);
-        range.last.row = end + 1;
     } else {
-        for (i, (a, b, text)) in groups.iter().enumerate().rev() {
-            insert(wb, *a)?;
-            write(wb, *a, a + 1, b + 1, a + 1, &label.replace("{0}", text));
-            // +1 for the grand total row inserted above everything below.
-            summary_rows.push(a + i as u32 + 1);
+        let mut at: Vec<u32> = vec![header + 1];
+        at.extend(groups.iter().map(|g| g.0));
+        inserted = insert_row_set(wb, sheet, &at, adj).map_err(|e| format!("{e:?}"))?;
+        for (i, (a, b, text)) in groups.iter().enumerate() {
+            // Moved down by the grand total and the subtotal rows up to its own.
+            let (a, b) = (a + i as u32 + 2, b + i as u32 + 2);
+            write(wb, a - 1, a, b, a, &label.replace("{0}", text));
+            summary_rows.push(a - 1);
         }
-        let end = range.last.row + count;
-        insert(wb, header + 1)?;
         write(wb, header + 1, header + 2, end + 1, header + 2, &grand);
-        range.last.row = end + 1;
     }
+    range.last.row = end + 1;
+    change.then_insert(inserted);
     let ws = &mut wb.sheets[sheet];
     if spec.page_breaks {
         // `rowBreaks/brk/@id` (§18.3.1.74, §18.3.1.6) is the row after which the page breaks.
-        summary_rows.sort_unstable();
         let breaks: Vec<u32> = if spec.summary_below {
             summary_rows[..summary_rows.len() - 1].to_vec()
         } else {
             summary_rows[1..].iter().map(|r| r - 1).collect()
         };
-        for b in breaks {
-            if !ws.page_setup.row_breaks.contains(&b) {
-                ws.page_setup.row_breaks.push(b);
-            }
-        }
+        ws.page_setup.row_breaks.extend(breaks);
         ws.page_setup.row_breaks.sort_unstable();
+        ws.page_setup.row_breaks.dedup();
     }
     let rows_range = CellRange::new(
         CellRef::new(range.first.row, c0),
@@ -812,6 +853,7 @@ pub fn subtotal(
         groups: count,
         range,
         levels: o.row_levels,
+        change,
     })
 }
 

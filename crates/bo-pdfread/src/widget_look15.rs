@@ -18,6 +18,8 @@ use std::fmt::Write as _;
 #[path = "typing30.rs"]
 mod typing30;
 pub use typing30::{Typed, TypedLine};
+#[path = "button_art31.rs"]
+mod button_art31;
 #[path = "button_drawn31.rs"]
 mod button_drawn31;
 #[path = "button_icon31.rs"]
@@ -956,7 +958,17 @@ impl PdfDocument {
         widget: ObjectId,
         on: &[u8],
     ) -> Result<(), String> {
-        let drawn = self.lift_picture31(widget);
+        self.widget_appearance31(widget, on, self.border31(widget))
+    }
+
+    /// [`Self::widget_appearance15`] when the border was `border` wide in the drawing so far.
+    pub(crate) fn widget_appearance31(
+        &mut self,
+        widget: ObjectId,
+        on: &[u8],
+        border: f32,
+    ) -> Result<(), String> {
+        let drawn = self.lift_picture31(widget, border);
         let d = self.doc.get_dictionary(widget).map_err(|e| e.to_string())?;
         let Some(mut t) = traits(&self.doc, d) else {
             return Ok(());

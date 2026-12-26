@@ -1,10 +1,13 @@
 //! The picture of a push button that only its drawing holds (ISO 32000-1 §12.5.5: no `/MK /I`),
 //! taken over when the drawing is made again: the old content without its ground, border and
-//! caption, so that what is left keeps its place and its clips.
-use super::{attr, n, Look};
+//! caption, so that what is left keeps its place and its clips. Images, forms and the paths
+//! that are not ground or border (`button_art31`) are the picture.
+use super::button_art31::{Paint, Scan};
+use super::{attr, border_width, n, Look};
 use crate::field_props::get;
 use crate::filters::stream_bytes;
 use crate::lexer::Lexer;
+use crate::store::Document;
 use crate::{resolve, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use std::fmt::Write as _;
@@ -80,6 +83,14 @@ fn as_object(inline: &Dictionary, data: Vec<u8>, spaces: Option<&Dictionary>) ->
     Stream::new(d, data)
 }
 
+/// The `/BBox` of a form.
+fn box31(doc: &Document, form: &Dictionary) -> Option<[f32; 4]> {
+    let num = |o: &Object| resolve(doc, o).as_float().ok();
+    let a = get(doc, form, b"BBox")?.as_array().ok()?;
+    let a: Vec<f32> = a.iter().filter_map(num).collect();
+    a.try_into().ok()
+}
+
 fn is(d: &Dictionary, subtype: &[u8]) -> bool {
     d.get(b"Subtype").and_then(Object::as_name).ok() == Some(subtype)
 }
@@ -124,29 +135,54 @@ impl PdfDocument {
         }) || inline()
     }
 
-    /// Whether the drawing of push button `widget` holds a picture its dictionaries do not name.
-    pub(crate) fn drawn_picture31(&self, widget: ObjectId) -> bool {
+    /// Follows the paths of `form`, a drawing of a button with a border `width` wide.
+    fn scan31(&self, form: &Stream, width: f32) -> Scan {
+        let area = box31(&self.doc, &form.dict).unwrap_or([0.0; 4]);
+        Scan::new(area, width)
+    }
+
+    /// Width of the border of `widget`.
+    pub(crate) fn border31(&self, widget: ObjectId) -> f32 {
+        let d = self.doc.get_dictionary(widget);
+        d.map_or(1.0, |d| border_width(&self.doc, d))
+    }
+
+    /// Whether `form` paints a picture with paths of its own.
+    fn draws_art31(&self, form: &Stream, width: f32) -> bool {
+        let bytes = stream_bytes(&self.doc, form).unwrap_or_default();
+        let mut scan = self.scan31(form, width);
+        Lexer::new(&bytes).any(|op| scan.step(&op) == Paint::Art)
+    }
+
+    /// Whether the drawing of push button `widget`, made with a border `border` wide, holds a
+    /// picture its dictionaries do not name.
+    pub(crate) fn drawn_picture31(&self, widget: ObjectId, border: f32) -> bool {
         self.drawn31(widget).is_some_and(|s| {
-            !self.res31(&s, b"XObject").is_empty() || self.draws_image31(&s, 0, &mut { FORMS })
+            !self.res31(&s, b"XObject").is_empty()
+                || self.draws_image31(&s, 0, &mut { FORMS })
+                || self.draws_art31(&s, border)
         })
     }
 
-    /// What only the drawing of push button `widget` shows as its picture, as a form.
-    pub(super) fn lift_picture31(&mut self, widget: ObjectId) -> Option<ObjectId> {
+    /// What only the drawing of push button `widget` shows as its picture, as a form; `border`
+    /// as for [`Self::drawn_picture31`].
+    pub(super) fn lift_picture31(&mut self, widget: ObjectId, border: f32) -> Option<ObjectId> {
         let form = self.drawn31(widget)?;
         // Made here before: the same picture again, at its first size.
         if let Ok(id) = self.res31(&form, b"XObject").get(NAME) {
             return id.as_reference().ok();
         }
         let images = self.draws_image31(&form, 0, &mut { FORMS });
-        self.picture_part31(&form, images, 0, &mut { FORMS })
+        let how = (images, border);
+        self.picture_part31(&form, how, 0, &mut { FORMS })
     }
 
-    /// A copy of `form` that paints only its images (`images`), or only the forms it shows.
+    /// A copy of `form` without its text, ground and border (`how`: whether the forms it shows
+    /// are gone through too, as they are when images are in them; the width of the border).
     fn picture_part31(
         &mut self,
         form: &Stream,
-        images: bool,
+        how: (bool, f32),
         depth: u32,
         left: &mut u32,
     ) -> Option<ObjectId> {
@@ -161,7 +197,8 @@ impl PdfDocument {
         let mut out: Vec<u8> = Vec::new();
         // The path being made, and the operators kept, as they are written.
         let mut path: Vec<u8> = Vec::new();
-        let (mut clips, mut text) = (false, false);
+        let (mut clips, mut text, mut art, mut shades) = (false, false, false, false);
+        let mut scan = self.scan31(form, how.1);
         let put = |to: &mut Vec<u8>, raw: &[u8]| {
             to.extend_from_slice(raw);
             to.push(b'\n');
@@ -170,15 +207,21 @@ impl PdfDocument {
         while let Some(op) = lexer.next() {
             let (from, to) = lexer.span();
             let raw = &bytes[from..to];
+            let paint = scan.step(&op);
             match op.name.as_slice() {
                 b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => put(&mut path, raw),
                 b"W" | b"W*" => {
                     clips = true;
                     put(&mut path, raw);
                 }
-                // Painting a path (§8.5.3): only its clip stays.
+                // Painting a path (§8.5.3): of the ground and the border only a clip stays.
                 b"n" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"S" | b"s" => {
-                    if std::mem::take(&mut clips) {
+                    let clips = std::mem::take(&mut clips);
+                    if paint == Paint::Art {
+                        art = true;
+                        out.append(&mut path);
+                        put(&mut out, raw);
+                    } else if clips {
                         out.append(&mut path);
                         put(&mut out, b"n");
                     }
@@ -186,7 +229,12 @@ impl PdfDocument {
                 }
                 b"BT" => text = true,
                 b"ET" => text = false,
-                b"sh" => {}
+                b"sh" => {
+                    if paint == Paint::Art {
+                        (art, shades) = (true, true);
+                        put(&mut out, raw);
+                    }
+                }
                 b"Do" => {
                     let Some(name) = op.args.first().and_then(|o| o.as_name().ok()) else {
                         continue;
@@ -197,10 +245,10 @@ impl PdfDocument {
                     let Ok(s) = resolve(&self.doc, &o).as_stream().cloned() else {
                         continue;
                     };
-                    let part = if is(&s.dict, b"Image") || !images {
+                    let part = if is(&s.dict, b"Image") || !how.0 {
                         o
                     } else {
-                        match self.picture_part31(&s, images, depth + 1, left) {
+                        match self.picture_part31(&s, how, depth + 1, left) {
                             Some(id) => Object::Reference(id),
                             None => continue,
                         }
@@ -235,7 +283,7 @@ impl PdfDocument {
                 }
             }
         }
-        if kept.is_empty() {
+        if kept.is_empty() && !art {
             return None;
         }
         let mut d = form.dict.clone();
@@ -245,7 +293,9 @@ impl PdfDocument {
         let res = get(&self.doc, &form.dict, b"Resources").and_then(|r| r.as_dict().ok());
         let mut res = res.cloned().unwrap_or_default();
         res.remove(b"Font");
-        res.remove(b"Shading");
+        if !shades {
+            res.remove(b"Shading");
+        }
         res.set("XObject", kept);
         d.set("Resources", res);
         if depth == 0 {
@@ -264,13 +314,7 @@ impl PdfDocument {
         res: &mut Dictionary,
     ) {
         let own = self.doc.get_object(id).and_then(Object::as_stream).ok();
-        let own: Option<Vec<f32>> = own
-            .and_then(|s| get(&self.doc, &s.dict, b"BBox")?.as_array().ok())
-            .map(|a| {
-                let num = |o: &Object| resolve(&self.doc, o).as_float().ok();
-                a.iter().filter_map(num).collect()
-            });
-        let Some(&[a, b, c, d]) = own.as_deref() else {
+        let Some([a, b, c, d]) = own.and_then(|s| box31(&self.doc, &s.dict)) else {
             return;
         };
         let (x, y, w, h) = (a.min(c), b.min(d), (a - c).abs(), (b - d).abs());

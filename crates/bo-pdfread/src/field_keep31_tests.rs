@@ -309,3 +309,85 @@ fn a_picture_that_is_only_drawn_stays_when_the_button_is_recoloured() {
         assert_eq!(seen(doc).0.len(), 0);
     }
 }
+
+/// A push button whose drawing paints its picture with paths: ground, bevel, frame, a green
+/// arrow (one filled path, one stroke), a gradient in a small clip, and the caption.
+fn vector_button(art: &str) -> PdfDocument {
+    let s = format!(
+        "1 0 0 rg 0 0 60 40 re f 1 1 1 rg 1 1 m 1 39 l 59 39 l 57 37 l 3 37 l 3 3 l f \
+         q 2 w 0 0 1 RG 1 1 58 38 re s Q {art} BT /F 9 Tf 0 g 30 5 Td (Go) Tj ET"
+    );
+    let n = s.len();
+    let bytes = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+        "<< /FT /Btn /Ff 65536 /T (Pic) /Subtype /Widget /Rect [20 100 80 140] /P 3 0 R /F 4 /BS << /W 2 /S /B >> /MK << /CA (Go) /BG [1 0 0] /BC [0 0 1] >> /DA (/Helv 10 Tf 0 g) /AP << /N 5 0 R >> >>",
+        &format!("<< /Type /XObject /Subtype /Form /BBox [0 0 60 40] /Resources << /Shading << /Sh << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 60 0] /Function << /FunctionType 2 /Domain [0 1] /C0 [1 1 0] /C1 [0 1 1] /N 1 >> >> >> >> /Length {n} >>\nstream\n{s}\nendstream"),
+    ]);
+    PdfDocument::open(bytes, standard_fonts()).expect("opens")
+}
+
+#[test]
+fn a_picture_of_paths_stays_when_the_button_is_recoloured() {
+    let art = "q 0 0.5 0 rg 0 0.25 0 RG 3 w 1 0 0 1 10 10 cm 0 5 m 12 5 l 12 0 l 22 10 l 12 20 l 12 15 l 0 15 l h f \
+               0 -3 m 22 -3 l S q 2 2 4 4 re W n /Sh sh Q Q";
+    let mut doc = vector_button(art);
+    let green = |rest: &str| {
+        (
+            rest.matches("Rgba(0, 128, 0").count(),
+            rest.matches("Rgba(0, 64, 0").count(),
+            rest.matches("Gradient").count(),
+        )
+    };
+    let was = green(&seen(&mut doc).1);
+    assert!(was.0 == 1 && was.1 == 1 && was.2 >= 1, "{was:?}");
+    for k in 0..4_u8 {
+        let f = one(&doc, "Pic");
+        assert!(doc.has_button_picture(&f), "{k}");
+        let mut p = doc.field_props(&f);
+        p.fill_color = Some([0.0, 1.0, f32::from(k) / 4.0]);
+        p.border_color = Some([0.0, 1.0, 1.0]);
+        doc.set_field_props(&f, &p).expect("written");
+    }
+    let bytes = doc.save().expect("saves");
+    crate::outside31_tests::keep("button-paths.pdf", &bytes);
+    let mut doc = PdfDocument::open(bytes, standard_fonts()).expect("opens");
+    let rest = seen(&mut doc).1;
+    assert_eq!(green(&rest), was, "{rest}");
+    assert!(!rest.contains("Rgba(255, 0, 0"), "the old ground: {rest}");
+    assert!(!rest.contains("Rgba(0, 0, 255"), "the old frame: {rest}");
+    assert!(rest.contains("Rgba(0, 255, 191"), "the new ground: {rest}");
+    let f = one(&doc, "Pic");
+    let p = doc.field_props(&f);
+    doc.set_field_props_picture(&f, &p, None).expect("written");
+    assert!(!doc.has_button_picture(&one(&doc, "Pic")));
+    assert_eq!(green(&seen(&mut doc).1), (0, 0, 0));
+}
+
+#[test]
+fn ground_and_frame_alone_are_no_picture() {
+    for art in [
+        "",
+        // Rounded ground, a gradient over all of it, a line along the bottom.
+        "0 8 m 0 3 3 0 8 0 c 52 0 l 57 0 60 3 60 8 c 60 32 l 60 37 57 40 52 40 c 8 40 l 3 40 0 37 0 32 c h B",
+        "q 0 0 60 40 re W n /Sh sh Q",
+        "0 1 m 60 1 l S",
+    ] {
+        let doc = vector_button(art);
+        assert!(!doc.has_button_picture(&one(&doc, "Pic")), "{art}");
+    }
+    // What this crate draws itself, in every border style.
+    for style in 0..5_u8 {
+        let mut doc = vector_button("");
+        let f = one(&doc, "Pic");
+        let mut p = doc.field_props(&f);
+        p.line_style = style;
+        for thickness in 0..4_u8 {
+            p.thickness = thickness;
+            doc.set_field_props(&f, &p).expect("written");
+            let f = one(&doc, "Pic");
+            assert!(!doc.has_button_picture(&f), "{style} {thickness}");
+        }
+    }
+}

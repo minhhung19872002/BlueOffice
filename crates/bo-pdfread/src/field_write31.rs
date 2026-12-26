@@ -266,6 +266,7 @@ impl PdfDocument {
             return Err("the field is too small".into());
         }
         let was = self.field_props(f);
+        let border = self.border31(f.widget);
         self.begin("field properties");
         self.touch(f.field);
         self.touch(f.widget);
@@ -276,8 +277,8 @@ impl PdfDocument {
         if p.actions != was.actions {
             self.write_actions(f, p);
         }
-        let r = if self.needs_new_look(f, p, &was) {
-            self.widget_appearance15(f.widget, export_of(p).as_bytes())
+        let r = if self.needs_new_look(f, p, &was, border) {
+            self.widget_appearance31(f.widget, export_of(p).as_bytes(), border)
         } else {
             Ok(())
         };
@@ -341,7 +342,8 @@ impl PdfDocument {
     /// Whether push button `f` has a picture: named, or only in its drawing.
     #[must_use]
     pub fn has_button_picture(&self, f: &FormField) -> bool {
-        self.part(f.widget, b"MK").has(b"I") || self.drawn_picture31(f.widget)
+        self.part(f.widget, b"MK").has(b"I")
+            || self.drawn_picture31(f.widget, self.border31(f.widget))
     }
 
     /// Name, tooltip, flags, options and default value.
@@ -637,8 +639,8 @@ impl PdfDocument {
 
     /// Whether the widget's drawing no longer shows what `p` says. A signature's drawing
     /// stays; a push button's may hold a picture the dictionaries do not name, which a new size
-    /// alone scales (§12.5.5).
-    fn needs_new_look(&self, f: &FormField, p: &FieldProps, was: &FieldProps) -> bool {
+    /// alone scales (§12.5.5). `border`: width of the border in the drawing.
+    fn needs_new_look(&self, f: &FormField, p: &FieldProps, was: &FieldProps, border: f32) -> bool {
         let widget = self.doc.get_dictionary(f.widget).ok();
         if self.part(f.widget, b"AP").is_empty() {
             return true;
@@ -647,7 +649,7 @@ impl PdfDocument {
             return false;
         }
         let keeps = widget.is_some_and(|d| drawn_only(&self.doc, d))
-            || (f.kind == FieldKind::Button && self.drawn_picture31(f.widget));
+            || (f.kind == FieldKind::Button && self.drawn_picture31(f.widget, border));
         let size = |r: [f32; 4]| [r[2] - r[0], r[3] - r[1]];
         let ([a, b], [c, d]) = (size(p.rect), size(was.rect));
         if !keeps && ((a - c).abs() > 0.01 || (b - d).abs() > 0.01) {

@@ -3892,9 +3892,9 @@ function EditorInner({
     for (const [id, dialog, shortcut] of [
       ['references.noteDialog', 'footnotes'],
       ['references.tableOfFigures', 'tableOfFigures'],
-      ['references.markEntry', 'markEntry'],
+      ['references.markEntry', 'markEntry', 'Alt+Shift+X'],
       ['references.insertIndex', 'insertIndex'],
-      ['references.markCitation', 'markCitation'],
+      ['references.markCitation', 'markCitation', 'Alt+Shift+I'],
       ['references.insertToa', 'insertToa'],
       ['references.convertNotes', 'convertNotes'],
       ['references.customToc', 'toc'],
@@ -3907,6 +3907,7 @@ function EditorInner({
     ] as const) {
       r.register({
         id,
+        shortcut,
         isEnabled: (s) => hasDoc(s) && !s.edit?.story,
         run: () => store.setState({ dialog }),
       });
@@ -4365,9 +4366,15 @@ function EditorInner({
       outline: 'view.outline',
       read: 'view.readMode',
     } as const;
+    const viewKeys: Partial<Record<keyof typeof viewIds, string>> = {
+      print: 'Ctrl+Alt+P',
+      draft: 'Ctrl+Alt+N',
+      outline: 'Ctrl+Alt+O',
+    };
     for (const mode of ['print', 'web', 'draft', 'outline', 'read'] as const) {
       r.register({
         id: viewIds[mode],
+        shortcut: viewKeys[mode],
         isEnabled: hasDoc,
         isChecked: (s) => s.viewMode === mode,
         run: (s) => {

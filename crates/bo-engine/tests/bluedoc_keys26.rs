@@ -239,7 +239,7 @@ fn other_producer(letter: &str) {
 /// and the file keeps its code.
 #[test]
 fn a_complex_equation_field_is_drawn_when_opened() {
-    let mut e = typed("x");
+    let e = typed("x");
     let bytes = e.save_docx().unwrap();
     let mut p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
     let xml = document_xml(&bytes);

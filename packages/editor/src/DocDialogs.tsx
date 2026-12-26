@@ -23,6 +23,21 @@ export const PAPER: Record<string, [number, number]> = {
   a5: [8391, 11906],
   letter: [12240, 15840],
   legal: [12240, 20160],
+  a3: [16838, 23811],
+  a6: [5953, 8391],
+  b4: [14570, 20636],
+  b5: [10318, 14570],
+  executive: [10440, 15120],
+  tabloid: [15840, 24480],
+  statement: [7920, 12240],
+  folio: [12240, 18720],
+  postcard: [5669, 8391],
+  envelope10: [5940, 13680],
+  envelopeMonarch: [5580, 10800],
+  envelopeDL: [6236, 12472],
+  envelopeC5: [9184, 12983],
+  envelopeC6: [6463, 9184],
+  envelopeB5: [9978, 14173],
 };
 
 /** Margin presets (twips: top, bottom, left, right). */

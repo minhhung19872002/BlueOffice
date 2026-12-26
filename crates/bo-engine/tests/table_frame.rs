@@ -95,7 +95,7 @@ fn lines_and_size_move_as_dragged() {
 /// §17.4.1 bidiVisual: the first column is on the right; lines count from the left as seen.
 #[test]
 fn lines_of_a_right_to_left_table_follow_the_mouse() {
-    let mut e = engine();
+    let e = engine();
     let bytes = e.save_docx().unwrap();
     let mut p = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
     let xml = String::from_utf8(p.part("/word/document.xml").unwrap().data.clone()).unwrap();

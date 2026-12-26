@@ -732,7 +732,9 @@
       "dictatePause": "Tạm dừng hoặc tiếp tục đọc chính tả",
       "dictateStop": "Dừng đọc chính tả",
       "selectObjects": "Chọn đối tượng",
-      "selectSimilar": "Chọn văn bản cùng định dạng"
+      "selectSimilar": "Chọn văn bản cùng định dạng",
+      "lastEdit": "Về chỗ sửa trước",
+      "lastEditBack": "Trở lại chỗ sửa trước"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -877,7 +879,10 @@
       "wordArt": "Chữ nghệ thuật",
       "dateTime": "Ngày & giờ",
       "bookmark": "Dấu trang",
-      "tableDialog": "Chèn bảng…"
+      "tableDialog": "Chèn bảng…",
+      "copyrightSign": "Chèn ©",
+      "registeredSign": "Chèn ®",
+      "trademarkSign": "Chèn ™"
     },
     "layout": {
       "margins": "Lề",
@@ -5126,7 +5131,22 @@
       "a5": "A5 (14,8 × 21 cm)",
       "letter": "Letter (21,59 × 27,94 cm)",
       "legal": "Legal (21,59 × 35,56 cm)",
-      "custom": "Tuỳ chỉnh"
+      "custom": "Tuỳ chỉnh",
+      "a3": "A3 (29,7 × 42 cm)",
+      "a6": "A6 (10,5 × 14,8 cm)",
+      "b4": "B4 (JIS) (25,7 × 36,4 cm)",
+      "b5": "B5 (JIS) (18,2 × 25,7 cm)",
+      "executive": "Executive (18,4 × 26,7 cm)",
+      "tabloid": "Tabloid (27,9 × 43,2 cm)",
+      "statement": "Statement (14 × 21,6 cm)",
+      "folio": "Folio (21,6 × 33 cm)",
+      "postcard": "Bưu thiếp (10 × 14,8 cm)",
+      "envelope10": "Phong bì số 10 (10,5 × 24,1 cm)",
+      "envelopeMonarch": "Phong bì Monarch (9,8 × 19 cm)",
+      "envelopeDL": "Phong bì DL (11 × 22 cm)",
+      "envelopeC5": "Phong bì C5 (16,2 × 22,9 cm)",
+      "envelopeC6": "Phong bì C6 (11,4 × 16,2 cm)",
+      "envelopeB5": "Phong bì B5 (17,6 × 25 cm)"
     },
     "orientation": "Hướng giấy",
     "portrait": "Dọc",
@@ -5158,11 +5178,7 @@
   "docLink": {
     "title": "Chèn liên kết",
     "edit": "Sửa liên kết…",
-    "display": "Văn bản hiển thị",
     "displayPlaceholder": "(phần đang chọn)",
-    "address": "Địa chỉ (trang web, thư điện tử, #dấu trang)",
-    "remove": "Gỡ liên kết",
-    "ok": "Đồng ý",
     "displayText": "&Văn bản hiển thị:",
     "removeLink": "&Gỡ liên kết",
     "screenTip": "&Chú giải…",
@@ -5192,13 +5208,6 @@
   },
   "paste": {
     "title": "Dán đặc biệt",
-    "ok": "Dán",
-    "as": "Dán dưới dạng",
-    "html": "Văn bản có định dạng (HTML)",
-    "text": "Văn bản không định dạng",
-    "formatting": "Định dạng",
-    "keep": "Giữ định dạng nguồn",
-    "merge": "Hợp nhất với định dạng đích",
     "empty": "Bộ nhớ tạm không có nội dung có thể dán (hoặc trình duyệt chưa cho phép đọc).",
     "asList": "&Dán dưới dạng:",
     "result": "Kết quả",

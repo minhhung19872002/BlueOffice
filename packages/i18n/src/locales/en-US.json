@@ -732,7 +732,9 @@
       "dictatePause": "Pause or resume dictation",
       "dictateStop": "Stop dictation",
       "selectObjects": "Select Objects",
-      "selectSimilar": "Select text with similar formatting"
+      "selectSimilar": "Select text with similar formatting",
+      "lastEdit": "Go to the previous edit",
+      "lastEditBack": "Go back to an earlier edit"
     },
     "format": {
       "autoFormat": "AutoFormat now",
@@ -877,7 +879,10 @@
       "wordArt": "WordArt",
       "dateTime": "Date & Time",
       "bookmark": "Bookmark",
-      "tableDialog": "Insert Table…"
+      "tableDialog": "Insert Table…",
+      "copyrightSign": "Insert ©",
+      "registeredSign": "Insert ®",
+      "trademarkSign": "Insert ™"
     },
     "layout": {
       "margins": "Margins",
@@ -5126,7 +5131,22 @@
       "a5": "A5 (5.83 × 8.27 in)",
       "letter": "Letter (8.5 × 11 in)",
       "legal": "Legal (8.5 × 14 in)",
-      "custom": "Custom"
+      "custom": "Custom",
+      "a3": "A3 (11.69 × 16.54 in)",
+      "a6": "A6 (4.13 × 5.83 in)",
+      "b4": "B4 (JIS) (10.12 × 14.33 in)",
+      "b5": "B5 (JIS) (7.17 × 10.12 in)",
+      "executive": "Executive (7.25 × 10.5 in)",
+      "tabloid": "Tabloid (11 × 17 in)",
+      "statement": "Statement (5.5 × 8.5 in)",
+      "folio": "Folio (8.5 × 13 in)",
+      "postcard": "Postcard (3.94 × 5.83 in)",
+      "envelope10": "Envelope #10 (4.12 × 9.5 in)",
+      "envelopeMonarch": "Envelope Monarch (3.88 × 7.5 in)",
+      "envelopeDL": "Envelope DL (4.33 × 8.66 in)",
+      "envelopeC5": "Envelope C5 (6.38 × 9.02 in)",
+      "envelopeC6": "Envelope C6 (4.49 × 6.38 in)",
+      "envelopeB5": "Envelope B5 (6.93 × 9.84 in)"
     },
     "orientation": "Orientation",
     "portrait": "Portrait",
@@ -5158,11 +5178,7 @@
   "docLink": {
     "title": "Insert link",
     "edit": "Edit link…",
-    "display": "Text to display",
     "displayPlaceholder": "(the selection)",
-    "address": "Address (web page, e-mail, #bookmark)",
-    "remove": "Remove link",
-    "ok": "OK",
     "displayText": "&Text to display:",
     "removeLink": "&Remove Link",
     "screenTip": "ScreenTi&p…",
@@ -5192,13 +5208,6 @@
   },
   "paste": {
     "title": "Paste Special",
-    "ok": "Paste",
-    "as": "Paste as",
-    "html": "Formatted text (HTML)",
-    "text": "Unformatted text",
-    "formatting": "Formatting",
-    "keep": "Keep source formatting",
-    "merge": "Merge with destination formatting",
     "empty": "The clipboard has nothing to paste (or the browser does not allow reading it yet).",
     "asList": "&As:",
     "result": "Result",

@@ -174,15 +174,128 @@ fn real_font(r: &RunProps, fonts: &ThemeFonts) -> Option<String> {
         .or_else(|| r.font.clone())
 }
 
+/// `r` with the real names of its Latin, East Asian and complex script fonts ([`real_font`]).
+fn with_real_fonts(r: &RunProps, fonts: &ThemeFonts) -> RunProps {
+    let real = |theme: &Option<String>, name: &Option<String>| {
+        theme
+            .as_deref()
+            .and_then(|t| fonts.resolve(t))
+            .map(str::to_owned)
+            .or_else(|| name.clone())
+    };
+    RunProps {
+        font: real_font(r, fonts),
+        font_east_asia: real(&r.theme_east_asia, &r.font_east_asia),
+        font_cs: real(&r.theme_cs, &r.font_cs),
+        theme_ascii: None,
+        theme_east_asia: None,
+        theme_cs: None,
+        ..r.clone()
+    }
+}
+
+/// `fo:language`, `fo:script` and `fo:country` (§20.202, §20.222, §20.188) of a language tag
+/// (`vi-VN`, `zh-Hant-TW`), with the suffix of the script the text is in (§20.302…).
+fn language_attrs(tag: &str, suffix: &str) -> String {
+    let ns = if suffix.is_empty() { "fo" } else { "style" };
+    let mut parts = tag.split('-');
+    let language = parts.next().unwrap_or_default();
+    if !(2..=8).contains(&language.len()) || !language.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return String::new();
+    }
+    let (mut script, mut country) = (None, None);
+    for p in parts {
+        match p.len() {
+            4 if country.is_none() && p.bytes().all(|b| b.is_ascii_alphabetic()) => {
+                script = Some(p);
+            }
+            2 | 3 if country.is_none() && p.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                country = Some(p);
+            }
+            // Variants and extensions have no attribute of their own.
+            _ => {}
+        }
+    }
+    let mut a = format!(r#" {ns}:language{suffix}="{language}""#);
+    if let Some(s) = script {
+        a.push_str(&format!(r#" {ns}:script{suffix}="{s}""#));
+    }
+    a.push_str(&format!(
+        r#" {ns}:country{suffix}="{}""#,
+        country.unwrap_or("none")
+    ));
+    a
+}
+
+/// §20.390 style:text-underline-style, §20.391 type, §20.392 width and §20.389 mode of an
+/// underline (ECMA-376 Part 1, §17.18.99); each kind has its own combination.
+pub(crate) const UNDERLINES: &[(Underline, &str, &str, &str, bool)] = &[
+    (Underline::Single, "solid", "single", "auto", false),
+    (Underline::Double, "solid", "double", "auto", false),
+    (Underline::Thick, "solid", "single", "bold", false),
+    (Underline::Words, "solid", "single", "auto", true),
+    (Underline::Dotted, "dotted", "single", "auto", false),
+    (Underline::DottedHeavy, "dotted", "single", "bold", false),
+    (Underline::Dash, "dash", "single", "auto", false),
+    (Underline::DashedHeavy, "dash", "single", "bold", false),
+    (Underline::DashLong, "long-dash", "single", "auto", false),
+    (
+        Underline::DashLongHeavy,
+        "long-dash",
+        "single",
+        "bold",
+        false,
+    ),
+    (Underline::DotDash, "dot-dash", "single", "auto", false),
+    (Underline::DashDotHeavy, "dot-dash", "single", "bold", false),
+    (
+        Underline::DotDotDash,
+        "dot-dot-dash",
+        "single",
+        "auto",
+        false,
+    ),
+    (
+        Underline::DashDotDotHeavy,
+        "dot-dot-dash",
+        "single",
+        "bold",
+        false,
+    ),
+    (Underline::Wave, "wave", "single", "auto", false),
+    (Underline::WavyHeavy, "wave", "single", "bold", false),
+    (Underline::WavyDouble, "wave", "double", "auto", false),
+];
+
 /// Attributes of `style:text-properties` (ODF 1.3 Part 3, §17.10).
 fn text_attrs(r: &RunProps) -> String {
     let mut a = String::new();
     if let Some(f) = &r.font {
         // §20.282 style:font-name → style:font-face in office:font-face-decls
         a.push_str(&format!(
-            r#" style:font-name="{0}" style:font-name-asian="{0}" style:font-name-complex="{0}""#,
-            escape(f)
+            r#" style:font-name="{}" style:font-name-asian="{}" style:font-name-complex="{}""#,
+            escape(f),
+            escape(r.font_east_asia.as_ref().unwrap_or(f)),
+            escape(r.font_cs.as_ref().unwrap_or(f))
         ));
+    } else {
+        // §20.278 style:font-name-asian, §20.279 style:font-name-complex
+        for (name, f) in [("asian", &r.font_east_asia), ("complex", &r.font_cs)] {
+            if let Some(f) = f {
+                a.push_str(&format!(r#" style:font-name-{name}="{}""#, escape(f)));
+            }
+        }
+    }
+    if let Some(l) = &r.lang {
+        for (tag, suffix) in [
+            (&l.val, ""),
+            (&l.east_asia, "-asian"),
+            (&l.bidi, "-complex"),
+        ] {
+            if let Some(tag) = tag {
+                a.push_str(&language_attrs(tag, suffix));
+            }
+        }
     }
     if let Some(s) = r.size {
         // §20.187 fo:font-size
@@ -205,25 +318,83 @@ fn text_attrs(r: &RunProps) -> String {
             r#" fo:font-style="{v}" style:font-style-asian="{v}" style:font-style-complex="{v}""#
         ));
     }
-    match r.underline {
-        // §20.389 / §20.390
-        Some(Underline::None) => a.push_str(r#" style:text-underline-style="none""#),
-        Some(Underline::Double) => a.push_str(
-            r#" style:text-underline-style="solid" style:text-underline-type="double" style:text-underline-width="auto" style:text-underline-color="font-color""#,
-        ),
-        // Single and other underline kinds are written as a single solid line.
-        Some(_) => a.push_str(
-            r#" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color""#,
-        ),
-        None => {}
+    if let Some(u) = r.underline {
+        match UNDERLINES.iter().find(|k| k.0 == u) {
+            None => a.push_str(r#" style:text-underline-style="none""#),
+            Some((_, style, kind, width, words)) => {
+                a.push_str(&format!(
+                    r#" style:text-underline-style="{style}" style:text-underline-type="{kind}" style:text-underline-width="{width}""#
+                ));
+                if *words {
+                    a.push_str(r#" style:text-underline-mode="skip-white-space""#);
+                }
+                // §20.388 style:text-underline-color
+                match r.underline_color {
+                    Some(c) => {
+                        a.push_str(&format!(
+                            r##" style:text-underline-color="#{}""##,
+                            c.to_hex()
+                        ));
+                    }
+                    None => a.push_str(r#" style:text-underline-color="font-color""#),
+                }
+            }
+        }
     }
-    if let Some(s) = r.strike {
-        // §20.375 style:text-line-through-style
-        a.push_str(if s {
-            r#" style:text-line-through-style="solid" style:text-line-through-type="single""#
+    match (r.strike, r.double_strike) {
+        // §20.373 style:text-line-through-style, §20.376 style:text-line-through-type
+        (_, Some(true)) => a.push_str(
+            r#" style:text-line-through-style="solid" style:text-line-through-type="double""#,
+        ),
+        (Some(true), _) => a.push_str(
+            r#" style:text-line-through-style="solid" style:text-line-through-type="single""#,
+        ),
+        (_, Some(false)) => a.push_str(
+            r#" style:text-line-through-style="none" style:text-line-through-type="none""#,
+        ),
+        (Some(false), None) => a.push_str(r#" style:text-line-through-style="none""#),
+        (None, None) => {}
+    }
+    if let Some(s) = r.spacing {
+        // §20.203 fo:letter-spacing
+        a.push_str(&format!(r#" fo:letter-spacing="{}""#, fmt_pt(s)));
+    }
+    if let Some(k) = r.kern {
+        // §20.316 style:letter-kerning (ECMA-376 Part 1, §17.3.2.19 kern: from a size on)
+        a.push_str(&format!(r#" style:letter-kerning="{}""#, k.0 > 0));
+    }
+    if let Some(s) = r.scale.filter(|s| *s > 0) {
+        // §20.387 style:text-scale
+        a.push_str(&format!(r#" style:text-scale="{s}%""#));
+    }
+    if let Some(h) = r.hidden {
+        // §20.427 text:display
+        a.push_str(if h {
+            r#" text:display="none""#
         } else {
-            r#" style:text-line-through-style="none""#
+            r#" text:display="true""#
         });
+    }
+    if let Some(o) = r.outline {
+        // §20.378 style:text-outline
+        a.push_str(&format!(r#" style:text-outline="{o}""#));
+    }
+    if let Some(s) = r.shadow {
+        // §20.226 fo:text-shadow
+        a.push_str(if s {
+            r#" fo:text-shadow="1pt 1pt""#
+        } else {
+            r#" fo:text-shadow="none""#
+        });
+    }
+    if r.emboss.is_some() || r.imprint.is_some() {
+        // §20.283 style:font-relief
+        let v = match (r.emboss, r.imprint) {
+            (Some(true), _) => "embossed",
+            (_, Some(true)) => "engraved",
+            _ => "none",
+        };
+        a.push_str(&format!(r#" style:font-relief="{v}""#));
     }
     if let Some(c) = r.caps {
         // fo:text-transform
@@ -242,6 +413,12 @@ fn text_attrs(r: &RunProps) -> String {
             VertAlign::Subscript => r#" style:text-position="sub 66%""#,
             VertAlign::Baseline => r#" style:text-position="0% 100%""#,
         });
+    } else if let (Some(p), Some(size)) = (r.position, r.size.filter(|s| s.0 > 0)) {
+        // ECMA-376 Part 1, §17.3.2.24 position: a shift at full size, in percent of it.
+        a.push_str(&format!(
+            r#" style:text-position="{}% 100%""#,
+            fmt_num(f64::from(p) * 100.0 / f64::from(size.0), 2)
+        ));
     }
     if let Some(c) = r.highlight.or(r.shading) {
         // §20.175 fo:background-color
@@ -1298,6 +1475,37 @@ fn style_names(doc: &Document, kind: StyleKind) -> HashMap<String, String> {
     names
 }
 
+/// The run properties of the style `s` as they are written: a shift is a share of the size.
+fn style_run(doc: &Document, s: &bo_model::Style) -> RunProps {
+    let mut run = with_real_fonts(&s.rpr, &doc.theme_fonts);
+    // A font name is written for every script: those the style inherits with the one it sets.
+    // A theme font without a name (ECMA-376 Part 1, §20.1.4.1.16) is the Latin one.
+    let r = &s.rpr;
+    let own = [
+        &r.font,
+        &r.font_east_asia,
+        &r.font_cs,
+        &r.theme_ascii,
+        &r.theme_east_asia,
+        &r.theme_cs,
+    ];
+    if own.iter().any(|f| f.is_some()) {
+        let all = doc.styles.resolve_paragraph(&s.id).1;
+        let all = with_real_fonts(&all.inherit(&doc.default_run), &doc.theme_fonts);
+        run.font_east_asia = all.font_east_asia.or_else(|| all.font.clone());
+        run.font_cs = all.font_cs.or(all.font);
+    }
+    if run.position.is_some() && run.size.is_none() {
+        run.size = doc
+            .styles
+            .resolve_paragraph(&s.id)
+            .1
+            .size
+            .or(doc.default_run.size);
+    }
+    run
+}
+
 /// The document's character styles as common text styles (ODF 1.3 Part 3, §16.2 `style:style`).
 fn common_text_styles(doc: &Document, names: &HashMap<String, String>) -> String {
     let mut out = String::new();
@@ -1314,8 +1522,7 @@ fn common_text_styles(doc: &Document, names: &HashMap<String, String>) -> String
         if let Some(p) = parent.filter(|p| *p != name) {
             attrs.push_str(&format!(r#" style:parent-style-name="{}""#, escape(p)));
         }
-        let mut run = s.rpr.clone();
-        run.font = real_font(&s.rpr, &doc.theme_fonts);
+        let run = style_run(doc, s);
         out.push_str(&format!(
             r#"<style:style style:name="{}" style:family="text"{attrs}><style:text-properties{}/></style:style>"#,
             escape(name),
@@ -1367,8 +1574,7 @@ fn common_styles(doc: &Document, names: &HashMap<String, String>) -> String {
                 .inherit(&doc.default_para)
         };
         let tabs = written_tabs(&resolved(Some(&s.id)), &resolved(s.based_on.as_ref()));
-        let mut run = s.rpr.clone();
-        run.font = real_font(&s.rpr, &doc.theme_fonts);
+        let run = style_run(doc, s);
         out.push_str(&format!(
             r#"<style:style style:name="{}" style:family="paragraph"{attrs}><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}/></style:style>"#,
             escape(name),
@@ -1504,7 +1710,7 @@ impl Ctx<'_> {
         if key == RunProps::default() {
             return None;
         }
-        self.add_font(key.font.as_ref());
+        self.add_fonts(&key);
         if let Some(n) = self.text_styles.get(&key) {
             return Some(n.clone());
         }
@@ -1512,6 +1718,13 @@ impl Ctx<'_> {
         self.text_styles.insert(key.clone(), name.clone());
         self.text_order.push(key);
         Some(name)
+    }
+
+    /// Declares the fonts of `r` (real names).
+    fn add_fonts(&mut self, r: &RunProps) {
+        for f in [&r.font, &r.font_east_asia, &r.font_cs] {
+            self.add_font(f.as_ref());
+        }
     }
 
     fn add_font(&mut self, f: Option<&String>) {
@@ -1884,7 +2097,7 @@ impl Ctx<'_> {
             self.para_styles.len() - 1
         });
         for r in &runs {
-            self.add_font(r.props.font.as_ref());
+            self.add_fonts(&r.props);
             let key = RunProps {
                 link: None,
                 ins: None,
@@ -2565,22 +2778,43 @@ fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
 
 /// The run properties the ODT writer writes (`text_attrs`) where `eff` differs from `base`.
 fn written_run(eff: &RunProps, base: &RunProps, fonts: &ThemeFonts) -> RunProps {
+    let (eff, base) = (with_real_fonts(eff, fonts), with_real_fonts(base, fonts));
+    // Attributes that say several things at once are written with all of them.
+    let same_fonts = (&eff.font, &eff.font_east_asia, &eff.font_cs)
+        == (&base.font, &base.font_east_asia, &base.font_cs);
+    let same_line = (eff.underline, eff.underline_color) == (base.underline, base.underline_color);
+    let same_strike = (eff.strike, eff.double_strike) == (base.strike, base.double_strike);
+    let same_relief = (eff.emboss, eff.imprint) == (base.emboss, base.imprint);
+    let position = own(eff.position.as_ref(), base.position.as_ref())
+        .or_else(|| eff.position.filter(|p| *p != 0 && eff.size != base.size));
     RunProps {
-        font: own(
-            real_font(eff, fonts).as_ref(),
-            real_font(base, fonts).as_ref(),
-        ),
+        font: eff.font.filter(|_| !same_fonts),
+        font_east_asia: eff.font_east_asia.filter(|_| !same_fonts),
+        font_cs: eff.font_cs.filter(|_| !same_fonts),
         vert_align: own(eff.vert_align.as_ref(), base.vert_align.as_ref()),
         highlight: own(eff.highlight.as_ref(), base.highlight.as_ref()),
         shading: own(eff.shading.as_ref(), base.shading.as_ref()),
-        size: own(eff.size.as_ref(), base.size.as_ref()),
+        size: own(eff.size.as_ref(), base.size.as_ref())
+            .or(eff.size.filter(|_| position.is_some())),
         bold: own(eff.bold.as_ref(), base.bold.as_ref()),
         italic: own(eff.italic.as_ref(), base.italic.as_ref()),
-        underline: own(eff.underline.as_ref(), base.underline.as_ref()),
-        strike: own(eff.strike.as_ref(), base.strike.as_ref()),
+        underline: eff.underline.filter(|_| !same_line),
+        underline_color: eff.underline_color.filter(|_| !same_line),
+        strike: eff.strike.filter(|_| !same_strike),
+        double_strike: eff.double_strike.filter(|_| !same_strike),
         caps: own(eff.caps.as_ref(), base.caps.as_ref()),
         small_caps: own(eff.small_caps.as_ref(), base.small_caps.as_ref()),
         color: own(eff.color.as_ref(), base.color.as_ref()),
+        spacing: own(eff.spacing.as_ref(), base.spacing.as_ref()),
+        kern: own(eff.kern.as_ref(), base.kern.as_ref()),
+        scale: own(eff.scale.as_ref(), base.scale.as_ref()),
+        hidden: own(eff.hidden.as_ref(), base.hidden.as_ref()),
+        outline: own(eff.outline.as_ref(), base.outline.as_ref()),
+        shadow: own(eff.shadow.as_ref(), base.shadow.as_ref()),
+        emboss: eff.emboss.filter(|_| !same_relief),
+        imprint: eff.imprint.filter(|_| !same_relief),
+        lang: own(eff.lang.as_ref(), base.lang.as_ref()),
+        position,
         ..RunProps::default()
     }
 }
@@ -2719,12 +2953,11 @@ impl<'a> Ctx<'a> {
 /// Serialize `doc` as an `.odt` package.
 pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     let mut ctx = Ctx::new(doc, "");
-    let mut default_run = doc.default_run.clone();
-    default_run.font = real_font(&default_run, &doc.theme_fonts);
-    ctx.add_font(default_run.font.as_ref());
+    let default_run = with_real_fonts(&doc.default_run, &doc.theme_fonts);
+    ctx.add_fonts(&default_run);
     for s in &doc.styles.styles {
         if matches!(s.kind, StyleKind::Paragraph | StyleKind::Character) {
-            ctx.add_font(real_font(&s.rpr, &doc.theme_fonts).as_ref());
+            ctx.add_fonts(&with_real_fonts(&s.rpr, &doc.theme_fonts));
         }
     }
     // List styles of paragraph styles, written among the common styles.

@@ -995,17 +995,73 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
     // §20.389 style:text-underline-style, §20.390 style:text-underline-type
     let underline = e.attr(STYLE, "text-underline-style").map(|s| {
         if s == "none" {
-            Underline::None
-        } else if e.attr(STYLE, "text-underline-type") == Some("double") {
-            Underline::Double
-        } else {
-            Underline::Single
+            return Underline::None;
         }
+        let double = e.attr(STYLE, "text-underline-type") == Some("double");
+        let bold = matches!(
+            e.attr(STYLE, "text-underline-width"),
+            Some("bold" | "thick")
+        );
+        let words = e.attr(STYLE, "text-underline-mode") == Some("skip-white-space");
+        // The kind with all four, else with the line's style and weight, else a plain line.
+        let kinds = crate::odt_write::UNDERLINES;
+        let (kind, width) = (
+            if double { "double" } else { "single" },
+            if bold { "bold" } else { "auto" },
+        );
+        kinds
+            .iter()
+            .find(|k| (k.1, k.2, k.3, k.4) == (s, kind, width, words))
+            .or_else(|| kinds.iter().find(|k| (k.1, k.2) == (s, kind)))
+            .or_else(|| kinds.iter().find(|k| k.1 == s))
+            .map_or(Underline::Single, |k| k.0)
     });
-    // §20.375 style:text-line-through-style
-    let strike = e
-        .attr(STYLE, "text-line-through-style")
-        .map(|s| s != "none");
+    // §20.388 style:text-underline-color
+    let underline_color = e
+        .attr(STYLE, "text-underline-color")
+        .and_then(|c| c.strip_prefix('#'))
+        .and_then(Color::from_hex);
+    // §20.373 style:text-line-through-style, §20.376 style:text-line-through-type
+    let through = e.attr(STYLE, "text-line-through-style");
+    let through_type = e.attr(STYLE, "text-line-through-type");
+    let double_strike = match (through, through_type) {
+        (Some("none") | None, Some("none" | "single")) => Some(false),
+        (Some("none") | None, _) => None,
+        (_, Some("double")) => Some(true),
+        _ => None,
+    };
+    let strike = through.map(|s| s != "none" && double_strike != Some(true));
+    // §20.394 style:text-position without a smaller size: a shift only, in percent of the size.
+    let position = e.attr(STYLE, "text-position").and_then(|p| {
+        let mut parts = p.split_whitespace();
+        let shift = parts.next().and_then(parse_percent)?;
+        let full = parts.next().and_then(parse_percent)? >= 100.0;
+        let size = size.unwrap_or(HalfPoints(24));
+        (full && shift != 0.0).then(|| (shift * f64::from(size.0) / 100.0).round() as i32)
+    });
+    let relief = e.attr(STYLE, "font-relief");
+    // §20.202 fo:language, §20.222 fo:script, §20.188 fo:country and those of the other scripts
+    let language = |ns: &str, suffix: &str| {
+        let part = |n: &str| {
+            e.attr(ns, &format!("{n}{suffix}"))
+                .filter(|v| !v.is_empty() && !matches!(*v, "none" | "zxx"))
+        };
+        let mut tag = part("language")?.to_owned();
+        for p in [part("script"), part("country")].into_iter().flatten() {
+            tag.push('-');
+            tag.push_str(p);
+        }
+        Some(tag)
+    };
+    let lang = bo_model::Lang {
+        val: language(FO, ""),
+        east_asia: language(STYLE, "-asian"),
+        bidi: language(STYLE, "-complex"),
+    };
+    let named = |n: &str| {
+        e.attr(STYLE, n)
+            .map(|n| fonts.get(n).cloned().unwrap_or_else(|| n.to_owned()))
+    };
     // §20.394 style:text-position: "super", "sub" or a shift in percent, then the size
     let vert_align = e.attr(STYLE, "text-position").and_then(|p| {
         let mut parts = p.split_whitespace();
@@ -1054,6 +1110,36 @@ fn text_props(e: &Element, fonts: &HashMap<String, String>) -> RunProps {
         vert_align,
         highlight,
         shading: background.filter(|_| highlight.is_none()),
+        // Kept as they are until [`own_scripts`] knows the fonts around them.
+        font_east_asia: named("font-name-asian"),
+        font_cs: named("font-name-complex"),
+        underline_color,
+        double_strike,
+        position,
+        // §20.203 fo:letter-spacing
+        spacing: e.attr(FO, "letter-spacing").and_then(|v| match v {
+            "normal" => Some(Twips(0)),
+            v => parse_length(v),
+        }),
+        // §20.316 style:letter-kerning: ECMA-376 Part 1, §17.3.2.19 kern from 1 pt on
+        kern: e
+            .attr(STYLE, "letter-kerning")
+            .map(|k| HalfPoints(if k == "true" { 2 } else { 0 })),
+        // §20.387 style:text-scale (ECMA-376 Part 1, §17.18.95: 1 to 600)
+        scale: e
+            .attr(STYLE, "text-scale")
+            .and_then(parse_percent)
+            .map(|p| p.round().clamp(1.0, 600.0) as u32),
+        // §20.427 text:display
+        hidden: e.attr(TEXT, "display").map(|d| d == "none"),
+        // §20.378 style:text-outline
+        outline: e.attr(STYLE, "text-outline").map(|o| o == "true"),
+        // §20.226 fo:text-shadow
+        shadow: e.attr(FO, "text-shadow").map(|s| s != "none"),
+        // §20.283 style:font-relief
+        emboss: relief.map(|r| r == "embossed"),
+        imprint: relief.map(|r| r == "engraved"),
+        lang: (!lang.is_empty()).then_some(lang),
         ..RunProps::default()
     }
 }
@@ -2793,7 +2879,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             }
         }
     }
-    Ok(Document {
+    let mut doc = Document {
         media: reader.media.into_inner().parts,
         numbering: reader.numbering,
         even_and_odd_headers: even_and_odd,
@@ -2807,7 +2893,110 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,
         ..Document::default()
-    })
+    };
+    own_scripts(&mut doc);
+    Ok(doc)
+}
+
+/// ODF names the font of every script, most often the same one; the model names the East Asian
+/// and complex script fonts only where they are not the Latin one (ECMA-376 Part 1,
+/// §17.3.2.26). Drops those of the document that say nothing new.
+fn own_scripts(doc: &mut Document) {
+    fn settle(r: &mut RunProps, base: &RunProps) {
+        let latin = r.font.as_ref().or(base.font.as_ref()).cloned();
+        for (own, inherited) in [
+            (&mut r.font_east_asia, &base.font_east_asia),
+            (&mut r.font_cs, &base.font_cs),
+        ] {
+            if own.is_some() && *own == latin && inherited.is_none() {
+                *own = None;
+            }
+        }
+    }
+    fn blocks(blocks: &mut [Block], sheet: &bo_model::StyleSheet, base: &RunProps) {
+        for b in blocks {
+            match b {
+                Block::Paragraph(p) => {
+                    let id = p.props.style.as_deref().or_else(|| {
+                        sheet
+                            .default_of(bo_model::StyleKind::Paragraph)
+                            .map(|s| s.id.as_str())
+                    });
+                    let around = id
+                        .map(|id| sheet.resolve_paragraph(id).1)
+                        .unwrap_or_default()
+                        .inherit(base);
+                    for r in &mut p.runs {
+                        match &r.props.style {
+                            Some(id) => {
+                                let around = sheet.resolve_character(id).inherit(&around);
+                                settle(&mut r.props, &around);
+                            }
+                            None => settle(&mut r.props, &around),
+                        }
+                        for c in &mut r.content {
+                            if let RunContent::Image(i) = c {
+                                if let Some(t) = i.shape.as_mut().and_then(|s| s.text.as_mut()) {
+                                    blocks_of(t, sheet, base);
+                                }
+                            }
+                        }
+                    }
+                }
+                Block::Table(t) => {
+                    for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
+                        blocks_of(&mut c.blocks, sheet, base);
+                    }
+                }
+                Block::Opaque(_) => {}
+            }
+        }
+    }
+    use blocks as blocks_of;
+    settle(&mut doc.default_run, &RunProps::default());
+    // Styles from the root of each chain down: a style's own base is settled before it.
+    let depth: Vec<usize> = doc
+        .styles
+        .styles
+        .iter()
+        .map(|s| doc.styles.chain(&s.id).len())
+        .collect();
+    let mut order: Vec<usize> = (0..depth.len()).collect();
+    order.sort_by_key(|i| depth[*i]);
+    for i in order {
+        let base = match doc.styles.styles[i].based_on.clone() {
+            Some(id) => doc.styles.resolve_paragraph(&id).1,
+            None => RunProps::default(),
+        }
+        .inherit(&doc.default_run);
+        settle(&mut doc.styles.styles[i].rpr, &base);
+    }
+    let (sheet, base) = (&doc.styles, &doc.default_run);
+    for s in &mut doc.sections {
+        blocks(&mut s.blocks, sheet, base);
+        for h in [&mut s.headers, &mut s.footers] {
+            for b in [&mut h.default, &mut h.first, &mut h.even]
+                .into_iter()
+                .flatten()
+            {
+                blocks(b, sheet, base);
+            }
+        }
+    }
+    for b in doc.footnotes.values_mut().chain(doc.endnotes.values_mut()) {
+        blocks(b, sheet, base);
+    }
+    for c in &mut doc.comments {
+        blocks(&mut c.blocks, sheet, base);
+    }
+    for l in doc
+        .numbering
+        .abstracts
+        .iter_mut()
+        .flat_map(|a| &mut a.levels)
+    {
+        settle(&mut l.rpr, base);
+    }
 }
 
 /// A positive count attribute of the table namespace (1 when absent or invalid).

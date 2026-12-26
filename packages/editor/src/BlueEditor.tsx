@@ -270,6 +270,7 @@ import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import { DEFAULT_LOOK_OPTIONS, useTableLook } from './TableStyles';
 import { goToPlace } from './goTo';
+import { focusBack } from './focusBack';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { ScreenClipDialog } from './ScreenClipDialog';
@@ -1996,18 +1997,19 @@ function EditorInner({
     r.setBlocked((id) => policyBlocksCommand(platform.policy, id));
     const hasDoc = (s: EditorState) => !!s.doc;
     const run = async (c: EditCommand) => {
-      await controller.current?.run(c);
-      view.current?.focus();
+      await focusBack(controller.current?.run(c) ?? Promise.resolve(null), () =>
+        view.current?.focus(),
+      );
     };
     const fmt = (format: CharFormat) => run({ cmd: 'formatText', format });
     const para = (format: ParaFormat) => run({ cmd: 'formatParagraph', format });
     /** A size counted from the one there: the state is read once the keys before are applied. */
     const resize = async (next: (halfPoints: number) => number) => {
-      await controller.current?.runWith(() => ({
+      const done = controller.current?.runWith(() => ({
         cmd: 'formatText',
         format: { kind: 'size', halfPoints: next(size(store.getState())) },
       }));
-      view.current?.focus();
+      await focusBack(done ?? Promise.resolve(null), () => view.current?.focus());
     };
     const exportPdf = async (choices?: PdfExport) => {
       store.setState({ status: { kind: 'busy', key: 'status.exporting' } });
@@ -4313,9 +4315,14 @@ function EditorInner({
           return;
         }
         readAloudRef.current?.stop();
+        // With what was typed just before.
+        await controller.current?.idle();
         const blocks = await docReaderBlocks(platform.engine, i18nInstance.language || 'en-US');
         store.setState({
-          focusedReader: { blocks, start: readerStart(blocks, s.edit?.selection.focus.p) },
+          focusedReader: {
+            blocks,
+            start: readerStart(blocks, store.getState().edit?.selection.focus.p),
+          },
         });
       },
     });
@@ -5308,10 +5315,7 @@ function EditorInner({
   // eslint-disable-next-line react-hooks/refs
   const chartGallery = docGalleryLoader(runCommand);
   const runFocus = (c: EditCommand) =>
-    (controller.current?.run(c) ?? Promise.resolve(null)).then((r) => {
-      focusDoc();
-      return r;
-    });
+    focusBack(controller.current?.run(c) ?? Promise.resolve(null), focusDoc);
   // The blocks a gallery control offers (§17.5.2 docPartGallery / docPartCategory), loaded
   // when its list opens; "Quick Parts" and the other ribbon galleries by their group.
   // The list is open while the caret stays in the control it was opened for.

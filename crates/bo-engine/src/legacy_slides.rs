@@ -3,6 +3,7 @@
 //! PresentationML package (`bo_pptx::build`), which is then opened like any
 //! `.pptx` and saved as `.pptx`.
 
+use bo_model::slide::Autofit;
 use bo_pptx::build::{
     CellSpec, DeckSpec, LayoutKind, LineSpec, Paint, ParaSpec, Picture, Placeholder, RowSpec,
     RunSpec, ShapeSpec, SlideSpec, TableSpec,
@@ -75,6 +76,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                                 p.bullet
                             },
                             numbered: false,
+                            ..ParaSpec::default()
                         })
                         .collect()
                 })
@@ -130,6 +132,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 placeholder: placeholder.or(kind_title.then_some(Placeholder::Title)),
                 text,
                 anchor: s.anchor.map(str::to_owned),
+                autofit: None,
                 picture,
                 table: None,
                 group: Vec::new(),
@@ -251,6 +254,17 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 placeholder,
                 text: para_specs(&s.paragraphs, placeholder),
                 anchor: s.anchor.clone(),
+                autofit: s.autofit.map(|f| match f {
+                    bo_odf::OdpAutofit::None => Autofit::None,
+                    bo_odf::OdpAutofit::Grow => Autofit::Shape,
+                    bo_odf::OdpAutofit::Shrink {
+                        font_scale,
+                        line_reduction,
+                    } => Autofit::Normal {
+                        font_scale,
+                        ln_spc_reduction: line_reduction,
+                    },
+                }),
                 picture: s.image.as_ref().map(|(data, ext)| Picture {
                     data: data.clone(),
                     ext: ext.clone(),
@@ -310,8 +324,18 @@ fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: Option<Placeholder>) 
             },
             // Numbers are never the placeholder's inherited mark: always explicit.
             numbered: p.numbered,
+            number_scheme: p.number_scheme.clone(),
+            number_start: p.number_start,
+            // ODF margins are 0 unless said; the outline of the new deck has others.
+            margin_left: p.margin_left.or_else(|| plain_outline(p, placeholder)),
+            indent: p.indent.or_else(|| plain_outline(p, placeholder)),
         })
         .collect()
+}
+
+/// The margin and indent of an outline paragraph outside a list that names neither.
+fn plain_outline(p: &bo_odf::OdpParagraph, placeholder: Option<Placeholder>) -> Option<i64> {
+    (placeholder == Some(Placeholder::Body) && !p.bullet && p.level == 0).then_some(0)
 }
 
 /// An `.odp` table → a table spec: a cell covered by a span becomes `hMerge` when the
@@ -425,6 +449,10 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             level: p.level,
             bullet: p.bullet,
             numbered: p.numbered,
+            number_scheme: p.number_scheme.clone(),
+            number_start: p.number_start,
+            margin_left: p.margin_left,
+            indent: p.indent,
         })
         .collect()
 }
@@ -1416,6 +1444,17 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         }),
                         paragraphs: flat_paragraphs(&f.paragraphs),
                         anchor: f.anchor.clone(),
+                        autofit: f.autofit.as_ref().map(|a| match *a {
+                            Autofit::None => bo_odf::OdpAutofit::None,
+                            Autofit::Shape => bo_odf::OdpAutofit::Grow,
+                            Autofit::Normal {
+                                font_scale,
+                                ln_spc_reduction,
+                            } => bo_odf::OdpAutofit::Shrink {
+                                font_scale,
+                                line_reduction: ln_spc_reduction,
+                            },
+                        }),
                         table: f.table.as_ref().map(flat_table),
                         gradient: f.gradient.as_ref().map(odp_gradient),
                         path: f.path.as_deref().map(odp_paths),

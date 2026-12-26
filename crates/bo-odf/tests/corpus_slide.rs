@@ -120,6 +120,7 @@ fn shape_facts(s: &FlatShape) -> Facts {
     if !s.paragraphs.is_empty() {
         let anchor = s.anchor.as_deref().unwrap_or("t");
         put(&mut f, "text anchor", Some(anchor).filter(|a| *a != "t"));
+        put(&mut f, "text autofit", s.autofit.as_ref());
     }
     put(
         &mut f,
@@ -140,6 +141,8 @@ fn paragraph_facts(p: &FlatParagraph) -> Facts {
     put(&mut f, "level", (p.level > 0).then_some(p.level));
     put(&mut f, "bullet", p.bullet.then_some(()));
     put(&mut f, "numbered", p.numbered.then_some(()));
+    put(&mut f, "number scheme", p.number_scheme.as_ref());
+    put(&mut f, "first number", p.number_start);
     let mut over = |name: &'static str, value: &dyn Fn(&bo_pptx::FlatRun) -> Option<String>| {
         let mut parts: Vec<(String, usize)> = Vec::new();
         for r in p.runs.iter().filter(|r| !r.text.is_empty()) {
@@ -171,6 +174,17 @@ fn compare_text(t: &mut Tally, file: &str, a: &[FlatParagraph], b: &[FlatParagra
     }
     for (x, y) in a.iter().zip(b) {
         t.facts(file, &paragraph_facts(x), &paragraph_facts(y));
+        if x.runs.iter().all(|r| r.text.is_empty()) {
+            continue;
+        }
+        for (name, m, n) in [
+            ("left margin", x.margin_left, y.margin_left),
+            ("first line indent", x.indent, y.indent),
+        ] {
+            let (m, n) = (m.unwrap_or(0), n.unwrap_or(0));
+            let n = if near(m, n) { m } else { n };
+            t.check(file, name, &m.to_string(), &n.to_string());
+        }
     }
 }
 
@@ -467,16 +481,12 @@ fn set(p: &Presentation) -> BTreeMap<&'static str, usize> {
 /// go down. `+…`: formatting the deck given to the writer does not have.
 const KNOWN: &[(&str, usize)] = &[
     ("+alternative text", 100),
-    ("+autofit", 100),
     ("+capitals", 100),
     ("+equation", 100),
-    ("+first line indent", 100),
     ("+glow and other effects", 100),
     ("+highlight", 100),
     ("+language", 1),
-    ("+left indent", 100),
     ("+line spacing", 100),
-    ("+numbering scheme", 100),
     ("+picture crop", 100),
     ("+strikethrough", 100),
     ("+super / subscript", 100),

@@ -14,7 +14,7 @@ import {
   type SheetHost,
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { parseA1 } from './grid';
 import styles from './SheetEditor.module.css';
 
@@ -510,9 +510,11 @@ export function AnalysisDialog({
                 ))}
               </select>
             </label>
-            {DIST_PARAMS[f.dist].map((p, i) =>
-              text(i === 0 ? 'p1' : 'p2', t(`sheetEditor.analysis.params.${p}`)),
-            )}
+            {DIST_PARAMS[f.dist].map((p, i) => (
+              <Fragment key={p}>
+                {text(i === 0 ? 'p1' : 'p2', t(`sheetEditor.analysis.params.${p}`))}
+              </Fragment>
+            ))}
             {text('seed', tl('seed'))}
           </>
         )}

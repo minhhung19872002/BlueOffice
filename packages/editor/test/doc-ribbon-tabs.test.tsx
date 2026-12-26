@@ -2,7 +2,8 @@
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import type { EditCommand, EditResult } from '@blueoffice/platform';
 import { hasIcon, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'react-dom/server';
 import {
   arrangeGroup,
@@ -18,6 +19,8 @@ import {
 import { createEditorStore } from '../src/store';
 
 const i18n = createI18n('en-US');
+
+afterEach(cleanup);
 
 /** A document of one portrait A4 section, or of what `section` changes. */
 function context(section: object = {}) {
@@ -238,12 +241,12 @@ describe('References and View menus', () => {
 
   it('the style-set gallery remembers the picked set', () => {
     const { c } = context();
-    const html = renderToString(
+    const { container } = render(
       <I18nextProvider i18n={i18n}>
         {find(designTab(c), 'design.documentStyleSets').render}
       </I18nextProvider>,
     );
-    expect(html.match(/data-document-style-set/g)?.length).toBe(7);
+    expect(container.innerHTML.match(/data-document-style-set/g)?.length).toBe(7);
   });
 });
 

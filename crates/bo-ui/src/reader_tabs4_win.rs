@@ -7,7 +7,7 @@ use super::{inside, ReaderRequest, ReaderWindow};
 use crate::dialog::{Dialog, DialogButton, DialogKind};
 use crate::popup::{Choice, MenuItem};
 use crate::{Input, Painter, TextMeasure};
-use bo_pdfread::{AnnotKind, CommentThread, FieldKind, FormField, NewAnnot};
+use bo_pdfread::{AnnotKind, FieldKind, FormField, NewAnnot};
 use bo_render::Rgba;
 
 /// A pointer tool of the additions.
@@ -40,28 +40,12 @@ pub(crate) struct Tabs4 {
     /// Text being typed into a field.
     pub(crate) field_dialog: Option<(Dialog, FormField)>,
     /// A list or combo field whose choices are shown.
-    choice_field: Option<FormField>,
-    /// Comment list: sort (0 page, 1 author, 2 date, 3 type) and a kind shown alone.
-    pub(crate) sort: u8,
-    pub(crate) filter: Option<AnnotKind>,
-    /// Sort and filter boxes of the comment list header.
-    pub(crate) header: [[f32; 4]; 2],
+    pub(super) choice_field: Option<FormField>,
     /// Replace Text: the strike-out just made asks for the replacement.
     replace: bool,
     /// Search & Highlight: the words asked for.
     pub(crate) search_dialog: Option<Dialog>,
 }
-
-/// Kinds offered by the comment list's filter.
-const FILTERS: [(AnnotKind, &str); 7] = [
-    (AnnotKind::Highlight, "pdfReader.highlight"),
-    (AnnotKind::Underline, "pdfReader.underline"),
-    (AnnotKind::StrikeOut, "pdfReader.strikeout"),
-    (AnnotKind::Note, "pdfReader.note"),
-    (AnnotKind::TextBox, "pdfReader.textbox"),
-    (AnnotKind::Ink, "pdfDraw.pencil"),
-    (AnnotKind::Stamp, "pdfDraw.stamp"),
-];
 
 impl ReaderWindow {
     /// Ribbon items of the Form tab (index 3) and the Protect tab (4), after Hand and Select.
@@ -73,7 +57,6 @@ impl ReaderWindow {
                 ("form.reset", Big("resetForm", "pdfForm.reset", false)),
                 ("form.toSheet", Big("formToSheet", "pdfForm.toSheet", false)),
                 ("form.import", Big("import", "pdfForm.import", false)),
-                // The reference's Export carries a drop-down arrow (greyed in a reader).
                 ("form.export", Big("export", "pdfForm.export", true)),
                 ("sep2", Sep),
                 (
@@ -99,11 +82,6 @@ impl ReaderWindow {
             ],
             _ => Vec::new(),
         }
-    }
-
-    /// Commands that a reader does not offer (drawn disabled).
-    pub(crate) fn tabs4_disabled(id: &str) -> bool {
-        matches!(id, "form.import" | "form.export")
     }
 
     /// After a text markup was made: Replace Text asks for the replacement.
@@ -214,6 +192,12 @@ impl ReaderWindow {
             }),
             "form.reset" => self.reset_form31(),
             "form.toSheet" => self.form_to_sheet(),
+            "form.import" => self.pick_form33(),
+            "form.exportFile33" => self.export_form33(),
+            "form.exportMail33" => {
+                self.export_form33();
+                self.mail_form33();
+            }
             "menu.formSettings" => {
                 let items = vec![MenuItem {
                     label: self.t("pdfForm.highlight"),
@@ -223,51 +207,6 @@ impl ReaderWindow {
                 }];
                 let r = self.control_rect("menu.formSettings").unwrap_or([0.0; 4]);
                 self.menu = Some((self.reader_menu(items, r), "menu.formSettings"));
-            }
-            "menu.commentSort" => {
-                let items = [
-                    "pdfComment.sortPage",
-                    "pdfComment.sortAuthor",
-                    "pdfComment.sortDate",
-                    "pdfComment.sortType",
-                ]
-                .iter()
-                .enumerate()
-                .map(|(k, key)| MenuItem {
-                    label: self.t(key),
-                    choice: Choice::Command(format!("comments.sort{k}")),
-                    checked: usize::from(self.tabs4.sort) == k,
-                    dim: false,
-                })
-                .collect();
-                let r = self.tabs4.header[0];
-                self.menu = Some((self.reader_menu(items, r), "comments"));
-            }
-            "menu.commentFilter" => {
-                let mut items = vec![MenuItem {
-                    label: self.t("pdfComment.filterAll"),
-                    choice: Choice::Command("comments.filterAll".into()),
-                    checked: self.tabs4.filter.is_none(),
-                    dim: false,
-                }];
-                for (k, (kind, key)) in FILTERS.iter().enumerate() {
-                    items.push(MenuItem {
-                        label: self.t(key),
-                        choice: Choice::Command(format!("comments.filter{k}")),
-                        checked: self.tabs4.filter == Some(*kind),
-                        dim: false,
-                    });
-                }
-                let r = self.tabs4.header[1];
-                self.menu = Some((self.reader_menu(items, r), "comments"));
-            }
-            "comments.filterAll" => self.tabs4.filter = None,
-            c if c.starts_with("comments.sort") => {
-                self.tabs4.sort = c[13..].parse().unwrap_or(0);
-            }
-            c if c.starts_with("comments.filter") => {
-                let k: usize = c[15..].parse().unwrap_or(0);
-                self.tabs4.filter = FILTERS.get(k).map(|f| f.0);
             }
             _ => return false,
         }
@@ -304,6 +243,13 @@ impl ReaderWindow {
             self.tabs4.drag = None;
             self.on.remove("comment.areaHighlight");
         }
+    }
+
+    /// Another document comes to the front (round 33).
+    pub(crate) fn leave_box33(&mut self) {
+        self.tabs4.drag = None;
+        self.tabs4.choice_field = None;
+        self.tabs5.sig_selected = None;
     }
 
     fn toggle_tool4(&mut self, tool: Tool4) {
@@ -419,19 +365,6 @@ impl ReaderWindow {
                 }
             }
             return Some(true);
-        }
-        // Comment list header.
-        if let Input::Press { x, y, .. } = input {
-            if self.panel_open() == Some(super::Panel::Comments) {
-                if inside(self.tabs4.header[0], *x, *y) {
-                    self.command_tabs4("menu.commentSort", m);
-                    return Some(true);
-                }
-                if inside(self.tabs4.header[1], *x, *y) {
-                    self.command_tabs4("menu.commentFilter", m);
-                    return Some(true);
-                }
-            }
         }
         let d = self.doc_rect;
         if let Some(tool) = self.tabs4.tool.clone() {
@@ -561,7 +494,8 @@ impl ReaderWindow {
                     .get(self.active)
                     .and_then(|t| t.view.doc_rect_to_window(f.page, f.rect))
                     .unwrap_or([0.0; 4]);
-                self.menu = Some((self.reader_menu(items, r), "field"));
+                let menu = self.list_menu33(items, r, &f);
+                self.menu = Some((menu, "field"));
                 self.tabs4.choice_field = Some(f);
             }
             FieldKind::Button | FieldKind::Signature => {}
@@ -680,58 +614,6 @@ impl ReaderWindow {
         }
         self.status = String::new();
         self.document_changed();
-    }
-
-    /// Comment threads in the list's order and filter.
-    pub(crate) fn comments_shown(&self, mut list: Vec<CommentThread>) -> Vec<CommentThread> {
-        if let Some(k) = self.tabs4.filter {
-            list.retain(|t| t.comment.kind == k);
-        }
-        match self.tabs4.sort {
-            1 => list.sort_by(|a, b| a.comment.author.cmp(&b.comment.author)),
-            2 => list.sort_by(|a, b| b.comment.modified.cmp(&a.comment.modified)),
-            3 => list.sort_by_key(|t| super::kind_label(t.comment.kind)),
-            _ => {}
-        }
-        list
-    }
-
-    /// Sort and filter boxes at the top of the comment list; returns the height used.
-    pub(crate) fn paint_comment_header(&mut self, p: &mut dyn Painter, r: [f32; 4]) -> f32 {
-        let st = self.style(12.5, false);
-        let h = self.px(24.0);
-        let (x, y) = (r[0] + self.px(8.8), r[1] + self.px(4.0));
-        let sort = [
-            "pdfComment.sortPage",
-            "pdfComment.sortAuthor",
-            "pdfComment.sortDate",
-            "pdfComment.sortType",
-        ][usize::from(self.tabs4.sort.min(3))];
-        let filter = self
-            .tabs4
-            .filter
-            .and_then(|k| FILTERS.iter().find(|f| f.0 == k))
-            .map_or("pdfComment.filterAll", |f| f.1);
-        let w = (r[2] - self.px(26.4)) / 2.0;
-        let boxes = [[x, y, w, h], [x + w + self.px(8.8), y, w, h]];
-        for (b, label) in boxes.iter().zip([
-            format!("{} ▾", self.t(sort)),
-            format!("{} ▾", self.t(filter)),
-        ]) {
-            p.fill_rect(b[0], b[1], b[2], b[3], self.look.box_edge);
-            p.fill_rect(b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0, super::WHITE);
-            p.push_clip(b[0], b[1], b[2], b[3]);
-            p.text(
-                &label,
-                b[0] + self.px(4.8),
-                b[1] + ((b[3] - st.size * 1.33) / 2.0).round(),
-                st,
-                super::TEXT,
-            );
-            p.pop_clip();
-        }
-        self.tabs4.header = boxes;
-        h + self.px(10.0)
     }
 
     /// The rubber band and the field text dialog.

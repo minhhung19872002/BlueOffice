@@ -246,7 +246,7 @@ impl EditorWindow {
 
     /// Insert all pages of open document tab `i` after the current page.
     pub(crate) fn insert_tab9(&mut self, i: usize) {
-        let Some(bytes) = self.r.tab_view_mut(i).and_then(|v| v.doc_mut().save().ok()) else {
+        let Some(bytes) = self.r.tab_view_mut(i).and_then(|v| v.doc().snapshot().ok()) else {
             return;
         };
         let name = self.r.tab_name(i).unwrap_or_default().to_owned();

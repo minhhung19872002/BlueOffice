@@ -118,9 +118,54 @@ pub fn preset(name: &str) -> Option<CustomGeometry> {
     table().get(name).cloned()
 }
 
+/// The adjust values to write for preset `name` (ECMA-376 Part 1, §20.1.9.5 avLst): none, or every
+/// value of the definition in its order. Desktop office applications refuse to open a file whose
+/// list is partial, reordered or has other names (observed), so missing values get their default.
+pub fn full_adjust_list(name: &str, av: &[Guide]) -> Vec<Guide> {
+    let Some(def) = table().get(name).filter(|_| !av.is_empty()) else {
+        return av.to_vec();
+    };
+    let mut out = def.av.clone();
+    for g in &mut out {
+        if let Some(own) = av.iter().find(|a| a.name == g.name) {
+            g.fmla.clone_from(&own.fmla);
+        }
+    }
+    out
+}
+
 /// Names of all implemented presets, sorted.
 pub fn preset_names() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = table().keys().copied().collect();
     v.sort_unstable();
     v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_adjust_list_is_written_whole_and_in_order() {
+        let g = |name: &str, v: i64| Guide {
+            name: name.into(),
+            fmla: format!("val {v}"),
+        };
+        let names = |av: &[Guide]| {
+            full_adjust_list("rightArrow", av)
+                .iter()
+                .map(|g| format!("{}={}", g.name, g.fmla))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(names(&[]), "");
+        assert_eq!(names(&[g("adj2", 88889)]), "adj1=val 50000 adj2=val 88889");
+        assert_eq!(
+            names(&[g("adj2", 2), g("other", 3), g("adj1", 1)]),
+            "adj1=val 1 adj2=val 2"
+        );
+        // A shape without adjust values has an empty list; an unknown one keeps what it had.
+        assert_eq!(full_adjust_list("rect", &[g("adj", 1)]), [] as [Guide; 0]);
+        assert_eq!(full_adjust_list("noSuchShape", &[g("adj", 1)]).len(), 1);
+    }
 }

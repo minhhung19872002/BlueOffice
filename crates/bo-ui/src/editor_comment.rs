@@ -243,9 +243,9 @@ impl EditorWindow {
                 }
                 true
             }
-            Input::Release { .. } => {
+            Input::Release { x, y } => {
                 if matches!(tool, CommentTool::Polygon | CommentTool::Cloud) {
-                    return true;
+                    return inside(self.r.doc_area(), x, y);
                 }
                 let Some((page, pts)) = self.comment.points.take() else {
                     return false;

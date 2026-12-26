@@ -220,12 +220,14 @@ fn place_sign_and_validate_with_the_own_trusted_list() {
     let rows = w.signature_rows25();
     assert_eq!((rows.len(), rows[0].color), (1, SIG_CHANGED));
     assert!(rows[0].lines.iter().any(|l| l.contains("not on your list")));
-    // Validate follows the signature selected on the page, in that document only.
+    // Validate is there for a signed document; a selected signature is its document's own.
+    assert_eq!(w.tabs5_enabled("prot.validate"), Some(true));
+    assert_eq!(w.tabs5_enabled("form.export"), Some(true));
     w.tabs5.sig_selected = Some((0, [0.0; 4], "Signature1".into()));
     w.tabs5.sig_tab = w.tabs[w.active].key_base;
-    assert_eq!(w.tabs5_enabled("prot.validate"), Some(true));
+    assert!(w.selected_signature().is_some());
     w.tabs5.sig_tab += 1;
-    assert_eq!(w.tabs5_enabled("prot.validate"), Some(false));
+    assert!(w.selected_signature().is_none());
     // The panel lists it; clicking it shows the status and offers to trust the signer.
     w.run_command("sign.panel", &Fixed);
     assert_eq!(w.panel_open(), Some(Panel::Extra));

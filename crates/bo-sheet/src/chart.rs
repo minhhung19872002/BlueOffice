@@ -4221,6 +4221,16 @@ fn draw_xy_plain(
                     }
                 }
             }
+            // The markers stand on the bars.
+            if !s.err_bars.is_empty()
+                && (p.kind == ChartKind::Line && !stacked(p) || p.kind == ChartKind::Scatter)
+            {
+                for (i, v) in s.vals.iter().enumerate() {
+                    if let Some(v) = v.filter(|_| s.shown(i)) {
+                        elements::own_markers(s, i, &[(px_of(i), pb - vpos(v) * ph)], out);
+                    }
+                }
+            }
             for tl in &s.trendlines {
                 if horizontal {
                     break;
@@ -5157,9 +5167,11 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
 /// The light on a bubble with the 3-D effect (§21.2.2.19 bubble3D): brightest up at the left, dark
 /// at the rim on the other side (read off a bubble of 31 pt).
 fn sphere((x, y): (f64, f64), r: f64, c: Rgba) -> Paint {
+    // Paler for bubbles that let the page through, as those of new charts do.
+    let clear = f64::from(c.3) / 255.0;
     let stop = |offset: f32, k: f64| {
         let ch = |v: u8| {
-            let v = f64::from(v);
+            let v = 255.0 - (255.0 - f64::from(v)) * clear;
             (if k > 1.0 {
                 v + (255.0 - v) * (k - 1.0)
             } else {
@@ -5169,7 +5181,7 @@ fn sphere((x, y): (f64, f64), r: f64, c: Rgba) -> Paint {
         };
         bo_render::GradientStop {
             offset,
-            color: Rgba(ch(c.0), ch(c.1), ch(c.2), c.3),
+            color: Rgba(ch(c.0), ch(c.1), ch(c.2), 255),
         }
     };
     Paint::Radial {
@@ -5177,12 +5189,12 @@ fn sphere((x, y): (f64, f64), r: f64, c: Rgba) -> Paint {
         cy: (y - 0.28 * r) as f32,
         r: (1.28 * r) as f32,
         stops: vec![
-            stop(0.0, 1.5),
+            stop(0.0, 1.55),
             stop(0.31, 1.0),
-            stop(0.53, 0.91),
-            stop(0.69, 0.75),
-            stop(0.85, 0.45),
-            stop(1.0, 0.42),
+            stop(0.53, 0.95),
+            stop(0.69, 0.85),
+            stop(0.85, 0.68),
+            stop(1.0, 0.64),
         ],
     }
 }

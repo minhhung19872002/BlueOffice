@@ -172,13 +172,15 @@ impl EditorWindow {
     pub(crate) fn open_combine9(&mut self) {
         if self.comb9.is_none() {
             self.combine9.clear();
-            let name = self.doc_name();
+            // Its tab's name, so that Add Open Files does not list it a second time.
+            let name = self.r.doc_tab_name(self.r.active_tab());
+            let name = name.map_or_else(|| self.doc_name(), str::to_owned);
             let name = if name.to_ascii_lowercase().ends_with(".pdf") {
                 name
             } else {
                 format!("{name}.pdf")
             };
-            if let Some(bytes) = self.r.view_mut().and_then(|v| v.doc_mut().save().ok()) {
+            if let Some(bytes) = self.r.view().and_then(|v| v.doc().snapshot().ok()) {
                 self.combine9.extend(item(&name, bytes).map(from_tab));
             }
         }
@@ -266,7 +268,7 @@ impl EditorWindow {
                         continue;
                     }
                     if let Some(bytes) =
-                        self.r.tab_view_mut(i).and_then(|v| v.doc_mut().save().ok())
+                        self.r.tab_view_mut(i).and_then(|v| v.doc().snapshot().ok())
                     {
                         self.combine9.extend(item(&name, bytes).map(from_tab));
                     }

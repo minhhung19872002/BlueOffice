@@ -9894,6 +9894,8 @@
       "shapes": "Translate the selected shapes (in place)"
     },
     "done": {
+      "moved": "The slide or its text changed meanwhile: nothing was replaced.",
+      "left": "Translated {{count}} shapes; {{left}} changed meanwhile and were left as they are.",
       "document": "Opened the translation “{{name}}” ({{count}} text segments). The original document is unchanged.",
       "cells": "Translated {{count}} cells.",
       "deck": "Opened the translation “{{name}}” ({{count}} texts). The original presentation is unchanged.",

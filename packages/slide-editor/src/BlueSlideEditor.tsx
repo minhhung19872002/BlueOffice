@@ -81,6 +81,7 @@ import {
   spliceEdited,
   translateDeckTexts,
   translateSelectedShapes,
+  writeShapeTexts,
 } from './translate';
 import { TypedText, useTypedPart } from './typedText';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
@@ -3902,15 +3903,29 @@ function SlideEditorInner({
         const editing = !!cur()?.textEdit;
         const shapes = cur()?.selection ?? [];
         const single = !editing && shapes.length === 1 ? shapes[0] : undefined;
+        // Where the text is: the user may be on another slide once it is translated.
+        const slide = cur()?.slide ?? 0;
+        const textId = cur()?.textEdit?.id;
+        const splice = (tr: string, replace: boolean) =>
+          cur()?.slide === slide && cur()?.textEdit?.id === textId
+            ? spliceEdited(exec, cur(), tr, replace)
+            : Promise.resolve(setStatus(t('translate.done.moved')));
         const shapesAction: TranslateAction = {
           id: 'shapes',
           label: t('translate.actions.shapes'),
           run: async ({ from, to, signal, onProgress }) => {
             if (!provider) return;
-            const n = await translateSelectedShapes(exec, shapes, provider, from, to, {
-              signal,
-              onProgress,
-            });
+            let left = 0;
+            const n = await translateSelectedShapes(
+              exec,
+              shapes,
+              provider,
+              from,
+              to,
+              { signal, onProgress },
+              { slide, onLeft: (count) => (left = count) },
+            );
+            if (left) return t('translate.done.left', { count: n, left });
             return n ? t('translate.done.shapes', { count: n }) : t('translate.done.nothing');
           },
         };
@@ -3925,13 +3940,15 @@ function SlideEditorInner({
               cur()?.slide ?? 0,
               shapes.map((s) => s.id),
             );
+            // The copy is made of what was read: edits made while translating stay out of it.
+            const bytes = await engine.savePptx();
             const { deck: done, count: n } = await translateDeckTexts(texts, provider, from, to, {
               signal,
               onProgress,
             });
             if (!n) return t('translate.done.nothing');
-            // The copy: the current state saved, opened as a new file, then rewritten.
-            const bytes = await engine.savePptx();
+            // The copy opens in this window: the changes of the open deck are asked about first.
+            if (!(await mayLeave())) return;
             const name = translatedName(fileName || 'presentation.pptx', to, 'pptx');
             await load(bytes, name);
             await applyDeckTexts(exec, done);
@@ -3943,13 +3960,15 @@ function SlideEditorInner({
             text: editing ? editedSelection(cur()) : (single?.text ?? '').replace(/\v/g, '\n'),
             ...(editing
               ? {
-                  replace: (tr: string) => spliceEdited(exec, cur(), tr, true),
-                  insert: (tr: string) => spliceEdited(exec, cur(), tr, false),
+                  replace: (tr: string) => splice(tr, true),
+                  insert: (tr: string) => splice(tr, false),
                 }
               : single
                 ? {
                     replace: async (tr: string) => {
-                      await exec({ cmd: 'setText', id: single.id, text: tr });
+                      const item = { id: single.id, was: single.text ?? '', text: tr };
+                      if (!(await writeShapeTexts(exec, slide, [item])))
+                        setStatus(t('translate.done.moved'));
                     },
                   }
                 : {}),

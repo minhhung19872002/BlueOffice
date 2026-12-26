@@ -372,7 +372,9 @@ fn series(
                 u8::from(t.disp_eq)
             );
         }
-        if let Some(e) = &s.err_bars {
+        let xy = matches!(kind, ChartKind::Scatter | ChartKind::Bubble);
+        let second = s.err_bars_x.iter().filter(|_| xy);
+        for e in s.err_bars.iter().chain(second) {
             let ty = match e.kind.as_str() {
                 k @ ("plus" | "minus") => k,
                 _ => "both",

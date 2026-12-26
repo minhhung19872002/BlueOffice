@@ -92,7 +92,10 @@ impl Look {
                 .map(|s| (f64::from(s) / 100.0).clamp(5.0, 48.0)),
             val_grid: !f.hide_val_grid,
             cat_grid: f.cat_grid,
-            labels: f.data_labels.clone().filter(DataLabels::any),
+            labels: f.data_labels.clone().filter(DataLabels::any).map(|mut d| {
+                super::elements::resolve_ink(&mut d, &|c| color(Some(c), 0));
+                d
+            }),
             rounded: f.rounded,
             axis_w: None,
             own_axes: [None; 2],

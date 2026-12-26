@@ -140,6 +140,8 @@ for (const [group, exts] of Object.entries(groups)) {
           ratio: 0,
           limit: BASELINE_THRESHOLD,
           created: true,
+          // A new baseline has compared nothing: on CI, where nobody commits it, that is an error.
+          ...(!update && process.env.CI ? { error: 'no baseline in the repository' } : {}),
         });
         continue;
       }

@@ -563,7 +563,7 @@ pub(super) fn surface_scale(
     h: f64,
     font: f64,
 ) -> elements::ValScale {
-    value_scale(plot, ss, axes, (0.39 * h, scales::WALL_EM * font))
+    value_scale(plot, ss, axes, (0.3 * h, scales::WALL_EM * font))
 }
 
 /// The series stand on each other.
@@ -876,6 +876,8 @@ pub(super) fn draw(
     };
     // Grid lines along the wall (or the floor, under bars) and the back.
     let text_gap = auto_layout::text_gap(font);
+    // Lines in a scene are half as wide again as flat ones.
+    let grid_w = 1.5 * look.grid_w.unwrap_or(0.75);
     for tv in scale.ticks() {
         let v = scale.untf(tv);
         let y = scale.frac(tv) * height;
@@ -893,7 +895,7 @@ pub(super) fn draw(
             ]
         };
         if look.val_grid && !top_view {
-            out.push(line(&pts, GRID, 0.75));
+            out.push(line(&pts, look.grid.unwrap_or(GRID), grid_w as f32));
         }
         if !val_labels {
             continue;
@@ -1238,8 +1240,8 @@ fn draw_pie(
     if total <= 0.0 {
         return;
     }
-    // §21.2.2.79 hPercent: 100 unless said (.285 of the radius measured, .14 at 50, .55 at 200).
-    let thick = 0.285 * f64::from(view.h_percent.unwrap_or(100)) / 100.0;
+    // §21.2.2.79 hPercent: 100 unless said (a quarter of the radius measured).
+    let thick = 0.247 * f64::from(view.h_percent.unwrap_or(100)) / 100.0;
     let mut tops: Vec<Solid> = Vec::new();
     let mut sides: Vec<Solid> = Vec::new();
     // Each face by itself, sorted by its middle.
@@ -1356,24 +1358,27 @@ fn draw_pie(
             0.5 * auto_layout::line(font),
         );
         let (sin, cos) = mid.sin_cos();
-        let end = (wide - 6.0 - half_w * sin.abs() - half_h * cos.abs()) / wide;
+        // The room between label and edge is on the page, where the disc is flattened.
+        let flat = sin.hypot(0.46 * cos).max(0.1);
+        let inset = (6.0 + half_w * sin.abs() + half_h * cos.abs()) / flat;
+        let end = (wide - inset) / wide;
         let fits = sweep >= std::f64::consts::PI || end * wide * (sweep / 2.0).sin() >= half_w;
         let pos = d.pos.as_deref();
         let off = (mid.sin() * ex, mid.cos() * ex);
         let (x, y) = if pos == Some("outEnd") || (matches!(pos, None | Some("bestFit")) && !fits) {
             let level = if cos < 0.0 { 0.0 } else { thick };
             let (x, y) = cam.at(at(mid, 1.0, level, off));
-            let side = |v: f64, k: f64, half: f64| 4.0 * v + (k * v).clamp(-1.0, 1.0) * half;
+            let side = |v: f64, k: f64, half: f64| (k * v).clamp(-1.0, 1.0) * half;
             // The disc is seen from the side: half as far up and down.
             (
-                x + side(sin, 2.9, half_w + 3.9),
-                y - 0.46 * side(cos, 1.5, half_h + 0.4).max(0.0),
+                x + 10.0 * sin + side(sin, 2.9, half_w + 3.9),
+                y - 0.46 * (4.0 * cos + side(cos, 1.5, half_h + 0.4)).max(0.0),
             )
         } else {
             let part = if pos == Some("ctr") { 0.5 } else { end };
             cam.at(at(mid, part.max(0.0), thick, off))
         };
-        super::look::put_label(&text, x, y, font, TEXT, label, out);
+        super::look::put_label(&text, x, y, font, elements::ink(d), label, out);
     }
 }
 
@@ -1395,7 +1400,8 @@ mod tests {
             levels: vec![],
             subtotals: vec![],
             trendlines: vec![],
-            err_bars: None,
+            err_bars: vec![],
+            xs: vec![],
             hidden: vec![],
             opts: crate::chart::elements::SerOpts::default(),
         }

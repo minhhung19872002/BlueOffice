@@ -10,8 +10,8 @@ use super::{excel_unit, stacked, ChartKind, ChartPlot, Ser};
 pub(crate) const BAR_LABEL_EM: f64 = 4.1;
 /// Room of one ring label of a radar chart along its radius in ems (1.16 – 1.28 fit).
 pub(crate) const RING_EM: f64 = 1.23;
-/// Room of one label line on the wall of a 3-D chart in ems (1.70 – 1.77 fit).
-pub(crate) const WALL_EM: f64 = 1.75;
+/// Room of one label line along the wall of a 3-D chart in ems: 1.351 is refused, 1.36 taken.
+pub(crate) const WALL_EM: f64 = 1.355;
 
 /// The values an axis has to show.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -26,17 +26,28 @@ pub(crate) struct Extent {
 /// The ends of the error bars of `s` along the value axis (§21.2.2.55): those the bars have, around
 /// the mean of the series for standard deviations.
 fn error_ends(s: &Ser) -> Vec<f64> {
-    let Some(e) = s
-        .err_bars
-        .as_ref()
-        .filter(|e| e.dir.as_deref() != Some("x"))
-    else {
+    let of_y = |e: &&bo_model::sheet::ErrorBars| e.dir.as_deref() != Some("x");
+    let Some(e) = s.err_bars.iter().find(of_y) else {
         return Vec::new();
     };
-    let vs: Vec<f64> = s.vals.iter().flatten().copied().collect();
+    ends_of(e, &s.vals)
+}
+
+/// The ends of the X error bars of `s`.
+pub(crate) fn error_ends_x(s: &Ser) -> Vec<f64> {
+    let of_x = |e: &&bo_model::sheet::ErrorBars| e.dir.as_deref() == Some("x");
+    let Some(e) = s.err_bars.iter().find(of_x) else {
+        return Vec::new();
+    };
+    let xs: Vec<Option<f64>> = s.xs.iter().copied().map(Some).collect();
+    ends_of(e, &xs)
+}
+
+fn ends_of(e: &bo_model::sheet::ErrorBars, vals: &[Option<f64>]) -> Vec<f64> {
+    let vs: Vec<f64> = vals.iter().flatten().copied().collect();
     let mean = vs.iter().sum::<f64>() / vs.len().max(1) as f64;
     let mut out = Vec::new();
-    for (i, v) in s.vals.iter().enumerate() {
+    for (i, v) in vals.iter().enumerate() {
         let Some(v) = v else { continue };
         let (up, down) = super::err_amounts(e, i, *v, &vs);
         let centre = if e.value_type == "stdDev" { mean } else { *v };
@@ -58,12 +69,8 @@ fn trend_ends(s: &Ser, xy: bool) -> Vec<f64> {
         return out;
     }
     let x_of = |i: usize| {
-        let own = s
-            .cats
-            .get(i)
-            .filter(|_| xy)
-            .and_then(|c| c.replace(',', ".").trim().parse::<f64>().ok());
-        own.unwrap_or((i + 1) as f64)
+        let own = s.xs.get(i).filter(|_| xy);
+        own.copied().unwrap_or((i + 1) as f64)
     };
     let pts: Vec<(f64, f64)> = s
         .vals
@@ -297,7 +304,10 @@ pub(crate) fn bubble_x_scale(
 /// the `length` of the axis.
 pub(crate) fn tight_scale(lo: f64, hi: f64, length: f64, room: f64) -> Option<(f64, f64, f64)> {
     let (a, b) = padded(lo, hi, 0.5, 0.0)?;
-    fit((a, b), excel_unit(b - a), &mut |n, _| length / n >= room)
+    // A span of 5 or 100 is divided as one just under it: into tenths.
+    fit((a, b), excel_unit((b - a) * (1.0 - 1e-9)), &mut |n, _| {
+        length / n >= room
+    })
 }
 
 /// A scale from its bounds and unit.
@@ -418,8 +428,16 @@ mod tests {
         assert_eq!(ring(95.0, 120.0, 233.0, 18.0), (0.0, 150.0, 50.0));
         // 3-D columns.
         let wall = |lo, hi, ph: f64, f: f64| tight_scale(lo, hi, ph, WALL_EM * f).unwrap();
-        assert_eq!(wall(100.0, 105.0, 268.0, 8.0), (97.0, 105.0, 1.0));
-        assert_eq!(wall(82.0, 99.0, 259.0, 12.0), (0.0, 100.0, 10.0));
-        assert_eq!(wall(82.0, 99.0, 244.0, 18.0), (0.0, 100.0, 20.0));
+        // Walls of the length they have on the page: line charts of 9 pt, columns of 9 and 12 pt,
+        // stacked columns of 9 pt.
+        assert_eq!(wall(1.8, 5.0, 121.6, 9.0), (0.0, 5.0, 1.0));
+        assert_eq!(wall(1.8, 5.0, 122.4, 9.0), (0.0, 5.0, 0.5));
+        assert_eq!(wall(1.8, 5.0, 214.2, 12.0), (0.0, 5.0, 0.5));
+        assert_eq!(wall(0.0, 100.0, 177.5, 9.0), (0.0, 100.0, 10.0));
+        assert_eq!(wall(0.0, 12.3, 176.9, 9.0), (0.0, 14.0, 2.0));
+        assert_eq!(wall(0.0, 44.0, 147.3, 12.0), (0.0, 45.0, 5.0));
+        assert_eq!(wall(100.0, 105.0, 230.0, 8.0), (97.0, 105.0, 1.0));
+        assert_eq!(wall(82.0, 99.0, 222.0, 12.0), (0.0, 100.0, 10.0));
+        assert_eq!(wall(82.0, 99.0, 209.0, 18.0), (0.0, 100.0, 20.0));
     }
 }

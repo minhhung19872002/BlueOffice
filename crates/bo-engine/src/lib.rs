@@ -345,7 +345,7 @@ pub struct Engine {
     /// refreshed with the slide's display list.
     pub(crate) slide_links: Vec<Vec<([f64; 4], slide_edit::action::ExportTarget)>>,
     /// Selection and undo history of the open presentation.
-    /// Boxed: it holds text styles of a whole slide master, and an engine is moved by value.
+    /// Boxed: its views keep a slide and the settings of the deck, and an engine is moved by value.
     slides: Box<slide_edit::SlideEditor>,
     /// How tracked changes are displayed (follows `markup.mode`).
     view: RevisionView,
@@ -398,11 +398,11 @@ pub struct Engine {
     /// Counts opened presentations (clipboard origin).
     deck_seq: u64,
     /// Open header/footer editor (BlueDoc).
-    hf: Option<story::HfEdit>,
+    hf: Option<Box<story::HfEdit>>,
     /// Open footnote/endnote editor (BlueDoc).
-    note: Option<notes::NoteEdit>,
+    note: Option<Box<notes::NoteEdit>>,
     /// Open text box editor (BlueDoc).
-    textbox: Option<textbox::BoxEdit>,
+    textbox: Option<Box<textbox::BoxEdit>>,
     /// Spelling as you type (BlueDoc).
     spell: spell::SpellState,
     /// AutoCorrect as you type (BlueDoc main text); off until a host sets options.
@@ -427,7 +427,7 @@ pub struct Engine {
     /// Slide show video / GIF export in progress (BlueSlide).
     video: Option<Box<slide_edit::video::VideoSession>>,
     /// Building blocks: the user's store, the shipped library, previews (BlueDoc).
-    blocks: blocks::BlockState,
+    blocks: Box<blocks::BlockState>,
     /// The caret inside an equation being edited in place (BlueDoc, CORE-MATH-010).
     math: Option<math_edit::MathCaret>,
     /// An equation just refused for in-place editing and selected (start, document version):
@@ -1852,7 +1852,7 @@ mod size_tests {
     use super::*;
 
     /// An engine is made and moved by value; unoptimised code copies it at every step of
-    /// starting a thread, which filled a 2 MiB stack at 43 KB.
+    /// starting a thread, which filled a 2 MiB stack at 67 KB.
     #[test]
     fn an_engine_is_small_to_move() {
         let e = Engine::new();

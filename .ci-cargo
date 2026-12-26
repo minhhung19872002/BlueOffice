@@ -1,2 +1,3 @@
-linux: test -p bo-engine --lib size_tests -- --nocapture
-linux: test -p bo-engine --test hostile_files -- --nocapture --test-threads 1
+linux: test -p bo-engine --test hostile_files --test chartex_style --lib -- --nocapture
+linux: clippy -p bo-model -p bo-pptx -p bo-engine -p bo-ui -p bo-cli -p bo-script --all-targets --keep-going -- -D warnings
+linux: test -p bo-pptx -p bo-model --no-fail-fast

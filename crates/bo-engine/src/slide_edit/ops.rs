@@ -62,7 +62,7 @@ pub struct PresFields {
     /// Notes and handout page size (§19.2.1.23 notesSz).
     pub notes_size: bo_model::slide::SlideSize,
     /// Text style of text outside placeholders (§19.2.1.8 defaultTextStyle).
-    pub default_text_style: Option<bo_model::slide::ListStyle>,
+    pub default_text_style: Option<Box<bo_model::slide::ListStyle>>,
 }
 
 impl PresFields {

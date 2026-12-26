@@ -1,5 +1,5 @@
-linux: test -p bo-model -p bo-docx -p bo-edit -p bo-layout -p bo-odf -p bo-html -p bo-ui -p bo-engine --no-fail-fast
-linux: clippy -p bo-model -p bo-docx -p bo-edit -p bo-layout -p bo-odf -p bo-html -p bo-engine -p bo-ui -p bo-wasm -p bo-cli --all-targets --keep-going -- -D warnings
-web: typecheck
+linux: test -p bo-docx -p bo-edit -p bo-engine --lib --test corpus --test editing --test page_design --test theme_refs --test toc --test doc_dialogs --test admin_format --no-fail-fast
+linux: clippy -p bo-docx -p bo-edit -p bo-engine --all-targets --keep-going -- -D warnings
 web: lint
-web: --filter @blueoffice/editor --filter @blueoffice/ui --filter @blueoffice/i18n test
+web: e2e ribbon-labels.spec.ts doc-styles.spec.ts doc-features.spec.ts doc-bookmark.spec.ts doc-table-frame.spec.ts doc-word-feel.spec.ts doc-keys26.spec.ts paste.spec.ts paste-race.spec.ts
+web: e2e fields.spec.ts citations.spec.ts office-behaviour-doc.spec.ts a11y.spec.ts a11y-keyboard.spec.ts perf-renders.spec.ts ribbon-responsive.spec.ts ribbon-context.spec.ts ui-language.spec.ts

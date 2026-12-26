@@ -54,13 +54,22 @@ export class ChartWindows {
     this.now = now;
   }
 
-  /** What the open data window holds and its chart has not: given once, the window stays. */
-  readonly typed = (): SlideCommand | null => {
+  private held() {
     const { now, read } = this;
     if (now?.mode !== 'edit' || now.chart === undefined || !read) return null;
     const initial = read();
     const changed = changedFields(initial, now.initial);
-    if (!changed) return null;
+    return changed && { now, initial, changed };
+  }
+
+  /** The open data window holds something its chart has not. */
+  readonly pending = (): boolean => this.held() !== null;
+
+  /** What the open data window holds and its chart has not: given once, the window stays. */
+  readonly typed = (): SlideCommand | null => {
+    const held = this.held();
+    if (!held) return null;
+    const { now, initial, changed } = held;
     this.now = { ...now, initial };
     this.set((was) =>
       was?.mode === 'edit' && was.chart === now.chart ? { ...was, initial } : was,

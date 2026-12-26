@@ -2075,6 +2075,7 @@ function SlideEditorInner({
       notesDraft !== null && fromEditorText(notesDraft) !== (ctrl.last?.notes ?? edit?.notes ?? ''),
     send: () => run({ cmd: 'setNotes', slide: current, text: fromEditorText(notesDraft ?? '') }),
   });
+  useTypedPart(typed, { pending: chartWindows.pending, send: () => void ctrl.idle() });
 
   // The native colour input is found by id (registry commands run outside render).
   const pickColor = useCallback(

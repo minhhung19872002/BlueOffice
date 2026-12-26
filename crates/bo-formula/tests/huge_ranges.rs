@@ -100,3 +100,22 @@ fn an_array_formula_over_the_whole_sheet_is_an_error() {
     wb.recalculate();
     assert_eq!(wb.value(s, 2, 1), Value::Number(2.0));
 }
+
+/// Large array formulas entered over the same cells: the first one keeps its range.
+#[test]
+fn large_array_formulas_do_not_overlap() {
+    let mut wb = Workbook::new();
+    let s = wb.add_sheet("S");
+    for r in 0..3 {
+        wb.set_array_formula(s, r, 0, "1+1", 70_000, 1).unwrap();
+        wb.set_array_formula(s, r, 5, "1+1", 4, 2).unwrap();
+    }
+    wb.recalculate();
+    let column = |c: u32| [0, 1, 2].map(|r| wb.value(s, r, c));
+    let errors = column(0)
+        .iter()
+        .filter(|v| **v == Value::Error(ErrorKind::Num))
+        .count();
+    assert_eq!(errors, 2);
+    assert_eq!(column(5), [2.0; 3].map(Value::Number));
+}

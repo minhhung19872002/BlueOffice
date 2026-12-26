@@ -195,9 +195,15 @@ pub(crate) fn keeps_saved_result(cell: &Cell, text: &str) -> bool {
     !matches!(cell.value, CellValue::Empty) && external_data_formula(text)
 }
 
+/// Most cells of the range of an array formula (four full columns). A larger one is found in
+/// damaged files only; the formula is then an ordinary one, and the cells of the range keep
+/// their values.
+const MAX_ARRAY_RANGE: u64 = 1 << 22;
+
 pub(crate) fn array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
     match &f.kind {
-        FormulaKind::Array { range } => CellRange::parse(range),
+        FormulaKind::Array { range } => CellRange::parse(range)
+            .filter(|r| u64::from(r.rows()) * u64::from(r.cols()) <= MAX_ARRAY_RANGE),
         _ => None,
     }
 }
@@ -555,14 +561,25 @@ pub(crate) fn write_back(
             .and_then(array_range);
         // Clear results of the previous array that are no longer covered.
         if let Some(old) = old {
-            for rr in old.first.row..=old.last.row {
-                for cc in old.first.col..=old.last.col {
-                    let inside = spill.is_some_and(|a| a.contains(si, rr, cc));
-                    if (rr, cc) != (r, c) && !inside {
+            let clear = |(rr, cc): (u32, u32), cell: &mut Cell| {
+                let inside = spill.is_some_and(|a| a.contains(si, rr, cc));
+                if (rr, cc) != (r, c) && !inside && cell.formula.is_none() {
+                    cell.value = CellValue::Empty;
+                }
+            };
+            let (first, last) = (old.first, old.last);
+            if old.rows() as usize * old.cols() as usize > ws.cells.len() {
+                let area = (first.row, first.col)..=(last.row, last.col);
+                for (&at, cell) in ws.cells.range_mut(area) {
+                    if (first.col..=last.col).contains(&at.1) {
+                        clear(at, cell);
+                    }
+                }
+            } else {
+                for rr in first.row..=last.row {
+                    for cc in first.col..=last.col {
                         if let Some(cell) = ws.cells.get_mut(&(rr, cc)) {
-                            if cell.formula.is_none() {
-                                cell.value = CellValue::Empty;
-                            }
+                            clear((rr, cc), cell);
                         }
                     }
                 }

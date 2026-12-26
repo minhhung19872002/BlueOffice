@@ -5841,7 +5841,12 @@ function SheetEditorInner({
   }, [aiTarget, state]);
   const run = useCallback(
     (id: string) => {
-      if (state) void registry.execute(id, state);
+      if (!state) return;
+      const settle = settleEntry.current;
+      // What is being typed in a cell belongs to the saved file, its copies and its print.
+      if (settle && /^(file|window)\./.test(id))
+        void settle().then((entered) => entered && registry.execute(id, state));
+      else void registry.execute(id, state);
     },
     [registry, state],
   );
@@ -6151,6 +6156,15 @@ function SheetEditorInner({
   /** Keys while a cell is being edited, in the cell or in the formula bar (same rules). */
   const onEditKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (!edit) return;
+    const file = registry.match(e);
+    if (file?.id.startsWith('file.')) {
+      // Save, Print, Open: the entry is made first (see `run`).
+      e.preventDefault();
+      picking.current = null;
+      setFnPick(null);
+      run(file.id);
+      return;
+    }
     const el = e.currentTarget;
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
     if (fnPick && fnPick.items.length && plain) {

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  ARRAY_PART,
   LeaveGuard,
   type OpenedFile,
   type Platform,
@@ -153,6 +154,40 @@ async function setup() {
 }
 
 const press = (el: Element, key: string) => fireEvent.keyDown(el, { key, ctrlKey: true });
+
+describe('BlueSheet: what is typed in a cell goes into the file', () => {
+  it('Ctrl+S while typing enters the cell first', async () => {
+    const s = await setup();
+    s.type('typed');
+    press(s.input, 's');
+    await waitFor(() => expect(s.names).toHaveLength(1));
+    expect(s.files.at(-1)).toEqual({ '0,0': 'typed' });
+    expect(s.calls).toEqual(['setInputs', 'save']);
+    expect(s.leave.atRisk).toBe(false);
+  });
+
+  it('Save on the title bar while typing enters the cell first', async () => {
+    const s = await setup();
+    s.type('typed');
+    fireEvent.click(document.querySelector('[data-command="qat:file.save"]')!);
+    await waitFor(() => expect(s.names).toHaveLength(1));
+    expect(s.files.at(-1)).toEqual({ '0,0': 'typed' });
+  });
+
+  it('writes nothing when the entry is refused; the text stays in the cell', async () => {
+    const s = await setup();
+    (s.host.setInputs as ReturnType<typeof vi.fn>).mockRejectedValue(new Error(ARRAY_PART));
+    s.type('typed');
+    press(s.input, 's');
+    await waitFor(() => expect(s.host.setInputs).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(s.names).toEqual([]);
+    expect(s.input.value).toBe('typed');
+    expect(s.leave.atRisk).toBe(true);
+  });
+});
 
 describe('BlueSheet: unsaved changes', () => {
   it('are none in a new workbook, some after an entry, none after saving', async () => {

@@ -87,8 +87,10 @@ test('BlueDoc keyboard walkthrough', async ({ page }) => {
   await page.keyboard.press('Enter');
   const input = page.getByTestId('ime-input');
   await expect(input).toBeFocused();
-  // The input takes the focus before the new document is there; the ribbon works with it only.
+  // The input takes the focus before the ribbon has the new document: until then a KeyTip of it
+  // does nothing.
   await expect(page.getByTestId('caret')).toBeVisible();
+  await expect(page.locator('[data-command="format.bold"]').first()).toBeEnabled();
   await page.keyboard.type('Bàn phím');
   await page.keyboard.press('Shift+Home');
 
@@ -138,8 +140,10 @@ test('BlueDoc shapes without the pointer', async ({ page }) => {
   await page.keyboard.press('Enter');
   const input = page.getByTestId('ime-input');
   await expect(input).toBeFocused();
-  // The input takes the focus before the new document is there; the ribbon works with it only.
+  // The input takes the focus before the ribbon has the new document: until then a KeyTip of it
+  // does nothing.
   await expect(page.getByTestId('caret')).toBeVisible();
+  await expect(page.locator('[data-command="format.bold"]').first()).toBeEnabled();
 
   /** Tab until `selector` has the focus. */
   const tabTo = async (selector: string) => {

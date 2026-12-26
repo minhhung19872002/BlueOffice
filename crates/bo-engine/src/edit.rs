@@ -83,6 +83,19 @@ pub enum Command {
         #[serde(default)]
         extend: bool,
     },
+    /// PageUp / PageDown by one screen: the caret goes to the line at height `y` (points) of
+    /// `page`, where the view says the next screen has it, keeping its column.
+    MoveScreen {
+        /// Page index.
+        page: usize,
+        /// Height on the page, points.
+        y: f32,
+        /// PageDown (`false`: PageUp).
+        down: bool,
+        /// Shift: extend the selection.
+        #[serde(default)]
+        extend: bool,
+    },
     /// Select the whole body.
     SelectAll,
     /// Type text at the selection (replacing it).
@@ -186,6 +199,9 @@ pub enum Command {
     },
     /// Insert a page break at the caret.
     InsertPageBreak,
+    /// Insert a column break at the caret (§17.3.3.1 br type="column"): the rest of the
+    /// paragraph goes on in the next column (Ctrl+Shift+Enter).
+    InsertColumnBreak,
     /// Insert a cover page made of `html` at the document's start, then a page break, in a
     /// cover-page control (§17.5.2.11 docPartObj "Cover Pages"); replaces the current cover.
     InsertCoverPage {
@@ -988,6 +1004,18 @@ pub enum Command {
     /// Ctrl+F9 over a selection: the selected text becomes the code of a new field (§17.16.1)
     /// that shows its result at once (`count` 0: nothing selected).
     InsertFieldFromSelection,
+    /// Enclose characters (§17.16.5.17 EQ `\o\ac`): `text` in a frame in place of the start of
+    /// the selection that reads it, or of the enclosed character there (`none`: without frame).
+    Enclose {
+        /// One character, or two narrow ones.
+        text: String,
+        /// The frame.
+        shape: bo_model::enclose::EncloseShape,
+        /// Whether the text or the frame gives way.
+        style: bo_edit::enclose::EncloseStyle,
+    },
+    /// What `enclose` would act on → `enclosed`.
+    EncloseInfo,
     /// Insert a footnote (or endnote) at the caret (§17.11.14, §17.11.7).
     InsertNote {
         /// Insert an endnote instead of a footnote.
@@ -1540,6 +1568,9 @@ pub struct EditResult {
     /// The phonetic guide the selection covers or the caret follows (§17.3.3.25 ruby).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ruby: Option<bo_edit::charfx::RubySpec>,
+    /// Answer of `encloseInfo`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enclosed: Option<bo_edit::enclose::EncloseInfo>,
     /// The content control around the caret (§17.5.2 sdt).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub control: Option<ControlInfo>,
@@ -2133,7 +2164,7 @@ impl crate::Engine {
             Command::Move {
                 motion: Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown,
                 ..
-            }
+            } | Command::MoveScreen { .. }
         );
         let mut targets = None;
         let mut field_prompts = None;
@@ -2212,6 +2243,7 @@ impl crate::Engine {
                     cmd,
                     Command::Click { .. }
                         | Command::Move { .. }
+                        | Command::MoveScreen { .. }
                         | Command::SetSelection { .. }
                         | Command::NextFormField { .. }
                         | Command::DragTo { .. }
@@ -2330,6 +2362,7 @@ impl crate::Engine {
                     | Command::TableFrame { .. }
                     | Command::LinkTextBoxes { .. }
                     | Command::BreakTextLink { .. }
+                    | Command::EncloseInfo
                     | Command::Outline
                     | Command::SetOutlineLevel { .. }
                     | Command::MoveOutline { .. }
@@ -2570,6 +2603,22 @@ impl crate::Engine {
                             Selection::caret(to)
                         });
                     }
+                    Command::MoveScreen {
+                        page,
+                        y,
+                        down,
+                        extend,
+                    } => {
+                        if let Some((to, x)) =
+                            nav::screen_move(layout, sel.focus, (page, y), down, self.goal_x)
+                        {
+                            self.goal_x = Some(x);
+                            s.set_selection(Selection {
+                                anchor: if extend { sel.anchor } else { to },
+                                focus: to,
+                            });
+                        }
+                    }
                     Command::SelectAll => {
                         s.select_all();
                     }
@@ -2701,6 +2750,12 @@ impl crate::Engine {
                     }
                     Command::InsertPageBreak => {
                         s.insert_page_break()?;
+                    }
+                    Command::Enclose { text, shape, style } => {
+                        s.enclose(&text, shape, style)?;
+                    }
+                    Command::InsertColumnBreak => {
+                        s.insert_column_break()?;
                     }
                     Command::InsertCoverPage { html } => {
                         s.insert_cover_page(&html)?;
@@ -3363,6 +3418,7 @@ impl crate::Engine {
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml)),
             ruby: s.selected_ruby().map(|(_, r)| r),
+            enclosed: None,
             control: s
                 .control_at_caret()
                 .or_else(|| s.block_control_at_caret())

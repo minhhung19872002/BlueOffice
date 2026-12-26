@@ -38,6 +38,9 @@ export interface EditView {
   setMathMarks?(m: EditResult['math'] | null): void;
   /** Scroll to the top of the first page. */
   scrollToStart?(): void;
+  /** One screen up / down: the page point the caret goes to and the scroll position then. */
+  screenStep?(down: boolean): { page: number; y: number; scrollTop: number } | null;
+  scrollToY?(top: number): void;
   /** Frame of the selected drawing object, with its sizing handles unless its text is edited. */
   setObjectHandles?(
     frame: SelRect | null,
@@ -239,6 +242,39 @@ export class DocController {
   /** `instead`, checked once the commands before are applied, can take the place of `cmd`. */
   private exec(cmd: EditCommand, instead?: () => boolean): Promise<EditResult | null> {
     const p = this.turn().then(() => (instead?.() ? null : this.execNow(cmd)));
+    this.queue = p;
+    return p;
+  }
+
+  /**
+   * PageUp / PageDown: the view and the caret move by one screen, whatever the printed page.
+   * The target is read in turn, from the caret the keys before it left.
+   */
+  private moveScreen(down: boolean, extend: boolean): Promise<EditResult | null> {
+    this.setPaste(null);
+    // A caret move ends the typed run F4 repeats.
+    this.repeats.record({ cmd: 'move', motion: down ? 'pageDown' : 'pageUp', extend });
+    const p = this.turn().then(async () => {
+      const to = this.view.screenStep?.(down);
+      if (!to) return this.execNow({ cmd: 'move', motion: down ? 'pageDown' : 'pageUp', extend });
+      const { page, y, scrollTop } = to;
+      try {
+        const r = await this.engine.command({
+          cmd: 'moveScreen',
+          page,
+          y,
+          down,
+          extend,
+          now: Date.now(),
+        });
+        // Scrolled first: showing the caret then only corrects what is left.
+        this.view.scrollToY?.(scrollTop);
+        return this.apply(r);
+      } catch (e) {
+        this.onError(e);
+        return null;
+      }
+    });
     this.queue = p;
     return p;
   }
@@ -1056,6 +1092,10 @@ export class DocController {
           }
         }
         const c = keyToCommand(e);
+        if (c?.cmd === 'move' && (c.motion === 'pageDown' || c.motion === 'pageUp')) {
+          void this.moveScreen(c.motion === 'pageDown', !!c.extend);
+          break;
+        }
         // Enter on a selected equation edits it in the equation dialog. Decided in turn, once
         // the keys before it are applied (End then Enter splits after the equation).
         if (c?.cmd === 'splitParagraph' && this.onEquationDialog) {

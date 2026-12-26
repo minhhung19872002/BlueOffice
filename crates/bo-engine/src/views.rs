@@ -732,6 +732,18 @@ impl Engine {
                     Some("header/footer: print layout only".into()),
                 )?))
             }
+            Command::EncloseInfo => {
+                let info = self
+                    .hf
+                    .as_ref()
+                    .map(|h| &h.sub)
+                    .or(self.note.as_ref().map(|n| &n.sub))
+                    .or(self.session.as_ref())
+                    .map(bo_edit::Session::enclose_info);
+                let mut r = self.query_result()?;
+                r.enclosed = info;
+                Ok(Some(r))
+            }
             Command::Outline => {
                 let mut r = self.query_result()?;
                 r.outline = Some(self.outline_items());

@@ -63,4 +63,7 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'listDefinition',
   'tableStyleParts',
   'customXmlParts',
+  // The enclosed character at the caret (dialog), the ink of the pages.
+  'encloseInfo',
+  'inkInfo',
 ];

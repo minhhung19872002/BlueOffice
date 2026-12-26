@@ -87,6 +87,19 @@ describe('font controls', () => {
     expect(commands[0]).toEqual({ cmd: 'formatText', format: { kind: 'font', name: 'Tinos' } });
   });
 
+  it('font size: Enter applies what the box holds, also before it is drawn again', () => {
+    const run = vi.fn(async () => null);
+    wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => {}} />);
+    const box = screen.getByTestId('font-size') as HTMLInputElement;
+    // The key comes before the component has seen the typed text.
+    box.value = '20';
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(run).toHaveBeenCalledWith({
+      cmd: 'formatText',
+      format: { kind: 'size', halfPoints: 40 },
+    });
+  });
+
   it('size box accepts typed sizes in half points', () => {
     const run = vi.fn(async () => {});
     wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => {}} />);

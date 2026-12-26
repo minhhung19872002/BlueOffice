@@ -151,6 +151,18 @@ describe('Design … View tabs', () => {
     }
   });
 
+  it('commands with no button are still offered by Find a command', () => {
+    const { c } = context();
+    const ids = itemsOf(searchOnlyTab(c)).map((i) => i.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'format.phoneticGuide',
+        'format.combineChars',
+        'format.encloseChars',
+      ]),
+    );
+  });
+
   it('has each command once per tab', () => {
     const { c } = context();
     for (const tab of allTabs(c)) {

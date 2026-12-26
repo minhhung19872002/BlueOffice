@@ -751,6 +751,9 @@ export interface FindMatch {
   ep?: number;
 }
 
+/** Frame of an enclosed character. */
+export type EncloseShape = 'circle' | 'square' | 'triangle' | 'diamond';
+
 export type CharFormat =
   | {
       kind:
@@ -1077,7 +1080,7 @@ export type EditCommand =
   | DocChartCommand
   | { cmd: 'state' | 'selectAll' | 'deleteBackward' | 'deleteForward' | 'splitParagraph' }
   | { cmd: 'insertStyleSeparator' | 'autoFormatDocument' }
-  | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'copy' | 'cut' }
+  | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'insertColumnBreak' | 'copy' | 'cut' }
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
   | { cmd: 'insertCoverPage'; html: string }
   | { cmd: 'removeCoverPage' }
@@ -1091,6 +1094,8 @@ export type EditCommand =
   | { cmd: 'setSelection'; selection: Selection }
   | { cmd: 'click'; page: number; x: number; y: number; extend?: boolean; count?: number }
   | { cmd: 'dragTo'; page: number; x: number; y: number }
+  /** PageUp / PageDown by one screen: to the line at height `y` of `page`, the column kept. */
+  | { cmd: 'moveScreen'; page: number; y: number; down: boolean; extend?: boolean }
   | { cmd: 'selectSentence'; page: number; x: number; y: number }
   /** Block (column) selection: Alt+drag (`extend` while dragging), Ctrl+Shift+F8 + arrows. */
   /** Select more text besides the selection (Ctrl+drag); `dragTo` extends the new range. */
@@ -1196,6 +1201,9 @@ export type EditCommand =
       /** A numbered equation paragraph with this SEQ label. */
       numbered?: string;
     }
+  /** Enclosed characters (§17.16.5.17 EQ): `text` in a frame, `none` without it → `enclosed`. */
+  | { cmd: 'enclose'; text: string; shape: EncloseShape; style: 'none' | 'shrink' | 'enlarge' }
+  | { cmd: 'encloseInfo' }
   /** Phonetic guide (§17.3.3.25 ruby); `replace` replaces the selected one. */
   | { cmd: 'insertRuby'; ruby: RubySpec; replace?: boolean }
   | { cmd: 'equationTemplates' }
@@ -1893,6 +1901,8 @@ export interface EditResult {
   equation?: EquationInfo;
   /** The caret inside an equation being edited in place (`caret` / `rects` show it). */
   math?: MathState;
+  /** Answer of `encloseInfo`: the text to enclose, or the enclosed character at the selection. */
+  enclosed?: { text: string; shape: EncloseShape | null; enlarge: boolean };
   /** The phonetic guide the selection covers or the caret follows. */
   ruby?: RubySpec;
   /** The content control around the caret. */

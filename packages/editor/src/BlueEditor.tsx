@@ -429,6 +429,7 @@ import {
 import { PdfExportDialog } from './PdfExportDialog';
 import { FindReplaceDialog } from './FindReplaceDialog';
 import { FontDialog } from './FontDialog';
+import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
 import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
@@ -1425,6 +1426,8 @@ function EditorInner({
         splitView.current?.setMathMarks(m ?? null);
       },
       scrollToStart: () => activeView()?.scrollToStart(),
+      screenStep: (down) => activeView()?.screenStep(down) ?? null,
+      scrollToY: (top) => activeView()?.scrollToY(top),
       setObjectHandles: (frame, sizes, turn) => {
         v.setObjectHandles(frame, sizes, turn);
         splitView.current?.setObjectHandles(frame, sizes, turn);
@@ -2526,13 +2529,17 @@ function EditorInner({
     });
 
     // Character formatting.
-    const toggles: [string, CharFormat['kind'], string, (s: EditorState) => boolean][] = [
+    const toggles: [string, CharFormat['kind'], string, ((s: EditorState) => boolean)?][] = [
       ['format.bold', 'bold', 'Ctrl+B', (s) => !!f(s)?.bold],
       ['format.italic', 'italic', 'Ctrl+I', (s) => !!f(s)?.italic],
       ['format.underline', 'underline', 'Ctrl+U', (s) => !!f(s)?.underline],
       ['format.strike', 'strike', '', (s) => !!f(s)?.strike],
       ['format.subscript', 'subscript', 'Ctrl+=', (s) => !!f(s)?.subscript],
       ['format.superscript', 'superscript', 'Ctrl+Shift+=', (s) => !!f(s)?.superscript],
+      // §17.3.2.5 caps, §17.3.2.33 smallCaps, §17.3.2.40 u "double".
+      ['format.allCaps', 'allCaps', 'Ctrl+Shift+A'],
+      ['format.smallCaps', 'smallCaps', 'Ctrl+Shift+K'],
+      ['format.doubleUnderline', 'doubleUnderline', 'Ctrl+Shift+D'],
     ];
     for (const [id, kind, shortcut, checked] of toggles) {
       r.register({
@@ -2580,6 +2587,7 @@ function EditorInner({
       ['format.fontDialog', 'fontEffects', 'Ctrl+D'],
       ['format.phoneticGuide', 'phoneticGuide', undefined],
       ['format.combineChars', 'combineChars', undefined],
+      ['format.encloseChars', 'encloseChars', undefined],
     ] as const) {
       r.register({ id, shortcut, isEnabled: hasDoc, run: () => store.setState({ dialog }) });
     }
@@ -3177,6 +3185,12 @@ function EditorInner({
       shortcut: 'Ctrl+Enter',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertPageBreak' }),
+    });
+    r.register({
+      id: 'insert.columnBreak',
+      shortcut: 'Ctrl+Shift+Enter',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'insertColumnBreak' }),
     });
     // Insert › Blank Page: a page break on each side of an empty page, the caret on it;
     // one undo step.
@@ -8064,6 +8078,9 @@ function EditorInner({
             )}
             {state.dialog === 'combineChars' && (
               <CombineCharsDialog run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'encloseChars' && (
+              <EncloseDialog run={runCommand} onClose={closeDialog} />
             )}
             {isReferenceDialog(state.dialog) && (
               <ReferenceDialog

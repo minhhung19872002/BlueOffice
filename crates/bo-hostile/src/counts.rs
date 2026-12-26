@@ -453,5 +453,14 @@ pub(super) fn cases(out: &mut Vec<Case>) -> Result<()> {
         "a chart whose second point is number 199 999 and third is 2^64 - 1",
         chart_deck(chart("barChart", 3, &[0, 199_999, u64::MAX]))?,
     ));
+    for (group, short) in [("lineChart", "line"), ("pieChart", "pie")] {
+        out.push(case(
+            &format!("count-chart-far-point-{short}.pptx"),
+            App::Slide,
+            Expect::Open,
+            "a chart whose second point is number 199 999",
+            chart_deck(chart(group, 3, &[0, 199_999]))?,
+        ));
+    }
     Ok(())
 }

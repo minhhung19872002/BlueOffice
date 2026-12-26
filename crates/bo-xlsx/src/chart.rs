@@ -1043,7 +1043,7 @@ mod tests {
                 r#"<c:numLit xmlns:c="c"><c:ptCount val="{count}"/><c:pt idx="{idx}"><c:v>1</c:v></c:pt></c:numLit>"#
             );
             let xml = format!("<c:val xmlns:c=\"c\">{xml}</c:val>");
-            data_ref(&parse_dom(xml.as_bytes(), "/c.xml").unwrap().children[0])
+            data_ref(&parse_dom(xml.as_bytes(), "/c.xml").unwrap())
                 .1
                 .len()
         };

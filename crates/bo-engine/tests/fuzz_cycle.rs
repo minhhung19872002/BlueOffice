@@ -762,9 +762,11 @@ fn open_documents(d: &mut Driver, rng: &mut Rng, files: usize, count: usize) {
                 "odt" => bo_docx::read_docx(&b)
                     .ok()
                     .and_then(|x| bo_odf::write_odt(&x).ok()),
-                "odp" => bo_pptx::read_pptx(&b)
-                    .ok()
-                    .and_then(|x| bo_odf::write_odp(&x).ok()),
+                "odp" => {
+                    let mut e = Engine::with_bundled_fonts();
+                    let opened = e.open(&b, "seed.pptx").is_ok();
+                    opened.then(|| e.export_odp().ok()).flatten()
+                }
                 _ => {
                     let mut e = SheetEngine::with_bundled_fonts();
                     let opened = e.open(&b, "seed.xlsx").is_ok();

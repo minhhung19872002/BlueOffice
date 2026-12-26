@@ -299,7 +299,7 @@ export interface RenderPageOptions {
   transparent?: boolean;
   /** Page point drawn at the canvas origin (a canvas holding only a part of the page). */
   origin?: [number, number];
-  /** Horizontal and vertical lines cover whole device pixels (a page on screen). */
+  /** Horizontal and vertical lines and boxes cover whole device pixels (a page on screen). */
   wholePixels?: boolean;
 }
 
@@ -330,11 +330,49 @@ export function wholePixelRule(r: Rule, scale: number, across: number, along: nu
   };
 }
 
-/** `cmd` with a horizontal or vertical line on whole pixels; anything else as it is. */
-function onPixels(cmd: DisplayCommand, m: ReturnType<NonNullable<CanvasLike['getTransform']>>) {
-  if (cmd.op !== 'line' || (m.b ?? 0) !== 0 || (m.c ?? 0) !== 0 || m.a <= 0) return cmd;
-  if ((m.d ?? m.a) !== m.a) return cmd;
+/** Where the edges of the horizontal lines of a page lie on screen: exact edge → drawn edge. */
+type RuleEdges = Map<number, number>;
+
+/** Key of a height in {@link RuleEdges}: a twentieth of a point. */
+const edgeKey = (y: number) => Math.round(y * 20);
+
+/**
+ * The edges of the page's own horizontal lines. A vertical border starts at the exact edge of the
+ * one across it and a shading ends there: with the line's width rounded down, both must follow
+ * the edge it is drawn with, or they stand out by a pixel.
+ */
+function ruleEdges(commands: DisplayCommand[], scale: number, offset: number): RuleEdges {
+  const edges: RuleEdges = new Map();
+  let depth = 0;
+  for (const c of commands) {
+    if (c.op === 'pushTransform') depth++;
+    else if (c.op === 'popTransform') depth--;
+    else if (c.op === 'line' && depth === 0 && c.y1 === c.y2) {
+      const r = wholePixelRule({ at: c.y1, width: c.width, from: 0, to: 0 }, scale, offset, 0);
+      for (const side of [-0.5, 0.5]) {
+        edges.set(edgeKey(c.y1 + side * c.width), r.at + side * r.width);
+      }
+    }
+  }
+  return edges;
+}
+
+/** `cmd` with a horizontal or vertical line or a filled box on whole pixels, else as it is. */
+function onPixels(
+  cmd: DisplayCommand,
+  m: ReturnType<NonNullable<CanvasLike['getTransform']>>,
+  edges: RuleEdges | null,
+): DisplayCommand {
+  if ((m.b ?? 0) !== 0 || (m.c ?? 0) !== 0 || m.a <= 0 || (m.d ?? m.a) !== m.a) return cmd;
   const [e, f] = [m.e ?? 0, m.f ?? 0];
+  const round = (v: number, offset: number) => (Math.round(v * m.a + offset) - offset) / m.a;
+  const height = (y: number) => edges?.get(edgeKey(y)) ?? round(y, f);
+  if (cmd.op === 'fillRect') {
+    const [x, y] = [round(cmd.x, e), height(cmd.y)];
+    const w = Math.max(round(cmd.x + cmd.w, e) - x, 1 / m.a);
+    return { ...cmd, x, y, w, h: Math.max(height(cmd.y + cmd.h) - y, 1 / m.a) };
+  }
+  if (cmd.op !== 'line') return cmd;
   if (cmd.y1 === cmd.y2) {
     const r = { at: cmd.y1, width: cmd.width, from: cmd.x1, to: cmd.x2 };
     const s = wholePixelRule(r, m.a, f, e);
@@ -343,7 +381,7 @@ function onPixels(cmd: DisplayCommand, m: ReturnType<NonNullable<CanvasLike['get
   if (cmd.x1 === cmd.x2) {
     const r = { at: cmd.x1, width: cmd.width, from: cmd.y1, to: cmd.y2 };
     const s = wholePixelRule(r, m.a, e, f);
-    return { ...cmd, y1: s.from, y2: s.to, x1: s.at, x2: s.at, width: s.width };
+    return { ...cmd, y1: height(cmd.y1), y2: height(cmd.y2), x1: s.at, x2: s.at, width: s.width };
   }
   return cmd;
 }
@@ -368,9 +406,14 @@ export function renderPage(
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, page.width, page.height);
   }
+  const edges = opts.wholePixels ? ruleEdges(page.commands, scale, -oy * scale) : null;
+  let depth = 0;
   for (const cmd of page.commands) {
-    const m = opts.wholePixels && cmd.op === 'line' ? ctx.getTransform?.() : undefined;
-    drawCommand(ctx, m ? onPixels(cmd, m) : cmd, glyphs, images);
+    if (cmd.op === 'pushTransform') depth++;
+    else if (cmd.op === 'popTransform') depth--;
+    const snaps = edges && (cmd.op === 'line' || cmd.op === 'fillRect');
+    const m = snaps ? ctx.getTransform?.() : undefined;
+    drawCommand(ctx, m ? onPixels(cmd, m, depth ? null : edges) : cmd, glyphs, images);
   }
   ctx.restore();
 }

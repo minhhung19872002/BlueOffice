@@ -570,7 +570,7 @@ pub fn reload(
                         ws.cells.insert(
                             (row, col),
                             Cell {
-                                formula: formula.as_deref().map(Formula::normal),
+                                formula: formula.as_deref().map(|f| Formula::normal(f).into()),
                                 style: look,
                                 ..Cell::default()
                             },

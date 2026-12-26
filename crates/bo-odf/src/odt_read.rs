@@ -1579,22 +1579,53 @@ struct RunBuilder {
     last_space: bool,
     /// Inside a tracked insertion (§5.5.8 `text:change-start` … `text:change-end`).
     ins: Option<bo_model::RevMark>,
+    /// Inside a tracked change of formatting.
+    format: Option<OpenFormat>,
+    /// Id of the change of the paragraph's own formatting.
+    para_change: Option<String>,
+    /// Formatting of the paragraph's text.
+    base: RunProps,
     /// The last run is one of its own ([`RunBuilder::push_apart`]).
     apart: bool,
 }
 
+/// A change of formatting (§5.5.5) that has begun.
+#[derive(Clone)]
+struct OpenFormat {
+    id: String,
+    info: bo_model::RevisionInfo,
+    /// The formatting before; `None`: not said.
+    old: Option<RunProps>,
+}
+
 impl RunBuilder {
+    /// `props` with the tracked changes that are open.
+    fn marked(&self, props: &RunProps) -> RunProps {
+        let mut out = props.clone();
+        if props.del.is_none() {
+            if self.ins.is_some() {
+                out.ins.clone_from(&self.ins);
+            }
+            out.change = self.format.as_ref().map(|f| {
+                Box::new(bo_model::RunPropsChange {
+                    info: f.info.clone(),
+                    old: f.old.clone().unwrap_or_else(|| RunProps {
+                        link: None,
+                        ..props.clone()
+                    }),
+                })
+            });
+        }
+        out
+    }
+
     fn push(&mut self, props: &RunProps, item: RunContent) {
         let marked;
-        let props = match &self.ins {
-            Some(m) if props.del.is_none() => {
-                marked = RunProps {
-                    ins: Some(m.clone()),
-                    ..props.clone()
-                };
-                &marked
-            }
-            _ => props,
+        let props = if self.ins.is_some() || self.format.is_some() {
+            marked = self.marked(props);
+            &marked
+        } else {
+            props
         };
         if std::mem::take(&mut self.apart) {
             self.runs.push(Run {
@@ -1623,10 +1654,7 @@ impl RunBuilder {
     /// `item` in a run of its own.
     fn push_apart(&mut self, props: &RunProps, item: RunContent) {
         self.runs.push(Run {
-            props: RunProps {
-                ins: self.ins.clone().or_else(|| props.ins.clone()),
-                ..props.clone()
-            },
+            props: self.marked(props),
             content: vec![item],
         });
         self.apart = true;
@@ -1735,6 +1763,10 @@ struct Reader<'a> {
     comments: Vec<bo_model::Comment>,
     /// Annotation names whose `office:annotation-end` is still to come → comment id.
     open_comments: HashMap<String, i32>,
+    /// A change of formatting that goes on in the next paragraph.
+    format: Option<OpenFormat>,
+    /// Id of the last revision without a region.
+    revisions: i32,
     /// `text:changed-region`s by id (§5.5.2).
     changes: HashMap<String, Change>,
     /// Name of each comment and of the one it answers (empty: none).
@@ -1779,13 +1811,24 @@ struct Change {
     mark: bo_model::RevMark,
     /// Deleted text (`None`: an insertion or a format change).
     deleted: Option<String>,
-    /// A format change (§5.5.5), not kept.
+    /// The deleted text had been inserted.
+    inserted: Option<bo_model::RevMark>,
+    /// A format change (§5.5.5).
     format: bool,
+    /// The text style before a format change ("" for none; `None`: not said).
+    old_style: Option<String>,
+    /// The paragraph style before a change of a paragraph's formatting, and the level it had
+    /// in its list.
+    old_para: Option<(String, Option<u8>)>,
 }
+
+/// Revision ids of the changes that have no region begin after this.
+const FIRST_OWN_ID: i32 = 1_000_000;
 
 /// The changes of `text:tracked-changes` (at most 100 000).
 fn read_changes(text: &Element) -> HashMap<String, Change> {
     let mut out = HashMap::new();
+    let mut own_ids = FIRST_OWN_ID / 2;
     for (k, region) in text
         .children_named(TEXT, "tracked-changes")
         .flat_map(|t| t.children_named(TEXT, "changed-region"))
@@ -1841,10 +1884,20 @@ fn read_changes(text: &Element) -> HashMap<String, Change> {
                         author,
                         date,
                     },
-                    ..bo_model::RevMark::default()
+                    moved: el.attr(crate::ns::BO, "moved") == Some("true"),
                 },
+                inserted: crate::odt_revision::read_mark(el, "inserted", &mut own_ids),
                 deleted,
                 format: kind == "format-change",
+                old_style: el.attr(crate::ns::BO, "style-name").map(str::to_owned),
+                old_para: el.attr(crate::ns::BO, "paragraph-style-name").map(|n| {
+                    let level = el
+                        .attr(crate::ns::BO, "list-level")
+                        .and_then(|l| l.parse::<u8>().ok())
+                        .and_then(|l| l.checked_sub(1))
+                        .filter(|l| *l < 9);
+                    (n.to_owned(), level)
+                }),
             },
         );
     }
@@ -1968,25 +2021,50 @@ impl Reader<'_> {
                             | "alphabetical-index-mark" => {}
                             // §5.5.8 / §5.5.9: an insertion between its start and end marks.
                             "change-start" => {
-                                b.ins = e
-                                    .attr(TEXT, "change-id")
-                                    .and_then(|id| self.changes.get(id))
-                                    .filter(|c| c.deleted.is_none() && !c.format)
-                                    .map(|c| c.mark.clone());
+                                let id = e.attr(TEXT, "change-id").unwrap_or_default();
+                                match self.changes.get(id) {
+                                    Some(c) if c.old_para.is_some() => {
+                                        b.para_change = Some(id.to_owned());
+                                    }
+                                    Some(c) if c.format => {
+                                        b.format = Some(OpenFormat {
+                                            id: id.to_owned(),
+                                            info: c.mark.info.clone(),
+                                            old: c.old_style.as_deref().map(|n| {
+                                                let n = Some(n).filter(|n| !n.is_empty());
+                                                self.styles.span(n, &b.base)
+                                            }),
+                                        });
+                                    }
+                                    Some(c) if c.deleted.is_none() => {
+                                        b.ins = Some(c.mark.clone());
+                                    }
+                                    _ => {}
+                                }
                             }
-                            "change-end" => b.ins = None,
+                            "change-end" => {
+                                let id = e.attr(TEXT, "change-id").unwrap_or_default();
+                                if b.format.as_ref().is_some_and(|f| f.id == id) {
+                                    b.format = None;
+                                } else if self.changes.get(id).is_none_or(|c| !c.format) {
+                                    b.ins = None;
+                                }
+                            }
                             // §5.5.7 text:change: the deleted text where it was.
                             "change" => {
-                                if let Some((mark, text)) = e
+                                if let Some((mark, text, ins)) = e
                                     .attr(TEXT, "change-id")
                                     .and_then(|id| self.changes.get(id))
-                                    .and_then(|c| Some((c.mark.clone(), c.deleted.clone()?)))
-                                    .filter(|(_, t)| !t.is_empty())
+                                    .and_then(|c| {
+                                        let text = c.deleted.clone()?;
+                                        Some((c.mark.clone(), text, c.inserted.clone()))
+                                    })
+                                    .filter(|(_, t, _)| !t.is_empty())
                                 {
                                     b.last_space = false;
                                     let p = RunProps {
                                         del: Some(mark),
-                                        ins: None,
+                                        ins,
                                         ..props.clone()
                                     };
                                     b.push(&p, RunContent::Text(text));
@@ -2458,6 +2536,9 @@ impl Reader<'_> {
             last_space: true,
             apart: false,
             ins: self.ins.take(),
+            format: self.format.take(),
+            para_change: None,
+            base: text.clone(),
         };
         let outer = self.paragraphs;
         self.count += 1;
@@ -2474,6 +2555,12 @@ impl Reader<'_> {
         }
         self.paragraphs = outer;
         self.ins.clone_from(&b.ins);
+        self.format.clone_from(&b.format);
+        // A paragraph whose end is in an insertion was inserted with it.
+        props.mark_ins = crate::odt_revision::read_mark(el, "mark-inserted", &mut self.revisions)
+            .or_else(|| b.ins.clone());
+        props.mark_del = crate::odt_revision::read_mark(el, "mark-deleted", &mut self.revisions);
+        let para_change = b.para_change.take();
         let mut runs = b.finish();
         fields::collapse(&mut runs);
         if let Some(dc) = &style.drop_cap {
@@ -2544,7 +2631,31 @@ impl Reader<'_> {
             let tabs = self.styles.tabs(el.attr(TEXT, "style-name"), left);
             props.tabs = own_tabs(&tabs, base.as_deref().unwrap_or_default());
         }
+        props.change = para_change.and_then(|id| self.old_paragraph(&id, &props));
         self.push(Block::Paragraph(Paragraph::new(props, runs)));
+    }
+
+    /// The change `id` of the formatting of a paragraph that is now `props`.
+    fn old_paragraph(&self, id: &str, props: &ParaProps) -> Option<Box<bo_model::ParaPropsChange>> {
+        let c = self.changes.get(id)?;
+        let (style, level) = c.old_para.as_ref()?;
+        let (mut old, _, named) = self.styles.direct(Some(style));
+        old.style = named;
+        old.num = level.zip(props.num).map(|(ilvl, n)| NumRef { ilvl, ..n });
+        if self.styles.any_tabs {
+            let sheet = &self.styles.sheet;
+            let base = (old.style.as_deref())
+                .map(|id| sheet.resolve_paragraph(id).0)
+                .unwrap_or_default()
+                .inherit(&self.styles.default_para)
+                .tabs;
+            let tabs = self.styles.tabs(Some(style), None);
+            old.tabs = own_tabs(&tabs, base.as_deref().unwrap_or_default());
+        }
+        Some(Box::new(bo_model::ParaPropsChange {
+            info: c.mark.info.clone(),
+            old,
+        }))
     }
 
     /// `text:bookmark`, `text:bookmark-start` or `text:bookmark-end` (ODF 1.3 Part 3, §6.2.1) as
@@ -2998,6 +3109,14 @@ impl Reader<'_> {
         }
     }
 
+    /// The tracked changes of the cell `e`.
+    fn cell_changes(&mut self, e: &Element, props: &mut CellProps) {
+        let styles = self.styles;
+        crate::odt_revision::read_cell(e, props, &mut self.revisions, |style| {
+            cell_props(styles.resolve("table-cell", Some(style)).table)
+        });
+    }
+
     /// `table:table` (§9.1.2) → a table: spans and covered cells (§9.1.4, §9.1.5) become grid
     /// spans and vertical merges.
     fn table(&mut self, el: &Element, depth: usize) {
@@ -3034,14 +3153,16 @@ impl Reader<'_> {
                             skip -= 1;
                         } else if let Some(&(rest, span)) = down.get(g).filter(|d| d.0 > 0) {
                             let _ = rest;
+                            let mut props = CellProps {
+                                grid_span: u32::try_from(span).unwrap_or(1),
+                                v_merge: Some(VMerge::Continue),
+                                // Each part of a merged cell draws its own sides.
+                                borders: merged.get(&g).cloned(),
+                                ..CellProps::default()
+                            };
+                            self.cell_changes(c, &mut props);
                             cells.push(Cell {
-                                props: CellProps {
-                                    grid_span: u32::try_from(span).unwrap_or(1),
-                                    v_merge: Some(VMerge::Continue),
-                                    // Each part of a merged cell draws its own sides.
-                                    borders: merged.get(&g).cloned(),
-                                    ..CellProps::default()
-                                },
+                                props,
                                 blocks: vec![Block::Paragraph(Paragraph::new(
                                     ParaProps::default(),
                                     Vec::new(),
@@ -3071,18 +3192,13 @@ impl Reader<'_> {
                             Vec::new(),
                         )));
                     }
-                    let cell = Cell {
-                        props: CellProps {
-                            grid_span: u32::try_from(span).unwrap_or(1),
-                            v_merge: (rows_down > 1).then_some(VMerge::Restart),
-                            shading: cs.background,
-                            v_align: cs.v_align,
-                            text_direction: cs.direction,
-                            borders: cs.borders,
-                            ..CellProps::default()
-                        },
-                        blocks,
+                    let mut props = CellProps {
+                        grid_span: u32::try_from(span).unwrap_or(1),
+                        v_merge: (rows_down > 1).then_some(VMerge::Restart),
+                        ..cell_props(cs)
                     };
+                    self.cell_changes(c, &mut props);
+                    let cell = Cell { props, blocks };
                     let n = repeat(c, "number-columns-repeated").min(MAX_TABLE_CELLS);
                     for _ in 0..n {
                         if g >= MAX_TABLE_CELLS {
@@ -3118,15 +3234,14 @@ impl Reader<'_> {
                     d.0 -= 1;
                 }
             }
-            rows.push(Row {
-                props: RowProps {
-                    header,
-                    cant_split: rs.keep_together,
-                    height: rs.row_height,
-                    ..RowProps::default()
-                },
-                cells,
-            });
+            let mut props = RowProps {
+                header,
+                cant_split: rs.keep_together,
+                height: rs.row_height,
+                ..RowProps::default()
+            };
+            crate::odt_revision::read_row(re, &mut props, &mut self.revisions);
+            rows.push(Row { props, cells });
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
         let [l, r, top, bottom] = padding.unwrap_or(DEFAULT_PADDING);
@@ -3209,6 +3324,17 @@ impl Reader<'_> {
     }
 }
 
+/// The model's properties of a cell style.
+fn cell_props(cs: TableBits) -> CellProps {
+    CellProps {
+        shading: cs.background,
+        v_align: cs.v_align,
+        text_direction: cs.direction,
+        borders: cs.borders,
+        ..CellProps::default()
+    }
+}
+
 /// Read an `.odt` package.
 pub fn read_odt(bytes: &[u8]) -> Result<Document> {
     let pkg = OdfPackage::read(bytes)?;
@@ -3263,6 +3389,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         changes: read_changes(text),
         threads: Vec::new(),
         ins: None,
+        format: None,
+        revisions: FIRST_OWN_ID,
         bookmark_ids: HashMap::new(),
         inline: vec![false],
         after_inline: false,

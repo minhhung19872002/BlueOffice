@@ -1647,7 +1647,7 @@ fn write_inline(
     }
 }
 
-#[derive(Hash, PartialEq, Eq, Clone)]
+#[derive(Default, Hash, PartialEq, Eq, Clone)]
 struct ParaKey {
     /// Common style the automatic one is based on (`None`: "Standard").
     style: Option<String>,
@@ -1879,6 +1879,10 @@ struct Ctx<'a> {
     changes: Vec<String>,
     /// Changes numbered so far.
     change_count: usize,
+    /// A paragraph follows the one being written.
+    next_is_para: bool,
+    /// Change whose `text:change-end` the next paragraph begins with.
+    joined: Option<String>,
     /// Bookmarks started in the body: `w:id` → name.
     bookmarks: HashMap<String, String>,
     /// Sequences of the numbered fields written (§7.4.12 text:sequence-decl).
@@ -2039,6 +2043,10 @@ impl Ctx<'_> {
                         None => list.close(out),
                     }
                     self.list_open = list.num.is_some();
+                    self.next_is_para = matches!(
+                        blocks.get(bi + 1 + usize::from(skip)),
+                        Some(Block::Paragraph(_))
+                    );
                     self.paragraph(out, p, master, tp);
                     self.list_open = false;
                 }
@@ -2231,19 +2239,15 @@ impl Ctx<'_> {
         self.lists.push_str(&xml);
     }
 
-    /// A paragraph with its effective formatting (ECMA-376 Part 1, §17.7.2: document
-    /// defaults, the table style's, the paragraph style's, the list level's, then direct
-    /// formatting) written where it differs from its named style (the common style that is the
-    /// parent of the automatic one).
-    fn paragraph(
-        &mut self,
-        out: &mut String,
-        p: &bo_model::Paragraph,
-        master: Option<String>,
+    /// What paragraph properties `props` come to (effective), what of it is not the named
+    /// style's, and the run properties the paragraph's runs start from.
+    fn resolved(
+        &self,
+        props: &ParaProps,
         tp: Option<&ParaProps>,
-    ) {
+    ) -> (ParaProps, ParaProps, RunProps) {
         let doc = self.doc;
-        let style_id = p.props.style.clone().or_else(|| {
+        let style_id = props.style.clone().or_else(|| {
             doc.styles
                 .default_of(StyleKind::Paragraph)
                 .map(|s| s.id.clone())
@@ -2257,7 +2261,7 @@ impl Ctx<'_> {
             |tp| tp.inherit(&doc.default_para),
         );
         let mut eff = style_para.inherit(&base);
-        let num = p.props.num.or_else(|| {
+        let num = props.num.or_else(|| {
             let n = eff.num?;
             Some(match &style_id {
                 Some(id) => doc.numbering.level_for_style(n, id),
@@ -2283,22 +2287,54 @@ impl Ctx<'_> {
                 }
             }
         }
-        let eff = p.props.inherit(&eff);
-        let run_base = style_run.inherit(&doc.default_run);
+        let eff = props.inherit(&eff);
+        let mut written = written_para(&eff, &defaults);
+        // The tab stop of a list level is in its list style.
+        let of_style = style_para.inherit(&doc.default_para);
+        let own_tabs = ParaProps {
+            tabs: props.inherit(&of_style).tabs,
+            indent_left: eff.indent_left,
+            ..ParaProps::default()
+        };
+        written.tabs = written_tabs(&own_tabs, &of_style);
+        (eff, written, style_run.inherit(&doc.default_run))
+    }
+
+    /// What the properties of a run say beyond `run_base`, its character style named.
+    fn own_run(&self, r: &RunProps, run_base: &RunProps) -> RunProps {
+        let doc = self.doc;
+        let mut rp = run_base.clone();
+        if let Some(id) = &r.style {
+            rp = doc.styles.resolve_character(id).inherit(&rp);
+        }
+        // A character style is written as a common text style; its run says what differs.
+        let style = r.style.as_ref();
+        let style = style.filter(|id| self.text_names.contains_key(*id));
+        let base = if style.is_some() { &rp } else { run_base };
+        let mut props = written_run(&r.inherit(&rp), base, &doc.theme_fonts);
+        props.style = style.cloned();
+        props
+    }
+
+    /// A paragraph with its effective formatting (ECMA-376 Part 1, §17.7.2: document
+    /// defaults, the table style's, the paragraph style's, the list level's, then direct
+    /// formatting) written where it differs from its named style (the common style that is the
+    /// parent of the automatic one).
+    fn paragraph(
+        &mut self,
+        out: &mut String,
+        p: &bo_model::Paragraph,
+        master: Option<String>,
+        tp: Option<&ParaProps>,
+    ) {
+        let doc = self.doc;
+        let joined = self.joined.take();
+        let (eff, mut written, run_base) = self.resolved(&p.props, tp);
         let runs: Vec<bo_model::Run> = p
             .runs
             .iter()
             .map(|r| {
-                let mut rp = run_base.clone();
-                if let Some(id) = &r.props.style {
-                    rp = doc.styles.resolve_character(id).inherit(&rp);
-                }
-                // A character style is written as a common text style; its run says what differs.
-                let style = r.props.style.as_ref();
-                let style = style.filter(|id| self.text_names.contains_key(*id));
-                let base = if style.is_some() { &rp } else { &run_base };
-                let mut props = written_run(&r.props.inherit(&rp), base, &doc.theme_fonts);
-                props.style = style.cloned();
+                let mut props = self.own_run(&r.props, &run_base);
                 props.link.clone_from(&r.props.link);
                 props.ins.clone_from(&r.props.ins);
                 props.del.clone_from(&r.props.del);
@@ -2308,15 +2344,6 @@ impl Ctx<'_> {
                 }
             })
             .collect();
-        let mut written = written_para(&eff, &defaults);
-        // The tab stop of a list level is in its list style.
-        let of_style = style_para.inherit(&doc.default_para);
-        let own_tabs = ParaProps {
-            tabs: p.props.inherit(&of_style).tabs,
-            indent_left: eff.indent_left,
-            ..ParaProps::default()
-        };
-        written.tabs = written_tabs(&own_tabs, &of_style);
         if self.prefix.is_empty() && (self.lines_off || eff.suppress_line_numbers == Some(true)) {
             written.suppress_line_numbers = Some(true);
         }
@@ -2390,10 +2417,7 @@ impl Ctx<'_> {
                 .next_back(),
             mark,
         };
-        let idx = *self.para_index.entry(key.clone()).or_insert_with(|| {
-            self.para_styles.push(key);
-            self.para_styles.len() - 1
-        });
+        let name = self.para_style(key);
         for r in &runs {
             self.add_fonts(&r.props);
             let key = RunProps {
@@ -2424,10 +2448,11 @@ impl Ctx<'_> {
             .map_or(("p", String::new()), |l| {
                 ("h", format!(r#" text:outline-level="{}""#, l + 1))
             });
+        let mut marks = String::new();
+        crate::odt_revision::write_mark(&mut marks, "mark-inserted", p.props.mark_ins.as_ref());
+        crate::odt_revision::write_mark(&mut marks, "mark-deleted", p.props.mark_del.as_ref());
         out.push_str(&format!(
-            r#"<text:{tag} text:style-name="{}P{}"{level}>"#,
-            self.prefix,
-            idx + 1
+            r#"<text:{tag} text:style-name="{name}"{level}{marks}>"#
         ));
         let notes: Vec<String> = p
             .runs
@@ -2535,7 +2560,30 @@ impl Ctx<'_> {
                 _ => None,
             })
             .collect();
-        let changes = self.change_marks(&runs);
+        let mut changes = self.change_marks(&runs);
+        self.format_marks(p, tp, &run_base, &mut changes);
+        if let Some(id) = joined {
+            changes.insert(
+                0,
+                (0, format!(r#"<text:change-end text:change-id="{id}"/>"#)),
+            );
+        }
+        if self.next_is_para {
+            if let Some(m) = p
+                .props
+                .mark_ins
+                .as_ref()
+                .filter(|_| p.props.mark_del.is_none())
+            {
+                // §5.5.3: the insertion of a paragraph's end reaches into the next one.
+                let id = self.changed_region("insertion", &m.info, "");
+                changes.push((
+                    runs.len(),
+                    format!(r#"<text:change-start text:change-id="{id}"/>"#),
+                ));
+                self.joined = Some(id);
+            }
+        }
         write_inline(
             out,
             &runs,
@@ -2551,6 +2599,94 @@ impl Ctx<'_> {
             },
         );
         out.push_str(&format!("</text:{tag}>"));
+    }
+
+    /// A `text:changed-region` (§5.5.2) of `kind` without content; its id.
+    fn changed_region(&mut self, kind: &str, info: &bo_model::RevisionInfo, own: &str) -> String {
+        self.region_with(kind, info, own, "")
+    }
+
+    fn region_with(
+        &mut self,
+        kind: &str,
+        info: &bo_model::RevisionInfo,
+        own: &str,
+        body: &str,
+    ) -> String {
+        self.change_count += 1;
+        let id = format!("{}ct{}", self.prefix, self.change_count);
+        self.changes.push(format!(
+            r#"<text:changed-region text:id="{id}"><text:{kind}{own}>{}{body}</text:{kind}></text:changed-region>"#,
+            change_info(info)
+        ));
+        id
+    }
+
+    /// Marks around text whose formatting changed (§5.5.5 text:format-change, ECMA-376 Part 1,
+    /// §17.13.5.31 rPrChange) and around a paragraph whose own did (§17.13.5.29 pPrChange); the
+    /// former formatting is an automatic style.
+    fn format_marks(
+        &mut self,
+        p: &bo_model::Paragraph,
+        tp: Option<&ParaProps>,
+        run_base: &RunProps,
+        out: &mut Vec<(usize, String)>,
+    ) {
+        let mut around = |id: &str, from: usize, to: usize| {
+            out.push((
+                from,
+                format!(r#"<text:change-start text:change-id="{id}"/>"#),
+            ));
+            out.push((to, format!(r#"<text:change-end text:change-id="{id}"/>"#)));
+        };
+        if let Some(c) = &p.props.change {
+            let (_, props, _) = self.resolved(&c.old, tp);
+            let key = ParaKey {
+                style: (c.old.style.as_ref())
+                    .and_then(|id| self.style_names.get(id))
+                    .cloned(),
+                props,
+                ..ParaKey::default()
+            };
+            let mut own = format!(r#" bo:paragraph-style-name="{}""#, self.para_style(key));
+            let nums = c.old.num.zip(p.props.num);
+            if let Some((o, _)) = nums.filter(|(o, n)| o.num_id == n.num_id) {
+                // Of the list the paragraph is in.
+                own.push_str(&format!(r#" bo:list-level="{}""#, o.ilvl + 1));
+            }
+            let id = self.changed_region("format-change", &c.info, &own);
+            around(&id, 0, p.runs.len());
+        }
+        let mut i = 0;
+        while i < p.runs.len() {
+            let change =
+                |r: &bo_model::Run| r.props.change.clone().filter(|_| r.props.del.is_none());
+            let Some(c) = change(&p.runs[i]) else {
+                i += 1;
+                continue;
+            };
+            let end = p.runs[i..]
+                .iter()
+                .position(|r| change(r).as_ref() != Some(&c))
+                .map_or(p.runs.len(), |k| i + k);
+            let old = self.own_run(&c.old, run_base);
+            let own = format!(
+                r#" bo:style-name="{}""#,
+                self.text_style_name(&old).unwrap_or_default()
+            );
+            let id = self.changed_region("format-change", &c.info, &own);
+            around(&id, i, end);
+            i = end;
+        }
+    }
+
+    /// Name of the automatic paragraph style `key`.
+    fn para_style(&mut self, key: ParaKey) -> String {
+        let idx = *self.para_index.entry(key.clone()).or_insert_with(|| {
+            self.para_styles.push(key);
+            self.para_styles.len() - 1
+        });
+        format!("{}P{}", self.prefix, idx + 1)
     }
 
     /// Change marks of a paragraph's runs (§5.5.7–§5.5.9): `text:change-start` /
@@ -2570,7 +2706,7 @@ impl Ctx<'_> {
             };
             let same = |r: &bo_model::Run| {
                 if deleted {
-                    r.props.del.as_ref() == Some(mark)
+                    r.props.del.as_ref() == Some(mark) && r.props.ins == runs[i].props.ins
                 } else {
                     r.props.del.is_none() && r.props.ins.as_ref() == Some(mark)
                 }
@@ -2579,9 +2715,10 @@ impl Ctx<'_> {
                 .iter()
                 .position(|r| !same(r))
                 .map_or(runs.len(), |k| i + k);
-            self.change_count += 1;
-            let id = format!("{}ct{}", self.prefix, self.change_count);
-            let info = change_info(&mark.info);
+            let mut own = String::new();
+            if mark.moved {
+                own.push_str(r#" bo:moved="true""#);
+            }
             if deleted {
                 let text: String = runs[i..end]
                     .iter()
@@ -2595,14 +2732,12 @@ impl Ctx<'_> {
                     .collect();
                 let mut shown = String::new();
                 crate::ods::write_text(&mut shown, &text);
-                self.changes.push(format!(
-                    r#"<text:changed-region text:id="{id}"><text:deletion>{info}<text:p>{shown}</text:p></text:deletion></text:changed-region>"#
-                ));
+                crate::odt_revision::write_mark(&mut own, "inserted", runs[i].props.ins.as_ref());
+                let body = format!("<text:p>{shown}</text:p>");
+                let id = self.region_with("deletion", &mark.info, &own, &body);
                 out.push((i, format!(r#"<text:change text:change-id="{id}"/>"#)));
             } else {
-                self.changes.push(format!(
-                    r#"<text:changed-region text:id="{id}"><text:insertion>{info}</text:insertion></text:changed-region>"#
-                ));
+                let id = self.changed_region("insertion", &mark.info, &own);
                 out.push((i, format!(r#"<text:change-start text:change-id="{id}"/>"#)));
                 out.push((end, format!(r#"<text:change-end text:change-id="{id}"/>"#)));
             }
@@ -2863,22 +2998,35 @@ impl Ctx<'_> {
                 // §20.200 fo:keep-together
                 row_attrs.push_str(r#" fo:keep-together="always""#);
             }
+            let mut changes = String::new();
+            crate::odt_revision::write_row(&mut changes, &row.props);
             if row_attrs.is_empty() {
-                out.push_str("<table:table-row>");
+                out.push_str(&format!("<table:table-row{changes}>"));
             } else {
                 self.table_styles.push_str(&format!(
                     r#"<style:style style:name="{name}.R{0}" style:family="table-row"><style:table-row-properties{row_attrs}/></style:style>"#,
                     ri + 1
                 ));
                 out.push_str(&format!(
-                    r#"<table:table-row table:style-name="{name}.R{}">"#,
+                    r#"<table:table-row table:style-name="{name}.R{}"{changes}>"#,
                     ri + 1
                 ));
             }
             for (cell, &(start, span)) in row.cells.iter().zip(sp) {
+                let old = cell.props.change.as_ref().map(|c| {
+                    let old = bo_model::Cell {
+                        props: c.old.clone(),
+                        blocks: Vec::new(),
+                    };
+                    let b = c.old.borders.clone().unwrap_or_default();
+                    self.cell_style(t, &old, &[b.top, b.bottom, b.left, b.right])
+                });
+                let mut changes = String::new();
+                crate::odt_revision::write_cell(&mut changes, &cell.props, old.as_deref());
                 if cell.props.v_merge == Some(bo_model::VMerge::Continue) {
                     for _ in 0..span {
-                        out.push_str("<table:covered-table-cell/>");
+                        out.push_str(&format!("<table:covered-table-cell{changes}/>"));
+                        changes.clear();
                     }
                     continue;
                 }
@@ -2930,7 +3078,9 @@ impl Ctx<'_> {
                     ),
                 ];
                 let style = self.cell_style(t, cell, &borders);
-                out.push_str(&format!(r#"<table:table-cell table:style-name="{style}""#));
+                out.push_str(&format!(
+                    r#"<table:table-cell table:style-name="{style}"{changes}"#
+                ));
                 if span > 1 {
                     out.push_str(&format!(r#" table:number-columns-spanned="{span}""#));
                 }
@@ -3305,6 +3455,8 @@ impl<'a> Ctx<'a> {
             comments_started: std::collections::HashSet::new(),
             changes: Vec::new(),
             change_count: 0,
+            next_is_para: false,
+            joined: None,
             sequences: std::collections::BTreeSet::new(),
             bookmarks: HashMap::new(),
         }

@@ -2883,8 +2883,7 @@ impl Writer<'_> {
             return Ok(false);
         }
         // Colours that came from another theme keep the colour stored with them.
-        let (now, default) = self.doc.clone().themed_colors();
-        if now != default {
+        if !self.doc.clone().themed_colors_fit() {
             return Ok(false);
         }
         Ok(match &self.doc.source {

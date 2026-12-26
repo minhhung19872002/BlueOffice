@@ -154,6 +154,30 @@ pub(super) fn place(
     ))
 }
 
+/// Put the caption of `look` where the layout has it beside a picture that is drawn already.
+pub(super) fn beside_drawn(
+    doc: &Document,
+    d: &Dictionary,
+    look: &mut Look,
+    auto_size: bool,
+    measure: &dyn Fn(&str) -> f32,
+) {
+    let layout = get(doc, d, b"MK")
+        .and_then(|o| get(doc, o.as_dict().ok()?, b"TP")?.as_i64().ok())
+        .unwrap_or(0);
+    if auto_size && (2..=5).contains(&layout) {
+        look.size = look.size.min(BESIDE);
+    }
+    let Some(r) = look.runs.first_mut() else {
+        return;
+    };
+    let tw = measure(&r.text) * look.size;
+    match areas(layout, look.clip, tw, look.size).1 {
+        Some((x, y)) => (r.x, r.y) = (x, y),
+        None => look.runs.clear(),
+    }
+}
+
 /// Whether the drawing of widget `d` holds more than its dictionaries say: a signature, or a
 /// button with a picture that is only in the drawing.
 pub(crate) fn drawn_only(doc: &Document, d: &Dictionary) -> bool {

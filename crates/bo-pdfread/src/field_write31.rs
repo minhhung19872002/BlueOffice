@@ -305,14 +305,14 @@ impl PdfDocument {
             let icon = picture.map(|b| self.icon_form(b)).transpose()?;
             self.touch(f.widget);
             let mut mk = self.part(f.widget, b"MK");
-            match icon {
-                Some(id) => mk.set("I", Object::Reference(id)),
-                None => {
-                    // Pictures of the other states go with it.
-                    for k in [b"I".as_slice(), b"RI", b"IX", b"IF"] {
-                        mk.remove(k);
-                    }
+            if let Some(id) = icon {
+                mk.set("I", Object::Reference(id));
+            } else {
+                // Pictures of the other states go with it, and one that is only drawn.
+                for k in [b"I".as_slice(), b"RI", b"IX", b"IF"] {
+                    mk.remove(k);
                 }
+                self.set_part(f.widget, b"AP", Dictionary::new());
             }
             self.set_part(f.widget, b"MK", mk);
             self.widget_appearance15(f.widget, b"Yes")
@@ -338,10 +338,10 @@ impl PdfDocument {
         Ok(self.add(Object::Stream(lopdf::Stream::new(d, s.into_bytes()))))
     }
 
-    /// Whether push button `f` names a picture.
+    /// Whether push button `f` has a picture: named, or only in its drawing.
     #[must_use]
     pub fn has_button_picture(&self, f: &FormField) -> bool {
-        self.part(f.widget, b"MK").has(b"I")
+        self.part(f.widget, b"MK").has(b"I") || self.drawn_picture31(f.widget)
     }
 
     /// Name, tooltip, flags, options and default value.
@@ -646,7 +646,8 @@ impl PdfDocument {
         if f.kind == FieldKind::Signature && self.attr(f, b"V").is_some() {
             return false;
         }
-        let keeps = widget.is_some_and(|d| drawn_only(&self.doc, d));
+        let keeps = widget.is_some_and(|d| drawn_only(&self.doc, d))
+            || (f.kind == FieldKind::Button && self.drawn_picture31(f.widget));
         let size = |r: [f32; 4]| [r[2] - r[0], r[3] - r[1]];
         let ([a, b], [c, d]) = (size(p.rect), size(was.rect));
         if !keeps && ((a - c).abs() > 0.01 || (b - d).abs() > 0.01) {

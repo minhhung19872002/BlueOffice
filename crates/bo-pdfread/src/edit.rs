@@ -1042,7 +1042,9 @@ pub(crate) fn write_document(
         doc.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
         doc.save_to(&mut out).map_err(|e| e.to_string())?;
     } else if opts.object_streams {
+        let first = doc.max_id + 1;
         doc.save_modern(&mut out).map_err(|e| e.to_string())?;
+        out = crate::xreflist31::complete(out, first)?;
     } else {
         doc.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
         doc.save_to(&mut out).map_err(|e| e.to_string())?;

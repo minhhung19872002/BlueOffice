@@ -122,6 +122,7 @@ mod widget_look15_tests;
 mod widget_tint16;
 mod write;
 mod xfa;
+mod xreflist31;
 
 pub use annot::{Annot, AnnotKind, NewAnnot};
 pub use annot_draw::{
@@ -1453,6 +1454,8 @@ mod edit_tests;
 mod forms_tests;
 #[cfg(test)]
 mod objects_tests;
+#[cfg(test)]
+mod outside31_tests;
 #[cfg(test)]
 mod paragraph_push_tests;
 #[cfg(test)]

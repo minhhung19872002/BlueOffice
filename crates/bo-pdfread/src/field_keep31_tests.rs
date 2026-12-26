@@ -202,3 +202,110 @@ fn texts_in_script_calls_are_read_as_the_script_means_them() {
     let (show, key) = format_scripts(&mask);
     assert_eq!(format_from_js(&show, &key), mask);
 }
+
+/// A button whose picture is only in its drawing: red ground, a clipped 2 x 1 image, a caption.
+/// With `how` 1 the image is in a form of its own, with 2 it is inline (§8.9.7).
+fn drawn_button(how: u8) -> PdfDocument {
+    let stream = |dict: &str, s: &str| {
+        let n = s.len();
+        format!("<< {dict} /Length {n} >>\nstream\n{s}\nendstream")
+    };
+    let image = stream(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray",
+        "ab",
+    );
+    let ground = "1 0 0 rg 0 0 60 40 re f";
+    let show = "q 10 10 20 20 re W n 40 0 0 20 10 10 cm /Pic Do Q";
+    let text = "BT /F 9 Tf 0 g 30 5 Td (Go) Tj ET";
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 60 40]";
+    let show = if how == 2 {
+        "q 10 10 20 20 re W n 40 0 0 20 10 10 cm BI /W 2 /H 1 /BPC 8 /CS /G ID ab EI Q"
+    } else {
+        show
+    };
+    let (whole, part) = if how == 1 {
+        (
+            stream(
+                &format!("{form} /Resources << /XObject << /Fm 7 0 R >> >>"),
+                &format!("{ground} /Fm Do {text}"),
+            ),
+            stream(
+                &format!("{form} /Resources << /XObject << /Pic 5 0 R >> >>"),
+                &format!("{ground} {show}"),
+            ),
+        )
+    } else {
+        (
+            stream(
+                &format!("{form} /Resources << /XObject << /Pic 5 0 R >> >>"),
+                &format!("{ground} {show} {text}"),
+            ),
+            "null".to_owned(),
+        )
+    };
+    let bytes = build_pdf(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Annots [4 0 R] >>",
+        "<< /FT /Btn /Ff 65536 /T (Pic) /Subtype /Widget /Rect [20 100 80 140] /P 3 0 R /F 4 /MK << /CA (Go) /BG [1 0 0] /TP 1 >> /DA (/Helv 10 Tf 0 g) /AP << /N 6 0 R >> >>",
+        &image,
+        &whole,
+        &part,
+    ]);
+    PdfDocument::open(bytes, standard_fonts()).expect("opens")
+}
+
+/// The clip and place of the only picture on the page, and the colours of its filled paths.
+fn seen(doc: &mut PdfDocument) -> (Vec<String>, String) {
+    use bo_render::Command;
+    let page = doc.render(0, crate::RenderOptions::default());
+    let list = page.expect("draws").list.commands;
+    let images: Vec<String> = list
+        .iter()
+        .filter(|c| matches!(c, Command::Image { .. }))
+        .map(|c| format!("{c:?}"))
+        .collect();
+    let rest: Vec<String> = list
+        .iter()
+        .filter(|c| !matches!(c, Command::Image { .. }))
+        .map(|c| format!("{c:?}"))
+        .collect();
+    (images, rest.concat())
+}
+
+/// The place alone; an inline image gets another name when it becomes an object.
+fn place(images: &[String]) -> Vec<String> {
+    let cut = |s: &String| s.split(", image").next().unwrap_or_default().to_owned();
+    images.iter().map(cut).collect()
+}
+
+#[test]
+fn a_picture_that_is_only_drawn_stays_when_the_button_is_recoloured() {
+    for how in 0..3 {
+        let mut doc = drawn_button(how);
+        let was = place(&seen(&mut doc).0);
+        assert_eq!(was.len(), 1);
+        // More than once: the picture is not worn away by new drawings.
+        for k in 0..12_u8 {
+            let f = one(&doc, "Pic");
+            assert!(doc.has_button_picture(&f));
+            let mut p = doc.field_props(&f);
+            p.fill_color = Some([0.0, 1.0, f32::from(k) / 16.0]);
+            doc.set_field_props(&f, &p).expect("written");
+        }
+        let bytes = doc.save().expect("saves");
+        crate::outside31_tests::keep(&format!("button-{how}.pdf"), &bytes);
+        let mut doc = PdfDocument::open(bytes, standard_fonts());
+        let doc = doc.as_mut().expect("opens");
+        let (now, rest) = seen(doc);
+        assert_eq!(place(&now), was, "{how}");
+        assert!(!rest.contains("Rgba(255, 0, 0"), "the old ground: {rest}");
+        assert!(rest.contains("Rgba(0, 255, 175"), "the new ground: {rest}");
+        // Taken away on purpose it is gone.
+        let f = one(doc, "Pic");
+        let p = doc.field_props(&f);
+        doc.set_field_props_picture(&f, &p, None).expect("written");
+        assert!(!doc.has_button_picture(&one(doc, "Pic")));
+        assert_eq!(seen(doc).0.len(), 0);
+    }
+}

@@ -106,7 +106,10 @@ mod tests {
         let n = to.page_count();
         let bytes = d.extract_pages_marked(&[1, 2]).expect("pages");
         to.insert_file(1, &bytes, "report").expect("inserts");
-        let to = open(to.save().expect("saves"));
+        let bytes = to.save_full(crate::SaveOptions::default());
+        let bytes = bytes.expect("saves");
+        crate::outside31_tests::keep("into-file.pdf", &bytes);
+        let to = open(bytes);
         assert_eq!(to.page_count(), n + 2);
         let got = list(&to.outline(), 0);
         assert_eq!(got[0], "0 Own 0");
@@ -115,6 +118,6 @@ mod tests {
         // Pages no bookmark opens bring none.
         d.set_outline(&[mark("C", 0, Vec::new())]).expect("one");
         let part = open(d.extract_pages_marked(&[2]).expect("pages"));
-        assert!(part.outline().is_empty());
+        assert_eq!(part.outline(), []);
     }
 }

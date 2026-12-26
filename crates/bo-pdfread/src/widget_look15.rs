@@ -18,6 +18,8 @@ use std::fmt::Write as _;
 #[path = "typing30.rs"]
 mod typing30;
 pub use typing30::{Typed, TypedLine};
+#[path = "button_drawn31.rs"]
+mod button_drawn31;
 #[path = "button_icon31.rs"]
 mod button_icon31;
 pub(crate) use button_icon31::drawn_only;
@@ -954,6 +956,7 @@ impl PdfDocument {
         widget: ObjectId,
         on: &[u8],
     ) -> Result<(), String> {
+        let drawn = self.lift_picture31(widget);
         let d = self.doc.get_dictionary(widget).map_err(|e| e.to_string())?;
         let Some(mut t) = traits(&self.doc, d) else {
             return Ok(());
@@ -990,6 +993,9 @@ impl PdfDocument {
                     let mut x = Dictionary::new();
                     x.set("BoI", Object::Reference(icon));
                     res.set("XObject", x);
+                } else if let Some(id) = drawn {
+                    button_icon31::beside_drawn(&self.doc, d, &mut look, auto, &measure);
+                    self.show_picture31(id, &look, &mut content, &mut res);
                 }
             }
             if matches!(t.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List) {

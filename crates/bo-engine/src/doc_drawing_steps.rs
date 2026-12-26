@@ -27,7 +27,11 @@ fn changes_drawing(v: &Value) -> bool {
 impl crate::Engine {
     /// Answer of `drawingSteps`, or of a drawing command while the text of a shape is open;
     /// `None`: another command.
-    pub(crate) fn doc_drawing_steps_command(&mut self, v: &Value) -> Result<Option<String>> {
+    pub(crate) fn doc_drawing_steps_command(
+        &mut self,
+        v: &Value,
+        now: Option<f64>,
+    ) -> Result<Option<String>> {
         if self.pres.is_some() {
             return Ok(None);
         }
@@ -49,7 +53,10 @@ impl crate::Engine {
         let depth = self.session().map_or(0, bo_edit::Session::history_len);
         let mut last = json!({});
         let mut dirty = std::collections::BTreeSet::new();
-        for step in &steps {
+        for mut step in steps {
+            if let (Some(ms), Some(o)) = (now, step.as_object_mut()) {
+                o.insert("now".into(), json!(ms));
+            }
             last = serde_json::from_str(&self.command_json(&step.to_string())?)
                 .map_err(|e| EngineError::BadCommand(e.to_string()))?;
             let pages = last.get("dirty").and_then(Value::as_array);
@@ -70,7 +77,7 @@ impl crate::Engine {
                     serde_json::to_value(&r).map_err(|e| EngineError::BadCommand(e.to_string()))?;
                 if let (Some(to), Value::Object(from)) = (last.as_object_mut(), r) {
                     for (k, v) in from {
-                        if k != "error" && k != "dirty" {
+                        if !matches!(k.as_str(), "error" | "dirty" | "review") {
                             to.insert(k, v);
                         }
                     }

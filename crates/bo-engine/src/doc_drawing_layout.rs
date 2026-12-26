@@ -435,7 +435,11 @@ impl crate::Engine {
     }
 
     /// Runs `drawingLayout` / `setDrawingLayout`; `None`: another command.
-    pub(crate) fn doc_drawing_layout_command(&mut self, v: &Value) -> Result<Option<String>> {
+    pub(crate) fn doc_drawing_layout_command(
+        &mut self,
+        v: &Value,
+        now: Option<i64>,
+    ) -> Result<Option<String>> {
         match v.get("cmd").and_then(Value::as_str) {
             Some("drawingLayout") => {
                 return Ok(Some(
@@ -445,11 +449,18 @@ impl crate::Engine {
             Some("setDrawingLayout") => {}
             _ => return Ok(None),
         }
+        // A tracked move is dated by the clock of the host.
+        if let Some(ms) = now.or_else(crate::review::system_ms) {
+            self.apply_clock_ms(ms);
+        }
         let error = self.set_drawing_layout(v).err();
         // The answer of the picture commands: new layout, format state and the open text box.
         let mut r = self.doc_picture_command(crate::picture_tools::PictureCommand::PictureInfo)?;
         if error.is_some() {
             r.error = error;
+        }
+        if let Some(s) = self.session.as_ref().filter(|s| s.track_changes()) {
+            r.review = Some(crate::review::review_state(s, self.markup_options()));
         }
         Ok(Some(serde_json::to_string(&r).unwrap_or_default()))
     }

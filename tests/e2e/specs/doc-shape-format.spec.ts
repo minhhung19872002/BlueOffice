@@ -118,7 +118,7 @@ test('styles, WordArt and Transform: preview, apply, undo, save, reopen, PDF', a
   // The file opens again with everything.
   await page.goto('/doc');
   const chooser = page.waitForEvent('filechooser');
-  await page.keyboard.press('Control+o');
+  await page.getByRole('button', { name: 'Open a file' }).click();
   await (
     await chooser
   ).setFiles({
@@ -132,6 +132,14 @@ test('styles, WordArt and Transform: preview, apply, undo, save, reopen, PDF', a
   const again = documentXml(await save(page));
   for (const part of ['prst="cloud"', '<a:gradFill', 'textWave1', 'w14:glow'])
     expect(again).toContain(part);
+
+  await page.getByTestId('file-tab').click();
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.locator('[data-testid="backstage"] [data-command="file.exportPdf"]').click();
+  const pdf = readFileSync(await (await download).path());
+  if (out) writeFileSync(join(out, 'shape-format.pdf'), pdf);
+  expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
   expect(errors).toEqual([]);
 });
 

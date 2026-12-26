@@ -271,6 +271,7 @@ export function DrawingLayoutDialog({
       onOpenChange={(o) => !o && onClose()}
       title={t('drawingLayout.title')}
       testId={id}
+      width={560}
       footer={
         <>
           <button type="button" className={editor.dialogButton} onClick={onClose}>

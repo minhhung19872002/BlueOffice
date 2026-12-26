@@ -1690,14 +1690,14 @@ impl crate::Engine {
             let r = self.doc_objects_result()?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
-        if let Some(r) = self.doc_drawing_steps_command(&v)? {
+        if let Some(r) = self.doc_drawing_steps_command(&v, now)? {
             return Ok(r);
         }
         if let Some(r) = self.doc_group_command(&v)? {
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // The Layout dialog of a drawing object and the live preview of the galleries.
-        if let Some(r) = self.doc_drawing_layout_command(&v)? {
+        if let Some(r) = self.doc_drawing_layout_command(&v, now.map(|ms| ms as i64))? {
             return Ok(r);
         }
         if let Some(r) = self.doc_preview_command(&v) {
@@ -1800,7 +1800,7 @@ impl crate::Engine {
         }
     }
 
-    fn apply_clock_ms(&mut self, ms: i64) {
+    pub(crate) fn apply_clock_ms(&mut self, ms: i64) {
         let local = self
             .utc_offset_min
             .map(|m| crate::review::iso_date(ms + i64::from(m) * 60_000));

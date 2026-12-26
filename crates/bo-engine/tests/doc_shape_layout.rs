@@ -361,3 +361,36 @@ fn drawing_steps_are_one_undo_step() {
         assert!(e.command_json(&v.to_string()).is_err());
     }
 }
+
+/// Moving a picture by the dialog while changes are tracked is a tracked move.
+#[test]
+fn a_picture_moved_by_the_dialog_is_a_tracked_move() {
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/corpus/doc/images-04-wrap-square-sides.docx"
+    );
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(file).expect("corpus"), "a.docx")
+        .expect("open");
+    ok(&mut e, &json!({"cmd": "setTrackChanges", "on": true}));
+    let old = layout(&mut e);
+    let mut to = old["horizontal"].clone();
+    to["offset"] = json!(85.05);
+    // The answer has the changes: the reviewing pane shows them at once.
+    let r = ok(
+        &mut e,
+        &json!({"cmd": "setDrawingLayout", "horizontal": to, "now": 1_750_000_000_000_i64}),
+    );
+    assert!(
+        r["review"].to_string().contains("2025-06-15"),
+        "{}",
+        r["review"]
+    );
+    let kinds: Vec<_> = r["review"]["revisions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v["kind"].as_str())
+        .collect();
+    assert_eq!(kinds, ["moveFrom", "moveTo"], "{}", r["review"]);
+}

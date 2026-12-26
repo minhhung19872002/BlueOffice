@@ -107,6 +107,20 @@ Chỉ áp dụng cho hình nổi; đối tượng nằm cùng dòng chữ vẫn 
   - `doc-features` "font picker…": chập chờn như đã ghi ở đợt 1.
   - `doc-word-feel` "Ctrl+drag…": chạy lặp 6/6 qua. `office-behaviour-doc` "double click…", "Tab at the start…": 5/6 qua. Ba test này
     đo vị trí con trỏ ngay sau khi gõ, không đợi engine trả lời. Chưa sửa; chưa so được với bản main dựng tại đây.
+- Sau đó gộp tiếp `main` (`5a18d92`) thành `28ee35b`: một xung đột ở `bo-docx/src/reader.rs` (main đổi `name()` sang trả lát cắt),
+  gỡ tay, giữ cả hai phía. Kết quả trên bản này:
+  - `cargo test` bo-model, bo-docx, bo-pptx, bo-edit, bo-layout, bo-opc, bo-xlsx, bo-sheet, bo-formula, bo-query, bo-cli, bo-engine: qua hết;
+    clippy, typecheck, lint: sạch.
+  - vitest: đỏ 1, `packages/ui/test/icons.test.tsx` "SOURCES.md lists the origin of every icon" (thiếu dòng `view.ownView` do main mang
+    sang; main đã sửa ở `654f0f2`). `pnpm test` dừng ở gói đỏ đầu tiên, nên các gói chạy sau nó chưa được chạy lại trên bản này.
+  - E2E cùng bộ, thử lại một lần như CI: 181 qua, 2 chập chờn, 3 đỏ. Hai ca CI chạy lặp 5 lần: 10/10 qua.
+  - Đỏ: `office-behaviour-doc` "a drag past the first word…" (lặp lại 5/5 đỏ), "font size: Ctrl+]…" (3/5 đỏ),
+    `ribbon-labels` "Font set as default…" (2/5 đỏ). Chập chờn: `ribbon-labels` "Go To…", `office-behaviour-doc` "line spacing…".
+  - "a drag past…": `pointAt` của test đọc vị trí con trỏ khi các phím vừa bấm chưa xử lý xong (đo: tới 100 ms sau phím cuối con trỏ
+    mới tới nơi; từng phím riêng mất 2–4 ms). Lỗi của test, chưa sửa.
+  - "font size…": bấm Ctrl+Shift+> ngay sau khi nhập cỡ 14 thì ra 14 thay vì 16. Khớp với việc `format.growStep` tính từ cỡ đang hiện (13)
+    khi lệnh trước chưa xong, tức có thể là lỗi sản phẩm. Chưa chứng minh bằng bản sửa, chưa sửa.
+  - "Font set as default…", "Go To…": chưa rõ nguyên nhân. Nhập cỡ 20 rồi Enter trong một test riêng thì đúng 10/10.
 - `copy-in-flight` (BlueSlide) đỏ khi chạy thử, đã có người làm nên không đụng tới.
 
 ## Chưa kiểm
@@ -231,3 +245,11 @@ Chỉ áp dụng cho hình nổi; đối tượng nằm cùng dòng chữ vẫn 
 - `crates/bo-engine/tests/slide_office_feel.rs`
 - `tests/e2e/specs/sheet-frames-excel.spec.ts`
 - `crates/bo-engine/tests/snapshots/`: 12 snapshot slide có hình đám mây
+
+## Chưa xong (dừng theo yêu cầu, làm tiếp trên máy)
+
+- `office-behaviour-doc` "a drag past the first word…" (`:166`): chưa xong. Test đọc con trỏ sớm; chưa kiểm sản phẩm có dùng hình học cũ
+  khi bấm hoặc kéo ngay sau phím hay không.
+- `office-behaviour-doc` "font size…" (`:276`): chưa xong. Nghi `format.growStep` / `shrinkStep` tính từ cỡ cũ khi lệnh trước chưa xong.
+- `ribbon-labels` "Font set as default…" (`:1752`), "Go To…" (`:665`): chưa xong, chưa rõ nguyên nhân.
+- vitest: các gói chạy sau `packages/ui` chưa chạy lại trên bản gộp `28ee35b`.

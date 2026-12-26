@@ -8161,6 +8161,10 @@
         "filename": "Tên tệp",
         "pages": "Số trang",
         "words": "Số từ"
+      },
+      "balloon": {
+        "deleted": "Đã xoá",
+        "moved": "Đã chuyển"
       }
     },
     "slide": {

@@ -147,6 +147,29 @@ pub(crate) struct Snap {
     cols_low: f32,
     line_no: u32,
     drop_lines: DropLines,
+    col_break: bool,
+    /// Section-mark lines of the current page ([`Flow::mark_lines`]).
+    marks: Vec<usize>,
+}
+
+/// Lines of a finished page or section moved after they were placed (balanced columns,
+/// §17.6.23 vAlign, mirrored margins) or a page laid out again: the lines from `from` on
+/// are not where the blocks of the sections before `before` put them, so the layout cannot
+/// resume, or meet the previous one, among them.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Moved {
+    pub page: usize,
+    pub from: usize,
+    pub before: usize,
+}
+
+/// Whether the content placed before `cp` (a checkpoint in `section`) was moved later.
+pub(crate) fn moved_since(moved: &[Moved], section: usize, cp: &Checkpoint) -> bool {
+    moved.iter().any(|m| {
+        m.page == cp.page
+            && section < m.before
+            && (cp.lines > m.from || (m.from == 0 && cp.items > 0))
+    })
 }
 
 /// Drop cap lines waiting for the end of the page (compared by place for resyncing).
@@ -191,8 +214,8 @@ pub(crate) struct CachedPara {
     pub width: f32,
     /// Line pitch of the document grid it was built with (§17.6.5).
     pub grid: Option<f32>,
-    /// Character grid advance it was built with (§17.6.5 `linesAndChars`).
-    pub chars: f32,
+    /// Character grid it was built with (§17.6.5).
+    pub chars: crate::paragraph::CharGrid,
     pub block: Arc<ParaBlock>,
 }
 
@@ -411,6 +434,13 @@ pub(crate) struct Flow {
     /// Per section, the first block boundary where the flow may re-synchronise with
     /// the previous layout (`usize::MAX`: never; empty: full layout).
     pub resync_from: Vec<usize>,
+    /// Pages with lines moved after they were placed.
+    pub moved: Vec<Moved>,
+    /// Those of the previous layout.
+    pub old_moved: Vec<Moved>,
+    /// Per section, how many checkpoint slots this run has written: a page laid out again
+    /// passes them a second time, when they no longer hold the previous layout's.
+    written: Vec<usize>,
     /// Note order of the previous layout (re-synchronisation needs the same prefix).
     pub old_foot_order: Vec<NoteKey>,
     /// Re-synchronisation may change the displayed numbers of reused pages.
@@ -966,6 +996,9 @@ impl Flow {
             built: Vec::new(),
             cps: Vec::new(),
             resync_from: Vec::new(),
+            moved: Vec::new(),
+            old_moved: Vec::new(),
+            written: vec![0; sections],
             old_foot_order: Vec::new(),
             allow_renumber: false,
             resynced: None,
@@ -1019,6 +1052,13 @@ impl Flow {
                 cols_low: self.cols_low,
                 line_no: self.line_no,
                 drop_lines: self.drop_lines.clone(),
+                col_break: self.col_break,
+                marks: self
+                    .mark_lines
+                    .iter()
+                    .filter(|m| m.0 + 1 == self.pages.len())
+                    .map(|m| m.1)
+                    .collect(),
             },
             number: self.number,
             page: self.pages.len().saturating_sub(1),
@@ -1058,6 +1098,10 @@ impl Flow {
         self.cols_low = s.cols_low;
         self.line_no = s.line_no;
         self.drop_lines.clone_from(&s.drop_lines);
+        self.col_break = s.col_break;
+        self.mark_lines.retain(|m| m.0 != cp.page);
+        self.mark_lines
+            .extend(s.marks.iter().map(|&i| (cp.page, i)));
         if let Some(sec) = ctx.doc.sections.get(s.section) {
             self.separator = sec.columns.separator;
             self.line_numbers = sec.line_numbers;
@@ -1077,15 +1121,24 @@ impl Flow {
         }
         if pending {
             self.cps[si][k] = None;
+            if let Some(w) = self.written.get_mut(si) {
+                *w = (*w).max(k + 1);
+            }
             return false;
         }
         let new = self.checkpoint(ctx);
-        let eligible = self.resync_from.get(si).is_some_and(|&from| k >= from);
+        if self.written.len() <= si {
+            self.written.resize(si + 1, 0);
+        }
+        let eligible =
+            self.resync_from.get(si).is_some_and(|&from| k >= from) && k >= self.written[si];
+        self.written[si] = self.written[si].max(k + 1);
         let slot = &mut self.cps[si][k];
         if eligible {
             if let Some(old) = slot.take() {
                 let n = new.snap.foot_keys;
                 let same = old.snap == new.snap
+                    && !moved_since(&self.old_moved, si, &old)
                     && self.old_foot_order.get(..n) == Some(&self.foot_order[..n])
                     && (old.number == new.number || self.allow_renumber);
                 if same {
@@ -1198,6 +1251,19 @@ impl Flow {
             return;
         }
         let (top, bottom, v_align, dx) = (self.top, self.bottom, self.v_align, self.page_dx);
+        if v_align != bo_model::PageVAlign::Top
+            || (dx.abs() > 0.001
+                && self
+                    .pages
+                    .last()
+                    .is_some_and(|p| p.number.is_multiple_of(2)))
+        {
+            self.moved.push(Moved {
+                page: self.pages.len().saturating_sub(1),
+                from: 0,
+                before: usize::MAX,
+            });
+        }
         let Some(page) = self.pages.last_mut() else {
             return;
         };
@@ -1234,9 +1300,22 @@ impl Flow {
     /// are poured again, in order, into columns of the smallest height that holds them;
     /// shading and borders move with their lines. Pages with tables or floating objects
     /// in the columns keep their layout.
-    fn balance_columns(&mut self) {
+    ///
+    /// `before`: the section starting now (`usize::MAX` at the end of the document).
+    fn balance_columns(&mut self, before: usize) {
         self.flush_drops();
         let n = self.cols.len();
+        if n >= 2 && self.vertical.is_none() {
+            if let Some(p) = self.pages.last() {
+                let top = self.cols_top - EPS;
+                let from = p.lines.iter().position(|l| l.top >= top);
+                self.moved.push(Moved {
+                    page: self.pages.len() - 1,
+                    from: from.unwrap_or(p.lines.len()),
+                    before,
+                });
+            }
+        }
         if n < 2 || self.vertical.is_some() || std::mem::take(&mut self.col_break) {
             return;
         }
@@ -1547,6 +1626,8 @@ impl Flow {
             self.foot_cache.remove(&key);
         }
         self.floors.retain(|(p, _)| *p <= start.page);
+        self.moved
+            .retain(|m| m.page < start.page || (m.page == start.page && m.from < start.lines));
         self.restore(ctx, start);
     }
 
@@ -3121,13 +3202,7 @@ impl Flow {
             .and_then(|s| s.layout.doc_grid)
             .filter(|g| g.kind.snaps_lines())
             .map(|g| g.line_pitch.to_pt());
-        ctx.char_grid = ctx
-            .doc
-            .sections
-            .get(si)
-            .and_then(|s| s.layout.doc_grid)
-            .filter(|g| g.kind == bo_model::DocGridType::LinesAndChars)
-            .map_or(0.0, |g| g.char_space as f32 / 4096.0);
+        ctx.char_grid = crate::paragraph::CharGrid::of_section(ctx.doc, si);
         let run_in = crate::stylesep28::run_in(ctx.doc, si, k);
         let built = match b {
             Block::Paragraph(p) if !run_in.is_empty() => {
@@ -3189,7 +3264,7 @@ impl Flow {
         if !first && !continuous {
             self.finish_page();
         } else if continuous {
-            self.balance_columns();
+            self.balance_columns(si);
             // The new columns start below the lowest text of the previous ones.
             self.close_columns();
             self.y = self.cols_top;
@@ -3444,6 +3519,11 @@ impl Flow {
                             .collect();
                         self.pinned_floats.extend(first);
                         self.rewind(ctx, &cp);
+                        self.moved.push(Moved {
+                            page,
+                            from: 0,
+                            before: usize::MAX,
+                        });
                         self.seed_back_floats();
                         next = None;
                         k = k0;
@@ -3508,7 +3588,7 @@ impl Flow {
             && self.vertical.is_none()
             && rest.iter().any(|id| doc.endnotes.contains_key(id));
         if in_columns {
-            self.balance_columns();
+            self.balance_columns(usize::MAX);
             self.close_columns();
             self.col = 0;
             self.y = self.cols_top;
@@ -3517,7 +3597,7 @@ impl Flow {
         }
         self.place_endnotes(ctx, &rest)?;
         if in_columns {
-            self.balance_columns();
+            self.balance_columns(usize::MAX);
         }
         self.finish_page();
         // Footnotes still continuing after the last page get pages of their own.

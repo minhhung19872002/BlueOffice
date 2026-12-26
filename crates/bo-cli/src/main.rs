@@ -488,6 +488,9 @@ struct PrintArgs {
     /// markup" export.
     #[arg(long)]
     markup: bool,
+    /// --markup: tracked deletions in balloons ("Deleted: …") or struck through in the text.
+    #[arg(long, requires = "markup", value_parser = ["balloons", "inline"])]
+    deletions: Option<String>,
 }
 
 impl PrintArgs {
@@ -517,7 +520,11 @@ impl PrintArgs {
             o.insert("perSheet".into(), n.into());
         }
         if self.markup {
-            o.insert("doc".into(), serde_json::json!({ "markup": true }));
+            let mut doc = serde_json::json!({ "markup": true });
+            if let Some(d) = &self.deletions {
+                doc["deletionBalloons"] = (d == "balloons").into();
+            }
+            o.insert("doc".into(), doc);
         }
         if let Some(p) = &self.paper {
             o.insert("paper".into(), p.clone().into());

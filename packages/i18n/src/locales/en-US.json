@@ -8161,6 +8161,10 @@
         "filename": "File name",
         "pages": "Pages",
         "words": "Words"
+      },
+      "balloon": {
+        "deleted": "Deleted",
+        "moved": "Moved"
       }
     },
     "slide": {

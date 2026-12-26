@@ -1058,7 +1058,11 @@ impl DocGridType {
     }
     /// Line heights snap to the line pitch.
     pub fn snaps_lines(self) -> bool {
-        matches!(self, DocGridType::Lines | DocGridType::LinesAndChars)
+        // [MS-OE376] §2.18.18: `snapToChars` adds the line pitch too.
+        matches!(
+            self,
+            DocGridType::Lines | DocGridType::LinesAndChars | DocGridType::SnapToChars
+        )
     }
 }
 

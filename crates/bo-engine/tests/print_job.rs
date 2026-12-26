@@ -192,6 +192,69 @@ fn doc_markup_widens_the_page_and_draws_balloons() {
     close(scale, A4.0 / (DOC_A4.0 + 194.2));
 }
 
+/// §17.13.5.14 del: deletions shown in balloons (the view's setting or the job's) leave the
+/// printed text and are named and complete in their balloon; the view is not changed.
+#[test]
+fn doc_markup_prints_deletions_in_balloons() {
+    use bo_engine::print::DocPrint;
+    let long = "đoạn này bị xoá khỏi hợp đồng vì đã được thay bằng phụ lục số hai, ".repeat(12);
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("d.docx").unwrap();
+    cmd(&mut e, r#"{"cmd":"setAuthor","name":"An"}"#);
+    cmd(
+        &mut e,
+        &format!(r#"{{"cmd":"insertText","text":"Giữ {long}"}}"#),
+    );
+    cmd(&mut e, r#"{"cmd":"setTrackChanges","on":true}"#);
+    let (a, b) = ("Giữ ".len(), "Giữ ".len() + long.len());
+    cmd(
+        &mut e,
+        &format!(
+            r#"{{"cmd":"setSelection","selection":{{"anchor":{{"p":0,"o":{a}}},"focus":{{"p":0,"o":{b}}}}}}}"#
+        ),
+    );
+    cmd(&mut e, r#"{"cmd":"deleteBackward"}"#);
+    let job = |balloons: Option<bool>, label: Option<&str>| PrintOptions {
+        doc: DocPrint {
+            deletion_balloons: balloons,
+            labels: label
+                .map(|l| ("deleted".to_owned(), l.to_owned()))
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        },
+        ..PrintOptions::default()
+    };
+    // Inline by default: struck through in the text, no markup area.
+    let s = texts(&e.print_sheets(&job(None, None)).unwrap()[0]).concat();
+    assert!(s.contains("phụ lục") && !s.contains("Deleted"), "{s}");
+    let page = e.page_json(0).unwrap();
+    let sheet = &e.print_sheets(&job(Some(true), None)).unwrap()[0];
+    let t = texts(sheet);
+    let at = t.iter().position(|l| l.starts_with("Deleted: ")).unwrap();
+    assert_eq!(t[at - 1], "An");
+    // The whole deleted text, nothing cut, and none of it in the page's text.
+    let words = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    assert_eq!(
+        words(&t[at..].join(" ")),
+        words(&format!("Deleted: {long}"))
+    );
+    assert!(!t[..at].concat().contains("phụ lục"), "{t:?}");
+    // The heading in the host's language.
+    let t = texts(&e.print_sheets(&job(Some(true), Some("Đã xoá"))).unwrap()[0]);
+    assert!(t.iter().any(|l| l.starts_with("Đã xoá: đoạn")), "{t:?}");
+    // The view is as before; its own setting prints the same way.
+    assert_eq!(e.page_json(0).unwrap(), page);
+    cmd(&mut e, r#"{"cmd":"setMarkup","deletionBalloons":true}"#);
+    let own = texts(&e.print_sheets(&job(None, None)).unwrap()[0]);
+    assert!(own.iter().any(|l| l.starts_with("Deleted: ")));
+    let inline = texts(&e.print_sheets(&job(Some(false), None)).unwrap()[0]).concat();
+    assert!(!inline.contains("Deleted"), "{inline}");
+    // The job as the hosts send it.
+    let o = PrintOptions::from_json(r#"{"doc":{"deletionBalloons":true}}"#).unwrap();
+    assert_eq!(o.doc.deletion_balloons, Some(true));
+}
+
 #[test]
 fn doc_properties_page() {
     let mut e = doc(1);

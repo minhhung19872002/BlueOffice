@@ -57,6 +57,8 @@ pub(crate) struct Look {
     pub page: bool,
     /// On a slide.
     pub slide: bool,
+    /// The places of a date axis (§21.2.2.39).
+    pub dates: Option<super::date_axis::Dates>,
 }
 
 impl Look {
@@ -100,6 +102,7 @@ impl Look {
             classic: false,
             page: false,
             slide: false,
+            dates: None,
         }
     }
 

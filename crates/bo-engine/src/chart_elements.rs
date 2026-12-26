@@ -859,10 +859,15 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
             return Err("too many trend lines".into());
         }
         let n = s.values.len();
+        // A line the file says nothing about stays so in its other settings.
+        let plain: Vec<bool> = s.trendlines.iter().map(|t| t.plain).collect();
         s.trendlines = list
             .iter()
             .map(|t| clean_trendline(t, n))
             .collect::<Result<_, _>>()?;
+        for (t, plain) in s.trendlines.iter_mut().zip(plain) {
+            t.plain = plain;
+        }
     }
     match &p.error_bars {
         Some(Some(e)) => {

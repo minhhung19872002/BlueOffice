@@ -1,14 +1,19 @@
 //! 3-D charts (ECMA-376 Part 1, §21.2.2.15 bar3DChart, §21.2.2.96 line3DChart, §21.2.2.4 area3DChart,
 //! §21.2.2.140 pie3DChart, §21.2.2.202 surface3DChart) drawn as projected solids: the scene (categories
 //! across, values up, series one behind the other) is built from boxes, cylinders, cones and pyramids
-//! (§21.2.2.177 shape), ribbons, slabs, pie wedges and a surface grid, seen through the §21.2.2.228 view3D
-//! camera (rotX, rotY, perspective, or right-angle axes as an oblique drawing), its hidden faces culled,
-//! sorted back to front and shaded by one light from the upper left. The floor, side and back walls
-//! carry the grid lines of the value axis.
+//! (§21.2.2.177 shape), tapes, slabs, pie wedges and a surface, seen through the §21.2.2.228 view3D
+//! camera (rotX, rotY, perspective, or right-angle axes as an oblique drawing), its hidden faces culled
+//! and sorted back to front. The floor, side and back walls carry the grid lines of the value axis.
+//!
+//! Proportions, camera and shades were measured on exports of the reference spreadsheet: 40 charts in
+//! perspective (rotations of 0 – 300°, elevations of −30 – 89°, perspective 0 – 100), 20 with right-angle
+//! axes and 11 pies.
 
-use super::{fmt_num, nice_step, surface_bands, Align, ColorFn, LabelFn, Ser, AXIS, GRID, TEXT};
+use super::{
+    auto_layout, elements, scales, text_width, Align, ColorFn, LabelFn, Look, Ser, AXIS, GRID, TEXT,
+};
 use crate::numfmt::Locale;
-use bo_model::sheet::{ChartKind, ChartPlot, View3D};
+use bo_model::sheet::{ChartAxes, ChartKind, ChartPlot, View3D};
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// A point of the scene: x right, y up, z away from the viewer.
@@ -16,6 +21,10 @@ pub(super) type P3 = [f64; 3];
 
 fn dot(a: P3, b: P3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub(a: P3, b: P3) -> P3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 fn norm(a: P3) -> P3 {
@@ -27,66 +36,199 @@ fn norm(a: P3) -> P3 {
     }
 }
 
-/// The camera of a §21.2.2.228 view3D.
+/// How points of the view (x right, y up, z away) come to the page.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Lens {
+    /// Parallel: scale and the page position of the scene's centre. With right-angle axes the depth is
+    /// drawn along the screen direction (x, up) per unit instead of being turned.
+    Flat {
+        oblique: Option<(f64, f64)>,
+        s: f64,
+        at: (f64, f64),
+    },
+    /// An eye `d` in front of the centre: focal length in points, the shift of the view that centres
+    /// the scene in the plot, whose middle is `at`.
+    Eye {
+        f: f64,
+        d: f64,
+        shift: (f64, f64),
+        at: (f64, f64),
+    },
+}
+
+/// The camera of a §21.2.2.228 view3D, set up for a scene and a plot area.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Cam {
     /// rotY and rotX (radians).
     turn: f64,
     tilt: f64,
-    /// Right-angle axes: depth drawn along this screen direction (x, up) per unit.
-    oblique: Option<(f64, f64)>,
-    /// Eye distance of a perspective camera (scene units).
-    eye: Option<f64>,
+    /// Middle of the scene.
+    centre: P3,
+    lens: Lens,
+}
+
+/// `lo..hi` of `v`.
+fn span(v: impl Iterator<Item = f64>) -> (f64, f64) {
+    v.fold((f64::MAX, f64::MIN), |(a, z), x| (a.min(x), z.max(x)))
+}
+
+/// The shift along one axis that puts the middle of the points `(v, z)` seen from `d` in front at zero.
+fn centring(pts: &[(f64, f64)], d: f64) -> f64 {
+    let (a, z) = span(pts.iter().map(|p| p.0));
+    let reach = (z - a).max(1e-9) * 2.0;
+    let middle = |t: f64| {
+        let (a, z) = span(pts.iter().map(|(v, z)| (v + t) / (d + z)));
+        a + z
+    };
+    let mid = -f64::midpoint(a, z);
+    let (mut lo, mut hi) = (mid - reach, mid + reach);
+    for _ in 0..50 {
+        let t = f64::midpoint(lo, hi);
+        if middle(t) > 0.0 {
+            hi = t;
+        } else {
+            lo = t;
+        }
+    }
+    f64::midpoint(lo, hi)
 }
 
 impl Cam {
-    /// The camera for a scene `extent` units across.
-    pub(super) fn new(v: &View3D, extent: f64) -> Cam {
+    /// The camera that shows `pts` as large as `[l, t, r, b]` lets it.
+    pub(super) fn new(v: &View3D, centre: P3, pts: &[P3], [l, t, r, b]: [f64; 4]) -> Cam {
         let (turn, tilt) = (
             f64::from(v.rot_y).to_radians(),
             f64::from(v.rot_x).to_radians(),
         );
-        if v.r_ang_ax {
-            // Right-angle axes: the front stays square-on, the depth goes off sideways and up.
-            return Cam {
-                turn,
-                tilt,
-                oblique: Some((turn.sin(), tilt.sin())),
-                eye: None,
-            };
-        }
-        // §21.2.2.135 perspective: the field of view, taken in half degrees (30 = 15°); 0 is
-        // orthographic.
-        let fov = f64::from(v.perspective) / 2.0;
-        Cam {
+        let (w, h) = ((r - l).max(1.0), (b - t).max(1.0));
+        let at = (f64::midpoint(l, r), f64::midpoint(t, b));
+        let mut cam = Cam {
             turn,
             tilt,
-            oblique: None,
-            eye: (fov >= 1.0).then(|| extent / 2.0 / (fov / 2.0).to_radians().tan() + extent / 2.0),
+            centre,
+            lens: Lens::Flat {
+                oblique: v.r_ang_ax.then(|| (turn.sin(), tilt.sin())),
+                s: 1.0,
+                at: (0.0, 0.0),
+            },
+        };
+        let seen: Vec<P3> = pts.iter().map(|p| cam.view(*p)).collect();
+        if seen.is_empty() {
+            return cam;
+        }
+        // §21.2.2.135 perspective is twice the field of view, that of the height of the plot.
+        if !v.r_ang_ax && v.perspective > 1 {
+            let f = h / 2.0 / (f64::from(v.perspective.min(240)) / 4.0).to_radians().tan();
+            let flat = |k: usize| seen.iter().map(|p| (p[k], p[2])).collect::<Vec<_>>();
+            let (xs, ys) = (flat(0), flat(1));
+            let size = |pts: &[(f64, f64)], d: f64| {
+                let s = centring(pts, d);
+                let (a, z) = span(pts.iter().map(|(v, z)| (v + s) / (d + z)));
+                f * (z - a)
+            };
+            let near = -span(seen.iter().map(|p| p[2])).0;
+            let reach = seen.iter().map(|p| dot(*p, *p).sqrt()).fold(1e-6, f64::max);
+            // The nearest eye that still takes in everything.
+            let (mut lo, mut hi) = (
+                near + 1e-3 * reach,
+                near + reach * (4.0 * f / w.min(h) + 4.0),
+            );
+            for _ in 0..50 {
+                let d = f64::midpoint(lo, hi);
+                if size(&xs, d) <= w && size(&ys, d) <= h {
+                    hi = d;
+                } else {
+                    lo = d;
+                }
+            }
+            cam.lens = Lens::Eye {
+                f,
+                d: hi,
+                shift: (centring(&xs, hi), centring(&ys, hi)),
+                at,
+            };
+            return cam;
+        }
+        let ((x0, x1), (y0, y1)) = (
+            span(seen.iter().map(|p| p[0])),
+            span(seen.iter().map(|p| p[1])),
+        );
+        let k = (w / (x1 - x0).max(1e-9)).min(h / (y1 - y0).max(1e-9));
+        if let Lens::Flat { s, at: to, .. } = &mut cam.lens {
+            *s = k;
+            *to = (
+                at.0 - f64::midpoint(x0, x1) * k,
+                at.1 + f64::midpoint(y0, y1) * k,
+            );
+        }
+        cam
+    }
+
+    /// The direction `v` of the scene as it is seen: turned about the vertical axis (rotY: the depth
+    /// recedes to the right), then tilted (rotX: seen from above, the far side shows higher).
+    fn turned(&self, v: P3) -> P3 {
+        let (st, ct) = self.turn.sin_cos();
+        let (sx, cx) = self.tilt.sin_cos();
+        let d = -v[0] * st + v[2] * ct;
+        [
+            v[0] * ct + v[2] * st,
+            v[1] * cx + d * sx,
+            d * cx - v[1] * sx,
+        ]
+    }
+
+    /// Position in the view (x right, y up, depth) of a scene point relative to the centre.
+    fn view(&self, p: P3) -> P3 {
+        let p = sub(p, self.centre);
+        if let Lens::Flat {
+            oblique: Some((ox, oy)),
+            ..
+        } = self.lens
+        {
+            return [p[0] + p[2] * ox, p[1] + p[2] * oy, p[2]];
+        }
+        self.turned(p)
+    }
+
+    /// Position on the page of a scene point.
+    pub(super) fn at(&self, p: P3) -> (f64, f64) {
+        let v = self.view(p);
+        match self.lens {
+            Lens::Flat { s, at, .. } => (at.0 + v[0] * s, at.1 - v[1] * s),
+            Lens::Eye { f, d, shift, at } => {
+                let k = f / (d + v[2]).max(d * 1e-3);
+                (at.0 + (v[0] + shift.0) * k, at.1 - (v[1] + shift.1) * k)
+            }
         }
     }
 
-    /// Screen position (x right, y up) and depth (larger: further away) of a scene point relative to
-    /// the centre of the scene.
-    pub(super) fn view(&self, p: P3) -> P3 {
-        if let Some((ox, oy)) = self.oblique {
-            return [p[0] + p[2] * ox, p[1] + p[2] * oy, p[2]];
-        }
+    /// Where the eye is in the scene, along each axis; far away for a parallel lens.
+    fn eye(&self) -> P3 {
+        let far = 1e6;
         let (st, ct) = self.turn.sin_cos();
         let (sx, cx) = self.tilt.sin_cos();
-        // Turn about the vertical axis (rotY: the depth recedes to the right), then tilt (rotX: seen
-        // from above, the far side shows higher).
-        let x = p[0] * ct + p[2] * st;
-        let d = -p[0] * st + p[2] * ct;
-        let up = p[1] * cx + d * sx;
-        let depth = d * cx - p[1] * sx;
-        match self.eye {
-            Some(e) => {
-                let k = e / (e + depth).max(e * 0.1);
-                [x * k, up * k, depth]
-            }
-            None => [x, up, depth],
-        }
+        // The view turned back.
+        let back = |v: P3| {
+            let d = v[1] * sx + v[2] * cx;
+            [
+                v[0] * ct - d * st,
+                v[1] * cx - v[2] * sx,
+                v[0] * st + d * ct,
+            ]
+        };
+        let v = match self.lens {
+            Lens::Flat {
+                oblique: Some((ox, oy)),
+                ..
+            } => [ox * far, oy * far, -far],
+            Lens::Flat { .. } => back([0.0, 0.0, -far]),
+            Lens::Eye { d, shift, .. } => back([-shift.0, -shift.1, -d]),
+        };
+        [
+            v[0] + self.centre[0],
+            v[1] + self.centre[1],
+            v[2] + self.centre[2],
+        ]
     }
 }
 
@@ -100,8 +242,17 @@ pub(super) struct Face {
     out: Option<P3>,
     /// Only the outline (surface wireframe).
     wire: bool,
-    /// Drawn in its own colour, unlit (walls and floor).
-    flat: bool,
+    lit: Lit,
+}
+
+/// What the light does to a face.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Lit {
+    /// By the direction in the scene, however it is turned: 1 for fronts and backs, .753 for tops and
+    /// bottoms, .627 for sides (columns, bars and areas).
+    Axes,
+    /// By a lamp beside the viewer (pies, tapes, surfaces).
+    Lamp,
 }
 
 impl Face {
@@ -111,14 +262,7 @@ impl Face {
             color,
             out: Some(out),
             wire: false,
-            flat: false,
-        }
-    }
-
-    fn wall(pts: Vec<P3>, color: Rgba) -> Face {
-        Face {
-            flat: true,
-            ..Face::open(pts, color)
+            lit: Lit::Axes,
         }
     }
 
@@ -128,7 +272,7 @@ impl Face {
             color,
             out: None,
             wire: false,
-            flat: false,
+            lit: Lit::Lamp,
         }
     }
 }
@@ -155,16 +299,24 @@ fn shoelace(p: &[(f64, f64)]) -> f64 {
         / 2.0
 }
 
-/// Towards the light: from the upper left, in front.
-const LIGHT: P3 = [-0.42, 0.72, -0.55];
-
-fn shade(c: Rgba, n: P3) -> Rgba {
-    let l = norm(LIGHT);
-    // The front (0, 0, −1) keeps its colour; faces turned from the light get darker.
-    let front = -l[2];
-    let k = (0.55 + 0.45 * dot(n, l).max(0.0) / front).min(1.2);
+/// A colour `k` times as bright.
+fn scaled(c: Rgba, k: f64) -> Rgba {
     let ch = |v: u8| (f64::from(v) * k).round().clamp(0.0, 255.0) as u8;
     Rgba(ch(c.0), ch(c.1), ch(c.2), c.3)
+}
+
+/// The colour of a face with the outward direction `n`.
+fn shade(c: Rgba, n: P3, lit: Lit, cam: &Cam) -> Rgba {
+    let n = norm(n);
+    let k = match lit {
+        Lit::Axes => 0.627 * n[0] * n[0] + 0.753 * n[1] * n[1] + n[2] * n[2],
+        Lit::Lamp => {
+            // Fitted to the rims and tops of pies seen from 10° to 80° above.
+            let v = cam.turned(n);
+            0.394 + (-0.42 * v[0] + 0.434 * v[1] - 0.433 * v[2]).max(0.0)
+        }
+    };
+    scaled(c, k)
 }
 
 /// A projected face ready to draw.
@@ -174,145 +326,110 @@ struct Drawn {
     wire: bool,
 }
 
-/// Projects `groups` of faces (drawn group after group; within a group the solids are sorted back to
-/// front by their faces' depth) and fits the drawing into `[l, t, r, b]`. Returns the commands and the
-/// fitting map of scene points (relative to `centre`) to the page.
-pub(super) struct Scene {
-    pub cam: Cam,
-    pub centre: P3,
-    /// (groups of objects; each object a list of faces).
-    pub groups: Vec<Vec<Vec<Face>>>,
+/// One solid: its faces and its place, by which the solids are sorted.
+#[derive(Debug, Clone)]
+pub(super) struct Solid {
+    /// Place along the axes in the order in which they part the solids: depth first, …
+    place: P3,
+    faces: Vec<Face>,
 }
 
-/// Maps projected points into the plot rect.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Fit {
-    s: f64,
-    ox: f64,
-    oy: f64,
-}
-
-impl Fit {
-    pub(super) fn at(&self, cam: &Cam, centre: P3, p: P3) -> (f64, f64) {
-        let v = cam.view([p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]]);
-        (self.ox + v[0] * self.s, self.oy - v[1] * self.s)
-    }
-}
-
-impl Scene {
-    fn project(&self, p: P3) -> P3 {
-        self.cam.view([
-            p[0] - self.centre[0],
-            p[1] - self.centre[1],
-            p[2] - self.centre[2],
-        ])
-    }
-
-    /// Fits the scene into `[l, t, r, b]` and draws it.
-    pub(super) fn draw(&self, [l, t, r, b]: [f64; 4], out: &mut Vec<Command>) -> Fit {
-        let mut lo = (f64::MAX, f64::MAX);
-        let mut hi = (f64::MIN, f64::MIN);
-        for p in self.groups.iter().flatten().flatten().flat_map(|f| &f.pts) {
-            let v = self.project(*p);
-            lo = (lo.0.min(v[0]), lo.1.min(v[1]));
-            hi = (hi.0.max(v[0]), hi.1.max(v[1]));
-        }
-        if lo.0 > hi.0 {
-            return Fit {
-                s: 1.0,
-                ox: l,
-                oy: b,
-            };
-        }
-        let s = ((r - l) / (hi.0 - lo.0).max(1e-9))
-            .min((b - t) / (hi.1 - lo.1).max(1e-9))
-            .max(1e-6);
-        let fit = Fit {
-            s,
-            ox: f64::midpoint(l, r) - f64::midpoint(lo.0, hi.0) * s,
-            oy: f64::midpoint(t, b) + f64::midpoint(lo.1, hi.1) * s,
-        };
-        for group in &self.groups {
-            // Objects back to front by their mean depth.
-            let mut objs: Vec<(f64, Vec<Drawn>, Vec<f64>)> = Vec::new();
-            for obj in group {
-                let mut drawn = Vec::new();
-                let mut depths = Vec::new();
-                let mut sum = 0.0;
-                let mut n = 0.0;
-                for f in obj {
-                    let vp: Vec<P3> = f.pts.iter().map(|p| self.project(*p)).collect();
-                    let d = vp.iter().map(|v| v[2]).sum::<f64>() / vp.len().max(1) as f64;
-                    sum += d;
-                    n += 1.0;
-                    let screen: Vec<(f64, f64)> = vp
-                        .iter()
-                        .map(|v| (fit.ox + v[0] * s, fit.oy - v[1] * s))
-                        .collect();
-                    if let Some(o) = f.out {
-                        // Orient the polygon about its outward direction; seen from that side it
-                        // turns clockwise in (x, up) — counter-clockwise on the page (y down).
-                        let nw = newell(&f.pts);
-                        let flip = dot(nw, o) < 0.0;
-                        let area = shoelace(&screen);
-                        // On the page (y down) a face seen from outside has a positive area.
-                        let seen = if flip { area < 0.0 } else { area > 0.0 };
-                        if !seen || area.abs() < 1e-9 {
-                            continue;
-                        }
+/// Draws `solids` back to front. Each axis of `order` (indices of scene axes) parts them all, so that
+/// the distance from the eye along the first in which two differ tells which is behind.
+fn draw_solids(
+    cam: &Cam,
+    solids: Vec<Solid>,
+    order: [usize; 3],
+    edge: Option<Rgba>,
+    out: &mut Vec<Command>,
+) {
+    let eye = cam.eye();
+    let mut objs: Vec<(P3, Vec<Drawn>)> = Vec::new();
+    for o in solids {
+        let mut drawn: Vec<(f64, Drawn)> = Vec::new();
+        for f in &o.faces {
+            let depth =
+                f.pts.iter().map(|p| cam.view(*p)[2]).sum::<f64>() / f.pts.len().max(1) as f64;
+            let screen: Vec<(f64, f64)> = f.pts.iter().map(|p| cam.at(*p)).collect();
+            let nw = newell(&f.pts);
+            // On the page (y down) a face seen from its outer side has a positive area.
+            let area = shoelace(&screen);
+            let n = match f.out {
+                Some(d) => {
+                    let flip = dot(nw, d) < 0.0;
+                    let seen = if flip { area < 0.0 } else { area > 0.0 };
+                    if !seen || area.abs() < 1e-9 {
+                        continue;
                     }
-                    // A closed solid's face is lit on its outer side, a two-sided face on the side
-                    // the viewer sees.
-                    let nw = norm(newell(&f.pts));
-                    let keep = f.out.map_or(shoelace(&screen) > 0.0, |o| dot(nw, o) >= 0.0);
-                    let n = if keep { nw } else { [-nw[0], -nw[1], -nw[2]] };
-                    depths.push(d);
-                    drawn.push(Drawn {
-                        pts: screen,
-                        color: if f.wire || f.flat {
-                            f.color
-                        } else {
-                            shade(f.color, n)
-                        },
-                        wire: f.wire,
-                    });
+                    if flip {
+                        [-nw[0], -nw[1], -nw[2]]
+                    } else {
+                        nw
+                    }
                 }
-                objs.push((if n > 0.0 { sum / n } else { 0.0 }, drawn, depths));
-            }
-            objs.sort_by(|a, b| b.0.total_cmp(&a.0));
-            for (_, drawn, depths) in objs {
-                let mut order: Vec<usize> = (0..drawn.len()).collect();
-                order.sort_by(|a, b| depths[*b].total_cmp(&depths[*a]));
-                for i in order {
-                    let d = &drawn[i];
-                    let mut segs: Vec<PathSeg> = d
-                        .pts
-                        .iter()
-                        .enumerate()
-                        .map(|(k, (x, y))| {
-                            if k == 0 {
-                                PathSeg::M(*x as f32, *y as f32)
-                            } else {
-                                PathSeg::L(*x as f32, *y as f32)
-                            }
-                        })
-                        .collect();
-                    segs.push(PathSeg::Z);
-                    out.push(Command::Path {
-                        segs,
-                        fill: (!d.wire).then_some(Paint::Solid { color: d.color }),
-                        stroke: Some(Stroke {
-                            width: if d.wire { 1.0 } else { 0.35 },
-                            color: d.color,
-                            dash: vec![],
-                            cap: "butt".into(),
-                            join: "round".into(),
-                        }),
-                    });
-                }
-            }
+                // A two-sided face is lit on the side that is seen.
+                None if area > 0.0 => nw,
+                None => [-nw[0], -nw[1], -nw[2]],
+            };
+            drawn.push((
+                depth,
+                Drawn {
+                    pts: screen,
+                    color: if f.wire {
+                        f.color
+                    } else {
+                        shade(f.color, n, f.lit, cam)
+                    },
+                    wire: f.wire,
+                },
+            ));
         }
-        fit
+        drawn.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let far = order.map(|k| (o.place[k] - eye[k]).abs());
+        objs.push((far, drawn.into_iter().map(|d| d.1).collect()));
+    }
+    objs.sort_by(|a, b| {
+        (0..3)
+            .find(|k| (a.0[*k] - b.0[*k]).abs() > 1e-6)
+            .map_or(std::cmp::Ordering::Equal, |k| b.0[k].total_cmp(&a.0[k]))
+    });
+    for d in objs.into_iter().flat_map(|o| o.1) {
+        let mut segs = path(&d.pts);
+        segs.push(PathSeg::Z);
+        let (width, color) = match edge {
+            _ if d.wire => (1.0, d.color),
+            Some(c) => (0.75, c),
+            // Closes the seams between the faces.
+            None => (0.35, d.color),
+        };
+        out.push(Command::Path {
+            segs,
+            fill: (!d.wire).then_some(Paint::Solid { color: d.color }),
+            stroke: Some(stroke(color, width)),
+        });
+    }
+}
+
+fn path(pts: &[(f64, f64)]) -> Vec<PathSeg> {
+    pts.iter()
+        .enumerate()
+        .map(|(k, (x, y))| {
+            if k == 0 {
+                PathSeg::M(*x as f32, *y as f32)
+            } else {
+                PathSeg::L(*x as f32, *y as f32)
+            }
+        })
+        .collect()
+}
+
+fn stroke(color: Rgba, width: f32) -> Stroke {
+    Stroke {
+        width,
+        color,
+        dash: vec![],
+        cap: "butt".into(),
+        join: "round".into(),
     }
 }
 
@@ -385,109 +502,320 @@ fn prism(
     }
 }
 
-/// Value range and tick step of the plotted values (stacked groups summed, percent groups 0..100).
-fn value_range(plot: &ChartPlot, ss: &[Ser], wall: f64, font: f64) -> (f64, f64, f64) {
+/// The scale of the value axis of `plot` along a wall `length` points long, of which each label takes
+/// `room`: nothing is free above the data; without a stack a narrow band away from zero keeps its own
+/// minimum (measured on 3-D columns, bars, lines, areas and surfaces).
+fn value_scale(
+    plot: &ChartPlot,
+    ss: &[Ser],
+    axes: &ChartAxes,
+    (length, room): (f64, f64),
+) -> elements::ValScale {
+    let percent =
+        plot.grouping.as_deref() == Some("percentStacked") && plot.kind != ChartKind::Line;
     let n = ss.iter().map(|s| s.vals.len()).max().unwrap_or(0);
-    let stacked = matches!(plot.grouping.as_deref(), Some("stacked" | "percentStacked"))
-        && plot.kind != ChartKind::Line;
-    let (mut lo, mut hi) = (0.0f64, 0.0f64);
-    if plot.grouping.as_deref() == Some("percentStacked") && plot.kind != ChartKind::Line {
-        hi = 100.0;
-    } else if stacked {
+    let (mut lo, mut hi, mut low) = (0.0_f64, 0.0_f64, f64::INFINITY);
+    if percent {
+        (hi, low) = (100.0, 0.0);
+    } else if stacks(plot) {
         for i in 0..n {
-            let (mut pos, mut neg) = (0.0, 0.0);
-            for s in ss {
-                match s.vals.get(i).copied().flatten() {
-                    Some(v) if v >= 0.0 => pos += v,
-                    Some(v) => neg += v,
-                    None => {}
-                }
-            }
-            hi = hi.max(pos);
-            lo = lo.min(neg);
+            let vs = || ss.iter().filter_map(|s| s.vals.get(i).copied().flatten());
+            hi = hi.max(vs().filter(|v| *v > 0.0).sum());
+            lo = lo.min(vs().filter(|v| *v < 0.0).sum());
         }
+        low = lo;
     } else {
         for v in ss.iter().flat_map(|s| s.vals.iter().flatten()) {
             hi = hi.max(*v);
             lo = lo.min(*v);
+            low = low.min(*v);
         }
     }
-    if plot.kind == ChartKind::Surface {
-        // A surface starts at its lowest value, not at zero.
-        let vals: Vec<f64> = ss
-            .iter()
-            .flat_map(|s| s.vals.iter().flatten().copied())
-            .collect();
-        if let Some(m) = vals.iter().copied().reduce(f64::min) {
-            lo = m;
+    let share = |v: Option<f64>| v.map(|v| if percent { v * 100.0 } else { v });
+    let (min, max, unit) = (share(axes.min), share(axes.max), share(axes.val.major_unit));
+    if min.is_none() && max.is_none() && unit.is_none() && axes.log_base.is_none() {
+        if let Some(s) = scales::tight_scale(low.min(hi), hi, length, room) {
+            return scales::fixed(s);
         }
     }
-    // Nothing is free above the data; without a stack a narrow band away from zero keeps its own
-    // minimum (measured on 3-D columns, bars, lines and areas).
-    if plot.kind != ChartKind::Surface {
-        let low = if stacked {
-            lo
-        } else {
-            ss.iter()
-                .flat_map(|s| s.vals.iter().flatten().copied())
-                .fold(f64::INFINITY, f64::min)
-        };
-        let room = super::scales::WALL_EM * font;
-        if let Some(s) = super::scales::tight_scale(low.min(hi), hi, wall, room) {
-            return s;
-        }
-    }
-    let step = nice_step((hi - lo).max(1e-9), 5.0);
-    let lo = (lo / step).floor() * step;
-    let hi = ((hi / step).ceil() * step).max(lo + step);
-    (lo, hi, step)
+    let positive = ss
+        .iter()
+        .flat_map(|s| s.vals.iter().flatten().copied())
+        .filter(|v| *v > 0.0)
+        .fold(f64::MAX, f64::min);
+    elements::val_scale(
+        lo,
+        hi.max(lo + 1e-9),
+        positive,
+        (min, max),
+        axes.log_base,
+        unit,
+    )
 }
 
-/// Draws a 3-D chart group `plot` with its series `ss` into `area`.
+/// The value axis of a surface in a chart `h` points high: its divisions are the bands of the legend,
+/// which stands before the walls do.
+pub(super) fn surface_scale(
+    plot: &ChartPlot,
+    ss: &[Ser],
+    axes: &ChartAxes,
+    h: f64,
+    font: f64,
+) -> elements::ValScale {
+    value_scale(plot, ss, axes, (0.39 * h, scales::WALL_EM * font))
+}
+
+/// The series stand on each other.
+fn stacks(plot: &ChartPlot) -> bool {
+    super::stacked(plot) && plot.kind != ChartKind::Line
+}
+
+/// Size of the scene in category widths: height of the value axis and depth, for `n` categories and
+/// `k` series, `ratio` being the height of the plot against its width (measured, see the module).
+fn proportions(
+    plot: &ChartPlot,
+    view: &View3D,
+    (n, k, edges): (usize, usize, bool),
+    ratio: f64,
+    gap: f64,
+) -> (f64, f64) {
+    let (nf, kf) = (n.max(1) as f64, k.max(1) as f64);
+    let deep = f64::from(view.depth_percent.clamp(20, 2000)) / 100.0;
+    let side_by_side = plot.kind == ChartKind::Bar && plot.grouping.as_deref() != Some("standard");
+    let (high, depth) = if side_by_side {
+        // The bars are as deep as wide, with §21.2.2.74 gapDepth around them.
+        let bars = if stacks(plot) { 1.0 } else { kf };
+        (1.0, (1.0 + gap_depth(plot)) / (bars + gap) * deep)
+    } else {
+        let rows = if stacks(plot) { 1.0 } else { kf };
+        // Points that stand on the edges span one step less.
+        let steps = if edges { (nf - 1.0).max(1.0) } else { nf };
+        (
+            if stacks(plot) {
+                steps / nf
+            } else {
+                f64::midpoint(steps, kf).floor().max(1.0) / nf.max(kf)
+            },
+            nf * nf.min(rows) / nf.max(rows) * deep,
+        )
+    };
+    // §21.2.2.79 hPercent of the width.
+    let height = nf
+        * high
+        * view
+            .h_percent
+            .map_or(ratio, |h| 1.04 * f64::from(h) / 100.0);
+    (height, depth)
+}
+
+fn gap_depth(plot: &ChartPlot) -> f64 {
+    f64::from(plot.gap_depth.unwrap_or(150).min(500)) / 100.0
+}
+
+/// Cuts the polygon `pts` (points with their values) to the values from `lo` to `hi`.
+fn band_part(pts: &[(P3, f64)], lo: f64, hi: f64) -> Vec<(P3, f64)> {
+    let half = |pts: &[(P3, f64)], at: f64, up: bool| {
+        let inside = |v: f64| if up { v >= at } else { v <= at };
+        let mut out = Vec::new();
+        for i in 0..pts.len() {
+            let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+            if inside(a.1) {
+                out.push(a);
+            }
+            if inside(a.1) != inside(b.1) {
+                let t = (at - a.1) / (b.1 - a.1);
+                let p = [0, 1, 2].map(|k| a.0[k] + (b.0[k] - a.0[k]) * t);
+                out.push((p, at));
+            }
+        }
+        out
+    };
+    half(&half(pts, lo, true), hi, false)
+}
+
+/// Draws a 3-D chart group `plot` with its series `ss` into `area`; `bands` is the scale of a surface
+/// ([`surface_scale`]).
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub(super) fn draw(
     plot: &ChartPlot,
     ss: &[Ser],
     view: &View3D,
+    (chart_axes, bands): (&ChartAxes, Option<elements::ValScale>),
     [l, t, r, b]: [f64; 4],
-    font: f64,
+    (font, look): (f64, &Look),
     locale: &Locale,
     color: &ColorFn<'_>,
     label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
     if plot.kind == ChartKind::Pie {
-        draw_pie(ss.first(), view, [l, t, r, b], out);
+        draw_pie(ss.first(), view, [l, t, r, b], look.outline, out);
         return;
     }
     let n = ss.iter().map(|s| s.vals.len()).max().unwrap_or(0);
     if n == 0 {
         return;
     }
-    let grouping = plot.grouping.as_deref().unwrap_or(match plot.kind {
-        ChartKind::Bar => "clustered",
-        _ => "standard",
-    });
     let horizontal = plot.kind == ChartKind::Bar && plot.bar_dir.as_deref() == Some("bar");
-    let percent = grouping == "percentStacked" && plot.kind != ChartKind::Line;
-    let stacked = matches!(grouping, "stacked" | "percentStacked") && plot.kind != ChartKind::Line;
-    // Series one behind the other: line and surface groups, standard bar / area groups.
-    let rows_each = matches!(plot.kind, ChartKind::Line | ChartKind::Surface)
-        || (grouping == "standard" && !stacked);
+    let stacked = stacks(plot);
+    let percent = stacked && plot.grouping.as_deref() == Some("percentStacked");
+    // Series one behind the other: line and surface groups, standard bar and area groups.
+    let rows_each = match plot.kind {
+        ChartKind::Bar => plot.grouping.as_deref() == Some("standard"),
+        _ => !stacked,
+    };
     let rows = if rows_each { ss.len().max(1) } else { 1 };
     let nf = n as f64;
-    let rd = f64::from(view.depth_percent.clamp(20, 2000)) / 100.0;
-    let depth = rows as f64 * rd;
-    // Height of the value axis in category widths (§21.2.2.79 hPercent, else from the plot's shape).
-    let (pw, ph) = ((r - l).max(1.0), (b - t).max(1.0));
-    let aspect = if horizontal { pw / ph } else { ph / pw };
-    let height = view
-        .h_percent
-        .map_or(nf * aspect.clamp(0.35, 1.6) * 0.85, |h| {
-            nf * f64::from(h) / 100.0
-        });
-    let (vmin, vmax, step) = value_range(plot, ss, b - t, font);
-    let vs = |v: f64| (v - vmin) / (vmax - vmin) * height;
+    // Lines, areas and surfaces from the first category to the last (§21.2.2.32 `midCat`).
+    let edges = n > 1
+        && match plot.kind {
+            ChartKind::Surface => true,
+            ChartKind::Bar => false,
+            _ => chart_axes.val.cross_mid,
+        };
+    let cx = |i: usize| {
+        if edges {
+            i as f64 * nf / (nf - 1.0)
+        } else {
+            i as f64 + 0.5
+        }
+    };
+    let cats: Vec<String> = (0..n)
+        .map(|i| {
+            ss.iter()
+                .find_map(|s| s.cats.get(i).filter(|c| !c.is_empty()).cloned())
+                .unwrap_or_else(|| (i + 1).to_string())
+        })
+        .collect();
+    let shown =
+        |o: &bo_model::sheet::AxisOptions| !o.deleted && o.label_pos.as_deref() != Some("none");
+    let (val_labels, cat_labels) = (shown(&chart_axes.val), shown(&chart_axes.cat));
+    // From straight above there is no value axis.
+    let top_view = !view.r_ang_ax && view.rot_x.abs() > 85;
+    let val_labels = val_labels && !top_view;
+    let text_of = |v: f64| {
+        if percent {
+            elements::fmt_share(v, &chart_axes.val, locale)
+        } else {
+            elements::fmt_tick(v, &chart_axes.val, locale)
+        }
+    };
+    // The room around the plot is that of a flat chart; names of series stand at the right.
+    let gap = auto_layout::label_gap(font);
+    let wide = |label: &mut LabelFn<'_>, i: usize| text_width(label, &cats[i], font);
+    let row_names = if rows > 1 {
+        ss.iter()
+            .fold(0.0_f64, |w, s| w.max(text_width(label, &s.name, font)))
+            + 0.1 * font
+    } else {
+        0.0
+    };
+    let below = if look.page || !look.classic {
+        auto_layout::labels_below(font)
+    } else {
+        1.486 * font + 8.66
+    };
+    let level = if if horizontal { val_labels } else { cat_labels } {
+        below
+    } else {
+        0.0
+    };
+    let lay = |scale: &elements::ValScale, label: &mut LabelFn<'_>| -> [f64; 4] {
+        let vals = if val_labels {
+            scale.ticks().into_iter().fold(0.0_f64, |w, v| {
+                w.max(text_width(label, &text_of(scale.untf(v)), font))
+            })
+        } else {
+            0.0
+        };
+        let side = |w: f64| if w > 0.0 { w + gap } else { 0.0 };
+        let (left, right) = if horizontal {
+            let names = if cat_labels {
+                (0..n)
+                    .fold(0.0_f64, |w, i| w.max(wide(label, i)))
+                    .min((r - l) * 0.4)
+            } else {
+                0.0
+            };
+            (side(names), vals / 2.0)
+        } else if edges && cat_labels {
+            (
+                side(vals).max(wide(label, 0) / 2.0),
+                row_names.max(wide(label, n - 1) / 2.0),
+            )
+        } else {
+            (side(vals), row_names)
+        };
+        let top = t + if val_labels {
+            auto_layout::half_label(font)
+        } else {
+            0.0
+        };
+        [
+            l + left,
+            top,
+            (r - right).max(l + left + 1.0),
+            (b - level).max(top + 1.0),
+        ]
+    };
+    let set_up = |[pl, pt, pr, pb]: [f64; 4]| {
+        let (height, depth) = proportions(
+            plot,
+            view,
+            (n, ss.len(), edges),
+            (pb - pt) / (pr - pl),
+            look.gap,
+        );
+        let (sw, sh) = if horizontal {
+            // The value axis runs across.
+            (nf * nf / height, nf)
+        } else {
+            (nf, height)
+        };
+        let corners: Vec<P3> = (0..8)
+            .map(|k| {
+                [
+                    if k & 1 == 0 { 0.0 } else { sw },
+                    if k & 2 == 0 { 0.0 } else { sh },
+                    if k & 4 == 0 { 0.0 } else { depth },
+                ]
+            })
+            .collect();
+        // Free space between the scene and the plot area.
+        let m = if view.r_ang_ax {
+            [1.5, 3.4, 2.4, 0.5]
+        } else {
+            [5.5, 5.4, 4.5, 2.5]
+        };
+        let area = [pl + m[0], pt + m[1], pr - m[2], pb - m[3]];
+        let cam = Cam::new(view, [sw / 2.0, sh / 2.0, depth / 2.0], &corners, area);
+        (cam, if horizontal { sw } else { sh }, depth)
+    };
+    let room = if horizontal {
+        scales::BAR_LABEL_EM
+    } else {
+        scales::WALL_EM
+    } * font;
+    // The walls depend on the width of the labels, these on the length of the walls.
+    let mut scale = bands.unwrap_or_else(|| value_scale(plot, ss, chart_axes, (b - t, room)));
+    let mut area = lay(&scale, label);
+    let (mut cam, mut height, mut depth) = set_up(area);
+    if bands.is_none() {
+        for _ in 0..2 {
+            let (a, z) = if horizontal {
+                (cam.at([0.0; 3]), cam.at([height, 0.0, 0.0]))
+            } else {
+                (cam.at([0.0; 3]), cam.at([0.0, height, 0.0]))
+            };
+            let length = (a.0 - z.0).hypot(a.1 - z.1);
+            scale = value_scale(plot, ss, chart_axes, (length, room));
+            area = lay(&scale, label);
+            (cam, height, depth) = set_up(area);
+        }
+    }
+    let rd = depth / rows as f64;
+    let (vmin, vmax) = (scale.untf(scale.lo), scale.untf(scale.hi));
+    let vs = |v: f64| scale.pos(v).clamp(0.0, 1.0) * height;
     // Logical (category, value, depth) → scene.
     let axes = move |p: P3| -> P3 {
         if horizontal {
@@ -497,48 +825,89 @@ pub(super) fn draw(
             p
         }
     };
-    let (sw, sh) = if horizontal {
+    let base = if scale.log.is_some() { 0.0 } else { vs(0.0) };
+    let q = |a: P3, b: P3, c: P3, d: P3| vec![axes(a), axes(b), axes(c), axes(d)];
+    let at = |p: P3| cam.at(axes(p));
+    // The walls behind the scene: at the back or the front, at the left or the right.
+    let turned = f64::from(view.rot_y % 360);
+    let behind = !(90.0..=270.0).contains(&turned) || view.r_ang_ax;
+    let (z_near, z_far) = if behind { (0.0, depth) } else { (depth, 0.0) };
+    let at_left = turned <= 180.0;
+    let (across, inner) = if horizontal {
         (height, nf)
     } else {
         (nf, height)
     };
-    let centre = [sw / 2.0, sh / 2.0, depth / 2.0];
-    // Walls, floor and the value grid on them.
-    // Without properties of their own they have no fill.
-    let wall = Rgba(0xFF, 0xFF, 0xFF, 0);
-    let floor = wall;
-    let mut walls: Vec<Vec<Face>> = Vec::new();
-    let base = vs(vmin.max(0.0).min(vmax));
-    let q = |a: P3, b: P3, c: P3, d: P3| vec![axes(a), axes(b), axes(c), axes(d)];
-    walls.push(vec![Face::wall(
-        q(
-            [0.0, 0.0, 0.0],
-            [nf, 0.0, 0.0],
-            [nf, 0.0, depth],
-            [0.0, 0.0, depth],
-        ),
-        floor,
-    )]);
-    walls.push(vec![Face::wall(
-        q(
-            [0.0, 0.0, depth],
-            [nf, 0.0, depth],
-            [nf, height, depth],
-            [0.0, height, depth],
-        ),
-        wall,
-    )]);
-    walls.push(vec![Face::wall(
-        q(
-            [0.0, 0.0, 0.0],
-            [0.0, 0.0, depth],
-            [0.0, height, depth],
-            [0.0, height, 0.0],
-        ),
-        wall,
-    )]);
+    let (x_wall, x_open) = if at_left {
+        (0.0, across)
+    } else {
+        (across, 0.0)
+    };
+    let line = |pts: &[(f64, f64)], c: Rgba, w: f32| Command::Path {
+        segs: path(pts),
+        fill: None,
+        stroke: Some(stroke(c, w)),
+    };
+    // Grid lines along the wall (or the floor, under bars) and the back.
+    let text_gap = auto_layout::text_gap(font);
+    for tv in scale.ticks() {
+        let v = scale.untf(tv);
+        let y = scale.frac(tv) * height;
+        let pts = if horizontal {
+            [
+                cam.at([y, 0.0, z_near]),
+                cam.at([y, 0.0, z_far]),
+                cam.at([y, inner, z_far]),
+            ]
+        } else {
+            [
+                cam.at([x_wall, y, z_near]),
+                cam.at([x_wall, y, z_far]),
+                cam.at([x_open, y, z_far]),
+            ]
+        };
+        if look.val_grid && !top_view {
+            out.push(line(&pts, GRID, 0.75));
+        }
+        if !val_labels {
+            continue;
+        }
+        let (x, y) = pts[0];
+        let half = 0.8 * font;
+        if horizontal {
+            let mid = y + auto_layout::label_middle(font);
+            let r = [x - font * 4.0, mid - half, x + font * 4.0, mid + half];
+            label(&text_of(v), r, Align::Center, font, TEXT, out);
+        } else {
+            let y = y - auto_layout::LIFT * font;
+            let (r, side) = if at_left {
+                (
+                    [x - font * 12.0, y - half, x - text_gap, y + half],
+                    Align::Right,
+                )
+            } else {
+                (
+                    [x + text_gap, y - half, x + font * 12.0, y + half],
+                    Align::Left,
+                )
+            };
+            label(&text_of(v), r, side, font, TEXT, out);
+        }
+    }
+    // The lines of the category and the series axis at the edges of the floor.
+    if chart_axes.cat.line.unwrap_or(true) && !chart_axes.cat.deleted {
+        let mut edge = vec![at([0.0, base, z_near]), at([nf, base, z_near])];
+        if !at_left {
+            edge.reverse();
+        }
+        if rows > 1 && !horizontal {
+            edge.push(at([x_open, base, z_far]));
+        }
+        out.push(line(&edge, AXIS, 0.75));
+    }
     // Objects.
-    let mut objs: Vec<Vec<Face>> = Vec::new();
+    let mut objs: Vec<Solid> = Vec::new();
+    let place = |x: f64, y: f64, z: f64| axes([x, y, z]);
     let shape = plot.style.as_deref().unwrap_or("box");
     let (sides, taper) = match shape {
         "cylinder" => (24, 1.0),
@@ -562,14 +931,15 @@ pub(super) fn draw(
             } else {
                 ss.len().max(1)
             };
-            // §21.2.2.75 gapWidth 150 %: the gap is one and a half bars wide.
-            let bw = 1.0 / (per_slot as f64 + 1.5);
+            // §21.2.2.75 gapWidth in bars.
+            let bw = 1.0 / (per_slot as f64 + look.gap);
+            // §21.2.2.74 gapDepth: half before and half behind the bar.
+            let hz = rd / (1.0 + gap_depth(plot)) / 2.0;
             let mut pos = vec![0.0; n];
             let mut neg = vec![0.0; n];
             for (j, s) in ss.iter().enumerate() {
                 let row = if rows_each { j } else { 0 };
                 let cz = (row as f64 + 0.5) * rd;
-                let hz = (rd * 0.6).min(bw * 1.2) / 2.0;
                 for i in 0..n {
                     let Some(mut v) = s.vals.get(i).copied().flatten() else {
                         continue;
@@ -578,7 +948,7 @@ pub(super) fn draw(
                         v = v / totals[i] * 100.0;
                     }
                     let cx = if per_slot > 1 {
-                        i as f64 + bw * (0.75 + j as f64 + 0.5)
+                        i as f64 + bw * (look.gap / 2.0 + j as f64 + 0.5)
                     } else {
                         i as f64 + 0.5
                     };
@@ -611,54 +981,39 @@ pub(super) fn draw(
                         &axes,
                         &mut faces,
                     );
-                    objs.push(faces);
+                    objs.push(Solid {
+                        place: place(cx, f64::midpoint(y0, y1), cz),
+                        faces,
+                    });
                 }
             }
         }
         ChartKind::Line => {
+            // A tape along each row.
+            let half = rd / (1.0 + gap_depth(plot)) / 2.0;
             for (j, s) in ss.iter().enumerate() {
-                let (z0, z1) = ((j as f64 + 0.3) * rd, (j as f64 + 0.7) * rd);
-                let pts: Vec<Option<(f64, f64)>> = (0..n)
-                    .map(|i| {
-                        s.vals
-                            .get(i)
-                            .copied()
-                            .flatten()
-                            .map(|v| (i as f64 + 0.5, vs(v.clamp(vmin, vmax))))
-                    })
-                    .collect();
-                // A tape: each segment a thin slab (top, bottom, front and back) of the row's depth.
-                let th = height * 0.035;
-                for w in pts.windows(2) {
-                    if let (Some(a), Some(c)) = (w[0], w[1]) {
-                        let up = [-(c.1 - a.1), c.0 - a.0, 0.0];
-                        let mut faces = Vec::new();
-                        for (y, o) in [(th, up), (0.0, [-up[0], -up[1], 0.0])] {
-                            faces.push(Face::solid(
-                                q(
-                                    [a.0, a.1 + y, z0],
-                                    [c.0, c.1 + y, z0],
-                                    [c.0, c.1 + y, z1],
-                                    [a.0, a.1 + y, z1],
-                                ),
-                                s.color,
-                                axes_dir(&axes, o),
-                            ));
-                        }
-                        for (z, o) in [(z0, -1.0), (z1, 1.0)] {
-                            faces.push(Face::solid(
-                                q(
-                                    [a.0, a.1, z],
-                                    [c.0, c.1, z],
-                                    [c.0, c.1 + th, z],
-                                    [a.0, a.1 + th, z],
-                                ),
-                                s.color,
-                                axes_dir(&axes, [0.0, 0.0, o]),
-                            ));
-                        }
-                        objs.push(faces);
-                    }
+                let z = (j as f64 + 0.5) * rd;
+                let (z0, z1) = (z - half, z + half);
+                let point = |i: usize| {
+                    let v = s.vals.get(i).copied().flatten()?;
+                    Some((cx(i), vs(v)))
+                };
+                for i in 1..n {
+                    let (Some(a), Some(c)) = (point(i - 1), point(i)) else {
+                        continue;
+                    };
+                    objs.push(Solid {
+                        place: place(f64::midpoint(a.0, c.0), f64::midpoint(a.1, c.1), z),
+                        faces: vec![Face::open(
+                            q(
+                                [a.0, a.1, z0],
+                                [c.0, c.1, z0],
+                                [c.0, c.1, z1],
+                                [a.0, a.1, z1],
+                            ),
+                            s.color,
+                        )],
+                    });
                 }
             }
         }
@@ -666,7 +1021,9 @@ pub(super) fn draw(
             let mut acc = vec![0.0; n];
             for (j, s) in ss.iter().enumerate() {
                 let row = if rows_each { j } else { 0 };
-                let (z0, z1) = ((row as f64 + 0.2) * rd, (row as f64 + 0.8) * rd);
+                let half = rd / (1.0 + gap_depth(plot)) / 2.0;
+                let z = (row as f64 + 0.5) * rd;
+                let (z0, z1) = (z - half, z + half);
                 let mut lower = Vec::with_capacity(n);
                 let mut upper = Vec::with_capacity(n);
                 for i in 0..n {
@@ -678,7 +1035,7 @@ pub(super) fn draw(
                     if stacked {
                         acc[i] += v;
                     }
-                    let x = i as f64 + 0.5;
+                    let x = cx(i);
                     lower.push((x, vs(from.clamp(vmin, vmax))));
                     upper.push((x, vs((from + v).clamp(vmin, vmax))));
                 }
@@ -728,205 +1085,99 @@ pub(super) fn draw(
                         axes_dir(&axes, [side, 0.0, 0.0]),
                     ));
                 }
-                objs.push(faces);
+                let mid = f64::midpoint(vs(acc[0]), 0.0) + j as f64 * 1e-3;
+                objs.push(Solid {
+                    place: place(nf / 2.0, mid, z),
+                    faces,
+                });
             }
         }
         ChartKind::Surface => {
-            let bands = surface_bands(ss);
-            let band_of = |v: f64| {
-                bands
-                    .iter()
-                    .position(|(a, z)| v >= *a && v <= *z)
-                    .unwrap_or(0)
-            };
+            // Each cell is folded along the diagonal with the higher ends and coloured by the
+            // divisions of the value axis.
             let m = ss.len();
-            let row_z = |j: usize| j as f64 * rd + rd / 2.0;
-            let rows_v: Vec<&Ser> = if m == 1 {
-                vec![&ss[0], &ss[0]]
-            } else {
-                ss.iter().collect()
-            };
-            let zs: Vec<f64> = if m == 1 {
-                vec![0.1 * rd, 0.9 * rd]
-            } else {
-                (0..m).map(row_z).collect()
-            };
-            let mut faces = Vec::new();
-            for j in 0..rows_v.len() - 1 {
-                for i in 0..n.saturating_sub(1) {
-                    let v = |s: &Ser, i: usize| s.vals.get(i).copied().flatten();
+            let row = |j: usize| &ss[if m == 1 { 0 } else { j }];
+            let last = m.max(2) - 1;
+            let z = |j: usize| j as f64 * depth / last as f64;
+            let ticks = scale.ticks();
+            for j in 0..last {
+                for i in 1..n {
+                    let corner = |i: usize, j: usize| {
+                        let v = row(j).vals.get(i).copied().flatten()?;
+                        Some(([cx(i), vs(v), z(j)], scale.tf(v)))
+                    };
                     let (Some(a), Some(c), Some(d), Some(e)) = (
-                        v(rows_v[j], i),
-                        v(rows_v[j], i + 1),
-                        v(rows_v[j + 1], i + 1),
-                        v(rows_v[j + 1], i),
+                        corner(i - 1, j),
+                        corner(i, j),
+                        corner(i, j + 1),
+                        corner(i - 1, j + 1),
                     ) else {
                         continue;
                     };
-                    let mean = (a + c + d + e) / 4.0;
-                    let (x0, x1) = (i as f64 + 0.5, i as f64 + 1.5);
-                    let mut f = Face::open(
-                        q(
-                            [x0, vs(a), zs[j]],
-                            [x1, vs(c), zs[j]],
-                            [x1, vs(d), zs[j + 1]],
-                            [x0, vs(e), zs[j + 1]],
-                        ),
-                        color(None, band_of(mean)),
-                    );
-                    f.wire = plot.flag;
-                    faces.push(f);
+                    let halves = if a.1 + d.1 >= c.1 + e.1 {
+                        [[a, c, d], [a, d, e]]
+                    } else {
+                        [[a, c, e], [c, d, e]]
+                    };
+                    let mut faces = Vec::new();
+                    for part in &halves {
+                        for (k, w) in ticks.windows(2).enumerate() {
+                            let pts = band_part(part, w[0], w[1]);
+                            if pts.len() < 3 {
+                                continue;
+                            }
+                            let mut f =
+                                Face::open(pts.iter().map(|p| p.0).collect(), color(None, k));
+                            f.wire = plot.flag;
+                            faces.push(f);
+                        }
+                    }
+                    objs.push(Solid {
+                        place: [cx(i) - 0.5, 0.0, f64::midpoint(z(j), z(j + 1))],
+                        faces,
+                    });
                 }
             }
-            // The surface is one object whose faces sort by depth.
-            objs.push(faces);
         }
         _ => {}
     }
-    let extent = sw.max(sh).max(depth);
-    let scene = Scene {
-        cam: Cam::new(view, extent),
-        centre,
-        groups: vec![walls, objs],
-    };
-    // Room for the value labels on the left (under for horizontal bars) and the categories under.
-    let (ml, mb, mr) = if horizontal {
-        (font * 4.0, font * 1.8, font)
-    } else {
-        (
-            font * 3.6,
-            font * 1.8,
-            if rows_each && rows > 1 {
-                font * 4.0
+    // Rows part the solids first, then the categories, then what stands on each other.
+    let order = if horizontal { [2, 1, 0] } else { [2, 0, 1] };
+    draw_solids(&cam, objs, order, None, out);
+    // The names of the categories along the front edge, those of the series along the open side.
+    if cat_labels {
+        for (i, text) in cats.iter().enumerate() {
+            if horizontal {
+                let (x, y) = cam.at([0.0, i as f64 + 0.5, z_near]);
+                let (y, half) = (y - auto_layout::LIFT * font, 0.8 * font);
+                let r = [0.0_f64.min(x - font), y - half, x - text_gap, y + half];
+                label(text, r, Align::Right, font, TEXT, out);
             } else {
-                font
-            },
-        )
-    };
-    // Grid lines go with the walls (drawn first, under the objects).
-    let mut body = Vec::new();
-    let fit = scene.draw([l + ml, t + font * 0.5, r - mr, b - mb], &mut body);
-    let at = |p: P3| fit.at(&scene.cam, centre, axes(p));
-    // The walls are the first three paths; the grid goes right after them.
-    let walls_end = body
-        .iter()
-        .take(3)
-        .filter(|c| matches!(c, Command::Path { .. }))
-        .count();
-    let mut grid = Vec::new();
-    let mut v = vmin;
-    let mut guard = 0;
-    while v <= vmax + step * 0.5 && guard < 60 {
-        let y = vs(v);
-        let pts = [at([0.0, y, 0.0]), at([0.0, y, depth]), at([nf, y, depth])];
-        grid.push(Command::Path {
-            segs: vec![
-                PathSeg::M(pts[0].0 as f32, pts[0].1 as f32),
-                PathSeg::L(pts[1].0 as f32, pts[1].1 as f32),
-                PathSeg::L(pts[2].0 as f32, pts[2].1 as f32),
-            ],
-            fill: None,
-            stroke: Some(Stroke {
-                width: 0.5,
-                color: GRID,
-                dash: vec![],
-                cap: "butt".into(),
-                join: "round".into(),
-            }),
-        });
-        let text = if percent {
-            format!("{}%", fmt_num(v, locale))
-        } else {
-            fmt_num(v, locale)
-        };
-        // Under the first category of bars, at the left of upright charts.
-        let (x, yy) = at([0.0, y, 0.0]);
-        if horizontal {
-            label(
-                &text,
-                [x - font * 3.0, yy + 2.0, x + font * 3.0, yy + font * 1.6],
-                Align::Center,
-                font,
-                TEXT,
-                &mut grid,
-            );
-        } else {
-            label(
-                &text,
-                [x - font * 4.0, yy - font, x - 3.0, yy + font],
-                Align::Right,
-                font,
-                TEXT,
-                &mut grid,
-            );
-        }
-        v += step;
-        guard += 1;
-    }
-    // Floor edges.
-    let edge = |a: (f64, f64), e: (f64, f64)| Command::Path {
-        segs: vec![
-            PathSeg::M(a.0 as f32, a.1 as f32),
-            PathSeg::L(e.0 as f32, e.1 as f32),
-        ],
-        fill: None,
-        stroke: Some(Stroke {
-            width: 0.75,
-            color: AXIS,
-            dash: vec![],
-            cap: "butt".into(),
-            join: "round".into(),
-        }),
-    };
-    grid.push(edge(at([0.0, base, 0.0]), at([nf, base, 0.0])));
-    grid.push(edge(at([0.0, 0.0, 0.0]), at([0.0, height, 0.0])));
-    let tail = body.split_off(walls_end);
-    out.extend(body);
-    out.extend(grid);
-    out.extend(tail);
-    // Category labels along the front edge.
-    let cats = ss.iter().map(|s| &s.cats).max_by_key(|c| c.len());
-    let slot = (at([1.0, 0.0, 0.0]).0 - at([0.0, 0.0, 0.0]).0)
-        .abs()
-        .max(font * 2.0);
-    for i in 0..n {
-        let text = cats
-            .and_then(|c| c.get(i))
-            .cloned()
-            .unwrap_or_else(|| (i + 1).to_string());
-        let (x, y) = at([i as f64 + 0.5, 0.0, 0.0]);
-        if horizontal {
-            label(
-                &text,
-                [x - font * 4.0, y - font, x - 3.0, y + font],
-                Align::Right,
-                font,
-                TEXT,
-                out,
-            );
-        } else {
-            label(
-                &text,
-                [x - slot / 2.0, y + 2.0, x + slot / 2.0, y + font * 1.6],
-                Align::Center,
-                font,
-                TEXT,
-                out,
-            );
+                let (x, y) = at([cx(i), 0.0, z_near]);
+                // Names seen in perspective stand a little lower.
+                let more = if view.r_ang_ax { 0.0 } else { 0.2 * font };
+                let mid = y + auto_layout::label_middle(font) + more;
+                let half = (0.5 * text_width(label, text, font) + font, 0.6 * font);
+                let r = [x - half.0, mid - half.1, x + half.0, mid + half.1];
+                label(text, r, Align::Center, font, TEXT, out);
+            }
         }
     }
-    // Series names along the depth (series one behind the other).
-    if rows_each && rows > 1 && !horizontal {
+    if rows > 1 && !horizontal {
         for (j, s) in ss.iter().enumerate() {
-            let (x, y) = at([nf, 0.0, (j as f64 + 0.5) * rd]);
-            label(
-                &s.name,
-                [x + 3.0, y - font, x + font * 4.0, y + font],
-                Align::Left,
-                font,
-                TEXT,
-                out,
-            );
+            let z = if plot.kind == ChartKind::Surface {
+                j as f64 * depth / (rows - 1) as f64
+            } else {
+                (j as f64 + 0.5) * rd
+            };
+            let (x, y) = at([x_open, 0.0, z]);
+            let gap = 0.9 * font;
+            let (r, side) = if at_left {
+                ([x + gap, y - font, x + font * 14.0, y + font], Align::Left)
+            } else {
+                ([x - font * 14.0, y - font, x - gap, y + font], Align::Right)
+            };
+            label(&s.name, r, side, font, TEXT, out);
         }
     }
 }
@@ -938,7 +1189,13 @@ fn axes_dir(axes: &dyn Fn(P3) -> P3, v: P3) -> P3 {
 
 /// §21.2.2.140 pie3DChart: wedges of a tilted disc (rotX: tilt, rotY: angle of the first slice),
 /// exploded slices pushed out along their middle.
-fn draw_pie(s: Option<&Ser>, view: &View3D, [l, t, r, b]: [f64; 4], out: &mut Vec<Command>) {
+fn draw_pie(
+    s: Option<&Ser>,
+    view: &View3D,
+    [l, t, r, b]: [f64; 4],
+    edge: Option<Rgba>,
+    out: &mut Vec<Command>,
+) {
     let Some(s) = s else {
         return;
     };
@@ -947,9 +1204,21 @@ fn draw_pie(s: Option<&Ser>, view: &View3D, [l, t, r, b]: [f64; 4], out: &mut Ve
     if total <= 0.0 {
         return;
     }
-    let thick = 0.22;
-    let mut tops = Vec::new();
-    let mut sides = Vec::new();
+    // §21.2.2.79 hPercent: 100 unless said (.285 of the radius measured, .14 at 50, .55 at 200).
+    let thick = 0.285 * f64::from(view.h_percent.unwrap_or(100)) / 100.0;
+    let mut tops: Vec<Solid> = Vec::new();
+    let mut sides: Vec<Solid> = Vec::new();
+    // Each face by itself, sorted by its middle.
+    let single = |f: Face| {
+        let k = 1.0 / f.pts.len().max(1) as f64;
+        Solid {
+            place: [0, 1, 2].map(|a| f.pts.iter().map(|p| p[a]).sum::<f64>() * k),
+            faces: vec![Face {
+                lit: Lit::Lamp,
+                ..f
+            }],
+        }
+    };
     let mut a0 = f64::from(view.rot_y).to_radians();
     // Clockwise from 12 o'clock seen from above: the far side (+z) is 12 o'clock.
     let at = |a: f64, rad: f64, y: f64, (ox, oz): (f64, f64)| {
@@ -974,7 +1243,7 @@ fn draw_pie(s: Option<&Ser>, view: &View3D, [l, t, r, b]: [f64; 4], out: &mut Ve
         top.extend(arc.iter().map(|a| at(*a, 1.0, thick, off)));
         let mut bottom = vec![[off.0, 0.0, off.1]];
         bottom.extend(arc.iter().map(|a| at(*a, 1.0, 0.0, off)));
-        tops.push(vec![Face::solid(top, c, [0.0, 1.0, 0.0])]);
+        tops.push(single(Face::solid(top, c, [0.0, 1.0, 0.0])));
         let mut faces = vec![Face::solid(bottom, c, [0.0, -1.0, 0.0])];
         for w in arc.windows(2) {
             let m = f64::midpoint(w[0], w[1]);
@@ -1005,22 +1274,24 @@ fn draw_pie(s: Option<&Ser>, view: &View3D, [l, t, r, b]: [f64; 4], out: &mut Ve
                 [n.sin(), 0.0, n.cos()],
             ));
         }
-        sides.push(faces);
+        sides.extend(faces.into_iter().map(single));
         a0 = a1;
     }
-    // A pie is seen from above with its tilt; the turn is the first slice's angle.
+    // The turn is the angle of the first slice.
     let cam_view = View3D {
         rot_y: 0,
         r_ang_ax: false,
         rot_x: view.rot_x.clamp(10, 90),
         ..view.clone()
     };
-    let scene = Scene {
-        cam: Cam::new(&cam_view, 2.5),
-        centre: [0.0, thick / 2.0, 0.0],
-        groups: vec![sides.into_iter().flatten().map(|f| vec![f]).collect(), tops],
-    };
-    scene.draw([l, t, r, b], out);
+    let pts: Vec<P3> = sides
+        .iter()
+        .flat_map(|s| s.faces.iter().flat_map(|f| f.pts.iter().copied()))
+        .collect();
+    let area = [l + 6.4, t + 2.0, r - 6.4, b - 4.0];
+    let cam = Cam::new(&cam_view, [0.0, thick / 2.0, 0.0], &pts, area);
+    draw_solids(&cam, sides, [2, 0, 1], None, out);
+    draw_solids(&cam, tops, [2, 0, 1], edge, out);
 }
 
 #[cfg(test)]
@@ -1047,51 +1318,134 @@ mod tests {
         }
     }
 
-    // source: projection geometry — a point straight ahead stays put; rotY turns the depth to the right,
-    // rotX raises it; right-angle axes shift the depth by (sin rotY, sin rotX) per unit.
+    fn view(rot_y: u32, rot_x: i32, perspective: u32) -> View3D {
+        View3D {
+            rot_x,
+            rot_y,
+            r_ang_ax: false,
+            perspective,
+            ..View3D::default()
+        }
+    }
+
+    fn corners(w: f64, h: f64, d: f64) -> Vec<P3> {
+        (0..8)
+            .map(|k| {
+                let on = |bit: usize, v: f64| if k & bit == 0 { 0.0 } else { v };
+                [on(1, w), on(2, h), on(4, d)]
+            })
+            .collect()
+    }
+
+    // source: projection geometry — rotY turns the depth to the right, rotX raises it; right-angle axes
+    // shift the depth by (sin rotY, sin rotX) per unit.
     #[test]
     fn camera_turns_and_tilts() {
+        let area = [0.0, 0.0, 100.0, 100.0];
+        let cube = [[-1.0; 3], [1.0; 3]];
+        let near = |a: P3, b: P3| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-12);
+        let c = Cam::new(&view(90, 0, 0), [0.0; 3], &cube, area);
+        assert!(near(c.view([0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]), "{c:?}");
+        let c = Cam::new(&view(0, 90, 0), [0.0; 3], &cube, area);
+        assert!(near(c.view([0.0, 0.0, 1.0]), [0.0, 1.0, 0.0]), "{c:?}");
         let v = View3D {
-            rot_x: 0,
-            rot_y: 90,
-            r_ang_ax: false,
-            perspective: 0,
-            ..View3D::default()
-        };
-        let c = Cam::new(&v, 10.0);
-        let p = c.view([0.0, 0.0, 1.0]);
-        assert!(
-            (p[0] - 1.0).abs() < 1e-12 && p[1].abs() < 1e-12 && p[2].abs() < 1e-12,
-            "{p:?}"
-        );
-        let v = View3D {
-            rot_x: 90,
-            rot_y: 0,
-            r_ang_ax: false,
-            perspective: 0,
-            ..View3D::default()
-        };
-        let p = Cam::new(&v, 10.0).view([0.0, 0.0, 1.0]);
-        assert!(p[0].abs() < 1e-12 && (p[1] - 1.0).abs() < 1e-12, "{p:?}");
-        let v = View3D {
-            rot_x: 30,
-            rot_y: 30,
             r_ang_ax: true,
-            ..View3D::default()
+            ..view(30, 30, 30)
         };
-        let p = Cam::new(&v, 10.0).view([1.0, 2.0, 2.0]);
-        assert!(
-            (p[0] - 2.0).abs() < 1e-12 && (p[1] - 3.0).abs() < 1e-12,
-            "{p:?}"
-        );
+        let c = Cam::new(&v, [0.0; 3], &cube, area);
+        assert!(near(c.view([1.0, 2.0, 2.0]), [2.0, 3.0, 2.0]), "{c:?}");
         // Perspective: nearer points are drawn further from the centre.
-        let v = View3D {
-            r_ang_ax: false,
-            perspective: 60,
-            ..View3D::default()
+        let c = Cam::new(&view(0, 0, 60), [0.0; 3], &cube, area);
+        assert!(c.at([1.0, 0.0, -1.0]).0 > c.at([1.0, 0.0, 1.0]).0);
+        // The eye turned back lies on the axis of the view.
+        let c = Cam::new(&view(20, 15, 30), [0.0; 3], &cube, area);
+        let e = c.view(c.eye());
+        let Lens::Eye { d, .. } = c.lens else {
+            panic!("{c:?}")
         };
-        let c = Cam::new(&v, 10.0);
-        assert!(c.view([1.0, 0.0, -2.0])[0] > c.view([1.0, 0.0, 2.0])[0]);
+        assert!((e[2] + d).abs() < 1e-9, "{e:?} {d}");
+    }
+
+    /// Four categories by three series of a 3-D line chart: the eye's distance in widths of the scene
+    /// fitted to the corners on exports of the reference (rotation, elevation, perspective).
+    #[test]
+    fn the_eye_is_as_far_as_the_reference_puts_it() {
+        // Plot areas of 440 × 205 less the free space around the scene.
+        let (w, h) = (430.0, 197.1);
+        for (rot, el, p, want) in [
+            (20, 0, 30, 2.20),
+            (20, 15, 30, 2.40),
+            (45, 15, 30, 2.58),
+            (120, 15, 30, 2.60),
+            (20, 30, 30, 3.28),
+            (45, 30, 30, 3.64),
+            (20, 60, 30, 4.31),
+            (120, 60, 30, 4.95),
+            (20, -30, 30, 3.29),
+            (20, 15, 5, 14.52),
+        ] {
+            let c = Cam::new(
+                &view(rot, el, p),
+                [0.5, 0.1745, 0.375],
+                &corners(1.0, 0.349, 0.75),
+                [0.0, 0.0, w, h],
+            );
+            let Lens::Eye { d, .. } = c.lens else {
+                panic!("{c:?}")
+            };
+            assert!(
+                (d / want - 1.0).abs() < 0.06,
+                "{rot} {el} {p}: {d} not {want}"
+            );
+        }
+    }
+
+    /// Sides, tops and fronts of columns: 42, 72, 126 / 52, 86, 149 of 68, 114, 197.
+    #[test]
+    fn faces_are_shaded_as_measured() {
+        let blue = Rgba(68, 114, 197, 255);
+        let cam = Cam::new(
+            &view(20, 15, 30),
+            [0.0; 3],
+            &corners(1.0, 1.0, 1.0),
+            [0.0, 0.0, 9.0, 9.0],
+        );
+        let near = |a: Rgba, b: Rgba| {
+            [(a.0, b.0), (a.1, b.1), (a.2, b.2)]
+                .iter()
+                .all(|(a, b)| a.abs_diff(*b) <= 3)
+        };
+        let axes = |n: P3| shade(blue, n, Lit::Axes, &cam);
+        assert_eq!(axes([0.0, 0.0, -1.0]), blue);
+        assert!(near(axes([1.0, 0.0, 0.0]), Rgba(42, 72, 126, 255)));
+        assert!(near(axes([0.0, 1.0, 0.0]), Rgba(52, 86, 149, 255)));
+        // The rim of a pie seen from 30° above, by the angle from its front: grey 165 is 91 at 0°,
+        // 126 at −40°, and .394 of the colour from 30° on.
+        let cam = Cam::new(
+            &view(0, 30, 30),
+            [0.0; 3],
+            &corners(1.0, 1.0, 1.0),
+            [0.0, 0.0, 9.0, 9.0],
+        );
+        let grey = |a: f64| {
+            let a = a.to_radians();
+            shade(
+                Rgba(165, 165, 165, 255),
+                [a.sin(), 0.0, -a.cos()],
+                Lit::Lamp,
+                &cam,
+            )
+            .0
+        };
+        for (a, want) in [
+            (0.0, 91),
+            (-40.0, 126),
+            (-20.0, 110),
+            (30.0, 65),
+            (60.0, 65),
+        ] {
+            assert!(grey(a).abs_diff(want) <= 5, "{a}: {} not {want}", grey(a));
+        }
     }
 
     fn paths(out: &[Command]) -> usize {
@@ -1102,55 +1456,43 @@ mod tests {
 
     #[test]
     fn a_box_shows_three_faces() {
-        let mut faces = Vec::new();
-        prism(
-            (0.5, 0.5),
-            (0.2, 0.2),
-            (0.0, 1.0),
-            4,
-            1.0,
-            Rgba(200, 0, 0, 255),
-            &|p| p,
-            &mut faces,
-        );
-        assert_eq!(faces.len(), 6);
-        let v = View3D {
-            rot_x: 15,
-            rot_y: 20,
-            r_ang_ax: false,
-            perspective: 0,
-            ..View3D::default()
+        let solid = || {
+            let mut faces = Vec::new();
+            prism(
+                (0.5, 0.5),
+                (0.2, 0.2),
+                (0.0, 1.0),
+                4,
+                1.0,
+                Rgba(200, 0, 0, 255),
+                &|p| p,
+                &mut faces,
+            );
+            assert_eq!(faces.len(), 6);
+            vec![Solid {
+                place: [0.5; 3],
+                faces,
+            }]
         };
-        let scene = Scene {
-            cam: Cam::new(&v, 2.0),
-            centre: [0.5, 0.5, 0.5],
-            groups: vec![vec![faces]],
-        };
-        let mut out = Vec::new();
-        scene.draw([0.0, 0.0, 100.0, 100.0], &mut out);
+        let box_ = corners(1.0, 1.0, 1.0);
+        let area = [0.0, 0.0, 100.0, 100.0];
         // Seen from the front, above and the left: front, top and left side (rotY turns the right
         // side away).
+        let mut out = Vec::new();
+        let cam = Cam::new(&view(20, 15, 0), [0.5; 3], &box_, area);
+        draw_solids(&cam, solid(), [2, 0, 1], None, &mut out);
         assert_eq!(paths(&out), 3);
         // Right-angle axes seen from the front only: one face.
-        let mut faces = Vec::new();
-        prism(
-            (0.5, 0.5),
-            (0.2, 0.2),
-            (0.0, 1.0),
-            4,
-            1.0,
-            Rgba(200, 0, 0, 255),
-            &|p| p,
-            &mut faces,
-        );
-        let flat = Scene {
-            cam: Cam::new(&View3D::default(), 2.0),
-            centre: [0.5, 0.5, 0.5],
-            groups: vec![vec![faces]],
-        };
         let mut out = Vec::new();
-        flat.draw([0.0, 0.0, 100.0, 100.0], &mut out);
+        let cam = Cam::new(&View3D::default(), [0.5; 3], &box_, area);
+        draw_solids(&cam, solid(), [2, 0, 1], None, &mut out);
         assert_eq!(paths(&out), 1);
+    }
+
+    fn look() -> Look {
+        Look::new(&bo_model::chart_style::ChartFormat::default(), &|c, i| {
+            super::super::default_color(c, i)
+        })
     }
 
     #[test]
@@ -1183,15 +1525,16 @@ mod tests {
                 &plot,
                 &ss,
                 &view,
+                (&ChartAxes::default(), None),
                 [0.0, 0.0, 300.0, 200.0],
-                9.0,
+                (9.0, &look()),
                 &Locale::EN_US,
                 &color,
                 &mut lab,
                 &mut out,
             );
-            // Three walls, then the solids: a surface of 3 categories × 2 series has 2 cells.
-            let min = if kind == ChartKind::Surface { 5 } else { 7 };
+            // A surface of 3 categories × 2 series has 2 cells, each cut into bands.
+            let min = 4;
             assert!(paths(&out) >= min, "{kind:?} {grouping}: {}", paths(&out));
         }
         let mut out = Vec::new();
@@ -1206,8 +1549,9 @@ mod tests {
             &pie,
             &[s],
             &View3D::new_chart(true),
+            (&ChartAxes::default(), None),
             [0.0, 0.0, 200.0, 200.0],
-            9.0,
+            (9.0, &look()),
             &Locale::EN_US,
             &color,
             &mut lab,
@@ -1239,8 +1583,9 @@ mod tests {
             &plot,
             &[ser(&[3.0, 5.0, 2.0])],
             &View3D::new_chart(false),
+            (&ChartAxes::default(), None),
             [0.0, 0.0, 300.0, 200.0],
-            9.0,
+            (9.0, &look()),
             &Locale::EN_US,
             &|c, i| super::super::default_color(c, i),
             &mut |t: &str, r: [f64; 4], _: Align, _: f64, _: Rgba, _: &mut Vec<Command>| {

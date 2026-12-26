@@ -528,6 +528,30 @@ fn doughnut_hole_size_round_trips() {
     assert_eq!(back.plots[0].hole_size, Some(90));
 }
 
+// source: §21.2.2.21 bubbleScale, §21.2.2.193 sizeRepresents, §21.2.2.74 gapDepth.
+#[test]
+fn bubble_sizes_and_gap_depth_round_trip() {
+    let mut c = chart(ChartKind::Bubble);
+    (c.plots[0].bubble_scale, c.plots[0].bubble_width) = (Some(50), true);
+    let (xml, back) = cycle(&c);
+    has(
+        &xml,
+        &[
+            "<c:bubbleScale val=\"50\"/>",
+            "<c:sizeRepresents val=\"w\"/>",
+        ],
+    );
+    assert_eq!(back.plots[0].bubble_scale, Some(50));
+    assert!(back.plots[0].bubble_width);
+    for kind in [ChartKind::Bar, ChartKind::Area, ChartKind::Line] {
+        let mut c = chart(kind);
+        (c.plots[0].three_d, c.plots[0].gap_depth) = (true, Some(80));
+        let (xml, back) = cycle(&c);
+        has(&xml, &["<c:gapDepth val=\"80\"/>"]);
+        assert_eq!(back.plots[0].gap_depth, Some(80));
+    }
+}
+
 // source: ST_TickMark's default and the reference's drawing: an axis without the tick mark elements
 // has marks across it, major and minor; an axis with `a:ln/a:noFill` has no line.
 #[test]

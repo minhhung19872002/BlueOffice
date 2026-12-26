@@ -11,6 +11,11 @@ pub(crate) const LIFT: f64 = 0.054;
 /// Height of a line of text against its size.
 const LINE: f64 = 1.2207;
 
+/// Height of a line of text of `font` points.
+pub(crate) fn line(font: f64) -> f64 {
+    LINE * font
+}
+
 /// Height of the title, or of an axis title, of `size` points.
 pub(crate) fn title_height(size: f64) -> f64 {
     LINE * size + 3.0

@@ -238,8 +238,12 @@ fn series(
         }
     };
     if *kind == ChartKind::Stock {
-        // Stock series draw only their high–low lines and ticks (§21.2.2.198).
-        out.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr><c:marker><c:symbol val=\"none\"/></c:marker>");
+        // Stock series have no lines of their own (§21.2.2.198), and only the markers they name.
+        out.push_str("<c:spPr><a:ln w=\"19050\"><a:noFill/></a:ln></c:spPr>");
+        match &s.marker {
+            Some(m) => out.push_str(&cf::own_marker(&color, m)),
+            None => out.push_str("<c:marker><c:symbol val=\"none\"/></c:marker>"),
+        }
     } else if by_point || auto_series && s.line_w.is_none() && !s.no_line {
         // Point by point below, or nothing to say.
     } else {
@@ -328,6 +332,14 @@ fn series(
             out.push_str("<c:trendline>");
             if let Some(n) = t.name.as_deref().filter(|n| !n.is_empty()) {
                 let _ = write!(out, "<c:name>{}</c:name>", escape(n));
+            }
+            if !t.plain {
+                // 1.5 pt of round dots in the colour of the series.
+                let fill = fill_xml(&color);
+                let _ = write!(
+                    out,
+                    "<c:spPr><a:ln w=\"19050\" cap=\"rnd\"><a:solidFill>{fill}</a:solidFill><a:prstDash val=\"sysDot\"/></a:ln></c:spPr>"
+                );
             }
             let _ = write!(out, "<c:trendlineType val=\"{ty}\"/>");
             match ty {
@@ -510,6 +522,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
                 out,
                 "<c:bar3DChart><c:barDir val=\"{dir}\"/><c:grouping val=\"{g}\"/><c:varyColors val=\"{vary}\"/>{sers}<c:gapWidth val=\"{gap}\"/>"
             );
+            gap_depth(out, p);
             if let Some(shape) = p.style.as_deref().filter(|s| {
                 matches!(
                     *s,
@@ -539,6 +552,7 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
             if p.drop_lines {
                 out.push_str("<c:dropLines/>");
             }
+            gap_depth(out, p);
             ids(out);
             let _ = write!(out, "</c:{tag}>");
         }
@@ -561,6 +575,13 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
         _ => return None,
     }
     Some(true)
+}
+
+/// §21.2.2.74 gapDepth, when it is not the default.
+fn gap_depth(out: &mut String, p: &ChartPlot) {
+    if let Some(v) = p.gap_depth {
+        let _ = write!(out, "<c:gapDepth val=\"{}\"/>", v.min(500));
+    }
 }
 
 /// One plot group (§21.2.2.16 barChart, §21.2.2.97 lineChart, …).
@@ -688,8 +709,13 @@ fn plot(
         ChartKind::Bubble => {
             let _ = write!(
                 out,
-                "<c:bubbleChart><c:varyColors val=\"{vary}\"/>{sers}<c:bubbleScale val=\"100\"/><c:showNegBubbles val=\"0\"/>"
+                "<c:bubbleChart><c:varyColors val=\"{vary}\"/>{sers}<c:bubbleScale val=\"{}\"/><c:showNegBubbles val=\"0\"/>",
+                p.bubble_scale.unwrap_or(100).min(300)
             );
+            // §21.2.2.193 sizeRepresents (`area` when absent).
+            if p.bubble_width {
+                out.push_str("<c:sizeRepresents val=\"w\"/>");
+            }
             group_axis_ids(out, secondary);
             out.push_str("</c:bubbleChart>");
         }

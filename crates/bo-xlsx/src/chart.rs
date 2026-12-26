@@ -653,7 +653,7 @@ fn normalise_series(c: &mut Chart) {
                 ChartKind::Radar if p.style.as_deref() == Some("marker") => {
                     Some(("circle", Some(5), None))
                 }
-                ChartKind::Line | ChartKind::Radar => Some(("none", None, None)),
+                ChartKind::Line | ChartKind::Radar | ChartKind::Stock => Some(("none", None, None)),
                 ChartKind::Scatter => Some(("circle", Some(5), None)),
                 _ => None,
             };
@@ -731,9 +731,18 @@ fn parse_plot(g: &Node) -> ChartPlot {
         .flatten()
         .and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok())
         .map(|v| v.clamp(1, 90));
+    let percent = |name: &str, max: u32| {
+        g.val_of(name)
+            .and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok())
+            .map(|v| v.min(max))
+    };
     ChartPlot {
         overlap,
         hole_size,
+        // §21.2.2.21 bubbleScale, §21.2.2.193 sizeRepresents, §21.2.2.74 gapDepth.
+        bubble_scale: percent("bubbleScale", 300).filter(|v| *v != 100),
+        bubble_width: g.val_of("sizeRepresents").as_deref() == Some("w"),
+        gap_depth: percent("gapDepth", 500).filter(|v| *v != 150),
         of_pie,
         drop_lines: g.child("dropLines").is_some(),
         hi_low_lines: g.child("hiLowLines").is_some() && g.name != "stockChart",
@@ -933,6 +942,7 @@ fn parse_series(s: &Node, group: &str) -> ChartSeries {
             forward: num_of(t, "forward").filter(|v| *v > 0.0),
             backward: num_of(t, "backward").filter(|v| *v > 0.0),
             intercept: num_of(t, "intercept"),
+            plain: t.child("spPr").is_none(),
         });
     }
     // §21.2.2.58 errBars: the value direction (no errDir, or y), else the X direction of an XY series.

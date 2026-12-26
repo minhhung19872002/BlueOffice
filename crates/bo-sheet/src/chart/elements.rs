@@ -325,6 +325,12 @@ impl Mirror {
         }
     }
 
+    /// The matrix of turned text, moved to the mirrored place of its origin.
+    pub(crate) fn turned(&self, m: &mut [f32; 6]) {
+        m[4] = self.x.map_or(m[4], |s| s as f32 - m[4]);
+        m[5] = self.y.map_or(m[5], |s| s as f32 - m[5]);
+    }
+
     /// Mirrors the shapes of `cmds`; the index ranges `skip` (label glyphs, already placed in
     /// mirrored boxes) stay.
     pub(crate) fn apply(&self, cmds: &mut [Command], skip: &[(usize, usize)]) {

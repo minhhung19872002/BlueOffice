@@ -221,7 +221,13 @@ pub(crate) fn doc_theme(doc: &bo_model::Document) -> Option<Theme> {
     bo_drawingml::theme::parse_theme(&part.data, &name).ok()
 }
 
-/// A theme with BlueOffice's default colours (documents without a theme part).
+/// The accents of charts in documents without a theme part, as the reference word processor draws
+/// them (read off its PDF export).
+const PLAIN_ACCENTS: [u32; 6] = [
+    0x44_72C4, 0xED_7D31, 0xA5_A5A5, 0xFF_C000, 0x5B_9BD5, 0x70_AD47,
+];
+
+/// The theme of a document without a theme part.
 fn default_theme() -> Theme {
     let mut colors: Vec<(String, Color)> = vec![
         ("dk1".into(), Color::srgb(0x00_0000)),
@@ -229,7 +235,7 @@ fn default_theme() -> Theme {
         ("dk2".into(), Color::srgb(0x44_546A)),
         ("lt2".into(), Color::srgb(0xE7_E6E6)),
     ];
-    for (i, v) in bo_sheet::chart_style::DEFAULT_ACCENTS.iter().enumerate() {
+    for (i, v) in PLAIN_ACCENTS.iter().enumerate() {
         colors.push((format!("accent{}", i + 1), Color::srgb(*v)));
     }
     Theme {
@@ -424,7 +430,7 @@ impl crate::Engine {
     /// Theme accents of the open document (chart colours).
     fn doc_accents(&self) -> [u32; 6] {
         let theme = self.session.as_ref().and_then(|s| doc_theme(s.doc()));
-        sc::accents_of(theme.as_ref())
+        sc::accents_of(Some(&theme.unwrap_or_else(default_theme)))
     }
 
     /// Run a BlueDoc chart command; the result is the edit result plus `chart` (the chart at the
@@ -597,7 +603,7 @@ impl crate::Engine {
 mod tests {
     use super::*;
 
-    // source: default theme accents (bo_sheet::chart_style::DEFAULT_ACCENTS, §20.1.6.2 clrScheme)
+    // source: the accents of a document without a theme (§20.1.6.2 clrScheme)
     // colour the first series; the frame is drawn on a page of its own size (EMU / 12 700 = pt).
     #[test]
     fn a_chart_part_is_drawn_with_the_theme_accents() {
@@ -608,7 +614,7 @@ mod tests {
             None,
             None,
             bo_sheet::chart_style::LayoutTexts::default(),
-            &bo_sheet::chart_style::DEFAULT_ACCENTS,
+            &PLAIN_ACCENTS,
         )
         .unwrap();
         let xml = sc::chart_xml(&c, "rId1");
@@ -618,7 +624,7 @@ mod tests {
         }
         let p = render(None, &xml, 5_400_000, 3_240_000, &mut fonts).unwrap();
         assert!((p.width - 425.196_85).abs() < 0.01 && (p.height - 255.118_1).abs() < 0.01);
-        let a1 = bo_sheet::chart_style::DEFAULT_ACCENTS[0];
+        let a1 = PLAIN_ACCENTS[0];
         let accent = bo_render::Rgba((a1 >> 16) as u8, (a1 >> 8) as u8, a1 as u8, 255);
         let painted = p.commands.iter().any(|c| match c {
             bo_render::Command::FillRect { color, .. }

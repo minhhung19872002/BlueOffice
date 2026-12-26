@@ -1920,6 +1920,9 @@ pub struct Trendline {
     pub backward: Option<f64>,
     /// `c:intercept`: the value the line takes at x = 0 (linear, polynomial and exponential fits).
     pub intercept: Option<f64>,
+    /// The file says nothing about the line (no `c:spPr`): it is drawn thin and black.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub plain: bool,
 }
 
 /// §21.2.2.58 errBars.
@@ -2563,6 +2566,16 @@ pub struct ChartPlot {
     /// 1..=90 percent of the outer radius); `None` = 50 %.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_size: Option<u32>,
+    /// §21.2.2.21 bubbleScale: size of the bubbles in percent of the default (0..=300); `None` = 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bubble_scale: Option<u32>,
+    /// §21.2.2.193 sizeRepresents `w`: the size is the width of a bubble, not its area.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bubble_width: bool,
+    /// §21.2.2.74 gapDepth of a 3-D group: space before and behind its solids in percent of their
+    /// depth (0..=500); `None` = 150.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gap_depth: Option<u32>,
 }
 
 /// The split of a pie of pie / bar of pie (ECMA-376 Part 1, §21.2.2.126 ofPieChart children

@@ -209,3 +209,53 @@ fn add_bind_unbind_and_remove() {
     assert_eq!(r["customXml"][0]["root"], "ghi");
     assert_eq!(r["customXml"][0]["partName"], "/customXml/item2.xml");
 }
+
+/// A repeating section of the open form bound to the lines of a new part, saved and opened
+/// again; adding and deleting items through the commands changes the part.
+#[test]
+fn a_repeating_section_follows_its_nodes() {
+    let mut e = Engine::with_bundled_fonts();
+    e.new_document("moi.docx").unwrap();
+    let xml = "<don><dong><ten>Bút</ten></dong><dong><ten>Vở</ten></dong></don>";
+    let r = cmd(&mut e, json!({"cmd": "customXmlAdd", "xml": xml}));
+    assert_eq!(r["error"], Value::Null);
+    cmd(
+        &mut e,
+        json!({"cmd": "insertControl", "kind": "text", "placeholder": "?"}),
+    );
+    cmd(
+        &mut e,
+        json!({"cmd": "setControlProps", "props": {"title": "ten"}}),
+    );
+    caret(&mut e, 0, 0);
+    let r = cmd(
+        &mut e,
+        json!({"cmd": "insertControl", "kind": "repeatingSection", "placeholder": "Dòng"}),
+    );
+    assert_eq!(r["error"], Value::Null, "{r}");
+    let bind =
+        |x: &str| json!({"cmd": "customXmlBind", "index": 0, "xpath": x, "prefixMappings": ""});
+    let r = cmd(&mut e, bind("/don[1]"));
+    assert_eq!(r["error"], "notRepeating");
+    let r = cmd(&mut e, bind("/don[1]/dong[1]"));
+    assert_eq!(r["error"], Value::Null, "{r}");
+    assert_eq!(lines(&e), ["Bút", "Vở"]);
+    let part = |e: &Engine| e.document().unwrap().custom_xml[0].xml.clone();
+    cmd(&mut e, json!({"cmd": "addRepeatingItem"}));
+    assert_eq!(part(&e).matches("<dong>").count(), 3);
+    cmd(&mut e, json!({"cmd": "deleteRepeatingItem"}));
+    assert_eq!(part(&e).matches("<dong>").count(), 2);
+    let bytes = e.save_docx().unwrap();
+    if let Ok(dir) = std::env::var("BO_KEEP_DOCX") {
+        std::fs::write(std::path::Path::new(&dir).join("bound-items.docx"), &bytes).unwrap();
+    }
+    let mut again = Engine::with_bundled_fonts();
+    again.open(&bytes, "again.docx").unwrap();
+    assert_eq!(lines(&again), ["Bút", "Vở"]);
+    // A value of the part changed there: the item shows it.
+    cmd(
+        &mut again,
+        json!({"cmd": "customXmlSetValue", "index": 0, "xpath": "/don[1]/dong[2]/ten[1]", "prefixMappings": "", "value": "Mực"}),
+    );
+    assert_eq!(lines(&again), ["Bút", "Mực"]);
+}

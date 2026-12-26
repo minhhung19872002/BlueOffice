@@ -1134,6 +1134,7 @@ pub(crate) fn parse_sdt_pr(xml: &str, block: bool) -> ContentControl {
             .and_then(char::from_u32)
             .unwrap_or(default)
     };
+    let repeating = pr.elements().any(|c| c.local() == "repeatingSection");
     for c in pr.elements() {
         match c.local() {
             "id" => cc.id = val(c).and_then(|v| v.trim().parse().ok()),
@@ -1176,8 +1177,9 @@ pub(crate) fn parse_sdt_pr(xml: &str, block: bool) -> ContentControl {
                 };
             }
             // §17.5.2.6 dataBinding (w:xpath, w:prefixMappings, w:storeItemID); the w15
-            // variant ([MS-DOCX] w15:dataBinding) is kept in the XML only.
-            "dataBinding" if c.name.starts_with("w:") => {
+            // variant ([MS-DOCX] w15:dataBinding: the node-set of a repeating section) is kept
+            // in the XML only for other controls.
+            "dataBinding" if c.name.starts_with("w:") || repeating => {
                 cc.data_binding = attr_of(c, "xpath").map(|xpath| DataBinding {
                     xpath,
                     prefix_mappings: attr_of(c, "prefixMappings").unwrap_or_default(),

@@ -4448,9 +4448,14 @@ fn sdt_pr(cc: &ContentControl) -> String {
     if cc.placeholder {
         s.push_str("<w:showingPlcHdr/>");
     }
-    // §17.5.2.6 dataBinding.
+    // §17.5.2.6 dataBinding; [MS-DOCX] w15:dataBinding for a repeating section.
+    let repeating = cc.kind == ControlKind::RepeatingSection;
     if let Some(b) = &cc.data_binding {
-        s.push_str("<w:dataBinding");
+        if repeating {
+            let _ = write!(s, "<w15:dataBinding xmlns:w15=\"{W15}\"");
+        } else {
+            s.push_str("<w:dataBinding");
+        }
         if !b.prefix_mappings.is_empty() {
             let _ = write!(s, " w:prefixMappings=\"{}\"", escape(&b.prefix_mappings));
         }
@@ -4562,11 +4567,10 @@ fn sdt_pr(cc: &ContentControl) -> String {
         );
     }
     for (n, x) in &kept {
-        if !matches!(
-            n.as_str(),
-            "w:rPr" | "w:placeholder" | "w:label" | "w:tabIndex"
-        ) {
-            s.push_str(x);
+        match n.as_str() {
+            "w:rPr" | "w:placeholder" | "w:label" | "w:tabIndex" => {}
+            "w15:dataBinding" if repeating => {}
+            _ => s.push_str(x),
         }
     }
     s.push_str("</w:sdtPr>");

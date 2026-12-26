@@ -6,56 +6,8 @@
 
 use crate::table::{cell_at, table_of, CellAt};
 use crate::{max_control_id, EditError, Op, Pos, Result, Selection, Session};
+pub(crate) use bo_model::custom_xml::sections::{row_spans, RowSpan};
 use bo_model::{Block, ContentControl, ControlKind, Row, RunContent, Table};
-
-/// A row-level control of a table: its rows `first..=last`, where it opens in the first row's
-/// list, how deep it is nested and how many controls close after its last row up to and
-/// including it.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct RowSpan {
-    pub cc: ContentControl,
-    pub first: usize,
-    /// Index in `rows[first].props.controls`.
-    pub idx: usize,
-    pub last: usize,
-    pub depth: usize,
-    /// Controls closing after `last` up to and including this one.
-    pub closes: usize,
-}
-
-/// Every row-level control of `t`, in the order they close (unclosed ones close after the last
-/// row, as the writer does).
-pub(crate) fn row_spans(t: &Table) -> Vec<RowSpan> {
-    let mut out = Vec::new();
-    let mut open: Vec<(ContentControl, usize, usize)> = Vec::new();
-    let close = |open: &mut Vec<(ContentControl, usize, usize)>, ri: usize, k: usize| {
-        open.pop().map(|(cc, first, idx)| RowSpan {
-            cc,
-            first,
-            idx,
-            last: ri,
-            depth: open.len(),
-            closes: k + 1,
-        })
-    };
-    for (ri, row) in t.rows.iter().enumerate() {
-        for (j, cc) in row.props.controls.iter().enumerate() {
-            open.push((cc.clone(), ri, j));
-        }
-        let end = usize::from(row.props.controls_end).min(open.len());
-        for k in 0..end {
-            out.extend(close(&mut open, ri, k));
-        }
-        if ri + 1 == t.rows.len() {
-            let mut k = end;
-            while let Some(s) = close(&mut open, ri, k) {
-                out.push(s);
-                k += 1;
-            }
-        }
-    }
-    out
-}
 
 /// Remove rows `r0..=r1` keeping the row-level controls balanced: controls opening and closing
 /// inside the range go with it; one opening inside and closing below opens again on the next
@@ -96,9 +48,10 @@ pub(crate) fn drain_rows_keep_controls(t: &mut Table, r0: usize, r1: usize) {
 }
 
 /// Give every content control in `blocks` (inline and block-level ones in the cells' paragraphs,
-/// row-level ones of nested tables) a new id after `next`, drop data bindings and the source XML
-/// (copies are written from the model).
-fn renumber(blocks: &mut [Block], next: &mut i64) {
+/// row-level ones of nested tables) a new id after `next`, drop data bindings (unless the section
+/// is `bound`: they tell which node the copy comes from, see `bo_model::custom_xml::sections`) and
+/// the source XML (copies are written from the model).
+fn renumber(blocks: &mut [Block], next: &mut i64, bound: bool) {
     for b in blocks {
         match b {
             Block::Paragraph(p) => {
@@ -108,7 +61,9 @@ fn renumber(blocks: &mut [Block], next: &mut i64) {
                         if let RunContent::ControlStart(cc) = c {
                             *next += 1;
                             cc.id = Some(*next);
-                            cc.data_binding = None;
+                            if !bound {
+                                cc.data_binding = None;
+                            }
                         }
                     }
                 }
@@ -116,7 +71,7 @@ fn renumber(blocks: &mut [Block], next: &mut i64) {
             Block::Table(t) => {
                 t.src = None;
                 for row in &mut t.rows {
-                    renumber_row(row, next);
+                    renumber_row(row, next, bound);
                 }
             }
             Block::Opaque(_) => {}
@@ -124,14 +79,16 @@ fn renumber(blocks: &mut [Block], next: &mut i64) {
     }
 }
 
-fn renumber_row(row: &mut Row, next: &mut i64) {
+fn renumber_row(row: &mut Row, next: &mut i64, bound: bool) {
     for cc in &mut row.props.controls {
         *next += 1;
         cc.id = Some(*next);
-        cc.data_binding = None;
+        if !bound {
+            cc.data_binding = None;
+        }
     }
     for c in &mut row.cells {
-        renumber(&mut c.blocks, next);
+        renumber(&mut c.blocks, next, bound);
     }
 }
 
@@ -263,7 +220,7 @@ impl Session {
             r.props.del = None;
             r.props.change = None;
             r.props.header = false;
-            renumber_row(r, &mut next);
+            renumber_row(r, &mut next, section.cc.data_binding.is_some());
         }
         if let Some(last) = copies.last_mut() {
             last.props.controls_end = last_end;

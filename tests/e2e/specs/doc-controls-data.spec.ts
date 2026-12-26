@@ -42,6 +42,42 @@ test('a control bound to an XML node is filled from it and writes it back', asyn
   expect(errors).toEqual([]);
 });
 
+test('a repeating section follows the nodes of a data part', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await newDocument(page);
+  const words = page.getByTestId('status-words');
+  const node = (name: string) => page.getByTestId('xml-mapping-node').filter({ hasText: name });
+  await page.getByRole('tab', { name: 'Nhà phát triển' }).click();
+  await cmd(page, 'insert.control').click();
+  await page.getByTestId('control-kind').selectOption('repeatingSection');
+  await page.getByTestId('control-ok').click();
+  await expect(page.getByTestId('control-bar')).toBeVisible();
+  await cmd(page, 'insert.control').click();
+  await page.getByTestId('control-kind').selectOption('text');
+  await page.getByTestId('control-ok').click();
+  await cmd(page, 'insert.xmlMapping').click();
+  await page.getByTestId('xml-mapping-paste').click();
+  await page
+    .getByTestId('xml-mapping-paste-text')
+    .fill(
+      '<don><dong><ten>Bút</ten></dong><dong><ten>Vở</ten></dong><dong><ten>Mực</ten></dong></don>',
+    );
+  await page.getByTestId('xml-mapping-add-pasted').click();
+  // The element with children goes to the section, though the cursor is in the text control.
+  await node('dong').first().click();
+  await expect(page.getByTestId('xml-mapping-error')).toHaveCount(0);
+  // Its value goes to the text control, in each of the three items.
+  await node('ten').first().click();
+  await expect(words).toHaveText(/(^|\/ )3 từ$/);
+  // A new item brings a node with it, and undo takes it away.
+  await page.getByTestId('control-add-item').click();
+  await expect(node('ten')).toHaveCount(4);
+  await page.keyboard.press('Control+z');
+  await expect(node('ten')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
 test('form field shading is switched off and on', async ({ page }) => {
   await newDocument(page);
   await page.getByRole('tab', { name: 'Nhà phát triển' }).click();

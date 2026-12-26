@@ -345,6 +345,21 @@ impl Session {
             let new_svg = img.format.as_ref().and_then(|f| f.svg.clone());
             let changed_media = img.media != old_media;
             atoms[k] = (props, RunContent::Image(Box::new(img)));
+            if changed_media {
+                // The picture of a picture control is its content now, not the placeholder
+                // (§17.5.2.39 showingPlcHdr).
+                let start = atoms[..k].iter_mut().rev().map(|a| &mut a.1).find(|c| {
+                    matches!(
+                        c,
+                        RunContent::ControlStart(_) | RunContent::ControlEnd(false)
+                    )
+                });
+                if let Some(RunContent::ControlStart(cc)) = start {
+                    if cc.kind == bo_model::ControlKind::Picture {
+                        cc.placeholder = false;
+                    }
+                }
+            }
             tx.replace_para(&path, para::with_atoms(&p, atoms))?;
             if changed_media && !media_in_use(&*tx.doc, &old_media) {
                 let old = tx.doc.media.get(&old_media).cloned();

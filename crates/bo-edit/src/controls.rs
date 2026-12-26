@@ -371,6 +371,7 @@ impl Session {
         }) {
             return Ok(false);
         }
+        let bound = section.is_some_and(|s| s.cc.data_binding.is_some());
         let paths = body_paragraphs(&self.doc);
         let mut next_id = max_control_id(&self.doc);
         let mut copies: Vec<Block> = Vec::new();
@@ -395,7 +396,11 @@ impl Session {
                 if let RunContent::ControlStart(cc) = &mut a.1 {
                     next_id += 1;
                     cc.id = Some(next_id);
-                    cc.data_binding = None;
+                    // In a bound section the bindings tell which node the copy comes from
+                    // (`bo_model::custom_xml::sections` numbers them anew).
+                    if !bound {
+                        cc.data_binding = None;
+                    }
                 }
             }
             let mut q = para::with_atoms(p, atoms);

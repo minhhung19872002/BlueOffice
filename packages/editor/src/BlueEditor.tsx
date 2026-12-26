@@ -7205,6 +7205,7 @@ function EditorInner({
             {state.panel === 'xmlMapping' && state.doc && (
               <XmlMappingPane
                 run={runCommand}
+                edit={state.edit}
                 control={state.edit?.control ?? null}
                 pickFile={async () => (await platform.files.openFile(['.xml']))?.bytes ?? null}
                 onClose={closePanel}

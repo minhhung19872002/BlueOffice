@@ -5993,6 +5993,12 @@
     },
     "unbind": "Bỏ gắn dữ liệu",
     "bindHint": "Bấm vào một nút để gắn điều khiển nội dung tại con trỏ với nút đó.",
+    "hint": {
+      "section": "Bấm vào một phần tử để lặp phần này theo từng phần tử cùng loại. Điều khiển có thẻ hoặc tiêu đề trùng tên một giá trị trong đó cũng được gắn.",
+      "group": "Bấm vào một phần tử để gắn các điều khiển trong nhóm có thẻ hoặc tiêu đề trùng tên một giá trị trong đó.",
+      "picture": "Bấm vào nút chứa ảnh (base64), hoặc nút trống để lưu ảnh vào đó."
+    },
+    "longValue": "{{count}} ký tự",
     "value": "Giá trị",
     "setValue": "Đặt giá trị",
     "error": {
@@ -6004,6 +6010,9 @@
       "noControl": "Con trỏ không nằm trong điều khiển nội dung.",
       "locked": "Điều khiển nội dung đang bị khoá.",
       "notBindable": "Loại điều khiển nội dung này không gắn dữ liệu được.",
+      "notPicture": "Nút này không chứa ảnh (base64).",
+      "notRepeating": "Phần lặp cần một phần tử nằm dưới phần tử gốc.",
+      "noMatch": "Không có điều khiển nào trong nhóm có thẻ hoặc tiêu đề trùng tên một giá trị trong phần tử này.",
       "tooLarge": "Phần XML quá lớn.",
       "protected": "Tài liệu chỉ cho phép điền biểu mẫu.",
       "other": "Không thực hiện được thay đổi."

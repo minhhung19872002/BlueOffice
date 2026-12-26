@@ -5993,6 +5993,12 @@
     },
     "unbind": "Remove binding",
     "bindHint": "Click a node to bind the content control at the cursor to it.",
+    "hint": {
+      "section": "Click an element to repeat the section once per element like it. Controls whose tag or title is the name of a value in it are bound too.",
+      "group": "Click an element to bind the controls in the group whose tag or title is the name of a value in it.",
+      "picture": "Click a node holding a picture (base64), or an empty one to store the picture there."
+    },
+    "longValue": "{{count}} characters",
     "value": "Value",
     "setValue": "Set value",
     "error": {
@@ -6004,6 +6010,9 @@
       "noControl": "The cursor is not in a content control.",
       "locked": "The content control is locked.",
       "notBindable": "This kind of content control cannot be bound.",
+      "notPicture": "The node does not hold a picture (base64).",
+      "notRepeating": "A repeating section needs an element below the document element.",
+      "noMatch": "No control in the group has the tag or title of a value below this element.",
       "tooLarge": "The XML part is too large.",
       "protected": "The document only allows filling in forms.",
       "other": "The change could not be made."

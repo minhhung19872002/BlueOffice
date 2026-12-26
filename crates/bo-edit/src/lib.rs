@@ -11,6 +11,7 @@
 
 mod auto_style;
 pub mod autocorrect;
+mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
 pub mod charfx;
@@ -972,6 +973,39 @@ impl Tx<'_> {
     /// Record an op already applied to the document.
     fn record_applied(&mut self, op: Op) {
         self.ops.push(op);
+    }
+
+    /// Remove the media parts of pictures the ops from `from` on replaced by others (a bound
+    /// picture control showing its node's picture), when nothing else shows them.
+    fn drop_replaced_media(&mut self, from: usize) {
+        if !self.ops[from..]
+            .iter()
+            .any(|o| matches!(o, Op::Media { .. }))
+        {
+            return;
+        }
+        let mut gone = std::collections::BTreeSet::new();
+        for op in &self.ops[from..] {
+            if let Op::Blocks { remove, .. } = op {
+                let d = Document {
+                    sections: vec![bo_model::Section::new(remove.clone())],
+                    ..Document::default()
+                };
+                gone.extend(media_in_body(&d));
+            }
+        }
+        for name in gone {
+            if picture_tools::media_in_use(self.doc, &name) {
+                continue;
+            }
+            if let Some(old) = self.doc.media.remove(&name) {
+                self.record_applied(Op::Media {
+                    name,
+                    old: Some(old),
+                    new: None,
+                });
+            }
+        }
     }
 
     /// Remove the notes whose last reference this transaction removed and, in

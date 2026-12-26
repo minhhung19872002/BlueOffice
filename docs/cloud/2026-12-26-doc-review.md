@@ -83,6 +83,22 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
   ứng dụng), test "panes that come back keep the tab in front…" (đỏ trước khi sửa). E2E `doc-styles` "modify Heading 1" dưới tải:
   hỏng 2/24 trước, qua 32/32 sau.
 
+## Đợt ba: gắn dữ liệu cho ảnh, phần lặp, nhóm (DOC-CC-002)
+- Phần lặp (`custom_xml/sections.rs`): đọc và ghi `w15:dataBinding`; mỗi nút một mục, cho cả phần lặp quanh đoạn văn lẫn hàng của bảng,
+  cả lồng nhau và ở đầu/chân trang. Thêm, chép, đổi chỗ, xoá mục trong văn bản thì nút trong dữ liệu theo cùng, chung một bước hoàn tác.
+- Gắn một control trong một mục thì control cùng chỗ ở các mục khác cũng được gắn, mỗi mục với nút của nó.
+- Ảnh (`custom_xml/picture.rs`): nút chứa ảnh dạng base64 (PNG, JPEG, GIF, BMP). Đổi ảnh thì nút đổi, đổi nút thì ảnh đổi và vừa khung cũ;
+  nút rỗng hiện ô xám.
+- Nhóm: không có `dataBinding` riêng. Chọn một phần tử thì các control bên trong có thẻ (hoặc tiêu đề) trùng tên phần tử con hay thuộc
+  tính được gắn. Phần lặp cũng gắn theo tên như vậy.
+- Khung "XML data mapping": gợi ý theo loại control, lỗi mới (`notPicture`, `notRepeating`, `noMatch`), tự đọc lại cây khi văn bản đổi,
+  giá trị dài (ảnh) chỉ ghi số ký tự.
+- Lựa chọn của ta khi đặc tả không nói: không có nút nào thì giữ nguyên các mục; mục không có control nào được gắn thì xoá mục không xoá
+  dữ liệu; phần lặp trên 5.000 mục thì để nguyên; xoá có theo dõi thay đổi giữ nút tới khi chấp nhận; khi gắn phần lặp, số mục theo
+  dữ liệu nên mục thừa bị bỏ (hoàn tác được).
+- Test: `bo-model/tests/bound_sections.rs`, `bo-edit/tests/bind_controls.rs`, `bo-docx/tests/custom_xml.rs`,
+  `bo-engine/tests/custom_xml.rs`, `packages/editor/test/xml-mapping.test.tsx`, E2E `doc-controls-data.spec.ts`.
+
 ## Kiểm (sau đợt hai)
 - `cargo clippy --workspace --exclude bo-desktop --all-targets -- -D warnings`: sạch; sau vài sửa nhỏ cuối chỉ chạy lại cho `bo-engine`: sạch.
 - `cargo test` cho `bo-model`, `bo-edit`, `bo-docx`, `bo-engine`, `bo-layout`, `bo-render`, `bo-html`, `bo-odf`, `bo-ui`, `bo-raster`, `bo-pdf`:
@@ -100,7 +116,8 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - Cộng tác chỉ thử giữa hai bản engine trong test Rust, chưa qua máy chủ thật hay E2E cộng tác.
 
 ## Hạn chế và phần còn lại
-- DOC-CC: `w15:dataBinding` chỉ giữ nguyên; control gắn dữ liệu lồng nhau theo control ngoài; control ảnh, phần lặp, nhóm chưa gắn được.
+- DOC-CC: `w15:dataBinding` của loại khác phần lặp (văn bản định dạng) chỉ giữ nguyên; control gắn dữ liệu lồng nhau theo control ngoài;
+  control quanh ô bảng hoặc hàng (không phải phần lặp) chưa đồng bộ; ảnh EMF/WMF/SVG không ghi vào nút.
 - DOC-PAGE: `w:frame` của viền trang chưa vẽ (bộ vẽ chưa phân biệt mặt trong/ngoài của nét kép, không có bản đối chiếu); xuất PDF không
   qua In vẫn giữ màu trang; `clrSchemeMapping` chỉ áp cho màu chữ.
 - DOC-FMT: ligature mặc định khi thiếu `w14:ligatures`, combine qua nhiều run, định dạng run bên trong ruby (thuộc `bo-text`/`bo-layout`,
@@ -122,9 +139,11 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 ## Mọi tệp đã sửa
 - `crates/bo-docx/src/reader.rs`
 - `crates/bo-docx/src/writer.rs`
+- `crates/bo-docx/tests/custom_xml.rs`
 - `crates/bo-docx/tests/page_design.rs`
 - `crates/bo-docx/tests/table_styles.rs`
 - `crates/bo-edit/src/auto_style.rs`
+- `crates/bo-edit/src/bind_controls.rs`
 - `crates/bo-edit/src/blocks.rs`
 - `crates/bo-edit/src/controls.rs`
 - `crates/bo-edit/src/custom_xml.rs`
@@ -140,6 +159,7 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `crates/bo-edit/src/moves.rs`
 - `crates/bo-edit/src/outline.rs`
 - `crates/bo-edit/src/para.rs`
+- `crates/bo-edit/src/picture_tools.rs`
 - `crates/bo-edit/src/range_doc.rs`
 - `crates/bo-edit/src/revisions.rs`
 - `crates/bo-edit/src/row_controls.rs`
@@ -152,6 +172,7 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `crates/bo-edit/src/table_tools_tests.rs`
 - `crates/bo-edit/src/text_moves.rs`
 - `crates/bo-edit/src/text_moves_tests.rs`
+- `crates/bo-edit/tests/bind_controls.rs`
 - `crates/bo-engine/src/blocks/mod.rs`
 - `crates/bo-engine/src/collab/mod.rs`
 - `crates/bo-engine/src/collab/parts.rs`
@@ -185,6 +206,7 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `crates/bo-engine/tests/building_blocks.rs`
 - `crates/bo-engine/tests/char_effects.rs`
 - `crates/bo-engine/tests/collab.rs`
+- `crates/bo-engine/tests/custom_xml.rs`
 - `crates/bo-engine/tests/include_file.rs`
 - `crates/bo-engine/tests/lists_styles.rs`
 - `crates/bo-engine/tests/print_selection.rs`
@@ -198,11 +220,16 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `crates/bo-layout/tests/incremental.rs`
 - `crates/bo-layout/tests/word_fidelity.rs`
 - `crates/bo-model/src/custom_xml/binding.rs`
+- `crates/bo-model/src/custom_xml/mod.rs`
+- `crates/bo-model/src/custom_xml/picture.rs`
+- `crates/bo-model/src/custom_xml/sections.rs`
+- `crates/bo-model/src/custom_xml/xpath.rs`
 - `crates/bo-model/src/index.rs`
 - `crates/bo-model/src/lib.rs`
 - `crates/bo-model/src/table_style.rs`
 - `crates/bo-model/src/theme_color.rs`
 - `crates/bo-model/src/write.rs`
+- `crates/bo-model/tests/bound_sections.rs`
 - `crates/bo-odf/src/odt_write.rs`
 - `crates/bo-render/src/textfx.rs`
 - `docs/cloud/2026-12-26-doc-review.md`
@@ -230,6 +257,7 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `packages/editor/src/ReviewPanel.tsx`
 - `packages/editor/src/StylesPane.tsx`
 - `packages/editor/src/TableStyleDialog.tsx`
+- `packages/editor/src/XmlMappingPane.tsx`
 - `packages/editor/src/builtinBlocks.ts`
 - `packages/editor/src/controller.ts`
 - `packages/editor/src/docContextTabs.tsx`
@@ -243,9 +271,11 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - `packages/editor/test/merge-rules.test.tsx`
 - `packages/editor/test/table-style-dialog.test.tsx`
 - `packages/editor/test/views.test.tsx`
+- `packages/editor/test/xml-mapping.test.tsx`
 - `packages/i18n/src/locales/en-US.json`
 - `packages/i18n/src/locales/vi-VN.json`
 - `packages/platform/src/buildingBlocks.ts`
+- `packages/platform/src/customXml.ts`
 - `packages/platform/src/docLists.ts`
 - `packages/platform/src/docStyles.ts`
 - `packages/platform/src/index.ts`

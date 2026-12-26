@@ -1,16 +1,14 @@
 //! Custom XML parts (ECMA-376 Part 1, §15.2.4 / §15.2.5) and content control data binding
 //! (§17.5.2.6): adding, replacing and removing parts, setting a node's value, binding the
-//! content control at the caret to a node. Each command is one undo step that includes the
+//! content control at the caret to a node (`bind_controls`). Each command is one undo step that includes the
 //! part change and every bound control it refreshes; ordinary edits of a bound control
 //! update its node in the same step (see [`sync_in`], run by `Session::edit`).
 
-use crate::{para, EditError, Op, Result, Session, Tx};
-use bo_model::custom_xml::binding::{self, StoryEdit, SyncMode};
+use crate::{EditError, Op, Result, Session, Tx};
+use bo_model::custom_xml::binding::{self, StoryEdit, SyncEdit, SyncMode};
 use bo_model::custom_xml::{
-    dom, new_item_id, new_part_names, resolve, resolve_in, xpath, CustomXmlPart, DataBinding,
-    OUTLINE_LIMIT,
+    dom, new_item_id, new_part_names, resolve_in, xpath, CustomXmlPart, DataBinding, OUTLINE_LIMIT,
 };
-use bo_model::RunContent;
 use serde::Serialize;
 
 /// Largest custom XML part accepted from a command (characters).
@@ -19,28 +17,35 @@ pub const MAX_PART_LEN: usize = 4 * 1024 * 1024;
 /// Synchronise bound controls and parts inside a transaction, recording the changes.
 pub(crate) fn sync_in(tx: &mut Tx<'_>, mode: SyncMode) {
     let out = binding::sync(tx.doc, mode, true);
-    for e in out.stories {
+    let shown = tx.ops.len();
+    for e in out.changes {
         tx.record_applied(match e {
-            StoryEdit::Section { index, old, new } => Op::Sections {
+            SyncEdit::Blocks(e) => Op::Blocks {
+                path: e.path,
+                index: e.index,
+                remove: e.remove,
+                insert: e.insert,
+            },
+            SyncEdit::Story(StoryEdit::Section { index, old, new }) => Op::Sections {
                 index,
                 remove: vec![*old],
                 insert: vec![*new],
             },
-            StoryEdit::Notes { endnote, old, new } => Op::Notes { endnote, old, new },
-        });
-    }
-    for e in out.edits {
-        tx.record_applied(Op::Blocks {
-            path: e.path,
-            index: e.index,
-            remove: e.remove,
-            insert: e.insert,
+            SyncEdit::Story(StoryEdit::Notes { endnote, old, new }) => {
+                Op::Notes { endnote, old, new }
+            }
+            SyncEdit::Media { name, data } => Op::Media {
+                name,
+                old: None,
+                new: Some(data),
+            },
         });
     }
     if let Some(old) = out.old_parts {
         let new = tx.doc.custom_xml.clone();
         tx.record_applied(Op::CustomXml { old, new });
     }
+    tx.drop_replaced_media(shown);
 }
 
 /// A part as the XML mapping pane shows it.
@@ -70,17 +75,8 @@ pub struct CustomXmlInfo {
     pub bound_controls: usize,
 }
 
-fn err(key: &str) -> EditError {
+pub(crate) fn err(key: &str) -> EditError {
     EditError::Unsupported(key.to_owned())
-}
-
-/// Controls whose content is a value (not a picture, a group or a repeating section).
-fn bindable_kind(cc: &bo_model::ContentControl) -> bool {
-    use bo_model::ControlKind as K;
-    !matches!(
-        cc.kind,
-        K::Picture | K::Group | K::RepeatingSection | K::RepeatingSectionItem
-    )
 }
 
 /// Check and normalise the text of a new part: well-formed XML, written back as UTF-8.
@@ -231,120 +227,13 @@ impl Session {
         self.fix_selection();
         Ok(true)
     }
-
-    /// Bind the content control around the caret to node `path` of part `index` (§17.5.2.6).
-    /// The control then shows the node's value; when the node is empty and the control holds
-    /// content (not its placeholder), the content goes to the node instead (our choice, so
-    /// binding a filled-in control does not lose its text).
-    ///
-    /// # Errors
-    /// `noControl`, `badPart`, `badXPath`, `noNode`, `locked` (§17.5.2.23 sdtLocked).
-    pub fn bind_control(&mut self, index: usize, path: &str, mappings: &str) -> Result<()> {
-        let (cc, para_id, s) = self.bindable().ok_or_else(|| err("noControl"))?;
-        if cc.lock.as_deref() == Some("sdtLocked") || cc.lock.as_deref() == Some("sdtContentLocked")
-        {
-            return Err(err("locked"));
-        }
-        if !bindable_kind(&cc) {
-            return Err(err("notBindable"));
-        }
-        let part = self
-            .doc()
-            .custom_xml
-            .get(index)
-            .ok_or_else(|| err("badPart"))?;
-        xpath::XPath::parse(path).map_err(|_| err("badXPath"))?;
-        let b = DataBinding {
-            xpath: path.to_owned(),
-            prefix_mappings: mappings.to_owned(),
-            store_item_id: part.item_id.clone(),
-        };
-        let r = resolve(&self.doc().custom_xml, &b).ok_or_else(|| err("noNode"))?;
-        let mut bound = cc.clone();
-        bound.data_binding = Some(b);
-        let caret = self.selection;
-        let has_content = !cc.placeholder && self.control_text().is_some_and(|t| !t.is_empty());
-        let mode = if r.value.is_empty() && has_content {
-            SyncMode::FromControls
-        } else {
-            SyncMode::FromParts
-        };
-        self.edit(|tx, _| {
-            let (path, p, mut atoms) = tx.atoms(para_id)?;
-            atoms[s].1 = RunContent::ControlStart(Box::new(bound));
-            tx.replace_para(&path, para::with_atoms(&p, atoms))?;
-            sync_in(tx, mode);
-            Ok(caret)
-        })?;
-        self.fix_selection();
-        Ok(())
-    }
-
-    /// Remove the data binding of the content control around the caret (its content stays).
-    /// Returns whether it was bound.
-    ///
-    /// # Errors
-    /// Stale document positions.
-    pub fn unbind_control(&mut self) -> Result<bool> {
-        let Some((cc, para_id, s)) = self.bindable() else {
-            return Ok(false);
-        };
-        if cc.data_binding.is_none() {
-            return Ok(false);
-        }
-        let mut free = cc;
-        free.data_binding = None;
-        let caret = self.selection;
-        self.edit(|tx, _| {
-            let (path, p, mut atoms) = tx.atoms(para_id)?;
-            atoms[s].1 = RunContent::ControlStart(Box::new(free));
-            tx.replace_para(&path, para::with_atoms(&p, atoms))?;
-            Ok(caret)
-        })?;
-        Ok(true)
-    }
-
-    /// The control a binding goes to: the inline one around the caret, else the innermost
-    /// block-level one holding content, with the paragraph and item of its start.
-    fn bindable(&self) -> Option<(bo_model::ContentControl, usize, usize)> {
-        if let Some((cc, para, s, _)) = self.control_span() {
-            return Some((cc, para, s));
-        }
-        self.block_span_at(bindable_kind)
-            .map(|b| (b.cc, b.first, b.first_atom))
-    }
-
-    /// Text of the control around the caret.
-    fn control_text(&self) -> Option<String> {
-        let Some((_, para_id, s, e)) = self.control_span() else {
-            let b = self.block_span_at(bindable_kind)?;
-            let lines: Option<Vec<String>> =
-                (b.first..=b.last).map(|p| self.para_text(p)).collect();
-            return lines.map(|l| l.join("\n"));
-        };
-        let paths = bo_model::index::body_paragraphs(self.doc());
-        let p = bo_model::index::para_at(self.doc(), paths.get(para_id)?)?;
-        let atoms = para::flatten(p);
-        let mut out = String::new();
-        for (_, c) in atoms.get(s + 1..e)? {
-            c.push_text(&mut out);
-        }
-        Some(out)
-    }
-
-    /// Binding status of the control around the caret: `Some(true)` bound to an existing
-    /// node, `Some(false)` its node is missing, `None` not bound.
-    #[must_use]
-    pub fn control_binding_status(&self) -> Option<bool> {
-        let (cc, ..) = self.bindable()?;
-        binding::status(self.doc(), &cc)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Pos, Selection};
+    use bo_model::RunContent;
     use bo_model::{
         Block, ContentControl, ControlKind, Document, ParaProps, Paragraph, Run, RunProps, Section,
     };

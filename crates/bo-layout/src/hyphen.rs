@@ -89,20 +89,20 @@ const EXCEPTIONS: &[&str] = &[
     "al-most", "al-ready", "al-though", "al-ways", "an-oth-er", "any-body", "any-one", "any-thing",
     "at-mos-phere", "back-ground", "be-gin", "be-hav-ior", "be-tween", "bro-ken", "builder",
     "busi-ness", "ca-pa-bil-i-ty", "cap-a-ble", "cel-e-brate", "cen-tre", "char-ac-ter",
-    "child-hood", "col-league", "col-umn", "con-sid-er", "con-sid-er-able", "con-sum-er",
-    "con-tain-er", "con-tin-ue", "cor-re-spond", "cour-age", "cul-tur-al", "cus-tom-er",
-    "da-ta-base", "dead-line", "dec-ade", "dec-la-ra-tion", "de-liv-er", "de-liv-ery",
-    "dem-on-strate", "de-spite", "de-vel-op", "de-vel-op-er", "de-vel-op-ment", "dis-cov-er",
-    "dis-cov-ery", "east-ern", "el-e-ment", "em-ploy-ee", "en-able", "en-cour-age", "every-body",
-    "every-one", "every-thing", "ex-am-ine", "fa-mil-iar", "fa-ther", "folder", "for-eign",
-    "friend", "friend-ly", "gate-way", "gen-tle-man", "gen-u-ine", "ge-og-ra-phy", "gov-ern",
-    "gov-ern-ment", "gov-ern-or", "grad-u-al-ly", "guar-an-tee", "guide-line", "hard-ware",
-    "holder", "home-work", "hon-our", "ho-tel", "house-hold", "how-ev-er", "im-ag-ine",
-    "in-creas-ing-ly", "in-for-mation", "in-fra-struc-ture", "jun-ior", "knowl-edge",
-    "lab-o-ra-to-ry", "lead-er-ship", "life-time", "lit-er-al", "lit-er-a-ture", "man-age-ment",
-    "man-u-fac-ture", "man-u-fac-tur-er", "max-i-mum", "mean-while", "met-ric", "met-rics",
-    "mile-stone", "min-i-mum", "min-is-ter", "min-is-try", "mod-ern", "mod-est", "more-over",
-    "nec-es-sar-i-ly", "nec-es-sary", "neigh-bor-hood", "net-work", "nev-er-the-less",
+    "char-ac-ter-is-tic", "char-ac-ter-is-ti-cally", "child-hood", "col-league", "col-umn",
+    "con-sid-er", "con-sid-er-able", "con-sum-er", "con-tain-er", "con-tin-ue", "cor-re-spond",
+    "cour-age", "cul-tur-al", "cus-tom-er", "da-ta-base", "dead-line", "dec-ade", "dec-la-ra-tion",
+    "de-liv-er", "de-liv-ery", "dem-on-strate", "de-spite", "de-vel-op", "de-vel-op-er",
+    "de-vel-op-ment", "dis-cov-er", "dis-cov-ery", "east-ern", "el-e-ment", "em-ploy-ee", "en-able",
+    "en-cour-age", "every-body", "every-one", "every-thing", "ex-am-ine", "fa-mil-iar", "fa-ther",
+    "folder", "for-eign", "friend", "friend-ly", "gate-way", "gen-tle-man", "gen-u-ine",
+    "ge-og-ra-phy", "gov-ern", "gov-ern-ment", "gov-ern-or", "grad-u-al-ly", "guar-an-tee",
+    "guide-line", "hard-ware", "holder", "home-work", "hon-our", "ho-tel", "house-hold",
+    "how-ev-er", "im-ag-ine", "in-creas-ing-ly", "in-for-mation", "in-fra-struc-ture", "jun-ior",
+    "knowl-edge", "lab-o-ra-to-ry", "lead-er-ship", "life-time", "lit-er-al", "lit-er-a-ture",
+    "man-age-ment", "man-u-fac-ture", "man-u-fac-tur-er", "max-i-mum", "mean-while", "met-ric",
+    "met-rics", "mile-stone", "min-i-mum", "min-is-ter", "min-is-try", "mod-ern", "mod-est",
+    "more-over", "nec-es-sar-i-ly", "nec-es-sary", "neigh-bor-hood", "net-work", "nev-er-the-less",
     "news-pa-per", "no-body", "north-ern", "on-line", "opin-ion", "or-ga-ni-za-tion", "oth-er-wise",
     "out-line", "over-all", "own-er-ship", "par-a-graph", "par-ent", "pass-word", "pat-tern",
     "pen-al-ty", "peo-ple", "per-cent-age", "per-son-al", "per-son-al-ly", "phi-los-o-phy",
@@ -111,15 +111,15 @@ const EXCEPTIONS: &[&str] = &[
     "pro-ceed-ing", "prof-it", "prof-it-able", "prom-ise", "prop-er-ty", "pro-pos-al", "pros-pect",
     "pub-lish-er", "re-al-i-ty", "re-al-ize", "rec-og-nize", "rec-om-mend", "rec-om-men-da-tion",
     "rec-ord", "re-cover", "reg-is-ter", "re-la-tion-ship", "re-li-gion", "re-li-gious",
-    "re-mov-al", "rep-li-ca", "re-ply", "rep-re-sent", "rep-re-sen-ta-tive", "re-store",
-    "sat-is-fac-tion", "sat-is-fy", "sched-ule", "sec-ond", "sec-ond-ary", "sec-re-tary", "sen-ior",
-    "set-tle-ment", "soft-ware", "some-body", "some-how", "some-one", "some-thing", "some-times",
-    "some-where", "so-phis-ti-cat-ed", "south-ern", "spir-i-tu-al", "spo-ken", "stu-pid",
-    "sub-scrip-tion", "sup-ply", "tech-nical", "teen-ager", "the-atre", "there-fore", "to-geth-er",
-    "to-mato", "tri-umph", "tues-day", "un-able", "un-em-ploy-ment", "un-ion", "un-usu-al",
-    "val-u-able", "var-i-ous", "vis-u-al", "vol-ume", "vol-un-teer", "ware-house", "weap-on",
-    "web-site", "week-end", "west-ern", "what-ev-er", "when-ev-er", "where-as", "who-ev-er",
-    "with-draw", "with-in", "with-out", "wom-an", "work-place",
+    "re-mov-al", "rep-li-ca", "re-ply", "rep-re-sent", "rep-re-senta-tive", "rep-re-sent-atives",
+    "re-store", "sat-is-fac-tion", "sat-is-fy", "sched-ule", "sec-ond", "sec-ond-ary",
+    "sec-re-tary", "sen-ior", "set-tle-ment", "soft-ware", "some-body", "some-how", "some-one",
+    "some-thing", "some-times", "some-where", "so-phis-ti-cat-ed", "south-ern", "spir-i-tu-al",
+    "spo-ken", "stu-pid", "sub-scrip-tion", "sup-ply", "tech-nical", "teen-ager", "the-atre",
+    "there-fore", "to-geth-er", "to-mato", "tri-umph", "tues-day", "un-able", "un-em-ploy-ment",
+    "un-ion", "un-usu-al", "val-u-able", "var-i-ous", "vis-u-al", "vol-ume", "vol-un-teer",
+    "ware-house", "weap-on", "web-site", "week-end", "west-ern", "what-ev-er", "when-ev-er",
+    "where-as", "who-ev-er", "with-draw", "with-in", "with-out", "wom-an", "work-place",
 ];
 
 /// The listed division of the lower-case word `w`.
@@ -253,8 +253,8 @@ fn closed_groups(stem: &[u8], groups: &[(usize, usize)], suffix: &str) -> Vec<bo
         }
         let tail = std::str::from_utf8(&stem[c..]).unwrap_or("");
         let tail = tail.strip_suffix('s').unwrap_or(tail);
-        // Two syllables with one consonant before a short ending: fin-ish, head-ers, and no break in
-        // lev-el, cab-in, lead-er, whose last part is too short (measured, layout round 17:
+        // Two syllables with one consonant before a short ending: fin-ish, head-ers, and no break
+        // in lev-el, cab-in, lead-er, whose last part is too short (measured, layout round 17:
         // 31 of 36 words; broken, spoken, hotel, rebel, violin are divided before it).
         if n == 2 && c - b == 1 && (SHORT_ENDINGS.contains(&tail) || b - a == 2 && tail == "er") {
             out[k] = true;

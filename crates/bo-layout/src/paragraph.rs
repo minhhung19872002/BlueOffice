@@ -1698,9 +1698,13 @@ fn layout_uncached(
     let soft_hyphen = |pieces: &[Piece]| {
         !inp.marks.show_hidden
             && pieces.iter().rev().find(|p| !p.virtual_).is_some_and(|p| {
-                index_text
-                    .get(..p.end() as usize)
-                    .is_some_and(|t| t.ends_with('\u{00AD}'))
+                // An optional hyphen is an item of its own and leaves no piece.
+                let end = p.end() as usize;
+                let ends = |t: &str| t.ends_with('\u{00AD}');
+                index_text.get(..end).is_some_and(ends)
+                    || index_text
+                        .get(end..)
+                        .is_some_and(|t| t.starts_with('\u{00AD}'))
             })
     };
 

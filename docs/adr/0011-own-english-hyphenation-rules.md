@@ -58,4 +58,4 @@ Không có mạng trong môi trường phát triển để kiểm chứng tiêu 
   từ vào `EXCEPTIONS`.
 - Kiểm tra độc lập: 888 từ thông dụng khác, tự chọn và đo sau khi có quy tắc. Từ khớp hoàn toàn: quy tắc cũ 70,8 %, bản vá
   79,7 %, quy tắc vòng 17 84,5 %. Sau đó danh sách này cũng được dùng để tìm quy tắc hai âm tiết và ngoại lệ, nên số cuối
-  không còn độc lập: 91,8 % (888 từ) và 81,0 % (1 330 từ; chỗ ngắt có trong quy tắc 90,0 %, chỗ ngắt đúng 87,0 %).
+  không còn độc lập: 91,8 % (888 từ) và 81,1 % (1 330 từ; chỗ ngắt có trong quy tắc 90,0 %, chỗ ngắt đúng 87,0 %).

@@ -8,7 +8,7 @@ Hung làm tiếp trên máy; các phiên cloud đã dừng. Việc trên máy Wi
 |---|---|---|
 | BlueSheet dữ liệu | `wip/cloud-sheet-data` | `5a18d92a` |
 | Tệp lớn, tệp hỏng | `wip/cloud-robust-perf` | `157de192` |
-| BlueDoc: tab Draw, soát xét và hình (đợt một) | `wip/cloud-doc-draw` | `e7a8e322` |
+| BlueDoc: tab Draw, soát xét, hình | `wip/cloud-doc-draw`, `wip/cloud-doc-review`, `wip/cloud-doc-shapes` | `e7a8e322`, `a7d0e210`, `5f56d457` |
 | BlueSlide trình chiếu | `wip/cloud-slide-show` | `54f25448` |
 | BlueReader, BlueEditor | `wip/cloud-reader`, `wip/cloud-editor-pdf` | `4d4b3ffb`, `a52f5426` |
 | ODF | `wip/cloud-odf` | `cead5f6b` |
@@ -21,19 +21,16 @@ Hung làm tiếp trên máy; các phiên cloud đã dừng. Việc trên máy Wi
 ## Chưa vào main
 | Nhánh | Commit | Xung đột với main mới |
 |---|---|---|
-| `wip/cloud-doc-review` (đợt hai) | `a7d0e210` | `bo-engine/src/blocks/mod.rs`, `tests/building_blocks.rs`, `BlueEditor.tsx`, `platform/src/buildingBlocks.ts` |
-| `wip/cloud-doc-shapes` (đợt hai) | @@SHAPES@@ | `bo-docx/src/reader.rs` |
 | `wip/cloud-agent-bluedoc` (phím, ngắt cột, PageUp/PageDown, đóng khung ký tự) | `29aaf23e` | `BlueEditor.tsx` |
 | `wip/cloud-agent-bluesheet` (hàm CUBE, sao chép trang, kéo thẻ trang, outline) | `28c003b0` | 7 tệp, xem dưới |
 | `wip/cloud-handoff-merge-next3` | `0a297c81` | `bo-ui/src/lib.rs`, `reader_view.rs`, hai tệp i18n |
-| `wip/cloud-handoff-bluedoc` | `6a3d9a14` | như trên, thêm `bo-engine/src/lib.rs`, `BlueEditor.tsx` |
-| `wip/cloud-handoff-blueslide` | `60e36433` | như trên, thêm `SlideOverlay.tsx`, `copy-in-flight.spec.ts` |
+| `wip/cloud-handoff-bluedoc` | `6a3d9a14` | như trên, thêm `bo-engine/src/lib.rs`, `BlueEditor.tsx`, `queryCommands.ts` |
+| `wip/cloud-handoff-blueslide` | `60e36433` | như trên, thêm `SlideOverlay.tsx`, `copy-in-flight.spec.ts`, `sheet-frames-excel.spec.ts` |
 | `wip/cloud-handoff-bluesheet` | `63a40f16` | như trên, thêm `sheet/view_cmd.rs`, `notes.tsx`, `queries.test.tsx` |
 | `wip/cloud-handoff-pdf` | `6179e07c` | như trên, thêm `bo-pdfread/src/edit.rs` |
 
 **Thứ tự nên gộp:** `handoff-merge-next3` trước (giải một lần phần PDF và i18n mà cả năm nhánh cùng đụng), rồi
-`handoff-bluedoc`, `doc-review` (đã chứa `doc-shapes` tới `28ee35bc`), phần `doc-shapes` mới hơn nếu có,
-`agent-bluedoc`, `handoff-blueslide`, `handoff-bluesheet`, `agent-bluesheet`, `handoff-pdf`.
+`handoff-bluedoc`, `agent-bluedoc`, `handoff-blueslide`, `handoff-bluesheet`, `agent-bluesheet`, `handoff-pdf`.
 
 ### Cách giải đã biết
 - `en-US.json`, `vi-VN.json`: gộp theo khoá, sau đó chạy test i18n.

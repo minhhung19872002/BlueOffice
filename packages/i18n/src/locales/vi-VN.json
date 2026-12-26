@@ -2913,7 +2913,8 @@
     "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
     "save": "&Lưu",
     "dontSave": "&Không lưu",
-    "cancel": "Huỷ"
+    "cancel": "Huỷ",
+    "failed": "Chưa lưu được tệp “{{name}}”: {{error}}"
   },
   "recovery": {
     "pane": "Khôi phục tài liệu",

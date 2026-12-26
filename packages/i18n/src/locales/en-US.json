@@ -2913,7 +2913,8 @@
     "detail": "Your changes will be lost if you don’t save them.",
     "save": "&Save",
     "dontSave": "Do&n’t Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "failed": "The file “{{name}}” was not saved: {{error}}"
   },
   "recovery": {
     "pane": "Document Recovery",

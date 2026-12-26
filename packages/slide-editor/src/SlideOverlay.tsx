@@ -1391,14 +1391,15 @@ function TextEditor({
     const ta = ref.current;
     if (!ta || composing.current || inflight.current > 0) return;
     if (corrected) {
-      staleText.current = null;
-      sent.current = [];
+      // The answers before this one may be drawn after it: they stay known as older.
+      if (staleText.current === te.text) staleText.current = null;
+      sent.current.push(te.text);
     } else {
       if (te.text === staleText.current) return;
       const echo = sent.current.lastIndexOf(te.text);
       if (echo >= 0 && echo < sent.current.length - 1) return;
       // Not something typed here (undo, formatting, a replacement): start over.
-      if (echo < 0) sent.current = [];
+      if (echo < 0) sent.current = [te.text];
     }
     seenRev.current = te.rev;
     const shown = toEditorText(te.text);

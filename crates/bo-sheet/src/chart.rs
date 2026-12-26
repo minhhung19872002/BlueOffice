@@ -15,10 +15,12 @@ use bo_model::sheet::{
     Workbook,
 };
 use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
+use std::collections::HashMap;
 
 mod auto_layout;
 #[cfg(test)]
 mod automatic_tests;
+mod dense;
 mod elements;
 #[cfg(test)]
 mod elements_tests;
@@ -1767,9 +1769,11 @@ fn draw_body(
             // Points: their own fill, else one colour each for pies / varied colours, else the series'.
             // (measured: the series' own fill goes before varied colours).
             let vary = varies && own.is_none();
+            let fills: HashMap<usize, &ChartColor> =
+                s.point_fills.iter().rev().map(|(k, c)| (*k, c)).collect();
             let pts: Vec<Rgba> = (0..vals.len())
-                .map(|i| match s.point_fills.iter().find(|(k, _)| *k == i) {
-                    Some((_, pc)) => color(Some(pc), i),
+                .map(|i| match fills.get(&i) {
+                    Some(pc) => color(Some(pc), i),
                     None if vary => color(None, i),
                     None => c,
                 })
@@ -1831,6 +1835,7 @@ fn draw_body(
         }
         plots.push((p, v));
     }
+    dense::thin(&mut plots);
     // Region maps (CORE-CHART-006) draw their own legend: a colour scale or categories.
     if let Some((p, ss)) = plots
         .first()

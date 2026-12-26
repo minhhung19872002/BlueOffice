@@ -168,7 +168,7 @@ fn file_pass(stream: &[u8]) -> Option<std::ops::Range<usize>> {
 fn decrypt_stream(stream: &mut [u8], secret: &Secret, pass: usize) {
     let mut keys = Rc4::new(&secret.key(0));
     let mut next = |at: usize| {
-        if at % BLOCK == 0 {
+        if at.is_multiple_of(BLOCK) {
             keys = Rc4::new(&secret.key((at / BLOCK) as u32));
         }
         keys.next()

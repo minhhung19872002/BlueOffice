@@ -27,7 +27,7 @@ fn pair() -> [SheetEngine; 2] {
         );
         let wb = e.wb.as_deref_mut().unwrap();
         if wb.sheets[0].views.is_empty() {
-            wb.sheets[0].views.push(Default::default());
+            wb.sheets[0].views.push(bo_model::sheet::SheetView::default());
         }
         wb.sheets[0].views[0].right_to_left = rtl;
         e

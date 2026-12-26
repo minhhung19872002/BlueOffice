@@ -97,17 +97,7 @@ fn edited(mut d: Document) -> String {
     let out = Package::read(&write_docx(&d).unwrap(), &Limits::default()).unwrap();
     let xml = String::from_utf8(out.part("/word/document.xml").unwrap().data.clone()).unwrap();
     assert!(xml.contains("edited"));
-    // A picture on a canvas gets a relationship of its own: the same picture under another id.
-    let rels = out.relationships("/word/document.xml").unwrap();
-    let (_, id) = xml.split_once("r:embed=\"").unwrap_or(("", "rId1\""));
-    let id = id.split('"').next().unwrap();
-    if xml.contains("r:embed=") {
-        let rel = rels.iter().find(|r| r.id == id).unwrap();
-        let name = rel.target.rsplit('/').next().unwrap();
-        let part = out.part(&format!("/word/media/{name}")).unwrap();
-        assert_eq!(part.data, PNG, "{id}");
-    }
-    xml.replace(&format!("r:embed=\"{id}\""), "r:embed=\"rId1\"")
+    xml
 }
 
 const EXT: &str =

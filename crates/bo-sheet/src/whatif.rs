@@ -240,6 +240,10 @@ pub fn has_data_tables(wb: &Workbook) -> bool {
     })
 }
 
+/// Most results of data tables calculated in a workbook: each one recalculates the formulas that
+/// depend on the inputs. Larger tables keep the results saved in the file.
+const MAX_RESULTS: u64 = 100_000;
+
 /// Calculate the data tables: for each result cell the input cells take the values of its row
 /// / column headers, the formula in the table's corner row or column is recalculated and its
 /// value stored; the inputs are restored afterwards. Formulas that use the results are then
@@ -250,12 +254,19 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
         return;
     }
     let mut results: Vec<(usize, u32, u32, Value)> = Vec::new();
+    let mut left_to_do = MAX_RESULTS;
     for (si, t) in &list {
         let si = *si;
         let (r0, c0) = (t.range.first.row, t.range.first.col);
         if r0 == 0 || c0 == 0 {
             continue;
         }
+        let size = |a: u32, b: u32| u64::from(b.saturating_sub(a)) + 1;
+        let n = size(r0, t.range.last.row).saturating_mul(size(c0, t.range.last.col));
+        let Some(rest) = left_to_do.checked_sub(n) else {
+            continue;
+        };
+        left_to_do = rest;
         let inputs: Vec<CellRef> = std::iter::once(t.r1).chain(t.r2).collect();
         let saved: Vec<Value> = inputs.iter().map(|c| fw.value(si, c.row, c.col)).collect();
         for row in r0..=t.range.last.row {

@@ -193,6 +193,7 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
     wb.persons = by_type("/person").map(|p| p.data.clone());
 
     let mut budget = Budget {
+        text: Some(crate::MAX_SHARED_TEXT),
         cells: MAX_CELLS,
         blanks: MAX_BLANKS,
         runs: MAX_RUNS,
@@ -232,7 +233,11 @@ pub fn read_xlsb_package(pkg: &Package) -> Result<Workbook> {
                 ws.note_boxes = related("/vmlDrawing").map(|p| p.data.clone());
                 ws.threads = related("/threadedComment").map(|p| p.data.clone());
             }
-            if let Ok(cells) = parse_sheet(&part.data, &ctx, &sst, &look, &mut budget) {
+            let cells = parse_sheet(&part.data, &ctx, &sst, &look, &mut budget);
+            if budget.text.is_none() {
+                return Err(malformed("too much text"));
+            }
+            if let Ok(cells) = cells {
                 ws.cells = cells;
             }
         }
@@ -281,6 +286,8 @@ fn lost_parts(rels: &[Relationship]) -> Vec<Lost> {
 
 /// What may still be read from a workbook.
 struct Budget {
+    /// Bytes of shared strings copied into cells; `None`: one was left out.
+    text: Option<usize>,
     cells: usize,
     blanks: usize,
     runs: usize,
@@ -460,6 +467,10 @@ fn parse_sheet(
         let style = u32_at(d, 4)? & 0x00FF_FFFF;
         let mut runs = Vec::new();
         let mut shared_text = |s: &SharedText| {
+            budget.text = budget.text.and_then(|t| t.checked_sub(s.text.len()));
+            if budget.text.is_none() {
+                return CellValue::Empty;
+            }
             runs = s.runs(&mut budget.runs, |f| look.styles.fonts.get(usize::from(f)));
             CellValue::Text(s.text.clone())
         };
@@ -711,7 +722,7 @@ pub(crate) mod tests {
         #[test]
         fn random_records_never_panic(data in proptest::collection::vec(proptest::num::u8::ANY, 0..2048)) {
             let ctx = FormulaCtx::default();
-            let mut budget = Budget { cells: 1000, blanks: 1000, runs: 1000 };
+            let mut budget = Budget { text: Some(1000), cells: 1000, blanks: 1000, runs: 1000 };
             let _ = parse_sheet(&data, &ctx, &[], &read_styles(&data), &mut budget);
             let _ = read_xlsb(&data);
         }

@@ -5,7 +5,8 @@
 //! The mutations are structure aware: elements and attributes of the corpus files are
 //! dropped, duplicated, moved between parts and given extreme or foreign values, so most
 //! inputs stay well formed and reach the code behind the XML reader. Text formats (HTML,
-//! MHTML, SYLK, DIF, formatted text, CSV, XML Spreadsheet 2003) are mutated as text.
+//! MHTML, SYLK, DIF, formatted text, CSV, XML Spreadsheet 2003) are mutated as text, .xls,
+//! .xlsb, .doc and .ppt files as records and numbers.
 //!
 //! Every input must return without a panic, within a time budget and a heap budget, and
 //! a file the engine saved must open again.
@@ -22,6 +23,7 @@ use bo_engine::{Engine, SheetEngine};
 use bo_opc::{Limits, Package};
 use stats_alloc::{StatsAlloc, INSTRUMENTED_SYSTEM};
 use std::collections::BTreeMap;
+use std::io::{Cursor, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -330,7 +332,18 @@ fn cycle_sheet(bytes: &[u8], name: &str) -> Result<(), String> {
 fn is_sheet(ext: &str) -> bool {
     matches!(
         ext,
-        "xlsx" | "xlsm" | "slk" | "dif" | "prn" | "csv" | "dbf" | "xml" | "htm"
+        "xlsx"
+            | "xlsm"
+            | "xls"
+            | "xlsb"
+            | "ods"
+            | "slk"
+            | "dif"
+            | "prn"
+            | "csv"
+            | "dbf"
+            | "xml"
+            | "htm"
     )
 }
 
@@ -366,6 +379,12 @@ fn out_dir() -> Option<PathBuf> {
 
 /// Keeps an input that failed; returns where.
 fn keep(kind: &str, ext: &str, bytes: &[u8]) -> String {
+    // On a machine whose files are gone afterwards: the input goes to the log.
+    if std::env::var_os("BO_FUZZ_PRINT").is_some() && bytes.len() < 600_000 {
+        use base64::Engine as _;
+        let text = base64::engine::general_purpose::STANDARD.encode(bytes);
+        eprintln!("INPUT {ext} {kind} | {text}");
+    }
     let Some(dir) = out_dir() else {
         return "BO_FUZZ_OUT not set".into();
     };
@@ -537,6 +556,265 @@ fn packages(d: &mut Driver, rng: &mut Rng, dirs: &[&str], ext: &str, count: usiz
     }
 }
 
+type Entries = Vec<(String, Vec<u8>)>;
+
+/// The entries of a ZIP file that is not an OPC package (or whose parts are binary).
+fn unzip(bytes: &[u8]) -> Entries {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).expect("seed is a ZIP");
+    (0..z.len())
+        .filter_map(|i| {
+            let mut f = z.by_index(i).ok()?;
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).ok()?;
+            Some((f.name().ok()?.into_owned(), data))
+        })
+        .collect()
+}
+
+fn rezip(entries: &Entries) -> Vec<u8> {
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, data) in entries {
+        w.start_file(name.as_str(), opts).expect("entry");
+        w.write_all(data).expect("entry");
+    }
+    w.finish().expect("zip").into_inner()
+}
+
+/// The streams of a compound file ([MS-CFB]) by path.
+fn streams(bytes: &[u8]) -> Entries {
+    let mut c = cfb::CompoundFile::open(Cursor::new(bytes)).expect("seed is a compound file");
+    let paths: Vec<PathBuf> = c
+        .walk()
+        .filter(cfb::Entry::is_stream)
+        .map(|e| e.path().to_owned())
+        .collect();
+    paths
+        .into_iter()
+        .map(|p| {
+            let mut data = Vec::new();
+            let mut s = c.open_stream(&p).expect("stream");
+            s.read_to_end(&mut data).expect("stream");
+            (p.to_string_lossy().into_owned(), data)
+        })
+        .collect()
+}
+
+/// `base` with some of its streams replaced.
+fn restream(base: &[u8], changed: &Entries) -> Vec<u8> {
+    let mut c = cfb::CompoundFile::open(Cursor::new(base.to_vec())).expect("compound file");
+    for (p, data) in changed {
+        let mut s = c.create_stream(p).expect("stream");
+        s.write_all(data).expect("stream");
+    }
+    c.flush().expect("stream");
+    c.into_inner().into_inner()
+}
+
+/// Bounds of the records of a BIFF8 stream ([MS-XLS] §2.1.4): type and size, 2 bytes each.
+fn biff_records(b: &[u8]) -> Vec<(usize, usize)> {
+    let (mut v, mut i) = (Vec::new(), 0);
+    while let Some(h) = b.get(i..i + 4) {
+        let end = i + 4 + usize::from(u16::from_le_bytes([h[2], h[3]]));
+        if end > b.len() {
+            break;
+        }
+        v.push((i, end));
+        i = end;
+    }
+    v
+}
+
+/// Damage to binary data: numbers of 1, 2 or 4 bytes, and records left out, repeated or moved.
+fn mutate_binary(rng: &mut Rng, b: &mut Vec<u8>, records: bool) {
+    const NUMBERS: &[u32] = &[
+        0,
+        1,
+        2,
+        0x7F,
+        0x80,
+        0xFF,
+        0x100,
+        0x7FFF,
+        0x8000,
+        0xFFFF,
+        0x1_0000,
+        0x00FF_FFFF,
+        0x0010_0000,
+        0x7FFF_FFFF,
+        0x8000_0000,
+        0xFFFF_FFFE,
+        u32::MAX,
+    ];
+    if b.len() < 8 {
+        return;
+    }
+    let all = if records { biff_records(b) } else { Vec::new() };
+    let (s, e) = if all.is_empty() {
+        let at = rng.below(b.len());
+        (at, (at + 1 + rng.below(120)).min(b.len()))
+    } else {
+        all[rng.below(all.len())]
+    };
+    match rng.below(12) {
+        0 => {
+            b.drain(s..e);
+        }
+        1 => {
+            let part = b[s..e].repeat(1 + rng.below(40));
+            b.splice(e..e, part);
+        }
+        2 if !all.is_empty() => {
+            let part: Vec<u8> = b[s..e].to_vec();
+            let to = all[rng.below(all.len())].0;
+            b.splice(to..to, part);
+        }
+        3 if rng.below(6) == 0 => b.truncate(s),
+        _ => {
+            let at = (s + rng.below(e - s)).min(b.len() - 4);
+            let n = NUMBERS[rng.below(NUMBERS.len())].to_le_bytes();
+            let size = [1, 2, 2, 4][rng.below(4)];
+            b[at..at + size].copy_from_slice(&n[..size]);
+        }
+    }
+}
+
+fn read_all(dir: &Path, ext: &str) -> Vec<(String, Vec<u8>)> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == ext))
+        .collect();
+    v.sort();
+    v.into_iter()
+        .filter_map(|p| {
+            let name = p.file_name()?.to_string_lossy().into_owned();
+            Some((name, std::fs::read(p).ok()?))
+        })
+        .collect()
+}
+
+/// `count` mutations of every binary file of the corpus and of the tests with extension `ext`.
+fn binaries(d: &mut Driver, rng: &mut Rng, ext: &str, count: usize) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = read_all(&root.join("tests/fixtures"), ext);
+    for dir in ["doc", "sheet", "slide", "macro"] {
+        files.extend(read_all(&root.join("../../tests/corpus").join(dir), ext));
+    }
+    assert!(!files.is_empty(), "no .{ext}");
+    for (name, bytes) in files {
+        let zipped = ext == "xlsb";
+        let parts = if zipped {
+            unzip(&bytes)
+        } else {
+            streams(&bytes)
+        };
+        for k in 0..count {
+            let mut m = parts.clone();
+            let mut touched: Vec<usize> = Vec::new();
+            for _ in 0..=rng.below(3) {
+                // Bigger streams more often: the small ones are properties.
+                let i = (0..4)
+                    .map(|_| rng.below(m.len()))
+                    .max_by_key(|i| m[*i].1.len())
+                    .unwrap_or(0);
+                let xml = zipped && !m[i].0.ends_with(".bin");
+                for _ in 0..=rng.below(4) {
+                    match String::from_utf8(m[i].1.clone()).ok().filter(|_| xml) {
+                        Some(mut t) => {
+                            mutate(rng, &mut t, &[]);
+                            m[i].1 = t.into_bytes();
+                        }
+                        None => mutate_binary(rng, &mut m[i].1, ext == "xls"),
+                    }
+                }
+                touched.push(i);
+            }
+            touched.sort_unstable();
+            touched.dedup();
+            let what: Vec<&str> = touched.iter().map(|i| m[*i].0.as_str()).collect();
+            let what = format!("{name} #{k} {}", what.join(" "));
+            let out = if zipped {
+                rezip(&m)
+            } else {
+                let changed = touched.iter().map(|i| m[*i].clone()).collect();
+                restream(&bytes, &changed)
+            };
+            d.run(&what, ext, out);
+        }
+    }
+}
+
+/// OpenDocument files: documents of the corpus saved in that format, their XML mutated.
+fn open_documents(d: &mut Driver, rng: &mut Rng, files: usize, count: usize) {
+    let mut seeds: Vec<(&str, String, Vec<u8>)> = Vec::new();
+    for (dir, ext, to) in [
+        ("doc", "docx", "odt"),
+        ("sheet", "xlsx", "ods"),
+        ("slide", "pptx", "odp"),
+    ] {
+        let all = corpus(&[dir], ext);
+        for _ in 0..files {
+            let path = &all[rng.below(all.len())];
+            let Ok(b) = std::fs::read(path) else { continue };
+            let out = match to {
+                "odt" => bo_docx::read_docx(&b)
+                    .ok()
+                    .and_then(|x| bo_odf::write_odt(&x).ok()),
+                "odp" => bo_pptx::read_pptx(&b)
+                    .ok()
+                    .and_then(|x| bo_odf::write_odp(&x).ok()),
+                _ => {
+                    let mut e = SheetEngine::with_bundled_fonts();
+                    let opened = e.open(&b, "seed.xlsx").is_ok();
+                    opened.then(|| e.save("ods", 0).ok()).flatten()
+                }
+            };
+            let name = path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into());
+            seeds.extend(out.map(|o| (to, name, o)));
+        }
+    }
+    for (name, b) in read_all(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/slide"),
+        "odp",
+    ) {
+        seeds.push(("odp", name, b));
+    }
+    let mut pool: Vec<String> = Vec::new();
+    for (ext, name, bytes) in &seeds {
+        let parts = unzip(bytes);
+        let xml: Vec<usize> = (0..parts.len())
+            .filter(|i| parts[*i].0.ends_with(".xml") && !parts[*i].0.starts_with("META-INF"))
+            .collect();
+        for k in 0..count {
+            let mut m = parts.clone();
+            for _ in 0..=rng.below(3) {
+                let i = (0..3)
+                    .map(|_| xml[rng.below(xml.len())])
+                    .max_by_key(|i| m[*i].1.len())
+                    .unwrap_or(0);
+                let Ok(mut t) = String::from_utf8(m[i].1.clone()) else {
+                    continue;
+                };
+                if rng.below(3) == 0 {
+                    sample_elements(rng, &t, &mut pool);
+                    if pool.len() > 400 {
+                        pool.drain(..200);
+                    }
+                }
+                for _ in 0..=rng.below(4) {
+                    mutate(rng, &mut t, &pool);
+                }
+                m[i].1 = t.into_bytes();
+            }
+            d.run(&format!("{name} as {ext} #{k}"), ext, rezip(&m));
+        }
+    }
+}
+
 /// Text formats: seeds saved from the corpus, mutated as text.
 fn texts(d: &mut Driver, rng: &mut Rng, count: usize) {
     let mut seeds: Vec<(&str, Vec<u8>)> = Vec::new();
@@ -702,10 +980,71 @@ fn damaged_files_open_lay_out_save_and_reopen() {
         if on("pptx") {
             packages(d, rng, &["slide", "visual"], "pptx", count, step);
         }
+        if on("odf") {
+            let (files, count) = if long { (12, 6) } else { (2, 2) };
+            open_documents(d, rng, files, count);
+        }
+        for ext in ["xls", "xlsb", "doc", "ppt"] {
+            if on(ext) || on("binary") {
+                binaries(d, rng, ext, if long { 40 } else { 2 });
+            }
+        }
         if on("text") {
             texts(d, rng, if long { 20 } else { 1 });
         }
     });
+}
+
+/// `seconds` of each of `kinds`, in processes of their own: a hang or a runaway allocation
+/// ends one of them, and the next goes on from another seed.
+fn soak_each(kinds: &[&str], seconds: u64) {
+    let mut bad = 0;
+    for kind in kinds {
+        let start = Instant::now();
+        let mut seed = 0x51ED_2701_u64;
+        while start.elapsed().as_secs() + 20 < seconds {
+            let left = seconds - start.elapsed().as_secs();
+            let out = std::process::Command::new(std::env::current_exe().expect("this program"))
+                .args([
+                    "--exact",
+                    "damaged_files_open_lay_out_save_and_reopen",
+                    "--nocapture",
+                ])
+                .env("BO_FUZZ_KIND", kind)
+                .env("BO_FUZZ_SEED", format!("{seed:x}"))
+                .env("BO_FUZZ_SECONDS", left.to_string())
+                .env("BO_FUZZ_PRINT", "1")
+                .output()
+                .expect("runs");
+            let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+            let rounds: Vec<&str> = text.lines().filter(|l| l.contains("fuzz: ")).collect();
+            for l in text
+                .lines()
+                .filter(|l| l.contains("FUZZ ") || l.contains("INPUT ") || l.contains("overflowed"))
+            {
+                println!("{kind} {seed:x}: {l}");
+            }
+            println!(
+                "SOAK {kind} {seed:x}: {}",
+                rounds.last().unwrap_or(&"no round")
+            );
+            bad += usize::from(!out.status.success());
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        }
+    }
+    assert_eq!(bad, 0, "runs with failures");
+}
+
+#[test]
+#[ignore = "takes half an hour"]
+fn soak_documents() {
+    soak_each(&["odf", "doc", "docx", "text"], 480);
+}
+
+#[test]
+#[ignore = "takes half an hour"]
+fn soak_sheets_and_slides() {
+    soak_each(&["xls", "xlsb", "ppt", "xlsx", "pptx"], 420);
 }
 
 /// Runs the file named by `BO_FUZZ_FILE` through the cycle, without catching the panic.

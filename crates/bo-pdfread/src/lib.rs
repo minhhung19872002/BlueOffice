@@ -831,6 +831,13 @@ impl PdfDocument {
         self.doc.is_materialized()
     }
 
+    /// Objects (number, generation) that are in the file and could not be read. Saving that
+    /// writes the whole file again ([`Self::save_full`]) leaves them out, so a host can warn
+    /// first; an update appended to the file keeps them. Loads every object.
+    pub fn unreadable_objects(&self) -> &[(u32, u16)] {
+        self.doc.unread()
+    }
+
     /// Whether the document defines page labels (`/PageLabels`).
     pub fn has_page_labels(&self) -> bool {
         self.labelled
@@ -1179,6 +1186,10 @@ pub(crate) fn scan_pages(doc: &Document) -> (Vec<PageInfo>, bool) {
     (pages, labelled)
 }
 
+/// Bytes of a page's content after which no further stream is added (one stream may be larger):
+/// `Contents` can name the same stream thousands of times.
+const MAX_JOINED: usize = filters::MAX_DECODED / 2;
+
 fn page_content(doc: &Document, page: &Dictionary) -> Vec<u8> {
     let mut out = Vec::new();
     let Ok(c) = page.get(b"Contents") else {
@@ -1189,7 +1200,7 @@ fn page_content(doc: &Document, page: &Dictionary) -> Vec<u8> {
         o => vec![o],
     };
     for s in streams {
-        if out.len() >= filters::MAX_DECODED {
+        if out.len() >= MAX_JOINED {
             break;
         }
         if let Ok(st) = resolve(doc, s).as_stream() {

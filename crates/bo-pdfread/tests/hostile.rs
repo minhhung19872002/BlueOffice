@@ -29,7 +29,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 /// Time for one file in an unoptimised build on a loaded machine.
 const BUDGET: Duration = Duration::from_secs(60);
 /// Heap in use above the level before the file.
-const MEMORY_CAP: i64 = 1536 << 20;
+const MEMORY_CAP: i64 = 1 << 30;
 const STACK: usize = 8 << 20;
 
 fn in_use() -> i64 {
@@ -141,7 +141,7 @@ fn run(name: &str, bytes: &[u8]) -> Result<bool, String> {
     while let Err(mpsc::RecvTimeoutError::Timeout) = rx.recv_timeout(tick) {
         peak = peak.max(in_use() - base);
         // A thread cannot be stopped: end the whole run with the file's name.
-        if peak > 2 * MEMORY_CAP || started.elapsed() > 2 * BUDGET {
+        if peak > MEMORY_CAP * 2 || started.elapsed() > 2 * BUDGET {
             keep(name, bytes);
             eprintln!("{name}: {} MB after {:?}", peak >> 20, started.elapsed());
             std::process::abort();
@@ -919,17 +919,35 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
 
 #[test]
 fn mutated_files() {
+    mutated(0, Duration::MAX);
+}
+
+#[test]
+#[ignore = "takes twenty minutes"]
+fn mutated_files_for_long() {
+    mutated(60, Duration::from_secs(1200));
+}
+
+/// Mutations from round `from` on, until `BO_PDF_FUZZ` rounds or `time` have passed.
+fn mutated(from: u64, time: Duration) {
     let _one = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let rounds = std::env::var("BO_PDF_FUZZ")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(60_u64);
+        .unwrap_or(if from == 0 { 60_u64 } else { 1_000_000 });
+    let start = Instant::now();
+    let mut files = 0;
     let mut bad = Vec::new();
     let mut opened = 0;
-    for (name, bytes) in seeds() {
-        for round in 0..rounds {
+    let seeds = seeds();
+    'all: for round in from..rounds {
+        for (name, bytes) in &seeds {
+            if start.elapsed() > time {
+                break 'all;
+            }
+            files += 1;
             let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (round * 7919 + bytes.len() as u64));
             let mut b = bytes.clone();
             mutate(&mut rng, &mut b);
@@ -943,6 +961,7 @@ fn mutated_files() {
             }
         }
     }
+    println!("{files} files, {opened} opened, {} faults", bad.len());
     assert!(bad.is_empty(), "{} files:\n{}", bad.len(), bad.join("\n"));
     assert!(opened > 0, "no damaged file opened");
 }

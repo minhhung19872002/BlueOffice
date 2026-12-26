@@ -15,6 +15,18 @@ use quick_xml::events::Event;
 
 /// Maximum number of elements kept in a mini DOM (defence against huge parts).
 const MAX_NODES: usize = 200_000;
+/// Most places a chart keeps after its last cached point: `ptCount` counts the empty ones too,
+/// a million of them for a series that is a whole column.
+const MAX_BLANK_TAIL: usize = 4096;
+
+/// Places of a cache that declares `declared` points and whose last one is number `last - 1`.
+pub(crate) fn point_count(declared: usize, last: usize) -> usize {
+    if declared > last.saturating_add(MAX_BLANK_TAIL) {
+        last
+    } else {
+        declared
+    }
+}
 
 /// A tiny element tree (local names only), enough for chart summaries.
 #[derive(Debug, Default)]
@@ -923,12 +935,15 @@ fn data_ref(n: &Node) -> (Option<String>, Vec<Option<String>>) {
     } else {
         cache
     };
-    let count = cache
-        .val_of("ptCount")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(MAX_NODES);
     let pts: Vec<&Node> = cache.children.iter().filter(|c| c.name == "pt").collect();
+    let last = pts
+        .iter()
+        .filter_map(|p| p.attr("idx")?.parse::<usize>().ok())
+        .filter(|i| *i < MAX_NODES)
+        .max()
+        .map_or(0, |i| i + 1);
+    let declared = cache.val_of("ptCount").and_then(|v| v.parse().ok());
+    let count = point_count(declared.unwrap_or(0), last).min(MAX_NODES);
     let mut out = vec![None; count];
     for p in pts {
         let idx = p.attr("idx").and_then(|v| v.parse::<usize>().ok());
@@ -948,6 +963,25 @@ fn data_ref(n: &Node) -> (Option<String>, Vec<Option<String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §21.2.2.144 `ptCount`: empty places after the last point are kept, not two billion.
+    #[test]
+    fn a_declared_point_count_is_held_to_the_points() {
+        let read = |count: &str, idx: &str| {
+            let xml = format!(
+                r#"<c:numLit xmlns:c="c"><c:ptCount val="{count}"/><c:pt idx="{idx}"><c:v>1</c:v></c:pt></c:numLit>"#
+            );
+            let xml = format!("<c:val xmlns:c=\"c\">{xml}</c:val>");
+            data_ref(&parse_dom(xml.as_bytes(), "/c.xml").unwrap().children[0])
+                .1
+                .len()
+        };
+        assert_eq!(read("12", "2"), 12);
+        assert_eq!(read("4000", "0"), 4000);
+        assert_eq!(read("1", "5"), 6);
+        assert_eq!(read("1048576", "9"), 10);
+        assert_eq!(read("2147483647", "18446744073709551615"), 0);
+    }
 
     /// §21.2.2.194: read from the reference for line and scatter charts with and without the element.
     #[test]

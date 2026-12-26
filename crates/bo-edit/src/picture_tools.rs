@@ -139,6 +139,8 @@ pub struct DrawingState {
     pub rotation: f32,
     /// It floats (§20.4.2.3 anchor): it has a layer and can be aligned.
     pub floating: bool,
+    /// Lock aspect ratio: one side follows the other.
+    pub lock_aspect: bool,
 }
 
 impl Session {
@@ -248,6 +250,7 @@ impl Session {
                 height: img.height.to_pt(),
                 rotation: (f64::from(img.rotation) / 60_000.0).rem_euclid(360.0) as f32,
                 floating: img.anchor.is_some(),
+                lock_aspect: img.locks_aspect(),
             }),
             _ => None,
         }

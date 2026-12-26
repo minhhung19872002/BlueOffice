@@ -48,6 +48,7 @@ export function ShapesMenu({
       label={label}
       disabled={disabled}
       testId="shapes-menu"
+      menuId="insert.shapes"
       trigger={
         <>
           <Icon name="insert.shapes" size={20} />

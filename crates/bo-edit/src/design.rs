@@ -1254,6 +1254,7 @@ mod tests {
             img.label = Some(Box::new(bo_model::ObjectLabel {
                 name: name.into(),
                 hidden: false,
+                ..Default::default()
             }));
             Block::Paragraph(Paragraph::new(
                 ParaProps::default(),

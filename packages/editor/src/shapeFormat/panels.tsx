@@ -1,6 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
-import type { EditCommand } from '@blueoffice/platform';
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import type { EditCommand, PatternFills } from '@blueoffice/platform';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
 import { ColorPalette } from '../FontControls';
 import { BORDER_DASHES, BORDER_WEIGHTS } from '../PictureStyles';
 import { usePreview } from './livePreview';
@@ -13,6 +13,7 @@ import {
   TRANSPARENCIES,
   WORDART_LOOKS,
 } from './looks';
+import { gridKeys } from './gridKeys';
 import styles from './shapeFormat.module.css';
 
 /** Sends one choice of a menu and closes it. */
@@ -24,7 +25,9 @@ function Choice({
   data,
   pick,
   className,
+  alone,
   style,
+  current,
   children,
 }: {
   cmd: EditCommand;
@@ -32,15 +35,20 @@ function Choice({
   data: string;
   pick: Pick;
   className?: string;
+  /** A button beside a grid, not one of its menu items. */
+  alone?: boolean;
   style?: CSSProperties;
+  /** It is what the object has. */
+  current?: boolean;
   children?: ReactNode;
 }) {
   const preview = usePreview();
   return (
     <button
       type="button"
-      role="menuitem"
-      className={className}
+      role={alone ? undefined : 'menuitem'}
+      aria-current={current || undefined}
+      className={alone ? styles.none : className}
       style={style}
       title={label}
       aria-label={label}
@@ -85,7 +93,7 @@ function Parts({
 }) {
   const [shown, setShown] = useState(parts[0]?.id);
   return (
-    <div className={styles.parts}>
+    <div className={styles.parts} onKeyDown={gridKeys}>
       <div className={styles.kinds} role="group" aria-label={label}>
         {parts.map((p) => (
           <button
@@ -143,16 +151,106 @@ const Transparencies = ({ of, pick }: { of: 'fill' | 'line'; pick: Pick }) => {
   );
 };
 
-/** Shape Fill ▾: colour, gradient, picture, transparency. */
+/** A sample of a pattern: `tile` has 8 rows of 8 pixels, bit 7 the left one. */
+function PatternSample({ tile, fg, bg }: { tile: readonly number[]; fg: string; bg: string }) {
+  const id = useId();
+  const pixels = tile.flatMap((row, y) =>
+    Array.from({ length: 8 }, (_, x) => ((row >> (7 - x)) & 1 ? `M${x} ${y}h1v1h-1z` : '')),
+  );
+  return (
+    <svg width="32" height="24" shapeRendering="crispEdges" aria-hidden="true">
+      <pattern id={id} width="8" height="8" patternUnits="userSpaceOnUse">
+        <rect width="8" height="8" fill={bg} />
+        <path fill={fg} d={pixels.join('')} />
+      </pattern>
+      <rect width="32" height="24" fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
+/** Shape Fill › Pattern: two colours and the preset patterns (§20.1.10.51). */
+function PatternFill({
+  color,
+  pick,
+  load,
+}: {
+  /** Foreground of a shape without a pattern (`RRGGBB`). */
+  color: string;
+  pick: Pick;
+  load: () => Promise<PatternFills | null>;
+}) {
+  const { t } = useTranslation();
+  const [all, setAll] = useState<PatternFills | null>(null);
+  const [colors, setColors] = useState({ fg: color, bg: 'FFFFFF' });
+  useEffect(() => {
+    let live = true;
+    void load().then((p) => {
+      if (!live || !p) return;
+      setAll(p);
+      if (p.fill) setColors({ fg: p.fill.fg, bg: p.fill.bg });
+    });
+    return () => {
+      live = false;
+    };
+    // Read when the part is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const field = (which: 'fg' | 'bg', label: string) => (
+    <label>
+      {label}
+      <input
+        type="color"
+        data-testid={`pattern-${which}`}
+        value={`#${colors[which].toLowerCase()}`}
+        onChange={(e) => setColors({ ...colors, [which]: e.target.value.slice(1).toUpperCase() })}
+      />
+    </label>
+  );
+  return (
+    <>
+      <div className={styles.patternColors}>
+        {field('fg', t('shapeFormatDoc.foreground'))}
+        {field('bg', t('shapeFormatDoc.background'))}
+      </div>
+      <Grid
+        label={t('shapeFormatDoc.pattern')}
+        columns="repeat(8, 38px)"
+        className={styles.patterns}
+      >
+        {(all?.patterns ?? []).map(({ preset, tile }) => (
+          <Choice
+            key={preset}
+            cmd={{ cmd: 'shapePattern', preset, ...colors }}
+            label={
+              preset.startsWith('pct')
+                ? `${preset.slice(3)}%`
+                : t(`shapeFormatDoc.patterns.${preset}`)
+            }
+            data={`pattern:${preset}`}
+            current={preset === all?.fill?.preset}
+            pick={pick}
+          >
+            <PatternSample tile={tile} fg={`#${colors.fg}`} bg={`#${colors.bg}`} />
+          </Choice>
+        ))}
+      </Grid>
+      {!all && <p className={styles.note}>{t('shapeEffects.loading')}</p>}
+    </>
+  );
+}
+
+/** Shape Fill ▾: colour, gradient, pattern, picture, transparency. */
 export function ShapeFillPanel({
   color,
   pick,
   onPicture,
+  loadPatterns,
 }: {
   /** The current fill, which the gradients vary (`RRGGBB`). */
   color: string;
   pick: Pick;
   onPicture: () => void;
+  loadPatterns: () => Promise<PatternFills | null>;
 }) {
   const { t } = useTranslation();
   const tint = (dark: boolean) =>
@@ -209,13 +307,18 @@ export function ShapeFillPanel({
                 cmd={{ cmd: 'shapeGradient', variation: 'none' }}
                 label={t('shapeFormatDoc.noGradient')}
                 data="gradient:none"
-                className={styles.none}
+                alone
                 pick={pick}
               />
               {gradients('light')}
               {gradients('dark')}
             </>
           ),
+        },
+        {
+          id: 'pattern',
+          label: t('shapeFormatDoc.pattern'),
+          content: () => <PatternFill color={color} pick={pick} load={loadPatterns} />,
         },
         {
           id: 'transparency',
@@ -547,7 +650,7 @@ export function TextEffectsPanel({
       cmd={{ cmd: 'shapeTextEffect', kind, preset: 'none' }}
       label={t('pictureStyles.no', { effect: t(`docRibbon.shape.effect.${kind}`) })}
       data={`text-${kind}:none`}
-      className={styles.none}
+      alone
       pick={pick}
     />
   );
@@ -636,7 +739,7 @@ export function TextEffectsPanel({
                 cmd={{ cmd: 'shapeTextWarp', preset: 'none' }}
                 label={t('shapeEffects.noWarp')}
                 data="warp:none"
-                className={styles.none}
+                alone
                 pick={pick}
               />
               <Grid

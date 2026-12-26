@@ -70,7 +70,69 @@
       "tight": "Sát chân chữ",
       "half": "Một nửa",
       "full": "Toàn bộ"
-    }
+    },
+    "pattern": "Hoạ tiết",
+    "foreground": "Màu trước",
+    "background": "Màu nền",
+    "patterns": {
+      "ltDnDiag": "Chéo xuống nhạt",
+      "ltUpDiag": "Chéo lên nhạt",
+      "dkDnDiag": "Chéo xuống đậm",
+      "dkUpDiag": "Chéo lên đậm",
+      "wdDnDiag": "Chéo xuống rộng",
+      "wdUpDiag": "Chéo lên rộng",
+      "ltVert": "Dọc nhạt",
+      "ltHorz": "Ngang nhạt",
+      "narVert": "Dọc hẹp",
+      "narHorz": "Ngang hẹp",
+      "dkVert": "Dọc đậm",
+      "dkHorz": "Ngang đậm",
+      "dashDnDiag": "Chéo xuống nét đứt",
+      "dashUpDiag": "Chéo lên nét đứt",
+      "dashHorz": "Ngang nét đứt",
+      "dashVert": "Dọc nét đứt",
+      "smConfetti": "Hoa giấy nhỏ",
+      "lgConfetti": "Hoa giấy lớn",
+      "zigZag": "Zích zắc",
+      "wave": "Lượn sóng",
+      "diagBrick": "Gạch chéo",
+      "horzBrick": "Gạch ngang",
+      "weave": "Đan",
+      "plaid": "Ca rô vải",
+      "divot": "Vết lõm",
+      "dotGrid": "Lưới chấm",
+      "dotDmnd": "Thoi chấm",
+      "shingle": "Ngói",
+      "trellis": "Giàn mắt cáo",
+      "sphere": "Khối cầu",
+      "smGrid": "Lưới nhỏ",
+      "lgGrid": "Lưới lớn",
+      "smCheck": "Bàn cờ nhỏ",
+      "lgCheck": "Bàn cờ lớn",
+      "openDmnd": "Thoi rỗng",
+      "solidDmnd": "Thoi đặc"
+    },
+    "drawHint": "Kéo trên trang để vẽ, hoặc nhấn Enter để chèn cỡ mặc định"
+  },
+  "drawingPoints": {
+    "outline": "Sửa điểm",
+    "wrap": "Sửa điểm bao chữ",
+    "point": "Điểm {{n}} trên {{of}}",
+    "control": {
+      "before": "Điểm điều khiển trước điểm {{n}}",
+      "after": "Điểm điều khiển sau điểm {{n}}"
+    },
+    "curve": {
+      "before": "Uốn cong tới điểm trước",
+      "after": "Uốn cong tới điểm sau"
+    },
+    "add": "Thêm điểm",
+    "done": "Xong",
+    "moved": "Điểm {{n}}: {{x}}, {{y}}",
+    "added": "Đã thêm điểm {{n}}",
+    "removed": "Đã xoá điểm {{n}}",
+    "help": "Phím mũi tên dời điểm, thêm Shift để dời xa hơn, thêm Ctrl để dời ít hơn. Tab sang điểm kế. Insert thêm điểm, Delete xoá điểm, Enter mở bảng chọn của điểm, Esc kết thúc.",
+    "failed": "Không sửa được các điểm: {{message}}"
   },
   "drawingLayout": {
     "more": "Tùy chọn bố trí khác…",
@@ -122,7 +184,14 @@
       "largest": "Chỉ bên rộng hơn"
     },
     "distanceText": "Khoảng cách tới chữ",
-    "original": "Cỡ gốc"
+    "original": "Cỡ gốc",
+    "relative": "Vị trí tương đối",
+    "percent": "Phần trăm",
+    "relativeSize": {
+      "title": "Kích thước tương đối",
+      "height": "Chiều cao tương đối",
+      "width": "Chiều rộng tương đối"
+    }
   },
   "alignTab": {
     "title": "Tab căn chỉnh",

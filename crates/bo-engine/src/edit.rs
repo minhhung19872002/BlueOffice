@@ -1721,6 +1721,12 @@ impl crate::Engine {
         if let Some(r) = self.doc_drawing_layout_command(&v, now.map(|ms| ms as i64))? {
             return Ok(r);
         }
+        if let Some(r) = self.doc_patterns_query(&v) {
+            return Ok(r);
+        }
+        if let Some(r) = self.doc_points_command(&v)? {
+            return Ok(r);
+        }
         if let Some(r) = self.doc_preview_command(&v) {
             return Ok(r);
         }

@@ -106,6 +106,8 @@ export interface EditorState {
   drawnShapes: number;
   /** Field codes shown instead of field results (Alt+F9). */
   fieldCodes: boolean;
+  /** Edit Points (`outline`) or Edit Wrap Points of the selected object. */
+  pointEdit: 'outline' | 'wrap' | null;
   /** Modal dialog. */
   dialog:
     | 'pageSetup'
@@ -238,6 +240,7 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   merge: null,
   panel: null,
   dialog: null,
+  pointEdit: null,
   painter: 'off',
   fonts: [],
   showRuler: true,

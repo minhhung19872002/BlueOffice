@@ -70,7 +70,69 @@
       "tight": "Tight",
       "half": "Half",
       "full": "Full"
-    }
+    },
+    "pattern": "Pattern",
+    "foreground": "Foreground",
+    "background": "Background",
+    "patterns": {
+      "ltDnDiag": "Light downward diagonal",
+      "ltUpDiag": "Light upward diagonal",
+      "dkDnDiag": "Dark downward diagonal",
+      "dkUpDiag": "Dark upward diagonal",
+      "wdDnDiag": "Wide downward diagonal",
+      "wdUpDiag": "Wide upward diagonal",
+      "ltVert": "Light vertical",
+      "ltHorz": "Light horizontal",
+      "narVert": "Narrow vertical",
+      "narHorz": "Narrow horizontal",
+      "dkVert": "Dark vertical",
+      "dkHorz": "Dark horizontal",
+      "dashDnDiag": "Dashed downward diagonal",
+      "dashUpDiag": "Dashed upward diagonal",
+      "dashHorz": "Dashed horizontal",
+      "dashVert": "Dashed vertical",
+      "smConfetti": "Small confetti",
+      "lgConfetti": "Large confetti",
+      "zigZag": "Zigzag",
+      "wave": "Wave",
+      "diagBrick": "Diagonal brick",
+      "horzBrick": "Horizontal brick",
+      "weave": "Weave",
+      "plaid": "Plaid",
+      "divot": "Divot",
+      "dotGrid": "Dotted grid",
+      "dotDmnd": "Dotted diamond",
+      "shingle": "Shingle",
+      "trellis": "Trellis",
+      "sphere": "Spheres",
+      "smGrid": "Small grid",
+      "lgGrid": "Large grid",
+      "smCheck": "Small checkerboard",
+      "lgCheck": "Large checkerboard",
+      "openDmnd": "Outlined diamond",
+      "solidDmnd": "Solid diamond"
+    },
+    "drawHint": "Drag on the page to draw, or press Enter for the default size"
+  },
+  "drawingPoints": {
+    "outline": "Edit Points",
+    "wrap": "Edit Wrap Points",
+    "point": "Point {{n}} of {{of}}",
+    "control": {
+      "before": "Control point before point {{n}}",
+      "after": "Control point after point {{n}}"
+    },
+    "curve": {
+      "before": "Curve to the previous point",
+      "after": "Curve to the next point"
+    },
+    "add": "Add Point",
+    "done": "Done",
+    "moved": "Point {{n}}: {{x}}, {{y}}",
+    "added": "Point {{n}} added",
+    "removed": "Point {{n}} deleted",
+    "help": "Arrow keys move the point, with Shift further, with Ctrl less. Tab goes to the next point. Insert adds a point, Delete removes it, Enter opens its menu, Esc ends.",
+    "failed": "The points could not be changed: {{message}}"
   },
   "drawingLayout": {
     "more": "More Layout Options…",
@@ -122,7 +184,14 @@
       "largest": "Largest only"
     },
     "distanceText": "Distance from text",
-    "original": "Original size"
+    "original": "Original size",
+    "relative": "Relative position",
+    "percent": "Percent",
+    "relativeSize": {
+      "title": "Relative size",
+      "height": "Relative height",
+      "width": "Relative width"
+    }
   },
   "alignTab": {
     "title": "Alignment Tab",

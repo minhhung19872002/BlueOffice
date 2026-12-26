@@ -317,8 +317,7 @@ impl crate::Engine {
                                 sh.fill = fill;
                                 // Round 20: a colour replaces a gradient / picture fill.
                                 if let Some(st) = sh.style.as_deref_mut() {
-                                    st.gradient = None;
-                                    st.picture = None;
+                                    st.clear_paint();
                                     if st.is_empty() {
                                         sh.style = None;
                                     }
@@ -369,6 +368,10 @@ impl crate::Engine {
                                 if let Some(sh) = img.shape.as_mut() {
                                     sh.preset.clone_from(&preset);
                                     sh.adjust.clear();
+                                    // A freeform (Edit Points) becomes the preset.
+                                    if let Some(st) = sh.style.as_mut() {
+                                        st.cust_geom = None;
+                                    }
                                 }
                                 // Tight text follows the new outline.
                                 if let Some(a) = img.anchor.as_mut() {

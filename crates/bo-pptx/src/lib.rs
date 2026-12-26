@@ -23,7 +23,7 @@ pub mod ink;
 mod mesh3d;
 pub mod model3d;
 pub mod ole;
-pub mod pattern;
+pub use bo_drawingml::pattern;
 mod pml;
 pub mod preset_shadow;
 mod read;

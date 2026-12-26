@@ -1009,6 +1009,52 @@ impl Tx<'_> {
         }
     }
 
+    /// Drawings sized or placed in percent (`bo_model::relative`) follow the page of the
+    /// sections whose page setup this transaction changed.
+    fn fit_percents(&mut self) -> Result<()> {
+        let mut pages: Vec<usize> = Vec::new();
+        for op in &self.ops {
+            if let Op::Sections {
+                index,
+                remove,
+                insert,
+            } = op
+            {
+                pages.extend(
+                    insert
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, s)| remove.iter().all(|r| r.page != s.page))
+                        .map(|(i, _)| index + i),
+                );
+            }
+        }
+        for si in pages {
+            let Some(s) = self.doc.sections.get(si) else {
+                continue;
+            };
+            let fitted: Vec<(usize, Block)> = s
+                .blocks
+                .iter()
+                .enumerate()
+                .filter_map(|(bi, b)| {
+                    let mut b = b.clone();
+                    bo_model::relative::fit_block(&mut b, &s.page).then_some((bi, b))
+                })
+                .collect();
+            for (index, new) in fitted {
+                let old = self.doc.sections[si].blocks[index].clone();
+                self.push(Op::Blocks {
+                    path: vec![si],
+                    index,
+                    remove: vec![old],
+                    insert: vec![new],
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     /// Remove the notes whose last reference this transaction removed and, in
     /// track-changes mode, the media of pictures the author inserted and removed again
     /// (their insertion is undone, so the part goes too).
@@ -3382,6 +3428,12 @@ impl Session {
         if res.is_ok() {
             // Deleting a note reference deletes its note (§17.11.14, §17.11.7).
             if let Err(e) = tx.drop_orphan_notes() {
+                res = Err(e);
+            }
+        }
+        if res.is_ok() {
+            // Sizes and positions in percent follow a page of another size, in this step.
+            if let Err(e) = tx.fit_percents() {
                 res = Err(e);
             }
         }

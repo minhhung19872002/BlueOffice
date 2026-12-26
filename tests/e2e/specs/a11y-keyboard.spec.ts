@@ -127,6 +127,94 @@ test('BlueDoc keyboard walkthrough', async ({ page }) => {
   await expect(input).toBeFocused();
 });
 
+// Every drag of a shape has a way on the keyboard (WCAG 2.5.7): insert, move, size, turn, the
+// panels of Shape Format, the Layout dialog, Edit Points.
+test('BlueDoc shapes without the pointer', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/doc');
+  await page.getByTestId('new-document').focus();
+  await page.keyboard.press('Enter');
+  const input = page.getByTestId('ime-input');
+  await expect(input).toBeFocused();
+
+  /** Tab until `selector` has the focus. */
+  const tabTo = async (selector: string) => {
+    for (let i = 0; i < 80; i++) {
+      const at = await page.evaluate((q) => !!document.activeElement?.matches(q), selector);
+      if (at) return;
+      await page.keyboard.press('Tab');
+    }
+    throw new Error(`${selector} cannot be reached by Tab`);
+  };
+  await f6ToRibbon(page);
+  for (let i = 0; i < 12; i++) {
+    if (await page.getByTestId('shapes-menu').isVisible()) break;
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+  }
+  await tabTo('[data-testid="shapes-menu"]');
+  await page.keyboard.press('Enter');
+  // The gallery takes the focus; the arrows walk its tiles.
+  await expect(page.locator('[data-shape-preset]:focus')).toBeVisible();
+  for (let i = 0; i < 40; i++) {
+    if (await page.locator('[data-shape-preset="rect"]:focus').count()) break;
+    const row = await page.evaluate(() => {
+      const rect = document.querySelector('[data-shape-preset="rect"]')!.getBoundingClientRect();
+      return document.activeElement!.getBoundingClientRect().top < rect.top - 2;
+    });
+    await page.keyboard.press(row ? 'ArrowDown' : 'ArrowLeft');
+  }
+  await expect(page.locator('[data-shape-preset="rect"]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Enter');
+  const handles = page.locator('.bo-object-handles').first();
+  await expect(handles).toBeVisible();
+  // Off for a moment while the page is redrawn: the polls below ask again.
+  const box = async () =>
+    (await handles.boundingBox()) ?? { x: NaN, y: NaN, width: NaN, height: NaN };
+  const at = await box();
+
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => Math.round((await box()).x - at.x)).toBe(16);
+  await expect.poll(async () => Math.round((await box()).y - at.y)).toBe(8);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect.poll(async () => Math.round((await box()).width - at.width)).toBe(8);
+  await expect.poll(async () => Math.round((await box()).height - at.height)).toBe(8);
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect
+    .poll(() =>
+      handles.evaluate((el) => {
+        const m = new DOMMatrix(getComputedStyle(el).transform);
+        return Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI);
+      }),
+    )
+    .toBe(15);
+
+  // Shape Fill › Pattern from the keyboard; the keys are the shape's again afterwards.
+  await f6ToRibbon(page);
+  await tabTo('[data-testid="shape.fill-menu"]');
+  await page.keyboard.press('Enter');
+  await tabTo('[data-part="pattern"]');
+  await page.keyboard.press('Enter');
+  await tabTo('[data-choice="pattern:pct50"]');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-part="pattern"]')).toBeHidden();
+  await f6Home(page, async () => input.evaluate((el) => el === document.activeElement));
+  const turned = await box();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => Math.round((await box()).x - turned.x)).toBe(-8);
+
+  // Esc leaves the shape, the text goes on beside it.
+  await page.keyboard.press('Escape');
+  await expect(handles).toBeHidden();
+  await page.keyboard.type('Sau hình');
+  await expect(page.getByTestId('doc-a11y-mirror')).toContainText('Sau hình');
+});
+
 test('BlueSheet keyboard walkthrough', async ({ page }) => {
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);

@@ -1900,6 +1900,17 @@ impl SheetWindow {
                 (Key::F(7), Mods { ctrl: false, .. }) if !self.view.editing() => {
                     Some("sheet.spelling")
                 }
+                // F11: the data's chart on a sheet of its own; Shift+F11: a new sheet.
+                (
+                    Key::F(11),
+                    Mods {
+                        ctrl: false, shift, ..
+                    },
+                ) if !self.view.editing() => Some(if shift {
+                    "tab.insert"
+                } else {
+                    "tab.chartSheet"
+                }),
                 (Key::Letter('='), Mods { alt: true, .. }) if !self.view.editing() => {
                     Some("autosum.sum")
                 }
@@ -2075,7 +2086,10 @@ impl SheetWindow {
                 self.relayout(text);
                 true
             }
-            Input::Tick => self.tick(text),
+            Input::Tick => {
+                let scrolled = self.view.drag_tick(text);
+                self.tick(text) || scrolled
+            }
             Input::Zoom(_) | Input::Context { .. } | Input::Blink => false,
             Input::Maximized(m) => self.title.set_maximized(m),
             Input::Leave => {

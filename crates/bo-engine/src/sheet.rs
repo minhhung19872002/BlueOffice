@@ -60,6 +60,8 @@ mod print_job;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
+#[cfg(test)]
+mod rtl_tests;
 mod scenario_cmd;
 mod security_cmd;
 mod shape_arrange;
@@ -69,6 +71,7 @@ mod shape_text_cmd;
 mod shape_xml;
 mod shapes_cmd;
 mod shapes_copy;
+mod sheets_cmd;
 mod slicer_cmd;
 mod smartart_cmd;
 mod solver_cmd;
@@ -301,6 +304,9 @@ pub struct WorkbookInfo {
     pub lost: Vec<&'static str>,
     /// `workbookProtection/@lockStructure` (ECMA-376 Part 1, §18.2.29).
     pub structure_locked: bool,
+    /// Shared for several people the old way (§18.11.1.1 `headers`: a revision log).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     /// Cells converted from TCVN3 / VNI fonts to Unicode on open (0 = none);
     /// the conversion is the first undo step.
     pub legacy_converted: usize,
@@ -343,6 +349,12 @@ pub struct SheetInfo {
     pub frozen_rows: u32,
     /// Number of frozen columns at the left.
     pub frozen_cols: u32,
+    /// The columns run right to left (§18.3.1.87 `sheetView/@rightToLeft`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rtl: bool,
+    /// A chart sheet (§18.3.1.12) or another sheet without cells, shown as it is in the file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_cells: bool,
     /// The sheet is hidden or very hidden.
     pub hidden: bool,
     /// Hidden row spans `[first, last]` (filtered or hidden rows), for navigation.
@@ -629,6 +641,11 @@ enum UndoEntry {
     Cells {
         sheet: usize,
         cells: Vec<(u32, u32, Option<Cell>)>,
+    },
+    /// Previous column settings of a sheet (a column widened for a typed number).
+    Cols {
+        sheet: usize,
+        cols: Vec<bo_model::sheet::ColInfo>,
     },
     /// Whole workbook before a structural change (insert/delete rows…).
     Workbook(Box<Workbook>),
@@ -2601,6 +2618,8 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
                     .color
                     .as_deref()
                     .and_then(|c| u32::from_str_radix(c, 16).ok())
+                    // A pie has a colour for each slice.
+                    .filter(|_| !plot.vary_colors)
                     .map(ChartColor::Rgb),
                 ..ChartSeries::default()
             });
@@ -2610,7 +2629,7 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
         }
         let at = frame_rect(&geo, &oc.frame);
         let ((from, from_off), (to, to_off)) = bo_sheet::shapes::markers_of(&geo, at);
-        ws.charts.push(Chart {
+        let mut chart = Chart {
             from,
             from_off,
             to: Some(to),
@@ -2632,7 +2651,9 @@ fn charts_from_ods(os: &bo_odf::Sheet, wb: &Workbook, ws: &mut Worksheet) {
             plots: plots.into_iter().map(|(_, _, p)| p).collect(),
             dirty: true,
             ..Chart::default()
-        });
+        };
+        bo_sheet::chart::size_axis_titles(&mut chart, (false, false));
+        ws.charts.push(chart);
     }
 }
 
@@ -3058,6 +3079,25 @@ fn cf_from_ods(
                 ..ConditionalFormat::default()
             });
         }
+    }
+}
+
+/// The workbook in the clear; `None`: it is. An encrypted package, or a `.xls` whose stream is
+/// enciphered. Without a password the one built into the format is tried first.
+fn decrypt_workbook(bytes: &[u8], password: Option<&str>) -> Result<Option<Vec<u8>>> {
+    let password = password.filter(|p| !p.is_empty());
+    let pw = password.unwrap_or(bo_crypto::DEFAULT_PASSWORD);
+    let out = crate::decrypt_package(bytes, Some(pw)).and_then(|plain| match plain {
+        None if bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) => bo_crypto::decrypt_xls(bytes, pw)
+            .map_err(|e| match e {
+                bo_crypto::CryptoError::WrongPassword => EngineError::WrongPassword,
+                other => EngineError::Crypto(other.to_string()),
+            }),
+        plain => Ok(plain),
+    });
+    match out {
+        Err(EngineError::WrongPassword) if password.is_none() => Err(EngineError::PasswordRequired),
+        out => out,
     }
 }
 
@@ -3781,7 +3821,7 @@ fn pivots_to_ods(wb: &Workbook) -> Vec<bo_odf::DataPilotTable> {
                 (_, _, Some(name)) => wb.sheets.iter().find_map(|w| {
                     w.tables
                         .iter()
-                        .find(|t| t.name.eq_ignore_ascii_case(name))
+                        .find(|t| bo_formula::same_name(&t.name, name))
                         .map(|t| (w.name.clone(), t.range.to_string()))
                 }),
                 _ => None,
@@ -4355,14 +4395,15 @@ impl SheetEngine {
     /// [`SheetEngine::open`] for files that may be encrypted ([MS-OFFCRYPTO]
     /// §2.3.4.10 Agile / §2.3.4.5 Standard Encryption, via `bo-crypto`): errors
     /// `password required` / `wrong password` ask the host for a password. An
-    /// encrypted workbook is saved again with the same password.
+    /// encrypted workbook is saved again with the same password. One locked with the password
+    /// built into the format opens without a question and is saved in the clear.
     pub fn open_with_password(
         &mut self,
         bytes: &[u8],
         name: &str,
         password: Option<&str>,
     ) -> Result<WorkbookInfo> {
-        let plain = crate::decrypt_package(bytes, password)?;
+        let plain = decrypt_workbook(bytes, password)?;
         let encrypted = plain.is_some();
         let bytes = plain.as_deref().unwrap_or(bytes);
         // Flat OPC (CORE-FMT-003) opens as the package it describes.
@@ -4565,6 +4606,8 @@ impl SheetEngine {
                         last_col: ws.cells.keys().map(|k| k.1).max(),
                         frozen_rows: fr,
                         frozen_cols: fc,
+                        rtl: bo_sheet::viewport::right_to_left(ws),
+                        no_cells: !matches!(ws.kind, bo_model::sheet::SheetKind::Worksheet),
                         hidden: !matches!(ws.state, bo_model::sheet::SheetState::Visible),
                         hidden_rows: bo_sheet::rowcol::hidden_spans(ws, true),
                         hidden_cols: bo_sheet::rowcol::hidden_spans(ws, false),
@@ -4599,6 +4642,7 @@ impl SheetEngine {
             macros: self.macros,
             lost: self.lost.clone(),
             structure_locked: protect::workbook_info(wb).structure,
+            shared: protect::is_shared(wb),
             legacy_converted: self.legacy_converted,
             variant: self
                 .save_variant
@@ -4855,26 +4899,25 @@ impl SheetEngine {
             for (r, (from, to)) in objects {
                 if r.kind == DrawingKind::ShapeGroup {
                     let index = r.index;
-                    let at = layout.cell_screen_rect(geom, from.row, from.col);
                     let area = shapes.get(index).and_then(Option::as_ref);
-                    if let (Some(at), Some(area)) = (at, area) {
+                    if let Some(area) = area {
                         let (row, col) = (under.row, under.col);
-                        let dx = x - at.x + geom.col_x(from.col);
-                        let dy = y - at.y + geom.row_y(from.row);
-                        if area.contains(geom, dx, dy) {
+                        let b = area.frame(geom);
+                        let at = layout.box_screen_rect(from.row, from.col, b);
+                        // From the corner of the object: what is in it is never mirrored.
+                        if at.is_some_and(|at| area.contains(geom, b.x + x - at.x, b.y + y - at.y))
+                        {
                             return Ok(HitInfo::Shape { index, row, col });
                         }
                     }
                     continue;
                 }
                 if let (DrawingKind::Chart, Some(c)) = (r.kind, charts.get(r.index)) {
-                    let Some(at) = layout.cell_screen_rect(geom, from.row, from.col) else {
+                    let b = bo_sheet::shapes::chart_box(c, geom);
+                    let Some(at) = layout.box_screen_rect(from.row, from.col, b) else {
                         continue;
                     };
-                    let b = bo_sheet::shapes::chart_box(c, geom);
-                    let dx = x - at.x + geom.col_x(from.col) - b.x;
-                    let dy = y - at.y + geom.row_y(from.row) - b.y;
-                    if (0.0..b.w).contains(&dx) && (0.0..b.h).contains(&dy) {
+                    if (0.0..b.w).contains(&(x - at.x)) && (0.0..b.h).contains(&(y - at.y)) {
                         let (index, row, col) = (r.index, under.row, under.col);
                         return Ok(HitInfo::Chart { index, row, col });
                     }
@@ -4886,7 +4929,12 @@ impl SheetEngine {
                 ) else {
                     continue;
                 };
-                if x >= a.x && x < b.x && y >= a.y && y < b.y {
+                let across = if layout.rtl {
+                    x > b.x + b.w && x <= a.x + a.w
+                } else {
+                    x >= a.x && x < b.x
+                };
+                if across && y >= a.y && y < b.y {
                     let (index, row, col) = (r.index, under.row, under.col);
                     return Ok(HitInfo::SmartArt { index, row, col });
                 }
@@ -4900,7 +4948,14 @@ impl SheetEngine {
                 let rect = layout.cell_screen_rect(geom, r.row, r.col);
                 match rect {
                     Some(rc)
-                        if button && x >= rc.x + rc.w - (rc.h - 3.0).clamp(6.0, 12.0) - 2.0 =>
+                        if button && {
+                            let size = (rc.h - 3.0).clamp(6.0, 12.0) + 2.0;
+                            if layout.rtl {
+                                x <= rc.x + size
+                            } else {
+                                x >= rc.x + rc.w - size
+                            }
+                        } =>
                     {
                         HitInfo::FilterButton {
                             row: r.row,
@@ -4915,9 +4970,17 @@ impl SheetEngine {
             }
             Hit::ColumnHeader(c) => {
                 let rc = layout.cell_screen_rect(geom, layout.frozen_rows, c);
-                match rc {
-                    Some(rc) if (x - (rc.x + rc.w)).abs() <= EDGE => HitInfo::ColumnEdge { col: c },
-                    Some(rc) if (x - rc.x).abs() <= EDGE && c > 0 => {
+                // Where the column ends and where it starts.
+                let ends = rc.map(|rc| {
+                    if layout.rtl {
+                        (rc.x, rc.x + rc.w)
+                    } else {
+                        (rc.x + rc.w, rc.x)
+                    }
+                });
+                match ends {
+                    Some((end, _)) if (x - end).abs() <= EDGE => HitInfo::ColumnEdge { col: c },
+                    Some((_, start)) if (x - start).abs() <= EDGE && c > 0 => {
                         let mut p = c - 1;
                         while p > 0 && geom.col_width(p) <= 0.0 {
                             p -= 1;
@@ -4957,6 +5020,12 @@ impl SheetEngine {
         let a = layout.cell_screen_rect(geom, r0.min(r1), c0.min(c1));
         let b = layout.cell_screen_rect(geom, r0.max(r1), c0.max(c1));
         Ok(match (a, b) {
+            (Some(a), Some(b)) if layout.rtl => Some(ScreenRect {
+                x: b.x.min(a.x + a.w),
+                y: a.y,
+                w: (a.x + a.w - b.x).max(0.0),
+                h: (b.y + b.h - a.y).max(0.0),
+            }),
             (Some(a), Some(b)) => Some(ScreenRect {
                 x: a.x,
                 y: a.y,
@@ -5314,10 +5383,94 @@ impl SheetEngine {
         if let Some(slot) = self.wb.as_mut() {
             slot.restore_index(index, sheet, &coords);
         }
+        let depth = self.undo.len();
         self.push_undo(UndoEntry::Cells { sheet, cells: old });
         // Tables: header names, automatic expansion, calculated columns (SHEET-TABLE-001).
         self.tables_after_input(sheet, &coords);
+        // One entry (Ctrl+Enter: the same in several cells), not a block of values.
+        if !pasted && cells.windows(2).all(|w| w[0].2 == w[1].2) {
+            self.widen_for_typed(sheet, &coords, depth);
+        }
         Ok(notice)
+    }
+
+    /// Widens the columns whose typed numbers do not fit, in the same undo step (the entry
+    /// at `depth` of the undo list), see [`bo_sheet::typed_width`].
+    fn widen_for_typed(&mut self, sheet: usize, cells: &[(u32, u32)], depth: usize) {
+        let Some(wb) = self.wb.as_deref() else { return };
+        let Some(ws) = wb.sheets.get(sheet) else {
+            return;
+        };
+        let candidates: Vec<(u32, u32)> = cells
+            .iter()
+            .copied()
+            .filter(|&(r, c)| bo_sheet::typed_width::may_widen(wb, ws, r, c))
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        let Ok(geometry) = self.geometry(sheet) else {
+            return;
+        };
+        let metrics = geometry.metrics;
+        let shown: Vec<f64> = candidates
+            .iter()
+            .map(|&(_, c)| geometry.col_width(c))
+            .collect();
+        let Some(wb) = self.wb.as_deref_mut() else {
+            return;
+        };
+        let mut wider: std::collections::BTreeMap<u32, f64> = std::collections::BTreeMap::new();
+        for (&(r, c), &width) in candidates.iter().zip(&shown) {
+            let need = bo_sheet::typed_width::needed(
+                wb,
+                sheet,
+                r,
+                c,
+                &mut self.fonts,
+                &self.locale,
+                metrics,
+            );
+            if let Some(need) = need.filter(|n| *n - bo_sheet::typed_width::SLACK > width + 0.01) {
+                let e = wider.entry(c).or_insert(need);
+                *e = e.max(need);
+            }
+        }
+        if wider.is_empty() {
+            return;
+        }
+        let ws = &wb.sheets[sheet];
+        let cols = ws.cols.clone();
+        // Drawings keep their size when a column changes: their anchors are part of the step.
+        let drawn = !ws.shape_groups.is_empty();
+        let whole = match self.undo.get(depth) {
+            Some(UndoEntry::Cells { cells, .. }) if drawn => {
+                let mut before = Box::new(wb.clone());
+                for (r, c, cell) in cells {
+                    match cell {
+                        Some(cell) => before.sheets[sheet].cells.insert((*r, *c), cell.clone()),
+                        None => before.sheets[sheet].cells.remove(&(*r, *c)),
+                    };
+                }
+                Some(before)
+            }
+            _ => None,
+        };
+        bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
+            for (c, w) in &wider {
+                bo_sheet::rowcol::set_best_width(ws, &metrics, *c, *w);
+            }
+        });
+        self.invalidate(Some(sheet));
+        // A whole-workbook step already holds the widths before.
+        if let Some(e) = self.undo.get_mut(depth) {
+            if let Some(before) = whole {
+                *e = UndoEntry::Workbook(before);
+            } else if matches!(e, UndoEntry::Cells { .. }) {
+                let typed = std::mem::replace(e, UndoEntry::Group(Vec::new()));
+                *e = UndoEntry::Group(vec![typed, UndoEntry::Cols { sheet, cols }]);
+            }
+        }
     }
 
     fn push_undo(&mut self, e: UndoEntry) {
@@ -5388,6 +5541,16 @@ impl SheetEngine {
                 }
                 return Ok(UndoEntry::Group(inv));
             }
+            UndoEntry::Cols { sheet, mut cols } => {
+                let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                let ws = wb
+                    .sheets
+                    .get_mut(sheet)
+                    .ok_or(EngineError::PageOutOfRange(sheet))?;
+                std::mem::swap(&mut ws.cols, &mut cols);
+                self.invalidate(Some(sheet));
+                return Ok(UndoEntry::Cols { sheet, cols });
+            }
             UndoEntry::Light(step) => {
                 let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
                 let before = wb.sheets.len();
@@ -5429,9 +5592,10 @@ impl SheetEngine {
                 self.invalidate(None);
                 UndoEntry::Workbook(Box::new(cur))
             }
-            UndoEntry::Group(_) | UndoEntry::Light(_) | UndoEntry::Structure(_) => {
-                return Err(EngineError::Sheet("nested undo group".into()))
-            }
+            UndoEntry::Group(_)
+            | UndoEntry::Light(_)
+            | UndoEntry::Structure(_)
+            | UndoEntry::Cols { .. } => return Err(EngineError::Sheet("nested undo group".into())),
         };
         if let Some(wb) = self.wb.as_deref_mut() {
             match touched {
@@ -5530,14 +5694,18 @@ impl SheetEngine {
                 if wb
                     .sheets
                     .iter()
-                    .all(|s| !s.name.eq_ignore_ascii_case(&cand))
+                    .all(|s| !bo_formula::same_name(&s.name, &cand))
                 {
                     break cand;
                 }
                 n += 1;
             },
         };
-        if wb.sheets.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
+        if wb
+            .sheets
+            .iter()
+            .any(|s| bo_formula::same_name(&s.name, &name))
+        {
             return Err(EngineError::Sheet(format!("sheet '{name}' already exists")));
         }
         let mut ws = Worksheet::new(&name);
@@ -5566,7 +5734,7 @@ impl SheetEngine {
             .sheets
             .iter()
             .enumerate()
-            .any(|(i, s)| i != sheet && s.name.eq_ignore_ascii_case(name))
+            .any(|(i, s)| i != sheet && bo_formula::same_name(&s.name, name))
         {
             return Err(EngineError::Sheet(format!("sheet '{name}' already exists")));
         }
@@ -5580,11 +5748,13 @@ impl SheetEngine {
         for c in &mut wb.pivot_caches {
             if c.source_sheet
                 .as_deref()
-                .is_some_and(|s| s.eq_ignore_ascii_case(&old))
+                .is_some_and(|s| bo_formula::same_name(s, &old))
             {
                 c.source_sheet = Some(name.to_owned());
             }
         }
+        // Formulas, names, charts and rules that name the sheet follow.
+        bo_sheet::sheets::rename_references(wb, &old, name);
         self.live.rebuild(wb);
         self.push_undo(UndoEntry::Workbook(before));
         Ok(())
@@ -5599,6 +5769,7 @@ impl SheetEngine {
             return Err(EngineError::Sheet("cannot delete the last sheet".into()));
         }
         let before = Box::new(wb.clone());
+        bo_sheet::sheets::delete_references(wb, sheet);
         wb.sheets.remove(sheet);
         self.live.rebuild(wb);
         self.invalidate(None);

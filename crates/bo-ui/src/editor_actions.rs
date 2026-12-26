@@ -432,33 +432,52 @@ impl EditorWindow {
             return;
         }
         let marks = std::mem::take(&mut self.x.marks);
-        let mut pages: Vec<usize> = marks.iter().map(|m| m.0).collect();
-        pages.sort_unstable();
-        pages.dedup();
-        let mut total = 0;
-        let mut err = None;
-        if let Some(v) = self.view_mut() {
-            v.doc_mut().begin_group("redact");
-            for p in &pages {
-                let rects: Vec<[f32; 4]> =
-                    marks.iter().filter(|m| m.0 == *p).map(|m| m.1).collect();
-                match v.doc_mut().apply_redactions(*p, &rects) {
-                    Ok(n) => total += n,
-                    Err(e) => err = Some(e),
-                }
-            }
-            v.doc_mut().end_group();
-        }
+        let r = self.view_mut().map_or_else(
+            || Ok(bo_pdfread::Redacted::default()),
+            |v| v.doc_mut().redact(&marks),
+        );
         self.after_doc_edit();
-        match err {
-            Some(e) => self.set_status(&e),
-            None => {
-                let s = self.fmt("pdfEditor.redactionsApplied", total);
+        match r {
+            Err(e) => {
+                // Nothing was changed: the marks stay.
+                self.x.marks = marks;
+                self.set_status(&e);
+            }
+            Ok(r) => {
+                let s = self.fmt("pdfEditor.redactionsApplied", r.changed);
                 self.set_status(&s);
+                self.tell_redacted(&r);
             }
         }
         if self.edit_tool() == Some(EditTool::Redact) {
             self.set_tool(None);
+        }
+    }
+
+    /// Say where the redacted words may still be, and what else was removed.
+    fn tell_redacted(&mut self, r: &bo_pdfread::Redacted) {
+        use bo_pdfread::Leftover;
+        let mut lines = Vec::new();
+        if !r.left.is_empty() {
+            let name = |l: &Leftover| {
+                let key = match l {
+                    Leftover::Bookmarks => "bookmarks",
+                    Leftover::Fields => "fields",
+                    Leftover::Comments => "comments",
+                    Leftover::Attachments => "attachments",
+                    Leftover::Other => "other",
+                };
+                self.t(&format!("pdfRedact34.{key}"))
+            };
+            let places: Vec<String> = r.left.iter().map(name).collect();
+            lines.push(self.t("pdfRedact34.left"));
+            lines.push(places.join(", "));
+        }
+        if r.properties {
+            lines.push(self.t("pdfRedact34.properties"));
+        }
+        if !lines.is_empty() {
+            self.message18("pdfRedact34.title", &lines.join("\n"));
         }
     }
 

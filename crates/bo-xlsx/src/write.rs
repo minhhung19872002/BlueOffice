@@ -503,6 +503,7 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
                 out_parts.push((path, Some(CT_WORKSHEET.into()), xml.into_bytes()));
             }
             SheetKind::Opaque { rel_type, part } => {
+                moved_references(wb, ws, &mut overrides);
                 wb_rels.push(Relationship {
                     id: rid.clone(),
                     rel_type: rel_type.clone(),
@@ -684,11 +685,23 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
         .filter(|p| !dropped.contains(&p.name))
     {
         let data = overrides.remove(&p.name).unwrap_or_else(|| p.data.clone());
+        let data = crate::hfpicture::repaired(&p.name, &data).unwrap_or(data);
         pkg.put_part(&p.name, data);
     }
     crate::repair::sliced_pivots(&mut pkg);
     bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
+}
+
+/// Charts that are not edited but whose series references moved (rows/columns inserted or
+/// deleted): only the `c:f` texts change, the rest of the part is kept.
+fn moved_references(wb: &Workbook, ws: &Worksheet, overrides: &mut HashMap<String, Vec<u8>>) {
+    for c in ws.charts.iter().filter(|c| !c.dirty && !c.part.is_empty()) {
+        let part = wb.opaque.parts.iter().find(|p| p.name == c.part);
+        if let Some(xml) = part.and_then(|p| crate::chart::patch_refs(&p.data, &c.part, c)) {
+            overrides.insert(c.part.clone(), xml);
+        }
+    }
 }
 
 /// Writes new and edited charts of `ws`; returns the relationship id of a
@@ -735,15 +748,7 @@ fn write_charts(
             overrides.insert(r.target.clone(), d);
         }
     }
-    // Other charts whose series references moved (rows/columns inserted or
-    // deleted): only the `c:f` texts change, the rest of the part is kept.
-    for c in ws.charts.iter().filter(|c| !c.dirty && !c.part.is_empty()) {
-        if let Some(p) = opaque(&c.part) {
-            if let Some(xml) = crate::chart::patch_refs(&p.data, &c.part, c) {
-                overrides.insert(c.part.clone(), xml);
-            }
-        }
-    }
+    moved_references(wb, ws, overrides);
     // Those with an anchor of their own first, then those in new groups.
     let to_place = |grouped: bool| {
         (ws.charts.iter())

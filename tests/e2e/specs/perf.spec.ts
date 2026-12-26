@@ -10,7 +10,7 @@
  * limits are asserted only with BO_PERF_STRICT=1; otherwise the test guards against
  * gross regressions (10× the target).
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

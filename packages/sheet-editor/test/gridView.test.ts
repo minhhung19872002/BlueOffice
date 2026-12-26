@@ -243,6 +243,74 @@ describe('grid geometry from the drawn view', () => {
   });
 });
 
+/** `page` as a sheet that runs from the right: headers and lines mirrored, labels not. */
+function fromRight(page: PageDisplayList): PageDisplayList {
+  const w = page.width;
+  return {
+    ...page,
+    commands: page.commands.map((c): DisplayCommand => {
+      if (c.op === 'fillRect') return { ...c, x: w - c.x - c.w };
+      if (c.op === 'line') return { ...c, x1: w - c.x2, x2: w - c.x1 };
+      if (c.op !== 'glyphs') return c;
+      const n = c.glyphs.length;
+      const last = c.glyphs[n - 1]![1];
+      return { ...c, x: w - c.x - (n > 1 ? (last * n) / (n - 1) : c.size * 0.55) };
+    }),
+  };
+}
+
+// §18.3.1.87 sheetView@rightToLeft: the headers are at the right, A starts beside them.
+describe('a sheet that runs from the right', () => {
+  const spec = { width: 400, height: 200, frozenCols: 1, scrollX: 20 };
+  const frozen = { rows: 0, cols: 1 };
+  const left = geometryFromPage(view(spec), frozen)!;
+  const right = geometryFromPage(fromRight(view(spec)), frozen)!;
+
+  it('has the mirrored geometry', () => {
+    expect(left.rtl).toBeUndefined();
+    expect(right.rtl).toBe(true);
+    const spans = (g: typeof left) =>
+      g.cols.map((p) => p.segs.map((s) => [s.index, Math.round(s.start), Math.round(s.end)]));
+    expect(spans(right)).toEqual(spans(left));
+  });
+
+  it('is hit and ranged where it is seen', () => {
+    for (let x = 1.3; x < 400; x += 7)
+      for (const y of [5, 30])
+        expect(hitLocal(right, 400 - x, y), `${x}, ${y}`).toEqual(hitLocal(left, x, y));
+    const f = { autoFilter: [0, 0, 5, 3] as [number, number, number, number] };
+    // The arrow of A1 at the left end of the cell.
+    expect(hitLocal(right, 400 - 30 - 48 + 3, 20, f).kind).toBe('filterButton');
+    expect(hitLocal(right, 400 - 30 - 3, 20, f).kind).toBe('cell');
+    const r = { r0: 0, c0: 0, r1: 1, c1: 2 };
+    const [a, b] = [rangeBox(left, r)!, rangeBox(right, r)!];
+    expect(b.x).toBeCloseTo(400 - a.x - a.w);
+    expect(b.w).toBeCloseTo(a.w);
+    expect(cellNear(right, 400 - 100, 20)).toEqual(cellNear(left, 100, 20));
+  });
+
+  it('draws the selection mirrored and leaves the labels', () => {
+    const st = {
+      range: { r0: 0, c0: 0, r1: 1, c1: 1 },
+      active: { row: 0, col: 0 },
+      extra: [],
+      wholeRowsFrom: 999,
+      wholeColsFrom: 25,
+      accent: [11, 122, 107, 255] as Rgba,
+      showRange: true,
+    };
+    const k = { s: 4 / 3, dpr: 1 };
+    const fills = (g: typeof left) =>
+      overlayCommands(g, st, k).flatMap((c) => (c.op === 'fillRect' ? [c] : []));
+    const [a, b] = [fills(left), fills(right)];
+    expect(b).toHaveLength(a.length);
+    a.forEach((c, i) => expect(b[i]!.x).toBeCloseTo(400 - c.x - c.w));
+    const labels = overlayCommands(right, st, k).filter((c) => c.op === 'glyphs');
+    const drawn = right.cols[0]!.segs[0]!.label;
+    expect(labels[0]).toMatchObject({ text: 'A', x: drawn.x });
+  });
+});
+
 describe('chrome pass', () => {
   const page = view({ width: 400, height: 200 });
   const g = geometryFromPage(page, { rows: 0, cols: 0 });

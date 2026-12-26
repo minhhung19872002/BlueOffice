@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { findBoCli } from '../collab/ports.mjs';
 
 // Hostile files opened in the web app (BlueOffice-PARITY-PROMPT §9.4; the engine-level suite
@@ -48,13 +48,7 @@ async function watchNetwork(page: Page, baseURL: string) {
   return outside;
 }
 
-async function open(page: Page, file: string) {
-  const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').first().click();
-  await (await chooser).setFiles(join(dir, file));
-}
-
-/** BlueDoc and BlueSlide open files from File › Open. */
+/** File › Open. */
 async function openFromFile(page: Page, file: string) {
   await page.getByTestId('file-tab').click();
   await page
@@ -124,7 +118,7 @@ test('BlueSheet and BlueSlide: DDE / external links / macros / OLE stay inert', 
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   for (const file of ['dde-external-links.xlsx', 'hyperlinks-unsafe.xlsx', 'macro-vba.xlsm']) {
     await test.step(file, async () => {
-      await open(page, file);
+      await openFromFile(page, file);
       await expect(page.getByTestId('doc-name')).toContainText(file.replace(/\.\w+$/, ''));
       await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
     });

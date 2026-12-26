@@ -944,7 +944,7 @@ impl Shell {
                             let target = dir
                                 .as_ref()
                                 .map_or_else(|| std::path::PathBuf::from(name), |d| d.join(name));
-                            if let Err(e) = std::fs::write(&target, bytes) {
+                            if let Err(e) = bo_savefile::write(&target, bytes) {
                                 self.window
                                     .set_status(&format!("{}: {e}", target.display()));
                             }

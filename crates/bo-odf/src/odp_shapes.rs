@@ -999,7 +999,8 @@ impl Styles {
                     .attr(FO, "font-size")
                     .and_then(parse_length)
                     .and_then(|t| u32::try_from(t.0).ok())
-                    .map(|tw| tw * 5);
+                    // ECMA-376 Part 1, §20.1.10.72 ST_TextFontSize: at most 4000 pt.
+                    .map(|tw| tw.min(80_000) * 5);
                 p.color = e.attr(FO, "color").and_then(hex);
                 p.font = e
                     .attr(STYLE, "font-name")

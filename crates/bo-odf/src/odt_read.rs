@@ -4,7 +4,7 @@ use crate::dom::{self, Element, Node};
 use crate::ns::{FO, LOEXT, OFFICE, STYLE, SVG, TABLE, TEXT};
 use crate::odt_fields as fields;
 use crate::package::OdfPackage;
-use crate::units::{parse_length, parse_percent};
+use crate::units::{parse_percent, parse_text_length as parse_length};
 use crate::{OdfError, Result, MIME_ODT};
 use bo_model::{
     AbstractNum, Alignment, Anchor, Block, Border, Borders, Cell, CellProps, CellVAlign, Color,

@@ -125,19 +125,32 @@ impl Tally {
 }
 
 /// `odt` with its `content.xml` changed by `f`.
+#[allow(dead_code)]
 pub fn with_content(odt: &[u8], f: impl FnOnce(&str) -> String) -> Vec<u8> {
+    let mut f = Some(f);
+    changed(odt, |name, xml| {
+        (name == "content.xml").then(|| f.take().unwrap()(xml))
+    })
+}
+
+/// `odt` with its `content.xml` and `styles.xml` changed by `f`.
+#[allow(dead_code)]
+pub fn with_parts(odt: &[u8], f: impl Fn(&str) -> String) -> Vec<u8> {
+    changed(odt, |_, xml| Some(f(xml)))
+}
+
+fn changed(odt: &[u8], mut f: impl FnMut(&str, &str) -> Option<String>) -> Vec<u8> {
     use std::io::{Read, Write};
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(odt)).unwrap();
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    let mut f = Some(f);
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).unwrap();
         let mut data = Vec::new();
         entry.read_to_end(&mut data).unwrap();
         let name = entry.name().unwrap().into_owned();
-        if name == "content.xml" {
+        if matches!(name.as_str(), "content.xml" | "styles.xml") {
             let text = String::from_utf8(data).unwrap();
-            data = f.take().unwrap()(&text).into_bytes();
+            data = f(&name, &text).unwrap_or(text).into_bytes();
         }
         let stored = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored);

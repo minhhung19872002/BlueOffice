@@ -4,7 +4,7 @@
 
 use crate::dom::{escape, Element};
 use crate::ns::BO;
-use crate::units::{fmt_pt, parse_length};
+use crate::units::{fmt_pt, parse_text_length as parse_length};
 use bo_model::{
     CellMerge, HeightRule, RevMark, RevisionInfo, RowProps, RowPropsChange, TableWidth, VMerge,
 };

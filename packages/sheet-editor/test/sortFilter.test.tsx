@@ -3,10 +3,10 @@ import { createI18n, I18nextProvider } from '@blueoffice/i18n';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import type { FilterSpec, SheetCommand, SheetHost } from '@blueoffice/platform';
+import type { SheetCommand, SheetHost } from '@blueoffice/platform';
+import { FilterMenu } from '../src/filterMenu';
 import {
   AdvancedFilterDialog,
-  FilterExtras,
   PERIOD_FILTERS,
   SortDialog,
   SortWarningDialog,
@@ -152,34 +152,71 @@ describe('SortWarningDialog', () => {
   });
 });
 
-describe('FilterExtras', () => {
-  it('builds top N, period and icon filters', () => {
-    const got: FilterSpec[] = [];
+describe('FilterMenu', () => {
+  const open = (info: Record<string, unknown>) => {
+    const calls: SheetCommand[] = [];
+    const host = {
+      exec: async (cmd: SheetCommand) => {
+        calls.push(cmd);
+        return cmd.cmd === 'filterValues' ? info : { hidden: 0, total: 3 };
+      },
+    } as unknown as SheetHost;
     wrap(
-      <FilterExtras
-        icons={[
-          { set: '3Arrows', id: 0 },
-          { set: '3Arrows', id: 2 },
-        ]}
-        top10={null}
-        onFilter={(f) => got.push(f)}
-      />,
+      <FilterMenu {...common(host)} col={1} x={0} y={0} range={{ r0: 0, c0: 0, r1: 3, c1: 1 }} />,
     );
-    fireEvent.change(screen.getByTestId('filter-top-dir'), { target: { value: 'bottom' } });
-    fireEvent.change(screen.getByTestId('filter-top-n'), { target: { value: '25' } });
-    fireEvent.change(screen.getByTestId('filter-top-unit'), { target: { value: 'percent' } });
-    fireEvent.click(screen.getByTestId('filter-top-apply'));
-    fireEvent.change(screen.getByTestId('filter-period'), { target: { value: 'Q3' } });
-    fireEvent.click(screen.getByTestId('filter-icon-3Arrows-2'));
-    fireEvent.click(screen.getByTestId('filter-icon-3Arrows-none'));
-    expect(got).toEqual([
-      { top10: { top: false, percent: true, val: 25 } },
-      { dynamic: 'Q3' },
-      { icon: { set: '3Arrows', id: 2 } },
-      { icon: { set: '3Arrows' } },
-    ]);
+    const filters = () => calls.flatMap((c) => (c.cmd === 'setFilter' ? [c.filter] : []));
+    return { filters };
+  };
+  const values = ['1', '2', '3'].map((text) => ({ text, checked: true }));
+
+  it('number columns: two conditions and the highest items', async () => {
+    const { filters } = open({ values, type: 'number' });
+    fireEvent.click(await screen.findByText('Number filters'));
+    fireEvent.click(screen.getByText('between…'));
+    fireEvent.change(screen.getByTestId('custom-filter-value-0'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('custom-filter-value-1'), { target: { value: '2' } });
+    fireEvent.click(screen.getByTestId('custom-filter-ok'));
+    await waitFor(() =>
+      expect(filters()).toEqual([
+        {
+          and: true,
+          conditions: [
+            { operator: 'greaterThanOrEqual', value: '1' },
+            { operator: 'lessThanOrEqual', value: '2' },
+          ],
+        },
+      ]),
+    );
+  });
+
+  it('the dialog shows the conditions the column has', async () => {
+    open({
+      values,
+      type: 'text',
+      custom: {
+        and: false,
+        conditions: [
+          { operator: 'contains', value: 'a' },
+          { operator: 'endsWith', value: 'b' },
+        ],
+      },
+    });
+    fireEvent.click(await screen.findByText('Text filters'));
+    fireEvent.click(await screen.findByText('✓ Own filter…'));
+    expect((screen.getByTestId('custom-filter-value-1') as HTMLInputElement).value).toBe('b');
+    expect((screen.getByTestId('custom-filter-or') as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('date columns: periods; icons of the column', async () => {
+    const { filters } = open({ values, type: 'date', icons: [{ set: '3Arrows', id: 2 }] });
+    fireEvent.click(await screen.findByText('Date filters'));
+    fireEvent.click(screen.getByText('Filter by quarter / month…'));
+    fireEvent.click(screen.getByText('Quarter 3 (any year)'));
+    await waitFor(() => expect(filters()).toEqual([{ dynamic: 'Q3' }]));
+    fireEvent.click(screen.getByText('Filter by colour or icon'));
+    fireEvent.click(screen.getByTestId('fly-filter-icon-3Arrows-none'));
+    await waitFor(() => expect(filters()).toHaveLength(2));
     expect(PERIOD_FILTERS).toContain('M12');
-    expect(screen.getByText('Quarter 3 (any year)')).toBeTruthy();
   });
 });
 

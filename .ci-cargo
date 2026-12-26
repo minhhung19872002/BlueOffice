@@ -1,0 +1,2 @@
+linux: build -p bo-cli
+linux: build -p bo-wasm --target wasm32-unknown-unknown --release

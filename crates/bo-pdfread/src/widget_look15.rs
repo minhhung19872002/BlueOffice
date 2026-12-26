@@ -18,6 +18,9 @@ use std::fmt::Write as _;
 #[path = "typing30.rs"]
 mod typing30;
 pub use typing30::{Typed, TypedLine};
+#[path = "button_icon31.rs"]
+mod button_icon31;
+pub(crate) use button_icon31::drawn_only;
 
 /// Line height of variable text, in em.
 const LEADING: f32 = 1.115;
@@ -975,9 +978,20 @@ impl PdfDocument {
                 d.set("AS", Object::Name(state.to_vec()));
             }
         } else {
-            let look = t.look(&measure);
+            let mut look = t.look(&measure);
             let mut content = look.shapes.clone();
             let mut res = Dictionary::new();
+            if t.kind == FieldKind::Button {
+                let auto = t.size <= 0.0;
+                if let Some((icon, s)) =
+                    button_icon31::place(&self.doc, d, &mut look, auto, &measure)
+                {
+                    content.push_str(&s);
+                    let mut x = Dictionary::new();
+                    x.set("BoI", Object::Reference(icon));
+                    res.set("XObject", x);
+                }
+            }
             if matches!(t.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List) {
                 content.push_str("/Tx BMC\n");
             }

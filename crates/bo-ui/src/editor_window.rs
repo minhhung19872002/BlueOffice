@@ -1765,6 +1765,9 @@ impl EditorWindow {
         {
             return;
         }
+        if self.field_picture31(purpose, bytes) {
+            return;
+        }
         if purpose == "addImage" || purpose == "replaceImage" {
             self.picture_picked(purpose, bytes);
             return;

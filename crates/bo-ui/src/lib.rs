@@ -90,6 +90,7 @@ mod editor_edit;
 mod editor_edit10;
 mod editor_fields11;
 mod editor_fields12;
+mod editor_fields31;
 mod editor_file7;
 mod editor_five;
 #[cfg(test)]

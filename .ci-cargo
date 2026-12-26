@@ -1,2 +1,5 @@
 web: --filter @blueoffice/editor test
 web: --filter @blueoffice/slide-editor test
+web: typecheck
+web: lint
+linux: test -p bo-engine --test ui_language

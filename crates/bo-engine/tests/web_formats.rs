@@ -827,7 +827,9 @@ fn deck_tables_export_to_odp_and_open_again() {
     assert!(t.rows[0].cells[1].covered);
     assert_eq!(t.rows[1].cells[0].row_span, 2);
     assert!(t.rows[2].cells[0].covered);
-    assert!(matches!(t.rows[0].cells[2].fill, bo_odf::Paint::Solid(_)));
+    // Its own colour stays; the style of the deck (no style, no grid) gives none.
+    assert!(matches!(t.rows[0].cells[0].fill, bo_odf::Paint::Solid(_)));
+    assert!(!matches!(t.rows[0].cells[2].fill, bo_odf::Paint::Solid(_)));
     assert_eq!(t.rows[1].cells[1].paragraphs[0].runs[0].text, "B2");
     let mut back = Engine::with_bundled_fonts();
     back.open(&odp, "t.odp").unwrap();

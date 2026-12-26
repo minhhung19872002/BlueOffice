@@ -25,6 +25,7 @@ mod update;
 mod windows;
 
 use bo_engine::{DocInfo, SystemFontIndex};
+use bo_savefile::Written;
 use files::KnownFiles;
 use print::PrintJobs;
 use shell::{percent_decode, LaunchRequest};
@@ -275,7 +276,7 @@ async fn save_file(
         .ok()
         .and_then(|d| shell::e2e_save_path(&d, &name))
     {
-        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+        bo_savefile::write(&path, &bytes).map_err(|e| e.to_string())?;
         known.note(window.label(), &path);
         return Ok(Some(path.to_string_lossy().into_owned()));
     }
@@ -291,7 +292,9 @@ async fn save_file(
         return Ok(None);
     };
     let path = fp.into_path().map_err(|e| e.to_string())?;
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    if bo_savefile::write(&path, &bytes).map_err(|e| e.to_string())? == Written::InPlace {
+        eprintln!("save: {} was written in place", path.display());
+    }
     known.note(window.label(), &path);
     Ok(Some(path.to_string_lossy().into_owned()))
 }

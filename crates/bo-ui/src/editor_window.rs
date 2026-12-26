@@ -507,7 +507,7 @@ pub struct EditorWindow {
     pub(crate) tw: Option<crate::editor_typewriter::TwDraft>,
     /// The Accounting Calculator, while open.
     pub(crate) calc14: Option<crate::editor_calc14::Calc>,
-    /// Tab to close once the host saved it (Yes in the close question).
+    /// Tab (its key) to close once the host saved it (Yes in the close question).
     pub(crate) close_after_save: Option<usize>,
     /// Whether the document has page bookmarks (`editor_rearrange17`).
     pub(crate) marks17: crate::editor_rearrange17::Marks17,
@@ -607,6 +607,10 @@ pub struct EditorWindow {
     pub(crate) page_clip: Option<crate::editor_marks27::PageClip>,
     /// Batch Encrypt files and passwords (`editor_five`).
     pub(crate) five: crate::editor_five::FiveState,
+    /// The document this state is about (`editor_follow33`).
+    pub(crate) follow33: crate::editor_follow33::Follow33,
+    /// Files to replace after a Yes (`editor_replace33`).
+    pub(crate) replace33: Vec<(std::path::PathBuf, Vec<u8>)>,
 }
 
 /// Preferences (File › Preferences): comment author, zoom and page display of opened
@@ -716,18 +720,17 @@ impl EditorWindow {
             page_clip: None,
             five: crate::editor_five::FiveState::default(),
             folio29: crate::editor_folio29::Folio29::default(),
+            follow33: crate::editor_follow33::Follow33::default(),
+            replace33: Vec::new(),
         }
     }
 
     /// Open `doc` named `name` in a new tab.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
-        self.edit.reset(self.r.view_mut());
-        let plain_fields = self.x.plain_fields;
-        self.x = crate::editor_actions::Extras::default();
-        self.x.plain_fields = plain_fields;
         // The portfolio of the tab left waits with the others.
         self.keep_folio29();
         self.r.open(doc, name, path);
+        self.follow33();
         self.portfolio_opened();
         self.apply_view_prefs();
         self.r.apply_access20();
@@ -868,9 +871,15 @@ impl EditorWindow {
             self.design.tool = None;
             self.tools.tool = None;
         }
+        self.follow33();
+        let fill_before = self.r.fill_busy33();
         self.r.run_command(cmd, m);
+        self.follow33();
         self.reflow_check();
         self.drain(m);
+        if self.tool_on33() && fill_before {
+            self.r.drop_fill33();
+        }
         self.sync();
         self.r.sync_nav20(m);
     }
@@ -919,6 +928,22 @@ impl EditorWindow {
         self.tool = t;
     }
 
+    /// A tool of the editor's own is chosen.
+    fn tool_on33(&self) -> bool {
+        self.tool.is_some()
+            || self.comment.tool.is_some()
+            || self.design.tool.is_some()
+            || self.tools.tool.is_some()
+    }
+
+    /// Put the editor's own tools down.
+    pub(crate) fn put_down33(&mut self) {
+        self.set_tool(None);
+        self.comment.tool = None;
+        self.design.tool = None;
+        self.tools.tool = None;
+    }
+
     /// Run `f` on the active document as an edit.
     pub(crate) fn doc_edit<T>(
         &mut self,
@@ -943,6 +968,7 @@ impl EditorWindow {
 
     /// The document changed: redraw it.
     pub(crate) fn after_doc_edit(&mut self) {
+        self.follow33();
         self.after_edit();
     }
 
@@ -971,6 +997,7 @@ impl EditorWindow {
     }
 
     pub(crate) fn handle_input(&mut self, input: Input, m: &dyn TextMeasure) -> bool {
+        self.dialog_front33(&input);
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         if let Input::Move { x, y } | Input::Drag { x, y } = input {
             self.pointer = (x, y);
@@ -994,6 +1021,12 @@ impl EditorWindow {
             self.sync();
             self.r.sync_signatures25();
             return self.r.sync_nav20(m) | redraw;
+        }
+        // The Fill & Sign tools and their dialogs too (round 33).
+        if self.form8.is_empty() && !self.bs.open && self.r.wants_fill33(&input) {
+            let redraw = self.r.handle(input, m) | self.drain(m);
+            self.sync();
+            return redraw;
         }
         // A press, or an open dialog of the editor, hides the ribbon tooltip (the reference
         // never shows one over its dialogs).
@@ -1064,6 +1097,7 @@ impl EditorWindow {
         let mut used = false;
         let reader_tool = self.r.current_tool();
         let reader_extra = self.r.extra_tool_on();
+        let fill_before = self.r.fill_busy33();
         if self.backstage_input(&input) {
             return true;
         }
@@ -1159,6 +1193,14 @@ impl EditorWindow {
             }
         }
         redraw |= self.drain(m);
+        if self.r.fill_busy33() && self.tool_on33() {
+            // The one chosen last stays.
+            if fill_before {
+                self.r.drop_fill33();
+            } else {
+                self.put_down33();
+            }
+        }
         self.close_next25();
         redraw |= self.reflow_check();
         self.sync();
@@ -1262,6 +1304,7 @@ impl EditorWindow {
 
     /// Commands from the reader window that it does not know.
     pub(crate) fn drain(&mut self, m: &dyn TextMeasure) -> bool {
+        self.follow33();
         let mut redraw = false;
         for req in self.r.take_requests() {
             match req {
@@ -1530,7 +1573,7 @@ impl EditorWindow {
                     object_streams: true,
                     ..SaveOptions::default()
                 };
-                match v.doc_mut().save_full(opts) {
+                match v.doc().snapshot_full(opts) {
                     Ok(bytes) => self.requests.push(ReaderRequest::SaveBytes { name, bytes }),
                     Err(e) => self.r.set_status(&e),
                 }
@@ -1788,6 +1831,7 @@ impl EditorWindow {
         }
         if self.r.file_picked10(purpose, bytes)
             || self.r.file_picked24(purpose, path, bytes)
+            || self.r.file_picked11(purpose, bytes)
             || self.file_picked26(purpose, &name, bytes)
             || self.file_picked27(purpose, &name, bytes)
         {
@@ -1974,6 +2018,7 @@ impl EditorWindow {
 
     /// Keep the reader window's pressed / enabled states and the page grid in step.
     pub(crate) fn sync(&mut self) {
+        self.follow33();
         let organize = self.organize_on();
         if organize != self.r.doc_hidden {
             self.r.doc_hidden = organize;
@@ -2027,6 +2072,7 @@ impl EditorWindow {
             }
         }
         self.sync_folio29();
+        self.r.check_fill33();
         // Round 4: commands shown grey with a tooltip; the reader's Time Stamp works here.
         for (id, _) in &crate::editor_more::NOT_OFFERED {
             self.r.enabled_override.insert(*id, false);
@@ -2223,9 +2269,11 @@ impl EditorWindow {
 
     /// Bring page images up to date; true when more work remains.
     pub fn prepare(&mut self, store: &mut dyn PdfStore) -> bool {
+        self.follow33();
         let closed = self.close_pending();
         // Round 15: Highlight Fields is drawn with the page, under the fields.
         let tint = (!self.x.plain_fields).then(|| self.r.tint20());
+        self.r.sync_plain31();
         if let Some(v) = self.r.view_mut() {
             v.set_field_tint(tint);
             if self.tool.is_some() {
@@ -2256,6 +2304,7 @@ impl EditorWindow {
 
     /// Paint the window.
     pub fn paint(&mut self, p: &mut dyn Painter) {
+        self.follow33();
         self.edit.object_lines = self.tool == Some(EditTool::Object);
         self.r.paint(p);
         self.paint_portfolio(p);
@@ -2345,6 +2394,7 @@ impl EditorWindow {
         self.paint_form8(p);
         self.paint_colors17(p);
         self.paint_close_box(p);
+        self.r.paint_dialog11(p);
         self.r.paint_box25(p);
         self.r.paint_dialogs25(p);
         self.r.paint_print31(p);
@@ -2383,3 +2433,7 @@ impl TextMeasure for Estimate {
 pub(crate) fn inside(r: [f32; 4], x: f32, y: f32) -> bool {
     x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
 }
+
+#[cfg(test)]
+#[path = "editor_fill33_tests.rs"]
+mod fill33_tests;

@@ -1310,6 +1310,21 @@ fn see_through14(c: Rgba) -> Rgba {
 }
 
 impl ReaderWindow {
+    /// Another document comes to the front (round 33).
+    pub(crate) fn leave_notes33(&mut self) {
+        self.ten.drag = None;
+        self.ten.editing = None;
+        self.ten.placed = None;
+        self.ten.shown30 = None;
+        self.ten.bar = None;
+        self.ten.bar_hover = None;
+        self.ten.ctx_point = None;
+        self.ten.paste = None;
+        self.ten.handle = None;
+        self.ten.mark31 = None;
+        self.ten.marked31 = None;
+    }
+
     /// The notes are read again before the next frame (comments shown or hidden, round 24).
     pub(crate) fn forget_notes24(&mut self) {
         self.ten.read_for = None;

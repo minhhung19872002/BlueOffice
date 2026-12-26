@@ -6,6 +6,7 @@ import {
   renderPage,
   rgba,
   segsToSvg,
+  wholePixelRule,
   type CanvasLike,
 } from '../src/renderer';
 
@@ -66,6 +67,47 @@ const page: PageDisplayList = {
 };
 
 describe('canvas renderer', () => {
+  it('draws rules on whole pixels, their width rounded down', () => {
+    const scale = 120 / 72;
+    const px = (width: number, at = 100.2) => {
+      const r = wholePixelRule({ at, width, from: 10.1, to: 50.3 }, scale, 7, 3);
+      return {
+        w: r.width * scale,
+        edge: (r.at - r.width / 2) * scale + 7,
+        from: r.from * scale + 3,
+      };
+    };
+    // Measured on the reference at 120 dpi.
+    expect([0.5, 1, 2.25].map((w) => Math.round(px(w).w * 100) / 100)).toEqual([1, 1, 3]);
+    for (const w of [0.5, 1, 1.5, 2.25]) {
+      const { edge, from } = px(w);
+      expect(Math.abs(edge - Math.round(edge))).toBeLessThan(1e-6);
+      expect(Math.abs(from - Math.round(from))).toBeLessThan(1e-6);
+    }
+  });
+
+  it('moves only straight lines, and only when asked', () => {
+    const color: [number, number, number, number] = [0, 0, 0, 255];
+    const line = { op: 'line' as const, y1: 10.2, x2: 40, width: 1, color };
+    const list: PageDisplayList = {
+      width: 50,
+      height: 50,
+      commands: [
+        { ...line, x1: 5, y2: 10.2 },
+        { ...line, x1: 5, y2: 20 },
+      ],
+    };
+    const draw = (wholePixels: boolean) => {
+      const { ctx, ops } = recorder();
+      ctx.getTransform = () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 });
+      const glyphs = new GlyphStore({ getGlyphOutlines: async () => [] }, (d) => d);
+      renderPage(ctx, list, glyphs, 1, undefined, { wholePixels });
+      return ops.filter((o) => o.startsWith('moveTo'));
+    };
+    expect(draw(true)).toEqual(['moveTo 5 10.5', 'moveTo 5 10.2']);
+    expect(draw(false)).toEqual(['moveTo 5 10.2', 'moveTo 5 10.2']);
+  });
+
   it('fetches each missing glyph once per face', async () => {
     const requests: number[][] = [];
     const store = new GlyphStore(

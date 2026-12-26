@@ -6,12 +6,18 @@ import { readZip } from './zip';
 /**
  * BlueSlide commands beside the reference: Table Design and Table Layout, the bullet library,
  * the shape gallery with lines and freeforms, comments, grid settings, theme variants.
- * `SLIDE_UI_SHOTS=<folder>`: also writes pictures of each.
+ * `SLIDE_UI_SHOTS=<folder>`: also writes pictures of each
+ * (on the check machines: into the test's result folder).
  */
+
+// As wide as the reference in its pictures.
+test.use({ viewport: { width: 1920, height: 1080 } });
 
 const shots = process.env.SLIDE_UI_SHOTS;
 const shot = async (page: Page, name: string) => {
-  if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
+  const folder = shots ?? (process.env.CI ? test.info().outputDir : undefined);
+  // A dialog is not caught while it fades in.
+  if (folder) await page.screenshot({ path: join(folder, `${name}.png`), animations: 'disabled' });
 };
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 const command = (page: Page, id: string) => page.locator(`[data-command="${id}"]`).first();
@@ -33,16 +39,23 @@ const slideXml = async (page: Page) =>
   (await save(page)).get('ppt/slides/slide1.xml')!.toString('utf8');
 
 async function table(page: Page) {
+  // An empty slide: no prompts of the title slide under the table.
+  await tab(page, 'Trang đầu');
+  await command(page, 'slide.layout').click();
+  await page.locator('[data-command^="design.layout."]', { hasText: /^(Blank|Trống)$/ }).click();
   await tab(page, 'Chèn');
   await command(page, 'insert.table').click();
   await page.locator('[data-cell="3x3"]').click();
-  await expect(page.locator('[data-testid^="table-cell"]')).toHaveCount(9);
+  await expect(
+    page.locator('[data-testid="table-cell"], [data-testid="table-cell-selected"]'),
+  ).toHaveCount(9);
 }
 
 test('Table Design: styles, options and borders reach the file', async ({ page }) => {
   await newDeck(page);
   await table(page);
-  for (const w of ['Quarter', 'North', 'South', 'Q1', '10', '12', 'Q2', '14', '9']) {
+  const words = ['Quarter', 'North', 'South', 'Q1', '10', '12', 'Q2', '14', '9'];
+  for (const w of words) {
     await page.keyboard.type(w);
     if (w !== '9') await page.keyboard.press('Tab');
   }
@@ -55,6 +68,8 @@ test('Table Design: styles, options and borders reach the file', async ({ page }
   await page.locator('[data-table-style="{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}"]').click();
   await shot(page, 'table-design');
   const xml = await slideXml(page);
+  // Typed faster than the engine moves from cell to cell: each word in its own cell.
+  expect([...xml.matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1])).toEqual(words);
   expect(xml).toContain('firstCol="1"');
   expect(xml).toContain('{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}');
 });
@@ -64,7 +79,7 @@ test('Table Layout: insert, split, size, and one step to undo', async ({ page })
   await table(page);
   await tab(page, 'Bố cục bảng');
   await shot(page, 'table-layout');
-  const cells = page.locator('[data-testid^="table-cell"]');
+  const cells = page.locator('[data-testid="table-cell"], [data-testid="table-cell-selected"]');
   await command(page, 'table.insertRowBelow').click();
   await expect(cells).toHaveCount(12);
   await page.keyboard.press('Control+z');

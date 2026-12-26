@@ -430,6 +430,10 @@ mây bên thứ ba; dùng được trong LAN / on-prem. Mặc định **bật** 
 - Xác minh (`verify_pdf`, `verify_ooxml`) kiểm digest + chữ ký RSA; **không kiểm chuỗi tin cậy tới Root CA quốc gia,
   không kiểm thu hồi (CRL/OCSP)**, chưa có dấu thời gian RFC 3161 (PAdES B-T) — ghi trong ADR-0007 và PROGRESS.
 - [Chưa có] ký số trong giao diện web/desktop và trong API server.
+- **Điều kiện bắt buộc:** không mở dịch vụ ký nào trên server (API, worker, ký hộ người dùng) trước khi nâng `rsa` lên
+  0.10 và `p256`/`p384` lên 0.14. Bản đang dùng (`rsa` 0.9, `crypto-bigint` 0.5) ký với thời gian phụ thuộc khoá
+  (RUSTSEC-2023-0071, RUSTSEC-2026-0387): ai gửi được nhiều yêu cầu ký và đo thời gian trả lời có thể dò ra khoá. Hiện
+  chấp nhận vì mỗi lần ký do chính người giữ khoá yêu cầu cho một tài liệu; ngoại lệ ghi trong `deny.toml`.
 
 ## 12. Ứng dụng desktop (Tauri)
 
@@ -491,10 +495,10 @@ Thiết kế: [ADR-0014](../adr/0014-web-addins.md); hướng dẫn quản trị
 
 ## 13. Chuỗi cung ứng phần mềm
 
-- [Đã có] `cargo deny check licenses bans sources` (`deny.toml`: chỉ registry crates.io, cấm git/registry lạ, danh sách
-  giấy phép cho phép) và `pnpm license-check`; `THIRD_PARTY_NOTICES.md`.
-- [Chưa có] Job CI tên "advisories" nhưng lệnh **không chạy `advisories`** (`.github/workflows/ci.yml`, job
-  `cargo-deny`); chưa có `dotnet list package --vulnerable`, `pnpm audit`, SBOM, quét image. **Khuyến nghị** bổ sung.
+- [Đã có] `cargo deny check advisories licenses bans sources` (`deny.toml`: lỗ hổng đã biết theo rustsec.org và crate
+  không còn bảo trì, mỗi ngoại lệ có lý do; chỉ registry crates.io, cấm git/registry lạ, danh sách giấy phép cho phép)
+  và `pnpm license-check`; `THIRD_PARTY_NOTICES.md`.
+- [Chưa có] trong CI: `dotnet list package --vulnerable`, `pnpm audit`, SBOM, quét image. **Khuyến nghị** bổ sung.
 
 ## 14. Bảng ánh xạ kiểm soát → vị trí
 

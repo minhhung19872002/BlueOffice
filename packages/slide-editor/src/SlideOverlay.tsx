@@ -22,7 +22,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { SlideController } from './controller';
-import { HeldKeys, pressKey } from './heldKeys';
+import { HeldKeys, pressKey, type HeldKey } from './heldKeys';
 import {
   boxHandles,
   constrainMove,
@@ -1432,47 +1432,6 @@ export function TextEditor({
     }
   };
 
-  // Before the next key can arrive: one typed between the mount and a later effect would find an
-  // editor without the focus and be lost.
-  useLayoutEffect(() => {
-    const ta = ref.current;
-    if (!ta) return;
-    ta.focus();
-    if (editing.cell) {
-      // The engine already placed the caret (or selected the cell's text).
-      const [a, z] = editing.sel ?? [ta.value.length, ta.value.length];
-      ta.setSelectionRange(a, z);
-      if (editing.insert) {
-        ta.setRangeText(editing.insert, a, z, 'end');
-        sendText();
-      }
-      return;
-    }
-    const n = ta.value.length;
-    const [start, end] = editing.sel ?? [editing.selectAll ? 0 : n, n];
-    ta.setSelectionRange(start, end);
-    void controller.run({ cmd: 'textSelect', id: editing.id, start, end });
-    if (editing.insert) {
-      // The keys that started the editing: typed at the caret, else at the end of the text
-      // (over the selection when the text was opened with all of it selected).
-      ta.setRangeText(editing.insert, start, end, 'end');
-      sendText();
-    }
-    if (editing.at) {
-      void controller.run({ cmd: 'textHit', x: editing.at.x, y: editing.at.y }).then((r) => {
-        const te = r?.textEdit;
-        if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
-      });
-    }
-    // Runs once per opening (the component is keyed by the shape and the opening).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // The engine changed the text (undo, redo, formatting): follow it.
-  useEffect(() => {
-    if (textEdit) follow(textEdit);
-  }, [textEdit]);
-
   /** Up / Down by the lines the engine drew; false when it has not answered the last key yet. */
   const lineMove = (by: 1 | -1, extend: boolean): boolean => {
     const ta = ref.current;
@@ -1503,7 +1462,21 @@ export function TextEditor({
     return true;
   };
 
-  /** Does the keys typed while a click was on its way, in their order. */
+  /** The next / previous cell of the table, its text selected; what is typed meanwhile waits. */
+  const nextCell = (back: boolean, rest?: HeldKey[]) => {
+    held.leaveCell(rest);
+    void controller.run({ cmd: 'cellNext', back }).then((r) => {
+      if (closed.current) return;
+      const te = r?.textEdit;
+      if (te?.cell && onCell && !sameCell(te.cell, editing.cell)) onCell(te);
+      else {
+        held.inCell();
+        replay();
+      }
+    });
+  };
+
+  /** Does the keys typed while a click or a Tab was on its way, in their order. */
   const replay = () => {
     const ta = ref.current;
     const keys = held.take();
@@ -1522,12 +1495,67 @@ export function TextEditor({
         });
         return;
       }
+      if (k.key === 'Tab' && !insertsTab(ta, false, k.shift, !!editing.cell)) {
+        if (typed) sendText();
+        typed = false;
+        if (editing.cell) {
+          nextCell(k.shift, keys.slice(i + 1));
+          return;
+        }
+        const delta = k.shift ? -1 : 1;
+        void controller.run({ cmd: 'formatText', format: { kind: 'level', delta } });
+        continue;
+      }
       if (k.key === 'Backspace' && takesBullet(ta)) continue;
-      typed = pressKey(ta, k) || typed;
+      typed = pressKey(ta, k.key === 'Tab' ? { ...k, key: '\t' } : k) || typed;
     }
     if (typed) sendText();
     else sendSelect();
   };
+
+  // Before the next key can arrive: one typed between the mount and a later effect would find an
+  // editor without the focus and be lost.
+  useLayoutEffect(() => {
+    const ta = ref.current;
+    if (!ta) return;
+    ta.focus();
+    if (editing.cell) {
+      // The engine already placed the caret (or selected the cell's text).
+      const [a, z] = editing.sel ?? [ta.value.length, ta.value.length];
+      ta.setSelectionRange(a, z);
+      if (editing.insert) {
+        ta.setRangeText(editing.insert, a, z, 'end');
+        sendText();
+      }
+      // Typed after the Tab that led here.
+      held.inCell();
+      replay();
+      return;
+    }
+    const n = ta.value.length;
+    const [start, end] = editing.sel ?? [editing.selectAll ? 0 : n, n];
+    ta.setSelectionRange(start, end);
+    void controller.run({ cmd: 'textSelect', id: editing.id, start, end });
+    if (editing.insert) {
+      // The keys that started the editing: typed at the caret, else at the end of the text
+      // (over the selection when the text was opened with all of it selected).
+      ta.setRangeText(editing.insert, start, end, 'end');
+      sendText();
+    }
+    if (editing.at) {
+      void controller.run({ cmd: 'textHit', x: editing.at.x, y: editing.at.y }).then((r) => {
+        const te = r?.textEdit;
+        if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
+      });
+    }
+    // Runs once per opening (the component is keyed by the shape and the opening).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The engine changed the text (undo, redo, formatting): follow it.
+  useEffect(() => {
+    if (textEdit) follow(textEdit);
+  }, [textEdit]);
 
   // A pointer placed the caret on the canvas.
   useEffect(() => {
@@ -1604,12 +1632,9 @@ export function TextEditor({
       return;
     }
     if (e.key === 'Tab' && editing.cell) {
-      // Tab / Shift+Tab in a table: next / previous cell, its text selected.
+      // Tab / Shift+Tab in a table: next / previous cell.
       e.preventDefault();
-      void controller.run({ cmd: 'cellNext', back: e.shiftKey }).then((r) => {
-        const te = r?.textEdit;
-        if (te?.cell) onCell?.(te);
-      });
+      nextCell(e.shiftKey);
       return;
     }
     if (e.key === 'Tab') {

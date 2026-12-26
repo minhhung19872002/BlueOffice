@@ -217,3 +217,25 @@ fn edited_deck_round_trips() {
     assert_ne!(back.slides[3].slide_id, back.slides[2].slide_id);
     assert_ne!(back.slides[3].info.part_name, back.slides[2].info.part_name);
 }
+
+/// Slide ids outside ST_SlideId (§19.7.13) come from damaged files: new ones are given.
+#[test]
+fn slide_ids_out_of_range_are_replaced() {
+    let (_, bytes) = corpus()
+        .into_iter()
+        .find(|(n, _)| n == "slide-text-columns.pptx")
+        .unwrap();
+    let mut p = Package::read(&bytes, &Limits::default()).unwrap();
+    let xml = String::from_utf8(p.part("/ppt/presentation.xml").unwrap().data.clone()).unwrap();
+    let at = xml.find("<p:sldId ").unwrap();
+    let id = at + xml[at..].find("id=\"").unwrap() + 4;
+    let end = id + xml[id..].find('"').unwrap();
+    let xml = format!("{}4294967295{}", &xml[..id], &xml[end..]);
+    p.put_part("/ppt/presentation.xml", xml.into_bytes());
+    let deck = read_pptx(&p.write().unwrap()).unwrap();
+    let back = read_pptx(&write_pptx(&deck).unwrap()).unwrap();
+    assert_eq!(back.slides.len(), deck.slides.len());
+    let ids: std::collections::HashSet<u32> = back.slides.iter().map(|s| s.slide_id).collect();
+    assert_eq!(ids.len(), back.slides.len());
+    assert!(ids.iter().all(|id| (256..1 << 31).contains(id)), "{ids:?}");
+}

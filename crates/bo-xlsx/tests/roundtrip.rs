@@ -437,6 +437,38 @@ fn rejects_zip_bomb_and_deep_xml() {
     assert!(read_xlsx(b"PK\x03\x04garbage").is_err());
 }
 
+/// A sheet id no program writes (2^32 - 1, damaged file) is replaced by a free one.
+#[test]
+fn sheet_ids_out_of_range_are_replaced() {
+    let mut p = Package::read(&fixture(), &Limits::default()).unwrap();
+    let xml = String::from_utf8(p.part("/xl/workbook.xml").unwrap().data.clone()).unwrap();
+    let id = xml.find("sheetId=\"").unwrap() + 9;
+    let end = id + xml[id..].find('"').unwrap();
+    let xml = format!("{}4294967295{}", &xml[..id], &xml[end..]);
+    p.put_part("/xl/workbook.xml", xml.into_bytes());
+    let wb = read_xlsx(&p.write().unwrap()).unwrap();
+    let back = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+    let ids: std::collections::BTreeSet<u32> = back.sheets.iter().map(|s| s.sheet_id).collect();
+    assert_eq!(ids.len(), wb.sheets.len());
+    assert!(ids.iter().all(|id| (1..1 << 31).contains(id)), "{ids:?}");
+}
+
+/// Negative row heights and column widths (damaged file) are read as absent: drawing such a
+/// sheet took over 20 s, every later row being above the bottom of the view.
+#[test]
+fn negative_sizes_are_ignored() {
+    let mut p = Package::read(&fixture(), &Limits::default()).unwrap();
+    let xml = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetFormatPr defaultColWidth=\"-1\" defaultRowHeight=\"-15\"/><cols><col min=\"1\" max=\"1\" width=\"-9e18\" customWidth=\"1\"/></cols><sheetData><row r=\"1\" ht=\"-9223372036854775808\" customHeight=\"1\"/><row r=\"2\" ht=\"0\" customHeight=\"1\"/></sheetData></worksheet>";
+    p.put_part("/xl/worksheets/sheet2.xml", xml.as_bytes().to_vec());
+    let wb = read_xlsx(&p.write().unwrap()).unwrap();
+    let ws = &wb.sheets[1];
+    assert_eq!(ws.format.default_row_height, None);
+    assert_eq!(ws.format.default_col_width, None);
+    assert_eq!(ws.cols[0].width, None);
+    assert_eq!(ws.rows[&0].height, None);
+    assert_eq!(ws.rows[&1].height, Some(0.0));
+}
+
 #[test]
 fn missing_workbook_is_an_error() {
     let p = Package::new();

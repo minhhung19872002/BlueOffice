@@ -2919,7 +2919,7 @@ fn next_stop(t: &TabCtx<'_>, x: f32) -> (f32, TabAlign) {
         // stop at 6.5 in on a 6.27 in line); one between the indent and the margin stays
         // where it is (layout round 17: stops at 380 / 440 / 468 / 480 pt, indent at 360,
         // margin at 468).
-        if is_past_margin(t, s) && x < t.right_edge - 0.01 {
+        if is_past_margin(t, *s) && x < t.right_edge - 0.01 {
             p = t.right_edge;
             align = TabAlign::Right;
         }
@@ -2936,7 +2936,7 @@ fn next_stop(t: &TabCtx<'_>, x: f32) -> (f32, TabAlign) {
 }
 
 /// A stop that aligns text to its left, set past the right margin (see [`next_stop`]).
-fn is_past_margin(t: &TabCtx<'_>, s: &TabStop) -> bool {
+fn is_past_margin(t: &TabCtx<'_>, s: TabStop) -> bool {
     matches!(
         s.align,
         TabAlign::Right | TabAlign::Center | TabAlign::Decimal
@@ -3001,7 +3001,7 @@ fn leader_at(t: &TabCtx<'_>, stop_x: f32) -> Option<TabLeader> {
         .find(|s| {
             let p = s.pos.to_pt();
             (p - stop_x).abs() < 0.5
-                || (is_past_margin(t, s) && (stop_x - t.right_edge).abs() < 0.5)
+                || (is_past_margin(t, **s) && (stop_x - t.right_edge).abs() < 0.5)
         })
         .map(|s| s.leader)
 }
@@ -3341,7 +3341,7 @@ fn small_caps_pieces(
                 _ => &offsets[..offsets.len().min(1)],
             };
             let idx = style + usize::from(small);
-            out.extend(text_pieces(part, offs, idx, styles, fonts, virtual_));
+            out.extend(plain_pieces(part, offs, idx, styles, fonts, virtual_));
             part.clear();
         }
     };
@@ -3376,6 +3376,19 @@ fn text_pieces(
     if st.small.is_some() && styles.get(style + 1).is_some_and(|s| s.is_small) {
         return small_caps_pieces(text, offsets, style, styles, fonts, virtual_);
     }
+    plain_pieces(text, offsets, style, styles, fonts, virtual_)
+}
+
+/// [`text_pieces`] with every character in the style `style`.
+fn plain_pieces(
+    text: &str,
+    offsets: &[u32],
+    style: usize,
+    styles: &[RunStyle],
+    fonts: &mut FontManager,
+    virtual_: bool,
+) -> Vec<Piece> {
+    let st = &styles[style];
     let display: String = if st.caps {
         text.chars()
             .map(|c| c.to_uppercase().next().unwrap_or(c))

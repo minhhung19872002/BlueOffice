@@ -27,7 +27,8 @@ pub(crate) fn opportunities(text: &str) -> Vec<usize> {
         .map(|(i, _)| i)
         .filter(|&i| match around(i) {
             (Some(a), Some(b)) if is_plain(a) && is_plain(b) => {
-                is_hyphen(a) || matches!(a, ' ' | '\u{2002}' | '\u{2003}' | '\u{2005}' | '\u{200B}')
+                is_hyphen(a) && b != '\u{A0}'
+                    || matches!(a, ' ' | '\u{2002}' | '\u{2003}' | '\u{2005}' | '\u{200B}')
             }
             (Some('\t'), Some(_)) => false,
             _ => true,

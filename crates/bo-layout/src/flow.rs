@@ -3698,7 +3698,7 @@ impl Flow {
                         }
                     }
                     Built::Table(tb) => {
-                        self.place_table(ctx, tb, chained, keep_with.unwrap_or(0.0))?
+                        self.place_table(ctx, tb, chained, keep_with.unwrap_or(0.0))?;
                     }
                     Built::Skip => {}
                 }
@@ -3869,7 +3869,7 @@ fn keeps_next(doc: &Document, b: &Block) -> bool {
                     .last()
                     .is_some_and(|r| crate::blocks::row_keep_next(doc, t, r))
         }
-        _ => false,
+        Block::Opaque(_) => false,
     }
 }
 

@@ -13,7 +13,7 @@
 //!
 //! Charts come as their drawing when flattened with fonts ([`flatten_with`]).
 //!
-//! What a flat shape cannot carry is left out: other graphic frames, ink, picture fills,
+//! What a flat shape cannot carry is left out: other graphic frames, picture fills,
 //! effects and 3-D (gradients and patterns come with their stops and preset).
 
 use super::{
@@ -540,6 +540,19 @@ fn place(frame: &Frame, r: (f64, f64, f64, f64)) -> (i64, i64, i64, i64) {
     )
 }
 
+/// Whether a choice of an `mc:AlternateContent` is a chart of [MS-ODRAWXML] (`cx`).
+fn newer_chart(el: &bo_model::slide::XmlElement) -> bool {
+    el.elements().filter(|c| c.local() == "Choice").any(|c| {
+        c.elements().any(|e| {
+            e.elements()
+                .find(|g| g.local() == "graphic")
+                .and_then(|g| g.elements().find(|d| d.local() == "graphicData"))
+                .and_then(|d| d.attr("uri"))
+                == Some(bo_xlsx::chartex::CX_NS)
+        })
+    })
+}
+
 fn node(
     cx: &Ctx<'_>,
     n: &ShapeNode,
@@ -748,6 +761,18 @@ fn node(
                 media: clip(cx, p),
                 ..FlatShape::default()
             });
+        }
+        // Content older readers cannot draw (ink §19.3.1.14, 3-D models, slide zooms, equations):
+        // the shapes that stand for it (ECMA-376 Part 3 §10.2.3 Fallback). A newer chart's
+        // stand-in only says that it cannot be shown.
+        ShapeNode::Other(el) if el.local() == "AlternateContent" && !newer_chart(el) => {
+            let fallback = el.elements().find(|c| c.local() == "Fallback");
+            for e in fallback
+                .into_iter()
+                .flat_map(bo_model::slide::XmlElement::elements)
+            {
+                node(cx, &crate::parse_node(e), frame, depth + 1, fonts, out);
+            }
         }
         ShapeNode::Group(g) => {
             let Some(x) = g.props.xfrm.as_ref() else {
@@ -1056,7 +1081,11 @@ pub fn flatten_slide_with(
             let first = out.shapes.len();
             node(&cx, n, Frame::root(), 0, &mut fonts, &mut out.shapes);
             if is_slide {
-                let id = n.nv().map(|v| v.id);
+                let id = n.nv().map(|v| v.id).or_else(|| {
+                    crate::ink::node_content_part(n)
+                        .and_then(crate::ink::content_part_nv)
+                        .map(|(id, _)| id)
+                });
                 for s in &mut out.shapes[first..] {
                     s.source_id = id;
                 }

@@ -43,6 +43,8 @@ struct Styles {
     counts: HashMap<&'static str, usize>,
     /// Font family → font-face name.
     fonts: Vec<String>,
+    /// Slide and shape whose paragraphs get ids: an effect plays on some of them.
+    paragraph_ids: Option<(usize, usize)>,
     /// Named gradients of `office:styles` (§16.40), in first-use order.
     gradients: Vec<OdpGradient>,
     /// Named hatches of `office:styles` (§16.39), without their background, in first-use
@@ -400,40 +402,35 @@ impl Styles {
     }
 }
 
-/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028, one
-/// `text:a` (§6.1.8) around the runs of a hyperlink.
+/// The runs of a paragraph: `text:span` for formatted runs, `text:line-break` for U+2028,
+/// `text:a` (§6.1.8) in the span of each run of a hyperlink ([`crate::ods::write_links`]).
 fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
-    let mut link: Option<&str> = None;
     for r in runs {
-        if r.link.as_deref() != link {
-            if link.is_some() {
-                out.push_str("</text:a>");
-            }
-            link = r.link.as_deref();
-            if let Some(href) = link {
-                let _ = write!(
-                    out,
-                    r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                    escape(href)
-                );
-            }
-        }
         let style = styles.text(r);
         if let Some(s) = &style {
             let _ = write!(out, r#"<text:span text:style-name="{s}">"#);
         }
+        let mut inner = String::new();
         for (i, part) in r.text.split('\u{2028}').enumerate() {
             if i > 0 {
-                out.push_str("<text:line-break/>");
+                inner.push_str("<text:line-break/>");
             }
-            write_text(out, part);
+            write_text(&mut inner, part);
+        }
+        if let Some(href) = r.link.as_deref().map(escape) {
+            // Spaces and breaks say themselves that they are the link's.
+            crate::ods::write_links(
+                out,
+                &inner,
+                &format!(r#"xlink:type="simple" xlink:href="{href}""#),
+                &format!(r#" bo:href="{href}""#),
+            );
+        } else {
+            out.push_str(&inner);
         }
         if style.is_some() {
             out.push_str("</text:span>");
         }
-    }
-    if link.is_some() {
-        out.push_str("</text:a>");
     }
 }
 
@@ -463,38 +460,66 @@ fn list_styles() -> String {
     )
 }
 
-/// Paragraphs, list paragraphs inside `text:list` / `text:list-item` nested to their level
-/// (§5.3.1, §5.3.2), the outer list naming the bullet or number list style.
+/// Paragraphs. Consecutive list paragraphs share one `text:list` (§5.3.1), nested to their
+/// level in its items (§5.3.2), so that numbers go on from one to the next; every list names
+/// the bullet or number style. An indented paragraph without a mark is the header of a list of
+/// its own (§5.3.3 `text:list-header`).
 fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph]) {
-    for p in paras {
+    // The list style of every level open.
+    let mut open: Vec<&str> = Vec::new();
+    for (n, p) in paras.iter().enumerate() {
         let style = styles.paragraph(p.align.as_deref());
-        let depth = if p.bullet {
+        // §19.920 xml:id (with the older §19.815 text:id): an effect plays on this paragraph.
+        let id = styles.paragraph_ids.map_or_else(String::new, |(slide, z)| {
+            let id = crate::odp_anim::paragraph_id(slide, z, n);
+            format!(r#" xml:id="{id}" text:id="{id}""#)
+        });
+        let list = if p.numbered { "L2" } else { "L1" };
+        let depth = if p.bullet || p.level > 0 {
             usize::from(p.level) + 1
         } else {
             0
         };
-        for i in 0..depth {
-            if i == 0 {
+        let keep = if p.bullet { depth } else { 0 };
+        while open.len() > keep || (open.len() == depth && open.last().is_some_and(|l| *l != list))
+        {
+            out.push_str("</text:list-item></text:list>");
+            open.pop();
+        }
+        if p.bullet {
+            if open.len() == depth {
+                out.push_str("</text:list-item><text:list-item>");
+            }
+            while open.len() < depth {
                 let _ = write!(
                     out,
-                    r#"<text:list text:style-name="{}"><text:list-item>"#,
-                    if p.numbered { "L2" } else { "L1" }
+                    r#"<text:list text:style-name="{list}"><text:list-item>"#
                 );
-            } else {
-                out.push_str("<text:list><text:list-item>");
+                open.push(list);
+            }
+        } else {
+            for _ in 0..depth {
+                out.push_str(r#"<text:list text:style-name="L1"><text:list-header>"#);
             }
         }
         match &style {
             Some(s) => {
-                let _ = write!(out, r#"<text:p text:style-name="{s}">"#);
+                let _ = write!(out, r#"<text:p text:style-name="{s}"{id}>"#);
             }
-            None => out.push_str("<text:p>"),
+            None => {
+                let _ = write!(out, "<text:p{id}>");
+            }
         }
         write_runs(out, styles, &p.runs);
         out.push_str("</text:p>");
-        for _ in 0..depth {
-            out.push_str("</text:list-item></text:list>");
+        if !p.bullet {
+            for _ in 0..depth {
+                out.push_str("</text:list-header></text:list>");
+            }
         }
+    }
+    for _ in open {
+        out.push_str("</text:list-item></text:list>");
     }
 }
 
@@ -777,6 +802,25 @@ fn transition_attrs(t: &crate::odp_shapes::OdpTransition) -> String {
             let _ = write!(a, r##" smil:fadeColor="#{c}""##);
         }
     }
+    // SMIL has no type for these: the exact transition is ours, others play the one above.
+    if let Some(o) = &t.original {
+        let attrs: Vec<String> = o.attrs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let _ = write!(a, r#" bo:transition="{}""#, escape(&o.effect));
+        if !attrs.is_empty() {
+            let _ = write!(
+                a,
+                r#" bo:transition-attributes="{}""#,
+                escape(&attrs.join(" "))
+            );
+        }
+        if let Some(ms) = o.dur_ms {
+            let _ = write!(
+                a,
+                r#" bo:transition-duration="PT{}S""#,
+                fmt_num(f64::from(ms) / 1000.0, 3)
+            );
+        }
+    }
     a
 }
 
@@ -871,6 +915,11 @@ fn write_slide(
         }
         // §19.914 xml:id (with the older §19.126 draw:id) names the shape the effects target.
         let mut el = String::new();
+        let by_paragraph = slide
+            .animations
+            .iter()
+            .any(|a| a.paragraphs.is_some() && a.shapes.contains(&z));
+        styles.paragraph_ids = (by_paragraph && s.table.is_none()).then_some((i, z));
         write_shape(&mut el, styles, pics, s, z);
         let id = crate::odp_anim::shape_id(i, z);
         let z_attr = format!(r#" draw:z-index="{z}""#);
@@ -879,6 +928,7 @@ fn write_slide(
             &format!(r#"{z_attr} xml:id="{id}" draw:id="{id}""#),
             1,
         ));
+        styles.paragraph_ids = None;
     }
     out.push_str(&"</draw:g>".repeat(open.len()));
     crate::odp_anim::write_animations(out, i, &slide.animations);
@@ -1624,6 +1674,7 @@ mod tests {
             fade_color: None,
             speed: Some("fast".into()),
             advance_after_ms: Some(2500),
+            original: None,
         };
         let deck = OdpDeck {
             width: 12_192_000,
@@ -1668,6 +1719,7 @@ mod tests {
         let anim =
             |shapes: Vec<usize>, exit: bool, effect: &str, dir: Option<&str>, trigger: &str| {
                 OdpAnim {
+                    paragraphs: None,
                     shapes,
                     class: if exit {
                         OdpAnimClass::Exit
@@ -1706,13 +1758,39 @@ mod tests {
                 path: Some("M 0 0 L 0.25 0.1".into()),
                 ..anim(vec![0], false, "custom", None, "after-previous")
             },
+            // Paragraphs of a shape, and calls to a clip.
+            OdpAnim {
+                paragraphs: Some((1, 1)),
+                ..anim(vec![0], false, "fade", None, "on-click")
+            },
+            OdpAnim {
+                paragraphs: Some((0, 1)),
+                ..anim(vec![0], false, "wipe", Some("l"), "on-click")
+            },
+            OdpAnim {
+                class: OdpAnimClass::MediaCall,
+                dur_ms: 1,
+                ..anim(vec![2], false, "mediaStart", None, "with-previous")
+            },
+            OdpAnim {
+                class: OdpAnimClass::MediaCall,
+                dur_ms: 1,
+                ..anim(vec![2], false, "mediaTogglePause", None, "on-click")
+            },
         ];
         let deck = OdpDeck {
             width: 12_192_000,
             height: 6_858_000,
             slides: vec![OdpSlide {
                 name: "page1".into(),
-                shapes: vec![shape(0), shape(2_000_000), shape(4_000_000)],
+                shapes: vec![
+                    OdpShape {
+                        paragraphs: vec![OdpParagraph::default(); 2],
+                        ..shape(0)
+                    },
+                    shape(2_000_000),
+                    shape(4_000_000),
+                ],
                 animations: animations.clone(),
                 ..OdpSlide::default()
             }],

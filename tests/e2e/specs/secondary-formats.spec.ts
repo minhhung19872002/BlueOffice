@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { clickOpen } from './sheetFile';
 
 // CORE-FMT-004: BlueSheet opens SYLK, DIF, formatted text (.prn) and dBASE tables and
 // saves a sheet as SYLK / DIF / formatted text; BlueDoc exports an EPUB 3 publication
@@ -27,7 +28,7 @@ async function openSheet(page: Page, path: string) {
   await page.goto('/sheet');
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').first().click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
 }
 

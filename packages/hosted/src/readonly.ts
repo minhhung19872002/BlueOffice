@@ -214,6 +214,7 @@ export function guardPlatform(p: Platform, mode: SessionMode): Platform {
         structural: async (...args: Parameters<SheetHost['structural']>) => {
           if (mode.editable) await sheet.structural(...args);
         },
+        mayRefreshByItself: () => mode.editable && (sheet.mayRefreshByItself?.() ?? true),
         undo: async () => (mode.editable ? sheet.undo() : false),
         redo: async () => (mode.editable ? sheet.redo() : false),
         addSheet: async (name?: string) => {

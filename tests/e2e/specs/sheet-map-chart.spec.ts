@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '../test';
+import { clickOpen } from './sheetFile';
 
 /**
  * CORE-CHART-006: a country map chart ("Biểu đồ bản đồ") inserted from a small table through
@@ -80,7 +81,7 @@ test('BlueSheet: insert a country map, set its options, save and reopen', async 
   await page.reload();
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await expect(page.getByLabel('Thanh công thức')).toBeVisible();
   // The chart is where it was: a click selects it and brings the Chart Design tab.

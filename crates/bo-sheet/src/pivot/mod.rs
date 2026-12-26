@@ -530,7 +530,7 @@ pub fn cache_source(wb: &Workbook, cache: &PivotCache) -> Option<(usize, CellRan
         if let Some(t) = wb.sheets.iter().enumerate().find_map(|(i, s)| {
             s.tables
                 .iter()
-                .find(|t| t.name.eq_ignore_ascii_case(name))
+                .find(|t| bo_formula::same_name(&t.name, name))
                 .map(|t| (i, t.range))
         }) {
             return Some(t);

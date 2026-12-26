@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { clickOpen, titleBar } from './sheetFile';
 
 // CORE-VBA-002: the VBA macro source of an opened file is shown read-only (never run),
 // one module can be sent to the BlueScript converter as a draft, and the VBA project is
@@ -62,7 +63,7 @@ test('BlueSheet: macros of an .xlsm are shown read-only, drafted as BlueScript a
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').click();
+  await clickOpen(page);
   await (await chooser).setFiles(file);
 
   const viewer = await openViewer(page, 'ThisWorkbook');
@@ -109,7 +110,7 @@ test('BlueSheet: macros of an .xlsm are shown read-only, drafted as BlueScript a
   // Saving keeps the file macro-enabled with the very same VBA project.
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
   const download = page.waitForEvent('download');
-  await cmd(page, 'file.save').first().click();
+  await titleBar(page, 'file.save').click();
   const saved = await download;
   expect(saved.suggestedFilename()).toBe('macro-vba.xlsm');
   const bytes = readFileSync(await saved.path());

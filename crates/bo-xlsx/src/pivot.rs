@@ -83,7 +83,7 @@ pub(crate) fn iso_to_serial(s: &str) -> Option<f64> {
 }
 
 /// `xsd:dateTime` of a 1900-system serial (inverse of [`iso_to_serial`]).
-pub(crate) fn serial_to_iso(serial: f64) -> String {
+pub fn serial_to_iso(serial: f64) -> String {
     let days = serial.floor();
     let z = days as i64 + days_from_civil(1899, 12, 30) + 719_468;
     let era = z.div_euclid(146_097);

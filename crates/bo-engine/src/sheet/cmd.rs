@@ -1795,12 +1795,25 @@ pub enum SheetCommand {
         #[serde(default)]
         password: String,
     },
+    /// Takes the workbook out of shared use: its revision log and the list of the people who
+    /// have it open go (§18.11).
+    UnshareWorkbook,
     /// Moves sheet `from` to position `to` (sheet tabs drag and drop).
     MoveSheet {
         /// Current 0-based index of the sheet.
         from: usize,
         /// 0-based index the sheet ends up at.
         to: usize,
+    },
+    /// Puts a copy of sheet `sheet` at position `to` (the end when left out) → `{ sheet }`,
+    /// its index. The copy is named `Name (2)`; what refers to the sheet within itself refers
+    /// to the copy there. One undo step.
+    CopySheet {
+        /// 0-based index of the sheet.
+        sheet: usize,
+        /// 0-based index the copy ends up at.
+        #[serde(default)]
+        to: Option<usize>,
     },
     /// Hides or shows a sheet (§18.2.19 sheet/@state `hidden`); the last visible sheet
     /// cannot be hidden. One undo step.
@@ -3299,7 +3312,9 @@ impl SheetEngine {
             | C::PivotMove { sheet, .. }
             | C::PivotChangeSource { sheet, .. }
             | C::PivotRefresh { sheet, .. } => check(ws(*sheet)?, A::PivotTables),
-            C::MoveSheet { .. } | C::SetSheetHidden { .. } => super::protect::check_structure(wb),
+            C::MoveSheet { .. } | C::CopySheet { .. } | C::SetSheetHidden { .. } => {
+                super::protect::check_structure(wb)
+            }
             C::Subtotal { sheet, .. } | C::RemoveSubtotals { sheet, .. } => {
                 let w = ws(*sheet)?;
                 check(w, A::InsertRows)?;
@@ -3612,6 +3627,10 @@ impl SheetEngine {
                 super::protect::unprotect_workbook(wb, &password)?;
                 Ok(json!({ "ok": true }))
             }),
+            C::UnshareWorkbook => self.edit(0, Recalc::No, |wb, _| {
+                super::protect::unshare(wb);
+                Ok(json!({ "ok": true }))
+            }),
             C::MoveSheet { from, to } => {
                 let n = self.wb()?.sheets.len();
                 if from >= n || to >= n {
@@ -3627,6 +3646,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 Ok(out)
             }
+            C::CopySheet { sheet, to } => self.copy_sheet(sheet, to),
             C::SetSheetHidden { sheet, hidden } => {
                 use bo_model::sheet::SheetState;
                 let wb = self.wb()?;
@@ -5970,7 +5990,7 @@ impl SheetEngine {
                                 if wb
                                     .sheets
                                     .iter()
-                                    .all(|s| !s.name.eq_ignore_ascii_case(&cand))
+                                    .all(|s| !bo_formula::same_name(&s.name, &cand))
                                 {
                                     break cand;
                                 }
@@ -6344,12 +6364,16 @@ impl SheetEngine {
 
     fn autofit(&mut self, sheet: usize, rows: bool, first: u32, last: u32) -> Result<Value> {
         let locale = self.locale;
-        let metrics = self.geometry(sheet)?.metrics;
+        let geom = self.geometry(sheet)?.clone();
+        let metrics = geom.metrics;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let ws = wb
             .sheets
             .get(sheet)
             .ok_or(EngineError::PageOutOfRange(sheet))?;
+        // Rows without a height are all as high as each other in such a sheet, and where no
+        // display scale is set: the number is kept.
+        let own_default = ws.format.custom_height || self.display_ppp.is_none();
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -6357,8 +6381,13 @@ impl SheetEngine {
                 let mut h: f64 = 0.0;
                 for (&(rr, cc), cell) in ws.cells.range((r, 0)..=(r, MAX_COLS)) {
                     if non_empty(cell) && !in_merge(rr, cc) {
+                        let width = geom.col_width(cc);
+                        let fonts = &mut self.fonts;
                         h = h.max(
-                            bo_sheet::render::measure_cell(wb, cell, &mut self.fonts, &locale).1,
+                            bo_sheet::render::measure_cell(
+                                wb, cell, fonts, &locale, metrics, width,
+                            )
+                            .1,
                         );
                     }
                 }
@@ -6378,7 +6407,10 @@ impl SheetEngine {
             let mut widths = std::collections::HashMap::<u32, f64>::new();
             for (&(rr, cc), cell) in &ws.cells {
                 if cc >= first && cc <= last && non_empty(cell) && !in_merge(rr, cc) {
-                    let w = bo_sheet::render::measure_cell(wb, cell, &mut self.fonts, &locale).0;
+                    let width = geom.col_width(cc);
+                    let fonts = &mut self.fonts;
+                    let w =
+                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0;
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }
@@ -6401,11 +6433,15 @@ impl SheetEngine {
         self.edit(sheet, Recalc::No, |wb, _| {
             bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
                 for (i, s) in &sizes {
-                    if rows {
+                    if rows && own_default {
                         bo_sheet::rowcol::set_row_height(ws, *i, *i, *s);
-                    } else {
+                    } else if !rows {
                         bo_sheet::rowcol::set_col_width(ws, &metrics, *i, *i, *s);
                     }
+                }
+                // The row follows its text again, as it did before somebody set its height.
+                if let (true, false, Some(end)) = (rows, own_default, sizes.last()) {
+                    bo_sheet::rowcol::free_row_height(ws, first, end.0);
                 }
             });
             Ok(json!({ "ok": true, "sizes": sizes }))
@@ -7567,6 +7603,37 @@ mod tests {
             back.info().unwrap().sheets[0].merges,
             Vec::<[u32; 4]>::new()
         );
+    }
+
+    #[test]
+    fn autofit_gives_a_row_back_to_its_text() {
+        let size = |e: &mut SheetEngine| e.geometry(0).unwrap().row_height(8);
+        for scale in [Some(1.25), None] {
+            let mut e = engine();
+            e.set_display_scale(scale);
+            let at = rng(8, 1, 8, 1);
+            e.set_input(0, 8, 1, "several words that need lines")
+                .unwrap();
+            run(
+                &mut e,
+                json!({ "cmd": "format", "sheet": 0, "range": at, "patch": { "wrap": true } }),
+            );
+            let wrapped = size(&mut e);
+            run(
+                &mut e,
+                json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 8, "last": 8, "size": 15 }),
+            );
+            run(
+                &mut e,
+                json!({ "cmd": "autofit", "sheet": 0, "rows": true, "first": 8, "last": 8 }),
+            );
+            let h = size(&mut e);
+            assert!(h > 30.0, "{h}");
+            // Without a display scale rows do not follow their text: the height is kept.
+            if scale.is_some() {
+                assert!((h - wrapped).abs() < 1e-6, "{h} {wrapped}");
+            }
+        }
     }
 
     #[test]

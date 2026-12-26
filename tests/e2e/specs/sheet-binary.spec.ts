@@ -16,13 +16,11 @@ async function open(page: Page, name: string) {
   await (await chooser).setFiles(fixture(name));
 }
 
-test('an .xls with a chart sheet and a pivot table warns before they are lost', async ({
-  page,
-}) => {
+test('an .xls with a pivot table warns before it is lost', async ({ page }) => {
   await open(page, 'lost.xls');
   const notice = page.getByTestId('lost-notice');
-  await expect(notice).toContainText('charts');
   await expect(notice).toContainText('pivot tables');
+  await expect(notice).not.toContainText('charts');
   await notice.getByRole('button').click();
   await expect(notice).toHaveCount(0);
 
@@ -31,7 +29,7 @@ test('an .xls with a chart sheet and a pivot table warns before they are lost', 
   page.on('download', () => (files += 1));
   await page.keyboard.press('Control+s');
   const warning = page.getByTestId('lost-warning');
-  await expect(warning).toContainText('charts');
+  await expect(warning).toContainText('pivot tables');
   await page.keyboard.press('Escape');
   await expect(warning).toHaveCount(0);
   expect(files).toBe(0);

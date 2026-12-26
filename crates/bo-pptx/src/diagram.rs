@@ -211,6 +211,47 @@ pub fn turned_upright(rot: i32) -> bool {
     (2_700_000..8_100_000).contains(&rot.rem_euclid(10_800_000))
 }
 
+/// A line end in the text of a run starts a new line, as `a:br` does (§21.1.2.2.1): the reference
+/// writes and draws the text of old shapes so.
+fn break_lines(paragraph: &mut XmlElement) {
+    let text = |e: &XmlElement| e.child("a:t").map(XmlElement::text).unwrap_or_default();
+    let mut out = Vec::with_capacity(paragraph.children.len());
+    for c in std::mem::take(&mut paragraph.children) {
+        let XmlNode::Element(run) = &c else {
+            out.push(c);
+            continue;
+        };
+        let t = text(run);
+        if run.name != "a:r" || !t.contains('\n') {
+            out.push(c);
+            continue;
+        }
+        for (k, line) in t.split('\n').enumerate() {
+            if k > 0 {
+                let mut br = run.clone();
+                "a:br".clone_into(&mut br.name);
+                br.children
+                    .retain(|c| matches!(c, XmlNode::Element(e) if e.name == "a:rPr"));
+                out.push(XmlNode::Element(br));
+            }
+            let line = line.trim_end_matches('\r');
+            if line.is_empty() {
+                continue;
+            }
+            let mut part = run.clone();
+            for c in &mut part.children {
+                if let XmlNode::Element(e) = c {
+                    if e.name == "a:t" {
+                        e.children = vec![XmlNode::Text(line.to_owned())];
+                    }
+                }
+            }
+            out.push(XmlNode::Element(part));
+        }
+    }
+    paragraph.children = out;
+}
+
 /// An object of a sheet's drawing (ECMA-376 Part 1, §20.5.2.17 `xdr:grpSp`, §20.5.2.29 `xdr:sp`,
 /// §20.5.2.25 `xdr:pic`, §20.5.2.13 `xdr:cxnSp`: DrawingML as a slide's are) fitted to a frame
 /// of `w` × `h` EMU; pictures name their image part.
@@ -231,6 +272,9 @@ pub fn sheet_group_shapes(element: &str, (w, h): (i64, i64)) -> Option<Vec<Shape
             if let XmlNode::Element(e) = c {
                 to_p(e);
             }
+        }
+        if el.name == "a:p" {
+            break_lines(el);
         }
     }
     let mut root = bo_drawingml::dom::parse(element.as_bytes(), "/group.xml").ok()?;
@@ -715,6 +759,23 @@ mod tests {
     use super::*;
 
     /// Anchors of a rectangle turned in a reference application (black box, 2026-12-23).
+    // The text of a shape of an old book saved by the reference: `Hello & <b>\r\nViet`.
+    #[test]
+    fn a_line_end_in_a_run_of_a_sheet_shape_is_a_break() {
+        use bo_model::slide::TextRun;
+        let xml = r#"<xdr:sp xmlns:xdr="x" xmlns:a="a"><xdr:nvSpPr><xdr:cNvPr id="2" name="R"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/><xdr:txBody><a:bodyPr/><a:p><a:r><a:rPr b="1"/><a:t>One
+Two</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
+        let ShapeNode::Shape(s) = &sheet_group_shapes(xml, (9, 9)).unwrap()[0] else {
+            panic!("a shape")
+        };
+        let runs = &s.text.as_ref().unwrap().paragraphs[0].runs;
+        assert!(
+            matches!(&runs[..], [TextRun::Run { text: a, .. }, TextRun::Break { .. }, TextRun::Run { text: b, .. }]
+                if a == "One" && b == "Two"),
+            "{runs:?}"
+        );
+    }
+
     #[test]
     fn an_anchor_turns_with_its_object_from_45_degrees() {
         for (deg, upright) in [

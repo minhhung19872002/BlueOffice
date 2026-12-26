@@ -1392,6 +1392,14 @@
     "deleteSheet": "Xoá trang tính",
     "moveSheetLeft": "Chuyển trang tính sang trái",
     "moveSheetRight": "Chuyển trang tính sang phải",
+    "sheets": {
+      "moveCopyTitle": "Di chuyển hoặc sao chép",
+      "before": "Trước trang tính:",
+      "toEnd": "(chuyển đến cuối)",
+      "createCopy": "Tạo bản sao",
+      "hide": "Ẩn trang tính",
+      "unhide": "Bỏ ẩn trang tính…"
+    },
     "zoomIn": "Phóng to",
     "zoomOut": "Thu nhỏ",
     "groupFile": "Tệp",
@@ -2409,6 +2417,9 @@
     },
     "tabColorNone": "Không màu",
     "protection": {
+      "unshareTitle": "Bỏ chia sẻ sổ làm việc",
+      "unshareText": "Sổ làm việc sẽ không còn được chia sẻ. Lịch sử thay đổi lưu kèm bị xoá, và người đang mở tệp không lưu thay đổi của họ vào tệp được nữa.",
+      "unshareOk": "Bỏ chia sẻ",
       "group": "Bảo vệ",
       "protectSheet": "Bảo vệ trang tính",
       "unprotectSheet": "Bỏ bảo vệ trang tính",
@@ -2536,6 +2547,7 @@
         "errors": {
           "noColumns": "Hãy chọn ít nhất một cột để tính tổng phụ.",
           "noData": "Danh sách không có hàng nào dưới tiêu đề.",
+          "tooManyRows": "Các hàng tổng sẽ đẩy cuối danh sách vượt quá hàng cuối của trang tính.",
           "badColumn": "Các cột đã chọn nằm ngoài danh sách."
         }
       },
@@ -10015,6 +10027,16 @@
       "edit": "Sửa",
       "delete": "Xoá",
       "lostValues": "{{name}}: đã bỏ {{count}} giá trị hoặc ghi chú bạn thêm cạnh các dòng không còn trong nguồn. Hoàn tác để lấy lại."
+    },
+    "properties": {
+      "title": "Thuộc tính truy vấn",
+      "name": "Tên",
+      "description": "Mô tả",
+      "taken": "Một truy vấn khác đã có tên này.",
+      "source": "Nguồn",
+      "every": "Làm mới mỗi",
+      "minutes": "phút",
+      "everyHint": "Khi tệp đang mở, và chỉ sau khi dữ liệu đã được nạp hoặc làm mới trong phiên này."
     },
     "kinds": {
       "csv": "CSV/văn bản",
@@ -19912,6 +19934,7 @@
         "sortFilterMenu": "Sắp xếp & lọc",
         "fromTable": "Từ bảng/vùng",
         "recentSources": "Nguồn gần đây",
+        "properties": "Thuộc tính",
         "connections": "Kết nối hiện có",
         "reapply": "Áp dụng lại",
         "forecastSheet": "Trang dự báo"
@@ -19930,6 +19953,7 @@
         "protectSheet": "Bảo vệ trang tính",
         "protectWorkbook": "Bảo vệ sổ tính",
         "allowEditRanges": "Vùng được phép sửa",
+        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc",
         "savePassword": "Lưu kèm mật khẩu",
         "readAloud": "Đọc to",
         "newComment": "Bình luận mới",
@@ -22495,6 +22519,14 @@
     "changed": "đã sửa"
   },
   "pdfRound31": {
+    "printerAsking": "Đang hỏi máy in về khổ giấy…",
+    "printerSilent": "Máy in không trả lời. Đang hiển thị giấy Letter.",
+    "initials": "chữ ký tắt",
+    "moveUp": "Chuyển lên",
+    "moveDown": "Chuyển xuống",
+    "delete": "Xóa",
+    "close": "Đóng",
+    "noSignatures": "Chưa có chữ ký. Hãy tạo một chữ ký để đặt lên trang.",
     "mouseNote": "Khoảng cách thường giữa các lệnh",
     "touchNote": "Các lệnh cách xa hơn, dễ chạm bằng ngón tay",
     "printerAsking": "Đang hỏi máy in về khổ giấy…",

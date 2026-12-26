@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen } from './sheetFile';
 
 // SHEET-SLICER-001 / SHEET-TIMELINE-001, as in the spreadsheet application they are compatible
 // with: Timeline › the handles at the ends of the selection drag that end (the other stays);
@@ -18,7 +19,7 @@ async function openFile(page: Page, path: string) {
   await expect(root).toHaveAttribute('aria-busy', 'false');
   const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await expect
     .poll(async () => Number(await root.getAttribute('data-load-seq')))

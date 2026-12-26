@@ -1392,6 +1392,14 @@
     "deleteSheet": "Delete sheet",
     "moveSheetLeft": "Move sheet left",
     "moveSheetRight": "Move sheet right",
+    "sheets": {
+      "moveCopyTitle": "Move or Copy",
+      "before": "Before sheet:",
+      "toEnd": "(move to end)",
+      "createCopy": "Create a copy",
+      "hide": "Hide sheet",
+      "unhide": "Unhide sheet…"
+    },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "groupFile": "File",
@@ -2409,6 +2417,9 @@
     },
     "tabColorNone": "No color",
     "protection": {
+      "unshareTitle": "Unshare Workbook",
+      "unshareText": "The workbook will no longer be shared. The history of changes kept with it is removed, and people who have it open cannot save their changes to it any more.",
+      "unshareOk": "Unshare",
       "group": "Protect",
       "protectSheet": "Protect sheet",
       "unprotectSheet": "Unprotect sheet",
@@ -2536,6 +2547,7 @@
         "errors": {
           "noColumns": "Choose at least one column for the subtotal.",
           "noData": "The list has no rows below its header.",
+          "tooManyRows": "The totals would push the end of the list past the last row of the sheet.",
           "badColumn": "The chosen columns are outside the list."
         }
       },
@@ -10015,6 +10027,16 @@
       "edit": "Edit",
       "delete": "Delete",
       "lostValues": "{{name}}: {{count}} values or notes you added next to rows that are no longer in the source were removed. Undo brings them back."
+    },
+    "properties": {
+      "title": "Query Properties",
+      "name": "Name",
+      "description": "Description",
+      "taken": "Another query has this name.",
+      "source": "Source",
+      "every": "Refresh every",
+      "minutes": "minutes",
+      "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
     },
     "kinds": {
       "csv": "CSV/Text",
@@ -19912,6 +19934,7 @@
         "sortFilterMenu": "Sort & Filter",
         "fromTable": "From Table/Range",
         "recentSources": "Recent Sources",
+        "properties": "Properties",
         "connections": "Existing Connections",
         "reapply": "Reapply",
         "forecastSheet": "Forecast Sheet"
@@ -19930,6 +19953,7 @@
         "protectSheet": "Protect Sheet",
         "protectWorkbook": "Protect Workbook",
         "allowEditRanges": "Allow Edit Ranges",
+        "unshareWorkbook": "Unshare Workbook",
         "savePassword": "Save with Password",
         "readAloud": "Read Aloud",
         "newComment": "New Comment",
@@ -22495,6 +22519,14 @@
     "changed": "changed"
   },
   "pdfRound31": {
+    "printerAsking": "Asking the printer for its paper…",
+    "printerSilent": "The printer does not answer. Letter paper is shown.",
+    "initials": "initials",
+    "moveUp": "Move Up",
+    "moveDown": "Move Down",
+    "delete": "Delete",
+    "close": "Close",
+    "noSignatures": "No signatures yet. Create one to place it on a page.",
     "mouseNote": "Standard spacing between commands",
     "touchNote": "More space between commands, for fingers",
     "printerAsking": "Asking the printer for its paper…",

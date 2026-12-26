@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { clickOpen, titleBar } from './sheetFile';
 
 /**
  * CORE-CHART-005 / CORE-CHART-007: the shared "Định dạng biểu đồ" pane and the "Thêm thành phần
@@ -125,9 +126,9 @@ test('BlueSheet: log axis with a fixed maximum, percentage labels, polynomial tr
 
   // One undo step per change: the amount goes back to 5 %, then forward again.
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
-  await cmd(page, 'edit.undo').first().click();
+  await titleBar(page, 'edit.undo').click();
   await expect(page.getByTestId('cf-err-value')).toHaveValue('5');
-  await cmd(page, 'edit.redo').first().click();
+  await titleBar(page, 'edit.redo').click();
   await expect(page.getByTestId('cf-err-value')).toHaveValue('10');
   await page.getByRole('tab', { name: 'Thiết kế biểu đồ' }).click();
 
@@ -179,7 +180,7 @@ test('BlueSheet: log axis with a fixed maximum, percentage labels, polynomial tr
   await page.reload();
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').click();
+  await clickOpen(page);
   await (await chooser).setFiles(saved);
   await expect(page.getByLabel('Thanh công thức')).toBeVisible();
   await goTo(page, 'B2');

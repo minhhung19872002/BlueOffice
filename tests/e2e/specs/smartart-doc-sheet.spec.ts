@@ -2,6 +2,7 @@ import { expect, test, type Page } from '../test';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen } from './sheetFile';
 
 // CORE-SMART-005: SmartArt in BlueDoc and BlueSheet — insert from the layout library, edit the text
 // pane (demote a line), change layout / colours, save and reopen.
@@ -98,7 +99,7 @@ test('BlueSheet: inserts, edits and deletes a SmartArt, kept after save and reop
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').click();
+  await clickOpen(page);
   await (await chooser).setFiles(saved);
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   // The diagram covers A1:F10: click inside it.

@@ -20,12 +20,13 @@
 //! in place sets `sheetPr/@filterMode` (§18.3.1.82).
 
 use crate::cells::{abs_ref, to_formula_value, ModelCells};
-use crate::filter::wildcard_match;
+use crate::filter::Wildcard;
 use crate::numfmt::Locale;
 use crate::render::format_cell;
 use bo_formula::{parse, Expr, Value};
 use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, DefinedName, RowInfo, Workbook};
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 
 /// Built-in name of the filtered list (§18.2.5).
 pub const FILTER_DATABASE: &str = "_xlnm._FilterDatabase";
@@ -99,8 +100,8 @@ enum Op {
 
 #[derive(Debug, Clone)]
 enum Crit {
-    /// Absolute list column, operator and operand text.
-    Cond { col: u32, op: Op, operand: String },
+    /// Absolute list column and comparison.
+    Cond { col: u32, cond: Cond },
     /// Formula written for the first data row (`origin`), evaluated on `sheet`.
     Formula {
         expr: Expr,
@@ -109,14 +110,94 @@ enum Crit {
     },
 }
 
+/// A comparison prepared for a million rows: what its operand stands for is worked out
+/// once, not for each row.
+#[derive(Debug, Clone)]
+struct Cond {
+    op: Op,
+    /// No operand (`=`, `<>` alone).
+    empty: bool,
+    /// The operand as a number or date.
+    number: Option<f64>,
+    /// The operand as a pattern (`Begins`: with a `*` after it).
+    pattern: Wildcard,
+    /// The operand in lower case (ordering comparisons on text).
+    lower: String,
+}
+
+impl Cond {
+    fn new(op: Op, operand: &str, locale: &Locale, date1904: bool) -> Self {
+        Cond {
+            op,
+            empty: operand.is_empty(),
+            number: operand_number(operand, locale, date1904),
+            pattern: if op == Op::Begins {
+                Wildcard::new(&format!("{operand}*"))
+            } else {
+                Wildcard::new(operand)
+            },
+            lower: operand.to_lowercase(),
+        }
+    }
+
+    /// Does a data cell satisfy the comparison?
+    fn matches(&self, wb: &Workbook, cell: Option<&Cell>, locale: &Locale) -> bool {
+        let value = cell.map_or(&CellValue::Empty, |c| &c.value);
+        if !self.empty {
+            // Numbers compare without their displayed text.
+            if let (CellValue::Number(n), Some(x)) = (value, self.number) {
+                return match self.op {
+                    Op::Eq | Op::Begins => (n - x).abs() < 1e-9,
+                    Op::Ne => (n - x).abs() >= 1e-9,
+                    Op::Lt => *n < x,
+                    Op::Le => *n <= x,
+                    Op::Gt => *n > x,
+                    Op::Ge => *n >= x,
+                };
+            }
+        }
+        let text = shown(wb, cell, locale);
+        let blank = text.is_empty() && matches!(value, CellValue::Empty | CellValue::Text(_));
+        if self.empty {
+            // `=` alone: blank cells; `<>` alone: non-blank cells (own choice for the
+            // other operators: nothing matches).
+            return match self.op {
+                Op::Eq => blank,
+                Op::Ne => !blank,
+                Op::Begins => true,
+                _ => false,
+            };
+        }
+        match self.op {
+            Op::Begins => !blank && self.pattern.matches(&text),
+            Op::Eq => self.pattern.matches(&text),
+            Op::Ne => !self.pattern.matches(&text),
+            // Ordering comparisons on text only compare text with text.
+            _ => {
+                let is_text = matches!(value, CellValue::Text(_) | CellValue::RichText(_));
+                if !is_text || self.number.is_some() {
+                    return false;
+                }
+                let (a, b) = (text.to_lowercase(), &self.lower);
+                match self.op {
+                    Op::Lt => a < *b,
+                    Op::Le => a <= *b,
+                    Op::Gt => a > *b,
+                    _ => a >= *b,
+                }
+            }
+        }
+    }
+}
+
 fn norm(s: &str) -> String {
     s.trim().to_lowercase()
 }
 
 /// Displayed text of a cell (empty for none).
-fn shown(wb: &Workbook, cell: Option<&Cell>, locale: &Locale) -> String {
+fn shown<'a>(wb: &Workbook, cell: Option<&'a Cell>, locale: &Locale) -> Cow<'a, str> {
     let Some(c) = cell else {
-        return String::new();
+        return Cow::Borrowed("");
     };
     // Text under General (0) or `@` (49) shows as itself (§18.8.31 numFmt: the text
     // section of both is `@`): skips the formatter on a million-row list.
@@ -126,10 +207,10 @@ fn shown(wb: &Workbook, cell: Option<&Cell>, locale: &Locale) -> String {
             .xf(c.style)
             .is_none_or(|x| x.num_fmt_id == 0 || x.num_fmt_id == 49)
         {
-            return t.clone();
+            return Cow::Borrowed(t);
         }
     }
-    format_cell(wb, c, locale).text
+    Cow::Owned(format_cell(wb, c, locale).text)
 }
 
 /// Split `>=10` into its operator and operand.
@@ -172,61 +253,6 @@ fn criterion_text(v: &CellValue) -> String {
         CellValue::Number(n) => n.to_string(),
         CellValue::Bool(b) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
         other => other.as_text().unwrap_or_default(),
-    }
-}
-
-/// Does a data cell satisfy one comparison?
-fn cond_match(
-    op: Op,
-    operand: &str,
-    value: &CellValue,
-    text: &str,
-    locale: &Locale,
-    date1904: bool,
-) -> bool {
-    let blank = text.is_empty() && matches!(value, CellValue::Empty | CellValue::Text(_));
-    if operand.is_empty() {
-        // `=` alone: blank cells; `<>` alone: non-blank cells (own choice for the
-        // other operators: nothing matches).
-        return match op {
-            Op::Eq => blank,
-            Op::Ne => !blank,
-            Op::Begins => true,
-            _ => false,
-        };
-    }
-    let num = match value {
-        CellValue::Number(n) => Some(*n),
-        _ => None,
-    };
-    if let (Some(n), Some(x)) = (num, operand_number(operand, locale, date1904)) {
-        return match op {
-            Op::Eq | Op::Begins => (n - x).abs() < 1e-9,
-            Op::Ne => (n - x).abs() >= 1e-9,
-            Op::Lt => n < x,
-            Op::Le => n <= x,
-            Op::Gt => n > x,
-            Op::Ge => n >= x,
-        };
-    }
-    match op {
-        Op::Begins => !blank && wildcard_match(&format!("{operand}*"), text),
-        Op::Eq => wildcard_match(operand, text),
-        Op::Ne => !wildcard_match(operand, text),
-        // Ordering comparisons on text only compare text with text.
-        _ => {
-            let is_text = matches!(value, CellValue::Text(_) | CellValue::RichText(_));
-            if !is_text || operand_number(operand, locale, date1904).is_some() {
-                return false;
-            }
-            let (a, b) = (text.to_lowercase(), operand.to_lowercase());
-            match op {
-                Op::Lt => a < b,
-                Op::Le => a <= b,
-                Op::Gt => a > b,
-                _ => a >= b,
-            }
-        }
     }
 }
 
@@ -282,8 +308,7 @@ fn read_criteria(
                     let (op, operand) = split_op(&s);
                     crits.push(Crit::Cond {
                         col: spec.list.first.col + t as u32,
-                        op,
-                        operand: operand.to_owned(),
+                        cond: Cond::new(op, operand, locale, wb.date1904),
                     });
                 }
                 // Own choice: a constant under a label that is not in the list is ignored.
@@ -355,16 +380,25 @@ fn matching(
     let m = ModelCells::new(wb, now);
     let mut seen: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
-    for r in spec.list.first.row + 1..=spec.list.last.row {
+    let list = spec.list;
+    // The rows of the list in one pass over the sheet's cells (sorted by row).
+    let mut cells = ws
+        .cells
+        .range((list.first.row + 1, 0)..=(list.last.row, u32::MAX))
+        .peekable();
+    let mut line: Vec<Option<&Cell>> = vec![None; list.cols() as usize];
+    let at = |col: u32| (col - list.first.col) as usize;
+    for r in list.first.row + 1..=list.last.row {
+        line.fill(None);
+        while let Some((&(_, c), cell)) = cells.next_if(|((row, _), _)| *row <= r) {
+            if c >= list.first.col && c <= list.last.col {
+                line[at(c)] = Some(cell);
+            }
+        }
         let ok = any_row
             || criteria.iter().flatten().any(|crits| {
                 crits.iter().all(|c| match c {
-                    Crit::Cond { col, op, operand } => {
-                        let cell = ws.cell(r, *col);
-                        let value = cell.map_or(CellValue::Empty, |c| c.value.clone());
-                        let text = shown(wb, cell, locale);
-                        cond_match(*op, operand, &value, &text, locale, wb.date1904)
-                    }
+                    Crit::Cond { col, cond } => cond.matches(wb, line[at(*col)], locale),
                     Crit::Formula {
                         expr,
                         origin,
@@ -379,7 +413,7 @@ fn matching(
             let key: Vec<String> = columns
                 .iter()
                 .map(|c| {
-                    let cell = ws.cell(r, *c);
+                    let cell = line[at(*c)];
                     match cell.map(|c| to_formula_value(&c.value)) {
                         Some(Value::Number(n)) => format!("n{n}"),
                         _ => format!("t{}", shown(wb, cell, locale).to_lowercase()),
@@ -426,7 +460,7 @@ fn set_name(wb: &mut Workbook, sheet: usize, name: &str, range: CellRange, hidde
     if let Some(d) = wb
         .defined_names
         .iter_mut()
-        .find(|d| d.local_sheet == local && d.name.eq_ignore_ascii_case(name))
+        .find(|d| d.local_sheet == local && bo_formula::same_name(&d.name, name))
     {
         d.formula = formula;
         return;
@@ -445,7 +479,7 @@ fn named_range(wb: &Workbook, sheet: usize, name: &str) -> Option<CellRange> {
     let d = wb
         .defined_names
         .iter()
-        .find(|d| d.local_sheet == Some(sheet as u32) && d.name.eq_ignore_ascii_case(name))?;
+        .find(|d| d.local_sheet == Some(sheet as u32) && bo_formula::same_name(&d.name, name))?;
     let body = d.formula.rsplit('!').next()?;
     CellRange::parse(&body.replace('$', ""))
 }
@@ -457,6 +491,39 @@ fn set_filter_mode(wb: &mut Workbook, sheet: usize, on: bool) {
         props.present = true;
         props.attrs.push(("filterMode".into(), "1".into()));
     }
+}
+
+/// Hides the data rows of `list` that are not in `keep` (sorted) and shows the others;
+/// returns how many are hidden.
+fn hide_all_but(rows: &mut BTreeMap<u32, RowInfo>, list: CellRange, keep: &[u32]) -> usize {
+    let mut keep = keep.iter().copied().peekable();
+    // One pass over the rows that have settings, one merge of the new ones.
+    let mut known = rows
+        .range_mut(list.first.row + 1..=list.last.row)
+        .peekable();
+    let mut new = Vec::new();
+    let (mut hidden, mut emptied) = (0, false);
+    for r in list.first.row + 1..=list.last.row {
+        let hide = keep.next_if_eq(&r).is_none();
+        hidden += usize::from(hide);
+        if let Some((_, info)) = known.next_if(|(k, _)| **k == r) {
+            info.hidden = hide;
+            emptied |= *info == RowInfo::default();
+        } else if hide {
+            new.push((
+                r,
+                RowInfo {
+                    hidden: true,
+                    ..RowInfo::default()
+                },
+            ));
+        }
+    }
+    if emptied {
+        rows.retain(|_, info| *info != RowInfo::default());
+    }
+    rows.append(&mut new.into_iter().collect());
+    hidden
 }
 
 /// Run an advanced filter on sheet `sheet`: hide the rows that do not match
@@ -490,17 +557,7 @@ pub fn apply(
         {
             ws.auto_filter = None;
         }
-        let keep: HashSet<u32> = rows.iter().copied().collect();
-        let mut hidden = 0;
-        for r in spec.list.first.row + 1..=spec.list.last.row {
-            let hide = !keep.contains(&r);
-            hidden += usize::from(hide);
-            let info = ws.rows.entry(r).or_default();
-            info.hidden = hide;
-            if *info == RowInfo::default() {
-                ws.rows.remove(&r);
-            }
-        }
+        let hidden = hide_all_but(&mut ws.rows, spec.list, &rows);
         set_filter_mode(wb, sheet, hidden > 0);
         return Ok(Outcome {
             matched: rows.len(),

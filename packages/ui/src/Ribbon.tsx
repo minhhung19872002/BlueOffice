@@ -115,6 +115,8 @@ export interface RibbonGroup {
   threeRows?: boolean;
   /** Compact level: icons in columns of up to three instead of two rows. */
   compactColumns?: boolean;
+  /** Compact level: every button small with its name, in columns of up to three. */
+  compactNamed?: boolean;
   /** Compact level: large buttons stay as they are, only the names of the small ones go. */
   keepLarge?: boolean;
   /** Hides its labels before the other groups do (default: from the right). */
@@ -126,6 +128,8 @@ export interface RibbonGroup {
    * {@link useRibbonGrowth} how many, and tells the px it used in `data-ribbon-grown`.
    */
   grow?: { step: number; max: number };
+  /** With `grow`: the small buttons show their names once the group has grown. */
+  namesGrow?: boolean;
 }
 
 const GrowthContext = createContext(0);
@@ -629,6 +633,7 @@ function GroupMenu({ group, close }: { group: RibbonGroup; close: () => void }) 
 }
 
 function RibbonGroupView({ group, level }: { group: RibbonGroup; level: CollapseLevel }) {
+  const growth = useContext(GrowthContext);
   if (level === 'collapsed') {
     const icon = group.items
       // One size for every folded group.
@@ -663,17 +668,27 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
     );
   }
   const kept = level === 'compact' && !!group.keepLarge;
-  const compact = level === 'compact' && !kept;
-  const levelOf = (i: RibbonItem) => (kept && i.size !== 'small' ? 'full' : level);
-  const columns = compact ? !!group.compactColumns : !!group.smallColumns && !itemsClass(group);
+  const named = level === 'compact' && !!group.compactNamed;
+  const compact = level === 'compact' && !kept && !named;
+  // The names of the small buttons wait for room.
+  const short = level === 'full' && !!group.namesGrow && growth < 1;
+  const levelOf = (i: RibbonItem): CollapseLevel => {
+    if (named) return 'full';
+    if (short) return i.size === 'small' ? 'compact' : 'full';
+    return kept && i.size !== 'small' ? 'full' : level;
+  };
+  const columns = compact
+    ? !!group.compactColumns
+    : named || (!!group.smallColumns && !itemsClass(group));
   // Icon columns of a compact group: every button small, whatever its full size (`labelled`
   // stacks them; compact buttons hide the name).
-  const columnItems: RibbonItem[] = compact
-    ? group.items.map((i) =>
-        // A control as high as the group (three rows of its own) keeps a column for itself.
-        i.render && i.size === 'large' ? i : { ...i, size: 'small', labelled: true },
-      )
-    : group.items;
+  const columnItems: RibbonItem[] =
+    compact || named
+      ? group.items.map((i) =>
+          // A control as high as the group (three rows of its own) keeps a column for itself.
+          i.render && i.size === 'large' ? i : { ...i, size: 'small', labelled: true },
+        )
+      : group.items;
   return (
     <div
       className={`${styles.group} ${compact ? styles.compactGroup : ''}`}
@@ -683,6 +698,9 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
       data-level={level}
     >
       <div
+        data-ribbon-grown={
+          group.namesGrow && level === 'full' ? growth * (group.grow?.step ?? 0) : undefined
+        }
         className={[
           styles.groupItems,
           group.items.some((i) => i.aside) ? '' : itemsClass(group),

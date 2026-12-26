@@ -27,6 +27,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
+import { childReady } from '../../scripts/lib/child-ready.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 // The dedicated webdriver build routes offline and recovery data to this temporary folder.
@@ -590,9 +591,9 @@ describe('desktop deep link joins the web users of a BlueDrive file', { skip: co
     urls = collabUrls();
     stack = spawn(process.execPath, [join(root, 'tests/e2e/collab/stack.mjs')], {
       cwd: join(root, 'tests/e2e'),
-      stdio: 'ignore',
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    await waitFor(async () => (await fetch(`${urls.host}/`)).ok, 'collab stack', 300_000);
+    await childReady(stack, async () => (await fetch(`${urls.host}/`)).ok, 'collab stack', 300_000);
 
     // A shared file: u1 (web) owns it, u2 (desktop) may edit.
     const content = readFileSync(join(root, 'tests/corpus/doc/phase1-sample.docx')).toString(
@@ -835,9 +836,14 @@ describe(
       urls = collabUrls();
       stack = spawn(process.execPath, [join(root, 'tests/e2e/collab/stack.mjs')], {
         cwd: join(root, 'tests/e2e'),
-        stdio: 'ignore',
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
-      await waitFor(async () => (await fetch(`${urls.host}/`)).ok, 'collab stack', 300_000);
+      await childReady(
+        stack,
+        async () => (await fetch(`${urls.host}/`)).ok,
+        'collab stack',
+        300_000,
+      );
       proxy = serverProxy(urls.server);
       const proxyPort = await proxy.listen();
 

@@ -2,6 +2,8 @@
 //! shared strings, repeated cells and rows, nested tables, spans. None holds much data;
 //! a reader that trusts the numbers needs gigabytes or minutes.
 
+#![allow(clippy::format_collect)] // short repeated XML, as in bo-cli::corpus
+
 use super::{
     docx_pkg, noise, pptx_pkg, text_cell, wp, xlsx_pkg, zip, App, Case, Expect, Result, A_NS, R,
     SHEET_RELS, SLIDE_RELS,

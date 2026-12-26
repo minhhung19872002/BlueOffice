@@ -100,10 +100,15 @@ impl Strings {
 /// Reads the content of the `sheetData` element whose start tag was just read.
 pub(crate) fn read(r: &mut XmlReader<'_>, sst: &Strings, ws: &mut Worksheet) -> Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(n) = parallel::read(r, sst, ws) {
-        // The end tag is left to the caller.
-        r.advance(n);
-        return sst.check();
+    {
+        let before = sst.copied.load(Ordering::Relaxed);
+        if let Some(n) = parallel::read(r, sst, ws) {
+            // The end tag is left to the caller.
+            r.advance(n);
+            return sst.check();
+        }
+        // What the pieces copied is gone, and the element is read again.
+        sst.copied.store(before, Ordering::Relaxed);
     }
     let mut next_row = Some(0);
     let mut out = Target::new(ws);
@@ -524,7 +529,7 @@ fn read_cell(
 /// Reading the rows of a big sheet with several threads.
 #[cfg(not(target_arch = "wasm32"))]
 mod parallel {
-    use super::{read_row, Cell, CellValue, Result, RowInfo, Sink, Target, Worksheet, XlsxError};
+    use super::{read_row, Cell, Result, RowInfo, Sink, Strings, Target, Worksheet, XlsxError};
     use bo_opc::xml::XmlReader;
     use quick_xml::events::Event;
     use std::sync::mpsc::sync_channel;

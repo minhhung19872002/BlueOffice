@@ -29,7 +29,7 @@ import type {
   SlideShapeInfo,
   TimedCommand,
 } from '@blueoffice/platform';
-import { DOC_QUERY_COMMANDS, sheetCommandKind } from '@blueoffice/platform';
+import { DRAWING_QUERY_COMMANDS, DOC_QUERY_COMMANDS, sheetCommandKind } from '@blueoffice/platform';
 import { callToSource, type ApiCall } from './prelude';
 import type { ScriptApp } from './sandbox';
 import { utf16Offset } from './host';
@@ -40,6 +40,7 @@ export const DOC_READ: ReadonlySet<string> = new Set([
   ...DOC_QUERY_COMMANDS,
   'inkInfo',
   'hideInk',
+  ...DRAWING_QUERY_COMMANDS,
   'state',
   'selectAll',
   'setSelection',

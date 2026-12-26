@@ -219,7 +219,73 @@ export type PictureCommand =
       autoFit?: boolean;
       wrap?: boolean;
     }
-  | { cmd: 'shapeTextWarp'; preset: string };
+  | { cmd: 'shapeTextWarp'; preset: string }
+  /**
+   * Format Shape › Line: arrow heads (`null`: none), cap, join, compound type, gradient; what is
+   * left out stays (§20.1.8.57 tailEnd, §20.1.8.38 headEnd, §20.1.2.2.24 ln).
+   */
+  | {
+      cmd: 'shapeLineFormat';
+      head?: LineEnd | null;
+      tail?: LineEnd | null;
+      cap?: 'rnd' | 'sq' | 'flat';
+      join?: 'round' | 'bevel' | 'miter';
+      compound?: 'sng' | 'dbl' | 'thickThin' | 'thinThick' | 'tri';
+    }
+  /** Layout dialog: any part of the position, wrapping and size, one undo step. */
+  | ({ cmd: 'setDrawingLayout' } & Partial<Omit<DrawingLayout, 'original'>>)
+  /** Several commands on the object at the selection as one undo step. */
+  | { cmd: 'drawingSteps'; steps: import('./types').EditCommand[] }
+  /** Queries (`DRAWING_QUERY_COMMANDS`): `drawingLayout`, `drawingPreview`, `textWarps`. */
+  | { cmd: 'drawingLayout' }
+  | { cmd: 'drawingPreview'; steps: import('./types').EditCommand[] }
+  | { cmd: 'textWarpPreviews' };
+
+/** An arrow head of a line; width and length `sm`, `med` (default) or `lg`. */
+export interface LineEnd {
+  kind: 'triangle' | 'arrow' | 'stealth' | 'oval' | 'diamond';
+  w?: 'sm' | 'med' | 'lg';
+  len?: 'sm' | 'med' | 'lg';
+}
+
+/** One axis of an object's position (§20.4.2.10 positionH, §20.4.2.11 positionV). */
+export interface DrawingAxis {
+  relative: string;
+  /** An alignment; without one the offset (points) counts. */
+  align?: string;
+  offset: number;
+}
+
+/** Layout of the object at the selection (mirrors `bo_engine::doc_drawing_layout`). */
+export interface DrawingLayout {
+  wrap: PictureWrap;
+  wrapText: 'bothSides' | 'left' | 'right' | 'largest';
+  /** Distance from the text in points: top, bottom, left, right. */
+  dist: [number, number, number, number];
+  /** Absent in line with the text. */
+  horizontal?: DrawingAxis;
+  vertical?: DrawingAxis;
+  moveWithText: boolean;
+  locked: boolean;
+  overlap: boolean;
+  inCell: boolean;
+  width: number;
+  height: number;
+  /** Degrees clockwise; absent for a group. */
+  rotation?: number;
+  /** A picture's own size, points. */
+  original?: [number, number];
+}
+
+/** The page around the object after the previewed commands: a box in points and its picture. */
+export interface DrawingPreview {
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  svg: string;
+}
 
 /** A drawing object of a document (mirrors `bo_engine::doc_objects::DocObject`). */
 export interface DocObject {

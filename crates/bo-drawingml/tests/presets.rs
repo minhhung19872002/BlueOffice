@@ -732,3 +732,24 @@ fn full_annex_preset_set() {
         assert!(names.contains(&n), "{n}");
     }
 }
+
+/// The arcs of a path with its own coordinate space (§20.1.9.15) are stretched with it: a cloud
+/// fills its box at any proportions.
+#[test]
+fn a_stretched_path_keeps_its_arcs_together() {
+    let cloud = |w: f64, h: f64| {
+        let e = eval_preset("cloud", &[], w, h);
+        e.expect("preset")
+            .expect("geometry")
+            .bounds()
+            .expect("points")
+    };
+    let square = cloud(100.0, 100.0);
+    let wide = cloud(300.0, 100.0);
+    for (i, k) in [3.0, 1.0, 3.0, 1.0].into_iter().enumerate() {
+        assert!(
+            (wide[i] - square[i] * k).abs() < 1e-6,
+            "{wide:?} {square:?}"
+        );
+    }
+}

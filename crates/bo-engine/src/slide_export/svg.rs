@@ -491,6 +491,18 @@ pub fn page_svg(
     images: &dyn ImageSource,
     px_width: u32,
 ) -> String {
+    let whole = [0.0, 0.0, page.width, page.height];
+    region_svg(page, fonts, images, whole, px_width)
+}
+
+/// SVG document of the part `[x, y, w, h]` (points) of a page, `px_width` pixels wide.
+pub(crate) fn region_svg(
+    page: &PageList,
+    fonts: &FontManager,
+    images: &dyn ImageSource,
+    [x, y, width, height]: [f32; 4],
+    px_width: u32,
+) -> String {
     let mut w = Writer {
         fonts,
         images,
@@ -507,19 +519,26 @@ pub fn page_svg(
     while let Some(close) = w.open.pop() {
         w.body.push_str(close);
     }
-    let px_h = (px_width as f32 * page.height / page.width.max(1.0)).round();
+    let px_h = (px_width as f32 * height / width.max(1.0)).round();
     format!(
         concat!(
             r#"<?xml version="1.0" encoding="UTF-8"?>"#,
             "\n",
-            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="{}" height="{}" viewBox="0 0 {} {}">"#,
-            r##"<defs>{}</defs><rect width="100%" height="100%" fill="#ffffff"/>{}</svg>"##
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" width="{}" height="{}" viewBox="{} {} {} {}">"#,
+            r##"<defs>{}</defs><rect{} width="100%" height="100%" fill="#ffffff"/>{}</svg>"##
         ),
         px_width,
         n(px_h),
-        n(page.width),
-        n(page.height),
+        n(x),
+        n(y),
+        n(width),
+        n(height),
         w.defs,
+        if x == 0.0 && y == 0.0 {
+            String::new()
+        } else {
+            format!(r#" x="{}" y="{}""#, n(x), n(y))
+        },
         w.body
     )
 }

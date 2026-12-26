@@ -2198,6 +2198,13 @@ fn read_drawing_frame(
                     relative_height: attr(&e, b"relativeHeight")
                         .and_then(|v| v.trim().parse().ok())
                         .unwrap_or(0),
+                    flags: bo_model::AnchorFlags {
+                        locked: attr(&e, b"locked").is_some_and(|v| v == "1" || v == "true"),
+                        no_overlap: attr(&e, b"allowOverlap")
+                            .is_some_and(|v| v == "0" || v == "false"),
+                        out_of_cell: attr(&e, b"layoutInCell")
+                            .is_some_and(|v| v == "0" || v == "false"),
+                    },
                     ..Default::default()
                 });
             }

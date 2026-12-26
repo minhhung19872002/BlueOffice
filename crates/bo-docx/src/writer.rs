@@ -1637,8 +1637,11 @@ impl Writer<'_> {
                     None => format!("<wp:posOffset>{off}</wp:posOffset>"),
                 };
                 format!(
-                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\" distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"0\" layoutInCell=\"1\" allowOverlap=\"1\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"{}\">{}</wp:positionH><wp:positionV relativeFrom=\"{}\">{}</wp:positionV><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/><wp:cNvGraphicFramePr/>{graphic}</wp:anchor></w:drawing>",
+                    "<w:drawing><wp:anchor xmlns:wp=\"{WP_NS}\" distT=\"{dt}\" distB=\"{db}\" distL=\"{dl}\" distR=\"{dr}\" simplePos=\"0\" relativeHeight=\"{z}\" behindDoc=\"{}\" locked=\"{}\" layoutInCell=\"{}\" allowOverlap=\"{}\"><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"{}\">{}</wp:positionH><wp:positionV relativeFrom=\"{}\">{}</wp:positionV><wp:extent cx=\"{cx}\" cy=\"{cy}\"/>{ext}{wrap}<wp:docPr id=\"{id}\" name=\"{name}\" descr=\"{descr}\"{hidden}/><wp:cNvGraphicFramePr/>{graphic}</wp:anchor></w:drawing>",
                     u8::from(a.behind),
+                    u8::from(a.flags.locked),
+                    u8::from(!a.flags.out_of_cell),
+                    u8::from(!a.flags.no_overlap),
                     escape(&a.h_relative),
                     pos(&a.h_align, a.x.0),
                     escape(&a.v_relative),

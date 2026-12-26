@@ -287,8 +287,16 @@ impl Guides {
 ///
 /// The pen is on the ellipse (radii `wr`, `hr`) at angle `st`; the arc sweeps
 /// `sw` (both in 60000ths of a degree, clockwise in y-down space). Angles are
-/// visual angles from the centre, converted to the ellipse parameter.
-fn arc_to(segs: &mut Vec<Seg>, pen: &mut (f64, f64), wr: f64, hr: f64, st: f64, sw: f64) {
+/// visual angles from the centre in the coordinate space of the path (§20.1.9.15 path w / h),
+/// converted to the ellipse parameter; `scale` then takes the arc to the shape.
+fn arc_to(
+    segs: &mut Vec<Seg>,
+    pen: &mut (f64, f64),
+    (wr, hr): (f64, f64),
+    scale: (f64, f64),
+    st: f64,
+    sw: f64,
+) {
     let to_param = |a: f64| -> f64 {
         // Point at visual angle a: tan(t) = (wr/hr)·tan(a).
         (wr * a.sin()).atan2(hr * a.cos())
@@ -318,6 +326,7 @@ fn arc_to(segs: &mut Vec<Seg>, pen: &mut (f64, f64), wr: f64, hr: f64, st: f64, 
     } else {
         return;
     }
+    let (wr, hr) = (wr * scale.0, hr * scale.1);
     let cx = pen.0 - wr * t0.cos();
     let cy = pen.1 - hr * t0.sin();
     let total = t1 - t0;
@@ -376,8 +385,8 @@ fn eval_path(p: &GeomPath, g: &Guides, w: f64, h: f64) -> Result<ShapePath, Geom
                 arc_to(
                     &mut segs,
                     &mut pen,
-                    x(w_r)?,
-                    y(h_r)?,
+                    (g.arg(w_r)?, g.arg(h_r)?),
+                    (sx, sy),
                     g.arg(st_ang)?,
                     g.arg(sw_ang)?,
                 );
@@ -544,7 +553,14 @@ mod tests {
         let mut segs = vec![Seg::Move(0.0, 50.0)];
         let mut pen = (0.0, 50.0);
         // From 180° sweeping +90° on a 100×50 ellipse: ends at the top (50, 0).
-        arc_to(&mut segs, &mut pen, 50.0, 50.0, 10_800_000.0, 5_400_000.0);
+        arc_to(
+            &mut segs,
+            &mut pen,
+            (50.0, 50.0),
+            (1.0, 1.0),
+            10_800_000.0,
+            5_400_000.0,
+        );
         assert!((pen.0 - 50.0).abs() < 1e-9 && pen.1.abs() < 1e-9, "{pen:?}");
         assert_eq!(segs.len(), 2);
     }

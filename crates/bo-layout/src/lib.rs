@@ -46,6 +46,7 @@ mod style;
 mod stylesep28;
 mod tablestyle;
 mod types;
+mod warpfx;
 
 pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};
 pub use charfx::{Fx3d, FxPaint, FxReflection, FxRgba, FxShadow, TextFx};

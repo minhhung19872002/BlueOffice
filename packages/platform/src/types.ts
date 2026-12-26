@@ -1729,6 +1729,10 @@ export interface DrawingInfo {
   linked?: boolean;
   /** Floating: it can be moved; inline objects only resize. */
   anchored: boolean;
+  /** Turn in degrees clockwise: the frame is the box before the turn. Absent for a group. */
+  rotation?: number;
+  /** A picture: its corners keep the proportions. */
+  picture?: boolean;
 }
 
 /** A ready-made equation (`equationTemplates`). */
@@ -1755,6 +1759,12 @@ export interface EditResult {
   smartArt?: DocSmartArtInfo | null;
   /** Answer of `smartArtPreviews`: thumbnails of the layout library. */
   previews?: SmartArtPreview[];
+  /** Answer of `drawingLayout`: the object at the selection (`null`: none). */
+  drawingLayout?: import('./picture').DrawingLayout | null;
+  /** Answer of `drawingPreview` (`null`: nothing to show). */
+  drawingPreview?: import('./picture').DrawingPreview | null;
+  /** Answer of `textWarpPreviews`: drawings of the Transform gallery (120 × 72 units). */
+  textWarps?: { name: string; d: string }[];
   /** Answer of `smartArtNodeAt`: the shape and its box on its page (points). */
   smartArtNode?: (SelRect & { node: number; text: string }) | null;
   /** The chart at the selection after a chart command (`null`: none). */

@@ -131,7 +131,7 @@ fn model() -> SheetEngine {
         &mut e,
         &json!({ "cmd": "tableUpdate", "sheet": 0, "table": 0, "name": "Sales" }),
     );
-    assert!(!table.is_empty());
+    assert_ne!(table, "");
     run(&mut e, &json!({ "cmd": "modelAddTable", "name": "Sales" }));
     run(
         &mut e,

@@ -1692,7 +1692,7 @@ impl SheetWindow {
             }
             FormKind::PasteSpecial => self.paste_special_event(ev),
             FormKind::Unhide | FormKind::TabColor | FormKind::MoveSheet => {
-                self.tabs_form_event(kind, ev)
+                self.tabs_form_event(kind, ev);
             }
             FormKind::TableStyle => self.tstyle_event(ev),
             FormKind::Options => self.options_event(ev),

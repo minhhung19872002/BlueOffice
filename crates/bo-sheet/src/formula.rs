@@ -14,8 +14,8 @@
 //!   array range is updated.
 
 use bo_formula::{
-    adjust_for_change, format, offset_relative, parse, DateSystem, ErrorKind, LoadedValues,
-    TableInfo, Value,
+    adjust_for_change, adjust_for_row_set, format, offset_relative, parse, DateSystem, ErrorKind,
+    LoadedValues, RowSet, TableInfo, Value,
 };
 use bo_model::sheet::{Cell, CellError, CellRange, CellValue, FormulaKind, Workbook};
 
@@ -83,6 +83,24 @@ impl FormulaAdjuster for BoFormula {
             &change.sheet,
             band,
         );
+        (adjusted != expr).then(|| format(&adjusted))
+    }
+
+    fn adjust_rows(
+        &self,
+        formula: &str,
+        host_sheet: Option<&str>,
+        sheet: &str,
+        rows: &[u32],
+        insert: bool,
+    ) -> Option<String> {
+        let set = if insert {
+            RowSet::insert(rows)
+        } else {
+            RowSet::delete(rows)
+        };
+        let expr = parse(formula).ok()?;
+        let adjusted = adjust_for_row_set(&expr, set, host_sheet.unwrap_or(NO_SHEET), sheet);
         (adjusted != expr).then(|| format(&adjusted))
     }
 
@@ -190,9 +208,37 @@ pub(crate) fn external_data_formula(text: &str) -> bool {
     found
 }
 
-/// Whether `cell` is an external-data formula with a saved result to keep.
-pub(crate) fn keeps_saved_result(cell: &Cell, text: &str) -> bool {
-    !matches!(cell.value, CellValue::Empty) && external_data_formula(text)
+/// Whether formula `text` reads nothing but the cube of the workbook's data model: it calls
+/// no function without a source here, and names no other connection.
+fn model_cube_formula(text: &str) -> bool {
+    let Ok(expr) = parse(text) else {
+        return false;
+    };
+    let mut own = true;
+    expr.walk(&mut |e| {
+        if let bo_formula::Expr::Call { name, args } = e {
+            own &= match name.as_str() {
+                "CUBEKPIMEMBER" | "CUBEMEMBERPROPERTY" | "RTD" => false,
+                "CUBEMEMBER" | "CUBERANKEDMEMBER" | "CUBESET" | "CUBEVALUE" => match args.first() {
+                    Some(bo_formula::Expr::Text(c)) => {
+                        c.trim().eq_ignore_ascii_case("ThisWorkbookDataModel")
+                    }
+                    // Which connection a cell names is not known here.
+                    _ => false,
+                },
+                _ => true,
+            };
+        }
+    });
+    own
+}
+
+/// Whether `cell` is an external-data formula with a saved result to keep; `cube`: the
+/// workbook's data model is there to be read, and the only one.
+pub(crate) fn keeps_saved_result(cell: &Cell, text: &str, cube: bool) -> bool {
+    !matches!(cell.value, CellValue::Empty)
+        && external_data_formula(text)
+        && !(cube && model_cube_formula(text))
 }
 
 /// Most cells of the range of an array formula (four full columns). A larger one is found in
@@ -378,6 +424,10 @@ pub(crate) fn load_with(
     if crate::pivot::formula_info::workbook_reads_pivots(wb) {
         fw.set_pivots(crate::pivot::formula_info::formula_pivots(wb));
     }
+    if crate::datamodel::cube::workbook_reads_cube(wb) {
+        fw.set_cube(crate::datamodel::cube::source(wb));
+    }
+    let cube = fw.recalculates_cube();
     for (si, ws) in wb.sheets.iter().enumerate() {
         fw.reserve_cells(si, ws.cells.len());
         // The formula cells and the empty (styled) cells, in order.
@@ -435,7 +485,7 @@ pub(crate) fn load_with(
                 None
             };
             let ok = text.is_some_and(|t| {
-                !keeps_saved_result(cell, &t)
+                !keeps_saved_result(cell, &t, cube)
                     && if legacy_array_range(f).is_some() {
                         set_engine_formula(&mut fw, si, r, c, f, &t).is_ok()
                     } else {

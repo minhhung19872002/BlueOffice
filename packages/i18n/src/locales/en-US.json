@@ -748,6 +748,7 @@
       "fontDialog": "Character effects…",
       "phoneticGuide": "Pronunciation guide…",
       "combineChars": "Two lines in one…",
+      "encloseChars": "Enclose characters…",
       "bold": "Bold",
       "italic": "Italic",
       "underline": "Underline",
@@ -760,6 +761,9 @@
       "borders": "Borders",
       "strike": "Strikethrough",
       "subscript": "Subscript",
+      "allCaps": "All caps",
+      "smallCaps": "Small caps",
+      "doubleUnderline": "Double underline",
       "superscript": "Superscript",
       "grow": "Grow font",
       "shrink": "Shrink font",
@@ -826,6 +830,7 @@
       "screenshot": "Screenshot",
       "screenClipping": "Screen Clipping",
       "textFromFile": "Text from File",
+      "columnBreak": "Column break",
       "pageBreak": "Page Break",
       "blankPage": "Blank Page",
       "sectionBreak": "Section break",
@@ -1390,6 +1395,14 @@
     "deleteSheet": "Delete sheet",
     "moveSheetLeft": "Move sheet left",
     "moveSheetRight": "Move sheet right",
+    "sheets": {
+      "moveCopyTitle": "Move or Copy",
+      "before": "Before sheet:",
+      "toEnd": "(move to end)",
+      "createCopy": "Create a copy",
+      "hide": "Hide sheet",
+      "unhide": "Unhide sheet…"
+    },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "groupFile": "File",
@@ -2407,6 +2420,9 @@
     },
     "tabColorNone": "No color",
     "protection": {
+      "unshareTitle": "Unshare Workbook",
+      "unshareText": "The workbook will no longer be shared. The history of changes kept with it is removed, and people who have it open cannot save their changes to it any more.",
+      "unshareOk": "Unshare",
       "group": "Protect",
       "protectSheet": "Protect sheet",
       "unprotectSheet": "Unprotect sheet",
@@ -2534,6 +2550,7 @@
         "errors": {
           "noColumns": "Choose at least one column for the subtotal.",
           "noData": "The list has no rows below its header.",
+          "tooManyRows": "The totals would push the end of the list past the last row of the sheet.",
           "badColumn": "The chosen columns are outside the list."
         }
       },
@@ -5106,6 +5123,12 @@
     "spaceBefore": "Space before paragraph",
     "spaceAfter": "Space after paragraph",
     "points": "{{value}} pt"
+  },
+  "tableFrame": {
+    "move": "Move the table (click to select it)",
+    "size": "Resize the table",
+    "column": "Move table column",
+    "row": "Adjust table row"
   },
   "ruler": {
     "horizontal": "Horizontal ruler",
@@ -7845,6 +7868,23 @@
       "sizePt": "Guide size (pt)",
       "raisePt": "Height above text (pt)"
     },
+    "enclose": {
+      "title": "Enclose characters",
+      "text": "Text (one or two characters)",
+      "style": "Style",
+      "styles": {
+        "none": "None",
+        "shrink": "Shrink text",
+        "enlarge": "Enlarge symbol"
+      },
+      "shape": "Enclosure",
+      "shapes": {
+        "circle": "Circle",
+        "square": "Square",
+        "triangle": "Triangle",
+        "diamond": "Diamond"
+      }
+    },
     "combine": {
       "title": "Two lines in one",
       "on": "Set the text in two stacked lines",
@@ -10019,6 +10059,16 @@
       "edit": "Edit",
       "delete": "Delete",
       "lostValues": "{{name}}: {{count}} values or notes you added next to rows that are no longer in the source were removed. Undo brings them back."
+    },
+    "properties": {
+      "title": "Query Properties",
+      "name": "Name",
+      "description": "Description",
+      "taken": "Another query has this name.",
+      "source": "Source",
+      "every": "Refresh every",
+      "minutes": "minutes",
+      "everyHint": "While the file is open, and only once its data has been loaded or refreshed in this session."
     },
     "kinds": {
       "csv": "CSV/Text",
@@ -19154,6 +19204,8 @@
     "sectionHeading": "Section breaks",
     "page": "Page",
     "pageHint": "Start the next text on a new page.",
+    "column": "Column",
+    "columnHint": "Continue the text at the top of the next column.",
     "textWrapping": "Text wrapping",
     "textWrappingHint": "Continue the text on the next line of the same paragraph.",
     "nextPage": "Next page",
@@ -19914,6 +19966,7 @@
         "sortFilterMenu": "Sort & Filter",
         "fromTable": "From Table/Range",
         "recentSources": "Recent Sources",
+        "properties": "Properties",
         "connections": "Existing Connections",
         "reapply": "Reapply",
         "forecastSheet": "Forecast Sheet"
@@ -19932,6 +19985,7 @@
         "protectSheet": "Protect Sheet",
         "protectWorkbook": "Protect Workbook",
         "allowEditRanges": "Allow Edit Ranges",
+        "unshareWorkbook": "Unshare Workbook",
         "savePassword": "Save with Password",
         "readAloud": "Read Aloud",
         "newComment": "New Comment",
@@ -22497,6 +22551,14 @@
     "changed": "changed"
   },
   "pdfRound31": {
+    "printerAsking": "Asking the printer for its paper…",
+    "printerSilent": "The printer does not answer. Letter paper is shown.",
+    "initials": "initials",
+    "moveUp": "Move Up",
+    "moveDown": "Move Down",
+    "delete": "Delete",
+    "close": "Close",
+    "noSignatures": "No signatures yet. Create one to place it on a page.",
     "mouseNote": "Standard spacing between commands",
     "touchNote": "More space between commands, for fingers",
     "printerAsking": "Asking the printer for its paper…",
@@ -22646,5 +22708,15 @@
       "reciprocal": "One divided by",
       "point": "Decimal point"
     }
+  },
+  "pdfRedact34": {
+    "title": "Apply Redactions",
+    "left": "The redacted words may still be in these places. Check them before you share the file:",
+    "bookmarks": "bookmarks",
+    "fields": "form fields",
+    "comments": "comments and links",
+    "attachments": "attached files (not checked)",
+    "other": "scripts, names or labels",
+    "properties": "Document properties that held these words were removed."
   }
 }

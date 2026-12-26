@@ -1,0 +1,67 @@
+/* Over the pages, under the rulers and the task panes; only its parts take the pointer. */
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.handle,
+.column,
+.row {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.handle {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border: 1px solid #8a8a8a;
+}
+
+.move {
+  cursor: move;
+}
+
+.size {
+  cursor: nwse-resize;
+}
+
+.column {
+  width: 7px;
+  cursor: col-resize;
+}
+
+.row {
+  height: 7px;
+  cursor: row-resize;
+}
+
+.guideX,
+.guideY,
+.ghost {
+  position: absolute;
+}
+
+.guideX {
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed #444;
+}
+
+.guideY {
+  left: 0;
+  right: 0;
+  border-top: 1px dashed #444;
+}
+
+.ghost {
+  box-sizing: border-box;
+  border: 1px dashed #444;
+}

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::formula::BoFormula;
+use crate::ops::{delete_rows, insert_rows};
 
 fn rng(s: &str) -> CellRange {
     CellRange::parse(s).unwrap()
@@ -201,7 +202,7 @@ fn subtotal_below_inserts_rows_formulas_and_outline() {
     assert!(ws.cell(11, 0).is_none());
 
     // Remove all: back to the list.
-    let back = remove_subtotals(&mut wb, 0, r2.range, &adj).unwrap();
+    let back = remove_subtotals(&mut wb, 0, r2.range, &adj).unwrap().0;
     assert_eq!(back, rng("A1:C7"));
     let ws = &wb.sheets[0];
     assert_eq!(wb.sheets[0].cells, sales().sheets[0].cells);
@@ -375,4 +376,313 @@ fn column_groups_summary_left() {
     let mut ws = Worksheet::new("Sheet1");
     group(&mut ws, false, 0, 1, false);
     assert_eq!(outline_groups(&ws, false, false, 10)[0].summary, None);
+}
+
+/// Subtotal with every row inserted / deleted on its own, from the last to the first: the
+/// plain procedure the one-pass version must equal.
+#[allow(clippy::too_many_lines)]
+fn one_by_one(
+    wb: &mut Workbook,
+    sheet: usize,
+    spec: &SubtotalSpec,
+    adj: &dyn FormulaAdjuster,
+    locale: &Locale,
+) -> Result<SubtotalResult, String> {
+    let mut range = spec.range;
+    let (c0, c1) = (range.first.col, range.last.col);
+    if !(c0..=c1).contains(&spec.group_by)
+        || spec.columns.is_empty()
+        || spec.columns.iter().any(|c| !(c0..=c1).contains(c))
+    {
+        return Err("badColumn".into());
+    }
+    if spec.replace {
+        let rows: Vec<u32> = (range.first.row..=range.last.row)
+            .filter(|&r| is_subtotal_row(&wb.sheets[sheet], r, c0, c1))
+            .collect();
+        for &r in rows.iter().rev() {
+            delete_rows(wb, sheet, r, 1, adj).map_err(|e| format!("{e:?}"))?;
+        }
+        (range, _) = remove_subtotals(
+            wb,
+            sheet,
+            CellRange::new(
+                range.first,
+                CellRef::new(range.last.row - rows.len() as u32, c1),
+            ),
+            adj,
+        )?;
+    }
+    let header = range.first.row;
+    if range.last.row <= header {
+        return Err("noData".into());
+    }
+    let vi = *locale == Locale::VI_VN;
+    let label = spec
+        .label
+        .clone()
+        .unwrap_or_else(|| (if vi { "Tổng: {0}" } else { "Total: {0}" }).to_owned());
+    let grand = spec
+        .grand_label
+        .clone()
+        .unwrap_or_else(|| (if vi { "Tổng cộng" } else { "Total of all" }).to_owned());
+    // Runs of equal values (displayed text, case-insensitive); existing subtotal rows
+    // end a run and get no subtotal of their own.
+    let mut groups: Vec<(u32, u32, String)> = Vec::new();
+    {
+        let wbr: &Workbook = wb;
+        let ws = &wbr.sheets[sheet];
+        let mut cur: Option<(u32, u32, String, String)> = None;
+        for r in header + 1..=range.last.row {
+            if is_subtotal_row(ws, r, c0, c1) {
+                if let Some((a, b, _, t)) = cur.take() {
+                    groups.push((a, b, t));
+                }
+                continue;
+            }
+            let text = ws
+                .cell(r, spec.group_by)
+                .map(|c| format_cell(wbr, c, locale).text)
+                .unwrap_or_default();
+            let key = text.trim().to_lowercase();
+            match &mut cur {
+                Some((_, b, k, _)) if *k == key => *b = r,
+                _ => {
+                    if let Some((a, b, _, t)) = cur.take() {
+                        groups.push((a, b, t));
+                    }
+                    cur = Some((r, r, key, text));
+                }
+            }
+        }
+        if let Some((a, b, _, t)) = cur {
+            groups.push((a, b, t));
+        }
+    }
+    if groups.is_empty() {
+        return Err("noData".into());
+    }
+    let n = spec.function.subtotal_number();
+    let formula = |col: u32, a: u32, b: u32| {
+        let l = col_to_letters(col);
+        Formula::normal(&format!("SUBTOTAL({n},{l}{}:{l}{})", a + 1, b + 1))
+    };
+    // Writes a summary row at `at` over rows `a..=b`, styles taken from row `like`.
+    let write = |wb: &mut Workbook, at: u32, a: u32, b: u32, like: u32, caption: &str| {
+        let ws = &mut wb.sheets[sheet];
+        let style_of = |ws: &Worksheet, c: u32| ws.cell(like, c).map_or(0, |x| x.style);
+        let s = style_of(ws, spec.group_by);
+        let mut cell = Cell::new(CellValue::Text(caption.to_owned()));
+        cell.style = s;
+        ws.set_cell(at, spec.group_by, cell);
+        for &c in &spec.columns {
+            if c == spec.group_by {
+                continue;
+            }
+            let mut cell = Cell::new(CellValue::Empty);
+            cell.formula = Some(formula(c, a, b));
+            cell.style = style_of(ws, c);
+            ws.set_cell(at, c, cell);
+        }
+    };
+    let insert = |wb: &mut Workbook, at: u32| {
+        insert_rows(wb, sheet, at, 1, adj).map_err(|e| format!("{e:?}"))
+    };
+    let count = groups.len() as u32;
+    let mut summary_rows = Vec::with_capacity(groups.len());
+    if spec.summary_below {
+        for (i, (a, b, text)) in groups.iter().enumerate().rev() {
+            insert(wb, b + 1)?;
+            write(wb, b + 1, *a, *b, *b, &label.replace("{0}", text));
+            // Rows of the groups below moved down by the rows inserted before them.
+            summary_rows.push(b + 1 + i as u32);
+        }
+        let end = range.last.row + count;
+        insert(wb, end + 1)?;
+        write(wb, end + 1, header + 1, end, end, &grand);
+        range.last.row = end + 1;
+    } else {
+        for (i, (a, b, text)) in groups.iter().enumerate().rev() {
+            insert(wb, *a)?;
+            write(wb, *a, a + 1, b + 1, a + 1, &label.replace("{0}", text));
+            // +1 for the grand total row inserted above everything below.
+            summary_rows.push(a + i as u32 + 1);
+        }
+        let end = range.last.row + count;
+        insert(wb, header + 1)?;
+        write(wb, header + 1, header + 2, end + 1, header + 2, &grand);
+        range.last.row = end + 1;
+    }
+    let ws = &mut wb.sheets[sheet];
+    if spec.page_breaks {
+        // `rowBreaks/brk/@id` (§18.3.1.74, §18.3.1.6) is the row after which the page breaks.
+        summary_rows.sort_unstable();
+        let breaks: Vec<u32> = if spec.summary_below {
+            summary_rows[..summary_rows.len() - 1].to_vec()
+        } else {
+            summary_rows[1..].iter().map(|r| r - 1).collect()
+        };
+        for b in breaks {
+            if !ws.page_setup.row_breaks.contains(&b) {
+                ws.page_setup.row_breaks.push(b);
+            }
+        }
+        ws.page_setup.row_breaks.sort_unstable();
+    }
+    let rows_range = CellRange::new(
+        CellRef::new(range.first.row, c0),
+        CellRef::new(range.last.row, c1),
+    );
+    let o = auto_outline(ws, rows_range, true, false);
+    // §18.3.1.61: summary rows above their detail.
+    ws.props.summary_below = if spec.summary_below {
+        None
+    } else {
+        Some(false)
+    };
+    Ok(SubtotalResult {
+        groups: count,
+        range,
+        levels: o.row_levels,
+        change: RowsChange::default(),
+    })
+}
+
+/// Lists with formulas inside and outside, merges, notes, row settings, subtotals already
+/// there: one pass gives the workbook of the plain procedure.
+#[test]
+fn subtotal_in_one_pass_equals_row_by_row() {
+    let adj = crate::formula::BoFormula::new();
+    let locale = Locale::EN_US;
+    for seed in 1..=60u32 {
+        let mut x = seed.wrapping_mul(2_654_435_761);
+        let mut next = |n: u32| {
+            x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (x >> 16) % n
+        };
+        let mut wb = Workbook::new();
+        wb.sheets.push(Worksheet::new("Other"));
+        let n = 4 + next(30);
+        let top = next(3);
+        let ws = &mut wb.sheets[0];
+        for c in 0..4 {
+            ws.set_cell(top, c, Cell::new(CellValue::Text(format!("H{c}"))));
+        }
+        for r in top + 1..=top + n {
+            let g = ["a", "A", "b", "c"][next(4) as usize];
+            let mut cell = Cell::new(CellValue::Text(g.into()));
+            cell.style = 0;
+            ws.set_cell(r, 0, cell);
+            ws.set_cell(r, 1, Cell::new(CellValue::Number(f64::from(next(50)))));
+            ws.set_cell(r, 2, Cell::new(CellValue::Number(f64::from(next(9)))));
+            put_formula(ws, &format!("D{}", r + 1), &format!("B{0}*C{0}+B$1", r + 1));
+            if next(4) == 0 {
+                ws.rows.insert(
+                    r,
+                    RowInfo {
+                        height: Some(f64::from(20 + next(5))),
+                        ..RowInfo::default()
+                    },
+                );
+            }
+        }
+        put_formula(
+            ws,
+            "H2",
+            &format!("SUM(B1:B{})+B{}", top + n + 1, top + n / 2 + 1),
+        );
+        put_formula(ws, "H40", "SUM(D:D)+COUNT(A5:A1048576)");
+        let row = top + 1 + next(n - 1);
+        ws.merges.push(CellRange::new(
+            CellRef::new(row, 5),
+            CellRef::new(row + 1, 6),
+        ));
+        ws.data_validations.push(bo_model::sheet::DataValidation {
+            sqref: vec![rng(&format!("B{}:B{}", top + 2, top + n))],
+            formula1: Some(format!("$B${}", top + 3)),
+            ..Default::default()
+        });
+        ws.page_setup.row_breaks = vec![top + 2, top + n + 3];
+        put_formula(
+            &mut wb.sheets[1],
+            "A1",
+            &format!("SUM(Sheet1!B{}:B{})", top + 2, top + n),
+        );
+        let mut s = SubtotalSpec {
+            range: CellRange::new(CellRef::new(top, 0), CellRef::new(top + n, 3)),
+            group_by: 0,
+            function: ConsolidateFn::Sum,
+            columns: vec![1, 3],
+            replace: false,
+            page_breaks: next(2) == 0,
+            summary_below: next(2) == 0,
+            label: None,
+            grand_label: None,
+        };
+        let mut plain = wb.clone();
+        // Then again on the result: added to it, or replacing it.
+        for round in 0..3 {
+            let before = wb.sheets[0].cells.clone();
+            let a = subtotal(&mut wb, 0, &s, &adj, &locale).unwrap();
+            let b = one_by_one(&mut plain, 0, &s, &adj, &locale).unwrap();
+            assert_eq!(
+                (a.groups, a.range, a.levels),
+                (b.groups, b.range, b.levels),
+                "seed {seed} round {round}"
+            );
+            // The change reported goes back to the same cells (formula texts aside).
+            let mut back = wb.sheets[0].cells.clone();
+            let (mut undo, cells) = a.change.clone().inverse();
+            undo.move_cells(&mut back);
+            back.extend(cells);
+            assert_eq!(undo.removed.len(), (a.change.inserted.len()) * 3);
+            assert!(back.keys().eq(before.keys()), "seed {seed} round {round}");
+            assert!(back
+                .values()
+                .zip(before.values())
+                .all(|(p, q)| p.value == q.value && p.style == q.style));
+            for (p, q) in wb.sheets.iter().zip(&plain.sheets) {
+                assert_eq!(p.cells, q.cells, "seed {seed} round {round}");
+                assert_eq!(p.rows, q.rows, "seed {seed} round {round}");
+                assert_eq!(p.merges, q.merges);
+                assert_eq!(p.data_validations, q.data_validations);
+                assert_eq!(p.page_setup.row_breaks, q.page_setup.row_breaks);
+                assert_eq!(p.props.summary_below, q.props.summary_below);
+                assert_eq!(p.format.outline_level_row, q.format.outline_level_row);
+            }
+            s.range = a.range;
+            s.replace = round == 0;
+            s.summary_below = next(2) == 0;
+        }
+    }
+}
+
+/// A list that leaves no room for its totals is refused, untouched.
+#[test]
+fn subtotal_needs_room_below() {
+    let mut wb = Workbook::new();
+    let ws = &mut wb.sheets[0];
+    for r in MAX_ROWS - 4..MAX_ROWS {
+        ws.set_cell(r, 0, Cell::new(CellValue::Text("x".into())));
+        ws.set_cell(r, 1, Cell::new(CellValue::Number(1.0)));
+    }
+    let s = SubtotalSpec {
+        range: CellRange::new(CellRef::new(MAX_ROWS - 4, 0), CellRef::new(MAX_ROWS - 1, 1)),
+        ..spec(true)
+    };
+    let s = SubtotalSpec {
+        group_by: 0,
+        columns: vec![1],
+        ..s
+    };
+    let before = wb.sheets[0].cells.clone();
+    let r = subtotal(
+        &mut wb,
+        0,
+        &s,
+        &crate::formula::BoFormula::new(),
+        &Locale::EN_US,
+    );
+    assert_eq!(r.unwrap_err(), "tooManyRows");
+    assert_eq!(wb.sheets[0].cells, before);
 }

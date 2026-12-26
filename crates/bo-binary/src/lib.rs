@@ -42,6 +42,8 @@ mod xls_look;
 pub mod xlsb;
 mod xlsb_look;
 mod xlsb_parts;
+mod xlsb_pivot;
+mod xlsb_table;
 
 pub use doc::{read_doc, read_doc_with, DocOptions};
 pub use ppt::{read_ppt, PptDeck, PptSlide, PptText, TextKind};
@@ -55,6 +57,7 @@ pub use vba::{
 pub use xls::read_xls;
 pub use xls_draw::{Drawn, Object};
 pub use xlsb::{read_xlsb, read_xlsb_package};
+pub use xlsb_pivot::Pivots;
 
 use std::io::{Cursor, Read};
 

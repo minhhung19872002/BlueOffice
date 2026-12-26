@@ -532,7 +532,43 @@ export interface TableFloat {
   y_align: string | null;
 }
 
+/** One cell of a table on its page (points), between two lines of the grid. */
+export interface TableFrameCell {
+  row: number;
+  /** Grid lines at its left and right edge (0: the table's left edge). */
+  from: number;
+  to: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The part of a table on one page (mirrors `bo_engine::table_frame::TableFrame`). */
+export interface TableFrame {
+  page: number;
+  /** A paragraph of the table. */
+  para: number;
+  /** Row of the caret, or of the point asked for. */
+  row: number;
+  /** Left and right edge of the text of that cell. */
+  text: [number, number];
+  /** Default left and right cell margins. */
+  margins: [number, number];
+  /** A right-to-left table: it starts at its right edge. */
+  rtl: boolean;
+  /** The first / the last row is on this page. */
+  starts: boolean;
+  ends: boolean;
+  cells: TableFrameCell[];
+}
+
 export type TableEdit =
+  /** Drag a line between columns by `delta` twips (0: the table's left edge). */
+  | { kind: 'columnLine'; line: number; delta: number }
+  | { kind: 'rowLine'; row: number; height: number }
+  /** Scale the table (twips). */
+  | { kind: 'resize'; width: number | null; height: number | null }
   | {
       kind:
         'deleteRow' | 'deleteColumn' | 'deleteCell' | 'deleteTable' | 'mergeCells' | 'splitCell';
@@ -716,6 +752,9 @@ export interface FindMatch {
   end: number;
   ep?: number;
 }
+
+/** Frame of an enclosed character. */
+export type EncloseShape = 'circle' | 'square' | 'triangle' | 'diamond';
 
 export type CharFormat =
   | {
@@ -1043,7 +1082,7 @@ export type EditCommand =
   | DocChartCommand
   | { cmd: 'state' | 'selectAll' | 'deleteBackward' | 'deleteForward' | 'splitParagraph' }
   | { cmd: 'insertStyleSeparator' | 'autoFormatDocument' }
-  | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'copy' | 'cut' }
+  | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'insertColumnBreak' | 'copy' | 'cut' }
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
   | { cmd: 'insertCoverPage'; html: string }
   | { cmd: 'removeCoverPage' }
@@ -1057,6 +1096,8 @@ export type EditCommand =
   | { cmd: 'setSelection'; selection: Selection }
   | { cmd: 'click'; page: number; x: number; y: number; extend?: boolean; count?: number }
   | { cmd: 'dragTo'; page: number; x: number; y: number }
+  /** PageUp / PageDown by one screen: to the line at height `y` of `page`, the column kept. */
+  | { cmd: 'moveScreen'; page: number; y: number; down: boolean; extend?: boolean }
   | { cmd: 'selectSentence'; page: number; x: number; y: number }
   /** Block (column) selection: Alt+drag (`extend` while dragging), Ctrl+Shift+F8 + arrows. */
   /** Select more text besides the selection (Ctrl+drag); `dragTo` extends the new range. */
@@ -1162,6 +1203,9 @@ export type EditCommand =
       /** A numbered equation paragraph with this SEQ label. */
       numbered?: string;
     }
+  /** Enclosed characters (§17.16.5.17 EQ): `text` in a frame, `none` without it → `enclosed`. */
+  | { cmd: 'enclose'; text: string; shape: EncloseShape; style: 'none' | 'shrink' | 'enlarge' }
+  | { cmd: 'encloseInfo' }
   /** Phonetic guide (§17.3.3.25 ruby); `replace` replaces the selected one. */
   | { cmd: 'insertRuby'; ruby: RubySpec; replace?: boolean }
   | { cmd: 'equationTemplates' }
@@ -1290,6 +1334,8 @@ export type EditCommand =
   | { cmd: 'highlightMergeFields'; on: boolean }
   /** Query: the table line near a point (`rects`: a box without width or height). */
   | { cmd: 'tableLineAt'; page: number; x: number; y: number; reach: number }
+  /** Query: the table at or near a point of a page, without a point the caret's. */
+  | { cmd: 'tableFrame'; page: number; x?: number; y?: number }
   /** Query: laid-out height of the caret's table row (`count`, twips). */
   | { cmd: 'tableRowHeight' }
   /** Alignment tab (§17.3.3.23 ptab) at the caret. */
@@ -1812,6 +1858,8 @@ export interface EditResult {
   /** Every selected range in document order, when there are several. */
   textRanges?: Selection[];
   caret: CaretRect | null;
+  /** Answer of `tableFrame`. */
+  tableFrame?: TableFrame;
   rects: SelRect[];
   /** Pages whose display list changed. */
   dirty: number[];
@@ -1863,6 +1911,8 @@ export interface EditResult {
   equation?: EquationInfo;
   /** The caret inside an equation being edited in place (`caret` / `rects` show it). */
   math?: MathState;
+  /** Answer of `encloseInfo`: the text to enclose, or the enclosed character at the selection. */
+  enclosed?: { text: string; shape: EncloseShape | null; enlarge: boolean };
   /** The phonetic guide the selection covers or the caret follows. */
   ruby?: RubySpec;
   /** The content control around the caret. */

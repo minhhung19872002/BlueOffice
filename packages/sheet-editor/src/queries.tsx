@@ -25,7 +25,16 @@ import type {
   SheetHost,
 } from '@blueoffice/platform';
 import { Dialog, type TaskPaneDef } from '@blueoffice/ui';
-import { ArrowDown, ArrowUp, Database, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Database,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Settings2,
+  Trash2,
+} from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   COL_TYPES,
@@ -48,7 +57,7 @@ import {
   type QuerySourceKind,
 } from './queryModel';
 import { MORE_STEPS, MoreStepForm } from './queryMoreSteps';
-import { rememberSource, type RecentSource } from './recentSources';
+import { opensUnasked, rememberSource, type RecentSource } from './recentSources';
 import styles from './SheetEditor.module.css';
 import q from './queries.module.css';
 
@@ -81,6 +90,8 @@ export interface SheetQueriesOptions {
   onChanged: () => Promise<void>;
   /** Show a sheet. */
   goToSheet: (sheet: number) => void;
+  /** A cell is being typed in: nothing may change the sheet under it. */
+  editing?: boolean;
   fail: (e: unknown) => void;
 }
 
@@ -96,6 +107,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mashup, setMashup] = useState<string | null>(null);
+  const [properties, setProperties] = useState<QueryListEntry | null>(null);
 
   const load = useCallback(async () => {
     if (!host) return [];
@@ -257,7 +269,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
           await onWebUrl(s.key);
           return;
         }
-        const path = /^([a-zA-Z]:[\\/]|\/)/.test(s.key);
+        const path = opensUnasked(s.key);
         if (s.kind === 'folder' && path && platform.dataSources?.readFolder) {
           const f = await platform.dataSources.readFolder(s.key);
           await provide(s.key, 'folder', f.files);
@@ -309,13 +321,13 @@ export function useSheetQueries(o: SheetQueriesOptions) {
             await fetchWeb(e.key);
             continue;
           }
-          const looksLikePath = /^([a-zA-Z]:[\\/]|\/)/.test(e.key);
-          if (e.access === 'file' && looksLikePath && platform.files.openPath) {
+          const known = opensUnasked(e.key);
+          if (e.access === 'file' && known && platform.files.openPath) {
             const f = await platform.files.openPath(e.key);
             await provide(e.key, 'file', [{ name: f.name, bytes: f.bytes }]);
             continue;
           }
-          if (e.access === 'folder' && looksLikePath && platform.dataSources?.readFolder) {
+          if (e.access === 'folder' && known && platform.dataSources?.readFolder) {
             const f = await platform.dataSources.readFolder(e.key);
             await provide(e.key, 'folder', f.files);
             continue;
@@ -422,6 +434,79 @@ export function useSheetQueries(o: SheetQueriesOptions) {
     [host, load, onChanged, fail],
   );
 
+  /** Properties of a query: the dialog reads the list anew. */
+  const openProperties = useCallback(
+    async (name: string) => {
+      try {
+        const found = (await load()).find((e) => e.name.toLowerCase() === name.toLowerCase());
+        if (found) setProperties(found);
+      } catch (e) {
+        fail(e);
+      }
+    },
+    [load, fail],
+  );
+
+  const saveProperties = useCallback(
+    async (name: string, p: { newName: string; description: string; refreshMinutes: number }) => {
+      if (!host) return;
+      await host.exec({ cmd: 'queryProperties', name, ...p });
+      setProperties(null);
+      await onChanged();
+      await load();
+    },
+    [host, onChanged, load],
+  );
+
+  // Refresh by itself. Only sources given in this session count (`available`): a file from
+  // someone else never makes the app fetch anything by itself.
+  const timed = list
+    .filter((e) => e.available && (e.refreshMinutes ?? 0) > 0)
+    .map((e) => `${e.refreshMinutes}|${e.name}`)
+    .join('\n');
+  const refreshByItself = useRef<(name: string) => Promise<void>>(async () => {});
+  // While somebody types, the time that has come waits: rows would move away under the text.
+  const occupied = busy || !!draft || !!reload || !!properties || !!o.editing;
+  const occupiedNow = useRef(occupied);
+  const due = useRef(new Set<string>());
+  useEffect(() => {
+    occupiedNow.current = occupied;
+    refreshByItself.current = async (name) => {
+      if (host?.mayRefreshByItself?.() === false) return;
+      if (occupiedNow.current) {
+        due.current.add(name);
+        return;
+      }
+      const entry = list.find((e) => e.name === name);
+      // A source that needs the user is left alone.
+      if (!entry || (await reread([entry])).some((r) => !r.cached)) return;
+      // Reading takes time: somebody may have begun to type.
+      if (occupiedNow.current) due.current.add(name);
+      else await runRefresh([name]);
+    };
+  });
+  useEffect(() => {
+    if (occupied) return;
+    const [name] = due.current;
+    if (name === undefined) return;
+    due.current.delete(name);
+    void refreshByItself.current(name).catch(() => {});
+  }, [occupied]);
+  useEffect(() => {
+    const timers = timed
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const at = line.indexOf('|');
+        const name = line.slice(at + 1);
+        return setInterval(
+          () => void refreshByItself.current(name).catch(() => {}),
+          Number(line.slice(0, at)) * 60_000,
+        );
+      });
+    return () => timers.forEach(clearInterval);
+  }, [timed]);
+
   const closeAndLoad = useCallback(
     async (def: QueryDef, mode: QueryLoadMode, original?: string) => {
       if (!host) return false;
@@ -463,6 +548,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
             onRefresh={(n) => void refresh([n])}
             onRefreshAll={() => void refresh()}
             onEdit={(n) => void edit(n)}
+            onProperties={(n) => void openProperties(n)}
             onDelete={(n) => void remove(n)}
             onGo={goToSheet}
           />
@@ -480,6 +566,14 @@ export function useSheetQueries(o: SheetQueriesOptions) {
           onClose={() => setDraft(null)}
           onLoad={closeAndLoad}
           fail={o.fail}
+        />
+      )}
+      {properties && (
+        <PropertiesDialog
+          entry={properties}
+          others={list.map((x) => x.name).filter((n) => n !== properties.name)}
+          onClose={() => setProperties(null)}
+          onSave={(p) => void saveProperties(properties.name, p).catch(fail)}
         />
       )}
       {webPrompt && (
@@ -521,6 +615,7 @@ export function useSheetQueries(o: SheetQueriesOptions) {
     startRecent,
     refresh,
     edit,
+    properties: openProperties,
     paneOpen,
     togglePane,
     closePane: () => setPaneOpen(false),
@@ -538,6 +633,7 @@ function QueriesPane({
   onRefresh,
   onRefreshAll,
   onEdit,
+  onProperties,
   onDelete,
   onGo,
 }: {
@@ -546,6 +642,7 @@ function QueriesPane({
   onRefresh: (name: string) => void;
   onRefreshAll: () => void;
   onEdit: (name: string) => void;
+  onProperties: (name: string) => void;
   onDelete: (name: string) => void;
   onGo: (sheet: number) => void;
   mashup: string | null;
@@ -608,6 +705,16 @@ function QueriesPane({
               <button
                 type="button"
                 className={q.icon}
+                title={t('sheetQuery.properties.title')}
+                aria-label={t('sheetQuery.properties.title')}
+                data-testid={`query-properties-${i}`}
+                onClick={() => onProperties(e.name)}
+              >
+                <Settings2 size={14} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className={q.icon}
                 title={t('sheetQuery.pane.delete')}
                 aria-label={t('sheetQuery.pane.delete')}
                 data-testid={`query-delete-${i}`}
@@ -631,6 +738,115 @@ function QueriesPane({
 }
 
 // ---------------------------------------------------------------- Small dialogs
+
+/** Name, description and refresh of a query (Data ▸ Queries & Connections ▸ Properties). */
+export function PropertiesDialog({
+  entry,
+  others,
+  onSave,
+  onClose,
+}: {
+  entry: QueryListEntry;
+  others: string[];
+  onSave: (p: { newName: string; description: string; refreshMinutes: number }) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(entry.name);
+  const [description, setDescription] = useState(entry.description ?? '');
+  const [every, setEvery] = useState((entry.refreshMinutes ?? 0) > 0);
+  const [minutes, setMinutes] = useState(String(entry.refreshMinutes || 60));
+  const taken = others.some((o) => o.toLowerCase() === name.trim().toLowerCase());
+  const count = Number(minutes);
+  const bad = every && !(Number.isInteger(count) && count >= 1 && count <= 32767);
+  const ok = name.trim() !== '' && !taken && !bad;
+  const save = () => {
+    if (ok) onSave({ newName: name.trim(), description, refreshMinutes: every ? count : 0 });
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title={t('sheetQuery.properties.title')}
+      testId="query-properties"
+      footer={
+        <>
+          <button type="button" className={styles.btn} onClick={onClose}>
+            {t('sheetEditor.dlg.cancel')}
+          </button>
+          <button
+            type="button"
+            className={styles.btnPrimary}
+            data-testid="query-properties-ok"
+            disabled={!ok}
+            onClick={save}
+          >
+            {t('sheetEditor.dlg.ok')}
+          </button>
+        </>
+      }
+    >
+      <form
+        className={q.properties}
+        onSubmit={(e) => {
+          e.preventDefault();
+          save();
+        }}
+      >
+        <label>
+          {t('sheetQuery.properties.name')}
+          <input
+            className={styles.input}
+            data-testid="query-properties-name"
+            value={name}
+            aria-invalid={taken || undefined}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        {taken && <p role="alert">{t('sheetQuery.properties.taken')}</p>}
+        <label>
+          {t('sheetQuery.properties.description')}
+          <textarea
+            className={styles.input}
+            rows={3}
+            data-testid="query-properties-description"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+        </label>
+        <p className={q.hint}>
+          {t('sheetQuery.properties.source')}: {t(`sheetQuery.kinds.${entry.kind}`)}
+          {entry.key ? ` · ${entry.key}` : ''}
+          {entry.sheetName ? ` · ${entry.sheetName}` : ''}
+        </p>
+        <div className={q.every}>
+          <label>
+            <input
+              type="checkbox"
+              data-testid="query-properties-every"
+              checked={every}
+              onChange={(e) => setEvery(e.target.checked)}
+            />
+            {t('sheetQuery.properties.every')}
+          </label>
+          <input
+            className={styles.input}
+            type="number"
+            min={1}
+            max={32767}
+            aria-label={t('sheetQuery.properties.minutes')}
+            data-testid="query-properties-minutes"
+            disabled={!every}
+            value={minutes}
+            onChange={(e) => setMinutes(e.target.value)}
+          />
+          <span>{t('sheetQuery.properties.minutes')}</span>
+        </div>
+        <p className={q.hint}>{t('sheetQuery.properties.everyHint')}</p>
+      </form>
+    </Dialog>
+  );
+}
 
 function WebUrlDialog({ onClose, onOk }: { onClose: () => void; onOk: (url: string) => void }) {
   const { t } = useTranslation();

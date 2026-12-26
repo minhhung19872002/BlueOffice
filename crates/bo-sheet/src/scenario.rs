@@ -378,7 +378,7 @@ fn free_sheet_name(wb: &Workbook, base: &str) -> String {
     } else {
         clean
     };
-    let taken = |n: &str| wb.sheets.iter().any(|s| s.name.eq_ignore_ascii_case(n));
+    let taken = |n: &str| wb.sheets.iter().any(|s| bo_formula::same_name(&s.name, n));
     if !taken(&base) {
         return base;
     }

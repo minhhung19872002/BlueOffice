@@ -1,6 +1,6 @@
 // Notes of cells: the red corner, the box under the pointer or always, writing in place, moving,
 // deleting, undo, the menus and the file, as in the desktop spreadsheet.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 
 test.use({ viewport: { width: 1600, height: 900 } });
 
@@ -19,9 +19,6 @@ async function goTo(page: Page, ref: string) {
 test('a note is written, shown, moved, undone, deleted and saved', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  // The browser hands its file dialogs to the test only while somebody listens, and is told so
-  // without waiting: a key right after the first listener can open a dialog nobody hears of.
-  page.on('filechooser', () => undefined);
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.goto('/sheet');
   const canvas = page.getByTestId('sheet-canvas');

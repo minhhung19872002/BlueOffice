@@ -99,6 +99,17 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - Test: `bo-model/tests/bound_sections.rs`, `bo-edit/tests/bind_controls.rs`, `bo-docx/tests/custom_xml.rs`,
   `bo-engine/tests/custom_xml.rs`, `packages/editor/test/xml-mapping.test.tsx`, E2E `doc-controls-data.spec.ts`.
 
+## Gộp nhánh và kiểm bản gộp
+- Đã gộp `main` (5a18d92a), `wip/cloud-doc-draw` (e7a8e322), `wip/cloud-doc-shapes` (28ee35bc) vào nhánh này; chưa đưa vào `main`.
+- Xung đột giải tay: `web_formats.rs` (nét vẽ thành ảnh và nền kiểu bảng, áp cả hai), `bo-edit/src/lib.rs`, `bo-docx/src/reader.rs`,
+  `bo-engine/tests/restrict.rs`. Sửa thêm: `bo-edit/src/design.rs` (trường mới trong test), `packages/ui` SOURCES.md (thiếu dòng
+  `view.ownView`, có từ `main`), `DOC_QUERY_COMMANDS` thêm `listDefinition`, `tableStyleParts`, `customXmlParts`.
+- Trên 9d0cef85: clippy, `cargo test` cả workspace trừ `bo-desktop` và bỏ các test `mutated_*`, typecheck, lint: qua. Vitest qua, trừ
+  test SOURCES.md, qua sau khi sinh lại. E2E 109/109 (`doc-*`, control, a11y, `perf-renders`, `review*`, `editing`,
+  `office-feel-doc`, `file-backstage`, `mail-merge`, `fields*`); không chạy spec riêng của bảng tính, trình chiếu, PDF, `paste`, cộng tác.
+- `bo-cli validate --openxml off`: 15/15 tệp hợp lệ, chỉ xét cấu trúc OPC.
+- 4 commit cuối của nhánh hình gộp sau lượt kiểm trên.
+
 ## Kiểm (sau đợt hai)
 - `cargo clippy --workspace --exclude bo-desktop --all-targets -- -D warnings`: sạch; sau vài sửa nhỏ cuối chỉ chạy lại cho `bo-engine`: sạch.
 - `cargo test` cho `bo-model`, `bo-edit`, `bo-docx`, `bo-engine`, `bo-layout`, `bo-render`, `bo-html`, `bo-odf`, `bo-ui`, `bo-raster`, `bo-pdf`:
@@ -128,7 +139,6 @@ Nhánh `wip/cloud-doc-review`, gốc 12258291. Máy Linux, không có Windows, W
 - In vùng chọn không kèm đầu/chân trang; chưa đối chiếu với Word. Bảng rộng không co theo cột ở chế độ đọc.
 - Đoạn bắt đầu bằng dấu cách (sau khi tách trong dàn ý) chưa sửa tại chỗ được.
 - Lớp cho trình đọc màn hình đọc mọi trường là "Đối tượng" thay vì chữ của trường. Vùng trợ năng phải tránh, nên chỉ ghi lại.
-- Khi gộp: thêm `listDefinition` và `tableStyleParts` vào `DOC_QUERY_COMMANDS` (vùng tránh nên chưa thêm).
 
 ## Chạm vào phần của phiên khác
 - `bo-layout`: `style.rs` (`ListCounters::values`), `blocks.rs`, `flow.rs` (bộ lọc người sửa cho hàng và ảnh nổi), `paragraph.rs` (điều kiện

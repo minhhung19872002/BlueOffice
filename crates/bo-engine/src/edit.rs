@@ -2167,6 +2167,8 @@ impl crate::Engine {
                 .map(|p| p.edit == "comments");
             let comments_ok = restricted == Some(true);
             let guard = self.sec.read_only || self.sec.regions_enforced() || restricted.is_some();
+            // A style that updates itself would change protected paragraphs as well.
+            let auto_style = !guard && !s.forms_locked();
             let history = s.history_len();
             let step = match cmd {
                 Command::Undo => -1,
@@ -2665,11 +2667,15 @@ impl crate::Engine {
                     }
                     Command::FormatText { format } => {
                         s.format_text(&format)?;
-                        s.update_automatic_style(history, false)?;
+                        if auto_style {
+                            s.update_automatic_style(history, false)?;
+                        }
                     }
                     Command::FormatParagraph { format } => {
                         s.format_paragraphs(&format)?;
-                        s.update_automatic_style(history, true)?;
+                        if auto_style {
+                            s.update_automatic_style(history, true)?;
+                        }
                     }
                     Command::ApplyStyle { id } => {
                         s.apply_style(&id)?;

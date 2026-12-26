@@ -72,3 +72,25 @@ test('BlueSheet: a chart sheet of an old workbook shows its chart and takes no t
   await expect(page.getByTestId('fill-handle')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('BlueSheet: a drag past the left edge goes on along a sheet that runs right to left', async ({
+  page,
+}) => {
+  await openFile(page, 'right-to-left.xlsx');
+  const box = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  const cols = async () => {
+    const sel = await page.getByTestId('sheet-overlay').getAttribute('data-sel');
+    const last = /:([A-Z]+)\d+$/.exec(sel ?? '')?.[1] ?? 'A';
+    return [...last].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+  };
+  await page.mouse.move(box.x + box.width - 60, box.y + 30);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 30, box.y + 50, { steps: 5 });
+  const seen = await cols();
+  await page.mouse.move(box.x - 8, box.y + 50, { steps: 3 });
+  await expect.poll(cols, { timeout: 15_000 }).toBeGreaterThan(seen + 5);
+  // Over the row numbers at the right the grid comes back.
+  await page.mouse.move(box.x + box.width - 5, box.y + 50, { steps: 3 });
+  await expect.poll(cols, { timeout: 15_000 }).toBe(1);
+  await page.mouse.up();
+});

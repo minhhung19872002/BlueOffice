@@ -63,6 +63,16 @@ function audience(channel: ReturnType<typeof channels>, opening: Promise<void>) 
     animations: [],
     clicks: 0,
     media: [narration],
+    links: [
+      {
+        shapeId: 4,
+        rect: [96, 54, 96, 54],
+        action: { kind: 'url', url: 'https://example.vn/' },
+        highlight: true,
+        text: true,
+        key: 'https://example.vn/',
+      },
+    ],
   });
   const engine = {
     init: vi.fn(async () => {}),
@@ -189,6 +199,33 @@ describe('the audience screen follows the presenter', () => {
     act(() => link.update(1, false, false, 0, 'jump', tools()));
     await waitFor(() => expect(asked()).toContain('show'));
     expect(asked()).not.toContain('recordingShow');
+    link.stop();
+  });
+
+  it('sees the flash of an action and the colour of followed links', async () => {
+    const { link, show } = await open();
+    const key = 'https://example.vn/';
+    link.update(1, false, false, 0, 'jump', tools({ links: { followed: [] } }));
+    show();
+    const stage = await screen.findByTestId('show-stage');
+    await waitFor(() => expect(stage.dataset.slide).toBe('1'));
+    await waitFor(() => expect(commands.some((c) => c.cmd === 'show' && c.slide === 1)).toBe(true));
+    await act(async () => {});
+    expect(screen.queryByTestId('audience-link-flash')).toBeNull();
+    const hit = { slide: 1, id: '4', on: 'click' as const, n: 1 };
+    act(() => link.update(1, false, false, 0, 'jump', tools({ links: { followed: [key], hit } })));
+    expect(await screen.findByTestId('audience-link-flash')).toBeTruthy();
+    await waitFor(() => expect(commands).toContainEqual({ cmd: 'actionFollowed', key }));
+    // It is short, and the same action told again (ink, zoom) does not flash again.
+    await waitFor(() => expect(screen.queryByTestId('audience-link-flash')).toBeNull());
+    const told = commands.filter((c) => c.cmd === 'actionFollowed').length;
+    act(() => link.update(1, false, false, 0, 'jump', tools({ links: { followed: [key], hit } })));
+    await act(async () => {});
+    expect(screen.queryByTestId('audience-link-flash')).toBeNull();
+    expect(commands.filter((c) => c.cmd === 'actionFollowed')).toHaveLength(told);
+    // The show starts again: no link is followed.
+    act(() => link.update(1, false, false, 0, 'jump', tools({ links: { followed: [] } })));
+    await waitFor(() => expect(commands).toContainEqual({ cmd: 'actionResetFollowed' }));
     link.stop();
   });
 

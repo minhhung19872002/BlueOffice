@@ -216,6 +216,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import { NO_LINKS, withFollowed, withHit } from './showLinks';
 import { linkOf, openLink, slideMenuSpec } from './linkMenu';
 import { ActionButtonsDialog, ActionDialog, LinkDialog, ShowLinkPrompt } from './actionDialogs';
 import { actionPolicy, isAllowedUrl, type ActionPolicy } from './actions';
@@ -808,6 +809,8 @@ function SlideEditorInner({
     policy: Extract<ActionPolicy, { kind: 'external' }>;
     link: SlideShowLink;
   } | null>(null);
+  /** What the audience screens hear of the links of the show. */
+  const [showLinks, setShowLinks] = useState(NO_LINKS);
   const [linkNotice, setLinkNotice] = useState<{ reason: string; detail: string } | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   // The monitor of the show and the presenter view, kept on this device.
@@ -1258,6 +1261,7 @@ function SlideEditorInner({
           narration: setup.narration && !recording,
           recording,
           still: showRun.still,
+          links: showLinks,
         },
         pos.zoom,
       );
@@ -1278,6 +1282,7 @@ function SlideEditorInner({
     setup.narration,
     recording,
     showRun.still,
+    showLinks,
   ]);
 
   const customShows = edit?.presenting?.customShows;
@@ -1307,6 +1312,7 @@ function SlideEditorInner({
       setCurrent(first);
       // A new show: no link is followed yet (their text is in the hyperlink colour).
       void engine.slideCommand({ cmd: 'actionResetFollowed' }).catch(() => {});
+      setShowLinks(NO_LINKS);
       setLinkAsk(null);
       setLinkNotice(null);
       showCache.clear(!!opts.record);
@@ -1456,6 +1462,8 @@ function SlideEditorInner({
   const markFollowed = useCallback(
     (link: SlideShowLink) => {
       if (!link.text || !link.key || link.history === false) return;
+      const key = link.key;
+      setShowLinks((s) => withFollowed(s, key));
       void engine
         .slideCommand({ cmd: 'actionFollowed', key: link.key })
         .then(() => showCache.stale())
@@ -1472,6 +1480,7 @@ function SlideEditorInner({
    */
   const followLink = useCallback(
     (link: SlideShowLink) => {
+      setShowLinks((s) => withHit(s, pos.slide, showCache.peek(pos.slide)?.links ?? [], link));
       const policy = actionPolicy(link);
       const clicked = (link.on ?? 'click') === 'click';
       if (policy.kind === 'blocked') {
@@ -1496,7 +1505,7 @@ function SlideEditorInner({
       if (r === 'end') endShow();
       else setPlay((x) => ({ ...x, run: r.run, pos: placed(x.pos, r.pos) }));
     },
-    [play, count, showCache, customShows, endShow, placed, markFollowed],
+    [play, pos.slide, count, showCache, customShows, endShow, placed, markFollowed],
   );
 
   /** "Open" in the show's prompt: the address goes to the host, checked once more. */
@@ -1700,6 +1709,7 @@ function SlideEditorInner({
         narration: setup.narration && !recording,
         recording,
         still: showRun.still,
+        links: showLinks,
       },
       ...(showing && pos.zoom ? { zoom: pos.zoom } : {}),
     });
@@ -1718,6 +1728,7 @@ function SlideEditorInner({
     setup.narration,
     recording,
     showRun.still,
+    showLinks,
   ]);
 
   // Live subtitles (SLIDE-REMOTE-001): speech → text through the platform's dictation provider.

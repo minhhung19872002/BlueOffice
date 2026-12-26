@@ -7,6 +7,7 @@ import { InkStrokes, zoomCss } from './showTools';
 import toolStyles from './showTools.module.css';
 import type { ShowPos } from './player';
 import { fit } from './show';
+import { LinkEcho, useFollowedLinks } from './showLinks';
 import { ShowCache, ShowStage } from './ShowStage';
 import styles from './SlideEditor.module.css';
 
@@ -151,6 +152,7 @@ export function AudienceScreen({
   children,
 }: AudienceScreenProps) {
   const { t } = useTranslation();
+  useFollowedLinks(engine, cache, info ? tools : null);
   const count = info?.pageCount ?? 0;
   const page = info?.pages[Math.min(show.slide, Math.max(0, count - 1))] ?? {
     width: 960,
@@ -200,6 +202,13 @@ export function AudienceScreen({
                 play: t('slideEditor.playMedia'),
                 unsupported: t('slideEditor.mediaUnsupported'),
               }}
+            />
+            <LinkEcho
+              engine={engine}
+              cache={cache}
+              tools={tools}
+              slide={pos.slide}
+              scale={box.width / page.width}
             />
             <InkStrokes strokes={tools?.ink ?? []} slide={page} />
           </div>

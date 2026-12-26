@@ -266,3 +266,68 @@ fn open_notes_are_read_and_worked() {
     assert!(invoke(&mut w, "Close note"));
     assert!(items(&w).iter().all(|i| !i.key.starts_with("note:")));
 }
+
+#[test]
+fn the_print_dialog_is_read_and_worked() {
+    let mut w = window(sample());
+    w.open_print(vec!["Paper maker".into(), "Second".into()], None, &Fixed);
+    show(&mut w);
+    let named = |w: &ReaderWindow, name: &str| {
+        let all = items(w);
+        let i = all
+            .iter()
+            .find(|i| i.name == name && i.key.starts_with("own:print"));
+        i.unwrap_or_else(|| {
+            panic!(
+                "{name}: {:?}",
+                all.iter().map(|i| &i.name).collect::<Vec<_>>()
+            )
+        })
+        .clone()
+    };
+    assert_eq!(named(&w, "Print").role, AccessRole::Window);
+    assert_eq!(named(&w, "Copies: 1").role, AccessRole::Edit);
+    assert_eq!(focused(&w).name, "Copies: 1");
+    assert!(named(&w, "All pages").selected && !named(&w, "Current page").selected);
+    assert!(
+        !named(&w, "Collate, check box, checked").enabled,
+        "one copy"
+    );
+    // One more copy; then Collate can be used.
+    let up = items(&w)
+        .into_iter()
+        .find(|i| i.key == "own:print:CopiesUp");
+    assert!(PdfWindow::invoke(&mut w, &up.expect("arrow").key, &Fixed));
+    show(&mut w);
+    assert!(named(&w, "Copies: 2").enabled);
+    assert!(named(&w, "Collate, check box, checked").enabled);
+    // An open list is read alone, without what it covers.
+    let box_ = named(&w, "Name: Paper maker").key;
+    assert!(PdfWindow::invoke(&mut w, &box_, &Fixed));
+    show(&mut w);
+    assert!(items(&w).iter().all(|i| i.key != "own:print:Copies"));
+    assert!(named(&w, "Paper maker").selected);
+    assert!(PdfWindow::invoke(&mut w, &named(&w, "Second").key, &Fixed));
+    show(&mut w);
+    assert_eq!(w.print_printer().as_deref(), Some("Second"));
+    // The window behind it cannot be reached.
+    let all = items(&w);
+    let tab = all.iter().find(|i| i.role == AccessRole::Tab).expect("tab");
+    assert!(!tab.enabled);
+}
+
+#[test]
+fn the_digital_id_dialogs_are_read_and_worked() {
+    let mut w = window(sample());
+    w.run_command("sign.ids", &Fixed);
+    show(&mut w);
+    let all = items(&w);
+    let front = all.iter().find(|i| i.role == AccessRole::Window);
+    let front = front.expect("dialog");
+    assert!(front.key == "own:sign0" && front.name.starts_with("Digital IDs"));
+    assert!(focused(&w).key.starts_with("own:sign0"));
+    let close = all.iter().find(|i| i.key == "own:sign0:close").expect("x");
+    assert!(PdfWindow::invoke(&mut w, &close.key, &Fixed));
+    show(&mut w);
+    assert!(items(&w).iter().all(|i| !i.key.starts_with("own:sign")));
+}

@@ -13388,6 +13388,7 @@
     "wholeWords": "Chỉ nguyên từ",
     "matchCase": "Phân biệt hoa thường",
     "ignoreMarks": "Bỏ qua dấu",
+    "sendReply": "Gửi trả lời",
     "addReply": "Thêm trả lời"
   },
   "pdfShare": {
@@ -22614,5 +22615,21 @@
     "attachments": "tệp đính kèm (chưa kiểm tra)",
     "other": "tập lệnh, tên hoặc nhãn",
     "properties": "Đã xoá các thuộc tính tài liệu có chứa những từ này."
+  },
+  "pdfRound33": {
+    "columns": "Số cột",
+    "rows": "Số hàng",
+    "objAlign": "Căn chỉnh",
+    "objCenter": "Đặt giữa",
+    "objRotate": "Xoay",
+    "objFlip": "Lật",
+    "formToFile": "Ra tệp",
+    "formByMail": "Qua email",
+    "formSubject": "Dữ liệu biểu mẫu của {{name}}",
+    "formFilled": "Đã điền {{n}} trường biểu mẫu",
+    "formFiles": "Dữ liệu biểu mẫu",
+    "rangeList": "Đặt dấu phẩy giữa các trang và khoảng trang: 1,5-9,12",
+    "rangeOpen": "Khoảng không ghi trang cuối thì tới trang cuối: 10-",
+    "rangeLabels": "Có thể gõ nhãn trang của tài liệu: i-iv"
   }
 }

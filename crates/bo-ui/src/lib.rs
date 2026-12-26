@@ -237,7 +237,8 @@ pub use input::{Input, Key, Mods};
 pub use pdf_window::PdfWindow;
 pub use popup::{set_keyboard_cues, split_access_key, Choice, Menu, MenuItem, MenuLook};
 pub use reader_impose::{
-    plan as print_plan, BookletSides, Duplex, PageOrder, Placement, PlanOptions, PrintLayout, Sheet,
+    plan as print_plan, plan_fitted as print_plan_fitted, BookletSides, Duplex, PageOrder,
+    Placement, PlanOptions, PrintLayout, Sheet,
 };
 pub use reader_print::{
     black_white, parse_pages, Orientation, Paper, PaperAnswer, PrintAction, PrintColor,

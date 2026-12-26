@@ -241,6 +241,40 @@ pub fn plan(
     sheets
 }
 
+/// Half of what fitted pages leave free of the printable area each way: 1 mm (measured on two
+/// printers, round 33).
+const EDGE: f32 = 72.0 / 25.4 / 2.0;
+
+/// [`plan`] as the PDF apps print it: pages fitted to the paper stay a little inside the
+/// printable area.
+#[must_use]
+pub fn plan_fitted(
+    pages: &[usize],
+    size_of: &dyn Fn(usize) -> (f32, f32),
+    view: Option<[f32; 4]>,
+    area: (f32, f32),
+    o: &PlanOptions,
+) -> Vec<Sheet> {
+    let fitted = match o.layout {
+        PrintLayout::Size => matches!(o.scaling, PrintScaling::Fit | PrintScaling::Shrink),
+        PrintLayout::Multiple { .. } | PrintLayout::Booklet { .. } => true,
+        PrintLayout::Tile { .. } => false,
+    };
+    if !fitted {
+        return plan(pages, size_of, view, area, o);
+    }
+    let inner = (
+        (area.0 - 2.0 * EDGE).max(1.0),
+        (area.1 - 2.0 * EDGE).max(1.0),
+    );
+    let mut sheets = plan(pages, size_of, view, inner, o);
+    for it in sheets.iter_mut().flat_map(|s| s.items.iter_mut()) {
+        it.dest[0] += EDGE;
+        it.dest[1] += EDGE;
+    }
+    sheets
+}
+
 fn one_page(
     i: usize,
     (w, h): (f32, f32),
@@ -357,8 +391,25 @@ fn tile_count(len: f32, paper: f32, overlap: f32) -> usize {
     ((len - overlap) / step).ceil().max(1.0) as usize
 }
 
+/// Columns and rows of sheets a part of `size` (points) takes at `zoom` percent.
+#[must_use]
+pub(crate) fn tile_grid(
+    size: (f32, f32),
+    area: (f32, f32),
+    zoom: u16,
+    overlap: f32,
+) -> (usize, usize) {
+    let k = f32::from(zoom.clamp(1, 1000)) / 100.0;
+    let overlap = overlap.clamp(0.0, area.0.min(area.1) / 2.0);
+    (
+        tile_count(size.0 * k, area.0, overlap),
+        tile_count(size.1 * k, area.1, overlap),
+    )
+}
+
 /// The tiles of page `i` at `zoom` percent: one sheet per tile, row by row; each prints its
-/// part of the page at the top-left of the printable area (centred when the page fits).
+/// part of the page, which lies in the middle of all its sheets (Auto-Center, as the
+/// reference's preview shows it) or begins at the top left of the first.
 #[allow(clippy::too_many_arguments)]
 fn tiles(
     i: usize,
@@ -374,24 +425,26 @@ fn tiles(
     let k = f32::from(zoom.clamp(1, 1000)) / 100.0;
     let (sw, sh) = (w * k, h * k);
     let overlap = overlap.clamp(0.0, area.0.min(area.1) / 2.0);
-    let (cols, rows) = (
-        tile_count(sw, area.0, overlap),
-        tile_count(sh, area.1, overlap),
-    );
+    let (cols, rows) = tile_grid((w, h), area, zoom, overlap);
+    // Where the page begins on the sheets laid together.
+    let free = |n: usize, paper: f32, page: f32| {
+        if o.auto_center {
+            (n as f32 * (paper - overlap) + overlap - page) / 2.0
+        } else {
+            0.0
+        }
+    };
+    let (fx, fy) = (free(cols, area.0, sw), free(rows, area.1, sh));
     let (ox, oy) = view.map_or((0.0, 0.0), |v| (v[0], v[1]));
     let mut out = Vec::with_capacity(cols * rows);
     for r in 0..rows {
         for c in 0..cols {
             // Part of the scaled page on this tile.
-            let x0 = c as f32 * (area.0 - overlap);
-            let y0 = r as f32 * (area.1 - overlap);
-            let tw = (sw - x0).min(area.0);
-            let th = (sh - y0).min(area.1);
-            let (dx, dy) = if o.auto_center && cols == 1 && rows == 1 {
-                ((area.0 - tw) / 2.0, (area.1 - th) / 2.0)
-            } else {
-                (0.0, 0.0)
-            };
+            let (gx, gy) = (c as f32 * (area.0 - overlap), r as f32 * (area.1 - overlap));
+            let (dx, dy) = ((fx - gx).max(0.0), (fy - gy).max(0.0));
+            let (x0, y0) = ((gx - fx).max(0.0), (gy - fy).max(0.0));
+            let tw = (sw - x0).min(area.0 - dx);
+            let th = (sh - y0).min(area.1 - dy);
             out.push(Sheet {
                 items: vec![Placement {
                     page: i,
@@ -424,9 +477,9 @@ fn booklet(
     let portrait = area.1 >= area.0;
     let sheet = if portrait { (area.1, area.0) } else { area };
     let half = sheet.0 / 2.0;
-    // Margins: kept free at the top, bottom and outer edge of each half (pages still meet at
-    // the fold).
-    let m = margin.max(0.0).min(half / 3.0).min(sheet.1 / 3.0);
+    // The margin is the space between the two pages, half of it at each side of the fold
+    // (measured on two printers, round 33).
+    let m = margin.max(0.0).min(half / 3.0) / 2.0;
     let side = |left: Option<usize>, right: Option<usize>| {
         let (left, right) = if right_binding {
             (right, left)
@@ -436,15 +489,14 @@ fn booklet(
         let mut items = Vec::new();
         for (slot, page) in [(0.0, left), (1.0, right)] {
             let Some(i) = page else { continue };
-            let cell = [
-                slot * half + (1.0 - slot) * m,
-                m,
-                half - m,
-                sheet.1 - 2.0 * m,
-            ];
+            let cell = [slot * (half + m), 0.0, half - m, sheet.1];
             let mut d = fit_into(size(i), cell, f32::INFINITY, true);
-            // Pages meet at the fold.
-            d[0] = if slot == 0.0 { half - d[2] } else { half };
+            // Pages meet at the fold but for the margin.
+            d[0] = if slot == 0.0 {
+                half - m - d[2]
+            } else {
+                half + m
+            };
             items.push(Placement {
                 page: i,
                 clip: None,
@@ -632,6 +684,17 @@ mod tests {
             cut_marks: true,
             labels: true,
         });
+        // Auto-Center: 270 points of the 1764 across are free on either side.
+        let c = plan(&[0], &size, None, LETTER, &o);
+        assert_eq!(c.len(), 9);
+        let (a, b) = (c[0].items[0], c[8].items[0]);
+        assert!(near(a.dest, [270.0, 342.0, 342.0, 450.0]), "{a:?}");
+        assert!(near(a.clip.expect("clip"), [0.0, 0.0, 342.0, 450.0]));
+        assert!(near(b.dest, [0.0, 0.0, 342.0, 450.0]), "{b:?}");
+        let o = PlanOptions {
+            auto_center: false,
+            ..o
+        };
         let s = plan(&[0], &size, None, LETTER, &o);
         assert_eq!(s.len(), 9);
         let first = s[0].items[0];
@@ -711,8 +774,7 @@ mod tests {
         });
         let s = plan(&[0, 1, 2, 3], &size, None, LETTER, &o);
         assert!((s[0].items[0].dest[1] + s[0].items[0].dest[3] - 396.0).abs() < 0.01);
-        // A booklet on landscape paper keeps the pages upright, meeting at the fold, inside
-        // the margin at the outer edges.
+        // A booklet on landscape paper keeps the pages upright, the margin between them.
         let o = opts(PrintLayout::Booklet {
             sides: BookletSides::Both,
             right_binding: false,
@@ -721,8 +783,41 @@ mod tests {
         let s = plan(&[0, 1, 2, 3], &size, None, (792.0, 612.0), &o);
         let (l, r) = (s[0].items[0], s[0].items[1]);
         assert!(!l.turn && !r.turn);
-        assert!((l.dest[0] + l.dest[2] - 396.0).abs() < 0.01);
-        assert!((r.dest[0] - 396.0).abs() < 0.01);
-        assert!(l.dest[1] >= 14.4 - 0.01 && l.dest[1] + l.dest[3] <= 612.0 - 14.4 + 0.01);
+        assert!((l.dest[0] + l.dest[2] - 388.8).abs() < 0.01);
+        assert!((r.dest[0] - 403.2).abs() < 0.01);
+    }
+
+    /// The zoom the reference shows for a 595 × 842 document on two printers.
+    #[test]
+    fn fitted_pages_keep_a_millimetre_of_the_printable_area() {
+        let size = |_| (595.0, 842.0);
+        let zoom = |layout, area| {
+            let s = plan_fitted(&[0, 1, 2, 3], &size, None, area, &opts(layout));
+            (s[0].items[0].dest[2] / 595.0 * 10000.0).round() / 100.0
+        };
+        let four = PrintLayout::Multiple {
+            per_sheet: 4,
+            order: PageOrder::Horizontal,
+            border: false,
+            margin: 14.4,
+            custom: None,
+        };
+        let book = PrintLayout::Booklet {
+            sides: BookletSides::Both,
+            right_binding: false,
+            margin: 14.4,
+        };
+        let near = |a: f32, b: f32| assert!((a - b).abs() < 0.015, "{a} {b}");
+        near(zoom(PrintLayout::Size, (612.0, 792.0)), 93.73);
+        near(zoom(four, (612.0, 792.0)), 46.01);
+        near(zoom(book, (792.0, 612.0)), 65.11);
+        near(zoom(PrintLayout::Size, (578.4, 824.88)), 96.73);
+        near(zoom(four, (578.4, 824.88)), 47.16);
+        near(zoom(book, (824.88, 578.4)), 67.87);
+        // A page printed at its own size stays in the middle of the paper.
+        let mut o = opts(PrintLayout::Size);
+        o.scaling = PrintScaling::Actual;
+        let s = plan_fitted(&[0], &size, None, (612.0, 792.0), &o);
+        assert_eq!(s, plan(&[0], &size, None, (612.0, 792.0), &o));
     }
 }

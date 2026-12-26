@@ -142,11 +142,24 @@ fn keep<T: Clone>(list: &mut Vec<(RowKey, T)>, key: RowKey, value: &T) {
     list.push((key, value.clone()));
 }
 
-/// `YYYY.MM.DD hh:mm:ss Z` of Unix seconds, as the reference writes dates.
+/// `YYYY.MM.DD hh:mm:ss +hh:mm` of Unix seconds in local time, as the reference writes dates.
 fn date_line(secs: u64) -> String {
-    let iso = bo_sign::iso_utc(secs);
+    let ahead = super::panels8::UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed);
+    date_line_in(secs, ahead)
+}
+
+/// [`date_line`] where clocks are `ahead` minutes ahead of UTC.
+fn date_line_in(secs: u64, ahead: i32) -> String {
+    let iso = bo_sign::iso_utc(secs.saturating_add_signed(i64::from(ahead) * 60));
+    let zone = if ahead == 0 {
+        "Z".to_owned()
+    } else {
+        let sign = if ahead < 0 { '-' } else { '+' };
+        let m = ahead.unsigned_abs();
+        format!("{sign}{:02}:{:02}", m / 60, m % 60)
+    };
     format!(
-        "{} {} Z",
+        "{} {} {zone}",
         iso.get(..10).unwrap_or("").replace('-', "."),
         iso.get(11..19).unwrap_or("")
     )
@@ -1645,11 +1658,14 @@ impl ReaderWindow {
         self.told_locked32();
         let (win, scale, caret) = (self.size, self.scale, self.ids25.caret);
         let n = self.ids25.dlg.len();
-        for (k, (f, _)) in self.ids25.dlg.iter_mut().enumerate() {
-            f.paint(p, win, scale, caret && k + 1 == n);
+        for k in 0..n {
+            if let Some((f, _)) = self.ids25.dlg.get_mut(k) {
+                f.paint(p, win, scale, caret && k + 1 == n);
+            }
+            // With its dialog: one opened over it covers both.
+            self.paint_preview32(p, k);
         }
         self.paint_sigs31(p);
-        self.paint_preview32(p);
     }
 
     /// The front dialog, for tests.

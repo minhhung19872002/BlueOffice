@@ -868,9 +868,13 @@ impl EditorWindow {
             self.design.tool = None;
             self.tools.tool = None;
         }
+        let fill_before = self.r.fill_busy33();
         self.r.run_command(cmd, m);
         self.reflow_check();
         self.drain(m);
+        if self.tool_on33() && fill_before {
+            self.r.drop_fill33();
+        }
         self.sync();
         self.r.sync_nav20(m);
     }
@@ -917,6 +921,22 @@ impl EditorWindow {
     pub(crate) fn set_tool(&mut self, t: Option<EditTool>) {
         self.edit.reset(self.r.view_mut());
         self.tool = t;
+    }
+
+    /// A tool of the editor's own is chosen.
+    fn tool_on33(&self) -> bool {
+        self.tool.is_some()
+            || self.comment.tool.is_some()
+            || self.design.tool.is_some()
+            || self.tools.tool.is_some()
+    }
+
+    /// Put the editor's own tools down.
+    pub(crate) fn put_down33(&mut self) {
+        self.set_tool(None);
+        self.comment.tool = None;
+        self.design.tool = None;
+        self.tools.tool = None;
     }
 
     /// Run `f` on the active document as an edit.
@@ -995,6 +1015,12 @@ impl EditorWindow {
             self.r.sync_signatures25();
             return self.r.sync_nav20(m) | redraw;
         }
+        // The Fill & Sign tools and their dialogs too (round 33).
+        if self.form8.is_empty() && !self.bs.open && self.r.wants_fill33(&input) {
+            let redraw = self.r.handle(input, m) | self.drain(m);
+            self.sync();
+            return redraw;
+        }
         // A press, or an open dialog of the editor, hides the ribbon tooltip (the reference
         // never shows one over its dialogs).
         if !self.form8.is_empty() || matches!(input, Input::Press { .. }) {
@@ -1064,6 +1090,7 @@ impl EditorWindow {
         let mut used = false;
         let reader_tool = self.r.current_tool();
         let reader_extra = self.r.extra_tool_on();
+        let fill_before = self.r.fill_busy33();
         if self.backstage_input(&input) {
             return true;
         }
@@ -1159,6 +1186,14 @@ impl EditorWindow {
             }
         }
         redraw |= self.drain(m);
+        if self.r.fill_busy33() && self.tool_on33() {
+            // The one chosen last stays.
+            if fill_before {
+                self.r.drop_fill33();
+            } else {
+                self.put_down33();
+            }
+        }
         self.close_next25();
         redraw |= self.reflow_check();
         self.sync();
@@ -1788,6 +1823,7 @@ impl EditorWindow {
         }
         if self.r.file_picked10(purpose, bytes)
             || self.r.file_picked24(purpose, path, bytes)
+            || self.r.file_picked11(purpose, bytes)
             || self.file_picked26(purpose, &name, bytes)
             || self.file_picked27(purpose, &name, bytes)
         {
@@ -2027,6 +2063,7 @@ impl EditorWindow {
             }
         }
         self.sync_folio29();
+        self.r.check_fill33();
         // Round 4: commands shown grey with a tooltip; the reader's Time Stamp works here.
         for (id, _) in &crate::editor_more::NOT_OFFERED {
             self.r.enabled_override.insert(*id, false);
@@ -2345,6 +2382,7 @@ impl EditorWindow {
         self.paint_form8(p);
         self.paint_colors17(p);
         self.paint_close_box(p);
+        self.r.paint_dialog11(p);
         self.r.paint_box25(p);
         self.r.paint_dialogs25(p);
         self.r.paint_print31(p);
@@ -2383,3 +2421,7 @@ impl TextMeasure for Estimate {
 pub(crate) fn inside(r: [f32; 4], x: f32, y: f32) -> bool {
     x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]
 }
+
+#[cfg(test)]
+#[path = "editor_fill33_tests.rs"]
+mod fill33_tests;

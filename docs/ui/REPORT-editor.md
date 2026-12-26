@@ -1168,3 +1168,19 @@ Còn khác: với máy in chỉ in một mặt, bản đối chiếu làm mờ P
 giấy sang Portrait, của ta giữ Auto; chọn Booklet rồi về Scale thì in hai mặt vẫn bật. Chưa có mục Allow multiple instances (chỉ biến `BLUEOFFICE_MULTI`).
 Đính chính vòng 31: Fill & Sign của BlueEditor chỉ điền trường biểu mẫu, không có thẻ Fill & Sign nên cũng không có Manage Signatures. Chưa kiểm: To Image JPEG,
 JPEG 2000, TIFF, BMP; Tile Large Pages; Print as image và Current view trong ứng dụng.
+
+## Vòng 33 (2026-12-26): cột Comments, Fill & Sign, nhiều cửa sổ, menu đối tượng
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf33-*.png`.
+
+- Cột Comments như bản đối chiếu: mở/thu tất cả, trước/sau, sắp xếp, tìm, lọc, nhóm theo trang, thẻ có tác giả và ngày cùng dòng, ô đánh dấu,
+  trả lời với nút OK. Trước đây chỉ có danh sách đơn giản, không trả lời được từ cột này.
+- Fill & Sign là thẻ riêng như BlueReader: các dấu, Add Text, tạo và quản lý chữ ký.
+- Preferences › Documents › Allow multiple instances: bật thì lần mở thứ hai có cửa sổ riêng, tắt thì thành thẻ (đã thử cả hai).
+- Menu chuột phải của Edit Object gom Align, Center, Distribute, Rotate, Flip thành menu con, có vạch chia nhóm.
+- Clip Path: dòng hướng dẫn mất sau khi vẽ xong. Cross References: biểu tượng và các dòng có tên cho trình đọc màn hình.
+- Hộp In, tệp đã khoá, Sign Document, biểu mẫu và trình đọc màn hình: như BlueReader (`REPORT-reader.md`, vòng 33).
+
+Còn khác: menu đối tượng chưa có Arrange, Size, Shear, Edit Using và Set Current Properties as Default; Clip Path chỉ có hình chữ nhật (bản đối chiếu có thêm elip,
+đa giác, đường cong, vẽ tay); Cross References liệt kê liên kết trong tệp, bản đối chiếu dùng cột đó cho tham chiếu giữa các tệp; câu trả lời
+không chọn riêng được trong thẻ; Margins của Multiple Pages có ô đánh dấu. Chưa có From Scanner, Recognize Text, Tracker và duyệt chung.

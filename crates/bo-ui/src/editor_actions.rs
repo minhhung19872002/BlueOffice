@@ -133,14 +133,10 @@ impl EditorWindow {
     pub(crate) fn action(&mut self, cmd: &str, m: &dyn TextMeasure) -> bool {
         match cmd {
             "form.fill" => {
-                self.set_tool(None);
+                // The Fill & Sign tab, as in the reference (round 33); fields show again.
+                self.put_down33();
                 self.x.plain_fields = false;
-                let msg = if self.fields().is_empty() {
-                    self.t("pdfEditor.noFields")
-                } else {
-                    String::new()
-                };
-                self.set_status(&msg);
+                self.r.run_command("prot.fillSign", m);
             }
             "form.highlight" => self.x.plain_fields = !self.x.plain_fields,
             "form.reset" => {

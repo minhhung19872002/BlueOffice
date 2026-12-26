@@ -198,10 +198,9 @@ pub fn run(editor: bool) -> Result<(), String> {
     if let Some(f) = ids_file() {
         window.set_ids_file(f);
     }
-    if app == "BlueReader" {
-        if let Some((f, bytes)) = sigs_file().and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
-            window.file_picked("sigs11", &f, &bytes);
-        }
+    // Signatures of Fill & Sign: the same in both apps, as the digital IDs are.
+    if let Some((f, bytes)) = sigs_file().and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
+        window.file_picked("sigs11", &f, &bytes);
     }
     for abs in files {
         if window.show_open(&abs) {
@@ -1331,7 +1330,7 @@ fn print_job(
     let [mt, mb, ml, mr] = s.margins;
     let plan = |area: (f32, f32)| {
         let inner = ((area.0 - ml - mr).max(36.0), (area.1 - mt - mb).max(36.0));
-        let mut sheets = bo_ui::print_plan(&s.pages, &size_of, s.view, inner, &plan_opts);
+        let mut sheets = bo_ui::print_plan_fitted(&s.pages, &size_of, s.view, inner, &plan_opts);
         for sheet in &mut sheets {
             for item in &mut sheet.items {
                 item.dest[0] += ml;

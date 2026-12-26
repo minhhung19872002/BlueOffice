@@ -36,7 +36,7 @@ impl Default for SignLook {
         Self {
             name: String::new(),
             graphic: Graphic::Name,
-            lines: [true, true, true, false, false],
+            lines: [true, true, true, true, false],
             labels: true,
         }
     }

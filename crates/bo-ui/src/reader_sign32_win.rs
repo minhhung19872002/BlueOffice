@@ -35,6 +35,8 @@ pub(crate) struct Sign32 {
     /// Files to sign together.
     files: Vec<PathBuf>,
     preview: Option<(String, Preview)>,
+    /// The one of a dialog with another over it.
+    under33: Option<(String, Preview)>,
 }
 
 /// An appearance ready to be drawn: outlines in its own box (y down) and its picture.
@@ -949,16 +951,16 @@ impl ReaderWindow {
 
     // ---- Preview -------------------------------------------------------------------------------
 
-    /// The appearance the front dialog asks for, made again only when something changed.
-    fn preview32(&mut self) -> Option<(Preview, [f32; 4], [f32; 4], f32)> {
-        let n = self.ids25.dlg.len();
-        let (f, d) = self.ids25.dlg.last()?;
+    /// The appearance dialog `n` asks for, made again only when something changed.
+    fn preview32(&mut self, n: usize) -> Option<(Preview, [f32; 4], [f32; 4], f32)> {
+        let front = n + 1 == self.ids25.dlg.len();
+        let (f, d) = self.ids25.dlg.get(n)?;
         // The appearance dialog stands over the Sign Document dialog.
         let (sign, target, look, shown) = match d {
             Dlg::Sign(t, _) if *t != Target::Invisible => {
                 (f, t, self.look32(f.pick("look")), SHOWN)
             }
-            Dlg::Look32(_) => match self.ids25.dlg.get(n.checked_sub(2)?)? {
+            Dlg::Look32(_) => match self.ids25.dlg.get(n.checked_sub(1)?)? {
                 (s, Dlg::Sign(t, _)) => (s, t, read_look(f), SHOWN_LOOK),
                 _ => return None,
             },
@@ -982,7 +984,14 @@ impl ReaderWindow {
         let location = sign.text("location");
         let (frame, k) = (f.frame, f.frame[2] / f.size.0.max(1.0));
         let key = format!("{look:?}|{size:?}|{name}|{subject}|{reason}|{location}");
-        if self.ids25.sign32.preview.as_ref().map(|p| &p.0) != Some(&key) {
+        let kept = |s: &Sign32| {
+            let p = if front { &s.preview } else { &s.under33 };
+            p.as_ref().filter(|p| p.0 == key).map(|p| p.1.clone())
+        };
+        if let Some(p) = kept(&self.ids25.sign32) {
+            return Some((p, shown, frame, k));
+        }
+        let made = {
             let date = date_line(now_secs());
             let facts = Facts {
                 name: &name,
@@ -992,19 +1001,24 @@ impl ReaderWindow {
                 subject: &subject,
             };
             let (big, lines) = self.look_text32(&look, &facts);
-            let made = make_preview(&look, size, &big, &lines).unwrap_or_else(|e| Preview {
+            make_preview(&look, size, &big, &lines).unwrap_or_else(|e| Preview {
                 size,
                 error: self.bad_picture32(&e),
                 ..Preview::default()
-            });
-            self.ids25.sign32.preview = Some((key, made));
-        }
-        let p = self.ids25.sign32.preview.as_ref()?.1.clone();
-        Some((p, shown, frame, k))
+            })
+        };
+        let s = &mut self.ids25.sign32;
+        let place = if front {
+            &mut s.preview
+        } else {
+            &mut s.under33
+        };
+        *place = Some((key, made.clone()));
+        Some((made, shown, frame, k))
     }
 
-    /// The preview, over the front dialog.
-    pub(super) fn paint_preview32(&mut self, p: &mut dyn Painter) {
+    /// The preview, over dialog `n`.
+    pub(super) fn paint_preview32(&mut self, p: &mut dyn Painter, n: usize) {
         // The open list of a box above the preview lies over it; the reasons open below it.
         let over = |f: &Form| {
             let open = f.list.and_then(|i| f.ctls.get(i));
@@ -1016,10 +1030,10 @@ impl ReaderWindow {
                 })
             )
         };
-        if self.ids25.dlg.last().is_some_and(|(f, _)| over(f)) {
+        if self.ids25.dlg.get(n).is_some_and(|(f, _)| over(f)) {
             return;
         }
-        let Some((look, shown, frame, k)) = self.preview32() else {
+        let Some((look, shown, frame, k)) = self.preview32(n) else {
             return;
         };
         let area = [
@@ -1041,11 +1055,6 @@ impl ReaderWindow {
     }
 
     // ---- Locked documents ----------------------------------------------------------------------
-
-    /// A signature of the active document allows no change.
-    pub(super) fn sealed32(&self) -> bool {
-        self.view().is_some_and(|v| v.doc().sealed())
-    }
 
     /// An edit of a locked document was taken back: say so once, and show the page as it is.
     pub(crate) fn told_locked32(&mut self) {

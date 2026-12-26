@@ -739,12 +739,24 @@ impl PdfDocument {
         }
         if self.changed.is_empty() {
             // Nothing new, or the bytes of a save that could not be written.
-            self.edit.edits = 0;
+            self.edit.counted += std::mem::take(&mut self.edit.edits);
             return Ok(self.bytes.to_vec());
         }
         self.compress_changed();
         let out = crate::write::incremental(&self.bytes, &self.doc, &self.changed)?;
         self.saved(out.clone());
         Ok(out)
+    }
+
+    /// The bytes [`PdfDocument::save`] would write, for a copy (another file, a part of a
+    /// portfolio, the printer): the document stays as changed, or not, as it was.
+    pub fn snapshot(&self) -> Result<Vec<u8>, String> {
+        if self.edit.structural {
+            return self.snapshot_full(crate::SaveOptions::default());
+        }
+        if self.changed.is_empty() {
+            return Ok(self.bytes.to_vec());
+        }
+        crate::write::incremental(&self.bytes, &self.doc, &self.changed)
     }
 }

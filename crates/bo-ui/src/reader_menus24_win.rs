@@ -614,6 +614,22 @@ impl ReaderWindow {
                     false,
                 ),
             ],
+            "form.export" => vec![
+                (
+                    "form.exportFile33",
+                    "pdfRound33.formToFile",
+                    Some("export"),
+                    false,
+                    false,
+                ),
+                (
+                    "form.exportMail33",
+                    "pdfRound33.formByMail",
+                    Some("mail"),
+                    false,
+                    false,
+                ),
+            ],
             "form.toSheet" => vec![
                 (
                     "form.toSheet",
@@ -675,6 +691,11 @@ impl ReaderWindow {
         let panel = |p: Panel| self.panel_shown() == Some(p);
         let rows: Vec<Row24> = match &cmd[SUB24.len().min(cmd.len())..] {
             "insertPages" => return Self::insert_rows26(),
+            name if name.starts_with("obj") => {
+                let rows = crate::editor_arrange::cascade33(name).unwrap_or_default();
+                let rows = rows.iter().map(|&(c, k)| (c, k, None, false, false));
+                return (rows.collect(), Vec::new());
+            }
             "comments" => vec![
                 (
                     "comments24.show",
@@ -1090,7 +1111,7 @@ impl ReaderWindow {
         true
     }
 
-    fn doc_stem24(&self) -> String {
+    pub(super) fn doc_stem24(&self) -> String {
         let name = self
             .tabs
             .get(self.active)
@@ -1200,6 +1221,7 @@ impl ReaderWindow {
         bytes: &[u8],
     ) -> bool {
         match purpose {
+            "form33" => self.import_form33(bytes),
             "clipboardImage" if std::mem::take(&mut self.m24.clip_stamp) => {
                 self.clip_stamp24(bytes);
             }

@@ -432,6 +432,7 @@ import {
   type MasterState,
 } from './masterView';
 import masterStyles from './masterView.module.css';
+import { useMasterTabInFront } from './masterFront';
 import { NotesPageView } from './notesPage';
 import { OutlineView } from './outlineView';
 import { PeerBadges, peersBySlide } from './peerBadges';
@@ -5240,6 +5241,11 @@ function SlideEditorInner({
     loadPalette,
     loadSmartArtPreviews,
   ]);
+  useMasterTabInFront(
+    state.masterView ? 'slideMaster' : state.pageMaster ? 'pageMaster' : null,
+    ribbonTab,
+    setRibbonTab,
+  );
   const ribbonTabs: RibbonTab[] = useMemo(() => {
     const rc = ribbonContext;
     const { item } = rc;

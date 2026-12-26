@@ -1818,7 +1818,7 @@ pub struct Presentation {
     /// Themes.
     pub themes: Vec<Theme>,
     /// §19.2.1.8 defaultTextStyle.
-    pub default_text_style: Option<ListStyle>,
+    pub default_text_style: Option<Box<ListStyle>>,
     /// presentation.xml part info (rels other than masters/slides are kept here).
     pub info: PartInfo,
     /// presentation.xml unmodelled children (notesMasterIdLst, extLst, …).

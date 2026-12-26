@@ -312,7 +312,7 @@ test.describe('Home › Borders and alignment', () => {
     await cmd(page, 'format.indentInc').click();
     await expect(cmd(page, 'format.alignLeft')).toHaveAttribute('aria-pressed', 'true');
     const d = await formatCells(page, 'B6', 'Căn lề');
-    await expect(d.getByLabel('Thụt lề')).toHaveValue('1');
+    await expect(d.getByRole('spinbutton', { name: 'Thụt lề' })).toHaveValue('1');
     await page.keyboard.press('Escape');
     // Orientation › Rotate text up: 90°.
     await cmd(page, 'format.orientation').click();

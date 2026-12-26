@@ -46,6 +46,7 @@ fn note_doc(main: &Document, blocks: Vec<Block>) -> Document {
         numbering: main.numbering.clone(),
         media: main.media.clone(),
         default_tab_stop: main.default_tab_stop,
+        theme_fonts: main.theme_fonts.clone(),
         ..Document::default()
     }
 }
@@ -110,14 +111,14 @@ impl Engine {
         sub.set_author(s.author());
         sync_tracking(&mut sub, s);
         let version = sub.version();
-        self.note = Some(NoteEdit {
+        self.note = Some(Box::new(NoteEdit {
             endnote,
             id,
             page,
             sub,
             original,
             version,
-        });
+        }));
         Ok(())
     }
 

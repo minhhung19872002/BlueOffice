@@ -133,7 +133,11 @@ export function CustomFilterDialog({
         {rows.map((c, i) => (
           <div key={i}>
             {i === 1 && (
-              <div className={css.row} role="radiogroup" aria-label={t('sheetDlg.filter.join')}>
+              <div
+                className={css.filterRow}
+                role="radiogroup"
+                aria-label={t('sheetDlg.filter.join')}
+              >
                 {[true, false].map((a) => (
                   <DialogField
                     key={String(a)}
@@ -151,7 +155,7 @@ export function CustomFilterDialog({
                 ))}
               </div>
             )}
-            <div className={css.row}>
+            <div className={css.filterRow}>
               <select
                 aria-label={t('sheetDlg.filter.operator', { n: i + 1 })}
                 data-testid={`custom-filter-op-${i}`}
@@ -510,7 +514,7 @@ export function FilterMenu({
       />
     );
   return (
-    <Popover x={x} y={y} onClose={onClose} testId="filter-menu">
+    <Popover x={x} y={y} onClose={onClose} testId="filter-menu" dialog={t('sheetDlg.filter.menu')}>
       <div className={styles.filterMenu}>
         <FlyMenu
           lines={lines}

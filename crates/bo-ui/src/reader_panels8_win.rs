@@ -16,7 +16,10 @@ use crate::{Input, Key, Painter, TextMeasure, TextStyle};
 use bo_pdfread::{Annot, AnnotKind, CommentThread};
 use bo_render::{PathSeg, Rgba};
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
+
+#[path = "reader_cards33_win.rs"]
+mod cards33;
 
 /// Group bands of the comment list and the separator rule.
 const BAND: Rgba = Rgba(230, 233, 240, 255);
@@ -115,6 +118,10 @@ pub(crate) enum Hit {
     More,
     /// The Add Reply box of the selected card.
     ReplyBox,
+    /// The button that sends the typed reply.
+    SendReply,
+    /// The box that marks the selected comment (BlueEditor).
+    Mark,
     Layer(usize),
     Attachment(usize),
     /// An article thread (round 25).
@@ -334,13 +341,34 @@ fn civil(days: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// The date shown on a card: the time for today's comments, else the date (as the reference).
+/// The date shown on a card: the time for comments made since the program started, else the
+/// date (as the reference: a comment read from a file has its date, today's as well).
 fn shown_date(raw: &str) -> String {
+    shown_since(raw, STARTED.load(Ordering::Relaxed))
+}
+
+/// Local time of day the program started: YYYYMMDDHHmm.
+static STARTED: AtomicI64 = AtomicI64::new(0);
+
+fn shown_since(raw: &str, start: i64) -> String {
     let (d, t) = split_date(raw);
-    if !d.is_empty() && d == today() {
+    let local = local_date(raw, UTC_OFFSET.load(Ordering::Relaxed));
+    let made = local.strip_prefix("D:").unwrap_or(&local);
+    let made = made.get(..12).and_then(|s| s.parse::<i64>().ok());
+    if !d.is_empty() && d == today() && made.is_some_and(|m| m >= start) {
         t
     } else {
         d
+    }
+}
+
+/// [`shown_date`] in the editor: month/day/year.
+fn card_date(raw: &str) -> String {
+    let d = shown_date(raw);
+    let mut p = d.split('-').map(|n| n.trim_start_matches('0'));
+    match (p.next(), p.next(), p.next()) {
+        (Some(y), Some(m), Some(day)) => format!("{m}/{day}/{y}"),
+        _ => d,
     }
 }
 
@@ -411,6 +439,8 @@ impl ReaderWindow {
     /// Set the local time offset from UTC in minutes (dates of the comment list).
     pub fn set_local_offset(minutes: i32) {
         UTC_OFFSET.store(minutes, Ordering::Relaxed);
+        let now: String = local_now().chars().filter(char::is_ascii_digit).collect();
+        STARTED.store(now.parse().unwrap_or(0), Ordering::Relaxed);
     }
 
     /// Logical pixels of a length measured at 125 %.
@@ -418,12 +448,17 @@ impl ReaderWindow {
         self.px(v125 / 1.25)
     }
 
-    /// Whether the round 8 panels draw `panel` (BlueEditor keeps its own comment list).
-    pub(crate) fn panel8(&self, panel: Panel) -> bool {
+    /// Whether the round 8 panels draw `panel`.
+    pub(crate) fn panel8(panel: Panel) -> bool {
         matches!(
             panel,
-            Panel::Layers | Panel::Attachments | Panel::Security | Panel::Fields | Panel::Articles
-        ) || (self.profile.is_none() && panel == Panel::Comments)
+            Panel::Comments
+                | Panel::Layers
+                | Panel::Attachments
+                | Panel::Security
+                | Panel::Fields
+                | Panel::Articles
+        )
     }
 
     /// The panel a new document opens with: Attachments when it has embedded files or asks
@@ -917,6 +952,11 @@ impl ReaderWindow {
         };
         p.fill_rect(sb[0], sb[1], sb[2], sb[3], edge);
         p.fill_rect(sb[0] + 1.0, sb[1] + 1.0, sb[2] - 2.0, sb[3] - 2.0, WHITE);
+        let editor = self.profile.is_some();
+        if editor && !self.panels8.search_focus {
+            // The reference editor's boxes stand on a darker line.
+            p.fill_rect(sb[0], sb[1] + sb[3] - 1.0, sb[2], 1.0, DIM);
+        }
         let ms = self.q(17.0);
         reader_icons::draw(
             p,
@@ -995,7 +1035,7 @@ impl ReaderWindow {
         // Groups and cards.
         let list_top = r[1] + self.q(142.0);
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));
-        let mut y = r[1] + self.q(150.0) - scroll;
+        let mut y = r[1] + self.q(if editor { 148.0 } else { 150.0 }) - scroll;
         let cx0 = r[0] + self.q(11.0);
         let cw = r[2] - self.q(23.0) - self.bar_room31();
         let sort = self.panels8.sort;
@@ -1014,9 +1054,10 @@ impl ReaderWindow {
         let bottom = r[1] + r[3];
         for (gi, (key, label, items)) in groups.into_iter().enumerate() {
             let open = self.group_open(&key, gi == 0);
-            let gh = self.q(34.0);
+            let gh = self.q(if editor { 38.0 } else { 34.0 });
             if y < bottom && y + gh > list_top {
-                p.path(&rounded(cx0, y, cw, gh, 2.0), Some(BAND), None);
+                let band = if editor { cards33::EDGE } else { BAND };
+                p.path(&rounded(cx0, y, cw, gh, 2.0), Some(band), None);
                 let gc = y + gh / 2.0;
                 if sort == SortBy::Color {
                     let c = items[0].0.comment.color;
@@ -1057,6 +1098,10 @@ impl ReaderWindow {
             }
             y += self.q(8.0);
             for (th, state) in items {
+                if editor {
+                    y += self.card33(p, [cx0, y, cw], (list_top, bottom), &th, &state);
+                    continue;
+                }
                 let a = &th.comment;
                 let text_w = cw - self.q(24.0);
                 let per = body.size * 0.52;
@@ -1108,10 +1153,14 @@ impl ReaderWindow {
                         items8.push((cur, date_x, d, 2));
                     }
                 }
-                // Selected: an Add Reply box (30 px, 28 px under the last line, 6 px in).
+                // Selected: an Add Reply box (30 px, 28 px under the last line, 6 px in); it
+                // grows by 33 px a line and leaves room for its button (round 33).
+                let typed = self.panels8.reply.clone().unwrap_or_default();
+                let reply_lines = wrap(&typed, per * 1.05, cw - self.q(55.0), 99);
                 let reply_box = is_sel.then(|| {
                     let top = cur + self.q(25.0);
-                    [cx0 + self.q(6.0), y + top, cw - self.q(12.0), self.q(30.0)]
+                    let h = 30.0 + 33.0 * (reply_lines.len() - 1) as f32;
+                    [cx0 + self.q(6.0), y + top, cw - self.q(12.0), self.q(h)]
                 });
                 let h = match reply_box {
                     Some(b) => b[1] - y + b[3] + self.q(13.0),
@@ -1168,17 +1217,23 @@ impl ReaderWindow {
                         p.fill_rect(b[0], b[1], b[2], b[3], edge);
                         p.fill_rect(b[0] + 1.0, b[1] + 1.0, b[2] - 2.0, b[3] - 2.0, WHITE);
                         let st = self.style(13.5, false);
-                        let typed = self.panels8.reply.clone().unwrap_or_default();
                         let tx = b[0] + self.q(7.0);
+                        let mut mid = b[1] + self.q(15.0);
                         if typed.is_empty() {
                             let hint = self.t("pdfPanels.addReply");
-                            self.line8(p, &hint, tx, b[1] + b[3] / 2.0, st, DIM);
-                        } else {
-                            self.line8(p, &typed, tx, b[1] + b[3] / 2.0, st, INK);
+                            self.line8(p, &hint, tx, mid, st, DIM);
+                        }
+                        for (k, l) in reply_lines.iter().enumerate() {
+                            mid = b[1] + self.q(15.0 + 33.0 * k as f32);
+                            self.line8(p, l, tx, mid, st, INK);
                         }
                         if focus {
-                            let w = self.width_of(&typed, st);
-                            p.fill_rect((tx + w).round(), b[1] + 6.0, 1.0, b[3] - 12.0, INK);
+                            let last = reply_lines.last().map_or("", String::as_str);
+                            let (w, h) = (self.width_of(last, st), self.q(18.0));
+                            p.fill_rect((tx + w).round(), (mid - h / 2.0).round(), 1.0, h, INK);
+                        }
+                        if !typed.trim().is_empty() {
+                            self.send_button33(p, b);
                         }
                         self.panels8.rows.push((b, Hit::ReplyBox));
                     }
@@ -1289,7 +1344,7 @@ impl ReaderWindow {
         let Some(panel) = self.panel_open() else {
             return;
         };
-        if !self.panel8(panel) {
+        if !Self::panel8(panel) {
             return;
         }
         let mut words: Vec<(String, TextStyle)> = Vec::new();
@@ -1311,6 +1366,15 @@ impl ReaderWindow {
                 for (th, s) in self.comments8() {
                     words.push((shown_date(&th.comment.modified), date));
                     words.push((th.comment.author.clone(), author));
+                    if self.profile.is_some() {
+                        let st = self.style(13.0, false);
+                        for a in th.replies.iter().chain([&th.comment]) {
+                            words.push((a.author.clone(), st));
+                            words.push((self.t(kind_label(a.kind)), st));
+                            words.push((shown_date(&a.modified), st));
+                        }
+                        words.push((self.t("pdfReader.ok"), self.style(13.5, false)));
+                    }
                     words.push((th.replies.len().to_string(), date));
                     if let Some(rv) = &s.review {
                         words.push((self.t(&format!("pdfPanels.state{rv}")), date));
@@ -1400,7 +1464,7 @@ impl ReaderWindow {
         if self.covered24() {
             return None;
         }
-        let panel = self.panel_open().filter(|p| self.panel8(*p));
+        let panel = self.panel_open().filter(|p| Self::panel8(*p));
         let Some(panel) = panel else {
             self.panels8.search_focus = false;
             return None;
@@ -1485,6 +1549,8 @@ impl ReaderWindow {
                         let items = self.comment_menu8();
                         self.menu_at(items, [x, y, 0.0, 0.0], "comment");
                     }
+                    Some(Hit::SendReply) => self.add_reply8(),
+                    Some(Hit::Mark) => self.run_command("comment.mark", m),
                     Some(Hit::ReplyBox) => {
                         if self.panels8.reply.is_none() {
                             self.panels8.reply = Some(String::new());
@@ -1535,8 +1601,12 @@ impl ReaderWindow {
                 self.panels8.reply = None;
                 Some(true)
             }
-            Input::Key(Key::Enter, _) if self.panels8.reply.is_some() => {
-                self.add_reply8();
+            // Enter begins a line, as in the reference; the button or Ctrl+Enter sends.
+            Input::Key(Key::Enter, mods) if self.panels8.reply.is_some() => {
+                match self.panels8.reply.as_mut() {
+                    Some(r) if !mods.ctrl => r.push('\n'),
+                    _ => self.add_reply8(),
+                }
                 Some(true)
             }
             Input::Text(s) if self.panels8.search_focus => {
@@ -1559,6 +1629,27 @@ impl ReaderWindow {
             }
             _ => None,
         }
+    }
+
+    /// The button of the reply box `b`: a filled circle with an arrow up, at the lower right.
+    fn send_button33(&mut self, p: &mut dyn Painter, b: [f32; 4]) {
+        let r = self.q(10.0);
+        let (x, y) = (b[0] + b[2] - self.q(15.0), b[1] + b[3] - self.q(15.0));
+        p.path(&circle(x, y, r), Some(self.theme.accent), None);
+        let (top, wing) = (y - self.q(4.5), self.q(3.5));
+        p.path(
+            &[
+                PathSeg::M(x, y + self.q(4.5)),
+                PathSeg::L(x, top),
+                PathSeg::M(x - wing, top + wing),
+                PathSeg::L(x, top),
+                PathSeg::L(x + wing, top + wing),
+            ],
+            None,
+            Some((WHITE, self.q(1.6))),
+        );
+        let at = [x - r, y - r, 2.0 * r, 2.0 * r];
+        self.panels8.rows.push((at, Hit::SendReply));
     }
 
     /// Add the reply typed in the selected card's box (one undo step, saved like any edit).
@@ -2421,6 +2512,14 @@ mod tests {
         press(&mut w, b);
         w.handle(Input::Text("Thanks".into()), &Fixed);
         w.handle(Input::Key(Key::Enter, crate::Mods::default()), &Fixed);
+        w.handle(Input::Text("Bye".into()), &Fixed);
+        paint(&mut w);
+        let place =
+            |w: &ReaderWindow, h: &Hit| w.panels8.rows.iter().find(|r| r.1 == *h).map(|r| r.0);
+        let grown = place(&w, &Hit::ReplyBox).expect("box");
+        assert!(grown[3] > b[3], "a line more");
+        let send = place(&w, &Hit::SendReply).expect("button");
+        press(&mut w, send);
         let replies: Vec<String> = w
             .comments8()
             .into_iter()
@@ -2431,7 +2530,7 @@ mod tests {
             .into_iter()
             .map(|r| r.contents)
             .collect();
-        assert_eq!(replies, vec!["Thanks".to_owned()]);
+        assert_eq!(replies, vec!["Thanks\nBye".to_owned()]);
     }
 
     #[test]
@@ -2453,5 +2552,14 @@ mod tests {
         let w = wrap("one two three four five six", 1.0, 9.0, 2);
         assert_eq!(w, vec!["one two".to_owned(), "three...".to_owned()]);
         assert_eq!(today().len(), 10);
+        // Today's comment: its time when made since the start, else its date.
+        let day = today().replace('-', "");
+        let raw = format!("D:{day}093005Z");
+        let at = |hm: &str| format!("{day}{hm}").parse::<i64>().expect("time");
+        assert_eq!(shown_since(&raw, at("0930")), "9:30:05 AM");
+        assert_eq!(shown_since(&raw, at("0931")), today());
+        assert_eq!(card_date("D:20261120093000Z"), "11/20/2026");
+        assert_eq!(card_date("D:20260103093000Z"), "1/3/2026");
+        assert_eq!(card_date(""), "");
     }
 }

@@ -176,12 +176,22 @@ test('slide: equation shape, inking and embedded object tabs', async ({ page }) 
   await openSlideDeck(page, equationDeck);
   const equation = ribbon(page).locator('[data-context-group="equation"]');
   await expect(equation).toHaveCount(0);
-  // The equation text box (4 in, 4 in; 5 × 1 in): its tab appears and activates.
+  // The equation text box (4 in, 4 in; 5 × 1 in) has no fill: a click inside it but below the
+  // glyphs goes through (measured on the reference app: they end at 313 pt) …
   await clickSlide(page, 468, 324);
+  await expect(page.getByTestId('handle-se')).toHaveCount(0);
+  await expect(equation).toHaveCount(0);
+  // … and one on the equation takes the shape: its tab appears and activates.
+  await clickSlide(page, 468, 302);
   await expect(equation).toContainText('Công cụ phương trình');
   await expect(activeTab(page)).toHaveText('Phương trình');
   await expect(cmd(page, 'arrange.front')).toBeVisible();
   // The title holds no equation.
+  await clickSlide(page, 100, 40);
+  await expect(equation).toHaveCount(0);
+  // The box above comes in mc:AlternateContent, as other software writes equations.
+  await clickSlide(page, 468, 158);
+  await expect(activeTab(page)).toHaveText('Phương trình');
   await clickSlide(page, 100, 40);
   await expect(equation).toHaveCount(0);
 

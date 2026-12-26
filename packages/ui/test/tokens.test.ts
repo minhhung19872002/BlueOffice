@@ -216,6 +216,12 @@ describe('desktop window chrome (ADR-0016)', () => {
     expect(theme).toContain('--bo-chrome-band-bg: var(--bo-app-accent-strong);');
   });
 
+  it('text on the light grey desktop ribbon reaches AA', () => {
+    const { doc, sheet, slide } = ACCENTS.light;
+    const texts = [doc.text, sheet.text, slide.text, THEMES.light.text, THEMES.light['text-muted']];
+    for (const c of texts) expect(contrast(c, '#f3f3f3'), c).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('the close button keeps its white glyph at AA on hover and press', () => {
     expect(contrast(CAPTION_CLOSE.text, CAPTION_CLOSE.bg)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(CAPTION_CLOSE.text, CAPTION_CLOSE.active)).toBeGreaterThanOrEqual(4.5);

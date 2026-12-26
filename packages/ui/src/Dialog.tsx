@@ -16,6 +16,8 @@ export interface DialogProps {
   testId?: string;
   /** Rows and margins of a desktop settings dialog: small text, pages on a grey ground. */
   dense?: boolean;
+  /** Stays open beside the page, which goes on working; Esc closes it only from inside. */
+  modeless?: boolean;
 }
 
 /** Dragging the title moves the dialog; its title always stays within reach. */
@@ -47,7 +49,7 @@ function moveDialog(e: PointerEvent<HTMLElement>): void {
   window.addEventListener('pointercancel', up);
 }
 
-/** Modal dialog (Radix Dialog): focus trap, Escape to close, labelled title. */
+/** Dialog (Radix Dialog), modal unless `modeless`: focus trap, Escape to close, labelled title. */
 export function Dialog({
   open,
   onOpenChange,
@@ -57,6 +59,7 @@ export function Dialog({
   width,
   testId,
   dense,
+  modeless,
 }: DialogProps) {
   const labels = useDialogLabels();
   // WCAG 2.4.3: when the dialog goes away, the keyboard goes back to what had focus when it
@@ -76,16 +79,22 @@ export function Dialog({
     };
   }, [open]);
   return (
-    <RD.Root open={open} onOpenChange={onOpenChange}>
+    <RD.Root open={open} onOpenChange={onOpenChange} modal={!modeless}>
       <RD.Portal>
-        <RD.Overlay className={styles.overlay} />
+        {!modeless && <RD.Overlay className={styles.overlay} />}
         <RD.Content
-          className={styles.content}
+          className={modeless ? `${styles.content} ${styles.modeless}` : styles.content}
           style={{ width: width ?? 420 }}
           data-testid={testId}
           data-dense={dense || undefined}
           aria-describedby={undefined}
+          data-f6-region={modeless ? 'window' : undefined}
           onKeyDown={dialogKeyDown}
+          onInteractOutside={modeless ? (e) => e.preventDefault() : undefined}
+          onEscapeKeyDown={(e) => {
+            const within = e.target instanceof Element && e.target.closest('[role="dialog"]');
+            if (modeless && !within) e.preventDefault();
+          }}
           onOpenAutoFocus={(e) => {
             // The first field, its text selected, when the dialog names one.
             const el = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(

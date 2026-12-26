@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -157,4 +157,43 @@ test('BlueSlide: Ctrl+S in the notes saves them; New asks about unsaved changes'
   await expect(dialog).toHaveCount(0);
   await expect(page.getByTestId('thumb-1')).toBeVisible();
   expect(await asksOnClose(page)).toBe(true);
+});
+
+test('BlueSlide: views, panes, zoom and settings alone never bring the question', async ({
+  page,
+}) => {
+  await page.goto('/slide');
+  await openPresentation(page, deck);
+  await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \//);
+  const run = async (id: string) => {
+    await page.locator(`[data-command="${id}"]`).first().click();
+    // The answer of the engine is in before the page is asked.
+    await expect(page.getByTestId('slide-status')).toBeVisible();
+    await page.waitForTimeout(150);
+    expect(await asksOnClose(page), id).toBe(false);
+  };
+  await page.getByRole('tab', { name: 'Xem', exact: true }).click();
+  // On and off again; none of them is written to the file.
+  for (const id of ['view.ruler', 'view.gridlines', 'view.guides', 'view.notes'])
+    for (let i = 0; i < 2; i++) await run(id);
+  for (const id of ['view.outline', 'view.sorter', 'view.notesPage', 'view.normal']) await run(id);
+  await run('view.slideMaster');
+  await run('master.close');
+
+  // Another slide, a selection, its pane, the zoom.
+  await page.getByTestId('thumb-1').click();
+  await page.getByTestId('slide-overlay').click({ position: { x: 200, y: 80 } });
+  await page.keyboard.press('Alt+F10');
+  await expect(page.getByTestId('selection-pane')).toBeVisible();
+  await page.keyboard.press('Alt+F10');
+  await page.getByTestId('status-zoom-slider').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('slide-stage')).toHaveAttribute('data-zoomed', 'true');
+  expect(await asksOnClose(page)).toBe(false);
+
+  // A new presentation opens without a question.
+  await page.getByTestId('thumb-0').click();
+  await page.keyboard.press('Control+n');
+  await expect(page.getByTestId('thumb-1')).toHaveCount(0);
+  await expect(page.getByTestId('unsaved-dialog')).toHaveCount(0);
 });

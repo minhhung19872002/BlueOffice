@@ -114,6 +114,7 @@ pub fn gallery(c: &Chart, accents: &[u32; 6], w: f64, h: f64, color: &ColorFn<'_
         .collect();
     json!({
         "styles": styles,
+        "style": cs::style_of(&c.format),
         "colors": colors,
         "layouts": layouts,
         "template": cs::save_template(c, ""),

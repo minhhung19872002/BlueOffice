@@ -22604,5 +22604,15 @@
       "reciprocal": "Nghịch đảo",
       "point": "Dấu thập phân"
     }
+  },
+  "pdfRedact34": {
+    "title": "Áp dụng che nội dung",
+    "left": "Các từ đã che có thể vẫn còn ở những chỗ sau. Hãy kiểm tra trước khi gửi tệp:",
+    "bookmarks": "dấu trang",
+    "fields": "trường biểu mẫu",
+    "comments": "chú thích và liên kết",
+    "attachments": "tệp đính kèm (chưa kiểm tra)",
+    "other": "tập lệnh, tên hoặc nhãn",
+    "properties": "Đã xoá các thuộc tính tài liệu có chứa những từ này."
   }
 }

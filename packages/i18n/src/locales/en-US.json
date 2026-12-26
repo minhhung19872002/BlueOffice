@@ -22604,5 +22604,15 @@
       "reciprocal": "One divided by",
       "point": "Decimal point"
     }
+  },
+  "pdfRedact34": {
+    "title": "Apply Redactions",
+    "left": "The redacted words may still be in these places. Check them before you share the file:",
+    "bookmarks": "bookmarks",
+    "fields": "form fields",
+    "comments": "comments and links",
+    "attachments": "attached files (not checked)",
+    "other": "scripts, names or labels",
+    "properties": "Document properties that held these words were removed."
   }
 }

@@ -35,6 +35,7 @@ function fakeDeck(slides: { shapes: SlideShapeInfo[]; notes: string }[]) {
   const log: SlideCommand[] = [];
   const run = async (c: SlideCommand): Promise<SlideEditResult> => {
     log.push(c);
+    if (c.cmd === 'state') return { slide, selection: [], notes: '' } as unknown as SlideEditResult;
     const cur = slides[slide]!;
     if (c.cmd === 'goTo') slide = c.slide;
     if (c.cmd === 'setText') {
@@ -93,6 +94,8 @@ describe('BlueSlide translation', () => {
       new FakeTranslationProvider(),
       'vi',
       'en',
+      {},
+      { slide: 0 },
     );
     expect(n).toBe(1);
     expect(d.slides[0]!.shapes[0]!.text).toBe('[en] Xin chào các bạn');
@@ -125,14 +128,57 @@ describe('BlueSlide translation', () => {
     expect(d.slides[1]!.shapes[0]!.text).toBe('[en] Kết luận và cảm ơn');
   });
 
+  it('writes on the slide it read when the user has gone to another one meanwhile', async () => {
+    const d = fakeDeck([
+      { shapes: [shape(2, 'Xin chào các bạn')], notes: '' },
+      // The same id on the slide shown when the translation arrives.
+      { shapes: [shape(2, 'Doanh thu quý một')], notes: '' },
+    ]);
+    const fake = new FakeTranslationProvider();
+    let open = () => {};
+    fake.gate = new Promise<void>((r) => (open = r));
+    const read = d.slides[0]!.shapes.map((s) => ({ ...s }));
+    const p = translateSelectedShapes(d.run, read, fake, 'vi', 'en', {}, { slide: 0 });
+    await d.run({ cmd: 'goTo', slide: 1 });
+    open();
+    expect(await p).toBe(1);
+    expect(d.slides[0]!.shapes[0]!.text).toBe('[en] Xin chào các bạn');
+    expect(d.slides[1]!.shapes[0]!.text).toBe('Doanh thu quý một');
+    expect(d.current()).toBe(1);
+  });
+
+  it('leaves a shape whose text changed while it was translated', async () => {
+    const d = fakeDeck([{ shapes: [shape(2, 'Xin chào'), shape(3, 'Tạm biệt')], notes: '' }]);
+    const read = d.slides[0]!.shapes.map((s) => ({ ...s }));
+    d.slides[0]!.shapes[0]!.text = 'Edited by hand';
+    let left = 0;
+    const n = await translateSelectedShapes(
+      d.run,
+      read,
+      new FakeTranslationProvider(),
+      'vi',
+      'en',
+      {},
+      { slide: 0, onLeft: (c) => (left = c) },
+    );
+    expect([n, left]).toEqual([1, 1]);
+    expect(d.slides[0]!.shapes.map((s) => s.text)).toEqual(['Edited by hand', '[en] Tạm biệt']);
+  });
+
   it('cancels before writing anything', async () => {
     const d = fakeDeck([{ shapes: [shape(1, 'Xin chào các bạn')], notes: '' }]);
     const fake = new FakeTranslationProvider();
     fake.gate = new Promise(() => {});
     const ac = new AbortController();
-    const p = translateSelectedShapes(d.run, d.slides[0]!.shapes, fake, 'vi', 'en', {
-      signal: ac.signal,
-    });
+    const p = translateSelectedShapes(
+      d.run,
+      d.slides[0]!.shapes,
+      fake,
+      'vi',
+      'en',
+      { signal: ac.signal },
+      { slide: 0 },
+    );
     ac.abort();
     await expect(p).rejects.toMatchObject({ code: 'cancelled' });
     expect(d.log.filter((c) => c.cmd === 'setText')).toEqual([]);

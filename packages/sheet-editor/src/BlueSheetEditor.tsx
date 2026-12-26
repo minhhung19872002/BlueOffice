@@ -34,6 +34,7 @@ import {
   type Merge,
 } from './gridView';
 import { overlayCommands, parseColor } from './gridOverlay';
+import { along, arrowWay, scrollAlong, scrolledX } from './rtl';
 import {
   CELL_FONT_FAMILY,
   bottomBaseline,
@@ -47,6 +48,8 @@ import {
   wheelScrollPt,
   type FontMetrics,
 } from './gridFeel';
+import { MoveCopySheetDialog, UnhideSheetDialog } from './sheetTabs';
+import { DRAG_SCROLL_MS, dragScrollPt, dragStep } from './dragScroll';
 import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
 import {
   createI18n,
@@ -67,6 +70,7 @@ import type {
   SmartArtFrameNode,
   SmartArtPreview,
   PasteMode,
+  PivotActiveField,
   PivotInfo,
   Platform,
   Rejection,
@@ -111,7 +115,12 @@ import {
   OWN_VIEW_SORT,
   PASSWORD_REQUIRED,
   SaveFile,
+  ChangeCount,
+  countSheetChanges,
+  type LeaveGuard,
   replaceMessage,
+  savedMessage,
+  type SavedFile,
   SECURITY_ERRORS,
   SHEET_PROTECTED,
   THEME_MIME,
@@ -177,14 +186,9 @@ import {
   AArrowUp,
   Bold,
   History,
-  FileDown,
-  FilePlus,
-  FolderOpen,
   Italic,
   Lock,
   Plus,
-  Printer,
-  Save,
   SeparatorHorizontal,
   Sparkles,
   Grid3x3,
@@ -225,6 +229,7 @@ import {
 import {
   CommandRegistry,
   FileBackstage,
+  useLeave,
   useWindowTools,
   FileProtectionUi,
   ProtectionStatus,
@@ -353,7 +358,7 @@ import {
   WatchWindow,
   useAudit,
 } from './audit';
-import { ProtectSheetDialog, UnprotectDialog } from './protection';
+import { ProtectSheetDialog, UnprotectDialog, UnshareDialog } from './protection';
 import { ScenarioDialog } from './scenarios';
 import {
   EditSparklineDataDialog,
@@ -452,7 +457,7 @@ import {
   SizeDialog,
   SplitButton,
 } from './homeControls';
-import { VERTICAL_TEXT } from './orientation';
+import { VERTICAL_TEXT, shownRotation } from './orientation';
 import { PageSetupDialog, PrintPreviewDialog } from './pageSetup';
 import { rememberFunction } from './functionCategories';
 import {
@@ -607,6 +612,8 @@ const ALIGN_TOP_ROW = [
 ];
 /** Number group: the format box on top, the format buttons below. */
 const NUMBER_TOP_ROW = ['format.numberFormatBox'];
+/** Room the names of AutoSum, Fill and Clear take at most (px, any language). */
+const SMALL_NAMES_WIDTH = 96;
 /** Commands without a ribbon button of their own that the command search still finds. */
 const SEARCH_ONLY = [
   'format.strike',
@@ -661,6 +668,9 @@ const COMMAND_MENUS: Record<string, [string, string][]> = {
     ['sheet.rename', 'sheetEditor.renameSheet'],
     ['sheet.moveLeft', 'sheetEditor.moveSheetLeft'],
     ['sheet.moveRight', 'sheetEditor.moveSheetRight'],
+    ['sheet.moveCopy', 'sheetNative.tabMoveCopy'],
+    ['sheet.hide', 'sheetEditor.sheets.hide'],
+    ['sheet.unhide', 'sheetEditor.sheets.unhide'],
     ['format.lockCell', 'sheetEditor.protection.lockCell'],
     ['format.cells', 'sheetEditor.fmt.title'],
   ],
@@ -704,6 +714,8 @@ export interface SheetEditorState {
   sheetProtected: boolean;
   /** The workbook structure is locked (§18.2.29). */
   structureLocked: boolean;
+  /** The workbook is shared the old way (a revision log): nothing can be protected. */
+  shared: boolean;
   /** Sparkline group of the active cell. */
   sparkline: SparklineGroupInfo | null;
   /** Table of the active cell (SHEET-TABLE-001). */
@@ -724,6 +736,7 @@ interface PendingFile {
 type SecurityPanel =
   | { kind: 'savePassword' }
   | { kind: 'editRanges' }
+  | { kind: 'unshare' }
   | { kind: 'protect'; workbook: boolean }
   | { kind: 'unprotect'; workbook: boolean; wrong: boolean };
 
@@ -912,6 +925,8 @@ type DialogState =
   | { kind: 'pivotCalc'; pivot: PivotInfo }
   | { kind: 'pivotCalcItem'; pivot: PivotInfo }
   | { kind: 'pivotMove'; pivot: PivotInfo }
+  | { kind: 'moveCopySheet' }
+  | { kind: 'unhideSheet' }
   | { kind: 'pivotSource'; pivot: PivotInfo }
   /** Slicers / timelines to insert over the fields of a pivot table. */
   | { kind: 'frameInsert'; pivot: PivotInfo; frames: 'slicer' | 'timeline' }
@@ -973,11 +988,17 @@ function SheetEditorInner({
   onLanguageChange,
 }: BlueSheetEditorProps) {
   const { t, i18n } = useTranslation();
+  // A new workbook never saved (the organization's default format applies to it), and one
+  // last saved as OpenDocument (Save keeps that type); the changes not saved yet.
+  const [saveState] = useState(() => new SaveTarget(platform.window.leave));
   // Macro recorder (CORE-SCRIPT-002): it sees every sheet host call the editor makes.
   const [recorder] = useState(() => new ScriptRecorder('sheet'));
   const host = useMemo(
-    () => (platform.sheet ? recordSheetHost(platform.sheet, recorder) : platform.sheet),
-    [platform.sheet, recorder],
+    () =>
+      platform.sheet
+        ? countSheetChanges(recordSheetHost(platform.sheet, recorder), saveState.changes)
+        : platform.sheet,
+    [platform.sheet, recorder, saveState],
   );
   const [, setRecorderTick] = useState(0);
   useEffect(() => recorder.subscribe(() => setRecorderTick((n) => n + 1)), [recorder]);
@@ -992,9 +1013,6 @@ function SheetEditorInner({
   const [saveAsType, setSaveAsType] = useState(false);
   // Type preselected in the Save as dialog: the organization's ODF default for a new workbook.
   const [saveAsPreferred, setSaveAsPreferred] = useState<string | undefined>();
-  // A new workbook never saved (the organization's default format applies to it), and one
-  // last saved as OpenDocument (Save keeps that type).
-  const [saveState] = useState(() => new SaveTarget());
   /** PDF/A, tagged PDF and bookmarks dialog (CORE-FMT-002). */
   const [pdfOptions, setPdfOptions] = useState(false);
   const [fileName, setFileName] = useState('');
@@ -1279,6 +1297,8 @@ function SheetEditorInner({
   const renderSeq = useRef(0);
   const drag = useRef<Drag | null>(null);
   const fillTo = useRef<Range | null>(null);
+  /** Cells are being selected with the mouse: the Name Box tells how many. */
+  const [dragSelecting, setDragSelecting] = useState(false);
   const composing = useRef(false);
   /** TSV text of our last copy (paste uses the internal cell records when it matches). */
   const [lastCopy, setLastCopy] = useState<string | null>(null);
@@ -1299,6 +1319,8 @@ function SheetEditorInner({
   const hovering = useRef(false);
 
   const scale = PX_PER_PT * zoom;
+  /** The columns run right to left (§18.3.1.87). */
+  const rtl = !!info?.sheets[sheet]?.rtl;
   const view: SheetView = useMemo(
     () => ({
       sheet,
@@ -1306,8 +1328,9 @@ function SheetEditorInner({
       scrollY: scroll.y,
       width: size.w / scale,
       height: size.h / scale,
+      ...(rtl ? { rtl } : {}),
     }),
-    [sheet, scroll, size, scale],
+    [sheet, scroll, size, scale, rtl],
   );
   const summary = info?.sheets[sheet];
   const hidden: HiddenSpans = useMemo(
@@ -1381,9 +1404,10 @@ function SheetEditorInner({
     async (format: Parameters<SheetHost['save']>[0]) => {
       if (!host) throw new Error('no workbook');
       await storePlaces().catch(() => {});
+      saveState.writing();
       return host.save(format, sheet);
     },
-    [host, sheet, storePlaces],
+    [host, sheet, storePlaces, saveState],
   );
 
   // ------------------------------------------------------------- loading
@@ -1392,6 +1416,7 @@ function SheetEditorInner({
     (wb: WorkbookInfo, name: string, places: SheetPlaces | null) => {
       // Pictures of the previous workbook (media part names repeat across files).
       cellImages?.clear();
+      saveState.changes.saved();
       setInfo(wb);
       setLegacyNotice(wb.legacyConverted ?? 0);
       setLostNotice(wb.lost ?? []);
@@ -1413,7 +1438,7 @@ function SheetEditorInner({
       setStatus('');
       platform.window.setTitle(`${name} — ${t('app.sheet')}`);
     },
-    [platform, t, cellImages, copied, openedPlaces],
+    [platform, t, cellImages, copied, openedPlaces, saveState],
   );
 
   /**
@@ -1451,7 +1476,6 @@ function SheetEditorInner({
   const openFile = useCallback(
     async (f: PendingFile, password?: string, editTemplate = false): Promise<boolean> => {
       if (!host) return false;
-      saveState.reset(false);
       try {
         // CORE-FMT-001: a template (.xltx / .xltm) starts a new, untitled workbook of the
         // matching type unless the user asked to edit the template itself.
@@ -1468,7 +1492,10 @@ function SheetEditorInner({
           return { ...wb, name: plan.name, variant: plan.saveAs };
         }, f.name).then((isShown) => {
           // Only when this file is the one shown (a later load may have replaced it).
-          if (isShown) saveState.file.opened(fromTemplate ? null : f.path);
+          if (isShown) {
+            saveState.reset(false);
+            saveState.file.opened(fromTemplate ? null : f.path);
+          }
           if (fromTemplate) {
             setFileName(shown);
             setStatus(t('fileVariants.fromTemplate', { name: f.name }));
@@ -1488,6 +1515,17 @@ function SheetEditorInner({
     [host, load, t, setPasswordPrompt, saveState],
   );
 
+  // Asks about unsaved changes before another workbook takes the place of this one.
+  // The commands are made before the question is: they reach it through this holder.
+  const [leaving] = useState(() => {
+    let ask: () => Promise<boolean> = () => Promise.resolve(true);
+    return {
+      ask: () => ask(),
+      use: (question: typeof ask) => {
+        ask = question;
+      },
+    };
+  });
   useEffect(() => {
     if (!host) return;
     void load(
@@ -1500,7 +1538,7 @@ function SheetEditorInner({
       .then((p) => !cancelled && p && setPresets((old) => ({ ...old, ...p })))
       .catch(() => {});
     const un = platform.shell.onOpenRequest((f) => {
-      void openFile(f).catch(fail);
+      void leaving.ask().then((ok) => ok && openFile(f).catch(fail));
     });
     return () => {
       cancelled = true;
@@ -1655,8 +1693,8 @@ function SheetEditorInner({
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!grid || !glyphs) return;
     const last = info?.sheets[sheet];
+    if (!grid || !glyphs || last?.noCells) return;
     const cmds = overlayCommands(
       grid.g,
       {
@@ -1807,7 +1845,7 @@ function SheetEditorInner({
     void host
       .rangeRect({ ...view, scrollX: 0, scrollY: 0 }, 0, 0, 0, 0)
       .then((r) => {
-        const b = px(r);
+        const b = px(r && along(r, view.width, view.rtl));
         if (!cancelled && b)
           setHeaders((h) => (h && h.w === b.x && h.h === b.y ? h : { w: b.x, h: b.y }));
       })
@@ -2161,6 +2199,26 @@ function SheetEditorInner({
     [host, refreshInfo, fail],
   );
 
+  /** Shows sheet `i` with its own selection. */
+  const goSheet = useCallback(
+    (i: number) => {
+      setSheet(i);
+      setSelection(enterSheet(i));
+      clearShape();
+    },
+    [enterSheet, clearShape],
+  );
+  /** Moves sheet `from`, or puts a copy of it, before sheet `before`. */
+  const placeSheet = (from: number, before: number, copy: boolean) => {
+    const to = !copy && before > from ? before - 1 : before;
+    if (!copy && to === from) return;
+    void exec(copy ? { cmd: 'copySheet', sheet: from, to } : { cmd: 'moveSheet', from, to }).then(
+      (r) => {
+        if (r !== null) goSheet(to);
+      },
+    );
+  };
+
   const shapeSel = useShapeSelection({
     host: host ?? null,
     sheet,
@@ -2310,6 +2368,7 @@ function SheetEditorInner({
     cell: selection.active,
     onChanged: refreshInfo,
     goToSheet: setSheet,
+    editing: edit !== null,
     fail,
   });
   const {
@@ -2317,6 +2376,7 @@ function SheetEditorInner({
     startFromTable: queryTable,
     startRecent: queryRecent,
     edit: queryEdit,
+    properties: queryProperties,
     refresh: queryRefresh,
     togglePane: toggleQueries,
     paneOpen: queriesOpen,
@@ -2687,9 +2747,12 @@ function SheetEditorInner({
     };
   }, [host, sheet, hasBook, revision]);
   /** Where the grid scrolls once a new zoom is laid out (View ▸ Zoom to Selection), in pixels. */
-  const [scrollGoal, setScrollGoal] = useState<{ x: number; y: number } | null>(null);
+  const [scrollGoal, setScrollGoal] = useState<{ x: number; y: number; rtl: boolean } | null>(null);
   useEffect(() => {
-    if (scrollGoal) scrollerRef.current?.scrollTo(scrollGoal.x, scrollGoal.y);
+    const el = scrollerRef.current;
+    if (!scrollGoal || !el) return;
+    scrollAlong(el, scrollGoal.x, scrollGoal.rtl);
+    el.scrollTop = scrollGoal.y;
   }, [scrollGoal]);
   /** Cells to fill the window with (10–400 %, as the zoom box), brought to its corner. */
   const [zoomGoal, setZoomGoal] = useState<{ sheet: number; range: SheetRange } | null>(null);
@@ -2700,7 +2763,8 @@ function SheetEditorInner({
     const { sheet: at, range: r } = zoomGoal;
     const all = { sheet: at, scrollX: 0, scrollY: 0, width: 1e6, height: 1e6 };
     void Promise.all([host.rangeRect(all, r.r0, r.c0, r.r1, r.c1), host.rangeRect(all, 0, 0, 0, 0)])
-      .then(([box, first]) => {
+      .then((boxes) => {
+        const [box, first] = boxes.map((b) => b && along(b, all.width, rtl));
         if (cancelled || !box || !first) return;
         const fit = selectionZoom(
           { w: box.w, h: box.h },
@@ -2712,13 +2776,14 @@ function SheetEditorInner({
         setScrollGoal({
           x: (box.x - first.x) * PX_PER_PT * fit,
           y: (box.y - first.y) * PX_PER_PT * fit,
+          rtl,
         });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [zoomGoal, host]);
+  }, [zoomGoal, host, rtl]);
   /** Posts a comment / reply with its @mentions and task, then notifies the people (CORE-COMMENT-001). */
   const postComment = useCallback(
     async (target: { row: number; col: number } | { parent: string }, extra: MentionSubmit) => {
@@ -2765,11 +2830,12 @@ function SheetEditorInner({
     [t],
   );
 
+  /** Enters what is being typed; `false`: refused, the cell editor stays or the cell is as it was. */
   const commit = useCallback(
-    async (next?: Selection, acceptFlash = false) => {
+    async (next?: Selection, acceptFlash = false): Promise<boolean> => {
       if (!host || !edit) {
         if (next) setSelection(next);
-        return;
+        return true;
       }
       const e = edit;
       const hint = flashHintRef.current;
@@ -2799,7 +2865,7 @@ function SheetEditorInner({
               title: t('sheetEditor.formulaError.title'),
               message: t('sheetEditor.formulaError.message'),
             });
-            return;
+            return false;
           }
         }
         if (hasRule) {
@@ -2824,7 +2890,7 @@ function SheetEditorInner({
             setEdit(e);
             setBarText(e.text);
             if (inputRef.current) inputRef.current.value = e.text;
-            return;
+            return false;
           }
         } else if (e.numFmt && e.text.startsWith('=')) {
           // A proposed total takes the number format of its numbers in the same undo step.
@@ -2867,11 +2933,28 @@ function SheetEditorInner({
           if (inputRef.current) inputRef.current.value = e.text;
         }
         fail(err);
+        focusInput();
+        return false;
       }
       focusInput();
+      return true;
     },
     [host, edit, sheet, refreshInfo, fail, focusInput, hasRule, t],
   );
+
+  /** Enters the text being typed in a cell; `null` when there is none. */
+  const [entry] = useState(() => {
+    let settle: (() => Promise<boolean>) | null = null;
+    return {
+      settle: () => settle,
+      use: (enter: typeof settle) => {
+        settle = enter;
+      },
+    };
+  });
+  useLayoutEffect(() => {
+    entry.use(edit ? () => commit(single(edit.pos)) : null);
+  });
 
   const cancelEdit = useCallback(() => {
     setEdit(null);
@@ -2921,19 +3004,20 @@ function SheetEditorInner({
       if (!el) return;
       if (!r) {
         // Off-screen: jump roughly (rows ~ 15pt, cols ~ 64pt).
-        el.scrollTo({ left: s.active.col * 48 * scale, top: s.active.row * 15 * scale });
+        scrollAlong(el, s.active.col * 48 * scale, rtl);
+        el.scrollTop = s.active.row * 15 * scale;
         return;
       }
-      const x = r.x * scale;
-      const y = r.y * scale;
       const w = r.w * scale;
       const h = r.h * scale;
-      if (x + w > size.w) el.scrollLeft += x + w - size.w + 4;
-      else if (x < 40) el.scrollLeft = Math.max(0, el.scrollLeft - (40 - x));
+      const x = along(r, size.w / scale, rtl).x * scale;
+      const y = r.y * scale;
+      if (x + w > size.w) scrollAlong(el, scrolledX(el) + x + w - size.w + 4, rtl);
+      else if (x < 40) scrollAlong(el, scrolledX(el) - (40 - x), rtl);
       if (y + h > size.h) el.scrollTop += y + h - size.h + 4;
       else if (y < 20) el.scrollTop = Math.max(0, el.scrollTop - (20 - y));
     },
-    [host, view, scale, size],
+    [host, view, scale, size, rtl],
   );
 
   const select = useCallback(
@@ -3442,17 +3526,25 @@ function SheetEditorInner({
         const made = await exec<{ index: number }>({ cmd: 'createTable', sheet, range });
         if (made && style) await exec({ cmd: 'tableUpdate', sheet, table: made.index, style });
         if (since !== undefined) await host.exec({ cmd: 'mergeHistory', since });
+        // Refused: the row of names put above the data goes too.
+        if (!made && !headers) await host.undo();
         await refreshInfo();
         return made?.index ?? null;
       };
       if (headers) return make(toRange(r));
-      await exec({
-        cmd: 'shiftCells',
-        sheet,
-        range: { r0: r.r0, c0: r.c0, r1: r.r0, c1: r.c1 },
-        down: true,
-        insert: true,
-      });
+      try {
+        await host.exec({
+          cmd: 'shiftCells',
+          sheet,
+          range: { r0: r.r0, c0: r.c0, r1: r.r0, c1: r.c1 },
+          down: true,
+          insert: true,
+        });
+      } catch (e) {
+        // No room for the names: the first row of the data must not take them.
+        fail(e);
+        return null;
+      }
       await host.setInputs(
         sheet,
         Array.from(
@@ -3467,7 +3559,7 @@ function SheetEditorInner({
       );
       return make({ r0: r.r0, c0: r.c0, r1: r.r1 + 1, c1: r.c1 });
     },
-    [host, exec, sheet, t, refreshInfo],
+    [host, exec, sheet, t, refreshInfo, fail],
   );
   /**
    * The create-table question (Ctrl+T, Format as Table ▾): the data around a single cell,
@@ -3519,10 +3611,10 @@ function SheetEditorInner({
 
   /** The workbook was written: the name chosen in the file dialog, and where it is. */
   const showSaved = useCallback(
-    (saved: { path: string; name: string }) => {
+    (saved: SavedFile) => {
       setFileName(saved.name);
       platform.window.setTitle(`${saved.name} — ${t('app.sheet')}`);
-      setStatus(t('sheetEditor.saved', { name: saved.path }));
+      setStatus(t(savedMessage(saved, 'sheetEditor.saved'), { name: saved.path }));
     },
     [platform, t],
   );
@@ -3658,14 +3750,14 @@ function SheetEditorInner({
       setSplit(
         splitAtCell({
           cell: { row, col },
-          rect,
-          headers: { x: origin?.x ?? 0, y: origin?.y ?? 0 },
+          rect: rect && along(rect, view.width, rtl),
+          headers: { x: origin ? along(origin, view.width, rtl).x : 0, y: origin?.y ?? 0 },
           view,
           zoom,
         }),
       );
     },
-    [split, host, info, exec, view, viewMode, zoom, t],
+    [split, host, info, exec, view, viewMode, zoom, rtl, t],
   );
   // Another sheet or workbook: the split belonged to the one shown before.
   const splitScope = `${loadSeq}:${sheet}`;
@@ -3705,8 +3797,8 @@ function SheetEditorInner({
     // File
     add('file.new', async (s) => {
       const name = `${t('sheetEditor.untitled')}.xlsx`;
-      saveState.reset(true);
-      await load(() => s.host.newWorkbook(name), name);
+      if (!(await leaving.ask())) return;
+      if (await load(() => s.host.newWorkbook(name), name)) saveState.reset(true);
     });
     add(
       'file.open',
@@ -3725,7 +3817,7 @@ function SheetEditorInner({
           // SYLK, DIF, formatted text, dBASE tables (CORE-FMT-004).
           ...TABULAR_OPEN_EXTENSIONS,
         ]);
-        if (!f) return;
+        if (!f || !(await leaving.ask())) return;
         setStatus(t('sheetEditor.loading'));
         if (!(await openFile(f))) return;
         await platform.shell.addRecentFile({
@@ -3775,7 +3867,7 @@ function SheetEditorInner({
     add(
       'file.editTemplate',
       async () => {
-        if (templateFile) await openFile(templateFile, undefined, true);
+        if (templateFile && (await leaving.ask())) await openFile(templateFile, undefined, true);
       },
       { isEnabled: () => !!templateFile },
     );
@@ -4148,6 +4240,7 @@ function SheetEditorInner({
       ...has,
       isChecked: (s) => s.fmt?.locked ?? true,
     });
+    const canProtect = (s: SheetEditorState) => s.hasWorkbook && !s.shared;
     add(
       'review.protectSheet',
       async (s) =>
@@ -4156,7 +4249,7 @@ function SheetEditorInner({
             ? { kind: 'unprotect', workbook: false, wrong: false }
             : { kind: 'protect', workbook: false },
         ),
-      { ...has, isChecked: (s) => s.sheetProtected },
+      { isEnabled: canProtect, isChecked: (s) => s.sheetProtected },
     );
     add(
       'review.protectWorkbook',
@@ -4166,12 +4259,15 @@ function SheetEditorInner({
             ? { kind: 'unprotect', workbook: true, wrong: false }
             : { kind: 'protect', workbook: true },
         ),
-      { ...has, isChecked: (s) => s.structureLocked },
+      { isEnabled: canProtect, isChecked: (s) => s.structureLocked },
     );
+    add('review.unshareWorkbook', async () => setSecurity({ kind: 'unshare' }), {
+      isEnabled: (s) => s.shared,
+    });
     add('review.savePassword', async () => setSecurity({ kind: 'savePassword' }), has);
     // The ranges are set while the sheet is not protected.
     add('review.allowEditRanges', async () => setSecurity({ kind: 'editRanges' }), {
-      isEnabled: (s) => s.hasWorkbook && !s.sheetProtected,
+      isEnabled: (s) => canProtect(s) && !s.sheetProtected,
     });
     add('review.checkDocument', open({ kind: 'checkDocument' }), has);
     add(
@@ -4348,6 +4444,23 @@ function SheetEditorInner({
       isEnabled: (s) => s.sheet + 1 < (info?.sheets.length ?? 0),
     });
 
+    add('sheet.moveCopy', open({ kind: 'moveCopySheet' }), has);
+    add(
+      'sheet.hide',
+      async (s) => {
+        const sheets = info?.sheets ?? [];
+        const next = sheets.findIndex((x, i) => i > s.sheet && !x.hidden);
+        const r = await exec({ cmd: 'setSheetHidden', sheet: s.sheet, hidden: true });
+        if (r === null) return;
+        const back = sheets.findLastIndex((x, i) => i < s.sheet && !x.hidden);
+        goSheet(next >= 0 ? next : Math.max(0, back));
+      },
+      { isEnabled: () => (info?.sheets.filter((x) => !x.hidden).length ?? 0) > 1 },
+    );
+    add('sheet.unhide', open({ kind: 'unhideSheet' }), {
+      isEnabled: () => info?.sheets.some((x) => x.hidden) ?? false,
+    });
+
     // Comments ([MS-XLSX] threaded comments)
     add('review.comments', async () => setCommentsOpen((o) => !o), {
       ...has,
@@ -4501,6 +4614,36 @@ function SheetEditorInner({
         if (res) selectChart(res.index);
       },
       { shortcut: 'Alt+F1', ...has },
+    );
+    // F11: the same chart on a new sheet of its own before this one, as one undo step.
+    add(
+      'insert.chartSheet',
+      async (s) => {
+        const since = (await s.host.exec<{ history: number } | null>({ cmd: 'historyLen' }))
+          ?.history;
+        const made = await exec<{ index: number }>({
+          cmd: 'insertChart',
+          sheet: s.sheet,
+          range: toRange(rangeOf(s.selection)),
+          kind: 'column',
+          texts: layoutTexts(t),
+        });
+        if (!made) return;
+        const names = new Set(info?.sheets.map((x) => x.name.toLowerCase()));
+        const base = t('sheetChart.chartSheetPrefix');
+        let n = 1;
+        while (names.has(`${base}${n}`.toLowerCase())) n += 1;
+        const moved = await exec<{ sheet: number; index: number }>({
+          cmd: 'moveChartTo',
+          sheet: s.sheet,
+          index: made.index,
+          newSheet: `${base}${n}`,
+        });
+        if (since !== undefined) await s.host.exec({ cmd: 'mergeHistory', since });
+        await refreshInfo();
+        if (moved) goSheet(moved.sheet);
+      },
+      { shortcut: 'F11', ...has },
     );
     add('insert.chartRecommended', async () => setRecommendOpen(true), has);
     // Quick Analysis of a multi-cell selection (CORE-DESIGN-001).
@@ -4824,8 +4967,17 @@ function SheetEditorInner({
       isChecked: (s) => s.pivot !== null && pivotPanel,
     });
     const inPivot = { isEnabled: (s: SheetEditorState) => s.pivot !== null && !!activePivot };
-    const withPivot = (f: (p: PivotInfo) => DialogState) => async () => {
-      if (activePivot) setDialog(f(activePivot));
+    // The report as the engine has it now: what is on screen may be from before a change that
+    // is still being worked out (a field just ticked in the field list).
+    const pivotNow = async (s: SheetEditorState) =>
+      s.pivot === null
+        ? null
+        : ((await query<PivotInfo[]>({ cmd: 'pivots', sheet: s.sheet }))?.find(
+            (p) => p.index === s.pivot,
+          ) ?? null);
+    const withPivot = (f: (p: PivotInfo) => DialogState) => async (s: SheetEditorState) => {
+      const pivot = await pivotNow(s);
+      if (pivot) setDialog(f(pivot));
     };
     add(
       'pivot.options',
@@ -4834,15 +4986,22 @@ function SheetEditorInner({
     );
     add(
       'pivot.fieldSettings',
-      withPivot((pivot) => {
+      async (s) => {
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
+        const { row, col } = s.selection.active;
+        const at = await query<PivotActiveField>({
+          cmd: 'pivotActiveField',
+          sheet: s.sheet,
+          row,
+          col,
+        });
         // The active field, else the first row / column field, else the first value field.
-        if (activeField?.value !== undefined)
-          return { kind: 'pivotValue', pivot, idx: activeField.value };
-        const field = activeField?.field ?? pivot.rows[0] ?? pivot.cols[0];
-        return field !== undefined
-          ? { kind: 'pivotField', pivot, field }
-          : { kind: 'pivotValue', pivot, idx: 0 };
-      }),
+        const field = at?.field ?? pivot.rows[0] ?? pivot.cols[0];
+        if (at?.value !== undefined) setDialog({ kind: 'pivotValue', pivot, idx: at.value });
+        else if (field !== undefined) setDialog({ kind: 'pivotField', pivot, field });
+        else if (pivot.values.length > 0) setDialog({ kind: 'pivotValue', pivot, idx: 0 });
+      },
       {
         isEnabled: (s) =>
           s.pivot !== null &&
@@ -4870,13 +5029,14 @@ function SheetEditorInner({
       add(
         id,
         async (s) => {
-          if (s.pivot === null || !activePivot) return;
+          const pivot = await pivotNow(s);
+          if (!pivot) return;
           await exec({
             cmd: 'pivotUpdate',
             sheet: s.sheet,
-            index: s.pivot,
+            index: pivot.index,
             labels: pivotLabels,
-            ...areasOf(activePivot),
+            ...areasOf(pivot),
             layout,
           });
         },
@@ -4886,14 +5046,15 @@ function SheetEditorInner({
     add(
       'pivot.grandTotalsRows',
       async (s) => {
-        if (s.pivot === null || !activePivot) return;
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
         await exec({
           cmd: 'pivotUpdate',
           sheet: s.sheet,
-          index: s.pivot,
+          index: pivot.index,
           labels: pivotLabels,
-          ...areasOf(activePivot),
-          colGrandTotals: !activePivot.colGrandTotals,
+          ...areasOf(pivot),
+          colGrandTotals: !pivot.colGrandTotals,
         });
       },
       { ...inPivot, isChecked: () => !!activePivot?.colGrandTotals },
@@ -4901,28 +5062,30 @@ function SheetEditorInner({
     add(
       'pivot.grandTotalsColumns',
       async (s) => {
-        if (s.pivot === null || !activePivot) return;
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
         await exec({
           cmd: 'pivotUpdate',
           sheet: s.sheet,
-          index: s.pivot,
+          index: pivot.index,
           labels: pivotLabels,
-          ...areasOf(activePivot),
-          rowGrandTotals: !activePivot.rowGrandTotals,
+          ...areasOf(pivot),
+          rowGrandTotals: !pivot.rowGrandTotals,
         });
       },
       { ...inPivot, isChecked: () => !!activePivot?.rowGrandTotals },
     );
     // PivotTable Design: subtotals and blank rows of every group but the innermost, style.
     const setPivot = (patch: (p: PivotInfo) => PivotSettings) => async (s: SheetEditorState) => {
-      if (s.pivot === null || !activePivot) return;
+      const pivot = await pivotNow(s);
+      if (!pivot) return;
       await exec({
         cmd: 'pivotUpdate',
         sheet: s.sheet,
-        index: s.pivot,
+        index: pivot.index,
         labels: pivotLabels,
-        ...areasOf(activePivot),
-        ...patch(activePivot),
+        ...areasOf(pivot),
+        ...patch(pivot),
       });
     };
     const groups = (p: PivotInfo) =>
@@ -4966,14 +5129,15 @@ function SheetEditorInner({
     add(
       'pivot.valuesOnRows',
       async (s) => {
-        if (s.pivot === null || !activePivot) return;
+        const pivot = await pivotNow(s);
+        if (!pivot) return;
         await exec({
           cmd: 'pivotUpdate',
           sheet: s.sheet,
-          index: s.pivot,
+          index: pivot.index,
           labels: pivotLabels,
-          ...areasOf(activePivot),
-          dataOnRows: !activePivot.dataOnRows,
+          ...areasOf(pivot),
+          dataOnRows: !pivot.dataOnRows,
         });
       },
       {
@@ -5009,7 +5173,8 @@ function SheetEditorInner({
     );
     // Manual groups: the item labels in the selection.
     const groupSelection = (ungroup: boolean) => async (s: SheetEditorState) => {
-      if (s.pivot === null || !activePivot) return;
+      const pivot = await pivotNow(s);
+      if (!pivot) return;
       const r = rangeOf(s.selection);
       const texts: string[] = [];
       for (let row = r.r0; row <= Math.min(r.r1, r.r0 + 500); row++) {
@@ -5017,7 +5182,7 @@ function SheetEditorInner({
           texts.push((await s.host.cell(s.sheet, row, col)).display);
         }
       }
-      const sel = pivotSelectionItems(activePivot, texts);
+      const sel = pivotSelectionItems(pivot, texts);
       if (!sel) {
         setStatus(t('sheetEditor.pivot.selectItems'));
         return;
@@ -5025,7 +5190,7 @@ function SheetEditorInner({
       await exec({
         cmd: 'pivotGroupItems',
         sheet: s.sheet,
-        index: s.pivot,
+        index: pivot.index,
         field: sel.field,
         items: sel.items,
         ungroup,
@@ -5220,6 +5385,13 @@ function SheetEditorInner({
     add('data.queries', async () => toggleQueries(), {
       isChecked: () => queriesOpen,
     });
+    add(
+      'data.properties',
+      async (s) => {
+        if (s.table?.query) await queryProperties(s.table.query);
+      },
+      { isEnabled: (s) => !!s.table?.query },
+    );
     add('data.refreshAll', () => queryRefresh(), { shortcut: 'Ctrl+Alt+F5' });
     add('data.editLinks', open({ kind: 'editLinks' }), { isEnabled: () => hasLinks });
     add('data.modelTables', () => openModel('tables'));
@@ -5580,6 +5752,8 @@ function SheetEditorInner({
   }, [
     i18n,
     onLanguageChange,
+    leaving,
+    goSheet,
     enterSheet,
     fileBytes,
     windowPeers.length,
@@ -5589,7 +5763,6 @@ function SheetEditorInner({
     shapePane,
     shapePictures,
     wordArtHub,
-    activeField,
     barShown,
     clearShape,
     selectShapes,
@@ -5683,6 +5856,7 @@ function SheetEditorInner({
     recorder,
     queryFrom,
     queryRefresh,
+    queryProperties,
     queryTable,
     background,
     toggleShown,
@@ -5774,6 +5948,7 @@ function SheetEditorInner({
             ranges: allRanges,
             sheetProtected: !!info?.sheets[sheet]?.protected,
             structureLocked: !!info?.structureLocked,
+            shared: !!info?.shared,
             sparkline: sparkGroup,
             table: activeTable,
             tableAuto,
@@ -5819,10 +5994,27 @@ function SheetEditorInner({
   }, [aiTarget, state]);
   const run = useCallback(
     (id: string) => {
-      if (state) void registry.execute(id, state);
+      if (!state) return;
+      const settle = entry.settle();
+      // What is being typed in a cell belongs to the saved file, its copies and its print.
+      if (settle && /^(file|window)\./.test(id))
+        void settle().then((entered) => entered && registry.execute(id, state));
+      else void registry.execute(id, state);
     },
-    [registry, state],
+    [registry, state, entry],
   );
+  const leave = useLeave(platform, t, {
+    name: fileName,
+    changed: () => saveState.changes.changed,
+    typing: () => entry.settle() !== null,
+    idle: async () => entry.settle()?.(),
+    save: async () => {
+      if (state && !entry.settle()) await registry.execute('file.save', state);
+    },
+  });
+  useEffect(() => {
+    leaving.use(leave.mayLeave);
+  });
   // The File screen (CORE-UI-002).
   const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
@@ -5848,8 +6040,8 @@ function SheetEditorInner({
   const navKey: Record<string, Direction> = {
     ArrowUp: 'up',
     ArrowDown: 'down',
-    ArrowLeft: 'left',
-    ArrowRight: 'right',
+    ArrowLeft: arrowWay('left', rtl),
+    ArrowRight: arrowWay('right', rtl),
   };
 
   /** Whole columns / rows of the selection, as a click on their headers selects them. */
@@ -6117,6 +6309,15 @@ function SheetEditorInner({
   /** Keys while a cell is being edited, in the cell or in the formula bar (same rules). */
   const onEditKey = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (!edit) return;
+    const file = registry.match(e);
+    if (file?.id.startsWith('file.')) {
+      // Save, Print, Open: the entry is made first (see `run`).
+      e.preventDefault();
+      picking.current = null;
+      setFnPick(null);
+      run(file.id);
+      return;
+    }
     const el = e.currentTarget;
     const plain = !e.ctrlKey && !e.altKey && !e.metaKey;
     if (fnPick && fnPick.items.length && plain) {
@@ -6648,8 +6849,8 @@ function SheetEditorInner({
     // A narrow band: 3 px outside the border, 2 px inside it.
     const inside = x > l + 2 && x < l + w - 2 && y > t + 2 && y < t + h - 2;
     const outer = x >= l - 3 && x <= l + w + 3 && y >= t - 3 && y <= t + h + 3;
-    // Not on the fill handle (bottom-right corner).
-    const handle = Math.abs(x - (l + w)) <= 6 && Math.abs(y - (t + h)) <= 6;
+    // Not on the fill handle (the corner where the selection ends).
+    const handle = Math.abs(x - (rtl ? l : l + w)) <= 6 && Math.abs(y - (t + h)) <= 6;
     return outer && !inside && !handle;
   };
 
@@ -6873,7 +7074,8 @@ function SheetEditorInner({
     if (d.kind === 'resize') {
       const at = point(e);
       if (at) setGuide(d.rows ? { y: at.y * scale } : { x: at.x * scale });
-      const delta = ((d.rows ? e.clientY : e.clientX) - d.start) / scale;
+      const delta =
+        (((d.rows ? e.clientY : e.clientX) - d.start) / scale) * (!d.rows && rtl ? -1 : 1);
       showSizeTip(e, d.rows, Math.max(0, d.size + delta));
       return;
     }
@@ -6915,10 +7117,12 @@ function SheetEditorInner({
     if (d.kind === 'select') {
       if (grid) {
         // Live, from the drawn grid; past the edge the range stops at the last visible cell.
-        if (near)
+        if (near) {
           setSelection((s) =>
             s.focus.row === near.row && s.focus.col === near.col ? s : { ...s, focus: near },
           );
+          setDragSelecting(true);
+        }
         return;
       }
       const hit = await hitAt(e);
@@ -6947,14 +7151,61 @@ function SheetEditorInner({
       return;
     }
   };
+  /** Scrolls one step while a drag rests past an edge of the grid; `false` inside it. */
+  const dragScroll = (e: MouseEvent): boolean => {
+    const d = drag.current;
+    const at = gridPoint(e);
+    const el = scrollerRef.current;
+    if (!d || !at || !grid || !el || d.kind === 'resize' || d.kind === 'frame') return false;
+    const step = dragStep(grid.g, at.x, at.y, {
+      rows: d.kind !== 'headers' || d.rows,
+      cols: d.kind !== 'headers' || !d.rows,
+    });
+    if (step.rows === 0 && step.cols === 0) return false;
+    const by = dragScrollPt(grid.g, step);
+    const [x, y] = [by.x * grid.scale, by.y * grid.scale];
+    // Past the used cells: room for the rows and columns still to come.
+    const right = scrolledX(el) + x + el.clientWidth - el.scrollWidth;
+    const below = el.scrollTop + y + el.clientHeight - el.scrollHeight;
+    if ((x > 0 && right > 0) || (y > 0 && below > 0))
+      setContent((c) => ({
+        ...c,
+        w: x > 0 && right > 0 ? c.w + (right + el.clientWidth) / scale : c.w,
+        h: y > 0 && below > 0 ? c.h + (below + el.clientHeight) / scale : c.h,
+      }));
+    el.scrollBy({ left: grid.g.rtl ? -x : x, top: y, behavior: 'instant' });
+    return true;
+  };
   const dragMove = useRef<(e: MouseEvent) => void>(() => {});
+  const dragPast = useRef<(e: MouseEvent) => boolean>(() => false);
   useEffect(() => {
     dragMove.current = (e) => void onDragMove(e);
+    dragPast.current = dragScroll;
   });
   useEffect(() => {
-    const move = (e: MouseEvent) => dragMove.current(e);
+    let timer: number | null = null;
+    let last: MouseEvent | null = null;
+    const stop = () => {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+    };
+    const tick = () => {
+      // The grid drawn since the last step gives the cell under the resting pointer.
+      if (last) dragMove.current(last);
+      if (!last || !dragPast.current(last)) stop();
+    };
+    const move = (e: MouseEvent) => {
+      last = e;
+      dragMove.current(e);
+      if (timer === null && dragPast.current(e)) timer = window.setInterval(tick, DRAG_SCROLL_MS);
+    };
     window.addEventListener('mousemove', move);
-    return () => window.removeEventListener('mousemove', move);
+    window.addEventListener('mouseup', stop, true);
+    return () => {
+      stop();
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', stop, true);
+    };
   }, []);
 
   /** Hover cursor from the drawn grid (synchronous). */
@@ -7097,11 +7348,13 @@ function SheetEditorInner({
   const onDragEnd = (e: MouseEvent) => {
     const d = drag.current;
     drag.current = null;
+    setDragSelecting(false);
     if (!d || !host) return;
     if (d.kind === 'resize') {
       setGuide(null);
       setSizeTip(null);
-      const delta = ((d.rows ? e.clientY : e.clientX) - d.start) / scale;
+      const delta =
+        (((d.rows ? e.clientY : e.clientX) - d.start) / scale) * (!d.rows && rtl ? -1 : 1);
       const sizePt = Math.max(0, d.size + delta);
       const r = rangeOf(selection);
       const whole = d.rows ? r.c0 === 0 && r.c1 >= 25 : r.r0 === 0 && r.r1 >= 999;
@@ -7469,44 +7722,12 @@ function SheetEditorInner({
     /** The commands of a Home menu (Insert ▾, Merge ▾) under their menu names. */
     const listed = (kind: string) =>
       (COMMAND_MENUS[kind] ?? []).map(([id, label]) => item(id, t(label), null, 'small'));
-    // Desktop: New … Print are on the File screen, Save / Undo / Redo in the title bar.
-    const desktop = platform.kind === 'desktop';
+    // New … Print are on the File screen, Save / Undo / Redo in the title bar, Dictate on Review.
     const tabs: RibbonTab[] = [
       {
         id: 'home',
         label: t('ribbon.tabs.home'),
         groups: [
-          ...(desktop
-            ? []
-            : [
-                {
-                  id: 'file',
-                  label: t('sheetEditor.groupFile'),
-                  items: [
-                    item('file.new', t('sheetEditor.newWorkbook'), <FilePlus size={18} />),
-                    item('file.open', t('sheetEditor.open'), <FolderOpen size={18} />),
-                    item('file.save', t('sheetEditor.save'), <Save size={18} />),
-                    item('file.saveAs', t('commands.file.saveAs'), <Save size={s} />, 'small'),
-                    item(
-                      'file.exportPdf',
-                      t('sheetEditor.exportPdf'),
-                      <FileDown size={s} />,
-                      'small',
-                    ),
-                    item('file.print', t('sheetEditor.print'), <Printer size={s} />, 'small'),
-                  ],
-                },
-                {
-                  id: 'history',
-                  label: t('ribbon.groups.history'),
-                  items: [
-                    // Grey with nothing to undo; the shortcuts always ask the engine, which
-                    // may know of an edit this window has not heard of yet.
-                    b.mini('edit.undo', { enabled: !!info && info.canUndo !== false }),
-                    b.mini('edit.redo', { enabled: !!info && info.canRedo !== false }),
-                  ],
-                },
-              ]),
           {
             id: 'clipboard',
             label: t('ribbon.groups.clipboard'),
@@ -7691,14 +7912,16 @@ function SheetEditorInner({
           {
             id: 'styles',
             label: t('sheetEditor.groupStyles'),
-            smallColumns: true,
+            // Three large buttons; in a narrower window a column of small ones with their names.
+            compactFirst: true,
+            compactNamed: true,
             items: [
               b.drop(
-                b.named('format.conditionalMenu'),
+                b.big('format.conditionalMenu'),
                 b.menu('format.conditional', 'format.conditionalManage', 'format.clearConditional'),
               ),
               {
-                ...b.named('format.asTable', { iconName: 'sheet.formatTable' }),
+                ...b.big('format.asTable', { iconName: 'sheet.formatTable' }),
                 enabled: !!state?.hasWorkbook,
                 menuOnly: true,
                 menuContent: (close) => (
@@ -7714,13 +7937,14 @@ function SheetEditorInner({
                   />
                 ),
               },
-              b.named('format.cellStyles', { opensPanel: true }),
+              b.big('format.cellStyles', { opensPanel: true }),
             ],
           },
           {
             id: 'cells',
             label: t('sheetEditor.groupCells'),
             smallColumns: true,
+            compactNamed: true,
             items: [
               b.named('cells.insert', { menu: listed('insert') }),
               b.named('cells.delete', { menu: listed('delete') }),
@@ -7732,7 +7956,9 @@ function SheetEditorInner({
             label: t('sheetEditor.groupEditing'),
             smallColumns: true,
             compactColumns: true,
-            compactFirst: true,
+            // The names of the small buttons come last, in a window with room for them.
+            grow: { step: SMALL_NAMES_WIDTH, max: 1 },
+            namesGrow: true,
             items: [
               b.named('formula.autoSum', { menu: b.autoSumMenu() }),
               b.drop(
@@ -7752,11 +7978,6 @@ function SheetEditorInner({
               ),
               b.drop(b.big('edit.findMenu'), b.menu('edit.find', 'edit.replace', 'edit.goto')),
             ],
-          },
-          {
-            id: 'voice',
-            label: t('ribbon.groups.speech'),
-            items: [b.big('edit.dictate')],
           },
         ],
       },
@@ -7970,7 +8191,6 @@ function SheetEditorInner({
     spellShow,
     smartApi,
     askTable,
-    info,
   ]);
 
   // Context menus (CORE-UI-003): cell, row / column header, sheet tab, chart, picture.
@@ -8041,7 +8261,12 @@ function SheetEditorInner({
   const boxName =
     windowHidden || picks.length > 1
       ? ''
-      : (shapeSel.name ?? (isOneCell(r, merges) ? a1(selection.active) : rangeA1(r)));
+      : (shapeSel.name ??
+        (isOneCell(r, merges)
+          ? a1(selection.active)
+          : dragSelecting
+            ? `${r.r1 - r.r0 + 1}R x ${r.c1 - r.c0 + 1}C`
+            : rangeA1(r)));
   const statCells = allRanges.reduce((n, x) => n + (isOneCell(x, merges) ? 1 : cellsOf(x)), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
@@ -8207,7 +8432,7 @@ function SheetEditorInner({
         return;
       }
       // The same choice again goes back to horizontal text.
-      const rotation = ORIENTATIONS[id] ?? 0;
+      const rotation = shownRotation(ORIENTATIONS[id] ?? 0, rtl);
       void formatSel({ rotation: fmt?.rotation === rotation ? 0 : rotation });
       focusInput();
       return;
@@ -8609,8 +8834,8 @@ function SheetEditorInner({
                     const arrows: Record<string, Direction> = {
                       ArrowUp: 'up',
                       ArrowDown: 'down',
-                      ArrowLeft: 'left',
-                      ArrowRight: 'right',
+                      ArrowLeft: arrowWay('left', rtl),
+                      ArrowRight: arrowWay('right', rtl),
                     };
                     const dir = arrows[e.key];
                     if (dir) {
@@ -8671,23 +8896,28 @@ function SheetEditorInner({
         <div
           className={styles.splitWrap}
           data-split={split?.orientation}
+          data-rtl={rtl || undefined}
           hidden={viewMode === 'pageLayout'}
           style={
             outlineSize.left + outlineSize.top > 0
-              ? { marginLeft: outlineSize.left, marginTop: outlineSize.top }
+              ? {
+                  [rtl ? 'marginRight' : 'marginLeft']: outlineSize.left,
+                  marginTop: outlineSize.top,
+                }
               : undefined
           }
         >
           <div
             className={styles.scroller}
+            data-rtl={rtl || undefined}
             ref={scrollerRef}
             style={split ? { flex: `${split.ratio} 1 0` } : undefined}
             onScroll={(e) => {
               const el = e.currentTarget;
-              setScroll({ x: el.scrollLeft / scale, y: el.scrollTop / scale });
+              setScroll({ x: scrolledX(el) / scale, y: el.scrollTop / scale });
             }}
           >
-            <div className={styles.sticky}>
+            <div className={styles.sticky} style={rtl ? { width: size.w } : undefined}>
               <canvas
                 ref={canvasRef}
                 aria-hidden="true"
@@ -8805,9 +9035,22 @@ function SheetEditorInner({
                     className={styles.headerMarkCols}
                     data-testid="header-mark-cols"
                     style={{
-                      left: Math.max(headers.w, selRect.x),
+                      ...(rtl
+                        ? {
+                            left: selRect.x,
+                            width: Math.max(
+                              0,
+                              Math.min(size.w - headers.w, selRect.x + selRect.w) - selRect.x,
+                            ),
+                          }
+                        : {
+                            left: Math.max(headers.w, selRect.x),
+                            width: Math.max(
+                              0,
+                              selRect.x + selRect.w - Math.max(headers.w, selRect.x),
+                            ),
+                          }),
                       top: 0,
-                      width: Math.max(0, selRect.x + selRect.w - Math.max(headers.w, selRect.x)),
                       height: headers.h,
                     }}
                   />
@@ -8815,7 +9058,7 @@ function SheetEditorInner({
                     className={styles.headerMarkRows}
                     data-testid="header-mark-rows"
                     style={{
-                      left: 0,
+                      left: rtl ? size.w - headers.w : 0,
                       top: Math.max(headers.h, selRect.y),
                       width: headers.w,
                       height: Math.max(0, selRect.y + selRect.h - Math.max(headers.h, selRect.y)),
@@ -8823,7 +9066,7 @@ function SheetEditorInner({
                   />
                 </>
               )}
-              {selRect && cellsPicked && (
+              {selRect && cellsPicked && !info?.sheets[sheet]?.noCells && (
                 <div
                   className={painter ? styles.selectionPainter : styles.selection}
                   style={{ left: selRect.x, top: selRect.y, width: selRect.w, height: selRect.h }}
@@ -9077,7 +9320,9 @@ function SheetEditorInner({
                   data-testid="dv-button"
                   aria-label={t('sheetEditor.dv.choose')}
                   style={{
-                    left: activeRect.x + activeRect.w + 1,
+                    ...(rtl
+                      ? { right: size.w - activeRect.x + 1 }
+                      : { left: activeRect.x + activeRect.w + 1 }),
                     top: activeRect.y,
                     height: activeRect.h,
                   }}
@@ -9305,6 +9550,7 @@ function SheetEditorInner({
               images={cellImages}
               sheet={sheet}
               split={split}
+              rtl={rtl}
               content={content}
               revision={revision}
               selection={{ range: toRange(r), active: selection.active }}
@@ -9666,7 +9912,10 @@ function SheetEditorInner({
           focusApp={focusInput}
         />
       </div>
-      <div className={`${styles.tabs} ${windowHidden ? styles.windowHidden : ''}`}>
+      <div
+        className={`${styles.tabs} ${windowHidden ? styles.windowHidden : ''}`}
+        data-rtl={rtl || undefined}
+      >
         {/* Only tabs inside the tab list (WAI-ARIA tabs pattern); "add sheet" sits beside it. */}
         <div className={styles.tabList} role="tablist" aria-label={t('sheetEditor.tabs')}>
           {info?.sheets.map((s, i) =>
@@ -9709,17 +9958,25 @@ function SheetEditorInner({
                 draggable
                 onDragStart={(e) => {
                   setDragTab(i);
-                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.effectAllowed = 'copyMove';
                   e.dataTransfer.setData('text/plain', String(i));
                 }}
                 onDragOver={(e) => {
-                  if (dragTab !== null) e.preventDefault();
+                  if (dragTab === null) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = e.ctrlKey || e.metaKey ? 'copy' : 'move';
                 }}
                 onDrop={(e) => {
                   e.preventDefault();
                   const from = dragTab ?? Number(e.dataTransfer.getData('text/plain'));
                   setDragTab(null);
-                  if (!Number.isInteger(from) || from === i) return;
+                  const copy = e.ctrlKey || e.metaKey;
+                  if (!Number.isInteger(from) || (from === i && !copy)) return;
+                  // With Ctrl a copy goes there, before the tab it is dropped on.
+                  if (e.ctrlKey || e.metaKey) {
+                    placeSheet(from, i, true);
+                    return;
+                  }
                   void exec({ cmd: 'moveSheet', from, to: i }).then((r) => {
                     if (r !== null) setSheet(i);
                   });
@@ -9928,6 +10185,12 @@ function SheetEditorInner({
           onClose={() => setSecurity(null)}
         />
       )}
+      {security?.kind === 'unshare' && (
+        <UnshareDialog
+          onClose={() => setSecurity(null)}
+          onUnshare={() => void exec({ cmd: 'unshareWorkbook' })}
+        />
+      )}
       {security?.kind === 'editRanges' && (
         <EditRangesDialog
           sheet={sheet}
@@ -10027,13 +10290,15 @@ function SheetEditorInner({
       {dialog?.kind === 'format' && (
         <FormatCellsDialog
           open
-          initial={fmt}
+          initial={fmt && { ...fmt, rotation: shownRotation(fmt.rotation, rtl) }}
           tab={dialog.tab}
           presets={presets.numberFormats}
           onClose={common.onClose}
           onApply={(patch, borders) => {
             void (async () => {
-              if (Object.keys(patch).length) await formatSel(patch);
+              const own = { ...patch };
+              if (own.rotation !== undefined) own.rotation = shownRotation(own.rotation, rtl);
+              if (Object.keys(own).length) await formatSel(own);
               for (const b of borders) await borderSel(b);
               common.onClose();
             })();
@@ -10650,7 +10915,7 @@ function SheetEditorInner({
           items={smartInfo.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => void exec({ cmd: 'setSmartArt', sheet, index: smartArt, items })}
+          onCommit={(items) => exec({ cmd: 'setSmartArt', sheet, index: smartArt, items })}
           onClose={() => {
             setSmartPane(false);
             focusInput();
@@ -10859,6 +11124,25 @@ function SheetEditorInner({
           }}
         />
       )}
+      {dialog?.kind === 'moveCopySheet' && info && (
+        <MoveCopySheetDialog
+          sheets={info.sheets}
+          sheet={sheet}
+          onClose={common.onClose}
+          onPick={(to, copy) => placeSheet(sheet, to, copy)}
+        />
+      )}
+      {dialog?.kind === 'unhideSheet' && info && (
+        <UnhideSheetDialog
+          sheets={info.sheets}
+          onClose={common.onClose}
+          onPick={(i) => {
+            void exec({ cmd: 'setSheetHidden', sheet: i, hidden: false }).then((r) => {
+              if (r !== null) goSheet(i);
+            });
+          }}
+        />
+      )}
       {dialog?.kind === 'pageSetup' && (
         <PageSetupDialog
           {...common}
@@ -10894,9 +11178,12 @@ function SheetEditorInner({
             setZoom(v.zoom);
             setSelection(single(v.active));
             const px = PX_PER_PT * v.zoom;
-            requestAnimationFrame(() =>
-              scrollerRef.current?.scrollTo(v.scroll.x * px, v.scroll.y * px),
-            );
+            requestAnimationFrame(() => {
+              const el = scrollerRef.current;
+              if (!el) return;
+              scrollAlong(el, v.scroll.x * px, info?.sheets[v.sheet]?.rtl);
+              el.scrollTop = v.scroll.y * px;
+            });
           }}
           onDelete={tempViews.remove}
           onClose={() => setDialog(null)}
@@ -10972,6 +11259,7 @@ function SheetEditorInner({
       {dialog?.kind === 'message' && (
         <MessageDialog title={dialog.title} message={dialog.message} onClose={common.onClose} />
       )}
+      {leave.dialog}
     </BlueFluentProvider>
   );
 }
@@ -10983,8 +11271,16 @@ function SheetEditorInner({
 class SaveTarget {
   /** The file the workbook belongs to. */
   readonly file = new SaveFile();
+  /** The changes made since the workbook was opened or saved. */
+  readonly changes = new ChangeCount();
   untitled = true;
   ods = false;
+  private inFile = 0;
+  constructor(private readonly leave?: LeaveGuard) {}
+  /** The bytes of the workbook are taken now: later changes are not in the file. */
+  writing(): void {
+    this.inFile = this.changes.now;
+  }
   /** A new workbook (`untitled`) or an opened file. */
   reset(untitled: boolean): void {
     this.untitled = untitled;
@@ -10995,5 +11291,7 @@ class SaveTarget {
   saved(ods: boolean): void {
     this.untitled = false;
     this.ods = ods;
+    this.changes.saved(this.inFile);
+    this.leave?.saved();
   }
 }

@@ -222,6 +222,15 @@ export async function openHosted(o: OpenHostedOptions): Promise<HostedEditor> {
   }
   // Outermost: the view/comment guard, then dirty tracking of what really runs.
   final = guardPlatform(trackDirty(platform, dirty), mode);
+  const room = client;
+  final = {
+    ...final,
+    // The room keeps the edits it was sent until a version is saved (CollabRoom.CloseAsync).
+    edits: {
+      held: () => !dirty.dirty || (room?.currentStatus === 'online' && !status.value.refused),
+      dropped: () => dirty.set(false),
+    },
+  };
   let closed: Promise<{ saved: boolean }> | null = null;
   const close = (): Promise<{ saved: boolean }> =>
     (closed ??= (async () => {

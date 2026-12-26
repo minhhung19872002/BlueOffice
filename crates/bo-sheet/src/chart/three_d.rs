@@ -422,12 +422,16 @@ fn value_range(plot: &ChartPlot, ss: &[Ser], wall: f64, font: f64) -> (f64, f64,
             lo = m;
         }
     }
-    // Columns: a narrow band away from zero keeps its own minimum.
-    if plot.kind == ChartKind::Bar && plot.bar_dir.as_deref() != Some("bar") && !stacked {
-        let low = ss
-            .iter()
-            .flat_map(|s| s.vals.iter().flatten().copied())
-            .fold(f64::INFINITY, f64::min);
+    // Nothing is free above the data; without a stack a narrow band away from zero keeps its own
+    // minimum (measured on 3-D columns, bars, lines and areas).
+    if plot.kind != ChartKind::Surface {
+        let low = if stacked {
+            lo
+        } else {
+            ss.iter()
+                .flat_map(|s| s.vals.iter().flatten().copied())
+                .fold(f64::INFINITY, f64::min)
+        };
         let room = super::scales::WALL_EM * font;
         if let Some(s) = super::scales::tight_scale(low.min(hi), hi, wall, room) {
             return s;
@@ -500,8 +504,9 @@ pub(super) fn draw(
     };
     let centre = [sw / 2.0, sh / 2.0, depth / 2.0];
     // Walls, floor and the value grid on them.
-    let wall = Rgba(0xF4, 0xF5, 0xF7, 255);
-    let floor = Rgba(0xE9, 0xEB, 0xEE, 255);
+    // Without properties of their own they have no fill.
+    let wall = Rgba(0xFF, 0xFF, 0xFF, 0);
+    let floor = wall;
     let mut walls: Vec<Vec<Face>> = Vec::new();
     let base = vs(vmin.max(0.0).min(vmax));
     let q = |a: P3, b: P3, c: P3, d: P3| vec![axes(a), axes(b), axes(c), axes(d)];
@@ -1025,6 +1030,7 @@ mod tests {
 
     fn ser(vals: &[f64]) -> Ser {
         Ser {
+            marks: Vec::new(),
             name: "S".into(),
             cats: (1..=vals.len()).map(|i| format!("C{i}")).collect(),
             vals: vals.iter().map(|v| Some(*v)).collect(),

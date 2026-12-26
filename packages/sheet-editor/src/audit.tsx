@@ -12,7 +12,6 @@ import type {
   CalcMode,
   CalcSettings,
   CalcState,
-  CellFormatState,
   ErrorFinding,
   ErrorRule,
   ErrorRules,
@@ -32,20 +31,17 @@ import styles from './SheetEditor.module.css';
 import css from './audit.module.css';
 
 /**
- * Enters a number stored as text again as a number: without the apostrophe that marks it as text,
- * and in the General format when the cell has the Text one.
+ * Enters a number stored as text again as a number: without the apostrophe that marks it as text
+ * and in the General format, whatever format the cell had (measured in the reference application).
  */
 export async function textToNumber(host: SheetHost, sheet: number, row: number, col: number) {
   const { input } = await host.cell(sheet, row, col);
-  const cells: [number, number, string][] = [[row, col, input.replace(/^'/, '').trim()]];
-  const state = await host.exec<CellFormatState | null>({ cmd: 'formatState', sheet, row, col });
-  if (state?.numFmt !== '@') return host.setInputs(sheet, cells);
   const range = { r0: row, c0: col, r1: row, c1: col };
   return host.exec({
     cmd: 'batch',
     cmds: [
       { cmd: 'format', sheet, range, patch: { numFmt: 'General' } },
-      { cmd: 'setInputs', sheet, cells },
+      { cmd: 'setInputs', sheet, cells: [[row, col, input.replace(/^'/, '').trim()]] },
     ],
   });
 }
@@ -1273,13 +1269,17 @@ export function ErrorMarks({
           className={css.errorMark}
           data-testid="error-mark"
           data-cell={a1({ row: f.row, col: f.col })}
-          style={{ left: box.x + 1, top: box.y + 1 }}
+          data-rtl={view.rtl}
+          style={{ left: view.rtl ? box.x + box.w - 7 : box.x + 1, top: box.y + 1 }}
         />
       ))}
       {here && (
         <div
           className={css.errorTag}
-          style={{ left: Math.max(0, here.box.x - 22), top: here.box.y }}
+          style={{
+            left: view.rtl ? here.box.x + here.box.w + 2 : Math.max(0, here.box.x - 22),
+            top: here.box.y,
+          }}
         >
           <button
             type="button"

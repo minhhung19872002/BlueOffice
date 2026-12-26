@@ -19,11 +19,11 @@ describe('DOC_QUERY_COMMANDS', () => {
   it('knows every query the BlueDoc editor and its text layer send', () => {
     const known = new Set([...DOC_QUERY_COMMANDS, ...DRAWING_QUERY_COMMANDS]);
     const sent = new Set<string>();
-    // `controller.query({ cmd: '…' })`, `query({ … })`, `queryCommand({ … })` in the editor,
-    // and the engine queries of the accessibility text layer in canvas-host.
+    // `controller.query({ cmd: '…' })` and `queryCommand({ … })` in the editor, and the engine queries of the
+    // accessibility text layer in canvas-host.
     for (const f of sources(join(packages, 'editor', 'src'))) {
       const text = readFileSync(f, 'utf8');
-      for (const m of text.matchAll(/\bquery(?:Command)?\(\{\s*cmd:\s*'([A-Za-z0-9_]+)'/g))
+      for (const m of text.matchAll(/\b(?:query|queryCommand)\(\{\s*cmd:\s*'([A-Za-z0-9_]+)'/g))
         sent.add(m[1]!);
     }
     const a11y = readFileSync(join(packages, 'canvas-host', 'src', 'a11y.ts'), 'utf8');
@@ -40,10 +40,12 @@ describe('DOC_QUERY_COMMANDS', () => {
     ]) {
       const text = readFileSync(join(packages, ...rel), 'utf8');
       expect(text, rel.join('/')).toContain('...DOC_QUERY_COMMANDS');
+      expect(text, rel.join('/')).toContain('...DRAWING_QUERY_COMMANDS');
     }
   });
 
   it('has no duplicates', () => {
-    expect(new Set(DOC_QUERY_COMMANDS).size).toBe(DOC_QUERY_COMMANDS.length);
+    const all = [...DOC_QUERY_COMMANDS, ...DRAWING_QUERY_COMMANDS];
+    expect(new Set(all).size).toBe(all.length);
   });
 });

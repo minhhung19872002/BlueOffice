@@ -336,6 +336,7 @@ export function DialogButtons({
   onCancel,
   testId,
   ok,
+  okDisabled,
   cancel,
   children,
 }: {
@@ -344,6 +345,7 @@ export function DialogButtons({
   /** Test id of the OK button. */
   testId: string;
   ok?: string;
+  okDisabled?: boolean;
   cancel?: string;
   children?: ReactNode;
 }) {
@@ -357,6 +359,7 @@ export function DialogButtons({
         className={styles.button}
         data-default
         data-testid={testId}
+        disabled={okDisabled}
         onClick={onOk}
       >
         <Accel text={ok ?? labels.ok} />

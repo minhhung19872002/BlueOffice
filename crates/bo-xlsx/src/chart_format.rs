@@ -12,7 +12,7 @@
 //! added later, while the formatting written here is explicit on every element and takes
 //! precedence ([MS-ODRAWXML] 2.3.1).
 
-use crate::chart::Node;
+use crate::chart::{flag, Node};
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
 use bo_model::sheet::{ChartColor, ChartKind};
 use bo_opc::xml::escape;
@@ -42,6 +42,11 @@ fn solid(c: &ChartColor) -> String {
     format!("<a:solidFill>{}</a:solidFill>", color_el(c, ""))
 }
 
+/// `xml` (shape properties, a marker) with the colour `c` left to the application.
+pub(crate) fn without_color(xml: &str, c: &ChartColor) -> String {
+    xml.replace(&solid(c), "")
+}
+
 /// §20.1.2.2.24 ln with a solid colour.
 fn ln(c: &ChartColor, w: u32) -> String {
     format!("<a:ln w=\"{w}\">{}</a:ln>", solid(c))
@@ -56,15 +61,16 @@ const OFFSET_SHADOW: &str = "<a:effectLst><a:outerShdw blurRad=\"50800\" dist=\"
 
 /// The `c:spPr` of a series (or data point) in colour `c` with the treatment of `fmt`.
 pub(crate) fn series_sp_pr(c: &ChartColor, fmt: &ChartFormat, line: bool) -> String {
-    series_sp_pr_w(c, fmt, line, None)
+    series_sp_pr_w(c, fmt, line, None, false)
 }
 
-/// [`series_sp_pr`] with a line width of the series' own (EMU).
+/// [`series_sp_pr`] with a line width of the series' own (EMU), or without its line (`no_line`).
 pub(crate) fn series_sp_pr_w(
     c: &ChartColor,
     fmt: &ChartFormat,
     line: bool,
     own_w: Option<u32>,
+    no_line: bool,
 ) -> String {
     let mut out = String::from("<c:spPr>");
     if line {
@@ -72,7 +78,11 @@ pub(crate) fn series_sp_pr_w(
         let _ = write!(
             out,
             "<a:ln w=\"{w}\" cap=\"rnd\">{}<a:round/></a:ln>",
-            solid(c)
+            if no_line {
+                "<a:noFill/>".to_owned()
+            } else {
+                solid(c)
+            }
         );
     } else {
         let ow = if fmt.outline_w == 0 {
@@ -123,11 +133,17 @@ pub(crate) fn own_marker(c: &ChartColor, m: &bo_model::sheet::Marker) -> String 
     if symbol == "none" {
         return "<c:marker><c:symbol val=\"none\"/></c:marker>".to_owned();
     }
+    if symbol == "auto" {
+        // Said by leaving the symbol out.
+        return m.size.map_or_else(String::new, |s| {
+            format!("<c:marker><c:size val=\"{}\"/></c:marker>", s.clamp(2, 72))
+        });
+    }
     format!(
         "<c:marker><c:symbol val=\"{symbol}\"/><c:size val=\"{}\"/><c:spPr>{}{}</c:spPr></c:marker>",
         m.size.unwrap_or(5).clamp(2, 72),
         solid(c),
-        ln(&ChartColor::Rgb(0xFF_FFFF), OUTLINE_W)
+        ln(m.outline.as_ref().unwrap_or(c), OUTLINE_W)
     )
 }
 
@@ -257,10 +273,18 @@ pub(crate) fn axis_sp_pr(fmt: &ChartFormat, shown: bool) -> String {
     }
 }
 
-/// `c:spPr` of a value axis: no line where the other axis has a formatted one unless `line` says
-/// so, as the chart is drawn here.
-pub(crate) fn val_axis_sp_pr(fmt: &ChartFormat, line: Option<bool>) -> String {
-    axis_sp_pr(fmt, line.unwrap_or(fmt.axis_line.is_none()))
+/// `c:spPr` of a value axis: its own colour, else no line where the other axis has a formatted one
+/// unless `line` says so, as the chart is drawn here.
+pub(crate) fn val_axis_sp_pr(
+    fmt: &ChartFormat,
+    o: &bo_model::sheet::AxisOptions,
+    line: Option<bool>,
+) -> String {
+    match (&o.color, o.line != Some(false)) {
+        (Some(c), true) => format!("<c:spPr>{}</c:spPr>", ln(c, OUTLINE_W)),
+        (None, true) if o.auto_line => String::new(),
+        _ => axis_sp_pr(fmt, line.unwrap_or(fmt.axis_line.is_none())),
+    }
 }
 
 /// `c:spPr` of the plot area (§21.2.2.145): `a:noFill` without a plot fill, nothing where the file
@@ -419,16 +443,14 @@ pub(crate) fn no_line(sp: &Node) -> bool {
     sp.child("ln").is_some_and(|l| l.child("noFill").is_some())
 }
 
-fn flag(n: &Node, name: &str) -> bool {
-    n.child(name)
-        .and_then(|c| c.attr("val"))
-        .is_some_and(|v| v == "1" || v == "true")
-}
-
 /// The settings of a `c:dLbls` / `c:dLbl` element; one that is deleted or shows nothing reads as
 /// the default (nothing shown).
 pub(crate) fn labels_all(d: &Node) -> DataLabels {
-    if flag(d, "delete") {
+    // Labels are there unless this says otherwise: `c:delete` without `val` does not (measured).
+    if d.child("delete")
+        .and_then(|c| c.attr("val"))
+        .is_some_and(|v| v == "1" || v == "true")
+    {
         return DataLabels::default();
     }
     let l = DataLabels {
@@ -509,6 +531,8 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
     let mut f = ChartFormat {
         rounded: flag(dom, "roundedCorners"),
         classic: unformatted(dom, chart),
+        tinted: tinted(dom),
+        style: style_of(dom),
         ..ChartFormat::default()
     };
     if let Some(sp) = dom.child("spPr") {
@@ -536,16 +560,13 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
             .map(str::to_owned);
     }
     if let Some(t) = chart.child("title") {
-        let mut runs = Vec::new();
-        collect(t, "rPr", &mut runs);
-        collect(t, "defRPr", &mut runs);
-        f.title_bold = runs
-            .iter()
-            .any(|r| r.attr("b").is_some_and(|b| b == "1" || b == "true"));
-        f.title_size = runs
-            .iter()
-            .find_map(|r| r.attr("sz").and_then(|s| s.trim().parse::<u32>().ok()))
-            .filter(|s| (100..=400_000).contains(s));
+        f.title_size = text_size(t);
+        f.title_bold = text_bold(t).unwrap_or(false);
+        // Not for the extended charts of [MS-ODRAWXML] (chartSpace with chartData).
+        if automatic_text(t) && dom.child("chartData").is_none() {
+            f.title_bold = text_bold(t).unwrap_or(true);
+            f.title_size = f.title_size.or(Some(automatic_title_size(dom)));
+        }
     }
     let Some(pa) = chart.child("plotArea") else {
         return f;
@@ -644,7 +665,7 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
                 .is_some_and(|c| c.child("alpha").is_some());
             f.series_fill = if sp.child("gradFill").is_some() {
                 SeriesFill::Gradient
-            } else if alpha {
+            } else if alpha && g.name != "bubbleChart" {
                 SeriesFill::Soft
             } else if sp.child("noFill").is_some() && sp.child("ln").is_some() {
                 SeriesFill::Outline
@@ -664,9 +685,94 @@ pub(crate) fn read_format(dom: &Node, chart: &Node) -> ChartFormat {
             .child("marker")
             .and_then(|m| m.child("symbol"))
             .and_then(|y| y.attr("val"))
-            .is_some_and(|v| v != "none");
+            .is_some_and(|v| v != "none" && v != "auto");
     }
     f
+}
+
+/// The text size a title says (§21.1.2.3.9 rPr, §21.1.2.3.2 defRPr `sz`), hundredths of a point.
+pub(crate) fn text_size(title: &Node) -> Option<u32> {
+    let mut runs = Vec::new();
+    collect(title, "rPr", &mut runs);
+    collect(title, "defRPr", &mut runs);
+    runs.iter()
+        .find_map(|r| r.attr("sz").and_then(|s| s.trim().parse::<u32>().ok()))
+        .filter(|s| (100..=400_000).contains(s))
+}
+
+/// Bold text in a title, where it says so.
+fn text_bold(title: &Node) -> Option<bool> {
+    let mut runs = Vec::new();
+    collect(title, "rPr", &mut runs);
+    collect(title, "defRPr", &mut runs);
+    runs.iter()
+        .find_map(|r| r.attr("b"))
+        .map(|b| b == "1" || b == "true")
+}
+
+/// Does what a title leaves out come from the chart? It does where the paragraph has default run
+/// properties (§21.1.2.3.2 defRPr) or the title no text of its own; else the text is plain and 18 pt
+/// (measured in all three reference apps with the same parts).
+fn automatic_text(title: &Node) -> bool {
+    title.path(&["tx", "rich", "p"]).is_none_or(|p| {
+        p.child("pPr")
+            .is_some_and(|pr| pr.child("defRPr").is_some())
+    })
+}
+
+/// The chart part has a `c14:style` ([MS-ODRAWXML]) in its `mc:AlternateContent`.
+fn tinted(dom: &Node) -> bool {
+    dom.child("AlternateContent")
+        .and_then(|a| a.child("Choice"))
+        .is_some_and(|c| c.child("style").is_some())
+}
+
+/// The number of the chart's style: `c14:style` (101 – 148), else §21.2.2.203 style.
+fn style_of(dom: &Node) -> Option<u8> {
+    let number = |n: &Node| n.val_of("style").and_then(|v| v.trim().parse::<u8>().ok());
+    dom.path(&["AlternateContent", "Choice"])
+        .and_then(number)
+        .and_then(|v| v.checked_sub(100))
+        .or_else(|| number(dom))
+        .filter(|v| (1..=48).contains(v))
+}
+
+/// Text size of the whole chart (`c:chartSpace/c:txPr`).
+fn chart_size(dom: &Node) -> Option<u32> {
+    dom.path(&["txPr", "p", "pPr", "defRPr"])
+        .and_then(|d| d.attr("sz"))
+        .and_then(|s| s.trim().parse().ok())
+}
+
+/// Size of an automatic chart title: 1.2 times the chart's text where that has a size, else 18 pt
+/// with a `c14:style` and 10 pt without (measured).
+fn automatic_title_size(dom: &Node) -> u32 {
+    match chart_size(dom) {
+        Some(s) => s.saturating_mul(6) / 5,
+        None if tinted(dom) => 1_800,
+        None => 1_000,
+    }
+}
+
+/// The look of an automatic title without a title element.
+pub(crate) fn automatic_title(f: &mut ChartFormat, dom: &Node) {
+    f.title_bold = true;
+    f.title_size = Some(automatic_title_size(dom));
+}
+
+/// Size and weight of an axis title: an automatic one is bold in the size of the chart's text.
+pub(crate) fn axis_title_text(title: &Node, dom: &Node) -> (Option<u32>, bool) {
+    let auto = automatic_text(title);
+    let size = text_size(title);
+    (
+        size.or_else(|| auto.then(|| chart_size(dom).unwrap_or(1_000))),
+        text_bold(title).unwrap_or(auto),
+    )
+}
+
+/// The solid colour of the line in shape properties.
+pub(crate) fn line_color(sp: &Node) -> Option<ChartColor> {
+    ln_of(sp).map(|(c, _)| c)
 }
 
 fn collect<'a>(n: &'a Node, name: &str, out: &mut Vec<&'a Node>) {

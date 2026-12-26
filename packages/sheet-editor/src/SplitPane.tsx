@@ -7,6 +7,7 @@ import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canva
 import { dragSplit, type SheetHost, type SheetRange, type SheetView } from '@blueoffice/platform';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import styles from './SheetEditor.module.css';
+import { scrollAlong, scrolledX } from './rtl';
 import type { SheetSplit } from './sheetSplit';
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -17,6 +18,8 @@ export interface SplitPaneProps {
   images?: ImageStore | null;
   sheet: number;
   split: SheetSplit;
+  /** The sheet runs right to left. */
+  rtl?: boolean | undefined;
   /** Size of the sheet content in points (scroll range). */
   content: { w: number; h: number };
   /** Bumped after every change of the workbook. */
@@ -33,11 +36,14 @@ export interface SplitPaneProps {
 /** The bar between the two panes: dragged, moved with the arrow keys, double-clicked away. */
 export function SplitBar({
   split,
+  rtl,
   label,
   onChange,
   onRemove,
 }: {
   split: SheetSplit;
+  /** The first pane is at the right. */
+  rtl?: boolean | undefined;
   label: string;
   onChange: (change: { ratio: number }) => void;
   onRemove: () => void;
@@ -55,8 +61,8 @@ export function SplitBar({
       data-orientation={split.orientation}
       onDoubleClick={onRemove}
       onKeyDown={(e) => {
-        const back = horizontal ? 'ArrowUp' : 'ArrowLeft';
-        const forth = horizontal ? 'ArrowDown' : 'ArrowRight';
+        const back = horizontal ? 'ArrowUp' : rtl ? 'ArrowRight' : 'ArrowLeft';
+        const forth = horizontal ? 'ArrowDown' : rtl ? 'ArrowLeft' : 'ArrowRight';
         const step = e.key === back ? -0.05 : e.key === forth ? 0.05 : 0;
         if (!step) return;
         e.preventDefault();
@@ -73,7 +79,7 @@ export function SplitBar({
         if (!box) return;
         const ratio = horizontal
           ? dragSplit(box.height, e.clientY - box.top)
-          : dragSplit(box.width, e.clientX - box.left);
+          : dragSplit(box.width, rtl ? box.right - e.clientX : e.clientX - box.left);
         if (ratio === null) onRemove();
         else onChange({ ratio });
       }}
@@ -104,8 +110,9 @@ export function SplitPane(p: SplitPaneProps) {
       scrollY: split.scroll.y,
       width: size.w / scale,
       height: size.h / scale,
+      ...(p.rtl ? { rtl: true } : {}),
     }),
-    [sheet, split.scroll.x, split.scroll.y, size, scale],
+    [sheet, split.scroll.x, split.scroll.y, size, scale, p.rtl],
   );
 
   useEffect(() => {
@@ -115,7 +122,8 @@ export function SplitPane(p: SplitPaneProps) {
     ro.observe(el);
     setSize({ w: el.clientWidth, h: el.clientHeight });
     // The pane opens at the cell the split was made at.
-    el.scrollTo(cb.current.split.scroll.x * scale, cb.current.split.scroll.y * scale);
+    scrollAlong(el, cb.current.split.scroll.x * scale, cb.current.rtl);
+    el.scrollTop = cb.current.split.scroll.y * scale;
     return () => ro.disconnect();
     // Only on mount: later scrolling is the user's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,7 +170,13 @@ export function SplitPane(p: SplitPaneProps) {
 
   return (
     <>
-      <SplitBar split={split} label={p.labels.bar} onChange={p.onChange} onRemove={p.onRemove} />
+      <SplitBar
+        split={split}
+        rtl={p.rtl}
+        label={p.labels.bar}
+        onChange={p.onChange}
+        onRemove={p.onRemove}
+      />
       <div
         className={styles.splitPane}
         style={{ flex: `${1 - split.ratio} 1 0` }}
@@ -172,10 +186,11 @@ export function SplitPane(p: SplitPaneProps) {
         <div
           ref={scroller}
           className={styles.scroller}
+          data-rtl={p.rtl || undefined}
           data-testid="sheet-split-scroller"
           onScroll={(e) => {
             const el = e.currentTarget;
-            p.onChange({ scroll: { x: el.scrollLeft / scale, y: el.scrollTop / scale } });
+            p.onChange({ scroll: { x: scrolledX(el) / scale, y: el.scrollTop / scale } });
           }}
           onWheel={(e) => {
             if (!e.ctrlKey) return;
@@ -183,7 +198,7 @@ export function SplitPane(p: SplitPaneProps) {
             p.onChange({ zoom: Math.round(z * 100) / 100 });
           }}
         >
-          <div className={styles.sticky}>
+          <div className={styles.sticky} style={p.rtl ? { width: size.w } : undefined}>
             <canvas
               ref={canvas}
               data-testid="sheet-split-canvas"

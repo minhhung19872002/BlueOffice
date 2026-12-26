@@ -9,6 +9,7 @@ import {
 } from '@blueoffice/canvas-host';
 import { overtypeInsert } from './overtype';
 import { WordCountDialog } from './WordCountDialog';
+import { useLeave } from './useLeave';
 import { useWindowTools, type WindowTools } from './windowTools';
 import { loadIgnoredWords, loadUserWords, saveUserWord, spellMenuLines } from './SpellMenu';
 import {
@@ -20,7 +21,7 @@ import {
 import { AutoCorrectDialog, loadAutoCorrect, openSetupCommand } from './AutoCorrectDialog';
 import { MacroViewer, useMacroViewer } from './MacroViewer';
 import type { CheckTab } from './CheckDocument';
-import { DocCheckDocumentDialog } from './DocCheckDocument';
+import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
@@ -43,6 +44,7 @@ import type {
   DocInfo,
   StoredDocument,
   TableEdit,
+  TableFrame,
   VbaProjectInfo,
   ViewLayoutMode,
 } from '@blueoffice/platform';
@@ -51,6 +53,7 @@ import {
   FileSaveError,
   PASSWORD_REQUIRED,
   replaceMessage,
+  savedMessage,
   sameType,
   blocksOfGroup,
   SPLIT_DEFAULT,
@@ -268,7 +271,9 @@ import {
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
-import { DEFAULT_LOOK_OPTIONS, type LookOptions } from './TableStyles';
+import { DEFAULT_LOOK_OPTIONS, useTableLook } from './TableStyles';
+import { goToPlace } from './goTo';
+import { focusBack } from './focusBack';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
 import { ScreenClipDialog } from './ScreenClipDialog';
@@ -277,6 +282,7 @@ import { FindRecipientDialog } from './FindRecipientDialog';
 import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { quickTableCommands, quickTableSpec } from './QuickTables';
+import { TableFrames } from './TableFrameLayer';
 import { TableMenu } from './TableMenu';
 import { loadDesignDefaults, saveDesignDefaults, type ThemeParts } from './designDefaults';
 import { loadPageDefaults, savePageDefaults } from './pageDefaults';
@@ -427,6 +433,7 @@ import {
 import { PdfExportDialog } from './PdfExportDialog';
 import { FindReplaceDialog } from './FindReplaceDialog';
 import { FontDialog } from './FontDialog';
+import { EncloseDialog } from './EncloseDialog';
 import { CombineCharsDialog, PhoneticGuideDialog } from './FontEffectsDialog';
 import { PageSetupDialog } from './PageSetupDialog';
 import { InsertTableDialog, TablePropertiesDialog } from './TableDialogs';
@@ -851,10 +858,7 @@ function EditorInner({
   const themeParts = useRef<ThemeParts>({});
   const paintedSelection = useRef('');
   /** Table Design: the quick look last applied and its style options (this session). */
-  const [tableLook, setTableLook] = useState<{ preset: string; options: LookOptions }>({
-    preset: 'grid',
-    options: DEFAULT_LOOK_OPTIONS,
-  });
+  const tableLook = useTableLook();
   // Task pane layout of BlueDoc, remembered per app (CORE-UI-006).
   const [paneLayout, setPaneLayout] = useTaskPaneLayout('doc', platform.preferences);
   const paneLayoutRef = useRef(paneLayout);
@@ -937,6 +941,8 @@ function EditorInner({
   const [recent, setRecent] = useState<RecentFile[]>([]);
   const workspace = useRef<HTMLElement>(null);
   const [pageBox, setPageBox] = useState<PageBox | null>(null);
+  /** The caret's table on its page (rulers, handles). */
+  const [tableAtCaret, setTableAtCaret] = useState<TableFrame | null>(null);
   /** Clipboard contents read for Paste Special. */
   const pasteClip = useRef<{ text: string; html: string; internal: string } | null>(null);
   const [pasteAvail, setPasteAvail] = useState({ html: false, text: false });
@@ -984,8 +990,16 @@ function EditorInner({
       const w = workspace.current?.getBoundingClientRect();
       if (!r || !w) return setPageBox(null);
       setPageBox((old) => {
-        const n = { x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height };
-        return old && old.x === n.x && old.y === n.y && old.w === n.w && old.h === n.h ? old : n;
+        const k = view.current?.pxPerPoint ?? 1;
+        const n = { x: r.left - w.left, y: r.top - w.top, w: r.width, h: r.height, k };
+        return old &&
+          old.x === n.x &&
+          old.y === n.y &&
+          old.w === n.w &&
+          old.h === n.h &&
+          old.k === k
+          ? old
+          : n;
       });
     });
   }, [store]);
@@ -1413,6 +1427,8 @@ function EditorInner({
         splitView.current?.setMathMarks(m ?? null);
       },
       scrollToStart: () => activeView()?.scrollToStart(),
+      screenStep: (down) => activeView()?.screenStep(down) ?? null,
+      scrollToY: (top) => activeView()?.scrollToY(top),
       setObjectHandles: (frame, sizes, turn) => {
         v.setObjectHandles(frame, sizes, turn);
         splitView.current?.setObjectHandles(frame, sizes, turn);
@@ -1945,6 +1961,18 @@ function EditorInner({
     [restoring, slots, store, restoreHere],
   );
 
+  // Closing the window (or the shell showing something else) asks about unsaved changes.
+  const leave = useLeave(platform, t, {
+    name: state.untitled ? plainName(state.doc?.name ?? '') : (state.doc?.name ?? ''),
+    changed: () => {
+      const s = store.getState();
+      return !!s.doc && (!!s.edit?.modified || s.recovered);
+    },
+    idle: async () => controller.current?.idle(),
+    save: async () => registryRef.current?.execute('file.save', store.getState()),
+    discard: () => slots.drop(),
+  });
+
   const discardRecovery = useCallback(
     async (copy: RecoveryCopy) => {
       await slots.remove(copy.id);
@@ -1998,11 +2026,20 @@ function EditorInner({
     r.setBlocked((id) => policyBlocksCommand(platform.policy, id));
     const hasDoc = (s: EditorState) => !!s.doc;
     const run = async (c: EditCommand) => {
-      await controller.current?.run(c);
-      view.current?.focus();
+      await focusBack(controller.current?.run(c) ?? Promise.resolve(null), () =>
+        view.current?.focus(),
+      );
     };
     const fmt = (format: CharFormat) => run({ cmd: 'formatText', format });
     const para = (format: ParaFormat) => run({ cmd: 'formatParagraph', format });
+    /** A size counted from the one there: the state is read once the keys before are applied. */
+    const resize = async (next: (halfPoints: number) => number) => {
+      const done = controller.current?.runWith(() => ({
+        cmd: 'formatText',
+        format: { kind: 'size', halfPoints: next(size(store.getState())) },
+      }));
+      await focusBack(done ?? Promise.resolve(null), () => view.current?.focus());
+    };
     const exportPdf = async (choices?: PdfExport) => {
       store.setState({ status: { kind: 'busy', key: 'status.exporting' } });
       try {
@@ -2070,11 +2107,16 @@ function EditorInner({
         savedOdt.current = odt;
         showSavedName(doc.ref.name);
         await platform.engine.markSaved();
+        platform.window.leave?.saved();
         await slots.drop();
         await controller.current?.run({ cmd: 'state' });
         store.setState({
           recovered: false,
-          status: { kind: 'info', key: 'status.saved', params: { name: doc.ref.name } },
+          status: {
+            kind: 'info',
+            key: savedMessage(doc, 'status.saved'),
+            params: { name: doc.ref.name },
+          },
         });
       } catch (e) {
         fail('errors.save', e);
@@ -2514,13 +2556,17 @@ function EditorInner({
     });
 
     // Character formatting.
-    const toggles: [string, CharFormat['kind'], string, (s: EditorState) => boolean][] = [
+    const toggles: [string, CharFormat['kind'], string, ((s: EditorState) => boolean)?][] = [
       ['format.bold', 'bold', 'Ctrl+B', (s) => !!f(s)?.bold],
       ['format.italic', 'italic', 'Ctrl+I', (s) => !!f(s)?.italic],
       ['format.underline', 'underline', 'Ctrl+U', (s) => !!f(s)?.underline],
       ['format.strike', 'strike', '', (s) => !!f(s)?.strike],
       ['format.subscript', 'subscript', 'Ctrl+=', (s) => !!f(s)?.subscript],
       ['format.superscript', 'superscript', 'Ctrl+Shift+=', (s) => !!f(s)?.superscript],
+      // §17.3.2.5 caps, §17.3.2.33 smallCaps, §17.3.2.40 u "double".
+      ['format.allCaps', 'allCaps', 'Ctrl+Shift+A'],
+      ['format.smallCaps', 'smallCaps', 'Ctrl+Shift+K'],
+      ['format.doubleUnderline', 'doubleUnderline', 'Ctrl+Shift+D'],
     ];
     for (const [id, kind, shortcut, checked] of toggles) {
       r.register({
@@ -2536,13 +2582,13 @@ function EditorInner({
       id: 'format.grow',
       shortcut: 'Ctrl+]',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: size(s) + 2 }),
+      run: () => resize((now) => now + 2),
     });
     r.register({
       id: 'format.shrink',
       shortcut: 'Ctrl+[',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: Math.max(2, size(s) - 2) }),
+      run: () => resize((now) => Math.max(2, now - 2)),
     });
     r.register({
       id: 'format.color',
@@ -2568,6 +2614,7 @@ function EditorInner({
       ['format.fontDialog', 'fontEffects', 'Ctrl+D'],
       ['format.phoneticGuide', 'phoneticGuide', undefined],
       ['format.combineChars', 'combineChars', undefined],
+      ['format.encloseChars', 'encloseChars', undefined],
     ] as const) {
       r.register({ id, shortcut, isEnabled: hasDoc, run: () => store.setState({ dialog }) });
     }
@@ -2734,13 +2781,13 @@ function EditorInner({
       id: 'format.growStep',
       shortcut: 'Ctrl+Shift+>',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: nextFontSize(size(s) / 2, 1) * 2 }),
+      run: () => resize((now) => nextFontSize(now / 2, 1) * 2),
     });
     r.register({
       id: 'format.shrinkStep',
       shortcut: 'Ctrl+Shift+<',
       isEnabled: hasDoc,
-      run: (s) => fmt({ kind: 'size', halfPoints: nextFontSize(size(s) / 2, -1) * 2 }),
+      run: () => resize((now) => nextFontSize(now / 2, -1) * 2),
     });
     // Line spacing (§17.3.1.33 spacing @w:line, 240ths of a line): single, double, 1.5.
     for (const [id, value, shortcut] of [
@@ -3165,6 +3212,12 @@ function EditorInner({
       shortcut: 'Ctrl+Enter',
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertPageBreak' }),
+    });
+    r.register({
+      id: 'insert.columnBreak',
+      shortcut: 'Ctrl+Shift+Enter',
+      isEnabled: hasDoc,
+      run: () => run({ cmd: 'insertColumnBreak' }),
     });
     // Insert › Blank Page: a page break on each side of an empty page, the caret on it;
     // one undo step.
@@ -4307,9 +4360,14 @@ function EditorInner({
           return;
         }
         readAloudRef.current?.stop();
+        // With what was typed just before.
+        await controller.current?.idle();
         const blocks = await docReaderBlocks(platform.engine, i18nInstance.language || 'en-US');
         store.setState({
-          focusedReader: { blocks, start: readerStart(blocks, s.edit?.selection.focus.p) },
+          focusedReader: {
+            blocks,
+            start: readerStart(blocks, store.getState().edit?.selection.focus.p),
+          },
         });
       },
     });
@@ -5241,7 +5299,8 @@ function EditorInner({
   // The accessibility checker's state in the status bar; a click opens it.
   const [checkTab, setCheckTab] = useState<CheckTab>();
   const accessibility = useAccessibilityState({
-    check: async () => (await controller.current?.query({ cmd: 'inspect' }))?.inspection ?? null,
+    check: async () =>
+      statusIssues((await controller.current?.query({ cmd: 'inspect' }))?.inspection),
     revision: state.layoutVersion,
     document: documentSeq,
     enabled: !!state.doc && statusBar.shown('accessibility'),
@@ -5301,11 +5360,38 @@ function EditorInner({
   // The loader only dereferences the controller ref when a menu opens, never during render.
   // eslint-disable-next-line react-hooks/refs
   const chartGallery = docGalleryLoader(runCommand);
-  const runFocus = (c: EditCommand) =>
-    (controller.current?.run(c) ?? Promise.resolve(null)).then((r) => {
-      focusDoc();
-      return r;
+  // The table lines, handles and ruler markers of Print Layout (one view of the document).
+  const framesOn =
+    !!state.doc &&
+    state.viewMode === 'print' &&
+    !splitOn &&
+    !state.drawTool &&
+    !state.security?.readOnly;
+  const edited = state.edit;
+  const caretInTable = !!fs?.table;
+  const caretTable = framesOn && caretInTable ? tableAtCaret : null;
+  useEffect(() => {
+    const page = edited?.caret?.page ?? edited?.rects[0]?.page;
+    if (!framesOn || !caretInTable || page === undefined) return undefined;
+    let live = true;
+    void queryCommand({ cmd: 'tableFrame', page }).then((r) => {
+      const next = r?.tableFrame ?? null;
+      if (live)
+        setTableAtCaret((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
     });
+    return () => {
+      live = false;
+    };
+  }, [edited, framesOn, caretInTable, queryCommand]);
+  const runInTable = (frame: TableFrame, cmds: EditCommand[]) => {
+    const at = { p: frame.para, o: 0 };
+    const own = caretTable?.cells[0] && frame === caretTable;
+    return runSteps(
+      own ? cmds : [{ cmd: 'setSelection', selection: { anchor: at, focus: at } }, ...cmds],
+    ).then(focusDoc);
+  };
+  const runFocus = (c: EditCommand) =>
+    focusBack(controller.current?.run(c) ?? Promise.resolve(null), focusDoc);
   // The blocks a gallery control offers (§17.5.2 docPartGallery / docPartCategory), loaded
   // when its list opens; "Quick Parts" and the other ribbon galleries by their group.
   // The list is open while the caret stays in the control it was opened for.
@@ -5627,8 +5713,7 @@ function EditorInner({
   const tableTabs: RibbonTab[] = fs?.table
     ? [
         tableDesignTab(docRibbon, {
-          look: tableLook,
-          onLook: (preset, options) => setTableLook({ preset, options }),
+          ...tableLook,
           pen: tablePenState,
           onPen: (pen) => {
             tablePen.current = pen;
@@ -7120,6 +7205,7 @@ function EditorInner({
                 run={runFocus}
                 language={state.language}
                 disabled={noDoc}
+                table={caretTable}
               />
             )}
             <div
@@ -7129,6 +7215,17 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
+            {framesOn && draw.state.tool === 'select' && (
+              <TableFrames
+                workspace={workspace}
+                view={view}
+                pageBox={pageBox}
+                caret={caretTable}
+                revision={state.layoutVersion}
+                query={queryCommand}
+                run={runInTable}
+              />
+            )}
             {draw.layer}
             {splitOn && (
               <>
@@ -7449,7 +7546,7 @@ function EditorInner({
                 items={docSmart.items}
                 node={smartNode}
                 onNode={setSmartNode}
-                onCommit={(items) => void smartApplyDoc({ cmd: 'setSmartArt', items })}
+                onCommit={(items) => smartApplyDoc({ cmd: 'setSmartArt', items })}
                 onClose={() => {
                   setSmartPane(false);
                   focusDoc();
@@ -7520,6 +7617,7 @@ function EditorInner({
                 onClose={macroViewer.close}
               />
             )}
+            {leave.dialog}
             {restoring && (
               <Dialog
                 open
@@ -8011,6 +8109,9 @@ function EditorInner({
             {state.dialog === 'combineChars' && (
               <CombineCharsDialog run={runCommand} onClose={closeDialog} />
             )}
+            {state.dialog === 'encloseChars' && (
+              <EncloseDialog run={runCommand} onClose={closeDialog} />
+            )}
             {isReferenceDialog(state.dialog) && (
               <ReferenceDialog
                 which={state.dialog}
@@ -8174,30 +8275,10 @@ function EditorInner({
                 fonts={state.fonts.map((f) => f.name)}
                 loadStyles={loadStyles}
                 goTo={{
-                  sources: async () => {
-                    const c = controller.current;
-                    const [o, rv, bm, nt, ob] = await Promise.all([
-                      c?.query({ cmd: 'outline' }),
-                      c?.query({ cmd: 'review' }),
-                      c?.query({ cmd: 'bookmarkList' }),
-                      c?.query({ cmd: 'notes' }),
-                      c?.query({ cmd: 'docObjects' }),
-                    ]);
-                    const st = store.getState();
-                    return {
-                      outline: o?.outline ?? [],
-                      comments: rv?.review?.comments ?? st.review?.comments ?? [],
-                      bookmarks: bm?.bookmarks,
-                      notes: nt?.notes,
-                      objects: ob?.objects,
-                      para: st.edit?.selection.focus.p ?? 0,
-                    };
-                  },
-                  onGo: (pos) =>
-                    void controller.current?.run({
-                      cmd: 'setSelection',
-                      selection: { anchor: pos, focus: pos },
-                    }),
+                  go: async (target) =>
+                    (await controller.current?.atomic((s) =>
+                      goToPlace(s, target, () => store.getState()),
+                    )) ?? false,
                 }}
               />
             )}

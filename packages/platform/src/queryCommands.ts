@@ -30,6 +30,7 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   // Object and document information.
   'docObjects',
   'tableRowHeight',
+  'tableFrame',
   'bookmarkList',
   // Sources, citation at the caret and style of the bibliography.
   'citeState',
@@ -49,23 +50,26 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'fieldPrompts',
   // The building blocks a gallery content control offers.
   'buildingBlocks',
+  // What dialogs, galleries and panes read when they open.
+  'buildingBlockPreview',
+  'equationTemplates',
+  'pageLayout',
+  'pictureArtisticPreviews',
+  'revealFormatting',
+  'styleInspector',
+  'styleOrganizer',
+  'copy',
   // The list at the caret, the parts of a table style and the custom XML parts (dialogs, panes).
   'listDefinition',
   'tableStyleParts',
   'customXmlParts',
-  // Results pane of Find, the table line under the pointer, what Copy puts on the clipboard.
+  // The enclosed character at the caret (dialog), the ink of the pages.
+  'encloseInfo',
+  'inkInfo',
+  // Results of Find, the table line under the pointer, more dialogs.
   'findResults',
   'tableLineAt',
-  'copy',
-  // Dialogs and galleries: page setup, design, equations, signature lines, pictures, styles.
-  'pageLayout',
   'design',
   'equation',
-  'equationTemplates',
   'signatureLines',
-  'pictureArtisticPreviews',
-  'buildingBlockPreview',
-  'revealFormatting',
-  'styleInspector',
-  'styleOrganizer',
 ];

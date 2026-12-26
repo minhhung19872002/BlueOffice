@@ -41,6 +41,8 @@ pub(super) type CanvasFn<'a> = dyn FnMut(&str, [f32; 4], &mut dyn Painter) + 'a;
 /// What a form is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum FormKind {
+    /// Move or Copy of a sheet tab.
+    MoveSheet,
     /// Format Cells (six pages).
     #[default]
     FormatCells,

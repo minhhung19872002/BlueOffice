@@ -25,6 +25,7 @@
 use super::{SheetEngine, MAX_COLS, MAX_ROWS};
 use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, PivotCache, Workbook};
 use bo_sheet::calc::FormulaAdjuster;
+use bo_sheet::ops::RowsChange;
 use std::collections::BTreeMap;
 
 /// A row permutation inside columns `c0..=c1`: row `start + n` received the cells
@@ -88,8 +89,18 @@ pub(crate) struct LightFx {
     /// Formula texts outside the areas the edit rewrote: (sheet, cell, text the
     /// step restores).
     pub texts: Vec<(usize, (u32, u32), String)>,
+    /// Rows deleted and inserted on one sheet (Subtotal): applying makes this change and
+    /// puts the cells in the new rows. `texts` then name cells by their place after it.
+    pub rows: Option<RowsStep>,
     /// The formula engine is reloaded after applying (rows inserted or deleted).
     pub reload: bool,
+}
+
+/// Rows deleted from sheet `sheet` and inserted, with the cells of the inserted rows.
+pub(crate) struct RowsStep {
+    pub sheet: usize,
+    pub change: RowsChange,
+    pub cells: Cells,
 }
 
 /// Cells by position, in key order.
@@ -233,6 +244,28 @@ pub(crate) fn changed_texts(
         .collect()
 }
 
+/// [`changed_texts`] after rows of `sheet` moved as `change` says; the formulas of the
+/// deleted rows are not listed (their cells are kept whole).
+pub(crate) fn moved_texts(
+    wb: &Workbook,
+    texts: Vec<(usize, (u32, u32), String)>,
+    sheet: usize,
+    change: &RowsChange,
+) -> Vec<(usize, (u32, u32), String)> {
+    texts
+        .into_iter()
+        .filter(|(s, (r, c), t)| {
+            let row = if *s == sheet {
+                change.moved(*r)
+            } else {
+                Some(*r)
+            };
+            row.and_then(|r| wb.sheets.get(*s)?.cells.get(&(r, *c))?.formula.as_ref())
+                .is_some_and(|f| f.text != *t)
+        })
+        .collect()
+}
+
 /// Cells of `range` (taken out of `ws`).
 fn take_range(cells: &mut BTreeMap<(u32, u32), Cell>, range: CellRange) -> Cells {
     let keys: Vec<(u32, u32)> = cells
@@ -344,6 +377,22 @@ impl Light {
             });
         }
         let perm = fx.perm.map(|p| apply_perm(wb, p, adj));
+        let rows = fx.rows.and_then(|mut step| {
+            let ws = wb.sheets.get_mut(step.sheet)?;
+            step.change.move_cells(&mut ws.cells);
+            ws.cells.extend(step.cells);
+            let (change, cells) = step.change.inverse();
+            Some(RowsStep {
+                sheet: step.sheet,
+                change,
+                cells,
+            })
+        });
+        // Where a cell named by this step is named by its inverse.
+        let place = |s: usize, (r, c): (u32, u32)| match &rows {
+            Some(step) if step.sheet == s => step.change.moved(r).map(|r| (r, c)),
+            _ => Some((r, c)),
+        };
         let mut texts = Vec::with_capacity(fx.texts.len());
         for (s, k, mut text) in fx.texts {
             if let Some(f) = wb
@@ -353,7 +402,9 @@ impl Light {
                 .and_then(|c| c.formula.as_mut())
             {
                 std::mem::swap(&mut f.text, &mut text);
-                texts.push((s, k, text));
+                if let Some(k) = place(s, k) {
+                    texts.push((s, k, text));
+                }
             }
         }
         Light {
@@ -364,6 +415,7 @@ impl Light {
                 caches: inv_caches,
                 hidden: fx.hidden,
                 texts,
+                rows,
                 reload: fx.reload,
             },
         }

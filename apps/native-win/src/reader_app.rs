@@ -528,8 +528,8 @@ impl Shell {
         let label = format!("{} (*.{ext})", ext.to_uppercase());
         let pattern = format!("*.{ext}");
         let path = win32::file_dialog(true, &[(label.as_str(), pattern.as_str())], name)?;
-        match std::fs::write(&path, bytes) {
-            Ok(()) => {
+        match bo_savefile::write(&path, bytes) {
+            Ok(_) => {
                 self.window.set_status(&format!("{}", path.display()));
                 Some(path)
             }
@@ -594,8 +594,14 @@ impl Shell {
             return false;
         };
         let bytes = view.doc_mut().save();
-        match bytes.and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string())) {
-            Ok(()) => true,
+        match bytes.and_then(|b| bo_savefile::write(path, &b).map_err(|e| e.to_string())) {
+            Ok(how) => {
+                if how == bo_savefile::Written::InPlace {
+                    self.window
+                        .set_status(&format!("{}: written in place", path.display()));
+                }
+                true
+            }
             Err(e) => {
                 // Closing asks again instead of dropping what was not written.
                 if let Some(view) = self.window.view_mut() {
@@ -938,7 +944,7 @@ impl Shell {
                             let target = dir
                                 .as_ref()
                                 .map_or_else(|| std::path::PathBuf::from(name), |d| d.join(name));
-                            if let Err(e) = std::fs::write(&target, bytes) {
+                            if let Err(e) = bo_savefile::write(&target, bytes) {
                                 self.window
                                     .set_status(&format!("{}: {e}", target.display()));
                             }

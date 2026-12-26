@@ -87,7 +87,7 @@ impl EmbeddedIndex {
     #[must_use]
     pub fn pages_with(&self, query: &str) -> Vec<bool> {
         let mut all = vec![true; self.marks.len()];
-        for part in words(query.chars()) {
+        for part in words(crate::text::typed(query).chars()) {
             let mut here = vec![false; all.len()];
             for (_, pages) in self.words.iter().filter(|(w, _)| w.contains(&part)) {
                 for p in pages {

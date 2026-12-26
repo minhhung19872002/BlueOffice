@@ -1539,12 +1539,23 @@ fn collapse_simple_fields(runs: &mut Vec<Run>) {
 /// The runs of a field enclosing a character as one run.
 fn enclosed_field(runs: &[Run], mut e: bo_model::enclose::Enclosed, instr: &str) -> Run {
     let mut props = runs[0].props.clone();
+    // After the opening bracket only: the letters of `eq \o\ac` stand before it.
+    let mut open = false;
     let text_size = runs
         .iter()
         .find(|r| {
-            r.content.iter().any(|c| {
-                matches!(c, RunContent::Opaque(raw)
-                    if raw.xml.contains("instrText") && instr_text(&raw.xml).contains(&e.text))
+            r.content.iter().any(|c| match c {
+                RunContent::Opaque(raw) if raw.xml.contains("instrText") => {
+                    let code = instr_text(&raw.xml);
+                    let inner = if open {
+                        Some(code.as_str())
+                    } else {
+                        code.split_once('(').map(|(_, rest)| rest)
+                    };
+                    open |= inner.is_some();
+                    inner.is_some_and(|t| t.contains(&e.text))
+                }
+                _ => false,
             })
         })
         .and_then(|r| r.props.size);

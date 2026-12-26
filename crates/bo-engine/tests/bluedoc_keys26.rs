@@ -191,6 +191,13 @@ fn enclosed_characters_are_drawn_changed_saved_and_taken_away() {
 /// their own sizes and with no result.
 #[test]
 fn enclosed_characters_of_other_producers() {
+    // Letters of the field code itself too.
+    for letter in ["7", "a", "o", "e"] {
+        other_producer(letter);
+    }
+}
+
+fn other_producer(letter: &str) {
     let mut e = typed("x");
     select(&mut e, 0, 1);
     run(
@@ -212,7 +219,7 @@ fn enclosed_characters_of_other_producers() {
         "<w:p>{}{}{}{}{}</w:p>",
         run_of(24, "", "<w:fldChar w:fldCharType=\"begin\"/>"),
         run_of(24, "", &code(" eq \\o\\ac(○,")),
-        run_of(16, "<w:position w:val=\"3\"/>", &code("7")),
+        run_of(16, "<w:position w:val=\"3\"/>", &code(letter)),
         run_of(24, "", &code(")")),
         run_of(24, "", "<w:fldChar w:fldCharType=\"end\"/>"),
     );
@@ -222,7 +229,10 @@ fn enclosed_characters_of_other_producers() {
     assert_eq!(ops(&back, "path").len(), 1);
     select(&mut back, 0, "\u{fffc}".len());
     let info = run(&mut back, json!({"cmd":"encloseInfo"}))["enclosed"].clone();
-    assert_eq!(info, json!({"text":"7","shape":"circle","enlarge":false}));
+    assert_eq!(
+        info,
+        json!({"text":letter,"shape":"circle","enlarge":false})
+    );
 }
 
 /// An equation of the EQ field saved as a complex field (the usual form) is drawn when opened,
@@ -254,4 +264,24 @@ fn a_complex_equation_field_is_drawn_when_opened() {
     run(&mut back, json!({"cmd":"insertText","text":"y"}));
     let kept = document_xml(&back.save_docx().unwrap());
     assert!(kept.contains("EQ \\f(1,2)"), "{kept}");
+}
+
+/// Another text typed in the dialog replaces the first character only: the rest of the
+/// selection stays, over several paragraphs too (measured in the reference).
+#[test]
+fn enclosing_keeps_the_rest_of_the_selection() {
+    let mut e = typed("Xin chào\nhai\nba");
+    run(
+        &mut e,
+        json!({"cmd":"setSelection","selection":{"anchor":{"p":0,"o":1},"focus":{"p":2,"o":1}}}),
+    );
+    let info = run(&mut e, json!({"cmd":"encloseInfo"}))["enclosed"].clone();
+    assert_eq!(info["text"], "in");
+    run(
+        &mut e,
+        json!({"cmd":"enclose","text":"Z","shape":"circle","style":"shrink"}),
+    );
+    let s = e.session().unwrap();
+    let paras: Vec<String> = (0..3).map(|p| s.para_text(p).unwrap()).collect();
+    assert_eq!(paras, ["X\u{fffc} chào", "hai", "ba"]);
 }

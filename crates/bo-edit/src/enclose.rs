@@ -87,8 +87,8 @@ impl Session {
     }
 
     /// Enclose `text` in a frame in place of the enclosed character at the selection, or of
-    /// the start of the selection that reads `text` (what follows it stays), or of the whole
-    /// selection. The result is selected; one undo step.
+    /// the first characters of the selection that fit in one ([`Self::enclose_info`]). The
+    /// result is selected; one undo step.
     pub fn enclose(
         &mut self,
         text: &str,
@@ -103,16 +103,14 @@ impl Session {
         if let Some(sel) = old {
             self.set_selection(sel);
         } else {
-            let (a, b) = self.selection().ordered();
-            let here = self.para_text(a.para).unwrap_or_default();
-            if (b.para > a.para || b.offset >= a.offset + text.len())
-                && here.get(a.offset..).is_some_and(|t| t.starts_with(text))
-            {
-                self.set_selection(Selection {
-                    anchor: a,
-                    focus: Pos::new(a.para, a.offset + text.len()),
-                });
-            }
+            // Only what the dialog showed goes into the frame (measured: the rest of the
+            // selection stays, in the next paragraphs too).
+            let (a, _) = self.selection().ordered();
+            let first = frameful(&self.selected_text());
+            self.set_selection(Selection {
+                anchor: a,
+                focus: Pos::new(a.para, a.offset + first.len()),
+            });
         }
         self.leave_floating_object();
         self.edit(|tx, sel| {

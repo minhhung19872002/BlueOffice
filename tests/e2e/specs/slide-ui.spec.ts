@@ -6,12 +6,14 @@ import { readZip } from './zip';
 /**
  * BlueSlide commands beside the reference: Table Design and Table Layout, the bullet library,
  * the shape gallery with lines and freeforms, comments, grid settings, theme variants.
- * `SLIDE_UI_SHOTS=<folder>`: also writes pictures of each.
+ * `SLIDE_UI_SHOTS=<folder>`: also writes pictures of each
+ * (on the check machines: into the test's result folder).
  */
 
 const shots = process.env.SLIDE_UI_SHOTS;
 const shot = async (page: Page, name: string) => {
-  if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
+  const folder = shots ?? (process.env.CI ? test.info().outputDir : undefined);
+  if (folder) await page.screenshot({ path: join(folder, `${name}.png`) });
 };
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 const command = (page: Page, id: string) => page.locator(`[data-command="${id}"]`).first();

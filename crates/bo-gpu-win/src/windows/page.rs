@@ -199,6 +199,56 @@ impl Axis {
     }
 }
 
+/// Where the edges of a list's own horizontal lines lie on screen: exact edge → drawn edge.
+///
+/// A vertical border starts at the exact edge of the one across it and a shading ends there: with
+/// the line's width rounded down, both must follow the edge it is drawn with, or they stand out
+/// by a pixel.
+struct RuleEdges(HashMap<i32, f32>);
+
+impl RuleEdges {
+    /// A height in twentieths of a point.
+    fn key(y: f32) -> i32 {
+        (y * 20.0).round() as i32
+    }
+
+    fn new(commands: &[Command], ppp: f32) -> Self {
+        let axis = Axis::y(&IDENTITY, ppp);
+        let mut edges = HashMap::new();
+        let mut depth = 0;
+        for c in commands {
+            match c {
+                Command::PushTransform { .. } => depth += 1,
+                Command::PopTransform => depth -= 1,
+                Command::Line { y1, y2, width, .. } if depth == 0 && y1 == y2 => {
+                    let (y, w) = axis.snap_line(*y1, *width);
+                    for side in [-0.5, 0.5] {
+                        edges.insert(Self::key(y1 + side * width), y + side * w);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Self(edges)
+    }
+
+    /// The heights `a`..`b` on whole pixels, under the transform `m`.
+    fn snap_span(&self, m: &Matrix3x2, ppp: f32, a: f32, b: f32) -> (f32, f32) {
+        let axis = Axis::y(m, ppp);
+        let (sa, sb) = axis.snap_span(a, b);
+        if (axis.scale, axis.offset) != (ppp, 0.0) {
+            return (sa, sb);
+        }
+        let at = |y: f32, snapped: f32| self.0.get(&Self::key(y)).copied().unwrap_or(snapped);
+        let (ea, eb) = (at(a, sa), at(b, sb));
+        // Still at least one pixel apart, in the same order.
+        if (eb - ea) * (b - a).signum() * ppp < 0.5 {
+            return (sa, sb);
+        }
+        (ea, eb)
+    }
+}
+
 fn axis_aligned(m: &Matrix3x2) -> bool {
     m.M12 == 0.0 && m.M21 == 0.0
 }
@@ -1786,6 +1836,7 @@ impl Device {
         sans_on: &mut Option<bool>,
     ) -> Result<(), String> {
         let pixels_per_point = prep.ppp;
+        let edges = RuleEdges::new(commands, pixels_per_point);
         // SAFETY: every layer and clip pushed here is popped here (also on error); glyph runs,
         // bitmaps and recorded images in `prep` outlive the draw.
         unsafe {
@@ -1981,8 +2032,12 @@ impl Device {
                                 // Borders, rules and shading land on whole device pixels.
                                 (left, right) = Axis::x(&state.transform, pixels_per_point)
                                     .snap_span(left, right);
-                                (top, bottom) = Axis::y(&state.transform, pixels_per_point)
-                                    .snap_span(top, bottom);
+                                (top, bottom) = edges.snap_span(
+                                    &state.transform,
+                                    pixels_per_point,
+                                    top,
+                                    bottom,
+                                );
                             }
                             self.context.FillRectangle(
                                 &D2D_RECT_F {
@@ -2067,7 +2122,12 @@ impl Device {
                                 } else if x1 == x2 {
                                     let (x, w) = ax.snap_line(*x1, *width);
                                     (a.X, b.X, stroke) = (x, x, w);
-                                    (a.Y, b.Y) = ay.snap_span(*y1, *y2);
+                                    (a.Y, b.Y) = edges.snap_span(
+                                        &state.transform,
+                                        pixels_per_point,
+                                        *y1,
+                                        *y2,
+                                    );
                                 }
                             }
                             self.context.DrawLine(a, b, &brush, stroke, &style);

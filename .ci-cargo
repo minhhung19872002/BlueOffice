@@ -1,0 +1,4 @@
+windows: test -p bo-gpu-win --no-fail-fast
+windows: clippy -p bo-gpu-win --all-targets -- -D warnings
+web: --filter @blueoffice/canvas-host test
+web: lint

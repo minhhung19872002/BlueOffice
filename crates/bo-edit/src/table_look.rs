@@ -2,6 +2,7 @@
 //! lines and fills are a `w:style w:type="table"` of the document, the style options are the
 //! table's own `w:tblLook` (§17.4.56). A style changed later (Modify Style) keeps its changes.
 
+use crate::table_sets;
 use crate::table_tools::{look, look_lines, LookOptions, LOOKS};
 use bo_model::table_style::{TableLook, TablePart, TablePartKind as K};
 use bo_model::{Color, Raw, Style, StyleKind, StyleSheet, Table, TableProps};
@@ -25,10 +26,12 @@ fn style_names(preset: &str) -> Option<(String, String)> {
 }
 
 /// The quick look whose table style is `id`.
-pub fn preset_of(id: &str) -> Option<&'static str> {
+pub fn preset_of(id: &str) -> Option<String> {
     LOOKS
         .into_iter()
         .find(|l| style_names(l).is_some_and(|n| n.0 == id))
+        .map(str::to_owned)
+        .or_else(|| table_sets::preset_of(id))
 }
 
 /// The table style of quick look `preset`.
@@ -107,19 +110,40 @@ pub(crate) fn options_of(t: &Table) -> LookOptions {
 
 /// Gives `t` quick look `preset` (`""`: only the options change, for a table with a style):
 /// its style, added to `sheet` when missing, and options, without lines and fills of its own.
-/// `false` for an unknown look.
-pub(crate) fn apply(t: &mut Table, preset: &str, o: LookOptions, sheet: &mut StyleSheet) -> bool {
+/// `style:<id>` is a table style of the document, `clear` takes the style away. `slots` are the
+/// theme colours. `false` for an unknown look.
+pub(crate) fn apply(
+    t: &mut Table,
+    preset: &str,
+    o: LookOptions,
+    sheet: &mut StyleSheet,
+    slots: &[(String, Color)],
+) -> bool {
     if preset.is_empty() {
         if t.props.style.is_some() {
             set_look(t, o);
         }
         return t.props.style.is_some();
     }
-    let Some((id, _)) = style_names(preset) else {
+    if preset == "clear" {
+        t.props.style = None;
+        t.props.borders = None;
+        clear_cells(t);
+        return true;
+    }
+    let own = preset.strip_prefix("style:");
+    let names = style_names(preset).or_else(|| table_sets::names(preset));
+    let Some(id) = own.map(str::to_owned).or(names.map(|n| n.0)) else {
         return false;
     };
-    if !sheet.styles.iter().any(|s| s.id == id) {
-        let Some(st) = look_style(preset, sheet) else {
+    if own.is_some() {
+        let table = |s: &Style| s.id == id && s.kind == StyleKind::Table;
+        if !sheet.styles.iter().any(table) {
+            return false;
+        }
+    } else if !sheet.styles.iter().any(|s| s.id == id) {
+        let st = look_style(preset, sheet).or_else(|| table_sets::style(preset, sheet, slots));
+        let Some(st) = st else {
             return false;
         };
         sheet.styles.push(st);
@@ -127,12 +151,18 @@ pub(crate) fn apply(t: &mut Table, preset: &str, o: LookOptions, sheet: &mut Sty
     t.props.style = Some(id);
     t.props.borders = None;
     set_look(t, o);
+    clear_cells(t);
+    true
+}
+
+/// Takes the cells' own lines and fills away.
+fn clear_cells(t: &mut Table) {
     for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
         c.props.shading = None;
+        c.props.shading_theme = None;
         c.props.shading_pattern = None;
         c.props.borders = None;
     }
-    true
 }
 
 #[cfg(test)]
@@ -244,5 +274,43 @@ mod tests {
             s.undo();
         }
         assert_eq!(*s.doc(), before);
+    }
+
+    #[test]
+    fn themed_designs_styles_of_the_document_and_clear() {
+        let mut s = with_table(3, 3);
+        let look = |s: &mut Session, preset: &str| {
+            s.edit_table(&TableEdit::Look {
+                preset: preset.into(),
+                options: LookOptions::default(),
+            })
+        };
+        look(&mut s, "banner-accent2").expect("design");
+        let state = s.format_state().table.expect("in a table");
+        assert_eq!(state.look, "banner-accent2");
+        assert_eq!(state.style.as_deref(), Some("BluestarBannerAccent2"));
+        let drawn = s.table_style_parts("BluestarGridBlue").is_err();
+        assert!(drawn, "only the style in use is added");
+        // A new style like it, with a name of its own; one step.
+        let before = s.doc().clone();
+        let parts = s.table_style_parts("BluestarBannerAccent2").expect("parts");
+        let mut first = parts[1].clone();
+        first.italic = Some(true);
+        let id = s
+            .new_table_style("Bảng giá", state.style.as_deref(), &[first])
+            .expect("new");
+        assert!(s.new_table_style("bảng giá", None, &[]).is_err());
+        let made = s.table_style_parts(&id).expect("parts");
+        assert_eq!(made[1].italic, Some(true));
+        assert_eq!(made[1].fill, parts[1].fill);
+        // The lines of the style itself are the whole table's.
+        assert!(made[0].lines.is_some() && made[0].border.is_some());
+        look(&mut s, &format!("style:{id}")).expect("own style");
+        assert_eq!(table(&s).props.style, Some(id));
+        assert!(look(&mut s, "style:Missing").is_err());
+        assert!(s.undo() && s.undo());
+        assert_eq!(*s.doc(), before);
+        look(&mut s, "clear").expect("clear");
+        assert_eq!(table(&s).props.style, None);
     }
 }

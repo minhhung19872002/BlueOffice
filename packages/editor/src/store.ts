@@ -111,6 +111,8 @@ export interface EditorState {
   dialog:
     | 'pageSetup'
     | 'link'
+    | 'tableStyleModify'
+    | 'tableStyleNew'
     | 'onlineVideo'
     | 'pasteSpecial'
     | 'tableProperties'

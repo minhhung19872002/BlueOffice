@@ -60,6 +60,7 @@ pub mod styles;
 pub mod stylesep27;
 pub mod table;
 pub mod table_look;
+mod table_sets;
 pub mod table_style_edit;
 pub mod table_tools;
 mod text_moves;

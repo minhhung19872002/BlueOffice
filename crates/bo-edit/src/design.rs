@@ -267,6 +267,48 @@ fn theme_colors(t: &ThemeDef) -> Vec<(String, Color)> {
         .collect()
 }
 
+/// Theme colour `name` (`accent1`, with `+TT` / `-SS`, see [`ColorSpec`]) in the document's theme.
+pub(crate) fn accent_color(doc: &bo_model::Document, name: &str) -> ColorSpec {
+    let theme = ThemeColorRef::parse(name);
+    let color = theme
+        .as_ref()
+        .and_then(|r| r.resolve_mapped(&doc.theme_slots(), &doc.design.color_map));
+    ColorSpec {
+        color: color.unwrap_or(Color::BLACK),
+        theme,
+    }
+}
+
+/// The ten colours the colour pickers build their theme part from, by `ST_ThemeColor` value
+/// (§17.18.97), in the document's theme and colour mapping.
+#[must_use]
+pub fn picker_colors(doc: &bo_model::Document) -> Vec<(String, String)> {
+    const NAMES: [&str; 10] = [
+        "background1",
+        "text1",
+        "background2",
+        "text2",
+        "accent1",
+        "accent2",
+        "accent3",
+        "accent4",
+        "accent5",
+        "accent6",
+    ];
+    let slots = doc.theme_slots();
+    NAMES
+        .iter()
+        .filter_map(|name| {
+            let r = ThemeColorRef {
+                name: (*name).to_owned(),
+                ..ThemeColorRef::default()
+            };
+            let c = r.resolve_mapped(&slots, &doc.design.color_map)?;
+            Some(((*name).to_owned(), c.to_hex()))
+        })
+        .collect()
+}
+
 /// Theme part (DrawingML §20.1.6.9 theme: §20.1.4.1.9 clrScheme, §20.1.4.1.18
 /// fontScheme, §20.1.4.1.14 fmtScheme) of a BlueOffice theme.
 pub fn theme_xml(t: &ThemeDef) -> String {

@@ -2938,6 +2938,17 @@ function EditorInner({
       isEnabled: hasDoc,
       run: () => run({ cmd: 'insertTable', rows: 3, cols: 3 }),
     });
+    // Table Design › Table Styles: the dialogs of the gallery.
+    r.register({
+      id: 'table.modifyStyle',
+      isEnabled: (s) => !!f(s)?.table?.style,
+      run: () => store.setState({ dialog: 'tableStyleModify' }),
+    });
+    r.register({
+      id: 'table.newStyle',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'tableStyleNew' }),
+    });
     // Insert › Table › Insert Table…: rows, columns and AutoFit.
     r.register({
       id: 'insert.tableDialog',
@@ -7887,6 +7898,15 @@ function EditorInner({
                     }
                   })();
                 }}
+              />
+            )}
+            {(state.dialog === 'tableStyleModify' || state.dialog === 'tableStyleNew') && (
+              <TableStyleHost
+                which={state.dialog === 'tableStyleNew' ? 'new' : 'modify'}
+                from={state.edit?.format.table?.style}
+                query={queryCommand}
+                run={runCommand}
+                onClose={closeDialog}
               />
             )}
             {state.dialog === 'link' && (

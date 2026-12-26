@@ -1088,7 +1088,9 @@
       "fromText": "Đổi văn bản thành bảng…",
       "draw": "Vẽ bảng",
       "textDirection": "Xoay chữ",
-      "wrap": "Cho chữ bao quanh bảng"
+      "wrap": "Cho chữ bao quanh bảng",
+      "modifyStyle": "Sửa kiểu bảng",
+      "newStyle": "Kiểu bảng mới"
     },
     "chart": {
       "edit": "Sửa dữ liệu biểu đồ",
@@ -6134,7 +6136,10 @@
       "nwCell": "Ô trên bên trái",
       "seCell": "Ô dưới bên phải",
       "swCell": "Ô dưới bên trái"
-    }
+    },
+    "newTitle": "Kiểu bảng mới",
+    "name": "Tên",
+    "basedOn": "Bắt đầu từ: {{name}}"
   },
   "fieldDialog": {
     "title": "Chèn trường",
@@ -19415,6 +19420,34 @@
       "listBlue": "Danh sách xanh dương",
       "gridGreen": "Lưới xanh lá",
       "gridOrange": "Lưới cam"
+    },
+    "groups": {
+      "own": "Trong tài liệu này",
+      "basic": "Bảng đơn giản",
+      "theme": "Màu chủ đề"
+    },
+    "setName": "{{design}}, {{color}}",
+    "modify": "Sửa kiểu bảng…",
+    "clear": "Xoá kiểu",
+    "new": "Kiểu bảng mới…",
+    "colors": {
+      "text1": "Màu chữ",
+      "accent1": "Màu nhấn 1",
+      "accent2": "Màu nhấn 2",
+      "accent3": "Màu nhấn 3",
+      "accent4": "Màu nhấn 4",
+      "accent5": "Màu nhấn 5",
+      "accent6": "Màu nhấn 6"
+    },
+    "designs": {
+      "rules": "Kẻ đầu cuối",
+      "ledger": "Sổ cái",
+      "frame": "Khung",
+      "mesh": "Lưới màu",
+      "soft": "Nhạt",
+      "banner": "Dải tiêu đề",
+      "block": "Khối",
+      "night": "Nền tối"
     }
   },
   "tableBorders": {

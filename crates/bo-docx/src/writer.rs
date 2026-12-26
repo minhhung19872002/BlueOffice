@@ -2712,6 +2712,23 @@ impl Writer<'_> {
             {
                 model_theme_xml(&self.doc.theme_fonts, &self.doc.design.theme_colors).into()
             }
+            // Theme colours chosen in a document without a theme: the default one they were
+            // taken from goes along.
+            None if self.pkg.related_part(main, REL_THEME)?.is_none()
+                && self.new_theme_colors(main)? =>
+            {
+                let mut fonts = self.doc.theme_fonts.clone();
+                let normal = self.doc.style("Normal").and_then(|s| s.rpr.font.clone());
+                let font = normal
+                    .or_else(|| self.doc.default_run.font.clone())
+                    .unwrap_or_else(|| "Times New Roman".to_owned());
+                for f in [&mut fonts.major_latin, &mut fonts.minor_latin] {
+                    if f.is_empty() {
+                        f.clone_from(&font);
+                    }
+                }
+                model_theme_xml(&fonts, &self.doc.theme_slots()).into()
+            }
             None => return Ok(()),
         };
         let existing = if self.doc.source.is_some() {

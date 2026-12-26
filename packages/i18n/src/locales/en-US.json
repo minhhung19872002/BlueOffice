@@ -1088,7 +1088,9 @@
       "fromText": "Convert Text to Table…",
       "draw": "Draw Table",
       "textDirection": "Turn text",
-      "wrap": "Wrap text around table"
+      "wrap": "Wrap text around table",
+      "modifyStyle": "Modify Table Style",
+      "newStyle": "New Table Style"
     },
     "chart": {
       "edit": "Edit chart data",
@@ -6134,7 +6136,10 @@
       "nwCell": "Top left cell",
       "seCell": "Bottom right cell",
       "swCell": "Bottom left cell"
-    }
+    },
+    "newTitle": "New table style",
+    "name": "Name",
+    "basedOn": "Starts from: {{name}}"
   },
   "fieldDialog": {
     "title": "Insert field",
@@ -19415,6 +19420,34 @@
       "listBlue": "List blue",
       "gridGreen": "Grid green",
       "gridOrange": "Grid orange"
+    },
+    "groups": {
+      "own": "In This Document",
+      "basic": "Simple Tables",
+      "theme": "Theme Colors"
+    },
+    "setName": "{{design}}, {{color}}",
+    "modify": "Modify Table Style…",
+    "clear": "Clear",
+    "new": "New Table Style…",
+    "colors": {
+      "text1": "Text Color",
+      "accent1": "Accent 1",
+      "accent2": "Accent 2",
+      "accent3": "Accent 3",
+      "accent4": "Accent 4",
+      "accent5": "Accent 5",
+      "accent6": "Accent 6"
+    },
+    "designs": {
+      "rules": "Rules",
+      "ledger": "Ledger",
+      "frame": "Frame",
+      "mesh": "Mesh",
+      "soft": "Soft",
+      "banner": "Banner",
+      "block": "Block",
+      "night": "Night"
     }
   },
   "tableBorders": {

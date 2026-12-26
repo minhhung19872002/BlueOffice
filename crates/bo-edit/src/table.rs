@@ -1601,7 +1601,8 @@ impl Session {
             } => tools::resize(&mut t, *width, *height, (widths, heights)),
             TableEdit::Look { preset, options } => {
                 let mut sheet = self.doc.styles.clone();
-                if !crate::table_look::apply(&mut t, preset, *options, &mut sheet) {
+                let slots = self.doc.theme_slots();
+                if !crate::table_look::apply(&mut t, preset, *options, &mut sheet, &slots) {
                     return Err(EditError::Unsupported(format!("table look {preset}")));
                 }
                 styles = (sheet != self.doc.styles).then_some(sheet);

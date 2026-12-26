@@ -878,7 +878,7 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table-styles').click();
-  await expect(page.locator('[data-table-look]')).toHaveCount(8);
+  await expect(page.locator('[data-table-look]')).toHaveCount(64);
   await expect(page.locator('[data-table-look]').first()).toHaveAttribute(
     'data-table-look',
     'grid',

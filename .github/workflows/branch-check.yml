@@ -21,7 +21,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: read
-        run: echo "lines=$(grep -v '^#' .ci-cargo | grep . | jq -Rsc 'split("\n") | map(select(length > 0)) | map(capture("^(?<os>linux|windows): (?<args>.*)$"))')" >> "$GITHUB_OUTPUT"
+        run: |
+          lines=$(grep -v '^#' .ci-cargo | grep . | jq -Rnc '[inputs | capture("^(?<os>linux|windows): (?<args>.*)$")]')
+          echo "lines=$lines" >> "$GITHUB_OUTPUT"
   cargo:
     needs: plan
     name: ${{ matrix.job.os }} cargo ${{ matrix.job.args }}

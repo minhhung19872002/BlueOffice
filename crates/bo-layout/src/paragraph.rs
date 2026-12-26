@@ -1712,7 +1712,7 @@ fn layout_uncached(
         hanging_at: if first < 0.0 { Some(indent_left) } else { None },
         right_edge: inp.width - indent_right,
         margin: inp.width.max(inp.width - indent_right),
-        auto_decimal: cell_decimal_stop(inp.in_cell, &props, &tabs),
+        auto_decimal: cell_decimal_stop(inp.in_cell, props, &tabs),
         aligned: aligned_tabs(inp.para, inp.width, indent_left, indent_right),
         snap: snap.filter(|_| levels.is_none()),
         off_grid: spans
@@ -2475,7 +2475,9 @@ const FIT_EPS: f32 = 0.003;
 /// last point that fits, when the gap left without hyphenating is at least the
 /// hyphenation zone (§17.15.1.52) and the word is not in capitals with
 /// §17.15.1.40 doNotHyphenateCaps. In a justified line (`squeeze`) the first part may be
-/// kept by narrowing the spaces, as a whole word is ([`squeeze_room`]; layout round 17).
+/// kept by narrowing the spaces, as a whole word is ([`squeeze_room`]), but against the
+/// line the next shorter part would leave (layout round 17: 960 lines, Times New Roman 11
+/// and 15 pt, 4 to 15 spaces, factor in [0.493, 0.518)).
 #[allow(clippy::too_many_arguments)]
 fn hyphenate(
     word: &Word,
@@ -2516,27 +2518,27 @@ fn hyphenate(
     if h.no_caps && letters.bytes().all(|b| b.is_ascii_uppercase()) {
         return None;
     }
-    for &at in crate::hyphen::points(letters).iter().rev() {
+    let mut parts = Vec::new();
+    for &at in &crate::hyphen::points(letters) {
         let (head, tail) = split_word(word, n_text, at, styles, fonts)?;
         let last = head.pieces.last()?;
-        let st = &styles[last.style];
-        let upem = f32::from(fonts.info(last.face).units_per_em);
-        let hw = fonts
-            .shape_kern(last.face, "-", false)
-            .iter()
-            .map(|g| i64::from(g.x_advance))
-            .sum::<i64>() as f32
-            * st.size
-            / upem;
+        let hyphen = hyphen_piece(last, styles, fonts).width;
         let mut trial = cur.to_vec();
         trial.extend(head.pieces.iter().cloned());
         let (_, ink) = position(&trial, start_x, tab);
-        let room = if squeeze && !cur.is_empty() {
-            max + squeeze_room(&trial, ink + hw - ink0)
-        } else {
+        parts.push((ink + hyphen, trial, head, tail));
+    }
+    while let Some((ink, trial, head, tail)) = parts.pop() {
+        let room = if !squeeze || cur.is_empty() {
             max
+        } else if let Some((shorter, ..)) = parts.last() {
+            // Kept when that narrows the spaces by at most half of what the next shorter
+            // part would widen them.
+            max + (inner_spaces(&trial).1 * 0.25).min(0.5 * (max - shorter).max(0.0))
+        } else {
+            max + squeeze_room(&trial, ink - ink0)
         };
-        if ink + hw <= room + 0.01 {
+        if ink <= room + 0.01 {
             return Some((head, tail));
         }
     }
@@ -3435,13 +3437,18 @@ fn is_inner_space(pieces: &[Piece], i: usize) -> bool {
 /// size (the PDF export draws at sizes rounded to 1/600 in, which do not fit the breaks).
 fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
     const C: f32 = 0.5;
-    let (n, spaces) = (0..pieces.len())
-        .filter(|&i| is_inner_space(pieces, i))
-        .fold((0.0f32, 0.0f32), |(n, w), i| (n + 1.0, w + pieces[i].width));
+    let (n, spaces) = inner_spaces(pieces);
     if n < 1.0 {
         return 0.0;
     }
     (spaces * 0.25).min(C * last * n / ((n - 1.0) + C * n))
+}
+
+/// Number and total width of the spaces a justified line may narrow.
+fn inner_spaces(pieces: &[Piece]) -> (f32, f32) {
+    (0..pieces.len())
+        .filter(|&i| is_inner_space(pieces, i))
+        .fold((0.0, 0.0), |(n, w), i| (n + 1.0, w + pieces[i].width))
 }
 
 fn special_piece(kind: Kind, style: usize, styles: &[RunStyle], at: u32, virtual_: bool) -> Piece {

@@ -87,32 +87,33 @@ fn vowel_split(w: &[u8], i: usize) -> bool {
 #[rustfmt::skip]
 const EXCEPTIONS: &[&str] = &[
     "al-most", "al-ready", "al-though", "al-ways", "an-oth-er", "any-one", "any-thing",
-    "at-mos-phere", "back-ground", "be-hav-ior", "be-tween", "busi-ness", "ca-pa-bil-i-ty",
-    "cap-a-ble", "cel-e-brate", "char-ac-ter", "child-hood", "con-sid-er", "con-sid-er-able",
-    "con-sum-er", "con-tain-er", "con-tin-ue", "cor-re-spond", "cour-age", "cul-tur-al",
-    "cus-tom-er", "da-ta-base", "dead-line", "dec-la-ra-tion", "de-liv-er", "de-liv-ery",
-    "dem-on-strate", "de-vel-op", "de-vel-op-er", "de-vel-op-ment", "dis-cov-er", "dis-cov-ery",
-    "east-ern", "em-ploy-ee", "en-cour-age", "every-body", "every-one", "every-thing", "fa-mil-iar",
-    "for-eign", "gate-way", "gen-tle-man", "ge-og-ra-phy", "gov-ern-ment", "gov-ern-or",
-    "grad-u-al-ly", "guar-an-tee", "guide-line", "hard-ware", "home-work", "house-hold",
-    "how-ev-er", "in-creas-ing-ly", "in-fra-struc-ture", "knowl-edge", "lab-o-ra-to-ry",
-    "lead-er-ship", "lit-er-al", "lit-er-a-ture", "man-age-ment", "man-u-fac-ture",
-    "man-u-fac-tur-er", "mean-while", "met-ric", "met-rics", "mile-stone", "min-is-ter",
-    "min-is-try", "mod-ern", "more-over", "nec-es-sar-i-ly", "nec-es-sary", "neigh-bor-hood",
-    "net-work", "nev-er-the-less", "news-pa-per", "on-line", "opin-ion", "or-ga-ni-za-tion",
-    "oth-er-wise", "out-line", "over-all", "own-er-ship", "par-a-graph", "par-ent", "pat-tern",
-    "pen-al-ty", "per-cent-age", "per-son-al", "per-son-al-ly", "phi-los-o-phy", "place-holder",
-    "po-lice-man", "pol-i-ti-cian", "pre-ced-ing", "pres-ence", "pre-sen-ta-tion", "pri-ma-ry",
-    "prob-a-ble", "prob-a-bly", "prob-lem", "pro-ce-dure", "pro-ceed-ing", "prof-it",
-    "prof-it-able", "prom-ise", "prop-er-ty", "pro-pos-al", "pros-pect", "pub-lish-er",
-    "re-al-i-ty", "re-al-ize", "rec-og-nize", "rec-om-mend", "rec-om-men-da-tion", "reg-is-ter",
-    "re-la-tion-ship", "re-li-gion", "re-li-gious", "re-mov-al", "rep-li-ca", "rep-re-sent",
-    "rep-re-sen-ta-tive", "sat-is-fac-tion", "sat-is-fy", "sched-ule", "sec-ond", "sec-ond-ary",
-    "sec-re-tary", "set-tle-ment", "soft-ware", "some-body", "some-one", "some-thing", "some-times",
-    "so-phis-ti-cat-ed", "spir-i-tu-al", "sub-scrip-tion", "there-fore", "to-geth-er",
-    "un-em-ploy-ment", "un-usu-al", "val-u-able", "var-i-ous", "vis-u-al", "vol-ume", "vol-un-teer",
-    "ware-house", "weap-on", "web-site", "week-end", "what-ev-er", "when-ev-er", "where-as",
-    "who-ev-er", "with-draw", "with-in", "with-out", "work-place",
+    "at-mos-phere", "back-ground", "be-hav-ior", "be-tween", "builder", "busi-ness",
+    "ca-pa-bil-i-ty", "cap-a-ble", "cel-e-brate", "char-ac-ter", "child-hood", "con-sid-er",
+    "con-sid-er-able", "con-sum-er", "con-tain-er", "con-tin-ue", "cor-re-spond", "cour-age",
+    "cul-tur-al", "cus-tom-er", "da-ta-base", "dead-line", "dec-la-ra-tion", "de-liv-er",
+    "de-liv-ery", "dem-on-strate", "de-vel-op", "de-vel-op-er", "de-vel-op-ment", "dis-cov-er",
+    "dis-cov-ery", "east-ern", "em-ploy-ee", "en-cour-age", "every-body", "every-one",
+    "every-thing", "fa-mil-iar", "folder", "for-eign", "gate-way", "gen-tle-man", "ge-og-ra-phy",
+    "gov-ern-ment", "gov-ern-or", "grad-u-al-ly", "guar-an-tee", "guide-line", "hard-ware",
+    "holder", "home-work", "house-hold", "how-ev-er", "in-creas-ing-ly", "in-fra-struc-ture",
+    "knowl-edge", "lab-o-ra-to-ry", "lead-er-ship", "lit-er-al", "lit-er-a-ture", "man-age-ment",
+    "man-u-fac-ture", "man-u-fac-tur-er", "mean-while", "met-ric", "met-rics", "mile-stone",
+    "min-is-ter", "min-is-try", "mod-ern", "more-over", "nec-es-sar-i-ly", "nec-es-sary",
+    "neigh-bor-hood", "net-work", "nev-er-the-less", "news-pa-per", "on-line", "opin-ion",
+    "or-ga-ni-za-tion", "oth-er-wise", "out-line", "over-all", "own-er-ship", "par-a-graph",
+    "par-ent", "pat-tern", "pen-al-ty", "per-cent-age", "per-son-al", "per-son-al-ly",
+    "phi-los-o-phy", "place-holder", "po-lice-man", "pol-i-ti-cian", "pre-ced-ing", "pres-ence",
+    "pre-sen-ta-tion", "pri-ma-ry", "prob-a-ble", "prob-a-bly", "prob-lem", "pro-ce-dure",
+    "pro-ceed-ing", "prof-it", "prof-it-able", "prom-ise", "prop-er-ty", "pro-pos-al", "pros-pect",
+    "pub-lish-er", "re-al-i-ty", "re-al-ize", "rec-og-nize", "rec-om-mend", "rec-om-men-da-tion",
+    "reg-is-ter", "re-la-tion-ship", "re-li-gion", "re-li-gious", "re-mov-al", "rep-li-ca",
+    "rep-re-sent", "rep-re-sen-ta-tive", "sat-is-fac-tion", "sat-is-fy", "sched-ule", "sec-ond",
+    "sec-ond-ary", "sec-re-tary", "set-tle-ment", "soft-ware", "some-body", "some-one",
+    "some-thing", "some-times", "so-phis-ti-cat-ed", "spir-i-tu-al", "sub-scrip-tion",
+    "tech-nical", "there-fore", "to-geth-er", "un-em-ploy-ment", "un-usu-al", "val-u-able",
+    "var-i-ous", "vis-u-al", "vol-ume", "vol-un-teer", "ware-house", "weap-on", "web-site",
+    "week-end", "what-ev-er", "when-ev-er", "where-as", "who-ev-er", "with-draw", "with-in",
+    "with-out", "work-place",
 ];
 
 /// The listed division of the lower-case word `w`.
@@ -227,6 +228,20 @@ fn closed_groups(stem: &[u8], groups: &[(usize, usize)], suffix: &str) -> Vec<bo
         {
             out[k] = true;
         }
+        // A short i before consonant + u: fig-ure, min-ute, dis-trib-ute, sim-u-late; not
+        // furni-ture, longi-tude, agri-cul-ture.
+        if c - b == 1
+            && b - a == 1
+            && stem[a] == b'i'
+            && stem[c] == b'u'
+            && !matches!(stem[b], b't' | b'c')
+        {
+            out[k] = true;
+        }
+        // -age is an ending of its own: drain-age, stor-age, her-it-age.
+        if c - b == 1 && c > 1 && k + 2 == n && matches!(&stem[c..], b"age" | b"ages" | b"aged") {
+            out[k] = true;
+        }
         // na-tion-al, re-gion-al.
         if c - b == 1 && b - a == 2 && &stem[a..b] == b"io" && stem[b] == b'n' {
             out[k] = true;
@@ -314,7 +329,7 @@ pub(crate) fn points(word: &str) -> Vec<usize> {
             is_vowel(&w, n - 4) && !is_vowel(&w, n - 3) || b == b'l' && !is_vowel(&w, n - 4);
         if silent && !sounded && a != b'e' && n >= MIN_WORD {
             let mut v = points(&word[..n - 1]);
-            v.retain(|&p| p + RIGHT_MIN <= n - 1);
+            v.retain(|&p| p + RIGHT_MIN < n);
             return v;
         }
     }
@@ -392,6 +407,10 @@ pub(crate) fn points(word: &str) -> Vec<usize> {
         let (a, b) = (pair[0].1, pair[1].0);
         let c = &stem[a..b];
         let one_sound = DIGRAPHS.contains(&std::str::from_utf8(c).unwrap_or(""));
+        // teach-er, fish-er: too short an ending to break before, and the word's own part.
+        if one_sound && matches!(&stem[b..], b"er" | b"ers") && start + stem.len() == n {
+            continue;
+        }
         if closed[k] && (c.len() == 1 || one_sound) && c != b"qu" {
             out.push(start + b);
             continue;
@@ -616,6 +635,24 @@ mod tests {
     }
 
     /// Measured in the reference (layout round 17): nothing breaks inside -ted, -ses, -ched.
+    #[test]
+    fn short_syllables_and_own_endings_keep_their_consonant() {
+        for (word, parts) in [
+            ("figures", "fig-ures"),
+            ("minutes", "min-utes"),
+            ("distribute", "dis-trib-ute"),
+            ("furniture", "fur-ni-ture"),
+            ("drainage", "drain-age"),
+            ("storage", "stor-age"),
+            ("message", "mes-sage"),
+            ("teacher", "teacher"),
+            ("weather", "weather"),
+            ("builder", "builder"),
+        ] {
+            assert_eq!(show(word), parts);
+        }
+    }
+
     #[test]
     fn silent_endings_keep_their_consonant() {
         for w in [

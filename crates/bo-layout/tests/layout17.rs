@@ -5,9 +5,10 @@
 
 use bo_layout::{layout_document, LayoutCache, LayoutDocument};
 use bo_model::{
-    Anchor, Block, Border, Borders, Cell, CellProps, Document, Emu, HalfPoints, Image, LineSpacing,
-    ParaProps, Paragraph, Row, RowProps, Run, RunContent, RunProps, Section, SectionBreak,
-    TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Wrap, WrapText,
+    Alignment, Anchor, Block, Border, Borders, Cell, CellProps, Document, Emu, HalfPoints,
+    Hyphenation, Image, LineSpacing, ParaProps, Paragraph, Row, RowProps, Run, RunContent,
+    RunProps, Section, SectionBreak, TabAlign, TabLeader, TabStop, Table, TableWidth, Twips, Wrap,
+    WrapText,
 };
 use bo_text::FontManager;
 
@@ -1060,8 +1061,8 @@ fn indents_start_from_the_picture_beside_the_line() {
             }
             let part = ((line.fragments[0].x - 85.05).round(), chars);
             match rows.last_mut() {
-                Some((y, parts)) if (*y - line.y).abs() < 0.1 => parts.push(part),
-                _ => rows.push((line.y, vec![part])),
+                Some((y, parts)) if (*y - line.top).abs() < 0.1 => parts.push(part),
+                _ => rows.push((line.top, vec![part])),
             }
         }
         rows.into_iter().take(2).map(|r| r.1).collect()
@@ -1201,4 +1202,61 @@ fn line_spacing_may_reach_into_the_notes_of_older_files() {
     };
     assert!(last_on_first_page(14));
     assert!(!last_on_first_page(15));
+}
+
+/// §17.15.1.10 autoHyphenation in justified text: a longer part of the word stays when that
+/// narrows the spaces by a quarter at most and by no more than half of what the shorter part
+/// would widen them (960 lines measured; Times New Roman 11 pt, `spaces` before the word).
+#[test]
+fn a_justified_line_takes_the_longer_part_of_a_word() {
+    const FILL: &str = "on the side of all in one row as we go by it to be";
+    let head = |word: &str, spaces: usize, width: f32| {
+        let words: Vec<&str> = FILL.split(' ').take(spaces).collect();
+        let p = Paragraph::new(
+            ParaProps {
+                align: Some(Alignment::Justify),
+                ..ParaProps::default()
+            },
+            vec![Run::text(
+                format!("{} {word} on the row", words.join(" ")),
+                RunProps {
+                    font: Some("Times New Roman".into()),
+                    size: Some(HalfPoints(22)),
+                    ..RunProps::default()
+                },
+            )],
+        );
+        let mut sec = Section::new(vec![Block::Paragraph(p)]);
+        page_35_lines(&mut sec);
+        #[allow(clippy::cast_possible_truncation)]
+        let twips = (width * 20.0).round() as i32;
+        sec.page.margin_right = Twips(12_240 - 1440 - twips);
+        let l = lay(&Document {
+            sections: vec![sec],
+            compat_mode: Some(15),
+            hyphenation: Hyphenation {
+                auto: true,
+                zone: Some(Twips(20)),
+                ..Hyphenation::default()
+            },
+            ..Document::default()
+        });
+        let line = line_text(&l.pages[0].lines[0]);
+        line.split(' ').next_back().unwrap().to_owned()
+    };
+    for (word, spaces, longer, kept, moved) in [
+        ("hospital", 4, 89.82, 2.65, 2.85),
+        ("hospital", 7, 133.50, 2.80, 2.95),
+        ("inspection", 4, 94.09, 2.70, 3.05),
+        ("inspection", 7, 137.77, 4.55, 4.90),
+        ("inspection", 15, 245.92, 6.40, 6.75),
+    ] {
+        let (long, short) = if word == "hospital" {
+            ("hospi-", "hos-")
+        } else {
+            ("inspec-", "in-")
+        };
+        assert_eq!(head(word, spaces, longer - kept), long, "{word} {spaces}");
+        assert_eq!(head(word, spaces, longer - moved), short, "{word} {spaces}");
+    }
 }

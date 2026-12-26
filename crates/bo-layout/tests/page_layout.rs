@@ -1301,11 +1301,11 @@ fn automatic_hyphenation_breaks_at_syllables() {
     let lines: Vec<String> = l.pages[0].lines.iter().map(text).collect();
     let hyphenated: Vec<&String> = lines.iter().filter(|t| t.ends_with('-')).collect();
     assert!(!hyphenated.is_empty(), "{lines:?}");
-    // "information" only splits as in-for-ma-tion; the rest starts the next line.
+    // "information" only splits as in-for-mation; the rest starts the next line.
     for (i, t) in lines.iter().enumerate() {
         if let Some(head) = t.strip_suffix('-') {
             let part = head.rsplit(' ').next().unwrap();
-            assert!(["in", "infor", "informa"].contains(&part), "{t:?}");
+            assert!(["in", "infor"].contains(&part), "{t:?}");
             let rest = lines[i + 1].split(' ').next().unwrap();
             assert_eq!(format!("{part}{rest}"), "information", "{lines:?}");
         }
@@ -1321,11 +1321,14 @@ fn automatic_hyphenation_breaks_at_syllables() {
 
 #[test]
 fn hyphenation_zone_and_paragraph_suppression() {
-    // A zone as wide as the column: never hyphenated.
+    // A zone as wide as the column: never hyphenated before compatibility mode 15, which
+    // has no zone (measured, layout round 17).
     let mut d = hyphen_doc(true, INFO);
     d.hyphenation.zone = Some(Twips(2160));
-    let l = run(&d);
-    assert!(l.pages[0].lines.iter().all(|x| !text(x).ends_with('-')));
+    let hyphens = |l: &LayoutDocument| l.pages[0].lines.iter().any(|x| text(x).ends_with('-'));
+    assert!(hyphens(&run(&d)));
+    d.compat_mode = Some(14);
+    assert!(!hyphens(&run(&d)));
     // §17.3.1.34 suppressAutoHyphens.
     let mut d = hyphen_doc(true, INFO);
     if let Block::Paragraph(q) = &mut d.sections[0].blocks[0] {

@@ -16,7 +16,7 @@ use bo_model::{
     Block, Color, Document, DropCap, Emu, FrameProps, LineNumberRestart, LineNumbering, NotePos,
     PageSetup, Paragraph, Section, SectionBreak, Twips, Wrap, WrapText,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 const EPS: f32 = 0.01;
@@ -24,8 +24,8 @@ const EPS: f32 = 0.01;
 /// separator) when it has not been measured ([`note_separator`]).
 const NOTE_SEPARATOR: f32 = 12.0;
 
-/// Collapsed spacing between adjacent paragraphs in the same floating frame.
-fn frame_gap(previous: &ParaBlock, next: &ParaBlock) -> f32 {
+/// Spacing between two adjacent paragraphs ([`collapse_spacing`]).
+fn paragraph_gap(previous: &ParaBlock, next: &ParaBlock) -> f32 {
     let same = previous.style == next.style;
     let after = if same && previous.contextual {
         0.0
@@ -37,7 +37,7 @@ fn frame_gap(previous: &ParaBlock, next: &ParaBlock) -> f32 {
     } else {
         next.space_before
     };
-    after.max(before)
+    after + (before - previous.space_after).max(0.0)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,9 +105,14 @@ fn rewrap_across_columns(
 /// with 12/6, 6/12 and 12/12 pt: 12 pt each time, docs/ui/REPORT.md Fidelity round 1).
 /// `y` already holds `added_after` (the previous paragraph's own space after); it is taken
 /// back, and the space still to add above the next paragraph is returned.
+///
+/// §17.3.1.9 contextualSpacing leaves out the paragraph's own part only (`after` or `before`
+/// is 0 then): the space before still counts just as far as it exceeds the space after of
+/// the paragraph above, left out or not (measured, layout round 17: 64 combinations of 0, 6,
+/// 12 and 20 pt; 12 after without it and 12 before give no space at all).
 pub(crate) fn collapse_spacing(y: &mut f32, added_after: f32, after: f32, before: f32) -> f32 {
     *y -= added_after;
-    after.max(before)
+    after + (before - added_after).max(0.0)
 }
 
 /// (header height, footer height) of a section's default, first and even variants.
@@ -150,6 +155,8 @@ pub(crate) struct Snap {
     col_break: bool,
     /// Section-mark lines of the current page ([`Flow::mark_lines`]).
     marks: Vec<usize>,
+    col_fresh: bool,
+    ties: Vec<usize>,
 }
 
 /// Lines of a finished page or section moved after they were placed (balanced columns,
@@ -374,6 +381,11 @@ pub(crate) struct Flow {
     /// Lines of empty section-mark paragraphs (page, line index): no room, so the
     /// balancing of the next section's columns leaves them out.
     mark_lines: Vec<(usize, usize)>,
+    /// Nothing of the current section is in the current column yet.
+    col_fresh: bool,
+    /// Lines of the current page that stay in one column with the line after them
+    /// (sections of several columns only, see [`Flow::balance_columns`]).
+    ties: Vec<usize>,
     /// Height of the footnote separator paragraph (§17.11.23) and where its rule is drawn
     /// below its top ([`note_separator`]).
     pub(crate) sep_h: f32,
@@ -968,6 +980,8 @@ impl Flow {
             foot_slack: 0.0,
             page_after: 0.0,
             mark_lines: Vec::new(),
+            col_fresh: true,
+            ties: Vec::new(),
             sep_h: NOTE_SEPARATOR,
             sep_rule: NOTE_SEPARATOR / 2.0,
             sep_before: 0.0,
@@ -1059,6 +1073,8 @@ impl Flow {
                     .filter(|m| m.0 + 1 == self.pages.len())
                     .map(|m| m.1)
                     .collect(),
+                col_fresh: self.col_fresh,
+                ties: self.ties.clone(),
             },
             number: self.number,
             page: self.pages.len().saturating_sub(1),
@@ -1099,6 +1115,8 @@ impl Flow {
         self.line_no = s.line_no;
         self.drop_lines.clone_from(&s.drop_lines);
         self.col_break = s.col_break;
+        self.col_fresh = s.col_fresh;
+        self.ties.clone_from(&s.ties);
         self.mark_lines.retain(|m| m.0 != cp.page);
         self.mark_lines
             .extend(s.marks.iter().map(|&i| (cp.page, i)));
@@ -1187,6 +1205,8 @@ impl Flow {
             }
         }
         self.col_has_content = false;
+        self.col_fresh = true;
+        self.ties.clear();
         self.page_has_content = false;
         self.col_break = false;
         self.notes_on_page.clear();
@@ -1216,15 +1236,14 @@ impl Flow {
         self.prev = None;
     }
 
-    /// Height of note `key` from band `from` on, and of that first band (with the
-    /// space above it).
+    /// Height of note `key` from band `from` on, and of the lines that stay together there
+    /// ([`note_head`]).
     fn remaining(&self, key: NoteKey, from: usize) -> (f32, f32) {
         let Some(st) = self.foot_cache.get(&key) else {
             return (0.0, 0.0);
         };
         let top = st.bands.get(from).map_or(st.h, |b| b.0);
-        let first = st.bands.get(from).map_or(0.0, |(t, b)| t - top + b.h);
-        ((st.h - top).max(0.0), first)
+        ((st.h - top).max(0.0), note_head(&st.bands, from))
     }
 
     /// Place the footnotes of the current page at its bottom. When the text took the
@@ -1377,46 +1396,54 @@ impl Flow {
         let lead = mine
             .first()
             .map_or(0.0, |m| (page.lines[m.0].top - top).max(0.0));
-        // Lines of one paragraph: widow / orphan control (§17.3.1.44) keeps a paragraph's
-        // first or last line with its neighbour across the column break (measured
-        // black-box, docs/ui/REPORT.md "Dàn trang vòng 3", office-16).
-        let same_prev: Vec<bool> = (0..units.len())
-            .map(|k| k > 0 && page.lines[units[k].0].source == page.lines[units[k - 1].0].source)
-            .collect();
+        // Lines that stay with the one after them (§17.3.1.14 keepNext, §17.3.1.15 keepLines,
+        // §17.3.1.44 widowControl) do so in balanced columns too: the columns get the
+        // smallest height that holds the lines so (measured black-box, docs/ui/REPORT.md
+        // "Dàn trang vòng 3", office-16, and round 17: 4 + heading + 4 + 4 lines in two
+        // columns give 7 + 6, kept paragraphs of 4 + 5 + 4 lines give 9 + 4).
+        let groups: Vec<std::ops::Range<usize>> = {
+            let mut out = Vec::new();
+            let mut from = 0;
+            for (k, &(i, ..)) in units.iter().enumerate() {
+                if k + 1 == units.len() || !self.ties.contains(&i) {
+                    out.push(from..k + 1);
+                    from = k + 1;
+                }
+            }
+            out
+        };
         let fill = |limit: f32| -> Option<Vec<(usize, f32)>> {
             let mut out: Vec<(usize, f32)> = Vec::with_capacity(units.len());
             let (mut col, mut y) = (0usize, lead);
-            for (k, &(_, _, gap, h)) in units.iter().enumerate() {
-                let start = if k == 0 {
+            for g in &groups {
+                let inner: f32 = units[g.clone()].iter().map(|u| u.2 + u.3).sum();
+                let first_gap = units[g.start].2;
+                let h = inner - first_gap;
+                let mut start = if g.start == 0 {
                     lead
                 } else if y <= EPS {
                     0.0
                 } else {
-                    y + gap
+                    y + first_gap
                 };
-                if start + h > limit + EPS && y > EPS {
-                    col += 1;
-                    if col >= n {
+                if start + h > limit + EPS {
+                    if y <= EPS || g.start == 0 {
                         return None;
                     }
-                    let last_of_para = k + 1 == units.len() || !same_prev[k + 1];
-                    let first_before = k >= 1 && !same_prev[k - 1];
-                    let carry = same_prev[k]
-                        && (first_before || last_of_para)
-                        && out.last().is_some_and(|&(c, s)| c + 1 == col && s > EPS);
-                    y = 0.0;
-                    if carry {
-                        // The line before goes along to the new column.
-                        out.pop();
-                        out.push((col, 0.0));
-                        y = units[k - 1].3 + gap;
+                    col += 1;
+                    start = 0.0;
+                    if col >= n || h > limit + EPS {
+                        return None;
+                    }
+                }
+                y = start;
+                for (k, &(_, _, gap, line)) in units[g.clone()].iter().enumerate() {
+                    if k > 0 {
+                        y += gap;
                     }
                     out.push((col, y));
-                    y += h;
-                    continue;
+                    y += line;
                 }
-                out.push((col, start));
-                y = start + h;
             }
             Some(out)
         };
@@ -1652,7 +1679,7 @@ impl Flow {
                 if k + 1 == sec.blocks.len() && p.plain_text().is_empty() {
                     mark = self.pages.last().map(|pg| pg.lines.len());
                 }
-                self.place_para(ctx, pb, 0.0, Some(p), false)?;
+                self.place_para(ctx, pb, &Keep::default(), Some(p), false)?;
             }
         }
         Ok(mark)
@@ -1685,7 +1712,7 @@ impl Flow {
             self.pages.len(),
             self.pages.last().map_or(0, |p| p.lines.len()),
         );
-        self.place_para(ctx, &mark, 0.0, src, false)?;
+        self.place_para(ctx, &mark, &Keep::default(), src, false)?;
         if self.pages.len() == from.0 {
             let to = self.pages.last().map_or(0, |p| p.lines.len());
             let pg = from.0.saturating_sub(1);
@@ -1805,12 +1832,29 @@ impl Flow {
                 continue;
             };
             let top0 = st.bands.get(from).map_or(st.h, |b| b.0);
-            for (i, (top, band)) in st.bands.iter().enumerate().skip(from) {
+            // §17.3.1.44 widowControl holds in notes too: neither the first nor the last
+            // line of a paragraph is parted from its neighbour.
+            let cut = (from..st.bands.len())
+                .filter(|_| split)
+                .find(|&i| {
+                    let (top, band) = &st.bands[i];
+                    (placed_any || i > from) && y + top - top0 + band.h > limit + EPS
+                })
+                .map(|i| {
+                    let mut at = i;
+                    while at > from && note_tied(&st.bands, at) {
+                        at -= 1;
+                    }
+                    if at == from && !placed_any {
+                        i
+                    } else {
+                        at
+                    }
+                });
+            carry.extend(cut.map(|i| (key, i)));
+            let end = cut.unwrap_or(st.bands.len());
+            for (top, band) in &st.bands[from.min(end)..end] {
                 let by = y + top - top0;
-                if split && placed_any && by + band.h > limit + EPS {
-                    carry.push((key, i));
-                    break;
-                }
                 let mut b = band.translated(x, by);
                 b.set_other();
                 page.lines.extend(b.lines);
@@ -1968,9 +2012,33 @@ impl Flow {
             // Columns of a section starting on this page begin below the previous one.
             self.y = self.cols_top;
             self.col_has_content = false;
+            self.col_fresh = true;
             self.prev = None;
         } else {
             self.new_page();
+        }
+    }
+
+    /// The column is empty but starts below the top of the page, under an earlier section
+    /// (§17.18.77 `continuous`).
+    fn short_column(&self) -> bool {
+        self.col_fresh && self.cols_top > self.top + EPS
+    }
+
+    /// Whether what does not fit here finds more room further on.
+    fn room_ahead(&self) -> bool {
+        self.col_has_content || self.short_column()
+    }
+
+    /// Go to where content that does not fit here may fit. The other columns of a section
+    /// that starts below another one are as short as an empty one: such content opens the
+    /// next page, not the next column (measured black-box, layout round 17: 70 sections of
+    /// two and three columns under 28–34 of a page's 35 lines).
+    fn next_room(&mut self) {
+        if self.short_column() {
+            self.new_page();
+        } else {
+            self.next_column();
         }
     }
 
@@ -1987,6 +2055,7 @@ impl Flow {
         }
         let mut add = 0.0;
         let mut slack = self.foot_slack;
+        let mut first_head = None;
         let mut seen: Vec<NoteKey> = Vec::new();
         for key in notes {
             if key.0 || self.on_page(*key) || seen.contains(key) {
@@ -1995,7 +2064,12 @@ impl Flow {
             seen.push(*key);
             let h = self.note_stack(ctx, *key)?;
             add += h;
-            slack = h - self.remaining(*key, 0).1;
+            let head = self.remaining(*key, 0).1;
+            slack = h - head;
+            first_head.get_or_insert(head);
+        }
+        if let (Some(head), false) = (first_head, ctx.doc.modern_layout()) {
+            slack = add - head;
         }
         if add > 0.0 && self.foot_h <= 0.0 {
             add += self.sep_h;
@@ -2111,6 +2185,12 @@ impl Flow {
             .map(|l| l.top + l.height)
             .reduce(f32::max)
         {
+            // The spacing below the last line may lie in the notes: see `fit_count`.
+            let t = if ctx.doc.modern_layout() {
+                t
+            } else {
+                t.min(y + band.text_h)
+            };
             self.text_bottom = Some(self.text_bottom.map_or(t, |x| x.max(t)));
         }
         if let Some(page) = self.pages.last_mut() {
@@ -2120,6 +2200,7 @@ impl Flow {
         self.y = y + band.h;
         self.cols_low = self.cols_low.max(self.y);
         self.col_has_content = true;
+        self.col_fresh = false;
         self.page_has_content = true;
         Ok(())
     }
@@ -2233,11 +2314,11 @@ impl Flow {
         loop {
             let (add, slack) = self.notes_need(ctx, &band.notes)?;
             let y = self.skip_excl(self.y, band.h);
-            if self.fits(y, band.h, add, slack) || !self.col_has_content {
+            if self.fits(y, band.h, add, slack) || !self.room_ahead() {
                 self.put(ctx, band, y)?;
                 break;
             }
-            self.next_column();
+            self.next_room();
         }
         match band.brk {
             Brk::Page => self.new_page(),
@@ -2250,6 +2331,23 @@ impl Flow {
         Ok(())
     }
 
+    /// The wrapped pictures beside a paragraph that starts at the current position.
+    fn zones_here(&self) -> Vec<WrapZone> {
+        let (top, cx) = (self.y, self.col_x());
+        self.sides
+            .iter()
+            .filter(|z| z.y1 > top)
+            .map(|z| WrapZone {
+                top: z.y0 - top,
+                bottom: z.y1 - top,
+                left: z.x0 - cx,
+                right: z.x1 - cx,
+                side: z.side,
+                outline: z.outline.as_ref().map(|o| o.offset(cx, top)),
+            })
+            .collect()
+    }
+
     /// How many of `lines` fit from the current position.
     fn fit_count(&mut self, ctx: &mut Ctx<'_>, lines: &[Band]) -> Result<usize, LayoutError> {
         let mut y = self.y;
@@ -2259,10 +2357,15 @@ impl Flow {
         seen.extend(self.carry.iter().map(|c| c.0));
         let flowed = self.per_column_notes();
         let mut extra: Vec<NoteKey> = Vec::new();
+        let modern = ctx.doc.modern_layout();
         for (i, l) in lines.iter().enumerate() {
             // The line holding a note's reference may leave the note's rest to the next
-            // page; the lines after it only when the note could not fit on one page.
+            // page; the lines after it only when the note could not fit on one page. Of
+            // several notes of one line, the last must start on the page; before
+            // compatibility mode 15 only the first (measured, layout round 17: notes of
+            // 3 + 3, 1 + 6 and 6 + 1 lines).
             let mut here = slack;
+            let mut earlier = None;
             for key in &l.notes {
                 if flowed && !key.0 && !seen.contains(key) {
                     seen.push(*key);
@@ -2276,7 +2379,11 @@ impl Flow {
                     let h = self.note_stack(ctx, *key)?;
                     foot += h;
                     let first = self.remaining(*key, 0).1;
-                    here = h - first;
+                    here = match earlier {
+                        Some(e) if !modern => e + h,
+                        _ => h - first,
+                    };
+                    earlier = Some(here);
                     slack = self.later_slack(h, first);
                     seen.push(*key);
                 }
@@ -2285,8 +2392,9 @@ impl Flow {
             // The extra space a multiple of single spacing adds below the text may pass the
             // bottom margin (only the text must fit), but not into a footnote area on the
             // page: measured black-box, docs/ui/REPORT.md "Dàn trang vòng 3" (cal-31:
-            // Calibri 11 pt at 1.15 / 1.5 lines, with and without footnotes).
-            let need = if foot > 0.0 { l.h } else { l.text_h };
+            // Calibri 11 pt at 1.15 / 1.5 lines, with and without footnotes); before
+            // compatibility mode 15 it may (layout round 17, two files of 125 and 134 lines).
+            let need = if foot > 0.0 && modern { l.h } else { l.text_h };
             if ly + need > self.bottom - foot + here + EPS {
                 return Ok(i);
             }
@@ -2318,11 +2426,12 @@ impl Flow {
 
     /// Place a paragraph applying spacing, keep and widow rules
     /// (ECMA-376 Part 1, §17.3.1.14 keepNext, §17.3.1.15 keepLines, §17.3.1.44 widowControl).
+    /// `keep`: the room it needs with the blocks kept with it ([`Flow::chain_need`]).
     fn place_para(
         &mut self,
         ctx: &mut Ctx<'_>,
         pb: &ParaBlock,
-        keep_with: f32,
+        keep: &Keep,
         src: Option<&Paragraph>,
         joined_below: bool,
     ) -> Result<(), LayoutError> {
@@ -2373,24 +2482,18 @@ impl Flow {
         }
         let total = pb.height();
         let full = self.full_height();
-        let keep_h = if pb.keep_next {
-            total + keep_with
-        } else {
-            total
-        };
-        if (pb.keep_lines || pb.keep_next)
-            && self.col_has_content
-            && keep_h <= full
-            && !self.fits(self.y, keep_h, 0.0, self.foot_slack)
-        {
-            self.next_column();
+        let whole = pb.keep_lines || pb.keep_next && !splits(pb);
+        let need = keep.need(self.bottom - self.foot_h + self.foot_slack - self.y);
+        let need = need.or_else(|| (whole && total <= full).then_some(total));
+        if self.room_ahead() && need.is_some_and(|h| !self.fits(self.y, h, 0.0, self.foot_slack)) {
+            self.next_room();
         }
 
         // A wrapped picture placed relative to the paragraph that would run below the
         // bottom margin takes its paragraph to the next page (measured black-box in the
         // reference word processor, gen-16: an 81 pt square-wrapped picture 1 pt too low
         // moves its paragraph; docs/ui/REPORT.md "Dàn trang vòng 6").
-        if self.col_has_content && !pb.page_break_before {
+        if self.room_ahead() && !pb.page_break_before {
             let full = self.full_height();
             let overflows = pb.floats.iter().any(|f| {
                 f.img.anchor.as_ref().is_some_and(|a| {
@@ -2404,7 +2507,7 @@ impl Flow {
                 })
             });
             if overflows {
-                self.next_column();
+                self.next_room();
             }
         }
         if let Some(d) = self.drop.take() {
@@ -2487,20 +2590,7 @@ impl Flow {
                 if self.sides.iter().any(|z| z.y1 > self.y)
                     || (self.col_w() - pb.width).abs() > 0.01 =>
             {
-                let (top, cx) = (self.y, self.col_x());
-                let zones: Vec<WrapZone> = self
-                    .sides
-                    .iter()
-                    .filter(|z| z.y1 > top)
-                    .map(|z| WrapZone {
-                        top: z.y0 - top,
-                        bottom: z.y1 - top,
-                        left: z.x0 - cx,
-                        right: z.x1 - cx,
-                        side: z.side,
-                        outline: z.outline.as_ref().map(|o| o.offset(cx, top)),
-                    })
-                    .collect();
+                let zones = self.zones_here();
                 rewrapped = if joined_above || joined_below {
                     regroup(
                         &rewrap_para(ctx, p, pb, self.col_w(), &zones)?,
@@ -2516,6 +2606,7 @@ impl Flow {
         };
 
         let first = pb;
+        let wrapped = self.sides.iter().any(|z| z.y1 > self.y);
         // Laid out again when it continues in a column of another width.
         let mut owned: Option<ParaBlock> = None;
         // Placed parts of the paragraph: (top, bottom, width) from its first line's top.
@@ -2551,6 +2642,18 @@ impl Flow {
             let remaining = n - i;
             let mut take = fit.min(remaining);
             let breaks_inside = pb.lines[i..i + take].iter().any(|l| l.brk != Brk::None);
+            // §17.3.1.14: the paragraph ends here but the block it is kept with does not
+            // fit: the last lines widow control keeps together go with that block.
+            if let Some(after) = keep.after.filter(|_| take == remaining && !breaks_inside) {
+                let rest: f32 = pb.lines[i..].iter().map(|l| l.h).sum();
+                let tail = 1 + usize::from(pb.widow_control);
+                if splits(pb)
+                    && remaining > tail
+                    && !self.fits(self.y, rest + after, 0.0, self.foot_slack)
+                {
+                    take = remaining - tail;
+                }
+            }
             if take < remaining && !breaks_inside {
                 if pb.widow_control && remaining >= 2 {
                     if remaining - take == 1 && take >= 1 {
@@ -2560,8 +2663,22 @@ impl Flow {
                         take = 0; // orphan: never leave the first line alone
                     }
                 }
-                if take == 0 && self.col_has_content {
-                    self.next_column();
+                if take == 0 && self.room_ahead() {
+                    self.next_room();
+                    // Nothing of it stands beside the pictures it was wrapped around: the
+                    // whole paragraph is laid out for the place it starts in (measured,
+                    // layout round 17).
+                    if let Some(p) = src.filter(|_| i == 0 && wrapped && first.floats.is_empty()) {
+                        let again = rewrap_para(ctx, p, first, self.col_w(), &self.zones_here())?;
+                        let again = if joined_above || joined_below {
+                            regroup(&again, joined_above, joined_below)
+                        } else {
+                            again
+                        };
+                        part_w = self.col_w();
+                        n = again.lines.len();
+                        owned = Some(again);
+                    }
                     continue;
                 }
                 take = take.max(1);
@@ -2573,6 +2690,15 @@ impl Flow {
                 let y = self.skip_excl(self.y, line.text_h);
                 y0.get_or_insert(y);
                 self.put(ctx, line, y)?;
+                if self.cols.len() > 1 {
+                    // §17.3.1.14 keepNext, §17.3.1.15 keepLines, §17.3.1.44 widowControl.
+                    let tied = pb.keep_next
+                        || i + 1 < n
+                            && (pb.keep_lines || pb.widow_control && (i == 0 || i + 2 == n));
+                    if let (true, Some(page)) = (tied, self.pages.last()) {
+                        self.ties.push(page.lines.len().saturating_sub(1));
+                    }
+                }
                 if pb.numbered {
                     self.number_line(ctx, line, y)?;
                 }
@@ -2692,7 +2818,15 @@ impl Flow {
 
     /// Place a table row by row; rows split across pages unless `cantSplit`, and
     /// `tblHeader` rows repeat at the top of each page (§17.4.49 tblHeader).
-    fn place_table(&mut self, ctx: &mut Ctx<'_>, tb: &TableBox) -> Result<(), LayoutError> {
+    /// `chained`: the paragraph above keeps with the table; `tail`: the room needed below it
+    /// when its last row keeps with what follows.
+    fn place_table(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        tb: &TableBox,
+        chained: bool,
+        tail: f32,
+    ) -> Result<(), LayoutError> {
         if let Some(f) = &tb.float {
             return self.place_floating_table(ctx, tb, f);
         }
@@ -2706,6 +2840,22 @@ impl Flow {
             // takes a part of the table.
             let mut moved = false;
             let mut short = self.cols.len();
+            // §17.3.1.14 keepNext on rows: a chain of rows starting here moves as a whole.
+            // The chain of the paragraphs above covers the first row; the current layout
+            // looks again at the table alone (measured, layout round 17: a caption and a
+            // table longer than a page stay on one page only before compatibility mode 15).
+            let starts = match idx.checked_sub(1) {
+                Some(above) => !row_keeps(ctx.doc, tb, above),
+                None => !chained || ctx.doc.modern_layout(),
+            };
+            if starts && self.room_ahead() && row_keeps(ctx.doc, tb, idx) {
+                let need = rows_need(ctx.doc, tb, idx, tail, self.full_height());
+                if !self.fits(self.y, need, 0.0, self.foot_slack) {
+                    self.next_room();
+                    self.repeat_headers(ctx, tb, header_count, idx, &row)?;
+                    continuation = idx > 0;
+                }
+            }
             loop {
                 let notes = row_notes(&row);
                 let (add, slack) = self.notes_need(ctx, &notes)?;
@@ -2822,7 +2972,7 @@ impl Flow {
                     + if i == 0 {
                         0.0
                     } else {
-                        frame_gap(&paragraphs[i - 1].0, p)
+                        paragraph_gap(&paragraphs[i - 1].0, p)
                     }
             })
             .sum();
@@ -2884,7 +3034,7 @@ impl Flow {
         let mut top = y;
         for (index, (paragraph, base)) in paragraphs.iter().enumerate() {
             if index > 0 {
-                top += frame_gap(&paragraphs[index - 1].0, paragraph);
+                top += paragraph_gap(&paragraphs[index - 1].0, paragraph);
             }
             for image in &paragraph.floats {
                 // A floating picture anchored in a frame paragraph is placed from the
@@ -2926,7 +3076,7 @@ impl Flow {
             let mut previous_end = y;
             for (i, (paragraph, _)) in paragraphs.iter().enumerate() {
                 if i > 0 {
-                    top += frame_gap(&paragraphs[i - 1].0, paragraph);
+                    top += paragraph_gap(&paragraphs[i - 1].0, paragraph);
                 }
                 let mut bottom = top + paragraph.height();
                 if i + 1 == paragraphs.len() {
@@ -3167,6 +3317,104 @@ impl Flow {
         Ok(())
     }
 
+    /// Room needed from block `k` on by the blocks kept together there (ECMA-376 Part 1,
+    /// §17.3.1.14 keepNext): the paragraphs with keepNext, the rows whose first paragraph
+    /// has it whole, and the part of the first block without it that must share the page.
+    /// `cur`: block `k`, or `None` to count only what follows it. Blocks built on the way
+    /// go to `ahead`; the count stops once it is more than a page.
+    ///
+    /// A keepNext paragraph that may split ([`splits`]) only keeps its first lines with the
+    /// block above and its last lines with the one below. Before compatibility mode 15 that
+    /// holds when it does not end on the page; one that does moves whole (measured, 270
+    /// cases of 1 to 8 lines per mode).
+    ///
+    /// Measured black-box in the reference word processor (docs/ui/REPORT.md, layout
+    /// round 17, 46 cases on a 35-line page): chains of 5 paragraphs, paragraph + table +
+    /// paragraph + table, and chains longer than a page all start on the next page; one with
+    /// a paragraph taller than a page stays and that paragraph splits.
+    fn chain_need(
+        &mut self,
+        ctx: &mut Ctx<'_>,
+        si: usize,
+        blocks: &[Block],
+        k: usize,
+        cur: Option<&Built>,
+        ahead: &mut VecDeque<(Built, u32)>,
+    ) -> Result<Keep, LayoutError> {
+        let full = self.full_height();
+        let modern = ctx.doc.modern_layout();
+        let mut stops = Vec::new();
+        let mut need = 0.0f32;
+        // The paragraph above in the chain; its space after is not in `need` yet.
+        let mut above: Option<ParaBlock> = None;
+        let first = k + usize::from(cur.is_none());
+        for j in first..blocks.len() {
+            let built = match cur {
+                Some(c) if j == k => c,
+                _ => {
+                    while ahead.len() < j - k {
+                        let i = k + 1 + ahead.len();
+                        let b = self.build(ctx, si, i, &blocks[i])?;
+                        ahead.push_back(b);
+                    }
+                    match ahead.get(j - k - 1) {
+                        Some((b, _)) => b,
+                        None => return Ok(Keep::new(need, stops)),
+                    }
+                }
+            };
+            match built {
+                Built::Skip => {}
+                Built::Para(p) => {
+                    let breaks = p.lines.iter().any(|b| b.brk != Brk::None);
+                    if p.frame.is_some()
+                        || p.floating_frame.is_some()
+                        || (j > k && p.page_break_before)
+                    {
+                        return Ok(Keep::new(need, stops));
+                    }
+                    if j > first {
+                        need += above
+                            .as_ref()
+                            .map_or(p.space_before, |a| paragraph_gap(a, p));
+                    } else if cur.is_none() {
+                        need += p.space_before;
+                    }
+                    let whole = p.height();
+                    if !p.keep_next || breaks || whole > full {
+                        return Ok(Keep::new(need + kept_head(p), stops));
+                    }
+                    if splits(p) {
+                        if modern {
+                            return Ok(Keep::new(need + kept_head(p), stops));
+                        }
+                        stops.push((need + whole, need + kept_head(p)));
+                    }
+                    need += whole;
+                    above = Some(ParaBlock {
+                        lines: Vec::new(),
+                        ..p.as_ref().clone()
+                    });
+                }
+                Built::Table(t) => {
+                    if t.float.is_some() || t.rows.is_empty() {
+                        return Ok(Keep::new(need, stops));
+                    }
+                    let last = row_keeps(ctx.doc, t, t.rows.len() - 1);
+                    need += above.take().map_or(0.0, |a| a.space_after)
+                        + rows_need(ctx.doc, t, 0, 0.0, full);
+                    if !last || !(0..t.rows.len()).all(|i| row_keeps(ctx.doc, t, i)) {
+                        return Ok(Keep::new(need, stops));
+                    }
+                }
+            }
+            if need > full {
+                break;
+            }
+        }
+        Ok(Keep::new(need, stops))
+    }
+
     /// Build block `k` of section `si`; returns it with the body id of its first paragraph.
     fn build(
         &mut self,
@@ -3302,6 +3550,7 @@ impl Flow {
             self.col = 0;
             self.cols_top = self.y;
             self.cols_low = self.y;
+            self.col_fresh = true;
             if sec.break_type == SectionBreak::NextColumn && self.col_has_content {
                 self.next_column();
             }
@@ -3382,7 +3631,8 @@ impl Flow {
                 section_start = Some(self.checkpoint(ctx));
             }
             self.beneath = doc.footnote_props(si).pos == Some(NotePos::BeneathText);
-            let mut next: Option<(Built, u32)> = None;
+            // Blocks built ahead of their turn, in order (keepNext chains, shared boxes).
+            let mut next: VecDeque<(Built, u32)> = VecDeque::new();
             // The first block that starts on the current page and the flow before it: a
             // picture found above its paragraph lays the page out again from there.
             let mut page_start: Option<(usize, Checkpoint)> = None;
@@ -3394,32 +3644,50 @@ impl Flow {
                 again.1 <= MAX_PAGE_RESTARTS
             };
             while k < sec.blocks.len() {
-                if self.boundary(ctx, si, k, next.is_some() || self.drop.is_some()) {
+                if self.boundary(ctx, si, k, !next.is_empty() || self.drop.is_some()) {
                     return Ok(());
                 }
                 let here = self.pages.len().saturating_sub(1);
-                if next.is_none()
+                if next.is_empty()
                     && self.drop.is_none()
                     && page_start.as_ref().is_none_or(|(_, cp)| cp.page != here)
                 {
                     page_start = Some((k, self.checkpoint(ctx)));
                 }
-                let (cur, base) = match next.take() {
+                let (cur, base) = match next.pop_front() {
                     Some(b) => b,
                     None => self.build(ctx, si, k, &sec.blocks[k])?,
                 };
-                // One-block lookahead for keepNext.
-                let mut keep_with = 0.0;
-                if let Built::Para(pb) = &cur {
-                    if pb.keep_next && k + 1 < sec.blocks.len() {
-                        let nb = self.build(ctx, si, k + 1, &sec.blocks[k + 1])?;
-                        keep_with = match &nb.0 {
-                            Built::Para(n) => n.space_before + kept_head(n),
-                            Built::Table(t) => t.rows.first().map_or(0.0, |r| r.h),
-                            Built::Skip => 0.0,
-                        };
-                        next = Some(nb);
+                // §17.3.1.14 keepNext: the blocks kept together from here on move together.
+                let chained = k > 0 && keeps_next(ctx.doc, &sec.blocks[k - 1]);
+                let mut keep = Keep::default();
+                match &cur {
+                    Built::Para(pb)
+                        if pb.keep_next && pb.frame.is_none() && pb.floating_frame.is_none() =>
+                    {
+                        if !chained {
+                            keep =
+                                self.chain_need(ctx, si, &sec.blocks, k, Some(&cur), &mut next)?;
+                        }
+                        if ctx.doc.modern_layout() && splits(pb) {
+                            let gap = self.chain_need(ctx, si, &sec.blocks, k, None, &mut next)?;
+                            let (space, before) = match next.front() {
+                                Some((Built::Para(n), _)) => (paragraph_gap(pb, n), n.space_before),
+                                _ => (pb.space_after, 0.0),
+                            };
+                            keep.after = gap
+                                .total
+                                .map(|t| t - before + space)
+                                .filter(|a| *a <= self.full_height());
+                        }
                     }
+                    Built::Table(tb)
+                        if tb.float.is_none()
+                            && row_keeps(ctx.doc, tb, tb.rows.len().wrapping_sub(1)) =>
+                    {
+                        keep = self.chain_need(ctx, si, &sec.blocks, k, None, &mut next)?;
+                    }
+                    _ => {}
                 }
                 // §17.3.1.24: a box shared with the next paragraph (identical borders and
                 // indents) loses its bottom line.
@@ -3428,10 +3696,10 @@ impl Flow {
                     if pb.deco.is_some()
                         && matches!(sec.blocks.get(k + 1), Some(Block::Paragraph(_)))
                     {
-                        if next.is_none() {
-                            next = Some(self.build(ctx, si, k + 1, &sec.blocks[k + 1])?);
+                        if next.is_empty() {
+                            next.push_back(self.build(ctx, si, k + 1, &sec.blocks[k + 1])?);
                         }
-                        if let (Some(d), Some((Built::Para(n), _))) = (&pb.deco, &next) {
+                        if let (Some(d), Some((Built::Para(n), _))) = (&pb.deco, next.front()) {
                             joined_below = !n.page_break_before
                                 && n.deco.as_ref().is_some_and(|nd| d.groups_with(nd));
                         }
@@ -3453,7 +3721,7 @@ impl Flow {
                                 {
                                     break;
                                 }
-                                let built = match next.take() {
+                                let built = match next.pop_front() {
                                     Some(b) => b,
                                     None => self.build(ctx, si, k + 1, &sec.blocks[k + 1])?,
                                 };
@@ -3463,7 +3731,7 @@ impl Flow {
                                         k += 1;
                                     }
                                     other => {
-                                        next = Some(other);
+                                        next.push_front(other);
                                         break;
                                     }
                                 }
@@ -3499,12 +3767,14 @@ impl Flow {
                             // r14-04: the next section continues from the last text line).
                             let mut unnumbered = (**pb).clone();
                             unnumbered.numbered = false;
-                            self.place_para(ctx, &unnumbered, keep_with, src, joined_below)?;
+                            self.place_para(ctx, &unnumbered, &keep, src, joined_below)?;
                         } else {
-                            self.place_para(ctx, pb, keep_with, src, joined_below)?;
+                            self.place_para(ctx, pb, &keep, src, joined_below)?;
                         }
                     }
-                    Built::Table(tb) => self.place_table(ctx, tb)?,
+                    Built::Table(tb) => {
+                        self.place_table(ctx, tb, chained, keep.total.unwrap_or(0.0))?;
+                    }
                     Built::Skip => {}
                 }
                 k += 1;
@@ -3525,7 +3795,7 @@ impl Flow {
                             before: usize::MAX,
                         });
                         self.seed_back_floats();
-                        next = None;
+                        next.clear();
                         k = k0;
                     }
                 }
@@ -3540,7 +3810,7 @@ impl Flow {
                         self.floors.extend(keep);
                         self.note_floor = self.floor_of(page);
                         self.foot_h = self.foot_h.max(self.note_floor);
-                        next = None;
+                        next.clear();
                         k = k0;
                     }
                 }
@@ -3661,6 +3931,120 @@ fn excl_top(e: &Excl) -> f32 {
         Excl::Band(a, _) => *a,
         Excl::Side(z) => z.y0,
     }
+}
+
+/// Whether block `b` keeps with the next one (§17.3.1.14 keepNext): a paragraph with the
+/// property, or a table whose last row keeps ([`row_keeps`]).
+fn keeps_next(doc: &Document, b: &Block) -> bool {
+    match b {
+        Block::Paragraph(p) => crate::style::para_props(doc, p).keep_next == Some(true),
+        Block::Table(t) => {
+            t.props.float.is_none()
+                && t.rows
+                    .last()
+                    .is_some_and(|r| crate::blocks::row_keep_next(doc, t, r))
+        }
+        Block::Opaque(_) => false,
+    }
+}
+
+/// Whether row `i` stays on the page of the row after it: the first paragraph of its first
+/// cell has §17.3.1.14 keepNext, or it is a repeated header row (§17.4.78 tblHeader) of the
+/// current layout. Measured black-box (docs/ui/REPORT.md, layout round 17): the property on
+/// the second cell or on the cell's second paragraph does nothing; before compatibility mode
+/// 15 a header row stays alone at the bottom of a page.
+fn row_keeps(doc: &Document, t: &TableBox, i: usize) -> bool {
+    let Some(r) = t.rows.get(i) else {
+        return false;
+    };
+    let header =
+        doc.modern_layout() && i + 1 < t.rows.len() && t.rows[..=i].iter().all(|r| r.header);
+    r.keep_next || header
+}
+
+/// Room needed from row `from` on by the rows kept together there: those that keep
+/// ([`row_keeps`]) whole, then the first part of the next one, or `tail` after the last row.
+/// Stops once it is more than `full`.
+fn rows_need(doc: &Document, t: &TableBox, from: usize, tail: f32, full: f32) -> f32 {
+    let mut need = 0.0;
+    for (i, r) in t.rows.iter().enumerate().skip(from) {
+        if !row_keeps(doc, t, i) || r.h > full {
+            return need + crate::blocks::row_head(r);
+        }
+        need += r.h;
+        if need > full {
+            return need;
+        }
+    }
+    need + tail
+}
+
+/// Whether widow / orphan control (§17.3.1.44) keeps line `i` of a note with the line above
+/// it: the first two and the last two lines of each paragraph. Measured black-box
+/// (docs/ui/REPORT.md, layout round 17: notes of 1–20 lines, 73 places): a note of three
+/// lines is never parted, one of four only 2 + 2, one of six 4 + 2 where five would fit.
+fn note_tied(bands: &[(f32, Band)], i: usize) -> bool {
+    let source = |k: usize| {
+        bands
+            .get(k)
+            .filter(|(_, b)| b.widow_control)
+            .and_then(|(_, b)| b.lines.first())
+            .map(|l| l.source)
+    };
+    let Some(here) = source(i) else {
+        return false;
+    };
+    let same = |k: Option<usize>| k.and_then(source) == Some(here);
+    same(i.checked_sub(1)) && (!same(i.checked_sub(2)) || !same(Some(i + 1)))
+}
+
+/// Height of the lines of a note from line `from` on that stay together ([`note_tied`]).
+fn note_head(bands: &[(f32, Band)], from: usize) -> f32 {
+    let Some((top, _)) = bands.get(from) else {
+        return 0.0;
+    };
+    let mut last = from;
+    while note_tied(bands, last + 1) {
+        last += 1;
+    }
+    bands[last].0 - top + bands[last].1.h
+}
+
+/// Room a block needs with the blocks kept with it (ECMA-376 Part 1, §17.3.1.14 keepNext).
+#[derive(Default)]
+struct Keep {
+    /// Height of the whole chain up to the lines of its last block that must share the page.
+    total: Option<f32>,
+    /// Paragraphs of the chain that may split instead: the height up to their end, and the
+    /// height needed when that is more than the room left.
+    stops: Vec<(f32, f32)>,
+    /// Height the blocks below a paragraph that may split need with its last lines.
+    after: Option<f32>,
+}
+
+impl Keep {
+    fn new(total: f32, stops: Vec<(f32, f32)>) -> Self {
+        Self {
+            total: Some(total),
+            stops,
+            after: None,
+        }
+    }
+
+    /// The height that must fit in `room`.
+    fn need(&self, room: f32) -> Option<f32> {
+        self.stops
+            .iter()
+            .find(|(end, _)| *end > room + EPS)
+            .map(|(_, head)| *head)
+            .or(self.total)
+    }
+}
+
+/// Whether a page may end inside the paragraph (§17.3.1.15 keepLines, §17.3.1.44
+/// widowControl: two lines on both sides).
+fn splits(p: &ParaBlock) -> bool {
+    !p.keep_lines && p.lines.len() >= if p.widow_control { 4 } else { 2 }
 }
 
 /// Height of the lines of the paragraph after a §17.3.1.14 keepNext paragraph that must

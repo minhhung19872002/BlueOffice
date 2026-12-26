@@ -58,6 +58,8 @@ pub(crate) struct Ctx<'a> {
     /// Shading behind the paragraphs being stacked (a table cell's fill): auto-coloured
     /// text on a dark one is drawn white (see `crate::style::auto_text_on`).
     pub background: Option<Color>,
+    /// The blocks laid out are inside a table cell.
+    pub in_cell: bool,
     /// Line pitch of the section's document grid (§17.6.5 docGrid `lines` /
     /// `linesAndChars`) for the body paragraphs being built, in points.
     pub line_grid: Option<f32>,
@@ -88,6 +90,9 @@ pub(crate) struct Band {
     /// A text line of a paragraph with widow control (§17.3.1.44 widowControl): a
     /// table row split keeps at least two of its lines on each side.
     pub widow_control: bool,
+    /// Space after its paragraph below the last line in a table cell: a page takes that
+    /// line only with it (measured, layout round 17: 216 rows split between two pages).
+    pub after: f32,
 }
 
 impl Band {
@@ -100,6 +105,7 @@ impl Band {
             notes: Vec::new(),
             brk: Brk::None,
             widow_control: false,
+            after: 0.0,
         }
     }
 
@@ -371,6 +377,7 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
             Brk::None
         },
         widow_control: false,
+        after: 0.0,
     }
 }
 
@@ -534,6 +541,7 @@ pub(crate) fn para_block(
         width,
         fields: ctx.fields,
         default_tab: ctx.default_tab,
+        in_cell: ctx.in_cell,
         note_numbers: &ctx.notes,
         note_mark,
         view: ctx.view,
@@ -1206,14 +1214,29 @@ fn stack_blocks_impl(
                 };
                 let y0 = y;
                 let first_idx = st.bands.len();
+                // The empty paragraph that must follow a nested table at the end of a cell
+                // (§17.4.65 tc) takes no room, whatever its spacing, size and borders;
+                // measured, layout round 17.
+                let hidden = ctx.in_cell
+                    && k > 0
+                    && k + 1 == blocks.len()
+                    && matches!(blocks[k - 1], Block::Table(_))
+                    && p.runs.iter().all(|r| r.content.is_empty())
+                    && pb.label.is_none();
+                if hidden {
+                    y -= before + frame_offset;
+                }
                 for mut band in pb.lines {
+                    if hidden {
+                        (band.h, band.text_h) = (0.0, 0.0);
+                    }
                     let h = band.h;
                     band.widow_control = pb.widow_control && !band.lines.is_empty();
                     st.bands.push((y, band));
                     y += h;
                 }
                 open = None;
-                if let Some(d) = &pb.deco {
+                if let Some(d) = pb.deco.as_ref().filter(|_| !hidden) {
                     if let Some((top, band)) = st.bands.get_mut(first_idx) {
                         let mut j = Joined {
                             above: joined_above.is_some(),
@@ -1238,7 +1261,15 @@ fn stack_blocks_impl(
                 for f in pb.floats {
                     st.floats.push((y0, f));
                 }
-                y += pb.space_after;
+                if !hidden {
+                    y += pb.space_after;
+                    let dropped = pb.contextual
+                        && matches!(blocks.get(k + 1), Some(Block::Paragraph(n))
+                            if n.props.style == p.props.style);
+                    if let Some((_, band)) = st.bands[first_idx..].last_mut() {
+                        band.after = if dropped { 0.0 } else { pb.space_after };
+                    }
+                }
                 let frame_previous = frame
                     .as_ref()
                     .map(|_| (pb.style.clone(), pb.contextual, pb.space_after));
@@ -1422,6 +1453,8 @@ pub(crate) struct RowBox {
     pub cells: Vec<CellBox>,
     pub header: bool,
     pub cant_split: bool,
+    /// The first paragraph of the row's first cell has §17.3.1.14 keepNext.
+    pub keep_next: bool,
     /// The table's last row: its bottom border lies inside its height.
     pub last: bool,
     /// Tracked row insertion/deletion in markup (§17.13.5.19, §17.13.5.12): (author
@@ -1516,7 +1549,98 @@ fn table_borders(doc: &Document, t: &Table) -> Borders {
     Borders::default()
 }
 
-fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32) -> Vec<f32> {
+/// Space a table may take (points between its outer grid lines). Measured black-box
+/// (docs/ui/REPORT.md, layout round 17: 510 tables with borders of 0–6 pt, cell margins,
+/// indents, nested in a cell): from compatibility mode 15 on the outer edges of the borders
+/// stay inside the text, before it the cell margins hang out on both sides.
+struct TableRoom {
+    /// What an automatic width (§17.4.63 tblW `auto`) may fill at most, `None` in a cell.
+    auto: Option<f32>,
+    /// What 100 % (§17.4.63 tblW `pct`) stands for, before `border` is taken off.
+    percent: f32,
+    border: f32,
+}
+
+impl TableRoom {
+    fn new(ctx: &Ctx<'_>, t: &Table, avail: f32) -> TableRoom {
+        let b = table_borders(ctx.doc, t);
+        let half = |b: &Option<Border>| {
+            b.as_ref()
+                .filter(|b| b.is_visible())
+                .map_or(0.0, |b| b.size as f32 / 16.0)
+        };
+        let (left, right) = (half(&b.left), half(&b.right));
+        let indent = match t.props.align {
+            Some(bo_model::Alignment::Center | bo_model::Alignment::Right) => 0.0,
+            _ => t.props.indent.map_or(0.0, Twips::to_pt),
+        };
+        if ctx.in_cell {
+            return TableRoom {
+                auto: None,
+                percent: avail,
+                border: left + right,
+            };
+        }
+        if ctx.doc.modern_layout() {
+            return TableRoom {
+                auto: Some(avail - indent - left - right),
+                percent: avail,
+                border: left + right,
+            };
+        }
+        let (ml, mr) = t
+            .props
+            .cell_margin
+            .map_or((DEFAULT_CELL_MARGIN, DEFAULT_CELL_MARGIN), |(l, r)| {
+                (l.to_pt(), r.to_pt())
+            });
+        let outer = avail + ml.max(left) + mr.max(right);
+        TableRoom {
+            auto: Some(outer - indent),
+            percent: outer,
+            border: 0.0,
+        }
+    }
+}
+
+/// Columns of an automatic layout whose preferred widths add up to more than an automatic
+/// table width may fill: each gives way in proportion to what it has beyond its longest word
+/// (cell margins included), a column narrower than its word grows to it (measured with the
+/// tables of [`TableRoom`]: 45 / 45 / 300 / 150 pt columns with text become 45.7 / 45.7 /
+/// 238.1 / 122.8 of 452.55).
+fn fit_columns(
+    ctx: &mut Ctx<'_>,
+    t: &Table,
+    geo: &TableGeometry,
+    grid: &mut [f32],
+    room: &TableRoom,
+    body: bool,
+) -> Result<(), LayoutError> {
+    let auto = !matches!(t.props.width, Some(TableWidth::Pct(_)))
+        && !matches!(t.props.width, Some(TableWidth::Dxa(w)) if w.0 > 0);
+    let (Some(target), true, false) = (room.auto, auto, t.props.fixed_layout) else {
+        return Ok(());
+    };
+    let total: f32 = grid.iter().sum();
+    if total <= target + 0.01 || target <= 0.0 {
+        return Ok(());
+    }
+    let columns = vec![true; grid.len()];
+    let (min, _) = content_widths(ctx, t, geo, &columns, body)?;
+    let want: Vec<f32> = grid.iter().zip(&min).map(|(g, m)| g.max(*m)).collect();
+    let (sum, low): (f32, f32) = (want.iter().sum(), min.iter().sum());
+    let k = if sum - low > 0.01 {
+        ((target - low) / (sum - low)).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    for ((g, w), m) in grid.iter_mut().zip(&want).zip(&min) {
+        *g = m + (w - m) * k;
+    }
+    Ok(())
+}
+
+fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32, room: &TableRoom) -> Vec<f32> {
     let mut grid: Vec<f32> = geo.grid.iter().map(|w| w.to_pt().max(0.0)).collect();
     let cols_in_rows = geo
         .rows
@@ -1591,7 +1715,7 @@ fn grid_widths(t: &Table, geo: &TableGeometry, avail: f32) -> Vec<f32> {
     // Percentage table width (§17.4.64 tblW type="pct"): scale the grid.
     let total: f32 = grid.iter().sum();
     let target = match t.props.width {
-        Some(TableWidth::Pct(p)) if p > 0 => Some(avail * p as f32 / 5000.0),
+        Some(TableWidth::Pct(p)) if p > 0 => Some((room.percent - room.border) * p as f32 / 5000.0),
         Some(TableWidth::Dxa(w)) if w.0 > 0 && t.grid.is_empty() => Some(w.to_pt()),
         _ => None,
     };
@@ -1655,31 +1779,8 @@ fn autofit_columns(
     if !auto.contains(&Some(true)) {
         return Ok(());
     }
-    let table_ppr = table_style_ppr(ctx.doc, t);
-    let mut min = vec![0.0f32; n];
-    let mut max = vec![0.0f32; n];
-    for (ri, places) in geo.rows.iter().enumerate() {
-        for (k, pl) in places.iter().enumerate() {
-            if pl.span != 1 || pl.hidden || pl.start >= n || auto[pl.start] != Some(true) {
-                continue;
-            }
-            let Some(cell) = t.rows.get(ri).and_then(|r| r.cells.get(k)) else {
-                continue;
-            };
-            let styled;
-            let blocks: &[Block] = match &table_ppr {
-                Some(tp) => {
-                    styled = with_table_ppr(ctx.doc, &cell.blocks, tp);
-                    &styled
-                }
-                None => &cell.blocks,
-            };
-            let st = measure_stack(ctx, blocks, 20_000.0, body)?;
-            let (lo, hi) = (longest_word(&st.bands), widest_line(&st.bands));
-            min[pl.start] = min[pl.start].max(lo + ml + mr);
-            max[pl.start] = max[pl.start].max(hi + ml + mr);
-        }
-    }
+    let sized: Vec<bool> = auto.iter().map(|a| *a == Some(true)).collect();
+    let (min, max) = content_widths(ctx, t, geo, &sized, body)?;
     let fixed: f32 = (0..n)
         .filter(|&c| auto[c] != Some(true))
         .map(|c| grid[c])
@@ -1699,6 +1800,50 @@ fn autofit_columns(
         .max(ml + mr + 1.0);
     }
     Ok(())
+}
+
+/// Width of the longest word and of the widest unwrapped line of each of the `wanted` grid
+/// columns, cell margins included (cells spanning several columns are left out).
+fn content_widths(
+    ctx: &mut Ctx<'_>,
+    t: &Table,
+    geo: &TableGeometry,
+    wanted: &[bool],
+    body: bool,
+) -> Result<(Vec<f32>, Vec<f32>), LayoutError> {
+    let n = wanted.len();
+    let (ml, mr) = t
+        .props
+        .cell_margin
+        .map_or((DEFAULT_CELL_MARGIN, DEFAULT_CELL_MARGIN), |(l, r)| {
+            (l.to_pt(), r.to_pt())
+        });
+    let table_ppr = table_style_ppr(ctx.doc, t);
+    let mut min = vec![0.0f32; n];
+    let mut max = vec![0.0f32; n];
+    for (ri, places) in geo.rows.iter().enumerate() {
+        for (k, pl) in places.iter().enumerate() {
+            if pl.span != 1 || pl.hidden || pl.start >= n || !wanted[pl.start] {
+                continue;
+            }
+            let Some(cell) = t.rows.get(ri).and_then(|r| r.cells.get(k)) else {
+                continue;
+            };
+            let styled;
+            let blocks: &[Block] = match &table_ppr {
+                Some(tp) => {
+                    styled = with_table_ppr(ctx.doc, &cell.blocks, tp);
+                    &styled
+                }
+                None => &cell.blocks,
+            };
+            let st = measure_stack(ctx, blocks, 20_000.0, body)?;
+            let (lo, hi) = (longest_word(&st.bands), widest_line(&st.bands));
+            min[pl.start] = min[pl.start].max(lo + ml + mr);
+            max[pl.start] = max[pl.start].max(hi + ml + mr);
+        }
+    }
+    Ok((min, max))
 }
 
 /// Right edge of the widest line in `bands` (points from the box's left edge).
@@ -1965,8 +2110,12 @@ pub(crate) fn layout_table(
     // §17.7.6: what the table style gives each cell, under the cell's own formatting.
     let styled_table = crate::tablestyle::styled(ctx.doc, t, &geo);
     let t = styled_table.as_ref().unwrap_or(t);
-    let mut grid = grid_widths(t, &geo, avail);
-    autofit_columns(ctx, t, &geo, &mut grid, avail, body)?;
+    let room = TableRoom::new(ctx, t, avail);
+    let mut grid = grid_widths(t, &geo, avail, &room);
+    let nested = std::mem::replace(&mut ctx.in_cell, true);
+    autofit_columns(ctx, t, &geo, &mut grid, room.auto.unwrap_or(avail), body)?;
+    fit_columns(ctx, t, &geo, &mut grid, &room, body)?;
+    ctx.in_cell = nested;
     let ncols = grid.len();
     let total: f32 = grid.iter().sum();
     let indent = t.props.indent.map_or(0.0, Twips::to_pt);
@@ -2102,6 +2251,7 @@ pub(crate) fn layout_table(
                 None => &cell.blocks,
             };
             let saved_background = ctx.background;
+            let nested = std::mem::replace(&mut ctx.in_cell, true);
             if let Some(fill) = crate::charfx::mixed_shading(
                 cell.props.shading,
                 cell.props.shading_pattern.as_ref(),
@@ -2133,11 +2283,19 @@ pub(crate) fn layout_table(
                 stack_blocks(ctx, cell_blocks, (lw - ml - mr).max(1.0), body, None)?
             };
             ctx.background = saved_background;
+            ctx.in_cell = nested;
             let mut stack = stack;
             if pl.hidden {
                 stack = Stack::default();
             }
             let mut content = stack.bands;
+            if !ctx.doc.modern_layout() {
+                // §17.3.1.44 widowControl counts inside table cells from compatibility mode
+                // 15 on (measured, layout round 17: 4 lines part as 3 + 1 and 1 + 3 in mode 14).
+                for (_, band) in &mut content {
+                    band.widow_control = false;
+                }
+            }
             // Floating pictures inside cells are positioned relative to the cell (approximation).
             for (top, f) in stack.floats {
                 let img = &f.img;
@@ -2419,6 +2577,7 @@ pub(crate) fn layout_table(
             cells,
             header,
             cant_split: row.props.cant_split,
+            keep_next: row_keep_next(ctx.doc, t, row),
             last: ri + 1 == nrows,
             revision,
             changed,
@@ -2738,6 +2897,42 @@ fn keep_widow_lines(mut a: Bands, mut b: Bands) -> (Bands, Bands) {
     (a, b)
 }
 
+/// Whether the first paragraph of the row's first cell has §17.3.1.14 keepNext, itself or
+/// through its table's style.
+pub(crate) fn row_keep_next(doc: &Document, t: &Table, row: &bo_model::Row) -> bool {
+    let Some(Block::Paragraph(p)) = row.cells.first().and_then(|c| c.blocks.first()) else {
+        return false;
+    };
+    crate::style::para_props(doc, p)
+        .keep_next
+        .or_else(|| table_style_ppr(doc, t).and_then(|s| s.keep_next))
+        .unwrap_or(false)
+}
+
+/// Height of the smallest part of a row that a page may end with (§17.4.6 cantSplit): the
+/// lines each cell keeps together at its top, else the whole row.
+pub(crate) fn row_head(row: &RowBox) -> f32 {
+    if row.cant_split {
+        return row.h;
+    }
+    let mut ends: Vec<f32> = row
+        .cells
+        .iter()
+        .flat_map(|c| {
+            let room = c.margins[2] + c.margins[3];
+            c.content
+                .iter()
+                .map(move |(top, b)| top + b.h + b.after + room)
+        })
+        .filter(|h| *h > 6.0 && *h < row.h)
+        .collect();
+    ends.sort_by(f32::total_cmp);
+    ends.into_iter()
+        .take(64)
+        .find_map(|h| split_row(row, h).map(|(a, _)| a.h))
+        .unwrap_or(row.h)
+}
+
 /// Split a row so that the first part is `avail` tall (ECMA-376 Part 1, §17.4.6 cantSplit
 /// unset: rows may break across pages). Returns `None` when nothing fits or nothing remains.
 pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
@@ -2746,6 +2941,12 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
     let mut any_first = false;
     let mut any_rest = false;
     let mut rest_h = 0.0f32;
+    let height = |bands: &[(f32, Band)]| {
+        bands
+            .iter()
+            .map(|(t, band)| t + band.h + band.after)
+            .fold(0.0f32, f32::max)
+    };
     for (ci, c) in row.cells.iter().enumerate() {
         let [_, _, mt, mb] = c.margins;
         let limit = avail - mt - mb;
@@ -2753,22 +2954,24 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
             .content
             .iter()
             .cloned()
-            .partition(|(top, band)| top + band.h <= limit + 0.01);
-        let had_text = a.iter().any(|(_, band)| !band.lines.is_empty());
+            .partition(|(top, band)| top + band.h + band.after <= limit + 0.01);
         let (a, b) = keep_widow_lines(a, b);
-        if had_text && a.iter().all(|(_, band)| band.lines.is_empty()) {
-            // Widow control left this cell nothing before the break: as measured in the
-            // reference word processor, the whole row moves on rather than splitting.
+        // A cell that would show nothing before the break (its first line or picture is too
+        // tall, or widow control takes its lines along) moves the whole row on (measured
+        // black-box, layout round 17: 55 rows beside a 100 pt line, 3 and 4 line paragraphs).
+        if a.iter().all(|(_, band)| band.lines.is_empty())
+            && b.iter().any(|(_, band)| !band.lines.is_empty())
+        {
             return None;
         }
         let base = b.iter().map(|(t, _)| *t).fold(f32::INFINITY, f32::min);
         let b: Vec<(f32, Band)> = b.into_iter().map(|(t, band)| (t - base, band)).collect();
-        let bh = b.iter().map(|(t, band)| t + band.h).fold(0.0f32, f32::max);
+        let bh = height(&b);
         any_first |= !a.is_empty();
         any_rest |= !b.is_empty();
         rest_h = rest_h.max(bh + mt + mb);
         let fc = &mut first.cells[ci];
-        fc.content_h = a.iter().map(|(t, band)| t + band.h).fold(0.0f32, f32::max);
+        fc.content_h = height(&a);
         fc.content = a;
         fc.v_align = CellVAlign::Top;
         fc.span_below = 0.0;

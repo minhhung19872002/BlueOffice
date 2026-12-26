@@ -184,6 +184,19 @@ fn rtl_run_keeps_its_full_stop() {
     assert_eq!(line(Some(true)), "abc .\u{5d1}\u{5d0} def");
 }
 
+/// `text` with §17.3.3.29 softHyphen where it has `|`.
+fn soft_hyphens(text: &str, props: RunProps) -> Run {
+    let mut r = Run::text("", props);
+    r.content.clear();
+    for (i, part) in text.split('|').enumerate() {
+        if i > 0 {
+            r.content.push(RunContent::SoftHyphen);
+        }
+        r.content.push(RunContent::Text(part.into()));
+    }
+    r
+}
+
 /// The hyphen of a line broken by automatic hyphenation or at an optional hyphen is part
 /// of the line: it ends at the right margin of a justified one, not beyond it.
 #[test]
@@ -191,7 +204,7 @@ fn hyphen_of_a_justified_line_stays_inside_the_margin() {
     let auto = "The administration of the international organisation communicated \
                 recommendations concerning transportation infrastructure "
         .repeat(4);
-    let soft = "adminis\u{ad}tration inter\u{ad}national commu\u{ad}nication ".repeat(12);
+    let soft = "adminis|tration inter|national commu|nication ".repeat(12);
     for (text, automatic) in [(auto, true), (soft, false)] {
         let mut d = doc(
             ParaProps {
@@ -199,7 +212,7 @@ fn hyphen_of_a_justified_line_stays_inside_the_margin() {
                 indent_right: Some(Twips(4000)),
                 ..Default::default()
             },
-            vec![Run::text(text, tnr())],
+            vec![soft_hyphens(&text, tnr())],
         );
         d.hyphenation.auto = automatic;
         let l = lay(&d);

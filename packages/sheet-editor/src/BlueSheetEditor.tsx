@@ -8780,7 +8780,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
                   />
                 </>
               )}
-              {selRect && cellsPicked && (
+              {selRect && cellsPicked && !info?.sheets[sheet]?.noCells && (
                 <div
                   className={painter ? styles.selectionPainter : styles.selection}
                   style={{ left: selRect.x, top: selRect.y, width: selRect.w, height: selRect.h }}

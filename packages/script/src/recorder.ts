@@ -58,6 +58,7 @@ export const DOC_READ: ReadonlySet<string> = new Set([
   'review',
   'setRevisionView',
   'setMarkup',
+  'setViewLayout',
   'nextRevision',
   'nextComment',
   'selectComment',

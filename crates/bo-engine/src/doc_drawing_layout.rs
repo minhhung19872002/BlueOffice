@@ -213,7 +213,7 @@ pub(crate) fn outline_polygon(img: &Image) -> Option<Vec<(i64, i64)>> {
     );
     let geom = match &geom {
         Geometry::Preset { name, av } => bo_drawingml::geom::eval_preset(name, av, w, h)?.ok()?,
-        Geometry::Custom(c) => bo_drawingml::geom::eval_custom(c, &[], w, h).ok()?,
+        Geometry::Custom(c) => bo_drawingml::geom::eval_custom_pt(c, &[], w, h).ok()?,
     };
     let flat = |segs: &[Seg]| {
         let mut out: Vec<(f64, f64)> = Vec::new();

@@ -688,6 +688,9 @@ fn only_reads(cmd: &Command) -> bool {
             | Command::FieldPrompts { .. }
             | Command::PageLayout
             | Command::EncloseInfo
+            | Command::Design
+            | Command::FindResults { .. }
+            | Command::SignatureLines
             | Command::Copy
     )
 }

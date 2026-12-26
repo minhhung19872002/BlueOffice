@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Platform } from '@blueoffice/platform';
-import { READ_ONLY_ERROR, SessionMode, guardPlatform } from '../src';
+import { DirtyState, READ_ONLY_ERROR, SessionMode, guardPlatform, trackDirty } from '../src';
 
 class Engine {
   calls: string[] = [];
@@ -50,6 +50,24 @@ function platform() {
 }
 
 describe('view-mode guard', () => {
+  it('lets a viewer change the view, look things up, select and export', async () => {
+    const { p, engine } = platform();
+    const state = new DirtyState();
+    const g = guardPlatform(trackDirty(p, state), new SessionMode('view'));
+    const cmds = [
+      ...['setViewLayout', 'showFormattingMarks', 'showTableGridlines', 'showFieldCodes'],
+      ...['highlightMergeFields', 'findResults', 'tableLineAt', 'pageLayout', 'design'],
+      ...['equation', 'equationTemplates', 'revealFormatting', 'styleInspector'],
+      ...['signatureLines', 'blockSelect', 'blockClear', 'addRange', 'selectRanges'],
+      ...['selectSimilar', 'selectSentence', 'bookmarkGoTo', 'nextField', 'styleSelectAll'],
+      ...['exportFile', 'saveFormat', 'saveThemeFile'],
+    ];
+    for (const cmd of cmds) await g.engine.command({ cmd } as never);
+    expect(engine.calls).toEqual(cmds);
+    // None of them is a change to save.
+    expect(state.dirty).toBe(false);
+  });
+
   it('passes everything through while editable', async () => {
     const { p, engine, sheet } = platform();
     const g = guardPlatform(p, new SessionMode('edit'));

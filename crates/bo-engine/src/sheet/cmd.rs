@@ -234,6 +234,15 @@ pub struct SolverConstraint {
     pub rhs: Option<String>,
 }
 
+/// The person's own number separators, one character each.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OwnSeparators {
+    /// Decimal separator.
+    pub decimal: String,
+    /// Thousands separator.
+    pub thousands: String,
+}
+
 /// A sheet editing command.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -273,6 +282,10 @@ pub enum SheetCommand {
         /// separator.
         #[serde(default)]
         numbers: bool,
+        /// The person's own separators instead of the region's (File › Options › Advanced); only
+        /// with `numbers`.
+        #[serde(default)]
+        separators: Option<OwnSeparators>,
     },
     /// Choices of the next PDF exports (CORE-FMT-002): PDF/A part (`"1b"`,
     /// `"2b"`, `"3b"`), tagged PDF and bookmarks. Returns the choices.
@@ -3498,12 +3511,25 @@ impl SheetEngine {
         let locale = self.locale;
         self.guard(&cmd)?;
         match cmd {
-            C::SetUiLanguage { language, numbers } => {
+            C::SetUiLanguage {
+                language,
+                numbers,
+                separators,
+            } => {
                 if numbers && !self.follow_region() {
                     self.set_locale(&language);
                 }
                 self.set_ui_language(&language);
-                Ok(json!({ "ok": true, "decimal": self.locale.decimal }))
+                let system = self.locale;
+                if let Some(own) = separators.filter(|_| numbers) {
+                    self.locale =
+                        system.with_separators(Some(&own.decimal), Some(&own.thousands), None);
+                }
+                Ok(json!({
+                    "ok": true,
+                    "decimal": self.locale.decimal,
+                    "system": { "decimal": system.decimal, "thousands": system.thousands },
+                }))
             }
             C::SetPdfExport {
                 pdfa,

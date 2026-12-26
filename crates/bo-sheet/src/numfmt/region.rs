@@ -80,30 +80,16 @@ impl Region {
             .get(..2)
             .is_some_and(|t| t.eq_ignore_ascii_case("vi"));
         let base = if vi { Locale::VI_VN } else { Locale::EN_US };
-        let sign = |s: Option<&String>| {
-            s.and_then(|s| s.chars().next())
-                .filter(|c| !c.is_ascii_digit() && !matches!(c, '-' | '+'))
-        };
-        let decimal = sign(self.decimal.as_ref()).unwrap_or(base.decimal);
-        let mut thousands = sign(self.thousands.as_ref()).unwrap_or(base.thousands);
-        if thousands == decimal {
-            thousands = if decimal == '.' { ',' } else { '.' };
-        }
-        // A comma cannot separate the fields of numbers that have one.
-        let mut list = sign(self.list.as_ref()).unwrap_or(base.list);
-        if list == decimal {
-            list = if decimal == ',' { ';' } else { ',' };
-        }
-        Locale {
-            decimal,
-            thousands,
-            list,
-            ..base.with_dates(
-                self.short_date.as_deref(),
-                self.long_date.as_deref(),
-                self.long_time.as_deref(),
-            )
-        }
+        base.with_dates(
+            self.short_date.as_deref(),
+            self.long_date.as_deref(),
+            self.long_time.as_deref(),
+        )
+        .with_separators(
+            self.decimal.as_deref(),
+            self.thousands.as_deref(),
+            self.list.as_deref(),
+        )
     }
 }
 
@@ -112,6 +98,37 @@ impl Locale {
     #[must_use]
     pub fn of_region() -> Locale {
         region_locale().unwrap_or_default()
+    }
+
+    /// This locale with other separators: a missing one, a digit or a sign of numbers keeps the
+    /// present one, and no two are the same character.
+    #[must_use]
+    pub fn with_separators(
+        self,
+        decimal: Option<&str>,
+        thousands: Option<&str>,
+        list: Option<&str>,
+    ) -> Locale {
+        let sign = |s: Option<&str>| {
+            s.and_then(|s| s.chars().next())
+                .filter(|c| !c.is_ascii_digit() && !matches!(c, '-' | '+'))
+        };
+        let decimal = sign(decimal).unwrap_or(self.decimal);
+        let mut thousands = sign(thousands).unwrap_or(self.thousands);
+        if thousands == decimal {
+            thousands = if decimal == '.' { ',' } else { '.' };
+        }
+        // A comma cannot separate the fields of numbers that have one.
+        let mut list = sign(list).unwrap_or(self.list);
+        if list == decimal {
+            list = if decimal == ',' { ';' } else { ',' };
+        }
+        Locale {
+            decimal,
+            thousands,
+            list,
+            ..self
+        }
     }
 
     /// This locale with the date and time patterns of Windows (`M/d/yyyy`, `h:mm:ss tt`); absent

@@ -1296,6 +1296,12 @@
     "invalid": "Tên không hợp lệ."
   },
   "sheetEditor": {
+    "separators": {
+      "system": "Dùng dấu phân cách của hệ thống",
+      "decimal": "Dấu thập phân:",
+      "thousands": "Dấu phân cách hàng nghìn:",
+      "invalid": "Nhập mỗi ô một ký tự, hai ký tự khác nhau và không phải chữ, số hay dấu phép tính."
+    },
     "stepLost": {
       "undo": "Không hoàn tác được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó.",
       "redo": "Không làm lại được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó."

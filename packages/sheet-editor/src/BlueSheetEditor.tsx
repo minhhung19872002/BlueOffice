@@ -156,7 +156,9 @@ import {
   STATUS_ITEMS,
   useAccessibilityState,
   useStatusBarPrefs,
+  useSeparatorsPref,
   useThemePref,
+  type Separators,
   TitleBar,
   titleBarWindow,
   QuickAccessBar,
@@ -387,6 +389,7 @@ import {
   TimelineFrame,
   timelineShowOf,
 } from './slicers';
+import { SeparatorOptions } from './separatorOptions';
 import { SheetCheckDocumentDialog, type SheetGoTo } from './inspect';
 import { SheetShowChangesPane } from './showChanges';
 import { SheetEditSpelling, SheetSpellDialog, useSheetSpelling } from './spelling';
@@ -1008,6 +1011,9 @@ function SheetEditorInner({
   // one of the interface's language.
   const [engineDecimal, setEngineDecimal] = useState<',' | '.' | null>(null);
   const decimal: ',' | '.' = engineDecimal ?? (i18n.language === 'en-US' ? '.' : ',');
+  /** The separators of the system, shown in File › Options. */
+  const [systemSeparators, setSystemSeparators] = useState<Separators | null>(null);
+  const ownSeparators = useSeparatorsPref();
   /** Language tag that writes numbers of the interface with these separators. */
   const numberLocale = decimal === ',' ? 'vi-VN' : 'en-US';
 
@@ -2285,17 +2291,26 @@ function SheetEditorInner({
   // region. The formula bar follows the engine's answer (`decimal`).
   const language = i18n.language;
   const engineLanguage = useRef(language);
+  const engineSeparators = useRef(ownSeparators);
   useEffect(() => {
-    const switched = engineLanguage.current !== language;
+    const switched =
+      engineLanguage.current !== language || engineSeparators.current !== ownSeparators;
     engineLanguage.current = language;
+    engineSeparators.current = ownSeparators;
     void host
-      ?.exec<{ decimal?: string }>({ cmd: 'setUiLanguage', language, numbers: true })
+      ?.exec<{ decimal?: string; system?: Separators }>({
+        cmd: 'setUiLanguage',
+        language,
+        numbers: true,
+        ...(ownSeparators ? { separators: ownSeparators } : {}),
+      })
       .then((r) => {
         if (r?.decimal) setEngineDecimal(r.decimal === '.' ? '.' : ',');
+        if (r?.system) setSystemSeparators(r.system);
         return switched ? refreshInfo() : undefined;
       })
       .catch(() => undefined);
-  }, [host, language, refreshInfo]);
+  }, [host, language, ownSeparators, refreshInfo]);
 
   // One element change of the selected chart = one `chartDesign` command (one undo step).
   const sendChartElements = useCallback(
@@ -8565,6 +8580,7 @@ function SheetEditorInner({
         }
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
+        advancedOptions={systemSeparators && <SeparatorOptions system={systemSeparators} />}
       />
       {sheetViews.state?.own && (
         <div className={styles.macroBar} role="status" data-testid="own-view-bar">

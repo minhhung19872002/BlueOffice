@@ -30,14 +30,27 @@ fn shown(e: &SheetEngine, row: u32) -> String {
 /// What a cell shows, and its formula bar text, typed into another cell give the same value;
 /// typed formulas and CSV text use the same signs; the file does not.
 fn the_sheet_reads_what_it_writes(decimal: char, number: &str, formula: &str, csv: &str) {
+    it_reads_what_it_writes(None, decimal, number, formula, csv);
+}
+
+fn it_reads_what_it_writes(
+    own: Option<&Value>,
+    decimal: char,
+    number: &str,
+    formula: &str,
+    csv: &str,
+) {
+    let set = |e: &mut SheetEngine, language: &str| -> Value {
+        let mut cmd = json!({"cmd": "setUiLanguage", "language": language, "numbers": true});
+        if let Some(own) = own {
+            cmd["separators"] = own.clone();
+        }
+        serde_json::from_str(&e.exec_json(&cmd.to_string()).unwrap()).unwrap()
+    };
     let mut e = workbook();
     // The interface speaks the other language: only names follow it.
     let ui = if decimal == ',' { "en-US" } else { "vi-VN" };
-    let answer: Value = serde_json::from_str(
-        &e.exec_json(&json!({"cmd": "setUiLanguage", "language": ui, "numbers": true}).to_string())
-            .unwrap(),
-    )
-    .unwrap();
+    let answer = set(&mut e, ui);
     assert_eq!(answer["decimal"], decimal.to_string());
 
     e.set_input(0, 0, 0, number).unwrap();
@@ -70,12 +83,14 @@ fn the_sheet_reads_what_it_writes(decimal: char, number: &str, formula: &str, cs
 
     // CSV text written by this region is read by it, and nothing in the file is regional.
     let mut out = workbook();
+    set(&mut out, ui);
     out.set_input(0, 0, 0, number).unwrap();
     out.set_input(0, 0, 1, "x").unwrap();
     let text = String::from_utf8(out.save("csv", 0).unwrap()).unwrap();
     assert_eq!(text.trim_start_matches('\u{feff}').trim_end(), csv);
     let xlsx = out.save("xlsx", 0).unwrap();
     let mut again = SheetEngine::with_bundled_fonts();
+    set(&mut again, ui);
     for (bytes, name) in [(text.into_bytes(), "a.csv"), (xlsx, "a.xlsx")] {
         again.open(&bytes, name).unwrap();
         again.set_input(0, 1, 0, "=A1*2=2469").unwrap();
@@ -122,4 +137,10 @@ fn numbers_follow_the_region_everywhere() {
     region("en-US", ",", ".", "M/d/yyyy");
     the_sheet_reads_what_it_writes(',', "1.234,5", "=ROUND(1,25;1)", "1234,5;x");
     assert_eq!(charts(), fixed);
+
+    // Own separators in a region that has others, and back.
+    region("en-US", ".", ",", "M/d/yyyy");
+    let own = json!({"decimal": ",", "thousands": "."});
+    it_reads_what_it_writes(Some(&own), ',', "1.234,5", "=ROUND(1,25;1)", "1234,5;x");
+    the_sheet_reads_what_it_writes('.', "1,234.5", "=ROUND(1.25,1)", "1234.5,x");
 }

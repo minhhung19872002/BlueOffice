@@ -4135,11 +4135,8 @@ function SlideEditorInner({
     });
     // SLIDE-VIEW-001: notes / handout master views (edited in the normal view) and sections.
     registerPageMasterCommands(reg, (cmd) => {
-      if (cmd.cmd === 'pageMasterView' && cmd.on) {
-        setView('normal');
-        const now = new Date();
-        run({ ...cmd, now: now.getTime() - now.getTimezoneOffset() * 60_000 });
-      } else run(cmd);
+      if (cmd.cmd === 'pageMasterView' && cmd.on) setView('normal');
+      run(cmd);
     });
     registerSectionCommands(reg, {
       run: (cmd) => {
@@ -4343,6 +4340,11 @@ function SlideEditorInner({
     [queryResult, styleKey],
   );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
+  // Commands that need what the engine has not answered yet: run once it has, on that state.
+  const [waitingSeq, setWaitingSeq] = useState(0);
+  useEffect(() => {
+    for (const id of ctrl.takeWaiting()) void registry.execute(id, state);
+  }, [waitingSeq, registry, state, ctrl]);
   const exec = useCallback(
     (id: string) => {
       // Undo / redo typed in quick succession arrive before the previous result has refreshed
@@ -4350,6 +4352,12 @@ function SlideEditorInner({
       if ((id === 'edit.undo' || id === 'edit.redo') && state.hasDeck) {
         if (id === 'edit.undo') run({ cmd: 'undo' });
         else void ctrl.redoOrRepeat();
+        return;
+      }
+      // Not possible yet (Ctrl+G right after the click that selects the second shape), or a dialog
+      // that opens with the format of the moment (Ctrl+T right after an undo).
+      if (id === 'format.fontDialog' || !registry.isEnabled(id, state)) {
+        void ctrl.waitFor(id).then(() => setWaitingSeq((n) => n + 1));
         return;
       }
       void registry.execute(id, state);

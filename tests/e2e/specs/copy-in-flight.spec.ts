@@ -72,7 +72,7 @@ test('BlueSlide: Ctrl+V right after Ctrl+C pastes the copied shape', async ({ pa
   await page.mouse.dblclick(tb.x + tb.width / 2, tb.y + tb.height / 2);
   await expect(page.getByTestId('slide-text-editor')).toBeFocused();
   await page.keyboard.insertText('Hộp chữ');
-  // Escape leaves the text with its box selected (a click on the text would go back into it).
+  // Escape leaves the text with its box selected (a click goes into the text, or beside it hits nothing).
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('slide-text-editor')).toHaveCount(0);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);

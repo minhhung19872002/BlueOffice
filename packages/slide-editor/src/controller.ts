@@ -106,6 +106,19 @@ export class SlideController {
     return this.queue;
   }
 
+  private waiting: string[] = [];
+
+  /** Keeps editor command `id` until the engine has answered everything asked so far. */
+  async waitFor(id: string): Promise<void> {
+    await this.idle();
+    this.waiting.push(id);
+  }
+
+  /** The commands whose turn has come, once each. */
+  takeWaiting(): string[] {
+    return this.waiting.splice(0);
+  }
+
   private clipMark = '';
   private clipText: string | null = null;
 

@@ -74,8 +74,8 @@ test('bolds part of a shape text, copies/pastes a shape, edits a table cell, sav
   await page.keyboard.press('Escape');
   await expect(editor).toHaveCount(0);
 
-  // Copy / paste the text box, still selected (a click on its text would go back into it): the
-  // copy lands 12 pt lower right.
+  // Copy / paste the text box, still selected (a click would go into its text, or beside
+  // it hit nothing): the copy lands 12 pt lower right.
   await expect(page.getByTestId('selection-box')).toHaveCount(1);
   const orig = await box(page, 'selection-box');
   await page.keyboard.press('Control+c');
@@ -137,10 +137,14 @@ test('bolds part of a shape text, copies/pastes a shape, edits a table cell, sav
   await page.getByTestId('thumb-2').click();
   await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 2 \/ \d+$/);
   // The bold part survived.
-  await page.mouse.click(orig.x + orig.width / 2, orig.y + orig.height / 2);
+  // A click on the text (it starts at the left; beside it nothing is hit) goes into it, Escape
+  // selects its box.
+  await page.mouse.click(orig.x + 40, orig.y + orig.height / 2);
+  await expect(page.getByTestId('slide-text-editor')).toBeFocused();
+  await page.keyboard.press('Escape');
   const again = await box(page, 'selection-box');
   expect(Math.abs(again.x - orig.x)).toBeLessThan(2);
-  await page.mouse.dblclick(again.x + again.width / 2, again.y + again.height / 2);
+  await page.mouse.dblclick(again.x + 40, again.y + again.height / 2);
   await expect(page.getByTestId('slide-text-editor')).toHaveValue('Xin chào Việt Nam');
   await selectChars(page, 4, 8);
   await expect(bold).toHaveAttribute('aria-pressed', 'true');
@@ -151,9 +155,8 @@ test('bolds part of a shape text, copies/pastes a shape, edits a table cell, sav
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('selection-box')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
+  // A click on a cell goes into its text.
   await page.mouse.click(cell.x, cell.y);
-  await expect(page.getByTestId('selection-box')).toHaveCount(1);
-  await page.mouse.dblclick(cell.x, cell.y);
   await expect(page.getByTestId('slide-text-editor')).toHaveValue('Hà Nội');
   // The bold part survived.
   await selectChars(page, 0, 2);

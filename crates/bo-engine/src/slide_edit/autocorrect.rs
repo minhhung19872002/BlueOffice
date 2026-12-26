@@ -448,12 +448,8 @@ impl Engine {
                     Err(e) => Err(EngineError::BadCommand(e.to_string())),
                 }
             }
-            "textExit" => {
-                self.slides.corrections.pending.clear();
-                return None;
-            }
             "undo" => self.slide_undo_correction(),
-            "redo" => {
+            "redo" | "textExit" => {
                 self.slides.corrections.pending.clear();
                 return None;
             }

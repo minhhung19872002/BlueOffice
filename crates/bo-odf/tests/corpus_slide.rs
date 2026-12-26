@@ -483,14 +483,9 @@ const KNOWN: &[(&str, usize)] = &[
     ("+text columns", 100),
     ("+text insets", 100),
     ("added background", 100),
-    ("added bullet", 100),
-    ("added transition direction", 100),
-    ("animations", 7),
+    ("animations", 3),
     ("background gradient", 50),
-    ("bullet", 15),
     ("shadow blur", 100),
-    ("transition", 54),
-    ("transition direction", 62),
     ("transition sound", 100),
 ];
 

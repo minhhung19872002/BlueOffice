@@ -71,6 +71,20 @@ pub struct OdpTransition {
     /// Advance after this many milliseconds (§20.208 `transition-type="automatic"`,
     /// §20.193 `presentation:duration`).
     pub advance_after_ms: Option<u32>,
+    /// The PresentationML transition this one stands for, when SMIL has no type for it.
+    pub original: Option<OdpOriginalTransition>,
+}
+
+/// A PresentationML transition without a SMIL counterpart, kept in BlueOffice's own
+/// attributes (`bo:transition…`, which other programs ignore) beside the SMIL one they play.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OdpOriginalTransition {
+    /// Name of the effect element (`cut`, `p14:vortex`, `p15:prstTrans`, `p159:morph`).
+    pub effect: String,
+    /// Its attributes.
+    pub attrs: Vec<(String, String)>,
+    /// Exact duration, ms.
+    pub dur_ms: Option<u32>,
 }
 
 /// An ISO 8601 duration of seconds (`PT5S`, `PT1M2.5S`, `PT0H0M5S`) in milliseconds.
@@ -938,7 +952,19 @@ impl Styles {
                     let advance = (e.attr(PRESENTATION, "transition-type") == Some("automatic"))
                         .then(|| e.attr(PRESENTATION, "duration").and_then(duration_ms))
                         .flatten();
-                    if smil("type").is_some() || advance.is_some() {
+                    let own = |a: &str| e.attr(crate::ns::BO, a);
+                    let original =
+                        own("transition").map(|effect| crate::odp_shapes::OdpOriginalTransition {
+                            effect: effect.to_owned(),
+                            attrs: own("transition-attributes")
+                                .unwrap_or_default()
+                                .split_whitespace()
+                                .filter_map(|kv| kv.split_once('='))
+                                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                                .collect(),
+                            dur_ms: own("transition-duration").and_then(duration_ms),
+                        });
+                    if smil("type").is_some() || advance.is_some() || original.is_some() {
                         p.transition = Some(OdpTransition {
                             smil_type: smil("type").unwrap_or_default().to_owned(),
                             subtype: smil("subtype").unwrap_or_default().to_owned(),
@@ -946,6 +972,7 @@ impl Styles {
                             fade_color: smil("fadeColor").and_then(hex),
                             speed: e.attr(PRESENTATION, "transition-speed").map(str::to_owned),
                             advance_after_ms: advance,
+                            original,
                         });
                     }
                 }
@@ -1241,7 +1268,7 @@ impl Ctx<'_> {
         &self,
         el: &Element,
         out: &mut Vec<OdpShape>,
-        ids: &mut Vec<(String, Vec<usize>)>,
+        ids: &mut Vec<crate::odp_anim::Target>,
         depth: usize,
     ) {
         if depth > dom::MAX_DEPTH {
@@ -1264,6 +1291,8 @@ impl Ctx<'_> {
                 }
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "polygon" => {
                     if let Some(s) = self.shape(e, depth) {
+                        // An effect on a paragraph targets the paragraph's own id.
+                        crate::odp_anim::paragraph_ids(e, out.len(), s.paragraphs.len(), ids);
                         out.push(s);
                     }
                 }
@@ -1271,7 +1300,11 @@ impl Ctx<'_> {
             }
             if let Some(id) = crate::odp_anim::element_id(e) {
                 if out.len() > first {
-                    ids.push((id.to_owned(), (first..out.len()).collect()));
+                    ids.push(crate::odp_anim::Target {
+                        id: id.to_owned(),
+                        shapes: (first..out.len()).collect(),
+                        paragraph: None,
+                    });
                 }
             }
         }

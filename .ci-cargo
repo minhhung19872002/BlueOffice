@@ -1,0 +1,5 @@
+web: lint
+web: typecheck
+web: --filter @blueoffice/sheet-editor --filter @blueoffice/ui --filter @blueoffice/i18n --filter @blueoffice/platform --filter @blueoffice/editor test
+web: e2e sheet-dialogs.spec.ts sheet-autosum.spec.ts office-behaviour-sheet-format.spec.ts office-behaviour-sheet-data.spec.ts office-behaviour-sheet-nav.spec.ts office-behaviour-sheet-nav-paste.spec.ts sheet-views.spec.ts sheet.spec.ts sheet-data-more.spec.ts sheet-whatif.spec.ts sheet-notes.spec.ts
+web: e2e command-ui.spec.ts a11y.spec.ts a11y-keyboard.spec.ts sheet-ribbon-r2.spec.ts sheet-ribbon-r3.spec.ts sheet-ribbon-r5.spec.ts design-suggestions.spec.ts sheet-shape-format.spec.ts sheet-formula-bar.spec.ts sheet-grid-feel.spec.ts sheet-merged-cells.spec.ts sheet-pivot.spec.ts sheet-array-links.spec.ts spelling-sheet-slide.spec.ts perf-renders.spec.ts

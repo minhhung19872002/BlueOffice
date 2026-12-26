@@ -1,6 +1,7 @@
 //! BlueSlide application: editing area, GPU slide images and presentation (safe code only).
 //! Same structure as BlueDoc's `app.rs`, with idle-time drawing of neighbouring slides so
 //! switching slides shows a kept image at once.
+use crate::win32::close::{self, document_name, saves_over, write_document, Leave, Question};
 use crate::win32::{self, Handler};
 use bo_engine::{Engine, SystemFontIndex};
 use bo_gpu_win::{Device, FontSpec, Frame, PageBitmap, TextRendering, WindowSurface};
@@ -21,6 +22,9 @@ mod host10;
 #[path = "reader_print.rs"]
 #[allow(unsafe_code, dead_code)]
 mod print;
+
+/// Title of this application's message boxes.
+const APP: windows::core::PCWSTR = windows::core::w!("BlueSlide");
 
 /// Interface text size factor (the Windows text size setting), as `f32` bits.
 static TEXT_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
@@ -103,6 +107,7 @@ pub fn run() -> Result<(), String> {
         "Presentation1.pptx".into()
     };
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
+    bo_engine::set_interface_language(&locale);
     let mut view = SlideWindow::new(SlideView::new(engine)?, &locale, &name);
     let offset = win32::utc_offset_minutes();
     SlideWindow::set_utc_offset_minutes(offset);
@@ -370,47 +375,45 @@ struct Shell {
 
 impl Shell {
     fn save_to(&mut self, path: &std::path::Path) -> bool {
-        let written = self
-            .view
-            .view()
-            .save_pptx()
-            .and_then(|bytes| std::fs::write(path, bytes).map_err(|e| e.to_string()));
-        match written {
-            Ok(()) => {
-                self.view.view_mut().mark_saved();
-                self.view.set_file_info(
-                    Some(path.to_string_lossy().into_owned()),
-                    std::fs::metadata(path).ok().map(|m| m.len()),
-                );
-                let today = host10::today(win32::utc_offset_minutes());
-                self.view.set_recent(host10::touch_recent(path, &today));
-                true
+        let bytes = self.view.view().save_pptx();
+        if !write_document(self.hwnd, APP, self.view.strings(), path, bytes) {
+            return false;
+        }
+        self.view.view_mut().mark_saved();
+        self.view.set_file_info(
+            Some(path.to_string_lossy().into_owned()),
+            std::fs::metadata(path).ok().map(|m| m.len()),
+        );
+        let today = host10::today(win32::utc_offset_minutes());
+        self.view.set_recent(host10::touch_recent(path, &today));
+        true
+    }
+
+    fn save(&mut self) -> bool {
+        // Only the own format is written over the file: another one gets a new name.
+        match self.file.clone() {
+            Some(path) if saves_over(&path, &["pptx", "pptm", "potx", "potm", "ppsx", "ppsm"]) => {
+                self.save_to(&path)
             }
-            Err(e) => {
-                eprintln!("save {}: {e}", path.display());
-                false
-            }
+            _ => self.save_as(),
         }
     }
 
     fn save_as(&mut self) -> bool {
-        let name = self.file.as_ref().and_then(|p| p.file_name()).map_or_else(
+        let name = self.file.as_ref().and_then(|p| p.file_stem()).map_or_else(
             || "Presentation1.pptx".to_owned(),
-            |n| n.to_string_lossy().into_owned(),
+            |n| format!("{}.pptx", n.to_string_lossy()),
         );
         let Some(path) = win32::file_dialog(true, &[("Presentation (*.pptx)", "*.pptx")], &name)
         else {
             return false;
         };
-        self.file = Some(path.clone());
-        if self.save_to(&path) {
-            let shown = path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            self.view.set_name(&shown);
-            return true;
+        if !self.save_to(&path) {
+            return false;
         }
-        false
+        self.view.set_name(&document_name(Some(&path), ""));
+        self.file = Some(path);
+        true
     }
 
     /// Let the user pick a picture, video or audio file and insert it on the slide.
@@ -476,12 +479,7 @@ impl Shell {
         }
         for r in self.view.take_requests() {
             match r {
-                Request::Save => {
-                    redraw |= match self.file.clone() {
-                        Some(path) => self.save_to(&path),
-                        None => self.save_as(),
-                    };
-                }
+                Request::Save => redraw |= self.save(),
                 Request::SaveAs => redraw |= self.save_as(),
                 Request::SetClipboard {
                     text,
@@ -530,7 +528,7 @@ impl Shell {
                         if let Some(path) =
                             win32::file_dialog(true, &[("PDF (*.pdf)", "*.pdf")], &name)
                         {
-                            if let Err(e) = std::fs::write(&path, bytes) {
+                            if let Err(e) = bo_savefile::write(&path, &bytes) {
                                 eprintln!("export {}: {e}", path.display());
                             }
                         }
@@ -551,7 +549,7 @@ impl Shell {
         );
         let save = |bytes: Vec<u8>, filter: (&str, &str), name: &str| {
             if let Some(path) = win32::file_dialog(true, &[filter], name) {
-                if let Err(e) = std::fs::write(&path, bytes) {
+                if let Err(e) = bo_savefile::write(&path, &bytes) {
                     eprintln!("export {}: {e}", path.display());
                 }
             }
@@ -861,6 +859,22 @@ impl Handler for Shell {
     fn cursor(&self) -> Option<u8> {
         // 7: no pointer (the show hides it); otherwise the window class arrow.
         self.view.view().show_cursor_hidden().then_some(7)
+    }
+
+    fn close_requested(&mut self) -> bool {
+        if !self.view.view().modified() {
+            return true;
+        }
+        let name = document_name(self.file.as_deref(), "Presentation1");
+        match close::ask(self.hwnd, APP, &Question::new(self.view.strings(), &name)) {
+            Leave::Save => self.save(),
+            Leave::Discard => true,
+            Leave::Cancel => false,
+        }
+    }
+
+    fn unsaved(&mut self) -> bool {
+        self.view.view().modified()
     }
 
     fn window_requests(&mut self) -> Vec<Request> {

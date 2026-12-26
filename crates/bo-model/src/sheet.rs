@@ -2538,7 +2538,8 @@ pub struct ChartPlot {
     /// §21.2.2.156 radarStyle (`standard` | `marker` | `filled`) or §21.2.2.127 ofPieType (`pie` | `bar`).
     #[serde(default)]
     pub style: Option<String>,
-    /// Stock chart up/down bars (§21.2.2.218 upDownBars); surface chart wireframe (§21.2.2.230).
+    /// Stock chart up/down bars (§21.2.2.218 upDownBars); surface chart wireframe (§21.2.2.230);
+    /// bubbles drawn as balls (§21.2.2.19 bubble3D).
     #[serde(default)]
     pub flag: bool,
     /// §21.2.2.53 dropLines (line / area charts).

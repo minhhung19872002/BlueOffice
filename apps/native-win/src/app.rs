@@ -1,4 +1,5 @@
 //! The application: document view, GPU page store and presentation (safe code only).
+use crate::win32::close::{self, document_name, saves_over, write_document, Leave, Question};
 use crate::win32::{self, Handler};
 use bo_engine::{Engine, SystemFontIndex};
 use bo_gpu_win::{Device, FontSpec, Frame, PageBitmap, TextRendering, WindowSurface};
@@ -111,6 +112,9 @@ fn speech_muted() -> bool {
 #[allow(unsafe_code)]
 mod printers6;
 
+/// Title of this application's message boxes.
+const APP: windows::core::PCWSTR = windows::core::w!("BlueDoc");
+
 /// Interface text size factor (the Windows text size setting), as `f32` bits.
 static TEXT_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
@@ -196,6 +200,7 @@ pub fn run() -> Result<(), String> {
         .ok()
         .or_else(|| host6::prefs_locale(&prefs))
         .unwrap_or_else(|| "en-US".into());
+    bo_engine::set_interface_language(&locale);
     let new_document = file.is_none();
     let mut view = DocWindow::new(DocView::new(engine)?, &locale, &name);
     view.set_utc_offset_minutes(win32::utc_offset_minutes());
@@ -479,24 +484,54 @@ struct Shell {
 impl Shell {
     /// Write the document to the file it came from (`.docx`); `true` when the state changed.
     fn save(&mut self) -> bool {
-        let Some(path) = self.file.clone() else {
+        // Only the own format is written over the file: another one gets a new name.
+        match self.file.clone() {
+            Some(path) if saves_over(&path, &["docx", "docm", "dotx", "dotm"]) => {
+                self.save_to(&path)
+            }
+            _ => self.save_as(),
+        }
+    }
+
+    fn save_to(&mut self, path: &std::path::Path) -> bool {
+        let bytes = self.view.view().save_docx();
+        let saved = write_document(self.hwnd, APP, self.view.strings(), path, bytes);
+        if saved {
+            self.view.view_mut().mark_saved();
+        }
+        saved
+    }
+
+    /// Save under a name picked in the dialog; the document belongs to that file from then on.
+    fn save_as(&mut self) -> bool {
+        let mut name = self.file.as_ref().and_then(|p| p.file_stem()).map_or_else(
+            || "Document1.docx".to_owned(),
+            |n| format!("{}.docx", n.to_string_lossy()),
+        );
+        // A new document starts in File › Options › Save's default folder.
+        let folder = self.view.default_folder();
+        if self.file.is_none() && !folder.is_empty() {
+            name = std::path::Path::new(folder)
+                .join(&name)
+                .to_string_lossy()
+                .into_owned();
+        }
+        let Some(path) = win32::file_dialog(true, &[("Word document (*.docx)", "*.docx")], &name)
+        else {
             return false;
         };
-        let written = self
-            .view
-            .view()
-            .save_docx()
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
-        match written {
-            Ok(()) => {
-                self.view.view_mut().mark_saved();
-                true
-            }
-            Err(e) => {
-                eprintln!("save {}: {e}", path.display());
-                false
-            }
+        if !self.save_to(&path) {
+            return false;
         }
+        let shown = path
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        self.view.set_name(&shown);
+        self.view.set_recent(host6::touch_recent(&path));
+        self.view
+            .set_file_info(Some(&path.to_string_lossy()), host6::file_size(&path));
+        self.file = Some(path);
+        true
     }
 
     /// File › Export › Change File Type: save a copy as `ext` under a picked name.
@@ -515,7 +550,7 @@ impl Shell {
         }
         match host6::export_as(self.view.view_mut().engine_for_export(), ext) {
             Ok(bytes) => {
-                if let Err(e) = std::fs::write(&path, bytes) {
+                if let Err(e) = bo_savefile::write(&path, &bytes) {
                     eprintln!("export {}: {e}", path.display());
                 }
             }
@@ -703,7 +738,7 @@ impl Shell {
                         .map(std::path::PathBuf::from)
                         .or_else(|| win32::file_dialog(true, filters, &name));
                     if let Some(p) = path {
-                        if let Err(e) = std::fs::write(&p, text.as_bytes()) {
+                        if let Err(e) = bo_savefile::write(&p, text.as_bytes()) {
                             eprintln!("export: {e}");
                         }
                     }
@@ -725,7 +760,7 @@ impl Shell {
                         .map(std::path::PathBuf::from)
                         .or_else(|| win32::file_dialog(true, filters, &name));
                     if let Some(p) = path {
-                        if let Err(e) = std::fs::write(&p, &data) {
+                        if let Err(e) = bo_savefile::write(&p, &data) {
                             eprintln!("save picture: {e}");
                         }
                     }
@@ -747,37 +782,7 @@ impl Shell {
                         spawn_self(Some(&path));
                     }
                 }
-                Request::SaveAs => {
-                    let mut name = self.file.as_ref().and_then(|p| p.file_name()).map_or_else(
-                        || "Document1.docx".to_owned(),
-                        |n| n.to_string_lossy().into_owned(),
-                    );
-                    // A new document starts in File › Options › Save's default folder.
-                    let folder = self.view.default_folder();
-                    if self.file.is_none() && !folder.is_empty() {
-                        name = std::path::Path::new(folder)
-                            .join(&name)
-                            .to_string_lossy()
-                            .into_owned();
-                    }
-                    if let Some(path) =
-                        win32::file_dialog(true, &[("Word document (*.docx)", "*.docx")], &name)
-                    {
-                        self.file = Some(path.clone());
-                        if self.save() {
-                            let shown = path
-                                .file_name()
-                                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-                            self.view.set_name(&shown);
-                            self.view.set_recent(host6::touch_recent(&path));
-                            self.view.set_file_info(
-                                Some(&path.to_string_lossy()),
-                                host6::file_size(&path),
-                            );
-                            redraw = true;
-                        }
-                    }
-                }
+                Request::SaveAs => redraw |= self.save_as(),
                 Request::ExportPdf => {
                     let name = self.file.as_ref().and_then(|p| p.file_stem()).map_or_else(
                         || "Document1.pdf".to_owned(),
@@ -789,7 +794,7 @@ impl Shell {
                         self.view.view_mut().update_print_fields();
                         match self.view.view().export_pdf() {
                             Ok(bytes) => {
-                                if let Err(e) = std::fs::write(&path, bytes) {
+                                if let Err(e) = bo_savefile::write(&path, &bytes) {
                                     eprintln!("export {}: {e}", path.display());
                                 }
                             }
@@ -1327,6 +1332,22 @@ impl Handler for Shell {
 
     fn nc_hit(&self, x: f32, y: f32) -> NcHit {
         self.view.nc_hit(x, y)
+    }
+
+    fn close_requested(&mut self) -> bool {
+        if !self.view.view().modified() {
+            return true;
+        }
+        let name = document_name(self.file.as_deref(), "Document1");
+        match close::ask(self.hwnd, APP, &Question::new(self.view.strings(), &name)) {
+            Leave::Save => self.save(),
+            Leave::Discard => true,
+            Leave::Cancel => false,
+        }
+    }
+
+    fn unsaved(&mut self) -> bool {
+        self.view.view().modified()
     }
 
     fn window_requests(&mut self) -> Vec<Request> {

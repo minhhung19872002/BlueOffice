@@ -152,6 +152,13 @@ impl EditorWindow {
         true
     }
 
+    /// Another document comes to the front (round 33): the index is for the one before.
+    pub(crate) fn stop_embed33(&mut self) {
+        if self.embed30.pages.is_some() {
+            self.embed_button30("stop30");
+        }
+    }
+
     /// Read more pages; the last one writes the index and saves.
     pub(crate) fn embed_tick30(&mut self) -> bool {
         let Some(mut pages) = self.embed30.pages.take() else {

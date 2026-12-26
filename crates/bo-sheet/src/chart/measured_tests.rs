@@ -824,11 +824,13 @@ fn labels_of_a_solid_pie_stand_where_measured() {
             pos: Some(pos.into()),
             ..bo_model::chart_style::DataLabels::default()
         });
+        // The reference puts the largest slice's label lower when it chooses the place itself.
+        let by = if pos == "bestFit" { 9.0 } else { 6.0 };
         let (_, texts) = drawn(&c);
         for (text, want) in ["8.2", "3.2", "1.4", "1.2"].iter().zip(want) {
             let got = middle(&texts, text);
             assert!(
-                (got.0 - want.0 - shift).abs() < 8.0 && (got.1 - want.1).abs() < 6.0,
+                (got.0 - want.0 - shift).abs() < 8.0 && (got.1 - want.1).abs() < by,
                 "{pos} {text}: {got:?} instead of {want:?} in {texts:?}"
             );
         }
@@ -957,6 +959,67 @@ fn error_bars_go_both_ways() {
     assert_eq!(count(&c), (0, 6));
     c.plots[0].series[0].err_bars_x = bars(Some("x"), 0.5);
     assert_eq!(count(&c), (6, 6));
+    // The 8 is one of the value axis.
     let (_, texts) = drawn(&c);
-    assert!(texts.iter().any(|t| t.0 == "7") && texts.iter().all(|t| t.0 != "8"));
+    let count = |x: &str| texts.iter().filter(|t| t.0 == x).count();
+    assert_eq!((count("7"), count("8")), (1, 1));
+}
+
+/// Bins of the reference spreadsheet for 24 values (3.5 · 6.769 / ∛24 = 8.213), and the leaves of a
+/// treemap in a room almost as wide as high.
+#[test]
+fn bins_and_leaves_are_those_measured() {
+    let vals = [
+        1.0, 3.0, 3.0, 4.0, 5.0, 5.0, 6.0, 6.0, 7.0, 7.0, 7.0, 8.0, 8.0, 9.0, 9.0, 10.0, 11.0,
+        12.0, 14.0, 15.0, 17.0, 19.0, 22.0, 30.0,
+    ];
+    let got = bins(&vals, None);
+    let ends: Vec<f64> = got.iter().map(|b| b.1).collect();
+    near(&ends, &[9.2, 17.4, 25.6, 33.8], 1e-6);
+    assert_eq!(got.iter().map(|b| b.2).collect::<Vec<_>>(), [15, 6, 2, 1]);
+    // 22, 18 and 12 in 186.96 × 110.28 pt: three columns.
+    let cells = squarify(&[22.0, 18.0, 12.0], [359.22, 228.3, 186.96, 110.28]);
+    let x: Vec<f64> = cells.iter().map(|c| c[0]).collect();
+    near(&x, &[359.22, 438.3, 503.1], 0.2);
+    assert!(cells.iter().all(|c| (c[3] - 110.28).abs() < 1e-6));
+    // 25, 17 and 14 in 186.96 × 118.92 pt: the last two on each other.
+    let cells = squarify(&[25.0, 17.0, 14.0], [359.22, 109.38, 186.96, 118.92]);
+    near(&[cells[1][0], cells[2][1]], &[442.74, 174.66], 0.3);
+}
+
+/// The keys of legends at 9 pt: squares of 4.94 pt for tapes and stock prices (whose series have only
+/// their markers), discs for bubbles, squares outlined in white for slices.
+#[test]
+fn legend_keys_have_the_measured_shapes() {
+    let blue = default_color(None, 0);
+    let low = |b: &[f64; 4]| b[1] > 260.0;
+    let keys = |c: &Chart| -> Vec<Command> {
+        let (cmds, _) = drawn(c);
+        cmds.into_iter()
+            .filter(|x| shapes(std::slice::from_ref(x), blue).iter().any(low))
+            .collect()
+    };
+    let size = |x: &Command| {
+        let b = shapes(std::slice::from_ref(x), blue)[0];
+        [b[2] - b[0], b[3] - b[1]]
+    };
+    let vals: &[f64] = &[4.3, 2.5, 3.5, 4.5];
+    let mut c = chart("line", &QUARTERS, &[vals]);
+    c.legend = Some("b".into());
+    c.plots[0].three_d = true;
+    c.axes.view3d = Some(bo_model::sheet::View3D::new_chart(false));
+    let k = keys(&c);
+    near(&size(&k[0]), &[4.94, 4.94], 0.05);
+    let mut c = chart("bubble", &["1", "2", "3", "4"], &[vals]);
+    c.legend = Some("b".into());
+    let k = keys(&c);
+    assert!(matches!(k[0], Command::Path { .. }), "{k:?}");
+    near(&size(&k[0]), &[4.94, 4.94], 0.05);
+    // The names of three prices are 7.2 pt from their keys' left edges and 7.6 pt from the next.
+    let mut c = chart("stock", &QUARTERS, &[vals, vals, vals]);
+    c.legend = Some("b".into());
+    let (_, texts) = drawn(&c);
+    let at = |n: &str| texts.iter().find(|t| t.0 == n).unwrap().1[0];
+    let wide = "Series 1".len() as f64 * 4.5;
+    near(&[at("Series 2") - at("Series 1")], &[wide + 14.76], 0.1);
 }

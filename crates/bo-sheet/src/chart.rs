@@ -2090,11 +2090,17 @@ fn draw_body(
         .filter(|(p, _)| p.kind.is_ex())
         .map(|(p, s)| (*p, s));
     // Legend (right or bottom).
+    let key = match (plots.first(), look.outline) {
+        (Some((p, _)), _) if surface && p.flag => legend::Shape::Hollow,
+        (_, Some(c)) if pie => legend::Shape::Edged(c, look.outline_w),
+        _ => legend::Shape::Square,
+    };
     let plain = |(name, color): (String, Rgba)| legend::Entry {
         name,
         color,
         line: None,
         point: 0,
+        shape: key,
     };
     let ex_names = ex.map_or_else(Vec::new, |(p, ss)| ex_entries(p, ss, locale, color));
     let entries: Vec<legend::Entry<'_>> = if ex.is_some() {
@@ -2136,6 +2142,7 @@ fn draw_body(
                         color,
                         line: Some((width, None)),
                         point: 0,
+                        shape: legend::Shape::Square,
                     }
                 })
             })
@@ -2152,8 +2159,13 @@ fn draw_body(
     let by_point = |p: &ChartPlot| !pie_like(&p.kind) && chart.varies(p);
     let overlay = chart.legend_overlay && (look.slide || !chart.plots.iter().any(by_point));
     spans[1].0 = out.len();
+    let inset = if ex.is_some_and(|(p, _)| p.kind == ChartKind::Treemap) {
+        0.75
+    } else {
+        0.0
+    };
     let row = (ex.is_some() && !overlay && chart.legend.as_deref() == Some("t"))
-        .then(|| extended::legend_row(&ex_names, (w, top), font, label, out))
+        .then(|| extended::legend_row(&ex_names, inset, (w, top), font, label, out))
         .flatten();
     if let Some(under) = row {
         top = under;
@@ -2691,7 +2703,7 @@ fn classic_legend(
         .collect();
     // A line series' key: a 19.2 pt line 0.31 em over the baseline, its text 21.25 pt from the
     // key's left edge.
-    let any_line = entries.iter().any(|e| e.line.is_some());
+    let any_line = legend::wide(entries);
     let key_w = if any_line {
         legend::LINE_TEXT
     } else {
@@ -3972,7 +3984,11 @@ fn draw_xy_plain(
                         let color = s.pts.get(i).copied().unwrap_or(s.color);
                         out.push(Command::Path {
                             segs: circle(px, py, radius),
-                            fill: Some(Paint::Solid { color }),
+                            fill: Some(if p.flag {
+                                sphere((px, py), radius, color)
+                            } else {
+                                Paint::Solid { color }
+                            }),
                             stroke: look.outline.map(|color| Stroke {
                                 width: look.outline_w as f32,
                                 color,
@@ -4202,6 +4218,16 @@ fn draw_xy_plain(
                     }
                     if cap > 0.0 && e.kind != "plus" {
                         stroke(at - cap, at + cap, from, !across);
+                    }
+                }
+            }
+            // The markers stand on the bars.
+            if !s.err_bars.is_empty()
+                && (p.kind == ChartKind::Line && !stacked(p) || p.kind == ChartKind::Scatter)
+            {
+                for (i, v) in s.vals.iter().enumerate() {
+                    if let Some(v) = v.filter(|_| s.shown(i)) {
+                        elements::own_markers(s, i, &[(px_of(i), pb - vpos(v) * ph)], out);
                     }
                 }
             }
@@ -5038,9 +5064,13 @@ fn bins(vals: &[f64], style: Option<&str>) -> Vec<(f64, f64, usize)> {
         Some(st) if st.starts_with("size:") => st[5..].trim().parse().unwrap_or(1.0_f64).max(1e-9),
         _ => {
             let mean = vals.iter().sum::<f64>() / n;
-            let sd = (vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / n.max(1.0)).sqrt();
+            let squares = vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>();
+            let sd = (squares / (n - 1.0).max(1.0)).sqrt();
             if sd > 0.0 {
-                3.5 * sd / n.cbrt()
+                // Of two digits, as the reference has it (8.2 for 8.213).
+                let w = 3.5 * sd / n.cbrt();
+                let unit = 10f64.powf(w.log10().floor() - 1.0);
+                (w / unit).round() * unit
             } else {
                 1.0
             }
@@ -5090,7 +5120,10 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
     let (mut rx, mut ry, mut rw, mut rh) = (x, y, w, h);
     let mut i = 0;
     while i < areas.len() {
-        let side = rw.min(rh).max(1e-9);
+        // A room about as wide as high is parted from left to right (measured: 107.9 × 110.3 is,
+        // 103.4 × 118.9 is not).
+        let across = rw >= 0.95 * rh;
+        let side = if across { rh } else { rw }.max(1e-9);
         let worst = |row: &[f64]| {
             let s: f64 = row.iter().sum();
             let (mx, mn) = row
@@ -5112,14 +5145,14 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
         let mut off = 0.0;
         for (k, a) in row.iter().enumerate() {
             let len = if thick > 0.0 { a / thick } else { 0.0 };
-            out[i + k] = if rw >= rh {
+            out[i + k] = if across {
                 [rx, ry + off, thick, len]
             } else {
                 [rx + off, ry, len, thick]
             };
             off += len;
         }
-        if rw >= rh {
+        if across {
             rx += thick;
             rw -= thick;
         } else {
@@ -5129,6 +5162,43 @@ fn squarify(values: &[f64], [x, y, w, h]: [f64; 4]) -> Vec<[f64; 4]> {
         i = j;
     }
     out
+}
+
+/// The light on a bubble with the 3-D effect (§21.2.2.19 bubble3D): brightest up at the left, dark
+/// at the rim on the other side (read off a bubble of 31 pt).
+fn sphere((x, y): (f64, f64), r: f64, c: Rgba) -> Paint {
+    // Paler for bubbles that let the page through, as those of new charts do.
+    let clear = f64::from(c.3) / 255.0;
+    let stop = |offset: f32, k: f64| {
+        let ch = |v: u8| {
+            let v = 255.0 - (255.0 - f64::from(v)) * clear;
+            (if k > 1.0 {
+                v + (255.0 - v) * (k - 1.0)
+            } else {
+                v * k
+            })
+            .round() as u8
+        };
+        bo_render::GradientStop {
+            offset,
+            color: Rgba(ch(c.0), ch(c.1), ch(c.2), 255),
+        }
+    };
+    Paint::Radial {
+        cx: (x - 0.13 * r) as f32,
+        cy: (y - 0.33 * r) as f32,
+        r: (1.355 * r) as f32,
+        stops: vec![
+            stop(0.0, 1.9),
+            stop(0.1, 1.85),
+            stop(0.26, 1.3),
+            stop(0.4, 0.94),
+            stop(0.6, 0.81),
+            stop(0.72, 0.7),
+            stop(0.84, 0.52),
+            stop(1.0, 0.6),
+        ],
+    }
 }
 
 /// A circle as four cubic Béziers.
@@ -5328,6 +5398,8 @@ fn draw_radar(
         let k = (v - vmin) / (vmax - vmin) * rad;
         (cx + k * ang(i).cos(), cy + k * ang(i).sin())
     };
+    // The texts stand on filled series.
+    let mut texts = Vec::new();
     let mut v = vmin;
     let mut guard = 0;
     while v <= vmax + step * 0.5 && guard < 40 {
@@ -5347,7 +5419,7 @@ fn draw_radar(
             Align::Right,
             font,
             TEXT,
-            out,
+            &mut texts,
         );
         v += step;
         guard += 1;
@@ -5379,9 +5451,12 @@ fn draw_radar(
         } else {
             ([x - font * 16.0, y - half, x, y + half], Align::Right)
         };
-        label(c, rect, side, font, TEXT, out);
+        label(c, rect, side, font, TEXT, &mut texts);
     }
     let style = p.style.as_deref().unwrap_or("standard");
+    if style != "filled" {
+        out.append(&mut texts);
+    }
     for s in ss {
         let pts: Vec<(f64, f64)> = (0..ncat)
             .map(|i| at(i, s.vals.get(i).copied().flatten().unwrap_or(vmin)))
@@ -5424,6 +5499,7 @@ fn draw_radar(
             }
         }
     }
+    out.append(&mut texts);
 }
 
 #[cfg(test)]

@@ -93,6 +93,8 @@ impl EditorWindow {
     pub(crate) fn clip_drawn31(&mut self, page: usize, frame: [f32; 4]) {
         self.tools.tool = None;
         self.set_tool(Some(EditTool::Object));
+        // The hint has done its work.
+        self.set_status("");
         let Some(c) = self.clip31.take() else { return };
         // Found again: the document may have changed since (Undo).
         if let Some(v) = self.r.view_mut() {

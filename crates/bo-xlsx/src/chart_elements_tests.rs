@@ -8,7 +8,7 @@ use crate::chart::parse_chart_space;
 use crate::chart_write::chart_space_xml;
 use bo_model::chart_style::DataLabels;
 use bo_model::sheet::{
-    AxisOptions, Chart, ChartKind, ChartPlot, ChartSeries, ErrorBars, Marker, Trendline,
+    AxisOptions, Chart, ChartColor, ChartKind, ChartPlot, ChartSeries, ErrorBars, Marker, Trendline,
 };
 
 fn series(name: &str, values: [f64; 4]) -> ChartSeries {

@@ -878,6 +878,15 @@ fn headers_of(doc: &Document) -> Vec<(HeaderFooter, HeaderFooter)> {
         .collect()
 }
 
+/// What does not travel with a style (its verbatim XML) stays as this replica has it, unless the
+/// parts of a table style it belongs to are others now: the writer pairs them in order.
+fn keep_unshared(new: &mut Style, own: &Style) {
+    let kinds = |s: &Style| s.table_parts.iter().map(|p| p.kind).collect::<Vec<_>>();
+    if new.kind == own.kind && kinds(new).starts_with(&kinds(own)) {
+        new.extra.clone_from(&own.extra);
+    }
+}
+
 /// Shares the parts that changed since the last call.
 ///
 /// Comment, note and header/footer stories share their tables cell by cell
@@ -1113,7 +1122,8 @@ pub(crate) fn rebuild_parts(
             seen.insert(s.id.clone());
             if serde_json::to_string(s).ok().as_ref() == Some(j) {
                 list.push(s.clone());
-            } else if let Ok(n) = serde_json::from_str::<Style>(j) {
+            } else if let Ok(mut n) = serde_json::from_str::<Style>(j) {
+                keep_unshared(&mut n, s);
                 list.push(n);
             }
         }

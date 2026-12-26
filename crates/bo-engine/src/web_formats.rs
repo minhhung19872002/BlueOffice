@@ -148,8 +148,9 @@ impl Engine {
                     .as_ref()
                     .and_then(|l| l.val.clone())
                     .unwrap_or_else(|| "und".into());
+                let filled = doc.with_table_style_fills();
                 bo_html::write_epub(
-                    doc,
+                    filled.as_ref().unwrap_or(doc),
                     &bo_html::EpubOptions {
                         title: title.to_owned(),
                         author: props.author.clone(),
@@ -165,10 +166,14 @@ impl Engine {
             }
             "html" | "htm" => {
                 let doc = self.document().ok_or(EngineError::NoDocument)?;
+                let filled = doc.with_table_style_fills();
+                let doc = filled.as_ref().unwrap_or(doc);
                 Ok(bo_html::write_html(doc, title_of(&self.name)).into_bytes())
             }
             "mht" | "mhtml" => {
                 let doc = self.document().ok_or(EngineError::NoDocument)?;
+                let filled = doc.with_table_style_fills();
+                let doc = filled.as_ref().unwrap_or(doc);
                 Ok(bo_html::write_mht(doc, title_of(&self.name)))
             }
             "xml" | "xml-flat" | "flat" => {
@@ -183,7 +188,9 @@ impl Engine {
             // paragraphs with their character and paragraph formatting (`bo-odf`).
             "odt" => {
                 let doc = self.document().ok_or(EngineError::NoDocument)?;
-                bo_odf::write_odt(doc).map_err(|e| EngineError::Format(e.to_string()))
+                let filled = doc.with_table_style_fills();
+                bo_odf::write_odt(filled.as_ref().unwrap_or(doc))
+                    .map_err(|e| EngineError::Format(e.to_string()))
             }
             // ODF 1.3 presentation (the organization's default format, BlueAdmin).
             "odp" => {

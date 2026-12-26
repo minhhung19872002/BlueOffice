@@ -445,6 +445,19 @@ export interface TableState {
   cellMarginV?: [number, number];
   /** Space between cells in twips (0 = none). */
   cellSpacing?: number;
+  /** The table's style (§17.4.62 tblStyle); absent: none. */
+  style?: string;
+  /** The quick look whose style the table has; absent: another style or none. */
+  look?: string;
+  /** The parts of its style the table shows (§17.4.56 tblLook). */
+  lookOptions?: {
+    headerRow: boolean;
+    totalRow: boolean;
+    firstColumn: boolean;
+    lastColumn: boolean;
+    bandedRows: boolean;
+    bandedColumns: boolean;
+  };
   /** Alternative text (§17.4.62 tblCaption, §17.4.47 tblDescription). */
   caption?: string;
   description?: string;
@@ -1301,6 +1314,8 @@ export type EditCommand =
   | { cmd: 'setFormField'; field: FormFieldData }
   /** Fill in the form field at the caret: text, a check box (`''` toggles, `'1'` / `'0'`), an entry. */
   | { cmd: 'setFormFieldValue'; value?: string }
+  /** Shade the results of form fields (§17.15.1 doNotShadeFormData off) or not. */
+  | { cmd: 'setFormShading'; on: boolean }
   /** Select the next (`back`: previous) form field that can be filled in. */
   | { cmd: 'nextFormField'; back?: boolean }
   /**
@@ -1827,6 +1842,8 @@ export interface EditResult {
   field?: FieldAtCaret;
   /** The legacy form field at the caret. */
   formField?: FormFieldInfo;
+  /** Form field results are not shaded; absent: they are. */
+  formShadingOff?: boolean;
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
   /** Equation templates (`equationTemplates`). */

@@ -54,6 +54,7 @@ pub mod sort_by;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
+pub mod table_look;
 pub mod table_style_edit;
 pub mod table_tools;
 mod text_moves;
@@ -656,6 +657,14 @@ pub struct TableState {
     /// Description of the table's alternative text (§17.4.58 tblDescription).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// The table's style (§17.4.62 tblStyle).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// The quick look whose style the table has (one of `table_tools::LOOKS`), or empty.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub look: &'static str,
+    /// The parts of its style the table shows (§17.4.56 tblLook).
+    pub look_options: table_tools::LookOptions,
     /// Floating position when the text wraps around the table (§17.4.58 tblpPr).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub float: Option<Box<bo_model::TableFloat>>,

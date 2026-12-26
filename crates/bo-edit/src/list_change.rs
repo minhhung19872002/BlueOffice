@@ -24,6 +24,31 @@ fn specs_of(numbering: &Numbering, num_id: i32) -> Option<Vec<ListLevelSpec>> {
     )
 }
 
+/// List style `id` was copied in with its levels as numbering `num_id`: that definition is the
+/// style's (§17.9.27 styleLink), and lists of the document made from a style of that id take
+/// their levels from it (§17.9.21 numStyleLink).
+pub(crate) fn own_list_style(n: &mut Numbering, id: &str, num_id: Option<i32>) {
+    let Some(abstract_id) = num_id.and_then(|v| n.abstract_of(v)) else {
+        return;
+    };
+    n.style_links
+        .retain(|l| l.abstract_id != abstract_id && !(l.definition && l.style.as_str() == id));
+    let levels = (n.abstracts.iter())
+        .find(|a| a.id == abstract_id)
+        .map(|a| a.levels.clone())
+        .unwrap_or_default();
+    for l in n.style_links.iter().filter(|l| l.style == id) {
+        if let Some(a) = n.abstracts.iter_mut().find(|a| a.id == l.abstract_id) {
+            a.levels.clone_from(&levels);
+        }
+    }
+    n.style_links.push(NumStyleLink {
+        abstract_id,
+        style: id.to_owned(),
+        definition: true,
+    });
+}
+
 impl Session {
     /// The list of the caret's paragraph: its `numId`, the level (0-based) and the levels.
     pub fn list_at_caret(&self) -> Option<(i32, u8, Vec<ListLevelSpec>)> {

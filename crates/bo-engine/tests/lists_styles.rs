@@ -241,3 +241,58 @@ fn a_table_style_changes_part_by_part() {
     let r = cmd(&mut e, &json!({"cmd":"tableStyleParts","id":"Blue"}));
     assert!(r["styleMgr"]["tableParts"][1]["bold"].is_null());
 }
+
+#[test]
+fn a_quick_look_is_a_table_style_in_the_file_and_filled_in_other_formats() {
+    let mut e = engine("text");
+    cmd(&mut e, &json!({"cmd":"insertTable","rows":3,"cols":2}));
+    let look = json!({"cmd":"tableEdit","edit":{"kind":"look","preset":"gridBlue"}});
+    let r = cmd(&mut e, &look);
+    assert_eq!(r["format"]["table"]["look"], "gridBlue", "{r}");
+    assert_eq!(r["format"]["table"]["lookOptions"]["bandedRows"], true);
+    let back = reopen(&e);
+    let (a, b) = (e.document().unwrap(), back.document().unwrap());
+    let parts = |d: &bo_model::Document| d.style("BluestarGridBlue").unwrap().table_parts.clone();
+    assert_eq!(parts(a), parts(b));
+    assert_eq!(parts(b).len(), 6);
+    // The page draws the fills of the style, before and after.
+    let page = |e: &Engine| e.page_json(0).unwrap();
+    let (one, two) = (page(&e), page(&back));
+    for (hex, rgb) in [("b9d2ee", "[185,210,238,"), ("e8f0fa", "[232,240,250,")] {
+        assert!(one.contains(rgb) && two.contains(rgb), "{hex}");
+        let html = String::from_utf8(e.export_as("html").unwrap()).unwrap();
+        assert!(html.to_ascii_lowercase().contains(hex), "{hex} in html");
+    }
+}
+
+#[test]
+fn a_list_style_copied_by_the_organizer_stays_linked_to_its_levels() {
+    let mut a = engine("text");
+    let level = json!({"format":"decimal","text":"§%1","start":1,"indent":720,"hanging":360});
+    let r = cmd(
+        &mut a,
+        &json!({"cmd":"defineListStyle","name":"Clauses","levels":[level],"apply":false}),
+    );
+    assert!(r["error"].is_null(), "{r}");
+    let from = a.document().unwrap().clone();
+    let id = from
+        .styles
+        .styles
+        .iter()
+        .find(|s| s.name == "Clauses")
+        .unwrap()
+        .id
+        .clone();
+    let mut to = bo_model::Document::default();
+    bo_edit::styles::copy_styles(&from, &mut to, std::slice::from_ref(&id));
+    let links = &to.numbering.style_links;
+    assert_eq!(links.len(), 1);
+    assert!(links[0].definition && links[0].style == id);
+    let abs = to
+        .numbering
+        .abstract_of(to.style(&id).unwrap().ppr.num.unwrap().num_id);
+    assert_eq!(abs, Some(links[0].abstract_id));
+    // Copied over itself: still one definition.
+    bo_edit::styles::copy_styles(&from, &mut to, std::slice::from_ref(&id));
+    assert_eq!(to.numbering.style_links.len(), 1);
+}

@@ -83,9 +83,17 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
   const { big, drop, choice, control } = kit(c);
   const noDoc = !state.doc;
   const edit = (e: TableEdit) => void c.runFocus({ cmd: 'tableEdit', edit: e });
-  const { look, pen } = tools;
+  const { pen } = tools;
+  const table = state.edit?.format.table;
+  // A table with a style shows its own look and options.
+  const styled = !!table?.style;
+  const look = {
+    preset: styled ? (table?.look ?? '') : tools.look.preset,
+    options: (styled && table?.lookOptions) || tools.look.options,
+  };
   const setLook = (preset: string, options: LookOptions) => {
-    tools.onLook(preset, options);
+    // No preset: only the options of a table with another style.
+    tools.onLook(preset || tools.look.preset, options);
     edit(lookEdit(preset, options));
   };
   const looks = TABLE_LOOKS.map((l) => ({

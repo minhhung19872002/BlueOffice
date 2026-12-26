@@ -3627,7 +3627,7 @@ pub struct Style {
     pub tblpr: Option<TableProps>,
     /// §17.7.6.6 tblStylePr (and the style's own `w:tcPr`) as read; the XML itself stays in
     /// `extra` for the round trip.
-    #[serde(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_parts: Vec<crate::table_style::TablePart>,
     /// §17.7.4.19 uiPriority: sort order in the style lists (lower first; absent = first).
     #[serde(default, skip_serializing_if = "Option::is_none")]

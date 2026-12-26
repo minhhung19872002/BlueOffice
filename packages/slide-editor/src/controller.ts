@@ -43,8 +43,38 @@ export class SlideController {
     return p;
   }
 
+  /**
+   * What was typed in a window beside the slide and is not in the deck yet (the chart data
+   * window), as a command. It goes before everything else: the next command may leave the slide.
+   */
+  private typed: (() => SlideCommand | null) | null = null;
+
+  /** The window tells how to read it; the answer ends that. */
+  watchTyped(read: () => SlideCommand | null): () => void {
+    this.typed = read;
+    return () => {
+      this.typed = null;
+    };
+  }
+
+  /** Sends what was typed beside the slide; `false`: nothing was. */
+  private sendTyped(): boolean {
+    const cmd = this.typed?.();
+    if (!cmd) return false;
+    void this.enqueue(() => this.engine.slideCommand(cmd));
+    return true;
+  }
+
+  /** Runs `work` on the whole deck: at once, or after what was typed beside the slide. */
+  settled(work: () => void): void {
+    if (this.sendTyped()) void this.queue.then(work);
+    else work();
+  }
+
   /** Run a command after the previous ones. */
   run(cmd: SlideCommand): Promise<SlideEditResult | null> {
+    // `state` only reads: nobody has asked for anything.
+    if (cmd.cmd !== 'state') this.sendTyped();
     this.repeats.record(cmd);
     return this.enqueue(() => this.engine.slideCommand(cmd));
   }
@@ -101,8 +131,9 @@ export class SlideController {
     this.pending = null;
   }
 
-  /** Wait for queued commands. */
+  /** Wait for queued commands, with what was typed beside the slide. */
   idle(): Promise<unknown> {
+    this.sendTyped();
     return this.queue;
   }
 

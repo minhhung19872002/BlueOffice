@@ -235,6 +235,8 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
     out.plots = vec![plot];
     // Chart space and plot area shape / text properties (the same elements as a c:chartSpace).
     out.format = cf::read_format(dom, chart);
+    // Not an element of [MS-ODRAWXML] 2.24 chartSpace.
+    out.format.rounded = false;
     out.format.data_labels = labels;
     Some(out)
 }

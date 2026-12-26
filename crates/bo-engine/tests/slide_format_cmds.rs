@@ -881,6 +881,47 @@ fn chart_parts(e: &mut Engine) -> (String, Vec<u8>) {
     )
 }
 
+/// A combination lists its series by groups: what belongs to a series moves with it, and the
+/// workbook in the file stays.
+#[test]
+fn a_combination_keeps_what_belongs_to_each_series() {
+    let mut e = open();
+    let series = |n: &str, v: f64| json!({ "name": n, "values": [v, v + 1.0, v + 2.0] });
+    let data = json!({
+        "categories": ["Q1", "Q2", "Q3"],
+        "series": [series("S1", 1.0), series("S2", 4.0), series("S3", 7.0)],
+    });
+    run(
+        &mut e,
+        &json!({"cmd":"insertChart","kind":"column","title":"T","data":data}),
+    );
+    run(
+        &mut e,
+        &json!({"cmd":"setChart","elements":{"series":[
+            { "index": 0, "trendlines": [{ "kind": "linear", "name": "Of S1" }] },
+        ]}}),
+    );
+    let (_, book) = chart_parts(&mut e);
+    let (line, column) = (json!({ "kind": "line" }), json!({ "kind": "column" }));
+    let r = run(
+        &mut e,
+        &json!({"cmd":"setChart","combo":[line, column, column]}),
+    );
+    assert_eq!(r["error"], Value::Null);
+    let (xml, now) = chart_parts(&mut e);
+    let part = |name: &str| {
+        let all: Vec<_> = xml.split("<c:ser>").collect();
+        let v = format!("<c:v>{name}</c:v>");
+        (*all.iter().find(|s| s.contains(&v)).unwrap()).to_owned()
+    };
+    assert!(xml.find("S2").unwrap() < xml.find("<c:v>S1<").unwrap());
+    assert!(part("S1").contains("Of S1"), "{xml}");
+    assert!(!part("S2").contains("c:trendline") && !part("S3").contains("c:trendline"));
+    // Each series still reads its own cells.
+    assert!(part("S1").contains("Sheet1!$B$2:$B$4") && part("S2").contains("Sheet1!$C$2:$C$4"));
+    assert_eq!(now, book);
+}
+
 /// Select Data: a smaller range, series one by one, rows and columns exchanged and the values
 /// read again; the workbook in the file stays and undo goes back.
 #[test]
@@ -990,6 +1031,12 @@ fn a_chart_element_goes_back_to_its_style() {
         set(json!({"reset": id}));
     }
     assert_eq!(chart_parts(&mut e).0, plain);
+    // The first style of the gallery is that of a new chart.
+    run(&mut e, &json!({"cmd":"setChart","style":"night"}));
+    run(&mut e, &json!({"cmd":"setChart","style":"standard"}));
+    assert!(!chart_parts(&mut e).0.contains("</c:chart><c:spPr>"));
+    run(&mut e, &json!({"cmd":"undo"}));
+    run(&mut e, &json!({"cmd":"undo"}));
     let r = run(
         &mut e,
         &json!({"cmd":"setChart","elements":{"text":{"color":"accent5"},"shadow":true,
@@ -1003,4 +1050,58 @@ fn a_chart_element_goes_back_to_its_style() {
     assert!(xml.contains(tint), "{xml}");
     run(&mut e, &json!({"cmd":"undo"}));
     assert_eq!(chart_parts(&mut e).0, plain);
+}
+
+#[test]
+fn line_ends_are_sized_and_placed_as_measured() {
+    use bo_render::{Command, PathSeg};
+    // Measured in the presentation app: ends grow with the line from 2 pt on, the line stops inside
+    // a filled end, and the mitred tip of an open one stands at the end of the line.
+    let mut e = open();
+    let line = json!({"cmd":"insertShape","preset":"line","rect":{"x":100,"y":100,"w":200,"h":0}});
+    run(&mut e, &line);
+    let mut paths = |width: f64, kind: &str| {
+        let tail = json!({"kind":kind,"w":"med","len":"med"});
+        run(
+            &mut e,
+            &json!({"cmd":"setShapeLine","line":{"width":width,"tail":tail}}),
+        );
+        let page = e.page(0).unwrap();
+        let segs = page.commands.iter().filter_map(|c| match c {
+            Command::Path { segs, .. } => Some(segs.clone()),
+            _ => None,
+        });
+        let mut last: Vec<_> = segs.collect();
+        last.split_off(last.len() - 2)
+    };
+    // From the end of the line back along it, and across it.
+    let place = |line: &[PathSeg], s: &PathSeg| {
+        let (PathSeg::M(ax, ay), PathSeg::L(bx, by)) = (line[0], line[1]) else {
+            panic!("a line: {line:?}");
+        };
+        let (dx, dy) = (ax - bx, ay - by);
+        let l = dx.hypot(dy);
+        match *s {
+            PathSeg::M(x, y) | PathSeg::L(x, y) => {
+                let (x, y) = (x - bx, y - by);
+                ((x * dx + y * dy) / l, (y * dx - x * dy).abs() / l)
+            }
+            _ => panic!("{s:?}"),
+        }
+    };
+    let near = |(a, b): (f32, f32), x: f32, y: f32| (a - x).abs() < 0.02 && (b - y).abs() < 0.02;
+    let plain = paths(1.0, "none").pop().unwrap();
+    for (width, len) in [(0.75, 6.0), (2.25, 6.75), (6.0, 18.0)] {
+        let p = paths(width, "triangle");
+        let at = |path: usize, i: usize| place(&plain, &p[path][i]);
+        assert!(near(at(0, 1), len * 0.75, 0.0), "{width}: {p:?}");
+        assert!(near(at(1, 0), 0.0, 0.0), "{width}: {p:?}");
+        assert!(near(at(1, 1), len, len / 2.0), "{width}: {p:?}");
+    }
+    // A medium open arrow of a 6 pt line is 21 pt wide and 18 pt long; the miter of its tip.
+    let tip = 3.0 * 18.0_f32.hypot(10.5) / 10.5;
+    let p = paths(6.0, "arrow");
+    let at = |i: usize| place(&plain, &p[1][i]);
+    assert!(near(at(1), tip, 0.0), "{p:?}");
+    assert!(near(at(0), tip + 18.0, 10.5), "{p:?}");
 }

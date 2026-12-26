@@ -915,6 +915,46 @@ impl Writer<'_> {
                     };
                     cur.push_str(&xml);
                 }
+                // §17.16.5.17 EQ enclosing a character: a complex field, for its frame and its
+                // text have sizes of their own; it is drawn from its code and stores no result.
+                RunContent::Field { instr, locked, .. }
+                    if bo_model::enclose::Enclosed::parse(instr).is_some() =>
+                {
+                    flush(&mut out, &mut cur);
+                    let size = run
+                        .props
+                        .size
+                        .or(self.doc.default_run.size)
+                        .map_or(20, |s| s.0);
+                    let parts = bo_model::enclose::Enclosed::parse(instr)
+                        .map(|e| e.parts(size))
+                        .unwrap_or_default();
+                    let it = if deleted { "delInstrText" } else { "instrText" };
+                    let lock = if *locked { " w:fldLock=\"1\"" } else { "" };
+                    let _ = write!(
+                        out,
+                        "<w:r>{rpr}<w:fldChar w:fldCharType=\"begin\"{lock}/></w:r>"
+                    );
+                    for p in parts {
+                        let mut props = run.props.clone();
+                        if p.half_points != size {
+                            props.size = Some(bo_model::HalfPoints(p.half_points));
+                        }
+                        if p.position.is_some() {
+                            props.position = p.position;
+                        }
+                        if p.frame {
+                            props.font_hint = Some("eastAsia".into());
+                        }
+                        let _ = write!(
+                            out,
+                            "<w:r><w:rPr>{}</w:rPr><w:{it} xml:space=\"preserve\">{}</w:{it}></w:r>",
+                            ordered(RPR_ORDER, rpr_children(&props)),
+                            escape(&p.code)
+                        );
+                    }
+                    let _ = write!(out, "<w:r>{rpr}<w:fldChar w:fldCharType=\"end\"/></w:r>");
+                }
                 RunContent::Field {
                     instr,
                     cached,

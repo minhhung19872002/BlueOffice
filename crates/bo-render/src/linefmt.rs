@@ -128,10 +128,10 @@ fn line(segs: &[PathSeg], stroke: &Stroke, d: &LineDeco, out: &mut Vec<Command>)
     let mut body = segs.to_vec();
     if let Some((s, e)) = ends {
         if let Some(a) = &d.head {
-            shorten(&mut body, s, inset(a, w));
+            shorten(&mut body, s, inset(a, w) + overhang(a, w, d));
         }
         if let Some(a) = &d.tail {
-            shorten(&mut body, e, inset(a, w));
+            shorten(&mut body, e, inset(a, w) + overhang(a, w, d));
         }
     }
     for (off, k) in bands(&d.compound) {
@@ -150,10 +150,28 @@ fn line(segs: &[PathSeg], stroke: &Stroke, d: &LineDeco, out: &mut Vec<Command>)
     if let Some((s, e)) = ends {
         for (a, at) in [(&d.head, s), (&d.tail, e)] {
             if let Some(a) = a {
+                let ((px, py), (ux, uy), i) = at;
+                let by = overhang(a, w, d);
+                let at = ((px - ux * by, py - uy * by), (ux, uy), i);
                 arrow(a, at, stroke, out);
             }
         }
     }
+}
+
+/// How far the mitred tip of the open arrow `a` reaches beyond its point, where the line wants it
+/// at its end ([`LineDeco::tip_at_end`]).
+fn overhang(a: &ArrowDeco, w: f32, d: &LineDeco) -> f32 {
+    if !d.tip_at_end || a.kind != "arrow" {
+        return 0.0;
+    }
+    // The miter ratio 1 / sin(half the angle), up to the limit the renderers join with.
+    let half = a.width / 2.0;
+    let ratio = (a.length * a.length + half * half).sqrt() / half.max(0.01);
+    if ratio > 10.0 {
+        return 0.0;
+    }
+    ratio * w / 2.0
 }
 
 /// How far the line is pulled back under an arrow.
@@ -430,6 +448,7 @@ mod tests {
             compound: "sng".into(),
             head: None,
             tail: None,
+            tip_at_end: false,
             paint: None,
         }
     }
@@ -463,6 +482,31 @@ mod tests {
         assert!(fill.is_some());
         assert_eq!(head[0], PathSeg::M(100.0, 0.0));
         assert_eq!(head[1], PathSeg::L(91.0, 4.5));
+    }
+
+    #[test]
+    fn open_arrow_tip_stands_at_the_end_of_the_line() {
+        let mut d = deco();
+        d.tail = Some(ArrowDeco {
+            kind: "arrow".into(),
+            width: 8.0,
+            length: 3.0,
+        });
+        let segs = [PathSeg::M(0.0, 0.0), PathSeg::L(100.0, 0.0)];
+        // Half the angle at the tip has the sine 4/5: the miter of a 4 pt stroke is 2.5 pt long.
+        for (at_end, tip) in [(false, 100.0), (true, 97.5)] {
+            d.tip_at_end = at_end;
+            let mut out = Vec::new();
+            commands(&segs, &stroke(4.0), &d, 1.0, (0.0, 0.0), &mut out);
+            let Command::Path { segs: body, .. } = &out[0] else {
+                panic!("line")
+            };
+            assert_eq!(body[1], PathSeg::L(tip - 2.0, 0.0));
+            let Command::Path { segs: head, .. } = &out[1] else {
+                panic!("arrow")
+            };
+            assert_eq!(head[1], PathSeg::L(tip, 0.0));
+        }
     }
 
     #[test]

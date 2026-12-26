@@ -136,6 +136,7 @@ describe('formatting shortcuts by physical key', () => {
     expect(key('Digit9', '9')).toBe('cells.hideRows');
     expect(key('Digit0', ')', { shift: true })).toBe('cells.unhideCols');
     expect(key('F11', 'F11', { ctrl: false, shift: true })).toBe('sheet.insertBefore');
+    expect(key('F11', 'F11', { ctrl: false })).toBe('insert.chartSheet');
     expect(key('PageDown', 'PageDown')).toBe('sheet.next');
     // Ctrl+Shift+% stays with the registry (format.percent); plain keys do nothing.
     expect(key('Digit5', '%', { shift: true })).toBeNull();

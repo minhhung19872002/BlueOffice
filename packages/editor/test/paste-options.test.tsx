@@ -178,6 +178,22 @@ describe('DocController paste options', () => {
     expect(seen).toEqual(['keep', 'text', 'merge', null]);
   });
 
+  it('undo pressed while the mode changes undoes the new paste', async () => {
+    const { c, commands } = fakeController();
+    await c.paste('https://bluestar.vn', '');
+    const switched = c.switchPaste('link');
+    const undone = c.run({ cmd: 'undo' });
+    await Promise.all([switched, undone]);
+    expect(commands.map((x) => [x.cmd, 'mode' in x ? x.mode : undefined])).toEqual([
+      ['paste', 'text'],
+      ['undo', undefined],
+      ['paste', 'link'],
+      ['undo', undefined],
+    ]);
+    // The paste is gone: there is nothing to offer another mode for.
+    expect(c.lastPaste).toBeNull();
+  });
+
   it('copies into the history and pastes its own copy as a picture', async () => {
     const { c, commands, images, history } = fakeController();
     await c.copy();

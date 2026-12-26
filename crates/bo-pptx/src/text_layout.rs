@@ -1543,6 +1543,8 @@ pub struct CaretLine {
     pub baseline: f64,
     /// Caret x for every offset `start..=end`.
     pub xs: Vec<f64>,
+    /// Right end of what the line draws; an equation has a width but no offsets.
+    pub right: f64,
 }
 
 /// Caret geometry of a text body (local points, like [`draw_text`]).
@@ -1683,6 +1685,7 @@ pub fn text_geometry(
             height: line.height,
             baseline: pl.baseline,
             xs,
+            right: x,
         });
     }
     TextGeometry {

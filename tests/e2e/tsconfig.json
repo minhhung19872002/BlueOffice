@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "types": ["node"] },
-  "include": ["specs", "collab", "playwright.config.ts", "playwright.collab.config.ts"]
+  "include": ["specs", "collab", "test.ts", "playwright.config.ts", "playwright.collab.config.ts"]
 }

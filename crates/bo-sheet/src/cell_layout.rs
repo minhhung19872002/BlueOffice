@@ -158,6 +158,41 @@ pub fn rotation_degrees(text_rotation: u32) -> Option<f64> {
     }
 }
 
+/// `textRotation` as a right-to-left sheet draws it: the direction of the sheet mirrors a slanted
+/// line, so 45 falls and 135 rises there; upright and stacked text stays as it is. The reference
+/// application stores its angle of +45 degrees as 135 in such a sheet (measured black-box).
+#[must_use]
+pub fn mirrored_rotation(rotation: u32) -> u32 {
+    match rotation {
+        1..=89 => rotation + 90,
+        91..=179 => rotation - 90,
+        _ => rotation,
+    }
+}
+
+/// `text` broken at spaces into lines no wider than `avail`; line breaks stay.
+pub fn wrap_lines(text: &str, avail: f64, measure: &mut dyn FnMut(&str) -> f64) -> Vec<String> {
+    let mut lines = Vec::new();
+    for para in text.split('\n') {
+        let mut cur = String::new();
+        for word in para.split(' ') {
+            let cand = if cur.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{cur} {word}")
+            };
+            if !cur.is_empty() && measure(&cand) > avail {
+                lines.push(std::mem::take(&mut cur));
+                word.clone_into(&mut cur);
+            } else {
+                cur = cand;
+            }
+        }
+        lines.push(cur);
+    }
+    lines
+}
+
 /// Size (width, height) of the axis-aligned box around a `w`×`h` line rotated by `deg`.
 pub fn rotated_extent(w: f64, h: f64, deg: f64) -> (f64, f64) {
     let (sin, cos) = deg.to_radians().sin_cos();

@@ -303,8 +303,8 @@ export function SmartArtTextPane({
   /** The current shape (its line has the caret). */
   node: number | null;
   onNode: (node: number) => void;
-  /** Apply a new outline (one undo step); `node`: the line with the caret. */
-  onCommit: (items: SlideSmartArtItem[], node: number) => void;
+  /** Apply a new outline (one undo step); `node`: the line with the caret. The promise: applied. */
+  onCommit: (items: SlideSmartArtItem[], node: number) => void | Promise<unknown>;
   onClose: () => void;
   /** Where the diagram is on screen (read when the pane opens and when the window resizes). */
   anchor: () => SmartArtPaneAnchor | null;
@@ -314,6 +314,8 @@ export function SmartArtTextPane({
   const draftRef = useRef(items);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirty = useRef(false);
+  /** Commits the document has not answered yet. */
+  const pending = useRef(0);
   const lineRefs = useRef<(HTMLInputElement | null)[]>([]);
   const focusTo = useRef<{ line: number; caret: number } | null>(null);
   const commitRef = useRef(onCommit);
@@ -322,22 +324,34 @@ export function SmartArtTextPane({
     commitRef.current = onCommit;
     nodeRef.current = node;
   });
-  // The engine's outline replaces the draft unless typing is waiting to be committed.
+  // The engine's outline replaces the draft unless typing is waiting to be committed, or a later
+  // commit is on its way: the outline of an earlier one lacks what was typed since.
   const key = JSON.stringify(items);
   useEffect(() => {
-    if (dirty.current) return;
+    if (dirty.current || pending.current > 0) return;
     draftRef.current = items;
     setDraft(items);
     // `key` stands for `items`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  const send = (next: SlideSmartArtItem[], line: number) => {
+    dirty.current = false;
+    const applied = commitRef.current(next, line);
+    if (!applied) return;
+    pending.current += 1;
+    const done = () => {
+      pending.current -= 1;
+    };
+    void applied.then(done, done);
+  };
   const flush = () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     if (!dirty.current) return;
-    dirty.current = false;
-    commitRef.current(draftRef.current, nodeRef.current ?? 0);
+    send(draftRef.current, nodeRef.current ?? 0);
   };
+  // `flush` only reads refs.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => flush, []);
   useLayoutEffect(() => {
     const f = focusTo.current;
@@ -358,8 +372,7 @@ export function SmartArtTextPane({
     if (commit) {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
-      dirty.current = false;
-      commitRef.current(next, line);
+      send(next, line);
     } else {
       dirty.current = true;
       if (timer.current) clearTimeout(timer.current);

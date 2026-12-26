@@ -14,10 +14,11 @@
 //!   (AES-256, SHA-512, 100 000 spins, the defaults of current Office versions);
 //! * sheet/workbook/document **protection hashes** ([`protection`]).
 //!
-//! RC4 / CryptoAPI encryption of the binary formats is not implemented.
+//! `.xls` workbooks enciphered with RC4 are read ([`decrypt_xls`]); `.doc` and `.ppt` are not.
 #![forbid(unsafe_code)]
 
 mod agile;
+mod biff;
 mod cfbio;
 mod info;
 mod primitives;
@@ -25,6 +26,7 @@ pub mod protection;
 mod standard;
 
 pub use agile::AgileOptions;
+pub use biff::{decrypt_xls, DEFAULT_PASSWORD};
 pub use info::{
     parse_encryption_info, AgileInfo, CipherParams, EncryptionInfo, PasswordKeyEncryptor,
     StandardInfo,

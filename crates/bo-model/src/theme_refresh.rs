@@ -142,21 +142,21 @@ impl Document {
     /// Bring the colours with a theme reference up to date with the theme of the document.
     /// References the theme cannot resolve keep the colour stored with them.
     pub fn refresh_theme_colors(&mut self) {
-        self.refresh(self.theme_slots(), 0);
+        self.refresh(&self.theme_slots(), 0);
     }
 
     /// The same for a file just read: a stored colour that differs only by rounding stays, so
     /// that an untouched paragraph is written back as it was.
     pub fn refresh_theme_colors_read(&mut self) {
         if !self.design.theme_colors.is_empty() {
-            self.refresh(self.design.theme_colors.clone(), 2);
+            self.refresh(&self.design.theme_colors.clone(), 2);
         }
     }
 
-    fn refresh(&mut self, slots: Vec<(String, Color)>, slack: u8) {
+    fn refresh(&mut self, slots: &[(String, Color)], slack: u8) {
         let map = self.design.color_map.clone();
         let r = Resolver {
-            slots: &slots,
+            slots,
             map: &map,
             slack,
         };

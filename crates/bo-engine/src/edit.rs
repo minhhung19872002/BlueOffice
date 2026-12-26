@@ -1793,7 +1793,7 @@ impl crate::Engine {
         // Go To: lines, tables, fields, equations.
         if v.get("cmd").and_then(serde_json::Value::as_str) == Some("goToPlaces") {
             let kind = serde_json::from_value(v["kind"].clone())
-                .map_err(|e| EngineError::BadCommand(e.to_string()))?;
+                .map_err(|e| crate::EngineError::BadCommand(e.to_string()))?;
             let r = self.go_to_places_result(kind)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }

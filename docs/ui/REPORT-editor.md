@@ -1154,3 +1154,17 @@ xoay để trắng; Optimize Scanned PDF không có JPEG 2000 và OCR.
 - Tệp có hành động mở đầu mở đúng trang và nằm sát mép trên.
 - Deskew: các góc hở sau khi xoay lấy màu nền của trang thay cho màu trắng.
 - Chung với BlueReader: thanh cuộn ngang của cột dấu trang, số trang ở thanh trạng thái, hộp Manage Signatures.
+
+## Vòng 32 (2026-12-26): hộp In, ảnh xuất ra, một cửa sổ, Sign Document
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf32-*.png`.
+
+- Hộp In có bố cục của bản đối chiếu: xem trước bên trái, ô Pages ghi nhãn trang (i – 748), hướng giấy bắt đầu ở Auto portrait/landscape. Chỉ mở xem, không in.
+- Convert › To Image: chữ xám, không còn viền màu (vòng 31: 126 360 điểm ảnh có màu trên một trang ở 150 dpi, nay 0), giống nhau khi bật hay tắt "Smooth
+  text". Bản đối chiếu xuất chữ đen trắng, không khử răng cưa.
+- Tệp thứ hai thành thẻ, kéo thả tệp, Ctrl+Tab, tô sáng và Sign Document như BlueReader (`REPORT-reader.md`, vòng 32).
+
+Còn khác: với máy in chỉ in một mặt, bản đối chiếu làm mờ Print on both sides, của ta vẫn cho chọn; Multiple Pages và Booklet của bản đối chiếu chuyển hướng
+giấy sang Portrait, của ta giữ Auto; chọn Booklet rồi về Scale thì in hai mặt vẫn bật. Chưa có mục Allow multiple instances (chỉ biến `BLUEOFFICE_MULTI`).
+Đính chính vòng 31: Fill & Sign của BlueEditor chỉ điền trường biểu mẫu, không có thẻ Fill & Sign nên cũng không có Manage Signatures. Chưa kiểm: To Image JPEG,
+JPEG 2000, TIFF, BMP; Tile Large Pages; Print as image và Current view trong ứng dụng.

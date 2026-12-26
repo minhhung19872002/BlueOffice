@@ -41,8 +41,11 @@ impl PrintDialog {
                     (Part::PageSetting | Part::Ok | Part::Cancel, ..) => 3,
                     // The top row (printer, copies, options) reads left to right first.
                     (_, _, y) if y < 120.0 => 0,
+                    // The editor's preview is the left column and comes last too.
+                    (_, x, _) if self.editor && x < 355.0 => 4,
+                    (_, x, _) if self.editor && x < 775.0 => 1,
                     (_, x, _) if x < 480.0 => 1,
-                    (_, x, _) if x < 800.0 => 2,
+                    (_, x, _) if self.editor || x < 800.0 => 2,
                     _ => 4,
                 };
                 let col = if col == 4 { 3 } else { col };
@@ -82,6 +85,7 @@ impl PrintDialog {
             ),
             Part::PagesText => self.range == super::Range::Pages,
             Part::Flip(_) => self.duplex,
+            Part::Rotate => !self.rotate_fixed(),
             // Round 14: the Margins box of several pages per sheet follows its check box.
             Part::MarginText => self.handling != super::Handling::Multiple || self.margin_on,
             _ => true,

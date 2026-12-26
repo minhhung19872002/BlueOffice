@@ -181,7 +181,7 @@ pub use paragraph_push::PushMode;
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
 pub use shapes11::ShapeStyle;
-pub use sigappear::{signature_appearance, SignatureLook};
+pub use sigappear::{picture_rgb, signature_appearance, SignatureLook};
 pub use stamps12::StampLook;
 pub use tape14::TapeLine;
 pub use templates::EmbeddedFile;

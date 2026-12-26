@@ -1,14 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Dialogs of BlueSheet that work on what the cells already hold: data validation, Format Cells,
 // function arguments, conditional formatting, Go To Special, Paste Special, Find All, the filter
 // menu and the shortcut menu of cells. Each one is driven through the real UI and scanned with
-// axe. SHEET_DIALOG_SHOTS=<folder> also saves a picture of each dialog.
+// axe; a picture of each dialog goes to the results folder, or to SHEET_DIALOG_SHOTS=<folder>.
 
-const shots = process.env.SHEET_DIALOG_SHOTS;
+const shotFile = (name: string) =>
+  process.env.SHEET_DIALOG_SHOTS
+    ? join(process.env.SHEET_DIALOG_SHOTS, `${name}.png`)
+    : test.info().outputPath(`${name}.png`);
 
 async function openSheet(page: Page) {
   const errors: string[] = [];
@@ -66,9 +68,7 @@ async function check(page: Page, dialog: Locator, name: string) {
       name,
     )
     .toEqual([]);
-  if (!shots) return;
-  mkdirSync(shots, { recursive: true });
-  await dialog.screenshot({ path: join(shots, `${name}.png`) });
+  await dialog.screenshot({ path: shotFile(name) });
 }
 
 test('Data Validation shows the rule of the cells and keeps what was not touched', async ({
@@ -167,7 +167,7 @@ test('Conditional formatting: quick rule, colour scale, manager', async ({ page 
   await goTo(page, 'A1:A3');
   await page.getByTestId('format.conditionalMenu-menu').click();
   await page.getByTestId('fly-cf-highlight').click();
-  if (shots) await page.screenshot({ path: join(shots, 'cf-menu.png') });
+  await page.screenshot({ path: shotFile('cf-menu') });
   await page.getByTestId('fly-cf-greater').click();
   await page.getByTestId('cf-quick-value').fill('4');
   await check(page, page.getByTestId('cf-quick'), 'cf-quick');
@@ -267,6 +267,6 @@ test('Filter menu by type and the shortcut menu of cells', async ({ page }) => {
     'menu',
   );
   await expect(page.getByRole('toolbar', { name: 'Thanh định dạng nổi' })).toBeVisible();
-  if (shots) await page.screenshot({ path: join(shots, 'cell-menu.png') });
+  await page.screenshot({ path: shotFile('cell-menu') });
   expect(errors).toEqual([]);
 });

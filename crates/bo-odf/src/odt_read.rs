@@ -2578,6 +2578,17 @@ impl Reader<'_> {
                 content: vec![b],
             });
         }
+        // Controls around this and other paragraphs (ECMA-376 Part 1, §17.5.2.29).
+        let marker = |c| Run {
+            props: RunProps::default(),
+            content: vec![c],
+        };
+        let (starts, ends) = fields::read_controls_around(el);
+        runs.splice(
+            0..0,
+            (starts.into_iter()).map(|c| marker(RunContent::ControlStart(Box::new(c)))),
+        );
+        runs.extend((0..ends).map(|_| marker(RunContent::ControlEnd(true))));
         // §19 text:outline-level of a text:h whose style has another level.
         if el.name == "h" {
             let level = el
@@ -3161,6 +3172,9 @@ impl Reader<'_> {
                                 ..CellProps::default()
                             };
                             self.cell_changes(c, &mut props);
+                            if n == 1 {
+                                props.controls = fields::read_controls_around(c).0;
+                            }
                             cells.push(Cell {
                                 props,
                                 blocks: vec![Block::Paragraph(Paragraph::new(
@@ -3198,8 +3212,11 @@ impl Reader<'_> {
                         ..cell_props(cs)
                     };
                     self.cell_changes(c, &mut props);
-                    let cell = Cell { props, blocks };
                     let n = repeat(c, "number-columns-repeated").min(MAX_TABLE_CELLS);
+                    if n == 1 {
+                        props.controls = fields::read_controls_around(c).0;
+                    }
+                    let cell = Cell { props, blocks };
                     for _ in 0..n {
                         if g >= MAX_TABLE_CELLS {
                             break;
@@ -3241,6 +3258,9 @@ impl Reader<'_> {
                 ..RowProps::default()
             };
             crate::odt_revision::read_row(re, &mut props, &mut self.revisions);
+            if repeat(re, "number-rows-repeated") == 1 {
+                (props.controls, props.controls_end) = fields::read_controls_around(re);
+            }
             rows.push(Row { props, cells });
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
@@ -3522,18 +3542,26 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             else {
                 continue;
             };
+            // §19.402 style:next-style-name: a master page for the first page only, on the same
+            // page layout, is the different first page of the section.
+            let next = m
+                .attr(STYLE, "next-style-name")
+                .filter(|n| Some(*n) != m.attr(STYLE, "name"))
+                .and_then(|n| Styles::master(root, n))
+                .filter(|n| n.attr(STYLE, "page-layout-name") == m.attr(STYLE, "page-layout-name"));
+            let (m, first_page) = next.map_or((m, None), |n| (n, Some(m)));
             // §19.475 style:display: a header or footer that is switched off.
-            let shown = |tag: &str| {
+            let shown = |m: &Element, tag: &str| {
                 m.child(STYLE, tag).is_some_and(|el| {
                     el.attr(STYLE, "display") != Some("false")
                         && el.attr(crate::ns::BO, "absent") != Some("true")
                 })
             };
-            let mut region = |tag: &str| {
+            let mut region = |m: &Element, tag: &str| {
                 let el = m
                     .child(STYLE, tag)
                     .or_else(|| m.child(crate::ns::BO, tag))?;
-                if !shown(tag) && (!tag.contains('-') || el.elements().next().is_none()) {
+                if !shown(m, tag) && (!tag.contains('-') || el.elements().next().is_none()) {
                     return None;
                 }
                 // §5.5.2: the changes of a header are its own.
@@ -3542,19 +3570,19 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 reader.block(el, 0);
                 reader.cells.pop()
             };
-            let headers = bo_model::HeaderFooter {
-                default: region("header"),
-                even: region("header-left"),
-                first: region("header-first"),
+            let mut all = |tag: &str| bo_model::HeaderFooter {
+                default: region(m, tag),
+                even: region(m, &format!("{tag}-left")),
+                first: match first_page {
+                    Some(f) => region(f, tag),
+                    None => region(m, &format!("{tag}-first")),
+                },
             };
-            let footers = bo_model::HeaderFooter {
-                default: region("footer"),
-                even: region("footer-left"),
-                first: region("footer-first"),
-            };
-            even_and_odd |= shown("header-left") || shown("footer-left");
+            let (headers, footers) = (all("header"), all("footer"));
+            even_and_odd |= shown(m, "header-left") || shown(m, "footer-left");
             if let Some(sec) = reader.sections.get_mut(i) {
-                sec.title_page = shown("header-first") || shown("footer-first");
+                sec.title_page =
+                    first_page.is_some() || shown(m, "header-first") || shown(m, "footer-first");
                 sec.headers = headers;
                 sec.footers = footers;
             }

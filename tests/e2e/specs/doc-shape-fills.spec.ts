@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '../test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { documentXml, draw, newDocument, reopen, save } from './docShapes';
+import { boxOf, documentXml, draw, newDocument, reopen, save } from './docShapes';
 
 /**
  * Shape Fill of BlueDoc: a pattern chosen by the keyboard alone, and a picture from a file.
@@ -46,7 +46,7 @@ test('a pattern is chosen by the keyboard and survives .docx', async ({ page }) 
   test.setTimeout(60_000);
   await newDocument(page);
   await draw(page, 'rect', [140, 160, 200, 120]);
-  const box = (await page.locator('.bo-object-handles').first().boundingBox())!;
+  const box = await boxOf(page.locator('.bo-object-handles').first());
   await page.getByTestId('shape.fill-menu').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-part="pattern"]')).toBeVisible();
@@ -78,7 +78,7 @@ test('a picture from a file fills the shape; undo; .docx', async ({ page }) => {
   test.setTimeout(60_000);
   await newDocument(page);
   await draw(page, 'ellipse', [140, 160, 200, 120]);
-  const box = (await page.locator('.bo-object-handles').first().boundingBox())!;
+  const box = await boxOf(page.locator('.bo-object-handles').first());
   const middle = () => pixel(page, box.x + box.width / 2, box.y + box.height / 2);
   const before = await middle();
   // A picture of one colour, made in the page.

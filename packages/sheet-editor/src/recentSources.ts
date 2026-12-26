@@ -45,7 +45,6 @@ export function rememberSource(s: RecentSource): void {
 export function opensUnasked(key: string): boolean {
   if (/^([a-zA-Z]:[\\/]|\/(?![\\/?]))/.test(key)) return true;
   return (
-    /^[\\/]{2}[^\\/?.]/.test(key) &&
-    recentSources().some((s) => s.kind !== 'web' && s.key === key)
+    /^[\\/]{2}[^\\/?.]/.test(key) && recentSources().some((s) => s.kind !== 'web' && s.key === key)
   );
 }

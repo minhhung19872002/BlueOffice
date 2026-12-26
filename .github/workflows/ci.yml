@@ -143,6 +143,7 @@ jobs:
           name: e2e-report
           path: |
             tests/e2e/playwright-report
+            tests/e2e/playwright-report-clipboard
             tests/e2e/playwright-report-collab
             tests/fidelity/output
 

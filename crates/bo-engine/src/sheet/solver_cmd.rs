@@ -24,7 +24,7 @@ impl SheetEngine {
         apply: bool,
     ) -> Result<Value> {
         self.sheet(sheet)?;
-        let vi = self.locale == bo_sheet::numfmt::Locale::VI_VN;
+        let vi = self.locale.vietnamese_names();
         let wb = self.wb()?;
         let sol = bo_sheet::solver::solve(wb, sheet, model);
         let ok = matches!(sol.status, Status::Optimal | Status::Limit) && !sol.values.is_empty();

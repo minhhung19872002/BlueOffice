@@ -553,6 +553,47 @@ impl Session {
         }
     }
 
+    /// The AutoText entry to suggest while typing: the one of `names` whose beginning, at least
+    /// four characters of it, is typed before the caret from the start of a word, and where
+    /// that text starts. `None` when several do or the name is typed in full.
+    pub fn autotext_tip(&self, names: &[&str]) -> Option<(usize, usize)> {
+        const LEAST: usize = 4;
+        let sel = self.selection;
+        if !sel.is_collapsed() {
+            return None;
+        }
+        let paths = body_paragraphs(&self.doc);
+        let text = para_index_text(para_at(&self.doc, paths.get(sel.focus.para)?)?);
+        // Not in the middle of a word.
+        let after = text.get(sel.focus.offset..)?;
+        if after.chars().next().is_some_and(char::is_alphanumeric) {
+            return None;
+        }
+        let before: Vec<(usize, char)> = text.get(..sel.focus.offset)?.char_indices().collect();
+        let same = |a: char, b: char| a.to_lowercase().eq(b.to_lowercase());
+        let mut best: Option<(usize, usize, usize)> = None; // (index, start, chars)
+        let mut twice = false;
+        for (i, name) in names.iter().enumerate() {
+            let name: Vec<char> = name.trim().chars().collect();
+            let most = before.len().min(name.len().saturating_sub(1));
+            let typed = (LEAST..=most).rev().find(|n| {
+                let from = before.len() - n;
+                let word = from == 0 || !before[from - 1].1.is_alphanumeric();
+                word && (before[from..].iter().zip(&name)).all(|((_, a), b)| same(*a, *b))
+            });
+            let Some(n) = typed else { continue };
+            match best {
+                Some((_, _, m)) if n < m => {}
+                Some((_, _, m)) if n == m => twice = true,
+                _ => {
+                    best = Some((i, before[before.len() - n].0, n));
+                    twice = false;
+                }
+            }
+        }
+        best.filter(|_| !twice).map(|(i, start, _)| (i, start))
+    }
+
     /// AutoText (F3): replace the text from `start` to the caret in the caret's
     /// paragraph by the building block (one undo step, which leaves the caret after the
     /// typed name again, not the name selected).

@@ -85,6 +85,8 @@ struct State {
     end_other_lists: ListCounters,
     section_start: Vec<Option<usize>>,
     hf_heights: Vec<crate::flow::HfHeights>,
+    /// Pages with lines moved after they were placed.
+    moved: Vec<crate::flow::Moved>,
     /// Note numbers the layout used (per page with §17.11.19 numRestart eachPage).
     notes: HashMap<NoteKey, String>,
     /// Note numbers of the scan of the document (before per-page numbering).
@@ -425,7 +427,7 @@ fn new_ctx<'a>(
         story_zones: None,
         background: None,
         line_grid: None,
-        char_grid: 0.0,
+        char_grid: crate::paragraph::CharGrid::None,
     }
 }
 
@@ -650,6 +652,7 @@ impl IncrementalLayout {
             end_other_lists,
             section_start: std::mem::take(&mut flow.section_start),
             hf_heights: hf,
+            moved: std::mem::take(&mut flow.moved),
             // Differs from the scan with per-page numbering (§17.11.19 eachPage).
             notes: ctx.notes.clone(),
             scan_notes: sc.notes.clone(),
@@ -757,7 +760,7 @@ impl IncrementalLayout {
             };
             for b in (0..=hi).rev() {
                 if let Some(Some(cp)) = v.get(b) {
-                    if cp.has_note_floor() {
+                    if cp.has_note_floor() || crate::flow::moved_since(&st.moved, si, cp) {
                         continue;
                     }
                     // Multi-column sections with footnotes: a note referenced later on the
@@ -779,6 +782,9 @@ impl IncrementalLayout {
                     let Some(Some(cp)) = v.get(b) else {
                         continue;
                     };
+                    if crate::flow::moved_since(&st.moved, si, cp) {
+                        continue;
+                    }
                     restart = Some((si, b, cp.clone()));
                     break 'find;
                 }
@@ -839,6 +845,13 @@ impl IncrementalLayout {
             .filter_map(|k| st.foot_cache.get(k).map(|s| (*k, s.clone())))
             .collect();
         flow.old_foot_order = std::mem::take(&mut st.foot_order);
+        flow.old_moved = std::mem::take(&mut st.moved);
+        flow.moved = flow
+            .old_moved
+            .iter()
+            .filter(|m| m.page < cp.page || (m.page == cp.page && m.from < cp.lines))
+            .copied()
+            .collect();
         flow.built = std::mem::take(&mut st.built);
         flow.cps = std::mem::take(&mut st.cps);
         flow.resync_from = (0..doc.sections.len())
@@ -850,7 +863,12 @@ impl IncrementalLayout {
             .collect();
         // Renumbering reused pages is exact unless page numbers show in the body or
         // decide blank pages (odd/even section breaks, §17.18.77).
+        // The margins of mirrored pages (§17.15.1.57 mirrorMargins) follow the number too.
         flow.allow_renumber = !sc.body_fields
+            && !doc
+                .sections
+                .iter()
+                .any(|s| crate::page::page_frame(doc, s).1.abs() > 0.001)
             && !doc
                 .sections
                 .iter()
@@ -865,6 +883,7 @@ impl IncrementalLayout {
         origins.resize(pages.len(), Origin::Fresh);
         let mut cps = std::mem::take(&mut flow.cps);
         let mut section_start = std::mem::take(&mut flow.section_start);
+        st.moved = std::mem::take(&mut flow.moved);
         let end_other_lists;
         self.last = UpdateKind::Incremental {
             resynced: flow.resynced.is_some(),
@@ -911,6 +930,21 @@ impl IncrementalLayout {
                 origins.push(Origin::Reused {
                     old: oi,
                     moved: off != 0 || renumbered[oi],
+                });
+            }
+            // Those of the reused pages, and of the rest of the page where the flows meet.
+            for m in flow.old_moved.iter().filter(|m| m.page >= o.page) {
+                let from = if m.page > o.page {
+                    m.from
+                } else if m.from >= o.lines {
+                    (m.from as i64 + dl) as usize
+                } else {
+                    continue;
+                };
+                st.moved.push(crate::flow::Moved {
+                    page: (m.page as i64 + off) as usize,
+                    from,
+                    before: m.before,
                 });
             }
             for (s, v) in section_start.iter_mut().enumerate().skip(rsync.section + 1) {

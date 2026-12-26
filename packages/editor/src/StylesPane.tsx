@@ -8,6 +8,7 @@ import type {
 import { useTranslation } from '@blueoffice/i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { emptyStyleSpec, StyleDialog } from './StyleDialog';
+import { OtherStyles } from './OtherStyles';
 import { StyleOrganizer } from './StyleOrganizer';
 import styles from './StylesPane.module.css';
 
@@ -340,6 +341,9 @@ export function StylesPane({
             </li>
           ))}
         </ul>
+      )}
+      {manage && (
+        <OtherStyles run={manage.run} query={manage.query} refreshKey={`${refreshKey}:${tick}`} />
       )}
       {manage && dialog && dialog.kind !== 'organizer' && (
         <StyleDialog

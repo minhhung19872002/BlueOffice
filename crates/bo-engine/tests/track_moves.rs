@@ -11,6 +11,15 @@
 use bo_engine::Engine;
 use serde_json::Value;
 
+/// Saves the document; kept in `BO_KEEP_DOCX` for `bo-cli validate` when that is set.
+fn saved_docx(e: &mut Engine, name: &str) -> Vec<u8> {
+    let bytes = e.save_docx().unwrap();
+    if let Ok(dir) = std::env::var("BO_KEEP_DOCX") {
+        std::fs::write(std::path::Path::new(&dir).join(name), &bytes).unwrap();
+    }
+    bytes
+}
+
 fn cmd(e: &mut Engine, json: &str) -> Value {
     serde_json::from_str(&e.command_json(json).unwrap()).unwrap()
 }
@@ -81,7 +90,7 @@ fn corpus_move_is_accepted_as_a_unit() {
     assert_eq!(texts(&e)[2], " Câu giữ nguyên.");
     assert_eq!(texts(&e)[3], "Phụ lục. Câu được di chuyển.");
     // The range markers of the resolved move are gone from the saved file.
-    let saved = e.save_docx().unwrap();
+    let saved = saved_docx(&mut e, "track_moves-1.docx");
     let xml = bo_opc::Package::read(&saved, &bo_opc::Limits::default())
         .unwrap()
         .part("/word/document.xml")
@@ -97,7 +106,7 @@ fn tracked_paragraph_move_round_trips() {
     let r = cmd(&mut e, r#"{"cmd":"moveParagraphs","up":false}"#);
     assert_eq!(kinds(&r), ["moveFrom", "moveTo"]);
     assert_eq!(texts(&e), ["Một", "Hai", "Một", "Ba"]);
-    let saved = e.save_docx().unwrap();
+    let saved = saved_docx(&mut e, "track_moves-2.docx");
     keep("track-move-paragraph.docx", &saved);
     let xml = bo_opc::Package::read(&saved, &bo_opc::Limits::default())
         .unwrap()
@@ -141,7 +150,7 @@ fn formatting_change_lists_its_properties() {
     let rev = &r["review"]["revisions"][0];
     assert_eq!(rev["kind"], "format");
     assert_eq!(rev["detail"], serde_json::json!(["bold"]));
-    let saved = e.save_docx().unwrap();
+    let saved = saved_docx(&mut e, "track_moves-3.docx");
     keep("track-format.docx", &saved);
     let mut f = Engine::with_bundled_fonts();
     f.open(&saved, "f.docx").unwrap();
@@ -170,7 +179,7 @@ fn locked_tracking_needs_the_password() {
     assert_eq!(r["error"], "review:locked");
     let r = cmd(&mut e, r#"{"cmd":"review"}"#);
     assert_eq!(kinds(&r), ["insert"]);
-    let saved = e.save_docx().unwrap();
+    let saved = saved_docx(&mut e, "track_moves-4.docx");
     keep("track-locked.docx", &saved);
     let settings = bo_opc::Package::read(&saved, &bo_opc::Limits::default())
         .unwrap()

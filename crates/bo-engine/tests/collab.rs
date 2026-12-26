@@ -509,6 +509,56 @@ fn styles_comments_notes_and_headers_converge() {
     converged(&a, &b);
 }
 
+/// A quick look is a table style: the style, its parts changed later and the table's options
+/// reach the other replica.
+#[test]
+fn table_styles_and_their_parts_converge() {
+    let (mut a, mut b) = pair("một\nhai");
+    a.cmd(&sel(0, 0));
+    a.cmd(r#"{"cmd":"insertTable","rows":3,"cols":3}"#);
+    settle(&mut a, &mut b);
+    a.cmd(r#"{"cmd":"tableEdit","edit":{"kind":"look","preset":"gridBlue","options":{"totalRow":true}}}"#);
+    settle(&mut a, &mut b);
+    let style = |p: &Peer| {
+        (p.engine.document().unwrap())
+            .style("BluestarGridBlue")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(style(&a).table_parts.len(), 6);
+    assert_eq!(style(&a), style(&b));
+    let look = |p: &Peer| {
+        let d = p.engine.document().unwrap();
+        (d.sections[0].blocks.iter())
+            .find_map(|b| match b {
+                bo_model::Block::Table(t) => Some((
+                    t.props.style.clone(),
+                    bo_model::table_style::TableLook::of(t).last_row,
+                )),
+                _ => None,
+            })
+            .unwrap()
+    };
+    assert_eq!(look(&b), (Some("BluestarGridBlue".into()), true));
+    // B changes the header row of the style.
+    let r = b
+        .engine
+        .command_json(r#"{"cmd":"tableStyleParts","id":"BluestarGridBlue"}"#)
+        .unwrap();
+    let r: serde_json::Value = serde_json::from_str(&r).unwrap();
+    let mut parts = r["styleMgr"]["tableParts"].clone();
+    parts[1]["fill"] = "112233".into();
+    b.cmd(
+        &serde_json::json!({"cmd":"tableStyleModify","id":"BluestarGridBlue","parts":parts})
+            .to_string(),
+    );
+    settle(&mut a, &mut b);
+    assert_eq!(style(&a), style(&b));
+    let head = style(&a).table_parts[0].cell.shading;
+    assert_eq!(head.map(bo_model::Color::to_hex).as_deref(), Some("112233"));
+    converged(&a, &b);
+}
+
 /// A real file with merged cells: both users type at the end of two cells.
 #[test]
 fn merged_table_cells_of_a_real_file_merge() {
@@ -1475,4 +1525,45 @@ fn ranges_follow_a_co_authors_change_or_end() {
     a.cmd(r#"{"cmd":"formatText","format":{"kind":"italic"}}"#);
     settle(&mut a, &mut b);
     assert_eq!(a.model(), b.model());
+}
+
+/// Building blocks kept in the document (§17.12 glossary) reach the other replica, which can
+/// insert and change them.
+#[test]
+fn document_building_blocks_converge() {
+    let (mut a, mut b) = pair("Kính gửi\nhai");
+    a.cmd(r#"{"cmd":"selectAll"}"#);
+    a.cmd(r#"{"cmd":"saveBuildingBlock","store":"document","spec":{"name":"kg","gallery":"autoTxt","category":"Chung","description":"","behavior":"content"}}"#);
+    settle(&mut a, &mut b);
+    let names = |p: &Peer| -> Vec<String> {
+        let g = p.engine.document().unwrap().glossary.clone().unwrap();
+        g.parts.iter().map(|p| p.props.name.clone()).collect()
+    };
+    assert_eq!(names(&b), ["kg"]);
+    assert_eq!(
+        a.engine
+            .document()
+            .unwrap()
+            .glossary
+            .as_ref()
+            .unwrap()
+            .parts[0]
+            .blocks,
+        b.engine
+            .document()
+            .unwrap()
+            .glossary
+            .as_ref()
+            .unwrap()
+            .parts[0]
+            .blocks
+    );
+    b.cmd(r#"{"cmd":"editBuildingBlock","key":"doc:0","spec":{"name":"kg2","gallery":"autoTxt","category":"Chung","description":"","behavior":"content"}}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(names(&a), ["kg2"]);
+    converged(&a, &b);
+    // Both replicas save it.
+    let bytes = b.engine.save_docx().unwrap();
+    let back = bo_docx::read_docx(&bytes).unwrap();
+    assert_eq!(back.glossary.unwrap().parts[0].props.name, "kg2");
 }

@@ -402,17 +402,17 @@ fn cell_align_looks_and_select() {
         options: crate::table_tools::LookOptions::default(),
     })
     .unwrap();
-    let t = table(&s);
+    // The fills are those of the look's table style.
+    let drawn = |s: &Session| s.doc().styles.with_style_fills(&table(s)).expect("fills");
+    let t = drawn(&s);
     let fill = |r: usize, c: usize| t.rows[r].cells[c].props.shading.map(Color::to_hex);
     assert_eq!(fill(0, 1).as_deref(), Some("B9D2EE"), "header row");
     assert_eq!(fill(1, 0).as_deref(), Some("B9D2EE"), "first column");
     assert_eq!(fill(1, 1).as_deref(), Some("E8F0FA"), "first band");
     assert_eq!(fill(2, 1), None, "second band");
-    assert!(t
-        .props
-        .borders
-        .as_ref()
-        .and_then(|b| b.inside_v.clone())
+    let st = t.props.style.as_deref().and_then(|id| s.doc().style(id));
+    assert!(st
+        .and_then(|s| s.tblpr.as_ref()?.borders.as_ref()?.inside_v.clone())
         .is_some());
     // Without banded rows and first column only the header stands out.
     s.edit_table(&TableEdit::Look {
@@ -424,7 +424,7 @@ fn cell_align_looks_and_select() {
         },
     })
     .unwrap();
-    let t = table(&s);
+    let t = drawn(&s);
     assert_eq!(t.rows[1].cells[0].props.shading, None);
     assert!(t.rows[0].cells[2].props.shading.is_some());
     assert!(s

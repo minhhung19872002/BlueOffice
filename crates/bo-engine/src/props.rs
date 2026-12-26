@@ -87,7 +87,12 @@ const EDITABLE: [Field; 9] = [
 impl DocProperties {
     /// Properties of a package (default when it is not an OPC package).
     pub fn read(bytes: &[u8]) -> DocProperties {
-        let Ok(pkg) = Package::read(bytes, &Limits::default()) else {
+        let wanted = |n: &str| {
+            [CORE_PART, APP_PART]
+                .iter()
+                .any(|p| n.eq_ignore_ascii_case(p))
+        };
+        let Ok(pkg) = Package::read_parts(bytes, &Limits::default(), wanted) else {
             return DocProperties::default();
         };
         let text = |part: &str| {

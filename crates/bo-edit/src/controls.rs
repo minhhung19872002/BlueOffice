@@ -153,7 +153,10 @@ impl Session {
     }
 
     /// The innermost block-level control around the caret's paragraph matching `pick`.
-    fn block_span_at(&self, pick: impl Fn(&ContentControl) -> bool) -> Option<BlockSpan> {
+    pub(crate) fn block_span_at(
+        &self,
+        pick: impl Fn(&ContentControl) -> bool,
+    ) -> Option<BlockSpan> {
         let pid = self.selection.focus.para;
         self.block_spans()
             .into_iter()
@@ -266,9 +269,12 @@ impl Session {
                 focus: Pos::new(para, to),
             });
         }
-        let s = self
+        let Some(s) = self
             .block_span_at(|c| c.kind == ControlKind::RepeatingSection)
-            .or_else(|| self.block_span_at(|_| true))?;
+            .or_else(|| self.block_span_at(|_| true))
+        else {
+            return self.row_control_extent();
+        };
         let len = self.para_text(s.last).map_or(0, |t| t.len());
         Some(Selection {
             anchor: Pos::new(s.first, 0),
@@ -365,6 +371,7 @@ impl Session {
         }) {
             return Ok(false);
         }
+        let bound = section.is_some_and(|s| s.cc.data_binding.is_some());
         let paths = body_paragraphs(&self.doc);
         let mut next_id = max_control_id(&self.doc);
         let mut copies: Vec<Block> = Vec::new();
@@ -389,7 +396,11 @@ impl Session {
                 if let RunContent::ControlStart(cc) = &mut a.1 {
                     next_id += 1;
                     cc.id = Some(next_id);
-                    cc.data_binding = None;
+                    // In a bound section the bindings tell which node the copy comes from
+                    // (`bo_model::custom_xml::sections` numbers them anew).
+                    if !bound {
+                        cc.data_binding = None;
+                    }
                 }
             }
             let mut q = para::with_atoms(p, atoms);

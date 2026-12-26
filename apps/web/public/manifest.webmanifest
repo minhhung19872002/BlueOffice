@@ -1,8 +1,8 @@
 {
   "name": "BlueOffice – BlueDoc, BlueSheet, BlueSlide",
   "short_name": "BlueOffice",
-  "description": "Soạn thảo văn bản, bảng tính và trình chiếu — chạy cả khi không có mạng",
-  "lang": "vi-VN",
+  "description": "Documents, spreadsheets and presentations — also works offline",
+  "lang": "en-US",
   "start_url": "./doc",
   "scope": "./",
   "display": "standalone",

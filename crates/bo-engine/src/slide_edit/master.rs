@@ -46,6 +46,8 @@ pub(crate) struct MasterView {
     redo: Vec<Txn>,
     /// Masters, layouts and themes when the view opened.
     entry: PresFields,
+    /// Parts (pictures…) when the view opened.
+    entry_parts: Vec<bo_model::slide::RawPart>,
     /// Part names (lower case) of the layouts when the view opened: they identify
     /// the layouts of the set-aside slides across inserts and deletions.
     entry_names: Vec<String>,
@@ -117,7 +119,7 @@ fn targets_of(layouts: &[SlideLayout], masters: &[SlideMaster]) -> Vec<Target> {
 }
 
 /// Targets of the open view.
-fn view_targets(pres: &Presentation) -> Vec<Target> {
+pub(super) fn view_targets(pres: &Presentation) -> Vec<Target> {
     let n = real_count(pres);
     targets_of(&pres.layouts[..n], &pres.masters)
 }
@@ -311,6 +313,7 @@ fn enter(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
         undo: std::mem::take(&mut ed.undo),
         redo: std::mem::take(&mut ed.redo),
         entry,
+        entry_parts: pres.parts.clone(),
         entry_names,
         modified,
         saved: 0,
@@ -337,6 +340,7 @@ fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
             after: Box::new(after),
         });
     }
+    ops.extend(parts_op(mv.entry_parts, &pres.parts));
     if slides != mv.slides {
         ops.push(SlideOp::Slides {
             index: 0,
@@ -359,6 +363,28 @@ fn exit(ed: &mut SlideEditor, pres: &mut Presentation, out: &mut Outcome) {
         ed.saved = ed.state_id();
     }
     out.all = true;
+}
+
+/// The op turning parts `old` into `new`: only the span that differs.
+fn parts_op(
+    mut old: Vec<bo_model::slide::RawPart>,
+    new: &[bo_model::slide::RawPart],
+) -> Option<SlideOp> {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    old.truncate(old.len() - tail);
+    let remove = old.split_off(head);
+    let insert = new[head..new.len() - tail].to_vec();
+    (!remove.is_empty() || !insert.is_empty()).then_some(SlideOp::Parts {
+        index: head,
+        remove,
+        insert,
+    })
 }
 
 /// The real presentation while the master view is open (for saving).
@@ -841,7 +867,14 @@ pub(super) fn pres_edit(tx: &mut Tx<'_>, f: impl FnOnce(&mut PresFields) -> R<()
     Ok(())
 }
 
-/// A character format (or an alignment) put into list style levels: `levels`
+/// Paragraph formats a text style takes (§21.1.2.4.13 lvl1pPr…): a list level is the
+/// place of a paragraph in the list, not a property of the style.
+fn style_paragraph(f: &super::text::TextFormat) -> bool {
+    use super::text::TextFormat as F;
+    f.is_paragraph() && !matches!(f, F::Level { .. } | F::Body { .. })
+}
+
+/// A character or paragraph format put into list style levels: `levels`
 /// (0-based) when given, else every level the style defines (level 1 at least).
 fn style_levels(
     ls: &mut ListStyle,
@@ -865,9 +898,9 @@ fn style_levels(
             // §21.1.2.3.2 defRPr of the level.
             ch(pp.def_rpr.get_or_insert_with(RunProps::default));
         }
-        if let super::text::TextFormat::Align { align } = f {
-            // §21.1.2.2.7 pPr@algn of the level.
-            pp.algn = Some(align.code().into());
+        if style_paragraph(f) {
+            // §21.1.2.2.7 pPr of the level: alignment, spacing, indents, bullet, tab stops.
+            super::text::props_change(pp, i as u8, f, state);
         }
     }
 }
@@ -884,8 +917,7 @@ pub(super) fn format_style(
     f: &super::text::TextFormat,
     state: &super::text::FormatState,
 ) -> R<()> {
-    let supported = matches!(f, super::text::TextFormat::Align { .. })
-        || super::text::run_change(f, state, 18.0).is_some();
+    let supported = style_paragraph(f) || super::text::run_change(f, state, 18.0).is_some();
     if !supported || matches!(f, super::text::TextFormat::Paint(_)) {
         return Ok(());
     }
@@ -1112,23 +1144,16 @@ fn run(tx: &mut Tx<'_>, sel: &mut SlideSel, ctx: &Ctx, cmd: MasterCommand) -> R<
         }
         MasterCommand::ApplyTheme { builtin, file, all } => {
             let theme = match (builtin, file) {
-                (Some(id), _) => builtin_theme(&id).ok_or(EditError::Refused("noTheme"))?,
-                (None, Some(b64)) => theme_from_file(&b64).ok_or(EditError::Refused("noTheme"))?,
+                (Some(id), _) => builtin_theme(&id)
+                    .ok_or(EditError::Refused("noTheme"))?
+                    .into(),
+                (None, Some(b64)) => {
+                    super::theme_media::read_b64(&b64).ok_or(EditError::Refused("noTheme"))?
+                }
                 (None, None) => return refuse("noTheme"),
             };
             let m = current_master(tx.pres, sel, ctx.view).ok_or(EditError::Refused("noMaster"))?;
-            pres_edit(tx, |p| {
-                for t in themes_to_edit(p, m, all) {
-                    let old = &p.themes[t];
-                    let mut new = theme.clone();
-                    // The part keeps its name and relationships; the new theme's
-                    // unmodelled children (and their namespaces) come with it.
-                    new.info.part_name.clone_from(&old.info.part_name);
-                    new.info.rels.clone_from(&old.info.rels);
-                    p.themes[t] = new;
-                }
-                Ok(())
-            })
+            super::theme_media::apply(tx, theme, m, all, ctx.view)
         }
         MasterCommand::ThemeVariant { colors, fonts, all } => {
             let cs = match colors.as_deref() {
@@ -1962,7 +1987,8 @@ pub(super) fn themes_to_edit(p: &mut PresFields, m: usize, all: bool) -> Vec<usi
         .map(|n| format!("/ppt/theme/theme{n}.xml"))
         .find(|n| used.binary_search(&n.to_ascii_lowercase()).is_err())
         .unwrap_or_default();
-    copy.info.rels.clear();
+    // Its pictures stay (the copy lies in the same folder).
+    copy.info.rels.retain(|r| r.rel_type.ends_with("/image"));
     p.themes.push(copy);
     let nt = p.themes.len() - 1;
     p.masters[m].theme = nt;
@@ -2425,30 +2451,6 @@ pub fn builtin_theme(id: &str) -> Option<Theme> {
     let f = FONT_SETS.iter().find(|f| f.id == d.fonts)?;
     bo_drawingml::theme::parse_theme(theme_xml(d.name, c, f).as_bytes(), "/ppt/theme/theme1.xml")
         .ok()
-}
-
-/// The theme of a `.thmx` package (§14.2.7 theme part as main part), of the
-/// first master of a `.pptx`, or of a bare theme part.
-pub fn theme_from_bytes(bytes: &[u8]) -> Option<Theme> {
-    if bytes.first() == Some(&b'<') {
-        return bo_drawingml::theme::parse_theme(bytes, "/theme/theme/theme1.xml").ok();
-    }
-    if bo_pptx::is_pptx(bytes) {
-        let p = bo_pptx::read_pptx(bytes).ok()?;
-        let m = p.masters.first()?;
-        return p.themes.get(m.theme).cloned();
-    }
-    // Theme part as main part, or behind a theme manager (§20.1.6.11, CORE-FMT-001).
-    let xml = crate::variant::theme_of_thmx(bytes)?;
-    bo_drawingml::theme::parse_theme(&xml, "/theme/theme/theme1.xml").ok()
-}
-
-fn theme_from_file(b64: &str) -> Option<Theme> {
-    use base64::Engine as _;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(b64.trim())
-        .ok()?;
-    theme_from_bytes(&bytes)
 }
 
 // ---------------------------------------------------------------------------

@@ -1,36 +1,19 @@
 // @vitest-environment happy-dom
 import type { GlyphStore, ImageStore } from '@blueoffice/canvas-host';
 import {
-  FakeHandwritingProvider,
-  type SlideCommand,
-  type SlideEditResult,
-  type SlideInkObject,
-  type SlideInkStrokeIn,
-} from '@blueoffice/platform';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DrawLayer } from '../src/draw/DrawLayer';
-import {
-  CONVERT_COMMANDS,
-  DRAW_COMMANDS,
-  DrawActionsHub,
-  applyDrawCommand,
-  drawEnabled,
-  drawTab,
-  isChecked,
-  useDrawTools,
-} from '../src/draw/drawTab';
-import {
+  DrawLayer,
   INITIAL_DRAW,
   MIN_STEP,
   REPLAY_GAP,
   REPLAY_SAMPLE_MS,
   RULER_THICKNESS,
   StrokeRecorder,
+  applyDrawCommand,
   brushOf,
   edgeDistance,
   handwritingStrokes,
   insidePolygon,
+  isDrawChecked,
   lassoPick,
   previewWidth,
   projectOnEdge,
@@ -40,7 +23,24 @@ import {
   touches,
   visibleAt,
   type DrawState,
-} from '../src/draw/inkTools';
+} from '@blueoffice/editor';
+import {
+  FakeHandwritingProvider,
+  type SlideCommand,
+  type SlideEditResult,
+  type SlideInkObject,
+  type SlideInkStrokeIn,
+} from '@blueoffice/platform';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CONVERT_COMMANDS,
+  DRAW_COMMANDS,
+  DrawActionsHub,
+  drawEnabled,
+  drawTab,
+  useDrawTools,
+} from '../src/draw/drawTab';
 
 const SLIDE = { width: 960, height: 540 };
 
@@ -64,19 +64,19 @@ describe('draw tools state', () => {
     expect(brushOf(s)).toEqual({ color: 'FFE600', width: 14, highlighter: true });
     s = applyDrawCommand(s, 'draw.width.bold', SLIDE);
     expect(brushOf(s).width).toBe(22);
-    expect(isChecked(s, 'draw.width.bold')).toBe(true);
+    expect(isDrawChecked(s, 'draw.width.bold')).toBe(true);
     // A pen colour picks the pen; its width is still the pen's own.
     s = applyDrawCommand(s, 'draw.color.red', SLIDE);
     expect(s.tool).toBe('pen');
     expect(brushOf(s)).toEqual({ color: 'C8261E', width: 3, highlighter: false });
-    expect(isChecked(s, 'draw.color.red')).toBe(true);
-    expect(isChecked(s, 'draw.highlighter')).toBe(false);
+    expect(isDrawChecked(s, 'draw.color.red')).toBe(true);
+    expect(isDrawChecked(s, 'draw.highlighter')).toBe(false);
     // The ruler appears in the middle of the slide and turns by 15°.
     s = applyDrawCommand(s, 'draw.ruler', SLIDE);
     expect(s.ruler).toEqual({ x: 480, y: 270, angle: 0 });
     s = applyDrawCommand(s, 'draw.rulerLeft', SLIDE);
     expect(s.ruler?.angle).toBe(-15);
-    expect(isChecked(s, 'draw.ruler')).toBe(true);
+    expect(isDrawChecked(s, 'draw.ruler')).toBe(true);
     s = applyDrawCommand(s, 'draw.ruler', SLIDE);
     expect(s.ruler).toBeNull();
     expect(new Set(DRAW_COMMANDS).size).toBe(DRAW_COMMANDS.length);
@@ -396,7 +396,7 @@ describe('ink conversion (CORE-INK-002)', () => {
     let s = applyDrawCommand(INITIAL_DRAW, 'draw.autoShape', SLIDE);
     expect(s.autoShape).toBe(true);
     expect(s.tool).toBe('pen');
-    expect(isChecked(s, 'draw.autoShape')).toBe(true);
+    expect(isDrawChecked(s, 'draw.autoShape')).toBe(true);
     s = applyDrawCommand(s, 'draw.autoShape', SLIDE);
     expect(s.autoShape).toBe(false);
     expect(applyDrawCommand(INITIAL_DRAW, 'draw.lasso', SLIDE).tool).toBe('lasso');

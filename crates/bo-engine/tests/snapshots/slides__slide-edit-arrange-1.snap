@@ -42,9 +42,9 @@ path n=11 [528.0 90.0 636.0 162.0] fill=#70ad47ff
 path n=11 [528.0 90.0 636.0 162.0] stroke=#1f5485ff w1.00
 path n=25 [402.0 186.0 510.0 258.0] fill=linear(2)
 path n=25 [402.0 186.0 510.0 258.0] stroke=#1f5485ff w1.00
-path n=22 [780.8 185.6 881.3 261.3] fill=#70ad47ff
-path n=22 [780.8 185.6 881.3 261.3] stroke=#1f5485ff w1.00
-path n=22 [787.2 190.0 884.5 251.1] stroke=#1f5485ff w1.00
+path n=24 [779.2 185.5 889.1 259.0] fill=#70ad47ff
+path n=24 [779.2 185.5 889.1 259.0] stroke=#1f5485ff w1.00
+path n=22 [785.4 189.9 884.5 251.1] stroke=#1f5485ff w1.00
 path n=8 [24.0 282.0 132.0 354.0] fill=linear(2)
 path n=8 [24.0 282.0 132.0 354.0] stroke=#1f5485ff w1.00
 path n=11 [150.0 282.0 258.0 354.0] fill=#ffffffff

@@ -37,6 +37,14 @@ type Item = (
 ) => RibbonTab['groups'][number]['items'][number];
 
 export type ZoomInsertKind = 'summary' | 'section' | 'slide';
+/** `edit`: the sections of the selected summary zoom, picked again. */
+export type ZoomDialogKind = ZoomInsertKind | 'edit';
+
+/** The sections (0-based) a zoom shows. */
+export function zoomSections(z: SlideZoomInfo | undefined, sections: SlideSection[]): number[] {
+  const firsts = new Set((z?.objects ?? []).map((o) => o.slides[0]));
+  return sections.flatMap((s, i) => (s.count > 0 && firsts.has(s.first) ? [i] : []));
+}
 
 /** State the zoom commands look at. */
 export interface ZoomState {
@@ -80,7 +88,7 @@ export function insertCommand(
 export function registerZoomCommands<S extends ZoomState & { hasDeck: boolean }>(
   reg: CommandRegistry<S>,
   run: (cmd: SlideCommand) => void,
-  opts: { openInsert: (kind: ZoomInsertKind) => void; pickImage: () => void },
+  opts: { openInsert: (kind: ZoomDialogKind) => void; pickImage: () => void },
 ): () => void {
   const off: (() => void)[] = [];
   const deck = (s: S) => s.hasDeck;
@@ -106,6 +114,13 @@ export function registerZoomCommands<S extends ZoomState & { hasDeck: boolean }>
     'zoom.background',
     (s) => run({ cmd: 'zoomOptions', showBg: !zoomOptions(s.zoom).showBg }),
     (s) => zoomOptions(s.zoom).showBg,
+  );
+  off.push(
+    reg.register({
+      id: 'zoom.sections',
+      isEnabled: (s) => !!s.isZoom && s.zoom?.kind === 'summary',
+      run: () => opts.openInsert('edit'),
+    }),
   );
   add('zoom.image', () => opts.pickImage());
   add('zoom.resetImage', () => run({ cmd: 'zoomResetImage' }));
@@ -182,6 +197,9 @@ export function zoomTab(
         id: 'zoomOptions',
         label: t('slideEditor.zoom.groupOptions'),
         items: [
+          ...(zoom?.kind === 'summary'
+            ? [item('zoom.sections', t('slideEditor.zoom.sections'), <LayoutGrid size={16} />, sm)]
+            : []),
           item(
             'zoom.return',
             t('slideEditor.zoom.return'),
@@ -236,27 +254,38 @@ export function ZoomInsertDialog({
   kind,
   count,
   sections,
+  zoom,
+  current,
   thumb,
   t,
   onClose,
   onInsert,
 }: {
-  kind: ZoomInsertKind;
+  kind: ZoomDialogKind;
   count: number;
   sections: SlideSection[];
+  /** The selected zoom and the slide it is on (`edit`). */
+  zoom?: SlideZoomInfo;
+  current?: number;
   /** Thumbnail of slide `i`. */
   thumb: (i: number) => ReactNode;
   t: T;
   onClose: () => void;
   onInsert: (picked: number[]) => void;
 }) {
-  const [picked, setPicked] = useState<number[]>([]);
+  const [picked, setPicked] = useState<number[]>(() =>
+    kind === 'edit' ? zoomSections(zoom, sections) : [],
+  );
   const toggle = (i: number) =>
     setPicked((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i]));
-  const bySection = kind === 'section';
+  const edit = kind === 'edit';
+  const bySection = edit || kind === 'section';
+  // A summary zoom does not lead to the section it is in.
+  const own = (s: SlideSection) =>
+    edit && current !== undefined && current >= s.first && current < s.first + s.count;
   const items = bySection
     ? sections
-        .map((s, i) => ({ i, label: s.name, first: s.first, empty: s.count === 0 }))
+        .map((s, i) => ({ i, label: s.name, first: s.first, empty: s.count === 0 || own(s) }))
         .filter((s) => !s.empty)
     : Array.from({ length: count }, (_, i) => ({
         i,
@@ -285,7 +314,7 @@ export function ZoomInsertDialog({
               onClose();
             }}
           >
-            {t('slideEditor.zoom.insert')}
+            {t(edit ? 'slideEditor.zoom.update' : 'slideEditor.zoom.insert')}
           </button>
         </>
       }

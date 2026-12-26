@@ -6,6 +6,7 @@
 use crate::fields::{field_args, field_kind};
 use bo_model::{Block, Document, Section, SectionBreak};
 
+pub mod listing;
 pub mod recipients;
 pub mod rules;
 pub mod sheets;

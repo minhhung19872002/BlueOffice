@@ -196,7 +196,7 @@ impl<'a> Patch<'a> {
         else {
             return;
         };
-        let mut lost = HashSet::new();
+        let (mut lost, mut seen) = (HashSet::new(), HashSet::new());
         for key in [&b"Fields"[..], b"CO"] {
             let Some(Object::Array(list)) = self.entry(&form, key) else {
                 continue;
@@ -206,7 +206,7 @@ impl<'a> Patch<'a> {
                 .filter(|o| match o.as_reference() {
                     // The calculation order (§12.7.3 /CO) names fields the first pass dropped.
                     Ok(id) if key == b"CO" => !lost.contains(&id),
-                    Ok(id) => self.keep_field(id, &widgets, &mut lost, 0),
+                    Ok(id) => self.keep_field(id, &widgets, &mut lost, &mut seen, 0),
                     Err(_) => true,
                 })
                 .cloned()
@@ -228,8 +228,13 @@ impl<'a> Patch<'a> {
         id: ObjectId,
         widgets: &HashSet<ObjectId>,
         lost: &mut HashSet<ObjectId>,
+        seen: &mut HashSet<ObjectId>,
         depth: u32,
     ) -> bool {
+        // Looked at before: damaged forms list a field again, even inside itself.
+        if !seen.insert(id) {
+            return !lost.contains(&id);
+        }
         let Some(mut d) = self.dict(id).cloned() else {
             return true;
         };
@@ -245,7 +250,7 @@ impl<'a> Patch<'a> {
             .iter()
             .filter(|k| {
                 k.as_reference()
-                    .map_or(true, |k| self.keep_field(k, widgets, lost, depth + 1))
+                    .map_or(true, |k| self.keep_field(k, widgets, lost, seen, depth + 1))
             })
             .cloned()
             .collect();
@@ -297,7 +302,7 @@ impl<'a> Patch<'a> {
         if let Some(nums) = d.get(b"ParentTree").ok().cloned() {
             if !keys.is_empty() {
                 let left = self
-                    .keep_numbers(&nums, &keys, 0)
+                    .keep_numbers(&nums, &keys, &mut HashSet::new(), 0)
                     .map_or_else(|| Object::Dictionary(empty_numbers()), |n| n.0);
                 if !matches!(left, Object::Reference(_)) {
                     self.set_in(tree, b"ParentTree", left);
@@ -364,12 +369,14 @@ impl<'a> Patch<'a> {
         &mut self,
         o: &Object,
         keys: &HashSet<i64>,
+        seen: &mut HashSet<ObjectId>,
         depth: u32,
     ) -> Option<(Object, i64, i64)> {
         let Object::Dictionary(mut d) = self.resolve(o).clone() else {
             return None;
         };
-        if depth > DEPTH {
+        // A node belongs in one place of the tree.
+        if o.as_reference().is_ok_and(|r| !seen.insert(r)) || depth > DEPTH {
             return None;
         }
         let (mut lo, mut hi) = (i64::MAX, i64::MIN);
@@ -390,7 +397,7 @@ impl<'a> Patch<'a> {
         if let Some(Object::Array(kids)) = self.entry(&d, b"Kids") {
             let mut kept = Vec::with_capacity(kids.len());
             for k in &kids {
-                if let Some((n, a, b)) = self.keep_numbers(k, keys, depth + 1) {
+                if let Some((n, a, b)) = self.keep_numbers(k, keys, seen, depth + 1) {
                     lo = lo.min(a);
                     hi = hi.max(b);
                     kept.push(n);
@@ -504,7 +511,7 @@ impl<'a> Patch<'a> {
             return;
         };
         let mut pairs = Vec::new();
-        self.number_pairs(&tree, &mut pairs, 0);
+        self.number_pairs(&tree, &mut pairs, &mut HashSet::new(), 0);
         pairs.sort_by_key(|p| p.0);
         let before = |s: usize| gone.iter().filter(|g| **g < s).count();
         let mut out: Vec<(usize, Object)> = Vec::new();
@@ -533,11 +540,17 @@ impl<'a> Patch<'a> {
     }
 
     /// Key and value pairs of a number tree, in tree order.
-    fn number_pairs(&self, o: &Object, out: &mut Vec<(i64, Object)>, depth: u32) {
+    fn number_pairs(
+        &self,
+        o: &Object,
+        out: &mut Vec<(i64, Object)>,
+        seen: &mut HashSet<ObjectId>,
+        depth: u32,
+    ) {
         let Ok(d) = self.resolve(o).as_dict() else {
             return;
         };
-        if depth > DEPTH {
+        if o.as_reference().is_ok_and(|r| !seen.insert(r)) || depth > DEPTH {
             return;
         }
         if let Some(Object::Array(nums)) = self.entry(d, b"Nums") {
@@ -549,7 +562,7 @@ impl<'a> Patch<'a> {
         }
         if let Some(Object::Array(kids)) = self.entry(d, b"Kids") {
             for k in &kids {
-                self.number_pairs(k, out, depth + 1);
+                self.number_pairs(k, out, seen, depth + 1);
             }
         }
     }
@@ -778,7 +791,7 @@ impl<'a> Patch<'a> {
     fn next_key(&self, tree: &Dictionary) -> i64 {
         let mut pairs = Vec::new();
         if let Ok(t) = tree.get(b"ParentTree") {
-            self.number_pairs(t, &mut pairs, 0);
+            self.number_pairs(t, &mut pairs, &mut HashSet::new(), 0);
         }
         let said = tree
             .get(b"ParentTreeNextKey")
@@ -824,7 +837,16 @@ impl<'a> Patch<'a> {
     }
 
     /// Page of the first content of a structure item.
-    fn tag_page(&self, o: &Object, page: Option<ObjectId>, depth: u32) -> Option<ObjectId> {
+    fn tag_page(
+        &self,
+        o: &Object,
+        page: Option<ObjectId>,
+        seen: &mut HashSet<ObjectId>,
+        depth: u32,
+    ) -> Option<ObjectId> {
+        if o.as_reference().is_ok_and(|r| !seen.insert(r)) {
+            return None;
+        }
         match self.resolve(o) {
             Object::Integer(_) => page,
             Object::Dictionary(d) if depth < DEPTH => {
@@ -834,7 +856,7 @@ impl<'a> Patch<'a> {
                 }
                 self.kids(d)
                     .iter()
-                    .find_map(|k| self.tag_page(k, page, depth + 1))
+                    .find_map(|k| self.tag_page(k, page, seen, depth + 1))
             }
             _ => None,
         }
@@ -883,7 +905,7 @@ impl<'a> Patch<'a> {
         let place = kids
             .iter()
             .position(|k| {
-                self.tag_page(k, None, 0)
+                self.tag_page(k, None, &mut HashSet::new(), 0)
                     .is_some_and(|p| later.contains(&p))
             })
             .unwrap_or(kids.len());
@@ -918,6 +940,7 @@ impl<'a> Patch<'a> {
             new,
             annots,
             made: &mut made,
+            seen: HashSet::new(),
         };
         let copies: Vec<Object> = kids
             .iter()
@@ -928,7 +951,7 @@ impl<'a> Patch<'a> {
         }
         let mut pairs = Vec::new();
         if let Ok(t) = d.get(b"ParentTree") {
-            self.number_pairs(t, &mut pairs, 0);
+            self.number_pairs(t, &mut pairs, &mut HashSet::new(), 0);
         }
         let find = |k: Option<i64>| {
             let k = k?;
@@ -989,7 +1012,7 @@ impl<'a> Patch<'a> {
         c: &mut TagCopy<'_>,
         depth: u32,
     ) -> Option<Object> {
-        if depth > DEPTH {
+        if o.as_reference().is_ok_and(|r| !c.seen.insert(r)) || depth > DEPTH {
             return None;
         }
         match self.resolve(o).clone() {
@@ -1141,7 +1164,7 @@ impl<'a> Patch<'a> {
         let new = self.kids(&other);
         let mut pairs = Vec::new();
         if let Ok(t) = other.get(b"ParentTree") {
-            self.number_pairs(t, &mut pairs, 0);
+            self.number_pairs(t, &mut pairs, &mut HashSet::new(), 0);
         }
         pairs.sort_by_key(|p| p.0);
         self.add_numbers(tree, &pairs);
@@ -1181,7 +1204,7 @@ impl<'a> Patch<'a> {
         };
         let mut pairs = Vec::new();
         if let Ok(t) = names.get(b"Dests") {
-            self.name_pairs(t, &mut pairs, 0);
+            self.name_pairs(t, &mut pairs, &mut HashSet::new(), 0);
         }
         for pair in new.chunks_exact(2) {
             if let Object::String(k, _) = &pair[0] {
@@ -1200,11 +1223,17 @@ impl<'a> Patch<'a> {
     }
 
     /// Key and value pairs of a name tree (§7.9.6), keys as written.
-    fn name_pairs(&self, o: &Object, out: &mut Vec<(Vec<u8>, Object)>, depth: u32) {
+    fn name_pairs(
+        &self,
+        o: &Object,
+        out: &mut Vec<(Vec<u8>, Object)>,
+        seen: &mut HashSet<ObjectId>,
+        depth: u32,
+    ) {
         let Ok(d) = self.resolve(o).as_dict() else {
             return;
         };
-        if depth > DEPTH {
+        if o.as_reference().is_ok_and(|r| !seen.insert(r)) || depth > DEPTH {
             return;
         }
         if let Some(Object::Array(list)) = self.entry(d, b"Names") {
@@ -1216,7 +1245,7 @@ impl<'a> Patch<'a> {
         }
         if let Some(Object::Array(kids)) = self.entry(d, b"Kids") {
             for k in &kids {
-                self.name_pairs(k, out, depth + 1);
+                self.name_pairs(k, out, seen, depth + 1);
             }
         }
     }
@@ -1229,7 +1258,7 @@ impl<'a> Patch<'a> {
         };
         if let Some(Object::Dictionary(names)) = self.entry(cat, b"Names") {
             if let Ok(t) = names.get(b"Dests") {
-                self.name_pairs(t, &mut out, 0);
+                self.name_pairs(t, &mut out, &mut HashSet::new(), 0);
             }
         }
         if let Some(Object::Dictionary(old)) = self.entry(cat, b"Dests") {
@@ -1245,6 +1274,7 @@ struct TagCopy<'m> {
     new: ObjectId,
     annots: &'m HashMap<ObjectId, ObjectId>,
     made: &'m mut HashMap<ObjectId, ObjectId>,
+    seen: HashSet<ObjectId>,
 }
 
 fn empty_numbers() -> Dictionary {
@@ -1401,7 +1431,7 @@ fn shift_keys(doc: &mut Document, carrier: ObjectId, base: i64) {
     };
     let mut pairs = Vec::new();
     if let Ok(t) = tree.get(b"ParentTree") {
-        patch.number_pairs(t, &mut pairs, 0);
+        patch.number_pairs(t, &mut pairs, &mut HashSet::new(), 0);
     }
     let mut n = Dictionary::new();
     n.set(

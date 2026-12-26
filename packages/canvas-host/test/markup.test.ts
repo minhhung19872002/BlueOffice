@@ -57,7 +57,11 @@ describe('drawMarkup', () => {
     balloons[1]!.dispatchEvent(down);
     expect(pageDown).not.toHaveBeenCalled();
     balloons[1]!.click();
-    expect(onSelect).toHaveBeenCalledWith({ kind: 'delete', id: 4 });
+    expect(onSelect).toHaveBeenCalledWith({
+      kind: 'delete',
+      id: 4,
+      at: { left: 0, top: 0 },
+    });
   });
 
   it('simple markup: comment icons open and close their balloon', () => {

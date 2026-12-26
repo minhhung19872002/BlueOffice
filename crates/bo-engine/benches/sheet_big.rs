@@ -296,7 +296,92 @@ fn once() {
     }
 }
 
+/// One number of `/proc/self/status` in MiB (`VmRSS`, `VmHWM`; 0 where there is none).
+fn memory(field: &str) -> f64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            let line = s.lines().find(|l| l.starts_with(field))?;
+            line.split_whitespace().nth(1)?.parse::<f64>().ok()
+        })
+        .unwrap_or(0.0)
+        / 1024.0
+}
+
+/// One million cells: 200 000 rows of four values and a formula reading its row.
+fn million() -> Workbook {
+    let mut wb = Workbook::new();
+    let ws = &mut wb.sheets[0];
+    ws.cells = (0..200_000u32)
+        .flat_map(|r| {
+            (0..5u32).map(move |c| {
+                let mut cell = Cell::new(CellValue::Number(f64::from(hash(r, c) % 1000)));
+                if c == 4 {
+                    cell.formula =
+                        Some(bo_model::sheet::Formula::normal(&format!("C{0}*2", r + 1)));
+                }
+                ((r, c), cell)
+            })
+        })
+        .collect();
+    wb
+}
+
+/// `BO_BENCH_MEMORY=1`: inserted and deleted rows, columns and cells on one million cells:
+/// time, and memory the step adds at its peak and afterwards (Linux). One case a process
+/// (`BO_BENCH_ONLY`), or freed memory of the case before is counted.
+fn structure_memory() {
+    let only = std::env::var("BO_BENCH_ONLY").unwrap_or_default();
+    let shift = |r0: u32, c0: u32, r1: u32, c1: u32, down: bool, insert: bool| {
+        json!({ "cmd": "shiftCells", "sheet": 0, "down": down, "insert": insert,
+            "range": { "r0": r0, "c0": c0, "r1": r1, "c1": c1 } })
+    };
+    let cases = [
+        ("cells_insert_down", Some(shift(100, 1, 101, 1, true, true))),
+        (
+            "cells_insert_right",
+            Some(shift(100, 1, 101, 1, false, true)),
+        ),
+        ("cells_delete_up", Some(shift(100, 0, 109, 1, true, false))),
+        (
+            "cells_delete_left",
+            Some(shift(100, 0, 109, 1, false, false)),
+        ),
+        ("rows_insert", None),
+        ("rows_delete", None),
+    ];
+    for (name, cmd) in cases {
+        if !name.contains(only.as_str()) {
+            continue;
+        }
+        let mut e = SheetEngine::new();
+        e.load(million(), "m.xlsx").expect("load");
+        // Resets the peak (proc(5) `clear_refs`).
+        let _ = std::fs::write("/proc/self/clear_refs", "5");
+        let base = memory("VmRSS");
+        let t = Instant::now();
+        match &cmd {
+            Some(c) => run(&mut e, c),
+            None => e
+                .structural(0, true, 100, 10, name == "rows_delete")
+                .expect("rows"),
+        }
+        let edit = t.elapsed().as_secs_f64();
+        let (peak, held) = (memory("VmHWM") - base, memory("VmRSS") - base);
+        let t = Instant::now();
+        e.undo().expect("undo");
+        println!(
+            "{name}: {edit:.3} s, undo {:.3} s, peak +{peak:.0} MiB, held +{held:.0} MiB",
+            t.elapsed().as_secs_f64()
+        );
+    }
+}
+
 fn main() {
+    if std::env::var_os("BO_BENCH_MEMORY").is_some() {
+        structure_memory();
+        return;
+    }
     if std::env::var_os("BO_BENCH_ONCE").is_some() {
         once();
         return;

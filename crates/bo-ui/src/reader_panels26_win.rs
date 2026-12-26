@@ -51,7 +51,7 @@ const THUMB_ROWS: [(&str, &str); 21] = [
 
 impl ReaderWindow {
     /// Page under a point of the Pages panel.
-    fn thumb_at26(&self, x: f32, y: f32) -> Option<usize> {
+    pub(super) fn thumb_at26(&self, x: f32, y: f32) -> Option<usize> {
         if !inside(self.panel_rect, x, y) {
             return None;
         }
@@ -97,6 +97,9 @@ impl ReaderWindow {
     pub(crate) fn thumb_menu26(&mut self, x: f32, y: f32, m: &dyn TextMeasure) {
         let page = self.thumb_at26(x, y);
         if let Some(p) = page {
+            if !self.thumbs_chosen31().contains(&p) {
+                self.choose_thumbs31([]);
+            }
             if let Some(v) = self.view_mut() {
                 if v.current_page() != p {
                     v.go_to(p, None);

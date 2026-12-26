@@ -27,6 +27,16 @@ export interface AudienceTools {
   white: boolean;
   zoom: { scale: number; x: number; y: number };
   ink: SlideInkStroke[];
+  /** Recorded narration and camera clips play (show setup `showNarration`; absent: yes). */
+  narration?: boolean;
+  /** Without animation (`showAnimation="0"`): every effect shown at once. */
+  still?: boolean;
+  /** The show is being recorded: slides play without their earlier recording (SLIDE-REC-001). */
+  recording?: boolean;
+  /** Links that ran (SLIDE-ACTION-001). */
+  links?: import('./showLinks').ShowLinkState;
+  /** The presenter's window on this computer makes the sound: this screen is silent. */
+  silent?: boolean;
 }
 
 export function toBase64(bytes: Uint8Array): string {
@@ -63,6 +73,11 @@ export class AudienceLink {
     ended: false,
   };
 
+  /** The last `show` message: an audience screen opened during the show starts from it. */
+  private last: Extract<AudienceMsg, { type: 'show' }> | null = null;
+  /** The screen is on another device (a presentation display): it makes its own sound. */
+  private away = false;
+
   constructor(
     private readonly platform: Platform,
     private readonly deck: () => Promise<{ name: string; bytes: Uint8Array }>,
@@ -81,6 +96,8 @@ export class AudienceLink {
     const id = `audience-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const query = `?app=slide&audience=${encodeURIComponent(id)}`;
     this.state = { slide, black: false, ended: false };
+    this.last = null;
+    this.away = target.kind === 'presentation';
     const displays = this.platform.displays;
     if (displays && target.kind === 'presentation') {
       // The presentation display is reached through its own connection.
@@ -112,6 +129,8 @@ export class AudienceLink {
       slide: this.state.slide,
       black: this.state.black,
     } satisfies AudienceMsg);
+    // The step, ink and zoom so far (not another transition into the slide).
+    if (this.last) this.bus?.post({ ...this.last, enter: 'jump', zoom: undefined });
   }
 
   /** Current slide (and click step) / black screen / end of the show. */
@@ -125,16 +144,17 @@ export class AudienceLink {
     zoom?: import('./presenting').ZoomMove,
   ): void {
     this.state = { slide, black, ended, click };
-    this.bus?.post({
+    this.last = {
       type: 'show',
       slide,
       black,
       ended,
       click,
       enter,
-      tools,
+      tools: tools && { ...tools, silent: !this.away },
       zoom,
-    } satisfies AudienceMsg);
+    };
+    this.bus?.post(this.last);
   }
 
   stop(): void {

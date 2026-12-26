@@ -2,7 +2,7 @@
 
 use super::{f, flatten, m, opt_bool, opt_num, opt_text, s, FnSpec, VAR};
 use crate::criteria::wildcard_match;
-use crate::eval::{Ctx, FormatInput, R};
+use crate::eval::{array_cells, Ctx, FormatInput, R};
 use crate::value::{parse_number_text, text_to_number, Array, ErrorKind, Value};
 
 use crate::numfmt::format_number;
@@ -271,7 +271,7 @@ fn value(ctx: &mut Ctx, args: &[Value]) -> R {
 fn concat(ctx: &mut Ctx, args: &[Value]) -> R {
     let mut out = String::new();
     for a in args {
-        for v in flatten(ctx, a) {
+        for v in flatten(ctx, a)? {
             out.push_str(&v.as_text()?);
         }
     }
@@ -291,7 +291,7 @@ fn textjoin(ctx: &mut Ctx, args: &[Value]) -> R {
     let ignore_empty = ctx.boolean(&args[1])?;
     let mut parts = Vec::new();
     for a in &args[2..] {
-        for v in flatten(ctx, a) {
+        for v in flatten(ctx, a)? {
             let s = v.as_text()?;
             if !(ignore_empty && s.is_empty()) {
                 parts.push(s);
@@ -305,7 +305,7 @@ fn textjoin(ctx: &mut Ctx, args: &[Value]) -> R {
 fn delimiters(ctx: &Ctx, v: Option<&Value>) -> Result<Vec<String>, ErrorKind> {
     match v {
         None | Some(Value::Empty) => Ok(Vec::new()),
-        Some(v) => flatten(ctx, v).iter().map(Value::as_text).collect(),
+        Some(v) => flatten(ctx, v)?.iter().map(Value::as_text).collect(),
     }
 }
 
@@ -368,6 +368,7 @@ fn textsplit(ctx: &mut Ctx, args: &[Value]) -> R {
     if width == 0 {
         return Err(ErrorKind::Calc);
     }
+    array_cells(rows.len(), width)?;
     for r in &mut rows {
         r.resize(width, pad.clone());
     }

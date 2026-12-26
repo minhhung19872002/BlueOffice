@@ -19,6 +19,7 @@
 //! page breaks re-synchronise (see the `incremental` module).
 #![forbid(unsafe_code)]
 
+mod bidi;
 mod blocks;
 mod charfx;
 mod drawing;
@@ -46,6 +47,7 @@ mod style;
 mod stylesep28;
 mod tablestyle;
 mod types;
+mod warpfx;
 
 pub use blocks::{set_table_grid, TableMeasure, CELL_HIGHLIGHT, GRID_STYLE};
 pub use charfx::{Fx3d, FxPaint, FxReflection, FxRgba, FxShadow, TextFx};

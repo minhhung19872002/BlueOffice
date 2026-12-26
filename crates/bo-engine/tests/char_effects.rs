@@ -119,3 +119,62 @@ fn effects_through_the_bridge_and_into_the_display_list() {
         .count();
     assert_eq!(rubies, 1);
 }
+
+/// [MS-DOCX] w14:textOutline with a gradient and w14:reflection with a blur radius: the stroke
+/// changes colour across the text, the reflection is softened and fades.
+#[test]
+fn gradient_outline_and_blurred_reflection() {
+    use bo_model::run_fx::{
+        FxColor, FxFill, GradientStop, TextEffects, TextOutline, TextReflection,
+    };
+    use bo_model::Color;
+    let stop = |pos, hex: &str| GradientStop {
+        pos,
+        color: FxColor::rgb(Color::from_hex(hex).unwrap()),
+    };
+    let fx = TextEffects {
+        outline: Some(TextOutline {
+            width: 12_700,
+            fill: FxFill::Gradient {
+                stops: vec![stop(0, "FF0000"), stop(100_000, "0000FF")],
+                angle: 0,
+                path: false,
+            },
+            xml: None,
+        }),
+        reflection: Some(TextReflection {
+            blur: 25_400,
+            start_alpha: 50_000,
+            end_alpha: 0,
+            end_pos: 90_000,
+            dist: 0,
+            xml: None,
+        }),
+        ..TextEffects::default()
+    };
+    let mut doc = bo_engine::plain_text_document("Hiệu ứng");
+    let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] else {
+        panic!("a paragraph")
+    };
+    p.runs[0].props.effects = Some(Box::new(fx));
+    let mut e = Engine::with_bundled_fonts();
+    e.load(doc, "a.docx").unwrap();
+    let ops = ops(&e);
+    let strokes: Vec<String> = (ops.iter())
+        .filter(|c| c["op"] == "path" && c["stroke"].is_object())
+        .map(|c| c["stroke"]["color"].to_string())
+        .collect();
+    let (first, last) = (strokes.first().unwrap(), strokes.last().unwrap());
+    assert!(strokes.len() > 4 && first != last, "{strokes:?}");
+    assert!(
+        first.starts_with("[2") && last.starts_with("[1"),
+        "{strokes:?}"
+    );
+    let soft: Vec<&Value> = ops.iter().filter(|c| c["op"] == "blurPath").collect();
+    assert!(soft.len() > 4);
+    let alpha = |c: &Value| c["color"][3].as_u64().unwrap();
+    assert!(soft.windows(2).all(|w| alpha(w[0]) >= alpha(w[1])));
+    // Each band is clipped, and every clip is closed.
+    assert_eq!(count(&ops, "pushClipPath"), strokes.len() + soft.len());
+    assert_eq!(count(&ops, "popClip"), strokes.len() + soft.len());
+}

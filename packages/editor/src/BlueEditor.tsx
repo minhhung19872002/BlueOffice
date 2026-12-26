@@ -22,7 +22,7 @@ import { MacroViewer, useMacroViewer } from './MacroViewer';
 import type { CheckTab } from './CheckDocument';
 import { DocCheckDocumentDialog } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
-import { createI18n, I18nextProvider, type Language } from '@blueoffice/i18n';
+import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
   CharFormat,
   DocSmartArtInfo,
@@ -139,6 +139,7 @@ import {
   Bold,
   ClipboardType,
   LayoutTemplate,
+  PaintBucket,
   Paintbrush,
   ChevronLeft,
   ChevronRight,
@@ -243,6 +244,8 @@ import {
   viewTab,
   type DocRibbonContext,
 } from './docRibbonTabs';
+import { DocDrawHub, registerDocDrawCommands, useDocDraw } from './draw/docDraw';
+import { docDrawTab, inkGroup } from './draw/docDrawTab';
 import { noteTarget } from './NextNoteMenu';
 import { BookmarkDialog } from './BookmarkDialog';
 import {
@@ -282,7 +285,11 @@ import { MergeWizardPane } from './MergeWizardPane';
 import { docxToHtml } from './docxToHtml';
 import { odtToHtml } from './odtToHtml';
 import { OnlineVideoDialog, videoPoster } from './OnlineVideoDialog';
-import { DOC_SHAPES, ShapesMenu } from './ShapesMenu';
+import { ShapesMenu } from './ShapesMenu';
+import { shapeTool } from './shapeFormat/catalog';
+import { EditPointsOverlay } from './shapeFormat/EditPoints';
+import { DrawingLayoutDialog } from './shapeFormat/LayoutDialog';
+import { useDrawingPreview } from './shapeFormat/livePreview';
 import { insertDocTextBox, TextBoxMenu } from './TextBoxMenu';
 import { insertDocWordArt, WordArtMenu } from './WordArtMenu';
 import { MergeCheckDialog } from './MergeCheckDialog';
@@ -310,6 +317,8 @@ import {
 } from './TrackingControls';
 import { PasswordDialog, SavePasswordPanel } from './SecurityPanels';
 import { SaveAsTypeDialog, copyName, planOpen, saveName } from './FileVariants';
+import { AutoTextTip, useAutoTextTip } from './AutoTextTip';
+import { blockLabel } from './builtinBlocks';
 import {
   BlockGalleryMenu,
   BlocksOrganizer,
@@ -365,8 +374,6 @@ import {
   FieldDialog,
   ControlDialog,
   ControlBar,
-  DrawingSizeDialog,
-  PicturePositionDialog,
   AlignTabDialog,
 } from './DocDialogs';
 import { ControlPropsDialog, FieldCodeDialog, FieldPromptDialog } from './FieldControlDialogs';
@@ -403,7 +410,12 @@ import {
   SpacingMenu,
   nextFontSize,
 } from './FontControls';
-import { DefineListDialog, ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
+import { BalloonThread, type BalloonAt } from './BalloonThread';
+import { insertFieldBraces } from './fieldBraces';
+import { includeError, includeFile } from './includeFile';
+import { ListFromCaret } from './ListFromCaret';
+import { goToRevision } from './goToRevision';
+import { ListLibrary, MultilevelMenu, SetNumberingDialog } from './ListDialogs';
 import { WatermarkDialog } from './PageBackgroundDialogs';
 import {
   ColumnsDialog,
@@ -424,6 +436,7 @@ import { Rulers, type PageBox } from './Ruler';
 import { NavigationPane } from './NavigationPane';
 import { XmlMappingPane } from './XmlMappingPane';
 import { OutlineView } from './OutlineView';
+import { MergeRulesDialog } from './MergeRulesDialog';
 import { ReadMode } from './ReadMode';
 import { FocusedReader } from './FocusedReader';
 import { docReaderBlocks, readerStart } from './docFocusedReader';
@@ -527,6 +540,7 @@ export interface BlueEditorProps {
 }
 
 const ICON = 20;
+const NO_PAGES: DocInfo['pages'] = [];
 const SMALL = 16;
 /** Room the docked reviewing pane takes from the pages (CSS px, see ReviewingPane.module.css). */
 const REVIEWING_SIZE = { left: 300, bottom: 220 };
@@ -891,6 +905,12 @@ function EditorInner({
     (c: EditCommand) => controller.current?.query(c) ?? Promise.resolve(null),
     [],
   );
+  /** The comment thread opened from its balloon. */
+  const [balloon, setBalloon] = useState<BalloonAt | null>(null);
+  const closeBalloon = useCallback((focus: boolean) => {
+    setBalloon(null);
+    if (focus) view.current?.focus();
+  }, []);
   /** New Style / Organizer dialog asked of the Styles pane (DOC-STYLE-001). */
   const [stylesRequest, setStylesRequest] = useState<StylesPaneRequest | null>(null);
   // "Convert macro VBA to BlueScript" (CORE-SCRIPT-003): opens the converter of the script pane.
@@ -973,9 +993,13 @@ function EditorInner({
   const fail = useCallback(
     (key: string, e: unknown) =>
       store.setState({
-        status: { kind: 'error', key, message: e instanceof Error ? e.message : String(e) },
+        status: {
+          kind: 'error',
+          key,
+          message: engineErrorText(t, e) ?? (e instanceof Error ? e.message : String(e)),
+        },
       }),
-    [store],
+    [store, t],
   );
 
   const [slots] = useState(() => new AutosaveSlots(platform.offline));
@@ -1208,22 +1232,30 @@ function EditorInner({
 
   /** Embedded / linked workbooks (CORE-EMBED-001), behind the `object.*` commands. */
   const [objectHub] = useState(() => new ObjectActionsHub());
+  /** AutoText entry suggested while its name is typed (DOC-BB-001). */
+  const autoText = useAutoTextTip(() => controller.current);
+  const autoTextInput = autoText.onInput;
+  const acceptAutoText = autoText.accept;
+  const dropAutoText = autoText.dismiss;
   // Typing: the Insert key switches overtype mode, in which text replaces what follows.
   const handleInput = useCallback(
     (e: ImeEvent) => {
       const c = controller.current;
       if (!c) return;
+      if (autoTextInput(e)) return;
       if (e.type === 'key' && e.key === 'Insert' && !e.ctrl && !e.shift && !e.alt) {
         store.setState({ overtype: !store.getState().overtype });
         return;
       }
       if (e.type === 'insert' && store.getState().overtype) {
-        void overtypeInsert((cmd) => c.run(cmd), e.text, store.getState().edit?.selection);
+        void c.atomic((steps) =>
+          overtypeInsert(steps.run, e.text, c.selection ?? store.getState().edit?.selection),
+        );
         return;
       }
       c.input(e);
     },
-    [store],
+    [store, autoTextInput],
   );
   /** The pane that has the keyboard: page number and zoom in the status bar are its. */
   const activatePane = useCallback(
@@ -1237,6 +1269,11 @@ function EditorInner({
   );
   const activeView = useCallback(
     () => (activePane.current === 1 && splitView.current) || view.current,
+    [],
+  );
+  /** The panes that show the document (the Draw tab lays its pages over them). */
+  const drawViews = useCallback(
+    () => [view.current, splitView.current].filter((v): v is DocumentView => !!v),
     [],
   );
   // Engine + view lifecycle.
@@ -1266,7 +1303,10 @@ function EditorInner({
       },
       onInput: handleInput,
       onPointer: (e) => {
-        if (e.type === 'down') pickGesture = false;
+        if (e.type === 'down') {
+          pickGesture = false;
+          dropAutoText();
+        }
         if (pickGesture) return;
         // Ctrl / Shift + click on another floating object: both are picked (Arrange › Group).
         if (
@@ -1315,22 +1355,18 @@ function EditorInner({
       onMarkupSelect: (m) => {
         if (m.kind === 'comment') {
           void controller.current?.run({ cmd: 'selectComment', id: m.id });
+          if (m.at) setBalloon({ id: m.id, ...m.at });
           return;
         }
-        const r = store.getState().review?.revisions.find((x) => x.id === m.id && !x.story);
-        if (r) {
-          void controller.current?.run({
-            cmd: 'setSelection',
-            selection: { anchor: r.start, focus: r.end },
-          });
-        }
+        const r = store.getState().review?.revisions.find((x) => x.id === m.id);
+        if (r) void goToRevision(r, m.page ?? 0, (c) => controller.current?.run(c));
       },
       markupLabel: (kind, id) =>
         balloonLabel(
           (k, o) => i18nInstance.t(k, o),
           kind,
           kind === 'format'
-            ? store.getState().review?.revisions.find((x) => x.id === id && !x.story)
+            ? store.getState().review?.revisions.find((x) => x.id === id)
             : undefined,
         ),
       // Right click: the context menu of what is under the pointer (spelling first).
@@ -1377,9 +1413,9 @@ function EditorInner({
         splitView.current?.setMathMarks(m ?? null);
       },
       scrollToStart: () => activeView()?.scrollToStart(),
-      setObjectHandles: (frame, sizes) => {
-        v.setObjectHandles(frame, sizes);
-        splitView.current?.setObjectHandles(frame, sizes);
+      setObjectHandles: (frame, sizes, turn) => {
+        v.setObjectHandles(frame, sizes, turn);
+        splitView.current?.setObjectHandles(frame, sizes, turn);
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
@@ -1540,6 +1576,7 @@ function EditorInner({
     };
   }, [
     app,
+    dropAutoText,
     platform,
     store,
     fail,
@@ -1690,6 +1727,8 @@ function EditorInner({
       state.viewMode === 'web' ? 'web' : state.viewMode === 'draft' ? 'draft' : 'print';
     v.setPageMode(mode);
     splitView.current?.setPageMode(mode);
+    // Read mode lays its own columns out.
+    if (state.viewMode === 'read') return;
     const send = () => {
       const width = mode === 'web' ? Math.floor(v.contentWidthPt()) : 0;
       const key = `${mode}:${width}`;
@@ -1921,6 +1960,7 @@ function EditorInner({
     tLatest.current = t;
   }, [t]);
   const [pictureHub] = useState(() => new PictureActionsHub());
+  const [drawHub] = useState(() => new DocDrawHub());
   const [shortcutsShown, setShortcutsShown] = useState(false);
   // Insert › Shapes / Text Box: the next press on the page draws the object (crosshair).
   const armDraw = useCallback(
@@ -1928,11 +1968,16 @@ function EditorInner({
       const c = controller.current;
       const host = viewHost.current;
       if (!c) return;
+      drawHub.get()?.putDown();
       host?.setAttribute('data-draw', cmd === 'select' ? 'select' : '');
       c.armDraw(cmd, () => {
         host?.removeAttribute('data-draw');
-        if (typeof cmd !== 'string') return;
         const { status } = store.getState();
+        if (typeof cmd !== 'string') {
+          if ('key' in status && status.key === 'shapeFormatDoc.drawHint')
+            store.setState({ status: { kind: 'idle' } });
+          return;
+        }
         store.setState({
           drawTool: null,
           ...('key' in status && status.key === 'textLink.pick'
@@ -1941,8 +1986,9 @@ function EditorInner({
         });
       });
       if (typeof cmd === 'string') store.setState({ drawTool: cmd });
+      else store.setState({ status: { kind: 'info', key: 'shapeFormatDoc.drawHint' } });
     },
-    [store],
+    [store, drawHub],
   );
   // Command callbacks only dereference refs when executed (event time), never during render.
   /* eslint-disable react-hooks/refs */
@@ -3195,6 +3241,12 @@ function EditorInner({
       run: () => store.setState({ dialog: 'formField' }),
     });
     r.register({
+      id: 'insert.formShading',
+      isEnabled: (s) => hasDoc(s) && !s.edit?.protection?.enforced,
+      isChecked: (s) => hasDoc(s) && !s.edit?.formShadingOff,
+      run: (s) => run({ cmd: 'setFormShading', on: !!s.edit?.formShadingOff }),
+    });
+    r.register({
       id: 'review.protectForms',
       isEnabled: hasDoc,
       isChecked: formsLocked,
@@ -3568,6 +3620,11 @@ function EditorInner({
       });
     }
     r.register({
+      id: 'mailings.showRules',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'mergeRules' }),
+    });
+    r.register({
       id: 'mailings.envelopes',
       isEnabled: hasDoc,
       run: () => store.setState({ dialog: 'mergeEnvelope' }),
@@ -3691,20 +3748,13 @@ function EditorInner({
       id: 'fields.insertBraces',
       shortcut: 'Ctrl+F9',
       isEnabled: hasDoc,
-      run: async (s) => {
-        const sel = s.edit?.selection;
-        const collapsed = !sel || (sel.anchor.p === sel.focus.p && sel.anchor.o === sel.focus.o);
-        if (collapsed) {
-          // Empty braces where the caret is, their code typed in place.
-          const res = await controller.current?.run({ cmd: 'insertEmptyField' });
-          const rect = res?.rects[0];
-          if (res && !res.error && rect) setFieldEdit({ rect, initial: '' });
-          else store.setState({ dialog: 'fieldCode' });
-          return;
-        }
-        const res = await controller.current?.run({ cmd: 'insertFieldFromSelection' });
-        if (res && !res.error && res.count === 0) store.setState({ dialog: 'fieldCode' });
-        view.current?.focus();
+      run: async () => {
+        const c = controller.current;
+        if (!c) return;
+        const left = await insertFieldBraces(c);
+        if (left.kind === 'type') setFieldEdit({ rect: left.rect, initial: '' });
+        else if (left.kind === 'dialog') store.setState({ dialog: 'fieldCode' });
+        if (left.kind !== 'type') view.current?.focus();
       },
     });
     // Content controls: properties, a picture for a picture control, Alt+Down opens the list.
@@ -4481,7 +4531,10 @@ function EditorInner({
       id: 'insert.autoText',
       shortcut: 'F3',
       isEnabled: (s) => hasDoc(s) && !s.edit?.story,
-      run: () => run({ cmd: 'expandAutoText' }),
+      run: () =>
+        acceptAutoText()
+          ? undefined
+          : run({ cmd: 'expandAutoText', language: i18nInstance.language }),
     });
     // Footnotes and endnotes (§17.11).
     r.register({
@@ -4594,6 +4647,21 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
       run: () => store.setState({ dialog: 'drawingSize' }),
     });
+    r.register({
+      id: 'picture.wrapOptions',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: () => store.setState({ dialog: 'drawingWrap' }),
+    });
+    r.register({
+      id: 'picture.wrapPoints',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing?.floating,
+      run: () => store.setState({ pointEdit: 'wrap' }),
+    });
+    r.register({
+      id: 'shape.editPoints',
+      isEnabled: (s) => hasDoc(s) && !!f(s)?.drawing,
+      run: () => store.setState({ pointEdit: 'outline' }),
+    });
     // Arrange (Layout / Picture tools): wrap, order, align, rotate the selected picture
     // (§20.4.2.3 anchor, §20.4.2.15–20.4.2.20 wrapping, relativeHeight, §20.1.7.6 xfrm).
     // They act on shapes, text boxes and groups too; what is in line with the text has no layer
@@ -4669,8 +4737,10 @@ function EditorInner({
     );
     // Embedded / linked workbooks (CORE-EMBED-001).
     registerObjectCommands(r, hasDoc, () => objectHub.get());
+    registerDocDrawCommands(r, drawHub);
     return r;
   }, [
+    acceptAutoText,
     showMacros,
     togglePaneShown,
     platform,
@@ -4685,6 +4755,7 @@ function EditorInner({
     printLayoutPdf,
     pictureHub,
     objectHub,
+    drawHub,
     recorder,
     translateLink,
     aiLink,
@@ -4832,6 +4903,17 @@ function EditorInner({
     },
     [store],
   );
+  /** Galleries of Shape Format and Picture Format shown on the page before they are applied. */
+  const pagesOnScreen = useCallback(
+    () => view.current?.scroller.getBoundingClientRect() ?? null,
+    [],
+  );
+  const drawingPreview = useDrawingPreview({
+    query: queryCommand,
+    boxOnScreen: pageBoxOnScreen,
+    viewport: pagesOnScreen,
+    edit: state.edit,
+  });
   /** The diagram's frame on screen (viewport px): where the engine laid it out. */
   const smartBox = useCallback(() => pageBoxOnScreen(docSmart?.frame), [pageBoxOnScreen, docSmart]);
   // The current shape's box (page points), marked inside the frame.
@@ -5235,7 +5317,8 @@ function EditorInner({
   const galleryCategory = state.edit?.control?.category ?? '';
   useEffect(() => {
     if (!dropOpen || !galleryControl) return;
-    void controller.current?.query({ cmd: 'buildingBlocks' }).then((r) => {
+    const language = i18nInstance.language;
+    void controller.current?.query({ cmd: 'buildingBlocks', language }).then((r) => {
       const list = r?.blocks?.list ?? [];
       const groups: Record<string, Parameters<typeof blocksOfGroup>[1]> = {
         'quick parts': 'quickParts',
@@ -5253,9 +5336,11 @@ function EditorInner({
         : list.filter((b) => b.gallery === galleryName);
       const inCategory = blocks.filter((b) => b.category === galleryCategory);
       if (galleryCategory && inCategory.length) blocks = inCategory;
-      setGalleryBlocks(blocks.map((b) => ({ key: b.key, name: b.name })));
+      setGalleryBlocks(
+        blocks.map((b) => ({ key: b.key, name: blockLabel(b, (k) => i18nInstance.t(k)) })),
+      );
     });
-  }, [dropOpen, galleryControl, galleryName, galleryCategory]);
+  }, [dropOpen, galleryControl, galleryName, galleryCategory, i18nInstance, i18nInstance.language]);
   const scrollerOf = () => view.current?.scroller;
   /** Client rectangle of a rectangle of a page (points), for overlays on the document. */
   const toClient: ToClient = (r) => {
@@ -5365,13 +5450,8 @@ function EditorInner({
     />
   );
   /** A click or a drag on the page draws the shape. */
-  const insertShape = (shape: (typeof DOC_SHAPES)[number]) => {
-    armDraw({
-      cmd: 'insertShape',
-      preset: shape.preset,
-      width: shape.size[0],
-      height: shape.size[1],
-    });
+  const insertShape = (id: string) => {
+    armDraw(shapeTool(id));
     focusDoc();
   };
   /** Header & Footer › Previous / Next: the nearest page showing another header or footer. */
@@ -5452,6 +5532,28 @@ function EditorInner({
       />,
     ),
   ];
+  // Hand drawing on the pages (Draw tab, CORE-INK-001).
+  const draw = useDocDraw({
+    t,
+    hub: drawHub,
+    enabled:
+      app === 'doc' &&
+      !!state.doc &&
+      state.viewMode === 'print' &&
+      !state.edit?.story &&
+      !state.security?.readOnly,
+    document: state.doc ? documentSeq : null,
+    pages: state.doc?.pages ?? NO_PAGES,
+    page: state.page,
+    zoom: state.zoom,
+    revision: state.layoutVersion,
+    views: drawViews,
+    run: runCommand,
+    read: queryCommand,
+    onTool: () => controller.current?.cancelDraw(),
+    focus: () => activeView()?.focus(),
+    notify: (key, params) => store.setState({ status: { kind: 'info', key, params } }),
+  });
   /** What the Design … View tabs are built from (docRibbonTabs.tsx). */
   const docRibbon: DocRibbonContext = {
     t,
@@ -5495,11 +5597,13 @@ function EditorInner({
   };
   // The callbacks of the context read refs when a command runs, never while rendering.
   /* eslint-disable react-hooks/refs */
+  const review = reviewTab(docRibbon);
   const docTabs = {
     design: designTab(docRibbon),
     layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
     references: referencesTab(docRibbon),
-    review: reviewTab(docRibbon),
+    review: { ...review, groups: [...review.groups, inkGroup(docRibbon)] },
+    draw: docDrawTab(docRibbon, draw.state),
     view: viewTab(docRibbon),
     searchOnly: searchOnlyTab(docRibbon),
   };
@@ -5515,6 +5619,7 @@ function EditorInner({
               (await queryCommand({ cmd: 'pictureArtisticPreviews', size: 96 }))?.picture
                 ?.previews ?? null,
             onResize: (width, height) => void runFocus({ cmd: 'pictureSize', width, height }),
+            preview: drawingPreview.show,
           }),
         },
       ]
@@ -5539,16 +5644,21 @@ function EditorInner({
       ? [
           shapeTab(docRibbon, {
             onShape: insertShape,
-            steps: (cmds) => {
+            preview: drawingPreview.show,
+            onPictureFill: () =>
               void (async () => {
-                await controller.current?.atomic(async (s) => {
-                  const since = (await s.run({ cmd: 'historyLen' }))?.count;
-                  for (const cmd of cmds) await s.run(cmd);
-                  if (since !== undefined) await s.run({ cmd: 'mergeHistory', since });
-                });
-                view.current?.focus();
-              })();
-            },
+                try {
+                  const file = await platform.files.openFile(['.png', '.jpg', '.jpeg', '.gif']);
+                  if (file) await runFocus({ cmd: 'shapePictureFill', data: toBase64(file.bytes) });
+                } catch (e) {
+                  fail('errors.open', e);
+                }
+              })(),
+            loadWarps: async () =>
+              (await queryCommand({ cmd: 'textWarpPreviews' }))?.textWarps ?? [],
+            loadPatterns: async () =>
+              (await queryCommand({ cmd: 'patternFills' }))?.patternFills ?? null,
+            steps: (cmds) => void runFocus({ cmd: 'drawingSteps', steps: cmds }),
           }),
         ]
       : [];
@@ -6255,6 +6365,7 @@ function EditorInner({
         },
       ],
     },
+    docTabs.draw,
     docTabs.design,
     docTabs.layout,
     docTabs.references,
@@ -6291,6 +6402,7 @@ function EditorInner({
               'commands.insert.formProperties',
               <SlidersHorizontal size={SMALL} />,
             ),
+            s('insert.formShading', 'commands.insert.formShading', <PaintBucket size={SMALL} />),
             item(
               'review.protectForms',
               'commands.review.protectForms',
@@ -7017,6 +7129,7 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
+            {draw.layer}
             {splitOn && (
               <>
                 <div
@@ -7095,6 +7208,15 @@ function EditorInner({
                 pages={state.doc.pages}
                 start={state.page}
                 renderPage={renderThumb}
+                layout={async (column, page) => {
+                  sentLayout.current = 'read';
+                  const r = await controller.current?.run({
+                    cmd: 'setViewLayout',
+                    ...(column ? { mode: 'read', ...column } : { mode: 'print' }),
+                    anchorPage: page,
+                  });
+                  return r?.anchorPage ?? page;
+                }}
                 onExit={(page) => {
                   const back = beforeRead.current;
                   store.setState({ viewMode: back === 'read' ? 'print' : back });
@@ -7163,6 +7285,7 @@ function EditorInner({
             {state.panel === 'xmlMapping' && state.doc && (
               <XmlMappingPane
                 run={runCommand}
+                edit={state.edit}
                 control={state.edit?.control ?? null}
                 pickFile={async () => (await platform.files.openFile(['.xml']))?.bytes ?? null}
                 onClose={closePanel}
@@ -7192,24 +7315,38 @@ function EditorInner({
             )}
             {picture.dialogs}
             {objects.dialogs}
-            {state.dialog === 'picturePosition' && (
-              <PicturePositionDialog
-                format={fs}
+            {drawingPreview.overlay}
+            {state.pointEdit && (
+              <EditPointsOverlay
+                key={state.pointEdit}
+                of={state.pointEdit}
+                query={queryCommand}
                 run={runCommand}
-                language={state.language}
-                onClose={closeDialog}
+                boxOnScreen={pageBoxOnScreen}
+                viewport={pagesOnScreen}
+                edit={state.edit}
+                onHistory={(cmd) => void runCommand({ cmd })}
+                onError={(code) => fail('drawingPoints.failed', code)}
+                onExit={() => {
+                  store.setState({ pointEdit: null });
+                  focusDoc();
+                }}
               />
             )}
-            {state.dialog === 'drawingSize' && fs?.drawing && (
-              <DrawingSizeDialog
-                drawing={fs.drawing}
-                turns={!fs.groupTools}
-                onReset={
-                  fs.pictureTools
-                    ? () => void registry.execute('picture.resetSize', store.getState())
-                    : undefined
+            {(state.dialog === 'picturePosition' ||
+              state.dialog === 'drawingWrap' ||
+              state.dialog === 'drawingSize') && (
+              <DrawingLayoutDialog
+                tab={
+                  state.dialog === 'drawingSize'
+                    ? 'size'
+                    : state.dialog === 'drawingWrap'
+                      ? 'wrap'
+                      : 'position'
                 }
                 run={runCommand}
+                query={queryCommand}
+                onError={(code) => fail('drawingLayout.failed', code)}
                 language={state.language}
                 onClose={closeDialog}
               />
@@ -7430,6 +7567,7 @@ function EditorInner({
                   getMedia: platform.engine.getMedia.bind(platform.engine),
                 }}
                 initial={{ current: state.edit?.caret?.page ?? state.page }}
+                allowSelection={hasSelection && !state.edit?.story}
                 onPrint={(pdf) => platform.print.printPdf(pdf, state.doc?.name ?? '')}
                 onClose={() => setPrintOpen(false)}
                 fail={(e) => fail('errors.export', e)}
@@ -7525,6 +7663,17 @@ function EditorInner({
                 }}
               />
             )}
+            {autoText.tip && !state.edit?.story && (
+              <AutoTextTip
+                tip={autoText.tip}
+                caret={state.edit?.caret ?? null}
+                toClient={toClient}
+                onAccept={() => {
+                  acceptAutoText();
+                  focusDoc();
+                }}
+              />
+            )}
             {fieldEdit && (
               <FieldCodeEditor
                 key={`${fieldEdit.rect.page}:${fieldEdit.rect.x}:${fieldEdit.rect.y}`}
@@ -7587,6 +7736,15 @@ function EditorInner({
                   closeDialog();
                   void insertFieldAsking(instr);
                 }}
+                onInclude={(kind, bookmark) => {
+                  closeDialog();
+                  void includeFile(platform.files, runCommand, kind, bookmark)
+                    .then((r) => {
+                      if (r?.error) fail(includeError(r.error), r.error);
+                      view.current?.focus();
+                    })
+                    .catch((e) => fail('errors.open', e));
+                }}
               />
             )}
             {state.dialog === 'onlineVideo' && (
@@ -7640,12 +7798,17 @@ function EditorInner({
               />
             )}
             {state.dialog === 'defineList' && (
-              <DefineListDialog
-                onClose={closeDialog}
-                onApply={(levels, apply) => {
-                  closeDialog();
-                  void runFocus({ cmd: 'defineList', levels, apply });
-                }}
+              <ListFromCaret query={queryCommand} run={runCommand} onClose={closeDialog} />
+            )}
+            {balloon && (
+              <BalloonThread
+                key={balloon.id}
+                at={balloon}
+                review={state.review}
+                run={runCommand}
+                language={state.language}
+                people={platform.people}
+                onClose={closeBalloon}
               />
             )}
             {screenClip && (
@@ -7940,6 +8103,9 @@ function EditorInner({
             )}
             {state.dialog === 'mergeRecipients' && (
               <RecipientsDialog merge={state.merge} run={runCommand} onClose={closeDialog} />
+            )}
+            {state.dialog === 'mergeRules' && (
+              <MergeRulesDialog run={runCommand} onClose={closeDialog} />
             )}
             {state.dialog === 'mergeRule' && (
               <RuleDialog

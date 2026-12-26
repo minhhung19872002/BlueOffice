@@ -7,6 +7,7 @@ export {
   type PeerMark,
   type PageMode,
   type StoryFrame,
+  type ObjectTurn,
 } from './DocumentView';
 export { drawFormattingMarks, markSymbol, MARK_COLOR, type MarkCanvas } from './marks';
 export {

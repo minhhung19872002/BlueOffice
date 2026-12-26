@@ -7,6 +7,7 @@ import {
   useRef,
   type ComponentType,
   type ReactElement,
+  type ReactNode,
 } from 'react';
 
 /**
@@ -96,9 +97,15 @@ function forwarders(value: unknown, path: Path, latest: () => unknown, depth = 0
   }
   if (isValidElement(value)) {
     const props = value.props as Record<string, unknown>;
-    const next = forwarders(props, path, latest, depth + 1);
+    const next = forwarders(props, path, latest, depth + 1) as Record<string, unknown>;
     // `ref` stays as it is (callback refs are called by React, not by the component).
-    return next === props ? value : cloneElement(value, next as Record<string, unknown>);
+    if (next === props) return value;
+    // Children written one after the other in JSX need no keys; passed as arguments again (not
+    // as a new array) React does not take them for a list and does not ask for keys.
+    const children = next.children;
+    return Array.isArray(children) && children !== props.children
+      ? cloneElement(value, next, ...(children as ReactNode[]))
+      : cloneElement(value, next);
   }
   if (!isPlain(value)) return value;
   let changed = false;

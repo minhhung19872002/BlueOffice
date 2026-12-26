@@ -558,6 +558,35 @@ fn package_copies_local_linked_clips_only() {
     assert!(links.contains("missing.mp4"), "{links}");
     assert!(links.contains("-> media/narration.wav"), "{links}");
     assert!(!links.contains("clips/intro.mp4"), "{links}");
+    // The packaged deck links the moved clip at its new place; the open deck does not change.
+    let targets = |e: &Engine| -> Vec<String> {
+        let rels = &e.presentation().unwrap().slides[0].info.rels;
+        rels.iter()
+            .filter(|r| r.external)
+            .map(|r| r.target.clone())
+            .collect()
+    };
+    let name = (0..z.len())
+        .map(|i| z.by_index(i).unwrap().name().unwrap().into_owned())
+        .find(|n| n.ends_with(".pptx"))
+        .unwrap();
+    let packed = read(&mut z, &name);
+    if let Ok(dir) = std::env::var("BO_EXPORT_OUT") {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join("packed.pptx"), &packed).unwrap();
+    }
+    let mut again = Engine::with_bundled_fonts();
+    again.open(&packed, "packed.pptx").unwrap();
+    assert_eq!(
+        targets(&again),
+        [
+            "clips/intro.mp4",
+            "media/narration.wav",
+            "https://example.com/remote.mp4",
+            "missing.mp4"
+        ]
+    );
+    assert!(targets(&e)[1].starts_with("file:///"));
     // Through the JSON bridge (web, desktop) nothing is read.
     let zip = e.export_slides_json(r#"{"kind":"package"}"#).unwrap();
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();

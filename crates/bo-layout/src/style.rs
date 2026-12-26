@@ -589,6 +589,11 @@ pub struct ListCounters {
 }
 
 impl ListCounters {
+    /// Current values of an abstract definition's levels (0: not counted yet).
+    pub fn values(&self, abstract_id: i32) -> [i32; 9] {
+        self.counters.get(&abstract_id).copied().unwrap_or_default()
+    }
+
     /// Advance the counter for `n` and return the label text and level run props.
     pub fn next(&mut self, doc: &Document, n: NumRef) -> Option<(String, RunProps, String)> {
         // One lookup of the instance and its abstract definition (§17.9.15 num,

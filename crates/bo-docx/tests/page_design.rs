@@ -282,3 +282,37 @@ fn borders_do_not_surround_settings_round_trip() {
     let settings = part(&write_docx(&again).unwrap(), "/word/settings.xml");
     assert!(!settings.contains("bordersDoNotSurround"), "{settings}");
 }
+
+/// §17.15.1.20 clrSchemeMapping: a document may show its text in the light colour on the dark
+/// one; the element stays in the settings part.
+#[test]
+fn the_colour_scheme_mapping_applies_to_theme_colours() {
+    let mut p = Package::read(&sample(), &Limits::default()).unwrap();
+    let settings = part(&sample(), "/word/settings.xml").replace(
+        "</w:settings>",
+        r#"<w:clrSchemeMapping w:bg1="dark1" w:t1="light1" w:bg2="light2" w:t2="dark2" w:accent1="accent1"/></w:settings>"#,
+    );
+    p.put_part("/word/settings.xml", settings.into_bytes());
+    let mut doc = read_docx(&p.write().unwrap()).unwrap();
+    assert_eq!(
+        doc.design.color_map,
+        [
+            ("background1".to_owned(), "dark1".to_owned()),
+            ("text1".to_owned(), "light1".to_owned()),
+        ]
+    );
+    doc.design.theme_colors = vec![
+        ("dk1".into(), Color::from_hex("101010").unwrap()),
+        ("lt1".into(), Color::from_hex("F0F0F0").unwrap()),
+    ];
+    let props = bo_model::RunProps {
+        theme_color: Some(bo_model::theme_color::ThemeColorRef {
+            name: "text1".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_eq!(doc.run_color(&props), Color::from_hex("F0F0F0"));
+    let out = write_docx(&doc).unwrap();
+    assert!(part(&out, "/word/settings.xml").contains(r#"<w:clrSchemeMapping w:bg1="dark1""#));
+}

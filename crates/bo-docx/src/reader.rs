@@ -17,12 +17,12 @@ use bo_model::{
     CellProps, CellPropsChange, CellVAlign, Color, ColumnDef, Columns, Comment, ContentControl,
     ControlKind, Document, DropCap, Emu, FrameProps, GridChange, HalfPoints, HeaderFooter,
     HeightRule, Image, Lang, Level, LineNumberRestart, LineNumbering, LineSpacing, NotePos,
-    NoteProps, NoteRestart, Num, NumFormat, NumRef, Numbering, PageBorder, PageBorderDisplay,
-    PageBorders, ParaProps, ParaPropsChange, Paragraph, Raw, RevMark, RevisionInfo, Row,
-    RowPropsChange, Run, RunContent, RunProps, RunPropsChange, Section, SectionBreak,
-    SourcePackage, Style, StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table, TableFloat,
-    TableProps, TablePropsChange, TableWidth, TextDirection, ThemeFonts, Twips, Underline, VMerge,
-    VertAlign, Wrap, WrapText,
+    NoteProps, NoteRestart, Num, NumFormat, NumRef, NumStyleLink, Numbering, PageBorder,
+    PageBorderDisplay, PageBorders, ParaProps, ParaPropsChange, Paragraph, Raw, RevMark,
+    RevisionInfo, Row, RowPropsChange, Run, RunContent, RunProps, RunPropsChange, Section,
+    SectionBreak, SourcePackage, Style, StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table,
+    TableFloat, TableProps, TablePropsChange, TableWidth, TextDirection, ThemeFonts, Twips,
+    Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 use bo_opc::xml::{attr, unescape, XmlReader};
 use bo_opc::{Limits, Package, Relationship, TargetMode, REL_OFFICE_DOCUMENT, REL_STYLES};
@@ -223,6 +223,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
             doc.design.borders_do_not_surround_header,
             doc.design.borders_do_not_surround_footer,
         ),
+        do_not_shade_form_data: doc.design.do_not_shade_form_data,
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -254,7 +255,7 @@ fn read_comments(
     let mut root = String::new();
     loop {
         match r.read()? {
-            Event::Start(e) => match name(&e).as_slice() {
+            Event::Start(e) => match name(&e) {
                 // §17.13.4.2 comment
                 b"comment" => {
                     let mut c = Comment {
@@ -374,8 +375,8 @@ fn capture(r: &mut XmlReader<'_>, is_start: bool, before: usize) -> Result<Raw> 
     Ok(Raw::new(r.slice(before, r.pos()), 0))
 }
 
-fn name(e: &BytesStart<'_>) -> Vec<u8> {
-    e.local_name().as_ref().as_bytes().to_vec()
+fn name<'e>(e: &'e BytesStart<'_>) -> &'e [u8] {
+    e.local_name().into_inner().as_bytes()
 }
 
 fn on_off(e: &BytesStart<'_>) -> bool {
@@ -391,7 +392,23 @@ fn on_off_value(v: &str) -> bool {
 fn twips(e: &BytesStart<'_>, a: &[u8]) -> Option<Twips> {
     attr(e, a)
         .and_then(|v| v.parse::<f64>().ok())
-        .map(|v| Twips(v as i32))
+        .map(|v| measure(v as i64))
+}
+
+/// The first number of a list level (§17.9.25 start, §17.9.26 startOverride), held to a range
+/// that can be counted up from (Word accepts 0 to 32 767).
+fn first_number(e: &BytesStart<'_>) -> i32 {
+    int(e, b"val")
+        .unwrap_or(1)
+        .clamp(-MAX_MAGNITUDE, MAX_MAGNITUDE) as i32
+}
+
+/// Largest number kept; in twips over 17 m (Word accepts 31 680). Larger values only
+/// come from damaged files, and sums of them would not fit an `i32`.
+const MAX_MAGNITUDE: i64 = 1_000_000;
+
+fn measure(v: i64) -> Twips {
+    Twips(v.clamp(-MAX_MAGNITUDE, MAX_MAGNITUDE) as i32)
 }
 
 fn int(e: &BytesStart<'_>, a: &[u8]) -> Option<i64> {
@@ -426,13 +443,13 @@ fn read_styles(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
     loop {
         let before = r.pos();
         match r.read()? {
-            Event::Start(e) => match name(&e).as_slice() {
+            Event::Start(e) => match name(&e) {
                 // §17.7.5.1 docDefaults
                 b"docDefaults" => children(&mut r, |r, e, s, _| {
                     if !s {
                         return Ok(true);
                     }
-                    match name(e).as_slice() {
+                    match name(e) {
                         b"rPrDefault" => {
                             children(r, |r, e, s, _| {
                                 if s && name(e) == b"rPr" {
@@ -489,7 +506,7 @@ fn read_style<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>, before: usize) -> R
     st.is_default = attr(e, b"default").is_some_and(|v| v == "1" || v == "true");
     st.custom = attr(e, b"customStyle").is_some_and(|v| on_off_value(&v));
     children(r, |r, e, s, at| {
-        match name(e).as_slice() {
+        match name(e) {
             b"name" => st.name = attr(e, b"val").unwrap_or_default(),
             b"basedOn" => st.based_on = attr(e, b"val"),
             b"next" => st.next = attr(e, b"val"),
@@ -519,7 +536,7 @@ fn read_style<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>, before: usize) -> R
                 let kind = attr(e, b"type").as_deref().and_then(TablePartKind::parse);
                 let mut part = TablePart::new(kind.unwrap_or(TablePartKind::Whole));
                 children(r, |r, e, s, _| {
-                    match name(e).as_slice() {
+                    match name(e) {
                         b"pPr" if s => part.ppr = read_ppr(r, None)?,
                         b"rPr" if s => part.rpr = read_rpr(r)?,
                         b"tcPr" if s => part.cell = read_tcpr(r)?,
@@ -555,15 +572,56 @@ fn read_style<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>, before: usize) -> R
     Ok(st)
 }
 
+/// One part of a table style read again from its verbatim XML (`w:tblStylePr`, or the
+/// style's own `w:tcPr`), with the children the model does not hold (`w:tblPr`, `w:trPr`).
+/// `None`: a part of an unknown type.
+pub(crate) fn reread_table_part(xml: &str) -> Option<(TablePart, Vec<(String, String)>)> {
+    let mut r = XmlReader::new(xml.as_bytes(), "styles");
+    let mut others = Vec::new();
+    let part = loop {
+        match r.read().ok()? {
+            Event::Start(e) if name(&e) == b"tcPr" => {
+                let mut part = TablePart::new(TablePartKind::Whole);
+                part.cell = read_tcpr(&mut r).ok()?;
+                break part;
+            }
+            Event::Start(e) if name(&e) == b"tblStylePr" => {
+                let kind = attr(&e, b"type")
+                    .as_deref()
+                    .and_then(TablePartKind::parse)?;
+                let mut part = TablePart::new(kind);
+                children(&mut r, |r, e, s, at| {
+                    match name(e) {
+                        b"pPr" if s => part.ppr = read_ppr(r, None)?,
+                        b"rPr" if s => part.rpr = read_rpr(r)?,
+                        b"tcPr" if s => part.cell = read_tcpr(r)?,
+                        n => {
+                            let n = String::from_utf8_lossy(n).into_owned();
+                            others.push((n, capture(r, s, at)?.xml.to_string()));
+                        }
+                    }
+                    Ok(true)
+                })
+                .ok()?;
+                break part;
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    Some((part, others))
+}
+
 // ---------------------------------------------------------------- numbering
 
 /// ECMA-376 Part 1, §17.9 Numbering.
 fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
     let mut r = XmlReader::new(data, part);
     let mut n = Numbering::default();
+    let mut links: Vec<NumStyleLink> = Vec::new();
     loop {
         match r.read()? {
-            Event::Start(e) => match name(&e).as_slice() {
+            Event::Start(e) => match name(&e) {
                 // §17.9.1 abstractNum
                 b"abstractNum" => {
                     let id = int(&e, b"abstractNumId").unwrap_or(0) as i32;
@@ -572,6 +630,17 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
                         if s && name(e) == b"lvl" {
                             levels.push(read_level(r, e)?);
                             return Ok(true);
+                        }
+                        // §17.9.27 styleLink, §17.9.21 numStyleLink.
+                        let link = name(e);
+                        if matches!(link, b"styleLink" | b"numStyleLink") {
+                            if let Some(style) = attr(e, b"val").filter(|v| !v.is_empty()) {
+                                links.push(NumStyleLink {
+                                    abstract_id: id,
+                                    style,
+                                    definition: link == b"styleLink",
+                                });
+                            }
                         }
                         Ok(!s)
                     })?;
@@ -583,13 +652,13 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
                     let mut abstract_id = 0;
                     let mut overrides = Vec::new();
                     children(&mut r, |r, e, s, _| {
-                        match name(e).as_slice() {
+                        match name(e) {
                             b"abstractNumId" => abstract_id = int(e, b"val").unwrap_or(0) as i32,
                             b"lvlOverride" if s => {
                                 let ilvl = int(e, b"ilvl").unwrap_or(0) as u8;
                                 children(r, |_, e, s, _| {
                                     if name(e) == b"startOverride" {
-                                        overrides.push((ilvl, int(e, b"val").unwrap_or(1) as i32));
+                                        overrides.push((ilvl, first_number(e)));
                                     }
                                     Ok(!s)
                                 })?;
@@ -612,6 +681,24 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
             _ => {}
         }
     }
+    // §17.9.21 numStyleLink: such a definition has no levels of its own, they are those of
+    // the numbering style.
+    for l in links.iter().filter(|l| !l.definition) {
+        let levels = links
+            .iter()
+            .find(|d| d.definition && d.style == l.style)
+            .and_then(|d| n.abstracts.iter().find(|a| a.id == d.abstract_id))
+            .map(|a| a.levels.clone());
+        if let (Some(levels), Some(a)) = (
+            levels,
+            n.abstracts
+                .iter_mut()
+                .find(|a| a.id == l.abstract_id && a.levels.is_empty()),
+        ) {
+            a.levels = levels;
+        }
+    }
+    n.style_links = links;
     Ok(n)
 }
 
@@ -631,8 +718,8 @@ fn read_level<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>) -> Result<Level> {
         is_lgl: false,
     };
     children(r, |r, e, s, _| {
-        match name(e).as_slice() {
-            b"start" => l.start = int(e, b"val").unwrap_or(1) as i32,
+        match name(e) {
+            b"start" => l.start = first_number(e),
             b"numFmt" => l.format = NumFormat::parse(&attr(e, b"val").unwrap_or_default()),
             b"lvlText" => l.text = attr(e, b"val").unwrap_or_default(),
             b"lvlJc" => l.align = align(attr(e, b"val").as_deref()).unwrap_or_default(),
@@ -665,7 +752,7 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
         match r.read()? {
             // §17.11.11 footnotePr / §17.11.4 endnotePr (document-wide, CT_FtnDocProps /
             // CT_EdnDocProps: the separator references they hold are not needed).
-            Event::Start(e) if matches!(name(&e).as_slice(), b"footnotePr" | b"endnotePr") => {
+            Event::Start(e) if matches!(name(&e), b"footnotePr" | b"endnotePr") => {
                 let np = read_note_pr(&mut r)?;
                 if name(&e) == b"footnotePr" {
                     doc.footnote_pr = np;
@@ -673,7 +760,7 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                     doc.endnote_pr = np;
                 }
             }
-            Event::Start(e) | Event::Empty(e) => match name(&e).as_slice() {
+            Event::Start(e) | Event::Empty(e) => match name(&e) {
                 b"defaultTabStop" => doc.default_tab_stop = twips(&e, b"val"),
                 b"evenAndOddHeaders" => doc.even_and_odd_headers = on_off(&e),
                 // §17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop, §17.15.1.13
@@ -701,6 +788,22 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 b"bordersDoNotSurroundFooter" => {
                     doc.design.borders_do_not_surround_footer = on_off(&e);
                 }
+                // §17.15.1.20 clrSchemeMapping
+                b"clrSchemeMapping" => {
+                    let attrs: Vec<(String, String)> = e
+                        .attributes()
+                        .flatten()
+                        .map(|a| {
+                            let key = a.key.local_name().into_inner().to_owned();
+                            (key, a.value.to_string())
+                        })
+                        .collect();
+                    doc.design.color_map = bo_model::theme_color::scheme_map(
+                        attrs.iter().map(|(k, v)| (k.as_str(), v.as_str())),
+                    );
+                }
+                // §17.15.1 doNotShadeFormData (CT_OnOff)
+                b"doNotShadeFormData" => doc.design.do_not_shade_form_data = on_off(&e),
                 // §17.15.1.29 documentProtection
                 b"documentProtection" => {
                     doc.protection = Some(crate::forms::read_protection(&e));
@@ -736,7 +839,7 @@ fn read_notes(
     let mut notice = None;
     loop {
         match r.read()? {
-            Event::Start(e) => match name(&e).as_slice() {
+            Event::Start(e) => match name(&e) {
                 b"footnote" | b"endnote" => {
                     let id = int(&e, b"id").unwrap_or(0) as i32;
                     // §17.18.33 ST_FtnEdn: separator, continuationSeparator,
@@ -919,7 +1022,7 @@ fn read_block<'a>(
     if name(e) == b"sdt" {
         return read_sdt_block(r, ctx, media, before, sect);
     }
-    Ok(vec![match name(e).as_slice() {
+    Ok(vec![match name(e) {
         b"p" => {
             let mut p = read_paragraph(r, ctx, media, sect)?;
             p.src = Some(Raw::new(r.slice(before, r.pos()), p.content_fingerprint()));
@@ -948,7 +1051,7 @@ fn read_sdt_block(
     }
     let mut cc = None;
     let mut inner: Option<Vec<Block>> = None;
-    children(r, |r, e, s, at| match name(e).as_slice() {
+    children(r, |r, e, s, at| match name(e) {
         b"sdtPr" => {
             let raw = capture(r, s, at)?;
             cc = Some(parse_sdt_pr(&raw.xml, true));
@@ -1047,6 +1150,7 @@ pub(crate) fn parse_sdt_pr(xml: &str, block: bool) -> ContentControl {
             .and_then(char::from_u32)
             .unwrap_or(default)
     };
+    let repeating = pr.elements().any(|c| c.local() == "repeatingSection");
     for c in pr.elements() {
         match c.local() {
             "id" => cc.id = val(c).and_then(|v| v.trim().parse().ok()),
@@ -1089,8 +1193,9 @@ pub(crate) fn parse_sdt_pr(xml: &str, block: bool) -> ContentControl {
                 };
             }
             // §17.5.2.6 dataBinding (w:xpath, w:prefixMappings, w:storeItemID); the w15
-            // variant ([MS-DOCX] w15:dataBinding) is kept in the XML only.
-            "dataBinding" if c.name.starts_with("w:") => {
+            // variant ([MS-DOCX] w15:dataBinding: the node-set of a repeating section) is kept
+            // in the XML only for other controls.
+            "dataBinding" if c.name.starts_with("w:") || repeating => {
                 cc.data_binding = attr_of(c, "xpath").map(|xpath| DataBinding {
                     xpath,
                     prefix_mappings: attr_of(c, "prefixMappings").unwrap_or_default(),
@@ -1177,7 +1282,7 @@ fn read_para_children(
     rc: &RunCtx,
 ) -> Result<()> {
     children(r, |r, e, s, before| {
-        match name(e).as_slice() {
+        match name(e) {
             b"pPr" if s => {
                 p.props = read_ppr(r, Some((ctx, &mut *media, &mut *sect)))?;
             }
@@ -1266,7 +1371,7 @@ fn read_para_children(
             // §17.5.2.31 sdt (run-level content control): its content between markers.
             b"sdt" if s => {
                 let mut started = false;
-                children(r, |r, e, s, at| match name(e).as_slice() {
+                children(r, |r, e, s, at| match name(e) {
                     b"sdtPr" => {
                         let raw = capture(r, s, at)?;
                         p.runs.push(Run {
@@ -1417,7 +1522,7 @@ fn read_run(
 ) -> Result<Run> {
     let mut run = Run::default();
     children(r, |r, e, s, before| {
-        match name(e).as_slice() {
+        match name(e) {
             b"rPr" if s => run.props = read_rpr(r)?,
             // §17.3.3.31 t, §17.3.3.7 delText (text of a deleted run)
             b"t" | b"delText" => {
@@ -1466,7 +1571,8 @@ fn read_run(
                     .contains(":wsp")
                     .then(|| drawing_shape(&raw.xml, ctx, media))
                     .flatten();
-                match drawing_group(&raw.xml, ctx, media)
+                match drawing_ink(&raw.xml, ctx, media)
+                    .or_else(|| drawing_group(&raw.xml, ctx, media))
                     .or(shape_first)
                     .or(img)
                     .or_else(|| drawing_shape(&raw.xml, ctx, media))
@@ -1481,7 +1587,8 @@ fn read_run(
             // (DrawingML choice or VML fallback), else verbatim.
             b"AlternateContent" if s => {
                 let raw = capture(r, true, before)?;
-                match drawing_group(&raw.xml, ctx, media)
+                match drawing_ink(&raw.xml, ctx, media)
+                    .or_else(|| drawing_group(&raw.xml, ctx, media))
                     .or_else(|| alternate_content_picture(&raw.xml, ctx, media))
                     .or_else(|| drawing_shape(&raw.xml, ctx, media))
                 {
@@ -1685,6 +1792,8 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
     let fp = if img.shape.is_some() {
         img.format = None;
         crate::shape::shape_fingerprint(&img)
+    } else if bo_model::ink::is_ink_name(&img.media) {
+        crate::ink::ink_fingerprint(&img)
     } else {
         // Adjustments and crop shape of the picture (CORE-PIC-001).
         let read_format = img.format.take();
@@ -1791,31 +1900,42 @@ fn txbx_blocks(
 
 /// A group of preset shapes with text (`wpg:wgp`, [MS-ODRAWXML] wordprocessingGroup) in the XML of
 /// a `w:drawing` or `mc:AlternateContent`: its shapes become the media of a shape group
-/// (`bo_model::diagram::group_name`, see the `group` module), drawn as they are. Other groups
-/// (pictures, canvases, custom geometry) keep the handling they had.
+/// (`bo_model::diagram::group_name`, see the `group` module), drawn as they are; a
+/// canvas (`wpc:wpc`, [MS-ODRAWXML] wordprocessingCanvas) becomes one too, see the `canvas` module.
+/// Others keep the handling they had.
 fn drawing_group(
     xml: &str,
     ctx: &Ctx<'_>,
     media: &mut BTreeMap<String, Arc<Vec<u8>>>,
 ) -> Option<Image> {
     use crate::shape::find_local;
-    if !xml.contains(":wgp") {
+    if !xml.contains(":wgp") && !xml.contains(":wpc") {
         return None;
     }
     let dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
-    if find_local(&dom, "wpc").is_some() {
-        return None;
-    }
-    let wgp = find_local(&dom, "wgp")?;
+    let canvas = find_local(&dom, "wpc");
     let mut pictures: Vec<String> = Vec::new();
+    let mut inks: Vec<(String, Arc<Vec<u8>>)> = Vec::new();
     let tree = {
         let mut blip = |rid: &str| {
             let name = ctx.target(rid)?;
-            ctx.pkg.part(&name)?;
+            let data = &ctx.pkg.part(&name)?.data;
+            if canvas.is_some() && crate::ink::is_ink(data) {
+                let key = ink_key(&name, data, ctx, media, &inks);
+                inks.push((key.clone(), Arc::new(data.clone())));
+                return Some(key);
+            }
             pictures.push(name.clone());
             Some(name)
         };
-        crate::group::drawing_from_wgp(wgp, &mut blip)?
+        if let Some(wpc) = canvas {
+            // §20.4.2.7 extent: the space of what is on the canvas.
+            let e = find_local(&dom, "extent")?;
+            let side = |a: &str| e.attr(a)?.parse::<i64>().ok().filter(|v| *v > 0);
+            crate::group::drawing_from_wpc(wpc, (side("cx")?, side("cy")?), &mut blip)?
+        } else {
+            crate::group::drawing_from_wgp(find_local(&dom, "wgp")?, &mut blip)?.into_bytes()
+        }
     };
     // Position and extent from the DrawingML container (§20.4.2.3 / §20.4.2.8).
     let mut r = XmlReader::new(xml.as_bytes(), &ctx.part);
@@ -1844,9 +1964,68 @@ fn drawing_group(
         }
         n += 1;
     };
-    media.insert(group.clone(), Arc::new(tree.into_bytes()));
+    media.insert(group.clone(), Arc::new(tree));
+    media.extend(inks);
     img.media = group;
     img.shape = None;
+    Some(img)
+}
+
+/// The media name of the ink part `name` holding `data`: its own, or one of ink's when it is none.
+fn ink_key(
+    name: &str,
+    data: &[u8],
+    ctx: &Ctx<'_>,
+    media: &BTreeMap<String, Arc<Vec<u8>>>,
+    more: &[(String, Arc<Vec<u8>>)],
+) -> String {
+    let mut key = name.to_owned();
+    let mut n = 1;
+    while !bo_model::ink::is_ink_name(&key)
+        || (key != name
+            && (ctx.pkg.part(&key).is_some()
+                || media.get(&key).is_some_and(|b| b.as_slice() != data)
+                || more.iter().any(|(k, b)| *k == key && b.as_slice() != data)))
+    {
+        key = bo_model::ink::ink_name("/word", n);
+        n += 1;
+    }
+    key
+}
+
+/// Ink (`w14:contentPart`) in the XML of a `w:drawing` or `mc:AlternateContent`: its InkML part
+/// is the frame's media (see the `ink` module).
+fn drawing_ink(
+    xml: &str,
+    ctx: &Ctx<'_>,
+    media: &mut BTreeMap<String, Arc<Vec<u8>>>,
+) -> Option<Image> {
+    let name_in_file = ctx.target(&crate::ink::content_part_rid(xml, &ctx.part)?)?;
+    let data = &ctx.pkg.part(&name_in_file)?.data;
+    if !crate::ink::is_ink(data) {
+        return None;
+    }
+    // Position and extent from the DrawingML container (§20.4.2.3 / §20.4.2.8).
+    let mut r = XmlReader::new(xml.as_bytes(), &ctx.part);
+    let mut img = loop {
+        match r.read().ok()? {
+            Event::Start(e) if name(&e) == b"drawing" => {
+                break read_drawing_frame(&mut r, ctx, media).ok()?;
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    if img.width.0 <= 0 || img.height.0 <= 0 {
+        return None;
+    }
+    let key = ink_key(&name_in_file, data, ctx, media, &[]);
+    media
+        .entry(key.clone())
+        .or_insert_with(|| Arc::new(data.clone()));
+    img.media = key;
+    img.shape = None;
+    img.format = None;
     Some(img)
 }
 
@@ -1859,7 +2038,7 @@ fn drawing_shape(
 ) -> Option<Image> {
     use crate::shape::{find_local, shape_from_wsp, vml_shape};
     let dom = bo_drawingml::dom::parse(xml.as_bytes(), &ctx.part).ok()?;
-    // Groups and canvases (wpg:wgp, wpc:wpc) are not modelled: use the VML fallback.
+    // Groups and canvases (wpg:wgp, wpc:wpc) not read above: use the VML fallback.
     let grouped = find_local(&dom, "wgp").is_some() || find_local(&dom, "wpc").is_some();
     let wsp = (!grouped).then(|| find_local(&dom, "wsp")).flatten();
     let mut img = if let Some(wsp) = wsp {
@@ -1995,6 +2174,7 @@ fn read_drawing_frame(
     let mut anchor: Option<Anchor> = None;
     let mut in_polygon = false;
     let mut in_align = false;
+    let mut percent = PercentReader::default();
     let mut axis = 0u8; // 1 = positionH, 2 = positionV
                         // SmartArt ([MS-ODRAWXML] dgm:relIds): data model part relationship id.
     let mut diagram_data: Option<String> = None;
@@ -2014,9 +2194,14 @@ fn read_drawing_frame(
                 if n == b"align" {
                     in_align = false;
                 }
+                percent.end(&n);
                 if r.depth() == end {
                     break;
                 }
+                continue;
+            }
+            Event::Text(t) if percent.wants_text() => {
+                percent.text(unescape(t.as_ref()).trim());
                 continue;
             }
             Event::Text(t) if axis != 0 => {
@@ -2042,8 +2227,16 @@ fn read_drawing_frame(
             Event::Eof => return Err(r.err("unexpected EOF in w:drawing").into()),
             _ => continue,
         };
-        let _ = is_start;
-        match name(&e).as_slice() {
+        if is_start {
+            percent.start(name(&e), attr(&e, b"relativeFrom"));
+        }
+        match name(&e) {
+            // §20.1.2.2.19 graphicFrameLocks (Lock aspect ratio)
+            b"graphicFrameLocks" => {
+                img.set_lock_aspect(
+                    attr(&e, b"noChangeAspect").map(|v| matches!(v.as_str(), "1" | "true")),
+                );
+            }
             // §20.4.2.3 anchor
             b"anchor" => {
                 anchor = Some(Anchor {
@@ -2054,6 +2247,13 @@ fn read_drawing_frame(
                     relative_height: attr(&e, b"relativeHeight")
                         .and_then(|v| v.trim().parse().ok())
                         .unwrap_or(0),
+                    flags: bo_model::AnchorFlags {
+                        locked: attr(&e, b"locked").is_some_and(|v| v == "1" || v == "true"),
+                        no_overlap: attr(&e, b"allowOverlap")
+                            .is_some_and(|v| v == "0" || v == "false"),
+                        out_of_cell: attr(&e, b"layoutInCell")
+                            .is_some_and(|v| v == "0" || v == "false"),
+                    },
                     ..Default::default()
                 });
             }
@@ -2071,7 +2271,7 @@ fn read_drawing_frame(
             }
             b"wrapSquare" | b"wrapTight" | b"wrapThrough" | b"wrapTopAndBottom" | b"wrapNone" => {
                 if let Some(a) = anchor.as_mut() {
-                    a.wrap = match name(&e).as_slice() {
+                    a.wrap = match name(&e) {
                         b"wrapSquare" => Wrap::Square,
                         b"wrapTight" => Wrap::Tight,
                         b"wrapThrough" => Wrap::Through,
@@ -2212,6 +2412,7 @@ fn read_drawing_frame(
         }
     }
     img.anchor = anchor;
+    percent.finish(&mut img);
     // SmartArt: show the pre-rendered drawing ([MS-ODRAWXML] §2.3.2 diagramDrawing,
     // referenced by `dsp:dataModelExt/@relId` of the data model part).
     if img.media.is_empty() {
@@ -2234,6 +2435,77 @@ fn read_drawing_frame(
     Ok(img)
 }
 
+/// Percentages of a floating object while its frame is read ([MS-DOCX] `wp14:pctPosHOffset`,
+/// `pctPosVOffset`, `sizeRelH` / `pctWidth`, `sizeRelV` / `pctHeight`). A position stands in an
+/// `mc:Choice`; its `mc:Fallback` has the offset from the page, which the anchor keeps.
+#[derive(Default)]
+struct PercentReader {
+    from: String,
+    open: Option<&'static str>,
+    found: bo_model::relative::Percents,
+}
+
+impl PercentReader {
+    fn start(&mut self, el: &[u8], relative: Option<String>) {
+        match el {
+            b"positionH" | b"positionV" | b"sizeRelH" | b"sizeRelV" => {
+                self.from = relative.unwrap_or_else(|| "margin".into());
+            }
+            b"pctPosHOffset" => self.open = Some("x"),
+            b"pctPosVOffset" => self.open = Some("y"),
+            b"pctWidth" => self.open = Some("width"),
+            b"pctHeight" => self.open = Some("height"),
+            _ => {}
+        }
+    }
+
+    fn end(&mut self, el: &[u8]) {
+        if el.starts_with(b"pct") {
+            self.open = None;
+        }
+    }
+
+    fn wants_text(&self) -> bool {
+        self.open.is_some()
+    }
+
+    fn text(&mut self, v: &str) {
+        let Ok(value) = v.parse::<i32>() else { return };
+        let p = Some(bo_model::relative::Percent {
+            relative: self.from.clone(),
+            value,
+            gave: Emu(0),
+        });
+        match self.open {
+            Some("x") => self.found.x = p,
+            Some("y") => self.found.y = p,
+            // A size of 0 % is how the reference says that the size is not relative.
+            Some("width") if value > 0 => self.found.width = p,
+            Some("height") if value > 0 => self.found.height = p,
+            _ => {}
+        }
+    }
+
+    fn finish(self, img: &mut Image) {
+        let mut p = self.found;
+        let (w, h) = (img.width, img.height);
+        let Some(a) = img.anchor.as_mut().filter(|_| !p.is_empty()) else {
+            return;
+        };
+        for (p, gave) in [
+            (&mut p.width, w),
+            (&mut p.height, h),
+            (&mut p.x, a.x),
+            (&mut p.y, a.y),
+        ] {
+            if let Some(p) = p {
+                p.gave = gave;
+            }
+        }
+        a.percent = Some(Box::new(p));
+    }
+}
+
 // ---------------------------------------------------------------- properties
 
 type SectCtx<'c, 'p> = (
@@ -2246,7 +2518,7 @@ type SectCtx<'c, 'p> = (
 fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<ParaProps> {
     let mut p = ParaProps::default();
     children(r, |r, e, s, before| {
-        match name(e).as_slice() {
+        match name(e) {
             b"pStyle" => p.style = attr(e, b"val"), // §17.3.1.27
             b"keepNext" => p.keep_next = Some(on_off(e)),
             b"keepLines" => p.keep_lines = Some(on_off(e)),
@@ -2304,7 +2576,7 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
             b"numPr" if s => {
                 let (mut id, mut lvl) = (None, 0u8);
                 children(r, |_, e, s, _| {
-                    match name(e).as_slice() {
+                    match name(e) {
                         b"numId" => id = int(e, b"val"),
                         b"ilvl" => lvl = int(e, b"val").unwrap_or(0).clamp(0, 8) as u8,
                         _ => {}
@@ -2339,7 +2611,7 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
                 p.space_before = twips(e, b"before").or(p.space_before);
                 p.space_after = twips(e, b"after").or(p.space_after);
                 if let Some(line) = int(e, b"line") {
-                    let line = line as i32;
+                    let line = measure(line).0;
                     p.line_spacing = Some(match attr(e, b"lineRule").as_deref() {
                         Some("exact") => LineSpacing::Exact(Twips(line.abs())),
                         Some("atLeast") => LineSpacing::AtLeast(Twips(line.abs())),
@@ -2415,12 +2687,12 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
                 let mut last = tag_end;
                 children(r, |r, e, s, at| {
                     let n = name(e);
-                    if matches!(n.as_slice(), b"ins" | b"del" | b"moveFrom" | b"moveTo") {
+                    if matches!(n, b"ins" | b"del" | b"moveFrom" | b"moveTo") {
                         let mark = RevMark {
                             info: rev_info(e),
-                            moved: matches!(n.as_slice(), b"moveFrom" | b"moveTo"),
+                            moved: matches!(n, b"moveFrom" | b"moveTo"),
                         };
-                        if matches!(n.as_slice(), b"ins" | b"moveTo") {
+                        if matches!(n, b"ins" | b"moveTo") {
                             p.mark_ins = Some(mark);
                         } else {
                             p.mark_del = Some(mark);
@@ -2428,13 +2700,13 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
                         if s {
                             r.skip_element()?;
                         }
-                    } else if n.as_slice() == b"lang" {
+                    } else if n == b"lang" {
                         // §17.3.2.20 lang of the paragraph mark.
                         p.mark_lang = Some(read_lang(e));
                         if s {
                             r.skip_element()?;
                         }
-                    } else if n.as_slice() == b"noProof" {
+                    } else if n == b"noProof" {
                         // §17.3.2.21 noProof of the paragraph mark.
                         p.mark_no_proof = Some(on_off(e));
                         if s {
@@ -2509,7 +2781,7 @@ fn read_borders_diag(r: &mut XmlReader<'_>) -> Result<(Borders, [Option<Border>;
     let mut d: [Option<Border>; 2] = [None, None];
     children(r, |_, e, s, _| {
         let v = Some(read_border(e));
-        match name(e).as_slice() {
+        match name(e) {
             b"tl2br" => d[0] = v,
             b"tr2bl" => d[1] = v,
             b"top" => b.top = v,
@@ -2548,7 +2820,7 @@ fn read_rpr(r: &mut XmlReader<'_>) -> Result<RunProps> {
             p.effects = (!fx.is_empty()).then(|| Box::new(fx));
             return Ok(true);
         }
-        match name(e).as_slice() {
+        match name(e) {
             b"rStyle" => p.style = attr(e, b"val"),
             // §17.3.2.26 rFonts
             b"rFonts" => {
@@ -2712,7 +2984,7 @@ fn table_width(e: &BytesStart<'_>) -> Option<TableWidth> {
             }
         }
         Some("auto" | "nil") => Some(TableWidth::Auto),
-        _ => Some(TableWidth::Dxa(Twips(w as i32))),
+        _ => Some(TableWidth::Dxa(measure(w))),
     }
 }
 
@@ -2720,7 +2992,7 @@ fn table_width(e: &BytesStart<'_>) -> Option<TableWidth> {
 fn read_tblpr(r: &mut XmlReader<'_>) -> Result<TableProps> {
     let mut t = TableProps::default();
     children(r, |r, e, s, before| {
-        match name(e).as_slice() {
+        match name(e) {
             b"tblStyle" => t.style = attr(e, b"val"),
             b"tblW" => t.width = table_width(e),
             b"jc" => t.align = align(attr(e, b"val").as_deref()),
@@ -2775,7 +3047,7 @@ fn read_tblpr(r: &mut XmlReader<'_>) -> Result<TableProps> {
                 let (mut l, mut rr) = (Twips(108), Twips(108));
                 let (mut top, mut bottom) = (None, None);
                 children(r, |_, e, s, _| {
-                    match name(e).as_slice() {
+                    match name(e) {
                         b"left" | b"start" => l = twips(e, b"w").unwrap_or(l),
                         b"right" | b"end" => rr = twips(e, b"w").unwrap_or(rr),
                         b"top" => top = twips(e, b"w"),
@@ -2806,11 +3078,11 @@ fn read_table(
 ) -> Result<Table> {
     let mut t = Table::default();
     children(r, |r, e, s, _| {
-        match name(e).as_slice() {
+        match name(e) {
             b"tblPr" if s => t.props = read_tblpr(r)?,
             b"tblGrid" if s => {
                 children(r, |r, e, s, _| {
-                    match name(e).as_slice() {
+                    match name(e) {
                         b"gridCol" => t.grid.push(twips(e, b"w").unwrap_or(Twips(0))),
                         // §17.13.5.33 tblGridChange: the previous tblGrid.
                         b"tblGridChange" if s => {
@@ -2869,10 +3141,10 @@ fn read_row(
 ) -> Result<Row> {
     let mut row = Row::default();
     children(r, |r, e, s, before| {
-        match name(e).as_slice() {
+        match name(e) {
             b"trPr" if s => {
                 children(r, |r, e, s, before| {
-                    match name(e).as_slice() {
+                    match name(e) {
                         b"tblHeader" => row.props.header = on_off(e),
                         // §17.13.5.19 ins / §17.13.5.12 del (tracked rows)
                         b"ins" => {
@@ -2900,7 +3172,7 @@ fn read_row(
                             children(r, |r, e, s, _| {
                                 if s && name(e) == b"trPr" {
                                     children(r, |_, e, s, _| {
-                                        match name(e).as_slice() {
+                                        match name(e) {
                                             b"tblHeader" => ch.header = on_off(e),
                                             b"cantSplit" => ch.cant_split = on_off(e),
                                             b"trHeight" => ch.height = tr_height(e),
@@ -2984,7 +3256,7 @@ fn read_cell_sdt(
     }
     let mut cc = None;
     let mut cells: Vec<Cell> = Vec::new();
-    children(r, |r, e, s, at| match name(e).as_slice() {
+    children(r, |r, e, s, at| match name(e) {
         b"sdtPr" => {
             let raw = capture(r, s, at)?;
             cc = Some(parse_sdt_pr(&raw.xml, true));
@@ -2993,7 +3265,7 @@ fn read_cell_sdt(
         b"sdtContent" if s => {
             // The cells are read by the row reader: wrap them in a row of their own.
             let mut row = Row::default();
-            children(r, |r, e, s, _| match name(e).as_slice() {
+            children(r, |r, e, s, _| match name(e) {
                 b"tc" if s => {
                     row.cells.push(read_tc(r, ctx, media)?);
                     Ok(true)
@@ -3030,14 +3302,14 @@ fn read_row_sdt(
     }
     let mut cc = None;
     let mut rows: Vec<Row> = Vec::new();
-    children(r, |r, e, s, at| match name(e).as_slice() {
+    children(r, |r, e, s, at| match name(e) {
         b"sdtPr" => {
             let raw = capture(r, s, at)?;
             cc = Some(parse_sdt_pr(&raw.xml, true));
             Ok(true)
         }
         b"sdtContent" if s => {
-            children(r, |r, e, s, _| match name(e).as_slice() {
+            children(r, |r, e, s, _| match name(e) {
                 b"tr" if s => {
                     rows.push(read_row(r, ctx, media)?);
                     Ok(true)
@@ -3089,7 +3361,7 @@ fn fold_h_merge(row: &mut Row) {
                 if let (Some(TableWidth::Dxa(a)), Some(TableWidth::Dxa(b))) =
                     (prev.props.width, c.props.width)
                 {
-                    prev.props.width = Some(TableWidth::Dxa(Twips(a.0 + b.0)));
+                    prev.props.width = Some(TableWidth::Dxa(Twips(a.0.saturating_add(b.0))));
                 }
                 // Text left in a continuing cell joins the merged cell.
                 let has_text = c
@@ -3124,7 +3396,7 @@ fn tr_height(e: &BytesStart<'_>) -> Option<(Twips, HeightRule)> {
 fn read_tcpr(r: &mut XmlReader<'_>) -> Result<CellProps> {
     let mut c = CellProps::default();
     children(r, |r, e, s, before| {
-        match name(e).as_slice() {
+        match name(e) {
             b"tcW" => c.width = table_width(e),
             b"gridSpan" => c.grid_span = int(e, b"val").unwrap_or(1).clamp(1, 64) as u32,
             b"vMerge" => {
@@ -3220,7 +3492,7 @@ fn read_sect_pr(
     let mut s = Section::default();
     let mut hf: Vec<(bool, String, String)> = Vec::new(); // (is_header, type, rId)
     children(r, |rr, e, st, _| {
-        match name(e).as_slice() {
+        match name(e) {
             // §17.10.5 headerReference / §17.10.3 footerReference
             n @ (b"headerReference" | b"footerReference") => {
                 if let Some(id) = attr(e, b"id") {
@@ -3322,12 +3594,7 @@ fn read_sect_pr(
                     .and_then(|t| bo_model::DocGridType::parse(&t))
                     .map(|kind| bo_model::DocGrid {
                         kind,
-                        line_pitch: Twips(
-                            int(e, b"linePitch")
-                                .and_then(|v| i32::try_from(v).ok())
-                                .unwrap_or(360)
-                                .max(0),
-                        ),
+                        line_pitch: measure(int(e, b"linePitch").unwrap_or(360).max(0)),
                         char_space: int(e, b"charSpace")
                             .and_then(|v| i32::try_from(v).ok())
                             .unwrap_or(0),
@@ -3360,7 +3627,7 @@ fn read_sect_pr(
                             shadow: flag(b"shadow"),
                             frame: flag(b"frame"),
                         });
-                        match name(e).as_slice() {
+                        match name(e) {
                             b"top" => pb.top = edge,
                             b"left" | b"start" => pb.left = edge,
                             b"bottom" => pb.bottom = edge,
@@ -3434,7 +3701,7 @@ fn read_note_pr(r: &mut XmlReader<'_>) -> Result<NoteProps> {
     let mut np = NoteProps::default();
     children(r, |_, e, st, _| {
         let val = attr(e, b"val");
-        match name(e).as_slice() {
+        match name(e) {
             // §17.11.21 / §17.11.22 pos
             b"pos" => np.pos = val.as_deref().and_then(NotePos::parse),
             // §17.11.17 numFmt
@@ -3459,7 +3726,7 @@ fn read_header_part(
     let mut r = XmlReader::new(data, &ctx.part);
     loop {
         match r.read()? {
-            Event::Start(e) if matches!(name(&e).as_slice(), b"hdr" | b"ftr") => {
+            Event::Start(e) if matches!(name(&e), b"hdr" | b"ftr") => {
                 return read_blocks(&mut r, ctx, media, &mut None);
             }
             Event::Eof => return Ok(Vec::new()),

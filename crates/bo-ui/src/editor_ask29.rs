@@ -89,9 +89,10 @@ impl EditorWindow {
                 self.doc_edit(|d| d.insert_file(at, bytes, name))
                     .map(|n| (at, n))
             }
-            Put29::Append { .. } => {
+            Put29::Append { name } => {
                 let at = self.page_total();
-                self.doc_edit(|d| d.append_pdf(bytes)).map(|n| (at, n))
+                self.doc_edit(|d| d.insert_file(at, bytes, name))
+                    .map(|n| (at, n))
             }
             Put29::Replace { pages, pick } => {
                 let at = pages.first().copied().unwrap_or(0);

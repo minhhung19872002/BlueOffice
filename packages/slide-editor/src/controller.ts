@@ -65,6 +65,17 @@ export class SlideController {
     return c ? this.enqueue(() => this.engine.slideCommand(c)) : Promise.resolve(null);
   }
 
+  /**
+   * Ctrl+Y: redo, or with nothing to redo the last repeatable command again. Decided when it is
+   * its turn: an undo pressed just before may still be on its way.
+   */
+  redoOrRepeat(): Promise<SlideEditResult | null> {
+    return this.enqueue(() => {
+      const again = this.last?.canRedo === false ? this.repeats.get() : null;
+      return this.engine.slideCommand(again ?? { cmd: 'redo' });
+    });
+  }
+
   /** Insert a picture on the current slide. */
   insertPicture(bytes: Uint8Array, name: string): Promise<SlideEditResult | null> {
     return this.enqueue(() => this.engine.slideInsertPicture(bytes, name));
@@ -93,6 +104,19 @@ export class SlideController {
   /** Wait for queued commands. */
   idle(): Promise<unknown> {
     return this.queue;
+  }
+
+  private waiting: string[] = [];
+
+  /** Keeps editor command `id` until the engine has answered everything asked so far. */
+  async waitFor(id: string): Promise<void> {
+    await this.idle();
+    this.waiting.push(id);
+  }
+
+  /** The commands whose turn has come, once each. */
+  takeWaiting(): string[] {
+    return this.waiting.splice(0);
   }
 
   private clipMark = '';

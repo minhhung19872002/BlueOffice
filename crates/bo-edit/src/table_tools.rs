@@ -494,12 +494,11 @@ impl Default for LookOptions {
 
 /// One quick look: border colour and width (eighths of a point; 0 = no grid), whether
 /// only horizontal lines are drawn, the header fill and the band fill (`RRGGBB`).
-struct Look {
-    name: &'static str,
+pub(crate) struct Look {
     border: Option<(&'static str, u32)>,
     horizontal_only: bool,
-    header: Option<&'static str>,
-    band: Option<&'static str>,
+    pub(crate) header: Option<&'static str>,
+    pub(crate) band: Option<&'static str>,
 }
 
 /// Bluestar's own quick table looks, in gallery order.
@@ -514,53 +513,22 @@ pub const LOOKS: [&str; 8] = [
     "gridOrange",
 ];
 
-fn look(name: &str) -> Option<Look> {
-    let l = |name, border, horizontal_only, header, band| Look {
-        name,
+pub(crate) fn look(name: &str) -> Option<Look> {
+    let l = |border, horizontal_only, header, band| Look {
         border,
         horizontal_only,
         header,
         band,
     };
     Some(match name {
-        "plain" => l("plain", None, false, None, None),
-        "grid" => l("grid", Some(("000000", 4)), false, None, None),
-        "gridLight" => l(
-            "gridLight",
-            Some(("BFBFBF", 4)),
-            false,
-            Some("F2F2F2"),
-            None,
-        ),
-        "listLight" => l("listLight", Some(("7F7F7F", 4)), true, None, Some("F2F2F2")),
-        "gridBlue" => l(
-            "gridBlue",
-            Some(("8FB3DE", 4)),
-            false,
-            Some("B9D2EE"),
-            Some("E8F0FA"),
-        ),
-        "listBlue" => l(
-            "listBlue",
-            Some(("2B6AB8", 8)),
-            true,
-            Some("D6E4F5"),
-            Some("EEF4FB"),
-        ),
-        "gridGreen" => l(
-            "gridGreen",
-            Some(("A8D08D", 4)),
-            false,
-            Some("E2EFDA"),
-            Some("F2F8EE"),
-        ),
-        "gridOrange" => l(
-            "gridOrange",
-            Some(("F4B183", 4)),
-            false,
-            Some("FCE4D6"),
-            Some("FEF4EE"),
-        ),
+        "plain" => l(None, false, None, None),
+        "grid" => l(Some(("000000", 4)), false, None, None),
+        "gridLight" => l(Some(("BFBFBF", 4)), false, Some("F2F2F2"), None),
+        "listLight" => l(Some(("7F7F7F", 4)), true, None, Some("F2F2F2")),
+        "gridBlue" => l(Some(("8FB3DE", 4)), false, Some("B9D2EE"), Some("E8F0FA")),
+        "listBlue" => l(Some(("2B6AB8", 8)), true, Some("D6E4F5"), Some("EEF4FB")),
+        "gridGreen" => l(Some(("A8D08D", 4)), false, Some("E2EFDA"), Some("F2F8EE")),
+        "gridOrange" => l(Some(("F4B183", 4)), false, Some("FCE4D6"), Some("FEF4EE")),
         _ => return None,
     })
 }
@@ -589,75 +557,50 @@ pub fn look_preview(name: &str) -> Option<LookPreview> {
     })
 }
 
-/// Apply quick look `name` with `o` to the whole table: table borders and every cell's
-/// fill (cell borders are cleared). `false` for an unknown look.
-pub(crate) fn apply_look(t: &mut Table, name: &str, o: LookOptions) -> bool {
-    let Some(lk) = look(name) else {
-        return false;
-    };
-    let line = |hex: &str, sz: u32| {
-        let mut b = bo_model::Border::single(sz);
-        b.color = bo_model::Color::from_hex(hex);
-        Some(b)
-    };
+/// The lines of a quick look for the whole table (§17.4.39 tblBorders).
+pub(crate) fn look_lines(lk: &Look) -> bo_model::Borders {
     let none = || Some(crate::table::nil_border());
-    t.props.borders = Some(match lk.border {
-        None => bo_model::Borders {
-            top: none(),
-            left: none(),
-            bottom: none(),
-            right: none(),
-            inside_h: none(),
-            inside_v: none(),
-        },
-        Some((hex, sz)) => bo_model::Borders {
-            top: line(hex, sz),
-            bottom: line(hex, sz),
-            inside_h: line(hex, sz),
-            left: if lk.horizontal_only {
-                none()
-            } else {
-                line(hex, sz)
-            },
-            right: if lk.horizontal_only {
-                none()
-            } else {
-                line(hex, sz)
-            },
-            inside_v: if lk.horizontal_only {
-                none()
-            } else {
-                line(hex, sz)
-            },
-        },
-    });
-    let rows = t.rows.len();
-    let cols = t.grid.len().max(1);
-    for (r, row) in t.rows.iter_mut().enumerate() {
-        let st = starts(row);
-        for (i, c) in row.cells.iter_mut().enumerate() {
-            let g = st.get(i).copied().unwrap_or(0);
-            let g_last = g + span(c) - 1;
-            let header = (o.header_row && r == 0) || (o.total_row && r + 1 == rows && rows > 1);
-            let edge_col = (o.first_column && g == 0) || (o.last_column && g_last + 1 >= cols);
-            // Bands count from the first body row / column.
-            let body_r = r - usize::from(o.header_row && r > 0);
-            let body_g = g - usize::from(o.first_column && g > 0);
-            let band = (o.banded_rows && body_r % 2 == 0) || (o.banded_columns && body_g % 2 == 0);
-            let fill = if header || edge_col {
-                lk.header.or(lk.band)
-            } else if band {
-                lk.band
-            } else {
-                None
-            };
-            // A look without its own header fill marks the header by its band.
-            let fill = if lk.name == "plain" { None } else { fill };
-            c.props.shading = fill.and_then(bo_model::Color::from_hex);
-            c.props.borders = None;
+    let line = || match lk.border {
+        None => none(),
+        Some((hex, sz)) => {
+            let mut b = bo_model::Border::single(sz);
+            b.color = bo_model::Color::from_hex(hex);
+            Some(b)
         }
+    };
+    let side = || if lk.horizontal_only { none() } else { line() };
+    bo_model::Borders {
+        top: line(),
+        bottom: line(),
+        inside_h: line(),
+        left: side(),
+        right: side(),
+        inside_v: side(),
     }
-    true
+}
+
+/// The fill quick look `name` gives the cell at (row, rows), (column, columns): the rule the
+/// table styles of the looks are checked against.
+#[cfg(test)]
+pub(crate) fn direct_fill(
+    name: &str,
+    o: LookOptions,
+    (r, rows): (usize, usize),
+    (g, cols): (usize, usize),
+) -> Option<&'static str> {
+    let lk = look(name)?;
+    let header = (o.header_row && r == 0) || (o.total_row && r + 1 == rows);
+    let edge = (o.first_column && g == 0) || (o.last_column && g + 1 == cols);
+    // Bands count from the first body row / column.
+    let body_r = r - usize::from(o.header_row && r > 0);
+    let body_g = g - usize::from(o.first_column && g > 0);
+    if header || edge {
+        lk.header.or(lk.band)
+    } else if (o.banded_rows && body_r % 2 == 0) || (o.banded_columns && body_g % 2 == 0) {
+        lk.band
+    } else {
+        None
+    }
 }
 
 /// Let the text wrap around the table (a §17.4.58 tblpPr at the table's place) or put

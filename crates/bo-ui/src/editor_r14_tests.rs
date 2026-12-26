@@ -151,7 +151,7 @@ fn find_box_menus_search_bookmarks_and_comments() {
     assert!(kind[0] + kind[2] <= b[0] && more[0] >= b[0] + b[2]);
     assert!(more[0] + more[2] <= 1500.0);
     assert_eq!(w.r.menu19("menu.findKind19").map(|v| v.len()), Some(4));
-    assert_eq!(w.r.menu19("menu.findMore19").map(|v| v.len()), Some(5));
+    assert_eq!(w.r.menu19("menu.findMore19").map(|v| v.len()), Some(6));
     w.run("search.advanced", &Fixed);
     let width = w.r.right_pane_rect()[2];
     assert!(width > 100.0);

@@ -969,3 +969,102 @@ fn gradient_and_pattern_backgrounds_round_trip() {
         Some(Background::Props { fill: Fill::Gradient(g), .. }) if g.stops.len() == 3
     )));
 }
+
+/// Id of the first placeholder of `kind` on (view) slide `slide`.
+fn ph_id(e: &Engine, slide: usize, kind: &str) -> u32 {
+    pres(e).slides[slide]
+        .data
+        .shapes
+        .iter()
+        .find(|n| ph_kind(n).as_deref() == Some(kind))
+        .and_then(|n| n.nv().map(|nv| nv.id))
+        .unwrap()
+}
+
+#[test]
+fn line_spacing_and_bullets_of_a_master_go_into_its_styles() {
+    use bo_model::slide::{Bullet, Spacing};
+    let mut e = open();
+    // A slide with an empty body placeholder.
+    run_json(&mut e, &json!({"cmd":"goTo","slide":1}));
+    run_json(&mut e, &json!({"cmd":"addSlide"}));
+    let before = e.save_pptx().unwrap();
+    run_json(&mut e, &json!({"cmd":"masterView","on":true}));
+    run_json(&mut e, &json!({"cmd":"goTo","slide":0}));
+    let b = ph_id(&e, 0, "body");
+    run_json(&mut e, &json!({"cmd":"select","ids":[b]}));
+    // The whole body placeholder: every level gets 1.5 lines.
+    run_json(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"lineSpacing","value":1.5}}),
+    );
+    // Only the paragraph of the first level: numbers instead of bullets.
+    run_json(
+        &mut e,
+        &json!({"cmd":"textSelect","id":b,"start":0,"end":1}),
+    );
+    run_json(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"numbering","value":true}}),
+    );
+    {
+        let body = pres(&e).masters[0].text_styles.body.as_ref().unwrap();
+        for l in body.levels.iter().flatten() {
+            assert_eq!(l.ln_spc, Some(Spacing::Percent(150_000)));
+        }
+        let auto = |i: usize| {
+            matches!(
+                body.levels[i].as_ref().unwrap().bullet,
+                Some(Bullet::AutoNum { .. })
+            )
+        };
+        assert!(auto(0));
+        assert!(!auto(1), "level 2 keeps its bullet");
+        // The title style has nothing of it.
+        let title = pres(&e).masters[0].text_styles.title.as_ref().unwrap();
+        assert_ne!(
+            title.levels[0].as_ref().unwrap().ln_spc,
+            Some(Spacing::Percent(150_000))
+        );
+    }
+    // Paragraph dialog on the title: spacing before and after in points.
+    let t = ph_id(&e, 0, "title");
+    run_json(&mut e, &json!({"cmd":"select","ids":[t]}));
+    run_json(
+        &mut e,
+        &json!({"cmd":"formatText","format":{"kind":"paragraph",
+                "values":{"beforeText":0,"firstLine":0,"spaceBefore":6,"spaceAfter":12}}}),
+    );
+    run_json(&mut e, &json!({"cmd":"masterView","on":false}));
+    let check = |e: &mut Engine| {
+        {
+            let title = pres(e).masters[0].text_styles.title.as_ref().unwrap();
+            let l = title.levels[0].as_ref().unwrap();
+            assert_eq!(l.spc_bef, Some(Spacing::Points(600)));
+            assert_eq!(l.spc_aft, Some(Spacing::Points(1200)));
+        }
+        // A slide with a body placeholder inherits both.
+        let (slide, id) = (0..pres(e).slides.len())
+            .find_map(|i| {
+                pres(e).slides[i].data.shapes.iter().find_map(|n| {
+                    let ShapeNode::Shape(s) = n else { return None };
+                    let ph = s.nv.placeholder.as_ref()?;
+                    let body = matches!(ph.kind.as_deref(), None | Some("body" | "obj"));
+                    (body && s.text.is_some()).then_some((i, s.nv.id))
+                })
+            })
+            .unwrap();
+        run_json(e, &json!({"cmd":"goTo","slide":slide}));
+        let r = run_json(e, &json!({"cmd":"select","ids":[id]}));
+        assert_eq!(r["format"]["lineSpacing"], 1.5, "{}", r["format"]);
+        assert_eq!(r["format"]["numbering"], true, "{}", r["format"]);
+    };
+    check(&mut e);
+    // Saved, reopened: the same; the whole visit of the view is one undo step.
+    let saved = e.save_pptx().unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&saved, "master-paragraphs.pptx").unwrap();
+    check(&mut back);
+    run_json(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(e.save_pptx().unwrap(), before);
+}

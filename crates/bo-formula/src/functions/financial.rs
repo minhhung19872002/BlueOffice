@@ -152,7 +152,7 @@ fn dated_flows(
     dates: &Value,
 ) -> Result<(Vec<f64>, Vec<f64>), ErrorKind> {
     let to_nums = |v: &Value| -> Result<Vec<f64>, ErrorKind> {
-        flatten(ctx, v)
+        flatten(ctx, v)?
             .iter()
             .map(|x| match x {
                 Value::Number(n) => Ok(*n),

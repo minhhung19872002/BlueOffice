@@ -5,125 +5,26 @@
 //!
 //! The geometry work lives in [`bo_drawingml::freeform`] and
 //! [`bo_drawingml::boolean`] (shared with the other DrawingML hosts); this
-//! module maps between slide points and path coordinates and builds the
-//! undoable transactions.
+//! module builds the undoable transactions. Points are edited by [`crate::point_edit`],
+//! shared with the shapes of documents.
 
 use super::connect::{flips, to_local, to_slide, visual};
 use super::geom::{find, place_slide, BoxR, Placed, EMU_PT};
 use super::ops::{self, Tx};
 use super::{next_shape_id, node_clone, refuse, the_one, EditError, SlideSel, R};
+use crate::point_edit::{self, Edited, Frame, PathOut};
 use bo_drawingml::boolean::{self, BoolOp, Contour, Region};
-use bo_drawingml::freeform::{editable, has_outline_sites, outline_sites, EditPath, PointKind};
+use bo_drawingml::freeform::{editable, has_outline_sites, outline_sites};
 use bo_drawingml::geom::FillMode;
 use bo_model::slide::{
     CustomGeometry, GeomPath, Geometry, PathCommand, Presentation, ShapeNode, Xfrm,
 };
 use serde::{Deserialize, Serialize};
 
+pub use crate::point_edit::{PointEdit, PointType};
+
 /// Flattening tolerance of curves for merging, in points.
 const FLATTEN_TOL: f64 = 0.05;
-
-/// Type of an anchor point (how its control points move together).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum PointType {
-    /// Independent control points.
-    Corner,
-    /// Collinear control points.
-    Smooth,
-    /// Collinear control points of equal length.
-    Symmetric,
-}
-
-impl From<PointKind> for PointType {
-    fn from(k: PointKind) -> Self {
-        match k {
-            PointKind::Corner => PointType::Corner,
-            PointKind::Smooth => PointType::Smooth,
-            PointKind::Symmetric => PointType::Symmetric,
-        }
-    }
-}
-
-impl From<PointType> for PointKind {
-    fn from(k: PointType) -> Self {
-        match k {
-            PointType::Corner => PointKind::Corner,
-            PointType::Smooth => PointKind::Smooth,
-            PointType::Symmetric => PointKind::Symmetric,
-        }
-    }
-}
-
-/// One edit of a freeform's outline (slide points; `path` indexes the
-/// geometry's paths, `point` / `segment` count across its subpaths).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(
-    tag = "kind",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
-pub enum PointEdit {
-    /// Move an anchor point (its control points follow).
-    Move {
-        /// Path index.
-        path: usize,
-        /// Anchor index.
-        point: usize,
-        /// Target x in slide points.
-        x: f64,
-        /// Target y in slide points.
-        y: f64,
-    },
-    /// Move a control point: `side` 0 = incoming, 1 = outgoing.
-    Handle {
-        /// Path index.
-        path: usize,
-        /// Anchor index.
-        point: usize,
-        /// 0 = incoming control point, 1 = outgoing.
-        side: usize,
-        /// Target x in slide points.
-        x: f64,
-        /// Target y in slide points.
-        y: f64,
-    },
-    /// Add an anchor on the outline nearest to (x, y) (within `tolerance` points).
-    Add {
-        /// Pointer x in slide points.
-        x: f64,
-        /// Pointer y in slide points.
-        y: f64,
-        /// Largest distance to the outline, points (default: any).
-        #[serde(default)]
-        tolerance: Option<f64>,
-    },
-    /// Delete an anchor point.
-    Delete {
-        /// Path index.
-        path: usize,
-        /// Anchor index.
-        point: usize,
-    },
-    /// Make a segment straight or curved.
-    Segment {
-        /// Path index.
-        path: usize,
-        /// Segment index.
-        segment: usize,
-        /// Curved (cubic Bézier) instead of straight.
-        curved: bool,
-    },
-    /// Change the type of an anchor point.
-    PointType {
-        /// Path index.
-        path: usize,
-        /// Anchor index.
-        point: usize,
-        /// New type.
-        point_type: PointType,
-    },
-}
 
 /// Merge operation on two or more selected shapes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -141,42 +42,6 @@ pub enum MergeOp {
     Subtract,
 }
 
-/// An anchor point of the selected freeform (slide points).
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PointOut {
-    /// Position.
-    pub x: f64,
-    /// Position.
-    pub y: f64,
-    /// Point type read from the control points.
-    pub kind: PointType,
-    /// Incoming and outgoing control points (`None` beside straight segments).
-    pub handles: [Option<[f64; 2]>; 2],
-}
-
-/// A segment of the selected freeform.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SegmentOut {
-    /// Curved (cubic Bézier).
-    pub curved: bool,
-    /// Its middle point (slide points).
-    pub mid: [f64; 2],
-}
-
-/// One path of the selected freeform.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PathOut {
-    /// Anchor points.
-    pub points: Vec<PointOut>,
-    /// Segments.
-    pub segments: Vec<SegmentOut>,
-    /// The outline as an SVG path in slide points (for the editing overlay).
-    pub d: String,
-}
-
 /// The selected freeform's editable outline.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -185,32 +50,6 @@ pub struct FreeformOut {
     pub id: u32,
     /// Paths.
     pub paths: Vec<PathOut>,
-}
-
-/// Map between a path's coordinates and slide points for a placed shape.
-struct Space {
-    b: BoxR,
-    f: (bool, bool),
-    sx: f64,
-    sy: f64,
-}
-
-impl Space {
-    fn new(b: BoxR, f: (bool, bool), p: &GeomPath) -> Space {
-        // §20.1.9.15 path@w/@h: the path's own coordinate space.
-        let sx = p.w.filter(|v| *v > 0).map_or(1.0, |v| b.w / v as f64);
-        let sy = p.h.filter(|v| *v > 0).map_or(1.0, |v| b.h / v as f64);
-        Space { b, f, sx, sy }
-    }
-    fn to_slide(&self, q: (f64, f64)) -> [f64; 2] {
-        let (x, y) = to_slide(&self.b, self.f, q.0 * self.sx, q.1 * self.sy);
-        [x, y]
-    }
-    fn to_path(&self, x: f64, y: f64) -> (f64, f64) {
-        let (lx, ly) = to_local(&self.b, self.f, x, y);
-        let d = |v: f64, s: f64| if s.abs() > 1e-12 { v / s } else { v };
-        (d(lx, self.sx), d(ly, self.sy))
-    }
 }
 
 fn custom_of(n: &ShapeNode) -> Option<&CustomGeometry> {
@@ -223,6 +62,17 @@ fn custom_of(n: &ShapeNode) -> Option<&CustomGeometry> {
     }
 }
 
+/// Where a shape's own coordinates are on the slide.
+fn frame_of(b: &BoxR, f: (bool, bool)) -> Frame<'static> {
+    let (b, b2) = (*b, *b);
+    Frame {
+        w: b.w,
+        h: b.h,
+        to_page: Box::new(move |x, y| to_slide(&b, f, x, y)),
+        to_local: Box::new(move |x, y| to_local(&b2, f, x, y)),
+    }
+}
+
 /// Editable outline of a placed freeform (custom geometry with literal paths).
 pub fn freeform_out(
     pres: &Presentation,
@@ -232,52 +82,7 @@ pub fn freeform_out(
 ) -> Option<FreeformOut> {
     let c = custom_of(n)?;
     let f = visual(p, flips(pres, slide, n));
-    let mut paths = Vec::new();
-    for gp in &c.paths {
-        let ep = EditPath::parse(gp)?;
-        let sp = Space::new(p.b, f, gp);
-        let points = (0..ep.point_count())
-            .filter_map(|k| {
-                let q = ep.point(k)?;
-                let [hi, ho] = ep.handles(k);
-                let [x, y] = sp.to_slide(q);
-                Some(PointOut {
-                    x,
-                    y,
-                    kind: ep.kind(k).into(),
-                    handles: [hi.map(|h| sp.to_slide(h)), ho.map(|h| sp.to_slide(h))],
-                })
-            })
-            .collect();
-        let segments = (0..ep.segment_count())
-            .map(|j| SegmentOut {
-                curved: ep.is_curved(j),
-                mid: ep.seg_at(j, 0.5).map_or([0.0, 0.0], |q| sp.to_slide(q)),
-            })
-            .collect();
-        let mut d = String::new();
-        for s in ep.segs() {
-            use bo_drawingml::Seg;
-            let pt = |x: f64, y: f64| {
-                let [a, b] = sp.to_slide((x, y));
-                format!("{a:.3} {b:.3}")
-            };
-            match s {
-                Seg::Move(x, y) => d.push_str(&format!("M{}", pt(x, y))),
-                Seg::Line(x, y) => d.push_str(&format!("L{}", pt(x, y))),
-                Seg::Quad(a, b, x, y) => d.push_str(&format!("Q{} {}", pt(a, b), pt(x, y))),
-                Seg::Cubic(a, b, c, e, x, y) => {
-                    d.push_str(&format!("C{} {} {}", pt(a, b), pt(c, e), pt(x, y)));
-                }
-                Seg::Close => d.push('Z'),
-            }
-        }
-        paths.push(PathOut {
-            points,
-            segments,
-            d,
-        });
-    }
+    let paths = point_edit::outline(c, &frame_of(&p.b, f))?;
     Some(FreeformOut { id: p.id, paths })
 }
 
@@ -337,116 +142,11 @@ pub fn cmd_point_edit(tx: &mut Tx<'_>, sel: &SlideSel, edit: &PointEdit) -> R<()
                 | PointEdit::Segment { .. }
                 | PointEdit::PointType { .. }
         );
-    let mut eps: Vec<EditPath> = c
-        .paths
-        .iter()
-        .map(EditPath::parse)
-        .collect::<Option<_>>()
-        .ok_or(EditError::Refused("noFreeform"))?;
-    let spaces: Vec<Space> = c.paths.iter().map(|g| Space::new(p.b, f, g)).collect();
-    let path_of = |i: usize| -> R<usize> {
-        if i < eps.len() {
-            Ok(i)
-        } else {
-            refuse("noPoint")
-        }
-    };
-    let ok = match *edit {
-        PointEdit::Move { path, point, x, y } => {
-            let i = path_of(path)?;
-            let q = spaces[i].to_path(x, y);
-            eps[i].move_point(point, q.0, q.1)
-        }
-        PointEdit::Handle {
-            path,
-            point,
-            side,
-            x,
-            y,
-        } => {
-            let i = path_of(path)?;
-            let q = spaces[i].to_path(x, y);
-            eps[i].move_handle(point, side, q.0, q.1)
-        }
-        PointEdit::Add { x, y, tolerance } => {
-            // Nearest segment over all paths, measured on the slide.
-            let mut best: Option<(usize, usize, f64, f64)> = None;
-            for (i, ep) in eps.iter().enumerate() {
-                let q = spaces[i].to_path(x, y);
-                if let Some((j, t, _)) = ep.nearest_segment(q.0, q.1) {
-                    let at = ep.seg_at(j, t).map(|v| spaces[i].to_slide(v));
-                    let d = at.map_or(f64::MAX, |[ax, ay]| (ax - x).hypot(ay - y));
-                    if best.is_none_or(|b| d < b.3) {
-                        best = Some((i, j, t, d));
-                    }
-                }
-            }
-            match best {
-                Some((i, j, t, d)) if tolerance.is_none_or(|tol| d <= tol) => {
-                    eps[i].insert_point(j, t).is_some()
-                }
-                _ => return refuse("noSegment"),
-            }
-        }
-        PointEdit::Delete { path, point } => {
-            let i = path_of(path)?;
-            eps[i].delete_point(point)
-        }
-        PointEdit::Segment {
-            path,
-            segment,
-            curved,
-        } => {
-            let i = path_of(path)?;
-            eps[i].set_curved(segment, curved)
-        }
-        PointEdit::PointType {
-            path,
-            point,
-            point_type,
-        } => {
-            let i = path_of(path)?;
-            eps[i].set_kind(point, point_type.into())
-        }
-    };
-    if !ok {
-        return refuse("noPoint");
-    }
-    // Refit the box to the new outline (local points), so the shape's frame,
-    // selection and handles follow the edited points.
-    let mut bb: Option<[f64; 4]> = None;
-    for (ep, sp) in eps.iter().zip(&spaces) {
-        if let Some([x0, y0, x1, y1]) = ep.bounds() {
-            let r = [x0 * sp.sx, y0 * sp.sy, x1 * sp.sx, y1 * sp.sy];
-            let e = bb.get_or_insert(r);
-            e[0] = e[0].min(r[0]);
-            e[1] = e[1].min(r[1]);
-            e[2] = e[2].max(r[2]);
-            e[3] = e[3].max(r[3]);
-        }
-    }
-    let Some([x0, y0, x1, y1]) = bb else {
-        return refuse("noPoint");
-    };
-    let (nw, nh) = ((x1 - x0).max(0.01), (y1 - y0).max(0.01));
-    let refit = x0.abs() > 1e-3
-        || y0.abs() > 1e-3
-        || (x1 - p.b.w).abs() > 1e-3
-        || (y1 - p.b.h).abs() > 1e-3;
-    for ((ep, sp), gp) in eps.iter_mut().zip(&spaces).zip(c.paths.iter_mut()) {
-        if refit {
-            let (dx, dy) = (x0 / sp.sx, y0 / sp.sy);
-            ep.map(&|(x, y)| (x - dx, y - dy));
-            // Same scale: the path space grows with the box.
-            if gp.w.is_some_and(|v| v > 0) {
-                gp.w = Some((nw / sp.sx).round().max(1.0) as i64);
-            }
-            if gp.h.is_some_and(|v| v > 0) {
-                gp.h = Some((nh / sp.sy).round().max(1.0) as i64);
-            }
-        }
-        *gp = ep.write(gp);
-    }
+    let Edited {
+        bounds: [x0, y0, x1, y1],
+        refit,
+    } = point_edit::apply(&mut c, &frame_of(&p.b, f), edit).map_err(EditError::Refused)?;
+    let (nw, nh) = (x1 - x0, y1 - y0);
     // CORE-SHAPE-001: the glue points follow the new outline (§20.1.9.10 cxnLst).
     outline_sites(&mut c);
     s.props.geometry = Some(Geometry::Custom(c));

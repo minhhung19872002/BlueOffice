@@ -5,7 +5,7 @@
 use crate::store::Document;
 use lopdf::{Dictionary, Object};
 
-/// Largest decoded picture (pixels).
+/// Largest decoded colour picture (pixels).
 const MAX_PIXELS: u64 = 24 * 1024 * 1024;
 
 /// Packs rows of black/white pixels MSB first, rows padded to whole bytes.
@@ -121,7 +121,7 @@ pub(crate) fn ccitt(
     let columns = usize::try_from(columns).ok().filter(|c| *c > 0)?;
     let rows = usize::try_from(int(params, b"Rows", 0)).unwrap_or(0);
     let rows = if rows > 0 { rows } else { height };
-    if (columns as u64) * (rows as u64) > MAX_PIXELS {
+    if (columns as u64) * (rows as u64) > crate::image::MAX_SOURCE {
         return None;
     }
     let settings = hayro_ccitt::DecodeSettings {
@@ -161,7 +161,7 @@ pub(crate) fn jbig2(
     let globals = globals.and_then(|g| hayro_jbig2::Globals::new(g, &settings).ok());
     let page = hayro_jbig2::Page::new_embedded(data, globals.as_ref(), &settings).ok()?;
     let (pw, ph) = (page.width() as usize, page.height() as usize);
-    if pw == 0 || ph == 0 || (pw as u64) * (ph as u64) > MAX_PIXELS {
+    if pw == 0 || ph == 0 || (pw as u64) * (ph as u64) > crate::image::MAX_SOURCE {
         return None;
     }
     let mut out = Rows::new(pw, ph, false);

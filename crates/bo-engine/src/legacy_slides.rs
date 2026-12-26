@@ -3,6 +3,7 @@
 //! PresentationML package (`bo_pptx::build`), which is then opened like any
 //! `.pptx` and saved as `.pptx`.
 
+use bo_model::slide::Autofit;
 use bo_pptx::build::{
     CellSpec, DeckSpec, LayoutKind, LineSpec, Paint, ParaSpec, Picture, Placeholder, RowSpec,
     RunSpec, ShapeSpec, SlideSpec, TableSpec,
@@ -75,6 +76,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                                 p.bullet
                             },
                             numbered: false,
+                            ..ParaSpec::default()
                         })
                         .collect()
                 })
@@ -130,6 +132,7 @@ pub(crate) fn ppt_deck(deck: &bo_binary::PptDeck) -> DeckSpec {
                 placeholder: placeholder.or(kind_title.then_some(Placeholder::Title)),
                 text,
                 anchor: s.anchor.map(str::to_owned),
+                autofit: None,
                 picture,
                 table: None,
                 group: Vec::new(),
@@ -249,8 +252,19 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 fill,
                 line,
                 placeholder,
-                text: para_specs(&s.paragraphs, placeholder.is_some()),
+                text: para_specs(&s.paragraphs, placeholder),
                 anchor: s.anchor.clone(),
+                autofit: s.autofit.map(|f| match f {
+                    bo_odf::OdpAutofit::None => Autofit::None,
+                    bo_odf::OdpAutofit::Grow => Autofit::Shape,
+                    bo_odf::OdpAutofit::Shrink {
+                        font_scale,
+                        line_reduction,
+                    } => Autofit::Normal {
+                        font_scale,
+                        ln_spc_reduction: line_reduction,
+                    },
+                }),
                 picture: s.image.as_ref().map(|(data, ext)| Picture {
                     data: data.clone(),
                     ext: ext.clone(),
@@ -280,8 +294,9 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
     out
 }
 
-/// `.odp` paragraphs → paragraph specs; a placeholder's bullets stay inherited.
-fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: bool) -> Vec<ParaSpec> {
+/// `.odp` paragraphs → paragraph specs. The body placeholder's bullets stay inherited, and a
+/// paragraph of it outside a list item says that it has none; elsewhere a bullet is explicit.
+fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: Option<Placeholder>) -> Vec<ParaSpec> {
     paras
         .iter()
         .map(|p| ParaSpec {
@@ -301,11 +316,26 @@ fn para_specs(paras: &[bo_odf::OdpParagraph], placeholder: bool) -> Vec<ParaSpec
                 .collect(),
             level: p.level,
             align: p.align.clone(),
-            bullet: (!placeholder && p.bullet).then_some(true),
+            bullet: match placeholder {
+                Some(Placeholder::Body) => (!p.bullet).then_some(false),
+                // Inherited or not depending on the layout it lands on.
+                Some(Placeholder::SubTitle) => Some(p.bullet),
+                _ => p.bullet.then_some(true),
+            },
             // Numbers are never the placeholder's inherited mark: always explicit.
             numbered: p.numbered,
+            number_scheme: p.number_scheme.clone(),
+            number_start: p.number_start,
+            // ODF margins are 0 unless said; the outline of the new deck has others.
+            margin_left: p.margin_left.or_else(|| plain_outline(p, placeholder)),
+            indent: p.indent.or_else(|| plain_outline(p, placeholder)),
         })
         .collect()
+}
+
+/// The margin and indent of an outline paragraph outside a list that names neither.
+fn plain_outline(p: &bo_odf::OdpParagraph, placeholder: Option<Placeholder>) -> Option<i64> {
+    (placeholder == Some(Placeholder::Body) && !p.bullet && p.level == 0).then_some(0)
 }
 
 /// An `.odp` table → a table spec: a cell covered by a span becomes `hMerge` when the
@@ -377,7 +407,7 @@ fn table_spec(t: &bo_odf::OdpTable) -> TableSpec {
                                 c.padding[3].unwrap_or(45_720),
                             ],
                             anchor: c.anchor.clone(),
-                            text: para_specs(&c.paragraphs, false),
+                            text: para_specs(&c.paragraphs, None),
                         }
                     })
                     .collect(),
@@ -419,6 +449,10 @@ fn flat_paragraphs(paras: &[bo_pptx::FlatParagraph]) -> Vec<bo_odf::OdpParagraph
             level: p.level,
             bullet: p.bullet,
             numbered: p.numbered,
+            number_scheme: p.number_scheme.clone(),
+            number_start: p.number_start,
+            margin_left: p.margin_left,
+            indent: p.indent,
         })
         .collect()
 }
@@ -466,8 +500,36 @@ const WHEELS: [(&str, &str, &str); 6] = [
 /// A PresentationML transition (§19.3.1.50) as an ODF page transition (SMIL 2.0 types and
 /// subtypes as ODF lists them, §20.226 / §20.225): the effect, its speed (§19.7.54 fast /
 /// med / slow, or [MS-PPTX] p14:dur in thirds of a second) and the automatic advance.
-/// Effects without a SMIL counterpart become a cross-fade.
+/// Effects without a SMIL counterpart become a cross-fade, with the effect itself beside it.
 fn odp_transition(t: &bo_model::slide::Transition) -> Option<bo_odf::OdpTransition> {
+    let (ty, sub, reverse, fade) = odp_smil(t);
+    let speed = match (t.dur_ms, t.speed.as_deref()) {
+        (Some(ms), _) if ms <= 600 => Some("fast"),
+        (Some(ms), _) if ms <= 900 => Some("medium"),
+        (Some(_), _) | (None, Some("slow")) => Some("slow"),
+        (None, Some("fast")) => Some("fast"),
+        (None, Some("med")) => Some("medium"),
+        (None, _) => None,
+    };
+    let out = bo_odf::OdpTransition {
+        smil_type: ty.into(),
+        subtype: sub.into(),
+        reverse,
+        fade_color: fade.map(Into::into),
+        speed: speed.map(Into::into),
+        advance_after_ms: t.advance_after_ms,
+        original: None,
+    };
+    let original = original_transition(t, &out);
+    let out = bo_odf::OdpTransition { original, ..out };
+    (!out.smil_type.is_empty() || out.advance_after_ms.is_some() || out.original.is_some())
+        .then_some(out)
+}
+
+/// SMIL type, subtype, reversed and fade colour of a PresentationML transition.
+fn odp_smil(
+    t: &bo_model::slide::Transition,
+) -> (&'static str, &'static str, bool, Option<&'static str>) {
     use bo_model::slide::TransitionKind as K;
     let attr = |k: &str| {
         t.attrs
@@ -477,7 +539,7 @@ fn odp_transition(t: &bo_model::slide::Transition) -> Option<bo_odf::OdpTransiti
             .or(if k == "dir" { t.dir.as_deref() } else { None })
     };
     let dir = attr("dir");
-    let (ty, sub, reverse, fade): (&str, &str, bool, Option<&str>) = match &t.kind {
+    match &t.kind {
         None | Some(K::Cut) => ("", "", false, None),
         Some(K::Fade) if matches!(attr("thruBlk"), Some("1" | "true")) => {
             ("fade", "fadeOverColor", false, Some("000000"))
@@ -571,28 +633,104 @@ fn odp_transition(t: &bo_model::slide::Transition) -> Option<bo_odf::OdpTransiti
             _ => ("fade", "crossfade", false, None),
         },
         Some(K::Fade) => ("fade", "crossfade", false, None),
+    }
+}
+/// The effect element's name (`cut`, `p14:vortex`) of a transition kind.
+fn effect_name(k: &bo_model::slide::TransitionKind) -> &str {
+    use bo_model::slide::TransitionKind as K;
+    match k {
+        K::Cut => "cut",
+        K::Fade => "fade",
+        K::Push => "push",
+        K::Wipe => "wipe",
+        K::Cover => "cover",
+        K::Pull => "pull",
+        K::Split => "split",
+        K::Random => "random",
+        K::Other(n) => n,
+    }
+}
+
+/// The transition itself when its SMIL form `odf` reads back as another effect, or its exact
+/// duration is known.
+fn original_transition(
+    t: &bo_model::slide::Transition,
+    odf: &bo_odf::OdpTransition,
+) -> Option<bo_odf::OdpOriginalTransition> {
+    let name = effect_name(t.kind.as_ref()?);
+    let mut attrs = t.attrs.clone();
+    // Read without its attributes: the variant's (`dir` holds the variant of a catalog effect).
+    if attrs.is_empty() {
+        if let (Some(dir), Some(def)) = (
+            t.dir.as_deref(),
+            bo_pptx::transitions::recognise(&qualified(name), &[]),
+        ) {
+            attrs = bo_pptx::transitions::attrs_for(def, Some(dir));
+        }
+    }
+    let back = transition_spec(odf);
+    let attr =
+        |k: &str, l: &[(String, String)]| l.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    let same = back.effect == name
+        && attrs
+            .iter()
+            .all(|(k, v)| attr(k, &back.attrs).as_ref() == Some(v));
+    (!same || t.dur_ms.is_some()).then(|| bo_odf::OdpOriginalTransition {
+        effect: name.to_owned(),
+        attrs,
+        dur_ms: t.dur_ms,
+    })
+}
+
+fn qualified(effect: &str) -> String {
+    if effect.contains(':') {
+        effect.to_owned()
+    } else {
+        format!("p:{effect}")
+    }
+}
+
+/// The kept PresentationML transition of `t`, when it is an effect of the catalog and still
+/// stands for the SMIL one beside it (a program that keeps unknown attributes may have changed
+/// the transition).
+fn kept_transition(t: &bo_odf::OdpTransition) -> Option<bo_pptx::build::TransitionSpec> {
+    let o = t.original.as_ref()?;
+    let element = qualified(&o.effect);
+    bo_pptx::transitions::recognise(&element, &o.attrs)?;
+    let plain = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric());
+    if !o.attrs.iter().all(|(k, _)| plain(k)) {
+        return None;
+    }
+    let model = bo_model::slide::Transition {
+        kind: Some(bo_pptx::anim::kind_named(&o.effect)),
+        attrs: o.attrs.clone(),
+        ..bo_model::slide::Transition::default()
     };
-    let speed = match (t.dur_ms, t.speed.as_deref()) {
-        (Some(ms), _) if ms <= 600 => Some("fast"),
-        (Some(ms), _) if ms <= 900 => Some("medium"),
-        (Some(_), _) | (None, Some("slow")) => Some("slow"),
-        (None, Some("fast")) => Some("fast"),
-        (None, Some("med")) => Some("medium"),
-        (None, _) => None,
-    };
-    let out = bo_odf::OdpTransition {
-        smil_type: ty.into(),
-        subtype: sub.into(),
-        reverse,
-        fade_color: fade.map(Into::into),
-        speed: speed.map(Into::into),
+    let smil = odp_smil(&model);
+    if (smil.0, smil.1, smil.2) != (t.smil_type.as_str(), t.subtype.as_str(), t.reverse) {
+        return None;
+    }
+    Some(bo_pptx::build::TransitionSpec {
+        effect: o.effect.clone(),
+        attrs: o.attrs.clone(),
+        speed: speed_of(t),
         advance_after_ms: t.advance_after_ms,
-    };
-    (!out.smil_type.is_empty() || out.advance_after_ms.is_some()).then_some(out)
+        dur_ms: o.dur_ms,
+    })
+}
+
+/// §19.7.54 speed of an ODF one.
+fn speed_of(t: &bo_odf::OdpTransition) -> Option<String> {
+    t.speed
+        .as_deref()
+        .map(|s| if s == "medium" { "med" } else { s }.to_owned())
 }
 
 /// An ODF page transition as a PresentationML one (inverse of [`odp_transition`]).
 fn transition_spec(t: &bo_odf::OdpTransition) -> bo_pptx::build::TransitionSpec {
+    if let Some(kept) = kept_transition(t) {
+        return kept;
+    }
     let one = |k: &str, v: &str| vec![(k.to_owned(), v.to_owned())];
     let horz_vert = |s: &str| {
         if s == "vertical" || s == "down" {
@@ -671,11 +809,9 @@ fn transition_spec(t: &bo_odf::OdpTransition) -> bo_pptx::build::TransitionSpec 
     bo_pptx::build::TransitionSpec {
         effect,
         attrs,
-        speed: t
-            .speed
-            .as_deref()
-            .map(|s| if s == "medium" { "med" } else { s }.to_owned()),
+        speed: speed_of(t),
         advance_after_ms: t.advance_after_ms,
+        dur_ms: None,
     }
 }
 
@@ -1071,8 +1207,20 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
                     OdpAnimClass::Emphasis
                 }
                 AnimClass::Path => OdpAnimClass::MotionPath,
+                AnimClass::Other(ref c) if c == "mediacall" => OdpAnimClass::MediaCall,
                 _ => return None,
             };
+            let call = (class == OdpAnimClass::MediaCall)
+                .then(|| match crate::slide_edit::media_playback::media_cmd(a)? {
+                    "togglePause" => Some("mediaTogglePause"),
+                    "stop" => Some("mediaStop"),
+                    c if c.starts_with("playFrom") => Some("mediaStart"),
+                    _ => None,
+                })
+                .flatten();
+            if class == OdpAnimClass::MediaCall && call.is_none() {
+                return None;
+            }
             // PowerPoint's path ends with `E` (end); SVG path data has no such command.
             let path = match class {
                 OdpAnimClass::MotionPath => Some(
@@ -1097,6 +1245,7 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
                 return None;
             }
             let effect = match &a.effect {
+                _ if call.is_some() => call.unwrap_or_default(),
                 AnimEffect::Appear => "appear",
                 AnimEffect::FlyIn => "flyIn",
                 AnimEffect::Wipe => "wipe",
@@ -1104,8 +1253,19 @@ fn odp_anims(s: &bo_pptx::FlatSlide) -> Vec<bo_odf::OdpAnim> {
                 AnimEffect::Other if class == OdpAnimClass::MotionPath => "custom",
                 AnimEffect::Fade | AnimEffect::Other => "fade",
             };
+            let paragraphs = match a.opts.target {
+                Some(bo_model::slide::AnimTarget::Paragraphs { start, end })
+                    if shapes.len() == 1
+                        && start <= end
+                        && (end as usize) < s.shapes[shapes[0]].paragraphs.len() =>
+                {
+                    Some((start, end))
+                }
+                _ => None,
+            };
             Some(bo_odf::OdpAnim {
                 shapes,
+                paragraphs,
                 class,
                 effect: effect.to_owned(),
                 path,
@@ -1140,7 +1300,7 @@ fn anim_specs(
             (OdpAnimClass::MotionPath, n) if by_id(n).is_some_and(|d| d.class == Class::Path) => {
                 AnimEffect::Named(n.to_owned())
             }
-            (OdpAnimClass::MotionPath, _) => AnimEffect::Other,
+            (OdpAnimClass::MotionPath | OdpAnimClass::MediaCall, _) => AnimEffect::Other,
             (OdpAnimClass::Emphasis, n) if by_id(n).is_some_and(|d| d.class == Class::Emphasis) => {
                 AnimEffect::Named(n.to_owned())
             }
@@ -1174,6 +1334,25 @@ fn anim_specs(
         });
         let targets = if group { &a.shapes[..1] } else { &a.shapes[..] };
         for (k, &shape) in targets.iter().enumerate() {
+            let media_call = if a.class == OdpAnimClass::MediaCall {
+                let Some(m) = shapes.get(shape).and_then(|s| s.media.as_ref()) else {
+                    continue;
+                };
+                Some(bo_pptx::build::MediaCall {
+                    command: match a.effect.as_str() {
+                        "mediaTogglePause" => "togglePause",
+                        "mediaStop" => "stop",
+                        _ => "playFrom(0.0)",
+                    }
+                    .to_owned(),
+                    video: m.video,
+                })
+            } else {
+                None
+            };
+            let target = a
+                .paragraphs
+                .map(|(start, end)| bo_model::slide::AnimTarget::Paragraphs { start, end });
             out.push(bo_pptx::build::AnimSpec {
                 shape,
                 group,
@@ -1184,6 +1363,7 @@ fn anim_specs(
                         OdpAnimClass::Exit => AnimClass::Exit,
                         OdpAnimClass::Emphasis => AnimClass::Emphasis,
                         OdpAnimClass::MotionPath => AnimClass::Path,
+                        OdpAnimClass::MediaCall => AnimClass::Other("mediacall".to_owned()),
                     },
                     effect: effect.clone(),
                     direction: direction.clone(),
@@ -1200,10 +1380,16 @@ fn anim_specs(
                     trigger_shape: None,
                     trigger_bookmark: None,
                     iterate: None,
-                    opts: AnimOptions::default(),
+                    opts: AnimOptions {
+                        // §19.5.29 cTn@grpId of the paragraph build.
+                        group_id: target.as_ref().map(|_| 0),
+                        target,
+                        ..AnimOptions::default()
+                    },
                     source: None,
                 },
                 motion_path: motion_path.clone(),
+                media_call,
             });
         }
     }
@@ -1258,6 +1444,17 @@ pub(crate) fn odp_from_flat(deck: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
                         }),
                         paragraphs: flat_paragraphs(&f.paragraphs),
                         anchor: f.anchor.clone(),
+                        autofit: f.autofit.as_ref().map(|a| match *a {
+                            Autofit::None => bo_odf::OdpAutofit::None,
+                            Autofit::Shape => bo_odf::OdpAutofit::Grow,
+                            Autofit::Normal {
+                                font_scale,
+                                ln_spc_reduction,
+                            } => bo_odf::OdpAutofit::Shrink {
+                                font_scale,
+                                line_reduction: ln_spc_reduction,
+                            },
+                        }),
                         table: f.table.as_ref().map(flat_table),
                         gradient: f.gradient.as_ref().map(odp_gradient),
                         path: f.path.as_deref().map(odp_paths),

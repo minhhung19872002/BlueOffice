@@ -444,7 +444,12 @@ impl ReaderWindow {
                 None => return false,
             },
         };
-        self.menu = Some((self.reader_menu(items, r), id));
+        let menu = if id == "menu.touch19" {
+            self.touch_menu31(items, r)
+        } else {
+            self.reader_menu(items, r)
+        };
+        self.menu = Some((menu, id));
         true
     }
 

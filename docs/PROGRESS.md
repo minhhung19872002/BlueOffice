@@ -4,6 +4,29 @@ Cập nhật 2026-12-25 (app desktop), 2026-12-07 (bộ Blue; phần còn lại 
 giữa các phase; ưu tiên bộ ứng dụng văn phòng (BlueDoc/BlueSheet/BlueSlide). Tích hợp BlueDrive giữ ở mức đã làm
 (BOHP/WOPI + BlueDrive giả lập), không phát triển thêm cho tới khi có API thật.
 
+## Phiên cloud 2026-12-26: đã lên `main`
+
+| Phần | Báo cáo |
+|---|---|
+| BlueSlide trình chiếu, ghi hình | `docs/cloud/` (nhánh `wip/cloud-slide-show`, phần đầu) |
+| ODF (.odt/.ods/.odp) | `docs/cloud/` |
+| Tệp lớn, tệp hỏng; Treemap thiếu số liệu không làm hỏng ứng dụng | `docs/cloud/` |
+| BlueDoc: tab Draw, Shape Format, soát xét, kiểu và danh sách | `docs/cloud/2026-12-26-doc-merge.md` |
+| Dàn trang: phải sang trái, lưới ký tự, dàn trang từng phần, bong bóng khi in | `docs/cloud/2026-12-26-layout.md` |
+| Kịch bản, test CI | `docs/cloud/2026-12-26-ci.md` |
+| BlueSheet: dữ liệu, truy vấn, mô hình | `docs/cloud/2026-12-26-sheet-data.md` |
+| BlueSlide: trình chiếu, gõ chữ | `docs/cloud/2026-12-26-slide-show.md` |
+| BlueReader, BlueEditor | `docs/cloud/2026-12-26-editor-pdf.md` |
+| ODF | `docs/cloud/2026-12-26-odf.md` |
+| Giao diện Anh/Việt | `docs/cloud/2026-12-26-ui-language.md` |
+| Tệp lớn, tệp hỏng | `docs/cloud/2026-12-26-robust-perf.md` |
+
+Việc chưa gộp, test đỏ đã biết và việc phải thử trên Windows: [`docs/BAN-GIAO-CLOUD.md`](BAN-GIAO-CLOUD.md).
+
+Chưa kiểm: so với ứng dụng tham chiếu, Windows/Tauri, OpenXmlValidator và server (.NET), E2E cộng tác.
+Ca E2E chập chờn có sẵn trên máy chậm (cũng đỏ ở `bd9cb3a8`): `doc-features:51`, `fields-controls:87`,
+`ribbon-labels:665/1752/1782`, `office-behaviour-doc:149/166/353`.
+
 ## Đang làm: năm app desktop giống bản đối chiếu (từ 2026-12-22, nhánh `feat/blueid`)
 
 Chủ dự án yêu cầu làm song song BlueDoc, BlueSheet, BlueSlide, BlueReader, BlueEditor; desktop trước, web sau, giao diện

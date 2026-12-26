@@ -388,6 +388,70 @@ fn check_reports_unknown_names_and_cycles() {
     assert!(check(&md, "[Qty] * 2", Kind::Column(sales), None).is_ok());
 }
 
+/// The characters a problem is about: `«…»` in the source.
+#[test]
+fn check_points_at_the_problem() {
+    let (_, md) = loaded();
+    let sales = md.table("Sales").unwrap();
+    let cases = [
+        ("  = SUM(«Nope»[Qty])", "unknown table"),
+        ("1 + SUM(Sales«[Nope]»)", "unknown column"),
+        ("SUM('Sales'«[Nợ tồn]») + 1", "unknown column"),
+        ("[Total Qty] / «FOO»(1)", "unknown function"),
+        ("IF(TRUE, «DIVIDE(1)», 2)", "wrong number"),
+        ("[Total Qty] + «[Missing]»", "unknown measure"),
+        ("2 * «[Self]»", "itself"),
+        ("[Orders] + «[Rev per Order]»", "itself"),
+        ("1 + «Sales[Qty]»", "many values"),
+        ("SUM(«1 + 2»)", "expected a column"),
+        ("COUNTROWS(«Sales[Qty]»)", "expected a table"),
+        ("«Sales» + 1", "a value is expected"),
+        ("1 + «FILTER»(Sales, TRUE)", "a value is expected"),
+        ("SUMX(Sales, Sales[Qty] * «Products[Price]»)", "many values"),
+        ("SUMX(Products, RELATED(«Sales[Qty]»))", "no relationship"),
+        ("«RELATED»(Products[Price])", "current row"),
+        ("CALCULATE([Total Qty], «1 = 1»)", "needs a column"),
+        (
+            "CALCULATE([Total Qty], «Sales[Region] = Products[Name]»)",
+            "one table",
+        ),
+        (
+            "CALCULATE([Total Qty], «USERELATIONSHIP(Sales[Qty], Products[Id])»)",
+            "no relationship",
+        ),
+        ("CALCULATE([Total Qty], ALL(«Nope»))", "unknown table"),
+    ];
+    for (src, msg) in cases {
+        let start = src.chars().position(|c| c == '«').unwrap();
+        let end = src.chars().position(|c| c == '»').unwrap() - 1;
+        let plain: String = src.chars().filter(|c| !matches!(c, '«' | '»')).collect();
+        // "Self" is new; "Revenue" is what [Rev per Order] uses.
+        let me = if src.contains("Self") {
+            "Self"
+        } else {
+            "Revenue"
+        };
+        let e = check(&md, &plain, Kind::Measure, Some(me)).unwrap_err();
+        assert!(e.message.contains(msg), "{plain}: {}", e.message);
+        assert_eq!((e.start, e.end), (start, end), "{plain}: {}", e.message);
+    }
+    for src in [
+        "SUMX(FILTER(Sales, [Qty] > 2), Sales[Qty] * RELATED(Products[Price]))",
+        "CALCULATE([Total Qty], ALL(Sales[Region]), FILTER(ALL(Products), Products[Price] > 2))",
+        "CALCULATE([Total Qty], Sales[Qty] > 2 && Sales[Region] = \"North\")",
+        "MAXX(Products, [Total Qty])",
+    ] {
+        assert_eq!(check(&md, src, Kind::Measure, None).err(), None, "{src}");
+    }
+    for src in [
+        "RELATED(Products[Price]) * [Qty]",
+        "Sales[Qty] + [Total Qty]",
+    ] {
+        let e = check(&md, src, Kind::Column(sales), None).err();
+        assert_eq!(e, None, "{src}");
+    }
+}
+
 // ---------------------------------------------------------------- evaluation
 
 #[test]
@@ -694,10 +758,18 @@ fn multi_table_pivot_matches_a_naive_join() {
     crate::pivot::update_pivot(&mut wb, 1, index, &spec, &labels()).unwrap();
     let rows = report(&wb, 1);
     let all = naive();
-    // Categories in item order (text ascending), blank last, then the grand total.
-    let mut cats: Vec<&str> = all.iter().map(cat).collect();
+    // Categories in item order (text ascending), blank last, then the grand total. "Home"
+    // has no sale: it shows because two of the measures have a value for it (`DIVIDE` with
+    // an alternative result, `ALL`).
+    let mut cats: Vec<&str> = all
+        .iter()
+        .map(cat)
+        .chain(PRODUCTS.iter().map(|p| p.2))
+        .collect();
+    assert!(cats.contains(&"Home"));
     cats.sort_by_key(|c| (c.is_empty(), c.to_lowercase()));
     cats.dedup();
+    assert_eq!(cats.len(), 4);
     assert_eq!(rows.len(), cats.len() + 1, "{rows:?}");
     let total_qty: f64 = all.iter().map(|j| j.qty).sum();
     for (k, c) in cats.iter().enumerate() {
@@ -710,7 +782,7 @@ fn multi_table_pivot_matches_a_naive_join() {
         assert!((n(&vals[0]) - qty).abs() < 1e-9, "{c} qty");
         assert!((n(&vals[1]) - rev).abs() < 1e-9, "{c} revenue");
         assert!(
-            (n(&vals[2]) - rev / sub.len() as f64).abs() < 1e-9,
+            (n(&vals[2]) - rev / sub.len().max(1) as f64).abs() < 1e-9,
             "{c} per order"
         );
         assert!((n(&vals[3]) - total_qty).abs() < 1e-9, "{c} all");
@@ -819,12 +891,13 @@ fn model_pivot_survives_a_file_round_trip_and_refresh() {
     crate::pivot::refresh_all(&mut back, &labels()).unwrap();
     assert_eq!(report(&back, 1), before);
     assert!(back.pivot_caches[0].model);
-    // Grouping is refused over the model.
+    // A measure cannot be grouped.
+    let revenue = field(&back, cid, "[Revenue]");
     let err = crate::pivot::group_field(
         &mut back,
         1,
         0,
-        0,
+        revenue,
         &crate::pivot::GroupRequest::Numbers {
             start: None,
             end: None,
@@ -883,3 +956,5 @@ fn foreign_model_parts_are_listed() {
     assert_eq!(list[0].size, 4);
     assert_eq!(list[1].name, "ThisWorkbookDataModel");
 }
+
+mod pivot_reports;

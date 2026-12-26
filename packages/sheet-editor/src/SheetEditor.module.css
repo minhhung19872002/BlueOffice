@@ -832,6 +832,13 @@
   color: var(--bo-danger, #b42318);
 }
 
+/* The wrong characters of a formula. */
+.wrongText {
+  background: transparent;
+  color: var(--bo-danger, #b42318);
+  text-decoration: underline wavy;
+}
+
 .btn,
 .btnPrimary {
   padding: 5px 14px;

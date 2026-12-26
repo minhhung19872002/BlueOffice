@@ -425,15 +425,9 @@ impl PdfDocument {
 
     /// The page label ranges (empty when the document has no `/PageLabels`).
     pub fn page_label_ranges(&self) -> Vec<LabelRange> {
-        fn walk(
-            doc: &crate::store::Document,
-            node: &Dictionary,
-            out: &mut Vec<LabelRange>,
-            depth: u32,
-        ) {
-            if depth > 16 {
-                return;
-            }
+        let doc = &self.doc;
+        let mut out = Vec::new();
+        crate::each_node(doc, crate::page_label_tree(doc), &mut |node| {
             if let Some(nums) = node
                 .get(b"Nums")
                 .ok()
@@ -460,28 +454,8 @@ impl PdfDocument {
                     }
                 }
             }
-            if let Some(kids) = node
-                .get(b"Kids")
-                .ok()
-                .and_then(|o| resolve(doc, o).as_array().ok())
-            {
-                for k in kids {
-                    if let Ok(d) = resolve(doc, k).as_dict() {
-                        walk(doc, d, out, depth + 1);
-                    }
-                }
-            }
-        }
-        let mut out = Vec::new();
-        if let Some(root) = self
-            .doc
-            .catalog()
-            .ok()
-            .and_then(|c| c.get(b"PageLabels").ok())
-            .and_then(|o| resolve(&self.doc, o).as_dict().ok())
-        {
-            walk(&self.doc, root, &mut out, 0);
-        }
+            true
+        });
         out.sort_by_key(|r| r.start);
         out
     }

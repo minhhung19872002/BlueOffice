@@ -212,14 +212,7 @@ impl ReaderWindow {
                 purpose: "stamp".into(),
                 filters: vec![(self.t("pdfComment.images"), "*.png;*.jpg;*.jpeg".into())],
             }),
-            "form.reset" => {
-                if let Some(t) = self.tabs.get_mut(self.active) {
-                    if let Err(e) = t.view.doc_mut().reset_form() {
-                        self.status = e;
-                    }
-                }
-                self.document_changed();
-            }
+            "form.reset" => self.reset_form31(),
             "form.toSheet" => self.form_to_sheet(),
             "menu.formSettings" => {
                 let items = vec![MenuItem {
@@ -520,6 +513,7 @@ impl ReaderWindow {
         let (page, px, py) = t.view.window_to_doc(x, y)?;
         t.view.doc().form_fields().into_iter().find(|f| {
             f.page == page
+                && t.view.doc().field_on_view(f)
                 && !f.read_only
                 && px >= f.rect[0]
                 && px <= f.rect[2]
@@ -549,6 +543,8 @@ impl ReaderWindow {
                 self.set_field(&f, None, Some(on));
             }
             FieldKind::Combo | FieldKind::List => {
+                // The value is the option's export value, the menu lists what is shown.
+                let now = self.view().map(|v| v.doc().typed_value(&f));
                 let items = f
                     .options
                     .iter()
@@ -556,7 +552,7 @@ impl ReaderWindow {
                     .map(|(k, o)| MenuItem {
                         label: o.clone(),
                         choice: Choice::Command(format!("field.choice{k}")),
-                        checked: *o == f.value,
+                        checked: Some(o) == now.as_ref(),
                         dim: false,
                     })
                     .collect();
@@ -581,30 +577,27 @@ impl ReaderWindow {
             if let Some(v) = k.parse::<usize>().ok().and_then(|k| f.options.get(k)) {
                 let v = v.clone();
                 self.set_field(&f, Some(&v), None);
+                if self.eleven.focus.is_some() {
+                    self.eleven.edit = None;
+                    self.refocus11(&f);
+                }
             }
         }
         true
     }
 
-    pub(crate) fn set_field(&mut self, f: &FormField, text: Option<&str>, checked: Option<bool>) {
-        let Some(t) = self.tabs.get_mut(self.active) else {
-            return;
-        };
-        let doc = t.view.doc_mut();
-        // The new value and the calculated fields it changes are one undo step (round 11:
-        // AFSimple_Calculate in `/CO` order).
-        doc.begin_group("fill field");
-        let r = match (text, checked) {
-            (Some(v), _) => doc.set_field_text(f, v),
-            (None, Some(on)) => doc.set_field_checked(f, on),
+    /// Fill a field: its text or option, or its mark. False when it was not taken.
+    pub(crate) fn set_field(
+        &mut self,
+        f: &FormField,
+        text: Option<&str>,
+        checked: Option<bool>,
+    ) -> bool {
+        self.fill31(f, |d| match (text, checked) {
+            (Some(v), _) => d.fill_text(f, v),
+            (None, Some(on)) => d.fill_mark(f, on),
             _ => Ok(()),
-        }
-        .and_then(|()| doc.calculate_fields().map(|_| ()));
-        doc.end_group();
-        if let Err(e) = r {
-            self.status = e;
-        }
-        self.document_changed();
+        })
     }
 
     /// Remove pencil strokes under a window point.

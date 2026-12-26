@@ -2,7 +2,7 @@
  * BlueScript sandbox (CORE-SCRIPT-001): no way out of QuickJS except the API
  * bridge, limits on time / memory / calls, cancellation.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadQuickJS, runSandboxed, type ScriptCall } from '../src/sandbox';
 import { API_METHODS, callToSource, PRELUDE } from '../src/prelude';
 import { BLUESCRIPT_DTS, apiNames, complete } from '../src/completion';
@@ -179,6 +179,76 @@ describe('sandbox limits', () => {
     await run('while (true) {}', { timeoutMs: 100 });
     const r = await run('return 6 * 7;');
     expect(r.value).toBe(42);
+  });
+});
+
+describe('sandbox clean-up', () => {
+  // QuickJS asserts on objects that are still alive when its runtime is freed; the assertion is
+  // printed and costs the module. No run may cause it.
+  let printed: string[] = [];
+  beforeEach(() => {
+    printed = [];
+    const keep = (...a: unknown[]) => void printed.push(a.map(String).join(' '));
+    vi.spyOn(console, 'error').mockImplementation(keep);
+    vi.spyOn(console, 'warn').mockImplementation(keep);
+  });
+  afterEach(() => void vi.restoreAllMocks());
+
+  const RECURSION: Record<string, string> = {
+    function: 'const f = (n) => f(n + 1) + 1; f(0);',
+    callback: 'const f = () => [1].map(() => f()); f();',
+    getter: 'const o = { get x() { return this.x; } }; o.x;',
+    constructor: 'class A { constructor() { new A(); } } new A();',
+    conversion: 'const o = { toString() { return "" + o; } }; "" + o;',
+    generator: 'function* g() { yield* g(); } [...g()];',
+    async: 'const f = async () => { await f(); }; await f();',
+  };
+  for (const [name, code] of Object.entries(RECURSION)) {
+    it(`a script can catch endless recursion (${name})`, async () => {
+      const module = await loadQuickJS();
+      const r = await run(`try { ${code} } catch (e) { return e.message; }`);
+      expect(r.error).toBeUndefined();
+      expect(r.value).toBe('stack overflow');
+      expect(printed).toEqual([]);
+      expect(await loadQuickJS()).toBe(module);
+    });
+  }
+
+  it('recursion of a useful depth works', async () => {
+    const r = await run('const f = (n) => (n ? 1 + f(n - 1) : 0); return f(400);');
+    expect(r.value).toBe(400);
+  });
+
+  it('the call limit leaves nothing behind', async () => {
+    const module = await loadQuickJS();
+    const r = await run('for (;;) await doc.insertText("x");', {
+      maxCalls: 50,
+      call: async () => null,
+    });
+    expect(r.error?.kind).toBe('limit');
+    expect(printed).toEqual([]);
+    expect(await loadQuickJS()).toBe(module);
+  });
+
+  // Source nested this deep ends the browser's stack inside the QuickJS parser.
+  const TORN = `eval('('.repeat(200000));`;
+  it('a torn instance is dropped, not freed', async () => {
+    const module = await loadQuickJS();
+    const r = await run(TORN);
+    expect(r.ok).toBe(false);
+    expect(printed).toEqual([]);
+    expect(await loadQuickJS()).not.toBe(module);
+    expect((await run('return 6 * 7;')).value).toBe(42);
+  });
+
+  it('an instance torn after a host call ends the run at once', async () => {
+    const r = await run(`await doc.insertText('x'); ${TORN}`, {
+      timeoutMs: 10_000,
+      call: async () => null,
+    });
+    expect(r.error?.kind).toBe('error');
+    expect(r.ms).toBeLessThan(5_000);
+    expect(printed).toEqual([]);
   });
 });
 

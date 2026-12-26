@@ -210,7 +210,11 @@ pub(super) fn draw(
         }
     };
     let Some(provider) = geo::provider_for(level, names) else {
-        message(geo::needs_dataset_message(locale.lcid == 0x42A), label, out);
+        message(
+            geo::needs_dataset_message(locale.vietnamese_names()),
+            label,
+            out,
+        );
         return;
     };
     let regions = provider.regions();

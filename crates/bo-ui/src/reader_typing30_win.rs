@@ -6,7 +6,7 @@ use crate::input::Mods;
 use crate::reader_window::popups10::{word_at, word_left, word_right};
 use crate::reader_window::ReaderRequest;
 use crate::{Input, Key, Painter};
-use bo_pdfread::{FormField, Typed};
+use bo_pdfread::{FormField, Typed, TypingRule};
 use bo_render::{PathSeg, Rgba};
 
 const SELECTED: Rgba = Rgba(0, 51, 113, 255);
@@ -27,6 +27,10 @@ pub(super) enum Typing30 {
 pub(crate) struct FieldEdit {
     pub(crate) f: FormField,
     pub(crate) text: String,
+    /// The text the field had when it was entered.
+    start: String,
+    /// What the field's format lets be typed.
+    rule: TypingRule,
     /// Caret as a character index, and where the selection started.
     pub(crate) caret: usize,
     pub(crate) anchor: usize,
@@ -48,11 +52,14 @@ fn chars(t: &str, b: usize) -> usize {
 
 impl FieldEdit {
     /// `f` entered: with Tab its whole value is selected.
-    pub(crate) fn new(f: FormField, by_tab: bool) -> Self {
-        let text = f.value.replace("\r\n", "\n").replace('\r', "\n");
+    /// `value` is its value as it is typed over, `rule` what its format takes.
+    pub(crate) fn new(f: FormField, value: &str, rule: TypingRule, by_tab: bool) -> Self {
+        let text = value.replace("\r\n", "\n").replace('\r', "\n");
         let caret = text.chars().count();
         Self {
             f,
+            start: text.clone(),
+            rule,
             text,
             caret,
             anchor: if by_tab { 0 } else { caret },
@@ -75,7 +82,7 @@ impl FieldEdit {
 
     /// Typing changed the value.
     pub(crate) fn changed(&self) -> bool {
-        self.text != self.f.value.replace("\r\n", "\n").replace('\r', "\n")
+        self.text != self.start
     }
 
     fn go(&mut self, to: usize, extend: bool) {
@@ -86,9 +93,18 @@ impl FieldEdit {
         self.goal = None;
     }
 
-    /// Put `s` in the place of the selection; the field takes `limit` characters at most.
+    /// Written into the document as it stands; typing goes on.
+    pub(crate) fn kept(mut self, f: FormField) -> Self {
+        self.start.clone_from(&self.text);
+        Self { f, ..self }
+    }
+
+    /// Put `s` in the place of the selection; the field takes `limit` characters at most, and
+    /// only what its format allows. Letters with loose marks are joined (`e` + ◌̂ + ◌́ → `ế`), so
+    /// each counts and is taken away as one.
     fn put(&mut self, s: &str, limit: Option<usize>) {
-        let s = s.replace("\r\n", "\n").replace('\r', "\n");
+        use unicode_normalization::UnicodeNormalization;
+        let s: String = s.replace("\r\n", "\n").replace('\r', "\n").nfc().collect();
         let (a, b) = self.marked();
         let keep = self.text.chars().count() - (b - a);
         let room = limit.map_or(usize::MAX, |l| l.saturating_sub(keep));
@@ -98,7 +114,12 @@ impl FieldEdit {
             .take(room)
             .collect();
         let (from, to) = (byte(&self.text, a), byte(&self.text, b));
-        self.text.replace_range(from..to, &clean);
+        let mut text = self.text.clone();
+        text.replace_range(from..to, &clean);
+        if !clean.is_empty() && !self.rule.takes(&text) {
+            return;
+        }
+        self.text = text;
         self.go(a + clean.chars().count(), false);
     }
 
@@ -287,9 +308,14 @@ impl ReaderWindow {
                 if e.f.multiline && !mods.ctrl {
                     e.put("\n", limit);
                 } else {
-                    self.commit_field11();
-                    if let Some(f) = self.eleven.focus.clone() {
-                        self.refocus11(&f);
+                    let was = self.eleven.edit.clone();
+                    if self.commit_field11() {
+                        if let Some(f) = self.eleven.focus.clone() {
+                            self.refocus11(&f);
+                        }
+                    } else {
+                        // Not taken: it can be put right where it stands.
+                        self.eleven.edit = was;
                     }
                 }
                 true

@@ -39,8 +39,9 @@ export function outlineDragPara(e: DragEvent): number | null {
  * collapse, Tab / Shift+Tab lower / raise a level, Alt+Shift+↑/↓ (editor commands)
  * move a heading with its subordinate text, and rows can be dragged to a new place.
  * The caret's line is typed in place (a click on it, F2 or typing a character): the
- * text goes to the engine (`setOutlineText`) on Enter, ↑ / ↓, Tab or leaving the line —
- * one undo step each time; Esc drops it.
+ * text goes to the engine (`setOutlineText`) on ↑ / ↓, Tab or leaving the line — one undo
+ * step each time; Esc drops it. Enter splits the line at the caret into two paragraphs of the
+ * same level and goes on in the second one.
  */
 export function OutlineView({ items, caretPara, run, onCommand, onClose }: OutlineViewProps) {
   const { t } = useTranslation();
@@ -53,6 +54,8 @@ export function OutlineView({ items, caretPara, run, onCommand, onClose }: Outli
   const [draft, setDraftState] = useState<{ para: number; text: string } | null>(null);
   // The same, read by blur / key handlers that run before React re-renders.
   const draftRef = useRef(draft);
+  /** The line opened next is typed from its start (after Enter), not its end. */
+  const caretAtStart = useRef(false);
   const setDraft = (d: { para: number; text: string } | null) => {
     draftRef.current = d;
     setDraftState(d);
@@ -76,6 +79,27 @@ export function OutlineView({ items, caretPara, run, onCommand, onClose }: Outli
     if (it && it.text !== d.text) {
       void run({ cmd: 'setOutlineText', para: d.para, text: d.text });
     }
+  };
+  /** Enter in a line: it splits at the caret and typing goes on in the second line. */
+  const split = async (para: number, text: string, from: number | null, to: number | null) => {
+    const a = from ?? text.length;
+    // The field's blur must not send the same text again.
+    draftRef.current = null;
+    setDraft(null);
+    setEditing(null);
+    const after = text.slice(to ?? a);
+    const r = await run({
+      cmd: 'setOutlineText',
+      para,
+      text: `${text.slice(0, a)}\n${after}`,
+    });
+    if (r?.error) {
+      listRef.current?.focus();
+      return;
+    }
+    caretAtStart.current = true;
+    setEditing(para + 1);
+    setDraft({ para: para + 1, text: after });
   };
   const toggle = (para: number) =>
     setCollapsed((c) => {
@@ -237,6 +261,11 @@ export function OutlineView({ items, caretPara, run, onCommand, onClose }: Outli
                 <input
                   key={it.para}
                   autoFocus
+                  onFocus={(e) => {
+                    if (!caretAtStart.current) return;
+                    caretAtStart.current = false;
+                    e.currentTarget.setSelectionRange(0, 0);
+                  }}
                   className={`${styles.outlineText} ${styles.outlineInput}`}
                   style={
                     it.level === null
@@ -261,8 +290,9 @@ export function OutlineView({ items, caretPara, run, onCommand, onClose }: Outli
                     if (e.key === 'Enter') {
                       e.preventDefault();
                       e.stopPropagation();
-                      commit();
-                      listRef.current?.focus();
+                      if (e.nativeEvent.isComposing) return;
+                      const el = e.currentTarget;
+                      void split(it.para, el.value, el.selectionStart, el.selectionEnd);
                       return;
                     }
                     // Tab, ↑ / ↓ and Alt+Shift commands act on the paragraph once its

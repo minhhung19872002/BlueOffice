@@ -45,10 +45,7 @@ pub(crate) struct Typing {
 /// The paragraph's text and styles at one point of a typing session.
 #[derive(Debug, Clone)]
 pub(crate) struct Snap {
-    text: Vec<char>,
-    style_of: Vec<usize>,
-    styles: Vec<bo_pdfread::RunStyle>,
-    align: Align,
+    block: bo_pdfread::BlockState,
     caret: usize,
 }
 
@@ -109,10 +106,7 @@ impl Typing {
     fn snap(&self) -> Option<Snap> {
         let b = self.block.as_ref()?;
         Some(Snap {
-            text: b.text.clone(),
-            style_of: b.style_of.clone(),
-            styles: b.styles.clone(),
-            align: b.align,
+            block: b.state(),
             caret: self.caret,
         })
     }
@@ -125,7 +119,7 @@ impl Typing {
         let _ = boundary;
         {
             if let Some(s) = self.snap() {
-                self.undo.push(s);
+                self.keep(true, s);
                 if self.undo.len() > 200 {
                     self.undo.remove(0);
                 }
@@ -135,12 +129,19 @@ impl Typing {
         self.last = kind;
     }
 
+    /// Put the paragraph as it is now on the undo (or redo) list; the state before it keeps
+    /// only what differs.
+    fn keep(&mut self, undo: bool, now: Snap) {
+        let list = if undo { &mut self.undo } else { &mut self.redo };
+        if let (Some(top), Some(b)) = (list.last_mut(), self.block.as_ref()) {
+            top.block.trim_to(b);
+        }
+        list.push(now);
+    }
+
     fn restore(&mut self, s: Snap) {
         if let Some(b) = self.block.as_mut() {
-            b.text = s.text;
-            b.style_of = s.style_of;
-            b.styles = s.styles;
-            b.align = s.align;
+            b.set_state(s.block);
         }
         self.caret = s.caret;
         self.anchor = None;
@@ -1017,7 +1018,7 @@ impl Editing {
                     return false;
                 };
                 if let Some(cur) = t.snap() {
-                    t.redo.push(cur);
+                    t.keep(false, cur);
                 }
                 t.restore(s);
                 self.write(v);
@@ -1028,7 +1029,7 @@ impl Editing {
                     return false;
                 };
                 if let Some(cur) = t.snap() {
-                    t.undo.push(cur);
+                    t.keep(true, cur);
                 }
                 t.restore(s);
                 self.write(v);
@@ -1144,6 +1145,7 @@ impl Editing {
         };
         let range = t.selection().map_or(0..0, |(a, e)| a..e);
         let page = t.page;
+        t.checkpoint(Change::Other, true);
         let Some(b) = t.block.as_mut() else {
             return false;
         };
@@ -1163,6 +1165,7 @@ impl Editing {
         let Some(t) = self.typing.as_mut() else {
             return false;
         };
+        t.checkpoint(Change::Other, true);
         let Some(b) = t.block.as_mut() else {
             return false;
         };
@@ -1178,6 +1181,9 @@ impl Editing {
 
     /// Align the paragraph being typed into.
     pub fn align(&mut self, v: &mut ReaderView, align: Align) -> bool {
+        if let Some(t) = self.typing.as_mut() {
+            t.checkpoint(Change::Other, true);
+        }
         let Some(b) = self.typing.as_mut().and_then(|t| t.block.as_mut()) else {
             return false;
         };

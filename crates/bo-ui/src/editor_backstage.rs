@@ -48,6 +48,8 @@ pub(crate) struct Backstage {
     /// Round 10: the chosen row of the PDF Optimizer page (Reduce File Size, Advanced
     /// Optimization, Optimize Scanned PDF).
     pub sub: usize,
+    /// Words of the last paint, for assistive technology.
+    pub said31: crate::heard31::Heard31,
 }
 
 impl EditorWindow {
@@ -211,8 +213,18 @@ impl EditorWindow {
     }
 
     /// Paint the File page over the ribbon and the document.
-    #[allow(clippy::too_many_lines)]
     pub(crate) fn paint_backstage(&mut self, p: &mut dyn Painter) {
+        if !self.bs.open {
+            return;
+        }
+        self.bsp12.checked31.clear();
+        let mut p = crate::heard31::Listener31::new(p);
+        self.paint_file(&mut p);
+        self.bs.said31 = p.heard;
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn paint_file(&mut self, p: &mut dyn Painter) {
         if !self.bs.open {
             return;
         }

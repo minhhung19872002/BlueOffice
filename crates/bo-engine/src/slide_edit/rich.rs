@@ -40,11 +40,71 @@ pub struct TextEditOut {
     pub rects: Vec<BoxR>,
     /// Box of the shape.
     pub rect: BoxR,
+    /// The lines as drawn, for Up and Down in the editor; empty for vertical and very long text.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<TextLine>,
+    /// Number of AutoCorrect corrections made so far: what is typed names the last one it knows.
+    pub rev: u64,
     /// Text in the editing format.
     pub text: String,
     /// Table cell `[row, col]` being edited (the rect is the cell's box).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell: Option<[usize; 2]>,
+}
+
+/// A line of the text as drawn (offsets in UTF-16 code units).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TextLine {
+    /// First offset of the line.
+    pub start: usize,
+    /// Last caret offset of the line; the start of the next one when the text only wraps there.
+    pub end: usize,
+    /// Caret x of every offset `start..=end`, points, to a tenth.
+    pub xs: Vec<f64>,
+}
+
+/// Text longer than this gets no [`TextLine`]s (every answer while typing carries them).
+const MAX_LINE_CHARS: usize = 8_000;
+
+/// The laid out lines of `body` (its text in the editing format).
+pub fn text_lines(g: &TextGeometry, body: &str) -> Vec<TextLine> {
+    let widths: Vec<usize> = body.chars().map(char::len_utf16).collect();
+    if widths.len() > MAX_LINE_CHARS {
+        return Vec::new();
+    }
+    // UTF-16 offset of every character.
+    let mut at = Vec::with_capacity(widths.len() + 1);
+    let mut sum = 0;
+    at.push(0);
+    for w in &widths {
+        sum += w;
+        at.push(sum);
+    }
+    let last = widths.len();
+    g.lines
+        .iter()
+        .map(|l| {
+            let (start, end) = (l.start.min(last), l.end.min(last));
+            let mut xs = Vec::with_capacity(at[end] - at[start] + 1);
+            for (i, x) in l.xs.iter().take(end - start + 1).enumerate() {
+                // Both halves of a surrogate pair are the character before.
+                let n = if i == 0 { 1 } else { widths[start + i - 1] };
+                let x = (x * 10.0).round() / 10.0;
+                xs.extend(std::iter::repeat_n(x, n));
+            }
+            TextLine {
+                start: at[start],
+                end: at[end],
+                xs,
+            }
+        })
+        .collect()
+}
+
+/// The text of a shape runs down the page (§21.1.2.1.1 bodyPr@vert): its lines are columns.
+pub fn is_vertical(pres: &Presentation, slide: usize, s: &Shape) -> bool {
+    let body = effective_body(&chain(pres, Level::Slide(slide), s));
+    body.vert.as_deref().is_some_and(|v| v != "horz")
 }
 
 /// Box in which the text is laid out: the shape box turned upside down when

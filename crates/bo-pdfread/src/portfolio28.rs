@@ -128,7 +128,7 @@ impl PdfDocument {
                 .and_then(|n| n.as_dict().ok())
                 .and_then(|n| n.get(b"EmbeddedFiles").ok())
             {
-                p.name_pairs(t, &mut pairs, 0);
+                p.name_pairs(t, &mut pairs, &mut std::collections::HashSet::new(), 0);
             }
             pairs
         };

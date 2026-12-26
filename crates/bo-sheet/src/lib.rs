@@ -10,6 +10,7 @@
 
 pub mod advfilter;
 pub mod analysis;
+pub mod band;
 pub mod calc;
 pub mod calcopts;
 pub mod cell_image;
@@ -40,6 +41,7 @@ pub mod merged;
 pub mod numfmt;
 pub mod ops;
 pub mod outline;
+pub mod own_view;
 pub mod pivot;
 pub mod render;
 pub mod rowcol;
@@ -53,8 +55,10 @@ pub(crate) mod solver_nl;
 pub mod solver_report;
 pub mod sort;
 pub mod sparkline;
+pub mod spill_cells;
 pub mod style;
 pub mod table;
+pub mod table_reload;
 pub mod table_style;
 pub mod timeline;
 pub mod validation;

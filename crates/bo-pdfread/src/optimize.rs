@@ -269,7 +269,7 @@ impl PdfDocument {
         if changed {
             self.mark_unsaved();
         }
-        let kept = lopdf::Document::load_mem(&bytes).map_or(objects_before, |d| {
+        let kept = crate::store::read_any(bytes.clone()).map_or(objects_before, |d| {
             // Object streams themselves are new objects.
             d.objects
                 .values()

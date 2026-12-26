@@ -12,6 +12,7 @@ import {
   MultilevelMenu,
   SetNumberingDialog,
 } from '../src/ListDialogs';
+import { ListFromCaret } from '../src/ListFromCaret';
 
 afterEach(cleanup);
 
@@ -98,6 +99,77 @@ describe('define new multilevel list dialog', () => {
     fireEvent.change(screen.getByTestId('list-format'), { target: { value: 'bullet' } });
     fireEvent.click(screen.getByTestId('define-list-ok'));
     expect(levels[0]).toMatchObject({ format: 'bullet', text: '•', style: null });
+  });
+});
+
+describe('the list dialog filled from the document', () => {
+  const caretList = () => {
+    const levels = defaultLevels();
+    levels[1] = {
+      ...levels[1]!,
+      text: '(%2)',
+      align: 'right',
+      suffix: 'space',
+      font: 'Arial',
+      style: 'Clause',
+    };
+    return { level: 1, levels, styles: [{ id: 'Mine', name: 'My list' }] };
+  };
+  const setup = (props: { style?: string; newStyle?: boolean }, error?: string) => {
+    const sent: EditCommand[] = [];
+    const query = vi.fn(async () => ({ listDef: caretList() }) as unknown as EditResult);
+    const run = vi.fn(async (c: EditCommand) => {
+      sent.push(c);
+      return { error } as unknown as EditResult;
+    });
+    const onClose = vi.fn();
+    wrap(<ListFromCaret query={query} run={run} onClose={onClose} {...props} />);
+    return { sent, query, onClose };
+  };
+
+  it('opens on the caret’s level and changes that list', async () => {
+    const { sent, onClose } = setup({});
+    await screen.findByTestId('define-list-dialog');
+    const v = (id: string) => (screen.getByTestId(id) as HTMLInputElement).value;
+    expect(v('list-text')).toBe('(%2)');
+    expect([v('list-align'), v('list-suffix'), v('list-font')]).toEqual([
+      'right',
+      'space',
+      'Arial',
+    ]);
+    expect(v('list-style')).toBe('Clause');
+    fireEvent.change(screen.getByTestId('list-align'), { target: { value: 'left' } });
+    fireEvent.change(screen.getByTestId('list-suffix'), { target: { value: 'nothing' } });
+    fireEvent.click(screen.getByTestId('define-list-ok'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    const c = sent[0] as { cmd: string; levels: ListLevelSpec[] };
+    expect(c.cmd).toBe('changeList');
+    expect(c.levels[1]).toMatchObject({ suffix: 'nothing', font: 'Arial', style: 'Clause' });
+    expect(c.levels[1]).not.toHaveProperty('align');
+  });
+
+  it('makes a new list instead when asked', async () => {
+    const { sent } = setup({});
+    fireEvent.click(await screen.findByTestId('list-target-new'));
+    fireEvent.click(screen.getByTestId('define-list-ok'));
+    await waitFor(() => expect(sent[0]).toMatchObject({ cmd: 'defineList', apply: true }));
+  });
+
+  it('modifies a list style, and names a new one', async () => {
+    const a = setup({ style: 'Mine' });
+    await screen.findByText('Modify list style: My list');
+    expect(a.query).toHaveBeenCalledWith({ cmd: 'listDefinition', style: 'Mine' });
+    fireEvent.click(screen.getByTestId('define-list-ok'));
+    await waitFor(() => expect(a.sent[0]).toMatchObject({ cmd: 'changeList', style: 'Mine' }));
+    cleanup();
+    const b = setup({ newStyle: true }, 'nameTaken');
+    const ok = (await screen.findByTestId('define-list-ok')) as HTMLButtonElement;
+    expect(ok.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('list-style-name'), { target: { value: 'My list' } });
+    fireEvent.click(ok);
+    await screen.findByTestId('define-list-error');
+    expect(b.sent[0]).toMatchObject({ cmd: 'defineListStyle', name: 'My list' });
+    expect(b.onClose).not.toHaveBeenCalled();
   });
 });
 

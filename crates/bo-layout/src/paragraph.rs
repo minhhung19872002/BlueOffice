@@ -1,9 +1,10 @@
 //! Paragraph layout: itemization, shaping, line breaking, tabs, alignment, line height.
 //! Output is position-independent (relative to the content box) and cacheable.
 
+use crate::bidi::{bidi_levels, mirror, object_levels, visual_order};
 use crate::blocks::Ctx;
 use crate::drawing::{shape_drawing, Drawing, Float};
-use crate::style::{para_style_run, revision_style, run_props, run_style, slot_of, RunStyle};
+use crate::style::{para_style_run, revision_style, run_props, run_style, slot_of, RunStyle, Slot};
 use crate::types::{Fragment, GlyphPos, NoteKey};
 use crate::LayoutError;
 use crate::RevisionView;
@@ -69,6 +70,26 @@ pub(crate) struct WrapZone {
     /// Tight wrap polygon in the same coordinates: the area kept clear on a line
     /// is the polygon's extent at that line's height (§20.4.2.20).
     pub outline: Option<crate::flow::Outline>,
+}
+
+impl WrapZone {
+    /// The zone seen from the right edge of a content box `width` wide.
+    fn mirrored(&self, width: f32) -> Self {
+        Self {
+            left: width - self.right,
+            right: width - self.left,
+            side: match self.side {
+                WrapText::Left => WrapText::Right,
+                WrapText::Right => WrapText::Left,
+                s => s,
+            },
+            outline: self.outline.as_ref().map(|o| crate::flow::Outline {
+                points: o.points.iter().map(|&(x, y)| (width - x, y)).collect(),
+                pad: (o.pad.1, o.pad.0),
+            }),
+            ..self.clone()
+        }
+    }
 }
 
 /// Narrowest text segment beside a wrapped picture (narrower gaps stay empty).
@@ -271,8 +292,56 @@ pub(crate) struct ParaInput<'a> {
     pub marks: crate::MarkFilter,
     /// Shading behind the paragraph from its container (a table cell's fill).
     pub background: Option<bo_model::Color>,
-    /// Extra advance of every character (section character grid, §17.6.5), in points.
-    pub char_grid: f32,
+    /// Character grid of the section (§17.6.5 docGrid).
+    pub char_grid: CharGrid,
+}
+
+/// Character grid of a section (ECMA-376 Part 1, §17.6.5 docGrid, §17.18.14 ST_DocGrid).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub(crate) enum CharGrid {
+    /// No character grid.
+    #[default]
+    None,
+    /// `linesAndChars`: every character advances by its own width plus this many points
+    /// (`w:charSpace` / 4096).
+    Add(f32),
+    /// `snapToChars`: each line is divided into units of this many points ([MS-OE376]
+    /// §2.18.18): an East Asian character is centred in the units it needs, one at the size
+    /// of the Normal style and more when it is larger; a stretch of other text is centred in
+    /// the units it needs, complex script text starts at their left edge.
+    Snap(f32),
+}
+
+impl CharGrid {
+    fn of(doc: &Document, g: Option<bo_model::DocGrid>) -> Self {
+        let Some(g) = g else {
+            return CharGrid::None;
+        };
+        let add = g.char_space as f32 / 4096.0;
+        match g.kind {
+            bo_model::DocGridType::LinesAndChars if g.char_space != 0 => CharGrid::Add(add),
+            bo_model::DocGridType::SnapToChars => {
+                // The pitch of a full-width character of the Normal style.
+                let normal = para_style_run(doc, &ParaProps::default());
+                let size = normal.size.map_or(10.0, |s| s.0 as f32 / 2.0);
+                CharGrid::Snap((size + add).max(1.0))
+            }
+            _ => CharGrid::None,
+        }
+    }
+
+    /// Of section `si` of `doc`.
+    pub(crate) fn of_section(doc: &Document, si: usize) -> Self {
+        Self::of(doc, doc.sections.get(si).and_then(|s| s.layout.doc_grid))
+    }
+
+    fn bits(self) -> (u8, u32) {
+        match self {
+            CharGrid::None => (0, 0),
+            CharGrid::Add(v) => (1, v.to_bits()),
+            CharGrid::Snap(v) => (2, v.to_bits()),
+        }
+    }
 }
 
 /// Cache of laid-out paragraphs (see crate docs, "Incremental layout").
@@ -415,6 +484,8 @@ struct Piece {
     note: Option<NoteKey>,
     /// Bidirectional embedding level (UAX #9; odd = right to left).
     level: u8,
+    /// Font slot (§17.3.2.26) of its characters: what they are on a character grid.
+    slot: Slot,
 }
 
 impl Piece {
@@ -441,6 +512,7 @@ impl Piece {
             obj_d: self.obj_d,
             note: self.note,
             level: self.level,
+            slot: self.slot,
         }
     }
 }
@@ -525,12 +597,13 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.props.hash(&mut h);
     inp.label.hash(&mut h);
     inp.width.to_bits().hash(&mut h);
-    inp.char_grid.to_bits().hash(&mut h);
+    inp.char_grid.bits().hash(&mut h);
     inp.default_tab.to_bits().hash(&mut h);
     inp.doc.default_run.hash(&mut h);
     inp.doc.theme_fonts.hash(&mut h);
     inp.doc.hyphenation.hash(&mut h);
     inp.doc.compat_mode.hash(&mut h);
+    inp.doc.design.do_not_shade_form_data.hash(&mut h);
     // Run properties coming from the style definitions (ECMA-376 Part 1,
     // §17.7.2 style hierarchy): the paragraph style chain and the character
     // styles of the runs. The paragraph and runs above only name the styles, so
@@ -685,40 +758,6 @@ fn field_text(instr: &str, cached: &str, f: FieldContext) -> String {
     }
 }
 
-/// Embedding level of every byte of the paragraph text (UAX #9 via `unicode-bidi`),
-/// base level 1 for a `w:bidi` paragraph (§17.3.1.6); `None` when the paragraph is
-/// left to right with no right-to-left characters (nothing to reorder).
-fn bidi_levels(text: &str, rtl: bool) -> Option<Vec<u8>> {
-    use unicode_bidi::{BidiClass, BidiInfo, Level};
-    if !rtl
-        && !text.chars().any(|c| {
-            matches!(
-                unicode_bidi::bidi_class(c),
-                BidiClass::R | BidiClass::AL | BidiClass::RLE | BidiClass::RLO | BidiClass::RLI
-            )
-        })
-    {
-        return None;
-    }
-    let base = if rtl { Level::rtl() } else { Level::ltr() };
-    let info = BidiInfo::new(text, Some(base));
-    let mut out: Vec<u8> = info
-        .levels
-        .iter()
-        .map(unicode_bidi::Level::number)
-        .collect();
-    // L1: trailing whitespace goes back to the paragraph level.
-    for (i, c) in text.char_indices().rev() {
-        if !c.is_whitespace() {
-            break;
-        }
-        for v in &mut out[i..i + c.len_utf8()] {
-            *v = base.number();
-        }
-    }
-    Some(out)
-}
-
 /// Split pieces whose characters have different embedding levels (re-shaped per
 /// level run) and record each piece's level.
 fn split_by_level(
@@ -728,16 +767,33 @@ fn split_by_level(
     fonts: &mut FontManager,
 ) -> Vec<Piece> {
     let lv = |o: u32| levels.get(o as usize).copied().unwrap_or(0);
-    let mut out = Vec::with_capacity(pieces.len());
+    let mut out: Vec<Piece> = Vec::with_capacity(pieces.len());
+    // First piece and offset of the inline object whose shown text is being collected.
+    let mut object: Option<(usize, u32)> = None;
     for mut p in pieces {
         let shaped_text = matches!(p.kind, Kind::Text | Kind::Space)
             && !p.virtual_
             && p.offsets.len() == p.text.chars().count() + 1;
         if !shaped_text {
             p.level = lv(p.start());
+            if p.image.is_none() && !p.text.is_empty() && !p.virtual_ {
+                object = match object {
+                    Some((from, at)) if at == p.start() => Some((from, at)),
+                    _ => Some((out.len(), p.start())),
+                };
+            }
             out.push(p);
+            // The words of a field result or note number: levels of the text it shows.
+            if let Some((from, _)) = object {
+                let texts: Vec<&str> = out[from..].iter().map(|p| p.text.as_str()).collect();
+                let lv = object_levels(&texts, lv(out[from].start()));
+                for (p, l) in out[from..].iter_mut().zip(lv) {
+                    p.level = l;
+                }
+            }
             continue;
         }
+        object = None;
         let chars: Vec<(usize, char)> = p.text.char_indices().collect();
         let mut k = 0;
         while k < chars.len() {
@@ -781,78 +837,97 @@ fn split_by_level(
     out
 }
 
-/// Mirrored form of a character in right-to-left text (UAX #9 rule L4, the common pairs
-/// of `BidiMirroring.txt`). Measured, layout round 14 (r14-21): "(1)" in a Hebrew
-/// paragraph shows as "(1)", not ")1(".
-fn mirror(c: char) -> char {
-    match c {
-        '(' => ')',
-        ')' => '(',
-        '[' => ']',
-        ']' => '[',
-        '{' => '}',
-        '}' => '{',
-        '<' => '>',
-        '>' => '<',
-        '«' => '»',
-        '»' => '«',
-        '‹' => '›',
-        '›' => '‹',
-        '≤' => '≥',
-        '≥' => '≤',
-        '⁅' => '⁆',
-        '⁆' => '⁅',
-        '⁽' => '⁾',
-        '⁾' => '⁽',
-        '₍' => '₎',
-        '₎' => '₍',
-        '〈' => '〉',
-        '〉' => '〈',
-        '「' => '」',
-        '」' => '「',
-        '『' => '』',
-        '』' => '『',
-        '【' => '】',
-        '】' => '【',
-        _ => c,
+/// Split pieces for a character grid ([`CharGrid::Snap`]): East Asian characters one by
+/// one (with their combining marks), other text where its script changes.
+fn split_for_grid(pieces: Vec<Piece>, styles: &[RunStyle], fonts: &mut FontManager) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::with_capacity(pieces.len());
+    for p in pieces {
+        let st = &styles[p.style];
+        let slot = |c: char| match slot_of(c, st.hint_east_asia, st.complex) {
+            Slot::HAnsi => Slot::Ascii,
+            s => s,
+        };
+        if !matches!(p.kind, Kind::Text | Kind::Space)
+            || p.image.is_some()
+            || p.offsets.len() != p.text.chars().count() + 1
+        {
+            let slot = p.text.chars().next().map_or(Slot::Ascii, slot);
+            // An object's text (a field result) is one stretch of its script.
+            let slot = match slot {
+                Slot::Cs => Slot::Cs,
+                _ => Slot::Ascii,
+            };
+            out.push(Piece { slot, ..p });
+            continue;
+        }
+        let chars: Vec<(usize, char)> = p.text.char_indices().collect();
+        let mut k = 0;
+        while k < chars.len() {
+            let sl = slot(chars[k].1);
+            let mut j = k + 1;
+            while j < chars.len()
+                && (is_combining(chars[j].1) || (sl != Slot::EastAsia && slot(chars[j].1) == sl))
+            {
+                j += 1;
+            }
+            if k == 0 && j == chars.len() {
+                out.push(Piece { slot: sl, ..p });
+                break;
+            }
+            let b0 = chars[k].0;
+            let b1 = chars.get(j).map_or(p.text.len(), |c| c.0);
+            let sub = &p.text[b0..b1];
+            let glyphs = shape_run(fonts, p.face, sub, st);
+            let upem = f32::from(fonts.info(p.face).units_per_em);
+            let width = glyphs.iter().map(|g| i64::from(g.x_advance)).sum::<i64>() as f32 * st.size
+                / upem
+                + st.spacing * glyphs.len() as f32;
+            out.push(Piece {
+                text: sub.to_owned(),
+                glyphs,
+                width,
+                offsets: p.offsets[k..=j].to_vec(),
+                slot: sl,
+                ..p.clone_shallow()
+            });
+            k = j;
+        }
     }
+    out
 }
 
-/// Pieces of one line in visual order (UAX #9 rule L2: from the highest level down
-/// to the lowest odd level, reverse every run at that level or higher). Trailing
-/// spaces and breaks keep the paragraph level (rule L1).
-fn visual_order(pieces: &[Piece], base: u8) -> Vec<Piece> {
-    let mut v: Vec<Piece> = pieces.to_vec();
-    let mut end = v.len();
-    while end > 0 && !matches!(v[end - 1].kind, Kind::Text | Kind::Object) {
-        v[end - 1].level = base;
-        end -= 1;
-    }
-    let max = v.iter().map(|p| p.level).max().unwrap_or(0);
-    let min_odd = v
-        .iter()
-        .map(|p| p.level)
-        .filter(|l| l % 2 == 1)
-        .min()
-        .unwrap_or(max + 1);
-    let mut level = max;
-    while level >= min_odd && level > 0 {
-        let mut i = 0;
-        while i < end {
-            if v[i].level >= level {
-                let mut j = i;
-                while j < end && v[j].level >= level {
-                    j += 1;
-                }
-                v[i..j].reverse();
-                i = j;
-            } else {
-                i += 1;
-            }
+/// Pieces of a list label (virtual: no caret positions) with their embedding levels.
+fn label_pieces(
+    label: &str,
+    rtl: bool,
+    style: usize,
+    styles: &[RunStyle],
+    fonts: &mut FontManager,
+) -> Vec<Piece> {
+    let Some(levels) = bidi_levels(label, rtl, &[]) else {
+        return text_pieces(label, &[], style, styles, fonts, true);
+    };
+    let mut out = Vec::new();
+    let mut a = 0;
+    for (i, c) in label.char_indices() {
+        let b = i + c.len_utf8();
+        if b < label.len() && levels[b] == levels[a] {
+            continue;
         }
-        level -= 1;
+        let l = levels[a];
+        let text: String = if l % 2 == 1 {
+            label[a..b].chars().map(mirror).collect()
+        } else {
+            label[a..b].to_owned()
+        };
+        out.extend(
+            text_pieces(&text, &[], style, styles, fonts, true)
+                .into_iter()
+                .map(|p| Piece { level: l, ..p }),
+        );
+        a = b;
     }
-    v
+    out
 }
 
 /// Combining marks (they keep the font of the character they attach to).
@@ -1086,7 +1161,7 @@ fn drawing_of(
         story_zones: None,
         background: None,
         line_grid: None,
-        char_grid: 0.0,
+        char_grid: CharGrid::None,
     };
     shape_drawing(&mut ctx, img, shape, at as u32, inp.width)
 }
@@ -1101,12 +1176,17 @@ fn layout_uncached(
     let indent_left = props.indent_left.unwrap_or(Twips(0)).to_pt();
     let indent_right = props.indent_right.unwrap_or(Twips(0)).to_pt();
     let first = props.indent_first_line.unwrap_or(Twips(0)).to_pt();
-    // §17.3.1.6 bidi: in a right-to-left paragraph `left`/`right` are the logical
-    // start/end edges (start = right); no alignment means start.
-    let align = match (props.bidi.unwrap_or(false), props.align) {
-        (true, None | Some(Alignment::Left)) => Alignment::Right,
-        (true, Some(Alignment::Right)) => Alignment::Left,
-        (_, a) => a.unwrap_or_default(),
+    // §17.3.1.6 bidi: in a right-to-left paragraph `left`/`right` (alignment, indents, tab
+    // stops) are the logical start/end edges (start = right). Its lines are laid out from
+    // the start edge and mirrored in step 4; the areas to flow around are mirrored here.
+    let rtl = props.bidi.unwrap_or(false);
+    let align = props.align.unwrap_or_default();
+    let mirrored: Vec<WrapZone>;
+    let wrap: &[WrapZone] = if rtl {
+        mirrored = inp.wrap.iter().map(|z| z.mirrored(inp.width)).collect();
+        &mirrored
+    } else {
+        inp.wrap
     };
     let spacing = props.line_spacing.unwrap_or_default();
     let base_run = para_style_run(doc, props);
@@ -1117,6 +1197,8 @@ fn layout_uncached(
     let mut run_style_idx: Vec<usize> = Vec::new();
     // Effective run properties (phonetic guides inherit them).
     let mut run_rps: Vec<RunProps> = Vec::new();
+    // Runs that follow the section's character grid (§17.3.2.34 snapToGrid).
+    let mut on_grid: Vec<bool> = Vec::new();
     for r in &inp.para.runs {
         // The original view shows the formatting before a tracked change (§17.13.5.31).
         let direct = match (&r.props.change, inp.view) {
@@ -1146,17 +1228,22 @@ fn layout_uncached(
                 st.color = crate::style::auto_text_on(bg);
             }
         }
-        styles.push(revision_style(st, &rp, inp.view, &inp.marks));
+        let mut st = revision_style(st, &rp, inp.view, &inp.marks);
+        // §17.6.5 docGrid `linesAndChars`: every character advances by its width plus
+        // `w:charSpace` / 4096 pt (measured, layout round 15, r14-12: MS Mincho 11 pt on a
+        // 11.28 pt pitch, Times New Roman letters 0.28 pt wider each).
+        let grid = !run_off_grid(&r.props);
+        if let (CharGrid::Add(v), true) = (inp.char_grid, grid) {
+            st.spacing += v;
+        }
+        on_grid.push(grid);
+        styles.push(st);
         run_style_idx.push(styles.len() - 1);
     }
-    // §17.6.5 docGrid `linesAndChars`: every character advances by its width plus
-    // `w:charSpace` / 4096 pt (measured, layout round 15, r14-12: MS Mincho 11 pt on a
-    // 11.28 pt pitch, Times New Roman letters 0.28 pt wider each).
-    if inp.char_grid != 0.0 {
-        for st in &mut styles {
-            st.spacing += inp.char_grid;
-        }
-    }
+    let snap = match inp.char_grid {
+        CharGrid::Snap(pitch) if !rtl => Some(pitch),
+        _ => None,
+    };
     // The paragraph mark (§17.3.1.29 pPr/rPr over the paragraph style), not the last run,
     // gives a line without text its extents: measured (cal-40) an empty run of 10 pt in a
     // 13 pt paragraph keeps the 13 pt line, a 20 pt mark makes it 23 pt, a 8 pt mark 9.2 pt
@@ -1224,7 +1311,7 @@ fn layout_uncached(
             };
             style = *form_styles.entry((style, size)).or_insert_with(|| {
                 let mut st = styles[style].clone();
-                if st.highlight.is_none() {
+                if st.highlight.is_none() && !doc.design.do_not_shade_form_data {
                     st.highlight = Some(FORM_SHADING);
                 }
                 if let Some(hp) = size {
@@ -1400,12 +1487,15 @@ fn layout_uncached(
         let si = styles.len() - 1;
         let mut pieces = Vec::new();
         if !label.is_empty() {
-            pieces.extend(text_pieces(label, &[], si, &styles, fonts, true));
+            pieces.extend(label_pieces(label, rtl, si, &styles, fonts));
         }
         match suffix.as_str() {
-            "space" => pieces.extend(text_pieces(" ", &[], si, &styles, fonts, true)),
+            "space" => pieces.extend(label_pieces(" ", rtl, si, &styles, fonts)),
             "nothing" => {}
-            _ => pieces.push(special_piece(Kind::Tab, si, &styles, 0, true)),
+            _ => pieces.push(Piece {
+                level: u8::from(rtl),
+                ..special_piece(Kind::Tab, si, &styles, 0, true)
+            }),
         }
         if !pieces.is_empty() {
             words.push(Word::new(pieces));
@@ -1449,8 +1539,13 @@ fn layout_uncached(
         .into_iter()
         .filter(|&i| i >= index_text.len() || !glued(i))
         .collect();
-    let base_level = u8::from(props.bidi.unwrap_or(false));
-    let levels = bidi_levels(&index_text, base_level == 1);
+    let base_level = u8::from(rtl);
+    let rtl_runs: Vec<std::ops::Range<usize>> = spans
+        .iter()
+        .filter(|sp| run_rps[sp.run].rtl == Some(true) && sp.end > sp.start)
+        .map(|sp| sp.start..sp.end)
+        .collect();
+    let levels = bidi_levels(&index_text, rtl, &rtl_runs);
     for idx in breaks {
         if idx > prev {
             let ranges = chunk_ranges(&index_text, prev, idx);
@@ -1467,6 +1562,8 @@ fn layout_uncached(
                 let mut pieces = word_pieces(&atoms, prev, idx, &styles, fonts);
                 if let Some(lv) = &levels {
                     pieces = split_by_level(pieces, lv, &styles, fonts);
+                } else if snap.is_some() {
+                    pieces = split_for_grid(pieces, &styles, fonts);
                 }
                 kern_trailing_space(&mut pieces, &atoms, idx, &styles, fonts, levels.is_some());
                 if !pieces.is_empty() {
@@ -1482,7 +1579,14 @@ fn layout_uncached(
     if !display_at.is_empty() {
         let mut out: Vec<Word> = Vec::with_capacity(words.len() + 2);
         for mut w in words {
-            shape_lazy(&mut w, &atoms, &styles, fonts, levels.as_deref());
+            shape_lazy(
+                &mut w,
+                &atoms,
+                &styles,
+                fonts,
+                levels.as_deref(),
+                snap.is_some(),
+            );
             let mut rest: Vec<Piece> = Vec::new();
             for p in w.pieces {
                 let display = p.kind == Kind::Object && display_at.contains_key(&p.start());
@@ -1545,6 +1649,17 @@ fn layout_uncached(
         words = out;
     }
 
+    // Whether pieces end at an optional hyphen (§17.3.3.29), which shows when the line
+    // breaks after it (with the formatting marks shown it is always there).
+    let soft_hyphen = |pieces: &[Piece]| {
+        !inp.marks.show_hidden
+            && pieces.iter().rev().find(|p| !p.virtual_).is_some_and(|p| {
+                index_text
+                    .get(..p.end() as usize)
+                    .is_some_and(|t| t.ends_with('\u{00AD}'))
+            })
+    };
+
     // 3. Greedy line filling.
     let tabs: Vec<TabStop> = props.tabs.clone().unwrap_or_default();
     let tab_ctx = TabCtx {
@@ -1553,6 +1668,12 @@ fn layout_uncached(
         hanging_at: if first < 0.0 { Some(indent_left) } else { None },
         right_edge: inp.width - indent_right,
         aligned: aligned_tabs(inp.para, inp.width, indent_left, indent_right),
+        snap: snap.filter(|_| levels.is_none()),
+        off_grid: spans
+            .iter()
+            .filter(|sp| !on_grid[sp.run] && sp.end > sp.start)
+            .map(|sp| (sp.start as u32, sp.end as u32))
+            .collect(),
     };
     let avail = |first_line: bool| {
         (inp.width - indent_left - indent_right - if first_line { first } else { 0.0 }).max(1.0)
@@ -1583,7 +1704,7 @@ fn layout_uncached(
     // Empty lines that move a word too wide for the segments beside a picture down to
     // the picture's bottom: line index → height.
     let mut skip_h: HashMap<usize, f32> = HashMap::new();
-    if !inp.wrap.is_empty() {
+    if !wrap.is_empty() {
         let x1 = inp.width - indent_right;
         let mut y = 0.0f32;
         let mut prev_h: Option<f32> = None;
@@ -1591,7 +1712,14 @@ fn layout_uncached(
         let mut cur_segs: Vec<(usize, f32, f32)> = Vec::new();
         let mut skipped = 0u32;
         while let Some(mut word) = queue.pop_front() {
-            shape_lazy(&mut word, &atoms, &styles, fonts, levels.as_deref());
+            shape_lazy(
+                &mut word,
+                &atoms,
+                &styles,
+                fonts,
+                levels.as_deref(),
+                snap.is_some(),
+            );
             if word.pieces.is_empty() {
                 continue;
             }
@@ -1600,7 +1728,7 @@ fn layout_uncached(
                 let h = prev_h
                     .unwrap_or_else(|| row_height(&word.pieces, &styles, &mark_style, spacing));
                 let x0 = indent_left + if is_first { first } else { 0.0 };
-                row = segments(inp.wrap, x0, x1, y, h);
+                row = segments(wrap, x0, x1, y, h);
                 // A first line pushed right by a wrapped object keeps its first-line indent
                 // from the object's edge (measured: office-31, text box at the left margin,
                 // the paragraph's 1 cm indent starts at the box's wrap distance).
@@ -1620,7 +1748,10 @@ fn layout_uncached(
             } else {
                 max
             };
-            let overflow = ink > room + FIT_EPS;
+            let overflow = ink > room + FIT_EPS
+                || (!cur[seg_start..].is_empty()
+                    && soft_hyphen(&word.pieces)
+                    && !hyphen_fits(&word, &queue, room - ink, &soft_hyphen, &styles, fonts));
             if overflow && seg + 1 < row.len() {
                 // Continue on the other side of the picture.
                 cur_segs.push((cur.len(), row[seg + 1].0, row[seg + 1].1));
@@ -1638,8 +1769,7 @@ fn layout_uncached(
                     let h = prev_h
                         .unwrap_or_else(|| row_height(&word.pieces, &styles, &mark_style, spacing));
                     // Down to the bottom of the nearest object beside the line.
-                    let gap = inp
-                        .wrap
+                    let gap = wrap
                         .iter()
                         .filter(|z| y < z.bottom && y + h > z.top)
                         .map(|z| z.bottom - y)
@@ -1738,7 +1868,14 @@ fn layout_uncached(
         }
     }
     while let Some(mut word) = queue.pop_front() {
-        shape_lazy(&mut word, &atoms, &styles, fonts, levels.as_deref());
+        shape_lazy(
+            &mut word,
+            &atoms,
+            &styles,
+            fonts,
+            levels.as_deref(),
+            snap.is_some(),
+        );
         if word.pieces.is_empty() {
             continue;
         }
@@ -1790,7 +1927,11 @@ fn layout_uncached(
                 continue;
             }
         }
-        if ink > room + FIT_EPS && !cur.is_empty() {
+        if !cur.is_empty()
+            && (ink > room + FIT_EPS
+                || (soft_hyphen(&word.pieces)
+                    && !hyphen_fits(&word, &queue, room - ink, &soft_hyphen, &styles, fonts)))
+        {
             lines.push(std::mem::take(&mut cur));
             line_breaks.push(None);
             queue.push_front(word);
@@ -1840,9 +1981,21 @@ fn layout_uncached(
     // 4. Position pieces → fragments, carets, alignment and line height.
     let mut out: Vec<RelLine> = Vec::with_capacity(n_lines);
     let para_end = index_text.len() as u32;
-    for (li, line_pieces) in lines.into_iter().enumerate() {
+    for (li, mut line_pieces) in lines.into_iter().enumerate() {
         let is_last = li + 1 == n_lines;
         let brk = line_breaks[li];
+        // §17.3.3.29 softHyphen: a line broken at an optional hyphen shows a hyphen; so does
+        // a line ended by automatic hyphenation (§17.15.1.10). It is part of the line: a
+        // justified or right-aligned one ends with the hyphen at the margin.
+        let hyphen_at =
+            (!is_last && brk.is_none() && (hyph_lines.contains(&li) || soft_hyphen(&line_pieces)))
+                .then(|| line_pieces.iter().rposition(|p| p.kind == Kind::Text))
+                .flatten()
+                .map(|i| {
+                    let h = hyphen_piece(&line_pieces[i], &styles, fonts);
+                    line_pieces.insert(i + 1, h);
+                    i + 1
+                });
         // A display equation's line follows its m:jc instead of the paragraph alignment.
         let align = line_pieces
             .iter()
@@ -1865,14 +2018,7 @@ fn layout_uncached(
         let line_segs = &segs[li];
         for (sk, &(s0, start_x, max)) in line_segs.iter().enumerate() {
             let s1 = line_segs.get(sk + 1).map_or(line_pieces.len(), |s| s.0);
-            let reordered;
-            let pieces = match &levels {
-                Some(_) => {
-                    reordered = visual_order(&line_pieces[s0.min(s1)..s1], base_level);
-                    &reordered[..]
-                }
-                None => &line_pieces[s0.min(s1)..s1],
-            };
+            let pieces = &line_pieces[s0.min(s1)..s1];
             let last_seg = sk + 1 == line_segs.len();
             let (xs, ink_end) = position(pieces, start_x, &tab_ctx);
             // A justified line kept by narrowing its spaces (see `squeeze_room`) is
@@ -1935,7 +2081,11 @@ fn layout_uncached(
                     _ => 0.0,
                 }
             };
-            first_caret.get_or_insert(start_x + offset);
+            first_caret.get_or_insert(if rtl {
+                inp.width - start_x - offset
+            } else {
+                start_x + offset
+            });
 
             // The spaces a wrapped line ends with are neither highlighted nor underlined
             // (black-box, docs/ui/REPORT.md "Dàn trang vòng 10": a highlighted, underlined
@@ -1950,7 +2100,25 @@ fn layout_uncached(
                 pieces.len()
             };
             let mut extra = 0.0f32;
-            for (i, p) in pieces.iter().enumerate() {
+            // UAX #9: the pieces in visual order, `x0` / `x_next` from their widths.
+            let visual = levels.as_ref().map(|_| {
+                let lv: Vec<u8> = pieces.iter().map(|p| p.level).collect();
+                let hanging = pieces
+                    .iter()
+                    .rev()
+                    .take_while(|p| !matches!(p.kind, Kind::Text | Kind::Object))
+                    .count();
+                visual_order(&lv, hanging, base_level)
+            });
+            let mut vx = if rtl {
+                let end = xs.last().copied().unwrap_or(start_x);
+                inp.width - offset - end - per_space * space_count as f32
+            } else {
+                offset + start_x
+            };
+            for k in 0..pieces.len() {
+                let i = visual.as_ref().map_or(k, |v| v[k]);
+                let p = &pieces[i];
                 let st = &styles[p.style];
                 let trailing = i >= trail_from;
                 let underline = if trailing {
@@ -1966,8 +2134,13 @@ fn layout_uncached(
                 } else {
                     ext.add_face(st, Some(p.face));
                 }
-                let x0 = offset + xs[i] + extra;
-                let x_next = offset + xs[i + 1] + extra;
+                let (x0, x_next) = if visual.is_some() {
+                    let x0 = vx;
+                    vx += xs[i + 1] - xs[i];
+                    (x0 + extra, vx + extra)
+                } else {
+                    (offset + xs[i] + extra, offset + xs[i + 1] + extra)
+                };
                 if p.kind == Kind::Tab {
                     // The leader of the stop this tab goes to (§17.3.1.37 tab `w:leader`):
                     // a tab to a stop without leader draws none, even when a later stop
@@ -2038,7 +2211,9 @@ fn layout_uncached(
                         _ => borders.push((x0, gx, b.clone())),
                     }
                 }
-                if let Some(last) = frags.last_mut() {
+                // The hyphen of a broken line is drawn on its own, without the lines of its word.
+                let hyphen = hyphen_at == Some(s0 + i);
+                if let Some(last) = frags.last_mut().filter(|_| !hyphen) {
                     let same = last.face == p.face
                         && last.size == st.size
                         && last.color == st.color
@@ -2070,9 +2245,13 @@ fn layout_uncached(
                     y: 0.0,
                     width: gx,
                     color: st.color,
-                    underline,
-                    strike: st.strike,
-                    double_strike: st.double_strike,
+                    underline: if hyphen {
+                        bo_model::Underline::None
+                    } else {
+                        underline
+                    },
+                    strike: st.strike && !hyphen,
+                    double_strike: st.double_strike && !hyphen,
                     text: p.text.clone(),
                     glyphs,
                     link: st.link.clone(),
@@ -2141,51 +2320,21 @@ fn layout_uncached(
                 real.iter().map(|p| p.end()).max().unwrap_or(0),
             )
         };
-        // §17.3.3.29 softHyphen: a line broken at an optional hyphen shows a hyphen;
-        // so does a line ended by automatic hyphenation (§17.15.1.10).
-        if !is_last
-            && brk.is_none()
-            && (hyph_lines.contains(&li)
-                || (!inp.marks.show_hidden
-                    && index_text
-                        .get(..end as usize)
-                        .is_some_and(|t| t.ends_with('\u{00AD}'))))
-        {
-            if let Some(last) = frags.iter().max_by(|a, b| a.x.total_cmp(&b.x)) {
-                let (face, size, color, x) =
-                    (last.face, last.size, last.color, last.x + last.width);
-                let shaped = fonts.shape_kern(face, "-", false);
-                let k = size / f32::from(fonts.info(face).units_per_em);
-                let w: f32 = shaped.iter().map(|g| g.x_advance as f32 * k).sum();
-                frags.push(Draft {
-                    face,
-                    size,
-                    x,
-                    y: 0.0,
-                    width: w,
-                    color,
-                    underline: bo_model::Underline::None,
-                    strike: false,
-                    double_strike: false,
-                    text: "-".into(),
-                    glyphs: shaped
-                        .iter()
-                        .map(|g| GlyphPos {
-                            id: g.glyph_id,
-                            x: 0.0,
-                            y: 0.0,
-                            cluster: 0,
-                        })
-                        .collect(),
-                    link: None,
-                    fx: None,
-                });
-            }
-        }
         if carets.is_empty() {
-            carets.push((start, first_caret.unwrap_or(indent_left)));
+            carets.push((
+                start,
+                first_caret.unwrap_or(if rtl {
+                    inp.width - indent_left
+                } else {
+                    indent_left
+                }),
+            ));
         }
-        carets.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        carets.sort_by(|a, b| {
+            // One stop per offset: the one nearer the start edge.
+            let x = a.1.total_cmp(&b.1);
+            a.0.cmp(&b.0).then(if rtl { x.reverse() } else { x })
+        });
         carets.dedup_by_key(|c| c.0);
         out.push(RelLine {
             height,
@@ -2228,8 +2377,9 @@ fn layout_uncached(
             props.shading_pattern.as_ref(),
         ),
         borders: props.borders.clone(),
-        indent_left,
-        indent_right,
+        // Physical edges for the box and shading of the paragraph.
+        indent_left: if rtl { indent_right } else { indent_left },
+        indent_right: if rtl { indent_left } else { indent_right },
         floats,
         frame: props.frame,
         numbered: !props.suppress_line_numbers.unwrap_or(false),
@@ -2308,6 +2458,62 @@ fn hyphenate(
     None
 }
 
+/// The hyphen shown after `p` at the end of a broken line: in its font, at its level.
+fn hyphen_piece(p: &Piece, styles: &[RunStyle], fonts: &mut FontManager) -> Piece {
+    let glyphs = fonts.shape_kern(p.face, "-", false);
+    let upem = f32::from(fonts.info(p.face).units_per_em);
+    let width = glyphs.iter().map(|g| i64::from(g.x_advance)).sum::<i64>() as f32
+        * styles[p.style].size
+        / upem;
+    Piece {
+        kind: Kind::Text,
+        text: "-".into(),
+        glyphs,
+        width,
+        offsets: vec![p.end(); 2],
+        virtual_: true,
+        image: None,
+        drawing: None,
+        note: None,
+        ..p.clone_shallow()
+    }
+}
+
+/// Whether a line may take `word`, which ends at an optional hyphen (§17.3.3.29) and
+/// leaves `room` points: either the hyphen fits as well, or the line goes on to a later
+/// break (`queue`: the words after it).
+fn hyphen_fits(
+    word: &Word,
+    queue: &std::collections::VecDeque<Word>,
+    mut room: f32,
+    soft_hyphen: &dyn Fn(&[Piece]) -> bool,
+    styles: &[RunStyle],
+    fonts: &mut FontManager,
+) -> bool {
+    let Some(p) = word.pieces.iter().rfind(|p| p.kind == Kind::Text) else {
+        return true;
+    };
+    let hyphen = hyphen_piece(p, styles, fonts).width;
+    if hyphen <= room + FIT_EPS {
+        return true;
+    }
+    for w in queue {
+        room -= w
+            .pieces
+            .iter()
+            .take_while(|p| matches!(p.kind, Kind::Text | Kind::Object))
+            .map(|p| p.width)
+            .sum::<f32>();
+        if room < -FIT_EPS {
+            return false;
+        }
+        if !soft_hyphen(&w.pieces) || hyphen <= room + FIT_EPS {
+            return true;
+        }
+    }
+    true
+}
+
 /// Split `word` at byte `at` of the text of its first `n_text` pieces (the piece
 /// holding that offset is shaped again in two).
 fn split_word(
@@ -2367,6 +2573,7 @@ fn shape_lazy(
     styles: &[RunStyle],
     fonts: &mut FontManager,
     levels: Option<&[u8]>,
+    snap: bool,
 ) {
     let Some((a, b)) = word.lazy.take() else {
         return;
@@ -2375,6 +2582,8 @@ fn shape_lazy(
     let mut pieces = word_pieces(atoms, a, b, styles, fonts);
     if let Some(lv) = levels {
         pieces = split_by_level(pieces, lv, styles, fonts);
+    } else if snap {
+        pieces = split_for_grid(pieces, styles, fonts);
     }
     fonts.set_shape_caching(true);
     kern_trailing_space(&mut pieces, atoms, b, styles, fonts, levels.is_some());
@@ -2556,8 +2765,13 @@ fn push_carets(
     let char_count = p.text.chars().count();
     if !shaped_text || p.offsets.len() != char_count + 1 {
         // Atomic: start and end.
-        carets.push((p.start(), x0));
-        carets.push((p.end(), x0 + width));
+        let (a, b) = if p.level % 2 == 1 {
+            (x0 + width, x0)
+        } else {
+            (x0, x0 + width)
+        };
+        carets.push((p.start(), a));
+        carets.push((p.end(), b));
         return;
     }
     if p.level % 2 == 1 {
@@ -2608,6 +2822,10 @@ struct TabCtx<'a> {
     right_edge: f32,
     /// Alignment tabs of the paragraph by their index-text offset.
     aligned: Vec<(u32, AlignedStop)>,
+    /// Unit of the character grid text snaps to ([`CharGrid::Snap`]).
+    snap: Option<f32>,
+    /// Text that does not follow that grid (§17.3.2.34 snapToGrid off).
+    off_grid: Vec<(u32, u32)>,
 }
 
 /// Where an alignment tab goes (§17.3.3.23 ptab), content-relative.
@@ -2776,6 +2994,9 @@ fn leader_fragment(
 /// Content-relative x of each piece start (plus the end) and the ink end relative to `start_x`
 /// (trailing spaces and breaks excluded). Right/center/decimal tabs align the following segment.
 fn position(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> (Vec<f32>, f32) {
+    if let Some(pitch) = t.snap {
+        return position_on_grid(pieces, start_x, t, pitch);
+    }
     let mut xs = Vec::with_capacity(pieces.len() + 1);
     let mut x = start_x;
     let mut ink = start_x;
@@ -2819,6 +3040,100 @@ fn position(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> (Vec<f32>, f32) {
     }
     xs.push(x);
     (xs, ink - start_x)
+}
+
+/// [`position`] on a character grid of `pitch` points ([`CharGrid::Snap`]). A tab goes to
+/// its stop (the text after it is not aligned to it from the right or the middle by grid
+/// units: its natural width counts), the text after it continues on the grid.
+fn position_on_grid(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>, pitch: f32) -> (Vec<f32>, f32) {
+    // What a piece is on the grid: `None` for tabs, breaks, pictures and text off the grid.
+    let region = |p: &Piece| {
+        let text = matches!(p.kind, Kind::Text | Kind::Space) && p.image.is_none() && !p.virtual_;
+        let off = t
+            .off_grid
+            .iter()
+            .any(|&(a, b)| p.start() >= a && p.start() < b);
+        (text && !off).then_some(p.slot)
+    };
+    let units = |w: f32| ((w / pitch - 0.01).ceil().max(1.0)) * pitch;
+    let mut xs = Vec::with_capacity(pieces.len() + 1);
+    let mut x = start_x;
+    let mut ink = start_x;
+    let mut i = 0;
+    while i < pieces.len() {
+        let Some(slot) = region(&pieces[i]) else {
+            // One piece as without a grid; a tab sees the text it aligns.
+            let end = if pieces[i].kind == Kind::Tab {
+                pieces.len()
+            } else {
+                i + 1
+            };
+            let plain = TabCtx {
+                snap: None,
+                aligned: t.aligned.clone(),
+                off_grid: Vec::new(),
+                ..*t
+            };
+            let (px, _) = position(&pieces[i..end], x, &plain);
+            xs.push(x);
+            x = px[1];
+            if !matches!(
+                pieces[i].kind,
+                Kind::LineBreak | Kind::PageBreak | Kind::ColumnBreak | Kind::Space
+            ) {
+                ink = ink.max(x);
+            }
+            i += 1;
+            continue;
+        };
+        // An East Asian character by itself, other text up to the next change of script.
+        let mut j = i + 1;
+        while slot != Slot::EastAsia && j < pieces.len() && region(&pieces[j]) == Some(slot) {
+            j += 1;
+        }
+        // Spaces at the end of the line hang off the text.
+        let last = pieces[i..j]
+            .iter()
+            .rposition(|p| p.kind == Kind::Text)
+            .map_or(i, |k| i + k + 1);
+        let hanging = j == pieces.len();
+        let w: f32 = pieces[i..if hanging { last } else { j }]
+            .iter()
+            .map(|p| p.width)
+            .sum();
+        let cell = units(w);
+        let pad = if slot == Slot::Cs {
+            0.0
+        } else {
+            (cell - w) / 2.0
+        };
+        let mut px = x + pad;
+        for (k, p) in pieces[i..j].iter().enumerate() {
+            if i + k == last && hanging && last > i {
+                px = x + cell;
+            }
+            xs.push(px);
+            px += p.width;
+        }
+        if last > i {
+            ink = ink.max(x + cell);
+        }
+        x = if hanging { px.max(x + cell) } else { x + cell };
+        i = j;
+    }
+    xs.push(x);
+    (xs, ink - start_x)
+}
+
+/// §17.3.2.34 snapToGrid off on a run (kept verbatim among its properties).
+fn run_off_grid(p: &RunProps) -> bool {
+    p.unknown.iter().any(|r| {
+        let x = r.xml.trim_start();
+        x.starts_with("<w:snapToGrid")
+            && ["\"0\"", "\"false\"", "\"off\""]
+                .iter()
+                .any(|v| x.contains(v))
+    })
 }
 
 /// Spaces a justified line stretches or narrows: after its last tab, before its last ink.
@@ -2880,6 +3195,7 @@ fn special_piece(kind: Kind, style: usize, styles: &[RunStyle], at: u32, virtual
         image: None,
         drawing: None,
         level: 0,
+        slot: Slot::Ascii,
         obj_h: 0.0,
         obj_d: 0.0,
         note: None,
@@ -3008,6 +3324,7 @@ fn text_pieces(
                 image: None,
                 drawing: None,
                 level: 0,
+                slot: Slot::Ascii,
                 obj_h: 0.0,
                 obj_d: 0.0,
                 note: None,
@@ -3169,6 +3486,7 @@ fn word_pieces(
                     image: Some(Box::new(img.clone())),
                     drawing: at.drawing.clone(),
                     level: 0,
+                    slot: Slot::Ascii,
                     obj_h: img.height.to_pt()
                         + crate::picstyle::extent_pt(img)[1]
                         + crate::picstyle::extent_pt(img)[3],
@@ -3313,6 +3631,8 @@ mod tests {
             hanging_at: None,
             right_edge: f32::INFINITY,
             aligned: Vec::new(),
+            snap: None,
+            off_grid: Vec::new(),
         };
         assert_eq!(next_stop(&t, 0.0).0, 36.0);
         assert_eq!(next_stop(&t, 36.0).0, 72.0);
@@ -3327,6 +3647,8 @@ mod tests {
             hanging_at: Some(18.0),
             right_edge: f32::INFINITY,
             aligned: Vec::new(),
+            snap: None,
+            off_grid: Vec::new(),
         };
         assert_eq!(next_stop(&t, 0.0), (18.0, TabAlign::Left));
         assert_eq!(next_stop(&t, 20.0), (100.0, TabAlign::Right));

@@ -70,7 +70,12 @@ fn tags(d: &PdfDocument) -> Vec<Option<usize>> {
         .dict(reference(cat, b"StructTreeRoot").expect("tree"))
         .expect("tree");
     let mut pairs = Vec::new();
-    p.number_pairs(tree.get(b"ParentTree").expect("parents"), &mut pairs, 0);
+    p.number_pairs(
+        tree.get(b"ParentTree").expect("parents"),
+        &mut pairs,
+        &mut HashSet::new(),
+        0,
+    );
     let top = p.kids(tree);
     assert_eq!(top.len(), 1);
     let whole = p.resolve(&top[0]).as_dict().expect("document");

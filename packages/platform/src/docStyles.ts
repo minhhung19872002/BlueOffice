@@ -97,6 +97,39 @@ export interface OrganizerInfo {
   copied?: string[];
 }
 
+/** Part of a table style (`ST_TblStyleOverrideType`, §17.18.89). */
+export type TablePartName =
+  | 'wholeTable'
+  | 'firstRow'
+  | 'lastRow'
+  | 'firstCol'
+  | 'lastCol'
+  | 'band1Vert'
+  | 'band2Vert'
+  | 'band1Horz'
+  | 'band2Horz'
+  | 'neCell'
+  | 'nwCell'
+  | 'seCell'
+  | 'swCell';
+
+/** Formatting of one part (mirrors `bo_edit::table_style_edit::TablePartSpec`; `null`: not set). */
+export interface TablePartSpec {
+  part: TablePartName;
+  font: string | null;
+  /** Half-points. */
+  size: number | null;
+  bold: boolean | null;
+  italic: boolean | null;
+  /** `RRGGBB`. */
+  color: string | null;
+  fill: string | null;
+  /** `custom`: some other set of lines, kept. */
+  lines: 'none' | 'outside' | 'all' | 'custom' | null;
+  border: DocStyleBorder | null;
+  vAlign: 'top' | 'center' | 'bottom' | null;
+}
+
 /** `styleMgr` of an edit result. */
 export interface StyleMgrOut {
   spec?: DocStyleSpec;
@@ -104,6 +137,9 @@ export interface StyleMgrOut {
   inspector?: StyleInspectorInfo;
   reveal?: RevealItem[];
   organizer?: OrganizerInfo;
+  tableParts?: TablePartSpec[];
+  /** Table and list styles of the document. */
+  others?: OrganizerStyle[];
 }
 
 export type StyleClearLevel =
@@ -118,6 +154,8 @@ export type DocStyleCommand =
   | { cmd: 'styleDelete'; id: string }
   | { cmd: 'styleSelectAll'; id: string }
   | { cmd: 'styleUpdateToMatch'; id: string }
+  | { cmd: 'tableStyleParts'; id: string }
+  | { cmd: 'tableStyleModify'; id: string; parts: TablePartSpec[] }
   | { cmd: 'styleInspector' }
   | { cmd: 'styleClear'; level: StyleClearLevel }
   | { cmd: 'revealFormatting' }

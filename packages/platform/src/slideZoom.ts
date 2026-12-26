@@ -47,6 +47,8 @@ export type SlideZoomCommand =
   | { cmd: 'zoomInsertSlides'; slides: number[] }
   | { cmd: 'zoomInsertSections'; sections: number[] }
   | { cmd: 'zoomInsertSummary'; slides: number[]; names?: SlideZoomNames }
+  /** The selected summary zoom shows these sections (0-based); those kept stay as they are. */
+  | { cmd: 'zoomSummarySections'; sections: number[] }
   | {
       cmd: 'zoomOptions';
       returnToParent?: boolean;

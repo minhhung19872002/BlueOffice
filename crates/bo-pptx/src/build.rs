@@ -76,9 +76,10 @@ pub struct TransitionSpec {
     pub speed: Option<String>,
     /// `advTm`: advance after this many milliseconds.
     pub advance_after_ms: Option<u32>,
+    /// Exact duration in ms ([MS-PPTX] `p14:dur`).
+    pub dur_ms: Option<u32>,
 }
 
-/// `p:transition` of a transition spec (attributes `spd`, `advTm`; one effect child).
 /// An effect of a slide's main sequence on one of its shapes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnimSpec {
@@ -90,18 +91,40 @@ pub struct AnimSpec {
     pub animation: bo_model::slide::Animation,
     /// A motion path's §19.5.4 animMotion@path: the effect is written as a custom path.
     pub motion_path: Option<String>,
+    /// A call to the clip the target holds; the effect's class is then `mediacall`.
+    pub media_call: Option<MediaCall>,
+}
+
+/// A call to a media clip (§19.5 cmd).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaCall {
+    /// `playFrom(0.0)`, `togglePause` or `stop`.
+    pub command: String,
+    /// The clip is a video (else audio).
+    pub video: bool,
 }
 
 /// §19.3.1.48 timing of the effects whose target was written (`written` = shape index → id, id of
 /// its outermost group).
 fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> String {
+    // §19.5 video / §19.5 audio: the node a clip with calls plays in.
+    let mut others: Vec<bo_model::slide::XmlElement> = Vec::new();
     let animations: Vec<_> = anims
         .iter()
         .filter_map(|a| {
             let (_, own, outer) = *written.iter().find(|(k, ..)| *k == a.shape)?;
-            let id = outer.filter(|_| a.group).unwrap_or(own);
+            let id = outer
+                .filter(|_| a.group && a.media_call.is_none())
+                .unwrap_or(own);
             let mut x = a.animation.clone();
             x.shape_id = id;
+            if let Some(c) = &a.media_call {
+                x.source = Some(crate::anim::media_call_effect(id, &c.command));
+                let node = crate::anim::media_node(id, c.video);
+                if !others.contains(&node) {
+                    others.push(node);
+                }
+            }
             if let Some(p) = &a.motion_path {
                 let mut par = crate::anim::custom_path_effect(id, x.dur_ms, p);
                 // A path of the catalog keeps its §19.5.29 cTn@presetID.
@@ -123,8 +146,35 @@ fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> Stri
     if animations.is_empty() {
         return String::new();
     }
+    // §19.5 bldP: text whose paragraphs have effects of their own builds paragraph by paragraph.
+    let mut builds: Vec<bo_model::slide::Build> = Vec::new();
+    for a in &animations {
+        let (Some(bo_model::slide::AnimTarget::Paragraphs { .. }), Some(group_id)) =
+            (&a.opts.target, a.opts.group_id)
+        else {
+            continue;
+        };
+        if builds
+            .iter()
+            .all(|b| b.key() != Some((a.shape_id, group_id)))
+        {
+            builds.push(bo_model::slide::Build::Paragraph(
+                bo_model::slide::ParaBuild {
+                    shape_id: a.shape_id,
+                    group_id,
+                    build: "p".into(),
+                    level: 1,
+                    reverse: false,
+                    anim_bg: false,
+                    attrs: Vec::new(),
+                },
+            ));
+        }
+    }
     let t = bo_model::slide::Timing {
         animations,
+        others,
+        builds,
         ..bo_model::slide::Timing::default()
     };
     let mut out = String::new();
@@ -134,7 +184,23 @@ fn timing_xml(anims: &[AnimSpec], written: &[(usize, u32, Option<u32>)]) -> Stri
     out
 }
 
+/// `p:transition` of a transition spec (attributes `spd`, `advTm`; one effect child); an effect
+/// of [MS-PPTX] (`p14:`, `p15:`, `p159:`) or an exact duration in `mc:AlternateContent`.
 fn transition_xml(t: &TransitionSpec) -> String {
+    if t.dur_ms.is_some() || t.effect.contains(':') {
+        let kind = (!t.effect.is_empty()).then(|| crate::anim::kind_named(&t.effect));
+        let x = crate::anim::write_transition(&bo_model::slide::Transition {
+            kind,
+            speed: t.speed.clone(),
+            dur_ms: t.dur_ms,
+            advance_after_ms: t.advance_after_ms,
+            attrs: t.attrs.clone(),
+            ..bo_model::slide::Transition::default()
+        });
+        let mut out = String::new();
+        bo_drawingml::dom::write_element(&x.xml, &mut out);
+        return out;
+    }
     let mut a = String::new();
     if let Some(sp) = t
         .speed
@@ -322,6 +388,8 @@ pub struct ShapeSpec {
     pub text: Vec<ParaSpec>,
     /// `bodyPr/@anchor`: `t`, `ctr` or `b`.
     pub anchor: Option<String>,
+    /// How text and shape fit each other (§21.1.2.1.1–§21.1.2.1.3); `None` = inherited.
+    pub autofit: Option<bo_model::slide::Autofit>,
     /// Picture content: the shape is written as `p:pic` instead of `p:sp`.
     pub picture: Option<Picture>,
     /// Table content: the shape is written as a `p:graphicFrame` holding an `a:tbl`.
@@ -431,8 +499,86 @@ pub struct ParaSpec {
     pub align: Option<String>,
     /// `Some(true)` = bullet `•`, `Some(false)` = `buNone`, `None` = inherited.
     pub bullet: Option<bool>,
-    /// Numbered "1." (§21.1.2.4.1 buAutoNum `arabicPeriod`), over `bullet`.
+    /// Numbered (§21.1.2.4.1 buAutoNum), over `bullet`.
     pub numbered: bool,
+    /// Scheme of the number (§20.1.10.61); `None`, or one the schema does not have:
+    /// `arabicPeriod`.
+    pub number_scheme: Option<String>,
+    /// First number of the sequence (`startAt`), 1–32767.
+    pub number_start: Option<i32>,
+    /// Left margin in EMU (`pPr/@marL`); `None` = inherited.
+    pub margin_left: Option<i64>,
+    /// First-line indent in EMU (`pPr/@indent`); `None` = inherited.
+    pub indent: Option<i64>,
+}
+
+/// §20.1.10.61 ST_TextAutonumberScheme.
+const NUMBER_SCHEMES: [&str; 41] = [
+    "alphaLcParenBoth",
+    "alphaUcParenBoth",
+    "alphaLcParenR",
+    "alphaUcParenR",
+    "alphaLcPeriod",
+    "alphaUcPeriod",
+    "arabicParenBoth",
+    "arabicParenR",
+    "arabicPeriod",
+    "arabicPlain",
+    "romanLcParenBoth",
+    "romanUcParenBoth",
+    "romanLcParenR",
+    "romanUcParenR",
+    "romanLcPeriod",
+    "romanUcPeriod",
+    "circleNumDbPlain",
+    "circleNumWdBlackPlain",
+    "circleNumWdWhitePlain",
+    "arabicDbPeriod",
+    "arabicDbPlain",
+    "ea1ChsPeriod",
+    "ea1ChsPlain",
+    "ea1ChtPeriod",
+    "ea1ChtPlain",
+    "ea1JpnChsDbPeriod",
+    "ea1JpnKorPlain",
+    "ea1JpnKorPeriod",
+    "arabic1Minus",
+    "arabic2Minus",
+    "hebrew2Minus",
+    "thaiAlphaPeriod",
+    "thaiAlphaParenR",
+    "thaiAlphaParenBoth",
+    "thaiNumPeriod",
+    "thaiNumParenR",
+    "thaiNumParenBoth",
+    "hindiAlphaPeriod",
+    "hindiNumPeriod",
+    "hindiNumParenR",
+    "hindiAlpha1Period",
+];
+
+/// The autofit child of a `bodyPr`.
+fn autofit_xml(fit: Option<&bo_model::slide::Autofit>) -> String {
+    use bo_model::slide::Autofit;
+    match fit {
+        None => String::new(),
+        Some(Autofit::None) => "<a:noAutofit/>".to_owned(),
+        Some(Autofit::Shape) => "<a:spAutoFit/>".to_owned(),
+        Some(Autofit::Normal {
+            font_scale,
+            ln_spc_reduction,
+        }) => {
+            let mut a = String::new();
+            if let Some(v) = font_scale {
+                // §20.1.10.75 ST_TextFontScalePercent: 1–100 %.
+                let _ = write!(a, r#" fontScale="{}""#, (*v).clamp(1000, 100_000));
+            }
+            if let Some(v) = ln_spc_reduction {
+                let _ = write!(a, r#" lnSpcReduction="{}""#, (*v).clamp(0, 13_200_000));
+            }
+            format!("<a:normAutofit{a}/>")
+        }
+    }
 }
 
 /// A text run (§21.1.2.3.8 `r`).
@@ -545,11 +691,30 @@ fn para_xml(p: &ParaSpec, links: &Links) -> String {
             let _ = write!(attrs, r#" algn="{al}""#);
         }
     }
+    // §20.1.10.73 ST_TextMargin, §20.1.10.72 ST_TextIndent.
+    if let Some(m) = p.margin_left {
+        let _ = write!(attrs, r#" marL="{}""#, m.clamp(0, 51_206_400));
+    }
+    if let Some(i) = p.indent {
+        let _ = write!(attrs, r#" indent="{}""#, i.clamp(-51_206_400, 51_206_400));
+    }
     let bullet = match p.bullet {
-        _ if p.numbered => r#"<a:buFont typeface="+mj-lt"/><a:buAutoNum type="arabicPeriod"/>"#,
-        Some(true) => r#"<a:buFont typeface="Arial"/><a:buChar char="•"/>"#,
-        Some(false) => "<a:buNone/>",
-        None => "",
+        _ if p.numbered => {
+            let scheme = p
+                .number_scheme
+                .as_deref()
+                .filter(|s| NUMBER_SCHEMES.contains(s))
+                .unwrap_or("arabicPeriod");
+            let start = p
+                .number_start
+                .filter(|n| (1..=32_767).contains(n))
+                .map(|n| format!(r#" startAt="{n}""#))
+                .unwrap_or_default();
+            format!(r#"<a:buFont typeface="+mj-lt"/><a:buAutoNum type="{scheme}"{start}/>"#)
+        }
+        Some(true) => r#"<a:buFont typeface="Arial"/><a:buChar char="•"/>"#.to_owned(),
+        Some(false) => "<a:buNone/>".to_owned(),
+        None => String::new(),
     };
     let ppr = if attrs.is_empty() && bullet.is_empty() {
         String::new()
@@ -841,7 +1006,8 @@ fn shape_xml(
         } else {
             s.text.iter().map(|p| para_xml(p, links)).collect()
         };
-        format!("<p:txBody><a:bodyPr{wrap}{anchor}/><a:lstStyle/>{paras}</p:txBody>")
+        let fit = autofit_xml(s.autofit.as_ref());
+        format!("<p:txBody><a:bodyPr{wrap}{anchor}>{fit}</a:bodyPr><a:lstStyle/>{paras}</p:txBody>")
     };
     format!(
         r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name}"/>{c_nv_sp}<p:nvPr>{ph}</p:nvPr></p:nvSpPr><p:spPr>{sp_pr}</p:spPr>{tx}</p:sp>"#
@@ -1011,10 +1177,14 @@ fn master(w: i64, h: i64) -> String {
         )
     };
     format!(
-        r#"{DECL}<p:sldMaster {NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>{TREE_HEAD}{title}{body}</p:spTree></p:cSld><p:clrMap {CLR_MAP}/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:spcBef><a:spcPct val="0"/></a:spcBef><a:buNone/><a:defRPr sz="4000" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/><a:ea typeface="+mj-ea"/><a:cs typeface="+mj-cs"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>{b1}{b2}{b3}</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr><a:lvl1pPr marL="0" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>"#,
+        r#"{DECL}<p:sldMaster {NS}><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree>{TREE_HEAD}{title}{body}</p:spTree></p:cSld><p:clrMap {CLR_MAP}/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/><p:sldLayoutId id="2147483650" r:id="rId2"/><p:sldLayoutId id="2147483651" r:id="rId3"/></p:sldLayoutIdLst><p:txStyles><p:titleStyle><a:lvl1pPr algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:spcBef><a:spcPct val="0"/></a:spcBef><a:buNone/><a:defRPr sz="4000" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mj-lt"/><a:ea typeface="+mj-ea"/><a:cs typeface="+mj-cs"/></a:defRPr></a:lvl1pPr></p:titleStyle><p:bodyStyle>{b1}{b2}{b3}{deeper}</p:bodyStyle><p:otherStyle><a:defPPr><a:defRPr lang="vi-VN"/></a:defPPr><a:lvl1pPr marL="0" algn="l" defTabSz="914400" rtl="0" eaLnBrk="1" latinLnBrk="0" hangingPunct="1"><a:defRPr sz="1800" kern="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/><a:cs typeface="+mn-cs"/></a:defRPr></a:lvl1pPr></p:otherStyle></p:txStyles></p:sldMaster>"#,
         b1 = lvl(1, 228_600, 2800),
         b2 = lvl(2, 685_800, 2400),
         b3 = lvl(3, 1_143_000, 2000),
+        // §19.3.1.5 bodyStyle has nine levels (§21.1.2.4.13–§21.1.2.4.21).
+        deeper = (4..=9)
+            .map(|n| lvl(n, 228_600 + 457_200 * i64::from(n - 1), 1800))
+            .collect::<String>(),
     )
 }
 
@@ -1498,5 +1668,34 @@ mod tests {
         assert!(s1.contains(r#"<p:ph type="ctrTitle"/>"#));
         // Saved again by the regular writer.
         assert!(crate::write_pptx(&p).is_ok());
+    }
+
+    #[test]
+    fn numbers_indents_and_autofit_stay_inside_the_schema() {
+        use bo_model::slide::Autofit;
+        let para = |scheme: &str, start, margin| ParaSpec {
+            numbered: true,
+            number_scheme: Some(scheme.into()),
+            number_start: Some(start),
+            margin_left: Some(margin),
+            indent: Some(-342_900),
+            ..ParaSpec::plain("a")
+        };
+        let mut d = deck();
+        d.slides[0].shapes[0].text = vec![
+            para("alphaLcParenR", 3, 342_900),
+            para("\"/><evil", 99_999, i64::MAX),
+        ];
+        d.slides[0].shapes[0].autofit = Some(Autofit::Normal {
+            font_scale: Some(62_500),
+            ln_spc_reduction: Some(20_000),
+        });
+        let pkg = Package::read(&build_pptx(&d).unwrap(), &bo_opc::Limits::default()).unwrap();
+        let s =
+            String::from_utf8(pkg.part("/ppt/slides/slide1.xml").unwrap().data.clone()).unwrap();
+        assert!(s.contains(r#"<a:normAutofit fontScale="62500" lnSpcReduction="20000"/>"#));
+        assert!(s.contains(r#"<a:buAutoNum type="alphaLcParenR" startAt="3"/>"#));
+        assert!(s.contains(r#"<a:buAutoNum type="arabicPeriod"/>"#));
+        assert!(s.contains(r#"marL="51206400" indent="-342900""#));
     }
 }

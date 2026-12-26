@@ -4,7 +4,7 @@
  * (§17.5.2.6 dataBinding); a leaf node's value can be set (every control bound to it follows).
  * Parts can be added from a file or pasted text, and removed. Every change is one undo step.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ControlInfo,
   CustomXmlNode,
@@ -27,6 +27,9 @@ const ERROR_KEYS = new Set([
   'noControl',
   'locked',
   'notBindable',
+  'notPicture',
+  'notRepeating',
+  'noMatch',
   'tooLarge',
   'protected',
 ]);
@@ -47,13 +50,24 @@ export function decodeXmlBytes(bytes: Uint8Array): string {
   return new TextDecoder('utf-8').decode(bytes);
 }
 
+/** The control is bound to this node (a repeating section: to every node like it). */
+export function isBoundTo(control: Pick<ControlInfo, 'binding' | 'kind'>, xpath: string): boolean {
+  if (control.kind === 'repeatingSection') {
+    return control.binding === xpath.replace(/\[\d+\]$/, '');
+  }
+  return control.binding === xpath;
+}
+
 export function XmlMappingPane({
   run,
   control,
+  edit,
   pickFile,
   onClose,
 }: {
   run: Run;
+  /** The last command's result: the tree follows changes made in the text. */
+  edit?: Pick<EditResult, 'dirty'> | null;
   /** The content control at the cursor. */
   control: ControlInfo | null;
   /** Ask the user for an XML file (through the platform). */
@@ -88,6 +102,20 @@ export function XmlMappingPane({
       live = false;
     };
   }, [run]);
+
+  // An edit of the text may have changed values or added and removed nodes.
+  const stale = useRef(false);
+  useEffect(() => {
+    if (edit?.dirty.length) stale.current = true;
+    if (!stale.current) return;
+    const timer = window.setTimeout(() => {
+      stale.current = false;
+      void run({ cmd: 'customXmlParts' }).then((r) => {
+        if (r?.customXml) setParts(r.customXml);
+      });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [edit, run]);
 
   const part = parts[Math.min(index, parts.length - 1)] ?? null;
 
@@ -225,7 +253,19 @@ export function XmlMappingPane({
           <div className={styles.meta}>
             {part.namespace && <div>{part.namespace}</div>}
             <div>{t('xmlMapping.boundCount', { count: part.boundControls })}</div>
-            {control && <div>{t('xmlMapping.bindHint')}</div>}
+            {control && (
+              <div data-testid="xml-mapping-hint">
+                {t(
+                  control.kind === 'repeatingSection'
+                    ? 'xmlMapping.hint.section'
+                    : control.kind === 'group'
+                      ? 'xmlMapping.hint.group'
+                      : control.kind === 'picture'
+                        ? 'xmlMapping.hint.picture'
+                        : 'xmlMapping.bindHint',
+                )}
+              </div>
+            )}
           </div>
           {part.broken && <div className={styles.error}>{t('xmlMapping.broken')}</div>}
           <ul className={styles.tree} aria-label={t('xmlMapping.nodes')}>
@@ -233,7 +273,7 @@ export function XmlMappingPane({
               <li key={n.xpath}>
                 <button
                   type="button"
-                  className={`${styles.node} ${control?.binding === n.xpath ? styles.bound : ''} ${picked?.xpath === n.xpath ? styles.picked : ''}`}
+                  className={`${styles.node} ${control && isBoundTo(control, n.xpath) ? styles.bound : ''} ${picked?.xpath === n.xpath ? styles.picked : ''}`}
                   style={{ paddingLeft: 4 + n.depth * 14 }}
                   data-testid="xml-mapping-node"
                   data-xpath={n.xpath}
@@ -242,6 +282,11 @@ export function XmlMappingPane({
                 >
                   <span className={styles.name}>{n.name}</span>
                   {n.value !== undefined && <span className={styles.value}>{n.value}</span>}
+                  {n.long !== undefined && (
+                    <span className={styles.value}>
+                      {t('xmlMapping.longValue', { count: n.long })}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

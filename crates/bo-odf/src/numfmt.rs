@@ -13,6 +13,8 @@ use crate::ns::{NUMBER, STYLE};
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
     Lit(String),
+    /// A currency symbol and the Windows language of its locale (`[$₫-42A]`).
+    Currency(String, Option<u32>),
     Year(usize),
     /// Month or (after hours / before seconds) minutes.
     M(usize),
@@ -25,6 +27,45 @@ enum Tok {
     Percent,
     TextAt,
 }
+
+/// Languages of currency symbols: the Windows language identifier of the format code
+/// ([MS-LCID] §2.2), `number:language` and `number:country` (§19.351, §19.342).
+const LOCALES: [(u32, &str, &str); 34] = [
+    (0x42A, "vi", "VN"),
+    (0x409, "en", "US"),
+    (0x809, "en", "GB"),
+    (0xC09, "en", "AU"),
+    (0x1009, "en", "CA"),
+    (0x4009, "en", "IN"),
+    (0x4809, "en", "SG"),
+    (0x1409, "en", "NZ"),
+    (0x1809, "en", "IE"),
+    (0x407, "de", "DE"),
+    (0x807, "de", "CH"),
+    (0xC07, "de", "AT"),
+    (0x40C, "fr", "FR"),
+    (0x100C, "fr", "CH"),
+    (0x410, "it", "IT"),
+    (0xC0A, "es", "ES"),
+    (0x80A, "es", "MX"),
+    (0x416, "pt", "BR"),
+    (0x816, "pt", "PT"),
+    (0x413, "nl", "NL"),
+    (0x411, "ja", "JP"),
+    (0x412, "ko", "KR"),
+    (0x804, "zh", "CN"),
+    (0x404, "zh", "TW"),
+    (0xC04, "zh", "HK"),
+    (0x419, "ru", "RU"),
+    (0x415, "pl", "PL"),
+    (0x41D, "sv", "SE"),
+    (0x406, "da", "DK"),
+    (0x41E, "th", "TH"),
+    (0x421, "id", "ID"),
+    (0x43E, "ms", "MY"),
+    (0x453, "km", "KH"),
+    (0x454, "lo", "LA"),
+];
 
 /// The digit placeholders of a number (§18.8.31 `0`, `#`, `?`, `,`, `.`, `E+`).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -144,9 +185,10 @@ fn tokenize(code: &str) -> Vec<Tok> {
                 let l = inner.to_ascii_lowercase();
                 if let Some(sym) = inner.strip_prefix('$') {
                     // [$₫-42A]: currency symbol, then the locale.
-                    let sym = sym.split('-').next().unwrap_or_default();
+                    let (sym, id) = sym.rsplit_once('-').unwrap_or((sym, ""));
                     if !sym.is_empty() {
-                        push_lit(&mut toks, sym);
+                        let id = u32::from_str_radix(id, 16).ok();
+                        toks.push(Tok::Currency(sym.to_owned(), id));
                     }
                 } else if !l.is_empty() && l.chars().all(|x| x == 'h') {
                     toks.push(Tok::Hour(l.len(), true));
@@ -265,7 +307,7 @@ fn tokenize(code: &str) -> Vec<Tok> {
     }
     // §18.8.31: `m` right after hours or right before seconds is minutes.
     let times: Vec<usize> = (0..toks.len())
-        .filter(|&k| !matches!(toks[k], Tok::Lit(_)))
+        .filter(|&k| !matches!(toks[k], Tok::Lit(_) | Tok::Currency(..)))
         .collect();
     for (p, &k) in times.iter().enumerate() {
         if let Tok::M(n) = toks[k] {
@@ -388,7 +430,7 @@ fn write_section(
         };
         for t in &toks {
             match t {
-                Tok::Lit(s) => text(out, s),
+                Tok::Lit(s) | Tok::Currency(s, _) => text(out, s),
                 Tok::Year(n) => out.push_str(&format!("<number:year{}/>", long(*n, 3))),
                 Tok::M(n) => match n {
                     1 | 2 => out.push_str(&format!("<number:month{}/>", long(*n, 2))),
@@ -428,7 +470,7 @@ fn write_section(
         out.push_str(&head);
         for t in &toks {
             match t {
-                Tok::Lit(s) => text(out, s),
+                Tok::Lit(s) | Tok::Currency(s, _) => text(out, s),
                 Tok::TextAt => out.push_str("<number:text-content/>"),
                 _ => {}
             }
@@ -438,8 +480,18 @@ fn write_section(
         return;
     }
     let percent = toks.contains(&Tok::Percent);
+    // §16.29.8: one symbol beside a number.
+    let one = toks
+        .iter()
+        .filter(|t| matches!(t, Tok::Currency(..)))
+        .count()
+        == 1;
+    let decimal = |t: &Tok| matches!(t, Tok::Number(p) if p.exponent.is_none());
+    let currency = one && !percent && toks.iter().any(decimal);
     let el = if percent {
         "percentage-style"
+    } else if currency {
+        "currency-style"
     } else {
         "number-style"
     };
@@ -451,19 +503,41 @@ fn write_section(
         range
             .iter()
             .map(|t| match t {
-                Tok::Lit(s) => s.clone(),
+                Tok::Lit(s) | Tok::Currency(s, _) => s.clone(),
                 Tok::Percent => "%".into(),
                 _ => String::new(),
             })
             .collect::<String>()
     };
-    let (before, after) = match at {
-        Some(k) => (piece(&toks[..k]), piece(&toks[k + 1..])),
-        None => (piece(&toks), String::new()),
+    let around = |out: &mut String, range: &[Tok]| {
+        let at = range
+            .iter()
+            .position(|t| currency && matches!(t, Tok::Currency(..)));
+        let (a, b) = range.split_at(at.unwrap_or(range.len()));
+        let a = piece(a);
+        if !a.is_empty() {
+            text(out, &a);
+        }
+        if let Some((Tok::Currency(symbol, id), b)) = b.split_first() {
+            // §16.29.9 number:currency-symbol.
+            out.push_str("<number:currency-symbol");
+            if let Some((_, l, c)) = LOCALES.iter().find(|k| Some(k.0) == *id) {
+                out.push_str(&format!(r#" number:language="{l}" number:country="{c}""#));
+            }
+            out.push('>');
+            out.push_str(&escape(symbol));
+            out.push_str("</number:currency-symbol>");
+            let b = piece(b);
+            if !b.is_empty() {
+                text(out, &b);
+            }
+        }
     };
-    if !before.is_empty() {
-        text(out, &before);
-    }
+    let (before, after) = match at {
+        Some(k) => (&toks[..k], &toks[k + 1..]),
+        None => (&toks[..], &[][..]),
+    };
+    around(out, before);
     if let Some(Tok::Number(p)) = at.map(|k| &toks[k]) {
         let el = if p.exponent.is_some() {
             "scientific-number"
@@ -482,9 +556,7 @@ fn write_section(
         }
         out.push_str("/>");
     }
-    if !after.is_empty() {
-        text(out, &after);
-    }
+    around(out, after);
     out.push_str(&tail);
     out.push_str(&format!("</number:{el}>"));
 }
@@ -582,7 +654,19 @@ pub(crate) fn read_number_style(st: &Element) -> Option<String> {
         }
         match e.name.as_str() {
             "text" => code.push_str(&literal(&raw_text(e), percent)),
-            "currency-symbol" => code.push_str(&literal(&raw_text(e), false)),
+            "currency-symbol" => {
+                let symbol = raw_text(e);
+                let locale = (e.attr(NUMBER, "language"), e.attr(NUMBER, "country"));
+                let id = LOCALES
+                    .iter()
+                    .find(|(_, l, c)| locale == (Some(*l), Some(*c)));
+                match id {
+                    Some((id, ..)) if !symbol.is_empty() && !symbol.contains(['[', ']']) => {
+                        code.push_str(&format!("[${symbol}-{id:X}]"));
+                    }
+                    _ => code.push_str(&literal(&symbol, false)),
+                }
+            }
             "number" => code.push_str(&digits(e)),
             "scientific-number" => {
                 code.push_str(&digits(e));
@@ -747,7 +831,12 @@ mod tests {
             ("dd/mm/yyyy hh:mm", "dd/mm/yyyy hh:mm"),
             ("@", "@"),
             (r#"#,##0 "₫""#, r#"#,##0 "₫""#),
-            (r"[$₫-42A]#,##0", r##""₫"#,##0"##),
+            // The language of a currency symbol (§16.29.9).
+            (r"[$₫-42A]#,##0", r"[$₫-42A]#,##0"),
+            (r"#,##0.00 [$€-407]", r"#,##0.00 [$€-407]"),
+            (r"([$US$-409]#,##0)", r"([$US$-409]#,##0)"),
+            ("[$₫-FFFF]#,##0", "\"₫\"#,##0"),
+            ("[$₫-42A]0%", "\"₫\"0%"),
             ("#,##0.00;[Red]-#,##0.00", "#,##0.00;[Red]-#,##0.00"),
             (
                 "[Red][<0]-#,##0.00;[Blue]#,##0.00",

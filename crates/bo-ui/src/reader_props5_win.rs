@@ -25,6 +25,35 @@ pub(crate) struct Props {
     close: [f32; 4],
 }
 
+impl Props {
+    /// Its box and places for assistive technology.
+    pub(super) fn spots31(&self) -> ([f32; 4], Vec<super::access32::Spot>) {
+        use super::access32::Spot;
+        use crate::AccessRole;
+        let tabs = self.tabs.iter().enumerate();
+        let mut spots: Vec<Spot> = tabs
+            .map(|(i, r)| {
+                let mut s = Spot::new(*r, &format!("tab{i}"), AccessRole::Tab);
+                s.on = i == self.tab;
+                s
+            })
+            .collect();
+        spots.push(Spot::new(self.ok, "ok", AccessRole::Button));
+        spots.push(Spot::new(self.close, "cancel", AccessRole::Button));
+        (self.rect, spots)
+    }
+
+    /// The rows of the tab shown.
+    pub(super) fn rows31(&self) -> &[(String, String)] {
+        match self.tab {
+            0 => &self.description,
+            1 => &self.security,
+            3 => &self.advanced,
+            _ => &[],
+        }
+    }
+}
+
 /// `D:20261116093005+07'00'` → `2026-11-16 09:30:05`.
 pub(super) fn date(d: &str) -> String {
     let offset = super::panels8::UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed);
@@ -184,10 +213,6 @@ impl ReaderWindow {
             }
             Input::Key(Key::Escape | Key::Enter, _) => {
                 self.tabs5.props = None;
-                Some(true)
-            }
-            Input::Key(Key::Tab, m) => {
-                d.tab = if m.shift { d.tab + 3 } else { d.tab + 1 } % 4;
                 Some(true)
             }
             Input::Resize { .. } | Input::Scale(_) | Input::Tick | Input::Blink => None,

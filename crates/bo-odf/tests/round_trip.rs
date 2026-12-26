@@ -2,8 +2,8 @@
 #![allow(clippy::unwrap_used)]
 
 use bo_model::{
-    Block, Color, Document, HalfPoints, Lang, ParaProps, Paragraph, Run, RunProps, Section, Style,
-    StyleKind, Twips, Underline,
+    Block, Color, Document, HalfPoints, Lang, ParaProps, Paragraph, Run, RunContent, RunProps,
+    Section, Style, StyleKind, Twips, Underline,
 };
 
 fn doc_of(runs: Vec<Run>) -> Document {
@@ -134,4 +134,105 @@ fn script_fonts_round_trip() {
         first(&plain).runs[0].props,
         fonts(Some("Arial"), None, None)
     );
+}
+
+fn para(f: impl FnOnce(&mut ParaProps), content: Vec<RunContent>) -> Block {
+    let mut p = ParaProps::default();
+    f(&mut p);
+    let run = Run {
+        props: RunProps::default(),
+        content,
+    };
+    let runs = if run.content.is_empty() {
+        Vec::new()
+    } else {
+        vec![run]
+    };
+    Block::Paragraph(Paragraph::new(p, runs))
+}
+
+fn text(t: &str) -> Vec<RunContent> {
+    vec![RunContent::Text(t.into())]
+}
+
+// §20.214 fo:orphans, §20.228 fo:widows, §20.404 style:writing-mode, §20.184 fo:break-after.
+#[test]
+fn widows_direction_and_column_breaks_round_trip() {
+    let blocks = vec![
+        para(|p| p.widow_control = Some(false), text("a")),
+        para(|p| p.bidi = Some(true), text("b")),
+        para(
+            |_| {},
+            vec![RunContent::Text("c".into()), RunContent::ColumnBreak],
+        ),
+        para(
+            |_| {},
+            vec![RunContent::Text("d".into()), RunContent::PageBreak],
+        ),
+    ];
+    let doc = Document {
+        sections: vec![Section::new(blocks)],
+        ..Document::default()
+    };
+    let b = back(&doc);
+    let p = |i: usize| b.sections[0].blocks[i].as_paragraph().unwrap();
+    assert_eq!(p(0).props.widow_control, Some(false));
+    assert_eq!(p(1).props.bidi, Some(true));
+    assert_eq!(p(1).props.widow_control, None);
+    let last = |i: usize| p(i).runs.last().unwrap().content.last().cloned();
+    assert_eq!(last(2), Some(RunContent::ColumnBreak));
+    assert_eq!(last(3), Some(RunContent::PageBreak));
+    assert_eq!(b.default_para.widow_control, None);
+}
+
+// §20.195 fo:hyphenate, §20.197 fo:hyphenation-ladder-count.
+#[test]
+fn automatic_hyphenation_round_trips() {
+    let mut doc = Document {
+        sections: vec![Section::new(vec![
+            para(|_| {}, text("a")),
+            para(|p| p.suppress_auto_hyphens = Some(true), text("b")),
+        ])],
+        ..Document::default()
+    };
+    let off = |d: &Document, i: usize| {
+        d.sections[0].blocks[i]
+            .as_paragraph()
+            .unwrap()
+            .props
+            .suppress_auto_hyphens
+    };
+    // Without automatic hyphenation nothing is hyphenated.
+    assert!(!back(&doc).hyphenation.auto);
+    doc.hyphenation = bo_model::Hyphenation {
+        auto: true,
+        zone: Some(Twips(227)),
+        consecutive_limit: Some(2),
+        no_caps: true,
+    };
+    let b = back(&doc);
+    assert_eq!(b.hyphenation, doc.hyphenation);
+    assert_eq!((off(&b, 0), off(&b, 1)), (None, Some(true)));
+}
+
+// A line without text is as high as its mark's font (ECMA-376 Part 1, §17.3.1.29), in the
+// `.docx` written from the `.odt` too.
+#[test]
+fn an_empty_paragraph_keeps_its_height() {
+    let mark = RunProps {
+        size: Some(HalfPoints(40)),
+        bold: Some(true),
+        ..RunProps::default()
+    };
+    let doc = Document {
+        sections: vec![Section::new(vec![para(
+            |p| p.mark_run = Some(Box::new(mark.clone())),
+            vec![],
+        )])],
+        ..Document::default()
+    };
+    let b = back(&doc);
+    assert_eq!(first(&b).props.mark_run.as_deref(), Some(&mark));
+    let docx = bo_docx::read_docx(&bo_docx::write_docx(&b).unwrap()).unwrap();
+    assert_eq!(first(&docx).props.mark_run.as_deref(), Some(&mark));
 }

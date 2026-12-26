@@ -73,7 +73,10 @@ struct StyleDef {
     text: RunProps,
     master_page: Option<String>,
     /// fo:break-after="page" (§20.191).
-    break_after: bool,
+    /// §20.184 fo:break-after: the break it puts after the paragraph.
+    break_after: Option<RunContent>,
+    /// §20.195 fo:hyphenate.
+    hyphenate: Option<bool>,
     /// §20.322 style:page-number: the page number the master page starts with.
     page_number: Option<u32>,
     /// §20.334 text:line-number: line numbering restarts at this number.
@@ -299,6 +302,8 @@ struct Styles {
     lists: HashMap<String, Vec<(Level, Option<String>)>>,
     /// Section style name → its columns (§17.11 `style:section-properties`).
     section_columns: HashMap<String, RawColumns>,
+    /// Automatic hyphenation (§20.195 fo:hyphenate of the default style).
+    hyphenation: bo_model::Hyphenation,
     /// Numbering of the common styles: list style → numbering instance id, definitions.
     list_ids: HashMap<String, i32>,
     numbering: Numbering,
@@ -449,6 +454,16 @@ fn list_levels(style: &Element) -> Vec<(Level, Option<String>)> {
                 text,
                 align: Alignment::Left,
                 ppr: ParaProps {
+                    // §19.836 text:list-tab-stop-position away from the text's indent
+                    tabs: len(label, TEXT, "list-tab-stop-position")
+                        .filter(|t| suffix == "tab" && t.0 > 0 && Some(*t) != left)
+                        .map(|pos| {
+                            vec![TabStop {
+                                pos,
+                                align: TabAlign::Left,
+                                leader: TabLeader::None,
+                            }]
+                        }),
                     indent_left: left.filter(|t| t.0 != 0),
                     indent_first_line: first.filter(|t| t.0 != 0),
                     ..ParaProps::default()
@@ -523,10 +538,18 @@ impl Styles {
                         .attr(STYLE, "master-page-name")
                         .filter(|s| !s.is_empty())
                         .map(str::to_owned),
-                    break_after: e
+                    break_after: match e
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.attr(FO, "break-after"))
-                        == Some("page"),
+                    {
+                        Some("page") => Some(RunContent::PageBreak),
+                        Some("column") => Some(RunContent::ColumnBreak),
+                        _ => None,
+                    },
+                    hyphenate: e
+                        .child(STYLE, "text-properties")
+                        .and_then(|t| t.attr(FO, "hyphenate"))
+                        .map(|h| h == "true"),
                     drop_cap: e
                         .child(STYLE, "paragraph-properties")
                         .and_then(|p| p.child(STYLE, "drop-cap"))
@@ -560,7 +583,15 @@ impl Styles {
                 self.defs.insert((family.to_owned(), name.to_owned()), def);
             } else if e.is(STYLE, "default-style") && e.attr(STYLE, "family") == Some("paragraph") {
                 if let Some(p) = e.child(STYLE, "paragraph-properties") {
-                    self.default_para = para_props(p).inherit(&self.default_para);
+                    let mut own = para_props(p);
+                    // Controlled widows are what the model takes for granted.
+                    own.widow_control = own.widow_control.filter(|w| !w);
+                    self.default_para = own.inherit(&self.default_para);
+                    self.hyphenation.consecutive_limit = p
+                        .attr(FO, "hyphenation-ladder-count")
+                        .and_then(|n| n.parse().ok());
+                    self.hyphenation.zone =
+                        p.attr(LOEXT, "hyphenation-zone").and_then(parse_length);
                     if let Some(t) = tab_stops(p) {
                         self.any_tabs |= !t.is_empty();
                         self.default_tabs = t;
@@ -568,6 +599,8 @@ impl Styles {
                 }
                 if let Some(t) = e.child(STYLE, "text-properties") {
                     self.default_text = text_props(t, &self.fonts).inherit(&self.default_text);
+                    self.hyphenation.auto = t.attr(FO, "hyphenate") == Some("true");
+                    self.hyphenation.no_caps = t.attr(LOEXT, "hyphenation-no-caps") == Some("true");
                 }
             } else if e.is(TEXT, "list-style") {
                 if let Some(name) = e.attr(STYLE, "name") {
@@ -581,9 +614,30 @@ impl Styles {
         }
     }
 
+    /// §20.195 fo:hyphenate: a document with hyphenated text hyphenates automatically (ECMA-376
+    /// Part 1, §17.15.1.10), the styles that do not are left out of it (§17.3.1.34).
+    fn hyphenation(&mut self) {
+        let on = |d: &StyleDef| d.hyphenate == Some(true);
+        if !self.hyphenation.auto {
+            if !self.defs.values().any(on) {
+                return;
+            }
+            self.hyphenation.auto = true;
+            self.default_para.suppress_auto_hyphens = Some(true);
+        }
+        for d in self
+            .defs
+            .values_mut()
+            .chain(self.common.iter_mut().map(|(_, d)| d))
+        {
+            d.para.suppress_auto_hyphens = d.hyphenate.map(|h| !h);
+        }
+    }
+
     /// The common paragraph styles as styles of the model. A package with nothing but an empty
     /// "Standard" has none.
     fn build_sheet(&mut self) {
+        self.hyphenation();
         let plain = |d: &StyleDef| {
             d.para == ParaProps::default()
                 && d.text == RunProps::default()
@@ -833,7 +887,7 @@ impl Styles {
             out.text = out.text.inherit(&def.text);
             if i == 0 {
                 out.master_page.clone_from(&def.master_page);
-                out.break_after = def.break_after;
+                out.break_after.clone_from(&def.break_after);
                 out.page_number = def.page_number;
                 out.line_number = def.line_number;
                 out.drop_cap.clone_from(&def.drop_cap);
@@ -931,6 +985,18 @@ fn para_props(e: &Element) -> ParaProps {
         // §17.6: fo:keep-with-next, fo:keep-together
         keep_next: e.attr(FO, "keep-with-next").map(|k| k == "always"),
         keep_lines: e.attr(FO, "keep-together").map(|k| k == "always"),
+        // §20.228 fo:widows, §20.214 fo:orphans
+        widow_control: e
+            .attr(FO, "widows")
+            .or_else(|| e.attr(FO, "orphans"))
+            .and_then(|n| n.parse::<u32>().ok())
+            .map(|n| n >= 2),
+        // §20.404 style:writing-mode
+        bidi: match e.attr(STYLE, "writing-mode") {
+            Some("rl-tb" | "rl") => Some(true),
+            Some("lr-tb" | "lr") => Some(false),
+            _ => None,
+        },
         contextual_spacing: e
             .attr(LOEXT, "contextual-spacing")
             .or_else(|| e.attr(STYLE, "contextual-spacing"))
@@ -938,6 +1004,36 @@ fn para_props(e: &Element) -> ParaProps {
         // §20.335 text:number-lines
         suppress_line_numbers: (e.attr(TEXT, "number-lines") == Some("false")).then_some(true),
         ..ParaProps::default()
+    }
+}
+
+/// The formatting of a paragraph without text: that of its mark (ECMA-376 Part 1, §17.3.1.29),
+/// which gives the line its height.
+fn mark_run(p: &mut ParaProps, text: &RunProps) {
+    let mut xml = String::new();
+    if let Some(f) = &text.font {
+        let f = dom::escape(f);
+        xml.push_str(&format!(r#"<w:rFonts w:ascii="{f}" w:hAnsi="{f}"/>"#));
+    }
+    for (tag, on) in [("b", text.bold), ("i", text.italic)] {
+        if let Some(on) = on {
+            let val = if on { "" } else { r#" w:val="0""# };
+            xml.push_str(&format!("<w:{tag}{val}/>"));
+        }
+    }
+    if let Some(s) = text.size {
+        xml.push_str(&format!(r#"<w:sz w:val="{}"/>"#, s.0));
+    }
+    if !xml.is_empty() {
+        p.mark_run = Some(Box::new(RunProps {
+            font: text.font.clone(),
+            bold: text.bold,
+            italic: text.italic,
+            size: text.size,
+            ..RunProps::default()
+        }));
+        p.unknown
+            .push(bo_model::Raw::new(format!("<w:rPr>{xml}</w:rPr>"), 0));
     }
 }
 
@@ -1187,9 +1283,18 @@ fn page_layout(e: &Element) -> PageLayout {
     // Page borders (§20.176, §20.218): the text starts inside the border and its padding.
     let mut borders = None;
     if let Some(b) = props.and_then(para_borders) {
-        let edge = |x: Option<Border>, margin: &mut Twips| {
+        let pad = |side: &str| {
+            props
+                .and_then(|p| {
+                    p.attr(FO, &format!("padding-{side}"))
+                        .or(p.attr(FO, "padding"))
+                })
+                .and_then(parse_length)
+                .unwrap_or_default()
+        };
+        let edge = |x: Option<Border>, side: &str, margin: &mut Twips| {
             let x = x?;
-            let pad = Twips(i32::try_from(x.space * 20).unwrap_or(0));
+            let pad = pad(side);
             margin.0 += pad.0 + i32::try_from(x.size * 5 / 2).unwrap_or(0);
             Some(bo_model::PageBorder {
                 line: x,
@@ -1198,10 +1303,10 @@ fn page_layout(e: &Element) -> PageLayout {
             })
         };
         borders = Some(bo_model::PageBorders {
-            top: edge(b.top, &mut page.margin_top),
-            bottom: edge(b.bottom, &mut page.margin_bottom),
-            left: edge(b.left, &mut page.margin_left),
-            right: edge(b.right, &mut page.margin_right),
+            top: edge(b.top, "top", &mut page.margin_top),
+            bottom: edge(b.bottom, "bottom", &mut page.margin_bottom),
+            left: edge(b.left, "left", &mut page.margin_left),
+            right: edge(b.right, "right", &mut page.margin_right),
             ..bo_model::PageBorders::default()
         });
     }
@@ -2072,11 +2177,14 @@ impl Reader<'_> {
                 self.push(cap);
             }
         }
-        if style.break_after {
-            // §20.183 fo:break-after="page" ↔ a trailing page break in the model.
+        if runs.is_empty() && text != RunProps::default() {
+            mark_run(&mut props, &text);
+        }
+        if let Some(b) = style.break_after {
+            // §20.184 fo:break-after ↔ a trailing page or column break in the model.
             runs.push(Run {
                 props: RunProps::default(),
-                content: vec![RunContent::PageBreak],
+                content: vec![b],
             });
         }
         // §19 text:outline-level of a text:h whose style has another level.
@@ -2892,6 +3000,11 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         styles: styles.sheet.clone(),
         default_run: styles.default_text.clone(),
         default_para: styles.default_para,
+        hyphenation: if styles.hyphenation.auto {
+            styles.hyphenation
+        } else {
+            bo_model::Hyphenation::default()
+        },
         ..Document::default()
     };
     own_scripts(&mut doc);

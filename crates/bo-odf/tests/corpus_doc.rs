@@ -119,6 +119,8 @@ impl Walk<'_> {
                 .style
                 .as_deref()
                 .and_then(|s| doc.style(s))
+                // Named or not, it is the default style.
+                .filter(|s| !s.is_default)
                 .map(|s| s.name.to_lowercase()),
         );
         put(
@@ -157,7 +159,13 @@ impl Walk<'_> {
             "contextual spacing",
             unless(eff.contextual_spacing, &false),
         );
-        put(&mut f, "tabs", unless(eff.tabs.clone(), &vec![]));
+        // A hanging indent is a tab stop itself.
+        let hanging = eff
+            .indent_left
+            .filter(|_| eff.indent_first_line.is_some_and(|i| i.0 < 0));
+        let mut tabs = eff.tabs.clone().unwrap_or_default();
+        tabs.retain(|t| Some(t.pos) != hanging || t.align != bo_model::TabAlign::Left);
+        put(&mut f, "tabs", unless(Some(tabs), &vec![]));
         put(&mut f, "para shading", eff.shading);
         put(&mut f, "para shading pattern", eff.shading_pattern.as_ref());
         if let Some(b) = eff.borders.as_ref().filter(|b| {
@@ -1036,12 +1044,10 @@ const KNOWN: &[(&str, usize)] = &[
     ("align", 1),
     ("anchor", 32),
     ("anchor align", 100),
-    ("automatic hyphenation", 100),
     ("bold", 1),
     ("cell inserted/deleted", 100),
     ("cell span", 5),
     ("cell text direction", 100),
-    ("column break", 100),
     ("comment reply", 100),
     ("comment resolved", 100),
     ("content control", 100),
@@ -1054,7 +1060,7 @@ const KNOWN: &[(&str, usize)] = &[
     ("drop cap", 40),
     ("east asian layout", 100),
     ("embedded object", 100),
-    ("empty line size", 2),
+    ("empty line size", 1),
     ("field", 50),
     ("field result", 50),
     ("floating frame", 100),
@@ -1065,7 +1071,6 @@ const KNOWN: &[(&str, usize)] = &[
     ("gutter", 100),
     ("header even", 50),
     ("header first", 45),
-    ("hyphenation off", 100),
     ("inserted", 6),
     ("kerning", 1),
     ("line numbering", 67),
@@ -1080,17 +1085,15 @@ const KNOWN: &[(&str, usize)] = &[
     ("opaque inline", 100),
     ("page background", 100),
     ("page borders", 100),
-    ("page margins", 3),
     ("page text direction", 100),
     ("para change", 100),
     ("para mark deleted", 100),
     ("para mark inserted", 100),
-    ("para style", 7),
+    ("para style", 2),
     ("paragraph text", 1),
     ("picture data", 38),
     ("picture format", 100),
     ("protection", 100),
-    ("right-to-left", 100),
     ("row inserted/deleted", 100),
     ("run border", 100),
     ("run change", 100),
@@ -1104,9 +1107,7 @@ const KNOWN: &[(&str, usize)] = &[
     ("table right-to-left", 100),
     ("table style", 100),
     ("table width", 100),
-    ("tabs", 30),
     ("text effects", 100),
-    ("widow control off", 100),
     ("word art", 100),
     ("wrap", 31),
     ("wrap distance", 18),

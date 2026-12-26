@@ -79,6 +79,19 @@ fn para_attrs(p: &ParaProps) -> String {
             a.push_str(&format!(r#" {name}="{v}""#));
         }
     }
+    if let Some(w) = p.widow_control {
+        // §20.228 fo:widows, §20.214 fo:orphans (ECMA-376 Part 1, §17.3.1.44 widowControl)
+        let n = if w { 2 } else { 0 };
+        a.push_str(&format!(r#" fo:widows="{n}" fo:orphans="{n}""#));
+    }
+    if let Some(b) = p.bidi {
+        // §20.404 style:writing-mode (ECMA-376 Part 1, §17.3.1.6 bidi)
+        a.push_str(if b {
+            r#" style:writing-mode="rl-tb""#
+        } else {
+            r#" style:writing-mode="lr-tb""#
+        });
+    }
     if let Some(c) = p.contextual_spacing {
         // ECMA-376 Part 1, §17.3.1.9 contextualSpacing; ODF 1.3 has no attribute of its own.
         a.push_str(&format!(r#" loext:contextual-spacing="{c}""#));
@@ -113,6 +126,14 @@ fn para_attrs(p: &ParaProps) -> String {
         a.push_str(r#" style:join-border="true""#);
     }
     a
+}
+
+/// §20.195 fo:hyphenate (a text property) of a paragraph (ECMA-376 Part 1, §17.3.1.34
+/// suppressAutoHyphens).
+fn hyphenate(p: &ParaProps) -> String {
+    p.suppress_auto_hyphens
+        .map(|s| format!(r#" fo:hyphenate="{}""#, !s))
+        .unwrap_or_default()
 }
 
 /// `p`'s tab stops as ODF counts them: from the paragraph's indent, not from the margin.
@@ -1425,7 +1446,10 @@ struct ParaKey {
     style: Option<String>,
     props: ParaProps,
     master: Option<String>,
-    break_after: bool,
+    /// §20.184 fo:break-after: `page` or `column`.
+    break_after: Option<&'static str>,
+    /// Text of a paragraph without any (ECMA-376 Part 1, §17.3.1.29): the height of its line.
+    mark: RunProps,
     /// §20.334 text:line-number: line numbering restarts at this number.
     line_number: Option<u32>,
     /// §17.9 style:drop-cap of the paragraph.
@@ -1576,11 +1600,12 @@ fn common_styles(doc: &Document, names: &HashMap<String, String>) -> String {
         let tabs = written_tabs(&resolved(Some(&s.id)), &resolved(s.based_on.as_ref()));
         let run = style_run(doc, s);
         out.push_str(&format!(
-            r#"<style:style style:name="{}" style:family="paragraph"{attrs}><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}/></style:style>"#,
+            r#"<style:style style:name="{}" style:family="paragraph"{attrs}><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}{}/></style:style>"#,
             escape(name),
             para_attrs(&s.ppr),
             tab_stops(tabs.as_ref()),
-            text_attrs(&run)
+            text_attrs(&run),
+            hyphenate(&s.ppr)
         ));
     }
     out
@@ -1919,6 +1944,12 @@ impl Ctx<'_> {
             };
             // §19.880 label alignment: the level's indents and the tab after its label.
             let left = level.ppr.indent_left.unwrap_or_default();
+            let tab = level
+                .ppr
+                .tabs
+                .iter()
+                .flatten()
+                .find(|t| matches!(t.align, TabAlign::Left) && t.pos.0 > 0);
             let first = level.ppr.indent_first_line.unwrap_or_default();
             let followed = match level.suffix.as_str() {
                 "space" => "space",
@@ -1927,7 +1958,7 @@ impl Ctx<'_> {
             };
             let props = format!(
                 r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="{followed}" text:list-tab-stop-position="{}" fo:text-indent="{}" fo:margin-left="{}"/></style:list-level-properties>"#,
-                fmt_pt(left),
+                fmt_pt(tab.map_or(left, |t| t.pos)),
                 fmt_pt(first),
                 fmt_pt(left)
             );
@@ -2076,6 +2107,34 @@ impl Ctx<'_> {
                 fmt_pt(f.h_space)
             )
         });
+        // What a run would write only when there is one.
+        let empty = p.runs.iter().flat_map(|r| &r.content).all(|c| {
+            matches!(
+                c,
+                RunContent::PageBreak
+                    | RunContent::ColumnBreak
+                    | RunContent::Markup(_)
+                    | RunContent::CommentStart(_)
+                    | RunContent::CommentEnd(_)
+                    | RunContent::CommentRef(_)
+            )
+        });
+        let mark = match &p.props.mark_run {
+            Some(m) if empty => {
+                let w = written_run(&m.inherit(&run_base), &run_base, &doc.theme_fonts);
+                RunProps {
+                    font: w.font,
+                    font_east_asia: w.font_east_asia,
+                    font_cs: w.font_cs,
+                    size: w.size,
+                    bold: w.bold,
+                    italic: w.italic,
+                    ..RunProps::default()
+                }
+            }
+            _ => RunProps::default(),
+        };
+        self.add_fonts(&mark);
         let key = ParaKey {
             style: p
                 .props
@@ -2090,7 +2149,14 @@ impl Ctx<'_> {
             break_after: p
                 .runs
                 .iter()
-                .any(|r| r.content.iter().any(|c| matches!(c, RunContent::PageBreak))),
+                .flat_map(|r| &r.content)
+                .filter_map(|c| match c {
+                    RunContent::PageBreak => Some("page"),
+                    RunContent::ColumnBreak => Some("column"),
+                    _ => None,
+                })
+                .next_back(),
+            mark,
         };
         let idx = *self.para_index.entry(key.clone()).or_insert_with(|| {
             self.para_styles.push(key);
@@ -2766,6 +2832,12 @@ fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
         ),
         keep_next: own(eff.keep_next.as_ref(), base.keep_next.as_ref()),
         keep_lines: own(eff.keep_lines.as_ref(), base.keep_lines.as_ref()),
+        widow_control: own(eff.widow_control.as_ref(), base.widow_control.as_ref()),
+        bidi: own(eff.bidi.as_ref(), base.bidi.as_ref()),
+        suppress_auto_hyphens: own(
+            eff.suppress_auto_hyphens.as_ref(),
+            base.suppress_auto_hyphens.as_ref(),
+        ),
         contextual_spacing: own(
             eff.contextual_spacing.as_ref(),
             base.contextual_spacing.as_ref(),
@@ -2904,12 +2976,16 @@ impl<'a> Ctx<'a> {
             if let Some(n) = k.master.as_ref().and_then(|m| self.page_numbers.get(m)) {
                 attrs.push_str(&format!(r#" style:page-number="{n}""#));
             }
-            if k.break_after {
-                // §20.183 fo:break-after
-                attrs.push_str(r#" fo:break-after="page""#);
+            if let Some(b) = k.break_after {
+                // §20.184 fo:break-after
+                attrs.push_str(&format!(r#" fo:break-after="{b}""#));
+            }
+            let mut text = text_attrs(&k.mark) + &hyphenate(&k.props);
+            if !text.is_empty() {
+                text = format!("<style:text-properties{text}/>");
             }
             out.push_str(&format!(
-                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="{}"{master}><style:paragraph-properties{attrs}>{}{}</style:paragraph-properties></style:style>"#,
+                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="{}"{master}><style:paragraph-properties{attrs}>{}{}</style:paragraph-properties>{text}</style:style>"#,
                 self.prefix,
                 i + 1,
                 escape(k.style.as_deref().unwrap_or("Standard")),
@@ -2948,6 +3024,39 @@ impl<'a> Ctx<'a> {
         out.push_str(&format!("</style:{tag}>"));
         out
     }
+}
+
+/// The paragraph properties of `style:default-style`: widows and orphans are controlled unless
+/// the document says otherwise (ECMA-376 Part 1, §17.3.1.44; ODF's default is not to), at most
+/// `consecutiveHyphenLimit` lines in a row end hyphenated (§17.15.1.22; ODF §20.197).
+fn default_para_attrs(doc: &Document) -> String {
+    let mut p = doc.default_para.clone();
+    p.widow_control = p.widow_control.or(Some(true));
+    let mut a = para_attrs(&p);
+    let h = &doc.hyphenation;
+    if h.auto {
+        if let Some(n) = h.consecutive_limit.filter(|n| *n > 0) {
+            a.push_str(&format!(r#" fo:hyphenation-ladder-count="{n}""#));
+        }
+        if let Some(z) = h.zone {
+            a.push_str(&format!(r#" loext:hyphenation-zone="{}""#, fmt_pt(z)));
+        }
+    }
+    a
+}
+
+/// §20.195 fo:hyphenate of the default style: automatic hyphenation of the document
+/// (ECMA-376 Part 1, §17.15.1.10 autoHyphenation, §17.15.1.37 doNotHyphenateCaps).
+fn default_hyphenation(doc: &Document) -> String {
+    if !doc.hyphenation.auto {
+        return String::new();
+    }
+    let caps = if doc.hyphenation.no_caps {
+        r#" loext:hyphenation-no-caps="true""#
+    } else {
+        ""
+    };
+    format!(r#" fo:hyphenate="true"{caps}"#)
 }
 
 /// Serialize `doc` as an `.odt` package.
@@ -3096,9 +3205,9 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     styles.push_str(&font_decls(&fonts));
     styles.push_str(&format!(
         r#"<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}/></style:default-style>{}{}{}{}</office:styles>"#,
-        para_attrs(&doc.default_para),
+        default_para_attrs(doc),
         tab_stops(written_tabs(&doc.default_para, &ParaProps::default()).as_ref()),
-        text_attrs(&default_run),
+        text_attrs(&default_run) + &default_hyphenation(doc),
         common.lists,
         common_styles(doc, &ctx.style_names) + &common_text_styles(doc, &ctx.text_names),
         notes_configuration("footnote", &sections[0].footnote_pr.over(&doc.footnote_pr)),

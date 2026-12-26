@@ -1101,6 +1101,7 @@ impl ReaderWindow {
                 w.paint_dialog12(p, &mut d);
             });
             self.prefs6.dialog = Some(d);
+            self.paint_own_keys32(p, super::access32::Own::Prefs);
             // Its drop-down lists over it (the window paints menus before dialogs).
             if let Some((menu, "prefs")) = &self.menu {
                 menu.paint(p, &self.theme, &self.icons);

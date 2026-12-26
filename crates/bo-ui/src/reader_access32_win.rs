@@ -180,9 +180,17 @@ impl ReaderWindow {
         paint: impl FnOnce(&mut Self, &mut dyn Painter),
     ) {
         let (clips, said) = (Vec::new(), Vec::new());
-        let mut ear = Ear { p, clips, said };
+        let mut ear = Ear {
+            p: &mut *p,
+            clips,
+            said,
+        };
         paint(self, &mut ear);
         self.heard31.0[what as usize] = ear.said;
+        // Preferences has its drop-down list over the frame and paints it itself.
+        if what != Own::Prefs {
+            self.paint_own_keys32(p, what);
+        }
     }
 
     /// The surface's box, title and places; `None` when it is not open.
@@ -211,6 +219,20 @@ impl ReaderWindow {
                 Some((rect, self.t("pdfReader.tabs.file"), spots.collect()))
             }
         }
+    }
+
+    /// The places of a surface with the keys of their elements.
+    pub(super) fn keyed_spots31(&self, what: Own) -> Vec<(String, Spot)> {
+        let spots = self.spots31(what).map(|s| s.2).unwrap_or_default();
+        let mut keys = HashSet::new();
+        let keyed = spots.into_iter().map(|s| {
+            let mut key = format!("{}:{}", what.key(), s.id);
+            while !keys.insert(key.clone()) {
+                key.push('+');
+            }
+            (key, s)
+        });
+        keyed.collect()
     }
 
     fn file_spot31(&self, page: &str, r: [f32; 4], id: &str) -> Spot {
@@ -403,10 +425,13 @@ impl ReaderWindow {
                 return Some(format!("{}:{page}", what.key()));
             }
         }
+        if let Some(key) = self.own_key32(what) {
+            return Some(key);
+        }
         Some(what.key().to_owned())
     }
 
-    fn own_open31(&self, what: Own) -> bool {
+    pub(super) fn own_open31(&self, what: Own) -> bool {
         match what {
             Own::Prefs => self.prefs6.dialog.is_some(),
             Own::Props => self.tabs5.props.is_some(),

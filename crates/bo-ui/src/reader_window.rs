@@ -179,6 +179,9 @@ mod touch31;
 mod access31;
 #[path = "reader_access32_win.rs"]
 mod access32;
+// Tab, Space and the arrows in the dialogs drawn here (round 32).
+#[path = "reader_ownkeys32_win.rs"]
+mod ownkeys32;
 pub use r12::{AccessItem, AccessRole};
 pub use r16::AccessText;
 
@@ -776,6 +779,7 @@ pub struct ReaderWindow {
     comments31: comments31::Comments31,
     /// Words of the surfaces drawn by the window itself.
     heard31: access32::Heard,
+    own_keys32: ownkeys32::OwnKeys32,
     /// Document and page the thumbnails were last brought to.
     thumb31: Option<(usize, usize)>,
     /// Lines of the bookmarks beyond one each, and what they were counted for.
@@ -894,6 +898,7 @@ impl ReaderWindow {
             fill31: fill31::Fill31::default(),
             comments31: comments31::Comments31::default(),
             heard31: access32::Heard::default(),
+            own_keys32: ownkeys32::OwnKeys32::default(),
             thumb31: None,
             lines31: (0, 0),
             twelve: r12::Twelve::default(),

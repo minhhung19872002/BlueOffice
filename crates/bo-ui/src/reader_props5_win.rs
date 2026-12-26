@@ -215,10 +215,6 @@ impl ReaderWindow {
                 self.tabs5.props = None;
                 Some(true)
             }
-            Input::Key(Key::Tab, m) => {
-                d.tab = if m.shift { d.tab + 3 } else { d.tab + 1 } % 4;
-                Some(true)
-            }
             Input::Resize { .. } | Input::Scale(_) | Input::Tick | Input::Blink => None,
             _ => Some(true),
         }

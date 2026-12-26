@@ -499,6 +499,8 @@ fn next_char(s: &str, i: usize) -> usize {
 impl SheetView {
     /// A view of `engine`'s workbook (one must be open), first sheet, cell A1 selected.
     pub fn new(engine: SheetEngine) -> Self {
+        // Cells, handles and scrolling are found from the left here.
+        bo_sheet::viewport::draw_from_the_left();
         let header_font = engine
             .workbook()
             .and_then(|w| w.styles.fonts.first())

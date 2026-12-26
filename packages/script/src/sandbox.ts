@@ -33,11 +33,12 @@ export const DEFAULT_LIMITS = {
   /** QuickJS heap. */
   memoryBytes: 64 * 1024 * 1024,
   /**
-   * Stack of the interpreter. QuickJS counts only its share in WebAssembly memory; the same
-   * calls use several times as much of the browser's own stack (about 1 MB). From about 256 KB
-   * the browser's stack ends first: the script cannot catch that error and the instance is lost.
+   * Stack of the interpreter, about 500 nested calls. QuickJS counts only its share in
+   * WebAssembly memory; the same calls use several times as much of the browser's own stack.
+   * When that one ends first the script cannot catch the error and the instance is lost:
+   * measured from 128 KB in a Chromium worker, from 256 KB in Node.
    */
-  stackBytes: 192 * 1024,
+  stackBytes: 96 * 1024,
   /** API calls to the host. */
   maxCalls: 200_000,
   /** Console lines kept. */

@@ -215,8 +215,8 @@ describe('sandbox clean-up', () => {
   }
 
   it('recursion of a useful depth works', async () => {
-    const r = await run('const f = (n) => (n ? 1 + f(n - 1) : 0); return f(600);');
-    expect(r.value).toBe(600);
+    const r = await run('const f = (n) => (n ? 1 + f(n - 1) : 0); return f(400);');
+    expect(r.value).toBe(400);
   });
 
   it('the call limit leaves nothing behind', async () => {

@@ -252,7 +252,10 @@ pub fn detect(bytes: &[u8]) -> Option<Variant> {
     if !bytes.starts_with(b"PK") {
         return None;
     }
-    let pkg = Package::read(bytes, &Limits::default()).ok()?;
+    let pkg = Package::read_parts(bytes, &Limits::default(), |n| {
+        n.eq_ignore_ascii_case("/_rels/.rels")
+    })
+    .ok()?;
     let (_, ct) = main_part(&pkg).ok()??;
     Variant::from_content_type(&ct)
 }

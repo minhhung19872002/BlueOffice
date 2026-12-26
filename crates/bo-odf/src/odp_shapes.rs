@@ -1594,7 +1594,7 @@ impl Ctx<'_> {
                     depth + 1,
                 );
                 let runs = cell.paragraphs.iter().flat_map(|p| &p.runs);
-                let size = 1 + runs.map(|r| 1 + r.text.len() / 64).sum::<usize>();
+                let size = 1 + runs.map(|r| 1 + r.text.len() / 8).sum::<usize>();
                 for k in 0..n {
                     count += 1;
                     if count > MAX_CELLS {

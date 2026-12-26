@@ -81,6 +81,10 @@ pub struct XmlReader<'a> {
     data: &'a [u8],
     depth: usize,
     part: String,
+    /// Bytes passed over by [`XmlReader::advance`], unknown to `inner`.
+    advanced: usize,
+    /// The last event read was a tag (`inner` then stands right behind it).
+    after_tag: bool,
 }
 
 impl<'a> XmlReader<'a> {
@@ -93,12 +97,43 @@ impl<'a> XmlReader<'a> {
             data,
             depth: 0,
             part: part.to_owned(),
+            advanced: 0,
+            after_tag: false,
+        }
+    }
+
+    /// [`XmlReader::new`] for a piece of a part found `depth` elements deep: the nesting
+    /// limit counts from there.
+    pub fn at_depth(data: &'a [u8], part: &str, depth: usize) -> Self {
+        XmlReader {
+            depth,
+            ..XmlReader::new(data, part)
+        }
+    }
+
+    /// The input not read yet, for callers with a faster scanner for the most frequent
+    /// elements. `None` unless the last event was a tag: only then nothing of the input is
+    /// already taken in.
+    pub fn rest(&self) -> Option<&'a [u8]> {
+        self.after_tag.then(|| *self.inner.get_ref())
+    }
+
+    /// Passes over the first `n` bytes of [`XmlReader::rest`]: complete elements (and
+    /// white space between them) the caller has read itself.
+    pub fn advance(&mut self, n: usize) {
+        if self.after_tag {
+            let r = self.inner.get_mut();
+            let n = n.min(r.len());
+            *r = &r[n..];
+            self.advanced += n;
         }
     }
 
     /// Byte offset just after the last event read.
     pub fn pos(&self) -> usize {
-        usize::try_from(self.inner.buffer_position()).unwrap_or(usize::MAX)
+        usize::try_from(self.inner.buffer_position())
+            .unwrap_or(usize::MAX)
+            .saturating_add(self.advanced)
     }
 
     /// Source text between two offsets (lossy for invalid UTF-8).
@@ -115,6 +150,7 @@ impl<'a> XmlReader<'a> {
 
     /// Read the next event; `Empty` elements are reported as-is (no matching End).
     pub fn read(&mut self) -> crate::Result<Event<'a>> {
+        self.after_tag = false;
         let ev = self
             .inner
             .read_event()
@@ -129,6 +165,7 @@ impl<'a> XmlReader<'a> {
             Event::End(_) => self.depth = self.depth.saturating_sub(1),
             _ => {}
         }
+        self.after_tag = matches!(ev, Event::Start(_) | Event::Empty(_) | Event::End(_));
         Ok(ev)
     }
 
@@ -163,6 +200,29 @@ mod tests {
         assert_eq!(unescape(&escape(s)), s);
         assert_eq!(unescape("&#x1EA0;&#273;"), "Ạđ");
         assert_eq!(unescape("a & b"), "a & b");
+    }
+
+    #[test]
+    fn advance_passes_over_elements() {
+        let xml = "<a><b>1</b> <b>2</b><c x=\"&lt;\">t</c></a>";
+        let mut r = XmlReader::new(xml.as_bytes(), "/a.xml");
+        assert!(r.rest().is_none());
+        assert!(matches!(r.read().unwrap(), Event::Start(_)));
+        let rest = r.rest().unwrap();
+        assert!(rest.starts_with(b"<b>1</b> <b>"));
+        r.advance("<b>1</b> <b>2</b>".len());
+        let start = r.pos();
+        let Event::Start(c) = r.read().unwrap() else {
+            panic!("c expected");
+        };
+        assert_eq!(attr(&c, b"x").as_deref(), Some("<"));
+        assert_eq!(r.depth(), 2);
+        assert!(matches!(r.read().unwrap(), Event::Text(_)));
+        assert!(r.rest().is_none(), "text read: the next tag is half way in");
+        assert!(matches!(r.read().unwrap(), Event::End(_)));
+        assert_eq!(r.slice(start, r.pos()), "<c x=\"&lt;\">t</c>");
+        assert!(matches!(r.read().unwrap(), Event::End(_)));
+        assert!(matches!(r.read().unwrap(), Event::Eof));
     }
 
     #[test]

@@ -141,10 +141,28 @@ impl PdfDocument {
         Scan::new(area, width)
     }
 
-    /// Width of the border of `widget`.
+    /// How wide the border of `widget` is, to tell the paths of its drawing apart. Without end
+    /// when they are all the button's own: it shows its caption alone (`/TP` 0, ISO 32000-1
+    /// §12.5.6.19 Table 189) and the drawing has no text, so that its shapes are the caption.
     pub(crate) fn border31(&self, widget: ObjectId) -> f32 {
-        let d = self.doc.get_dictionary(widget);
-        d.map_or(1.0, |d| border_width(&self.doc, d))
+        let Ok(d) = self.doc.get_dictionary(widget) else {
+            return 1.0;
+        };
+        let mk = get(&self.doc, d, b"MK").and_then(|o| o.as_dict().ok());
+        let of = |k: &[u8]| mk.and_then(|m| get(&self.doc, m, k));
+        let caption = of(b"CA").and_then(|o| o.as_str().ok());
+        let caption = caption.is_some_and(|c| c.iter().any(|b| !matches!(b, 0 | b' ')));
+        let alone = of(b"TP").and_then(|o| o.as_i64().ok()).unwrap_or(0) == 0;
+        if caption && alone && self.drawn31(widget).is_some_and(|s| !self.has_text31(&s)) {
+            return f32::INFINITY;
+        }
+        border_width(&self.doc, d)
+    }
+
+    /// Whether `form` shows text as text, or may do so in a form it paints.
+    fn has_text31(&self, form: &Stream) -> bool {
+        let bytes = stream_bytes(&self.doc, form).unwrap_or_default();
+        !self.res31(form, b"XObject").is_empty() || Lexer::new(&bytes).any(|op| op.name == b"BT")
     }
 
     /// Whether `form` paints a picture with paths of its own.

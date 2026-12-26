@@ -391,3 +391,32 @@ fn ground_and_frame_alone_are_no_picture() {
         }
     }
 }
+
+#[test]
+fn a_caption_drawn_as_shapes_is_no_picture() {
+    let mut doc = PdfDocument::open(rich_pdf(), standard_fonts()).expect("opens");
+    doc.add_field(&crate::NewField {
+        kind: crate::NewFieldKind::Button,
+        page: 0,
+        name: "New".into(),
+        tooltip: String::new(),
+        rect: [100.0, 100.0, 240.0, 160.0],
+        options: vec!["Go".into()],
+        required: false,
+        read_only: false,
+    })
+    .expect("added");
+    let f = one(&doc, "New");
+    assert!(!doc.has_button_picture(&f));
+    // Another caption: the old one does not stay under it.
+    let mut p = doc.field_props(&f);
+    p.caption = "Run".into();
+    p.fill_color = Some([0.0, 1.0, 0.0]);
+    doc.set_field_props(&f, &p).expect("written");
+    let f = one(&doc, "New");
+    assert!(!doc.has_button_picture(&f));
+    let ap = sub(&doc, &dict(&doc, f.widget), b"AP");
+    let form = get(&doc.doc, &ap, b"N").and_then(|o| o.as_stream().ok());
+    let res = sub(&doc, &form.expect("drawing").dict, b"Resources");
+    assert!(!res.has(b"XObject"), "{res:?}");
+}

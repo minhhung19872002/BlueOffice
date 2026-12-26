@@ -90,6 +90,9 @@ pub(crate) struct Band {
     /// A text line of a paragraph with widow control (§17.3.1.44 widowControl): a
     /// table row split keeps at least two of its lines on each side.
     pub widow_control: bool,
+    /// Space after its paragraph below the last line in a table cell: a page takes that
+    /// line only with it (measured, layout round 17: 216 rows split between two pages).
+    pub after: f32,
 }
 
 impl Band {
@@ -102,6 +105,7 @@ impl Band {
             notes: Vec::new(),
             brk: Brk::None,
             widow_control: false,
+            after: 0.0,
         }
     }
 
@@ -373,6 +377,7 @@ fn rel_line_band(rl: &RelLine, source: LineSource) -> Band {
             Brk::None
         },
         widow_control: false,
+        after: 0.0,
     }
 }
 
@@ -1258,6 +1263,12 @@ fn stack_blocks_impl(
                 }
                 if !hidden {
                     y += pb.space_after;
+                    let dropped = pb.contextual
+                        && matches!(blocks.get(k + 1), Some(Block::Paragraph(n))
+                            if n.props.style == p.props.style);
+                    if let Some((_, band)) = st.bands[first_idx..].last_mut() {
+                        band.after = if dropped { 0.0 } else { pb.space_after };
+                    }
                 }
                 let frame_previous = frame
                     .as_ref()
@@ -2909,7 +2920,9 @@ pub(crate) fn row_head(row: &RowBox) -> f32 {
         .iter()
         .flat_map(|c| {
             let room = c.margins[2] + c.margins[3];
-            c.content.iter().map(move |(top, b)| top + b.h + room)
+            c.content
+                .iter()
+                .map(move |(top, b)| top + b.h + b.after + room)
         })
         .filter(|h| *h > 6.0 && *h < row.h)
         .collect();
@@ -2928,6 +2941,12 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
     let mut any_first = false;
     let mut any_rest = false;
     let mut rest_h = 0.0f32;
+    let height = |bands: &[(f32, Band)]| {
+        bands
+            .iter()
+            .map(|(t, band)| t + band.h + band.after)
+            .fold(0.0f32, f32::max)
+    };
     for (ci, c) in row.cells.iter().enumerate() {
         let [_, _, mt, mb] = c.margins;
         let limit = avail - mt - mb;
@@ -2935,7 +2954,7 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
             .content
             .iter()
             .cloned()
-            .partition(|(top, band)| top + band.h <= limit + 0.01);
+            .partition(|(top, band)| top + band.h + band.after <= limit + 0.01);
         let (a, b) = keep_widow_lines(a, b);
         // A cell that would show nothing before the break (its first line or picture is too
         // tall, or widow control takes its lines along) moves the whole row on (measured
@@ -2947,12 +2966,12 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
         }
         let base = b.iter().map(|(t, _)| *t).fold(f32::INFINITY, f32::min);
         let b: Vec<(f32, Band)> = b.into_iter().map(|(t, band)| (t - base, band)).collect();
-        let bh = b.iter().map(|(t, band)| t + band.h).fold(0.0f32, f32::max);
+        let bh = height(&b);
         any_first |= !a.is_empty();
         any_rest |= !b.is_empty();
         rest_h = rest_h.max(bh + mt + mb);
         let fc = &mut first.cells[ci];
-        fc.content_h = a.iter().map(|(t, band)| t + band.h).fold(0.0f32, f32::max);
+        fc.content_h = height(&a);
         fc.content = a;
         fc.v_align = CellVAlign::Top;
         fc.span_below = 0.0;

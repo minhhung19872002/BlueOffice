@@ -490,54 +490,59 @@ fn balanced_columns_keep_lines_together() {
     assert_eq!(lines(3, &[p(6), h, p(3), h, p(3)]), [6, 4, 4]);
 }
 
-/// §17.4.6: a row breaks across pages only where every cell shows something on the first;
-/// `None`: the row moves whole. Cells: lines of 100 pt (`0`) or paragraphs of 20 pt lines.
+/// Lines of the two cells of a row on the first page after `fill` lines (page of 35 lines);
+/// `None`: the row moves whole. Cells: lines of 100 pt (`0`) or paragraphs of 20 pt lines,
+/// `after` twips below each.
+fn split_cells(compat: u16, fill: usize, after: i32, cells: [&[usize]; 2]) -> Option<[usize; 2]> {
+    let mut blocks: Vec<Block> = (0..fill).map(|_| lines_of("f", 1, false)).collect();
+    let cell = |name: &str, paras: &[usize]| Cell {
+        props: CellProps::default(),
+        blocks: paras
+            .iter()
+            .map(|&n| {
+                Block::Paragraph(mono(
+                    &vec![name.repeat(20); n.max(1)].join(" "),
+                    ParaProps {
+                        line_spacing: Some(LineSpacing::Exact(Twips(if n == 0 {
+                            2000
+                        } else {
+                            400
+                        }))),
+                        space_before: Some(Twips(0)),
+                        space_after: Some(Twips(after)),
+                        ..ParaProps::default()
+                    },
+                ))
+            })
+            .collect(),
+    };
+    let mut t = Table::simple(1, 2, Twips(6000));
+    t.props.borders = None;
+    t.rows = vec![Row {
+        props: RowProps::default(),
+        cells: vec![cell("a", cells[0]), cell("b", cells[1])],
+    }];
+    blocks.push(Block::Table(t));
+    let mut sec = Section::new(blocks);
+    page_35_lines(&mut sec);
+    let l = lay(&Document {
+        sections: vec![sec],
+        compat_mode: Some(compat),
+        ..Document::default()
+    });
+    let count = |t: &str| {
+        let lines = l.pages[0].lines.iter();
+        lines.filter(|l| line_text(l).contains(t)).count()
+    };
+    let shown = [count("aaa"), count("bbb")];
+    (shown != [0, 0]).then_some(shown)
+}
+
+/// §17.4.6: a row breaks across pages only where every cell shows something on the first.
 #[test]
 fn a_row_breaks_only_where_every_cell_shows_a_line() {
-    let first_page = |compat: u16, fill: usize, cells: [&[usize]; 2]| -> Option<[usize; 2]> {
-        let mut blocks: Vec<Block> = (0..fill).map(|_| lines_of("f", 1, false)).collect();
-        let cell = |name: &str, paras: &[usize]| Cell {
-            props: CellProps::default(),
-            blocks: paras
-                .iter()
-                .map(|&n| {
-                    Block::Paragraph(mono(
-                        &vec![name.repeat(20); n.max(1)].join(" "),
-                        ParaProps {
-                            line_spacing: Some(LineSpacing::Exact(Twips(if n == 0 {
-                                2000
-                            } else {
-                                400
-                            }))),
-                            space_before: Some(Twips(0)),
-                            space_after: Some(Twips(0)),
-                            ..ParaProps::default()
-                        },
-                    ))
-                })
-                .collect(),
-        };
-        let mut t = Table::simple(1, 2, Twips(6000));
-        t.props.borders = None;
-        t.rows = vec![Row {
-            props: RowProps::default(),
-            cells: vec![cell("a", cells[0]), cell("b", cells[1])],
-        }];
-        blocks.push(Block::Table(t));
-        let mut sec = Section::new(blocks);
-        page_35_lines(&mut sec);
-        let l = lay(&Document {
-            sections: vec![sec],
-            compat_mode: Some(compat),
-            ..Document::default()
-        });
-        let count = |t: &str| {
-            let lines = l.pages[0].lines.iter();
-            lines.filter(|l| line_text(l).contains(t)).count()
-        };
-        let shown = [count("aaa"), count("bbb")];
-        (shown != [0, 0]).then_some(shown)
-    };
+    let first_page =
+        |compat: u16, fill: usize, cells: [&[usize]; 2]| split_cells(compat, fill, 0, cells);
     let (tall, ten, one, eight) = ([0], [1; 10], [1, 0], [1; 8]);
     assert_eq!(first_page(15, 30, [&tall, &ten]), Some([1, 5]));
     assert_eq!(first_page(15, 31, [&tall, &ten]), None);
@@ -556,6 +561,28 @@ fn a_row_breaks_only_where_every_cell_shows_a_line() {
             first_page(compat, fill, [&[lines], &[1; 6]]),
             shown,
             "{compat} {fill} {lines}"
+        );
+    }
+}
+
+/// §17.3.1.33 spacing: the last line of a cell's paragraph stays on the page only with the
+/// space after it (10 pt here).
+#[test]
+fn a_split_row_counts_the_space_after_its_paragraphs() {
+    for (compat, fill, cells, shown) in [
+        (15, 31, [4, 6], Some([2, 4])),
+        (15, 29, [4, 6], Some([4, 4])),
+        (15, 30, [5, 6], Some([3, 4])),
+        (15, 31, [4, 4], Some([2, 2])),
+        (15, 32, [3, 6], None),
+        (14, 31, [4, 6], Some([3, 4])),
+        (14, 29, [4, 6], Some([4, 5])),
+        (14, 32, [3, 6], Some([2, 3])),
+    ] {
+        assert_eq!(
+            split_cells(compat, fill, 200, [&cells[..1], &cells[1..]]),
+            shown,
+            "{compat} {fill} {cells:?}"
         );
     }
 }

@@ -15,7 +15,15 @@ import type {
   PageSize,
   SlideInkStrokeIn,
 } from '@blueoffice/platform';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import type { CommandRegistry } from '../commands';
 import { DrawLayer } from './DrawLayer';
@@ -189,7 +197,7 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
     objects: DocInkObject[];
   } | null>(null);
   const live = useRef(host);
-  useEffect(() => {
+  useLayoutEffect(() => {
     live.current = host;
   });
   /** A line just made by the automatic mode: the next stroke may be its arrowhead. */
@@ -201,7 +209,8 @@ export function useDocDraw(host: DocDrawHost): DocDraw {
     [active, state.tool, ink, picks],
   );
   const pickedRef = useRef(picked);
-  useEffect(() => {
+  // Before the outlines show: a key pressed as soon as they do acts on what they are around.
+  useLayoutEffect(() => {
     pickedRef.current = picked;
   });
 

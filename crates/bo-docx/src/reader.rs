@@ -17,12 +17,12 @@ use bo_model::{
     CellProps, CellPropsChange, CellVAlign, Color, ColumnDef, Columns, Comment, ContentControl,
     ControlKind, Document, DropCap, Emu, FrameProps, GridChange, HalfPoints, HeaderFooter,
     HeightRule, Image, Lang, Level, LineNumberRestart, LineNumbering, LineSpacing, NotePos,
-    NoteProps, NoteRestart, Num, NumFormat, NumRef, Numbering, PageBorder, PageBorderDisplay,
-    PageBorders, ParaProps, ParaPropsChange, Paragraph, Raw, RevMark, RevisionInfo, Row,
-    RowPropsChange, Run, RunContent, RunProps, RunPropsChange, Section, SectionBreak,
-    SourcePackage, Style, StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table, TableFloat,
-    TableProps, TablePropsChange, TableWidth, TextDirection, ThemeFonts, Twips, Underline, VMerge,
-    VertAlign, Wrap, WrapText,
+    NoteProps, NoteRestart, Num, NumFormat, NumRef, NumStyleLink, Numbering, PageBorder,
+    PageBorderDisplay, PageBorders, ParaProps, ParaPropsChange, Paragraph, Raw, RevMark,
+    RevisionInfo, Row, RowPropsChange, Run, RunContent, RunProps, RunPropsChange, Section,
+    SectionBreak, SourcePackage, Style, StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table,
+    TableFloat, TableProps, TablePropsChange, TableWidth, TextDirection, ThemeFonts, Twips,
+    Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 use bo_opc::xml::{attr, unescape, XmlReader};
 use bo_opc::{Limits, Package, Relationship, TargetMode, REL_OFFICE_DOCUMENT, REL_STYLES};
@@ -555,12 +555,53 @@ fn read_style<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>, before: usize) -> R
     Ok(st)
 }
 
+/// One part of a table style read again from its verbatim XML (`w:tblStylePr`, or the
+/// style's own `w:tcPr`), with the children the model does not hold (`w:tblPr`, `w:trPr`).
+/// `None`: a part of an unknown type.
+pub(crate) fn reread_table_part(xml: &str) -> Option<(TablePart, Vec<(String, String)>)> {
+    let mut r = XmlReader::new(xml.as_bytes(), "styles");
+    let mut others = Vec::new();
+    let part = loop {
+        match r.read().ok()? {
+            Event::Start(e) if name(&e) == b"tcPr" => {
+                let mut part = TablePart::new(TablePartKind::Whole);
+                part.cell = read_tcpr(&mut r).ok()?;
+                break part;
+            }
+            Event::Start(e) if name(&e) == b"tblStylePr" => {
+                let kind = attr(&e, b"type")
+                    .as_deref()
+                    .and_then(TablePartKind::parse)?;
+                let mut part = TablePart::new(kind);
+                children(&mut r, |r, e, s, at| {
+                    match name(e).as_slice() {
+                        b"pPr" if s => part.ppr = read_ppr(r, None)?,
+                        b"rPr" if s => part.rpr = read_rpr(r)?,
+                        b"tcPr" if s => part.cell = read_tcpr(r)?,
+                        n => {
+                            let n = String::from_utf8_lossy(n).into_owned();
+                            others.push((n, capture(r, s, at)?.xml.to_string()));
+                        }
+                    }
+                    Ok(true)
+                })
+                .ok()?;
+                break part;
+            }
+            Event::Eof => return None,
+            _ => {}
+        }
+    };
+    Some((part, others))
+}
+
 // ---------------------------------------------------------------- numbering
 
 /// ECMA-376 Part 1, §17.9 Numbering.
 fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
     let mut r = XmlReader::new(data, part);
     let mut n = Numbering::default();
+    let mut links: Vec<NumStyleLink> = Vec::new();
     loop {
         match r.read()? {
             Event::Start(e) => match name(&e).as_slice() {
@@ -572,6 +613,17 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
                         if s && name(e) == b"lvl" {
                             levels.push(read_level(r, e)?);
                             return Ok(true);
+                        }
+                        // §17.9.27 styleLink, §17.9.21 numStyleLink.
+                        let link = name(e);
+                        if matches!(link.as_slice(), b"styleLink" | b"numStyleLink") {
+                            if let Some(style) = attr(e, b"val").filter(|v| !v.is_empty()) {
+                                links.push(NumStyleLink {
+                                    abstract_id: id,
+                                    style,
+                                    definition: link == b"styleLink",
+                                });
+                            }
                         }
                         Ok(!s)
                     })?;
@@ -612,6 +664,24 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
             _ => {}
         }
     }
+    // §17.9.21 numStyleLink: such a definition has no levels of its own, they are those of
+    // the numbering style.
+    for l in links.iter().filter(|l| !l.definition) {
+        let levels = links
+            .iter()
+            .find(|d| d.definition && d.style == l.style)
+            .and_then(|d| n.abstracts.iter().find(|a| a.id == d.abstract_id))
+            .map(|a| a.levels.clone());
+        if let (Some(levels), Some(a)) = (
+            levels,
+            n.abstracts
+                .iter_mut()
+                .find(|a| a.id == l.abstract_id && a.levels.is_empty()),
+        ) {
+            a.levels = levels;
+        }
+    }
+    n.style_links = links;
     Ok(n)
 }
 

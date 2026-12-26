@@ -9,6 +9,7 @@
 //! order, table cells included) and matches `bo_layout::LineSource::Body`.
 #![forbid(unsafe_code)]
 
+mod auto_style;
 pub mod autocorrect;
 pub mod blocks;
 pub mod bookmarks17;
@@ -25,9 +26,11 @@ pub mod fields;
 pub mod find;
 pub mod forms;
 pub mod html;
+pub mod include;
 pub mod ink;
 mod inspect;
 mod labels16;
+mod list_change;
 pub mod lists;
 pub mod merge;
 mod moves;
@@ -40,6 +43,7 @@ mod paste;
 pub mod picture;
 pub mod picture_tools;
 pub mod proofing;
+mod range_doc;
 pub mod refs;
 pub mod revisions;
 mod row_controls;
@@ -51,7 +55,9 @@ pub mod sort_by;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
+pub mod table_style_edit;
 pub mod table_tools;
+mod text_moves;
 pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
@@ -1524,6 +1530,8 @@ pub struct Session {
     id_seed: Option<u16>,
     /// What fields read from outside the text (clock, properties, user, variables).
     field_env: fields::FieldEnv,
+    /// The last cut made in track-changes mode: pasting it makes a tracked move.
+    last_cut: Option<text_moves::TrackedCut>,
 }
 
 /// Smallest id ≥ `candidate` that is ≡ `seed` (mod 65 536); `candidate` itself
@@ -1598,6 +1606,7 @@ impl Session {
                 vi: true,
                 ..fields::FieldEnv::default()
             },
+            last_cut: None,
         }
     }
 
@@ -3422,6 +3431,23 @@ impl Session {
         true
     }
 
+    /// Every step recorded since the history had `depth` of them changes the text (with the
+    /// styles, lists, notes and media the new text brings along) or, with `comments`, the
+    /// comments: not the page setup, the design, the styles or the notes themselves.
+    pub fn edits_text_only(&self, depth: usize, comments: bool) -> bool {
+        self.undo.iter().skip(depth).all(|t| {
+            let text = t.ops.iter().any(|o| matches!(o, Op::Blocks { .. }));
+            t.ops.iter().all(|o| match o {
+                Op::Blocks { .. } => true,
+                Op::Media { .. } | Op::Numbering { .. } | Op::Styles { .. } | Op::Notes { .. } => {
+                    text
+                }
+                Op::Comments { .. } => text || comments,
+                _ => false,
+            })
+        })
+    }
+
     /// Revert the last transaction without keeping it for redo (an edit refused
     /// after it was applied, e.g. by document protection). `false` when none.
     pub fn discard_last(&mut self) -> bool {
@@ -4855,13 +4881,27 @@ impl Session {
     pub fn cut(&mut self) -> Result<Clip> {
         let c = self.copy();
         if !self.selection.is_collapsed() {
+            let before = if self.track {
+                revisions::max_id(&self.doc).max(self.id_floor)
+            } else {
+                0
+            };
             self.delete_backward()?;
+            self.remember_cut(&c.internal, before);
         }
         Ok(c)
     }
 
-    /// Paste blocks produced by [`Session::copy`] (internal format).
+    /// Paste blocks produced by [`Session::copy`] (internal format). Text cut and pasted in
+    /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
+        let depth = self.undo.len();
+        let sel = self.paste_clip(json)?;
+        self.link_paste_to_cut(json, depth)?;
+        Ok(sel)
+    }
+
+    fn paste_clip(&mut self, json: &str) -> Result<Selection> {
         let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
             Ok(blocks) => ClipBlocks {
                 blocks,
@@ -4972,7 +5012,10 @@ impl Session {
         let paras: Vec<Paragraph> = blocks
             .into_iter()
             .filter_map(|b| match b {
-                Block::Paragraph(p) => Some(p),
+                Block::Paragraph(p) => Some(Paragraph {
+                    runs: para::rebuild(text_moves::without_deleted(&p)),
+                    ..p
+                }),
                 _ => None,
             })
             .collect();

@@ -3601,6 +3601,7 @@ mod tests {
                 abstract_id: 4,
                 start_overrides: vec![],
             }],
+            ..Numbering::default()
         };
         let para = |id: Option<&str>, f: &dyn Fn(&mut ParaProps)| {
             let mut p = ParaProps {
@@ -3700,6 +3701,7 @@ mod tests {
                         start_overrides: vec![],
                     },
                 ],
+                ..Numbering::default()
             },
             ..Document::default()
         };

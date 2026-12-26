@@ -35,6 +35,7 @@ mod doc_canvas;
 pub mod doc_chart;
 mod doc_group;
 pub mod doc_ink;
+pub mod doc_lists;
 pub mod doc_objects;
 mod doc_ole;
 pub mod doc_picstyle;
@@ -52,6 +53,7 @@ pub mod gallery;
 pub mod gridlines;
 mod guid;
 mod hf_marks;
+pub mod include_file;
 pub mod inspect;
 mod legacy_slides;
 pub mod markup;
@@ -60,6 +62,7 @@ pub mod media;
 pub mod merge;
 mod merge16;
 pub mod merge_cmd;
+pub mod merge_rules_view;
 pub mod merge_sources;
 pub mod nav;
 mod notes;
@@ -77,6 +80,7 @@ pub mod proof;
 pub mod proof_text;
 pub mod props;
 mod ranges;
+mod restrict;
 pub mod review;
 pub mod security;
 mod security_cmd;
@@ -91,6 +95,7 @@ pub mod speech;
 pub mod spell;
 mod spell_typing;
 pub mod story;
+mod story_markup;
 pub mod templates;
 mod text_drag;
 pub mod textbox;
@@ -344,6 +349,8 @@ pub struct Engine {
     field_codes: bool,
     /// Table gridlines are laid out and travel with the pages of the view.
     table_grid: bool,
+    /// Merge rules without a result are marked in the view.
+    show_rules: bool,
     /// Merge fields are shaded in the view (Mailings › Highlight Merge Fields).
     highlight_fields: bool,
     /// Author of new revisions and comments (kept across documents).
@@ -759,21 +766,28 @@ impl Engine {
     /// Recompute the markup of every page; pages whose markup changed are added to
     /// `dirty` (the host draws them again).
     fn refresh_markup(&mut self, dirty: &mut Vec<usize>) {
-        let next = match &self.session {
+        let (marks, stories) = match &self.session {
             Some(s) => {
-                let marks = self.markup.marks(&s.revisions(), &s.comments());
-                if marks.is_empty() {
-                    Vec::new()
-                } else {
-                    let layout = self.layout.document();
-                    let style = self.markup.style(&marks);
-                    match self.document() {
-                        Some(d) => bo_layout::page_markup_doc(d, layout, &marks, &style),
-                        None => bo_layout::page_markup_with(layout, &marks, &style, &[]),
-                    }
-                }
+                let revisions = s.revisions();
+                (
+                    self.markup.marks(&revisions, &s.comments()),
+                    self.story_marks(&revisions),
+                )
             }
-            None => Vec::new(),
+            None => (Vec::new(), Vec::new()),
+        };
+        let next = if marks.is_empty() && stories.is_empty() {
+            Vec::new()
+        } else {
+            let layout = self.layout.document();
+            let balloons = marks.iter().chain(stories.iter().map(|m| &m.1));
+            let style = self.markup.style(balloons);
+            let mut next = match self.document() {
+                Some(d) => bo_layout::page_markup_doc(d, layout, &marks, &style),
+                None => bo_layout::page_markup_with(layout, &marks, &style, &[]),
+            };
+            self.add_story_markup(&mut next, &stories, &style);
+            next
         };
         let empty = bo_layout::PageMarkup::default();
         for i in 0..self.layout.document().pages.len() {
@@ -1253,6 +1267,9 @@ impl Engine {
             /// Shaded merge fields, `[x, y, w, h]` (view only).
             #[serde(skip_serializing_if = "Vec::is_empty")]
             fields: Vec<[f32; 4]>,
+            /// Merge rules that show nothing in the text (view only).
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            rules: Vec<merge_rules_view::RuleMark>,
         }
         let page = self.page(index)?;
         let markup = self.session.as_ref().and(self.page_markup(index));
@@ -1271,7 +1288,13 @@ impl Engine {
         } else {
             Vec::new()
         };
-        if markup.is_none() && marks.is_empty() && grid.is_empty() && fields.is_empty() {
+        let rules = self.merge_rule_marks(index);
+        if markup.is_none()
+            && marks.is_empty()
+            && grid.is_empty()
+            && fields.is_empty()
+            && rules.is_empty()
+        {
             return Ok(page.to_json());
         }
         Ok(serde_json::to_string(&WithMarkup {
@@ -1280,6 +1303,7 @@ impl Engine {
             marks,
             grid,
             fields,
+            rules,
         })
         .unwrap_or_default())
     }

@@ -93,6 +93,7 @@ export * from './ai';
 export * from './addins';
 export * from './buildingBlocks';
 export * from './docStyles';
+export * from './docLists';
 export * from './queryData';
 export * from './dictation';
 export * from './handwriting';

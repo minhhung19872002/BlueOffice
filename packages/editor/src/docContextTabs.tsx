@@ -1083,7 +1083,10 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
           'mailings.rules',
           'commands.mailings.rules',
           'doc.mergeRules',
-          tools.rules.map((k) => entry(`mailings.rule.${k}`, `mailMerge.rule.${k}`)),
+          [
+            ...tools.rules.map((k) => entry(`mailings.rule.${k}`, `mailMerge.rule.${k}`)),
+            entry('mailings.showRules', 'mailMerge.rulesList.menu'),
+          ],
           { ...small, ...data },
         ),
         named('mailings.matchFields', mail('matchFields'), 'doc.matchFields'),

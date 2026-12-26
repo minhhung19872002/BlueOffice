@@ -2008,7 +2008,7 @@ impl Writer<'_> {
                     ordered(TBLPR_ORDER, tblpr_children(t))
                 );
             }
-            s.push_str(&extra(2));
+            s.push_str(&table_parts_xml(st));
             s.push_str("</w:style>");
         }
         s.push_str("</w:styles>");
@@ -2032,7 +2032,23 @@ impl Writer<'_> {
         let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"{W_NS}\">");
         for a in &doc.numbering.abstracts {
             let _ = write!(s, "<w:abstractNum w:abstractNumId=\"{}\">", a.id);
-            for l in &a.levels {
+            // §17.9.27 styleLink / §17.9.21 numStyleLink stand before the levels; a list that
+            // takes its levels from a numbering style writes none.
+            let link = doc
+                .numbering
+                .style_links
+                .iter()
+                .find(|l| l.abstract_id == a.id);
+            if let Some(l) = link {
+                let el = if l.definition {
+                    "styleLink"
+                } else {
+                    "numStyleLink"
+                };
+                let _ = write!(s, "<w:{el} w:val=\"{}\"/>", escape(&l.style));
+            }
+            let own = link.is_none_or(|l| l.definition);
+            for l in a.levels.iter().filter(|_| own) {
                 let _ = write!(
                     s,
                     "<w:lvl w:ilvl=\"{}\"><w:start w:val=\"{}\"/><w:numFmt w:val=\"{}\"/>",
@@ -2872,6 +2888,60 @@ fn with_background(prefix: &str, color: Option<bo_model::Color>) -> String {
         s.insert_str(at, &format!("<w:background w:color=\"{}\"/>", c.to_hex()));
     }
     s
+}
+
+/// The parts of a table style (`w:trPr`, `w:tcPr`, §17.7.6.6 `w:tblStylePr`): those not changed
+/// since they were read verbatim, the others from the model with what it does not hold.
+fn table_parts_xml(st: &bo_model::Style) -> String {
+    let mut parts = st.table_parts.iter();
+    let mut out = String::new();
+    for raw in st.extra.iter().filter(|r| style_child_slot(&r.xml) == 2) {
+        let read = if raw_local_name(&raw.xml) == "trPr" {
+            None
+        } else {
+            crate::reader::reread_table_part(&raw.xml)
+        };
+        // The reader keeps one part per element, in order.
+        let Some(((was, others), now)) = read.and_then(|r| Some((r, parts.next()?))) else {
+            out.push_str(&raw.xml);
+            continue;
+        };
+        if was == *now {
+            out.push_str(&raw.xml);
+        } else if raw_local_name(&raw.xml) == "tcPr" {
+            // Text formatting of the whole table is the style's own.
+            let tcpr = ordered(TCPR_ORDER, tcpr_items(&now.cell));
+            let _ = write!(out, "<w:tcPr>{tcpr}</w:tcPr>");
+        } else {
+            out.push_str(&table_part_xml(now, others));
+        }
+    }
+    // Parts added since.
+    for p in parts {
+        out.push_str(&table_part_xml(p, Vec::new()));
+    }
+    out
+}
+
+/// CT_TblStylePr: pPr, rPr, tblPr, trPr, tcPr.
+fn table_part_xml(
+    p: &bo_model::table_style::TablePart,
+    mut items: Vec<(String, String)>,
+) -> String {
+    for (n, x) in [
+        ("pPr", ordered(PPR_ORDER, ppr_children(&p.ppr))),
+        ("rPr", ordered(RPR_ORDER, rpr_children(&p.rpr))),
+        ("tcPr", ordered(TCPR_ORDER, tcpr_items(&p.cell))),
+    ] {
+        if !x.is_empty() {
+            items.push((n.into(), format!("<w:{n}>{x}</w:{n}>")));
+        }
+    }
+    format!(
+        "<w:tblStylePr w:type=\"{}\">{}</w:tblStylePr>",
+        p.kind.as_str(),
+        ordered(&["pPr", "rPr", "tblPr", "trPr", "tcPr"], items)
+    )
 }
 
 /// Where an unmodelled `w:style` child goes (§17.7.4.17 CT_Style order): 0 right after

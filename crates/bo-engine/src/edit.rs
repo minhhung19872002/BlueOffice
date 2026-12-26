@@ -1218,6 +1218,13 @@ pub enum Command {
         /// Window width in points (web layout; absent keeps the last one).
         #[serde(default)]
         width: Option<f32>,
+        /// Column height in points (Read Mode; absent keeps the last one).
+        #[serde(default)]
+        height: Option<f32>,
+        /// Page (0-based, of the layout before) whose place is wanted in the new layout
+        /// (→ `anchorPage`).
+        #[serde(default)]
+        anchor_page: Option<usize>,
         /// Immersive Reader settings (with `mode: "immersive"`; absent keeps the last).
         #[serde(default)]
         immersive: Option<crate::views::Immersive>,
@@ -1625,6 +1632,12 @@ pub struct EditResult {
     /// Text segments of the body paragraphs (`translationSegments`, CORE-LANG-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub translation: Option<Vec<bo_edit::translate::TextSegment>>,
+    /// Page of the new view layout where `setViewLayout`'s `anchorPage` starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anchor_page: Option<usize>,
+    /// The list at the caret or of a list style (`listDefinition`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_def: Option<Box<crate::doc_lists::ListDef>>,
     /// Style management answer (style commands, DOC-STYLE-001).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style_mgr: Option<Box<crate::doc_styles::StyleMgrOut>>,
@@ -1640,10 +1653,8 @@ pub struct EditResult {
 }
 
 impl crate::Engine {
-    /// Run a JSON command and return the [`EditResult`] as JSON. Besides the command
-    /// fields the object may carry `now` (Unix milliseconds): the host clock used to date
-    /// new revisions and comments (browser WASM has no clock of its own).
-    pub fn command_json(&mut self, json: &str) -> crate::Result<String> {
+    /// [`crate::Engine::command_json`] without the watch on restricted editing.
+    pub(crate) fn command_json_free(&mut self, json: &str) -> crate::Result<String> {
         let mut v: serde_json::Value = serde_json::from_str(json)
             .map_err(|e| crate::EngineError::BadCommand(e.to_string()))?;
         let now = v
@@ -1738,6 +1749,18 @@ impl crate::Engine {
             let r = self.doc_ole_command(oc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
+        if let Some(ic) = crate::include_file::IncludeCommand::parse(&v) {
+            let r = self.include_file_command(&ic)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        if let Some(rc) = crate::merge_rules_view::RuleListCommand::parse(&v) {
+            let r = self.merge_rule_list_command(rc)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        if let Some(lc) = crate::doc_lists::ListCommand::parse(&v) {
+            let r = self.doc_list_command(lc)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         if let Some(sc) = crate::doc_styles::StyleCommand::parse(&v) {
             let r = self.doc_style_command(sc)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
@@ -1772,11 +1795,6 @@ impl crate::Engine {
             serde_json::from_value(v).map_err(|e| crate::EngineError::BadCommand(e.to_string()))?;
         let r = self.command_at(cmd, now.map(|ms| ms as i64))?;
         Ok(serde_json::to_string(&r).unwrap_or_default())
-    }
-
-    /// Run a command.
-    pub fn command(&mut self, cmd: Command) -> crate::Result<EditResult> {
-        self.command_at(cmd, None)
     }
 
     /// Set the clock (Unix milliseconds) used to date new revisions and comments.
@@ -1919,7 +1937,7 @@ impl crate::Engine {
         }
         // Read-only files and restricted editing: headers, notes and drawings
         // cannot be opened for editing (CORE-SEC-001).
-        if (self.sec.read_only || self.sec.regions_enforced() || self.doc_restricted().is_some())
+        if self.stories_closed()
             && matches!(
                 cmd,
                 Command::EditHeaderFooter { .. }
@@ -1932,7 +1950,11 @@ impl crate::Engine {
             )
         {
             let mut r = self.query_result()?;
-            r.error = Some(self.sec.refusal().into());
+            r.error = Some(if self.editing_restricted() {
+                self.sec.refusal().into()
+            } else {
+                crate::forms::PROTECTED.into()
+            });
             return Ok(r);
         }
         if let Some(mut r) = self.special_command(&cmd)? {
@@ -2613,9 +2635,11 @@ impl crate::Engine {
                     }
                     Command::FormatText { format } => {
                         s.format_text(&format)?;
+                        s.update_automatic_style(history, false)?;
                     }
                     Command::FormatParagraph { format } => {
                         s.format_paragraphs(&format)?;
+                        s.update_automatic_style(history, true)?;
                     }
                     Command::ApplyStyle { id } => {
                         s.apply_style(&id)?;
@@ -3110,6 +3134,8 @@ impl crate::Engine {
             .as_ref()
             .filter(|p| p.enforced && (p.edit == "readOnly" || p.edit == "comments"))
             .map(|p| p.edit == "comments")
+            // Started in this session (Protect › Restrict editing).
+            .or_else(|| self.sec.comments_only().then_some(true))
     }
 
     /// Insert a picture (PNG, JPEG; GIF, BMP, TIFF converted to PNG) at the selection;
@@ -3338,6 +3364,8 @@ impl crate::Engine {
             cite: None,
             speech: None,
             translation: None,
+            anchor_page: None,
+            list_def: None,
             style_mgr: None,
             word_count: None,
             blocks: None,

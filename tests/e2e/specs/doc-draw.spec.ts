@@ -349,3 +349,37 @@ test('BlueDoc: the Draw tab passes axe and works from the keyboard', async ({ pa
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('ink-replay')).toHaveCount(0);
 });
+
+test('BlueDoc: Delete takes all the picked ink even right after the outlines show', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await cmd(page, 'draw.pen').click();
+  await cmd(page, 'draw.color.red').click();
+  await drag(page, [
+    [200, 300],
+    [400, 340],
+  ]);
+  await drag(page, [
+    [200, 400],
+    [400, 440],
+  ]);
+  await expect.poll(() => painted(page, RED)).toBeGreaterThan(200);
+  // The key comes in the very moment the outlines are in the page, before the next frame.
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (document.querySelectorAll('[data-testid="draw-picked"]').length < 2) return;
+      seen.disconnect();
+      const target = document.activeElement ?? document.body;
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true }));
+    });
+    seen.observe(document.body, { childList: true, subtree: true });
+  });
+  await cmd(page, 'draw.selectAllInk').focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => painted(page, RED)).toBe(0);
+  await expect(page.getByTestId('draw-picked')).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await cmd(page, 'draw.selectAllInk').click();
+  await expect(page.getByTestId('draw-picked')).toHaveCount(2);
+});

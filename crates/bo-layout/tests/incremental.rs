@@ -240,6 +240,7 @@ fn document(specs: &[Spec], split: usize, variant: u8) -> Document {
                 abstract_id: 0,
                 start_overrides: Vec::new(),
             }],
+            ..Numbering::default()
         },
         ..Default::default()
     };

@@ -1090,7 +1090,10 @@ pub(crate) fn insertion_mark(atoms: &[Atom], off: usize, tracker: &mut Tracker) 
         }
     }
     match prev {
-        Some(p) if tracker.owns(p) => p.ins.clone().unwrap_or_else(|| tracker.mark()),
+        // Text typed after moved text is not part of the move (§17.13.5.25 moveTo).
+        Some(p) if tracker.owns(p) => (p.ins.clone())
+            .filter(|m| !m.moved)
+            .unwrap_or_else(|| tracker.mark()),
         _ => tracker.mark(),
     }
 }

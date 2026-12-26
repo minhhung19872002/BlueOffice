@@ -3703,6 +3703,7 @@ impl Style {
                 self.unhide_when_used,
             ),
             (self.hidden, self.auto_redefine, self.custom, &self.extra),
+            &self.table_parts,
         ))
     }
 }
@@ -3876,6 +3877,22 @@ pub struct Numbering {
     pub abstracts: Vec<AbstractNum>,
     /// Numbering instances.
     pub nums: Vec<Num>,
+    /// Abstract definitions that belong to a numbering style.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub style_links: Vec<NumStyleLink>,
+}
+
+/// An abstract numbering that belongs to a numbering (list) style.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct NumStyleLink {
+    /// The abstract definition.
+    pub abstract_id: i32,
+    /// The numbering style's id.
+    pub style: String,
+    /// `true`: the style's own definition (§17.9.27 styleLink); `false`: a list that takes
+    /// its levels from the style (§17.9.21 numStyleLink). The reader copies the levels, so
+    /// both kinds hold them.
+    pub definition: bool,
 }
 
 impl Numbering {

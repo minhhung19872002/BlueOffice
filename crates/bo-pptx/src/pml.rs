@@ -367,6 +367,7 @@ pub fn write_node(n: &ShapeNode) -> XmlElement {
                 if let Some(old) = crate::zoom::moved_from(f, alt) {
                     crate::zoom::sync_rects(&mut plain, &old);
                 }
+                crate::zoom::repair_props_name(&mut plain);
                 let el = write_node(&ShapeNode::Frame(plain));
                 return crate::zoom::write_alternate(f, alt, &el);
             }

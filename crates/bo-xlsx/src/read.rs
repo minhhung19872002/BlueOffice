@@ -105,6 +105,27 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
         }
     }
 
+    // §18.8.39: a workbook may have no styles part (or empty lists); the saved one needs the
+    // defaults, the reference refuses a style sheet without a cell format.
+    let usual = bo_model::sheet::Stylesheet::default_styles();
+    let st = &mut wb.styles;
+    if st.cell_xfs.is_empty() {
+        if st.cell_style_xfs.is_empty() {
+            st.cell_style_xfs = usual.cell_style_xfs;
+            st.cell_styles = usual.cell_styles;
+        }
+        st.cell_xfs = usual.cell_xfs;
+    }
+    if st.fonts.is_empty() {
+        st.fonts = usual.fonts;
+    }
+    if st.fills.is_empty() {
+        st.fills = usual.fills;
+    }
+    if st.borders.is_empty() {
+        st.borders = usual.borders;
+    }
+
     let sheet_entries = read_workbook(&wb_part.data, &wb_path, &mut wb)?;
     // Pivot cache definitions (§18.10.1.67) stay opaque; summarize them.
     let date1904 = wb.date1904;

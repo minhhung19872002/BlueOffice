@@ -5,6 +5,7 @@
 use super::Step;
 use crate::{resolve, PdfDocument};
 use lopdf::{Dictionary, Object};
+use std::collections::HashSet;
 
 impl PdfDocument {
     /// Whether a signature of the document allows no change at all.
@@ -44,11 +45,16 @@ impl PdfDocument {
         else {
             return false;
         };
-        let mut open: Vec<(&Object, u8)> = match form.get(b"Fields").map(|f| resolve(d, f)) {
-            Ok(Object::Array(a)) => a.iter().map(|o| (o, 0)).collect(),
+        let mut open: Vec<&Object> = match form.get(b"Fields").map(|f| resolve(d, f)) {
+            Ok(Object::Array(a)) => a.iter().collect(),
             _ => return false,
         };
-        while let Some((o, depth)) = open.pop() {
+        // Each field once: a damaged tree can list itself, or one node many times.
+        let mut seen = HashSet::new();
+        while let Some(o) = open.pop() {
+            if o.as_reference().is_ok_and(|id| !seen.insert(id)) {
+                continue;
+            }
             let Ok(field) = resolve(d, o).as_dict() else {
                 continue;
             };
@@ -61,10 +67,8 @@ impl PdfDocument {
                     return true;
                 }
             }
-            if let (Ok(Object::Array(kids)), true) =
-                (field.get(b"Kids").map(|k| resolve(d, k)), depth < 16)
-            {
-                open.extend(kids.iter().map(|k| (k, depth + 1)));
+            if let Ok(Object::Array(kids)) = field.get(b"Kids").map(|k| resolve(d, k)) {
+                open.extend(kids);
             }
         }
         false

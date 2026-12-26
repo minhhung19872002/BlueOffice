@@ -173,9 +173,12 @@ struct Space<'a> {
 
 impl<'a> Space<'a> {
     fn new(f: &'a Frame<'a>, p: &GeomPath) -> Self {
-        // §20.1.9.15 path@w/@h: the path's own coordinate space.
-        let sx = p.w.filter(|v| *v > 0).map_or(1.0, |v| f.w / v as f64);
-        let sy = p.h.filter(|v| *v > 0).map_or(1.0, |v| f.h / v as f64);
+        // §20.1.9.15 path@w/@h: the path's own coordinate space; without them, EMU.
+        let scale = |of: Option<i64>, len: f64| {
+            of.filter(|v| *v > 0)
+                .map_or(1.0 / bo_drawingml::geom::EMU_PT, |v| len / v as f64)
+        };
+        let (sx, sy) = (scale(p.w, f.w), scale(p.h, f.h));
         Space { f, sx, sy }
     }
     fn to_page(&self, q: (f64, f64)) -> [f64; 2] {

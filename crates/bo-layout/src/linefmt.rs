@@ -137,7 +137,7 @@ pub(crate) fn custom_geometry(
     let root = bo_drawingml::dom::parse(doc.as_bytes(), "custGeom").ok()?;
     let el = root.elements().next()?;
     let c = bo_drawingml::props::parse_cust_geom(el);
-    bo_drawingml::geom::eval_custom(&c, &[], w, h).ok()
+    bo_drawingml::geom::eval_custom_pt(&c, &[], w, h).ok()
 }
 
 /// Put the line format `f` on the stroked paths of a shape (not on the effect copies:

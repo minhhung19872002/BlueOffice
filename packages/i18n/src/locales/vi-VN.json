@@ -1293,6 +1293,10 @@
       "title": "Công thức mảng",
       "partRefused": "Ô này thuộc một công thức mảng, chỉ thay đổi được cả mảng cùng lúc. Hãy chọn đủ mọi ô của mảng để xoá, hoặc sửa công thức rồi bấm Ctrl+Shift+Enter. Bấm Esc để bỏ nội dung vừa nhập."
     },
+    "tablePart": {
+      "title": "Ô của bảng",
+      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột."
+    },
     "mergedCells": {
       "title": "Ô đã gộp",
       "part": "Không làm được với một phần của ô đã gộp. Hãy chọn cả ô gộp hoặc bỏ gộp ô trước.",

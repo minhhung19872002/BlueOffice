@@ -146,3 +146,93 @@ fn array_results_follow_inserted_and_deleted_rows() {
     assert_eq!(column(5, true), "above,1,2,3,4,,below,,");
     assert_eq!(column(4, true), "above,,,,,,below,,");
 }
+
+fn cells(range: [u32; 4], down: bool, insert: bool) -> serde_json::Value {
+    let [r0, c0, r1, c1] = range;
+    json!({"cmd": "shiftCells", "sheet": 0, "down": down, "insert": insert,
+           "range": {"r0": r0, "c0": c0, "r1": r1, "c1": c1}})
+}
+
+// source: SHEET-PERF-002
+#[test]
+fn inserted_and_deleted_cells_go_back_and_forth() {
+    for down in [true, false] {
+        for insert in [true, false] {
+            for range in [[2, 0, 2, 0], [0, 1, 3, 2], [8, 0, 9, 2], [6, 2, 6, 6]] {
+                let what = format!("{range:?}, down {down}, insert {insert}");
+                let mut e = engine();
+                run(
+                    &mut e,
+                    &json!({"cmd": "setNote", "sheet": 0, "row": 12, "col": 1, "text": "n"}),
+                );
+                let before = model(&e);
+                run(&mut e, &cells(range, down, insert));
+                assert!(
+                    matches!(e.undo.last(), Some(UndoEntry::Structure(_))),
+                    "{what}"
+                );
+                let after = model(&e);
+                assert!(before != after, "{what}");
+                for _ in 0..2 {
+                    assert!(e.undo().unwrap());
+                    same(&model(&e), &before, &format!("{what}: undo"));
+                    assert!(e.redo().unwrap());
+                    same(&model(&e), &after, &format!("{what}: redo"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cell_step_holds_only_what_changed() {
+    let mut e = engine();
+    // A37 deleted: C37 lost what it read, C38:C40 follow, the sum on the other sheet shrinks.
+    run(&mut e, &cells([36, 0, 36, 0], true, false));
+    match e.undo.last() {
+        Some(UndoEntry::Structure(s)) => assert_eq!(s.held(), (1, 5)),
+        _ => panic!("not a structure step"),
+    }
+}
+
+/// An array formula entered over B1:B3: deleting the row of the formula, or any other row of
+/// it alone, is refused and changes nothing; all of it can go.
+#[test]
+fn rows_of_an_entered_array_go_together() {
+    let mut e = SheetEngine::new();
+    e.new_workbook("a.xlsx").unwrap();
+    for r in 0..3 {
+        e.set_input(0, r, 0, &(r + 1).to_string()).unwrap();
+    }
+    let wb = e.wb.as_deref_mut().unwrap();
+    for r in 0..3u32 {
+        let mut cell =
+            bo_model::sheet::Cell::new(bo_model::sheet::CellValue::Number(f64::from(r + 1) * 2.0));
+        if r == 0 {
+            cell.formula = Some(bo_model::sheet::Formula {
+                kind: bo_model::sheet::FormulaKind::Array {
+                    range: "B1:B3".into(),
+                },
+                ..bo_model::sheet::Formula::normal("A1:A3*2")
+            });
+        }
+        wb.sheets[0].cells.insert((r, 1), cell);
+    }
+    let before = model(&e);
+    let steps = e.undo.len();
+    for (at, count, delete) in [(0, 1, true), (1, 1, true), (1, 1, false)] {
+        let err = e.structural(0, true, at, count, delete).unwrap_err();
+        assert!(err.to_string().contains(crate::sheet::ARRAY_PART), "{err}");
+    }
+    let err = e.exec_json(&cells([0, 1, 0, 1], true, false).to_string());
+    assert!(err
+        .unwrap_err()
+        .to_string()
+        .contains(crate::sheet::ARRAY_PART));
+    same(&model(&e), &before, "refused");
+    assert_eq!(e.undo.len(), steps);
+    e.structural(0, true, 0, 3, true).unwrap();
+    assert_eq!(e.cell(0, 0, 1).unwrap().display, "");
+    assert!(e.undo().unwrap());
+    same(&model(&e), &before, "undo");
+}

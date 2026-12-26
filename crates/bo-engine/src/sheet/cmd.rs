@@ -4491,13 +4491,8 @@ impl SheetEngine {
                 down,
                 insert,
             } => {
-                let out = self.edit(sheet, Recalc::All, |wb, adj| {
-                    bo_sheet::ops::shift_cells(wb, sheet, range.range(), down, insert, adj)
-                        .map_err(|e| EngineError::Sheet(e.to_string()))?;
-                    Ok(json!({ "ok": true }))
-                })?;
-                self.invalidate(Some(sheet));
-                Ok(out)
+                self.shift_cells(sheet, range.range(), down, insert)?;
+                Ok(json!({ "ok": true }))
             }
             C::WorkbookStats { sheet } => self.workbook_stats(sheet),
             C::Region { sheet, range } => {

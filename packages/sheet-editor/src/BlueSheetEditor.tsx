@@ -101,6 +101,7 @@ import {
   ARRAY_PART,
   MERGED_PART,
   MERGED_SIZE,
+  TABLE_PART,
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
@@ -1321,6 +1322,13 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               ? 'sheetEditor.mergedCells.part'
               : 'sheetEditor.mergedCells.size',
           ),
+        });
+      // Inserted or deleted cells would tear a table.
+      else if (message.includes(TABLE_PART))
+        setDialog({
+          kind: 'message',
+          title: t('sheetEditor.tablePart.title'),
+          message: t('sheetEditor.tablePart.refused'),
         });
       // Refusals of sheet / workbook protection get their own message.
       else if (message.includes(SHEET_PROTECTED)) setStatus(t('sheetEditor.protection.refused'));

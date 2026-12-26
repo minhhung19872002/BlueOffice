@@ -225,6 +225,9 @@ export const ARRAY_PART = 'part of an array';
 export const MERGED_PART = 'part of a merged cell';
 /** Refusal of a fill or a sort over merged ranges that are not all alike. */
 export const MERGED_SIZE = 'merged cells of different sizes';
+
+/** Refusal of inserted or deleted cells that would tear a table or a pivot report. */
+export const TABLE_PART = 'part of a table';
 /** Engine error text of a wrong sheet / workbook protection password. */
 export const WRONG_PROTECTION_PASSWORD = 'wrong protection password';
 

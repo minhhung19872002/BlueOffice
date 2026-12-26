@@ -5,8 +5,8 @@
 //! moves, the range has to move with them, or the results would be taken for typed values
 //! that block the formula (`#SPILL!`).
 
+use crate::band::Shift;
 use crate::formula::array_range;
-use crate::shift::RefShift;
 use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, FormulaKind, Worksheet};
 use std::collections::BTreeSet;
 
@@ -73,11 +73,13 @@ pub fn take_result_cells(ws: &mut Worksheet) -> Vec<((u32, u32), Cell)> {
 /// Before the cells move by `m`: the ranges of array formulas follow. An array which the
 /// change cuts, stretches or leaves without its formula loses its results; the next
 /// calculation fills them in again.
-pub(crate) fn shift_arrays(ws: &mut Worksheet, m: RefShift) {
+pub(crate) fn shift_arrays(ws: &mut Worksheet, m: Shift) {
     let size = |r: CellRange| (r.last.row - r.first.row, r.last.col - r.first.col);
     for (at, range) in arrays(ws) {
         let to = m.cell(at);
-        let moved = m.range(range).filter(|n| size(*n) == size(range));
+        let moved = m
+            .range(range)
+            .filter(|n| size(*n) == size(range) && !m.cuts(range));
         let new = match (to, moved) {
             (Some(_), Some(n)) => n,
             (to, _) => {

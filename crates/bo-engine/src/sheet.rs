@@ -5322,7 +5322,8 @@ impl SheetEngine {
             bo_sheet::calc::Dimension::Cols
         };
         let shift = bo_sheet::shift::RefShift::new(dim, at, count, !delete);
-        let before = structure_undo::Before::new(wb, sheet, shift);
+        structure_undo::check(&wb.sheets[sheet], shift.into())?;
+        let before = structure_undo::Before::new(wb, sheet, shift.into());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
             (true, false) => bo_sheet::ops::insert_rows(wb, sheet, at, count, adj),

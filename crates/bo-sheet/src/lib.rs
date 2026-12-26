@@ -10,6 +10,7 @@
 
 pub mod advfilter;
 pub mod analysis;
+pub mod band;
 pub mod calc;
 pub mod calcopts;
 pub mod cell_image;

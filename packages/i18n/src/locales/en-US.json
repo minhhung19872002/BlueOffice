@@ -1293,6 +1293,10 @@
       "title": "Array formula",
       "partRefused": "This cell belongs to an array formula, which changes only as a whole. Select every cell of the array to clear it, or edit the formula and press Ctrl+Shift+Enter. Press Esc to discard the entry."
     },
+    "tablePart": {
+      "title": "Cells of a table",
+      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead."
+    },
     "mergedCells": {
       "title": "Merged cells",
       "part": "That can't be done to part of a merged cell. Select the whole merged cell, or unmerge it first.",

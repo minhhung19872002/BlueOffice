@@ -215,4 +215,49 @@ describe('BlueSheet: unsaved changes', () => {
     await act(async () => expect(await left).toBe(true));
     expect(s.files.at(-1)).toEqual({ '0,0': 'last words' });
   });
+
+  it('a file that does not open leaves Save writing to the file it had', async () => {
+    const s = await setup();
+    s.pick({ bytes: new Uint8Array([80, 75]), name: 'First.xlsx', path: '/data/First.xlsx' });
+    press(s.input, 'o');
+    await waitFor(() => expect(s.host.open).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(document.querySelector('[data-app="sheet"]')!.getAttribute('aria-busy')).toBe('false'),
+    );
+    s.over.open = async () => {
+      throw new Error('damaged');
+    };
+    s.pick({ bytes: new Uint8Array([1]), name: 'Broken.xlsx', path: '/data/Broken.xlsx' });
+    press(s.input, 'o');
+    await waitFor(() => expect(s.host.open).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    press(s.input, 's');
+    await waitFor(() => expect(s.replaced).toEqual(['/data/First.xlsx']));
+    expect(s.names).toEqual([]);
+  });
+});
+
+it('Create Table without headers stops when the cells cannot be moved down', async () => {
+  const s = await setup();
+  s.over.exec = (cmd) => {
+    if (cmd.cmd === 'shiftCells') throw new Error('sheet.shiftBlocked');
+    return undefined;
+  };
+  press(s.input, 't');
+  const box = (await screen.findByRole('dialog')).querySelector<HTMLInputElement>(
+    'input[type="checkbox"]',
+  )!;
+  if (box.checked) fireEvent.click(box);
+  fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+  await waitFor(() =>
+    expect(s.host.exec).toHaveBeenCalledWith(expect.objectContaining({ cmd: 'shiftCells' })),
+  );
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  // The first row of the data was not overwritten, and no table was made.
+  expect(s.host.setInputs).not.toHaveBeenCalled();
+  expect(s.host.exec).not.toHaveBeenCalledWith(expect.objectContaining({ cmd: 'createTable' }));
 });

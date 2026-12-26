@@ -1460,7 +1460,6 @@ function SheetEditorInner({
   const openFile = useCallback(
     async (f: PendingFile, password?: string, editTemplate = false): Promise<boolean> => {
       if (!host) return false;
-      saveState.reset(false);
       try {
         // CORE-FMT-001: a template (.xltx / .xltm) starts a new, untitled workbook of the
         // matching type unless the user asked to edit the template itself.
@@ -1477,7 +1476,10 @@ function SheetEditorInner({
           return { ...wb, name: plan.name, variant: plan.saveAs };
         }, f.name).then((isShown) => {
           // Only when this file is the one shown (a later load may have replaced it).
-          if (isShown) saveState.file.opened(fromTemplate ? null : f.path);
+          if (isShown) {
+            saveState.reset(false);
+            saveState.file.opened(fromTemplate ? null : f.path);
+          }
           if (fromTemplate) {
             setFileName(shown);
             setStatus(t('fileVariants.fromTemplate', { name: f.name }));
@@ -3463,17 +3465,25 @@ function SheetEditorInner({
         const made = await exec<{ index: number }>({ cmd: 'createTable', sheet, range });
         if (made && style) await exec({ cmd: 'tableUpdate', sheet, table: made.index, style });
         if (since !== undefined) await host.exec({ cmd: 'mergeHistory', since });
+        // Refused: the row of names put above the data goes too.
+        if (!made && !headers) await host.undo();
         await refreshInfo();
         return made?.index ?? null;
       };
       if (headers) return make(toRange(r));
-      await exec({
-        cmd: 'shiftCells',
-        sheet,
-        range: { r0: r.r0, c0: r.c0, r1: r.r0, c1: r.c1 },
-        down: true,
-        insert: true,
-      });
+      try {
+        await host.exec({
+          cmd: 'shiftCells',
+          sheet,
+          range: { r0: r.r0, c0: r.c0, r1: r.r0, c1: r.c1 },
+          down: true,
+          insert: true,
+        });
+      } catch (e) {
+        // No room for the names: the first row of the data must not take them.
+        fail(e);
+        return null;
+      }
       await host.setInputs(
         sheet,
         Array.from(
@@ -3488,7 +3498,7 @@ function SheetEditorInner({
       );
       return make({ r0: r.r0, c0: r.c0, r1: r.r1 + 1, c1: r.c1 });
     },
-    [host, exec, sheet, t, refreshInfo],
+    [host, exec, sheet, t, refreshInfo, fail],
   );
   /**
    * The create-table question (Ctrl+T, Format as Table ▾): the data around a single cell,

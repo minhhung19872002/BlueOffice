@@ -129,15 +129,11 @@ public sealed class BlueIdSharedStoreTests(ITestOutputHelper output)
     }
 
     /// <summary>The same on PostgreSQL (the store of the multi-instance compose file) when <c>BO_TEST_POSTGRES</c> holds a
-    /// connection string of a role that may create databases; without it the test does nothing (as <c>MigrationTests</c>).</summary>
-    [Fact]
+    /// connection string of a role that may create databases; without it the test is skipped (as <c>MigrationTests</c>).</summary>
+    [PostgresFact]
     public async Task TwoInstancesShareRevocationsAndEventsThroughPostgresWhenConfigured()
     {
-        var admin = Environment.GetEnvironmentVariable("BO_TEST_POSTGRES");
-        if (string.IsNullOrEmpty(admin))
-        {
-            return;
-        }
+        var admin = PostgresFactAttribute.AdminConnection!;
 
         var name = $"bo_blueid_{Guid.NewGuid():N}";
         await using (var c = new NpgsqlConnection(admin))

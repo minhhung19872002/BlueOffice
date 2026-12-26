@@ -189,6 +189,29 @@ fn cases() -> Vec<(&'static str, Vec<u8>, bool)> {
     let mut v: Vec<(&'static str, Vec<u8>, bool)> = Vec::new();
 
     // ---- Structure -------------------------------------------------------------------
+    // RUSTSEC-2026-0187: the parser followed nested arrays and dictionaries without end and
+    // ran out of stack, which ends the process.
+    for (name, open, close) in [
+        ("arrays nested 200 000 deep", "[", "]"),
+        ("dictionaries nested 200 000 deep", "<</A", ">>"),
+    ] {
+        let deep = open.repeat(200_000) + "0" + &close.repeat(200_000);
+        v.push((
+            name,
+            pdf(&[
+                (
+                    1,
+                    format!("<</Type/Catalog/Pages 2 0 R/X {deep}>>").into_bytes(),
+                ),
+                (2, b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec()),
+                (
+                    3,
+                    b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>".to_vec(),
+                ),
+            ]),
+            false,
+        ));
+    }
     v.push((
         "page tree loop",
         pdf(&[

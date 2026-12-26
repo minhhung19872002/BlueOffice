@@ -168,6 +168,36 @@ fn a_value_that_does_not_fit_is_told_and_can_be_put_right() {
     assert_eq!(value(&w, "tuoi"), "25");
 }
 
+/// The list of a combo box covers the fields below it: choosing there does not fill them.
+#[test]
+fn an_open_list_keeps_its_clicks() {
+    let mut w = window(
+        &[
+            "/FT /Ch /T (set) /Ff 131072 /Opt [(Hanoi) (Hue) (Danang) (Saigon)]",
+            "/FT /Btn /T (ok) /AS /Off /AP << /N << /Yes 3 0 R /Off 3 0 R >> >>",
+            "/FT /Tx /T (name)",
+        ],
+        "",
+    );
+    let below = field(&w, "ok").rect;
+    let below = w.view().expect("view").doc_rect_to_window(0, below);
+    let below = below.expect("shown");
+    let mut over = 0;
+    for (i, city) in ["Hanoi", "Hue", "Danang", "Saigon"].iter().enumerate() {
+        press(&mut w, 296.0, 50.0);
+        let r = w.menu.as_ref().expect("list").0.row_rect(i);
+        let (x, y) = (r[0] + 40.0, r[1] + r[3] / 2.0);
+        over += i32::from(y > below[1] && y < below[1] + below[3]);
+        let (count, shift) = (1, false);
+        w.handle(Input::Press { x, y, count, shift }, &Fixed);
+        w.handle(Input::Release { x, y }, &Fixed);
+        assert_eq!(value(&w, "set"), *city);
+        assert!(w.menu.is_none() && !field(&w, "ok").checked);
+        assert!(w.tabs4.field_dialog.is_none());
+    }
+    assert!(over > 0, "no row was over the field below");
+}
+
 #[test]
 fn a_combo_box_takes_its_own_text_and_finds_options_by_letters() {
     let opt = "/Opt [[(h) (Hanoi)] [(s) (Saigon)] [(d) (Danang)] [(so) (Sonla)]]";

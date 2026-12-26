@@ -1,4 +1,5 @@
 //! BlueSheet: grid view, GPU grid image and presentation (safe code only; ADR-0018, N6).
+use crate::win32::close::{self, document_name, saves_over, write_document, Leave, Question};
 use crate::win32::{self, Handler};
 use bo_engine::{SheetEngine, SystemFontIndex};
 use bo_gpu_win::{Device, FontSpec, Frame, PageBitmap, TextRendering, WindowSurface};
@@ -10,6 +11,9 @@ use bo_ui::{
 use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
+
+/// Title of this application's message boxes.
+const APP: windows::core::PCWSTR = windows::core::w!("BlueSheet");
 
 /// Interface text size factor (the Windows text size setting), as `f32` bits.
 static TEXT_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
@@ -619,27 +623,28 @@ impl Shell {
     }
 
     fn save(&mut self) -> bool {
-        let Some(path) = self.file.clone() else {
-            return self.save_as();
-        };
+        // Only the own format is written over the file: another one gets a new name.
+        match self.file.clone() {
+            Some(path) if saves_over(&path, &["xlsx", "xlsm", "xltx", "xltm"]) => {
+                self.save_to(&path)
+            }
+            _ => self.save_as(),
+        }
+    }
+
+    fn save_to(&mut self, path: &std::path::Path) -> bool {
         let sheet = self.view.view().sheet();
-        let written = self
+        let bytes = self
             .view
             .view_mut()
             .engine_mut()
             .save("xlsx", sheet)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
-        match written {
-            Ok(()) => {
-                self.view.view_mut().mark_saved();
-                true
-            }
-            Err(e) => {
-                eprintln!("save {}: {e}", path.display());
-                false
-            }
+            .map_err(|e| e.to_string());
+        let saved = write_document(self.hwnd, APP, self.view.strings(), path, bytes);
+        if saved {
+            self.view.view_mut().mark_saved();
         }
+        saved
     }
 
     /// A job of the File screen.
@@ -780,9 +785,9 @@ impl Shell {
         };
         match bytes
             .map_err(|e| e.to_string())
-            .and_then(|b| std::fs::write(&path, b).map_err(|e| e.to_string()))
+            .and_then(|b| bo_savefile::write(&path, &b).map_err(|e| e.to_string()))
         {
-            Ok(()) => {
+            Ok(_) => {
                 if ext == "xlsx" {
                     self.file = Some(path.clone());
                     remember_recent(&path);
@@ -815,23 +820,20 @@ impl Shell {
     }
 
     fn save_as(&mut self) -> bool {
-        let name = self.file.as_ref().and_then(|p| p.file_name()).map_or_else(
+        let name = self.file.as_ref().and_then(|p| p.file_stem()).map_or_else(
             || "Book1.xlsx".to_owned(),
-            |n| n.to_string_lossy().into_owned(),
+            |n| format!("{}.xlsx", n.to_string_lossy()),
         );
         let Some(path) = win32::file_dialog(true, &[("Excel workbook (*.xlsx)", "*.xlsx")], &name)
         else {
             return false;
         };
-        self.file = Some(path.clone());
-        if self.save() {
-            let shown = path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            self.view.set_name(&shown);
-            return true;
+        if !self.save_to(&path) {
+            return false;
         }
-        false
+        self.view.set_name(&document_name(Some(&path), ""));
+        self.file = Some(path);
+        true
     }
 
     fn handle_requests(&mut self) -> bool {
@@ -1145,6 +1147,31 @@ impl Handler for Shell {
 
     fn cursor(&self) -> Option<u8> {
         Some(self.view.cursor())
+    }
+
+    fn close_requested(&mut self) -> bool {
+        // What is being typed in a cell is part of the workbook; a refused entry keeps the
+        // window, with the reason shown.
+        if self.view.view().editing() && !self.view.view_mut().commit_entry() {
+            self.dirty = true;
+            return false;
+        }
+        if !self.view.view().modified() {
+            return true;
+        }
+        let name = document_name(self.file.as_deref(), "Book1");
+        match close::ask(self.hwnd, APP, &Question::new(self.view.strings(), &name)) {
+            Leave::Save => self.save(),
+            Leave::Discard => true,
+            Leave::Cancel => {
+                self.dirty = true;
+                false
+            }
+        }
+    }
+
+    fn unsaved(&mut self) -> bool {
+        self.view.view().modified() || self.view.view().editing()
     }
 
     fn window_requests(&mut self) -> Vec<Request> {

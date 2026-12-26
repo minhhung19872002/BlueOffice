@@ -52,6 +52,26 @@ fn size_factor(v: &str) -> f32 {
     }
 }
 
+/// Width and length of a line end in line widths (§20.1.10.32 ST_LineEndWidth, §20.1.10.31
+/// ST_LineEndLength). The open `arrow` is measured along the middle of its arms, in the presentation
+/// and the word processing app: width 2.5 / 3.5 / 5, length 2 / 3 / 4.5.
+pub fn end_size(kind: &str, w: &str, len: &str) -> (f32, f32) {
+    if kind != "arrow" {
+        return (size_factor(w), size_factor(len));
+    }
+    let width = match w {
+        "sm" => 2.5,
+        "lg" => 5.0,
+        _ => 3.5,
+    };
+    let length = match len {
+        "sm" => 2.0,
+        "lg" => 4.5,
+        _ => 3.0,
+    };
+    (width, length)
+}
+
 /// The arrow `a` on a line `w` points wide: 2 / 3 / 5 times the line width for `sm` / `med` /
 /// `lg`, taken from at least a 2 pt line (measured on the reference: a medium arrow is 9 × 9 pt
 /// on a 3 pt line, 6 × 5.4 pt on a 0.75 pt line; docs/ui/REPORT.md "Vòng 27").

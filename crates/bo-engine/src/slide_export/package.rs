@@ -9,7 +9,8 @@
 //! touches the file system) — a relative path keeps its place beside the deck
 //! so the link still resolves, an absolute one goes to `media/`; network
 //! locations (URLs, UNC shares, `file://host/…`) are never offered to the
-//! host. Links not copied are listed in `links.txt`.
+//! host. The packaged `.pptx` links a moved clip at its new place (the open deck keeps its
+//! links); `links.txt` lists the links not copied and the clips that moved.
 
 use crate::{Engine, EngineError, Result};
 use bo_render::Command;
@@ -187,6 +188,20 @@ fn link_entry(link: &LocalLink) -> String {
     format!("media/{}", parts.last().copied().unwrap_or("clip"))
 }
 
+/// `name` (a path in the package) as a relative reference for a relationship target
+/// (RFC 3986 §3.3: everything but unreserved characters and `/` percent-encoded).
+fn relative_ref(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// Reads a local linked clip for the package (the host's file access).
 pub type LinkReader<'a> = &'a dyn Fn(&LocalLink) -> Option<Vec<u8>>;
 
@@ -221,7 +236,8 @@ pub fn build(engine: &Engine, read_link: LinkReader<'_>) -> Result<Vec<u8>> {
     } else {
         base
     };
-    let mut files = vec![(format!("{base}.pptx"), engine.save_pptx()?)];
+    // The deck itself is written once the places of the linked clips are known.
+    let mut files = vec![(format!("{base}.pptx"), Vec::new())];
 
     // Audio / video clips.
     let mut seen = BTreeSet::new();
@@ -243,6 +259,7 @@ pub fn build(engine: &Engine, read_link: LinkReader<'_>) -> Result<Vec<u8>> {
     }
     // Linked clips that are local files.
     let mut left = Vec::new();
+    let mut moved = BTreeMap::new();
     let mut taken: BTreeSet<String> = files.iter().map(|(n, _)| n.to_ascii_lowercase()).collect();
     for target in links {
         let link = local_link(&target);
@@ -255,12 +272,14 @@ pub fn build(engine: &Engine, read_link: LinkReader<'_>) -> Result<Vec<u8>> {
                 // A relative link copied to its own place still resolves.
                 if !(link.relative && name == want) {
                     left.push(format!("{target} -> {name}"));
+                    moved.insert(target, relative_ref(&name));
                 }
                 files.push((name, data));
             }
             _ => left.push(target),
         }
     }
+    files[0].1 = engine.save_pptx_with(&moved)?;
     if !left.is_empty() {
         let list: String = left.iter().flat_map(|l| [l.as_str(), "\r\n"]).collect();
         files.push(("links.txt".into(), list.into_bytes()));
@@ -360,6 +379,7 @@ mod tests {
         assert_eq!(entry("./a.mp4"), "a.mp4");
         assert_eq!(entry("../other/a.mp4"), "media/a.mp4");
         assert_eq!(entry("C:\\Videos\\b.wav"), "media/b.wav");
+        assert_eq!(relative_ref("media/b c%é.wav"), "media/b%20c%25%C3%A9.wav");
         let taken: BTreeSet<String> = ["media/a.mp4".to_owned()].into();
         assert_eq!(free_name("media/A.mp4", &taken), "media/2-A.mp4");
         assert_eq!(free_name("b.mp4", &taken), "b.mp4");

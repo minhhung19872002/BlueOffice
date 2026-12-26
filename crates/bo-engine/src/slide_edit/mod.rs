@@ -1592,6 +1592,9 @@ pub struct SlideEditor {
     /// Review > Hide Ink: ink content parts are left out of the slides, thumbnails and the
     /// show (a view setting, not saved).
     pub(crate) hide_ink: bool,
+    /// Ids of the sections folded in the slide pane (`None`: as saved in the file). A view
+    /// setting: no undo step, written when the deck is saved.
+    pub(crate) collapsed: Option<std::collections::BTreeSet<String>>,
 }
 
 /// Formatting taken by the format painter.
@@ -6415,7 +6418,7 @@ impl Engine {
             sections: if ed.in_any_master_view() {
                 Vec::new()
             } else {
-                sections::sections_out(pres)
+                sections::sections_view(pres, ed.collapsed.as_ref())
             },
             page_master: page_master::view_out(pres, ed),
             outline: None,

@@ -1,6 +1,7 @@
 //! `.odt` writer from [`bo_model::Document`].
 
 use crate::dom::escape;
+use crate::odt_fields as fields;
 use crate::package::{meta_xml, OdfPackage};
 use crate::units::{fmt_num, fmt_pt};
 use crate::{Result, MIME_ODT};
@@ -26,6 +27,9 @@ pub(crate) const XMLNS: &str = concat!(
     r#"xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
     r#"xmlns:xlink="http://www.w3.org/1999/xlink" "#,
     r#"xmlns:loext="urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0" "#,
+    r#"xmlns:field="urn:openoffice:names:experimental:ooo-ms-interop:xmlns:field:1.0" "#,
+    r#"xmlns:ooow="http://openoffice.org/2004/writer" "#,
+    r#"xmlns:bo="urn:bluestar:names:office:xmlns:1.0" "#,
     r#"office:version="1.3""#
 );
 
@@ -79,6 +83,19 @@ fn para_attrs(p: &ParaProps) -> String {
             a.push_str(&format!(r#" {name}="{v}""#));
         }
     }
+    if let Some(w) = p.widow_control {
+        // §20.228 fo:widows, §20.214 fo:orphans (ECMA-376 Part 1, §17.3.1.44 widowControl)
+        let n = if w { 2 } else { 0 };
+        a.push_str(&format!(r#" fo:widows="{n}" fo:orphans="{n}""#));
+    }
+    if let Some(b) = p.bidi {
+        // §20.404 style:writing-mode (ECMA-376 Part 1, §17.3.1.6 bidi)
+        a.push_str(if b {
+            r#" style:writing-mode="rl-tb""#
+        } else {
+            r#" style:writing-mode="lr-tb""#
+        });
+    }
     if let Some(c) = p.contextual_spacing {
         // ECMA-376 Part 1, §17.3.1.9 contextualSpacing; ODF 1.3 has no attribute of its own.
         a.push_str(&format!(r#" loext:contextual-spacing="{c}""#));
@@ -113,6 +130,14 @@ fn para_attrs(p: &ParaProps) -> String {
         a.push_str(r#" style:join-border="true""#);
     }
     a
+}
+
+/// §20.195 fo:hyphenate (a text property) of a paragraph (ECMA-376 Part 1, §17.3.1.34
+/// suppressAutoHyphens).
+fn hyphenate(p: &ParaProps) -> String {
+    p.suppress_auto_hyphens
+        .map(|s| format!(r#" fo:hyphenate="{}""#, !s))
+        .unwrap_or_default()
 }
 
 /// `p`'s tab stops as ODF counts them: from the paragraph's indent, not from the margin.
@@ -174,15 +199,128 @@ fn real_font(r: &RunProps, fonts: &ThemeFonts) -> Option<String> {
         .or_else(|| r.font.clone())
 }
 
+/// `r` with the real names of its Latin, East Asian and complex script fonts ([`real_font`]).
+fn with_real_fonts(r: &RunProps, fonts: &ThemeFonts) -> RunProps {
+    let real = |theme: &Option<String>, name: &Option<String>| {
+        theme
+            .as_deref()
+            .and_then(|t| fonts.resolve(t))
+            .map(str::to_owned)
+            .or_else(|| name.clone())
+    };
+    RunProps {
+        font: real_font(r, fonts),
+        font_east_asia: real(&r.theme_east_asia, &r.font_east_asia),
+        font_cs: real(&r.theme_cs, &r.font_cs),
+        theme_ascii: None,
+        theme_east_asia: None,
+        theme_cs: None,
+        ..r.clone()
+    }
+}
+
+/// `fo:language`, `fo:script` and `fo:country` (§20.202, §20.222, §20.188) of a language tag
+/// (`vi-VN`, `zh-Hant-TW`), with the suffix of the script the text is in (§20.302…).
+fn language_attrs(tag: &str, suffix: &str) -> String {
+    let ns = if suffix.is_empty() { "fo" } else { "style" };
+    let mut parts = tag.split('-');
+    let language = parts.next().unwrap_or_default();
+    if !(2..=8).contains(&language.len()) || !language.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return String::new();
+    }
+    let (mut script, mut country) = (None, None);
+    for p in parts {
+        match p.len() {
+            4 if country.is_none() && p.bytes().all(|b| b.is_ascii_alphabetic()) => {
+                script = Some(p);
+            }
+            2 | 3 if country.is_none() && p.bytes().all(|b| b.is_ascii_alphanumeric()) => {
+                country = Some(p);
+            }
+            // Variants and extensions have no attribute of their own.
+            _ => {}
+        }
+    }
+    let mut a = format!(r#" {ns}:language{suffix}="{language}""#);
+    if let Some(s) = script {
+        a.push_str(&format!(r#" {ns}:script{suffix}="{s}""#));
+    }
+    a.push_str(&format!(
+        r#" {ns}:country{suffix}="{}""#,
+        country.unwrap_or("none")
+    ));
+    a
+}
+
+/// §20.390 style:text-underline-style, §20.391 type, §20.392 width and §20.389 mode of an
+/// underline (ECMA-376 Part 1, §17.18.99); each kind has its own combination.
+pub(crate) const UNDERLINES: &[(Underline, &str, &str, &str, bool)] = &[
+    (Underline::Single, "solid", "single", "auto", false),
+    (Underline::Double, "solid", "double", "auto", false),
+    (Underline::Thick, "solid", "single", "bold", false),
+    (Underline::Words, "solid", "single", "auto", true),
+    (Underline::Dotted, "dotted", "single", "auto", false),
+    (Underline::DottedHeavy, "dotted", "single", "bold", false),
+    (Underline::Dash, "dash", "single", "auto", false),
+    (Underline::DashedHeavy, "dash", "single", "bold", false),
+    (Underline::DashLong, "long-dash", "single", "auto", false),
+    (
+        Underline::DashLongHeavy,
+        "long-dash",
+        "single",
+        "bold",
+        false,
+    ),
+    (Underline::DotDash, "dot-dash", "single", "auto", false),
+    (Underline::DashDotHeavy, "dot-dash", "single", "bold", false),
+    (
+        Underline::DotDotDash,
+        "dot-dot-dash",
+        "single",
+        "auto",
+        false,
+    ),
+    (
+        Underline::DashDotDotHeavy,
+        "dot-dot-dash",
+        "single",
+        "bold",
+        false,
+    ),
+    (Underline::Wave, "wave", "single", "auto", false),
+    (Underline::WavyHeavy, "wave", "single", "bold", false),
+    (Underline::WavyDouble, "wave", "double", "auto", false),
+];
+
 /// Attributes of `style:text-properties` (ODF 1.3 Part 3, §17.10).
 fn text_attrs(r: &RunProps) -> String {
     let mut a = String::new();
     if let Some(f) = &r.font {
         // §20.282 style:font-name → style:font-face in office:font-face-decls
         a.push_str(&format!(
-            r#" style:font-name="{0}" style:font-name-asian="{0}" style:font-name-complex="{0}""#,
-            escape(f)
+            r#" style:font-name="{}" style:font-name-asian="{}" style:font-name-complex="{}""#,
+            escape(f),
+            escape(r.font_east_asia.as_ref().unwrap_or(f)),
+            escape(r.font_cs.as_ref().unwrap_or(f))
         ));
+    } else {
+        // §20.278 style:font-name-asian, §20.279 style:font-name-complex
+        for (name, f) in [("asian", &r.font_east_asia), ("complex", &r.font_cs)] {
+            if let Some(f) = f {
+                a.push_str(&format!(r#" style:font-name-{name}="{}""#, escape(f)));
+            }
+        }
+    }
+    if let Some(l) = &r.lang {
+        for (tag, suffix) in [
+            (&l.val, ""),
+            (&l.east_asia, "-asian"),
+            (&l.bidi, "-complex"),
+        ] {
+            if let Some(tag) = tag {
+                a.push_str(&language_attrs(tag, suffix));
+            }
+        }
     }
     if let Some(s) = r.size {
         // §20.187 fo:font-size
@@ -205,25 +343,106 @@ fn text_attrs(r: &RunProps) -> String {
             r#" fo:font-style="{v}" style:font-style-asian="{v}" style:font-style-complex="{v}""#
         ));
     }
-    match r.underline {
-        // §20.389 / §20.390
-        Some(Underline::None) => a.push_str(r#" style:text-underline-style="none""#),
-        Some(Underline::Double) => a.push_str(
-            r#" style:text-underline-style="solid" style:text-underline-type="double" style:text-underline-width="auto" style:text-underline-color="font-color""#,
-        ),
-        // Single and other underline kinds are written as a single solid line.
-        Some(_) => a.push_str(
-            r#" style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color""#,
-        ),
-        None => {}
+    if let Some(u) = r.underline {
+        match UNDERLINES.iter().find(|k| k.0 == u) {
+            None => a.push_str(r#" style:text-underline-style="none""#),
+            Some((_, style, kind, width, words)) => {
+                a.push_str(&format!(
+                    r#" style:text-underline-style="{style}" style:text-underline-type="{kind}" style:text-underline-width="{width}""#
+                ));
+                if *words {
+                    a.push_str(r#" style:text-underline-mode="skip-white-space""#);
+                }
+                // §20.388 style:text-underline-color
+                match r.underline_color {
+                    Some(c) => {
+                        a.push_str(&format!(
+                            r##" style:text-underline-color="#{}""##,
+                            c.to_hex()
+                        ));
+                    }
+                    None => a.push_str(r#" style:text-underline-color="font-color""#),
+                }
+            }
+        }
     }
-    if let Some(s) = r.strike {
-        // §20.375 style:text-line-through-style
-        a.push_str(if s {
-            r#" style:text-line-through-style="solid" style:text-line-through-type="single""#
+    match (r.strike, r.double_strike) {
+        // §20.373 style:text-line-through-style, §20.376 style:text-line-through-type
+        (_, Some(true)) => a.push_str(
+            r#" style:text-line-through-style="solid" style:text-line-through-type="double""#,
+        ),
+        (Some(true), _) => a.push_str(
+            r#" style:text-line-through-style="solid" style:text-line-through-type="single""#,
+        ),
+        (_, Some(false)) => a.push_str(
+            r#" style:text-line-through-style="none" style:text-line-through-type="none""#,
+        ),
+        (Some(false), None) => a.push_str(r#" style:text-line-through-style="none""#),
+        (None, None) => {}
+    }
+    if let Some(s) = r.spacing {
+        // §20.203 fo:letter-spacing
+        a.push_str(&format!(r#" fo:letter-spacing="{}""#, fmt_pt(s)));
+    }
+    if let Some(k) = r.kern {
+        // §20.316 style:letter-kerning (ECMA-376 Part 1, §17.3.2.19 kern: from a size on)
+        a.push_str(&format!(r#" style:letter-kerning="{}""#, k.0 > 0));
+    }
+    if let Some(s) = r.scale.filter(|s| *s > 0) {
+        // §20.387 style:text-scale
+        a.push_str(&format!(r#" style:text-scale="{s}%""#));
+    }
+    if let Some(on) = r.no_proof {
+        // ODF tells the checker nothing: named for the way back.
+        a.push_str(&format!(r#" bo:no-proof="{on}""#));
+    }
+    if let Some(e) = &r.effects {
+        // Ligatures and digits of the font ([MS-DOCX] §2.6.1), which ODF has no attribute for.
+        for (n, v) in [
+            ("ligatures", &e.ligatures),
+            ("num-form", &e.num_form),
+            ("num-spacing", &e.num_spacing),
+        ] {
+            if let Some(v) = v {
+                a.push_str(&format!(r#" bo:{n}="{}""#, escape(v)));
+            }
+        }
+        if let Some(c) = e.contextual_alternates {
+            a.push_str(&format!(r#" bo:contextual-alternates="{c}""#));
+        }
+        if let Some(sets) = &e.stylistic_sets {
+            let sets: Vec<String> = sets.iter().map(u8::to_string).collect();
+            a.push_str(&format!(r#" bo:stylistic-sets="{}""#, sets.join(" ")));
+        }
+    }
+    if let Some(h) = r.hidden {
+        // §20.427 text:display
+        a.push_str(if h {
+            r#" text:display="none""#
         } else {
-            r#" style:text-line-through-style="none""#
+            r#" text:display="true""#
         });
+    }
+    if let Some(o) = r.outline {
+        // §20.378 style:text-outline
+        a.push_str(&format!(r#" style:text-outline="{o}""#));
+    }
+    if let Some(s) = r.shadow {
+        // §20.226 fo:text-shadow
+        a.push_str(if s {
+            r#" fo:text-shadow="1pt 1pt""#
+        } else {
+            r#" fo:text-shadow="none""#
+        });
+    }
+    if r.emboss.is_some() || r.imprint.is_some() {
+        // §20.283 style:font-relief
+        let v = match (r.emboss, r.imprint) {
+            (Some(true), _) => "embossed",
+            (_, Some(true)) => "engraved",
+            _ => "none",
+        };
+        a.push_str(&format!(r#" style:font-relief="{v}""#));
     }
     if let Some(c) = r.caps {
         // fo:text-transform
@@ -242,6 +461,12 @@ fn text_attrs(r: &RunProps) -> String {
             VertAlign::Subscript => r#" style:text-position="sub 66%""#,
             VertAlign::Baseline => r#" style:text-position="0% 100%""#,
         });
+    } else if let (Some(p), Some(size)) = (r.position, r.size.filter(|s| s.0 > 0)) {
+        // ECMA-376 Part 1, §17.3.2.24 position: a shift at full size, in percent of it.
+        a.push_str(&format!(
+            r#" style:text-position="{}% 100%""#,
+            fmt_num(f64::from(p) * 100.0 / f64::from(size.0), 2)
+        ));
     }
     if let Some(c) = r.highlight.or(r.shading) {
         // §20.175 fo:background-color
@@ -263,13 +488,13 @@ fn text_attrs(r: &RunProps) -> String {
 /// where it does in the source unless the header is taller.
 fn page_layout(
     name: &str,
-    p: &PageSetup,
+    doc: &Document,
+    sec: &bo_model::Section,
     header: bool,
     footer: bool,
-    borders: Option<&bo_model::PageBorders>,
-    columns: &bo_model::Columns,
-    number_format: bo_model::PageNumberFormat,
 ) -> String {
+    let p = &framed_page(doc, sec);
+    let borders = sec.page_borders.as_ref();
     let orientation = if p.width > p.height {
         "landscape"
     } else {
@@ -301,7 +526,7 @@ fn page_layout(
     let mut margins = [top, bottom, p.margin_left, p.margin_right];
     let mut border_attrs = String::new();
     // §20.314 style:num-format of the page numbers (ECMA-376 Part 1, §17.6.12 pgNumType fmt).
-    let fmt = match number_format {
+    let fmt = match sec.layout.page_number_format {
         bo_model::PageNumberFormat::LowerLetter => "a",
         bo_model::PageNumberFormat::UpperLetter => "A",
         bo_model::PageNumberFormat::LowerRoman => "i",
@@ -311,7 +536,36 @@ fn page_layout(
     if !fmt.is_empty() {
         border_attrs.push_str(&format!(r#" style:num-format="{fmt}""#));
     }
+    if let Some(d) = sec.text_direction {
+        // §20.404.3 style:writing-mode
+        border_attrs.push_str(cell_direction(d));
+    }
+    if sec.layout.gutter.0 != 0 {
+        // ODF has no gutter: it is part of the margin, and named for the way back.
+        let side = if gutter_at_top(doc) { "top" } else { "left" };
+        border_attrs.push_str(&format!(
+            r#" bo:gutter="{}" bo:gutter-side="{side}""#,
+            fmt_pt(sec.layout.gutter)
+        ));
+    }
+    if let Some(c) = doc
+        .design
+        .background
+        .filter(|_| doc.design.display_background_shape)
+    {
+        // §20.175 fo:background-color
+        border_attrs.push_str(&format!(r##" fo:background-color="#{}""##, c.to_hex()));
+    }
     if let Some(b) = borders {
+        if b.offset_from_page {
+            border_attrs.push_str(r#" bo:border-offset="page""#);
+        }
+        if b.display != bo_model::PageBorderDisplay::AllPages {
+            border_attrs.push_str(&format!(r#" bo:border-display="{}""#, b.display.as_str()));
+        }
+        if b.behind {
+            border_attrs.push_str(r#" bo:border-behind="true""#);
+        }
         let edges = [
             b.top.as_ref(),
             b.bottom.as_ref(),
@@ -335,6 +589,13 @@ fn page_layout(
             }
             .clamp(0, (margin.0 - width).max(0));
             *margin = bo_model::Twips((margin.0 - pad - width).max(0));
+            if border_style(&e.line) != e.line.style {
+                // A line or picture ODF does not have: named for the way back.
+                border_attrs.push_str(&format!(
+                    r#" bo:border-{side}-style="{}""#,
+                    escape(&e.line.style)
+                ));
+            }
             border_attrs.push_str(&format!(
                 r#" fo:border-{side}="{}" fo:padding-{side}="{}""#,
                 border_value(Some(&e.line)),
@@ -342,18 +603,46 @@ fn page_layout(
             ));
         }
     }
+    // §19.509 style:page-usage: left and right margins change places on facing pages.
+    let usage = if doc.pages.mirror_margins {
+        r#" style:page-usage="mirrored""#
+    } else {
+        ""
+    };
     format!(
-        r#"<style:page-layout style:name="{name}"><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"{border_attrs}>{}</style:page-layout-properties>{}{}</style:page-layout>"#,
+        r#"<style:page-layout style:name="{name}"{usage}><style:page-layout-properties fo:page-width="{}" fo:page-height="{}" style:print-orientation="{orientation}" fo:margin-top="{}" fo:margin-bottom="{}" fo:margin-left="{}" fo:margin-right="{}"{border_attrs}>{}</style:page-layout-properties>{}{}</style:page-layout>"#,
         fmt_pt(p.width),
         fmt_pt(p.height),
         fmt_pt(margins[0]),
         fmt_pt(margins[1]),
         fmt_pt(margins[2]),
         fmt_pt(margins[3]),
-        columns_xml(columns),
+        columns_xml(&sec.columns),
         area("header-style", header, p.margin_top.0 - top.0),
         area("footer-style", footer, p.margin_bottom.0 - bottom.0),
     )
+}
+
+fn gutter_at_top(doc: &Document) -> bool {
+    doc.pages.gutter_at_top && !doc.pages.mirror_margins
+}
+
+/// The page with the gutter (ECMA-376 Part 1, §17.6.11 pgMar `w:gutter`) in its margin.
+fn framed_page(doc: &Document, sec: &bo_model::Section) -> PageSetup {
+    let mut p = sec.page;
+    let margin = if gutter_at_top(doc) {
+        &mut p.margin_top
+    } else {
+        &mut p.margin_left
+    };
+    margin.0 = margin.0.saturating_add(sec.layout.gutter.0);
+    p
+}
+
+/// Width between the margins of a page of `sec`.
+fn text_width(doc: &Document, sec: &bo_model::Section) -> i32 {
+    let p = framed_page(doc, sec);
+    (p.width.0 - p.margin_left.0 - p.margin_right.0).max(0)
 }
 
 /// Whether `sec` starts on the page of `prev` (ECMA-376 Part 1, §17.18.77 continuous) with the
@@ -367,6 +656,7 @@ fn continues_page(prev: &bo_model::Section, sec: &bo_model::Section) -> bool {
         && (sec.headers == prev.headers || sec.headers == none)
         && (sec.footers == prev.footers || sec.footers == none)
         && sec.title_page == prev.title_page
+        && sec.text_direction == prev.text_direction
 }
 
 /// `style:columns` (ODF 1.3 Part 3, §17.12) of the section's text columns (ECMA-376 Part 1,
@@ -583,6 +873,10 @@ enum Atom<'a> {
     Field(String, &'static str, &'a str),
     /// A written `text:note`.
     Note(&'a str),
+    /// A mark of a field ([`crate::odt_fields`]).
+    Mark(String),
+    /// The start or end tag of a content control: no span or link is open across it.
+    Control(String),
     /// A shape with its written text.
     Shape(&'a bo_model::Image, &'a str),
     /// A group of shapes with each shape's written text.
@@ -651,7 +945,16 @@ impl Pictures<'_> {
             return;
         };
         let (g, place) = placement(img);
-        self.shape_at(out, shape, (img.width, img.height), (g, place), text, false);
+        // In a custom shape the description comes before the text (§10.6.1), in a frame after.
+        let desc = description(img);
+        self.shape_at(
+            out,
+            shape,
+            (img.width, img.height),
+            (g, place),
+            (text, &desc),
+            false,
+        );
     }
 
     /// A group of shapes (ODF 1.3 Part 3, §10.3.15 draw:g): the group carries the anchor and
@@ -683,7 +986,7 @@ impl Pictures<'_> {
                 &m.shape,
                 (bo_model::Emu(m.width), bo_model::Emu(m.height)),
                 (String::new(), place),
-                texts.get(i).map_or("", String::as_str),
+                (texts.get(i).map_or("", String::as_str), ""),
                 true,
             );
         }
@@ -698,7 +1001,7 @@ impl Pictures<'_> {
         shape: &bo_model::Shape,
         size: (bo_model::Emu, bo_model::Emu),
         (mut g, place): (String, String),
-        text: &str,
+        (text, desc): (&str, &str),
         member: bool,
     ) {
         self.frames += 1;
@@ -746,7 +1049,7 @@ impl Pictures<'_> {
         let n = self.frames;
         if shape.preset == "rect" && shape.text.is_some() && !member {
             out.push_str(&format!(
-                r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{size}><draw:text-box>{text}</draw:text-box></draw:frame>"#
+                r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{size}><draw:text-box>{text}</draw:text-box>{desc}</draw:frame>"#
             ));
         } else {
             let kind = PRESETS
@@ -760,13 +1063,14 @@ impl Pictures<'_> {
                 (true, true) => r#" draw:mirror-horizontal="true" draw:mirror-vertical="true""#,
             };
             out.push_str(&format!(
-                r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{size}>{text}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"{mirror}/></draw:custom-shape>"#
+                r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{size}>{desc}{text}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"{mirror}/></draw:custom-shape>"#
             ));
         }
     }
 
     fn frame(&mut self, out: &mut String, img: &bo_model::Image) {
-        if img.shape.is_some() || img.ole.is_some() {
+        // An embedded object is written as the picture that stands for it.
+        if img.shape.is_some() {
             return;
         }
         let Some(bytes) = self.media.and_then(|m| m.get(&img.media)) else {
@@ -792,7 +1096,11 @@ impl Pictures<'_> {
             })
             .clone();
         self.frames += 1;
-        let (g, place) = placement(img);
+        let (mut g, place) = placement(img);
+        // §20.186 fo:clip
+        if let Some(clip) = img.crop.and_then(|c| crate::picture::clip(c, bytes)) {
+            g.push_str(&clip);
+        }
         let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
         let style = self.graphic_style(g);
         out.push_str(&format!(
@@ -803,15 +1111,35 @@ impl Pictures<'_> {
             self.frames - 1,
             escape(&path)
         ));
-        if !img.description.is_empty() {
-            // §10.3.18 svg:desc
-            out.push_str(&format!(
-                "<svg:desc>{}</svg:desc>",
-                escape(&img.description)
-            ));
-        }
+        out.push_str(&description(img));
         out.push_str("</draw:frame>");
     }
+}
+
+/// §10.3.18 svg:desc: the alternative text.
+fn description(img: &bo_model::Image) -> String {
+    if img.description.is_empty() {
+        return String::new();
+    }
+    format!("<svg:desc>{}</svg:desc>", escape(&img.description))
+}
+
+/// §19.228 draw:transform of a turned picture or shape: about its top left corner, counter
+/// clockwise in radians, then to where that corner is.
+fn turned(img: &bo_model::Image) -> String {
+    if img.rotation == 0 {
+        return String::new();
+    }
+    let angle = -(f64::from(img.rotation) / 60_000.0).to_radians();
+    let mut t = format!("rotate ({})", fmt_num(angle, 9));
+    if let Some(a) = &img.anchor {
+        let (hw, hh) = (img.width.0 as f64 / 2.0, img.height.0 as f64 / 2.0);
+        let x = a.x.0 as f64 + hw - hw * angle.cos() - hh * angle.sin();
+        let y = a.y.0 as f64 + hh + hw * angle.sin() - hh * angle.cos();
+        let pt = |v: f64| fmt_num(v / 12_700.0, 3);
+        t.push_str(&format!(" translate ({}pt {}pt)", pt(x), pt(y)));
+    }
+    format!(r#" draw:transform="{t}""#)
 }
 
 /// Graphic style attributes and frame attributes placing a picture or shape (ODF 1.3 Part 3,
@@ -852,16 +1180,16 @@ fn placement(img: &bo_model::Image) -> (String, String) {
                 r#" style:run-through="foreground""#
             });
         }
-        place = format!(
-            r#" text:anchor-type="paragraph" svg:x="{}" svg:y="{}""#,
-            emu(a.x),
-            emu(a.y)
-        );
+        place = r#" text:anchor-type="paragraph""#.to_owned();
+        if img.rotation == 0 {
+            place.push_str(&format!(r#" svg:x="{}" svg:y="{}""#, emu(a.x), emu(a.y)));
+        }
     } else {
         // §20.387 an inline picture sits on the baseline.
         g.push_str(r#" style:vertical-pos="top" style:vertical-rel="baseline""#);
         place.push_str(r#" text:anchor-type="as-char""#);
     }
+    place.push_str(&turned(img));
     (g, place)
 }
 
@@ -973,38 +1301,6 @@ fn change_info(i: &bo_model::RevisionInfo) -> String {
     )
 }
 
-/// `office:annotation` (ODF 1.3 Part 3, §14.1) of comment `c`: author (`dc:creator`), date
-/// (`dc:date`), initials (`meta:creator-initials`) and its text, one `text:p` per paragraph.
-fn annotation_xml(c: &bo_model::Comment, name: Option<&str>) -> String {
-    let mut x = String::from("<office:annotation");
-    if let Some(n) = name {
-        x.push_str(&format!(r#" office:name="{}""#, escape(n)));
-    }
-    x.push('>');
-    if !c.author.is_empty() {
-        x.push_str(&format!("<dc:creator>{}</dc:creator>", escape(&c.author)));
-    }
-    // xsd:dateTime: Word's `2026-12-01T10:00:00Z` form.
-    if let Some(d) = c
-        .date
-        .as_deref()
-        .filter(|d| d.len() >= 19 && d.as_bytes()[10] == b'T')
-    {
-        x.push_str(&format!("<dc:date>{}</dc:date>", escape(d)));
-    }
-    if let Some(i) = c.initials.as_deref().filter(|i| !i.is_empty()) {
-        x.push_str(&format!(
-            "<meta:creator-initials>{}</meta:creator-initials>",
-            escape(i)
-        ));
-    }
-    for line in c.text().split('\n') {
-        x.push_str(&format!("<text:p>{}</text:p>", escape(line)));
-    }
-    x.push_str("</office:annotation>");
-    x
-}
-
 /// Write a paragraph's runs, encoding white space so that a reader applying
 /// the collapsing rules of ODF 1.3 Part 3, §6.1.2 recovers it exactly.
 /// Pieces of a paragraph written beforehand, in the order of their marks in the runs.
@@ -1024,6 +1320,31 @@ struct Written<'a> {
     /// Change marks written before run `i` (`runs.len()`: at the end); deleted runs
     /// (`del`) are not written.
     changes: &'a [(usize, String)],
+}
+
+/// (run, item) of the starts and ends of the content controls that begin and end in `runs`;
+/// one around several paragraphs has no element in ODF.
+fn paired_controls(runs: &[bo_model::Run]) -> std::collections::HashSet<(usize, usize)> {
+    let mut open = Vec::new();
+    let mut out = std::collections::HashSet::new();
+    for (ri, r) in runs
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.props.del.is_none())
+    {
+        for (ci, c) in r.content.iter().enumerate() {
+            match c {
+                RunContent::ControlStart(_) => open.push((ri, ci)),
+                RunContent::ControlEnd(_) => {
+                    if let Some(start) = open.pop() {
+                        out.extend([start, (ri, ci)]);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    out
 }
 
 fn write_inline(
@@ -1047,6 +1368,8 @@ fn write_inline(
     let mut markup = 0usize;
     let mut shape = 0usize;
     let mut group = 0usize;
+    let mut form_point = false;
+    let controls = paired_controls(runs);
     // The note's own number mark is drawn by the reader from text:note-citation: the mark and
     // the space after it are not written.
     let mut after_mark = false;
@@ -1061,7 +1384,7 @@ fn write_inline(
             continue;
         }
         atoms.push(Atom::Run(&r.props));
-        for c in &r.content {
+        for (ci, c) in r.content.iter().enumerate() {
             let mark = matches!(c, RunContent::NoteMark);
             match c {
                 RunContent::Text(t) => {
@@ -1099,8 +1422,72 @@ fn write_inline(
                 RunContent::LineBreak => atoms.push(Atom::LineBreak),
                 RunContent::Field { instr, cached, .. } => match odf_field(instr) {
                     Some((open, tag)) => atoms.push(Atom::Field(open, tag, cached)),
-                    None => atoms.extend(cached.chars().map(Atom::Char)),
+                    // Any other field: its code in marks around its result.
+                    None => {
+                        if let Some((name, format)) = fields::sequence(instr) {
+                            // §7.4.13 text:sequence
+                            atoms.push(Atom::Field(
+                                format!(
+                                    r#"<text:sequence text:name="{0}" text:formula="ooow:{0}+1" style:num-format="{format}">"#,
+                                    escape(name)
+                                ),
+                                "sequence",
+                                cached,
+                            ));
+                        } else {
+                            atoms.push(Atom::Mark(fields::code_start(instr) + fields::SEPARATOR));
+                            atoms.extend(cached.chars().map(|c| match c {
+                                '\t' => Atom::Tab,
+                                '\n' => Atom::LineBreak,
+                                c => Atom::Char(c),
+                            }));
+                            atoms.push(Atom::Mark(fields::END.into()));
+                        }
+                    }
                 },
+                RunContent::NoBreakHyphen => atoms.push(Atom::Char('\u{2011}')),
+                RunContent::SoftHyphen => atoms.push(Atom::Char('\u{AD}')),
+                RunContent::Opaque(_) if fields::fld_char(c).is_some() => {
+                    atoms.push(Atom::Mark(match fields::fld_char(c) {
+                        Some("begin") => {
+                            let rest = runs[ri + 1..]
+                                .iter()
+                                .filter(|r| r.props.del.is_none())
+                                .flat_map(|r| &r.content);
+                            fields::code_start(&fields::code_of(
+                                r.content[ci + 1..].iter().chain(rest),
+                            ))
+                        }
+                        Some("separate") => fields::SEPARATOR.into(),
+                        _ => fields::END.into(),
+                    }));
+                }
+                RunContent::FormField(f) => {
+                    let next = r.content[ci + 1..]
+                        .iter()
+                        .chain(runs[ri + 1..].iter().flat_map(|r| &r.content))
+                        .next();
+                    form_point = matches!(next, Some(RunContent::FormEnd))
+                        && !matches!(f.kind, bo_model::form::FormFieldKind::Text(_));
+                    atoms.push(Atom::Mark(fields::form_start(f, form_point)));
+                }
+                RunContent::FormEnd => {
+                    if !std::mem::take(&mut form_point) {
+                        atoms.push(Atom::Mark(fields::END.into()));
+                    }
+                }
+                RunContent::ControlStart(cc) => {
+                    if controls.contains(&(ri, ci)) {
+                        atoms.push(Atom::Control(fields::control_start(cc)));
+                        atoms.push(Atom::Run(&r.props));
+                    }
+                }
+                RunContent::ControlEnd(_) => {
+                    if controls.contains(&(ri, ci)) {
+                        atoms.push(Atom::Control(fields::CONTROL_END.into()));
+                        atoms.push(Atom::Run(&r.props));
+                    }
+                }
                 RunContent::Image(img) if img.shape.is_some() => {
                     atoms.push(Atom::Shape(
                         img,
@@ -1224,7 +1611,25 @@ fn write_inline(
             Atom::Note(xml) => {
                 flush(out, &mut spaces);
                 out.push_str(xml);
-                ws = false;
+                // Other applications drop a space after a mark at the start of a paragraph.
+                ws = true;
+            }
+            Atom::Mark(xml) => {
+                flush(out, &mut spaces);
+                out.push_str(xml);
+                // Other applications drop a space after a mark at the start of a paragraph.
+                ws = true;
+            }
+            Atom::Control(xml) => {
+                flush(out, &mut spaces);
+                if std::mem::take(&mut open_span) {
+                    out.push_str("</text:span>");
+                }
+                if open_link.take().is_some() {
+                    out.push_str("</text:a>");
+                }
+                out.push_str(xml);
+                ws = true;
             }
             Atom::Field(open, tag, cached) => {
                 flush(out, &mut spaces);
@@ -1242,13 +1647,16 @@ fn write_inline(
     }
 }
 
-#[derive(Hash, PartialEq, Eq, Clone)]
+#[derive(Default, Hash, PartialEq, Eq, Clone)]
 struct ParaKey {
     /// Common style the automatic one is based on (`None`: "Standard").
     style: Option<String>,
     props: ParaProps,
     master: Option<String>,
-    break_after: bool,
+    /// §20.184 fo:break-after: `page` or `column`.
+    break_after: Option<&'static str>,
+    /// Text of a paragraph without any (ECMA-376 Part 1, §17.3.1.29): the height of its line.
+    mark: RunProps,
     /// §20.334 text:line-number: line numbering restarts at this number.
     line_number: Option<u32>,
     /// §17.9 style:drop-cap of the paragraph.
@@ -1298,6 +1706,37 @@ fn style_names(doc: &Document, kind: StyleKind) -> HashMap<String, String> {
     names
 }
 
+/// The run properties of the style `s` as they are written: a shift is a share of the size.
+fn style_run(doc: &Document, s: &bo_model::Style) -> RunProps {
+    let mut run = with_real_fonts(&s.rpr, &doc.theme_fonts);
+    // A font name is written for every script: those the style inherits with the one it sets.
+    // A theme font without a name (ECMA-376 Part 1, §20.1.4.1.16) is the Latin one.
+    let r = &s.rpr;
+    let own = [
+        &r.font,
+        &r.font_east_asia,
+        &r.font_cs,
+        &r.theme_ascii,
+        &r.theme_east_asia,
+        &r.theme_cs,
+    ];
+    if own.iter().any(|f| f.is_some()) {
+        let all = doc.styles.resolve_paragraph(&s.id).1;
+        let all = with_real_fonts(&all.inherit(&doc.default_run), &doc.theme_fonts);
+        run.font_east_asia = all.font_east_asia.or_else(|| all.font.clone());
+        run.font_cs = all.font_cs.or(all.font);
+    }
+    if run.position.is_some() && run.size.is_none() {
+        run.size = doc
+            .styles
+            .resolve_paragraph(&s.id)
+            .1
+            .size
+            .or(doc.default_run.size);
+    }
+    run
+}
+
 /// The document's character styles as common text styles (ODF 1.3 Part 3, §16.2 `style:style`).
 fn common_text_styles(doc: &Document, names: &HashMap<String, String>) -> String {
     let mut out = String::new();
@@ -1314,8 +1753,7 @@ fn common_text_styles(doc: &Document, names: &HashMap<String, String>) -> String
         if let Some(p) = parent.filter(|p| *p != name) {
             attrs.push_str(&format!(r#" style:parent-style-name="{}""#, escape(p)));
         }
-        let mut run = s.rpr.clone();
-        run.font = real_font(&s.rpr, &doc.theme_fonts);
+        let run = style_run(doc, s);
         out.push_str(&format!(
             r#"<style:style style:name="{}" style:family="text"{attrs}><style:text-properties{}/></style:style>"#,
             escape(name),
@@ -1367,14 +1805,14 @@ fn common_styles(doc: &Document, names: &HashMap<String, String>) -> String {
                 .inherit(&doc.default_para)
         };
         let tabs = written_tabs(&resolved(Some(&s.id)), &resolved(s.based_on.as_ref()));
-        let mut run = s.rpr.clone();
-        run.font = real_font(&s.rpr, &doc.theme_fonts);
+        let run = style_run(doc, s);
         out.push_str(&format!(
-            r#"<style:style style:name="{}" style:family="paragraph"{attrs}><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}/></style:style>"#,
+            r#"<style:style style:name="{}" style:family="paragraph"{attrs}><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}{}/></style:style>"#,
             escape(name),
             para_attrs(&s.ppr),
             tab_stops(tabs.as_ref()),
-            text_attrs(&run)
+            text_attrs(&run),
+            hyphenate(&s.ppr)
         ));
     }
     out
@@ -1422,6 +1860,11 @@ struct Ctx<'a> {
     common_lists: std::collections::HashSet<i32>,
     /// Lists already started (a later one with the same id continues their numbering).
     lists_used: std::collections::HashSet<i32>,
+    /// Definition → the last list numbered with it (its `xml:id`).
+    list_ids: HashMap<i32, String>,
+    /// Numbering instance of the last list.
+    last_list: Option<i32>,
+    list_count: usize,
     /// The paragraph being written is in a list (its level's indents come from the list style).
     list_open: bool,
     /// Prefix of the style names (`M` for headers and footers, in styles.xml).
@@ -1431,11 +1874,19 @@ struct Ctx<'a> {
     endnotes: usize,
     /// Comments whose range start is written (their reference mark adds nothing).
     comments_started: std::collections::HashSet<i32>,
-    /// `text:changed-region`s of tracked changes (content.xml only; elsewhere the changes are
-    /// written accepted).
+    /// `text:changed-region`s of tracked changes not written yet (of the body, or of one
+    /// header or footer: each has its own §5.5.2 text:tracked-changes).
     changes: Vec<String>,
+    /// Changes numbered so far.
+    change_count: usize,
+    /// A paragraph follows the one being written.
+    next_is_para: bool,
+    /// Change whose `text:change-end` the next paragraph begins with.
+    joined: Option<String>,
     /// Bookmarks started in the body: `w:id` → name.
     bookmarks: HashMap<String, String>,
+    /// Sequences of the numbered fields written (§7.4.12 text:sequence-decl).
+    sequences: std::collections::BTreeSet<String>,
 }
 
 /// Open `text:list` elements of a run of list paragraphs.
@@ -1504,7 +1955,7 @@ impl Ctx<'_> {
         if key == RunProps::default() {
             return None;
         }
-        self.add_font(key.font.as_ref());
+        self.add_fonts(&key);
         if let Some(n) = self.text_styles.get(&key) {
             return Some(n.clone());
         }
@@ -1512,6 +1963,13 @@ impl Ctx<'_> {
         self.text_styles.insert(key.clone(), name.clone());
         self.text_order.push(key);
         Some(name)
+    }
+
+    /// Declares the fonts of `r` (real names).
+    fn add_fonts(&mut self, r: &RunProps) {
+        for f in [&r.font, &r.font_east_asia, &r.font_cs] {
+            self.add_font(f.as_ref());
+        }
     }
 
     fn add_font(&mut self, f: Option<&String>) {
@@ -1585,6 +2043,10 @@ impl Ctx<'_> {
                         None => list.close(out),
                     }
                     self.list_open = list.num.is_some();
+                    self.next_is_para = matches!(
+                        blocks.get(bi + 1 + usize::from(skip)),
+                        Some(Block::Paragraph(_))
+                    );
                     self.paragraph(out, p, master, tp);
                     self.list_open = false;
                 }
@@ -1627,17 +2089,30 @@ impl Ctx<'_> {
         if list.num != Some(n.num_id) {
             list.close(out);
             self.list_style(n.num_id);
-            // §19.866 text:continue-numbering: a list interrupted by other paragraphs goes on.
-            let cont = if self.lists_used.contains(&n.num_id) {
-                r#" text:continue-numbering="true""#
-            } else {
-                ""
+            // ECMA-376 Part 1, §17.9.15: the instances of one definition count together,
+            // unless the first use of one starts again (§17.9.26 startOverride).
+            let num = self.doc.numbering.nums.iter().find(|x| x.id == n.num_id);
+            let restarts = self.lists_used.insert(n.num_id)
+                && num.is_some_and(|x| !x.start_overrides.is_empty());
+            let definition = num.map_or(n.num_id, |x| x.abstract_id);
+            let cont = match self.list_ids.get(&definition).filter(|_| !restarts) {
+                // §19.786 text:continue-numbering: a list interrupted by other paragraphs.
+                Some(_) if self.last_list == Some(n.num_id) => {
+                    r#" text:continue-numbering="true""#.to_owned()
+                }
+                // §19.785 text:continue-list: one interrupted by other lists.
+                Some(id) => format!(r#" text:continue-list="{id}""#),
+                None => String::new(),
             };
-            self.lists_used.insert(n.num_id);
+            self.list_count += 1;
+            // §19.920 xml:id
+            let id = format!("{}list{}", self.prefix, self.list_count);
             out.push_str(&format!(
-                r#"<text:list text:style-name="{}"{cont}>"#,
+                r#"<text:list xml:id="{id}" text:style-name="{}"{cont}>"#,
                 self.list_name(n.num_id)
             ));
+            self.list_ids.insert(definition, id);
+            self.last_list = Some(n.num_id);
             list.num = Some(n.num_id);
             list.items.push(false);
         }
@@ -1706,6 +2181,12 @@ impl Ctx<'_> {
             };
             // §19.880 label alignment: the level's indents and the tab after its label.
             let left = level.ppr.indent_left.unwrap_or_default();
+            let tab = level
+                .ppr
+                .tabs
+                .iter()
+                .flatten()
+                .find(|t| matches!(t.align, TabAlign::Left) && t.pos.0 > 0);
             let first = level.ppr.indent_first_line.unwrap_or_default();
             let followed = match level.suffix.as_str() {
                 "space" => "space",
@@ -1714,7 +2195,7 @@ impl Ctx<'_> {
             };
             let props = format!(
                 r#"<style:list-level-properties text:list-level-position-and-space-mode="label-alignment"><style:list-level-label-alignment text:label-followed-by="{followed}" text:list-tab-stop-position="{}" fo:text-indent="{}" fo:margin-left="{}"/></style:list-level-properties>"#,
-                fmt_pt(left),
+                fmt_pt(tab.map_or(left, |t| t.pos)),
                 fmt_pt(first),
                 fmt_pt(left)
             );
@@ -1729,11 +2210,18 @@ impl Ctx<'_> {
                 let (prefix, shown, suffix) = number_label(&level.text, ilvl);
                 let format = num_format(&level.format);
                 let start = doc.numbering.start(r);
-                let shown = if shown > 1 {
+                let mut shown = if shown > 1 {
                     format!(r#" text:display-levels="{shown}""#)
                 } else {
                     String::new()
                 };
+                // ECMA-376 Part 1, §17.9.4 isLgl and §17.9.10 lvlRestart: not in ODF.
+                if level.is_lgl {
+                    shown.push_str(r#" bo:legal="true""#);
+                }
+                if let Some(k) = level.restart {
+                    shown.push_str(&format!(r#" bo:restart="{k}""#));
+                }
                 let start = if start == 1 {
                     String::new()
                 } else {
@@ -1751,19 +2239,15 @@ impl Ctx<'_> {
         self.lists.push_str(&xml);
     }
 
-    /// A paragraph with its effective formatting (ECMA-376 Part 1, §17.7.2: document
-    /// defaults, the table style's, the paragraph style's, the list level's, then direct
-    /// formatting) written where it differs from its named style (the common style that is the
-    /// parent of the automatic one).
-    fn paragraph(
-        &mut self,
-        out: &mut String,
-        p: &bo_model::Paragraph,
-        master: Option<String>,
+    /// What paragraph properties `props` come to (effective), what of it is not the named
+    /// style's, and the run properties the paragraph's runs start from.
+    fn resolved(
+        &self,
+        props: &ParaProps,
         tp: Option<&ParaProps>,
-    ) {
+    ) -> (ParaProps, ParaProps, RunProps) {
         let doc = self.doc;
-        let style_id = p.props.style.clone().or_else(|| {
+        let style_id = props.style.clone().or_else(|| {
             doc.styles
                 .default_of(StyleKind::Paragraph)
                 .map(|s| s.id.clone())
@@ -1777,7 +2261,7 @@ impl Ctx<'_> {
             |tp| tp.inherit(&doc.default_para),
         );
         let mut eff = style_para.inherit(&base);
-        let num = p.props.num.or_else(|| {
+        let num = props.num.or_else(|| {
             let n = eff.num?;
             Some(match &style_id {
                 Some(id) => doc.numbering.level_for_style(n, id),
@@ -1803,26 +2287,54 @@ impl Ctx<'_> {
                 }
             }
         }
-        let eff = p.props.inherit(&eff);
-        let run_base = style_run.inherit(&doc.default_run);
-        // Tracked changes are kept in content.xml (§5.5); in styles.xml the deleted runs are
-        // left out (the changes accepted).
-        let track = self.prefix.is_empty();
+        let eff = props.inherit(&eff);
+        let mut written = written_para(&eff, &defaults);
+        // The tab stop of a list level is in its list style.
+        let of_style = style_para.inherit(&doc.default_para);
+        let own_tabs = ParaProps {
+            tabs: props.inherit(&of_style).tabs,
+            indent_left: eff.indent_left,
+            ..ParaProps::default()
+        };
+        written.tabs = written_tabs(&own_tabs, &of_style);
+        (eff, written, style_run.inherit(&doc.default_run))
+    }
+
+    /// What the properties of a run say beyond `run_base`, its character style named.
+    fn own_run(&self, r: &RunProps, run_base: &RunProps) -> RunProps {
+        let doc = self.doc;
+        let mut rp = run_base.clone();
+        if let Some(id) = &r.style {
+            rp = doc.styles.resolve_character(id).inherit(&rp);
+        }
+        // A character style is written as a common text style; its run says what differs.
+        let style = r.style.as_ref();
+        let style = style.filter(|id| self.text_names.contains_key(*id));
+        let base = if style.is_some() { &rp } else { run_base };
+        let mut props = written_run(&r.inherit(&rp), base, &doc.theme_fonts);
+        props.style = style.cloned();
+        props
+    }
+
+    /// A paragraph with its effective formatting (ECMA-376 Part 1, §17.7.2: document
+    /// defaults, the table style's, the paragraph style's, the list level's, then direct
+    /// formatting) written where it differs from its named style (the common style that is the
+    /// parent of the automatic one).
+    fn paragraph(
+        &mut self,
+        out: &mut String,
+        p: &bo_model::Paragraph,
+        master: Option<String>,
+        tp: Option<&ParaProps>,
+    ) {
+        let doc = self.doc;
+        let joined = self.joined.take();
+        let (eff, mut written, run_base) = self.resolved(&p.props, tp);
         let runs: Vec<bo_model::Run> = p
             .runs
             .iter()
-            .filter(|r| track || r.props.del.is_none())
             .map(|r| {
-                let mut rp = run_base.clone();
-                if let Some(id) = &r.props.style {
-                    rp = doc.styles.resolve_character(id).inherit(&rp);
-                }
-                // A character style is written as a common text style; its run says what differs.
-                let style = r.props.style.as_ref();
-                let style = style.filter(|id| self.text_names.contains_key(*id));
-                let base = if style.is_some() { &rp } else { &run_base };
-                let mut props = written_run(&r.props.inherit(&rp), base, &doc.theme_fonts);
-                props.style = style.cloned();
+                let mut props = self.own_run(&r.props, &run_base);
                 props.link.clone_from(&r.props.link);
                 props.ins.clone_from(&r.props.ins);
                 props.del.clone_from(&r.props.del);
@@ -1832,15 +2344,6 @@ impl Ctx<'_> {
                 }
             })
             .collect();
-        let mut written = written_para(&eff, &defaults);
-        // The tab stop of a list level is in its list style.
-        let of_style = style_para.inherit(&doc.default_para);
-        let own_tabs = ParaProps {
-            tabs: p.props.inherit(&of_style).tabs,
-            indent_left: eff.indent_left,
-            ..ParaProps::default()
-        };
-        written.tabs = written_tabs(&own_tabs, &of_style);
         if self.prefix.is_empty() && (self.lines_off || eff.suppress_line_numbers == Some(true)) {
             written.suppress_line_numbers = Some(true);
         }
@@ -1863,6 +2366,34 @@ impl Ctx<'_> {
                 fmt_pt(f.h_space)
             )
         });
+        // What a run would write only when there is one.
+        let empty = p.runs.iter().flat_map(|r| &r.content).all(|c| {
+            matches!(
+                c,
+                RunContent::PageBreak
+                    | RunContent::ColumnBreak
+                    | RunContent::Markup(_)
+                    | RunContent::CommentStart(_)
+                    | RunContent::CommentEnd(_)
+                    | RunContent::CommentRef(_)
+            )
+        });
+        let mark = match &p.props.mark_run {
+            Some(m) if empty => {
+                let w = written_run(&m.inherit(&run_base), &run_base, &doc.theme_fonts);
+                RunProps {
+                    font: w.font,
+                    font_east_asia: w.font_east_asia,
+                    font_cs: w.font_cs,
+                    size: w.size,
+                    bold: w.bold,
+                    italic: w.italic,
+                    ..RunProps::default()
+                }
+            }
+            _ => RunProps::default(),
+        };
+        self.add_fonts(&mark);
         let key = ParaKey {
             style: p
                 .props
@@ -1877,14 +2408,18 @@ impl Ctx<'_> {
             break_after: p
                 .runs
                 .iter()
-                .any(|r| r.content.iter().any(|c| matches!(c, RunContent::PageBreak))),
+                .flat_map(|r| &r.content)
+                .filter_map(|c| match c {
+                    RunContent::PageBreak => Some("page"),
+                    RunContent::ColumnBreak => Some("column"),
+                    _ => None,
+                })
+                .next_back(),
+            mark,
         };
-        let idx = *self.para_index.entry(key.clone()).or_insert_with(|| {
-            self.para_styles.push(key);
-            self.para_styles.len() - 1
-        });
+        let name = self.para_style(key);
         for r in &runs {
-            self.add_font(r.props.font.as_ref());
+            self.add_fonts(&r.props);
             let key = RunProps {
                 link: None,
                 ins: None,
@@ -1899,6 +2434,13 @@ impl Ctx<'_> {
                 self.text_order.push(key);
             }
         }
+        for c in runs.iter().flat_map(|r| &r.content) {
+            if let RunContent::Field { instr, .. } = c {
+                if let Some((name, _)) = fields::sequence(instr) {
+                    self.sequences.insert(name.to_owned());
+                }
+            }
+        }
         // §5.1.2 text:h (a paragraph with an outline level), §5.1.3 text:p
         let (tag, level) = eff
             .outline_level
@@ -1906,10 +2448,11 @@ impl Ctx<'_> {
             .map_or(("p", String::new()), |l| {
                 ("h", format!(r#" text:outline-level="{}""#, l + 1))
             });
+        let mut marks = String::new();
+        crate::odt_revision::write_mark(&mut marks, "mark-inserted", p.props.mark_ins.as_ref());
+        crate::odt_revision::write_mark(&mut marks, "mark-deleted", p.props.mark_del.as_ref());
         out.push_str(&format!(
-            r#"<text:{tag} text:style-name="{}P{}"{level}>"#,
-            self.prefix,
-            idx + 1
+            r#"<text:{tag} text:style-name="{name}"{level}{marks}>"#
         ));
         let notes: Vec<String> = p
             .runs
@@ -2017,11 +2560,30 @@ impl Ctx<'_> {
                 _ => None,
             })
             .collect();
-        let changes = if track {
-            self.change_marks(&runs)
-        } else {
-            Vec::new()
-        };
+        let mut changes = self.change_marks(&runs);
+        self.format_marks(p, tp, &run_base, &mut changes);
+        if let Some(id) = joined {
+            changes.insert(
+                0,
+                (0, format!(r#"<text:change-end text:change-id="{id}"/>"#)),
+            );
+        }
+        if self.next_is_para {
+            if let Some(m) = p
+                .props
+                .mark_ins
+                .as_ref()
+                .filter(|_| p.props.mark_del.is_none())
+            {
+                // §5.5.3: the insertion of a paragraph's end reaches into the next one.
+                let id = self.changed_region("insertion", &m.info, "");
+                changes.push((
+                    runs.len(),
+                    format!(r#"<text:change-start text:change-id="{id}"/>"#),
+                ));
+                self.joined = Some(id);
+            }
+        }
         write_inline(
             out,
             &runs,
@@ -2037,6 +2599,94 @@ impl Ctx<'_> {
             },
         );
         out.push_str(&format!("</text:{tag}>"));
+    }
+
+    /// A `text:changed-region` (§5.5.2) of `kind` without content; its id.
+    fn changed_region(&mut self, kind: &str, info: &bo_model::RevisionInfo, own: &str) -> String {
+        self.region_with(kind, info, own, "")
+    }
+
+    fn region_with(
+        &mut self,
+        kind: &str,
+        info: &bo_model::RevisionInfo,
+        own: &str,
+        body: &str,
+    ) -> String {
+        self.change_count += 1;
+        let id = format!("{}ct{}", self.prefix, self.change_count);
+        self.changes.push(format!(
+            r#"<text:changed-region text:id="{id}"><text:{kind}{own}>{}{body}</text:{kind}></text:changed-region>"#,
+            change_info(info)
+        ));
+        id
+    }
+
+    /// Marks around text whose formatting changed (§5.5.5 text:format-change, ECMA-376 Part 1,
+    /// §17.13.5.31 rPrChange) and around a paragraph whose own did (§17.13.5.29 pPrChange); the
+    /// former formatting is an automatic style.
+    fn format_marks(
+        &mut self,
+        p: &bo_model::Paragraph,
+        tp: Option<&ParaProps>,
+        run_base: &RunProps,
+        out: &mut Vec<(usize, String)>,
+    ) {
+        let mut around = |id: &str, from: usize, to: usize| {
+            out.push((
+                from,
+                format!(r#"<text:change-start text:change-id="{id}"/>"#),
+            ));
+            out.push((to, format!(r#"<text:change-end text:change-id="{id}"/>"#)));
+        };
+        if let Some(c) = &p.props.change {
+            let (_, props, _) = self.resolved(&c.old, tp);
+            let key = ParaKey {
+                style: (c.old.style.as_ref())
+                    .and_then(|id| self.style_names.get(id))
+                    .cloned(),
+                props,
+                ..ParaKey::default()
+            };
+            let mut own = format!(r#" bo:paragraph-style-name="{}""#, self.para_style(key));
+            let nums = c.old.num.zip(p.props.num);
+            if let Some((o, _)) = nums.filter(|(o, n)| o.num_id == n.num_id) {
+                // Of the list the paragraph is in.
+                own.push_str(&format!(r#" bo:list-level="{}""#, o.ilvl + 1));
+            }
+            let id = self.changed_region("format-change", &c.info, &own);
+            around(&id, 0, p.runs.len());
+        }
+        let mut i = 0;
+        while i < p.runs.len() {
+            let change =
+                |r: &bo_model::Run| r.props.change.clone().filter(|_| r.props.del.is_none());
+            let Some(c) = change(&p.runs[i]) else {
+                i += 1;
+                continue;
+            };
+            let end = p.runs[i..]
+                .iter()
+                .position(|r| change(r).as_ref() != Some(&c))
+                .map_or(p.runs.len(), |k| i + k);
+            let old = self.own_run(&c.old, run_base);
+            let own = format!(
+                r#" bo:style-name="{}""#,
+                self.text_style_name(&old).unwrap_or_default()
+            );
+            let id = self.changed_region("format-change", &c.info, &own);
+            around(&id, i, end);
+            i = end;
+        }
+    }
+
+    /// Name of the automatic paragraph style `key`.
+    fn para_style(&mut self, key: ParaKey) -> String {
+        let idx = *self.para_index.entry(key.clone()).or_insert_with(|| {
+            self.para_styles.push(key);
+            self.para_styles.len() - 1
+        });
+        format!("{}P{}", self.prefix, idx + 1)
     }
 
     /// Change marks of a paragraph's runs (§5.5.7–§5.5.9): `text:change-start` /
@@ -2056,7 +2706,7 @@ impl Ctx<'_> {
             };
             let same = |r: &bo_model::Run| {
                 if deleted {
-                    r.props.del.as_ref() == Some(mark)
+                    r.props.del.as_ref() == Some(mark) && r.props.ins == runs[i].props.ins
                 } else {
                     r.props.del.is_none() && r.props.ins.as_ref() == Some(mark)
                 }
@@ -2065,8 +2715,10 @@ impl Ctx<'_> {
                 .iter()
                 .position(|r| !same(r))
                 .map_or(runs.len(), |k| i + k);
-            let id = format!("ct{}", self.changes.len() + 1);
-            let info = change_info(&mark.info);
+            let mut own = String::new();
+            if mark.moved {
+                own.push_str(r#" bo:moved="true""#);
+            }
             if deleted {
                 let text: String = runs[i..end]
                     .iter()
@@ -2078,15 +2730,14 @@ impl Ctx<'_> {
                         _ => "",
                     })
                     .collect();
-                self.changes.push(format!(
-                    r#"<text:changed-region text:id="{id}"><text:deletion>{info}<text:p>{}</text:p></text:deletion></text:changed-region>"#,
-                    escape(&text)
-                ));
+                let mut shown = String::new();
+                crate::ods::write_text(&mut shown, &text);
+                crate::odt_revision::write_mark(&mut own, "inserted", runs[i].props.ins.as_ref());
+                let body = format!("<text:p>{shown}</text:p>");
+                let id = self.region_with("deletion", &mark.info, &own, &body);
                 out.push((i, format!(r#"<text:change text:change-id="{id}"/>"#)));
             } else {
-                self.changes.push(format!(
-                    r#"<text:changed-region text:id="{id}"><text:insertion>{info}</text:insertion></text:changed-region>"#
-                ));
+                let id = self.changed_region("insertion", &mark.info, &own);
                 out.push((i, format!(r#"<text:change-start text:change-id="{id}"/>"#)));
                 out.push((end, format!(r#"<text:change-end text:change-id="{id}"/>"#)));
             }
@@ -2133,14 +2784,15 @@ impl Ctx<'_> {
     /// The annotation written for a comment mark: range start (`kind` 0), range end (1) or
     /// reference (2, written only when the comment has no range).
     fn comment_mark(&mut self, kind: u8, id: i32) -> Option<String> {
-        let c = self.doc.comments.iter().find(|c| c.id == id)?;
+        let doc = self.doc;
+        let c = doc.comments.iter().find(|c| c.id == id)?;
         let name = format!("__Annotation__{}{id}", self.prefix);
         match kind {
             0 => {
                 if !self.comments_started.insert(id) {
                     return None;
                 }
-                Some(annotation_xml(c, Some(&name)))
+                Some(self.annotation(c, true))
             }
             1 => self.comments_started.contains(&id).then(|| {
                 format!(
@@ -2148,8 +2800,57 @@ impl Ctx<'_> {
                     escape(&name)
                 )
             }),
-            _ => (!self.comments_started.contains(&id)).then(|| annotation_xml(c, None)),
+            _ => (!self.comments_started.contains(&id)).then(|| self.annotation(c, false)),
         }
+    }
+
+    /// §14.1 office:annotation: author, date, initials and paragraphs of a comment; `named`:
+    /// its text goes on to an office:annotation-end.
+    fn annotation(&mut self, c: &bo_model::Comment, named: bool) -> String {
+        let name = |id: i32| format!("__Annotation__{}{id}", self.prefix);
+        let mut x = String::from("<office:annotation");
+        let key = if named { "office:name" } else { "bo:name" };
+        x.push_str(&format!(r#" {key}="{}""#, name(c.id)));
+        if c.done {
+            x.push_str(r#" loext:resolved="true""#);
+        }
+        // The comment it answers (`w15:paraIdParent`, [MS-DOCX] §2.5.4.1 commentEx).
+        if let Some(parent) = c.parent_para_id.as_ref().and_then(|p| {
+            let same = |o: &&bo_model::Comment| o.para_id.as_ref() == Some(p);
+            self.doc.comments.iter().find(same)
+        }) {
+            x.push_str(&format!(r#" loext:parent-name="{}""#, name(parent.id)));
+        }
+        x.push('>');
+        if !c.author.is_empty() {
+            x.push_str(&format!("<dc:creator>{}</dc:creator>", escape(&c.author)));
+        }
+        // xsd:dateTime: the `2026-12-01T10:00:00Z` form.
+        if let Some(d) = c
+            .date
+            .as_deref()
+            .filter(|d| d.len() >= 19 && d.as_bytes()[10] == b'T')
+        {
+            x.push_str(&format!("<dc:date>{}</dc:date>", escape(d)));
+        }
+        if let Some(i) = c.initials.as_deref().filter(|i| !i.is_empty()) {
+            x.push_str(&format!(
+                "<meta:creator-initials>{}</meta:creator-initials>",
+                escape(i)
+            ));
+        }
+        // Its content model has paragraphs and lists only.
+        let paras: Vec<Block> = c
+            .blocks
+            .iter()
+            .filter(|b| matches!(b, Block::Paragraph(_)))
+            .cloned()
+            .collect();
+        let open = std::mem::replace(&mut self.list_open, false);
+        self.blocks(&mut x, &paras, None, None, 1);
+        self.list_open = open;
+        x.push_str("</office:annotation>");
+        x
     }
 
     /// A footnote or endnote (ODF 1.3 Part 3, §6.3 `text:note`), numbered in order.
@@ -2201,6 +2902,20 @@ impl Ctx<'_> {
         let rel = rel
             .map(|r| format!(r#" style:rel-width="{r}%""#))
             .unwrap_or_default();
+        // A preferred width that is not that of the columns, or none, is named for the way back.
+        let own_width = match t.props.width {
+            None | Some(TableWidth::Auto) => r#" bo:width="auto""#.to_owned(),
+            Some(TableWidth::Dxa(w)) if w.0 <= 0 => r#" bo:width="auto""#.to_owned(),
+            Some(TableWidth::Dxa(w)) if w.0 != width => format!(r#" bo:width="{}""#, fmt_pt(w)),
+            Some(_) => String::new(),
+        };
+        // §20.404.7 style:writing-mode: columns from the right (ECMA-376 Part 1, §17.4.1
+        // bidiVisual).
+        let mode = if right_to_left(t) {
+            r#" style:writing-mode="rl-tb""#
+        } else {
+            ""
+        };
         let align = match t.props.align {
             Some(Alignment::Center) => "center",
             Some(Alignment::Right) => "right",
@@ -2228,12 +2943,18 @@ impl Ctx<'_> {
             .map(|i| format!(r#" fo:margin-left="{}""#, fmt_pt(bo_model::Twips(i))))
             .unwrap_or_default();
         self.table_styles.push_str(&format!(
-            r#"<style:style style:name="{name}" style:family="table"{master}><style:table-properties style:width="{}"{rel} table:align="{align}"{margin}{page_number}/></style:style>"#,
+            r#"<style:style style:name="{name}" style:family="table"{master}><style:table-properties style:width="{}"{rel}{own_width}{mode} table:align="{align}"{margin}{page_number}/></style:style>"#,
             fmt_pt(bo_model::Twips(width))
         ));
         out.push_str(&format!(
             r#"<table:table table:name="{name}" table:style-name="{name}">"#
         ));
+        // §9.1.13 table:title, §9.1.14 table:desc
+        for (tag, x) in [("title", &t.props.caption), ("desc", &t.props.description)] {
+            if let Some(x) = x {
+                out.push_str(&format!("<table:{tag}>{}</table:{tag}>", escape(x)));
+            }
+        }
         for (i, w) in columns.iter().enumerate() {
             // §17.16 style:table-column-properties
             self.table_styles.push_str(&format!(
@@ -2277,22 +2998,35 @@ impl Ctx<'_> {
                 // §20.200 fo:keep-together
                 row_attrs.push_str(r#" fo:keep-together="always""#);
             }
+            let mut changes = String::new();
+            crate::odt_revision::write_row(&mut changes, &row.props);
             if row_attrs.is_empty() {
-                out.push_str("<table:table-row>");
+                out.push_str(&format!("<table:table-row{changes}>"));
             } else {
                 self.table_styles.push_str(&format!(
                     r#"<style:style style:name="{name}.R{0}" style:family="table-row"><style:table-row-properties{row_attrs}/></style:style>"#,
                     ri + 1
                 ));
                 out.push_str(&format!(
-                    r#"<table:table-row table:style-name="{name}.R{}">"#,
+                    r#"<table:table-row table:style-name="{name}.R{}"{changes}>"#,
                     ri + 1
                 ));
             }
             for (cell, &(start, span)) in row.cells.iter().zip(sp) {
+                let old = cell.props.change.as_ref().map(|c| {
+                    let old = bo_model::Cell {
+                        props: c.old.clone(),
+                        blocks: Vec::new(),
+                    };
+                    let b = c.old.borders.clone().unwrap_or_default();
+                    self.cell_style(t, &old, &[b.top, b.bottom, b.left, b.right])
+                });
+                let mut changes = String::new();
+                crate::odt_revision::write_cell(&mut changes, &cell.props, old.as_deref());
                 if cell.props.v_merge == Some(bo_model::VMerge::Continue) {
                     for _ in 0..span {
-                        out.push_str("<table:covered-table-cell/>");
+                        out.push_str(&format!("<table:covered-table-cell{changes}/>"));
+                        changes.clear();
                     }
                     continue;
                 }
@@ -2344,7 +3078,9 @@ impl Ctx<'_> {
                     ),
                 ];
                 let style = self.cell_style(t, cell, &borders);
-                out.push_str(&format!(r#"<table:table-cell table:style-name="{style}""#));
+                out.push_str(&format!(
+                    r#"<table:table-cell table:style-name="{style}"{changes}"#
+                ));
                 if span > 1 {
                     out.push_str(&format!(r#" table:number-columns-spanned="{span}""#));
                 }
@@ -2390,6 +3126,9 @@ impl Ctx<'_> {
             };
             a.push_str(&format!(r#" style:vertical-align="{v}""#));
         }
+        if let Some(d) = cell.props.text_direction {
+            a.push_str(cell_direction(d));
+        }
         for (side, b) in ["top", "bottom", "left", "right"].iter().zip(borders) {
             // §20.176 fo:border-*
             a.push_str(&format!(
@@ -2425,16 +3164,49 @@ impl Ctx<'_> {
     }
 }
 
+/// ECMA-376 Part 1, §17.4.1 bidiVisual, kept among the unknown properties.
+fn right_to_left(t: &Table) -> bool {
+    t.props.unknown.iter().any(|r| {
+        r.xml.contains("bidiVisual")
+            && !["\"0\"", "\"false\"", "\"off\""]
+                .iter()
+                .any(|off| r.xml.contains(off))
+    })
+}
+
+/// §20.404.6 style:writing-mode of a cell (ECMA-376 Part 1, §17.4.72 textDirection). Lines read
+/// upwards have no value in ODF 1.3; `loext:` has the one other producers write. What the
+/// East Asian characters do is named for the way back.
+fn cell_direction(d: bo_model::TextDirection) -> &'static str {
+    use bo_model::TextDirection as D;
+    match d {
+        D::LrTb => "",
+        D::TbRl => r#" style:writing-mode="tb-rl""#,
+        D::BtLr => r#" style:writing-mode="tb-rl" loext:writing-mode="bt-lr""#,
+        D::TbLrV => r#" style:writing-mode="tb-lr""#,
+        D::LrTbV => r#" style:writing-mode="lr-tb" bo:text-direction="lrTbV""#,
+        D::TbRlV => r#" style:writing-mode="tb-rl" bo:text-direction="tbRlV""#,
+    }
+}
+
+/// The line of ECMA-376 Part 1, §17.18.2 `ST_Border` a border comes back as from ODF.
+fn border_style(b: &Border) -> &'static str {
+    match b.style.as_str() {
+        "double" => "double",
+        "dotted" => "dotted",
+        "dashed" | "dashSmallGap" | "dotDash" | "dotDotDash" => "dashed",
+        _ => "single",
+    }
+}
+
 /// `fo:border` value of a border line (§20.176): width, style, colour; `none` when absent.
 fn border_value(b: Option<&Border>) -> String {
     let Some(b) = b.filter(|b| b.is_visible()) else {
         return "none".into();
     };
-    let style = match b.style.as_str() {
-        "double" => "double",
-        "dotted" => "dotted",
-        "dashed" | "dashSmallGap" | "dotDash" | "dotDotDash" => "dashed",
-        _ => "solid",
+    let style = match border_style(b) {
+        "single" => "solid",
+        style => style,
     };
     // `auto` (§17.18.2) is drawn black.
     let c = b.color.unwrap_or(bo_model::Color { r: 0, g: 0, b: 0 });
@@ -2553,6 +3325,12 @@ fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
         ),
         keep_next: own(eff.keep_next.as_ref(), base.keep_next.as_ref()),
         keep_lines: own(eff.keep_lines.as_ref(), base.keep_lines.as_ref()),
+        widow_control: own(eff.widow_control.as_ref(), base.widow_control.as_ref()),
+        bidi: own(eff.bidi.as_ref(), base.bidi.as_ref()),
+        suppress_auto_hyphens: own(
+            eff.suppress_auto_hyphens.as_ref(),
+            base.suppress_auto_hyphens.as_ref(),
+        ),
         contextual_spacing: own(
             eff.contextual_spacing.as_ref(),
             base.contextual_spacing.as_ref(),
@@ -2565,22 +3343,45 @@ fn written_para(eff: &ParaProps, base: &ParaProps) -> ParaProps {
 
 /// The run properties the ODT writer writes (`text_attrs`) where `eff` differs from `base`.
 fn written_run(eff: &RunProps, base: &RunProps, fonts: &ThemeFonts) -> RunProps {
+    let (eff, base) = (with_real_fonts(eff, fonts), with_real_fonts(base, fonts));
+    // Attributes that say several things at once are written with all of them.
+    let same_fonts = (&eff.font, &eff.font_east_asia, &eff.font_cs)
+        == (&base.font, &base.font_east_asia, &base.font_cs);
+    let same_line = (eff.underline, eff.underline_color) == (base.underline, base.underline_color);
+    let same_strike = (eff.strike, eff.double_strike) == (base.strike, base.double_strike);
+    let same_relief = (eff.emboss, eff.imprint) == (base.emboss, base.imprint);
+    let position = own(eff.position.as_ref(), base.position.as_ref())
+        .or_else(|| eff.position.filter(|p| *p != 0 && eff.size != base.size));
     RunProps {
-        font: own(
-            real_font(eff, fonts).as_ref(),
-            real_font(base, fonts).as_ref(),
-        ),
+        font: eff.font.filter(|_| !same_fonts),
+        font_east_asia: eff.font_east_asia.filter(|_| !same_fonts),
+        font_cs: eff.font_cs.filter(|_| !same_fonts),
         vert_align: own(eff.vert_align.as_ref(), base.vert_align.as_ref()),
         highlight: own(eff.highlight.as_ref(), base.highlight.as_ref()),
         shading: own(eff.shading.as_ref(), base.shading.as_ref()),
-        size: own(eff.size.as_ref(), base.size.as_ref()),
+        size: own(eff.size.as_ref(), base.size.as_ref())
+            .or(eff.size.filter(|_| position.is_some())),
         bold: own(eff.bold.as_ref(), base.bold.as_ref()),
         italic: own(eff.italic.as_ref(), base.italic.as_ref()),
-        underline: own(eff.underline.as_ref(), base.underline.as_ref()),
-        strike: own(eff.strike.as_ref(), base.strike.as_ref()),
+        underline: eff.underline.filter(|_| !same_line),
+        underline_color: eff.underline_color.filter(|_| !same_line),
+        strike: eff.strike.filter(|_| !same_strike),
+        double_strike: eff.double_strike.filter(|_| !same_strike),
         caps: own(eff.caps.as_ref(), base.caps.as_ref()),
         small_caps: own(eff.small_caps.as_ref(), base.small_caps.as_ref()),
         color: own(eff.color.as_ref(), base.color.as_ref()),
+        spacing: own(eff.spacing.as_ref(), base.spacing.as_ref()),
+        kern: own(eff.kern.as_ref(), base.kern.as_ref()),
+        scale: own(eff.scale.as_ref(), base.scale.as_ref()),
+        hidden: own(eff.hidden.as_ref(), base.hidden.as_ref()),
+        outline: own(eff.outline.as_ref(), base.outline.as_ref()),
+        shadow: own(eff.shadow.as_ref(), base.shadow.as_ref()),
+        emboss: eff.emboss.filter(|_| !same_relief),
+        imprint: eff.imprint.filter(|_| !same_relief),
+        lang: own(eff.lang.as_ref(), base.lang.as_ref()),
+        no_proof: own(eff.no_proof.as_ref(), base.no_proof.as_ref()),
+        effects: own(eff.effects.as_ref(), base.effects.as_ref()),
+        position,
         ..RunProps::default()
     }
 }
@@ -2644,12 +3445,19 @@ impl<'a> Ctx<'a> {
                 .filter_map(|s| Some(style_num(doc, s)?.num_id))
                 .collect(),
             lists_used: std::collections::HashSet::new(),
+            list_ids: HashMap::new(),
+            last_list: None,
+            list_count: 0,
             list_open: false,
             prefix,
             footnotes: 0,
             endnotes: 0,
             comments_started: std::collections::HashSet::new(),
             changes: Vec::new(),
+            change_count: 0,
+            next_is_para: false,
+            joined: None,
+            sequences: std::collections::BTreeSet::new(),
             bookmarks: HashMap::new(),
         }
     }
@@ -2670,12 +3478,16 @@ impl<'a> Ctx<'a> {
             if let Some(n) = k.master.as_ref().and_then(|m| self.page_numbers.get(m)) {
                 attrs.push_str(&format!(r#" style:page-number="{n}""#));
             }
-            if k.break_after {
-                // §20.183 fo:break-after
-                attrs.push_str(r#" fo:break-after="page""#);
+            if let Some(b) = k.break_after {
+                // §20.184 fo:break-after
+                attrs.push_str(&format!(r#" fo:break-after="{b}""#));
+            }
+            let mut text = text_attrs(&k.mark) + &hyphenate(&k.props);
+            if !text.is_empty() {
+                text = format!("<style:text-properties{text}/>");
             }
             out.push_str(&format!(
-                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="{}"{master}><style:paragraph-properties{attrs}>{}{}</style:paragraph-properties></style:style>"#,
+                r#"<style:style style:name="{}P{}" style:family="paragraph" style:parent-style-name="{}"{master}><style:paragraph-properties{attrs}>{}{}</style:paragraph-properties>{text}</style:style>"#,
                 self.prefix,
                 i + 1,
                 escape(k.style.as_deref().unwrap_or("Standard")),
@@ -2703,28 +3515,90 @@ impl<'a> Ctx<'a> {
         out
     }
 
+    /// What comes before the text of a body, header or footer: `text:tracked-changes`
+    /// (ODF 1.3 Part 3, §5.5.2) and the declarations of its fields.
+    fn prelude(&mut self) -> String {
+        let changes = std::mem::take(&mut self.changes);
+        let mut out = String::new();
+        if !changes.is_empty() {
+            out = format!(
+                "<text:tracked-changes>{}</text:tracked-changes>",
+                changes.concat()
+            );
+        }
+        out + &self.sequence_decls()
+    }
+
+    /// `text:sequence-decls` (ODF 1.3 Part 3, §7.4.11) of the sequences written since the last.
+    fn sequence_decls(&mut self) -> String {
+        if self.sequences.is_empty() {
+            return String::new();
+        }
+        let mut decls = String::new();
+        for n in std::mem::take(&mut self.sequences) {
+            decls.push_str(&format!(
+                r#"<text:sequence-decl text:display-outline-level="0" text:name="{}"/>"#,
+                escape(&n)
+            ));
+        }
+        format!("<text:sequence-decls>{decls}</text:sequence-decls>")
+    }
+
     /// Blocks of a header or footer (`style:header`…, ODF 1.3 Part 3, §16.11).
-    fn region(&mut self, tag: &str, blocks: Option<&Vec<Block>>, page: &PageSetup) -> String {
+    fn region(&mut self, tag: &str, blocks: Option<&Vec<Block>>, shown: bool) -> String {
         let Some(blocks) = blocks else {
             return String::new();
         };
-        self.page_text_width = (page.width.0 - page.margin_left.0 - page.margin_right.0).max(0);
-        let mut out = format!("<style:{tag}>");
+        let mut out = String::new();
         self.blocks(&mut out, blocks, None, None, 0);
-        out.push_str(&format!("</style:{tag}>"));
-        out
+        // One that is switched off is an element of ours: with §19.475 style:display other
+        // applications show those of left and first pages all the same.
+        let ns = if shown { "style" } else { "bo" };
+        format!("<{ns}:{tag}>{}{out}</{ns}:{tag}>", self.prelude())
     }
+}
+
+/// The paragraph properties of `style:default-style`: widows and orphans are controlled unless
+/// the document says otherwise (ECMA-376 Part 1, §17.3.1.44; ODF's default is not to), at most
+/// `consecutiveHyphenLimit` lines in a row end hyphenated (§17.15.1.22; ODF §20.197).
+fn default_para_attrs(doc: &Document) -> String {
+    let mut p = doc.default_para.clone();
+    p.widow_control = p.widow_control.or(Some(true));
+    let mut a = para_attrs(&p);
+    let h = &doc.hyphenation;
+    if h.auto {
+        if let Some(n) = h.consecutive_limit.filter(|n| *n > 0) {
+            a.push_str(&format!(r#" fo:hyphenation-ladder-count="{n}""#));
+        }
+        if let Some(z) = h.zone {
+            a.push_str(&format!(r#" loext:hyphenation-zone="{}""#, fmt_pt(z)));
+        }
+    }
+    a
+}
+
+/// §20.195 fo:hyphenate of the default style: automatic hyphenation of the document
+/// (ECMA-376 Part 1, §17.15.1.10 autoHyphenation, §17.15.1.37 doNotHyphenateCaps).
+fn default_hyphenation(doc: &Document) -> String {
+    if !doc.hyphenation.auto {
+        return String::new();
+    }
+    let caps = if doc.hyphenation.no_caps {
+        r#" loext:hyphenation-no-caps="true""#
+    } else {
+        ""
+    };
+    format!(r#" fo:hyphenate="true"{caps}"#)
 }
 
 /// Serialize `doc` as an `.odt` package.
 pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     let mut ctx = Ctx::new(doc, "");
-    let mut default_run = doc.default_run.clone();
-    default_run.font = real_font(&default_run, &doc.theme_fonts);
-    ctx.add_font(default_run.font.as_ref());
+    let default_run = with_real_fonts(&doc.default_run, &doc.theme_fonts);
+    ctx.add_fonts(&default_run);
     for s in &doc.styles.styles {
         if matches!(s.kind, StyleKind::Paragraph | StyleKind::Character) {
-            ctx.add_font(real_font(&s.rpr, &doc.theme_fonts).as_ref());
+            ctx.add_fonts(&with_real_fonts(&s.rpr, &doc.theme_fonts));
         }
     }
     // List styles of paragraph styles, written among the common styles.
@@ -2741,7 +3615,6 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     let mut section_styles = String::new();
     let line_numbers = doc.sections.iter().find_map(|s| s.line_numbers);
     for (si, section) in doc.sections.iter().enumerate() {
-        let pg = &section.page;
         // One line numbering for the document (§16.31); a section without numbering has its
         // paragraphs unnumbered, a section that restarts it restarts at its first paragraph.
         ctx.lines_off = line_numbers.is_some() && section.line_numbers.is_none();
@@ -2749,7 +3622,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
             (l.start > 0 || (si > 0 && l.restart == bo_model::LineNumberRestart::NewSection))
                 .then(|| l.start.saturating_add(1))
         });
-        ctx.page_text_width = (pg.width.0 - pg.margin_left.0 - pg.margin_right.0).max(0);
+        ctx.page_text_width = text_width(doc, section);
         if si > 0 && continues_page(&doc.sections[si - 1], section) {
             // §5.4 text:section: a section on the same page (ECMA-376 Part 1, §17.18.77
             // continuous) with its columns in a section style (§17.11).
@@ -2776,16 +3649,7 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
         }
         ctx.blocks(&mut body, &section.blocks, master.as_deref(), None, 0);
     }
-    // §5.5.1 text:tracked-changes opens office:text.
-    if !ctx.changes.is_empty() {
-        body.insert_str(
-            0,
-            &format!(
-                "<text:tracked-changes>{}</text:tracked-changes>",
-                ctx.changes.concat()
-            ),
-        );
-    }
+    body.insert_str(0, &ctx.prelude());
     let body_styles = ctx.automatic_styles() + &section_styles;
 
     // Headers and footers live in styles.xml with their own automatic styles; their pictures
@@ -2803,41 +3667,54 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     };
     let mut masters = String::new();
     let mut layouts = String::new();
+    // Headers and footers as they show, of all, left and first pages.
+    let (mut headers, mut footers) = ([None; 3], [None; 3]);
     for (i, sec) in sections.iter().enumerate() {
         let name = if i == 0 {
             "Standard".to_owned()
         } else {
             format!("Section{}", i + 1)
         };
-        let (h, f) = (&sec.headers, &sec.footers);
+        // §17.10.5: a section without a header of a kind shows that of the one before it.
+        for (shown, own) in [(&mut headers, &sec.headers), (&mut footers, &sec.footers)] {
+            for (shown, own) in shown.iter_mut().zip([&own.default, &own.even, &own.first]) {
+                *shown = own.as_ref().or(*shown);
+            }
+        }
+        hf.page_text_width = text_width(doc, sec);
         let mut regions = String::new();
-        for (tag, x) in [("header", h), ("footer", f)] {
-            let even = x.even.as_ref().filter(|_| doc.even_and_odd_headers);
-            let first = x.first.as_ref().filter(|_| sec.title_page);
-            let variants = hf.region(&format!("{tag}-left"), even, &sec.page)
-                + &hf.region(&format!("{tag}-first"), first, &sec.page);
-            if x.default.is_some() {
-                regions.push_str(&hf.region(tag, x.default.as_ref(), &sec.page));
+        let active = [true, doc.even_and_odd_headers, sec.title_page];
+        for (tag, x, own) in [
+            ("header", &headers, &sec.headers),
+            ("footer", &footers, &sec.footers),
+        ] {
+            // One that is switched off is written where it is, not where it is inherited.
+            let even = x[1].filter(|_| active[1]).or(own.even.as_ref());
+            let first = x[2].filter(|_| active[2]).or(own.first.as_ref());
+            // §16.10–§16.15: the header, then those of left and of first pages.
+            let variants = hf.region(&format!("{tag}-left"), even, active[1])
+                + &hf.region(&format!("{tag}-first"), first, active[2]);
+            if x[0].is_some() {
+                regions.push_str(&hf.region(tag, x[0], true));
             } else if !variants.is_empty() {
-                // §16.10: left and first page variants only follow a style:header (footer);
-                // a hidden one stands for the missing default.
-                regions.push_str(&format!(r#"<style:{tag} style:display="false"/>"#));
+                // Left and first page variants only follow a style:header (footer): an empty one
+                // stands for the missing default. Hidden, it would switch off the others too.
+                if (active[1] && even.is_some()) || (active[2] && first.is_some()) {
+                    regions.push_str(&format!(
+                        r#"<style:{tag} bo:absent="true"><text:p/></style:{tag}>"#
+                    ));
+                }
             }
             regions.push_str(&variants);
         }
-        let has = |x: &bo_model::HeaderFooter| {
-            x.default.is_some()
-                || (doc.even_and_odd_headers && x.even.is_some())
-                || (sec.title_page && x.first.is_some())
-        };
+        let has =
+            |x: &[Option<&Vec<Block>>; 3]| x.iter().zip(active).any(|(x, a)| a && x.is_some());
         layouts.push_str(&page_layout(
             &format!("pm{}", i + 1),
-            &sec.page,
-            has(h),
-            has(f),
-            sec.page_borders.as_ref(),
-            &sec.columns,
-            sec.layout.page_number_format,
+            doc,
+            sec,
+            has(&headers),
+            has(&footers),
         ));
         masters.push_str(&format!(
             r#"<style:master-page style:name="{name}" style:page-layout-name="pm{}">{regions}</style:master-page>"#,
@@ -2863,9 +3740,9 @@ pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
     styles.push_str(&font_decls(&fonts));
     styles.push_str(&format!(
         r#"<office:styles><style:default-style style:family="paragraph"><style:paragraph-properties{}>{}</style:paragraph-properties><style:text-properties{}/></style:default-style>{}{}{}{}</office:styles>"#,
-        para_attrs(&doc.default_para),
+        default_para_attrs(doc),
         tab_stops(written_tabs(&doc.default_para, &ParaProps::default()).as_ref()),
-        text_attrs(&default_run),
+        text_attrs(&default_run) + &default_hyphenation(doc),
         common.lists,
         common_styles(doc, &ctx.style_names) + &common_text_styles(doc, &ctx.text_names),
         notes_configuration("footnote", &sections[0].footnote_pr.over(&doc.footnote_pr)),
@@ -3737,9 +4614,7 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
-        assert!(
-            content.contains(r#"<text:list text:style-name="L3" text:continue-numbering="true">"#)
-        );
+        assert!(content.contains(r#" text:style-name="L3" text:continue-numbering="true">"#));
         assert!(content
             .contains(r#"style:num-prefix="Điều " style:num-suffix="." style:num-format="1""#));
         let back = read_odt(&bytes).unwrap();
@@ -4122,7 +4997,7 @@ mod tests {
             r"FILENAME \p",
             r"REF _Ref123 \h",
             r"PAGEREF _Ref123 \h",
-            // Kept as text: a date format, an unknown field.
+            // No element in ODF: the code goes in field marks.
             r#"DATE \@ "dd/MM/yyyy""#,
             r"SEQ Hình \* ARABIC",
         ];
@@ -4169,7 +5044,9 @@ mod tests {
                 r"FILENAME \p=[FILENAME \p]",
                 r"REF _Ref123 \h=[REF _Ref123 \h]",
                 r"PAGEREF _Ref123 \h=[PAGEREF _Ref123 \h]",
-                r#"text:[DATE \@ "dd/MM/yyyy"][SEQ Hình \* ARABIC]"#,
+                r#"DATE \@ "dd/MM/yyyy"=[DATE \@ "dd/MM/yyyy"]"#,
+                // §7.4.13 text:sequence
+                r"SEQ Hình \* ARABIC=[SEQ Hình \* ARABIC]",
             ]
         );
     }

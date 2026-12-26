@@ -782,8 +782,22 @@ const LEVEL_STEP: i64 = 342_900;
 
 /// Apply a paragraph format to one paragraph.
 fn para_change(p: &mut Paragraph, f: &TextFormat, state: &FormatState) {
-    let toggle = |v: Option<bool>, cur: bool| v.unwrap_or(!cur);
     let pp = p.props.get_or_insert_with(ParaProps::default);
+    let lvl = pp.lvl.unwrap_or(0);
+    props_change(pp, lvl, f, state);
+    if p.props
+        .as_ref()
+        .is_some_and(|pp| *pp == ParaProps::default())
+    {
+        p.props = None;
+    }
+}
+
+/// Apply a paragraph format to the properties of a paragraph, or of a level of a list
+/// style (§21.1.2.4.13 lvl1pPr…), of list level `lvl` (0-based).
+pub(super) fn props_change(pp: &mut ParaProps, lvl: u8, f: &TextFormat, state: &FormatState) {
+    let toggle = |v: Option<bool>, cur: bool| v.unwrap_or(!cur);
+    let lvl = i64::from(lvl);
     match f {
         TextFormat::Align { align } => {
             pp.algn = Some(align.code().into());
@@ -806,7 +820,6 @@ fn para_change(p: &mut Paragraph, f: &TextFormat, state: &FormatState) {
                     // §21.1.2.4.3 buChar with a hanging indent of 0.375 in.
                     Bullet::Char("•".into())
                 });
-                let lvl = i64::from(pp.lvl.unwrap_or(0));
                 if pp.mar_l.is_none() {
                     pp.mar_l = Some(LEVEL_STEP * (lvl + 1));
                 }
@@ -819,7 +832,7 @@ fn para_change(p: &mut Paragraph, f: &TextFormat, state: &FormatState) {
                 if pp.indent.is_some_and(|i| i < 0) {
                     pp.indent = Some(0);
                 }
-                if pp.mar_l == Some(LEVEL_STEP * (i64::from(pp.lvl.unwrap_or(0)) + 1)) {
+                if pp.mar_l == Some(LEVEL_STEP * (lvl + 1)) {
                     pp.mar_l = Some(0);
                 }
             }
@@ -858,12 +871,6 @@ fn para_change(p: &mut Paragraph, f: &TextFormat, state: &FormatState) {
             }
         }
         _ => {}
-    }
-    if p.props
-        .as_ref()
-        .is_some_and(|pp| *pp == ParaProps::default())
-    {
-        p.props = None;
     }
 }
 

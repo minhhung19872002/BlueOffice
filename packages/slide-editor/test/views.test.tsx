@@ -33,6 +33,7 @@ import {
   type PageMasterState,
 } from '../src/pageMasterView';
 import {
+  foldToggled,
   paneEntries,
   registerSectionCommands,
   sectionAt,
@@ -345,12 +346,11 @@ describe('sections', () => {
   ];
 
   it('places headers before their slides and hides collapsed ones', () => {
-    expect(paneEntries(3, undefined, new Set()).map((e) => e.kind)).toEqual([
-      'slide',
-      'slide',
-      'slide',
-    ]);
-    const e = paneEntries(3, sections, new Set(['{A}']));
+    expect(paneEntries(3, undefined).map((e) => e.kind)).toEqual(['slide', 'slide', 'slide']);
+    const folded = sections.map((s) => ({ ...s, collapsed: s.id === '{A}' }));
+    const e = paneEntries(3, folded);
+    expect(foldToggled(folded, '{A}')).toEqual([]);
+    expect(foldToggled(folded, '{C}')).toEqual(['{A}', '{C}']);
     expect(e.map((x) => `${x.kind}${x.index}`)).toEqual([
       'section0',
       'section1',

@@ -720,6 +720,48 @@ fn sections_add_rename_move_and_round_trip() {
 }
 
 #[test]
+fn folded_sections_are_saved_with_the_deck() {
+    let mut e = open();
+    let add = json!({ "cmd": "addSection", "name": "B", "slide": 1, "firstName": "A" });
+    let r = run(&mut e, &add);
+    let id = r["sections"][1]["id"].as_str().unwrap().to_owned();
+    assert!(r["sections"][1].get("collapsed").is_none());
+    let before = e.save_pptx().unwrap();
+    let r = run(&mut e, &json!({ "cmd": "collapseSections", "ids": [id] }));
+    let folded = |r: &Value| -> Vec<bool> {
+        let list = r["sections"].as_array().unwrap();
+        list.iter().map(|s| s["collapsed"] == true).collect()
+    };
+    assert_eq!(folded(&r), [false, true]);
+    let bytes = e.save_pptx().unwrap();
+    keep("views-folded.pptx", &bytes);
+    let mut again = open_bytes(&bytes);
+    let r = run(&mut again, &json!({ "cmd": "state" }));
+    assert_eq!(folded(&r), [false, true]);
+    assert_eq!(sections(&r), vec![sec("A", 0, 1), sec("B", 1, 2)]);
+    // Kept through edits of the sections, and saved again as they are.
+    let r = run(
+        &mut again,
+        &json!({ "cmd": "renameSection", "index": 1, "name": "C" }),
+    );
+    assert_eq!(folded(&r), [false, true]);
+    run(&mut again, &json!({ "cmd": "undo" }));
+    assert_eq!(
+        part(&again.save_pptx().unwrap(), "/ppt/presentation.xml"),
+        part(&bytes, "/ppt/presentation.xml")
+    );
+    // Unfolding leaves nothing behind; folding is not an undo step.
+    let r = run(&mut again, &json!({ "cmd": "collapseSections", "ids": [] }));
+    assert_eq!(folded(&r), [false, false]);
+    assert_eq!(
+        part(&again.save_pptx().unwrap(), "/ppt/presentation.xml"),
+        part(&before, "/ppt/presentation.xml")
+    );
+    let r = run(&mut e, &json!({ "cmd": "undo" }));
+    assert_eq!(sections(&r), Vec::<(String, u64, u64)>::new());
+}
+
+#[test]
 fn removing_sections() {
     let mut e = open();
     run(

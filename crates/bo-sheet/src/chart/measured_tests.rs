@@ -781,3 +781,42 @@ fn a_line_over_flat_bars_keeps_its_direction() {
         0.6,
     );
 }
+
+/// Labels of a 3-D pie, whose disc makes room for those that may be outside.
+#[test]
+fn labels_of_a_solid_pie_stand_where_measured() {
+    let mut c = chart("pie3D", &QUARTERS, &[&[8.2, 3.2, 1.4, 1.2]]);
+    c.legend = Some("b".into());
+    for (pos, want) in [
+        (
+            "outEnd",
+            [(432.3, 171.0), (92.3, 174.7), (143.7, 69.9), (217.2, 48.3)],
+        ),
+        (
+            "ctr",
+            [(351.1, 121.9), (174.6, 123.7), (198.9, 85.6), (240.5, 74.0)],
+        ),
+        (
+            "inEnd",
+            [(429.1, 131.7), (95.7, 135.0), (154.0, 67.6), (227.6, 52.2)],
+        ),
+        (
+            "bestFit",
+            [(405.5, 139.0), (118.2, 138.3), (172.2, 79.0), (234.5, 66.3)],
+        ),
+    ] {
+        c.format.data_labels = Some(bo_model::chart_style::DataLabels {
+            value: true,
+            pos: Some(pos.into()),
+            ..bo_model::chart_style::DataLabels::default()
+        });
+        let (_, texts) = drawn(&c);
+        for (text, want) in ["8.2", "3.2", "1.4", "1.2"].iter().zip(want) {
+            let got = middle(&texts, text);
+            assert!(
+                (got.0 - want.0).abs() < 8.0 && (got.1 - want.1).abs() < 6.0,
+                "{pos} {text}: {got:?} instead of {want:?}"
+            );
+        }
+    }
+}

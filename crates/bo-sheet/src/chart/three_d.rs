@@ -10,7 +10,8 @@
 //! axes and 11 pies.
 
 use super::{
-    auto_layout, elements, scales, text_width, Align, ColorFn, LabelFn, Look, Ser, AXIS, GRID, TEXT,
+    auto_layout, cat_axis, elements, scales, text_width, Align, ColorFn, LabelFn, Look, Ser, AXIS,
+    GRID, TEXT,
 };
 use crate::numfmt::Locale;
 use bo_model::sheet::{ChartAxes, ChartKind, ChartPlot, View3D};
@@ -649,7 +650,14 @@ pub(super) fn draw(
     out: &mut Vec<Command>,
 ) {
     if plot.kind == ChartKind::Pie {
-        draw_pie(ss.first(), view, [l, t, r, b], look.outline, out);
+        draw_pie(
+            ss.first(),
+            view,
+            [l, t, r, b],
+            (font, look, locale),
+            label,
+            out,
+        );
         return;
     }
     let n = ss.iter().map(|s| s.vals.len()).max().unwrap_or(0);
@@ -720,7 +728,7 @@ pub(super) fn draw(
     } else {
         0.0
     };
-    let lay = |scale: &elements::ValScale, label: &mut LabelFn<'_>| -> [f64; 4] {
+    let lay = |scale: &elements::ValScale, level: f64, label: &mut LabelFn<'_>| -> [f64; 4] {
         let vals = if val_labels {
             scale.ticks().into_iter().fold(0.0_f64, |w, v| {
                 w.max(text_width(label, &text_of(scale.untf(v)), font))
@@ -798,10 +806,25 @@ pub(super) fn draw(
     } * font;
     // The walls depend on the width of the labels, these on the length of the walls.
     let mut scale = bands.unwrap_or_else(|| value_scale(plot, ss, chart_axes, (b - t, room)));
-    let mut area = lay(&scale, label);
+    let mut area = lay(&scale, level, label);
     let (mut cam, mut height, mut depth) = set_up(area);
-    if bands.is_none() {
-        for _ in 0..2 {
+    // Names are wrapped or turned as under a flat chart, by the width of a category along the front edge
+    // less 0.4 em (measured: 41.2 pt fit in 46.1, not in 42.6).
+    let mut names: Option<cat_axis::Names> = None;
+    let turned = |cam: &Cam, label: &mut LabelFn<'_>| {
+        let (a, z) = (cam.at([cx(0), 0.0, 0.0]), cam.at([cx(1), 0.0, 0.0]));
+        let slot = (z.0 - a.0).abs();
+        let level = !horizontal && cat_labels && n > 1 && slot > (z.1 - a.1).abs();
+        level.then(|| cat_axis::set(&cats, (slot - 0.4 * font).max(1.0), b - t, font, label))
+    };
+    for _ in 0..2 {
+        names = turned(&cam, label);
+        if let Some(n) = &names {
+            let more = n.below - auto_layout::labels_below(font);
+            area = lay(&scale, level + more, label);
+            (cam, height, depth) = set_up(area);
+        }
+        if bands.is_none() {
             let (a, z) = if horizontal {
                 (cam.at([0.0; 3]), cam.at([height, 0.0, 0.0]))
             } else {
@@ -809,7 +832,10 @@ pub(super) fn draw(
             };
             let length = (a.0 - z.0).hypot(a.1 - z.1);
             scale = value_scale(plot, ss, chart_axes, (length, room));
-            area = lay(&scale, label);
+            let more = names
+                .as_ref()
+                .map_or(0.0, |n| n.below - auto_layout::labels_below(font));
+            area = lay(&scale, level + more, label);
             (cam, height, depth) = set_up(area);
         }
     }
@@ -829,10 +855,10 @@ pub(super) fn draw(
     let q = |a: P3, b: P3, c: P3, d: P3| vec![axes(a), axes(b), axes(c), axes(d)];
     let at = |p: P3| cam.at(axes(p));
     // The walls behind the scene: at the back or the front, at the left or the right.
-    let turned = f64::from(view.rot_y % 360);
-    let behind = !(90.0..=270.0).contains(&turned) || view.r_ang_ax;
+    let turn = f64::from(view.rot_y % 360);
+    let behind = !(90.0..=270.0).contains(&turn) || view.r_ang_ax;
     let (z_near, z_far) = if behind { (0.0, depth) } else { (depth, 0.0) };
-    let at_left = turned <= 180.0;
+    let at_left = turn <= 180.0;
     let (across, inner) = if horizontal {
         (height, nf)
     } else {
@@ -1156,6 +1182,13 @@ pub(super) fn draw(
                 let (x, y) = at([cx(i), 0.0, z_near]);
                 // Names seen in perspective stand a little lower.
                 let more = if view.r_ang_ax { 0.0 } else { 0.2 * font };
+                if let Some(names) = &names {
+                    let slot =
+                        (at([cx(i) + 0.5, 0.0, z_near]).0 - at([cx(i) - 0.5, 0.0, z_near]).0).abs()
+                            * names.every as f64;
+                    names.draw(i, (x, y + more), slot, font, label, out);
+                    continue;
+                }
                 let mid = y + auto_layout::label_middle(font) + more;
                 let half = (0.5 * text_width(label, text, font) + font, 0.6 * font);
                 let r = [x - half.0, mid - half.1, x + half.0, mid + half.1];
@@ -1193,7 +1226,8 @@ fn draw_pie(
     s: Option<&Ser>,
     view: &View3D,
     [l, t, r, b]: [f64; 4],
-    edge: Option<Rgba>,
+    (font, look, locale): (f64, &Look, &Locale),
+    label: &mut LabelFn<'_>,
     out: &mut Vec<Command>,
 ) {
     let Some(s) = s else {
@@ -1288,10 +1322,59 @@ fn draw_pie(
         .iter()
         .flat_map(|s| s.faces.iter().flat_map(|f| f.pts.iter().copied()))
         .collect();
-    let area = [l + 6.4, t + 2.0, r - 6.4, b - 4.0];
+    let room = super::pie_room(s, false, look, font);
+    let area = [
+        l + 6.4 + room,
+        t + 2.0 + room,
+        r - 6.4 - room,
+        b - 4.0 - room,
+    ];
     let cam = Cam::new(&cam_view, [0.0, thick / 2.0, 0.0], &pts, area);
     draw_solids(&cam, sides, [2, 0, 1], None, out);
-    draw_solids(&cam, tops, [2, 0, 1], edge, out);
+    draw_solids(&cam, tops, [2, 0, 1], look.outline, out);
+    // §21.2.2.49 data labels: on the top of the slices, outside beside its edge at the back and beside
+    // the foot at the front (measured at 9 pt).
+    let wide = {
+        let ((x0, _), (x1, _)) = (cam.at([-1.0, thick, 0.0]), cam.at([1.0, thick, 0.0]));
+        ((x1 - x0) / 2.0).max(1.0)
+    };
+    let mut a = f64::from(view.rot_y).to_radians();
+    let ex = f64::from(s.explosion) / 100.0;
+    for (i, v) in vals.iter().enumerate() {
+        let sweep = v / total * std::f64::consts::TAU;
+        let mid = a + sweep / 2.0;
+        a += sweep;
+        let cat = s.cats.get(i).map_or("", String::as_str);
+        let labels = elements::labels_at(look.labels.as_ref(), s, i).filter(|_| sweep > 0.0);
+        let Some((d, text)) = labels.and_then(|d| {
+            elements::label_text(d, &s.name, cat, *v, Some(v / total), locale).map(|t| (d, t))
+        }) else {
+            continue;
+        };
+        let (half_w, half_h) = (
+            0.5 * text_width(label, &text, font),
+            0.5 * auto_layout::line(font),
+        );
+        let (sin, cos) = mid.sin_cos();
+        let end = (wide - 6.0 - half_w * sin.abs() - half_h * cos.abs()) / wide;
+        let fits = sweep >= std::f64::consts::PI || end * wide * (sweep / 2.0).sin() >= half_w;
+        let pos = d.pos.as_deref();
+        let off = (mid.sin() * ex, mid.cos() * ex);
+        let (x, y) = if pos == Some("outEnd") || (matches!(pos, None | Some("bestFit")) && !fits) {
+            let level = if cos < 0.0 { 0.0 } else { thick };
+            let (x, y) = cam.at(at(mid, 1.0, level, off));
+            let side = |v: f64, k: f64, half: f64| 4.0 * v + (k * v).clamp(-1.0, 1.0) * half;
+            // The disc is seen from the side: half as far up and down.
+            (
+                x + side(sin, 2.9, half_w + 3.9),
+                y - 0.46 * side(cos, 1.5, half_h + 0.4).max(0.0),
+            )
+        } else {
+            let part = if pos == Some("ctr") { 0.5 } else { end };
+            cam.at(at(mid, part.max(0.0), thick, off))
+        };
+        super::look::put_label(&text, x, y, font, TEXT, label, out);
+    }
 }
 
 #[cfg(test)]

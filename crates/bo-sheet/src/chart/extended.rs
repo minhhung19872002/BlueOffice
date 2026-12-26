@@ -509,7 +509,7 @@ fn boxes(
             out.push(polyline(&[(mid - d, y + d), (mid + d, y - d)], c, 0.75));
             for o in v.iter().filter(|x| **x < low || **x > high) {
                 out.push(Command::Path {
-                    segs: circle(mid, plot.y(*o), 2.5),
+                    segs: circle(mid, plot.y(*o), 1.5),
                     fill: Some(Paint::Solid { color: s.color }),
                     stroke: Some(border(c, 0.75)),
                 });

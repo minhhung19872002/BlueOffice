@@ -4670,16 +4670,9 @@ fn draw_pie(
     }
     // §21.2.2.65 explosion: slices pushed out by a share of the radius (the pie shrinks to fit).
     let ex = f64::from(s.explosion.min(400)) / 100.0;
-    // Labels that are or may be outside the slices take room all around, as those of a doughnut do
-    // (15.1 pt at 9 pt, 17.8 at 12 measured).
-    let labelled =
-        |i: usize| elements::labels_at(look.labels.as_ref(), s, i).map(|d| d.pos.as_deref());
-    let outside = (0..s.vals.len()).filter_map(labelled).any(|pos| {
-        pos == Some("outEnd")
-            || !look.classic && (hole > 0.0 || matches!(pos, None | Some("bestFit")))
-    });
-    let room = if outside { 0.9 * font + 7.0 } else { 0.0 };
-    let inside = (0..s.vals.len()).any(|i| labelled(i).is_some());
+    let room = pie_room(s, hole > 0.0, look, font);
+    let inside =
+        (0..s.vals.len()).any(|i| elements::labels_at(look.labels.as_ref(), s, i).is_some());
     let (rad, cy) = if look.classic && room == 0.0 {
         // The reference's automatic plot area of a pie (office-22: 123 pt between title and
         // legend → radius 56.1 pt, the centre 56.1 pt under the top); labels in the slices
@@ -4707,6 +4700,21 @@ fn draw_pie(
         start: 0.0,
     };
     draw_slices(s, place, (look, font, locale), label, out);
+}
+
+/// Room all around a pie for labels that are or may be outside the slices, as those of a doughnut are
+/// (15.1 pt at 9 pt, 17.8 at 12 measured).
+fn pie_room(s: &Ser, hole: bool, look: &Look, font: f64) -> f64 {
+    let labelled =
+        |i: usize| elements::labels_at(look.labels.as_ref(), s, i).map(|d| d.pos.as_deref());
+    let outside = (0..s.vals.len()).filter_map(labelled).any(|pos| {
+        pos == Some("outEnd") || !look.classic && (hole || matches!(pos, None | Some("bestFit")))
+    });
+    if outside {
+        0.9 * font + 7.0
+    } else {
+        0.0
+    }
 }
 
 /// Where a pie is.

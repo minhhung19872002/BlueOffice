@@ -2591,6 +2591,7 @@ function SlideEditorInner({
         await ctrl.run({ cmd: 'state' });
         setStatus(t('slideEditor.saved', { name: saved.path }));
       };
+      typed.send();
       await ctrl.idle();
       // OpenDocument presentation: a copy written by the ODF writer; Save keeps that type.
       if (variant === 'odp' || (variant === undefined && saveTarget.odp)) {
@@ -2627,7 +2628,7 @@ function SlideEditorInner({
         await written(saved);
       }
     },
-    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget],
+    [ctrl, fileName, deckVariant, t, platform, engine, saveTarget, typed],
   );
   const { mayLeave, dialog: leaveDialog } = useLeave(platform, t, {
     name: newDeck ? deckBase(fileName) : fileName,
@@ -4499,6 +4500,11 @@ function SlideEditorInner({
         else void ctrl.redoOrRepeat();
         return;
       }
+      if (/^(file|show|window)\./.test(id) && typed.pending) {
+        typed.send();
+        void ctrl.idle().then(() => registry.execute(id, state));
+        return;
+      }
       // Not possible yet (Ctrl+G right after the click that selects the second shape), or a dialog
       // that opens with the format of the moment (Ctrl+T right after an undo).
       if (id === 'format.fontDialog' || !registry.isEnabled(id, state)) {
@@ -4507,7 +4513,7 @@ function SlideEditorInner({
       }
       void registry.execute(id, state);
     },
-    [registry, state, run, ctrl],
+    [registry, state, run, ctrl, typed],
   );
   const startedBlank = useRef(false);
   useEffect(() => {
@@ -4635,15 +4641,16 @@ function SlideEditorInner({
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
-        // In a number, a choice or a slider of a pane: Save; where nothing is typed, Undo too.
+        // In a field outside a dialog: Save; where nothing is typed (a choice), Undo too.
         const type = (target as HTMLInputElement).type;
         const works = /^(radio|checkbox|range)$/.test(type)
           ? ['file.save', 'edit.undo', 'edit.redo']
-          : type === 'number'
+          : type === 'number' || !target.closest('[role="dialog"]')
             ? ['file.save']
             : [];
         const id = e.ctrlKey || e.metaKey ? registry.match(e)?.id : undefined;
-        if (id && works.includes(id)) {
+        // (The text of a shape has its own keys and has handled this one.)
+        if (id && works.includes(id) && !e.defaultPrevented) {
           e.preventDefault();
           exec(id);
         }
@@ -6853,6 +6860,7 @@ function SlideEditorInner({
       )}
       {view === 'outline' && (
         <OutlineView
+          typed={typed}
           runResult={runResult}
           revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
           current={shown}
@@ -6862,6 +6870,7 @@ function SlideEditorInner({
       )}
       {view === 'notesPage' && (
         <NotesPageView
+          typed={typed}
           runResult={runResult}
           run={run}
           revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}

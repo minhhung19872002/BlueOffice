@@ -1,0 +1,160 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openPresentation } from './slideRibbon';
+import { readZip } from './zip';
+
+// Unsaved changes: the question before they are lost, and what is still being typed goes into
+// the saved file.
+
+const here = dirname(fileURLToPath(import.meta.url));
+const deck = join(here, '..', '..', 'corpus', 'slide', 'slide-text-bullets.pptx');
+const pictures = process.env.SAFE_SAVE_PICTURES;
+
+async function picture(page: Page, name: string) {
+  if (!pictures) return;
+  mkdirSync(pictures, { recursive: true });
+  await page.screenshot({ path: join(pictures, `safe-save-${name}.png`) });
+}
+
+/** Tries to leave the page as closing its tab does; whether the browser would ask. */
+const asksOnClose = (page: Page) =>
+  page.evaluate(() => {
+    const e = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+
+async function openSheet(page: Page) {
+  await page.goto('/sheet');
+  await expect(page.getByRole('tab', { name: 'Sheet1' })).toBeVisible();
+  await expect(page.locator('[data-app="sheet"]')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByLabel('Ô đang nhập')).toBeFocused();
+}
+
+/** The parts of the file the next save downloads. */
+async function savedBy(page: Page, act: () => Promise<void>) {
+  const download = page.waitForEvent('download');
+  await act();
+  return readZip(readFileSync(await (await download).path()));
+}
+const text = (parts: Map<string, Buffer>, name: string) => parts.get(name)?.toString('utf8') ?? '';
+
+test('the browser asks before a changed document, workbook or presentation is closed', async ({
+  page,
+}) => {
+  await openSheet(page);
+  expect(await asksOnClose(page)).toBe(false);
+  await page.keyboard.type('12');
+  expect(await asksOnClose(page)).toBe(true);
+  await page.keyboard.press('Enter');
+  expect(await asksOnClose(page)).toBe(true);
+
+  await page.goto('/slide');
+  await openPresentation(page, deck);
+  await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \//);
+  expect(await asksOnClose(page)).toBe(false);
+  await page.getByTestId('notes-editor').click();
+  await page.keyboard.insertText('Nhớ chào khán giả');
+  expect(await asksOnClose(page)).toBe(true);
+
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  expect(await asksOnClose(page)).toBe(false);
+  await page.keyboard.insertText('Xin chào');
+  await expect.poll(() => asksOnClose(page)).toBe(true);
+});
+
+test('BlueSheet: New asks; Cancel, Save and Don’t save do what they say', async ({ page }) => {
+  await openSheet(page);
+  const root = page.locator('[data-app="sheet"]');
+  const seq = async () => Number(await root.getAttribute('data-load-seq'));
+  const dialog = page.getByTestId('unsaved-dialog');
+  // Nothing changed: no question.
+  const first = await seq();
+  await page.locator('[data-command="file.new"]').click();
+  await expect.poll(seq).toBeGreaterThan(first);
+  await expect(root).toHaveAttribute('aria-busy', 'false');
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByLabel('Ô đang nhập').focus();
+  await page.keyboard.type('Doanh thu');
+  await page.keyboard.press('Enter');
+  const second = await seq();
+  await page.locator('[data-command="file.new"]').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Lưu', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Không lưu', exact: true })).toBeVisible();
+  await picture(page, 'sheet-new');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  expect(await seq()).toBe(second);
+  expect(await asksOnClose(page)).toBe(true);
+
+  // Save writes the file, then the new workbook opens.
+  await page.getByLabel('Ô đang nhập').focus();
+  await page.locator('[data-command="file.new"]').click();
+  const parts = await savedBy(page, () => page.getByTestId('unsaved-save').click());
+  expect(text(parts, 'xl/sharedStrings.xml') + text(parts, 'xl/worksheets/sheet1.xml')).toContain(
+    'Doanh thu',
+  );
+  await expect.poll(seq).toBeGreaterThan(second);
+  await expect(root).toHaveAttribute('aria-busy', 'false');
+  expect(await asksOnClose(page)).toBe(false);
+
+  await page.getByLabel('Ô đang nhập').focus();
+  await page.keyboard.type('nháp');
+  await page.keyboard.press('Enter');
+  const third = await seq();
+  await page.locator('[data-command="file.new"]').click();
+  await page.getByTestId('unsaved-discard').click();
+  await expect.poll(seq).toBeGreaterThan(third);
+  expect(await asksOnClose(page)).toBe(false);
+});
+
+test('BlueSheet: Ctrl+S and the Save button save the cell being typed', async ({ page }) => {
+  await openSheet(page);
+  await page.keyboard.type('đang gõ');
+  let parts = await savedBy(page, () => page.keyboard.press('Control+s'));
+  expect(text(parts, 'xl/sharedStrings.xml') + text(parts, 'xl/worksheets/sheet1.xml')).toContain(
+    'đang gõ',
+  );
+  await expect.poll(() => asksOnClose(page)).toBe(false);
+  await page.getByLabel('Ô đang nhập').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('gõ tiếp');
+  parts = await savedBy(page, () => page.locator('[data-command="qat:file.save"]').click());
+  expect(text(parts, 'xl/sharedStrings.xml') + text(parts, 'xl/worksheets/sheet1.xml')).toContain(
+    'gõ tiếp',
+  );
+});
+
+test('BlueSlide: Ctrl+S in the notes saves them; New asks about unsaved changes', async ({
+  page,
+}) => {
+  await page.goto('/slide');
+  await openPresentation(page, deck);
+  await expect(page.getByTestId('slide-status')).toHaveText(/^Slide 1 \//);
+  const notes = page.getByTestId('notes-editor');
+  await notes.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText('Ghi chú chưa rời ô');
+  const parts = await savedBy(page, () => page.keyboard.press('Control+s'));
+  const all = [...parts].filter(([n]) => n.startsWith('ppt/notesSlides/notesSlide'));
+  expect(all.map(([, b]) => b.toString('utf8')).join('')).toContain('Ghi chú chưa rời ô');
+  await expect.poll(() => asksOnClose(page)).toBe(false);
+  await expect(notes).toBeFocused();
+
+  await page.keyboard.insertText(' — thêm');
+  await page.getByTestId('thumb-1').click();
+  await page.keyboard.press('Control+n');
+  const dialog = page.getByTestId('unsaved-dialog');
+  await expect(dialog).toContainText('slide-text-bullets.pptx');
+  await picture(page, 'slide-new');
+  await page.getByTestId('unsaved-cancel').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('thumb-1')).toBeVisible();
+  expect(await asksOnClose(page)).toBe(true);
+});

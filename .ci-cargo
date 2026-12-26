@@ -1,0 +1,9 @@
+linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings
+windows: clippy -p bo-ui -p bo-native-win -p bo-gpu-win -p bo-dwrite -p bo-winchrome --all-targets --keep-going -- -D warnings
+linux: test -p bo-engine --lib --no-fail-fast
+linux: test -p bo-engine --tests --no-fail-fast
+linux: test -p bo-sheet -p bo-xlsx -p bo-formula -p bo-binary -p bo-pptx -p bo-drawingml -p bo-docx -p bo-odf --no-fail-fast
+linux: test --workspace --exclude bo-desktop --exclude bo-engine --exclude bo-ui --exclude bo-sheet --exclude bo-xlsx --exclude bo-formula --exclude bo-binary --exclude bo-pptx --exclude bo-drawingml --exclude bo-docx --exclude bo-odf --no-fail-fast
+linux: test -p bo-ui --no-fail-fast
+windows: test -p bo-native-win -p bo-gpu-win -p bo-dwrite -p bo-winchrome --no-fail-fast
+windows: test -p bo-pdfread --no-fail-fast

@@ -130,6 +130,13 @@ fn custom_match(c: &CustomFilter, value: &CellValue, text: &str) -> bool {
             _ => n == v,
         };
     }
+    // Less and greater compare numbers with numbers and texts with texts (measured): an empty
+    // cell, a truth value or an error is neither.
+    let ordered = matches!(value, CellValue::Text(_) | CellValue::RichText(_))
+        && c.val.trim().parse::<f64>().is_err();
+    if !ordered && (op.starts_with("less") || op.starts_with("greater")) {
+        return false;
+    }
     let a = text.to_lowercase();
     let b = c.val.to_lowercase();
     match op {
@@ -753,6 +760,41 @@ mod tests {
             },
         );
         assert_eq!(hidden(&bottom50), vec![2, 4, 6]);
+    }
+
+    /// As measured: "less than 5" does not keep blanks, "greater than 5" keeps no text.
+    #[test]
+    fn less_and_greater_compare_like_with_like() {
+        use bo_model::sheet::CellError;
+        let text = |t: &str| CellValue::Text(t.into());
+        let cells = [
+            (CellValue::Number(3.0), "3"),
+            (CellValue::Number(8.0), "8"),
+            (text("abc"), "abc"),
+            (text("zzz"), "zzz"),
+            (text("7"), "7"),
+            (CellValue::Empty, ""),
+            (CellValue::Bool(true), "TRUE"),
+            (CellValue::Error(CellError::NA), "#N/A"),
+            (text(""), ""),
+        ];
+        let kept = |op: &str, val: &str| -> Vec<usize> {
+            let c = CustomFilter {
+                operator: Some(op.into()),
+                val: val.into(),
+            };
+            (0..cells.len())
+                .filter(|&i| custom_match(&c, &cells[i].0, cells[i].1))
+                .collect()
+        };
+        assert_eq!(kept("greaterThan", "5"), [1]);
+        assert_eq!(kept("greaterThanOrEqual", "8"), [1]);
+        assert_eq!(kept("lessThan", "5"), [0]);
+        assert_eq!(kept("lessThanOrEqual", "3"), [0]);
+        assert_eq!(kept("notEqual", "3"), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(kept("greaterThan", "b"), [3]);
+        assert_eq!(kept("lessThan", "b"), [2, 4, 8]);
+        assert_eq!(kept("greaterThanOrEqual", "abc"), [2, 3]);
     }
 
     #[test]

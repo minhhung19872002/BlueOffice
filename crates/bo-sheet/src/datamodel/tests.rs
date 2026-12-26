@@ -958,3 +958,17 @@ fn foreign_model_parts_are_listed() {
 }
 
 mod pivot_reports;
+
+/// A damaged file can state the whole sheet as a table: it is not loaded.
+#[test]
+fn a_table_as_large_as_the_sheet_is_refused() {
+    let mut wb = workbook();
+    wb.sheets[0].tables[0].range = range("A1:XFD1048576");
+    let md = ModelData::load_def(&wb, model());
+    assert!(md.tables[0].rows.is_empty());
+    assert_eq!(md.tables[1].rows.len(), 8);
+    assert!(md
+        .problems
+        .iter()
+        .any(|p| p.kind == "table" && p.index == 0 && p.message.contains("too large")));
+}

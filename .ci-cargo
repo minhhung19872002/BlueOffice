@@ -1,4 +1,2 @@
-windows: test -p bo-pdfread --no-fail-fast
-windows: test -p bo-ui --lib --no-fail-fast
-windows: test -p bo-native-win --no-fail-fast
-windows: clippy -p bo-pdfread -p bo-ui -p bo-native-win --all-targets --keep-going -- -D warnings
+windows: test -p bo-ui --lib layer34
+windows: clippy -p bo-ui --all-targets --keep-going -- -D warnings

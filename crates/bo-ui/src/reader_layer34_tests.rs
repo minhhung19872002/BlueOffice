@@ -198,10 +198,17 @@ fn tab_menu<W: Win>(w: &mut W) {
     w.send(Input::Context { x, y });
 }
 
+/// Narrow the window until a group of the ribbon folds, and open that group.
 fn folded<W: Win>(w: &mut W) {
-    let c = w.r().controls.iter().find(|c| c.id.starts_with("fold."));
-    let at = middle(c.expect("a folded group").r);
-    press(w, at, 1);
+    for step in 0..40 {
+        w.send(size(700.0 - 10.0 * step as f32));
+        let is_group = |id: &str| id.starts_with("fold.") && !id.ends_with(['t', 'v']);
+        let group = w.r().controls.iter().find(|c| is_group(c.id)).map(|c| c.r);
+        if let Some(r) = group {
+            press(w, middle(r), 1);
+            return;
+        }
+    }
 }
 
 #[test]

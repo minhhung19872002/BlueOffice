@@ -987,7 +987,9 @@ fn shape_xml(
     } else {
         r#"<p:cNvSpPr txBox="1"/>"#
     };
-    let tx = if s.text.is_empty() && s.placeholder.is_none() {
+    // Without text the body still says how text typed later stands and whether the shape grows.
+    let says_nothing = s.text.is_empty() && s.anchor.is_none() && s.autofit.is_none();
+    let tx = if says_nothing && s.placeholder.is_none() {
         String::new()
     } else {
         let anchor = s
@@ -1668,6 +1670,25 @@ mod tests {
         assert!(s1.contains(r#"<p:ph type="ctrTitle"/>"#));
         // Saved again by the regular writer.
         assert!(crate::write_pptx(&p).is_ok());
+    }
+
+    #[test]
+    fn a_shape_without_text_keeps_its_anchor_and_autofit() {
+        let shape = |anchor: Option<&str>, autofit| {
+            let mut d = deck();
+            d.slides[0].shapes = vec![ShapeSpec {
+                geometry: "rect".into(),
+                anchor: anchor.map(str::to_owned),
+                autofit,
+                ..ShapeSpec::default()
+            }];
+            let pkg = Package::read(&build_pptx(&d).unwrap(), &bo_opc::Limits::default()).unwrap();
+            String::from_utf8(pkg.part("/ppt/slides/slide1.xml").unwrap().data.clone()).unwrap()
+        };
+        let grows = shape(Some("ctr"), Some(bo_model::slide::Autofit::Shape));
+        assert!(grows.contains(r#"anchor="ctr"><a:spAutoFit/></a:bodyPr>"#));
+        assert!(!grows.contains("txBox"), "{grows}");
+        assert!(!shape(None, None).contains("<p:txBody>"));
     }
 
     #[test]

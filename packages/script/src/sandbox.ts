@@ -32,8 +32,12 @@ export const DEFAULT_LIMITS = {
   timeoutMs: 30_000,
   /** QuickJS heap. */
   memoryBytes: 64 * 1024 * 1024,
-  /** Native stack of the interpreter. */
-  stackBytes: 512 * 1024,
+  /**
+   * Stack of the interpreter. QuickJS counts only its share in WebAssembly memory; the same
+   * calls use several times as much of the browser's own stack (about 1 MB). From about 256 KB
+   * the browser's stack ends first: the script cannot catch that error and the instance is lost.
+   */
+  stackBytes: 192 * 1024,
   /** API calls to the host. */
   maxCalls: 200_000,
   /** Console lines kept. */
@@ -132,6 +136,13 @@ export async function runSandboxed(
   let vm: QuickJSContext | null = null;
   const pending = new Set<QuickJSDeferredPromise>();
   let alive = true;
+  // The browser's stack ended inside QuickJS: its state is torn, nothing may enter it again.
+  let torn = false;
+  /** Exception out of the interpreter while it ran queued jobs. */
+  let crash: { error: unknown } | null = null;
+  const rethrowCrash = () => {
+    if (crash) throw crash.error;
+  };
   // Wakes the waiting loop below when the host stops the run.
   let wake: () => void = () => {};
   const stopWait = new Promise<void>((r) => (wake = r));
@@ -167,8 +178,15 @@ export async function runSandboxed(
     const rt = runtime;
     const pump = () => {
       if (!alive) return;
-      const r = rt.executePendingJobs();
-      if (r.error) r.error.dispose();
+      try {
+        const r = rt.executePendingJobs();
+        if (r.error) r.error.dispose();
+      } catch (e) {
+        // Also runs from the answer of a host call, where nobody would see the exception.
+        crash = { error: e };
+        alive = false;
+        wake();
+      }
     };
 
     const callFn = ctx.newFunction('__bo_call', (mH, aH) => {
@@ -245,10 +263,15 @@ export async function runSandboxed(
     const done = ctx.resolvePromise(ev.value);
     ev.value.dispose();
     pump();
-    const outcome = await Promise.race([done, stopWait.then(() => null)]);
+    let outcome = await Promise.race([done, stopWait.then(() => null)]);
+    rethrowCrash();
     if (outcome === null || stopped) {
-      if (outcome && 'value' in outcome && outcome.value) outcome.value.dispose();
-      if (outcome && 'error' in outcome && outcome.error) outcome.error.dispose();
+      // The script can settle in the same turn as the stop (the rejected call after the call
+      // limit): its result then holds a handle that has to go before the runtime does.
+      alive = false;
+      outcome ??= await Promise.race([done, Promise.resolve(null)]);
+      if (outcome?.error) outcome.error.dispose();
+      else outcome?.value.dispose();
       return finish({ ok: false, error: stoppedError() });
     }
     if (outcome.error) {
@@ -267,6 +290,7 @@ export async function runSandboxed(
     return finish({ ok: true, value: plain });
   } catch (e) {
     const message = errorText(e);
+    torn = isStackExhausted(e);
     if (stopped) return finish({ ok: false, error: stoppedError() });
     return finish({
       ok: false,
@@ -276,22 +300,29 @@ export async function runSandboxed(
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', onAbort);
     alive = false;
-    for (const d of pending) {
+    if (torn) {
+      // Freeing would abort on objects the torn calls still hold: drop the whole instance.
+      pending.clear();
+      resetQuickJS();
+    } else {
       try {
-        d.dispose();
-      } catch {
-        // already gone with the runtime
+        for (const d of pending) d.dispose();
+        pending.clear();
+        vm?.dispose();
+        runtime?.dispose();
+      } catch (e) {
+        // A runtime that cannot be freed poisons the module. This is a leak in this file.
+        console.error('BlueScript: the QuickJS runtime could not be freed', e);
+        resetQuickJS();
       }
     }
-    pending.clear();
-    try {
-      vm?.dispose();
-      runtime?.dispose();
-    } catch {
-      // A runtime that cannot be freed (stopped mid-call) poisons the module.
-      resetQuickJS();
-    }
   }
+}
+
+/** The browser's own stack ended (V8 / JavaScriptCore: RangeError, Firefox: InternalError). */
+function isStackExhausted(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  return e instanceof RangeError || (e.name === 'InternalError' && /recursion/i.test(e.message));
 }
 
 function dumpError(ctx: QuickJSContext, h: QuickJSHandle): ScriptError {

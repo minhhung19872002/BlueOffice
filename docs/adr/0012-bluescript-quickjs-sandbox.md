@@ -23,7 +23,7 @@ hay trong một Web Worker thường, vẫn để lộ `fetch`, `postMessage`, `
    `collabSheetHost` khi cộng tác), `slideCommand` (Slide). Desktop dùng đúng cơ chế này trong WebView (CSP đã có
    `'wasm-unsafe-eval'`, `worker-src 'self'`). Nơi không có Worker (test Node) dùng runner cùng luồng với cùng giới hạn.
 3. **Giới hạn**: thời gian (interrupt handler của QuickJS + đồng hồ phía host; worker bị `terminate()` nếu quá hạn
-   + 2 s), bộ nhớ heap (`setMemoryLimit`, mặc định 64 MB), stack (512 KB), số lệnh gọi API (200 000), số dòng
+   + 2 s), bộ nhớ heap (`setMemoryLimit`, mặc định 64 MB), stack (192 KB; xem `DEFAULT_LIMITS`), số lệnh gọi API (200 000), số dòng
    console; nút Dừng hủy ngay (terminate worker). Lệnh gọi API được trả lời tuần tự theo thứ tự script gọi.
 4. **Một lần chạy = một bước hoàn tác**: lệnh engine mới `historyLen` / `mergeHistory { since }` cho cả ba engine
    (`bo_edit::Session::merge_history_since`, `SlideEditor::merge_history_since`, `UndoEntry::Group` của BlueSheet).

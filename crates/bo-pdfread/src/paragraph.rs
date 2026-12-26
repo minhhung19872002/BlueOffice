@@ -21,6 +21,10 @@ use bo_render::Rgba;
 use lopdf::{Object, ObjectId};
 use std::collections::HashMap;
 
+#[path = "paragraph31.rs"]
+mod paragraph31;
+pub use paragraph31::BlockState;
+
 /// How the lines of a block line up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Align {
@@ -417,16 +421,13 @@ pub struct BlockEdit {
     ctm: M,
     pub(crate) prefix: Vec<u8>,
     sid: Option<ObjectId>,
-    metrics: HashMap<(usize, char), Metric>,
+    metrics: paragraph31::Metrics,
+    /// Where text was removed last and its style (`note_removed`).
+    replaced: Option<(usize, usize)>,
     /// The page content was written by this session.
     pub dirty: bool,
     /// What moves with the paragraph when it gains or loses lines (`block_edit_push`).
     pub(crate) push: Option<crate::paragraph_push::Push>,
-}
-
-fn metric(e: &BlockEdit, i: usize) -> Option<&Metric> {
-    let k = e.style_of[i].min(e.styles.len() - 1);
-    e.metrics.get(&(k, e.text[i]))
 }
 
 impl BlockEdit {
@@ -589,15 +590,12 @@ impl BlockEdit {
     /// Insert `s` at `at` in the style of the character before it (after it at the start).
     pub fn insert(&mut self, at: usize, s: &str) -> usize {
         let at = at.min(self.text.len());
-        let style = if at > 0 {
-            self.style_of.get(at - 1)
-        } else {
-            self.style_of.first()
-        }
-        .copied()
-        .unwrap_or(0);
+        let style = self.style_for_insert(at);
         let mut k = at;
         for c in s.chars().filter(|c| *c == '\n' || !c.is_control()) {
+            if self.join_mark(k, c) {
+                continue;
+            }
             self.text.insert(k, c);
             self.style_of.insert(k.min(self.style_of.len()), style);
             k += 1;
@@ -610,6 +608,7 @@ impl BlockEdit {
         let n = self.text.len();
         let (a, b) = (a.min(n), b.min(n));
         if a < b {
+            self.note_removed(a, b);
             self.text.drain(a..b);
             let m = self.style_of.len();
             self.style_of.drain(a.min(m)..b.min(m));
@@ -888,7 +887,8 @@ impl PdfDocument {
             ctm: rec0.ctm,
             prefix,
             sid: None,
-            metrics: HashMap::new(),
+            metrics: paragraph31::Metrics::default(),
+            replaced: None,
             dirty: false,
             push: None,
         };
@@ -900,8 +900,8 @@ impl PdfDocument {
         Ok(e)
     }
 
-    /// Encode `c` in style `k`; switches the style to an embedded bundled face when its own
-    /// font has no glyph for it (returns false then: measure again).
+    /// Encode `c` in style `k`; when the style's font has no glyph for it, moves its word to a
+    /// font that has (`paragraph31`; returns `None` then: measure again).
     fn style_code(
         &mut self,
         e: &mut BlockEdit,
@@ -922,27 +922,12 @@ impl PdfDocument {
             // only moves the next word (no codes).
             return Ok(Some(Vec::new()));
         }
-        let face = self.fallback_face(e.page, &font);
-        self.set_style_face(e, k, face)?;
+        self.move_to_other_font(e, k, c)?;
         Ok(None)
     }
 
     fn set_style_face(&mut self, e: &mut BlockEdit, k: usize, face: usize) -> Result<(), String> {
-        let (fid, _) = self.embed_text(face, "")?;
-        let name = self.add_resource(e.page, b"Font", "BoF", fid)?;
-        let st = &mut e.styles[k];
-        st.face = Some(face);
-        st.ts.font = name;
-        st.bold = face & 1 != 0;
-        st.italic = face & 2 != 0;
-        st.family = if face < fallback::SANS {
-            FAMILY_SERIF
-        } else if face >= fallback::MONO {
-            FAMILY_MONO
-        } else {
-            FAMILY_SANS
-        }
-        .into();
+        self.give_face(e.page, &mut e.styles[k], face)?;
         // Codes and widths differ in the new font.
         e.metrics.retain(|(s, _), _| *s != k);
         Ok(())
@@ -1061,11 +1046,22 @@ impl PdfDocument {
         e.style_of
             .resize(e.text.len(), e.style_of.last().copied().unwrap_or(0));
         self.measure(e)?;
+        let metrics = std::mem::take(&mut e.metrics);
+        let r = self.lay_out(e, &metrics);
+        e.metrics = metrics;
+        r
+    }
+
+    /// The layout and writing of [`PdfDocument::block_edit_update`].
+    fn lay_out(&mut self, e: &mut BlockEdit, metrics: &paragraph31::Metrics) -> Result<(), String> {
         let n = e.text.len();
-        // Advances looked up once (a 500-line paragraph has ~20 000 characters per key).
-        let advs: Vec<f32> = (0..n)
-            .map(|i| metric(e, i).map_or(0.0, |m| m.adv))
+        // What each character measures, looked up once.
+        let most = e.styles.len() - 1;
+        let ms: Vec<Option<&Metric>> = (0..n)
+            .map(|i| metrics.get(&(e.style_of[i].min(most), e.text[i])))
             .collect();
+        // Advances looked up once (a 500-line paragraph has ~20 000 characters per key).
+        let advs: Vec<f32> = ms.iter().map(|m| m.map_or(0.0, |m| m.adv)).collect();
         // Lines: (start, end, hard end) by greedy word wrap.
         let mut lines: Vec<(usize, usize, bool)> = Vec::new();
         let mut start = 0;
@@ -1147,7 +1143,7 @@ impl PdfDocument {
         let mut bbox: Option<[f32; 4]> = None;
         for j in 0..n {
             let p = at(e, xs[j], line_of[j]);
-            let r = match metric(e, j) {
+            let r = match ms[j] {
                 Some(m) if e.text[j] != '\n' => [
                     p.0 + m.rel[0],
                     p.1 + m.rel[1],
@@ -1181,6 +1177,8 @@ impl PdfDocument {
         // Each line is its own balanced chunk (`q … BT … ET Q`, full style), so the page
         // drawing keeps the lines a key did not change (`typing_fast` chunks).
         let mut starts = vec![tail.len()];
+        // The operators of each style, written once per line.
+        let mut pens: Vec<Option<Vec<u8>>> = vec![None; e.styles.len()];
         tail.extend_from_slice(&open);
         let mut chunk_line: Option<usize> = None;
         let mut cur: Option<usize> = None;
@@ -1188,7 +1186,7 @@ impl PdfDocument {
         let mut rules: Vec<(usize, f32, f32, usize)> = Vec::new();
         let mut j = 0;
         while j < n {
-            if e.text[j] == '\n' || metric(e, j).is_none_or(|m| m.codes.is_empty()) {
+            if e.text[j] == '\n' || ms[j].is_none_or(|m| m.codes.is_empty()) {
                 j += 1;
                 continue;
             }
@@ -1198,7 +1196,7 @@ impl PdfDocument {
                 && e.text[end] != '\n'
                 && line_of[end] == line_of[j]
                 && e.style_of[end].min(e.styles.len() - 1) == k
-                && metric(e, end).is_some_and(|m| !m.codes.is_empty())
+                && ms[end].is_some_and(|m| !m.codes.is_empty())
                 && !(e.align == Align::Justify && e.text[end - 1] == ' ')
             {
                 end += 1;
@@ -1211,21 +1209,22 @@ impl PdfDocument {
             }
             chunk_line = Some(line_of[j]);
             if cur != Some(k) {
-                tail.extend(style_ops(&e.styles[k]));
+                tail.extend_from_slice(pens[k].get_or_insert_with(|| style_ops(&e.styles[k])));
                 cur = Some(k);
             }
             let p = at(e, xs[j], line_of[j]);
             let l = e.styles[k].lin;
             let tm = mul([l[0], l[1], l[2], l[3], p.0, p.1], inv_ctm);
-            tail.extend(format!("{} Tm <", mat_str(tm)).into_bytes());
-            for q in j..end {
-                if let Some(m) = metric(e, q) {
-                    // Hex string bytes without a format call per byte (a 500-line
-                    // paragraph writes ~20 000 of them per key).
-                    for b in &m.codes {
-                        tail.push(HEX_DIGITS[usize::from(b >> 4)]);
-                        tail.push(HEX_DIGITS[usize::from(b & 15)]);
-                    }
+            for v in tm {
+                paragraph31::push_num(&mut tail, v);
+            }
+            tail.extend_from_slice(b"Tm <");
+            for m in ms[j..end].iter().flatten() {
+                // Hex string bytes without a format call per byte (a 500-line paragraph
+                // writes ~20 000 of them per key).
+                for b in &m.codes {
+                    tail.push(HEX_DIGITS[usize::from(b >> 4)]);
+                    tail.push(HEX_DIGITS[usize::from(b & 15)]);
                 }
             }
             tail.extend_from_slice(b"> Tj ");

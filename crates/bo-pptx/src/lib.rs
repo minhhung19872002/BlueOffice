@@ -24,7 +24,7 @@ pub mod ink;
 mod mesh3d;
 pub mod model3d;
 pub mod ole;
-pub mod pattern;
+pub use bo_drawingml::pattern;
 mod pml;
 pub mod preset_shadow;
 mod read;
@@ -80,7 +80,8 @@ pub type Result<T> = std::result::Result<T, PptxError>;
 /// Decided by the content type of the main part (ECMA-376 Part 1, §13.3.6; the
 /// macro-enabled types of [MS-OFFMACRO2] are `application/vnd.ms-powerpoint.*`).
 pub fn is_pptx(bytes: &[u8]) -> bool {
-    let Ok(pkg) = bo_opc::Package::read(bytes, &bo_opc::Limits::default()) else {
+    let root_rels = |n: &str| n.eq_ignore_ascii_case("/_rels/.rels");
+    let Ok(pkg) = bo_opc::Package::read_parts(bytes, &bo_opc::Limits::default(), root_rels) else {
         return false;
     };
     let Ok(Some(main)) = pkg.related_part("/", bo_opc::REL_OFFICE_DOCUMENT) else {
@@ -99,6 +100,13 @@ pub fn is_pptx(bytes: &[u8]) -> bool {
 /// so the writer puts it at its schema position (§19.2.1.26 CT_Presentation).
 pub fn presentation_extra(xml: bo_model::slide::XmlElement) -> bo_model::slide::Extra {
     let key = bo_drawingml::dom::key_for(read::PRES, &xml.name, 0);
+    bo_model::slide::Extra { key, xml }
+}
+
+/// Wrap an unmodelled child of `p:sld` (its `p:extLst`) so the writer puts it at its schema
+/// position (§19.3.1.38 CT_Slide).
+pub fn slide_extra(xml: bo_model::slide::XmlElement) -> bo_model::slide::Extra {
+    let key = bo_drawingml::dom::key_for(read::SLD, &xml.name, 0);
     bo_model::slide::Extra { key, xml }
 }
 

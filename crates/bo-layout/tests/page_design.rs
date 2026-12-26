@@ -462,10 +462,36 @@ fn text_path_fills_the_box_as_the_reference_draws_it() {
 /// its turned ink centred there, not its box (DRAFT at 315° drew 10 pt left of centre).
 #[test]
 fn turned_trimmed_watermark_centres_its_ink() {
+    let b = turned_ink("DRAFT", 406.1, 243.65);
+    // Box-relative: the ink's centre is the box's centre.
+    assert!(close(b[0].midpoint(b[2]), 406.1 / 2.0), "{b:?}");
+    assert!(close(b[1].midpoint(b[3]), 243.65 / 2.0), "{b:?}");
+}
+
+/// Layout round 16: the ink of a long text keeps its place in the turned box horizontally
+/// (rounds 11 and 12 recorded the box, not the ink, centred: the ink of CONFIDENTIAL lies
+/// 6.3 pt right of the centre, that of DO NOT COPY and TOP SECRET left of it) and is
+/// centred vertically.
+#[test]
+fn turned_long_watermark_keeps_its_box_horizontally() {
+    for (text, w, h, dx) in [
+        ("CONFIDENTIAL", 519.8, 129.9, 6.3),
+        ("DO NOT COPY", 510.5, 139.2, -6.3),
+        ("TOP SECRET", 499.8, 149.9, -6.7),
+    ] {
+        let b = turned_ink(text, w, h);
+        let got = b[0].midpoint(b[2]) - w / 2.0;
+        assert!((got - dx).abs() < 0.6, "{text}: {got} {dx}");
+        assert!(close(b[1].midpoint(b[3]), h / 2.0), "{text}: {b:?}");
+    }
+}
+
+/// Bounding box of the ink of a trimmed watermark at 315°, relative to its box.
+fn turned_ink(text: &str, w: f32, h: f32) -> [f32; 4] {
     let mut d = doc(1);
     let art = ShapeArt {
         text: Some(TextPath {
-            text: "DRAFT".into(),
+            text: text.into(),
             font: "Calibri".into(),
             trim: true,
             ..TextPath::default()
@@ -476,7 +502,7 @@ fn turned_trimmed_watermark_centres_its_ink() {
     };
     let header = Paragraph::new(
         ParaProps::default(),
-        vec![watermark(art, 406.1, 243.65, 315 * 60_000)],
+        vec![watermark(art, w, h, 315 * 60_000)],
     );
     d.sections[0].headers.default = Some(vec![Block::Paragraph(header)]);
     let l = layout(&d);
@@ -498,7 +524,5 @@ fn turned_trimmed_watermark_centres_its_ink() {
             b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
         }
     }
-    // Box-relative: the ink's centre is the box's centre.
-    assert!(close(b[0].midpoint(b[2]), 406.1 / 2.0), "{b:?}");
-    assert!(close(b[1].midpoint(b[3]), 243.65 / 2.0), "{b:?}");
+    b
 }

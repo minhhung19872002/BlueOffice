@@ -114,7 +114,12 @@ impl Session {
     /// the changed middle is replaced (the text before and after keeps its formatting),
     /// in one undo step; the caret goes after the new text. The paragraph must hold
     /// plain text only (see [`OutlineEntry::editable`]).
+    ///
+    /// A line feed in `text` is Enter: the paragraph splits there into two of the same level.
     pub fn set_outline_text(&mut self, para: usize, text: &str) -> Result<Selection> {
+        if let Some((before, after)) = text.split_once('\n') {
+            return self.split_outline_text(para, before, after);
+        }
         let doc = self.doc();
         top_level(doc, para)?;
         let path = body_paragraphs(doc)
@@ -159,6 +164,33 @@ impl Session {
         } else {
             self.insert_text(middle)
         }
+    }
+
+    fn split_outline_text(&mut self, para: usize, before: &str, after: &str) -> Result<Selection> {
+        let level = |s: &Session, id: usize| {
+            let path = body_paragraphs(s.doc()).get(id).cloned()?;
+            outline_level(s.doc(), para_at(s.doc(), &path)?)
+        };
+        self.end_typing();
+        let depth = self.history_len();
+        // An empty list item would leave its list instead of splitting.
+        let was = level(self, para);
+        self.set_outline_text(para, &format!("{before}{after}"))?;
+        self.set_selection(Selection::caret(Pos::new(para, before.len())));
+        let count = body_paragraphs(self.doc()).len();
+        let mut sel = self.split_paragraph()?;
+        if body_paragraphs(self.doc()).len() > count {
+            // Enter at the end of a heading starts the style that follows it (§17.7.4.10
+            // next); the outline goes on with another heading of the same level.
+            if level(self, para + 1) != was {
+                self.set_outline_level(para + 1, was)?;
+            }
+            sel = Selection::caret(Pos::new(para + 1, 0));
+            self.set_selection(sel);
+        }
+        self.merge_history_since(depth);
+        self.end_typing();
+        Ok(sel)
     }
 
     /// Body paragraph ids of the family of `para` (first, last inclusive).

@@ -102,6 +102,9 @@ pub struct MergeOut {
     /// `mergeDuplicates`: groups of data rows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub duplicates: Option<Vec<Vec<usize>>>,
+    /// `mergeRules`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<Vec<bo_edit::merge::listing::RuleItem>>,
     /// `mergePrompts`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompts: Option<Vec<Prompt>>,

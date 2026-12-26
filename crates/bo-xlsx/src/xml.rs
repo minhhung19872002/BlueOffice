@@ -52,6 +52,12 @@ pub(crate) fn take_f64(attrs: &mut Vec<RawAttr>, name: &str) -> Option<f64> {
         .filter(|v| v.is_finite())
 }
 
+/// A row height or column width: a negative one, only seen in damaged files, is none (rows
+/// that go up again would put every row of the sheet in view).
+pub(crate) fn take_length(attrs: &mut Vec<RawAttr>, name: &str) -> Option<f64> {
+    take_f64(attrs, name).filter(|v| *v >= 0.0)
+}
+
 /// Local name of an element as an owned string.
 pub(crate) fn lname(e: &BytesStart<'_>) -> String {
     let n = e.local_name();

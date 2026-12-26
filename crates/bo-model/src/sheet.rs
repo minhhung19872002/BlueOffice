@@ -395,6 +395,18 @@ pub enum SheetKind {
     },
 }
 
+/// The shared filters and hidden rows of a sheet while one person looks at it in a view of their
+/// own. It is never written to a file or sent to others.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct OwnView {
+    /// The sheet's AutoFilter (§18.3.1.2).
+    pub auto_filter: Option<AutoFilter>,
+    /// `autoFilter` of each table (§18.5.1.2), by table id.
+    pub tables: Vec<(u32, Option<String>)>,
+    /// Rows that are hidden or carry the mark of a collapsed group: `(hidden, collapsed)`.
+    pub rows: BTreeMap<u32, (bool, bool)>,
+}
+
 // ---------------------------------------------------------------------------
 // Worksheet
 // ---------------------------------------------------------------------------
@@ -402,6 +414,9 @@ pub enum SheetKind {
 /// A worksheet (ECMA-376 Part 1, §18.3.1.99 `worksheet`).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Worksheet {
+    /// Set while this person has a view of their own on the sheet.
+    #[serde(skip)]
+    pub own_view: Option<Box<OwnView>>,
     /// Sheet name (§18.2.19 `sheet/@name`).
     pub name: String,
     /// `sheet/@sheetId` (stable id, unique within the workbook).

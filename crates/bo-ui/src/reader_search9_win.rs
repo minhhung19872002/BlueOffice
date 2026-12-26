@@ -92,6 +92,8 @@ pub(crate) struct Search9 {
     pub problem: String,
     pub whole: bool,
     pub case: bool,
+    /// Accents are left aside.
+    pub marks: bool,
     pub bookmarks: bool,
     pub comments: bool,
     pub results: Vec<DocFound>,
@@ -119,11 +121,25 @@ enum Action {
     Row(usize, usize),
 }
 
+/// What is looked for, and how.
+#[derive(Clone)]
+struct Ask {
+    q: String,
+    case: bool,
+    whole: bool,
+    marks: bool,
+}
+
+impl Ask {
+    fn find(&self, layer: &TextLayer) -> Vec<(usize, usize)> {
+        layer.find_with(&self.q, self.case, self.whole, self.marks)
+    }
+}
+
 /// Text hits of one page with their context.
-fn page_hits(layer: &TextLayer, page: usize, q: &str, case: bool, whole: bool) -> Vec<Found> {
+fn page_hits(layer: &TextLayer, page: usize, ask: &Ask) -> Vec<Found> {
     let flat = |s: String| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    layer
-        .find(q, case, whole)
+    ask.find(layer)
         .into_iter()
         .map(|(a, b)| {
             // Word breaks at the hit's edges (the slices drop white space at their ends).
@@ -154,46 +170,25 @@ fn page_hits(layer: &TextLayer, page: usize, q: &str, case: bool, whole: bool) -
 }
 
 /// `text` matches the query (bookmark titles, comment contents) with its context.
-fn text_hit(
-    text: &str,
-    page: usize,
-    q: &str,
-    case: bool,
-    whole: bool,
-    source: Source,
-) -> Option<Found> {
-    let norm = |s: &str| if case { s.to_owned() } else { s.to_lowercase() };
-    let (hay, needle) = (norm(text), norm(q.trim()));
-    if needle.is_empty() {
-        return None;
-    }
-    let mut from = 0;
-    while let Some(k) = hay[from..].find(&needle) {
-        let a = from + k;
-        let b = a + needle.len();
-        let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
-        let ok = !whole || (!word(hay[..a].chars().last()) && !word(hay[b..].chars().next()));
-        if ok && text.is_char_boundary(a) && text.is_char_boundary(b) {
-            return Some(Found {
-                page,
-                range: None,
-                source,
-                before: text[..a].to_owned(),
-                hit: text[a..b].to_owned(),
-                after: text[b..].to_owned(),
-                widths: (0.0, 0.0),
-            });
-        }
-        from = a + needle.len().max(1);
-        while from < hay.len() && !hay.is_char_boundary(from) {
-            from += 1;
-        }
-    }
-    None
+fn text_hit(text: &str, page: usize, ask: &Ask, source: Source) -> Option<Found> {
+    let (a, mut b) = ask.find(&TextLayer::from_text(text)).first().copied()?;
+    // Accents of the last letter that are characters of their own.
+    let mark = |c: char| unicode_normalization::char::canonical_combining_class(c) != 0;
+    b += text.chars().skip(b + 1).take_while(|c| mark(*c)).count();
+    let part = |from: usize, n: usize| text.chars().skip(from).take(n).collect::<String>();
+    Some(Found {
+        page,
+        range: None,
+        source,
+        before: part(0, a),
+        hit: part(a, b + 1 - a),
+        after: part(b + 1, usize::MAX),
+        widths: (0.0, 0.0),
+    })
 }
 
 /// Bookmark titles that match, with their pages.
-fn outline_hits(doc: &PdfDocument, q: &str, case: bool, whole: bool) -> Vec<Found> {
+fn outline_hits(doc: &PdfDocument, ask: &Ask) -> Vec<Found> {
     fn walk(items: &[bo_pdfread::OutlineItem], out: &mut Vec<(String, usize)>) {
         for it in items {
             let page = match it.target {
@@ -207,15 +202,15 @@ fn outline_hits(doc: &PdfDocument, q: &str, case: bool, whole: bool) -> Vec<Foun
     let mut all = Vec::new();
     walk(&doc.outline(), &mut all);
     all.into_iter()
-        .filter_map(|(t, p)| text_hit(&t, p, q, case, whole, Source::Bookmark))
+        .filter_map(|(t, p)| text_hit(&t, p, ask, Source::Bookmark))
         .collect()
 }
 
 /// Comment contents that match.
-fn comment_hits(doc: &PdfDocument, q: &str, case: bool, whole: bool) -> Vec<Found> {
+fn comment_hits(doc: &PdfDocument, ask: &Ask) -> Vec<Found> {
     doc.annotations()
         .into_iter()
-        .filter_map(|a| text_hit(&a.contents, a.page, q, case, whole, Source::Comment))
+        .filter_map(|a| text_hit(&a.contents, a.page, ask, Source::Comment))
         .collect()
 }
 
@@ -253,6 +248,7 @@ impl ReaderWindow {
         if self.search9.results.is_empty() {
             self.search9.case = case;
             self.search9.whole = word;
+            self.search9.marks = self.find_marks8();
         }
         if self.search9.folder.is_none() {
             self.search9.folder = self
@@ -304,7 +300,8 @@ impl ReaderWindow {
                     let srcs = match i.ask_facts29(&s.query) {
                         Some(all) => all.into_iter().map(|(p, v)| Src::Facts(p, v)).collect(),
                         None => i
-                            .places(&s.query)
+                            // It has the words as they are written: without accents every page is read.
+                            .places(if s.marks { "" } else { &s.query })
                             .into_iter()
                             .map(|(f, pages)| match pages {
                                 Some(p) => Src::Pages(f, p),
@@ -369,11 +366,12 @@ impl ReaderWindow {
             return false;
         }
         let t0 = Instant::now();
-        let (q, case, whole) = (
-            self.search9.query.clone(),
-            self.search9.case,
-            self.search9.whole,
-        );
+        let ask = Ask {
+            q: self.search9.query.clone(),
+            case: self.search9.case,
+            whole: self.search9.whole,
+            marks: self.search9.marks,
+        };
         let (bm, cm) = (self.search9.bookmarks, self.search9.comments);
         let st = self.row_style9();
         let bold = TextStyle { bold: true, ..st };
@@ -418,10 +416,10 @@ impl ReaderWindow {
                         job.pages = doc.page_count();
                         let mut extra = Vec::new();
                         if bm {
-                            extra.extend(outline_hits(doc, &q, case, whole));
+                            extra.extend(outline_hits(doc, &ask));
                         }
                         if cm {
-                            extra.extend(comment_hits(doc, &q, case, whole));
+                            extra.extend(comment_hits(doc, &ask));
                         }
                         (t.name.clone(), t.path.clone(), extra)
                     }
@@ -433,10 +431,10 @@ impl ReaderWindow {
                         if let Some(d) = &opened {
                             job.pages = d.page_count();
                             if bm {
-                                extra.extend(outline_hits(d, &q, case, whole));
+                                extra.extend(outline_hits(d, &ask));
                             }
                             if cm {
-                                extra.extend(comment_hits(d, &q, case, whole));
+                                extra.extend(comment_hits(d, &ask));
                             }
                         }
                         if let Src::Pages(_, list) = &src {
@@ -480,7 +478,7 @@ impl ReaderWindow {
                     .and_then(|t| t.view.doc_mut().render(page, RenderOptions::default()).ok()),
             };
             let found = rendered
-                .map(|p| page_hits(&TextLayer::new(p.chars), page, &q, case, whole))
+                .map(|p| page_hits(&TextLayer::new(p.chars), page, &ask))
                 .unwrap_or_default();
             self.search9.pages_read += 1;
             self.add_found9(found, m, st, bold);
@@ -596,7 +594,8 @@ impl ReaderWindow {
                         let v = match k {
                             0 => &mut s.whole,
                             1 => &mut s.case,
-                            2 => &mut s.bookmarks,
+                            2 => &mut s.marks,
+                            3 => &mut s.bookmarks,
                             _ => &mut s.comments,
                         };
                         *v = !*v;
@@ -798,6 +797,7 @@ impl ReaderWindow {
         for (k, (on, key)) in [
             (self.search9.whole, "pdfSearch9.whole"),
             (self.search9.case, "pdfSearch9.case"),
+            (self.search9.marks, "pdfPanels.ignoreMarks"),
             (self.search9.bookmarks, "pdfSearch9.bookmarks"),
             (self.search9.comments, "pdfSearch9.comments"),
         ]
@@ -1071,12 +1071,16 @@ mod tests {
 
     #[test]
     fn bookmark_and_comment_text_and_folder_listing() {
+        let ask = |q: &str, whole: bool, marks: bool| Ask {
+            q: q.into(),
+            case: false,
+            whole,
+            marks,
+        };
         let f = text_hit(
             "Intro to Hello World",
             3,
-            "hello",
-            false,
-            true,
+            &ask("hello", true, false),
             Source::Bookmark,
         )
         .expect("hit");
@@ -1084,8 +1088,18 @@ mod tests {
             (f.before.as_str(), f.hit.as_str(), f.after.as_str()),
             ("Intro to ", "Hello", " World")
         );
-        assert!(text_hit("Othello", 0, "hello", false, true, Source::Comment).is_none());
-        assert!(text_hit("Othello", 0, "hello", false, false, Source::Comment).is_some());
+        let note = |t: &str, a: &Ask| text_hit(t, 0, a, Source::Comment);
+        assert!(note("Othello", &ask("hello", true, false)).is_none());
+        assert!(note("Othello", &ask("hello", false, false)).is_some());
+        // Accents left aside, also when they are characters of their own.
+        assert!(note("Chào Đức", &ask("duc", true, false)).is_none());
+        let f = note("Chào Đức nhé", &ask("duc", true, true)).expect("hit");
+        assert_eq!((f.hit.as_str(), f.after.as_str()), ("Đức", " nhé"));
+        let f = note("Vie\u{323}\u{302}t Nam", &ask("việt", true, false)).expect("hit");
+        assert_eq!(
+            (f.before.as_str(), f.after.as_str()),
+            ("", "t Nam".get(1..).unwrap_or(""))
+        );
         let dir = std::env::temp_dir().join(format!("bo-search9-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         std::fs::write(dir.join("b.PDF"), pdf(2)).expect("write");

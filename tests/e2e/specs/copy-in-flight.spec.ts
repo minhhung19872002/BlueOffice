@@ -73,6 +73,7 @@ test('BlueSlide: Ctrl+V right after Ctrl+C pastes the copied shape', async ({ pa
   await expect(page.getByTestId('slide-text-editor')).toBeFocused();
   await page.keyboard.insertText('Hộp chữ');
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('slide-text-editor')).toHaveCount(0);
   // A click beside the text of an unfilled text box takes the box, as in the reference app.
   await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
   await expect(page.getByTestId('selection-box')).toHaveCount(1);

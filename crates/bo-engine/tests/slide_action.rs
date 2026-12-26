@@ -535,3 +535,105 @@ fn pdf_export_keeps_urls_and_slide_jumps() {
     let s = e.export_pdf().unwrap();
     assert!(!String::from_utf8_lossy(&s).contains("/Subtype /Link"));
 }
+
+/// Links of part of a table cell's text: set, read, shown, exported, saved, removed.
+// source: ECMA-376 Part 1, §21.1.3.16 tc (txBody), §21.1.2.3.5 hlinkClick.
+#[test]
+fn text_of_a_table_cell_takes_links() {
+    let mut e = open("slide-action-links.pptx");
+    let r = run(&mut e, r#"{"cmd":"insertTable","rows":2,"cols":2}"#);
+    let id = r["selection"][0]["id"].as_u64().unwrap();
+    run(
+        &mut e,
+        &format!(r#"{{"cmd":"setText","id":{id},"text":"Xem trang chủ","cell":[1,0]}}"#),
+    );
+    let before = links(&mut e, 0).len();
+    let select = |e: &mut Engine, a: usize, b: usize| {
+        run(
+            e,
+            &format!(r#"{{"cmd":"textSelect","id":{id},"start":{a},"end":{b},"cell":[1,0]}}"#),
+        );
+    };
+    select(&mut e, 4, 13);
+    let r = run(
+        &mut e,
+        r#"{"cmd":"actionSet","on":"click","spec":{"target":{"kind":"url","url":"https://example.vn/"},"tooltip":"Trang chủ"}}"#,
+    );
+    assert_eq!(r["action"]["scope"], "text");
+    assert_eq!(r["action"]["text"], "trang chủ");
+    assert_eq!(r["action"]["click"]["target"]["url"], "https://example.vn/");
+
+    let l = links(&mut e, 0);
+    assert_eq!(l.len(), before + 1);
+    let cell = l.iter().find(|x| u64::from(x.shape_id) == id).unwrap();
+    assert!(cell.text);
+    assert_eq!(cell.action, url("https://example.vn/"));
+    // In the second row, right of the text that is not linked.
+    let b = &r["selection"][0]["rect"];
+    let (cx, cy) = (b["cx"].as_f64().unwrap(), b["cy"].as_f64().unwrap());
+    let w = b["w"].as_f64().unwrap();
+    assert!(
+        cell.rect[1] > cy && cell.rect[0] > cx - w / 2.0 + 20.0,
+        "{cell:?}"
+    );
+    assert!(cell.rect[0] + cell.rect[2] < cx);
+
+    // The caret inside the link stands for the whole link.
+    select(&mut e, 7, 7);
+    let r = run(&mut e, r#"{"cmd":"actionInfo"}"#);
+    assert_eq!(r["action"]["text"], "trang chủ");
+    assert_eq!(r["action"]["range"], serde_json::json!([4, 13]));
+
+    let mut back = reopen(&e);
+    assert_eq!(links(&mut back, 0).len(), before + 1);
+    let saved = e.save_pptx().unwrap();
+    assert!(part_text(&saved, RELS1).contains("https://example.vn/\""));
+
+    run(
+        &mut e,
+        r#"{"cmd":"actionSet","on":"click","spec":{"target":{"kind":"none"}}}"#,
+    );
+    assert_eq!(links(&mut e, 0).len(), before);
+    assert!(!part_text(&e.save_pptx().unwrap(), RELS1).contains("https://example.vn/\""));
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(links(&mut e, 0).len(), before + 1);
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(links(&mut e, 0).len(), before);
+}
+
+/// A caret in linked text edits that link; outside it the shape is meant.
+#[test]
+fn the_caret_in_a_link_means_the_whole_link() {
+    let mut e = open("slide-action-links.pptx");
+    let id = links(&mut e, 0).iter().find(|l| l.text).unwrap().shape_id;
+    run(&mut e, &format!(r#"{{"cmd":"select","ids":[{id}]}}"#));
+    let at = |e: &mut Engine, n: usize| {
+        run(
+            e,
+            &format!(r#"{{"cmd":"textSelect","id":{id},"start":{n},"end":{n}}}"#),
+        );
+        run(e, r#"{"cmd":"actionInfo"}"#)["action"].clone()
+    };
+    // "Xem trang 3 · …": the first link, then text that is not linked.
+    assert_eq!(at(&mut e, 12)["scope"], "shape");
+    let first = at(&mut e, 5);
+    assert_eq!(first["text"], "Xem trang 3");
+    assert_eq!(first["click"]["target"]["slide"], 2);
+    let [a, b] = [0, 1].map(|i| first["range"][i].as_u64().unwrap() as usize);
+    assert_eq!(
+        b - a,
+        first["text"].as_str().unwrap().encode_utf16().count()
+    );
+    // One link less, the others untouched.
+    let before = links(&mut e, 0);
+    at(&mut e, a + 1);
+    run(
+        &mut e,
+        r#"{"cmd":"actionSet","on":"click","spec":{"target":{"kind":"none"}}}"#,
+    );
+    let after = links(&mut e, 0);
+    assert_eq!(after.len(), before.len() - 1);
+    assert!(after
+        .iter()
+        .all(|l| before.iter().any(|b| b.action == l.action)));
+}

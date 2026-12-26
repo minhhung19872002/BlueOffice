@@ -110,7 +110,14 @@ export function PrintPanel({
         : undefined,
     [hasMedia],
   );
-  const opts = useMemo(() => jobOptions(o, app, job), [o, app, job]);
+  const opts = useMemo(() => {
+    const out = jobOptions(o, app, job);
+    if (app !== 'doc' || out.doc?.markup === false) return out;
+    // Headings of the balloons of deleted and moved text.
+    const deleted = t('print.doc.balloon.deleted');
+    const moved = t('print.doc.balloon.moved');
+    return { ...out, doc: { ...out.doc, labels: { ...out.doc?.labels, deleted, moved } } };
+  }, [o, app, job, t]);
   const key = JSON.stringify(opts);
 
   useEffect(() => {

@@ -356,3 +356,33 @@ export {
 } from './dictationCommands';
 export { DOC_LINE_BREAK, docDictationTarget, type DictationPreviewer } from './docDictation';
 export { QuickStylesPanel, QuickStylesStrip } from './PictureStyles';
+// Hand drawing shared with BlueSlide (CORE-INK-001).
+export { DrawLayer, type DrawLayerProps } from './draw/DrawLayer';
+export { drawReplay, InkReplay, type InkReplayProps } from './draw/InkReplay';
+export { DRAW_TOOLS, WIDTH_PRESETS, applyDrawCommand, isDrawChecked } from './draw/drawState';
+export {
+  HIGHLIGHTER_COLORS,
+  INITIAL_DRAW,
+  MIN_STEP,
+  PEN_COLORS,
+  REPLAY_GAP,
+  REPLAY_SAMPLE_MS,
+  RULER_LENGTH,
+  RULER_THICKNESS,
+  StrokeRecorder,
+  brushOf,
+  edgeDistance,
+  handwritingStrokes,
+  insidePolygon,
+  lassoPick,
+  previewWidth,
+  projectOnEdge,
+  replayTimeline,
+  snapAngle,
+  snapsToRuler,
+  touches,
+  visibleAt,
+  type DrawState,
+  type ReplayStroke,
+} from './draw/inkTools';
+export { AutoCorrectDialog, autoCorrectCommand, loadAutoCorrect } from './AutoCorrectDialog';

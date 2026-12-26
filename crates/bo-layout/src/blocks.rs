@@ -63,7 +63,7 @@ pub(crate) struct Ctx<'a> {
     pub line_grid: Option<f32>,
     /// Extra advance of every character of the body paragraphs being built in a section
     /// with a character grid (§17.6.5 docGrid `linesAndChars`, `w:charSpace` / 4096 pt).
-    pub char_grid: f32,
+    pub char_grid: crate::paragraph::CharGrid,
 }
 
 /// Break requested after a band.
@@ -524,7 +524,7 @@ pub(crate) fn para_block(
     let char_grid = if props.snap_to_grid.unwrap_or(true) && matches!(source, LineSource::Body(_)) {
         ctx.char_grid
     } else {
-        0.0
+        crate::paragraph::CharGrid::None
     };
     let inp = ParaInput {
         doc: ctx.doc,
@@ -2387,7 +2387,12 @@ pub(crate) fn layout_table(
             }
             h = 0.0;
         }
+        // Hidden reviewers' rows, and all of them with insertions and deletions hidden, stay
+        // plain (as their text and cells do).
+        let shown = |author: &str| !ctx.marks.hide_ins_del && !ctx.marks.hides(author);
         let revision = match (&row.props.del, &row.props.ins) {
+            (Some(m), _) if markup && !shown(&m.info.author) => None,
+            (None, Some(m)) if markup && !shown(&m.info.author) => None,
             (Some(m), _) if markup => Some((crate::style::author_color(&m.info.author), true)),
             (None, Some(m)) if markup => Some((crate::style::author_color(&m.info.author), false)),
             _ => None,
@@ -2402,7 +2407,7 @@ pub(crate) fn layout_table(
             .find_map(|c| c.props.change.as_ref().map(|ch| &ch.info))
             .or(row.props.change.as_ref().map(|ch| &ch.info))
             .or(t.props.change.as_ref().map(|ch| &ch.info))
-            .filter(|_| markup)
+            .filter(|i| markup && !ctx.marks.hides(&i.author))
             .map(|i| crate::style::author_color(&i.author));
         // §17.13.5.37 trPrChange: the original view repeats the previous header rows.
         let header = match (&row.props.change, ctx.view) {

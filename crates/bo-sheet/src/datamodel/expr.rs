@@ -317,10 +317,25 @@ fn lex(src: &str) -> Result<Vec<Lexed>, ParseError> {
     Ok(out)
 }
 
+/// Where a name of an expression is written (character ranges).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NameSpan {
+    /// The table, measure or function name.
+    pub name: (usize, usize),
+    /// `[Column]` of a column reference.
+    pub column: (usize, usize),
+    /// The whole reference or call.
+    pub all: (usize, usize),
+    /// Arguments of a call.
+    pub args: Vec<(usize, usize)>,
+}
+
 struct Parser {
     toks: Vec<Lexed>,
     pos: usize,
     len: usize,
+    /// One entry per column, table, measure and call, outer before inner, left to right.
+    names: Vec<NameSpan>,
 }
 
 impl Parser {
@@ -332,6 +347,13 @@ impl Parser {
         self.toks
             .get(self.pos)
             .map_or((self.len, self.len), |t| (t.start, t.end))
+    }
+
+    /// End of the token before the current one.
+    fn end_before(&self) -> usize {
+        (self.pos.checked_sub(1))
+            .and_then(|p| self.toks.get(p))
+            .map_or(0, |t| t.end)
     }
 
     fn eat_op(&mut self, ops: &[Op]) -> Option<Op> {
@@ -393,12 +415,21 @@ impl Parser {
         }
     }
 
-    fn table_suffix(&mut self, table: String) -> Expr {
+    fn table_suffix(&mut self, table: String, name: (usize, usize)) -> Expr {
+        let mut span = NameSpan {
+            name,
+            all: name,
+            ..NameSpan::default()
+        };
         if let Some(Tok::Bracket(c)) = self.peek() {
             let column = c.clone();
+            span.column = self.span();
+            span.all.1 = span.column.1;
+            self.names.push(span);
             self.pos += 1;
             return Expr::Col { table, column };
         }
+        self.names.push(span);
         Expr::Table(table)
     }
 
@@ -411,8 +442,15 @@ impl Parser {
         match t {
             Tok::Num(n) => Ok(Expr::Num(n)),
             Tok::Str(s) => Ok(Expr::Str(s)),
-            Tok::Bracket(s) => Ok(Expr::Bracket(s)),
-            Tok::Quoted(s) => Ok(self.table_suffix(s)),
+            Tok::Bracket(s) => {
+                self.names.push(NameSpan {
+                    name: (start, end),
+                    all: (start, end),
+                    ..NameSpan::default()
+                });
+                Ok(Expr::Bracket(s))
+            }
+            Tok::Quoted(s) => Ok(self.table_suffix(s, (start, end))),
             Tok::LParen => {
                 let e = self.or()?;
                 if self.peek() != Some(&Tok::RParen) {
@@ -425,12 +463,20 @@ impl Parser {
             Tok::Ident(name) => {
                 if self.peek() == Some(&Tok::LParen) {
                     self.pos += 1;
+                    let at = self.names.len();
+                    self.names.push(NameSpan {
+                        name: (start, end),
+                        ..NameSpan::default()
+                    });
                     let mut args = Vec::new();
                     if self.peek() == Some(&Tok::RParen) {
                         self.pos += 1;
                     } else {
                         loop {
+                            let from = self.span().0;
                             args.push(self.or()?);
+                            let to = self.end_before();
+                            self.names[at].args.push((from, to));
                             match self.peek() {
                                 Some(Tok::Comma) => self.pos += 1,
                                 Some(Tok::RParen) => {
@@ -444,6 +490,7 @@ impl Parser {
                             }
                         }
                     }
+                    self.names[at].all = (start, self.end_before());
                     return Ok(Expr::Call(name.to_uppercase(), args));
                 }
                 match name.to_uppercase().as_str() {
@@ -455,7 +502,7 @@ impl Parser {
                     }
                     _ => {}
                 }
-                Ok(self.table_suffix(name))
+                Ok(self.table_suffix(name, (start, end)))
             }
             Tok::RParen | Tok::Comma | Tok::Op(_) => Err(err("expected a value", start, end)),
         }
@@ -467,6 +514,15 @@ impl Parser {
 /// # Errors
 /// The first syntax error with its position.
 pub fn parse(src: &str) -> Result<Expr, ParseError> {
+    parse_spanned(src).map(|(e, _)| e)
+}
+
+/// [`parse`] with the position of every column, table, measure and call of the expression,
+/// outer before inner and left to right.
+///
+/// # Errors
+/// The first syntax error with its position.
+pub fn parse_spanned(src: &str) -> Result<(Expr, Vec<NameSpan>), ParseError> {
     let trimmed = src.trim_start();
     let offset = src.chars().count() - trimmed.chars().count();
     let body = trimmed.strip_prefix('=').unwrap_or(trimmed);
@@ -481,13 +537,26 @@ pub fn parse(src: &str) -> Result<Expr, ParseError> {
     if toks.is_empty() {
         return Err(shifted(err("empty expression", 0, len)));
     }
-    let mut p = Parser { toks, pos: 0, len };
+    let mut p = Parser {
+        toks,
+        pos: 0,
+        len,
+        names: Vec::new(),
+    };
     let e = p.or().map_err(shifted)?;
     if p.pos < p.toks.len() {
         let (s, e2) = p.span();
         return Err(shifted(err("unexpected text after the expression", s, e2)));
     }
-    Ok(e)
+    let mut names = p.names;
+    for n in &mut names {
+        let own = [&mut n.name, &mut n.column, &mut n.all];
+        for r in own.into_iter().chain(&mut n.args) {
+            r.0 += shift;
+            r.1 += shift;
+        }
+    }
+    Ok((e, names))
 }
 
 impl Expr {

@@ -420,3 +420,33 @@ fn header_and_footer_on_slides() {
     run(&mut e, r#"{"cmd":"undo"}"#);
     assert_eq!(hf_kinds(&e, 1).len(), 3);
 }
+
+#[test]
+fn an_unfilled_box_holding_an_equation_is_met_by_a_click() {
+    let bytes = std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/corpus/slide/slide-equation.pptx"),
+    )
+    .unwrap();
+    let mut e = Engine::new();
+    e.open(&bytes, "slide-equation.pptx").unwrap();
+    // The text box of the equation; it has no fill and no text beside it.
+    let r = run(&mut e, r#"{"cmd":"click","x":468,"y":324}"#);
+    assert!(r.selection[0].equation);
+    let id = u64::from(r.selection[0].id);
+    let r = run(&mut e, r#"{"cmd":"shapeBoxes"}"#);
+    let shapes = json(&r)["shapeBoxes"]["shapes"].clone();
+    let zones = |hit: bool| {
+        shapes
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| (s["id"].as_u64() == Some(id)) == hit)
+            .unwrap()
+            .clone()
+    };
+    // Left out of the answer when false.
+    assert_ne!(zones(true)["hollow"], true);
+    // The title without one is still met at its text and edge only.
+    assert_eq!(zones(false)["hollow"], true);
+}

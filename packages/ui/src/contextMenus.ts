@@ -17,6 +17,9 @@ export type SheetMenuContext =
 export type SlideMenuContext =
   'shape' | 'text' | 'picture' | 'table' | 'chart' | 'thumbnail' | 'canvas';
 
+/** Links of the slide editor: open / remove are left out where there is no link. */
+const SLIDE_LINKS = ['-', 'insert.link', 'link.open', 'link.remove'] as const;
+
 const CLIPBOARD = ['edit.cut', 'edit.copy', 'edit.paste'] as const;
 
 export const DOC_MENUS: Record<DocMenuContext, MenuSpec> = {
@@ -207,6 +210,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     '-',
     'format.fill',
     'format.line',
+    ...SLIDE_LINKS,
   ],
   text: [
     ...CLIPBOARD,
@@ -220,6 +224,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'format.alignLeft',
     'format.alignCenter',
     'format.alignRight',
+    ...SLIDE_LINKS,
   ],
   picture: [
     ...CLIPBOARD,
@@ -230,6 +235,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'picture.adjust',
     '-',
     ...ARRANGE,
+    ...SLIDE_LINKS,
     '-',
     'edit.delete',
   ],
@@ -245,6 +251,7 @@ export const SLIDE_MENUS: Record<SlideMenuContext, MenuSpec> = {
     'table.deleteCols',
     'table.merge',
     'table.split',
+    ...SLIDE_LINKS,
   ],
   chart: [
     ...CLIPBOARD,

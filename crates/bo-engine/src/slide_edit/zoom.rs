@@ -26,7 +26,7 @@ use bo_pptx::zoom::{self as z, NewObject, PropsChange, ZoomKind, ZoomProps, Zoom
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const EMU_PT: f64 = 12_700.0;
+pub(super) const EMU_PT: f64 = 12_700.0;
 /// Width of a rendered thumbnail (pixels).
 const THUMB_PX: f32 = 480.0;
 
@@ -71,6 +71,12 @@ pub enum ZoomCommand {
         /// Names of the new slide and sections.
         #[serde(default)]
         names: SummaryNames,
+    },
+    /// Pick the sections of the selected summary zoom again: `sections` (0-based), in the
+    /// order of the deck. Sections it shows already keep their options and pictures.
+    ZoomSummarySections {
+        /// Sections to show.
+        sections: Vec<usize>,
     },
     /// Options of the selected zoom(s) (absent fields stay).
     ZoomOptions {
@@ -195,6 +201,7 @@ pub fn show_links(pres: &Presentation, slide: usize, placed: &[Placed]) -> Vec<L
         let Some(f) = node_at(pres, slide, &p.path).and_then(z::node_zoom) else {
             continue;
         };
+        let f = &*z::placed_frame(f);
         let b = p.b.bounds();
         let summary = z::zoom_kind(f) == Some(ZoomKind::Summary);
         let (fx, fy) = f.xfrm.off.unwrap_or((0, 0));
@@ -326,15 +333,15 @@ fn fingerprint(pres: &Presentation, slide: usize) -> u64 {
 // ---------------------------------------------------------------------------
 
 /// What a new object needs: its target, box (EMU) and preview slide.
-struct Planned {
-    target: ZoomTarget,
-    rect: [i64; 4],
-    preview: usize,
-    name: String,
+pub(super) struct Planned {
+    pub(super) target: ZoomTarget,
+    pub(super) rect: [i64; 4],
+    pub(super) preview: usize,
+    pub(super) name: String,
 }
 
 /// Rels and parts for the objects of a new zoom on `slide`: (image rid, link rid) each.
-fn add_object_rels(
+pub(super) fn add_object_rels(
     tx: &mut Tx<'_>,
     slide: usize,
     plan: &[Planned],
@@ -381,7 +388,7 @@ fn add_object_rels(
     Ok(out)
 }
 
-fn zoom_props(tx: &Tx<'_>, seed: &str) -> ZoomProps {
+pub(super) fn zoom_props(tx: &Tx<'_>, seed: &str) -> ZoomProps {
     let taken = all_zoom_ids(tx.pres);
     let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
     ZoomProps {
@@ -459,18 +466,22 @@ fn row_boxes(sw: f64, sh: f64, n: usize) -> Vec<[f64; 4]> {
 
 /// Grid of `n` thumbnails below the title area (summary zoom).
 pub fn grid_boxes(sw: f64, sh: f64, n: usize) -> Vec<[f64; 4]> {
+    grid_in([sw * 0.06, sh * 0.27, sw * 0.88, sh * 0.66], sh / sw, n)
+}
+
+/// Grid of `n` thumbnails (height : width `aspect`) in the middle of `area`.
+pub(super) fn grid_in([ax, ay, aw, ah]: [f64; 4], aspect: f64, n: usize) -> Vec<[f64; 4]> {
     let n = n.max(1);
     let cols = (n as f64).sqrt().ceil().max(1.0) as usize;
     let cols = cols.min(n);
     let rows = n.div_ceil(cols);
-    let (ax, ay, aw, ah) = (sw * 0.06, sh * 0.27, sw * 0.88, sh * 0.66);
     let gap = aw * 0.03;
     let cw = (aw - gap * (cols as f64 - 1.0)) / cols as f64;
     let ch = (ah - gap * (rows as f64 - 1.0)) / rows as f64;
-    let (w, h) = if cw * sh / sw <= ch {
-        (cw, cw * sh / sw)
+    let (w, h) = if cw * aspect <= ch {
+        (cw, cw * aspect)
     } else {
-        (ch * sw / sh, ch)
+        (ch / aspect, ch)
     };
     let total_h = rows as f64 * h + (rows as f64 - 1.0) * gap;
     let y0 = ay + (ah - total_h) / 2.0;
@@ -486,11 +497,11 @@ pub fn grid_boxes(sw: f64, sh: f64, n: usize) -> Vec<[f64; 4]> {
         .collect()
 }
 
-fn emu_box(b: [f64; 4]) -> [i64; 4] {
+pub(super) fn emu_box(b: [f64; 4]) -> [i64; 4] {
     b.map(|v| (v * EMU_PT).round() as i64)
 }
 
-fn bounds_of(boxes: &[[i64; 4]]) -> [i64; 4] {
+pub(super) fn bounds_of(boxes: &[[i64; 4]]) -> [i64; 4] {
     let x0 = boxes.iter().map(|b| b[0]).min().unwrap_or(0);
     let y0 = boxes.iter().map(|b| b[1]).min().unwrap_or(0);
     let x1 = boxes.iter().map(|b| b[0] + b[2]).max().unwrap_or(1);
@@ -691,7 +702,11 @@ pub fn cmd_insert_summary(
 
 /// The zoom frames among the selected shapes (all zooms of the slide with `all_if_none`
 /// and nothing selected): their paths.
-fn selected_zooms(pres: &Presentation, sel: &SlideSel, all_if_none: bool) -> Vec<Vec<usize>> {
+pub(super) fn selected_zooms(
+    pres: &Presentation,
+    sel: &SlideSel,
+    all_if_none: bool,
+) -> Vec<Vec<usize>> {
     let placed = place_slide(pres, sel.slide);
     let mut out = Vec::new();
     if sel.ids.is_empty() && all_if_none {
@@ -712,7 +727,7 @@ fn selected_zooms(pres: &Presentation, sel: &SlideSel, all_if_none: bool) -> Vec
     out
 }
 
-fn edit_frame(
+pub(super) fn edit_frame(
     tx: &mut Tx<'_>,
     slide: usize,
     path: &[usize],
@@ -1110,6 +1125,11 @@ impl crate::Engine {
                 ZoomCommand::ZoomInsertSummary { slides, names } => {
                     ed.mutate(pres, &mut out, |tx, sel| {
                         cmd_insert_summary(tx, sel, slides, names, fonts)
+                    });
+                }
+                ZoomCommand::ZoomSummarySections { sections } => {
+                    ed.mutate(pres, &mut out, |tx, sel| {
+                        super::zoom_summary::cmd_sections(tx, sel, sections, fonts)
                     });
                 }
                 ZoomCommand::ZoomOptions { show_bg, .. } => {

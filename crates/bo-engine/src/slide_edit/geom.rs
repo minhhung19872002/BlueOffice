@@ -605,6 +605,23 @@ pub fn resize_box(b: &BoxR, handle: HandleKind, dx: f64, dy: f64, keep_aspect: b
     }
 }
 
+/// [`resize_box`] with the centre staying in place: the opposite edges move as much as the
+/// dragged ones (Ctrl held).
+pub fn resize_box_centered(
+    b: &BoxR,
+    handle: HandleKind,
+    dx: f64,
+    dy: f64,
+    keep_aspect: bool,
+) -> BoxR {
+    let grown = resize_box(b, handle, dx * 2.0, dy * 2.0, keep_aspect);
+    BoxR {
+        cx: b.cx,
+        cy: b.cy,
+        ..grown
+    }
+}
+
 /// Scale a box from `from` to `to` (multi-selection resize).
 pub fn map_box(b: &BoxR, from: &Rect, to: &Rect) -> BoxR {
     let kx = if from.w > 0.0 { to.w / from.w } else { 1.0 };
@@ -652,6 +669,31 @@ mod tests {
         // West handle moves the left edge only.
         let r = resize_box(&b, HandleKind::W, -10.0, 5.0, false);
         assert!(close(r.w, 50.0) && close(r.h, 20.0) && close(r.cx, 45.0));
+    }
+
+    #[test]
+    fn resize_around_the_centre() {
+        let b = BoxR {
+            cx: 50.0,
+            cy: 50.0,
+            w: 40.0,
+            h: 20.0,
+            rot: 0.0,
+        };
+        let r = resize_box_centered(&b, HandleKind::Se, 10.0, 5.0, false);
+        assert!(close(r.w, 60.0) && close(r.h, 30.0));
+        assert!(close(r.cx, 50.0) && close(r.cy, 50.0));
+        // The dragged corner is where the pointer is.
+        assert_eq!(r.corners()[2], [80.0, 65.0]);
+        // With the aspect ratio kept (Shift too), also from an edge.
+        let r = resize_box_centered(&b, HandleKind::Nw, -20.0, 0.0, true);
+        assert!(close(r.w, 80.0) && close(r.h, 40.0) && close(r.cx, 50.0));
+        let r = resize_box_centered(&b, HandleKind::E, 10.0, 0.0, true);
+        assert!(close(r.w, 60.0) && close(r.h, 30.0) && close(r.cy, 50.0));
+        // A turned box grows along its own axes.
+        let turned = BoxR { rot: 90.0, ..b };
+        let r = resize_box_centered(&turned, HandleKind::E, 0.0, 10.0, false);
+        assert!(close(r.w, 60.0) && close(r.h, 20.0) && close(r.cx, 50.0));
     }
 
     #[test]

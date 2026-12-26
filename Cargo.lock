@@ -647,6 +647,7 @@ dependencies = [
  "bo-model",
  "bo-opc",
  "quick-xml",
+ "serde",
 ]
 
 [[package]]
@@ -854,7 +855,12 @@ dependencies = [
 name = "bo-odf"
 version = "0.1.0"
 dependencies = [
+ "bo-docx",
+ "bo-engine",
+ "bo-layout",
  "bo-model",
+ "bo-pptx",
+ "bo-sheet",
  "png",
  "proptest",
  "quick-xml",
@@ -904,7 +910,9 @@ dependencies = [
  "lopdf",
  "miniz_oxide 0.8.9",
  "png",
+ "stats_alloc",
  "ttf-parser",
+ "unicode-normalization",
  "weezl",
  "zune-jpeg",
 ]

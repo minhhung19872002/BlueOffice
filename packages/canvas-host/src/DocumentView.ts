@@ -1,3 +1,4 @@
+import { drawRuleMarks } from './ruleMarks';
 import './document-view.css';
 import type {
   CaretRect,
@@ -39,6 +40,13 @@ export interface PagePointer {
   /** Viewport point of the pointer (mouse-up: where the mini toolbar shows). */
   clientX?: number;
   clientY?: number;
+}
+
+/** Turn of the selected object, and the side of its turning handle. */
+export interface ObjectTurn {
+  /** Degrees clockwise about the centre of the frame. */
+  degrees: number;
+  knob: 'top' | 'bottom';
 }
 
 export interface DocumentViewOptions {
@@ -134,6 +142,15 @@ export interface StoryFrame {
 }
 
 /** Sizing handles of a drawing object, as shares of its width and height (`handleAt`). */
+/** Distance of the turning handle from the edge of the object, points (`objectHandles.ts`). */
+const KNOB_GAP = 18;
+
+/** Cursor of the sizing handle at (`fx`, `fy`) of a frame turned by `degrees`. */
+function sizeCursor(fx: number, fy: number, degrees: number): string {
+  const a = (Math.atan2(fy - 0.5, fx - 0.5) * 180) / Math.PI + degrees;
+  return ['ew', 'nwse', 'ns', 'nesw'][((Math.round(a / 45) % 4) + 4) % 4] + '-resize';
+}
+
 const OBJECT_HANDLES: readonly (readonly [number, number])[] = [
   [0, 0],
   [0.5, 0],
@@ -609,15 +626,16 @@ export class DocumentView {
     });
   }
 
-  private handles: { frame: SelRect; sizes: boolean } | null = null;
+  private handles: { frame: SelRect; sizes: boolean; turn?: ObjectTurn } | null = null;
 
   /**
    * The selected drawing object: its frame, with the eight sizing handles unless its text is
-   * edited (`sizes: false`); `null` when there is none.
+   * edited (`sizes: false`), and the turning handle when it has a `turn`; `null` when there is
+   * none.
    */
-  setObjectHandles(frame: SelRect | null, sizes = true): void {
+  setObjectHandles(frame: SelRect | null, sizes = true, turn?: ObjectTurn): void {
     if (!frame && !this.handles) return;
-    this.handles = frame && { frame, sizes };
+    this.handles = frame && { frame, sizes, turn };
     this.setSelection(this.caret, this.lastRects, false);
   }
 
@@ -630,12 +648,22 @@ export class DocumentView {
     d.className = 'bo-object-handles';
     d.dataset.testid = 'object-handles';
     d.style.cssText = `left:${x * k}px;top:${y * k}px;width:${w * k}px;height:${height * k}px;`;
+    const degrees = h.turn?.degrees ?? 0;
+    if (degrees) d.style.transform = `rotate(${degrees}deg)`;
     if (h.sizes)
       for (const [fx, fy] of OBJECT_HANDLES) {
         const dot = document.createElement('span');
-        dot.style.cssText = `left:${fx * 100}%;top:${fy * 100}%;`;
+        dot.style.cssText = `left:${fx * 100}%;top:${fy * 100}%;cursor:${sizeCursor(fx, fy, degrees)};`;
         d.appendChild(dot);
       }
+    if (h.sizes && h.turn) {
+      const knob = document.createElement('i');
+      knob.className = 'bo-object-knob';
+      knob.dataset.testid = 'object-knob';
+      knob.dataset.side = h.turn.knob;
+      knob.style.setProperty('--bo-knob-gap', `${KNOB_GAP * k}px`);
+      d.appendChild(knob);
+    }
     slot.overlay.appendChild(d);
   }
 
@@ -1029,6 +1057,21 @@ export class DocumentView {
     return this.slots[index]?.el.getBoundingClientRect() ?? null;
   }
 
+  /** The element of a page: a layer over the page (the Draw tab) is put into it. */
+  pageElement(index: number): HTMLElement | null {
+    return this.slots[index]?.el ?? null;
+  }
+
+  /** The first and the last page in view. */
+  get pagesInView(): readonly [number, number] {
+    return this.visibleRange();
+  }
+
+  /** The loaded glyphs and pictures, for drawing a page elsewhere (the ink replay). */
+  get stores(): { glyphs: GlyphStore; images: ImageStore } {
+    return { glyphs: this.glyphs, images: this.images };
+  }
+
   /** The top of the first page (Ctrl+Home), which its caret need not ask for. */
   scrollToStart(): void {
     this.scroller.scrollTop = 0;
@@ -1176,7 +1219,9 @@ export class DocumentView {
     const fields = list.fields ?? [];
     slot.el.dataset.grid = String(grid.length);
     slot.el.dataset.fields = String(fields.length);
-    if (!grid.length && !fields.length) {
+    const rules = list.rules ?? [];
+    slot.el.dataset.rules = String(rules.length);
+    if (!grid.length && !fields.length && !rules.length) {
       slot.guides?.remove();
       slot.guides = undefined;
       return;
@@ -1196,6 +1241,7 @@ export class DocumentView {
       add('rect', { x: `${x}`, y: `${y}`, width: `${w}`, height: `${h}`, class: 'bo-merge-field' });
     if (grid.length)
       add('path', { d: grid.map(([a, b, c, d]) => `M${a} ${b}L${c} ${d}`).join('') });
+    drawRuleMarks(svg, rules);
     if (!slot.guides) {
       slot.el.insertBefore(svg, slot.overlay);
       slot.guides = svg;
@@ -1216,7 +1262,7 @@ export class DocumentView {
         pageHeight: h,
         label: this.opts.markupLabel,
         open: this.openMarkup,
-        onSelect: this.opts.onMarkupSelect,
+        onSelect: (m) => this.opts.onMarkupSelect?.({ ...m, page: this.slots.indexOf(slot) }),
         onToggle: draw,
       });
     draw();

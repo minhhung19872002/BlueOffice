@@ -15,7 +15,7 @@ import {
   type MentionComposerLabels,
   type MentionSubmit,
 } from '@blueoffice/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -196,6 +196,7 @@ function CommentCard({
   language,
   people,
   labels,
+  replyOpen = false,
 }: {
   c: CommentInfo;
   replies: CommentInfo[];
@@ -203,11 +204,17 @@ function CommentCard({
   language: string;
   people: PeopleDirectory | undefined;
   labels: (placeholder: string, submit: string) => MentionComposerLabels;
+  /** The reply box is open from the start. */
+  replyOpen?: boolean;
 }) {
   const { t } = useTranslation();
-  const [replying, setReplying] = useState(false);
+  const [replying, setReplying] = useState(replyOpen);
+  const replyButton = useRef<HTMLButtonElement>(null);
   const send = async (v: MentionSubmit) => {
     await postComment(run, people, c.id, v);
+    // The box goes away: the keyboard stays in the thread.
+    const thread = replyButton.current?.closest('li');
+    if (thread?.contains(document.activeElement)) replyButton.current?.focus();
     setReplying(false);
   };
   return (
@@ -254,6 +261,7 @@ function CommentCard({
       )}
       <span className={styles.commentActions}>
         <button
+          ref={replyButton}
           type="button"
           data-testid="comment-reply-button"
           aria-pressed={replying}
@@ -280,6 +288,71 @@ function CommentCard({
   );
 }
 
+function useCommentLabels() {
+  const { t } = useTranslation();
+  return (placeholder: string, submit: string): MentionComposerLabels => ({
+    placeholder,
+    submit,
+    assignTo: t('comments.assignTo'),
+    noMatches: t('comments.noMatches'),
+    people: t('comments.people'),
+  });
+}
+
+/** The comments that start a thread, and the replies of each. */
+function threads(comments: CommentInfo[]) {
+  const byId = new Map(comments.map((c) => [c.id, c]));
+  // Thread root of a comment (replies to replies belong to the same thread).
+  const root = (c: CommentInfo): number => {
+    let cur = c;
+    for (let i = 0; i < 64 && cur.parent !== null && byId.has(cur.parent); i++) {
+      cur = byId.get(cur.parent)!;
+    }
+    return cur.id;
+  };
+  return {
+    top: comments.filter((c) => root(c) === c.id),
+    repliesOf: (id: number) => comments.filter((c) => c.id !== id && root(c) === id),
+    rootOf: (id: number) => {
+      const c = byId.get(id);
+      return c ? byId.get(root(c)) : undefined;
+    },
+  };
+}
+
+/** The thread of comment `id` on its own (a balloon's thread). */
+export function CommentThread({
+  id,
+  review,
+  run,
+  language,
+  people,
+  replying,
+}: {
+  id: number;
+  review: ReviewState | null;
+  run: Run;
+  language: string;
+  people?: PeopleDirectory | undefined;
+  replying?: boolean;
+}) {
+  const labels = useCommentLabels();
+  const { rootOf, repliesOf } = threads(review?.comments ?? []);
+  const c = rootOf(id);
+  if (!c) return null;
+  return (
+    <CommentCard
+      c={c}
+      replies={repliesOf(c.id)}
+      run={run}
+      language={language}
+      people={people}
+      labels={labels}
+      replyOpen={!!replying}
+    />
+  );
+}
+
 /** Side pane listing comment threads (ECMA-376 Part 1, §17.13.4; [MS-DOCX] replies). */
 export function CommentsPanel({
   review,
@@ -299,25 +372,8 @@ export function CommentsPanel({
   embedded?: boolean;
 }) {
   const { t } = useTranslation();
-  const labels = (placeholder: string, submit: string): MentionComposerLabels => ({
-    placeholder,
-    submit,
-    assignTo: t('comments.assignTo'),
-    noMatches: t('comments.noMatches'),
-    people: t('comments.people'),
-  });
-  const comments = review?.comments ?? [];
-  const byId = new Map(comments.map((c) => [c.id, c]));
-  // Thread root of a comment (replies to replies belong to the same thread).
-  const root = (c: CommentInfo): number => {
-    let cur = c;
-    for (let i = 0; i < 64 && cur.parent !== null && byId.has(cur.parent); i++) {
-      cur = byId.get(cur.parent)!;
-    }
-    return cur.id;
-  };
-  const top = comments.filter((c) => root(c) === c.id);
-  const repliesOf = (id: number) => comments.filter((c) => c.id !== id && root(c) === id);
+  const labels = useCommentLabels();
+  const { top, repliesOf } = threads(review?.comments ?? []);
 
   const Root = embedded ? 'div' : 'aside';
   return (

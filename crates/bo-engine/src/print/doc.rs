@@ -16,6 +16,7 @@ use crate::{Engine, Result};
 use bo_layout::{Balloon, PageMarkup};
 use bo_render::{Command, PageList, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
+use std::collections::BTreeMap;
 
 /// Balloon text size, author line size and line pitch (points).
 const BALLOON_SIZE: f32 = 7.5;
@@ -166,6 +167,72 @@ fn draw_balloon(fonts: &mut FontManager, out: &mut Vec<Command>, b: &Balloon, pa
     }
 }
 
+/// The deletion or move (§17.13.5.14 del, §17.13.5.22 moveFrom) shown by balloon `b`: whether
+/// it is a move, and its whole text (the review list the balloons come from cuts it).
+fn deleted_text(doc: &bo_model::Document, b: &bo_layout::Balloon) -> (bool, Option<String>) {
+    let mut moved = false;
+    let mut all = String::new();
+    for path in bo_model::index::body_paragraphs(doc) {
+        let Some(p) = bo_model::index::para_at(doc, &path) else {
+            continue;
+        };
+        for run in &p.runs {
+            let Some(d) = run.props.del.as_ref() else {
+                continue;
+            };
+            if d.info.id == b.id && d.info.author == b.author {
+                moved |= d.moved;
+                for item in &run.content {
+                    all.push_str(&bo_model::index::item_text(item));
+                }
+            }
+        }
+    }
+    let whole = all.len() > b.text.len() && all.starts_with(&b.text);
+    (moved, whole.then_some(all))
+}
+
+/// The markup of a page as it is printed: a deletion's balloon says so ("Deleted: …", as
+/// the reference's balloons do; on paper nothing else tells it from a comment), and every
+/// balloon holds its whole text (on the screen a long one is cut and opened on demand)
+/// unless the page has no room for them all.
+fn print_balloons(
+    fonts: &mut FontManager,
+    doc: Option<&bo_model::Document>,
+    m: &PageMarkup,
+    labels: &BTreeMap<String, String>,
+    page_h: f32,
+) -> PageMarkup {
+    let mut m = m.clone();
+    let mut heights = Vec::with_capacity(m.balloons.len());
+    for b in &mut m.balloons {
+        if b.kind == bo_layout::MarkKind::Delete && b.text != crate::markup::DELETED_CELLS {
+            let (moved, whole) = doc.map_or((false, None), |d| deleted_text(d, b));
+            let (key, default) = if moved {
+                ("moved", "Moved")
+            } else {
+                ("deleted", "Deleted")
+            };
+            let label = labels.get(key).map_or(default, String::as_str);
+            let text = whole.as_ref().unwrap_or(&b.text);
+            b.text = format!("{label}: {text}");
+        }
+        let w = (b.w - 2.0 * PAD).max(BALLOON_SIZE);
+        let n = lines(fonts, &b.text, BALLOON_SIZE, w, usize::MAX).len();
+        heights.push(if b.icon {
+            b.h
+        } else {
+            2.0 * PAD + PITCH * (1 + n.max(1)) as f32
+        });
+    }
+    let total: f32 = heights.iter().map(|h| h + bo_layout::BALLOON_GAP).sum();
+    for (b, h) in m.balloons.iter_mut().zip(heights) {
+        b.h = if total > page_h { h.min(b.h) } else { h };
+    }
+    bo_layout::stack_balloons(&mut m.balloons, page_h);
+    m
+}
+
 /// Width of the markup area of printed pages (points; see `doc_print_pages`).
 pub(crate) const PRINT_AREA_WIDTH: f32 = 194.2;
 
@@ -200,6 +267,9 @@ fn fit_markup_page(page: PageList, area: f32) -> PageList {
 impl Engine {
     /// BlueDoc pages of a print job, in print layout, with or without markup.
     pub(crate) fn doc_print_pages(&mut self, o: &PrintOptions) -> Result<Vec<Logical>> {
+        if o.pages == super::PageChoice::Selection && o.selected.is_empty() {
+            return self.selection_print_pages(o);
+        }
         let saved_view = self.view_layout;
         let saved_markup = self.markup.clone();
         let to_print = saved_view.mode != ViewMode::Print;
@@ -211,6 +281,8 @@ impl Engine {
             self.view_command(&crate::edit::Command::SetViewLayout {
                 mode: ViewMode::Print,
                 width: None,
+                height: None,
+                anchor_page: None,
                 immersive: None,
             })?;
         }
@@ -237,12 +309,18 @@ impl Engine {
         if print_area {
             self.markup.balloon_width =
                 saved_markup.balloon_width * PRINT_AREA_WIDTH / crate::markup::AREA_WIDTH;
+            if let Some(on) = o.doc.deletion_balloons {
+                self.markup.deletion_balloons = on;
+                self.markup.inline &= !on;
+            }
             self.view_changed = true;
             self.relayout()?;
         }
         let pages = self.doc_pages_now(o);
         if print_area {
             self.markup.balloon_width = saved_markup.balloon_width;
+            self.markup.deletion_balloons = saved_markup.deletion_balloons;
+            self.markup.inline = saved_markup.inline;
             self.view_changed = true;
             self.relayout()?;
         }
@@ -264,6 +342,8 @@ impl Engine {
             self.view_command(&crate::edit::Command::SetViewLayout {
                 mode: saved_view.mode,
                 width: Some(saved_view.width),
+                height: Some(saved_view.height),
+                anchor_page: None,
                 immersive: Some(saved_view.immersive),
             })?;
         }
@@ -309,6 +389,8 @@ impl Engine {
             }
             if o.doc.markup {
                 if let Some(m) = self.page_markup(i).cloned() {
+                    let doc = self.session.as_ref().map(bo_edit::Session::doc);
+                    let m = print_balloons(&mut self.fonts, doc, &m, &o.doc.labels, page.height);
                     draw_markup(&mut self.fonts, &mut page.commands, &m, page.width);
                 }
                 if area > 0.0 {

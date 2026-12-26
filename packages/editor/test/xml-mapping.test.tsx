@@ -4,7 +4,7 @@ import type { ControlInfo, CustomXmlPartInfo, EditCommand, EditResult } from '@b
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decodeXmlBytes, XmlMappingPane, xmlErrorKey } from '../src/XmlMappingPane';
+import { decodeXmlBytes, isBoundTo, XmlMappingPane, xmlErrorKey } from '../src/XmlMappingPane';
 
 afterEach(cleanup);
 
@@ -124,6 +124,56 @@ describe('XML mapping pane', () => {
     );
     fireEvent.click(screen.getByTestId('xml-mapping-add-file'));
     await waitFor(() => expect(commands).toContainEqual({ cmd: 'customXmlAdd', xml: '<a/>' }));
+  });
+
+  it('says what clicking does for a section, a group and a picture', async () => {
+    const { run } = runner();
+    const pane = (kind: ControlInfo['kind']) =>
+      wrap(
+        <XmlMappingPane
+          run={run}
+          control={control({ kind })}
+          pickFile={async () => null}
+          onClose={() => {}}
+        />,
+      );
+    const seen = new Set<string>();
+    for (const kind of ['text', 'repeatingSection', 'group', 'picture'] as const) {
+      const r = pane(kind);
+      seen.add((await screen.findByTestId('xml-mapping-hint')).textContent ?? '');
+      r.unmount();
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it('marks every node of the set a repeating section is bound to', () => {
+    const section = { kind: 'repeatingSection', binding: '/r[1]/i' } as const;
+    expect(isBoundTo(section, '/r[1]/i[2]')).toBe(true);
+    expect(isBoundTo(section, '/r[1]/i[2]/ten[1]')).toBe(false);
+    expect(isBoundTo({ kind: 'text', binding: '/r[1]/i[2]' }, '/r[1]/i[2]')).toBe(true);
+  });
+
+  it('lists the nodes again after an edit of the text, once', async () => {
+    const { commands, run } = runner();
+    const pane = (edit: { dirty: number[] }) => (
+      <I18nextProvider i18n={i18n}>
+        <XmlMappingPane
+          run={run}
+          edit={edit}
+          control={null}
+          pickFile={async () => null}
+          onClose={() => {}}
+        />
+      </I18nextProvider>
+    );
+    const r = render(pane({ dirty: [] }));
+    await waitFor(() => expect(commands).toHaveLength(1));
+    r.rerender(pane({ dirty: [0] }));
+    r.rerender(pane({ dirty: [] })); // the caret moved before the list was read again
+    await waitFor(() => expect(commands).toHaveLength(2), { timeout: 2000 });
+    r.rerender(pane({ dirty: [] }));
+    await new Promise((done) => setTimeout(done, 400));
+    expect(commands).toHaveLength(2);
   });
 
   it('decodes UTF-16 files and maps unknown errors', () => {

@@ -225,6 +225,11 @@ export const ARRAY_PART = 'part of an array';
 export const MERGED_PART = 'part of a merged cell';
 /** Refusal of a fill or a sort over merged ranges that are not all alike. */
 export const MERGED_SIZE = 'merged cells of different sizes';
+
+/** Refusal of inserted or deleted cells that would tear a table or a pivot report. */
+export const TABLE_PART = 'part of a table';
+/** Refusal of a sort in an own view of the sheet: it would move the cells of everybody. */
+export const OWN_VIEW_SORT = 'sorting moves the shared cells';
 /** Engine error text of a wrong sheet / workbook protection password. */
 export const WRONG_PROTECTION_PASSWORD = 'wrong protection password';
 
@@ -934,8 +939,11 @@ export type SheetCommand =
       tagged?: boolean;
       bookmarks?: boolean;
     }
-  /** Language of the interface: names of new tables and of their unnamed columns. */
-  | { cmd: 'setUiLanguage'; language: string }
+  /**
+   * Language of the interface: names of new tables and of their unnamed columns, labels of
+   * reports; `numbers`: the separators and date patterns follow it too.
+   */
+  | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
   /** Threaded comments of a sheet ([MS-XLSX] threaded comments) → `SheetThreadInfo[]`. */
@@ -1447,10 +1455,14 @@ export type SheetCommand =
   | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }
   /**
    * Flash Fill: learn a pattern from the filled cells of column `col` (the other columns of
-   * the block around the cell are the sources) and fill its empty cells below the examples.
+   * the block around the cell are the sources) and fill its empty cells below the examples; or
+   * the same along the row (`across`; absent: chosen from the data).
    */
-  | { cmd: 'flashFill'; sheet: number; row: number; col: number }
-  /** Flash Fill suggestion while `text` is typed in a cell (read only) → `{ cells: [row, text][] }`. */
+  | { cmd: 'flashFill'; sheet: number; row: number; col: number; across?: boolean }
+  /**
+   * Flash Fill suggestion while `text` is typed in a cell (read only) →
+   * `{ cells: [row, text][], across: false }` or `{ cells: [col, text][], across: true }`.
+   */
   | { cmd: 'flashFillPreview'; sheet: number; row: number; col: number; text: string }
   /** What-if data table over `range` (headers included); input cells as A1 addresses. */
   | {
@@ -1742,7 +1754,9 @@ export type AnalysisRandomDist =
   | { kind: 'bernoulli'; p: number }
   | { kind: 'binomial'; p: number; trials: number }
   | { kind: 'poisson'; lambda: number }
-  | { kind: 'discrete' };
+  | { kind: 'discrete' }
+  /** `from`, `from + step`, … `to`: each number `each` times, the run `times` times. */
+  | { kind: 'patterned'; from: number; to: number; step: number; each: number; times: number };
 
 /** An analysis tool with its options (`bo_sheet::analysis::Tool`). */
 export type AnalysisTool =
@@ -1773,9 +1787,21 @@ export type AnalysisTool =
       varA: number;
       varB: number;
     }
-  | { tool: 'expSmoothing'; labels?: boolean; damping?: number; stdErrors?: boolean }
-  | { tool: 'movingAverage'; labels?: boolean; interval?: number; stdErrors?: boolean }
-  | { tool: 'histogram'; labels?: boolean; pareto?: boolean; cumulative?: boolean }
+  | {
+      tool: 'expSmoothing';
+      labels?: boolean;
+      damping?: number;
+      stdErrors?: boolean;
+      chart?: boolean;
+    }
+  | {
+      tool: 'movingAverage';
+      labels?: boolean;
+      interval?: number;
+      stdErrors?: boolean;
+      chart?: boolean;
+    }
+  | { tool: 'histogram'; labels?: boolean; pareto?: boolean; cumulative?: boolean; chart?: boolean }
   | {
       tool: 'random';
       columns: number;
@@ -1796,6 +1822,9 @@ export type AnalysisTool =
       confidence?: number;
       residuals?: boolean;
       stdResiduals?: boolean;
+      residualPlots?: boolean;
+      lineFitPlots?: boolean;
+      normalPlot?: boolean;
     }
   | { tool: 'fourier'; labels?: boolean; inverse?: boolean };
 
@@ -1947,6 +1976,8 @@ export interface FormatControlSpec {
   horiz?: boolean;
   macroName?: string;
   placement?: ControlPlacement;
+  /** Printed with the sheet. */
+  print?: boolean;
   selType?: ListSelType;
 }
 
@@ -1969,6 +2000,8 @@ export interface FormControlInfo {
   multiSel: number[];
   /** How the control follows its cells. */
   placement: ControlPlacement;
+  /** Printed with the sheet. */
+  print: boolean;
   val: number;
   min: number;
   max: number;

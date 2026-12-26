@@ -315,7 +315,7 @@ fn info_json(wb: &Workbook) -> Value {
         .map(|m| {
             let error = check(&md, &m.expression, Kind::Measure, Some(&m.name))
                 .err()
-                .map(|e| e.message);
+                .map(|e| e.to_string());
             json!({
                 "name": m.name,
                 "table": m.table,
@@ -543,7 +543,7 @@ impl SheetEngine {
                     .ok_or_else(|| bad(format!("model: {table} is not in the model")))?;
                 let md = ModelData::load_def(wb, dm.clone());
                 check(&md, &expression, Kind::Measure, Some(&name))
-                    .map_err(|e| bad(format!("expression: {}", e.message)))?;
+                    .map_err(|e| bad(format!("expression: {e}")))?;
                 let m = Measure {
                     name,
                     table: dm.tables[home].name.clone(),
@@ -594,7 +594,7 @@ impl SheetEngine {
                     return Err(bad(format!("model: duplicate column {name}")));
                 }
                 check(&md, &expression, Kind::Column(t), None)
-                    .map_err(|e| bad(format!("expression: {}", e.message)))?;
+                    .map_err(|e| bad(format!("expression: {e}")))?;
                 let c = CalcColumn {
                     table: tname.clone(),
                     name,
@@ -627,7 +627,7 @@ impl SheetEngine {
                     Ok(e) => {
                         json!({ "value": value_json(&Evaluator::new(&md).value(&e, &Context::default())) })
                     }
-                    Err(e) => json!({ "error": e.message }),
+                    Err(e) => json!({ "error": e.message, "start": e.start, "end": e.end }),
                 })
             }
             ModelCommand::ModelPivotCreate { dest, labels } => {

@@ -1800,6 +1800,7 @@ export function reviewTab(c: RibbonContext): RibbonTab {
             ...split('review.spellingDialog', t('slideRibbon.spelling'), [
               item('review.spellingDialog', t('commands.review.spellingDialog'), null),
               item('review.spelling', t('commands.review.spelling'), null),
+              item('review.autoCorrect', t('commands.review.autoCorrect'), null),
             ]),
             tooltip: t('commands.review.spellingDialog'),
           },

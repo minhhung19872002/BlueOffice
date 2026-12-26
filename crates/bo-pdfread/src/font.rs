@@ -985,6 +985,17 @@ impl Font {
         (!out.is_empty()).then_some(out)
     }
 
+    /// Whether the embedded program draws `c` for the code `bytes`: subset fonts keep codes
+    /// whose glyph they left empty or without a width, and text typed in them would not show.
+    pub(crate) fn can_type(&self, c: char, bytes: &[u8], fonts: &FontManager) -> bool {
+        if self.substitute || matches!(self.program, Program::None) || c.is_whitespace() {
+            return true;
+        }
+        let code = bytes.iter().fold(0, |v, b| v << 8 | u32::from(*b));
+        let drawn = self.glyph(code).and_then(|g| self.outline(&g, fonts));
+        self.width(code) > 0.0 && drawn.is_some_and(|o| !o.is_empty())
+    }
+
     /// Glyph name of a simple font's code (Type 3 glyph procedures).
     pub(crate) fn glyph_name(&self, code: u32) -> Option<&str> {
         self.names.get(code as usize).and_then(|n| n.as_deref())
@@ -1196,7 +1207,9 @@ fn truetype_gid(
 
 fn cid_widths(doc: &Document, w: &[Object], out: &mut HashMap<u32, f32>) {
     let mut i = 0;
-    while i < w.len() {
+    // CIDs are at most 65 535 (Annex C.2); damaged lists name the whole range many times.
+    let mut steps = 0;
+    while i < w.len() && steps < 4_000_000 {
         let Some(first) = resolve(doc, &w[i]).as_i64().ok() else {
             i += 1;
             continue;
@@ -1217,10 +1230,12 @@ fn cid_widths(doc: &Document, w: &[Object], out: &mut HashMap<u32, f32>) {
                     .map(|o| resolve(doc, o))
                     .and_then(num)
                     .unwrap_or(1000.0);
-                let span = (last - first).clamp(0, 65535);
-                for c in first..=first + span {
-                    out.insert(c.max(0) as u32, v);
+                let first = first.clamp(0, 65_535);
+                let last = last.clamp(first, 65_535);
+                for c in first..=last {
+                    out.insert(c as u32, v);
                 }
+                steps += last - first;
                 i += 3;
             }
             None => break,

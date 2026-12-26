@@ -89,12 +89,66 @@ impl<T> Block<T> {
         }
     }
 
-    #[cfg(test)]
     fn len(&self) -> usize {
         match self {
             Block::Sparse(v) => v.len(),
             Block::Dense { count, .. } => *count as usize,
         }
+    }
+
+    fn into_cells(self) -> Vec<(u16, T)> {
+        match self {
+            Block::Sparse(v) => v,
+            Block::Dense { slots, .. } => slots
+                .into_vec()
+                .into_iter()
+                .enumerate()
+                .filter_map(|(o, t)| t.map(|t| (o as u16, t)))
+                .collect(),
+        }
+    }
+}
+
+/// Blocks of cells built apart from their store — by several threads when a big file is
+/// opened — and handed over with [`CellStore::insert_blocks`].
+#[derive(Debug)]
+pub(crate) struct Blocks<T> {
+    blocks: Vec<((u32, u32), Block<T>)>,
+}
+
+impl<T> Blocks<T> {
+    /// Groups cells into blocks. They must arrive in ascending order of `(row, column)`,
+    /// each once.
+    pub(crate) fn from_sorted(cells: impl Iterator<Item = ((u32, u32), T)>) -> Self {
+        // The blocks of the current band of rows, by column.
+        let mut band: Vec<(u32, Block<T>)> = Vec::new();
+        let mut current = 0;
+        let mut blocks = Vec::new();
+        // Position in `band` of the last cell: the next one is mostly right behind it.
+        let mut at = 0;
+        for ((row, col), value) in cells {
+            let ((_, b), off) = split(row, col);
+            if b != current {
+                blocks.extend(band.drain(..).map(|(c, block)| ((c, current), block)));
+                current = b;
+                at = 0;
+            }
+            if band.get(at).is_none_or(|(c, _)| *c != col) {
+                at += 1;
+                if band.get(at).is_none_or(|(c, _)| *c != col) {
+                    at = match band.binary_search_by_key(&col, |(c, _)| *c) {
+                        Ok(i) => i,
+                        Err(i) => {
+                            band.insert(i, (col, Block::Sparse(Vec::new())));
+                            i
+                        }
+                    };
+                }
+            }
+            band[at].1.insert(off, value);
+        }
+        blocks.extend(band.into_iter().map(|(c, block)| ((c, current), block)));
+        Blocks { blocks }
     }
 }
 
@@ -160,6 +214,21 @@ impl<T> CellStore<T> {
             self.len += 1;
         }
         old
+    }
+
+    /// Adds blocks built with [`Blocks::from_sorted`].
+    pub(crate) fn insert_blocks(&mut self, blocks: Blocks<T>) {
+        for ((col, b), block) in blocks.blocks {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.blocks.entry((col, b)) {
+                self.len += block.len();
+                e.insert(block);
+                continue;
+            }
+            let base = b << BLOCK_SHIFT;
+            for (off, t) in block.into_cells() {
+                self.insert((base + u32::from(off), col), t);
+            }
+        }
     }
 
     /// Removes a cell.
@@ -295,6 +364,40 @@ mod tests {
         );
         assert_eq!(s.len(), 0);
         assert!(s.get(&(0, 0)).is_none());
+    }
+
+    #[test]
+    fn blocks_built_apart_equal_inserted_cells() {
+        let mut m: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+        for r in 0..1500u32 {
+            // Dense columns, a column in every seventh row, one far away.
+            for c in [0, 1, 2, 40] {
+                m.insert((r, c), r * 10 + c);
+            }
+            if r.is_multiple_of(7) {
+                m.insert((r, 20), r);
+            }
+            if r.is_multiple_of(500) {
+                m.insert((r * 2_000, 16_383), r);
+            }
+        }
+        let cells = |s: &CellStore<u32>| {
+            let all: BTreeMap<(u32, u32), u32> = s.iter().map(|(k, v)| (k, *v)).collect();
+            assert_eq!(all.len(), s.len());
+            all
+        };
+        let mut s: CellStore<u32> = CellStore::default();
+        // In two parts meeting inside a block, over a cell already there.
+        s.insert((700, 1), 0);
+        let cut = (601, 0);
+        for part in [m.range(..cut), m.range(cut..)] {
+            s.insert_blocks(Blocks::from_sorted(part.map(|(k, v)| (*k, *v))));
+        }
+        assert_eq!(cells(&s), m);
+        s.insert_blocks(Blocks::from_sorted(std::iter::empty()));
+        assert_eq!(cells(&s), m);
+        assert_eq!(s.remove(&(3, 40)), Some(70));
+        assert_eq!(s.len(), m.len() - 1);
     }
 
     #[test]

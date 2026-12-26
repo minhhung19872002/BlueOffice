@@ -69,6 +69,12 @@ pub(crate) fn append(
         .and_then(|l| l.carets.last().map(|c| c.1))
         .unwrap_or(0.0);
     let mut props = para_props(ctx.doc, next);
+    // Right to left: from the right edge, as the indents.
+    let end_x = if props.bidi == Some(true) {
+        width - end_x
+    } else {
+        end_x
+    };
     let left = props.indent_left.map_or(0.0, Twips::to_pt);
     // The first line starts where the separator's line ends.
     props.indent_first_line = Some(Twips(((end_x - left) * 20.0).round() as i32));

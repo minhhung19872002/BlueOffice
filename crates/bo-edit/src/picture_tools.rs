@@ -77,9 +77,15 @@ fn is_group(item: &RunContent) -> bool {
         if img.shape.is_none() && bo_model::diagram::is_group_name(&img.media))
 }
 
-/// What the Arrange commands act on: a picture, a shape, a text box or a group.
+/// Hand drawing ([`bo_model::ink`]).
+fn is_ink(item: &RunContent) -> bool {
+    matches!(item, RunContent::Image(img)
+        if img.shape.is_none() && bo_model::ink::is_ink_name(&img.media))
+}
+
+/// What the Arrange commands act on: a picture, a shape, a text box, a group or ink.
 fn is_object(item: &RunContent) -> bool {
-    is_picture(item) || is_shape(item) || is_group(item)
+    is_picture(item) || is_shape(item) || is_group(item) || is_ink(item)
 }
 
 /// [`picture_index`] for the objects `pick` accepts.
@@ -133,6 +139,8 @@ pub struct DrawingState {
     pub rotation: f32,
     /// It floats (§20.4.2.3 anchor): it has a layer and can be aligned.
     pub floating: bool,
+    /// Lock aspect ratio: one side follows the other.
+    pub lock_aspect: bool,
 }
 
 impl Session {
@@ -222,6 +230,15 @@ impl Session {
         }
     }
 
+    /// (paragraph id, byte offset) of the object the Arrange commands act on.
+    pub fn tools_object_position(&self) -> Option<(usize, usize)> {
+        let (id, k) = self.object_target_of(is_object)?;
+        let p = bo_model::index::para_by_id(&self.doc, id)?;
+        // The spans are the content items in order, like the atoms.
+        let (_, spans) = bo_model::index::para_index(p);
+        Some((id, spans.get(k)?.start))
+    }
+
     /// Size, turn and anchoring of the object the Arrange commands act on.
     pub fn drawing_state(&self) -> Option<DrawingState> {
         let (id, k) = self.object_target_of(is_object)?;
@@ -233,6 +250,7 @@ impl Session {
                 height: img.height.to_pt(),
                 rotation: (f64::from(img.rotation) / 60_000.0).rem_euclid(360.0) as f32,
                 floating: img.anchor.is_some(),
+                lock_aspect: img.locks_aspect(),
             }),
             _ => None,
         }
@@ -345,6 +363,21 @@ impl Session {
             let new_svg = img.format.as_ref().and_then(|f| f.svg.clone());
             let changed_media = img.media != old_media;
             atoms[k] = (props, RunContent::Image(Box::new(img)));
+            if changed_media {
+                // The picture of a picture control is its content now, not the placeholder
+                // (§17.5.2.39 showingPlcHdr).
+                let start = atoms[..k].iter_mut().rev().map(|a| &mut a.1).find(|c| {
+                    matches!(
+                        c,
+                        RunContent::ControlStart(_) | RunContent::ControlEnd(false)
+                    )
+                });
+                if let Some(RunContent::ControlStart(cc)) = start {
+                    if cc.kind == bo_model::ControlKind::Picture {
+                        cc.placeholder = false;
+                    }
+                }
+            }
             tx.replace_para(&path, para::with_atoms(&p, atoms))?;
             if changed_media && !media_in_use(&*tx.doc, &old_media) {
                 let old = tx.doc.media.get(&old_media).cloned();

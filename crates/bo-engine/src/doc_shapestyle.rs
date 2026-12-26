@@ -12,6 +12,8 @@
 //! "shape","angle":deg,"stops":[{"pos":0..100,"color":"RRGGBB","alpha":0..100}]`, or
 //! `"variation":"none"` (back to the solid colour);
 //! `{"cmd":"shapePictureFill","data":"<base64>","tile":bool,"scale":percent,"alpha":percent}`;
+//! `{"cmd":"shapePattern","preset":"pct20"|…,"fg":"RRGGBB","bg":"RRGGBB"}` (§20.1.8.47 pattFill;
+//! the query `{"cmd":"patternFills"}` lists the presets with their pixels, and the shape's own);
 //! `{"cmd":"shapeTransparency","fill":percent,"line":percent}`;
 //! `{"cmd":"shapeEffect","kind":…,"preset":…}` (as `pictureEffect`);
 //! `{"cmd":"shapeTextFill","color":"RRGGBB"|"none","gradient":[from,to,angle]?}`;
@@ -29,7 +31,7 @@ use crate::{EngineError, Result};
 use bo_edit::charfx::{
     CharAdvancedPatch, GlowSpec, GradientSpec, OutlineSpec, ReflectionSpec, ShadowSpec,
 };
-use bo_model::shape_style::{ShapeGradient, ShapePicture, ShapeStop};
+use bo_model::shape_style::{ShapeGradient, ShapePattern, ShapePicture, ShapeStop};
 use bo_model::{Block, Color, Image};
 use serde_json::Value;
 
@@ -43,6 +45,8 @@ pub enum ShapeStyleCommand {
     Gradient(Value),
     /// Picture / texture fill: bytes, tiled, tile scale %, opacity %.
     Picture(Vec<u8>, bool, f64, f64),
+    /// Pattern fill: preset, foreground, background.
+    Pattern(String, String, String),
     /// Transparency % of the fill and of the line.
     Transparency(Option<f64>, Option<f64>),
     /// Shape Effects kind, preset.
@@ -96,6 +100,7 @@ impl ShapeStyleCommand {
                     f("alpha").unwrap_or(100.0),
                 )
             }
+            "shapePattern" => ShapeStyleCommand::Pattern(s("preset")?, s("fg")?, s("bg")?),
             "shapeTransparency" => ShapeStyleCommand::Transparency(f("fill"), f("line")),
             "shapeEffect" => ShapeStyleCommand::Effect(s("kind")?, s("preset")?),
             "shapeTextFill" => {
@@ -613,7 +618,7 @@ fn apply(
         ShapeStyleCommand::Gradient(v) => {
             st.gradient = gradient_of(v, base)?;
             if let Some(g) = &st.gradient {
-                st.picture = None;
+                (st.picture, st.pattern) = (None, None);
                 // The solid fallback: the first stop.
                 sh.fill = g.stops.first().map(|s| Color {
                     r: ((s.color >> 16) & 255) as u8,
@@ -624,7 +629,7 @@ fn apply(
         }
         ShapeStyleCommand::Picture(_, tile, scale, alpha) => {
             let media = picture_name.ok_or("badPicture")?;
-            st.gradient = None;
+            st.clear_paint();
             st.picture = Some(ShapePicture {
                 media,
                 tile: *tile,
@@ -635,9 +640,32 @@ fn apply(
                 sh.fill = Some(Color::WHITE);
             }
         }
+        ShapeStyleCommand::Pattern(preset, fg, bg) => {
+            if bo_drawingml::pattern::tile(preset).is_none() {
+                return Err("badPattern".into());
+            }
+            let color = |c: &str| Color::from_hex(c).ok_or("badColor");
+            let (fg, bg) = (color(fg)?, color(bg)?);
+            let alpha = st.pattern.as_ref().map_or([100_000; 2], |p| p.alpha);
+            st.clear_paint();
+            st.fill_alpha = None;
+            st.pattern = Some(ShapePattern {
+                preset: preset.clone(),
+                fg: rgb_u32(fg),
+                bg: rgb_u32(bg),
+                alpha,
+            });
+            // For readers of the model that only know solid fills.
+            sh.fill = Some(fg);
+        }
         ShapeStyleCommand::Transparency(fill, line) => {
             if let Some(f) = fill {
-                st.fill_alpha = Some(pct(*f)).filter(|a| *a < 100_000);
+                // The parts of a gradient, picture or pattern have their own opacity.
+                let solid = !st.has_paint();
+                st.fill_alpha = Some(pct(*f)).filter(|a| solid && *a < 100_000);
+                if let Some(p) = st.pattern.as_mut() {
+                    p.alpha = [pct(*f); 2];
+                }
                 if let Some(p) = st.picture.as_mut() {
                     p.alpha = pct(*f);
                 }
@@ -718,7 +746,48 @@ fn apply(
     Ok(())
 }
 
+/// A preset pattern of the gallery.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+struct PatternChoice {
+    /// §20.1.10.51 ST_PresetPatternVal.
+    preset: &'static str,
+    /// 8 × 8 pixels ([`bo_drawingml::pattern::tile`]).
+    tile: [u8; 8],
+}
+
 impl crate::Engine {
+    /// Runs the query `patternFills`; `None`: another command.
+    pub(crate) fn doc_patterns_query(&self, v: &Value) -> Option<String> {
+        if v.get("cmd").and_then(Value::as_str) != Some("patternFills") {
+            return None;
+        }
+        let patterns: Vec<PatternChoice> = bo_drawingml::pattern::PRESETS
+            .into_iter()
+            .filter_map(|preset| {
+                let tile = bo_drawingml::pattern::tile(preset)?;
+                Some(PatternChoice { preset, tile })
+            })
+            .collect();
+        let shape = self
+            .session
+            .as_ref()
+            .and_then(bo_edit::Session::tools_shape);
+        let fill = shape
+            .as_ref()
+            .and_then(|i| i.shape.as_deref()?.style.as_deref()?.pattern.as_ref())
+            .map(|p| {
+                serde_json::json!({
+                    "preset": p.preset,
+                    "fg": format!("{:06X}", p.fg),
+                    "bg": format!("{:06X}", p.bg),
+                })
+            });
+        Some(
+            serde_json::json!({ "patternFills": { "patterns": patterns, "fill": fill } })
+                .to_string(),
+        )
+    }
+
     /// Run a round-20 Shape Format command on the document shape at the selection.
     pub fn doc_shape_style(&mut self, cmd: &ShapeStyleCommand) -> Result<EditResult> {
         if self.pres.is_some() {

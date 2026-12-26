@@ -34,8 +34,10 @@ mod comments;
 mod compare_cmd;
 mod datatools_cmd;
 mod drawing_insert;
+mod flash_cmd;
 mod forecast_cmd;
 mod formctl_cmd;
+mod formctl_print;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
@@ -45,6 +47,7 @@ pub mod model_cmd;
 mod names_cmd;
 mod notes_cmd;
 mod ods_cond;
+mod ods_extra;
 mod ole_cmd;
 mod paste_arith;
 mod paste_opts;
@@ -73,6 +76,7 @@ mod sortfilter_cmd;
 mod sparkline_cmd;
 mod spell_cmd;
 mod stats_cmd;
+mod structure_undo;
 mod table_cmd;
 mod theme_file;
 mod view_cmd;
@@ -630,6 +634,8 @@ enum UndoEntry {
     Workbook(Box<Workbook>),
     /// A sort, AutoFilter or pivot step without a copy of the cells (SHEET-PERF-002).
     Light(Box<light_undo::Light>),
+    /// Inserted / deleted rows or columns: only what was removed or rewritten.
+    Structure(Box<structure_undo::Structure>),
     /// Several entries undone as one step, in the order they were recorded
     /// (a BlueScript run, CORE-SCRIPT-001).
     Group(Vec<UndoEntry>),
@@ -919,6 +925,12 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
             x.apply_border = Some(true);
             xf = wb.styles.add_xf(x);
         }
+        if let Some(f) = &cs.fill {
+            let mut x = wb.styles.xf(xf).cloned().unwrap_or_default();
+            x.fill_id = wb.styles.add_fill(ods_extra::fill_from_ods(f));
+            x.apply_fill = Some(true);
+            xf = wb.styles.add_xf(x);
+        }
         xfs.insert(cs.name.as_str(), xf);
     }
     let mut picture_no = 0_usize;
@@ -954,7 +966,10 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 cell.value = CellValue::RichText(runs_from_ods(src, &wb, cell.style, &c.spans));
             }
             if let Some(href) = &c.link {
-                ws.hyperlinks.push(link_from_ods(c.row, c.col, href));
+                ws.hyperlinks.push(bo_model::sheet::Hyperlink {
+                    tooltip: c.link_title.clone(),
+                    ..link_from_ods(c.row, c.col, href)
+                });
             }
             ws.cells.insert((c.row, c.col), cell);
         }
@@ -963,10 +978,16 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
         charts_from_ods(os, &wb, &mut ws);
         shapes_from_ods(os, &wb, &mut ws, &mut picture_no);
         notes_cmd::from_ods(os, &wb, &mut ws);
+        ods_extra::threads_from_ods(os, &mut wb, &mut ws);
+        ws.sparkline_groups = ods_extra::sparklines_from_ods(os);
         validations_from_ods(src, os, &mut ws);
         if let Some(p) = &os.page {
             page_from_ods(p, &mut ws);
         }
+        // §18.3.1.74 rowBreaks / §18.3.1.14 colBreaks count the row or column before the break.
+        let ends = |list: &[u32]| list.iter().filter_map(|n| n.checked_sub(1)).collect();
+        ws.page_setup.row_breaks = ends(&os.row_breaks);
+        ws.page_setup.col_breaks = ends(&os.col_breaks);
         ws.print_area = os
             .print_ranges
             .as_deref()
@@ -1855,6 +1876,9 @@ fn table_from_ods(
             af.columns = filter_from_ods(&r.filter);
             t.auto_filter = Some(bo_xlsx::auto_filter_xml(&af));
         }
+    }
+    if r.totals_row {
+        ods_extra::totals_from_ods(&mut wb.sheets[si], ti);
     }
     true
 }
@@ -3239,7 +3263,7 @@ fn validations_from_ods(src: &bo_odf::SpreadsheetDoc, os: &bo_odf::Sheet, ws: &m
 
 /// §18.3.1.47 hyperlinks by cell as ODF `xlink:href` values: the URL, or `#Sheet.A1` for a
 /// place in the workbook (at most 10 000 cells a link).
-fn ods_links(ws: &Worksheet) -> std::collections::HashMap<(u32, u32), String> {
+fn ods_links(ws: &Worksheet) -> std::collections::HashMap<(u32, u32), (String, Option<String>)> {
     let mut out = std::collections::HashMap::new();
     for h in &ws.hyperlinks {
         let href = match (&h.target, &h.location) {
@@ -3257,7 +3281,8 @@ fn ods_links(ws: &Worksheet) -> std::collections::HashMap<(u32, u32), String> {
                 if n >= 10_000 {
                     break 'cells;
                 }
-                out.entry((row, col)).or_insert_with(|| href.clone());
+                out.entry((row, col))
+                    .or_insert_with(|| (href.clone(), h.tooltip.clone()));
                 n += 1;
             }
         }
@@ -3541,6 +3566,10 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
         shapes_to_ods(wb, si, &mut sheet);
         validations_to_ods(si, ws, &mut doc, &mut sheet);
         sheet.page = page_to_ods(ws);
+        let starts = |list: &[u32]| list.iter().map(|n| n.saturating_add(1)).collect();
+        sheet.row_breaks = starts(&ws.page_setup.row_breaks);
+        sheet.col_breaks = starts(&ws.page_setup.col_breaks);
+        sheet.sparklines = ods_extra::sparklines_to_ods(wb, ws);
         // §18.3.1.85 sheetProtection → table:protected.
         sheet.protection = protect::find(&ws.unknown, "sheetProtection")
             .map(|i| protect::parse_attrs(&ws.unknown[i].xml))
@@ -3596,6 +3625,7 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                 target: bo_odf::a1_to_odf_ranges(&range.to_string(), &ws.name),
                 filter_buttons: t.auto_filter.is_some(),
                 without_header: t.header_row_count == Some(0),
+                totals_row: totals == 1,
                 // §18.5.1.2 table autoFilter criteria → §9.5.2 table:filter.
                 filter: t
                     .auto_filter
@@ -3626,7 +3656,9 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                     }
                     let st = bo_sheet::style::format_state(wb, si, row, col, locale);
                     let def = bo_sheet::style::format_state(&Workbook::new(), 0, 0, 0, locale);
+                    let (fill, mixed) = ods_extra::fill_to_ods(wb, c.style).unzip();
                     let cs = bo_odf::CellStyle {
+                        fill,
                         name: format!("ce{}", c.style),
                         bold: st.bold,
                         italic: st.italic,
@@ -3635,7 +3667,8 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                         size: ((st.font_size - def.font_size).abs() > f64::EPSILON)
                             .then_some(st.font_size),
                         color: (!st.font_color.is_empty()).then(|| st.font_color.clone()),
-                        background: (!st.fill_color.is_empty()).then(|| st.fill_color.clone()),
+                        background: mixed
+                            .or_else(|| (!st.fill_color.is_empty()).then(|| st.fill_color.clone())),
                         align: match st.h_align.as_str() {
                             "center" | "centerContinuous" => Some("center".into()),
                             "right" => Some("end".into()),
@@ -3700,7 +3733,8 @@ pub fn workbook_to_ods(wb: &Workbook, locale: &Locale) -> bo_odf::SpreadsheetDoc
                     .filter(|f| !f.text.is_empty())
                     .map(|f| bo_odf::to_openformula(&f.text)),
                 style,
-                link: links.get(&(row, col)).cloned(),
+                link: links.get(&(row, col)).map(|l| l.0.clone()),
+                link_title: links.get(&(row, col)).and_then(|l| l.1.clone()),
             });
         }
         doc.sheets.push(sheet);
@@ -4255,10 +4289,11 @@ impl SheetEngine {
         &self.locale
     }
 
-    /// Locale for input parsing and display (`vi-VN` default).
+    /// Locale for input parsing and display (`vi-VN` default). Only the language of the tag
+    /// counts: a web page names its language `en`, a system `en-US` or `en_GB`.
     pub fn set_locale(&mut self, tag: &str) {
         let names = self.locale;
-        self.locale = if tag.eq_ignore_ascii_case("en-US") {
+        self.locale = if tag.get(..2).is_some_and(|t| t.eq_ignore_ascii_case("en")) {
             Locale::EN_US
         } else {
             Locale::VI_VN
@@ -5315,7 +5350,14 @@ impl SheetEngine {
             (false, true) => protect::Action::DeleteColumns,
         };
         protect::check(&wb.sheets[sheet], action)?;
-        let before = Box::new(wb.clone());
+        let dim = if rows {
+            bo_sheet::calc::Dimension::Rows
+        } else {
+            bo_sheet::calc::Dimension::Cols
+        };
+        let shift = bo_sheet::shift::RefShift::new(dim, at, count, !delete);
+        structure_undo::check(&wb.sheets[sheet], shift.into())?;
+        let before = structure_undo::Before::new(wb, sheet, shift.into());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
             (true, false) => bo_sheet::ops::insert_rows(wb, sheet, at, count, adj),
@@ -5324,9 +5366,10 @@ impl SheetEngine {
             (false, true) => bo_sheet::ops::delete_cols(wb, sheet, at, count, adj),
         }
         .map_err(|e| EngineError::Sheet(e.to_string()))?;
+        let step = before.finish(wb);
         self.live.reload(wb);
         self.invalidate(Some(sheet));
-        self.push_undo(UndoEntry::Workbook(before));
+        self.push_undo(UndoEntry::Structure(Box::new(step)));
         if let Some(c) = self.collab.as_mut() {
             c.pending.push(collab::LocalStruct {
                 sheet,
@@ -5357,6 +5400,13 @@ impl SheetEngine {
                 self.sync_light(&inv, before);
                 return Ok(UndoEntry::Light(Box::new(inv)));
             }
+            UndoEntry::Structure(step) => {
+                let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                let inv = step.apply(wb);
+                self.live.reload(wb);
+                self.invalidate(None);
+                return Ok(UndoEntry::Structure(Box::new(inv)));
+            }
             e => e,
         };
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
@@ -5383,7 +5433,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 UndoEntry::Workbook(Box::new(cur))
             }
-            UndoEntry::Group(_) | UndoEntry::Light(_) => {
+            UndoEntry::Group(_) | UndoEntry::Light(_) | UndoEntry::Structure(_) => {
                 return Err(EngineError::Sheet("nested undo group".into()))
             }
         };
@@ -5566,7 +5616,21 @@ impl SheetEngine {
     /// `.xlsx` package, not encrypted; CORE-FMT-003), `slk` / `dif` / `prn` of `sheet`
     /// (CORE-FMT-004). Chart caches are refreshed
     /// from their ranges first (§21.2.2.120 `numCache`).
+    ///
+    /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
+        if !own {
+            return self.save_shown(format, sheet);
+        }
+        let swap = |e: &mut Self| e.wb.as_deref_mut().map(bo_sheet::own_view::swap_all);
+        swap(self);
+        let saved = self.save_shown(format, sheet);
+        swap(self);
+        saved
+    }
+
+    fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let locale = self.locale;
         if matches!(format, "xlsx" | "xml") {
             if let Some(wb) = self.wb.as_deref_mut() {
@@ -6856,6 +6920,7 @@ mod tests {
         // row is not a table.
         let mut doc = workbook_to_ods(&Workbook::new(), &Locale::default());
         doc.sheets[0].cells.push(bo_odf::Cell {
+            link_title: None,
             row: 0,
             col: 0,
             value: bo_odf::CellValue::String("Tên".into()),
@@ -7261,6 +7326,7 @@ mod tests {
                 name: "Bảng 1".into(),
                 cells: vec![
                     bo_odf::Cell {
+                        link_title: None,
                         row: 0,
                         col: 0,
                         value: bo_odf::CellValue::String("Hà Nội".into()),
@@ -7270,6 +7336,7 @@ mod tests {
                         spans: Vec::new(),
                     },
                     bo_odf::Cell {
+                        link_title: None,
                         row: 1,
                         col: 1,
                         value: bo_odf::CellValue::Float(2.5),

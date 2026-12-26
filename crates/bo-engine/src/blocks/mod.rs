@@ -9,6 +9,7 @@
 //! carry the answer in `blocks`.
 
 pub mod library;
+pub mod library_en;
 
 use crate::edit::EditResult;
 use crate::{EngineError, Result};
@@ -66,7 +67,12 @@ pub struct BlockSpec {
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum BlockCommand {
     /// Every block of the document, the user's store and the library → `blocks.list`.
-    BuildingBlocks,
+    BuildingBlocks {
+        /// Language of the interface (`en-US`, `vi-VN`): the library follows it from now
+        /// on. Absent: the language it has (Vietnamese at first).
+        #[serde(default)]
+        language: Option<String>,
+    },
     /// Save the selection as a block in `store` (`document` or `user`).
     SaveBuildingBlock {
         /// Properties.
@@ -96,7 +102,13 @@ pub enum BlockCommand {
         key: String,
     },
     /// AutoText (F3): replace the block name typed before the caret by the block.
-    ExpandAutoText,
+    ExpandAutoText {
+        /// Language of the interface, as for `buildingBlocks`.
+        #[serde(default)]
+        language: Option<String>,
+    },
+    /// Insert the AutoText entry suggested while typing ([`crate::Engine::autotext_tip`]).
+    AcceptAutoText,
     /// Picture of block `key` → `blocks.preview` (PNG, base64).
     BuildingBlockPreview {
         /// Key from `blocks.list`.
@@ -116,6 +128,7 @@ const NAMES: &[&str] = &[
     "editBuildingBlock",
     "deleteBuildingBlock",
     "expandAutoText",
+    "acceptAutoText",
     "buildingBlockPreview",
     "loadBlockStore",
 ];
@@ -136,7 +149,9 @@ impl BlockCommand {
             BlockCommand::SaveBuildingBlock { store, .. } => *store == BlockStore::Document,
             BlockCommand::EditBuildingBlock { key, .. }
             | BlockCommand::DeleteBuildingBlock { key } => key.starts_with("doc:"),
-            BlockCommand::InsertBuildingBlock { .. } | BlockCommand::ExpandAutoText => true,
+            BlockCommand::InsertBuildingBlock { .. }
+            | BlockCommand::ExpandAutoText { .. }
+            | BlockCommand::AcceptAutoText => true,
             _ => false,
         }
     }
@@ -189,6 +204,8 @@ pub(crate) struct BlockState {
     user: Option<Document>,
     /// The shipped library, built on first use.
     builtin: OnceCell<Document>,
+    /// The library is the English edition ([`library_en`]).
+    english: bool,
     /// Preview pictures by block fingerprint.
     previews: BTreeMap<u64, String>,
 }
@@ -398,7 +415,21 @@ fn gallery_target(gallery: &str) -> GalleryTarget {
 
 impl crate::Engine {
     fn builtin_blocks(&self) -> &Document {
-        self.blocks.builtin.get_or_init(library::library)
+        self.blocks.builtin.get_or_init(if self.blocks.english {
+            library_en::library_en
+        } else {
+            library::library
+        })
+    }
+
+    /// The library in the language of the interface (`None`: as it is).
+    fn set_block_language(&mut self, tag: Option<&str>) {
+        let Some(tag) = tag else { return };
+        let english = tag.get(..2).is_some_and(|t| t.eq_ignore_ascii_case("en"));
+        if english != self.blocks.english {
+            self.blocks.english = english;
+            self.blocks.builtin = OnceCell::new();
+        }
     }
 
     /// Every building block: the document's, the user's, the library's.
@@ -423,6 +454,33 @@ impl crate::Engine {
             &mut out,
         );
         out
+    }
+
+    /// The AutoText entry whose name is being typed at the caret of the body, and where the
+    /// typed text starts.
+    fn autotext_at_caret(&self) -> Option<(BlockInfo, usize)> {
+        if self.hf.is_some() || self.note.is_some() || self.textbox.is_some() {
+            return None;
+        }
+        let s = self.session.as_ref()?;
+        let mut list = self.building_blocks();
+        list.retain(|b| b.gallery == "autoTxt");
+        let names: Vec<&str> = list.iter().map(|b| b.name.as_str()).collect();
+        let (i, start) = s.autotext_tip(&names)?;
+        Some((list.swap_remove(i), start))
+    }
+
+    /// AutoComplete (`{"cmd":"buildingBlocks","tip":true}` → `{"autoTextTip":{…}|null}`): the entry
+    /// `acceptAutoText` would insert. Nothing while editing is restricted.
+    pub fn autotext_tip(&self) -> Option<BlockInfo> {
+        let locked = self.sec.read_only
+            || (self.session.as_ref())
+                .and_then(|s| s.protection())
+                .is_some_and(|p| p.enforced);
+        (!locked)
+            .then(|| self.autotext_at_caret())
+            .flatten()
+            .map(|t| t.0)
     }
 
     /// Block `key` with the scratch document that defines its styles, numbering
@@ -510,7 +568,10 @@ impl crate::Engine {
             other => other.to_string(),
         };
         match cmd {
-            BlockCommand::BuildingBlocks => Ok(()),
+            BlockCommand::BuildingBlocks { language } => {
+                self.set_block_language(language.as_deref());
+                Ok(())
+            }
             BlockCommand::LoadBlockStore { file } => {
                 if file.is_empty() {
                     self.blocks.user = None;
@@ -605,7 +666,8 @@ impl crate::Engine {
                 out.inserted = Some(part.props.name);
                 Ok(())
             }
-            BlockCommand::ExpandAutoText => {
+            BlockCommand::ExpandAutoText { language } => {
+                self.set_block_language(language.as_deref());
                 if self.hf.is_some() || self.note.is_some() || self.textbox.is_some() {
                     return Err("bodyOnly".into());
                 }
@@ -614,6 +676,15 @@ impl crate::Engine {
                 let s = self.session.as_ref().ok_or("noDocument")?;
                 let (i, start) = s.autotext_match(&names).ok_or("noAutoText")?;
                 let (from, part) = self.block(&list[i].key).ok_or("noBlock")?;
+                let s = self.session.as_mut().ok_or("noDocument")?;
+                s.expand_autotext(start, &from, &part.blocks, part.props.behavior())
+                    .map_err(key_err)?;
+                out.inserted = Some(part.props.name);
+                Ok(())
+            }
+            BlockCommand::AcceptAutoText => {
+                let (tip, start) = self.autotext_at_caret().ok_or("noAutoText")?;
+                let (from, part) = self.block(&tip.key).ok_or("noBlock")?;
                 let s = self.session.as_mut().ok_or("noDocument")?;
                 s.expand_autotext(start, &from, &part.blocks, part.props.behavior())
                     .map_err(key_err)?;

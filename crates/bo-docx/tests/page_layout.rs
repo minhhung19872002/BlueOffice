@@ -430,3 +430,28 @@ fn gutter_vertical_alignment_and_multiple_pages_round_trip() {
     assert!(r.pages.book_fold);
     assert_eq!(r.sections[0].layout.v_align, bo_model::PageVAlign::Center);
 }
+
+/// Measurements of a damaged file (2^31 twips) are held to a range whose sums fit.
+#[test]
+fn huge_measurements_are_held_to_a_range() {
+    let mut p = Package::read(&sample(), &Limits::default()).unwrap();
+    let xml = String::from_utf8(p.part("/word/document.xml").unwrap().data.clone()).unwrap();
+    for v in ["-2147483648", "2147483647", "1e300", "NaN"] {
+        let body = xml
+            .replace("w:left=\"1701\"", &format!("w:left=\"{v}\""))
+            .replace("w:gutter=\"0\"", &format!("w:gutter=\"{v}\""))
+            .replace("w:top=\"1134\"", &format!("w:top=\"{v}\""))
+            .replace(
+                "<w:suppressLineNumbers/>",
+                &format!(
+                    "<w:suppressLineNumbers/><w:spacing w:line=\"{v}\" w:lineRule=\"exact\"/><w:ind w:hanging=\"{v}\"/>"
+                ),
+            );
+        p.put_part("/word/document.xml", body.into_bytes());
+        let doc = read_docx(&p.write().unwrap()).unwrap();
+        for s in &doc.sections {
+            let twips = [s.page.margin_left.0, s.page.margin_top.0, s.layout.gutter.0];
+            assert!(twips.iter().all(|t| t.abs() <= 1_000_000), "{v}: {twips:?}");
+        }
+    }
+}

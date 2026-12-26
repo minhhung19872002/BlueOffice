@@ -105,7 +105,7 @@ impl EditorWindow {
     }
 
     /// Labels of drop-down `i` (Transition, Direction, Speed) for the dialog's state.
-    fn trans_list(&self, d: &TransDlg, i: usize) -> Vec<String> {
+    pub(crate) fn trans_list(&self, d: &TransDlg, i: usize) -> Vec<String> {
         match i {
             0 => self.transition_labels(),
             1 => {

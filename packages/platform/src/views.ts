@@ -5,7 +5,7 @@
 import type { FindMatch, FindOptions } from './types';
 
 /** Engine layout of the view (`bo_engine::views::ViewMode`). */
-export type ViewLayoutMode = 'print' | 'web' | 'draft' | 'immersive';
+export type ViewLayoutMode = 'print' | 'web' | 'draft' | 'immersive' | 'read';
 
 /** Immersive Reader settings of the view (BlueDoc native round 17; the model is unchanged). */
 export interface ImmersiveOptions {
@@ -67,7 +67,16 @@ export interface FindResult {
 
 /** View commands sent to the engine. */
 export type ViewCommand =
-  | { cmd: 'setViewLayout'; mode: ViewLayoutMode; width?: number; immersive?: ImmersiveOptions }
+  | {
+      cmd: 'setViewLayout';
+      mode: ViewLayoutMode;
+      width?: number;
+      /** Column height (read mode), points. */
+      height?: number;
+      /** Page of the layout before whose place is wanted (→ `anchorPage`). */
+      anchorPage?: number;
+      immersive?: ImmersiveOptions;
+    }
   | {
       cmd: 'showFormattingMarks';
       on: boolean;

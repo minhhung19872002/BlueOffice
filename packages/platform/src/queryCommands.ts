@@ -49,4 +49,8 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'fieldPrompts',
   // The building blocks a gallery content control offers.
   'buildingBlocks',
+  // The list at the caret, the parts of a table style and the custom XML parts (dialogs, panes).
+  'listDefinition',
+  'tableStyleParts',
+  'customXmlParts',
 ];

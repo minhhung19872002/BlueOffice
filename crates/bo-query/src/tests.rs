@@ -574,6 +574,7 @@ fn definitions_part_and_connections() {
     let mut sales = q("Doanh số & <Q>", csv(), suggest_steps(&base, true));
     sales.load = Some(LoadTarget {
         table: "DoanhSo".into(),
+        columns: Vec::new(),
     });
     let web = q(
         "Web",

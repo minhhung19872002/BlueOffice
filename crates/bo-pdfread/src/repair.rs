@@ -4,10 +4,13 @@
 //!
 //! The objects are found by scanning for `N G obj` at the start of a line (ISO 32000-1 §7.3.10
 //! indirect objects; §7.5.4 cross-reference table; §7.5.5 trailer); a later definition of the
-//! same object wins, as with incremental updates (§7.5.6). A classic cross-reference table and
-//! trailer pointing to them are appended, keeping the trailer's `/Root`, `/Info`, `/Encrypt`
+//! same object wins, as with incremental updates (§7.5.6). A cross-reference stream
+//! pointing to them is appended, keeping the trailer's `/Root`, `/Info`, `/Encrypt`
 //! and `/ID` (from the last `trailer` dictionary, or else from a cross-reference stream
-//! dictionary, §7.5.8), or the object typed `/Catalog` when no trailer names one.
+//! dictionary, §7.5.8), or the object typed `/Catalog` when no trailer names one. Objects packed
+//! in object streams (§7.5.7) are listed too.
+
+use std::collections::btree_map::{BTreeMap, Entry};
 
 /// The file with a rebuilt cross-reference table, or `None` when no objects or no catalog were
 /// found.
@@ -16,34 +19,93 @@ pub(crate) fn rebuild(bytes: &[u8]) -> Option<Vec<u8>> {
     if objects.is_empty() {
         return None;
     }
-    let max = objects.iter().map(|o| o.0).max()?;
-    let mut offsets: Vec<Option<(usize, u16)>> = vec![None; max as usize + 1];
-    for &(num, gen, at) in &objects {
-        offsets[num as usize] = Some((at, gen));
+    // The newest definition of each number.
+    let mut rows: BTreeMap<u32, Row> = BTreeMap::new();
+    for o in &objects {
+        rows.insert(o.0, Row::At(o.2, o.1));
     }
-    let keys = trailer_keys(bytes, &objects).or_else(|| catalog_root(bytes, &objects))?;
+    // Objects packed in object streams (§7.5.7) are in no plain table: the newest stream that
+    // has one gives it.
+    let (mut catalog, mut unpacked) = (None, 0);
+    for &(num, _, at) in objects.iter().rev() {
+        let end = bytes.len().min(at + HEAD);
+        let Some(d) = dict_at(&bytes[..end], at) else {
+            continue;
+        };
+        if !has_name(d, b"/Type", b"/ObjStm") {
+            continue;
+        }
+        let read = (unpacked < crate::store::MAX_UNPACKED).then_some(at);
+        let read = read.and_then(|at| crate::store::unpack(&crate::store::stream_at(bytes, at)?));
+        let Some((packed, size)) = read else {
+            continue;
+        };
+        unpacked += size;
+        for (k, (id, o)) in packed.into_iter().enumerate() {
+            if let Entry::Vacant(e) = rows.entry(id.0) {
+                e.insert(Row::In(num, k as u16));
+                if catalog.is_none() && o.as_dict().is_ok_and(|d| d.has_type(b"Catalog")) {
+                    catalog = Some(format!("/Root {} {} R", id.0, id.1));
+                }
+            }
+        }
+    }
+    let keys = trailer_keys(bytes, |n| rows.contains_key(&n), &objects)
+        .or_else(|| catalog_root(bytes, &objects))
+        .or(catalog)?;
     let mut out = bytes.to_vec();
     if !out.ends_with(b"\n") {
         out.push(b'\n');
     }
-    let xref_at = out.len();
-    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f\r\n", max + 1).as_bytes());
-    for o in offsets.iter().skip(1) {
-        let line = match o {
-            Some((at, gen)) => format!("{at:010} {gen:05} n\r\n"),
-            None => "0000000000 00000 f\r\n".to_owned(),
+    let at = out.len();
+    let own = rows.keys().next_back()? + 1;
+    rows.insert(own, Row::At(at, 0));
+    let mut index = String::new();
+    let mut data = Vec::with_capacity(rows.len() * 7);
+    let mut run: Option<(u32, u32)> = None;
+    for (&n, r) in &rows {
+        let (kind, a, b) = match *r {
+            Row::At(at, gen) => (1, u32::try_from(at).ok()?, gen),
+            Row::In(stream, k) => (2, stream, k),
         };
-        out.extend_from_slice(line.as_bytes());
+        data.push(kind);
+        data.extend_from_slice(&a.to_be_bytes());
+        data.extend_from_slice(&b.to_be_bytes());
+        run = match run {
+            Some((first, count)) if first + count == n => Some((first, count + 1)),
+            other => {
+                if let Some((first, count)) = other {
+                    index.push_str(&format!("{first} {count} "));
+                }
+                Some((n, 1))
+            }
+        };
+    }
+    if let Some((first, count)) = run {
+        index.push_str(&format!("{first} {count}"));
     }
     out.extend_from_slice(
         format!(
-            "trailer\n<< /Size {} {keys} >>\nstartxref\n{xref_at}\n%%EOF\n",
-            max + 1
+            "{own} 0 obj\n<</Type/XRef/Size {}/W[1 4 2]/Index[{index}]{keys}/Length {}>>\nstream\n",
+            own + 1,
+            data.len()
         )
         .as_bytes(),
     );
+    out.extend_from_slice(&data);
+    out.extend_from_slice(format!("\nendstream\nendobj\nstartxref\n{at}\n%%EOF\n").as_bytes());
     Some(out)
 }
+
+/// Where an object is: at an offset with a generation, or in an object stream.
+#[derive(Clone, Copy)]
+enum Row {
+    At(usize, u16),
+    In(u32, u16),
+}
+
+/// Longest object dictionary looked at; longer ones are neither catalogs nor object streams.
+const HEAD: usize = 16 * 1024;
 
 /// `(number, generation, offset)` of every `N G obj` that starts a line.
 fn scan_objects(b: &[u8]) -> Vec<(u32, u16, usize)> {
@@ -58,7 +120,7 @@ fn scan_objects(b: &[u8]) -> Vec<(u32, u16, usize)> {
         let Some((num, gen, start)) = header_before(b, k) else {
             continue;
         };
-        if num > 0 && num < 10_000_000 {
+        if num > 0 && num < crate::store::MAX_OBJECT {
             out.push((num, gen, start));
         }
     }
@@ -118,6 +180,10 @@ fn dict_at(b: &[u8], from: usize) -> Option<&[u8]> {
         match &b[i..i + 2] {
             b"<<" => {
                 depth += 1;
+                // Unfinished dictionaries one after the other, not one inside the other.
+                if depth > 64 {
+                    return None;
+                }
                 i += 2;
             }
             b">>" => {
@@ -135,22 +201,30 @@ fn dict_at(b: &[u8], from: usize) -> Option<&[u8]> {
 
 /// `/Root`, `/Info`, `/Encrypt`, `/ID` entries of the last trailer (or cross-reference stream
 /// dictionary) that names a root object that exists.
-fn trailer_keys(b: &[u8], objects: &[(u32, u16, usize)]) -> Option<String> {
+fn trailer_keys(
+    b: &[u8],
+    exists: impl Fn(u32) -> bool,
+    objects: &[(u32, u16, usize)],
+) -> Option<String> {
     let mut dicts: Vec<&[u8]> = Vec::new();
     if let Some(t) = rfind(b, b"trailer") {
         dicts.extend(dict_at(b, t));
     }
     for &(_, _, at) in objects.iter().rev() {
-        if let Some(d) = dict_at(b, at) {
+        if let Some(d) = dict_at(&b[..b.len().min(at + HEAD)], at) {
             if has_name(d, b"/Type", b"/XRef") {
                 dicts.push(d);
             }
         }
     }
     for d in dicts {
-        let root = entry(d, b"/Root")?;
-        let num: u32 = root.split_whitespace().next()?.parse().ok()?;
-        if !objects.iter().any(|o| o.0 == num) {
+        let Some(root) = entry(d, b"/Root") else {
+            continue;
+        };
+        let num = root.split_whitespace().next().and_then(|n| n.parse().ok());
+        let Some(num) = num else { continue };
+        let num: u32 = num;
+        if !exists(num) {
             continue;
         }
         let mut keys = format!("/Root {root}");
@@ -167,6 +241,7 @@ fn trailer_keys(b: &[u8], objects: &[(u32, u16, usize)]) -> Option<String> {
 /// The last object whose dictionary says `/Type /Catalog`.
 fn catalog_root(b: &[u8], objects: &[(u32, u16, usize)]) -> Option<String> {
     objects.iter().rev().find_map(|&(num, gen, at)| {
+        let b = &b[..b.len().min(at + HEAD)];
         let d = dict_at(b, at)?;
         // The dictionary must belong to this object (before its `endobj`).
         let end = find(b, at, b"endobj").unwrap_or(b.len());
@@ -211,6 +286,8 @@ fn entry(d: &[u8], key: &[u8]) -> Option<String> {
 fn value(r: &[u8]) -> Option<String> {
     let text = |s: &[u8]| String::from_utf8_lossy(s).trim().to_owned();
     match r.first()? {
+        // A direct dictionary (`/Encrypt`).
+        b'<' if r.get(1) == Some(&b'<') => dict_at(r, 0).map(text),
         b'[' => {
             let e = r.iter().position(|&c| c == b']')?;
             Some(text(&r[..=e]))

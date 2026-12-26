@@ -22,27 +22,40 @@ export function hasAudioEncoder(): boolean {
   return typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined';
 }
 
+/** The audio codec of a container: AAC-LC in MP4, Opus in WebM. */
+function audioConfig(
+  container: 'mp4' | 'webm',
+  sampleRate: number,
+  channels: number,
+): AudioEncoderConfig {
+  const cfg: AudioEncoderConfig = {
+    codec: container === 'mp4' ? 'mp4a.40.2' : 'opus',
+    sampleRate,
+    numberOfChannels: channels,
+    bitrate: 96_000,
+  };
+  if (container === 'mp4') (cfg as AudioEncoderConfig & { aac?: unknown }).aac = { format: 'aac' };
+  return cfg;
+}
+
+async function audioSupported(cfg: AudioEncoderConfig): Promise<boolean> {
+  if (!hasAudioEncoder()) return false;
+  try {
+    return (await AudioEncoder.isConfigSupported(cfg)).supported === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Encode `source` with WebCodecs (`null` when the codec is not available). */
 export async function encodeAudioWebCodecs(
   container: 'mp4' | 'webm',
   source: AudioSource,
   signal?: AbortSignal,
 ): Promise<EncodedAudioTrack | null> {
-  if (!hasAudioEncoder()) return null;
   const codec = container === 'mp4' ? 'aac' : 'opus';
-  const cfg: AudioEncoderConfig = {
-    codec: codec === 'aac' ? 'mp4a.40.2' : 'opus',
-    sampleRate: source.sampleRate,
-    numberOfChannels: source.channels,
-    bitrate: 96_000,
-  };
-  if (codec === 'aac') (cfg as AudioEncoderConfig & { aac?: unknown }).aac = { format: 'aac' };
-  try {
-    const ok = await AudioEncoder.isConfigSupported(cfg);
-    if (!ok.supported) return null;
-  } catch {
-    return null;
-  }
+  const cfg = audioConfig(container, source.sampleRate, source.channels);
+  if (!(await audioSupported(cfg))) return null;
   const chunks: EncodedAudioChunkData[] = [];
   let description: Uint8Array | null = null;
   let failure: Error | null = null;
@@ -131,17 +144,28 @@ export class WebCodecsVideo implements VideoEncoding {
     return encodeAudioWebCodecs(container, source, signal);
   }
 
-  async probe(width: number, height: number, fps: number): Promise<VideoCodecChoice | null> {
+  async probe(
+    width: number,
+    height: number,
+    fps: number,
+    sound?: { sampleRate: number; channels: number },
+  ): Promise<VideoCodecChoice | null> {
     if (!hasWebCodecs()) return null;
+    let silent: VideoCodecChoice | null = null;
     for (const c of VIDEO_CODECS) {
       try {
         const r = await VideoEncoder.isConfigSupported(config(c, width, height, fps));
-        if (r.supported) return c;
+        if (!r.supported) continue;
+        if (!sound) return c;
+        // Many browsers encode H.264 but no AAC: WebM with Opus keeps the sound.
+        if (await audioSupported(audioConfig(c.container, sound.sampleRate, sound.channels)))
+          return c;
+        silent ??= c;
       } catch {
         // Invalid for this browser: try the next one.
       }
     }
-    return null;
+    return silent;
   }
 
   async open(

@@ -14,7 +14,8 @@
 //!   array range is updated.
 
 use bo_formula::{
-    adjust_for_change, format, offset_relative, parse, DateSystem, ErrorKind, TableInfo, Value,
+    adjust_for_change, format, offset_relative, parse, DateSystem, ErrorKind, LoadedValues,
+    TableInfo, Value,
 };
 use bo_model::sheet::{Cell, CellError, CellRange, CellValue, FormulaKind, Workbook};
 
@@ -194,9 +195,15 @@ pub(crate) fn keeps_saved_result(cell: &Cell, text: &str) -> bool {
     !matches!(cell.value, CellValue::Empty) && external_data_formula(text)
 }
 
+/// Most cells of the range of an array formula (four full columns). A larger one is found in
+/// damaged files only; the formula is then an ordinary one, and the cells of the range keep
+/// their values.
+const MAX_ARRAY_RANGE: u64 = 1 << 22;
+
 pub(crate) fn array_range(f: &bo_model::sheet::Formula) -> Option<CellRange> {
     match &f.kind {
-        FormulaKind::Array { range } => CellRange::parse(range),
+        FormulaKind::Array { range } => CellRange::parse(range)
+            .filter(|r| u64::from(r.rows()) * u64::from(r.cols()) <= MAX_ARRAY_RANGE),
         _ => None,
     }
 }
@@ -246,6 +253,72 @@ fn cached_result(cell: &Cell, system: DateSystem) -> Option<Value> {
         return None;
     }
     Some(to_value(&cell.value, system))
+}
+
+type Cells = std::collections::BTreeMap<(u32, u32), Cell>;
+
+/// Calls `f` with consecutive parts of `cells` — on several threads for a big sheet of a
+/// native build — and returns the results in order. Parts meet between blocks of rows of
+/// the engine's cell store.
+fn in_parts<'a, T: Send>(
+    cells: &'a Cells,
+    f: impl Fn(std::collections::btree_map::Range<'a, (u32, u32), Cell>) -> T + Sync,
+) -> Vec<T> {
+    /// Below this many cells threads gain nothing noticeable.
+    const MIN: usize = 200_000;
+    const MAX_THREADS: usize = 8;
+    /// A multiple of the rows of a block of the store.
+    const ALIGN: u32 = 1024;
+    let threads = if cfg!(target_arch = "wasm32") || cells.len() < MIN {
+        1
+    } else {
+        std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(MAX_THREADS)
+    };
+    let rows = cells.last_key_value().map_or(0, |(k, _)| k.0) + 1;
+    let step = rows.div_ceil(threads as u32).next_multiple_of(ALIGN);
+    if threads < 2 || step >= rows {
+        return vec![f(cells.range(..))];
+    }
+    let f = &f;
+    std::thread::scope(|s| {
+        let parts: Vec<_> = (0..rows)
+            .step_by(step as usize)
+            .map(|r| s.spawn(move || f(cells.range((r, 0)..(r + step, 0)))))
+            .collect();
+        parts
+            .into_iter()
+            .map(|p| {
+                p.join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
+}
+
+type CellAt<'a> = ((u32, u32), &'a Cell);
+
+/// The formula cells and the positions of the empty cells without a formula, in order.
+fn special_cells(cells: &Cells) -> (Vec<CellAt<'_>>, Vec<(u32, u32)>) {
+    let parts = in_parts(cells, |cells| {
+        let (mut formulas, mut empty) = (Vec::new(), Vec::new());
+        for (&k, cell) in cells {
+            if cell.formula.is_some() {
+                formulas.push((k, cell));
+            } else if matches!(cell.value, CellValue::Empty) {
+                empty.push(k);
+            }
+        }
+        (formulas, empty)
+    });
+    let mut parts = parts.into_iter();
+    let (mut formulas, mut empty) = parts.next().unwrap_or_default();
+    for (f, e) in parts {
+        formulas.extend(f);
+        empty.extend(e);
+    }
+    (formulas, empty)
 }
 
 /// Loads `wb` into a formula engine. With `trust_cache` formula cells keep
@@ -307,10 +380,12 @@ pub(crate) fn load_with(
     }
     for (si, ws) in wb.sheets.iter().enumerate() {
         fw.reserve_cells(si, ws.cells.len());
+        // The formula cells and the empty (styled) cells, in order.
+        let (formulas, empty) = special_cells(&ws.cells);
         // Cells covered by an array formula hold its previous results, not inputs.
         let mut covered: Vec<CellRange> = Vec::new();
         let mut masters = std::collections::HashMap::new();
-        for (&(r, c), cell) in &ws.cells {
+        for &((r, c), cell) in &formulas {
             if let Some(f) = &cell.formula {
                 if let Some(range) = array_range(f) {
                     covered.push(range);
@@ -329,37 +404,48 @@ pub(crate) fn load_with(
                 }
             }
         }
-        for (&(r, c), cell) in &ws.cells {
-            let here = bo_model::sheet::CellRef { row: r, col: c };
-            match &cell.formula {
-                Some(f) => {
-                    let text = formula_text(&masters, r, c, f);
-                    let cached = if trust_cache {
-                        cached_result(cell, system)
+        let is_covered = |(row, col): (u32, u32)| {
+            let here = bo_model::sheet::CellRef { row, col };
+            covered.iter().any(|a| a.contains(here) && a.first != here)
+        };
+        // Constants first: they are most of a big sheet and are prepared by several threads.
+        let constants = in_parts(&ws.cells, |cells| {
+            LoadedValues::from_sorted(
+                cells
+                    .filter(|(k, c)| c.formula.is_none() && !is_covered(**k))
+                    .map(|(k, c)| (*k, to_value(&c.value, system))),
+            )
+        });
+        for part in constants {
+            fw.load_values(si, part);
+        }
+        // An empty cell counts as edited: saved results of formulas reading it are not
+        // trusted.
+        for &(r, c) in empty.iter().filter(|k| !is_covered(**k)) {
+            fw.load_value(si, r, c, Value::Empty);
+        }
+        for ((r, c), cell) in formulas {
+            let Some(f) = &cell.formula else {
+                continue;
+            };
+            let text = formula_text(&masters, r, c, f);
+            let cached = if trust_cache {
+                cached_result(cell, system)
+            } else {
+                None
+            };
+            let ok = text.is_some_and(|t| {
+                !keeps_saved_result(cell, &t)
+                    && if legacy_array_range(f).is_some() {
+                        set_engine_formula(&mut fw, si, r, c, f, &t).is_ok()
                     } else {
-                        None
-                    };
-                    let ok = text.is_some_and(|t| {
-                        !keeps_saved_result(cell, &t)
-                            && if legacy_array_range(f).is_some() {
-                                set_engine_formula(&mut fw, si, r, c, f, &t).is_ok()
-                            } else {
-                                fw.load_formula(si, r, c, &t, cached).is_ok()
-                            }
-                    });
-                    if !ok {
-                        // Unparsable or external-data formula: keep its cached value
-                        // as a constant.
-                        fw.set_value(si, r, c, to_value(&cell.value, system));
+                        fw.load_formula(si, r, c, &t, cached).is_ok()
                     }
-                }
-                None => {
-                    if covered.is_empty()
-                        || !covered.iter().any(|a| a.contains(here) && a.first != here)
-                    {
-                        fw.load_value(si, r, c, to_value(&cell.value, system));
-                    }
-                }
+            });
+            if !ok {
+                // Unparsable or external-data formula: keep its cached value
+                // as a constant.
+                fw.set_value(si, r, c, to_value(&cell.value, system));
             }
         }
         // Bulk: `set_row_hidden` would mark every formula once per hidden row (a
@@ -475,14 +561,25 @@ pub(crate) fn write_back(
             .and_then(array_range);
         // Clear results of the previous array that are no longer covered.
         if let Some(old) = old {
-            for rr in old.first.row..=old.last.row {
-                for cc in old.first.col..=old.last.col {
-                    let inside = spill.is_some_and(|a| a.contains(si, rr, cc));
-                    if (rr, cc) != (r, c) && !inside {
+            let clear = |(rr, cc): (u32, u32), cell: &mut Cell| {
+                let inside = spill.is_some_and(|a| a.contains(si, rr, cc));
+                if (rr, cc) != (r, c) && !inside && cell.formula.is_none() {
+                    cell.value = CellValue::Empty;
+                }
+            };
+            let (first, last) = (old.first, old.last);
+            if old.rows() as usize * old.cols() as usize > ws.cells.len() {
+                let area = (first.row, first.col)..=(last.row, last.col);
+                for (&at, cell) in ws.cells.range_mut(area) {
+                    if (first.col..=last.col).contains(&at.1) {
+                        clear(at, cell);
+                    }
+                }
+            } else {
+                for rr in first.row..=last.row {
+                    for cc in first.col..=last.col {
                         if let Some(cell) = ws.cells.get_mut(&(rr, cc)) {
-                            if cell.formula.is_none() {
-                                cell.value = CellValue::Empty;
-                            }
+                            clear((rr, cc), cell);
                         }
                     }
                 }

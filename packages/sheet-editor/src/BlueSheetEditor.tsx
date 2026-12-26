@@ -48,7 +48,13 @@ import {
   type FontMetrics,
 } from './gridFeel';
 import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
-import { createI18n, I18nextProvider, useTranslation, type Language } from '@blueoffice/i18n';
+import {
+  createI18n,
+  engineErrorText,
+  I18nextProvider,
+  useTranslation,
+  type Language,
+} from '@blueoffice/i18n';
 import type {
   TimelineInfo,
   SlicerInfo,
@@ -101,6 +107,8 @@ import {
   ARRAY_PART,
   MERGED_PART,
   MERGED_SIZE,
+  TABLE_PART,
+  OWN_VIEW_SORT,
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
@@ -540,6 +548,8 @@ export interface BlueSheetEditorProps {
   language?: Language;
   /** Light, dark or follow the OS (the embedding host sets it, prompt §6A.2). */
   theme?: ThemeSetting;
+  /** File › Options › Language switched the interface language (the shell may remember it). */
+  onLanguageChange?: (language: Language) => void;
 }
 
 /** Editor state passed to commands. */
@@ -744,8 +754,9 @@ interface FlashHint {
   row: number;
   col: number;
   text: string;
-  /** Other cells of the column and what they would get. */
+  /** Other cells of the column (rows) or of the row (`across`: columns) and what they would get. */
   cells: [number, string][];
+  across: boolean;
 }
 /** Selection statistics in the order the status bar shows them: item id, label key. */
 const STAT_ITEMS: readonly (readonly [string, string])[] = [
@@ -956,7 +967,11 @@ interface Rect {
   h: number;
 }
 
-function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetEditorProps) {
+function SheetEditorInner({
+  platform,
+  theme: themeSetting = 'auto',
+  onLanguageChange,
+}: BlueSheetEditorProps) {
   const { t, i18n } = useTranslation();
   // Macro recorder (CORE-SCRIPT-002): it sees every sheet host call the editor makes.
   const [recorder] = useState(() => new ScriptRecorder('sheet'));
@@ -1321,6 +1336,19 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               : 'sheetEditor.mergedCells.size',
           ),
         });
+      // Inserted or deleted cells would tear a table.
+      else if (message.includes(TABLE_PART))
+        setDialog({
+          kind: 'message',
+          title: t('sheetEditor.tablePart.title'),
+          message: t('sheetEditor.tablePart.refused'),
+        });
+      else if (message.includes(OWN_VIEW_SORT))
+        setDialog({
+          kind: 'message',
+          title: t('sheetViews.ownTitle'),
+          message: t('sheetViews.ownSortRefused'),
+        });
       // Refusals of sheet / workbook protection get their own message.
       else if (message.includes(SHEET_PROTECTED)) setStatus(t('sheetEditor.protection.refused'));
       else if (message.includes(WORKBOOK_PROTECTED))
@@ -1329,7 +1357,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         setStatus(t('sheetEditor.protection.wrongPassword'));
       // CORE-SEC-001: the workbook is open read-only.
       else if (message.includes(SECURITY_ERRORS.readOnly)) setStatus(t('protect.err.readOnly'));
-      else setStatus(t('sheetEditor.error', { message }));
+      else setStatus(t('sheetEditor.error', { message: engineErrorText(t, e) ?? message }));
     },
     [t],
   );
@@ -2189,11 +2217,18 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     [exec, sheet, pivotLabels],
   );
 
-  // New tables and their unnamed columns are named in the language of the interface.
+  // New tables and their unnamed columns are named in the language of the interface; typed and
+  // shown numbers use its separators, as the formula bar does (`decimal`).
   const language = i18n.language;
+  const engineLanguage = useRef(language);
   useEffect(() => {
-    void host?.exec({ cmd: 'setUiLanguage', language }).catch(() => undefined);
-  }, [host, language]);
+    const switched = engineLanguage.current !== language;
+    engineLanguage.current = language;
+    void host
+      ?.exec({ cmd: 'setUiLanguage', language, numbers: true })
+      .then(() => (switched ? refreshInfo() : undefined))
+      .catch(() => undefined);
+  }, [host, language, refreshInfo]);
 
   // One element change of the selected chart = one `chartDesign` command (one undo step).
   const sendChartElements = useCallback(
@@ -2227,7 +2262,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     let live = true;
     const id = window.setTimeout(() => {
       void host
-        ?.exec<{ cells: [number, string][] }>({
+        ?.exec<{ cells: [number, string][]; across?: boolean }>({
           cmd: 'flashFillPreview',
           sheet,
           row: flashRow,
@@ -2238,7 +2273,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           if (!live) return;
           setFlashHint(
             r && r.cells.length > 0
-              ? { sheet, row: flashRow, col: flashCol, text: flashText, cells: r.cells }
+              ? {
+                  sheet,
+                  row: flashRow,
+                  col: flashCol,
+                  text: flashText,
+                  cells: r.cells,
+                  across: r.across === true,
+                }
               : null,
           );
         })
@@ -2438,6 +2480,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setMode: setViewMode,
     toggleFormulas,
     toggleOutlineSymbols,
+    toggleOwn,
     toggleShown,
   } = sheetViews;
   const gridlinesShown = sheetViews.state?.gridlines ?? true;
@@ -2804,8 +2847,14 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           hint.col === e.pos.col &&
           hint.text === e.text
         ) {
-          // Enter on a Flash Fill suggestion fills the rest of the column as shown.
-          await host.exec({ cmd: 'flashFill', sheet: target, row: e.pos.row, col: e.pos.col });
+          // Enter on a Flash Fill suggestion fills the rest of the column or row as shown.
+          await host.exec({
+            cmd: 'flashFill',
+            sheet: target,
+            row: e.pos.row,
+            col: e.pos.col,
+            across: hint.across,
+          });
         }
         await refreshInfo();
       } catch (err) {
@@ -4573,7 +4622,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       async () => {
         if (activePivot) setDialog({ kind: 'frameInsert', pivot: activePivot, frames: 'timeline' });
       },
-      { isEnabled: (s) => s.pivot !== null && !!activePivot && !activePivot.model },
+      { isEnabled: (s) => s.pivot !== null && !!activePivot },
     );
     add('pivot.showDetails', (s) => drillDown(s.selection.active.row, s.selection.active.col), {
       isEnabled: (s) => {
@@ -5434,6 +5483,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
     add('view.customViews', open({ kind: 'customViews' }), has);
     add('view.tempViews', open({ kind: 'tempViews' }), has);
+    add('view.ownView', () => toggleOwn(), {
+      isChecked: () => sheetViews.state?.own ?? false,
+      ...has,
+    });
 
     // Formulas: auditing and calculation (SHEET-AUDIT-001)
     const traceCmd = (dependents: boolean) => async (s: SheetEditorState) => {
@@ -5506,6 +5559,11 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       { shortcut: 'F4', ...has },
     );
     add('options.shortcuts', async () => setShortcutsShown(true));
+    add('view.toggleLanguage', async () => {
+      const next: Language = i18n.language === 'vi-VN' ? 'en-US' : 'vi-VN';
+      await i18n.changeLanguage(next);
+      onLanguageChange?.(next);
+    });
     // The Help tab.
     add('help.search', async () => setSearchOpen(true));
     add('help.training', async () => setTrainingOpen((o) => !o), {
@@ -5520,6 +5578,8 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
       });
     return reg;
   }, [
+    i18n,
+    onLanguageChange,
     enterSheet,
     fileBytes,
     windowPeers.length,
@@ -5603,6 +5663,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setViewMode,
     toggleFormulas,
     toggleOutlineSymbols,
+    toggleOwn,
     rulerShown,
     sheetViews.state,
     showingFormulas,
@@ -8271,6 +8332,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
       />
+      {sheetViews.state?.own && (
+        <div className={styles.macroBar} role="status" data-testid="own-view-bar">
+          <span>{t('sheetViews.ownNotice')}</span>
+          <button
+            type="button"
+            data-testid="own-view-leave"
+            onClick={() => {
+              void sheetViews.toggleOwn();
+              focusInput();
+            }}
+          >
+            {t('sheetViews.ownLeave')}
+          </button>
+        </div>
+      )}
       {lostNotice.length > 0 && (
         <div className={styles.macroBar} role="status" data-testid="lost-notice">
           <span>{t('legacy.lost.notice', { parts: lostNames(lostNotice) })}</span>
@@ -9058,16 +9134,23 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
               {shownFlash && grid && (
                 <div aria-hidden="true" data-testid="flash-fill-hint">
                   {shownFlash.cells
-                    .filter(([r]) => grid.g.rows.some((p) => r >= p.min && r <= p.max))
+                    .filter(([i]) =>
+                      (shownFlash.across ? grid.g.cols : grid.g.rows).some(
+                        (p) => i >= p.min && i <= p.max,
+                      ),
+                    )
                     .slice(0, FLASH_HINT_SHOWN)
-                    .map(([r, text]) => {
-                      const b = localBox({ r0: r, c0: shownFlash.col, r1: r, c1: shownFlash.col });
+                    .map(([i, text]) => {
+                      const r = shownFlash.across ? shownFlash.row : i;
+                      const c = shownFlash.across ? i : shownFlash.col;
+                      const b = localBox({ r0: r, c0: c, r1: r, c1: c });
                       return (
                         b && (
                           <div
-                            key={r}
+                            key={i}
                             className={styles.flashHint}
                             data-row={r}
+                            data-col={c}
                             style={{
                               left: b.x,
                               top: b.y,

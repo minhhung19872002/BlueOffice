@@ -51,6 +51,11 @@ pub enum ViewCommand {
         #[serde(default)]
         slides: bool,
     },
+    /// Fold exactly these sections in the slide pane (section ids); not an undo step.
+    CollapseSections {
+        /// Ids of the folded sections.
+        ids: std::collections::BTreeSet<String>,
+    },
     /// Remove every section.
     RemoveAllSections,
     /// Move a section and its slides.
@@ -69,6 +74,7 @@ pub const COMMANDS: &[&str] = &[
     "notesPages",
     "addSection",
     "renameSection",
+    "collapseSections",
     "removeSection",
     "removeAllSections",
     "moveSection",
@@ -131,7 +137,12 @@ impl Engine {
             let ed = &mut self.slides;
             ed.clamp(pres);
             let mark = ed.history_mark();
-            let edits = !matches!(cmd, ViewCommand::Outline | ViewCommand::NotesPages);
+            let edits = !matches!(
+                cmd,
+                ViewCommand::Outline
+                    | ViewCommand::NotesPages
+                    | ViewCommand::CollapseSections { .. }
+            );
             if edits {
                 ed.text = None;
                 ed.table = None;
@@ -142,6 +153,7 @@ impl Engine {
                 match cmd {
                     ViewCommand::Outline => outline_out = true,
                     ViewCommand::NotesPages => notes_out = true,
+                    ViewCommand::CollapseSections { ids } => ed.collapsed = Some(ids),
                     ViewCommand::ApplyOutline { slides, current } => {
                         ed.mutate(pres, &mut out, |tx, sel| {
                             outline::cmd_apply(tx, sel, &slides, current)

@@ -13,15 +13,20 @@ use std::sync::Arc;
 /// Every picture of the document (body, text boxes, headers, footers, notes) that shows a media
 /// part, in document order.
 pub(crate) fn pictures(doc: &Document) -> Vec<&bo_model::Image> {
+    let mut out = all_images(doc);
+    out.retain(|i| !i.media.is_empty());
+    out
+}
+
+/// Every drawing object of the document (pictures, shapes, …), in document order.
+pub(crate) fn all_images(doc: &Document) -> Vec<&bo_model::Image> {
     fn visit<'a>(blocks: &'a [Block], out: &mut Vec<&'a bo_model::Image>) {
         for b in blocks {
             match b {
                 Block::Paragraph(p) => {
                     for c in p.runs.iter().flat_map(|r| &r.content) {
                         if let RunContent::Image(img) = c {
-                            if !img.media.is_empty() {
-                                out.push(img);
-                            }
+                            out.push(img);
                             if let Some(t) = img.shape.as_ref().and_then(|s| s.text.as_ref()) {
                                 visit(t, out);
                             }

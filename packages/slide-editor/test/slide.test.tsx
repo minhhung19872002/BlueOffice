@@ -747,6 +747,8 @@ describe('BlueSlideEditor', () => {
     await waitFor(() =>
       expect(cmds()).toContainEqual({ cmd: 'formatText', format: { kind: 'bold' } }),
     );
+    // Tab changes the level at the start of a paragraph (inside it types a tab).
+    ta.setSelectionRange(0, 0);
     fireEvent.keyDown(ta, { key: 'Tab' });
     await waitFor(() =>
       expect(cmds()).toContainEqual({ cmd: 'formatText', format: { kind: 'level', delta: 1 } }),

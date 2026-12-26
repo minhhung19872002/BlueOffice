@@ -39,6 +39,7 @@ type Run = (cmd: EditCommand) => Promise<EditResult | null>;
 export type MailMergeDialogId =
   | 'mergeRecipients'
   | 'mergeRule'
+  | 'mergeRules'
   | 'mergeEnvelope'
   | 'mergeLabels'
   | 'mergeFinish'

@@ -25,13 +25,17 @@ mod odp_write;
 mod ods;
 mod ods_chart;
 mod ods_cond;
+mod ods_extra;
 mod ods_page;
 mod ods_pivot;
 mod ods_shape;
 mod ods_validation;
+mod odt_fields;
 mod odt_read;
+mod odt_revision;
 mod odt_write;
 mod package;
+mod picture;
 mod styles;
 mod units;
 
@@ -40,9 +44,9 @@ pub use formula::{from_openformula, to_openformula};
 pub use odp::{read_odp, write_odp, Presentation, Slide, TextFrame};
 pub use odp_anim::{OdpAnim, OdpAnimClass};
 pub use odp_shapes::{
-    read_odp_deck, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker, OdpMedia,
-    OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow, OdpShape, OdpSlide, OdpTable,
-    OdpTransition, Paint,
+    read_odp_deck, OdpAutofit, OdpCell, OdpDash, OdpDeck, OdpGradient, OdpHatch, OdpMarker,
+    OdpMedia, OdpOriginalTransition, OdpParagraph, OdpPath, OdpRow, OdpRun, OdpSeg, OdpShadow,
+    OdpShape, OdpSlide, OdpTable, OdpTransition, Paint,
 };
 pub use odp_write::write_odp_deck;
 pub use ods::{
@@ -52,6 +56,7 @@ pub use ods::{
 };
 pub use ods_chart::{OdsChartSeries, SheetChart};
 pub use ods_cond::{CondBar, CondEntry, CondFormat, CondRule};
+pub use ods_extra::{CellFill, SparklineGroup, ThreadComment, SPARKLINE_COLORS, SPARKLINE_FLAGS};
 pub use ods_page::{HfPart, HfRegions, HfSet, Margins, PageSetup};
 pub use ods_pivot::{DataPilotField, DataPilotTable};
 pub use ods_shape::{SheetGroup, SheetShape};
@@ -112,6 +117,10 @@ pub mod ns {
     pub const STYLE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
     /// `loext:` namespace: extensions of ODF 1.3 readers and writers agree on.
     pub const LOEXT: &str = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
+    /// `field:` namespace: field marks text document producers agree on beside ODF.
+    pub const FIELD: &str = "urn:openoffice:names:experimental:ooo-ms-interop:xmlns:field:1.0";
+    /// Our own namespace, for what neither ODF nor `loext:` has a name for.
+    pub const BO: &str = "urn:bluestar:names:office:xmlns:1.0";
     /// `text:` namespace.
     pub const TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
     /// `table:` namespace.

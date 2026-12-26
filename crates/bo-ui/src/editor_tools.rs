@@ -30,6 +30,8 @@ pub(crate) enum BoxTool {
     Whiteout,
     /// Crop Pages (round 9): the drawn box fills in Set Page Dimensions.
     Crop,
+    /// Clip Path: the chosen objects show only inside the drawn box (`editor_clip31`).
+    Clip,
 }
 
 /// What a dialog of this module asks.
@@ -215,7 +217,7 @@ impl EditorWindow {
         self.choose_box_tool(t);
     }
 
-    fn choose_box_tool(&mut self, t: BoxTool) {
+    pub(crate) fn choose_box_tool(&mut self, t: BoxTool) {
         let was = self.tools.tool;
         self.set_tool(None);
         self.comment.tool = None;
@@ -472,6 +474,10 @@ impl EditorWindow {
                     return false;
                 };
                 let mut r = norm(a, b);
+                if tool == BoxTool::Clip {
+                    self.clip_drawn31(page, r);
+                    return true;
+                }
                 if tool == BoxTool::Crop {
                     if r[2] - r[0] < 4.0 && r[3] - r[1] < 4.0 {
                         self.open_crop9();
@@ -582,7 +588,7 @@ impl EditorWindow {
                 });
                 self.page_done(page, res);
             }
-            BoxTool::Join | BoxTool::Crop => {}
+            BoxTool::Join | BoxTool::Crop | BoxTool::Clip => {}
         }
     }
 

@@ -4,6 +4,8 @@ use crate::{Key, Mods, Painter, TextMeasure, TextStyle};
 use bo_render::Rgba;
 
 // BlueEditor's dialogs drawn like the reference editor's (opt-in, `Dialog::with_caption`).
+#[path = "dialog_access31.rs"]
+mod access31;
 #[path = "dialog_caption7.rs"]
 mod caption7;
 

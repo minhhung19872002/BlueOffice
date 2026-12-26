@@ -30,6 +30,10 @@ pub(crate) struct TypingCache {
     tail: Option<(usize, Vec<Range<usize>>)>,
     /// Drawings of line chunks by their bytes (made with the settings of `drawn`).
     pub chunks: HashMap<Vec<u8>, ChunkDrawing>,
+    /// Parts of the last drawing of the page, to change it in place (`typing31`), and how
+    /// many were noted.
+    pub(crate) last: Option<crate::typing31::LastDrawing>,
+    pub(crate) serial: u64,
 }
 
 impl TypingCache {
@@ -41,6 +45,7 @@ impl TypingCache {
         self.page = page;
         self.prefix = Some(prefix.to_vec());
         self.drawn = None;
+        self.last = None;
         self.chunks.clear();
     }
 
@@ -59,7 +64,10 @@ impl TypingCache {
 
     /// The block edit ended.
     pub(crate) fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            serial: self.serial,
+            ..Self::default()
+        };
     }
 
     /// Length of the prefix when `content` of page `index` is the prefix followed by more.

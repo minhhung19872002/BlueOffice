@@ -185,6 +185,8 @@ export type PictureCommand =
       stops?: { pos: number; color: string; alpha?: number }[];
     }
   /** Shape Fill › Picture / Texture: base64 picture, tiled or stretched (§20.1.8.14 blipFill). */
+  /** Pattern fill (§20.1.8.47 pattFill). */
+  | { cmd: 'shapePattern'; preset: string; fg: string; bg: string }
   | { cmd: 'shapePictureFill'; data: string; tile?: boolean; scale?: number; alpha?: number }
   /** Transparency of the fill and the line in percent (§20.1.2.3.1 alpha). */
   | { cmd: 'shapeTransparency'; fill?: number; line?: number }
@@ -219,11 +221,117 @@ export type PictureCommand =
       autoFit?: boolean;
       wrap?: boolean;
     }
-  | { cmd: 'shapeTextWarp'; preset: string };
+  | { cmd: 'shapeTextWarp'; preset: string }
+  /**
+   * Format Shape › Line: arrow heads (`null`: none), cap, join, compound type, gradient; what is
+   * left out stays (§20.1.8.57 tailEnd, §20.1.8.38 headEnd, §20.1.2.2.24 ln).
+   */
+  | {
+      cmd: 'shapeLineFormat';
+      head?: LineEnd | null;
+      tail?: LineEnd | null;
+      cap?: 'rnd' | 'sq' | 'flat';
+      join?: 'round' | 'bevel' | 'miter';
+      compound?: 'sng' | 'dbl' | 'thickThin' | 'thinThick' | 'tri';
+    }
+  /** Layout dialog: any part of the position, wrapping and size, one undo step. */
+  | ({ cmd: 'setDrawingLayout' } & Partial<Omit<DrawingLayout, 'original' | 'areasH' | 'areasV'>>)
+  /** Several commands on the object at the selection as one undo step. */
+  | { cmd: 'drawingSteps'; steps: import('./types').EditCommand[] }
+  /** Queries (`DRAWING_QUERY_COMMANDS`): `drawingLayout`, `drawingPreview`, `textWarps`. */
+  | { cmd: 'drawingLayout' }
+  | { cmd: 'drawingPreview'; steps: import('./types').EditCommand[] }
+  | { cmd: 'textWarpPreviews' }
+  /** Query: the preset patterns, and the one that fills the shape at the selection. */
+  | { cmd: 'patternFills' }
+  /** Query: the points of the object; with an `edit`, as they are after it. */
+  | { cmd: 'drawingPoints'; of: DrawingPart; edit?: PointEdit }
+  /** Edit Points / Edit Wrap Points: one change, one undo step. */
+  | { cmd: 'editDrawingPoint'; of: DrawingPart; edit: PointEdit };
+
+/** The outline of a shape, or the polygon the text wraps around (§20.4.2.16). */
+export type DrawingPart = 'outline' | 'wrap';
+/** One change of the points of an outline, page points (`bo_engine::point_edit`, as on slides). */
+export type PointEdit = import('./types').SlidePointEdit;
+export type PointKind = import('./types').SlidePointType;
+/** Points of the object at the selection on its page. */
+export interface DrawingPoints {
+  page: number;
+  paths: import('./types').SlideFreeformInfo['paths'];
+}
+
+/** An arrow head of a line; width and length `sm`, `med` (default) or `lg`. */
+export interface LineEnd {
+  kind: 'triangle' | 'arrow' | 'stealth' | 'oval' | 'diamond';
+  w?: 'sm' | 'med' | 'lg';
+  len?: 'sm' | 'med' | 'lg';
+}
+
+/** Answer of `patternFills` (mirrors `bo_engine::doc_shapestyle`). */
+export interface PatternFills {
+  /** Presets (§20.1.10.51) with their 8 × 8 pixels: rows, bit 7 the left pixel. */
+  patterns: { preset: string; tile: number[] }[];
+  /** The pattern of the shape, `RRGGBB` colours. */
+  fill: { preset: string; fg: string; bg: string } | null;
+}
+
+/** One axis of an object's position (§20.4.2.10 positionH, §20.4.2.11 positionV). */
+export interface DrawingAxis {
+  relative: string;
+  /** An alignment; without one the offset (points) counts. */
+  align?: string;
+  offset: number;
+  /** Percent of the page or margin `relative` names, instead of the offset. */
+  percent?: number;
+}
+
+/** A side in percent of the page, the text area or a margin ([MS-DOCX] `wp14:sizeRelH`). */
+export interface DrawingShare {
+  relative: string;
+  percent: number;
+}
+
+/** Layout of the object at the selection (mirrors `bo_engine::doc_drawing_layout`). */
+export interface DrawingLayout {
+  wrap: PictureWrap;
+  wrapText: 'bothSides' | 'left' | 'right' | 'largest';
+  /** Distance from the text in points: top, bottom, left, right. */
+  dist: [number, number, number, number];
+  /** Absent in line with the text. */
+  horizontal?: DrawingAxis;
+  vertical?: DrawingAxis;
+  moveWithText: boolean;
+  locked: boolean;
+  overlap: boolean;
+  inCell: boolean;
+  width: number;
+  height: number;
+  /** The side in percent, when it follows the page. */
+  relativeWidth?: DrawingShare;
+  relativeHeight?: DrawingShare;
+  lockAspect: boolean;
+  /** Start and size (points) of the areas of the page a percentage can be of. */
+  areasH: Record<string, [number, number]>;
+  areasV: Record<string, [number, number]>;
+  /** Degrees clockwise; absent for a group. */
+  rotation?: number;
+  /** A picture's own size, points. */
+  original?: [number, number];
+}
+
+/** The page around the object after the previewed commands: a box in points and its picture. */
+export interface DrawingPreview {
+  page: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  svg: string;
+}
 
 /** A drawing object of a document (mirrors `bo_engine::doc_objects::DocObject`). */
 export interface DocObject {
-  kind: 'picture' | 'shape' | 'textBox' | 'embedded' | 'group';
+  kind: 'picture' | 'shape' | 'textBox' | 'embedded' | 'group' | 'ink' | 'canvas';
   /** Number among the objects of its kind (from 1). */
   number: number;
   /** Name given to it; empty without one. */

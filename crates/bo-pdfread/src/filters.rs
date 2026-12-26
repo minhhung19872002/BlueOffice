@@ -60,12 +60,23 @@ pub(crate) fn decode(
     dict: &Dictionary,
     data: &[u8],
 ) -> Result<(Vec<u8>, Option<Codec>), String> {
+    decode_within(doc, dict, data, MAX_DECODED)
+}
+
+/// [`decode`] of at most `limit` bytes. More than that is an error here; a stream longer than
+/// [`MAX_DECODED`] is cut there.
+pub(crate) fn decode_within(
+    doc: &Document,
+    dict: &Dictionary,
+    data: &[u8],
+    limit: usize,
+) -> Result<(Vec<u8>, Option<Codec>), String> {
     let mut buf: Option<Vec<u8>> = None;
-    for (name, params) in chain(doc, dict) {
+    for (name, params) in chain(doc, dict).into_iter().take(MAX_FILTERS) {
         let input = buf.as_deref().unwrap_or(data);
         let out = match name {
-            b"FlateDecode" | b"Fl" => predict(inflate(input)?, params),
-            b"LZWDecode" | b"LZW" => predict(lzw(input, params)?, params),
+            b"FlateDecode" | b"Fl" => predict(inflate(input, limit)?, params),
+            b"LZWDecode" | b"LZW" => predict(lzw(input, params, limit)?, params),
             b"ASCIIHexDecode" | b"AHx" => ascii_hex(input),
             b"ASCII85Decode" | b"A85" => ascii85(input),
             b"RunLengthDecode" | b"RL" => run_length(input)?,
@@ -86,6 +97,9 @@ pub(crate) fn decode(
                 ))
             }
         };
+        if out.len() > limit && limit < MAX_DECODED {
+            return Err("the stream is too large".into());
+        }
         buf = Some(out);
     }
     Ok((buf.unwrap_or_else(|| data.to_vec()), None))
@@ -100,17 +114,23 @@ pub(crate) fn stream_bytes(doc: &Document, s: &lopdf::Stream) -> Result<Vec<u8>,
     Ok(bytes)
 }
 
-fn inflate(input: &[u8]) -> Result<Vec<u8>, String> {
+/// Most filters applied to one stream.
+const MAX_FILTERS: usize = 8;
+
+fn inflate(input: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     use miniz_oxide::inflate::{decompress_to_vec_with_limit, decompress_to_vec_zlib_with_limit};
-    match decompress_to_vec_zlib_with_limit(input, MAX_DECODED) {
+    match decompress_to_vec_zlib_with_limit(input, limit) {
         Ok(v) => Ok(v),
         Err(e) => {
+            if e.output.len() >= limit && limit < MAX_DECODED {
+                return Err("the stream is too large".into());
+            }
             // Truncated or damaged streams: keep what was decoded (most viewers do), or try
             // raw deflate without the zlib header.
             if !e.output.is_empty() {
                 return Ok(e.output);
             }
-            match decompress_to_vec_with_limit(input, MAX_DECODED) {
+            match decompress_to_vec_with_limit(input, limit) {
                 Ok(v) => Ok(v),
                 Err(e) if !e.output.is_empty() => Ok(e.output),
                 Err(_) => Err("damaged Flate stream".into()),
@@ -119,7 +139,27 @@ fn inflate(input: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
-fn lzw(input: &[u8], params: Option<&Dictionary>) -> Result<Vec<u8>, String> {
+/// Output that stops taking bytes at a limit.
+struct Capped {
+    out: Vec<u8>,
+    limit: usize,
+}
+
+impl std::io::Write for Capped {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.out.len() + b.len() > self.limit {
+            return Err(std::io::ErrorKind::OutOfMemory.into());
+        }
+        self.out.extend_from_slice(b);
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn lzw(input: &[u8], params: Option<&Dictionary>, limit: usize) -> Result<Vec<u8>, String> {
     let early = params
         .and_then(|p| p.get(b"EarlyChange").ok())
         .and_then(|o| o.as_i64().ok())
@@ -129,10 +169,14 @@ fn lzw(input: &[u8], params: Option<&Dictionary>) -> Result<Vec<u8>, String> {
     } else {
         weezl::decode::Decoder::new(weezl::BitOrder::Msb, 8)
     };
-    let mut out = Vec::new();
+    let mut out = Capped {
+        out: Vec::new(),
+        limit,
+    };
     let r = dec.into_stream(&mut out).decode_all(input);
-    if out.len() > MAX_DECODED {
-        return Err("LZW stream too large".into());
+    let out = out.out;
+    if out.len() + (1 << 16) > limit {
+        return Err("the stream is too large".into());
     }
     if r.status.is_err() && out.is_empty() {
         return Err("damaged LZW stream".into());
@@ -320,7 +364,13 @@ mod tests {
     #[test]
     fn flate_round_trip_and_garbage() {
         let z = miniz_oxide::deflate::compress_to_vec_zlib(b"BT /F1 12 Tf ET", 6);
-        assert_eq!(inflate(&z).ok(), Some(b"BT /F1 12 Tf ET".to_vec()));
-        assert!(inflate(b"\x00\x01garbage").is_err() || inflate(b"\x00\x01garbage").is_ok());
+        assert_eq!(
+            inflate(&z, MAX_DECODED).ok(),
+            Some(b"BT /F1 12 Tf ET".to_vec())
+        );
+        assert!(
+            inflate(b"\x00\x01garbage", MAX_DECODED).is_err()
+                || inflate(b"\x00\x01garbage", MAX_DECODED).is_ok()
+        );
     }
 }

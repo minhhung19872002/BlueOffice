@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CommandRegistry } from '@blueoffice/editor';
-import type { SlideCommand, SlideZoomInfo } from '@blueoffice/platform';
+import type { SlideCommand, SlideSection, SlideZoomInfo } from '@blueoffice/platform';
 import {
   newRun,
   runLink,
@@ -10,7 +10,13 @@ import {
   type RunPos,
   type ShowRun,
 } from '../src/presenting';
-import { insertCommand, registerZoomCommands, zoomOptions, type ZoomState } from '../src/zoom';
+import {
+  insertCommand,
+  registerZoomCommands,
+  zoomOptions,
+  zoomSections,
+  type ZoomState,
+} from '../src/zoom';
 
 /** SLIDE-ZOOM-001: slide show navigation of zooms (jump, return order), dialog commands, tab. */
 
@@ -199,5 +205,17 @@ describe('zoom commands', () => {
     ]);
     expect(openInsert).toHaveBeenCalledWith('summary');
     expect(reg.isEnabled('zoom.return', { hasDeck: true })).toBe(false);
+  });
+});
+
+describe('the sections of a summary zoom', () => {
+  it('are the sections its objects lead to', () => {
+    const section = (first: number, count: number) =>
+      ({ id: `{${first}}`, name: 's', first, count }) as unknown as SlideSection;
+    const obj = (slides: number[]) => ({ slides }) as unknown as SlideZoomInfo['objects'][number];
+    const z: SlideZoomInfo = { id: 1, kind: 'summary', objects: [obj([2, 3]), obj([5]), obj([])] };
+    const sections = [section(0, 1), section(1, 1), section(2, 2), section(2, 0), section(5, 1)];
+    expect(zoomSections(z, sections)).toEqual([2, 4]);
+    expect(zoomSections(undefined, sections)).toEqual([]);
   });
 });

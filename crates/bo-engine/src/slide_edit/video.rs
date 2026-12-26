@@ -153,6 +153,8 @@ fn frame_size(width: u32, w: f64, h: f64) -> (u32, u32) {
 /// One slide prepared for the export.
 struct SlideData {
     layers: Vec<bo_render::PageList>,
+    /// Recorded ink by layer (SLIDE-REC-001), drawn point by point.
+    inks: Vec<Option<super::record_ink::LayerInk>>,
     anims: Vec<AnimOut>,
     transition: Option<TransitionOut>,
     timing: SlideTiming,
@@ -233,6 +235,7 @@ impl Engine {
                 .map(|m| m.id)
                 .collect();
             slides.push(SlideData {
+                inks: show.layers.iter().map(|l| l.ink.clone()).collect(),
                 layers: show
                     .layers
                     .into_iter()
@@ -397,9 +400,21 @@ impl Engine {
             let data = &v.slides[s];
             let mut c = canvas(fw, fh, [255, 255, 255])?;
             let places = layer_places(data, anim_ms, v.size);
+            let drawing = ink_times(data, anim_ms);
             if let Some(layers) = v.cache.get(&s) {
-                for (pm, p) in layers.iter().zip(&places) {
-                    c.draw(pm, p);
+                for (i, (pm, p)) in layers.iter().zip(&places).enumerate() {
+                    // Ink being drawn: the points made so far instead of the whole layer.
+                    let part = drawing
+                        .iter()
+                        .find(|(l, _)| *l == i)
+                        .and_then(|(_, ms)| Some((data.inks[i].as_ref()?, *ms)));
+                    if let Some((ink, ms)) = part {
+                        let page = ink.page_at(&data.layers[i], ms);
+                        let pm = bo_raster::render_layer(&page, fonts, v.scale, images)?;
+                        c.draw(&pm, &Place::default());
+                    } else {
+                        c.draw(pm, p);
+                    }
                 }
             }
             Ok(c.into_pixmap())
@@ -475,6 +490,38 @@ fn locate(spans: &[SlideSpan], t: f64) -> (usize, f64) {
 
 // ------------------------------------------------------------------ effects
 
+/// Start of every click step (ms after the slide's transition).
+fn step_starts(data: &SlideData) -> Vec<f64> {
+    data.timing
+        .steps
+        .iter()
+        .scan(0.0, |at, &d| {
+            let start = *at;
+            *at += f64::from(d);
+            Some(start)
+        })
+        .collect()
+}
+
+/// Layers whose recorded ink is being drawn `anim_ms` after the transition, with the time
+/// since its first point.
+fn ink_times(data: &SlideData, anim_ms: Option<f64>) -> Vec<(usize, f64)> {
+    let Some(now) = anim_ms else {
+        return Vec::new();
+    };
+    let starts = step_starts(data);
+    data.anims
+        .iter()
+        .filter_map(|a| {
+            let l = a.layer?;
+            data.inks.get(l)?.as_ref()?;
+            let s = starts.get(a.click)?;
+            let (start, end) = (s + f64::from(a.start_ms), s + f64::from(a.end_ms));
+            (now >= start && now < end).then_some((l, now - start))
+        })
+        .collect()
+}
+
 /// Placement of every layer of a slide `anim_ms` after its transition (`None` = once
 /// all the effects are done).
 fn layer_places(data: &SlideData, anim_ms: Option<f64>, size: (f64, f64)) -> Vec<Place> {
@@ -492,13 +539,7 @@ fn layer_places(data: &SlideData, anim_ms: Option<f64>, size: (f64, f64)) -> Vec
             }
         }
     }
-    // Click step starts.
-    let mut starts = Vec::with_capacity(data.timing.steps.len());
-    let mut at = 0.0;
-    for &d in &data.timing.steps {
-        starts.push(at);
-        at += f64::from(d);
-    }
+    let starts = step_starts(data);
     let now = anim_ms.unwrap_or(f64::INFINITY);
     for a in &data.anims {
         let Some(l) = a.layer.filter(|&l| l < n) else {

@@ -41,6 +41,18 @@ pub(crate) struct File27 {
     more: bool,
 }
 
+impl File27 {
+    /// The chosen row of the middle list and of the box of kinds.
+    pub(super) fn at31(&self) -> (usize, usize) {
+        (self.sub, self.pick)
+    }
+}
+
+/// Whether a command of the column shows a page.
+pub(super) fn is_page31(id: &str) -> bool {
+    PAGES.contains(&id)
+}
+
 /// One choice in the box of kinds: command, label key.
 type Kind = (&'static str, &'static str);
 

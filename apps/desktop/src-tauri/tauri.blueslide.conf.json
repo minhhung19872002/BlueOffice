@@ -25,14 +25,14 @@
       "icons/slide/icon.icns",
       "icons/slide/icon.ico"
     ],
-    "shortDescription": "BlueSlide – Trình chiếu",
+    "shortDescription": "BlueSlide – Presentations",
     "fileAssociations": [
       {
         "ext": [
           "pptx"
         ],
         "name": "BlueSlide presentation",
-        "description": "Tương thích định dạng Microsoft PowerPoint (.pptx)",
+        "description": "Presentation compatible with Microsoft PowerPoint (.pptx)",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
       },
@@ -41,7 +41,7 @@
           "pptm"
         ],
         "name": "BlueSlide macro-enabled presentation",
-        "description": "Tương thích định dạng bản trình chiếu có macro (.pptm)",
+        "description": "Macro-enabled presentation (.pptm)",
         "role": "Editor",
         "mimeType": "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
       },
@@ -50,7 +50,7 @@
           "potx"
         ],
         "name": "BlueSlide template",
-        "description": "Tương thích định dạng mẫu trình chiếu (.potx)",
+        "description": "Presentation template (.potx)",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.template"
       },
@@ -59,7 +59,7 @@
           "potm"
         ],
         "name": "BlueSlide macro-enabled template",
-        "description": "Tương thích định dạng mẫu trình chiếu có macro (.potm)",
+        "description": "Macro-enabled presentation template (.potm)",
         "role": "Editor",
         "mimeType": "application/vnd.ms-powerpoint.template.macroEnabled.12"
       },
@@ -68,7 +68,7 @@
           "ppsx"
         ],
         "name": "BlueSlide slide show",
-        "description": "Tương thích định dạng trình chiếu tự chạy (.ppsx)",
+        "description": "Slide show (.ppsx)",
         "role": "Editor",
         "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.slideshow"
       },
@@ -77,7 +77,7 @@
           "ppsm"
         ],
         "name": "BlueSlide macro-enabled slide show",
-        "description": "Tương thích định dạng trình chiếu tự chạy có macro (.ppsm)",
+        "description": "Macro-enabled slide show (.ppsm)",
         "role": "Editor",
         "mimeType": "application/vnd.ms-powerpoint.slideshow.macroEnabled.12"
       }

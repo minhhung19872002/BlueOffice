@@ -53,6 +53,7 @@ use bo_model::sheet::{
     OpaquePart, OpaqueRel, Person, PivotCache, PivotTable, RawAttr, RawXml, RowInfo, Stylesheet,
     Workbook, Worksheet,
 };
+use bo_sheet::own_view;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -476,6 +477,7 @@ fn bare(ws: &Worksheet) -> Worksheet {
         charts: Vec::new(),
         pivots: Vec::new(),
         sheet_id: 0,
+        own_view: None,
         ..ws.clone()
     }
 }
@@ -492,6 +494,7 @@ fn merge_bare(ws: &Worksheet, b: Worksheet) -> Worksheet {
         charts: ws.charts.clone(),
         pivots: ws.pivots.clone(),
         sheet_id: ws.sheet_id,
+        own_view: ws.own_view.clone(),
         ..b
     }
 }
@@ -1513,10 +1516,13 @@ impl SheetEngine {
     /// the whole workbook as the change to publish. `client` is the replica
     /// client id (ids of new rows, columns and sheets).
     pub fn collab_start(&mut self, seed: bool, client: u64) -> Result<CollabChange> {
-        let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
+        let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         let mut c = SheetCollab::new(wb, seed, client);
         let ch = if seed {
-            c.local_change(wb, true)
+            own_view::swap_all(wb);
+            let change = c.local_change(wb, true);
+            own_view::swap_all(wb);
+            change
         } else {
             CollabChange::default()
         };
@@ -1543,7 +1549,11 @@ impl SheetEngine {
                 if !c.joining {
                     c.name_new_shapes(wb);
                 }
-                c.local_change(wb, false)
+                // What an own view filters stays here: the others get the shared sheet.
+                own_view::swap_all(wb);
+                let change = c.local_change(wb, false);
+                own_view::swap_all(wb);
+                change
             }
             None => CollabChange::default(),
         })
@@ -1570,7 +1580,11 @@ impl SheetEngine {
             .collab
             .take()
             .ok_or_else(|| EngineError::BadCommand("collaboration not started".into()))?;
+        // The changes of others are made to the shared sheet, not to an own view of it.
+        let swap = |e: &mut Self| e.wb.as_deref_mut().map(own_view::swap_all);
+        swap(self);
         let r = self.apply_with(&mut c, change);
+        swap(self);
         self.collab = Some(c);
         r
     }

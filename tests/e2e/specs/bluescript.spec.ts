@@ -65,3 +65,26 @@ console.log(JSON.stringify(await sheet.range('A1:B3').values));`,
   );
   await expect(out).toContainText('[["Tên","Điểm"],["An",9],[null,18]]');
 });
+
+// The browser's own stack must not end before the interpreter's (sandbox.ts, `stackBytes`):
+// only then can the script catch the error.
+test('BlueSheet: a script catches endless recursion in the browser', async ({ page }) => {
+  await page.goto('/sheet');
+  await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
+  await page.getByRole('tab', { name: 'Xem', exact: true }).click();
+  await page.getByTestId('script.viewMacros-menu').click();
+  await cmd(page, 'script.editor').click();
+  const out = await runScript(
+    page,
+    `const o = { get x() { return this.x; }, toString() { return '' + o; } };
+class A { constructor() { new A(); } }
+const f = (n) => f(n + 1) + 1;
+const g = () => [1].map(() => g());
+const h = async () => { await h(); };
+const runs = [() => f(0), g, () => o.x, () => '' + o, () => new A(), h];
+let caught = 0;
+for (const r of runs) try { await r(); } catch (e) { caught += e.message === 'stack overflow' ? 1 : 0; }
+console.log('caught=' + caught);`,
+  );
+  await expect(out).toContainText('caught=6');
+});

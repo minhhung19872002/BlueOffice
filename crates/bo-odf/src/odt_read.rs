@@ -1809,8 +1809,9 @@ fn separator(props: &RunProps) -> Run {
 struct Change {
     /// Who and when (§5.5.6 `office:change-info`).
     mark: bo_model::RevMark,
-    /// Deleted text (`None`: an insertion or a format change).
-    deleted: Option<String>,
+    /// The deleted paragraphs (`None`: an insertion or a format change); taken where they are
+    /// shown, so that regions naming each other end.
+    deleted: Option<Vec<Element>>,
     /// The deleted text had been inserted.
     inserted: Option<bo_model::RevMark>,
     /// A format change (§5.5.5).
@@ -1871,9 +1872,8 @@ fn read_changes(text: &Element) -> HashMap<String, Change> {
             el.children_named(TEXT, "p")
                 .chain(el.children_named(TEXT, "h"))
                 .take(10_000)
-                .map(crate::odt_read::flat_text)
-                .collect::<Vec<_>>()
-                .join(" ")
+                .cloned()
+                .collect()
         });
         out.insert(
             id.to_owned(),
@@ -2052,23 +2052,8 @@ impl Reader<'_> {
                             }
                             // §5.5.7 text:change: the deleted text where it was.
                             "change" => {
-                                if let Some((mark, text, ins)) = e
-                                    .attr(TEXT, "change-id")
-                                    .and_then(|id| self.changes.get(id))
-                                    .and_then(|c| {
-                                        let text = c.deleted.clone()?;
-                                        Some((c.mark.clone(), text, c.inserted.clone()))
-                                    })
-                                    .filter(|(_, t, _)| !t.is_empty())
-                                {
-                                    b.last_space = false;
-                                    let p = RunProps {
-                                        del: Some(mark),
-                                        ins,
-                                        ..props.clone()
-                                    };
-                                    b.push(&p, RunContent::Text(text));
-                                }
+                                let id = e.attr(TEXT, "change-id").unwrap_or_default();
+                                self.deleted(id, props, b, depth + 1);
                             }
                             // §6.1.8 text:a
                             "a" => {
@@ -2181,6 +2166,47 @@ impl Reader<'_> {
                 }
             }
         }
+    }
+
+    /// The content of the deletion `id` (§5.5.4 text:deletion), as deleted runs.
+    fn deleted(&mut self, id: &str, props: &RunProps, b: &mut RunBuilder, depth: usize) {
+        let Some(c) = self.changes.get_mut(id) else {
+            return;
+        };
+        let paragraphs = c.deleted.as_mut().map(std::mem::take).unwrap_or_default();
+        let (mark, ins) = (c.mark.clone(), c.inserted.clone());
+        // Fields begin and end on the same side.
+        let fields = std::mem::take(&mut self.fields);
+        let mut runs: Vec<Run> = Vec::new();
+        for (i, p) in paragraphs.iter().enumerate() {
+            let mut inner = RunBuilder {
+                runs: Vec::new(),
+                last_space: true,
+                ins: None,
+                format: None,
+                para_change: None,
+                base: b.base.clone(),
+                apart: false,
+            };
+            self.inline(p, props, &mut inner, depth);
+            if i > 0 {
+                runs.push(Run::text(" ", props.clone()));
+            }
+            runs.extend(inner.finish());
+        }
+        self.fields = fields;
+        if runs.is_empty() {
+            return;
+        }
+        b.last_space = false;
+        b.apart = true;
+        b.runs.extend(runs.into_iter().map(|mut r| {
+            if r.props.del.is_none() {
+                r.props.del = Some(mark.clone());
+                r.props.ins.clone_from(&ins);
+            }
+            r
+        }));
     }
 
     /// A mark of a field ODF has no element for ([`crate::odt_fields`]).

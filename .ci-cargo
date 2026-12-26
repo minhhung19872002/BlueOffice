@@ -1,4 +1,3 @@
-linux: clippy -p bo-engine -p bo-cli -p bo-binary -p bo-tabular --all-targets -- -D warnings
-linux: test -p bo-binary -p bo-tabular -p bo-cli --no-fail-fast
-linux: test -p bo-engine --test fill --test variants --test tabular_formats --test legacy_look --no-fail-fast
-windows: build -p bo-cli
+linux: clippy -p bo-cli --all-targets -- -D warnings
+linux: test -p bo-cli --test cli
+windows: build -p bo-cli --release

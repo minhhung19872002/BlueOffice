@@ -378,6 +378,73 @@ pub(crate) const ARRANGE_ROWS: [ArrangeRow; 4] = [
     ),
 ];
 
+/// Rows of the Edit Object menu that open a cascade, as the reference groups them: name, label,
+/// objects needed, commands with their labels.
+type Cascade33 = (
+    &'static str,
+    &'static str,
+    usize,
+    &'static [(&'static str, &'static str)],
+);
+const CASCADES33: [Cascade33; 5] = [
+    (
+        "sub24.objAlign",
+        "pdfRound33.objAlign",
+        2,
+        &[
+            ("obj.alignLeft", "pdfEditor.objAlignLeft"),
+            ("obj.alignCenter", "pdfEditor.objAlignCenter"),
+            ("obj.alignRight", "pdfEditor.objAlignRight"),
+            ("obj.alignTop", "pdfEditor.objAlignTop"),
+            ("obj.alignMiddle", "pdfEditor.objAlignMiddle"),
+            ("obj.alignBottom", "pdfEditor.objAlignBottom"),
+        ],
+    ),
+    (
+        "sub24.objCenter",
+        "pdfRound33.objCenter",
+        1,
+        &[
+            ("obj.centerDown", "pdfEditor.objCenterDown"),
+            ("obj.centerAcross", "pdfEditor.objCenterAcross"),
+            ("obj.centerBoth", "pdfEditor.objCenterBoth"),
+        ],
+    ),
+    (
+        "sub24.objDistribute",
+        "pdfEditor.distribute",
+        3,
+        &[
+            ("obj.distAcross", "pdfEditor.objDistAcross"),
+            ("obj.distDown", "pdfEditor.objDistDown"),
+        ],
+    ),
+    (
+        "sub24.objRotate",
+        "pdfRound33.objRotate",
+        1,
+        &[
+            ("obj.rotateLeft", "pdfEditor.objRotateLeft"),
+            ("obj.rotateRight", "pdfEditor.objRotateRight"),
+        ],
+    ),
+    (
+        "sub24.objFlip",
+        "pdfRound33.objFlip",
+        1,
+        &[
+            ("obj.flipAcross", "pdfEditor.objFlipAcross"),
+            ("obj.flipDown", "pdfEditor.objFlipDown"),
+        ],
+    ),
+];
+
+/// The rows of cascade `name` (without its "sub24."): command and label.
+pub(crate) fn cascade33(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    let c = CASCADES33.iter().find(|c| c.0.ends_with(name));
+    c.map(|c| c.3)
+}
+
 const TEXT: Rgba = Rgba(51, 51, 51, 255);
 const MUTED: Rgba = Rgba(160, 160, 160, 255);
 const SUB: Rgba = Rgba(118, 118, 118, 255);
@@ -436,19 +503,25 @@ impl EditorWindow {
             },
         ];
         items.extend(self.image_menu8());
-        items.extend(self.clip_menu31());
-        for (i, (_, buttons, _)) in ARRANGE_ROWS.iter().enumerate() {
-            let need = [1, 2, 3, 1][i];
-            for (cmd, icon) in *buttons {
-                items.push(crate::popup::MenuItem {
-                    label: self.t(&format!("pdfEditor.{icon}")),
-                    choice: crate::popup::Choice::Command((*cmd).into()),
-                    checked: false,
-                    dim: n < need,
-                });
+        // Lines before Align, Rotate and the clip paths.
+        let mut lines = Vec::new();
+        for (i, (cmd, key, need, _)) in CASCADES33.iter().enumerate() {
+            if i == 0 || i == 3 {
+                lines.push(items.len());
             }
+            items.push(crate::popup::MenuItem {
+                label: self.t(key),
+                choice: crate::popup::Choice::Command((*cmd).into()),
+                checked: false,
+                dim: n < *need,
+            });
         }
-        self.menu_items(items, [x, y, 1.0, 1.0]);
+        let clips = self.clip_menu31();
+        if !clips.is_empty() {
+            lines.push(items.len());
+            items.extend(clips);
+        }
+        self.r.cascade_menu33(items, lines, [x, y, 0.0, 0.0]);
     }
 
     /// `obj.*` commands of the Arrange section; false when `cmd` is not one.

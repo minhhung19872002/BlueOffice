@@ -367,3 +367,55 @@ fn tab_goes_by_rows_and_skips_what_is_not_seen() {
     assert_eq!(names, ["r1a", "r1b", "r2"]);
     assert_eq!(field(&d, "ro").kind, FieldKind::Text);
 }
+
+#[test]
+fn the_frame_of_a_field_is_known() {
+    let d = form(
+        &[
+            "/FT /Tx /T (a) /Rect [100 700 200 720] /MK << /BC [1 0 0] >> /BS << /W 2 >>",
+            "/FT /Tx /T (b) /Rect [100 600 200 620] /MK << /BC [0] >>",
+            "/FT /Tx /T (c) /Rect [100 500 200 520] /BS << /W 2 >>",
+        ],
+        "",
+        "",
+    );
+    let frame = |n: &str| d.field_frame(&field(&d, n));
+    assert_eq!(frame("a"), Some(([255, 0, 0], 2.0)));
+    assert_eq!(frame("b"), Some(([0; 3], 1.0)));
+    assert_eq!(frame("c"), None);
+}
+
+#[test]
+fn a_reset_or_hide_behind_another_trigger_keeps_to_its_fields() {
+    for (at, end) in [("/A", ""), ("/AA << /U", ">>"), ("/AA << /D", ">>")] {
+        let button = |name: &str, action: &str| {
+            format!("/FT /Btn /T ({name}) /Ff 65536 {at} << {action} >> {end}")
+        };
+        let mut d = form(
+            &[
+                "/FT /Tx /T (a) /V (new) /DV (first)",
+                "/FT /Tx /T (b) /V (new) /DV (first)",
+                &button("one", "/S /ResetForm /Fields [(a)]"),
+                &button("but", "/S /ResetForm /Fields [(a)] /Flags 1"),
+                &button("away", "/S /Hide /T [(a) (b)]"),
+            ],
+            "",
+            "",
+        );
+        let press = |d: &mut PdfDocument, name: &str| {
+            let b = field(d, name);
+            assert_eq!(d.press_button(&b), Some(Pressed::Done), "{at} {name}");
+        };
+        press(&mut d, "one");
+        assert_eq!(field(&d, "a").value, "first", "{at}");
+        assert_eq!(field(&d, "b").value, "new", "{at}: not named");
+        assert!(d.undo());
+        press(&mut d, "but");
+        assert_eq!(field(&d, "a").value, "new", "{at}: left out");
+        assert_eq!(field(&d, "b").value, "first", "{at}");
+        press(&mut d, "away");
+        for name in ["a", "b"] {
+            assert_eq!(d.field_props(&field(&d, name)).visibility, 1, "{at} {name}");
+        }
+    }
+}

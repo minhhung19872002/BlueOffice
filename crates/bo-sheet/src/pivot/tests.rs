@@ -75,7 +75,7 @@ fn rows_and_values() {
     assert_eq!(pt.location.to_string(), "A3:B7");
     assert_eq!(
         (pt.first_header_row, pt.first_data_row, pt.first_data_col),
-        (0, 1, 1)
+        (1, 1, 1)
     );
     assert_eq!(text(ws, "A3"), "Vùng");
     assert_eq!(text(ws, "B3"), "Sum of Doanh thu");
@@ -2343,4 +2343,60 @@ fn getpivotdata_reads_the_report() {
     crate::formula::BoFormula::new().recalculate(&mut wb);
     check(&wb);
     assert_eq!(*wb.pivot_caches[0].records, Vec::<Vec<CellValue>>::new());
+}
+
+/// `location/@firstHeaderRow`, `@firstDataRow`, `@firstDataCol` and the size of the report for
+/// each shape, as the reference saves them (black-box measurement of 2026-12-27). A wrong header
+/// line gives the last item the look of the grand total there.
+#[test]
+fn header_lines_are_the_ones_of_the_reference() {
+    // rows, columns, values, values on rows, classic → place
+    type Shape<'a> = (&'a [u32], &'a [u32], usize, bool, bool);
+    let cases: [(Shape, (u32, u32, u32), &str); 10] = [
+        ((&[0], &[], 1, false, false), (1, 1, 1), "A3:B7"),
+        ((&[0], &[], 2, false, false), (0, 1, 1), "A3:C7"),
+        ((&[0], &[], 2, true, false), (1, 1, 2), "A3:C11"),
+        ((&[0], &[1], 1, false, false), (1, 2, 1), "A3:D8"),
+        ((&[0], &[1], 2, false, false), (1, 3, 1), "A3:G9"),
+        // Classic: one more line, only where there is no column field.
+        ((&[0], &[], 1, false, true), (2, 2, 1), "A3:B8"),
+        ((&[0], &[], 2, false, true), (1, 2, 1), "A3:C8"),
+        ((&[0], &[], 2, true, true), (1, 1, 2), "A3:C11"),
+        ((&[0], &[1], 1, false, true), (1, 2, 1), "A3:D8"),
+        ((&[0], &[1], 2, false, true), (1, 3, 1), "A3:G9"),
+    ];
+    for ((rows, cols, values, on_rows, classic), want, area) in cases {
+        let mut wb = sales();
+        let spec = PivotSpec {
+            rows: rows.to_vec(),
+            cols: cols.to_vec(),
+            values: vec![sum_of(2, PivotFunction::Sum); values],
+            data_on_rows: on_rows,
+            ..PivotSpec::default()
+        };
+        let labels = PivotLabels::default();
+        let at = CellRef::new(2, 0);
+        let i = create_pivot(&mut wb, 0, src(), 1, at, &spec, &labels).unwrap();
+        wb.sheets[1].pivots[i].options.grid_drop_zones = classic;
+        refresh_pivot(&mut wb, 1, i, &labels).unwrap();
+        let ws = &wb.sheets[1];
+        let pt = &ws.pivots[i];
+        let ctx = format!("{rows:?} {cols:?} {values} {on_rows} {classic}");
+        assert_eq!(
+            (pt.first_header_row, pt.first_data_row, pt.first_data_col),
+            want,
+            "{ctx}"
+        );
+        assert_eq!(pt.location.to_string(), area, "{ctx}");
+        if classic && cols.is_empty() && !on_rows {
+            // The value field above the row labels, "Total" above its column.
+            let texts = ["A3", "B3", "A4", "B4"].map(|a| text(ws, a));
+            let want = if values == 1 {
+                ["Sum of Doanh thu", "", "Vùng", "Total"]
+            } else {
+                ["", "Values", "Vùng", "Sum of Doanh thu"]
+            };
+            assert_eq!(texts, want, "{ctx}");
+        }
+    }
 }

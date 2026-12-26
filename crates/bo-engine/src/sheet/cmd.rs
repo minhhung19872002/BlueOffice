@@ -1894,7 +1894,7 @@ pub enum SheetCommand {
     },
     /// Analysis tool (`bo_sheet::analysis`): reads the values of `input` (and `input2` for
     /// two-sample tests, histogram bins and regression x), writes the output table at `dest`
-    /// or on a new sheet (`sheetName`). One undo step. Returns `{ sheet, range }`.
+    /// or on a new sheet (`sheetName`). One undo step. Returns `{ sheet, range, charts }`.
     Analysis {
         /// 0-based sheet the references are relative to.
         sheet: usize,
@@ -4550,6 +4550,9 @@ impl SheetEngine {
                 has_header,
                 left_to_right,
             } => {
+                if self.sheet(sheet)?.own_view.is_some() {
+                    return Err(bad(super::view_cmd::OWN_VIEW_SORT));
+                }
                 let r = current_region(self.sheet(sheet)?, range.range());
                 let mut lines = r;
                 if has_header {

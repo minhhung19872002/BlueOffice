@@ -41,6 +41,7 @@ pub mod merged;
 pub mod numfmt;
 pub mod ops;
 pub mod outline;
+pub mod own_view;
 pub mod pivot;
 pub mod render;
 pub mod rowcol;

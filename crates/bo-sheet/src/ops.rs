@@ -10,8 +10,8 @@ use crate::band::{Blocked, Shift};
 use crate::calc::{Dimension, FormulaAdjuster, StructuralChange};
 use crate::shift::{lost_ref, AnchorMode, RefShift};
 use bo_model::sheet::{
-    CellRef, ChartAnchor, ColInfo, ControlAnchor, ControlPlacement, PaneState, TableColumn,
-    Workbook, Worksheet, MAX_COLS, MAX_ROWS,
+    AutoFilter, CellRef, ChartAnchor, ColInfo, ControlAnchor, ControlPlacement, PaneState,
+    TableColumn, Workbook, Worksheet, MAX_COLS, MAX_ROWS,
 };
 use std::collections::BTreeMap;
 
@@ -201,25 +201,8 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
         t.range = new;
         ws.tables.push(t);
     }
-    if let Some(af) = &mut ws.auto_filter {
-        match m.range(af.range) {
-            Some(new) => {
-                if dim == Dimension::Cols && m.whole(af.range) {
-                    let base_old = af.range.first.col;
-                    let base_new = new.first.col;
-                    af.columns = std::mem::take(&mut af.columns)
-                        .into_iter()
-                        .filter_map(|mut fc| {
-                            let abs = m.shift.index(base_old + fc.col_id)?;
-                            fc.col_id = abs.checked_sub(base_new)?;
-                            Some(fc)
-                        })
-                        .collect();
-                }
-                af.range = new;
-            }
-            None => ws.auto_filter = None,
-        }
+    for af in filters(ws) {
+        move_filter(af, m);
     }
     // Pivot table reports (§18.10.1.49 location) move with their cells.
     for pt in &mut ws.pivots {
@@ -268,22 +251,48 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             ws.scenarios = None;
         }
     }
-    // The AutoFilter's sort state (§18.3.1.92 `sortState`, §18.3.1.91 `sortCondition`).
-    if let Some(af) = &mut ws.auto_filter {
-        if let Some(ss) = &mut af.sort_state {
-            match m.range(ss.range) {
-                Some(r) => {
-                    ss.range = r;
-                    ss.conditions = std::mem::take(&mut ss.conditions)
-                        .into_iter()
-                        .filter_map(|mut sc| {
-                            sc.range = m.range(sc.range)?;
-                            Some(sc)
-                        })
-                        .collect();
-                }
-                None => af.sort_state = None,
+}
+
+/// The AutoFilter of the sheet, and the shared one that waits behind an own view.
+fn filters(ws: &mut Worksheet) -> impl Iterator<Item = &mut Option<AutoFilter>> {
+    let kept = ws.own_view.as_mut().map(|v| &mut v.auto_filter);
+    std::iter::once(&mut ws.auto_filter).chain(kept)
+}
+
+/// An AutoFilter follows its cells: its range, its columns and its sort state (§18.3.1.92
+/// `sortState`, §18.3.1.91 `sortCondition`).
+fn move_filter(filter: &mut Option<AutoFilter>, m: Shift) {
+    let Some(af) = filter else { return };
+    let Some(new) = m.range(af.range) else {
+        *filter = None;
+        return;
+    };
+    if m.shift.dim == Dimension::Cols && m.whole(af.range) {
+        let base_old = af.range.first.col;
+        let base_new = new.first.col;
+        af.columns = std::mem::take(&mut af.columns)
+            .into_iter()
+            .filter_map(|mut fc| {
+                let abs = m.shift.index(base_old + fc.col_id)?;
+                fc.col_id = abs.checked_sub(base_new)?;
+                Some(fc)
+            })
+            .collect();
+    }
+    af.range = new;
+    if let Some(ss) = &mut af.sort_state {
+        match m.range(ss.range) {
+            Some(r) => {
+                ss.range = r;
+                ss.conditions = std::mem::take(&mut ss.conditions)
+                    .into_iter()
+                    .filter_map(|mut sc| {
+                        sc.range = m.range(sc.range)?;
+                        Some(sc)
+                    })
+                    .collect();
             }
+            None => af.sort_state = None,
         }
     }
 }
@@ -298,6 +307,12 @@ fn move_lines(ws: &mut Worksheet, m: RefShift) {
                 .into_iter()
                 .filter_map(|(r, info)| Some((m.index(r)?, info)))
                 .collect::<BTreeMap<_, _>>();
+            if let Some(v) = &mut ws.own_view {
+                v.rows = std::mem::take(&mut v.rows)
+                    .into_iter()
+                    .filter_map(|(r, state)| Some((m.index(r)?, state)))
+                    .collect();
+            }
         }
         Dimension::Cols => {
             let cols = std::mem::take(&mut ws.cols);

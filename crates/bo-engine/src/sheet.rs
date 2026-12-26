@@ -5582,7 +5582,21 @@ impl SheetEngine {
     /// `.xlsx` package, not encrypted; CORE-FMT-003), `slk` / `dif` / `prn` of `sheet`
     /// (CORE-FMT-004). Chart caches are refreshed
     /// from their ranges first (§21.2.2.120 `numCache`).
+    ///
+    /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
+        if !own {
+            return self.save_shown(format, sheet);
+        }
+        let swap = |e: &mut Self| e.wb.as_deref_mut().map(bo_sheet::own_view::swap_all);
+        swap(self);
+        let saved = self.save_shown(format, sheet);
+        swap(self);
+        saved
+    }
+
+    fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let locale = self.locale;
         if matches!(format, "xlsx" | "xml") {
             if let Some(wb) = self.wb.as_deref_mut() {

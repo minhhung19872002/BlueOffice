@@ -58,6 +58,9 @@ pub enum ViewCommand {
         #[serde(default)]
         zoom: Option<u32>,
     },
+    /// Turns this person's own view of the sheet on or off (no undo step): what is filtered or
+    /// hidden in it stays with them, and sorting is refused ([`OWN_VIEW_SORT`]).
+    SetOwnView { sheet: usize, on: bool },
     /// Pages and breaks of every print area → `{ firstPage, areas: [...] }`.
     PageBreakPreview { sheet: usize },
     /// Moves (or inserts) a page break. One undo step.
@@ -137,6 +140,10 @@ pub enum ViewCommand {
     DeleteCustomView { guid: String },
 }
 
+/// In the message when a sort is refused because the sheet is in an own view: the cells it
+/// moves are the same for everybody.
+pub const OWN_VIEW_SORT: &str = "sorting moves the shared cells";
+
 fn yes() -> bool {
     true
 }
@@ -147,6 +154,7 @@ impl ViewCommand {
         const NAMES: &[&str] = &[
             "sheetViewState",
             "setSheetView",
+            "setOwnView",
             "pageBreakPreview",
             "movePageBreak",
             "pageLayout",
@@ -246,6 +254,7 @@ fn state_json(ws: &Worksheet) -> Value {
         "gridlines": v.and_then(|v| v.show_grid_lines).unwrap_or(true),
         "headings": v.and_then(|v| v.show_headers).unwrap_or(true),
         "ruler": v.is_none_or(SheetView::show_ruler),
+        "own": ws.own_view.is_some(),
         "zoom": v.and_then(|v| v.zoom_scale).filter(|z| *z > 0).unwrap_or_else(|| zoom_for(v, t)),
         "zooms": {
             "normal": zoom_for(v, SheetViewType::Normal),
@@ -306,6 +315,14 @@ impl SheetEngine {
                     }
                 }
                 self.set_sheet_view(sheet, view, show_formulas, zoom)
+            }
+            ViewCommand::SetOwnView { sheet, on } => {
+                let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                let ws = (wb.sheets.get_mut(sheet)).ok_or(EngineError::PageOutOfRange(sheet))?;
+                if bo_sheet::own_view::set(ws, on) {
+                    self.invalidate(Some(sheet));
+                }
+                Ok(state_json(self.sheet(sheet)?))
             }
             ViewCommand::Places => {
                 let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;

@@ -102,6 +102,7 @@ import {
   MERGED_PART,
   MERGED_SIZE,
   TABLE_PART,
+  OWN_VIEW_SORT,
   PASSWORD_REQUIRED,
   SaveFile,
   replaceMessage,
@@ -1330,6 +1331,12 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
           title: t('sheetEditor.tablePart.title'),
           message: t('sheetEditor.tablePart.refused'),
         });
+      else if (message.includes(OWN_VIEW_SORT))
+        setDialog({
+          kind: 'message',
+          title: t('sheetViews.ownTitle'),
+          message: t('sheetViews.ownSortRefused'),
+        });
       // Refusals of sheet / workbook protection get their own message.
       else if (message.includes(SHEET_PROTECTED)) setStatus(t('sheetEditor.protection.refused'));
       else if (message.includes(WORKBOOK_PROTECTED))
@@ -2454,6 +2461,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setMode: setViewMode,
     toggleFormulas,
     toggleOutlineSymbols,
+    toggleOwn,
     toggleShown,
   } = sheetViews;
   const gridlinesShown = sheetViews.state?.gridlines ?? true;
@@ -5456,6 +5464,10 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     });
     add('view.customViews', open({ kind: 'customViews' }), has);
     add('view.tempViews', open({ kind: 'tempViews' }), has);
+    add('view.ownView', () => toggleOwn(), {
+      isChecked: () => sheetViews.state?.own ?? false,
+      ...has,
+    });
 
     // Formulas: auditing and calculation (SHEET-AUDIT-001)
     const traceCmd = (dependents: boolean) => async (s: SheetEditorState) => {
@@ -5625,6 +5637,7 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
     setViewMode,
     toggleFormulas,
     toggleOutlineSymbols,
+    toggleOwn,
     rulerShown,
     sheetViews.state,
     showingFormulas,
@@ -8293,6 +8306,21 @@ function SheetEditorInner({ platform, theme: themeSetting = 'auto' }: BlueSheetE
         odf={organizationOdf(platform.policy, 'sheet')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
       />
+      {sheetViews.state?.own && (
+        <div className={styles.macroBar} role="status" data-testid="own-view-bar">
+          <span>{t('sheetViews.ownNotice')}</span>
+          <button
+            type="button"
+            data-testid="own-view-leave"
+            onClick={() => {
+              void sheetViews.toggleOwn();
+              focusInput();
+            }}
+          >
+            {t('sheetViews.ownLeave')}
+          </button>
+        </div>
+      )}
       {lostNotice.length > 0 && (
         <div className={styles.macroBar} role="status" data-testid="lost-notice">
           <span>{t('legacy.lost.notice', { parts: lostNames(lostNotice) })}</span>

@@ -11,7 +11,7 @@
 //! * cells arriving in order fill the nodes of the cell map ([`Fill`]).
 
 use crate::xml::{
-    attrs, for_children, pbool, read_text, read_text_into, take, take_bool, take_f64, take_u32,
+    attrs, for_children, pbool, read_text, read_text_into, take, take_bool, take_length, take_u32,
     xstring_decode,
 };
 use crate::{Result, XlsxError};
@@ -248,7 +248,7 @@ fn row_info(e: &BytesStart<'_>) -> (Option<u32>, RowInfo) {
     let custom_format = take_bool(&mut at, "customFormat").unwrap_or(false);
     let s = take_u32(&mut at, "s");
     let info = RowInfo {
-        height: take_f64(&mut at, "ht"),
+        height: take_length(&mut at, "ht"),
         custom_height: take_bool(&mut at, "customHeight").unwrap_or(false),
         hidden: take_bool(&mut at, "hidden").unwrap_or(false),
         outline_level: take_u32(&mut at, "outlineLevel").unwrap_or(0) as u8,

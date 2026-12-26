@@ -3,7 +3,7 @@
 use crate::styles::{read_color, read_font, read_styles};
 use crate::xml::{
     attrs, capture, for_children, lname, push_unknown, read_text, root, take, take_bool, take_f64,
-    take_q, take_u32, xstring_decode,
+    take_length, take_q, take_u32, xstring_decode,
 };
 use crate::{rel_kind, RelKind, Result, XlsxError, SHEET_SCHEMA, WORKBOOK_SCHEMA};
 use bo_model::sheet::{
@@ -762,8 +762,8 @@ fn read_sheet(
             "sheetFormatPr" => {
                 let mut at = attrs(e);
                 let f = &mut ws.format;
-                f.default_row_height = take_f64(&mut at, "defaultRowHeight");
-                f.default_col_width = take_f64(&mut at, "defaultColWidth");
+                f.default_row_height = take_length(&mut at, "defaultRowHeight");
+                f.default_col_width = take_length(&mut at, "defaultColWidth");
                 f.base_col_width = take_u32(&mut at, "baseColWidth");
                 f.custom_height = take_bool(&mut at, "customHeight").unwrap_or(false);
                 f.zero_height = take_bool(&mut at, "zeroHeight").unwrap_or(false);
@@ -780,7 +780,7 @@ fn read_sheet(
                     ws.cols.push(ColInfo {
                         min,
                         max: max.min(bo_model::sheet::MAX_COLS - 1),
-                        width: take_f64(&mut at, "width"),
+                        width: take_length(&mut at, "width"),
                         custom_width: take_bool(&mut at, "customWidth").unwrap_or(false),
                         hidden: take_bool(&mut at, "hidden").unwrap_or(false),
                         best_fit: take_bool(&mut at, "bestFit").unwrap_or(false),

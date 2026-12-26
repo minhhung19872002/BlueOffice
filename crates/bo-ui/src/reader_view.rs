@@ -209,6 +209,9 @@ pub struct ReaderView {
     reverse: bool,
     /// First page of the spread shown in single and facing layouts.
     single_page: usize,
+    /// The page last gone to and the scroll position it got: it is the current one until the
+    /// view scrolls (a short or last page does not reach the middle of the view).
+    went: Option<(usize, f32)>,
     /// Pages too large to keep whole at this zoom: the part drawn (device pixels from the
     /// page's top-left corner: x, y, width, height).
     crops: HashMap<usize, [f32; 4]>,
@@ -285,6 +288,7 @@ impl ReaderView {
             scrolled_up: false,
             reverse: false,
             single_page: 0,
+            went: None,
             crops: HashMap::new(),
             preview_wanted: None,
             preview_drawn: None,
@@ -625,6 +629,7 @@ impl ReaderView {
         if let Some(r) = self.rects.get(p).copied() {
             self.scroll.1 = r[1] + frac * r[3];
             self.clamp_scroll();
+            self.went = Some((p, self.scroll.1));
         }
     }
 
@@ -633,7 +638,15 @@ impl ReaderView {
         if matches!(self.layout, Layout::Single | Layout::Facing) {
             return self.single_page;
         }
-        let mid = self.scroll.1 + self.frame[3] * 0.25;
+        if let Some((p, y)) = self.went {
+            if (y - self.scroll.1).abs() < 0.01
+                && self.rects.get(p).is_some_and(|r| r[1] < y + self.frame[3])
+            {
+                return p;
+            }
+        }
+        // Measured on the reference: a page is current once its top is over the middle.
+        let mid = self.scroll.1 + self.frame[3] * 0.5;
         let mut best = 0;
         for (i, r) in self.rects.iter().enumerate() {
             if r[1] <= mid {
@@ -756,6 +769,7 @@ impl ReaderView {
         };
         self.scroll.1 = y;
         self.clamp_scroll();
+        self.went = Some((i, self.scroll.1));
     }
 
     /// Scroll by device pixels; in single layouts scrolling past the end turns the page.
@@ -1210,7 +1224,7 @@ impl ReaderView {
         }
         // Thumbnails.
         let thumbs = std::mem::take(&mut self.thumbs_wanted);
-        for (i, s) in thumbs {
+        for &(i, s) in &thumbs {
             let key = THUMB_KEY + i;
             let fresh = self
                 .drawn
@@ -1240,14 +1254,22 @@ impl ReaderView {
             self.drawn.remove(&k);
             self.crops.remove(&k);
         }
-        let thumbs: Vec<usize> = self
+        // Of many thumbnails the ones farthest from those in sight.
+        let mut old: Vec<usize> = self
             .drawn
             .keys()
             .copied()
             .filter(|k| *k >= THUMB_KEY)
             .collect();
-        if thumbs.len() > 200 {
-            for k in thumbs.into_iter().take(100) {
+        if old.len() > 200 {
+            let (lo, hi) = thumbs
+                .iter()
+                .fold((usize::MAX, 0), |(a, b), t| (a.min(t.0), b.max(t.0)));
+            old.sort_by_key(|k| {
+                let i = k - THUMB_KEY;
+                std::cmp::Reverse(lo.saturating_sub(i).max(i.saturating_sub(hi)))
+            });
+            for k in old.into_iter().take(100) {
                 store.remove(k);
                 self.drawn.remove(&k);
             }

@@ -13,6 +13,10 @@ use lopdf::{Dictionary, Object, ObjectId, Stream, StringFormat};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
+// Replies and review states of exchanged comments (round 31).
+#[path = "exchange31.rs"]
+mod replies31;
+
 /// Subtypes exchanged (popups, links and widgets stay in the document).
 const EXCHANGED: [&str; 15] = [
     "Text",

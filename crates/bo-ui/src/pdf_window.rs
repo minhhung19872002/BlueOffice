@@ -267,13 +267,13 @@ impl PdfWindow for ReaderWindow {
         ReaderWindow::reading11(self)
     }
     fn accessibility(&self) -> Vec<crate::AccessItem> {
-        ReaderWindow::accessibility17(self)
+        ReaderWindow::accessibility31(self)
     }
     fn invoke(&mut self, key: &str, m: &dyn TextMeasure) -> bool {
-        ReaderWindow::invoke17(self, key, m)
+        ReaderWindow::invoke31(self, key, m)
     }
     fn access_focus(&self) -> Option<String> {
-        ReaderWindow::access_focus17(self)
+        ReaderWindow::access_focus31(self)
     }
     fn access_text(&mut self) -> Option<crate::AccessText> {
         ReaderWindow::access_text16(self)

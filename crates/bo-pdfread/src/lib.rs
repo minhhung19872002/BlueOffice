@@ -56,6 +56,7 @@ mod fallback;
 mod field_detect;
 mod field_props;
 mod fields12;
+mod fill31;
 mod filters;
 mod font;
 mod font_subset;
@@ -150,6 +151,7 @@ pub use field_props::{
     FieldProps, FieldValidate, CALC_OPS, DATE_FORMATS, FIELD_FONTS, TRIGGERS,
 };
 pub use fields12::FieldClip;
+pub use fill31::{FillError, FillTraits, Pressed, TypingRule};
 pub use forms::{FieldKind, FormField};
 pub use forms11::{
     calc_text, parse_simple_calculate, typed_outline, typed_outline_in, typed_width, Calculation,

@@ -184,7 +184,13 @@ test('BlueDoc shapes without the pointer', async ({ page }) => {
   // Off for a moment while the page is redrawn: the polls below ask again.
   const box = async () =>
     (await handles.boundingBox()) ?? { x: NaN, y: NaN, width: NaN, height: NaN };
-  const at = await box();
+  /** The frame once it is drawn. */
+  const drawn = async () => {
+    let b = await box();
+    await expect.poll(async () => (b = await box()).width).toBeGreaterThan(0);
+    return b;
+  };
+  const at = await drawn();
 
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
@@ -215,7 +221,7 @@ test('BlueDoc shapes without the pointer', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-part="pattern"]')).toBeHidden();
   await f6Home(page, async () => input.evaluate((el) => el === document.activeElement));
-  const turned = await box();
+  const turned = await drawn();
   await page.keyboard.press('ArrowLeft');
   await expect.poll(async () => Math.round((await box()).x - turned.x)).toBe(-8);
 

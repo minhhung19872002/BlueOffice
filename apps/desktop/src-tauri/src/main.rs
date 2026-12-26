@@ -13,6 +13,7 @@ mod chrome_cmds;
 mod collab_cmds;
 mod files;
 mod gpu_cmds;
+mod leave;
 mod oidc_cmds;
 mod perf;
 mod print;
@@ -430,25 +431,44 @@ fn update_check() -> update::UpdateStatus {
     update::UpdateStatus::Disabled
 }
 
-/// Downloads, verifies (minisign signature) and installs the update, then restarts.
+/// Downloads and verifies (minisign signature) the update, asks every window about unsaved
+/// changes, then installs it and restarts. `false`: a window stays, nothing was installed.
 #[cfg(feature = "updater")]
 #[tauri::command]
-async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+async fn update_install(app: tauri::AppHandle) -> Result<bool, String> {
     let u = updater_for(&app)?.ok_or("updates are not configured")?;
     let Some(found) = u.check().await.map_err(|e| e.to_string())? else {
         return Err("no update available".into());
     };
-    found
-        .download_and_install(|_, _| {}, || {})
+    let bytes = found
+        .download(|_, _| {}, || {})
         .await
         .map_err(|e| e.to_string())?;
+    if !leave::all_may_leave(app.clone()).await {
+        return Ok(false);
+    }
+    // On Windows the installer ends this process itself.
+    if let Err(e) = found.install(bytes) {
+        leave::stay(&app);
+        return Err(e.to_string());
+    }
     app.restart()
 }
 
 #[cfg(not(feature = "updater"))]
 #[tauri::command]
-fn update_install() -> Result<(), String> {
+fn update_install() -> Result<bool, String> {
     Err("updates are disabled in this build".into())
+}
+
+/// The question of [`update_install`] alone, for the desktop E2E (never in shipped builds).
+#[tauri::command]
+async fn automation_all_may_leave(app: tauri::AppHandle) -> Result<bool, String> {
+    if cfg!(feature = "webdriver") {
+        Ok(leave::all_may_leave(app).await)
+    } else {
+        Err("webdriver builds only".into())
+    }
 }
 
 /// The updater for the configured (or `BLUEOFFICE_UPDATE_URL`) endpoints; `None` if not configured.
@@ -867,6 +887,7 @@ fn main() {
             WindowEvent::Destroyed => {
                 w.state::<DocWindows>().remove(w.label());
                 w.state::<Engines>().remove(w.label());
+                w.state::<leave::LeaveRequests>().closed(w.label());
                 w.state::<KnownFiles>().remove_window(w.label());
             }
             _ => {}
@@ -882,6 +903,7 @@ fn main() {
             perf::mark("setup", None);
             app.manage(Engines::default());
             app.manage(DocWindows::default());
+            app.manage(leave::LeaveRequests::default());
             app.manage(KnownFiles::default());
             app.manage(PrintJobs::default());
             app.manage(FontsReady::default());
@@ -996,6 +1018,8 @@ fn main() {
             set_window_visible,
             update_check,
             update_install,
+            leave::leave_answer,
+            automation_all_may_leave,
             sheet_cmds::sheet_open,
             sheet_cmds::sheet_call,
             sheet_cmds::sheet_binary,

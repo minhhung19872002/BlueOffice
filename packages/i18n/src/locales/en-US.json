@@ -5950,7 +5950,8 @@
     "failed": "Could not check for updates: {{message}}",
     "notConfigured": "This installation has no update server configured.",
     "disabled": "This build has no automatic updates.",
-    "installFailed": "Could not install the update: {{message}}"
+    "installFailed": "Could not install the update: {{message}}",
+    "postponed": "The update was not installed: a window with unsaved changes stayed open."
   },
   "spell": {
     "title": "Spelling",

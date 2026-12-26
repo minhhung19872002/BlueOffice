@@ -52,6 +52,7 @@ import type { PrintOptions, PrintPreview } from '../print';
 import { DesktopAuth, type DesktopScheme } from './auth';
 import { initWindowChrome, type ChromeInfo } from './chrome';
 import { interceptClose } from './closing';
+import { answerRestart } from './restart';
 import { LeaveGuard } from '../unsaved';
 import { WebCodecsVideo } from '../webcodecs';
 import { FetchRemoteImages } from '../remoteImages';
@@ -405,8 +406,8 @@ export class DesktopUpdates implements UpdateService {
       return { state: 'failed', message: e instanceof Error ? e.message : String(e) };
     }
   }
-  async install(): Promise<void> {
-    await this.call('update_install');
+  install(): Promise<boolean> {
+    return this.call<boolean>('update_install');
   }
 }
 
@@ -669,6 +670,16 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
     kind: 'desktop',
     initChrome: () => {
       void interceptClose(windows.leave, opts.closing).catch(() => {});
+      void answerRestart({
+        guard: windows.leave,
+        listen: listenHere,
+        answer: (answer) => call('leave_answer', { answer }),
+        show: () => windows.focus(),
+        closing: opts.closing,
+        accept: (input) => {
+          document.body.inert = !input;
+        },
+      }).catch(() => {});
       return initWindowChrome(windows, call as Parameters<typeof initWindowChrome>[1]);
     },
     files,

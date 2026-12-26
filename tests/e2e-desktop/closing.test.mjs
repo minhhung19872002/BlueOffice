@@ -324,4 +324,47 @@ describe('closing a desktop window', { skip }, () => {
     const text = part(file, 'xl/sharedStrings.xml') + part(file, 'xl/worksheets/sheet1.xml');
     assert.ok(text.includes('chưa bấm Enter'));
   });
+
+  it('asks the other windows before the app restarts into an update', async () => {
+    const { pid, file } = await open(DOC);
+    const before = readFileSync(file);
+    const first = await wd('GET', s('/window'));
+    const query = `app=doc&path=${encodeURIComponent(file)}`;
+    await exec(
+      `window.__TAURI_INTERNALS__.invoke("open_window", { query: ${JSON.stringify(query)} })`,
+    );
+    const other = await waitFor(
+      async () => (await wd('GET', s('/window/handles'))).find((w) => w !== first),
+      'the second window',
+    );
+    const show = (handle) => wd('POST', s('/window'), { handle });
+    const restart = async () => {
+      await show(first);
+      await exec(`window.mayRestart = undefined;
+        void window.__TAURI_INTERNALS__.invoke("automation_all_may_leave")
+          .then((r) => { window.mayRestart = r; });`);
+      await show(other);
+      await waitFor(asks, 'the question in the other window');
+    };
+    const answer = async () => {
+      await show(first);
+      await waitFor(
+        async () => (await exec('return window.mayRestart ?? null;')) !== null,
+        'the answer',
+      );
+      return exec('return [window.mayRestart, document.body.inert];');
+    };
+    await show(other);
+    await waitFor(async () => (await wd('GET', s('/title'))).includes(basename(file)), 'the title');
+    await typeInDocument('Chưa lưu ');
+
+    await restart();
+    await click('[data-testid="unsaved-cancel"]');
+    assert.deepEqual(await answer(), [false, false]);
+    assert.ok(alive(pid));
+    await restart();
+    await click('[data-testid="unsaved-discard"]');
+    assert.deepEqual(await answer(), [true, true]);
+    assert.ok(readFileSync(file).equals(before));
+  });
 });

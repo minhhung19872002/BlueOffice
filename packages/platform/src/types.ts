@@ -4418,8 +4418,11 @@ export type UpdateStatus =
 /** Application updates (desktop only). */
 export interface UpdateService {
   check(): Promise<UpdateStatus>;
-  /** Downloads, verifies and installs the announced update, then restarts the app. */
-  install(): Promise<void>;
+  /**
+   * Downloads and verifies the announced update, asks every window about unsaved changes,
+   * installs and restarts the app. `false`: a window stays open, nothing was installed.
+   */
+  install(): Promise<boolean>;
 }
 
 /**

@@ -131,6 +131,10 @@ impl DocWindows {
         lock(&self.0).retain(|w| w != window);
     }
 
+    pub(crate) fn all(&self) -> Vec<String> {
+        lock(&self.0).clone()
+    }
+
     pub(crate) fn last_used(&self) -> Option<String> {
         lock(&self.0).last().cloned()
     }

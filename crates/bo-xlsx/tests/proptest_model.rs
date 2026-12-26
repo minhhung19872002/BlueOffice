@@ -86,7 +86,7 @@ fn cell() -> impl Strategy<Value = Cell> {
         }
         Cell {
             value,
-            formula,
+            formula: formula.map(Box::new),
             style,
             ..Cell::default()
         }

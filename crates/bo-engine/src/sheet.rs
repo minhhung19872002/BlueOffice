@@ -993,9 +993,12 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                 .formula
                 .as_deref()
                 .and_then(bo_odf::from_openformula)
-                .map(|text| Formula {
-                    text,
-                    ..Formula::default()
+                .map(|text| {
+                    Formula {
+                        text,
+                        ..Formula::default()
+                    }
+                    .into()
                 });
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
@@ -4173,10 +4176,13 @@ fn input_to_cell(input: &str, old: Option<&Cell>, locale: &Locale) -> Option<Cel
         // `;` argument separators, decimal commas and open parentheses at the end, as
         // typed with a vi-VN regional setting (§18.17 stores `,` and `.`).
         let text = bo_formula::localized_input(f, locale.decimal).unwrap_or_else(|| f.to_owned());
-        cell.formula = Some(Formula {
-            text,
-            ..Formula::default()
-        });
+        cell.formula = Some(
+            Formula {
+                text,
+                ..Formula::default()
+            }
+            .into(),
+        );
         cell.value = CellValue::Empty;
         return Some(cell);
     }
@@ -5256,13 +5262,16 @@ impl SheetEngine {
                     (r, c),
                     Cell {
                         style,
-                        formula: Some(Formula {
-                            text: text.clone(),
-                            kind: bo_model::sheet::FormulaKind::Array {
-                                range: range.to_string(),
-                            },
-                            ..Formula::default()
-                        }),
+                        formula: Some(
+                            Formula {
+                                text: text.clone(),
+                                kind: bo_model::sheet::FormulaKind::Array {
+                                    range: range.to_string(),
+                                },
+                                ..Formula::default()
+                            }
+                            .into(),
+                        ),
                         ..Cell::default()
                     },
                 );

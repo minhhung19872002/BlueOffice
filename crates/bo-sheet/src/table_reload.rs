@@ -245,7 +245,7 @@ fn unshare(ws: &mut Worksheet) {
             kind: FormulaKind::Shared { index, .. },
             text,
             ..
-        }) = &cell.formula
+        }) = cell.formula.as_deref()
         {
             if let (false, Ok(e)) = (text.is_empty(), parse(text)) {
                 masters.entry(*index).or_insert((r, c, e));
@@ -570,7 +570,7 @@ pub fn reload(
                         ws.cells.insert(
                             (row, col),
                             Cell {
-                                formula: formula.as_deref().map(Formula::normal),
+                                formula: formula.as_deref().map(|f| Formula::normal(f).into()),
                                 style: look,
                                 ..Cell::default()
                             },

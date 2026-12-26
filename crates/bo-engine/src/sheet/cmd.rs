@@ -4118,7 +4118,7 @@ impl SheetEngine {
                         .cells
                         .entry((results.first.row, results.first.col))
                         .or_default();
-                    anchor.formula = Some(table.formula());
+                    anchor.formula = Some(table.formula().into());
                     Ok(json!({ "ok": true }))
                 })
             }

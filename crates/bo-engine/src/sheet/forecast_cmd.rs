@@ -312,10 +312,13 @@ fn put(ws: &mut Worksheet, r: u32, c: u32, value: CellValue, style: u32) {
 fn put_formula(ws: &mut Worksheet, r: u32, c: u32, text: String, style: u32) {
     let mut cell = Cell::new(CellValue::Empty);
     cell.style = style;
-    cell.formula = Some(Formula {
-        text,
-        ..Formula::default()
-    });
+    cell.formula = Some(
+        Formula {
+            text,
+            ..Formula::default()
+        }
+        .into(),
+    );
     ws.set_cell(r, c, cell);
 }
 

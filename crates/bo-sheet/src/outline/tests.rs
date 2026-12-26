@@ -19,7 +19,7 @@ fn levels(ws: &Worksheet, n: u32) -> Vec<u8> {
 fn put_formula(ws: &mut Worksheet, a1: &str, f: &str) {
     let r = CellRef::parse(a1).unwrap();
     let mut c = Cell::new(CellValue::Empty);
-    c.formula = Some(Formula::normal(f));
+    c.formula = Some(Formula::normal(f).into());
     ws.set_cell(r.row, r.col, c);
 }
 
@@ -480,7 +480,7 @@ fn one_by_one(
                 continue;
             }
             let mut cell = Cell::new(CellValue::Empty);
-            cell.formula = Some(formula(c, a, b));
+            cell.formula = Some(formula(c, a, b).into());
             cell.style = style_of(ws, c);
             ws.set_cell(at, c, cell);
         }

@@ -178,6 +178,10 @@ fn part_referenced(pres: &Presentation, name: &str) -> bool {
             .masters
             .iter()
             .any(|s| hit(&s.info.part_name, &s.info.rels))
+        || pres
+            .themes
+            .iter()
+            .any(|t| hit(&t.info.part_name, &t.info.rels))
         || pres.parts.iter().any(|p| {
             p.name.ends_with(".rels")
                 && std::str::from_utf8(&p.data).is_ok_and(|t| t.contains(file))

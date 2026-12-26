@@ -215,6 +215,52 @@ fn removing_every_block_removes_the_glossary_parts() {
     assert!(read_docx(&out).unwrap().glossary.is_none());
 }
 
+/// The fixture with the glossary relationship of the document pointing at `target`.
+fn retargeted(target: &str, add: Option<&[u8]>) -> Vec<u8> {
+    let mut p = Package::read(&fixture(), &Limits::default()).unwrap();
+    if let Some(data) = add {
+        p.add_part("/word/blocks.xml", CT_GLOSSARY, data.to_vec())
+            .unwrap();
+    }
+    let mut rels = p.relationships("/word/document.xml").unwrap();
+    rels[0].target = target.to_owned();
+    p.set_relationships("/word/document.xml", &rels);
+    p.write().unwrap()
+}
+
+#[test]
+fn a_dangling_glossary_relationship_removes_nothing() {
+    let bytes = retargeted("missing", None);
+    let mut doc = read_docx(&bytes).unwrap();
+    assert!(doc.glossary.is_none());
+    let before = part(&bytes, "/word/document.xml").unwrap();
+    let out = write_docx(&doc).unwrap();
+    assert_eq!(part(&out, "/word/document.xml").as_ref(), Some(&before));
+    assert_eq!(read_docx(&out).unwrap().sections, doc.sections);
+
+    // A glossary added to such a document replaces the relationship.
+    doc.glossary = Some(Arc::new(Glossary {
+        parts: vec![block("Mới", "docParts", "Khối")],
+        ..Glossary::default()
+    }));
+    let again = read_docx(&write_docx(&doc).unwrap()).unwrap();
+    assert_eq!(again.glossary.as_deref().unwrap().parts.len(), 1);
+    assert_eq!(again.sections, doc.sections);
+}
+
+#[test]
+fn a_glossary_beside_the_document_is_removed_alone() {
+    let data = part(&fixture(), GLOSSARY).unwrap();
+    let mut doc = read_docx(&retargeted("blocks.xml", Some(&data))).unwrap();
+    assert_eq!(doc.glossary.as_deref().unwrap().parts.len(), 3);
+    doc.glossary = None;
+    let out = write_docx(&doc).unwrap();
+    assert!(part(&out, "/word/blocks.xml").is_none());
+    let again = read_docx(&out).unwrap();
+    assert!(again.glossary.is_none());
+    assert_eq!(again.sections, doc.sections);
+}
+
 #[test]
 fn new_document_with_a_glossary() {
     let mut doc = Document {

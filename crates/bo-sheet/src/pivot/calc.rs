@@ -24,11 +24,28 @@ pub(crate) struct CalcField {
 
 /// Replace quoted field names by placeholders (`'Doanh thu'` → `_BOPF3`),
 /// leaving string literals untouched.
+///
+/// Over the data model the fields are `Table[Column]` and `[Measure]`; they may also be
+/// written as such, with the table name quoted when it is not a plain identifier
+/// (`'Bán hàng'[Số lượng]`).
 fn unquote(formula: &str, fields: &[PivotCacheField]) -> Result<String, String> {
     let mut out = String::with_capacity(formula.len());
     let mut chars = formula.chars().peekable();
+    // The name before a `[` (a table) is written to `out` already: where it starts.
+    let mut word = 0;
     while let Some(c) = chars.next() {
+        if !(c.is_alphanumeric() || c == '_' || c == '.' || c == '[') {
+            word = out.len() + c.len_utf8();
+        }
         match c {
+            '[' => {
+                let table = out.split_off(word);
+                let name = format!("{table}{}", bracket(&mut chars)?);
+                let i =
+                    field_index(fields, &name).ok_or_else(|| format!("unknown field '{name}'"))?;
+                out.push_str(&format!("{PLACEHOLDER}{i}"));
+                word = out.len();
+            }
             '"' => {
                 out.push(c);
                 while let Some(d) = chars.next() {
@@ -56,14 +73,31 @@ fn unquote(formula: &str, fields: &[PivotCacheField]) -> Result<String, String> 
                         None => return Err("unterminated field name".into()),
                     }
                 }
+                if chars.peek() == Some(&'[') {
+                    chars.next();
+                    name.push_str(&bracket(&mut chars)?);
+                }
                 let i =
                     field_index(fields, &name).ok_or_else(|| format!("unknown field '{name}'"))?;
                 out.push_str(&format!("{PLACEHOLDER}{i}"));
+                word = out.len();
             }
             _ => out.push(c),
         }
     }
     Ok(out)
+}
+
+/// The rest of a bracketed name, with its brackets.
+fn bracket(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Result<String, String> {
+    let mut name = String::from("[");
+    for d in chars.by_ref() {
+        name.push(d);
+        if d == ']' {
+            return Ok(name);
+        }
+    }
+    Err("unterminated field name".into())
 }
 
 fn field_index(fields: &[PivotCacheField], name: &str) -> Option<usize> {
@@ -172,6 +206,32 @@ mod tests {
             c.eval(|f| if f == 2 { 0.0 } else { 1.0 }),
             CellValue::Error(bo_model::sheet::CellError::Div0)
         );
+    }
+
+    #[test]
+    fn model_field_names() {
+        let fields: Vec<PivotCacheField> = ["Bán hàng[Số lượng]", "Sales[Price]", "[Total]"]
+            .iter()
+            .map(|n| PivotCacheField {
+                name: (*n).into(),
+                ..PivotCacheField::default()
+            })
+            .collect();
+        let sum = |f: u32| [2.0, 30.0, 500.0][f as usize];
+        for (src, want) in [
+            ("='Bán hàng'[Số lượng]*Sales[Price]", 60.0),
+            ("[total]/sales[price]+1", 500.0 / 30.0 + 1.0),
+            ("'Sales[Price]'-'[Total]'", -470.0),
+            ("IF([Total]>1,\"[x]\",0)&\"\"", f64::NAN),
+        ] {
+            match compile(src, &fields).unwrap().eval(sum) {
+                CellValue::Number(n) => assert!((n - want).abs() < 1e-9, "{src}: {n}"),
+                v => assert_eq!(v, CellValue::Text("[x]".into()), "{src}"),
+            }
+        }
+        for src in ["Sales[Nope]", "[Total", "Other[Price]", "x[Total]"] {
+            assert!(compile(src, &fields).is_err(), "{src}");
+        }
     }
 
     #[test]

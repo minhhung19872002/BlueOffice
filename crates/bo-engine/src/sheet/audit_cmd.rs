@@ -419,6 +419,12 @@ impl SheetEngine {
         let Some(fw) = self.live.engine() else {
             return Ok(json!({ "arrows": [], "more": false }));
         };
+        // References built by INDIRECT and OFFSET, as they are with the current values.
+        let dynamic = if dependents {
+            fw.dynamic_readers()
+        } else {
+            Vec::new()
+        };
         let start = CellId::new(sheet, row, col);
         let mut frontier = vec![start];
         let mut seen: std::collections::HashSet<CellId> = std::iter::once(start).collect();
@@ -428,15 +434,24 @@ impl SheetEngine {
             let mut next = Vec::new();
             for c in &frontier {
                 let links: Vec<(Area, CellId)> = if dependents {
-                    fw.direct_dependents(c.sheet, c.row, c.col)
-                        .into_iter()
-                        .map(|d| (Area::cell(c.sheet, c.row, c.col), d))
-                        .collect()
+                    let mut to = fw.direct_dependents(c.sheet, c.row, c.col);
+                    for (reader, areas) in &dynamic {
+                        if areas.iter().any(|a| a.contains(c.sheet, c.row, c.col)) {
+                            to.push(*reader);
+                        }
+                    }
+                    to.sort_unstable();
+                    to.dedup();
+                    let from = Area::cell(c.sheet, c.row, c.col);
+                    to.into_iter().map(|d| (from, d)).collect()
                 } else {
-                    fw.direct_precedents(c.sheet, c.row, c.col)
-                        .into_iter()
-                        .map(|a| (a, *c))
-                        .collect()
+                    let mut from = fw.direct_precedents(c.sheet, c.row, c.col);
+                    for a in fw.dynamic_precedents(c.sheet, c.row, c.col) {
+                        if !from.contains(&a) {
+                            from.push(a);
+                        }
+                    }
+                    from.into_iter().map(|a| (a, *c)).collect()
                 };
                 for (from, to) in links {
                     if level > levels {
@@ -664,6 +679,55 @@ mod tests {
         assert_eq!(ev(&mut e, "")["ok"], false);
         // Nothing was stored.
         assert_eq!(e.cell(0, 5, 0).unwrap().input, "");
+    }
+
+    #[test]
+    fn trace_arrows_follow_indirect_and_offset() {
+        // B1 names A3 through the text in A1; B2 reads A5:A6 (two rows below A3:A4); B3 takes
+        // only the branch with A2; B4 names a
+        // whole column of another sheet.
+        let mut e = engine(
+            &[
+                (0, "A1", "A3"),
+                (0, "A3", "=1+1"),
+                (0, "B1", "=INDIRECT(A1)"),
+                (0, "B2", "=SUM(OFFSET(A3:A4,2,0))"),
+                (0, "B3", "=IF(A9=0,INDIRECT(\"A2\"),INDIRECT(\"A7\"))"),
+                (0, "B4", "=SUM(INDIRECT(\"Two!A:A\"))"),
+                (0, "B5", "=INDIRECT(\"?\")"),
+                (1, "A3", "7"),
+            ],
+            &["Sheet1", "Two"],
+        );
+        let mut arrows = |r: u32, c: u32, dependents: bool| -> Vec<Value> {
+            let v = run(
+                &mut e,
+                &json!({"cmd": "traceArrows", "sheet": 0, "row": r, "col": c,
+                        "dependents": dependents}),
+            );
+            let end = if dependents { "to" } else { "from" };
+            (v["arrows"].as_array().unwrap().iter())
+                .map(|a| a[end].clone())
+                .collect()
+        };
+        let area =
+            |s: usize, r0: u32, r1: u32| json!({"sheet": s, "r0": r0, "c0": 0, "r1": r1, "c1": 0});
+        let cell = |r: u32| json!({"sheet": 0, "row": r, "col": 1});
+        assert_eq!(arrows(0, 1, false), [area(0, 0, 0), area(0, 2, 2)]);
+        assert_eq!(arrows(1, 1, false), [area(0, 2, 3), area(0, 4, 5)]);
+        assert_eq!(arrows(2, 1, false), [area(0, 8, 8), area(0, 1, 1)]);
+        assert_eq!(arrows(3, 1, false), [area(1, 0, 2)]);
+        assert_eq!(arrows(4, 1, false), [] as [Value; 0]);
+        assert_eq!(arrows(2, 0, true), [cell(0), cell(1)]);
+        assert_eq!(arrows(5, 0, true), [cell(1)]);
+        assert_eq!(arrows(6, 0, true), [] as [Value; 0]);
+        // Another text: another cell.
+        e.set_input(0, 0, 0, "A4").unwrap();
+        let v = run(
+            &mut e,
+            &json!({"cmd": "traceArrows", "sheet": 0, "row": 0, "col": 1}),
+        );
+        assert_eq!(v["arrows"][1]["from"], area(0, 3, 3));
     }
 
     #[test]

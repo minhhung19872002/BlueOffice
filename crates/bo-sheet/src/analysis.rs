@@ -57,6 +57,8 @@ pub enum Out {
 pub struct Table {
     /// The rows, top to bottom.
     pub rows: Vec<Vec<Out>>,
+    /// Charts to draw beside it.
+    pub plots: Vec<Plot>,
 }
 
 impl Table {
@@ -195,6 +197,20 @@ pub enum RandomDist {
     },
     /// Values with probabilities from the input range: two columns, value then probability.
     Discrete,
+    /// The same run of numbers in every column: `from`, `from + step`, … up to `to`, each number
+    /// `each` times in a row and the whole run `times` times (`count` is not used).
+    Patterned {
+        /// First number.
+        from: f64,
+        /// Bound of the run.
+        to: f64,
+        /// Difference of two neighbours (not 0; negative counts down).
+        step: f64,
+        /// How often each number stands in a row.
+        each: usize,
+        /// How often the run is repeated.
+        times: usize,
+    },
 }
 
 /// How to sample.
@@ -364,6 +380,9 @@ pub enum Tool {
         /// Also output standard errors.
         #[serde(default)]
         std_errors: bool,
+        /// Also draw a chart.
+        #[serde(default)]
+        chart: bool,
     },
     /// Moving average over `interval` values.
     MovingAverage {
@@ -376,6 +395,9 @@ pub enum Tool {
         /// Also output standard errors.
         #[serde(default)]
         std_errors: bool,
+        /// Also draw a chart.
+        #[serde(default)]
+        chart: bool,
     },
     /// Frequency table over bins (second input; automatic when absent).
     Histogram {
@@ -388,6 +410,9 @@ pub enum Tool {
         /// Add cumulative percentages.
         #[serde(default)]
         cumulative: bool,
+        /// Also draw a chart.
+        #[serde(default)]
+        chart: bool,
     },
     /// Ordinal and percentage rank of each value.
     RankPercentile {
@@ -439,6 +464,15 @@ pub enum Tool {
         /// Output standardized residuals.
         #[serde(default)]
         std_residuals: bool,
+        /// Draw the residuals against each x.
+        #[serde(default)]
+        residual_plots: bool,
+        /// Draw the actual and the predicted y against each x.
+        #[serde(default)]
+        line_fit_plots: bool,
+        /// Output and draw the values of y against the share of values below them.
+        #[serde(default)]
+        normal_plot: bool,
     },
     /// Discrete Fourier transform (radix-2 FFT) of 2ⁿ real or complex values.
     Fourier {
@@ -477,7 +511,8 @@ impl Tool {
                     | RandomDist::Normal { .. }
                     | RandomDist::Bernoulli { .. }
                     | RandomDist::Binomial { .. }
-                    | RandomDist::Poisson { .. },
+                    | RandomDist::Poisson { .. }
+                    | RandomDist::Patterned { .. },
                 ..
             }
         )
@@ -555,29 +590,46 @@ pub fn run(tool: &Tool, input: &Grid, second: Option<&Grid>, vi: bool) -> Res<Ta
             labels,
             damping,
             std_errors,
+            chart,
         } => {
             let s = single(input, *labels, l)?;
-            exp_smoothing(&s.v, *damping, *std_errors, *labels, l)
+            let mut t = exp_smoothing(&s.v, *damping, *std_errors, *labels, l)?;
+            if *chart {
+                t.plots
+                    .push(forecast_plot("expSmoothing", input, &s.v, *labels, l));
+            }
+            Ok(t)
         }
         Tool::MovingAverage {
             labels,
             interval,
             std_errors,
+            chart,
         } => {
             let s = single(input, *labels, l)?;
-            moving_average(&s.v, *interval, *std_errors, *labels, l)
+            let mut t = moving_average(&s.v, *interval, *std_errors, *labels, l)?;
+            if *chart {
+                t.plots
+                    .push(forecast_plot("movingAverage", input, &s.v, *labels, l));
+            }
+            Ok(t)
         }
         Tool::Histogram {
             labels,
             pareto,
             cumulative,
+            chart,
         } => {
             let data = single(input, *labels, l)?;
             let bins = match second {
                 Some(g) if !is_blank(g) => Some(single(g, *labels, l)?.v),
                 _ => None,
             };
-            Ok(histogram(&data.v, bins, *pareto, *cumulative, l))
+            let mut t = histogram(&data.v, bins, *pareto, *cumulative, l);
+            if *chart {
+                t.plots.push(frequency_plot(&t, *pareto, *cumulative, l));
+            }
+            Ok(t)
         }
         Tool::RankPercentile { by_rows, labels } => {
             Ok(rank_percentile(&split(input, *by_rows, *labels, l)?, l))
@@ -602,6 +654,9 @@ pub fn run(tool: &Tool, input: &Grid, second: Option<&Grid>, vi: bool) -> Res<Ta
             confidence,
             residuals,
             std_residuals,
+            residual_plots,
+            line_fit_plots,
+            normal_plot,
         } => regression(
             input,
             second.ok_or(AnalysisError::Shape)?,
@@ -611,6 +666,9 @@ pub fn run(tool: &Tool, input: &Grid, second: Option<&Grid>, vi: bool) -> Res<Ta
                 confidence: *confidence,
                 residuals: *residuals,
                 std_residuals: *std_residuals,
+                residual_plots: *residual_plots,
+                line_fit_plots: *line_fit_plots,
+                normal_plot: *normal_plot,
             },
             l,
         ),
@@ -742,6 +800,15 @@ impl Labels {
             "residuals" => ("Residuals", "Phần dư"),
             "stdResiduals" => ("Standardized residuals", "Phần dư chuẩn hóa"),
             "fourier" => ("Fourier Transform", "Biến đổi Fourier"),
+            "actual" => ("Actual", "Thực tế"),
+            "value" => ("Value", "Giá trị"),
+            "expSmoothing" => ("Exponential smoothing", "Làm trơn hàm mũ"),
+            "movingAverage" => ("Moving average", "Trung bình trượt"),
+            "histogram" => ("Histogram", "Biểu đồ tần số"),
+            "residualPlot" => ("Residuals by", "Phần dư theo"),
+            "fitPlot" => ("Fitted values by", "Giá trị ước lượng theo"),
+            "normalPlot" => ("Normal probability", "Xác suất chuẩn"),
+            "samplePercentile" => ("Sample percentile", "Phân vị mẫu"),
             "inverseFourier" => ("Inverse Fourier Transform", "Biến đổi Fourier ngược"),
             _ => (key, key),
         };
@@ -1623,6 +1690,78 @@ fn histogram(
     t
 }
 
+/// The input of a one-sample tool as a chart source: the cells when they stand in one column
+/// without gaps, else the numbers.
+fn input_source(g: &Grid, v: &[f64], labels: bool) -> Source {
+    let column = g.iter().all(|r| r.len() == 1) && g.len() == v.len() + usize::from(labels);
+    if column {
+        Source::Input {
+            second: false,
+            col: 0,
+            named: labels,
+        }
+    } else {
+        Source::Values(v.to_vec())
+    }
+}
+
+/// The values and their forecast, one after the other.
+fn forecast_plot(title: &'static str, g: &Grid, v: &[f64], labels: bool, l: Labels) -> Plot {
+    Plot {
+        kind: PlotKind::Lines,
+        title: l.t(title),
+        x_title: l.t("point"),
+        y_title: l.t("value"),
+        x: None,
+        series: vec![
+            PlotSeries {
+                name: l.t("actual"),
+                values: input_source(g, v, labels),
+            },
+            PlotSeries {
+                name: l.t("forecast"),
+                values: Source::Table {
+                    row: usize::from(labels),
+                    col: 0,
+                    len: v.len(),
+                },
+            },
+        ],
+    }
+}
+
+/// The frequency of each bin (sorted with `pareto`), and the cumulative share as a line.
+fn frequency_plot(t: &Table, pareto: bool, cumulative: bool, l: Labels) -> Plot {
+    let left = if pareto { t.width() / 2 } else { 0 };
+    let column = |i: usize| Source::Table {
+        row: 1,
+        col: left + i,
+        len: t.rows.len() - 1,
+    };
+    let mut series = vec![PlotSeries {
+        name: l.t("frequency"),
+        values: column(1),
+    }];
+    if cumulative {
+        series.push(PlotSeries {
+            name: l.t("cumulative"),
+            values: column(2),
+        });
+    }
+    Plot {
+        kind: if cumulative {
+            PlotKind::ColumnsAndLines
+        } else {
+            PlotKind::Columns
+        },
+        title: l.t("histogram"),
+        x_title: l.t("bin"),
+        y_title: l.t("frequency"),
+        x: Some(column(0)),
+        series,
+    }
+}
+
 fn rank_percentile(series: &[Series], l: Labels) -> Table {
     let mut table = Table::default();
     for (s_i, s) in series.iter().enumerate() {
@@ -1709,7 +1848,47 @@ fn poisson(rng: &mut Rng, lambda: f64) -> f64 {
     k
 }
 
+/// The numbers of [`RandomDist::Patterned`], the same in each of the `columns`.
+fn patterned(
+    columns: usize,
+    (from, to, step): (f64, f64, f64),
+    each: usize,
+    times: usize,
+) -> Res<Table> {
+    let steps = (to - from) / step;
+    if columns == 0 || each == 0 || times == 0 || !steps.is_finite() || steps < 0.0 {
+        return Err(AnalysisError::Param);
+    }
+    // A bound missed by rounding only (0 to 1 by 0.1) belongs to the run.
+    let last = (steps + 1e-9).floor();
+    let cells = (last + 1.0) * each as f64 * times as f64 * columns as f64;
+    if cells > MAX_OUTPUT_CELLS as f64 {
+        return Err(AnalysisError::TooLarge);
+    }
+    let run = last as usize;
+    let mut t = Table::default();
+    for _ in 0..times {
+        for i in 0..=run {
+            let x = from + step * i as f64;
+            for _ in 0..each {
+                t.push(vec![Out::Num(x); columns]);
+            }
+        }
+    }
+    Ok(t)
+}
+
 fn random(columns: usize, count: usize, seed: u64, dist: &RandomDist, input: &Grid) -> Res<Table> {
+    if let RandomDist::Patterned {
+        from,
+        to,
+        step,
+        each,
+        times,
+    } = *dist
+    {
+        return patterned(columns, (from, to, step), each, times);
+    }
     if columns == 0 || count == 0 {
         return Err(AnalysisError::Param);
     }
@@ -1774,6 +1953,8 @@ fn random(columns: usize, count: usize, seed: u64, dist: &RandomDist, input: &Gr
                     }
                     pick
                 }
+                // Has no chance in it and is returned above.
+                RandomDist::Patterned { from, .. } => from,
             };
             row.push(Out::Num(x));
         }
@@ -1803,6 +1984,7 @@ fn sampling(v: &[f64], method: SamplingMethod, seed: u64) -> Res<Table> {
     };
     Ok(Table {
         rows: out.into_iter().map(|x| vec![Out::Num(x)]).collect(),
+        plots: Vec::new(),
     })
 }
 
@@ -1814,6 +1996,9 @@ struct RegOptions {
     confidence: f64,
     residuals: bool,
     std_residuals: bool,
+    residual_plots: bool,
+    line_fit_plots: bool,
+    normal_plot: bool,
 }
 
 fn regression(y_in: &Grid, x_in: &Grid, o: &RegOptions, l: Labels) -> Res<Table> {
@@ -1950,11 +2135,12 @@ fn regression(y_in: &Grid, x_in: &Grid, o: &RegOptions, l: Labels) -> Res<Table>
     {
         t.push(coef_row(Out::Text(name.clone()), *b, Some(*se)));
     }
-    if o.residuals || o.std_residuals {
-        let y_name = match (o.labels, y_in.first().and_then(|r| r.first())) {
-            (true, Some(c)) => label_of(c),
-            _ => "Y".to_owned(),
-        };
+    let y_name = match (o.labels, y_in.first().and_then(|r| r.first())) {
+        (true, Some(c)) => label_of(c),
+        _ => "Y".to_owned(),
+    };
+    // The plots read the predicted values and the residuals from the table.
+    if o.residuals || o.std_residuals || o.residual_plots || o.line_fit_plots {
         let pred: Vec<f64> = x
             .iter()
             .map(|r| {
@@ -1980,6 +2166,7 @@ fn regression(y_in: &Grid, x_in: &Grid, o: &RegOptions, l: Labels) -> Res<Table>
             head.push(l.cell("stdResiduals"));
         }
         t.push(head);
+        let first = t.rows.len();
         for i in 0..n {
             let e = y[i] - pred[i];
             let mut row = vec![num((i + 1) as f64), num(pred[i]), num(e)];
@@ -1988,8 +2175,108 @@ fn regression(y_in: &Grid, x_in: &Grid, o: &RegOptions, l: Labels) -> Res<Table>
             }
             t.push(row);
         }
+        regression_plots(&mut t, o, &x_names, &y_name, (first, n), l);
+    }
+    if o.normal_plot {
+        normal_probability(&mut t, &y, &y_name, l);
     }
     Ok(t)
+}
+
+/// The residuals and the fitted values against each x; the residual output starts at row
+/// `out.0` of the table and has `out.1` rows.
+fn regression_plots(
+    t: &mut Table,
+    o: &RegOptions,
+    x_names: &[String],
+    y_name: &str,
+    out: (usize, usize),
+    l: Labels,
+) {
+    let column = |col: usize| Source::Table {
+        row: out.0,
+        col,
+        len: out.1,
+    };
+    let x = |col: usize| {
+        Some(Source::Input {
+            second: true,
+            col,
+            named: o.labels,
+        })
+    };
+    if o.residual_plots {
+        for (j, name) in x_names.iter().enumerate() {
+            t.plots.push(Plot {
+                kind: PlotKind::Points,
+                title: format!("{} {name}", l.t("residualPlot")),
+                x_title: name.clone(),
+                y_title: l.t("residuals"),
+                x: x(j),
+                series: vec![PlotSeries {
+                    name: l.t("residuals"),
+                    values: column(2),
+                }],
+            });
+        }
+    }
+    if o.line_fit_plots {
+        for (j, name) in x_names.iter().enumerate() {
+            t.plots.push(Plot {
+                kind: PlotKind::Points,
+                title: format!("{} {name}", l.t("fitPlot")),
+                x_title: name.clone(),
+                y_title: y_name.to_owned(),
+                x: x(j),
+                series: vec![
+                    PlotSeries {
+                        name: y_name.to_owned(),
+                        values: Source::Input {
+                            second: false,
+                            col: 0,
+                            named: o.labels,
+                        },
+                    },
+                    PlotSeries {
+                        name: format!("{} {y_name}", l.t("predicted")),
+                        values: column(1),
+                    },
+                ],
+            });
+        }
+    }
+}
+
+/// The values of y in order beside the middle of the share each takes, 100·(i − ½)/n, and their
+/// plot.
+fn normal_probability(t: &mut Table, y: &[f64], y_name: &str, l: Labels) {
+    let mut sorted = y.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    t.blank();
+    t.blank();
+    t.push(vec![l.cell("normalPlot")]);
+    t.blank();
+    t.push(vec![
+        l.cell("samplePercentile"),
+        Out::Text(y_name.to_owned()),
+    ]);
+    let row = t.rows.len();
+    let n = sorted.len();
+    for (i, v) in sorted.into_iter().enumerate() {
+        t.push(vec![num(100.0 * (i as f64 + 0.5) / n as f64), num(v)]);
+    }
+    let column = |col: usize| Source::Table { row, col, len: n };
+    t.plots.push(Plot {
+        kind: PlotKind::Points,
+        title: l.t("normalPlot"),
+        x_title: l.t("samplePercentile"),
+        y_title: y_name.to_owned(),
+        x: Some(column(0)),
+        series: vec![PlotSeries {
+            name: y_name.to_owned(),
+            values: column(1),
+        }],
+    });
 }
 
 // ------------------------------------------------------------------ Fourier analysis
@@ -2080,6 +2367,9 @@ fn fourier(g: &Grid, labels: bool, inverse: bool, l: Labels) -> Res<Table> {
     }
     Ok(t)
 }
+
+mod plots;
+pub use plots::{Place, Places, Plot, PlotKind, PlotSeries, Source};
 
 #[cfg(test)]
 mod tests;

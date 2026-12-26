@@ -34,8 +34,10 @@ mod comments;
 mod compare_cmd;
 mod datatools_cmd;
 mod drawing_insert;
+mod flash_cmd;
 mod forecast_cmd;
 mod formctl_cmd;
+mod formctl_print;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
@@ -74,6 +76,7 @@ mod sortfilter_cmd;
 mod sparkline_cmd;
 mod spell_cmd;
 mod stats_cmd;
+mod structure_undo;
 mod table_cmd;
 mod theme_file;
 mod view_cmd;
@@ -631,6 +634,8 @@ enum UndoEntry {
     Workbook(Box<Workbook>),
     /// A sort, AutoFilter or pivot step without a copy of the cells (SHEET-PERF-002).
     Light(Box<light_undo::Light>),
+    /// Inserted / deleted rows or columns: only what was removed or rewritten.
+    Structure(Box<structure_undo::Structure>),
     /// Several entries undone as one step, in the order they were recorded
     /// (a BlueScript run, CORE-SCRIPT-001).
     Group(Vec<UndoEntry>),
@@ -5340,7 +5345,14 @@ impl SheetEngine {
             (false, true) => protect::Action::DeleteColumns,
         };
         protect::check(&wb.sheets[sheet], action)?;
-        let before = Box::new(wb.clone());
+        let dim = if rows {
+            bo_sheet::calc::Dimension::Rows
+        } else {
+            bo_sheet::calc::Dimension::Cols
+        };
+        let shift = bo_sheet::shift::RefShift::new(dim, at, count, !delete);
+        structure_undo::check(&wb.sheets[sheet], shift.into())?;
+        let before = structure_undo::Before::new(wb, sheet, shift.into());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
             (true, false) => bo_sheet::ops::insert_rows(wb, sheet, at, count, adj),
@@ -5349,9 +5361,10 @@ impl SheetEngine {
             (false, true) => bo_sheet::ops::delete_cols(wb, sheet, at, count, adj),
         }
         .map_err(|e| EngineError::Sheet(e.to_string()))?;
+        let step = before.finish(wb);
         self.live.reload(wb);
         self.invalidate(Some(sheet));
-        self.push_undo(UndoEntry::Workbook(before));
+        self.push_undo(UndoEntry::Structure(Box::new(step)));
         if let Some(c) = self.collab.as_mut() {
             c.pending.push(collab::LocalStruct {
                 sheet,
@@ -5382,6 +5395,13 @@ impl SheetEngine {
                 self.sync_light(&inv, before);
                 return Ok(UndoEntry::Light(Box::new(inv)));
             }
+            UndoEntry::Structure(step) => {
+                let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                let inv = step.apply(wb);
+                self.live.reload(wb);
+                self.invalidate(None);
+                return Ok(UndoEntry::Structure(Box::new(inv)));
+            }
             e => e,
         };
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
@@ -5408,7 +5428,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 UndoEntry::Workbook(Box::new(cur))
             }
-            UndoEntry::Group(_) | UndoEntry::Light(_) => {
+            UndoEntry::Group(_) | UndoEntry::Light(_) | UndoEntry::Structure(_) => {
                 return Err(EngineError::Sheet("nested undo group".into()))
             }
         };
@@ -5591,7 +5611,21 @@ impl SheetEngine {
     /// `.xlsx` package, not encrypted; CORE-FMT-003), `slk` / `dif` / `prn` of `sheet`
     /// (CORE-FMT-004). Chart caches are refreshed
     /// from their ranges first (§21.2.2.120 `numCache`).
+    ///
+    /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
+        if !own {
+            return self.save_shown(format, sheet);
+        }
+        let swap = |e: &mut Self| e.wb.as_deref_mut().map(bo_sheet::own_view::swap_all);
+        swap(self);
+        let saved = self.save_shown(format, sheet);
+        swap(self);
+        saved
+    }
+
+    fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let locale = self.locale;
         if matches!(format, "xlsx" | "xml") {
             if let Some(wb) = self.wb.as_deref_mut() {

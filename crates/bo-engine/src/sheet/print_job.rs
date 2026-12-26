@@ -162,12 +162,14 @@ impl SheetEngine {
         if sheets.is_empty() {
             return Err(nothing());
         }
-        bo_pdf::write_pdf(
+        let images = self.media_of(&sheets);
+        bo_pdf::write_pdf_with_images(
             &DisplayList { pages: sheets },
             &self.fonts,
             &bo_pdf::PdfMeta {
                 title: Some(self.name.clone()),
             },
+            &images,
         )
         .map_err(EngineError::from)
     }

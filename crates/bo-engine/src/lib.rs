@@ -1678,7 +1678,9 @@ pub(crate) fn document_properties(
     );
     out.insert("filepath".to_owned(), name.to_owned());
     out.insert("filesize".to_owned(), size.to_string());
-    let Ok(pkg) = bo_opc::Package::read(bytes, &bo_opc::Limits::default()) else {
+    let Ok(pkg) = bo_opc::Package::read_parts(bytes, &bo_opc::Limits::default(), |n| {
+        n.to_ascii_lowercase().starts_with("/docprops/")
+    }) else {
         return out;
     };
     let text = |part: &str| {

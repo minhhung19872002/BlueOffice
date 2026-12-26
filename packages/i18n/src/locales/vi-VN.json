@@ -1487,6 +1487,10 @@
       "title": "Công thức mảng",
       "partRefused": "Ô này thuộc một công thức mảng, chỉ thay đổi được cả mảng cùng lúc. Hãy chọn đủ mọi ô của mảng để xoá, hoặc sửa công thức rồi bấm Ctrl+Shift+Enter. Bấm Esc để bỏ nội dung vừa nhập."
     },
+    "tablePart": {
+      "title": "Ô của bảng",
+      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột."
+    },
     "mergedCells": {
       "title": "Ô đã gộp",
       "part": "Không làm được với một phần của ô đã gộp. Hãy chọn cả ô gộp hoặc bỏ gộp ô trước.",
@@ -2601,6 +2605,7 @@
       "stdErrors": "Sai số chuẩn",
       "pareto": "Pareto (sắp theo tần số)",
       "cumulative": "Phần trăm tích lũy",
+      "chart": "Vẽ biểu đồ",
       "variables": "Số biến",
       "count": "Số lượng số ngẫu nhiên",
       "distribution": "Phân phối",
@@ -2610,6 +2615,7 @@
         "bernoulli": "Bernoulli",
         "binomial": "Nhị thức",
         "poisson": "Poisson",
+        "patterned": "Theo mẫu",
         "discrete": "Rời rạc"
       },
       "params": {
@@ -2619,7 +2625,12 @@
         "sd": "Độ lệch chuẩn",
         "p": "Giá trị p",
         "trials": "Số phép thử",
-        "lambda": "Lambda"
+        "lambda": "Lambda",
+        "from": "Từ",
+        "to": "Đến",
+        "step": "Bước nhảy",
+        "each": "Lặp mỗi số",
+        "times": "Lặp cả dãy"
       },
       "seed": "Hạt giống ngẫu nhiên (không bắt buộc)",
       "samplingMethod": "Phương pháp lấy mẫu",
@@ -2631,6 +2642,9 @@
       "confidenceLevel": "Mức tin cậy bổ sung",
       "residuals": "Phần dư",
       "stdResiduals": "Phần dư chuẩn hóa",
+      "residualPlots": "Biểu đồ phần dư",
+      "lineFitPlots": "Biểu đồ giá trị ước lượng",
+      "normalPlot": "Bảng và biểu đồ xác suất chuẩn",
       "inverse": "Biến đổi ngược",
       "output": "Kết quả",
       "newSheet": "Trang tính mới",
@@ -2855,7 +2869,8 @@
         "move": "Di chuyển theo ô, không đổi cỡ",
         "moveAndSize": "Di chuyển và đổi cỡ theo ô",
         "fixed": "Không di chuyển, không đổi cỡ theo ô"
-      }
+      },
+      "print": "In điều khiển này"
     },
     "cellMedia": {
       "pictureInCell": "Ảnh trong ô",
@@ -6806,6 +6821,10 @@
     "close": "Đóng",
     "nameRequired": "Hãy nhập tên.",
     "sessionNote": "Danh sách hàng, cột ẩn được giữ đến khi đóng tệp; mở lại tệp thì dạng xem chỉ áp dụng lại bộ lọc.",
+    "ownTitle": "Dạng xem riêng của trang tính",
+    "ownNotice": "Bạn đang ở dạng xem riêng: những gì bạn lọc hoặc ẩn ở đây chỉ mình bạn thấy.",
+    "ownLeave": "Rời dạng xem riêng",
+    "ownSortRefused": "Sắp xếp làm dời ô nên mọi người đều thấy. Hãy rời dạng xem riêng trước.",
     "tempTitle": "Dạng xem tạm của trang tính",
     "tempHint": "Chỉ lưu trên máy này trong phiên làm việc: thu phóng, vị trí cuộn và vùng chọn. Tệp và người cùng soạn không bị ảnh hưởng.",
     "tempSave": "Giữ dạng xem hiện tại",
@@ -9937,7 +9956,8 @@
       "foreignHint": "Tệp có truy vấn do phần mềm khác tạo ([MS-QDEFF]). BlueOffice giữ nguyên truy vấn này khi lưu nhưng không chạy được.",
       "refresh": "Làm mới",
       "edit": "Sửa",
-      "delete": "Xoá"
+      "delete": "Xoá",
+      "lostValues": "{{name}}: đã bỏ {{count}} giá trị hoặc ghi chú bạn thêm cạnh các dòng không còn trong nguồn. Hoàn tác để lấy lại."
     },
     "kinds": {
       "csv": "CSV/văn bản",
@@ -9946,7 +9966,8 @@
       "workbook": "Sổ làm việc",
       "folder": "Thư mục",
       "web": "Web",
-      "query": "Truy vấn"
+      "query": "Truy vấn",
+      "table": "Bảng"
     },
     "reload": {
       "title": "Chọn lại nguồn dữ liệu",
@@ -9999,7 +10020,22 @@
       "removeTop": "Bỏ các dòng đầu",
       "unpivot": "Bỏ xoay cột",
       "merge": "Kết hợp truy vấn",
-      "append": "Nối truy vấn"
+      "append": "Nối truy vấn",
+      "keepBottom": "Giữ các hàng cuối",
+      "removeBottom": "Bỏ các hàng cuối",
+      "reverseRows": "Đảo thứ tự hàng",
+      "transpose": "Chuyển hàng thành cột",
+      "fill": "Điền ô trống",
+      "pivot": "Xoay cột",
+      "transformText": "Sửa chữ",
+      "extractText": "Lấy một phần của chữ",
+      "mergeColumns": "Ghép cột",
+      "duplicateColumn": "Nhân đôi cột",
+      "indexColumn": "Thêm cột số thứ tự",
+      "round": "Làm tròn số",
+      "datePart": "Lấy một phần của ngày",
+      "removeErrors": "Bỏ hàng có lỗi",
+      "replaceErrors": "Thay lỗi"
     },
     "stepText": {
       "promoteHeaders": "Dòng đầu thành tiêu đề",
@@ -10022,7 +10058,22 @@
       "addColumn": "Cột {{name}} = {{formula}}",
       "keepTop": "Giữ {{count}} dòng đầu",
       "removeTop": "Bỏ {{count}} dòng đầu",
-      "removeBlankRows": "Bỏ dòng trống"
+      "removeBlankRows": "Bỏ dòng trống",
+      "keepBottom": "Giữ {{count}} hàng cuối",
+      "removeBottom": "Bỏ {{count}} hàng cuối",
+      "reverseRows": "Đảo thứ tự hàng",
+      "transpose": "Chuyển hàng thành cột",
+      "fill": "Điền ô trống {{up}}: {{columns}}",
+      "pivot": "Xoay {{column}}: {{aggregate}} của {{value}}",
+      "transformText": "{{how}}: {{columns}}",
+      "extractText": "{{column}}: {{how}}",
+      "mergeColumns": "Ghép {{columns}} thành {{name}}",
+      "duplicateColumn": "Chép {{column}} sang {{name}}",
+      "indexColumn": "Số thứ tự ở {{name}}",
+      "round": "Làm tròn {{digits}} chữ số thập phân: {{columns}}",
+      "datePart": "{{column}}: {{part}}",
+      "removeErrors": "Bỏ hàng có lỗi: {{columns}}",
+      "replaceErrors": "Thay lỗi bằng “{{value}}” ({{columns}})"
     },
     "sourceText": {
       "csv": "Nguồn: CSV {{key}}",
@@ -10125,7 +10176,12 @@
       "removeDuplicates": "Bỏ dòng trùng",
       "groupBy": "Nhóm theo…",
       "unpivot": "Bỏ xoay cột này",
-      "unpivotOthers": "Bỏ xoay các cột khác"
+      "unpivotOthers": "Bỏ xoay các cột khác",
+      "fillDown": "Điền ô trống từ trên xuống",
+      "fillUp": "Điền ô trống từ dưới lên",
+      "transformText": "Sửa chữ…",
+      "extractText": "Lấy một phần của chữ…",
+      "pivot": "Xoay cột này…"
     },
     "form": {
       "countName": "Số dòng",
@@ -10169,6 +10225,57 @@
       "query": "Không có truy vấn {{detail}}.",
       "cycle": "Truy vấn {{detail}} tự tham chiếu tới chính nó.",
       "atStep": "Bước {{step}}: {{error}}"
+    },
+    "more": {
+      "up": {
+        "label": "Lấy giá trị của ô bên dưới",
+        "yes": "từ dưới lên",
+        "no": "từ trên xuống"
+      },
+      "pivotNames": "Tên các cột mới",
+      "pivotValues": "Giá trị",
+      "aggregate": "Gộp giá trị bằng",
+      "textChange": "Cách sửa",
+      "textChanges": {
+        "trim": "Bỏ khoảng trắng hai đầu",
+        "clean": "Bỏ ký tự điều khiển",
+        "upper": "Chữ hoa",
+        "lower": "Chữ thường",
+        "proper": "Viết Hoa Từng Từ"
+      },
+      "textPart": "Phần lấy",
+      "textParts": {
+        "first": "Các ký tự đầu",
+        "last": "Các ký tự cuối",
+        "range": "Các ký tự từ một vị trí",
+        "before": "Chữ trước dấu phân cách",
+        "after": "Chữ sau dấu phân cách",
+        "afterLast": "Chữ sau dấu phân cách cuối",
+        "length": "Số ký tự"
+      },
+      "start": "Ký tự đầu tiên",
+      "count": "Số lượng",
+      "delimiter": "Dấu phân cách",
+      "optionalName": "Cột mới (để trống: sửa ngay cột này)",
+      "separator": "Chữ nối",
+      "name": "Tên mới",
+      "firstNumber": "Số đầu tiên",
+      "step": "Bước nhảy",
+      "digits": "Số chữ số thập phân",
+      "datePart": "Phần lấy",
+      "dateParts": {
+        "year": "Năm",
+        "quarter": "Quý",
+        "month": "Tháng",
+        "day": "Ngày trong tháng",
+        "weekday": "Thứ trong tuần (thứ Hai = 1)",
+        "date": "Ngày, bỏ giờ",
+        "monthStart": "Ngày đầu tháng",
+        "time": "Giờ trong ngày"
+      },
+      "value": "Giá trị (để trống: ô trống)",
+      "noneIsAll": "Cột (không chọn: tất cả)",
+      "wholeNumber": "Nhập số nguyên trong khoảng cho phép."
     }
   },
   "showRecord": {
@@ -10319,6 +10426,7 @@
       "save": "Lưu",
       "none": "Chưa có số đo hay cột tính toán nào.",
       "ok": "Không có lỗi.",
+      "goToError": "Chọn chỗ lỗi",
       "errorAt": "Lỗi ở ký tự {{pos}}: {{message}}",
       "error": "Lỗi: {{message}}",
       "suggestions": "Gợi ý",
@@ -19656,6 +19764,7 @@
       },
       "view": {
         "tempViews": "Dạng xem tạm…",
+        "ownView": "Dạng xem riêng của tôi",
         "normal": "Thường",
         "pageBreakPreview": "Xem ngắt trang",
         "pageLayout": "Bố cục trang",

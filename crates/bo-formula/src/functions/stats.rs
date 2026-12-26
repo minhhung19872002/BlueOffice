@@ -3,7 +3,7 @@
 use std::f64::consts::PI;
 
 use super::math::{ifs_mask, paired_numbers, resized_range};
-use super::{f, flatten, gather, num, numbers, opt_num, s, FnSpec, Gather, VAR};
+use super::{cell_count, f, flatten, gather, num, numbers, opt_num, s, FnSpec, Gather, VAR};
 use crate::eval::{Ctx, R};
 use crate::value::{num_eq, text_to_number, ErrorKind, Value};
 
@@ -207,7 +207,7 @@ fn averageif(ctx: &mut Ctx, args: &[Value]) -> R {
     let (mask, _) = ifs_mask(ctx, &args[..2])?;
     let target = match args.get(2) {
         Some(v) if !matches!(v, Value::Empty) => resized_range(ctx, &args[0], v)?,
-        _ => flatten(ctx, &args[0]),
+        _ => flatten(ctx, &args[0])?,
     };
     num(mean(&masked_numbers(&target, &mask))?)
 }
@@ -217,7 +217,7 @@ fn averageifs(ctx: &mut Ctx, args: &[Value]) -> R {
     if super::shape(ctx, &args[0]) != shp {
         return Err(ErrorKind::Value);
     }
-    num(mean(&masked_numbers(&flatten(ctx, &args[0]), &mask))?)
+    num(mean(&masked_numbers(&flatten(ctx, &args[0])?, &mask))?)
 }
 
 fn count(ctx: &mut Ctx, args: &[Value]) -> R {
@@ -246,10 +246,11 @@ fn counta(ctx: &mut Ctx, args: &[Value]) -> R {
 }
 
 fn countblank(ctx: &mut Ctx, args: &[Value]) -> R {
-    let mut n = 0usize;
+    // Counted from the cells that are not blank: only those of a very large area are visited.
+    let mut n = cell_count(ctx, &args[0]);
     ctx.for_each_value(&args[0], &mut |v, _| {
-        if matches!(v, Value::Empty) || matches!(v, Value::Text(s) if s.is_empty()) {
-            n += 1;
+        if !(matches!(v, Value::Empty) || matches!(v, Value::Text(s) if s.is_empty())) {
+            n = n.saturating_sub(1);
         }
     });
     Ok(Value::Number(n as f64))
@@ -301,7 +302,7 @@ fn extreme_ifs(ctx: &Ctx, args: &[Value], largest: bool) -> R {
         return Err(ErrorKind::Value);
     }
     num(extreme(
-        &masked_numbers(&flatten(ctx, &args[0]), &mask),
+        &masked_numbers(&flatten(ctx, &args[0])?, &mask),
         largest,
     ))
 }
@@ -325,7 +326,7 @@ fn mode(ctx: &mut Ctx, args: &[Value]) -> R {
 /// Numbers of a single array argument (ranges and arrays: numbers only).
 fn array_numbers(ctx: &Ctx, v: &Value) -> Result<Vec<f64>, ErrorKind> {
     let mut out = Vec::new();
-    for x in flatten(ctx, v) {
+    for x in flatten(ctx, v)? {
         match x {
             Value::Number(n) => out.push(n),
             Value::Error(e) => return Err(e),

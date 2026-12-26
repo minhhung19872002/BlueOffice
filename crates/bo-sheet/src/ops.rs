@@ -6,11 +6,12 @@
 //! breaks. Formula text is rewritten through a [`FormulaAdjuster`]
 //! (see [`crate::calc`]); with [`crate::calc::NoFormulas`] it is left unchanged.
 
+use crate::band::{Blocked, Shift};
 use crate::calc::{Dimension, FormulaAdjuster, StructuralChange};
 use crate::shift::{lost_ref, AnchorMode, RefShift};
 use bo_model::sheet::{
-    CellRef, ChartAnchor, ColInfo, ControlAnchor, ControlPlacement, PaneState, TableColumn,
-    Workbook, Worksheet, MAX_COLS, MAX_ROWS,
+    AutoFilter, CellRef, ChartAnchor, ColInfo, ControlAnchor, ControlPlacement, PaneState,
+    TableColumn, Workbook, Worksheet, MAX_COLS, MAX_ROWS,
 };
 use std::collections::BTreeMap;
 
@@ -21,6 +22,8 @@ pub enum EditError {
     NoSuchSheet,
     /// Index or count outside the sheet limits.
     OutOfRange,
+    /// Cells of an array formula or a table would be torn apart.
+    Blocked(Blocked),
 }
 
 impl std::fmt::Display for EditError {
@@ -28,6 +31,8 @@ impl std::fmt::Display for EditError {
         match self {
             EditError::NoSuchSheet => f.write_str("no such sheet"),
             EditError::OutOfRange => f.write_str("row/column index out of range"),
+            EditError::Blocked(Blocked::Array) => f.write_str("part of an array"),
+            EditError::Blocked(Blocked::Table) => f.write_str("part of a table"),
         }
     }
 }
@@ -105,7 +110,7 @@ fn structural(
         .clone();
     let m = RefShift::new(dim, at, count, insert);
     if let Some(ws) = wb.sheets.get_mut(sheet) {
-        move_sheet_content(ws, m);
+        move_sheet_content(ws, m.into(), adj);
     }
     let change = StructuralChange {
         sheet: name,
@@ -119,7 +124,9 @@ fn structural(
 }
 
 #[allow(clippy::too_many_lines)]
-fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
+fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
+    let dim = m.shift.dim;
+    crate::spill_cells::shift_arrays(ws, m);
     // Cells.
     let cells = std::mem::take(&mut ws.cells);
     ws.cells = cells
@@ -130,32 +137,17 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
         })
         .collect();
     // Row / column properties.
-    match m.dim {
-        Dimension::Rows => {
-            let rows = std::mem::take(&mut ws.rows);
-            ws.rows = rows
-                .into_iter()
-                .filter_map(|(r, info)| Some((m.index(r)?, info)))
-                .collect::<BTreeMap<_, _>>();
-        }
-        Dimension::Cols => {
-            let cols = std::mem::take(&mut ws.cols);
-            ws.cols = cols
-                .into_iter()
-                .filter_map(|c| {
-                    let (min, max) = m.span(c.min, c.max)?;
-                    Some(ColInfo { min, max, ..c })
-                })
-                .collect();
-        }
+    if m.band.is_none() {
+        move_lines(ws, m.shift);
     }
-    m.ranges(&mut ws.merges);
+    ws.merges = ws.merges.iter().filter_map(|r| m.range(*r)).collect();
     ws.merges.retain(|r| r.first != r.last);
     ws.hyperlinks = std::mem::take(&mut ws.hyperlinks)
         .into_iter()
-        .filter_map(|mut h| {
-            h.range = m.range(h.range)?;
-            Some(h)
+        .flat_map(|h| {
+            (m.parts(h.range).into_iter())
+                .map(|range| bo_model::sheet::Hyperlink { range, ..h.clone() })
+                .collect::<Vec<_>>()
         })
         .collect();
     ws.comments = std::mem::take(&mut ws.comments)
@@ -166,11 +158,19 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
         })
         .collect();
     for dv in &mut ws.data_validations {
-        m.ranges(&mut dv.sqref);
+        if let Some((rows, cols)) = m.rule(&mut dv.sqref) {
+            rebase(
+                [&mut dv.formula1, &mut dv.formula2].into_iter().flatten(),
+                (rows, cols),
+                adj,
+            );
+        }
     }
     ws.data_validations.retain(|d| !d.sqref.is_empty());
     for cf in &mut ws.conditional_formats {
-        m.ranges(&mut cf.sqref);
+        if let Some(by) = m.rule(&mut cf.sqref) {
+            rebase(cf.rules.iter_mut().flat_map(|r| &mut r.formulas), by, adj);
+        }
     }
     ws.conditional_formats.retain(|c| !c.sqref.is_empty());
     // Tables: columns inside the table are added / removed with the sheet columns.
@@ -178,8 +178,8 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
     for mut t in tables {
         let old = t.range;
         let Some(new) = m.range(old) else { continue };
-        if m.dim == Dimension::Cols {
-            let s = m;
+        if dim == Dimension::Cols {
+            let s = m.shift;
             let mut cols = Vec::with_capacity(t.columns.len());
             let mut next_id = t.columns.iter().map(|c| c.id).max().unwrap_or(0) + 1;
             let originals = t.columns.clone();
@@ -201,24 +201,128 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
         t.range = new;
         ws.tables.push(t);
     }
-    if let Some(af) = &mut ws.auto_filter {
-        match m.range(af.range) {
-            Some(new) => {
-                if m.dim == Dimension::Cols {
-                    let base_old = af.range.first.col;
-                    let base_new = new.first.col;
-                    af.columns = std::mem::take(&mut af.columns)
-                        .into_iter()
-                        .filter_map(|mut fc| {
-                            let abs = m.index(base_old + fc.col_id)?;
-                            fc.col_id = abs.checked_sub(base_new)?;
-                            Some(fc)
-                        })
-                        .collect();
-                }
-                af.range = new;
+    for af in filters(ws) {
+        move_filter(af, m);
+    }
+    // Pivot table reports (§18.10.1.49 location) move with their cells.
+    for pt in &mut ws.pivots {
+        if let Some(r) = m.range(pt.location) {
+            pt.location = r;
+        }
+    }
+    // Sparklines ([MS-XLSX] `x14:sparkline` `xm:sqref`): drawn in one cell, gone with it;
+    // a group left without sparklines is removed. Data ranges: `adjust_formulas`.
+    for g in &mut ws.sparkline_groups {
+        g.sparklines = std::mem::take(&mut g.sparklines)
+            .into_iter()
+            .filter_map(|mut sp| {
+                sp.location = m.cell(sp.location)?;
+                Some(sp)
+            })
+            .collect();
+    }
+    ws.sparkline_groups.retain(|g| !g.sparklines.is_empty());
+    // Threaded comments ([MS-XLSX] `CT_ThreadedComment/@ref`) follow their cell, like notes.
+    ws.threaded_comments = std::mem::take(&mut ws.threaded_comments)
+        .into_iter()
+        .filter_map(|mut c| {
+            c.cell = m.cell(c.cell)?;
+            Some(c)
+        })
+        .collect();
+    // Scenarios (§18.3.1 `scenarios`): changing cells follow their cells; a deleted one
+    // leaves the scenario, a scenario without changing cells is removed.
+    if let Some(sc) = &mut ws.scenarios {
+        sc.sqref = sc.sqref.iter().flat_map(|r| m.parts(*r)).collect();
+        for s in &mut sc.items {
+            s.cells = std::mem::take(&mut s.cells)
+                .into_iter()
+                .filter_map(|mut ic| {
+                    ic.cell = m.cell(ic.cell)?;
+                    Some(ic)
+                })
+                .collect();
+        }
+        sc.items.retain(|s| !s.cells.is_empty());
+        let n = sc.items.len() as u32;
+        sc.current = sc.current.filter(|&i| i < n);
+        sc.show = sc.show.filter(|&i| i < n);
+        if sc.items.is_empty() {
+            ws.scenarios = None;
+        }
+    }
+}
+
+/// The AutoFilter of the sheet, and the shared one that waits behind an own view.
+fn filters(ws: &mut Worksheet) -> impl Iterator<Item = &mut Option<AutoFilter>> {
+    let kept = ws.own_view.as_mut().map(|v| &mut v.auto_filter);
+    std::iter::once(&mut ws.auto_filter).chain(kept)
+}
+
+/// An AutoFilter follows its cells: its range, its columns and its sort state (§18.3.1.92
+/// `sortState`, §18.3.1.91 `sortCondition`).
+fn move_filter(filter: &mut Option<AutoFilter>, m: Shift) {
+    let Some(af) = filter else { return };
+    let Some(new) = m.range(af.range) else {
+        *filter = None;
+        return;
+    };
+    if m.shift.dim == Dimension::Cols && m.whole(af.range) {
+        let base_old = af.range.first.col;
+        let base_new = new.first.col;
+        af.columns = std::mem::take(&mut af.columns)
+            .into_iter()
+            .filter_map(|mut fc| {
+                let abs = m.shift.index(base_old + fc.col_id)?;
+                fc.col_id = abs.checked_sub(base_new)?;
+                Some(fc)
+            })
+            .collect();
+    }
+    af.range = new;
+    if let Some(ss) = &mut af.sort_state {
+        match m.range(ss.range) {
+            Some(r) => {
+                ss.range = r;
+                ss.conditions = std::mem::take(&mut ss.conditions)
+                    .into_iter()
+                    .filter_map(|mut sc| {
+                        sc.range = m.range(sc.range)?;
+                        Some(sc)
+                    })
+                    .collect();
             }
-            None => ws.auto_filter = None,
+            None => af.sort_state = None,
+        }
+    }
+}
+
+/// Row and column properties, frozen panes, page breaks and the objects anchored to the sheet:
+/// they belong to whole rows and columns, and stay when only the cells of a band move.
+fn move_lines(ws: &mut Worksheet, m: RefShift) {
+    match m.dim {
+        Dimension::Rows => {
+            let rows = std::mem::take(&mut ws.rows);
+            ws.rows = rows
+                .into_iter()
+                .filter_map(|(r, info)| Some((m.index(r)?, info)))
+                .collect::<BTreeMap<_, _>>();
+            if let Some(v) = &mut ws.own_view {
+                v.rows = std::mem::take(&mut v.rows)
+                    .into_iter()
+                    .filter_map(|(r, state)| Some((m.index(r)?, state)))
+                    .collect();
+            }
+        }
+        Dimension::Cols => {
+            let cols = std::mem::take(&mut ws.cols);
+            ws.cols = cols
+                .into_iter()
+                .filter_map(|c| {
+                    let (min, max) = m.span(c.min, c.max)?;
+                    Some(ColInfo { min, max, ..c })
+                })
+                .collect();
         }
     }
     // Frozen panes (§18.3.1.66 pane, state frozen / frozenSplit): the split is
@@ -245,12 +349,6 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
             if let Some(n) = m.cell(c) {
                 p.top_left_cell = Some(n.to_string());
             }
-        }
-    }
-    // Pivot table reports (§18.10.1.49 location) move with their cells.
-    for pt in &mut ws.pivots {
-        if let Some(r) = m.range(pt.location) {
-            pt.location = r;
         }
     }
     // Chart anchors (§20.5.2.33 twoCellAnchor: moves and sizes with the cells;
@@ -303,70 +401,25 @@ fn move_sheet_content(ws: &mut Worksheet, m: RefShift) {
         };
         c.anchor = m.anchor(&c.anchor, mode);
     }
-    // Sparklines ([MS-XLSX] `x14:sparkline` `xm:sqref`): drawn in one cell, gone with it;
-    // a group left without sparklines is removed. Data ranges: `adjust_formulas`.
-    for g in &mut ws.sparkline_groups {
-        g.sparklines = std::mem::take(&mut g.sparklines)
-            .into_iter()
-            .filter_map(|mut sp| {
-                sp.location = m.cell(sp.location)?;
-                Some(sp)
-            })
-            .collect();
-    }
-    ws.sparkline_groups.retain(|g| !g.sparklines.is_empty());
-    // Threaded comments ([MS-XLSX] `CT_ThreadedComment/@ref`) follow their cell, like notes.
-    ws.threaded_comments = std::mem::take(&mut ws.threaded_comments)
-        .into_iter()
-        .filter_map(|mut c| {
-            c.cell = m.cell(c.cell)?;
-            Some(c)
-        })
-        .collect();
-    // Scenarios (§18.3.1 `scenarios`): changing cells follow their cells; a deleted one
-    // leaves the scenario, a scenario without changing cells is removed.
-    if let Some(sc) = &mut ws.scenarios {
-        m.ranges(&mut sc.sqref);
-        for s in &mut sc.items {
-            s.cells = std::mem::take(&mut s.cells)
-                .into_iter()
-                .filter_map(|mut ic| {
-                    ic.cell = m.cell(ic.cell)?;
-                    Some(ic)
-                })
-                .collect();
-        }
-        sc.items.retain(|s| !s.cells.is_empty());
-        let n = sc.items.len() as u32;
-        sc.current = sc.current.filter(|&i| i < n);
-        sc.show = sc.show.filter(|&i| i < n);
-        if sc.items.is_empty() {
-            ws.scenarios = None;
-        }
-    }
-    // The AutoFilter's sort state (§18.3.1.92 `sortState`, §18.3.1.91 `sortCondition`).
-    if let Some(af) = &mut ws.auto_filter {
-        if let Some(ss) = &mut af.sort_state {
-            match m.range(ss.range) {
-                Some(r) => {
-                    ss.range = r;
-                    ss.conditions = std::mem::take(&mut ss.conditions)
-                        .into_iter()
-                        .filter_map(|mut sc| {
-                            sc.range = m.range(sc.range)?;
-                            Some(sc)
-                        })
-                        .collect();
-                }
-                None => af.sort_state = None,
-            }
-        }
-    }
     let breaks = match m.dim {
         Dimension::Rows => &mut ws.page_setup.row_breaks,
         Dimension::Cols => &mut ws.page_setup.col_breaks,
     };
     *breaks = breaks.iter().filter_map(|&b| m.index(b)).collect();
+}
+
+/// Offset the relative references of a rule's formulas: the cell they were written for goes
+/// away, and the next one takes its place.
+fn rebase<'a>(
+    formulas: impl Iterator<Item = &'a mut String>,
+    (rows, cols): (i64, i64),
+    adj: &dyn FormulaAdjuster,
+) {
+    for f in formulas {
+        if let Some(n) = adj.translate(f, rows, cols) {
+            *f = n;
+        }
+    }
 }
 
 fn new_table_column(id: u32, existing: &[TableColumn]) -> TableColumn {
@@ -394,7 +447,11 @@ fn adjust_formulas(wb: &mut Workbook, change: &StructuralChange, adj: &dyn Formu
 /// Only the band of columns (rows) of `range` moves, like the spreadsheet "Insert / Delete
 /// cells" with "shift cells down / right / up / left". References whose band lies within
 /// the moved band follow (a reference to deleted cells becomes `#REF!`); the others are
-/// kept. Merges, hyperlinks and comments inside the band move too.
+/// kept. Everything on the cells of the band moves too (merges, links, notes, comments, rules,
+/// tables, pivot reports, sparklines); a rule or link reaching out of it is split.
+///
+/// # Errors
+/// Cells outside the sheet, or an array formula, table or pivot report would be torn apart.
 pub fn shift_cells(
     wb: &mut Workbook,
     sheet: usize,
@@ -409,77 +466,20 @@ pub fn shift_cells(
         .ok_or(EditError::NoSuchSheet)?
         .name
         .clone();
-    let (r0, c0, r1, c1) = (
-        range.first.row.min(range.last.row),
-        range.first.col.min(range.last.col),
-        range.first.row.max(range.last.row),
-        range.first.col.max(range.last.col),
-    );
-    if r1 >= MAX_ROWS || c1 >= MAX_COLS {
+    if range.first.row.max(range.last.row) >= MAX_ROWS
+        || range.first.col.max(range.last.col) >= MAX_COLS
+    {
         return Err(EditError::OutOfRange);
     }
-    let (dim, at, count, band) = if down {
-        (Dimension::Rows, r0, r1 - r0 + 1, (c0, c1))
-    } else {
-        (Dimension::Cols, c0, c1 - c0 + 1, (r0, r1))
-    };
-    let m = RefShift::new(dim, at, count, insert);
-    // Inside the band: (along the move axis, across it).
-    let in_band = |c: CellRef| {
-        let across = if down { c.col } else { c.row };
-        across >= band.0 && across <= band.1
-    };
-    let in_band_range = |r: bo_model::sheet::CellRange| in_band(r.first) && in_band(r.last);
+    let m = Shift::cells(range, down, insert);
     if let Some(ws) = wb.sheets.get_mut(sheet) {
-        let cells = std::mem::take(&mut ws.cells);
-        ws.cells = cells
-            .into_iter()
-            .filter_map(|((r, c), cell)| {
-                let at = CellRef::new(r, c);
-                if !in_band(at) {
-                    return Some(((r, c), cell));
-                }
-                let n = m.cell(at)?;
-                Some(((n.row, n.col), cell))
-            })
-            .collect();
-        ws.merges = std::mem::take(&mut ws.merges)
-            .into_iter()
-            .filter_map(|r| {
-                if in_band_range(r) {
-                    m.range(r)
-                } else {
-                    Some(r)
-                }
-            })
-            .filter(|r| r.first != r.last)
-            .collect();
-        ws.hyperlinks = std::mem::take(&mut ws.hyperlinks)
-            .into_iter()
-            .filter_map(|mut h| {
-                if in_band_range(h.range) {
-                    h.range = m.range(h.range)?;
-                }
-                Some(h)
-            })
-            .collect();
-        ws.comments = std::mem::take(&mut ws.comments)
-            .into_iter()
-            .filter_map(|mut c| {
-                if in_band(c.cell) {
-                    c.move_to(m.cell(c.cell)?);
-                }
-                Some(c)
-            })
-            .collect();
+        if let Some(b) = m.blocked(ws) {
+            return Err(EditError::Blocked(b));
+        }
+        move_sheet_content(ws, m, adj);
     }
-    let change = StructuralChange {
-        sheet: name,
-        dimension: dim,
-        at,
-        count,
-        insert,
-    };
+    let band = m.band.unwrap_or((0, u32::MAX));
+    let change = m.shift.change(&name);
     adjust_formulas_with(wb, &change, &|text, host| {
         adj.adjust_band(text, host, &change, band)
     });

@@ -156,8 +156,11 @@ pub fn read_pptx(bytes: &[u8]) -> Result<Presentation> {
             // §19.2.1.34 sldIdLst
             "p:sldIdLst" => {
                 for s in c.elements() {
+                    // §19.7.13 ST_SlideId is below 2^31: a larger id is replaced when saving.
                     slide_ids.push((
-                        attr_int(s, "id").unwrap_or(0),
+                        attr_int(s, "id")
+                            .filter(|id| i32::try_from(*id).is_ok())
+                            .unwrap_or(0),
                         s.attr("r:id").unwrap_or_default().to_owned(),
                     ));
                 }
@@ -325,14 +328,15 @@ pub fn read_pptx(bytes: &[u8]) -> Result<Presentation> {
 
     // Everything not modelled stays verbatim.
     let ct = pkg.content_types().ok();
-    for p in pkg.parts() {
-        if cx.consumed.contains(&p.name.to_ascii_lowercase()) {
+    let consumed = cx.consumed;
+    for p in pkg.into_parts() {
+        if consumed.contains(&p.name.to_ascii_lowercase()) {
             continue;
         }
         pres.parts.push(RawPart {
-            name: p.name.clone(),
             content_type: ct.as_ref().and_then(|c| c.get(&p.name)).map(str::to_owned),
-            data: p.data.clone(),
+            name: p.name,
+            data: p.data,
         });
     }
     Ok(pres)

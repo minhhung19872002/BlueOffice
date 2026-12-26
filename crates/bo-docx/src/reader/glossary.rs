@@ -111,7 +111,7 @@ fn read_doc_part(
     let end = r.depth() - 1;
     loop {
         match r.read()? {
-            Event::Start(e) => match name(&e).as_slice() {
+            Event::Start(e) => match name(&e) {
                 b"docPartPr" => part.props = read_props(r)?,
                 // §17.12.6 docPartBody: block content (CT_Body).
                 b"docPartBody" => part.blocks = read_blocks(r, ctx, media, &mut None)?,
@@ -128,7 +128,7 @@ fn read_doc_part(
 fn read_props(r: &mut XmlReader<'_>) -> Result<DocPartProps> {
     let mut p = DocPartProps::default();
     children(r, |r, e, s, _| {
-        match name(e).as_slice() {
+        match name(e) {
             // §17.12.13 name
             b"name" => p.name = attr(e, b"val").unwrap_or_default(),
             // §17.12.14 style
@@ -140,7 +140,7 @@ fn read_props(r: &mut XmlReader<'_>) -> Result<DocPartProps> {
             // §17.12.3 category: name (§17.12.12) and gallery (§17.12.9).
             b"category" if s => {
                 children(r, |_, e, s, _| {
-                    match name(e).as_slice() {
+                    match name(e) {
                         b"name" => p.category = attr(e, b"val").unwrap_or_default(),
                         b"gallery" => p.gallery = attr(e, b"val").unwrap_or_default(),
                         _ => {}

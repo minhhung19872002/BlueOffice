@@ -136,6 +136,16 @@ pub fn set_col_width(ws: &mut Worksheet, m: &SheetMetrics, first: u32, last: u32
     tidy_cols(ws);
 }
 
+/// Widens column `col` to `pt` points for its contents: `bestFit` (§18.3.1.13), so that a
+/// longer number typed later widens it again.
+pub fn set_best_width(ws: &mut Worksheet, m: &SheetMetrics, col: u32, pt: f64) {
+    set_col_width(ws, m, col, col, pt);
+    for i in col_span(ws, col, col) {
+        ws.cols[i].best_fit = true;
+    }
+    tidy_cols(ws);
+}
+
 /// Sets the height of rows `first..=last` in points (0 hides them).
 pub fn set_row_height(ws: &mut Worksheet, first: u32, last: u32, pt: f64) {
     let pt = pt.clamp(0.0, 409.0);

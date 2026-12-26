@@ -242,7 +242,7 @@ pub fn create_table(
 }
 
 /// A table or defined name other than table `except` (sheet, index) uses `name`.
-fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
+pub(crate) fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
     let lower = name.to_lowercase();
     wb.sheets.iter().enumerate().any(|(si, s)| {
         s.tables

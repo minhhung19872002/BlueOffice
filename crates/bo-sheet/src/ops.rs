@@ -10,7 +10,7 @@ use crate::band::{Blocked, Shift};
 use crate::calc::{Dimension, FormulaAdjuster, StructuralChange};
 use crate::shift::{lost_ref, AnchorMode, RefShift};
 use bo_model::sheet::{
-    AutoFilter, CellRef, ChartAnchor, ColInfo, ControlAnchor, ControlPlacement, PaneState,
+    AutoFilter, Cell, CellRef, ChartAnchor, ColInfo, ControlAnchor, ControlPlacement, PaneState,
     TableColumn, Workbook, Worksheet, MAX_COLS, MAX_ROWS,
 };
 use std::collections::BTreeMap;
@@ -123,6 +123,193 @@ fn structural(
     Ok(())
 }
 
+/// Cells by position.
+pub type PlacedCells = Vec<((u32, u32), Cell)>;
+
+/// Rows deleted from a sheet and new rows put in, as one change (Subtotal): what is needed
+/// to go back, and to do it again.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RowsChange {
+    /// Rows deleted (sorted, numbers before the change).
+    pub deleted: Vec<u32>,
+    /// New rows (sorted, numbers after the change).
+    pub inserted: Vec<u32>,
+    /// Cells of the deleted rows and of rows pushed off the sheet, where they were before
+    /// the change.
+    pub removed: PlacedCells,
+}
+
+impl RowsChange {
+    /// Where row `r` is after the change (`None`: deleted, or pushed off the sheet).
+    #[must_use]
+    pub fn moved(&self, r: u32) -> Option<u32> {
+        let gone = self.deleted.partition_point(|&d| d < r);
+        if self.deleted.get(gone) == Some(&r) {
+            return None;
+        }
+        Some(nth_free(&self.inserted, r - gone as u32)).filter(|&n| n < MAX_ROWS)
+    }
+
+    /// `self` (rows deleted only) followed by `next` (rows inserted only).
+    pub(crate) fn then_insert(&mut self, next: RowsChange) {
+        debug_assert!(self.inserted.is_empty() && next.deleted.is_empty());
+        self.inserted = next.inserted;
+        let deleted = &self.deleted;
+        self.removed.extend(
+            next.removed
+                .into_iter()
+                .map(|((r, c), cell)| ((nth_free(deleted, r), c), cell)),
+        );
+        self.removed.sort_unstable_by_key(|(k, _)| *k);
+    }
+
+    /// The change that goes back, putting `cells` in the rows deleted.
+    #[must_use]
+    pub fn inverse(self) -> (RowsChange, PlacedCells) {
+        (
+            RowsChange {
+                deleted: self.inserted,
+                inserted: self.deleted,
+                removed: Vec::new(),
+            },
+            self.removed,
+        )
+    }
+
+    /// Moves the cells of a sheet; those with no place any more go to `removed`. Formula
+    /// texts stay as they are.
+    pub fn move_cells(&mut self, cells: &mut BTreeMap<(u32, u32), Cell>) {
+        let first = self.deleted.iter().chain(&self.inserted).min();
+        let Some(&first) = first else { return };
+        let below = cells.split_off(&(first, 0));
+        let mut kept = Vec::with_capacity(below.len());
+        let mut last: Option<(u32, Option<u32>)> = None;
+        for ((r, c), cell) in below {
+            let to = match last {
+                Some((row, to)) if row == r => to,
+                _ => self.moved(r),
+            };
+            last = Some((r, to));
+            match to {
+                Some(n) => kept.push(((n, c), cell)),
+                None => self.removed.push(((r, c), cell)),
+            }
+        }
+        cells.append(&mut kept.into_iter().collect());
+    }
+}
+
+/// The `n`-th row (from 0) that is not in `taken` (sorted, distinct).
+fn nth_free(taken: &[u32], n: u32) -> u32 {
+    // `taken[i] - i` rows are free above `taken[i]`.
+    let (mut lo, mut hi) = (0, taken.len());
+    while lo < hi {
+        let mid = usize::midpoint(lo, hi);
+        if taken[mid] - mid as u32 <= n {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    n + lo as u32
+}
+
+/// Inserts one empty row in front of each of `rows` (sorted row numbers before the change;
+/// a row named twice gets two): what [`insert_rows`] does for each of them from the last
+/// to the first, with one pass over the cells and the formulas. Returns the change.
+pub fn insert_row_set(
+    wb: &mut Workbook,
+    sheet: usize,
+    rows: &[u32],
+    adj: &dyn FormulaAdjuster,
+) -> Result<RowsChange, EditError> {
+    row_set(wb, sheet, rows, true, adj)
+}
+
+/// Deletes `rows` (sorted, distinct): [`delete_rows`] for each of them, in one pass.
+/// Returns the change.
+pub fn delete_row_set(
+    wb: &mut Workbook,
+    sheet: usize,
+    rows: &[u32],
+    adj: &dyn FormulaAdjuster,
+) -> Result<RowsChange, EditError> {
+    row_set(wb, sheet, rows, false, adj)
+}
+
+fn row_set(
+    wb: &mut Workbook,
+    sheet: usize,
+    rows: &[u32],
+    insert: bool,
+    adj: &dyn FormulaAdjuster,
+) -> Result<RowsChange, EditError> {
+    let mut change = RowsChange::default();
+    let Some(&last) = rows.last() else {
+        return Ok(change);
+    };
+    if last >= MAX_ROWS {
+        return Err(EditError::OutOfRange);
+    }
+    let ws = wb.sheets.get_mut(sheet).ok_or(EditError::NoSuchSheet)?;
+    let name = ws.name.clone();
+    // Cells and row settings, the large part, move once; the rest one row at a time.
+    let mut cells = std::mem::take(&mut ws.cells);
+    let mut infos = std::mem::take(&mut ws.rows);
+    for &at in rows.iter().rev() {
+        move_sheet_content(
+            ws,
+            RefShift::new(Dimension::Rows, at, 1, insert).into(),
+            adj,
+        );
+    }
+    if insert {
+        change.inserted = rows.iter().enumerate().map(|(i, r)| r + i as u32).collect();
+    } else {
+        change.deleted = rows.to_vec();
+    }
+    change.move_cells(&mut cells);
+    // Rows above the first changed one keep their place.
+    let below = infos.split_off(&rows[0]);
+    infos.append(
+        &mut below
+            .into_iter()
+            .filter_map(|(r, info)| Some((change.moved(r)?, info)))
+            .collect(),
+    );
+    ws.cells = cells;
+    ws.rows = infos;
+    move_formula_ranges(ws, true, &|mut r| {
+        r.first.row = change.moved(r.first.row)?;
+        r.last.row = change.moved(r.last.row)?;
+        Some(r)
+    });
+    adjust_formulas_with(wb, &name, &|text, host| {
+        adj.adjust_rows(text, host, &name, rows, insert)
+    });
+    Ok(change)
+}
+
+/// Shared (and with `arrays` array) formulas state their cells (§18.3.1.40 `f/@ref`): the
+/// ranges move with them.
+fn move_formula_ranges(
+    ws: &mut Worksheet,
+    arrays: bool,
+    f: &dyn Fn(bo_model::sheet::CellRange) -> Option<bo_model::sheet::CellRange>,
+) {
+    use bo_model::sheet::{CellRange, FormulaKind};
+    for formula in ws.cells.values_mut().filter_map(|c| c.formula.as_mut()) {
+        let text = match &mut formula.kind {
+            FormulaKind::Array { range } if arrays => range,
+            FormulaKind::Shared { range: Some(r), .. } => r,
+            _ => continue,
+        };
+        if let Some(new) = CellRange::parse(text).and_then(f) {
+            *text = new.to_string();
+        }
+    }
+}
+
 #[allow(clippy::too_many_lines)]
 fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
     let dim = m.shift.dim;
@@ -136,6 +323,8 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             Some(((n.row, n.col), cell))
         })
         .collect();
+    // Array formulas moved before the cells did.
+    move_formula_ranges(ws, false, &|r| m.range(r));
     // Row / column properties.
     if m.band.is_none() {
         move_lines(ws, m.shift);
@@ -437,7 +626,9 @@ fn new_table_column(id: u32, existing: &[TableColumn]) -> TableColumn {
 }
 
 fn adjust_formulas(wb: &mut Workbook, change: &StructuralChange, adj: &dyn FormulaAdjuster) {
-    adjust_formulas_with(wb, change, &|text, host| adj.adjust(text, host, change));
+    adjust_formulas_with(wb, &change.sheet, &|text, host| {
+        adj.adjust(text, host, change)
+    });
 }
 
 /// Inserts empty cells over `range` of sheet `sheet`, pushing the cells below it down
@@ -480,17 +671,17 @@ pub fn shift_cells(
     }
     let band = m.band.unwrap_or((0, u32::MAX));
     let change = m.shift.change(&name);
-    adjust_formulas_with(wb, &change, &|text, host| {
+    adjust_formulas_with(wb, &change.sheet, &|text, host| {
         adj.adjust_band(text, host, &change, band)
     });
     Ok(())
 }
 
 /// Rewrites every formula of the workbook (cells, names, validations, charts, …) with
-/// `adjust` (`None` keeps the text).
-fn adjust_formulas_with(
+/// `adjust` (`None` keeps the text) after a change of sheet `changed`.
+pub(crate) fn adjust_formulas_with(
     wb: &mut Workbook,
-    change: &StructuralChange,
+    changed: &str,
     adjust: &dyn Fn(&str, Option<&str>) -> Option<String>,
 ) {
     let apply = |text: &mut String, host: Option<&str>| {
@@ -502,7 +693,7 @@ fn adjust_formulas_with(
     // Pivot cache sources on the changed sheet (§18.10.1.98 worksheetSource ref).
     for c in &mut wb.pivot_caches {
         if let (Some(sheet), Some(r)) = (c.source_sheet.as_deref(), c.source_ref.as_mut()) {
-            if bo_formula::same_name(sheet, &change.sheet) {
+            if bo_formula::same_name(sheet, changed) {
                 apply(r, Some(sheet));
             }
         }
@@ -515,82 +706,95 @@ fn adjust_formulas_with(
         apply(&mut dn.formula, host);
     }
     for ws in &mut wb.sheets {
-        let host = ws.name.clone();
-        let host = Some(host.as_str());
-        for cell in ws.cells.values_mut() {
-            if let Some(f) = &mut cell.formula {
-                if !f.text.is_empty() {
-                    apply(&mut f.text, host);
-                }
+        adjust_sheet_formulas(ws, adjust);
+    }
+}
+
+/// The part of [`adjust_formulas_with`] for the formulas a sheet holds.
+pub(crate) fn adjust_sheet_formulas(
+    ws: &mut Worksheet,
+    adjust: &dyn Fn(&str, Option<&str>) -> Option<String>,
+) {
+    let apply = |text: &mut String, host: Option<&str>| {
+        if let Some(n) = adjust(text, host) {
+            *text = n;
+        }
+    };
+    let host = ws.name.clone();
+    let host = Some(host.as_str());
+    for cell in ws.cells.values_mut() {
+        if let Some(f) = &mut cell.formula {
+            if !f.text.is_empty() {
+                apply(&mut f.text, host);
             }
         }
-        for s in [&mut ws.print_area, &mut ws.print_titles]
+    }
+    for s in [&mut ws.print_area, &mut ws.print_titles]
+        .into_iter()
+        .flatten()
+    {
+        apply(s, host);
+    }
+    for dv in &mut ws.data_validations {
+        for s in [&mut dv.formula1, &mut dv.formula2].into_iter().flatten() {
+            apply(s, host);
+        }
+    }
+    // Chart series references (§21.2.2.215 f of tx / cat / val).
+    for s in ws
+        .charts
+        .iter_mut()
+        .flat_map(|c| &mut c.plots)
+        .flat_map(|p| &mut p.series)
+    {
+        for r in [&mut s.name_ref, &mut s.cat_ref, &mut s.val_ref]
             .into_iter()
             .flatten()
         {
-            apply(s, host);
+            apply(r, host);
         }
-        for dv in &mut ws.data_validations {
-            for s in [&mut dv.formula1, &mut dv.formula2].into_iter().flatten() {
+    }
+    for cf in &mut ws.conditional_formats {
+        for r in &mut cf.rules {
+            for s in &mut r.formulas {
                 apply(s, host);
             }
         }
-        // Chart series references (§21.2.2.215 f of tx / cat / val).
-        for s in ws
-            .charts
+    }
+    // Form control linked cells and input ranges ([MS-XLSX] `fmlaLink`, `fmlaRange`):
+    // a reference to deleted cells unlinks the control (no `#REF!` link is kept).
+    for c in &mut ws.form_controls {
+        for s in [&mut c.link, &mut c.input_range] {
+            let Some(text) = s.as_deref() else { continue };
+            if let Some(n) = adjust(text, host) {
+                *s = (!lost_ref(&n)).then_some(n);
+                c.dirty = true;
+            }
+        }
+    }
+    // Sparkline data and date ranges ([MS-XLSX] `x14:sparkline/xm:f`,
+    // `x14:sparklineGroup/xm:f`): a range whose cells are all deleted is dropped
+    // (the sparkline then draws nothing).
+    for g in &mut ws.sparkline_groups {
+        let ranges = g
+            .sparklines
             .iter_mut()
-            .flat_map(|c| &mut c.plots)
-            .flat_map(|p| &mut p.series)
-        {
-            for r in [&mut s.name_ref, &mut s.cat_ref, &mut s.val_ref]
+            .map(|sp| &mut sp.formula)
+            .chain(std::iter::once(&mut g.date_range));
+        for s in ranges {
+            let Some(text) = s.as_deref() else { continue };
+            if let Some(n) = adjust(text, host) {
+                *s = (!lost_ref(&n)).then_some(n);
+            }
+        }
+    }
+    for t in &mut ws.tables {
+        for c in &mut t.columns {
+            for s in [&mut c.calculated_formula, &mut c.totals_row_formula]
                 .into_iter()
                 .flatten()
             {
-                apply(r, host);
-            }
-        }
-        for cf in &mut ws.conditional_formats {
-            for r in &mut cf.rules {
-                for s in &mut r.formulas {
-                    apply(s, host);
-                }
-            }
-        }
-        // Form control linked cells and input ranges ([MS-XLSX] `fmlaLink`, `fmlaRange`):
-        // a reference to deleted cells unlinks the control (no `#REF!` link is kept).
-        for c in &mut ws.form_controls {
-            for s in [&mut c.link, &mut c.input_range] {
-                let Some(text) = s.as_deref() else { continue };
-                if let Some(n) = adjust(text, host) {
-                    *s = (!lost_ref(&n)).then_some(n);
-                    c.dirty = true;
-                }
-            }
-        }
-        // Sparkline data and date ranges ([MS-XLSX] `x14:sparkline/xm:f`,
-        // `x14:sparklineGroup/xm:f`): a range whose cells are all deleted is dropped
-        // (the sparkline then draws nothing).
-        for g in &mut ws.sparkline_groups {
-            let ranges = g
-                .sparklines
-                .iter_mut()
-                .map(|sp| &mut sp.formula)
-                .chain(std::iter::once(&mut g.date_range));
-            for s in ranges {
-                let Some(text) = s.as_deref() else { continue };
-                if let Some(n) = adjust(text, host) {
-                    *s = (!lost_ref(&n)).then_some(n);
-                }
-            }
-        }
-        for t in &mut ws.tables {
-            for c in &mut t.columns {
-                for s in [&mut c.calculated_formula, &mut c.totals_row_formula]
-                    .into_iter()
-                    .flatten()
-                {
-                    apply(s, host);
-                }
+                apply(s, host);
             }
         }
     }
@@ -601,7 +805,7 @@ mod tests {
     use super::*;
     use crate::calc::NoFormulas;
     use bo_model::sheet::{
-        AutoFilter, Cell, CellRange, CellValue, Comment, DataValidation, FilterColumn, Hyperlink,
+        AutoFilter, CellRange, CellValue, Comment, DataValidation, FilterColumn, Hyperlink,
         RowInfo, Table,
     };
 

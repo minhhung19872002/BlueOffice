@@ -383,36 +383,13 @@ pub(crate) fn set_utc_offset_minutes(minutes: i32) {
     UTC_OFFSET_MIN.store(minutes, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The local date (days since 1970-01-01) a host without a system clock sent last.
-static HOST_DAY: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
-
-/// `pageMasterView` of a browser names the local time (`now`, milliseconds since 1970): `std`
-/// has no clock there and asking it for the time stops the engine.
-pub(super) fn set_host_time(json: &str) {
-    #[derive(Deserialize)]
-    struct Now {
-        now: i64,
-    }
-    if let Ok(t) = serde_json::from_str::<Now>(json) {
-        HOST_DAY.store(
-            t.now.div_euclid(86_400_000),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-    }
-}
-
 /// Today's local date as `MM/DD/YYYY`, the cached text of a new date field.
 fn today_mdy() -> String {
-    date_mdy(crate::review::system_ms())
-}
-
-fn date_mdy(system_ms: Option<i64>) -> String {
-    use std::sync::atomic::Ordering::Relaxed;
-    let day = system_ms.map_or_else(
-        || HOST_DAY.load(Relaxed),
-        |ms| (ms + i64::from(UTC_OFFSET_MIN.load(Relaxed)) * 60_000).div_euclid(86_400_000),
-    );
-    let (y, m, d) = civil_from_days(day);
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs()) as i64
+        + i64::from(UTC_OFFSET_MIN.load(std::sync::atomic::Ordering::Relaxed)) * 60;
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     format!("{m:02}/{d:02}/{y}")
 }
 
@@ -1394,16 +1371,4 @@ pub(crate) fn view_out(pres: &Presentation, ed: &SlideEditor) -> Option<PageMast
         per_page: pv.per_page,
         slots,
     })
-}
-
-#[cfg(test)]
-mod clock_tests {
-    use super::{date_mdy, set_host_time};
-
-    #[test]
-    fn a_host_without_a_clock_names_the_date() {
-        set_host_time(r#"{"cmd":"pageMasterView","kind":"handout","on":true}"#);
-        set_host_time(r#"{"cmd":"pageMasterView","on":true,"now":1798243200000}"#);
-        assert_eq!(date_mdy(None), "12/26/2026");
-    }
 }

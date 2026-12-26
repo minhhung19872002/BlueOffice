@@ -91,8 +91,7 @@ export type SlideViewCommand =
   | { cmd: 'removeSection'; index: number; slides?: boolean }
   | { cmd: 'removeAllSections' }
   | { cmd: 'moveSection'; index: number; to: number }
-  /** `now`: local time (ms since 1970) for the date of a new master; a browser engine has no clock. */
-  | { cmd: 'pageMasterView'; kind?: SlidePageMasterKind; on: boolean; now?: number }
+  | { cmd: 'pageMasterView'; kind?: SlidePageMasterKind; on: boolean }
   | {
       cmd: 'pageMasterElements';
       header?: boolean;

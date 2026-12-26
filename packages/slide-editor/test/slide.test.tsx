@@ -357,7 +357,13 @@ function fakePlatform() {
           st.sel = [];
           st.modified = true;
           break;
+        // Settings and queries leave the deck as it is.
         case 'state':
+        case 'setIdentity':
+        case 'autoCorrect':
+        case 'shapeBoxes':
+        case 'slideOutline':
+        case 'slideSpelling':
           break;
         case 'setTransition':
           st.transition =

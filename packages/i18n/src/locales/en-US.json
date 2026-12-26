@@ -2907,6 +2907,14 @@
       "formatPicture": "Format Picture"
     }
   },
+  "unsaved": {
+    "title": "Unsaved Changes",
+    "prompt": "Do you want to save the changes you made to “{{name}}”?",
+    "detail": "Your changes will be lost if you don’t save them.",
+    "save": "&Save",
+    "dontSave": "Do&n’t Save",
+    "cancel": "Cancel"
+  },
   "recovery": {
     "pane": "Document Recovery",
     "title": "An unsaved autosave of “{{name}}” is available.",

@@ -45,6 +45,7 @@ import {
   registerAiCommands,
   useBlueAi,
   translatedName,
+  useLeave,
   useTranslate,
   thesaurusMenuEntry,
   useThesaurus,
@@ -81,6 +82,7 @@ import {
   translateDeckTexts,
   translateSelectedShapes,
 } from './translate';
+import { TypedText, useTypedPart } from './typedText';
 import { SLIDE_AI_COMMANDS, slideAiFeatures } from './slideAi';
 import { slideReplaceWord, slideWordAtCaret, wordInText } from './thesaurus';
 import {
@@ -1201,9 +1203,15 @@ function SlideEditorInner({
     platform.window.setTitle(t('appTitle.slide'));
   }, [platform, t]);
 
+  // Asks about unsaved changes before another deck takes the place of this one.
+  const leaving = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   useEffect(() => {
     const un = platform.shell.onOpenRequest(
-      (f) => void load(f.bytes, f.name, undefined, false, f.path).catch(fail),
+      (f) =>
+        void leaving
+          .current()
+          .then((ok) => (ok ? load(f.bytes, f.name, undefined, false, f.path) : undefined))
+          .catch(fail),
     );
     return un;
   }, [platform, load, fail]);
@@ -2051,6 +2059,13 @@ function SlideEditorInner({
     setNotesDraft(null);
     if (text !== (edit?.notes ?? '')) run({ cmd: 'setNotes', slide: current, text });
   }, [notesDraft, edit, current, run]);
+  // Notes and outline text typed but not sent yet: Save, print and closing send it first.
+  const [typed] = useState(() => new TypedText());
+  useTypedPart(typed, {
+    pending: () =>
+      notesDraft !== null && fromEditorText(notesDraft) !== (ctrl.last?.notes ?? edit?.notes ?? ''),
+    send: () => run({ cmd: 'setNotes', slide: current, text: fromEditorText(notesDraft ?? '') }),
+  });
 
   // The native colour input is found by id (registry commands run outside render).
   const pickColor = useCallback(
@@ -2572,6 +2587,7 @@ function SlideEditorInner({
         setNewDeck(false);
         platform.window.setTitle(`${saved.name} — ${t('app.slide')}`);
         await engine.markSaved();
+        platform.window.leave?.saved();
         await ctrl.run({ cmd: 'state' });
         setStatus(t('slideEditor.saved', { name: saved.path }));
       };
@@ -2613,6 +2629,19 @@ function SlideEditorInner({
     },
     [ctrl, fileName, deckVariant, t, platform, engine, saveTarget],
   );
+  const { mayLeave, dialog: leaveDialog } = useLeave(platform, t, {
+    name: newDeck ? deckBase(fileName) : fileName,
+    changed: () => count > 0 && (ctrl.last?.modified ?? false),
+    typing: () => typed.pending,
+    idle: () => {
+      typed.send();
+      return ctrl.idle();
+    },
+    save: () => saveDeck().catch(fail),
+  });
+  useEffect(() => {
+    leaving.current = mayLeave;
+  });
   /** Save as the type picked in the "Save as" dialog. */
   const saveAsTypeChosen = useCallback(
     async (ext: string) => {
@@ -2847,6 +2876,7 @@ function SlideEditorInner({
       shortcut: 'Ctrl+N',
       run: () =>
         guard(async () => {
+          if (!(await mayLeave())) return;
           await ctrl.idle();
           await engine.init();
           const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang });
@@ -2868,7 +2898,7 @@ function SlideEditorInner({
             // Flat OPC (CORE-FMT-003).
             ...webOpenExtensions('slide'),
           ]);
-          if (f) await load(f.bytes, f.name, undefined, false, f.path);
+          if (f && (await mayLeave())) await load(f.bytes, f.name, undefined, false, f.path);
         }),
     });
     reg.register({
@@ -2882,7 +2912,7 @@ function SlideEditorInner({
       isEnabled: () => !!templateFile,
       run: () =>
         guard(async () => {
-          if (templateFile)
+          if (templateFile && (await mayLeave()))
             await load(templateFile.bytes, templateFile.name, undefined, true, templateFile.path);
         }),
     });
@@ -7438,6 +7468,7 @@ function SlideEditorInner({
       {readAloud.bar}
       {dictation.bar}
       {translate.pane}
+      {leaveDialog}
     </BlueFluentProvider>
   );
 }

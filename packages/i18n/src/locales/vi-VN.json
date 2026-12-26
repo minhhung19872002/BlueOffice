@@ -2907,6 +2907,14 @@
       "formatPicture": "Định dạng hình ảnh"
     }
   },
+  "unsaved": {
+    "title": "Thay đổi chưa lưu",
+    "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
+    "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
+    "save": "&Lưu",
+    "dontSave": "&Không lưu",
+    "cancel": "Huỷ"
+  },
   "recovery": {
     "pane": "Khôi phục tài liệu",
     "title": "Có bản tự lưu chưa được lưu của “{{name}}”.",

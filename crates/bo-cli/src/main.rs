@@ -1289,9 +1289,8 @@ fn run_convert(
     }
     // CORE-FMT-001: a theme file from the input's theme part.
     if to == "thmx" {
-        let theme = bo_engine::theme_file::theme_xml_of(&bytes)
-            .ok_or("the input has no theme part (§14.2.7)")?;
-        let data = bo_engine::variant::thmx_package(&theme)?;
+        let data = bo_engine::variant::thmx_of(&bytes)
+            .ok_or("the input has no theme part (§14.2.7)")??;
         let out = out.unwrap_or_else(|| input.with_extension("thmx"));
         write_file(&out, &data)?;
         println!("{} ({} bytes)", out.display(), data.len());

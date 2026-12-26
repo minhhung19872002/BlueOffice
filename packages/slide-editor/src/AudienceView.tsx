@@ -28,9 +28,11 @@ export function AudienceView({ platform, channel }: AudienceViewProps) {
   // Closing the editor releases the decoded pictures (CORE-PERF-001).
   useEffect(() => () => images.clear(), [images]);
   const [info, setInfo] = useState<DocInfo | null>(null);
-  const cache = useMemo(() => new ShowCache(engine), [engine]);
   const [show, setShow] = useState({ slide: 0, black: false, ended: false });
   const [tools, setTools] = useState<AudienceTools | null>(null);
+  // While the show is recorded, a slide plays without its earlier recording.
+  const recording = tools?.recording ?? false;
+  const cache = useMemo(() => new ShowCache(engine, '', recording), [engine, recording]);
   const [pos, setPos] = useState<ShowPos & { from: number | null }>({
     slide: 0,
     click: 0,

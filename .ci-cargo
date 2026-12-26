@@ -1,0 +1,4 @@
+web: lint
+web: typecheck
+web: --filter=!@blueoffice/e2e -r test
+windows: clippy -p bo-savefile -p bo-gpu-win -p bo-native-win -p bo-desktop --all-targets --keep-going -- -D warnings

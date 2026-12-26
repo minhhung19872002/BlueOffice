@@ -612,6 +612,7 @@ dependencies = [
  "bo-gpu-win",
  "bo-raster",
  "bo-render",
+ "bo-savefile",
  "bo-sign",
  "bo-winchrome",
  "rand 0.8.8",
@@ -843,6 +844,7 @@ dependencies = [
  "bo-pdfread",
  "bo-raster",
  "bo-render",
+ "bo-savefile",
  "bo-text",
  "bo-ui",
  "png",
@@ -973,6 +975,13 @@ dependencies = [
  "bo-text",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "bo-savefile"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

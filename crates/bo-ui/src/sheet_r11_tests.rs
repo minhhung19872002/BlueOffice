@@ -440,3 +440,29 @@ fn typing_phases_on_a_big_sheet() {
         w.prepare(&mut store).expect("grid");
     });
 }
+
+#[test]
+fn closing_enters_the_typed_cell_and_keeps_a_refused_entry() {
+    let mut w = window();
+    let v = w.view_mut();
+    v.mark_saved();
+    assert!(v.commit_entry(), "nothing is typed");
+    assert!(!v.modified());
+    v.edit_with("typed", &Fixed);
+    assert!(v.commit_entry());
+    assert!(v.modified() && !v.editing());
+    v.edit_with("=SUM(", &Fixed);
+    assert!(!v.commit_entry(), "not a formula");
+    assert!(v.editing(), "the text stays to be corrected");
+    w.take_requests();
+    for id in ["file.save", "file.saveAs"] {
+        assert!(w.action(id, &Fixed));
+        assert!(w.take_requests().is_empty() && w.view().editing(), "{id}");
+        w.view_mut().cancel_edit();
+        w.view_mut().edit_with("5", &Fixed);
+        assert!(w.action(id, &Fixed));
+        assert_eq!(w.take_requests().len(), 1);
+        assert!(!w.view().editing(), "{id}");
+        w.view_mut().edit_with("=SUM(", &Fixed);
+    }
+}

@@ -1,0 +1,4 @@
+windows: test -p bo-native-win -p bo-savefile --no-fail-fast
+linux: test -p bo-ui -p bo-savefile --no-fail-fast
+windows: test -p bo-desktop --no-fail-fast
+windows: clippy -p bo-savefile -p bo-ui -p bo-native-win -p bo-desktop --all-targets --keep-going -- -D warnings

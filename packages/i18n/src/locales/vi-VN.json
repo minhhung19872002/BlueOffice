@@ -2913,7 +2913,8 @@
     "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
     "save": "&Lưu",
     "dontSave": "&Không lưu",
-    "cancel": "Huỷ"
+    "cancel": "Huỷ",
+    "failed": "Chưa lưu được tệp “{{name}}”: {{error}}"
   },
   "recovery": {
     "pane": "Khôi phục tài liệu",
@@ -7991,6 +7992,7 @@
   },
   "fileVariants": {
     "changedElsewhere": "Tệp đã bị chương trình khác thay đổi sau khi mở. Hãy lưu bản của bạn với tên khác.",
+    "savedInPlace": "Đã lưu “{{name}}”. Thư mục này không cho thay thế tệp nên tệp được ghi trực tiếp; nếu bị gián đoạn khi đang lưu, tệp có thể hỏng.",
     "cannotReplace": "Không ghi được vào tệp (chỉ đọc, đang mở ở chương trình khác, hoặc đã bị chuyển đi). Hãy chọn nơi lưu.",
     "saveAsTitle": "Lưu thành",
     "type": "Kiểu tệp",

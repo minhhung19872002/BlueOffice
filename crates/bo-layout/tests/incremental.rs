@@ -5,12 +5,14 @@
 
 use bo_layout::{
     layout_document_with, IncrementalLayout, LayoutCache, LayoutOptions, LineSource, Page,
+    RevisionView,
 };
 use bo_model::change::BlockChanges;
 use bo_model::{
-    AbstractNum, Alignment, Anchor, Block, Cell, CellProps, Columns, Document, Emu, HalfPoints,
-    HeaderFooter, Image, Level, Num, NumFormat, NumRef, Numbering, ParaProps, Paragraph, Row,
-    RowProps, Run, RunContent, RunProps, Section, SectionBreak, Table, Twips, Wrap,
+    AbstractNum, Alignment, Anchor, Block, Cell, CellProps, Columns, DocGrid, DocGridType,
+    Document, Emu, HalfPoints, HeaderFooter, Image, Level, Num, NumFormat, NumRef, Numbering,
+    PageVAlign, ParaProps, Paragraph, RevMark, RevisionInfo, Row, RowProps, Run, RunContent,
+    RunProps, Section, SectionBreak, Table, TableFloat, Twips, Wrap,
 };
 use bo_text::FontManager;
 use proptest::prelude::*;
@@ -275,6 +277,11 @@ fn edit() -> impl Strategy<Value = Edit> {
 
 /// Apply `e` to `doc`, recording the change.
 fn apply(doc: &mut Document, e: &Edit, changes: &mut BlockChanges) {
+    apply_with(doc, e, changes, block);
+}
+
+/// [`apply`] with the blocks made by `block`.
+fn apply_with(doc: &mut Document, e: &Edit, changes: &mut BlockChanges, block: fn(Spec) -> Block) {
     let lens: Vec<usize> = doc.sections.iter().map(|s| s.blocks.len()).collect();
     let total: usize = lens.iter().sum();
     let locate = |i: usize, insert: bool| -> (usize, usize) {
@@ -316,6 +323,12 @@ fn apply(doc: &mut Document, e: &Edit, changes: &mut BlockChanges) {
     }
 }
 
+/// 64 random cases, or `PROPTEST_CASES` of them for a longer search.
+fn cases() -> u32 {
+    let n = std::env::var("PROPTEST_CASES");
+    n.ok().and_then(|n| n.parse().ok()).unwrap_or(64)
+}
+
 /// What a page draws: its JSON without the paragraph ids of lines.
 fn visual(p: &Page) -> String {
     let mut p = p.clone();
@@ -326,7 +339,7 @@ fn visual(p: &Page) -> String {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: cases(), ..ProptestConfig::default() })]
 
     #[test]
     fn random_edits_match_full_layout(
@@ -363,6 +376,231 @@ proptest! {
                 }
             }
         }
+    }
+}
+
+/// Blocks of [`rich_edits_match_full_layout`]: what [`block`] has not — tracked changes,
+/// long notes, right-to-left text, column breaks and floating tables.
+fn rich_block(s: Spec) -> Block {
+    let mut b = block(Spec {
+        kind: s.kind % 26,
+        ..s
+    });
+    let rev = |moved: bool| {
+        Some(RevMark {
+            info: RevisionInfo {
+                id: s.seed as i32,
+                author: ["An", "Binh"][(s.seed % 2) as usize].into(),
+                date: None,
+            },
+            moved,
+        })
+    };
+    if let Block::Table(t) = &mut b {
+        // §17.4.58 tblpPr: from the text, the margin or the page; over or under others.
+        if !s.seed.is_multiple_of(4) {
+            t.props.float = Some(TableFloat {
+                left_from_text: Twips(141),
+                right_from_text: Twips(141),
+                horz_anchor: [None, Some("margin".into()), Some("page".into())]
+                    [(s.seed % 3) as usize]
+                    .clone(),
+                vert_anchor: [
+                    Some("text".into()),
+                    Some("text".into()),
+                    Some("page".into()),
+                ][(s.seed / 3 % 3) as usize]
+                    .clone(),
+                x: Twips((s.seed * 13 % 5000) as i32),
+                y: Twips((s.seed * 29 % 9000) as i32 / if s.seed / 3 % 3 == 2 { 1 } else { 8 }),
+                ..Default::default()
+            });
+            t.grid = vec![Twips(1800), Twips(1800)];
+            if s.seed.is_multiple_of(5) {
+                t.props.overlap = Some("never".into());
+            }
+        }
+        return b;
+    }
+    let Block::Paragraph(p) = &mut b else {
+        return b;
+    };
+    let run = |t: String, props: RunProps| Run::text(t, props);
+    match s.kind {
+        26 => p.runs.push(run(
+            format!(" {}", text(s.seed + 1, 12)),
+            RunProps {
+                ins: rev(s.seed.is_multiple_of(3)),
+                ..Default::default()
+            },
+        )),
+        27 | 28 => p.runs.insert(
+            0,
+            run(
+                format!("{} ", text(s.seed + 2, s.words / 2 + 1)),
+                RunProps {
+                    del: rev(s.seed.is_multiple_of(3)),
+                    ..Default::default()
+                },
+            ),
+        ),
+        // §17.13.5.15 / §17.13.5.20: the paragraph mark itself is deleted or inserted.
+        29 => p.props.mark_del = rev(false),
+        30 => p.props.mark_ins = rev(false),
+        // A whole paragraph deleted, with the note it refers to.
+        31 => {
+            p.props.mark_del = rev(false);
+            for r in &mut p.runs {
+                r.props.del = rev(false);
+                r.content.push(RunContent::FootnoteRef(3));
+            }
+        }
+        32 | 33 => p.runs[0]
+            .content
+            .push(RunContent::FootnoteRef(3 + (s.seed % 4) as i32)),
+        34 => {
+            p.props.bidi = Some(true);
+            p.runs.push(run(
+                " שלום עולם (12) ".into(),
+                RunProps {
+                    rtl: Some(true),
+                    ..Default::default()
+                },
+            ));
+        }
+        35 => p.runs[0].content.push(RunContent::ColumnBreak),
+        _ => {}
+    }
+    b
+}
+
+fn rich_spec() -> impl Strategy<Value = Spec> {
+    let kind = prop_oneof![1 => 0u8..26, 2 => 21u8..36];
+    (kind, 0u32..1000, 0u32..90).prop_map(|(kind, seed, words)| Spec { kind, seed, words })
+}
+
+/// The document of [`document`] made of rich blocks: up to three columns, long notes, a
+/// character grid (§17.6.5 docGrid).
+fn rich_document(specs: &[Spec], split: usize, variant: u8) -> Document {
+    let mut d = document(specs, split, variant);
+    let split = split.min(specs.len());
+    d.sections[0].blocks = specs[..split].iter().map(|s| rich_block(*s)).collect();
+    d.sections[1].blocks = specs[split..].iter().map(|s| rich_block(*s)).collect();
+    if variant & 8 == 8 {
+        d.sections[0].columns = Columns::equal(3, Twips(360));
+    }
+    if variant & 16 == 16 {
+        d.sections[1].layout.doc_grid = Some(DocGrid {
+            kind: [DocGridType::SnapToChars, DocGridType::LinesAndChars][split % 2],
+            line_pitch: Twips(360),
+            char_space: 2000,
+        });
+    }
+    // Lines moved once the page is complete: vertical alignment, mirrored margins.
+    if variant & 32 == 32 {
+        d.sections[split % 2].layout.v_align =
+            [PageVAlign::Center, PageVAlign::Both, PageVAlign::Bottom][split % 3];
+    }
+    if variant & 64 == 64 {
+        d.pages.mirror_margins = true;
+    }
+    for id in 3..7 {
+        let words = [4, 40, 160, 700][(id - 3) as usize];
+        d.footnotes
+            .insert(id, note(&format!(" {}", text(id as u32, words))));
+    }
+    d
+}
+
+fn rich_edit() -> impl Strategy<Value = Edit> {
+    prop_oneof![
+        4 => (any::<usize>(), rich_spec()).prop_map(|(i, s)| Edit::Replace(i, s)),
+        3 => (any::<usize>(), rich_spec()).prop_map(|(i, s)| Edit::Insert(i, s)),
+        2 => any::<usize>().prop_map(Edit::Delete),
+    ]
+}
+
+/// The views of tracked changes (deletions struck through, in balloons, final, original).
+fn rich_options(view: u8) -> LayoutOptions {
+    let mut o = LayoutOptions::default();
+    match view {
+        1 => o.marks.deletions_in_balloons = true,
+        2 => o.view = RevisionView::Final,
+        3 => o.view = RevisionView::Original,
+        _ => {}
+    }
+    o
+}
+
+/// Run `steps` on the document and compare every state with a full layout. A layout that
+/// takes longer than ten seconds counts as a failure (a few pages take milliseconds).
+fn check_rich(
+    specs: &[Spec],
+    split: usize,
+    variant: u8,
+    view: u8,
+    steps: &[Vec<Edit>],
+) -> Result<(), TestCaseError> {
+    let mut fm = fonts();
+    let opts = rich_options(view);
+    let mut doc = rich_document(specs, split, variant);
+    let mut inc = IncrementalLayout::new();
+    let mut cache = LayoutCache::new();
+    let everything = BlockChanges::everything();
+    inc.update(&doc, &mut fm, &mut cache, opts, &everything)
+        .unwrap();
+    for (k, step) in steps.iter().enumerate() {
+        let before: Vec<String> = inc.document().pages.iter().map(visual).collect();
+        let mut changes = BlockChanges::default();
+        for e in step {
+            apply_with(&mut doc, e, &mut changes, rich_block);
+        }
+        let t = std::time::Instant::now();
+        let dirty = inc
+            .update(&doc, &mut fm, &mut cache, opts, &changes)
+            .unwrap();
+        if std::env::var_os("BO_LAYOUT_TRACE").is_some() {
+            println!(
+                "{:?} {} ms, {} pages",
+                inc.last_update(),
+                t.elapsed().as_millis(),
+                inc.document().pages.len()
+            );
+        }
+        prop_assert!(t.elapsed().as_secs() < 10, "step {} is slow", k);
+        let full = layout_document_with(&doc, &mut fm, &mut LayoutCache::new(), opts).unwrap();
+        prop_assert_eq!(
+            inc.document().pages.len(),
+            full.pages.len(),
+            "pages after step {}",
+            k
+        );
+        for (i, p) in full.pages.iter().enumerate() {
+            let want = serde_json::to_string(p).unwrap();
+            let got = serde_json::to_string(&inc.document().pages[i]).unwrap();
+            prop_assert_eq!(&got, &want, "page {} after step {} {:?}", i, k, step);
+            if before.get(i) != Some(&visual(p)) {
+                prop_assert!(dirty.contains(&i), "page {} changed but not reported", i);
+            }
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases(), ..ProptestConfig::default() })]
+
+    /// Columns, notes longer than a page, floating tables, tracked changes in every view,
+    /// right-to-left text and character grids.
+    #[test]
+    fn rich_edits_match_full_layout(
+        specs in prop::collection::vec(rich_spec(), 5..45),
+        split in 0usize..45,
+        variant in 0u8..128,
+        view in 0u8..4,
+        steps in prop::collection::vec(prop::collection::vec(rich_edit(), 1..3), 1..5),
+    ) {
+        check_rich(&specs, split, variant, view, &steps)?;
     }
 }
 

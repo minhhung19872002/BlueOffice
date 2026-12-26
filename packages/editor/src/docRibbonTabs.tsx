@@ -1156,6 +1156,20 @@ export function searchOnlyTab(c: DocRibbonContext): RibbonTab {
         ],
       },
       {
+        // They have a key, a dialog or a place in a menu only.
+        id: 'font',
+        label: t('ribbon.groups.font'),
+        items: [
+          item('format.allCaps', 'commands.format.allCaps', null),
+          item('format.smallCaps', 'commands.format.smallCaps', null),
+          item('format.doubleUnderline', 'commands.format.doubleUnderline', null),
+          item('format.phoneticGuide', 'commands.format.phoneticGuide', null),
+          item('format.combineChars', 'commands.format.combineChars', null),
+          item('format.encloseChars', 'commands.format.encloseChars', null),
+          item('insert.columnBreak', 'commands.insert.columnBreak', null),
+        ],
+      },
+      {
         // On the status bar, and in File › Options.
         id: 'appearance',
         label: t('ribbon.groups.appearance'),

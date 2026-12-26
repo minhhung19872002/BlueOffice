@@ -1378,6 +1378,8 @@ function EditorInner({
         splitView.current?.setMathMarks(m ?? null);
       },
       scrollToStart: () => activeView()?.scrollToStart(),
+      screenStep: (down) => activeView()?.screenStep(down) ?? null,
+      scrollToY: (top) => activeView()?.scrollToY(top),
       setObjectHandles: (frame, sizes) => {
         v.setObjectHandles(frame, sizes);
         splitView.current?.setObjectHandles(frame, sizes);

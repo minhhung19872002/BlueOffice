@@ -229,3 +229,73 @@ fn an_object_in_the_text_line_has_no_wrap_points() {
     assert!(r["drawingPoints"].is_null());
     assert_eq!(points(&mut e, "outline").len(), 4);
 }
+
+/// `xml` whose one outline path does not say its size (§20.1.9.15 path@w/@h).
+fn without_path_size(xml: &str) -> String {
+    let (head, tail) = xml
+        .split_once("<a:path w=\"")
+        .expect("a path with its size");
+    let mut rest = tail.splitn(4, '"');
+    let (_w, h, _h) = (rest.next(), rest.next(), rest.next());
+    assert_eq!(h, Some(" h="));
+    let out = format!("{head}<a:path{}", rest.next().expect("the path"));
+    assert!(!out.contains("<a:path w="));
+    out
+}
+
+/// The numbers of a drawn page.
+fn numbers(json: &str) -> Vec<f64> {
+    json.split(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | 'e')))
+        .filter_map(|n| n.parse().ok())
+        .collect()
+}
+
+/// The coordinates of a path without a size of its own are EMU: with those of a path as large
+/// as its shape, it is the same outline.
+#[test]
+fn a_path_without_a_size_is_in_the_units_of_the_shape() {
+    let mut e = with_shape("rect");
+    let old = points(&mut e, "outline");
+    let step =
+        json!({"kind": "move", "path": 0, "point": 0, "x": old[0][0] - 20.0, "y": old[0][1] + 5.0});
+    edit(&mut e, "outline", &step);
+    ok(
+        &mut e,
+        &json!({"cmd": "setDrawingLayout", "wrap": "square"}),
+    );
+    let mut sized = reopened(&mut e);
+    let want = points(&mut sized, "outline");
+
+    let bytes = e.save_docx().expect("save");
+    let mut pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).expect("package");
+    let part = "/word/document.xml";
+    let xml = String::from_utf8(pkg.part(part).expect("body").data.clone()).expect("utf-8");
+    pkg.put_part(part, without_path_size(&xml).into_bytes());
+    let mut bare = Engine::with_bundled_fonts();
+    bare.open(&pkg.write().expect("write"), "s.docx")
+        .expect("open");
+    // Drawn the same,
+    let (a, b) = (
+        numbers(&sized.page_json(0).expect("page")),
+        numbers(&bare.page_json(0).expect("page")),
+    );
+    assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(&b) {
+        assert!((a - b).abs() < 0.05, "{a} {b}");
+    }
+    // with its points in the same places,
+    select(&mut bare);
+    let got = points(&mut bare, "outline");
+    assert!(same(&got, &want), "{got:?} {want:?}");
+    // and a moved point goes where it is put.
+    let to = [want[2][0] + 30.0, want[2][1] + 12.0];
+    edit(
+        &mut bare,
+        "outline",
+        &json!({"kind": "move", "path": 0, "point": 2, "x": to[0], "y": to[1]}),
+    );
+    let mut want = want;
+    want[2] = to;
+    let got = points(&mut bare, "outline");
+    assert!(same(&got, &want), "{got:?} {want:?}");
+}

@@ -379,3 +379,4 @@ export {
   type DrawState,
   type ReplayStroke,
 } from './draw/inkTools';
+export { AutoCorrectDialog, autoCorrectCommand, loadAutoCorrect } from './AutoCorrectDialog';

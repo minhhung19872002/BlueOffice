@@ -17,6 +17,7 @@ pub mod action;
 pub mod album;
 pub mod anim_build;
 pub mod anim_text;
+mod autocorrect;
 pub mod background;
 pub mod build;
 pub mod chart;
@@ -28,6 +29,7 @@ pub mod comments;
 pub mod connect;
 mod cover;
 pub mod designer;
+mod duplicate;
 pub mod effects;
 mod fill_placeholder;
 mod font_scale;
@@ -99,8 +101,6 @@ use text::{Align, FormatState, TextFormat};
 
 /// Hit-test tolerance in points (thin lines stay clickable).
 const HIT_TOLERANCE: f64 = 3.0;
-/// Offset of duplicated shapes, in points.
-const DUPLICATE_OFFSET: f64 = 12.0;
 
 /// The selection: current slide and selected shape ids (`cNvPr@id`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,6 +128,18 @@ pub enum Transform {
     },
     /// Drag a resize handle by (dx, dy) points.
     Resize {
+        /// Which handle is dragged.
+        handle: HandleKind,
+        /// Horizontal drag distance in points.
+        dx: f64,
+        /// Vertical drag distance in points.
+        dy: f64,
+        /// Keep the aspect ratio (Shift held).
+        #[serde(default)]
+        keep_aspect: bool,
+    },
+    /// Drag a resize handle with the centre of the selection staying in place (Ctrl held).
+    ResizeCenter {
         /// Which handle is dragged.
         handle: HandleKind,
         /// Horizontal drag distance in points.
@@ -326,7 +338,8 @@ pub enum SlideCommand {
     },
     /// Delete the selected shapes.
     Delete,
-    /// Duplicate the selected shapes (offset by 12 points).
+    /// Duplicate the selected shapes (offset by 12 points, or by as much as the copies made
+    /// before were moved).
     Duplicate,
     /// Change the z-order of the selected shapes.
     ZOrder {
@@ -1527,6 +1540,12 @@ pub struct SlideEditResult {
     /// Answer of `textures`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub textures: Vec<textures::Texture>,
+    /// Answer of `autoCorrect`: the options in force.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub autocorrect: Option<Box<bo_edit::AutoCorrectOptions>>,
+    /// The AutoCorrect rule applied after the typed character (an undo step of its own).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corrected: Option<bo_edit::autocorrect::Rule>,
 }
 
 /// System clipboard content of a copy: plain text and a PNG (base64).
@@ -1590,6 +1609,10 @@ pub struct SlideEditor {
     zoom_seen: std::collections::HashMap<String, u64>,
     /// What the format painter took (`copyFormat`).
     painter: Option<Painter>,
+    /// The copies `duplicate` made last, while they stay selected.
+    duplicated: Option<duplicate::Copies>,
+    /// Corrections made while typing.
+    corrections: autocorrect::Corrections,
     /// Review > Hide Ink: ink content parts are left out of the slides, thumbnails and the
     /// show (a view setting, not saved).
     pub(crate) hide_ink: bool,
@@ -2396,7 +2419,18 @@ fn plan(
             dx,
             dy,
             keep_aspect,
+        }
+        | Transform::ResizeCenter {
+            handle,
+            dx,
+            dy,
+            keep_aspect,
         } => {
+            let resize_box = if matches!(t, Transform::ResizeCenter { .. }) {
+                geom::resize_box_centered
+            } else {
+                resize_box
+            };
             let base = if items.len() == 1 {
                 items[0].b
             } else {
@@ -2524,7 +2558,7 @@ fn cmd_delete(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
     Ok(())
 }
 
-fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
+fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel, (dx, dy): (f64, f64)) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let items: Vec<Placed> = selected(&placed, &sel.ids).into_iter().cloned().collect();
     if items.is_empty() {
@@ -2534,13 +2568,7 @@ fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
     let mut new_ids = Vec::new();
     for p in items.iter().rev() {
         let mut n = node_clone(tx.pres, sel.slide, &p.path)?;
-        apply_box(
-            tx.pres,
-            sel.slide,
-            &mut n,
-            p,
-            &p.b.translated(DUPLICATE_OFFSET, DUPLICATE_OFFSET),
-        );
+        apply_box(tx.pres, sel.slide, &mut n, p, &p.b.translated(dx, dy));
         renumber(&mut n, &mut next);
         if let Some(nv) = n.nv() {
             new_ids.push(nv.id);
@@ -3740,7 +3768,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     // Pasted where they came from: offset so the copies are visible.
     let offset = if c.deck == deck && *from == slide {
         c.pastes += 1;
-        DUPLICATE_OFFSET * c.pastes as f64
+        duplicate::OFFSET * c.pastes as f64
     } else {
         0.0
     };
@@ -4289,6 +4317,9 @@ impl Engine {
         if let Some(sc) = spell::SlideSpellCommand::parse(json) {
             return self.slide_spell(sc);
         }
+        if let Some(r) = self.slide_autocorrect_json(json) {
+            return r;
+        }
         if let Some(r) = self.slide_covers_json(json) {
             return r;
         }
@@ -4507,6 +4538,7 @@ impl Engine {
             let reuse_src = self.slide_reuse.as_deref();
             let deck = self.deck_seq;
             ed.clamp(pres);
+            duplicate::keep(ed);
             let history = matches!(
                 cmd,
                 SlideCommand::Undo | SlideCommand::Redo | SlideCommand::MergeHistory { .. }
@@ -4683,7 +4715,10 @@ impl Engine {
                                 Some(plan(pres, &placed, &items, transform, snap, tolerance));
                         }
                     } else {
-                        let resize = matches!(transform, Transform::Resize { .. });
+                        let resize = matches!(
+                            transform,
+                            Transform::Resize { .. } | Transform::ResizeCenter { .. }
+                        );
                         ed.mutate(pres, &mut out, |tx, sel| {
                             cmd_transform(tx, sel, transform, snap, tolerance)?;
                             if resize {
@@ -4695,7 +4730,7 @@ impl Engine {
                     }
                 }
                 SlideCommand::Delete => ed.mutate(pres, &mut out, cmd_delete),
-                SlideCommand::Duplicate => ed.mutate(pres, &mut out, cmd_duplicate),
+                SlideCommand::Duplicate => duplicate::run(ed, pres, &mut out),
                 SlideCommand::ZOrder { to } => {
                     ed.mutate(pres, &mut out, |tx, sel| cmd_zorder(tx, sel, to));
                 }
@@ -6185,6 +6220,8 @@ impl Engine {
                         caret,
                         rects,
                         rect: b,
+                        lines: rich::text_lines(&g, &body),
+                        rev: ed.corrections.rev(),
                         text: body,
                         cell: Some([rc.0, rc.1]),
                     });
@@ -6197,8 +6234,14 @@ impl Engine {
                     let n = ShapeNode::Shape(s.clone());
                     let b = rich::text_box(p, &n);
                     let body = s.text.as_ref().map(text::body_text).unwrap_or_default();
-                    let (caret, rects) = rich::geometry(pres, slide, s, &b, &mut self.fonts)
-                        .map(|g| rich::selection_shapes(&g, &b, t.start, t.end))
+                    let g = rich::geometry(pres, slide, s, &b, &mut self.fonts);
+                    let (caret, rects) = g
+                        .as_ref()
+                        .map(|g| rich::selection_shapes(g, &b, t.start, t.end))
+                        .unwrap_or_default();
+                    let lines = g
+                        .filter(|_| !rich::is_vertical(pres, slide, s))
+                        .map(|g| rich::text_lines(&g, &body))
                         .unwrap_or_default();
                     let (start, end) = rich::to_utf16(&body, t);
                     text_edit = Some(rich::TextEditOut {
@@ -6208,6 +6251,8 @@ impl Engine {
                         caret,
                         rects,
                         rect: p.b,
+                        lines,
+                        rev: ed.corrections.rev(),
                         text: body,
                         cell: None,
                     });
@@ -6443,6 +6488,8 @@ impl Engine {
             paint_palette: None,
             background_format: None,
             textures: Vec::new(),
+            autocorrect: None,
+            corrected: None,
         })
     }
 }

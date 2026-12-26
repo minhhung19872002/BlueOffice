@@ -141,6 +141,8 @@ export const SLIDE_READ_COMMANDS: ReadonlySet<string> = new Set([
   'inkInfo',
   'model3dMesh',
   'historyLen',
+  // AutoCorrect options.
+  'autoCorrect',
   // What the style galleries show.
   'styleGallery',
   'fontsUsed',

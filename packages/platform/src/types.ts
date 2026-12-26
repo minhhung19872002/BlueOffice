@@ -2424,11 +2424,31 @@ export interface SlideTextEdit {
   text: string;
   /** Table cell `[row, col]` being edited (`rect` is the cell's box). */
   cell?: [number, number];
+  /** The lines as drawn (none for vertical or very long text). */
+  lines?: SlideTextLine[];
+  /** Number of AutoCorrect corrections made so far. */
+  rev?: number;
+}
+
+/** A line of the edited text as drawn (UTF-16 offsets). */
+export interface SlideTextLine {
+  start: number;
+  /** Last caret offset; the start of the next line when the text only wraps there. */
+  end: number;
+  /** Caret x of every offset `start..=end`, points. */
+  xs: number[];
 }
 
 export type SlideTransform =
   | { kind: 'move'; dx: number; dy: number }
-  | { kind: 'resize'; handle: HandleKind; dx: number; dy: number; keepAspect?: boolean }
+  /** `resizeCenter`: the centre stays in place. */
+  | {
+      kind: 'resize' | 'resizeCenter';
+      handle: HandleKind;
+      dx: number;
+      dy: number;
+      keepAspect?: boolean;
+    }
   | { kind: 'rotate'; x: number; y: number; step?: boolean };
 
 export type SlideTextFormat =
@@ -2686,7 +2706,13 @@ export type SlideCommand =
       cell?: [number, number];
       /** Input language of the keyboard, when known; else the text decides. */
       lang?: string;
+      /** The character just typed (`\n`: Enter): AutoCorrect looks at it. */
+      typed?: string;
+      /** The last correction (`textEdit.rev`) this text has. */
+      rev?: number;
     }
+  /** AutoCorrect as you type: set (`options`), restore defaults (`reset`) or query. */
+  | { cmd: 'autoCorrect'; options?: AutoCorrectOptions; reset?: boolean }
   | { cmd: 'formatText'; format: SlideTextFormat; range?: [number, number] }
   | { cmd: 'textSelect'; id?: number; start: number; end: number; cell?: [number, number] }
   | { cmd: 'textHit'; x: number; y: number; extend?: boolean }
@@ -3462,6 +3488,10 @@ export interface SlideEditResult {
   preview?: SlidePreview;
   hits?: number[];
   /** Answer of `shapeBoxes`. */
+  /** Current AutoCorrect options (`autoCorrect`). */
+  autocorrect?: AutoCorrectOptions;
+  /** The AutoCorrect rule applied after the typed character (undo reverts only it). */
+  corrected?: AutoCorrectRule;
   shapeBoxes?: SlideShapeBoxes;
   /** Answer of `headerFooterInfo`. */
   headerFooter?: SlideHfSpec;

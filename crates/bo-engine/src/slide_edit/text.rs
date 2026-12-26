@@ -165,7 +165,7 @@ pub(super) fn merge_runs(runs: Vec<TextRun>) -> Vec<TextRun> {
 }
 
 /// Change the text of a paragraph keeping the runs around the edit.
-fn edit_paragraph(p: &Paragraph, new: &str) -> Paragraph {
+pub(super) fn edit_paragraph(p: &Paragraph, new: &str) -> Paragraph {
     let old = para_text(p);
     if old == new {
         return p.clone();

@@ -224,6 +224,7 @@ import { actionPolicy, isAllowedUrl, type ActionPolicy } from './actions';
 import { AnimationPane, TRANSITIONS } from './AnimationPane';
 import { SelectionPane } from './SelectionPane';
 import { AudienceLink } from './audience';
+import { SlideAutoCorrectDialog, slideAutoCorrect } from './autoCorrect';
 import {
   CaptionDialog,
   CaptionOverlay,
@@ -835,6 +836,7 @@ function SlideEditorInner({
   // `placeholder`: the empty one the icon goes into.
   const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
   const [checkOpen, setCheckOpen] = useState(false);
+  const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
   const [versionsOpen, setVersionsOpen] = useState(false);
   /** The Format chart pane (CORE-CHART-005). */
@@ -1163,6 +1165,7 @@ function SlideEditorInner({
       setStatus('');
       platform.window.setTitle(`${doc.name || name} — ${t('app.slide')}`);
       await ctrl.run({ cmd: 'state' });
+      void ctrl.query(slideAutoCorrect());
       if (plan.fromTemplate) setStatus(t('fileVariants.fromTemplate', { name }));
       setAutoShow(plan.show);
     },
@@ -1904,6 +1907,15 @@ function SlideEditorInner({
 
   /** Keys typed while a text is being opened for them; `null`: none is. */
   const typedAhead = useRef<string | null>(null);
+  // Shortcuts pressed meanwhile (Ctrl+M after a title typed at once): after those keys.
+  const shortcutsAhead = useRef<KeyboardEvent[]>([]);
+  const [aheadSeq, setAheadSeq] = useState(0);
+  useEffect(() => {
+    // The text is open by now, with what was typed: the shortcuts go where they were meant for.
+    for (const e of shortcutsAhead.current.splice(0)) {
+      (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', e));
+    }
+  }, [aheadSeq]);
   const takeTypedAhead = useCallback(() => {
     const insert = typedAhead.current;
     typedAhead.current = null;
@@ -3765,6 +3777,11 @@ function SlideEditorInner({
       run: async () => setCheckOpen(true),
     });
     reg.register({
+      id: 'review.autoCorrect',
+      isEnabled: deck,
+      run: async () => setAutoCorrectOpen(true),
+    });
+    reg.register({
       id: 'review.spellingDialog',
       shortcut: 'F7',
       isEnabled: deck,
@@ -4419,17 +4436,29 @@ function SlideEditorInner({
     [queryResult, styleKey],
   );
   const loadWarpPreviews = useMemo(() => warpPreviewLoader(runResult), [runResult]);
+  // Commands that need what the engine has not answered yet: run once it has, on that state.
+  const [waitingSeq, setWaitingSeq] = useState(0);
+  useEffect(() => {
+    for (const id of ctrl.takeWaiting()) void registry.execute(id, state);
+  }, [waitingSeq, registry, state, ctrl]);
   const exec = useCallback(
     (id: string) => {
       // Undo / redo typed in quick succession arrive before the previous result has refreshed
       // `canUndo` / `canRedo`: send them anyway (the engine ignores an empty history).
       if ((id === 'edit.undo' || id === 'edit.redo') && state.hasDeck) {
-        run({ cmd: id === 'edit.undo' ? 'undo' : 'redo' });
+        if (id === 'edit.undo') run({ cmd: 'undo' });
+        else void ctrl.redoOrRepeat();
+        return;
+      }
+      // Not possible yet (Ctrl+G right after the click that selects the second shape), or a dialog
+      // that opens with the format of the moment (Ctrl+T right after an undo).
+      if (id === 'format.fontDialog' || !registry.isEnabled(id, state)) {
+        void ctrl.waitFor(id).then(() => setWaitingSeq((n) => n + 1));
         return;
       }
       void registry.execute(id, state);
     },
-    [registry, state, run],
+    [registry, state, run, ctrl],
   );
   const startedBlank = useRef(false);
   useEffect(() => {
@@ -4542,6 +4571,9 @@ function SlideEditorInner({
       if (id !== 'slide.new') return false;
       // A new slide from inside a text: the keyboard goes to it.
       exec(id);
+      // Closed here: the answers of the last keys and of this may be drawn together.
+      editingRef.current = null;
+      setEditing(null);
       focusStage();
       return true;
     },
@@ -4582,6 +4614,16 @@ function SlideEditorInner({
         // A text is on its way open: the keys wait for it.
         e.preventDefault();
         typedAhead.current += e.key;
+        return;
+      }
+      if (
+        view === 'normal' &&
+        typedAhead.current &&
+        (e.ctrlKey || e.metaKey) &&
+        registry.match(e)?.id === 'slide.new'
+      ) {
+        e.preventDefault();
+        shortcutsAhead.current.push(e);
         return;
       }
       if (
@@ -6111,6 +6153,7 @@ function SlideEditorInner({
                         const one = ctrl.last?.selection.length === 1 && ctrl.last.selection[0];
                         if (!on && keys && one && one.kind === 'shape' && one.editableText)
                           startEdit(one, undefined, { insert: keys });
+                        if (!on && shortcutsAhead.current.length > 0) setAheadSeq((n) => n + 1);
                       }}
                       onClicked={smartClicked}
                       onExitEdit={exitEdit}
@@ -6341,6 +6384,15 @@ function SlideEditorInner({
           </div>
           {checkOpen && (
             <SlideCheckDocumentDialog run={runResult} onClose={() => setCheckOpen(false)} />
+          )}
+          {autoCorrectOpen && (
+            <SlideAutoCorrectDialog
+              controller={ctrl}
+              onClose={() => {
+                setAutoCorrectOpen(false);
+                focusStage();
+              }}
+            />
           )}
           {macroViewer.open && (
             <MacroViewer

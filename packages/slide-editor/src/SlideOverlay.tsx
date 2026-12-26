@@ -29,16 +29,24 @@ import {
   fromEditorText,
   hitShape,
   inside,
+  isTypingKey,
   paragraphRange,
   snapTo,
   toEditorText,
   wordRange,
 } from './editing';
 import { nearestSite } from './editPoints';
+import { insertsTab, moveByLine, typedChar } from './textKeys';
 import { CoverMasks, coverMask } from './covers';
 import { PlaceholderPrompts, type PromptInsert } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
+
+/** Keys kept until the word of a double-click is selected (`ready`). */
+interface HeldKeys {
+  keys: string;
+  ready: boolean;
+}
 
 /** Text being edited inside a shape. */
 export interface TextEditing {
@@ -225,6 +233,8 @@ export function SlideOverlay({
     from: { x: number; y: number };
   } | null>(null);
   const [hitSeq, setHitSeq] = useState(0);
+  /** Keys typed after a double-click whose word is not selected yet: they replace the word. */
+  const heldKeys = useRef<HeldKeys | null>(null);
   // Text editing that started while a click was still on its way (double-click).
   const editingNow = useRef(false);
   /** The press still waiting for the engine; `double`: a double-click came meanwhile. */
@@ -324,12 +334,18 @@ export function SlideOverlay({
     return { x: snapTo(q.x, step, step / 2), y: snapTo(q.y, step, step / 2) };
   };
 
-  const transformOf = (d: Drag, x: number, y: number, shift: boolean): SlideTransform => {
+  const transformOf = (
+    d: Drag,
+    x: number,
+    y: number,
+    { shiftKey: shift, ctrlKey, metaKey }: ReactPointerEvent,
+  ): SlideTransform => {
     if (d.mode === 'rotate') return { kind: 'rotate', x, y, step: shift };
     if (d.mode === 'resize') {
       const single = edit?.selection.length === 1 ? edit.selection[0] : undefined;
       return {
-        kind: 'resize',
+        // Ctrl keeps the centre in place.
+        kind: ctrlKey || metaKey ? 'resizeCenter' : 'resize',
         handle: d.handle ?? 'se',
         dx: x - d.sx,
         dy: y - d.sy,
@@ -488,7 +504,8 @@ export function SlideOverlay({
     const ctrl = e.ctrlKey || e.metaKey;
     const extend = e.shiftKey || ctrl;
     const g = gesture.current;
-    const selectedIds = new Set((edit?.selection ?? []).map((x) => x.id));
+    // As drawn: the engine may not have answered the click before this one.
+    const selectedIds = new Set(opt?.ids ?? (edit?.selection ?? []).map((x) => x.id));
     const known = hitBoxes.current?.slide === edit?.slide ? hitBoxes.current?.boxes : undefined;
     // What is typed from here on is for what this press hits.
     const waits = !extend && !painting;
@@ -541,7 +558,14 @@ export function SlideOverlay({
             let sel: [number, number] | undefined;
             if (one.text) {
               await controller.run({ cmd: 'textSelect', id: hit, start: 0, end: 0 });
-              const te = (await controller.run({ cmd: 'textHit', x: p.x, y: p.y }))?.textEdit;
+              const at = await controller.run({ cmd: 'textHit', x: p.x, y: p.y });
+              if (at && at.slide !== r?.slide) {
+                // Another slide was made or shown meanwhile: the text stays closed.
+                textDrag.current = null;
+                settled();
+                return;
+              }
+              const te = at?.textEdit;
               if (te) sel = own.double ? wordRange(te.text, te.start) : [te.start, te.end];
             }
             own.double = null;
@@ -722,7 +746,7 @@ export function SlideOverlay({
       });
       return;
     }
-    d.last = transformOf(d, p.x, p.y, e.shiftKey);
+    d.last = transformOf(d, p.x, p.y, e);
     controller.preview(d.last, !e.altKey, SNAP_PX / scale);
   };
 
@@ -800,7 +824,7 @@ export function SlideOverlay({
       void controller.run({ cmd: 'selectRect', rect, extend: e.shiftKey });
       return;
     }
-    const t = d.ready ? transformOf(d, p.x, p.y, e.shiftKey) : d.last;
+    const t = d.ready ? transformOf(d, p.x, p.y, e) : d.last;
     controller.cancelPreview();
     if (t && d.mode === 'move' && (e.ctrlKey || e.metaKey)) {
       void dropCopy(t, !e.altKey);
@@ -814,12 +838,26 @@ export function SlideOverlay({
     }
   };
 
+  const holdKey = (key: string): boolean => {
+    const held = heldKeys.current;
+    if (held) held.keys += key;
+    return !!held;
+  };
+  const takeKeys = (): string => {
+    const held = heldKeys.current;
+    if (!held?.ready) return '';
+    heldKeys.current = null;
+    return held.keys;
+  };
+
   /** In the edited text: a double-click selects the word, a triple-click the paragraph. */
   const selectAround = (e: ReactMouseEvent<SVGSVGElement>, paragraph: boolean) => {
     if (!editing) return;
     const p = toPt(e);
     if (!inBox(editing.rect, p.x, p.y, 2 / scale)) return;
     const press = presses.current;
+    const held: HeldKeys = { keys: '', ready: false };
+    heldKeys.current = held;
     void controller
       .run({ cmd: 'textHit', x: p.x, y: p.y })
       .then((r) => {
@@ -830,7 +868,9 @@ export function SlideOverlay({
         return controller.run({ cmd: 'textSelect', id: te.id, start, end, cell: te.cell });
       })
       .then((r) => {
-        if (r) setHitSeq((n) => n + 1);
+        held.ready = true;
+        if (r || held.keys) setHitSeq((n) => n + 1);
+        else if (heldKeys.current === held) heldKeys.current = null;
       });
   };
 
@@ -857,6 +897,8 @@ export function SlideOverlay({
   };
 
   const onDoubleClick = (e: ReactMouseEvent<SVGSVGElement>) => {
+    // Two fast Shift / Ctrl clicks: each has added to or taken from the selection.
+    if (!editing && (e.shiftKey || e.ctrlKey || e.metaKey)) return;
     const p = toPt(e);
     if (pressing.current) {
       // The engine has not answered the press yet: what it selects is what is opened.
@@ -1182,6 +1224,8 @@ export function SlideOverlay({
           editing={editing}
           textEdit={textEdit}
           hitSeq={hitSeq}
+          holdKey={holdKey}
+          takeKeys={takeKeys}
           scale={scale}
           label={editorLabel}
           controller={controller}
@@ -1224,6 +1268,10 @@ interface TextEditorProps {
   textEdit: SlideTextEdit | null;
   /** Bumped after a caret placement with the pointer. */
   hitSeq: number;
+  /** Keeps a typed key while a word is being selected; false: not now. */
+  holdKey: (key: string) => boolean;
+  /** The keys kept, once the word is selected. */
+  takeKeys: () => string;
   scale: number;
   label: string;
   controller: SlideController;
@@ -1246,6 +1294,8 @@ function TextEditor({
   editing,
   textEdit,
   hitSeq,
+  holdKey,
+  takeKeys,
   scale,
   label,
   controller,
@@ -1277,6 +1327,10 @@ function TextEditor({
   // new text box is sent at once, and the answer to the opening (still without it) may be
   // followed late.
   const engineTextNow = useRef<string>(textEdit?.text ?? editing.text);
+  // The last AutoCorrect correction the textarea has.
+  const seenRev = useRef(textEdit?.rev);
+  // Where the last Up or Down put the caret, and the x it aims at.
+  const goal = useRef<{ at: number; x: number } | null>(null);
   const latestEngineText = textEdit?.text;
   useEffect(() => {
     if (latestEngineText !== undefined) engineTextNow.current = latestEngineText;
@@ -1301,7 +1355,7 @@ function TextEditor({
     void controller.run({ cmd: 'textSelect', id: editing.id, start, end, cell: editing.cell });
   };
 
-  const sendText = () => {
+  const sendText = (typed?: string) => {
     const ta = ref.current;
     if (!ta) return;
     touched.current = true;
@@ -1318,10 +1372,41 @@ function TextEditor({
         sel: selection(),
         cell: editing.cell,
         lang: inputLanguage?.(),
+        typed,
+        rev: seenRev.current,
       })
       .finally(() => {
         inflight.current -= 1;
+      })
+      .then((r) => {
+        // Corrected (now or by an earlier key still unanswered): the textarea takes the text over
+        // before the next key.
+        const te = r?.textEdit;
+        if (te?.rev && te.rev > (seenRev.current ?? 0) && te.id === editing.id) follow(te, true);
       });
+  };
+
+  /** Puts the engine's text into the textarea, unless it is older than what was typed here. */
+  const follow = (te: SlideTextEdit, corrected = false) => {
+    const ta = ref.current;
+    if (!ta || composing.current || inflight.current > 0) return;
+    if (corrected) {
+      // The answers before this one may be drawn after it: they stay known as older.
+      if (staleText.current === te.text) staleText.current = null;
+      sent.current.push(te.text);
+    } else {
+      if (te.text === staleText.current) return;
+      const echo = sent.current.lastIndexOf(te.text);
+      if (echo >= 0 && echo < sent.current.length - 1) return;
+      // Not something typed here (undo, formatting, a replacement): start over.
+      if (echo < 0) sent.current = [te.text];
+    }
+    seenRev.current = te.rev;
+    const shown = toEditorText(te.text);
+    if (ta.value !== shown) {
+      ta.value = shown;
+      ta.setSelectionRange(te.start, te.end);
+    }
   };
 
   // Before the next key can arrive: one typed between the mount and a later effect would find an
@@ -1361,21 +1446,9 @@ function TextEditor({
   }, []);
 
   // The engine changed the text (undo, redo, formatting): follow it.
-  const engineText = textEdit?.text;
   useEffect(() => {
-    const ta = ref.current;
-    if (!ta || engineText === undefined || composing.current || inflight.current > 0) return;
-    if (engineText === staleText.current) return;
-    const echo = sent.current.lastIndexOf(engineText);
-    if (echo >= 0 && echo < sent.current.length - 1) return;
-    // Not something typed here (undo, formatting, a replacement): start over.
-    if (echo < 0) sent.current = [];
-    const shown = toEditorText(engineText);
-    if (ta.value !== shown) {
-      ta.value = shown;
-      if (textEdit) ta.setSelectionRange(textEdit.start, textEdit.end);
-    }
-  }, [engineText, textEdit]);
+    if (textEdit) follow(textEdit);
+  }, [textEdit]);
 
   // A pointer placed the caret on the canvas.
   useEffect(() => {
@@ -1387,15 +1460,46 @@ function TextEditor({
       Math.max(textEdit.start, textEdit.end),
       textEdit.end < textEdit.start ? 'backward' : 'forward',
     );
+    const keys = takeKeys();
+    if (keys) {
+      ta.setRangeText(keys, ...selection(), 'end');
+      sendText();
+    }
     // Only after a new caret placement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hitSeq]);
+
+  /** Up / Down by the lines the engine drew; false when it has not answered the last key yet. */
+  const lineMove = (by: 1 | -1, extend: boolean): boolean => {
+    const ta = ref.current;
+    const te = controller.last?.textEdit;
+    if (!ta || !te?.lines || te.id !== editing.id || !sameCell(te.cell, editing.cell)) return false;
+    if (inflight.current > 0 || te.text !== fromEditorText(ta.value)) return false;
+    const [start, end] = selection();
+    const back = ta.selectionDirection === 'backward';
+    const from = extend ? (back ? start : end) : by < 0 ? start : end;
+    const to = moveByLine(te.lines, from, by, goal.current?.at === from ? goal.current.x : null);
+    if (!to) return false;
+    goal.current = to;
+    const anchor = extend ? (back ? end : start) : to.at;
+    ta.setSelectionRange(
+      Math.min(anchor, to.at),
+      Math.max(anchor, to.at),
+      to.at < anchor ? 'backward' : 'forward',
+    );
+    sendSelect();
+    return true;
+  };
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation();
     touched.current = true;
     if (composing.current || e.nativeEvent.isComposing) return;
     const mod = e.ctrlKey || e.metaKey;
+    if ((isTypingKey(e) || (e.key === ' ' && !mod && !e.altKey)) && holdKey(e.key)) {
+      e.preventDefault();
+      return;
+    }
     // Escape and F2 leave the text: the shape stays selected.
     if (e.key === 'Escape' || (e.key === 'F2' && !mod && !e.altKey && !e.shiftKey)) {
       e.preventDefault();
@@ -1428,6 +1532,29 @@ function TextEditor({
         return;
       }
     }
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !mod && !e.altKey) {
+      const by = e.key === 'ArrowUp' ? -1 : 1;
+      const extend = e.shiftKey;
+      const te = controller.last?.textEdit;
+      if (lineMove(by, extend)) e.preventDefault();
+      else if (te?.lines && te.id === editing.id) {
+        // The lines of what was typed last are not known yet.
+        e.preventDefault();
+        void controller.idle().then(() => lineMove(by, extend));
+      }
+      return;
+    }
+    if (
+      e.key === 'Tab' &&
+      !e.altKey &&
+      insertsTab(e.currentTarget, mod, e.shiftKey, !!editing.cell)
+    ) {
+      // A tab character: inside a paragraph, and with Ctrl in a table cell.
+      e.preventDefault();
+      e.currentTarget.setRangeText('\t', ...selection(), 'end');
+      sendText('\t');
+      return;
+    }
     if (e.key === 'Tab' && editing.cell) {
       // Tab / Shift+Tab in a table: next / previous cell, its text selected.
       e.preventDefault();
@@ -1452,7 +1579,8 @@ function TextEditor({
       // Undo / redo may bring an earlier text back: follow the engine again.
       staleText.current = null;
       sent.current = [];
-      void controller.run({ cmd: redo ? 'redo' : 'undo' });
+      if (e.key === 'y') void controller.redoOrRepeat();
+      else void controller.run({ cmd: redo ? 'redo' : 'undo' });
       return;
     }
     if ((mod || /^F\d+$/.test(e.key)) && onShortcut?.(e.nativeEvent)) e.preventDefault();
@@ -1481,7 +1609,7 @@ function TextEditor({
         composing.current = false;
         sendText();
       }}
-      onInput={sendText}
+      onInput={(e) => sendText(composing.current ? undefined : typedChar(e.nativeEvent))}
       onSelect={sendSelect}
       onKeyUp={(e) => {
         if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') sendSelect();

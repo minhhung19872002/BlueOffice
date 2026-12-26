@@ -223,6 +223,41 @@ test('BlueDoc: hides ink, turns it into a shape and plays it again', async ({ pa
   expect(errors).toEqual([]);
 });
 
+test('BlueDoc: draws on a drawing canvas that is saved with what is on it', async ({ page }) => {
+  const errors = await newDocument(page);
+  await cmd(page, 'draw.canvas').click();
+  await cmd(page, 'draw.color.red').click();
+  const edge = page.locator('.bo-page[data-page="1"] svg rect').first();
+  await expect(edge).toBeVisible();
+  const at = (await edge.boundingBox())!;
+  const sheet = (await page.locator('.bo-page[data-page="1"]').boundingBox())!;
+  const [x, y] = [at.x - sheet.x, at.y - sheet.y];
+  await drag(page, [
+    [x + 60, y + 60],
+    [x + 260, y + 120],
+  ]);
+  await expect.poll(() => painted(page, RED)).toBeGreaterThan(200);
+  await page.keyboard.press('Escape');
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Control+s');
+  const saved = await (await download).path();
+  copyFileSync(saved, join(outDir, 'web-doc-canvas.docx'));
+  const parts = unzip(readFileSync(saved));
+  const main = parts.get('word/document.xml')!;
+  expect(main).toContain('<wpc:wpc');
+  expect(main.match(/<w14:contentPart/g)).toHaveLength(1);
+  expect([...parts.keys()].filter((k) => k.startsWith('word/ink/'))).toHaveLength(1);
+
+  // Undone, the canvas stays; undone again, it is gone.
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => painted(page, RED)).toBe(0);
+  await cmd(page, 'draw.pen').click();
+  await expect(edge).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(edge).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test.describe('fingers', () => {
   test.use({ hasTouch: true });
 

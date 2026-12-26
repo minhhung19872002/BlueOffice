@@ -51,7 +51,9 @@ function setup(objects: DocInkObject[] = [], over: Partial<DocDrawHost> = {}) {
     if (c.cmd === 'addInk') hidden = false;
     return {
       ink: {
-        ...(c.cmd === 'addInk' ? {} : { objects }),
+        ...(c.cmd === 'addInk'
+          ? {}
+          : { objects, canvases: [{ at: [3, 0], page: 1, rect: [50, 60, 300, 180] }] }),
         hidden,
         ...(c.cmd === 'inkInfo' && c.backdrop !== undefined
           ? { backdrop: { ...PAGE, commands: [] } }
@@ -386,5 +388,17 @@ describe('picked ink', () => {
   it('moves with the arrow keys only', () => {
     expect(nudgeOf('ArrowUp', false)).toEqual([0, -NUDGE]);
     expect(nudgeOf('a', false)).toBeNull();
+  });
+
+  it('puts a drawing canvas into the text and shows where the canvases are', async () => {
+    const h = setup();
+    await h.exec('draw.pen');
+    await waitFor(() => expect(document.querySelectorAll('svg rect[width="300"]')).toHaveLength(1));
+    const edge = document.querySelector('svg rect[width="300"]')!;
+    expect([edge.getAttribute('x'), edge.getAttribute('y')]).toEqual(['50', '60']);
+    await h.exec('draw.canvas');
+    expect(h.edits()).toEqual([{ cmd: 'insertCanvas' }]);
+    // The new canvas is selected: the pen is down.
+    expect(screen.queryAllByTestId('draw-layer')).toHaveLength(0);
   });
 });

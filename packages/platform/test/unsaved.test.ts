@@ -34,16 +34,19 @@ function openDoc(answer: LeaveAnswer, saves = true) {
 
 function fakeWindow() {
   let request = () => {};
+  const stop = vi.fn();
   const api: CloseApi = {
     onCloseRequested: async (h) => {
       request = h;
-      return () => {};
+      return stop;
     },
     destroy: vi.fn(async () => {}),
+    close: vi.fn(async () => {}),
     show: vi.fn(async () => {}),
   };
   return {
     api,
+    stop,
     /** Title bar, Alt+F4, task bar: all arrive as this request. */
     close: async () => {
       request();
@@ -146,6 +149,27 @@ describe('closing a desktop window', () => {
     expect(closing).toHaveBeenCalledTimes(1);
     expect(w.api.show).not.toHaveBeenCalled();
     expect(w.api.destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the close to the shell when it refuses ours, and nobody is stuck', async () => {
+    const guard = new LeaveGuard();
+    const { doc, state } = openDoc('discard');
+    doc.discard = async () => {
+      throw new Error('the copy is in use');
+    };
+    guard.attach(doc);
+    const w = fakeWindow();
+    w.api.destroy = vi.fn(async () => {
+      throw new Error('not allowed');
+    });
+    await interceptClose(guard, undefined, async () => w.api);
+    await w.close();
+    await vi.waitFor(() => expect(w.api.close).toHaveBeenCalledTimes(1));
+    expect(state.asked).toHaveLength(1);
+    expect(w.stop).toHaveBeenCalledTimes(1);
+    expect(w.stop.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(w.api.close).mock.invocationCallOrder[0]!,
+    );
   });
 
   it('a save that throws keeps the window', async () => {

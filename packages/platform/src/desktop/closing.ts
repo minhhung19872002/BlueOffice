@@ -10,6 +10,8 @@ export interface CloseApi {
   onCloseRequested(handler: () => void): Promise<() => void>;
   /** Closes without asking again. */
   destroy(): Promise<void>;
+  /** An ordinary close: goes through when nobody listens to the request any more. */
+  close(): Promise<void>;
   /** The window comes to the front: the question may be about a minimised one. */
   show(): Promise<void>;
 }
@@ -27,6 +29,7 @@ async function tauriClose(): Promise<CloseApi> {
         handler();
       }),
     destroy: () => w.destroy(),
+    close: () => w.close(),
     show: async () => {
       await w.unminimize();
       await w.setFocus();
@@ -42,7 +45,7 @@ export async function interceptClose(
 ): Promise<() => void> {
   const win = await api();
   let going = false;
-  return win.onCloseRequested(() => {
+  const stop = await win.onCloseRequested(() => {
     if (going) return;
     going = true;
     void (async () => {
@@ -52,7 +55,12 @@ export async function interceptClose(
         Promise.resolve(closing?.()).catch(() => {}),
         new Promise((done) => setTimeout(done, CLOSING_MS)),
       ]);
-      await win.destroy();
+      await win.destroy().catch(async () => {
+        // The shell refused: without a listener it closes the window by itself, now or at
+        // the next request. The question was answered, so nothing is lost unasked.
+        stop();
+        await win.close();
+      });
     })()
       // The question itself failed: the document stays, and the next request asks again.
       .catch(() => {})
@@ -60,4 +68,5 @@ export async function interceptClose(
         going = false;
       });
   });
+  return stop;
 }

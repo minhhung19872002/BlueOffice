@@ -323,6 +323,12 @@ pub struct Document {
     /// processor stretches them (layout round 14, `jc-shiftret`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_expand_shift_return: bool,
+    /// The default East Asian font of the file (`w:eastAsia` of §17.7.5.1 docDefaults) is
+    /// none for East Asian text: no space between scripts (§17.3.1.2 autoSpaceDE, §17.3.1.3
+    /// autoSpaceDN) and no hanging punctuation (§17.3.1.21 overflowPunct). Measured, layout
+    /// round 18.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_east_asian_default: bool,
     /// Multiple pages settings of Page Setup (mirror margins, gutter at top, book fold, two
     /// pages per sheet).
     #[serde(default, skip_serializing_if = "PagesSettings::is_default")]

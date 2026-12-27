@@ -63,6 +63,7 @@ mod guid;
 mod hf_marks;
 pub mod include_file;
 pub mod inspect;
+mod later_save;
 mod legacy_odp;
 mod legacy_ppt;
 mod legacy_slides;
@@ -130,6 +131,7 @@ pub use bo_sheet::numfmt::{set_interface_language, set_region, set_region_paper,
 pub use bo_text::SystemFontIndex;
 pub use collab::{CollabChange, CollabOut, TextOp};
 pub use edit::{Command, EditResult};
+pub use later_save::PendingSave;
 pub use sheet::SheetEngine;
 pub use slide_edit::{SlideCommand, SlideEditResult};
 
@@ -582,7 +584,9 @@ impl Engine {
                 Some(spec) => {
                     let pptx = bo_pptx::build::build_pptx(&spec)
                         .map_err(|e| EngineError::Format(e.to_string()))?;
-                    self.open_pptx(&pptx, &deck_name)?;
+                    let mut pres = bo_pptx::read_pptx(&pptx)?;
+                    slide_edit::fit::store_missing(&mut pres, &mut self.fonts);
+                    self.load_presentation(pres, &deck_name)?;
                 }
             }
             self.macros = macros;
@@ -603,9 +607,7 @@ impl Engine {
         let doc = if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
             bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
         } else if is_zip {
-            let mut d = bo_docx::read_docx(bytes)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            bo_docx::read_docx(bytes)?
         } else if bytes.starts_with(CFB_SIGNATURE) {
             match bo_binary::detect(bytes) {
                 Some(bo_binary::LegacyKind::Doc) => {
@@ -618,9 +620,7 @@ impl Engine {
             pdf_import::read_pdf(bytes)?
         } else if let Some(kind) = web_formats::detect(bytes, name) {
             // HTML and MHTML (CORE-FMT-003): scripts are dropped, nothing is fetched.
-            let mut d = web_formats::read_web_document(bytes, kind)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            web_formats::read_web_document(bytes, kind)?
         } else if lower.ends_with(".txt")
             || lower.ends_with(".md")
             || std::str::from_utf8(bytes).is_ok()
@@ -637,7 +637,7 @@ impl Engine {
             Some((_, "xml")) if from_flat => with_ext(name, "docx"),
             _ => name.to_owned(),
         };
-        self.load(doc, &name)?;
+        self.load_file(doc, &name)?;
         // Pictures of signed signature lines (CORE-SIGLINE-001).
         self.register_signature_images();
         // Fields read the document properties (§17.16.5: AUTHOR, TITLE, SAVEDATE, …).
@@ -680,6 +680,13 @@ impl Engine {
     /// Password for the next `.docx` saves (`None` or empty: no encryption).
     pub fn set_save_password(&mut self, password: Option<&str>) {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
+    }
+
+    /// Load a document read from a file: its pictures of kinds that are not drawn as they are
+    /// (metafiles, TIFF, …) are converted first.
+    pub fn load_file(&mut self, mut doc: Document, name: &str) -> Result<DocInfo> {
+        media::convert_media(&mut doc, &mut self.fonts);
+        self.load(doc, name)
     }
 
     /// Load an in-memory document model.
@@ -955,10 +962,11 @@ impl Engine {
     /// Load an in-memory presentation and render every slide.
     pub fn load_presentation(
         &mut self,
-        pres: bo_model::slide::Presentation,
+        mut pres: bo_model::slide::Presentation,
         name: &str,
     ) -> Result<DocInfo> {
         self.release_document_caches();
+        slide_edit::fit::grow_rows(&mut pres, &mut self.fonts);
         let mut images = BTreeMap::new();
         let mut pages = Vec::with_capacity(pres.slides.len());
         for i in 0..pres.slides.len() {
@@ -1120,6 +1128,14 @@ impl Engine {
         &self,
         links: &std::collections::BTreeMap<String, String>,
     ) -> Result<Vec<u8>> {
+        let pres = self.slides_to_save(links)?;
+        self.packing().finish(bo_pptx::write_pptx(&pres)?)
+    }
+
+    pub(crate) fn slides_to_save(
+        &self,
+        links: &std::collections::BTreeMap<String, String>,
+    ) -> Result<std::borrow::Cow<'_, bo_model::slide::Presentation>> {
         let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
         // While the master view is open the deck's slides are set aside.
         let mut assembled = slide_edit::master::assemble(pres, &self.slides)
@@ -1141,11 +1157,7 @@ impl Engine {
                 }
             }
         }
-        let bytes = bo_pptx::write_pptx(assembled.as_ref().unwrap_or(pres))?;
-        let bytes = self.apply_variant(bytes)?;
-        let bytes = self.props.apply(bytes)?;
-        let bytes = inspect::package::scrub(&bytes, &self.scrub)?;
-        self.sec.apply(bytes)
+        Ok(assembled.map_or(std::borrow::Cow::Borrowed(pres), std::borrow::Cow::Owned))
     }
 
     /// Image sources for backends: the document's media parts, then slide images.
@@ -1495,24 +1507,18 @@ impl Engine {
 
     /// The `.docx` package of the open document, not encrypted.
     pub(crate) fn docx_package(&self) -> Result<Vec<u8>> {
-        let doc = self.document().ok_or(EngineError::NoDocument)?;
+        self.packing().document(&self.document_to_save()?)
+    }
+
+    pub(crate) fn document_to_save(&self) -> Result<std::borrow::Cow<'_, Document>> {
         // §17.15.1.89 trackRevisions follows the session's track-changes mode.
-        let tracked = self
-            .session
-            .as_ref()
-            .map(bo_edit::Session::doc_with_track_setting);
-        let doc = tracked.as_deref().unwrap_or(doc);
-        // Round 28: copies drawn with baked picture effects, as the reference saves them.
-        let baked = crate::fxbake28::with_copies(doc);
-        let doc = baked.as_ref().unwrap_or(doc);
-        let bytes = bo_docx::write_docx(doc)?;
-        let bytes = self.apply_variant(bytes)?;
-        let bytes = self.props.apply(bytes)?;
-        // Inspector removals of package parts (comment parts only once the comments are gone).
-        let mut scrub = self.scrub.clone();
-        scrub.comments &= doc.comments.is_empty();
-        let bytes = inspect::package::scrub(&bytes, &scrub)?;
-        self.sec.apply(bytes)
+        match &self.session {
+            Some(s) => Ok(s.doc_with_track_setting()),
+            None => self
+                .document()
+                .map(std::borrow::Cow::Borrowed)
+                .ok_or(EngineError::NoDocument),
+        }
     }
 }
 
@@ -1555,26 +1561,6 @@ impl Engine {
             if !self.name.is_empty() {
                 self.name = with_ext(&self.name, enabled.ext());
             }
-        }
-    }
-
-    /// Writer output re-typed as the chosen variant (CORE-FMT-001).
-    fn apply_variant(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
-        // A project from a legacy file: the writer's package has none; add it to a
-        // macro-enabled target, then re-type the package as the target.
-        if let Some(p) = &self.legacy_vba {
-            if let Some(v) = self.save_variant.or(self.file_variant) {
-                let bytes = if v.macros() {
-                    variant::attach_vba(&bytes, &p.bin)?
-                } else {
-                    bytes
-                };
-                return Ok(variant::convert(&bytes, v)?.bytes);
-            }
-        }
-        match self.save_variant {
-            Some(v) if Some(v) != self.file_variant => Ok(variant::convert(&bytes, v)?.bytes),
-            _ => Ok(bytes),
         }
     }
 }

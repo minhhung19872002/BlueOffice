@@ -596,7 +596,7 @@ impl EditorWindow {
         }
     }
 
-    fn page_done(&mut self, page: usize, r: Result<(), String>) {
+    pub(crate) fn page_done(&mut self, page: usize, r: Result<(), String>) {
         match r {
             Ok(()) => {
                 if let Some(v) = self.r.view_mut() {
@@ -1182,7 +1182,7 @@ impl EditorWindow {
         let px = |v: f32| (v * s).round();
         let (w, _) = self.window_size();
         // 125 %, against a 1500 px window: x 1167–1278, y 41–69.
-        let find_x = w - self.r.ox18(38.4) - px(90.4);
+        let find_x = w - self.r.ox18(38.4) - px(90.4) - self.r.box_more38();
         [
             find_x - px(56.8) - px(89.6),
             self.r.ox18(40.0),
@@ -1193,9 +1193,6 @@ impl EditorWindow {
 
     /// Input of the command search box; true when used.
     pub(crate) fn search_input(&mut self, input: &Input) -> bool {
-        if !self.showing_doc() {
-            return false;
-        }
         let b = self.search_box();
         match input {
             Input::Press { x, y, .. } => {
@@ -1246,8 +1243,10 @@ impl EditorWindow {
         if q.is_empty() {
             return Vec::new();
         }
+        // Without a document, only what works without one.
         searchable()
             .into_iter()
+            .filter(|(cmd, _)| self.showing_doc() || self.r.enabled(cmd))
             .map(|(cmd, key)| (cmd, self.t(key).replace('\u{a0}', " ")))
             .filter(|(_, label)| {
                 let l = label.to_lowercase();
@@ -1337,8 +1336,8 @@ impl EditorWindow {
                     );
                 }
             }
-            self.paint_search(p, m);
         }
+        self.paint_search(p, m);
     }
 
     fn paint_search(&self, p: &mut dyn Painter, m: &dyn crate::TextMeasure) {

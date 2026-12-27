@@ -2727,6 +2727,7 @@ function SlideEditorInner({
     {
       name: saveName(deckBase(fileName) || t('slideEditor.untitled'), deckVariant, 'pptx'),
       changed: () => count > 0 && (ctrl.last?.modified ?? false),
+      version: () => ctrl.last,
       bytes: () => engine.savePptx(),
       mayLeave: () => leaving.current(),
       // As the deck it was, a template included.

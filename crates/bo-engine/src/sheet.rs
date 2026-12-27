@@ -45,6 +45,8 @@ mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
 mod equation_cmd;
+#[cfg(test)]
+mod fit_tests;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
@@ -77,6 +79,9 @@ mod print_job;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
+mod quick_pivot;
+#[cfg(test)]
+mod rich_edit_tests;
 #[cfg(test)]
 mod rtl_tests;
 mod saved_results;
@@ -4142,6 +4147,17 @@ fn date_style(
     styles.add_xf(xf)
 }
 
+/// How texts put into cells came about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Entry {
+    /// Typed in place of what was there.
+    Typed,
+    /// The text that was there, changed: its parts keep their fonts.
+    Edited,
+    /// From elsewhere: none is marked as typed after an apostrophe (`quotePrefix`).
+    Pasted,
+}
+
 /// Cell `old` holding `text` as it is.
 fn text_cell(text: &str, old: Option<&Cell>) -> Cell {
     Cell {
@@ -4214,8 +4230,12 @@ impl SheetEngine {
     /// An engine with no workbook and no fonts.
     #[must_use]
     pub fn new() -> Self {
+        // Cells, comments, headers and footers are never kerned (measured black-box on screen and
+        // in print, three fonts); shapes only where they ask for it (§21.1.2.3.9 rPr/@kern).
+        let mut fonts = FontManager::new();
+        fonts.set_kerning(false);
         Self {
-            fonts: FontManager::new(),
+            fonts,
             name: String::new(),
             display_ppp: None,
             screen_ppp: None,
@@ -4292,12 +4312,13 @@ impl SheetEngine {
         self.fonts.set_system_fonts(index);
     }
 
-    /// Sets the clock used by `NOW()`/`TODAY()` (Unix milliseconds, UTC).
-    /// Browser hosts call it with `Date.now()` since WASM has no clock.
+    /// Sets the clock used by `NOW()`/`TODAY()`, date filters and printed dates: milliseconds
+    /// from 1970-01-01 00:00 on the user's clock to their local time (Unix time plus the
+    /// offset of the time zone), as both functions give the local time.
     #[allow(clippy::cast_precision_loss)]
-    pub fn set_now_ms(&mut self, unix_ms: u64) {
+    pub fn set_now_ms(&mut self, local_ms: u64) {
         // 1970-01-01 is serial 25569 in the 1900 date system.
-        let mut serial = unix_ms as f64 / 86_400_000.0 + 25_569.0;
+        let mut serial = local_ms as f64 / 86_400_000.0 + 25_569.0;
         if self.wb.as_deref().is_some_and(|w| w.date1904) {
             serial -= 1_462.0;
         }
@@ -5320,18 +5341,29 @@ impl SheetEngine {
         cells: &[(u32, u32, String)],
         validate: bool,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
-        self.put_inputs(sheet, cells, validate, false)
+        self.put_inputs(sheet, cells, validate, Entry::Typed)
     }
 
-    /// [`SheetEngine::set_inputs_checked`]; `pasted`: the texts come from elsewhere, and none is
-    /// marked as typed after an apostrophe (`quotePrefix`).
+    /// Enters the text of a cell that was opened and changed (F2), not typed anew: parts of it
+    /// with fonts of their own keep them.
+    ///
+    /// # Errors
+    /// As for [`SheetEngine::set_input`].
+    pub fn edit_input(&mut self, sheet: usize, row: u32, col: u32, input: &str) -> Result<()> {
+        let cells = cmd::shown_inputs(self.sheet(sheet)?, vec![(row, col, input.to_owned())])?;
+        self.put_inputs(sheet, &cells, false, Entry::Edited)
+            .map(|_| ())
+    }
+
+    /// [`SheetEngine::set_inputs_checked`] for texts that came as `entry` tells.
     fn put_inputs(
         &mut self,
         sheet: usize,
         cells: &[(u32, u32, String)],
         validate: bool,
-        pasted: bool,
+        entry: Entry,
     ) -> Result<Option<bo_sheet::validation::Rejection>> {
+        let pasted = entry == Entry::Pasted;
         self.writable()?;
         // Linked workbooks typed by file name (`'[Prices.xlsx]P'!A1`) become link numbers.
         let mapped: Vec<(u32, u32, String)>;
@@ -5415,6 +5447,13 @@ impl SheetEngine {
             }
             match cell {
                 Some(mut c) => {
+                    if let (Entry::Edited, CellValue::Text(text), Some(CellValue::RichText(runs))) =
+                        (entry, &c.value, prev.as_ref().map(|p| &p.value))
+                    {
+                        if let Some(runs) = bo_sheet::rich::edited(runs, text) {
+                            c.value = CellValue::RichText(runs);
+                        }
+                    }
                     if input.starts_with('\'') && !pasted {
                         c.style = quoted_style(styles, c.style);
                     }
@@ -5464,6 +5503,7 @@ impl SheetEngine {
             return;
         };
         let metrics = geometry.metrics;
+        let ppp = geometry.screen.unwrap_or(bo_sheet::fit::PLAIN);
         let shown: Vec<f64> = candidates
             .iter()
             .map(|&(_, c)| geometry.col_width(c))
@@ -5481,8 +5521,9 @@ impl SheetEngine {
                 &mut self.fonts,
                 &self.locale,
                 metrics,
+                ppp,
             );
-            if let Some(need) = need.filter(|n| *n - bo_sheet::typed_width::SLACK > width + 0.01) {
+            if let Some((need, _)) = need.filter(|(_, shows)| *shows > width + 0.01) {
                 let e = wider.entry(c).or_insert(need);
                 *e = e.max(need);
             }
@@ -5852,33 +5893,51 @@ impl SheetEngine {
     ///
     /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        self.with_shared_views(|e| e.save_shown(format, sheet))
+    }
+
+    /// `f` with the view everybody shares in place of the user's own.
+    pub(crate) fn with_shared_views<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
         if !own {
-            return self.save_shown(format, sheet);
+            return f(self);
         }
         let swap = |e: &mut Self| e.wb.as_deref_mut().map(bo_sheet::own_view::swap_all);
         swap(self);
-        let saved = self.save_shown(format, sheet);
+        let done = f(self);
         swap(self);
-        saved
+        done
     }
 
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        if matches!(format, "xlsx" | "xml") {
+            self.refresh_for_file();
+            let (bytes, packing) = self.shared()?.package()?;
+            if format == "xml" {
+                return bo_opc::flat::zip_to_flat(&bytes)
+                    .map_err(|e| EngineError::Format(e.to_string()));
+            }
+            return packing.lock(bytes);
+        }
+        self.save_other(format, sheet)
+    }
+
+    /// What a `.xlsx` file keeps of calculated things, brought up to date.
+    pub(crate) fn refresh_for_file(&mut self) {
         let locale = self.locale;
         // Without anything to bring up to date the workbook is only read, so that saving a
         // file just opened does not wait for its formula engine.
-        let stale = matches!(format, "xlsx" | "xml")
-            && self.wb.as_deref().is_some_and(|wb| {
-                self.live.needs_calculation()
-                    || theme_file::has_own_drawings(wb)
-                    || query_cmd::has_ecma_parts(wb)
-                    || wb.sheets.iter().any(|s| {
-                        !s.form_controls.is_empty()
+        let stale = self.wb.as_deref().is_some_and(|wb| {
+            self.live.needs_calculation()
+                || theme_file::has_own_drawings(wb)
+                || query_cmd::has_ecma_parts(wb)
+                || wb.sheets.iter().any(|s| {
+                    !s.form_controls.is_empty()
                             || s.charts.iter().any(|c| c.dirty || c.part.is_empty())
                             // Linked pictures that are new or changed (`store_linked_pictures`).
                             || s.shape_groups.iter().any(|g| !g.in_file)
-                    })
-            });
+                })
+        });
         if stale {
             // Manual calculation with calcPr/@calcOnSave (§18.2.2): calculate first, so that the
             // stored pictures and chart values below are those of the saved cells.
@@ -5908,44 +5967,26 @@ impl SheetEngine {
                 query_cmd::sync_ecma_parts(wb);
             }
         }
+    }
+
+    pub(crate) fn shared(&self) -> Result<crate::PendingSave> {
+        let wb = self.wb.as_ref().ok_or(EngineError::NoDocument)?;
+        let app = saved_results::app_to_save(wb, &self.live);
+        let packing = crate::later_save::Packing {
+            file_variant: self.file_variant,
+            save_variant: self.save_variant,
+            legacy_vba: self.legacy_vba.clone(),
+            props: self.props.clone(),
+            scrub: self.scrub.clone(),
+            sec: self.sec.clone(),
+            password: self.save_password.clone(),
+        };
+        Ok(crate::PendingSave::workbook(wb.share(), app, packing))
+    }
+
+    fn save_other(&self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let wb = self.wb()?;
         match format {
-            "xlsx" | "xml" => {
-                let app = saved_results::app_to_save(wb, &self.live);
-                let bytes = bo_xlsx::write_xlsx_with_app(wb, app)
-                    .map_err(|e| EngineError::Sheet(e.to_string()))?;
-                let target = self.save_variant.or(self.file_variant);
-                let bytes = match (&self.legacy_vba, target) {
-                    // A project from a legacy file: added to a macro-enabled target.
-                    (Some(p), Some(v)) => {
-                        let bytes = if v.macros() {
-                            crate::variant::attach_vba(&bytes, &p.bin)?
-                        } else {
-                            bytes
-                        };
-                        crate::variant::convert(&bytes, v)?.bytes
-                    }
-                    _ => match self.save_variant {
-                        Some(v) if Some(v) != self.file_variant => {
-                            crate::variant::convert(&bytes, v)?.bytes
-                        }
-                        _ => bytes,
-                    },
-                };
-                let bytes = self.props.apply(bytes)?;
-                let bytes = crate::inspect::package::scrub(&bytes, &self.scrub)?;
-                let bytes = self.sec.apply(bytes)?;
-                if format == "xml" {
-                    return bo_opc::flat::zip_to_flat(&bytes)
-                        .map_err(|e| EngineError::Format(e.to_string()));
-                }
-                match &self.save_password {
-                    // [MS-OFFCRYPTO] §2.3.4.10 Agile Encryption (AES-256 / SHA-512).
-                    Some(pw) => bo_crypto::encrypt(&bytes, pw)
-                        .map_err(|e| EngineError::Crypto(e.to_string())),
-                    None => Ok(bytes),
-                }
-            }
             "csv" => {
                 let opts = csv_options(&self.locale);
                 let ws = self.sheet(sheet)?;

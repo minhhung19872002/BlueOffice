@@ -53,6 +53,8 @@ pub trait PdfWindow {
     /// Files of [`ReaderRequest::SaveMany`] that are there already: ask, then
     /// [`ReaderRequest::WriteMany`]. They are left alone by a window that never asks for it.
     fn ask_replace(&mut self, _files: Vec<(PathBuf, Vec<u8>)>) {}
+    /// The files of [`ReaderRequest::WriteMany`] were written, or not all of them.
+    fn files_written(&mut self, _ok: bool) {}
     /// Pages rendered as PNG for `purpose` ([`ReaderRequest::RenderPages`]).
     fn pages_rendered(&mut self, _purpose: &str, _pngs: Vec<Vec<u8>>) {}
     /// Whether Windows shows apps dark; `true` when the window changes with it.
@@ -455,6 +457,9 @@ impl PdfWindow for EditorWindow {
     }
     fn ask_replace(&mut self, files: Vec<(PathBuf, Vec<u8>)>) {
         self.ask_replace33(files);
+    }
+    fn files_written(&mut self, ok: bool) {
+        self.files_written38(ok);
     }
     fn path(&self) -> Option<&Path> {
         EditorWindow::path(self)

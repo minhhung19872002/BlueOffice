@@ -18,7 +18,7 @@ function setup(source: Partial<RecoverySource> = {}) {
     ['x.autosave.1.xlsx', new Uint8Array([1])],
   ]);
   const leave = new LeaveGuard();
-  const state = { changed: false };
+  const state = { changed: false, version: 0 };
   leave.attach({
     name: () => 'a.xlsx',
     changed: () => state.changed,
@@ -43,6 +43,7 @@ function setup(source: Partial<RecoverySource> = {}) {
       {
         name: 'a.xlsx',
         changed: () => state.changed,
+        version: () => state.version,
         bytes: async () => new Uint8Array([2]),
         mayLeave: () => leave.mayLeave(),
         open,
@@ -66,7 +67,8 @@ it('keeps a copy of changes only, until they are saved', async () => {
   await act(() => vi.advanceTimersByTimeAsync(3000));
   expect(h.files()).toEqual([1]);
   h.state.changed = true;
-  await act(() => vi.advanceTimersByTimeAsync(1000));
+  h.state.version = 1;
+  await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(h.files()).toEqual([1, 2]);
   // Something was typed while the file was written.
   await act(() => h.tools().saved());

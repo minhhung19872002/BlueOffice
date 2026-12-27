@@ -2,14 +2,13 @@
 //! tab are copied to its end, one undo step of that document. Copy, Cut and Paste of pages are
 //! in `editor_marks27.rs`.
 use crate::editor_window::EditorWindow;
-use bo_pdfread::SaveOptions;
 
 impl EditorWindow {
     /// Copy the selected pages to the end of document tab `tab`.
     pub(crate) fn copy_pages_to_tab(&mut self, tab: usize) {
         let pages = self.selected_pages();
         let Some(v) = self.r.view() else { return };
-        let bytes = match v.doc().extract_pages(&pages, SaveOptions::default()) {
+        let bytes = match v.doc().extract_pages(&pages, v.doc().file_style()) {
             Ok(b) => b,
             Err(e) => {
                 self.r.set_status(&e);

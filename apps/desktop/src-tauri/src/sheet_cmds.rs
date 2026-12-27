@@ -150,10 +150,12 @@ pub(crate) fn sheet_call(
     args: Vec<Value>,
 ) -> Result<Value, String> {
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
+    crate::clock::tell(&mut e);
     crate::perf::timed(&method, || dispatch(&mut e, &method, &args))
 }
 
 /// Binary results: `save` (format, sheet), `exportPdf` and `printPdf` (options JSON).
+/// A `.xlsx` is taken by `side_save` before it gets here.
 #[tauri::command]
 pub(crate) fn sheet_binary(
     state: SheetState,
@@ -161,6 +163,7 @@ pub(crate) fn sheet_binary(
     args: Vec<Value>,
 ) -> Result<Response, String> {
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
+    crate::clock::tell(&mut e);
     let bytes = match method.as_str() {
         "save" => e.save(&text(&args, 0)?, idx(&args, 1)?),
         "exportPdf" => e.export_pdf(),
@@ -194,6 +197,7 @@ pub(crate) fn sheet_open(
         .and_then(|v| v.to_str().ok())
         .map(crate::shell::percent_decode);
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
+    crate::clock::tell(&mut e);
     let info = to_json(
         &e.open_with_password(bytes, &name, password.as_deref())
             .map_err(|e| e.to_string())?,

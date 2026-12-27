@@ -202,8 +202,9 @@ impl WasmEngine {
     /// Tell the engine the time (`std` has no clock here): Unix milliseconds and minutes
     /// local time is ahead of UTC.
     #[wasm_bindgen(js_name = setHostClock)]
-    pub fn set_host_clock(&self, ms: f64, utc_offset_minutes: i32) {
+    pub fn set_host_clock(&mut self, ms: f64, utc_offset_minutes: i32) {
         Engine::set_host_clock(ms as i64, utc_offset_minutes);
+        self.inner.set_utc_offset_minutes(utc_offset_minutes);
     }
 
     /// Run a slide editing command (JSON `SlideCommand`); returns `SlideEditResult` as JSON.

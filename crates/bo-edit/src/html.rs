@@ -569,12 +569,13 @@ impl<'a> Page<'a> {
             close.push_str("</p>");
         }
         let looks = std::mem::replace(&mut self.in_heading, heading.is_some() && clip);
+        let start = out.len();
         self.runs(p, out);
         if clip {
             // The paragraph mark: word processors take the look of it, of a number and of an
             // empty paragraph from here.
             let mark = p.props.mark_run.as_deref().cloned().unwrap_or_default();
-            let space = if p.runs.is_empty() && num.is_none() && heading.is_none() {
+            let space = if shows_nothing(&out[start..]) && num.is_none() && heading.is_none() {
                 "&nbsp;"
             } else {
                 ""
@@ -1172,6 +1173,23 @@ p.MsoCommentText {mso-style-name:\"Comment Text\";font-family:\"bo\";font-size:1
 h1, h2, h3, h4, h5, h6 {color:#010203;font-family:\"bo\";font-weight:normal;line-height:300%;}\
 </style><![endif]-->";
 
+/// HTML of runs without text, picture or break, such as the place of a bookmark alone: readers
+/// drop a paragraph that has nothing else.
+fn shows_nothing(html: &str) -> bool {
+    let mut rest = html;
+    while let Some(tag) = rest.strip_prefix('<') {
+        let plain = ["span", "/span", "a ", "/a>"];
+        if !plain.iter().any(|t| tag.starts_with(t)) {
+            return false;
+        }
+        let Some((_, after)) = tag.split_once('>') else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
+}
+
 /// The last block is text that joins what follows.
 pub(crate) fn is_open(blocks: &[Block]) -> bool {
     !matches!(blocks.last(), Some(Block::Paragraph(p)) if p.runs.is_empty())
@@ -1537,6 +1555,7 @@ mod tests {
         assert_eq!(all.len(), 5, "{h}");
         assert_eq!(all[1].props.style.as_deref(), Some("Heading1"));
         assert!(all[1].props.num.is_some() && all[2].props.num.is_some());
+        assert_eq!(all[3].plain_text(), "");
         assert_eq!(all[4].plain_text(), "cuối");
         // Empty paragraphs stay empty.
         let back = from_html(&page(&[para(vec![text("a")]), para(vec![]), para(vec![])]));

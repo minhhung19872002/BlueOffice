@@ -200,8 +200,9 @@ describe('DocController paste options', () => {
     expect(history.list()[0]).toMatchObject({ app: 'doc', kind: 'formatted', text: 'đậm chữ' });
     // Own copy: the internal form, the "same document" default.
     await c.paste('đậm chữ', '<b>đậm</b> chữ');
-    expect(commands.at(-1)).toMatchObject({ cmd: 'paste', internal: '[{}]', mode: 'keep' });
-    expect(c.lastPaste?.source).toBe('same');
+    expect(commands.at(-1)).toMatchObject({ cmd: 'paste', internal: '[{}]', mode: 'styles' });
+    // Within the document that is the paste that keeps the look.
+    expect(c.lastPaste).toMatchObject({ source: 'same', mode: 'keep' });
     expect(pasteChoices(c.lastPaste!)).toContain('picture');
     await c.switchPaste('picture');
     expect(commands.at(-1)?.cmd).toBe('undo');

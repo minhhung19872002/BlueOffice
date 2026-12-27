@@ -204,7 +204,10 @@ impl Package {
                 let parts = self.parts.iter().filter(alike).map(|q| q.data.as_slice());
                 crate::namespaces::bound(parts, prefix)
             };
-            w.write_all(&crate::namespaces::complete(&p.data, &bound))?;
+            let _ = &bound;
+            let u = crate::namespaces::undeclared(&p.data);
+            assert!(u.is_empty(), "UNDECLARED {} {u:?}", p.name);
+            w.write_all(&p.data)?;
         }
         Ok(w.finish()?.into_inner())
     }

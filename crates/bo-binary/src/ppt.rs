@@ -11,9 +11,10 @@
 
 use crate::bytes::{i32_at, latin1, u16_at, u32_at, utf16};
 use crate::ppt_draw::{
-    self, DrawCtx, ListText, PptPicture, PptShape, TextLinks, RT_INTERACTIVE_INFO,
-    RT_TEXT_INTERACTIVE_INFO_ATOM,
+    self, DrawCtx, Env, ListText, PptFill, PptLevel, PptPicture, PptPlaceholder, PptShape,
+    TextLinks, DEFAULT_SCHEME,
 };
+use crate::ppt_text::{Feet, PptField, Styles};
 use crate::{malformed, BinaryError, Cfb, Result};
 use std::collections::{HashMap, HashSet};
 
@@ -23,6 +24,8 @@ const MAX_DEPTH: usize = 48;
 const MAX_EDITS: usize = 4096;
 /// Maximum number of slides read.
 const MAX_SLIDES: usize = 10_000;
+/// Maximum number of masters read.
+const MAX_MASTERS: usize = 1_000;
 
 // [MS-PPT] §2.13.24 RecordType values.
 const RT_DOCUMENT: u16 = 0x03E8;
@@ -31,8 +34,10 @@ const RT_ENVIRONMENT: u16 = 0x03F2;
 const RT_MAIN_MASTER: u16 = 0x03F8;
 const RT_EXTERNAL_OBJECT_LIST: u16 = 0x0409;
 const RT_PP_DRAWING_GROUP: u16 = 0x040B;
-const RT_STYLE_TEXT_PROP_ATOM: u16 = 0x0FA1;
 const RT_SLIDE: u16 = 0x03EE;
+const RT_SLIDE_ATOM: u16 = 0x03EF;
+const RT_TEXT_MASTER_STYLE_ATOM: u16 = 0x0FA3;
+const RT_HEADERS_FOOTERS: u16 = 0x0FD9;
 const RT_NOTES: u16 = 0x03F0;
 const RT_NOTES_ATOM: u16 = 0x03F1;
 const RT_SLIDE_PERSIST_ATOM: u16 = 0x03F3;
@@ -64,6 +69,31 @@ pub struct PptDeck {
     pub has_macros: bool,
     /// Pictures of the BLIP store referenced by [`PptShape::picture`].
     pub pictures: Vec<PptPicture>,
+    /// The masters, main and title ones.
+    pub masters: Vec<PptMaster>,
+}
+
+/// A master: MainMasterContainer (§2.5.3) or a title master (a SlideContainer in the list of
+/// masters).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PptMaster {
+    /// Its colours: background, text, shadow, title text, fill, accent, hyperlink, followed
+    /// hyperlink (`0xRRGGBB`).
+    pub scheme: [u32; 8],
+    /// Its shapes and placeholders.
+    pub shapes: Vec<PptShape>,
+    /// Background; `None`: the first colour of the scheme.
+    pub background: Option<PptFill>,
+    /// Titles by level; empty: not said.
+    pub title: Vec<PptLevel>,
+    /// Bodies by level.
+    pub body: Vec<PptLevel>,
+    /// Text outside of placeholders by level.
+    pub other: Vec<PptLevel>,
+    /// Titles of title slides.
+    pub center_title: Vec<PptLevel>,
+    /// Subtitles of title slides.
+    pub center_body: Vec<PptLevel>,
 }
 
 /// One slide.
@@ -77,6 +107,12 @@ pub struct PptSlide {
     pub notes: Vec<String>,
     /// Shapes of the slide drawing (geometry, fill, line, pictures, text).
     pub shapes: Vec<PptShape>,
+    /// Index of its master in [`PptDeck::masters`].
+    pub master: Option<usize>,
+    /// The shapes of the master are not shown.
+    pub hide_master_shapes: bool,
+    /// A background of its own.
+    pub background: Option<PptFill>,
 }
 
 /// A text block of a shape or placeholder.
@@ -350,21 +386,25 @@ pub(crate) fn parse_ppt_with(
     let mut slide_lists: Vec<Vec<(u32, u32, Vec<PptText>)>> = vec![Vec::new(); 3];
     let mut list_texts: Vec<Vec<ListText<'_>>> = Vec::new();
     let mut ctx = DrawCtx::default();
+    let mut styles = Styles::default();
+    let mut feet = Feet::default();
+    let mut numbers = Vec::new();
     for (h, data) in children(doc_body) {
         match h.typ {
-            RT_ENVIRONMENT => ctx.fonts = ppt_draw::fonts(data, 0),
+            RT_ENVIRONMENT => {
+                ctx.fonts = ppt_draw::fonts(data, 0);
+                read_styles(data, &mut styles);
+            }
             RT_PP_DRAWING_GROUP => {
                 ppt_draw::drawing_group(data, pictures, &mut deck.pictures, &mut ctx);
             }
             RT_SLIDE_LIST_WITH_TEXT if h.instance == 0 => list_texts = slide_list_texts(data),
+            // §2.4.15.1 slideHF.
+            RT_HEADERS_FOOTERS if h.instance == 3 => feet = Feet::read(data),
+            RT_LIST => numbers = ppt_draw::outline_numbers(data),
             _ => {}
         }
     }
-    // Colour scheme of the first main master (§2.5.3 MainMasterContainer).
-    ctx.scheme = scan_top_level(doc, RT_MAIN_MASTER)
-        .first()
-        .and_then(|&o| record_at(doc, o).ok())
-        .and_then(|(_, body)| ppt_draw::color_scheme(body));
     for (h, data) in children(doc_body) {
         match h.typ {
             RT_DOCUMENT_ATOM => {
@@ -388,6 +428,109 @@ pub(crate) fn parse_ppt_with(
             ctx.links.extend(ppt_draw::hyperlinks(data, &ids));
         }
     }
+
+    // §2.4.14.1 MasterListWithTextContainer; without it the main masters as they come.
+    let mut masters: Vec<(u32, &[u8], bool)> = slide_lists[1]
+        .iter()
+        .filter_map(|(r, id, _)| {
+            let (h, body) = record_at(doc, *persist.get(r)? as usize).ok()?;
+            matches!(h.typ, RT_MAIN_MASTER | RT_SLIDE).then_some((
+                *id,
+                body,
+                h.typ == RT_MAIN_MASTER,
+            ))
+        })
+        .take(MAX_MASTERS)
+        .collect();
+    if masters.is_empty() {
+        masters = scan_top_level(doc, RT_MAIN_MASTER)
+            .into_iter()
+            .take(MAX_MASTERS)
+            .filter_map(|o| Some((0, record_at(doc, o).ok()?.1, true)))
+            .collect();
+    }
+    for (_, body, _) in &masters {
+        ppt_draw::shape_props(body, &mut ctx);
+    }
+    // The main master of each: a title master takes its texts from one.
+    let main_of = |i: usize| -> usize {
+        let (_, body, main) = masters[i];
+        if main {
+            return i;
+        }
+        let id = slide_atom(body).master;
+        masters.iter().position(|m| m.2 && m.0 == id).unwrap_or(i)
+    };
+    let looks: Vec<(Styles, [u32; 8])> = (0..masters.len())
+        .map(|i| {
+            let main = masters[main_of(i)].1;
+            let mut own = Styles::default();
+            read_styles(main, &mut own);
+            own.fill_from(&styles);
+            let scheme = Some(masters[i].1)
+                .filter(|b| !slide_atom(b).master_scheme)
+                .and_then(ppt_draw::color_scheme)
+                .or_else(|| ppt_draw::color_scheme(main));
+            (own, scheme.unwrap_or(DEFAULT_SCHEME))
+        })
+        .collect();
+    let mut read_masters: Vec<PptMaster> = Vec::with_capacity(masters.len());
+    for ((_, body, _), (styles, scheme)) in masters.iter().zip(&looks) {
+        let env = Env {
+            ctx: &ctx,
+            scheme,
+            styles,
+            list: &[],
+        };
+        let mut shapes = ppt_draw::slide_shapes(body, &env);
+        show_numbers(&mut shapes, None);
+        read_masters.push(PptMaster {
+            scheme: *scheme,
+            shapes,
+            background: ppt_draw::background(body, &env),
+            title: ppt_draw::levels(TextKind::Title, &env),
+            body: ppt_draw::levels(TextKind::Body, &env),
+            other: ppt_draw::levels(TextKind::Other, &env),
+            center_title: ppt_draw::levels(TextKind::CenterTitle, &env),
+            center_body: ppt_draw::levels(TextKind::CenterBody, &env),
+        });
+    }
+    let read_slide = |slide: &mut PptSlide, body: &[u8], list: &[ListText<'_>], n: usize| {
+        let atom = slide_atom(body);
+        let at = masters.iter().position(|m| m.0 == atom.master).or_else(|| {
+            // Read without its list: the first master is the likeliest.
+            (!masters.is_empty()).then_some(0)
+        });
+        let (styles, scheme) =
+            at.map_or((&styles, &DEFAULT_SCHEME), |i| (&looks[i].0, &looks[i].1));
+        let own = Some(body)
+            .filter(|_| !atom.master_scheme)
+            .and_then(ppt_draw::color_scheme);
+        let env = Env {
+            ctx: &ctx,
+            scheme: own.as_ref().unwrap_or(scheme),
+            styles,
+            list,
+        };
+        let show = children(body)
+            .iter()
+            .find(|(h, _)| h.typ == RT_HEADERS_FOOTERS)
+            .map_or_else(|| feet.clone(), |(_, d)| Feet::read(d));
+        if let Some(m) = at.and_then(|i| read_masters.get(i)) {
+            slide.shapes = ppt_draw::feet(&m.shapes, &show);
+        }
+        let mut own = ppt_draw::slide_shapes(body, &env);
+        for s in &mut own {
+            ppt_draw::fill_feet(s, &show);
+        }
+        slide.shapes.extend(own);
+        show_numbers(&mut slide.shapes, Some(n));
+        slide.master = at;
+        slide.hide_master_shapes = at.is_some() && !atom.master_shapes;
+        slide.background = (!atom.master_background)
+            .then(|| ppt_draw::background(body, &env))
+            .flatten();
+    };
 
     // Notes by the slide id they belong to.
     let mut notes_by_slide: HashMap<u32, Vec<String>> = HashMap::new();
@@ -423,15 +566,23 @@ pub(crate) fn parse_ppt_with(
             slide_id: *slide_id,
             texts: texts.clone(),
             notes: notes_by_slide.remove(slide_id).unwrap_or_default(),
-            shapes: Vec::new(),
+            ..PptSlide::default()
         };
         if let Some(&off) = persist.get(persist_ref) {
             slides_seen.insert(off);
             if let Ok((h, body)) = record_at(doc, off as usize) {
                 if h.typ == RT_SLIDE {
                     collect_texts(body, 0, &mut slide.texts);
-                    let list = list_texts.get(i).map_or(&[][..], Vec::as_slice);
-                    slide.shapes = ppt_draw::slide_shapes(body, list, &ctx);
+                    let mut list = list_texts.get(i).cloned().unwrap_or_default();
+                    for t in &mut list {
+                        if let Some((.., n)) = numbers
+                            .iter()
+                            .find(|(id, kind, _)| id == slide_id && *kind == t.kind)
+                        {
+                            t.numbers.clone_from(n);
+                        }
+                    }
+                    read_slide(&mut slide, body, &list, i + 1);
                 }
             }
         }
@@ -439,16 +590,72 @@ pub(crate) fn parse_ppt_with(
     }
     if deck.slides.is_empty() {
         // No usable slide list: fall back to top-level SlideContainers in stream order.
-        for off in scan_top_level(doc, RT_SLIDE).into_iter().take(MAX_SLIDES) {
+        for (i, off) in (1..).zip(scan_top_level(doc, RT_SLIDE).into_iter().take(MAX_SLIDES)) {
             if let Ok((_, body)) = record_at(doc, off) {
                 let mut slide = PptSlide::default();
                 collect_texts(body, 0, &mut slide.texts);
-                slide.shapes = ppt_draw::slide_shapes(body, &[], &ctx);
+                read_slide(&mut slide, body, &[], i);
                 deck.slides.push(slide);
             }
         }
     }
+    deck.masters = read_masters;
     Ok(deck)
+}
+
+/// What a SlideAtom (§2.5.10) says of the master of its slide.
+struct SlideAtom {
+    master: u32,
+    master_shapes: bool,
+    master_scheme: bool,
+    master_background: bool,
+}
+
+fn slide_atom(slide: &[u8]) -> SlideAtom {
+    let records = children(slide);
+    let atom = records
+        .iter()
+        .find(|(h, _)| h.typ == RT_SLIDE_ATOM)
+        .map_or(&[][..], |(_, d)| *d);
+    // slideFlags: fMasterObjects, fMasterScheme, fMasterBackground.
+    let flags = u16_at(atom, 20).unwrap_or(1);
+    SlideAtom {
+        master: u32_at(atom, 12).unwrap_or(0),
+        master_shapes: flags & 1 != 0,
+        master_scheme: flags & 2 != 0,
+        master_background: flags & 4 != 0,
+    }
+}
+
+/// The TxMasterStyleAtoms (§2.9.35) in `body`.
+fn read_styles(body: &[u8], out: &mut Styles) {
+    for (h, d) in children(body) {
+        if h.typ == RT_TEXT_MASTER_STYLE_ATOM {
+            out.read(h.instance, d);
+        }
+    }
+}
+
+/// Writes the number of the slide where it is shown; `None`: on a master.
+fn show_numbers(shapes: &mut [PptShape], number: Option<usize>) {
+    let runs = shapes
+        .iter_mut()
+        .filter_map(|s| s.text.as_mut().map(|t| (s.placeholder, t)))
+        .flat_map(|(ph, t)| t.paragraphs.iter_mut().map(move |p| (ph, p)))
+        .flat_map(|(ph, p)| p.runs.iter_mut().map(move |r| (ph, r)));
+    for (ph, r) in runs {
+        match r.field {
+            Some(PptField::SlideNumber) => {
+                r.text = number.map_or_else(|| "‹#›".to_owned(), |n| n.to_string());
+            }
+            // The prompt of the master stays a prompt.
+            Some(PptField::Footer | PptField::Header) if ph != Some(PptPlaceholder::Footer) => {
+                r.text.clear();
+                r.field = None;
+            }
+            _ => {}
+        }
+    }
 }
 
 /// §2.4.14.3 SlideListWithTextContainer: (persistIdRef, slideId, texts) per slide.
@@ -490,26 +697,14 @@ fn slide_list_texts(body: &[u8]) -> Vec<Vec<ListText<'_>>> {
             RT_TEXT_HEADER_ATOM => kind = TextKind::from_u32(u32_at(data, 0).unwrap_or(4)),
             RT_TEXT_CHARS_ATOM | RT_TEXT_BYTES_ATOM => {
                 if let Some(last) = out.last_mut() {
-                    last.push(ListText {
-                        kind,
-                        hdr: h,
-                        chars: data,
-                        style: None,
-                        links: Vec::new(),
-                    });
+                    last.push(ListText::new(kind, h, data));
                 }
             }
-            RT_STYLE_TEXT_PROP_ATOM => {
+            _ => {
                 if let Some(t) = out.last_mut().and_then(|l| l.last_mut()) {
-                    t.style = Some(data);
+                    t.record(&h, data, &mut links);
                 }
             }
-            RT_INTERACTIVE_INFO | RT_TEXT_INTERACTIVE_INFO_ATOM => {
-                if let Some(t) = out.last_mut().and_then(|l| l.last_mut()) {
-                    links.record(&h, data, &mut t.links);
-                }
-            }
-            _ => {}
         }
     }
     out

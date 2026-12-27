@@ -23,9 +23,9 @@ impl WasmSheet {
     /// Creates an engine with no workbook open (call `open` or `newWorkbook`).
     #[wasm_bindgen(constructor)]
     pub fn new() -> WasmSheet {
-        WasmSheet {
-            inner: SheetEngine::new(),
-        }
+        let mut inner = SheetEngine::new();
+        inner.set_recalc_on_open(true);
+        WasmSheet { inner }
     }
 
     /// Loads a Hunspell spelling dictionary (`.aff`, `.dic` bytes) for English cell text.
@@ -71,6 +71,13 @@ impl WasmSheet {
                 .open_with_password(bytes, name, password.as_deref())
                 .map_err(err)?,
         ))
+    }
+
+    /// Builds about `cells` cells of the formula engine a file was opened without, for idle
+    /// time after the first view; returns whether there is more to build.
+    #[wasm_bindgen(js_name = prepareCalculation)]
+    pub fn prepare_calculation(&mut self, cells: usize) -> bool {
+        self.inner.prepare_calculation_slice(cells)
     }
 
     /// Opens a new empty workbook (one sheet) under the document name `name`; returns its info as JSON.

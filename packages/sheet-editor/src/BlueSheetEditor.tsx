@@ -2438,6 +2438,30 @@ function SheetEditorInner({
     onSelect: selectShapes,
   });
   const { on: pickingObjects, set: setPickingObjects } = objectPick;
+  /** Keys pressed since the click on an object, until it is known whether it takes text. */
+  const shapeKeys = useRef<readonly HeldKey[] | null>(null);
+  const playShapeKeys = useCallback(
+    (target: () => HTMLTextAreaElement | null) => {
+      const keys = shapeKeys.current;
+      shapeKeys.current = null;
+      if (keys && opening.done(keys)) playKeys(target, keys);
+    },
+    [opening],
+  );
+  const holdShapeKeys = () => {
+    const keys = opening.begin();
+    shapeKeys.current = keys;
+    // Never without a keyboard, whatever the engine does.
+    if (keys)
+      window.setTimeout(() => {
+        if (shapeKeys.current === keys) playShapeKeys(() => null);
+      }, 3000);
+  };
+  const textless =
+    picks.length !== 1 || (shapeSel.objects.length === 1 && !shapeSel.takesText);
+  useEffect(() => {
+    if (textless) playShapeKeys(picks.length ? editInput : () => null);
+  }, [textless, picks, playShapeKeys, editInput]);
   const shapeTyping = shapeSel.takesText;
   const shapeTextShown = shape !== null && shapeTyping && !!shapeSel.box;
   // The text box of a shape goes away with its selection, or when an object without text (a
@@ -7650,7 +7674,10 @@ function SheetEditorInner({
         if (!had) selectShapes([...picks, id]);
         shapeSel.grab(e, id, () => had && selectShapes(picks.filter((i) => i !== id)));
       } else {
-        if (!had) selectShapes([id]);
+        if (!had) {
+          selectShapes([id]);
+          holdShapeKeys();
+        }
         shapeSel.grab(e, id, () => had && picks.length > 1 && selectShapes([id]));
       }
       focusInput();
@@ -10114,6 +10141,7 @@ function SheetEditorInner({
                   selected={frameSel?.kind === 'timeline' && frameSel.index === info.index}
                   editable
                   onSelect={() => setFrameSel({ kind: 'timeline', index: info.index })}
+                  onReady={() => playShapeKeys(() => shapeText.current?.box() ?? null)}
                   onDragStart={(e, resize) => void frameDrag.current(e, 'timeline', info, resize)}
                   onSettings={() =>
                     setDialog({ kind: 'frameOptions', frames: 'timeline', index: info.index })

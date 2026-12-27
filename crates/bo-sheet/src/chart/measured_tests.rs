@@ -1423,25 +1423,32 @@ fn names_of_a_surface_are_listed_as_measured() {
         });
     }
     c.legend = Some("r".into());
-    let mut small = Vec::new();
-    draw_chart_with(
-        &Workbook::default(),
-        0,
-        &c,
-        401.3,
-        140.0,
-        &Locale::EN_US,
-        &default_color,
-        false,
-        &mut |t, r, _, _, _, _| {
-            if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
-                small.push((t.to_owned(), r[1]));
-            }
-        },
-        &mut Vec::new(),
-    );
-    let names: Vec<&str> = small.iter().map(|s| s.0.as_str()).collect();
-    assert_eq!(names, ["Series 1", "Series 3"], "{small:?}");
+    // The names in depth of a chart 401.3 × 217.8 pt stand 14.9 pt apart.
+    for (size, shown) in [
+        (1000, vec!["Series 1", "Series 3"]),
+        (800, vec!["Series 1", "Series 2", "Series 3"]),
+    ] {
+        c.format.font_size = Some(size);
+        let mut names = Vec::new();
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            &c,
+            401.3,
+            217.8,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |t, r, _, _, _, _| {
+                if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
+                    names.push((t.to_owned(), r[1]));
+                }
+            },
+            &mut Vec::new(),
+        );
+        let texts: Vec<&str> = names.iter().map(|n| n.0.as_str()).collect();
+        assert_eq!(texts, shown, "{names:?}");
+    }
 }
 
 /// An accent named in a workbook without a theme is that of the default theme: a point of `accent4`
@@ -1474,4 +1481,46 @@ fn large_chart_text_is_kerned() {
     );
     c.plots[0].kind = ChartKind::Waterfall;
     assert!(!is_kerned(&c, 14.0));
+}
+
+/// The line around the parts of a treemap and a sunburst, and around their keys: 1.5 pt white for a
+/// new chart, else as the style of the file says (measured with nine and eight styles).
+#[test]
+fn parts_of_a_tree_are_outlined_as_the_style_says() {
+    use bo_model::sheet::ChartColor;
+    for kind in ["treemap", "sunburst"] {
+        let mut c = as_inserted(chart(kind, &["a", "b"], &[&[10.0, 20.0]]));
+        c.plots[0].series[0].levels = vec![vec!["a".into(), "b".into()]];
+        c.legend = Some("t".into());
+        let lines = |c: &Chart| -> Vec<Option<(Rgba, f32)>> {
+            let own = [default_color(None, 0), default_color(None, 1)];
+            let (cmds, _) = drawn(c);
+            let mut v = Vec::new();
+            for cmd in &cmds {
+                match cmd {
+                    Command::Path {
+                        fill: Some(bo_render::Paint::Solid { color }),
+                        stroke,
+                        ..
+                    } if own.contains(color) => {
+                        v.push(stroke.as_ref().map(|s| (s.color, s.width)));
+                    }
+                    Command::FillRect { color, .. } if own.contains(color) => v.push(None),
+                    _ => {}
+                }
+            }
+            v
+        };
+        // Two keys and two parts.
+        assert_eq!(lines(&c), [Some((Rgba(255, 255, 255, 255), 1.5)); 4]);
+        c.format.part_line = Some((None, 9_525));
+        assert_eq!(lines(&c), [None; 4]);
+        c.format.part_line = Some((Some(ChartColor::Rgb(0)), 9_525));
+        assert_eq!(lines(&c), [Some((Rgba(0, 0, 0, 255), 0.75)); 4]);
+        let half = ChartColor::SchemeMod("phClr".into(), vec![("alpha".into(), 50_000)]);
+        c.format.part_line = Some((Some(half), 9_525));
+        let first = lines(&c)[0].map(|l| l.0);
+        let Rgba(r, g, b, _) = default_color(None, 0);
+        assert_eq!(first, Some(Rgba(r, g, b, 128)));
+    }
 }

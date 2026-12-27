@@ -1,0 +1,2 @@
+windows: build --release -p bo-engine --example big_ops
+linux: clippy -p bo-engine --all-targets -- -D warnings

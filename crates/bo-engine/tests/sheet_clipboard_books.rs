@@ -432,3 +432,33 @@ fn cells_of_a_shared_formula_are_copied_like_others() {
     );
     assert_eq!(formula(&a, 1, "A1"), "Sheet1!A3*10");
 }
+
+// ECMA-376 Part 1, §18.3.1.73 row, §18.3.1.81 sheetFormatPr: files have `x14ac:dyDescent` there.
+#[test]
+fn copied_cells_have_no_attributes_with_unknown_prefixes() {
+    use bo_model::sheet::{Cell, RowInfo, Workbook};
+    let mut wb = Workbook::new();
+    let descent = vec![("x14ac:dyDescent".to_owned(), "0.25".to_owned())];
+    let row = RowInfo {
+        height: Some(30.0),
+        custom_height: true,
+        attrs: descent.clone(),
+        ..RowInfo::default()
+    };
+    wb.sheets[0].format.attrs = descent;
+    wb.sheets[0].rows.insert(0, row);
+    let cell = Cell::new(CellValue::Number(1.0));
+    wb.sheets[0].cells.insert((0, 0), cell);
+    let mut a = SheetEngine::new();
+    a.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "source.xlsx")
+        .unwrap();
+    assert_eq!(a.workbook().unwrap().sheets[0].rows[&0].attrs.len(), 1);
+    let clip = data(&mut a, "1:1");
+    let clip: Value = serde_json::from_str(clip["data"].as_str().unwrap()).unwrap();
+    let book = base64::engine::general_purpose::STANDARD
+        .decode(clip["book"].as_str().unwrap())
+        .unwrap();
+    let ws = &bo_xlsx::read_xlsx(&book).unwrap().sheets[0];
+    assert_eq!((ws.format.attrs.len(), ws.rows[&0].attrs.len()), (0, 0));
+    assert_eq!(ws.rows[&0].height, Some(30.0));
+}

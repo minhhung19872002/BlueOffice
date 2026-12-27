@@ -11,7 +11,7 @@
 
 use crate::dom::{self, Element, Node};
 use crate::ns::{BO, DRAW, FO, OFFICE, PRESENTATION, STYLE, SVG, TABLE, TEXT};
-use crate::package::OdfPackage;
+use crate::package::{link_from_document, OdfPackage};
 use crate::units::parse_length;
 use crate::{OdfError, Result, MIME_ODP};
 use std::collections::HashMap;
@@ -1784,7 +1784,7 @@ impl Ctx<'_> {
                     p.link = e
                         .attr(XLINK, "href")
                         .filter(|h| !h.trim().is_empty())
-                        .map(str::to_owned);
+                        .map(|h| link_from_document(h).to_owned());
                     self.runs(e, &p, out, depth + 1);
                 }
                 Node::Element(e) if e.ns == TEXT && e.name == "note" => {}
@@ -1937,7 +1937,11 @@ impl Ctx<'_> {
                 "a" => {
                     self.shapes_with_ids(e, out, ids, depth + 1);
                     let href = e.attr(XLINK, "href").filter(|h| !h.trim().is_empty());
-                    clicked(&mut out[first..], href.map(str::to_owned).as_ref(), None);
+                    clicked(
+                        &mut out[first..],
+                        href.map(|h| link_from_document(h).to_owned()).as_ref(),
+                        None,
+                    );
                 }
                 "frame" | "rect" | "ellipse" | "circle" | "custom-shape" | "line" | "connector"
                 | "polygon" | "polyline" | "path" => {
@@ -2320,7 +2324,7 @@ fn click(e: &Element) -> (Option<String>, Option<String>) {
         Some("show") => (
             l.attr(XLINK, "href")
                 .filter(|h| !h.trim().is_empty())
-                .map(str::to_owned),
+                .map(|h| link_from_document(h).to_owned()),
             None,
         ),
         Some(a) => (None, SHOW_ACTIONS.contains(&a).then(|| a.to_owned())),

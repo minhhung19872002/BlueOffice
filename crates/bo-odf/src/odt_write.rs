@@ -1140,13 +1140,8 @@ impl Pictures<'_> {
     fn chart(&mut self, c: &crate::OdpChart) -> String {
         self.objects += 1;
         let dir = format!("Object {}", self.objects);
-        self.files
-            .push((format!("{dir}/"), crate::ods_chart::MIME_CHART, Vec::new()));
-        self.files.push((
-            format!("{dir}/content.xml"),
-            "text/xml",
-            crate::ods_chart::own_chart_xml(c).into_bytes(),
-        ));
+        let xml = crate::ods_chart::own_chart_xml(c);
+        (self.files).extend(crate::ods_chart::object_files(&dir, xml));
         format!(
             r#"<draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
         )
@@ -1689,10 +1684,9 @@ fn write_inline(
                         out.push_str("</text:a>");
                     }
                     if let Some(l) = link {
-                        // A `#bookmark` target stays relative; anything else is the URL.
                         out.push_str(&format!(
                             r#"<text:a xlink:type="simple" xlink:href="{}">"#,
-                            escape(l)
+                            escape(&crate::package::link_from_package(l))
                         ));
                     }
                     open_link = link;

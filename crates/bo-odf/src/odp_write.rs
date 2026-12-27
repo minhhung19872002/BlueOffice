@@ -20,7 +20,7 @@ use crate::odp_shapes::{
     OdpSpacing, OdpTable, Paint,
 };
 use crate::ods::write_text;
-use crate::package::{meta_xml, OdfPackage};
+use crate::package::{link_from_package, meta_xml, OdfPackage};
 use crate::units::fmt_num;
 use crate::{Result, MIME_ODP};
 use std::collections::HashMap;
@@ -722,13 +722,14 @@ fn write_runs(out: &mut String, styles: &mut Styles, runs: &[OdpRun]) {
         if number {
             inner.push_str("</text:page-number>");
         }
-        if let Some(href) = r.link.as_deref().map(escape) {
+        if let Some(link) = r.link.as_deref() {
+            let (href, own) = (escape(&link_from_package(link)), escape(link));
             // Spaces and breaks say themselves that they are the link's.
             crate::ods::write_links(
                 out,
                 &inner,
                 &format!(r#"xlink:type="simple" xlink:href="{href}""#),
-                &format!(r#" bo:href="{href}""#),
+                &format!(r#" bo:href="{own}""#),
             );
         } else {
             out.push_str(&inner);
@@ -878,7 +879,8 @@ impl Pictures {
         self.charts += 1;
         let dir = format!("Chart {}", self.charts);
         let xml = crate::ods_chart::own_chart_xml(c);
-        self.add_object(dir, crate::ods_chart::MIME_CHART, &xml)
+        (self.files).extend(crate::ods_chart::object_files(&dir, xml));
+        dir
     }
 
     fn add_object(&mut self, dir: String, mime: &'static str, content: &str) -> String {
@@ -999,7 +1001,7 @@ fn write_shape(out: &mut String, styles: &mut Styles, pics: &mut Pictures, s: &O
     let action = match (&s.link, &s.action) {
         (Some(href), _) => Some(format!(
             r#"show" xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onRequest"#,
-            escape(href)
+            escape(&link_from_package(href))
         )),
         (None, Some(action)) => Some(escape(action)),
         (None, None) => None,

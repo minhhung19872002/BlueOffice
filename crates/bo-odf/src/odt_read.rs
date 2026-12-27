@@ -2102,7 +2102,7 @@ impl Reader<'_> {
                                 p.link = e
                                     .attr(crate::ns::XLINK, "href")
                                     .filter(|h| !h.is_empty())
-                                    .map(str::to_owned);
+                                    .map(|h| crate::package::link_from_document(h).to_owned());
                                 self.inline(e, &p, b, depth + 1);
                             }
                             // §6.4 text:ruby

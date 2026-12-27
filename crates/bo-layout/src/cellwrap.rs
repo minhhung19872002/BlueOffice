@@ -1,6 +1,6 @@
 //! Text of a table cell, a header or a footer around the objects anchored in it (ECMA-376
 //! Part 1, §20.4.2.17 wrapSquare, §20.4.2.19 wrapTopAndBottom, §20.4.2.20 wrapTight; measured
-//! in 78 cells and 66 headers of compatibility modes 14 and 15, docs/ui/REPORT.md "Dàn trang
+//! in 78 cells, 126 headers and 42 footers of compatibility modes 14 and 15, docs/ui/REPORT.md "Dàn trang
 //! vòng 19").
 
 use crate::blocks::{Band, Ctx, Stack};
@@ -21,6 +21,8 @@ pub(crate) struct CellRoom {
     pub margins: (f32, f32),
     /// A header or footer rather than a cell.
     pub page: bool,
+    /// Tops of the page and of its text area from the top of a header (§20.4.3.5 ST_RelFromV).
+    pub tops: Option<(f32, f32)>,
 }
 
 impl CellRoom {
@@ -47,6 +49,17 @@ impl CellRoom {
             x
         } else {
             x.min(self.width + right - w).max(-left)
+        }
+    }
+
+    /// Where the vertical offset of anchor `a` counts from for a paragraph at `top`; `None` for
+    /// an object the text does not flow around here.
+    fn origin(self, a: &Anchor, top: f32) -> Option<f32> {
+        match (a.v_relative.as_str(), self.tops) {
+            ("paragraph" | "line", _) => Some(top),
+            ("page" | "topMargin", Some((page, _))) => Some(page),
+            ("margin", Some((_, margin))) => Some(margin),
+            _ => None,
         }
     }
 }
@@ -88,8 +101,11 @@ impl CellWrap {
             let Some(a) = f.img.anchor.as_ref().filter(|a| flows(a, self.modern)) else {
                 continue;
             };
+            let Some(from) = self.room.origin(a, top) else {
+                continue;
+            };
             let size = (f.img.width.to_pt(), f.img.height.to_pt());
-            let at = (self.room.object_x(a, size.0), top + a.y.to_pt());
+            let at = (self.room.object_x(a, size.0), from + a.y.to_pt());
             let Some(area) = wrap_area(a, at, size) else {
                 continue;
             };
@@ -187,10 +203,7 @@ fn span(e: &Excl) -> (f32, f32) {
 /// Whether text of the cell flows around the object of anchor `a`. Before compatibility mode
 /// 15 one with `layoutInCell` off (§20.4.2.3) lies outside the cell.
 fn flows(a: &Anchor, modern: bool) -> bool {
-    a.wrap != Wrap::None
-        && a.v_align.is_none()
-        && matches!(a.v_relative.as_str(), "paragraph" | "line")
-        && (modern || !a.flags.out_of_cell)
+    a.wrap != Wrap::None && a.v_align.is_none() && (modern || !a.flags.out_of_cell)
 }
 
 /// Stack the `blocks` of a table cell, a header or a footer with `stack`, the text around the
@@ -213,7 +226,10 @@ where
         })
         .flat_map(|p| p.runs.iter().flat_map(|r| r.content.iter()))
         .filter(|c| match c {
-            RunContent::Image(i) => i.anchor.as_ref().is_some_and(|a| flows(a, modern)),
+            RunContent::Image(i) => i
+                .anchor
+                .as_ref()
+                .is_some_and(|a| flows(a, modern) && room.origin(a, 0.0).is_some()),
             _ => false,
         })
         .count();

@@ -28,7 +28,7 @@ Trang đó được so với chính trang ấy do Word / PowerPoint cài trên m
 | `doc/r14-06-hyphenation-manual-narrow` | đổi | gần hơn | 8,69 → 2,96 | 12,87 → 0,16 | 38 | `ec0e1db0f` |  |
 | `doc/r14-07-table-cell-text-direction` | đổi | gần hơn | 2,34 → 2,12 | 1,11 → 0,08 |  | `ec0e1db0f` |  |
 | `doc/r14-10-rtl-arabic-hebrew` | đổi | bằng | 15,73 → 15,77 | 0,73 → 0,40 |  | `ec0e1db0f` |  |
-| `doc/r14-12-east-asian-doc-grid` | chưa đổi | bằng | 6,85 → 6,87 | 1,01 → 1,24 |  | `ec0e1db0f` | dòng đầu: đối chiếu cho "ー" đứng đầu dòng, ta thì không |
+| `doc/r14-12-east-asian-doc-grid` | đổi | xa hơn | 6,85 → 6,89 | 1,01 → 0,10 |  | `34ccf2aee` | điểm ảnh xa hơn không đáng kể (phông đóng gói), chữ gần hơn; cả 22 dòng ngắt như đối chiếu |
 | `doc/r14-13-vertical-text-boxes` | đổi | gần hơn | 4,17 → 3,29 | 6,33 → 0,67 |  | `ec0e1db0f` |  |
 | `doc/r14-21-bidi-table-hebrew-numbers` | đổi | gần hơn | 1,98 → 1,91 | 6,45 → 6,35 |  | `ec0e1db0f` |  |
 | `doc/review-05-columns-cells` | đổi | gần hơn | 1,78 → 1,41 | 1,20 → 0,08 |  | `ec0e1db0f` |  |

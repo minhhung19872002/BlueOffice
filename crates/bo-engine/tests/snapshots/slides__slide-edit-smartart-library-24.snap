@@ -1,0 +1,45 @@
+---
+source: crates/bo-engine/tests/slides.rs
+expression: summary(&page.commands)
+---
+path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
+transform [1.000 0.000 0.000 1.000 96.0 108.0]
+  path n=9 [0.0 6.3 276.5 81.5] fill=#7b4ba0ff
+  path n=9 [0.0 6.3 276.5 81.5] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 0.0 6.3]
+    text 8.0pt 124.3,32.6 #ffffffff "Khảo "
+    text 8.0pt 142.6,32.6 #ffffffff "sát"
+    text 6.4pt 122.2,40.7 #ffffffff "• "
+    text 6.4pt 127.0,40.7 #ffffffff "Phỏng "
+    text 6.4pt 144.9,40.7 #ffffffff "vấn"
+    text 6.4pt 127.2,48.4 #ffffffff "• "
+    text 6.4pt 131.9,48.4 #ffffffff "Số "
+    text 6.4pt 139.8,48.4 #ffffffff "liệu"
+  pop transform
+  path n=9 [0.0 94.0 276.5 169.2] fill=#7b4ba0ff
+  path n=9 [0.0 94.0 276.5 169.2] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 0.0 94.0]
+    text 18.0pt 109.3,43.7 #ffffffff "Thiết "
+    text 18.0pt 150.7,43.7 #ffffffff "kế"
+  pop transform
+  path n=9 [0.0 181.8 276.5 257.0] fill=#7b4ba0ff
+  path n=9 [0.0 181.8 276.5 257.0] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 0.0 181.8]
+    text 18.0pt 104.1,43.7 #ffffffff "Xây "
+    text 18.0pt 134.0,43.7 #ffffffff "dựng"
+  pop transform
+  path n=9 [0.0 269.5 276.5 344.7] fill=#7b4ba0ff
+  path n=9 [0.0 269.5 276.5 344.7] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 0.0 269.5]
+    text 18.0pt 104.6,43.7 #ffffffff "Kiểm "
+    text 18.0pt 145.6,43.7 #ffffffff "thử"
+  pop transform
+  path n=8 [298.4 124.4 400.5 226.6] fill=#a6a6a6ff
+  path n=8 [298.4 124.4 400.5 226.6] stroke=#ffffffff w1.00
+  path n=6 [422.4 2.7 768.0 348.3] fill=#7b4ba0ff
+  path n=6 [422.4 2.7 768.0 348.3] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 422.4 2.7]
+    text 20.0pt 134.8,179.5 #ffffffff "Vận "
+    text 20.0pt 169.7,179.5 #ffffffff "hành"
+  pop transform
+pop transform

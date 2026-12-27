@@ -119,6 +119,7 @@ test('edits an equation in place', async ({ page }) => {
   await page.keyboard.press('Escape');
 
   // The equation dialog reads the edited equation back.
+  await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.equation').click();
   await expect(dialog.getByTestId('equation-input')).toHaveValue(/^a\/\((cb|bc)\)\+x\^2$/);
   const linear = await dialog.getByTestId('equation-input').inputValue();

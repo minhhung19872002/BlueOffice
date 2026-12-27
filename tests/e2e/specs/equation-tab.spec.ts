@@ -54,7 +54,7 @@ test('structures and symbols are put into the equation', async ({ page }) => {
   await page.getByTestId('equation-symbols').click();
   await page.getByTestId('equation-symbol-set').selectOption('greek');
   await page.getByTestId('equation-symbols-panel').locator('[data-symbol="β"]').click();
-  expect(await read(page)).toBe('y=∞/√β');
+  await expect.poll(() => read(page)).toBe('y=∞/√β');
 });
 
 test('LaTeX is typed and the equation changes form', async ({ page }) => {
@@ -64,10 +64,10 @@ test('LaTeX is typed and the equation changes form', async ({ page }) => {
   await expect(cmd(page, 'equation.latex')).toHaveAttribute('aria-pressed', 'true');
   await menuOf(page, 'equation.convert').click();
   await cmd(page, 'equation.linear').click();
-  expect(await read(page)).toBe('\\frac{a}{b}');
+  await expect.poll(() => read(page)).toBe('\\frac{a}{b}');
   await menuOf(page, 'equation.convert').click();
   await cmd(page, 'equation.professionalAll').click();
-  expect(await read(page)).toBe('a/b');
+  await expect.poll(() => read(page)).toBe('a/b');
 });
 
 test('every structure menu opens with drawings', async ({ page }) => {

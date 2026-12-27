@@ -71,6 +71,13 @@ impl PdfDocument {
         self.edit.held.is_some()
     }
 
+    /// The file is protected for certificates: no password allows more than its envelope does.
+    #[must_use]
+    pub fn for_certificates(&self) -> bool {
+        let info = self.security_info();
+        info.is_some_and(|i| i.filter != "Standard")
+    }
+
     /// Everything is allowed from now on when `password` is the permissions password.
     pub fn unlock_rights(&mut self, password: &str) -> bool {
         if self.is_owner(password) {
@@ -81,6 +88,10 @@ impl PdfDocument {
 
     /// Right after opening with `password`: what the file allows.
     pub(crate) fn hold_rights(&mut self, password: &str) {
+        if let Some(held) = crate::pubkey36::held(password) {
+            self.edit.held = held;
+            return;
+        }
         let allowed = self.security_info().map(|s| s.permissions);
         self.edit.held = allowed.filter(|_| password.is_empty() || !self.is_owner(password));
     }

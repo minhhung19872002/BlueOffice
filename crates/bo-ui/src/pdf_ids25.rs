@@ -63,7 +63,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     })
 }
 
-fn unhex(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn unhex(s: &str) -> Option<Vec<u8>> {
     let d: Option<Vec<u8>> = s
         .chars()
         .map(|c| c.to_digit(16).and_then(|d| u8::try_from(d).ok()))

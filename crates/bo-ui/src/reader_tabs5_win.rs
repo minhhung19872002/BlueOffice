@@ -272,6 +272,9 @@ impl ReaderWindow {
 
     /// A file needs a password to open: ask for it.
     pub(crate) fn password_needed25(&mut self, path: &std::path::Path) {
+        if self.certified36(path) {
+            return;
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());

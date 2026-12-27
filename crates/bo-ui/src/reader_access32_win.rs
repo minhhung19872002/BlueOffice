@@ -524,6 +524,7 @@ impl ReaderWindow {
         for (id, b, on) in self.panels8.tools31() {
             let key = match *id {
                 "att.open" => "open",
+                "layers36.menu" | "att36.types" => "options",
                 "att.save" => "save",
                 "att.add" => "add",
                 "att.describe" => "describe",

@@ -886,3 +886,18 @@ fn commands_edit_and_save_files() {
     assert!(doc.plain_text().starts_with("Dòng đầu "));
     assert!(dir.join("b.xlsx").exists());
 }
+
+#[test]
+fn the_picture_of_an_embedded_object_is_in_the_pdf() {
+    let dir = scratch("ole-pdf");
+    let pdf = dir.join("sheet.pdf");
+    // Its preview is a metafile ([MS-EMF]).
+    run(bin()
+        .arg("convert")
+        .arg(corpus("doc/r14-19-ole-embedded-sheet.docx"))
+        .args(["--to", "pdf", "--out"])
+        .arg(&pdf));
+    let bytes = std::fs::read(&pdf).unwrap();
+    let image = b"/Subtype /Image";
+    assert!(bytes.windows(image.len()).any(|w| w == image));
+}

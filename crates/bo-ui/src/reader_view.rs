@@ -179,6 +179,8 @@ pub struct ReaderView {
     lru: VecDeque<usize>,
     /// The pages as they were laid out last.
     infos: Vec<Option<bo_pdfread::PageInfo>>,
+    /// Pages drawn after a change nobody asked about yet (`edited37`).
+    drawn_since38: HashSet<usize>,
     /// Images in the store: key → (scale, generation).
     drawn: HashMap<usize, (f32, u64)>,
     /// Page content changed (annotation added): images older than this are stale.
@@ -208,6 +210,8 @@ pub struct ReaderView {
     required_tint: Option<bo_render::Rgba>,
     /// BlueEditor's selected text drawn into a page image (`editor_selhi9`).
     pub(crate) text_mark9: Option<(usize, Vec<[f32; 4]>)>,
+    /// A page just rendered that is not whole ([`bo_pdfread::Page::cut`]).
+    pub(crate) cut38: Option<usize>,
     /// Scroll position of the last `prepare` and the direction scrolled (up: true), for the
     /// page drawn ahead.
     prepared_y: f32,
@@ -276,6 +280,7 @@ impl ReaderView {
             cache: HashMap::new(),
             lru: VecDeque::new(),
             drawn: HashMap::new(),
+            drawn_since38: HashSet::new(),
             generation: vec![0; n],
             infos: Vec::new(),
             bands: HashMap::new(),
@@ -296,6 +301,7 @@ impl ReaderView {
             hide_comments: false,
             thin_lines: false,
             text_mark9: None,
+            cut38: None,
             prepared_y: 0.0,
             scrolled_up: false,
             reverse: false,
@@ -1031,6 +1037,7 @@ impl ReaderView {
                 return false;
             }
         };
+        self.cut38 = page.cut.then_some(i).or(self.cut38);
         let list = self.with_text_mark9(i, page.list);
         let list = rotate_list(list, self.rotation);
         let list = self.recolour(list);
@@ -1261,6 +1268,7 @@ impl ReaderView {
             }
             if drawn.is_ok() {
                 self.drawn.insert(i, (scale, self.generation[i]));
+                self.note_drawn38(i);
                 match crop {
                     Some(c) => self.crops.insert(i, c),
                     None => self.crops.remove(&i),
@@ -1316,6 +1324,7 @@ impl ReaderView {
             }
             if self.ensure_at(i, s) && self.draw(store, key, i, s).is_ok() {
                 self.drawn.insert(key, (s, self.generation[i]));
+                self.note_drawn38(i);
             }
         }
         // Forget page images far from the view.
@@ -1966,17 +1975,28 @@ impl ReaderView {
         let mut shown: Vec<usize> = self.drawn.keys().map(|k| k % THUMB_KEY).collect();
         shown.sort_unstable();
         shown.dedup();
+        // The document tells what changed since it was last asked: an image drawn in between
+        // shows neither that state nor, after an undo, the one now.
         shown.retain(|&i| {
-            self.infos
-                .get(i)
-                .is_some_and(|p| p.as_ref() == self.doc.page_info(i))
+            !self.drawn_since38.contains(&i)
+                && self
+                    .infos
+                    .get(i)
+                    .is_some_and(|p| p.as_ref() == self.doc.page_info(i))
         });
         let same = self.doc.same_pages(&shown);
         self.changed_but37(&same);
     }
 
+    fn note_drawn38(&mut self, i: usize) {
+        if self.doc.change_waits() {
+            self.drawn_since38.insert(i);
+        }
+    }
+
     fn changed_but37(&mut self, same: &HashSet<usize>) {
         let n = self.doc.page_count();
+        self.drawn_since38.clear();
         self.cache.clear();
         self.last_typed = None;
         self.lru.clear();

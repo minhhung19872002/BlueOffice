@@ -87,6 +87,7 @@ impl TypingCache {
             commands: d.3.commands.clone(),
             images: d.3.images.clone(),
             sharp_to: d.3.sharp_to,
+            cut: d.3.cut,
             chars: d.3.chars.clone(),
             tags: d.3.tags.clone(),
             artifacts: d.3.artifacts.clone(),

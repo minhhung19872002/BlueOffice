@@ -90,6 +90,15 @@ fn title_of(name: &str) -> &str {
     base.rsplit_once('.').map_or(base, |(b, _)| b)
 }
 
+/// The flattened deck as an `.odp` one, with the comments of its slides.
+fn odp(pres: &bo_model::slide::Presentation, flat: &bo_pptx::FlatDeck) -> bo_odf::OdpDeck {
+    let mut deck = crate::legacy_slides::odp_from_flat(flat);
+    for (i, s) in deck.slides.iter_mut().enumerate() {
+        s.comments = crate::legacy_comments::flat(pres, i);
+    }
+    deck
+}
+
 impl Engine {
     /// The open deck as an `.odp` (ODF 1.3) with everything [`Engine::export_as`] writes and
     /// its charts as pictures drawn as the slides show them (PNG at twice the size in points).
@@ -104,8 +113,8 @@ impl Engine {
                     .map(|png| (png, "png".to_owned()));
             }
         }
-        bo_odf::write_odp_deck(&crate::legacy_slides::odp_from_flat(&deck))
-            .map_err(|e| EngineError::Format(e.to_string()))
+        let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
+        bo_odf::write_odp_deck(&odp(pres, &deck)).map_err(|e| EngineError::Format(e.to_string()))
     }
 
     /// The open file in another format (CORE-FMT-003):
@@ -195,10 +204,8 @@ impl Engine {
             // ODF 1.3 presentation (the organization's default format, BlueAdmin).
             "odp" => {
                 let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
-                bo_odf::write_odp_deck(&crate::legacy_slides::odp_from_flat(&bo_pptx::flatten(
-                    pres,
-                )))
-                .map_err(|e| EngineError::Format(e.to_string()))
+                bo_odf::write_odp_deck(&odp(pres, &bo_pptx::flatten(pres)))
+                    .map_err(|e| EngineError::Format(e.to_string()))
             }
             other => Err(EngineError::Unsupported(other.to_owned())),
         }

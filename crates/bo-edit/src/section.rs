@@ -386,6 +386,23 @@ fn mark_props(doc: &bo_model::Document, style: &str) -> RunProps {
     }
 }
 
+/// Top-level blocks (section, index) that refer to footnote `id` (§17.11.14
+/// footnoteReference).
+fn footnote_blocks(doc: &bo_model::Document, id: i32) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = body_paragraphs(doc)
+        .iter()
+        .filter(|path| {
+            para_at(doc, path).is_some_and(|p| {
+                (p.runs.iter().flat_map(|r| &r.content))
+                    .any(|c| matches!(c, RunContent::FootnoteRef(n) if *n == id))
+            })
+        })
+        .filter_map(|path| Some((*path.first()?, *path.get(1)?)))
+        .collect();
+    out.dedup();
+    out
+}
+
 impl Session {
     /// Page setup of the section holding the caret.
     pub fn section_state(&self) -> SectionState {
@@ -871,8 +888,21 @@ impl Session {
         if let Some(b) = map.get_mut(&id) {
             *b = blocks;
             self.version += 1;
-            // Not an op: the incremental layout must redo everything.
-            self.changes.mark_all();
+            // Not an op. The page of a footnote follows from the block that refers to it;
+            // endnotes stand at the end of the text.
+            let blocks = if endnote {
+                Vec::new()
+            } else {
+                footnote_blocks(&self.doc, id)
+            };
+            if blocks.is_empty() {
+                self.changes.mark_all();
+                return;
+            }
+            for (si, bi) in blocks {
+                self.changes.splice(si, bi, 1, 1);
+            }
+            self.changes.mark_footnote(id);
         }
     }
 

@@ -56,14 +56,48 @@ test('mail merge: fields, a visible rule, preview and the merged document', asyn
   await expect(page1(page)).toHaveAttribute('data-rules', '1');
 
   await openDocMenu(page, 'mailings.finish', 'mergeFinish');
+  const opened = page.context().waitForEvent('page');
   await page.locator('[data-command="mailings.mergeDocument"]:visible').click();
+  const merged = await opened;
   // One page per record: the skipped one has none.
-  await expect(page.locator('.bo-page')).toHaveCount(2);
-  await expect(page1(page)).toHaveAttribute('data-rendered', 'true');
-  await expect(mirror(page)).toContainText('Gửi An');
-  await expect(mirror(page)).toContainText('Gửi Chi');
-  await expect(mirror(page)).not.toContainText('Gửi Bình');
+  await expect(merged.locator('.bo-page')).toHaveCount(2);
+  await expect(page1(merged)).toHaveAttribute('data-rendered', 'true');
+  await expect(mirror(merged)).toContainText('Gửi An');
+  await expect(mirror(merged)).toContainText('Gửi Chi');
+  await expect(mirror(merged)).not.toContainText('Gửi Bình');
+  // The main document stays, with its rule and its field.
+  await expect(page1(page)).toHaveAttribute('data-rules', '1');
   expect(errors).toEqual([]);
+});
+
+test('mail merge: a typed list, its entries and a directory', async ({ page }) => {
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.getByRole('tab', { name: 'Gửi thư' }).click();
+  await openDocMenu(page, 'mailings.start', 'mergeData');
+  await page.locator('[data-command="mailings.kind.directory"]:visible').click();
+  await runDocCommand(page, 'mailings.newList');
+  const list = page.getByTestId('merge-list');
+  await list.locator('[data-cell="0-1"]').fill('An');
+  await list.getByTestId('merge-list-new').click();
+  await list.locator('[data-cell="1-1"]').fill('Bình');
+  const download = page.waitForEvent('download');
+  await list.getByTestId('merge-list-ok').click();
+  expect((await download).suggestedFilename()).toMatch(/\.csv$/);
+  await expect(list).toHaveCount(0);
+  await openDocMenu(page, 'mailings.insertField', 'mergeWrite');
+  await page.locator('[data-command="mailings.field.Tên"]:visible').click();
+  await openDocMenu(page, 'mailings.finish', 'mergeFinish');
+  await expect(page.locator('[data-command="mailings.finishEmail"]:visible')).toBeDisabled();
+  const opened = page.context().waitForEvent('page');
+  await page.locator('[data-command="mailings.finishDocument"]:visible').click();
+  await page.getByTestId('merge-finish-ok').click();
+  const merged = await opened;
+  // The records follow each other on one page.
+  await expect(mirror(merged)).toContainText('Bình');
+  await expect(mirror(merged)).toContainText('An');
+  await expect(merged.locator('.bo-page')).toHaveCount(1);
 });
 
 test('mail merge: the list of rules goes to a rule and removes it', async ({ page }) => {

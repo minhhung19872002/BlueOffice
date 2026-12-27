@@ -762,6 +762,10 @@ impl Traits {
 /// A font of the form's resources that can show plain ASCII text as it is.
 struct FormFont<'a> {
     res: &'a Dictionary,
+    /// The font as the resources name it.
+    font: &'a Object,
+    /// Not embedded, with the usual codes: every viewer has all of its letters.
+    whole: bool,
     first: usize,
     widths: Vec<f32>,
     face: Option<ttf_parser::Face<'static>>,
@@ -771,7 +775,8 @@ impl<'a> FormFont<'a> {
     fn find(doc: &'a Document, name: &str) -> Option<Self> {
         let res = get(doc, acro_form(doc)?, b"DR")?.as_dict().ok()?;
         let fonts = get(doc, res, b"Font")?.as_dict().ok()?;
-        let font = get(doc, fonts, name.as_bytes())?.as_dict().ok()?;
+        let entry = fonts.get(name.as_bytes()).ok()?;
+        let font = resolve(doc, entry).as_dict().ok()?;
         let subtype = get(doc, font, b"Subtype")?.as_name().ok()?;
         if !matches!(subtype, b"Type1" | b"TrueType" | b"MMType1") {
             return None;
@@ -796,8 +801,25 @@ impl<'a> FormFont<'a> {
         {
             return None;
         }
+        let own = get(doc, font, b"FontDescriptor").and_then(|o| o.as_dict().ok());
+        let own = own.is_some_and(|d| {
+            [&b"FontFile"[..], b"FontFile2", b"FontFile3"]
+                .iter()
+                .any(|k| d.has(k))
+        });
+        // Other names for plain letters (the two quotes are usual, Annex D.3).
+        let odd = get(doc, font, b"Encoding")
+            .and_then(|e| e.as_dict().ok())
+            .and_then(|e| get(doc, e, b"Differences")?.as_array().ok())
+            .is_some_and(|a| {
+                a.iter()
+                    .filter_map(|o| o.as_i64().ok())
+                    .any(|c| (32..127).contains(&c) && c != 39 && c != 96)
+            });
         Some(Self {
             res,
+            font: entry,
+            whole: !own && !odd,
             first: get(doc, font, b"FirstChar")
                 .and_then(|o| o.as_i64().ok())
                 .and_then(|v| usize::try_from(v).ok())
@@ -994,6 +1016,22 @@ impl PdfDocument {
             }
         } else {
             let mut look = t.look(&measure);
+            // Plain text names the form's own font, as other programs write it: a filled form
+            // would otherwise carry our whole typeface (round 38).
+            let mut own = None;
+            if matches!(t.kind, FieldKind::Text | FieldKind::Combo | FieldKind::List) {
+                let plain = |s: &str| {
+                    s.bytes()
+                        .all(|b| (0x20..0x7f).contains(&b) && !matches!(b, b'\'' | b'`'))
+                };
+                if let Some(f) = FormFont::find(&self.doc, &t.font).filter(|f| f.whole) {
+                    let with = t.look(&|s: &str| if plain(s) { f.width(s) } else { measure(s) });
+                    if with.runs.iter().all(|r| plain(&r.text)) {
+                        own = Some(f.font.clone());
+                        look = with;
+                    }
+                }
+            }
             let mut content = look.shapes.clone();
             let mut res = Dictionary::new();
             if t.kind == FieldKind::Button {
@@ -1014,9 +1052,13 @@ impl PdfDocument {
                 content.push_str("/Tx BMC\n");
             }
             if !look.runs.is_empty() {
-                let (font, _) = self.embed_text(face, "")?;
                 let mut fonts = Dictionary::new();
-                fonts.set("BoF", Object::Reference(font));
+                let named = own.is_some();
+                let font = match own {
+                    Some(f) => f,
+                    None => Object::Reference(self.embed_text(face, "")?.0),
+                };
+                fonts.set("BoF", font);
                 res.set("Font", fonts);
                 let [x, y, w, h] = look.clip;
                 let _ = writeln!(
@@ -1029,7 +1071,11 @@ impl PdfDocument {
                     n(look.size)
                 );
                 for r in &look.runs {
-                    let (_, bytes) = self.embed_text(face, &r.text)?;
+                    let bytes = if named {
+                        r.text.as_bytes().to_vec()
+                    } else {
+                        self.embed_text(face, &r.text)?.1
+                    };
                     let hex: String = hex(&bytes);
                     let ink = if r.light {
                         "1 g ".to_owned()

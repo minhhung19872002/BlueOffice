@@ -37,3 +37,7 @@
 .stack input {
   flex: 0 1 90px;
 }
+
+.lists {
+  justify-self: start;
+}

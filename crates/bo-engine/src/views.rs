@@ -537,7 +537,7 @@ impl Engine {
             };
             let props = bo_layout::para_props(doc, p);
             if let Some(n) = props.num.filter(|n| n.num_id != 0) {
-                if let Some((label, _, suffix)) = counters.next(doc, n) {
+                if let Some((label, _, suffix)) = bo_layout::next_label(&mut counters, doc, n) {
                     let hanging = props.indent_first_line.map_or(0, |t| (-t.0).max(0));
                     let gap = if suffix == "space" || suffix == "nothing" {
                         0.0
@@ -709,7 +709,10 @@ impl Engine {
             Command::TableLineAt { page, x, y, reach } => {
                 let line = self.line_near(*page, (*x, *y), *reach);
                 let mut r = self.query_result()?;
-                r.rects = line.into_iter().collect();
+                if let Some((rect, pen)) = line {
+                    r.rects = vec![rect];
+                    r.border_pen = pen;
+                }
                 Ok(Some(r))
             }
             Command::TableFrame { page, x, y } => {

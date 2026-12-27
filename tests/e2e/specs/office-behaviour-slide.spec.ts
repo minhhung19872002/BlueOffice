@@ -442,15 +442,19 @@ test.describe('Objects on the slide', () => {
     await clickSlide(page, 0.01, 0.02, { button: 'right' });
     const menu = page.locator('[role="menu"]');
     await expect(menu).toBeVisible();
-    for (const name of ['Dán', 'Chọn tất cả', 'Slide mới']) await expect(menu).toContainText(name);
+    for (const name of ['Dán', 'Bố cục', 'Định dạng nền', 'Chú thích mới']) {
+      await expect(menu).toContainText(name);
+    }
     await page.keyboard.press('Escape');
-    // Right click on a shape selects it and offers cut / copy / paste, order and delete.
+    // Right click on a shape selects it and offers cut / copy / paste, group and order.
     await clickSlide(page, 0.3, 0.15, { button: 'right' });
     await expect(menu).toBeVisible();
     await expect.poll(() => boxes(page)).toEqual([[108, 81, 720, 162]]);
-    for (const name of ['Cắt', 'Sao chép', 'Dán', 'Nhân bản', 'Xoá', 'Đưa lên trên cùng']) {
+    for (const name of ['Cắt', 'Sao chép', 'Dán', 'Lưu thành ảnh', 'Kích thước và vị trí']) {
       await expect(menu).toContainText(name);
     }
+    await menu.locator('[data-menu-command="menu.front"]').click();
+    await expect(page.getByTestId('menu.front-menu')).toContainText('Đưa lên trên cùng');
   });
 });
 

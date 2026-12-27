@@ -50,6 +50,34 @@ const opts = (o: Partial<PlaybackOptions> = {}): PlaybackOptions => ({
   ...o,
 });
 
+describe('keys of the show on a clip', () => {
+  it('jumps inside the trimmed window, to bookmarks, and changes the sound', () => {
+    const el = new FakeMedia();
+    const c = new MediaController(el, opts({ fadeInMs: 0, fadeOutMs: 0 }));
+    c.start();
+    c.seekBy(-3000);
+    expect(el.currentTime).toBe(1);
+    c.toBookmark(1);
+    expect(el.currentTime).toBe(3);
+    c.toBookmark(1);
+    expect(el.currentTime).toBe(6);
+    c.toBookmark(1);
+    expect(el.currentTime).toBe(6);
+    c.toBookmark(-1);
+    expect(el.currentTime).toBe(3);
+    c.seekBy(60_000);
+    expect(el.currentTime).toBe(8);
+    c.seekBy(-2000);
+    c.louder(-0.5);
+    expect(el.volume).toBeCloseTo(0.4);
+    c.toggleMute();
+    expect(el.muted || el.volume === 0).toBe(true);
+    c.toggleMute();
+    expect(el.volume).toBeCloseTo(0.4);
+    c.stop();
+  });
+});
+
 describe('fades and bookmarks', () => {
   it('ramps the volume linearly inside the trimmed window', () => {
     const o = opts();

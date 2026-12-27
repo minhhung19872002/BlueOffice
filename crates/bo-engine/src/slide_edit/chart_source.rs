@@ -134,6 +134,10 @@ pub(super) fn cmd_set_chart_source(
     )
     .map_err(|_| EditError::Refused("badRange"))?;
     if o.rid.is_none() {
+        let book = book_of(tx.pres, &o.part).and_then(|(_, name)| tx.pres.part_data(&name));
+        if book.is_some_and(super::chart_book::keeps) {
+            return Err(EditError::Refused(super::chart_book::LOCKED));
+        }
         // The chart gets the workbook its values were read from.
         store(tx, &o.part, &o.chart, &data_of(&o.chart))?;
         o.rid = book_of(tx.pres, &o.part).map(|(rid, _)| rid);

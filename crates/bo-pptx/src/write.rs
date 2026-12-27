@@ -287,7 +287,7 @@ pub(crate) fn first_slide(pres: &Presentation, pkg: &Package) -> u64 {
     bo_model::fingerprint(&all)
 }
 
-/// Fingerprint of the titles of the slides.
+/// Fingerprint of the slides and their titles.
 pub(crate) fn titles(pres: &Presentation) -> u64 {
     fn text(el: &XmlElement, out: &mut String) {
         if el.local() == "t" {
@@ -305,7 +305,7 @@ pub(crate) fn titles(pres: &Presentation) -> u64 {
         for n in s.data.shapes.iter().filter(|n| title(n)) {
             text(&write_node(n), &mut out);
         }
-        out.push('\n');
+        out.push_str(&format!("\n{}\n", s.slide_id));
     }
     bo_model::fingerprint(&out)
 }

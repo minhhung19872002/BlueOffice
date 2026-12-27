@@ -14,6 +14,8 @@ impl Engine {
             cmd,
             Command::SetColumns { .. }
                 | Command::SetLineNumbering { .. }
+                | Command::SetPageNumbers { .. }
+                | Command::RemovePageNumbers
                 | Command::SetSectionTextDirection { .. }
                 | Command::SetHyphenation { .. }
                 | Command::SetDefaultTabStop { .. }
@@ -37,6 +39,8 @@ impl Engine {
                 Command::SetLineNumbering { numbering, scope } => {
                     s.set_line_numbering(*numbering, *scope)
                 }
+                Command::SetPageNumbers { format, start } => s.set_page_numbers(*format, *start),
+                Command::RemovePageNumbers => s.remove_page_numbers(),
                 Command::SetSectionTextDirection { dir, scope } => s.set_section_text_direction(
                     dir.as_deref().and_then(TextDirection::parse),
                     *scope,

@@ -323,6 +323,22 @@ impl Session {
         Some(all)
     }
 
+    /// Comments and bookmarks whose whole range is selected go with the text that is deleted or
+    /// typed over, not when that is tracked. Returns whether there were any.
+    pub(crate) fn drop_deleted_marks(&mut self) -> Result<bool> {
+        if self.track || self.selection.is_collapsed() {
+            return Ok(false);
+        }
+        let mut c = ClipBlocks {
+            blocks: self.clip_content(self.selection),
+            ..ClipBlocks::default()
+        };
+        self.copy_marks(&mut c);
+        let depth = self.undo.len();
+        self.cut_marks(c)?;
+        Ok(self.undo.len() > depth)
+    }
+
     /// The comments and bookmarks of `c`, which is cut from here, go with it.
     pub(crate) fn cut_marks(&mut self, mut c: ClipBlocks) -> Result<()> {
         let mut bookmarks = BTreeSet::new();

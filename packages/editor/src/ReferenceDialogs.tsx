@@ -305,7 +305,7 @@ export function MarkEntryDialog({ run, onClose }: { run: Run; onClose: () => voi
   useEffect(() => {
     let alive = true;
     void run({ cmd: 'crossReferenceTargets' }).then((r) => {
-      const list = (r?.targets ?? []).filter((x) => !x.id.startsWith('caption:'));
+      const list = (r?.targets ?? []).filter((x) => x.kind === 'bookmark');
       if (!alive) return;
       setBookmarks(list);
       if (list[0]) setBookmark(list[0].id);

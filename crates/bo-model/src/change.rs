@@ -50,6 +50,8 @@ pub struct BlockChanges {
     /// A document part other than the blocks changed (styles, numbering) without
     /// necessarily changing the layout of any block.
     parts: bool,
+    /// Footnotes whose text changed; the blocks that refer to them are in `sections`.
+    footnotes: Vec<i32>,
 }
 
 impl BlockChanges {
@@ -60,6 +62,7 @@ impl BlockChanges {
             sections: Vec::new(),
             headers: None,
             parts: false,
+            footnotes: Vec::new(),
         }
     }
 
@@ -101,11 +104,26 @@ impl BlockChanges {
         self.parts || self.all
     }
 
+    /// Record that the text of footnote `id` changed; the blocks that refer to it are
+    /// recorded with [`BlockChanges::splice`].
+    pub fn mark_footnote(&mut self, id: i32) {
+        self.parts = true;
+        if !self.all && !self.footnotes.contains(&id) {
+            self.footnotes.push(id);
+        }
+    }
+
+    /// Footnotes whose text changed (empty when [`BlockChanges::is_all`]).
+    pub fn footnotes(&self) -> &[i32] {
+        &self.footnotes
+    }
+
     /// Mark everything changed.
     pub fn mark_all(&mut self) {
         self.all = true;
         self.sections.clear();
         self.headers = None;
+        self.footnotes.clear();
     }
 
     /// Record that the headers/footers of `section` changed (content, title page or
@@ -155,6 +173,9 @@ impl BlockChanges {
         }
         if let Some(s) = later.headers {
             self.mark_headers(s);
+        }
+        for &id in &later.footnotes {
+            self.mark_footnote(id);
         }
         for c in &later.sections {
             self.splice(c.section, c.start, c.old_end() - c.start, c.end - c.start);

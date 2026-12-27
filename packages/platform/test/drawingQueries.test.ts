@@ -17,7 +17,13 @@ describe('DRAWING_QUERY_COMMANDS', () => {
   );
 
   it('are answered by the engine', () => {
-    const engine = ['doc_drawing_layout.rs', 'doc_points.rs', 'doc_preview.rs', 'doc_shapestyle.rs']
+    const engine = [
+      'doc_drawing_layout.rs',
+      'doc_points.rs',
+      'doc_preview.rs',
+      'doc_shapestyle.rs',
+      'manual_hyphen.rs',
+    ]
       .map((f) => readFileSync(join(root, 'crates', 'bo-engine', 'src', f), 'utf8'))
       .join('\n');
     for (const cmd of DRAWING_QUERY_COMMANDS) expect(engine).toContain(`"${cmd}"`);

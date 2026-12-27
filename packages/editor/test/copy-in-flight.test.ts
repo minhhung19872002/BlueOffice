@@ -224,6 +224,44 @@ describe('a copy of another window', () => {
     expect(commands[1]).toMatchObject({ html });
   });
 
+  it('reading the clipboard for the Paste menu never changes the document', async () => {
+    // A copy with a chart: the page is poor, the document of the copy has all of it.
+    const commands: EditCommand[] = [];
+    let drawn = 0;
+    const engine = {
+      command: async (c: EditCommand) => {
+        commands.push(c);
+        const clip = { text: '', html: '', internal: '[{"chart":1}]' };
+        return result(c.cmd === 'clipForms' ? { clip } : { dirty: [0] });
+      },
+    } as unknown as EngineHost;
+    const c = new DocController(
+      engine,
+      { refresh: () => void drawn++, setSelection: () => void drawn++ },
+      {
+        direct: true,
+        readText: async () => 'a',
+        writeText: async () => {},
+        writeHtml: async () => {},
+        read: async () => ({
+          text: 'a',
+          html: '<p>a</p>',
+          document: new TextEncoder().encode('doc'),
+        }),
+      },
+      () => {},
+      () => {},
+    );
+    const rec = await c.clipboardRecord();
+    expect(rec?.internal).toBe('[{"chart":1}]');
+    expect(commands.map((x) => x.cmd)).toEqual(['clipForms']);
+    expect(drawn).toBe(0);
+    expect(c.lastPaste).toBeNull();
+    // Picked from the menu it goes in once.
+    await c.pasteChoice(rec!, 'keep');
+    expect(commands.filter((x) => x.cmd === 'paste')).toHaveLength(1);
+  });
+
   it('a copy is written as RTF where programs can take it, a cut too', async () => {
     const written: ClipboardItems[] = [];
     const engine = {

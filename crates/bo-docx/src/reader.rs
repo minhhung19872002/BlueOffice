@@ -235,6 +235,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         ),
         do_not_shade_form_data: doc.design.do_not_shade_form_data,
         math: doc.design.math.clone(),
+        merge_kind: doc.design.merge_kind,
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -972,6 +973,11 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
             }
             Event::Start(e) | Event::Empty(e) => match name(&e) {
+                // §17.14.22 mainDocumentType (in §17.14.20 mailMerge)
+                b"mainDocumentType" => {
+                    doc.design.merge_kind =
+                        attr(&e, b"val").and_then(|v| bo_model::MergeKind::from_xml(&v));
+                }
                 b"defaultTabStop" => doc.default_tab_stop = twips(&e, b"val"),
                 b"evenAndOddHeaders" => doc.even_and_odd_headers = on_off(&e),
                 // §17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop, §17.15.1.13
@@ -2158,7 +2164,7 @@ fn with_src(mut img: Image, raw: Raw) -> Image {
             p.format.svg = p.format.svg.and(svg);
             img.format = (!p.format.is_plain()).then(|| Box::new(p.format));
         }
-        fingerprint(&img.anchor)
+        crate::frame::fingerprint(&img)
     };
     img.src = Some(Raw::new(raw.xml, fp));
     img
@@ -2180,6 +2186,7 @@ fn read_theme(pkg: &Package, main: &str, doc: &mut Document) -> Option<Arc<Theme
         minor_east_asia: f.minor.ea.typeface.clone(),
         minor_cs: f.minor.cs.typeface.clone(),
     };
+    doc.design.shape_defaults = crate::shape_defaults::read(&t);
     Some(Arc::new(t))
 }
 
@@ -2627,6 +2634,21 @@ fn read_drawing_frame(
                     &attr(&e, b"name").unwrap_or_default(),
                     attr(&e, b"hidden").is_some_and(|v| matches!(v.as_str(), "1" | "true")),
                 );
+            }
+            // §21.1.2.3.5 hlinkClick of the docPr (a picture repeats it in the graphic).
+            b"hlinkClick" if !in_graphic => {
+                let target = attr(&e, b"id")
+                    .filter(|id| !id.is_empty())
+                    .and_then(|id| ctx.external(&id).or_else(|| ctx.target(&id)));
+                if let Some(target) = target {
+                    img.set_link(Some(bo_model::ObjectLink {
+                        target,
+                        extra: bo_model::LinkExtra::new(
+                            attr(&e, b"tooltip"),
+                            attr(&e, b"tgtFrame"),
+                        ),
+                    }));
+                }
             }
             // §20.1.8.13 blip
             b"blip" => {

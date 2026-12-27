@@ -1796,7 +1796,8 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
 19. **Nhiều vật cạnh nhau** (§20.4.3.7 `largest`, 32 cặp × 2 chế độ): từ chế độ 15 bên rộng hơn tính trên cả dòng, trước đó tính trên
     khoảng mà vật khác chừa lại. Dòng bị vật trên-và-dưới đẩy xuống được ngắt theo chỗ mới, không theo chỗ cũ.
 20. **Phông Đông Á mặc định của tệp** (§17.7.5.1 docDefaults, §17.8.3.2 charset, 47 tệp): khi đó không phải phông chủ đề, không phải
-    phông Đông Á quen tên và bảng phông không ghi bộ ký tự Đông Á, thì không có khoảng cách ở mục 6 và không treo dấu câu.
+    phông Đông Á quen tên (Yu Gothic, Malgun Gothic, Microsoft YaHei… chỉ được ứng dụng đối chiếu nhận khi đã có chữ dùng tới, và
+    nhớ tới hết phiên chạy: 24 tệp mở theo thứ tự) và bảng phông không ghi bộ ký tự Đông Á, thì không có khoảng cách ở mục 6 và không treo dấu câu.
     Kiểu đoạn và phông của run không ảnh hưởng.
 21. **Chữ dọc trong khung và ô** (84 khung về bước cột; 54 khung và 30 ô mỗi chế độ về chỗ đặt): chiều cao của phông tăng 1,63 % cỡ
     chữ ở mỗi phía, giãn dòng theo hệ số nhân cả phần này; dòng cao cố định, cao tối thiểu và khoảng cách đoạn không đổi. Khi

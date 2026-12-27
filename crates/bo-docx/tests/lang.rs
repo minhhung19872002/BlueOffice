@@ -248,7 +248,9 @@ fn east_asian_default_font() {
     assert!(read(r#"w:eastAsiaTheme="minorEastAsia""#, None));
     assert!(read(r#"w:eastAsia="Microsoft YaHei""#, Some("86")));
     assert!(!read(r#"w:eastAsia="Microsoft YaHei""#, Some("00")));
-    assert!(!read(r#"w:eastAsia="Microsoft YaHei""#, None));
+    assert!(read(r#"w:eastAsia="Microsoft YaHei""#, None));
+    assert!(read(r#"w:eastAsia="Yu Gothic""#, Some("00")));
+    assert!(!read(r#"w:eastAsia="No Such Font""#, None));
     assert!(!read(r#"w:eastAsia="Arial""#, Some("86")));
     assert!(!read(r#"w:ascii="Arial""#, None));
 }

@@ -56,7 +56,10 @@
       "blueGoldGlow": "Xanh, phát sáng vàng",
       "greyReflection": "Xám, đổ bóng, phản chiếu",
       "sunsetGradient": "Cam sang vàng",
-      "seaGradient": "Xanh dương sang lục, đổ bóng"
+      "seaGradient": "Xanh dương sang lục, đổ bóng",
+      "greenReflection": "Xanh lá, phản chiếu",
+      "greyWhiteLine": "Xám, viền trắng, đổ bóng",
+      "navyBlueGlow": "Xanh đậm, phát sáng xanh"
     },
     "textShadow": {
       "offsetBottomRight": "Dưới phải",
@@ -795,6 +798,8 @@
       "lineSpacing1": "Giãn dòng đơn",
       "lineSpacing15": "Giãn dòng 1,5",
       "lineSpacing2": "Giãn dòng đôi",
+      "horizontalLine": "Đường kẻ ngang",
+      "bordersDialog": "Viền và tô nền…",
       "spaceBefore12": "Thêm / bỏ 12 pt trước đoạn",
       "indentKey": "Thụt lề trái thêm một nấc",
       "outdentKey": "Thụt lề trái bớt một nấc",
@@ -1137,7 +1142,8 @@
       "linear": "Dạng tuyến tính",
       "professional": "Dạng chuyên nghiệp",
       "editInPlace": "Sửa phương trình tại chỗ",
-      "dialog": "Trình soạn phương trình…",
+      "dialog": "Phương trình từ văn bản…",
+      "save": "Lưu vùng chọn vào thư viện phương trình…",
       "unicode": "Unicode",
       "latex": "LaTeX",
       "text": "Văn bản",
@@ -1996,6 +2002,9 @@
       "invalid": "Tham chiếu không hợp lệ"
     },
     "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
+    "cutLeft": "Các ô đã cắt giờ nằm ở sổ tính kia.",
+    "cutCopied": "Đã dán một bản sao: cửa sổ nơi cắt không trả lời nên các ô vẫn còn ở đó.",
+    "cutKept": "Đã dán, nhưng các ô vẫn còn ở cửa sổ nơi cắt: ở đó chúng đã bị sửa, được bảo vệ, hoặc có ô khác đọc bảng của chúng.",
     "pasteObjectsLeft": "Đã dán các ô, nhưng không chép được một hình hoặc biểu đồ nằm trên chúng.",
     "pasteSpecial": {
       "title": "Dán đặc biệt",
@@ -6088,6 +6097,7 @@
     "which": "Phương trình trong hộp này:",
     "frame": {
       "select": "Chọn phương trình",
+      "save": "Lưu thành phương trình mới…",
       "options": "Tùy chọn phương trình",
       "professional": "Chuyên nghiệp",
       "linear": "Tuyến tính",
@@ -6181,6 +6191,7 @@
       "stacked": "Phân số xếp chồng",
       "skewed": "Phân số nghiêng",
       "linearFraction": "Phân số một dòng",
+      "smallFraction": "Phân số nhỏ",
       "noBar": "Xếp chồng không gạch",
       "superscript": "Chỉ số trên",
       "subscript": "Chỉ số dưới",
@@ -6216,6 +6227,34 @@
       "identityBlank": "Ma trận đơn vị {{what}}, bỏ trống số 0",
       "bracketMatrix": "Ma trận 2×2 trong {{what}}",
       "sparse": "Ma trận thưa trong {{what}}"
+    },
+    "prompt": "Nhập phương trình tại đây.",
+    "optionsDialog": {
+      "title": "Tùy chọn phương trình",
+      "general": "Chung",
+      "font": "Phông mặc định cho vùng toán:",
+      "autoBuild": "Tự động chuyển biểu thức sang dạng chuyên nghiệp",
+      "smallFrac": "Thu nhỏ phân số lồng nhau trong phương trình riêng dòng",
+      "subtraction": "Lặp toán tử của phép trừ thành:",
+      "before": "Trước",
+      "after": "Sau",
+      "duplicate": "Lặp lại",
+      "display": "Phương trình riêng dòng",
+      "integrals": "Khi dựng tích phân,",
+      "integralsSide": "Đặt cận tích phân ở bên cạnh",
+      "integralsAbove": "Đặt cận tích phân ở giữa phía trên và dưới",
+      "nary": "Khi dựng toán tử nhiều ngôi khác,",
+      "narySide": "Đặt cận ở bên cạnh",
+      "naryAbove": "Đặt cận ngay phía trên và dưới",
+      "ownLine": "Dùng các thiết đặt sau cho phương trình riêng dòng.",
+      "left": "Lề trái:",
+      "right": "Lề phải:",
+      "justify": "Căn chỉnh:",
+      "wrap": "Với phương trình xuống dòng:",
+      "wrapIndent": "Thụt các dòng tiếp theo",
+      "wrapRight": "Căn phải các dòng tiếp theo",
+      "indentBy": "Thụt vào:",
+      "break": "Ngắt dòng tại toán tử hai ngôi và quan hệ:"
     },
     "title": "Chèn phương trình",
     "editTitle": "Sửa phương trình",
@@ -8279,7 +8318,7 @@
     "odfNote": {
       "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, bình luận, liên kết, dấu trang, trường (số trang và tổng số trang, số từ, tác giả, tiêu đề, tên tệp, ngày, giờ và tham chiếu chéo), hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang, chữ hoa thả, chia cột (cả các section liền trang), đánh số trang từng section (số bắt đầu và kiểu số), đánh số dòng (một cấu hình cho cả tài liệu: section có bước số khác dùng cấu hình đầu tiên), chữ chèn và chữ xoá đang theo dõi kèm người sửa và thời điểm; các thay đổi theo dõi khác (định dạng, dấu đoạn, hàng bảng, ảnh, đầu trang/chân trang) được lưu ở trạng thái đã chấp nhận. Phương trình, biểu đồ, SmartArt và mực viết tay bị mất; hướng dẫn phiên âm và hiệu ứng chữ không được giữ.",
       "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, chữ nhiều định dạng trong ô, công thức, định dạng số, ngày giờ, kiểu ô (cả viền, căn lề, xoay chữ, thụt lề), định dạng có điều kiện dạng so sánh giá trị hoặc công thức, độ rộng cột, chiều cao hàng, hàng/cột ẩn, nhóm hàng/cột, ô gộp, liên kết, tên định nghĩa, bảng (không giữ hàng tổng và kiểu bảng), kiểm tra dữ liệu, bộ lọc, vùng in, thiết lập trang, đầu trang và chân trang, ghi chú, cố định hàng/cột, thu phóng, đường lưới, màu thẻ, hướng phải sang trái, trang tính ẩn, bảo vệ trang tính, sổ và ô (kèm mật khẩu), ảnh, hình vẽ và nhóm hình kèm chữ và màu, biểu đồ (cột, thanh, đường, vùng, tròn, vành khuyên, phân tán, radar, bong bóng, chứng khoán, bề mặt, kèm tiêu đề, chú giải và màu chuỗi) và bảng tổng hợp (trường hàng, cột, giá trị kèm hàm tổng hợp, bộ lọc và tổng chung); các loại biểu đồ mới hơn, nhóm mục, trường tính toán và bố cục của bảng tổng hợp không được giữ. Slicer, dòng thời gian, điều khiển biểu mẫu, truy vấn, kịch bản và SmartArt bị mất.",
-      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày; tệp đa phương tiện liên kết ngoài không được giữ. Biểu đồ và SmartArt không còn sửa được như trước; phương trình, mực viết tay, chỗ dành sẵn còn trống và liên kết của hình bị mất."
+      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, trang chiếu cái (mỗi bố cục thành một trang cái), chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày. Không giữ: bình luận, văn bản thay thế, tô bằng ảnh và tô trong suốt, hiệu ứng khác bóng đổ thường, gạch ngang chữ, chữ hoa nhỏ, tô sáng chữ, chia cột chữ và tệp đa phương tiện liên kết ngoài. Biểu đồ và SmartArt không còn sửa được như trước; phương trình, mực viết tay, chỗ dành sẵn còn trống và liên kết của hình bị mất."
     },
     "fromTemplate": "Đã tạo tài liệu mới từ mẫu “{{name}}”. Dùng “Sửa mẫu” nếu muốn chỉnh chính tệp mẫu.",
     "editTemplate": "Sửa mẫu",
@@ -10185,7 +10224,35 @@
   "contextMenu": {
     "label": "Menu ngữ cảnh",
     "tabColor": "Màu tab…",
-    "spelling": "Gợi ý chính tả"
+    "spelling": "Gợi ý chính tả",
+    "menu_tableInsert": "Chèn",
+    "menu_tableDelete": "Xoá",
+    "menu_autoFit": "Tự động khít",
+    "menu_front": "Đưa lên trước",
+    "menu_back": "Đưa ra sau",
+    "menu_group": "Nhóm",
+    "menu_wrap": "Ngắt dòng quanh đối tượng",
+    "editLink": "Sửa liên kết…",
+    "insert_link": "Liên kết…",
+    "format_fontDialog": "Phông chữ…",
+    "format_paragraphDialog": "Đoạn văn…",
+    "table_insertColumnLeft": "Chèn cột vào bên trái",
+    "table_insertColumnRight": "Chèn cột vào bên phải",
+    "table_insertRowAbove": "Chèn hàng ở trên",
+    "table_insertRowBelow": "Chèn hàng ở dưới",
+    "table_distributeRows": "Chia đều chiều cao hàng",
+    "table_distributeColumns": "Chia đều chiều rộng cột",
+    "table_splitCell": "Tách ô…",
+    "table_mergeCells": "Gộp ô",
+    "table_bordersDialog": "Viền và tô nền…",
+    "table_properties": "Thuộc tính bảng…",
+    "references_insertCaption": "Chèn chú thích…",
+    "picture_altText": "Sửa văn bản thay thế…",
+    "picture_sizeDialog": "Kích thước và vị trí…",
+    "picture_adjust": "Định dạng ảnh…",
+    "references_updateFields": "Cập nhật trường",
+    "fields_toggleOne": "Bật/tắt mã trường",
+    "references_noteDialog": "Tuỳ chọn chú thích…"
   },
   "miniToolbar": {
     "label": "Thanh định dạng nổi",
@@ -11245,6 +11312,7 @@
       }
     },
     "groups": {
+      "equation": "Phương trình",
       "quickParts": "Khối dựng sẵn và văn bản tự động",
       "header": "Đầu trang",
       "footer": "Chân trang",
@@ -13928,6 +13996,30 @@
     "minimize": "Thu nhỏ",
     "maximize": "Phóng to",
     "close": "Đóng"
+  },
+  "drawGrid": {
+    "title": "Lưới và đường gióng",
+    "guidesTitle": "Đường gióng",
+    "guides": "Hiện đường gióng",
+    "pageGuides": "Theo trang",
+    "marginGuides": "Theo lề",
+    "gridTitle": "Khoảng cách lưới",
+    "dx": "Khoảng cách ngang",
+    "dy": "Khoảng cách dọc",
+    "originTitle": "Gốc của lưới",
+    "fromMargins": "Bắt đầu từ lề",
+    "x": "Gốc ngang",
+    "y": "Gốc dọc",
+    "showTitle": "Hiện lưới",
+    "show": "Hiện đường lưới trên màn hình",
+    "everyX": "Đường dọc, cách",
+    "everyY": "Đường ngang, cách",
+    "snapHidden": "Bám lưới cả khi không hiện đường lưới",
+    "toPage": "Căn theo trang",
+    "toMargin": "Căn theo lề",
+    "toObjects": "Căn các đối tượng đã chọn với nhau",
+    "useGuides": "Dùng đường gióng",
+    "settings": "Thiết lập lưới..."
   },
   "docR3": {
     "aboveBelow": "Gồm trên/dưới",
@@ -19338,6 +19430,12 @@
   "listLibrary": {
     "bullets": "Thư viện dấu đầu dòng",
     "numbering": "Thư viện đánh số",
+    "multilevel": "Thư viện danh sách",
+    "none": "Không",
+    "changeLevel": "Đổi cấp danh sách",
+    "level": "Cấp {{n}}",
+    "heading": "Đề mục {{n}}",
+    "chapter": "Chương",
     "item": "Danh sách: {{sample}}"
   },
   "paragraphBorders": {
@@ -19462,6 +19560,7 @@
     "fill": "Tô nền"
   },
   "underlineMenu": {
+    "more": "Kiểu gạch chân khác…",
     "color": "Màu gạch chân",
     "automatic": "Tự động",
     "label": "Kiểu gạch chân",
@@ -19480,10 +19579,6 @@
   "textEffects": {
     "label": "Hiệu ứng chữ và kiểu chữ",
     "none": "Không",
-    "outer": "Bên ngoài",
-    "tight": "Sát",
-    "half": "Một nửa",
-    "full": "Toàn bộ",
     "outline": "Viền chữ",
     "shadow": "Đổ bóng",
     "reflection": "Phản chiếu",
@@ -19491,18 +19586,13 @@
     "numberStyles": "Kiểu chữ số",
     "ligatures": "Chữ ghép",
     "stylisticSets": "Bộ kiểu chữ",
-    "presets": {
-      "outlineBlue": "Viền xanh, nền trắng",
-      "gradientSea": "Chuyển màu xanh sang ngọc",
-      "shadowSoft": "Bóng mờ",
-      "glowGold": "Phát sáng vàng",
-      "reflection": "Phản chiếu một nửa",
-      "clear": "Xoá hiệu ứng chữ"
-    },
+    "clear": "Xoá hiệu ứng chữ",
     "numForms": {
       "default": "Mặc định",
       "lining": "Thẳng hàng",
-      "oldStyle": "Kiểu cổ"
+      "oldStyle": "Kiểu cổ",
+      "proportional": "Tỉ lệ",
+      "tabular": "Thẳng cột"
     },
     "ligatureKinds": {
       "none": "Không",
@@ -19705,7 +19795,9 @@
       "outside": "Viền ngoài",
       "inside": "Viền trong",
       "insideH": "Viền ngang bên trong",
-      "insideV": "Viền dọc bên trong"
+      "insideV": "Viền dọc bên trong",
+      "diagonalDown": "Viền chéo xuống",
+      "diagonalUp": "Viền chéo lên"
     }
   },
   "screenClip": {
@@ -20566,6 +20658,7 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "moreRotation": "Tuỳ chọn xoay khác…",
     "advancedFind": "Tìm nâng cao…",
     "goTo": "Đi tới…",
     "select": "Chọn",
@@ -20611,6 +20704,7 @@
       "continuous": "Liên tục",
       "newPage": "Bắt đầu lại mỗi trang",
       "newSection": "Bắt đầu lại mỗi phần",
+      "suppress": "Bỏ qua đoạn hiện tại",
       "options": "Tuỳ chọn số dòng…"
     },
     "hyphenation": {
@@ -22767,6 +22861,7 @@
     "noPlaceholder": "Trang chiếu không có chỗ dành sẵn phù hợp.",
     "noComment": "Chú thích này không còn nữa.",
     "noClip": "Không có gì để dán.",
+    "clipMissingPart": "Đối tượng này hiển thị trang chiếu của bản trình bày gốc nên không dán được sang bản trình bày khác.",
     "noSection": "Mục này không còn nữa.",
     "noObject": "Hãy chọn một đối tượng trước.",
     "noChart": "Hãy chọn một biểu đồ trước.",

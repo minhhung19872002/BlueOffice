@@ -57,6 +57,7 @@ const CT_COMMENTS_EXT: &str =
 const CT_COMMENTS_IDS: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsIds+xml";
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const W15_NS: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const W16CID_NS: &str = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
 const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -171,6 +172,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
                     doc.design.borders_do_not_surround_footer,
                 )
             || src.do_not_shade_form_data != doc.design.do_not_shade_form_data
+            || src.math != doc.design.math
             || src.protection != doc.protection
             || src.hyphenation != doc.hyphenation
             || src.track_revisions != doc.track_revisions
@@ -494,12 +496,22 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
 
 /// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
 /// the root start tag `root` of `xml` declares their namespaces as ignorable (ECMA-376 Part 3,
-/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them.
+/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them. The same for
+/// attributes (`w14:paraId`), and the namespace of equations (ECMA-376 Part 1, §22.1) is declared.
 fn ignorable_ext(xml: &str, root: &str, content: &str) -> String {
     let mut out = xml.to_owned();
     for (prefix, ns) in [("w14", W14_NS), ("w15", W15_NS)] {
-        if content.contains(&format!("<{prefix}:")) {
+        if content.contains(&format!("<{prefix}:")) || content.contains(&format!(" {prefix}:")) {
             out = ignorable(&out, root, prefix, ns);
+        }
+    }
+    if content.contains("<m:") {
+        if let Some(at) = find_element(&out, root) {
+            let end = out[at..].find('>').map_or(out.len(), |e| at + e);
+            if !out[at..end].contains("xmlns:m=") {
+                let ns = format!(" xmlns:m=\"{M_NS}\"");
+                out.insert_str(at + 1 + root.len(), &ns);
+            }
         }
     }
     out
@@ -640,6 +652,29 @@ fn file_uri(path: &str) -> String {
     } else {
         p
     }
+}
+
+/// §22.1.2.62 mathPr, its children in schema order (CT_MathPr).
+fn math_settings_xml(m: &bo_model::MathSettings) -> String {
+    let on = |v: bool| if v { "" } else { " m:val=\"0\"" };
+    let wrap = if m.wrap_right {
+        "<m:wrapRight/>".to_owned()
+    } else {
+        format!("<m:wrapIndent m:val=\"{}\"/>", m.wrap_indent.0)
+    };
+    format!(
+        "<m:mathPr xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\"><m:mathFont m:val=\"{}\"/><m:brkBin m:val=\"{}\"/><m:brkBinSub m:val=\"{}\"/><m:smallFrac{}/><m:dispDef{}/><m:lMargin m:val=\"{}\"/><m:rMargin m:val=\"{}\"/><m:defJc m:val=\"{}\"/>{wrap}<m:intLim m:val=\"{}\"/><m:naryLim m:val=\"{}\"/></m:mathPr>",
+        escape(&m.font),
+        escape(&m.break_bin),
+        escape(&m.break_bin_sub),
+        on(m.small_frac),
+        on(m.display_defaults),
+        m.left_margin.0,
+        m.right_margin.0,
+        escape(&m.justify),
+        escape(&m.int_limits),
+        escape(&m.nary_limits),
+    )
 }
 
 fn remove_empty_element(xml: &str, tag: &str) -> String {
@@ -2057,6 +2092,15 @@ impl Writer<'_> {
                     v
                 };
             let mut trpr = base(row.props.header, row.props.cant_split, row.props.height);
+            for (skip, grid, width) in [
+                (row.props.before, "gridBefore", "wBefore"),
+                (row.props.after, "gridAfter", "wAfter"),
+            ] {
+                if skip.cols > 0 {
+                    trpr.push(format!("<w:{grid} w:val=\"{}\"/>", skip.cols));
+                    trpr.extend(skip.width.map(|w| width_xml(width, w)));
+                }
+            }
             trpr.extend(unknown(RowPart::Properties));
             // CT_TrPr: §17.13.5.19 ins, §17.13.5.12 del, then §17.13.5.37 trPrChange.
             if let Some(m) = &row.props.ins {
@@ -2182,6 +2226,7 @@ impl Writer<'_> {
             // Root start tag: the source part's (its namespace declarations serve the
             // verbatim content), completed with the ones generated content uses.
             let root = self.part_root(src_part, tag);
+            let root = ignorable_ext(&root, &format!("w:{tag}"), &body);
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{root}{body}</w:{tag}>"
             );
@@ -2556,6 +2601,7 @@ impl Writer<'_> {
             if note_rels.changed {
                 self.pkg.set_relationships(part, &note_rels.list);
             }
+            let s = ignorable_ext(&s, &format!("w:{root}"), &s);
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
         }
@@ -2823,6 +2869,12 @@ impl Writer<'_> {
                 let after = settings_after_even_odd("doNotShadeFormData");
                 s = insert_setting(&s, "<w:doNotShadeFormData/>", after);
             }
+        }
+        // §22.1.2.62 mathPr at its CT_Settings place.
+        if src.is_none_or(|p| p.math != self.doc.design.math) {
+            s = remove_empty_element(&s, "m:mathPr");
+            let after = settings_after_even_odd("mathPr");
+            s = insert_setting(&s, &math_settings_xml(&self.doc.design.math), after);
         }
         // Page Setup › Multiple pages (§17.15.1.57 mirrorMargins, §17.15.1.49 gutterAtTop,
         // §17.15.1.13 bookFoldPrinting, §17.15.1.65 printTwoOnOne), each at its CT_Settings
@@ -3125,14 +3177,18 @@ impl Writer<'_> {
             ""
         };
         match self.doc.compat_mode {
-            Some(0) if shift.is_empty() => s.push_str("</w:settings>"),
+            Some(0) if shift.is_empty() => {}
             Some(0) => {
-                let _ = write!(s, "<w:compat>{shift}</w:compat></w:settings>");
+                let _ = write!(s, "<w:compat>{shift}</w:compat>");
             }
             mode => {
-                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat></w:settings>", mode.unwrap_or(15));
+                let _ = write!(s, "<w:compat>{shift}<w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"{}\"/></w:compat>", mode.unwrap_or(15));
             }
         }
+        if !self.doc.design.math.is_default() {
+            s.push_str(&math_settings_xml(&self.doc.design.math));
+        }
+        s.push_str("</w:settings>");
         self.pkg
             .add_part("/word/settings.xml", CT_SETTINGS, s.into_bytes())?;
         self.rels.id_for(REL_SETTINGS, "/word/settings.xml", false);
@@ -5529,6 +5585,8 @@ mod tests {
             }
         }
         d.source = None;
+        // Read from the default fonts.
+        d.no_east_asian_default = false;
         // A new document is written in compatibility mode 15.
         if d.compat_mode == Some(15) {
             d.compat_mode = None;
@@ -5672,6 +5730,19 @@ mod tests {
             read_docx(&out).unwrap().plain_text().lines().next(),
             Some("ĐÃ SỬA")
         );
+    }
+
+    #[test]
+    fn roots_declare_what_the_content_uses() {
+        let of = |xml: &str, body: &str| ignorable_ext(xml, "w:hdr", body);
+        let root = "<w:hdr xmlns:w=\"w\">";
+        assert_eq!(of(root, "<w:p/>"), root);
+        let math = of(root, "<w:p><m:oMath/></w:p>");
+        assert_eq!(math, format!("<w:hdr xmlns:m=\"{M_NS}\" xmlns:w=\"w\">"));
+        assert_eq!(of(&math, "<m:oMath/>"), math);
+        let id = of(root, "<w:p w14:paraId=\"1\"/>");
+        assert!(id.contains(&format!("xmlns:w14=\"{W14_NS}\"")), "{id}");
+        assert!(id.contains("mc:Ignorable=\"w14\""), "{id}");
     }
 
     #[test]

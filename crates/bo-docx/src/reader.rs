@@ -232,6 +232,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
             doc.design.borders_do_not_surround_footer,
         ),
         do_not_shade_form_data: doc.design.do_not_shade_form_data,
+        math: doc.design.math.clone(),
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -397,6 +398,35 @@ fn on_off_value(v: &str) -> bool {
     !matches!(v, "0" | "false" | "off")
 }
 
+/// One child of §22.1.2.62 mathPr.
+fn math_setting(m: &mut bo_model::MathSettings, name: &[u8], e: &BytesStart<'_>) {
+    let word = |to: &mut String| {
+        if let Some(v) = attr(e, b"val") {
+            *to = v;
+        }
+    };
+    let length = |to: &mut Twips| {
+        if let Some(v) = twips(e, b"val") {
+            *to = v;
+        }
+    };
+    match name {
+        b"mathFont" => word(&mut m.font),
+        b"brkBin" => word(&mut m.break_bin),
+        b"brkBinSub" => word(&mut m.break_bin_sub),
+        b"smallFrac" => m.small_frac = on_off(e),
+        b"dispDef" => m.display_defaults = on_off(e),
+        b"lMargin" => length(&mut m.left_margin),
+        b"rMargin" => length(&mut m.right_margin),
+        b"defJc" => word(&mut m.justify),
+        b"wrapIndent" => length(&mut m.wrap_indent),
+        b"wrapRight" => m.wrap_right = on_off(e),
+        b"intLim" => word(&mut m.int_limits),
+        b"naryLim" => word(&mut m.nary_limits),
+        _ => {}
+    }
+}
+
 fn twips(e: &BytesStart<'_>, a: &[u8]) -> Option<Twips> {
     attr(e, a)
         .and_then(|v| v.parse::<f64>().ok())
@@ -456,7 +486,7 @@ fn align(v: Option<&str>) -> Option<Alignment> {
     }
 }
 
-/// Fonts taken for East Asian ones without an entry in the font table.
+/// Fonts taken for East Asian ones whatever the font table says.
 const EAST_ASIAN_FONTS: [&str; 6] = [
     "SimSun",
     "宋体",
@@ -466,9 +496,51 @@ const EAST_ASIAN_FONTS: [&str; 6] = [
     "Batang",
 ];
 
+/// Fonts of East Asian text the reference knows once a text uses them; the font table, when it
+/// names them, goes first (measured with 24 files opened in order, layout round 18).
+const EAST_ASIAN_TEXT_FONTS: [&str; 36] = [
+    "Yu Gothic",
+    "Yu Gothic UI",
+    "Yu Mincho",
+    "游ゴシック",
+    "游明朝",
+    "Meiryo",
+    "メイリオ",
+    "MS PGothic",
+    "MS PMincho",
+    "MS UI Gothic",
+    "ＭＳ ゴシック",
+    "ＭＳ 明朝",
+    "ＭＳ Ｐゴシック",
+    "ＭＳ Ｐ明朝",
+    "Microsoft YaHei",
+    "Microsoft YaHei UI",
+    "微软雅黑",
+    "DengXian",
+    "等线",
+    "NSimSun",
+    "新宋体",
+    "SimHei",
+    "黑体",
+    "KaiTi",
+    "楷体",
+    "FangSong",
+    "仿宋",
+    "Microsoft JhengHei",
+    "微軟正黑體",
+    "MingLiU",
+    "新細明體",
+    "Malgun Gothic",
+    "맑은 고딕",
+    "Gulim",
+    "Dotum",
+    "바탕",
+];
+
 /// Whether the default East Asian font (§17.7.5.1 docDefaults) is a theme font, one of
 /// [`EAST_ASIAN_FONTS`] or has an East Asian character set in the font table (§17.8.3.2
-/// charset). Measured with 47 files, layout round 18; neither the styles nor the runs count.
+/// charset) or, without an entry there, is one of [`EAST_ASIAN_TEXT_FONTS`]. Measured with 47
+/// files, layout round 18; the fonts of styles and runs do not count.
 fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool> {
     if doc.default_run.theme_east_asia.is_some() {
         return Ok(true);
@@ -482,11 +554,14 @@ fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool>
     {
         return Ok(true);
     }
+    let known = EAST_ASIAN_TEXT_FONTS
+        .iter()
+        .any(|f| f.eq_ignore_ascii_case(font));
     let Some(p) = pkg
         .related_part(main, REL_FONT_TABLE)?
         .and_then(|n| pkg.part(&n))
     else {
-        return Ok(false);
+        return Ok(known);
     };
     let mut r = XmlReader::new(&p.data, &p.name);
     let mut here = false;
@@ -504,7 +579,7 @@ fn east_asian_default(pkg: &Package, main: &str, doc: &Document) -> Result<bool>
                 }
                 _ => {}
             },
-            Event::Eof => return Ok(false),
+            Event::Eof => return Ok(known),
             _ => {}
         }
     }
@@ -937,6 +1012,10 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
                 // §17.15.1 doNotShadeFormData (CT_OnOff)
                 b"doNotShadeFormData" => doc.design.do_not_shade_form_data = on_off(&e),
+                // §22.1.2.62 mathPr, its children.
+                n if e.name().prefix().is_some_and(|p| p.as_ref() == "m") => {
+                    math_setting(&mut doc.design.math, n, &e);
+                }
                 // §17.15.1.29 documentProtection
                 b"documentProtection" => {
                     doc.protection = Some(crate::forms::read_protection(&e));
@@ -3349,7 +3428,20 @@ fn read_table(
             .unwrap_or(1);
         t.grid = vec![Twips(9000 / cols.max(1) as i32); cols];
     }
+    // The cells of a row are there whatever it says to leave empty.
+    for row in &mut t.rows {
+        let spans = row.cells.iter().map(|c| c.props.grid_span.max(1)).sum();
+        let room = (t.grid.len() as u32).saturating_sub(spans);
+        let props = &mut row.props;
+        props.before.cols = props.before.cols.min(room);
+        props.after.cols = props.after.cols.min(room - props.before.cols);
+    }
     Ok(t)
+}
+
+/// Columns of a gridBefore / gridAfter.
+fn grid_skip(e: &BytesStart<'_>) -> u32 {
+    int(e, b"val").unwrap_or(0).clamp(0, 64) as u32
 }
 
 /// §17.4.79 tr.
@@ -3382,6 +3474,11 @@ fn read_row(
                         }
                         b"cantSplit" => row.props.cant_split = on_off(e),
                         b"trHeight" => row.props.height = tr_height(e),
+                        // §17.4.15 gridBefore, §17.4.14 gridAfter (cut to the grid by `read_table`)
+                        b"gridBefore" => row.props.before.cols = grid_skip(e),
+                        b"gridAfter" => row.props.after.cols = grid_skip(e),
+                        b"wBefore" => row.props.before.width = table_width(e),
+                        b"wAfter" => row.props.after.width = table_width(e),
                         // §17.13.5.37 trPrChange (previous CT_TrPrBase)
                         b"trPrChange" if s => {
                             let mut ch = RowPropsChange {

@@ -155,6 +155,7 @@ pub(crate) fn sheet_call(
 }
 
 /// Binary results: `save` (format, sheet), `exportPdf` and `printPdf` (options JSON).
+/// A `.xlsx` is taken by `side_save` before it gets here.
 #[tauri::command]
 pub(crate) fn sheet_binary(
     state: SheetState,

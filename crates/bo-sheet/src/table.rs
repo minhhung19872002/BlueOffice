@@ -1261,6 +1261,10 @@ pub fn sync_headers(
             continue;
         }
         let k = (c - t.range.first.col) as usize;
+        // A damaged file may list fewer columns than the range has.
+        if k >= t.columns.len() {
+            continue;
+        }
         let text = cell_text(wb, ws, r, c, locale);
         let others: Vec<String> = t
             .columns

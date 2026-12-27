@@ -39,9 +39,16 @@ test('edits the title on File › Info, saves, reopens: the title is kept', asyn
   await page.keyboard.press('ArrowDown');
   await expect(nav(page, 'Lưu')).toBeFocused();
   // Info hosts protection, check document and versions.
-  await expect(screen.locator('[data-command="file.protect"]')).toBeVisible();
-  await expect(screen.locator('[data-command="review.checkDocument"]')).toBeVisible();
-  await expect(screen.locator('[data-command="review.versions"]')).toBeVisible();
+  for (const [tile, command] of [
+    ['protect', 'file.protect'],
+    ['check', 'review.checkDocument'],
+    ['manage', 'review.versions'],
+  ]) {
+    await page.getByTestId(`info-${tile}`).click();
+    await expect(screen.locator(`[data-command="${command}"]`)).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  await expect(screen).toBeVisible();
 
   const title = page.getByTestId('prop-title');
   await title.fill('Báo cáo quý <3> & tổng kết');

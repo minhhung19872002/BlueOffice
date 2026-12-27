@@ -122,8 +122,8 @@ fn numbers_of_numbered_paragraphs_as_measured() {
         (7, "para:6", Number, "a)(i)"),
         (7, "para:5", Number, "a)"),
         (6, "para:5", Number, "a)"),
-        (9, "para:1", Position, "above"),
-        (0, "para:2", Position, "below"),
+        (9, "para:1", Position, "ở trên"),
+        (0, "para:2", Position, "ở dưới"),
     ] {
         assert_eq!(
             shown(&mut s, at, target, part, false),
@@ -131,7 +131,7 @@ fn numbers_of_numbered_paragraphs_as_measured() {
             "{at} {target} {part:?}"
         );
     }
-    assert_eq!(shown(&mut s, 9, "para:5", Number, true), "1.a) above");
+    assert_eq!(shown(&mut s, 9, "para:5", Number, true), "1.a) ở trên");
     assert_eq!(shown(&mut s, 9, "para:3", RefPart::Text, false), "Second");
 }
 

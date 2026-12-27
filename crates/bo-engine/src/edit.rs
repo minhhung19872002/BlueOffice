@@ -4008,7 +4008,8 @@ pub struct ControlInfo {
     pub temporary: bool,
     /// Language of a date control's display (§17.5.2 lid).
     pub lid: Option<String>,
-    /// Gallery and category of a building block gallery control (§17.5.2 docPartList).
+    /// Gallery of a building block gallery control (§17.5.2 docPartList) or of a table of
+    /// contents.
     pub gallery: Option<String>,
     /// Category of a building block gallery control.
     pub category: Option<String>,
@@ -4057,6 +4058,10 @@ impl ControlInfo {
         };
         let (gallery, category) = match &c.kind {
             K::Gallery { gallery, category } => (Some(gallery.clone()), category.clone()),
+            // §17.5.2.11 docPartObj: a table of contents has Update Table on its frame.
+            _ if bo_edit::toc::is_toc_control(c) => {
+                (Some(bo_edit::toc::TOC_GALLERY.to_owned()), None)
+            }
             _ => (None, None),
         };
         ControlInfo {

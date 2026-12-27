@@ -25,7 +25,8 @@ test('Format Shape: the pane follows the shape and writes what is set', async ({
   await pane.getByTestId('shape-fill-kind').selectOption('gradient');
   await expect(pane.getByTestId('shape-gradient-kind')).toHaveValue('linear');
   await pane.getByTestId('format-shape-tab-effects').click();
-  await pane.getByTestId('shape-glow').check();
+  await pane.getByTestId('shape-glow').click();
+  await expect(pane.getByTestId('shape-glow')).toBeChecked();
   await expect(pane.getByTestId('shape-glow-size')).toHaveValue('8');
   const xml = documentXml(await save(page));
   for (const part of ['w="76200"', '<a:gradFill', '<a:glow rad="101600"'])

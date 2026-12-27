@@ -1,0 +1,1 @@
+linux: test -p bo-ui -p bo-pdfread --no-fail-fast

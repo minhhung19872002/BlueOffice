@@ -123,10 +123,16 @@ export function slideEquationTab({
 }
 
 /** The commands of the Equation tab; `latex` hears which linear form is in use. */
-export function registerEquationCommands<S extends { isEquation?: boolean; shapeEquation?: boolean }>(
+export function registerEquationCommands<
+  S extends { isEquation?: boolean; shapeEquation?: boolean },
+>(
   registry: CommandRegistry<S>,
   run: (cmd: SlideCommand) => Promise<unknown>,
-  { latex, inText, after }: {
+  {
+    latex,
+    inText,
+    after,
+  }: {
     latex: (on: boolean) => void;
     /** Whether what is typed in the equation is ordinary text. */
     inText: () => boolean;

@@ -598,7 +598,7 @@ fn calendar(t: &mut Sheet) -> Result<()> {
     );
     t.title(&name, &title, &hint, accent)?;
     // The year, at the right end of the heading.
-    let year = serial_to_ymd(f64::from(t.today), DateSystem::V1900)
+    let year = serial_to_ymd(f64::from(t.today), DateSystem::Date1900)
         .map_or(2026, |d| d.0)
         .to_string();
     t.merge("T2:X2")?;

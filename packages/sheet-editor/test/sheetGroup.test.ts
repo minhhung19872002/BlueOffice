@@ -109,7 +109,13 @@ describe('clicks on the tabs', () => {
 it('leaves out the commands of one sheet', () => {
   for (const id of ['insert.table', 'insert.icon', 'data.sortAsc', 'data.group', 'draw.pen'])
     expect(forOneSheet(id), id).toBe(true);
-  for (const id of ['insert.headerFooter', 'format.bold', 'page.setup', 'data.getData', 'edit.find'])
+  for (const id of [
+    'insert.headerFooter',
+    'format.bold',
+    'page.setup',
+    'data.getData',
+    'edit.find',
+  ])
     expect(forOneSheet(id), id).toBe(false);
 });
 

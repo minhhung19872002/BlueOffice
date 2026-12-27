@@ -2,7 +2,12 @@
  * The keyboard inside an equation of a slide (CORE-MATH-010): an unseen text field takes the keys
  * and the input method, the engine keeps the equation and its caret, the overlay draws them.
  */
-import type { MathMotion, SlideCommand, SlideEditResult, SlideMathState } from '@blueoffice/platform';
+import type {
+  MathMotion,
+  SlideCommand,
+  SlideEditResult,
+  SlideMathState,
+} from '@blueoffice/platform';
 import { useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import styles from './SlideEditor.module.css';
 

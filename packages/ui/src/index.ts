@@ -419,7 +419,7 @@ export {
   type RecentLabels,
   type RecentRow,
 } from './BackstageRecent';
-export { BackstageTemplates, type TemplateCard } from './BackstageTemplates';
+export { BackstageMore, BackstageTemplates, type TemplateCard } from './BackstageTemplates';
 export { BackstageColumns, BackstageTiles, type BackstageTile } from './BackstageTiles';
 export {
   BackstageProperties,

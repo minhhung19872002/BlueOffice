@@ -26,6 +26,7 @@ import {
   BackstageCommands,
   BackstageFormats,
   BackstageRecent,
+  BackstageMore,
   BackstageTemplates,
   hasIcon,
   Icon,
@@ -639,6 +640,7 @@ export function FileBackstage(p: FileBackstageProps) {
             more={{ label: t('backstage.new.more'), onSelect: () => setPage('new') }}
           />
           {recentFiles(false)}
+          <BackstageMore label={t('backstage.open.more')} onSelect={() => setPage('open')} />
         </>
       ),
     },

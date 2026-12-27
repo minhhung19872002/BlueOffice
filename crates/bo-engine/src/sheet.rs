@@ -59,12 +59,14 @@ mod links_cmd;
 mod look_cmd;
 mod math_cmd;
 pub mod model_cmd;
+mod names_apply;
 mod names_cmd;
 mod notes_cmd;
 mod odf_lost;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
+mod outline_cmd;
 mod paste_arith;
 mod paste_aspect;
 mod paste_opts;
@@ -344,6 +346,9 @@ pub struct WorkbookInfo {
     /// Number of links to other workbooks (§18.14 externalLink).
     #[serde(skip_serializing_if = "is_zero")]
     pub links: usize,
+    /// Number of defined names people see (§18.2.5 definedName).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub names: usize,
     /// Number of cells with a comment thread, in every sheet.
     #[serde(skip_serializing_if = "is_zero")]
     pub threads: usize,
@@ -4683,6 +4688,7 @@ impl SheetEngine {
                 .or(self.file_variant)
                 .map(|v| v.ext().to_owned()),
             links: wb.external_links.len(),
+            names: names_cmd::shown(wb).count(),
             threads: (wb.sheets.iter().flat_map(|ws| &ws.threaded_comments))
                 .filter(|c| c.parent_id.is_none())
                 .count(),

@@ -763,6 +763,7 @@ fn symbol_letter(font: &str, text: &str) -> Option<char> {
 
 /// A bullet written with a letter of a symbol font, as the Unicode character it looks like:
 /// for when the font is not there, as the letter itself means nothing.
+#[allow(clippy::match_same_arms)] // one line a font and code reads best
 fn symbol_bullet(font: &str, text: &str) -> Option<&'static str> {
     let code = u32::from(symbol_letter(font, text)?) - 0xF000;
     Some(match (font.to_ascii_lowercase().as_str(), code) {

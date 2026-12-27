@@ -7,7 +7,8 @@
 //! * `defineName { name, refersTo, scope?, comment?, old? }` — adds a name, or replaces
 //!   `old` (`{ name, scope }`, the name being edited);
 //! * `deleteName { name, scope? }`;
-//! * `createNames { sheet, range, top, left, bottom, right }` → `{ created: [names] }`.
+//! * `createNames { sheet, range, top, left, bottom, right }` → `{ created: [names] }`;
+//! * `applyNames { sheet, range?, names, … }` → `{ changed }` (`names_apply`).
 
 use super::cmd::{Recalc, Rng};
 use super::SheetEngine;
@@ -23,9 +24,9 @@ fn bad(msg: impl Into<String>) -> EngineError {
 /// A name and its scope (`None`: the workbook).
 #[derive(Debug, Clone, Deserialize)]
 pub struct NameKey {
-    name: String,
+    pub(super) name: String,
     #[serde(default)]
-    scope: Option<usize>,
+    pub(super) scope: Option<usize>,
 }
 
 /// Defined-name commands.
@@ -65,6 +66,14 @@ pub enum NameCommand {
         #[serde(default)]
         right: bool,
     },
+    /// Names in place of the references they stand for.
+    ApplyNames {
+        sheet: usize,
+        #[serde(default)]
+        range: Option<Rng>,
+        #[serde(flatten)]
+        options: super::names_apply::ApplyNames,
+    },
 }
 
 impl NameCommand {
@@ -72,7 +81,7 @@ impl NameCommand {
     pub fn parse(v: &Value) -> Option<Result<NameCommand>> {
         if !matches!(
             v.get("cmd")?.as_str()?,
-            "nameList" | "defineName" | "deleteName" | "createNames"
+            "nameList" | "defineName" | "deleteName" | "createNames" | "applyNames"
         ) {
             return None;
         }
@@ -162,6 +171,11 @@ fn find(wb: &Workbook, name: &str, scope: Option<usize>) -> Option<usize> {
         .position(|d| d.local_sheet == id && bo_formula::same_name(&d.name, name))
 }
 
+/// The names people see: neither hidden ones nor those of the program (`_xlnm.`).
+pub(super) fn shown(wb: &Workbook) -> impl Iterator<Item = &DefinedName> {
+    (wb.defined_names.iter()).filter(|d| !d.hidden && !d.name.starts_with("_xlnm."))
+}
+
 fn comment_of(d: &DefinedName) -> Option<&str> {
     d.attrs
         .iter()
@@ -200,10 +214,7 @@ impl SheetEngine {
         match cmd {
             NameCommand::NameList => {
                 let wb = self.wb()?;
-                let mut list: Vec<Value> = wb
-                    .defined_names
-                    .iter()
-                    .filter(|d| !d.hidden && !d.name.starts_with("_xlnm."))
+                let mut list: Vec<Value> = shown(wb)
                     .map(|d| {
                         json!({
                             "name": d.name,
@@ -269,6 +280,14 @@ impl SheetEngine {
                     }
                     Ok(json!({ "removed": true }))
                 })
+            }
+            NameCommand::ApplyNames {
+                sheet,
+                range,
+                options,
+            } => {
+                self.writable()?;
+                self.apply_names(sheet, range, &options)
             }
             NameCommand::CreateNames {
                 sheet,

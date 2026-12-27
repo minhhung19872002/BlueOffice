@@ -43,7 +43,7 @@ const MIRRORED: ReadonlySet<SheetCommand['cmd']> = new Set([
  * (measured black-box: which of 100 commands of the ribbon are off with two sheets selected).
  */
 const ONE_SHEET =
-  /^(insert\.(?!headerFooter$)|draw\.|equation\.|arrange\.|shape\.|edit\.selectObjects$|page\.(setPrintArea|clearPrintArea|printArea|background)$|formulas\.(trace\w+|errorCheck)$|data\.(sort\w*|filter|reapply|showAllData|advancedFilter|textToColumns|removeDuplicates|validation|circleInvalid|consolidate|whatIf|goalSeek|scenarios|dataTable|forecastSheet|group\w*|ungroup\w*|autoOutline|clearOutline|subtotal)$|review\.(newComment|newNote|protectSheet)$|format\.(conditional\w*|clearConditional|quickAnalysis)$|view\.customViews$)/;
+  /^(insert\.(?!headerFooter$)|draw\.|equation\.|arrange\.|shape\.|edit\.selectObjects$|page\.(setPrintArea|clearPrintArea|printArea|background)$|formulas\.(trace\w+|errorCheck)$|data\.(sort\w*|filter|reapply|showAllData|advancedFilter|textToColumns|removeDuplicates|validation|circleInvalid|consolidate|whatIf|goalSeek|scenarios|dataTable|forecastSheet|group\w*|ungroup\w*|autoOutline|clearOutline|outlineSettings|subtotal)$|review\.(newComment|newNote|protectSheet)$|format\.(conditional\w*|clearConditional|quickAnalysis)$|view\.customViews$)/;
 
 /** Whether command `id` is for one sheet alone. */
 export const forOneSheet = (id: string): boolean => ONE_SHEET.test(id);

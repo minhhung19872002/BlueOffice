@@ -15,6 +15,15 @@ export interface TemplateCard {
   onSelect: () => void;
 }
 
+/** A link at the end of a short list to the page with all of it. */
+export function BackstageMore({ label, onSelect }: { label: string; onSelect: () => void }) {
+  return (
+    <button type="button" className={styles.more} onClick={onSelect}>
+      {label} <ArrowRight size={14} aria-hidden />
+    </button>
+  );
+}
+
 export function BackstageTemplates({
   app,
   blank,
@@ -91,11 +100,7 @@ export function BackstageTemplates({
         ))}
       </ul>
       {asked && shown.length === 0 && <p>{noMatch}</p>}
-      {more && templates.length > 0 && (
-        <button type="button" className={styles.more} onClick={more.onSelect}>
-          {more.label} <ArrowRight size={14} aria-hidden />
-        </button>
-      )}
+      {more && templates.length > 0 && <BackstageMore {...more} />}
     </section>
   );
 }

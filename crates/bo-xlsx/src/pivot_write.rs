@@ -142,15 +142,12 @@ fn shared_items_xml(out: &mut String, items: &[CellValue], calculated: &[PivotIt
         a(out, "maxDate", &max_d);
     } else if numbers > 0 {
         // Numbers only (plus blanks): not "semi-mixed" unless text is present.
-        if !text && !other && dates == 0 {
+        if !text && !other {
             a(out, "containsSemiMixedTypes", if blank { "1" } else { "0" });
             a(out, "containsString", "0");
         }
-        if text || other || dates > 0 {
+        if text || other {
             a(out, "containsMixedTypes", "1");
-        }
-        if dates > 0 {
-            a(out, "containsDate", "1");
         }
         a(out, "containsNumber", "1");
         if integers {
@@ -158,9 +155,14 @@ fn shared_items_xml(out: &mut String, items: &[CellValue], calculated: &[PivotIt
         }
         a(out, "minValue", &fmt_f64(min));
         a(out, "maxValue", &fmt_f64(max));
-    } else if !text && other {
-        a(out, "containsString", "0");
+    } else if dates > 0 {
+        // Dates with text, logical values or errors: refused without the range of the dates.
+        a(out, "containsDate", "1");
+        a(out, "containsMixedTypes", "1");
+        a(out, "minDate", &min_d);
+        a(out, "maxDate", &max_d);
     }
+    // Logical values and errors count as text here: containsString="0" is refused with them.
     if blank {
         a(out, "containsBlank", "1");
     }
@@ -288,7 +290,15 @@ pub fn cache_definition_xml(cache: &PivotCache, records_rid: &str, date1904: boo
                 .filter(|c| c.field as usize == i)
                 .map(|c| PivotItemKey::of(&CellValue::Text(c.name.clone())))
                 .collect();
-            if date_base(f, i) {
+            let has = |date: bool| {
+                (f.items.iter()).any(|v| match v {
+                    CellValue::Date(_) => date,
+                    CellValue::Number(_) => !date,
+                    _ => false,
+                })
+            };
+            // Dates and numbers in one field are all dates: no set of flags allows both.
+            if date_base(f, i) || (has(true) && has(false)) {
                 shared_items_xml(&mut out, &as_dates(&f.items, date1904), &calculated);
             } else {
                 shared_items_xml(&mut out, &f.items, &calculated);
@@ -939,4 +949,26 @@ pub fn single_rels_xml(rel_type: &str, target: &str) -> String {
         "{XML_DECL}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{rel_type}\" Target=\"{}\"/></Relationships>",
         escape(target)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // §18.10.1.90 sharedItems: the flags the reference takes for each mix of items.
+    #[test]
+    fn flags_of_mixed_shared_items() {
+        let date = CellValue::Date("2026-01-15T00:00:00".into());
+        let text = CellValue::Text("x".into());
+        let xml = |items: &[CellValue]| {
+            let mut out = String::new();
+            shared_items_xml(&mut out, items, &[]);
+            out[..=out.find('>').unwrap_or(0)].to_owned()
+        };
+        assert_eq!(xml(&[CellValue::Bool(true)]), r#"<sharedItems count="1">"#);
+        assert_eq!(
+            xml(&[date, text]),
+            r#"<sharedItems containsDate="1" containsMixedTypes="1" minDate="2026-01-15T00:00:00" maxDate="2026-01-15T00:00:00" count="2">"#
+        );
+    }
 }

@@ -849,6 +849,7 @@ name = "bo-native-win"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bo-clipboard",
  "bo-engine",
  "bo-gpu-win",
  "bo-opc",

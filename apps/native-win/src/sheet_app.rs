@@ -848,9 +848,9 @@ impl Shell {
                     internal,
                 } => win32::set_cells(&text, &html, &internal),
                 Request::Paste => {
-                    let there = win32::read_cells();
+                    let (cells, there) = win32::read_cells();
                     redraw |= self.view.paste_forms(
-                        there.cells.as_deref(),
+                        cells.as_deref(),
                         there.xml.as_deref(),
                         there.html.as_deref(),
                         there.text,

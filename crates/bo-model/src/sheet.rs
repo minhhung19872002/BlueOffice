@@ -2412,6 +2412,17 @@ impl ChartKind {
                 | ChartKind::RegionMap
         )
     }
+
+    /// The gap between the bars of a new waterfall or box chart in percent of a bar ([MS-ODRAWXML]
+    /// cx:catScaling@gapWidth, there a share); `None` for the other types, whose gap is fixed.
+    #[must_use]
+    pub fn ex_gap(&self) -> Option<u32> {
+        match self {
+            ChartKind::Waterfall => Some(50),
+            ChartKind::BoxWhisker => Some(100),
+            _ => None,
+        }
+    }
 }
 
 /// A colour of a chart element (§20.1.2.3.32 srgbClr / §20.1.2.3.29 schemeClr), resolved by the host

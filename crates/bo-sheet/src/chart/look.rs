@@ -59,6 +59,8 @@ pub(crate) struct Look {
     pub page: bool,
     /// On a slide.
     pub slide: bool,
+    /// The plot starts no further left (beside the names of a data table).
+    pub plot_left: f64,
     /// The places of a date axis (§21.2.2.39).
     pub dates: Option<super::date_axis::Dates>,
 }
@@ -107,6 +109,7 @@ impl Look {
             classic: false,
             page: false,
             slide: false,
+            plot_left: 0.0,
             dates: None,
         }
     }

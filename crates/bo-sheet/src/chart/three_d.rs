@@ -772,7 +772,6 @@ pub(super) fn draw(
     // Lines, areas and surfaces from the first category to the last (§21.2.2.32 `midCat`).
     let edges = n > 1
         && match plot.kind {
-            ChartKind::Surface => true,
             ChartKind::Bar => false,
             _ => chart_axes.val.cross_mid,
         };
@@ -912,14 +911,17 @@ pub(super) fn draw(
         let level = !horizontal && cat_labels && n > 1 && slot > (z.1 - a.1).abs();
         level.then(|| cat_axis::set(&cats, (slot - 0.4 * font).max(1.0), b - t, font, label))
     };
-    for _ in 0..2 {
+    for turn in 0..2 {
         names = turned(&cam, label);
         if let Some(n) = &names {
             let more = n.below - auto_layout::labels_below(font);
             area = lay(&scale, level + more, label);
             (cam, height, depth) = set_up(area);
         }
-        if bands.is_none() {
+        // The unit is that of walls over names on one line (measured: tenths on a wall of 124 pt over
+        // names on two, with 10 pt labels).
+        if bands.is_none() && turn == 0 {
+            (cam, height, _) = set_up(lay(&scale, level, label));
             let (a, z) = if horizontal {
                 (cam.at([0.0; 3]), cam.at([height, 0.0, 0.0]))
             } else {
@@ -1027,6 +1029,35 @@ pub(super) fn draw(
             edge.push(at([x_open, base, z_far]));
         }
         out.push(line(&edge, AXIS, 0.75));
+    }
+    // The line of the value axis at the edge of the wall, and the tick marks of both.
+    let val_line =
+        !chart_axes.val.deleted && chart_axes.val.line.unwrap_or(look.axis_auto) && !top_view;
+    if val_line {
+        let foot = |v: f64| {
+            if horizontal {
+                cam.at([v, 0.0, z_near])
+            } else {
+                cam.at([x_wall, v, z_near])
+            }
+        };
+        out.push(line(&[foot(0.0), foot(height)], AXIS, 0.75));
+        let inward = if horizontal || !at_left { -1.0 } else { 1.0 };
+        for tv in scale.ticks() {
+            let kind = elements::major_tick(&chart_axes.val);
+            let len = elements::tick_len(false, font);
+            let spot = foot(scale.frac(tv) * height);
+            elements::tick(kind, spot, horizontal, inward, len, out);
+        }
+    }
+    if look.axis_auto && !chart_axes.cat.deleted && chart_axes.cat.line.unwrap_or(true) {
+        for i in 0..=n {
+            let kind = elements::major_tick(&chart_axes.cat);
+            let len = elements::tick_len(false, font);
+            let spot = at([i as f64, if horizontal { 0.0 } else { base }, z_near]);
+            let inward = if horizontal && at_left { 1.0 } else { -1.0 };
+            elements::tick(kind, spot, !horizontal, inward, len, out);
+        }
     }
     // Objects.
     let mut objs: Vec<Solid> = Vec::new();
@@ -1525,6 +1556,7 @@ mod tests {
     fn ser(vals: &[f64]) -> Ser {
         Ser {
             marks: Vec::new(),
+            own: std::collections::HashMap::new(),
             name: "S".into(),
             cats: (1..=vals.len()).map(|i| format!("C{i}")).collect(),
             vals: vals.iter().map(|v| Some(*v)).collect(),

@@ -526,6 +526,11 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     let groups = groups.filter(|c| c.name.ends_with("Chart"));
     out.format.auto_series = out.plots.iter().zip(groups).any(|(p, g)| plain(p, g));
     normalise(&mut out);
+    // No values beside a surface seen from above: as it is written.
+    let above = |p: &ChartPlot| crate::chart_write::seen_from_above(p);
+    if out.plots.first().is_some_and(above) && out.axes.val.label_pos.as_deref() == Some("none") {
+        out.axes.val.label_pos = None;
+    }
     // §21.2.2.93 legend
     if let Some(l) = chart.child("legend") {
         out.legend = Some(l.val_of("legendPos").unwrap_or_else(|| "r".into()));

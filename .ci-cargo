@@ -1,0 +1,2 @@
+linux: clippy -p bo-sheet -p bo-xlsx -p bo-pptx -p bo-binary -p bo-engine -p bo-opc --all-targets -- -D warnings
+linux: test -p bo-sheet -p bo-xlsx -p bo-pptx -p bo-binary -p bo-opc -p bo-docx --no-fail-fast

@@ -93,6 +93,7 @@ mod tests {
         insert_look(&mut c, Some("Chart Title"));
         c.format.font_size = Some(1197);
         c.format.title_size = Some(1862);
+        c.format.title_plain = Some(false);
         // The renderer's own grey, to find the gridlines by.
         c.format.grid_color = Some(ChartColor::Rgb(0xE1_E4E8));
         c

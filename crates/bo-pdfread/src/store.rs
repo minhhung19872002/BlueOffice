@@ -109,6 +109,8 @@ struct Lazy {
     version: String,
     trailer: Dictionary,
     xref: Xref,
+    /// Object streams whose number a later section of the file gave to something else.
+    replaced: Vec<u32>,
     /// Parsed objects by object number, with the id their header gave.
     slots: Vec<OnceLock<Option<(ObjectId, Object)>>>,
     /// Decoded object streams by container object number.
@@ -211,6 +213,33 @@ impl Document {
             lazy: Some(Arc::new(lazy)),
             origin: None,
         }))
+    }
+
+    /// [`Document::open_lazy`] for a file just made, whose key is known.
+    pub(crate) fn open_known(
+        bytes: &Bytes,
+        base: usize,
+        state: Option<EncryptionState>,
+    ) -> Option<Self> {
+        let mut lazy = Lazy::open(bytes, base)?;
+        if let Ok(e) = lazy.trailer.get(b"Encrypt") {
+            // One written into the trailer has no number.
+            lazy.lock = Some((state?, e.as_reference().unwrap_or_default()));
+        }
+        Some(Self {
+            full: OnceLock::new(),
+            unread: OnceLock::new(),
+            fields: Mutex::default(),
+            lazy: Some(Arc::new(lazy)),
+            origin: None,
+        })
+    }
+
+    /// Whether objects of the file are lost because the object stream they are in was replaced
+    /// by another object in a later save.
+    pub(crate) fn torn(&self) -> bool {
+        (self.lazy.as_deref())
+            .is_some_and(|l| l.replaced.iter().any(|&n| l.container(n, 0).is_none()))
     }
 
     /// Whether the whole document has been loaded.
@@ -585,6 +614,7 @@ impl Lazy {
             version,
             trailer: Dictionary::new(),
             xref: Xref::new(0, XrefType::CrossReferenceTable),
+            replaced: Vec::new(),
             slots: Vec::new(),
             containers: Mutex::new(HashMap::new()),
             unpacked: AtomicUsize::new(0),
@@ -615,6 +645,15 @@ impl Lazy {
                 break;
             }
             let (x, t) = me.section(at)?;
+            for (n, e) in &x.entries {
+                let XrefEntry::Compressed { container, .. } = *e else {
+                    continue;
+                };
+                let newer = merged.get(*n).is_none() && merged.get(container).is_some();
+                if newer && me.replaced.last() != Some(&container) {
+                    me.replaced.push(container);
+                }
+            }
             merged.merge(x);
             pending.extend(t.get(b"XRefStm").and_then(Object::as_i64));
             prev = t.get(b"Prev").and_then(Object::as_i64).ok();

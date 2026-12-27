@@ -519,6 +519,7 @@ impl Shell {
                 self.window.open(doc, &name, Some(path.to_path_buf()));
                 save_recent(self.window.app(), self.window.recent());
             }
+            Err(e) if e == bo_pdfread::EARLIER => self.window.offer_earlier(path, ""),
             Err(e) if e.contains("password") => self.window.password_needed(path),
             Err(e) => self.window.set_status(&e),
         }
@@ -633,7 +634,7 @@ impl Shell {
                 if let Some(view) = self.window.view_mut() {
                     view.doc_mut().save_failed();
                 }
-                self.window.set_status(&e);
+                self.window.not_saved(&format!("{}: {e}", path.display()));
                 false
             }
         }
@@ -995,6 +996,21 @@ impl Shell {
                                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
                             self.window.open(doc, &name, Some(path));
                             save_recent(self.window.app(), self.window.recent());
+                        }
+                        Err(e) if e == bo_pdfread::EARLIER => {
+                            self.window.offer_earlier(&path, &password);
+                        }
+                        Err(e) => self.window.set_status(&e),
+                    }
+                }
+                ReaderRequest::OpenEarlier { path, password } => {
+                    let fonts = bo_pdfread::standard_fonts();
+                    let read = std::fs::read(&path).map_err(|e| e.to_string());
+                    match read.and_then(|b| PdfDocument::open_earlier(b, fonts, &password)) {
+                        Ok(doc) => {
+                            let name = path.file_name().unwrap_or_default().to_string_lossy();
+                            let name = name.into_owned();
+                            self.window.open(doc, &name, Some(path));
                         }
                         Err(e) => self.window.set_status(&e),
                     }

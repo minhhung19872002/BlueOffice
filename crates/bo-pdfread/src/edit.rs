@@ -108,6 +108,8 @@ pub(crate) struct EditState {
     open: Option<Step>,
     /// Page tree edits since the last save: the next save rewrites the file.
     pub structural: bool,
+    /// The document is an earlier state of its file ([`PdfDocument::recovered`]).
+    pub recovered: bool,
     /// Edits since the last save.
     pub edits: u32,
     /// Edits before the last save.
@@ -972,6 +974,9 @@ impl PdfDocument {
     /// [`PdfDocument::save_full`] without reading what is copied from a large file.
     pub fn save_full_parts(&mut self, opts: SaveOptions) -> Result<Parts, String> {
         let (out, encrypt) = write_document(self.sound_doc()?, opts, true)?;
+        if !self.sound(&out) {
+            return Err(UNSOUND.into());
+        }
         // Later incremental saves name the encryption dictionary the file now has.
         if let Some((id, dict)) = encrypt {
             if let Ok(old) = self
@@ -1037,6 +1042,10 @@ impl PdfDocument {
         }
     }
 }
+
+/// The error for a new file that does not open again: it is not written.
+pub(crate) const UNSOUND: &str =
+    "the new file could not be opened again, so it was not written; the old file is unchanged";
 
 /// A new file encryption key (ISO 32000-2 §7.6.4.4.7), from the operating system: it must not
 /// be guessed from anything the file shows, as [`new_file_id`] can be.

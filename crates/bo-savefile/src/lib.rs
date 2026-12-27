@@ -77,7 +77,14 @@ fn write_with(
             return Ok(Written::InPlace);
         }
     };
-    let content = put(&mut file).and_then(|()| flush(&file));
+    let content = put(&mut file)
+        .and_then(|()| flush(&file))
+        .and_then(|()| file.metadata())
+        .and_then(|m| {
+            // Not in place of the old file when something is missing.
+            let whole = m.len() == len;
+            (whole.then_some(())).ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+        });
     drop(file);
     if let Err(e) = content {
         // The disk is full or gone: the document is untouched, only our own file goes.
@@ -254,6 +261,16 @@ mod tests {
         fs::set_permissions(&p, perm).expect("writable");
         assert!(write(&d.join("gone").join("a.docx"), b"x").is_err());
         assert!(write(&d, b"x").is_err());
+    }
+
+    #[test]
+    fn content_that_is_too_short_does_not_replace_the_document() {
+        let d = dir("short");
+        let p = d.join("a.docx");
+        fs::write(&p, b"old").expect("old");
+        assert!(write_from(&p, 9, &mut |f| f.write_all(b"new")).is_err());
+        assert_eq!(fs::read(&p).expect("read"), b"old");
+        assert_eq!(files(&d), ["a.docx"]);
     }
 
     #[test]

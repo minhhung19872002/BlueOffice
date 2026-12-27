@@ -764,7 +764,8 @@ impl EditorWindow {
             self.tw_commit();
             self.r.commit_typed20();
         }
-        std::mem::take(&mut self.requests)
+        let requests = std::mem::take(&mut self.requests);
+        self.r.ask_name36(requests)
     }
 
     /// Pointer shape (see [`ReaderWindow::cursor`]).

@@ -111,3 +111,21 @@ fn text_still_being_typed_is_kept_too() {
         }
     }
 }
+
+#[test]
+fn save_works_while_text_is_typed_on_the_page() {
+    let mut w = EditorWindow::new("en-US");
+    let (width, height) = (1500.0, 1100.0);
+    w.handle(Input::Resize { width, height }, &Fixed);
+    PdfWindow::open(&mut w, doc(), "one.pdf", Some("D:/x/one.pdf".into()));
+    w.tw_start(0, [50.0, 60.0]);
+    w.handle(Input::Text("kept".into()), &Fixed);
+    let mods = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    w.handle(Input::Key(Key::Letter('s'), mods), &Fixed);
+    assert!(w.take_requests().contains(&ReaderRequest::Save));
+    let after = w.view_mut().expect("view").doc();
+    assert_eq!(after.annotations().len(), 1);
+}

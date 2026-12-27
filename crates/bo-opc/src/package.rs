@@ -197,7 +197,9 @@ impl Package {
             .chain(self.parts.iter().filter(|p| p.name != CONTENT_TYPES));
         for p in ordered {
             w.start_file(p.name.trim_start_matches('/'), opts)?;
-            w.write_all(&crate::namespaces::complete(&p.data))?;
+            let u = crate::namespaces::undeclared(&p.data);
+            assert!(u.is_empty(), "UNDECLARED {} {u:?}", p.name);
+            w.write_all(&p.data)?;
         }
         Ok(w.finish()?.into_inner())
     }

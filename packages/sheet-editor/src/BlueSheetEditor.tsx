@@ -379,6 +379,7 @@ import {
   tableAt,
   useTables,
 } from './tableDesign';
+import { nameOf, useRangeNames } from './rangeNames';
 import {
   FrameOptionsDialog,
   InsertFramesDialog,
@@ -1098,6 +1099,7 @@ function SheetEditorInner({
   const sparkGroup = groupAt(sparklines, selection.active.row, selection.active.col);
   // Table of the active cell (SHEET-TABLE-001): the Table Design contextual tab.
   const tables = useTables(host, sheet, revision);
+  const rangeNames = useRangeNames(host, revision);
   const activeTable = tableAt(tables, selection.active.row, selection.active.col);
   const manualBreaks = info?.sheets[sheet]?.manualBreaks ?? false;
   const tableAuto = useMemo(
@@ -8268,18 +8270,25 @@ function SheetEditorInner({
   ];
 
   const r = rangeOf(selection);
-  /** The Name Box: the selected object, the size of a range being dragged, else the active cell. */
   const pageSelection = useMemo(
     () => ({ active: selection.active, range: rangeOf(selection) }),
     [selection],
   );
+  /**
+   * The Name Box: the selected object, the size of a range being dragged, the name of the
+   * selected cells, else the active cell.
+   */
   const boxName =
     windowHidden || picks.length > 1
       ? ''
       : (shapeSel.name ??
         (dragSelecting && !isOneCell(r, merges)
           ? `${r.r1 - r.r0 + 1}R x ${r.c1 - r.c0 + 1}C`
-          : a1(selection.active)));
+          : (nameOf(rangeNames, sheet, r) ??
+            (isOneCell(r, merges)
+              ? nameOf(rangeNames, sheet, { ...r, r1: r.r0, c1: r.c0 })
+              : null) ??
+            a1(selection.active))));
   const statCells = allRanges.reduce((n, x) => n + (isOneCell(x, merges) ? 1 : cellsOf(x)), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;

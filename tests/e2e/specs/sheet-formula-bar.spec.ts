@@ -39,5 +39,17 @@ test('the arrow of the name box lists the names and goes to one', async ({ page 
   await expect(name).toHaveValue('A1');
   await page.getByTestId('name-list').click();
   await page.getByRole('menuitem', { name: 'Budget' }).click();
-  await expect(name).toHaveValue(/^(C5|Budget)$/);
+  // The name of the selected cells, while exactly they are selected.
+  await expect(name).toHaveValue('Budget');
+  await page.getByTestId('sheet-overlay').click({ position: { x: 20, y: 10 } });
+  await expect(name).not.toHaveValue('Budget');
+  await name.fill('B2:B4');
+  await name.press('Enter');
+  await expect(name).toHaveValue('B2');
+  await name.fill('Months');
+  await name.press('Enter');
+  await expect(name).toHaveValue('Months');
+  await name.fill('B2:B3');
+  await name.press('Enter');
+  await expect(name).toHaveValue('B2');
 });

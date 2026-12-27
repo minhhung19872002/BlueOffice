@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createI18n, I18nextProvider } from '@blueoffice/i18n';
-import type { DocProperties, InspectReport, RecentFile } from '@blueoffice/platform';
+import type { DocProperties, RecentFile } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,8 +25,6 @@ const PROPS: DocProperties = {
   created: '2026-01-02T03:04:05Z',
   modified: '',
   revision: '3',
-  lastPrinted: '',
-  size: 21_504,
 };
 
 function setup(over: Partial<FileBackstageProps> = {}, more: string[] = []) {
@@ -94,14 +92,9 @@ describe('FileBackstage', () => {
     const { save } = setup();
     expect(screen.getByTestId('backstage').dataset.page).toBe('info');
     expect(screen.getByText('bao-cao.docx')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'bao-cao' })).toBeTruthy();
     const title = (await screen.findByLabelText('Tiêu đề')) as HTMLInputElement;
     expect(title.value).toBe('Báo cáo');
     expect(screen.getByTestId('prop-lastModifiedBy').textContent).toBe('Bình');
-    expect(screen.getByTestId('prop-size').textContent).toBe('21 KB');
-    expect(screen.getByTestId('prop-lastPrinted').textContent).toBe('Chưa in');
-    expect(screen.queryByTestId('prop-revision')).toBeNull();
-    fireEvent.click(screen.getByTestId('info-all-properties'));
     expect(screen.getByTestId('prop-revision').textContent).toBe('3');
     fireEvent.change(title, { target: { value: 'Báo cáo quý' } });
     fireEvent.blur(title);
@@ -110,43 +103,6 @@ describe('FileBackstage', () => {
     for (const id of ['file.protect', 'review.checkDocument', 'review.versions'])
       expect(document.querySelector(`[data-command="${id}"]`)).toBeTruthy();
     expect(document.querySelector('[data-command="file.sign"]')).toBeNull();
-  });
-
-  it('tells what the file contains and opens the check, versions and kept copies', async () => {
-    const check = {
-      inspect: async (): Promise<InspectReport> => ({
-        inspector: [
-          { category: 'hiddenSheets', count: 1, details: [], action: 'remove', pending: false },
-          { category: 'comments', count: 0, details: [], action: 'remove', pending: false },
-        ],
-        accessibility: [],
-        issueCount: 2,
-        compatibility: [],
-      }),
-      open: vi.fn(),
-    };
-    const copy = { id: 'bluedoc.autosave.1', name: 'nhap.docx' };
-    const copies = { list: async () => [copy], open: vi.fn() };
-    const { onClose } = setup({ check, copies });
-    const list = await screen.findByText('Trang tính ẩn');
-    expect(list.parentElement?.children).toHaveLength(2);
-    // A menu: opened with the keyboard, closed with Escape, back on its button.
-    const button = screen.getByTestId('info-check');
-    button.focus();
-    fireEvent.keyDown(button, { key: 'ArrowDown' });
-    expect(document.activeElement).toBe(screen.getAllByRole('menuitem')[0]);
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(button);
-    expect(onClose).not.toHaveBeenCalled();
-    fireEvent.click(button);
-    fireEvent.click(document.querySelector('[data-command="check.compatibility"]')!);
-    expect(onClose).toHaveBeenCalled();
-    expect(check.open).toHaveBeenCalledWith('compatibility');
-    expect(screen.getByText('nhap.docx')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('info-manage'));
-    fireEvent.click(document.querySelector(`[data-command="copy.${copy.id}"]`)!);
-    expect(copies.open).toHaveBeenCalledWith(copy);
   });
 
   it('runs a page command after closing the screen', () => {

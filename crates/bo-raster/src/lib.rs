@@ -156,30 +156,20 @@ fn render_onto(
                 tile,
                 fg,
                 bg,
-                paper,
+                ..
             } => {
                 if let (Some(r), Some(tile)) = (
                     Rect::from_xywh(*x, *y, *w, *h),
                     pattern_tile(*tile, *fg, *bg),
                 ) {
                     // §17.18.78 on screen: device pixels, anchored at the page origin.
-                    // §20.1.8.47: pixels of the slide, smoothed where they are no whole ones.
-                    let (place, quality) = if *paper {
-                        let px = bo_render::PAPER_PIXEL;
-                        let whole = (px * scale - (px * scale).round()).abs() < 1e-3;
-                        (
-                            Transform::from_scale(px, px),
-                            if whole {
-                                FilterQuality::Nearest
-                            } else {
-                                FilterQuality::Bilinear
-                            },
-                        )
-                    } else {
-                        (t.invert().unwrap_or_default(), FilterQuality::Nearest)
-                    };
-                    let shader =
-                        Pattern::new(tile.as_ref(), SpreadMode::Repeat, quality, alpha, place);
+                    let shader = Pattern::new(
+                        tile.as_ref(),
+                        SpreadMode::Repeat,
+                        FilterQuality::Nearest,
+                        alpha,
+                        t.invert().unwrap_or_default(),
+                    );
                     let p = Paint {
                         shader,
                         anti_alias: false,
@@ -820,33 +810,6 @@ mod tests {
                 let p = pm.pixel(x, y).unwrap();
                 let want = if x % 8 == y % 8 { (255, 0) } else { (255, 255) };
                 assert_eq!((p.red(), p.green()), want, "pixel {x},{y} at {scale}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_pattern_of_a_slide_grows_with_it() {
-        // §20.1.8.47: a tile pixel is 0.75 pt, whatever the size of the picture.
-        let page = PageList {
-            width: 40.0,
-            height: 40.0,
-            commands: vec![Command::FillPattern {
-                x: 0.0,
-                y: 0.0,
-                w: 40.0,
-                h: 40.0,
-                tile: [0x80; 8],
-                fg: Rgba(255, 0, 0, 255),
-                bg: Rgba(255, 255, 0, 255),
-                paper: true,
-            }],
-        };
-        // Pixels per tile pixel: one and three.
-        for (scale, k) in [(4.0_f32 / 3.0, 1), (4.0, 3)] {
-            let pm = render_page(&page, &FontManager::new(), scale).unwrap();
-            for x in 0..48 * k {
-                let want = if x / k % 8 == 0 { 0 } else { 255 };
-                assert_eq!(pm.pixel(x, 5).unwrap().green(), want, "{x} at {scale}");
             }
         }
     }

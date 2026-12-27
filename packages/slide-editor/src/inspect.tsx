@@ -1,4 +1,4 @@
-import { CheckDocumentDialog, type CheckDocumentBridge, type CheckTab } from '@blueoffice/editor';
+import { CheckDocumentDialog, type CheckDocumentBridge } from '@blueoffice/editor';
 import type {
   InspectReport,
   InspectTarget,
@@ -30,15 +30,7 @@ export function slideCheckBridge(run: Run): CheckDocumentBridge {
 }
 
 /** "Check document" for BlueSlide (Review › Check document). */
-export function SlideCheckDocumentDialog({
-  run,
-  initialTab,
-  onClose,
-}: {
-  run: Run;
-  initialTab?: CheckTab;
-  onClose: () => void;
-}) {
+export function SlideCheckDocumentDialog({ run, onClose }: { run: Run; onClose: () => void }) {
   const bridge = useMemo(() => slideCheckBridge(run), [run]);
-  return <CheckDocumentDialog bridge={bridge} initialTab={initialTab} onClose={onClose} />;
+  return <CheckDocumentDialog bridge={bridge} onClose={onClose} />;
 }

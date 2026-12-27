@@ -221,8 +221,6 @@ export function PageSetupDialog({
   const [pending, setPending] = useState<Record<string, PendingPicture>>({});
   const [tab, setTab] = useState<Tab>(initialTab);
   const [info, setInfo] = useState<PageSetupInfo | null>(null);
-  /** The paper shown at first: a sheet without a size of its own keeps none when it stays. */
-  const [paperWas, setPaperWas] = useState<number | null>(null);
   const [fit, setFit] = useState(false);
   const [first, setFirst] = useState('');
   const [area, setArea] = useState('');
@@ -235,7 +233,6 @@ export function PageSetupDialog({
       .exec<PageSetupInfo>({ cmd: 'pageSetup', sheet })
       .then((p) => {
         setInfo(p);
-        setPaperWas(p.paperSize);
         setFit(!!p.fit);
         setFirst(p.extra.firstPageNumber === null ? '' : String(p.extra.firstPageNumber));
         setArea(areaText(p.printArea));
@@ -287,7 +284,7 @@ export function PageSetupDialog({
         cmd: 'setPageSetup',
         sheet,
         orientation: info.orientation,
-        ...(info.paperSize !== paperWas ? { paperSize: info.paperSize } : {}),
+        paperSize: info.paperSize,
         scale: info.scale,
         fit: fit ? (info.fit ?? [1, 1]) : null,
         margins: info.margins,

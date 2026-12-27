@@ -43,7 +43,6 @@ mod xls_draw;
 pub mod xls_formula;
 mod xls_look;
 pub mod xlsb;
-pub mod xlsb_edit;
 mod xlsb_look;
 mod xlsb_parts;
 mod xlsb_pivot;

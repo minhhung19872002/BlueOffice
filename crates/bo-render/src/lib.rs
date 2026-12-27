@@ -215,8 +215,7 @@ pub enum Command {
         fg: Rgba,
         /// Fill colour.
         bg: Rgba,
-        /// §20.1.8.47 pattFill of slides: drawn on paper too, and everywhere in pixels of
-        /// [`PAPER_PIXEL`] from the page origin (measured: the pattern grows with the slide).
+        /// Drawn on paper too (§20.1.8.47 pattFill of slides), in pixels of [`PAPER_PIXEL`].
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         paper: bool,
     },

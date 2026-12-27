@@ -609,7 +609,6 @@ describe('BlueEditor digital signatures', () => {
     // The opened document is shown (engine results render just after).
     await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('a.docx'));
     fireEvent.click(screen.getByTestId('file-tab'));
-    fireEvent.click(screen.getByTestId('info-protect'));
     fireEvent.click(document.querySelector('[data-command="file.sign"]')!);
     await waitFor(() => expect(screen.getByTestId('sign-dialog')).toBeTruthy());
     fireEvent.click(screen.getByTestId('sign-submit'));

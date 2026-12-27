@@ -44,7 +44,6 @@ mod datatools_cmd;
 mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
-mod equation_cmd;
 #[cfg(test)]
 mod fit_tests;
 mod flash_cmd;
@@ -53,7 +52,6 @@ mod format_cmd;
 mod formctl_cmd;
 mod formctl_print;
 mod home_cmd;
-mod ink_cmd;
 mod inspect_cmd;
 mod legacy;
 mod light_undo;
@@ -134,11 +132,10 @@ pub(crate) fn drawing_cells(ws: &Worksheet, r: DrawingRef) -> Option<(CellRef, C
 
 /// SmartArt fallbacks ([MS-ODRAWXML] `dsp:drawing`) of every sheet, drawn as
 /// vector commands for the size of their anchor when the workbook is opened. The shape with key
-/// `typing` is drawn without its text, hand drawing only with `ink`.
+/// `typing` is drawn without its text.
 fn diagram_overlays(
     wb: &Workbook,
     typing: Option<&str>,
-    ink: bool,
     fonts: &mut FontManager,
 ) -> BTreeMap<String, DrawingOverlay> {
     const EMU_PER_PT: f64 = 12_700.0;
@@ -159,7 +156,7 @@ fn diagram_overlays(
         let g = SheetGeometry::new(ws, &wb.styles, fonts);
         // Groups of shapes (a diagram converted to shapes, or read from the file).
         for sg in &ws.shape_groups {
-            if sg.hidden || (!ink && bo_xlsx::ink::part_of(&sg.grp_sp).is_some()) {
+            if sg.hidden {
                 continue;
             }
             // A line may be flat: the drawing of it still needs a box.
@@ -693,9 +690,7 @@ pub struct SheetEngine {
     ui_language: bool,
     /// Paper of sheets whose page setup names none (§18.3.1.63 `paperSize` absent): the
     /// system's default paper ([`SheetEngine::set_default_paper`]); A4 when unset.
-    default_paper: Option<u32>,
-    /// Without it the paper of the region is taken, once the engine follows the region.
-    region_paper: bool,
+    pub(crate) default_paper: Option<u32>,
     undo: Vec<UndoEntry>,
     redo: Vec<UndoEntry>,
     /// Persistent formula engine: edits recalculate only their dependents.
@@ -728,8 +723,6 @@ pub struct SheetEngine {
     drawings_key: u64,
     /// Key of the shape whose text is being typed over it: drawn without its text.
     typing: Option<String>,
-    /// Review › Hide Ink: ink is not drawn. Not saved.
-    ink_hidden: bool,
     /// Package parts the document inspector drops on the next save.
     scrub: crate::inspect::package::Scrub,
     /// Core / extended document properties as read and edited (CORE-UI-002).
@@ -4248,7 +4241,6 @@ impl SheetEngine {
             locale: Locale::of_interface(),
             ui_language: false,
             default_paper: None,
-            region_paper: false,
             undo: Vec::new(),
             redo: Vec::new(),
             live: LiveCalc::new(),
@@ -4266,7 +4258,6 @@ impl SheetEngine {
             drawings: Arc::default(),
             drawings_key: 0,
             typing: None,
-            ink_hidden: false,
             scrub: crate::inspect::package::Scrub::default(),
             props: crate::props::PropsState::default(),
             sec: crate::security::FileSecurity::default(),
@@ -4342,17 +4333,6 @@ impl SheetEngine {
         self.default_paper = size;
     }
 
-    /// The paper of sheets without a size of their own: the host's, else the default printer's
-    /// or the region's ([`crate::set_region_paper`]) for an engine that follows the region.
-    /// `None` is A4.
-    pub(crate) fn paper_unless_set(&self) -> Option<u32> {
-        self.default_paper.or_else(|| {
-            self.region_paper
-                .then(bo_sheet::numfmt::region_paper)
-                .flatten()
-        })
-    }
-
     /// Number locale (separators, month names) values are shown with.
     pub fn number_locale(&self) -> &Locale {
         &self.locale
@@ -4379,7 +4359,6 @@ impl SheetEngine {
             return false;
         };
         self.locale = region.with_names_of(&self.locale);
-        self.region_paper = true;
         true
     }
 
@@ -4606,9 +4585,8 @@ impl SheetEngine {
                 }
             }
         }
-        self.drawings = Arc::new(diagram_overlays(&wb, None, true, &mut self.fonts));
+        self.drawings = Arc::new(diagram_overlays(&wb, None, &mut self.fonts));
         self.typing = None;
-        self.ink_hidden = false;
         self.drawings_key = diagrams_key(&wb);
         self.clip = None;
         self.collab = None;
@@ -4826,18 +4804,14 @@ impl SheetEngine {
     /// an edit was undone).
     pub(crate) fn refresh_drawings(&mut self) {
         let Some(wb) = self.wb.as_deref() else { return };
-        let mut key = match &self.typing {
+        let key = match &self.typing {
             Some(t) => typing_key(diagrams_key(wb), t),
             None => diagrams_key(wb),
         };
-        if self.ink_hidden {
-            key = typing_key(key, "/ink");
-        }
         if key != self.drawings_key {
             self.drawings = Arc::new(diagram_overlays(
                 wb,
                 self.typing.as_deref(),
-                !self.ink_hidden,
                 &mut self.fonts,
             ));
             self.drawings_key = key;

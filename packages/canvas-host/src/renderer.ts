@@ -82,9 +82,6 @@ export interface PatternLike {
 /** 8 × 8 tiles of shading patterns by tile bits and colours. */
 const patternTiles = new Map<string, unknown>();
 
-/** A pixel of a slide's pattern in points (`bo_render::PAPER_PIXEL`). */
-const PAPER_PIXEL = 0.75;
-
 /** The tile of a `fillPattern` (bit 7 of a row = left column, set bits `fg`), or `null`
  * where no offscreen canvas exists (the mixed colour of the preceding `fillRect` stays). */
 function patternTile(tile: number[], fg: Rgba, bg: Rgba): unknown {
@@ -501,10 +498,7 @@ function drawCommand(
       const y0 = Math.round(d * cmd.y + f);
       const x1 = Math.round(m.a * (cmd.x + cmd.w) + e);
       const y1 = Math.round(d * (cmd.y + cmd.h) + f);
-      // §20.1.8.47: the pattern of a slide grows with it.
-      const kx = cmd.paper ? m.a * PAPER_PIXEL : 1;
-      const ky = cmd.paper ? d * PAPER_PIXEL : 1;
-      pattern.setTransform?.({ a: kx, b: 0, c: 0, d: ky, e: Math.round(e), f: Math.round(f) });
+      pattern.setTransform?.({ a: 1, b: 0, c: 0, d: 1, e: Math.round(e), f: Math.round(f) });
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = pattern;

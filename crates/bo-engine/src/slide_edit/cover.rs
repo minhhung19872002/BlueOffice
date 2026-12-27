@@ -21,103 +21,31 @@ struct Query {
     ids: Vec<u32>,
 }
 
-/// `[a, b, c, d, e, f]` of [`Command::PushTransform`].
-type Matrix = [f32; 6];
-const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-
-/// First `inner`, then `outer`.
-fn concat(inner: &Matrix, outer: &Matrix) -> Matrix {
-    let [a, b, c, d, e, f] = *inner;
-    let (x, y) = apply(outer, e, f);
-    let [oa, ob, oc, od, ..] = *outer;
-    [
-        a * oa + b * oc,
-        a * ob + b * od,
-        c * oa + d * oc,
-        c * ob + d * od,
-        x,
-        y,
-    ]
-}
-
-fn apply(m: &Matrix, x: f32, y: f32) -> (f32, f32) {
-    (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
-}
-
-fn moved(segs: &[PathSeg], m: &Matrix) -> Vec<PathSeg> {
-    let at = |x: f32, y: f32| apply(m, x, y);
-    segs.iter()
-        .map(|s| match *s {
-            PathSeg::M(x, y) => {
-                let (x, y) = at(x, y);
-                PathSeg::M(x, y)
-            }
-            PathSeg::L(x, y) => {
-                let (x, y) = at(x, y);
-                PathSeg::L(x, y)
-            }
-            PathSeg::Q(a, b, x, y) => {
-                let ((a, b), (x, y)) = (at(a, b), at(x, y));
-                PathSeg::Q(a, b, x, y)
-            }
-            PathSeg::C(a, b, c, d, x, y) => {
-                let ((a, b), (c, d), (x, y)) = (at(a, b), at(c, d), at(x, y));
-                PathSeg::C(a, b, c, d, x, y)
-            }
-            PathSeg::Z => PathSeg::Z,
-        })
-        .collect()
-}
-
-/// Left, top, right and bottom of the points of a path.
-fn bounds(segs: &[PathSeg]) -> [f32; 4] {
-    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-    for s in segs {
-        let (x, y) = match *s {
-            PathSeg::M(x, y) | PathSeg::L(x, y) | PathSeg::Q(.., x, y) | PathSeg::C(.., x, y) => {
-                (x, y)
-            }
-            PathSeg::Z => continue,
-        };
-        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
-    }
-    b
-}
-
-/// The areas `commands` paint without letting anything through: opaque fills and pictures, those
-/// of tables and charts as well. Content with a reduced opacity is left out.
+/// The areas `commands` paint without letting anything through: opaque fills and pictures.
+/// Content under a transform (tables, charts) or a reduced opacity is left out.
 fn opaque_areas(commands: &[Command]) -> Vec<Vec<PathSeg>> {
     let mut out: Vec<Vec<PathSeg>> = Vec::new();
-    // Clip areas around the current command, on the slide.
+    // Clip areas around the current command; what fills one shows inside it only.
     let mut clips: Vec<Vec<PathSeg>> = Vec::new();
-    let mut outer: Vec<Matrix> = Vec::new();
-    let mut m = IDENTITY;
-    let mut faint = 0usize;
+    let mut skip = 0usize;
     for c in commands {
         let area = match c {
-            Command::PushTransform { m: own } => {
-                outer.push(m);
-                m = concat(own, &m);
+            Command::PushTransform { .. }
+            | Command::PushOpacity { .. }
+            | Command::PushGroup { .. } => {
+                skip += 1;
                 None
             }
-            Command::PopTransform => {
-                m = outer.pop().unwrap_or(IDENTITY);
-                None
-            }
-            Command::PushOpacity { .. } | Command::PushGroup { .. } => {
-                faint += 1;
-                None
-            }
-            Command::PopOpacity | Command::PopGroup => {
-                faint = faint.saturating_sub(1);
+            Command::PopTransform | Command::PopOpacity | Command::PopGroup => {
+                skip = skip.saturating_sub(1);
                 None
             }
             Command::PushClipPath { segs } => {
-                clips.push(moved(segs, &m));
+                clips.push(segs.clone());
                 None
             }
             Command::PushClip { x, y, w, h } => {
-                clips.push(moved(&rect(*x, *y, *w, *h), &m));
+                clips.push(rect(*x, *y, *w, *h));
                 None
             }
             Command::PopClip => {
@@ -140,28 +68,11 @@ fn opaque_areas(commands: &[Command]) -> Vec<Vec<PathSeg>> {
             } if *rotation == 0.0 => Some(rect(*x, *y, *w, *h)),
             _ => None,
         };
-        let (Some(a), 0) = (area, faint) else {
-            continue;
-        };
-        let a = moved(&a, &m);
-        // What fills a clip area shows inside it only.
-        let shown = match clips.last() {
-            Some(clip) => {
-                let (inner, all) = (bounds(clip), bounds(&a));
-                let fills = all[0] <= inner[0] + 0.5
-                    && all[1] <= inner[1] + 0.5
-                    && all[2] >= inner[2] - 0.5
-                    && all[3] >= inner[3] - 0.5;
-                if fills {
-                    clip.clone()
-                } else {
-                    a
-                }
+        if let (Some(a), 0) = (area, skip) {
+            let shown = clips.last().cloned().unwrap_or(a);
+            if out.last() != Some(&shown) {
+                out.push(shown);
             }
-            None => a,
-        };
-        if out.last() != Some(&shown) {
-            out.push(shown);
         }
     }
     out

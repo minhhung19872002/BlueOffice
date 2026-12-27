@@ -33,8 +33,6 @@ export interface RecoveryTools {
   drop: () => Promise<void>;
   /** Saved: the copy goes, unless something was changed meanwhile. */
   saved: () => Promise<void>;
-  /** The copies left behind, for the Info page. */
-  copies: { list: () => Promise<RecoveryCopy[]>; open: (copy: RecoveryCopy) => void };
   /** The copies left behind (render it once). */
   bar: ReactNode;
 }
@@ -133,7 +131,6 @@ export function useRecovery(
     keep,
     drop,
     saved,
-    copies: { list: () => slots.leftovers(), open: (copy) => run(restore(copy)) },
     bar: copies.length > 0 && (
       <section className={styles.recoveryBar} aria-label={t('recovery.pane')}>
         {copies.map((copy) => (

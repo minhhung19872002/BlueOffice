@@ -625,12 +625,7 @@ impl SheetCollab {
                 }
                 for (name, data) in &mut g.images {
                     let ext = name.rsplit_once('.').map_or("png", |(_, e)| e);
-                    let hash = image_hash(data);
-                    let own = if bo_xlsx::ink::is_ink_name(name) {
-                        format!("/xl/ink/ink{hash}.xml")
-                    } else {
-                        format!("/xl/media/drawing_image{hash}.{ext}")
-                    };
+                    let own = format!("/xl/media/drawing_image{}.{ext}", image_hash(data));
                     if *name != own {
                         g.grp_sp = g
                             .grp_sp

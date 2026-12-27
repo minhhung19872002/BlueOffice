@@ -30,7 +30,6 @@ import {
   IconPanel,
   insertSlideIcons,
   PrintPanel,
-  filePlace,
   clipboardHistory,
   pictureTabLabels,
   planOpen,
@@ -62,7 +61,6 @@ import {
   useReadAloud,
   useScriptBindings,
   type BackstagePropertiesAccess,
-  type CheckTab,
   type ClipItem,
   type SmartArtDraft,
   commandLabel,
@@ -267,7 +265,7 @@ import {
 import { focusMath } from './mathEditor';
 import { ChartWindows, type ChartWindow } from './chartWindow';
 import { SaveChartTemplateDialog, layoutTexts, slideGalleryLoader } from './chartStyles';
-import { slideCheckBridge, SlideCheckDocumentDialog } from './inspect';
+import { SlideCheckDocumentDialog } from './inspect';
 import { SlideController } from './controller';
 import { NotesPane } from './NotesPane';
 import { useInputLanguage } from './inputLanguage';
@@ -876,7 +874,7 @@ function SlideEditorInner({
   > | null>(null);
   // `placeholder`: the empty one the icon goes into.
   const [iconsOpen, setIconsOpen] = useState<{ placeholder?: number } | null>(null);
-  const [checkOpen, setCheckOpen] = useState<CheckTab | null>(null);
+  const [checkOpen, setCheckOpen] = useState(false);
   const [autoCorrectOpen, setAutoCorrectOpen] = useState(false);
   /** Version history / compare versions pane (CORE-VERSION-001). */
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -987,9 +985,8 @@ function SlideEditorInner({
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportDocsOpen, setExportDocsOpen] = useState(false);
-  /** The File screen opens on its Print page (Ctrl+P). */
+  /** Print panel (CORE-PRINT-001). */
   const [printOpen, setPrintOpen] = useState(false);
-  const [backstage, setBackstage] = useState(false);
   /** PDF/A, tagged PDF and bookmarks dialog (CORE-FMT-002). */
   const [pdfOptionsOpen, setPdfOptionsOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -2039,7 +2036,6 @@ function SlideEditorInner({
   const chartWindows = useMemo(() => new ChartWindows(ctrl, setChartDialog), [ctrl]);
   useEffect(() => chartWindows.shown(chartDialog), [chartWindows, chartDialog]);
   useEffect(() => ctrl.watchTyped(chartWindows.typed), [ctrl, chartWindows]);
-  useEffect(() => chartWindows.settle(chartInfo), [chartWindows, chartInfo]);
   const openChart = useCallback(
     (mode?: ChartDialogMode) => void chartWindows.open(mode).catch(fail),
     [chartWindows, fail],
@@ -3196,10 +3192,7 @@ function SlideEditorInner({
       // The print panel (slides / notes / outline / handouts, pages per sheet, preview).
       run: () =>
         engine.printPdf && engine.printPreview
-          ? ctrl.settled(() => {
-              setPrintOpen(true);
-              setBackstage(true);
-            })
+          ? ctrl.settled(() => setPrintOpen(true))
           : guard(printAll),
     });
     reg.register({
@@ -4072,7 +4065,7 @@ function SlideEditorInner({
     reg.register({
       id: 'review.checkDocument',
       isEnabled: deck,
-      run: async () => setCheckOpen('inspector'),
+      run: async () => setCheckOpen(true),
     });
     reg.register({
       id: 'review.autoCorrect',
@@ -4859,16 +4852,8 @@ function SlideEditorInner({
     exec('file.new');
   }, [startBlank, exec]);
   // The File screen (CORE-UI-002).
+  const [backstage, setBackstage] = useState(false);
   const closeBackstage = useCallback(() => setBackstage(false), []);
-  const place = useMemo(
-    () =>
-      filePlace(
-        platform,
-        () => saveTarget.file.place,
-        () => saveTarget.file.size,
-      ),
-    [platform, saveTarget],
-  );
   const backstageCommands = useMemo(
     () => ({
       has: (id: string) => registry.has(id),
@@ -6416,10 +6401,7 @@ function SlideEditorInner({
           fileMenu={{
             label: t('ribbon.tabs.file'),
             open: backstage,
-            onOpen: () => {
-              setPrintOpen(false);
-              setBackstage(true);
-            },
+            onOpen: () => setBackstage(true),
           }}
           {...ribbonCustom.ribbonProps()}
           // Contextual tabs come and go with the selection; the ribbon falls back by itself.
@@ -6444,9 +6426,6 @@ function SlideEditorInner({
         variant={info?.variant}
         macros={info?.macros}
         properties={docProperties}
-        facts={[{ id: 'slides', value: count }]}
-        check={{ inspect: slideCheckBridge(runResult).inspect, open: setCheckOpen }}
-        copies={recovery.copies}
         shell={platform.shell}
         openPath={
           platform.files.openPath
@@ -6461,36 +6440,6 @@ function SlideEditorInner({
         }
         odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
-        place={place}
-        initialPage={printOpen ? 'print' : undefined}
-        printPage={
-          engine.printPdf &&
-          engine.printPreview && (
-            <PrintPanel
-              app="slide"
-              host={{
-                printPdf: engine.printPdf.bind(engine),
-                printPreview: engine.printPreview.bind(engine),
-                getGlyphOutlines: engine.getGlyphOutlines.bind(engine),
-                getMedia: engine.getMedia.bind(engine),
-              }}
-              initial={{ current, selected: selectedSlides() }}
-              allowSelection
-              revision={revs.reduce((a, b) => a + b, epoch * 1_000_000)}
-              setup={{
-                label: t('print.slide.headerFooter'),
-                onOpen: () => {
-                  closeBackstage();
-                  exec('insert.headerFooter');
-                },
-              }}
-              service={platform.print}
-              title={fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled')}
-              onClose={closeBackstage}
-              fail={fail}
-            />
-          )
-        }
       />
       <SaveAsTypeDialog
         open={saveAsType}
@@ -6907,11 +6856,7 @@ function SlideEditorInner({
             )}
           </div>
           {checkOpen && (
-            <SlideCheckDocumentDialog
-              run={runResult}
-              initialTab={checkOpen}
-              onClose={() => setCheckOpen(null)}
-            />
+            <SlideCheckDocumentDialog run={runResult} onClose={() => setCheckOpen(false)} />
           )}
           {autoCorrectOpen && (
             <SlideAutoCorrectDialog
@@ -7739,6 +7684,26 @@ function SlideEditorInner({
           onClose={() => setVideoOpen(false)}
           run={exportVideo}
           narrated={deckNarrated}
+        />
+      )}
+      {printOpen && engine.printPdf && engine.printPreview && (
+        <PrintPanel
+          app="slide"
+          host={{
+            printPdf: engine.printPdf.bind(engine),
+            printPreview: engine.printPreview.bind(engine),
+            getGlyphOutlines: engine.getGlyphOutlines.bind(engine),
+            getMedia: engine.getMedia.bind(engine),
+          }}
+          initial={{ current }}
+          onPrint={(pdf) =>
+            platform.print.printPdf(
+              pdf,
+              fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled'),
+            )
+          }
+          onClose={() => setPrintOpen(false)}
+          fail={fail}
         />
       )}
       {pdfOptionsOpen && (

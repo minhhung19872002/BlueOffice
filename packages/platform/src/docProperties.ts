@@ -23,10 +23,6 @@ export interface DocProperties {
   modified: string;
   /** Read only. */
   revision: string;
-  /** Read only (W3CDTF date). */
-  lastPrinted: string;
-  /** Bytes of the file as it was opened; 0 for a new document. Read only. */
-  size: number;
 }
 
 /** Editable fields, in the order the Info page shows them. */

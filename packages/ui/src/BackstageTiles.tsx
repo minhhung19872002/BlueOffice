@@ -1,6 +1,5 @@
-import { ChevronDown } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { navTarget, type BackstageCommand } from './Backstage';
+import { useId, type ReactNode } from 'react';
+import type { BackstageCommand } from './Backstage';
 import styles from './BackstageTiles.module.css';
 
 /** The drawing of a blank file: a grid, a page or a slide (own drawings). */
@@ -65,145 +64,38 @@ export function BackstageBlank({
   );
 }
 
-/** A large button of the Info page with what it is about beside it. */
-export interface BackstageTile {
-  id: string;
-  /** Text of the button. */
-  label: string;
-  icon?: ReactNode;
-  heading: string;
-  /** What it is for, or what was found. */
-  text?: ReactNode;
-  /** One: the button runs it; more: they are its menu. */
-  commands: readonly BackstageCommand[];
-}
-
-/** Large buttons, each with a heading and a text beside it (Info). */
+/** Commands as large buttons with what they do beside them (Info). */
 export function BackstageTiles({
   title,
-  tiles,
+  commands,
 }: {
   title: string;
-  tiles: readonly BackstageTile[];
+  commands: BackstageCommand[];
 }) {
+  const id = useId();
   return (
     <ul className={styles.tiles} aria-label={title}>
-      {tiles
-        .filter((x) => x.commands.length > 0)
-        .map((x) => (
-          <Tile key={x.id} tile={x} />
-        ))}
-    </ul>
-  );
-}
-
-function Tile({ tile }: { tile: BackstageTile }) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const [only, ...others] = tile.commands;
-  const single = others.length === 0 ? only : undefined;
-  const items = () =>
-    Array.from(
-      box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? [],
-    );
-  const close = () => {
-    setOpen(false);
-    button.current?.focus();
-  };
-  useEffect(() => {
-    if (!open) return undefined;
-    items()[0]?.focus();
-    const away = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener('mousedown', away, true);
-    return () => window.removeEventListener('mousedown', away, true);
-  }, [open]);
-  const onMenuKey = (e: KeyboardEvent) => {
-    const list = items();
-    const at = list.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === 'Escape') close();
-    else if (e.key === 'Tab') {
-      setOpen(false);
-      return;
-    } else {
-      const next = navTarget(e.key, at, list.length);
-      if (next === null) return;
-      list[next]?.focus();
-    }
-    e.preventDefault();
-    e.stopPropagation();
-  };
-  return (
-    <li className={styles.row} data-tile={tile.id}>
-      <div className={styles.tileBox} ref={box}>
-        <button
-          ref={button}
-          type="button"
-          className={styles.tile}
-          data-command={single?.id}
-          data-testid={`info-${tile.id}`}
-          disabled={single?.enabled === false}
-          aria-haspopup={single ? undefined : 'menu'}
-          aria-expanded={single ? undefined : open}
-          aria-describedby={`${id}-text`}
-          onClick={() => (single ? single.onSelect() : setOpen(!open))}
-          onKeyDown={(e) => {
-            if (single || open || e.key !== 'ArrowDown') return;
-            e.preventDefault();
-            setOpen(true);
-          }}
-        >
-          {tile.icon && (
-            <span className={styles.drawing} aria-hidden="true">
-              {tile.icon}
-            </span>
-          )}
-          <span>
-            {tile.label}
-            {!single && <ChevronDown size={12} className={styles.more} aria-hidden="true" />}
-          </span>
-        </button>
-        {open && (
-          <div
-            role="menu"
-            tabIndex={-1}
-            className={styles.menu}
-            aria-label={tile.label}
-            onKeyDown={onMenuKey}
+      {commands.map((c) => (
+        <li key={c.id} className={styles.row}>
+          <button
+            type="button"
+            className={styles.tile}
+            data-command={c.id}
+            disabled={c.enabled === false}
+            aria-describedby={c.description ? `${id}-${c.id}` : undefined}
+            onClick={c.onSelect}
           >
-            {tile.commands.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="menuitem"
-                className={styles.entry}
-                data-command={c.id}
-                disabled={c.enabled === false}
-                onClick={() => {
-                  setOpen(false);
-                  c.onSelect();
-                }}
-              >
-                <span className={styles.entryIcon} aria-hidden="true">
-                  {c.icon}
-                </span>
-                <span>
-                  <span className={styles.entryLabel}>{c.label}</span>
-                  {c.description && <span className={styles.entryText}>{c.description}</span>}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      <div className={styles.about}>
-        <h2>{tile.heading}</h2>
-        <div id={`${id}-text`}>{tile.text}</div>
-      </div>
-    </li>
+            {c.icon && <span aria-hidden="true">{c.icon}</span>}
+            {c.label}
+          </button>
+          {c.description && (
+            <p id={`${id}-${c.id}`} className={styles.what}>
+              {c.description}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

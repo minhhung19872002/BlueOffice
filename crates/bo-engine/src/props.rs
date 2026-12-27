@@ -62,10 +62,6 @@ pub struct DocProperties {
     pub modified: String,
     /// `cp:revision`, read only.
     pub revision: String,
-    /// `cp:lastPrinted` (Part 2 §11.1), read only.
-    pub last_printed: String,
-    /// Bytes of the file as it was opened; 0 for a new document. Read only.
-    pub size: u64,
 }
 
 /// An editable property: (field, part, namespace, local name, fallback prefix).
@@ -98,10 +94,7 @@ impl DocProperties {
                 .any(|p| n.eq_ignore_ascii_case(p))
         };
         let Ok(pkg) = Package::read_parts(bytes, &Limits::default(), wanted) else {
-            return DocProperties {
-                size: bytes.len() as u64,
-                ..DocProperties::default()
-            };
+            return DocProperties::default();
         };
         let text = |part: &str| {
             pkg.part(part)
@@ -129,8 +122,6 @@ impl DocProperties {
             created: get(&core, "created"),
             modified: get(&core, "modified"),
             revision: get(&core, "revision"),
-            last_printed: get(&core, "lastPrinted"),
-            size: bytes.len() as u64,
         }
     }
 

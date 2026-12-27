@@ -328,13 +328,8 @@ describe(
       const main = await wd('GET', s('/window'));
       const before = await wd('GET', s('/window/handles'));
       await fileScreen('print');
-      // The Print page (CORE-PRINT-001): the job it previews, through the system's dialog.
-      const choice = '[data-testid="print-printer"], [data-testid="print-printer-note"]';
-      await waitFor(() => find(choice), 'printers');
-      if (await find('[data-testid="print-printer"]').catch(() => null)) {
-        await clickCss('[data-testid="print-printer"]');
-        await clickCss('[data-testid="print-printer-"]');
-      }
+      await clickCss('[data-testid="backstage"] [data-command="file.print"]');
+      // The print panel (CORE-PRINT-001): print the job it previews.
       await clickCss('[data-testid="print-go"]:not([disabled])');
       const handles = await waitFor(async () => {
         const h = await wd('GET', s('/window/handles'));

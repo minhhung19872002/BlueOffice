@@ -107,14 +107,6 @@ pub fn follow_region() {
             short_date: r.short_date,
             long_date: r.long_date,
             long_time: r.long_time,
-            paper: r.paper.and_then(|p| p.trim().parse().ok()),
-        });
-        // The default printer's paper goes before the region's. A driver may take its time to
-        // answer: the start of the app does not wait for it.
-        std::thread::spawn(|| {
-            if let Some(paper) = bo_winchrome::printer::default_paper() {
-                bo_engine::set_region_paper(paper);
-            }
         });
     }
 }

@@ -213,9 +213,6 @@ export {
   type PrintApp,
   type PrintPanelProps,
 } from './print/PrintPanel';
-export { filePlace, type FilePlaceAccess } from './FilePlace';
-export { PageTiles, type PageTilesProps } from './print/PageTiles';
-export { PrintPicture, PrintTile } from './print/PrintTile';
 // Read aloud shared with BlueSheet / BlueSlide (CORE-LANG-003).
 export {
   READ_RATES,

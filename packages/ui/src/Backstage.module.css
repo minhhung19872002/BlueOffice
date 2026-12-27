@@ -4,7 +4,7 @@
   inset: 0;
   z-index: 40;
   display: flex;
-  background: var(--bo-backstage-bg, #f3f3f3);
+  background: var(--bo-bg, #fff);
   color: var(--bo-text, #1b2430);
   font-family: var(--bo-font, system-ui, sans-serif);
   font-size: var(--bo-font-size-13, 13px);
@@ -89,17 +89,13 @@
   opacity: 0.5;
 }
 
-/* The page shown: darker than the column, in a frame. */
 .navItem[aria-current='page'],
 .navItem[aria-current='page']:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bo-app-accent-strong, #3730a3) 55%, black);
-  box-shadow: inset 0 0 0 1px var(--bo-app-accent-on, #fff);
-}
-
-:global([data-theme='hc']) .navItem[aria-current='page'],
-:global([data-theme='hc']) .navItem[aria-current='page']:hover:not(:disabled) {
-  background: var(--bo-surface, #000);
-  color: var(--bo-text, #fff);
+  /* The hover tint is for the light-on-accent items; the current item keeps its surface so
+     its dark text keeps 4.5:1 (WCAG 1.4.3). */
+  background: var(--bo-surface, #fff);
+  color: var(--bo-text, #1b2430);
+  font-weight: 600;
 }
 
 .navIcon {
@@ -107,31 +103,22 @@
 }
 
 .page {
-  position: relative;
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 52px 40px 40px;
+  padding: 24px 40px 40px;
 }
 
-/* The name of the file, where a window has its title. */
 .heading {
-  position: absolute;
-  inset: 0 40px auto;
-  overflow: hidden;
-  line-height: 32px;
-  text-align: center;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--bo-text-muted, #5b6575);
+  margin-bottom: 4px;
 }
 
 .pageTitle {
   margin: 0 0 16px;
   font-family: var(--bo-font-display, inherit);
-  font-size: 46px;
-  font-weight: 300;
-  line-height: 62px;
+  font-size: 32px;
+  font-weight: 400;
 }
 
 .block {
@@ -232,16 +219,48 @@
   border-radius: var(--bo-radius, 4px);
 }
 
+.props {
+  display: grid;
+  grid-template-columns: minmax(120px, 180px) 1fr;
+  gap: 6px 12px;
+  margin: 0;
+  align-items: center;
+}
+
+.propLabel {
+  color: var(--bo-text-muted, #5b6575);
+}
+
+.propValue {
+  margin: 0;
+}
+
+.propInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--bo-control-h, 28px);
+  padding: 4px 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--bo-surface, #fff);
+  border: 1px solid var(--bo-border, #d7dde7);
+  border-radius: var(--bo-radius, 4px);
+}
+
+.propInput:focus {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+  outline-offset: -1px;
+}
+
 @media (max-width: 640px) {
   .nav {
     flex-basis: 140px;
   }
   .page {
-    padding: 36px 16px 16px;
+    padding: 16px;
   }
-  .pageTitle {
-    font-size: 32px;
-    line-height: 44px;
+  .props {
+    grid-template-columns: 1fr;
   }
 }
 

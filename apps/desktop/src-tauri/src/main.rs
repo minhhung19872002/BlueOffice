@@ -18,7 +18,6 @@ mod leave;
 mod oidc_cmds;
 mod perf;
 mod print;
-mod printer_cmds;
 mod query_cmds;
 mod sheet_cmds;
 mod shell;
@@ -936,7 +935,6 @@ fn main() {
             app.manage(leave::LeaveRequests::default());
             app.manage(KnownFiles::default());
             app.manage(PrintJobs::default());
-            app.manage(printer_cmds::PrinterSettings::default());
             app.manage(FontsReady::default());
             #[cfg(feature = "webdriver")]
             automation::create_main(app)?;
@@ -1037,11 +1035,6 @@ fn main() {
             save_file,
             replace_file,
             print_pdf,
-            printer_cmds::printers,
-            printer_cmds::printer_properties,
-            printer_cmds::engine_print_to,
-            printer_cmds::sheet_print_to,
-            printer_cmds::reveal_file,
             startup_file,
             startup_link,
             server_url,

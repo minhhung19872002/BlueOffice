@@ -2,7 +2,6 @@ import type { useTranslation } from '@blueoffice/i18n';
 import type {
   ChartTemplate,
   EditCommand,
-  SlideChartFrom,
   SlideChartKind,
   SlideCommand,
   SlideComboSeries,
@@ -113,43 +112,14 @@ const plain = ({ kind, combo, title, legend, data }: ChartDraft) => [
   data,
 ];
 
-/** Which rows and columns a grid has: they keep their number when others come or go. */
-export interface GridIds {
-  rows: number[];
-  cols: number[];
-}
-
-/** The numbers of the rows and columns of `d`: from 0 for a grid just read. */
-export const gridIds = (d: Pick<ChartDraft, 'data' | 'ids'>): GridIds =>
-  d.ids ?? { rows: d.data.categories.map((_, i) => i), cols: d.data.series.map((_, i) => i) };
-
-/** Where the rows and columns of `d` are in `was`. */
-function movedFrom(d: ChartDraft, was: ChartDraft): SlideChartFrom {
-  const [now, old] = [gridIds(d), gridIds(was)];
-  const places = (ids: number[], before: number[]) =>
-    ids.map((id) => {
-      const i = before.indexOf(id);
-      return i < 0 ? null : i;
-    });
-  return {
-    rows: places(now.rows, old.rows),
-    cols: places(now.cols, old.cols),
-    was: was.data,
-  };
-}
-
-type ChartFields = Partial<Pick<ChartDraft, 'title' | 'legend' | 'data'>> & {
-  from?: SlideChartFrom;
-};
-
 /** What of its data window `d` changes of the chart `was`; `null` = nothing. */
-export function changedFields(d: ChartDraft, was: ChartDraft): ChartFields | null {
-  const out: ChartFields = {};
+export function changedFields(
+  d: ChartDraft,
+  was: ChartDraft,
+): Partial<Pick<ChartDraft, 'title' | 'legend' | 'data'>> | null {
+  const out: Partial<Pick<ChartDraft, 'title' | 'legend' | 'data'>> = {};
   if (d.title !== was.title) out.title = d.title;
   if (d.legend !== was.legend) out.legend = d.legend;
-  if (JSON.stringify([d.data, gridIds(d)]) !== JSON.stringify([was.data, gridIds(was)])) {
-    out.data = d.data;
-    out.from = movedFrom(d, was);
-  }
+  if (JSON.stringify(d.data) !== JSON.stringify(was.data)) out.data = d.data;
   return Object.keys(out).length > 0 ? out : null;
 }

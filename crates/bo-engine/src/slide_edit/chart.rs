@@ -99,9 +99,6 @@ pub struct ChartSpec {
     /// New data grid (the caches and the cells of the embedded workbook).
     #[serde(default)]
     pub data: Option<ChartData>,
-    /// Where the rows and columns of `data` were.
-    #[serde(default)]
-    pub from: Option<super::chart_book::GridFrom>,
     /// Chart template, style, colour variation, quick layout (CORE-CHART-007).
     #[serde(flatten)]
     pub design: crate::chart_design::DesignSpec,
@@ -505,41 +502,6 @@ pub(super) fn store(tx: &mut Tx<'_>, part: &str, c: &Chart, d: &ChartData) -> R<
     put_part(tx, part, Some(ct), chart_xml(c, &rid))
 }
 
-/// The workbook `old` of chart `part` in another format: a new part takes its place, under the
-/// same relationship. The old one goes unless another chart reads it.
-pub(super) fn replace_book(
-    tx: &mut Tx<'_>,
-    part: &str,
-    old: &str,
-    (ext, content_type): (&str, &str),
-    data: Vec<u8>,
-) -> R<()> {
-    let name = build::unique_part(tx.pres, "/ppt/embeddings/workbook", ext);
-    let mut rels = read_rels(tx.pres, part);
-    for r in &mut rels {
-        if r.rel_type == REL_PACKAGE && r.mode == TargetMode::Internal {
-            let file = name.rsplit('/').next().unwrap_or_default();
-            r.target = format!("../embeddings/{file}");
-        }
-    }
-    put_part(tx, &name, Some(content_type), data)?;
-    put_part(
-        tx,
-        &bo_opc::rels_part_name(part),
-        None,
-        rels_bytes(part, &rels),
-    )?;
-    let file = old.rsplit('/').next().unwrap_or_default().as_bytes();
-    let used = (tx.pres.parts.iter())
-        .filter(|p| p.name.to_ascii_lowercase().ends_with(".rels"))
-        .any(|p| p.data.windows(file.len().max(1)).any(|w| w == file));
-    if used {
-        Ok(())
-    } else {
-        remove_part(tx, old)
-    }
-}
-
 pub(crate) fn default_data() -> ChartData {
     ChartData {
         categories: ["1", "2", "3", "4"].map(String::from).to_vec(),
@@ -920,11 +882,10 @@ fn switch_family(
     if let Some((part, from, to)) =
         new_part.and_then(|p| Some((p.clone(), book(tx, old_part)?, book(tx, &p)?)))
     {
-        let source = (tx.pres.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(&from));
-        if let Some((data, ct)) = source.map(|p| (p.data.clone(), p.content_type.clone())) {
+        if let Some(data) = tx.pres.part_data(&from).map(<[u8]>::to_vec) {
             let own = tx.pres.part_data(&to).map(<[u8]>::to_vec);
-            put_part(tx, &to, Some(ct.as_deref().unwrap_or(CT_XLSX)), data)?;
-            if !super::chart_book::write_data(tx, &part, (was, c), d, order, None)? {
+            put_part(tx, &to, Some(CT_XLSX), data)?;
+            if !super::chart_book::write_data(tx, &part, was, c, d, order)? {
                 put_part(tx, &to, Some(CT_XLSX), own.unwrap_or_default())?;
             }
         }
@@ -1089,25 +1050,15 @@ pub(crate) fn edit_chart(
     // kind: the callers write one (`switch_family`, BlueDoc's new chart part).
     let grouping = c.plots.first().and_then(|p| p.grouping.clone());
     let fresh = series_of(&d);
-    let from = (spec.from.as_ref())
-        .filter(|f| spec.data.is_some() && f.cols.len() == d.series.len())
-        .map(|f| f.cols.clone());
-    let was_at = |i: usize| match &from {
-        // A new series was nowhere.
-        Some(cols) => cols.get(i).copied().flatten().unwrap_or(usize::MAX),
-        None => i,
-    };
-    let mut order: Vec<usize> = (0..d.series.len()).map(was_at).collect();
+    let mut order: Vec<usize> = (0..fresh.len()).collect();
     let count: usize = c.plots.iter().map(|p| p.series.len()).sum();
     // The series asked for one by one, or those of a combination whose grid got more or fewer.
     let list = spec.combo.clone().or_else(|| {
         let mut old = chart_kinds::combo_of(&c).filter(|_| spec.kind.is_none())?;
         let last = old.last().cloned()?;
         (old.len() != fresh.len()).then(|| {
-            old.resize(fresh.len().max(old.len()), last.clone());
-            (0..fresh.len())
-                .map(|i| old.get(was_at(i)).unwrap_or(&last).clone())
-                .collect()
+            old.resize(fresh.len(), last);
+            old
         })
     });
     if spec.kind.is_none()
@@ -1136,20 +1087,13 @@ pub(crate) fn edit_chart(
             Some(l) => {
                 let (plots, moved) =
                     chart_kinds::in_order(&l, &mut d).ok_or(EditError::Refused("badChart"))?;
-                order = moved.into_iter().map(was_at).collect();
+                order = moved;
                 plots
             }
             None => plots_of(&kind, grouping, &d)?,
         };
         let own: Vec<_> = lines_of(&c);
-        let bubbles = c.plots.iter().any(|p| p.kind == ChartKind::Bubble);
-        let carried: Vec<usize> = if bubbles && from.is_some() {
-            // Each has a second column with its sizes.
-            order.iter().step_by(2).map(|i| i / 2).collect()
-        } else {
-            order.clone()
-        };
-        crate::chart_elements::carry_series_options(&mut c, &old_series, &carried);
+        crate::chart_elements::carry_series_options(&mut c, &old_series, &order);
         if spec.kind.is_some() || spec.combo.is_some() {
             // A type brings its own markers and lines.
             for (s, (marker, smooth, no_line)) in
@@ -1231,7 +1175,7 @@ pub fn cmd_set_chart(tx: &mut Tx<'_>, sel: &SlideSel, id: Option<u32>, spec: &Ch
     if spec.data.is_none() && super::chart_source::keep_source(tx, &part, &old, &c, &order)? {
         return Ok(());
     }
-    if super::chart_book::write_data(tx, &part, (&old, &c), &d, &order, spec.from.as_ref())? {
+    if super::chart_book::write_data(tx, &part, &old, &c, &d, &order)? {
         return Ok(());
     }
     store(tx, &part, &c, &d)

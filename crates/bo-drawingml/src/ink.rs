@@ -984,8 +984,6 @@ pub struct Placement {
     pub margin: (f64, f64),
     /// Scale factors.
     pub scale: (f64, f64),
-    /// Scale factors of the pen.
-    pub pen: (f64, f64),
 }
 
 impl Placement {
@@ -998,7 +996,6 @@ impl Placement {
                 min: (b[0], b[1]),
                 margin: m,
                 scale: (1.0, 1.0),
-                pen: (1.0, 1.0),
             },
             (b[2] - b[0] + 2.0 * m.0, b[3] - b[1] + 2.0 * m.1),
         ))
@@ -1008,31 +1005,6 @@ impl Placement {
     /// content part (`p14:xfrm`) is the ink's box; a resized frame scales the ink.
     pub fn fit(traces: &[Trace], w: f64, h: f64) -> Option<Placement> {
         let (mut p, (nw, nh)) = Placement::natural(traces)?;
-        p.scale = (
-            if nw > 1e-9 { w / nw } else { 1.0 },
-            if nh > 1e-9 { h / nh } else { 1.0 },
-        );
-        p.pen = p.scale;
-        Some(p)
-    }
-
-    /// The box of the samples alone, without the width of the pen, and its size.
-    pub fn natural_points(traces: &[Trace]) -> Option<(Placement, (f64, f64))> {
-        let b = bounds(traces)?;
-        let place = Placement {
-            min: (b[0], b[1]),
-            margin: (0.0, 0.0),
-            scale: (1.0, 1.0),
-            pen: (1.0, 1.0),
-        };
-        Some((place, (b[2] - b[0], b[3] - b[1])))
-    }
-
-    /// Fit the samples alone into a `w × h` frame, as the reference spreadsheet places the ink
-    /// of a content part ([MS-ODRAWXML] `xdr14:xfrm`; measured on files with one trace in frames
-    /// of several sizes): the pen is drawn around them and keeps its width in a resized frame.
-    pub fn fit_points(traces: &[Trace], w: f64, h: f64) -> Option<Placement> {
-        let (mut p, (nw, nh)) = Placement::natural_points(traces)?;
         p.scale = (
             if nw > 1e-9 { w / nw } else { 1.0 },
             if nh > 1e-9 { h / nh } else { 1.0 },
@@ -1083,8 +1055,8 @@ pub fn tips(t: &Trace, place: &Placement) -> Vec<TipAt> {
             TipAt {
                 x,
                 y,
-                rx: (pressure_width(t.brush.width, f) / 2.0 * place.pen.0).max(0.01),
-                ry: (pressure_width(t.brush.height, f) / 2.0 * place.pen.1).max(0.01),
+                rx: (pressure_width(t.brush.width, f) / 2.0 * place.scale.0).max(0.01),
+                ry: (pressure_width(t.brush.height, f) / 2.0 * place.scale.1).max(0.01),
             }
         })
         .collect()

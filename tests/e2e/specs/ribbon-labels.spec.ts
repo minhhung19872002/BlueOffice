@@ -1165,7 +1165,6 @@ test('Recover unsaved documents opens the autosaved copy', async ({ page, contex
   const recover = async () => {
     await page.getByTestId('file-tab').click();
     await page.locator('[data-testid="backstage"] [data-section="info"]').click();
-    await page.getByTestId('info-manage').click();
     await page.locator('[data-testid="backstage"] [data-command="file.recoverUnsaved"]').click();
   };
   await recover();

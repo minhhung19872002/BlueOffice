@@ -108,8 +108,7 @@ fn outline(xml: &str) -> Outline {
         .next()
         .and_then(|x| x.split("<xdr:spPr").nth(1))
         .unwrap_or_default();
-    let written = xml.contains("<a:t>") || bo_xlsx::equation::is_equation(xml);
-    if props.contains("<a:noFill") && !written {
+    if props.contains("<a:noFill") && !xml.contains("<a:t>") {
         Outline::Edge
     } else {
         Outline::Box
@@ -228,8 +227,6 @@ impl SheetEngine {
                 // A chart does not turn, nor does a group with one.
                 v["turns"] = json!(!holds_chart(&g.grp_sp));
                 v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
-                v["equation"] = json!(bo_xlsx::equation::is_equation(&g.grp_sp));
-                v["ink"] = json!(bo_xlsx::ink::part_of(&g.grp_sp).is_some());
                 // §20.1.2.2.31 picLocks, §20.1.2.2.34 spLocks: noChangeAspect.
                 let own = g.grp_sp.split("<xdr:spPr").next().unwrap_or_default();
                 v["lockAspect"] = json!(own.contains(" noChangeAspect=\"1\""));

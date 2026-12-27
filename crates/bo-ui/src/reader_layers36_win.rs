@@ -15,7 +15,7 @@ pub(crate) struct List36 {
 }
 
 /// Commands of the menu: id, text, the editor's only.
-const ROWS: [(&str, &str, bool); 12] = [
+const ROWS: [(&str, &str, bool); 13] = [
     ("layers36.all", "pdfLayers36.all", false),
     ("layers36.page", "pdfLayers36.page", false),
     ("layers36.reset", "pdfLayers36.reset", false),
@@ -24,6 +24,7 @@ const ROWS: [(&str, &str, bool); 12] = [
     ("layers36.print", "pdfLayers36.print", false),
     ("layers36.export", "pdfLayers36.export", false),
     ("layers36.show", "pdfLayers36.show", false),
+    ("layers36.import", "pdfImport37.menu", true),
     ("layers36.merge", "pdfLayers36.merge", true),
     ("layers36.flatten", "pdfLayers36.flatten", true),
     ("layers36.delete", "pdfLayers36.delete", true),
@@ -135,6 +136,7 @@ impl ReaderWindow {
                 },
                 dim: match *id {
                     "layers36.expand" | "layers36.collapse" => !folds,
+                    "layers36.import" => locked,
                     "layers36.flatten" => locked || n == 0,
                     "layers36.merge" => locked || !chosen || n < 2,
                     "layers36.delete" | "layers36.props" => locked || !chosen,
@@ -143,13 +145,13 @@ impl ReaderWindow {
             })
             .collect();
         let seps = if editor {
-            vec![2, 3, 5, 8, 11]
+            vec![2, 3, 5, 8, 9, 12]
         } else {
             vec![2, 3, 5]
         };
         let menu = self
             .reader_menu(items, b)
-            .with_decor(vec![None; if editor { 12 } else { 8 }], seps);
+            .with_decor(vec![None; if editor { 13 } else { 8 }], seps);
         self.set_menu9(menu, "layers36.menu");
     }
 

@@ -9,7 +9,7 @@
 //! `application/timestamp-query`) in [`crate::http`], an in-process TSA in
 //! [`crate::testing`].
 
-use crate::cms_sig::verify_signed_data;
+use crate::cms_sig::{verify_signed_data, HashOf};
 use crate::{iso_utc, sha256, HashAlg, Result, SignError};
 use const_oid::db::{rfc5280, rfc5912};
 use const_oid::ObjectIdentifier;
@@ -344,9 +344,14 @@ fn verify_token_parts(token_der: &[u8]) -> Result<(TstInfo, TimestampInfo)> {
 /// Verifies a DER token (`ContentInfo(SignedData(TSTInfo))`) over `message`:
 /// token signature, `id-kp-timeStamping` and the message imprint.
 pub fn verify_token(token_der: &[u8], message: &[u8]) -> Result<TimestampInfo> {
+    verify_token_hashed(token_der, &|alg| Ok(alg.digest(message)))
+}
+
+/// [`verify_token`] over a message known by its hash.
+pub(crate) fn verify_token_hashed(token_der: &[u8], hash: &HashOf<'_>) -> Result<TimestampInfo> {
     let (tst, info) = verify_token_parts(token_der)?;
     let alg = HashAlg::from_digest_oid(tst.message_imprint.hash_algorithm.oid)?;
-    if tst.message_imprint.hashed_message.as_bytes() != alg.digest(message).as_slice() {
+    if tst.message_imprint.hashed_message.as_bytes() != hash(alg)?.as_slice() {
         return Err(SignError::Invalid(
             "time-stamp imprint does not match the signature".into(),
         ));

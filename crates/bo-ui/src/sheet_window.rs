@@ -718,6 +718,11 @@ impl SheetWindow {
             chart_drag: None,
             chart_cache: Vec::new(),
         };
+        let refused = w.t(
+            "engineErrors.severalAreas",
+            "This does not work with these separate ranges.",
+        );
+        w.view.set_refused(refused);
         insert_impl::add_icons(&mut w.icons);
         data_impl::add_icons(&mut w.icons);
         chart_impl::add_icons(&mut w.icons);

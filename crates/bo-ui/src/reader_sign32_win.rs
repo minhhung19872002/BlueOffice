@@ -10,7 +10,7 @@ use super::{
 use crate::editor_form8::{group, label_on, radio, text_w};
 use crate::pdf_looks32::{Facts, Graphic, SignLook, LINES};
 use crate::{Painter, TextStyle};
-use bo_pdfread::PdfDocument;
+use bo_pdfread::{Parts, PdfDocument, Source as _};
 use bo_render::{PathSeg, Rgba};
 use std::path::{Path, PathBuf};
 
@@ -47,6 +47,23 @@ pub(super) struct Preview {
     /// Where the picture is (left, top, width, height), its size in pixels and its RGB.
     picture: Option<([f32; 4], usize, usize, Vec<u8>)>,
     error: String,
+}
+
+/// A document's file, read piece by piece to sign or check it.
+pub(super) struct FileBytes(pub Parts);
+
+impl bo_sign::pdf::PdfBytes for FileBytes {
+    fn size(&self) -> usize {
+        self.0.len()
+    }
+
+    fn read(&self, r: std::ops::Range<usize>) -> bo_sign::Result<std::borrow::Cow<'_, [u8]>> {
+        let mut out = vec![0; r.len()];
+        match self.0.read_at(r.start as u64, &mut out) {
+            Ok(()) => Ok(out.into()),
+            Err(e) => Err(bo_sign::SignError::Malformed(e.to_string())),
+        }
+    }
 }
 
 /// What signing needs from a document besides its bytes.
@@ -467,32 +484,31 @@ impl ReaderWindow {
 
     /// Bytes of `doc` that can take a signature: as saved now, written again when their
     /// cross-reference table cannot take one. The document stays as (un)saved as it was.
-    pub(super) fn signable32(&self, doc: &mut PdfDocument) -> Result<Vec<u8>, String> {
+    pub(super) fn signable32(&self, doc: &PdfDocument) -> Result<Parts, String> {
         if doc.is_encrypted() {
             return Err(self.t("pdfIds25.protected"));
         }
         if doc.sealed() {
             return Err(self.t("pdfRound32.lockedState"));
         }
-        let bytes = doc.snapshot()?;
-        if bo_sign::pdf::can_sign(&bytes) {
-            return Ok(bytes);
+        let now = FileBytes(doc.snapshot_parts()?);
+        if bo_sign::pdf::can_sign(&now) {
+            return Ok(now.0);
         }
-        if bytes.windows(10).any(|w| w == b"/ByteRange") {
+        if doc.has_signature() {
             // Writing it again would break the signatures it has.
             return Err(self.t("pdfIds25.cannotAppend"));
         }
-        PdfDocument::open(bytes, bo_pdfread::standard_fonts())?
-            .save_full(bo_pdfread::SaveOptions::default())
+        doc.snapshot_full_parts(bo_pdfread::SaveOptions::default())
     }
 
     /// `bytes`, the file of `doc`, with a signature.
     pub(super) fn signed32(
         &self,
         doc: &PdfDocument,
-        bytes: &[u8],
+        file: Parts,
         job: &Job<'_>,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Parts, String> {
         let words = job.words;
         let cert = job.key.certificate_der();
         let name = cert_name(cert);
@@ -558,11 +574,10 @@ impl ReaderWindow {
             lock: words.lock,
             ..bo_sign::pdf::SignOptions::default()
         };
-        match &visible {
-            Some(v) => bo_sign::pdf::sign_pdf_visible(bytes, job.key, &opts, job.tsa, v),
-            None => bo_sign::pdf::sign_pdf_with(bytes, job.key, &opts, job.tsa),
-        }
-        .map_err(|e| e.to_string())
+        let file = FileBytes(file);
+        let tail = bo_sign::pdf::sign_pdf_parts(&file, job.key, &opts, job.tsa, visible.as_ref())
+            .map_err(|e| e.to_string())?;
+        Ok(file.0.followed_by(tail))
     }
 
     // ---- Several files -------------------------------------------------------------------------
@@ -749,9 +764,9 @@ impl ReaderWindow {
     /// Sign the file at `path`; the name of the new file in `folder`.
     fn sign_file32(&self, path: &Path, folder: &Path, job: &Job<'_>) -> Result<String, String> {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let mut doc = PdfDocument::open(bytes, bo_pdfread::standard_fonts())?;
-        let bytes = self.signable32(&mut doc)?;
-        let signed = self.signed32(&doc, &bytes, job)?;
+        let doc = PdfDocument::open(bytes, bo_pdfread::standard_fonts())?;
+        let file = self.signable32(&doc)?;
+        let signed = self.signed32(&doc, file, job)?.into_vec()?;
         let stem = path
             .file_stem()
             .map_or_else(|| "document".into(), |s| s.to_string_lossy().into_owned());

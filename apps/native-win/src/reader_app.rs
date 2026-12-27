@@ -567,10 +567,12 @@ impl Shell {
                 Ok(_) => done += 1,
                 Err(e) => {
                     self.window.set_status(&format!("{}: {e}", path.display()));
+                    self.window.files_written(false);
                     return;
                 }
             }
         }
+        self.window.files_written(true);
         if let Some(d) = files.first().and_then(|f| f.0.parent()) {
             self.window.set_status(&format!("{done} × {}", d.display()));
         }

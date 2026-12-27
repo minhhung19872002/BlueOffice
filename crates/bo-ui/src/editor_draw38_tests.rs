@@ -86,7 +86,20 @@ fn a_new_picture_is_drawn_and_put_on_the_page() {
     w.handle(Input::Drag { x: x + 40.0, y }, &Fixed);
     w.paint(&mut Rec::default());
     w.handle(Input::Release { x: x + 40.0, y }, &Fixed);
-    let mid = |w: &EditorWindow| at(&w.draw38.sheet.as_ref().expect("sheet").img, 48, 24);
+    // Where on the picture the press was.
+    let (px, py) = w
+        .draw38
+        .sheet
+        .as_ref()
+        .and_then(|s| s.point(x + 4.0, y))
+        .expect("on it");
+    let mid = |w: &EditorWindow| {
+        at(
+            &w.draw38.sheet.as_ref().expect("sheet").img,
+            px as u32,
+            py as u32,
+        )
+    };
     assert_eq!(mid(&w), [192, 0, 0, 255]);
     show(&mut w);
     w.form8_button("undo");

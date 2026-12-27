@@ -115,11 +115,11 @@ fn packed(img: codecs::Rgba) -> Option<Vec<u8>> {
 }
 
 /// The page of `b` as `p` wants it, none in it when it is left out as blank.
-fn preset_pdf(b: &[u8], p: &Preset) -> Option<Option<Vec<u8>>> {
+fn preset_pdf(b: &[u8], p: &Preset) -> Result<Option<Vec<u8>>, ()> {
     let img = if codecs::kind(b).is_some() {
-        codecs::decode(b)?
+        codecs::decode(b).ok_or(())?
     } else {
-        let (width, height, pixels) = bo_raster::decode_premultiplied(b)?;
+        let (width, height, pixels) = bo_raster::decode_premultiplied(b).ok_or(())?;
         codecs::Rgba {
             width,
             height,
@@ -128,13 +128,14 @@ fn preset_pdf(b: &[u8], p: &Preset) -> Option<Option<Vec<u8>>> {
     };
     let dpi = dpi_of(b, img.width);
     let Some((img, dpi)) = treated(img, dpi, p) else {
-        return Some(None);
+        return Ok(None);
     };
     let (w, h) = (
         img.width as f32 * 72.0 / dpi,
         img.height as f32 * 72.0 / dpi,
     );
-    sheet_pdf(&packed(img)?, w, h).map(Some)
+    let picture = packed(img).ok_or(())?;
+    sheet_pdf(&picture, w, h).map(Some).ok_or(())
 }
 
 /// A page of the size of the sheet with the scanned picture `b` on it.
@@ -212,12 +213,12 @@ impl EditorWindow {
             "scan36" => {
                 let page = match &self.scan36.preset {
                     Some(p) => preset_pdf(bytes, p),
-                    None => scan_pdf(bytes).map(Some),
+                    None => scan_pdf(bytes).map(Some).ok_or(()),
                 };
                 match page {
-                    Some(Some(p)) => self.scan36.pages.push(p),
-                    Some(None) => self.scan36.blank += 1,
-                    None => self.scan36.bad = true,
+                    Ok(Some(p)) => self.scan36.pages.push(p),
+                    Ok(None) => self.scan36.blank += 1,
+                    Err(()) => self.scan36.bad = true,
                 }
             }
             "scan36done" => {

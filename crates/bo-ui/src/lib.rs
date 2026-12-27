@@ -176,6 +176,7 @@ mod editor_setup20;
 mod editor_shapes11;
 mod editor_share11;
 mod editor_sign;
+mod editor_split38;
 mod editor_stamps12;
 mod editor_tags20;
 #[cfg(test)]

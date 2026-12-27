@@ -551,6 +551,7 @@ pub struct EditorWindow {
     pub(crate) scans38: crate::editor_scan38::Scans38,
     pub(crate) draw38: crate::editor_draw38::Draw38,
     pub(crate) reviews38: crate::editor_review38::Reviews38,
+    pub(crate) split38: crate::editor_split38::Split38,
     /// The types of attachments were read (`editor_types36`).
     pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
@@ -689,6 +690,7 @@ impl EditorWindow {
             scans38: crate::editor_scan38::Scans38::default(),
             draw38: crate::editor_draw38::Draw38::default(),
             reviews38: crate::editor_review38::Reviews38::default(),
+            split38: crate::editor_split38::Split38::default(),
             types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
@@ -1905,6 +1907,7 @@ impl EditorWindow {
             || self.index28_picked(purpose, path)
             || self.run29_picked(purpose, path)
             || self.review38_picked(purpose, path)
+            || self.split38_picked(purpose, path)
             || self.act29_picked(purpose, path)
             || self.r.file_picked9(purpose, path)
         {
@@ -2169,6 +2172,15 @@ impl EditorWindow {
         self.r.enabled_override.insert("prot.timestamp", doc);
         let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
+            // What makes or opens a document needs none (round 38, as in the reference).
+            ("conv.create", true),
+            ("conv.clipboard", true),
+            ("conv.portfolio", true),
+            ("conv.combine", true),
+            ("conv.blank", true),
+            ("conv.templateMenu", true),
+            ("prot.batchEncrypt", true),
+            ("share.tracker", true),
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),

@@ -301,6 +301,20 @@ fn a_file_with_object_streams_keeps_them_when_it_is_saved() {
     let out = d.save().expect("saved");
     assert!(packed(&out));
     assert_eq!(open(&out).page_count(), 1);
+    // The same with a password.
+    let mut locked = open(&out);
+    note(&mut locked, "An", "secret");
+    locked.set_password("open", "own").expect("set");
+    let file = locked.save().expect("saved");
+    assert!(packed(&file));
+    assert!(!file.windows(6).any(|w| w == b"secret"));
+    let again = |b: &[u8]| {
+        PdfDocument::open_with_password(b.to_vec(), standard_fonts(), "open").expect("opens")
+    };
+    let mut locked = again(&file);
+    assert_eq!(locked.annotations()[0].contents, "secret");
+    note(&mut locked, "An", "more");
+    assert_eq!(again(&locked.save().expect("saved")).annotations().len(), 2);
     // More saves of the same document, appended and whole.
     for n in 1..4 {
         note(&mut d, "An", &n.to_string());
@@ -311,4 +325,71 @@ fn a_file_with_object_streams_keeps_them_when_it_is_saved() {
         assert_eq!(open(&out).page_count(), n + 1, "save {n}");
         assert!(packed(&out));
     }
+}
+
+/// Two pages with the same resources: the first draws two pictures (one of them inside a form),
+/// the second only the first picture.
+fn pictures() -> PdfDocument {
+    let picture = |bytes: &str| {
+        stream(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 1 /BitsPerComponent 8 \
+             /ColorSpace /DeviceRGB",
+            bytes,
+        )
+    };
+    let page = |c: u32| {
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents {c} 0 R /Resources 9 0 R >>")
+    };
+    let both = stream(
+        "",
+        "q 20 0 0 20 10 10 cm /A Do Q q 20 0 0 20 50 10 cm /B Do Q q 9 0 0 9 5 80 cm /C Do Q",
+    );
+    doc(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        &page(5),
+        &page(6),
+        &both,
+        &stream("", "q 20 0 0 20 10 10 cm /A Do Q"),
+        &picture("SHARED"),
+        &picture("SECRET"),
+        "<< /XObject << /A 7 0 R /B 8 0 R /C 10 0 R >> >>",
+        &picture("STAYED"),
+    ])
+}
+
+#[test]
+fn a_deleted_picture_leaves_the_file_and_comes_back_with_undo() {
+    let has = |file: &[u8], what: &[u8]| {
+        let all = crate::forms_tests::all_bytes(file);
+        all.windows(what.len()).any(|w| w == what)
+    };
+    let delete = |d: &mut PdfDocument, k: usize| {
+        d.delete_objects(0, &[k]).expect("deleted");
+    };
+    let mut d = pictures();
+    delete(&mut d, 1);
+    let copy = d.snapshot().expect("copies");
+    let out = d.save().expect("saves");
+    for file in [&copy, &out] {
+        assert!(!has(file, b"SECRET"));
+        assert!(has(file, b"SHARED") && has(file, b"STAYED"));
+    }
+    // A later save, whole or appended, does not bring it back.
+    d.rotate_pages(&[0], 1).expect("turns");
+    assert!(!has(&d.save().expect("saves"), b"SECRET"));
+    assert!(!has(
+        &d.save_full(SaveOptions::default()).expect("saves"),
+        b"SECRET"
+    ));
+    // Undo does.
+    while d.undo() {}
+    let back = d.save().expect("saves");
+    assert!(has(&back, b"SECRET"));
+    let mut again = PdfDocument::open(back, standard_fonts()).expect("opens");
+    assert_eq!(again.page_objects(0).expect("objects").len(), 3);
+    // One another page still draws stays.
+    let mut d = pictures();
+    delete(&mut d, 0);
+    assert!(has(&d.save().expect("saves"), b"SHARED"));
 }

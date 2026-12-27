@@ -17,8 +17,7 @@ use std::collections::{HashMap, HashSet};
 pub struct SaveOptions {
     /// Flate-compress streams that have no filter (§7.4.4).
     pub compress: bool,
-    /// Pack objects into object streams with a cross-reference stream (§7.5.7, §7.5.8);
-    /// ignored for encrypted output.
+    /// Pack objects into object streams with a cross-reference stream (§7.5.7, §7.5.8).
     pub object_streams: bool,
     /// Drop objects nothing refers to (deleted pages, replaced content).
     pub prune: bool,
@@ -138,6 +137,8 @@ pub(crate) struct EditState {
     pub fresh: HashSet<ObjectId>,
     /// Objects the file does not have since it was written anew: nothing referred to them.
     pub absent: HashSet<ObjectId>,
+    /// Pages, page contents and forms an edit took something out of (`spare38`).
+    pub cut: HashSet<ObjectId>,
     /// What changed since a window asked which pages it has to draw again (`redraw37`).
     pub moved: redraw37::Moved,
     /// Page contents swapped out by `hide_text`.
@@ -156,6 +157,8 @@ mod redraw37;
 mod rights35;
 #[path = "seal32.rs"]
 mod seal32;
+#[path = "spare38.rs"]
+mod spare38;
 #[path = "traces37.rs"]
 mod traces37;
 pub use rights35::Rights;
@@ -1006,7 +1009,7 @@ impl PdfDocument {
     pub fn file_style(&self) -> SaveOptions {
         let kind = self.doc.trailer.get(b"Type").and_then(Object::as_name);
         SaveOptions {
-            object_streams: kind.is_ok_and(|t| t == b"XRef") && !self.is_encrypted(),
+            object_streams: kind.is_ok_and(|t| t == b"XRef"),
             ..SaveOptions::default()
         }
     }
@@ -1068,6 +1071,7 @@ impl PdfDocument {
         if self.old_thumbs() {
             self.drop_thumbs(&mut d);
         }
+        self.drop_spare(&mut d);
         self.fault().map_or(Ok(d), |e| Err(e.to_owned()))
     }
 
@@ -1189,7 +1193,8 @@ pub(crate) fn write_document(
     doc.max_id = doc.objects.keys().map(|k| k.0).max().unwrap_or(0);
     let encrypt = keep_encryption.then_some(state).flatten();
     let kept = doc.objects.keys().copied().collect();
-    if doc.objects.values().any(crate::store::unread_data) {
+    let locked = encrypt.is_some() && opts.object_streams;
+    if locked || doc.objects.values().any(crate::store::unread_data) {
         let (out, dict) = crate::write::whole(&doc, encrypt.as_ref(), opts.object_streams)?;
         return Ok((out, dict, kept));
     }

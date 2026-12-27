@@ -23160,6 +23160,13 @@
     "opacity": "Opacity (%):",
     "undo": "Undo"
   },
+  "pdfSplit38": {
+    "fileName": "File Name",
+    "select": "Select Files",
+    "files": "{{n}} files",
+    "done": "\"{{name}}\" has been split into {{n}} files.",
+    "there": "There is already a file of this name: {{name}}. Choose other names or another folder in Output Options."
+  },
   "pdfReview38": {
     "cutPage": "Page {{page}} is too complex to be shown whole: something of it is missing.",
     "sendTitle": "Send for Shared Review",

@@ -499,7 +499,8 @@ impl ReaderWindow {
             // Writing it again would break the signatures it has.
             return Err(self.t("pdfIds25.cannotAppend"));
         }
-        doc.snapshot_full_parts(doc.file_style())
+        // Without object streams, which the signature could not be appended to.
+        doc.snapshot_full_parts(bo_pdfread::SaveOptions::default())
     }
 
     /// `bytes`, the file of `doc`, with a signature.

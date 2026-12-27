@@ -56,7 +56,7 @@ const MAX_OPS: u64 = 4_000_000;
 /// Largest number of pieces of paths, besides: a geological map has 5 million.
 const MAX_SEGMENTS: u64 = 12_000_000;
 /// Time budget for one page. A page that takes longer is not whole ([`Out::cut`]).
-const MAX_TIME_MS: u128 = 15_000;
+const MAX_TIME_MS: u128 = 10_000;
 /// Most bytes of decoded pictures on one page.
 const PAGE_IMAGE_BYTES: usize = 768 << 20;
 

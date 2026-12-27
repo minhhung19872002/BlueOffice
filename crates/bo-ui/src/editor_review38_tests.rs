@@ -153,7 +153,7 @@ fn a_review_goes_through_a_shared_folder() {
     host(&mut an);
     two.run("review38.publish", &Fixed);
     assert!(told(&mut two).contains("has ended"));
-    assert!(two.take_requests().is_empty());
+    assert_eq!(two.take_requests().len(), 0);
 }
 
 #[test]

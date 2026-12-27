@@ -210,7 +210,7 @@ impl ReaderWindow {
 
     /// The two buttons beside BlueEditor's Find box.
     pub(crate) fn lay_find19(&mut self) {
-        if self.look.search_in_tabs.is_none() || self.show_start || self.tabs.is_empty() {
+        if self.look.search_in_tabs.is_none() {
             return;
         }
         let s = self.search;

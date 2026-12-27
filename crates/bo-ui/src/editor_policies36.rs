@@ -32,6 +32,8 @@ pub(crate) enum Dlg36 {
     /// A shared review: where it goes, and the Tracker (`editor_review38`).
     Review,
     Tracker,
+    /// The files to split (`editor_split38`).
+    SplitFiles,
     /// Merge this layer into another, and what it is (`editor_layers36`).
     MergeLayer(usize),
     Layer(usize),
@@ -621,6 +623,7 @@ impl EditorWindow {
             (Dlg36::ScanPreset, _) => self.preset38_button(id),
             (Dlg36::DrawSize | Dlg36::Draw, _) => self.draw38_button(what, id),
             (Dlg36::Review, _) => self.review38_button(id),
+            (Dlg36::SplitFiles, _) => self.files38_button(id),
             (Dlg36::Tracker, _) => self.tracker38_button(id, row),
             (Dlg36::MergeLayer(_) | Dlg36::Layer(_), "ok") => self.layers36_ok(what),
             (Dlg36::Import, "browse" | "ok" | "cancel") => self.import37_button(id),

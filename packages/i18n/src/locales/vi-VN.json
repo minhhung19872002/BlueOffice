@@ -23160,6 +23160,13 @@
     "opacity": "Độ đậm (%):",
     "undo": "Hoàn tác"
   },
+  "pdfSplit38": {
+    "fileName": "Tên tệp",
+    "select": "Chọn tệp",
+    "files": "{{n}} tệp",
+    "done": "Đã tách \"{{name}}\" thành {{n}} tệp.",
+    "there": "Đã có tệp trùng tên: {{name}}. Hãy chọn tên khác hoặc thư mục khác trong Tùy chọn đầu ra."
+  },
   "pdfReview38": {
     "cutPage": "Trang {{page}} quá phức tạp nên không hiện được trọn vẹn: có phần bị thiếu.",
     "sendTitle": "Gửi duyệt chung",

@@ -1193,9 +1193,6 @@ impl EditorWindow {
 
     /// Input of the command search box; true when used.
     pub(crate) fn search_input(&mut self, input: &Input) -> bool {
-        if !self.showing_doc() {
-            return false;
-        }
         let b = self.search_box();
         match input {
             Input::Press { x, y, .. } => {
@@ -1246,8 +1243,10 @@ impl EditorWindow {
         if q.is_empty() {
             return Vec::new();
         }
+        // Without a document, only what works without one.
         searchable()
             .into_iter()
+            .filter(|(cmd, _)| self.showing_doc() || self.r.enabled(cmd))
             .map(|(cmd, key)| (cmd, self.t(key).replace('\u{a0}', " ")))
             .filter(|(_, label)| {
                 let l = label.to_lowercase();
@@ -1337,8 +1336,8 @@ impl EditorWindow {
                     );
                 }
             }
-            self.paint_search(p, m);
         }
+        self.paint_search(p, m);
     }
 
     fn paint_search(&self, p: &mut dyn Painter, m: &dyn crate::TextMeasure) {

@@ -626,3 +626,56 @@ fn an_own_view_does_not_sort_the_cells_of_everybody() {
     a.engine.exec_json(sort).unwrap();
     assert_eq!(a.input_at(0, 0, 0), "a");
 }
+
+// ECMA-376 Part 1, §18.3.1.40: a shared formula of the opened file while two people edit.
+#[test]
+fn a_shared_formula_converges() {
+    use bo_model::sheet::{Cell, CellValue, Formula, FormulaKind, Workbook};
+    let mut wb = Workbook::new();
+    for r in 0..6u32 {
+        let v = CellValue::Number(f64::from(r + 1));
+        wb.sheets[0].cells.insert((r, 0), Cell::new(v.clone()));
+        if r > 0 {
+            let formula = Formula {
+                text: if r == 1 { "A1*10" } else { "" }.into(),
+                kind: FormulaKind::Shared {
+                    index: 0,
+                    range: (r == 1).then(|| "B2:B6".into()),
+                },
+                ..Formula::default()
+            };
+            let cell = Cell {
+                formula: Some(formula),
+                ..Cell::new(CellValue::Number(f64::from(r * 10)))
+            };
+            wb.sheets[0].cells.insert((r, 1), cell);
+        }
+    }
+    let bytes = bo_xlsx::write_xlsx(&wb).unwrap();
+    let (mut a, mut b) = (Peer::new(1, &[]), Peer::new(2, &[]));
+    a.engine.open(&bytes, "chung.xlsx").unwrap();
+    b.engine.open(&bytes, "chung.xlsx").unwrap();
+    let c = a.engine.collab_start(true, 1).unwrap();
+    a.replica.seed(&to_replica(&c)).unwrap();
+    b.engine.collab_start(false, 2).unwrap();
+    let s = a.replica.start().unwrap();
+    for r in b.replica.receive(&s).unwrap() {
+        a.replica.receive(&r).unwrap();
+    }
+    let s = b.replica.start().unwrap();
+    for r in a.replica.receive(&s).unwrap() {
+        b.replica.receive(&r).unwrap();
+    }
+    settle(&mut a, &mut b);
+    // A inserts a row in the middle while B takes the first cell away.
+    a.structural(true, 3, 1, false);
+    b.input(0, 1, 1, "");
+    settle(&mut a, &mut b);
+    assert_eq!(a.view(), b.view());
+    for p in [&a, &b] {
+        assert_eq!(p.input_at(0, 1, 1), "");
+        assert_eq!(p.input_at(0, 2, 1), "=A2*10");
+        assert_eq!(p.input_at(0, 4, 1), "=A3*10");
+        assert_eq!(p.engine.cell(0, 4, 1).unwrap().display, "30");
+    }
+}

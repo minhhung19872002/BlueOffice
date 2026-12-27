@@ -556,6 +556,48 @@ fn load_sheet(
 /// Master formulas of shared formulas (§18.3.1.40 `si`), by index.
 type Masters = std::collections::HashMap<u32, (u32, u32, bo_formula::Expr)>;
 
+/// Gives the followers of shared formulas (§18.3.1.40 `f` with `si` only) their own text. An edit
+/// changes the text of one cell at a time: with followers left, inserted rows would move the
+/// references of the first cell only, and deleting that cell would take the formulas of all.
+pub fn unshare(ws: &mut Worksheet) {
+    let shared = |cell: &Cell| {
+        (cell.formula.as_ref()).is_some_and(|f| matches!(f.kind, FormulaKind::Shared { .. }))
+    };
+    let mut masters = Masters::new();
+    for part in in_parts(&ws.cells, |cells| {
+        (cells.filter(|(_, c)| shared(c)))
+            .filter(|(_, c)| c.formula.as_ref().is_some_and(|f| !f.text.is_empty()))
+            .map(|(k, c)| (*k, c.clone()))
+            .collect::<Vec<_>>()
+    }) {
+        for (at, cell) in part {
+            note_master(&mut masters, at, &cell);
+        }
+    }
+    if masters.is_empty() {
+        return;
+    }
+    let texts = in_parts(&ws.cells, |cells| {
+        cells
+            .filter(|(_, c)| shared(c))
+            .filter_map(|(&(r, c), cell)| {
+                let text = formula_text(&masters, r, c, cell.formula.as_ref()?)?;
+                Some(((r, c), text.into_owned()))
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut texts = texts.into_iter().flatten().peekable();
+    for (k, cell) in &mut ws.cells {
+        let Some((_, text)) = texts.next_if(|(at, _)| at == k) else {
+            continue;
+        };
+        if let Some(f) = &mut cell.formula {
+            f.text = text;
+            f.kind = FormulaKind::Normal;
+        }
+    }
+}
+
 fn note_master(masters: &mut Masters, (r, c): (u32, u32), cell: &Cell) {
     let Some(f) = &cell.formula else {
         return;

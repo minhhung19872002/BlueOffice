@@ -1348,13 +1348,19 @@ pub(super) fn draw(
         }
     }
     if rows > 1 && !horizontal {
-        for (j, s) in ss.iter().enumerate() {
+        let foot = |j: usize| {
             let z = if plot.kind == ChartKind::Surface {
                 j as f64 * depth / (rows - 1) as f64
             } else {
                 (j as f64 + 0.5) * rd
             };
-            let (x, y) = at([x_open, 0.0, z]);
+            at([x_open, 0.0, z])
+        };
+        // Names closer than a line of text are left out (measured: the second of three 10 pt apart).
+        let pitch = (foot(1).1 - foot(0).1).abs().max(1e-6);
+        let every = (auto_layout::line(font) / pitch).ceil().clamp(1.0, 1e6) as usize;
+        for (j, s) in ss.iter().enumerate().step_by(every) {
+            let (x, y) = foot(j);
             let gap = 0.9 * font;
             let (r, side) = if at_left {
                 ([x + gap, y - font, x + font * 14.0, y + font], Align::Left)

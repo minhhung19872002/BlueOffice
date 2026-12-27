@@ -1811,12 +1811,23 @@ pub fn draw_chart(
     let plain = wb.theme.is_none()
         && (chart.format.auto_series || chart.plots.first().is_some_and(|p| p.kind.is_ex()));
     let book = book_color(wb);
-    let color = |c: Option<&ChartColor>, i: usize| match c {
-        None if plain => {
-            let v = DEFAULT_ACCENTS[i % DEFAULT_ACCENTS.len()];
-            Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255)
-        }
-        _ => book(c, i),
+    let rgb = |v: u32| Rgba((v >> 16) as u8, (v >> 8) as u8, v as u8, 255);
+    // An accent named by the file is one of that default theme too.
+    let accent = |name: &str| {
+        let n = name.strip_prefix("accent")?.parse::<usize>().ok()?;
+        let v = DEFAULT_ACCENTS.get(n.checked_sub(1)?).copied();
+        v.filter(|_| wb.theme.is_none())
+    };
+    let color = |c: Option<&ChartColor>, i: usize| {
+        let own = match c {
+            None => plain.then(|| DEFAULT_ACCENTS[i % DEFAULT_ACCENTS.len()]),
+            Some(ChartColor::Scheme(name)) => accent(name),
+            Some(ChartColor::SchemeMod(name, mods)) => {
+                accent(name).map(|v| bo_model::sheet::apply_color_mods(v, mods))
+            }
+            Some(ChartColor::Rgb(_)) => None,
+        };
+        own.map_or_else(|| book(c, i), rgb)
     };
     draw_chart_with(wb, sheet, chart, w, h, locale, &color, true, label, out);
 }
@@ -2263,14 +2274,19 @@ fn draw_body(
             .unwrap_or_default()
     } else if surface {
         let ticks = bands.map(|b| b.ticks()).unwrap_or_default();
-        ticks
+        let mut all: Vec<legend::Entry<'_>> = ticks
             .windows(2)
             .enumerate()
             .map(|(i, w)| {
                 let text = |v: f64| elements::fmt_tick(v, &chart.axes.val, locale);
                 plain((format!("{}-{}", text(w[0]), text(w[1])), color(None, i)))
             })
-            .collect()
+            .collect();
+        // Beside the plot the highest stands at the top.
+        if matches!(chart.legend.as_deref(), Some("l" | "r" | "tr")) {
+            all.reverse();
+        }
+        all
     } else {
         // Series, then their trend lines.
         let on: Vec<(&ChartPlot, &Vec<Ser>)> = plots.iter().map(|(p, s)| (*p, s)).collect();

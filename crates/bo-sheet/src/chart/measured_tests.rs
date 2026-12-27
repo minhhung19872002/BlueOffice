@@ -1377,3 +1377,62 @@ fn bubbles_take_their_sizes_from_the_cells() {
     let (small, large) = (wide[wide.len() - 2], wide[wide.len() - 1]);
     near(&[small / large], &[0.447], 0.01);
 }
+
+/// Beside a surface its divisions are listed from the top down, under it from the left; names of
+/// series that stand closer than their lines are left out.
+#[test]
+fn names_of_a_surface_are_listed_as_measured() {
+    let cats = ["a", "b", "c"];
+    let vals: [&[f64]; 3] = [&[4.0, 12.0, 38.0], &[8.0, 22.0, 30.0], &[15.0, 25.0, 35.0]];
+    let mut c = chart("surface3D", &cats, &vals);
+    c.format.font_size = Some(1000);
+    for (side, order) in [("r", true), ("b", false)] {
+        c.legend = Some(side.into());
+        let (_, texts) = drawn(&c);
+        let (low, high) = (middle(&texts, "0-10"), middle(&texts, "30-40"));
+        assert!(if order {
+            high.1 < low.1
+        } else {
+            low.0 < high.0
+        });
+    }
+    c.legend = None;
+    let mut small = Vec::new();
+    draw_chart_with(
+        &Workbook::default(),
+        0,
+        &c,
+        401.3,
+        217.8,
+        &Locale::EN_US,
+        &default_color,
+        false,
+        &mut |t, r, _, _, _, _| {
+            if r[0] < 1e6 && r[2] - r[0] < MEASURE && t.starts_with("Series") {
+                small.push(t.to_owned());
+            }
+        },
+        &mut Vec::new(),
+    );
+    assert_eq!(small, ["Series 1", "Series 3"]);
+}
+
+/// An accent named in a workbook without a theme is that of the default theme: a point of `accent4`
+/// is drawn in FFC000.
+#[test]
+fn accents_without_a_theme_are_the_default_ones() {
+    let mut c = chart("column", &["a"], &[&[5.0]]);
+    c.plots[0].series[0].fill = Some(ChartColor::Scheme("accent4".into()));
+    let mut out = Vec::new();
+    draw_chart(
+        &Workbook::default(),
+        0,
+        &c,
+        W,
+        H,
+        &Locale::EN_US,
+        &mut |_, _, _, _, _, _| {},
+        &mut out,
+    );
+    assert!(!shapes(&out, Rgba(255, 192, 0, 255)).is_empty());
+}

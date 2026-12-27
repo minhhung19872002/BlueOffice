@@ -166,6 +166,24 @@ impl SheetWindow {
         self.calc_state = (manual, manual && needs);
     }
 
+    /// The circular reference or the unfinished iteration the status bar tells of, as the
+    /// reference: the cell when it is on this sheet.
+    pub(super) fn refresh_circular(&mut self) {
+        let sheet = self.view.sheet();
+        let (cell, cut) = self.view.engine().circular_notice(sheet);
+        self.circular = match cell {
+            Some((at, cell)) => {
+                let cell = if at == sheet { cell } else { String::new() };
+                self.t("sheetRibbon.circular", "Circular Reference: {{cell}}")
+                    .replace("{{cell}}", &cell)
+                    .trim_end_matches([' ', ':'])
+                    .to_owned()
+            }
+            None if cut => self.t("sheetAudit.status.cutShort", "Iteration cut short"),
+            None => String::new(),
+        };
+    }
+
     /// F9: calculate everything; Shift+F9: the active sheet only.
     pub(super) fn calculate(&mut self, sheet_only: bool) -> bool {
         let cmd = if sheet_only {

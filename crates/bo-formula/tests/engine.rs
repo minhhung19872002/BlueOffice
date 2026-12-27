@@ -566,9 +566,10 @@ fn circular_references() {
     wb.set_a1(0, "C1", "=C1+1").unwrap();
     wb.set_a1(0, "D1", "=A1*2").unwrap();
     wb.recalculate();
-    assert_eq!(wb.value_a1(0, "A1"), Value::Error(ErrorKind::Calc));
-    assert_eq!(wb.value_a1(0, "C1"), Value::Error(ErrorKind::Calc));
-    assert_eq!(wb.value_a1(0, "D1"), Value::Error(ErrorKind::Calc));
+    // As the reference: 0 in the cells of the circle.
+    assert_eq!(wb.value_a1(0, "A1"), num(0.0));
+    assert_eq!(wb.value_a1(0, "C1"), num(0.0));
+    assert_eq!(wb.value_a1(0, "D1"), num(0.0));
     assert_eq!(
         wb.circular_references(),
         vec![

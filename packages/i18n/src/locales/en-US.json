@@ -7004,7 +7004,8 @@
     "otherSheet": "Link to another sheet",
     "status": {
       "calculate": "Calculate",
-      "circular": "Circular reference: {{cells}}"
+      "circular": "Circular reference: {{cells}}",
+      "cutShort": "Iteration cut short"
     },
     "circular": {
       "title": "Circular reference",

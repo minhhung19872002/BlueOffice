@@ -785,7 +785,7 @@ impl SheetCollab {
             x,
             kind: f.kind.clone(),
             ca: f.calc_always,
-            attrs: f.attrs.clone(),
+            attrs: f.attrs.to_vec(),
             dy: f.dynamic,
         }
     }
@@ -1836,7 +1836,7 @@ impl SheetEngine {
                     text: c.formula_text(wb, &keys, sk, f),
                     kind: f.kind.clone(),
                     calc_always: f.ca,
-                    attrs: f.attrs.clone(),
+                    attrs: f.attrs.clone().into(),
                     dynamic: f.dy,
                 });
                 cell.cm = sc.cm;

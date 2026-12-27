@@ -252,7 +252,7 @@ impl PdfDocument {
                 Some(FolioFile {
                     folder: split_key(&key).0,
                     created,
-                    packed: s.content.len(),
+                    packed: self.doc.data_len(s),
                 })
             })
             .collect()

@@ -552,7 +552,7 @@ fn deleting_past_the_end_of_a_table_removes_its_rows() {
             .map(|b| match b {
                 Block::Paragraph(p) => bo_model::index::para_index_text(p),
                 Block::Table(t) => format!("{} rows", t.rows.len()),
-                _ => String::new(),
+                Block::Opaque(_) => String::new(),
             })
             .collect()
     };

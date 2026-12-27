@@ -24,6 +24,7 @@ import { DocCheckDocumentDialog, statusIssues } from './DocCheckDocument';
 import { VersionsPane } from './versions/VersionsPane';
 import { createI18n, engineErrorText, I18nextProvider, type Language } from '@blueoffice/i18n';
 import type {
+  DocObject,
   CharFormat,
   DocSmartArtInfo,
   EditCommand,
@@ -294,6 +295,18 @@ import { goToPlace } from './goTo';
 import { focusBack } from './focusBack';
 import { DEFAULT_TABLE_PEN, type TablePen } from './TableBorderPen';
 import { TabsDialog } from './TabsDialog';
+import { DrawGridDialog } from './DrawGridDialog';
+import {
+  alignMove,
+  alignsTo,
+  areaOf,
+  around,
+  canDistribute,
+  distributeMoves,
+  keepGrid,
+  SNAP_PX,
+  snapBox,
+} from './objectAlign';
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
@@ -1117,9 +1130,14 @@ function EditorInner({
     [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
-  /** Show `file` in this window; the changes of the open document are already settled. */
+  /** Show `file` in this window; the changes of the open document are already settled. True when it is open. */
   const openHere = useCallback(
-    async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
+    async (
+      file: OpenedFile,
+      doc?: StoredDocument,
+      password?: string,
+      editTemplate = false,
+    ): Promise<boolean> => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
         const { info, plan } = await slots.during(async () => {
@@ -1165,6 +1183,7 @@ function EditorInner({
             path: file.path,
             openedAt: Date.now(),
           });
+        return true;
       } catch (e) {
         // Encrypted file ([MS-OFFCRYPTO]): ask for the password and retry.
         const msg = e instanceof Error ? e.message : String(e);
@@ -1173,9 +1192,10 @@ function EditorInner({
             status: { kind: 'idle' },
             passwordPrompt: { file, doc: doc ?? null, wrong: msg.includes(WRONG_PASSWORD) },
           });
-          return;
+          return false;
         }
         fail('errors.open', e);
+        return false;
       }
     },
     [platform, store, fail, loaded, slots],
@@ -1193,9 +1213,8 @@ function EditorInner({
   // Asks about unsaved changes before another document takes the place of this one.
   const mayLeave = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   const openFile = useCallback(
-    async (...args: Parameters<typeof openHere>) => {
-      if (await mayLeave.current()) await openHere(...args);
-    },
+    async (...args: Parameters<typeof openHere>) =>
+      (await mayLeave.current()) && (await openHere(...args)),
     [openHere],
   );
 
@@ -1439,9 +1458,9 @@ function EditorInner({
       scrollToStart: () => activeView()?.scrollToStart(),
       screenStep: (down) => activeView()?.screenStep(down) ?? null,
       scrollToY: (top) => activeView()?.scrollToY(top),
-      setObjectHandles: (frame, sizes, turn) => {
-        v.setObjectHandles(frame, sizes, turn);
-        splitView.current?.setObjectHandles(frame, sizes, turn);
+      setObjectHandles: (frame, sizes, turn, guides) => {
+        v.setObjectHandles(frame, sizes, turn, guides);
+        splitView.current?.setObjectHandles(frame, sizes, turn, guides);
       },
       setAccessibleSelection: (focus, edited) => v.setAccessibleCaret(focus, edited),
     };
@@ -1513,6 +1532,17 @@ function EditorInner({
     );
     controller.current.onEquationDialog = () => equationDialog.current();
     controller.current.picked = () => store.getState().pickedObjects;
+    controller.current.snap = (page, box) => {
+      const s = store.getState();
+      const size = s.doc?.pages[page] ?? { width: Infinity, height: Infinity };
+      const section = s.edit?.format.section;
+      return snapBox(box, SNAP_PX / (view.current?.pxPerPoint ?? 1), {
+        page: areaOf('page', size, section),
+        margin: areaOf('margin', size, section),
+        settings: s.drawGrid,
+        gridShown: s.gridlines,
+      });
+    };
     // Select Objects: what the frame holds, or the object that was clicked.
     controller.current.onSelectArea = (area, add) =>
       void (async () => {
@@ -1722,6 +1752,34 @@ function EditorInner({
       store.setState({ zoom: main.zoom });
     };
   }, [splitOn, platform, store, activatePane]);
+  // View › Gridlines: from the margins of the caret's section, or from a point of the page.
+  const gridSection = state.edit?.format.section;
+  const [gridTop, gridRight, gridBottom, gridLeft] = gridSection
+    ? [
+        gridSection.marginTop,
+        gridSection.marginRight,
+        gridSection.marginBottom,
+        gridSection.marginLeft,
+      ].map((v) => v / 20)
+    : [72, 72, 72, 72];
+  useEffect(() => {
+    const g = state.drawGrid;
+    for (const v of drawViews())
+      v.setGridlines(state.gridlines, {
+        dx: g.dx * Math.max(1, g.everyX),
+        dy: g.dy * Math.max(1, g.everyY),
+        inset: g.fromMargins ? [gridTop!, gridRight!, gridBottom!, gridLeft!] : [g.y, 0, 0, g.x],
+      });
+  }, [
+    drawViews,
+    splitOn,
+    state.gridlines,
+    state.drawGrid,
+    gridTop,
+    gridRight,
+    gridBottom,
+    gridLeft,
+  ]);
   // The panes changed size without a window resize: lay the pages out again.
   useEffect(() => {
     window.dispatchEvent(new Event('resize'));
@@ -3538,11 +3596,28 @@ function EditorInner({
       isEnabled: hasDoc,
       isChecked: (s) => s.gridlines,
       run: (s) => {
-        const on = !s.gridlines;
-        view.current?.setGridlines(on);
-        splitView.current?.setGridlines(on);
-        store.setState({ gridlines: on });
+        // The grid or the guides, as the menu of the desktop has it.
+        const gridlines = !s.gridlines;
+        store.setState({
+          gridlines,
+          drawGrid: gridlines ? { ...s.drawGrid, guides: false } : s.drawGrid,
+        });
       },
+    });
+    r.register({
+      id: 'view.alignmentGuides',
+      isEnabled: hasDoc,
+      isChecked: (s) => s.drawGrid.guides,
+      run: (s) => {
+        const drawGrid = { ...s.drawGrid, guides: !s.drawGrid.guides };
+        keepGrid(drawGrid);
+        store.setState({ drawGrid, gridlines: s.gridlines && !drawGrid.guides });
+      },
+    });
+    r.register({
+      id: 'view.gridSettings',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'drawGrid' }),
     });
     r.register({
       id: 'view.zoomDialog',
@@ -4137,7 +4212,8 @@ function EditorInner({
         // The copy: the current state saved, opened as a new untitled document, then rewritten.
         const bytes = await platform.engine.saveDocx();
         const name = translatedName(store.getState().doc?.name ?? 'document.docx', to);
-        await openFile({ bytes, name });
+        // Kept open (Cancel, or the copy failed): the original is not rewritten.
+        if (!(await openFile({ bytes, name }))) return;
         await controller.current?.run({ cmd: 'translationApply', segments });
         return i18nInstance.t('translate.done.document', { name, count: segments.length });
       },
@@ -4879,11 +4955,59 @@ function EditorInner({
         run: () => run({ cmd: 'pictureOrder', order }),
       });
     }
+    /** The page or its margins; `null`: the objects themselves. */
+    const areaFor = (s: EditorState, to: 'page' | 'margin' | 'objects', page: number) => {
+      const size = s.doc?.pages[page];
+      return size && to !== 'objects' ? areaOf(to, size, f(s)?.section) : null;
+    };
+    const arrange = async (
+      objects: readonly DocObject[],
+      by: (frame: NonNullable<DocObject['frame']>) => { dx: number; dy: number },
+    ) => {
+      await controller.current?.moveObjects(
+        objects.flatMap((object) => (object.frame ? [{ object, ...by(object.frame) }] : [])),
+      );
+      view.current?.focus();
+    };
     for (const align of PICTURE_ALIGNS) {
       r.register({
         id: `picture.align.${align}`,
         isEnabled: onFloating,
-        run: () => run({ cmd: 'pictureAlign', align }),
+        run: (s) => {
+          const picked = s.pickedObjects;
+          const to = alignsTo(s.alignTo, picked.length);
+          if (picked.length < 2) return run({ cmd: 'pictureAlign', align, page: to === 'page' });
+          const all = around(picked.flatMap((o) => o.frame ?? []));
+          return arrange(picked, (o) => alignMove(o, align, areaFor(s, to, o.page) ?? all));
+        },
+      });
+    }
+    for (const axis of ['horizontal', 'vertical'] as const) {
+      r.register({
+        id: `picture.distribute.${axis}`,
+        isEnabled: (s) =>
+          onFloating(s) && canDistribute(s.alignTo, Math.max(1, s.pickedObjects.length)),
+        run: async (s) => {
+          let objects = s.pickedObjects;
+          if (objects.length === 0) {
+            const all = (await controller.current?.query({ cmd: 'docObjects' }))?.objects ?? [];
+            objects = all.filter((o) => o.selected && o.floating);
+          }
+          const frames = objects.flatMap((o) => o.frame ?? []);
+          const first = frames[0];
+          if (!first) return;
+          const area = areaFor(s, alignsTo(s.alignTo, objects.length), first.page);
+          const moves = distributeMoves(frames, axis, area ?? undefined);
+          await arrange(objects, (f) => moves[frames.indexOf(f)]!);
+        },
+      });
+    }
+    for (const to of ['page', 'margin', 'objects'] as const) {
+      r.register({
+        id: `picture.alignTo.${to}`,
+        isEnabled: (s) => onFloating(s) && (to !== 'objects' || s.pickedObjects.length > 1),
+        isChecked: (s) => alignsTo(s.alignTo, s.pickedObjects.length) === to,
+        run: () => store.setState({ alignTo: to }),
       });
     }
     // Group: the objects picked in the Selection pane; Ungroup: the group at the selection.
@@ -7383,28 +7507,6 @@ function EditorInner({
               data-testid="document-view"
               data-marks={state.showMarks ? 'true' : undefined}
             />
-            {framesOn && draw.state.tool === 'select' && (
-              <TableFrames
-                workspace={workspace}
-                views={drawViews}
-                pageBox={pageBox}
-                caret={caretTable}
-                revision={state.layoutVersion}
-                movable={state.viewMode === 'print'}
-                query={queryCommand}
-                run={runInTable}
-              />
-            )}
-            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
-              <EquationFrame
-                box={pageBox}
-                math={state.edit.math}
-                equation={state.edit.equation}
-                run={runCommand}
-                onSave={() => void registry.execute('equation.save', store.getState())}
-                onDone={focusDoc}
-              />
-            )}
             {draw.layer}
             {splitOn && (
               <>
@@ -7451,6 +7553,29 @@ function EditorInner({
                   data-testid="document-view-split"
                 />
               </>
+            )}
+            {/* Over both panes. */}
+            {framesOn && draw.state.tool === 'select' && (
+              <TableFrames
+                workspace={workspace}
+                views={drawViews}
+                pageBox={pageBox}
+                caret={caretTable}
+                revision={state.layoutVersion}
+                movable={state.viewMode === 'print'}
+                query={queryCommand}
+                run={runInTable}
+              />
+            )}
+            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
+              <EquationFrame
+                box={pageBox}
+                math={state.edit.math}
+                equation={state.edit.equation}
+                run={runCommand}
+                onSave={() => void registry.execute('equation.save', store.getState())}
+                onDone={focusDoc}
+              />
             )}
             <TaskPaneHost
               layout={paneLayout}
@@ -7777,6 +7902,18 @@ function EditorInner({
                     numbered: numbered && !replace ? t('equation.numberLabel') : undefined,
                   });
                 }}
+              />
+            )}
+            {state.dialog === 'drawGrid' && (
+              <DrawGridDialog
+                settings={state.drawGrid}
+                shown={state.gridlines}
+                language={state.language}
+                onApply={(drawGrid, gridlines) => {
+                  keepGrid(drawGrid);
+                  store.setState({ drawGrid, gridlines });
+                }}
+                onClose={closeDialog}
               />
             )}
             {state.dialog === 'equationOptions' && (

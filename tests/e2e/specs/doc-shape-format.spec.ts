@@ -186,3 +186,64 @@ test('shapes are grouped, turned back into shapes, and laid out by the dialog', 
   expect(back).not.toContain('<wp:wrapTight');
   expect(back).not.toContain('rot="1800000"');
 });
+
+test('shapes are aligned to each other, the page and the margins; guides stop a dragged one', async ({
+  page,
+}) => {
+  await newDocument(page);
+  await draw(page, 'rect', [150, 200, 100, 60]);
+  await draw(page, 'rect', [320, 300, 80, 80]);
+  const c = (await page.locator('canvas').first().boundingBox())!;
+  const k = c.width / 612;
+  await page.keyboard.down('Control');
+  await page.mouse.click(c.x + 200, c.y + 230);
+  await page.keyboard.up('Control');
+  const frames = page.getByTestId('object-frame');
+  await expect(frames).toHaveCount(2);
+  const lefts = async () =>
+    (await Promise.all([0, 1].map(async (i) => (await frames.nth(i).boundingBox())!.x)))
+      .map((x) => Math.round(x - c.x))
+      .sort((a, b) => a - b);
+  const align = async (command: string) => {
+    await page.getByTestId('picture.alignMenu-menu').click();
+    await page.locator(`[data-command="${command}"]`).last().click();
+  };
+  await page.getByTestId('picture.alignMenu-menu').click();
+  // Two objects: each other; equal gaps need a third or the page.
+  await expect(
+    page.locator('[data-command="picture.distribute.horizontal"]').last(),
+  ).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await align('picture.align.left');
+  await expect.poll(lefts).toEqual([150, 150]);
+  await align('picture.alignTo.page');
+  await align('picture.align.left');
+  await expect.poll(lefts).toEqual([0, 0]);
+  await undo(page);
+  await expect.poll(lefts).toEqual([150, 150]);
+
+  // One shape dragged near the left margin stops there.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(c.x + 500, c.y + 700);
+  await page.mouse.click(c.x + 200, c.y + 230);
+  const handles = page.getByTestId('object-handles');
+  await expect(handles).toBeVisible();
+  const margin = 72 * k;
+  await page.mouse.move(c.x + 200, c.y + 230);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 200 + margin - 150 + 3, c.y + 250, { steps: 4 });
+  await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
+  await page.mouse.up();
+  await expect
+    .poll(async () => Math.abs((await handles.boundingBox())!.x - c.x - margin))
+    .toBeLessThan(1.5);
+  await expect(page.getByTestId('align-guide-x')).toHaveCount(0);
+
+  await align('view.gridSettings');
+  const dialog = page.getByTestId('draw-grid-dialog');
+  await dialog.getByTestId('draw-grid-show').check();
+  await dialog.getByTestId('draw-grid-ok').click();
+  await expect(page.locator('.bo-page').first().locator('[style*="linear-gradient"]')).toHaveCount(
+    1,
+  );
+});

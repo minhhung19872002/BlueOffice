@@ -42,6 +42,7 @@ test('inserts an equation, switches its format, keeps it after save and reopen',
   await cmd(page, 'equation.professional').click();
 
   // Edit it: the dialog shows the linear form; replace with a LaTeX fraction.
+  await page.getByRole('tab', { name: 'Chèn' }).click();
   await runDocCommand(page, 'equation.dialog');
   await expect(dialog.getByTestId('equation-input')).toHaveValue('x^2+1');
   await dialog.getByTestId('equation-input').fill('\\frac{a}{b}');

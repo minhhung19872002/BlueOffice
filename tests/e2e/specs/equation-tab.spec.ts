@@ -130,7 +130,7 @@ test('the frame selects the equation and changes how it stands', async ({ page }
   await expect(zone).toBeVisible();
   const inline = (await zone.boundingBox())!;
   const handle = (await page.getByTestId('equation-handle').boundingBox())!;
-  expect(Math.abs(handle.x + handle.width - (inline.x - 2))).toBeLessThanOrEqual(1);
+  expect(Math.abs(handle.x + handle.width - inline.x)).toBeLessThanOrEqual(1);
   await page.getByTestId('equation-options').click();
   const menu = page.getByTestId('equation-options-menu');
   await menu.getByRole('menuitem', { name: 'Change to Display' }).click();

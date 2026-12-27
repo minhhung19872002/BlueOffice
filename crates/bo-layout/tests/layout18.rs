@@ -313,6 +313,16 @@ fn picture_bullets_follow_the_number_size() {
         assert!(near(y + h, line.baseline), "{y} {}", line.baseline);
         assert!(x + w < line.fragments[0].x + 0.1);
         assert_eq!(line.fragments.len(), 1);
+        // The font of the text it stands for does not count.
+        if let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] {
+            p.props.line_spacing = None;
+        }
+        let mut height = |font: &str| {
+            doc.numbering.abstracts[0].levels[0].rpr.font = Some(font.into());
+            let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+            l.pages[0].lines[0].height
+        };
+        assert!(near(height("Courier New"), height("Cambria")));
     }
 }
 

@@ -1563,6 +1563,19 @@ fn layout_uncached(
         let picture = props
             .num
             .and_then(|n| crate::style::label_picture(doc, n, lstyle.size));
+        if picture.is_some() {
+            // The picture stands on a line of the paragraph's font, not of the font of the
+            // text it replaces (reference, layout round 18: Courier New beside Symbol).
+            let lrp = RunProps {
+                font: None,
+                font_h_ansi: None,
+                theme_ascii: None,
+                theme_h_ansi: None,
+                ..lrp.clone()
+            };
+            lstyle = run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
+            lstyle.label = true;
+        }
         let si = push_style(&mut styles, lstyle);
         let mut pieces = Vec::new();
         if let Some(img) = picture {

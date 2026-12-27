@@ -184,6 +184,22 @@ pub fn is_volatile_function(name: &str) -> bool {
     lookup(&name.to_uppercase()).is_some_and(|s| s.volatile)
 }
 
+/// Whether formula `text` may call a volatile function: every word before a `(` is looked at,
+/// without parsing. A call written inside a text constant counts too.
+pub fn calls_volatile(text: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+    text.match_indices('(').any(|(i, _)| {
+        let before = text[..i].trim_end();
+        let start = before.trim_end_matches(word).len();
+        let name = &before[start..];
+        // Storage prefixes: `_xlfn.RANDARRAY`, `_xlfn._xlws.FILTER`.
+        let name = name
+            .rsplit_once("_xl")
+            .map_or(name, |(_, n)| n.split_once('.').map_or(n, |(_, name)| name));
+        !name.is_empty() && is_volatile_function(name)
+    })
+}
+
 // ------------------------------------------------------------ shared helpers
 
 /// Optional numeric argument: missing/empty → `default`.
@@ -372,5 +388,34 @@ pub(crate) fn num(n: f64) -> R {
         Ok(Value::number(n))
     } else {
         Err(ErrorKind::Num)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::calls_volatile;
+
+    #[test]
+    fn volatile_calls_are_seen_without_parsing() {
+        for f in [
+            "NOW()",
+            "1+today ( )",
+            "SUM(A1,OFFSET(B1,1,0))",
+            "_xlfn.RANDARRAY(2)",
+            "-(INDIRECT(\"A1\"))",
+        ] {
+            assert!(calls_volatile(f), "{f}");
+        }
+        for f in [
+            "A1*2",
+            "SUM(A1:A3)",
+            "(A1+B1)*2",
+            "MYNOW()",
+            "_xlfn._xlws.FILTER(A1:A3,B1:B3)",
+            "NOW",
+            "",
+        ] {
+            assert!(!calls_volatile(f), "{f}");
+        }
     }
 }

@@ -137,7 +137,7 @@ pub fn read_xlsx_with_limits(bytes: &[u8], limits: &Limits) -> Result<Workbook> 
             .find(|r| r.id == cache.rel_id && !r.external)
         {
             cache.part.clone_from(&rel.target);
-            crate::pivot::read_cache_definition(&pkg, cache, date1904);
+            crate::pivot::read_cache_definition(&pkg, cache, &wb.styles, date1904);
         }
     }
     for entry in sheet_entries {

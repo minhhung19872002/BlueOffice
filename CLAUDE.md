@@ -134,6 +134,7 @@ bo-ui (giao diện Rust tự vẽ, không phụ thuộc nền tảng: DocView, I
 bo-dwrite (DirectWrite, FaceCache) ◄─ bo-gpu-win (Direct2D: vẽ display list, PageBitmap GPU, WindowSurface swap chain) ◄─ apps/native-win · apps/desktop (gpu-preview)
 bo-render::diff (changed_region: dải thay đổi giữa hai display list) — dùng chung mọi backend
 bo-savefile (ghi tài liệu qua tệp tạm cùng thư mục rồi `ReplaceFileW`, không được thì ghi thẳng và báo; mọi chỗ lưu tài liệu trên đĩa đi qua đây) ◄─ apps/desktop/src-tauri · apps/native-win
+bo-clipboard (khay nhớ tạm hệ thống: văn bản, trang web, RTF, ảnh và định dạng riêng theo MIME qua "Web Custom Format Map" để trao đổi với bản web) ◄─ apps/desktop/src-tauri
 bo-winchrome (Win32: snap layouts trên nút phóng to tự vẽ, menu hệ thống, build Windows; ADR-0016) ◄─ apps/desktop/src-tauri
 bo-collab (Yrs: y-sync, awareness, undo cục bộ) ◄─ bo-wasm (WasmCollab)
 bo-script (BlueScript headless: QuickJS-ng/rquickjs + bundle API của packages/script, cầu engine đồng bộ) ◄─ bo-cli (`script run`)

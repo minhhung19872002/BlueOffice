@@ -224,6 +224,12 @@ export function tableDesignTab(
         label={t('tableDesign.styles')}
         load={deps.loadStyles}
         current={deps.table.style}
+        preview={(style) => ({
+          cmd: 'tableUpdate',
+          sheet: deps.sheet,
+          table: deps.table.index,
+          style,
+        })}
         onPick={(name) => deps.run(`tableDesign.style.${name}`)}
         onNone={() => deps.run('tableDesign.styleNone')}
       />

@@ -126,6 +126,8 @@ Không có trên mô hình: mục tính toán, đổi nguồn, xem chi tiết (b
    này như mọi phần khác.
 2. **Pivot cache thường** (§18.10.1.67–68) với bản ghi đã nối, `worksheetSource name` = bảng gốc, **không**
    `refreshOnLoad` — phần mềm khác hiện giá trị của báo cáo (ô của báo cáo là ô thường). Trường số đo có bản ghi trống.
+   `enableRefresh="0"`: `worksheetSource` chỉ nêu một bảng, không có các trường `Bảng[Cột]`, nên phần mềm khác làm mới
+   sẽ ra báo cáo rỗng. BlueSheet vẫn làm mới được. Việc còn mở: ghi mô hình dữ liệu để Excel tự làm mới được báo cáo.
 3. **Mô hình dữ liệu của phần mềm khác** — `xl/model/item.data`, mục custom XML của mô hình, kết nối
    `ThisWorkbookDataModel` (`xl/connections.xml`): giữ nguyên byte; `modelInfo.foreign` liệt kê (chỉ đọc).
 

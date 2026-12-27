@@ -1190,17 +1190,7 @@ pub fn equation_geometry(
     let rp = run_props(doc, &base, &para.runs.get(sp.run)?.props);
     let st = run_style(doc, fonts, &rp)?;
     let b = math_box(xml, &st, fonts)?;
-    let n = b.slots.iter().map(|s| s.0 + 1).max().unwrap_or(0);
-    let mut slots = vec![crate::math::MathSlotBox::default(); n];
-    for (id, g) in b.slots {
-        slots[id] = g;
-    }
-    Some(crate::math::EquationGeometry {
-        w: b.w,
-        asc: b.asc,
-        desc: b.desc,
-        slots,
-    })
+    Some(crate::math::EquationGeometry::of(b))
 }
 
 /// Lay out the shape / text box of drawing object `img` at index offset `at`.

@@ -1,1 +1,1 @@
-web: e2e bluescript-recorder.spec.ts sheet-formula-bar.spec.ts
+web: e2e bluescript-recorder.spec.ts

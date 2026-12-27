@@ -92,6 +92,8 @@ test('BlueDoc: a recorded macro replays on a new document', async ({ page }) => 
   // A third document: the shortcut runs it too.
   await page.getByTestId('document-view').click();
   await page.keyboard.press('Control+n');
+  await page.getByTestId('unsaved-discard').click();
+  await expect(page.getByTestId('save-state')).toHaveText('Đã lưu');
   await page.getByTestId('document-view').click();
   await page.keyboard.press('Control+Alt+j');
   await replayed(page);

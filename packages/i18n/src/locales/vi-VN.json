@@ -23403,6 +23403,7 @@
     "noSection": "Mục này không còn nữa.",
     "noObject": "Hãy chọn một đối tượng trước.",
     "noChart": "Hãy chọn một biểu đồ trước.",
+    "chartDataLocked": "Sổ tính của biểu đồ này có mật khẩu hoặc thuộc định dạng khác. Ở đây chỉ xem được dữ liệu, để không mất gì trong sổ tính đó.",
     "noStyle": "Kiểu này không còn nữa.",
     "noTheme": "Tài liệu không có chủ đề.",
     "noDocument": "Chưa mở tài liệu nào.",

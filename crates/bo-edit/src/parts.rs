@@ -326,7 +326,10 @@ impl Mover<'_> {
             let child = resolve_target(old, &r.target);
             let new = match kind(&r.rel_type) {
                 "image" | "hdphoto" => self.picture(&child),
-                "package" if ext(&child) == "xlsx" && chart_part::is_chart_name(name) => {
+                "package"
+                    if matches!(ext(&child).as_str(), "xlsx" | "xlsm" | "xlsb")
+                        && chart_part::is_chart_name(name) =>
+                {
                     book = Some(r.id.clone());
                     let n = chart_part::workbook_of(name);
                     (self.bytes)(&child).map(|b| {
@@ -379,7 +382,9 @@ impl Mover<'_> {
         let ex = chart_part::is_chartex_xml(&(self.bytes)(old)?);
         let n = self.number(&|n| {
             let c = chart_part::chart_name(n, ex);
-            vec![chart_part::workbook_of(&c), c]
+            let mut names = chart_part::workbook_parts(&c).to_vec();
+            names.push(c);
+            names
         });
         let name = chart_part::chart_name(n, ex);
         self.tree(old, &name, 0)?;

@@ -437,6 +437,8 @@ import {
   registerHomeCommands,
   type HomeDialog,
 } from './homeExtras';
+import { useShowCells } from './cellPreview';
+import { ruleOn } from './cfText';
 import type { PasteChoice } from './pasteSpecial';
 import {
   ChartDialog,
@@ -1614,6 +1616,9 @@ function SheetEditorInner({
       .catch(() => {});
   }, [host, info, sheet, revision]);
 
+  const [drawn, setDrawn] = useState(0);
+  const redraw = useCallback(() => setDrawn((n) => n + 1), []);
+  const showCells = useShowCells(host, redraw);
   useEffect(() => {
     if (!host || !glyphs || !info) return;
     const seq = ++renderSeq.current;
@@ -1651,7 +1656,8 @@ function SheetEditorInner({
       })().catch(fail);
     });
     return () => cancelAnimationFrame(frame);
-  }, [host, glyphs, cellImages, info, view, size, scale, revision, fail, platform.images]);
+    // `drawn` paints what a gallery previews.
+  }, [host, glyphs, cellImages, info, view, size, scale, revision, drawn, fail, platform.images]);
 
   const px = useCallback(
     (x: Rect | null) => x && { x: x.x * scale, y: x.y * scale, w: x.w * scale, h: x.h * scale },
@@ -3664,12 +3670,13 @@ function SheetEditorInner({
   }, [ownPaste, paste]);
 
   /** One command per range of the selection, as one undo step when there are several. */
+  const onRanges = useCallback(
+    (make: (range: SheetRange) => SheetCommand) => oneStep(allRanges.map((r) => make(toRange(r)))),
+    [allRanges],
+  );
   const onAllRanges = useCallback(
-    (make: (range: SheetRange) => SheetCommand) => {
-      const cmds = allRanges.map((r) => make(toRange(r)));
-      return exec(cmds.length === 1 ? cmds[0]! : { cmd: 'batch', cmds });
-    },
-    [exec, allRanges],
+    (make: (range: SheetRange) => SheetCommand) => exec(onRanges(make)),
+    [exec, onRanges],
   );
 
   const formatSel = useCallback(
@@ -8273,16 +8280,8 @@ function SheetEditorInner({
                       onQuick={(rule) =>
                         setDialog({ kind: 'home', open: { kind: 'cfQuick', rule } })
                       }
-                      onRule={(rule) => {
-                        const ranges = state.ranges.map(toRange);
-                        void exec({
-                          cmd: 'addCf',
-                          sheet,
-                          range: ranges[ranges.length - 1]!,
-                          more: ranges.slice(0, -1),
-                          rule,
-                        });
-                      }}
+                      preview={(rule) => ruleOn(sheet, state.ranges, rule)}
+                      onRule={(rule) => void exec(ruleOn(sheet, state.ranges, rule))}
                       onNew={(start) =>
                         setDialog({
                           kind: 'home',
@@ -8313,6 +8312,11 @@ function SheetEditorInner({
                   <TableStyleGrid
                     load={loadTableStyles}
                     current={state?.table?.style ?? undefined}
+                    preview={(style) =>
+                      state?.table
+                        ? { cmd: 'tableUpdate', sheet, table: state.table.index, style }
+                        : null
+                    }
                     onPick={(name) => {
                       close();
                       // In a table: its new style; elsewhere the cells become a table with it.
@@ -8805,6 +8809,7 @@ function SheetEditorInner({
           return {
             id: n,
             label: t(`sheetEditor.cellStyle.${n.replace(/\s/g, '')}`),
+            live: { cmd: 'cellStyle', sheet, range: toRange(r), name: n },
             preview: (
               <span
                 className={styles.stylePreview}
@@ -8885,6 +8890,7 @@ function SheetEditorInner({
   return (
     <SheetRoot
       colors={themeColors}
+      showCells={showCells}
       app="sheet"
       mode={theme}
       // `bo-root`: the shared theme rules (focus ring of every control, WCAG 2.4.7) apply here too.
@@ -10697,6 +10703,14 @@ function SheetEditorInner({
           none={menu.kind === 'fillColor' ? 'noColor' : 'automatic'}
           value={(menu.kind === 'fillColor' ? fmt?.fillColor : fmt?.fontColor) || null}
           onClose={() => setMenu(null)}
+          preview={(c) =>
+            onRanges((range) => ({
+              cmd: 'format',
+              sheet,
+              range,
+              patch: menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c },
+            }))
+          }
           onPick={(c) => {
             void formatSel(menu.kind === 'fillColor' ? { fillColor: c } : { fontColor: c });
             // The split button applies this colour next time.

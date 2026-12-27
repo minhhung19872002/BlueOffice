@@ -4,6 +4,7 @@
  */
 import { useTranslation } from '@blueoffice/i18n';
 import type { CfIconSpec, CfvoSpec, DataBarOptions, IconSetOptions } from '@blueoffice/platform';
+import { SheetColorDrop } from './themeColor';
 import styles from './SheetEditor.module.css';
 import css from './cfRules.module.css';
 
@@ -85,15 +86,16 @@ export function ColorField({
   testId?: string;
 }) {
   return (
-    <label>
-      {label}
-      <input
-        type="color"
-        data-testid={testId}
-        value={`#${value}`}
-        onChange={(e) => onChange(e.target.value.slice(1).toUpperCase())}
+    <div className={css.color}>
+      <span aria-hidden="true">{label}</span>
+      <SheetColorDrop
+        kind="plain"
+        label={label}
+        value={value}
+        testId={testId ?? 'cf-color'}
+        onChange={(c) => c && onChange(c)}
       />
-    </label>
+    </div>
   );
 }
 

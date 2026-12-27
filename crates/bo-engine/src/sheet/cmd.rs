@@ -283,6 +283,13 @@ pub enum SheetCommand {
         /// Inspector categories.
         categories: Vec<crate::inspect::Category>,
     },
+    /// Draws the cells as after `edit`, a change of their look, until the next edit; without
+    /// `edit` as they are. Nothing is changed. `{ shown }`.
+    Preview {
+        /// The change to show.
+        #[serde(default)]
+        edit: Option<Box<SheetCommand>>,
+    },
     /// Language of the interface (`en-US`, `vi-VN`): the names given to new tables and to
     /// their columns without a header, the labels of reports. Not part of the workbook.
     SetUiLanguage {
@@ -991,6 +998,13 @@ pub enum SheetCommand {
         col: u32,
         /// The formats, with a number to show instead of the cell's value.
         items: Vec<super::format_cmd::NumberSample>,
+    },
+    /// Takes own number formats out of the workbook; cells that had one show General.
+    DropNumberFormats {
+        /// 0-based sheet index the command comes from.
+        sheet: usize,
+        /// Format codes (§18.8.30 `numFmt/@formatCode`); built-in ones stay.
+        codes: Vec<String>,
     },
     /// Formats a selection from the Format Cells dialog in one step: only what is given
     /// changes.
@@ -3466,6 +3480,7 @@ impl SheetEngine {
             } => wb.sheets.iter().try_for_each(|s| check(s, A::FormatCells)),
             C::Format { sheet, .. }
             | C::SetRangeFormat { sheet, .. }
+            | C::DropNumberFormats { sheet, .. }
             | C::Borders { sheet, .. }
             | C::CellStyle { sheet, .. }
             | C::ClearFormats { sheet, .. }
@@ -3769,6 +3784,7 @@ impl SheetEngine {
         let locale = self.locale;
         self.guard(&cmd)?;
         match cmd {
+            C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
             C::SetUiLanguage { language, numbers } => {
                 if numbers {
                     self.set_locale(&language);
@@ -5547,6 +5563,7 @@ impl SheetEngine {
                 col,
                 items,
             } => self.number_samples(sheet, row, col, &items),
+            C::DropNumberFormats { sheet, codes } => self.drop_number_formats(sheet, &codes),
             C::SetRangeFormat {
                 sheet,
                 ranges,

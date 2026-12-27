@@ -59,10 +59,14 @@
 }
 
 .types button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   width: 100%;
-  min-height: 24px;
-  padding: 2px 8px;
+  min-height: 27px;
+  padding: 2px 6px;
   border: 0;
+  border-bottom: 1px solid var(--bo-border);
   background: none;
   color: inherit;
   font: inherit;
@@ -70,13 +74,22 @@
   cursor: pointer;
 }
 
+/* A small arrow before each kind. */
+.types button::before {
+  border: 3.5px solid transparent;
+  border-left: 6px solid currentColor;
+  border-right: 0;
+  content: '';
+}
+
 .types button[aria-checked='true'] {
-  background: var(--bo-active);
+  background: #0067c0;
+  color: #fff;
 }
 
 .types button:focus-visible {
-  outline: 2px solid var(--bo-focus);
-  outline-offset: -2px;
+  outline: 1px dotted #fff;
+  outline-offset: -3px;
 }
 
 .body {

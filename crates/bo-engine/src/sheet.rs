@@ -58,6 +58,7 @@ mod paste_opts;
 mod pivot_cmd;
 mod places;
 mod png;
+mod preview_cmd;
 mod print;
 mod print_cmd;
 mod print_job;
@@ -737,6 +738,8 @@ pub struct SheetEngine {
     pub(crate) pdf_export: bo_pdf::ExportChoices,
     /// Bytes of Get & Transform sources provided by the host (SHEET-PQ-001).
     query_sources: query_cmd::QuerySources,
+    /// The cells as the grid shows them while a gallery is pointed at.
+    preview: Option<preview_cmd::Preview>,
 }
 
 impl Default for SheetEngine {
@@ -4262,6 +4265,7 @@ impl SheetEngine {
             print_cache: crate::print::PreviewCache::default(),
             pdf_export: bo_pdf::ExportChoices::default(),
             query_sources: query_cmd::QuerySources::default(),
+            preview: None,
         }
     }
 
@@ -4734,6 +4738,7 @@ impl SheetEngine {
     }
 
     fn invalidate(&mut self, sheet: Option<usize>) {
+        self.preview = None;
         // The print layout follows every change of the display one.
         self.print_geometry.clear();
         if let Some(i) = sheet {
@@ -4766,6 +4771,13 @@ impl SheetEngine {
 
     /// Display list of the visible part of a sheet.
     pub fn render(&mut self, req: &ViewRequest) -> Result<PageList> {
+        self.swap_preview();
+        let page = self.render_shown(req);
+        self.swap_preview();
+        page
+    }
+
+    fn render_shown(&mut self, req: &ViewRequest) -> Result<PageList> {
         self.refresh_drawings();
         let drawings = self.live_drawings();
         self.geometry(req.sheet)?;
@@ -5459,6 +5471,7 @@ impl SheetEngine {
     }
 
     fn push_undo(&mut self, e: UndoEntry) {
+        self.preview = None;
         self.undo.push(e);
         self.redo.clear();
     }

@@ -1151,6 +1151,8 @@ export type SheetCommand =
    * Language of the interface: names of new tables and of their unnamed columns, labels of
    * reports; `numbers`: the separators and date patterns follow it too.
    */
+  /** Draws the cells as after `edit` (their look), nothing is changed: `{ shown }`. */
+  | { cmd: 'preview'; edit: SheetCommand | null }
   | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
@@ -1383,6 +1385,8 @@ export type SheetCommand =
       items: { code: string; value?: number }[];
     }
   /** Format Cells in one step → `{ ok }`. */
+  /** Own number formats leave the workbook, cells that had one show General. */
+  | { cmd: 'dropNumberFormats'; sheet: number; codes: string[] }
   | {
       cmd: 'setRangeFormat';
       sheet: number;

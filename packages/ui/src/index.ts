@@ -355,6 +355,7 @@ export {
   WARP_PRESETS,
   allEffectIds,
   effectIds,
+  rotationThumb,
   effectOpOf,
   type EffectLabel,
   type EffectOp,

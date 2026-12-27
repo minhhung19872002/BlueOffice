@@ -81,6 +81,7 @@ pub mod table;
 pub mod table_cmds;
 pub mod tabs;
 pub mod text;
+pub mod text_fx;
 pub mod textures;
 mod theme_media;
 mod to_smartart;
@@ -4495,6 +4496,11 @@ impl Engine {
         // Table Design and Table Layout.
         if let Some(tc) = table_cmds::TableCommand::parse(json) {
             let r = self.slide_table_command(&tc?)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
+        // Text effects and ready-made looks of shapes.
+        if let Some(tc) = text_fx::TextFxCommand::parse(json) {
+            let r = self.slide_text_fx_command(&tc?)?;
             return Ok(serde_json::to_string(&r).unwrap_or_default());
         }
         // Grid and guides.

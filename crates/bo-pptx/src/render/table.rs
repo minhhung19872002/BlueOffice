@@ -172,6 +172,7 @@ pub fn table_cell_text_geometry(
         rels: &[],
         followed: &[],
         upright: false,
+        whole: false,
     };
     let turn = turn_of(&props);
     let rect = turn.rect([0.0, 0.0, w, h]);
@@ -467,6 +468,7 @@ pub(super) fn draw_table(
         rels: cx.rels,
         followed: &cx.opts.followed,
         upright: false,
+        whole: false,
     };
     let stack = table_text_stack(cx.pres, cx.level);
     for (r, c, w, h, props, _) in &cells {

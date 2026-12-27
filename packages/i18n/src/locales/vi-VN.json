@@ -24314,5 +24314,23 @@
     "new": "Mới",
     "current": "Hiện tại",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "slideEffects": {
+    "options": "Tuỳ chọn {{name}}…",
+    "onPath": "Theo đường",
+    "bent": "Uốn",
+    "preset": "Mẫu sẵn",
+    "noPreset": "Không dùng mẫu",
+    "look": "Mẫu {{n}}",
+    "outer": "Bên ngoài",
+    "noShadow": "Không đổ bóng",
+    "noGlow": "Không phát sáng",
+    "noSoftEdges": "Không làm mềm cạnh",
+    "variations": "Các kiểu",
+    "bevel": "Vát cạnh",
+    "parallel": "Song song",
+    "oblique": "Xiên",
+    "transform": "Biến dạng",
+    "textEffects": "Hiệu ứng chữ"
   }
 }

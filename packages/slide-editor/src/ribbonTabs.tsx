@@ -6,14 +6,7 @@ import type {
   SlideEditResult,
   SlidePaintColor,
 } from '@blueoffice/platform';
-import {
-  Icon,
-  Popover,
-  ShapeEffectsMenu,
-  type RibbonGroup,
-  type RibbonItem,
-  type RibbonTab,
-} from '@blueoffice/ui';
+import { Icon, Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
@@ -29,6 +22,7 @@ import type { SmartArtPreviewLoader } from '@blueoffice/editor';
 import { COLOR_MODES, type ColorMode } from './colorMode';
 import { CASE_MODES } from './editing';
 import { ShapeColorMenu, type PaletteLoader } from './format/ShapeColorMenu';
+import { EffectsMenu } from './fxMenus';
 import { BulletMenu } from './bullets';
 import styles from './ribbonTabs.module.css';
 import { type MasterState } from './masterView';
@@ -1023,11 +1017,7 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
             labelled: true,
             enabled: !!state.isShape || !!state.mergeable,
             menuContent: (close) => (
-              <ShapeEffectsMenu
-                label={(key, vars) => t(`shapeEffects.${key}`, vars)}
-                exec={exec}
-                close={close}
-              />
+              <EffectsMenu c={c} of={state.isPicture ? 'picture' : 'shape'} close={close} />
             ),
           }),
         ],

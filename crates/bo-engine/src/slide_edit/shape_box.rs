@@ -54,6 +54,14 @@ pub struct ShapeFormat {
     pub rotation3d: Option<String>,
     /// Its 3-D look.
     pub three_d: super::solid::ThreeD,
+    /// Effects of its text: those of the first letters.
+    pub text_effects: Vec<PaintEffect>,
+    /// 3-D look of its text.
+    pub text_three_d: super::solid::ThreeD,
+    /// Camera of its text, when it is not the front one.
+    pub text_rotation3d: Option<String>,
+    /// It is a table: `text` is that of its cells.
+    pub table: bool,
     /// The shape can be filled (not a picture, a table, …).
     pub fillable: bool,
     /// It can have an outline and effects of its own.
@@ -107,7 +115,12 @@ fn text_paint(pres: &Presentation, slide: usize, s: &Shape, cx: &ColorContext<'_
 }
 
 /// What the Format Shape pane shows of the selection.
-pub fn shape_format(pres: &Presentation, sel: &SlideSel) -> Option<ShapeFormat> {
+/// The text is that of the shape, or of the first of the selected cells of a table.
+pub fn shape_format(
+    pres: &Presentation,
+    sel: &SlideSel,
+    cells: Option<super::table::TableSel>,
+) -> Option<ShapeFormat> {
     let id = *sel.ids.first()?;
     let placed = place_slide(pres, sel.slide);
     let p = find(&placed, id)?;
@@ -162,6 +175,30 @@ pub fn shape_format(pres: &Presentation, sel: &SlideSel) -> Option<ShapeFormat> 
         let cam = scene.xml.elements().find(|e| e.local() == "camera")?;
         cam.attr("prst").map(str::to_owned)
     });
+    let cell = match node {
+        ShapeNode::Frame(_) => super::table_cmds::cells_of(pres, sel, cells)
+            .and_then(|s| super::table_cmds::first_text(pres, sel.slide, s)),
+        _ => None,
+    };
+    let look = super::text_fx::read(
+        shape.and_then(|s| s.text.as_ref()).or(cell.as_ref()),
+        &plain,
+    );
+    let cell_paint = cell.as_ref().map(|tb| {
+        let rp = super::text_fx::first_run(tb);
+        // Text without a colour of its own has that of the table style; the pane shows black.
+        let auto = Fill::Solid(bo_model::slide::Color::srgb(0));
+        let own = rp.and_then(|r| r.fill.as_ref()).unwrap_or(&auto);
+        let line = rp.and_then(|r| r.line.as_ref());
+        TextPaint {
+            fill: read_fill(Some(own), &plain),
+            line: read_line(
+                line,
+                None,
+                read_fill(line.and_then(|l| l.fill.as_ref()), &plain),
+            ),
+        }
+    });
     Some(ShapeFormat {
         id,
         b: ShapeBox {
@@ -176,10 +213,15 @@ pub fn shape_format(pres: &Presentation, sel: &SlideSel) -> Option<ShapeFormat> 
         effects: read_effects(props.and_then(|p| p.effects.as_ref()), style, &plain),
         text: shape
             .filter(|s| s.text.is_some())
-            .map(|s| text_paint(pres, sel.slide, s, &plain)),
+            .map(|s| text_paint(pres, sel.slide, s, &plain))
+            .or(cell_paint),
         text_box: shape.map(|s| read_text_box(&effective_body(&chain(pres, level, s)))),
         rotation3d: camera.filter(|c| c != "orthographicFront"),
         three_d: super::solid::read(props, &plain),
+        text_effects: look.effects,
+        text_three_d: look.three_d,
+        text_rotation3d: look.camera,
+        table: cell.is_some(),
         fillable: shape.is_some(),
         lineable: props.is_some(),
         descr: node

@@ -228,7 +228,7 @@ const SP3D: [&str; 5] = [
 ];
 
 /// `to` applied to the properties of one shape.
-fn apply(p: &mut ShapeProps, to: &ThreeD) -> R<()> {
+pub(super) fn apply(p: &mut ShapeProps, to: &ThreeD) -> R<()> {
     let mut sp = find(p, "a:sp3d")
         .cloned()
         .unwrap_or_else(|| XmlElement::new("a:sp3d"));

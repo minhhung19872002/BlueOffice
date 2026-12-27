@@ -24,6 +24,7 @@ const EMU_PT: f64 = 12_700.0;
 pub mod flat;
 mod picture;
 pub mod table;
+mod text3d;
 
 use table::{draw_table, styled_text};
 
@@ -1946,6 +1947,15 @@ fn draw_shape_text(
     let (bp, rect) = (turn.body(&bp), turn.rect(geom.text_rect));
     let aff = aff.then_turn(turn);
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
+    // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
+    // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
+    let warp = ch.iter().find_map(|s| {
+        s.text
+            .as_ref()
+            .and_then(|t| crate::wordart::warp_of(&t.body_pr))
+    });
+    // §21.1.2.1.1: the text as a solid.
+    let solid = text3d::solid(ch);
     let env = TextEnv {
         theme: cx.theme,
         colors: cx.colors(None),
@@ -1954,24 +1964,19 @@ fn draw_shape_text(
         rels: cx.rels,
         followed: &cx.opts.followed,
         upright: false,
+        whole: warp.is_some() || solid.is_some(),
     };
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
     let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
     bullet_pictures(cx, &mut cmds, images);
-    // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
-    // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
-    let warp = ch.iter().find_map(|s| {
-        s.text
-            .as_ref()
-            .and_then(|t| crate::wordart::warp_of(&t.body_pr))
-    });
+    let whole = env.whole;
     if let Some(w) = warp {
         let bx = crate::wordart::inner_box(rect, &bp);
         crate::wordart::apply_warp(&mut cmds, fonts, bx, &w);
     }
     // §21.1.2.3.9 rPr ln / gradFill / pattFill / blipFill of WordArt runs.
-    let cmds = crate::wordart::finish(
+    let mut cmds = crate::wordart::finish(
         cmds,
         &fx,
         |f, segs, ink, o| {
@@ -2008,6 +2013,18 @@ fn draw_shape_text(
             }
         },
     );
+    if let Some(d) = &solid {
+        let middle = geom.bounds().map_or((0.0, 0.0), |[x0, y0, x1, y1]| {
+            (f64::midpoint(x0, x1), f64::midpoint(y0, y1))
+        });
+        let side = d.extrusion_color.as_ref().map(|c| cx.color(c, None));
+        cmds = text3d::draw(d, turn, middle, side, fonts, cmds);
+    }
+    if whole {
+        if let Some(r) = text3d::reflection(tb) {
+            cmds = text3d::reflect(&r, cmds);
+        }
+    }
     wrap_transform(aff, cmds, out);
 }
 
@@ -2047,6 +2064,7 @@ pub fn shape_text_geometry(
         rels: &[],
         followed: &[],
         upright: false,
+        whole: false,
     };
     let (bp, rect) = (turn.body(&bp), turn.rect(geom.text_rect));
     let mut g = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);
@@ -2312,6 +2330,7 @@ fn draw_chart_frame(
         rels: cx.rels,
         followed: &cx.opts.followed,
         upright: false,
+        whole: false,
     };
     let stack = TextStyleStack::default();
     let color = |c: Option<&ChartColor>, i: usize| -> Rgba {
@@ -2541,6 +2560,7 @@ pub fn notes_text(
         rels: &notes.info.rels,
         followed: &[],
         upright: false,
+        whole: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];
     let geom = crate::text_layout::text_geometry(tb, &bp, &stack, rect, &env, fonts);

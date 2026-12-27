@@ -24314,5 +24314,23 @@
     "new": "New",
     "current": "Current",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "slideEffects": {
+    "options": "{{name}} Options…",
+    "onPath": "Follow Path",
+    "bent": "Warp",
+    "preset": "Preset",
+    "noPreset": "No Presets",
+    "look": "Preset {{n}}",
+    "outer": "Outer",
+    "noShadow": "No Shadow",
+    "noGlow": "No Glow",
+    "noSoftEdges": "No Soft Edges",
+    "variations": "Variations",
+    "bevel": "Bevel",
+    "parallel": "Parallel",
+    "oblique": "Oblique",
+    "transform": "Transform",
+    "textEffects": "Text Effects"
   }
 }

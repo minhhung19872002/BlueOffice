@@ -337,12 +337,31 @@ fn has_block_mark(p: &Paragraph) -> bool {
     })
 }
 
+/// An equation in the linear form (Unicode Technical Note #28), as other programs read it.
+pub(crate) fn math_text(xml: &str) -> String {
+    bo_math::read::from_omml(xml).map_or_else(String::new, |n| bo_math::linear::to_linear(&n))
+}
+
+/// Text of a paragraph, its equations in the linear form.
+fn para_text(p: &Paragraph) -> String {
+    let mut out = String::new();
+    for r in p.runs.iter().filter(|r| r.props.del.is_none()) {
+        for c in &r.content {
+            match c {
+                RunContent::Markup(m) if is_math_xml(&m.xml) => out.push_str(&math_text(&m.xml)),
+                c => c.push_text(&mut out),
+            }
+        }
+    }
+    out
+}
+
 /// Text of blocks: a line per paragraph and per table row, the cells of a row between tabs.
 pub(crate) fn plain(blocks: &[Block]) -> String {
     let mut lines: Vec<String> = Vec::new();
     for b in blocks {
         match b {
-            Block::Paragraph(p) => lines.push(p.plain_text()),
+            Block::Paragraph(p) => lines.push(para_text(p)),
             Block::Table(t) => lines.extend(t.rows.iter().map(|r| {
                 let cells: Vec<String> = r.cells.iter().map(|c| plain(&c.blocks)).collect();
                 cells.join("\t")

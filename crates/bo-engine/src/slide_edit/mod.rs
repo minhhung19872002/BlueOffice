@@ -3527,6 +3527,29 @@ fn cmd_move_slide(tx: &mut Tx<'_>, sel: &mut SlideSel, from: usize, to: usize) -
     Ok(())
 }
 
+/// The part of the notes master (§19.3.1.27); a deck without one gets one.
+fn notes_master(tx: &mut Tx<'_>) -> R<String> {
+    if let Some(m) = build::notes_master(tx.pres) {
+        return Ok(m);
+    }
+    let nm = build::new_notes_master(tx.pres).ok_or(EditError::Refused("build"))?;
+    let at = tx.pres.parts.len();
+    tx.op(SlideOp::Parts {
+        index: at,
+        remove: vec![],
+        insert: nm.parts,
+    })?;
+    let before = ops::PresFields::of(tx.pres);
+    let mut after = before.clone();
+    after.rels.push(nm.rel);
+    after.extra.push(bo_pptx::presentation_extra(nm.id_list));
+    tx.op(SlideOp::Pres {
+        before: Box::new(before),
+        after: Box::new(after),
+    })?;
+    Ok(nm.master)
+}
+
 fn cmd_set_notes(tx: &mut Tx<'_>, slide: usize, value: &str) -> R<()> {
     let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
     if let Some(notes) = &s.notes {
@@ -3550,26 +3573,7 @@ fn cmd_set_notes(tx: &mut Tx<'_>, slide: usize, value: &str) -> R<()> {
     if value.is_empty() {
         return Ok(());
     }
-    let master = if let Some(m) = build::notes_master(tx.pres) {
-        m
-    } else {
-        let nm = build::new_notes_master(tx.pres).ok_or(EditError::Refused("build"))?;
-        let at = tx.pres.parts.len();
-        tx.op(SlideOp::Parts {
-            index: at,
-            remove: vec![],
-            insert: nm.parts,
-        })?;
-        let before = ops::PresFields::of(tx.pres);
-        let mut after = before.clone();
-        after.rels.push(nm.rel);
-        after.extra.push(bo_pptx::presentation_extra(nm.id_list));
-        tx.op(SlideOp::Pres {
-            before: Box::new(before),
-            after: Box::new(after),
-        })?;
-        nm.master
-    };
+    let master = notes_master(tx)?;
     let notes = build::notes(tx.pres, &master, value).ok_or(EditError::Refused("build"))?;
     tx.fields(slide, |f| f.notes = Some(notes))?;
     Ok(())
@@ -4348,6 +4352,12 @@ fn paste_slides_from(
     if slides.is_empty() {
         return refuse("noSlide");
     }
+    // Speaker notes go with their slide.
+    let notes_master = if slides.iter().any(|s| s.notes.is_some()) {
+        Some(notes_master(tx)?)
+    } else {
+        None
+    };
     let before = ops::PresFields::of(tx.pres);
     let mut after = before.clone();
     let mut carrier = PartCarrier {
@@ -4360,7 +4370,6 @@ fn paste_slides_from(
     let mut layouts: Vec<(usize, usize)> = Vec::new();
     let mut masters: Vec<(usize, usize)> = Vec::new();
     let mut themes: Vec<(usize, usize)> = Vec::new();
-    let notes_master = build::notes_master(tx.pres);
     // New part names of the pasted slides (slide → slide hyperlinks among them).
     let slide_names: Vec<(String, String)> = slides
         .iter()
@@ -4469,7 +4478,7 @@ fn paste_slides_from(
         d.layout = layout;
         d.slide_id = 0;
         d.pres_rel_id = String::new();
-        // Notes: kept when the deck has a notes master (§19.3.1.28), linked to it.
+        // Notes (§19.3.1.26) are linked to the notes master of this deck.
         d.notes = match (&d.notes, &notes_master) {
             (Some(n), Some(nm)) => {
                 let mut n = n.clone();

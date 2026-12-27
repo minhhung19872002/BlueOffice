@@ -15,7 +15,9 @@ use super::ops::{OpError, Tx};
 use super::{next_shape_id, Outcome, SlideEditResult, SlideSel, R};
 use crate::{EngineError, Result};
 pub use bo_drawingml::ink::EraseMode;
-use bo_drawingml::ink::{tips, InkDoc, NewStroke, Placement, Tip, Trace, CONTENT_TYPE, REL_TYPE};
+use bo_drawingml::ink::{
+    tips, Brush, InkDoc, NewStroke, Placement, Tip, Trace, CONTENT_TYPE, REL_TYPE,
+};
 use bo_model::slide::{Presentation, Rel, ShapeNode};
 use serde::{Deserialize, Serialize};
 
@@ -184,6 +186,16 @@ pub struct InkStrokeOut {
     pub highlighter: bool,
     /// Rectangular tip.
     pub rect_tip: bool,
+    /// Width and height of a rectangular tip as parts of the width of a point (the longer is 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tip: Option<[f64; 2]>,
+}
+
+/// [`InkStrokeOut::tip`] of a brush, from the half axes of its first point.
+pub(crate) fn tip_parts(brush: &Brush, first: Option<(f64, f64)>) -> Option<[f64; 2]> {
+    let (rx, ry) = first.filter(|_| brush.tip == Tip::Rectangle)?;
+    let long = rx.max(ry);
+    (long > 0.0).then(|| [rx / long, ry / long])
 }
 
 /// An ink object found on a slide.
@@ -289,6 +301,7 @@ pub(super) fn stroke_out(o: &Obj, t: &Trace) -> InkStrokeOut {
         opacity: t.brush.opacity(),
         highlighter: t.brush.is_highlighter(),
         rect_tip: t.brush.tip == Tip::Rectangle,
+        tip: tip_parts(&t.brush, o.slide_tips(t).first().map(|p| (p.rx, p.ry))),
     }
 }
 

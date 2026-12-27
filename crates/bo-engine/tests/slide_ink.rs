@@ -302,6 +302,10 @@ fn ink_from_a_file_is_drawn_edited_and_kept() {
     assert_eq!(st[0]["times"][2], 20.0);
     assert_eq!(st[1]["highlighter"], true);
     assert_eq!(st[1]["rectTip"], true);
+    let tip = st[1]["tip"].as_array().unwrap();
+    assert!((tip[1].as_f64().unwrap() - 1.0).abs() < 1e-9, "{tip:?}");
+    assert!(tip[0].as_f64().unwrap() < 1.0, "{tip:?}");
+    assert!(st[0].get("tip").is_none());
     assert!(close(num(&st[1]["opacity"]), 0.4, 1e-9));
     // The backdrop leaves the ink out; the slide itself draws it as two filled paths.
     let backdrop = r["backdrop"]["commands"].as_array().unwrap().len();

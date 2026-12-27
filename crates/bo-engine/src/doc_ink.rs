@@ -10,7 +10,7 @@
 
 use crate::doc_canvas::{Canvas, DocCanvas};
 use crate::edit::EditResult;
-use crate::slide_edit::ink::{InkStrokeIn, InkStrokeOut};
+use crate::slide_edit::ink::{tip_parts, InkStrokeIn, InkStrokeOut};
 use crate::slide_edit::ink_recognize::{self as rec, Fit, Pt, Recognized, ShapeKind};
 use crate::{EngineError, Result};
 use bo_drawingml::geom::Seg;
@@ -627,6 +627,7 @@ impl crate::Engine {
                         opacity: t.brush.opacity(),
                         highlighter: t.brush.is_highlighter(),
                         rect_tip: t.brush.tip == Tip::Rectangle,
+                        tip: tip_parts(&t.brush, o.page_tips(t).first().map(|p| (p.rx, p.ry))),
                     })
                     .collect(),
             })

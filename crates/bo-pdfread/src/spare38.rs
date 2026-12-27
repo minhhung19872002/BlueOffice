@@ -10,7 +10,9 @@ use std::collections::HashSet;
 fn forget(o: &mut Object, gone: &HashSet<ObjectId>) {
     let d: &mut Dictionary = match o {
         Object::Array(a) => {
-            a.iter_mut().for_each(|o| forget(o, gone));
+            for o in a {
+                forget(o, gone);
+            }
             return;
         }
         Object::Dictionary(d) => d,
@@ -26,7 +28,9 @@ fn forget(o: &mut Object, gone: &HashSet<ObjectId>) {
     for k in names {
         d.remove(&k);
     }
-    d.iter_mut().for_each(|(_, v)| forget(v, gone));
+    for (_, v) in d.iter_mut() {
+        forget(v, gone);
+    }
 }
 
 impl PdfDocument {

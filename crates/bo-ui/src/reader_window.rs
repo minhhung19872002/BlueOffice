@@ -1545,7 +1545,8 @@ impl ReaderWindow {
         };
         let stale = shown(Panel::Extra) != self.extra_panel.is_some()
             || shown(Panel::Report) != self.report_panel.is_some()
-            || self.stale25();
+            || self.stale25()
+            || self.box_stale38();
         if stale {
             self.relayout(m);
         }
@@ -1583,12 +1584,10 @@ impl ReaderWindow {
         // Search box 458 × 40 px from x 580.
         let sw = self.search_width21();
         self.search = match self.look.search_in_tabs {
-            Some([right, y, sw, sh]) => [
-                w - self.ox18(right) - self.px(sw),
-                self.ox18(y),
-                self.px(sw),
-                self.px(sh),
-            ],
+            Some([right, y, sw, sh]) => {
+                let sw = self.px(sw) + self.box_more38();
+                [w - self.ox18(right) - sw, self.ox18(y), sw, self.px(sh)]
+            }
             None => [
                 self.ox18(464.0),
                 (tc - self.px(16.0)).round(),

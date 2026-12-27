@@ -98,6 +98,8 @@ fn a_review_goes_through_a_shared_folder() {
     let folder = Folder::new();
     let mut an = window(1);
     "An".clone_into(&mut an.r.author);
+    an.run("nothing", &Fixed);
+    assert!(an.r.enabled("share.sharedReview") && an.r.enabled("share.tracker"));
     an.run("share.sharedReview", &Fixed);
     an.form8_button("ok");
     assert!(told(&mut an).contains("Choose a folder"));

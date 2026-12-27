@@ -2181,6 +2181,7 @@ impl EditorWindow {
             ("conv.templateMenu", true),
             ("prot.batchEncrypt", true),
             ("share.tracker", true),
+            ("share.sharedReview", doc),
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),

@@ -23,6 +23,22 @@ impl ReaderWindow {
         Some(AT.map(|x| [s[0] + s[2] - self.px(x) - w / 2.0, s[1], w, s[3]]))
     }
 
+    /// How much wider the box is while there are words in it: 200 instead of 113 px at 125 %.
+    pub(crate) fn box_more38(&self) -> f32 {
+        if self.profile.is_none() || self.search_text.is_empty() {
+            return 0.0;
+        }
+        self.px(69.6)
+    }
+
+    /// Whether the box is not as wide as its words want it.
+    pub(super) fn box_stale38(&self) -> bool {
+        let Some([_, _, w, _]) = self.look.search_in_tabs else {
+            return false;
+        };
+        self.search[2] > 0.0 && (self.search[2] - self.px(w) - self.box_more38()).abs() > 0.5
+    }
+
     /// Width of the box its words may take.
     pub(super) fn box_room38(&self) -> f32 {
         let s = self.search;

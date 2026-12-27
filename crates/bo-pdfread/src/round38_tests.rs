@@ -379,7 +379,7 @@ fn a_deleted_picture_leaves_the_file_and_comes_back_with_undo() {
     d.rotate_pages(&[0], 1).expect("turns");
     assert!(!has(&d.save().expect("saves"), b"SECRET"));
     assert!(!has(
-        &d.save_full(SaveOptions::default()).expect("saves"),
+        &d.save_full(crate::SaveOptions::default()).expect("saves"),
         b"SECRET"
     ));
     // Undo does.
@@ -392,4 +392,33 @@ fn a_deleted_picture_leaves_the_file_and_comes_back_with_undo() {
     let mut d = pictures();
     delete(&mut d, 0);
     assert!(has(&d.save().expect("saves"), b"SHARED"));
+}
+
+#[test]
+fn a_filled_field_names_the_fonts_of_the_form() {
+    let form = || {
+        doc(&[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 0 Tf 0 g) \
+             /DR << /Font << /Helv 5 0 R >> >> >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (f) /DA (/Helv 9 Tf 0 g) \
+             /Rect [10 50 190 70] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        ])
+    };
+    let fill = |text: &str| {
+        let mut d = form();
+        let f = d.form_fields().remove(0);
+        d.set_field_text(&f, text).expect("filled");
+        let out = d.save().expect("saves");
+        let mut d = PdfDocument::open(out.clone(), standard_fonts()).expect("opens");
+        let p = d.render(0, RenderOptions::default()).expect("renders");
+        let said: String = p.chars.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(said, text);
+        out.len()
+    };
+    assert!(fill("Plain text") < 4_000);
+    // Letters the font may not have come with a typeface of ours.
+    assert!(fill("Tiếng Việt") > 50_000);
 }

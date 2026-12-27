@@ -1182,7 +1182,7 @@ impl EditorWindow {
         let px = |v: f32| (v * s).round();
         let (w, _) = self.window_size();
         // 125 %, against a 1500 px window: x 1167–1278, y 41–69.
-        let find_x = w - self.r.ox18(38.4) - px(90.4);
+        let find_x = w - self.r.ox18(38.4) - px(90.4) - self.r.box_more38();
         [
             find_x - px(56.8) - px(89.6),
             self.r.ox18(40.0),

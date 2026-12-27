@@ -2140,11 +2140,13 @@ impl SlideWindow {
             "colors" => self.view.run_master(MasterCommand::ThemeVariant {
                 colors: Some(v.to_owned()),
                 fonts: None,
+                ground: None,
                 all: true,
             }),
             "fonts" => self.view.run_master(MasterCommand::ThemeVariant {
                 colors: None,
                 fonts: Some(v.to_owned()),
+                ground: None,
                 all: true,
             }),
             "size" => {

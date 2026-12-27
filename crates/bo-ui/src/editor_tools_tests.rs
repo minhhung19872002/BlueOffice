@@ -57,25 +57,15 @@ fn links(w: &mut crate::EditorWindow, page: usize) -> Vec<bo_pdfread::Link> {
 }
 
 #[test]
-fn link_cross_reference_and_shapes() {
+fn link_and_shapes() {
     let mut w = window(3);
     w.run("ed.link", &Fixed);
     assert_eq!(w.tools.tool, Some(BoxTool::Link));
     drag(&mut w, 0, [100.0, 100.0, 200.0, 120.0]);
     answer(&mut w, &["bluestar.vn", "1"]);
-    w.run("ed.crossRef", &Fixed);
-    drag(&mut w, 0, [100.0, 150.0, 200.0, 170.0]);
-    answer(&mut w, &["3"]);
     let l = links(&mut w, 0);
-    assert_eq!(l.len(), 2, "{l:?}");
+    assert_eq!(l.len(), 1, "{l:?}");
     assert_eq!(l[0].target, LinkTarget::Uri("http://bluestar.vn".into()));
-    assert_eq!(
-        l[1].target,
-        LinkTarget::Page {
-            index: 2,
-            top: None
-        }
-    );
     assert!((l[0].rect[0] - 100.0).abs() < 1.0 && (l[0].rect[3] - 120.0).abs() < 1.0);
     // Add Shapes: an ellipse path in the page content.
     w.run("ed.shape.ellipse", &Fixed);

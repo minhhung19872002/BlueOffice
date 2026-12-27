@@ -3,7 +3,7 @@ use super::Device;
 use crate::{Bitmap, PageImage, TextRendering};
 use bo_render::{BlendMode, Command, PageList, Paint, PathSeg, Rgba, SoftMask, Stroke};
 use bo_text::{FaceId, FontManager};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem::ManuallyDrop;
 use windows::core::Interface;
 use windows::Win32::Graphics::Direct2D::Common::{
@@ -308,6 +308,16 @@ fn key(c: &Command) -> usize {
     std::ptr::from_ref(c) as usize
 }
 
+/// A soft mask of the page being drawn and the transform it is drawn with.
+type MaskKey = (usize, [u32; 6]);
+
+fn mask_key(m: &SoftMask, t: &Matrix3x2) -> MaskKey {
+    (
+        std::ptr::from_ref(m) as usize,
+        [t.M11, t.M12, t.M21, t.M22, t.M31, t.M32].map(f32::to_bits),
+    )
+}
+
 /// A clip pushed while drawing a list, kept so it can be closed and opened again around a
 /// blended group (the backdrop copy cannot see through a layer).
 struct ClipItem {
@@ -367,6 +377,8 @@ struct Prep<'p> {
     image_bytes: usize,
     /// Groups to record (blend mode or soft mask), in list order.
     jobs: Vec<GroupJob<'p>>,
+    /// Soft masks prepared ([`mask_key`]): the groups of a page can share one by the thousand.
+    masks: HashSet<MaskKey>,
     /// Recorded groups by their `PushGroup`.
     groups: HashMap<usize, GroupImages>,
     /// Isolated groups with blend modes inside (ISO 32000-1 §11.4.5), in list order: each is
@@ -1052,6 +1064,7 @@ impl Device {
             bitmaps: HashMap::new(),
             image_bytes: 0,
             jobs: Vec::new(),
+            masks: HashSet::new(),
             groups: HashMap::new(),
             isolated_jobs: Vec::new(),
             isolated: HashMap::new(),
@@ -1115,9 +1128,16 @@ impl Device {
             // Groups with a blend mode or soft mask, innermost first (they start later).
             let jobs = std::mem::take(&mut prep.jobs);
             let recorded = (|| -> Result<(), String> {
+                let mut masks: HashMap<MaskKey, ID2D1Image> = HashMap::new();
                 for job in jobs.iter().rev() {
-                    let mask = match job.mask {
-                        Some(m) => Some(self.record_mask(m, job.transform, fonts, &prep)?),
+                    let mask = match job.mask.map(|m| (m, mask_key(m, &job.transform))) {
+                        Some((m, k)) => Some(if let Some(image) = masks.get(&k) {
+                            image.clone()
+                        } else {
+                            let image = self.record_mask(m, job.transform, fonts, &prep)?;
+                            masks.insert(k, image.clone());
+                            image
+                        }),
                         None => None,
                     };
                     let content = match job.blend {
@@ -1338,7 +1358,10 @@ impl Device {
             if let Command::PushGroup { blend, mask, .. } = command {
                 if blend.is_some() || mask.is_some() {
                     let end = group_end(commands, index).ok_or("unbalanced group")?;
-                    if let Some(m) = mask {
+                    let new = mask
+                        .as_ref()
+                        .filter(|m| prep.masks.insert(mask_key(m, &state.transform)));
+                    if let Some(m) = new {
                         let mut inner = State::new();
                         inner.transform = state.transform;
                         self.prepare(&m.commands, inner, fonts, faces, images, prep)?;

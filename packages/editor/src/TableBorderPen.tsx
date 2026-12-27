@@ -3,7 +3,7 @@ import type { TableEdit } from '@blueoffice/platform';
 import { Popover } from '@blueoffice/ui';
 import { ChevronDown, Pen } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { ColorPalette } from './FontControls';
+import { ColorPalette, cssColor } from './DocColorPalette';
 import styles from './Editor.module.css';
 
 /** The pen table borders are drawn with (§17.18.2 ST_Border, eighths of a point, RRGGBB). */
@@ -132,6 +132,13 @@ function LineList({
   );
 }
 
+/** A line weight as word processors write it: ¼, ½, 1½. */
+export function pointsText(points: number): string {
+  const whole = Math.floor(points);
+  const part = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[points - whole];
+  return part ? `${whole || ''}${part}` : String(points);
+}
+
 /** Table Design › Borders: line style, weight and pen colour. */
 export function TablePenControls({
   pen,
@@ -164,7 +171,7 @@ export function TablePenControls({
         disabled={disabled}
         value={String(pen.size)}
         lines={PEN_SIZES.map((size) => {
-          const name = `${t('docRibbon.table.points', { n: size / 8 })}`;
+          const name = `${t('docRibbon.table.points', { n: pointsText(size / 8) })}`;
           return { id: String(size), name, caption: name, style: 'single', size };
         })}
         onPick={(size) => onChange({ ...pen, size: Number(size) })}
@@ -179,7 +186,7 @@ export function TablePenControls({
           <>
             <span className={styles.penColor}>
               <Pen size={14} aria-hidden="true" />
-              <span style={{ background: pen.color ? `#${pen.color}` : 'currentColor' }} />
+              <span style={{ background: cssColor(pen.color, 'currentColor') }} />
             </span>
             <span className={styles.penName}>{t('tableBorders.penColor')}</span>
             <ChevronDown size={12} aria-hidden="true" />

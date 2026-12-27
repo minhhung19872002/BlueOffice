@@ -526,6 +526,8 @@ impl ReaderWindow {
                 "att.open" => "open",
                 "att.save" => "save",
                 "att.add" => "add",
+                "att.describe" => "describe",
+                "att.delete" => "delete",
                 "cm.expandAll" => "expandAll",
                 "cm.collapseAll" => "collapseAll",
                 "cm.prev" => "previous",

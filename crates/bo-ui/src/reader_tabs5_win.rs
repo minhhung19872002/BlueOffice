@@ -221,8 +221,8 @@ impl ReaderWindow {
             return FormFacts::default();
         };
         let doc = t.view.doc();
-        let bytes = doc.bytes();
-        let key = (bytes.as_ptr() as usize, bytes.len(), doc.edit_count());
+        let (file, len) = doc.bytes_key();
+        let key = (file, len, doc.edit_count());
         if let Some((k, v)) = self.tabs5.facts.get() {
             if k == key {
                 return v;
@@ -235,7 +235,7 @@ impl ReaderWindow {
                 && !(doc.calculation_order().is_empty() && doc.calculations().is_empty()),
             static_xfa: doc.xfa_kind() == bo_pdfread::XfaKind::Static,
             sealed: doc.sealed(),
-            signed: bytes.windows(10).any(|w| w == b"/ByteRange"),
+            signed: doc.has_signature(),
         };
         self.tabs5.facts.set(Some((key, v)));
         v

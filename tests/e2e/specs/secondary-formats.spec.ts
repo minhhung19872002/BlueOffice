@@ -247,6 +247,8 @@ test('BlueDoc opens a PDF file as a document of its text', async ({ page }) => {
     mimeType: 'application/pdf',
     buffer: pdf.bytes,
   });
+  // A PDF copy does not save the document itself: it asks before another takes its place.
+  await page.getByTestId('unsaved-discard').click();
   await expect(page.getByTestId('doc-name')).toHaveText('Báo cáo.docx');
   await expect(page.locator('.bo-page[data-page="1"]')).toHaveAttribute('data-rendered', 'true');
   // The words are in the document: its web page export has both lines.

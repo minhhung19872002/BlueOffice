@@ -45,6 +45,13 @@ impl From<Theme> for ThemeSource {
     }
 }
 
+impl ThemeSource {
+    /// The file has a background of its own for the masters.
+    pub(super) fn has_background(&self) -> bool {
+        self.background.is_some()
+    }
+}
+
 fn is_image(r: &Rel) -> bool {
     !r.external && r.rel_type.ends_with("/image")
 }

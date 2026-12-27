@@ -1,0 +1,139 @@
+/* Dialogs of conditional formatting. */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+}
+
+.preview {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 120px;
+  min-height: 40px;
+  border: 1px solid var(--bo-border);
+  font-size: 14px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.line input[type='text'] {
+  flex: 1;
+  min-width: 90px;
+}
+
+.line select,
+.line input[type='text'],
+.line input[type='number'] {
+  min-height: 24px;
+  box-sizing: border-box;
+  padding: 2px 6px;
+  border: 1px solid var(--bo-gray-9);
+  border-radius: 2px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.line input[type='number'] {
+  width: 72px;
+}
+
+.types {
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--bo-gray-9);
+  background: var(--bo-surface);
+  list-style: none;
+}
+
+.types button {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: 100%;
+  min-height: 27px;
+  padding: 2px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--bo-border);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* A small arrow before each kind. */
+.types button::before {
+  border: 3.5px solid transparent;
+  border-left: 6px solid currentColor;
+  border-right: 0;
+  content: '';
+}
+
+.types button[aria-checked='true'] {
+  background: #0067c0;
+  color: #fff;
+}
+
+.types button:focus-visible {
+  outline: 1px dotted #fff;
+  outline-offset: -3px;
+}
+
+.body {
+  min-height: 150px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--bo-border);
+  background: var(--bo-surface);
+}
+
+.scale {
+  height: 20px;
+  border: 1px solid var(--bo-border);
+}
+
+/* The points of a scale, each above its place in it. */
+.points {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.point {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 128px;
+}
+
+.point > :first-child {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.point > :first-child > input {
+  width: 100%;
+}
+
+/* The colours stand in one row; the box has the name of its colour. */
+.point > :last-child {
+  margin-top: auto;
+}
+
+.point > :last-child > [aria-hidden] {
+  display: none;
+}

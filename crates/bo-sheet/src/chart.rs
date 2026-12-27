@@ -958,7 +958,7 @@ fn cell_text(wb: &Workbook, sheet: usize, row: u32, col: u32) -> String {
     wb.sheets
         .get(sheet)
         .and_then(|ws| ws.cell(row, col))
-        .map(|c| format_cell(wb, c, &Locale::default()).text)
+        .map(|c| format_cell(wb, c, &Locale::of_interface()).text)
         .unwrap_or_default()
 }
 
@@ -2060,7 +2060,7 @@ fn draw_body(
         }
         plots.push((p, v));
     }
-    let places = dense::thin(&mut plots);
+    let places = dense::thin(&mut plots, look.dates.is_some());
     // The points left stand at the dates of their groups.
     let dated = places.zip(look.dates.as_ref()).map(|(places, d)| {
         let at: Option<Vec<usize>> = places.iter().map(|i| d.at.get(*i).copied()).collect();

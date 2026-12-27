@@ -7,7 +7,7 @@ use crate::annot::text_obj;
 use crate::field_props::{color_of, obj_text, FieldActionKind, FieldCalc, FieldValidate};
 use crate::forms::{FieldKind, FormField};
 use crate::widget_look15::{acro_form, attr, border_width};
-use crate::{resolve, PdfDocument};
+use crate::{resolve, LinkTarget, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId};
 
 #[path = "fillfmt31.rs"]
@@ -30,8 +30,8 @@ pub enum FillError {
 pub enum Pressed {
     /// It changed the form.
     Done,
-    /// Show this page.
-    Page(usize),
+    /// Show this page, from this height (page points) when the action names one.
+    Page(usize, Option<f32>),
     /// Open this address.
     Link(String),
     /// Run this named action (`NextPage`, `Print`…).
@@ -600,6 +600,14 @@ impl PdfDocument {
             .raw_actions(f)
             .into_iter()
             .find(|(a, _)| a.trigger == "U" || a.trigger == "D")?;
+        // A place in the document, however it is written (§12.3.2).
+        if raw.get(b"S").and_then(Object::as_name).ok() == Some(b"GoTo".as_slice()) {
+            if let Some(LinkTarget::Page { index, top }) =
+                crate::action_target(&self.doc, &raw, &self.pages)
+            {
+                return Some(Pressed::Page(index, top));
+            }
+        }
         Some(match chosen.kind {
             FieldActionKind::ResetForm => {
                 let names = self.reset_names31(&raw);
@@ -615,7 +623,7 @@ impl PdfDocument {
                     _ => Pressed::NotRun,
                 }
             }
-            FieldActionKind::GoTo(p) => Pressed::Page(p),
+            FieldActionKind::GoTo(p) => Pressed::Page(p, None),
             FieldActionKind::WebLink(u) => Pressed::Link(u),
             FieldActionKind::MenuItem(n) => Pressed::Named(n),
             _ => Pressed::NotRun,

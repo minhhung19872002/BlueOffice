@@ -17,6 +17,9 @@ import styles from './Popover.module.css';
  */
 export const FoldedGroupContext = createContext<(() => void) | null>(null);
 
+/** Closes the menu a colour palette is in when it goes on to a dialog. */
+export const MenuCloseContext = createContext<(() => void) | null>(null);
+
 export interface PopoverProps {
   /** Content of the trigger button. */
   trigger: ReactNode;
@@ -90,12 +93,20 @@ export function Popover({
 
   useLayoutEffect(() => {
     if (!open || !button.current) return;
-    const r = button.current.getBoundingClientRect();
-    const width = panel.current?.offsetWidth ?? 0;
-    setPos({
-      left: Math.max(4, Math.min(r.left, window.innerWidth - width - 4)),
-      top: r.bottom + 2,
-    });
+    const place = () => {
+      const r = button.current?.getBoundingClientRect();
+      if (!r) return;
+      const width = panel.current?.offsetWidth ?? 0;
+      const left = Math.max(4, Math.min(r.left, window.innerWidth - width - 4));
+      const top = r.bottom + 2;
+      setPos((old) => (old && old.left === left && old.top === top ? old : { left, top }));
+    };
+    place();
+    // A gallery whose content comes from the engine grows after it has opened.
+    if (!panel.current || typeof ResizeObserver === 'undefined') return;
+    const grown = new ResizeObserver(place);
+    grown.observe(panel.current);
+    return () => grown.disconnect();
   }, [open]);
 
   // A ribbon menu opened from the keyboard takes the focus.
@@ -179,7 +190,9 @@ export function Popover({
             onKeyDown={menuId ? (e) => moveInMenu(e, panel.current) : undefined}
           >
             <FoldedGroupContext.Provider value={null}>
-              {typeof children === 'function' ? children(close) : children}
+              <MenuCloseContext.Provider value={close}>
+                {typeof children === 'function' ? children(close) : children}
+              </MenuCloseContext.Provider>
             </FoldedGroupContext.Provider>
           </div>,
           host,

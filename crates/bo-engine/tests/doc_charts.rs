@@ -548,3 +548,25 @@ fn new_charts_have_the_reference_look() {
     assert_eq!(area.matches(r#"<c:majorTickMark val="out"/>"#).count(), 1);
     assert!(xml("pie").contains(r#"<c:legendPos val="b"/>"#));
 }
+
+/// Formats that know neither charts nor SmartArt get them as pictures, with their size and text.
+#[test]
+fn charts_and_smartart_are_pictures_in_other_formats() {
+    for name in ["doc-chart-1", "smartart-02-process"] {
+        let path = format!(
+            "{}/../../tests/corpus/doc/{name}.docx",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let mut e = Engine::with_bundled_fonts();
+        e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
+        let odt = e.export_as("odt").unwrap();
+        let read = bo_odf::read_odt(&odt).unwrap();
+        let pictures = read
+            .media
+            .iter()
+            .filter(|(k, b)| k.ends_with(".png") && b.starts_with(b"\x89PNG"));
+        assert!(pictures.count() > 0, "{name}");
+        let html = String::from_utf8(e.export_as("html").unwrap()).unwrap();
+        assert!(html.contains("data:image/png"), "{name}");
+    }
+}

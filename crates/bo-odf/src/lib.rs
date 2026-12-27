@@ -32,6 +32,7 @@ mod ods_pivot;
 mod ods_shape;
 mod ods_validation;
 mod odt_fields;
+mod odt_objects;
 mod odt_read;
 mod odt_revision;
 mod odt_write;

@@ -1220,13 +1220,14 @@ impl crate::Engine {
         Ok(Some(r))
     }
 
-    /// The document with its ink and drawing canvases as pictures, for the formats that know no ink; hidden ink is
-    /// left out.
-    pub(crate) fn document_with_ink_pictures(&self) -> Result<Cow<'_, Document>> {
+    /// The document with its ink, drawing canvases, charts and SmartArt as pictures, for the
+    /// formats that know none of them; hidden ink is left out.
+    pub fn document_with_pictures(&self) -> Result<Cow<'_, Document>> {
         let doc = self.document().ok_or(EngineError::NoDocument)?;
         if !doc.media.iter().any(|(k, b)| {
             bo_model::ink::is_ink_name(k)
                 || (bo_model::diagram::is_group_name(k) && bo_docx::is_canvas(b))
+                || self.smartart_png.get(k).is_some()
         }) {
             return Ok(Cow::Borrowed(doc));
         }
@@ -1251,6 +1252,16 @@ impl crate::Engine {
                 return true;
             }
             if !bo_model::ink::is_ink_name(&i.media) {
+                // A chart or a diagram, drawn as it shows on the page; groups of shapes stay.
+                let png = (group.is_none() && i.shape.is_none())
+                    .then(|| self.smartart_png.get(&i.media))
+                    .flatten();
+                if let Some(png) = png {
+                    let name = i.media.trim_start_matches("/word/").replace('/', "-");
+                    i.media = format!("/word/media/{}.png", name.trim_end_matches(".xml"));
+                    i.src = None;
+                    pictures.insert(i.media.clone(), Arc::new(png.to_vec()));
+                }
                 return true;
             }
             if self.hide_ink {

@@ -117,6 +117,8 @@ struct TableBits {
     cell_padding: Option<[Twips; 4]>,
     /// §20.186 fo:clip of a graphic style.
     clip: Option<String>,
+    /// §20.300 style:ruby-align of a ruby style.
+    ruby_align: Option<String>,
     /// §20.380 style:wrap of a graphic style.
     wrap: Option<String>,
     /// §20.363 style:run-through of a graphic style.
@@ -238,6 +240,9 @@ fn table_bits(e: &Element) -> TableBits {
                     .map(|h| (h, HeightRule::AtLeast))
             });
         t.keep_together = p.attr(FO, "keep-together") == Some("always");
+    }
+    if let Some(p) = e.child(STYLE, "ruby-properties") {
+        t.ruby_align = p.attr(STYLE, "ruby-align").map(str::to_owned);
     }
     if let Some(p) = e.child(STYLE, "graphic-properties") {
         let own = |n: &str| p.attr(STYLE, n).map(str::to_owned);
@@ -2098,6 +2103,13 @@ impl Reader<'_> {
                                     .map(str::to_owned);
                                 self.inline(e, &p, b, depth + 1);
                             }
+                            // §6.4 text:ruby
+                            "ruby" => {
+                                if let Some(xml) = self.ruby(e, props) {
+                                    b.last_space = false;
+                                    b.push(props, RunContent::Opaque(bo_model::Raw::new(xml, 0)));
+                                }
+                            }
                             "sequence" if fields::sequence_instr(e).is_some() => {
                                 // §7.4.13 text:sequence
                                 b.last_space = false;
@@ -2173,7 +2185,13 @@ impl Reader<'_> {
                             b.push(props, RunContent::CommentRef(id));
                         }
                     } else if e.is(crate::ns::DRAW, "frame") {
-                        // Pictures and text boxes; other frames (objects, plug-ins) are skipped.
+                        // Equations, pictures and text boxes; of other objects the picture
+                        // that stands for them.
+                        if let Some(xml) = self.equation(e) {
+                            b.last_space = false;
+                            b.push(props, RunContent::Opaque(bo_model::Raw::new(xml, 0)));
+                            continue;
+                        }
                         let img = if let Some(tb) = e.child(crate::ns::DRAW, "text-box") {
                             self.shape(e, "rect", Some(tb), depth)
                         } else {
@@ -2382,6 +2400,42 @@ impl Reader<'_> {
             ole: None,
             src: None,
         })
+    }
+
+    /// A frame with a formula object (§10.4.6 draw:object, §14.5 math:math) as an Office Math
+    /// zone.
+    fn equation(&self, frame: &Element) -> Option<String> {
+        let href = frame
+            .child(crate::ns::DRAW, "object")?
+            .attr(crate::ns::XLINK, "href")?;
+        let dir = href.strip_prefix("./").unwrap_or(href);
+        let part = format!("{}/content.xml", dir.trim_end_matches('/'));
+        bo_math::mathml::from_mathml(self.pkg.file(&part)?)
+    }
+
+    /// A phonetic guide (§6.4 text:ruby) in text formatted as `around`.
+    fn ruby(&self, e: &Element, around: &RunProps) -> Option<String> {
+        let text = e.child(TEXT, "ruby-text");
+        let own = |n: &str| e.attr(crate::ns::BO, n);
+        let num = |n: &str| own(n).and_then(|v| v.parse().ok());
+        let base_size = num("base-size").or_else(|| around.size.map(|s| s.0));
+        let size = text
+            .and_then(|t| t.attr(TEXT, "style-name"))
+            .and_then(|n| self.styles.span(Some(n), &RunProps::default()).size)
+            .map(|s| s.0);
+        let style = self.styles.resolve("ruby", e.attr(TEXT, "style-name"));
+        Some(
+            crate::odt_objects::Ruby {
+                base: flat_text(e.child(TEXT, "ruby-base")?),
+                guide: text.map(flat_text).unwrap_or_default(),
+                align: crate::odt_objects::Ruby::align_of(style.table.ruby_align.as_deref()),
+                size: size.or(base_size.map(|s| s / 2)).unwrap_or(10),
+                raise: num("raise"),
+                base_size,
+                lang: own("lang").map(str::to_owned),
+            }
+            .to_xml(),
+        )
     }
 
     /// `draw:frame` holding a `draw:image` of the package (ODF 1.3 Part 3, §10.4.2, §10.4.4):

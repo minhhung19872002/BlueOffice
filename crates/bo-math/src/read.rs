@@ -10,7 +10,12 @@ use bo_model::slide::{XmlElement, XmlNode};
 #[must_use]
 pub fn from_omml(xml: &str) -> Option<Vec<Node>> {
     let el = bo_drawingml::dom::parse(xml.as_bytes(), "/word/document.xml").ok()?;
-    Some(crate::unicode_math::merge(children(&el)))
+    Some(zone(&el))
+}
+
+/// The equation of a parsed `m:oMath` element.
+pub(crate) fn zone(el: &XmlElement) -> Vec<Node> {
+    crate::unicode_math::merge(children(el))
 }
 
 /// Whether two Office Math zones are the same markup (CORE-MATH-010, ADR-0015 addendum): equal after

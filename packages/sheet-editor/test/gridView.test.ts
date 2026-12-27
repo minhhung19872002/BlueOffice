@@ -119,7 +119,10 @@ function view(v: ViewSpec): PageDisplayList {
           // Row numbers stand near the bottom; the edge of a cut row is a line without width.
           cmds.push(label(String(i + 1), hw / 2, x + s - 7.5));
           if (x < paneStart)
-            cmds.push({ ...line(0, x, hw, x, ENGINE_CHROME.headerLine), width: 0 } as DisplayCommand);
+            cmds.push({
+              ...line(0, x, hw, x, ENGINE_CHROME.headerLine),
+              width: 0,
+            } as DisplayCommand);
           cmds.push(line(0, x + s - LW / 2, hw, x + s - LW / 2, ENGINE_CHROME.headerLine));
         } else {
           cmds.push(label(colName(i), c, hh / 2));

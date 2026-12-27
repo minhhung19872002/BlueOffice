@@ -434,3 +434,72 @@ fn hidden_layers_are_cut_from_the_content() {
     assert!(t.contains("Shown") && !t.contains("Secret"), "{t}");
     assert_eq!(again.hidden_counts().hidden_layers, 0);
 }
+
+/// Layers that are off in the other ways, and what pictures and pages tell besides.
+#[test]
+fn removed_hidden_data_neither_stays_nor_shows() {
+    let stream = |dict: &str, data: &str| {
+        format!(
+            "<< {dict} /Length {} >>\nstream\n{data}\nendstream",
+            data.len()
+        )
+    };
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 300 300]";
+    let say = |t: &str, y: u32| format!("BT /F1 12 Tf 20 {y} Td ({t}) Tj ET");
+    let font = "/Font << /F1 6 0 R >>";
+    let objs = [
+        "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 10 0 R] \
+         /D << /BaseState /OFF /ON [10 0 R] >> >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R \
+             /PieceInfo << /App << /Private (TOLDPIECE) >> >> /Metadata 11 0 R \
+             /Resources << {font} /Properties << /a 9 0 R /b 10 0 R >> \
+             /XObject << /X1 7 0 R /X2 8 0 R >> >> >>"
+        ),
+        stream(
+            "",
+            &format!(
+                "/OC /a BDC {} EMC /OC /b BDC {} EMC /X1 Do /X2 Do",
+                say("SECRETA", 250),
+                say("SHOWNA", 230)
+            ),
+        ),
+        "<< /Type /OCG /Name (Hidden) >>".to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        stream(
+            &format!("{form} /OC 5 0 R /Resources << {font} >>"),
+            &say("SECRETB", 200),
+        ),
+        stream(
+            &format!("{form} /Resources << {font} /Properties << /h 5 0 R >> >>"),
+            &format!(
+                "/OC /h BDC {} EMC {}",
+                say("SECRETC", 180),
+                say("SHOWNB", 160)
+            ),
+        ),
+        "<< /Type /OCMD /OCGs [5 0 R] >>".to_owned(),
+        "<< /Type /OCG /Name (Shown) >>".to_owned(),
+        stream("/Type /Metadata /Subtype /XML", "<x>TOLDXMP</x>"),
+    ];
+    let refs: Vec<&str> = objs.iter().map(String::as_str).collect();
+    let mut doc = open(build_pdf(&refs));
+    let before = text(&mut doc);
+    assert!(
+        before.contains("SHOWNA") && before.contains("SHOWNB"),
+        "{before}"
+    );
+    assert_eq!(doc.hidden_counts().hidden_layers, 1);
+    doc.remove_hidden_data(HiddenData::all()).expect("removes");
+    let bytes = doc.save().expect("saves");
+    let all = all_bytes(&bytes);
+    for told in ["SECRETA", "SECRETB", "SECRETC", "TOLDPIECE", "TOLDXMP"] {
+        let there = all.windows(told.len()).any(|w| w == told.as_bytes());
+        assert!(!there, "{told}");
+    }
+    // The text of a page has what is hidden too, for Search & Redact.
+    let left: Vec<&str> = before.lines().filter(|l| !l.contains("SECRET")).collect();
+    assert_eq!(text(&mut open(bytes)).lines().collect::<Vec<_>>(), left);
+}

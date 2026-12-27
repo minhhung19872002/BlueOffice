@@ -1356,10 +1356,27 @@ impl SheetWindow {
             "file.options" => self.open_options(),
             "edit.copy" | "edit.cut" => {
                 let text = self.view.copy(id == "edit.cut");
+                if text.is_empty() {
+                    // Not copied: what was on the clipboard is not to be taken for it.
+                    self.requests.push(Request::SetClipboard {
+                        text,
+                        html: String::new(),
+                        internal: String::new(),
+                    });
+                    return true;
+                }
+                let name = self.name.clone();
+                let (internal, html, whole) = self.view.copied_forms(&name);
+                if !whole {
+                    self.status = self.t(
+                        "sheetEditor.copiedPart",
+                        "Copied, but too much for other windows",
+                    );
+                }
                 self.requests.push(Request::SetClipboard {
                     text,
-                    html: String::new(),
-                    internal: String::new(),
+                    html,
+                    internal,
                 });
                 true
             }
@@ -1509,6 +1526,19 @@ impl SheetWindow {
 
     /// Paste the clipboard the host read (`text` form).
     pub fn paste(&mut self, text: Option<String>) -> bool {
+        self.view.paste(text)
+    }
+
+    /// [`SheetWindow::paste`] with the richer forms the clipboard has: cells of another window,
+    /// a workbook as XML, a page with a table.
+    pub fn paste_forms(
+        &mut self,
+        cells: Option<&str>,
+        xml: Option<&[u8]>,
+        html: Option<&str>,
+        text: Option<String>,
+    ) -> bool {
+        self.view.take_forms(cells, xml, html, text.as_deref());
         self.view.paste(text)
     }
 
@@ -3140,6 +3170,20 @@ mod tests {
         assert_eq!(w.view().engine().cell(0, 2, 0).expect("A3").display, "32");
         assert_eq!(w.view().range_bounds(), (0, 1, 0, 1), "Tab moves right");
         assert!(w.view().modified());
+    }
+
+    #[test]
+    fn digits_over_a_percentage_keep_the_sign() {
+        let mut w = window();
+        type_text(&mut w, "50%");
+        key(&mut w, Key::Enter);
+        for (typed, shown) in [("5", "5%"), ("-7", "-7%"), ("12%", "12%"), ("=1/4", "=1/4")] {
+            key(&mut w, Key::Up);
+            type_text(&mut w, typed);
+            key(&mut w, Key::Enter);
+            let input = w.view().engine().cell(0, 0, 0).expect("A1").input;
+            assert_eq!(input, shown);
+        }
     }
 
     #[test]

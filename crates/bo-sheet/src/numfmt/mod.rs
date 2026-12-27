@@ -702,6 +702,44 @@ impl NumberFormat {
         self.sections.first().is_some_and(|s| s.kind == Kind::Date)
     }
 
+    /// Is this a percentage (first section, §18.8.31 `%`)?
+    #[must_use]
+    pub fn is_percent(&self) -> bool {
+        self.sections
+            .first()
+            .is_some_and(|s| s.kind == Kind::Number && s.toks.contains(&Tok::Percent))
+    }
+
+    /// Does the first section show a part of the day (hours, minutes, seconds)?
+    #[must_use]
+    pub fn has_time(&self) -> bool {
+        self.sections.first().is_some_and(|s| {
+            s.toks.iter().any(|t| {
+                matches!(
+                    t,
+                    Tok::Hour(_)
+                        | Tok::Minute(_)
+                        | Tok::Second(_)
+                        | Tok::SubSec(_)
+                        | Tok::Elapsed(..)
+                )
+            })
+        })
+    }
+
+    /// Does the first section show a part of the date (year, month, day)?
+    #[must_use]
+    pub fn has_day(&self) -> bool {
+        self.sections.first().is_some_and(|s| {
+            s.toks.iter().any(|t| {
+                matches!(
+                    t,
+                    Tok::Year(_) | Tok::Buddhist(_) | Tok::Month(_) | Tok::Day(_) | Tok::Era(_)
+                )
+            })
+        })
+    }
+
     /// Format a cell value.
     pub fn format(&self, value: &CellValue, opts: &FormatOptions) -> Formatted {
         match value {

@@ -251,9 +251,11 @@ impl EditorWindow {
                 self.open_access18();
             }
             "acc.report" => {
-                if self.c18_reported() {
-                    self.open_access18();
+                // No report of this document yet: it is made now.
+                if !self.c18_reported() {
+                    return self.check18_command("acc.check");
                 }
+                self.open_access18();
             }
             "acc.order" => self.order20(),
             "acc.alt" => self.open_alt18(),

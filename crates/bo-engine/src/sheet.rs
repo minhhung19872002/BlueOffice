@@ -5514,6 +5514,7 @@ impl SheetEngine {
         delete: bool,
     ) -> Result<()> {
         self.writable()?;
+        bo_formula::lap("");
         let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
         if sheet >= wb.sheets.len() || count == 0 {
             return Ok(());
@@ -5544,7 +5545,9 @@ impl SheetEngine {
             self.merge_history_since(depth);
             return Ok(());
         }
+        bo_formula::lap("checks");
         let before = structure_undo::Before::new(wb, sheet, shift.into());
+        bo_formula::lap("before");
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
             (true, false) => bo_sheet::ops::insert_rows(wb, sheet, at, count, adj),
@@ -5553,9 +5556,12 @@ impl SheetEngine {
             (false, true) => bo_sheet::ops::delete_cols(wb, sheet, at, count, adj),
         }
         .map_err(|e| EngineError::Sheet(e.to_string()))?;
+        bo_formula::lap("rest of ops");
         let step = before.finish(wb);
+        bo_formula::lap("finish");
         self.live.reload(wb);
         self.invalidate(Some(sheet));
+        bo_formula::lap("invalidate");
         self.push_undo(UndoEntry::Structure(Box::new(step)));
         if let Some(c) = self.collab.as_mut() {
             c.pending.push(collab::LocalStruct {
@@ -5599,7 +5605,9 @@ impl SheetEngine {
             }
             UndoEntry::Structure(step) => {
                 let wb = self.wb.as_deref_mut().ok_or(EngineError::NoDocument)?;
+                bo_formula::lap("");
                 let inv = step.apply(wb);
+                bo_formula::lap("apply");
                 self.live.reload(wb);
                 self.invalidate(None);
                 return Ok(UndoEntry::Structure(Box::new(inv)));

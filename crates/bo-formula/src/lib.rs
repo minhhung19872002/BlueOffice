@@ -55,6 +55,14 @@ mod workbook;
 /// again. **Raise it with every change after which some formula gives another result.**
 pub const RESULTS_VERSION: u16 = 2;
 
+/// Timer.
+pub fn lap(name: &str) {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let mut l = LAST.lock().unwrap();
+    if let (Some(t), false) = (*l, name.is_empty()) { eprintln!("      {name} {:.3}", t.elapsed().as_secs_f64()); }
+    *l = Some(std::time::Instant::now());
+}
+
 pub use ast::{BinaryOp, Expr, StructItem, StructRef, UnaryOp};
 pub use date::DateSystem;
 pub use eval::{evaluate, evaluate_area, evaluate_areas, EvalConfig, FormatInput, TextFormatter};

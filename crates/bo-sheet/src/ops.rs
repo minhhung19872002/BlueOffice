@@ -120,7 +120,9 @@ fn structural(
         count,
         insert,
     };
+    bo_formula::lap("move content");
     adjust_formulas(wb, &change, adj);
+    bo_formula::lap("adjust formulas");
     Ok(())
 }
 
@@ -315,7 +317,7 @@ fn move_formula_ranges(
 fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
     let dim = m.shift.dim;
     crate::spill_cells::shift_arrays(ws, m);
-    // Cells.
+    bo_formula::lap("arrays");
     let cells = std::mem::take(&mut ws.cells);
     ws.cells = cells
         .into_iter()
@@ -324,6 +326,7 @@ fn move_sheet_content(ws: &mut Worksheet, m: Shift, adj: &dyn FormulaAdjuster) {
             Some(((n.row, n.col), cell))
         })
         .collect();
+    bo_formula::lap("cells moved");
     crate::whatif::move_data_tables(ws, m);
     // Array formulas moved before the cells did.
     move_formula_ranges(ws, false, &|r| m.range(r));

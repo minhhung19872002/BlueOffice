@@ -154,9 +154,12 @@ impl LiveCalc {
         self.calculated = true;
         self.later = None;
         self.has_tables = None;
+        bo_formula::lap("other");
         let mut fw = load(wb, self.now);
+        bo_formula::lap("load");
         fw.set_web_provider(self.web.clone());
         fw.recalculate_all();
+        bo_formula::lap("recalculate_all");
         for si in 0..wb.sheets.len() {
             let anchors: Vec<(u32, u32)> = wb.sheets[si]
                 .cells
@@ -166,7 +169,9 @@ impl LiveCalc {
                 .collect();
             write_back(&fw, wb, si, &anchors);
         }
+        bo_formula::lap("write back");
         crate::whatif::calculate_data_tables(&mut fw, wb);
+        bo_formula::lap("data tables");
         // The previous engine holds a copy of every cell: freed off the edit path.
         crate::drop_in_background(self.engine.replace(fw));
         self.pending = false;
@@ -259,7 +264,9 @@ impl LiveCalc {
     /// Falls back to [`LiveCalc::rebuild`] when the engine is not in step.
     pub fn update(&mut self, wb: &mut Workbook, sheet: usize, cells: &[(u32, u32)]) {
         self.calculated = true;
+        bo_formula::lap("");
         self.collect();
+        bo_formula::lap("collect");
         let Some(fw) = self.engine.as_mut() else {
             self.rebuild(wb);
             return;
@@ -318,6 +325,7 @@ impl LiveCalc {
                 None => fw.clear(sheet, r, c),
             }
         }
+        bo_formula::lap("cells into engine");
         let mode = CalcSettings::read(wb).mode;
         if mode == CalcMode::Manual {
             // Only the edited formulas show a result (against current values).
@@ -337,8 +345,10 @@ impl LiveCalc {
             return;
         }
         fw.recalculate();
+        bo_formula::lap("recalculate");
         let ids = fw.last_recalculated().to_vec();
         write_ids(fw, wb, &ids, None);
+        bo_formula::lap("write ids");
         if mode == CalcMode::AutoNoTable {
             self.tables_pending = true;
         } else if *self

@@ -139,7 +139,7 @@ fn moved_block(mv: &crate::calc::CellMove) -> bo_formula::MovedBlock {
 
 /// `formula` as the copy of its cell with rows and columns swapped has it.
 #[must_use]
-pub fn transposed(formula: &str, t: &bo_formula::Transposed) -> Option<String> {
+pub fn transposed(formula: &str, t: &bo_formula::Transposed<'_>) -> Option<String> {
     let expr = parse(formula).ok()?;
     let out = bo_formula::transpose_refs(&expr, t);
     (out != expr).then(|| format(&out))

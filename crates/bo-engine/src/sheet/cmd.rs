@@ -226,20 +226,15 @@ const MAX_DENSE_CELLS: u64 = 1_000_000;
 pub(super) const MAX_CLIP_CELLS: usize = 4_000_000;
 
 impl Clip {
-    /// `formula` of the copied cell `at` (offsets) where the copy at `to` has rows and
-    /// columns swapped.
-    pub(super) fn transposed(
-        &self,
-        formula: &str,
-        at: (u32, u32),
-        to: (u32, u32),
-    ) -> Option<String> {
+    /// `formula` of a copied cell of sheet `from` where the copy at `to` has rows and columns
+    /// swapped.
+    pub(super) fn transposed(&self, formula: &str, from: &str, to: (u32, u32)) -> Option<String> {
         let r = &self.range;
         let t = bo_formula::Transposed {
+            sheet: from,
             rows: (r.first.row, r.last.row),
             cols: (r.first.col, r.last.col),
             to,
-            cell: (r.first.row + at.0, r.first.col + at.1),
         };
         bo_sheet::formula::transposed(formula, &t)
     }
@@ -7374,12 +7369,17 @@ impl SheetEngine {
             && remerge
             && !transpose
             && !clip.in_parts()
+            // The reference brings none with these.
+            && !skip_blanks
+            && !extras.no_borders
+            && !extras.merge_rules
         {
             self.objects_over(clip.sheet, clip.range)?
         } else {
             super::clip_objects::Objects::default()
         };
         let history = self.undo.len();
+        let from_name = self.sheet(clip.sheet)?.name.clone();
         let mut out = self.edit(sheet, recalc, |wb, adj| {
             // Cut: clear the source first (cells under the target are written again).
             if cut {
@@ -7478,8 +7478,7 @@ impl SheetEngine {
                                 f.text = t;
                             }
                         } else if transpose {
-                            let at = (dr, dc);
-                            if let Some(t) = clip.transposed(&f.text, at, (row, col)) {
+                            if let Some(t) = clip.transposed(&f.text, &from_name, (row, col)) {
                                 f.text = t;
                             }
                         } else {

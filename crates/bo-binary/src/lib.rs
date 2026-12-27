@@ -47,6 +47,7 @@ mod ppt_text;
 mod ppt_time;
 mod protect;
 mod rules;
+mod turn;
 pub mod sheet;
 pub mod vba;
 // The project writer builds generated test and corpus files; the browser build

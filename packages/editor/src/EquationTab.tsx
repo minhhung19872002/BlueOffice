@@ -4,10 +4,11 @@
  * document shows them; picking one puts it at the caret of the equation.
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { MathSection } from '@blueoffice/platform';
+import type { EditResult, MathSection } from '@blueoffice/platform';
 import { Popover, symbolEntry, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { equationSelected } from './controller';
 import { kit, type DocRibbonContext } from './docRibbonTabs';
 import { SYMBOL_SETS } from './equationSymbols';
 import styles from './EquationTab.module.css';
@@ -272,6 +273,10 @@ export function equationInsertGroups({
   ];
 }
 
+/** An equation is being edited or selected as a whole. */
+export const canSaveEquation = (r: EditResult | null | undefined): boolean =>
+  !!r?.math || equationSelected(r);
+
 /** The Equation tab. */
 export function equationTab(c: DocRibbonContext): RibbonTab {
   const { t, state, exec, query, runFocus } = c;
@@ -304,12 +309,26 @@ export function equationTab(c: DocRibbonContext): RibbonTab {
                   })
                 }
                 onNew={() => exec('insert.equation')}
+                query={query}
+                onBlock={(key) => void runFocus({ cmd: 'insertBuildingBlock', key })}
                 extra={[
                   {
                     id: 'equation.editInPlace',
                     label: t('commands.equation.editInPlace'),
                     enabled: !math,
                     run: () => exec('equation.editInPlace'),
+                  },
+                  {
+                    id: 'equation.dialog',
+                    label: t('commands.equation.dialog'),
+                    enabled: true,
+                    run: () => exec('equation.dialog'),
+                  },
+                  {
+                    id: 'equation.save',
+                    label: t('commands.equation.save'),
+                    enabled: canSaveEquation(state.edit),
+                    run: () => exec('equation.save'),
                   },
                 ]}
                 close={close}
@@ -321,6 +340,12 @@ export function equationTab(c: DocRibbonContext): RibbonTab {
       {
         id: 'equationConvert',
         label: t('equation.groups.conversions'),
+        launcher: {
+          id: 'equation.options',
+          label: t('equation.optionsDialog.title'),
+          onSelect: () => exec('equation.options'),
+          enabled: !!state.doc,
+        },
         smallColumns: true,
         items: [
           radio(named('equation.unicode', 'commands.equation.unicode', 'eq.unicode'), !latex),

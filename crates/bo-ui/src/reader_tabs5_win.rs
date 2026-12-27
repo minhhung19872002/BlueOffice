@@ -235,7 +235,7 @@ impl ReaderWindow {
                 && !(doc.calculation_order().is_empty() && doc.calculations().is_empty()),
             static_xfa: doc.xfa_kind() == bo_pdfread::XfaKind::Static,
             sealed: doc.sealed(),
-            signed: bytes.windows(10).any(|w| w == b"/ByteRange"),
+            signed: doc.has_signature(),
         };
         self.tabs5.facts.set(Some((key, v)));
         v

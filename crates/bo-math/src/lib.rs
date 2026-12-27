@@ -10,12 +10,14 @@
 pub mod edit;
 pub mod latex;
 pub mod linear;
+pub mod mathml;
 pub mod omml;
 pub mod prompt;
 pub mod read;
 pub mod unicode_math;
 
 pub use linear::to_linear;
+pub use mathml::{from_mathml, to_mathml};
 pub use omml::to_omml;
 pub use read::from_omml;
 

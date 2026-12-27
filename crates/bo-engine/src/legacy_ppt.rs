@@ -19,6 +19,16 @@ pub(crate) fn ppt_deck(deck: &PptDeck) -> DeckSpec {
     let mut out = DeckSpec {
         width: deck.slide_width,
         height: deck.slide_height,
+        sounds: deck
+            .sounds
+            .iter()
+            .map(|s| (s.name.clone(), s.data.clone()))
+            .collect(),
+        shows: deck
+            .shows
+            .iter()
+            .map(|s| (s.name.clone(), s.slides.clone()))
+            .collect(),
         ..DeckSpec::default()
     };
     // The masters slides stand on, in their order. A file has one for each layout it knows.
@@ -74,6 +84,8 @@ pub(crate) fn ppt_deck(deck: &PptDeck) -> DeckSpec {
             hide_master_shapes: slide.hide_master_shapes,
             shapes,
             notes: slide.notes.clone(),
+            hidden: slide.hidden,
+            transition: slide.transition.as_ref().map(transition),
             background_fill: slide.background.as_ref().and_then(|f| conv.paint(f)),
             ..SlideSpec::default()
         });
@@ -319,6 +331,7 @@ impl Conv<'_> {
                 Some(PptField::Date) => Some("datetime1".to_owned()),
                 _ => None,
             },
+            ..RunSpec::default()
         }
     }
 
@@ -413,6 +426,23 @@ impl Conv<'_> {
             hover: s.hover.clone(),
             ..ShapeSpec::default()
         }
+    }
+}
+
+fn transition(t: &bo_binary::PptTransition) -> bo_pptx::build::TransitionSpec {
+    bo_pptx::build::TransitionSpec {
+        effect: t.effect.to_owned(),
+        attrs: t
+            .attrs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect(),
+        speed: Some(t.speed.to_owned()),
+        advance_after_ms: t.advance_after_ms,
+        no_click: t.no_click,
+        sound: t.sound,
+        stop_sound: t.stop_sound,
+        ..Default::default()
     }
 }
 

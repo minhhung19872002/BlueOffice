@@ -1,0 +1,3 @@
+linux: test -p bo-pptx -p bo-engine -p bo-binary -p bo-odf -p bo-math -p bo-raster --no-fail-fast
+windows: clippy -p bo-pptx -p bo-engine -p bo-binary -p bo-odf -p bo-math -p bo-ui --all-targets
+web: e2e slide-object-tabs.spec.ts slide-equation.spec.ts slide-rich.spec.ts slide-links-zoom.spec.ts

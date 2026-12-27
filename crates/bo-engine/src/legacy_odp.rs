@@ -47,6 +47,24 @@ pub(crate) fn special_fill(s: &bo_odf::OdpShape) -> Option<Paint> {
     }
 }
 
+/// The formula of a frame as the text of a box.
+pub(crate) fn equation(s: &bo_odf::OdpShape) -> Option<ParaSpec> {
+    let nodes = bo_math::from_mathml(s.math.as_deref()?)?;
+    let ns = bo_math::omml::NS;
+    Some(ParaSpec {
+        runs: vec![RunSpec {
+            text: bo_math::to_linear(&nodes),
+            // ECMA-376 Part 1, §22.1.2.78 oMathPara.
+            omml: Some(format!(
+                r#"<m:oMathPara xmlns:m="{ns}">{}</m:oMathPara>"#,
+                bo_math::to_omml(&nodes)
+            )),
+            ..RunSpec::default()
+        }],
+        ..ParaSpec::default()
+    })
+}
+
 fn background(b: &OdpBackground) -> Option<Paint> {
     b.picture
         .as_ref()
@@ -167,6 +185,18 @@ pub(crate) fn run(
         font: r.font.clone().filter(|f| Some(f) != base.font.as_ref()),
         link: r.link.as_ref().and_then(link_to),
         hover: None,
+        strike: r.strike.as_deref().map(|s| {
+            if s == "double" {
+                "dblStrike"
+            } else {
+                "sngStrike"
+            }
+            .to_owned()
+        }),
+        highlight: r.highlight.clone(),
+        caps: r.caps.clone(),
+        spacing: r.spacing,
+        omml: r.omml.clone(),
         baseline: r.position * 1000,
         shadow: r.shadow.as_ref().map(|(dx, dy, blur, color)| ShadowSpec {
             blur: *blur,

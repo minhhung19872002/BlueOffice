@@ -14,6 +14,7 @@ use crate::ppt_draw::{
     self, DrawCtx, Env, ListText, PptFill, PptLevel, PptPicture, PptPlaceholder, PptShape,
     TextLinks, DEFAULT_SCHEME,
 };
+use crate::ppt_show::{PptShow, PptSound, PptTransition, ShowCtx};
 use crate::ppt_text::{Feet, PptField, Styles};
 use crate::{malformed, BinaryError, Cfb, Result};
 use std::collections::{HashMap, HashSet};
@@ -23,7 +24,7 @@ const MAX_DEPTH: usize = 48;
 /// Maximum number of UserEditAtoms followed.
 const MAX_EDITS: usize = 4096;
 /// Maximum number of slides read.
-const MAX_SLIDES: usize = 10_000;
+pub(crate) const MAX_SLIDES: usize = 10_000;
 /// Maximum number of masters read.
 const MAX_MASTERS: usize = 1_000;
 
@@ -71,6 +72,10 @@ pub struct PptDeck {
     pub pictures: Vec<PptPicture>,
     /// The masters, main and title ones.
     pub masters: Vec<PptMaster>,
+    /// Sounds of links and transitions.
+    pub sounds: Vec<PptSound>,
+    /// Its custom shows.
+    pub shows: Vec<PptShow>,
 }
 
 /// A master: MainMasterContainer (§2.5.3) or a title master (a SlideContainer in the list of
@@ -113,6 +118,10 @@ pub struct PptSlide {
     pub hide_master_shapes: bool,
     /// A background of its own.
     pub background: Option<PptFill>,
+    /// How it comes in the show.
+    pub transition: Option<PptTransition>,
+    /// The show leaves it out.
+    pub hidden: bool,
 }
 
 /// A text block of a shape or placeholder.
@@ -428,6 +437,7 @@ pub(crate) fn parse_ppt_with(
             ctx.links.extend(ppt_draw::hyperlinks(data, &ids));
         }
     }
+    (ctx.show, deck.sounds, deck.shows) = ShowCtx::read(doc_body, &ids);
 
     // §2.4.14.1 MasterListWithTextContainer; without it the main masters as they come.
     let mut masters: Vec<(u32, &[u8], bool)> = slide_lists[1]
@@ -527,6 +537,7 @@ pub(crate) fn parse_ppt_with(
         }
         slide.shapes.extend(own);
         show_numbers(&mut slide.shapes, Some(n));
+        (slide.transition, slide.hidden) = ctx.show.slide(body);
         slide.master = at;
         slide.hide_master_shapes = at.is_some() && !atom.master_shapes;
         slide.background = (!atom.master_background)

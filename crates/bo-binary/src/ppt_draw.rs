@@ -416,6 +416,8 @@ pub(crate) struct DrawCtx {
     pub blips: Vec<Option<usize>>,
     /// Hyperlinks of the document by id ([`hyperlinks`]).
     pub links: HashMap<u32, String>,
+    /// Its sounds and custom shows.
+    pub show: crate::ppt_show::ShowCtx,
 }
 
 impl DrawCtx {
@@ -490,6 +492,17 @@ fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
     let (_, atom) = children(info)
         .into_iter()
         .find(|(h, _)| h.typ == RT_INTERACTIVE_INFO_ATOM)?;
+    ctx.show.with_sound(target(info, atom, ctx), atom)
+}
+
+fn target(info: &[u8], atom: &[u8], ctx: &DrawCtx) -> Option<String> {
+    // The MacroNameAtom: a macro, a program or a custom show.
+    let name = || {
+        let (_, name) = children(info)
+            .into_iter()
+            .find(|(h, _)| h.typ == RT_CSTRING)?;
+        Some(utf16(name).trim_matches(['\0', ' ']).to_owned()).filter(|n| !n.is_empty())
+    };
     let link = u32_at(atom, 4).ok()?;
     let (action, jump, kind) = (*atom.get(8)?, *atom.get(10)?, *atom.get(12)?);
     match action {
@@ -501,17 +514,14 @@ fn click(info: &[u8], ctx: &DrawCtx) -> Option<String> {
             .get(&link)
             .cloned()
             .or_else(|| (kind < 4).then(|| show_jump(usize::from(kind)))?),
-        // II_MacroAction, II_RunProgramAction: the name in the MacroNameAtom.
+        // II_MacroAction, II_RunProgramAction.
         1 | 2 => {
-            let (_, name) = children(info)
-                .into_iter()
-                .find(|(h, _)| h.typ == RT_CSTRING)?;
-            let name = utf16(name);
-            let name = name.trim_matches(['\0', ' ']);
             let start = ["ppaction://macro?name=", "ppaction://program?"][usize::from(action) - 1];
-            (!name.is_empty()).then(|| format!("{start}{name}"))
+            Some(format!("{start}{}", name()?))
         }
-        // Embedded objects, clips and custom shows are left out.
+        // II_CustomShowAction; fCustomShowReturn is bit 2 of the flags.
+        7 => ctx.show.show(&name()?, *atom.get(11)? & 4 != 0),
+        // Embedded objects and clips are left out.
         _ => None,
     }
 }

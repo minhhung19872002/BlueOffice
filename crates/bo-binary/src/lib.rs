@@ -28,6 +28,7 @@ pub mod ppt;
 mod ppt_draw;
 mod ppt_geom;
 mod ppt_own;
+pub mod ppt_show;
 mod ppt_text;
 mod protect;
 mod rules;
@@ -56,6 +57,7 @@ pub use ppt_draw::{
     PptRun, PptShadow, PptShape, PptSpacing,
 };
 pub use ppt_geom::{preset_for, PptPath, PptSeg};
+pub use ppt_show::{PptShow, PptSound, PptTransition};
 pub use ppt_text::PptField;
 pub use sheet::{Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet};
 pub use vba::{

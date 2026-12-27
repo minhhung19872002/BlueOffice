@@ -22,6 +22,11 @@
   touch-action: pan-x pan-y pinch-zoom;
 }
 
+/* A highlighter leaves what is below readable, as the finished stroke does. */
+.multiply {
+  mix-blend-mode: multiply;
+}
+
 .svg {
   position: absolute;
   inset: 0;
@@ -87,6 +92,11 @@
   background: #ffffff;
 }
 
+/* Over a view that shows itself without its ink. */
+.replayOver {
+  background: none;
+}
+
 .replayCanvas {
   position: absolute;
   inset: 0;
@@ -103,7 +113,12 @@
 
 .replayBar button {
   font: inherit;
+  min-height: 24px;
   padding: 2px 10px;
+  color: var(--bo-text);
+  background: var(--bo-surface);
+  border: 1px solid var(--bo-border);
+  border-radius: 4px;
 }
 
 .replayProgress {

@@ -130,7 +130,7 @@ fn freeform(ink: &[u8], i: &crate::canvas::CanvasInk, id: u32) -> Option<String>
         _ => String::new(),
     };
     // §20.1.2.2.24 ln: width in EMU, at most 1584 points.
-    let width = (first.brush.width * fit.scale.0.midpoint(fit.scale.1)).clamp(3_175.0, 2.0e7);
+    let width = (first.brush.width * 12_700.0).clamp(3_175.0, 2.0e7);
     Some(format!(
         "<wps:wsp><wps:cNvPr id=\"{id}\" name=\"Ink {id}\"/><wps:cNvSpPr/><wps:spPr><a:xfrm{}><a:off x=\"{x}\" y=\"{y}\"/><a:ext cx=\"{w}\" cy=\"{h}\"/></a:xfrm><a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l=\"0\" t=\"0\" r=\"r\" b=\"b\"/><a:pathLst><a:path w=\"{w}\" h=\"{h}\" fill=\"none\">{path}</a:path></a:pathLst></a:custGeom><a:noFill/><a:ln w=\"{}\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"{}\">{alpha}</a:srgbClr></a:solidFill><a:round/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp>",
         crate::canvas::turn(i.rotation),
@@ -170,7 +170,7 @@ pub(crate) fn vml_shape(ink: &[u8], (w, h): (i64, i64), id: &str, place: &str) -
     } else {
         String::new()
     };
-    let width = (first.brush.width * fit.scale.0.midpoint(fit.scale.1)).clamp(0.25, 200.0);
+    let width = first.brush.width.clamp(0.25, 200.0);
     // §19.1.2.21 stroke: round ends and joins.
     Some(format!(
         "<v:shape id=\"{id}\" style=\"{place}\" coordsize=\"{},{}\" path=\"{path}\" filled=\"f\" strokecolor=\"#{}\" strokeweight=\"{}pt\"><v:stroke{opacity} joinstyle=\"round\" endcap=\"round\"/></v:shape>",

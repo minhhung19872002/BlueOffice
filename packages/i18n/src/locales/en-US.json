@@ -1289,7 +1289,7 @@
     "back": "Back to BlueDoc"
   },
   "sheetLinks": {
-    "title": "Edit links",
+    "title": "Edit Links",
     "source": "Source",
     "type": "Type",
     "update": "Update",
@@ -1308,17 +1308,17 @@
     "updateValues": "Update values",
     "changeSource": "Change source…",
     "breakLink": "Break link",
-    "breakTitle": "Break link",
+    "breakTitle": "Break Link",
     "breakWarning": "Breaking a link replaces every formula that uses it with its current value; the link can no longer be updated. Undo is still available right after. Break the link?",
     "command": "Edit links"
   },
   "sheetNames": {
     "group": "Defined names",
-    "manager": "Name manager",
+    "manager": "Name Manager",
     "define": "Define name",
     "createFromSelection": "Create from selection",
-    "newTitle": "New name",
-    "editTitle": "Edit name",
+    "newTitle": "New Name",
+    "editTitle": "Edit Name",
     "name": "Name",
     "scope": "Scope",
     "workbook": "Workbook",
@@ -1332,7 +1332,7 @@
     "invalidName": "Invalid name: a name starts with a letter or an underscore, has no spaces and is not a cell reference (like A1).",
     "exists": "This name already exists in the same scope.",
     "invalidRef": "\"Refers to\" is not a valid formula.",
-    "createTitle": "Create names from selection",
+    "createTitle": "Create Names from Selection",
     "createHint": "Create names from values in the:",
     "side": {
       "top": "Top row",
@@ -1347,7 +1347,20 @@
     "delete": "Delete",
     "nameLabel": "Name:",
     "refersToLabel": "Refers to:",
-    "invalid": "The name is not valid."
+    "invalid": "The name is not valid.",
+    "apply": {
+      "title": "Apply Names",
+      "names": "Names:",
+      "ignoreAbsolute": "Whether a reference has $ does not matter",
+      "useRowColumn": "Combine the names of a row and a column",
+      "omitColumn": "In the same column the row's name is enough",
+      "omitRow": "In the same row the column's name is enough",
+      "order": "Order of the two names",
+      "rowColumn": "Row, then column",
+      "columnRow": "Column, then row",
+      "none": "No formula refers to the cells of the chosen names.",
+      "done": "Formulas changed: {{count}}"
+    }
   },
   "sheetEditor": {
     "separators": {
@@ -1369,6 +1382,7 @@
       "timeline": "Timeline {{n}}"
     },
     "shape": "Shape",
+    "equationText": "Equation being typed",
     "shapeText": "Text of {{name}}",
     "orientation": {
       "title": "Orientation",
@@ -1380,7 +1394,7 @@
       "more": "Alignment options…"
     },
     "createTable": {
-      "title": "Create table",
+      "title": "Create Table",
       "range": "Data of the table",
       "headers": "First row holds the column names",
       "column": "Column{{n}}"
@@ -1402,16 +1416,16 @@
     "mergeCells": "Merge without centring",
     "insertCells": "Insert cells…",
     "deleteCells": "Delete cells…",
-    "colWidthTitle": "Column width…",
-    "rowHeightTitle": "Row height…",
+    "colWidthTitle": "Column Width…",
+    "rowHeightTitle": "Row Height…",
     "colWidthLabel": "Column width (characters)",
     "rowHeightLabel": "Row height (pt)",
     "sizeRange": "Enter a number from 0 to {{max}}.",
     "clearMenu": "More clear commands",
     "clearAll": "Clear everything",
     "cellsDialog": {
-      "insertTitle": "Insert cells",
-      "deleteTitle": "Delete cells",
+      "insertTitle": "Insert Cells",
+      "deleteTitle": "Delete Cells",
       "right": "Move cells to the right",
       "down": "Move cells down",
       "left": "Move cells to the left",
@@ -1420,7 +1434,7 @@
       "col": "Whole column"
     },
     "mergeWarn": {
-      "title": "Merge cells",
+      "title": "Merge Cells",
       "message": "Only the upper-left value is kept when cells are merged; the other values are removed."
     },
     "tabs": "Sheets",
@@ -1547,27 +1561,27 @@
       "values": "Fill without formatting"
     },
     "sortWarning": {
-      "title": "Sort warning",
+      "title": "Sort Warning",
       "message": "There is data next to your selection. Sorting only the selected cells would mix up the rows of the list.",
       "expand": "Expand the selection",
       "current": "Continue with the current selection",
       "sort": "Sort"
     },
     "arrayFormula": {
-      "title": "Array formula",
+      "title": "Array Formula",
       "partRefused": "This cell belongs to an array formula, which changes only as a whole. Select every cell of the array to clear it, or edit the formula and press Ctrl+Shift+Enter. Press Esc to discard the entry."
     },
     "tablePart": {
-      "title": "Cells of a table",
+      "title": "Cells of a Table",
       "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead. The header row of a table is deleted only together with the whole table."
     },
     "mergedCells": {
-      "title": "Merged cells",
+      "title": "Merged Cells",
       "part": "That can't be done to part of a merged cell. Select the whole merged cell, or unmerge it first.",
       "size": "The merged cells here would all need to be the same size. Unmerge them first."
     },
     "formulaError": {
-      "title": "Formula error",
+      "title": "Formula Error",
       "message": "The formula you typed has a syntax error and was not entered. Correct it, or press Esc to discard it. If you did not mean a formula, type an apostrophe (') before the equal sign."
     },
     "freezePanes": "Freeze panes",
@@ -1701,7 +1715,7 @@
       "endsWith": "ends with"
     },
     "sort": {
-      "title": "Custom sort",
+      "title": "Sort",
       "header": "My data has headers",
       "by": "Sort by",
       "thenBy": "Then by",
@@ -1772,7 +1786,7 @@
       }
     },
     "adv": {
-      "title": "Advanced filter",
+      "title": "Advanced Filter",
       "hint": "The first row of the criteria range holds column names; cells on one row must all hold, separate rows are alternatives.",
       "inPlace": "Filter the data where it is",
       "copy": "Copy the results elsewhere",
@@ -1784,7 +1798,7 @@
       "showAll": "Show every row again"
     },
     "cf": {
-      "title": "New formatting rule",
+      "title": "New Formatting Rule",
       "kind": "Rule type",
       "kinds": {
         "cellIs": "Cell value",
@@ -1892,12 +1906,12 @@
     },
     "dv": {
       "choose": "Pick from list",
-      "invalidTitle": "Invalid value",
+      "invalidTitle": "Invalid Value",
       "invalidMessage": "This value does not match the data validation rule of the cell."
     },
     "chart": {
       "insert": "Insert chart",
-      "editTitle": "Edit chart",
+      "editTitle": "Edit Chart",
       "delete": "Delete chart",
       "none": "This sheet has no charts.",
       "which": "Chart",
@@ -1909,7 +1923,7 @@
       "yTitle": "Vertical axis title",
       "selected": "Chart selected — drag to move, drag the corner to resize, Delete to remove",
       "map": {
-        "title": "Map options",
+        "title": "Map Options",
         "projection": "Projection",
         "projections": {
           "auto": "Automatic",
@@ -2026,11 +2040,11 @@
     "cutKept": "Pasted, but the cells stay in the window they were cut in as well: they were changed there, are protected, or other cells read their table.",
     "pasteObjectsLeft": "The cells were pasted, but a picture or chart over them could not be copied.",
     "pasteSpecial": {
-      "title": "Paste special",
+      "title": "Paste Special",
       "empty": "Copy cells in BlueSheet first"
     },
     "page": {
-      "title": "Page setup",
+      "title": "Page Setup",
       "orientation": "Orientation",
       "portrait": "Portrait",
       "landscape": "Landscape",
@@ -2135,7 +2149,7 @@
     "groupTables": "Tables",
     "pivot": {
       "insert": "Pivot table",
-      "insertTitle": "Create pivot table",
+      "insertTitle": "Create Pivot Table",
       "source": "Source range",
       "fieldsFound": "{{n}} fields, {{records}} records",
       "noFields": "The selection has no header row.",
@@ -2145,7 +2159,7 @@
       "sheet": "Sheet",
       "location": "Top-left cell",
       "badRef": "Invalid cell or range reference.",
-      "panelTitle": "Pivot table fields",
+      "panelTitle": "Pivot Table Fields",
       "modelMeasure": "Measure",
       "modelSource": "Data model",
       "chooseFields": "Choose fields to add to the report:",
@@ -2411,8 +2425,8 @@
       "protectWorkbook": "Protect workbook",
       "unprotectWorkbook": "Unprotect workbook",
       "lockCell": "Lock cell",
-      "sheetTitle": "Protect sheet and contents of locked cells",
-      "workbookTitle": "Protect workbook structure",
+      "sheetTitle": "Protect Sheet",
+      "workbookTitle": "Protect Workbook Structure",
       "password": "Password (optional)",
       "confirm": "Re-enter password",
       "allow": "Allow all users of this sheet to:",
@@ -2457,13 +2471,13 @@
         "varp": "Variance (population)"
       },
       "split": {
-        "stepTitle": "Split text into columns — step {{step}} of 3",
+        "stepTitle": "Text to Columns — step {{step}} of 3",
         "back": "< Back",
         "next": "Next >",
         "finish": "Finish",
         "dateKind": "Date",
         "dateOrder": "Date order",
-        "title": "Split text into columns",
+        "title": "Text to Columns",
         "kind": "How the text is divided",
         "delimited": "By separator characters",
         "fixed": "By fixed character positions",
@@ -2493,7 +2507,7 @@
         "rulerHint": "Click the text to add a break line, drag a line to move it, drag it out of the text or double-click it to remove it."
       },
       "dedupe": {
-        "title": "Delete repeated rows",
+        "title": "Remove Duplicates",
         "columns": "Compare these columns",
         "selectAll": "All columns",
         "selectNone": "No columns",
@@ -2503,7 +2517,7 @@
         "none": "No repeated rows were found; {{remaining}} rows kept."
       },
       "consolidate": {
-        "title": "Combine ranges",
+        "title": "Consolidate",
         "reference": "Range",
         "add": "Add to list",
         "sources": "Ranges to combine",
@@ -2523,7 +2537,7 @@
         }
       },
       "subtotal": {
-        "title": "Subtotals by group",
+        "title": "Subtotal",
         "groupBy": "New group when this column changes",
         "addTo": "Add a subtotal to",
         "replace": "Replace the existing subtotals",
@@ -2564,7 +2578,7 @@
       "none": "Flash Fill found no pattern. Type one or two more examples, then try again."
     },
     "analysis": {
-      "title": "Statistical analysis",
+      "title": "Data Analysis",
       "tool": "Analysis tool",
       "tools": {
         "anovaSingle": "One-way ANOVA",
@@ -2682,8 +2696,8 @@
       "active": "applied",
       "close": "Close",
       "details": "Inputs: {{cells}} · by {{user}}",
-      "addTitle": "New scenario",
-      "editTitle": "Change scenario",
+      "addTitle": "New Scenario",
+      "editTitle": "Change Scenario",
       "name": "Name",
       "cells": "Input cells",
       "cellsHint": "Cells or ranges separated by commas, up to {{max}} cells. Enter the value each cell takes below.",
@@ -2892,7 +2906,7 @@
       "delete": "Delete smart diagram"
     },
     "replaceWarn": {
-      "title": "Replace cell contents",
+      "title": "Replace Cell Contents",
       "message": "The cells where the data goes are not empty. Replace their contents?"
     },
     "shapeTools": {
@@ -7167,7 +7181,14 @@
     },
     "showDetail": "Show detail",
     "hideDetail": "Hide detail",
-    "symbols": "Outline symbols"
+    "symbols": "Outline symbols",
+    "title": "Outline Settings",
+    "direction": "Where the summaries are",
+    "below": "Summary rows below the detail",
+    "right": "Summary columns to the right of the detail",
+    "styles": "Style new summaries automatically",
+    "create": "Create",
+    "apply": "Apply Styles"
   },
   "sheetAudit": {
     "tab": "Formulas",
@@ -7185,7 +7206,7 @@
     "calcFull": "Recalculate everything",
     "close": "Close",
     "noFormula": "The active cell does not contain a formula.",
-    "noPrecedents": "This formula does not read any cell.",
+    "noPrecedents": "The active cell has no formula that reads other cells.",
     "noDependents": "No formula reads this cell.",
     "otherSheet": "Link to another sheet",
     "status": {
@@ -7194,12 +7215,12 @@
       "cutShort": "Iteration cut short"
     },
     "circular": {
-      "title": "Circular reference",
+      "title": "Circular Reference",
       "body": "A formula uses its own result, directly or through other cells, so it cannot be calculated. Change the formula, or turn on iterative calculation in the calculation options.",
       "cells": "Cells involved: {{cells}}"
     },
     "eval": {
-      "title": "Evaluate formula",
+      "title": "Evaluate Formula",
       "evaluate": "Evaluate",
       "restart": "Start over",
       "stepIn": "Step in",
@@ -7209,7 +7230,7 @@
       "canStepIn": "{{cell}} holds a formula: step in to evaluate it."
     },
     "errors": {
-      "title": "Error checking",
+      "title": "Error Checking",
       "none": "No problems found on this sheet.",
       "count": "Finding {{index}} of {{count}}",
       "previous": "Previous",
@@ -7238,7 +7259,7 @@
       }
     },
     "watchWin": {
-      "title": "Watch window",
+      "title": "Watch Window",
       "add": "Add watch",
       "remove": "Delete watch",
       "empty": "Nothing is watched yet. Select cells and choose Add watch.",
@@ -7250,7 +7271,7 @@
       "formula": "Formula"
     },
     "opts": {
-      "title": "Calculation options",
+      "title": "Calculation Options",
       "mode": "When to calculate",
       "auto": "Automatically",
       "autoNoTable": "Automatically, except data tables",
@@ -7262,7 +7283,7 @@
       "maxChange": "Stop when values change by less than",
       "precision": "Calculate with the precision shown",
       "precisionWarn": "Numbers will permanently lose accuracy: stored numbers are rounded to the decimals their format shows (one undo step).",
-      "precisionConfirmTitle": "Precision as displayed",
+      "precisionConfirmTitle": "Precision as Displayed",
       "precisionConfirm": "Stored numbers will be rounded to the decimals their format shows. The lost digits cannot be recovered.",
       "invalid": "Enter a whole number of iterations from 1 to {{max}} and a change of 0 or more."
     },
@@ -7300,7 +7321,7 @@
       "center": "center",
       "right": "right"
     },
-    "customTitle": "Custom views",
+    "customTitle": "Custom Views",
     "saved": "Saved views",
     "none": "No saved views yet.",
     "name": "Name",
@@ -7316,7 +7337,7 @@
     "ownNotice": "You are in your own view: what you filter or hide here is seen only by you.",
     "ownLeave": "Leave own view",
     "ownSortRefused": "Sorting moves the cells, so everybody would see it. Leave your own view first.",
-    "tempTitle": "Temporary sheet views",
+    "tempTitle": "Temporary Sheet Views",
     "tempHint": "Kept on this device for this session only: zoom, scroll position and selection. The file and other co-authors are not affected.",
     "tempSave": "Keep current view",
     "tempDefault": "View {{n}}"
@@ -8033,8 +8054,8 @@
     "dragEnd": "Drag to move the end of the selection",
     "newStyle": {
       "button": "New style…",
-      "slicerTitle": "New slicer style",
-      "timelineTitle": "New timeline style",
+      "slicerTitle": "New Slicer Style",
+      "timelineTitle": "New Timeline Style",
       "name": "Name",
       "slicerName": "Slicer style {{n}}",
       "timelineName": "Timeline style {{n}}",
@@ -8741,6 +8762,15 @@
     }
   },
   "print": {
+    "margins": {
+      "show": "Show margins",
+      "left": "Left margin",
+      "right": "Right margin",
+      "top": "Top margin",
+      "bottom": "Bottom margin",
+      "header": "Header margin",
+      "footer": "Footer margin"
+    },
     "print": "Print",
     "copies": "Copies",
     "collate": "Order of the copies",
@@ -10239,10 +10269,28 @@
     },
     "open": {
       "browse": "Browse",
-      "recent": "Pinned and recent",
       "noRecent": "No recent files yet.",
       "pin": "Pin",
-      "unpin": "Unpin"
+      "unpin": "Unpin",
+      "search": "Search files",
+      "recentTab": "Recent",
+      "pinnedTab": "Pinned",
+      "foldersTab": "Folders",
+      "name": "Name",
+      "opened": "Opened",
+      "modified": "Changed",
+      "more": "More files",
+      "noPinned": "Pin the files you use often: the pin is at the end of each row.",
+      "noMatch": "Nothing fits.",
+      "up": "Folder above",
+      "documents": "This PC",
+      "groups": {
+        "pinned": "Pinned",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "week": "The last seven days",
+        "older": "Earlier"
+      }
     },
     "info": {
       "properties": "Properties",
@@ -10271,9 +10319,9 @@
       "check": {
         "label": "Check for issues",
         "heading": {
-          "doc": "Look over the document",
-          "sheet": "Look over the workbook",
-          "slide": "Look over the presentation"
+          "doc": "Inspect this document",
+          "sheet": "Inspect this workbook",
+          "slide": "Inspect this presentation"
         },
         "contains": "Before you publish this file, note that it contains:",
         "none": "Nothing was found that you might not want to share.",
@@ -10420,6 +10468,11 @@
       "copied": "Path copied",
       "notCopied": "The path could not be copied.",
       "notOpened": "The file is not there any more."
+    },
+    "new": {
+      "search": "Search templates",
+      "noMatch": "No template fits.",
+      "more": "More templates"
     }
   },
   "ai": {
@@ -10669,7 +10722,7 @@
     "importWrongApp": "This shortcut file is for another app."
   },
   "sheetQuery": {
-    "title": "Get & Transform data",
+    "title": "Get & Transform Data",
     "group": "Get & Transform",
     "ribbon": {
       "fromCsv": "From CSV/Text",
@@ -10719,7 +10772,7 @@
       "table": "Table"
     },
     "reload": {
-      "title": "Pick the data sources again",
+      "title": "Pick the Data Sources Again",
       "hint": "The browser cannot read files again by itself. Pick the (edited) source file again or use the copy read before.",
       "refresh": "Refresh",
       "picked": "Picked again",
@@ -10729,8 +10782,8 @@
       "pickFile": "Pick file…"
     },
     "editor": {
-      "title": "Query editor",
-      "editTitle": "Edit query",
+      "title": "Query Editor",
+      "editTitle": "Edit Query",
       "loadTo": "Load to:",
       "load": {
         "newSheet": "New sheet",
@@ -11132,7 +11185,7 @@
     "created": "Pivot table created from the data model.",
     "close": "Close",
     "tables": {
-      "title": "Data model tables",
+      "title": "Data Model Tables",
       "hint": "Choose the tables the model uses. Tables loaded by queries are listed too.",
       "none": "The workbook has no tables. Format a range as a table first.",
       "rows": "{{n}} rows",
@@ -11171,7 +11224,7 @@
       }
     },
     "measure": {
-      "title": "Measures and calculated columns",
+      "title": "Measures and Calculated Columns",
       "kind": "Kind",
       "kindMeasure": "Measure",
       "kindColumn": "Calculated column",
@@ -12559,7 +12612,7 @@
     "settings": "Settings",
     "inputMessage": "Input message",
     "errorAlert": "Error alert",
-    "title": "Data validation",
+    "title": "Data Validation",
     "criteria": "What may be entered",
     "allow": "Allow:",
     "ignoreBlank": "Empty cells are fine",
@@ -14082,7 +14135,7 @@
     "preset4": "Red Text"
   },
   "sheetPaste": {
-    "title": "Paste special",
+    "title": "Paste Special",
     "paste": "What to paste",
     "all": "Everything",
     "formulas": "Formulas",
@@ -20532,6 +20585,8 @@
       "drawColors": "Ink Color",
       "drawWidths": "Thickness",
       "drawConvert": "Convert",
+      "drawRuler": "Ruler",
+      "drawReplay": "Replay",
       "ink": "Ink"
     },
     "cmd": {
@@ -20634,9 +20689,15 @@
         "sizeA5": "A5 (14.8 × 21 cm)",
         "sizeLetter": "Letter (8.5 × 11 in)",
         "sizeLegal": "Legal (8.5 × 14 in)",
+        "sizeB5": "B5 (18.2 × 25.7 cm)",
+        "sizeB4": "B4 (25.7 × 36.4 cm)",
+        "sizeExecutive": "Executive (7.25 × 10.5 in)",
+        "sizeStatement": "Statement (5.5 × 8.5 in)",
+        "morePaper": "More Paper Sizes…",
         "printArea": "Print Area",
         "setPrintArea": "Set Print Area",
         "clearPrintArea": "Clear Print Area",
+        "addPrintArea": "Add to Print Area",
         "preview": "Print Preview",
         "breaks": "Breaks",
         "insertBreak": "Insert Page Break",
@@ -20673,6 +20734,7 @@
         "nameManager": "Name Manager",
         "defineName": "Define Name",
         "createFromSelection": "Create from Selection",
+        "applyNames": "Apply Names…",
         "tracePrecedents": "Trace Precedents",
         "traceDependents": "Trace Dependents",
         "removeArrows": "Remove Arrows",
@@ -20702,6 +20764,7 @@
         "fromFolder": "From Folder",
         "fromWeb": "From Web",
         "refreshAll": "Refresh All",
+        "refresh": "Refresh This Query",
         "queries": "Queries & Connections",
         "editLinks": "Workbook Links",
         "sortAsc": "Sort A to Z",
@@ -20730,6 +20793,7 @@
         "groupRows": "Group Rows",
         "groupCols": "Group Columns",
         "autoOutline": "Auto Outline",
+        "outlineSettings": "Outline Settings",
         "expandOutline": "Expand All Groups",
         "ungroup": "Ungroup",
         "ungroupRows": "Ungroup Rows",
@@ -20820,7 +20884,8 @@
         "clearConditional": "Clear Rules",
         "cellStyles": "Cell Styles",
         "quickAnalysis": "Quick Analysis",
-        "asTable": "Format as Table"
+        "asTable": "Format as Table",
+        "unmerge": "Unmerge Cells"
       },
       "ai": {
         "pane": "BlueAI"
@@ -21027,6 +21092,10 @@
         "pen": "Pen",
         "highlighter": "Highlighter",
         "inkToShape": "Ink to Shape",
+        "ruler": "Ruler",
+        "rulerLeft": "Turn Left 15°",
+        "rulerRight": "Turn Right 15°",
+        "replay": "Ink Replay",
         "autoShape": "Convert While Drawing"
       }
     },
@@ -21039,7 +21108,8 @@
     "pivotDesign": "PivotTable Design",
     "tableName": "Table Name:",
     "summarizePivot": "Summarize with PivotTable",
-    "activeField": "Active Field:"
+    "activeField": "Active Field:",
+    "areaTaken": "These cells are already in the print area."
   },
   "slideRibbon": {
     "layout": "Layout",
@@ -25609,8 +25679,8 @@
         "rank": "Enter a whole number from 1 to 1000.",
         "percent": "Enter a whole number from 1 to 100."
       },
-      "newTitle": "New rule",
-      "editTitle": "Change rule",
+      "newTitle": "New Rule",
+      "editTitle": "Change Rule",
       "ruleType": "Kind of rule",
       "ruleText": "Settings of the rule",
       "types": {
@@ -25624,7 +25694,7 @@
       "format": "&Format…",
       "sample": "AaBbYyZz 123",
       "noFormat": "No format set",
-      "formatTitle": "Format of marked cells",
+      "formatTitle": "Format of Marked Cells",
       "clearFormat": "C&lear",
       "font": "Text",
       "fontColor": "Text &color",
@@ -25676,7 +25746,7 @@
       "minPoint": "Lowest point",
       "midPoint": "Middle point",
       "maxPoint": "Highest point",
-      "managerTitle": "Formatting rules",
+      "managerTitle": "Formatting Rules",
       "showFor": "&Show the rules of",
       "scopeSelection": "Selected cells",
       "scopeSheet": "This sheet",
@@ -25694,7 +25764,7 @@
       }
     },
     "special": {
-      "title": "Go to special",
+      "title": "Go to Special",
       "select": "Select",
       "values": "Results of the kind",
       "which": "Which cells",
@@ -25758,7 +25828,7 @@
       }
     },
     "find": {
-      "title": "Find and replace",
+      "title": "Find and Replace",
       "tab": {
         "find": "Fin&d",
         "replace": "Re&place"
@@ -25803,7 +25873,7 @@
       }
     },
     "pickFormat": {
-      "title": "Format to find",
+      "title": "Format to Find",
       "fromCell": "From the active &cell",
       "clear": "C&lear",
       "fontName": "F&ont",
@@ -25827,7 +25897,7 @@
       }
     },
     "fill": {
-      "sheetsTitle": "Fill across sheets",
+      "sheetsTitle": "Fill Across Sheets",
       "to": "To these sheets",
       "what": "Copy",
       "all": "&Everything",
@@ -25840,7 +25910,7 @@
     },
     "filter": {
       "menu": "Filter and sort",
-      "customTitle": "Own filter",
+      "customTitle": "Own Filter",
       "custom": "Own filter…",
       "show": "Show the rows whose value",
       "join": "Both conditions or one of them",
@@ -25849,7 +25919,7 @@
       "operator": "Condition {{n}}",
       "value": "Value of condition {{n}}",
       "wildcards": "? stands for one character, * for any number of them.",
-      "topTitle": "Highest and lowest items",
+      "topTitle": "Highest and Lowest Items",
       "topMenu": "Highest and lowest…",
       "between": "between",
       "before": "before",
@@ -26121,5 +26191,31 @@
     "checkAll": "Check All",
     "page": "Page {{n}}",
     "count": "Doubtful words: {{n}}"
+  },
+  "sheetTemplates": {
+    "budget": {
+      "name": "Monthly budget",
+      "description": "Planned and actual spending with a chart."
+    },
+    "invoice": {
+      "name": "Invoice",
+      "description": "Items, tax and the sum to pay."
+    },
+    "tasks": {
+      "name": "Task list",
+      "description": "Priority, due date and progress of each task."
+    },
+    "calendar": {
+      "name": "Year calendar",
+      "description": "Twelve months on one page, for any year."
+    },
+    "loan": {
+      "name": "Loan plan",
+      "description": "Monthly payment, interest and what is still owed."
+    },
+    "timesheet": {
+      "name": "Hours of the week",
+      "description": "Times, breaks and pay for a week."
+    }
   }
 }

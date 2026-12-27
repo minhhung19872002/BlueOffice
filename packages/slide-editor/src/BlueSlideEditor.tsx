@@ -28,6 +28,7 @@ import {
   SymbolPanel,
   IconPanel,
   insertSlideIcons,
+  notePrinted,
   PrintPanel,
   filePlace,
   clipboardHistory,
@@ -3264,6 +3265,10 @@ function SlideEditorInner({
     const printAll = async () => {
       await ctrl.idle();
       await platform.print.printPdf(await engine.exportPdf(), base());
+      notePrinted({
+        save: async (props) =>
+          (await ctrl.run({ cmd: 'setDocProperties', props }))?.docProperties ?? null,
+      });
     };
     reg.register({
       id: 'file.exportPdf',
@@ -4205,7 +4210,11 @@ function SlideEditorInner({
         if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
       },
     });
-    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusMath });
+    registerEquationCommands(reg, (cmd) => ctrl.run(cmd), {
+      latex: setMathLatex,
+      inText: () => !!ctrl.last?.math?.text,
+      after: focusMath,
+    });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -5084,6 +5093,17 @@ function SlideEditorInner({
     startedBlank.current = true;
     exec('file.new');
   }, [startBlank, exec]);
+  /** File › New: an empty presentation in one of the themes. */
+  const startFromTheme = async (theme: string, name: string) => {
+    if (!(await mayLeave())) return;
+    await ctrl.idle();
+    await engine.init();
+    const made = await engine.slideCommand({ cmd: 'newDeck', lang: uiLang, theme });
+    if (!made.file) throw new Error(made.error ?? 'newDeck');
+    await load(fromBase64(made.file), `${name}.pptx`);
+    Object.assign(saveTarget, { untitled: true });
+    setNewDeck(true);
+  };
   // The File screen (CORE-UI-002).
   const closeBackstage = useCallback(() => setBackstage(false), []);
   const place = useMemo(
@@ -6705,6 +6725,7 @@ function SlideEditorInner({
         odf={organizationOdf(platform.policy, 'slide')}
         onSaveAs={(ext) => void saveAsTypeChosen(ext)}
         place={place}
+        onTemplate={(id, name) => void startFromTheme(id, name).catch(fail)}
         initialPage={printOpen ? 'print' : undefined}
         printPage={
           engine.printPdf &&
@@ -6728,6 +6749,7 @@ function SlideEditorInner({
                 },
               }}
               service={platform.print}
+              onPrinted={() => notePrinted(docProperties)}
               title={fileName.replace(/\.pptx$/i, '') || t('slideEditor.untitled')}
               onClose={closeBackstage}
               fail={fail}

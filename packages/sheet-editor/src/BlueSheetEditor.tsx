@@ -257,6 +257,7 @@ import {
   securityMessage,
   SmartArtDialog,
   smartArtPicturePicker,
+  type SmartArtPatch,
   type SmartArtPreviewLoader,
   SmartArtLivePreview,
   SmartArtPaneToggle,
@@ -1284,6 +1285,8 @@ function SheetEditorInner({
   /** Selected SmartArt diagram, its anchors and on-screen box (px) (CORE-SMART-005). */
   const [smartArt, setSmartArt] = useState<number | null>(null);
   const [smartInfo, setSmartInfo] = useState<SheetSmartArtInfo | null>(null);
+  /** Steps on the diagram the engine has not answered yet: `smartInfo` is ahead of it. */
+  const smartSteps = useRef(0);
   /** Selected pictures, shapes, groups and charts; they belong to one sheet of one opened file. */
   const [shapeAt, setShapeAt] = useState<{ key: string; list: number[] } | null>(null);
   const shapeKey = `${loadSeq}:${sheet}`;
@@ -2167,7 +2170,7 @@ function SheetEditorInner({
       }
       const r = await host.rangeRect(view, a.from[0], a.from[1], a.to[0] - 1, a.to[1] - 1);
       if (cancelled) return;
-      setSmartInfo(a);
+      setSmartInfo((s) => (smartSteps.current > 0 && s?.index === a.index ? s : a));
       setSmartBox(px(r));
     })().catch(() => {});
     return () => {
@@ -2659,23 +2662,36 @@ function SheetEditorInner({
     if (smartKey === null) setSmartPane(false);
   }
   const latestPreview = useMemo(() => latestOnly(), []);
+  /** One step on the selected diagram. Its outline is then the engine's answer to the last step:
+   * one read for the step before may still be on its way. */
+  const changeSmartArt = useCallback(
+    async (patch: SmartArtPatch) => {
+      if (smartArt === null) return false;
+      smartSteps.current += 1;
+      const r = await exec<{ index: number; smartArt: SheetSmartArtInfo }>({
+        cmd: 'setSmartArt',
+        sheet,
+        index: smartArt,
+        ...patch,
+      });
+      smartSteps.current -= 1;
+      if (r && smartSteps.current === 0)
+        setSmartInfo((s) => (s?.index === r.index ? r.smartArt : s));
+      return r !== null;
+    },
+    [exec, sheet, smartArt],
+  );
   const smartApi = useMemo<SmartArtToolsApi>(
     () => ({
       state: () => (smartArt !== null ? smartInfo : null),
       node: () => smartNode,
       setNode: setSmartNode,
       apply: async (patch) => {
-        if (smartArt === null || !host) return;
+        if (smartArt === null) return;
         // The outline shows the change at once: the text pane opened now, or the next action,
         // must not start from the one before it.
         setSmartInfo((s) => s && { ...s, ...patch });
-        const done = await exec({ cmd: 'setSmartArt', sheet, index: smartArt, ...patch });
-        if (done !== null) return;
-        // Refused: back to what the engine has.
-        const now = await host
-          .exec<SheetSmartArtInfo>({ cmd: 'smartArtInfo', sheet, index: smartArt })
-          .catch(() => null);
-        if (now) setSmartInfo((s) => (s?.index === now.index ? now : s));
+        if (!(await changeSmartArt(patch))) setSmartInfo(smartInfo);
       },
       toShapes: async () => {
         if (smartArt === null) return;
@@ -2715,6 +2731,7 @@ function SheetEditorInner({
       smartPane,
       sheet,
       exec,
+      changeSmartArt,
       host,
       loadSmartArtPreviews,
       latestPreview,
@@ -11982,7 +11999,7 @@ function SheetEditorInner({
           items={smartInfo.items}
           node={smartNode}
           onNode={setSmartNode}
-          onCommit={(items) => exec({ cmd: 'setSmartArt', sheet, index: smartArt, items })}
+          onCommit={(items) => changeSmartArt({ items })}
           onClose={() => {
             setSmartPane(false);
             focusInput();

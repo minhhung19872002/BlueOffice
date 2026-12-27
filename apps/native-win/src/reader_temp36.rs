@@ -192,7 +192,7 @@ mod tests {
         let c = f.put(PRINTED, b"page").expect("written");
         f.drop_copies(PRINTED);
         assert!(!a.exists() && !b.exists() && c.exists() && f.dir.join(LOCK).exists());
-        let a = f.put("a.txt", b"one").expect("written");
+        f.put("a.txt", b"one").expect("written");
         // After a crash the lock is free.
         drop(f.lock);
         clean_left(&base);

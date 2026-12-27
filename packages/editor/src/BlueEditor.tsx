@@ -320,7 +320,7 @@ import {
 import { ScreenClipDialog } from './ScreenClipDialog';
 import { SortTextDialog } from './SortTextDialog';
 import { FindRecipientDialog } from './FindRecipientDialog';
-import { AutosaveSlots, type RecoveryCopy } from './autosaveSlots';
+import { AutosaveSlots, oneAtATime, type RecoveryCopy } from './autosaveSlots';
 import { autosaveInterval, loadAutosavePref, onAutosavePref } from './autosavePref';
 import { quickTableCommands, quickTableSpec } from './QuickTables';
 import { TableFrames } from './TableFrameLayer';
@@ -2001,13 +2001,13 @@ function EditorInner({
   // Autosave of modified documents into the offline cache.
   useEffect(() => {
     if (!autosaveEvery) return;
-    const timer = setInterval(() => {
+    const keep = oneAtATime(() => {
       const s = store.getState();
       if (!s.edit?.modified || !s.doc) return;
       if (!slots.steady) return;
       const slot = slots.current;
       const { name } = s.doc;
-      void slots
+      return slots
         .take(() => platform.engine.saveDocx())
         .then(async (copy) => {
           // Another document was opened, or this one saved, in the meantime.
@@ -2021,9 +2021,9 @@ function EditorInner({
               params: { time: new Date().toLocaleTimeString(s.language) },
             },
           });
-        })
-        .catch(() => {});
-    }, autosaveEvery);
+        });
+    });
+    const timer = setInterval(keep, autosaveEvery);
     return () => clearInterval(timer);
   }, [autosaveEvery, platform, store, slots]);
 

@@ -29,6 +29,25 @@ export interface RecoveryCopy {
   name: string;
 }
 
+/**
+ * `work` for a timer, not begun again before it is through: the shell keeps only the last copies
+ * that were taken, so where writing is slower than the timer none would ever be stored.
+ */
+export function oneAtATime(work: () => Promise<void> | undefined): () => void {
+  let busy = false;
+  return () => {
+    if (busy) return;
+    const running = work();
+    if (!running) return;
+    busy = true;
+    void running
+      .catch(() => {})
+      .finally(() => {
+        busy = false;
+      });
+  };
+}
+
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 

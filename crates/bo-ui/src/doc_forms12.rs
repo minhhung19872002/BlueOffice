@@ -2078,6 +2078,7 @@ pub(super) fn paint_canvas(
         let cover = bo_model::run_fx::ShadingPattern {
             val: PATTERNS[pat_i].0.to_owned(),
             color: None,
+            theme: None,
         }
         .coverage();
         let fill = if pat_i == 0 {

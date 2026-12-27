@@ -52,6 +52,7 @@ pub mod sparkline;
 mod styles;
 mod threaded;
 pub mod timeline;
+mod validation;
 mod write;
 mod xml;
 pub mod xml2003;

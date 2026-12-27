@@ -1,7 +1,7 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { EditCommand, PatternFills } from '@blueoffice/platform';
 import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
-import { ColorPalette } from '../FontControls';
+import { ColorPalette, plainColor } from '../DocColorPalette';
 import { BORDER_DASHES, BORDER_WEIGHTS } from '../PictureStyles';
 import { usePreview } from './livePreview';
 import {
@@ -128,8 +128,8 @@ function Palette({
       kind="shading"
       value={null}
       testId={testId}
-      onPick={(hex) => pick(command(hex ?? 'none'))}
-      hover={(hex) => preview(command(hex ?? 'none'))}
+      onPick={(hex) => pick(command(hex ? plainColor(hex) : 'none'))}
+      hover={(hex) => preview(command(hex ? plainColor(hex) : 'none'))}
     />
   );
 }

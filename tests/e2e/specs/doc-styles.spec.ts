@@ -81,7 +81,8 @@ test('modify Heading 1: every heading changes, kept after save and reopen', asyn
   const dlg = page.getByTestId('style-dialog');
   await expect(dlg).toBeVisible();
   await expect(page.getByTestId('style-dlg-name')).toHaveValue('heading 1');
-  await page.getByTestId('style-dlg-color').fill('#c00000');
+  await page.getByTestId('style-dlg-color').click();
+  await dlg.locator('[data-color="C00000"]').click();
   await page.getByTestId('style-dlg-ok').click();
   await expect(dlg).toBeHidden();
 

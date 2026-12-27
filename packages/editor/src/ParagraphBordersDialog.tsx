@@ -21,6 +21,7 @@ import {
   type SpinUnit,
 } from '@blueoffice/ui';
 import { useEffect, useState, type CSSProperties, type ReactNode, type MouseEvent } from 'react';
+import { cssColor } from './DocColorPalette';
 import { ColorDrop, LineList, sendSteps, type Run, type RunSteps } from './dialogControls';
 import own from './dialogControls.module.css';
 import {
@@ -103,7 +104,7 @@ const css = (p: BorderPen | null): string => {
     kind === 'double' ? 3 : 1,
     Math.round(p.size / (p.style === 'thick' ? 3 : 6)),
   );
-  return `${px}px ${kind} #${p.color ?? '000000'}`;
+  return `${px}px ${kind} ${cssColor(p.color, '#000000')}`;
 };
 
 /** Pictures of the settings. */
@@ -536,7 +537,7 @@ export function ParagraphBordersDialog({
               testId={`${p.id}-style`}
               label={accelText(t('dlg.borders.style'))}
               value={p.style}
-              color={p.color ? `#${p.color}` : undefined}
+              color={p.color ? cssColor(p.color) : undefined}
               onChange={p.onStyle}
             />
           </div>
@@ -873,8 +874,8 @@ export function ParagraphBordersDialog({
 
 /** A CSS picture of a fill with its pattern. */
 function shadeCss(fill: string | null, pattern: string, color: string | null): string {
-  const back = fill ? `#${fill}` : 'transparent';
-  const fore = `#${color ?? '000000'}`;
+  const back = cssColor(fill);
+  const fore = cssColor(color, '#000000');
   if (pattern === 'clear') return back;
   if (pattern === 'solid') return fore;
   const pct = /^pct(\d+)$/.exec(pattern);

@@ -27,8 +27,9 @@ const PROPS: DocProperties = {
   revision: '3',
 };
 
-function setup(over: Partial<FileBackstageProps> = {}) {
+function setup(over: Partial<FileBackstageProps> = {}, more: string[] = []) {
   const registered = new Set([
+    ...more,
     'file.new',
     'file.open',
     'file.save',
@@ -286,6 +287,16 @@ describe('FileBackstage', () => {
     expect(document.documentElement.dataset.density).toBeUndefined();
     // No host close: no Close entry.
     expect(screen.queryByRole('button', { name: 'Đóng' })).toBeNull();
+  });
+
+  it('Close ends the document, not the app', () => {
+    const s = setup({}, ['file.close']);
+    fireEvent.click(nav('Đóng'));
+    expect(s.onClose).toHaveBeenCalledOnce();
+    expect(s.run).toHaveBeenCalledWith('file.close');
+    cleanup();
+    setup({ hasDocument: false }, ['file.close']);
+    expect((nav('Đóng') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('without a document: opens on Home and disables the document pages', () => {

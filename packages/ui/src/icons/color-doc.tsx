@@ -43,6 +43,10 @@ const paper = (d: string) => <path d={d} fill={PAGE} />;
 const sheet = paper('M5 2.5h14v19H5z');
 /** The sheet moved left, leaving room for a mark at the bottom right corner. */
 const leftSheet = paper('M3.5 2.5h13v18h-13z');
+/** An empty place of an equation: a square that waits for something. */
+const place = (x: number, y: number, size: number) => (
+  <rect x={x} y={y} width={size} height={size} fill={PAGE} strokeWidth={1.3} />
+);
 /** A round badge at the bottom right corner. */
 const badge = (c: string, mark: string) => (
   <>
@@ -1453,6 +1457,117 @@ export const DOC_COLOR_ICONS: Record<string, IconSpec> = {
       {paper('M3.5 6.5h11v14h-11z')}
       {line('M6.5 10.5h5M6.5 13.5h3', INK, 1.3)}
       {line('M12.5 17h8.5M18 14l3 3-3 3', GREEN, 2)}
+    </>,
+  ),
+  // Equation tab: small empty places in the pattern of each kind of structure.
+  'eq.fraction': own(
+    'EqFraction',
+    <>
+      {place(8.5, 2.5, 7)}
+      {line('M4 12h16', BLUE, 2)}
+      {place(8.5, 14.5, 7)}
+    </>,
+  ),
+  'eq.script': own(
+    'EqScript',
+    <>
+      {place(3.5, 9, 11)}
+      <rect x="16" y="3" width="5.5" height="5.5" fill={BLUE} stroke={BLUE} />
+    </>,
+  ),
+  'eq.radical': own(
+    'EqRadical',
+    <>
+      {line('M2.5 13l2.2-1 3.6 8L12 4h9.5', BLUE, 2)}
+      {place(12.5, 9.5, 8)}
+    </>,
+  ),
+  'eq.integral': own(
+    'EqIntegral',
+    <>
+      {line('M12.5 4.6c-.6-2.2-3.6-2-4 1L6.7 18.3c-.4 3-3.4 3.2-4 1', BLUE, 2.2)}
+      {place(15.5, 3, 5)}
+      {place(12, 15.5, 5)}
+    </>,
+  ),
+  'eq.largeOperator': own(
+    'EqLargeOperator',
+    <>
+      {line('M17 6.8H7l5 5.2-5 5.2h10', BLUE, 2.2)}
+      {place(10.2, 1, 3.4)}
+      {place(10.2, 19.6, 3.4)}
+    </>,
+  ),
+  'eq.bracket': own(
+    'EqBracket',
+    <>
+      {line('M7 3.5C3.6 8.5 3.6 15.5 7 20.5M17 3.5c3.4 5 3.4 12 0 17', BLUE, 2)}
+      {place(8.5, 8.5, 7)}
+    </>,
+  ),
+  'eq.function': own(
+    'EqFunction',
+    <>
+      {line('M2 12c2-8 5-8 7 0s5 8 7 0', BLUE, 2)}
+      {place(17.5, 9.5, 5)}
+    </>,
+  ),
+  'eq.accent': own(
+    'EqAccent',
+    <>
+      {line('M7.5 6.5L12 2.5l4.5 4', BLUE, 2)}
+      {place(6.5, 10, 11)}
+    </>,
+  ),
+  'eq.limitLog': own(
+    'EqLimitLog',
+    <>
+      {line('M3.5 4v9h4M11 7v6M14.5 13V7l3 3.5 3-3.5v6', INK, 1.7)}
+      {line('M5 18.5h13M15 15.7l3 2.8-3 2.8', BLUE, 1.8)}
+    </>,
+  ),
+  'eq.operator': own(
+    'EqOperator',
+    <>
+      {place(8.7, 2.5, 6.6)}
+      {line('M4 14h16M4 19h16', BLUE, 2.2)}
+    </>,
+  ),
+  'eq.matrix': own(
+    'EqMatrix',
+    <>
+      {line('M6 3H2.5v18H6M18 3h3.5v18H18', BLUE, 1.8)}
+      {place(6.5, 6, 4)}
+      {place(13.5, 6, 4)}
+      {place(6.5, 14, 4)}
+      {place(13.5, 14, 4)}
+    </>,
+  ),
+  'eq.unicode': own(
+    'EqUnicode',
+    <>
+      {place(3, 4, 6)}
+      {line('M15.5 3l-7 18', BLUE, 2)}
+      {place(15, 14, 6)}
+    </>,
+  ),
+  'eq.latex': own(
+    'EqLatex',
+    line(
+      'M9 3.5c-3.5 0-1.5 8-5 8.5 3.5.5 1.5 8.5 5 8.5M15 3.5c3.5 0 1.5 8 5 8.5-3.5.5-1.5 8.5-5 8.5',
+      BLUE,
+      2,
+    ),
+  ),
+  'eq.text': own('EqText', line('M5 6.5V4h14v2.5M12 4v16M9 20h6', BLUE, 2)),
+  'eq.convert': own(
+    'EqConvert',
+    <>
+      {place(3, 2.5, 5)}
+      {line('M2 10h7', INK, 1.8)}
+      {place(3, 12.5, 5)}
+      {line('M12 7.5h8.5M17.5 4.5l3 3-3 3', BLUE, 2)}
+      {line('M21 16.5h-8.5M15.5 13.5l-3 3 3 3', ORANGE, 2)}
     </>,
   ),
 };

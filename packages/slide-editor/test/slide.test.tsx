@@ -361,6 +361,7 @@ function fakePlatform() {
         // Settings and queries leave the deck as it is.
         case 'state':
         case 'setIdentity':
+        case 'setUiLanguage':
         case 'autoCorrect':
         case 'shapeBoxes':
         case 'slideOutline':
@@ -668,7 +669,8 @@ describe('BlueSlideEditor', () => {
     render(<BlueSlideEditor platform={p} language="vi-VN" />);
     await openDeck(p);
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Xem lại' }));
-    fireEvent.click(await screen.findByText('Hiện chú thích'));
+    await screen.findByText('Hiện chú thích');
+    fireEvent.click(document.querySelector('[data-command="review.comments"]')!);
     const thread = await screen.findByTestId('comment-thread');
     expect(thread.textContent).toContain('Đổi màu tiêu đề');
     expect(thread.textContent).toContain('Slide 1 / 3');

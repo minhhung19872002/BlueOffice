@@ -8,7 +8,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type {
   AdvancedFilterResult,
-  FilterSpec,
   SheetHost,
   SheetIcon,
   SheetRange,
@@ -439,120 +438,6 @@ export const PERIOD_FILTERS = [
   'Q4',
   ...Array.from({ length: 12 }, (_, i) => `M${i + 1}`),
 ];
-
-/**
- * Number, date-period and icon filters of the AutoFilter drop-down: top / bottom N
- * items or percent, quarters / months of any year and the remaining relative periods,
- * and the conditional-format icons of the column.
- */
-export function FilterExtras({
-  icons,
-  top10,
-  onFilter,
-}: {
-  icons: SheetIcon[];
-  top10: { top: boolean; percent: boolean; val: number } | null;
-  onFilter: (f: FilterSpec) => void;
-}) {
-  const { t } = useTranslation();
-  const [top, setTop] = useState(top10?.top ?? true);
-  const [n, setN] = useState(String(top10?.val ?? 10));
-  const [percent, setPercent] = useState(top10?.percent ?? false);
-  const periodLabel = (p: string) =>
-    p.startsWith('Q')
-      ? t('sheetEditor.filter.quarter', { n: p.slice(1) })
-      : p.startsWith('M')
-        ? t('sheetEditor.filter.monthAny', { n: p.slice(1) })
-        : t(`sheetEditor.filter.dyn.${p}`);
-  const sets = [...new Set(icons.map((i) => i.set))];
-  return (
-    <div data-testid="filter-extras">
-      <div className={styles.row}>
-        <span>{t('sheetEditor.filter.topN')}</span>
-        <select
-          aria-label={t('sheetEditor.filter.topDir')}
-          data-testid="filter-top-dir"
-          value={top ? 'top' : 'bottom'}
-          onChange={(e) => setTop(e.target.value === 'top')}
-        >
-          <option value="top">{t('sheetEditor.filter.top')}</option>
-          <option value="bottom">{t('sheetEditor.filter.bottom')}</option>
-        </select>
-        <input
-          type="number"
-          min={1}
-          style={{ width: 56 }}
-          aria-label={t('sheetEditor.filter.topCount')}
-          data-testid="filter-top-n"
-          value={n}
-          onChange={(e) => setN(e.target.value)}
-        />
-        <select
-          aria-label={t('sheetEditor.filter.topUnit')}
-          data-testid="filter-top-unit"
-          value={percent ? 'percent' : 'items'}
-          onChange={(e) => setPercent(e.target.value === 'percent')}
-        >
-          <option value="items">{t('sheetEditor.filter.items')}</option>
-          <option value="percent">{t('sheetEditor.filter.percent')}</option>
-        </select>
-        <button
-          type="button"
-          className={styles.btn}
-          data-testid="filter-top-apply"
-          onClick={() => {
-            const val = Number(n);
-            if (Number.isFinite(val) && val > 0) onFilter({ top10: { top, percent, val } });
-          }}
-        >
-          {t('sheetEditor.filter.apply')}
-        </button>
-      </div>
-      <div className={styles.row}>
-        <select
-          aria-label={t('sheetEditor.filter.period')}
-          data-testid="filter-period"
-          value=""
-          onChange={(e) => e.target.value && onFilter({ dynamic: e.target.value })}
-        >
-          <option value="">{t('sheetEditor.filter.period')}</option>
-          {PERIOD_FILTERS.map((p) => (
-            <option key={p} value={p}>
-              {periodLabel(p)}
-            </option>
-          ))}
-        </select>
-      </div>
-      {icons.length > 0 && (
-        <div className={styles.row} data-testid="filter-icons">
-          <span>{t('sheetEditor.filter.byIcon')}</span>
-          {icons.map((i) => (
-            <button
-              key={`${i.set}:${i.id}`}
-              type="button"
-              className={styles.btn}
-              data-testid={`filter-icon-${i.set}-${i.id}`}
-              onClick={() => onFilter({ icon: { set: i.set, id: i.id } })}
-            >
-              {iconLabel(t, i)}
-            </button>
-          ))}
-          {sets.map((set) => (
-            <button
-              key={`none-${set}`}
-              type="button"
-              className={styles.btn}
-              data-testid={`filter-icon-${set}-none`}
-              onClick={() => onFilter({ icon: { set } })}
-            >
-              {t('sheetEditor.filter.noIcon')}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ----------------------------------------------------------------- Advanced Filter
 

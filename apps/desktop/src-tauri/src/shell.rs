@@ -224,6 +224,23 @@ pub fn tile_windows(n: usize, area: (f64, f64, f64, f64)) -> Vec<(f64, f64, f64,
         .collect()
 }
 
+/// View › Cascade: `n` windows of the same size, each a step right of and below the one before;
+/// a stack that reaches the edge of `area` starts again at its corner.
+pub fn cascade_windows(n: usize, area: (f64, f64, f64, f64)) -> Vec<(f64, f64, f64, f64)> {
+    const STEP: f64 = 32.0;
+    let (x, y, w, h) = area;
+    let (cw, ch) = (w * 0.75, h * 0.75);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let turn = (((w - cw).min(h - ch) / STEP).floor() as usize + 1).max(1);
+    (0..n)
+        .map(|i| {
+            #[allow(clippy::cast_precision_loss)]
+            let d = (i % turn) as f64 * STEP;
+            (x + d, y + d, cw, ch)
+        })
+        .collect()
+}
+
 /// Is `label` a document window (the main one or one opened by `open_window`)?
 pub fn is_document_window(label: &str) -> bool {
     label == "main" || label.starts_with("doc-")
@@ -335,6 +352,17 @@ mod tests {
         assert_eq!(five[4], (400.0, 400.0, 400.0, 400.0));
         assert!(is_document_window("main") && is_document_window("doc-3"));
         assert!(!is_document_window("print-1"));
+    }
+
+    #[test]
+    fn cascades_windows_inside_the_area() {
+        let area = (10.0, 20.0, 1200.0, 800.0);
+        let v = cascade_windows(9, area);
+        assert_eq!(v[0], (10.0, 20.0, 900.0, 600.0));
+        assert_eq!(v[1], (42.0, 52.0, 900.0, 600.0));
+        assert!(v.iter().all(|r| r.0 + r.2 <= 1210.0 && r.1 + r.3 <= 820.0));
+        // The seventh step would leave the area: the stack starts again.
+        assert_eq!(v[7], v[0]);
     }
 
     #[test]

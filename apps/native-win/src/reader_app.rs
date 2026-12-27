@@ -711,7 +711,7 @@ impl Shell {
                         _ => None,
                     };
                     let name = self.window.path().and_then(|p| p.file_name()).map_or_else(
-                        || "document.pdf".to_owned(),
+                        || self.window.new_name(),
                         |n| n.to_string_lossy().into_owned(),
                     );
                     let kinds = [("PDF (*.pdf)", "*.pdf")];
@@ -856,7 +856,9 @@ impl Shell {
                         if let Some(dir) = f.parent() {
                             let _ = std::fs::create_dir_all(dir);
                         }
-                        if let Err(e) = std::fs::write(&f, &c["host.sigs11:".len()..]) {
+                        if let Err(e) =
+                            bo_savefile::write(&f, &c.as_bytes()["host.sigs11:".len()..])
+                        {
                             self.window.set_status(&format!("{}: {e}", f.display()));
                         }
                     }
@@ -1114,6 +1116,7 @@ impl Handler for Shell {
             if let Some((page, a, b)) = uia::take_select() {
                 self.more |= self.window.select_text(page, a, b);
             }
+            self.more |= self.window.set_active(single32::active());
             if let Some(at) = autoscroll::take_anchor() {
                 self.more |= self.window.set_autoscroll(at);
             }

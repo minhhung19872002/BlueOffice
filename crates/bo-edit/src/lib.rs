@@ -69,6 +69,7 @@ pub mod styles;
 pub mod stylesep27;
 pub mod table;
 pub mod table_look;
+mod table_delete;
 mod table_sets;
 pub mod table_style_edit;
 pub mod table_tools;
@@ -1262,8 +1263,14 @@ impl Tx<'_> {
         let res = (|| {
             let paths = self.paths();
             let mut end = b;
+            let pb = path_of(self.doc, &paths, b.para)?;
+            let rows = table_delete::rows_left(self.doc, &path_of(self.doc, &paths, a.para)?, &pb);
             for id in a.para..=b.para {
                 let path = path_of(self.doc, &paths, id)?;
+                // Rows that go as a whole are marked below.
+                if rows.iter().any(|r| r.holds(&path)) {
+                    continue;
+                }
                 let p = para_clone(self.doc, &path)?;
                 let mut atoms = para::flatten(&p);
                 let l = para::len(&atoms);
@@ -1279,7 +1286,10 @@ impl Tx<'_> {
                 }
                 self.replace_para(&path, q)?;
             }
-            Ok((a, end))
+            if rows.is_empty() {
+                return Ok((a, end));
+            }
+            self.mark_rows_deleted(&rows, &tr, &mark, a, end, pb)
         })();
         self.track = Some(tr);
         res
@@ -1317,8 +1327,8 @@ impl Tx<'_> {
             })?;
             return Ok(a);
         }
-        if pa.len() == 2 && pb.len() == 2 && pa[0] < pb[0] {
-            return clip_sections::delete_across(self, a, &pa, b, &pb);
+        if let Some(at) = clip_sections::delete_across(self, a, &pa, b, &pb)? {
+            return Ok(at);
         }
         if let Some(at) = self.delete_leaving_tables(a, b, &pa, &pb)? {
             return Ok(at);
@@ -1336,78 +1346,6 @@ impl Tx<'_> {
             self.replace_para(&path, para::with_atoms(&p, atoms))?;
         }
         Ok(a)
-    }
-
-    /// Delete a range that starts or ends in a table and leaves it: the rows it touches go as a
-    /// whole, with the text beside the table (black-box: Delete, Backspace and typing over such a
-    /// selection agree). `None`: both ends are in the same table, or in different sections.
-    fn delete_leaving_tables(
-        &mut self,
-        a: Pos,
-        b: Pos,
-        pa: &[usize],
-        pb: &[usize],
-    ) -> Result<Option<Pos>> {
-        // Depth of the innermost block list that holds both ends (`table, row, cell` a step).
-        let mut d = 1;
-        while pa.len() > d + 3 && pb.len() > d + 3 && pa[d..d + 3] == pb[d..d + 3] {
-            d += 3;
-        }
-        let (ia, ib) = (pa[d], pb[d]);
-        if pa[..d] != pb[..d] || ia >= ib {
-            return Ok(None);
-        }
-        let container = pa[..d].to_vec();
-        let blocks = blocks_at(self.doc, &container).ok_or(EditError::BadPath)?;
-        // What remains of the block at one end.
-        let rest = |path: &[usize], head: bool| -> Result<Option<Block>> {
-            match blocks.get(path[d]) {
-                Some(Block::Table(t)) => {
-                    let row = *path.get(d + 1).ok_or(EditError::BadPath)?;
-                    let last = t.rows.len().saturating_sub(1);
-                    let (r0, r1) = if head { (row, last) } else { (0, row) };
-                    Ok(table::without_rows(t, r0, r1).map(Block::Table))
-                }
-                Some(Block::Paragraph(p)) => {
-                    let mut atoms = para::flatten(p);
-                    let (from, to) = if head {
-                        (a.offset, para::len(&atoms))
-                    } else {
-                        (0, b.offset)
-                    };
-                    para::delete(&mut atoms, from, to);
-                    Ok(Some(Block::Paragraph(para::with_atoms(p, atoms))))
-                }
-                _ => Err(EditError::BadPath),
-            }
-        };
-        let (first, last) = (rest(pa, true)?, rest(pb, false)?);
-        let is_para = |x: &Option<Block>| matches!(x, Some(Block::Paragraph(_)));
-        let mut insert: Vec<Block> = Vec::new();
-        // The caret goes to the paragraph that remains, or to an empty one between the tables.
-        let at = if is_para(&first) {
-            0
-        } else {
-            usize::from(first.is_some())
-        };
-        let between = !is_para(&first) && !is_para(&last);
-        insert.extend(first);
-        if between {
-            insert.push(Block::Paragraph(Paragraph::default()));
-        }
-        insert.extend(last);
-        let remove = blocks[ia..=ib].to_vec();
-        self.push(Op::Blocks {
-            path: container.clone(),
-            index: ia,
-            remove,
-            insert,
-        })?;
-        let mut path = container;
-        path.push(ia + at);
-        let id = id_of(self.doc, &path).ok_or(EditError::BadPath)?;
-        let offset = if pa.len() == d + 1 { a.offset } else { 0 };
-        Ok(Some(Pos::new(id, offset)))
     }
 
     /// New content never inherits revision marks from its neighbours; in

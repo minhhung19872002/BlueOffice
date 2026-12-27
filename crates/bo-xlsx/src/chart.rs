@@ -417,11 +417,12 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
                 }
             }
         }
+        let text_look = crate::chart_format::read_format(&dom, chart);
         // The text of an axis title (§21.1.2.3.9 rPr / §21.1.2.3.2 defRPr `sz`, `b`).
         let title_text = |ax: Option<&Node>, o: &mut bo_model::sheet::AxisOptions| {
             if let Some(t) = ax.and_then(|a| a.child("title")) {
                 (o.title_size, o.title_bold) = crate::chart_format::axis_title_text(t, &dom);
-                o.title_plain = crate::chart_format::plain_text(t);
+                o.title_plain = crate::chart_format::plain_text(t, &text_look);
             }
         };
         let cat_title = cat.and_then(title_of);
@@ -503,6 +504,8 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         });
     }
     out.format = crate::chart_format::read_format(&dom, chart);
+    let title = chart.child("title");
+    out.format.title_plain = title.and_then(|t| crate::chart_format::plain_text(t, &out.format));
     if chart.child("title").is_none() && out.auto_title {
         crate::chart_format::automatic_title(&mut out.format, &dom);
     }

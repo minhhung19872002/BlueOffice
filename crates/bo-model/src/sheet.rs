@@ -1822,8 +1822,8 @@ pub struct AxisOptions {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub title_bold: bool,
     /// Plain text, as [`ChartFormat::title_plain`](crate::chart_style::ChartFormat::title_plain).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub title_plain: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_plain: Option<bool>,
     /// Colour of the axis' line where it is not `ChartFormat::axis_line` (`c:spPr/a:ln`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<ChartColor>,

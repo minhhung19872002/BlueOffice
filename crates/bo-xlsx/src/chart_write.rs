@@ -57,7 +57,7 @@ const VAL_AX2: u32 = 50_050;
 /// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
 /// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
 fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &ChartFormat) {
-    let look = cf::has_text_look(fmt);
+    let look = fmt.has_text_look();
     // Beside default run properties what is left out comes from the chart, not plain 18 pt.
     let sz = sz.or(look.then_some(1_800));
     let attrs = match (bold, sz) {

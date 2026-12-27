@@ -311,6 +311,7 @@ impl Conv<'_> {
             color: r.color.filter(|c| Some(*c) != base.color).map(rgb),
             font: r.font.clone().filter(|f| Some(f) != base.font.as_ref()),
             link: r.link.clone(),
+            shadow: None,
             baseline: i32::from(r.position) * 1000,
             field: match r.field {
                 Some(PptField::SlideNumber) => Some("slidenum".to_owned()),
@@ -445,6 +446,7 @@ fn line(l: &PptLine) -> LineSpec {
         color: Some(rgb(l.color)),
         width: l.width,
         dash: l.dash.map(str::to_owned),
+        own_dash: Vec::new(),
         head: l.start.as_ref().map(arrow),
         tail: l.end.as_ref().map(arrow),
     }

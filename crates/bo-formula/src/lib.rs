@@ -48,6 +48,11 @@ mod trace;
 pub mod value;
 mod workbook;
 
+/// Version of the results this engine calculates, written into the files BlueSheet saves: a
+/// file with the current number opens with its saved results, an older one is calculated
+/// again. **Raise it with every change after which some formula gives another result.**
+pub const RESULTS_VERSION: u16 = 1;
+
 pub use ast::{BinaryOp, Expr, StructItem, StructRef, UnaryOp};
 pub use date::DateSystem;
 pub use eval::{evaluate, EvalConfig, FormatInput, TextFormatter};

@@ -367,3 +367,152 @@ fn circular_references_are_told_as_before() {
         }
     }
 }
+
+/// `Application` and `AppVersion` of a saved workbook.
+fn written_by(bytes: &[u8]) -> (String, String) {
+    let app = part(bytes, "/docProps/app.xml");
+    let get = |n| crate::element_text(&app, n).unwrap_or_default();
+    (get("Application"), get("AppVersion"))
+}
+
+fn part(bytes: &[u8], name: &str) -> String {
+    let pkg = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
+    pkg.part(name)
+        .map(|p| String::from_utf8_lossy(&p.data).into_owned())
+        .unwrap_or_default()
+}
+
+/// `bytes` with other extended properties.
+fn with_app(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
+    let mut pkg = bo_opc::Package::read(bytes, &bo_opc::Limits::default()).unwrap();
+    let app = part(bytes, "/docProps/app.xml");
+    assert!(app.contains(from), "{app}");
+    pkg.put_part("/docProps/app.xml", app.replace(from, to).into_bytes());
+    pkg.write().unwrap()
+}
+
+fn open_in_an_app(bytes: &[u8]) -> SheetEngine {
+    let mut e = SheetEngine::new();
+    e.set_recalc_on_open(true);
+    e.open(bytes, "a.xlsx").unwrap();
+    e
+}
+
+/// Saved results are trusted in our own files of the current formula engine only.
+#[test]
+fn our_own_files_open_with_their_results() {
+    let mut e = open_in_an_app(&file(&[]));
+    assert!(!deferred(&e), "a file nobody vouches for is calculated");
+    let saved = e.save("xlsx", 0).unwrap();
+    let version = format!("01.{:04}", bo_formula::RESULTS_VERSION);
+    assert_eq!(
+        written_by(&saved),
+        ("BlueSheet".to_owned(), version.clone())
+    );
+    // Nothing tells the reference spreadsheet not to calculate it.
+    assert!(!part(&saved, "/xl/workbook.xml").contains("calcId"));
+
+    let mut again = open_in_an_app(&saved);
+    assert!(deferred(&again));
+    let d = differences(again.workbook().unwrap(), e.workbook().unwrap());
+    assert!(d.is_empty(), "{d:#?}");
+    // Saved as it is: the same mark, and no engine for it.
+    assert_eq!(written_by(&again.save("xlsx", 0).unwrap()).1, version);
+    assert!(deferred(&again));
+
+    for (from, to) in [
+        (version.as_str(), "01.0000"),
+        (version.as_str(), "99.0001"),
+        ("BlueSheet", "Another Program"),
+    ] {
+        let e = open_in_an_app(&with_app(&saved, from, to));
+        assert!(!deferred(&e), "{to}");
+    }
+}
+
+/// Results that were not calculated here are never saved as if they were.
+#[test]
+fn doubtful_results_are_not_vouched_for() {
+    // A conversion keeps the results of a file nobody vouches for, also after an edit.
+    let mut e = SheetEngine::new();
+    e.open(&file(&[]), "a.xlsx").unwrap();
+    for edited in [false, true] {
+        if edited {
+            e.set_inputs(0, &[(0, 0, "3".to_owned())]).unwrap();
+        }
+        let saved = e.save("xlsx", 0).unwrap();
+        assert!(!deferred(&open_in_an_app(&saved)), "edited: {edited}");
+    }
+    // Calculated completely, they are ours.
+    e.recalculate().unwrap();
+    let ours = e.save("xlsx", 0).unwrap();
+    assert!(deferred(&open_in_an_app(&ours)));
+
+    // Manual calculation without calculation before saving: an edit nothing followed.
+    let manual = r#"<calcPr calcId="191029" calcMode="manual" calcOnSave="0"/>"#;
+    let mut e = open_in_an_app(&with_results(&[], &[], manual));
+    assert!(deferred(&e));
+    e.set_inputs(0, &[(0, 0, "3".to_owned())]).unwrap();
+    assert!(e.live.needs_calculation());
+    let saved = e.save("xlsx", 0).unwrap();
+    assert_eq!(written_by(&saved).1, "00.0000");
+    assert!(!deferred(&open_in_an_app(&saved)));
+    run(&mut e, &json!({"cmd": "calculate"})).unwrap();
+    let saved = e.save("xlsx", 0).unwrap();
+    assert!(deferred(&open_in_an_app(&saved)));
+}
+
+/// Everything a hurried person does while the engine is being built on its thread.
+#[test]
+fn nothing_goes_wrong_while_the_engine_is_built() {
+    // Enough formulas for several parts of the build.
+    let more: Vec<(u32, u32, String)> = (100..40_100).map(|r| (r, 5, format!("=A1+{r}"))).collect();
+    let more: Vec<(u32, u32, &str)> = more.iter().map(|(r, c, t)| (*r, *c, t.as_str())).collect();
+    let mut seed = SheetEngine::new();
+    seed.set_recalc_on_open(true);
+    seed.open(&file(&more), "a.xlsx").unwrap();
+    let bytes = seed.save("xlsx", 0).unwrap();
+    let start = || {
+        let mut e = open_in_an_app(&bytes);
+        assert!(e.calculation_waits());
+        e.prepare_calculation();
+        e
+    };
+    let mut b = eager(&bytes);
+    b.live.trust_saved_results();
+    let untouched = b.save("xlsx", 0).unwrap();
+    let type_five = json!({"cmd": "type", "cells": [[0, 0, "5"]]});
+
+    // Save at once, then type, save, undo, save.
+    let mut a = start();
+    assert!(a.save("xlsx", 0).unwrap() == untouched);
+    run(&mut a, &type_five).unwrap();
+    run(&mut b, &type_five).unwrap();
+    assert_eq!(number(&a, 40_099, 5), CellValue::Number(40_104.0));
+    assert!(a.save("xlsx", 0).unwrap() == b.save("xlsx", 0).unwrap());
+    assert!(a.undo().unwrap() && b.undo().unwrap());
+    assert!(a.save("xlsx", 0).unwrap() == b.save("xlsx", 0).unwrap());
+    let d = differences(a.workbook().unwrap(), seed.workbook().unwrap());
+    assert!(d.is_empty(), "undone: {d:#?}");
+    assert!(a.redo().unwrap() && b.redo().unwrap());
+    let d = differences(a.workbook().unwrap(), b.workbook().unwrap());
+    assert!(d.is_empty(), "{d:#?}");
+
+    // Undo with nothing to undo, then type.
+    let mut a = start();
+    assert!(!a.undo().unwrap());
+    run(&mut a, &type_five).unwrap();
+    assert_eq!(number(&a, 40_099, 5), CellValue::Number(40_104.0));
+
+    // Close at once; open another file at once, in the same window.
+    drop(start());
+    let mut a = start();
+    a.open(&file(&[]), "b.xlsx").unwrap();
+    run(&mut a, &type_five).unwrap();
+    let mut c = SheetEngine::new();
+    c.set_recalc_on_open(true);
+    c.open(&file(&[]), "b.xlsx").unwrap();
+    run(&mut c, &type_five).unwrap();
+    let d = differences(a.workbook().unwrap(), c.workbook().unwrap());
+    assert!(d.is_empty(), "{d:#?}");
+}

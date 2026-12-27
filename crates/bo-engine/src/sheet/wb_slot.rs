@@ -11,6 +11,8 @@
 //! built in idle time before that ([`WbSlot::build_in_background`], [`WbSlot::build_slice`]).
 
 use std::ops::{Deref, DerefMut};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bo_model::sheet::{CellRange, FormulaKind, Workbook, Worksheet};
@@ -18,6 +20,30 @@ use bo_sheet::live::DeferredCalc;
 
 /// Legacy array formulas of one sheet: (anchor, range).
 pub(crate) type SheetArrays = Vec<((u32, u32), CellRange)>;
+
+/// The thread building a formula engine; it stops when the workbook is closed.
+#[cfg(not(target_arch = "wasm32"))]
+struct Building {
+    thread: Option<std::thread::JoinHandle<()>>,
+    closed: Arc<AtomicBool>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Building {
+    fn finish(mut self) {
+        if let Some(t) = self.thread.take() {
+            // If it failed, the engine is built again by the change itself.
+            let _ = t.join();
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Building {
+    fn drop(&mut self) {
+        self.closed.store(true, Ordering::Relaxed);
+    }
+}
 
 /// The open workbook plus a lazily built legacy-array index.
 pub(crate) struct WbSlot {
@@ -29,7 +55,7 @@ pub(crate) struct WbSlot {
     calc: Option<DeferredCalc>,
     /// The thread building it.
     #[cfg(not(target_arch = "wasm32"))]
-    building: Option<std::thread::JoinHandle<()>>,
+    building: Option<Building>,
 }
 
 impl WbSlot {
@@ -65,15 +91,23 @@ impl WbSlot {
     /// Builds the formula engine on a thread; a change made meanwhile waits for it.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn build_in_background(&mut self) {
-        let Some(calc) = self.calc.take() else {
+        /// Cells between two looks at `closed`.
+        const PART: usize = 1 << 16;
+        let Some(mut calc) = self.calc.take() else {
             return;
         };
         let wb = Arc::clone(&self.wb);
+        let closed = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&closed);
         // Without a thread the engine is missing at the first change and is built there.
         self.building = std::thread::Builder::new()
             .name("bo-sheet-calc".into())
-            .spawn(move || calc.build(&wb))
-            .ok();
+            .spawn(move || while !stop.load(Ordering::Relaxed) && calc.step(&wb, PART) {})
+            .ok()
+            .map(|t| Building {
+                thread: Some(t),
+                closed,
+            });
     }
 
     /// Builds about `cells` cells of the formula engine; whether there is more to build.
@@ -208,9 +242,8 @@ impl DerefMut for WbSlot {
             calc.build(&self.wb);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(thread) = self.building.take() {
-            // If it failed, the engine is built again by the change itself.
-            let _ = thread.join();
+        if let Some(b) = self.building.take() {
+            b.finish();
         }
         Arc::make_mut(&mut self.wb)
     }

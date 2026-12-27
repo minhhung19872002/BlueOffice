@@ -75,6 +75,7 @@ impl Engines {
             .or_insert_with(|| {
                 Arc::new(LazyLock::new(Box::new(move || {
                     let mut e = SheetEngine::with_bundled_fonts();
+                    e.set_recalc_on_open(true);
                     if let Some(f) = lock(&fonts).clone() {
                         e.set_system_fonts(f);
                     }

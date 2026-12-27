@@ -10,8 +10,9 @@ const MOST: usize = 10_000;
 
 /// Draws bar, line, area and stock charts of more than [`MOST`] categories with fewer. Trend
 /// lines and error bars are computed from every point: charts with them stay as they are, and so
-/// do those a slide show builds point by point.
-pub(super) fn thin(plots: &mut [(&ChartPlot, Vec<Ser>)]) {
+/// do those a slide show builds point by point. Returns the first category each drawn place stands
+/// for, `None` when nothing was left out.
+pub(super) fn thin(plots: &mut [(&ChartPlot, Vec<Ser>)]) -> Option<Vec<usize>> {
     let n = (plots.iter().flat_map(|(_, s)| s))
         .map(|s| s.vals.len())
         .max()
@@ -22,10 +23,10 @@ pub(super) fn thin(plots: &mut [(&ChartPlot, Vec<Ser>)]) {
             ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Stock
         ) && ss
             .iter()
-            .all(|s| s.trendlines.is_empty() && s.err_bars.is_none() && s.hidden.is_empty())
+            .all(|s| s.trendlines.is_empty() && s.err_bars.is_empty() && s.hidden.is_empty())
     });
     if n <= MOST || !plain {
-        return;
+        return None;
     }
     let size = n.div_ceil(MOST / 2);
     let starts: Vec<usize> = (0..n).step_by(size).collect();
@@ -90,6 +91,8 @@ pub(super) fn thin(plots: &mut [(&ChartPlot, Vec<Ser>)]) {
             s.cats = cats;
         }
     }
+    let places = halves().map(|i| i.min(n - 1)).collect();
+    Some(places)
 }
 
 /// The places of the smallest and the largest value of the `size` points from `from`, in their

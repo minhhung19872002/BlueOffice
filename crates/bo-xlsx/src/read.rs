@@ -1251,19 +1251,25 @@ fn read_data_validation(
     };
     dv.attrs = at;
     if !empty {
-        for_children(r, |r, e, empty| {
-            match lname(e).as_str() {
-                // §18.3.1.40-ish formula1/formula2 (CT_Formula text)
-                "formula1" if !empty => {
-                    dv.formula1 = Some(bo_formula::from_storage(&read_text(r)?));
-                }
-                "formula2" if !empty => {
-                    dv.formula2 = Some(bo_formula::from_storage(&read_text(r)?));
-                }
-                _ => {}
-            }
-            Ok(())
-        })?;
+        read_validation_formulas(r, &mut dv)?;
     }
     Ok(dv)
+}
+
+/// `formula1` / `formula2` of a validation (§18.3.1.32). A list with quotes in it stands as
+/// `x12ac:list` in an `mc:AlternateContent` (ECMA-376 Part 3, §10.2) whose fallback has the
+/// `formula1`; the fallback comes last and wins.
+fn read_validation_formulas(r: &mut XmlReader<'_>, dv: &mut DataValidation) -> Result<()> {
+    for_children(r, |r, e, empty| {
+        match lname(e).as_str() {
+            _ if empty => {}
+            "formula1" | "list" => {
+                dv.formula1 = Some(bo_formula::from_storage(&read_text(r)?));
+            }
+            "formula2" => dv.formula2 = Some(bo_formula::from_storage(&read_text(r)?)),
+            "AlternateContent" | "Choice" | "Fallback" => read_validation_formulas(r, dv)?,
+            _ => {}
+        }
+        Ok(())
+    })
 }

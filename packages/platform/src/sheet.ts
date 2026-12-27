@@ -1687,6 +1687,8 @@ export type SheetCommand =
       noBorders?: boolean;
       /** The conditional formats of the target stay beside those of the copied cells. */
       mergeRules?: boolean;
+      /** Pictures, charts and shapes over the copied cells stay behind. */
+      cellsOnly?: boolean;
       /** Paste Special › Operation with the destination cells. */
       operation?: 'none' | 'add' | 'subtract' | 'multiply' | 'divide';
     }

@@ -1,0 +1,3 @@
+
+linux: test --release -p bo-engine -p bo-formula --test sheet_random_edits --test huge_ranges -- --include-ignored --nocapture
+windows: build --release -p bo-engine --example big_ops --example sheet_steps

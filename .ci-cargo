@@ -1,0 +1,3 @@
+web: e2e text-scale.spec.ts doc-table-frame.spec.ts a11y.spec.ts a11y-keyboard.spec.ts perf-renders.spec.ts equation-inline.spec.ts open-sample.spec.ts doc-draw.spec.ts review-markup.spec.ts sheet-grid-feel.spec.ts sheet-views.spec.ts slide-feel.spec.ts office-behaviour-doc.spec.ts
+windows: test -p bo-winchrome -p bo-desktop
+apps: wd

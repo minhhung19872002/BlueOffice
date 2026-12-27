@@ -11,6 +11,7 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM}
 use windows_sys::Win32::Globalization::LCIDToLocaleName;
 use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyboardLayout, TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
 };
@@ -26,6 +27,30 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_SETCURSOR, WM_SYSCOMMAND, WNDCLASSEXW,
     WS_CHILD, WS_CLIPSIBLINGS, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP,
 };
+
+/// Text size of the system in percent (Settings › Accessibility › Text size), 100 when not set.
+pub fn text_scale() -> u32 {
+    let mut value: u32 = 100;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: the key and value names are zero-terminated; the out pointers refer to a live DWORD
+    // and its size.
+    let result = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            windows_sys::w!("Software\\Microsoft\\Accessibility"),
+            windows_sys::w!("TextScaleFactor"),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            std::ptr::from_mut(&mut value).cast(),
+            &raw mut size,
+        )
+    };
+    if result == 0 {
+        crate::text_percent(value)
+    } else {
+        100
+    }
+}
 
 /// Hover / press state of the native maximise button, mirrored by the web button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

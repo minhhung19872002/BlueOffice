@@ -32,6 +32,7 @@ import {
   type GridGeometry,
   type LocalHit,
   type Merge,
+  PT_PER_PX,
 } from './gridView';
 import { overlayCommands, parseColor } from './gridOverlay';
 import { along, arrowWay, scrollAlong, scrolledX } from './rtl';
@@ -50,7 +51,7 @@ import {
 } from './gridFeel';
 import { MoveCopySheetDialog, UnhideSheetDialog } from './sheetTabs';
 import { DRAG_SCROLL_MS, dragScrollPt, dragStep } from './dragScroll';
-import { GlyphStore, ImageStore, PX_PER_PT, renderPage } from '@blueoffice/canvas-host';
+import { GlyphStore, ImageStore, pxPerPt, renderPage } from '@blueoffice/canvas-host';
 import {
   createI18n,
   engineErrorText,
@@ -108,6 +109,8 @@ import type {
   TableStyleEntry,
 } from '@blueoffice/platform';
 import {
+  onTextScaleChange,
+  textScale,
   ARRAY_PART,
   MERGED_PART,
   MERGED_SIZE,
@@ -225,6 +228,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type ReactNode,
+  useSyncExternalStore,
 } from 'react';
 import {
   CommandRegistry,
@@ -1318,7 +1322,9 @@ function SheetEditorInner({
   const [macroBanner, setMacroBanner] = useState(false);
   const hovering = useRef(false);
 
-  const scale = PX_PER_PT * zoom;
+  // Documents keep their size on screen when the system's text size changes.
+  useSyncExternalStore(onTextScaleChange, textScale);
+  const scale = pxPerPt() * zoom;
   /** The columns run right to left (§18.3.1.87). */
   const rtl = !!info?.sheets[sheet]?.rtl;
   const view: SheetView = useMemo(
@@ -2770,12 +2776,12 @@ function SheetEditorInner({
           { w: box.w, h: box.h },
           { w: el.clientWidth, h: el.clientHeight },
           { w: first.x, h: first.y },
-          PX_PER_PT,
+          pxPerPt(),
         );
         setZoom(fit);
         setScrollGoal({
-          x: (box.x - first.x) * PX_PER_PT * fit,
-          y: (box.y - first.y) * PX_PER_PT * fit,
+          x: (box.x - first.x) * pxPerPt() * fit,
+          y: (box.y - first.y) * pxPerPt() * fit,
           rtl,
         });
       })
@@ -7486,6 +7492,8 @@ function SheetEditorInner({
    */
   const cellEditorLayout = (r: Rect, e: EditState, lines = 1) => {
     const sizePx = (fmt?.fontSize ?? 11) * scale;
+    // One pixel of the sheet at 100 %.
+    const px = scale * PT_PER_PX;
     const font = `${fmt?.italic ? 'italic ' : ''}${fmt?.bold ? 'bold ' : ''}${sizePx}px ${CELL_FONT_FAMILY(cellFamily)}`;
     let ascent = sizePx * 0.8;
     let descent = sizePx * 0.25;
@@ -7500,7 +7508,7 @@ function SheetEditorInner({
       if (probe.fontBoundingBoxDescent) descent = probe.fontBoundingBoxDescent;
     }
     const metrics = cellFontMetrics[cellFamily];
-    const baseline = metrics ? bottomBaseline(r.h, sizePx, metrics, zoom) : r.h - zoom - descent;
+    const baseline = metrics ? bottomBaseline(r.h, sizePx, metrics, px) : r.h - px - descent;
     const lineH = ascent + descent;
     const border = 2;
     // The border box runs from one pixel before the cell to one pixel after it (like the
@@ -7509,7 +7517,7 @@ function SheetEditorInner({
     // Each further line (Alt+Enter) adds one line height.
     const boxH = r.h + 2 + Math.max(0, lines - 1) * lineH;
     const padBottom = Math.max(0, boxH - 2 * border - padTop - lineH * Math.max(1, lines));
-    const padX = Math.max(0, 2 * zoom - (border - 1));
+    const padX = Math.max(0, 2 * px - (border - 1));
     const numeric = parseNumber(e.text, decimal) !== null;
     const align: 'left' | 'right' | 'center' =
       fmt?.hAlign === 'right' ||
@@ -11182,7 +11190,7 @@ function SheetEditorInner({
             setSheet(v.sheet);
             setZoom(v.zoom);
             setSelection(single(v.active));
-            const px = PX_PER_PT * v.zoom;
+            const px = pxPerPt() * v.zoom;
             requestAnimationFrame(() => {
               const el = scrollerRef.current;
               if (!el) return;

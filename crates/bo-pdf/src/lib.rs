@@ -421,6 +421,12 @@ pub fn write_pdf_with_options(
                         });
                     c.save_state();
                     use_alpha(&mut c, &mut res, 255);
+                    // The ground of an opaque pattern is one area: tiles of it show their joints.
+                    if key.1 .3 == 255 && key.2 .3 == 255 {
+                        set_fill(&mut c, key.2);
+                        c.rect(*x, h - y - rh, *w, *rh);
+                        c.fill_nonzero();
+                    }
                     c.set_fill_color_space(ColorSpaceOperand::Pattern);
                     c.set_fill_pattern([], Name(format!("P{n}").as_bytes()));
                     c.rect(*x, h - y - rh, *w, *rh);
@@ -998,6 +1004,9 @@ fn write_pattern(pdf: &mut Pdf, p: &PendingPattern, h: f32) {
     let (tile, fg, bg) = p.key;
     let mut c = Content::new();
     let clear = fg.3 < 255 || bg.3 < 255;
+    // Pixels at the right and the lower side of an opaque tile reach into the next one, so that
+    // lines through several tiles have no joints.
+    let over = if clear { 0.0 } else { 0.05 };
     // A transparent pattern: each colour on its own pixels, with its own opacity (ISO 32000-1
     // §11.6.4.4 constant alpha).
     let mut layer = |tile: [u8; 8], color: Rgba| {
@@ -1006,18 +1015,23 @@ fn write_pattern(pdf: &mut Pdf, p: &PendingPattern, h: f32) {
         }
         set_fill(&mut c, color);
         for (x, y, len) in bo_render::tile_runs(&tile) {
-            c.rect(f32::from(x), f32::from(7 - y), f32::from(len), 1.0);
+            let right = if x + len == 8 { over } else { 0.0 };
+            let low = if y == 7 { over } else { 0.0 };
+            let (x, y) = (f32::from(x), f32::from(7 - y));
+            c.rect(x, y - low, f32::from(len) + right, 1.0 + low);
         }
         c.fill_nonzero();
     };
-    layer(if clear { tile.map(|r| !r) } else { [0xFF; 8] }, bg);
+    if clear {
+        layer(tile.map(|r| !r), bg);
+    }
     layer(tile, fg);
     let content = c.finish();
     let px = bo_render::PAPER_PIXEL;
     let mut t = pdf.tiling_pattern(p.id, &content);
     t.paint_type(PaintType::Colored)
         .tiling_type(TilingType::ConstantSpacing)
-        .bbox(Rect::new(0.0, 0.0, 8.0, 8.0))
+        .bbox(Rect::new(0.0, -over, 8.0 + over, 8.0))
         .x_step(8.0)
         .y_step(8.0)
         .matrix([px, 0.0, 0.0, px, 0.0, h - 8.0 * px]);
@@ -1717,6 +1731,8 @@ mod tests {
         assert_eq!(s.matches("/PatternType 1").count(), 1);
         assert!(s.contains("/P0 "), "{s}");
         assert!(!pdf(vec![fill(false)]).contains("/PatternType"));
+        // The tiles overlap, those of transparent colours do not.
+        assert!(s.contains("/BBox [0 -0.05 8.05 8]"), "{s}");
         assert_eq!(
             bo_render::tile_runs(&[0xF0, 0, 0, 0, 0, 0, 0, 0x81]),
             [(0, 0, 4), (0, 7, 1), (7, 7, 1)]

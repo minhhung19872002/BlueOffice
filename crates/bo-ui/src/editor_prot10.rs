@@ -233,13 +233,13 @@ impl EditorWindow {
                         "prot.certProtect",
                         "pdfEditor10.certificateProtect",
                         Some("sign"),
-                        true,
+                        false,
                     ),
                     (
                         "prot.policies",
                         "pdfEditor10.securityPolicies",
                         Some("properties"),
-                        true,
+                        false,
                     ),
                     (
                         "prot.removeSecurity",
@@ -283,6 +283,10 @@ impl EditorWindow {
             "prot.searchRedact" => self.open_search_redact(),
             "prot.sanitize" => self.open_sanitize(),
             "prot.securityProps" => self.open_security_props(),
+            "prot.certProtect" => self.r.open_certify36(),
+            "prot.policies" => self.open_policies36(),
+            "prot.policyApply" => self.apply_policy36(),
+            "prot.certApply" => self.apply_certificates36(),
             _ => return false,
         }
         true
@@ -439,6 +443,24 @@ impl EditorWindow {
         }
     }
 
+    /// Protect the document as Certificate Protection says.
+    fn apply_certificates36(&mut self) {
+        let Some(p) = self.r.take_ready36() else {
+            return;
+        };
+        let r = self.doc_edit(|d| {
+            d.set_certificate_protection(&p.seed, &p.envelopes, p.cipher, p.metadata)
+        });
+        match r {
+            Ok(()) => {
+                self.after_doc_edit();
+                let s = self.t("pdfEditor.securityAdded");
+                self.set_status(&s);
+            }
+            Err(e) => self.set_status(&e),
+        }
+    }
+
     /// Secure Document › Security Properties: the security method and what is allowed.
     fn open_security_props(&mut self) {
         let info = self.with_doc(|d| Ok(d.security_info())).ok().flatten();
@@ -447,7 +469,11 @@ impl EditorWindow {
         let no = t("pdfEditor10.notAllowed");
         let (method, level, perms) = match &info {
             Some(i) => (
-                t("pdfEditor10.passwordSecurity"),
+                t(if i.filter == "Standard" {
+                    "pdfEditor10.passwordSecurity"
+                } else {
+                    "pdfCert36.method"
+                }),
                 i.algorithm.clone(),
                 i.permissions,
             ),

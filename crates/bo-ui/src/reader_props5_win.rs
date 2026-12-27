@@ -111,7 +111,7 @@ impl ReaderWindow {
             (self.t("pdfProps.producer"), i.producer.clone()),
             (self.t("pdfProps.version"), i.version.clone()),
             (self.t("pdfProps.location"), location),
-            (self.t("pdfProps.size"), size_text(doc.bytes().len())),
+            (self.t("pdfProps.size"), size_text(doc.byte_len())),
             (
                 self.t("pdfProps.pageSize"),
                 format!(

@@ -13581,6 +13581,8 @@
     "themeFiles": "Theme files (*.thmx)"
   },
   "pdfPanels": {
+    "describe": "Edit Description",
+    "delete": "Delete",
     "layers": "Layers",
     "attachments": "Attachments",
     "name": "Name",
@@ -13758,6 +13760,13 @@
     "properties": "Properties..."
   },
   "pdfTip": {
+    "nav.refs35": "Cross References",
+    "ref35.new": "New Cross Reference",
+    "ref35.delete": "Delete",
+    "ref35.props": "Properties",
+    "ref35.larger": "Larger Text",
+    "ref35.smaller": "Smaller Text",
+    "ref35.sort": "Sort",
     "menu.touch19": "Touch/Mouse mode",
     "menu.create19": "Create PDF",
     "menu.findKind19": "Search tools",
@@ -15432,7 +15441,6 @@
     "sendTo": "Send To"
   },
   "pdfRound19": {
-    "commandLineIntro": "BlueEditor runs from a command prompt:",
     "create": "Create PDF",
     "fromPicture": "From Picture…",
     "fromClipboard": "From Clipboard",
@@ -22819,13 +22827,31 @@
     "atMost": "\"{{name}}\" takes numbers of {{high}} or less.",
     "notRun": "This button runs a script or another program, which is not supported."
   },
+  "pdfSource36": {
+    "gone": "This file can no longer be read: its drive is gone or another program changed it. Open it again."
+  },
+  "pdfRights35": {
+    "secured": "(SECURED)",
+    "denied": "The security of this document does not allow that.",
+    "refused": "The security of this document does not allow this change; it was taken back.",
+    "owner": "Permissions password:",
+    "title": "Document Security",
+    "wrong": "That is not the permissions password. Try again:"
+  },
+  "pdfRefs35": {
+    "none": "No cross references.",
+    "hint": "Click to place marks with one label; double-click or press Enter to finish.",
+    "label": "Label:",
+    "rename": "Rename Cross Reference",
+    "renameMenu": "Rename...",
+    "done": "Complete Creating",
+    "cancel": "Cancel Creating",
+    "byLabel": "Sort by Label",
+    "byOrder": "Sort by Order Created",
+    "mark": "{{label}}, page {{page}}"
+  },
   "pdfEditor31": {
     "xrefTitle": "Cross References",
-    "xrefEmpty": "No links to pages of this document.",
-    "xrefLink": "Link",
-    "xrefTo": "Page {{page}} to page {{to}}",
-    "xrefGone": "Page {{page}}: the place it leads to is not in the document",
-    "xrefMore": "{{count}} more are not listed",
     "clipDraw": "Clip Path...",
     "clipRemove": "Remove Clip Path",
     "clipHint": "Drag a frame: the selected objects will show only inside it.",

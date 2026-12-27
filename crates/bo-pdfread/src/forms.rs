@@ -147,6 +147,13 @@ impl PdfDocument {
             .collect()
     }
 
+    /// A signature field has its signature.
+    pub(crate) fn signed_fields(&self) -> bool {
+        self.field_list().iter().any(|f| {
+            f.kind == FieldKind::Signature && field_attr(&self.doc, f.field, b"V").is_some()
+        })
+    }
+
     /// Widgets of every form field, in field tree order.
     pub fn form_fields(&self) -> Vec<FormField> {
         self.field_list().as_ref().clone()

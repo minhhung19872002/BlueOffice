@@ -21,6 +21,8 @@ pub trait PdfWindow {
     fn cursor(&self) -> u8;
     /// Window title.
     fn title(&self) -> String;
+    /// Name offered when the document in front is saved for the first time.
+    fn new_name(&self) -> String;
     /// Requests since the last call.
     fn take_requests(&mut self) -> Vec<ReaderRequest>;
     /// The active document view.
@@ -31,6 +33,10 @@ pub trait PdfWindow {
     fn set_path(&mut self, path: PathBuf);
     /// A status message.
     fn set_status(&mut self, s: &str);
+    /// The window became the active one or ceased to be; `true` when that shows.
+    fn set_active(&mut self, _on: bool) -> bool {
+        false
+    }
     /// Open a document in a new tab.
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>);
     /// Open a document made here, in no file yet: closing it asks to save it.
@@ -199,6 +205,9 @@ impl PdfWindow for ReaderWindow {
     fn title(&self) -> String {
         ReaderWindow::title(self)
     }
+    fn new_name(&self) -> String {
+        self.new_name35()
+    }
     fn take_requests(&mut self) -> Vec<ReaderRequest> {
         ReaderWindow::take_requests(self)
     }
@@ -213,6 +222,9 @@ impl PdfWindow for ReaderWindow {
     }
     fn set_status(&mut self, s: &str) {
         ReaderWindow::set_status(self, s);
+    }
+    fn set_active(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.active35, on) != on
     }
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>) {
         ReaderWindow::open(self, doc, name, path);
@@ -347,6 +359,9 @@ impl PdfWindow for EditorWindow {
     }
     fn title(&self) -> String {
         EditorWindow::title(self)
+    }
+    fn new_name(&self) -> String {
+        self.r.new_name35()
     }
     fn take_requests(&mut self) -> Vec<ReaderRequest> {
         EditorWindow::take_requests(self)

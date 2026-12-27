@@ -58,16 +58,45 @@ fn ref_cells(f: &str) -> Option<((u32, u32), (u32, u32))> {
 const WHITE: Rgba = Rgba(255, 255, 255, 255);
 const PREVIEW: Rgba = Rgba(0x21, 0x73, 0x46, 255);
 
+/// Where a chart is: its corners by the cell they are over, and its size in points.
+#[derive(Debug, Clone)]
+pub(super) struct ChartPlace {
+    /// Row, column, points down and points along.
+    start: ((u32, u32), [f32; 2]),
+    end: ((u32, u32), [f32; 2]),
+    size: [f32; 2],
+    /// Part of a group: it does not move by itself.
+    grouped: bool,
+}
+
 /// A chart being dragged: index, which part (0 = body, 1–8 = handles clockwise from the
-/// top-left), pointer start, anchors at the start, and the anchors now.
+/// top-left), pointer start, its rectangle at the start, and how far it moved and grew
+/// (window pixels).
 #[derive(Debug, Clone)]
 pub(super) struct ChartDrag {
     index: usize,
     part: usize,
     start: (f32, f32),
-    from: [u32; 2],
-    to: [u32; 2],
-    now: ([u32; 2], [u32; 2]),
+    rect: [f32; 4],
+    by: [f32; 2],
+    size: [f32; 2],
+}
+
+impl ChartDrag {
+    fn new(index: usize, part: usize, start: (f32, f32), rect: [f32; 4]) -> ChartDrag {
+        ChartDrag {
+            index,
+            part,
+            start,
+            rect,
+            by: [0.0; 2],
+            size: [0.0; 2],
+        }
+    }
+
+    fn moved(&self) -> bool {
+        self.by.iter().chain(&self.size).any(|v| v.abs() >= 1.0)
+    }
 }
 
 /// Own drawings for the chart tabs' buttons (24-unit grid).
@@ -293,32 +322,52 @@ pub(crate) fn chart_menu(id: &str) -> Vec<(String, String)> {
 }
 
 impl SheetWindow {
-    /// Anchors (`from`, `to`) of the charts of the shown sheet.
-    fn chart_anchors(&mut self) -> Vec<([u32; 2], [u32; 2])> {
-        let pair = |v: &Value, k: &str| -> Option<[u32; 2]> {
-            let a = v.get(k)?.as_array()?;
-            Some([a.first()?.as_u64()? as u32, a.get(1)?.as_u64()? as u32])
+    /// The charts of the shown sheet.
+    fn chart_places(&mut self) -> Vec<ChartPlace> {
+        let spot = |v: &Value| -> Option<((u32, u32), [f32; 2])> {
+            let cell = |i: usize| u32::try_from(v.get(i)?.as_u64()?).ok();
+            let off = |i: usize| Some(v.get(i)?.as_f64()? as f32);
+            Some(((cell(0)?, cell(1)?), [off(2)?, off(3)?]))
         };
         self.view
             .query(json!({ "cmd": "charts" }))
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default()
             .iter()
-            .filter_map(|c| Some((pair(c, "from")?, pair(c, "to")?)))
+            .filter_map(|c| {
+                let p = &c["place"];
+                let size = |i: usize| Some(p["size"].get(i)?.as_f64()? as f32);
+                Some(ChartPlace {
+                    start: spot(&p["start"])?,
+                    end: spot(&p["end"])?,
+                    size: [size(0)?, size(1)?],
+                    grouped: c["grouped"] == true,
+                })
+            })
             .collect()
     }
 
-    /// Window rectangle of anchors, when both corners are on screen.
-    fn anchor_rect(&self, from: [u32; 2], to: [u32; 2]) -> Option<[f32; 4]> {
-        let a = self.view.cell_rect(from[0], from[1])?;
-        let b = self.view.cell_rect(to[0], to[1])?;
-        let h = (b[1] - a[1]).max(8.0);
-        if self.view.rtl() {
-            // Columns count from the right side of their cells.
-            let (l, r) = (b[0] + b[2], a[0] + a[2]);
-            return Some([l.min(r - 8.0), a[1], (r - l).max(8.0), h]);
-        }
-        Some([a[0], a[1], (b[0] - a[0]).max(8.0), h])
+    /// Window rectangle of a chart by its own edges, while one corner's row and one corner's
+    /// column are shown.
+    fn chart_rect(&self, c: &ChartPlace) -> Option<[f32; 4]> {
+        let shown = |at: &((u32, u32), [f32; 2])| self.view.spot(at.0, at.1);
+        let ((x0, y0), (x1, y1)) = (shown(&c.start), shown(&c.end));
+        let corner = if x0.is_some() || y0.is_some() {
+            c.start.0
+        } else {
+            c.end.0
+        };
+        let k = self.view.cell_point(corner.0, corner.1);
+        let [w, h] = [c.size[0] * k, c.size[1] * k];
+        // On a right-to-left sheet a chart starts at its right edge.
+        let dir = if self.view.rtl() { -w } else { w };
+        let side = |a: Option<f32>, b: Option<f32>, d: f32| {
+            let (a, b) = (a.or(b.map(|b| b - d))?, b.or(a.map(|a| a + d))?);
+            Some((a.min(b).round(), a.max(b).round()))
+        };
+        let (l, r) = side(x0, x1, dir)?;
+        let (t, b) = side(y0, y1, h)?;
+        Some([l, t, (r - l).max(8.0), (b - t).max(8.0)])
     }
 
     /// Handle centres of a chart rectangle, clockwise from the top-left.
@@ -358,7 +407,7 @@ impl SheetWindow {
 
     /// After inserting a chart: select the newest one and show Chart Design.
     pub(super) fn select_new_chart(&mut self) {
-        let n = self.chart_anchors().len();
+        let n = self.chart_places().len();
         if n > 0 {
             self.set_chart_selection(Some(n - 1), true);
         }
@@ -372,104 +421,72 @@ impl SheetWindow {
                 if x < gx || y < gy || x >= gx + gw || y >= gy + gh {
                     return None;
                 }
-                let anchors = self.chart_anchors();
+                let charts = self.chart_places();
                 let tol = (5.0 * self.scale).round();
                 // Handles of the selected chart first, then any chart's body (top-most last).
-                if let Some(i) = self.chart_sel {
-                    if let Some(&(from, to)) = anchors.get(i) {
-                        if let Some(r) = self.anchor_rect(from, to) {
-                            if let Some(h) = Self::handles(r)
-                                .iter()
-                                .position(|(hx, hy)| (x - hx).abs() <= tol && (y - hy).abs() <= tol)
-                            {
-                                self.chart_drag = Some(ChartDrag {
-                                    index: i,
-                                    part: h + 1,
-                                    start: (x, y),
-                                    from,
-                                    to,
-                                    now: (from, to),
-                                });
-                                return Some(true);
-                            }
-                        }
+                let selected = (self.chart_sel)
+                    .and_then(|i| Some((i, charts.get(i).filter(|c| !c.grouped)?)))
+                    .and_then(|(i, c)| Some((i, self.chart_rect(c)?)));
+                if let Some((i, r)) = selected {
+                    let on = |(hx, hy): &(f32, f32)| (x - hx).abs() <= tol && (y - hy).abs() <= tol;
+                    if let Some(h) = Self::handles(r).iter().position(on) {
+                        self.chart_drag = Some(ChartDrag::new(i, h + 1, (x, y), r));
+                        return Some(true);
                     }
                 }
-                let hit = anchors.iter().enumerate().rev().find_map(|(i, (f, t))| {
-                    let r = self.anchor_rect(*f, *t)?;
+                let hit = charts.iter().enumerate().rev().find_map(|(i, c)| {
+                    let r = self.chart_rect(c)?;
                     (x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3])
-                        .then_some((i, *f, *t))
+                        .then_some((i, r, c.grouped))
                 });
-                let Some((i, from, to)) = hit else {
+                let Some((i, r, grouped)) = hit else {
                     // The press still goes to the grid.
                     self.set_chart_selection(None, false);
                     return None;
                 };
                 self.set_chart_selection(Some(i), false);
-                self.chart_drag = Some(ChartDrag {
-                    index: i,
-                    part: 0,
-                    start: (x, y),
-                    from,
-                    to,
-                    now: (from, to),
-                });
+                self.chart_drag = (!grouped).then(|| ChartDrag::new(i, 0, (x, y), r));
                 Some(true)
             }
             Input::Drag { x, y } => {
-                let d = self.chart_drag.clone()?;
-                let (sr, sc) = self.view.cell_under(d.start.0, d.start.1).unwrap_or((0, 0));
-                let (r, c) = self.view.cell_under(x, y).unwrap_or((sr, sc));
-                let (dr, dc) = (i64::from(r) - i64::from(sr), i64::from(c) - i64::from(sc));
-                let mv = |v: u32, by: i64| (i64::from(v) + by).max(0) as u32;
-                let (mut f, mut t) = (d.from, d.to);
-                match d.part {
-                    0 => {
-                        f = [mv(f[0], dr), mv(f[1], dc)];
-                        t = [mv(t[0], dr), mv(t[1], dc)];
-                    }
-                    h => {
-                        // Handles move the edges they sit on.
-                        let (top, right, bottom, left) = match h {
-                            1 => (true, false, false, true),
-                            2 => (true, false, false, false),
-                            3 => (true, true, false, false),
-                            4 => (false, true, false, false),
-                            5 => (false, true, true, false),
-                            6 => (false, false, true, false),
-                            7 => (false, false, true, true),
-                            _ => (false, false, false, true),
-                        };
-                        // The right side of a right-to-left sheet is where columns begin.
-                        let (left, right) = if self.view.rtl() {
-                            (right, left)
-                        } else {
-                            (left, right)
-                        };
-                        if top {
-                            f[0] = mv(f[0], dr).min(t[0].saturating_sub(1));
-                        }
-                        if left {
-                            f[1] = mv(f[1], dc).min(t[1].saturating_sub(1));
-                        }
-                        if bottom {
-                            t[0] = mv(t[0], dr).max(f[0] + 1);
-                        }
-                        if right {
-                            t[1] = mv(t[1], dc).max(f[1] + 1);
-                        }
-                    }
-                }
-                if let Some(cd) = self.chart_drag.as_mut() {
-                    cd.now = (f, t);
-                }
+                let d = self.chart_drag.as_mut()?;
+                let (dx, dy) = (x - d.start.0, y - d.start.1);
+                let [_, _, w, h] = d.rect;
+                // Handles move the edges they sit on; a chart keeps some size.
+                let less = |by: f32, size: f32| by.min(size - 8.0);
+                let more = |by: f32, size: f32| by.max(8.0 - size);
+                let (top, right, bottom, left) = match d.part {
+                    1 => (true, false, false, true),
+                    2 => (true, false, false, false),
+                    3 => (true, true, false, false),
+                    4 => (false, true, false, false),
+                    5 => (false, true, true, false),
+                    6 => (false, false, true, false),
+                    7 => (false, false, true, true),
+                    8 => (false, false, false, true),
+                    _ => (false, false, false, false),
+                };
+                (d.by, d.size) = if d.part == 0 {
+                    ([dx, dy], [0.0; 2])
+                } else {
+                    let x = if left { less(dx, w) } else { 0.0 };
+                    let y = if top { less(dy, h) } else { 0.0 };
+                    let wider = if right { more(dx, w) } else { -x };
+                    let taller = if bottom { more(dy, h) } else { -y };
+                    ([x, y], [wider, taller])
+                };
                 Some(true)
             }
             Input::Release { .. } => {
                 let d = self.chart_drag.take()?;
-                if d.now != (d.from, d.to) {
+                let at = self.chart_places().get(d.index).map(|c| c.start.0);
+                if let Some((r, c)) = at.filter(|_| d.moved()) {
+                    let k = f64::from(self.view.cell_point(r, c));
+                    // Whole pixels are whole points and thirds: no rounding of the scale.
+                    let points = |v: f32| (f64::from(v) / k * 1000.0).round() / 1000.0;
                     self.view.run(json!({
-                        "cmd": "moveChart", "index": d.index, "from": d.now.0, "to": d.now.1,
+                        "cmd": "moveChartBy", "index": d.index,
+                        "by": d.by.map(points), "size": d.size.map(points),
                     }));
                 }
                 Some(true)
@@ -490,13 +507,13 @@ impl SheetWindow {
     /// Frame and handles of the selected chart, the outline of a drag in progress.
     pub(super) fn paint_chart_selection(&self, p: &mut dyn Painter) {
         let Some(i) = self.chart_sel else { return };
-        let Some(&(from, to)) = self.chart_cache.get(i) else {
+        let Some(place) = self.chart_cache.get(i) else {
             return;
         };
         let [gx, gy, gw, gh] = self.view.grid_frame();
         p.push_clip(gx, gy, gw, gh);
         self.paint_chart_sources(p, i);
-        if let Some(r) = self.anchor_rect(from, to) {
+        if let Some(r) = self.chart_rect(place) {
             let [x, y, w, h] = r;
             for (rx, ry, rw, rh) in [
                 (x, y, w, 1.0),
@@ -526,18 +543,17 @@ impl SheetWindow {
                 );
             }
         }
-        if let Some(d) = &self.chart_drag {
-            if d.now != (d.from, d.to) {
-                if let Some([x, y, w, h]) = self.anchor_rect(d.now.0, d.now.1) {
-                    for (rx, ry, rw, rh) in [
-                        (x, y, w, 1.0),
-                        (x, y + h - 1.0, w, 1.0),
-                        (x, y, 1.0, h),
-                        (x + w - 1.0, y, 1.0, h),
-                    ] {
-                        p.fill_rect(rx, ry, rw, rh, PREVIEW);
-                    }
-                }
+        if let Some(d) = self.chart_drag.as_ref().filter(|d| d.moved()) {
+            let [x, y, w, h] = d.rect;
+            let (x, y) = ((x + d.by[0]).round(), (y + d.by[1]).round());
+            let (w, h) = ((w + d.size[0]).round(), (h + d.size[1]).round());
+            for (rx, ry, rw, rh) in [
+                (x, y, w, 1.0),
+                (x, y + h - 1.0, w, 1.0),
+                (x, y, 1.0, h),
+                (x + w - 1.0, y, 1.0, h),
+            ] {
+                p.fill_rect(rx, ry, rw, rh, PREVIEW);
             }
         }
         p.pop_clip();
@@ -664,7 +680,7 @@ impl SheetWindow {
     /// Keep the anchors of the charts for painting (refreshed after each input).
     pub(super) fn refresh_chart_cache(&mut self) {
         self.chart_cache = if self.chart_sel.is_some() {
-            self.chart_anchors()
+            self.chart_places()
         } else {
             Vec::new()
         };

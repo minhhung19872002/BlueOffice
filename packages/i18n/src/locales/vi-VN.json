@@ -2002,7 +2002,7 @@
       "reference": "Tham chiếu",
       "invalid": "Tham chiếu không hợp lệ"
     },
-    "chartNotCopied": "Chưa chép hoặc cắt được biểu đồ ở đây. Chưa có gì được chép.",
+    "chartInGroup": "Không chép hoặc cắt riêng được biểu đồ nằm trong nhóm. Chưa có gì được chép.",
     "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
     "cutLeft": "Các ô đã cắt giờ nằm ở sổ tính kia.",
     "cutCopied": "Đã dán một bản sao: cửa sổ nơi cắt không trả lời nên các ô vẫn còn ở đó.",

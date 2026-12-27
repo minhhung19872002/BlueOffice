@@ -10,7 +10,7 @@ import {
   type ObjectId,
 } from './shapes';
 import { LastCopy } from './lastCopy';
-import { takeCells, writeCells } from './cellClipboard';
+import { readObjects, takeCells, writeCells, writeObjects } from './cellClipboard';
 import { CUT_CHANNEL, CutDesk } from './cutLink';
 import {
   registerShapeFormat,
@@ -3753,7 +3753,7 @@ function SheetEditorInner({
       if (!host) return;
       if (picks.length) {
         const res = await exec<{ data: string; text: string }>(
-          { cmd: 'copyShapes', sheet, ...objectsOf(picks), cut },
+          { cmd: 'copyShapes', sheet, ...objectsOf(picks), cut, name: fileName },
           cut,
         );
         if (!res) {
@@ -3764,7 +3764,7 @@ function SheetEditorInner({
         setLastCopy(null);
         setCopyMark(null);
         if (cut) clearShape();
-        await platform.clipboard.writeText(res.text);
+        await writeObjects(platform.clipboard, res);
         setStatus(cut ? t('sheetEditor.cutDone') : t('sheetEditor.copied'));
         return;
       }
@@ -4043,16 +4043,23 @@ function SheetEditorInner({
     if (!host) return;
     const { shapes: shapeClip, cells: lastCells } = await copied.settled();
     const text = await platform.clipboard.readText();
-    if (shapeClip && norm(text) === norm(shapeClip.text)) {
-      // Copied objects: beside the selected one, else at the active cell.
+    // Copied objects: beside the selected one, else at the active cell.
+    const pasteObjects = async (data: string, foreign: boolean) => {
       const { row, col } = selection.active;
       const res = await exec<SheetObjects>({
         cmd: 'pasteShapes',
         sheet,
-        data: shapeClip.data,
+        data,
         ...(picks.length ? {} : { at: [row, col] }),
+        ...(foreign ? { foreign } : {}),
       });
       if (res) selectShapes(idsOf(res));
+    };
+    if (shapeClip && norm(text) === norm(shapeClip.text)) {
+      // Charts without a title have no text: another window may have copied since.
+      const other = text ? null : await readObjects(platform.clipboard);
+      const foreign = other !== null && other !== shapeClip.data;
+      await pasteObjects(foreign ? other : shapeClip.data, foreign);
       return;
     }
     // Our own copy: paste the cell records (formats, adjusted formulas).
@@ -4065,6 +4072,10 @@ function SheetEditorInner({
     }
     // Cells of another window, or a table of another program.
     const taken = await takeCells(host, platform.clipboard, (name) => cuts.held(name));
+    if (taken?.objects) {
+      await pasteObjects(taken.objects, true);
+      return;
+    }
     if (taken) {
       cuts.bring(taken.cut);
       copied.setCells(text);

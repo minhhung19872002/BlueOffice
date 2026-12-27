@@ -1572,9 +1572,22 @@ export type SheetCommand =
   /** Pictures, shapes, groups and charts in one step. */
   | ({ cmd: 'deleteObjects'; sheet: number } & SheetObjects)
   /** Objects for a clipboard (answer: `{ data, text }`); `cut` takes them away. */
-  | ({ cmd: 'copyShapes'; sheet: number; cut?: boolean } & SheetObjects)
+  | ({
+      cmd: 'copyShapes';
+      sheet: number;
+      cut?: boolean;
+      /** The file they are of: what charts need in another workbook goes along. */
+      name?: string;
+    } & SheetObjects)
   /** Copied objects at cell `at` or where they were (answer: `SheetObjects`). */
-  | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
+  | {
+      cmd: 'pasteShapes';
+      sheet: number;
+      data: string;
+      at?: [number, number];
+      /** They are of another workbook: charts read that one as a link. */
+      foreign?: boolean;
+    }
   /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
   | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
   /** Answer: `SheetEquations`; without `index` the ready-made ones only. */

@@ -567,7 +567,7 @@ pub struct SheetWindow {
     /// Rules shown by the rules manager and the chosen one.
     cf_rules: Vec<serde_json::Value>,
     cf_pick: Option<usize>,
-    chart_cache: Vec<([u32; 2], [u32; 2])>,
+    chart_cache: Vec<chart_impl::ChartPlace>,
 }
 
 impl SheetWindow {
@@ -1364,8 +1364,8 @@ impl SheetWindow {
             }
             "file.options" => self.open_options(),
             "edit.copy" | "edit.cut" => {
-                if self.chart_sel.is_some() {
-                    return self.no_object_copy();
+                if let Some(i) = self.chart_sel {
+                    return self.copy_chart(i, id == "edit.cut");
                 }
                 let text = self.view.copy(id == "edit.cut");
                 if text.is_empty() {
@@ -1536,18 +1536,31 @@ impl SheetWindow {
             .unwrap_or(0)
     }
 
-    /// A selected chart is not copied yet: said, and neither the cells under the frame nor
-    /// what was copied before are taken for it.
-    fn no_object_copy(&mut self) -> bool {
-        self.view.forget_copy();
-        self.status = self.t(
-            "sheetEditor.chartNotCopied",
-            "A chart cannot be copied or cut here yet. Nothing was copied.",
-        );
+    /// Copy or cut the selected chart, not the cells under its frame.
+    fn copy_chart(&mut self, index: usize, cut: bool) -> bool {
+        let sheet = self.view.sheet();
+        let book = self.view.engine().workbook();
+        let chart = book.and_then(|w| w.sheets.get(sheet)?.charts.get(index));
+        let form = if chart.is_some_and(|c| c.in_group.is_some()) {
+            self.view.forget_copy();
+            self.status = self.t(
+                "sheetEditor.chartInGroup",
+                "A chart in a group cannot be copied or cut by itself. Nothing was copied.",
+            );
+            None
+        } else {
+            let name = self.name.clone();
+            self.view.copy_charts(&[index], cut, &name)
+        };
+        if cut && form.is_some() {
+            self.set_chart_selection(None, false);
+        }
+        // Not copied: what was on the clipboard is not to be taken for it.
+        let (internal, text) = form.unwrap_or_default();
         self.requests.push(Request::SetClipboard {
-            text: String::new(),
+            text,
             html: String::new(),
-            internal: String::new(),
+            internal,
         });
         true
     }
@@ -1605,6 +1618,17 @@ impl SheetWindow {
         html: Option<&str>,
         text: Option<String>,
     ) -> bool {
+        if let Some(form) = cells.filter(|c| SheetView::is_objects(c)) {
+            let beside = self.chart_sel.is_some();
+            let Some(charts) = self.view.paste_objects(form, beside) else {
+                return false;
+            };
+            if let Some(&last) = charts.last() {
+                self.set_chart_selection(Some(last), false);
+                self.refresh_chart_cache();
+            }
+            return true;
+        }
         self.view.take_forms(cells, xml, html, text.as_deref());
         let done = self.paste(text);
         if done {

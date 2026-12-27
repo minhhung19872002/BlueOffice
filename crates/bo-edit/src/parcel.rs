@@ -11,6 +11,7 @@
 //! out.
 
 use crate::blocks::{for_each_paragraph_mut, for_each_table_mut};
+use crate::clip_sections::ClipSection;
 use crate::parts::{retain_images, Bytes, Mover, Source};
 use crate::{effective_para, effective_run, ClipBlocks, Op, Result, Session, Tx};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -254,7 +255,7 @@ fn sound(raw: &Raw, other: bool) -> bool {
     let mut open = BTreeSet::new();
     unbound(&el, &mut Vec::new(), &mut open);
     // Same document: what is not declared here is by the part, as it was.
-    (!other || open.is_empty()) && !(other && has_refs(&el))
+    !other || open.is_empty() && !has_refs(&el)
 }
 
 fn has_refs(el: &XmlElement) -> bool {
@@ -305,7 +306,7 @@ fn used_styles(blocks: &mut [Block], out: &mut BTreeSet<String>) {
 }
 
 /// `ids` and the styles they are based on, linked to and followed by.
-fn closure<'a>(styles: &'a StyleSheet, ids: impl IntoIterator<Item = String>) -> Vec<&'a Style> {
+fn closure(styles: &StyleSheet, ids: impl IntoIterator<Item = String>) -> Vec<&Style> {
     let mut open: Vec<String> = ids.into_iter().collect();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -327,9 +328,15 @@ fn closure<'a>(styles: &'a StyleSheet, ids: impl IntoIterator<Item = String>) ->
 }
 
 /// Every list of blocks of `c`: the content and its notes.
-fn each_list(c: &mut ClipBlocks, f: &mut dyn FnMut(&mut Vec<Block>)) {
+pub(crate) fn each_list(c: &mut ClipBlocks, f: &mut dyn FnMut(&mut Vec<Block>)) {
     f(&mut c.blocks);
     for b in c.footnotes.values_mut().chain(c.endnotes.values_mut()) {
+        f(b);
+    }
+    for x in &mut c.comments {
+        f(&mut x.blocks);
+    }
+    for b in c.sections.iter_mut().flat_map(ClipSection::lists) {
         f(b);
     }
 }
@@ -432,7 +439,7 @@ fn unset_para(key: &str) -> Option<Value> {
 }
 
 /// `r` with the fonts and colour of the theme of `doc` by name and value.
-fn resolved(doc: &Document, mut r: RunProps) -> RunProps {
+pub(crate) fn resolved(doc: &Document, mut r: RunProps) -> RunProps {
     r.color = doc.run_color(&r);
     r.theme_color = None;
     for (theme, font) in [
@@ -455,7 +462,7 @@ fn resolved(doc: &Document, mut r: RunProps) -> RunProps {
 }
 
 /// Paragraph properties to compare: the style and what belongs to the paragraph itself aside.
-fn plain_para(mut p: ParaProps) -> ParaProps {
+pub(crate) fn plain_para(mut p: ParaProps) -> ParaProps {
     p.style = None;
     p.num = None;
     p.mark_ins = None;
@@ -490,6 +497,26 @@ impl Parcel {
     }
 }
 
+impl ClipBlocks {
+    /// A document with what the parcel of `self` brings and nothing in it.
+    pub(crate) fn document(&self) -> Option<Document> {
+        let parcel = self.parcel.as_ref()?;
+        let media = (parcel.parts.iter())
+            .filter_map(|(n, b)| Some((n.clone(), Arc::new(STANDARD.decode(b).ok()?))))
+            .collect();
+        Some(Document {
+            media,
+            ..parcel.document()
+        })
+    }
+
+    /// The notes go into `doc`.
+    pub(crate) fn move_notes(&mut self, doc: &mut Document) {
+        doc.footnotes = std::mem::take(&mut self.footnotes);
+        doc.endnotes = std::mem::take(&mut self.endnotes);
+    }
+}
+
 impl Session {
     /// The key of the document for its copies: content copied under another key comes from
     /// another document. Hosts set a random one.
@@ -505,6 +532,7 @@ impl Session {
     /// This session edits a story (a header, a note, a text box) of the document of `main`.
     pub fn set_story_of(&mut self, main: &Session) {
         self.clip_key.clone_from(&main.clip_key);
+        self.main_names = Some(main.bookmark_names());
         self.id_seed = main.id_seed;
         self.file = main.file.clone().or_else(|| main.doc.source.clone());
         self.doc
@@ -555,6 +583,38 @@ impl Session {
             self.undo();
         }
         self.redo.clear();
+    }
+
+    /// The content of `page`, a document that is no file: its styles are the built-in ones where
+    /// there are any, and what it does not say is as in this document.
+    pub(crate) fn clip_of_page(&self, page: &Document) -> ClipBlocks {
+        let mut styles = page.styles.clone();
+        for s in &mut styles.styles {
+            if let Some(b) = crate::builtin_style(&s.id) {
+                *s = b;
+            }
+        }
+        ClipBlocks {
+            blocks: (page.sections.iter())
+                .flat_map(|s| s.blocks.iter().cloned())
+                .collect(),
+            footnotes: page.footnotes.clone(),
+            endnotes: page.endnotes.clone(),
+            parcel: Some(Box::new(Parcel {
+                doc: "page".into(),
+                default_run: self.doc.default_run.clone(),
+                default_para: self.doc.default_para.clone(),
+                styles,
+                numbering: page.numbering.clone(),
+                theme_fonts: self.doc.theme_fonts.clone(),
+                theme_colors: self.doc.design.theme_colors.clone(),
+                color_map: self.doc.design.color_map.clone(),
+                parts: (page.media.iter())
+                    .map(|(n, b)| (n.clone(), STANDARD.encode(b.as_slice())))
+                    .collect(),
+            })),
+            ..ClipBlocks::default()
+        }
     }
 
     /// Pack what the content of `c` needs in another document.
@@ -655,6 +715,9 @@ impl Session {
         let parcel = c.parcel.take().map(|p| *p).unwrap_or_default();
         let other = parcel.doc != self.clip_key;
         self.pasted_other.set(other);
+        if !other {
+            c.sections.iter_mut().for_each(ClipSection::keep_parts);
+        }
         each_list(c, &mut |b| retain_raw(b, &mut |r| sound(r, other)));
         let mut added = Added {
             media: self.take_parts(c, &parcel, other),
@@ -813,10 +876,12 @@ impl Session {
                 continue;
             }
             let free = |id: &String| to.style(id).is_none() && !ids.values().any(|v| v == id);
-            let id = std::iter::once(s.id.clone())
-                .chain((1..).map(|n| format!("{}{n}", s.id)))
-                .find(free)
-                .unwrap_or_default();
+            let mut id = s.id.clone();
+            let mut n = 0u32;
+            while !free(&id) {
+                n += 1;
+                id = format!("{}{n}", s.id);
+            }
             ids.insert(s.id.clone(), id);
             missing.push(s);
         }

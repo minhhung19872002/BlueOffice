@@ -1215,6 +1215,9 @@ export type EditCommand =
       replaceFormat?: FindFormat;
     }
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
+  /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
+   * `html` of the same copy with the pictures it only names filled in. */
+  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -1771,6 +1774,8 @@ export interface ClipPayload {
   internal: string;
   /** Picture of the copied content as laid out (PNG, base64; paste as picture). */
   png?: string;
+  /** Rich Text Format, base64 (`clipForms`). */
+  rtf?: string;
 }
 
 /**

@@ -33,7 +33,10 @@ pub(crate) fn parse_clip(json: &str) -> Result<crate::ClipBlocks> {
 
 /// Blocks of an internal clip.
 pub(crate) fn clip_blocks(json: &str) -> Result<Vec<Block>> {
-    parse_clip(json).map(|c| c.blocks)
+    parse_clip(json).map(|mut c| {
+        crate::marks::strip(&mut c.blocks);
+        c.blocks
+    })
 }
 
 impl Session {
@@ -48,6 +51,10 @@ impl Session {
             ParaProps::default(),
             para::rebuild(para::text_atoms(text.trim(), &props)),
         );
-        self.paste_blocks_inner(vec![Block::Paragraph(p)], true)
+        self.paste_blocks_inner(
+            vec![Block::Paragraph(p)],
+            true,
+            crate::clip_cells::How::default(),
+        )
     }
 }

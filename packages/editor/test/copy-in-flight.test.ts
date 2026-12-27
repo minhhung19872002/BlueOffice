@@ -175,6 +175,51 @@ describe('a copy of another window', () => {
     expect(reads).toBe(1);
     expect(desktop.commands.at(-1)).toMatchObject({ html: '<html><p>a</p></html>' });
   });
+
+  it('RTF is read when there is no page, and for the pictures a page only names', async () => {
+    const rtf = new TextEncoder().encode('{\\rtf1 a}');
+    const page = '<p>a<img src="file:///C:/T/1.png"></p>';
+    for (const html of ['', page, '<p>a</p>']) {
+      const { c, commands } = other({ read: async () => ({ text: 'a', html, rtf }), direct: true });
+      await c.pasteFromClipboard();
+      expect(commands.map((x) => x.cmd)).toEqual(
+        html === '<p>a</p>' ? ['paste'] : ['clipForms', 'paste'],
+      );
+      if (commands.length > 1) expect(commands[0]).toMatchObject({ rtf: 'e1xydGYxIGF9', html });
+    }
+  });
+
+  it('a copy is written as RTF where programs can take it, a cut too', async () => {
+    const written: ClipboardItems[] = [];
+    const engine = {
+      command: async (cmd: EditCommand) => {
+        if (cmd.cmd === 'clipForms') {
+          return result({ clip: { text: '', html: '', internal: '', rtf: 'e1xydGYxIGF9' } });
+        }
+        return result({ clip: { text: 'a', html: '<p>a</p>', internal: '{}' } });
+      },
+    } as unknown as EngineHost;
+    const c = new DocController(
+      engine,
+      { refresh: () => {}, setSelection: () => {} },
+      {
+        direct: true,
+        readText: async () => '',
+        writeText: async () => {},
+        writeHtml: async () => {},
+        writeItems: async (i) => void written.push(i),
+      },
+      () => {},
+      () => {},
+    );
+    c.history = new ClipboardHistory(memoryStorage());
+    await c.copy();
+    await c.copy(true);
+    expect(written.map((w) => new TextDecoder().decode(w.rtf))).toEqual([
+      '{\\rtf1 a}',
+      '{\\rtf1 a}',
+    ]);
+  });
 });
 
 describe('content without text, and cuts', () => {

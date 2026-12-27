@@ -151,10 +151,16 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// The five parts of diagram `img` in the order of [`DiagramPart::ALL`].
+    /// The five parts of diagram `img` in the order of [`DiagramPart::ALL`]; without a drawing
+    /// part (the media of `img` is the data model then) the last name is empty.
     pub(crate) fn diagram(&self, img: &Image) -> Option<[String; 5]> {
-        let own = DiagramPart::ALL.map(|k| diagram::sibling(&img.media, k).unwrap_or_default());
+        let mut own = DiagramPart::ALL.map(|k| diagram::sibling(&img.media, k).unwrap_or_default());
         let Some(src) = &img.src else {
+            if own[0] == img.media && !self.doc.media.contains_key(&own[4]) {
+                own[4].clear();
+                let all = own[..4].iter().all(|n| self.doc.media.contains_key(n));
+                return all.then_some(own);
+            }
             return (own.iter().all(|n| self.doc.media.contains_key(n))).then_some(own);
         };
         // §21.4.2.6 relIds: relationships of the part the frame is in, the main text or a story.
@@ -188,7 +194,12 @@ impl<'a> Source<'a> {
             if let (true, Some(dm), Some(lo), Some(qs), Some(cs)) =
                 (here, data, part(ids[1]), part(ids[2]), part(ids[3]))
             {
-                if dm != drawing && [&dm, &lo, &qs, &cs].iter().all(|n| pkg.part(n).is_some()) {
+                if [&dm, &lo, &qs, &cs].iter().all(|n| pkg.part(n).is_some()) {
+                    let drawing = if dm == drawing {
+                        String::new()
+                    } else {
+                        drawing
+                    };
                     return Some([dm, lo, qs, cs, drawing]);
                 }
             }
@@ -225,13 +236,11 @@ impl Mover<'_> {
     /// First free number for the parts `names` makes.
     fn number(&mut self, names: &dyn Fn(usize) -> Vec<String>) -> usize {
         let key = names(0).concat();
-        let from = self.next.get(&key).copied().unwrap_or(self.start);
-        let n = (from..)
-            .find(|n| {
-                let used = |x: &String| self.out.contains_key(x) || (self.taken)(x);
-                !names(*n).iter().any(used)
-            })
-            .unwrap_or(from);
+        let mut n = self.next.get(&key).copied().unwrap_or(self.start);
+        let used = |x: &String| self.out.contains_key(x) || (self.taken)(x);
+        while names(n).iter().any(used) {
+            n += 1;
+        }
         self.next.insert(key, n);
         n
     }
@@ -245,13 +254,12 @@ impl Mover<'_> {
             return Some(n.clone());
         }
         let bytes = (self.bytes)(old)?;
-        let name = match (self.same)(&bytes, &ext(old)) {
-            Some(n) => n,
-            None => {
-                let n = self.new_name(make);
-                self.out.insert(n.clone(), bytes);
-                n
-            }
+        let name = if let Some(n) = (self.same)(&bytes, &ext(old)) {
+            n
+        } else {
+            let n = self.new_name(make);
+            self.out.insert(n.clone(), bytes);
+            n
         };
         self.files.insert(old.to_owned(), name.clone());
         Some(name)
@@ -371,10 +379,11 @@ impl Mover<'_> {
         let old = (self.diagram)(img)?;
         let n = self.number(&|n| diagram::part_names("/word/diagrams", n).to_vec());
         let names = diagram::part_names("/word/diagrams", n);
-        for (o, n) in old.iter().zip(&names) {
+        for (o, n) in old.iter().zip(&names).filter(|(o, _)| !o.is_empty()) {
             self.tree(o, n, 0)?;
         }
-        diagram::sibling(&names[0], DiagramPart::Drawing)
+        let shown = usize::from(!old[4].is_empty()) * 4;
+        Some(names[shown].clone())
     }
 
     /// A shape group: its tree names the parts of the pictures, charts and ink in it.

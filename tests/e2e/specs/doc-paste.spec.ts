@@ -71,7 +71,7 @@ test('an equation alone is copied and pasted', async ({ page }) => {
   await page.keyboard.insertText('và ');
   await page.keyboard.press('Control+v');
   await expect(page.getByTestId('paste-options')).toBeVisible();
-  expect(times(await body(page), '<m:oMath>')).toBe(2);
+  expect(times(await body(page), '</m:oMath>')).toBe(2);
 });
 
 test('a picture alone is copied, cut and pasted', async ({ page }) => {
@@ -114,6 +114,6 @@ test('content of another window arrives whole', async ({ page, context }) => {
   const file = await savedDocx(other);
   const xml = file.get('word/document.xml')!().toString('utf8');
   expect(times(xml, '<w:drawing>')).toBe(1);
-  expect(times(xml, '<m:oMath>')).toBe(1);
+  expect(times(xml, '</m:oMath>')).toBe(1);
   expect([...file.keys()].filter((n) => n.startsWith('word/media/'))).toHaveLength(1);
 });

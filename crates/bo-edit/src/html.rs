@@ -1,16 +1,14 @@
-//! HTML clipboard format: export of copied paragraphs and a tolerant importer
-//! for HTML pasted from browsers and other applications (inline formatting,
-//! paragraphs, line breaks, simple lists and tables as tab-separated lines).
+//! HTML clipboard format: export of copied content, and what browsers and other applications
+//! put there as content to paste (read by `bo-html`).
 
 use crate::effective_run;
-use crate::para::{self, Atom};
 use crate::table::{span, starts};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bo_model::index::is_math_xml;
 use bo_model::{
-    Alignment, Block, Border, CellVAlign, Color, Document, Emu, HalfPoints, Image, ParaProps,
-    Paragraph, RunContent, RunProps, Table, Underline, VMerge, VertAlign,
+    Alignment, Block, Border, CellVAlign, Document, Emu, Image, Paragraph, RunContent, RunProps,
+    Table, Twips, Underline, VMerge, VertAlign,
 };
 
 fn esc(s: &str) -> String {
@@ -61,11 +59,29 @@ fn css_of(r: &RunProps) -> String {
 }
 
 /// Serialize blocks as an HTML fragment (effective formatting inlined as CSS).
+/// A page can only end with a whole paragraph: where the content does not, it says so.
 pub fn to_html(doc: &Document, blocks: &[Block]) -> String {
-    let mut out = String::from("<meta charset=\"utf-8\"><div>");
-    write_blocks(doc, blocks, &mut out);
+    let mut out = String::from("<meta charset=\"utf-8\">");
+    if let [Block::Paragraph(p)] = blocks {
+        // Text that joins other text.
+        out.push_str("<span>");
+        write_runs(doc, p, &mut out);
+        out.push_str("</span>");
+        return out;
+    }
+    out.push_str(if is_open(blocks) { OPEN } else { "<div>" });
+    let end = blocks.len() - usize::from(!is_open(blocks) && blocks.len() > 1);
+    write_blocks(doc, &blocks[..end], &mut out);
     out.push_str("</div>");
     out
+}
+
+/// Start of a page of ours whose last paragraph joins the text after it.
+const OPEN: &str = "<div data-bo-open=\"\">";
+
+/// The last block is text that joins what follows.
+pub(crate) fn is_open(blocks: &[Block]) -> bool {
+    !matches!(blocks.last(), Some(Block::Paragraph(p)) if p.runs.is_empty())
 }
 
 fn write_blocks(doc: &Document, blocks: &[Block], out: &mut String) {
@@ -97,16 +113,21 @@ fn line_css(side: &str, b: Option<&Border>) -> Option<String> {
     Some(format!("border-{side}:{pt}pt {style} {color}"))
 }
 
-/// A table with its merged cells (§17.4.17 gridSpan, §17.4.85 vMerge), widths, lines and fills.
-fn write_table(doc: &Document, t: &Table, out: &mut String) {
-    let lines = t.props.borders.clone().or_else(|| {
+/// The lines of a table: its own or those of its style.
+pub(crate) fn table_lines(doc: &Document, t: &Table) -> Option<Borders> {
+    t.props.borders.clone().or_else(|| {
         let id = t.props.style.as_deref()?;
         let chain = doc.styles.chain(id);
         chain
             .iter()
             .rev()
             .find_map(|s| s.tblpr.as_ref()?.borders.clone())
-    });
+    })
+}
+
+/// A table with its merged cells (§17.4.17 gridSpan, §17.4.85 vMerge), widths, lines and fills.
+fn write_table(doc: &Document, t: &Table, out: &mut String) {
+    let lines = table_lines(doc, t);
     out.push_str("<table cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse\">");
     let last = t.rows.len().saturating_sub(1);
     for (ri, r) in t.rows.iter().enumerate() {
@@ -239,6 +260,11 @@ fn write_paragraph(doc: &Document, p: &Paragraph, out: &mut String) {
         _ => "left",
     };
     out.push_str(&format!("<p style=\"margin:0;text-align:{align}\">"));
+    write_runs(doc, p, out);
+    out.push_str("</p>");
+}
+
+fn write_runs(doc: &Document, p: &Paragraph, out: &mut String) {
     for r in &p.runs {
         let eff = effective_run(doc, p, &r.props);
         let (open, close) = match eff.vert_align {
@@ -275,457 +301,87 @@ fn write_paragraph(doc: &Document, p: &Paragraph, out: &mut String) {
             _ => out.push_str(&span),
         }
     }
-    out.push_str("</p>");
 }
 
 // ------------------------------------------------------------------ import
 
-fn entity(name: &str) -> Option<char> {
-    Some(match name {
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        "nbsp" => '\u{00A0}',
-        "ndash" => '–',
-        "mdash" => '—',
-        "hellip" => '…',
-        "laquo" => '«',
-        "raquo" => '»',
-        "ldquo" => '“',
-        "rdquo" => '”',
-        "lsquo" => '‘',
-        "rsquo" => '’',
-        "copy" => '©',
-        "reg" => '®',
-        "trade" => '™',
-        "euro" => '€',
-        n if n.starts_with("#x") || n.starts_with("#X") => {
-            char::from_u32(u32::from_str_radix(&n[2..], 16).ok()?)?
+/// Space below a paragraph of a web page that declares no margin: one line, as browsers show it.
+const GAP: Twips = Twips(280);
+
+/// HTML from the clipboard as content of another document. Nothing of it is run or fetched:
+/// pictures come only as data of the page itself.
+pub(crate) fn from_html(html: &str) -> Document {
+    let mut page = bo_html::read_clipboard(html, GAP);
+    // The mark of the last paragraph comes along, unless the text goes on.
+    let closed = !html.contains("data-bo-open") && page.ends_block;
+    if let Some(s) = page.doc.sections.first_mut().filter(|_| closed) {
+        if let Some(Block::Paragraph(p)) = s.blocks.last() {
+            if !p.runs.is_empty() {
+                s.blocks.push(Block::Paragraph(Paragraph::default()));
+            }
         }
-        n if n.starts_with('#') => char::from_u32(n[1..].parse().ok()?)?,
-        _ => return None,
-    })
+    }
+    page.doc
 }
 
-fn decode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find('&') {
-        out.push_str(&rest[..i]);
-        let tail = &rest[i..];
-        if let Some((j, c)) = tail
-            .find(';')
-            .filter(|&j| j <= 10)
-            .and_then(|j| Some((j, entity(&tail[1..j])?)))
-        {
-            out.push(c);
-            rest = &tail[j + 1..];
-        } else {
-            out.push('&');
-            rest = &tail[1..];
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-fn parse_color(v: &str) -> Option<Color> {
-    let v = v.trim();
-    if let Some(h) = v.strip_prefix('#') {
-        return match h.len() {
-            6 => Color::from_hex(h),
-            3 => {
-                let x: String = h.chars().flat_map(|c| [c, c]).collect();
-                Color::from_hex(&x)
-            }
-            _ => None,
-        };
-    }
-    if let Some(args) = v.strip_prefix("rgb(").or_else(|| v.strip_prefix("rgba(")) {
-        let n: Vec<u8> = args
-            .trim_end_matches(')')
-            .split(',')
-            .take(3)
-            .filter_map(|x| {
-                x.trim()
-                    .parse::<f32>()
-                    .ok()
-                    .map(|f| f.clamp(0.0, 255.0) as u8)
-            })
-            .collect();
-        if let [r, g, b] = n[..] {
-            return Some(Color { r, g, b });
-        }
-    }
-    match v.to_ascii_lowercase().as_str() {
-        "black" => Some(Color::BLACK),
-        "white" => Some(Color::WHITE),
-        "red" => Some(Color { r: 255, g: 0, b: 0 }),
-        "blue" => Some(Color { r: 0, g: 0, b: 255 }),
-        "green" => Some(Color { r: 0, g: 128, b: 0 }),
-        "yellow" => Some(Color {
-            r: 255,
-            g: 255,
-            b: 0,
-        }),
-        _ => None,
-    }
-}
-
-fn apply_css(style: &str, r: &mut RunProps) {
-    for decl in style.split(';') {
-        let Some((k, v)) = decl.split_once(':') else {
-            continue;
-        };
-        let k = k.trim().to_ascii_lowercase();
-        let v = v.trim();
-        let lv = v.to_ascii_lowercase();
-        match k.as_str() {
-            "font-weight" => {
-                r.bold = Some(lv.contains("bold") || lv.parse::<u32>().is_ok_and(|w| w >= 600));
-            }
-            "font-style" => r.italic = Some(lv.contains("italic") || lv.contains("oblique")),
-            "text-decoration" | "text-decoration-line" => {
-                if lv.contains("underline") {
-                    r.underline = Some(Underline::Single);
-                }
-                if lv.contains("line-through") {
-                    r.strike = Some(true);
-                }
-                if lv == "none" {
-                    r.underline = None;
-                    r.strike = None;
-                }
-            }
-            "color" => r.color = parse_color(v),
-            "background-color" | "background" => {
-                r.highlight = parse_color(v).filter(|c| *c != Color::WHITE);
-            }
-            "font-size" => {
-                let pt = if let Some(n) = lv.strip_suffix("pt") {
-                    n.trim().parse::<f32>().ok()
-                } else if let Some(n) = lv.strip_suffix("px") {
-                    n.trim().parse::<f32>().ok().map(|px| px * 0.75)
-                } else {
-                    None
-                };
-                if let Some(pt) = pt.filter(|p| *p > 1.0 && *p < 1000.0) {
-                    r.size = Some(HalfPoints((pt * 2.0).round() as u32));
-                }
-            }
-            "font-family" => {
-                let f = v
-                    .split(',')
-                    .next()
-                    .unwrap_or("")
-                    .trim()
-                    .trim_matches(['\'', '"']);
-                if !f.is_empty() {
-                    r.font = Some(f.to_owned());
-                }
-            }
-            "vertical-align" => match lv.as_str() {
-                "super" => r.vert_align = Some(VertAlign::Superscript),
-                "sub" => r.vert_align = Some(VertAlign::Subscript),
-                _ => {}
-            },
-            _ => {}
-        }
-    }
-}
-
-fn attr_of(tag: &str, name: &str) -> Option<String> {
-    let lower = tag.to_ascii_lowercase();
-    let mut search = 0;
-    while let Some(i) = lower[search..].find(name) {
-        let at = search + i;
-        let before_ok = at == 0 || lower.as_bytes()[at - 1].is_ascii_whitespace();
-        let rest = tag[at + name.len()..].trim_start();
-        if before_ok {
-            if let Some(rest) = rest.strip_prefix('=') {
-                let rest = rest.trim_start();
-                let (q, body) = match rest.chars().next() {
-                    Some(q @ ('"' | '\'')) => (Some(q), &rest[1..]),
-                    _ => (None, rest),
-                };
-                let end = match q {
-                    Some(q) => body.find(q).unwrap_or(body.len()),
-                    None => body
-                        .find(|c: char| c.is_whitespace() || c == '>')
-                        .unwrap_or(body.len()),
-                };
-                return Some(decode(&body[..end]));
-            }
-        }
-        search = at + name.len();
-    }
-    None
-}
-
-struct Importer {
-    blocks: Vec<Block>,
-    atoms: Vec<Atom>,
-    para: ParaProps,
-    stack: Vec<(String, RunProps)>,
-    lists: Vec<(bool, u32)>,
-    skip: usize,
-    pending_space: bool,
-}
-
-impl Importer {
-    fn props(&self) -> RunProps {
-        self.stack.last().map(|s| s.1.clone()).unwrap_or_default()
-    }
-
-    fn flush(&mut self) {
-        if self.atoms.is_empty() {
-            return;
-        }
-        let atoms = std::mem::take(&mut self.atoms);
-        self.blocks.push(Block::Paragraph(Paragraph::new(
-            std::mem::take(&mut self.para),
-            para::rebuild(atoms),
-        )));
-        self.pending_space = false;
-    }
-
-    fn text(&mut self, raw: &str) {
-        let props = self.props();
-        let mut s = String::new();
-        for c in decode(raw).chars() {
-            if c.is_whitespace() && c != '\u{00A0}' {
-                self.pending_space = true;
-                continue;
-            }
-            if self.pending_space && (!self.atoms.is_empty() || !s.is_empty()) {
-                s.push(' ');
-            }
-            self.pending_space = false;
-            s.push(c);
-        }
-        if !s.is_empty() {
-            self.atoms.push((props, RunContent::Text(s)));
-        }
-    }
-
-    fn open(&mut self, name: &str, tag: &str) {
-        let mut r = self.props();
-        match name {
-            "b" | "strong" => r.bold = Some(true),
-            "i" | "em" | "cite" => r.italic = Some(true),
-            "u" | "ins" => r.underline = Some(Underline::Single),
-            "s" | "strike" | "del" => r.strike = Some(true),
-            "sup" => r.vert_align = Some(VertAlign::Superscript),
-            "sub" => r.vert_align = Some(VertAlign::Subscript),
-            "a" => r.link = attr_of(tag, "href"),
-            "font" => {
-                if let Some(c) = attr_of(tag, "color").as_deref().and_then(parse_color) {
-                    r.color = Some(c);
-                }
-                if let Some(f) = attr_of(tag, "face") {
-                    r.font = Some(f);
-                }
-            }
-            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                r.bold = Some(true);
-                let size = [48, 36, 28, 24, 22, 20][usize::from(name.as_bytes()[1] - b'1')];
-                r.size = Some(HalfPoints(size));
-            }
-            _ => {}
-        }
-        if let Some(style) = attr_of(tag, "style") {
-            apply_css(&style, &mut r);
-        }
-        let block = is_block(name);
-        if block {
-            self.flush();
-            let align = attr_of(tag, "style")
-                .and_then(|s| {
-                    s.split(';').find_map(|d| {
-                        let (k, v) = d.split_once(':')?;
-                        (k.trim().eq_ignore_ascii_case("text-align"))
-                            .then(|| v.trim().to_ascii_lowercase())
-                    })
-                })
-                .or_else(|| attr_of(tag, "align"));
-            self.para.align = match align.as_deref() {
-                Some("center") => Some(Alignment::Center),
-                Some("right") => Some(Alignment::Right),
-                Some("justify") => Some(Alignment::Justify),
-                _ => None,
-            };
-        }
-        match name {
-            "ul" | "ol" => self.lists.push((name == "ol", 0)),
-            "li" => {
-                let label = match self.lists.last_mut() {
-                    Some((true, n)) => {
-                        *n += 1;
-                        format!("{n}. ")
-                    }
-                    _ => "• ".to_owned(),
-                };
-                self.atoms.push((r.clone(), RunContent::Text(label)));
-            }
-            _ => {}
-        }
-        self.stack.push((name.to_owned(), r));
-    }
-
-    fn close(&mut self, name: &str) {
-        if let Some(i) = self.stack.iter().rposition(|(n, _)| n == name) {
-            self.stack.truncate(i);
-        }
-        match name {
-            "ul" | "ol" => {
-                self.lists.pop();
-            }
-            "td" | "th" => {
-                let props = self.props();
-                self.atoms.push((props, RunContent::Tab));
-                self.pending_space = false;
-            }
-            _ => {}
-        }
-        if is_block(name) {
-            // Drop the trailing cell separator of a table row.
-            if name == "tr" && matches!(self.atoms.last(), Some((_, RunContent::Tab))) {
-                self.atoms.pop();
-            }
-            self.flush();
-        }
-    }
-}
-
-fn is_block(name: &str) -> bool {
-    matches!(
-        name,
-        "p" | "div"
-            | "h1"
-            | "h2"
-            | "h3"
-            | "h4"
-            | "h5"
-            | "h6"
-            | "li"
-            | "tr"
-            | "blockquote"
-            | "pre"
-            | "ul"
-            | "ol"
-            | "table"
-            | "section"
-            | "article"
-            | "header"
-            | "footer"
-    )
-}
-
-/// Parse an HTML fragment into paragraphs.
-pub fn from_html(html: &str) -> Vec<Block> {
-    let mut imp = Importer {
-        blocks: Vec::new(),
-        atoms: Vec::new(),
-        para: ParaProps::default(),
-        stack: Vec::new(),
-        lists: Vec::new(),
-        skip: 0,
-        pending_space: false,
-    };
-    let mut rest = html;
-    while !rest.is_empty() {
-        let Some(lt) = rest.find('<') else {
-            if imp.skip == 0 {
-                imp.text(rest);
-            }
-            break;
-        };
-        if lt > 0 && imp.skip == 0 {
-            imp.text(&rest[..lt]);
-        }
-        rest = &rest[lt..];
-        if let Some(body) = rest.strip_prefix("<!--") {
-            rest = body.find("-->").map_or("", |e| &body[e + 3..]);
-            continue;
-        }
-        let end = rest.find('>').unwrap_or(rest.len() - 1);
-        let tag = &rest[1..end];
-        rest = rest.get(end + 1..).unwrap_or("");
-        let closing = tag.starts_with('/');
-        let t = tag.trim_start_matches('/');
-        let name: String = t
-            .chars()
-            .take_while(char::is_ascii_alphanumeric)
-            .collect::<String>()
-            .to_ascii_lowercase();
-        if name.is_empty() {
-            continue;
-        }
-        let raw_content = matches!(name.as_str(), "script" | "style" | "head" | "title");
-        if raw_content {
-            if closing {
-                imp.skip = imp.skip.saturating_sub(1);
-            } else if !tag.ends_with('/') {
-                imp.skip += 1;
-            }
-            continue;
-        }
-        if imp.skip > 0 {
-            continue;
-        }
-        match (closing, name.as_str()) {
-            (false, "br") => {
-                let props = imp.props();
-                imp.atoms.push((props, RunContent::LineBreak));
-                imp.pending_space = false;
-            }
-            (false, n) => {
-                let void = tag.ends_with('/')
-                    || matches!(n, "img" | "meta" | "hr" | "input" | "link" | "col");
-                if !void {
-                    imp.open(n, t);
-                }
-            }
-            (true, n) => imp.close(n),
-        }
-    }
-    imp.flush();
-    imp.blocks
+/// As [`from_html`] for HTML of our own, whose paragraphs have no space between them.
+pub(crate) fn from_own_html(html: &str) -> Document {
+    bo_html::read_clipboard(html, Twips(0)).doc
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bo_model::ParaProps;
+
+    fn session() -> crate::Session {
+        crate::Session::new(Document {
+            sections: vec![bo_model::Section::new(vec![Block::Paragraph(
+                Paragraph::default(),
+            )])],
+            ..Document::default()
+        })
+    }
 
     #[test]
-    fn imports_inline_formatting_and_paragraphs() {
-        let html = r#"<html><head><style>p{}</style></head><body><!--StartFragment--><p style="text-align:center">Xin <b>chào</b> <span style="color:#ff0000;font-size:16px;font-style:italic">thế&nbsp;giới</span></p><p>Dòng 1<br>Dòng 2 &amp; <a href="https://example.com">liên kết</a></p><ul><li>một</li><li>hai</li></ul><table><tr><td>a</td><td>b</td></tr></table><!--EndFragment--></body></html>"#;
-        let blocks = from_html(html);
-        let paras: Vec<&Paragraph> = blocks.iter().filter_map(Block::as_paragraph).collect();
-        let texts: Vec<String> = paras.iter().map(|p| p.plain_text()).collect();
-        assert_eq!(
-            texts,
-            vec![
-                "Xin chào thế\u{a0}giới",
-                "Dòng 1\u{2028}Dòng 2 & liên kết",
-                "• một",
-                "• hai",
-                "a\tb"
-            ]
-        );
-        assert_eq!(paras[0].props.align, Some(Alignment::Center));
-        let bold = &paras[0].runs[1];
-        assert_eq!(bold.props.bold, Some(true));
-        let red = paras[0].runs.last().unwrap();
-        assert_eq!(red.props.color, Some(Color { r: 255, g: 0, b: 0 }));
-        assert_eq!(red.props.size, Some(HalfPoints(24)));
-        assert_eq!(red.props.italic, Some(true));
-        assert_eq!(
-            paras[1].runs.last().unwrap().props.link.as_deref(),
-            Some("https://example.com")
-        );
+    fn a_web_page_keeps_its_tables_lists_and_pictures() {
+        let html = r#"<html><head><style>p{}</style></head><body><!--StartFragment--><p style="text-align:center">Xin <b>chào</b> <span style="color:#ff0000;font-size:16px;font-style:italic">thế&nbsp;giới</span></p><p>Dòng 1<br>Dòng 2 &amp; <a href="https://example.com">liên kết</a> <a href="javascript:x()">x</a></p><ul><li>một</li><li>hai</li></ul><table><tr><td>a</td><td>b</td></tr></table><p><img src="http://example.com/a.png" alt="ảnh"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA="></p><!--EndFragment--></body></html>"#;
+        let mut s = session();
+        s.paste_html(html).unwrap();
+        let blocks = &s.doc().sections[0].blocks;
+        let para = |i: usize| blocks[i].as_paragraph().unwrap();
+        assert_eq!(para(0).plain_text(), "Xin chào thế\u{a0}giới");
+        assert_eq!(para(1).plain_text(), "Dòng 1\u{2028}Dòng 2 & liên kết x");
+        assert_eq!(para(0).props.align, Some(Alignment::Center));
+        assert_eq!(para(0).runs[1].props.bold, Some(true));
+        let red = &para(0).runs.last().unwrap().props;
+        assert_eq!(red.color, Some(bo_model::Color { r: 255, g: 0, b: 0 }));
+        assert_eq!(red.size, Some(bo_model::HalfPoints(24)));
+        assert_eq!(red.italic, Some(true));
+        let links: Vec<_> = (para(1).runs.iter())
+            .filter_map(|r| r.props.link.as_deref())
+            .collect();
+        assert_eq!(links, ["https://example.com"]);
+        let num = para(2).props.num.unwrap();
+        assert_eq!(para(3).props.num, Some(num));
+        assert!(s.doc().numbering.nums.iter().any(|n| n.id == num.num_id));
+        assert_eq!(para(2).plain_text(), "một");
+        assert!(matches!(&blocks[4], Block::Table(t) if t.rows[0].cells.len() == 2));
+        assert_eq!(s.doc().media.len(), 1);
+        assert_eq!(para(5).plain_text().trim_end_matches('\u{FFFC}'), "ảnh");
+        s.undo();
+        assert_eq!(*s.doc(), *session().doc());
+    }
+
+    #[test]
+    fn a_heading_of_a_web_page_is_a_heading_of_the_document() {
+        let mut s = session();
+        s.paste_html("<h2>Mục</h2><p>chữ</p>").unwrap();
+        let p = s.doc().sections[0].blocks[0].as_paragraph().unwrap();
+        let id = p.props.style.as_deref().unwrap();
+        let style = s.doc().style(id).unwrap();
+        assert_eq!(style.name, "heading 2");
+        assert_eq!(style.rpr, crate::builtin_style("Heading2").unwrap().rpr);
     }
 
     #[test]
@@ -744,37 +400,25 @@ mod tests {
                 },
             )],
         );
-        let h = to_html(&doc, &[Block::Paragraph(p)]);
+        // Text alone joins other text, in paragraphs it has their formatting.
+        let b = Block::Paragraph(p);
+        assert!(!to_html(&doc, std::slice::from_ref(&b)).contains("<p"));
+        let empty = Block::Paragraph(Paragraph::default());
+        let h = to_html(&doc, &[b, empty.clone()]);
         assert!(h.contains("text-align:right"));
         assert!(h.contains("font-weight:bold"));
         assert!(h.contains("a&lt;b"));
         // Our own HTML imports back.
         let back = from_html(&h);
-        assert_eq!(back[0].as_paragraph().unwrap().plain_text(), "a<b");
+        let blocks = &back.sections[0].blocks;
+        assert_eq!(blocks[0].as_paragraph().unwrap().plain_text(), "a<b");
+        assert_eq!(blocks[1..], [empty]);
     }
 
     #[test]
     fn tolerates_garbage() {
-        assert_eq!(from_html(""), Vec::<Block>::new());
-        assert!(from_html("<<<>>>").len() <= 1);
-        assert_eq!(
-            from_html("plain &bogus; text")[0]
-                .as_paragraph()
-                .unwrap()
-                .plain_text(),
-            "plain &bogus; text"
-        );
-        assert_eq!(
-            parse_color("#abc"),
-            Some(Color {
-                r: 0xAA,
-                g: 0xBB,
-                b: 0xCC
-            })
-        );
-        assert_eq!(
-            parse_color("rgb(1, 2, 3)"),
-            Some(Color { r: 1, g: 2, b: 3 })
-        );
+        for h in ["", "<<<>>>", "plain &bogus; text", "<table><td><ul><li>"] {
+            session().paste_html(h).unwrap();
+        }
     }
 }

@@ -397,6 +397,7 @@ pub fn read_mht(bytes: &[u8]) -> Option<Document> {
         &ReadOptions {
             charset: root.charset.as_deref(),
             resolver: Some(&resolver),
+            clipboard: None,
         },
     ))
 }

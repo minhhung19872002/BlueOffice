@@ -10,18 +10,19 @@
 //! Clipboard content may come from anywhere: [`tidy`] brings it into a shape the document can
 //! hold before it is pasted.
 
+use crate::clip_cells::{self, How, Marker};
 use crate::fields::{mark_of, Mark};
 use crate::para::{self, Atom};
-use crate::row_controls::{drain_rows_keep_controls, renumber};
+use crate::row_controls::{drain_rows_keep_controls, renumber, ControlIds};
 use crate::table::{span, starts};
-use crate::{max_control_id, split_path, EditError, Op, Pos, Result, Selection, Session, Tx};
+use crate::{split_path, EditError, Op, Pos, Result, Selection, Session, Tx};
 use bo_model::index::{blocks_at, body_paragraphs, is_math_xml, para_path};
 use bo_model::{
     Block, ParaProps, Paragraph, RevMark, Row, RunContent, Table, TableWidth, Twips, VMerge,
 };
 
 /// Most columns of a table (the limit of desktop word processors).
-const MAX_COLS: usize = 63;
+pub(crate) const MAX_COLS: usize = 63;
 /// Deepest nesting of pasted tables.
 const MAX_DEPTH: usize = 20;
 /// Widest a pasted column gets, in twips (22 inches, the widest page).
@@ -48,8 +49,12 @@ fn cut_para(p: &Paragraph, a: usize, b: usize) -> Paragraph {
     }
 }
 
-/// Atom range of the text `a..b`, the marks without width at both ends included.
+/// Atom range of the text `a..b`, the marks without width at both ends included: all of a
+/// paragraph that is there from its start to its end, also when nothing in it has a width.
 fn bounds(atoms: &mut Vec<Atom>, a: usize, b: usize) -> (usize, usize) {
+    if a == 0 && b >= para::len(atoms) {
+        return (0, atoms.len());
+    }
     let i = para::split_at(atoms, a);
     let mut j = para::split_at(atoms, b).max(i);
     while b > a && atoms.get(j).is_some_and(|x| para::atom_len(&x.1) == 0) {
@@ -205,14 +210,10 @@ fn paired(paras: &[&[Atom]]) -> Vec<Vec<bool>> {
     keep
 }
 
-/// Marks that point outside the copied content: bookmarks and permissions (their names and ids
-/// are unique in a document) and comment marks. Equations are content.
+/// Marks that point outside the copied content: permissions (§17.13.7). Equations are content,
+/// comments and bookmarks are looked after in [`crate::marks`].
 fn points_outside(c: &RunContent) -> bool {
-    match c {
-        RunContent::Markup(r) => !is_math_xml(&r.xml),
-        RunContent::CommentStart(_) | RunContent::CommentEnd(_) | RunContent::CommentRef(_) => true,
-        _ => false,
-    }
+    matches!(c, RunContent::Markup(r) if !is_math_xml(&r.xml)) && !crate::marks::is_mark(c)
 }
 
 /// Content of its own: no tracked deletions, no marks that point outside, only whole pairs, no
@@ -239,6 +240,9 @@ fn tidy_in(blocks: &mut Vec<Block>, depth: usize) {
     let mut kept = atoms.into_iter().zip(keep);
     for b in blocks {
         let Block::Paragraph(p) = b else { continue };
+        p.props.mark_ins = None;
+        p.props.mark_del = None;
+        p.props.change = None;
         if let Some((atoms, keep)) = kept.next() {
             let atoms = atoms.into_iter().zip(keep).filter(|x| x.1).map(|x| x.0);
             p.runs = para::rebuild(atoms.collect());
@@ -320,10 +324,12 @@ pub(crate) fn own_notes(blocks: &mut [Block], make: &mut dyn FnMut(bool, i32) ->
     });
 }
 
-/// The content of a copied note in shape: [`tidy`], and notes hold no notes.
+/// The content of a copied note or comment in shape: [`tidy`], and they hold no notes, comments
+/// or bookmarks.
 pub(crate) fn tidy_note(blocks: &mut Vec<Block>) {
     tidy(blocks);
     own_notes(blocks, &mut |_, _| None);
+    crate::marks::strip(blocks);
     if blocks.is_empty() {
         blocks.push(Block::Paragraph(Paragraph::default()));
     }
@@ -487,11 +493,7 @@ impl Session {
                 } else {
                     para::len(&atoms)
                 };
-                let (i, j) = if s == e {
-                    (0, 0)
-                } else {
-                    bounds(&mut atoms, s, e)
-                };
+                let (i, j) = bounds(&mut atoms, s, e);
                 found.push((path, p, atoms, i, j));
             }
             let parts: Vec<&[Atom]> = found.iter().map(|f| &f.2[f.3..f.4]).collect();
@@ -540,7 +542,7 @@ impl Session {
     /// `blocks` ready to go into this document: in shape, the controls with ids of their own.
     pub(crate) fn ready_to_paste(&self, mut blocks: Vec<Block>) -> Vec<Block> {
         tidy(&mut blocks);
-        let mut next = max_control_id(&self.doc);
+        let mut next = ControlIds::new(&self.doc, self.id_seed);
         renumber(&mut blocks, &mut next, true);
         blocks
     }
@@ -561,11 +563,33 @@ pub(crate) fn insert(
     at: Pos,
     mut blocks: Vec<Block>,
     keep_para_props: bool,
+    how: How,
 ) -> Result<Selection> {
     let (path, p, mut left) = tx.atoms(at.para)?;
     let i = para::split_at(&mut left, at.offset);
     let right = left.split_off(i);
     let (container, index) = split_path(&path);
+    if let ([Block::Table(new)], true, Some(before)) =
+        (blocks.as_slice(), left.is_empty(), index.checked_sub(1))
+    {
+        // Right after a table its rows go on with those of `new` (as measured).
+        let old = blocks_at(tx.doc, &container).and_then(|b| b.get(before));
+        if let (true, Some(Block::Table(old))) = (clip_cells::is_sound(new), old.cloned()) {
+            let mut t = old.clone();
+            t.src = None;
+            let end = t.rows.len();
+            clip_cells::insert_rows(&mut t, end, new, &Marker::new(tx, false));
+            tx.push(Op::Blocks {
+                path: container,
+                index: before,
+                remove: vec![Block::Table(old)],
+                insert: vec![Block::Table(t)],
+            })?;
+            let paths = body_paragraphs(tx.doc);
+            let id = paths.iter().position(|p| *p == path);
+            return Ok(Selection::caret(Pos::new(id.ok_or(EditError::BadPath)?, 0)));
+        }
+    }
     let joins = |b: Option<&Block>| {
         b.and_then(Block::as_paragraph)
             .is_some_and(|q| !has_block_mark(q))
@@ -585,6 +609,9 @@ pub(crate) fn insert(
             left.extend(new);
         }
         let mut q = para::with_atoms(&p, left);
+        if let (false, Some(h)) = (keep_para_props, head.as_ref().and_then(Block::as_paragraph)) {
+            q.props = h.props.clone();
+        }
         tx.new_mark(&mut q.props);
         out.push(Block::Paragraph(q));
     }
@@ -599,13 +626,16 @@ pub(crate) fn insert(
     if let Some(t) = tail.as_ref().and_then(Block::as_paragraph) {
         let mut last = tx.mark_new(&[], 0, para::flatten(t));
         caret = para::len(&last);
+        let props = if keep_para_props {
+            own(&t.props)
+        } else if how.whole && right.is_empty() {
+            t.props.clone()
+        } else {
+            p.props.clone()
+        };
         last.extend(right);
         out.push(Block::Paragraph(Paragraph {
-            props: if keep_para_props {
-                own(&t.props)
-            } else {
-                t.props.clone()
-            },
+            props,
             runs: para::rebuild(last),
             src: None,
         }));
@@ -630,7 +660,7 @@ pub(crate) fn insert(
 
 /// Pasted blocks are nobody's old revision; with `mark` they are inserted by it (§17.13.5.18 ins,
 /// §17.13.5.16 on paragraph marks, §17.13.5.19 on rows).
-fn unmark(blocks: &mut [Block], mark: Option<&RevMark>) {
+pub(crate) fn unmark(blocks: &mut [Block], mark: Option<&RevMark>) {
     for b in blocks {
         match b {
             Block::Paragraph(p) => {

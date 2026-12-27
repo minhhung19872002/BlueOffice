@@ -923,7 +923,7 @@ fn copied_text_keeps_its_equations() {
         let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
         let part = pkg.part("/word/document.xml").unwrap();
         String::from_utf8_lossy(&part.data)
-            .matches("<m:oMath>")
+            .matches("</m:oMath>")
             .count()
     };
     let before = count(&e);

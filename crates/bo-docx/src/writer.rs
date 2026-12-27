@@ -1463,7 +1463,14 @@ impl Writer<'_> {
         let ids: Vec<String> = DiagramPart::ALL
             .iter()
             .zip(names)
-            .map(|(k, n)| self.rels.id_for(&k.rel_type(), n, false))
+            .map(|(k, n)| {
+                if self.doc.media.contains_key(n) {
+                    self.rels.id_for(&k.rel_type(), n, false)
+                } else {
+                    // A diagram without a drawing part, laid out when it is opened.
+                    String::new()
+                }
+            })
             .collect();
         for (k, n) in DiagramPart::ALL.iter().zip(names) {
             let Some(bytes) = self.doc.media.get(n) else {

@@ -1116,6 +1116,7 @@ impl Handler for Shell {
             if let Some((page, a, b)) = uia::take_select() {
                 self.more |= self.window.select_text(page, a, b);
             }
+            self.more |= self.window.set_active(single32::active());
             if let Some(at) = autoscroll::take_anchor() {
                 self.more |= self.window.set_autoscroll(at);
             }

@@ -33,6 +33,10 @@ pub trait PdfWindow {
     fn set_path(&mut self, path: PathBuf);
     /// A status message.
     fn set_status(&mut self, s: &str);
+    /// The window became the active one or ceased to be; `true` when that shows.
+    fn set_active(&mut self, _on: bool) -> bool {
+        false
+    }
     /// Open a document in a new tab.
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>);
     /// Open a document made here, in no file yet: closing it asks to save it.
@@ -218,6 +222,9 @@ impl PdfWindow for ReaderWindow {
     }
     fn set_status(&mut self, s: &str) {
         ReaderWindow::set_status(self, s);
+    }
+    fn set_active(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.active35, on) != on
     }
     fn open(&mut self, doc: PdfDocument, name: &str, path: Option<PathBuf>) {
         ReaderWindow::open(self, doc, name, path);

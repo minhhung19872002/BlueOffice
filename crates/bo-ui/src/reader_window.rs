@@ -594,7 +594,7 @@ impl Look {
         underline_out: 0.0,
         label_ink: Rgba(19, 19, 19, 255),
         sep: STRIP,
-        title_font: (12.0, true),
+        title_font: (13.0, true),
         title_ink: Some(MUTED),
         doc_tab_font: 13.0,
         doc_tab_bold: false,
@@ -717,6 +717,8 @@ pub struct ReaderWindow {
     recent_rects: Vec<[f32; 4]>,
     author: String,
     status: String,
+    /// The window is the active one: BlueReader writes its title in black then.
+    pub(crate) active35: bool,
     page_box: [f32; 4],
     zoom_box: [f32; 4],
     slider: [f32; 4],
@@ -872,6 +874,7 @@ impl ReaderWindow {
             recent_rects: Vec::new(),
             author: std::env::var("USERNAME").unwrap_or_else(|_| "BlueReader".into()),
             status: String::new(),
+            active35: false,
             page_box: [0.0; 4],
             zoom_box: [0.0; 4],
             slider: [0.0; 4],
@@ -3388,7 +3391,9 @@ impl ReaderWindow {
             tx,
             (tc - tstyle.size * 1.33 / 2.0).round(),
             tstyle,
-            self.look.title_ink.unwrap_or(title_ink),
+            (self.look.title_ink)
+                .filter(|_| !self.active35)
+                .unwrap_or(title_ink),
         );
         self.paint_search21(p);
         if band.is_none() {

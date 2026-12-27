@@ -2025,10 +2025,11 @@ fn matrix_centered(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     let Some((first, rest)) = nodes.split_first() else {
         return;
     };
-    let side = ((rest.len() as f64).sqrt().ceil() as i64).max(2);
-    let (cw, ch) = (w / side, h / side);
+    // Two columns, whatever the number: the middle one of three would lie under the ellipse.
+    let rows = (rest.len().div_ceil(2) as i64).max(2);
+    let (cw, ch) = (w / 2, h / rows);
     for (k, node) in rest.iter().enumerate() {
-        let (r, c) = (k as i64 / side, k as i64 % side);
+        let (r, c) = (k as i64 / 2, k as i64 % 2);
         out.node(
             (
                 c * cw + cw / 40,
@@ -2043,6 +2044,8 @@ fn matrix_centered(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     }
     let (bw, bh) = if rest.is_empty() {
         (w * 8 / 10, h * 8 / 10)
+    } else if rest.len() > 4 {
+        (w / 4, h / 4)
     } else {
         (w / 3, h / 3)
     };

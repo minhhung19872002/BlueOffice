@@ -300,7 +300,12 @@ pub(crate) fn ruled(
             out.1.push(name.to_owned());
         }
     };
-    for name in [names.item, names.lower] {
+    // The boxes below a tree's root have the root's colour; with several roots a label can only
+    // follow the first.
+    for (name, tones) in [
+        (names.item, tones),
+        (names.lower, &tones[..tones.len().min(1)]),
+    ] {
         for tone in tones {
             let tone = || Some(tone.clone());
             let (fill, line, ink) = if outline {

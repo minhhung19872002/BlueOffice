@@ -963,6 +963,32 @@ impl FontManager {
         glyphs
     }
 
+    /// Kerning after each of `glyphs` by the older `kern` table alone (OpenType `kern` table,
+    /// horizontal pairs), in font units; `None` for a face without one.
+    pub fn table_kerning(&self, id: FaceId, glyphs: &[ShapedGlyph]) -> Option<Vec<i32>> {
+        let f = &self.faces[id.0 as usize];
+        let face = ttf_parser::Face::parse(&f.data, f.index).ok()?;
+        let table = face.tables().kern?;
+        let pair = |a: u16, b: u16| -> i32 {
+            let (a, b) = (ttf_parser::GlyphId(a), ttf_parser::GlyphId(b));
+            table
+                .subtables
+                .into_iter()
+                .filter(|t| t.horizontal && !t.variable && !t.has_cross_stream)
+                .filter_map(|t| t.glyphs_kerning(a, b))
+                .map(i32::from)
+                .sum()
+        };
+        let next = glyphs.iter().skip(1).map(|g| Some(g.glyph_id));
+        Some(
+            glyphs
+                .iter()
+                .zip(next.chain([None]))
+                .map(|(g, next)| next.map_or(0, |n| pair(g.glyph_id, n)))
+                .collect(),
+        )
+    }
+
     /// Advance width of a shaped text in points at `size_pt`.
     pub fn measure(&mut self, id: FaceId, text: &str, size_pt: f32) -> f32 {
         let upem = f32::from(self.info(id).units_per_em);

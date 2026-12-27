@@ -672,20 +672,6 @@ export interface SmartArtToolsApi {
   preview?: (patch: SmartArtPatch | null) => void;
 }
 
-/** Counts the steps sent to the engine that it has not answered yet. */
-export function openSteps(): { begin: () => void; end: () => void; count: () => number } {
-  let n = 0;
-  return {
-    begin: () => {
-      n += 1;
-    },
-    end: () => {
-      n -= 1;
-    },
-    count: () => n,
-  };
-}
-
 /**
  * A guard for answers that arrive out of order (live previews while the pointer moves): `run(p,
  * then)` calls `then` with `p`'s answer only when no later call was made meanwhile.

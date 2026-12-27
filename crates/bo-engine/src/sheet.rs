@@ -38,6 +38,7 @@ mod datatools_cmd;
 mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
+mod equation_cmd;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;

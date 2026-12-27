@@ -302,6 +302,38 @@ fn unseen_objects_go_with_the_text_around_them() {
         // A whole paragraph with its mark: not what is at the start of the next one.
         assert_eq!(run(Pos::new(1, 0), Pos::new(2, 0), typed), 3);
     }
+    // Tracked: they stay until it is accepted, as one revision with the text.
+    for (a, b, gone) in [
+        (Pos::new(0, 0), Pos::new(3, 0), 4),
+        (Pos::new(1, 1), Pos::new(1, 3), 1),
+        (Pos::new(1, 0), Pos::new(2, 0), 1),
+        (Pos::new(1, 0), Pos::new(1, 2), 0),
+    ] {
+        for accept in [true, false] {
+            let mut s = session(doc(), "a");
+            let was = s.doc().clone();
+            s.set_track_changes(true);
+            s.set_selection(Selection {
+                anchor: a,
+                focus: b,
+            });
+            s.delete_backward().unwrap();
+            assert_eq!(left(&s), 4);
+            let deleted: Vec<i32> = (s.revisions().iter())
+                .filter(|r| r.kind == crate::revisions::RevKind::Delete)
+                .map(|r| r.id)
+                .collect();
+            assert_eq!(deleted.len(), 1, "{deleted:?}");
+            s.resolve_revisions(None, accept).unwrap();
+            assert_eq!(left(&s), if accept { 4 - gone } else { 4 });
+            if !accept {
+                assert_eq!(s.doc(), &was);
+            }
+            s.undo();
+            s.undo();
+            assert_eq!(s.doc(), &was);
+        }
+    }
     // What is cut comes back when it is pasted.
     for (a, b, stay) in [
         (Pos::new(0, 0), Pos::new(3, 0), 0),

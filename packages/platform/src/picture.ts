@@ -217,6 +217,8 @@ export type PictureCommand =
    */
   | { cmd: 'shapeTextInsets'; insets: [number, number, number, number] }
   | { cmd: 'shapeRotateWithShape'; on: boolean }
+  /** Gives a shape without text an empty text body. */
+  | { cmd: 'shapeAddText' }
   | {
       cmd: 'shapeTextLayout';
       vert?: 'horz' | 'vert' | 'vert270';

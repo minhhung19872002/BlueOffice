@@ -7,7 +7,7 @@
 use super::background::ground_fill;
 use super::master::{current_master, pres_edit, restructure, Ctx, Target};
 use super::ops::{SlideOp, Tx};
-use super::shape_paint::{PaintFill, PaintStop};
+use super::shape_paint::PaintFill;
 use super::{refuse, SlideSel, R};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_model::slide::{
@@ -109,25 +109,18 @@ pub(super) fn styles(theme: Option<&Theme>, map: &ColorMap) -> Vec<BackgroundSty
             Some(BackgroundStyle {
                 id,
                 text: format!("{:06X}", text.to_hex()),
-                fill: short(fill),
+                fill: tile(fill),
             })
         })
         .collect()
 }
 
-/// The tile of a gradient needs no more than its first ten stops.
-fn short(fill: PaintFill) -> PaintFill {
+/// The tile of a gradient has the plain colour it starts with, as in the reference app
+/// (measured: the third row of its default theme), whose slides do show the gradient.
+fn tile(fill: PaintFill) -> PaintFill {
     match fill {
-        PaintFill::Gradient {
-            stops,
-            path,
-            angle,
-            rotate,
-        } => PaintFill::Gradient {
-            stops: stops.into_iter().take(10).collect::<Vec<PaintStop>>(),
-            path,
-            angle,
-            rotate,
+        PaintFill::Gradient { mut stops, .. } if !stops.is_empty() => PaintFill::Solid {
+            color: stops.swap_remove(0).color,
         },
         f => f,
     }

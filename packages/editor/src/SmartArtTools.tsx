@@ -3,6 +3,7 @@ import type {
   SlideSmartArtItem,
   SlideSmartArtLayout,
   SlideSmartArtStyle,
+  SmartArtBranch,
   SmartArtPreview,
 } from '@blueoffice/platform';
 import { StyleStrip, type RibbonGroup, type RibbonItem } from '@blueoffice/ui';
@@ -175,6 +176,37 @@ export function smartArtAction(
   const r = editOutline(src, node, op);
   if (JSON.stringify(r.items) === JSON.stringify(src)) return null;
   return { items: r.items, node: r.index };
+}
+
+/** How the children of a shape of an organisation chart are arranged (`standard`: side by side). */
+export type BranchChoice = 'standard' | SmartArtBranch;
+export const SMARTART_BRANCHES: BranchChoice[] = ['standard', 'both', 'left', 'right'];
+
+/** The branch of the current shape; `null`: no organisation chart or nothing below the shape. */
+export function branchOf(
+  s: Pick<SmartArtState, 'items' | 'layout'>,
+  node: number | null,
+): BranchChoice | null {
+  const cur = node === null ? undefined : s.items[node];
+  if (!cur || node === null) return null;
+  if (s.layout !== 'hierarchy' && s.layout !== 'hierarchyHorizontal') return null;
+  const below = s.items
+    .slice(node + 1, subtreeEnd(s.items, node))
+    .some((i) => i.level === cur.level + 1 && !i.assistant);
+  return below ? (cur.branch ?? 'standard') : null;
+}
+
+/** The outline with the branch of shape `node` changed. */
+export function withBranch(
+  items: SlideSmartArtItem[],
+  node: number,
+  choice: BranchChoice,
+): SlideSmartArtItem[] {
+  return items.map((i, k) => {
+    if (k !== node) return i;
+    const { branch: _, ...rest } = i;
+    return choice === 'standard' ? rest : { ...rest, branch: choice };
+  });
 }
 
 // --------------------------------------------------------------------------------- text pane
@@ -590,6 +622,7 @@ export interface SmartArtDesignLabels {
   convert: string;
   action: (a: SmartArtAction) => string;
   rtl: string;
+  branch: (b: BranchChoice | 'menu') => string;
   textPane: string;
   layouts: string;
   layoutName: (l: SlideSmartArtLayout) => string;
@@ -668,6 +701,7 @@ export function latestOnly(): <T>(p: Promise<T>, then: (v: T) => void) => void {
 export const SMARTART_COMMANDS = {
   action: (a: SmartArtAction) => `smartart.${a}`,
   bullet: 'smartart.bullet',
+  branch: (b: BranchChoice) => `smartart.branch.${b}`,
   rtl: 'smartart.rtl',
   textPane: 'smartart.textPane',
   layouts: 'smartart.layouts',
@@ -737,6 +771,25 @@ export function registerSmartArtTools<S>(
       if (x) runSmartArtAction(x, 'addBelow');
     },
   });
+  for (const b of SMARTART_BRANCHES) {
+    const of = () => {
+      const x = api();
+      const st = x?.state();
+      return st ? branchOf(st, x?.node() ?? null) : null;
+    };
+    reg.register({
+      id: SMARTART_COMMANDS.branch(b),
+      isEnabled: (s) => enabled(s) && of() !== null,
+      isChecked: () => of() === b,
+      run: () => {
+        const x = api();
+        const st = x?.state();
+        const node = x?.node() ?? null;
+        if (x && st && node !== null && of() !== b)
+          void x.apply({ items: withBranch(st.items, node, b) });
+      },
+    });
+  }
   reg.register({
     id: SMARTART_COMMANDS.rtl,
     isEnabled: enabled,
@@ -1044,6 +1097,15 @@ export function smartArtDesignGroups({
         small(SMARTART_COMMANDS.rtl, labels.rtl, 'smartart.rtl'),
         action('up', 'smartart.up'),
         action('down', 'smartart.down'),
+        {
+          ...small('smartart.branch', labels.branch('menu'), 'smartart.branch'),
+          enabled: !!st && branchOf(st, api.node()) !== null,
+          menuOnly: true,
+          onSelect: () => undefined,
+          menu: SMARTART_BRANCHES.map((b) =>
+            small(SMARTART_COMMANDS.branch(b), labels.branch(b), `smartart.branch.${b}`),
+          ),
+        },
       ],
     },
     {
@@ -1135,6 +1197,7 @@ export function smartArtDesignLabels(t: (k: string, o?: Record<string, unknown>)
       convert: t(`${k}.design.convert`),
       action: (a) => t(`${k}.design.action.${a}`),
       rtl: t(`${k}.design.rtl`),
+      branch: (b) => t(`${k}.design.branch.${b}`),
       textPane: t(`${k}.textPane`),
       layouts: t(`${k}.design.layoutGallery`),
       layoutName: (l) => t(`${k}.layouts.${l}`),

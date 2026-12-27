@@ -12,6 +12,8 @@ mod sheet_app;
 #[cfg(windows)]
 mod sheet_clip;
 #[cfg(windows)]
+mod sheet_cut;
+#[cfg(windows)]
 // Shared with BlueDoc; some of its helpers are not used here.
 #[allow(unsafe_code, dead_code)]
 mod win32;

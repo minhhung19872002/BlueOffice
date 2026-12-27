@@ -88,8 +88,17 @@ export interface DocumentViewOptions {
   mirrorLabels?: MirrorLabels;
 }
 
-/** Spacing of View › Gridlines, points. */
-export const GRID_PITCH_PT = 9;
+/** Lines of View › Gridlines, points. */
+export interface Gridlines {
+  /** Between two lines. */
+  dx: number;
+  dy: number;
+  /** Part of the page without a grid: top, right, bottom, left. */
+  inset: readonly [number, number, number, number];
+}
+
+/** An eighth of an inch over the whole page. */
+const DEFAULT_GRIDLINES: Gridlines = { dx: 9, dy: 9, inset: [0, 0, 0, 0] };
 export const MIN_ZOOM = 0.25;
 export const MAX_ZOOM = 5;
 
@@ -629,16 +638,26 @@ export class DocumentView {
     });
   }
 
-  private handles: { frame: SelRect; sizes: boolean; turn?: ObjectTurn } | null = null;
+  private handles: {
+    frame: SelRect;
+    sizes: boolean;
+    turn?: ObjectTurn;
+    guides?: { x: number[]; y: number[] };
+  } | null = null;
 
   /**
    * The selected drawing object: its frame, with the eight sizing handles unless its text is
    * edited (`sizes: false`), and the turning handle when it has a `turn`; `null` when there is
-   * none.
+   * none. `guides`: lines over the whole page at which a dragged object stopped (points).
    */
-  setObjectHandles(frame: SelRect | null, sizes = true, turn?: ObjectTurn): void {
+  setObjectHandles(
+    frame: SelRect | null,
+    sizes = true,
+    turn?: ObjectTurn,
+    guides?: { x: number[]; y: number[] },
+  ): void {
     if (!frame && !this.handles) return;
-    this.handles = frame && { frame, sizes, turn };
+    this.handles = frame && { frame, sizes, turn, guides };
     this.setSelection(this.caret, this.lastRects, false);
   }
 
@@ -647,6 +666,15 @@ export class DocumentView {
     const slot = h && this.slots[h.frame.page];
     if (!h || !slot) return;
     const { x, y, w, h: height } = h.frame;
+    for (const axis of ['x', 'y'] as const)
+      for (const at of h.guides?.[axis] ?? []) {
+        const line = document.createElement('div');
+        line.className = 'bo-guide';
+        line.dataset.testid = `align-guide-${axis}`;
+        line.style.cssText =
+          axis === 'x' ? `left:${at * k}px;top:0;bottom:0;` : `top:${at * k}px;left:0;right:0;`;
+        slot.overlay.appendChild(line);
+      }
     const d = document.createElement('div');
     d.className = 'bo-object-handles';
     d.dataset.testid = 'object-handles';
@@ -1217,26 +1245,35 @@ export class DocumentView {
 
   /** View › Gridlines: a light drawing grid over the pages (not printed, not saved). */
   private grid = false;
+  private gridSpec = DEFAULT_GRIDLINES;
 
   get gridlines(): boolean {
     return this.grid;
   }
 
-  setGridlines(on: boolean): void {
+  setGridlines(on: boolean, lines: Gridlines = DEFAULT_GRIDLINES): void {
     this.grid = on;
+    this.gridSpec = lines;
     for (const slot of this.slots) this.paintGrid(slot.overlay);
   }
 
   private paintGrid(overlay: HTMLElement): void {
+    // The lines stay inside the padding: what lies over the page is placed absolutely, so the
+    // padding moves none of it.
+    overlay.style.boxSizing = this.grid ? 'border-box' : '';
+    overlay.style.backgroundOrigin = this.grid ? 'content-box' : '';
+    overlay.style.backgroundClip = this.grid ? 'content-box' : '';
     if (!this.grid) {
       overlay.style.backgroundImage = '';
+      overlay.style.padding = '';
       return;
     }
-    // A 0.125-inch (9 pt) pitch, the default drawing grid of word processors.
-    const pitch = GRID_PITCH_PT * this.pxPerPoint;
+    const k = this.pxPerPoint;
+    const { dx, dy, inset } = this.gridSpec;
+    overlay.style.padding = inset.map((v) => `${v * k}px`).join(' ');
     const line = 'rgba(80,120,170,.22)';
     overlay.style.backgroundImage = `linear-gradient(to bottom, ${line} 1px, transparent 1px), linear-gradient(to right, ${line} 1px, transparent 1px)`;
-    overlay.style.backgroundSize = `${pitch}px ${pitch}px`;
+    overlay.style.backgroundSize = `${dx * k}px ${dy * k}px`;
   }
 
   private schedule = () => {

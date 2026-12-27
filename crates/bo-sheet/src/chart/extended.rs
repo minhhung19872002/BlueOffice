@@ -2,6 +2,7 @@
 //! whisker, treemap, sunburst). Their places are measured in points on exports of the reference
 //! spreadsheet, on charts of 502 × 290 with labels of 9 pt and a title of 14.
 
+use super::look::PartLine;
 use super::{
     auto_layout, bins, circle, classic_scale, fmt_num, hline, look, polyline, quartiles, rect,
     squarify, text_width, top_groups, vline, wedge, Align, ColorFn, LabelFn, Look, Ser, AXIS, GRID,
@@ -24,11 +25,11 @@ pub(super) const TITLE_UP: f64 = 2.0;
 
 /// The legend above the plot (the place it has unless moved) or `below` it: one centred row with keys
 /// of 7.1 pt at the `edge` of the room of the plot.
-/// Those of a treemap are outlined like its cells: `inset` points less at each side.
+/// Those of a treemap or a sunburst are outlined like its parts (`line`).
 /// Returns where the plot may begin or end, `None` when the row is too wide.
 pub(super) fn legend_row(
     entries: &[(String, Rgba)],
-    inset: f64,
+    line: PartLine,
     (w, edge, below): (f64, f64, bool),
     font: f64,
     label: &mut LabelFn<'_>,
@@ -52,8 +53,7 @@ pub(super) fn legend_row(
     };
     let mut x = (w - whole) / 2.0;
     for ((name, color), wide) in entries.iter().zip(widths) {
-        let side = key - 2.0 * inset;
-        out.push(rect(x + inset, mid - side / 2.0, side, side, *color));
+        out.push(part([x, mid - key / 2.0, key, key], *color, line));
         x += key + near;
         let y = mid + 0.05 * font;
         let r = [x, y - 0.7 * font, x + wide + font, y + 0.7 * font];
@@ -68,7 +68,7 @@ pub(super) fn legend_row(
 /// left 14.5 and 9.4 (measured on charts of 401 × 218 and 576 × 288 pt). Returns the room it leaves.
 pub(super) fn legend_column(
     entries: &[(String, Rgba)],
-    inset: f64,
+    line: PartLine,
     at_left: bool,
     (w, font): (f64, f64),
     [l, t, r, b]: [f64; 4],
@@ -90,8 +90,7 @@ pub(super) fn legend_column(
     let first = f64::midpoint(t, b) - (entries.len() as f64 - 1.0) / 2.0 * row;
     for (i, (name, color)) in entries.iter().enumerate() {
         let mid = first + i as f64 * row;
-        let side = key - 2.0 * inset;
-        out.push(rect(x + inset, mid - side / 2.0, side, side, *color));
+        out.push(part([x, mid - key / 2.0, key, key], *color, line));
         let (tx, y) = (x + key + near, mid + 0.05 * font);
         let place = [tx, y - 0.7 * font, tx + names + font, y + 0.7 * font];
         label(name, place, Align::Left, font, TEXT, out);
@@ -236,6 +235,14 @@ fn border(c: Rgba, width: f32) -> Stroke {
         dash: vec![],
         cap: "butt".into(),
         join: "miter".into(),
+    }
+}
+
+/// A cell of a treemap, or a key of its legend, with the line around it.
+fn part(place: [f64; 4], fill: Rgba, line: PartLine) -> Command {
+    match line.around(fill) {
+        Some((c, w)) => framed(place, fill, border(c, w as f32)),
+        None => rect(place[0], place[1], place[2], place[3], fill),
     }
 }
 
@@ -610,7 +617,7 @@ fn treemap(
                 continue;
             }
             let c = s.own(&[*leaf]).unwrap_or(c);
-            out.push(framed(place, c, border(WHITE, 1.5)));
+            out.push(part(place, c, look.part_line));
             // A name that does not fit is left out.
             let mut put = |text: &str, mid: f64, out: &mut Vec<Command>| {
                 if text_width(label, text, font) + 0.8 * font <= w && h >= 1.6 * font {
@@ -702,12 +709,12 @@ fn sunburst(
                 .iter()
                 .position(|g| g.1.contains(&part[0]))
                 .unwrap_or(0);
+            let fill = s.own(part).unwrap_or_else(|| color(None, group));
+            let line = look.part_line.around(fill);
             out.push(Command::Path {
                 segs: wedge(cx, cy, inner + ring, inner, from, sweep),
-                fill: Some(Paint::Solid {
-                    color: s.own(part).unwrap_or_else(|| color(None, group)),
-                }),
-                stroke: Some(border(WHITE, 1.5)),
+                fill: Some(Paint::Solid { color: fill }),
+                stroke: line.map(|(c, w)| border(c, w as f32)),
             });
             if !look.labels.as_ref().is_some_and(|d| d.category) {
                 continue;

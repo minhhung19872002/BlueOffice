@@ -149,7 +149,7 @@ test('Home paragraph sort, shading and borders change the document', async ({ pa
   await page.getByTestId('paragraph-shading').click();
   await page.locator('[data-color]:not([data-color="auto"])').first().click();
   await page.getByTestId('paragraph-borders').click();
-  await expect(page.locator('[data-border]')).toHaveCount(10);
+  await expect(page.locator('[data-border]')).toHaveCount(16);
   await page.locator('[data-border="outside"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   const marks = page.locator('[data-command="view.formattingMarks"]').first();
@@ -482,7 +482,7 @@ test('Underline styles menu applies a double underline and removes it', async ({
   const underline = page.locator('[data-command="format.underline"]').first();
   await expect(underline).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('underline-styles').first().click();
-  await expect(page.locator('[data-underline]')).toHaveCount(9);
+  await expect(page.locator('[data-underline]')).toHaveCount(10);
   await page.locator('[data-underline="double"]').click();
   await expect(underline).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('underline-styles').first().click();
@@ -504,12 +504,13 @@ test('Text effects menu applies a preset and clears it', async ({ page }) => {
   const canvas = page.locator('canvas').first();
   const plain = await canvas.screenshot();
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="preset-glowGold"]').click();
+  await page.locator('[data-choice="look-blueGoldGlow"]').click();
   await expect.poll(async () => (await canvas.screenshot()).equals(plain)).toBe(false);
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="ligatures-all"]').click();
+  await page.locator('[data-part="ligatures"]').click();
+  await page.locator('[data-choice="ligatures-all"]').click();
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="preset-clear"]').click();
+  await page.locator('[data-choice="clear-all"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -917,7 +918,7 @@ test('Table border pen draws the border presets', async ({ page }) => {
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table.bordersMenu-menu').click();
-  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(10);
+  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(12);
   await page.locator('[data-command="table.borders.outside"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   await page.screenshot({ path: 'test-results/table-pen.png' });

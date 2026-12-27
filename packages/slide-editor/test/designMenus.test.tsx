@@ -2,7 +2,7 @@
 import type { SlideCommand, SlideDesignInfo, SlideEditResult } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BackgroundStyles, ColorSets, groundCss } from '../src/designMenus';
+import { BackgroundStyles, ThemeSets, groundCss } from '../src/designMenus';
 import type { RibbonContext } from '../src/ribbonTabs';
 
 const solid = (id: number, rgb: string, text: string) => ({
@@ -93,18 +93,43 @@ describe('Design tab menus', () => {
     expect(css).toContain('linear-gradient(180deg');
   });
 
-  it('shows a colour set as a strip and runs its command', () => {
+  it('shows sets under their heads and runs a command', () => {
     const onSelect = vi.fn();
+    const onDelete = vi.fn();
     render(
-      <ColorSets
-        sets={[{ id: 'a', colors: ['111111', '222222'], fonts: null }]}
-        items={[{ id: 'design.colors.a', label: 'Harbour', checked: true, onSelect }]}
+      <ThemeSets
+        t={(k) => k}
+        label="Colors"
+        testId="sets"
+        groups={[
+          { heading: 'Deck', rows: [] },
+          {
+            heading: 'Custom',
+            rows: [{ item: { id: 'x', label: 'Mine', onSelect }, colors: ['111111'], onDelete }],
+          },
+          {
+            heading: 'BlueOffice',
+            rows: [
+              {
+                item: { id: 'design.colors.a', label: 'Harbour', checked: true, onSelect },
+                colors: ['111111', '222222'],
+              },
+            ],
+          },
+        ]}
+        commands={[{ id: 'new', label: 'Customize', onSelect }]}
         close={() => undefined}
       />,
     );
+    expect(screen.queryByRole('group', { name: 'Deck' })).toBeNull();
     const row = screen.getByRole('button', { name: 'Harbour' });
     expect(row.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(row);
-    expect(onSelect).toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    fireEvent.contextMenu(row);
+    expect(screen.queryByRole('menuitem')).toBeNull();
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Mine' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'themeSets.delete' }));
+    expect(onDelete).toHaveBeenCalled();
   });
 });

@@ -8,7 +8,7 @@ import type {
 } from '@blueoffice/platform';
 import { Dialog, Icon, Popover } from '@blueoffice/ui';
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
 
 type Run = (cmd: EditCommand) => Promise<EditResult | null>;
@@ -535,51 +535,6 @@ export interface ListMenuEntry {
   onSelect: () => void;
 }
 
-/** Multilevel list ribbon dropdown. */
-export function MultilevelMenu({
-  entries,
-  disabled,
-}: {
-  entries: ListMenuEntry[];
-  disabled: boolean;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Popover
-      label={t('commands.format.multilevel')}
-      disabled={disabled}
-      testId="multilevel-list"
-      trigger={
-        <>
-          <Icon name="format.multilevel" size={16} />
-          <ChevronDown size={12} />
-        </>
-      }
-    >
-      {(close) => (
-        <div className={styles.menu} role="menu">
-          {entries.map((e) => (
-            <button
-              key={e.id}
-              type="button"
-              role="menuitem"
-              data-command={e.id}
-              disabled={!e.enabled}
-              onMouseDown={(ev) => ev.preventDefault()}
-              onClick={() => {
-                close();
-                e.onSelect();
-              }}
-            >
-              {e.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </Popover>
-  );
-}
-
 /** One choice of the bullet or numbering library: a one-level list (§17.9.6 lvl). */
 export interface ListLibraryChoice {
   id: string;
@@ -624,6 +579,295 @@ export const NUMBERING_LIBRARY: ListLibraryChoice[] = (
   ] as const
 ).map(([id, format, text, sample]) => ({ id, sample: [...sample], level: libLevel(format, text) }));
 
+/** One choice of the multilevel library: its levels, and the labels of the first three. */
+export interface MultilevelChoice {
+  id: string;
+  levels: ListLevelSpec[];
+  /** Its levels number the headings. */
+  headings?: boolean;
+}
+
+const nine = (f: (i: number) => ListLevelSpec) => Array.from({ length: 9 }, (_, i) => f(i));
+/** `%1.%2.%3` up to level `i`. */
+const legalText = (i: number) => Array.from({ length: i + 1 }, (_, k) => `%${k + 1}`).join('.');
+const KINDS: ListNumFormat[] = ['decimal', 'lowerLetter', 'lowerRoman'];
+const heading = (i: number) => `Heading${i + 1}`;
+
+/** Multilevel library (Home › Multilevel List ▾). */
+export const MULTILEVEL_LIBRARY: MultilevelChoice[] = [
+  {
+    id: 'outline',
+    levels: nine((i) => ({
+      format: KINDS[i % 3] as ListNumFormat,
+      text: i < 3 ? `%${i + 1})` : i < 6 ? `(%${i + 1})` : `%${i + 1}.`,
+      start: 1,
+      indent: 360 * (i + 1),
+      hanging: 360,
+    })),
+  },
+  {
+    id: 'legal',
+    levels: nine((i) => ({
+      format: 'decimal',
+      text: `${legalText(i)}.`,
+      start: 1,
+      indent: [360, 792, 1224, 1728, 2232, 2736, 3240, 3744, 4320][i] as number,
+      hanging: [360, 432, 504, 648, 792, 936, 1080, 1224, 1440][i] as number,
+    })),
+  },
+  {
+    id: 'symbols',
+    levels: nine((i) => ({
+      format: 'bullet',
+      text: ['\u25c6', '\u25b8', '\u25aa', '\u2022'][i % 4] as string,
+      start: 1,
+      indent: 360 * (i + 1),
+      hanging: 360,
+    })),
+  },
+  {
+    id: 'headingLegal',
+    headings: true,
+    levels: nine((i) => ({
+      format: 'decimal',
+      text: legalText(i),
+      start: 1,
+      indent: 432 + 144 * i,
+      hanging: 432 + 144 * i,
+      style: heading(i),
+    })),
+  },
+  {
+    id: 'headingOutline',
+    headings: true,
+    levels: nine((i) => ({
+      format: (
+        ['upperRoman', 'upperLetter', 'decimal', 'lowerLetter', 'decimal', 'lowerLetter'] as const
+      )[i % 6] as ListNumFormat,
+      text: i < 3 ? `%${i + 1}.` : i < 4 ? `%${i + 1})` : `(%${i + 1})`,
+      start: 1,
+      indent: 720 * i,
+      hanging: 0,
+      style: heading(i),
+    })),
+  },
+  {
+    id: 'headingChapter',
+    headings: true,
+    levels: nine((i) => ({
+      format: i === 0 ? 'decimal' : 'none',
+      text: i === 0 ? '{{chapter}} %1' : '',
+      start: 1,
+      indent: 0,
+      hanging: 0,
+      style: heading(i),
+      suffix: i === 0 ? 'space' : 'nothing',
+    })),
+  },
+];
+
+/** Multilevel list ribbon dropdown. */
+export function MultilevelMenu({
+  entries,
+  disabled,
+  level,
+  onPick,
+  onLevel,
+}: {
+  entries: ListMenuEntry[];
+  disabled: boolean;
+  /** List level at the caret; absent: not in a list. */
+  level?: number;
+  onPick?: (levels: ListLevelSpec[]) => void;
+  /** Change List Level; null: None. */
+  onLevel?: (level: number | null) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Popover
+      label={t('commands.format.multilevel')}
+      disabled={disabled}
+      testId="multilevel-list"
+      trigger={
+        <>
+          <Icon name="format.multilevel" size={16} />
+          <ChevronDown size={12} />
+        </>
+      }
+    >
+      {(close) => (
+        <LibraryPanel
+          label={t('listLibrary.multilevel')}
+          close={close}
+          level={level}
+          onLevel={onLevel}
+          entries={entries}
+        >
+          {onPick &&
+            MULTILEVEL_LIBRARY.map((c) => {
+              // The word is the document's text: in the language of the program.
+              const levels = c.levels.map((l) => ({
+                ...l,
+                text: l.text.replace('{{chapter}}', t('listLibrary.chapter')),
+              }));
+              const rows = [0, 1, 2].map(
+                (i) =>
+                  `${levelLabel(levels, i)}${c.headings ? ` ${t('listLibrary.heading', { n: i + 1 })}` : ''}`,
+              );
+              return (
+                <Tile
+                  key={c.id}
+                  id={c.id}
+                  rows={rows}
+                  steps
+                  onClick={() => {
+                    close();
+                    onPick(levels);
+                  }}
+                />
+              );
+            })}
+        </LibraryPanel>
+      )}
+    </Popover>
+  );
+}
+
+/** A choice of a library: a page cut-out with its first three marks. */
+function Tile({
+  id,
+  rows,
+  steps,
+  onClick,
+}: {
+  id: string;
+  rows: string[];
+  /** Each row further in than the one above. */
+  steps?: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className={styles.libraryTile}
+      data-list-choice={id}
+      aria-label={t('listLibrary.item', { sample: rows.join(' ') })}
+      title={rows.join(' ')}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+    >
+      {rows.length === 1 ? (
+        <span className={styles.libraryMark}>{rows[0]}</span>
+      ) : (
+        rows.map((line, i) => (
+          <span key={i} className={styles.libraryLine} style={{ marginLeft: steps ? i * 6 : 0 }}>
+            <span>{line}</span>
+            <span className={styles.libraryRule} />
+          </span>
+        ))
+      )}
+    </button>
+  );
+}
+
+/** A list library: its choices after None, Change List Level and the commands. */
+function LibraryPanel({
+  label,
+  close,
+  level,
+  onLevel,
+  entries,
+  children,
+}: {
+  label: string;
+  close: () => void;
+  level?: number;
+  onLevel?: (level: number | null) => void;
+  entries: ListMenuEntry[];
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [levels, setLevels] = useState(false);
+  const row = (key: string, name: string, run: () => void, extra = {}) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitem"
+      data-command={key}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={run}
+      {...extra}
+    >
+      {name}
+    </button>
+  );
+  return (
+    <div className={styles.menu} role="menu" aria-label={label}>
+      {children && (
+        <>
+          <div className={styles.menuHeading}>{label}</div>
+          <div className={styles.library}>
+            {onLevel && (
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.libraryTile}
+                data-list-choice="none"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  close();
+                  onLevel(null);
+                }}
+              >
+                <span style={{ margin: 'auto' }}>{t('listLibrary.none')}</span>
+              </button>
+            )}
+            {children}
+          </div>
+        </>
+      )}
+      {onLevel &&
+        row('format.listLevel', t('listLibrary.changeLevel'), () => setLevels(!levels), {
+          'aria-expanded': levels,
+          disabled: level === undefined,
+        })}
+      {onLevel && levels && (
+        <div className={styles.listLevels} role="group" aria-label={t('listLibrary.changeLevel')}>
+          {Array.from({ length: 9 }, (_, i) =>
+            row(
+              `format.listLevel.${i + 1}`,
+              String(i + 1),
+              () => {
+                close();
+                onLevel(i);
+              },
+              {
+                role: 'menuitemradio',
+                'aria-checked': i === level,
+                'aria-label': t('listLibrary.level', { n: i + 1 }),
+                title: t('listLibrary.level', { n: i + 1 }),
+              },
+            ),
+          )}
+        </div>
+      )}
+      {entries.map((e) =>
+        row(
+          e.id,
+          e.label,
+          () => {
+            close();
+            e.onSelect();
+          },
+          { disabled: !e.enabled },
+        ),
+      )}
+    </div>
+  );
+}
+
 /**
  * The ▾ next to Bullets / Numbering: a library of list kinds; picking one numbers the
  * selected paragraphs with it (a new one-level list, `defineList`).
@@ -632,10 +876,18 @@ export function ListLibrary({
   kind,
   disabled,
   onPick,
+  level,
+  onLevel,
+  entries = [],
 }: {
   kind: 'bullet' | 'numbering';
   disabled: boolean;
   onPick: (level: ListLevelSpec) => void;
+  /** List level at the caret; absent: not in a list. */
+  level?: number;
+  /** Change List Level; null: None. */
+  onLevel?: (level: number | null) => void;
+  entries?: ListMenuEntry[];
 }) {
   const { t } = useTranslation();
   const choices = kind === 'bullet' ? BULLET_LIBRARY : NUMBERING_LIBRARY;
@@ -649,31 +901,19 @@ export function ListLibrary({
       trigger={<ChevronDown size={12} />}
     >
       {(close) => (
-        <div className={styles.library} role="menu" aria-label={label}>
+        <LibraryPanel label={label} close={close} level={level} onLevel={onLevel} entries={entries}>
           {choices.map((c) => (
-            <button
+            <Tile
               key={c.id}
-              type="button"
-              role="menuitem"
-              className={styles.libraryTile}
-              data-list-choice={c.id}
-              aria-label={t('listLibrary.item', { sample: c.sample.join(' ') })}
-              title={c.sample.join(' ')}
-              onMouseDown={(e) => e.preventDefault()}
+              id={c.id}
+              rows={c.sample}
               onClick={() => {
                 close();
                 onPick(c.level);
               }}
-            >
-              {c.sample.map((line, i) => (
-                <span key={i} className={styles.libraryLine}>
-                  <span>{line}</span>
-                  <span className={styles.libraryRule} />
-                </span>
-              ))}
-            </button>
+            />
           ))}
-        </div>
+        </LibraryPanel>
       )}
     </Popover>
   );

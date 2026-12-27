@@ -5,12 +5,14 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CommandRegistry } from '../src/commands';
+import { withHidden } from '../src/SmartArtDialog';
 import {
   PANE_COMMIT_MS,
   SMARTART_COMMANDS,
   SMARTART_RESET,
   SmartArtSelection,
   SmartArtTextPane,
+  branchOf,
   canSmartArtAction,
   paneKey,
   panePosition,
@@ -18,6 +20,7 @@ import {
   smartArtAction,
   smartArtDesignGroups,
   smartArtDesignLabels,
+  withBranch,
   type SmartArtState,
   type SmartArtToolsApi,
 } from '../src/SmartArtTools';
@@ -306,6 +309,43 @@ describe('SmartArt Design tab', () => {
     expect(reg.isEnabled(SMARTART_COMMANDS.toText, on)).toBe(false);
   });
 
+  it('arranges what is below a shape of an organisation chart', () => {
+    const items = [
+      { text: 'A', level: 0 },
+      { text: 'b', level: 1 },
+      { text: 'c', level: 1, assistant: true },
+    ];
+    expect(branchOf({ layout: 'hierarchy', items }, 0)).toBe('standard');
+    expect(branchOf({ layout: 'hierarchy', items }, 1)).toBeNull();
+    expect(branchOf({ layout: 'process', items }, 0)).toBeNull();
+    expect(branchOf({ layout: 'hierarchy', items: [items[0]!, items[2]!] }, 0)).toBeNull();
+    const both = withBranch(items, 0, 'both');
+    expect(both[0]).toEqual({ text: 'A', level: 0, branch: 'both' });
+    expect(branchOf({ layout: 'hierarchy', items: both }, 0)).toBe('both');
+    expect(withBranch(both, 0, 'standard')).toEqual(items);
+  });
+
+  it('keeps what the outline of the dialog does not show', () => {
+    const crop = [1000, 0, 2000, 0];
+    const before = [
+      { text: 'A', level: 0, branch: 'left' as const, picture: 'rId1', crop },
+      { text: 'b', level: 1, assistant: true },
+    ];
+    expect(
+      withHidden(
+        [
+          { text: 'new', level: 0 },
+          { text: 'A', level: 0, picture: 'rId1' },
+          { text: 'b', level: 1 },
+        ],
+        before,
+      ),
+    ).toEqual([{ text: 'new', level: 0 }, ...before]);
+    expect(withHidden([{ text: 'A', level: 0, picture: 'data:x' }], before)[0]?.crop).toBe(
+      undefined,
+    );
+  });
+
   it('lays out the groups and previews a layout while pointed at', () => {
     const preview = vi.fn();
     const a = api({ preview, loadPreviews: () => Promise.resolve([]) });
@@ -329,6 +369,7 @@ describe('SmartArt Design tab', () => {
       'smartart.rtl',
       'smartart.up',
       'smartart.down',
+      'smartart.branch',
     ]);
     expect(groups[3]?.items.map((i) => i.id)).toEqual(['smartart.reset', 'smartart.toShapes']);
     wrap(<div>{groups[1]?.items[0]?.render}</div>);

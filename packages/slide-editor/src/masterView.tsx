@@ -16,7 +16,9 @@ import {
 } from '@blueoffice/platform';
 import { Dialog } from '@blueoffice/ui';
 import { useState } from 'react';
+import { allColors, type CustomDesign } from './customDesign';
 import styles from './masterView.module.css';
+import type { ThemeSetEdit } from './themeDialogs';
 
 /** What the master / design commands look at. */
 export interface MasterState {
@@ -161,6 +163,7 @@ export function registerDesignChoices<S extends MasterState>(
   reg: CommandRegistry<S>,
   run: (cmd: SlideCommand) => void,
   design: SlideDesignInfo | undefined,
+  own?: { sets: CustomDesign; edit: (x: ThemeSetEdit) => void },
 ): () => void {
   const off: (() => void)[] = [];
   const deck = (s: S) => s.hasDeck;
@@ -188,7 +191,12 @@ export function registerDesignChoices<S extends MasterState>(
         id: `design.ground.${c.id}`,
         isEnabled: deck,
         isChecked: () => design?.ground === c.id,
-        run: () => run({ cmd: 'themeVariant', ground: c.id }),
+        run: () =>
+          run({
+            cmd: 'themeVariant',
+            ground: c.id,
+            ...(c.colorSet ? { colors: c.colorSet } : {}),
+          }),
       }),
     );
   }
@@ -200,6 +208,27 @@ export function registerDesignChoices<S extends MasterState>(
         run: () => run({ cmd: 'themeVariant', fonts: c.id }),
       }),
     );
+  }
+  const add = (id: string, go: () => void) =>
+    off.push(reg.register({ id, isEnabled: deck, run: go }));
+  for (const x of design?.deckThemes ?? [])
+    add(`design.deckTheme.${x.master}`, () => run({ cmd: 'applyDeckTheme', master: x.master }));
+  if (own) {
+    allColors(design?.customColors, own.sets.colors).forEach((x, i) =>
+      add(`design.customColors.${i}`, () =>
+        run({ cmd: 'setThemeParts', colors: x.colors, name: x.name }),
+      ),
+    );
+    own.sets.fonts.forEach((x, i) =>
+      add(`design.customFonts.${i}`, () =>
+        run({ cmd: 'setThemeParts', fonts: x.fonts, name: x.name }),
+      ),
+    );
+    own.sets.themes.forEach((x, i) =>
+      add(`design.customTheme.${i}`, () => run({ cmd: 'applyTheme', file: x.file })),
+    );
+    add('design.customizeColors', () => own.edit({ kind: 'colors' }));
+    add('design.customizeFonts', () => own.edit({ kind: 'fonts' }));
   }
   return () => off.forEach((f) => f());
 }

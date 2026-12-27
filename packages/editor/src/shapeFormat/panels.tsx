@@ -19,7 +19,7 @@ import styles from './shapeFormat.module.css';
 /** Sends one choice of a menu and closes it. */
 type Pick = (cmd: EditCommand) => void;
 
-function Choice({
+export function Choice({
   cmd,
   label,
   data,
@@ -62,7 +62,7 @@ function Choice({
   );
 }
 
-const Grid = ({
+export const Grid = ({
   label,
   columns,
   className = '',
@@ -84,14 +84,17 @@ const Grid = ({
 );
 
 /** A menu of parts: their names on the left, the shown one beside. */
-function Parts({
+export function Parts({
   label,
   parts,
+  closed,
 }: {
   label: string;
   parts: { id: string; label: string; content: () => ReactNode }[];
+  /** No part is shown until one is chosen. */
+  closed?: boolean;
 }) {
-  const [shown, setShown] = useState(parts[0]?.id);
+  const [shown, setShown] = useState(closed ? undefined : parts[0]?.id);
   return (
     <div className={styles.parts} onKeyDown={gridKeys}>
       <div className={styles.kinds} role="group" aria-label={label}>
@@ -113,7 +116,7 @@ function Parts({
   );
 }
 
-function Palette({
+export function Palette({
   testId,
   command,
   pick,
@@ -346,7 +349,7 @@ export function ShapeFillPanel({
 }
 
 /** A sample line: weight (points), dash pattern, arrow heads. */
-function Sample({
+export function Sample({
   weight = 1.5,
   dash,
   head,
@@ -479,7 +482,7 @@ export function ShapeOutlinePanel({ pick }: { pick: Pick }) {
 }
 
 /** Look of an "A" in a WordArt style of the engine. */
-function wordArtLook(l: (typeof WORDART_LOOKS)[number]): CSSProperties {
+export function wordArtLook(l: (typeof WORDART_LOOKS)[number]): CSSProperties {
   const shadows = [
     l.shadow ? '2px 2px 2px rgb(0 0 0 / 45%)' : '',
     l.glow ? `0 0 5px #${l.glow}, 0 0 8px #${l.glow}` : '',

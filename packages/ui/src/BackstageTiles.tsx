@@ -157,7 +157,7 @@ function Tile({ tile }: { tile: BackstageTile }) {
           }}
         >
           {tile.icon && (
-            <span className={styles.picture} aria-hidden="true">
+            <span className={styles.drawing} aria-hidden="true">
               {tile.icon}
             </span>
           )}

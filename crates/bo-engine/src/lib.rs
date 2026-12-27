@@ -62,6 +62,7 @@ mod guid;
 mod hf_marks;
 pub mod include_file;
 pub mod inspect;
+mod legacy_ppt;
 mod legacy_slides;
 pub mod markup;
 pub mod math_edit;
@@ -565,7 +566,7 @@ impl Engine {
             && matches!(bo_binary::detect(bytes), Some(bo_binary::LegacyKind::Ppt))
         {
             let d = bo_binary::read_ppt(bytes).map_err(|e| EngineError::Format(e.to_string()))?;
-            Some((Some(legacy_slides::ppt_deck(&d)), with_ext(name, "pptx")))
+            Some((Some(legacy_ppt::ppt_deck(&d)), with_ext(name, "pptx")))
         } else {
             None
         };

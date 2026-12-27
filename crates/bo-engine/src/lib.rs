@@ -79,6 +79,7 @@ pub mod merge_rules_view;
 pub mod merge_sources;
 pub mod nav;
 mod notes;
+mod odf_chart;
 pub mod ole;
 mod ole_icon;
 pub mod open_setup;
@@ -101,6 +102,8 @@ pub mod security;
 mod security_cmd;
 pub mod sheet;
 pub mod sigline;
+pub use odf_chart::read_odt;
+mod signed_file;
 pub mod slide_compare;
 pub mod slide_edit;
 pub mod slide_export;
@@ -230,6 +233,9 @@ pub struct DocInfo {
     /// carried into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
+    /// What the opened `.doc` has and the document has not ([`bo_binary::DocLost`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<&'static str>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // the shape serde calls
@@ -422,6 +428,8 @@ pub struct Engine {
     /// VBA project of the opened legacy binary file (`.doc`, `.ppt`) rebuilt as a
     /// `vbaProject.bin`: added to saves of a macro-enabled variant.
     legacy_vba: Option<bo_binary::vba::LegacyProject>,
+    /// What the opened `.doc` has and the document has not.
+    lost: Vec<&'static str>,
     /// Live collaboration binding of the open document (BlueDoc).
     collab: Option<collab::DocCollab>,
     /// Live collaboration binding of the open presentation (BlueSlide).
@@ -448,6 +456,8 @@ pub struct Engine {
     pub(crate) props: props::PropsState,
     /// Final mark, write protection, restricted editing, labels (CORE-SEC-001).
     pub(crate) sec: security::FileSecurity,
+    /// The open file when it is signed.
+    signed: Option<signed_file::SignedFile>,
     /// Names of the current user for editable regions (kept across documents).
     pub(crate) identity: Vec<String>,
     /// Print / web / draft layout of the view (BlueDoc).
@@ -617,6 +627,7 @@ impl Engine {
             } else {
                 self.keep_legacy_vba(macros, bytes, variant::Variant::Pptm);
             }
+            self.keep_signed(bytes);
             // An encrypted deck is saved with the same password unless changed.
             self.save_password = if encrypted {
                 password.map(str::to_owned)
@@ -625,14 +636,18 @@ impl Engine {
             };
             return self.info();
         }
+        let mut lost = Vec::new();
         let doc = if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
-            bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
+            odf_chart::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
         } else if is_zip {
             bo_docx::read_docx(bytes)?
         } else if bytes.starts_with(CFB_SIGNATURE) {
             match bo_binary::detect(bytes) {
                 Some(bo_binary::LegacyKind::Doc) => {
-                    bo_binary::read_doc(bytes).map_err(|e| EngineError::Format(e.to_string()))?
+                    let (d, parts) = bo_binary::read_doc_lost(bytes)
+                        .map_err(|e| EngineError::Format(e.to_string()))?;
+                    lost = parts.into_iter().map(bo_binary::DocLost::key).collect();
+                    d
                 }
                 _ => return Err(EngineError::Unsupported(name.to_owned())),
             }
@@ -659,6 +674,7 @@ impl Engine {
             _ => name.to_owned(),
         };
         self.load_file(doc, &name)?;
+        self.lost = lost;
         // Pictures of signed signature lines (CORE-SIGLINE-001).
         self.register_signature_images();
         // Fields read the document properties (§17.16.5: AUTHOR, TITLE, SAVEDATE, …).
@@ -684,6 +700,7 @@ impl Engine {
         } else if bytes.starts_with(CFB_SIGNATURE) {
             self.keep_legacy_vba(macros, bytes, variant::Variant::Docm);
         }
+        self.keep_signed(bytes);
         // An encrypted document is saved with the same password unless changed.
         self.save_password = if encrypted {
             password.map(str::to_owned)
@@ -691,6 +708,21 @@ impl Engine {
             None
         };
         self.info()
+    }
+
+    /// Keeps the package just opened when it is signed.
+    fn keep_signed(&mut self, bytes: &[u8]) {
+        self.signed = signed_file::SignedFile::new(bytes);
+        if self.signed.is_some() {
+            let out = if self.pres.is_some() {
+                self.pptx_package()
+            } else {
+                self.docx_package()
+            };
+            if let Some(s) = &mut self.signed {
+                s.unchanged(&out);
+            }
+        }
     }
 
     /// The next save encrypts the file with a password ([MS-OFFCRYPTO] agile encryption).
@@ -755,6 +787,7 @@ impl Engine {
         self.save_password = None;
         self.file_variant = Some(variant::Variant::Docx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.display = None;
         self.goal_x = None;
@@ -1022,6 +1055,7 @@ impl Engine {
         self.vba = None;
         self.file_variant = Some(variant::Variant::Pptx);
         self.legacy_vba = None;
+        self.lost.clear();
         self.save_variant = None;
         self.deck_seq += 1;
         self.collab = None;
@@ -1174,7 +1208,7 @@ impl Engine {
         let bytes = self.apply_variant(bytes)?;
         let bytes = self.props.apply(bytes)?;
         let bytes = inspect::package::scrub(&bytes, &self.scrub)?;
-        self.sec.apply(bytes)
+        signed_file::settle(self.sec.apply(bytes)?, self.signed.as_ref())
     }
 
     /// Image sources for backends: the document's media parts, then slide images.
@@ -1237,7 +1271,13 @@ impl Engine {
                 .legacy_vba
                 .as_ref()
                 .is_some_and(|p| p.signature_dropped),
+            lost: self.lost.clone(),
         })
+    }
+
+    /// What the opened `.doc` has and the document has not: names under `legacy.lost`.
+    pub fn lost(&self) -> &[&'static str] {
+        &self.lost
     }
 
     /// The open document model.
@@ -1542,7 +1582,7 @@ impl Engine {
         let mut scrub = self.scrub.clone();
         scrub.comments &= doc.comments.is_empty();
         let bytes = inspect::package::scrub(&bytes, &scrub)?;
-        self.sec.apply(bytes)
+        signed_file::settle(self.sec.apply(bytes)?, self.signed.as_ref())
     }
 }
 
@@ -1694,7 +1734,7 @@ pub fn plain_text_document(text: &str) -> Document {
 pub(crate) fn word_document(bytes: &[u8], name: &str) -> Result<Document> {
     let is_zip = bytes.starts_with(b"PK");
     if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
-        return bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()));
+        return odf_chart::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()));
     }
     if is_zip {
         return Ok(bo_docx::read_docx(bytes)?);

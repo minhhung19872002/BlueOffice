@@ -44,6 +44,8 @@ export interface DocInfo {
   variant?: string;
   /** The VBA project of the opened legacy file was signed: the signature is left out on save. */
   vbaSignatureDropped?: boolean;
+  /** What the opened `.doc` has and is not read yet: keys of `legacy.lost`. */
+  lost?: string[];
 }
 
 /** Error messages of `EngineHost.open` for protected files. */

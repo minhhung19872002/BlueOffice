@@ -499,6 +499,19 @@ describe('BlueSlideEditor', () => {
     await waitFor(() => expect(screen.queryByTestId('macro-warning')).toBeNull());
   });
 
+  it('says that saving a changed signed deck removes its signatures', async () => {
+    const { p, open } = fakePlatform();
+    render(<BlueSlideEditor platform={p} language="vi-VN" />);
+    await openDeck(p);
+    expect(screen.queryByTestId('signed-notice')).toBeNull();
+    const bytes = new TextEncoder().encode('PK\x03\x04 _xmlsignatures/sig1.xml');
+    act(() => open({ name: 'Ký.pptx', bytes }));
+    const bar = await screen.findByTestId('signed-notice');
+    expect(bar.textContent).toContain('gỡ các chữ ký');
+    fireEvent.click(within(bar).getByRole('button'));
+    await waitFor(() => expect(screen.queryByTestId('signed-notice')).toBeNull());
+  });
+
   it('starts with a new presentation when the Start screen asks for a blank one', async () => {
     const made = (cmds: SlideCommand[]) => cmds.filter((c) => c.cmd === 'newDeck').length;
     const plain = fakePlatform();

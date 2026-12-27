@@ -5910,10 +5910,14 @@
       "pivotTables": "pivot tables",
       "tables": "tables",
       "notes": "notes",
-      "macroSheets": "macro sheets"
+      "macroSheets": "macro sheets",
+      "docNotice": "This document has parts BlueDoc cannot show yet: {{parts}}. The original file stays as it is; saving makes a new .docx file without them.",
+      "objects": "embedded objects (only their picture stays)"
     }
   },
   "sign": {
+    "signedFile": "This file is digitally signed. Saving it after a change removes the signatures.",
+    "changeRemoves": "Saving after a change removes the signatures.",
     "title": "Digitally sign the document",
     "titlePdf": "Export a digitally signed PDF",
     "signer": "Signer",

@@ -1999,7 +1999,7 @@ fn ole_object(
         media: media_name,
         width: o.width,
         height: o.height,
-        anchor: None,
+        anchor: o.anchor,
         crop: None,
         rotation: 0,
         description: String::new(),

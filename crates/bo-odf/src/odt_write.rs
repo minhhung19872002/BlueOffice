@@ -10,7 +10,7 @@ use bo_model::{
     RunProps, StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, ThemeFonts, Underline,
     VertAlign,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Namespace declarations shared by the XML streams we write.
 pub(crate) const XMLNS: &str = concat!(
@@ -893,6 +893,10 @@ enum Atom<'a> {
     Mark(String),
     /// The start or end tag of a content control: no span or link is open across it.
     Control(String),
+    /// An equation (ECMA-376 Part 1, §22.1.2.77 oMath) and the size of its text.
+    Math(&'a str, bo_model::HalfPoints),
+    /// A phonetic guide.
+    Ruby(crate::odt_objects::Ruby),
     /// A shape with its written text.
     Shape(&'a bo_model::Image, &'a str),
     /// A group of shapes with each shape's written text.
@@ -906,7 +910,7 @@ enum Atom<'a> {
 /// Pictures written to the package (`Pictures/…`) and the frames' graphic styles.
 #[derive(Default)]
 pub(crate) struct Pictures<'a> {
-    media: Option<&'a std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>>,
+    media: Option<&'a BTreeMap<String, std::sync::Arc<Vec<u8>>>>,
     /// Media part name → (package path, media type).
     written: HashMap<String, (String, &'static str)>,
     /// Package entries in write order.
@@ -916,6 +920,10 @@ pub(crate) struct Pictures<'a> {
     /// `style:style` elements of the graphic family.
     xml: String,
     frames: usize,
+    /// Formula and chart objects written (`Object 1/`…).
+    objects: usize,
+    /// Charts by the media part of their frame.
+    charts: Option<&'a BTreeMap<String, crate::OdpChart>>,
     /// Prefix of the style names (`M` for headers and footers, in styles.xml).
     prefix: &'static str,
 }
@@ -1056,7 +1064,7 @@ impl Pictures<'_> {
             ));
         }
         let style = self.graphic_style(g);
-        let size = format!(
+        let extent = format!(
             r#" svg:width="{}" svg:height="{}" draw:z-index="{}""#,
             emu(size.0),
             emu(size.1),
@@ -1065,13 +1073,23 @@ impl Pictures<'_> {
         let n = self.frames;
         if shape.preset == "rect" && shape.text.is_some() && !member {
             out.push_str(&format!(
-                r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{size}><draw:text-box>{text}</draw:text-box>{desc}</draw:frame>"#
+                r#"<draw:frame draw:style-name="{style}" draw:name="Text Box {n}"{place}{extent}><draw:text-box>{text}</draw:text-box>{desc}</draw:frame>"#
             ));
         } else {
-            let kind = PRESETS
-                .iter()
-                .find(|(o, _)| *o == shape.preset)
-                .map_or("rectangle", |(_, k)| k);
+            let known = PRESETS.iter().find(|(o, _)| *o == shape.preset);
+            let kind = match known {
+                Some((_, k)) => (*k).to_owned(),
+                None if crate::outline::preset_of(&shape.preset).is_some() => {
+                    format!("ooxml-{}", shape.preset)
+                }
+                None => "rectangle".to_owned(),
+            };
+            let outline = crate::outline::preset_attributes(
+                &shape.preset,
+                &shape.adjust,
+                size.0 .0,
+                size.1 .0,
+            );
             let mirror = match (shape.flip_h, shape.flip_v) {
                 (false, false) => "",
                 (true, false) => r#" draw:mirror-horizontal="true""#,
@@ -1079,9 +1097,73 @@ impl Pictures<'_> {
                 (true, true) => r#" draw:mirror-horizontal="true" draw:mirror-vertical="true""#,
             };
             out.push_str(&format!(
-                r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{size}>{desc}{text}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="{kind}"{mirror}/></draw:custom-shape>"#
+                r#"<draw:custom-shape draw:style-name="{style}" draw:name="Shape {n}"{place}{extent}>{desc}{text}<draw:enhanced-geometry draw:type="{kind}"{mirror}{outline}/></draw:custom-shape>"#
             ));
         }
+    }
+
+    /// An equation as a formula object in a frame (§10.4.6 draw:object).
+    fn equation(&mut self, out: &mut String, omml: &str, size: bo_model::HalfPoints) {
+        let Some(math) = bo_math::mathml::to_mathml(omml) else {
+            return;
+        };
+        self.objects += 1;
+        self.frames += 1;
+        let dir = format!("Object {}", self.objects);
+        self.files.push((
+            format!("{dir}/"),
+            crate::odt_objects::MIME_FORMULA,
+            Vec::new(),
+        ));
+        self.files
+            .push((format!("{dir}/content.xml"), "text/xml", math.into_bytes()));
+        // Readers lay the equation out themselves; the frame says about how much room it needs.
+        let (w, h) = bo_math::mathml::extent(omml);
+        let em = f64::from(size.0) / 2.0;
+        let pt = |v: f64| format!("{}pt", fmt_num(v * em, 1));
+        let style = self.graphic_style(
+            r#" style:vertical-pos="middle" style:vertical-rel="text" style:horizontal-pos="from-left" style:horizontal-rel="paragraph-content""#
+                .to_owned(),
+        );
+        let linear = bo_math::from_omml(omml).map(|n| bo_math::to_linear(&n));
+        out.push_str(&format!(
+            r#"<draw:frame draw:style-name="{style}" draw:name="Equation {0}" text:anchor-type="as-char" svg:width="{1}" svg:height="{2}" draw:z-index="{3}"><draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><svg:desc>{4}</svg:desc></draw:frame>"#,
+            self.objects,
+            pt(w),
+            pt(h),
+            self.frames - 1,
+            escape(&linear.unwrap_or_default())
+        ));
+    }
+
+    /// A chart as an object of the package; its `draw:object`.
+    fn chart(&mut self, c: &crate::OdpChart) -> String {
+        self.objects += 1;
+        let dir = format!("Object {}", self.objects);
+        self.files
+            .push((format!("{dir}/"), crate::ods_chart::MIME_CHART, Vec::new()));
+        self.files.push((
+            format!("{dir}/content.xml"),
+            "text/xml",
+            crate::ods_chart::own_chart_xml(c).into_bytes(),
+        ));
+        format!(
+            r#"<draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
+        )
+    }
+
+    /// A phonetic guide (§6.4 text:ruby).
+    fn ruby(&mut self, out: &mut String, r: &crate::odt_objects::Ruby) {
+        let key = format!("ruby {} {}", r.align, r.size);
+        let name = if let Some(n) = self.styles.get(&key) {
+            n.clone()
+        } else {
+            let name = format!("{}Ru{}", self.prefix, self.styles.len() + 1);
+            self.xml.push_str(&r.styles(&name));
+            self.styles.insert(key, name.clone());
+            name
+        };
+        out.push_str(&r.element(&name));
     }
 
     fn frame(&mut self, out: &mut String, img: &bo_model::Image) {
@@ -1119,8 +1201,14 @@ impl Pictures<'_> {
         }
         let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
         let style = self.graphic_style(g);
+        // §10.4.6 draw:object: the chart itself, its picture after it for who draws none.
+        let object = self
+            .charts
+            .and_then(|c| c.get(&img.media))
+            .map(|c| self.chart(c))
+            .unwrap_or_default();
         out.push_str(&format!(
-            r#"<draw:frame draw:style-name="{style}" draw:name="Image{}"{place} svg:width="{}" svg:height="{}" draw:z-index="{}"><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
+            r#"<draw:frame draw:style-name="{style}" draw:name="Image{}"{place} svg:width="{}" svg:height="{}" draw:z-index="{}">{object}<draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
             self.frames,
             emu(img.width),
             emu(img.height),
@@ -1496,6 +1584,13 @@ fn write_inline(
                 },
                 RunContent::NoBreakHyphen => atoms.push(Atom::Char('\u{2011}')),
                 RunContent::SoftHyphen => atoms.push(Atom::Char('\u{AD}')),
+                RunContent::Opaque(x) if bo_model::index::is_math_xml(&x.xml) => {
+                    let size = r.props.size.unwrap_or(bo_model::HalfPoints(22));
+                    atoms.push(Atom::Math(&x.xml, size));
+                }
+                RunContent::Opaque(x) if bo_model::index::is_ruby_xml(&x.xml) => {
+                    atoms.extend(crate::odt_objects::Ruby::parse(&x.xml).map(Atom::Ruby));
+                }
                 RunContent::Opaque(_) if fields::fld_char(c).is_some() => {
                     atoms.push(Atom::Mark(match fields::fld_char(c) {
                         Some("begin") => {
@@ -1645,6 +1740,16 @@ fn write_inline(
             Atom::Image(img) => {
                 flush(out, &mut spaces);
                 pictures.frame(out, img);
+                ws = false;
+            }
+            Atom::Math(xml, size) => {
+                flush(out, &mut spaces);
+                pictures.equation(out, xml, *size);
+                ws = false;
+            }
+            Atom::Ruby(r) => {
+                flush(out, &mut spaces);
+                pictures.ruby(out, r);
                 ws = false;
             }
             Atom::Shape(img, text) => {
@@ -3638,7 +3743,16 @@ fn default_hyphenation(doc: &Document) -> String {
 
 /// Serialize `doc` as an `.odt` package.
 pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
+    write_odt_with(doc, &BTreeMap::new())
+}
+
+/// [`write_odt`] with the charts that the pictures of these media parts stand for (§11).
+pub fn write_odt_with(
+    doc: &Document,
+    charts: &BTreeMap<String, crate::OdpChart>,
+) -> Result<Vec<u8>> {
     let mut ctx = Ctx::new(doc, "");
+    ctx.pictures.charts = Some(charts);
     let default_run = with_real_fonts(&doc.default_run, &doc.theme_fonts);
     ctx.add_fonts(&default_run);
     for s in &doc.styles.styles {
@@ -5516,7 +5630,7 @@ mod tests {
             ..Shape::default()
         };
         let arrow = Shape {
-            preset: "rightArrow".into(),
+            preset: "gear6".into(),
             insets: [Emu(91_440), Emu(45_720), Emu(91_440), Emu(45_720)],
             ..Shape::default()
         };
@@ -5549,7 +5663,13 @@ mod tests {
             }],
             ..Document::default()
         };
-        let back = read_odt(&write_odt(&doc).unwrap()).unwrap();
+        let odt = write_odt(&doc).unwrap();
+        // Other programs drop the shape when its outline is missing.
+        let pkg = crate::package::OdfPackage::read(&odt).unwrap();
+        let xml = String::from_utf8_lossy(pkg.file("content.xml").unwrap());
+        assert_eq!(xml.matches("draw:enhanced-path=").count(), 2);
+        assert!(xml.contains("draw:type=\"ooxml-gear6\""));
+        let back = read_odt(&odt).unwrap();
         let Some(Block::Paragraph(p)) = back.sections[0].blocks.first() else {
             panic!("paragraph expected");
         };

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../test';
 import { savedDocx } from './docxFile';
+import { runDocCommand } from './docRibbon';
 
 // What is copied in BlueDoc arrives whole (real keys, the real clipboard of the browser).
 
@@ -20,7 +21,7 @@ async function newDocument(page: Page) {
 
 async function insertEquation(page: Page, text: string) {
   await page.getByRole('tab', { name: 'Chèn', exact: true }).click();
-  await page.locator('[data-command="insert.equation"]').first().click();
+  await runDocCommand(page, 'equation.dialog');
   const dialog = page.getByTestId('equation-dialog');
   await dialog.getByTestId('equation-input').fill(text);
   await dialog.getByTestId('equation-ok').click();

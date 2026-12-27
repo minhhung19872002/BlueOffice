@@ -435,9 +435,10 @@ pub fn formula_to_text_with(
                 push(&mut stack, format!("\"{}\"", s.replace('"', "\"\"")))?;
             }
             // [MS-XLSB] §2.5.98.52 PtgList, §2.5.98.76 PtgSxName
-            0x18 if dialect == Dialect::Biff12 => {
+            // [MS-XLS] §2.5.198.91 PtgSxName: the same bytes
+            0x18 => {
                 let s = match u8_at(d, 0)? {
-                    0x19 => {
+                    0x19 if dialect == Dialect::Biff12 => {
                         used = 13;
                         crate::xlsb_table::list_text(slice(d, 1, 12)?, &ctx.lists)?
                     }

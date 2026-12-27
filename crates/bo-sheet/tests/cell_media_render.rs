@@ -165,3 +165,28 @@ fn checkbox_cells_draw_a_box_instead_of_true_false() {
         assert!(t.contains(&"7"));
     }
 }
+
+/// The labels of a chart are set without pair kerning: "TP.HCM" is 3.27 em wide in exports of the
+/// reference spreadsheet, its last letter begins at 2.41 em (2.29 with the pairs of the font).
+#[test]
+fn chart_labels_are_not_kerned() {
+    let mut wb = Workbook::new();
+    for (r, name) in ["Tỉnh", "TP.HCM", "Huế"].into_iter().enumerate() {
+        let ws = &mut wb.sheets[0];
+        ws.set_cell(r as u32, 9, Cell::new(CellValue::Text(name.into())));
+        ws.set_cell(r as u32, 10, Cell::new(CellValue::Number(r as f64 + 1.0)));
+    }
+    let range = bo_model::sheet::CellRange::parse("J1:K3").unwrap();
+    let mut chart = bo_sheet::chart::new_chart(&wb, 0, range, "column").unwrap();
+    chart.from = bo_model::sheet::CellRef::new(0, 0);
+    chart.to = bo_model::sheet::CellRef::new(14, 7);
+    wb.sheets[0].charts.push(chart);
+    let cmds = render(&mut wb, &RenderOptions::default());
+    let last = cmds.iter().find_map(|c| match c {
+        Command::Glyphs {
+            text, glyphs, size, ..
+        } if text == "TP.HCM" => glyphs.last().map(|g| g.1 / size),
+        _ => None,
+    });
+    assert!((last.unwrap() - 2.41).abs() < 0.02, "{last:?}");
+}

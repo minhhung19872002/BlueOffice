@@ -468,3 +468,43 @@ fn the_table_of_a_copied_sheet_is_not_named_like_a_cell() {
     let names: Vec<_> = wb.sheets[i].tables.iter().map(|t| &t.name).collect();
     assert_eq!(names, ["Phu_2", "Sales2"]);
 }
+
+// ECMA-376 Part 1, §18.3.1.2 autoFilter, §18.3.2.7 filterColumn, §18.3.1.92 sortState.
+#[test]
+fn a_table_filter_follows_its_cells() {
+    let xml = |range: &str, ids: [u32; 2], sort: &str| {
+        format!(
+            "<autoFilter ref=\"{range}\"><filterColumn colId=\"{}\"><filters><filter val=\"x\"/></filters></filterColumn><filterColumn colId=\"{}\"/><sortState ref=\"{sort}\"><sortCondition ref=\"{sort}\"/></sortState></autoFilter>",
+            ids[0], ids[1]
+        )
+    };
+    let book = || {
+        let mut wb = Workbook::new();
+        wb.sheets[0].tables.push(Table {
+            range: r("B2:D6"),
+            columns: (1..=3)
+                .map(|id| TableColumn {
+                    id,
+                    name: format!("c{id}"),
+                    ..TableColumn::default()
+                })
+                .collect(),
+            auto_filter: Some(xml("B2:D6", [0, 2], "D3:D6")),
+            ..Table::default()
+        });
+        wb
+    };
+    let adj = BoFormula::new();
+    let filter = |wb: &Workbook| wb.sheets[0].tables[0].auto_filter.clone().unwrap();
+    let mut wb = book();
+    crate::ops::insert_cols(&mut wb, 0, 2, 1, &adj).unwrap();
+    assert_eq!(filter(&wb), xml("B2:E6", [0, 3], "E3:E6"));
+    crate::ops::insert_rows(&mut wb, 0, 3, 2, &adj).unwrap();
+    assert_eq!(filter(&wb), xml("B2:E8", [0, 3], "E3:E8"));
+    let mut wb = book();
+    crate::ops::delete_cols(&mut wb, 0, 3, 1, &adj).unwrap();
+    assert_eq!(
+        filter(&wb),
+        "<autoFilter ref=\"B2:C6\"><filterColumn colId=\"0\"><filters><filter val=\"x\"/></filters></filterColumn></autoFilter>"
+    );
+}

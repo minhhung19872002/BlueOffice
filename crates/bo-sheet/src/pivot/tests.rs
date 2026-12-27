@@ -439,7 +439,7 @@ fn subtotals_and_grand_totals_table() {
                 ..PivotSpec::default()
             },
             expect: &[
-                "|Region",
+                "|Region|Product",
                 "|Bắc||Bắc Total|Nam||Nam Total|Trung|Trung Total|Grand Total",
                 "|Chè|Gạo||Chè|Gạo||Chè",
                 "Sum|60|170|230|30|100|130|40|40|400",

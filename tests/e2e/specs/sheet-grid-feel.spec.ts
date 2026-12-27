@@ -231,11 +231,10 @@ test('BlueSheet grid: neutral grid lines, highlighted headers, unshaded active c
   expect(rgb(await pixel(page, 40 + 64 * 6 - 2, 300))).toEqual([255, 255, 255]);
   expect(rgb(await pixel(page, 40 + 64 * 6, 300))).toEqual([255, 255, 255]);
   // Header band of an unselected column: light grey.
-  expect(rgb(await pixel(page, 40 + 64 * 5 + 6, 4))).toEqual([243, 243, 243]);
-  // Header of a selected column: darker band (12 % accent over #DCDCDC), accent line at its
+  expect(rgb(await pixel(page, 40 + 64 * 5 + 6, 4))).toEqual([230, 230, 230]);
+  // Header of a selected column: darker grey band, accent line at its
   // bottom edge; the row header of a selected row has the line on its right edge.
-  const band = [220, 220, 220].map((v, i) => Math.round(v + (acc[i]! - v) * 0.12));
-  expect(rgb(await pixel(page, 40 + 64 + 6, 4))).toEqual(band);
+  expect(rgb(await pixel(page, 40 + 64 + 6, 4))).toEqual([210, 210, 210]);
   expect(rgb(await pixel(page, 40 + 64 + 6, 19))).toEqual(acc);
   expect(rgb(await pixel(page, 39, 20 + 20 * 2 + 10))).toEqual(acc);
   // Border: 2 px on the grid line before B and one pixel inside; nothing outside.

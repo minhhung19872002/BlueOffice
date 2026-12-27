@@ -214,7 +214,11 @@ fn encrypted_files_are_written_back_encrypted() {
         let bytes = encrypted(&pages_pdf(3), aes);
         // The page text is not readable in the encrypted bytes.
         assert!(!bytes.windows(6).any(|w| w == b"Page 2"));
-        let mut doc = open(bytes);
+        // One of the two allows no comments and no page edits without this password.
+        let owner = |b: Vec<u8>| {
+            PdfDocument::open_with_password(b, standard_fonts(), "owner").expect("opens")
+        };
+        let mut doc = owner(bytes);
         assert!(doc.is_encrypted());
         assert_eq!(texts(&mut doc), ["Page 1", "Page 2", "Page 3"]);
         // Incremental save of a comment, encrypted with the same key.
@@ -232,7 +236,7 @@ fn encrypted_files_are_written_back_encrypted() {
         let again = open(inc.clone());
         assert_eq!(again.annotations()[0].contents, "Bí mật");
         // Page edits: full rewrite, still encrypted with the original handler.
-        let mut doc = open(inc);
+        let mut doc = owner(inc);
         doc.delete_pages(&[1]).expect("deletes");
         let full = doc.save().expect("saves");
         assert!(full.windows(8).any(|w| w == b"/Encrypt"));
@@ -496,4 +500,21 @@ fn a_snapshot_has_the_changes_and_leaves_them_to_be_saved() {
     assert_eq!(doc.edit_count(), edits);
     doc.rotate_pages(&[0], 1).expect("rotates");
     assert!(doc.modified() && doc.edit_count() > edits);
+}
+
+/// The key of AES-256 comes from the operating system, not from the clock as the identifier the
+/// file shows does.
+#[test]
+fn the_key_of_a_protected_file_is_random() {
+    let key = || {
+        let mut d = open(pages_pdf(1));
+        d.set_protection("mo", "chu", Permissions::default(), true)
+            .expect("set");
+        let state = d.doc.encryption_state.as_ref().expect("state");
+        state.file_encryption_key().to_vec()
+    };
+    let (a, b) = (key(), key());
+    assert_eq!((a.len(), b.len()), (32, 32));
+    assert_ne!(a, b);
+    assert_ne!(a[..16], new_file_id(1)[..]);
 }

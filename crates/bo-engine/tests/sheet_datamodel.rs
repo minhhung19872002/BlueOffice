@@ -269,6 +269,12 @@ fn model_pivot_by_dimension_with_measures_and_undo() {
     assert_eq!(body(&mut e, 0), before);
     // Round trip: definitions, report and refresh.
     let bytes = e.save("xlsx", 0).unwrap();
+    // Other programs keep the report: they cannot refresh one over several tables.
+    let pkg = bo_opc::Package::read(&bytes, &bo_opc::Limits::default()).unwrap();
+    let part = pkg.part("/xl/pivotCache/pivotCacheDefinition1.xml");
+    let cache = String::from_utf8(part.unwrap().data.clone()).unwrap();
+    assert!(cache.contains(r#" enableRefresh="0""#), "{cache}");
+    assert!(!cache.contains("refreshOnLoad"), "{cache}");
     let mut f = SheetEngine::new();
     f.open(&bytes, "dm.xlsx").unwrap();
     let info = run(&mut f, json!({"cmd": "modelInfo"}));
@@ -277,6 +283,16 @@ fn model_pivot_by_dimension_with_measures_and_undo() {
     assert_eq!(body(&mut f, 0), before);
     run(&mut f, json!({"cmd": "pivotRefreshAll"}));
     assert_eq!(body(&mut f, 0), before);
+    // `enableRefresh` is for the others: here the report follows its tables.
+    f.set_inputs(0, &[(1, 10, "110".to_string())]).unwrap();
+    run(
+        &mut f,
+        json!({"cmd": "pivotRefresh", "sheet": 0, "index": 0}),
+    );
+    assert_eq!(
+        body(&mut f, 0).last().unwrap()[1],
+        fmt(qty(None, None) + 100.0)
+    );
     if std::env::var_os("BO_WRITE_CORPUS").is_some() {
         std::fs::write(corpus("datamodel-1.xlsx"), &bytes).unwrap();
     }

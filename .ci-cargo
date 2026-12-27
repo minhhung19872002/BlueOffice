@@ -1,2 +1,2 @@
-web: e2e slide-equation.spec.ts
-windows: build -p bo-cli
+web: lint
+web: e2e slide-typing.spec.ts slide-equation.spec.ts office-behaviour-slide.spec.ts slide-ui.spec.ts slide-editing.spec.ts

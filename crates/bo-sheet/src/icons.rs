@@ -368,7 +368,7 @@ pub fn icon(set: &str, index: usize, count: usize, x: f64, y: f64, s: f64) -> Ve
         } else {
             ramp(index, n)
         };
-        out.push(outlined(circle(cx, cy, r * 0.85), c));
+        out.push(outlined(circle(cx, cy, r * 0.95), c));
     }
     out
 }

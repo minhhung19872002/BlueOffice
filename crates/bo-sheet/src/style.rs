@@ -13,7 +13,7 @@ use crate::numfmt::{builtin_format, format_code, Locale};
 use crate::style_area::restyle_area;
 use bo_model::sheet::{
     Border, BorderEdge, CellAlignment, CellProtection, CellRange, CellStyle, CellXf, Fill, Font,
-    GradientFill, SheetColor, Stylesheet, Workbook, Worksheet,
+    GradientFill, SheetColor, Stylesheet, ThemeColors, Workbook, Worksheet,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -230,6 +230,17 @@ pub fn color_of(text: &str) -> Option<SheetColor> {
     let h = hex.trim().trim_start_matches('#');
     (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()))
         .then(|| SheetColor::rgb(&h.to_ascii_uppercase()))
+}
+
+/// The text [`color_of`] reads: `RRGGBB`, with `@index,tint` for a theme colour.
+#[must_use]
+pub fn color_text(c: &SheetColor, theme: Option<&ThemeColors>) -> Option<String> {
+    let shown = crate::color::resolve_color(c, theme)?;
+    let hex = format!("{:02X}{:02X}{:02X}", shown.0, shown.1, shown.2);
+    Some(match c.theme {
+        Some(i) if i < 12 => format!("{hex}@{i},{}", c.tint.unwrap_or(0.0)),
+        _ => hex,
+    })
 }
 
 fn hex_of(c: Option<&SheetColor>) -> String {

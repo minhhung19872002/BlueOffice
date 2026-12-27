@@ -129,10 +129,15 @@ pub(crate) struct EditState {
     seal: Option<bool>,
     /// An edit of a locked document was taken back.
     refused: bool,
+    /// The `/P` permissions while the permissions password is not given (`rights35`).
+    held: Option<i32>,
 }
 
+#[path = "rights35.rs"]
+mod rights35;
 #[path = "seal32.rs"]
 mod seal32;
+pub use rights35::Rights;
 
 impl EditState {
     /// A document just opened; `structural`: its next save rewrites the file.
@@ -298,10 +303,12 @@ impl PdfDocument {
         let Some(step) = self.edit.open.take() else {
             return;
         };
+        // Streams copied before the document was loaded; saving reports what is missing.
+        let _ = self.doc.settle();
         if step.before.is_empty() && step.id.is_none() {
             return;
         }
-        if self.edit.seal == Some(true) {
+        if self.edit.seal == Some(true) || !self.allows(&step) {
             self.refuse(step);
             return;
         }
@@ -619,6 +626,8 @@ impl PdfDocument {
         }
         self.doc.trailer.remove(b"Encrypt");
         self.doc.encryption_state = None;
+        // Whoever sets the protection holds its password.
+        self.edit.held = None;
         if !owner.is_empty() {
             if !self.doc.trailer.has(b"ID") {
                 let id = Object::String(
@@ -639,8 +648,7 @@ impl PdfDocument {
                 })
             } else if aes256 {
                 filters.insert(b"StdCF".to_vec(), std::sync::Arc::new(Aes256CryptFilter));
-                let mut key = new_file_id(1);
-                key.extend(new_file_id(2));
+                let key = file_key()?;
                 EncryptionState::try_from(EncryptionVersion::V5 {
                     encrypt_metadata,
                     crypt_filters: filters,
@@ -959,7 +967,7 @@ impl PdfDocument {
     /// compressed, encrypted again with the original security handler when it was encrypted.
     /// Afterwards the returned bytes are the document's original.
     pub fn save_full(&mut self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        let (out, encrypt) = write_document(self.clean_doc(), opts, true)?;
+        let (out, encrypt) = write_document(self.sound_doc()?, opts, true)?;
         // Later incremental saves name the encryption dictionary the file now has.
         if let Some((id, dict)) = encrypt {
             if let Ok(old) = self
@@ -975,12 +983,22 @@ impl PdfDocument {
             self.doc.max_id = self.doc.max_id.max(id.0);
         }
         self.saved(out.clone());
+        // The object streams of the file have numbers this document does not know: an object
+        // added later could take one of them. So the next save writes the whole file again.
+        self.edit.structural = opts.object_streams;
         Ok(out)
     }
 
     /// The bytes [`PdfDocument::save_full`] would write, for a copy: the document stays as it is.
     pub fn snapshot_full(&self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        Ok(write_document(self.clean_doc(), opts, true)?.0)
+        Ok(write_document(self.sound_doc()?, opts, true)?.0)
+    }
+
+    /// The document to write, when all of its file could be read: what is missing would be
+    /// missing from the new file too.
+    fn sound_doc(&self) -> Result<Document, String> {
+        let d = self.clean_doc();
+        self.fault().map_or(Ok(d), |e| Err(e.to_owned()))
     }
 
     /// Compress changed streams written without a filter (typed text, embedded faces)
@@ -1001,7 +1019,7 @@ impl PdfDocument {
     }
 
     pub(crate) fn saved(&mut self, bytes: Vec<u8>) {
-        self.bytes = std::sync::Arc::new(bytes);
+        self.bytes = bytes.into();
         self.changed.clear();
         self.edit.structural = false;
         self.edit.counted += std::mem::take(&mut self.edit.edits);
@@ -1012,8 +1030,15 @@ impl PdfDocument {
     }
 }
 
-/// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
-/// A new file identifier (§14.4): 16 bytes from the clock and `salt`.
+/// A new file encryption key (ISO 32000-2 §7.6.4.4.7), from the operating system: it must not
+/// be guessed from anything the file shows, as [`new_file_id`] can be.
+fn file_key() -> Result<[u8; 32], String> {
+    let mut key = [0; 32];
+    getrandom::fill(&mut key).map_err(|e| format!("no random numbers: {e}"))?;
+    Ok(key)
+}
+
+/// A new file identifier (§14.4): 16 bytes from the clock and `salt`. Not a secret.
 fn new_file_id(salt: usize) -> Vec<u8> {
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1033,11 +1058,15 @@ fn new_file_id(salt: usize) -> Vec<u8> {
 /// The written file, and the encryption dictionary it got (id and object) when encrypted.
 type Written = (Vec<u8>, Option<(ObjectId, Object)>);
 
+/// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
 pub(crate) fn write_document(
     mut doc: Document,
     opts: SaveOptions,
     keep_encryption: bool,
 ) -> Result<Written, String> {
+    if doc.objects.values().any(crate::store::unread_data) {
+        return Err("a stream of the document was not read".into());
+    }
     let state = doc.encryption_state.take();
     if doc.is_encrypted() && state.is_none() {
         return Err("the document is protected by a password".into());

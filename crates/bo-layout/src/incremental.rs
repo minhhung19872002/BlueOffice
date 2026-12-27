@@ -277,7 +277,7 @@ fn place_story(
     header: bool,
     body: bool,
 ) -> Result<(Vec<crate::Line>, Vec<crate::PageItem>), LayoutError> {
-    let st = stack_header_footer(ctx, blocks, w, setup, body)?;
+    let st = stack_header_footer(ctx, blocks, w, setup, header, body)?;
     let y0 = if header {
         setup.header.to_pt()
     } else {
@@ -1146,7 +1146,7 @@ fn hf_heights(
             for v in 0..3u8 {
                 if let Some(blocks) = hf_blocks(doc, si, header, v) {
                     hf_fields |= blocks_have_fields(blocks);
-                    let st = stack_header_footer(ctx, blocks, w, &setup, false)?;
+                    let st = stack_header_footer(ctx, blocks, w, &setup, header, false)?;
                     let slot = &mut room.heights[usize::from(v)];
                     let y0 = if header {
                         slot.0 = st.h;

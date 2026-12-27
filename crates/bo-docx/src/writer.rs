@@ -137,8 +137,10 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         ),
         None => (Package::new(), "/word/document.xml".to_owned()),
     };
-    let links = bo_opc::links::Links::of(&pkg);
+    let as_read = bo_opc::links::as_read(&pkg);
+    let body = pkg.part(&main).map(|p| p.data.clone());
     let existing = pkg.relationships(&main)?;
+    let trimmed;
     let mut w = Writer {
         doc,
         pkg,
@@ -160,6 +162,9 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         as_read: false,
     };
     w.write_main(&main)?;
+    trimmed = without_unshown(doc, &w.pkg, &main, body.as_deref())?;
+    let doc = trimmed.as_ref().unwrap_or(doc);
+    w.doc = doc;
     w.write_styles(&main)?;
     w.write_numbering(&main)?;
     w.write_comments(&main)?;
@@ -212,9 +217,15 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         w.pkg.set_relationships(&main, &rels);
     }
     // What was cut or deleted does not go along unseen.
-    if let Some(l) = links {
-        l.drop_unused(&mut w.pkg)?;
+    if body.is_some() && body.as_ref() != w.pkg.part(&main).map(|p| &p.data) {
+        if bo_opc::links::has_preview(&w.pkg) {
+            bo_opc::links::drop_preview(&mut w.pkg)?;
+        }
+        if titles_gone(&body.unwrap_or_default(), &w.pkg, &main) {
+            bo_opc::links::drop_titles(&mut w.pkg);
+        }
     }
+    bo_opc::links::drop_unused(&as_read, &mut w.pkg)?;
     bo_opc::chart_style::complete(&mut w.pkg)?;
     let fixed: Vec<(String, String)> = (w.pkg.parts().iter())
         .filter(|p| p.name.starts_with("/word/") && p.name.ends_with(".xml"))
@@ -231,6 +242,99 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         }
     }
     Ok(w.pkg.write()?)
+}
+
+/// The ids (§17.11.14 footnoteReference `w:id` and alike) on the elements `name` of `xml`.
+fn ids_on(xml: &[u8], name: &str) -> std::collections::BTreeSet<i32> {
+    let xml = String::from_utf8_lossy(xml);
+    let open = format!("<w:{name} ");
+    (xml.split(open.as_str()).skip(1))
+        .filter_map(|t| {
+            let tag = t.split('>').next()?;
+            let at = tag.find("w:id=")? + "w:id=".len() + 1;
+            let value = tag.get(at..)?;
+            value.split(['"', '\'']).next()?.trim().parse().ok()
+        })
+        .collect()
+}
+
+/// `doc` without the notes and comments whose place in the text was deleted; `None` when there
+/// are none. `body` is the main part as it was read. Those without a place already then stay.
+fn without_unshown(
+    doc: &Document,
+    pkg: &Package,
+    main: &str,
+    body: Option<&[u8]>,
+) -> Result<Option<Document>> {
+    if doc.footnotes.is_empty() && doc.endnotes.is_empty() && doc.comments.is_empty() {
+        return Ok(None);
+    }
+    let now = pkg.part(main).map(|p| p.data.as_slice());
+    if body.is_some() && body == now {
+        return Ok(None);
+    }
+    let now = now.unwrap_or_default();
+    let gone = |mark: &str, rel: &str, item: &str| -> Result<_> {
+        let shown = ids_on(now, mark);
+        let before = ids_on(body.unwrap_or_default(), mark);
+        let part = pkg.related_part(main, rel)?.and_then(|n| pkg.part(&n));
+        let kept = part.map(|p| ids_on(&p.data, item)).unwrap_or_default();
+        Ok(move |id: i32| {
+            (
+                !shown.contains(&id) && before.contains(&id),
+                !shown.contains(&id) && !kept.contains(&id),
+            )
+        })
+    };
+    let foot = gone("footnoteReference", REL_FOOTNOTES, "footnote")?;
+    let end = gone("endnoteReference", REL_ENDNOTES, "endnote")?;
+    let comment = gone("commentReference", crate::reader::REL_COMMENTS, "comment")?;
+    let either = |(deleted, new): (bool, bool)| deleted || new;
+    // A reply goes with what it answers; one without a mark of its own is no error.
+    let mut lost: Vec<(i32, Option<&String>)> = Vec::new();
+    for c in &doc.comments {
+        let (deleted, new) = comment(c.id);
+        let parent = c.parent_para_id.as_ref();
+        let answered = parent.is_some() && lost.iter().any(|(_, p)| *p == parent);
+        if deleted || answered || (new && parent.is_none()) {
+            lost.push((c.id, c.para_id.as_ref()));
+        }
+    }
+    let lost: Vec<i32> = lost.into_iter().map(|(id, _)| id).collect();
+    let mut out = None;
+    if doc.footnotes.keys().any(|i| either(foot(*i)))
+        || doc.endnotes.keys().any(|i| either(end(*i)))
+        || !lost.is_empty()
+    {
+        let mut d = doc.clone();
+        d.footnotes.retain(|i, _| !either(foot(*i)));
+        d.endnotes.retain(|i, _| !either(end(*i)));
+        d.comments.retain(|c| !lost.contains(&c.id));
+        out = Some(d);
+    }
+    Ok(out)
+}
+
+/// Whether the extended properties list a title that stood in the text (`before`) and is gone.
+fn titles_gone(before: &[u8], pkg: &Package, main: &str) -> bool {
+    let words = |xml: &str| {
+        let mut out = String::new();
+        for piece in xml.split('<') {
+            out.push_str(piece.split_once('>').map_or("", |(_, t)| t));
+        }
+        out
+    };
+    let Some(titles) = bo_opc::links::titles(pkg) else {
+        return false;
+    };
+    let now = (pkg.part(main)).map(|p| words(&String::from_utf8_lossy(&p.data)));
+    let before = words(&String::from_utf8_lossy(before));
+    titles
+        .split('<')
+        .filter_map(|t| Some(t.split_once('>')?.1.trim()))
+        .any(|t| {
+            !t.is_empty() && before.contains(t) && !now.as_ref().is_some_and(|n| n.contains(t))
+        })
 }
 
 /// `fixed` (parts to write differently, by name) with the repeated ids of the parts that are
@@ -2606,7 +2710,9 @@ impl Writer<'_> {
     fn write_notes(&mut self, main: &str) -> Result<()> {
         let doc = self.doc;
         for (end, notes) in [(false, &doc.footnotes), (true, &doc.endnotes)] {
-            if notes.is_empty() {
+            // Without notes the part of the file keeps the separators the settings name.
+            let rel = if end { REL_ENDNOTES } else { REL_FOOTNOTES };
+            if notes.is_empty() && self.pkg.related_part(main, rel)?.is_none() {
                 continue;
             }
             let (root, item, ct, rel, default_part) = if end {

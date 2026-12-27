@@ -1,12 +1,13 @@
 //! What a file no longer holds must not stay in its package: a picture, chart or object that was
-//! deleted would go along with the file unseen. [`Links::of`] looks at the package as it was read,
-//! [`Links::drop_unused`] at the one to be saved: relationships to content (ECMA-376 Part 2,
+//! deleted would go along with the file unseen. [`as_read`] looks at the package as it was read,
+//! [`drop_unused`] at the one to be saved: relationships to content (ECMA-376 Part 2,
 //! §9.3) whose id the markup named and names no more go, and so do the parts that nothing leads
 //! to any more. What was unused already when the file was read stays as it is (ADR-0005).
 
 use crate::rels::rels_part_name;
 use crate::{resolve_target, Package, Part, Relationship, Result, TargetMode};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use bo_model::as_read::AsRead;
+use std::collections::{BTreeSet, HashSet};
 
 /// Relationship types (their last segment) whose id stands in the markup where the content is.
 /// All others, such as styles and settings, need no mention.
@@ -31,6 +32,19 @@ const CONTENT: &[&str] = &[
     "header",
     "footer",
     "hyperlink",
+    "font",
+    "tags",
+    "model3d",
+    "vmlDrawing",
+    "drawing",
+    "chartUserShapes",
+    "ctrlProp",
+    "externalLink",
+    "pivotCacheDefinition",
+    "slicer",
+    "slicerCache",
+    "timeline",
+    "timelineCache",
 ];
 const CONTENT_TYPES: &str = "/[Content_Types].xml";
 const RELS_DIR: &str = "/_rels/";
@@ -76,6 +90,12 @@ fn used(pkg: &Package, p: &Part, rels: &[Relationship]) -> Option<HashSet<String
     let ids: BTreeSet<&str> = rels.iter().map(|r| r.id.as_str()).collect();
     let mut out = HashSet::new();
     named(&p.data, &ids, &mut out);
+    // Presentations name the shapes of a VML drawing and not the drawing (ECMA-376 Part 1,
+    // §19.3.2.4 oleObj `spid`).
+    if memchr::memmem::find(&p.data, b" spid=").is_some() {
+        let vml = rels.iter().filter(|r| kind(r) == "vmlDrawing");
+        out.extend(vml.map(|r| r.id.clone()));
+    }
     // The drawing of a diagram is named by its data ([MS-ODRAWXML] 2.6.1.2 dataModelExt).
     let drawings: BTreeSet<&str> = (rels.iter())
         .filter(|r| kind(r) == "diagramDrawing")
@@ -120,97 +140,150 @@ fn alone(reached: &BTreeSet<String>, name: &str) -> bool {
     name != CONTENT_TYPES.to_ascii_lowercase() && of != "/" && !reached.contains(&of)
 }
 
-/// The relationships and parts of a package that were unused when it was read.
-#[derive(Debug, Default)]
-pub struct Links {
-    /// By part (lower-case): id and target of content nothing in it names.
-    unnamed: BTreeMap<String, BTreeSet<(String, String)>>,
-    /// The same of `customXml` its markup does name: ink ([MS-ODRAWXML] 2.1.4). Data parts
-    /// (ECMA-376 Part 1, §15.2.5) have this type too and are never named.
-    ink: BTreeMap<String, BTreeSet<(String, String)>>,
-    /// Parts nothing leads to (lower-case).
-    stray: BTreeSet<String>,
+/// A relationship of `part` as [`AsRead`] keeps it. Sheets are numbered anew when a workbook is
+/// saved, so they are all the same part here.
+fn row(part: &str, r: &Relationship) -> (String, String, String) {
+    let name = part.to_ascii_lowercase();
+    let sheets = ["/worksheets/", "/chartsheets/"];
+    let of = (sheets.iter().find_map(|s| Some(name.find(s)? + s.len())))
+        .map_or(name.as_str(), |end| &name[..end])
+        .to_owned();
+    let target = match r.mode {
+        TargetMode::External => r.target.clone(),
+        TargetMode::Internal => resolve_target(part, &r.target).to_ascii_lowercase(),
+    };
+    (of, r.id.clone(), target)
 }
 
-impl Links {
-    /// The state of `pkg`, just read. `None` when its relationships cannot be followed: then
-    /// nothing may be dropped.
-    #[must_use]
-    pub fn of(pkg: &Package) -> Option<Links> {
-        let mut out = Links::default();
-        for p in pkg.parts() {
-            let Some(p) = owner(&p.name).and_then(|n| pkg.part(&n)) else {
-                continue;
-            };
-            let rels = pkg.relationships(&p.name).ok()?;
-            let named = used(pkg, p, &rels);
-            let (known, unnamed): (Vec<_>, Vec<_>) = (rels.into_iter())
-                .filter(|r| CONTENT.contains(&kind(r)))
-                .partition(|r| named.as_ref().is_some_and(|n| n.contains(&r.id)));
-            let key = p.name.to_ascii_lowercase();
-            let ink = (known.into_iter()).filter(|r| kind(r) == "customXml");
-            out.ink
-                .insert(key.clone(), ink.map(|r| (r.id, r.target)).collect());
-            let unnamed = unnamed.into_iter().map(|r| (r.id, r.target));
-            out.unnamed.insert(key, unnamed.collect());
-        }
-        let reached = reached(pkg).ok()?;
-        out.stray = (pkg.parts().iter())
-            .filter(|p| alone(&reached, &p.name))
-            .map(|p| p.name.to_ascii_lowercase())
-            .collect();
-        Some(out)
-    }
+/// What `pkg`, just read, has unused.
+#[must_use]
+pub fn as_read(pkg: &Package) -> AsRead {
+    look(pkg).unwrap_or_else(|_| AsRead {
+        unfollowed: true,
+        ..AsRead::default()
+    })
+}
 
-    /// Leave out of `pkg`, ready to be saved, what it no longer uses.
-    pub fn drop_unused(&self, pkg: &mut Package) -> Result<()> {
-        let owners: Vec<String> = pkg.parts().iter().filter_map(|p| owner(&p.name)).collect();
-        for name in owners {
-            let Some(p) = pkg.part(&name) else { continue };
-            let rels = pkg.relationships(&name)?;
-            let Some(named) = used(pkg, p, &rels) else {
-                continue;
-            };
-            let key = name.to_ascii_lowercase();
-            let had = |of: &BTreeMap<String, BTreeSet<(String, String)>>, r: &Relationship| {
-                (of.get(&key)).is_some_and(|b| b.contains(&(r.id.clone(), r.target.clone())))
-            };
-            let kept: Vec<Relationship> = (rels.iter())
-                .filter(|r| {
-                    !CONTENT.contains(&kind(r))
-                        || named.contains(&r.id)
-                        || had(&self.unnamed, r)
-                        || (kind(r) == "customXml" && !had(&self.ink, r))
-                })
-                .cloned()
-                .collect();
-            if kept.len() == rels.len() {
-                continue;
-            }
-            if kept.is_empty() {
-                pkg.remove_part(&rels_part_name(&name));
-            } else {
-                pkg.set_relationships(&name, &kept);
+fn look(pkg: &Package) -> Result<AsRead> {
+    let mut out = AsRead::default();
+    for p in pkg.parts() {
+        let Some(p) = owner(&p.name).and_then(|n| pkg.part(&n)) else {
+            continue;
+        };
+        let rels = pkg.relationships(&p.name)?;
+        let named = used(pkg, p, &rels);
+        for r in rels.iter().filter(|r| CONTENT.contains(&kind(r))) {
+            if !named.as_ref().is_some_and(|n| n.contains(&r.id)) {
+                out.unnamed.insert(row(&p.name, r));
+            } else if kind(r) == "customXml" {
+                // Ink ([MS-ODRAWXML] 2.1.4). Data parts (ECMA-376 Part 1, §15.2.5) have this
+                // type too and are never named.
+                out.ink.insert(row(&p.name, r));
             }
         }
-        let reached = reached(pkg)?;
-        let gone: Vec<String> = (pkg.parts().iter())
-            .filter(|p| alone(&reached, &p.name))
-            .filter(|p| !self.stray.contains(&p.name.to_ascii_lowercase()))
-            .map(|p| p.name.clone())
+    }
+    let reached = reached(pkg)?;
+    out.stray = (pkg.parts().iter())
+        .filter(|p| alone(&reached, &p.name))
+        .map(|p| p.name.to_ascii_lowercase())
+        .collect();
+    Ok(out)
+}
+
+/// Leave out of `pkg`, ready to be saved, what it no longer uses.
+pub fn drop_unused(before: &AsRead, pkg: &mut Package) -> Result<()> {
+    if before.unfollowed {
+        return Ok(());
+    }
+    let owners: Vec<String> = pkg.parts().iter().filter_map(|p| owner(&p.name)).collect();
+    for name in owners {
+        let Some(p) = pkg.part(&name) else { continue };
+        let rels = pkg.relationships(&name)?;
+        let Some(named) = used(pkg, p, &rels) else {
+            continue;
+        };
+        let kept: Vec<Relationship> = (rels.iter())
+            .filter(|r| {
+                !CONTENT.contains(&kind(r))
+                    || named.contains(&r.id)
+                    || before.unnamed.contains(&row(&name, r))
+                    || (kind(r) == "customXml" && !before.ink.contains(&row(&name, r)))
+                    // A pivot table does not name its cache (§18.10.1.73).
+                    || (kind(r) == "pivotCacheDefinition" && name.contains("/pivotTables/"))
+            })
+            .cloned()
             .collect();
-        if gone.is_empty() {
-            return Ok(());
+        if kept.len() == rels.len() {
+            continue;
         }
-        for name in &gone {
-            pkg.remove_part(name);
+        if kept.is_empty() {
+            pkg.remove_part(&rels_part_name(&name));
+        } else {
+            pkg.set_relationships(&name, &kept);
         }
-        let mut types = pkg.content_types()?;
-        types
-            .overrides
-            .retain(|(n, _)| !gone.iter().any(|g| g.eq_ignore_ascii_case(n)));
-        pkg.set_content_types(&types);
-        Ok(())
+    }
+    let reached = reached(pkg)?;
+    let gone: Vec<String> = (pkg.parts().iter())
+        .filter(|p| alone(&reached, &p.name))
+        .filter(|p| !before.stray.contains(&p.name.to_ascii_lowercase()))
+        .map(|p| p.name.clone())
+        .collect();
+    if gone.is_empty() {
+        return Ok(());
+    }
+    for name in &gone {
+        pkg.remove_part(name);
+    }
+    let mut types = pkg.content_types()?;
+    types
+        .overrides
+        .retain(|(n, _)| !gone.iter().any(|g| g.eq_ignore_ascii_case(n)));
+    pkg.set_content_types(&types);
+    Ok(())
+}
+
+/// Whether the package has a picture of its first page (ECMA-376 Part 2, §13.2.4).
+#[must_use]
+pub fn has_preview(pkg: &Package) -> bool {
+    (pkg.relationships("/")).is_ok_and(|l| l.iter().any(|r| kind(r) == "thumbnail"))
+}
+
+/// Leave the preview out: it shows what was there before. Its part goes in [`drop_unused`].
+pub fn drop_preview(pkg: &mut Package) -> Result<()> {
+    let mut rels = pkg.relationships("/")?;
+    rels.retain(|r| kind(r) != "thumbnail");
+    pkg.set_relationships("/", &rels);
+    Ok(())
+}
+
+/// The extended properties (ECMA-376 Part 1, §22.2) and the range of element `local` in them.
+fn listed(pkg: &Package, local: &str) -> Option<(String, String, std::ops::Range<usize>)> {
+    let rels = pkg.relationships("/").ok()?;
+    let r = rels.iter().find(|r| kind(r) == "extended-properties")?;
+    let name = resolve_target("/", &r.target);
+    let xml = String::from_utf8(pkg.part(&name)?.data.clone()).ok()?;
+    let open = xml.find(local)?;
+    let from = xml[..open].rfind('<')?;
+    let close = xml.rfind(local).filter(|c| *c > open)?;
+    let to = close + xml[close..].find('>')? + 1;
+    Some((name, xml, from..to))
+}
+
+/// The `TitlesOfParts` of the extended properties as they stand in the file (§22.2.2.24).
+#[must_use]
+pub fn titles(pkg: &Package) -> Option<String> {
+    let (_, xml, at) = listed(pkg, "TitlesOfParts")?;
+    Some(xml[at].to_owned())
+}
+
+/// Leave out the titles of slides or sheets and their counts (§22.2.2.24, §22.2.2.8): they are
+/// those of what was there before.
+pub fn drop_titles(pkg: &mut Package) {
+    for local in ["TitlesOfParts", "HeadingPairs"] {
+        if let Some((name, mut xml, at)) = listed(pkg, local) {
+            xml.replace_range(at, "");
+            pkg.put_part(&name, xml.into_bytes());
+        }
     }
 }
 
@@ -282,7 +355,7 @@ mod tests {
     fn a_package_as_read_keeps_everything() {
         let read = sample();
         let mut p = sample();
-        Links::of(&read).unwrap().drop_unused(&mut p).unwrap();
+        drop_unused(&as_read(&read), &mut p).unwrap();
         assert_eq!(names(&p), names(&read));
         for (a, b) in p.parts().iter().zip(read.parts()) {
             assert_eq!(a.data, b.data, "{}", a.name);
@@ -291,10 +364,10 @@ mod tests {
 
     #[test]
     fn deleted_content_goes_with_all_its_parts() {
-        let links = Links::of(&sample()).unwrap();
+        let links = as_read(&sample());
         let mut p = sample();
         p.put_part("/w/doc.xml", b"<d>rId1 rId2</d>".to_vec());
-        links.drop_unused(&mut p).unwrap();
+        drop_unused(&links, &mut p).unwrap();
         assert_eq!(
             names(&p),
             [
@@ -311,7 +384,7 @@ mod tests {
         let left = p.relationships("/w/doc.xml").unwrap();
         let ids: Vec<&str> = left.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["rId5", "rId6"]);
-        assert!(p.content_types().unwrap().overrides.is_empty());
+        assert_eq!(p.content_types().unwrap().overrides.len(), 0);
     }
 
     #[test]
@@ -327,20 +400,44 @@ mod tests {
         p.put_part("/data/item1.xml", b"x".to_vec());
         let data = rels(&[("rId2", "customXml", "../data/item1.xml")]);
         p.set_relationships("/w/doc.xml", &[ink, data].concat());
-        Links::of(&read).unwrap().drop_unused(&mut p).unwrap();
+        drop_unused(&as_read(&read), &mut p).unwrap();
         assert!(p.part("/w/ink/ink1.xml").is_none());
         assert!(p.part("/data/item1.xml").is_some());
     }
 
     #[test]
     fn one_of_several_goes_alone() {
-        let links = Links::of(&sample()).unwrap();
+        let links = as_read(&sample());
         let mut p = sample();
         let doc = "<d><i r:embed=\"rId1\"/><g r:dm=\"rId3\"/></d>";
         p.put_part("/w/doc.xml", doc.into());
-        links.drop_unused(&mut p).unwrap();
+        drop_unused(&links, &mut p).unwrap();
         assert!(p.part("/w/media/a.png").is_some() && p.part("/w/diagrams/drawing.xml").is_some());
         assert!(p.part("/w/charts/c.xml").is_none() && p.part("/w/embeddings/b.xlsx").is_none());
         assert!(p.part("/w/charts/_rels/c.xml.rels").is_none());
+    }
+
+    #[test]
+    fn preview_and_titles_go() {
+        let mut p = sample();
+        let mut root = p.relationships("/").unwrap();
+        root.extend(rels(&[
+            ("rId8", "metadata/thumbnail", "docProps/thumbnail.jpeg"),
+            ("rId9", "extended-properties", "docProps/app.xml"),
+        ]));
+        p.set_relationships("/", &root);
+        p.put_part("/docProps/thumbnail.jpeg", b"x".to_vec());
+        let app = "<P><A>1</A><HeadingPairs><v>2</v></HeadingPairs><TitlesOfParts><v>Old</v></TitlesOfParts></P>";
+        p.put_part("/docProps/app.xml", app.into());
+        assert!(has_preview(&p) && titles(&p).unwrap().contains("Old"));
+        let before = as_read(&p);
+        drop_preview(&mut p).unwrap();
+        drop_titles(&mut p);
+        drop_unused(&before, &mut p).unwrap();
+        assert!(!has_preview(&p) && p.part("/docProps/thumbnail.jpeg").is_none());
+        assert_eq!(
+            p.part("/docProps/app.xml").unwrap().data,
+            b"<P><A>1</A></P>"
+        );
     }
 }

@@ -31,6 +31,8 @@ trong một phase, và việc *sinh lại* XML từ mô hình luôn có rủi ro
   không được nằm lại trong tệp đã lưu. Khi lưu, quan hệ mà markup *từng* gọi tên và nay không gọi nữa bị bỏ, rồi bỏ mọi part không
   còn đường dẫn tới (`bo_opc::links`). Part không ai dùng hoặc không hiểu ngay từ lúc mở thì giữ nguyên. Hoàn tác không bị ảnh
   hưởng: package nguồn và media vẫn ở trong bộ nhớ của phiên.
+  Quy tắc áp dụng cho cả `.pptx` và `.xlsx` (`as_read` của mô hình ghi những gì đã thừa lúc mở; `.xlsx` thêm cache pivot/slicer và ảnh
+  trong ô); ảnh xem trước (`docProps/thumbnail`) và danh sách tiêu đề trong `docProps/app.xml` bị bỏ khi nội dung chúng cho thấy đã đổi.
 
 ## Phương án đã loại
 - DOM XML đầy đủ (giữ cây XML làm mô hình): mỗi thao tác chỉnh sửa phải đồng bộ hai biểu diễn, phức tạp và chậm.

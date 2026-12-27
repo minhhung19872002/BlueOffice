@@ -54,6 +54,7 @@ pub mod slicer;
 pub mod sparkline;
 mod styles;
 mod threaded;
+mod unused;
 pub mod timeline;
 mod validation;
 mod write;

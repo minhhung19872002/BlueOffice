@@ -5290,7 +5290,6 @@ function EditorInner({
     closeDocument,
     fail,
     i18nInstance,
-    loaded,
     printLayoutPdf,
     pictureHub,
     objectHub,

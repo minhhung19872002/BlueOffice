@@ -1337,8 +1337,12 @@ test('Border painter paints the cells it reaches', async ({ page }) => {
   expect((await shot()).equals(still)).toBe(true);
 
   // A click on a line draws that line only, and the sampler takes the pen of a line clicked.
-  const caret = (await page.getByTestId('caret').boundingBox())!;
-  const at = { x: caret.x + 40, y: caret.y + caret.height + 1 };
+  // The line is where the text of the next row begins.
+  const caret = page.getByTestId('caret');
+  const first = (await caret.boundingBox())!;
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await caret.boundingBox())!.y).toBeGreaterThan(first.y);
+  const at = { x: first.x + 40, y: (await caret.boundingBox())!.y - 1 };
   await page.getByTestId('table-pen-size').click();
   await page.getByTestId('table-pen-size-panel').locator('[data-choice="24"]').click();
   await page.mouse.click(at.x, at.y);

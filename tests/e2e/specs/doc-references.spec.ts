@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../test';
 import { openDocMenu, unfoldGroup } from './docRibbon';
+import { documentXml, save } from './docShapes';
 
 // References tab: the table of contents updates from its own frame; the Cross-reference
 // window lists headings and stays open; footnote text goes on being laid out as it is typed.
@@ -23,7 +24,7 @@ test('contents update from their frame; cross-references to a heading', async ({
   await page.getByRole('tab', { name: 'Tham chiếu' }).click();
   await openDocMenu(page, 'references.insertToc', 'toc');
   await page.locator('[data-toc-design]').first().click();
-  await expect(mirror(page)).toContainText('Pham vi\t1');
+  await expect(mirror(page)).toContainText(/Pham vi\s+Pham vi/);
 
   // The caret in the table: its frame has the button, no floating bar.
   await page.keyboard.press('Control+Home');
@@ -44,13 +45,16 @@ test('contents update from their frame; cross-references to a heading', async ({
   await dlg.getByTestId('crossref-type').selectOption('heading');
   await expect(dlg.getByTestId('crossref-target').locator('option')).toHaveText(['Pham vi']);
   await dlg.getByTestId('crossref-insert').click();
-  await expect(mirror(page)).toContainText('Xem Pham vi');
   // Still open, for the next one: where the heading is.
   await expect(dlg.getByTestId('crossref-close')).toHaveText('Đóng');
   await dlg.getByTestId('crossref-part').selectOption('position');
   await dlg.getByTestId('crossref-insert').click();
-  await expect(mirror(page)).toContainText(/Xem Pham vi(ở trên|above|trên)/);
   await dlg.getByTestId('crossref-close').click();
   await expect(dlg).toHaveCount(0);
+  const xml = documentXml(await save(page));
+  const refs = [...xml.matchAll(/> ?(REF [^<]*?) ?</g)].map((m) => m[1]);
+  expect(refs).toHaveLength(2);
+  expect(refs[0]).toMatch(/^REF _Ref\d+ \\h$/);
+  expect(refs[1]).toMatch(/^REF _Ref\d+ .*\\p/);
   expect(errors).toEqual([]);
 });

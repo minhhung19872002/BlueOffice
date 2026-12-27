@@ -941,6 +941,7 @@ fn node(
                 adjust,
                 vacant: false,
                 drawing: None,
+                chart: None,
             };
             if let Some(fonts) = fonts.as_deref_mut().filter(|_| only_equation(&shape)) {
                 // Drawn as a chart is, for programs that do not show equations.

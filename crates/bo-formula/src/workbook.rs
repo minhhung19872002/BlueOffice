@@ -17,7 +17,7 @@
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use crate::ast::Expr;
 use crate::cellstore::{Blocks, CellStore};
@@ -285,9 +285,11 @@ pub struct Workbook {
     /// Cells (re)calculated by the last [`Workbook::recalculate`].
     recalculated: Vec<CellId>,
     /// Materialized large areas, valid during one recalculation pass.
-    area_cache: RwLock<FxHashMap<Area, Arc<Array>>>,
+    area_cache: AreaCache<Array>,
     /// Exact-match indexes of lookup vectors, valid during one recalculation pass.
-    index_cache: RwLock<FxHashMap<Area, Arc<ExactIndex>>>,
+    index_cache: AreaCache<ExactIndex>,
+    /// Areas searched by a criterion in this pass.
+    searched: Mutex<FxHashSet<Area>>,
     /// Decimal places numbers of a cell are rounded to when read ("precision
     /// as displayed", §18.2.2 calcPr `fullPrecision`).
     round_to: FxHashMap<CellId, i32>,
@@ -334,6 +336,7 @@ impl Workbook {
             recalculated: Vec::new(),
             area_cache: RwLock::new(FxHashMap::default()),
             index_cache: RwLock::new(FxHashMap::default()),
+            searched: Mutex::default(),
             round_to: FxHashMap::default(),
             web_cached: FxHashSet::default(),
             graph_version: 0,
@@ -1839,6 +1842,9 @@ impl Workbook {
         if let Ok(mut c) = self.index_cache.write() {
             c.clear();
         }
+        if let Ok(mut c) = self.searched.lock() {
+            c.clear();
+        }
     }
 
     /// Marks (or unmarks) formula cells as waiting to be computed in this pass (the
@@ -2777,25 +2783,10 @@ impl CellProvider for RecalcView<'_> {
         if !self.cache {
             return None;
         }
-        if let Some(a) = self.wb.area_cache.read().ok()?.get(area) {
-            return Some(a.clone());
-        }
-        // Only areas whose cells are all final in this pass can be cached.
-        let mut data = Vec::with_capacity(area.size() as usize);
-        for r in area.r1..=area.r2 {
-            for c in area.c1..=area.c2 {
-                let id = CellId::new(area.sheet, r, c);
-                if self.check_pending && self.wb.is_pending(id) {
-                    return None;
-                }
-                data.push(self.wb.read(id));
-            }
-        }
-        let arr = Arc::new(Array::new(area.rows() as usize, area.cols() as usize, data));
-        if let Ok(mut c) = self.wb.area_cache.write() {
-            c.insert(*area, arr.clone());
-        }
-        Some(arr)
+        cached(&self.wb.area_cache, area, || {
+            let data = self.final_values(area)?;
+            Some(Array::new(area.rows() as usize, area.cols() as usize, data))
+        })
     }
 
     fn stored_cells(&self, area: &Area) -> Option<Vec<(u32, u32)>> {
@@ -2821,10 +2812,22 @@ impl CellProvider for RecalcView<'_> {
         if !self.cache {
             return None;
         }
-        if let Some(ix) = self.wb.index_cache.read().ok()?.get(area) {
-            return Some(ix.clone());
+        cached(&self.wb.index_cache, area, || {
+            Some(ExactIndex::build(&self.final_values(area)?))
+        })
+    }
+
+    fn criteria_index(&self, area: &Area) -> Option<Arc<ExactIndex>> {
+        if !self.cache || self.wb.searched.lock().ok()?.insert(*area) {
+            return None;
         }
-        // Like `area_array`: only vectors whose cells are all final.
+        self.exact_index(area)
+    }
+}
+
+impl RecalcView<'_> {
+    /// The values of an area, row by row; `None` when one is not final in this pass yet.
+    fn final_values(&self, area: &Area) -> Option<Vec<Value>> {
         let mut data = Vec::with_capacity(area.size() as usize);
         for r in area.r1..=area.r2 {
             for c in area.c1..=area.c2 {
@@ -2835,12 +2838,32 @@ impl CellProvider for RecalcView<'_> {
                 data.push(self.wb.read(id));
             }
         }
-        let ix = Arc::new(ExactIndex::build(data.iter()));
-        if let Ok(mut c) = self.wb.index_cache.write() {
-            c.insert(*area, ix.clone());
-        }
-        Some(ix)
+        Some(data)
     }
+}
+
+/// What is made of an area once per pass; `None` until it is there.
+type Slot<T> = Arc<Mutex<Option<Arc<T>>>>;
+
+type AreaCache<T> = RwLock<FxHashMap<Area, Slot<T>>>;
+
+/// The entry of `area`, made by `build` the first time. Threads that ask for the same area
+/// wait for the one that makes it; `build` reads cells only.
+fn cached<T>(
+    cache: &AreaCache<T>,
+    area: &Area,
+    build: impl FnOnce() -> Option<T>,
+) -> Option<Arc<T>> {
+    let known = cache.read().ok()?.get(area).cloned();
+    let slot = match known {
+        Some(s) => s,
+        None => cache.write().ok()?.entry(*area).or_default().clone(),
+    };
+    let mut slot = slot.lock().ok()?;
+    if slot.is_none() {
+        *slot = build().map(Arc::new);
+    }
+    slot.clone()
 }
 
 /// Most cells one formula spills over (as many as `SEQUENCE` and `MAKEARRAY` return).

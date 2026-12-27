@@ -1290,3 +1290,38 @@ fn objects_at_the_top_of_a_page() {
         assert!(at.0 == 1 && near(at.1, top + 65.0), "{mode} {at:?}");
     }
 }
+
+/// Text pushed down by an object of a later paragraph takes the objects it does not flow
+/// around with it (layout round 19).
+#[test]
+fn objects_without_wrapping_follow_their_paragraph() {
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for mode in [14, 15] {
+        let band = text_box((0.0, -12.0), (100.0, 40.0), Wrap::TopAndBottom, false);
+        let free = text_box((0.0, 0.0), (100.0, 20.0), Wrap::None, false);
+        let l = lay(
+            vec![
+                plain("first"),
+                plain("above"),
+                Block::Paragraph(para("body", vec![band, free])),
+            ],
+            mode,
+        );
+        assert!(near(starts(&l, "above")[0].1, top + 52.0), "{mode}");
+        let body = starts(&l, "body")[0].1;
+        let mut tops: Vec<f32> = l.pages[0]
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                PageItem::Shape { y, .. } => Some(*y),
+                _ => None,
+            })
+            .collect();
+        tops.sort_by(f32::total_cmp);
+        assert!(near(tops[0], top + 12.0), "{mode} {tops:?}");
+        assert!(
+            tops.iter().any(|y| near(*y, body)),
+            "{mode} {tops:?} {body}"
+        );
+    }
+}

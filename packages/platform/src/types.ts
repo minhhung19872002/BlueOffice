@@ -2747,6 +2747,8 @@ export interface SlideTextEdit {
 export interface SlideMathState {
   /** Shape id of the box. */
   id: number;
+  /** The table cell `[row, col]` it stands in. */
+  cell?: [number, number];
   /** Which equation of the box. */
   index: number;
   /** Slot path: `[structure, slot]` per level. */

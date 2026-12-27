@@ -947,6 +947,7 @@ version = "0.1.0"
 dependencies = [
  "bo-drawingml",
  "bo-layout",
+ "bo-math",
  "bo-model",
  "bo-model3d",
  "bo-opc",

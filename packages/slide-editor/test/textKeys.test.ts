@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Platform, SlideCommand, SlideEditResult } from '@blueoffice/platform';
 import { SlideController } from '../src/controller';
+import { nudgeCommand } from '../src/editing';
 import { insertsTab, moveByLine, typedChar } from '../src/textKeys';
 
 // "abcd " wraps before "ef", then the paragraph "gh".
@@ -85,5 +86,34 @@ describe('Ctrl+Y', () => {
     void ctrl.run({ cmd: 'undo' });
     await ctrl.redoOrRepeat();
     expect(seen).toEqual(['align', 'align', 'undo', 'redo']);
+  });
+});
+
+describe('keys pressed while the engine works', () => {
+  it('turn an object from the angle the key before leaves', async () => {
+    let rot = 30;
+    const selected = () => ({ selection: [{ rect: { cx: 100, cy: 100, rot } }] });
+    const engine = {
+      slideCommand: (c: SlideCommand) => {
+        if (c.cmd === 'transform' && c.transform.kind === 'rotate') {
+          const { x, y } = c.transform;
+          rot = Math.round((Math.atan2(x - 100, 100 - y) * 180) / Math.PI);
+        }
+        return Promise.resolve(selected());
+      },
+    };
+    const ctrl = new SlideController(
+      engine as unknown as Platform['engine'],
+      () => {},
+      (e) => {
+        throw e;
+      },
+    );
+    await ctrl.run({ cmd: 'state' });
+    const left = () =>
+      ctrl.runLate((r) => nudgeCommand('ArrowLeft', { alt: true }, r?.selection[0]?.rect));
+    void left();
+    await left();
+    expect(rot).toBe(0);
   });
 });

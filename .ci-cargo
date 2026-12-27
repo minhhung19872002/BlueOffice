@@ -1,0 +1,2 @@
+apps: doc sheet slide wd
+linux: test --workspace --exclude bo-desktop --no-fail-fast

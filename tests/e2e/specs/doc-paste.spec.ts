@@ -71,7 +71,7 @@ test('an equation alone is copied and pasted', async ({ page }) => {
   await page.keyboard.insertText('và ');
   await page.keyboard.press('Control+v');
   await expect(page.getByTestId('paste-options')).toBeVisible();
-  expect(times(await body(page), '<m:oMath>')).toBe(2);
+  expect(times(await body(page), '</m:oMath>')).toBe(2);
 });
 
 test('a picture alone is copied, cut and pasted', async ({ page }) => {

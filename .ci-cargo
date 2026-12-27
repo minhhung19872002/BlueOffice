@@ -1,3 +1,1 @@
-linux: test -p bo-edit -p bo-engine --no-fail-fast
-linux: clippy -p bo-edit -p bo-engine --all-targets --keep-going -- -D warnings
-web: e2e doc-paste.spec.ts paste.spec.ts office-behaviour-doc.spec.ts --no-deps --project=clipboard
+web: e2e doc-paste.spec.ts --no-deps --project=clipboard

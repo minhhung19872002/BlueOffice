@@ -983,6 +983,9 @@ impl PdfDocument {
             self.doc.max_id = self.doc.max_id.max(id.0);
         }
         self.saved(out.clone());
+        // The object streams of the file have numbers this document does not know: an object
+        // added later could take one of them. So the next save writes the whole file again.
+        self.edit.structural = opts.object_streams;
         Ok(out)
     }
 

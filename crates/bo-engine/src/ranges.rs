@@ -529,36 +529,27 @@ impl Engine {
 
     /// Clipboard of the ranges: their text one after the other; as plain text one per line.
     fn ranges_clip(&mut self, all: &[Selection], now: Option<i64>) -> crate::Result<ClipOut> {
-        let mut blocks: Vec<Block> = Vec::new();
+        let mut out = bo_edit::ClipBlocks::default();
         let mut text = Vec::new();
         for r in all {
             self.command_inner(Command::SetSelection { selection: *r }, now)?;
             let Some(s) = self.session.as_ref() else {
                 break;
             };
-            let c = s.copy();
-            text.push(c.text);
-            let mut next = serde_json::from_str::<Vec<Block>>(&c.internal)
-                .unwrap_or_default()
-                .into_iter();
+            let c = s.copied();
+            text.push(c.text());
+            let mut next = out.join(c).into_iter();
             // A range that ends inside a paragraph goes on in the next one's first.
-            match (blocks.last_mut(), next.next()) {
+            match (out.blocks.last_mut(), next.next()) {
                 (Some(Block::Paragraph(a)), Some(Block::Paragraph(b))) => a.runs.extend(b.runs),
-                (_, Some(b)) => blocks.push(b),
+                (_, Some(b)) => out.blocks.push(b),
                 (_, None) => {}
             }
-            blocks.extend(next);
+            out.blocks.extend(next);
         }
-        let html = self
-            .session
-            .as_ref()
-            .map(|s| bo_edit::html::to_html(s.doc(), &blocks))
-            .unwrap_or_default();
         Ok(ClipOut {
             text: text.join("\n"),
-            html,
-            internal: serde_json::to_string(&blocks).unwrap_or_default(),
-            png: None,
+            ..self.clip_out(&out)
         })
     }
 }

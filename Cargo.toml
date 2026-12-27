@@ -32,6 +32,7 @@ rustybuzz = "0.20"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "png-format"] }
 pdf-writer = "0.15"
 subsetter = "0.2"
+skrifa = "0.42"
 unicode-linebreak = "0.1"
 unicode-bidi = "0.3"
 unicode-normalization = "0.1"

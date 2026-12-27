@@ -84,14 +84,14 @@ test('pictures of the BlueDoc dialogs and a document made with them', async ({ p
   await page.keyboard.press('Enter');
   await step('table', async () => {
     await tab(page, 'Insert').click();
-    await insertDocTable(page);
+    await insertDocTable(page, 2, 3);
     for (const w of ['Name', 'Amount', 'Pear', '12', 'Apple', '7']) {
       await page.keyboard.insertText(w);
       await page.keyboard.press('Tab');
     }
     await page.keyboard.press('Shift+Tab');
     await tab(page, 'Table Design').click();
-    await page.getByTestId('table.styles-menu').or(page.getByTestId('table-looks')).first().click({ timeout: 8000 });
+    await page.getByTestId('table-styles').click({ timeout: 8000 });
     await page.waitForTimeout(500);
     await shot(page, 'table-gallery');
     await page.locator('[data-table-look="banner-accent1"]').click({ timeout: 8000 });

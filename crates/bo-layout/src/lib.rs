@@ -38,6 +38,7 @@ pub fn hyphenation_points(word: &str) -> Vec<usize> {
 mod incremental;
 mod markup;
 mod math;
+mod math_break;
 mod page;
 mod page_fill;
 mod paragraph;
@@ -63,7 +64,7 @@ pub use markup::{
 };
 pub use math::{
     layout_equation, layout_equation_slots, EquationGeometry, EquationGlyphs, EquationRun,
-    MathSlotBox,
+    MathLine, MathSlotBox,
 };
 pub use page::{
     border_items, border_items_around, border_lines, border_lines_around, border_width, ArtMotif,

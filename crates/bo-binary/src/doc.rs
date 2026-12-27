@@ -10,9 +10,10 @@ use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
 use crate::doc_fields::is_mark;
 use crate::doc_format::{apply_chp, apply_pap, Chp, Mark, Pap};
 use crate::doc_lists::{beside_level, Lists};
-use crate::doc_lost::{self, DocLost};
+use crate::doc_lost::DocLost;
 use crate::doc_review::{before_wall, prop_mark, Marks, Who};
 use crate::doc_section::sections;
+use crate::doc_shapes::Drawings;
 use crate::doc_styles::Stylesheet;
 use crate::doc_table::RowLook;
 use crate::{malformed, BinaryError, Cfb, Result};
@@ -77,7 +78,7 @@ fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)
         Vec::new()
     };
     let mut reader = Reader::new(&word, &table, data, &fib)?;
-    let mut lost = doc_lost::find(&fib);
+    let mut lost = BTreeSet::new();
     let mut doc = reader.document();
     lost.append(&mut reader.unread);
     if opts.convert_legacy_vietnamese {
@@ -97,6 +98,8 @@ pub(crate) struct Stories {
     pub headers: u32,
     pub comments: u32,
     pub endnotes: u32,
+    /// Of the text boxes of the main document.
+    pub boxes: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -141,6 +144,9 @@ pub(crate) mod fcl {
     pub const PLCFEND_TXT: usize = 47;
     pub const PLCF_FLD_EDN: usize = 48;
     pub const STTBF_RMARK: usize = 51;
+    pub const DGG_INFO: usize = 50;
+    pub const PLCF_TXBX_TXT: usize = 56;
+    pub const PLCF_HDR_TXBX_TXT: usize = 58;
     pub const PLF_LST: usize = 73;
     pub const PLF_LFO: usize = 74;
     /// Of FibRgFcLcb2002 (§2.5.8), after 93 and 15 pairs.
@@ -189,13 +195,14 @@ impl Fib {
                 headers: ccp(5),
                 comments: ccp(7),
                 endnotes: ccp(8),
+                boxes: ccp(9),
             },
             fc_lcb,
         })
     }
 
     /// Slice of the table stream for FibRgFcLcb entry `i` (empty if absent).
-    fn table_slice<'t>(&self, table: &'t [u8], i: usize) -> Result<&'t [u8]> {
+    pub(crate) fn table_slice<'t>(&self, table: &'t [u8], i: usize) -> Result<&'t [u8]> {
         match self.fc_lcb.get(i) {
             Some(&(fc, lcb)) if lcb > 0 => slice(table, fc as usize, lcb as usize),
             _ => Ok(&[]),
@@ -454,6 +461,7 @@ pub(crate) struct Reader {
     pub changes: HashMap<Who, i32>,
     /// Where locked fields end.
     pub locked: HashSet<usize>,
+    pub drawings: Drawings,
 }
 
 impl Reader {
@@ -506,6 +514,7 @@ impl Reader {
             authors: None,
             changes: HashMap::new(),
             locked: HashSet::new(),
+            drawings: Drawings::parse(word, table, fib),
         })
     }
 

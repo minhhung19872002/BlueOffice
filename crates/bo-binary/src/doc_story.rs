@@ -135,11 +135,13 @@ impl Reader {
                     Some(RunContent::Text(t)) => line.code(&t),
                     Some(RunContent::Tab) => line.code("\t"),
                     _ if c == 0x01 => line.form(self.form_data(&chp)),
+                    _ if c == 0x08 => line.shape(self.beside(chars, i - 1)),
                     _ => {}
                 },
                 _ => {
                     let item = match mark {
                         None if c == 0x01 => self.picture(&chp),
+                        None if c == 0x08 => self.beside(chars, i - 1),
                         None if c == 0x28 => Some(self.symbol(&mut chp)),
                         None => content(c, pair.then_some(next)),
                         mark => mark,

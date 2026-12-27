@@ -373,8 +373,8 @@ describe('SmartArt Design tab', () => {
     ]);
     expect(groups[3]?.items.map((i) => i.id)).toEqual(['smartart.reset', 'smartart.toShapes']);
     wrap(<div>{groups[1]?.items[0]?.render}</div>);
-    fireEvent.click(screen.getByTestId('smartart-layouts-strip-processVertical'));
-    expect(a.apply).toHaveBeenCalledWith({ layout: 'processVertical' });
+    fireEvent.click(screen.getByTestId('smartart-layouts-strip-cycleRadial'));
+    expect(a.apply).toHaveBeenCalledWith({ layout: 'cycleRadial' });
     fireEvent.click(screen.getByTestId('smartart-layouts'));
     const cycle = screen.getByTestId('smartart-gallery-cycle');
     fireEvent.pointerEnter(cycle);

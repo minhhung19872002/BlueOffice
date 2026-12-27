@@ -1088,7 +1088,7 @@ mod tests {
             &mut back,
             &json!({"cmd": "smartArtInfo", "sheet": 0, "index": 0}),
         );
-        assert_eq!(i["layout"], "pictureStrip");
+        assert_eq!(i["layout"], Layout::ALL.last().unwrap().name());
         assert_eq!(i["items"], items(&[("Tâm", 0), ("A", 0), ("B", 0)]));
     }
 
@@ -1300,7 +1300,7 @@ mod tests {
             &mut e,
             &json!({"cmd": "smartArtPreviews", "colors": "gray"}),
         );
-        assert_eq!(p["previews"].as_array().unwrap().len(), 17);
+        assert_eq!(p["previews"].as_array().unwrap().len(), 27);
     }
 
     const FILE_COLORS: &str = r#"<dgm:colorsDef xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" uniqueId="urn:example/colors/test1"><dgm:styleLbl name="node1"><dgm:fillClrLst meth="repeat"><a:srgbClr val="AA1122"/><a:srgbClr val="11AA22"/></dgm:fillClrLst></dgm:styleLbl></dgm:colorsDef>"#;

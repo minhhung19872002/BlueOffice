@@ -16,7 +16,7 @@ async function newDeck(page: Page) {
   await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
   await page.goto('/slide');
   await page.getByTestId('new-presentation').click();
-  await expect(page.getByTestId('slide-status')).toHaveText('Slide 1 / 1');
+  await expect(page.getByTestId('slide-status')).toHaveText('Slide 1 of 1');
   await expect(page.getByTestId('slide-overlay')).toBeVisible();
 }
 

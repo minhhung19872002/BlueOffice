@@ -2078,6 +2078,9 @@ pub struct Slicer {
     pub style: Option<String>,
     /// `slicer/@rowHeight` in EMU.
     pub row_height: Option<i64>,
+    /// `slicer/@showCaption="0"`: the header is hidden.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_caption: bool,
     /// Anchor cells of the drawing frame (§20.5.2.33).
     pub from: CellRef,
     /// End anchor cell.

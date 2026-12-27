@@ -2336,10 +2336,11 @@ fn draw_body(
         .first()
         .is_some_and(|(p, _)| p.kind == ChartKind::Surface);
     // The value axis of a surface, whose divisions are the bands of the legend.
-    let bands = plots
-        .first()
-        .filter(|_| surface)
-        .map(|(p, s)| three_d::surface_scale(p, s, &chart.axes, h, font));
+    let listed = matches!(chart.legend.as_deref(), Some("b" | "t")) && !chart.legend_overlay;
+    let bands = plots.first().filter(|_| surface).map(|(p, s)| {
+        let high = h - top - if listed { 23.0 } else { 0.0 };
+        three_d::surface_scale(p, s, &chart.axes, high, font)
+    });
     let ex = plots
         .first()
         .filter(|(p, _)| p.kind.is_ex())

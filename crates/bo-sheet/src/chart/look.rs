@@ -7,7 +7,7 @@ use super::{fmt_num, Align, ColorFn, LabelFn, AXIS, GRID};
 use crate::numfmt::Locale;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
 use bo_model::sheet::ChartColor;
-use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
+use bo_render::{Command, Paint, PathSeg, Rgba, Stroke};
 
 /// EMU per point.
 const EMU_PT: f64 = 12_700.0;

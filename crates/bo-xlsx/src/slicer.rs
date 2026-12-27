@@ -213,6 +213,7 @@ pub(crate) fn read_slicers(
                     .unwrap_or(1),
                 style: s.attr("style").map(str::to_owned),
                 row_height: s.attr("rowHeight").and_then(|v| v.parse().ok()),
+                hide_caption: matches!(s.attr("showCaption"), Some("0" | "false")),
                 from,
                 to,
                 cache_part: cache.part.clone(),

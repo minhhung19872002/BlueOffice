@@ -469,6 +469,38 @@ fn negative_sizes_are_ignored() {
     assert_eq!(ws.rows[&1].height, Some(0.0));
 }
 
+/// §18.3.1.40: the reference marks the other cells of a volatile array with an empty `f`; they hold
+/// results, and a formula there would block the spill.
+#[test]
+fn an_empty_formula_element_is_not_a_formula() {
+    let mut p = Package::read(&fixture(), &Limits::default()).unwrap();
+    let xml = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="E1"><f t="array" aca="1" ref="E1:E2" ca="1">_xlfn.SEQUENCE(2)</f><v>1</v></c></row><row r="2"><c r="E2"><f ca="1"/><v>2</v></c></row></sheetData></worksheet>"#;
+    p.put_part("/xl/worksheets/sheet2.xml", xml.as_bytes().to_vec());
+    let wb = read_xlsx(&p.write().unwrap()).unwrap();
+    let cell = |r: u32| &wb.sheets[1].cells[&(r, 4)];
+    assert!(cell(0).formula.is_some());
+    assert!(cell(1).formula.is_none());
+    assert_eq!(cell(1).value, CellValue::Number(2.0));
+}
+
+/// A workbook without a styles part (§18.8.39) is saved with the usual one: the reference refuses a
+/// style sheet with no cell format.
+#[test]
+fn a_workbook_without_styles_gets_the_default_ones() {
+    let mut p = Package::read(&fixture(), &Limits::default()).unwrap();
+    let mut rels = p.relationships("/xl/workbook.xml").unwrap();
+    rels.retain(|r| !r.rel_type.ends_with("/styles"));
+    p.set_relationships("/xl/workbook.xml", &rels);
+    p.remove_part("/xl/styles.xml");
+    let wb = read_xlsx(&p.write().unwrap()).unwrap();
+    assert_eq!(wb.styles.cell_xfs.len(), 1);
+    let saved = Package::read(&write_xlsx(&wb).unwrap(), &Limits::default()).unwrap();
+    let xml = String::from_utf8(saved.part("/xl/styles.xml").unwrap().data.clone()).unwrap();
+    for list in ["fonts", "borders", "cellStyleXfs", "cellXfs"] {
+        assert!(xml.contains(&format!("<{list} count=\"1\">")), "{xml}");
+    }
+}
+
 #[test]
 fn missing_workbook_is_an_error() {
     let p = Package::new();

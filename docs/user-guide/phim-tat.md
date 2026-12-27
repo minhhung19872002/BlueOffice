@@ -85,6 +85,9 @@ khác lấy từ tên tab và tên lệnh nên thay đổi theo ngôn ngữ giao
 | `Ctrl+B`       | **Đậm**              |
 | `Ctrl+I`       | **Nghiêng**          |
 | `Ctrl+U`       | **Gạch chân**        |
+| `Ctrl+Shift+D` | **Gạch chân đôi**    |
+| `Ctrl+Shift+A` | **Chữ hoa toàn bộ**  |
+| `Ctrl+Shift+K` | **Chữ hoa nhỏ**      |
 | `Ctrl+=`       | **Chỉ số dưới**      |
 | `Ctrl+Shift+=` | **Chỉ số trên**      |
 | `Ctrl+]`       | Tăng cỡ chữ 1 pt     |
@@ -118,6 +121,7 @@ khác lấy từ tên tab và tên lệnh nên thay đổi theo ngôn ngữ giao
 | Phím             | Lệnh                            |
 | ---------------- | ------------------------------- |
 | `Ctrl+Enter`     | **Ngắt trang**                  |
+| `Ctrl+Shift+Enter` | **Ngắt cột**                  |
 | `Shift+Enter`    | Xuống dòng trong cùng một đoạn  |
 | `Alt+=`          | **Phương trình**                |
 | `Ctrl+Alt+F`     | **Chèn chú thích cuối trang**   |

@@ -41,11 +41,17 @@ fn dims(data: &Node) -> Vec<Dim> {
                 .iter()
                 .filter(|l| l.name == "lvl")
                 .map(|l| {
-                    let n = l
-                        .attr("ptCount")
-                        .and_then(|v| v.trim().parse::<usize>().ok())
-                        .unwrap_or(0)
-                        .min(100_000);
+                    let declared = l.attr("ptCount").and_then(|v| v.trim().parse().ok());
+                    let declared = declared.unwrap_or(0usize).min(100_000);
+                    let last = l
+                        .children
+                        .iter()
+                        .filter(|p| p.name == "pt")
+                        .filter_map(|p| p.attr("idx")?.trim().parse::<usize>().ok())
+                        .filter(|i| *i < declared)
+                        .max()
+                        .map_or(0, |i| i + 1);
+                    let n = crate::chart::point_count(declared, last);
                     let mut v = vec![None; n];
                     for p in l.children.iter().filter(|p| p.name == "pt") {
                         if let Some(i) = p.attr("idx").and_then(|i| i.trim().parse::<usize>().ok())
@@ -91,6 +97,8 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
         .map(text_of)
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty());
+    // A title without text is there with the application's words.
+    out.auto_title = out.title.is_none() && chart.child("title").is_some();
     out.legend = chart
         .child("legend")
         .map(|l| l.attr("pos").unwrap_or("t").to_owned());
@@ -235,6 +243,8 @@ pub(crate) fn parse_chartex(dom: &Node, raw: &[u8], part: &str) -> Option<Chart>
     out.plots = vec![plot];
     // Chart space and plot area shape / text properties (the same elements as a c:chartSpace).
     out.format = cf::read_format(dom, chart);
+    // Not an element of [MS-ODRAWXML] 2.24 chartSpace.
+    out.format.rounded = false;
     out.format.data_labels = labels;
     Some(out)
 }
@@ -374,6 +384,8 @@ pub fn chartex_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
             escape(t)
         );
         out.push_str("</cx:title>");
+    } else if chart.auto_title {
+        out.push_str("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"/>");
     }
     out.push_str("<cx:plotArea><cx:plotAreaRegion>");
     let layout = match kind {

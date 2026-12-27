@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 
 // CORE-UI-005: customise the ribbon and the Quick Access Toolbar; kept per user, exported and
 // imported as one file.

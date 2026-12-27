@@ -353,3 +353,21 @@
 .chartLooks > button:focus-visible {
   outline: 2px solid var(--bo-accent);
 }
+
+.variant {
+  box-sizing: border-box;
+  display: grid;
+  align-content: space-between;
+  justify-items: start;
+  width: 72px;
+  height: 44px;
+  padding: 3px 5px;
+  border: 1px solid var(--bo-border);
+  font-size: 14px;
+}
+
+.variants {
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  gap: 4px;
+}

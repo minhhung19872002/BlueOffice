@@ -3,6 +3,8 @@ import type {
   ChartTemplate,
   SlideChartData,
   SlideChartKind,
+  SlideComboKind,
+  SlideComboSeries,
   SlideLegend,
 } from '@blueoffice/platform';
 import {
@@ -16,8 +18,9 @@ import {
 } from '@blueoffice/ui';
 import { useEffect, useMemo, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import styles from './ChartDialog.module.css';
-import { ChartKindIcon, TemplatesIcon } from './ChartKindIcon';
-import { newChartDraft } from './chartDraft';
+import { ChartKindIcon, RecentIcon, TemplatesIcon } from './ChartKindIcon';
+import { COMBO_KINDS, comboPreset, newChartDraft } from './chartDraft';
+import { recentCharts, rememberChart } from './recentCharts';
 
 /** The kinds as the dialog lists them: a category and its kinds, its first one the default. */
 export const CHART_GROUPS = [
@@ -31,17 +34,36 @@ export const CHART_GROUPS = [
       'stackedColumn3D',
       'percentColumn3D',
       'column3D',
-      'cylinder3D',
-      'cone3D',
-      'pyramid3D',
     ],
   ],
-  ['line', ['line', 'stackedLine', 'percentLine', 'line3D']],
-  ['pie', ['pie', 'pie3D', 'pieOfPie', 'barOfPie', 'doughnut', 'explodedPie', 'explodedPie3D']],
+  [
+    'line',
+    [
+      'line',
+      'stackedLine',
+      'percentLine',
+      'lineMarker',
+      'stackedLineMarker',
+      'percentLineMarker',
+      'line3D',
+    ],
+  ],
+  ['pie', ['pie', 'pie3D', 'pieOfPie', 'barOfPie', 'doughnut']],
   ['bar', ['bar', 'stackedBar', 'percentBar', 'bar3D', 'stackedBar3D', 'percentBar3D']],
   ['area', ['area', 'stackedArea', 'percentArea', 'area3D', 'stackedArea3D', 'percentArea3D']],
+  [
+    'scatter',
+    [
+      'scatter',
+      'scatterSmoothMarker',
+      'scatterSmooth',
+      'scatterLinesMarker',
+      'scatterLines',
+      'bubble',
+    ],
+  ],
   ['stock', ['stock', 'stockUpDown', 'stockVolume', 'stockVolumeUpDown']],
-  ['surface', ['surface3D', 'surface']],
+  ['surface', ['surface3D', 'surfaceWireframe3D', 'surface']],
   ['radar', ['radar', 'radarMarker', 'radarFilled']],
   ['treemap', ['treemap']],
   ['sunburst', ['sunburst']],
@@ -49,13 +71,36 @@ export const CHART_GROUPS = [
   ['boxWhisker', ['boxWhisker']],
   ['waterfall', ['waterfall']],
   ['funnel', ['funnel']],
+  ['combo', ['combo', 'comboSecondary', 'comboAreaColumn', 'comboCustom']],
 ] as const satisfies readonly (readonly [string, readonly SlideChartKind[]])[];
 
-export const CHART_KINDS: SlideChartKind[] = CHART_GROUPS.flatMap(([, kinds]) => [...kinds]);
+type Group = (typeof CHART_GROUPS)[number][0];
+
+/** Kinds of a group in a row of their own: other solids, slices pulled out. */
+const MORE_KINDS: Partial<Record<Group, readonly SlideChartKind[]>> = {
+  column: ['cylinder3D', 'cone3D', 'pyramid3D'],
+  pie: ['explodedPie', 'explodedPie3D'],
+};
+
+export const CHART_KINDS: SlideChartKind[] = CHART_GROUPS.flatMap(([g, kinds]) => [
+  ...kinds,
+  ...(MORE_KINDS[g] ?? []),
+]);
 
 const groupOf = (kind: SlideChartKind) =>
-  CHART_GROUPS.find(([, kinds]) => (kinds as readonly SlideChartKind[]).includes(kind)) ??
-  CHART_GROUPS[0];
+  CHART_GROUPS.find(
+    ([g, kinds]) =>
+      (kinds as readonly SlideChartKind[]).includes(kind) || MORE_KINDS[g]?.includes(kind),
+  ) ?? CHART_GROUPS[0];
+/** What a series of a combination can be. */
+const SERIES_KINDS: readonly SlideComboKind[] = [
+  'column',
+  'stackedColumn',
+  'line',
+  'lineMarker',
+  'area',
+  'stackedArea',
+];
 const LEGENDS: SlideLegend[] = ['none', 'r', 'b', 't', 'l'];
 /** Largest grid cells can be pasted into. */
 const MAX_ROWS = 1000;
@@ -64,6 +109,8 @@ const MAX_SERIES = 100;
 /** What the chart windows start from and give back. */
 export interface ChartDraft {
   kind: SlideChartKind;
+  /** Types and axes of the series of a combination. */
+  combo?: SlideComboSeries[] | null;
   title: string;
   legend: SlideLegend;
   data: SlideChartData;
@@ -122,6 +169,75 @@ export interface ChartDialogProps {
   onApply: (draft: ChartDraft) => void;
   /** Draws the chart a draft describes, as an SVG (engine `chartPreview`). */
   preview?: (draft: ChartDraft) => Promise<string | null>;
+  /** The data window stays open beside the document, whose commands go on working. */
+  modeless?: boolean;
+  /** Gets how to read what the data window holds at the moment; `null` once it is gone. */
+  onDraft?: (read: (() => ChartDraft) | null) => void;
+}
+
+/** The type and the axis of each series of a combination. */
+function ComboSeriesTable({
+  names,
+  combo,
+  onChange,
+}: {
+  names: string[];
+  combo: SlideComboSeries[];
+  onChange: (combo: SlideComboSeries[]) => void;
+}) {
+  const { t } = useTranslation();
+  const set = (i: number, patch: Partial<SlideComboSeries>) =>
+    onChange(combo.map((c, j) => (i === j ? { ...c, ...patch } : c)));
+  const primary = combo.filter((c) => !c.secondary).length;
+  return (
+    <div className={styles.comboWrap}>
+      <table className={styles.combo} data-testid="chart-combo">
+        <caption>{t('slideEditor.comboHint')}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{t('slideEditor.comboSeriesName')}</th>
+            <th scope="col">{t('slideEditor.comboType')}</th>
+            <th scope="col">{t('slideEditor.comboSecondaryAxis')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {combo.map((c, i) => {
+            const name = names[i] ?? '';
+            return (
+              <tr key={i}>
+                <th scope="row">{name}</th>
+                <td>
+                  <select
+                    aria-label={t('slideEditor.comboTypeOf', { name })}
+                    data-testid={`chart-combo-kind-${i}`}
+                    value={c.kind}
+                    onChange={(e) => set(i, { kind: e.target.value as SlideComboKind })}
+                  >
+                    {SERIES_KINDS.map((k) => (
+                      <option key={k} value={k}>
+                        {t(`slideEditor.chartKinds.${k}`)}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  {/* One series at least stays on the primary axis. */}
+                  <input
+                    type="checkbox"
+                    aria-label={t('slideEditor.comboSecondaryOf', { name })}
+                    data-testid={`chart-combo-axis-${i}`}
+                    checked={c.secondary}
+                    disabled={!c.secondary && primary < 2}
+                    onChange={(e) => set(i, { secondary: e.target.checked })}
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 /** Which chart to insert: the kinds on the left, their variants on top, the chart itself below. */
@@ -135,16 +251,34 @@ function ChartTypeDialog({
   const { t } = useTranslation();
   const [kind, setKind] = useState(initial.kind);
   const [group, groupKinds] = groupOf(kind);
+  const more = MORE_KINDS[group];
   const [templates, setTemplates] = useState(() => loadChartTemplates<ChartTemplate>());
-  // The Templates page: open, and the template picked there.
-  const [byTemplate, setByTemplate] = useState(false);
+  const [recent] = useState(() => recentCharts(CHART_KINDS));
+  // The page: the kinds of a group, the ones used last or the templates (and the one picked there).
+  const [page, setPage] = useState<'kinds' | 'recent' | 'templates'>('kinds');
   const [name, setName] = useState<string | null>(null);
-  const template = (byTemplate && templates.find((x) => x.name === name)) || null;
+  const template = (page === 'templates' && templates.find((x) => x.name === name)) || null;
+  // The types of the series of a combination of one's own.
+  const [own, setOwn] = useState<SlideComboSeries[] | null>(initial.combo ?? null);
   const draft = useMemo<ChartDraft>(() => {
     const shown = (template?.kind as SlideChartKind | undefined) ?? kind;
-    if (mode !== 'insert') return { ...initial, kind: shown, template };
-    return { ...newChartDraft(t, shown), template };
-  }, [initial, kind, mode, t, template]);
+    const base = mode === 'insert' ? newChartDraft(t, shown) : { ...initial, kind: shown };
+    const n = base.data.series.length;
+    const combo =
+      shown !== 'comboCustom'
+        ? COMBO_KINDS.includes(shown)
+          ? comboPreset(shown, n)
+          : null
+        : own?.length === n
+          ? own
+          : comboPreset(shown, n);
+    return { ...base, combo, template };
+  }, [initial, kind, mode, own, t, template]);
+  const pick = (k: SlideChartKind) => {
+    // A combination of one's own starts from the one shown.
+    if (k === 'comboCustom' && draft.combo) setOwn(draft.combo);
+    setKind(k);
+  };
 
   const [svg, setSvg] = useState<string | null>(null);
   useEffect(() => {
@@ -158,9 +292,43 @@ function ChartTypeDialog({
     };
   }, [draft, preview]);
 
-  const apply = () => onApply(draft);
+  // Nothing is chosen on an empty page of recent charts.
+  const nothing = page === 'recent' && !recent.includes(kind);
+  const apply = () => {
+    if (nothing) return;
+    if (!template) rememberChart(draft.kind, CHART_KINDS);
+    onApply(draft);
+  };
   const kindName = t(`slideEditor.chartKinds.${draft.kind}`);
   const title = mode === 'insert' ? t('slideEditor.insertChart') : t('slideObject.changeType');
+  const tiles = (kinds: readonly SlideChartKind[], label: string, testId?: string) => (
+    <div
+      className={styles.kinds}
+      role="radiogroup"
+      aria-label={label}
+      data-testid={testId}
+      data-value={testId && kind}
+    >
+      {kinds.map((k) => (
+        <label
+          key={k}
+          data-on={k === kind || undefined}
+          title={t(`slideEditor.chartKinds.${k}`)}
+          onDoubleClick={apply}
+        >
+          <input
+            type="radio"
+            name="chart-kind"
+            data-testid={`chart-kind-${k}`}
+            aria-label={t(`slideEditor.chartKinds.${k}`)}
+            checked={k === kind}
+            onChange={() => pick(k)}
+          />
+          <ChartKindIcon kind={k} />
+        </label>
+      ))}
+    </div>
+  );
   return (
     <Dialog
       open
@@ -173,6 +341,7 @@ function ChartTypeDialog({
           onOk={apply}
           onCancel={onClose}
           testId="chart-ok"
+          okDisabled={nothing}
           ok={t('slideEditor.ok')}
           cancel={t('slideEditor.cancel')}
         />
@@ -180,29 +349,43 @@ function ChartTypeDialog({
     >
       <div className={styles.types}>
         <div className={styles.groups} role="radiogroup" aria-label={t('slideEditor.chartType')}>
-          <label data-on={byTemplate || undefined}>
+          <label data-on={page === 'recent' || undefined}>
+            <input
+              type="radio"
+              name="chart-group"
+              data-testid="chart-group-recent"
+              checked={page === 'recent'}
+              onChange={() => {
+                setPage('recent');
+                if (recent[0]) setKind(recent[0]);
+              }}
+            />
+            <RecentIcon />
+            {t('slideEditor.chartGroups.recent')}
+          </label>
+          <label data-on={page === 'templates' || undefined}>
             <input
               type="radio"
               name="chart-group"
               data-testid="chart-group-templates"
-              checked={byTemplate}
-              onChange={() => setByTemplate(true)}
+              checked={page === 'templates'}
+              onChange={() => setPage('templates')}
             />
             <TemplatesIcon />
             {t('chartDesign.templatesPage')}
           </label>
           {CHART_GROUPS.map(([g, kinds]) => {
-            const on = !byTemplate && g === group;
+            const on = page === 'kinds' && g === group;
             return (
               <label key={g} data-on={on || undefined}>
                 <input
                   type="radio"
                   name="chart-group"
                   data-testid={`chart-group-${g}`}
-                  data-autofocus={(g === group && !byTemplate) || undefined}
+                  data-autofocus={on || undefined}
                   checked={on}
                   onChange={() => {
-                    setByTemplate(false);
+                    setPage('kinds');
                     setKind(kinds[0]);
                   }}
                 />
@@ -213,7 +396,7 @@ function ChartTypeDialog({
           })}
         </div>
         <div className={styles.kindSide}>
-          {byTemplate ? (
+          {page === 'templates' ? (
             <div className={styles.templates}>
               <ChartTemplateList
                 templates={templates}
@@ -231,37 +414,29 @@ function ChartTypeDialog({
                 }}
               />
             </div>
+          ) : page === 'recent' ? (
+            <>
+              <p className={styles.hint}>
+                {t(recent.length ? 'slideEditor.chartRecentHint' : 'slideEditor.chartRecentEmpty')}
+              </p>
+              {tiles(recent, t('slideEditor.chartGroups.recent'), 'chart-kind')}
+            </>
           ) : (
-            <div
-              className={styles.kinds}
-              role="radiogroup"
-              aria-label={t(`slideEditor.chartGroups.${group}`)}
-              data-testid="chart-kind"
-              data-value={kind}
-            >
-              {groupKinds.map((k) => (
-                <label
-                  key={k}
-                  data-on={k === kind || undefined}
-                  title={t(`slideEditor.chartKinds.${k}`)}
-                  onDoubleClick={apply}
-                >
-                  <input
-                    type="radio"
-                    name="chart-kind"
-                    data-testid={`chart-kind-${k}`}
-                    aria-label={t(`slideEditor.chartKinds.${k}`)}
-                    checked={k === kind}
-                    onChange={() => setKind(k)}
-                  />
-                  <ChartKindIcon kind={k} />
-                </label>
-              ))}
-            </div>
+            <>
+              {tiles(groupKinds, t(`slideEditor.chartGroups.${group}`), 'chart-kind')}
+              {more && (
+                <details className={styles.more} open={more.includes(kind) || undefined}>
+                  <summary data-testid="chart-more-kinds">
+                    {t('slideEditor.chartMoreKinds')}
+                  </summary>
+                  {tiles(more, t('slideEditor.chartMoreKinds'))}
+                </details>
+              )}
+            </>
           )}
-          <h3 className={styles.kindName}>{kindName}</h3>
+          <h3 className={styles.kindName}>{!nothing && kindName}</h3>
           <div className={styles.preview} data-testid="chart-preview" onDoubleClick={apply}>
-            {svg && (
+            {svg && !nothing && (
               <img
                 src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
                 alt={t('slideEditor.chartPreview', { kind: kindName })}
@@ -269,6 +444,16 @@ function ChartTypeDialog({
               />
             )}
           </div>
+          {draft.combo && !template && !nothing && (
+            <ComboSeriesTable
+              names={draft.data.series.map((x) => x.name)}
+              combo={draft.combo}
+              onChange={(c) => {
+                setOwn(c);
+                setKind('comboCustom');
+              }}
+            />
+          )}
         </div>
       </div>
     </Dialog>
@@ -280,11 +465,22 @@ const letter = (i: number): string =>
   i < 26 ? String.fromCharCode(65 + i) : letter(Math.floor(i / 26) - 1) + letter(i % 26);
 
 /** The data of a chart as cells of a sheet, with its title and the place of its legend. */
-function ChartDataDialog({ initial, onClose, onApply }: Omit<ChartDialogProps, 'open'>) {
+function ChartDataDialog({
+  initial,
+  onClose,
+  onApply,
+  modeless,
+  onDraft,
+}: Omit<ChartDialogProps, 'open'>) {
   const { t } = useTranslation();
   const [title, setTitle] = useState(initial.title);
   const [legend, setLegend] = useState(initial.legend);
   const [grid, setGrid] = useState<Grid>(() => toGrid(initial.data));
+  const draft = (): ChartDraft => ({ ...initial, title, legend, data: fromGrid(grid) });
+  useEffect(() => {
+    onDraft?.(draft);
+    return () => onDraft?.(null);
+  });
 
   const update = (f: (g: Grid) => void) =>
     setGrid((g) => {
@@ -370,9 +566,10 @@ function ChartDataDialog({ initial, onClose, onApply }: Omit<ChartDialogProps, '
       title={t('slideEditor.chartDataTitle')}
       width={640}
       testId="chart-data-dialog"
+      modeless={modeless}
       footer={
         <DialogButtons
-          onOk={() => onApply({ ...initial, title, legend, data: fromGrid(grid) })}
+          onOk={() => onApply(draft())}
           onCancel={onClose}
           testId="chart-data-ok"
           ok={t('slideEditor.ok')}

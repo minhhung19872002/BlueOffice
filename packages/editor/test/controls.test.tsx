@@ -87,6 +87,34 @@ describe('font controls', () => {
     expect(commands[0]).toEqual({ cmd: 'formatText', format: { kind: 'font', name: 'Tinos' } });
   });
 
+  it('font size: Enter applies what the box holds, also before it is drawn again', () => {
+    const run = vi.fn(async () => null);
+    wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => {}} />);
+    const box = screen.getByTestId('font-size') as HTMLInputElement;
+    // The key comes before the component has seen the typed text.
+    box.value = '20';
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(run).toHaveBeenCalledWith({
+      cmd: 'formatText',
+      format: { kind: 'size', halfPoints: 40 },
+    });
+  });
+
+  it('size box: after Enter the next keys are for the text, the size is sent once', () => {
+    const run = vi.fn(() => new Promise<null>(() => {}));
+    const text = document.createElement('textarea');
+    document.body.append(text);
+    wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => text.focus()} />);
+    const box = screen.getByTestId('font-size');
+    box.focus();
+    fireEvent.change(box, { target: { value: '14' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    // The document has not answered yet.
+    expect(document.activeElement).toBe(text);
+    expect(run).toHaveBeenCalledTimes(1);
+    text.remove();
+  });
+
   it('size box accepts typed sizes in half points', () => {
     const run = vi.fn(async () => {});
     wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={() => {}} />);
@@ -102,6 +130,24 @@ describe('font controls', () => {
     fireEvent.change(input, { target: { value: 'abc' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('size box: Escape drops the typed size though the focus moves at once', () => {
+    const run = vi.fn(async () => {});
+    const leave = () => screen.getByTestId('font-size').blur();
+    wrap(<FontSizeBox format={format()} run={run} disabled={false} onDone={leave} />);
+    const input = screen.getByTestId('font-size') as HTMLInputElement;
+    input.focus();
+    fireEvent.change(input, { target: { value: '72' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(input);
+    expect(run).not.toHaveBeenCalled();
+    expect(input.value).toBe('13');
+    // Leaving the box without Escape still applies.
+    input.focus();
+    fireEvent.change(input, { target: { value: '72' } });
+    input.blur();
+    expect(run).toHaveBeenCalledTimes(1);
   });
 
   it('size box: the arrow lists every size and a click applies one', () => {
@@ -184,7 +230,8 @@ describe('rulers and page setup', () => {
     const run = vi.fn(async () => {});
     wrap(
       <Rulers
-        box={{ x: 100, y: 40, w: 794, h: 1123 }}
+        box={{ x: 100, y: 40, w: 794, h: 1123, k: 1 }}
+        table={null}
         format={format({ indentLeft: 567, firstLine: -283, tabs: [{ pos: 2835, align: 'right' }] })}
         run={run}
         language="vi-VN"

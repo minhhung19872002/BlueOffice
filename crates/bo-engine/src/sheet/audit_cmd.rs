@@ -220,7 +220,7 @@ fn check_formula(wb: &Workbook, formula: &str) -> Value {
                         && !wb
                             .defined_names
                             .iter()
-                            .any(|d| d.name.eq_ignore_ascii_case(n))
+                            .any(|d| bo_formula::same_name(&d.name, n))
                 })
                 .collect();
             json!({
@@ -624,7 +624,7 @@ fn defined_name_of(wb: &Workbook, sheet: usize, row: u32, col: u32) -> Option<St
             let on_sheet = r
                 .sheet
                 .as_ref()
-                .is_some_and(|s| s.last.is_none() && s.first.eq_ignore_ascii_case(name));
+                .is_some_and(|s| s.last.is_none() && bo_formula::same_name(&s.first, name));
             on_sheet && r.bounds() == (row, col, row, col)
         })
         .map(|d| d.name.clone())

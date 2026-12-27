@@ -712,6 +712,12 @@ impl Engine {
                 r.rects = line.into_iter().collect();
                 Ok(Some(r))
             }
+            Command::TableFrame { page, x, y } => {
+                let frame = self.table_frame(*page, x.zip(*y));
+                let mut r = self.query_result()?;
+                r.table_frame = frame.map(Box::new);
+                Ok(Some(r))
+            }
             Command::TableRowHeight => {
                 let height = self.caret_row_height();
                 let mut r = self.query_result()?;
@@ -725,6 +731,18 @@ impl Engine {
                     (None, None, None),
                     Some("header/footer: print layout only".into()),
                 )?))
+            }
+            Command::EncloseInfo => {
+                let info = self
+                    .hf
+                    .as_ref()
+                    .map(|h| &h.sub)
+                    .or(self.note.as_ref().map(|n| &n.sub))
+                    .or(self.session.as_ref())
+                    .map(bo_edit::Session::enclose_info);
+                let mut r = self.query_result()?;
+                r.enclosed = info;
+                Ok(Some(r))
             }
             Command::Outline => {
                 let mut r = self.query_result()?;

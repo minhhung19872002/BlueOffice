@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { openDocMenu } from './docRibbon';
 
 // Citations and bibliography (CORE-CITE-001): a new source, a citation with a page, the

@@ -430,10 +430,14 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
                 );
                 // [MS-XLSX] x14:conditionalFormattings, first ext of the worksheet extLst.
                 let cf_ids = crate::cf_ext::rule_ids(ws);
-                let unknown = match crate::cf_ext::sheet_ext(ws, &cf_ids) {
-                    Some(ext) => crate::cf_ext::with_first_ext(&ws.unknown, &ext),
-                    None => ws.unknown.clone(),
-                };
+                let mut unknown = ws.unknown.clone();
+                let first = [
+                    crate::validation::sheet_ext(ws),
+                    crate::cf_ext::sheet_ext(ws, &cf_ids),
+                ];
+                for ext in first.into_iter().flatten() {
+                    unknown = crate::cf_ext::with_first_ext(&unknown, &ext);
+                }
                 // Sheet exts written from the model: new slicers and timelines, sparkline
                 // groups.
                 let sheet_ext = crate::sparkline::ext_xml(&ws.sparkline_groups);
@@ -503,6 +507,7 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
                 out_parts.push((path, Some(CT_WORKSHEET.into()), xml.into_bytes()));
             }
             SheetKind::Opaque { rel_type, part } => {
+                moved_references(wb, ws, &mut overrides);
                 wb_rels.push(Relationship {
                     id: rid.clone(),
                     rel_type: rel_type.clone(),
@@ -684,11 +689,23 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
         .filter(|p| !dropped.contains(&p.name))
     {
         let data = overrides.remove(&p.name).unwrap_or_else(|| p.data.clone());
+        let data = crate::hfpicture::repaired(&p.name, &data).unwrap_or(data);
         pkg.put_part(&p.name, data);
     }
     crate::repair::sliced_pivots(&mut pkg);
     bo_opc::chart_style::complete(&mut pkg)?;
     Ok(pkg.write()?)
+}
+
+/// Charts that are not edited but whose series references moved (rows/columns inserted or
+/// deleted): only the `c:f` texts change, the rest of the part is kept.
+fn moved_references(wb: &Workbook, ws: &Worksheet, overrides: &mut HashMap<String, Vec<u8>>) {
+    for c in ws.charts.iter().filter(|c| !c.dirty && !c.part.is_empty()) {
+        let part = wb.opaque.parts.iter().find(|p| p.name == c.part);
+        if let Some(xml) = part.and_then(|p| crate::chart::patch_refs(&p.data, &c.part, c)) {
+            overrides.insert(c.part.clone(), xml);
+        }
+    }
 }
 
 /// Writes new and edited charts of `ws`; returns the relationship id of a
@@ -735,15 +752,7 @@ fn write_charts(
             overrides.insert(r.target.clone(), d);
         }
     }
-    // Other charts whose series references moved (rows/columns inserted or
-    // deleted): only the `c:f` texts change, the rest of the part is kept.
-    for c in ws.charts.iter().filter(|c| !c.dirty && !c.part.is_empty()) {
-        if let Some(p) = opaque(&c.part) {
-            if let Some(xml) = crate::chart::patch_refs(&p.data, &c.part, c) {
-                overrides.insert(c.part.clone(), xml);
-            }
-        }
-    }
+    moved_references(wb, ws, overrides);
     // Those with an anchor of their own first, then those in new groups.
     let to_place = |grouped: bool| {
         (ws.charts.iter())
@@ -1093,16 +1102,28 @@ fn write_pivot_tables(
             ));
         } else if pt.dirty && wb.opaque.parts.iter().any(|p| p.name == pt.part) {
             overrides.insert(pt.part.clone(), pivot_table_xml(pt, cache).into_bytes());
-        } else if let Some(x) = wb
-            .opaque
-            .parts
-            .iter()
-            .find(|p| p.name == pt.part)
-            .and_then(|p| patch_attr(&p.data, "location", "ref", &pt.location.to_string()))
-        {
-            // Report moved by inserted / deleted rows or columns (§18.10.1.49
-            // location ref); the rest of the part is kept.
-            overrides.insert(pt.part.clone(), x);
+        } else if let Some(p) = wb.opaque.parts.iter().find(|p| p.name == pt.part) {
+            // Report moved by inserted / deleted rows or columns (§18.10.1.49 location ref), or
+            // a header line our own older files gave wrongly (see `read_pivot_table`); the rest
+            // of the part is kept.
+            let (place, header) = (pt.location.to_string(), pt.first_header_row.to_string());
+            let mut patches = vec![
+                ("location", "ref", place.as_str()),
+                ("location", "firstHeaderRow", header.as_str()),
+            ];
+            if !pt.options.grid_drop_zones {
+                patches.push(("pivotTableDefinition", "gridDropZones", "0"));
+            }
+            let mut data: Option<Vec<u8>> = None;
+            for (element, attr, value) in patches {
+                let now = data.as_deref().unwrap_or(&p.data);
+                if let Some(x) = patch_attr(now, element, attr, value) {
+                    data = Some(x);
+                }
+            }
+            if let Some(x) = data {
+                overrides.insert(pt.part.clone(), x);
+            }
         }
     }
 }
@@ -1366,45 +1387,7 @@ fn sheet_xml(
                     out.push_str("</conditionalFormatting>");
                 }
             }
-            "dataValidations" if !ws.data_validations.is_empty() => {
-                out.push_str("<dataValidations");
-                a(out, "count", &ws.data_validations.len().to_string());
-                a_raw(out, &ws.data_validations_attrs);
-                out.push('>');
-                for dv in &ws.data_validations {
-                    out.push_str("<dataValidation");
-                    a_opt(out, "type", dv.kind.as_ref());
-                    a_opt(out, "errorStyle", dv.error_style.as_ref());
-                    a_opt(out, "operator", dv.operator.as_ref());
-                    a_true(out, "allowBlank", dv.allow_blank);
-                    a_true(out, "showDropDown", dv.show_drop_down);
-                    a_true(out, "showInputMessage", dv.show_input_message);
-                    a_true(out, "showErrorMessage", dv.show_error_message);
-                    a_opt(out, "errorTitle", dv.error_title.as_ref());
-                    a_opt(out, "error", dv.error.as_ref());
-                    a_opt(out, "promptTitle", dv.prompt_title.as_ref());
-                    a_opt(out, "prompt", dv.prompt.as_ref());
-                    a(out, "sqref", &sqref_to_string(&dv.sqref));
-                    a_raw(out, &dv.attrs);
-                    out.push('>');
-                    if let Some(f) = &dv.formula1 {
-                        let _ = write!(
-                            out,
-                            "<formula1>{}</formula1>",
-                            escape(&bo_formula::to_storage(f))
-                        );
-                    }
-                    if let Some(f) = &dv.formula2 {
-                        let _ = write!(
-                            out,
-                            "<formula2>{}</formula2>",
-                            escape(&bo_formula::to_storage(f))
-                        );
-                    }
-                    out.push_str("</dataValidation>");
-                }
-                out.push_str("</dataValidations>");
-            }
+            "dataValidations" => crate::validation::write(out, ws),
             "hyperlinks" if !ws.hyperlinks.is_empty() => {
                 out.push_str("<hyperlinks>");
                 for (h, id) in ws.hyperlinks.iter().zip(link_ids) {

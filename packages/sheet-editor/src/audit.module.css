@@ -177,6 +177,11 @@
   pointer-events: none;
 }
 
+.errorMark[data-rtl] {
+  border-right: 0;
+  border-left: 6px solid transparent;
+}
+
 .errorTag {
   position: absolute;
   z-index: 6;

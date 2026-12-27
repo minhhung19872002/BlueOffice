@@ -5,9 +5,11 @@ import type {
   PageSetupSpec,
   TabKind,
   TabSpec,
+  TableFrame,
 } from '@blueoffice/platform';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import styles from './Ruler.module.css';
+import { columnLines, rowLines } from './tableFrame';
 
 /** Ruler thickness in CSS pixels. */
 export const RULER_SIZE = 22;
@@ -18,6 +20,8 @@ export interface PageBox {
   y: number;
   w: number;
   h: number;
+  /** Screen pixels per point. */
+  k: number;
 }
 
 type Run = (cmd: EditCommand) => Promise<unknown>;
@@ -65,7 +69,9 @@ type DragKind =
   | 'hanging'
   | 'left'
   | 'right'
-  | 'tab';
+  | 'tab'
+  | 'column'
+  | 'row';
 
 interface Drag {
   kind: DragKind;
@@ -73,6 +79,7 @@ interface Drag {
   pos: number;
   /** Pointer moved away from the ruler (tab removal). */
   away: boolean;
+  /** Number of the tab stop, column line or row. */
   tab?: number;
 }
 
@@ -120,12 +127,15 @@ export function Rulers({
   run,
   language,
   disabled,
+  table,
 }: {
   box: PageBox | null;
   format: FormatState | null | undefined;
   run: Run;
   language: string;
   disabled: boolean;
+  /** The caret's table: its column and row markers, indents within the cell. */
+  table: TableFrame | null;
 }) {
   const { t } = useTranslation();
   const [tabKind, setTabKind] = useState<TabKind>('left');
@@ -153,6 +163,11 @@ export function Rulers({
   const kv = box.h / setup.height;
   const ml = setup.marginLeft;
   const textRight = setup.width - setup.marginRight;
+  // In a table the ruler starts at the text of the caret's cell.
+  const from = table ? table.text[0] * 20 : ml;
+  const to = table ? table.text[1] * 20 : textRight;
+  const columns = table ? columnLines(table) : [];
+  const rows = table ? rowLines(table) : [];
   const left = format?.indentLeft ?? 0;
   const right = format?.indentRight ?? 0;
   const first = format?.firstLine ?? 0;
@@ -189,21 +204,35 @@ export function Rulers({
           cmd: 'setPageSetup',
           setup: { ...setup, marginBottom: clampV(setup.height - d.pos) },
         });
+      case 'column':
+        return run({
+          cmd: 'tableEdit',
+          edit: {
+            kind: 'columnLine',
+            line: columns[d.tab ?? 0]![0],
+            delta: Math.round(d.pos - columns[d.tab ?? 0]![1] * 20),
+          },
+        });
+      case 'row': {
+        const r = rows[d.tab ?? 0]!;
+        const height = Math.max(1, Math.round(d.pos - r.top * 20));
+        return run({ cmd: 'tableEdit', edit: { kind: 'rowLine', row: r.row, height } });
+      }
       case 'first':
-        return indents(left, right, d.pos - ml - left);
+        return indents(left, right, d.pos - from - left);
       case 'hanging': {
-        const l = Math.max(0, d.pos - ml);
+        const l = Math.max(0, d.pos - from);
         return indents(l, right, left + first - l);
       }
       case 'left':
-        return indents(Math.max(0, d.pos - ml), right, first);
+        return indents(Math.max(0, d.pos - from), right, first);
       case 'right':
-        return indents(left, textRight - d.pos, first);
+        return indents(left, to - d.pos, first);
       case 'tab': {
         const rest = tabs.filter((_, i) => i !== d.tab);
         const next = d.away
           ? rest
-          : [...rest, { ...tabs[d.tab ?? 0]!, pos: Math.max(0, d.pos - ml) }];
+          : [...rest, { ...tabs[d.tab ?? 0]!, pos: Math.max(0, d.pos - from) }];
         return run({
           cmd: 'formatParagraph',
           format: { kind: 'tabs', tabs: next.sort((a, b) => a.pos - b.pos) },
@@ -216,7 +245,7 @@ export function Rulers({
     if (disabled || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
-    const vertical = kind === 'marginTop' || kind === 'marginBottom';
+    const vertical = kind === 'marginTop' || kind === 'marginBottom' || kind === 'row';
     const origin = { x: e.clientX, y: e.clientY };
     const d: Drag = { kind, pos: posOf(e, vertical, e.altKey), away: false, tab };
     setDrag(d);
@@ -243,20 +272,20 @@ export function Rulers({
   const live = (kind: DragKind, value: number) => (drag?.kind === kind ? drag.pos : value);
   const mlLive = live('marginLeft', ml);
   const mrLive = live('marginRight', textRight);
-  const leftPos = live('left', live('hanging', ml + left));
+  const leftPos = live('left', live('hanging', from + left));
   const firstPos =
     drag?.kind === 'first'
       ? drag.pos
       : drag?.kind === 'left'
         ? drag.pos + first
-        : ml + left + first;
-  const rightPos = live('right', textRight - right);
+        : from + left + first;
+  const rightPos = live('right', to - right);
   const px = (tw: number) => tw * k;
 
   const addTab = (e: ReactPointerEvent) => {
     if (disabled || e.button !== 0) return;
-    const pos = posOf(e, false, e.altKey) - ml;
-    if (pos <= 0 || pos >= textRight - ml) return;
+    const pos = posOf(e, false, e.altKey) - from;
+    if (pos <= 0 || pos >= to - from) return;
     const next = [...tabs.filter((x) => x.pos !== pos), { pos, align: tabKind }];
     void run({
       cmd: 'formatParagraph',
@@ -264,7 +293,7 @@ export function Rulers({
     });
   };
 
-  const hTicks = ticks(setup.width, u.unit, u.minor, ml);
+  const hTicks = ticks(setup.width, u.unit, u.minor, from);
   const vTicks = ticks(setup.height, u.unit, u.minor, setup.marginTop);
   const mt = live('marginTop', setup.marginTop);
   const mb = live('marginBottom', setup.height - setup.marginBottom);
@@ -292,11 +321,25 @@ export function Rulers({
           style={{ left: box.x - RULER_SIZE, width: box.w }}
           onPointerDown={addTab}
         >
-          <div className={styles.margin} style={{ left: 0, width: px(mlLive) }} />
-          <div
-            className={styles.margin}
-            style={{ left: px(mrLive), width: Math.max(0, box.w - px(mrLive)) }}
-          />
+          {!table && <div className={styles.margin} style={{ left: 0, width: px(mlLive) }} />}
+          {!table && (
+            <div
+              className={styles.margin}
+              style={{ left: px(mrLive), width: Math.max(0, box.w - px(mrLive)) }}
+            />
+          )}
+          {table &&
+            columns.map(([line, x], i) => (
+              // Between the text of two cells: their margins.
+              <div
+                key={line}
+                className={styles.margin}
+                style={{
+                  left: i ? px((x - table.margins[1]) * 20) : 0,
+                  right: i < columns.length - 1 ? box.w - px((x + table.margins[0]) * 20) : 0,
+                }}
+              />
+            ))}
           {hTicks.map((tk) => (
             <span
               key={tk.at}
@@ -306,7 +349,21 @@ export function Rulers({
               {tk.label !== undefined && <span className={styles.num}>{tk.label}</span>}
             </span>
           ))}
+          {columns.map(([line, x], i) => (
+            <div
+              key={line}
+              className={styles.columnMark}
+              data-testid="ruler-column"
+              data-line={line}
+              title={t('tableFrame.column')}
+              style={{
+                left: px(drag?.kind === 'column' && drag.tab === i ? drag.pos : x * 20) - 5,
+              }}
+              onPointerDown={(e) => start(e, 'column', i)}
+            />
+          ))}
           <div
+            hidden={!!table}
             className={styles.marginHandle}
             data-testid="ruler-margin-left"
             data-twips={ml}
@@ -315,6 +372,7 @@ export function Rulers({
             onPointerDown={(e) => start(e, 'marginLeft')}
           />
           <div
+            hidden={!!table}
             className={styles.marginHandle}
             data-testid="ruler-margin-right"
             data-twips={setup.marginRight}
@@ -362,7 +420,7 @@ export function Rulers({
             <Marker shape="up" />
           </div>
           {tabs.map((tab, i) => {
-            const at = drag?.kind === 'tab' && drag.tab === i ? drag.pos : ml + tab.pos;
+            const at = drag?.kind === 'tab' && drag.tab === i ? drag.pos : from + tab.pos;
             const gone = drag?.kind === 'tab' && drag.tab === i && drag.away;
             return (
               <div
@@ -379,7 +437,7 @@ export function Rulers({
               </div>
             );
           })}
-          {drag && drag.kind !== 'marginTop' && drag.kind !== 'marginBottom' && (
+          {drag && !['marginTop', 'marginBottom', 'row'].includes(drag.kind) && (
             <div className={styles.guide} style={{ left: px(drag.pos) }} />
           )}
         </div>
@@ -403,6 +461,19 @@ export function Rulers({
             >
               {tk.label !== undefined && <span className={styles.vnum}>{tk.label}</span>}
             </span>
+          ))}
+          {rows.map((r, i) => (
+            <div
+              key={r.row}
+              className={styles.rowMark}
+              data-testid="ruler-row"
+              data-row={r.row}
+              title={t('tableFrame.row')}
+              style={{
+                top: (drag?.kind === 'row' && drag.tab === i ? drag.pos : r.bottom * 20) * kv - 4,
+              }}
+              onPointerDown={(e) => start(e, 'row', i)}
+            />
           ))}
           <div
             className={styles.vmarginHandle}

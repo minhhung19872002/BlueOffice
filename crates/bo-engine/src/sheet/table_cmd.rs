@@ -90,11 +90,22 @@ impl SheetEngine {
     /// The tables of `sheet` and the automatic-behaviour options.
     pub(super) fn table_list(&self, sheet: usize) -> Result<Value> {
         let ws = self.sheet(sheet)?;
+        let queries = super::query_cmd::read_defs(self.wb()?);
         let list: Vec<Value> = ws
             .tables
             .iter()
             .enumerate()
-            .map(|(i, t)| table_json(i, t))
+            .map(|(i, t)| {
+                let mut v = table_json(i, t);
+                // The query (Get & Transform) that fills it.
+                let of = |q: &&bo_query::Query| {
+                    (q.load.as_ref()).is_some_and(|l| l.table.eq_ignore_ascii_case(&t.name))
+                };
+                if let Some(q) = queries.iter().find(of) {
+                    v["query"] = json!(q.name);
+                }
+                v
+            })
             .collect();
         Ok(json!({
             "tables": list,

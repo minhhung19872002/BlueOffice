@@ -3,8 +3,8 @@
 //! A window may write only to office files it has read or saved itself. A file another program
 //! (or another window) changed in the meantime is not written: the editor asks instead.
 
+use bo_savefile::Written;
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -40,9 +40,11 @@ fn writable_type(path: &Path) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "camelCase")]
 pub(crate) enum Replaced {
     Saved,
+    /// Saved, but not as a whole: the folder or the file system does not allow it.
+    InPlace,
     Changed,
     Failed,
 }
@@ -63,7 +65,7 @@ impl KnownFiles {
         self.map().retain(|(w, _), _| w != window);
     }
 
-    /// Writes `bytes` over `path`, whole or not at all.
+    /// Writes `bytes` over `path` (see `bo-savefile`).
     pub(crate) fn replace(&self, window: &str, path: &Path, bytes: &[u8]) -> Replaced {
         let known = self
             .map()
@@ -75,10 +77,13 @@ impl KnownFiles {
         if known != now {
             return Replaced::Changed;
         }
-        match write_whole(path, bytes) {
-            Ok(()) => {
+        match bo_savefile::write(path, bytes) {
+            Ok(how) => {
                 self.note(window, path);
-                Replaced::Saved
+                match how {
+                    Written::Whole => Replaced::Saved,
+                    Written::InPlace => Replaced::InPlace,
+                }
             }
             Err(e) => {
                 eprintln!("save: {e}");
@@ -90,32 +95,6 @@ impl KnownFiles {
     fn map(&self) -> std::sync::MutexGuard<'_, HashMap<(String, PathBuf), Stamp>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
-}
-
-/// The new content goes to a file next to the old one, which it then replaces: a full disk
-/// or a crash half way leaves the old file as it was.
-fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if std::fs::metadata(path)?.permissions().readonly() {
-        return Err(std::io::ErrorKind::PermissionDenied.into());
-    }
-    // A link keeps pointing at its file.
-    let path = std::fs::canonicalize(path)?;
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let temp = path.with_file_name(format!("~{name}.{}.tmp", std::process::id()));
-    let written = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .and_then(|mut f| {
-            f.write_all(bytes)?;
-            f.sync_all()
-        })
-        .and_then(|()| std::fs::rename(&temp, &path));
-    if written.is_err() {
-        // Only our own temporary file; the document is untouched.
-        let _ = std::fs::remove_file(&temp);
-    }
-    written
 }
 
 #[cfg(test)]

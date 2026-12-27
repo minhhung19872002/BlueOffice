@@ -28,7 +28,7 @@ use crate::functions::is_volatile_function;
 use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::lookupindex::ExactIndex;
 use crate::parser::{parse_with, ParseError, ParseOptions};
-use crate::provider::{CellProvider, PivotInfo, TableInfo, WebProvider};
+use crate::provider::{CellProvider, CubeCells, CubeSource, PivotInfo, TableInfo, WebProvider};
 use crate::rangeindex::RangeIndex;
 use crate::reference::{parse_a1_cell, MAX_COLS, MAX_ROWS};
 use crate::shift::{
@@ -214,6 +214,8 @@ pub struct Workbook {
     tables: Vec<TableInfo>,
     /// Pivot table reports `GETPIVOTDATA` reads.
     pivots: Vec<Arc<PivotInfo>>,
+    /// What the `CUBE…` functions read.
+    cube: Option<Arc<CubeCells>>,
     config: EvalConfig,
     iterative: Option<IterativeConfig>,
     rng: AtomicU64,
@@ -261,6 +263,7 @@ impl Workbook {
             names: FxHashMap::default(),
             tables: Vec::new(),
             pivots: Vec::new(),
+            cube: None,
             config: EvalConfig::default(),
             iterative: None,
             rng: AtomicU64::new(0x2545_F491_4F6C_DD1D),
@@ -1077,6 +1080,25 @@ impl Workbook {
             .retain(|t| !t.name.eq_ignore_ascii_case(&table.name));
         self.tables.push(table);
         self.rebuild_dependencies();
+    }
+
+    /// Set the cube the `CUBE…` functions read; they are volatile, so the next recalculation
+    /// reads it.
+    pub fn set_cube(&mut self, source: Option<Box<dyn CubeSource>>) {
+        self.cube = source.map(|s| Arc::new(CubeCells::new(s)));
+    }
+
+    /// Whether the `CUBE…` functions have a cube to read.
+    #[must_use]
+    pub fn has_cube(&self) -> bool {
+        self.cube.is_some()
+    }
+
+    /// Whether saved results of `CUBE…` functions can be calculated anew: there is a cube, and
+    /// no other one they may come from.
+    #[must_use]
+    pub fn recalculates_cube(&self) -> bool {
+        (self.cube.as_ref()).is_some_and(|c| !c.source.beside_foreign())
     }
 
     /// Set the pivot table reports `GETPIVOTDATA` reads (replacing the previous ones).
@@ -2487,6 +2509,10 @@ impl CellProvider for Workbook {
         })
     }
 
+    fn cube(&self) -> Option<Arc<CubeCells>> {
+        self.cube.clone()
+    }
+
     fn pivot_at(&self, sheet: usize, row: u32, col: u32) -> Option<Arc<PivotInfo>> {
         self.pivots
             .iter()
@@ -2572,6 +2598,10 @@ impl CellProvider for RecalcView<'_> {
 
     fn spill_area(&self, sheet: usize, row: u32, col: u32) -> Option<Area> {
         self.wb.spill_area(sheet, row, col)
+    }
+
+    fn cube(&self) -> Option<Arc<CubeCells>> {
+        self.wb.cube.clone()
     }
 
     fn pivot_at(&self, sheet: usize, row: u32, col: u32) -> Option<Arc<PivotInfo>> {

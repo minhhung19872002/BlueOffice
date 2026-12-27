@@ -7,13 +7,13 @@ use crate::inherit::{
 use crate::text_layout::{draw_text, draw_text_fx, TextEnv};
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
-use bo_drawingml::geom::{evaluate, rect_geometry, Evaluated, FillMode, Seg};
+use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
 use bo_drawingml::props::parse_effects;
-use bo_layout::{ArrowDeco, LineDeco, PathPaint};
+use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
     Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
-    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, Table, TextBody,
-    Theme, Xfrm,
+    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, TextBody, Theme,
+    Xfrm,
 };
 use bo_render::{Command, GradientStop, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
@@ -23,6 +23,9 @@ const EMU_PT: f64 = 12_700.0;
 
 pub mod flat;
 mod picture;
+pub mod table;
+
+use table::{draw_table, styled_text};
 
 /// Options for [`render_slide`].
 #[derive(Debug, Clone, Default)]
@@ -1409,7 +1412,7 @@ fn area(segs: &[PathSeg]) -> f32 {
 }
 
 /// What the plain stroke of a path cannot show: compound lines (§20.1.10.15), gradient lines
-/// (§20.1.8.33) and ends other than triangles (§20.1.10.33). `None`: the plain stroke does.
+/// (§20.1.8.33) and ends (§20.1.10.33). `None`: the plain stroke does.
 fn line_deco(
     cx: &Ctx<'_>,
     l: &Line,
@@ -1422,25 +1425,22 @@ fn line_deco(
     let end = |e: Option<&bo_model::slide::LineEnd>| {
         let e = e?;
         let kind = e.kind.as_deref().filter(|k| *k != "none")?;
-        let factor = |v: Option<&str>| match v {
-            Some("sm") => 2.0,
-            Some("lg") => 5.0,
-            _ => 3.0,
-        };
-        let base = s.width.max(1.0);
+        let (w, len) = (e.w.as_deref(), e.len.as_deref());
+        let (width, length) = end_size(kind, w.unwrap_or("med"), len.unwrap_or("med"));
+        // Ends are sized from a line of at least 2 pt (measured: a 0.75 pt line has the ends of a 2 pt one).
+        let base = s.width.max(ARROW_MIN_LINE);
         Some(ArrowDeco {
             kind: kind.to_owned(),
-            width: base * factor(e.w.as_deref()),
-            length: base * factor(e.len.as_deref()),
+            width: base * width,
+            length: base * length,
         })
     };
     let (head, tail) = (end(l.head.as_ref()), end(l.tail.as_ref()));
-    let shaped = |a: &Option<ArrowDeco>| a.as_ref().is_some_and(|a| a.kind != "triangle");
     let gradient = match &l.fill {
         Some(Fill::Gradient(g)) if g.stops.len() > 1 => Some(g),
         _ => None,
     };
-    if compound.is_none() && gradient.is_none() && !shaped(&head) && !shaped(&tail) {
+    if compound.is_none() && gradient.is_none() && head.is_none() && tail.is_none() {
         return None;
     }
     let stops = |v: Vec<GradientStop>| {
@@ -1486,6 +1486,7 @@ fn line_deco(
         compound: compound.unwrap_or("sng").to_owned(),
         head,
         tail,
+        tip_at_end: true,
         paint,
     })
 }
@@ -1578,7 +1579,6 @@ fn draw_geometry(
     let mut deco = line
         .zip(stroke.as_ref())
         .and_then(|((l, ph), s)| line_deco(cx, l, ph, s, aff, size));
-    let plain_ends = deco.is_none();
     for p in &geom.paths {
         let segs = to_segs(&p.segs, aff);
         if let (Some((f, ph)), true) = (fill, p.fill != FillMode::None) {
@@ -1602,69 +1602,6 @@ fn draw_geometry(
                 (None, _) => {}
             }
         }
-    }
-    if let (Some((l, _)), Some(s), true) = (line, &stroke, plain_ends) {
-        if let Some(first) = geom.paths.iter().find(|p| p.stroke) {
-            arrowheads(l, s, &first.segs, aff, out);
-        }
-    }
-}
-
-/// §20.1.8.38 headEnd / §20.1.8.57 tailEnd as filled triangles.
-fn arrowheads(l: &Line, s: &Stroke, segs: &[Seg], aff: Aff, out: &mut Vec<Command>) {
-    let pts: Vec<(f64, f64)> = segs
-        .iter()
-        .filter_map(|s| match *s {
-            Seg::Move(x, y)
-            | Seg::Line(x, y)
-            | Seg::Quad(_, _, x, y)
-            | Seg::Cubic(_, _, _, _, x, y) => Some(aff.apply(x, y)),
-            Seg::Close => None,
-        })
-        .collect();
-    if pts.len() < 2 {
-        return;
-    }
-    let size = |e: &bo_model::slide::LineEnd| {
-        let f = |v: Option<&str>| match v {
-            Some("sm") => 2.0,
-            Some("lg") => 5.0,
-            _ => 3.0,
-        };
-        (
-            f(e.w.as_deref()) * f64::from(s.width).max(1.0),
-            f(e.len.as_deref()) * f64::from(s.width).max(1.0),
-        )
-    };
-    let mut draw = |e: &bo_model::slide::LineEnd, tip: (f64, f64), from: (f64, f64)| {
-        if matches!(e.kind.as_deref(), None | Some("none")) {
-            return;
-        }
-        let (w, len) = size(e);
-        let (dx, dy) = (tip.0 - from.0, tip.1 - from.1);
-        let d = (dx * dx + dy * dy).sqrt();
-        if d < 1e-6 {
-            return;
-        }
-        let (ux, uy) = (dx / d, dy / d);
-        let base = (tip.0 - ux * len, tip.1 - uy * len);
-        let (nx, ny) = (-uy * w / 2.0, ux * w / 2.0);
-        out.push(Command::Path {
-            segs: vec![
-                PathSeg::M(tip.0 as f32, tip.1 as f32),
-                PathSeg::L((base.0 + nx) as f32, (base.1 + ny) as f32),
-                PathSeg::L((base.0 - nx) as f32, (base.1 - ny) as f32),
-                PathSeg::Z,
-            ],
-            fill: Some(Paint::Solid { color: s.color }),
-            stroke: None,
-        });
-    };
-    if let Some(t) = &l.tail {
-        draw(t, pts[pts.len() - 1], pts[pts.len() - 2]);
-    }
-    if let Some(h) = &l.head {
-        draw(h, pts[0], pts[1]);
     }
 }
 
@@ -1691,7 +1628,7 @@ fn draw_node(
                 return;
             };
             let aff = frame.shape_aff(&x, r);
-            let geom = evaluate(props.geometry.as_ref(), r.2, r.3, &mut warnings);
+            let geom = evaluate_pt(props.geometry.as_ref(), r.2, r.3, &mut warnings);
             let style = ch.iter().find_map(|s| s.style.as_ref());
             let fx_list = effects_of(cx, props.effects.as_ref(), style);
             // §20.1.8.50 reflection: everything the shape draws, mirrored below it.
@@ -1844,7 +1781,7 @@ fn draw_node(
                 return;
             };
             let aff = frame.shape_aff(&x, r);
-            let geom = evaluate(c.props.geometry.as_ref(), r.2, r.3, &mut warnings);
+            let geom = evaluate_pt(c.props.geometry.as_ref(), r.2, r.3, &mut warnings);
             let (line, lph) = effective_line(cx, c.props.line.as_ref(), c.style.as_ref());
             draw_geometry(
                 cx,
@@ -1921,7 +1858,7 @@ fn draw_node(
             let math_choice: Option<Vec<&bo_model::slide::XmlElement>> = el
                 .elements()
                 .filter(|c| c.local() == "Choice")
-                .find(|c| c.elements().any(has_math))
+                .find(|c| c.elements().any(crate::equation_shape::has_math))
                 .map(|c| c.elements().collect());
             let nodes: Vec<&bo_model::slide::XmlElement> = match (choice, math_choice) {
                 (Some(frame), _) => vec![frame],
@@ -1985,11 +1922,6 @@ fn draw_ink(
     true
 }
 
-/// An element holding a paragraph with an equation (`a:p/a14:m`, [MS-ODRAWXML]).
-fn has_math(e: &bo_model::slide::XmlElement) -> bool {
-    (e.local() == "p" && e.elements().any(|c| c.local() == "m")) || e.elements().any(has_math)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn draw_shape_text(
     cx: &Ctx<'_>,
@@ -2014,6 +1946,7 @@ fn draw_shape_text(
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
     let fx = draw_text_fx(tb, &bp, &stack, geom.text_rect, &env, fonts, &mut cmds);
+    bullet_pictures(cx, &mut cmds, images);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
     // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
     let warp = ch.iter().find_map(|s| {
@@ -2083,7 +2016,7 @@ pub fn shape_text_geometry(
     let ch = chain(pres, level, shape);
     let props = effective_props(&ch);
     let mut warnings = Vec::new();
-    let geom = evaluate(props.geometry.as_ref(), w, h, &mut warnings);
+    let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
     let bp = effective_body(&ch);
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
@@ -2116,7 +2049,8 @@ fn table_text_stack(pres: &Presentation, level: Level) -> TextStyleStack {
     TextStyleStack {
         layers: pres
             .default_text_style
-            .iter()
+            .as_deref()
+            .into_iter()
             .cloned()
             .chain(
                 crate::inherit::master_of(pres, level)
@@ -2129,97 +2063,30 @@ fn table_text_stack(pres: &Presentation, level: Level) -> TextStyleStack {
     }
 }
 
-/// Cell text with the table style's text colour/bold/italic and its body properties
-/// with the cell margins and anchor (§21.1.3.17 tcPr), as drawn by [`draw_table`].
-fn cell_text_body(
-    pres: &Presentation,
-    t: &Table,
-    ri: usize,
-    ci: usize,
-) -> Option<(TextBody, bo_model::slide::BodyProps)> {
-    let rows = t.rows.len();
-    let cols = t.grid.len();
-    let cell = t.rows.get(ri)?.cells.get(ci)?;
-    let mut props = cell.props.clone().unwrap_or_default();
-    let (flags, style_id) = crate::table_style::table_props(t.props.as_ref());
-    let style = style_id
-        .as_deref()
-        .filter(|id| !id.is_empty())
-        .map(|id| crate::table_style::resolve(pres, id));
-    let mut text_style = (None, None, None);
-    if let Some(st) = &style {
-        let (fill, color, bold, italic, _) =
-            crate::table_style::cell_style(st, flags, ri, ci, rows, cols);
-        if props.fill.is_none() {
-            props.fill = fill;
+/// Pictures named by the bullets in `cmds` (§21.1.2.4.2 buBlip): their bytes are added to
+/// `images` and their proportions kept.
+fn bullet_pictures(cx: &Ctx<'_>, cmds: &mut [Command], images: &mut BTreeMap<String, Vec<u8>>) {
+    for c in cmds {
+        let Command::Image { y, w, h, image, .. } = c else {
+            continue;
+        };
+        if !images.contains_key(image) {
+            let Some(data) = cx.pres.part_data(image) else {
+                continue;
+            };
+            images.insert(image.clone(), data.to_vec());
         }
-        text_style = (color, bold, italic);
+        if let Some((pw, ph)) = images.get(image).and_then(|d| image_pixels(d)) {
+            let k = pw as f32 / (ph as f32).max(1.0);
+            if k > 1.0 {
+                let side = *h;
+                *h = side / k;
+                *y += side - *h;
+            } else {
+                *w *= k;
+            }
+        }
     }
-    let empty = TextBody::default();
-    let tb = cell.text.as_ref().unwrap_or(&empty);
-    let tb = if text_style == (None, None, None) {
-        tb.clone()
-    } else {
-        styled_text(tb, &text_style)
-    };
-    let mut bp = tb.body_pr.clone();
-    bp.l_ins = Some(props.mar_l.unwrap_or(91_440));
-    bp.r_ins = Some(props.mar_r.unwrap_or(91_440));
-    bp.t_ins = Some(props.mar_t.unwrap_or(45_720));
-    bp.b_ins = Some(props.mar_b.unwrap_or(45_720));
-    bp.anchor.clone_from(&props.anchor);
-    Some((tb, bp))
-}
-
-/// Caret geometry of the text of table cell (`row`, `col`) (its merge anchor) and
-/// the cell's box `[x, y, w, h]` in points from the table's top-left corner; the
-/// geometry is relative to that box (same layout as the rendered cell).
-pub fn table_cell_text_geometry(
-    pres: &Presentation,
-    slide: usize,
-    t: &Table,
-    row: usize,
-    col: usize,
-    fonts: &mut FontManager,
-) -> Option<(crate::text_layout::TextGeometry, [f64; 4])> {
-    let level = Level::Slide(slide);
-    let cols: Vec<f64> = t.grid.iter().map(|c| c.w as f64 / EMU_PT).collect();
-    let mut col_x = vec![0.0];
-    for w in &cols {
-        col_x.push(col_x.last().copied().unwrap_or(0.0) + w);
-    }
-    let rows: Vec<f64> = t.rows.iter().map(|r| r.h as f64 / EMU_PT).collect();
-    let mut row_y = vec![0.0];
-    for h in &rows {
-        row_y.push(row_y.last().copied().unwrap_or(0.0) + h);
-    }
-    let cell = t.rows.get(row)?.cells.get(col)?;
-    if col >= cols.len() {
-        return None;
-    }
-    let span = cell.grid_span.unwrap_or(1).max(1) as usize;
-    let rspan = cell.row_span.unwrap_or(1).max(1) as usize;
-    let (x0, x1) = (col_x[col], col_x[(col + span).min(cols.len())]);
-    let (y0, y1) = (row_y[row], row_y[(row + rspan).min(rows.len())]);
-    let (w, h) = (x1 - x0, y1 - y0);
-    let (tb, bp) = cell_text_body(pres, t, row, col)?;
-    let stack = table_text_stack(pres, level);
-    let clr_map = clr_map_of(pres, level);
-    let env = TextEnv {
-        theme: theme_of(pres, level),
-        colors: ColorContext {
-            theme: theme_of(pres, level),
-            clr_map: &clr_map,
-            ph_clr: None,
-        },
-        slide_number: slide + 1,
-        // Geometry only: link colours do not move the text.
-        part: "",
-        rels: &[],
-        followed: &[],
-    };
-    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts);
-    Some((g, [x0, y0, w, h]))
 }
 
 fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
@@ -2245,7 +2112,7 @@ fn draw_frame(
     let aff = frame.shape_aff(&f.xfrm, r);
     let mut cmds = Vec::new();
     match &f.content {
-        GraphicContent::Table(t) => draw_table(cx, t, fonts, &mut cmds),
+        GraphicContent::Table(t) => draw_table(cx, t, fonts, images, &mut cmds),
         // §21.2.2.27 chart reference → chart part (cached values).
         GraphicContent::Other(gd)
             if f.uri == bo_drawingml::chart::URI_CHART || f.uri == bo_xlsx::chartex::CX_NS =>
@@ -2466,11 +2333,6 @@ fn draw_chart_frame(
             typeface: f.clone(),
             ..Default::default()
         });
-    let title = chart
-        .title
-        .as_deref()
-        .filter(|_| chart.format.title_bold)
-        .unwrap_or_default();
     // Outline and shadow of the letters (`a:defRPr/a:ln` 0.75 pt, `a:effectLst`).
     let line = chart.format.text_line.as_ref().map(|c| {
         let Rgba(r, g, b, _) = color(Some(c), 0);
@@ -2514,7 +2376,7 @@ fn draw_chart_frame(
                 runs: vec![TextRun::Run {
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
-                        b: (!title.is_empty() && text == title).then_some(true),
+                        b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
                         latin: latin.clone(),
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
@@ -2532,7 +2394,17 @@ fn draw_chart_frame(
         draw_text(&tb, &bp, &stack, rect, &env, fonts, out);
     };
     // No sheets: references never resolve, the cached values are drawn.
-    let wb = bo_model::sheet::Workbook::default();
+    let wb = bo_model::sheet::Workbook {
+        theme: Some(bo_model::sheet::ThemeColors {
+            colors: Vec::new(),
+            line_w: cx
+                .theme
+                .and_then(|t| t.formats.line_styles.first())
+                .and_then(|l| l.w)
+                .and_then(|w| u32::try_from(w).ok()),
+        }),
+        ..bo_model::sheet::Workbook::default()
+    };
     let shown = |s: usize, i: usize| mask.is_none_or(|m| m.contains(&(s, i)));
     bo_sheet::chart::draw_chart_masked(
         &wb,
@@ -2540,7 +2412,7 @@ fn draw_chart_frame(
         chart,
         w,
         h,
-        &bo_sheet::numfmt::Locale::default(),
+        &bo_sheet::numfmt::Locale::of_interface(),
         &color,
         cx.opts.charts,
         mask.map(|_| &shown as &bo_sheet::chart::PointMask<'_>),
@@ -2569,171 +2441,6 @@ fn text_shadow() -> bo_model::slide::Extra {
         key: 0,
         xml: el("a:effectLst", &[], vec![shadow]),
     }
-}
-
-/// §21.1.3 table: cell fills, borders and text, with the table style (§20.1.4.2.26).
-fn draw_table(cx: &Ctx<'_>, t: &Table, fonts: &mut FontManager, out: &mut Vec<Command>) {
-    let cols: Vec<f64> = t.grid.iter().map(|c| c.w as f64 / EMU_PT).collect();
-    let mut col_x = vec![0.0];
-    for w in &cols {
-        col_x.push(col_x.last().copied().unwrap_or(0.0) + w);
-    }
-    let rows: Vec<f64> = t.rows.iter().map(|r| r.h as f64 / EMU_PT).collect();
-    let mut row_y = vec![0.0];
-    for h in &rows {
-        row_y.push(row_y.last().copied().unwrap_or(0.0) + h);
-    }
-    let env = TextEnv {
-        theme: cx.theme,
-        colors: cx.colors(None),
-        slide_number: cx.slide_number,
-        part: cx.part,
-        rels: cx.rels,
-        followed: &cx.opts.followed,
-    };
-    let stack = TextStyleStack {
-        layers: cx
-            .pres
-            .default_text_style
-            .iter()
-            .cloned()
-            .chain(
-                crate::inherit::master_of(cx.pres, cx.level)
-                    .and_then(|m| cx.pres.masters.get(m))
-                    .and_then(|m| m.text_styles.other.clone()),
-            )
-            .collect(),
-        font_ref: None,
-        master_layers: 0,
-    };
-    let mut images = BTreeMap::new();
-    // §21.1.3.15 tblPr: table style (tableStyleId) and banding flags.
-    let (flags, style_id) = crate::table_style::table_props(t.props.as_ref());
-    let style = style_id
-        .as_deref()
-        .filter(|id| !id.is_empty())
-        .map(|id| crate::table_style::resolve(cx.pres, id));
-    for (ri, row) in t.rows.iter().enumerate() {
-        for (this, cell) in row.cells.iter().enumerate() {
-            let span = cell.grid_span.unwrap_or(1).max(1) as usize;
-            let rspan = cell.row_span.unwrap_or(1).max(1) as usize;
-            if cell.h_merge == Some(true) || cell.v_merge == Some(true) || this >= cols.len() {
-                continue;
-            }
-            let x0 = col_x[this];
-            let x1 = col_x[(this + span).min(cols.len())];
-            let y0 = row_y[ri];
-            let y1 = row_y[(ri + rspan).min(rows.len())];
-            let (w, h) = (x1 - x0, y1 - y0);
-            let aff = Aff::translate(x0, y0);
-            let mut props = cell.props.clone().unwrap_or_default();
-            // Style values fill in what the cell does not set itself.
-            let mut text_style = (None, None, None);
-            if let Some(st) = &style {
-                let (fill, color, bold, italic, b) =
-                    crate::table_style::cell_style(st, flags, ri, this, rows.len(), cols.len());
-                if props.fill.is_none() {
-                    props.fill = fill;
-                }
-                let [l, r, tp, bt] = b;
-                props.ln_l = props.ln_l.or(l);
-                props.ln_r = props.ln_r.or(r);
-                props.ln_t = props.ln_t.or(tp);
-                props.ln_b = props.ln_b.or(bt);
-                text_style = (color, bold, italic);
-            }
-            if let Some(fill) = &props.fill {
-                let segs = rect_segs(aff, w, h);
-                paint_fill(
-                    cx,
-                    fill,
-                    None,
-                    &segs,
-                    aff,
-                    (w, h),
-                    FillMode::Norm,
-                    &mut images,
-                    out,
-                );
-            }
-            let edges = [
-                (&props.ln_l, (0.0, 0.0), (0.0, h)),
-                (&props.ln_r, (w, 0.0), (w, h)),
-                (&props.ln_t, (0.0, 0.0), (w, 0.0)),
-                (&props.ln_b, (0.0, h), (w, h)),
-            ];
-            for (ln, a, b) in edges {
-                if let Some(s) = ln.as_ref().and_then(|l| make_stroke(cx, l, None, 1.0)) {
-                    let (ax, ay) = aff.apply(a.0, a.1);
-                    let (bx, by) = aff.apply(b.0, b.1);
-                    out.push(Command::Path {
-                        segs: vec![
-                            PathSeg::M(ax as f32, ay as f32),
-                            PathSeg::L(bx as f32, by as f32),
-                        ],
-                        fill: None,
-                        stroke: Some(s),
-                    });
-                }
-            }
-            if let Some(tb) = &cell.text {
-                let styled;
-                let tb = if text_style == (None, None, None) {
-                    tb
-                } else {
-                    styled = styled_text(tb, &text_style);
-                    &styled
-                };
-                // §21.1.3.17 tcPr margins (defaults 0.1" / 0.05").
-                let mut bp = tb.body_pr.clone();
-                bp.l_ins = Some(props.mar_l.unwrap_or(91_440));
-                bp.r_ins = Some(props.mar_r.unwrap_or(91_440));
-                bp.t_ins = Some(props.mar_t.unwrap_or(45_720));
-                bp.b_ins = Some(props.mar_b.unwrap_or(45_720));
-                bp.anchor.clone_from(&props.anchor);
-                let mut cmds = Vec::new();
-                draw_text(tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts, &mut cmds);
-                wrap_transform(aff, cmds, out);
-            }
-        }
-    }
-}
-
-/// Apply a table style's text colour / bold / italic (tcTxStyle) to runs that
-/// do not set them.
-fn styled_text(
-    tb: &TextBody,
-    (color, bold, italic): &(Option<Color>, Option<bool>, Option<bool>),
-) -> TextBody {
-    use bo_model::slide::{RunProps, TextRun};
-    let apply = |p: &mut RunProps| {
-        if p.fill.is_none() {
-            if let Some(c) = color {
-                p.fill = Some(Fill::Solid(c.clone()));
-            }
-        }
-        if p.b.is_none() {
-            p.b = *bold;
-        }
-        if p.i.is_none() {
-            p.i = *italic;
-        }
-    };
-    let mut out = tb.clone();
-    for para in &mut out.paragraphs {
-        for r in &mut para.runs {
-            match r {
-                TextRun::Run { props, .. }
-                | TextRun::Break { props }
-                | TextRun::Field { props, .. } => apply(props),
-                TextRun::Other(_) => {}
-            }
-        }
-        if let Some(p) = &mut para.end_props {
-            apply(p);
-        }
-    }
-    out
 }
 
 /// Speaker notes laid out for a notes page (ECMA-376 Part 1, §19.3.1.26 notes:

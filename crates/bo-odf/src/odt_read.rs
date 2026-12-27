@@ -1765,6 +1765,9 @@ struct Reader<'a> {
     open_comments: HashMap<String, i32>,
     /// A change of formatting that goes on in the next paragraph.
     format: Option<OpenFormat>,
+    /// What is left of [`MAX_SPACES`] and [`MAX_REPEATED`].
+    spaces: usize,
+    repeats: usize,
     /// Id of the last revision without a region.
     revisions: i32,
     /// `text:changed-region`s by id (§5.5.2).
@@ -1809,8 +1812,9 @@ fn separator(props: &RunProps) -> Run {
 struct Change {
     /// Who and when (§5.5.6 `office:change-info`).
     mark: bo_model::RevMark,
-    /// Deleted text (`None`: an insertion or a format change).
-    deleted: Option<String>,
+    /// The deleted paragraphs (`None`: an insertion or a format change); taken where they are
+    /// shown, so that regions naming each other end.
+    deleted: Option<Vec<Element>>,
     /// The deleted text had been inserted.
     inserted: Option<bo_model::RevMark>,
     /// A format change (§5.5.5).
@@ -1871,9 +1875,8 @@ fn read_changes(text: &Element) -> HashMap<String, Change> {
             el.children_named(TEXT, "p")
                 .chain(el.children_named(TEXT, "h"))
                 .take(10_000)
-                .map(crate::odt_read::flat_text)
-                .collect::<Vec<_>>()
-                .join(" ")
+                .cloned()
+                .collect()
         });
         out.insert(
             id.to_owned(),
@@ -1969,6 +1972,33 @@ fn flat_text(e: &Element) -> String {
     out
 }
 
+/// Most spaces a document takes from `text:s` elements that stand for many (§6.1.3).
+const MAX_SPACES: usize = 1_000_000;
+/// Most blocks, runs and cells of a document made by repeating table cells and rows.
+const MAX_REPEATED: usize = 100_000;
+/// Bytes of text that count as one more run.
+const TEXT_UNIT: usize = 64;
+
+/// The size of `blocks` in blocks, runs and cells.
+fn weight(blocks: &[Block]) -> usize {
+    let size = |c: &RunContent| match c {
+        RunContent::Text(t) => 1 + t.len() / TEXT_UNIT,
+        _ => 1,
+    };
+    let run = |r: &bo_model::Run| r.content.iter().map(size).sum::<usize>();
+    blocks
+        .iter()
+        .map(|b| match b {
+            Block::Paragraph(p) => 1 + p.runs.iter().map(run).sum::<usize>(),
+            Block::Table(t) => {
+                let cells = t.rows.iter().flat_map(|r| &r.cells);
+                1 + cells.map(|c| 1 + weight(&c.blocks)).sum::<usize>()
+            }
+            Block::Opaque(_) => 1,
+        })
+        .sum()
+}
+
 /// Most columns or rows taken from a table (repeat counts are capped to this).
 const MAX_TABLE_CELLS: usize = 1024;
 
@@ -1989,7 +2019,9 @@ impl Reader<'_> {
                                     .attr(TEXT, "c")
                                     .and_then(|c| c.parse().ok())
                                     .unwrap_or(1)
-                                    .min(10_000);
+                                    .min(10_000)
+                                    .min(self.spaces);
+                                self.spaces -= c;
                                 b.literal(props, &" ".repeat(c.max(1)));
                             }
                             // §6.1.4 text:tab, §6.1.5 text:line-break
@@ -2052,23 +2084,8 @@ impl Reader<'_> {
                             }
                             // §5.5.7 text:change: the deleted text where it was.
                             "change" => {
-                                if let Some((mark, text, ins)) = e
-                                    .attr(TEXT, "change-id")
-                                    .and_then(|id| self.changes.get(id))
-                                    .and_then(|c| {
-                                        let text = c.deleted.clone()?;
-                                        Some((c.mark.clone(), text, c.inserted.clone()))
-                                    })
-                                    .filter(|(_, t, _)| !t.is_empty())
-                                {
-                                    b.last_space = false;
-                                    let p = RunProps {
-                                        del: Some(mark),
-                                        ins,
-                                        ..props.clone()
-                                    };
-                                    b.push(&p, RunContent::Text(text));
-                                }
+                                let id = e.attr(TEXT, "change-id").unwrap_or_default();
+                                self.deleted(id, props, b, depth + 1);
                             }
                             // §6.1.8 text:a
                             "a" => {
@@ -2181,6 +2198,47 @@ impl Reader<'_> {
                 }
             }
         }
+    }
+
+    /// The content of the deletion `id` (§5.5.4 text:deletion), as deleted runs.
+    fn deleted(&mut self, id: &str, props: &RunProps, b: &mut RunBuilder, depth: usize) {
+        let Some(c) = self.changes.get_mut(id) else {
+            return;
+        };
+        let paragraphs = c.deleted.as_mut().map(std::mem::take).unwrap_or_default();
+        let (mark, ins) = (c.mark.clone(), c.inserted.clone());
+        // Fields begin and end on the same side.
+        let fields = std::mem::take(&mut self.fields);
+        let mut runs: Vec<Run> = Vec::new();
+        for (i, p) in paragraphs.iter().enumerate() {
+            let mut inner = RunBuilder {
+                runs: Vec::new(),
+                last_space: true,
+                ins: None,
+                format: None,
+                para_change: None,
+                base: b.base.clone(),
+                apart: false,
+            };
+            self.inline(p, props, &mut inner, depth);
+            if i > 0 {
+                runs.push(Run::text(" ", props.clone()));
+            }
+            runs.extend(inner.finish());
+        }
+        self.fields = fields;
+        if runs.is_empty() {
+            return;
+        }
+        b.last_space = false;
+        b.apart = true;
+        b.runs.extend(runs.into_iter().map(|mut r| {
+            if r.props.del.is_none() {
+                r.props.del = Some(mark.clone());
+                r.props.ins.clone_from(&ins);
+            }
+            r
+        }));
     }
 
     /// A mark of a field ODF has no element for ([`crate::odt_fields`]).
@@ -2578,6 +2636,17 @@ impl Reader<'_> {
                 content: vec![b],
             });
         }
+        // Controls around this and other paragraphs (ECMA-376 Part 1, §17.5.2.29).
+        let marker = |c| Run {
+            props: RunProps::default(),
+            content: vec![c],
+        };
+        let (starts, ends) = fields::read_controls_around(el);
+        runs.splice(
+            0..0,
+            (starts.into_iter()).map(|c| marker(RunContent::ControlStart(Box::new(c)))),
+        );
+        runs.extend((0..ends).map(|_| marker(RunContent::ControlEnd(true))));
         // §19 text:outline-level of a text:h whose style has another level.
         if el.name == "h" {
             let level = el
@@ -3068,7 +3137,7 @@ impl Reader<'_> {
         &self,
         el: &'e Element,
         cols: &mut Vec<Option<Twips>>,
-        rows: &mut Vec<(&'e Element, bool)>,
+        rows: &mut Vec<(&'e Element, bool, bool)>,
         header: bool,
         depth: usize,
     ) {
@@ -3101,12 +3170,19 @@ impl Reader<'_> {
                 "table-row" => {
                     let n = repeat(e, "number-rows-repeated")
                         .min(MAX_TABLE_CELLS - rows.len().min(MAX_TABLE_CELLS));
-                    rows.extend(std::iter::repeat_n((e, header), n));
+                    rows.extend((0..n).map(|k| (e, header, k > 0)));
                 }
                 "table-header-rows" => self.table_parts(e, cols, rows, true, depth + 1),
                 _ => {}
             }
         }
+    }
+
+    /// Whether `n` more blocks may be made by repeating.
+    fn repeat(&mut self, n: usize) -> bool {
+        let left = self.repeats.checked_sub(n);
+        self.repeats = left.unwrap_or(0);
+        left.is_some()
     }
 
     /// The tracked changes of the cell `e`.
@@ -3136,7 +3212,11 @@ impl Reader<'_> {
         // Borders of the merged cell that starts in a grid column.
         let mut merged: HashMap<usize, Borders> = HashMap::new();
         let mut rows = Vec::with_capacity(parts.len());
-        for (re, header) in parts {
+        let mut row_weight = 0;
+        for (re, header, again) in parts {
+            if again && !self.repeat(row_weight) {
+                continue;
+            }
             let rs = self
                 .styles
                 .resolve("table-row", re.attr(TABLE, "style-name"))
@@ -3161,6 +3241,9 @@ impl Reader<'_> {
                                 ..CellProps::default()
                             };
                             self.cell_changes(c, &mut props);
+                            if n == 1 {
+                                props.controls = fields::read_controls_around(c).0;
+                            }
                             cells.push(Cell {
                                 props,
                                 blocks: vec![Block::Paragraph(Paragraph::new(
@@ -3198,10 +3281,14 @@ impl Reader<'_> {
                         ..cell_props(cs)
                     };
                     self.cell_changes(c, &mut props);
-                    let cell = Cell { props, blocks };
                     let n = repeat(c, "number-columns-repeated").min(MAX_TABLE_CELLS);
-                    for _ in 0..n {
-                        if g >= MAX_TABLE_CELLS {
+                    if n == 1 {
+                        props.controls = fields::read_controls_around(c).0;
+                    }
+                    let cell = Cell { props, blocks };
+                    let size = 1 + weight(&cell.blocks);
+                    for k in 0..n {
+                        if g >= MAX_TABLE_CELLS || (k > 0 && !self.repeat(size)) {
                             break;
                         }
                         if rows_down > 1 {
@@ -3241,6 +3328,10 @@ impl Reader<'_> {
                 ..RowProps::default()
             };
             crate::odt_revision::read_row(re, &mut props, &mut self.revisions);
+            row_weight = 1 + cells.iter().map(|c| 1 + weight(&c.blocks)).sum::<usize>();
+            if repeat(re, "number-rows-repeated") == 1 {
+                (props.controls, props.controls_end) = fields::read_controls_around(re);
+            }
             rows.push(Row { props, cells });
         }
         let grid = cols.into_iter().map(Option::unwrap_or_default).collect();
@@ -3390,6 +3481,8 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         threads: Vec::new(),
         ins: None,
         format: None,
+        spaces: MAX_SPACES,
+        repeats: MAX_REPEATED,
         revisions: FIRST_OWN_ID,
         bookmark_ids: HashMap::new(),
         inline: vec![false],
@@ -3522,18 +3615,26 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
             else {
                 continue;
             };
+            // §19.402 style:next-style-name: a master page for the first page only, on the same
+            // page layout, is the different first page of the section.
+            let next = m
+                .attr(STYLE, "next-style-name")
+                .filter(|n| Some(*n) != m.attr(STYLE, "name"))
+                .and_then(|n| Styles::master(root, n))
+                .filter(|n| n.attr(STYLE, "page-layout-name") == m.attr(STYLE, "page-layout-name"));
+            let (m, first_page) = next.map_or((m, None), |n| (n, Some(m)));
             // §19.475 style:display: a header or footer that is switched off.
-            let shown = |tag: &str| {
+            let shown = |m: &Element, tag: &str| {
                 m.child(STYLE, tag).is_some_and(|el| {
                     el.attr(STYLE, "display") != Some("false")
                         && el.attr(crate::ns::BO, "absent") != Some("true")
                 })
             };
-            let mut region = |tag: &str| {
+            let mut region = |m: &Element, tag: &str| {
                 let el = m
                     .child(STYLE, tag)
                     .or_else(|| m.child(crate::ns::BO, tag))?;
-                if !shown(tag) && (!tag.contains('-') || el.elements().next().is_none()) {
+                if !shown(m, tag) && (!tag.contains('-') || el.elements().next().is_none()) {
                     return None;
                 }
                 // §5.5.2: the changes of a header are its own.
@@ -3542,19 +3643,19 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
                 reader.block(el, 0);
                 reader.cells.pop()
             };
-            let headers = bo_model::HeaderFooter {
-                default: region("header"),
-                even: region("header-left"),
-                first: region("header-first"),
+            let mut all = |tag: &str| bo_model::HeaderFooter {
+                default: region(m, tag),
+                even: region(m, &format!("{tag}-left")),
+                first: match first_page {
+                    Some(f) => region(f, tag),
+                    None => region(m, &format!("{tag}-first")),
+                },
             };
-            let footers = bo_model::HeaderFooter {
-                default: region("footer"),
-                even: region("footer-left"),
-                first: region("footer-first"),
-            };
-            even_and_odd |= shown("header-left") || shown("footer-left");
+            let (headers, footers) = (all("header"), all("footer"));
+            even_and_odd |= shown(m, "header-left") || shown(m, "footer-left");
             if let Some(sec) = reader.sections.get_mut(i) {
-                sec.title_page = shown("header-first") || shown("footer-first");
+                sec.title_page =
+                    first_page.is_some() || shown(m, "header-first") || shown(m, "footer-first");
                 sec.headers = headers;
                 sec.footers = footers;
             }

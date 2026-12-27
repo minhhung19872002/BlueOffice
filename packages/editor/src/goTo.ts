@@ -6,6 +6,7 @@ import type {
   OutlineItem,
   Pos,
 } from '@blueoffice/platform';
+import type { DocSteps } from './controller';
 
 export const GO_TO_KINDS = [
   'page',
@@ -29,6 +30,37 @@ export interface GoToSources {
   objects?: DocObject[];
   /** Paragraph of the caret. */
   para: number;
+}
+
+/**
+ * Go To as one operation of the editor's queue: what is typed right after it (the window closed
+ * with Esc) goes to the new place. `state`: the document as the commands before left it.
+ */
+export async function goToPlace(
+  steps: DocSteps,
+  target: (src: GoToSources) => Pos | null,
+  state: () => {
+    review: { comments: CommentInfo[] } | null;
+    edit: { selection: { focus: Pos } } | null;
+  },
+): Promise<boolean> {
+  const outline = (await steps.query({ cmd: 'outline' }))?.outline ?? [];
+  const review = (await steps.query({ cmd: 'review' }))?.review;
+  const bookmarks = (await steps.query({ cmd: 'bookmarkList' }))?.bookmarks;
+  const notes = (await steps.query({ cmd: 'notes' }))?.notes;
+  const objects = (await steps.query({ cmd: 'docObjects' }))?.objects;
+  const now = state();
+  const pos = target({
+    outline,
+    comments: review?.comments ?? now.review?.comments ?? [],
+    bookmarks,
+    notes,
+    objects,
+    para: now.edit?.selection.focus.p ?? 0,
+  });
+  if (!pos) return false;
+  await steps.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
+  return true;
 }
 
 const byPlace = (list: Pos[]) => list.sort((a, b) => a.p - b.p || a.o - b.o);

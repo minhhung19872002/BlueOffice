@@ -42,6 +42,8 @@ mod xls_look;
 pub mod xlsb;
 mod xlsb_look;
 mod xlsb_parts;
+mod xlsb_pivot;
+mod xlsb_table;
 
 pub use doc::{read_doc, read_doc_with, DocOptions};
 pub use ppt::{read_ppt, PptDeck, PptSlide, PptText, TextKind};
@@ -55,6 +57,7 @@ pub use vba::{
 pub use xls::read_xls;
 pub use xls_draw::{Drawn, Object};
 pub use xlsb::{read_xlsb, read_xlsb_package};
+pub use xlsb_pivot::Pivots;
 
 use std::io::{Cursor, Read};
 
@@ -83,6 +86,9 @@ pub enum BinaryError {
 
 /// Result alias for this crate.
 pub type Result<T> = std::result::Result<T, BinaryError>;
+
+/// Most bytes of shared strings copied into the cells of a workbook (each cell has a copy).
+pub(crate) const MAX_SHARED_TEXT: usize = 512 << 20;
 
 /// Maximum size of one compound-file stream read into memory (512 MiB).
 pub const MAX_STREAM: u64 = 512 * 1024 * 1024;

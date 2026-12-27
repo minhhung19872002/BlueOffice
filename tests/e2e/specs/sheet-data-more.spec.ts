@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen } from './sheetFile';
 
 // Data features of BlueSheet through the real UI: filters by measure on a pivot of three
 // related tables (SHEET-DM-001), steps that change the shape of a query and the columns
@@ -22,7 +23,7 @@ async function openFile(page: Page, path: string) {
   await expect(root).toHaveAttribute('aria-busy', 'false');
   const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
-  await page.locator('[data-command="file.open"]').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await expect
     .poll(async () => Number(await root.getAttribute('data-load-seq')))

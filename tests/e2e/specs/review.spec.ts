@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { docCommand, insertDocTable, runDocCommand } from './docRibbon';
 
 async function newDocument(page: Page) {

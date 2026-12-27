@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Platform } from '@blueoffice/platform';
-import { READ_ONLY_ERROR, SessionMode, guardPlatform } from '../src';
+import { DirtyState, READ_ONLY_ERROR, SessionMode, guardPlatform, trackDirty } from '../src';
 
 class Engine {
   calls: string[] = [];
@@ -50,6 +50,24 @@ function platform() {
 }
 
 describe('view-mode guard', () => {
+  it('lets a viewer change the view, look things up, select and export', async () => {
+    const { p, engine } = platform();
+    const state = new DirtyState();
+    const g = guardPlatform(trackDirty(p, state), new SessionMode('view'));
+    const cmds = [
+      ...['setViewLayout', 'showFormattingMarks', 'showTableGridlines', 'showFieldCodes'],
+      ...['highlightMergeFields', 'findResults', 'tableLineAt', 'pageLayout', 'design'],
+      ...['equation', 'equationTemplates', 'revealFormatting', 'styleInspector'],
+      ...['signatureLines', 'blockSelect', 'blockClear', 'addRange', 'selectRanges'],
+      ...['selectSimilar', 'selectSentence', 'bookmarkGoTo', 'nextField', 'styleSelectAll'],
+      ...['exportFile', 'saveFormat', 'saveThemeFile'],
+    ];
+    for (const cmd of cmds) await g.engine.command({ cmd } as never);
+    expect(engine.calls).toEqual(cmds);
+    // None of them is a change to save.
+    expect(state.dirty).toBe(false);
+  });
+
   it('passes everything through while editable', async () => {
     const { p, engine, sheet } = platform();
     const g = guardPlatform(p, new SessionMode('edit'));
@@ -89,6 +107,8 @@ describe('view-mode guard', () => {
 
     await g.sheet!.setInputs(0, [[0, 0, '1']]);
     await expect(g.sheet!.undo()).resolves.toBe(false);
+    expect(g.sheet!.mayRefreshByItself?.()).toBe(false);
+    expect(guardPlatform(p, new SessionMode('edit')).sheet!.mayRefreshByItself?.()).toBe(true);
     await expect(g.sheet!.exec({ cmd: 'find' } as never)).resolves.toBe('find');
     await expect(g.sheet!.exec({ cmd: 'format' } as never)).rejects.toThrow(READ_ONLY_ERROR);
     expect(sheet.calls).toEqual(['exec:find']);
@@ -183,5 +203,22 @@ describe('dirty tracking', () => {
     expect(state.dirty).toBe(false);
     await p.engine.command({ cmd: 'insertText', text: 'a' } as never);
     expect(state.dirty).toBe(true);
+  });
+
+  it('an edit made while a version is on its way stays unsaved', async () => {
+    const { DirtyState, trackDirty } = await import('../src/dirty');
+    const engine = Object.assign(new Engine(), { saveDocx: async () => new Uint8Array([1]) });
+    const state = new DirtyState();
+    const p = trackDirty({ engine } as unknown as Platform, state);
+    const edit = () => p.engine.command({ cmd: 'insertText', text: 'a' } as never);
+    await edit();
+    const first = await p.engine.saveDocx();
+    await edit();
+    // A recovery copy taken meanwhile is not the version.
+    await p.engine.saveDocx();
+    state.saved(first);
+    expect(state.dirty).toBe(true);
+    state.saved(await p.engine.saveDocx());
+    expect(state.dirty).toBe(false);
   });
 });

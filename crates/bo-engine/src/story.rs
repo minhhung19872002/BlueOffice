@@ -87,6 +87,7 @@ fn story_doc(main: &Document, si: usize, blocks: Vec<Block>, top: Twips) -> Docu
         numbering: main.numbering.clone(),
         media: main.media.clone(),
         default_tab_stop: main.default_tab_stop,
+        theme_fonts: main.theme_fonts.clone(),
         ..Document::default()
     }
 }
@@ -187,7 +188,7 @@ impl Engine {
             version: u64::MAX,
         };
         self.hf_layout(&mut hf)?;
-        self.hf = Some(hf);
+        self.hf = Some(Box::new(hf));
         Ok(())
     }
 
@@ -476,7 +477,7 @@ impl Engine {
     }
 }
 
-/// A header/footer or note session records tracked changes like the main session
+/// A header/footer, note or text box session records tracked changes like the main session
 /// (ECMA-376 Part 1, §17.13.5 in header, footer and note parts): same mode, author
 /// and clock, revision ids above every id of the document.
 pub(crate) fn sync_tracking(sub: &mut Session, main: &Session) {
@@ -562,6 +563,20 @@ fn sub_command(
                 s.set_selection(Selection {
                     anchor: sel.anchor,
                     focus: p,
+                });
+            }
+        }
+        // A header, note or text box is one screen: its lines, page by page.
+        Command::MoveScreen { down, extend, .. } => {
+            let motion = if *down {
+                Motion::PageDown
+            } else {
+                Motion::PageUp
+            };
+            if let Some((to, _)) = nav::vertical(layout, sel.focus, motion, None) {
+                s.set_selection(Selection {
+                    anchor: if *extend { sel.anchor } else { to },
+                    focus: to,
                 });
             }
         }
@@ -656,6 +671,9 @@ fn sub_command(
             leader,
         } => {
             s.insert_align_tab(crate::edit::align_tab(*align, *indent, *leader))?;
+        }
+        Command::Enclose { text, shape, style } => {
+            s.enclose(text, *shape, *style)?;
         }
         Command::InsertField { instr } => {
             s.insert_field(instr, "1")?;

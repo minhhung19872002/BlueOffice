@@ -294,6 +294,7 @@ fn theme_slots() -> &'static HashMap<String, (u32, f64)> {
             let Some(want) = parse_hex(hex) else { continue };
             let measured_theme = ThemeColors {
                 colors: MEASURED_THEME.iter().map(|s| (*s).to_owned()).collect(),
+                line_w: None,
             };
             // Accents, then dark 2 / light 2, then text / background.
             // Within three steps per channel: the reference rounds tints its own way.
@@ -890,7 +891,10 @@ mod tests {
         .map(|s| (*s).to_owned())
         .collect();
         colors.extend(["0563C1".to_owned(), "954F72".to_owned()]);
-        let theme = ThemeColors { colors };
+        let theme = ThemeColors {
+            colors,
+            line_w: None,
+        };
         assert_eq!(themed(l, Some(&theme)).fill.as_deref(), Some("00B050"));
         let band = look(&t, 2, 2).expect("band");
         let green = themed(band.clone(), Some(&theme));

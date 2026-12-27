@@ -390,6 +390,7 @@ fn special(name: &str) -> Option<Value> {
             "marginBottom":1000,"marginLeft":1000,"marginRight":1000,"header":500,"footer":500}}),
         "insertRuby" => json!({"ruby":{"base":"a","guide":"b","align":"center","size":10,
             "raise":10,"baseSize":20,"lang":"en-US"}}),
+        "enclose" => json!({"text":"a","shape":"circle","style":"shrink"}),
         "insertAlignTab" => json!({"align":"Right"}),
         "selectDrawing" => json!({"selection":{"anchor":{"p":0,"o":0},"focus":{"p":0,"o":1}}}),
         "setColumns" => json!({"columns":{"count":2}}),

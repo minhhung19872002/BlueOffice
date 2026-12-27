@@ -680,7 +680,7 @@ impl SheetCollab {
     fn key_of_name(wb: &Workbook, keys: &[String], name: &str) -> Option<String> {
         wb.sheets
             .iter()
-            .position(|s| s.name.eq_ignore_ascii_case(name))
+            .position(|s| bo_formula::same_name(&s.name, name))
             .and_then(|i| keys.get(i).cloned())
     }
 

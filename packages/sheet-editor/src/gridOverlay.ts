@@ -87,8 +87,32 @@ export function parseColor(css: string, fallback: Rgba): Rgba {
 const covers = (r: Range, i: number, rows: boolean) =>
   rows ? i >= r.r0 && i <= r.r1 : i >= r.c0 && i <= r.c1;
 
+/** The overlay of a sheet that runs from the right: all but the labels, which stay in place. */
+function mirrored(cmds: DisplayCommand[], width: number): DisplayCommand[] {
+  const at = ([x, y]: [number, number]): [number, number] => [width - x, y];
+  return cmds.map((c) => {
+    if (c.op === 'fillRect' || c.op === 'pushClip') return { ...c, x: width - c.x - c.w };
+    if (c.op !== 'path') return c;
+    const segs = c.segs.map((q): PathSeg => {
+      if (q === 'Z') return q;
+      if ('M' in q) return { M: at(q.M) };
+      return 'L' in q ? { L: at(q.L) } : q;
+    });
+    return { ...c, segs };
+  });
+}
+
 /** Builds the overlay commands (points). */
 export function overlayCommands(
+  g: GridGeometry,
+  st: OverlayState,
+  scale: OverlayScale,
+): DisplayCommand[] {
+  const out = overlayAlong(g, st, scale);
+  return g.rtl ? mirrored(out, g.width) : out;
+}
+
+function overlayAlong(
   g: GridGeometry,
   st: OverlayState,
   { s, dpr }: OverlayScale,

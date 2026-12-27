@@ -2,8 +2,15 @@
 
 use bo_opc::{Limits, Package};
 
-const XLS: &[u8] = include_bytes!("../../bo-engine/tests/fixtures/look.xls");
-const XLSB: &[u8] = include_bytes!("../../bo-engine/tests/fixtures/look.xlsb");
+const XLS: [&[u8]; 2] = [
+    include_bytes!("../../bo-engine/tests/fixtures/look.xls"),
+    include_bytes!("../../bo-engine/tests/fixtures/chart-sheets.xls"),
+];
+const XLSB: [&[u8]; 3] = [
+    include_bytes!("../../bo-engine/tests/fixtures/look.xlsb"),
+    include_bytes!("../../bo-engine/tests/fixtures/tables.xlsb"),
+    include_bytes!("../../bo-engine/tests/fixtures/pivots.xlsb"),
+];
 
 /// A small generator of numbers, the same in every run.
 struct Rng(u64);
@@ -31,8 +38,8 @@ impl Rng {
 fn damaged_xls() {
     let mut rng = Rng(0x2412_2500_0001);
     let mut read = 0;
-    for _ in 0..3000 {
-        let mut file = XLS.to_vec();
+    for k in 0..3000 {
+        let mut file = XLS[k % XLS.len()].to_vec();
         // The header of the container is left alone: most files open.
         rng.damage(&mut file, 512);
         read += usize::from(bo_binary::read_xls(&file).is_ok());
@@ -42,15 +49,19 @@ fn damaged_xls() {
 
 #[test]
 fn damaged_xlsb() {
-    let whole = Package::read(XLSB, &Limits::default()).unwrap();
-    let parts: Vec<(String, Vec<u8>)> = (whole.parts().iter())
-        .filter(|p| p.name.ends_with(".bin"))
-        .map(|p| (p.name.clone(), p.data.clone()))
-        .collect();
-    assert!(parts.len() > 4);
+    let books = XLSB.map(|file| {
+        let whole = Package::read(file, &Limits::default()).unwrap();
+        let parts: Vec<(String, Vec<u8>)> = (whole.parts().iter())
+            .filter(|p| p.name.ends_with(".bin"))
+            .map(|p| (p.name.clone(), p.data.clone()))
+            .collect();
+        assert!(parts.len() > 4);
+        (whole, parts)
+    });
     let mut rng = Rng(0x2412_2500_0002);
     let mut read = 0;
-    for _ in 0..3000 {
+    for k in 0..3000 {
+        let (whole, parts) = &books[k % books.len()];
         let mut pkg = whole.clone();
         let (name, mut data) = parts[rng.below(parts.len())].clone();
         rng.damage(&mut data, 0);
@@ -58,7 +69,13 @@ fn damaged_xlsb() {
             data.truncate(rng.below(data.len() + 1));
         }
         pkg.put_part(&name, data);
-        read += usize::from(bo_binary::read_xlsb_package(&pkg).is_ok());
+        if let Ok(book) = bo_binary::read_xlsb_package(&pkg) {
+            read += 1;
+            for p in &book.pivots.parts {
+                let xml = std::str::from_utf8(&p.data).unwrap();
+                assert!(bo_opc::xml::well_formed(xml), "{k} {}", p.name);
+            }
+        }
     }
     assert!(read > 1000, "{read}");
 }

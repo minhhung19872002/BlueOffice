@@ -18,6 +18,8 @@ export interface ChartPresetPreview {
 /** Gallery data of one chart (engine `chartGallery`). */
 export interface ChartDesignGalleryData {
   styles: ChartPresetPreview[];
+  /** The style the chart has; none when it was changed by hand. */
+  style?: string | null;
   colors: { id: string; colors: string[] }[];
   layouts: ChartPresetPreview[];
 }
@@ -86,7 +88,7 @@ function PreviewGrid({
           key={p.id}
           type="button"
           role="option"
-          aria-selected={false}
+          aria-selected={kind === 'styles' && p.id === data.style}
           className={styles.preview}
           title={name(p.id)}
           aria-label={name(p.id)}
@@ -150,6 +152,7 @@ export function ChartStyleStrip({
         preview: <img src={svgUrl(p.svg)} alt="" draggable={false} />,
       }))}
       count={count}
+      current={data?.style ?? undefined}
       onPick={onPick}
       disabled={disabled}
       testId="chart.styles-menu"

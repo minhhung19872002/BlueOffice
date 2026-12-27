@@ -21,7 +21,7 @@ import type { RibbonGroup, RibbonItem, RibbonTab } from '@blueoffice/ui';
 import type { ReactNode } from 'react';
 import type { CommandRegistry } from '../commands';
 import type { ChartDialogMode, ChartDraft } from './ChartDialog';
-import { newChartDraft } from './chartDraft';
+import { kindFields, newChartDraft } from './chartDraft';
 import { chartDesignGroups, layoutTexts } from './chartDesign';
 import { chartElementsGroup, registerChartElementCommands } from './chartElements';
 
@@ -50,6 +50,7 @@ export interface ChartState {
 export function chartDraftOf(c: DocChartInfo): ChartDraft {
   return {
     kind: c.kind === 'other' ? 'column' : c.kind,
+    combo: c.combo,
     title: c.title ?? '',
     legend: c.legend ?? 'none',
     data: c.data,
@@ -60,8 +61,8 @@ export function chartDraftOf(c: DocChartInfo): ChartDraft {
 export function chartCommand(mode: ChartDialogMode, d: ChartDraft, t: T): EditCommand {
   // A chosen chart template brings its type and formatting.
   const tpl = d.template ? { template: d.template, texts: layoutTexts(t) } : {};
-  if (mode === 'type') return { cmd: 'setChart', kind: d.kind, ...tpl };
-  const fields = { kind: d.kind, title: d.title, data: d.data, ...tpl };
+  if (mode === 'type') return { cmd: 'setChart', ...kindFields(d), ...tpl };
+  const fields = { ...kindFields(d), title: d.title, data: d.data, ...tpl };
   // The engine places the legend of a new chart.
   if (mode === 'insert') return { cmd: 'insertChart', ...fields };
   return { cmd: 'setChart', legend: d.legend, ...fields };

@@ -97,7 +97,14 @@ export function OutlineBar({
   if (left === 0 && top === 0) return null;
   const headerW = (geometry?.headerW ?? 0) * scale;
   const headerH = (geometry?.headerH ?? 0) * scale;
-  const lane = (level: number) => (level - 1) * OUTLINE_LANE + OUTLINE_LANE / 2;
+  // On a sheet that runs from the right the rows have their bar at the right.
+  const rtl = !!geometry?.rtl;
+  const lane = (level: number, rows = false) => {
+    const c = (level - 1) * OUTLINE_LANE + OUTLINE_LANE / 2;
+    return rtl && rows ? left - c : c;
+  };
+  /** Left edge of what starts at `along` and is `w` wide beside the columns. */
+  const across = (along: number, w: number) => (rtl ? width - along - w : along);
 
   const band = (rows: boolean) => {
     const levels = rows ? outline.rowLevels : outline.colLevels;
@@ -110,10 +117,10 @@ export function OutlineBar({
     const label = (i: number) => (rows ? i + 1 : colName(i));
     // Along = position on the grid axis (the drawn grid's own coordinates, headers
     // included); across = the level lane.
-    const at = (along: number, across: number, w: number, h: number) =>
+    const at = (along: number, lane: number, w: number, h: number) =>
       rows
-        ? { left: across, top: along, width: w, height: h }
-        : { left: along, top: across, width: w, height: h };
+        ? { left: lane, top: along, width: w, height: h }
+        : { left: across(along, w), top: lane, width: w, height: h };
     return (
       <div
         className={`${css.bar} ${rows ? css.left : css.top}`}
@@ -121,7 +128,12 @@ export function OutlineBar({
         role="toolbar"
         aria-label={t(rows ? 'sheetOutline.row.bar' : 'sheetOutline.col.bar')}
         aria-orientation={rows ? 'vertical' : 'horizontal'}
-        style={rows ? { left: 0, top, width: left, height } : { left, top: 0, width, height: top }}
+        data-rtl={rtl || undefined}
+        style={
+          rows
+            ? { ...(rtl ? { right: 0 } : { left: 0 }), top, width: left, height }
+            : { left: rtl ? 0 : left, top: 0, width, height: top }
+        }
       >
         {Array.from({ length: levels + 1 }, (_, i) => i + 1).map((n) => (
           <button
@@ -135,8 +147,8 @@ export function OutlineBar({
             onClick={() => onLevel(rows, n)}
             style={
               rows
-                ? { left: lane(n) - BTN / 2, top: Math.max(0, (headerH - BTN) / 2) }
-                : { left: Math.max(0, (headerW - BTN) / 2), top: lane(n) - BTN / 2 }
+                ? { left: lane(n, true) - BTN / 2, top: Math.max(0, (headerH - BTN) / 2) }
+                : { left: across(Math.max(0, (headerW - BTN) / 2), BTN), top: lane(n) - BTN / 2 }
             }
           >
             {n}
@@ -144,7 +156,7 @@ export function OutlineBar({
         ))}
         {marks.map(({ group, line, button }) => {
           const key = `${group.level}:${group.first}`;
-          const c = lane(group.level);
+          const c = lane(group.level, rows);
           const after = group.summary !== null && group.summary > group.last;
           return (
             <span key={key}>
@@ -164,13 +176,13 @@ export function OutlineBar({
                           borderBottomWidth: after ? 0 : 1,
                         }
                       : {
-                          left: line.start + 2,
+                          left: across(line.start + 2, Math.max(0, line.end - line.start - 2)),
                           top: c,
                           width: Math.max(0, line.end - line.start - 2),
                           height: 4,
                           borderTopWidth: 1,
-                          borderLeftWidth: after ? 1 : 0,
-                          borderRightWidth: after ? 0 : 1,
+                          borderLeftWidth: after !== rtl ? 1 : 0,
+                          borderRightWidth: after !== rtl ? 0 : 1,
                         }
                   }
                 />
@@ -202,7 +214,7 @@ export function OutlineBar({
       {left > 0 && top > 0 && (
         <div
           className={`${css.bar} ${css.corner}`}
-          style={{ left: 0, top: 0, width: left, height: top }}
+          style={{ ...(rtl ? { right: 0 } : { left: 0 }), top: 0, width: left, height: top }}
         />
       )}
       {band(true)}

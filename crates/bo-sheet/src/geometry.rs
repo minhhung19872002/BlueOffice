@@ -7,6 +7,7 @@
 //! `Truncate(((256 * width + Truncate(128 / MDW)) / 256) * MDW)`. Pixels are at
 //! 96 dpi (1 px = 0.75 pt).
 
+use crate::cell_layout::wrap_lines;
 use bo_model::sheet::{CellRange, CellRef, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_text::FontManager;
 
@@ -27,6 +28,10 @@ pub struct SheetMetrics {
     pub mdw_px: f64,
     /// Default row height in points when the sheet does not specify one.
     pub default_row_height_pt: f64,
+    /// Width of one level of `alignment/@indent` in points: three spaces of the default font
+    /// (§18.8.1). Measured black-box on paper: 7.56 pt with Calibri 11, 8.28 pt with Arial 10,
+    /// whatever the font of the cell.
+    pub indent_pt: f64,
 }
 
 impl Default for SheetMetrics {
@@ -35,6 +40,7 @@ impl Default for SheetMetrics {
         SheetMetrics {
             mdw_px: 7.0,
             default_row_height_pt: 15.0,
+            indent_pt: 7.5,
         }
     }
 }
@@ -49,6 +55,7 @@ impl SheetMetrics {
             return SheetMetrics {
                 mdw_px: (size * 7.0 / 11.0).round().max(1.0),
                 default_row_height_pt: size * 15.0 / 11.0,
+                indent_pt: size * 7.5 / 11.0,
             };
         };
         let digit_pt = (0..10)
@@ -66,6 +73,7 @@ impl SheetMetrics {
         SheetMetrics {
             mdw_px,
             default_row_height_pt: px * PT_PER_PX,
+            indent_pt: 3.0 * f64::from(fonts.measure(face, " ", size as f32)),
         }
     }
 
@@ -537,27 +545,12 @@ impl SheetGeometry {
                     w * deg.to_radians().sin().abs() + line_h * deg.to_radians().cos().abs() + pad
                 }
                 None if align.wrap_text => {
-                    let avail = (g.col_width(c) - 2.0 * pad).max(1.0);
-                    let mut lines = 0usize;
-                    for para in text.split('\n') {
-                        let mut cur = String::new();
-                        lines += 1;
-                        for word in para.split(' ') {
-                            let cand = if cur.is_empty() {
-                                word.to_owned()
-                            } else {
-                                format!("{cur} {word}")
-                            };
-                            if !cur.is_empty()
-                                && f64::from(fonts.measure(face, &cand, size as f32)) > avail
-                            {
-                                lines += 1;
-                                cur = word.to_owned();
-                            } else {
-                                cur = cand;
-                            }
-                        }
-                    }
+                    let indent = f64::from(align.indent.unwrap_or(0)) * g.metrics.indent_pt;
+                    let avail = (g.col_width(c) - 2.0 * pad - indent).max(1.0);
+                    let lines = wrap_lines(&text, avail, &mut |t| {
+                        f64::from(fonts.measure(face, t, size as f32))
+                    })
+                    .len();
                     line_h * lines as f64 + 2.0 * PT_PER_PX
                 }
                 None => line_h + 2.0 * PT_PER_PX,

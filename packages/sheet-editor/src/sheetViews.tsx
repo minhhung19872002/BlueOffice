@@ -179,10 +179,11 @@ export function boundaryAt(
   cell: ScreenRect | null,
   ptX: number,
   ptY: number,
+  rtl?: boolean,
 ): number {
   if (index === null) return 0;
   if (!cell) return index;
-  const past = rows ? ptY > cell.y + cell.h / 2 : ptX > cell.x + cell.w / 2;
+  const past = rows ? ptY > cell.y + cell.h / 2 : ptX > cell.x + cell.w / 2 !== !!rtl;
   return past ? index + 1 : index;
 }
 
@@ -238,7 +239,12 @@ export function PageBreakOverlay({
       const a1 = await host.rangeRect(view, 0, 0, 0, 0);
       // The top-left corner of the cells (right of / below the headers), in points.
       const origin = {
-        x: a1 ? a1.x + (frozen.cols > 0 ? 0 : view.scrollX) : 0,
+        // (of a sheet that runs from the right: the top-right one)
+        x: !a1
+          ? 0
+          : view.rtl
+            ? a1.x + a1.w - (frozen.cols > 0 ? 0 : view.scrollX)
+            : a1.x + (frozen.cols > 0 ? 0 : view.scrollX),
         y: a1 ? a1.y + (frozen.rows > 0 ? 0 : view.scrollY) : 0,
       };
       const areas = await Promise.all(
@@ -292,7 +298,7 @@ export function PageBreakOverlay({
                   rows ? index : 0,
                   rows ? 0 : index,
                 );
-          const to = boundaryAt(rows, index, cell, ptX, ptY);
+          const to = boundaryAt(rows, index, cell, ptX, ptY, view.rtl);
           if (to === from) return;
           if (done) done(to);
           else onMove({ rows, area, from, to });
@@ -307,7 +313,10 @@ export function PageBreakOverlay({
     r && { x: r.x * scale, y: r.y * scale, w: r.w * scale, h: r.h * scale };
   const ox = rects.origin.x * scale;
   const oy = rects.origin.y * scale;
-  let veil = `M${ox},${oy}H${width}V${height}H${ox}Z`;
+  const rtl = view.rtl;
+  // Where the cells end across.
+  const far = rtl ? 0 : width;
+  let veil = `M${ox},${oy}H${far}V${height}H${ox}Z`;
   const shapes: ReactNode[] = [];
   pv.areas.forEach((a, ai) => {
     const ar = rects.areas[ai];
@@ -321,7 +330,8 @@ export function PageBreakOverlay({
     const r0 = first(rows);
     const r1 = last(rows);
     if (!c0 || !c1 || !r0 || !r1) return;
-    const box = { x: c0.x, y: r0.y, w: c1.x + c1.w - c0.x, h: r1.y + r1.h - r0.y };
+    const [l, r] = rtl ? [c1, c0] : [c0, c1];
+    const box = { x: l.x, y: r0.y, w: r.x + r.w - l.x, h: r1.y + r1.h - r0.y };
     veil += `M${box.x},${box.y}h${box.w}v${box.h}h${-box.w}Z`;
     shapes.push(
       <rect
@@ -401,11 +411,13 @@ export function PageBreakOverlay({
             pv.areas.map((x, j) => (j === ai ? next : { r0: x.r0, c0: x.c0, r1: x.r1, c1: x.c1 })),
           );
         };
+        const right = (side === 'right') !== !!rtl;
+        const x = right ? box.x + box.w : box.x;
         const [x1, y1, x2, y2] = {
           top: [box.x, box.y, box.x + box.w, box.y],
           bottom: [box.x, box.y + box.h, box.x + box.w, box.y + box.h],
-          left: [box.x, box.y, box.x, box.y + box.h],
-          right: [box.x + box.w, box.y, box.x + box.w, box.y + box.h],
+          left: [x, box.y, x, box.y + box.h],
+          right: [x, box.y, x, box.y + box.h],
         }[side];
         return (
           <line
@@ -434,7 +446,8 @@ export function PageBreakOverlay({
       const i = a.cols.findIndex((s) => s[0] === b.at);
       const c = cols[i];
       if (!c) continue;
-      shapes.push(line(`c-${ai}-${b.at}`, false, b.at, b.manual, c.x, box.y, c.x, box.y + box.h));
+      const x = rtl ? c.x + c.w : c.x;
+      shapes.push(line(`c-${ai}-${b.at}`, false, b.at, b.manual, x, box.y, x, box.y + box.h));
     }
   });
   return (
@@ -450,7 +463,7 @@ export function PageBreakOverlay({
       {shapes}
       {drag &&
         (drag.rows ? (
-          <line className={css.guide} x1={ox} y1={drag.y} x2={width} y2={drag.y} />
+          <line className={css.guide} x1={ox} y1={drag.y} x2={far} y2={drag.y} />
         ) : (
           <line className={css.guide} x1={drag.x} y1={oy} x2={drag.x} y2={height} />
         ))}

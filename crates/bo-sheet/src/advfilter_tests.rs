@@ -2,6 +2,7 @@
 //! (zero-based rows; row 0 holds the labels).
 
 use super::*;
+use crate::filter::wildcard_match;
 use bo_model::sheet::{Cell, CellRange, CellValue, Formula, Workbook};
 
 const DATA: [(&str, &str, f64); 8] = [
@@ -239,4 +240,168 @@ fn copy_all_columns_with_a_row_limit() {
     assert_eq!(ws.cell_a1("C12").unwrap().value, text("Doanh số"));
     assert_eq!(ws.cell_a1("B13").unwrap().value, text("Bình"));
     assert_eq!(ws.cell_a1("A14"), None);
+}
+
+/// Does a data cell satisfy one comparison? (the plain rule, worked out for every row)
+fn cond_match(
+    op: Op,
+    operand: &str,
+    value: &CellValue,
+    text: &str,
+    locale: &Locale,
+    date1904: bool,
+) -> bool {
+    let blank = text.is_empty() && matches!(value, CellValue::Empty | CellValue::Text(_));
+    if operand.is_empty() {
+        // `=` alone: blank cells; `<>` alone: non-blank cells (own choice for the
+        // other operators: nothing matches).
+        return match op {
+            Op::Eq => blank,
+            Op::Ne => !blank,
+            Op::Begins => true,
+            _ => false,
+        };
+    }
+    let num = match value {
+        CellValue::Number(n) => Some(*n),
+        _ => None,
+    };
+    if let (Some(n), Some(x)) = (num, operand_number(operand, locale, date1904)) {
+        return match op {
+            Op::Eq | Op::Begins => (n - x).abs() < 1e-9,
+            Op::Ne => (n - x).abs() >= 1e-9,
+            Op::Lt => n < x,
+            Op::Le => n <= x,
+            Op::Gt => n > x,
+            Op::Ge => n >= x,
+        };
+    }
+    match op {
+        Op::Begins => !blank && wildcard_match(&format!("{operand}*"), text),
+        Op::Eq => wildcard_match(operand, text),
+        Op::Ne => !wildcard_match(operand, text),
+        // Ordering comparisons on text only compare text with text.
+        _ => {
+            let is_text = matches!(value, CellValue::Text(_) | CellValue::RichText(_));
+            if !is_text || operand_number(operand, locale, date1904).is_some() {
+                return false;
+            }
+            let (a, b) = (text.to_lowercase(), operand.to_lowercase());
+            match op {
+                Op::Lt => a < b,
+                Op::Le => a <= b,
+                Op::Gt => a > b,
+                _ => a >= b,
+            }
+        }
+    }
+}
+
+/// The rows kept equal the rule applied cell by cell, on mixed values, number formats
+/// and every operator; the hidden rows are the others and other row settings stay.
+#[test]
+fn matching_rows_equal_the_plain_rule() {
+    let locale = Locale::EN_US;
+    let mut wb = Workbook::new();
+    let fmt = {
+        let xf = bo_model::sheet::CellXf {
+            num_fmt_id: 4,
+            ..Default::default()
+        };
+        wb.styles.add_xf(xf)
+    };
+    let words = [
+        "Bắc",
+        "bắc giang",
+        "ab",
+        "AB?",
+        "a*b",
+        "ΟΔΟΣ",
+        "",
+        "12",
+        "TRUE",
+        "~x",
+        "zeta",
+    ];
+    let ws = &mut wb.sheets[0];
+    ws.set_a1("B1", text("K"));
+    ws.set_a1("C1", text("N"));
+    let mut x: u32 = 7;
+    let mut next = |n: u32| {
+        x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (x >> 16) % n
+    };
+    for r in 1..=400u32 {
+        for c in 1..=2u32 {
+            let value = match next(8) {
+                0 => continue,
+                1 => CellValue::Bool(next(2) == 0),
+                2..=4 => CellValue::Number(f64::from(next(40)) / 2.0),
+                _ => text(words[next(words.len() as u32) as usize]),
+            };
+            let mut cell = Cell::new(value);
+            cell.style = if next(3) == 0 { fmt } else { 0 };
+            ws.set_cell(r, c, cell);
+        }
+        // A cell outside the list never counts.
+        ws.set_cell(r, 7, Cell::new(text("Bắc")));
+    }
+    for (r, height) in [(5, 30.0), (6, 40.0)] {
+        ws.rows.insert(
+            r,
+            RowInfo {
+                height: Some(height),
+                hidden: r == 6,
+                ..RowInfo::default()
+            },
+        );
+    }
+    let list = CellRange::parse("B1:C401").unwrap();
+    let operands = [
+        "", "ab", "a?", "*b", "ab~?", "b*c", "12", "7.5", "1/2/1900", "οδος", "true",
+    ];
+    for op in ["", "=", "<>", "<", "<=", ">", ">="] {
+        for operand in operands {
+            for (label, col) in [("K", 1), ("N", 2)] {
+                let typed = format!("{op}{operand}");
+                if typed.is_empty() {
+                    continue;
+                }
+                let ws = &mut wb.sheets[0];
+                ws.set_a1("J1", text(label));
+                ws.set_a1("J2", text(&typed));
+                let s = AdvancedFilter {
+                    list,
+                    ..spec(CellRange::parse("J1:J2").unwrap())
+                };
+                let (o, rest) = split_op(&typed);
+                let ws = &wb.sheets[0];
+                let want: Vec<u32> = (1..=400)
+                    .filter(|&r| {
+                        let cell = ws.cell(r, col);
+                        let value = cell.map_or(CellValue::Empty, |c| c.value.clone());
+                        let shown =
+                            cell.map_or(String::new(), |c| format_cell(&wb, c, &locale).text);
+                        cond_match(o, rest, &value, &shown, &locale, false)
+                    })
+                    .collect();
+                let got = matching_rows(&wb, 0, &s, &locale, None).unwrap();
+                assert_eq!(got, want, "{label} {typed}");
+                let mut done = wb.clone();
+                let out = apply(&mut done, 0, &s, &locale, None).unwrap();
+                let hidden: Vec<u32> = (1..=400).filter(|r| !want.contains(r)).collect();
+                let rows = &done.sheets[0].rows;
+                assert_eq!(out.hidden, hidden.len());
+                assert_eq!(
+                    rows.iter()
+                        .filter(|(_, i)| i.hidden)
+                        .map(|(r, _)| *r)
+                        .collect::<Vec<_>>(),
+                    hidden
+                );
+                assert_eq!((rows[&5].height, rows[&6].height), (Some(30.0), Some(40.0)));
+                assert!(rows.values().all(|i| *i != RowInfo::default()));
+            }
+        }
+    }
 }

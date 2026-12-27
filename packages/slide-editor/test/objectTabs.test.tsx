@@ -68,7 +68,6 @@ const chart = (c: RibbonContext, load: () => Promise<ChartGallery | null>) =>
     ...object,
     tr: t,
     load,
-    onSaveTemplate: vi.fn(),
     element: 'chartArea',
     onElement: vi.fn(),
     paneOpen: false,
@@ -104,13 +103,7 @@ describe('Picture Format', () => {
 describe('Chart Design and Format', () => {
   it('has the groups of the reference, in its order', () => {
     const [design, format] = chart(context(), async () => gallery);
-    expect(groups(design!)).toEqual([
-      'chartLayouts',
-      'chartStyles',
-      'chartData',
-      'chartType',
-      'chartTemplates',
-    ]);
+    expect(groups(design!)).toEqual(['chartLayouts', 'chartStyles', 'chartData', 'chartType']);
     expect(groups(format!)).toEqual([
       'chartSelection',
       'chartShapes',

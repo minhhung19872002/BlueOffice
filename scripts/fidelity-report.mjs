@@ -9,7 +9,9 @@
 //
 // Usage: node scripts/fidelity-report.mjs [--no-validate] [--corpus DIR] [--report FILE]
 //        [--history FILE] [--work DIR]   (also `bo-cli fidelity-report`, which sets BO_CLI)
-// Needs: `cargo build -p bo-cli` (target/debug/bo-cli, or env BO_CLI) and the .NET 8 SDK.
+// Needs: `cargo build -p bo-cli` (target/debug/bo-cli, or env BO_CLI) and the .NET SDK of global.json.
+// Exit code: 1 = a file is not saved or not valid, 2 = the validator could not be built or did not
+// answer for every file. Without its answer (also with --no-validate) no file counts as passed.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -90,35 +92,45 @@ for (const [group, ext] of Object.entries(groups)) {
   rows.push({ group, ext, dir, target, files: files.length, converted, failures, perFile });
 }
 
-function runValidator(dir) {
-  const json = join(out, `validate-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
-  spawnSync(
-    'dotnet',
-    [
-      'run',
-      '--project',
-      join(root, 'tools/BlueOffice.Validate'),
-      '-c',
-      'Release',
-      '--',
-      dir,
-      '--json',
-      json,
-    ],
-    { encoding: 'utf8', stdio: ['ignore', 'ignore', 'inherit'] },
-  );
-  if (!existsSync(json)) return null;
-  const results = JSON.parse(readFileSync(json, 'utf8'));
-  rmSync(json);
-  return results;
+const validator = ['--project', join(root, 'tools/BlueOffice.Validate'), '-c', 'Release'];
+/** Why the validator gave no results, for the report and the exit code. */
+const notValidated = [];
+
+function buildValidator() {
+  // `dotnet build` takes the project as an argument, `dotnet run` as an option.
+  const r = spawnSync('dotnet', ['build', ...validator.slice(1)], { encoding: 'utf8' });
+  if (r.status === 0) return true;
+  const said = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || String(r.error ?? `exit ${r.status}`);
+  console.error(said);
+  const why = said.split(/\r?\n/).find((l) => /\berror\b/i.test(l)) ?? said.split('\n')[0];
+  notValidated.push(`OpenXmlValidator could not be built: ${why.trim()}`);
+  return false;
 }
 
-for (const row of rows) {
-  if (!validate) continue;
+/** The results of `names` (files of `dir`), or null when one of them has none. */
+function runValidator(dir, names) {
+  if (!names.length) return [];
+  const json = join(out, `validate-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
+  const args = ['run', '--no-build', ...validator, '--', dir, '--json', json];
+  const r = spawnSync('dotnet', args, { encoding: 'utf8', stdio: ['ignore', 'ignore', 'inherit'] });
+  const results = existsSync(json) ? JSON.parse(readFileSync(json, 'utf8')) : [];
+  rmSync(json, { force: true });
   // Only the group's own format (e.g. doc/ also holds mail-merge .xlsx data).
-  const own = (res) => res && res.filter((r) => r.File.toLowerCase().endsWith(`.${row.ext}`));
-  const inRes = own(runValidator(row.dir));
-  const outRes = own(runValidator(row.target));
+  const byName = new Map(results.map((x) => [basename(x.File), x]));
+  const missing = names.filter((n) => !byName.has(n));
+  if (!missing.length) return names.map((n) => byName.get(n));
+  notValidated.push(
+    `OpenXmlValidator (exit ${r.status}) has no result for ${missing.length} of ${names.length} files in ${relative(root, dir)}`,
+  );
+  return null;
+}
+
+const built = validate && buildValidator();
+for (const row of rows) {
+  if (!built) continue;
+  const saved = [...row.perFile].filter(([, f]) => f.converted).map(([name]) => name);
+  const inRes = runValidator(row.dir, [...row.perFile.keys()]);
+  const outRes = runValidator(row.target, saved);
   row.validIn = inRes ? inRes.filter((r) => r.Errors.length === 0).length : null;
   row.validOut = outRes ? outRes.filter((r) => r.Errors.length === 0).length : null;
   row.invalidOut = outRes
@@ -127,8 +139,7 @@ for (const row of rows) {
         .map((r) => `${relative(out, r.File)}: ${r.Errors[0].Description}`)
     : [];
   for (const r of outRes ?? []) {
-    const f = row.perFile.get(basename(r.File));
-    if (f) f.valid = r.Errors.length === 0;
+    row.perFile.get(basename(r.File)).valid = r.Errors.length === 0;
   }
 }
 
@@ -148,12 +159,14 @@ const date = new Date().toISOString().slice(0, 10);
 let md = `# Báo cáo độ trung thực (fidelity)\n\n`;
 md += `Sinh tự động bởi \`scripts/fidelity-report.mjs\` · ${date} · commit \`${commit}\`.\n\n`;
 md += `Mỗi file trong \`tests/corpus/{doc,sheet,slide}\` được mở rồi lưu lại cùng định dạng bằng \`bo-cli convert\`; `;
-md += `file vào và ra đều qua OpenXmlValidator (DocumentFormat.OpenXml, Office 2019). `;
+md += rows.every((r) => r.validOut != null)
+  ? `file vào và ra đều qua OpenXmlValidator (DocumentFormat.OpenXml, Office 2019). `
+  : `**OpenXmlValidator chưa chạy cho mọi nhóm: chỗ ghi "chưa chạy" không nói gì về tính hợp lệ của file ra.** `;
 md += `Mức lossless (XML chuẩn hoá giống hệt) được đo bằng test Rust \`corpus\` của từng crate.\n\n`;
 md += `| Nhóm | File | Mở + lưu được | OpenXmlValidator (vào) | OpenXmlValidator (ra) |\n|---|---|---|---|---|\n`;
 for (const r of rows) {
   md += `| ${r.group} (.${r.ext}) | ${r.files} | ${r.converted} (${pct(r.converted, r.files)}) | `;
-  md += `${r.validIn ?? '—'} | ${r.validOut == null ? '—' : `${r.validOut} (${pct(r.validOut, r.converted)})`} |\n`;
+  md += `${r.validIn ?? 'chưa chạy'} | ${r.validOut == null ? 'chưa chạy' : `${r.validOut} (${pct(r.validOut, r.converted)})`} |\n`;
 }
 // Accepted findings: `<substring> | <reason>` lines in tests/fidelity/known-issues.txt.
 const knownFile = join(root, 'tests/fidelity/known-issues.txt');
@@ -173,12 +186,15 @@ const accepted = all.filter((p) => knownFor(p));
 if (problems.length) {
   md += `\n## Lỗi\n\n${problems.map((p) => `- ${p}`).join('\n')}\n`;
 }
+if (notValidated.length) {
+  md += `\n## OpenXmlValidator chưa chạy\n\n${notValidated.map((p) => `- ${p}`).join('\n')}\n`;
+}
 if (accepted.length) {
   md += '\n## Đã biết (không tính là lỗi, xem `tests/fidelity/known-issues.txt`)\n\n';
   md += accepted.map((p) => `- ${p} — ${knownFor(p).reason}`).join('\n') + '\n';
 }
-// Feature groups: a file passes when it converts and (when validated) its output
-// is valid; outputs failing only on accepted findings (known-issues.txt) are counted apart.
+// Feature groups: a file passes when it converts and its output is valid; without
+// the validator nobody knows (`pass` null). Outputs failing only on accepted findings (known-issues.txt) are counted apart.
 const features = [];
 for (const r of rows) {
   const byFeature = new Map();
@@ -187,8 +203,8 @@ for (const r of rows) {
     const agg = byFeature.get(key) ?? { files: 0, converted: 0, pass: 0, known: 0 };
     agg.files++;
     if (f.converted) agg.converted++;
-    // No validator result (--no-validate or no .NET SDK): conversion alone decides.
-    if (f.converted && (f.valid ?? true)) agg.pass++;
+    if (r.validOut == null) agg.pass = null;
+    else if (f.converted && f.valid) agg.pass++;
     else if (f.converted && accepted.some((p) => p.includes(file))) agg.known++;
     byFeature.set(key, agg);
   }
@@ -212,12 +228,14 @@ const past = existsSync(history)
 function trend(key, current) {
   const runs = [];
   for (const h of past) {
-    if (h.group !== key || !h.files) continue;
-    const p = (100 * (h.valid ? +h.valid : h.converted)) / h.files;
+    // A run without the validator says nothing about valid files.
+    if (h.group !== key || !h.files || !h.valid) continue;
+    const p = (100 * +h.valid) / h.files;
     const last = runs[runs.length - 1];
     if (last && last.run === h.run) last.p = p;
     else runs.push({ run: h.run, p });
   }
+  if (current == null) return 'chưa chạy';
   const points = [...runs.slice(-4).map((r) => r.p), current];
   const prev = runs.length ? runs[runs.length - 1].p : null;
   let delta = 'mới';
@@ -237,15 +255,16 @@ md += '`tests/fidelity/history.csv`) → lần này, kèm chênh lệch so với
 md += '| Định dạng | Nhóm tính năng | File | Đạt | % đạt | Đã biết | Xu hướng % |\n';
 md += '|---|---|---|---|---|---|---|\n';
 for (const f of features) {
-  const p = f.files ? (100 * f.pass) / f.files : 0;
-  md += `| ${f.group} | ${f.feature} | ${f.files} | ${f.pass} | ${pct(f.pass, f.files)} | `;
+  const p = f.pass == null ? null : (100 * f.pass) / f.files;
+  md += `| ${f.group} | ${f.feature} | ${f.files} | `;
+  md += f.pass == null ? 'chưa chạy | chưa chạy | ' : `${f.pass} | ${pct(f.pass, f.files)} | `;
   md += `${f.known || ''} | ${trend(f.key, p)} |\n`;
 }
 md += '\n### Xu hướng theo định dạng\n\n| Định dạng | % đạt (các lần chạy trước → lần này) |\n';
 md += '|---|---|\n';
 for (const r of rows) {
-  const passed = r.validOut ?? r.converted;
-  md += `| ${r.group} | ${trend(r.group, r.files ? (100 * passed) / r.files : 0)} |\n`;
+  const p = r.validOut == null ? null : r.files ? (100 * r.validOut) / r.files : 0;
+  md += `| ${r.group} | ${trend(r.group, p)} |\n`;
 }
 writeFileSync(arg('report', join(root, 'docs/fidelity-report.md')), md);
 
@@ -258,8 +277,8 @@ for (const r of rows) {
 }
 // Feature rows reuse the columns: group = `<format>:<feature>`, valid_out = files passed.
 for (const f of features) {
-  const pass = validate ? f.pass : '';
-  appendFileSync(history, `${date},${commit},${f.key},${f.files},${f.converted},${pass}\n`);
+  appendFileSync(history, `${date},${commit},${f.key},${f.files},${f.converted},${f.pass ?? ''}\n`);
 }
 console.log(md);
-process.exit(problems.length ? 1 : 0);
+for (const p of notValidated) console.error(p);
+process.exit(notValidated.length ? 2 : problems.length ? 1 : 0);

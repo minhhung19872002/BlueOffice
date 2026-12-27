@@ -18,7 +18,7 @@ export interface ChartDataLabels {
   leaderLines?: boolean | null;
   /** Number format code of the values. */
   numFmt?: string | null;
-  /** Text between the parts of a label (default `"; "`). */
+  /** Text between the parts of a label (default `", "`). */
   separator?: string | null;
 }
 

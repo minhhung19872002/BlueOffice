@@ -458,6 +458,14 @@ fn check_labels(d: &DataLabels) -> Result<DataLabels, String> {
     Ok(d)
 }
 
+/// `d` in the text colour of the labels `old` when it names none.
+fn keep_color(mut d: DataLabels, old: Option<&DataLabels>) -> DataLabels {
+    if d.color.is_none() {
+        d.color = old.and_then(|o| o.color.clone());
+    }
+    d
+}
+
 #[allow(clippy::too_many_lines)]
 fn apply_axis(c: &mut Chart, which: &str, p: &AxisPatch) -> Result<(), String> {
     let (hor, xy) = (horizontal(c), scatter(c));
@@ -512,11 +520,19 @@ fn apply_axis(c: &mut Chart, which: &str, p: &AxisPatch) -> Result<(), String> {
             .clone()
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty());
+        let had = (c.x_title.is_some(), c.y_title.is_some());
+        let new2 = c.axes.val2.title.is_none();
         match (which, hor) {
             ("cat", false) | ("val", true) => c.x_title = t,
             ("cat", true) | ("val", false) => c.y_title = t,
-            _ => c.axes.val2.title = t,
+            _ => {
+                c.axes.val2.title = t;
+                if new2 {
+                    c.axes.val2.title_size = Some(c.format.font_size.unwrap_or(1_000));
+                }
+            }
         }
+        bo_sheet::chart::size_axis_titles(c, had);
     }
     let date = c.axes.date;
     let o: &mut AxisOptions = match which {
@@ -791,6 +807,7 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
     match p.line_width {
         Some(Some(w)) if (0.25..=12.0).contains(&w) && line_like => {
             s.line_w = Some((w * 12_700.0).round() as u32);
+            s.no_line = false;
         }
         Some(Some(_)) => return Err("bad line width".into()),
         Some(None) => s.line_w = None,
@@ -805,6 +822,7 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
             s.marker = Some(Marker {
                 symbol: m.symbol.clone(),
                 size: m.size.map(|v| v.clamp(2, 72)),
+                outline: None,
             });
         }
         Some(None) => s.marker = None,
@@ -827,7 +845,10 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
         s.explosion = e.min(400);
     }
     match &p.labels {
-        Some(Some(d)) => s.labels = Some(check_labels(d)?),
+        Some(Some(d)) => {
+            let old = s.labels.take();
+            s.labels = Some(keep_color(check_labels(d)?, old.as_ref()));
+        }
         Some(None) => s.labels = None,
         None => {}
     }
@@ -835,9 +856,12 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
         if pl.point >= s.values.len().max(1) {
             return Err("no such data point".into());
         }
+        let old = s.point_labels.iter().find(|(i, _)| *i == pl.point);
+        let old = old.map(|(_, d)| d.clone()).or_else(|| s.labels.clone());
         s.point_labels.retain(|(i, _)| *i != pl.point);
         if let Some(d) = &pl.labels {
-            s.point_labels.push((pl.point, check_labels(d)?));
+            let d = keep_color(check_labels(d)?, old.as_ref());
+            s.point_labels.push((pl.point, d));
         }
         s.point_labels.sort_by_key(|(i, _)| *i);
     }
@@ -849,19 +873,29 @@ fn apply_series(c: &mut Chart, p: &SeriesPatch) -> Result<(), String> {
             return Err("too many trend lines".into());
         }
         let n = s.values.len();
+        // A line the file says nothing about stays so in its other settings.
+        let plain: Vec<bool> = s.trendlines.iter().map(|t| t.plain).collect();
         s.trendlines = list
             .iter()
             .map(|t| clean_trendline(t, n))
             .collect::<Result<_, _>>()?;
+        for (t, plain) in s.trendlines.iter_mut().zip(plain) {
+            t.plain = plain;
+        }
     }
     match &p.error_bars {
         Some(Some(e)) => {
             if !takes_trendline(&plot) {
                 return Err("this chart type has no error bars".into());
             }
-            s.err_bars = Some(clean_err_bars(e, xy)?);
+            let e = clean_err_bars(e, xy)?;
+            // The bars of the other direction stay.
+            if e.dir.is_some() {
+                s.err_bars_x = None;
+            }
+            s.err_bars = Some(e);
         }
-        Some(None) => s.err_bars = None,
+        Some(None) => (s.err_bars, s.err_bars_x) = (None, None),
         None => {}
     }
     Ok(())
@@ -1005,7 +1039,7 @@ pub fn apply(c: &mut Chart, patch: &ElementsPatch) -> Result<(), String> {
     }
     match &patch.labels {
         Some(Some(d)) => {
-            let d = check_labels(d)?;
+            let d = keep_color(check_labels(d)?, x.format.data_labels.as_ref());
             // The chart's labels replace those of the series.
             for s in x.plots.iter_mut().flat_map(|p| &mut p.series) {
                 s.labels = None;
@@ -1198,13 +1232,17 @@ pub fn info(c: &Chart) -> Value {
                 ChartKind::Line | ChartKind::Radar => Some(Marker {
                     symbol: if fmt.markers { "circle" } else { "none" }.into(),
                     size: fmt.markers.then_some(6),
+                    outline: None,
                 }),
                 ChartKind::Scatter => Some(Marker {
                     symbol: "circle".into(),
                     size: Some(5),
+                    outline: None,
                 }),
                 _ => None,
             });
+            // An automatic marker is named: the one the series is drawn with.
+            let marker = marker.map(|m| bo_sheet::chart::shown_marker(m, index));
             series.push(json!({
                 "index": index,
                 "plot": pi,
@@ -1283,11 +1321,14 @@ pub fn info(c: &Chart) -> Value {
 }
 
 /// Per-series element options (trend lines, error bars, labels, marker, line) carried from the
-/// series `old` to those of `c` by position — for edits that rebuild the series from a data grid.
-pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries]) {
-    for (s, o) in c.plots.iter_mut().flat_map(|p| &mut p.series).zip(old) {
+/// series `old` to those of `c` (`order` = where each was) — for edits that rebuild the series from a data grid.
+pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries], order: &[usize]) {
+    let new = c.plots.iter_mut().flat_map(|p| &mut p.series);
+    for (s, o) in new.zip(order) {
+        let Some(o) = old.get(*o) else { continue };
         s.trendlines.clone_from(&o.trendlines);
         s.err_bars.clone_from(&o.err_bars);
+        s.err_bars_x.clone_from(&o.err_bars_x);
         s.labels.clone_from(&o.labels);
         s.point_labels = o
             .point_labels
@@ -1298,5 +1339,6 @@ pub fn carry_series_options(c: &mut Chart, old: &[bo_model::sheet::ChartSeries])
         s.marker.clone_from(&o.marker);
         s.line_w = o.line_w;
         s.smooth = o.smooth;
+        s.no_line = o.no_line;
     }
 }

@@ -24,6 +24,8 @@ mod cf_ext;
 mod chart;
 #[cfg(test)]
 mod chart_elements_tests;
+#[cfg(test)]
+mod chart_flags_tests;
 mod chart_format;
 pub mod chart_write;
 pub mod chartex;
@@ -50,16 +52,18 @@ pub mod sparkline;
 mod styles;
 mod threaded;
 pub mod timeline;
+mod validation;
 mod write;
 mod xml;
 pub mod xml2003;
 mod xmlpatch;
 
-pub use attach::attach_drawing;
+pub use attach::{attach_chart_sheet, attach_drawing, attach_pivots};
 pub use autofilter::{auto_filter_xml, parse_auto_filter_xml};
 pub use chart::normalise as normalise_chart;
 pub use csv::{read_csv, write_csv, CsvOptions};
 pub use notes::attach_notes;
+pub use pivot::serial_to_iso;
 pub use read::{read_xlsx, read_xlsx_with_limits, theme_colors};
 pub use styles::{
     add_frame_style, add_table_style, default_table_style, frame_styles, table_styles,
@@ -87,6 +91,9 @@ pub enum XlsxError {
     /// CSV input exceeds a size limit.
     #[error("CSV input exceeds limits: {0}")]
     CsvLimit(String),
+    /// The cells hold more text than can be kept.
+    #[error("the cells of the workbook hold too much text")]
+    TooMuchText,
 }
 
 /// Result alias for this crate.

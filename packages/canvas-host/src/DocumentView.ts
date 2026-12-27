@@ -845,7 +845,8 @@ export class DocumentView {
     }
   }
 
-  private pointAt(e: MouseEvent): { page: number; x: number; y: number } | null {
+  /** Page and point (points) under the pointer, of the nearest page beside them. */
+  pointAt(e: { clientX: number; clientY: number }): { page: number; x: number; y: number } | null {
     const k = PX_PER_PT * this.zoomValue;
     let best: { page: number; x: number; y: number; d: number } | null = null;
     this.slots.forEach((s, i) => {
@@ -958,7 +959,7 @@ export class DocumentView {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${Math.round((width * list.height) / list.width)}px`;
       const ctx = canvas.getContext('2d');
-      if (ctx) renderPage(ctx, list, this.glyphs, scale, this.images);
+      if (ctx) renderPage(ctx, list, this.glyphs, scale, this.images, { wholePixels: true });
     });
   }
 
@@ -1052,6 +1053,11 @@ export class DocumentView {
     this.setZoom((this.scroller.clientWidth - 2 * this.opts.pageGap - 16) / (w * PX_PER_PT));
   }
 
+  /** Screen pixels per point. */
+  get pxPerPoint(): number {
+    return PX_PER_PT * this.zoomValue;
+  }
+
   /** Screen rectangle of a page (CSS pixels), or null when it does not exist. */
   pageRect(index: number): DOMRect | null {
     return this.slots[index]?.el.getBoundingClientRect() ?? null;
@@ -1075,6 +1081,41 @@ export class DocumentView {
   /** The top of the first page (Ctrl+Home), which its caret need not ask for. */
   scrollToStart(): void {
     this.scroller.scrollTop = 0;
+  }
+
+  /**
+   * PageUp / PageDown: where the caret goes when the view moves by one screen (less the caret's
+   * line, so the reader keeps the thread) and the scroll position then. The caret keeps its
+   * place in the window; one scrolled out of view starts from the window's edge. `null` when
+   * there is nothing to go by (no caret, no height, pages side by side).
+   */
+  screenStep(down: boolean): { page: number; y: number; scrollTop: number } | null {
+    const caret = this.caret;
+    const vh = this.scroller.clientHeight;
+    const own = caret && this.slots[caret.page];
+    if (!caret || !own || vh <= 0 || this.sideways) return null;
+    const k = PX_PER_PT * this.zoomValue;
+    const line = caret.h * k;
+    const step = Math.max(vh - line, vh / 2) * (down ? 1 : -1);
+    const top = this.scroller.scrollTop;
+    const base = this.content.offsetTop;
+    const at = base + own.el.offsetTop + caret.y * k + line / 2;
+    const y = Math.min(Math.max(at, top + line / 2), top + vh - line / 2) + step;
+    // The page at that height, in the caret's column of pages; a gap belongs to the page after
+    // it on the way (the last one past the end).
+    const column = this.slots
+      .map((s, page) => ({ page, el: s.el, top: base + s.el.offsetTop }))
+      .filter((s) => Math.abs(s.el.offsetLeft - own.el.offsetLeft) < own.el.offsetWidth / 2);
+    const hit = down
+      ? (column.find((s) => y <= s.top + s.el.offsetHeight) ?? column.at(-1))
+      : (column.filter((s) => y >= s.top).at(-1) ?? column[0]);
+    if (!hit) return null;
+    return { page: hit.page, y: (y - hit.top) / k, scrollTop: Math.max(0, top + step) };
+  }
+
+  /** Scroll to a position of {@link screenStep}. */
+  scrollToY(top: number): void {
+    this.scroller.scrollTop = top;
   }
 
   scrollToPage(index: number): void {
@@ -1379,7 +1420,7 @@ export class DocumentView {
               ctx.putImageData(new ImageData(rgba, band.width, band.height), band.left, band.top);
             }
           } else {
-            renderPage(ctx, list, this.glyphs, scale, this.images);
+            renderPage(ctx, list, this.glyphs, scale, this.images, { wholePixels: true });
           }
           slot.nativeId = raster?.id ?? null;
           slot.el.dataset.renderer = raster ? 'direct2d' : 'canvas';

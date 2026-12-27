@@ -89,14 +89,52 @@ export async function spliceEdited(
   await run({ cmd: 'setText', id: te.id, text: next, sel: [caret, caret], cell: te.cell });
 }
 
-/** Translates the selected shapes in place; returns how many changed. */
+/** A new text for a shape that had the text `was` when it was read. */
+export interface ShapeText {
+  id: number;
+  was: string;
+  text: string;
+}
+
+/**
+ * Writes texts into shapes of `slide`, wherever the user is by now (ids are only unique within
+ * a slide), and goes back. A shape that is gone or has another text meanwhile stays as it is.
+ * Returns how many were written.
+ */
+export async function writeShapeTexts(
+  run: SlideRun,
+  slide: number,
+  items: readonly ShapeText[],
+): Promise<number> {
+  const here = await run({ cmd: 'state' });
+  if (!here || !items.length) return 0;
+  const away = here.slide !== slide;
+  if (away) await run({ cmd: 'goTo', slide });
+  const shapes = (await run({ cmd: 'selectAll' }))?.selection ?? [];
+  const now = new Map(shapes.map((s) => [s.id, s.text ?? '']));
+  let n = 0;
+  for (const { id, was, text } of items) {
+    if (now.get(id) !== was) continue;
+    await run({ cmd: 'setText', id, text });
+    n++;
+  }
+  if (away) await run({ cmd: 'goTo', slide: here.slide });
+  await run({ cmd: 'select', ids: here.selection.map((s) => s.id) });
+  return n;
+}
+
+/**
+ * Translates the selected shapes of `at.slide` in place; returns how many changed and tells
+ * `at.onLeft` how many could not be written because they changed meanwhile.
+ */
 export async function translateSelectedShapes(
   run: SlideRun,
   shapes: readonly SlideShapeInfo[],
   provider: TranslationProvider,
   from: string,
   to: string,
-  options: TranslateTextsOptions = {},
+  options: TranslateTextsOptions,
+  at: { slide: number; onLeft?: (count: number) => void },
 ): Promise<number> {
   const chosen = shapes.filter(withText);
   if (!chosen.length) return 0;
@@ -108,12 +146,11 @@ export async function translateSelectedShapes(
     options,
   );
   if (options.signal?.aborted) return 0;
-  let n = 0;
-  for (const [i, s] of chosen.entries()) {
-    if (out[i] === s.text) continue;
-    await run({ cmd: 'setText', id: s.id, text: out[i]! });
-    n++;
-  }
+  const items = chosen
+    .map((s, i) => ({ id: s.id, was: s.text ?? '', text: out[i]! }))
+    .filter((x) => x.text !== x.was);
+  const n = await writeShapeTexts(run, at.slide, items);
+  if (n < items.length) at.onLeft?.(items.length - n);
   return n;
 }
 

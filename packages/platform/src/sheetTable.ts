@@ -37,6 +37,8 @@ export interface TableInfo {
   firstColumn: boolean;
   lastColumn: boolean;
   columns: TableColumnInfo[];
+  /** The query (Get & Transform) that fills it. */
+  query?: string;
 }
 
 /** What the last typing did automatically to a table. */

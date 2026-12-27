@@ -2701,6 +2701,7 @@ fn writer_chart_format_elements(i: usize) -> m::Workbook {
             second.series[0].marker = Some(m::Marker {
                 symbol: "diamond".into(),
                 size: Some(8),
+                outline: None,
             });
             second.series[0].smooth = true;
             second.series[0].line_w = Some(38_100);
@@ -2721,6 +2722,7 @@ fn writer_chart_format_elements(i: usize) -> m::Workbook {
             p.series[0].marker = Some(m::Marker {
                 symbol: "square".into(),
                 size: Some(6),
+                outline: None,
             });
             p.series[0].trendlines.push(m::Trendline {
                 forward: Some(0.5),
@@ -2797,6 +2799,7 @@ fn writer_chart_format_elements(i: usize) -> m::Workbook {
             p.series[1].marker = Some(m::Marker {
                 symbol: "triangle".into(),
                 size: Some(7),
+                outline: None,
             });
             // A pie with percentages outside, no leader lines, one slice pulled out.
             let mut pie =

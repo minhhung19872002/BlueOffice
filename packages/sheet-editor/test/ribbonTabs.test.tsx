@@ -50,6 +50,22 @@ const find = (id: string, patch?: Partial<TabContext>): RibbonItem =>
     .find((i) => i.id === id)!;
 
 describe('ribbon tabs after Home', () => {
+  it('Review and Data have the commands for shown notes, sharing, dictation and query properties', () => {
+    const ids = (tab: string, group: number) =>
+      tabs()
+        .find((x) => x.id === tab)!
+        .groups[group]!.items.map((i) => i.id);
+    expect(ids('review', 4)).toEqual(['review.newNote', 'review.showNote', 'review.showAllNotes']);
+    expect(ids('review', 5)).toContain('review.unshareWorkbook');
+    expect(ids('review', 6)).toEqual(['review.readAloud', 'edit.dictate']);
+    expect(ids('data', 1)).toEqual([
+      'data.refreshAll',
+      'data.queries',
+      'data.properties',
+      'data.editLinks',
+    ]);
+  });
+
   it('Help offers what is new only where the app can look for updates', () => {
     const ids = (updates: boolean) =>
       tabs({ updates })

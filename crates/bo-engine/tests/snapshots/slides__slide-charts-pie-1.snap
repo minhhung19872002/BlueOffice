@@ -25,8 +25,8 @@ transform [1.000 0.000 0.000 1.000 72.0 100.8]
   rect 764.0,241.0 6.6x6.6 #ffc000ff
   text 12.0pt 773.6,247.7 #000000ff "Quý "
   text 12.0pt 796.2,247.7 #000000ff "IV"
-  path n=5 [379.3 42.0 561.9 376.6] fill=#2e75b6ff stroke=#ffffffff w0.75
-  path n=4 [216.1 213.5 432.3 405.9] fill=#ed7d31ff stroke=#ffffffff w0.75
-  path n=4 [193.2 74.7 379.3 266.5] fill=#a5a5a5ff stroke=#ffffffff w0.75
-  path n=4 [278.4 42.0 379.3 213.5] fill=#ffc000ff stroke=#ffffffff w0.75
+  path n=5 [379.3 42.0 561.9 376.6] fill=#2e75b6ff
+  path n=4 [216.1 213.5 432.3 405.9] fill=#ed7d31ff
+  path n=4 [193.2 74.7 379.3 266.5] fill=#a5a5a5ff
+  path n=4 [278.4 42.0 379.3 213.5] fill=#ffc000ff
 pop transform

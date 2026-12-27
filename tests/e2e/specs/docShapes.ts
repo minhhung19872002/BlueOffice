@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 
@@ -46,6 +46,22 @@ export async function drag(page: Page, x: number, y: number, dx: number, dy: num
   await page.mouse.down();
   await page.mouse.move(box.x + x + dx, box.y + y + dy, { steps: 5 });
   await page.mouse.up();
+}
+
+/**
+ * Where `at` stands once it stands still: the handles are drawn again when the layout of the
+ * change arrives, and in between there is no box to read.
+ */
+export async function boxOf(at: Locator) {
+  let box: Awaited<ReturnType<Locator['boundingBox']>> = null;
+  await expect
+    .poll(async () => {
+      const before = box;
+      box = await at.boundingBox();
+      return box !== null && JSON.stringify(box) === JSON.stringify(before);
+    })
+    .toBe(true);
+  return box!;
 }
 
 export async function draw(page: Page, id: string, box: [number, number, number, number]) {

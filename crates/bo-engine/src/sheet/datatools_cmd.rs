@@ -5,7 +5,9 @@
 use super::cmd::{current_region, At, Recalc, Rng};
 use super::{parse_number, SheetEngine, MAX_COLS, MAX_ROWS};
 use crate::{EngineError, Result};
-use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, Formula, Workbook, Worksheet};
+use bo_model::sheet::{
+    Cell, CellRange, CellRef, CellValue, Formula, FormulaKind, Workbook, Worksheet,
+};
 use bo_sheet::datatools::{
     self, parse_date_order, split_text, ColumnFormat, ConsolidateFn, ConsolidateSource, SplitMode,
 };
@@ -444,41 +446,79 @@ impl SheetEngine {
     ) -> Result<Value> {
         let locale = self.locale;
         spec.range = self.list_range(sheet, range)?;
-        self.rows_edit(sheet, spec.range.first.row, |wb, adj| {
+        self.rows_edit(sheet, spec.range, |wb, adj| {
             let r = outline::subtotal(wb, sheet, &spec, adj, &locale)
                 .map_err(|e| bad(format!("subtotal: {e}")))?;
-            Ok(json!({ "groups": r.groups, "range": Rng::of(r.range), "levels": r.levels }))
+            let out = json!({ "groups": r.groups, "range": Rng::of(r.range), "levels": r.levels });
+            Ok((out, r.change))
         })
     }
 
     /// Removes the subtotal rows of the list; `{ range }`.
     pub(super) fn remove_subtotals(&mut self, sheet: usize, range: Rng) -> Result<Value> {
         let range = self.list_range(sheet, range)?;
-        self.rows_edit(sheet, range.first.row, |wb, adj| {
-            let r = outline::remove_subtotals(wb, sheet, range, adj).map_err(bad)?;
-            Ok(json!({ "range": Rng::of(r) }))
+        self.rows_edit(sheet, range, |wb, adj| {
+            let (r, change) = outline::remove_subtotals(wb, sheet, range, adj).map_err(bad)?;
+            Ok((json!({ "range": Rng::of(r) }), change))
         })
     }
 
     /// An edit inserting / deleting whole rows of `sheet` at or below `first` (Subtotal):
-    /// a light undo step (SHEET-PERF-002) holding the previous cells of those rows,
-    /// the previous text of the formulas elsewhere whose references moved, and the
-    /// pivot cache list (source references move too; records shared, not copied).
-    /// The formula engine is reloaded (rows moved).
+    /// a light undo step (SHEET-PERF-002) holding the rows deleted and inserted, the
+    /// previous text of the formulas whose references moved, and the pivot cache list
+    /// (source references move too; records shared, not copied). With a protected sheet
+    /// (locked cells are compared by position) or array formulas on the sheet, the step
+    /// holds the previous cells of the rows instead. The formula engine is reloaded.
     fn rows_edit(
         &mut self,
         sheet: usize,
-        first: u32,
-        f: impl FnOnce(&mut Workbook, &bo_sheet::formula::BoFormula) -> Result<Value>,
+        list: CellRange,
+        f: impl FnOnce(
+            &mut Workbook,
+            &bo_sheet::formula::BoFormula,
+        ) -> Result<(Value, bo_sheet::ops::RowsChange)>,
     ) -> Result<Value> {
         use super::light_undo as lu;
-        let areas = [(sheet, lu::quadrant(CellRef::new(first, 0)))];
         let wb = self.wb()?;
+        // New rows would go through an array formula entered over several rows.
+        let first = list.first.row;
+        let arrays = self.wb.as_ref().map(|w| w.arrays_of(sheet));
+        if arrays.is_some_and(|a| {
+            (a.iter())
+                .any(|(_, r)| r.rows() > 1 && r.last.row >= first && r.first.row <= list.last.row)
+        }) {
+            return Err(EngineError::Sheet(super::ARRAY_PART.into()));
+        }
+        let copies = wb
+            .sheets
+            .iter()
+            .any(|ws| super::protect::sheet_info(ws).protected)
+            || wb.sheets.get(sheet).is_some_and(|ws| {
+                ws.cells
+                    .values()
+                    .filter_map(|c| c.formula.as_ref())
+                    .any(|f| f.kind != FormulaKind::Normal)
+            });
+        let areas = if copies {
+            vec![(sheet, lu::quadrant(CellRef::new(first, 0)))]
+        } else {
+            Vec::new()
+        };
         let texts = lu::formula_texts(wb, &areas);
         let caches = wb.pivot_caches.clone();
         self.edit_light(sheet, &areas, |wb, adj, fx| {
-            let out = f(wb, adj)?;
-            fx.texts = lu::changed_texts(wb, texts);
+            let (out, change) = f(wb, adj)?;
+            if copies {
+                fx.texts = lu::changed_texts(wb, texts);
+            } else {
+                fx.texts = lu::moved_texts(wb, texts, sheet, &change);
+                let (change, cells) = change.inverse();
+                fx.rows = Some(lu::RowsStep {
+                    sheet,
+                    change,
+                    cells,
+                });
+            }
             fx.caches = lu::CacheUndo::Whole(caches);
             fx.reload = true;
             Ok(out)

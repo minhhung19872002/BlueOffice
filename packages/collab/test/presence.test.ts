@@ -115,6 +115,20 @@ describe('BlueSheet presence', () => {
     expect(seen).toHaveLength(2);
   });
 
+  it('one participant alone refreshes queries on a timer', () => {
+    // This one has number 7.
+    const f = fakeReplica();
+    const s = collabSheetHost(host(), f.replica, () => {}, user);
+    expect(s.mayRefreshByItself()).toBe(true);
+    f.setPeers([[9, { ...other('Sheet1!A1'), caps: ['shapes', 'edit'] }]]);
+    expect(s.mayRefreshByItself()).toBe(true);
+    // Somebody who only looks does not count.
+    f.setPeers([[3, { ...other('Sheet1!A1'), caps: ['shapes'] }]]);
+    expect(s.mayRefreshByItself()).toBe(true);
+    f.setPeers([[3, { ...other('Sheet1!A1'), caps: ['shapes', 'edit'] }]]);
+    expect(s.mayRefreshByItself()).toBe(false);
+  });
+
   it('shares nothing without a user', () => {
     const f = fakeReplica();
     const s = collabSheetHost(host(), f.replica, () => {});

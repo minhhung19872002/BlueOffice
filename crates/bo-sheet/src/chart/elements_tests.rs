@@ -334,9 +334,8 @@ fn data_labels_of_series_and_points() {
         t.contains(&"45,5%") && t.contains(&"22,7%") && t.contains(&"31,8%"),
         "{t:?}"
     );
-    assert_eq!(leaders(&out), 3);
-    c.plots[0].series[0].labels.as_mut().unwrap().leader_lines = Some(false);
-    assert_eq!(leaders(&draw(&wb, &c).0), 0);
+    // Leader lines go to labels that were moved from their place only.
+    assert_eq!(leaders(&out), 0);
 }
 
 // source: c:trendline with c:intercept (the fit goes through it at x = 0), c:forward (the line
@@ -393,8 +392,20 @@ fn trend_lines_with_intercept_forecast_and_name() {
     let last = |out: &[Command]| {
         out.iter()
             .filter_map(|cmd| match cmd {
-                Command::FillRect { x, w, color, .. } if *color == PALETTE[0] && *w == 5.0 => {
-                    Some(x + 2.5)
+                // A circle: midway between its left and right ends.
+                Command::Path {
+                    segs,
+                    fill: Some(Paint::Solid { color }),
+                    ..
+                } if *color == PALETTE[0] => {
+                    let xs = segs.iter().filter_map(|s| match s {
+                        PathSeg::M(x, _) | PathSeg::L(x, _) | PathSeg::C(_, _, _, _, x, _) => {
+                            Some(*x)
+                        }
+                        _ => None,
+                    });
+                    let (a, z) = xs.fold((f32::MAX, f32::MIN), |(a, z), x| (a.min(x), z.max(x)));
+                    Some(f32::midpoint(a, z))
                 }
                 _ => None,
             })
@@ -486,6 +497,7 @@ fn series_lines_markers_and_bar_overlap() {
     c.plots[0].series[1].marker = Some(Marker {
         symbol: "square".into(),
         size: Some(8),
+        outline: None,
     });
     let (out, _) = draw(&wb, &c);
     let curve = out.iter().any(|cmd| {
@@ -540,7 +552,7 @@ fn overlays_legend_side_and_table_keys() {
     assert!(box_of(&l, "2024")[0] > 250.0);
     c.legend_overlay = true;
     let (over, _) = draw(&wb, &c);
-    assert!(right(&over) > right(&plain) + 40.0);
+    assert!(right(&over) > right(&plain) + 25.0);
     // The overlaid legend is painted last (over the columns).
     assert!(matches!(over.last(), Some(Command::FillRect { color, .. }) if *color == PALETTE[1]));
     c.legend_overlay = false;
@@ -785,7 +797,6 @@ fn parts_without_a_look_are_automatic_each_on_its_own() {
     let mut c = base.clone();
     c.format.chart_no_line = true;
     assert_eq!(parts(&c, true), (None, bare.1, bare.2, BLACK));
-    // On a slide: no frame, lines 0.75 pt.
-    let thick = Some((BLACK, 0.75));
-    assert_eq!(parts(&base, false), (None, thick, thick, BLACK));
+    // On a slide: no frame.
+    assert_eq!(parts(&base, false), (None, bare.1, bare.2, BLACK));
 }

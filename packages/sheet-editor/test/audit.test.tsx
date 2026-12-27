@@ -378,14 +378,11 @@ describe('ErrorMarks', () => {
     );
     fireEvent.click(screen.getByTestId('error-tag-menu').querySelector('[data-action="convert"]')!);
     await waitFor(() => expect(onDone).toHaveBeenCalled());
-    expect(host.setInputs).toHaveBeenCalledWith(0, [[0, 1, '42']]);
+    expect(calls).toContainEqual(expect.objectContaining({ cmd: 'batch' }));
   });
 
-  it('gives a number in the Text format the General one', async () => {
-    const { host, calls } = fakeHost((cmd) => {
-      if (cmd.cmd === 'formatState') return { numFmt: '@' };
-      return {};
-    });
+  it('gives the number the General format, whatever the cell had', async () => {
+    const { host, calls } = fakeHost(() => ({}));
     await textToNumber(host, 0, 0, 1);
     expect(calls.at(-1)).toMatchObject({
       cmd: 'batch',

@@ -12,6 +12,7 @@ use crate::eval::{array_cells, Ctx, R};
 use crate::value::{ErrorKind, Value};
 
 mod bonds;
+mod cube;
 mod database;
 mod datetime;
 pub(crate) mod distributions;
@@ -154,6 +155,7 @@ fn registry() -> &'static HashMap<&'static str, FnSpec> {
             database::FUNCTIONS,
             text_more::FUNCTIONS,
             math_more::FUNCTIONS,
+            cube::FUNCTIONS,
             lookup_more::FUNCTIONS,
             web::FUNCTIONS,
         ] {

@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clickOpen, titleBar } from './sheetFile';
 
 // A legacy binary file (.doc / .xls) with a VBA project saves as the macro-enabled type
 // (.docm / .xlsm) by default, with the project carried over; picking the macro-free type
@@ -9,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 // generated (`bo-cli sample-macros tests/corpus/macro`).
 
 const corpus = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'corpus', 'macro');
-const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`);
 
 /** Names of the entries of a zip package (central directory). */
 function zipNames(zip: Buffer): string[] {
@@ -74,12 +74,12 @@ test('BlueSheet: an .xls with macros saves as .xlsm and keeps its VBA project', 
   await page.goto('/sheet');
   await expect(page.getByTestId('sheet-canvas')).toHaveAttribute('data-rendered', /\d+/);
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').first().click();
+  await clickOpen(page);
   await (await chooser).setFiles(join(corpus, 'macro-legacy.xls'));
   await expect(page.getByTestId('macro-warning')).toBeVisible();
 
   const download = page.waitForEvent('download');
-  await cmd(page, 'file.save').first().click();
+  await titleBar(page, 'file.save').click();
   const saved = await download;
   expect(saved.suggestedFilename()).toBe('macro-legacy.xlsm');
   expect(zipNames(readFileSync(await saved.path()))).toContain('xl/vbaProject.bin');

@@ -55,6 +55,24 @@ impl<'a> ModelCells<'a> {
         self.eval_expr(sheet, &expr, origin, row, col)
     }
 
+    /// The cells `formula` (without `=`, written for `origin`) stands for in (`row`, `col`):
+    /// a reference, a name, or a function giving one (`INDIRECT`, `OFFSET`).
+    pub fn area_at(
+        &self,
+        sheet: usize,
+        formula: &str,
+        origin: (u32, u32),
+        row: u32,
+        col: u32,
+    ) -> Option<(usize, CellRange)> {
+        let dr = i64::from(row) - i64::from(origin.0);
+        let dc = i64::from(col) - i64::from(origin.1);
+        let expr = offset_relative(&parse(formula).ok()?, dr, dc);
+        let a = bo_formula::evaluate_area(&expr, self, sheet, row, col, &self.config)?;
+        let at = bo_model::sheet::CellRef::new;
+        Some((a.sheet, CellRange::new(at(a.r1, a.c1), at(a.r2, a.c2))))
+    }
+
     /// [`ModelCells::eval_at`] for a parsed expression.
     pub fn eval_expr(
         &self,
@@ -121,12 +139,12 @@ impl CellProvider for ModelCells<'_> {
     fn defined_name(&self, sheet: usize, name: &str) -> Option<Expr> {
         let names = &self.wb.defined_names;
         let scoped = names.iter().find(|d| {
-            d.local_sheet == u32::try_from(sheet).ok() && d.name.eq_ignore_ascii_case(name)
+            d.local_sheet == u32::try_from(sheet).ok() && bo_formula::same_name(&d.name, name)
         });
         let global = || {
             names
                 .iter()
-                .find(|d| d.local_sheet.is_none() && d.name.eq_ignore_ascii_case(name))
+                .find(|d| d.local_sheet.is_none() && bo_formula::same_name(&d.name, name))
         };
         parse(&scoped.or_else(global)?.formula).ok()
     }
@@ -176,7 +194,7 @@ fn resolve_ref_depth(
             let i = wb
                 .sheets
                 .iter()
-                .position(|w| w.name.eq_ignore_ascii_case(&name))?;
+                .position(|w| bo_formula::same_name(&w.name, &name))?;
             (i, a)
         }
         None => (default_sheet, t),
@@ -192,12 +210,12 @@ fn resolve_ref_depth(
         .defined_names
         .iter()
         .find(|d| {
-            d.local_sheet == u32::try_from(default_sheet).ok() && d.name.eq_ignore_ascii_case(t)
+            d.local_sheet == u32::try_from(default_sheet).ok() && bo_formula::same_name(&d.name, t)
         })
         .or_else(|| {
             wb.defined_names
                 .iter()
-                .find(|d| d.local_sheet.is_none() && d.name.eq_ignore_ascii_case(t))
+                .find(|d| d.local_sheet.is_none() && bo_formula::same_name(&d.name, t))
         });
     let Some(dn) = dn else {
         // A table stands for its rows of data (§18.5.1.2).
@@ -205,7 +223,7 @@ fn resolve_ref_depth(
             let table = ws
                 .tables
                 .iter()
-                .find(|x| x.display_name.eq_ignore_ascii_case(t))?;
+                .find(|x| bo_formula::same_name(&x.display_name, t))?;
             Some((i, table_body(table)))
         });
     };

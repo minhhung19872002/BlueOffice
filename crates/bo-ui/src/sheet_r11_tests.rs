@@ -440,3 +440,37 @@ fn typing_phases_on_a_big_sheet() {
         w.prepare(&mut store).expect("grid");
     });
 }
+
+#[test]
+fn closing_enters_the_typed_cell_and_keeps_a_refused_entry() {
+    let mut w = window();
+    let v = w.view_mut();
+    v.mark_saved();
+    assert!(v.commit_entry(), "nothing is typed");
+    assert!(!v.modified());
+    v.edit_with("typed", &Fixed);
+    assert!(v.commit_entry());
+    assert!(v.modified() && !v.editing());
+    // A cell inside an array formula takes no entry of its own.
+    assert!(v.run(serde_json::json!({
+        "cmd": "setArrayFormula", "formula": "=ROW(A1:A3)",
+        "range": { "r0": 0, "c0": 2, "r1": 2, "c1": 2 },
+    })));
+    v.select((1, 2), (1, 2), (1, 2));
+    v.edit_with("7", &Fixed);
+    assert!(!v.commit_entry(), "part of an array");
+    assert!(v.editing(), "the text stays to be corrected");
+    w.take_requests();
+    for id in ["file.save", "file.saveAs"] {
+        assert!(w.action(id, &Fixed));
+        assert!(w.take_requests().is_empty() && w.view().editing(), "{id}");
+    }
+    w.view_mut().cancel_edit();
+    w.view_mut().select((5, 5), (5, 5), (5, 5));
+    for id in ["file.save", "file.saveAs"] {
+        w.view_mut().edit_with("5", &Fixed);
+        assert!(w.action(id, &Fixed));
+        assert_eq!(w.take_requests().len(), 1);
+        assert!(!w.view().editing(), "{id}");
+    }
+}

@@ -50,7 +50,7 @@ mod workbook;
 
 pub use ast::{BinaryOp, Expr, StructItem, StructRef, UnaryOp};
 pub use date::DateSystem;
-pub use eval::{evaluate, EvalConfig, FormatInput, TextFormatter};
+pub use eval::{evaluate, evaluate_area, EvalConfig, FormatInput, TextFormatter};
 pub use format::{format, format_reference, format_with};
 pub use functions::{function_names, is_volatile_function, linear_fit};
 pub use input::localized_input;
@@ -61,12 +61,13 @@ pub use parser::{
     MAX_TREE_DEPTH,
 };
 pub use provider::{
-    CellProvider, PivotAxisField, PivotInfo, PivotValueCell, TableInfo, WebError, WebProvider,
+    CellProvider, CubeCells, CubeMember, CubeSource, PivotAxisField, PivotInfo, PivotValueCell,
+    TableInfo, WebError, WebProvider,
 };
-pub use reference::{CellAddr, RefKind, Reference, SheetRef};
+pub use reference::{same_name, CellAddr, RefKind, Reference, SheetRef};
 pub use shift::{
-    adjust_for_band_change, adjust_for_change, adjust_for_move, offset_relative, MovedBlock,
-    StructuralChange,
+    adjust_for_band_change, adjust_for_change, adjust_for_move, adjust_for_row_set,
+    offset_relative, MovedBlock, RowSet, StructuralChange,
 };
 pub use storage::{from_storage, storage_prefix, to_storage};
 pub use trace::{trace_formula, FormulaTrace, TraceStep};

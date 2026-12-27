@@ -8,6 +8,7 @@
  */
 import type { DisplayCommand, PageDisplayList, Rgba } from '@blueoffice/platform';
 import type { CellPos, HiddenSpans, Range } from './grid';
+import { along } from './rtl';
 
 /** One visible column (or row): its index and its screen span `[start, end)`. */
 export interface Seg {
@@ -29,7 +30,10 @@ export interface AxisPane {
   segs: Seg[];
 }
 
+/** Positions along the columns count from the edge the sheet starts at (`rtl`: the right one). */
 export interface GridGeometry {
+  /** Columns run right to left. */
+  rtl?: boolean;
   width: number;
   height: number;
   headerW: number;
@@ -173,38 +177,53 @@ export function geometryFromPage(
     if (depth > 0) continue;
     if (
       c.op === 'fillRect' &&
-      Math.abs(c.x) < EPS &&
+      (Math.abs(c.x) < EPS || Math.abs(c.x + c.w - page.width) < EPS) &&
       Math.abs(c.y) < EPS &&
       c.w < page.width - EPS &&
       c.h < page.height - EPS &&
       same(c.color, ENGINE_CHROME.headerBg)
     )
-      corner = { x: 0, y: 0, w: c.w, h: c.h };
+      corner = { x: c.x, y: 0, w: c.w, h: c.h };
     else if (c.op === 'glyphs' && same(c.color, ENGINE_CHROME.headerText)) runs.push(c);
     else if (c.op === 'line' && same(c.color, ENGINE_CHROME.headerLine)) lines.push(c);
   }
   if (!corner) return null;
-  const { w: hw, h: hh } = corner as Box;
+  const { x: cx, w: hw, h: hh } = corner as Box;
+  // The headers at the right: a sheet that runs from there.
+  const rtl = cx > EPS;
+  const fromEdge = (x: number) => (rtl ? page.width - x : x);
   const colEdges: number[] = [];
   const rowEdges: number[] = [];
   for (const l of lines) {
     if (Math.abs(l.x1 - l.x2) < EPS && Math.abs(l.y1) < EPS && Math.abs(l.y2 - hh) < EPS)
-      colEdges.push(l.x1 + l.width / 2);
-    else if (Math.abs(l.y1 - l.y2) < EPS && Math.abs(l.x1) < EPS && Math.abs(l.x2 - hw) < EPS)
+      colEdges.push(fromEdge(l.x1) + l.width / 2);
+    else if (
+      Math.abs(l.y1 - l.y2) < EPS &&
+      Math.abs(l.x1 - cx) < EPS &&
+      Math.abs(l.x2 - cx - hw) < EPS
+    )
       rowEdges.push(l.y1 + l.width / 2);
   }
   const colLabels: { index: number; centre: number; run: GlyphRun }[] = [];
   const rowLabels: { index: number; centre: number; run: GlyphRun }[] = [];
   for (const r of runs) {
     if (r.y < hh + EPS && COL_LABEL.test(r.text))
-      colLabels.push({ index: colIndex(r.text), centre: runCentreX(r), run: r });
-    else if (r.x < hw && r.y > hh && ROW_LABEL.test(r.text))
+      colLabels.push({ index: colIndex(r.text), centre: fromEdge(runCentreX(r)), run: r });
+    else if ((rtl ? r.x > cx : r.x < hw) && r.y > hh && ROW_LABEL.test(r.text))
       rowLabels.push({ index: Number(r.text) - 1, centre: runCentreY(r), run: r });
   }
   const cols = axisPanes(colLabels, colEdges, hw, frozen.cols, page.width);
   const rows = axisPanes(rowLabels, rowEdges, hh, frozen.rows, page.height, true);
   if (!cols || !rows) return null;
-  return { width: page.width, height: page.height, headerW: hw, headerH: hh, cols, rows };
+  return {
+    ...(rtl ? { rtl } : {}),
+    width: page.width,
+    height: page.height,
+    headerW: hw,
+    headerH: hh,
+    cols,
+    rows,
+  };
 }
 
 const allHidden = (a: number, b: number, spans: [number, number][]) => {
@@ -249,7 +268,7 @@ export interface PaneBox {
   open: { left: boolean; right: boolean; top: boolean; bottom: boolean };
 }
 
-/** The rectangles of a range in every pane that shows part of it. */
+/** The rectangles of a range in every pane that shows part of it (along the columns). */
 export function rangeBoxes(g: GridGeometry, r: Range, hidden?: HiddenSpans): PaneBox[] {
   const out: PaneBox[] = [];
   const hc = hidden?.cols ?? [];
@@ -281,6 +300,11 @@ export function rangeBoxes(g: GridGeometry, r: Range, hidden?: HiddenSpans): Pan
 
 /** Bounding box of a range on screen (unclipped), or `null` when no pane shows it. */
 export function rangeBox(g: GridGeometry, r: Range, hidden?: HiddenSpans): Box | null {
+  const b = boxAlong(g, r, hidden);
+  return b && along(b, g.width, g.rtl);
+}
+
+function boxAlong(g: GridGeometry, r: Range, hidden?: HiddenSpans): Box | null {
   const bs = rangeBoxes(g, r, hidden);
   if (bs.length === 0) return null;
   const x0 = Math.min(...bs.map((b) => b.rect.x));
@@ -352,8 +376,9 @@ export interface HitOptions {
 }
 
 /** Hit-tests a point (points, relative to the canvas) like the engine does. */
-export function hitLocal(g: GridGeometry, x: number, y: number, o: HitOptions = {}): LocalHit {
-  if (x < 0 || y < 0 || x >= g.width || y >= g.height) return { kind: 'none' };
+export function hitLocal(g: GridGeometry, left: number, y: number, o: HitOptions = {}): LocalHit {
+  if (left < 0 || y < 0 || left >= g.width || y >= g.height) return { kind: 'none' };
+  const x = g.rtl ? Math.max(0, g.width - left - EPS) : left;
   const inHx = x < g.headerW;
   const inHy = y < g.headerH;
   if (inHx && inHy) return { kind: 'corner' };
@@ -389,7 +414,7 @@ export function hitLocal(g: GridGeometry, x: number, y: number, o: HitOptions = 
   }
   const f = o.autoFilter;
   if (f && row === f[0] && col >= f[1] && col <= f[3]) {
-    const box = rangeBox(
+    const box = boxAlong(
       g,
       m ? { r0: m[0], c0: m[1], r1: m[2], c1: m[3] } : { r0: row, c0: col, r1: row, c1: col },
       o.hidden,
@@ -401,7 +426,8 @@ export function hitLocal(g: GridGeometry, x: number, y: number, o: HitOptions = 
 }
 
 /** The cell nearest to a point, clamped into the panes (drag-selecting past the edge). */
-export function cellNear(g: GridGeometry, x: number, y: number): CellPos | null {
+export function cellNear(g: GridGeometry, left: number, y: number): CellPos | null {
+  const x = g.rtl ? g.width - left : left;
   const clampTo = (panes: AxisPane[], v: number) => {
     const first = panes[0]!;
     const last = panes[panes.length - 1]!;
@@ -439,6 +465,10 @@ export function chromePage(
 ): PageDisplayList {
   if (!(s > 0)) return page;
   const snap = (v: number) => Math.round(v * s) / s;
+  // A mirrored sheet is snapped from its own edge: its lines and fills meet as elsewhere.
+  const rtl = g?.rtl;
+  const fromEdge = (x: number) => (rtl ? page.width - x : x);
+  const snapX = (x: number) => fromEdge(snap(fromEdge(x)));
   let depth = 0;
   const hw = g?.headerW ?? 0;
   const hh = g?.headerH ?? 0;
@@ -451,12 +481,14 @@ export function chromePage(
       continue;
     }
     if (c.op === 'fillRect') {
-      const x0 = snap(c.x);
+      const x0 = snapX(c.x);
       const y0 = snap(c.y);
-      const inHeader = g !== null && (c.y < hh - EPS || c.x < hw - EPS);
+      const inHeader =
+        g !== null &&
+        (c.y < hh - EPS || (rtl ? c.x + c.w > page.width - hw + EPS : c.x < hw - EPS));
       const color =
         inHeader && same(c.color, ENGINE_CHROME.headerBg) ? SHEET_CHROME.headerBg : c.color;
-      out.push({ ...c, x: x0, y: y0, w: snap(c.x + c.w) - x0, h: snap(c.y + c.h) - y0, color });
+      out.push({ ...c, x: x0, y: y0, w: snapX(c.x + c.w) - x0, h: snap(c.y + c.h) - y0, color });
       continue;
     }
     if (c.op === 'line') {
@@ -467,21 +499,22 @@ export function chromePage(
         // The header band's outer edges (towards the cells) are a little darker.
         const edge =
           (Math.abs(c.y1 - c.y2) < EPS && Math.abs(c.y1 + c.width / 2 - hh) < EPS) ||
-          (Math.abs(c.x1 - c.x2) < EPS && Math.abs(c.x1 + c.width / 2 - hw) < EPS);
+          (Math.abs(c.x1 - c.x2) < EPS && Math.abs(fromEdge(c.x1) + c.width / 2 - hw) < EPS);
         color = edge ? SHEET_CHROME.headerEdge : SHEET_CHROME.headerLine;
       }
       const vertical = Math.abs(c.x1 - c.x2) < EPS;
       const horizontal = Math.abs(c.y1 - c.y2) < EPS;
       if ((vertical || horizontal) && c.width * s <= 4) {
         const wd = Math.max(1, Math.round(c.width * s));
-        const across = vertical ? c.x1 : c.y1;
+        const across = vertical ? fromEdge(c.x1) : c.y1;
         const endPx = Math.round(across * s + wd / 2);
-        const mid = (endPx - wd / 2) / s;
+        const at = (endPx - wd / 2) / s;
+        const mid = vertical ? fromEdge(at) : at;
         const width = wd / s;
         out.push(
           vertical
             ? { ...c, x1: mid, x2: mid, y1: snap(c.y1), y2: snap(c.y2), width, color }
-            : { ...c, y1: mid, y2: mid, x1: snap(c.x1), x2: snap(c.x2), width, color },
+            : { ...c, y1: mid, y2: mid, x1: snapX(c.x1), x2: snapX(c.x2), width, color },
         );
       } else out.push({ ...c, color });
       continue;

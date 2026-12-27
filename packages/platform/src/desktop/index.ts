@@ -51,6 +51,8 @@ import type { SlideExportOptions } from '../slideExport';
 import type { PrintOptions, PrintPreview } from '../print';
 import { DesktopAuth, type DesktopScheme } from './auth';
 import { initWindowChrome, type ChromeInfo } from './chrome';
+import { interceptClose } from './closing';
+import { LeaveGuard } from '../unsaved';
 import { WebCodecsVideo } from '../webcodecs';
 import { FetchRemoteImages } from '../remoteImages';
 import { webSpeech } from '../speech';
@@ -71,6 +73,7 @@ import {
 export { DesktopAuth, DESKTOP_OIDC_PATH, isOidcCallback } from './auth';
 export { DesktopChrome, initWindowChrome, MAX_BUTTON_EVENT } from './chrome';
 export type { ChromeInfo, ChromeWindowApi } from './chrome';
+export { interceptClose, type CloseApi } from './closing';
 export type { DesktopAuthOptions, DesktopScheme } from './auth';
 
 /** Minimal `invoke` signature so tests can inject a fake. */
@@ -200,8 +203,11 @@ export class NativeEngineHost implements EngineHost {
       }),
     ) as SlideEditResult;
   }
-  async markSaved(): Promise<void> {
-    await this.call<null>('engine_mark_saved');
+  beginSave(): Promise<number> {
+    return this.call<number>('engine_begin_save');
+  }
+  async markSaved(save?: number): Promise<void> {
+    await this.call<null>('engine_mark_saved', { save: save ?? null });
   }
   async collabStart(seed: boolean, clientId?: number): Promise<CollabChange> {
     return JSON.parse(
@@ -434,6 +440,7 @@ async function listenHere<T>(event: string, handler: (payload: T) => void): Prom
 class DesktopWindow implements WindowManager {
   /** Set by {@link DesktopPlatform.initChrome} where the app title bar is the caption. */
   chrome?: WindowChrome;
+  readonly leave = new LeaveGuard();
   constructor(private readonly call: Invoke) {}
   setTitle(title: string): void {
     document.title = title;
@@ -451,6 +458,10 @@ class DesktopWindow implements WindowManager {
 
   arrangeAll(): Promise<number> {
     return this.call<number>('arrange_windows');
+  }
+  /** Puts them one over the other, a step apart (View › Cascade). */
+  cascade(): Promise<number> {
+    return this.call<number>('arrange_windows', { cascade: true });
   }
   /** Restores and focuses this window (View › Switch Windows). */
   async focus(): Promise<void> {
@@ -635,6 +646,8 @@ export interface DesktopPlatformOptions {
   scheme?: DesktopScheme;
   /** Base URL of bundled assets. */
   baseUrl?: string;
+  /** Last work before the window closes (a hosted session saves its version). */
+  closing?: () => Promise<unknown> | undefined;
 }
 
 /** The desktop platform; `auth` is configured with the BlueOffice server once known. */
@@ -658,7 +671,10 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
   const windows = new DesktopWindow(call);
   return {
     kind: 'desktop',
-    initChrome: () => initWindowChrome(windows, call as Parameters<typeof initWindowChrome>[1]),
+    initChrome: () => {
+      void interceptClose(windows.leave, opts.closing).catch(() => {});
+      return initWindowChrome(windows, call as Parameters<typeof initWindowChrome>[1]);
+    },
     files,
     storage: opts.storage ? opts.storage(files) : new FileAccessStorage(files),
     clipboard: new BrowserClipboard(),

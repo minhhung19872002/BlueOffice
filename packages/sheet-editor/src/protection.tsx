@@ -30,6 +30,45 @@ const OPTIONS: (keyof SheetPermissions)[] = [
 
 const DEFAULTS: Partial<SheetPermissions> = { selectLockedCells: true, selectUnlockedCells: true };
 
+/** Review ▸ Unshare Workbook: asks first, the revision log goes with it. */
+export function UnshareDialog({
+  onUnshare,
+  onClose,
+}: {
+  onUnshare: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={t('sheetEditor.protection.unshareTitle')}
+      testId="unshare-dialog"
+      footer={
+        <>
+          <button type="button" className={styles.btn} onClick={onClose}>
+            {t('sheetEditor.dlg.cancel')}
+          </button>
+          <button
+            type="button"
+            className={styles.btnPrimary}
+            data-testid="unshare-ok"
+            onClick={() => {
+              onUnshare();
+              onClose();
+            }}
+          >
+            {t('sheetEditor.protection.unshareOk')}
+          </button>
+        </>
+      }
+    >
+      <p>{t('sheetEditor.protection.unshareText')}</p>
+    </Dialog>
+  );
+}
+
 export function ProtectSheetDialog({
   workbook,
   onProtect,

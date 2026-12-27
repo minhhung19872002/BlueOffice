@@ -32,6 +32,7 @@ import {
   type OutlineChange,
   type OutlineLine,
 } from './outlineModel';
+import { useTypedPart, type TypedText } from './typedText';
 import styles from './views.module.css';
 
 export interface OutlineViewProps {
@@ -45,9 +46,17 @@ export interface OutlineViewProps {
   onSelect: (slide: number) => void;
   /** Preview of the current slide beside the outline. */
   preview?: ReactNode;
+  typed?: TypedText;
 }
 
-export function OutlineView({ runResult, revision, current, onSelect, preview }: OutlineViewProps) {
+export function OutlineView({
+  runResult,
+  revision,
+  current,
+  onSelect,
+  preview,
+  typed,
+}: OutlineViewProps) {
   const { t } = useTranslation();
   const [lines, setLines] = useState<OutlineLine[]>([]);
   /** Lines as the engine last saw them (detects text edits to send). */
@@ -127,6 +136,14 @@ export function OutlineView({ runResult, revision, current, onSelect, preview }:
     },
     [runResult, load],
   );
+
+  useTypedPart(typed, {
+    pending: () => dirty.current,
+    send: () => {
+      const at = refs.current.findIndex((el) => el !== null && el === document.activeElement);
+      setLines(commit(lines, Math.max(0, at)));
+    },
+  });
 
   const change = (c: OutlineChange | null) => {
     if (!c) return;

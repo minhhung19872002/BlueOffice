@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openPresentation } from './slideRibbon';
+import { clickOpen } from './sheetFile';
 
 /**
  * CORE-DESIGN-001: BlueSlide design suggestions (apply a layout, undo, save / reopen) and
@@ -147,7 +148,7 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
   await goTo(page, 'B2');
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
   await page.getByTestId('format.conditionalMenu-menu').click();
-  await cmd(page, 'format.conditionalManage').click();
+  await page.getByTestId('fly-cf-manage').click();
   await expect(page.getByTestId('cf-rule-0')).toBeVisible();
   await page.keyboard.press('Escape');
 
@@ -161,7 +162,7 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
   await expect(root).toHaveAttribute('aria-busy', 'false');
   const seq = Number(await root.getAttribute('data-load-seq'));
   const chooser = page.waitForEvent('filechooser');
-  await cmd(page, 'file.open').click();
+  await clickOpen(page);
   await (await chooser).setFiles(path);
   await expect
     .poll(async () => Number(await root.getAttribute('data-load-seq')))
@@ -178,7 +179,7 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
   await page.getByTestId('format.conditionalMenu-menu').click();
-  await cmd(page, 'format.conditionalManage').click();
+  await page.getByTestId('fly-cf-manage').click();
   await expect(page.getByTestId('cf-rule-0')).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -275,6 +275,7 @@ fn collect(stream: &[u8], pos: usize, look: &Look) -> (Vec<u8>, Vec<Obj>) {
 /// What is needed to write the objects of a sheet.
 struct Sheet<'a> {
     stream: &'a [u8],
+    look: &'a Look,
     ctx: &'a FormulaCtx,
     gallery: &'a mut Gallery,
     colors: &'a dyn Fn(&SheetColor) -> Option<u32>,
@@ -295,6 +296,7 @@ pub(crate) fn read(
     let (drawing, objects) = collect(stream, pos, look);
     let mut sheet = Sheet {
         stream,
+        look,
         ctx,
         gallery,
         colors,
@@ -380,7 +382,8 @@ impl Sheet<'_> {
                     Some(5) => {
                         let at = s.obj.as_ref().and_then(|o| o.chart);
                         let chart = at.and_then(|at| {
-                            crate::xls_chart::read(self.stream, at, self.ctx, self.lost)
+                            let font = |f| self.look.font(f);
+                            crate::xls_chart::read(self.stream, at, &font, self.ctx, self.lost)
                         });
                         if chart.is_none() {
                             self.lost.insert(Lost::Charts);

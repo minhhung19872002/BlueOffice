@@ -81,6 +81,17 @@
   --bo-ribbon-panel-bg: var(--bo-surface);
   --bo-ribbon-panel-layer: transform;
 }
+/* The desktop ribbon in the light theme: the commands and the selected tab on light grey, white
+   only the fields and galleries (measured on the three desktop office programs: #f3f3f3). */
+:root:not([data-chrome='light'])
+  :is([data-app='doc'], [data-app='sheet'], [data-app='slide']):not(
+    [data-theme='dark'],
+    [data-theme='hc']
+  ) {
+  --bo-chrome-tab-active-bg: #f3f3f3;
+  --bo-ribbon-bg: #f3f3f3;
+  --bo-ribbon-panel-bg: #f3f3f3;
+}
 /* Light chrome (the web shell, `<html data-chrome="light">`), as in the online word processor:
    the title bar and the tab strip on a neutral page-grey band, neutral text, the accent only on
    the app mark and the selected tab's underline; the commands sit on a white card below. */

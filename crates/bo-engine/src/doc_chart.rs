@@ -45,6 +45,9 @@ pub enum DocChartCommand {
     InsertChart {
         /// Chart type (BlueSlide's names: `column`, `line`, `waterfall`, …).
         kind: String,
+        /// Series by series, the types of the kind `comboCustom`.
+        #[serde(default)]
+        combo: Option<Vec<crate::slide_edit::chart_kinds::ComboSeries>>,
         /// Chart title; absent or empty = none.
         #[serde(default)]
         title: Option<String>,
@@ -133,6 +136,9 @@ pub const WRAPS: &[&str] = &[
 pub struct DocChart {
     /// BlueSlide's type name (`other` for types the dialog does not offer).
     pub kind: String,
+    /// The type and axis of each series of a combination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub combo: Option<Vec<crate::slide_edit::chart_kinds::ComboSeries>>,
     /// Chart title; `None` = no title.
     pub title: Option<String>,
     /// `r` | `l` | `t` | `b` | `tr`; `None` = no legend.
@@ -215,7 +221,13 @@ pub(crate) fn doc_theme(doc: &bo_model::Document) -> Option<Theme> {
     bo_drawingml::theme::parse_theme(&part.data, &name).ok()
 }
 
-/// A theme with BlueOffice's default colours (documents without a theme part).
+/// The accents of charts in documents without a theme part, as the reference word processor draws
+/// them (read off its PDF export).
+const PLAIN_ACCENTS: [u32; 6] = [
+    0x44_72C4, 0xED_7D31, 0xA5_A5A5, 0xFF_C000, 0x5B_9BD5, 0x70_AD47,
+];
+
+/// The theme of a document without a theme part.
 fn default_theme() -> Theme {
     let mut colors: Vec<(String, Color)> = vec![
         ("dk1".into(), Color::srgb(0x00_0000)),
@@ -223,7 +235,7 @@ fn default_theme() -> Theme {
         ("dk2".into(), Color::srgb(0x44_546A)),
         ("lt2".into(), Color::srgb(0xE7_E6E6)),
     ];
-    for (i, v) in bo_sheet::chart_style::DEFAULT_ACCENTS.iter().enumerate() {
+    for (i, v) in PLAIN_ACCENTS.iter().enumerate() {
         colors.push((format!("accent{}", i + 1), Color::srgb(*v)));
     }
     Theme {
@@ -355,7 +367,8 @@ type Parts = Vec<(String, Arc<Vec<u8>>)>;
 
 /// The two parts of chart `c` (data `d`) under chart part name `name`.
 fn parts_of(name: &str, c: &Chart, d: &ChartData) -> std::result::Result<Parts, String> {
-    let book = sc::workbook(d).map_err(|e| e.to_string())?;
+    let book =
+        sc::workbook(d, crate::slide_edit::chart_kinds::numeric(c)).map_err(|e| e.to_string())?;
     Ok(vec![
         (
             name.to_owned(),
@@ -401,6 +414,7 @@ impl crate::Engine {
         let embedded = doc.media.contains_key(&book) || file_workbook(doc, &img.media);
         Some(DocChart {
             kind: sc::kind_name(&c).to_owned(),
+            combo: crate::slide_edit::chart_kinds::combo_of(&c),
             title: c.title.clone(),
             legend: c.legend.clone(),
             data: sc::data_of(&c),
@@ -416,7 +430,7 @@ impl crate::Engine {
     /// Theme accents of the open document (chart colours).
     fn doc_accents(&self) -> [u32; 6] {
         let theme = self.session.as_ref().and_then(|s| doc_theme(s.doc()));
-        sc::accents_of(theme.as_ref())
+        sc::accents_of(Some(&theme.unwrap_or_else(default_theme)))
     }
 
     /// Run a BlueDoc chart command; the result is the edit result plus `chart` (the chart at the
@@ -449,6 +463,7 @@ impl crate::Engine {
             _ if read_only => Err(crate::security::READ_ONLY.into()),
             DocChartCommand::InsertChart {
                 kind,
+                combo,
                 title,
                 data,
                 legend,
@@ -460,7 +475,7 @@ impl crate::Engine {
             } => (|| {
                 let plain = template.is_none();
                 let (mut c, d) = sc::new_chart(
-                    &kind,
+                    (&kind, combo.as_deref()),
                     title.clone(),
                     legend.as_deref(),
                     data,
@@ -527,7 +542,7 @@ impl crate::Engine {
                 }
                 let c = read(s.doc(), &img).ok_or("noChart")?;
                 let was_ex = sc::is_ex(&c);
-                let (c, d) = sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
+                let (c, d, _) = sc::edit_chart(c, &spec, &accents).map_err(|e| e.to_string())?;
                 // A file's chart part stays as read: the edit gets new parts beside it. A change
                 // between the classic (c:) and chartex (cx:) families needs a part of the other
                 // kind too (§21.2.2.29 chartSpace / [MS-ODRAWXML] 2.24 cx:chartSpace).
@@ -588,20 +603,21 @@ impl crate::Engine {
 mod tests {
     use super::*;
 
-    // source: default theme accents (bo_sheet::chart_style::DEFAULT_ACCENTS, §20.1.6.2 clrScheme)
+    // source: the accents of a document without a theme (§20.1.6.2 clrScheme)
     // colour the first series; the frame is drawn on a page of its own size (EMU / 12 700 = pt).
     #[test]
     fn a_chart_part_is_drawn_with_the_theme_accents() {
-        let (c, _) = sc::new_chart(
-            "column",
+        let (mut c, _) = sc::new_chart(
+            ("column", None),
             Some("T".into()),
             None,
             None,
             None,
             bo_sheet::chart_style::LayoutTexts::default(),
-            &bo_sheet::chart_style::DEFAULT_ACCENTS,
+            &PLAIN_ACCENTS,
         )
         .unwrap();
+        c.format.palette = vec![bo_model::sheet::ChartColor::Scheme("accent1".into())];
         let xml = sc::chart_xml(&c, "rId1");
         let mut fonts = FontManager::new();
         for f in crate::bundled::FONTS {
@@ -609,7 +625,7 @@ mod tests {
         }
         let p = render(None, &xml, 5_400_000, 3_240_000, &mut fonts).unwrap();
         assert!((p.width - 425.196_85).abs() < 0.01 && (p.height - 255.118_1).abs() < 0.01);
-        let a1 = bo_sheet::chart_style::DEFAULT_ACCENTS[0];
+        let a1 = PLAIN_ACCENTS[0];
         let accent = bo_render::Rgba((a1 >> 16) as u8, (a1 >> 8) as u8, a1 as u8, 255);
         let painted = p.commands.iter().any(|c| match c {
             bo_render::Command::FillRect { color, .. }

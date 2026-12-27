@@ -454,7 +454,7 @@ impl SheetEngine {
                 {
                     return Err(bad(format!("invalid sheet name '{n}'")));
                 }
-                if wb.sheets.iter().any(|s| s.name.eq_ignore_ascii_case(n)) {
+                if wb.sheets.iter().any(|s| bo_formula::same_name(&s.name, n)) {
                     return Err(bad(format!("sheet '{n}' already exists")));
                 }
                 Some(n.to_owned())

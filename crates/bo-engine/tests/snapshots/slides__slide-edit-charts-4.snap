@@ -12,7 +12,7 @@ transform [1.000 0.000 0.000 1.000 160.0 56.7]
   text 12.0pt 623.1,232.3 #595959ff "B"
   rect 613.5,246.0 6.6x6.6 #2fa36bff
   text 12.0pt 623.1,252.7 #595959ff "C"
-  path n=5 [304.0 42.0 490.8 415.7] fill=#2e6db4ff stroke=#ffffffff w0.75
-  path n=5 [107.8 171.1 304.0 415.7] fill=#f28c28ff stroke=#ffffffff w0.75
-  path n=4 [126.3 42.0 304.0 228.8] fill=#2fa36bff stroke=#ffffffff w0.75
+  path n=5 [304.0 42.0 490.8 415.7] fill=#2e6db4ff
+  path n=5 [107.8 171.1 304.0 415.7] fill=#f28c28ff
+  path n=4 [126.3 42.0 304.0 228.8] fill=#2fa36bff
 pop transform

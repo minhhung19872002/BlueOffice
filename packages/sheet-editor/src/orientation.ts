@@ -8,6 +8,15 @@
 /** `textRotation` value meaning vertical (stacked) text. */
 export const VERTICAL_TEXT = 255;
 
+/**
+ * `textRotation` as a right-to-left sheet shows it, and back: the direction of the sheet mirrors
+ * slanted text, so what rises there is stored as falling. Upright and stacked text stays.
+ */
+export function shownRotation(rotation: number, rtl: boolean): number {
+  if (!rtl || rotation <= 0 || rotation === 90 || rotation >= 180) return rotation;
+  return rotation < 90 ? rotation + 90 : rotation - 90;
+}
+
 /** Dialog angle (−90…90) for a stored `textRotation`. */
 export function rotationToDegrees(rotation: number): number {
   if (rotation > 90 && rotation <= 180) return -(rotation - 90);

@@ -308,6 +308,12 @@
   cursor: nwse-resize;
 }
 
+[data-rtl] .resizeHandle {
+  right: auto;
+  left: -7px;
+  cursor: nesw-resize;
+}
+
 /* Keyboard focus of a multi-select list box. */
 .itemFocus {
   outline: 1px dotted currentcolor;

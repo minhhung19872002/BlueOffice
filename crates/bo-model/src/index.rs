@@ -338,7 +338,7 @@ pub fn para_by_id(doc: &Document, id: usize) -> Option<&Paragraph> {
 }
 
 /// Paragraphs in `blocks`, table cells included (as [`body_paragraphs`] counts them).
-fn count_paras(blocks: &[Block]) -> usize {
+pub fn count_paras(blocks: &[Block]) -> usize {
     blocks
         .iter()
         .map(|b| match b {

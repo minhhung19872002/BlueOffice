@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../test';
 import { openDocMenu, runDocCommand } from './docRibbon';
 
 // DOC-MERGE-001: recipients from a CSV, fields, a silent rule shown in the text and in the

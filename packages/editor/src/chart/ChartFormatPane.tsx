@@ -791,7 +791,7 @@ function LabelsSection({
       <Field
         label={t('chartFormat.labels.separator')}
         value={cur.separator ?? ''}
-        placeholder="; "
+        placeholder=", "
         disabled={!on}
         testId="cf-labels-separator"
         onCommit={(v) => set({ separator: v || null })}

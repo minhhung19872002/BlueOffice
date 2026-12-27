@@ -17,7 +17,7 @@
 //! round-trip unchanged until the user protects or unprotects.
 
 use crate::{EngineError, Result};
-use bo_model::sheet::{RawXml, Workbook, Worksheet};
+use bo_model::sheet::{RawXml, SheetKind, Workbook, Worksheet};
 use serde::{Deserialize, Serialize};
 
 /// Error message of an edit refused by sheet protection (hosts match it).
@@ -255,7 +255,32 @@ pub struct SheetProtectionInfo {
 }
 
 /// Protection state of a worksheet.
+///
+/// A chart sheet (§18.3.1.12) or another sheet without cells is kept as it is in the file:
+/// nothing on it can be changed.
 pub fn sheet_info(ws: &Worksheet) -> SheetProtectionInfo {
+    if matches!(ws.kind, SheetKind::Opaque { .. }) {
+        return SheetProtectionInfo {
+            protected: true,
+            has_password: false,
+            allow: SheetPermissions {
+                select_locked_cells: true,
+                select_unlocked_cells: true,
+                format_cells: false,
+                format_columns: false,
+                format_rows: false,
+                insert_columns: false,
+                insert_rows: false,
+                insert_hyperlinks: false,
+                delete_columns: false,
+                delete_rows: false,
+                sort: false,
+                auto_filter: false,
+                pivot_tables: false,
+                objects: false,
+            },
+        };
+    }
     let Some(i) = find(&ws.unknown, "sheetProtection") else {
         return SheetProtectionInfo {
             protected: false,
@@ -790,6 +815,40 @@ pub fn workbook_info(wb: &Workbook) -> WorkbookProtectionInfo {
         has_password: get(&a, "workbookPassword").is_some()
             || get(&a, "workbookHashValue").is_some(),
     }
+}
+
+/// A relationship of the workbook to the parts of shared use: the revision log (§18.11.1.1
+/// `headers`) and the people who have the file open (§18.11.1.17 `users`).
+fn of_shared_use(rel_type: &str) -> bool {
+    rel_type.ends_with("/revisionHeaders") || rel_type.ends_with("/usernames")
+}
+
+/// The workbook is shared the old way: it has a revision log.
+#[must_use]
+pub fn is_shared(wb: &Workbook) -> bool {
+    (wb.opaque.workbook_rels.iter()).any(|r| r.rel_type.ends_with("/revisionHeaders"))
+}
+
+/// Takes the workbook out of shared use: the revision log and the list of users go.
+pub fn unshare(wb: &mut Workbook) {
+    let mut gone: Vec<String> = Vec::new();
+    wb.opaque.workbook_rels.retain(|r| {
+        let shared = of_shared_use(&r.rel_type);
+        if shared {
+            gone.push(r.target.to_ascii_lowercase());
+        }
+        !shared
+    });
+    // The logs themselves hang on the headers, in their folder.
+    let folders: Vec<String> = (gone.iter())
+        .filter(|n| n.contains("revisionheaders"))
+        .filter_map(|n| n.rsplit_once('/').map(|(dir, _)| format!("{dir}/")))
+        .filter(|dir| dir.contains("/revisions/"))
+        .collect();
+    wb.opaque.parts.retain(|p| {
+        let name = p.name.to_ascii_lowercase();
+        !gone.contains(&name) && !folders.iter().any(|f| name.starts_with(f))
+    });
 }
 
 /// `Err(workbook protected)` when the structure is locked.

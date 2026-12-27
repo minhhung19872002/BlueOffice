@@ -197,7 +197,8 @@ describe('language of the interface', () => {
         });
     }
     expect(found).toEqual([]);
-  });
+    // (Reads all of the source, for the first time in this run.)
+  }, 30_000);
 
   it('keeps the allow list short: every entry is still needed', () => {
     const unused = Object.keys(ALLOWED).filter((f) => !VIETNAMESE.test(code(f)));

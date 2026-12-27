@@ -23,6 +23,17 @@
   border-top-color: var(--bo-thread-mark, #7a3fb0);
 }
 
+/* At the other corner of a cell of a sheet that runs from the right. */
+.mark[data-rtl],
+.threadMark[data-rtl] {
+  border-right: 6px solid transparent;
+  border-left: 0;
+}
+
+.threadMark[data-rtl] {
+  border-right-width: 8px;
+}
+
 .lines {
   position: absolute;
   inset: 0;

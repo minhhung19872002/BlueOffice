@@ -3014,6 +3014,17 @@ pub struct TableProps {
 }
 
 impl TableProps {
+    /// A right-to-left table: its first column is on the right (§17.4.1 bidiVisual, kept
+    /// verbatim among the unknown children).
+    pub fn is_right_to_left(&self) -> bool {
+        self.unknown.iter().any(|r| {
+            let x = r.xml.trim_start();
+            x.starts_with("<w:bidiVisual")
+                && !x.contains("w:val=\"0\"")
+                && !x.contains("w:val=\"false\"")
+        })
+    }
+
     /// Cell spacing (§17.4.44 tblCellSpacing, `dxa` widths only), kept verbatim among the
     /// unknown children. Neighbouring cells are twice this apart.
     pub fn cell_spacing(&self) -> Option<Twips> {

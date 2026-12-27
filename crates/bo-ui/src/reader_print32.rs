@@ -234,9 +234,9 @@ impl PrintDialog {
     /// The Auto-Rotate box.
     pub(super) fn paint_rotate(&self, p: &mut dyn Painter, s: &Strings) {
         let (r, text) = (self.rect(Part::Rotate), s.get("pdfPrint.autoRotate"));
-        if self.handling == Handling::Tile {
+        if self.handling == Handling::Tile && !self.rotates() {
             self.check_off(p, r, text);
-        } else if self.rotate_fixed() {
+        } else if self.handling == Handling::Tile || self.rotate_fixed() {
             self.check_grey_on14(p, r, text);
         } else {
             self.check(p, r, self.rotate, text);

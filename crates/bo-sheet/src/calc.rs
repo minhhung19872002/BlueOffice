@@ -80,6 +80,34 @@ pub trait FormulaAdjuster {
         None
     }
 
+    /// [`FormulaAdjuster::adjust`] for many single rows of `sheet` inserted / deleted at
+    /// once. `rows` is sorted, in row numbers before the change: the rows deleted, or the
+    /// rows each new row goes in front of (repeated for several new rows).
+    fn adjust_rows(
+        &self,
+        formula: &str,
+        host_sheet: Option<&str>,
+        sheet: &str,
+        rows: &[u32],
+        insert: bool,
+    ) -> Option<String> {
+        let mut out: Option<String> = None;
+        for &at in rows.iter().rev() {
+            let change = StructuralChange {
+                sheet: sheet.to_owned(),
+                dimension: Dimension::Rows,
+                at,
+                count: 1,
+                insert,
+            };
+            let text = out.as_deref().unwrap_or(formula);
+            if let Some(n) = self.adjust(text, host_sheet, &change) {
+                out = Some(n);
+            }
+        }
+        out
+    }
+
     /// Text of `formula` copied `d_rows` / `d_cols` cells away (relative references
     /// move, absolute ones stay), or `None` to copy it unchanged. Used by AutoFill.
     fn translate(&self, formula: &str, d_rows: i64, d_cols: i64) -> Option<String> {

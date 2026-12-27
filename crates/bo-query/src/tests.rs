@@ -69,6 +69,7 @@ fn q(name: &str, source: Source, steps: Vec<Step>) -> Query {
         steps,
         load: None,
         description: String::new(),
+        refresh_minutes: 0,
     }
 }
 

@@ -629,6 +629,41 @@ pub fn vertical(
     }
 }
 
+/// PageUp / PageDown by one screen: the line at height `at.1` of page `at.0`, in the column
+/// kept from `goal_x`. The caret always moves on: by a line when the point is on the line it
+/// is on (a row taller than the window), to the end or the start of the text when there is none.
+pub fn screen_move(
+    layout: &LayoutDocument,
+    from: Pos,
+    at: (usize, f32),
+    down: bool,
+    goal_x: Option<f32>,
+) -> Option<(Pos, f32)> {
+    let lines = body_lines(layout);
+    let (i, _, l) = line_of(&lines, from)?;
+    let x = goal_x.unwrap_or_else(|| caret_x(l, from.offset));
+    let page = at.0.min(layout.pages.len().saturating_sub(1));
+    if let Some(p) = hit_test(layout, page, x, at.1) {
+        let (j, ..) = line_of(&lines, p)?;
+        if (down && j > i) || (!down && j < i) {
+            return Some((p, x));
+        }
+    }
+    let next = if down { Some(i + 1) } else { i.checked_sub(1) };
+    let to = match next.and_then(|n| lines.get(n)) {
+        Some((_, t)) => Pos::new(body_id(t)?, offset_at(t, x)),
+        None if down => {
+            let (_, t) = lines.last()?;
+            Pos::new(body_id(t)?, t.end as usize)
+        }
+        None => {
+            let (_, t) = lines.first()?;
+            Pos::new(body_id(t)?, t.start as usize)
+        }
+    };
+    Some((to, x))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -710,6 +745,23 @@ mod tests {
         assert_eq!(p, Pos::new(0, 4));
         let (p, _) = vertical(&l, Pos::new(0, 1), Motion::PageDown, None).unwrap();
         assert_eq!(p.para, 1);
+    }
+
+    #[test]
+    fn a_screen_move_always_goes_on() {
+        let l = layout();
+        let down = |from, at| screen_move(&l, from, at, true, Some(20.0)).unwrap().0;
+        let up = |from, at| screen_move(&l, from, at, false, Some(20.0)).unwrap().0;
+        // To the line at the height, in the kept column.
+        assert_eq!(down(Pos::new(0, 0), (0, 22.0)), Pos::new(0, 6));
+        assert_eq!(down(Pos::new(0, 0), (1, 12.0)), Pos::new(1, 2));
+        assert_eq!(up(Pos::new(1, 0), (0, 12.0)), Pos::new(0, 2));
+        // The point is on the caret's own line: the next one; past the last page: its last line.
+        assert_eq!(down(Pos::new(0, 5), (0, 90.0)), Pos::new(1, 2));
+        assert_eq!(down(Pos::new(0, 0), (9, 90.0)), Pos::new(1, 2));
+        // No line left: the end and the start of the text.
+        assert_eq!(down(Pos::new(1, 0), (1, 99.0)), Pos::new(1, 3));
+        assert_eq!(up(Pos::new(0, 3), (0, 0.0)), Pos::new(0, 0));
     }
 
     #[test]

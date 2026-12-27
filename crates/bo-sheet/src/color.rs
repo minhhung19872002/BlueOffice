@@ -197,6 +197,7 @@ mod tests {
                 "EEEEEE".into(),
                 "1565C0".into(),
             ],
+            line_w: None,
         };
         let t = |i| SheetColor {
             theme: Some(i),

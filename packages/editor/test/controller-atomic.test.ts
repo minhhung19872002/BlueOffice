@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { EditCommand, EditResult } from '@blueoffice/platform';
 import { DocController, type DocSteps } from '../src/controller';
+import { goToPlace } from '../src/goTo';
 
 /**
  * A save waits for `idle()`. An operation of several queued commands (insert a picture,
@@ -93,6 +94,32 @@ describe('DocController.atomic', () => {
     });
     await Promise.all([done, c.run({ cmd: 'insertText', text: 'Z' })]);
     expect(sent).toEqual(['notes', 'setSelection', 'insertText']);
+  });
+
+  it('a command made from the document sees what the commands before it did', async () => {
+    const { c } = controller();
+    let size = 14;
+    const seen: number[] = [];
+    void c.run({ cmd: 'selectAll' }).then(() => (size = 16));
+    await c.runWith(() => {
+      seen.push(size);
+      return { cmd: 'formatText', format: { kind: 'size', halfPoints: size * 2 } };
+    });
+    expect(seen).toEqual([16]);
+  });
+
+  it('text typed right after Go To lands at the new place', async () => {
+    const { c, sent } = controller();
+    const state = () => ({ review: null, edit: null });
+    const gone = c.atomic((s) => goToPlace(s, () => ({ p: 4, o: 0 }), state));
+    const typed = c.run({ cmd: 'insertText', text: 'X' });
+    expect(await gone).toBe(true);
+    await typed;
+    expect(sent.slice(-2)).toEqual(['setSelection', 'insertText']);
+    // No such place: the caret stays.
+    sent.length = 0;
+    expect(await c.atomic((s) => goToPlace(s, () => null, state))).toBe(false);
+    expect(sent).not.toContain('setSelection');
   });
 
   it('a failed atomic operation does not block the commands after it', async () => {

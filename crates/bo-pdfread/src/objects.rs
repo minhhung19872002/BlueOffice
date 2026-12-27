@@ -20,6 +20,9 @@ use bo_render::{Command, PathSeg, Rgba};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
 use std::fmt::Write as _;
 
+#[path = "redact34.rs"]
+pub(crate) mod redact34;
+
 /// What a page object is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectKind {
@@ -467,8 +470,15 @@ impl PdfDocument {
             for c in chars {
                 bbox = union(bbox, c.rect);
             }
-            if bbox.is_none() {
-                bbox = command_bounds(cmds);
+            // A form can have text and pictures.
+            let every = self.edit.every_object;
+            if bbox.is_none() || every && rec.kind == ObjectKind::Form {
+                if let Some(b) = command_bounds(cmds) {
+                    bbox = union(bbox, b);
+                }
+            }
+            if every {
+                bbox = bbox.or_else(|| redact34::unseen(doc, resources, &rec));
             }
             let Some(bbox) = bbox else { continue };
             let (font_size, color) = match &rec.text {
@@ -824,73 +834,6 @@ impl PdfDocument {
         })();
         self.commit();
         r
-    }
-
-    /// Redact page `index` under `rects` (page points): the glyphs whose boxes touch a
-    /// rectangle are removed from their runs (the other glyphs keep their places), images,
-    /// paths and forms touching one are removed, comments over one are deleted, and the areas
-    /// are painted black. Returns how many objects were changed.
-    pub fn apply_redactions(&mut self, index: usize, rects: &[[f32; 4]]) -> Result<usize, String> {
-        if rects.is_empty() {
-            return Ok(0);
-        }
-        self.begin("redact");
-        let r = self.redact_inner(index, rects);
-        self.commit();
-        r
-    }
-
-    fn redact_inner(&mut self, index: usize, rects: &[[f32; 4]]) -> Result<usize, String> {
-        let hits = |b: [f32; 4]| {
-            rects
-                .iter()
-                .any(|r| b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1])
-        };
-        let (_, inv_base) = self.bases(index)?;
-        let (sid, content, objs) = self.edit_page(index, &[])?;
-        let mut edits = Vec::new();
-        let mut changed = 0;
-        for o in &objs {
-            // What a clip hides is still in the file.
-            if !hits(o.whole) {
-                continue;
-            }
-            changed += 1;
-            let rec = &o.rec;
-            let with = match &rec.text {
-                Some(ts) => self
-                    .redacted_run(index, rec, ts, &hits)
-                    .unwrap_or_else(|| deleted_run(rec).into_bytes()),
-                None => Vec::new(),
-            };
-            edits.push((rec.span, with));
-        }
-        let mut tail = String::from("\nq 0 g\n");
-        for r in rects {
-            let a = crate::interp::apply(inv_base, r[0], r[1]);
-            let b = crate::interp::apply(inv_base, r[2], r[3]);
-            let (x0, y0) = (a.0.min(b.0), a.1.min(b.1));
-            let (x1, y1) = (a.0.max(b.0), a.1.max(b.1));
-            tail.push_str(&format!(
-                "{} {} {} {} re f\n",
-                num(x0),
-                num(y0),
-                num(x1 - x0),
-                num(y1 - y0)
-            ));
-        }
-        tail.push_str("Q\n");
-        self.write_page(sid, content, edits, tail.as_bytes());
-        // Comments over the areas go too.
-        let annots: Vec<ObjectId> = self
-            .annotations()
-            .into_iter()
-            .filter(|a| a.page == index && hits(a.rect))
-            .filter_map(|a| a.id)
-            .collect();
-        changed += annots.len();
-        self.remove_annots(index, &annots)?;
-        Ok(changed)
     }
 
     /// A text run without the glyphs `hits` selects: a `TJ` whose numbers keep the other

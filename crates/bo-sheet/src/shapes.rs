@@ -4,6 +4,7 @@
 
 use crate::geometry::{Rect, SheetGeometry, SheetMetrics};
 use crate::shift::AnchorMode;
+use crate::viewport::right_to_left;
 use bo_model::sheet::{
     CellRef, Chart, ChartAnchor, ControlAnchor, ControlPlacement, SheetShapeGroup, Worksheet,
 };
@@ -132,7 +133,8 @@ pub fn chart_rect(ws: &Worksheet, c: &Chart, geom: &SheetGeometry) -> Rect {
     group.map_or_else(
         || chart_box(c, geom),
         |(b, [x, y, w, h])| Rect {
-            x: b.x + x * b.w,
+            // What is in a group keeps its place on a sheet that runs from the right.
+            x: b.x + if right_to_left(ws) { 1.0 - x - w } else { x } * b.w,
             y: b.y + y * b.h,
             w: w * b.w,
             h: h * b.h,

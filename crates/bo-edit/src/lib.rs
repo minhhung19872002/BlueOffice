@@ -23,6 +23,7 @@ pub mod controls;
 pub mod cover;
 pub mod custom_xml;
 pub mod design;
+pub mod enclose;
 pub mod fields;
 pub mod find;
 pub mod forms;
@@ -72,7 +73,7 @@ pub use refs::{CitationMark, IndexMark, NoteConversion};
 use revisions::Tracker;
 pub use revisions::{RevKind, RevisionItem, StoryRef};
 pub use section::{HfVariant, PageSetupSpec, PasteMode, SectionStart, SetupScope};
-pub use table::{BorderPen, BorderPreset, CellEdge, PatternSpec, TableEdit};
+pub use table::{BorderPen, BorderPreset, CellEdge, PatternSpec, TableCells, TableEdit};
 
 use bo_model::change::BlockChanges;
 use bo_model::index::{blocks_at, body_paragraphs, para_at, ParaPath};
@@ -853,6 +854,16 @@ struct ClipBlocks {
 pub const INTERNAL_MIME: &str = "application/x-blueoffice-blocks+json";
 
 // ------------------------------------------------------------------ helpers
+
+/// Each of `old` is in `new` as it was.
+fn all_in<'a, T: PartialEq, K: PartialEq>(
+    old: &'a [T],
+    new: &'a [T],
+    key: impl Fn(&'a T) -> K,
+) -> bool {
+    old.iter()
+        .all(|o| new.iter().find(|n| key(n) == key(o)) == Some(o))
+}
 
 /// Path of body paragraph `id` found directly (no list of every paragraph), checked like
 /// [`path_of`]: typing in a long document edits one paragraph per key.
@@ -3532,14 +3543,21 @@ impl Session {
 
     /// Every step recorded since the history had `depth` of them changes the text (with the
     /// styles, lists, notes and media the new text brings along) or, with `comments`, the
-    /// comments: not the page setup, the design, the styles or the notes themselves.
+    /// comments: not the page setup, the design, the notes themselves, nor a style or list that
+    /// was there, which other text may have.
     pub fn edits_text_only(&self, depth: usize, comments: bool) -> bool {
         self.undo.iter().skip(depth).all(|t| {
             let text = t.ops.iter().any(|o| matches!(o, Op::Blocks { .. }));
             t.ops.iter().all(|o| match o {
                 Op::Blocks { .. } => true,
-                Op::Media { .. } | Op::Numbering { .. } | Op::Styles { .. } | Op::Notes { .. } => {
-                    text
+                Op::Media { .. } | Op::Notes { .. } => text,
+                Op::Styles { old, new } => {
+                    text && old.latent == new.latent
+                        && all_in(&old.styles, &new.styles, |s| s.id.as_str())
+                }
+                Op::Numbering { old, new } => {
+                    text && all_in(&old.abstracts, &new.abstracts, |a| a.id)
+                        && all_in(&old.nums, &new.nums, |n| n.id)
                 }
                 Op::Comments { .. } => text || comments,
                 _ => false,
@@ -3705,6 +3723,9 @@ impl Session {
 
     /// Backspace.
     pub fn delete_backward(&mut self) -> Result<Selection> {
+        if let Some(part) = self.selected_table_part() {
+            return self.edit_table(&part);
+        }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             if a != b {
@@ -4676,6 +4697,22 @@ impl Session {
             let props = para::props_at(&atoms, at.offset);
             let after = tx.insert_atoms(at, vec![(props, RunContent::PageBreak)])?;
             Ok(Selection::caret(tx.split(after)?))
+        })
+    }
+
+    /// Insert a column break at the caret (§17.3.3.1 br type="column"). The text after it stays
+    /// in the paragraph and goes on in the next column (the next page after the last one).
+    pub fn insert_column_break(&mut self) -> Result<Selection> {
+        self.leave_floating_object();
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            let at = tx.delete_range(a, b)?;
+            let (_, _, atoms) = tx.atoms(at.para)?;
+            let props = para::props_at(&atoms, at.offset);
+            Ok(Selection::caret(tx.insert_atoms(
+                at,
+                vec![(props, RunContent::ColumnBreak)],
+            )?))
         })
     }
 

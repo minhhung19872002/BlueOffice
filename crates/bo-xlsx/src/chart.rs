@@ -15,6 +15,18 @@ use quick_xml::events::Event;
 
 /// Maximum number of elements kept in a mini DOM (defence against huge parts).
 const MAX_NODES: usize = 200_000;
+/// Most places a chart keeps after its last cached point: `ptCount` counts the empty ones too,
+/// a million of them for a series that is a whole column.
+const MAX_BLANK_TAIL: usize = 4096;
+
+/// Places of a cache that declares `declared` points and whose last one is number `last - 1`.
+pub(crate) fn point_count(declared: usize, last: usize) -> usize {
+    if declared > last.saturating_add(MAX_BLANK_TAIL) {
+        last
+    } else {
+        declared
+    }
+}
 
 /// A tiny element tree (local names only), enough for chart summaries.
 #[derive(Debug, Default)]
@@ -42,7 +54,7 @@ impl Node {
     }
 
     /// `val` attribute of child `name` (the common `<c:x val="…"/>` pattern).
-    fn val_of(&self, name: &str) -> Option<String> {
+    pub(crate) fn val_of(&self, name: &str) -> Option<String> {
         self.child(name)
             .and_then(|c| c.attr("val"))
             .map(str::to_owned)
@@ -311,17 +323,19 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         ..Chart::default()
     };
     // §21.2.2.210 title: rich text or a cell reference with cached text.
-    let deleted = chart.val_of("autoTitleDeleted").is_some_and(|v| v == "1");
+    let deleted = flag(chart, "autoTitleDeleted");
     if let Some(t) = chart.child("title") {
         let rich = t.path(&["tx", "rich"]).map(|r| r.texts("t"));
         let cached = t.path(&["tx", "strRef"]).map(|s| s.texts("v"));
         out.title = rich.or(cached).filter(|s| !s.is_empty());
-        // No text of its own: an automatic title (series name / default text).
-        out.auto_title = t.child("tx").is_none() && !deleted;
+        // No text of its own: an automatic title (series name / default text), the default text
+        // alone when the automatic title is deleted (measured).
+        if t.child("tx").is_none() {
+            out.auto_title = !deleted;
+            out.title = deleted.then(|| "Chart Title".to_owned());
+        }
         // overlay.
-        out.title_overlay = on_val(t, "overlay");
-    } else if deleted {
-        out.title = None;
+        out.title_overlay = flag(t, "overlay");
     }
     // §21.2.2.140 plotArea
     if let Some(pa) = chart.child("plotArea") {
@@ -403,6 +417,12 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
                 }
             }
         }
+        // The text of an axis title (§21.1.2.3.9 rPr / §21.1.2.3.2 defRPr `sz`, `b`).
+        let title_text = |ax: Option<&Node>, o: &mut bo_model::sheet::AxisOptions| {
+            if let Some(t) = ax.and_then(|a| a.child("title")) {
+                (o.title_size, o.title_bold) = crate::chart_format::axis_title_text(t, &dom);
+            }
+        };
         let cat_title = cat.and_then(title_of);
         let val_title = val.and_then(title_of);
         (out.x_title, out.y_title) = if horizontal {
@@ -417,13 +437,29 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
             out.axes.min = o.min.take();
             out.axes.max = o.max.take();
             out.axes.val = o;
+            title_text(val, &mut out.axes.val);
         }
         if let Some(c) = cat {
             out.axes.cat = axis_options(c);
+            title_text(cat, &mut out.axes.cat);
         }
+        // §21.2.2.71 formatCode of the categories, the same for every series.
+        out.axes.cat.source_fmt = groups
+            .iter()
+            .flat_map(|g| g.children.iter().filter(|c| c.name == "ser"))
+            .find_map(|s| s.child("cat"))
+            .and_then(|c| {
+                c.child("numRef")
+                    .and_then(|r| r.child("numCache"))
+                    .or_else(|| c.child("numLit"))
+            })
+            .and_then(|c| c.child("formatCode"))
+            .map(|f| f.text.trim().to_owned())
+            .filter(|f| !f.is_empty() && !f.eq_ignore_ascii_case("general"));
         if let Some(v) = val2 {
             out.axes.val2 = axis_options(v);
             out.axes.val2.title = title_of(v);
+            title_text(val2, &mut out.axes.val2);
             // A secondary value axis crosses at the maximum unless told otherwise.
             out.axes.val2.crosses = v.val_of("crosses").filter(|c| c != "max");
         }
@@ -457,7 +493,18 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
         });
     }
     // Shape and text properties of the chart's elements (CORE-CHART-007).
+    // Without a title element, `autoTitleDeleted` 0 shows the name of an only series (measured: not
+    // when it has no name, nor with more series).
+    if chart.child("title").is_none() && !deleted {
+        let mut all = out.plots.iter().flat_map(|p| &p.series);
+        out.auto_title = all.next().is_some_and(|s| {
+            s.name.as_deref().is_some_and(|n| !n.trim().is_empty()) && all.next().is_none()
+        });
+    }
     out.format = crate::chart_format::read_format(&dom, chart);
+    if chart.child("title").is_none() && out.auto_title {
+        crate::chart_format::automatic_title(&mut out.format, &dom);
+    }
     let plain = |p: &ChartPlot, g: &Node| {
         let pie = matches!(
             p.kind,
@@ -478,7 +525,7 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     // §21.2.2.93 legend
     if let Some(l) = chart.child("legend") {
         out.legend = Some(l.val_of("legendPos").unwrap_or_else(|| "r".into()));
-        out.legend_overlay = on_val(l, "overlay");
+        out.legend_overlay = flag(l, "overlay");
     }
     // §21.2.2.142 pivotSource (pivot charts) and the c14:pivotOptions field buttons.
     if let Some(ps) = dom.child("pivotSource") {
@@ -501,9 +548,12 @@ pub(crate) fn parse_chart_space(data: &[u8], part: &str) -> Option<Chart> {
     Some(out)
 }
 
-/// Child `name` has a true `val` (`<c:x val="1"/>`; absent element or value = false).
-fn on_val(n: &Node, name: &str) -> bool {
-    n.val_of(name).is_some_and(|v| v == "1" || v == "true")
+/// The CT_Boolean child `name` (§21.2.2: `val` defaults to true). The reference apps take a missing
+/// element for true as well: read from the object models of all three with `varyColors`, `delete`,
+/// `overlay`, `roundedCorners`, `autoTitleDeleted` and the switches of data labels left out, without
+/// `val`, 0 and 1.
+pub(crate) fn flag(n: &Node, name: &str) -> bool {
+    n.val_of(name).is_none_or(|v| v == "1" || v == "true")
 }
 
 fn num_of(n: &Node, name: &str) -> Option<f64> {
@@ -524,7 +574,7 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
         o.max = num_of(sc, "max");
         o.reverse = sc.val_of("orientation").as_deref() == Some("maxMin");
     }
-    o.deleted = on_val(ax, "delete");
+    o.deleted = flag(ax, "delete");
     o.minor_grid = ax.child("minorGridlines").is_some();
     // numFmt: a format of its own when it is not linked to the source cells.
     o.num_fmt = ax
@@ -547,6 +597,7 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
     // The axis' own line (spPr/a:ln, §20.1.2.2.24); see [`normalise_lines`].
     let hidden = ax.child("spPr").is_some_and(crate::chart_format::no_line);
     o.line = Some(!hidden);
+    o.color = ax.child("spPr").and_then(crate::chart_format::line_color);
     o.cross_mid = ax.val_of("crossBetween").as_deref() == Some("midCat");
     o.label_pos = pick("tickLblPos", "nextTo");
     // §21.2.2.33 crosses / crossesAt.
@@ -567,9 +618,14 @@ fn axis_options(ax: &Node) -> bo_model::sheet::AxisOptions {
 fn normalise_lines(c: &mut Chart) {
     let scatter = |p: &ChartPlot| matches!(p.kind, ChartKind::Scatter | ChartKind::Bubble);
     let implied = c.format.axis_line.is_none() || c.plots.iter().all(scatter);
+    let main = c.format.axis_line.clone();
     let a = &mut c.axes;
     a.cat.line = a.cat.line.filter(|l| !*l);
+    a.cat.color = None;
     for o in [&mut a.val, &mut a.val2] {
+        // The line of a value axis where it is not that of the categories.
+        o.auto_line = main.is_some() && o.color.is_none() && o.line == Some(true);
+        o.color = o.color.take().filter(|c| Some(c) != main.as_ref());
         o.line = o.line.filter(|l| *l != implied);
     }
 }
@@ -590,18 +646,32 @@ fn normalise_series(c: &mut Chart) {
             ChartKind::Line | ChartKind::Scatter | ChartKind::Radar
         );
         for s in &mut p.series {
-            if !line_like || s.line_w == fmt.line_w {
+            if !line_like {
+                s.line_w = None;
+            }
+            if fmt.auto_series && s.fill.is_none() && s.line.is_none() {
+                // Written without a colour: what it says itself is not that of the format.
+                continue;
+            }
+            if s.line_w == fmt.line_w {
                 s.line_w = None;
             }
             let auto = match p.kind {
-                ChartKind::Line | ChartKind::Radar if fmt.markers => Some(("circle", Some(6))),
-                ChartKind::Line | ChartKind::Radar => Some(("none", None)),
-                ChartKind::Scatter => Some(("circle", Some(5))),
+                ChartKind::Line | ChartKind::Radar if fmt.markers => Some((
+                    "circle",
+                    Some(6),
+                    Some(bo_model::sheet::ChartColor::Rgb(0xFF_FFFF)),
+                )),
+                ChartKind::Radar if p.style.as_deref() == Some("marker") => {
+                    Some(("circle", Some(5), None))
+                }
+                ChartKind::Line | ChartKind::Radar | ChartKind::Stock => Some(("none", None, None)),
+                ChartKind::Scatter => Some(("circle", Some(5), None)),
                 _ => None,
             };
             let same = match (&s.marker, auto) {
-                (Some(m), Some((sym, size))) => {
-                    m.symbol == sym && (sym == "none" || m.size == size)
+                (Some(m), Some((sym, size, line))) => {
+                    m.symbol == sym && (sym == "none" || (m.size == size && m.outline == line))
                 }
                 (Some(_), None) => true,
                 (None, _) => false,
@@ -673,22 +743,39 @@ fn parse_plot(g: &Node) -> ChartPlot {
         .flatten()
         .and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok())
         .map(|v| v.clamp(1, 90));
+    let percent = |name: &str, max: u32| {
+        g.val_of(name)
+            .and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok())
+            .map(|v| v.min(max))
+    };
     ChartPlot {
         overlap,
         hole_size,
+        // §21.2.2.21 bubbleScale, §21.2.2.193 sizeRepresents, §21.2.2.74 gapDepth.
+        bubble_scale: percent("bubbleScale", 300).filter(|v| *v != 100),
+        bubble_width: g.val_of("sizeRepresents").as_deref() == Some("w"),
+        gap_depth: percent("gapDepth", 500).filter(|v| *v != 150),
         of_pie,
         drop_lines: g.child("dropLines").is_some(),
         hi_low_lines: g.child("hiLowLines").is_some() && g.name != "stockChart",
         secondary: false,
         three_d: g.name.contains("3D"),
-        vary_colors: on("varyColors"),
+        // Not a child of stock and surface groups.
+        vary_colors: !matches!(kind, ChartKind::Stock | ChartKind::Surface)
+            && flag(g, "varyColors"),
         // §21.2.2.177 shape of 3-D bars.
         style: g
             .val_of("radarStyle")
             .or_else(|| g.val_of("ofPieType"))
             .or_else(|| g.val_of("shape")),
         // §21.2.2.218 upDownBars (stock), §21.2.2.230 wireframe (surface).
-        flag: g.child("upDownBars").is_some() || on("wireframe"),
+        // §21.2.2.19 bubble3D (bubbles: on the chart or its series).
+        flag: g.child("upDownBars").is_some()
+            || on("wireframe")
+            || (kind == ChartKind::Bubble
+                && std::iter::once(g)
+                    .chain(g.children.iter().filter(|s| s.name == "ser"))
+                    .any(|n| n.child("bubble3D").is_some() && flag(n, "bubble3D"))),
         kind,
         bar_dir: g.val_of("barDir"),
         grouping: g.val_of("grouping"),
@@ -696,7 +783,7 @@ fn parse_plot(g: &Node) -> ChartPlot {
             .children
             .iter()
             .filter(|c| c.name == "ser")
-            .map(|c| parse_series(c, matches!(g.name.as_str(), "lineChart" | "scatterChart")))
+            .map(|c| parse_series(c, &g.name))
             .collect(),
     }
 }
@@ -755,9 +842,11 @@ fn xml_text(s: &str) -> String {
 }
 
 /// §21.2.2.150 ser (and the scatter / bubble variants).
-/// `lines`: a series of a line or scatter chart, whose line can be smooth.
-fn parse_series(s: &Node, lines: bool) -> ChartSeries {
+/// `group`: the name of its chart group.
+fn parse_series(s: &Node, group: &str) -> ChartSeries {
     let mut out = ChartSeries::default();
+    // A series of a line or scatter chart: its line can be smooth.
+    let lines = matches!(group, "lineChart" | "scatterChart");
     if let Some(tx) = s.child("tx") {
         if let Some(sr) = tx.child("strRef") {
             out.name_ref = sr.child("f").map(|f| f.text.clone());
@@ -798,15 +887,24 @@ fn parse_series(s: &Node, lines: bool) -> ChartSeries {
             .child("ln")
             .and_then(|l| l.attr("w"))
             .and_then(|w| w.trim().parse().ok());
+        out.no_line = (lines || group == "radarChart") && crate::chart_format::no_line(sp);
     }
-    // §21.2.2.106 marker: §21.2.2.174 symbol, size.
-    if let Some(m) = s.child("marker") {
-        if let Some(symbol) = m.val_of("symbol") {
-            out.marker = Some(bo_model::sheet::Marker {
-                symbol,
-                size: m.val_of("size").and_then(|v| v.trim().parse().ok()),
-            });
-        }
+    // §21.2.2.106 marker: §21.2.2.174 symbol, size. Without a symbol the reference picks one by the
+    // place of the series, whatever `c:lineChart/c:marker` says (measured on exports).
+    if lines || group == "radarChart" || s.child("marker").is_some() {
+        let m = s.child("marker");
+        out.marker = Some(bo_model::sheet::Marker {
+            symbol: m
+                .and_then(|m| m.val_of("symbol"))
+                .unwrap_or_else(|| "auto".into()),
+            size: m
+                .and_then(|m| m.val_of("size"))
+                .and_then(|v| v.trim().parse().ok()),
+            outline: m
+                .and_then(|m| m.child("spPr"))
+                .and_then(crate::chart_format::line_color)
+                .filter(|c| Some(c) != out.line.as_ref().or(out.fill.as_ref())),
+        });
     }
     // §21.2.2.194 smooth: `val` defaults to true (CT_Boolean), and the reference also draws a
     // line or scatter series without the element smooth (read from its object model).
@@ -862,44 +960,51 @@ fn parse_series(s: &Node, lines: bool) -> ChartSeries {
             forward: num_of(t, "forward").filter(|v| *v > 0.0),
             backward: num_of(t, "backward").filter(|v| *v > 0.0),
             intercept: num_of(t, "intercept"),
+            plain: t.child("spPr").is_none(),
         });
     }
-    // §21.2.2.58 errBars: the value direction (no errDir, or y), else the X direction of an XY series.
+    // §21.2.2.58 errBars: the value direction (no errDir, or y); an XY series may have X bars too.
     let bars: Vec<&Node> = s.children.iter().filter(|c| c.name == "errBars").collect();
-    if let Some(e) = bars
-        .iter()
-        .find(|c| c.val_of("errDir").is_none_or(|d| d == "y"))
-        .or_else(|| bars.first())
-    {
-        let custom = |name: &str| -> (Option<String>, Vec<Option<f64>>) {
-            e.child(name).map_or((None, Vec::new()), |n| {
-                let (f, pts) = data_ref(n);
-                (
-                    f,
-                    pts.into_iter()
-                        .map(|p| p.and_then(|v| v.trim().parse::<f64>().ok()))
-                        .collect(),
-                )
-            })
-        };
-        let (plus_ref, plus) = custom("plus");
-        let (minus_ref, minus) = custom("minus");
-        out.err_bars = Some(bo_model::sheet::ErrorBars {
-            kind: e.val_of("errBarType").unwrap_or_else(|| "both".into()),
-            value_type: e.val_of("errValType").unwrap_or_else(|| "fixedVal".into()),
-            value: e
-                .val_of("val")
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(1.0),
-            no_end_cap: on_val(e, "noEndCap"),
-            dir: e.val_of("errDir").filter(|d| d == "x"),
-            plus,
-            minus,
-            plus_ref,
-            minus_ref,
-        });
-    }
+    let along_x = |c: &&&Node| c.val_of("errDir").is_some_and(|d| d == "x");
+    let of_y = bars.iter().find(|c| !along_x(c)).map(|c| error_bars(c));
+    let of_x = bars.iter().find(along_x).map(|c| error_bars(c));
+    (out.err_bars, out.err_bars_x) = if of_y.is_some() {
+        (of_y, of_x)
+    } else {
+        (of_x, None)
+    };
     out
+}
+
+/// One `c:errBars` element.
+fn error_bars(e: &Node) -> bo_model::sheet::ErrorBars {
+    let custom = |name: &str| -> (Option<String>, Vec<Option<f64>>) {
+        e.child(name).map_or((None, Vec::new()), |n| {
+            let (f, pts) = data_ref(n);
+            (
+                f,
+                pts.into_iter()
+                    .map(|p| p.and_then(|v| v.trim().parse::<f64>().ok()))
+                    .collect(),
+            )
+        })
+    };
+    let (plus_ref, plus) = custom("plus");
+    let (minus_ref, minus) = custom("minus");
+    bo_model::sheet::ErrorBars {
+        kind: e.val_of("errBarType").unwrap_or_else(|| "both".into()),
+        value_type: e.val_of("errValType").unwrap_or_else(|| "fixedVal".into()),
+        value: e
+            .val_of("val")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1.0),
+        no_end_cap: e.child("noEndCap").is_some() && flag(e, "noEndCap"),
+        dir: e.val_of("errDir").filter(|d| d == "x"),
+        plus,
+        minus,
+        plus_ref,
+        minus_ref,
+    }
 }
 
 /// The colour of a `a:solidFill` (§20.1.8.54): `a:srgbClr` or `a:schemeClr` with its transforms.
@@ -923,12 +1028,15 @@ fn data_ref(n: &Node) -> (Option<String>, Vec<Option<String>>) {
     } else {
         cache
     };
-    let count = cache
-        .val_of("ptCount")
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(0)
-        .min(MAX_NODES);
     let pts: Vec<&Node> = cache.children.iter().filter(|c| c.name == "pt").collect();
+    let last = pts
+        .iter()
+        .filter_map(|p| p.attr("idx")?.parse::<usize>().ok())
+        .filter(|i| *i < MAX_NODES)
+        .max()
+        .map_or(0, |i| i + 1);
+    let declared = cache.val_of("ptCount").and_then(|v| v.parse().ok());
+    let count = point_count(declared.unwrap_or(0), last).min(MAX_NODES);
     let mut out = vec![None; count];
     for p in pts {
         let idx = p.attr("idx").and_then(|v| v.parse::<usize>().ok());
@@ -948,6 +1056,25 @@ fn data_ref(n: &Node) -> (Option<String>, Vec<Option<String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// §21.2.2.144 `ptCount`: empty places after the last point are kept, not two billion.
+    #[test]
+    fn a_declared_point_count_is_held_to_the_points() {
+        let read = |count: &str, idx: &str| {
+            let xml = format!(
+                r#"<c:numLit xmlns:c="c"><c:ptCount val="{count}"/><c:pt idx="{idx}"><c:v>1</c:v></c:pt></c:numLit>"#
+            );
+            let xml = format!("<c:val xmlns:c=\"c\">{xml}</c:val>");
+            data_ref(&parse_dom(xml.as_bytes(), "/c.xml").unwrap())
+                .1
+                .len()
+        };
+        assert_eq!(read("12", "2"), 12);
+        assert_eq!(read("4000", "0"), 4000);
+        assert_eq!(read("1", "5"), 6);
+        assert_eq!(read("1048576", "9"), 10);
+        assert_eq!(read("2147483647", "18446744073709551615"), 0);
+    }
 
     /// §21.2.2.194: read from the reference for line and scatter charts with and without the element.
     #[test]

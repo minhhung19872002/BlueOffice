@@ -222,3 +222,24 @@ fn sparklines_follow_rows_and_columns() {
     }
     assert_eq!(sparklines(&mut e), before);
 }
+
+/// The case of a letter with a mark does not count in the name of a sheet, as it does not in
+/// the calculation: the reference below is to the first sheet and follows its cells.
+#[test]
+fn a_sheet_named_in_another_case_is_the_same_sheet() {
+    let mut e = engine();
+    e.rename_sheet(0, "Đơn hàng").unwrap();
+    e.add_sheet(Some("Tổng")).unwrap();
+    e.set_input(0, 2, 0, "7").unwrap();
+    e.set_input(1, 0, 0, "='đơn HÀNG'!A3*2").unwrap();
+    assert_eq!(e.cell(1, 0, 0).unwrap().display, "14");
+    e.structural(0, true, 0, 1, false).unwrap();
+    let c = e.cell(1, 0, 0).unwrap();
+    assert_eq!(
+        (c.input.as_str(), c.display.as_str()),
+        ("='đơn HÀNG'!A4*2", "14")
+    );
+    // Two sheets with one name would make a file nobody opens.
+    assert!(e.add_sheet(Some("ĐƠN HÀNG")).is_err());
+    assert!(e.rename_sheet(1, "đơn hàng").is_err());
+}

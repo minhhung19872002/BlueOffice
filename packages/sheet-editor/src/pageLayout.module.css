@@ -160,6 +160,11 @@
   border-bottom: 0;
 }
 
+.gridEdge[data-rtl] {
+  border-right: 1px solid #d9d9d9;
+  border-left: 0;
+}
+
 /* What an empty page is for. */
 .hint {
   position: absolute;

@@ -135,7 +135,7 @@ export function arrangeGroup(
 }
 
 /** Height and Width, the pane with exact values behind the launcher. */
-function sizeGroup(
+export function sizeGroup(
   c: RibbonContext,
   id: string,
   { language, size, onResize }: ObjectTabOptions,
@@ -148,7 +148,7 @@ function sizeGroup(
     launcher: {
       id: 'format.sizePane',
       label: t('slideObject.sizeOptions'),
-      onSelect: () => exec('format.shapePane'),
+      onSelect: () => exec('format.sizePane'),
     },
     items: [
       ...before,
@@ -161,7 +161,7 @@ function sizeGroup(
   };
 }
 
-function accessibilityGroup(c: RibbonContext, id: string): RibbonGroup {
+export function accessibilityGroup(c: RibbonContext, id: string): RibbonGroup {
   return {
     id,
     label: c.t('docRibbon.groups.accessibility'),
@@ -293,7 +293,6 @@ export interface ChartTabOptions extends ObjectTabOptions {
   /** Translator of the shared chart controls. */
   tr: ReturnType<typeof useTranslation>['t'];
   load: () => Promise<ChartGallery | null>;
-  onSaveTemplate: () => void;
   /** The element the format pane shows. */
   element: string;
   onElement: (id: string) => void;
@@ -387,21 +386,6 @@ export function chartTabs(c: RibbonContext, o: ChartTabOptions): RibbonTab[] {
           id: 'chartType',
           label: t('slideObject.type'),
           items: [big('chart.changeType', t('slideObject.changeType'), 'insert.chart')],
-        },
-        {
-          id: 'chartTemplates',
-          label: t('chartDesign.groupTemplates'),
-          collapseFirst: true,
-          items: [
-            {
-              id: 'chart.saveTemplate',
-              label: t('chartDesign.saveTemplate'),
-              iconName: 'sheet.chart.saveTemplate',
-              size: 'large',
-              enabled: true,
-              onSelect: o.onSaveTemplate,
-            },
-          ],
         },
       ],
     },

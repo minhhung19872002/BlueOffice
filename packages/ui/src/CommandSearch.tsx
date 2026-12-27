@@ -86,8 +86,7 @@ export function CommandSearch({ tabs, open, onClose, labels }: CommandSearchProp
     setActive(0);
     onClose();
   };
-  const run = (i: number) => {
-    const e = results[i];
+  const run = (e: SearchEntry | undefined) => {
     if (!e || !e.enabled) return;
     setRecentIds(pushRecentCommand(e.id));
     close();
@@ -127,7 +126,9 @@ export function CommandSearch({ tabs, open, onClose, labels }: CommandSearchProp
               setActive((a) => Math.max(a - 1, 0));
             } else if (e.key === 'Enter') {
               e.preventDefault();
-              run(active);
+              // Typed faster than the list is drawn: the best match of what stands in the box.
+              const typed = e.currentTarget.value;
+              run(typed === query ? results[active] : searchCommands(entries, typed)[0]);
             } else if (e.key === 'Escape') {
               e.preventDefault();
               close();
@@ -165,7 +166,7 @@ export function CommandSearch({ tabs, open, onClose, labels }: CommandSearchProp
                       data-section={sec.key}
                       className={styles.option}
                       onMouseEnter={() => setActive(i)}
-                      onClick={() => run(i)}
+                      onClick={() => run(results[i])}
                     >
                       <span className={styles.label}>{r.label}</span>
                       <span className={styles.path}>{r.path}</span>

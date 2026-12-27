@@ -326,6 +326,14 @@ impl Organize {
         self.anchor = a;
     }
 
+    /// Another document comes to the front (round 33).
+    pub(crate) fn leave33(&mut self) {
+        self.selected.clear();
+        self.anchor = 0;
+        self.drag = None;
+        self.sliding = false;
+    }
+
     /// Keep the selection within `n` pages.
     pub fn clamp(&mut self, n: usize) {
         self.selected.retain(|&i| i < n);

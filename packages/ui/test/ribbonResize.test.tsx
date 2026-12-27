@@ -77,3 +77,68 @@ describe('Ribbon groups that grow by themselves', () => {
     expect(container.querySelector('[data-group="a"]')?.getAttribute('data-level')).toBe('full');
   });
 });
+
+describe('Named small buttons', () => {
+  const item = (id: string, size: 'large' | 'small') => ({
+    id,
+    label: id,
+    icon: null,
+    size,
+    labelled: size === 'small',
+    onSelect: () => undefined,
+  });
+  const show = () =>
+    render(
+      <Ribbon
+        tabs={[
+          {
+            id: 't',
+            label: 'T',
+            groups: [
+              {
+                id: 'styles',
+                label: 'S',
+                items: [item('s1', 'large'), item('s2', 'large')],
+                compactFirst: true,
+                compactNamed: true,
+              },
+              {
+                id: 'edit',
+                label: 'E',
+                items: [item('e1', 'small'), item('e2', 'small'), item('e3', 'large')],
+                smallColumns: true,
+                grow: { step: 90, max: 1 },
+                namesGrow: true,
+              },
+            ],
+          },
+        ]}
+      />,
+    ).container;
+
+  it('large buttons become a column of named ones before a label goes', async () => {
+    widths = { styles: { full: 300, compact: 150 }, edit: { full: 180, compact: 60 } };
+    const container = show();
+    await act(async () => undefined);
+    const styles = container.querySelector('[data-group="styles"]')!;
+    expect(styles.getAttribute('data-level')).toBe('compact');
+    // Two small buttons in one column, not icons in a grid.
+    expect(styles.querySelector('[data-command="s1"]')?.parentElement).toBe(
+      styles.querySelector('[data-command="s2"]')?.parentElement,
+    );
+    expect(container.querySelector('[data-group="edit"]')?.getAttribute('data-level')).toBe('full');
+  });
+
+  it('the small names of a group wait for free room', async () => {
+    widths = { styles: { full: 200, compact: 150 }, edit: { full: 180, compact: 60 } };
+    const grown = (c: HTMLElement) =>
+      c.querySelector('[data-group="edit"] [data-ribbon-grown]')?.getAttribute('data-ribbon-grown');
+    const tight = show();
+    await act(async () => undefined);
+    expect(grown(tight)).toBe('0');
+    widths = { styles: { full: 100, compact: 90 }, edit: { full: 180, compact: 60 } };
+    const wide = show();
+    await act(async () => undefined);
+    expect(grown(wide)).toBe('90');
+  });
+});

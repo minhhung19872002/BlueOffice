@@ -5,6 +5,7 @@
 import type { SheetHost, SheetPlace, SheetPlaces, WorkbookInfo } from '@blueoffice/platform';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { rangeOf, single, type Selection } from './grid';
+import { scrollGrid } from './rtl';
 
 /** How far a sheet is scrolled, in points. */
 export interface Scroll {
@@ -20,7 +21,10 @@ interface Kept {
 }
 
 type PlaceHost = Pick<SheetHost, 'exec' | 'hitTest' | 'rangeRect'>;
-type SheetSummary = Pick<WorkbookInfo['sheets'][number], 'name' | 'frozenRows' | 'frozenCols'>;
+type SheetSummary = Pick<
+  WorkbookInfo['sheets'][number],
+  'name' | 'frozenRows' | 'frozenCols' | 'rtl'
+>;
 
 /** The selection of a sheet as the file has it. */
 export function selectionOf(p: SheetPlace | undefined): Selection {
@@ -36,6 +40,10 @@ export function selectionOf(p: SheetPlace | undefined): Selection {
     active,
   };
 }
+
+/** Where a cell starts across the view of `everything`. */
+const startOf = (r: { x: number; w: number }, rtl: boolean | undefined) =>
+  rtl ? 1e6 - r.x - r.w : r.x;
 
 const everything = (sheet: number, scroll: Scroll) => ({
   sheet,
@@ -67,7 +75,10 @@ export async function scrollTo(
     host.rangeRect(all, row, col, row, col),
   ]);
   return from && to
-    ? { x: Math.max(0, to.x - from.x), y: Math.max(0, to.y - from.y) }
+    ? {
+        x: Math.max(0, startOf(to, info?.rtl) - startOf(from, info?.rtl)),
+        y: Math.max(0, to.y - from.y),
+      }
     : { x: 0, y: 0 };
 }
 
@@ -82,7 +93,11 @@ export async function topLeftOf(
   if (scroll.x <= 0 && scroll.y <= 0) return [c.row, c.col];
   const at = await host.rangeRect(everything(sheet, { x: 0, y: 0 }), c.row, c.col, c.row, c.col);
   if (!at) return null;
-  const hit = await host.hitTest(everything(sheet, scroll), at.x + 1, at.y + 1);
+  const hit = await host.hitTest(
+    everything(sheet, scroll),
+    info?.rtl ? at.x + at.w - 1 : at.x + 1,
+    at.y + 1,
+  );
   return 'row' in hit && 'col' in hit ? [hit.row, hit.col] : null;
 }
 
@@ -139,7 +154,10 @@ export function usePlaces(o: PlacesOptions) {
   // The place to scroll to is there once the sheet has its size.
   useEffect(() => {
     if (!goal || (goal.sheet === sheet && laidOut !== sheet)) return;
-    if (goal.sheet === sheet) scroller.current?.scrollTo(goal.x * scale, goal.y * scale);
+    const el = scroller.current;
+    if (goal.sheet === sheet && el) {
+      scrollGrid(el, goal.x * scale, goal.y * scale, latest.current?.sheets[sheet]?.rtl);
+    }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- once per sheet shown
     setGoal(null);
   }, [goal, sheet, laidOut, scale, scroller]);

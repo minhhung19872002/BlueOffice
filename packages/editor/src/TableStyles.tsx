@@ -1,5 +1,6 @@
 import { useTranslation } from '@blueoffice/i18n';
 import type { TableEdit } from '@blueoffice/platform';
+import { startTransition, useRef, useState } from 'react';
 import styles from './Editor.module.css';
 
 export type LookOptions = {
@@ -88,6 +89,38 @@ export function LookPreview({ look, o }: { look: (typeof TABLE_LOOKS)[number]; o
     }
   }
   return <span className={styles.lookPreview}>{cells}</span>;
+}
+
+/** A quick table style (`''`: a style of the document) and its options. */
+export interface TableLookChoice {
+  preset: string;
+  options: LookOptions;
+}
+
+/**
+ * The look last applied (this session), and the one just chosen while its command runs: the boxes
+ * follow the press at once, and a second press counts from the first one, not from what the
+ * document still says.
+ */
+export function useTableLook() {
+  const [look, setLook] = useState<TableLookChoice>({
+    preset: 'grid',
+    options: DEFAULT_LOOK_OPTIONS,
+  });
+  const [ahead, setAhead] = useState<TableLookChoice | null>(null);
+  const running = useRef(0);
+  const onLook = (next: TableLookChoice, applied: Promise<unknown>) => {
+    setLook({ preset: next.preset || look.preset, options: next.options });
+    setAhead(next);
+    running.current += 1;
+    const done = () => {
+      running.current -= 1;
+      // In a transition: drawn together with the document's answer (`useDeferredStore`).
+      if (running.current === 0) startTransition(() => setAhead(null));
+    };
+    void applied.then(done, done);
+  };
+  return { look, ahead, onLook };
 }
 
 /** Table Design › Table Style Options: which rows and columns stand out. */

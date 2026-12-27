@@ -366,7 +366,13 @@ impl SheetEngine {
     ) -> Result<Value> {
         let labels = self.pivot_labels(labels);
         let locale = self.locale;
-        self.edit(0, Recalc::No, |wb, _| {
+        // Cube formulas read the model.
+        let recalc = if bo_sheet::datamodel::read_by_formulas(self.wb()?) {
+            Recalc::All
+        } else {
+            Recalc::No
+        };
+        self.edit(0, recalc, |wb, _| {
             let mut dm = DataModel::read(wb);
             f(wb, &mut dm)?;
             dm.write(wb);
@@ -650,7 +656,7 @@ impl SheetEngine {
                         let mut n = wb.sheets.len() + 1;
                         let name = loop {
                             let cand = format!("Sheet{n}");
-                            if wb.sheets.iter().all(|s| !s.name.eq_ignore_ascii_case(&cand)) {
+                            if wb.sheets.iter().all(|s| !bo_formula::same_name(&s.name, &cand)) {
                                 break cand;
                             }
                             n += 1;

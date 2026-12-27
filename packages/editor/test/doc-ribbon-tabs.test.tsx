@@ -151,6 +151,18 @@ describe('Design … View tabs', () => {
     }
   });
 
+  it('commands with no button are still offered by Find a command', () => {
+    const { c } = context();
+    const ids = itemsOf(searchOnlyTab(c)).map((i) => i.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'format.phoneticGuide',
+        'format.combineChars',
+        'format.encloseChars',
+      ]),
+    );
+  });
+
   it('has each command once per tab', () => {
     const { c } = context();
     for (const tab of allTabs(c)) {
@@ -316,6 +328,13 @@ describe('Picture Format', () => {
       expect(i.menuContent).toBeTruthy();
     }
     expect(arrange(context().c, 'picture.positionMenu').enabled).toBe(false);
+  });
+
+  it('Align opens without an object, for the grid of the view', () => {
+    const none = arrangeGroup(context().c, 'a', true);
+    const align = none.items.find((i) => i.id === 'picture.alignMenu')!;
+    expect(align.enabled).toBe(true);
+    expect(align.menu?.at(-1)?.id).toBe('view.gridlines');
   });
 
   it('Group opens for picked objects or a group, which cannot be turned', () => {

@@ -318,6 +318,25 @@ impl SheetEngine {
         self.add_copies(sheet, &clip.shapes, by, true)
     }
 
+    /// Every object of sheet `from` at its place on sheet `to`, a copy of that sheet.
+    pub(super) fn copy_all_objects(&mut self, from: usize, to: usize) -> Result<()> {
+        let ws = self.sheet(from)?;
+        let shapes: Vec<usize> = (0..ws.shape_groups.len()).collect();
+        let charts: Vec<usize> = (0..ws.charts.len())
+            .filter(|&i| ws.charts[i].in_group.is_none())
+            .collect();
+        if shapes.is_empty() && charts.is_empty() {
+            return Ok(());
+        }
+        let picks = Picks {
+            shapes: &shapes,
+            charts: &charts,
+        };
+        let clip = self.clip(from, picks)?;
+        self.add_copies(to, &clip.shapes, [0.0, 0.0], false)?;
+        Ok(())
+    }
+
     /// Copies of objects `picks`, `by` points away or the usual step.
     pub(super) fn duplicate_shapes(
         &mut self,
@@ -341,6 +360,7 @@ impl SheetEngine {
     ) -> Result<Value> {
         let geom: SheetGeometry = self.geometry(sheet)?.clone();
         let ws = self.sheet(sheet)?;
+        let dx = super::shapes_cmd::along(ws, dx, 0.0);
         let charts = ws.charts.iter().filter(|c| c.in_group.is_none());
         let there: Vec<Rect> = (ws.shape_groups.iter())
             .map(|g| shape_box(g, &geom))

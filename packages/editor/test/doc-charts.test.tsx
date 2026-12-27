@@ -197,6 +197,59 @@ describe('shared ChartDialog', () => {
     });
   });
 
+  it('a combination has a type and an axis for each series', () => {
+    const onApply = show({ mode: 'insert', initial: newChartDraft(t) });
+    fireEvent.click(screen.getByTestId('chart-group-combo'));
+    const kind = (i: number) => screen.getByTestId<HTMLSelectElement>(`chart-combo-kind-${i}`);
+    const axis = (i: number) => screen.getByTestId<HTMLInputElement>(`chart-combo-axis-${i}`);
+    // Two of three series are columns.
+    expect([0, 1, 2].map((i) => kind(i).value)).toEqual(['column', 'column', 'line']);
+    fireEvent.click(screen.getByTestId('chart-kind-comboSecondary'));
+    expect([0, 1, 2].map((i) => axis(i).checked)).toEqual([false, false, true]);
+    // A change makes it a combination of one's own; one series stays on the primary axis.
+    fireEvent.change(kind(1), { target: { value: 'area' } });
+    expect(screen.getByTestId('chart-kind').dataset.value).toBe('comboCustom');
+    fireEvent.click(axis(1));
+    expect(axis(0).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('chart-ok'));
+    const d = onApply.mock.calls[0]![0] as ChartDraft;
+    expect(chartCommand('insert', d, t)).toMatchObject({
+      cmd: 'insertChart',
+      kind: 'comboCustom',
+      combo: [
+        { kind: 'column', secondary: false },
+        { kind: 'area', secondary: true },
+        { kind: 'line', secondary: true },
+      ],
+    });
+  });
+
+  it('lists the charts used last; without one there is nothing to insert', () => {
+    window.localStorage.removeItem('blueoffice.recentCharts');
+    const first = show({ mode: 'insert', initial: newChartDraft(t) });
+    fireEvent.click(screen.getByTestId('chart-group-recent'));
+    expect(screen.getByTestId<HTMLButtonElement>('chart-ok').disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('chart-group-scatter'));
+    fireEvent.click(screen.getByTestId('chart-kind-scatterSmooth'));
+    fireEvent.click(screen.getByTestId('chart-ok'));
+    expect(first.mock.calls[0]![0]).toMatchObject({
+      kind: 'scatterSmooth',
+      data: { categories: ['0.7', '1.8', '2.6'], series: [{ values: [2.7, 3.2, 0.8] }] },
+    });
+    cleanup();
+    show({ mode: 'insert', initial: newChartDraft(t) });
+    fireEvent.click(screen.getByTestId('chart-group-recent'));
+    expect(screen.getByTestId('chart-kind').dataset.value).toBe('scatterSmooth');
+    expect(screen.getByTestId<HTMLButtonElement>('chart-ok').disabled).toBe(false);
+  });
+
+  it('keeps cylinders, cones and pyramids apart from the first row', () => {
+    show({ mode: 'insert', initial: newChartDraft(t) });
+    const row = screen.getByTestId('chart-kind');
+    expect(row.querySelectorAll('input')).toHaveLength(7);
+    expect(row.contains(screen.getByTestId('chart-kind-cone3D'))).toBe(false);
+  });
+
   it('changing the type keeps the data', () => {
     const onApply = show({ mode: 'type' });
     fireEvent.click(screen.getByTestId('chart-group-line'));

@@ -175,6 +175,7 @@ export interface WindowSession {
 export async function joinWindowSession(o: WindowSessionOptions): Promise<WindowSession | null> {
   const doc = await takeWindowDocument(o.platform.offline, o.id).catch(() => null);
   if (!doc) return null;
+  if (doc.unsaved) o.platform.window.leave?.carry();
   const file: OpenedFile = { bytes: doc.bytes, name: doc.name };
   const bus = o.platform.channel?.(`window-${o.id}`);
   if (!bus) return { platform: platformWithFile(o.platform, file), file, stop: () => {} };

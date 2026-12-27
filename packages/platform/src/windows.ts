@@ -481,27 +481,41 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 const bytesKey = (id: string) => `window:${id}`;
 const nameKey = (id: string) => `window:${id}:name`;
+/** Present when the document has changes that are in no file. */
+const unsavedKey = (id: string) => `window:${id}:unsaved`;
 
 /** Keeps the document for the windows of session `id` (read by each of them on start). */
 export async function stashWindowDocument(
   cache: OfflineCache,
   id: string,
   file: { bytes: Uint8Array; name: string },
+  unsaved = false,
 ): Promise<void> {
   await cache.put(bytesKey(id), file.bytes);
   await cache.put(nameKey(id), enc.encode(file.name));
+  if (unsaved) await cache.put(unsavedKey(id), enc.encode('1'));
 }
 
 export async function takeWindowDocument(
   cache: OfflineCache,
   id: string,
-): Promise<{ bytes: Uint8Array; name: string } | null> {
-  const [bytes, name] = await Promise.all([cache.get(bytesKey(id)), cache.get(nameKey(id))]);
-  return bytes && name ? { bytes, name: dec.decode(name) } : null;
+): Promise<{ bytes: Uint8Array; name: string; unsaved?: boolean } | null> {
+  const [bytes, name, unsaved] = await Promise.all([
+    cache.get(bytesKey(id)),
+    cache.get(nameKey(id)),
+    cache.get(unsavedKey(id)),
+  ]);
+  return bytes && name
+    ? { bytes, name: dec.decode(name), ...(unsaved ? { unsaved: true } : {}) }
+    : null;
 }
 
 export async function dropWindowDocument(cache: OfflineCache, id: string): Promise<void> {
-  await Promise.all([cache.delete(bytesKey(id)), cache.delete(nameKey(id))]);
+  await Promise.all([
+    cache.delete(bytesKey(id)),
+    cache.delete(nameKey(id)),
+    cache.delete(unsavedKey(id)),
+  ]);
 }
 
 /** The URL of a window of session `id`: this page with the session parameter. */
@@ -531,10 +545,12 @@ export async function openDocumentWindow(
   } = { location: globalThis.location },
 ): Promise<string> {
   const id = env.id ?? newWindowId();
-  await stashWindowDocument(platform.offline, id, file);
+  const leave = platform.window.leave;
+  await stashWindowDocument(platform.offline, id, file, leave?.atRisk);
   const url = windowSessionUrl(id, env.location);
   await platform.window.openNew(url);
   const navigate = env.navigate ?? ((u: string) => globalThis.location.assign(u));
+  leave?.handOver();
   navigate(url);
   return id;
 }

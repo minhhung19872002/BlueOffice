@@ -198,10 +198,9 @@ pub fn run(editor: bool) -> Result<(), String> {
     if let Some(f) = ids_file() {
         window.set_ids_file(f);
     }
-    if app == "BlueReader" {
-        if let Some((f, bytes)) = sigs_file().and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
-            window.file_picked("sigs11", &f, &bytes);
-        }
+    // Signatures of Fill & Sign: the same in both apps, as the digital IDs are.
+    if let Some((f, bytes)) = sigs_file().and_then(|f| std::fs::read(&f).ok().map(|b| (f, b))) {
+        window.file_picked("sigs11", &f, &bytes);
     }
     for abs in files {
         if window.show_open(&abs) {
@@ -522,14 +521,15 @@ impl Shell {
 
     /// Ask where to write `bytes` (suggested `name`) and write them.
     fn save_bytes(&mut self, name: &str, bytes: &[u8]) -> Option<std::path::PathBuf> {
+        let name = &bo_ui::safe_file_name(name);
         let ext = std::path::Path::new(name)
             .extension()
             .map_or_else(|| "pdf".to_owned(), |e| e.to_string_lossy().to_lowercase());
         let label = format!("{} (*.{ext})", ext.to_uppercase());
         let pattern = format!("*.{ext}");
         let path = win32::file_dialog(true, &[(label.as_str(), pattern.as_str())], name)?;
-        match std::fs::write(&path, bytes) {
-            Ok(()) => {
+        match bo_savefile::write(&path, bytes) {
+            Ok(_) => {
                 self.window.set_status(&format!("{}", path.display()));
                 Some(path)
             }
@@ -537,6 +537,23 @@ impl Shell {
                 self.window.set_status(&format!("{}: {e}", path.display()));
                 None
             }
+        }
+    }
+
+    /// Write `files`, `before` others having been written, and say how many there are.
+    fn write_many(&mut self, files: &[(std::path::PathBuf, Vec<u8>)], before: usize) {
+        let mut done = before;
+        for (path, bytes) in files {
+            match bo_savefile::write(path, bytes) {
+                Ok(_) => done += 1,
+                Err(e) => {
+                    self.window.set_status(&format!("{}: {e}", path.display()));
+                    return;
+                }
+            }
+        }
+        if let Some(d) = files.first().and_then(|f| f.0.parent()) {
+            self.window.set_status(&format!("{done} × {}", d.display()));
         }
     }
 
@@ -594,8 +611,14 @@ impl Shell {
             return false;
         };
         let bytes = view.doc_mut().save();
-        match bytes.and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string())) {
-            Ok(()) => true,
+        match bytes.and_then(|b| bo_savefile::write(path, &b).map_err(|e| e.to_string())) {
+            Ok(how) => {
+                if how == bo_savefile::Written::InPlace {
+                    self.window
+                        .set_status(&format!("{}: written in place", path.display()));
+                }
+                true
+            }
             Err(e) => {
                 // Closing asks again instead of dropping what was not written.
                 if let Some(view) = self.window.view_mut() {
@@ -707,7 +730,7 @@ impl Shell {
                         // The drivers answer in the background; the dialog shows at once.
                         self.ask_paper();
                     } else if let Some(view) = self.window.view_mut() {
-                        if let Ok(bytes) = view.doc_mut().save() {
+                        if let Ok(bytes) = view.doc().snapshot() {
                             let path = std::env::temp_dir()
                                 .join(format!("bluereader-print-{}.pdf", std::process::id()));
                             if std::fs::write(&path, bytes).is_ok()
@@ -929,26 +952,26 @@ impl Shell {
                     }
                 }
                 ReaderRequest::SaveMany(files) => {
-                    let Some((first, bytes)) = files.first() else {
+                    // Names can come from inside a document: none leaves the chosen folder.
+                    let names = bo_ui::safe_file_names(files.iter().map(|f| f.0.as_str()));
+                    let mut files = names.into_iter().zip(files.into_iter().map(|f| f.1));
+                    let Some((first, bytes)) = files.next() else {
                         continue;
                     };
-                    if let Some(path) = self.save_bytes(first, bytes) {
+                    if let Some(path) = self.save_bytes(&first, &bytes) {
                         let dir = path.parent().map(std::path::Path::to_path_buf);
-                        for (name, bytes) in files.iter().skip(1) {
-                            let target = dir
-                                .as_ref()
-                                .map_or_else(|| std::path::PathBuf::from(name), |d| d.join(name));
-                            if let Err(e) = std::fs::write(&target, bytes) {
-                                self.window
-                                    .set_status(&format!("{}: {e}", target.display()));
-                            }
-                        }
-                        if let Some(d) = dir {
-                            self.window
-                                .set_status(&format!("{} × {}", files.len(), d.display()));
+                        let dir = dir.unwrap_or_default();
+                        let (there, new): (Vec<_>, Vec<_>) = files
+                            .map(|(name, bytes)| (dir.join(name), bytes))
+                            .partition(|f| f.0.exists());
+                        self.write_many(&new, 1);
+                        if !there.is_empty() {
+                            self.window.ask_replace(there);
+                            redraw = true;
                         }
                     }
                 }
+                ReaderRequest::WriteMany(files) => self.write_many(&files, 0),
                 ReaderRequest::RenderPages { purpose, scale } => match self.render_pngs(scale) {
                     Ok(pngs) => self.window.pages_rendered(&purpose, pngs),
                     Err(e) => self.window.set_status(&e),
@@ -1331,7 +1354,7 @@ fn print_job(
     let [mt, mb, ml, mr] = s.margins;
     let plan = |area: (f32, f32)| {
         let inner = ((area.0 - ml - mr).max(36.0), (area.1 - mt - mb).max(36.0));
-        let mut sheets = bo_ui::print_plan(&s.pages, &size_of, s.view, inner, &plan_opts);
+        let mut sheets = bo_ui::print_plan_fitted(&s.pages, &size_of, s.view, inner, &plan_opts);
         for sheet in &mut sheets {
             for item in &mut sheet.items {
                 item.dest[0] += ml;
@@ -1758,20 +1781,7 @@ fn open_attachment(name: &str, bytes: &[u8]) -> Result<(), String> {
         "txt", "csv", "tsv", "log", "md", "json", "xml", "png", "jpg", "jpeg", "gif", "bmp", "tif",
         "tiff", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf",
     ];
-    // The file name only (no folders), without characters Windows does not allow.
-    let base: String = name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("attachment")
-        .chars()
-        .map(|c| {
-            if "<>:\"|?*".contains(c) || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let base = bo_ui::safe_file_name(name);
     let ext = std::path::Path::new(&base)
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -1781,7 +1791,7 @@ fn open_attachment(name: &str, bytes: &[u8]) -> Result<(), String> {
     }
     let dir = std::env::temp_dir().join("BlueReader");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(base.trim_start_matches('.'));
+    let path = dir.join(&base);
     std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     win32::shell_open(&path, "open");
     Ok(())

@@ -92,6 +92,8 @@ pub(crate) struct Step {
     seen: HashSet<ObjectId>,
     /// Page tree order changed (pages info must be rescanned).
     structural: bool,
+    /// It takes something out for good ([`PdfDocument::for_good`]).
+    for_good: bool,
     label: String,
     /// The file identifier before the step (null: none), when it changed.
     id: Option<Object>,
@@ -107,10 +109,14 @@ pub(crate) struct EditState {
     pub structural: bool,
     /// Edits since the last save.
     pub edits: u32,
+    /// Edits before the last save.
+    pub counted: u32,
     /// Content streams made by editing a page (one per page, already wrapped in `q … Q`).
     pub own_streams: HashSet<ObjectId>,
     /// Character encoders of fonts by font object (`None`: text cannot be encoded).
     pub encoders: HashMap<ObjectId, Option<Encoder>>,
+    /// Page objects are listed with those of hidden layers and those that cannot be shown.
+    pub every_object: bool,
     /// An undo group is open ([`PdfDocument::begin_group`]).
     pub group: bool,
     /// Embedded fallback fonts (serif?) by font object.
@@ -240,6 +246,22 @@ impl PdfDocument {
         }
     }
 
+    /// The open step takes something out for good: the next save writes the file anew (an
+    /// appended update keeps what was there), and then the step cannot be undone any more.
+    pub(crate) fn for_good(&mut self) {
+        if let Some(step) = self.edit.open.as_mut() {
+            step.structural = true;
+            step.for_good = true;
+        }
+    }
+
+    /// Take the newest step back without a trace.
+    pub(crate) fn drop_last_step(&mut self) {
+        if self.undo() {
+            self.edit.redo.pop();
+        }
+    }
+
     /// Remember `id`'s current value in the open step before it changes.
     pub(crate) fn touch(&mut self, id: ObjectId) {
         // A picture being decoded ahead may be the one that changes.
@@ -310,6 +332,7 @@ impl PdfDocument {
                 }
             }
             first.structural |= s.structural;
+            first.for_good |= s.for_good;
             first.id = first.id.take().or(s.id);
         }
         self.edit.undo.push(first);
@@ -340,6 +363,7 @@ impl PdfDocument {
         let mut inverse = Step {
             label: step.label.clone(),
             structural: step.structural,
+            for_good: step.for_good,
             ..Step::default()
         };
         for (id, value) in step.before.into_iter().rev() {
@@ -920,9 +944,10 @@ impl PdfDocument {
         self.edit.structural
     }
 
-    /// Edits since opening (or the last save), undo and redo included.
+    /// Edits since opening, undo and redo included; saving does not start it again, so what is
+    /// kept for a count stays true to the document.
     pub fn edit_count(&self) -> u32 {
-        self.edit.edits
+        self.edit.counted + self.edit.edits
     }
 
     /// Whether the file was encrypted (it is written back with the same security handler).
@@ -953,6 +978,11 @@ impl PdfDocument {
         Ok(out)
     }
 
+    /// The bytes [`PdfDocument::save_full`] would write, for a copy: the document stays as it is.
+    pub fn snapshot_full(&self, opts: SaveOptions) -> Result<Vec<u8>, String> {
+        Ok(write_document(self.clean_doc(), opts, true)?.0)
+    }
+
     /// Compress changed streams written without a filter (typed text, embedded faces)
     /// before an incremental save.
     pub(crate) fn compress_changed(&mut self) {
@@ -974,7 +1004,11 @@ impl PdfDocument {
         self.bytes = std::sync::Arc::new(bytes);
         self.changed.clear();
         self.edit.structural = false;
-        self.edit.edits = 0;
+        self.edit.counted += std::mem::take(&mut self.edit.edits);
+        // What a saved redaction took out cannot come back into the file.
+        if let Some(k) = self.edit.undo.iter().rposition(|s| s.for_good) {
+            self.edit.undo.drain(..=k);
+        }
     }
 }
 

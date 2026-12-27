@@ -570,7 +570,7 @@ impl EditorWindow {
                     let name = self.r.doc_tab_name(i).unwrap_or_default().to_owned();
                     let pdf = name.to_ascii_lowercase().ends_with(".pdf");
                     let name = if pdf { name } else { format!("{name}.pdf") };
-                    match self.r.tab_view_mut(i).map(|v| v.doc_mut().save()) {
+                    match self.r.tab_view_mut(i).map(|v| v.doc().snapshot()) {
                         Some(Ok(b)) => files.push((name, b, now28())),
                         Some(Err(e)) => self.set_status(&format!("{name}: {e}")),
                         None => {}

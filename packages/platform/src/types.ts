@@ -532,7 +532,43 @@ export interface TableFloat {
   y_align: string | null;
 }
 
+/** One cell of a table on its page (points), between two lines of the grid. */
+export interface TableFrameCell {
+  row: number;
+  /** Grid lines at its left and right edge (0: the table's left edge). */
+  from: number;
+  to: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The part of a table on one page (mirrors `bo_engine::table_frame::TableFrame`). */
+export interface TableFrame {
+  page: number;
+  /** A paragraph of the table. */
+  para: number;
+  /** Row of the caret, or of the point asked for. */
+  row: number;
+  /** Left and right edge of the text of that cell. */
+  text: [number, number];
+  /** Default left and right cell margins. */
+  margins: [number, number];
+  /** A right-to-left table: it starts at its right edge. */
+  rtl: boolean;
+  /** The first / the last row is on this page. */
+  starts: boolean;
+  ends: boolean;
+  cells: TableFrameCell[];
+}
+
 export type TableEdit =
+  /** Drag a line between columns by `delta` twips (0: the table's left edge). */
+  | { kind: 'columnLine'; line: number; delta: number }
+  | { kind: 'rowLine'; row: number; height: number }
+  /** Scale the table (twips). */
+  | { kind: 'resize'; width: number | null; height: number | null }
   | {
       kind:
         'deleteRow' | 'deleteColumn' | 'deleteCell' | 'deleteTable' | 'mergeCells' | 'splitCell';
@@ -716,6 +752,9 @@ export interface FindMatch {
   end: number;
   ep?: number;
 }
+
+/** Frame of an enclosed character. */
+export type EncloseShape = 'circle' | 'square' | 'triangle' | 'diamond';
 
 export type CharFormat =
   | {
@@ -1043,7 +1082,7 @@ export type EditCommand =
   | DocChartCommand
   | { cmd: 'state' | 'selectAll' | 'deleteBackward' | 'deleteForward' | 'splitParagraph' }
   | { cmd: 'insertStyleSeparator' | 'autoFormatDocument' }
-  | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'copy' | 'cut' }
+  | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'insertColumnBreak' | 'copy' | 'cut' }
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
   | { cmd: 'insertCoverPage'; html: string }
   | { cmd: 'removeCoverPage' }
@@ -1057,6 +1096,8 @@ export type EditCommand =
   | { cmd: 'setSelection'; selection: Selection }
   | { cmd: 'click'; page: number; x: number; y: number; extend?: boolean; count?: number }
   | { cmd: 'dragTo'; page: number; x: number; y: number }
+  /** PageUp / PageDown by one screen: to the line at height `y` of `page`, the column kept. */
+  | { cmd: 'moveScreen'; page: number; y: number; down: boolean; extend?: boolean }
   | { cmd: 'selectSentence'; page: number; x: number; y: number }
   /** Block (column) selection: Alt+drag (`extend` while dragging), Ctrl+Shift+F8 + arrows. */
   /** Select more text besides the selection (Ctrl+drag); `dragTo` extends the new range. */
@@ -1162,6 +1203,9 @@ export type EditCommand =
       /** A numbered equation paragraph with this SEQ label. */
       numbered?: string;
     }
+  /** Enclosed characters (§17.16.5.17 EQ): `text` in a frame, `none` without it → `enclosed`. */
+  | { cmd: 'enclose'; text: string; shape: EncloseShape; style: 'none' | 'shrink' | 'enlarge' }
+  | { cmd: 'encloseInfo' }
   /** Phonetic guide (§17.3.3.25 ruby); `replace` replaces the selected one. */
   | { cmd: 'insertRuby'; ruby: RubySpec; replace?: boolean }
   | { cmd: 'equationTemplates' }
@@ -1290,6 +1334,8 @@ export type EditCommand =
   | { cmd: 'highlightMergeFields'; on: boolean }
   /** Query: the table line near a point (`rects`: a box without width or height). */
   | { cmd: 'tableLineAt'; page: number; x: number; y: number; reach: number }
+  /** Query: the table at or near a point of a page, without a point the caret's. */
+  | { cmd: 'tableFrame'; page: number; x?: number; y?: number }
   /** Query: laid-out height of the caret's table row (`count`, twips). */
   | { cmd: 'tableRowHeight' }
   /** Alignment tab (§17.3.3.23 ptab) at the caret. */
@@ -1679,6 +1725,8 @@ export type DocChartCommand =
   | {
       cmd: 'insertChart';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       legend?: SlideLegend;
@@ -1694,6 +1742,8 @@ export type DocChartCommand =
   | ({
       cmd: 'setChart';
       kind?: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       /** Empty = no title. */
       title?: string;
       /** `none` = no legend. */
@@ -1708,6 +1758,8 @@ export type DocChartCommand =
   | {
       cmd: 'chartPreview';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       template?: import('./chartDesign').ChartTemplate;
@@ -1721,6 +1773,8 @@ export type DocChartCommand =
 /** The chart at the selection of a document (mirrors `bo_engine::doc_chart::DocChart`). */
 export interface DocChartInfo {
   kind: SlideChartKind | 'other';
+  /** Types and axes of the series of a combination. */
+  combo?: SlideComboSeries[] | null;
   title: string | null;
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
@@ -1804,6 +1858,8 @@ export interface EditResult {
   /** Every selected range in document order, when there are several. */
   textRanges?: Selection[];
   caret: CaretRect | null;
+  /** Answer of `tableFrame`. */
+  tableFrame?: TableFrame;
   rects: SelRect[];
   /** Pages whose display list changed. */
   dirty: number[];
@@ -1855,6 +1911,8 @@ export interface EditResult {
   equation?: EquationInfo;
   /** The caret inside an equation being edited in place (`caret` / `rects` show it). */
   math?: MathState;
+  /** Answer of `encloseInfo`: the text to enclose, or the enclosed character at the selection. */
+  enclosed?: { text: string; shape: EncloseShape | null; enlarge: boolean };
   /** The phonetic guide the selection covers or the caret follows. */
   ruby?: RubySpec;
   /** The content control around the caret. */
@@ -2416,6 +2474,8 @@ export interface SlideFormatState {
   align: SlideAlign | null;
   bullets: boolean;
   numbering: boolean;
+  /** The bullet of the first selected paragraph. */
+  bullet?: import('./slideTable').SlideBulletFormat;
   /** List level, 0-based. */
   level: number;
   /** Line spacing multiple (`null` = single / exact points). */
@@ -2514,6 +2574,8 @@ export type SlideTextFormat =
         lineExact: number | null;
       };
     }
+  /** Bullet or number: its look, size, colour, first number. */
+  | { kind: 'bullet'; bullet: import('./slideTable').SlideBulletFormat }
   /** The tab stops, replacing those there are. */
   | { kind: 'tabs'; values: SlideTabs }
   /** Proofing language (BCP 47); `null` = do not check spelling. */
@@ -2712,6 +2774,26 @@ export type SlideCommand =
   /** Format painter: take the formatting of the selection / apply it to the selection. */
   | { cmd: 'copyFormat' | 'pasteFormat' }
   | { cmd: 'headerFooterInfo' }
+  /** Every thread of the current slide, or of the deck. */
+  | { cmd: 'deleteComments'; deck?: boolean }
+  /** Query: the threads of all slides → `commentList`. */
+  | { cmd: 'commentList' }
+  /** A line or connector from one point to another; ends near a connection site are glued. */
+  | {
+      cmd: 'insertLine';
+      preset: string;
+      from: [number, number];
+      to: [number, number];
+      head?: boolean;
+      tail?: boolean;
+      tolerance?: number;
+    }
+  /** An outline drawn point by point. */
+  | { cmd: 'insertFreeform'; points: [number, number][]; closed?: boolean; smooth?: boolean }
+  /** The selected object's look is the default of new ones of its kind in this theme. */
+  | { cmd: 'setShapeDefault' }
+  /** Query: the selected objects as a PNG → `clipboard.png`. */
+  | { cmd: 'selectionPicture' }
   | { cmd: 'headerFooter'; spec: SlideHfSpec; slides?: number[]; all?: boolean }
   | {
       cmd: 'transform';
@@ -2779,7 +2861,7 @@ export type SlideCommand =
       cmd: 'tableDeleteRows' | 'tableDeleteCols' | 'tableMerge' | 'tableSplit' | 'tableExit';
     }
   | { cmd: 'tableFill'; color: string | null }
-  | { cmd: 'tableOptions'; firstRow?: boolean; bandRow?: boolean }
+  | import('./slideTable').SlideTableCommand
   | { cmd: 'setFill'; color: string | null }
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
@@ -2797,6 +2879,8 @@ export type SlideCommand =
   | {
       cmd: 'insertChart';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       legend?: SlideLegend;
@@ -2809,6 +2893,8 @@ export type SlideCommand =
   | {
       cmd: 'chartPreview';
       kind: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       title?: string;
       data?: SlideChartData;
       template?: import('./chartDesign').ChartTemplate;
@@ -2873,6 +2959,8 @@ export type SlideCommand =
       cmd: 'setChart';
       id?: number;
       kind?: SlideChartKind;
+      /** Types of the series, for `comboCustom`. */
+      combo?: SlideComboSeries[];
       /** Empty = no title. */
       title?: string;
       /** `none` = no legend. */
@@ -3377,7 +3465,32 @@ export type SlideChartKind =
   | 'histogram'
   | 'pareto'
   | 'boxWhisker'
-  | 'funnel';
+  | 'funnel'
+  | 'surfaceWireframe3D'
+  | 'lineMarker'
+  | 'stackedLineMarker'
+  | 'percentLineMarker'
+  | 'scatter'
+  | 'scatterSmoothMarker'
+  | 'scatterSmooth'
+  | 'scatterLinesMarker'
+  | 'scatterLines'
+  | 'bubble'
+  | 'combo'
+  | 'comboSecondary'
+  | 'comboAreaColumn'
+  | 'comboCustom';
+
+/** The types a series of a combination can have. */
+export type SlideComboKind =
+  'column' | 'stackedColumn' | 'line' | 'lineMarker' | 'area' | 'stackedArea';
+
+/** Type and axis of one series of a combination (mirrors `chart_kinds::ComboSeries`). */
+export interface SlideComboSeries {
+  kind: SlideComboKind;
+  /** On the secondary value axis. */
+  secondary: boolean;
+}
 export type SlideLegend = 'none' | 'r' | 'l' | 't' | 'b' | 'tr';
 
 /** Data grid of a chart: categories down, series across. */
@@ -3461,6 +3574,10 @@ export interface SlideSmartArtInfo {
 export interface SlideChartInfo {
   id: number;
   kind: SlideChartKind | 'other';
+  /** Types and axes of the series of a combination. */
+  combo?: SlideComboSeries[] | null;
+  /** Its chart style; none when it was changed by hand. */
+  style?: string | null;
   title: string | null;
   legend: Exclude<SlideLegend, 'none'> | null;
   data: SlideChartData;
@@ -3485,6 +3602,12 @@ export interface SlideThreadInfo {
   done: boolean;
   /** First comment, then the replies. */
   comments: import('./people').ThreadCommentInfo[];
+  /** Where its marker sits on the slide (points), when the file says. */
+  pos?: [number, number];
+  /** Shape the thread is anchored to. */
+  shape?: number;
+  /** A comment of an older file format: shown, not edited. */
+  legacy?: boolean;
 }
 
 export interface SlideEditResult {
@@ -3534,6 +3657,8 @@ export interface SlideEditResult {
   collab?: { change: CollabChange; shape?: string; slide?: string };
   /** Comment threads of the current slide. */
   comments?: SlideThreadInfo[];
+  /** Slide and id of every comment thread (`commentList`). */
+  commentList?: { slide: number; id: string }[];
   /** Check document report (`inspect` and the inspector commands). */
   inspection?: InspectReport;
   /** Document properties (`docProperties`, `setDocProperties`). */
@@ -3560,6 +3685,12 @@ export interface SlideEditResult {
     /** Text of the first selected cell. */
     text: string;
   };
+  /** The selected table (its frame or cells of it). */
+  tableFormat?: import('./slideTable').SlideTableFormat;
+  /** Answer of `tableStyles`. */
+  tableStyles?: import('./slideTable').SlideTableStyle[];
+  /** Lines of the tables of the slide. */
+  tableGrids?: import('./slideTable').SlideTableGrid[];
   /** Adjust handles of the selected preset shape (§20.1.9.5 avLst). */
   adjust: { index: number; x: number; y: number }[];
   /** The selected connector: ends and whether each is attached to a shape. */
@@ -3708,8 +3839,13 @@ export interface EngineHost {
   getMedia(name: string): Promise<Uint8Array>;
   /** Serialize the open document as .docx. */
   saveDocx(): Promise<Uint8Array>;
-  /** Mark the current state as saved. */
-  markSaved(): Promise<void>;
+  /**
+   * The current state goes into a file now. Call it before taking the bytes and pass the number
+   * to {@link markSaved} once they are stored: edits made in between stay unsaved.
+   */
+  beginSave(): Promise<number>;
+  /** Mark the state of that `beginSave` as saved; without it, the current state. */
+  markSaved(save?: number): Promise<void>;
   /** Speaker notes of a slide (presentations; empty for documents). */
   getSlideNotes(index: number): Promise<string>;
   /** Saves the open presentation as `.pptx`. */
@@ -3911,6 +4047,8 @@ export interface StoredDocument {
   /** Opaque version for optimistic concurrency (If-Match). */
   version?: string;
   permissions: { edit: boolean; download: boolean; share: boolean };
+  /** The last save could not replace the file as a whole (see `ReplaceResult`). */
+  inPlace?: true;
 }
 
 /** Document source: LocalStorageProvider | BlueOfficeServerProvider | BlueDriveProvider | WopiProvider. */
@@ -4045,10 +4183,14 @@ export interface WindowManager {
    * Absent where the platform cannot move windows (browser tabs).
    */
   arrangeAll?(): Promise<number>;
+  /** The same windows one over the other, a step apart (View › Cascade). */
+  cascade?(): Promise<number>;
   /** Brings this window to the front (View › Switch Windows); best effort in browsers. */
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
+  readonly leave?: import('./unsaved').LeaveGuard;
   /**
    * The window's own caption (desktop, ADR-0016): present where the app title bar is the window
    * caption and draws the window buttons (Windows); absent on the web and on native frames.
@@ -4388,6 +4530,8 @@ export interface Platform {
   dictation?: import('./dictation').DictationProvider;
   /** Handwriting recognition for ink → text / math (absent: none here; CORE-INK-002). */
   handwriting?: import('./handwriting').HandwritingProvider;
+  /** Holds the edits of a hosted file (absent: only this window has them). */
+  edits?: import('./unsaved').EditKeeper;
   /** Microphone / camera recording (absent where the platform has none; SLIDE-REC-001). */
   media?: import('./mediaCapture').MediaCaptureService;
   /**

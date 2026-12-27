@@ -72,6 +72,10 @@ struct FormFacts {
     /// A field is worked out from others (§12.6.4.16, `/AA /C` or `/CO`).
     calculates: bool,
     static_xfa: bool,
+    /// A signature allows no change.
+    sealed: bool,
+    /// It holds a signature made.
+    signed: bool,
 }
 
 /// A document state: bytes address and length, edit count.
@@ -166,8 +170,14 @@ impl ReaderWindow {
     /// Enabled state of the additions' controls (`None`: not one of them).
     pub(crate) fn tabs5_enabled(&self, id: &str) -> Option<bool> {
         match id {
-            "prot.validate" => Some(self.selected_signature().is_some()),
-            "form.reset" | "form.importData" | "form.exportMenu" | "form.settings" => {
+            // Validate is there for a signed document, with a signature selected or not; a
+            // signature alone makes a form that can be exported (measured, round 33).
+            "prot.validate" => Some(self.form_facts().signed),
+            "form.exportMenu" | "form.export" => {
+                let f = self.form_facts();
+                Some(f.fields || f.signed)
+            }
+            "form.reset" | "form.import" | "form.importData" | "form.settings" => {
                 Some(self.has_form())
             }
             "form.calcOrder" => Some(self.form_facts().calculates),
@@ -201,6 +211,11 @@ impl ReaderWindow {
         self.form_facts().fields
     }
 
+    /// A signature of the active document allows no change (worked out once).
+    pub(crate) fn sealed32(&self) -> bool {
+        self.form_facts().sealed
+    }
+
     fn form_facts(&self) -> FormFacts {
         let Some(t) = self.tabs.get(self.active) else {
             return FormFacts::default();
@@ -219,6 +234,8 @@ impl ReaderWindow {
             calculates: fields
                 && !(doc.calculation_order().is_empty() && doc.calculations().is_empty()),
             static_xfa: doc.xfa_kind() == bo_pdfread::XfaKind::Static,
+            sealed: doc.sealed(),
+            signed: bytes.windows(10).any(|w| w == b"/ByteRange"),
         };
         self.tabs5.facts.set(Some((key, v)));
         v
@@ -280,12 +297,8 @@ impl ReaderWindow {
     }
 
     fn close_fill(&mut self, m: &dyn TextMeasure) {
-        self.tabs5.fill_mode = false;
         self.tabs5.fill = None;
-        if self.ribbon_tab == FILL_TAB {
-            self.ribbon_tab = 0;
-        }
-        self.relayout(m);
+        self.set_fill_tab33(false, m);
     }
 
     /// Commands of the additions; `true` when `cmd` was one.
@@ -293,12 +306,10 @@ impl ReaderWindow {
     pub(crate) fn command_tabs5(&mut self, cmd: &str, m: &dyn TextMeasure) -> bool {
         match cmd {
             "prot.fillSign" => {
-                if self.tabs5.fill_mode && self.ribbon_tab == FILL_TAB {
+                if self.tabs5.fill_mode && self.fill_tab33() == Some(self.ribbon_tab) {
                     self.close_fill(m);
                 } else {
-                    self.tabs5.fill_mode = true;
-                    self.ribbon_tab = FILL_TAB;
-                    self.relayout(m);
+                    self.set_fill_tab33(true, m);
                 }
             }
             "fill.close" => self.close_fill(m),
@@ -754,7 +765,7 @@ impl ReaderWindow {
                 _ => {}
             }
         }
-        // Selecting a signature on the page (Validate follows the selection).
+        // Selecting a signature on the page.
         if let Input::Press { x, y, .. } = *input {
             if inside(area, x, y) && self.tool == super::Tool::Hand {
                 let sel = self.signature_at(x, y);

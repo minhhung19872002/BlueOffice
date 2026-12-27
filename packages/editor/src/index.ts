@@ -8,6 +8,7 @@ export {
   type WindowTools,
   type WindowToolsOptions,
 } from './windowTools';
+export { useLeave, type LeaveDocument, type LeaveTools } from './useLeave';
 export { overtypeInsert } from './overtype';
 export { WordCountDialog } from './WordCountDialog';
 export {
@@ -19,7 +20,13 @@ export {
   type ChartDialogProps,
   type ChartDraft,
 } from './chart/ChartDialog';
-export { chartPreviewCommand, newChartDraft, sameDraft } from './chart/chartDraft';
+export {
+  changedFields,
+  chartPreviewCommand,
+  kindFields,
+  newChartDraft,
+  sameDraft,
+} from './chart/chartDraft';
 export {
   SelectDataDialog,
   chartSourceOf,

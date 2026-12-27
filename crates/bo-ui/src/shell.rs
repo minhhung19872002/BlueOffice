@@ -2687,6 +2687,11 @@ impl DocWindow {
         &mut self.view
     }
 
+    /// Texts of the interface language (questions the host asks).
+    pub fn strings(&self) -> &Strings {
+        &self.strings
+    }
+
     /// Requests for the host made since the last call.
     pub fn take_requests(&mut self) -> Vec<Request> {
         std::mem::take(&mut self.requests)

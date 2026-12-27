@@ -7,6 +7,8 @@ export {
   ChartDialog,
   chartPreviewCommand,
   fromGrid,
+  changedFields,
+  kindFields,
   newChartDraft,
   parseValue,
   sameDraft,

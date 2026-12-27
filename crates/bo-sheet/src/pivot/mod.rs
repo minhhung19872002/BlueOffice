@@ -39,6 +39,8 @@ const MAX_SOURCE_CELLS: u64 = 16_777_216;
 pub struct PivotLabels {
     /// Caption of the grand total row and column (`grandTotalCaption`).
     pub grand_total: String,
+    /// Header of the one value column in the classic layout.
+    pub total: String,
     /// `dataCaption` and the header of several value fields.
     pub values: String,
     /// Report filter showing every item.
@@ -88,6 +90,7 @@ impl Default for PivotLabels {
     fn default() -> Self {
         PivotLabels {
             grand_total: "Grand Total".into(),
+            total: "Total".into(),
             values: "Values".into(),
             all: "(All)".into(),
             multiple: "(Multiple Items)".into(),
@@ -142,6 +145,9 @@ pub struct PivotSpec {
     pub style: Option<PivotStyleInfo>,
     /// Several value fields are listed down the rows (`dataOnRows`, §18.10.1.73).
     pub data_on_rows: bool,
+    /// Classic layout (`gridDropZones`): a line for the column area even when it is empty. Read
+    /// from the report options, [`PivotSpec::apply`] leaves those alone.
+    pub classic: bool,
     /// Fields a slicer filters: their hidden items filter the records even when the field is
     /// on no axis. Not stored in the pivot table; set from the workbook's slicers when the
     /// report is computed.
@@ -162,6 +168,7 @@ impl Default for PivotSpec {
             field_filters: Vec::new(),
             style: None,
             data_on_rows: false,
+            classic: false,
             slicer_fields: Vec::new(),
         }
     }
@@ -182,6 +189,7 @@ impl PivotSpec {
             field_filters: pt.field_filters.clone(),
             style: pt.style.clone(),
             data_on_rows: pt.data_on_rows,
+            classic: pt.options.grid_drop_zones,
             slicer_fields: Vec::new(),
         }
     }
@@ -530,7 +538,7 @@ pub fn cache_source(wb: &Workbook, cache: &PivotCache) -> Option<(usize, CellRan
         if let Some(t) = wb.sheets.iter().enumerate().find_map(|(i, s)| {
             s.tables
                 .iter()
-                .find(|t| t.name.eq_ignore_ascii_case(name))
+                .find(|t| bo_formula::same_name(&t.name, name))
                 .map(|t| (i, t.range))
         }) {
             return Some(t);
@@ -1913,8 +1921,7 @@ pub fn set_calculated_field(
         return Err("a field with this name exists".into());
     }
     calc::compile(formula, &cache.fields)?;
-    let text = formula.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim().to_owned();
+    let text = calc::stored(formula, &cache.fields)?;
     let fi = if let Some(f) = field {
         let fld = cache
             .fields
@@ -2049,8 +2056,7 @@ pub fn set_calculated_item(
         })
         .collect();
     calc::compile(formula, &others)?;
-    let text = formula.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim().to_owned();
+    let text = calc::stored(formula, &others)?;
     let items = &mut cache.fields[field as usize].items;
     if let Some(o) = old {
         let ok = key(o);

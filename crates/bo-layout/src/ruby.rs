@@ -16,9 +16,9 @@ use std::sync::Arc;
 
 /// A shaped line of text: fragments with x relative to the line start and y = 0 on
 /// the baseline; its width, ascent and descent.
-struct TextLine {
-    frags: Vec<Fragment>,
-    width: f32,
+pub(crate) struct TextLine {
+    pub frags: Vec<Fragment>,
+    pub width: f32,
     ascent: f32,
     descent: f32,
 }
@@ -27,8 +27,15 @@ fn face_for(st: &RunStyle, c: char) -> FaceId {
     st.faces[slot_of(c, st.hint_east_asia, st.complex) as usize]
 }
 
+/// Ascent and descent (positive) of a line of text set in `st` whose first character is `c`.
+pub(crate) fn line_metrics(fonts: &FontManager, st: &RunStyle, c: char) -> (f32, f32) {
+    let info = fonts.info(face_for(st, c));
+    let k = st.size / f32::from(info.units_per_em);
+    (f32::from(info.ascender) * k, -f32::from(info.descender) * k)
+}
+
 /// Shape runs of (text, style) one after the other.
-fn shape_line(fonts: &mut FontManager, runs: &[(String, RunStyle)]) -> TextLine {
+pub(crate) fn shape_line(fonts: &mut FontManager, runs: &[(String, RunStyle)]) -> TextLine {
     let mut out = TextLine {
         frags: Vec::new(),
         width: 0.0,
@@ -81,7 +88,7 @@ fn shape_line(fonts: &mut FontManager, runs: &[(String, RunStyle)]) -> TextLine 
 
 /// The inline box: placeholder picture (`w` × `asc`), drawing with the fragments moved
 /// to (`dx`, `asc + dy`) per line, depth `desc`.
-fn boxed(
+pub(crate) fn boxed(
     lines: Vec<(TextLine, f32, f32)>,
     w: f32,
     asc: f32,
@@ -276,10 +283,7 @@ pub(crate) fn combine_object(
     let bottom: String = chars[split..].iter().collect();
     let mut small = st.clone();
     small.size = st.size / 2.0;
-    let face = face_for(st, chars[0]);
-    let info = fonts.info(face);
-    let k = st.size / f32::from(info.units_per_em);
-    let (a, d) = (f32::from(info.ascender) * k, -f32::from(info.descender) * k);
+    let (a, d) = line_metrics(fonts, st, chars[0]);
     let t = shape_line(fonts, &[(top, small.clone())]);
     let b = shape_line(fonts, &[(bottom, small)]);
     let inner = t.width.max(b.width);

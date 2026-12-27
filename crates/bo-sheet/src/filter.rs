@@ -17,9 +17,61 @@ use bo_model::sheet::{
     Worksheet,
 };
 
+/// A `*` / `?` pattern (`~` escapes) prepared for matching many texts, case-insensitive.
+#[derive(Debug, Clone)]
+pub(crate) struct Wildcard {
+    /// Lower-case pattern.
+    chars: Vec<char>,
+    /// The pattern without wildcards, or with one `*` at its end only: the lower-case
+    /// text to compare, and whether the text only has to begin with it.
+    plain: Option<(String, bool)>,
+}
+
+impl Wildcard {
+    pub(crate) fn new(pattern: &str) -> Self {
+        let lower = pattern.to_lowercase();
+        let special = |s: &str| s.contains(['*', '?', '~']);
+        let plain = match lower.strip_suffix('*') {
+            Some(head) if !special(head) => Some((head.to_owned(), true)),
+            _ if !special(&lower) => Some((lower.clone(), false)),
+            _ => None,
+        };
+        Wildcard {
+            chars: lower.chars().collect(),
+            plain,
+        }
+    }
+
+    pub(crate) fn matches(&self, text: &str) -> bool {
+        let Some((want, prefix)) = &self.plain else {
+            return wildcard_chars(&self.chars, text);
+        };
+        let (a, b) = (text.as_bytes(), want.as_bytes());
+        if text.is_ascii() {
+            let head = if *prefix {
+                a.get(..b.len())
+            } else {
+                Some(a).filter(|a| a.len() == b.len())
+            };
+            return head.is_some_and(|h| h.eq_ignore_ascii_case(b));
+        }
+        let lower = text.to_lowercase();
+        if *prefix {
+            lower.starts_with(want.as_str())
+        } else {
+            lower == *want
+        }
+    }
+}
+
 /// `*` / `?` wildcard match (`~` escapes), case-insensitive.
 pub fn wildcard_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.to_lowercase().chars().collect();
+    wildcard_chars(&p, text)
+}
+
+/// [`wildcard_match`] with a lower-case pattern.
+fn wildcard_chars(p: &[char], text: &str) -> bool {
     let t: Vec<char> = text.to_lowercase().chars().collect();
     // Iterative matcher with backtracking on the last `*`.
     let (mut pi, mut ti) = (0usize, 0usize);
@@ -77,6 +129,13 @@ fn custom_match(c: &CustomFilter, value: &CellValue, text: &str) -> bool {
             "greaterThan" => n > v,
             _ => n == v,
         };
+    }
+    // Less and greater compare numbers with numbers and texts with texts (measured): an empty
+    // cell, a truth value or an error is neither.
+    let ordered = matches!(value, CellValue::Text(_) | CellValue::RichText(_))
+        && c.val.trim().parse::<f64>().is_err();
+    if !ordered && (op.starts_with("less") || op.starts_with("greater")) {
+        return false;
     }
     let a = text.to_lowercase();
     let b = c.val.to_lowercase();
@@ -539,6 +598,39 @@ pub fn column_values(
     v
 }
 
+/// The number of `cell` is shown as a date.
+fn shows_date(wb: &Workbook, cell: &bo_model::sheet::Cell) -> bool {
+    let id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
+    let code = crate::numfmt::format_code(&wb.styles, id, &Locale::VI_VN);
+    crate::numfmt::NumberFormat::parse(&code).is_date()
+}
+
+/// What most cells of filter column `col_id` hold (`text`, `number` or `date`): the filters
+/// its menu offers.
+pub fn column_type(wb: &Workbook, ws: &Worksheet, af: &AutoFilter, col_id: u32) -> &'static str {
+    let col = af.range.first.col + col_id;
+    let (mut text, mut number, mut date) = (0_u32, 0_u32, 0_u32);
+    for r in af.range.first.row + 1..=af.range.last.row {
+        let Some(cell) = ws.cell(r, col) else {
+            continue;
+        };
+        match &cell.value {
+            CellValue::Empty => {}
+            CellValue::Date(_) => date += 1,
+            CellValue::Number(_) if shows_date(wb, cell) => date += 1,
+            CellValue::Number(_) => number += 1,
+            _ => text += 1,
+        }
+    }
+    if date > 0 && date >= number && date >= text {
+        "date"
+    } else if number > 0 && number >= text {
+        "number"
+    } else {
+        "text"
+    }
+}
+
 /// Years and months of the date-formatted numbers of filter column `col_id`
 /// (for the date tree of the dropdown), ascending.
 pub fn column_dates(
@@ -555,14 +647,7 @@ pub fn column_dates(
             continue;
         };
         let serial = match &cell.value {
-            CellValue::Number(n) => {
-                let id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
-                let code = crate::numfmt::format_code(&wb.styles, id, &Locale::VI_VN);
-                if !crate::numfmt::NumberFormat::parse(&code).is_date() {
-                    continue;
-                }
-                *n
-            }
+            CellValue::Number(n) if shows_date(wb, cell) => *n,
             v @ CellValue::Date(_) => match date_of(wb, v) {
                 Some(s) => s,
                 None => continue,
@@ -624,6 +709,18 @@ mod tests {
     fn hidden(f: &AutoFilter) -> Vec<u32> {
         let wb = wb();
         hidden_rows(&wb, &wb.sheets[0], f, &Locale::VI_VN)
+    }
+
+    #[test]
+    fn column_type_follows_most_cells() {
+        let wb = wb();
+        let ws = &wb.sheets[0];
+        let af = AutoFilter {
+            range: CellRange::new(CellRef::new(0, 0), CellRef::new(5, 1)),
+            ..AutoFilter::default()
+        };
+        assert_eq!(column_type(&wb, ws, &af, 0), "text");
+        assert_eq!(column_type(&wb, ws, &af, 1), "number");
     }
 
     #[test]
@@ -701,6 +798,41 @@ mod tests {
             },
         );
         assert_eq!(hidden(&bottom50), vec![2, 4, 6]);
+    }
+
+    /// As measured: "less than 5" does not keep blanks, "greater than 5" keeps no text.
+    #[test]
+    fn less_and_greater_compare_like_with_like() {
+        use bo_model::sheet::CellError;
+        let text = |t: &str| CellValue::Text(t.into());
+        let cells = [
+            (CellValue::Number(3.0), "3"),
+            (CellValue::Number(8.0), "8"),
+            (text("abc"), "abc"),
+            (text("zzz"), "zzz"),
+            (text("7"), "7"),
+            (CellValue::Empty, ""),
+            (CellValue::Bool(true), "TRUE"),
+            (CellValue::Error(CellError::NA), "#N/A"),
+            (text(""), ""),
+        ];
+        let kept = |op: &str, val: &str| -> Vec<usize> {
+            let c = CustomFilter {
+                operator: Some(op.into()),
+                val: val.into(),
+            };
+            (0..cells.len())
+                .filter(|&i| custom_match(&c, &cells[i].0, cells[i].1))
+                .collect()
+        };
+        assert_eq!(kept("greaterThan", "5"), [1]);
+        assert_eq!(kept("greaterThanOrEqual", "8"), [1]);
+        assert_eq!(kept("lessThan", "5"), [0]);
+        assert_eq!(kept("lessThanOrEqual", "3"), [0]);
+        assert_eq!(kept("notEqual", "3"), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(kept("greaterThan", "b"), [3]);
+        assert_eq!(kept("lessThan", "b"), [2, 4, 8]);
+        assert_eq!(kept("greaterThanOrEqual", "abc"), [2, 3]);
     }
 
     #[test]

@@ -1,0 +1,94 @@
+/**
+ * Entries of the slide context menus that open a submenu or have another name there: Layout,
+ * Paste Options, and what runs on the selected object.
+ */
+import type { CommandRegistry } from '@blueoffice/editor';
+import type { SlideCommand } from '@blueoffice/platform';
+import type { MenuEntry, MenuLine, MenuLookup, RibbonItem } from '@blueoffice/ui';
+import type { SlidePasteChoice } from './pasteOptions';
+
+/** The lines of a ribbon menu as a submenu. */
+export function submenuOf(items: readonly RibbonItem[]): MenuLine[] {
+  return items.flatMap((i) => [
+    ...(i.menuHeading ? [{ heading: i.menuHeading }] : []),
+    {
+      id: i.id,
+      label: i.label,
+      enabled: i.enabled !== false,
+      ...(i.checked === undefined ? {} : { checked: i.checked }),
+      onSelect: i.onSelect,
+    },
+  ]);
+}
+
+export interface SlideMenuExtras {
+  layout: { label: string; items: readonly RibbonItem[] } | null;
+  paste: {
+    label: string;
+    choices: readonly SlidePasteChoice[];
+    name: (c: SlidePasteChoice) => string;
+    onPick: (c: SlidePasteChoice) => void;
+  };
+}
+
+/** `base` with the submenus; an entry without lines is left out. */
+export function withSubmenus(base: MenuLookup, x: SlideMenuExtras): MenuLookup {
+  return (id) => {
+    if (id === 'slide.layout') {
+      if (!x.layout?.items.length) return undefined;
+      return sub(id, x.layout.label, submenuOf(x.layout.items));
+    }
+    if (id === 'edit.pasteOptions') {
+      if (!x.paste.choices.length) return undefined;
+      return sub(
+        id,
+        x.paste.label,
+        x.paste.choices.map((c) => ({
+          id: `${id}.${c}`,
+          label: x.paste.name(c),
+          onSelect: () => x.paste.onPick(c),
+        })),
+      );
+    }
+    return base(id);
+  };
+}
+
+const sub = (id: string, label: string, submenu: MenuLine[]): MenuEntry => ({
+  id,
+  label,
+  submenu,
+  submenuTestId: `${id}-menu`,
+  onSelect: () => undefined,
+});
+
+/** Commands of the menus that are on no tab. */
+export function registerMenuCommands<
+  S extends { hasSelection: boolean; canEditText?: boolean; oneObject?: boolean },
+>(
+  reg: CommandRegistry<S>,
+  host: {
+    run: (cmd: SlideCommand) => void;
+    editText: () => void;
+    savePicture: () => Promise<void>;
+  },
+): () => void {
+  const off = [
+    reg.register({
+      id: 'shape.editText',
+      isEnabled: (s) => !!s.canEditText,
+      run: () => host.editText(),
+    }),
+    reg.register({
+      id: 'shape.savePicture',
+      isEnabled: (s) => s.hasSelection,
+      run: () => host.savePicture(),
+    }),
+    reg.register({
+      id: 'shape.setDefault',
+      isEnabled: (s) => !!s.oneObject,
+      run: () => host.run({ cmd: 'setShapeDefault' }),
+    }),
+  ];
+  return () => off.forEach((f) => f());
+}

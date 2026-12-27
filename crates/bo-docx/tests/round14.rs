@@ -524,3 +524,75 @@ fn each_phonetic_guide_has_its_own_run() {
         "{xml}"
     );
 }
+
+// ECMA-376 Part 1, §17.3.3.7 delText: also in the branch of kept `mc:AlternateContent`.
+#[test]
+fn kept_content_in_a_deleted_run_has_deleted_text() {
+    let alt = |t: &str| {
+        format!(
+            r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="w14"><w:{t}>[S]</w:{t}></mc:Choice></mc:AlternateContent>"#
+        )
+    };
+    let xml = edited_body(&format!("<w:p><w:r>{}</w:r></w:p>", alt("t")), |d| {
+        let Block::Paragraph(p) = &mut d.sections[0].blocks[0] else {
+            panic!("a paragraph")
+        };
+        p.runs[0].props.del = Some(bo_model::RevMark::default());
+    });
+    assert!(xml.contains("<w:delText>[S]</w:delText>"), "{xml}");
+}
+
+// ECMA-376 Part 1, §17.5.2: a plain text, date, list, check box or bound control with an object, a
+// link or a second paragraph is refused; it is written as a rich text control.
+#[test]
+fn plain_controls_with_rich_content_become_rich_text_controls() {
+    let sdt = |pr: &str, content: &str| {
+        format!(
+            r#"<w:sdt><w:sdtPr><w:tag w:val="q"/>{pr}</w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>"#
+        )
+    };
+    let run = "<w:r><w:t>a</w:t></w:r>";
+    let text = "<w:text/>";
+    let link = |d: &mut Document| {
+        let Block::Paragraph(p) = &mut d.sections[0].blocks[0] else {
+            panic!("a paragraph")
+        };
+        for r in &mut p.runs {
+            r.props.link = Some("#x".into());
+        }
+    };
+    let bold = |d: &mut Document| {
+        let Block::Paragraph(p) = &mut d.sections[0].blocks[0] else {
+            panic!("a paragraph")
+        };
+        for r in &mut p.runs {
+            r.props.bold = Some(true);
+        }
+    };
+    let inline = format!("<w:p>{}</w:p>", sdt(text, run));
+    let block = sdt(text, &format!("<w:p>{run}</w:p>"));
+    for body in [inline, block] {
+        let xml = edited_body(&body, bold);
+        assert!(xml.contains(text), "{xml}");
+        let xml = edited_body(&body, link);
+        assert!(
+            !xml.contains(text) && xml.contains(r#"<w:tag w:val="q"/>"#),
+            "{xml}"
+        );
+    }
+    let xml = edited_body(&sdt(text, &format!("<w:p>{run}</w:p>")), |d| {
+        let blocks = &mut d.sections[0].blocks;
+        let Block::Paragraph(p) = &mut blocks[0] else {
+            panic!("a paragraph")
+        };
+        let end = p.runs.pop().unwrap();
+        blocks.insert(
+            1,
+            Block::Paragraph(Paragraph {
+                runs: vec![end],
+                ..Paragraph::default()
+            }),
+        );
+    });
+    assert!(!xml.contains(text), "{xml}");
+}

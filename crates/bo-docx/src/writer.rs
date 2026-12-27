@@ -6,7 +6,7 @@
 //! fingerprint matches its source is emitted verbatim; changed blocks are
 //! regenerated, keeping unknown property children in schema order.
 
-use crate::{Result, CT_DOCUMENT, CT_STYLES};
+use crate::{plain_controls, Result, CT_DOCUMENT, CT_STYLES};
 use bo_model::{
     fingerprint, Alignment, Block, Border, Borders, Cell, CellVAlign, ContentControl, ControlKind,
     Document, HeightRule, Image, Lang, LineSpacing, ParaProps, Paragraph, Raw, RevisionInfo, Run,
@@ -109,6 +109,8 @@ struct Writer<'d> {
     in_endnote: bool,
     /// Inline content controls open in the paragraph being written.
     sdt_depth: usize,
+    /// The inline content controls of that paragraph still to come ([`plain_controls::inline`]).
+    sdt_rich: std::collections::VecDeque<Option<ContentControl>>,
     /// Form fields (§17.16.17) begun and not yet ended in the current paragraph.
     form_depth: usize,
     /// Parts of the new / edited SmartArt diagrams written so far, with the bytes to store
@@ -145,6 +147,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         drawing_id: 1000,
         in_endnote: false,
         sdt_depth: 0,
+        sdt_rich: std::collections::VecDeque::new(),
         form_depth: 0,
         diagram_parts: std::collections::BTreeMap::new(),
         picture_media: std::collections::BTreeSet::new(),
@@ -656,10 +659,10 @@ fn remove_empty_element(xml: &str, tag: &str) -> String {
     s
 }
 
-/// The texts of a phonetic guide (§17.3.3.25 ruby) in a deleted run are `w:delText`
+/// The texts of kept run content, as a phonetic guide (§17.3.3.25 ruby), in a deleted run are `w:delText`
 /// (§17.3.3.7) too, and `w:t` again when the deletion is rejected: with `w:t` inside `w:del`
 /// the document is refused.
-fn ruby_text(xml: &str, deleted: bool) -> String {
+fn deleted_text(xml: &str, deleted: bool) -> String {
     let (from, to) = if deleted {
         ("w:t", "w:delText")
     } else {
@@ -696,7 +699,7 @@ impl Writer<'_> {
             for (bi, b) in sec.blocks.iter().enumerate() {
                 let carries_sect = !last && bi + 1 == count;
                 // §17.5.2.29 block-level sdt around paragraphs.
-                open_block_controls(&mut body, b, &mut cc_depth);
+                open_block_controls(&mut body, &sec.blocks[bi..], &mut cc_depth);
                 match b {
                     Block::Paragraph(p) if carries_sect => {
                         // The paragraph mark holds this section's sectPr (§17.6.17).
@@ -788,8 +791,8 @@ impl Writer<'_> {
     fn blocks(&mut self, blocks: &[Block]) -> String {
         let mut s = String::new();
         let mut depth = 0;
-        for b in blocks {
-            open_block_controls(&mut s, b, &mut depth);
+        for (i, b) in blocks.iter().enumerate() {
+            open_block_controls(&mut s, &blocks[i..], &mut depth);
             s.push_str(&self.block(b));
             close_block_controls(&mut s, b, &mut depth);
         }
@@ -801,6 +804,7 @@ impl Writer<'_> {
 
     fn paragraph(&mut self, p: &Paragraph, sect_pr: Option<&str>) -> String {
         let outer_sdt = std::mem::take(&mut self.sdt_depth);
+        let outer_rich = std::mem::replace(&mut self.sdt_rich, plain_controls::inline(&p.runs));
         let outer_form = std::mem::take(&mut self.form_depth);
         let mut s = String::from("<w:p>");
         let mut props = ppr_children(&p.props);
@@ -867,6 +871,7 @@ impl Writer<'_> {
             s.push_str("</w:sdtContent></w:sdt>");
         }
         self.sdt_depth = outer_sdt;
+        self.sdt_rich = outer_rich;
         s.push_str("</w:p>");
         s
     }
@@ -967,8 +972,14 @@ impl Writer<'_> {
                     // One `w:ruby` stands alone in its run: a second one, or text beside it, is
                     // refused although CT_R (§17.3.2.25) has them as a choice.
                     flush(&mut out, &mut cur);
-                    cur.push_str(&ruby_text(&r.xml, deleted));
+                    cur.push_str(&deleted_text(&r.xml, deleted));
                     flush(&mut out, &mut cur);
+                }
+                // The text of a kept `mc:Choice`; text boxes have runs of their own.
+                RunContent::Opaque(r)
+                    if r.xml.contains("AlternateContent") && !r.xml.contains("txbxContent") =>
+                {
+                    cur.push_str(&deleted_text(&r.xml, deleted));
                 }
                 RunContent::Opaque(r) => cur.push_str(&r.xml),
                 // §17.3.3.19 object (CORE-EMBED-001); a new linked object goes into the
@@ -1108,7 +1119,9 @@ impl Writer<'_> {
                 RunContent::ControlStart(cc) => {
                     flush(&mut out, &mut cur);
                     if !cc.block {
-                        let _ = write!(out, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+                        let rich = self.sdt_rich.pop_front().flatten();
+                        let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+                        let _ = write!(out, "<w:sdt>{pr}<w:sdtContent>");
                         self.sdt_depth += 1;
                     }
                 }
@@ -1977,7 +1990,9 @@ impl Writer<'_> {
         let mut open_rows = 0usize;
         for row in &t.rows {
             for cc in &row.props.controls {
-                let _ = write!(s, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+                let rich = plain_controls::row(cc);
+                let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+                let _ = write!(s, "<w:sdt>{pr}<w:sdtContent>");
                 open_rows += 1;
             }
             self.table_row(&mut s, row);
@@ -2069,7 +2084,9 @@ impl Writer<'_> {
         let mut out = String::new();
         // §17.5.2.32 cell-level content controls (CT_SdtCell) around the cell.
         for cc in &c.props.controls {
-            let _ = write!(out, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+            let rich = plain_controls::cell(cc, &c.blocks);
+            let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+            let _ = write!(out, "<w:sdt>{pr}<w:sdtContent>");
         }
         let _ = write!(out, "<w:tc><w:tcPr>{tcpr}</w:tcPr>{content}</w:tc>");
         for _ in &c.props.controls {
@@ -2548,7 +2565,7 @@ impl Writer<'_> {
                 .rposition(|b| matches!(b, Block::Paragraph(_)));
             let mut cc_depth = 0;
             for (i, b) in c.blocks.iter().enumerate() {
-                open_block_controls(&mut s, b, &mut cc_depth);
+                open_block_controls(&mut s, &c.blocks[i..], &mut cc_depth);
                 let xml = self.block(b);
                 match (&c.para_id, Some(i) == last) {
                     (Some(pid), true) => s.push_str(&with_para_id(&xml, pid)),
@@ -4994,13 +5011,18 @@ fn tblpr_children(t: &TableProps) -> Vec<(String, String)> {
     v
 }
 
-/// §17.5.2.29 sdt around paragraphs: each block-level start marker in `b` opens one before it.
-fn open_block_controls(out: &mut String, b: &Block, depth: &mut usize) {
-    let Block::Paragraph(p) = b else { return };
-    for c in p.runs.iter().flat_map(|r| &r.content) {
+/// §17.5.2.29 sdt around paragraphs: each block-level start marker in the first of `blocks` opens
+/// one before it.
+fn open_block_controls(out: &mut String, blocks: &[Block], depth: &mut usize) {
+    let Some(Block::Paragraph(p)) = blocks.first() else {
+        return;
+    };
+    for (i, c) in p.runs.iter().flat_map(|r| &r.content).enumerate() {
         if let RunContent::ControlStart(cc) = c {
             if cc.block {
-                let _ = write!(out, "<w:sdt>{}<w:sdtContent>", sdt_pr(cc));
+                let rich = plain_controls::block(cc, blocks, i);
+                let pr = sdt_pr(rich.as_ref().unwrap_or(cc));
+                let _ = write!(out, "<w:sdt>{pr}<w:sdtContent>");
                 *depth += 1;
             }
         }

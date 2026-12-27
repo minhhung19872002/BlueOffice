@@ -107,6 +107,10 @@ export function DrawGridDialog({
         })}
       </fieldset>
       <fieldset className={own.group}>
+        <legend>{key('snapTitle')}</legend>
+        {check('snapObjects', g.snapObjects, (snapObjects) => set({ snapObjects }))}
+      </fieldset>
+      <fieldset className={own.group}>
         <legend>{key('gridTitle')}</legend>
         <div className={own.stack}>
           {length('dx', 1)}

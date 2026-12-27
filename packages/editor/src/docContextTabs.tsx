@@ -201,6 +201,10 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                   close();
                   tools.onPen(p);
                 }}
+                onSample={() => {
+                  close();
+                  c.exec('table.borderSampler');
+                }}
               />
             ),
           }),
@@ -1028,11 +1032,18 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
       label: t(mail('start')),
       items: [
         drop('mailings.start', mail('start'), 'doc.startMerge', [
-          entry('mailings.envelopes', 'commands.mailings.envelopes', 'doc.envelope'),
-          entry('mailings.labels', 'commands.mailings.labels', 'doc.labels'),
+          ...(['letters', 'email', 'envelopes', 'labels', 'directory', 'normal'] as const).map(
+            (k) =>
+              entry(
+                `mailings.kind.${k}`,
+                mail(`kinds.${k}`),
+                k === 'envelopes' ? 'doc.envelope' : k === 'labels' ? 'doc.labels' : undefined,
+              ),
+          ),
           entry('mailings.wizard', 'commands.mailings.wizard'),
         ]),
         split(big('mailings.selectRecipients', mail('recipients'), 'doc.recipients'), [
+          entry('mailings.newList', mail('newList'), 'doc.editRecipients'),
           entry('mailings.selectRecipients', mail('fromFile'), 'doc.recipients'),
           entry('mailings.fromServer', 'commands.mailings.fromServer'),
         ]),
@@ -1103,6 +1114,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
           'doc.finishMerge',
           [
             entry('mailings.finishDocument', 'commands.mailings.finishDocument'),
+            entry('mailings.finishPrint', 'commands.mailings.finishPrint'),
             entry('mailings.finishPdfs', 'commands.mailings.finishPdfs'),
             entry('mailings.finishEmail', 'commands.mailings.finishEmail'),
             entry('mailings.mergeDocument', 'commands.mailings.mergeDocument'),

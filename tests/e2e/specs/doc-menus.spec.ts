@@ -84,3 +84,32 @@ test('Edit Field opens the field at the caret and changes its code', async ({ pa
     .poll(async () => documentXml(await save(page)))
     .toMatch(/21\*2 \\\* CardText[\s\S]*bốn mươi hai/);
 });
+
+test('manual hyphenation asks word by word; a list style is defined from the list menu', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('blueoffice.language', 'en-US'));
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.goto('/doc');
+  await page.getByTestId('new-document').click();
+  await expect(page.getByTestId('caret')).toBeVisible();
+  await page.keyboard.insertText('international representation of understanding '.repeat(12));
+  await page.getByRole('tab', { name: 'Layout', exact: true }).click();
+  await page.getByTestId('layout.hyphenationMenu-menu').click();
+  await page.locator('[data-command="layout.manualHyphen"]').last().click();
+  const dialog = page.getByTestId('manual-hyphen-dialog');
+  await expect(dialog.getByTestId('manual-hyphen-word')).toBeVisible();
+  await dialog.getByTestId('manual-hyphen-yes').click();
+  // Through the whole document.
+  await expect(async () => {
+    const no = dialog.getByTestId('manual-hyphen-no');
+    if (await no.isVisible()) await no.click();
+    await expect(dialog.getByRole('status')).toBeVisible({ timeout: 300 });
+  }).toPass();
+  await dialog.getByTestId('manual-hyphen-close').click();
+
+  await page.getByRole('tab', { name: 'Home', exact: true }).click();
+  await page.getByTestId('multilevel-list').click();
+  await page.locator('[data-command="format.newListStyle"]').click();
+  await expect(page.getByRole('dialog')).toContainText(/list style/i);
+});

@@ -1,5 +1,6 @@
 import type { ImeEvent, PagePointer } from '@blueoffice/canvas-host';
 import type {
+  BorderPen,
   ClipPayload,
   DocObject,
   DrawingInfo,
@@ -13,10 +14,11 @@ import type {
 import { CLIP_MIME, ownForm } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
 import type { DocShapeTool } from './shapeFormat/catalog';
+import { keyOf } from './DocSelectionPane';
 import { keySize, objectKey, type ObjectKeyAction } from './shapeFormat/objectKeys';
 import { DOC_REPEATABLE, RepeatTracker } from './repeat';
 import { clipboardHistory, type ClipboardHistory, type ClipItem } from './clipboard/history';
-import type { Box, Snap } from './objectAlign';
+import { around, type Box, type Snap } from './objectAlign';
 import { GRIP, dragged, handleAt, inFrame, knobSide, onKnob, turnTo } from './objectHandles';
 import { CopyInFlight } from './clipboard/copyInFlight';
 import { clipMark, withClipMark } from './clipboard/mark';
@@ -111,6 +113,8 @@ const QUESTIONS: ReadonlySet<EditCommand['cmd']> = new Set([
 
 /** How far from a table line the eraser still takes it (points). */
 const ERASER_REACH = 5;
+/** Points between two looks along a stroke of Border Painter. */
+const STROKE_STEP = 6;
 
 /** A rectangle on a page, in points. */
 export interface PageArea {
@@ -123,10 +127,16 @@ export interface PageArea {
 
 /**
  * What the pointer draws: an object to insert, the Draw Table pencil and the eraser (on until
- * Esc), or the link pointer of Create Link (one click).
+ * Esc), Border Painter and Border Sampler, or the link pointer of Create Link (one click).
  */
 export type DrawTool =
-  Extract<EditCommand, { cmd: 'insertShape' }> | 'table' | 'eraser' | 'link' | 'select';
+  | Extract<EditCommand, { cmd: 'insertShape' }>
+  | 'table'
+  | 'eraser'
+  | 'borderPainter'
+  | 'borderSampler'
+  | 'link'
+  | 'select';
 
 export class DocController {
   private queue: Promise<unknown> = Promise.resolve();
@@ -505,7 +515,14 @@ export class DocController {
   } | null = null;
 
   /** A press on one of several picked objects: dragging moves all of them. */
-  private picksDrag: { page: number; x: number; y: number; moved: boolean } | null = null;
+  private picksDrag: {
+    page: number;
+    x: number;
+    y: number;
+    moved: boolean;
+    /** Around those on the page of the press. */
+    box: Box;
+  } | null = null;
 
   /** Moves the picked objects by (`dx`, `dy`) points, one undo step. */
   private movePicked(dx: number, dy: number): Promise<void> {
@@ -513,7 +530,18 @@ export class DocController {
   }
 
   /** Where the object dragged to `box` stops: alignment guides, the drawing grid. */
-  snap: ((page: number, box: Box) => Snap) | null = null;
+  snap: ((page: number, box: Box, others: readonly Box[]) => Snap) | null = null;
+  /** The objects a drag can stop at: the others of its page, asked for as it begins. */
+  private near: Box[] = [];
+
+  private lookAround(page: number, dragged: (o: DocObject) => boolean): void {
+    this.near = [];
+    void this.query({ cmd: 'docObjects' }).then((r) => {
+      this.near = (r?.objects ?? []).flatMap((o) =>
+        o.frame?.page === page && !o.hidden && !dragged(o) ? [o.frame] : [],
+      );
+    });
+  }
 
   /** Moves objects, each by its own (`dx`, `dy`) points, one undo step. */
   moveObjects(moves: readonly { object: DocObject; dx: number; dy: number }[]): Promise<void> {
@@ -738,6 +766,63 @@ export class DocController {
     }
   }
 
+  /** The pen of Border Painter, and who takes the one of Border Sampler. */
+  borderPen: () => BorderPen = () => ({ style: 'single', size: 4, color: null });
+  onBorderSample: ((pen: BorderPen) => void) | null = null;
+
+  /**
+   * Border Painter: the lines of the cells along the stroke get the pen, one undo step. The
+   * selection stays where it was.
+   */
+  private async paintBorders(
+    steps: DocSteps,
+    from: { page: number; x: number; y: number },
+    to: { x: number; y: number },
+  ): Promise<void> {
+    const { page } = from;
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const level = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y);
+    const pen = this.borderPen();
+    const before = (await steps.run({ cmd: 'state' }))?.selection;
+    const depth = (await steps.run({ cmd: 'historyLen' }))?.count ?? null;
+    const done = new Set<string>();
+    try {
+      const n = Math.ceil(length / STROKE_STEP);
+      for (let i = 0; i <= n; i++) {
+        const k = n ? i / n : 0;
+        const x = from.x + (to.x - from.x) * k;
+        const y = from.y + (to.y - from.y) * k;
+        const found = await steps.run({ cmd: 'tableLineAt', page, x, y, reach: ERASER_REACH });
+        const line = found?.rects[0];
+        if (!line) continue;
+        const across = line.w > line.h;
+        // A stroke along a line does not take the ones it crosses.
+        if (n > 1 && across !== level) continue;
+        // The cell on each side: its edge at the line is drawn with the pen.
+        for (const side of [-1, 1] as const) {
+          const off = side * ERASER_REACH;
+          const px = across ? x : line.x + off;
+          const py = across ? line.y + off : y;
+          const r = await steps.run({ cmd: 'click', page, x: px, y: py, extend: false, count: 1 });
+          const cell = r?.format?.table;
+          const c = r?.caret;
+          if (!cell || !c) continue;
+          // Beside the table the click gives the cell at its edge.
+          const inner = across ? c.y + c.h / 2 > line.y : c.x > line.x;
+          if (inner !== side > 0) continue;
+          const edge = across ? (inner ? 'top' : 'bottom') : inner ? 'left' : 'right';
+          const key = `${cell.row}/${cell.col}/${edge}`;
+          if (done.has(key)) continue;
+          done.add(key);
+          await steps.run({ cmd: 'tableEdit', edit: { kind: 'clearEdge', edge, pen } });
+        }
+      }
+    } finally {
+      if (before) await steps.run({ cmd: 'setSelection', selection: before });
+      if (depth !== null) await steps.run({ cmd: 'mergeHistory', since: depth });
+    }
+  }
+
   /** Create Link: the text of `from` continues in the empty box under the point. */
   private async linkBox(
     steps: DocSteps,
@@ -856,6 +941,15 @@ export class DocController {
           void this.atomic((steps) =>
             erase ? this.eraseTable(steps, start, end) : this.drawTable(steps, start, end),
           );
+        } else if (armed.cmd === 'borderPainter') {
+          armed.start = undefined;
+          void this.atomic((steps) => this.paintBorders(steps, start, end));
+        } else if (armed.cmd === 'borderSampler') {
+          armed.start = undefined;
+          const at = { page: start.page, x: start.x, y: start.y, reach: ERASER_REACH };
+          void this.query({ cmd: 'tableLineAt', ...at }).then((r) => {
+            if (r?.borderPen) this.onBorderSample?.(r.borderPen);
+          });
         } else if (armed.cmd === 'link') {
           const box = this.drawing?.d;
           this.cancelDraw();
@@ -870,14 +964,26 @@ export class DocController {
     }
     if (this.picksDrag) {
       const o = this.picksDrag;
+      const free = { ...o.box, x: o.box.x + e.x - o.x, y: o.box.y + e.y - o.y };
+      const still = e.x === o.x && e.y === o.y;
+      const stop = e.alt || still ? null : this.snap?.(o.page, free, this.near);
+      const to = { ...free, ...(stop && { x: stop.x, y: stop.y }) };
       if (e.type === 'drag') {
+        if (!o.moved) {
+          const keys = new Set(this.picked().map(keyOf));
+          this.lookAround(o.page, (x) => keys.has(keyOf(x)));
+        }
         o.moved = true;
+        // One frame around them shows where they go, with the guides they stop at.
+        if (e.page === o.page)
+          this.view.setObjectHandles?.({ page: o.page, ...to }, false, undefined, stop?.guides);
         return;
       }
       this.picksDrag = null;
+      this.showHandles();
       const same = e.page === o.page;
-      if (e.type === 'up' && o.moved && same && (e.x !== o.x || e.y !== o.y)) {
-        void this.movePicked(e.x - o.x, e.y - o.y);
+      if (e.type === 'up' && o.moved && same && !still) {
+        void this.movePicked(to.x - o.box.x, to.y - o.box.y);
         return;
       }
       if (e.type === 'up') {
@@ -894,7 +1000,10 @@ export class DocController {
             f?.page === e.page && e.x >= f.x && e.x <= f.x + f.w && e.y >= f.y && e.y <= f.y + f.h,
         )
       ) {
-        this.picksDrag = { page: e.page, x: e.x, y: e.y, moved: false };
+        const frames = picks.flatMap(({ frame }) => (frame?.page === e.page ? [frame] : []));
+        const box = around(frames);
+        this.picksDrag = { page: e.page, x: e.x, y: e.y, moved: false, box };
+        this.near = [];
         return;
       }
     }
@@ -922,6 +1031,7 @@ export class DocController {
       const body = d.textBox ? within(GRIP) && !within(-GRIP) : within(0);
       if (handle || (body && d.anchored)) {
         this.objectDrag = { d, x: e.x, y: e.y, handle, moved: false };
+        this.near = [];
         return;
       }
     }
@@ -954,11 +1064,13 @@ export class DocController {
       // Shift, and a picture's corner always, keep the proportions.
       const free = { x: o.d.x + dx, y: o.d.y + dy, w: o.d.w, h: o.d.h };
       // Alt: anywhere, whatever is near.
-      const stop = o.handle || e.alt || (dx === 0 && dy === 0) ? null : this.snap?.(o.d.page, free);
+      const stop =
+        o.handle || e.alt || (dx === 0 && dy === 0) ? null : this.snap?.(o.d.page, free, this.near);
       const to = o.handle
         ? dragged(o.d, o.handle, dx, dy, e.shift || !!o.d.picture)
         : { ...free, ...(stop && { x: stop.x, y: stop.y }) };
       if (e.type === 'drag') {
+        if (!o.moved && !o.handle) this.lookAround(o.d.page, (x) => x.selected);
         o.moved = true;
         // The frame shows where the object goes.
         if (e.page === o.d.page)

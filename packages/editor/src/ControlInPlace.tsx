@@ -88,6 +88,9 @@ export function FieldCodeEditor({
   );
 }
 
+/** The table of contents from the gallery (§17.5.2.12 docPartObj). */
+export const isContents = (c: ControlInfo | undefined | null) => c?.gallery === 'Table of Contents';
+
 /** The kinds of content control that open a list on their own frame. */
 export function dropKind(c: ControlInfo | undefined | null): 'list' | 'date' | 'gallery' | null {
   if (!c || c.locked) return null;

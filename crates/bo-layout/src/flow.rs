@@ -499,6 +499,8 @@ pub(crate) struct Flow {
     written: Vec<usize>,
     /// Note order of the previous layout (re-synchronisation needs the same prefix).
     pub old_foot_order: Vec<NoteKey>,
+    /// Footnotes with changed text: the layout meets the previous one only past them.
+    pub changed_notes: Vec<NoteKey>,
     /// Re-synchronisation may change the displayed numbers of reused pages.
     pub allow_renumber: bool,
     /// Set when the flow stopped because it re-synchronised.
@@ -1107,6 +1109,7 @@ impl Flow {
             old_moved: Vec::new(),
             written: vec![0; sections],
             old_foot_order: Vec::new(),
+            changed_notes: Vec::new(),
             allow_renumber: false,
             resynced: None,
             beneath: false,
@@ -1246,8 +1249,9 @@ impl Flow {
         if self.written.len() <= si {
             self.written.resize(si + 1, 0);
         }
-        let eligible =
-            self.resync_from.get(si).is_some_and(|&from| k >= from) && k >= self.written[si];
+        let eligible = self.resync_from.get(si).is_some_and(|&from| k >= from)
+            && k >= self.written[si]
+            && !self.changed_notes.iter().any(|&n| self.on_page(n));
         self.written[si] = self.written[si].max(k + 1);
         let slot = &mut self.cps[si][k];
         if eligible {

@@ -30,6 +30,8 @@ export interface DrawGrid {
   everyY: number;
   /** Objects stay on the grid while it is not shown too. */
   snapHidden: boolean;
+  /** A dragged object stops at the edges and centres of the others too. */
+  snapObjects: boolean;
 }
 
 /** As the desktop starts (its object model says 9 pt from the margins, no snapping). */
@@ -45,6 +47,7 @@ export const GRID_DEFAULT: DrawGrid = {
   everyX: 1,
   everyY: 1,
   snapHidden: false,
+  snapObjects: false,
 };
 
 /** Screen pixels from a guide at which a dragged object stops. */
@@ -184,12 +187,15 @@ export function snapBox(
     settings: DrawGrid;
     /** The grid is shown. */
     gridShown: boolean;
+    /** The other objects of the page. */
+    others?: readonly Box[];
   },
 ): Snap {
   const s = o.settings;
   const areas = s.guides
     ? [...(s.marginGuides ? [o.margin] : []), ...(s.pageGuides ? [o.page] : [])]
     : [];
+  if (s.snapObjects) areas.push(...(o.others ?? []));
   const one = (at: 'x' | 'y', size: 'w' | 'h', step: number): [number, number[]] => {
     let best: { by: number; line: number } | null = null;
     for (const a of areas) {

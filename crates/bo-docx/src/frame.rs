@@ -20,6 +20,15 @@ pub(crate) fn lock_aspect(e: &BytesStart<'_>) -> Option<bool> {
     attr(e, b"noChangeAspect").map(|v| matches!(v.as_str(), "1" | "true"))
 }
 
+/// Fingerprint of what the frame of a picture says beside its size: another place or link is
+/// written again.
+pub(crate) fn fingerprint(img: &bo_model::Image) -> u64 {
+    match img.link() {
+        None => bo_model::fingerprint(&img.anchor),
+        link => bo_model::fingerprint(&(&img.anchor, link)),
+    }
+}
+
 /// A side of an extent, as the reader takes it.
 fn side(e: &BytesStart<'_>, name: &[u8]) -> Emu {
     let v = attr(e, name).and_then(|v| v.trim().parse::<f64>().ok());

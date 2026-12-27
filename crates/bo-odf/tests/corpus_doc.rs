@@ -233,7 +233,7 @@ impl Walk<'_> {
                 format!("{} {:?} {:?}", n.ilvl, l.format, l.text),
             );
             if l.format != bo_model::NumFormat::Bullet {
-                let label = self.lists.next(doc, n).map(|l| l.0);
+                let label = self.lists.next(&doc.numbering, n).map(|l| l.0);
                 put(&mut f, "list number", label);
             }
         }

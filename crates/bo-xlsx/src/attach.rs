@@ -138,7 +138,8 @@ pub fn attach_slicers(
     gone: &[(usize, String)],
 ) {
     const BOOK: &str = "/xl/workbook.xml";
-    for (sheet, name) in gone.iter().filter(|(s, _)| *s < wb.sheets.len()) {
+    let count = wb.sheets.len();
+    for (sheet, name) in gone.iter().filter(|(s, _)| *s < count) {
         crate::slicer::remove_frame(wb, *sheet, "slicer", name);
     }
     wb.opaque.parts.extend(parts);

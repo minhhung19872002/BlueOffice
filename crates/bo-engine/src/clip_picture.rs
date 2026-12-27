@@ -266,11 +266,8 @@ mod tests {
             }
             (rows, pictures)
         };
-        // The file ends with the table; the reference adds the paragraph a document must end with.
-        let mut doc = e.document().unwrap().clone();
-        doc.sections[0]
-            .blocks
-            .push(bo_model::Block::Paragraph(bo_model::Paragraph::default()));
+        // The file ends with the table; the paragraph after it comes with opening.
+        let doc = e.document().unwrap().clone();
         assert_eq!(count(&doc), (1, 1));
         let mut s = bo_edit::Session::new(doc);
         s.select_all();

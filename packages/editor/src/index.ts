@@ -289,7 +289,6 @@ export {
   SmartArtTextPane,
   canSmartArtAction,
   latestOnly,
-  openSteps,
   registerSmartArtTools,
   smartArtAction,
   smartArtDesignGroups,

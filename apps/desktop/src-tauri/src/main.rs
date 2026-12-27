@@ -150,7 +150,7 @@ fn engine_command(state: EngineState, json: String) -> Result<String, String> {
     if measuring {
         e.set_layout_timing(true);
     }
-    let result = perf::timed("engine_command", || e.command_json(&json));
+    let result = perf::timed_of("engine_command", &json, || e.command_json(&json));
     if measuring {
         if let Some(elapsed) = e.take_layout_time() {
             perf::mark(

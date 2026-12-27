@@ -281,7 +281,6 @@ import {
   smartArtDesignLabels,
   type SmartArtToolsApi,
   latestOnly,
-  openSteps,
   ScreenClipDialog,
   SymbolPanel,
   IconPanel,
@@ -609,6 +608,7 @@ import {
 } from './mergedSelection';
 import { asPercent, isPercentFormat, overtypedPercent, startsPercent } from './percentEntry';
 import { PeerSelections, usePeerBoxes } from './peers';
+import { pendingSteps } from './pendingSteps';
 import styles from './SheetEditor.module.css';
 
 /**
@@ -1330,7 +1330,7 @@ function SheetEditorInner({
   const [smartArt, setSmartArt] = useState<number | null>(null);
   const [smartInfo, setSmartInfo] = useState<SheetSmartArtInfo | null>(null);
   /** Steps on the diagram the engine has not answered yet: `smartInfo` is ahead of it. */
-  const smartSteps = useMemo(() => openSteps(), []);
+  const smartSteps = useMemo(() => pendingSteps(), []);
   /** Selected pictures, shapes, groups and charts; they belong to one sheet of one opened file. */
   const [shapeAt, setShapeAt] = useState<{ key: string; list: number[] } | null>(null);
   const shapeKey = `${loadSeq}:${sheet}`;
@@ -2239,7 +2239,7 @@ function SheetEditorInner({
       }
       const r = await host.rangeRect(view, a.from[0], a.from[1], a.to[0] - 1, a.to[1] - 1);
       if (cancelled) return;
-      setSmartInfo((s) => (smartSteps.count() > 0 && s?.index === a.index ? s : a));
+      setSmartInfo((s) => (smartSteps.waiting() && s?.index === a.index ? s : a));
       setSmartBox(px(r));
     })().catch(() => {});
     return () => {
@@ -2871,9 +2871,8 @@ function SheetEditorInner({
         index: smartArt,
         ...patch,
       });
-      smartSteps.end();
-      if (r && smartSteps.count() === 0)
-        setSmartInfo((s) => (s?.index === r.index ? r.smartArt : s));
+      const last = smartSteps.end();
+      if (r && last) setSmartInfo((s) => (s?.index === r.index ? r.smartArt : s));
       return r !== null;
     },
     [exec, sheet, smartArt, smartSteps],
@@ -4497,7 +4496,8 @@ function SheetEditorInner({
   }, [loadSeq, windowReveal]);
   const statusBar = useStatusBarPrefs(platform.shell, 'sheet');
   const accessibility = useAccessibilityState({
-    check: async () => host?.exec<InspectReport>({ cmd: 'inspect' }) ?? null,
+    check: async () =>
+      host?.exec<InspectReport>({ cmd: 'inspect', accessibilityOnly: true }) ?? null,
     revision,
     document: loadSeq,
     enabled: !!info && statusBar.shown('accessibility'),

@@ -126,7 +126,7 @@
 }
 
 .point > :first-child > input {
-  width: auto;
+  width: 100%;
 }
 
 /* The colours stand in one row; the box has the name of its colour. */

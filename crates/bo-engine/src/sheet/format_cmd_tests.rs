@@ -184,12 +184,12 @@ fn an_own_number_format_can_be_deleted() {
     assert_eq!(e.cell(0, 0, 0).unwrap().display, "5,0 kg");
     let drop = serde_json::json!({ "cmd": "dropNumberFormats", "sheet": 0,
         "codes": ["0.0 \"kg\"", "0.00"] });
-    assert!(run(&mut e, drop).contains("1"));
+    assert!(run(&mut e, drop).contains('1'));
     assert_eq!(e.cell(0, 0, 0).unwrap().display, "5");
     let bytes = e.save("xlsx", 0).unwrap();
     let mut back = SheetEngine::with_bundled_fonts();
     back.open(&bytes, "a.xlsx").unwrap();
-    assert!(back.workbook().unwrap().styles.num_fmts.is_empty());
+    assert_eq!(back.workbook().unwrap().styles.num_fmts.len(), 0);
     e.undo().unwrap();
     assert_eq!(e.cell(0, 0, 0).unwrap().display, "5,0 kg");
 }

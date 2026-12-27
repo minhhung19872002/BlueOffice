@@ -17,7 +17,7 @@ interface Props {
   exec: (cmd: SheetCommand) => Promise<unknown>;
 }
 
-function usePageSetup({ host, sheet, revision }: Omit<Props, 'exec'>): PageSetupInfo | null {
+export function usePageSetup({ host, sheet, revision }: Omit<Props, 'exec'>): PageSetupInfo | null {
   const [info, setInfo] = useState<PageSetupInfo | null>(null);
   useEffect(() => {
     let live = true;

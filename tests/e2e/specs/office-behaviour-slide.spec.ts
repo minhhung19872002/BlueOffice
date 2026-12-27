@@ -1062,7 +1062,7 @@ test.describe('Pass 2: formatting', () => {
         const box = page.getByTestId(`font-dialog-${which}`);
         await expect(box).toBeVisible();
         const checked = await box.isChecked();
-        await page.getByRole('button', { name: 'Huỷ' }).click();
+        await page.getByRole('button', { name: 'Hủy' }).click();
         await expect(page.getByTestId('font-dialog')).toHaveCount(0);
         await editor(page).focus();
         expect(checked).toBe(on);
@@ -1087,7 +1087,7 @@ test.describe('Pass 2: formatting', () => {
     await page.keyboard.press('Control+Shift+f');
     await expect(page.getByTestId('font-dialog-small-caps')).toBeChecked();
     await expect(page.getByTestId('font-dialog-spacing')).toHaveValue('2');
-    await page.getByRole('button', { name: 'Huỷ' }).click();
+    await page.getByRole('button', { name: 'Hủy' }).click();
     await expect(dialog).toHaveCount(0);
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+t');
@@ -1204,7 +1204,7 @@ test.describe('Pass 2: view aids, header and footer, the show', () => {
     await expect(page.getByTestId('hf-number')).toBeChecked();
     await expect(page.getByTestId('hf-footer-text')).toHaveValue('Bluestar');
     await expect(page.getByTestId('hf-not-title')).toBeChecked();
-    await page.getByRole('button', { name: 'Huỷ' }).click();
+    await page.getByRole('button', { name: 'Hủy' }).click();
     // One undo step for all the slides.
     await page.keyboard.press('Control+z');
     await expect.poll(async () => (await shapeNames(page)).length).toBe(2);

@@ -14,7 +14,7 @@
 .nav {
   display: flex;
   flex-direction: column;
-  flex: 0 0 200px;
+  flex: 0 0 172px;
   padding: 8px 0;
   background: var(--bo-app-accent-strong, #3730a3);
   color: var(--bo-app-accent-on, #fff);
@@ -73,8 +73,15 @@
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: var(--bo-control-h, 32px);
+  min-height: max(var(--bo-control-h, 32px), 40px);
   padding: 8px 20px;
+}
+
+/* A line between the ways to start and what is done with the open file. */
+.ruled {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(255 255 255 / 30%);
 }
 
 .navItem:disabled {
@@ -110,8 +117,8 @@
 .pageTitle {
   margin: 0 0 16px;
   font-family: var(--bo-font-display, inherit);
-  font-size: var(--bo-font-size-24, 24px);
-  font-weight: 600;
+  font-size: 32px;
+  font-weight: 400;
 }
 
 .block {

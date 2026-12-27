@@ -244,7 +244,7 @@ mod tests {
             assert!(q.buttons.iter().all(|b| !b.starts_with("unsaved.")));
         }
         let vi = Question::new(&Strings::load("vi-VN"), "x");
-        assert_eq!(vi.buttons, ["&Lưu", "&Không lưu", "Huỷ"]);
+        assert_eq!(vi.buttons, ["&Lưu", "&Không lưu", "Hủy"]);
         assert_eq!(
             document_name(Some(Path::new("d/a.xlsx")), "Book1"),
             "a.xlsx"

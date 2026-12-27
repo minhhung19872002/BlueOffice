@@ -3,10 +3,17 @@ source: crates/bo-engine/tests/slides.rs
 expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
+<<<<<<< HEAD
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
   text 28.0pt 7.2,30.3 #000000ff "Hình "
   text 28.0pt 68.1,30.3 #000000ff "preset "
   text 28.0pt 148.0,30.3 #000000ff "(2)"
+=======
+transform [1.000 0.000 0.000 1.000 76.0 48.0]
+  text 28.0pt 7.2,29.8 #000000ff "Hình "
+  text 28.0pt 68.1,29.8 #000000ff "preset "
+  text 28.0pt 148.1,29.8 #000000ff "(2)"
+>>>>>>> wip/win-namespaces
 pop transform
 path n=5 [24.0 90.0 132.0 162.0] fill=#5b9bd5ff
 path n=5 [24.0 90.0 132.0 162.0] stroke=#1f5485ff w1.00

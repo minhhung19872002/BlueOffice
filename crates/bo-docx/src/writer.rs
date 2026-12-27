@@ -57,6 +57,7 @@ const CT_COMMENTS_EXT: &str =
 const CT_COMMENTS_IDS: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.commentsIds+xml";
 const W14_NS: &str = "http://schemas.microsoft.com/office/word/2010/wordml";
+const M_NS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const W15_NS: &str = "http://schemas.microsoft.com/office/word/2012/wordml";
 const W16CID_NS: &str = "http://schemas.microsoft.com/office/word/2016/wordml/cid";
 const MC_NS: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -494,12 +495,22 @@ fn insert_setting(xml: &str, el: &str, after: &[&str]) -> String {
 
 /// When `content` holds w14 or w15 elements ([MS-DOCX] 2.6.1.1 collapsed, 2.6.1.18 ligatures …),
 /// the root start tag `root` of `xml` declares their namespaces as ignorable (ECMA-376 Part 3,
-/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them.
+/// §10.2.1 mc:Ignorable), as the reference writes them, so older consumers skip them. The same for
+/// attributes (`w14:paraId`), and the namespace of equations (ECMA-376 Part 1, §22.1) is declared.
 fn ignorable_ext(xml: &str, root: &str, content: &str) -> String {
     let mut out = xml.to_owned();
     for (prefix, ns) in [("w14", W14_NS), ("w15", W15_NS)] {
-        if content.contains(&format!("<{prefix}:")) {
+        if content.contains(&format!("<{prefix}:")) || content.contains(&format!(" {prefix}:")) {
             out = ignorable(&out, root, prefix, ns);
+        }
+    }
+    if content.contains("<m:") {
+        if let Some(at) = find_element(&out, root) {
+            let end = out[at..].find('>').map_or(out.len(), |e| at + e);
+            if !out[at..end].contains("xmlns:m=") {
+                let ns = format!(" xmlns:m=\"{M_NS}\"");
+                out.insert_str(at + 1 + root.len(), &ns);
+            }
         }
     }
     out
@@ -2181,7 +2192,23 @@ impl Writer<'_> {
             };
             // Root start tag: the source part's (its namespace declarations serve the
             // verbatim content), completed with the ones generated content uses.
+<<<<<<< HEAD
             let root = self.part_root(src_part, tag);
+=======
+            let mut root = src_part
+                .and_then(|src| self.pkg.part(src))
+                .and_then(|p| {
+                    let x = String::from_utf8_lossy(&p.data).into_owned();
+                    let at = find_element(&x, &format!("w:{tag}"))?;
+                    let end = at + x[at..].find('>')?;
+                    Some(x[at..end].trim_end_matches('/').to_owned() + ">")
+                })
+                .unwrap_or_else(|| format!("<w:{tag} xmlns:w=\"{W_NS}\">"));
+            for (prefix, ns) in [("r", R_NS), ("wp", WP_NS), ("a", A_NS), ("pic", PIC_NS)] {
+                root = with_namespace(&root, prefix, ns);
+            }
+            let root = ignorable_ext(&root, &format!("w:{tag}"), &body);
+>>>>>>> wip/win-namespaces
             let xml = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n{root}{body}</w:{tag}>"
             );
@@ -2370,6 +2397,27 @@ impl Writer<'_> {
             return Ok(());
         }
         let mut s = format!("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:numbering xmlns:w=\"{W_NS}\">");
+        // §17.9.20 numPicBullet: one for every picture the levels show.
+        let mut bullets: Vec<&bo_model::PictureBullet> = Vec::new();
+        for p in doc
+            .numbering
+            .abstracts
+            .iter()
+            .flat_map(|a| &a.levels)
+            .filter_map(|l| l.picture.as_deref())
+        {
+            if !bullets.contains(&p) {
+                let _ = write!(
+                    s,
+                    "<w:numPicBullet w:numPicBulletId=\"{0}\"><w:pict><v:shape xmlns:v=\"urn:schemas-microsoft-com:vml\" id=\"_x0000_i{1}\" style=\"width:{2}pt;height:{3}pt\"><v:imagedata xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rIdBullet{0}\"/></v:shape></w:pict></w:numPicBullet>",
+                    bullets.len(),
+                    1025 + bullets.len(),
+                    p.width.to_pt(),
+                    p.height.to_pt(),
+                );
+                bullets.push(p);
+            }
+        }
         for a in &doc.numbering.abstracts {
             let _ = write!(s, "<w:abstractNum w:abstractNumId=\"{}\">", a.id);
             // §17.9.27 styleLink / §17.9.21 numStyleLink stand before the levels; a list that
@@ -2410,12 +2458,16 @@ impl Writer<'_> {
                 if l.suffix != "tab" {
                     let _ = write!(s, "<w:suff w:val=\"{}\"/>", escape(&l.suffix));
                 }
-                let _ = write!(
-                    s,
-                    "<w:lvlText w:val=\"{}\"/><w:lvlJc w:val=\"{}\"/>",
-                    escape(&l.text),
-                    jc(l.align)
-                );
+                let _ = write!(s, "<w:lvlText w:val=\"{}\"/>", escape(&l.text));
+                // §17.9.9 lvlPicBulletId.
+                if let Some(i) = l
+                    .picture
+                    .as_deref()
+                    .and_then(|p| bullets.iter().position(|b| *b == p))
+                {
+                    let _ = write!(s, "<w:lvlPicBulletId w:val=\"{i}\"/>");
+                }
+                let _ = write!(s, "<w:lvlJc w:val=\"{}\"/>", jc(l.align));
                 let ppr = ordered(PPR_ORDER, ppr_children(&l.ppr));
                 if !ppr.is_empty() {
                     let _ = write!(s, "<w:pPr>{ppr}</w:pPr>");
@@ -2444,6 +2496,17 @@ impl Writer<'_> {
             .pkg
             .related_part(main, REL_NUMBERING)?
             .unwrap_or_else(|| "/word/numbering.xml".into());
+        if !bullets.is_empty() {
+            let mut rels = self.pkg.relationships(&part)?;
+            rels.retain(|r| !r.id.starts_with("rIdBullet"));
+            rels.extend(bullets.iter().enumerate().map(|(i, p)| Relationship {
+                id: format!("rIdBullet{i}"),
+                rel_type: REL_IMAGE.into(),
+                target: p.media.clone(),
+                mode: TargetMode::Internal,
+            }));
+            self.pkg.set_relationships(&part, &rels);
+        }
         self.pkg.add_part(&part, CT_NUMBERING, s.into_bytes())?;
         self.rels.id_for(REL_NUMBERING, &part, false);
         Ok(())
@@ -2516,10 +2579,14 @@ impl Writer<'_> {
                 let _ = write!(s, "<w:{item} w:id=\"{id}\">{body}</w:{item}>");
             }
             let _ = write!(s, "</w:{root}>");
+<<<<<<< HEAD
             let note_rels = std::mem::replace(&mut self.rels, main_rels);
             if note_rels.changed {
                 self.pkg.set_relationships(part, &note_rels.list);
             }
+=======
+            let s = ignorable_ext(&s, &format!("w:{root}"), &s);
+>>>>>>> wip/win-namespaces
             self.pkg.add_part(part, ct, s.into_bytes())?;
             self.rels.id_for(rel, part, false);
         }
@@ -4730,6 +4797,8 @@ fn ppr_children(p: &ParaProps) -> Vec<(String, String)> {
         s.push_str("/>");
         v.push(("ind".into(), s));
     }
+    v.extend(flag("autoSpaceDE", p.auto_space_de)); // §17.3.1.2
+    v.extend(flag("autoSpaceDN", p.auto_space_dn)); // §17.3.1.3
     v.extend(flag("contextualSpacing", p.contextual_spacing));
     // §17.3.1.18 mirrorIndents (after contextualSpacing in CT_PPrBase).
     v.extend(flag("mirrorIndents", p.mirror_indents));
@@ -5528,6 +5597,15 @@ mod tests {
             l.restart = Some(0);
             l.is_lgl = true;
         }
+        // §17.9.20 numPicBullet, §17.9.9 lvlPicBulletId.
+        let media = "/word/media/bullet.png".to_owned();
+        doc.media
+            .insert(media.clone(), std::sync::Arc::new(vec![1, 2, 3]));
+        doc.numbering.abstracts[0].levels[0].picture = Some(Box::new(bo_model::PictureBullet {
+            media,
+            width: bo_model::Emu(152_400),
+            height: bo_model::Emu(114_300),
+        }));
         doc.numbering.nums.push(bo_model::Num {
             id: id + 1,
             abstract_id: doc.numbering.nums[0].abstract_id,
@@ -5547,6 +5625,7 @@ mod tests {
         let back = strip(read_docx(&bytes).unwrap());
         assert_eq!(back.numbering, doc.numbering);
         assert_eq!(back.styles, doc.styles);
+        assert_eq!(back.media, doc.media);
         let pkg = Package::read(&bytes, &Limits::default()).unwrap();
         let xml = String::from_utf8(pkg.part("/word/numbering.xml").unwrap().data.clone()).unwrap();
         // CT_Lvl order: start, numFmt, (lvlRestart), pStyle, …, lvlText.
@@ -5624,6 +5703,19 @@ mod tests {
             read_docx(&out).unwrap().plain_text().lines().next(),
             Some("ĐÃ SỬA")
         );
+    }
+
+    #[test]
+    fn roots_declare_what_the_content_uses() {
+        let of = |xml: &str, body: &str| ignorable_ext(xml, "w:hdr", body);
+        let root = "<w:hdr xmlns:w=\"w\">";
+        assert_eq!(of(root, "<w:p/>"), root);
+        let math = of(root, "<w:p><m:oMath/></w:p>");
+        assert_eq!(math, format!("<w:hdr xmlns:m=\"{M_NS}\" xmlns:w=\"w\">"));
+        assert_eq!(of(&math, "<m:oMath/>"), math);
+        let id = of(root, "<w:p w14:paraId=\"1\"/>");
+        assert!(id.contains(&format!("xmlns:w14=\"{W14_NS}\"")), "{id}");
+        assert!(id.contains("mc:Ignorable=\"w14\""), "{id}");
     }
 
     #[test]

@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
 import { frameBox, gripAt, type Grip } from './tableFrame';
-import type { PageBox } from './Ruler';
+import { pageBoxIn, type PageBox } from './Ruler';
 import styles from './TableFrameLayer.module.css';
 
 /** Points from a line at which the pointer takes it. */
@@ -29,6 +29,7 @@ export function TableFrameLayer({
   box,
   frame,
   hover,
+  movable = true,
   run,
 }: {
   /** The page on screen. */
@@ -37,6 +38,8 @@ export function TableFrameLayer({
   frame: TableFrame;
   /** Pointer on the page in points. */
   hover: { x: number; y: number } | null;
+  /** Its place on the page can change (not in Web Layout, which has no pages). */
+  movable?: boolean;
   /** Runs the commands as one step, the caret in the table first. */
   run: (frame: TableFrame, commands: EditCommand[]) => Promise<unknown>;
 }) {
@@ -111,6 +114,7 @@ export function TableFrameLayer({
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - from.x;
       const dy = ev.clientY - from.y;
+      if (kind === 'move' && !movable) return;
       if (!now && Math.hypot(dx, dy) < SLOP) return;
       now = { kind, dx: kind === 'row' ? 0 : dx, dy: kind === 'column' ? 0 : dy };
       setDrag(now);
@@ -161,7 +165,12 @@ export function TableFrameLayer({
           }
         : null;
   return (
-    <div className={styles.layer} data-testid="table-frame" data-dragging={drag?.kind}>
+    <div
+      className={styles.layer}
+      data-testid="table-frame"
+      data-dragging={drag?.kind}
+      style={{ clipPath: box.clip }}
+    >
       {grip?.kind === 'column' && (
         <div
           className={styles.column}
@@ -234,6 +243,7 @@ interface View {
   pageRect(page: number): DOMRect | null;
   pointAt(e: { clientX: number; clientY: number }): { page: number; x: number; y: number } | null;
   readonly pxPerPoint: number;
+  readonly scroller: HTMLElement;
 }
 
 interface Hover {
@@ -265,21 +275,25 @@ const near = (f: TableFrame, p: { page: number; x: number; y: number }) => {
 /** The table under the pointer, else the one holding the caret, with its handles. */
 export function TableFrames({
   workspace,
-  view,
+  views,
   pageBox,
   caret,
   revision,
+  movable,
   query,
   run,
 }: {
   workspace: RefObject<HTMLElement | null>;
-  view: RefObject<View | null>;
+  /** The panes that show the document. */
+  views: () => View[];
   /** The caret's page on screen. */
   pageBox: PageBox | null;
   /** The caret's table. */
   caret: TableFrame | null;
   /** Changes with the document: a table found before may lie elsewhere then. */
   revision: number;
+  /** As in {@link TableFrameLayer}. */
+  movable: boolean;
   query: (c: EditCommand) => Promise<EditResult | null | undefined>;
   run: (frame: TableFrame, commands: EditCommand[]) => Promise<unknown>;
 }) {
@@ -299,21 +313,17 @@ export function TableFrames({
     let frame = 0;
     let turn = 0;
     const at = (e: PointerEvent) => {
-      const v = view.current;
+      const v = views().find((pane) => {
+        const s = pane.scroller.getBoundingClientRect();
+        return e.clientY >= s.top && e.clientY < s.bottom;
+      });
       const p = e.buttons === 0 && v ? v.pointAt(e) : null;
       const r = p && v?.pageRect(p.page);
       if (!p || !r || p.x < 0 || p.y < 0 || p.y * v!.pxPerPoint > r.height) {
         if (e.buttons === 0) setHover(null);
         return;
       }
-      const w = host.getBoundingClientRect();
-      const box = {
-        x: r.left - w.left,
-        y: r.top - w.top,
-        w: r.width,
-        h: r.height,
-        k: v!.pxPerPoint,
-      };
+      const box = pageBoxIn(host, v!, p.page)!;
       const k = known.current;
       const f = [k.caret, k.hover].find((v2) => v2 && near(v2, p)) ?? null;
       setHover((old) =>
@@ -348,11 +358,11 @@ export function TableFrames({
       host.removeEventListener('pointerleave', leave);
       host.removeEventListener('scroll', leave, true);
     };
-  }, [workspace, view, query]);
+  }, [workspace, views, query]);
 
   const over = hover?.of === caret && hover.revision === revision ? hover : null;
   const f = over?.frame ?? caret;
   const box = over?.frame ? over.box : pageBox;
   if (!f || !box) return null;
-  return <TableFrameLayer box={box} frame={f} hover={over} run={run} />;
+  return <TableFrameLayer box={box} frame={f} hover={over} movable={movable} run={run} />;
 }

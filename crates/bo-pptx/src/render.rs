@@ -2148,6 +2148,18 @@ fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
     out.push(Command::PopTransform);
 }
 
+/// The chart of a chart part, with the lines its style part gives it.
+fn chart_of(pres: &Presentation, part: &str) -> Option<bo_model::sheet::Chart> {
+    let rels = || {
+        let name = bo_opc::rels_part_name(part);
+        let data = pres.part_data(&name);
+        data.and_then(|d| bo_opc::parse_relationships(d, &name).ok())
+            .unwrap_or_default()
+    };
+    let get = |n: &str| pres.part_data(n);
+    bo_xlsx::chart_write::parse_styled_chart(pres.part_data(part)?, part, rels, get)
+}
+
 fn draw_frame(
     cx: &Ctx<'_>,
     f: &GraphicFrame,
@@ -2169,10 +2181,7 @@ fn draw_frame(
         {
             let chart = bo_drawingml::chart::chart_rel_id(gd)
                 .and_then(|rid| cx.image_part(rid))
-                .and_then(|part| {
-                    let data = cx.pres.part_data(&part)?;
-                    bo_xlsx::chart_write::parse_chart_part(data, &part)
-                });
+                .and_then(|part| chart_of(cx.pres, &part));
             if let Some(chart) = chart {
                 let mask = match &cx.opts.element_mask {
                     Some((id, ElementMask::ChartPoints(pts))) if *id == f.nv.id => Some(pts),
@@ -2400,13 +2409,22 @@ fn draw_chart_frame(
                      align: bo_sheet::chart::Align,
                      size: f64,
                      ink: Rgba,
+                     pen: bo_sheet::chart::Pen,
                      out: &mut Vec<Command>| {
         let algn = match align {
             bo_sheet::chart::Align::Left => "l",
             bo_sheet::chart::Align::Right => "r",
             bo_sheet::chart::Align::Center => "ctr",
         };
-        let Rgba(r, g, b, _) = ink;
+        let Rgba(r, g, b, a) = ink;
+        let mut fill = Color::srgb((u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b));
+        if a < 255 {
+            // §20.1.2.3.1 alpha.
+            fill.mods.push(bo_model::slide::ColorMod {
+                name: "alpha".into(),
+                val: Some(i32::from(a) * 100_000 / 255),
+            });
+        }
         let tb = TextBody {
             body_pr: bo_model::slide::BodyProps {
                 l_ins: Some(0),
@@ -2426,13 +2444,23 @@ fn draw_chart_frame(
                 runs: vec![TextRun::Run {
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
-                        b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
-                        latin: latin.clone(),
-                        fill: Some(Fill::Solid(Color::srgb(
-                            (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
-                        ))),
+                        b: pen.bold.then_some(true),
+                        spc: Some((pen.spacing * 100.0).round() as i32).filter(|s| *s != 0),
+                        latin: if bo_sheet::chart::is_plain_title(chart, text, align, size) {
+                            Some(bo_model::slide::TextFont {
+                                typeface: bo_sheet::chart::PLAIN_FACE.into(),
+                                ..Default::default()
+                            })
+                        } else {
+                            latin.clone()
+                        },
+                        fill: Some(Fill::Solid(fill)),
                         line: line.clone(),
                         extra: shadow.iter().cloned().collect(),
+                        attrs: {
+                            let kern = bo_sheet::chart::is_kerned(chart, size);
+                            vec![("kern".into(), if kern { "1200" } else { "0" }.into())]
+                        },
                         ..RunProps::default()
                     },
                     text: text.to_owned(),
@@ -2456,7 +2484,7 @@ fn draw_chart_frame(
         ..bo_model::sheet::Workbook::default()
     };
     let shown = |s: usize, i: usize| mask.is_none_or(|m| m.contains(&(s, i)));
-    bo_sheet::chart::draw_chart_masked(
+    bo_sheet::chart::draw_chart_styled(
         &wb,
         0,
         chart,

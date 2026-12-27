@@ -865,6 +865,8 @@ pub(crate) fn read(
             // Its text is that of the series.
             out.auto_title = out.title.is_none();
             (out.format.title_size, out.format.title_bold) = text_look(t, font);
+            // Titles written out name a font of the workbook.
+            out.format.title_plain = out.title.is_some().then_some(false);
         }
     }
     if let Some(f) = chart.get(FRAME) {
@@ -918,6 +920,13 @@ pub(crate) fn read(
     }
     out.plots = groups.into_iter().map(|g| g.plot).collect();
     out.plots.retain(|p| !p.series.is_empty());
+    // Where the chart's text has a look its titles take it anyway.
+    if out.format.has_text_look() {
+        out.format.title_plain = None;
+        for a in [&mut out.axes.cat, &mut out.axes.val, &mut out.axes.val2] {
+            a.title_plain = None;
+        }
+    }
     (!out.plots.is_empty()).then_some(out)
 }
 
@@ -964,6 +973,7 @@ fn axes(parent: &Node<'_>, secondary: bool, font: FontOf<'_>, out: &mut Chart) {
             _ => continue,
         };
         (axis.title_size, axis.title_bold) = text_look(t, font);
+        axis.title_plain = Some(false);
     }
     // The frame after PlotArea is that of the plot.
     let plot = parent.inner.iter().skip_while(|n| n.typ != PLOT_AREA);

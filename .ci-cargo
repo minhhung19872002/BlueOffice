@@ -1,1 +1,1 @@
-windows: build --release -p bo-cli
+linux: clippy --workspace --exclude bo-desktop --all-targets -- -D warnings

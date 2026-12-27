@@ -249,10 +249,12 @@ fn default_theme() -> Theme {
 }
 
 /// Draw chart part `bytes` (`w`×`h` EMU) with the shared chart renderer: BlueSlide's chart frame
-/// on a page of the chart's size, colours from `theme`.
+/// on a page of the chart's size, colours from `theme`, the look of an extended chart from its `style`
+/// part ([`style_of`]).
 pub(crate) fn render(
     theme: Option<&Theme>,
     bytes: &[u8],
+    style: Option<&[u8]>,
     w: i64,
     h: i64,
     fonts: &mut FontManager,
@@ -315,11 +317,23 @@ pub(crate) fn render(
             },
             ..Slide::default()
         }],
-        parts: vec![RawPart {
-            name: part.into(),
-            content_type: None,
-            data: bytes.to_vec(),
-        }],
+        parts: std::iter::once((part.to_owned(), bytes.to_vec()))
+            .chain(style.into_iter().flat_map(|s| {
+                let rels = format!(
+                    r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{}" Target="style1.xml"/></Relationships>"#,
+                    bo_opc::chart_style::REL_STYLE
+                );
+                [
+                    (bo_opc::rels_part_name(part), rels.into_bytes()),
+                    ("/ppt/charts/style1.xml".to_owned(), s.to_vec()),
+                ]
+            }))
+            .map(|(name, data)| RawPart {
+                name,
+                content_type: None,
+                data,
+            })
+            .collect(),
         ..Presentation::default()
     };
     let mut images = BTreeMap::new();
@@ -328,6 +342,15 @@ pub(crate) fn render(
         ..bo_pptx::RenderOptions::default()
     };
     bo_pptx::render_with(&pres, 0, fonts, &mut images, &opts).ok()
+}
+
+/// The style part of chart part `name` in the package `pkg` a document was read from; the document
+/// keeps only the chart part itself.
+pub(crate) fn style_of(pkg: &bo_opc::Package, name: &str) -> Option<Vec<u8>> {
+    let style = pkg
+        .related_part(name, bo_opc::chart_style::REL_STYLE)
+        .ok()??;
+    Some(pkg.part(&style)?.data.to_vec())
 }
 
 /// Parts of the source package (chart, embedding folders), so new parts do not take their names.
@@ -623,7 +646,7 @@ mod tests {
         for f in crate::bundled::FONTS {
             fonts.add_font(f.to_vec());
         }
-        let p = render(None, &xml, 5_400_000, 3_240_000, &mut fonts).unwrap();
+        let p = render(None, &xml, None, 5_400_000, 3_240_000, &mut fonts).unwrap();
         assert!((p.width - 425.196_85).abs() < 0.01 && (p.height - 255.118_1).abs() < 0.01);
         let a1 = PLAIN_ACCENTS[0];
         let accent = bo_render::Rgba((a1 >> 16) as u8, (a1 >> 8) as u8, a1 as u8, 255);
@@ -640,6 +663,6 @@ mod tests {
             .commands
             .iter()
             .any(|c| matches!(c, bo_render::Command::Glyphs { .. })));
-        assert!(render(None, b"<x/>", 10, 10, &mut fonts).is_none());
+        assert!(render(None, b"<x/>", None, 10, 10, &mut fonts).is_none());
     }
 }

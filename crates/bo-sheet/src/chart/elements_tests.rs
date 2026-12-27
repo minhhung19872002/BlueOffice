@@ -153,7 +153,7 @@ fn value_axis_scale_units_and_formats() {
     let (_, l) = draw(&wb, &c);
     let t = texts(&l);
     assert!(
-        t.contains(&"0,02") && t.contains(&"0,10") && t.contains(&"×10^2"),
+        t.contains(&"0,02") && t.contains(&"0,10") && t.contains(&"Trăm"),
         "{t:?}"
     );
 

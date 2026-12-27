@@ -4756,6 +4756,9 @@ fn new_chart_types_round_trip() {
                 "writer-chartex-format" => {
                     let mut want = a.format.clone();
                     want.palette.clear();
+                    // There is a style part now.
+                    assert!(b.format.part_style.is_some(), "{ctx}");
+                    want.part_style.clone_from(&b.format.part_style);
                     assert_eq!(b.format, want, "{ctx}");
                     let (sa, sb) = (&a.plots[0].series[0], &b.plots[0].series[0]);
                     assert_eq!(sb.point_fills, sa.point_fills, "{ctx}");

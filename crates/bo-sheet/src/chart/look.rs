@@ -2,13 +2,39 @@
 //! a [`ChartFormat`] (series treatment, chart and plot area, gridlines, text, data labels) as
 //! the renderer uses them, and the painting of filled series shapes.
 
+use super::ex_style::{self, ExStyle, Tone, Words};
 use super::{fmt_num, Align, ColorFn, LabelFn, AXIS, GRID};
 use crate::numfmt::Locale;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
+use bo_model::sheet::ChartColor;
 use bo_render::{Command, GradientStop, Paint, PathSeg, Rgba, Stroke};
 
 /// EMU per point.
 const EMU_PT: f64 = 12_700.0;
+
+/// The line around the parts of an extended chart.
+#[derive(Clone)]
+pub(crate) enum PartLine {
+    None,
+    /// A colour, which may be made of that of the part itself, and a width in points.
+    Of(Tone, f64),
+}
+
+impl PartLine {
+    /// The line of colour `c` (`None` = no line), `w` EMU wide.
+    pub(crate) fn told(c: Option<&ChartColor>, w: u32, color: &ColorFn<'_>) -> PartLine {
+        let w = (f64::from(w) / EMU_PT).clamp(0.0, 12.0);
+        c.map_or(PartLine::None, |c| PartLine::Of(Tone::new(c, color), w))
+    }
+
+    /// The colour and the width around a part filled with `fill`.
+    pub(crate) fn around(&self, fill: Rgba) -> Option<(Rgba, f64)> {
+        match self {
+            PartLine::None => None,
+            PartLine::Of(c, w) => Some((c.on(fill), *w)),
+        }
+    }
+}
 
 /// The look of one chart.
 #[derive(Clone)]
@@ -16,6 +42,14 @@ pub(crate) struct Look {
     pub fill: SeriesFill,
     pub outline: Option<Rgba>,
     pub outline_w: f64,
+    /// The line around the parts of an extended chart ([`ChartFormat::part_line`]).
+    pub part_line: PartLine,
+    /// What the style part of an extended chart says.
+    pub ex: Option<Box<ExStyle>>,
+    /// Series of an extended chart that have a fill of their own, which goes before the style part.
+    pub plain: Vec<bool>,
+    /// The parts of the chart are boxes.
+    pub boxes: bool,
     pub line_w: f64,
     pub markers: bool,
     pub shadow: bool,
@@ -58,6 +92,8 @@ pub(crate) struct Look {
     pub page: bool,
     /// On a slide.
     pub slide: bool,
+    /// The plot starts no further left (beside the names of a data table).
+    pub plot_left: f64,
     /// The places of a date axis (§21.2.2.39).
     pub dates: Option<super::date_axis::Dates>,
 }
@@ -73,6 +109,10 @@ impl Look {
             } else {
                 f64::from(f.outline_w) / EMU_PT
             },
+            part_line: PartLine::None,
+            ex: None,
+            plain: Vec::new(),
+            boxes: false,
             line_w: f
                 .line_w
                 .map_or(2.0, |w| (f64::from(w) / EMU_PT).clamp(0.25, 12.0)),
@@ -106,6 +146,7 @@ impl Look {
             classic: false,
             page: false,
             slide: false,
+            plot_left: 0.0,
             dates: None,
         }
     }
@@ -160,15 +201,64 @@ impl Look {
 
     /// The parts an extended chart ([MS-ODRAWXML] chartex: waterfall, funnel, treemap…)
     /// says nothing about: a white area in a light frame in documents and on sheets; 9 pt text and a
-    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high).
-    pub(crate) fn extended(&mut self, f: &ChartFormat, framed: bool) {
+    /// 14 pt title everywhere (measured on slides with charts 288 and 378 pt high). The text is a
+    /// 65 % tint of the theme's text colour (#595959), lines and frame are one of 15 % (#D9D9D9) and
+    /// .75 pt wide, on sheets and on slides alike.
+    ///
+    /// Where the file has a style part, that says all of this.
+    pub(crate) fn extended(
+        &mut self,
+        f: &ChartFormat,
+        (framed, tree): (bool, bool),
+        color: &ColorFn<'_>,
+    ) {
+        let own = f
+            .part_line
+            .as_ref()
+            .map(|(c, w)| PartLine::told(c.as_ref(), *w, color));
+        if let Some(s) = &f.part_style {
+            let ex = ExStyle::new(s, self.font, color);
+            self.part_line = ex_style::part_line(own, s, color);
+            self.title_font
+                .get_or_insert(ex_style::size(Some(&ex), Words::Title, 14.0));
+            self.font.get_or_insert(9.0);
+            if self.chart_line.is_none() && !f.chart_no_line {
+                if let Some((c, w)) = ex.area_line {
+                    self.chart_line = Some(c);
+                    self.frame_w = w;
+                }
+            }
+            if let Some((c, w)) = ex.axis() {
+                self.axis.get_or_insert(c);
+                self.axis_w = Some(w);
+            }
+            self.ex = Some(Box::new(ex));
+            return;
+        }
+        // What a new chart has.
+        self.part_line = own.unwrap_or(if tree {
+            PartLine::Of(Tone::Fixed(Rgba(255, 255, 255, 255)), 1.5)
+        } else {
+            PartLine::None
+        });
+        let grey = |part: i32| {
+            let mods = vec![
+                ("lumMod".to_owned(), part * 1_000),
+                ("lumOff".to_owned(), (100 - part) * 1_000),
+            ];
+            color(Some(&ChartColor::SchemeMod("tx1".into(), mods)), 0)
+        };
+        let light = grey(15);
+        self.text.get_or_insert_with(|| grey(65));
+        self.grid.get_or_insert(light);
+        self.axis.get_or_insert(light);
         if framed {
             if !f.chart_no_fill {
                 self.chart_fill.get_or_insert(Rgba(255, 255, 255, 255));
             }
             if !f.chart_no_line && self.chart_line.is_none() {
-                self.chart_line = Some(Rgba(0xC8, 0xCD, 0xD3, 255));
-                self.frame_w = 0.5;
+                self.chart_line = Some(light);
+                self.frame_w = 0.75;
             }
         }
         let font = *self.font.get_or_insert(9.0);

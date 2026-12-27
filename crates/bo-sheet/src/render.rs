@@ -1243,6 +1243,8 @@ impl Renderer<'_> {
         });
         let regular = self.fonts.resolve(&name, false, false);
         let bold = self.fonts.resolve(&name, true, false).or(regular);
+        let mut plain = |b| self.fonts.resolve(crate::chart::PLAIN_FACE, b, false);
+        let plain = [plain(false).or(regular), plain(true).or(bold)];
         let locale = self.opts.locale;
         {
             let fonts = &mut *self.fonts;
@@ -1251,15 +1253,28 @@ impl Renderer<'_> {
                              align: crate::chart::Align,
                              size: f64,
                              color: Rgba,
+                             pen: crate::chart::Pen,
                              out: &mut Vec<Command>| {
-                let face = if crate::chart::is_bold_title(chart, text, align, size) {
+                let heavy = pen.bold;
+                let spacing = pen.spacing as f32;
+                let face = if crate::chart::is_plain_title(chart, text, align, size) {
+                    plain[usize::from(heavy)]
+                } else if heavy {
                     bold
                 } else {
                     regular
                 };
                 let Some(face) = face else { return };
                 let size32 = size as f32;
-                let width = f64::from(fonts.measure(face, text, size32));
+                let kern = crate::chart::is_kerned(chart, size);
+                let mut width = 0f32;
+                for (range, fid) in fonts.itemize(face, text) {
+                    let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
+                    let shaped = fonts.shape_kern(fid, &text[range], kern);
+                    width += shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() * fscale;
+                    width += spacing * shaped.len() as f32;
+                }
+                let width = f64::from(width);
                 let info = fonts.info(face).clone();
                 let upem = f64::from(info.units_per_em.max(1));
                 let asc = f64::from(info.ascender) * size / upem;
@@ -1275,7 +1290,7 @@ impl Renderer<'_> {
                 for (range, fid) in fonts.itemize(face, text) {
                     let part = &text[range];
                     let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
-                    let shaped = fonts.shape(fid, part);
+                    let shaped = fonts.shape_kern(fid, part, kern);
                     let start = gx;
                     let glyphs: Vec<Glyph> = shaped
                         .iter()
@@ -1286,7 +1301,7 @@ impl Renderer<'_> {
                                 -(g.y_offset as f32) * fscale,
                                 g.cluster,
                             );
-                            gx += g.x_advance as f32 * fscale;
+                            gx += g.x_advance as f32 * fscale + spacing;
                             gl
                         })
                         .collect();
@@ -1304,7 +1319,7 @@ impl Renderer<'_> {
                     x_run = x + f64::from(gx);
                 }
             };
-            crate::chart::draw_chart(
+            crate::chart::draw_chart_pen(
                 self.wb, self.sheet, chart, w, h, &locale, &mut label, &mut cmds,
             );
         }

@@ -682,6 +682,53 @@ fn band_part(pts: &[(P3, f64)], lo: f64, hi: f64) -> Vec<(P3, f64)> {
     half(&half(pts, lo, true), hi, false)
 }
 
+/// The lines of a cell of a surface without areas (§21.2.2.227 wireframe) and their bands: its
+/// `sides`, each part in the band it is in, and the lines where one band meets the next, in the
+/// colour of the lower one. The fold between the `halves` is no line (read off the reference app).
+fn wires<'a, I: Iterator<Item = (usize, &'a [f64])>>(
+    sides: &[[(P3, f64); 2]; 4],
+    halves: &[[(P3, f64); 3]; 2],
+    bands: impl Fn() -> I,
+) -> Vec<(Vec<P3>, usize)> {
+    let mut out = Vec::new();
+    for side in sides {
+        if side[0].1 == side[1].1 {
+            // A level side is in the band above it.
+            let v = side[0].1;
+            let band = bands().filter(|(_, w)| w[0] <= v && v <= w[1]).last();
+            out.extend(band.map(|(k, _)| (vec![side[0].0, side[1].0], k)));
+            continue;
+        }
+        for (k, w) in bands() {
+            let part = band_part(side, w[0], w[1]);
+            let (Some(p), Some(q)) = (
+                part.iter().min_by(|a, b| a.1.total_cmp(&b.1)),
+                part.iter().max_by(|a, b| a.1.total_cmp(&b.1)),
+            ) else {
+                continue;
+            };
+            if p.1 < q.1 {
+                out.push((vec![p.0, q.0], k));
+            }
+        }
+    }
+    for half in halves {
+        for (k, w) in bands() {
+            let part = band_part(half, w[0], w[1]);
+            if part.iter().all(|p| p.1 == w[1]) {
+                continue;
+            }
+            for i in 0..part.len() {
+                let (p, q) = (part[i], part[(i + 1) % part.len()]);
+                if p.1 == w[1] && q.1 == w[1] && p.0 != q.0 {
+                    out.push((vec![p.0, q.0], k));
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Draws a 3-D chart group `plot` with its series `ss` into `area`; `bands` is the scale of a surface
 /// ([`surface_scale`]).
 #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
@@ -725,7 +772,6 @@ pub(super) fn draw(
     // Lines, areas and surfaces from the first category to the last (§21.2.2.32 `midCat`).
     let edges = n > 1
         && match plot.kind {
-            ChartKind::Surface => true,
             ChartKind::Bar => false,
             _ => chart_axes.val.cross_mid,
         };
@@ -865,14 +911,17 @@ pub(super) fn draw(
         let level = !horizontal && cat_labels && n > 1 && slot > (z.1 - a.1).abs();
         level.then(|| cat_axis::set(&cats, (slot - 0.4 * font).max(1.0), b - t, font, label))
     };
-    for _ in 0..2 {
+    for turn in 0..2 {
         names = turned(&cam, label);
         if let Some(n) = &names {
             let more = n.below - auto_layout::labels_below(font);
             area = lay(&scale, level + more, label);
             (cam, height, depth) = set_up(area);
         }
-        if bands.is_none() {
+        // The unit is that of walls over names on one line (measured: tenths on a wall of 124 pt over
+        // names on two, with 10 pt labels).
+        if bands.is_none() && turn == 0 {
+            (cam, height, _) = set_up(lay(&scale, level, label));
             let (a, z) = if horizontal {
                 (cam.at([0.0; 3]), cam.at([height, 0.0, 0.0]))
             } else {
@@ -980,6 +1029,35 @@ pub(super) fn draw(
             edge.push(at([x_open, base, z_far]));
         }
         out.push(line(&edge, AXIS, 0.75));
+    }
+    // The line of the value axis at the edge of the wall, and the tick marks of both.
+    let val_line =
+        !chart_axes.val.deleted && chart_axes.val.line.unwrap_or(look.axis_auto) && !top_view;
+    if val_line {
+        let foot = |v: f64| {
+            if horizontal {
+                cam.at([v, 0.0, z_near])
+            } else {
+                cam.at([x_wall, v, z_near])
+            }
+        };
+        out.push(line(&[foot(0.0), foot(height)], AXIS, 0.75));
+        let inward = if horizontal || !at_left { -1.0 } else { 1.0 };
+        for tv in scale.ticks() {
+            let kind = elements::major_tick(&chart_axes.val);
+            let len = elements::tick_len(false, font);
+            let spot = foot(scale.frac(tv) * height);
+            elements::tick(kind, spot, horizontal, inward, len, out);
+        }
+    }
+    if look.axis_auto && !chart_axes.cat.deleted && chart_axes.cat.line.unwrap_or(true) {
+        for i in 0..=n {
+            let kind = elements::major_tick(&chart_axes.cat);
+            let len = elements::tick_len(false, font);
+            let spot = at([i as f64, if horizontal { 0.0 } else { base }, z_near]);
+            let inward = if horizontal && at_left { 1.0 } else { -1.0 };
+            elements::tick(kind, spot, !horizontal, inward, len, out);
+        }
     }
     // Objects.
     let mut objs: Vec<Solid> = Vec::new();
@@ -1212,16 +1290,23 @@ pub(super) fn draw(
                         [[a, c, e], [c, d, e]]
                     };
                     let mut faces = Vec::new();
-                    for part in &halves {
-                        for (k, w) in ticks.windows(2).enumerate() {
-                            let pts = band_part(part, w[0], w[1]);
-                            if pts.len() < 3 {
-                                continue;
-                            }
-                            let mut f =
-                                Face::open(pts.iter().map(|p| p.0).collect(), color(None, k));
-                            f.wire = plot.flag;
+                    let bands = || ticks.windows(2).enumerate();
+                    if plot.flag {
+                        let sides = [[a, c], [c, d], [d, e], [e, a]];
+                        for (line, k) in wires(&sides, &halves, bands) {
+                            let mut f = Face::open(line, color(None, k));
+                            f.wire = true;
                             faces.push(f);
+                        }
+                    } else {
+                        for (part, (k, w)) in
+                            halves.iter().flat_map(|p| bands().map(move |b| (p, b)))
+                        {
+                            let pts = band_part(part, w[0], w[1]);
+                            if pts.len() >= 3 {
+                                let pts = pts.iter().map(|p| p.0).collect();
+                                faces.push(Face::open(pts, color(None, k)));
+                            }
                         }
                     }
                     objs.push(Solid {
@@ -1263,13 +1348,20 @@ pub(super) fn draw(
         }
     }
     if rows > 1 && !horizontal {
-        for (j, s) in ss.iter().enumerate() {
+        let foot = |j: usize| {
             let z = if plot.kind == ChartKind::Surface {
                 j as f64 * depth / (rows - 1) as f64
             } else {
                 (j as f64 + 0.5) * rd
             };
-            let (x, y) = at([x_open, 0.0, z]);
+            at([x_open, 0.0, z])
+        };
+        // Names that stand close are left out. Measured on 40 surfaces of 8 to 12.5 pt letters: the
+        // reference app decides between 1.5 and 2 em, mostly as if at 1.75.
+        let pitch = (foot(1).1 - foot(0).1).abs().max(1e-6);
+        let every = (1.75 * font / pitch).ceil().clamp(1.0, 1e6) as usize;
+        for (j, s) in ss.iter().enumerate().step_by(every) {
+            let (x, y) = foot(j);
             let gap = 0.9 * font;
             let (r, side) = if at_left {
                 ([x + gap, y - font, x + font * 14.0, y + font], Align::Left)
@@ -1471,6 +1563,7 @@ mod tests {
     fn ser(vals: &[f64]) -> Ser {
         Ser {
             marks: Vec::new(),
+            own: std::collections::HashMap::new(),
             name: "S".into(),
             cats: (1..=vals.len()).map(|i| format!("C{i}")).collect(),
             vals: vals.iter().map(|v| Some(*v)).collect(),

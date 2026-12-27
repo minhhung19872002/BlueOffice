@@ -874,6 +874,8 @@ impl Shell {
                         there.html.as_deref(),
                         there.text,
                     );
+                    // Moved cells are not pasted again.
+                    redraw |= self.handle_requests();
                 }
                 Request::New => spawn_self(None),
                 Request::Open => {
@@ -997,6 +999,7 @@ impl Handler for Shell {
     fn created(&mut self, hwnd: isize, width: u32, height: u32, scale: f32) -> Result<(), String> {
         refresh_text_scale();
         self.hwnd = hwnd;
+        (self.view.view_mut()).set_cut_link(Box::new(crate::sheet_cut::Windows(hwnd)));
         let device = Device::new()?;
         if let Some(f) = self.perf.as_mut() {
             let _ = writeln!(f, r#"{{"input":"driver","name":"{:?}"}}"#, device.driver());
@@ -1113,6 +1116,21 @@ impl Handler for Shell {
             });
             p.handle += start.elapsed();
             p.count += 1;
+        }
+    }
+
+    fn message(&mut self, kind: usize, data: &str) -> bool {
+        use crate::sheet_cut::{taken, HELD, TAKEN};
+        match kind {
+            HELD => self.view.view_mut().cut_held(data),
+            TAKEN => {
+                let Some((name, place)) = taken(data) else {
+                    return false;
+                };
+                self.dirty = true;
+                self.view.cut_taken(&name, &place)
+            }
+            _ => false,
         }
     }
 

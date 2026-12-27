@@ -164,12 +164,12 @@ fn formulas_become_links_to_the_source() {
     b.undo().unwrap();
     let wb = b.workbook().unwrap();
     assert!(wb.sheets[0].cells.is_empty() && wb.defined_names.is_empty());
-    assert!(wb.external_links.is_empty());
+    assert_eq!(wb.external_links.len(), 0);
     assert_eq!(b.history_len(), before);
     // The copied cells are still there, for other kinds of paste too.
     paste(&mut b, "A1", &json!({ "mode": "values" }));
     assert_eq!(input(&b, "B4"), "15");
-    assert!(b.workbook().unwrap().external_links.is_empty());
+    assert_eq!(b.workbook().unwrap().external_links.len(), 0);
     run(
         &mut b,
         &json!({ "cmd": "pasteAspect", "sheet": 0, "row": 0, "col": 5, "aspect": "link" }),
@@ -285,7 +285,7 @@ fn a_whole_table_is_a_table_in_the_other_workbook() {
     // The first one has its name, the next one another.
     assert_eq!(ws.tables[0].name, name);
     assert_ne!(ws.tables[1].name, name);
-    assert!(b.workbook().unwrap().external_links.is_empty());
+    assert_eq!(b.workbook().unwrap().external_links.len(), 0);
 }
 
 #[test]

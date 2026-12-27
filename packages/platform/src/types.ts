@@ -300,6 +300,8 @@ export interface FormatState {
   style: string | null;
   bullets: boolean;
   numbering: boolean;
+  /** List level of the paragraph (zero-based), in a list. */
+  listLevel?: number;
   canUndo: boolean;
   canRedo: boolean;
   /** Effective paragraph indents and spacing (twips); `firstLine` < 0 = hanging. */
@@ -421,6 +423,8 @@ export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' |
 
 /** The table holding the caret (mirrors `bo_edit::TableState`). */
 export interface TableState {
+  /** Diagonals of the caret's cell (§17.4.80 tl2br, §17.4.79 tr2bl), when it has one. */
+  cellDiagonals?: [object | null, object | null];
   rows: number;
   cols: number;
   row: number;
@@ -764,8 +768,8 @@ export interface DocStyleEntry {
   };
 }
 
-/** Paste modes of BlueDoc: `link` pastes a URL / e-mail address as a hyperlink. */
-export type DocPasteMode = 'keep' | 'merge' | 'text' | 'link';
+/** Paste modes of BlueDoc: `styles` takes this document's definition of styles both have, `link` pastes a URL / e-mail address as a hyperlink. */
+export type DocPasteMode = 'keep' | 'styles' | 'merge' | 'text' | 'link';
 
 export interface FindOptions {
   matchCase?: boolean;
@@ -825,6 +829,8 @@ export type CharFormat =
 export type ParaFormat =
   | { kind: 'align'; align: Alignment }
   | { kind: 'increaseIndent' | 'decreaseIndent' | 'bullets' | 'numbering' | 'clear' | 'reset' }
+  /** §17.9.3 ilvl of the listed paragraphs (0–8); null takes them out of the list. */
+  | { kind: 'listLevel'; level: number | null }
   | { kind: 'lineSpacing'; value: number }
   | { kind: 'lineSpacingRule'; rule: LineRule; value: number }
   | {
@@ -1215,6 +1221,9 @@ export type EditCommand =
       replaceFormat?: FindFormat;
     }
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
+  /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
+   * `html` of the same copy with the pictures it only names filled in. */
+  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -1271,6 +1280,13 @@ export type EditCommand =
   | { cmd: 'mathStructures'; gallery: string }
   /** Insert a structure (`MathStructureItem.id`) into the equation, or as a new one. */
   | { cmd: 'mathStructure'; id: string }
+  /** The equation settings of the document, in `mathOptions`. */
+  | { cmd: 'mathOptions' }
+  | { cmd: 'setMathOptions'; settings: MathSettings; autoBuild: boolean }
+  /** A new equation that shows `prompt` until something is typed; in an equation: leave it. */
+  | { cmd: 'mathNew'; prompt: string }
+  /** Select the whole equation the caret is in. */
+  | { cmd: 'mathSelect' }
   /** What is typed next in the equation is ordinary text. */
   | { cmd: 'mathText'; on: boolean }
   /** The linear form is LaTeX rather than UnicodeMath. */
@@ -1282,6 +1298,8 @@ export type EditCommand =
   | { cmd: 'grammarIgnore'; rule: string; text: string }
   /** End the editing of a shape's text; the shape stays selected. */
   | { cmd: 'closeTextBox' }
+  /** Opens the text of the shape at this anchor, the caret at its end. */
+  | { cmd: 'editTextBox'; para: number; at: number }
   | { cmd: 'closeHeaderFooter' | 'notes' | 'clearFormatting' | 'fontList' | 'styleList' }
   | { cmd: 'pickFormat' | 'applyFormat' | 'cancelFormat' }
   | { cmd: 'insertField'; instr: string }
@@ -1771,6 +1789,8 @@ export interface ClipPayload {
   internal: string;
   /** Picture of the copied content as laid out (PNG, base64; paste as picture). */
   png?: string;
+  /** Rich Text Format, base64 (`clipForms`). */
+  rtf?: string;
 }
 
 /**
@@ -1964,6 +1984,34 @@ export interface EquationPicture {
   empty?: [number, number, number, number][];
 }
 
+type LimitsAt = 'subSup' | 'undOvr';
+
+/** Document-wide equation settings (ECMA-376 Part 1, §22.1.2.62 mathPr); lengths in twips. */
+export interface MathSettings {
+  font: string;
+  breakBin: 'before' | 'after' | 'repeat';
+  breakBinSub: '--' | '+-' | '-+';
+  /** Fractions in fractions of display equations are smaller. */
+  smallFrac: boolean;
+  /** Margins and justification below apply. */
+  displayDefaults: boolean;
+  leftMargin: number;
+  rightMargin: number;
+  justify: EquationJustify;
+  wrapIndent: number;
+  wrapRight: boolean;
+  intLimits: LimitsAt;
+  naryLimits: LimitsAt;
+}
+
+export interface MathOptions {
+  settings: MathSettings;
+  /** Typed equations are built up at a space. */
+  autoBuild: boolean;
+  /** Math fonts to choose from. */
+  fonts: string[];
+}
+
 /** A titled part of a gallery of the Equation tab (`mathStructures`). */
 export interface MathSection {
   id: string;
@@ -2020,6 +2068,10 @@ export interface EditResult {
   highlights?: SelRect[];
   count?: number;
   clip?: ClipPayload;
+  /** `paste` brought content copied in another document. */
+  pastedOther?: boolean;
+  /** Objects `paste` left out, because what they show did not come along. */
+  leftOut?: number;
   error?: string;
   /** `exportFile`: the file, base64. */
   file?: string;
@@ -2089,6 +2141,8 @@ export interface EditResult {
   protection?: ProtectionInfo;
   /** The gallery of `mathStructures`. */
   structures?: MathSection[];
+  /** The equation settings of the document (`mathOptions`). */
+  mathOptions?: MathOptions;
   /** Equation templates (`equationTemplates`). */
   templates?: EquationTemplate[];
   /** Current AutoCorrect options (`autoCorrect`). */

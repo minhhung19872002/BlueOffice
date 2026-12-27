@@ -46,7 +46,7 @@ pub(crate) fn insert_rows() -> (Vec<Row>, Vec<usize>) {
                 "org9.insertScanner",
                 "pdfEditor9.fromScanner",
                 Some("scanner"),
-                true,
+                false,
             ),
             (
                 "org9.insertClipboard",
@@ -197,7 +197,7 @@ impl EditorWindow {
                 self.clip_insert9 = true;
                 self.push(ReaderRequest::Command("host.clipboardImage".into()));
             }
-            "org9.insertFolder" | "org9.insertWeb" | "org9.insertScanner" | "org9.intoFile" => {}
+            "org9.insertFolder" | "org9.insertWeb" | "org9.intoFile" => {}
             _ => return false,
         }
         true

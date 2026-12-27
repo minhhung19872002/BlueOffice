@@ -1745,6 +1745,55 @@ pub fn file_dialog_in(
 }
 
 /// Show the system's open dialog for several files; the chosen ones, none when cancelled.
+/// The system's own window to choose a scanner and scan; the pictures land in `folder`. False
+/// when there is no scanner.
+#[allow(dead_code)] // BlueEditor only.
+pub fn scan(hwnd: isize, folder: &std::path::Path) -> Result<bool, String> {
+    use windows::core::BSTR;
+    use windows::Win32::Devices::ImageAcquisition::{IWiaDevMgr2, WiaDevMgr2};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_LOCAL_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    // wiadef.h: no scanner is there, or none is on.
+    const NO_DEVICE: u32 = 0x8021_0015;
+    const OFFLINE: u32 = 0x8021_0005;
+    let folder = BSTR::from(folder.to_string_lossy().as_ref());
+    let (mut count, mut paths, mut item) = (0i32, std::ptr::null_mut::<BSTR>(), None);
+    // SAFETY: plain COM on the window's own thread; the out pointers are locals that outlive the
+    // call, and the array of paths is ours to free, each string and then the array.
+    let r = unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let r = CoCreateInstance::<_, IWiaDevMgr2>(&WiaDevMgr2, None, CLSCTX_LOCAL_SERVER)
+            .and_then(|m| {
+                m.GetImageDlg(
+                    0,
+                    &BSTR::new(),
+                    HWND(hwnd as *mut _),
+                    &folder,
+                    &BSTR::from("Scan"),
+                    &raw mut count,
+                    &raw mut paths,
+                    &raw mut item,
+                )
+            });
+        if !paths.is_null() {
+            for i in 0..usize::try_from(count).unwrap_or(0) {
+                drop(std::ptr::read(paths.add(i)));
+            }
+            CoTaskMemFree(Some(paths.cast_const().cast()));
+        }
+        r
+    };
+    drop(item);
+    match r {
+        Ok(()) => Ok(true),
+        Err(e) if [NO_DEVICE, OFFLINE].contains(&(e.code().0 as u32)) => Ok(false),
+        Err(e) => Err(e.message()),
+    }
+}
+
 #[allow(dead_code)] // BlueReader / BlueEditor only.
 pub fn files_dialog(filters: &[(&str, &str)]) -> Vec<std::path::PathBuf> {
     use windows::Win32::System::Com::{

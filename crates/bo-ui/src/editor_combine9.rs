@@ -106,7 +106,7 @@ pub(crate) fn ribbon_items() -> Vec<(&'static str, Kind)> {
 }
 
 /// Commands of the contextual tab that are shown but not offered.
-pub(crate) const DIMMED: [&str; 2] = ["comb9.addWeb", "comb9.addScanner"];
+pub(crate) const DIMMED: [&str; 1] = ["comb9.addWeb"];
 
 /// Label keys of the Settings menu's options (the reference's three toggles).
 pub(crate) const OPTIONS: [&str; 3] = [

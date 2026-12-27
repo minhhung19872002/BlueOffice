@@ -97,6 +97,9 @@ pub(super) fn regroupable(
     (left.len() > 1).then_some(left)
 }
 
+/// A site of a shape a connector can be glued to (shape, index), and where it lies.
+type Site = (Option<(u32, u32)>, (f64, f64));
+
 fn reroute_selected(tx: &mut Tx<'_>, sel: &SlideSel) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let mut changes = Vec::new();
@@ -109,7 +112,7 @@ fn reroute_selected(tx: &mut Tx<'_>, sel: &SlideSel) -> R<()> {
         };
         let now = connect::ends(p, x);
         // The sites of the shape at each end; a loose end stays where it is.
-        let choices: Vec<Vec<(Option<(u32, u32)>, (f64, f64))>> = (0..2)
+        let choices: Vec<Vec<Site>> = (0..2)
             .map(|e| {
                 let of = connect::cxn_ref(c, e).and_then(|(id, _)| {
                     let q = find(&placed, id)?;
@@ -132,10 +135,7 @@ fn reroute_selected(tx: &mut Tx<'_>, sel: &SlideSel) -> R<()> {
             .iter()
             .flat_map(|a| choices[1].iter().map(move |b| (a, b)))
             .min_by(|l, r| {
-                let d = |(a, b): &(
-                    &(Option<(u32, u32)>, (f64, f64)),
-                    &(Option<(u32, u32)>, (f64, f64)),
-                )| (a.1 .0 - b.1 .0).hypot(a.1 .1 - b.1 .1);
+                let d = |(a, b): &(&Site, &Site)| (a.1 .0 - b.1 .0).hypot(a.1 .1 - b.1 .1);
                 d(l).total_cmp(&d(r))
             });
         if let Some((a, b)) = best {

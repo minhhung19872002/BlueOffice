@@ -236,6 +236,7 @@ import {
   CommandRegistry,
   FileBackstage,
   useLeave,
+  useRecovery,
   useWindowTools,
   FileProtectionUi,
   ProtectionStatus,
@@ -379,6 +380,7 @@ import {
   tableAt,
   useTables,
 } from './tableDesign';
+import { nameOf, useRangeNames } from './rangeNames';
 import {
   FrameOptionsDialog,
   InsertFramesDialog,
@@ -1144,6 +1146,7 @@ function SheetEditorInner({
   const sparkGroup = groupAt(sparklines, selection.active.row, selection.active.col);
   // Table of the active cell (SHEET-TABLE-001): the Table Design contextual tab.
   const tables = useTables(host, sheet, revision);
+  const rangeNames = useRangeNames(host, revision);
   const activeTable = tableAt(tables, selection.active.row, selection.active.col);
   const manualBreaks = info?.sheets[sheet]?.manualBreaks ?? false;
   const tableAuto = useMemo(
@@ -1573,10 +1576,13 @@ function SheetEditorInner({
   // The commands are made before the question is: they reach it through this holder.
   const [leaving] = useState(() => {
     let ask: () => Promise<boolean> = () => Promise.resolve(true);
+    let close: () => Promise<void> = () => Promise.resolve();
     return {
       ask: () => ask(),
-      use: (question: typeof ask) => {
+      close: () => close(),
+      use: (question: typeof ask, end: typeof close) => {
         ask = question;
+        close = end;
       },
     };
   });
@@ -3726,13 +3732,33 @@ function SheetEditorInner({
   );
 
   /** The workbook was written: the name chosen in the file dialog, and where it is. */
+  // Recovery copies: this one goes once the workbook is saved.
+  const recovery = useRecovery(
+    platform,
+    t,
+    { prefix: 'bluesheet.autosave', ext: 'xlsx' },
+    {
+      name: saveName(fileName.replace(/\.[^.]+$/, ''), info?.variant, 'xlsx'),
+      changed: () => saveState.changes.changed,
+      bytes: async () => {
+        if (!host) throw new Error('no workbook');
+        return host.save('xlsx', sheet);
+      },
+      mayLeave: leaving.ask,
+      // As the workbook it was, a template included.
+      open: (file) => openFile(file, undefined, true),
+      fail,
+    },
+  );
+  const dropCopy = recovery.saved;
   const showSaved = useCallback(
     (saved: SavedFile) => {
       setFileName(saved.name);
       platform.window.setTitle(`${saved.name} — ${t('app.sheet')}`);
       setStatus(t(savedMessage(saved, 'sheetEditor.saved'), { name: saved.path }));
+      return dropCopy();
     },
-    [platform, t],
+    [platform, t, dropCopy],
   );
 
   /** Names of `lost` parts for a sentence. */
@@ -3767,7 +3793,7 @@ function SheetEditorInner({
           );
           if (saved) {
             saveState.saved(true);
-            showSaved(saved);
+            await showSaved(saved);
           }
           return;
         }
@@ -3785,7 +3811,7 @@ function SheetEditorInner({
         );
         if (saved) {
           saveState.saved(false);
-          showSaved(saved);
+          await showSaved(saved);
         }
       } catch (e) {
         fail(e);
@@ -3974,10 +4000,16 @@ function SheetEditorInner({
       );
       if (saved) {
         saveState.saved(ods);
-        showSaved(saved);
+        await showSaved(saved);
       }
     };
     add('file.save', (s) => saveOrAsk(() => saveWorkbook(s)), { shortcut: 'Ctrl+S', ...has });
+    if (platform.window.closeDocument) {
+      add('file.close', () => leaving.close(), {
+        ...(platform.kind === 'desktop' ? { shortcut: 'Ctrl+W' } : {}),
+        ...has,
+      });
+    }
     // Save as: the file type first.
     add('file.saveAs', async () => setSaveAsType(true), { shortcut: 'Ctrl+Shift+S', ...has });
     add(
@@ -6146,9 +6178,14 @@ function SheetEditorInner({
     save: async () => {
       if (state && !entry.settle()) await registry.execute('file.save', state);
     },
+    discard: recovery.drop,
+    keep: async () => {
+      await entry.settle()?.();
+      await recovery.keep();
+    },
   });
   useEffect(() => {
-    leaving.use(leave.mayLeave);
+    leaving.use(leave.mayLeave, leave.close);
   });
   // The File screen (CORE-UI-002).
   const [backstage, setBackstage] = useState(false);
@@ -8338,7 +8375,6 @@ function SheetEditorInner({
             api: smartApi,
             labels: smartArtDesignLabels(t).design,
             mk: (id, label, icon, size) => item(id, label, icon, size),
-            enabled: (id) => !!state && registry.isEnabled(id, state),
           }),
           {
             id: 'smartartEdit',
@@ -8545,18 +8581,25 @@ function SheetEditorInner({
   ];
 
   const r = rangeOf(selection);
-  /** The Name Box: the selected object, the size of a range being dragged, else the active cell. */
   const pageSelection = useMemo(
     () => ({ active: selection.active, range: rangeOf(selection) }),
     [selection],
   );
+  /**
+   * The Name Box: the selected object, the size of a range being dragged, the name of the
+   * selected cells, else the active cell.
+   */
   const boxName =
     windowHidden || picks.length > 1
       ? ''
       : (shapeSel.name ??
         (dragSelecting && !isOneCell(r, merges)
           ? `${r.r1 - r.r0 + 1}R x ${r.c1 - r.c0 + 1}C`
-          : a1(selection.active)));
+          : (nameOf(rangeNames, sheet, r) ??
+            (isOneCell(r, merges)
+              ? nameOf(rangeNames, sheet, { ...r, r1: r.r0, c1: r.c0 })
+              : null) ??
+            a1(selection.active))));
   const statCells = allRanges.reduce((n, x) => n + (isOneCell(x, merges) ? 1 : cellsOf(x)), 0);
   const shownStats =
     statCells > 1 && stats && stats.key === statsKeyOf(sheet, allRanges, revision) ? stats : null;
@@ -8859,7 +8902,9 @@ function SheetEditorInner({
           platform.files.openPath
             ? (path) =>
                 void platform.files.openPath?.(path).then(
-                  (f) => openFile(f),
+                  async (f) => {
+                    if (await leave.mayLeave()) await openFile(f);
+                  },
                   (e: unknown) => fail(e),
                 )
             : undefined
@@ -9025,6 +9070,7 @@ function SheetEditorInner({
           {barExpanded ? '▴' : '▾'}
         </button>
       </div>
+      {recovery.bar}
       {macroBanner && (
         <MacroBanner
           inline

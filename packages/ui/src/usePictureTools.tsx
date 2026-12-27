@@ -208,7 +208,7 @@ export function usePictureTools(host: PictureToolsHost): {
   const fxKey = JSON.stringify(info?.fx ?? null);
   const load = useCallback(
     async (presets: PictureFxValue[]) => {
-      const r = await hostRef.current.run({ cmd: 'picturePreviews', presets, size: 96 });
+      const r = await hostRef.current.run({ cmd: 'picturePreviews', presets, size: 128 });
       return r?.picture?.previews ?? null;
     },
     // A new picture or new adjustments give new previews.

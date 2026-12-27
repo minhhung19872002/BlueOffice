@@ -4340,6 +4340,11 @@ export interface WindowManager {
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /**
+   * File › Close, after the question about unsaved changes: the window goes when others are
+   * open, else it stays without a document. Set by the shell; absent where a host decides.
+   */
+  closeDocument?(): Promise<void>;
   /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
   readonly leave?: import('./unsaved').LeaveGuard;
   /**
@@ -4614,8 +4619,11 @@ export type UpdateStatus =
 /** Application updates (desktop only). */
 export interface UpdateService {
   check(): Promise<UpdateStatus>;
-  /** Downloads, verifies and installs the announced update, then restarts the app. */
-  install(): Promise<void>;
+  /**
+   * Downloads and verifies the announced update, asks every window about unsaved changes,
+   * installs and restarts the app. `false`: a window stays open, nothing was installed.
+   */
+  install(): Promise<boolean>;
 }
 
 /**

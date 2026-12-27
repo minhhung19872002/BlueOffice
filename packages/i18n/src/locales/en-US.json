@@ -702,6 +702,7 @@
       "recoverUnsaved": "Recover unsaved documents",
       "open": "Open file",
       "openSample": "Sample document",
+      "close": "Close",
       "exportPdf": "Export PDF",
       "print": "Print",
       "new": "New",
@@ -4361,6 +4362,8 @@
       "hint": "One item per line; Tab to demote, Shift+Tab to promote.",
       "sampleItem": "Item {{n}}",
       "design": {
+        "addBullet": "Add bullet",
+        "convert": "Convert",
         "create": "Create diagram",
         "layouts": "Layouts",
         "styles": "Diagram styles",
@@ -5958,7 +5961,8 @@
     "failed": "Could not check for updates: {{message}}",
     "notConfigured": "This installation has no update server configured.",
     "disabled": "This build has no automatic updates.",
-    "installFailed": "Could not install the update: {{message}}"
+    "installFailed": "Could not install the update: {{message}}",
+    "postponed": "The update was not installed: a window with unsaved changes stayed open."
   },
   "spell": {
     "title": "Spelling",
@@ -7657,6 +7661,7 @@
     }
   },
   "pictureTools": {
+    "tone": "Color Tone",
     "tab": "Picture tools",
     "groupAdjust": "Adjust",
     "groupSize": "Size",
@@ -7716,6 +7721,7 @@
     "kept": "{{percent}}% of the picture kept; the purple areas will be removed",
     "bgCanvas": "Preview: draw on the picture to mark areas; arrow keys move the cursor, Space marks at the cursor",
     "preset": {
+      "tone": "Temperature: {{n}} K",
       "sharp": {
         "soften50": "Soften 50%",
         "soften25": "Soften 25%",
@@ -7911,6 +7917,17 @@
     }
   },
   "slideMedia": {
+    "play": "Play",
+    "stop": "Stop",
+    "fadeDuration": "Fade Duration",
+    "videoOptions": "Video Options",
+    "audioOptions": "Audio Options",
+    "audioStyles": "Audio Styles",
+    "noStyle": "No Style",
+    "background": "Play in Background",
+    "groupSave": "Save",
+    "saveAs": "Save Media As…",
+    "audioFormatTab": "Audio Format",
     "tab": "Playback",
     "formatTab": "Video format",
     "groupBookmarks": "Bookmarks",
@@ -22843,6 +22860,7 @@
     "format": "&Format:"
   },
   "unsaved": {
+    "endSession": "The document has unsaved changes.",
     "title": "Unsaved Changes",
     "prompt": "Do you want to save the changes you made to “{{name}}”?",
     "detail": "Your changes will be lost if you don’t save them.",
@@ -24624,6 +24642,34 @@
     "reroute": "Reroute Connectors"
   },
   "slideMenus": {
+    "clear": "Clear",
+    "transparentColor": "Set Transparent Color",
+    "correctionsOptions": "Picture Corrections Options…",
+    "colorOptions": "Picture Color Options…",
+    "insertTable": "Insert Table…",
+    "spreadsheet": "Spreadsheet…",
+    "autoPreview": "AutoPreview",
+    "cropToShape": "Crop to Shape",
+    "aspectRatio": "Aspect Ratio",
+    "square": "Square",
+    "portrait": "Portrait",
+    "landscape": "Landscape",
+    "cropFill": "Fill",
+    "cropFit": "Fit",
+    "cropping": "Cropping. Arrow keys move the picture in its frame; Enter ends.",
+    "cropHandle": {
+      "nw": "Crop top left",
+      "n": "Crop top",
+      "ne": "Crop top right",
+      "e": "Crop right",
+      "se": "Crop bottom right",
+      "s": "Crop bottom",
+      "sw": "Crop bottom left",
+      "w": "Crop left"
+    },
+    "changeFile": "This Device…",
+    "changeIcon": "From Icons…",
+    "changeClipboard": "From Clipboard",
     "mediaControls": "Show Media Controls",
     "language": "Language",
     "ink": "Ink",

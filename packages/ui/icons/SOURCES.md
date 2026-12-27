@@ -497,6 +497,15 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `mailings.preview` | Lucide (ISC) `Eye` |
 | `mailings.previousRecord` | Lucide (ISC) `ChevronLeft` |
 | `mailings.selectRecipients` | Lucide (ISC) `FileSpreadsheet` |
+| `media.background` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaBackground) |
+| `media.bookmarks` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaBookmarks) |
+| `media.captions` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaCaptions) |
+| `media.noStyle` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaNoStyle) |
+| `media.play` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaPlay) |
+| `media.posterFrame` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaPosterFrame) |
+| `media.save` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaSave) |
+| `media.trim` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaTrim) |
+| `media.volume` | Bluestar — tự vẽ (`custom.tsx` ColorSlideMediaVolume) |
 | `page.background` | Bluestar — tự vẽ (`custom.tsx` ColorSheetBackground) |
 | `page.breaks` | Bluestar — tự vẽ (`custom.tsx` ColorSheetBreaks) |
 | `page.clearPrintArea` | Lucide (ISC) `Eraser` |
@@ -752,9 +761,25 @@ Icon và logo sản phẩm BlueOffice vẫn là tài sản riêng của dự án
 | `slide.windowSync` | Bluestar — tự vẽ (`custom.tsx` ColorSlideWindowSync) |
 | `slide.wordArt` | Bluestar — tự vẽ (`custom.tsx` ColorSlideWordArt) |
 | `slide.zoom` | Bluestar — tự vẽ (`custom.tsx` ColorSlideZoom) |
+| `smartart.addAbove` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddAbove) |
+| `smartart.addAfter` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddAfter) |
+| `smartart.addAssistant` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddAssistant) |
+| `smartart.addBefore` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddBefore) |
+| `smartart.addBelow` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartAddBelow) |
+| `smartart.bullet` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartBullet) |
+| `smartart.colors` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartColors) |
 | `smartart.delete` | Lucide (ISC) `Trash` |
+| `smartart.demote` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartDemote) |
+| `smartart.down` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartDown) |
 | `smartart.edit` | Lucide (ISC) `Pencil` |
+| `smartart.promote` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartPromote) |
+| `smartart.reset` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartReset) |
+| `smartart.rtl` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartRtl) |
+| `smartart.textPane` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartTextPane) |
 | `smartart.toShapes` | Lucide (ISC) `Shapes` |
+| `smartart.toShapes` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartToShapes) |
+| `smartart.toText` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartToText) |
+| `smartart.up` | Bluestar — tự vẽ (`custom.tsx` ColorSlideSmartUp) |
 | `style.heading1` | Lucide (ISC) `Heading1` |
 | `style.heading2` | Lucide (ISC) `Heading2` |
 | `style.heading3` | Lucide (ISC) `Heading3` |

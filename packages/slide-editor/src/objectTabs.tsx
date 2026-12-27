@@ -5,6 +5,9 @@
  */
 import {
   ArtisticPanel,
+  smartArtDesignGroups,
+  smartArtDesignLabels,
+  type SmartArtToolsApi,
   ChartElementsList,
   PictureSize,
   QuickStylesPanel,
@@ -32,6 +35,7 @@ import { Flyout } from './flyout';
 import { EffectsMenu } from './fxMenus';
 import { PaintMenu } from './paintMenus';
 import { kit, shapesGallery, type RibbonContext } from './ribbonTabs';
+import { CropMenu, PictureMenu } from './pictureMenus';
 import styles from './ribbonTabs.module.css';
 
 /** Rows as columns: each category becomes a series. */
@@ -186,6 +190,8 @@ export function pictureTab(
     info: PictureToolsInfo | null;
     panels: PicturePanels;
     send: (cmd: PictureCommand) => void;
+    /** It is being cropped on the slide. */
+    cropping: boolean;
     /** The picture with each artistic effect (PNG, base64). */
     artistic: () => Promise<string[] | null>;
   },
@@ -195,6 +201,7 @@ export function pictureTab(
   const { info, panels, send } = o;
   const small = { size: 'small' as const };
   const entry = (id: string, key: string) => item(id, t(key), null);
+  const options = (key: string) => ({ id: 'format.shapePane', label: t(key) });
   const remove = item('picture.removeBackground', t('pictureTools.removeBackground'), null);
   return {
     id: 'pictureFormat',
@@ -216,12 +223,32 @@ export function pictureTab(
             t('docRibbon.corrections'),
             'doc.corrections',
             [entry('picture.adjust', 'pictureTools.adjust')],
-            { menuContent: (close) => panels.gallery('corrections', close) },
+            {
+              menuContent: (close) => (
+                <PictureMenu c={c} close={close} rows={[options('slideMenus.correctionsOptions')]}>
+                  {panels.gallery('corrections', close)}
+                </PictureMenu>
+              ),
+            },
           ),
           drop('picture.color', t('docRibbon.color'), 'doc.pictureColor', [], {
             ...small,
             labelled: true,
-            menuContent: (close) => panels.gallery('color', close),
+            menuContent: (close) => (
+              <PictureMenu
+                c={c}
+                close={close}
+                rows={[
+                  {
+                    id: 'picture.transparentColor',
+                    label: t('slideMenus.transparentColor'),
+                  },
+                  options('slideMenus.colorOptions'),
+                ]}
+              >
+                {panels.gallery('color', close)}
+              </PictureMenu>
+            ),
           }),
           drop('picture.artistic', t('docRibbon.artistic'), 'doc.artistic', [], {
             ...small,
@@ -234,7 +261,20 @@ export function pictureTab(
             menuContent: (close) => panels.gallery('transparency', close),
           }),
           tiny('picture.compress', t('docRibbon.compress'), bare('doc.compress')),
-          tiny('picture.change', t('docRibbon.changePicture'), bare('doc.changePicture')),
+          drop(
+            'picture.changeMenu',
+            t('docRibbon.changePicture'),
+            'doc.changePicture',
+            [
+              { ...entry('picture.change', 'slideMenus.changeFile'), iconName: 'insert.image' },
+              { ...entry('picture.changeIcon', 'slideMenus.changeIcon'), iconName: 'insert.icon' },
+              {
+                ...entry('picture.changeClipboard', 'slideMenus.changeClipboard'),
+                iconName: 'slide.paste.picture',
+              },
+            ],
+            small,
+          ),
           {
             ...tiny('picture.reset', t('docRibbon.resetPicture'), bare('doc.resetPicture')),
             menu: [
@@ -281,20 +321,57 @@ export function pictureTab(
       accessibilityGroup(c, 'pictureAccessibility'),
       arrangeGroup(c, 'pictureArrange', true),
       sizeGroup(c, 'pictureSize', o, [
-        drop(
-          'picture.crop',
-          t('pictureTools.crop'),
-          'doc.crop',
-          [
-            entry('picture.customCrop', 'pictureTools.customCrop'),
-            entry('picture.fill', 'pictureTools.fill'),
-            entry('picture.fit', 'pictureTools.fit'),
-          ],
-          { menuContent: panels.crop },
-        ),
+        {
+          ...item('picture.cropOnSlide', t('pictureTools.crop'), null, 'large', o.cropping),
+          iconName: 'doc.crop',
+          menu: [entry('picture.customCrop', 'pictureTools.customCrop')],
+          menuContent: (close) => <CropMenu c={c} send={send} close={close} />,
+        },
       ]),
     ],
   };
+}
+
+/** SmartArt Design and Format of a selected diagram. */
+export function smartArtTabs(
+  c: RibbonContext,
+  api: SmartArtToolsApi,
+  o: ObjectTabOptions,
+): RibbonTab[] {
+  const { t, item, exec } = c;
+  return [
+    {
+      id: 'smartart',
+      context: 'smartArt',
+      label: t('slideEditor.smartart.tab'),
+      groups: smartArtDesignGroups({
+        api,
+        labels: smartArtDesignLabels(t).design,
+        mk: (id, label, icon, size) => item(id, label, icon, size),
+      }).map((g) =>
+        g.id === 'smartartCreate'
+          ? {
+              ...g,
+              launcher: {
+                id: 'smartart.edit',
+                label: t('slideEditor.smartart.design.edit'),
+                onSelect: () => exec('smartart.edit'),
+              },
+            }
+          : g,
+      ),
+    },
+    {
+      id: 'smartartFormat',
+      context: 'smartArt',
+      label: t('slideObject.format'),
+      groups: [
+        accessibilityGroup(c, 'smartartAccessibility'),
+        arrangeGroup(c, 'smartartArrange', true),
+        sizeGroup(c, 'smartartSize', o),
+      ],
+    },
+  ];
 }
 
 export interface ChartTabOptions extends ObjectTabOptions {

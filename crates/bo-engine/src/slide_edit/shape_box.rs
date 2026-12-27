@@ -72,6 +72,8 @@ pub struct ShapeFormat {
     pub decorative: bool,
     /// Its proportions are kept.
     pub lock_aspect: bool,
+    /// Mirrored left to right, top to bottom (`a:xfrm@flipH`, `@flipV`).
+    pub flip: [bool; 2],
     /// A picture: width and height it has in its file at 96 pixels per inch, without the parts
     /// cropped away.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -230,6 +232,9 @@ pub fn shape_format(
             .unwrap_or_default(),
         decorative: node.nv().is_some_and(super::shape_props::is_decorative),
         lock_aspect: ops::node_at(pres, sel.slide, &p.path).is_some_and(aspect_locked),
+        flip: super::geom::node_xfrm(pres, sel.slide, node)
+            .map(|x| [x.flip_h, x.flip_v].map(Option::unwrap_or_default))
+            .unwrap_or_default(),
         original: match node {
             ShapeNode::Picture(x) => super::picture::info_of(pres, sel.slide, x).map(|i| {
                 let [l, t, r, b] = i.crop.unwrap_or_default().map(|v| f64::from(v) / 100_000.0);

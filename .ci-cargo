@@ -1,1 +1,1 @@
-web: e2e --no-deps --project=chromium doc-shape-format.spec.ts --repeat-each=3
+web: e2e --no-deps --project=chromium doc-shape-format.spec.ts --repeat-each=5 --retries=0

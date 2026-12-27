@@ -226,8 +226,10 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   // One shape dragged near the left margin stops there.
   await page.keyboard.press('Escape');
   await page.mouse.click(c.x + 500, c.y + 700);
-  await page.mouse.click(c.x + 200, c.y + 230);
   const handles = page.getByTestId('object-handles');
+  // Those of the selection before are gone first: the press needs the ones of this shape.
+  await expect(handles).toHaveCount(0);
+  await page.mouse.click(c.x + 200, c.y + 230);
   await expect(handles).toBeVisible();
   // The left margin of a new document: 1701 twips.
   const margin = (1701 / 20) * k;

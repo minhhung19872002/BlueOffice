@@ -5174,6 +5174,7 @@ mod tests {
         let back = strip(read_docx(&bytes).unwrap());
         assert_eq!(back.numbering, doc.numbering);
         assert_eq!(back.styles, doc.styles);
+        assert_eq!(back.media, doc.media);
         let pkg = Package::read(&bytes, &Limits::default()).unwrap();
         let xml = String::from_utf8(pkg.part("/word/numbering.xml").unwrap().data.clone()).unwrap();
         // CT_Lvl order: start, numFmt, (lvlRestart), pStyle, …, lvlText.

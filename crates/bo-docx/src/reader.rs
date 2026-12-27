@@ -191,7 +191,8 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         doc.glossary =
             glossary::read_glossary(&pkg, &name, ctx.theme.as_ref(), &mut media)?.map(Arc::new);
     }
-    doc.media = media;
+    // The pictures of list bullets are there already.
+    doc.media.extend(media);
     // §15.2.4 custom XML parts; bound content controls show their nodes (§17.5.2.6).
     doc.custom_xml = crate::custom_xml::read_parts(&pkg, &main)?;
     let custom_xml = doc.custom_xml.clone();

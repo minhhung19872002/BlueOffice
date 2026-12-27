@@ -1601,7 +1601,27 @@ fn layout_uncached(
         }
     }
     let mut prev = 0;
-    let breaks = crate::breaks::opportunities(&index_text);
+    // §17.3.2.20 lang@eastAsia of the paragraph's first East Asian text.
+    let east_asian = crate::breaks::EastAsian::of(
+        spans
+            .iter()
+            .find(|sp| {
+                let mut text = index_text[sp.start..sp.end].chars();
+                text.any(|c| c >= '\u{2E80}' && c != '\u{FFFC}')
+            })
+            .and_then(|sp| run_rps[sp.run].lang.as_ref())
+            .and_then(|l| l.east_asia.as_deref()),
+    );
+    // §17.3.1.21 overflowPunct: punctuation past the end of the line, from compatibility
+    // mode 15 on of justified text only (measured, layout round 18).
+    let overhang = |pieces: &[Piece]| {
+        if align == Alignment::Justify || !doc.modern_layout() {
+            overhang(pieces, east_asian)
+        } else {
+            0.0
+        }
+    };
+    let breaks = crate::breaks::opportunities(&index_text, east_asian);
     // A footnote / endnote reference (§17.11.14, §17.11.7) sticks to the text it touches: the
     // reference word processor never breaks between "dung." and its mark (r13-28, docs/ui/
     // REPORT.md "Dàn trang vòng 13"); the object character would allow a break on both sides.
@@ -1858,7 +1878,7 @@ fn layout_uncached(
                 max + squeeze_room(&trial, ink - before)
             } else {
                 max
-            };
+            } + overhang(&trial);
             let overflow = ink > room + FIT_EPS
                 || (!cur[seg_start..].is_empty()
                     && soft_hyphen(&word.pieces)
@@ -2017,11 +2037,11 @@ fn layout_uncached(
         let room = if align == Alignment::Justify && doc.modern_layout() && !cur.is_empty() {
             let (_, before) = position(&cur, start_x, &tab_ctx);
             cur.append(&mut word.pieces);
-            let r = squeeze_room(&cur, ink - before);
+            let r = squeeze_room(&cur, ink - before) + overhang(&cur);
             word.pieces = cur.split_off(base);
             max + r
         } else {
-            max
+            max + overhang(&word.pieces)
         };
         // Tabs that start the line stay on it when the text after them is too long.
         if ink > max + FIT_EPS && cur.is_empty() {
@@ -2159,7 +2179,10 @@ fn layout_uncached(
             let s1 = line_segs.get(sk + 1).map_or(line_pieces.len(), |s| s.0);
             let pieces = &line_pieces[s0.min(s1)..s1];
             let last_seg = sk + 1 == line_segs.len();
-            let (xs, ink_end) = position(pieces, start_x, &tab_ctx);
+            let (xs, mut ink_end) = position(pieces, start_x, &tab_ctx);
+            if ink_end > max + 0.01 {
+                ink_end -= overhang(pieces);
+            }
             // A justified line kept by narrowing its spaces (see `squeeze_room`) is
             // justified even when it is the paragraph's last.
             let squeezed = align == Alignment::Justify
@@ -3523,6 +3546,29 @@ fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
         return auto;
     }
     auto + (spaces * 0.25).min(C * last * n / ((n - 1.0) + C * n))
+}
+
+/// Width of the sign at the end of `pieces` that may stand past the end of the line.
+fn overhang(pieces: &[Piece], rules: crate::breaks::EastAsian) -> f32 {
+    let mut text = pieces.iter().rev().skip_while(|p| p.kind == Kind::Space);
+    let Some(last) = text.next().filter(|p| p.kind == Kind::Text) else {
+        return 0.0;
+    };
+    let mut chars = last.text.chars().rev();
+    let sign = chars.next();
+    let before = chars
+        .next()
+        .or_else(|| text.next().and_then(|p| p.text.chars().next_back()));
+    let (Some(sign), Some(before)) = (sign, before) else {
+        return 0.0;
+    };
+    let whole: i32 = last.glyphs.iter().map(|g| g.x_advance).sum();
+    match last.glyphs.last() {
+        Some(g) if whole > 0 && rules.hangs(before, sign) => {
+            (last.width - last.auto) * g.x_advance as f32 / whole as f32
+        }
+        _ => 0.0,
+    }
 }
 
 /// Script a character counts as for the space between East Asian and other text

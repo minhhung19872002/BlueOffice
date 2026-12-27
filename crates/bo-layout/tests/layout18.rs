@@ -417,7 +417,8 @@ fn east_asian_text_keeps_apart_from_letters_and_digits() {
         p.props.auto_space_dn = dn;
         let l = lay(vec![Block::Paragraph(p)], 15);
         let line = &l.pages[0].lines[0];
-        line.carets.iter().map(|c| c.1 - line.carets[0].1).collect()
+        let start = line.carets.first().unwrap().1;
+        line.carets.iter().map(|c| c.1 - start).collect()
     };
     for (text, letter) in [("重5重", false), ("重A重", true), ("あéか", true)] {
         let (none, both) = (at(text, Some(false), Some(false)), at(text, None, None));
@@ -434,4 +435,30 @@ fn east_asian_text_keeps_apart_from_letters_and_digits() {
     for text in ["重(A)重", "重、5", "Ａ5", "々5", "重%重"] {
         assert_eq!(at(text, None, None), at(text, Some(false), Some(false)));
     }
+}
+
+/// §17.3.1.21 overflowPunct: a full stop stands past the end of the line where its
+/// character still fits; from compatibility mode 15 on only in justified text.
+#[test]
+fn east_asian_punctuation_hangs() {
+    let first_line = |mode: u16, align: bo_model::Alignment| {
+        // Ten characters of 6 pt fit, the eleventh is the sign.
+        let mut p = para(
+            &format!("{}。{}", "重".repeat(10), "重".repeat(5)),
+            Vec::new(),
+        );
+        p.props.align = Some(align);
+        p.runs[0].props.lang = Some(bo_model::Lang {
+            east_asia: Some("ja-JP".into()),
+            ..bo_model::Lang::default()
+        });
+        let page = Section::new(Vec::new()).page;
+        let text = page.width.0 - page.margin_left.0 - page.margin_right.0;
+        p.props.indent_right = Some(Twips(text - 61 * 20));
+        let l = lay(vec![Block::Paragraph(p)], mode);
+        l.pages[0].lines[0].fragments[0].text.chars().count()
+    };
+    assert_eq!(first_line(15, bo_model::Alignment::Justify), 11);
+    assert_eq!(first_line(15, bo_model::Alignment::Left), 9);
+    assert_eq!(first_line(14, bo_model::Alignment::Left), 11);
 }

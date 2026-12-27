@@ -94,7 +94,7 @@ fn sized(kind: &str, scope: &str, name: &str, of: &str, share: f64) -> String {
 /// A box with the text of the points `axis` finds; its height is `tall` of its width.
 fn item(name: &str, label: &str, shape: &str, axis: &str, tall: f64) -> String {
     format!(
-        r#"<dgm:layoutNode name="{name}" styleLbl="{label}"><dgm:alg type="tx"><dgm:param type="parTxLTRAlign" val="ctr"/><dgm:param type="shpTxLTRAlignCh" val="ctr"/><dgm:param type="txAnchorVert" val="mid"/><dgm:param type="txAnchorVertCh" val="mid"/><dgm:param type="stBulletLvl" val="2"/></dgm:alg><dgm:shape type="{shape}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf axis="{axis}" ptType="node"/><dgm:constrLst><dgm:constr type="h" refType="w" fact="{tall}"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="5" fact="NaN" max="NaN"/></dgm:ruleLst></dgm:layoutNode>"#
+        r#"<dgm:layoutNode name="{name}" styleLbl="{label}"><dgm:alg type="tx"><dgm:param type="parTxLTRAlign" val="ctr"/><dgm:param type="shpTxLTRAlignCh" val="ctr"/><dgm:param type="txAnchorVert" val="mid"/><dgm:param type="txAnchorVertCh" val="mid"/><dgm:param type="stBulletLvl" val="2"/></dgm:alg><dgm:shape type="{shape}" r:blip=""><dgm:adjLst/></dgm:shape><dgm:presOf axis="{axis}" ptType="node"/><dgm:constrLst><dgm:constr type="h" refType="w" fact="{tall}"/><dgm:constr type="secFontSz" refType="primFontSz" fact="0.8"/></dgm:constrLst><dgm:ruleLst><dgm:rule type="primFontSz" val="5" fact="NaN" max="NaN"/></dgm:ruleLst></dgm:layoutNode>"#
     )
 }
 

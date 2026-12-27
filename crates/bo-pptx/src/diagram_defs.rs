@@ -232,8 +232,7 @@ pub(crate) fn placed(
             };
             let _ = write!(
                 places,
-                r#"<dgm:constr type="primFontSz" for="ch" forName="{name}" val="{first}"/><dgm:constr type="secFontSz" for="ch" forName="{name}" val="{}"/>"#,
-                d.size as f64 * 0.8
+                r#"<dgm:constr type="primFontSz" for="ch" forName="{name}" val="{first}"/>"#
             );
             let algn = if d.left { "l" } else { "ctr" };
             // Upright text in a turned shape; the lines of sub-items alone have bullets, too.
@@ -249,6 +248,12 @@ pub(crate) fn placed(
         } else {
             (r#"<dgm:alg type="sp"/>"#.to_owned(), "", "<dgm:ruleLst/>")
         };
+        // Sub-items get smaller together with the first line.
+        let sizes = if text.is_some() {
+            r#"<dgm:constrLst><dgm:constr type="secFontSz" refType="primFontSz" fact="0.8"/></dgm:constrLst>"#
+        } else {
+            "<dgm:constrLst/>"
+        };
         let rot = if rot == 0 {
             String::new()
         } else {
@@ -261,7 +266,7 @@ pub(crate) fn placed(
         };
         let _ = write!(
             shapes,
-            r#"<dgm:layoutNode name="{name}" styleLbl="{label}">{alg}<dgm:shape{rot} type="{}" r:blip=""{picture}><dgm:adjLst/></dgm:shape><dgm:presOf{of}/><dgm:constrLst/>{rules}</dgm:layoutNode>"#,
+            r#"<dgm:layoutNode name="{name}" styleLbl="{label}">{alg}<dgm:shape{rot} type="{}" r:blip=""{picture}><dgm:adjLst/></dgm:shape><dgm:presOf{of}/>{sizes}{rules}</dgm:layoutNode>"#,
             d.prst
         );
     }

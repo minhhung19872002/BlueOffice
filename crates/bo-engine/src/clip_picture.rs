@@ -205,7 +205,9 @@ mod tests {
             e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
             e.session.as_mut().unwrap().select_all();
             let clip = e.command(Command::Copy).unwrap().clip.unwrap();
-            assert_eq!(clip.html.matches("<img ").count(), n, "{name}");
+            // A floating one is there twice: in its box, and for browsers.
+            let boxes = clip.html.matches("<v:textbox").count();
+            assert_eq!(clip.html.matches("<img ").count() - boxes, n, "{name}");
             let r = e
                 .clip_forms(Some(&clip.internal), None, None, None)
                 .unwrap()
@@ -228,11 +230,10 @@ mod tests {
         );
         let mut e = Engine::with_bundled_fonts();
         e.open(&std::fs::read(path).unwrap(), "a.docx").unwrap();
-        let count = |e: &Engine| {
+        let count = |doc: &bo_model::Document| {
             let mut rows = 0;
             let mut pictures = 0;
-            let blocks = &e.document().unwrap().sections[0].blocks;
-            for t in blocks.iter().filter_map(|b| match b {
+            for t in doc.sections[0].blocks.iter().filter_map(|b| match b {
                 bo_model::Block::Table(t) => Some(t),
                 _ => None,
             }) {
@@ -244,19 +245,19 @@ mod tests {
             }
             (rows, pictures)
         };
-        assert_eq!(count(&e), (1, 1));
-        e.session.as_mut().unwrap().select_all();
-        let clip = e.command(Command::Copy).unwrap().clip.unwrap();
-        let end = r#"{"cmd":"move","motion":"docEnd"}"#;
-        e.command_json(end).unwrap();
-        e.command(Command::Paste {
-            internal: Some(clip.internal),
-            html: None,
-            text: None,
-            mode: None,
-        })
-        .unwrap();
-        assert_eq!(count(&e), (2, 2));
+        // The file ends with the table; the reference adds the paragraph a document must end with.
+        let mut doc = e.document().unwrap().clone();
+        doc.sections[0]
+            .blocks
+            .push(bo_model::Block::Paragraph(bo_model::Paragraph::default()));
+        assert_eq!(count(&doc), (1, 1));
+        let mut s = bo_edit::Session::new(doc);
+        s.select_all();
+        let clip = s.copy();
+        let last = s.paragraph_count() - 1;
+        s.set_selection(bo_edit::Selection::caret(bo_edit::Pos::new(last, 0)));
+        s.paste_internal(&clip.internal).unwrap();
+        assert_eq!(count(s.doc()), (2, 2));
     }
 
     fn pictures(rtf: &[u8]) -> usize {

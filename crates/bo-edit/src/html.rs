@@ -3,15 +3,15 @@
 
 use crate::drawn::{is_plain, web_kind, Drawn};
 use crate::table::{span, starts};
-use crate::{effective_para, effective_run};
+use crate::{effective_run, lists, marks, parcel, style_para_props};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bo_model::field_marks::{field_steps, mark_of, FieldStep};
 use bo_model::index::is_math_xml;
 use bo_model::{
-    Alignment, Anchor, Block, Border, CellVAlign, Comment, Document, Emu, Image, Level,
-    LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, RunContent, RunProps, Table, Twips,
-    Underline, VMerge, VertAlign, Wrap, WrapText,
+    Alignment, Anchor, Block, Border, CellVAlign, Comment, Document, Emu, HalfPoints, Image, Level,
+    LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, RunContent, RunProps, TabAlign,
+    TabLeader, Table, Twips, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -107,7 +107,16 @@ struct Page<'a> {
     open: Vec<(i32, bool)>,
     /// The note being written.
     in_note: Option<(bool, usize)>,
+    /// Its mark, when its text has none: for the next paragraph.
+    mark_due: Option<String>,
     math: bool,
+    /// Bookmarks with both marks in the content: name by id.
+    bookmarks: BTreeMap<String, String>,
+    /// Those around the text being written.
+    in_marks: Vec<String>,
+    /// The last paragraph of the content joins what follows.
+    open_end: bool,
+    in_heading: bool,
     /// Pictures that float, for word processors.
     floats: usize,
     /// What the field marks to come in this text do.
@@ -131,7 +140,12 @@ impl<'a> Page<'a> {
             noted: Vec::new(),
             open: Vec::new(),
             in_note: None,
+            mark_due: None,
             math: false,
+            bookmarks: BTreeMap::new(),
+            in_marks: Vec::new(),
+            open_end: false,
+            in_heading: false,
             floats: 0,
             steps: VecDeque::new(),
             fields: Vec::new(),
@@ -143,6 +157,9 @@ impl<'a> Page<'a> {
         if !self.comments.is_empty() {
             comment_marks(blocks, &mut self.marked);
         }
+        if self.drawn.is_some() {
+            self.bookmarks = marks::bookmarks(blocks);
+        }
         let mut body = String::new();
         if let [Block::Paragraph(p)] = blocks {
             // Text that joins other text.
@@ -150,29 +167,55 @@ impl<'a> Page<'a> {
             self.steps = field_steps(blocks).into();
             self.runs(p, &mut body);
             body.push_str("</span>");
+        } else if !is_open(blocks) {
+            self.blocks(&blocks[..blocks.len() - 1], &mut body);
         } else {
-            body.push_str(if is_open(blocks) { OPEN } else { "<div>" });
-            let end = blocks.len() - usize::from(!is_open(blocks) && blocks.len() > 1);
-            self.blocks(&blocks[..end], &mut body);
-            body.push_str("</div>");
+            self.open_end = true;
+            self.blocks(blocks, &mut body);
         }
         self.write_notes(&mut body);
         self.write_comments(&mut body);
+        // Word processors take the prefixes of equations and floating pictures from here only,
+        // and join the ends of a fragment to the text only when its marks are in the page.
+        let whole = self.drawn.is_some() || self.math || self.floats > 0;
         let mut out = String::new();
-        // Word processors take the prefixes of equations and floating pictures from here only.
-        let whole = self.math || self.floats > 0;
         if whole {
             out.push_str(&format!("<html {} {VML_NS}><head>", bo_html::omml::NS));
         }
         out.push_str("<meta charset=\"utf-8\">");
         self.list_styles(&mut out);
+        if self.drawn.is_some() {
+            out.push_str(BASE_LOOK);
+        }
         if whole {
-            out.push_str("</head><body>");
+            out.push_str("</head><body><!--StartFragment-->");
         }
         out.push_str(&body);
         if whole {
-            out.push_str("</body></html>");
+            out.push_str("<!--EndFragment--></body></html>");
         }
+        out
+    }
+
+    /// The look of text of `p`, everything by name and value.
+    fn look(&self, p: &Paragraph, direct: &RunProps) -> RunProps {
+        let mut r = parcel::resolved(self.doc, effective_run(self.doc, p, direct));
+        // What text has when nothing says otherwise (§17.3.2.26 rFonts, §17.3.2.38 sz).
+        r.font.get_or_insert_with(|| "Times New Roman".into());
+        r.size.get_or_insert(HalfPoints(20));
+        r
+    }
+
+    /// Properties of `p` with those of its place in a list (§17.9.22 pPr) between the style and
+    /// its own.
+    fn para_look(&self, p: &Paragraph) -> ParaProps {
+        let mut base = style_para_props(self.doc, &p.props);
+        let num = lists::effective_num(self.doc, p);
+        if let Some(level) = num.and_then(|n| self.doc.numbering.level(n)) {
+            base = level.ppr.inherit(&base);
+        }
+        let mut out = p.props.inherit(&base);
+        out.num = num;
         out
     }
 
@@ -277,11 +320,13 @@ impl<'a> Page<'a> {
                 });
                 if !has_mark {
                     // Word processors take the first word for it.
-                    out.push_str(&Self::note_mark(endnote, i + 1, true));
+                    self.mark_due = Some(Self::note_mark(endnote, i + 1, true));
                 }
                 self.in_note = Some((endnote, i + 1));
                 self.blocks(blocks, out);
                 self.in_note = None;
+                // A note without any text.
+                out.push_str(&self.mark_due.take().unwrap_or_default());
                 out.push_str("</div>");
             }
             out.push_str("</div>");
@@ -361,6 +406,10 @@ impl<'a> Page<'a> {
                 self.open[i].1 = true;
             }
         }
+        for name in &self.in_marks {
+            out.push_str(&format!("<span style=\"mso-bookmark:{name}\">"));
+            ends.push("</span>");
+        }
         out.push_str(piece);
         ends.iter().rev().for_each(|e| out.push_str(e));
     }
@@ -390,14 +439,15 @@ impl<'a> Page<'a> {
     }
 
     fn blocks(&mut self, blocks: &[Block], out: &mut String) {
+        let open_end = std::mem::take(&mut self.open_end);
         let around = std::mem::replace(&mut self.steps, field_steps(blocks).into());
         // Lists open here: `ol` or `ul` for each level.
         let mut open: Vec<&str> = Vec::new();
         let mut open_num = 0;
-        for b in blocks {
+        for (i, b) in blocks.iter().enumerate() {
             let item = match b {
                 Block::Paragraph(p) => {
-                    let props = effective_para(self.doc, &p.props);
+                    let props = self.para_look(p);
                     let num = (props.num)
                         .filter(|n| n.num_id != 0 && n.ilvl < 9 && self.in_note.is_none())
                         .filter(|n| level_of(self.doc, n.num_id, n.ilvl).is_some());
@@ -416,6 +466,12 @@ impl<'a> Page<'a> {
                 open_num = n.num_id;
             }
             match (b, item) {
+                // Text alone is what word processors join to the text after it.
+                (Block::Paragraph(p), Some((_, _, None))) if open_end && i + 1 == blocks.len() => {
+                    out.push_str("<span data-bo-open=\"\">");
+                    self.runs(p, out);
+                    out.push_str("</span>");
+                }
                 (Block::Paragraph(p), Some((_, props, _))) => self.paragraph(p, &props, num, out),
                 (Block::Table(t), _) => self.table(t, out),
                 _ => {}
@@ -472,29 +528,78 @@ impl<'a> Page<'a> {
         num: Option<NumRef>,
         out: &mut String,
     ) {
-        let mut css = para_css(props, num.map(|n| n.ilvl));
-        let tag = if let Some(n) = num {
+        let clip = self.drawn.is_some();
+        let mut css = para_css(props, num.map(|n| n.ilvl), clip);
+        let heading = heading(self.doc, p);
+        let mut close = String::new();
+        if let Some(n) = num {
             let list = self.lists.iter().position(|x| *x == n.num_id).unwrap_or(0);
-            css.push_str(&format!(
-                ";mso-list:l{list} level{} lfo{}",
+            let class = if clip && heading.is_none() {
+                " class=\"MsoListParagraph\""
+            } else {
+                ""
+            };
+            out.push_str(&format!(
+                "<li{class} style=\"{css};mso-list:l{list} level{} lfo{}\">",
                 n.ilvl + 1,
                 list + 1
             ));
-            "li".to_owned()
-        } else if let Some(n) = heading(self.doc, p) {
-            css.push_str(";font-weight:normal");
-            format!("h{n}")
-        } else {
-            "p".to_owned()
-        };
-        out.push_str(&format!("<{tag} style=\"{css}\">"));
+            close.push_str("</li>");
+            // A heading in the item has its indents from there.
+            let inner = ParaProps {
+                indent_left: None,
+                indent_first_line: None,
+                tabs: None,
+                ..props.clone()
+            };
+            css = para_css(&inner, None, clip);
+        }
+        if let Some(n) = heading {
+            out.push_str(&format!("<h{n} style=\"{css};font-weight:normal\">"));
+            close.insert_str(0, &format!("</h{n}>"));
+        } else if num.is_none() {
+            let class = match self.in_note {
+                _ if !clip => "",
+                Some((_, 0)) => " class=\"MsoCommentText\"",
+                Some((true, _)) => " class=\"MsoEndnoteText\"",
+                Some(_) => " class=\"MsoFootnoteText\"",
+                None => " class=\"MsoNormal\"",
+            };
+            out.push_str(&format!("<p{class} style=\"{css}\">"));
+            close.push_str("</p>");
+        }
+        let looks = std::mem::replace(&mut self.in_heading, heading.is_some() && clip);
         self.runs(p, out);
-        out.push_str(&format!("</{tag}>"));
+        if clip {
+            // The paragraph mark: word processors take the look of it, of a number and of an
+            // empty paragraph from here.
+            let mark = p.props.mark_run.as_deref().cloned().unwrap_or_default();
+            let space = if p.runs.is_empty() && num.is_none() && heading.is_none() {
+                "&nbsp;"
+            } else {
+                ""
+            };
+            let css = self.css(&self.look(p, &mark));
+            out.push_str(&format!("<span style=\"{css}\"><o:p>{space}</o:p></span>"));
+        }
+        self.in_heading = looks;
+        out.push_str(&close);
+    }
+
+    /// The look of text as CSS.
+    fn css(&self, look: &RunProps) -> String {
+        let mut css = css_of(look);
+        if self.in_heading && look.color.is_none() {
+            // The style of the other document would give it its colour.
+            css.push_str(";color:windowtext");
+        }
+        css
     }
 
     fn runs(&mut self, p: &Paragraph, out: &mut String) {
+        out.push_str(&self.mark_due.take().unwrap_or_default());
         for r in &p.runs {
-            let eff = effective_run(self.doc, p, &r.props);
+            let eff = self.look(p, &r.props);
             let mut inner = String::new();
             for c in &r.content {
                 match c {
@@ -547,6 +652,10 @@ impl<'a> Page<'a> {
                             self.styled(&look, &Self::note_mark(end, n, true), out);
                         }
                     }
+                    c if marks::bookmark(c).is_some() => {
+                        self.styled(&eff, &std::mem::take(&mut inner), out);
+                        self.bookmark(c, out);
+                    }
                     RunContent::CommentStart(id) if self.in_note.is_none() => {
                         self.styled(&eff, &std::mem::take(&mut inner), out);
                         if !self.noted.contains(id) {
@@ -566,6 +675,22 @@ impl<'a> Page<'a> {
                 }
             }
             self.styled(&eff, &inner, out);
+        }
+    }
+
+    /// A bookmark starts or ends here.
+    fn bookmark(&mut self, mark: &RunContent, out: &mut String) {
+        let Some((id, name)) = marks::bookmark(mark) else {
+            return;
+        };
+        let Some(known) = self.bookmarks.get(id) else {
+            return;
+        };
+        if name.is_some() {
+            out.push_str(&format!("<a name=\"{known}\"></a>"));
+            self.in_marks.push(known.clone());
+        } else {
+            self.in_marks.retain(|n| n != known);
         }
     }
 
@@ -641,7 +766,16 @@ impl<'a> Page<'a> {
             self.floats += 1;
             let n = self.floats;
             let wrap = i.anchor.as_ref().map(wrap_of).unwrap_or_default();
-            out.push_str(&format!("<!--[if gte vml 1]><v:shape id=\"bo_{n}\" type=\"#_x0000_t75\" alt=\"{}\" style=\"{style}\"><v:imagedata src=\"{data}\" o:title=\"\"/>{wrap}</v:shape><![endif]--><![if !vml]>", esc(&i.description)));
+            // Word processors take the data of a picture in the text only, so it stands in a
+            // floating box of its size (ECMA-376 Part 4, §19.1.2.16 rect, §19.1.2.22 textbox).
+            out.push_str(&format!(
+                "<!--[if gte vml 1]><v:rect id=\"bo_{n}\" alt=\"{0}\" filled=\"f\" stroked=\"f\" style=\"{style}\"><v:textbox inset=\"0,0,0,0\"><div><p style=\"margin:0;line-height:100%;font-size:1pt\"><img src=\"{data}\" width=\"{1}\" height=\"{2}\" alt=\"{0}\" style=\"width:{3:.2}pt;height:{4:.2}pt\"></p></div></v:textbox>{wrap}</v:rect><![endif]--><![if !vml]>",
+                esc(&i.description),
+                px(width),
+                px(height),
+                width.0 as f64 / 12_700.0,
+                height.0 as f64 / 12_700.0,
+            ));
             shape = format!(" v:shapes=\"bo_{n}\"");
         }
         out.push_str(&format!(
@@ -667,7 +801,7 @@ impl<'a> Page<'a> {
         };
         let span = format!(
             "{open}<span style=\"{}\">{inner}</span>{close}",
-            css_of(look)
+            self.css(look)
         );
         let span = match &look.link {
             Some(l) if !l.starts_with('#') => format!("<a href=\"{}\">{span}</a>", esc(l)),
@@ -891,7 +1025,7 @@ fn comment_marks(blocks: &[Block], out: &mut BTreeSet<i32>) {
                 },
             )),
             Block::Table(t) => {
-                (t.rows.iter().flat_map(|r| &r.cells)).for_each(|c| comment_marks(&c.blocks, out))
+                (t.rows.iter().flat_map(|r| &r.cells)).for_each(|c| comment_marks(&c.blocks, out));
             }
             Block::Opaque(_) => {}
         }
@@ -913,7 +1047,8 @@ fn start_of(doc: &Document, num: i32, l: u8, level: &Level) -> i32 {
 }
 
 /// Space around a paragraph, and its lines and fill.
-fn para_css(p: &ParaProps, list: Option<u8>) -> String {
+/// With `all`, also what other programs would do without a word.
+fn para_css(p: &ParaProps, list: Option<u8>, all: bool) -> String {
     let pt = |t: Option<Twips>| f64::from(t.map_or(0, |t| t.0)) / 20.0;
     // Where an item of a list stands without a word: half an inch for every level.
     let left = pt(p.indent_left) - list.map_or(0.0, |l| 36.0 * f64::from(l + 1));
@@ -943,11 +1078,46 @@ fn para_css(p: &ParaProps, list: Option<u8>) -> String {
     };
     css.push_str(&format!(";text-align:{align}"));
     let first = pt(p.indent_first_line);
-    // The number of an item stands before its text by itself.
     if first > 0.0 || first < 0.0 && list.is_none() {
         css.push_str(&format!(";text-indent:{first}pt"));
+    } else if list.is_some() && all {
+        // Browsers put the number of an item before its text by themselves.
+        css.push_str(&format!(";mso-text-indent-alt:{first}pt"));
+    }
+    if let Some(tabs) = p.tabs.as_ref().filter(|_| all) {
+        let stops: Vec<String> = (tabs.iter())
+            .filter_map(|t| {
+                let align = match t.align {
+                    TabAlign::Left => "",
+                    TabAlign::Center => "center ",
+                    TabAlign::Right => "right ",
+                    TabAlign::Decimal => "decimal ",
+                    TabAlign::Bar => "bar ",
+                    TabAlign::Clear => return None,
+                };
+                let leader = match t.leader {
+                    TabLeader::None => "",
+                    TabLeader::Dot => "dotted ",
+                    TabLeader::Hyphen => "dashed ",
+                    TabLeader::Underscore => "lined ",
+                };
+                // The leader of a left stop needs its kind before it.
+                let align = if align.is_empty() && !leader.is_empty() {
+                    "left "
+                } else {
+                    align
+                };
+                Some(format!("{align}{leader}{}pt", pt(Some(t.pos))))
+            })
+            .collect();
+        if !stops.is_empty() {
+            css.push_str(&format!(";tab-stops:{}", stops.join(" ")));
+        }
     }
     match p.line_spacing {
+        None | Some(LineSpacing::Auto(240)) if all => {
+            css.push_str(";line-height:100%;mso-line-height-rule:auto");
+        }
         None | Some(LineSpacing::Auto(240)) => {}
         Some(LineSpacing::Auto(n)) => {
             let pc = f64::from(n) / 2.4;
@@ -990,8 +1160,17 @@ fn heading(doc: &Document, p: &Paragraph) -> Option<u8> {
     (1..=6).contains(&n).then_some(n)
 }
 
-/// Start of a page of ours whose last paragraph joins the text after it.
-const OPEN: &str = "<div data-bo-open=\"\">";
+/// Word processors leave out what they think the style of a paragraph has anyway: the plain look
+/// of the web, whatever their own style looks like. These say the styles have what no text here
+/// has, so everything written on it counts. Browsers see a comment.
+const BASE_LOOK: &str = "<!--[if gte mso 9]><style>\
+p.MsoNormal, li.MsoNormal, div.MsoNormal {mso-style-parent:\"\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoListParagraph, li.MsoListParagraph {mso-style-name:\"List Paragraph\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoFootnoteText {mso-style-name:\"Footnote Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoEndnoteText {mso-style-name:\"Endnote Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+p.MsoCommentText {mso-style-name:\"Comment Text\";font-family:\"bo\";font-size:1pt;line-height:300%;}\n\
+h1, h2, h3, h4, h5, h6 {color:#010203;font-family:\"bo\";font-weight:normal;line-height:300%;}\
+</style><![endif]-->";
 
 /// The last block is text that joins what follows.
 pub(crate) fn is_open(blocks: &[Block]) -> bool {
@@ -1238,6 +1417,8 @@ mod tests {
             "mso-position-horizontal-relative:page;mso-position-vertical-relative:text",
             "<w:wrap type=\"square\"/>",
             "v:shapes=\"bo_1\"",
+            // The data is where word processors read it: in the text of the box.
+            "<v:textbox inset=\"0,0,0,0\"><div><p style=\"margin:0;line-height:100%;font-size:1pt\"><img src=\"data:image/gif;base64,",
         ] {
             assert!(h.contains(part), "{part}: {h}");
         }
@@ -1276,6 +1457,93 @@ mod tests {
             .map(|b| b.as_paragraph().unwrap().props.num.map(|n| n.ilvl))
             .collect();
         assert_eq!(nums, [Some(0), Some(1), None, Some(0), None]);
+    }
+
+    #[test]
+    fn what_a_page_for_word_processors_says() {
+        let mut doc = Document::default();
+        let id = doc.numbering.add_simple_list(false);
+        let level = &mut doc.numbering.abstracts[0].levels[0].ppr;
+        level.indent_left = Some(Twips(900));
+        level.indent_first_line = Some(Twips(-500));
+        doc.styles
+            .styles
+            .push(crate::builtin_style("Heading1").unwrap());
+        let mark = |x: &str| holds(RunContent::Markup(bo_model::Raw::new(x, 0)));
+        let styled = |style: &str, num: bool, runs| {
+            let props = ParaProps {
+                style: Some(style.into()).filter(|s: &String| !s.is_empty()),
+                num: num.then_some(NumRef {
+                    num_id: id,
+                    ilvl: 0,
+                }),
+                ..ParaProps::default()
+            };
+            Block::Paragraph(Paragraph::new(props, runs))
+        };
+        let mut contents = styled("", false, vec![text("mục"), holds(RunContent::Tab)]);
+        if let Block::Paragraph(p) = &mut contents {
+            p.props.tabs = Some(vec![bo_model::TabStop {
+                pos: Twips(9060),
+                align: TabAlign::Right,
+                leader: TabLeader::Dot,
+            }]);
+        }
+        let blocks = [
+            contents,
+            styled(
+                "Heading1",
+                true,
+                vec![
+                    mark("<w:bookmarkStart w:id=\"1\" w:name=\"_Toc1\"/>"),
+                    mark("<w:bookmarkStart w:id=\"2\" w:name=\"b\"/>"),
+                    text("đề"),
+                    mark("<w:bookmarkEnd w:id=\"1\"/>"),
+                    text("mục"),
+                ],
+            ),
+            styled(
+                "",
+                true,
+                vec![text("ý"), mark("<w:bookmarkEnd w:id=\"2\"/>")],
+            ),
+            para(vec![mark("<w:bookmarkStart w:id=\"3\" w:name=\"half\"/>")]),
+            para(vec![text("cuối")]),
+        ];
+        let page = |b: &[Block]| clip_html(&doc, b, &[], &Drawn::new());
+        let h = page(&blocks);
+        for part in [
+            "tab-stops:right dotted 453pt",
+            "<a name=\"_Toc1\"></a><a name=\"b\"></a>",
+            "<span style=\"mso-bookmark:_Toc1\"><span style=\"mso-bookmark:b\">",
+            "margin:0 0 0 9pt",
+            "mso-text-indent-alt:-25pt",
+            "mso-list:l0 level1 lfo1\"><h1 ",
+            "<li class=\"MsoListParagraph\"",
+            "font-family:'Times New Roman';font-size:10pt",
+            "color:windowtext",
+            // The end of the content joins what follows.
+            "<span data-bo-open=\"\"><span",
+            "</span></span><!--EndFragment--></body></html>",
+        ] {
+            assert!(h.contains(part), "{part}: {h}");
+        }
+        assert!(!h.contains("half"));
+        assert_eq!(h.matches("mso-bookmark:b\"").count(), 3);
+        let back = from_html(&h);
+        let all: Vec<_> = (back.sections[0].blocks.iter())
+            .map(|b| b.as_paragraph().unwrap())
+            .collect();
+        assert_eq!(all.len(), 5, "{h}");
+        assert_eq!(all[1].props.style.as_deref(), Some("Heading1"));
+        assert!(all[1].props.num.is_some() && all[2].props.num.is_some());
+        assert_eq!(all[4].plain_text(), "cuối");
+        // Empty paragraphs stay empty.
+        let back = from_html(&page(&[para(vec![text("a")]), para(vec![]), para(vec![])]));
+        let texts: Vec<_> = (back.sections[0].blocks.iter())
+            .map(|b| b.as_paragraph().unwrap().plain_text())
+            .collect();
+        assert_eq!(texts, ["a", "", ""]);
     }
 
     #[test]

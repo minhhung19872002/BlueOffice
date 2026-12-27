@@ -116,6 +116,54 @@ test('an equation is typed on the slide', async ({ page }) => {
   await expect(page.getByTestId('equation-input')).toHaveValue(/^x=a\/b\+√.*y∞.*z$/);
 });
 
+test('an equation is typed in a table cell', async ({ page }) => {
+  await newDeck(page);
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.locator('[data-command="insert.table"]').first().click();
+  await page.getByTestId('table-size-picker').locator('[data-cell="2x3"]').click();
+  const text = page.getByTestId('slide-text-editor');
+  await expect(text).toBeFocused();
+  await page.keyboard.type('Area ');
+  await page.getByRole('tab', { name: 'Insert', exact: true }).click();
+  await page.getByTestId('insert.equation-menu').first().click();
+  await page.getByTestId('equation-new').click();
+  const editor = page.getByTestId('slide-math-editor');
+  await expect(editor).toBeFocused();
+  // The table is still the only object.
+  await expect(page.getByTestId('selection-box')).toHaveCount(1);
+  await page.keyboard.type('A=πr^2 /2 ');
+  await expect(page.getByTestId('slide-math-slot')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: 'Equation', exact: true })).toBeVisible();
+  await picture(page, 'slide-equation-in-table');
+  const zone = (await page.getByTestId('slide-math-zone').boundingBox())!;
+
+  // Out at its end: on in the text of the cell, which kept what was before it.
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  await expect(text).toBeFocused();
+  await expect(text).toHaveValue('Area ');
+  await page.keyboard.press('Tab');
+  await expect(text).toHaveValue('');
+
+  // Keys in quick succession: the one inside the equation may not close the text entered by the
+  // one that leaves it. Each round is a new chance for the race.
+  for (let i = 0; i < 8; i++) {
+    await page.mouse.click(zone.x + zone.width / 2, zone.y + zone.height / 2);
+    await expect(editor).toBeFocused();
+    await editor.evaluate((el) => {
+      for (const key of ['End', 'ArrowRight'])
+        el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    await expect(text).toBeFocused();
+    await expect(editor).toHaveCount(0);
+  }
+  await expect(text).toHaveValue('Area ');
+
+  // A click on the equation goes back into it.
+  await page.mouse.click(zone.x + zone.width / 2, zone.y + zone.height / 2);
+  await expect(editor).toBeFocused();
+});
+
 test('a master view shows the tabs that work on masters', async ({ page }) => {
   await newDeck(page);
   const tabs = page.getByTestId('ribbon').getByRole('tab');

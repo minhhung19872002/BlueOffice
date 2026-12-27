@@ -1403,7 +1403,7 @@ fn names_of_a_surface_are_listed_as_measured() {
         0,
         &c,
         401.3,
-        217.8,
+        170.0,
         &Locale::EN_US,
         &default_color,
         false,

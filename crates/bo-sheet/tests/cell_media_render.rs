@@ -173,10 +173,10 @@ fn small_chart_labels_are_not_kerned() {
     let mut wb = Workbook::new();
     for (r, name) in ["Tỉnh", "TP.HCM", "Huế"].into_iter().enumerate() {
         let ws = &mut wb.sheets[0];
-        ws.set_cell(r as u32, 9, Cell::new(CellValue::Text(name.into())));
-        ws.set_cell(r as u32, 10, Cell::new(CellValue::Number(r as f64 + 1.0)));
+        ws.set_cell(r as u32, 29, Cell::new(CellValue::Text(name.into())));
+        ws.set_cell(r as u32, 30, Cell::new(CellValue::Number(r as f64 + 1.0)));
     }
-    let range = bo_model::sheet::CellRange::parse("J1:K3").unwrap();
+    let range = bo_model::sheet::CellRange::parse("AD1:AE3").unwrap();
     let mut chart = bo_sheet::chart::new_chart(&wb, 0, range, "column").unwrap();
     chart.from = bo_model::sheet::CellRef::new(0, 0);
     chart.to = Some(bo_model::sheet::CellRef::new(14, 7));

@@ -1245,7 +1245,8 @@ mod tests {
         assert_eq!(count("coverPg"), 3);
         assert_eq!(count("hdrs"), 4);
         assert_eq!(count("ftrs"), 4);
-        assert_eq!(count("pgNumB") + count("pgNumT"), 6);
+        assert_eq!(count("pgNumB") + count("pgNumT"), 8);
+        assert_eq!(count("pgNumMargins"), 2);
         assert_eq!(count("txtBox"), 3);
         assert_eq!(count("tbls"), 6);
         assert!(count("autoTxt") >= 4);

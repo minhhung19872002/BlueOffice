@@ -98,7 +98,7 @@ mod viewmode_impl;
 use crate::strings::Strings;
 use crate::theme::Theme;
 use crate::titlebar::{NcHit, TitleBar};
-use crate::{Font, Input, Key, Mods, Painter, Request, TextMeasure, TextStyle};
+use crate::{CutEnd, CutPlace, Font, Input, Key, Mods, Painter, Request, TextMeasure, TextStyle};
 use bo_edit::FormatState;
 use bo_model::Alignment;
 use bo_render::{PathSeg, Rgba};
@@ -1526,7 +1526,46 @@ impl SheetWindow {
 
     /// Paste the clipboard the host read (`text` form).
     pub fn paste(&mut self, text: Option<String>) -> bool {
-        self.view.paste(text)
+        let name = self.name.clone();
+        self.view.paste(text, &name)
+    }
+
+    /// The cells cut here as `name` were pasted in another window: whether they left this one.
+    pub fn cut_taken(&mut self, name: &str, place: &CutPlace) -> bool {
+        let left = self.view.cut_taken(name, place);
+        if left {
+            self.status = self.t(
+                "sheetEditor.cutLeft",
+                "The cut cells are in the other workbook now",
+            );
+        }
+        left
+    }
+
+    /// Says what became of cells cut in another window and pasted here.
+    fn say_cut_end(&mut self) {
+        let Some(end) = self.view.take_cut_end() else {
+            return;
+        };
+        if end != CutEnd::Copied {
+            // Pasted once: nothing is there for a second time.
+            self.requests.push(Request::SetClipboard {
+                text: String::new(),
+                html: String::new(),
+                internal: String::new(),
+            });
+        }
+        self.status = match end {
+            CutEnd::Moved => String::new(),
+            CutEnd::Copied => self.t(
+                "sheetEditor.cutCopied",
+                "Pasted a copy: the cells stay in the window they were cut in",
+            ),
+            CutEnd::Kept => self.t(
+                "sheetEditor.cutKept",
+                "Pasted, but the window they were cut in kept the cells too",
+            ),
+        };
     }
 
     /// [`SheetWindow::paste`] with the richer forms the clipboard has: cells of another window,
@@ -1539,7 +1578,11 @@ impl SheetWindow {
         text: Option<String>,
     ) -> bool {
         self.view.take_forms(cells, xml, html, text.as_deref());
-        self.view.paste(text)
+        let done = self.paste(text);
+        if done {
+            self.say_cut_end();
+        }
+        done
     }
 
     fn zoom_to(&mut self, z: f32, text: &dyn TextMeasure) -> bool {
@@ -3163,6 +3206,20 @@ mod tests {
         assert_eq!(w.view().engine().cell(0, 2, 0).expect("A3").display, "32");
         assert_eq!(w.view().range_bounds(), (0, 1, 0, 1), "Tab moves right");
         assert!(w.view().modified());
+    }
+
+    #[test]
+    fn digits_over_a_percentage_keep_the_sign() {
+        let mut w = window();
+        type_text(&mut w, "50%");
+        key(&mut w, Key::Enter);
+        for (typed, shown) in [("5", "5%"), ("-7", "-7%"), ("12%", "12%"), ("=1/4", "=1/4")] {
+            key(&mut w, Key::Up);
+            type_text(&mut w, typed);
+            key(&mut w, Key::Enter);
+            let input = w.view().engine().cell(0, 0, 0).expect("A1").input;
+            assert_eq!(input, shown);
+        }
     }
 
     #[test]

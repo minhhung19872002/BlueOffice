@@ -13,7 +13,7 @@ use super::pivot_cmd::{
 };
 use super::shape_arrange::Picks;
 use super::shapes_cmd::DrawingView;
-use super::{date_input, input_to_cell, number_input, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
+use super::{edit_text, input_to_cell, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
     AutoFilter, Cell, CellRange, CellRef, CellValue, ColumnFilter, CustomFilter, FilterColumn,
@@ -930,6 +930,10 @@ pub enum SheetCommand {
         /// direct links (precedents, dependents).
         #[serde(default)]
         same: bool,
+        /// Precedents and dependents: of the sheet the first link leads to, instead of this one
+        /// when it has any.
+        #[serde(default)]
+        first: bool,
     },
     /// Every cell a search finds, with what it shows and holds (read only).
     FindCells {
@@ -1629,6 +1633,21 @@ pub enum SheetCommand {
         #[serde(default)]
         at: Option<At>,
     },
+    /// What a text of the name box or of Go To stands for, typed with the active cell (`row`,
+    /// `col`): `{ sheet, ranges }`, else `{ not }`: `known` (a name to give), `valid`,
+    /// `hidden` (its sheet) or `cells` (a name of something else).
+    GoTo {
+        /// The active sheet.
+        sheet: usize,
+        /// What was typed.
+        text: String,
+        /// Row of the active cell.
+        row: u32,
+        /// Column of the active cell.
+        col: u32,
+    },
+    /// The fonts the lists offer (read only).
+    FontList,
     /// Defined names (Go To list).
     Names,
     /// Resolves `B7`, `Sheet2!A1:C3` or a defined name (Go To).
@@ -1657,9 +1676,25 @@ pub enum SheetCommand {
         /// Name or path of the file they are of.
         #[serde(default)]
         name: String,
+        /// Cut cells: what the window that pastes them names them by, in
+        /// [`SheetCommand::TakeClip`]. Without it they are copied there.
+        #[serde(default)]
+        cut: Option<String>,
+    },
+    /// The cells cut here were pasted in another workbook: they leave this one and what reads
+    /// them reads them there, `{ removed }`. Not when they changed since.
+    CutTaken {
+        /// Name or path of that file.
+        book: String,
+        /// Its sheet.
+        to: String,
+        /// Where they are there: top-left row (0-based).
+        row: u32,
+        /// Top-left column (0-based).
+        col: u32,
     },
     /// Takes the cells another window (`data`) or program (`html`) copied as the copied ones:
-    /// `{ taken }`.
+    /// `{ taken, cut? }`, `cut` as in [`SheetCommand::ClipData`].
     TakeClip {
         /// The `data` of [`SheetCommand::ClipData`].
         #[serde(default)]
@@ -1670,6 +1705,9 @@ pub enum SheetCommand {
         /// A workbook as XML (SpreadsheetML 2003), its first sheet.
         #[serde(default)]
         xml: Option<String>,
+        /// Cut cells are copied: the other window keeps them.
+        #[serde(default)]
+        copy: bool,
     },
     /// Pastes the internal clipboard at a cell.
     Paste {
@@ -1702,6 +1740,9 @@ pub enum SheetCommand {
         /// The conditional formats of the target stay and those of the copied cells join them.
         #[serde(default)]
         merge_rules: bool,
+        /// Leave the pictures, charts and shapes over the copied cells (Paste Special).
+        #[serde(default)]
+        cells_only: bool,
         /// Arithmetic with the destination (Paste Special › Operation).
         #[serde(default)]
         operation: super::paste_arith::PasteOp,
@@ -3731,6 +3772,9 @@ impl SheetEngine {
                 self.live.update(wb, si, &cells);
             }
         }
+        if super::table_cmd::settle_headers(&before, wb, &self.locale) {
+            self.live.rebuild(wb);
+        }
         self.invalidate(Some(sheet));
         self.push_undo(UndoEntry::Workbook(before));
         Ok(out)
@@ -3844,7 +3888,7 @@ impl SheetEngine {
         let caches = wb.pivot_caches.clone();
         let out = self.edit_light(sheet, &areas, |wb, _, fx| {
             fx.caches = lu::CacheUndo::Whole(caches);
-            f(wb).map_err(bad)
+            super::slicer_cmd::drop_orphans(wb, f).map_err(bad)
         })?;
         self.invalidate(None);
         Ok(out)
@@ -3864,10 +3908,14 @@ impl SheetEngine {
             return self.paste_foreign(cmd);
         }
         match cmd {
-            C::ClipData { name } => self.clip_data(&name),
-            C::TakeClip { data, html, xml } => {
-                self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref())
-            }
+            C::ClipData { name, cut } => self.clip_data(&name, cut),
+            C::CutTaken { book, to, row, col } => self.cut_taken(&book, &to, (row, col)),
+            C::TakeClip {
+                data,
+                html,
+                xml,
+                copy,
+            } => self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref(), copy),
             C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
             C::SetUiLanguage {
                 language,
@@ -5619,7 +5667,11 @@ impl SheetEngine {
                 kind,
                 values,
                 same,
-            } => self.special_cells(sheet, &ranges, CellRef::new(row, col), kind, values, same),
+                first,
+            } => {
+                let at = CellRef::new(row, col);
+                self.special_cells(sheet, &ranges, at, kind, values, (same, first))
+            }
             C::FindCells { spec } => self.find_cells(&spec),
             C::ReplaceCells {
                 spec,
@@ -6289,6 +6341,7 @@ impl SheetEngine {
                 sheet,
                 at,
             } => self.replace(&query, &with, match_case, whole_cell, sheet, at),
+            C::FontList => Ok(json!(crate::fonts::choices(&mut self.fonts))),
             C::Names => {
                 let wb = self.wb()?;
                 Ok(Value::Array(
@@ -6306,7 +6359,16 @@ impl SheetEngine {
                                 .filter(|(si, _)| {
                                     d.local_sheet.is_none_or(|l| usize::try_from(l) == Ok(*si))
                                 });
-                            json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) })
+                            let mut row =
+                                json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) });
+                            if let Some(args) = super::names_cmd::parameters(&d.formula) {
+                                row["args"] = json!(args);
+                                let text = d.attrs.iter().find(|(k, v)| k == "comment" && !v.is_empty());
+                                if let Some((_, text)) = text {
+                                    row["text"] = json!(text);
+                                }
+                            }
+                            row
                         })
                         .chain(wb.sheets.iter().enumerate().flat_map(|(si, ws)| {
                             ws.tables.iter().map(move |t| {
@@ -6322,6 +6384,28 @@ impl SheetEngine {
                         }))
                         .collect(),
                 ))
+            }
+            C::GoTo {
+                sheet,
+                text,
+                row,
+                col,
+            } => {
+                use bo_sheet::go::{target, Target};
+                let wb = self.wb()?;
+                let at = CellRef::new(row, col);
+                Ok(match target(wb, sheet, &text, at, self.live.now()) {
+                    Target::Cells(s, ranges) => json!({
+                        "sheet": s,
+                        "ranges": ranges.into_iter().map(Rng::of).collect::<Vec<_>>(),
+                    }),
+                    Target::Hidden => json!({ "not": "hidden" }),
+                    Target::NotCells => json!({ "not": "cells" }),
+                    Target::Unknown if super::names_cmd::valid_name(text.trim()) => {
+                        json!({ "not": "known" })
+                    }
+                    Target::Unknown => json!({ "not": "valid" }),
+                })
             }
             C::Resolve { sheet, text } => {
                 let wb = self.wb()?;
@@ -6360,11 +6444,13 @@ impl SheetEngine {
                 col_widths,
                 no_borders,
                 merge_rules,
+                cells_only,
                 operation,
             } => {
                 let mut extras =
                     self.paste_extras(col, transpose, col_widths, no_borders)?;
                 extras.merge_rules = merge_rules;
+                extras.cells_only = cells_only;
                 self.paste(
                     sheet,
                     row,
@@ -6731,9 +6817,11 @@ impl SheetEngine {
                 };
                 let out = self.edit_light(sheet, &quadrants, |wb, _, fx| {
                     let mut prev = None;
-                    let res = bo_sheet::pivot::refresh_pivot_keeping(
-                        wb, sheet, index, &labels, &mut prev,
-                    );
+                    let res = super::slicer_cmd::drop_orphans(wb, |wb| {
+                        bo_sheet::pivot::refresh_pivot_keeping(
+                            wb, sheet, index, &labels, &mut prev,
+                        )
+                    });
                     if let Some(p) = prev {
                         fx.caches = super::light_undo::CacheUndo::Swap(vec![p]);
                     }
@@ -6997,14 +7085,13 @@ impl SheetEngine {
     pub(super) fn input_of(&self, cell: &Cell) -> String {
         match (&cell.formula, &cell.value) {
             (Some(f), _) if !f.text.is_empty() => format!("={}", f.text),
-            (_, CellValue::Number(n)) => self
-                .wb
-                .as_deref()
-                .and_then(|wb| {
+            (_, CellValue::Number(n)) => match self.wb.as_deref() {
+                Some(wb) => {
                     let fmt_id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
-                    date_input(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
-                })
-                .unwrap_or_else(|| number_input(*n, &self.locale)),
+                    edit_text::number(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
+                }
+                None => edit_text::plain(*n, &self.locale),
+            },
             (_, CellValue::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
             (_, CellValue::Error(e)) => e.as_str().to_owned(),
             (_, v) => v.as_text().unwrap_or_default(),
@@ -7373,6 +7460,7 @@ impl SheetEngine {
             && !skip_blanks
             && !extras.no_borders
             && !extras.merge_rules
+            && !extras.cells_only
         {
             self.objects_over(clip.sheet, clip.range)?
         } else {
@@ -7851,9 +7939,10 @@ mod tests {
             json!({ "cmd": "format", "sheet": 0, "range": rng(5, 0, 5, 0), "patch": { "numFmt": "d mmm yyyy" } }),
         );
         e.set_input(0, 5, 0, "45351,5").unwrap();
-        assert_eq!(e.cell(0, 5, 0).unwrap().input, "29/02/2024 12:00:00");
+        assert_eq!(e.cell(0, 5, 0).unwrap().input, "29/02/2024  12:00:00");
         e.set_input(0, 5, 0, "0,25").unwrap();
-        assert_eq!(e.cell(0, 5, 0).unwrap().input, "6:00:00");
+        // A date format names the day of a part of a day too.
+        assert_eq!(e.cell(0, 5, 0).unwrap().input, "00/01/1900  06:00:00");
     }
 
     #[test]
@@ -7978,7 +8067,7 @@ mod tests {
             (d.display.as_str(), d.input.as_str()),
             ("29/02/2024", "29/02/2024")
         );
-        assert_eq!(e.cell(0, 1, 0).unwrap().input, "29/02/2024 18:00:00");
+        assert_eq!(e.cell(0, 1, 0).unwrap().input, "29/02/2024  18:00:00");
         // Re-confirming the formula-bar text keeps the value and format.
         e.set_input(0, 1, 0, "29/02/2024 18:00:00").unwrap();
         assert_eq!(

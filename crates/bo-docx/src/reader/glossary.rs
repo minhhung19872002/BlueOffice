@@ -45,6 +45,8 @@ pub(super) fn read_glossary(
         .and_then(|n| pkg.part(&n))
     {
         scratch.numbering = read_numbering(&p.data, &p.name)?;
+        super::bullet_pictures(pkg, &p.name, &mut scratch)?;
+        media.append(&mut scratch.media);
     }
     let mut g = Glossary {
         source: Some(GlossarySource {

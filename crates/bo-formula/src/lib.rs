@@ -57,7 +57,7 @@ pub const RESULTS_VERSION: u16 = 1;
 
 pub use ast::{BinaryOp, Expr, StructItem, StructRef, UnaryOp};
 pub use date::DateSystem;
-pub use eval::{evaluate, evaluate_area, EvalConfig, FormatInput, TextFormatter};
+pub use eval::{evaluate, evaluate_area, evaluate_areas, EvalConfig, FormatInput, TextFormatter};
 pub use filled::FilledFormula;
 pub use format::{format, format_reference, format_with};
 pub use functions::{calls_volatile, function_names, is_volatile_function, linear_fit};

@@ -68,6 +68,58 @@ test('formulas and formats go to another window', async ({ page, context }) => {
   expect([...errors, ...more]).toEqual([]);
 });
 
+test('cut cells leave their window once they are pasted in another', async ({ page, context }) => {
+  const errors = await openSheet(page);
+  await type(page, 'A1', '2');
+  await type(page, 'B1', '=A1*3');
+  await type(page, 'D1', '=B1+1');
+  await goTo(page, 'A1:B1');
+  await page.keyboard.press('Control+x');
+  await expect(page.getByTestId('copy-mark')).toHaveCount(1);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('2\t6');
+
+  const other = await context.newPage();
+  const more = await openSheet(other);
+  await goTo(other, 'D4');
+  await other.keyboard.press('Control+v');
+  await expect(other.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'D4:E4');
+  await expectInput(other, 'E4', '=D4*3');
+  // Pasted once.
+  await goTo(other, 'H8');
+  await other.keyboard.press('Control+v');
+  await expectInput(other, 'H8', '');
+
+  await page.bringToFront();
+  await expect(page.getByTestId('copy-mark')).toHaveCount(0);
+  await expectInput(page, 'A1', '');
+  await expectInput(page, 'B1', '');
+  await goTo(page, 'D1');
+  await expect(page.getByLabel('Thanh công thức')).toHaveValue(/!E4\+1$/);
+  // One step back brings all of it.
+  await page.keyboard.press('Control+z');
+  await expectInput(page, 'B1', '=A1*3');
+  await expectInput(page, 'D1', '=B1+1');
+  expect([...errors, ...more]).toEqual([]);
+});
+
+test('cut cells whose window is gone are copied, and it says so', async ({ page, context }) => {
+  const other = await context.newPage();
+  const errors = await openSheet(other);
+  await type(other, 'A1', '5');
+  await goTo(other, 'A1');
+  await other.keyboard.press('Control+x');
+  await expect(other.getByTestId('copy-mark')).toHaveCount(1);
+  await expect.poll(() => other.evaluate(() => navigator.clipboard.readText())).toBe('5');
+  await other.close();
+  const more = await openSheet(page);
+  await page.bringToFront();
+  await goTo(page, 'C3');
+  await page.keyboard.press('Control+v');
+  await expect(page.getByText(/Đã dán một bản sao/)).toBeVisible();
+  await expectInput(page, 'C3', '5');
+  expect([...errors, ...more]).toEqual([]);
+});
+
 test('a table of another program comes with its numbers', async ({ page }) => {
   const errors = await openSheet(page);
   await page.evaluate(async () => {

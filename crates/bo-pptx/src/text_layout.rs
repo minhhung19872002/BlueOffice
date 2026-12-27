@@ -135,15 +135,8 @@ struct Style {
     highlight: Option<Rgba>,
     /// Gradient / pattern / picture fill or outline of the glyphs (WordArt, CORE-SHAPE-002).
     fx: Option<Arc<RunFx>>,
-<<<<<<< HEAD
     /// Shadow, glow and reflection (§20.1.8.26 effectLst of the run).
     effects: Option<Arc<effects::RunEffects>>,
-=======
-    /// Text shadow (§20.1.8.49 outerShdw in the run's effectLst).
-    shadow: Option<RunShadow>,
-    /// Glow behind the letters (§20.1.8.32 glow in the run's effectLst).
-    glow: Option<RunGlow>,
->>>>>>> merge/next4
     /// Bold asked of a family without a bold face (`rPr@b` on Calibri Light, Gabriola…):
     /// drawn emboldened on narrower advances, see [`SYNTH_BOLD_ADVANCE`].
     synth_bold: bool,
@@ -177,73 +170,6 @@ impl Style {
     }
 }
 
-<<<<<<< HEAD
-=======
-/// Shadow of the letters of a run, in points.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct RunShadow {
-    dx: f64,
-    dy: f64,
-    blur: f64,
-    color: Rgba,
-}
-
-/// Glow of the letters of a run, in points.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct RunGlow {
-    /// How far the letters grow.
-    spread: f64,
-    /// Blur of their edge ([`Command::BlurPath`]).
-    blur: f64,
-    color: Rgba,
-}
-
-/// The glow of a run whose letters are `size` high (§21.1.2.3.9 rPr / §20.1.8.32 glow). It reaches
-/// less far around small letters. Black-box measurement of the reference presentation app
-/// (2026-12-27, the letter I of 28, 60 and 120 pt with glows of 3 to 30 pt): the edge is half
-/// covered 0.231, 0.407 and 0.648 of the radius away, and a third of that wide (sigma).
-fn run_glow(rp: &RunProps, size: f64, scale: f64, env: &TextEnv<'_>) -> Option<RunGlow> {
-    let list = rp.extra.iter().find(|e| e.xml.local() == "effectLst")?;
-    let glow = bo_drawingml::props::parse_effects(&list.xml)
-        .into_iter()
-        .find_map(|e| match e {
-            bo_model::slide::Effect::Glow(g) => Some(g),
-            _ => None,
-        })?;
-    #[allow(clippy::cast_precision_loss)]
-    let radius = glow.rad.unwrap_or(0) as f64 / EMU_PT * scale;
-    let color = to_rgba(resolve(glow.color.as_ref()?, &env.colors));
-    let spread = radius * size / (0.65 * size + 104.0);
-    (spread > 0.0).then_some(RunGlow {
-        spread,
-        blur: spread * 0.72,
-        color,
-    })
-}
-
-/// The outer shadow of a run (§21.1.2.3.9 rPr / §20.1.8.26 effectLst / §20.1.8.49 outerShdw).
-fn run_shadow(rp: &RunProps, scale: f64, env: &TextEnv<'_>) -> Option<RunShadow> {
-    let list = rp.extra.iter().find(|e| e.xml.local() == "effectLst")?;
-    let sh = bo_drawingml::props::parse_effects(&list.xml)
-        .into_iter()
-        .find_map(|e| match e {
-            bo_model::slide::Effect::OuterShadow(s) => Some(s),
-            _ => None,
-        })?;
-    #[allow(clippy::cast_precision_loss)]
-    let points = |v: Option<i64>| v.unwrap_or(0) as f64 / EMU_PT * scale;
-    let dist = points(sh.dist);
-    let dir = (f64::from(sh.dir.unwrap_or(0)) / 60_000.0).to_radians();
-    let color = (sh.color.as_ref()).map_or(Rgba(0, 0, 0, 96), |c| to_rgba(resolve(c, &env.colors)));
-    Some(RunShadow {
-        dx: dist * libm::cos(dir),
-        dy: dist * libm::sin(dir),
-        blur: points(sh.blur_rad),
-        color,
-    })
-}
-
->>>>>>> merge/next4
 /// Text fill and outline beyond a plain colour (§21.1.2.3.9 rPr: `a:ln`, `a:gradFill`,
 /// `a:pattFill`, `a:blipFill`).
 #[derive(Debug, Clone, PartialEq)]
@@ -440,12 +366,7 @@ fn style_for(
             .highlight
             .as_ref()
             .map(|c| to_rgba(resolve(c, &env.colors))),
-<<<<<<< HEAD
         effects: effects::of(rp, scale, env).map(Arc::new),
-=======
-        shadow: run_shadow(rp, scale, env),
-        glow: run_glow(rp, size, scale, env),
->>>>>>> merge/next4
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
         kern,
@@ -1934,28 +1855,30 @@ pub(crate) fn draw_text_fx(
     {
         return fx;
     }
-    let a = arrange(body, bp, stack, rect, env, fonts, false);
+    let mut a = arrange(body, bp, stack, rect, env, fonts, false);
     // Glows lie under all letters: one reaches over the neighbours and the next line.
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
+        let place = line_place(fonts, line, pl.baseline);
         if let Some(bu) = &line.bullet {
-            emit_glow(fonts, bu, pl.x0 + line.bullet_x, pl.baseline, out);
+            let x = pl.x_start - line.indent + line.bullet_x;
+            emit_glow(fonts, bu, x, place, out);
         }
         let mut x = pl.x_start;
         for p in &line.pieces {
-            emit_glow(fonts, p, x, pl.baseline, out);
+            emit_glow(fonts, p, x, place, out);
             x += p.width;
+        }
+    }
+    for line in a.layout.iter_mut().flat_map(|p| &mut p.lines) {
+        for p in line.bullet.iter_mut().chain(&mut line.pieces) {
+            let left = p.style.effects.take().and_then(|e| e.without_glow());
+            p.style.effects = left.map(Arc::new);
         }
     }
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
-        // Middle of a column of stacked letters, of all sizes on it.
-        let (above, below) = line
-            .pieces
-            .iter()
-            .map(|p| single_line(fonts, &p.style))
-            .fold((0.0_f64, 0.0), |m, l| if l.0 > m.0 { l } else { m });
-        let place = (pl.baseline, pl.baseline - (above - below) / 2.0);
+        let place = line_place(fonts, line, pl.baseline);
         if let Some(bu) = &line.bullet {
             // The bullet keeps its distance to centred and right-aligned text (measured).
             let shift = pl.x_start - pl.x0 - line.indent;
@@ -1988,6 +1911,16 @@ pub(crate) fn draw_text_fx(
         }
     }
     fx
+}
+
+/// Baseline of a line and the middle of its column of stacked letters, of all sizes on it.
+fn line_place(fonts: &FontManager, line: &Line, baseline: f64) -> (f64, f64) {
+    let (above, below) = line
+        .pieces
+        .iter()
+        .map(|p| single_line(fonts, &p.style))
+        .fold((0.0_f64, 0.0), |m, l| if l.0 > m.0 { l } else { m });
+    (baseline, baseline - (above - below) / 2.0)
 }
 
 /// A line of a text body for caret placement: offsets are characters of the
@@ -2282,38 +2215,30 @@ fn layout_all(
 const BLIP_SIZE: f64 = 0.8;
 
 /// The glow of a piece, as outlines: it is no text to read, select or animate.
-fn emit_glow(fonts: &mut FontManager, p: &Piece, x: f64, baseline: f64, out: &mut Vec<Command>) {
-    let Some(glow) = p
-        .style
-        .glow
-        .filter(|_| p.math.is_none() && p.blip.is_none())
-    else {
+fn emit_glow(
+    fonts: &mut FontManager,
+    p: &Piece,
+    x: f64,
+    place: (f64, f64),
+    out: &mut Vec<Command>,
+) {
+    let Some(glow) = p.style.effects.as_ref().and_then(|e| e.only_glow()) else {
         return;
     };
-    let mut plain = p.clone();
-    plain.style.fx = None;
-    plain.style.shadow = None;
-    plain.style.color = glow.color;
-    let mut letters = Vec::new();
-    emit(fonts, &plain, x, baseline, &mut letters, &mut Vec::new());
-    for c in &letters {
-        if let Command::Glyphs {
-            face,
-            size,
-            x,
-            y,
-            glyphs,
-            ..
-        } = c
-        {
-            let at = (f64::from(*x), f64::from(*y));
-            out.push(Command::BlurPath {
-                segs: glyph_path(fonts, FaceId(*face), f64::from(*size), at, glyphs),
-                color: glow.color,
-                radius: glow.blur as f32,
-                spread: glow.spread as f32,
-            });
+    let mut lit = p.clone();
+    lit.style.effects = Some(Arc::new(glow));
+    let mut all = Vec::new();
+    emit(fonts, &lit, x, place, &mut all, &mut Vec::new());
+    for (i, c) in all.iter().enumerate() {
+        if !matches!(c, Command::BlurPath { .. }) {
+            continue;
         }
+        // Upright letters of a column are drawn turned back.
+        let turn = (i.checked_sub(1).and_then(|i| all.get(i)))
+            .filter(|c| matches!(c, Command::PushTransform { .. }));
+        out.extend(turn.cloned());
+        out.push(c.clone());
+        out.extend(turn.map(|_| Command::PopTransform));
     }
 }
 
@@ -2743,12 +2668,7 @@ mod tests {
             strike: false,
             baseline: 0.0,
             fx: None,
-<<<<<<< HEAD
             effects: None,
-=======
-            shadow: None,
-            glow: None,
->>>>>>> merge/next4
             synth_bold: false,
             highlight: None,
             track: 0.0,
@@ -3278,6 +3198,9 @@ mod tests {
                 part: "",
                 rels: &[],
                 followed: &[],
+                stacked: false,
+                east: false,
+                whole: false,
             };
             let mut out = Vec::new();
             let stack = TextStyleStack::default();

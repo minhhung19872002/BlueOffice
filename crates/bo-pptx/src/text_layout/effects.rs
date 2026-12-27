@@ -6,6 +6,10 @@
 //! reflection of its own under its baseline. The mirrored letters stand twice the distance below
 //! the baseline, while the fade starts at once the distance and is as long as `endPos` of the
 //! ascent and the distance together; nothing shows above the start of the fade.
+//!
+//! A glow reaches less far around small letters (the letter I of 28, 60 and 120 pt with glows of
+//! 3 to 30 pt, 2026-12-27): its edge is half covered 0.231, 0.407 and 0.648 of the radius away,
+//! and a third of that wide (sigma). All glows of a text body lie under all of its letters.
 
 use super::{glyph_path, metrics, TextEnv, TextFx, EMU_PT};
 use bo_drawingml::color::resolve;
@@ -170,6 +174,24 @@ fn soft(segs: Vec<PathSeg>, color: Rgba, blur: f64, spread: f64) -> Command {
 }
 
 impl RunEffects {
+    /// The glow alone, which is drawn before any letter.
+    pub fn only_glow(&self) -> Option<Self> {
+        self.glow?;
+        Some(Self {
+            glow: self.glow,
+            ..Self::default()
+        })
+    }
+
+    /// The others, drawn with the letters.
+    pub fn without_glow(&self) -> Option<Self> {
+        let left = Self {
+            glow: None,
+            ..self.clone()
+        };
+        (left != Self::default()).then_some(left)
+    }
+
     /// What lies behind the letters: reflection, glow, shadow.
     pub fn behind(
         &self,
@@ -183,11 +205,12 @@ impl RunEffects {
             reflect(r, l, &segs, out, fx);
         }
         if let Some((rad, color)) = self.glow {
+            let spread = rad * l.size / (0.65 * l.size + 104.0);
             out.push(soft(
                 segs.clone(),
                 color,
-                rad,
-                f64::midpoint(rad, l.outline),
+                spread * 0.72,
+                spread + l.outline / 2.0,
             ));
         }
         if let Some(s) = &self.outer {

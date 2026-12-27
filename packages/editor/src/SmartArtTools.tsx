@@ -204,8 +204,10 @@ export function withBranch(
 ): SlideSmartArtItem[] {
   return items.map((i, k) => {
     if (k !== node) return i;
-    const { branch: _, ...rest } = i;
-    return choice === 'standard' ? rest : { ...rest, branch: choice };
+    const next = { ...i };
+    delete next.branch;
+    if (choice !== 'standard') next.branch = choice;
+    return next;
   });
 }
 

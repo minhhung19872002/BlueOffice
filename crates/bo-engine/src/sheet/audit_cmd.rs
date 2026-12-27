@@ -93,7 +93,7 @@ pub enum AuditCommand {
     CellWatches,
     /// Replaces the watched cells saved in the workbook (no undo step).
     SetCellWatches { cells: Vec<WatchCell> },
-    /// Calculation settings and state: `{ options, needsCalc, circular }`.
+    /// Calculation settings and state: `{ options, needsCalc, circular, cutShort }`.
     CalcOptions,
     /// Change the calculation settings (§18.2.2 `calcPr`). One undo step.
     SetCalcOptions { options: CalcSettings },
@@ -412,7 +412,27 @@ impl SheetEngine {
             "options": CalcSettings::read(wb),
             "needsCalc": self.live.needs_calculation(),
             "circular": circular,
+            "cutShort": self.live.iteration_cut_short(),
         }))
+    }
+
+    /// For the status bar, without calculating anything: a cell of a circular reference that
+    /// is not calculated (on sheet `sheet` rather than elsewhere) with its sheet, and whether
+    /// iterative calculation ended before all its rounds.
+    pub fn circular_notice(&self, sheet: usize) -> (Option<(usize, String)>, bool) {
+        let cells = self.live.circular_references();
+        let iterates = || self.wb().is_ok_and(|wb| CalcSettings::read(wb).iterate);
+        if cells.is_empty() || iterates() {
+            return (None, self.live.iteration_cut_short());
+        }
+        let at = cells.iter().find(|c| c.sheet == sheet).or(cells.first());
+        let cell = at.map(|c| {
+            (
+                c.sheet,
+                bo_model::sheet::CellRef::new(c.row, c.col).to_string(),
+            )
+        });
+        (cell, false)
     }
 
     fn trace_arrows(
@@ -928,6 +948,9 @@ mod tests {
         run(&mut e, &json!({"cmd": "calculate"}));
         let s = run(&mut e, &json!({"cmd": "calcOptions"}));
         assert_eq!(s["circular"][0]["label"], json!("Sheet1!C1"));
+        assert_eq!(s["cutShort"], json!(false));
+        assert_eq!(e.circular_notice(0), (Some((0, "C1".into())), false));
+        assert_eq!(e.cell(0, 0, 2).unwrap().display, "0");
     }
 
     /// Shift+F9 ("calculate sheet") in manual mode calculates the active sheet only; rows

@@ -480,7 +480,9 @@ for (const dpr of [1, 1.25, 1.5]) {
   });
 }
 
-test('BlueSheet grid: a row without a height has 24 device pixels at 125 %', async ({ browser }) => {
+test('BlueSheet grid: a row without a height has 24 device pixels at 125 %', async ({
+  browser,
+}) => {
   const ctx = await browser.newContext({
     storageState: test.info().project.use.storageState,
     deviceScaleFactor: 1.25,

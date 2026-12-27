@@ -13,7 +13,7 @@
 use super::cmd::{current_region, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::CellValue;
+use bo_model::sheet::{CellRange, CellRef, CellValue};
 use bo_sheet::chart_recommend as cr;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -125,9 +125,20 @@ impl SheetEngine {
                 let wb = self.wb()?;
                 let ws = self.sheet(sheet)?;
                 let r = range.range();
-                if r.rows() * r.cols() < 2 {
+                if r.first == r.last {
                     return Err(bad("select at least two cells"));
                 }
+                // Of the whole sheet or many columns only what is in use counts.
+                let r = if u64::from(r.rows()) * u64::from(r.cols()) > 1 << 20 {
+                    let used = ws.used_range().map_or(r.first, |u| u.last);
+                    let last = CellRef::new(
+                        r.last.row.min(used.row).max(r.first.row),
+                        r.last.col.min(used.col).max(r.first.col),
+                    );
+                    CellRange::new(r.first, last)
+                } else {
+                    r
+                };
                 let number = |row: u32, col: u32| {
                     matches!(
                         ws.cell(row, col).map(|c| &c.value),

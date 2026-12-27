@@ -38,9 +38,9 @@ impl Screen {
     }
 
     /// Pixels beside a text `extent` wide in a column fitted to it: a wide text gets more room,
-    /// a pixel for four digits of the default font.
+    /// a pixel for four digits of the default font. Italic text leans over at both ends.
     fn beside(&self, font: &FitFont, extent: f64) -> f64 {
-        font.pad() + (extent / (4.0 * self.digit)).floor().max(2.0)
+        font.pad() + font.lean + (extent / (4.0 * self.digit)).floor().max(2.0)
     }
 }
 
@@ -54,6 +54,9 @@ pub struct FitFont {
     ppp: f64,
     /// Widest digit, pixels.
     digit: f64,
+    /// Pixels italic text leans over its end: a fifth of its ascent (measured black-box in
+    /// three fonts from 8 to 36 points).
+    lean: f64,
     /// The advances of the instructions are those of the font asked for.
     exact: bool,
 }
@@ -72,12 +75,21 @@ impl FitFont {
             em,
             ppp,
             digit: 0.0,
+            lean: 0.0,
             exact: fonts.has_pixels_of(face, name, em),
         };
         out.digit = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
             .iter()
             .map(|d| out.extent(fonts, d).round())
             .fold(1.0, f64::max);
+        if font.italic {
+            let info = fonts.info(face);
+            let line =
+                i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap);
+            // The part of the line that is above the baseline, about.
+            let ascent = 0.79 * f64::from(line) / f64::from(info.units_per_em.max(1));
+            out.lean = ((ascent * f64::from(em)).round() / 5.0).floor();
+        }
         Some(out)
     }
 
@@ -89,11 +101,12 @@ impl FitFont {
 
     /// Width of `text` in pixels.
     pub fn extent(&self, fonts: &mut FontManager, text: &str) -> f64 {
-        if self.exact {
-            f64::from(fonts.pixel_width(self.face, text, self.em))
-        } else {
-            self.drawn(fonts, text) * self.ppp
-        }
+        self.lean
+            + if self.exact {
+                f64::from(fonts.pixel_width(self.face, text, self.em))
+            } else {
+                self.drawn(fonts, text) * self.ppp
+            }
     }
 
     /// Width of `text` as it is drawn, points.
@@ -180,12 +193,14 @@ pub fn fit_cell(
             f64::INFINITY
         };
         let lines = wrap_ranges(&text, room, &mut |r| parts.extent(fonts, &text, &r) / ppp);
+        // The margins are those of the font the text begins with (measured black-box).
+        let first = parts.first().unwrap_or(&fit);
         let (mut width, mut height) = (0.0_f64, 0.0);
         for l in &lines {
             let extent = parts.extent(fonts, &text, l).round();
             let drawn = parts.drawn(fonts, &text, l);
             width = width
-                .max(extent + screen.beside(&fit, extent))
+                .max(extent + screen.beside(first, extent))
                 .max((drawn * ppp + 4.0 * PT_PER_PX * ppp).ceil());
             height += rich::line_px(&runs, &text, l, fonts, row_ppp);
         }

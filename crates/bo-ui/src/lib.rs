@@ -112,6 +112,7 @@ mod editor_format16_tests;
 mod editor_format_tests;
 mod editor_frames11;
 mod editor_icons;
+mod editor_import37;
 mod editor_index28;
 mod editor_index29;
 mod editor_index30;
@@ -153,6 +154,8 @@ mod editor_prot10;
 mod editor_r14;
 mod editor_rail30;
 mod editor_rearrange17;
+#[cfg(test)]
+mod editor_redraw37_tests;
 mod editor_refs35;
 mod editor_replace33;
 mod editor_report20;

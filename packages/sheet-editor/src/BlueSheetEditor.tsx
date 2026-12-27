@@ -1517,6 +1517,17 @@ function SheetEditorInner({
     [t],
   );
 
+  /** Room for cells gone to past the used ones, in points. */
+  const room = useRef<{ sheet: number; w: number; h: number } | null>(null);
+  const makeRoom = useCallback(
+    (to: number, at: { x: number; y: number }) => {
+      const [w, h] = [at.x + size.w / scale, at.y + size.h / scale];
+      room.current = { sheet: to, w, h };
+      setContent((c) => ({ ...c, w: Math.max(c.w, w), h: Math.max(c.h, h) }));
+    },
+    [size, scale],
+  );
+
   const {
     enter: enterSheet,
     opened: openedPlaces,
@@ -1532,6 +1543,7 @@ function SheetEditorInner({
     scale,
     scroller: scrollerRef,
     laidOut: content.sheet,
+    makeRoom,
   });
   /** The workbook as a file, with the places its sheets are at. */
   const fileBytes = useCallback(
@@ -1708,8 +1720,6 @@ function SheetEditorInner({
     return () => ro.disconnect();
   }, []);
 
-  /** Room for cells gone to past the used ones, in points. */
-  const room = useRef<{ sheet: number; w: number; h: number } | null>(null);
   useEffect(() => {
     if (!host || !info) return;
     void host
@@ -2889,14 +2899,12 @@ function SheetEditorInner({
         setExtra(rest.map((r) => ({ r0: r.r0, c0: r.c0, r1: r.r1, c1: r.c1 })));
         clearShape();
         if (!at) return;
-        const [w, h] = [at.x + shown.w, at.y + shown.h];
-        room.current = { sheet: to, w, h };
-        setContent((c) => ({ ...c, w: Math.max(c.w, w), h: Math.max(c.h, h) }));
+        makeRoom(to, at);
         scrollSheet(to, at);
       });
       if (keys) playKeys(editInput, keys);
     },
-    [info, size, scale, placeFor, scrollSheet, clearShape, opening, editInput],
+    [info, size, scale, placeFor, makeRoom, scrollSheet, clearShape, opening, editInput],
   );
   // They change with the selection and the scroll position; the commands are built once.
   const [gridLink] = useState(() => new GridLink());

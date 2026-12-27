@@ -69,16 +69,20 @@ impl ReaderWindow {
 
     /// Commands the reference greys for the open document (measured on its View tab): with one
     /// page, Reverse View and the continuous / two-page layouts (Single Page, the cover page
-    /// layout and Split stay on).
+    /// layout and Split stay on), and on the editor's Organize tab what needs two pages.
     pub(crate) fn fourteen_disabled(&self, id: &str) -> bool {
-        if self.profile.is_some() {
-            return false;
-        }
         let one_page = self.view().is_some_and(|v| v.page_count() <= 1);
         one_page
             && matches!(
                 id,
-                "view.reverse" | "view.continuous" | "view.facing" | "view.contFacing"
+                "view.reverse"
+                    | "view.continuous"
+                    | "view.facing"
+                    | "view.contFacing"
+                    | "org.delete"
+                    | "org.reverse"
+                    | "org.move"
+                    | "org.swap"
             )
     }
 

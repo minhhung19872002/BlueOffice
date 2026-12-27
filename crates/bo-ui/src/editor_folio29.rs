@@ -699,7 +699,7 @@ impl EditorWindow {
             s.wanted = wanted;
             if let Preview29::Doc(d) = &mut s.preview {
                 if s.rail.stale {
-                    let signs = |b: &[u8]| {
+                    let signs = |b: bo_pdfread::Parts| {
                         let rows = self.r.check25(b);
                         rows.into_iter().map(|r| (r.title, r.detail)).collect()
                     };

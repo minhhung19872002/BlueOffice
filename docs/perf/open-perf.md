@@ -154,6 +154,21 @@ Kết quả chưa tính (tính thủ công, tệp chuyển đổi không tính l
 
 Đo lại: `cargo run --release -p bo-engine --example open_phases -- <tệp.xlsx>`.
 
+### Đã thử, không nhận: công thức của ô nằm sau con trỏ (`Option<Box<Formula>>`)
+
+Ô nhỏ đi một nửa nhưng mỗi công thức thêm một lần cấp phát. `bo-cli bench` bản release, 11 lượt xen kẽ hai
+bản, máy đang bận, trung vị trước → sau; bộ nhớ là đỉnh của cả `bench` (giữ nhiều bản sao của sổ):
+
+| | formulas.xlsx | big-1m.xlsx |
+|---|---|---|
+| Mở | 904 → 919 ms (+1,7 %) | 555 → 480 ms (−14 %) |
+| Dựng bộ tính từ kết quả lưu | 2,62 → 2,98 s (+13 %) | 522 → 504 ms (−4 %) |
+| Tính lại toàn bộ | 3,94 → 4,48 s (+14 %) | 798 → 718 ms (−10 %) |
+| Sửa một ô | 25 → 34 ms (+35 %) | 36 → 26 ms (−26 %) |
+| Đỉnh bộ nhớ | 1 227 → 1 196 MB | 691 → 468 MB |
+
+Sổ nhiều công thức chậm đi quá mức cho phép (3 %) nên không gộp; nhánh `wip/win-robust-cell2`.
+
 ## Không hồi quy benchmark
 
 | Benchmark | Trước | Sau | Ghi chú |

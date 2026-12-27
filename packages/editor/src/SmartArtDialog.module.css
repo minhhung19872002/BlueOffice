@@ -23,9 +23,9 @@
 /* The name, then three layouts a row. */
 .category {
   display: grid;
-  grid-template-columns: 90px repeat(3, minmax(0, 1fr));
+  grid-template-columns: 82px repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: 4px 10px;
+  gap: 4px 8px;
 }
 
 .categoryName {

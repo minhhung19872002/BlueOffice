@@ -1139,6 +1139,9 @@ export interface ListLevelSpec {
 /** Set numbering value (mirrors `bo_edit::ListNumbering`). */
 export type ListNumbering = { kind: 'restart'; value: number } | { kind: 'continue' };
 
+/** What a comparison of two documents can leave alone. */
+export type CompareIgnored = 'formatting' | 'case' | 'whiteSpace' | 'tables';
+
 /** Editing command sent to the engine (JSON bridge, ADR-0008). */
 export type EditCommand =
   | import('./security').SecurityCommand
@@ -1370,7 +1373,16 @@ export type EditCommand =
   | { cmd: 'fixAdminFormat'; ids?: string[] }
   | { cmd: 'review' | 'acceptAllRevisions' | 'rejectAllRevisions' }
   /** Compare with an original (.docx / .odt / .doc): the differences become tracked changes. */
-  | { cmd: 'compareWith'; name: string; base64: string; author?: string }
+  | {
+      cmd: 'compareWith';
+      name: string;
+      base64: string;
+      author?: string;
+      /** Differences left alone. */
+      ignore?: CompareIgnored[];
+      /** Marks changed characters instead of whole words. */
+      characters?: boolean;
+    }
   /** A page of the text before (or, `revised`, after) all tracked changes. */
   | { cmd: 'sourceDocument'; revised: boolean; page: number }
   /** Combine with another reviewer's copy: both reviewers' changes as tracked changes. */
@@ -4809,6 +4821,21 @@ export interface HostFileLink {
   token?: string;
 }
 
+/** What {@link ShellIntegration.listFolder} answers. */
+export interface FolderContents {
+  path: string;
+  /** The folder it lies in; null at the top. */
+  up: string | null;
+  folders: { name: string; path: string }[];
+  files: { name: string; path: string; modified: number | null }[];
+}
+
+/** What {@link ShellIntegration.fileTimes} answers. */
+export interface FileTimes {
+  modified: number | null;
+  created: number | null;
+}
+
 /** How a {@link ShellIntegration.shareFile} ended. */
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
 
@@ -4826,6 +4853,10 @@ export interface ShellIntegration {
   addRecentFile(file: RecentFile): Promise<void>;
   /** Shows a file in the file manager (desktop). */
   revealFile?(path: string): Promise<void>;
+  /** When the file was made and last written (ms since 1970), as the file system says. */
+  fileTimes?(path: string): Promise<FileTimes>;
+  /** Folders and files in a folder (desktop); `''`: the user's documents. */
+  listFolder?(path: string, extensions: readonly string[]): Promise<FolderContents>;
   /** Register a handler for local files opened by the OS (file association, second instance). */
   onOpenRequest(handler: (file: OpenedFile) => void): () => void;
   /** Register a handler for host-file deep links (desktop only; web: never fires). */

@@ -378,6 +378,12 @@ pub enum Command {
         /// Author of the changes (absent: the person).
         #[serde(default)]
         author: Option<String>,
+        /// Differences left alone (absent: none).
+        #[serde(default)]
+        ignore: Vec<bo_edit::compare::Ignored>,
+        /// Marks changed characters instead of whole words.
+        #[serde(default)]
+        characters: bool,
     },
     /// Combine with another reviewer's copy of the same original (prompt §7.1): both
     /// reviewers' changes as tracked changes (`.docx`, `.odt` or `.doc`).
@@ -3216,6 +3222,8 @@ impl crate::Engine {
                         name,
                         base64,
                         author,
+                        ignore,
+                        characters,
                     } => {
                         // A file that cannot be read is refused like an unsupported edit.
                         let original = crate::merge::base64_decode(&base64)
@@ -3228,7 +3236,10 @@ impl crate::Engine {
                         if let Some(a) = author.filter(|a| !a.trim().is_empty()) {
                             s.set_author(&a);
                         }
-                        let made = s.compare_with_original(&original);
+                        let made = s.compare_with_original(
+                            &original,
+                            &bo_edit::compare::CompareOptions { ignore, characters },
+                        );
                         s.set_author(&own);
                         extra.1 = Some(made?);
                     }

@@ -532,6 +532,7 @@ name = "bo-binary"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bo-crypto",
  "bo-encoding",
  "bo-model",
  "bo-opc",
@@ -874,6 +875,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bo-ocr"
+version = "0.1.0"
+dependencies = [
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "bo-odf"
 version = "0.1.0"
 dependencies = [
@@ -1128,6 +1136,7 @@ dependencies = [
  "bo-formula",
  "bo-layout",
  "bo-model",
+ "bo-ocr",
  "bo-opc",
  "bo-pdf",
  "bo-pdfread",

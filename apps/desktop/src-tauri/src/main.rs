@@ -1037,6 +1037,8 @@ fn main() {
             printer_cmds::engine_print_to,
             printer_cmds::sheet_print_to,
             printer_cmds::reveal_file,
+            printer_cmds::file_times,
+            printer_cmds::list_folder,
             startup_file,
             startup_link,
             server_url,

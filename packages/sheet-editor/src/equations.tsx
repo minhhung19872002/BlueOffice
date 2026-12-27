@@ -33,6 +33,7 @@ export function equationMenu(
   host: SheetHost | null,
   sheet: number,
   onPick: (text: string) => void,
+  dialog: { label: string; run: () => void },
 ): RibbonItem {
   if (!host) return item;
   return {
@@ -42,6 +43,7 @@ export function equationMenu(
         load={async () => (await host.exec<SheetEquations>({ cmd: 'equation', sheet })).templates}
         onPick={(e) => onPick(e.linear)}
         onNew={item.onSelect}
+        extra={[{ id: 'equation.dialog', enabled: true, ...dialog }]}
         close={close}
       />
     ),

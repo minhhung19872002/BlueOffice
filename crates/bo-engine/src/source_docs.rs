@@ -32,8 +32,11 @@ impl Engine {
     }
 
     fn source_page(&mut self, revised: bool, page: usize) -> Option<Value> {
-        let doc = self.session.as_ref()?.doc();
-        let of = bo_model::fingerprint(&doc.sections);
+        let session = self.session.as_ref()?;
+        let doc = session.doc();
+        // The version counts every change, the text tells another document apart.
+        let text: Vec<&[bo_model::Block]> = doc.sections.iter().map(|s| &s.blocks[..]).collect();
+        let of = bo_model::fingerprint(&(session.version(), text));
         let known = self
             .source_docs
             .iter()
@@ -82,7 +85,7 @@ mod tests {
 
     #[test]
     fn the_sources_are_the_text_before_and_after_the_changes() {
-        let mut e = Engine::new();
+        let mut e = Engine::with_bundled_fonts();
         e.new_document("Offer").unwrap();
         ask(&mut e, &json!({ "cmd": "insertText", "text": "first " }));
         let page = |e: &mut Engine, revised: bool| {

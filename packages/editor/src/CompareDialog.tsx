@@ -4,7 +4,7 @@
  * source documents beside the result.
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { EditCommand, EditResult } from '@blueoffice/platform';
+import type { CompareIgnored, EditCommand, EditResult } from '@blueoffice/platform';
 import { Dialog, DialogButton, DialogButtons, DialogField, DialogGroup } from '@blueoffice/ui';
 import { useEffect, useId, useRef, useState } from 'react';
 import own from './CompareDialog.module.css';
@@ -25,9 +25,15 @@ export interface CompareRequest {
   revised: CompareSide;
   /** Author of the changes a comparison finds. */
   author: string;
+  /** Differences a comparison leaves alone. */
+  ignore: CompareIgnored[];
+  /** Marks changed characters instead of whole words. */
+  characters: boolean;
   /** The result replaces the text of the open document; else it is a new document. */
   inPlace: boolean;
 }
+
+const KINDS: CompareIgnored[] = ['formatting', 'case', 'whiteSpace', 'tables'];
 
 /** The document the result starts from: the revised one of a comparison, the first of a merge. */
 export const baseOf = (r: Pick<CompareRequest, 'mode' | 'original' | 'revised'>): CompareSide =>
@@ -56,6 +62,8 @@ export function CompareDialog({
   const [revised, setRevised] = useState<CompareSide | null>(mode === 'compare' ? 'open' : null);
   const [label, setLabel] = useState(author);
   const [inPlace, setInPlace] = useState(true);
+  const [ignore, setIgnore] = useState<CompareIgnored[]>([]);
+  const [characters, setCharacters] = useState(false);
   const base = mode === 'compare' ? revised : original;
   const canReplace = base === 'open';
   const side = (
@@ -121,6 +129,8 @@ export function CompareDialog({
               original,
               revised,
               author: label.trim(),
+              ignore,
+              characters,
               inPlace: inPlace && canReplace,
             });
           }}
@@ -152,6 +162,45 @@ export function CompareDialog({
             onChange={(e) => setLabel(e.target.value)}
           />
         </DialogField>
+      )}
+      {mode === 'compare' && (
+        <DialogGroup title={t('compareDocs.settings')}>
+          <div className={own.kinds}>
+            {KINDS.map((k) => (
+              <DialogField key={k} text={t(`compareDocs.${k}`)} reverse>
+                <input
+                  type="checkbox"
+                  data-testid={`compare-${k}`}
+                  checked={!ignore.includes(k)}
+                  onChange={(e) =>
+                    setIgnore(e.target.checked ? ignore.filter((x) => x !== k) : [...ignore, k])
+                  }
+                />
+              </DialogField>
+            ))}
+          </div>
+        </DialogGroup>
+      )}
+      {mode === 'compare' && (
+        <DialogGroup title={t('compareDocs.level')}>
+          <div className={own.kinds}>
+            {([true, false] as const).map((c) => (
+              <DialogField
+                key={String(c)}
+                text={t(c ? 'compareDocs.characters' : 'compareDocs.words')}
+                reverse
+              >
+                <input
+                  type="radio"
+                  name="compare-level"
+                  data-testid={c ? 'compare-characters' : 'compare-words'}
+                  checked={characters === c}
+                  onChange={() => setCharacters(c)}
+                />
+              </DialogField>
+            ))}
+          </div>
+        </DialogGroup>
       )}
       <DialogGroup title={t('compareDocs.showIn')}>
         <DialogField text={t('compareDocs.inOpen')} reverse>

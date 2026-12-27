@@ -148,6 +148,8 @@ async function start(file) {
   base = `http://127.0.0.1:${port}`;
   const args = ['--port', String(port), '--native-port', String(native)];
   if (process.env.MSEDGEDRIVER) args.push('--native-driver', process.env.MSEDGEDRIVER);
+  const temp = join(dir, 'temp');
+  mkdirSync(temp, { recursive: true });
   driver = spawn('tauri-driver', args, {
     stdio: 'ignore',
     env: {
@@ -157,6 +159,9 @@ async function start(file) {
       BLUEOFFICE_SYSTEM_FONTS: '0',
       LOCALAPPDATA: join(dir, 'local'),
       APPDATA: join(dir, 'roaming'),
+      // The driver leaves a profile of the web view there at every start.
+      TEMP: temp,
+      TMP: temp,
     },
   });
   await waitFor(async () => (await fetch(`${base}/status`)).ok, 'tauri-driver');

@@ -36,6 +36,8 @@ test('doc: right click menus follow what is under the pointer; Shift+F10 opens o
   await expect(text).toHaveAttribute('role', 'menu');
   await expect(text.locator('[data-menu-command="edit.copy"]')).toBeVisible();
   await expect(text.locator('[data-menu-command="table.insertRowAbove"]')).toHaveCount(0);
+  // As in word processors: Font… and Paragraph… after the clipboard.
+  await expect(text.locator('[data-menu-command="format.paragraphDialog"]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(text).toHaveCount(0);
 
@@ -49,7 +51,10 @@ test('doc: right click menus follow what is under the pointer; Shift+F10 opens o
   await page.mouse.click(cell.x + 4, cell.y + cell.height / 2, { button: 'right' });
   const table = page.getByTestId('context-menu-table');
   await expect(table).toBeVisible();
-  const below = table.locator('[data-menu-command="table.insertRowBelow"]');
+  await table.locator('[data-menu-command="menu.tableInsert"]').hover();
+  const below = page
+    .getByTestId('context-submenu')
+    .locator('[data-menu-command="table.insertRowBelow"]');
   await expect(below).not.toHaveAttribute('aria-disabled', 'true');
   await below.click();
   await expect(table).toHaveCount(0);

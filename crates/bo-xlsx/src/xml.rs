@@ -231,6 +231,21 @@ pub(crate) fn emit_unknown(out: &mut String, unknown: &[RawXml], slot: &str) {
     }
 }
 
+/// The place of an unknown fragment: its own in `schema` when its name (or that of what
+/// its `mc:Choice` holds) is there, else after the element it followed when it was read.
+/// An element that an edit adds later (`legacyDrawing` of the first note) then still
+/// comes before the `controls` that were read without it.
+fn slot_of<'a>(u: &'a RawXml, schema: &[&'a str]) -> &'a str {
+    let own = (u.xml.split('<').skip(1))
+        .map(|t| {
+            let name = t.split([' ', '/', '>', '\n', '\r', '\t']).next();
+            name.map_or("", |n| n.rsplit(':').next().unwrap_or(n))
+        })
+        .find(|n| !matches!(*n, "AlternateContent" | "Choice"));
+    own.and_then(|n| schema.iter().find(|s| **s == n))
+        .map_or(u.after.as_str(), |s| *s)
+}
+
 /// Emit `known` elements in schema order, interleaving unknown fragments.
 /// `known(slot, out)` writes the known element for a slot (if any).
 pub(crate) fn emit_ordered(
@@ -239,16 +254,21 @@ pub(crate) fn emit_ordered(
     unknown: &[RawXml],
     mut known: impl FnMut(&str, &mut String),
 ) {
-    emit_unknown(out, unknown, "");
+    let emit = |out: &mut String, slot: &str| {
+        for u in unknown.iter().filter(|u| slot_of(u, schema) == slot) {
+            out.push_str(&u.xml);
+        }
+    };
+    emit(out, "");
     for slot in schema {
         known(slot, out);
-        emit_unknown(out, unknown, slot);
+        emit(out, slot);
     }
     // Fragments anchored at a slot not in the schema (should not happen) are kept too.
-    for u in unknown
-        .iter()
-        .filter(|u| !u.after.is_empty() && !schema.contains(&u.after.as_str()))
-    {
+    for u in unknown.iter().filter(|u| {
+        let slot = slot_of(u, schema);
+        !slot.is_empty() && !schema.contains(&slot)
+    }) {
         out.push_str(&u.xml);
     }
 }
@@ -449,6 +469,33 @@ mod tests {
         let mut r = XmlReader::new(xml, "x.xml");
         r.read().unwrap();
         assert_eq!(read_text(&mut r).unwrap(), "a\nb\nc\r\nd\ne");
+    }
+
+    /// §18.3.1.99 CT_Worksheet is a sequence. The controls of a sheet follow what was before
+    /// them in the file; the notes' `legacyDrawing` added by an edit still goes before them.
+    #[test]
+    fn unknown_elements_take_their_own_place() {
+        let raw = |after: &str, xml: &str| RawXml {
+            after: after.into(),
+            xml: xml.into(),
+        };
+        let controls = r#"<mc:AlternateContent xmlns:mc="m"><mc:Choice Requires="x14"><controls/></mc:Choice></mc:AlternateContent>"#;
+        let unknown = [
+            raw("a", controls),
+            raw("legacyDrawing", "<legacyDrawing/>"),
+            raw("a", "<x:other/>"),
+        ];
+        let mut out = String::new();
+        let schema = ["a", "legacyDrawing", "controls", "extLst"];
+        emit_ordered(&mut out, &schema, &unknown, |slot, out| {
+            if matches!(slot, "a" | "extLst") {
+                let _ = write!(out, "<{slot}/>");
+            }
+        });
+        assert_eq!(
+            out,
+            format!("<a/><x:other/><legacyDrawing/>{controls}<extLst/>")
+        );
     }
 
     #[test]

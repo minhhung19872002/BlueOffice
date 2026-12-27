@@ -9,6 +9,7 @@ import type {
   ClipboardAccess,
   SelRect,
 } from '@blueoffice/platform';
+import { CLIP_MIME } from '@blueoffice/platform';
 import { blockMotion, keyToCommand } from './keys';
 import type { DocShapeTool } from './shapeFormat/catalog';
 import { keySize, objectKey, type ObjectKeyAction } from './shapeFormat/objectKeys';
@@ -16,6 +17,7 @@ import { DOC_REPEATABLE, RepeatTracker } from './repeat';
 import { clipboardHistory, type ClipboardHistory, type ClipItem } from './clipboard/history';
 import { GRIP, dragged, handleAt, inFrame, knobSide, onKnob, turnTo } from './objectHandles';
 import { CopyInFlight } from './clipboard/copyInFlight';
+import { clipMark, withClipMark } from './clipboard/mark';
 import {
   DEFAULT_PASTE,
   defaultChoice,
@@ -51,6 +53,9 @@ export interface EditView {
   /** The caret for the screen-reader mirror (`edited`: the result changed the document). */
   setAccessibleSelection?(focus: EditResult['selection']['focus'], edited: boolean): void;
 }
+
+/** How long a copy may take to reach the system clipboard (ms). */
+const CLIPBOARD_WAIT = 5000;
 
 /** Engine error of a click / `mathEnter` on an equation that cannot be edited in place (it is
  * selected instead; ADR-0015 addendum). */
@@ -1178,25 +1183,47 @@ export class DocController {
     image?: Blob,
   ): Promise<EditResult | null> {
     const copied = await this.copies.settle();
-    if (copied.result) return this.paste(copied.result.text, copied.result.html);
+    if (copied.result) return this.pasteOwn(copied.result);
     if (image && !text && !html && !internal) {
       return this.paste('', '', '', new Uint8Array(await image.arrayBuffer()));
     }
     return this.paste(text, html, internal);
   }
 
+  /** The last copy made here, when it is what the clipboard holds: by the mark in its HTML, or
+   * by its text where the clipboard keeps no HTML (or drops the mark). A copy without text (a
+   * picture, a drawing) needs the mark, else any other program's picture would be taken for it. */
+  ownClip(text: string, html: string): ClipPayload | null {
+    const own = this.lastClip;
+    if (!own) return null;
+    const mark = clipMark(html);
+    if (mark) return mark === clipMark(own.html) ? own : null;
+    return own.text && own.text === text ? own : null;
+  }
+
+  private pasteOwn(own: ClipPayload): Promise<EditResult | null> {
+    return this.pasteRecord({
+      text: own.text,
+      html: own.html,
+      internal: own.internal,
+      png: own.png,
+      source: own.internal ? 'same' : own.html ? 'other' : 'plain',
+      mode: 'keep',
+    });
+  }
+
   /** Paste, preferring the lossless internal format of our own copies; the mode comes
    * from the user's defaults for where the content comes from. */
   paste(text: string, html: string, internal = '', image?: Uint8Array): Promise<EditResult | null> {
-    const own = !internal && this.lastClip && this.lastClip.text === text ? this.lastClip : null;
-    const ownInternal = internal || own?.internal || '';
+    const own = internal ? null : this.ownClip(text, html);
+    if (own) return this.pasteOwn(own);
     return this.pasteRecord({
       text,
       html,
-      internal: ownInternal,
-      png: own?.png ?? (image ? toBase64(image) : undefined),
+      internal,
+      png: image ? toBase64(image) : undefined,
       pictureOnly: !!image && !text && !html && !internal,
-      source: ownInternal ? 'same' : html ? 'other' : 'plain',
+      source: internal ? 'same' : html ? 'other' : 'plain',
       mode: 'keep',
     });
   }
@@ -1294,24 +1321,74 @@ export class DocController {
     await this.copies.track(this.copyNow(cut));
   }
 
+  /** A cut deletes only what is on the clipboard: the content is copied first, and stays in the
+   * document when that failed. */
   private async copyNow(cut: boolean): Promise<ClipPayload | null> {
-    const r = await this.run({ cmd: cut ? 'cut' : 'copy' });
-    if (!r?.clip || !r.clip.text) return null;
-    this.lastClip = r.clip;
+    if (!cut) {
+      const clip = this.kept(await this.run({ cmd: 'copy' }));
+      // The copy can still be pasted here when the system clipboard refuses it.
+      if (clip) await this.toClipboard(clip).catch(() => {});
+      return clip;
+    }
+    return this.atomic(async (steps) => {
+      const clip = this.kept(await steps.run({ cmd: 'copy' }));
+      if (!clip) return null;
+      try {
+        await this.toClipboard(clip);
+      } catch {
+        this.onError(new Error('cutNotCopied'));
+        return clip;
+      }
+      await steps.run({ cmd: 'cut' });
+      return clip;
+    });
+  }
+
+  /** The copy of a result, marked and kept for pasting here and in the clipboard history. */
+  private kept(r: EditResult | null): ClipPayload | null {
+    if (!r?.clip || r.error || (!r.clip.text && !r.clip.internal)) return null;
+    const clip = { ...r.clip, html: withClipMark(r.clip.html) };
+    this.lastClip = clip;
     this.history.push({
       app: 'doc',
-      kind: r.clip.internal ? 'formatted' : 'text',
-      text: r.clip.text,
-      html: r.clip.html || undefined,
-      internal: r.clip.internal || undefined,
-      png: r.clip.png,
+      kind: clip.internal ? 'formatted' : 'text',
+      text: clip.text,
+      html: clip.html || undefined,
+      internal: clip.internal || undefined,
+      png: clip.png,
+    });
+    return clip;
+  }
+
+  /** Rejects when the system clipboard took nothing, or not in time. */
+  private async toClipboard(clip: ClipPayload): Promise<void> {
+    const { html, text, png, internal } = clip;
+    const write = async () => {
+      try {
+        if (!this.clipboard.writeItems) await this.clipboard.writeHtml(html, text);
+        else {
+          await this.clipboard.writeItems({
+            text,
+            html,
+            // What has no text is a picture for other programs.
+            png: !text && png ? fromBase64(png) : undefined,
+            own: internal ? [{ mime: CLIP_MIME.doc, data: internal }] : undefined,
+          });
+        }
+      } catch (e) {
+        if (!text) throw e;
+        await this.clipboard.writeText(text);
+      }
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('clipboard')), CLIPBOARD_WAIT);
     });
     try {
-      await this.clipboard.writeHtml(r.clip.html, r.clip.text);
-    } catch {
-      await this.clipboard.writeText(r.clip.text).catch(() => {});
+      await Promise.race([write(), late]);
+    } finally {
+      clearTimeout(timer);
     }
-    return r.clip;
   }
 
   /** Paste from the system clipboard (ribbon button): text, HTML and pictures when the
@@ -1320,7 +1397,7 @@ export class DocController {
   async pasteFromClipboard(): Promise<void> {
     const copied = await this.copies.settle();
     if (copied.result) {
-      await this.paste(copied.result.text, copied.result.html);
+      await this.pasteOwn(copied.result);
       return;
     }
     const all = await Promise.resolve()

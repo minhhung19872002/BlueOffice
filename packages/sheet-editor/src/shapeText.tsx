@@ -21,6 +21,8 @@ import styles from './SheetEditor.module.css';
 export interface ShapeTextHandle {
   /** Takes the keyboard; `false` when the object takes no text. */
   focus: () => boolean;
+  /** The box, once the text of the shape was read. */
+  box: () => HTMLTextAreaElement | null;
 }
 
 export interface ShapeTextProps {
@@ -44,6 +46,8 @@ export interface ShapeTextProps {
   /** Show the caret behind the text (a double click on the shape). */
   open: boolean;
   onOpened: () => void;
+  /** The box takes keys now, or never will: those pressed since the click can follow. */
+  onReady: () => void;
 }
 
 const JUSTIFY = { top: 'flex-start', middle: 'center', bottom: 'flex-end' } as const;
@@ -56,6 +60,8 @@ export function ShapeTextEditor(p: ShapeTextProps) {
   const typing = useRef(false);
   /** The text when typing began. */
   const was = useRef('');
+  /** Counts the texts set: an answer read before the last one is out of date. */
+  const texts = useRef(0);
   const latest = useRef(p);
   useEffect(() => {
     latest.current = p;
@@ -63,12 +69,13 @@ export function ShapeTextEditor(p: ShapeTextProps) {
 
   useEffect(() => {
     let cancelled = false;
+    const asked = texts.current;
     void host
       .exec<SheetShapeText | null>({ cmd: 'shapeText', sheet, index })
       .then((r) => {
-        if (!cancelled && !typing.current) setLook(r);
+        if (!cancelled && !typing.current && asked === texts.current) setLook(r);
       })
-      .catch(() => {});
+      .catch(() => !cancelled && latest.current.onReady());
     return () => {
       cancelled = true;
     };
@@ -105,6 +112,9 @@ export function ShapeTextEditor(p: ShapeTextProps) {
       el.focus({ preventScroll: true });
   }, [look]);
   useEffect(() => {
+    if (look) latest.current.onReady();
+  }, [look]);
+  useEffect(() => {
     if (!open || !look) return;
     onOpened();
     ref.current?.focus({ preventScroll: true });
@@ -117,6 +127,9 @@ export function ShapeTextEditor(p: ShapeTextProps) {
     typing.current = false;
     setActive(false);
     const text = ref.current?.value ?? was.current;
+    // What is typed before the engine has answered is added to this text.
+    texts.current += 1;
+    setLook((l) => l && { ...l, text });
     try {
       await host.exec(
         text === was.current
@@ -148,6 +161,7 @@ export function ShapeTextEditor(p: ShapeTextProps) {
       ref.current?.focus({ preventScroll: true });
       return !!ref.current;
     },
+    box: () => ref.current,
   }));
 
   if (!look) return null;

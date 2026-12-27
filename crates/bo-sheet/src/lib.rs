@@ -34,6 +34,7 @@ pub mod diff;
 pub mod errcheck;
 pub mod fill;
 pub mod filter;
+pub mod fit;
 pub mod flashfill;
 pub mod formctl;
 pub mod formula;
@@ -51,6 +52,9 @@ pub mod outline;
 pub mod own_view;
 pub mod pivot;
 pub mod render;
+pub mod rich;
+#[cfg(test)]
+mod rich_tests;
 pub mod rowcol;
 pub mod rule_copy;
 pub mod scenario;

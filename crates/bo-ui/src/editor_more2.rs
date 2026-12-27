@@ -618,23 +618,18 @@ impl EditorWindow {
         if url.is_empty() {
             return Err(self.t("pdfEditor.needTsa"));
         }
-        let bytes = self.with_doc(PdfDocument::save)?;
+        let file = crate::reader_window::ids25::sign32::FileBytes(self.r.signable25()?);
         let client = bo_sign::http::HttpTimestampClient::new(
             url.to_owned(),
             Box::new(bo_sign::http::UreqTransport::new(
                 std::time::Duration::from_secs(20),
             )),
         );
-        let stamped =
-            bo_sign::pdf::add_document_timestamp(&bytes, &client).map_err(|e| e.to_string())?;
-        let file = format!("{}-timestamped.pdf", self.doc_stem());
-        self.push(ReaderRequest::SaveBytes {
-            name: file.clone(),
-            bytes: stamped.clone(),
-        });
-        self.push(ReaderRequest::OpenDocument {
-            name: file,
-            bytes: stamped,
+        let tail =
+            bo_sign::pdf::document_timestamp_parts(&file, &client).map_err(|e| e.to_string())?;
+        self.push(ReaderRequest::SaveOpenParts {
+            name: format!("{}-timestamped.pdf", self.doc_stem()),
+            parts: file.0.followed_by(tail),
         });
         let s = self.t("pdfEditor.timeStamped");
         self.set_status(&s);

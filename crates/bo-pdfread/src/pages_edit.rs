@@ -332,6 +332,13 @@ impl PdfDocument {
         let r = (|| {
             let mut n = 0;
             let mut widgets = Vec::new();
+            let fields = self.form_fields();
+            for f in fields.iter().filter(|f| sel.contains(&f.page)) {
+                if self.lacks_appearance15(f.widget) {
+                    let on = f.on_state.clone().unwrap_or_else(|| b"Yes".to_vec());
+                    self.widget_appearance15(f.widget, &on)?;
+                }
+            }
             for page in sel {
                 let pid = self.pages[page].id;
                 let mut tail = String::new();
@@ -349,8 +356,8 @@ impl PdfDocument {
                         continue;
                     };
                     let name = self.add_resource(page, b"XObject", "BoFl", ap)?;
-                    tail.push_str(&format!(
-                        "\nq {} {} {} {} {} {} cm /{} Do Q\n",
+                    let mut draw = format!(
+                        "q {} {} {} {} {} {} cm /{} Do Q",
                         m[0],
                         m[1],
                         m[2],
@@ -358,7 +365,16 @@ impl PdfDocument {
                         m[4],
                         m[5],
                         String::from_utf8_lossy(&name)
-                    ));
+                    );
+                    // It stays on its layer (§8.11.3.3).
+                    let layer = self.doc.get_dictionary(a).ok();
+                    let layer = layer.and_then(|d| d.get(b"OC").ok()?.as_reference().ok());
+                    if let Some(g) = layer {
+                        let name = self.add_resource(page, b"Properties", "BoLy", g)?;
+                        let name = String::from_utf8_lossy(&name).into_owned();
+                        draw = format!("/OC /{name} BDC {draw} EMC");
+                    }
+                    tail.push_str(&format!("\n{draw}\n"));
                     if st == b"Widget" {
                         widgets.push(a);
                     }

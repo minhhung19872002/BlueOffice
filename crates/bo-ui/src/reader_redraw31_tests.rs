@@ -158,6 +158,31 @@ fn value(w: &ReaderWindow, name: &str) -> String {
         .value
 }
 
+/// What a page showed between an edit and its undo does not stay on the screen.
+#[test]
+fn undo_draws_the_page_as_it_was_before() {
+    let mut w = window(crate::editor_tests::pdf(1));
+    let mut store = Store::default();
+    settle(&mut w, &mut store);
+    let first = store.lists.clone();
+    let v = w.view_mut().expect("view");
+    v.doc_mut().delete_objects(0, &[0]).expect("deletes");
+    v.invalidate_page(0);
+    settle(&mut w, &mut store);
+    assert_ne!(store.lists, first);
+    assert!(w.view_mut().expect("view").doc_mut().undo());
+    w.document_edited37();
+    settle(&mut w, &mut store);
+    assert_eq!(store.lists, first);
+    // A page drawn since the last look is told from others afterwards as before.
+    store.whole.clear();
+    let v = w.view_mut().expect("view");
+    v.doc_mut().set_info("Title", "New").expect("title");
+    w.document_edited37();
+    settle(&mut w, &mut store);
+    assert_eq!(store.whole.len(), 0);
+}
+
 #[test]
 fn filling_draws_only_the_band_of_the_field() {
     let mut w = window(form());

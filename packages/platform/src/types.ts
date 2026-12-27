@@ -123,7 +123,7 @@ export type DisplayCommand =
       tile: number[];
       fg: Rgba;
       bg: Rgba;
-      /** Drawn in print and exports too (pattern fills of slides). */
+      /** Pattern fills of slides: tile pixels of 0.75 pt, drawn in print and exports too. */
       paper?: boolean;
     };
 
@@ -3244,6 +3244,8 @@ export type SlideCommand =
       /** `none` = no legend. */
       legend?: SlideLegend;
       data?: SlideChartData;
+      /** Where the rows and columns of `data` were. */
+      from?: SlideChartFrom;
     } & import('./chartDesign').ChartDesignSpec);
 
 /** Slide transition effects (ECMA-376 Part 1, §19.3.1.50 transition children). */
@@ -3775,6 +3777,16 @@ export type SlideLegend = 'none' | 'r' | 'l' | 't' | 'b' | 'tr';
 export interface SlideChartData {
   categories: string[];
   series: { name: string; values: (number | null)[] }[];
+}
+
+/** Where the rows and columns of a chart grid were in the grid it was typed into (`GridFrom`). */
+export interface SlideChartFrom {
+  /** For each category its old row; `null` = it is new. */
+  rows: (number | null)[];
+  /** For each series its old column. */
+  cols: (number | null)[];
+  /** The grid as it was shown: only what differs from it was typed. */
+  was?: SlideChartData;
 }
 
 /** Layout categories of the BlueOffice SmartArt library (ECMA-376 Part 1, §21.4.2.3 cat). */
@@ -4607,6 +4619,21 @@ export interface HostFileLink {
   token?: string;
 }
 
+/** What {@link ShellIntegration.listFolder} answers. */
+export interface FolderContents {
+  path: string;
+  /** The folder it lies in; null at the top. */
+  up: string | null;
+  folders: { name: string; path: string }[];
+  files: { name: string; path: string; modified: number | null }[];
+}
+
+/** What {@link ShellIntegration.fileTimes} answers. */
+export interface FileTimes {
+  modified: number | null;
+  created: number | null;
+}
+
 /** How a {@link ShellIntegration.shareFile} ended. */
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
 
@@ -4624,6 +4651,10 @@ export interface ShellIntegration {
   addRecentFile(file: RecentFile): Promise<void>;
   /** Shows a file in the file manager (desktop). */
   revealFile?(path: string): Promise<void>;
+  /** When the file was made and last written (ms since 1970), as the file system says. */
+  fileTimes?(path: string): Promise<FileTimes>;
+  /** Folders and files in a folder (desktop); `''`: the user's documents. */
+  listFolder?(path: string, extensions: readonly string[]): Promise<FolderContents>;
   /** Register a handler for local files opened by the OS (file association, second instance). */
   onOpenRequest(handler: (file: OpenedFile) => void): () => void;
   /** Register a handler for host-file deep links (desktop only; web: never fires). */

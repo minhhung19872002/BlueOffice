@@ -49,6 +49,15 @@ impl Copied {
     pub(super) fn placed(&self) -> bool {
         self.rect.iter().all(|v| v.is_finite() && v.abs() < 1e8)
     }
+
+    /// The references of its charts.
+    pub(super) fn refs(&self) -> impl Iterator<Item = &String> {
+        (self.charts.iter())
+            .flat_map(|c| &c.chart.plots)
+            .flat_map(|p| &p.series)
+            .flat_map(|s| [&s.name_ref, &s.cat_ref, &s.val_ref])
+            .flatten()
+    }
 }
 
 /// A chart on the clipboard.

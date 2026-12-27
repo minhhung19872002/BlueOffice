@@ -1117,6 +1117,33 @@ export type SheetShapeAlign =
   'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
 
 /** Equations of a shape (`equation`): `null` is one the linear format cannot hold. */
+/** The caret in an equation as the engine takes it back. */
+export interface MathCaret {
+  /** Which equation of the object. */
+  index: number;
+  path: [number, number][];
+  offset: number;
+  selected?: boolean;
+  text?: boolean | null;
+}
+
+/** Answer of `shapeMath`. */
+export interface SheetMathResult {
+  /** Points of the sheet; `null` when the caret is in no equation. */
+  math: SlideMathState | null;
+  /** The object `[x, y, width, height]`, points of the sheet. */
+  frame: [number, number, number, number];
+  caret: MathCaret | null;
+  changed: boolean;
+  /** It typed or took back one character. */
+  typed: boolean;
+  /** The equation was empty and its object went. */
+  gone: boolean;
+  /** `mathUnsupported`: markup the caret cannot go into. */
+  error?: string | null;
+  structures?: MathSection[] | null;
+}
+
 export interface SheetEquations {
   items: (EquationInfo | null)[];
   templates: EquationTemplate[];
@@ -1582,8 +1609,22 @@ export type SheetCommand =
       cell: [number, number];
       text: string;
       latex?: boolean;
+      /** An empty one, then typed in place. */
+      blank?: boolean;
       /** Name without its number. */
       name: string;
+    }
+  /** A command of the caret in an equation of an object; answer: `SheetMathResult`. */
+  | {
+      cmd: 'shapeMath';
+      sheet: number;
+      index: number;
+      /** `mathEnter` counts `at` from the corner of the object. */
+      command: SlideCommand;
+      caret?: MathCaret;
+      latex?: boolean;
+      /** One undo step with the command before it. */
+      join?: boolean;
     }
   | {
       cmd: 'setEquation';
@@ -1853,10 +1894,14 @@ export type SheetCommand =
   | { cmd: 'moveSheet'; from: number; to: number }
   /** Copy of a sheet at `to` (the end when left out) → `{ sheet }`. */
   | { cmd: 'copySheet'; sheet: number; to?: number }
+  /** Several sheets, or copies of them, before `before`; answer: `{ sheets }`, their places. */
+  | { cmd: 'arrangeSheets'; sheets: number[]; before: number; copy?: boolean }
   | { cmd: 'setTabColor'; sheet: number; color?: string | null }
   | { cmd: 'setSheetHidden'; sheet: number; hidden: boolean }
   | { cmd: 'batch'; cmds: SheetCommand[] }
   /** Undo history length → `{ history }`; join the steps after `since` into one (BlueScript, CORE-SCRIPT-001). */
+  /** A workbook of File › New in the language `lang`, made on day `today` (serial) → `{ file }` (base64). */
+  | { cmd: 'template'; id: string; lang: string; today: number }
   | { cmd: 'historyLen' }
   | { cmd: 'mergeHistory'; since: number }
   | { cmd: 'rangeStats'; sheet: number; ranges: SheetRange[] }

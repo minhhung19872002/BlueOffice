@@ -57,6 +57,7 @@ mod legacy;
 mod light_undo;
 mod links_cmd;
 mod look_cmd;
+mod math_cmd;
 pub mod model_cmd;
 mod names_cmd;
 mod notes_cmd;
@@ -104,6 +105,7 @@ mod validation_cmd;
 mod view_cmd;
 mod wb_slot;
 
+pub use bo_formula::set_stop_check;
 pub use cmd::{Clip, PasteMode, SheetCommand};
 
 /// Hard limits of the grid (ECMA-376 Part 1, §18.3.1.73 `row/@r` ≤ 1 048 576; 16 384 columns).
@@ -169,6 +171,7 @@ fn diagram_overlays(
                     bo_pptx::diagram::render_shapes(s, &assets, size, fonts, &mut BTreeMap::new())
                 })
             {
+                let commands = ink_cmd::blended(wb, &sg.grp_sp, commands);
                 out.insert(sg.key.clone(), DrawingOverlay { w, h, commands });
             }
         }
@@ -557,17 +560,8 @@ pub const MERGED_SIZE: &str = "merged cells of different sizes";
 pub fn legacy_array_at(ws: &Worksheet, row: u32, col: u32) -> Option<((u32, u32), CellRange)> {
     let here = CellRef { row, col };
     ws.cells.iter().find_map(|(&k, c)| {
-        let f = c.formula.as_ref()?;
-        if f.dynamic {
-            return None;
-        }
-        match &f.kind {
-            bo_model::sheet::FormulaKind::Array { range } => {
-                let r = CellRange::parse(range)?;
-                r.contains(here).then_some((k, r))
-            }
-            _ => None,
-        }
+        let r = bo_sheet::formula::legacy_array_range(c.formula.as_ref()?)?;
+        r.contains(here).then_some((k, r))
     })
 }
 
@@ -582,25 +576,19 @@ pub(crate) fn check_array_parts(
     let arrays: Vec<CellRange> = arrays
         .iter()
         .map(|(_, r)| *r)
-        .filter(|r| r.rows() * r.cols() > 1)
+        .filter(|r| r.first != r.last)
         .collect();
     if arrays.is_empty() {
         return Ok(());
     }
     let edited: std::collections::HashSet<(u32, u32)> = cells.into_iter().collect();
     for a in arrays {
-        let mut touched = false;
-        let mut whole = true;
-        for r in a.first.row..=a.last.row {
-            for c in a.first.col..=a.last.col {
-                if edited.contains(&(r, c)) {
-                    touched = true;
-                } else {
-                    whole = false;
-                }
-            }
-        }
-        if touched && !whole {
+        // Counted from the edited cells: an array may fill whole columns.
+        let inside = edited
+            .iter()
+            .filter(|&&(row, col)| a.contains(CellRef { row, col }))
+            .count() as u64;
+        if inside > 0 && inside < u64::from(a.rows()) * u64::from(a.cols()) {
             return Err(EngineError::Sheet(ARRAY_PART.into()));
         }
     }
@@ -5245,7 +5233,7 @@ impl SheetEngine {
         let text = links_cmd::input_links(self.wb()?, &text);
         bo_formula::parse(&text).map_err(|e| EngineError::BadCommand(e.to_string()))?;
         let ws = self.sheet(sheet)?;
-        let range = if range.rows() * range.cols() == 1 {
+        let range = if range.first == range.last {
             legacy_array_at(ws, range.first.row, range.first.col).map_or(range, |(_, r)| r)
         } else {
             range
@@ -5299,7 +5287,7 @@ impl SheetEngine {
                         formula: Some(Formula {
                             text: text.clone(),
                             kind: bo_model::sheet::FormulaKind::Array {
-                                range: range.to_string(),
+                                range: range.to_string().into(),
                             },
                             ..Formula::default()
                         }),

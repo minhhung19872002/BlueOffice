@@ -9,6 +9,7 @@ import {
   DrawLayer,
   HIGHLIGHTER_COLORS,
   INITIAL_DRAW,
+  InkReplay,
   PEN_COLORS,
   WIDTH_PRESETS,
   applyDrawCommand,
@@ -42,6 +43,10 @@ export const SHEET_DRAW_COMMANDS: readonly string[] = [
   ...WIDTH_PRESETS.map((w) => `draw.width.${w}`),
   'draw.inkToShape',
   'draw.autoShape',
+  'draw.ruler',
+  'draw.rulerLeft',
+  'draw.rulerRight',
+  'draw.replay',
   'review.hideInk',
   'review.deleteInk',
 ];
@@ -126,6 +131,7 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
   const [found, setFound] = useState<SlideInkObject[]>(NO_INK);
   const [hiddenOf, setHiddenOf] = useState<number | null>(null);
   const [wet, setWet] = useState<{ key: number; sheet: number; stroke: SlideInkStrokeIn }[]>([]);
+  const [replay, setReplay] = useState<SlideInkObject[] | null>(null);
   const serial = useRef(0);
   const live = useRef(o);
   useEffect(() => {
@@ -174,6 +180,30 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
           if (r?.count === 0) h.notify(h.t('sheetDraw.noInk'));
           return;
         }
+        case 'draw.replay': {
+          const { host: engine, area: cells, view: seen } = h;
+          const all = await engine?.exec<SheetInkInfo>({
+            cmd: 'ink',
+            sheet: h.sheet,
+            view: {
+              scrollX: seen.scrollX,
+              scrollY: seen.scrollY,
+              width: seen.width,
+              height: seen.height,
+            },
+          });
+          if (!cells || !all || all.objects.length === 0) {
+            h.notify(h.t('sheetDraw.noInk'));
+            return;
+          }
+          h.onSelect([]);
+          setState((s) => ({ ...s, tool: 'select' }));
+          // The cells without their ink are what it is drawn on again.
+          await show(true);
+          const corner: Point = [cells.left / h.scale, cells.top / h.scale];
+          setReplay(all.objects.map((x) => inArea(x, corner)));
+          return;
+        }
         case 'draw.inkToShape': {
           const all = await h.host?.exec<SheetInkInfo>({ cmd: 'ink', sheet: h.sheet });
           const ink = all?.objects.map((x) => x.id) ?? [];
@@ -199,7 +229,15 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
         }
         default: {
           const drawing = id !== 'draw.select' && id !== 'draw.lasso';
-          setState((s) => applyDrawCommand(s, id, { width: 0, height: 0 }));
+          const page = {
+            width: (h.area?.width ?? 0) / h.scale,
+            height: (h.area?.height ?? 0) / h.scale,
+          };
+          setState((s) => {
+            const next = applyDrawCommand(s, id, page);
+            // A ruler is there to draw along.
+            return next.ruler && next.tool === 'select' ? { ...next, tool: 'pen' } : next;
+          });
           if (id === 'draw.select') return;
           h.onSelect([]);
           // Nobody draws what cannot be seen.
@@ -233,6 +271,39 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [active]);
 
+  const endReplay = useCallback(() => {
+    setReplay(null);
+    live.current.focus();
+  }, []);
+  // The ink is back after the replay, which ends when the view moves: elsewhere is other ink.
+  useEffect(() => {
+    if (!replay) return undefined;
+    return () => {
+      setReplay(null);
+      void show(false);
+    };
+  }, [replay, show, host, sheet, scrollX, scrollY, width, height, revision]);
+
+  if (replay && area) {
+    const cells = { width: area.width / scale, height: area.height / scale };
+    const layer = (
+      <div style={{ position: 'absolute', overflow: 'hidden', zIndex: 7, ...area }}>
+        <InkReplay
+          backdrop={cells}
+          objects={replay}
+          width={area.width}
+          onDone={endReplay}
+          labels={{
+            region: o.t('drawTools.replay'),
+            stop: o.t('drawTools.stopReplay'),
+            again: o.t('drawTools.replayAgain'),
+            progress: o.t('drawTools.replayProgress'),
+          }}
+        />
+      </div>
+    );
+    return { state, hidden: false, layer };
+  }
   if (!active || !area) return { state, hidden, layer: null };
 
   const off: Point = [area.left / scale, area.top / scale];
@@ -263,8 +334,11 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
       });
   };
 
+  // A highlighter leaves the cells below readable, as the finished stroke does.
+  const mixBlendMode =
+    state.tool === 'highlighter' || wet.some((w) => w.stroke.highlighter) ? 'multiply' : undefined;
   const layer = (
-    <div style={{ position: 'absolute', overflow: 'hidden', zIndex: 7, ...area }}>
+    <div style={{ position: 'absolute', overflow: 'hidden', zIndex: 7, mixBlendMode, ...area }}>
       <svg
         style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
         viewBox={`0 0 ${size.width} ${size.height}`}
@@ -281,7 +355,7 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
                 .join(' ')}
               fill="none"
               stroke={`#${s.color}`}
-              strokeOpacity={s.highlighter ? 0.5 : 1}
+              strokeOpacity={1}
               strokeWidth={s.width}
               strokeLinecap={s.highlighter ? 'square' : 'round'}
               strokeLinejoin="round"
@@ -316,7 +390,7 @@ export function useSheetDraw(o: SheetDrawHost): SheetDraw {
           setState((s) => ({ ...s, tool: 'select' }));
           o.focus();
         }}
-        onRuler={() => undefined}
+        onRuler={(ruler) => setState((s) => ({ ...s, ruler }))}
         labels={{
           layer: o.t('sheetDraw.layer'),
           ruler: o.t('drawTools.ruler'),
@@ -391,10 +465,20 @@ export function sheetDrawTab(
           ...on(`draw.width.${w}`),
         })),
       ),
+      b.group('drawRuler', [
+        tool('draw.ruler', 'ink.ruler', {
+          menu: [
+            b.make('draw.ruler', 'small', on('draw.ruler')),
+            b.make('draw.rulerLeft', 'small'),
+            b.make('draw.rulerRight', 'small'),
+          ],
+        }),
+      ]),
       b.group('drawConvert', [
         b.big('draw.inkToShape', { iconName: 'ink.toShape' }),
         b.named('draw.autoShape', { iconName: 'ink.autoShape', ...on('draw.autoShape') }),
       ]),
+      b.group('drawReplay', [b.big('draw.replay', { iconName: 'ink.replay' })]),
     ],
   };
 }

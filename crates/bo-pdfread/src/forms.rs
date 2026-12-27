@@ -570,6 +570,7 @@ impl PdfDocument {
     /// Remove annotation references `ids` from page `index`'s `/Annots`.
     pub(crate) fn remove_annots(&mut self, index: usize, ids: &[ObjectId]) -> Result<(), String> {
         let page_id = self.pages.get(index).ok_or("no such page")?.id;
+        self.edit.gone_parts.extend(ids);
         let annots = self
             .doc
             .get_dictionary(page_id)

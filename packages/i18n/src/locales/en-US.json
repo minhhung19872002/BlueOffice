@@ -1350,6 +1350,7 @@
       "timeline": "Timeline {{n}}"
     },
     "shape": "Shape",
+    "equationText": "Equation being typed",
     "shapeText": "Text of {{name}}",
     "orientation": {
       "title": "Orientation",
@@ -7005,7 +7006,8 @@
     "otherSheet": "Link to another sheet",
     "status": {
       "calculate": "Calculate",
-      "circular": "Circular reference: {{cells}}"
+      "circular": "Circular reference: {{cells}}",
+      "cutShort": "Iteration cut short"
     },
     "circular": {
       "title": "Circular reference",
@@ -8500,6 +8502,15 @@
     }
   },
   "print": {
+    "margins": {
+      "show": "Show margins",
+      "left": "Left margin",
+      "right": "Right margin",
+      "top": "Top margin",
+      "bottom": "Bottom margin",
+      "header": "Header margin",
+      "footer": "Footer margin"
+    },
     "print": "Print",
     "copies": "Copies",
     "collate": "Order of the copies",
@@ -9999,10 +10010,28 @@
     },
     "open": {
       "browse": "Browse",
-      "recent": "Pinned and recent",
       "noRecent": "No recent files yet.",
       "pin": "Pin",
-      "unpin": "Unpin"
+      "unpin": "Unpin",
+      "search": "Search files",
+      "recentTab": "Recent",
+      "pinnedTab": "Pinned",
+      "foldersTab": "Folders",
+      "name": "Name",
+      "opened": "Opened",
+      "modified": "Changed",
+      "more": "More files",
+      "noPinned": "Pin the files you use often: the pin is at the end of each row.",
+      "noMatch": "Nothing fits.",
+      "up": "Folder above",
+      "documents": "This PC",
+      "groups": {
+        "pinned": "Pinned",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "week": "The last seven days",
+        "older": "Earlier"
+      }
     },
     "info": {
       "properties": "Properties",
@@ -10031,9 +10060,9 @@
       "check": {
         "label": "Check for issues",
         "heading": {
-          "doc": "Look over the document",
-          "sheet": "Look over the workbook",
-          "slide": "Look over the presentation"
+          "doc": "Inspect this document",
+          "sheet": "Inspect this workbook",
+          "slide": "Inspect this presentation"
         },
         "contains": "Before you publish this file, note that it contains:",
         "none": "Nothing was found that you might not want to share.",
@@ -10180,6 +10209,11 @@
       "copied": "Path copied",
       "notCopied": "The path could not be copied.",
       "notOpened": "The file is not there any more."
+    },
+    "new": {
+      "search": "Search templates",
+      "noMatch": "No template fits.",
+      "more": "More templates"
     }
   },
   "ai": {
@@ -20249,6 +20283,8 @@
       "drawColors": "Ink Color",
       "drawWidths": "Thickness",
       "drawConvert": "Convert",
+      "drawRuler": "Ruler",
+      "drawReplay": "Replay",
       "ink": "Ink"
     },
     "cmd": {
@@ -20743,6 +20779,10 @@
         "pen": "Pen",
         "highlighter": "Highlighter",
         "inkToShape": "Ink to Shape",
+        "ruler": "Ruler",
+        "rulerLeft": "Turn Left 15°",
+        "rulerRight": "Turn Right 15°",
+        "replay": "Ink Replay",
         "autoShape": "Convert While Drawing"
       }
     },
@@ -22786,6 +22826,9 @@
     "folio": "PDF Portfolio",
     "folioHint": "Create a PDF Portfolio from multiple types of files, or a blank one",
     "folioFiles": "From Files",
+    "folioNew": "Create a new PDF Portfolio",
+    "folioNewBlank": "Create a blank PDF Portfolio",
+    "folioInside": "Files of this document",
     "folioBlank": "Blank Portfolio",
     "folioTitle": "Create Portfolio",
     "folioName": "Portfolio",
@@ -23239,6 +23282,52 @@
     "never": "Never allow opening file attachments of this type",
     "onlySaved": "Programs, scripts and unknown types are never opened from a document, only saved.",
     "refused": "Attachments of this type are not opened (options of the Attachments panel). You can save it."
+  },
+  "pdfImport37": {
+    "menu": "Import as Layer...",
+    "title": "Import as Layer",
+    "source": "Source",
+    "file": "File:",
+    "noFile": "<No source file selected>",
+    "browse": "Browse...",
+    "page": "Page number:",
+    "options": "Import Options",
+    "new": "Create new layer",
+    "group": "Add to group:",
+    "none": "None",
+    "existing": "Add to existing layer",
+    "copy": "Copy layers from source",
+    "position": "Position",
+    "rotation": "Rotation:",
+    "scale": "Scale:",
+    "relative": "Relative to target page",
+    "absolute": "Absolute",
+    "vertical": "Vertical:",
+    "horizontal": "Horizontal:",
+    "percent": "Percent",
+    "picas": "Picas",
+    "appearance": "Appearance",
+    "opacity": "Opacity:",
+    "order": "Order:",
+    "front": "Appear in front of page",
+    "behind": "Appear behind page",
+    "preview": "Preview",
+    "target": "Target page number:",
+    "needFile": "Please choose the source file.",
+    "needName": "Please enter a name for the layer.",
+    "locked": "The source file is protected by a password."
+  },
+  "pdfVeil37": {
+    "title": "Search",
+    "ask": "The text found is on a hidden layer. Show the layer now?",
+    "never": "Do not show this message again",
+    "yes": "Yes",
+    "no": "No"
+  },
+  "pdfKept37": {
+    "title": "Deleted Content Is Still in the File",
+    "signed": "This document is signed, and its signatures allow only additions to the file. What you deleted or replaced is no longer shown, but it can still be found in the earlier part of the file.",
+    "how": "To leave it out for good, clear the signatures and save again."
   },
   "pdfSound36": {
     "title": "Damaged Last Save",
@@ -25428,5 +25517,31 @@
     "shape": "Shape",
     "noInk": "This sheet has no ink.",
     "nothingInLasso": "No ink is inside the loop."
+  },
+  "sheetTemplates": {
+    "budget": {
+      "name": "Monthly budget",
+      "description": "Planned and actual spending with a chart."
+    },
+    "invoice": {
+      "name": "Invoice",
+      "description": "Items, tax and the sum to pay."
+    },
+    "tasks": {
+      "name": "Task list",
+      "description": "Priority, due date and progress of each task."
+    },
+    "calendar": {
+      "name": "Year calendar",
+      "description": "Twelve months on one page, for any year."
+    },
+    "loan": {
+      "name": "Loan plan",
+      "description": "Monthly payment, interest and what is still owed."
+    },
+    "timesheet": {
+      "name": "Hours of the week",
+      "description": "Times, breaks and pay for a week."
+    }
   }
 }

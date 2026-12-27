@@ -576,7 +576,7 @@ function PageDrawLayer({
   return (
     <>
       <svg
-        className={styles.wet}
+        className={`${styles.wet} ${wet.some((w) => w.stroke.highlighter) ? styles.multiply : ''}`}
         viewBox={`0 0 ${size.width} ${size.height}`}
         preserveAspectRatio="none"
         aria-hidden="true"
@@ -601,7 +601,7 @@ function PageDrawLayer({
               .join(' ')}
             fill="none"
             stroke={`#${s.color}`}
-            strokeOpacity={s.highlighter ? 0.5 : 1}
+            strokeOpacity={1}
             strokeWidth={s.width}
             strokeLinecap={s.highlighter ? 'square' : 'round'}
             strokeLinejoin="round"

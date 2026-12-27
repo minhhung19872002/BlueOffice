@@ -403,7 +403,6 @@ export {
 export {
   Backstage,
   BackstageCommands,
-  BackstageFiles,
   BackstageFormats,
   backstagePage,
   navTarget,
@@ -415,11 +414,13 @@ export {
   type BackstageSection,
 } from './Backstage';
 export {
-  BackstageBlank,
-  BackstageColumns,
-  BackstageTiles,
-  type BackstageTile,
-} from './BackstageTiles';
+  BackstageRecent,
+  type FolderList,
+  type RecentLabels,
+  type RecentRow,
+} from './BackstageRecent';
+export { BackstageMore, BackstageTemplates, type TemplateCard } from './BackstageTemplates';
+export { BackstageColumns, BackstageTiles, type BackstageTile } from './BackstageTiles';
 export {
   BackstageProperties,
   initials,

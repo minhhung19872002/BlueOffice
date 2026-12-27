@@ -3,7 +3,7 @@
  * (protect, check for issues, manage) and the properties of the document beside them.
  */
 import { useTranslation } from '@blueoffice/i18n';
-import type { DocProperties, InspectReport, VariantApp } from '@blueoffice/platform';
+import type { DocProperties, FileTimes, InspectReport, VariantApp } from '@blueoffice/platform';
 import {
   BackstageColumns,
   BackstageProperties,
@@ -14,7 +14,7 @@ import {
   type BackstageFieldGroup,
 } from '@blueoffice/ui';
 import { FolderOpen } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CheckTab } from './CheckDocument';
 import type { RecoveryCopy } from './autosaveSlots';
 import { FilePlace, type FilePlaceAccess } from './FilePlace';
@@ -137,12 +137,8 @@ export function InfoPage(p: InfoPageProps) {
   ];
   return (
     <BackstageColumns
-      main={
-        <>
-          <FilePlace name={p.name} path={p.path} access={p.place} />
-          <BackstageTiles title={t('backstage.info.actions')} tiles={tiles} />
-        </>
-      }
+      head={<FilePlace name={p.name} path={p.path} access={p.place} />}
+      main={<BackstageTiles title={t('backstage.info.actions')} tiles={tiles} />}
       side={p.properties && <Properties {...p} values={p.properties} />}
     />
   );
@@ -152,6 +148,7 @@ function Properties(p: InfoPageProps & { values: DocProperties }) {
   const { t, i18n } = useTranslation();
   const [all, setAll] = useState(false);
   const { values: v, place, path } = p;
+  const times = useFileTimes(place, path);
   const label = (id: string) => t(`backstage.props.${id}`);
   const typed = (id: keyof DocProperties & string, more?: Partial<BackstageField>) => ({
     id,
@@ -198,8 +195,8 @@ function Properties(p: InfoPageProps & { values: DocProperties }) {
       id: 'dates',
       title: t('backstage.info.dates'),
       fields: [
-        read('modified', date(v.modified, i18n.language)),
-        read('created', date(v.created, i18n.language)),
+        read('modified', date(v.modified || times?.modified, i18n.language)),
+        read('created', date(v.created || times?.created, i18n.language)),
         read('lastPrinted', date(v.lastPrinted, i18n.language) || t('backstage.info.never')),
       ],
     },
@@ -248,11 +245,29 @@ function Properties(p: InfoPageProps & { values: DocProperties }) {
   );
 }
 
-/** A W3CDTF date of the properties as a local date and time. */
-function date(v: string, lang: string): string {
+/** The times the file system keeps of the file at `path`: what a file without dates shows. */
+function useFileTimes(place: FilePlaceAccess | undefined, path: string | null): FileTimes | null {
+  const [known, setKnown] = useState<{ path: string; times: FileTimes } | null>(null);
+  const read = place?.times;
+  useEffect(() => {
+    if (!path || !read) return undefined;
+    let live = true;
+    void read(path).then(
+      (times) => live && setKnown({ path, times }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [path, read]);
+  return known && known.path === path ? known.times : null;
+}
+
+/** A date of the properties (W3CDTF) or of the file system as a local date and time. */
+function date(v: string | number | null | undefined, lang: string): string {
   if (!v) return '';
   const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return v;
+  if (Number.isNaN(d.getTime())) return String(v);
   // Today and yesterday by their names.
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const ago = Math.round((day(new Date()) - day(d)) / 86_400_000);

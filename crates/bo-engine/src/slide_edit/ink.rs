@@ -237,7 +237,7 @@ pub(super) fn objects(pres: &Presentation, slide: usize) -> Vec<Obj> {
                 )
             }
             None => match Placement::natural(&traces) {
-                Some((p, size)) => ((p.min.0 - p.margin.0, p.min.1 - p.margin.1), size),
+                Some((p, size)) => (p.min, size),
                 None => ((0.0, 0.0), (0.0, 0.0)),
             },
         };
@@ -423,7 +423,7 @@ pub fn add_stroke(
     let traces = doc.traces();
     let (place, size) = Placement::natural(&traces).ok_or(super::EditError::Refused("badInk"))?;
     // Written in slide points, so the frame is the ink's own box.
-    let off = (place.min.0 - place.margin.0, place.min.1 - place.margin.1);
+    let off = place.min;
     let part = build::unique_part(tx.pres, "/ppt/ink/ink", "xml");
     super::chart::put_part(tx, &part, Some(CONTENT_TYPE), doc.to_bytes())?;
     let rid = add_rel(tx, slide, &part)?;
@@ -533,8 +533,8 @@ pub(super) fn put_doc(tx: &mut Tx<'_>, slide: usize, o: &Obj, doc: &InkDoc) -> R
         };
         let s = o.place.scale;
         let off = (
-            o.off.0 + (np.min.0 - np.margin.0 - o.place.min.0 + o.place.margin.0) * s.0,
-            o.off.1 + (np.min.1 - np.margin.1 - o.place.min.1 + o.place.margin.1) * s.1,
+            o.off.0 + (np.min.0 - o.place.min.0) * s.0,
+            o.off.1 + (np.min.1 - o.place.min.1) * s.1,
         );
         let ext = (nsize.0 * s.0, nsize.1 * s.1);
         let Some(ShapeNode::Other(mut el)) =

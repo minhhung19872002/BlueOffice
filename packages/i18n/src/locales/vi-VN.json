@@ -1350,6 +1350,7 @@
       "timeline": "Dòng thời gian {{n}}"
     },
     "shape": "Hình",
+    "equationText": "Phương trình đang gõ",
     "shapeText": "Chữ trong {{name}}",
     "orientation": {
       "title": "Hướng chữ",
@@ -7005,7 +7006,8 @@
     "otherSheet": "Liên kết tới trang tính khác",
     "status": {
       "calculate": "Tính lại",
-      "circular": "Tham chiếu vòng: {{cells}}"
+      "circular": "Tham chiếu vòng: {{cells}}",
+      "cutShort": "Tính lặp dừng giữa chừng"
     },
     "circular": {
       "title": "Tham chiếu vòng",
@@ -8500,6 +8502,15 @@
     }
   },
   "print": {
+    "margins": {
+      "show": "Hiện lề trang",
+      "left": "Lề trái",
+      "right": "Lề phải",
+      "top": "Lề trên",
+      "bottom": "Lề dưới",
+      "header": "Lề đầu trang",
+      "footer": "Lề chân trang"
+    },
     "print": "In",
     "copies": "Số bản",
     "collate": "Thứ tự các bản in",
@@ -9999,10 +10010,28 @@
     },
     "open": {
       "browse": "Duyệt",
-      "recent": "Đã ghim và gần đây",
       "noRecent": "Chưa có tệp gần đây.",
       "pin": "Ghim",
-      "unpin": "Bỏ ghim"
+      "unpin": "Bỏ ghim",
+      "search": "Tìm tệp",
+      "recentTab": "Gần đây",
+      "pinnedTab": "Đã ghim",
+      "foldersTab": "Thư mục",
+      "name": "Tên",
+      "opened": "Mở lúc",
+      "modified": "Sửa lúc",
+      "more": "Tệp khác",
+      "noPinned": "Ghim tệp hay dùng: nút ghim ở cuối mỗi dòng.",
+      "noMatch": "Không có tệp nào khớp.",
+      "up": "Thư mục cha",
+      "documents": "Máy tính này",
+      "groups": {
+        "pinned": "Đã ghim",
+        "today": "Hôm nay",
+        "yesterday": "Hôm qua",
+        "week": "Bảy ngày qua",
+        "older": "Cũ hơn"
+      }
     },
     "info": {
       "properties": "Thuộc tính",
@@ -10031,9 +10060,9 @@
       "check": {
         "label": "Kiểm tra vấn đề",
         "heading": {
-          "doc": "Rà lại tài liệu",
-          "sheet": "Rà lại sổ tính",
-          "slide": "Rà lại bài trình chiếu"
+          "doc": "Kiểm tra tài liệu này",
+          "sheet": "Kiểm tra sổ tính này",
+          "slide": "Kiểm tra bài trình chiếu này"
         },
         "contains": "Trước khi phát hành tệp này, lưu ý tệp có chứa:",
         "none": "Không thấy nội dung nào bạn có thể không muốn chia sẻ.",
@@ -10180,6 +10209,11 @@
       "copied": "Đã sao chép đường dẫn",
       "notCopied": "Không sao chép được đường dẫn.",
       "notOpened": "Tệp không còn ở vị trí này."
+    },
+    "new": {
+      "search": "Tìm mẫu",
+      "noMatch": "Không có mẫu nào khớp.",
+      "more": "Mẫu khác"
     }
   },
   "ai": {
@@ -20249,6 +20283,8 @@
       "drawColors": "Màu nét vẽ",
       "drawWidths": "Độ dày",
       "drawConvert": "Chuyển đổi",
+      "drawRuler": "Thước kẻ",
+      "drawReplay": "Phát lại",
       "ink": "Nét vẽ"
     },
     "cmd": {
@@ -20743,6 +20779,10 @@
         "pen": "Bút",
         "highlighter": "Bút dạ quang",
         "inkToShape": "Nét vẽ thành hình",
+        "ruler": "Thước kẻ",
+        "rulerLeft": "Xoay trái 15°",
+        "rulerRight": "Xoay phải 15°",
+        "replay": "Phát lại nét vẽ",
         "autoShape": "Chuyển ngay khi vẽ"
       }
     },
@@ -22786,6 +22826,9 @@
     "folio": "Danh mục PDF",
     "folioHint": "Tạo danh mục PDF từ nhiều loại tệp, hoặc danh mục trống",
     "folioFiles": "Từ các tệp",
+    "folioNew": "Tạo danh mục PDF mới",
+    "folioNewBlank": "Tạo danh mục PDF trống",
+    "folioInside": "Các tệp trong tài liệu này",
     "folioBlank": "Danh mục trống",
     "folioTitle": "Tạo danh mục PDF",
     "folioName": "Danh mục",
@@ -23239,6 +23282,52 @@
     "never": "Không bao giờ mở tệp đính kèm loại này",
     "onlySaved": "Chương trình, kịch bản và loại không rõ không bao giờ được mở từ tài liệu, chỉ được lưu ra.",
     "refused": "Loại tệp đính kèm này không được mở (tuỳ chọn của ngăn Tệp đính kèm). Bạn có thể lưu nó."
+  },
+  "pdfImport37": {
+    "menu": "Nhập làm lớp...",
+    "title": "Nhập làm lớp",
+    "source": "Nguồn",
+    "file": "Tệp:",
+    "noFile": "<Chưa chọn tệp nguồn>",
+    "browse": "Duyệt...",
+    "page": "Số trang:",
+    "options": "Tuỳ chọn nhập",
+    "new": "Tạo lớp mới",
+    "group": "Thêm vào nhóm:",
+    "none": "Không",
+    "existing": "Thêm vào lớp có sẵn",
+    "copy": "Sao chép các lớp của nguồn",
+    "position": "Vị trí",
+    "rotation": "Xoay:",
+    "scale": "Tỉ lệ:",
+    "relative": "Theo trang đích",
+    "absolute": "Tuyệt đối",
+    "vertical": "Dọc:",
+    "horizontal": "Ngang:",
+    "percent": "Phần trăm",
+    "picas": "Pica",
+    "appearance": "Hiển thị",
+    "opacity": "Độ đục:",
+    "order": "Thứ tự:",
+    "front": "Nằm trước trang",
+    "behind": "Nằm sau trang",
+    "preview": "Xem trước",
+    "target": "Số trang đích:",
+    "needFile": "Hãy chọn tệp nguồn.",
+    "needName": "Hãy nhập tên cho lớp.",
+    "locked": "Tệp nguồn được bảo vệ bằng mật khẩu."
+  },
+  "pdfVeil37": {
+    "title": "Tìm kiếm",
+    "ask": "Phần tìm thấy nằm trên một lớp đang ẩn. Hiện lớp này lên?",
+    "never": "Không hiện lại thông báo này",
+    "yes": "Có",
+    "no": "Không"
+  },
+  "pdfKept37": {
+    "title": "Nội dung đã xoá vẫn còn trong tệp",
+    "signed": "Tài liệu này đã ký, chữ ký chỉ cho phép ghi thêm vào tệp. Phần bạn đã xoá hoặc thay không còn hiển thị nhưng vẫn tìm lại được trong phần cũ của tệp.",
+    "how": "Muốn bỏ hẳn, hãy gỡ chữ ký rồi lưu lại."
   },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",
@@ -25428,5 +25517,31 @@
     "shape": "Hình",
     "noInk": "Trang tính này chưa có nét vẽ nào.",
     "nothingInLasso": "Không có nét vẽ nào trong vòng chọn."
+  },
+  "sheetTemplates": {
+    "budget": {
+      "name": "Ngân sách tháng",
+      "description": "Chi dự kiến và thực tế, có biểu đồ."
+    },
+    "invoice": {
+      "name": "Phiếu tính tiền",
+      "description": "Các khoản, thuế và tổng thanh toán."
+    },
+    "tasks": {
+      "name": "Danh sách công việc",
+      "description": "Mức ưu tiên, hạn và tiến độ từng việc."
+    },
+    "calendar": {
+      "name": "Lịch năm",
+      "description": "Mười hai tháng trên một trang, năm tuỳ chọn."
+    },
+    "loan": {
+      "name": "Kế hoạch trả nợ vay",
+      "description": "Số tiền trả mỗi tháng, tiền lãi và số còn nợ."
+    },
+    "timesheet": {
+      "name": "Bảng chấm công tuần",
+      "description": "Giờ làm, giờ nghỉ và tiền công một tuần."
+    }
   }
 }

@@ -19,13 +19,17 @@ impl EditorWindow {
             ("layers36.delete", Some(g)) => self.change_layers36(|d| d.delete_layer(g)),
             ("layers36.merge", Some(g)) => self.open_merge36(g),
             ("layers36.props", Some(g)) => self.open_layer36(g),
+            ("layers36.import", _) => self.open_import37(),
             ("layers36.delete" | "layers36.merge" | "layers36.props", None) => {}
             _ => return false,
         }
         true
     }
 
-    fn change_layers36(&mut self, f: impl FnOnce(&mut PdfDocument) -> Result<(), String>) {
+    pub(crate) fn change_layers36(
+        &mut self,
+        f: impl FnOnce(&mut PdfDocument) -> Result<(), String>,
+    ) {
         match self.doc_edit(f) {
             Ok(()) => {
                 self.r.layers_changed36();

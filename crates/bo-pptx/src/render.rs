@@ -715,108 +715,36 @@ fn seg_bounds(segs: &[PathSeg]) -> Option<[f32; 4]> {
     (b[0] <= b[2]).then_some(b)
 }
 
+/// The average colour of a preset pattern, and over it its pixels (which replace it: a transparent
+/// pattern has the pixels only).
 fn pattern_fill(preset: &str, fg: Rgba, bg: Rgba, segs: &[PathSeg], out: &mut Vec<Command>) {
-    // (horizontal, vertical, down-diagonal, up-diagonal, spacing pt, width pt)
-    let hatch = match preset {
-        "horz" => Some((true, false, false, false, 4.0, 0.75)),
-        "ltHorz" | "narHorz" => Some((true, false, false, false, 3.0, 0.5)),
-        "dkHorz" => Some((true, false, false, false, 4.0, 1.5)),
-        "wdHorz" | "dashHorz" => Some((true, false, false, false, 6.0, 0.75)),
-        "vert" => Some((false, true, false, false, 4.0, 0.75)),
-        "ltVert" | "narVert" => Some((false, true, false, false, 3.0, 0.5)),
-        "dkVert" => Some((false, true, false, false, 4.0, 1.5)),
-        "wdVert" | "dashVert" => Some((false, true, false, false, 6.0, 0.75)),
-        "dnDiag" | "ltDnDiag" | "dashDnDiag" => Some((false, false, true, false, 4.0, 0.6)),
-        "dkDnDiag" | "wdDnDiag" => Some((false, false, true, false, 4.0, 1.5)),
-        "upDiag" | "ltUpDiag" | "dashUpDiag" => Some((false, false, false, true, 4.0, 0.6)),
-        "dkUpDiag" | "wdUpDiag" => Some((false, false, false, true, 4.0, 1.5)),
-        "cross" | "smGrid" | "lgGrid" => Some((true, true, false, false, 4.0, 0.6)),
-        "diagCross" | "openDmnd" => Some((false, false, true, true, 4.0, 0.6)),
-        _ => None,
-    };
-    let Some((h, v, dn, up, gap, width)) = hatch else {
-        // The other presets: their average colour, and over it the pixels (which replace it: a
-        // transparent pattern has the pixels only).
-        let tile = crate::pattern::tile(preset);
-        let k = tile.map_or(0.5, crate::pattern::coverage);
-        if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
-            out.push(Command::Path {
-                segs: segs.to_vec(),
-                fill: Some(Paint::Solid {
-                    color: blend(fg, bg, k),
-                }),
-                stroke: None,
-            });
-        }
-        if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
-            out.push(Command::PushClipPath {
-                segs: segs.to_vec(),
-            });
-            out.push(Command::FillPattern {
-                x: x0,
-                y: y0,
-                w: x1 - x0,
-                h: y1 - y0,
-                tile,
-                fg,
-                bg,
-                paper: true,
-            });
-            out.push(Command::PopClip);
-        }
-        return;
-    };
-    out.push(Command::Path {
-        segs: segs.to_vec(),
-        fill: Some(Paint::Solid { color: bg }),
-        stroke: None,
-    });
-    let Some(b) = seg_bounds(segs) else {
-        return;
-    };
-    let (x0, y0, x1, y1) = (
-        f64::from(b[0]),
-        f64::from(b[1]),
-        f64::from(b[2]),
-        f64::from(b[3]),
-    );
-    let mut lines: Vec<PathSeg> = Vec::new();
-    let mut seg = |ax: f64, ay: f64, bx: f64, by: f64| {
-        lines.push(PathSeg::M(ax as f32, ay as f32));
-        lines.push(PathSeg::L(bx as f32, by as f32));
-    };
-    let span = (x1 - x0) + (y1 - y0);
-    let n = ((span / gap).ceil() as usize).min(2000);
-    for i in 0..=n {
-        let d = i as f64 * gap;
-        if h && y0 + d <= y1 {
-            seg(x0, y0 + d, x1, y0 + d);
-        }
-        if v && x0 + d <= x1 {
-            seg(x0 + d, y0, x0 + d, y1);
-        }
-        if dn {
-            seg(x0 + d - (y1 - y0), y0, x0 + d, y1);
-        }
-        if up {
-            seg(x0 + d - (y1 - y0), y1, x0 + d, y0);
-        }
+    let tile = crate::pattern::tile(preset);
+    let k = tile.map_or(0.5, crate::pattern::coverage);
+    if tile.is_none() || (fg.3 == 255 && bg.3 == 255) {
+        out.push(Command::Path {
+            segs: segs.to_vec(),
+            fill: Some(Paint::Solid {
+                color: blend(fg, bg, k),
+            }),
+            stroke: None,
+        });
     }
-    out.push(Command::PushClipPath {
-        segs: segs.to_vec(),
-    });
-    out.push(Command::Path {
-        segs: lines,
-        fill: None,
-        stroke: Some(Stroke {
-            width: width as f32,
-            color: fg,
-            dash: vec![],
-            cap: "butt".into(),
-            join: "miter".into(),
-        }),
-    });
-    out.push(Command::PopClip);
+    if let (Some(tile), Some([x0, y0, x1, y1])) = (tile, seg_bounds(segs)) {
+        out.push(Command::PushClipPath {
+            segs: segs.to_vec(),
+        });
+        out.push(Command::FillPattern {
+            x: x0,
+            y: y0,
+            w: x1 - x0,
+            h: y1 - y0,
+            tile,
+            fg,
+            bg,
+            paper: true,
+        });
+        out.push(Command::PopClip);
+    }
 }
 
 fn draw_image(
@@ -1264,8 +1192,9 @@ fn soft_edged(
     }
 }
 
-/// §20.1.8.32 glow: a soft band of the glow colour `rad` wide around the shape's
-/// outline, behind the shape (the outline grown by half the radius, blurred by it).
+/// §20.1.8.32 glow: a soft band of the glow colour around the shape's outline, behind the shape.
+/// Black-box measurement of the reference presentation app (2026-12-27, a square of 60 pt with
+/// glows of 3 to 30 pt): the edge is half covered 0.47 of the radius away, and blurred by 0.34.
 fn draw_glow(
     cx: &Ctx<'_>,
     glow: Option<&bo_model::slide::Glow>,
@@ -1290,8 +1219,8 @@ fn draw_glow(
         out.push(Command::BlurPath {
             segs: to_segs(&p.segs, aff),
             color,
-            radius: rad as f32,
-            spread: (rad / 2.0) as f32,
+            radius: (rad * 0.34) as f32,
+            spread: (rad * 0.47) as f32,
         });
     }
 }
@@ -1996,20 +1925,12 @@ fn draw_ink(
         frame.aff.then(Aff::translate(frame.off.0, frame.off.1)),
         Placement {
             min: frame.ch,
-            margin: (0.0, 0.0),
             scale: frame.scale,
             pen: frame.scale,
         },
     ));
     for p in paint(&traces, &place) {
-        let a = (p.opacity.clamp(0.0, 1.0) * 255.0).round() as u8;
-        out.push(Command::Path {
-            segs: to_segs(&p.segs, aff),
-            fill: Some(Paint::Solid {
-                color: Rgba(p.color[0], p.color[1], p.color[2], a),
-            }),
-            stroke: None,
-        });
+        bo_render::push_ink(out, to_segs(&p.segs, aff), p.color, p.opacity, p.multiply);
     }
     true
 }

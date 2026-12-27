@@ -103,10 +103,11 @@ describe('places of the sheets', () => {
     now = { ...now, scroll: { x: 100, y: 200 } };
     await act(async () => rerender(now));
 
-    await result.current.store();
+    await result.current.store([0, 1]);
     expect(h.exec).toHaveBeenCalledWith({
       cmd: 'setPlaces',
       active: 1,
+      group: [0, 1],
       sheets: [
         { sheet: 0, active: [0, 0], range: [0, 0, 0, 0], topLeft: [0, 0] },
         { sheet: 1, active: [6, 3], range: [4, 1, 6, 3], topLeft: [20, 2] },

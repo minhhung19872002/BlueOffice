@@ -259,9 +259,16 @@
   min-width: 48px;
   text-align: center;
 }
-/* A long word (Recommended Charts) widens its button instead of reaching over the next one. */
+/* A long word (Recommended Charts) or half a name (Page Break / Preview) widens its button
+   instead of reaching over the next one or taking a third line. */
 .button:has(> .twoLineName) {
   min-width: min-content;
+}
+[data-level='full'] .button:has(> .twoLineName) {
+  max-width: none;
+}
+[data-level='full'] .twoLineName {
+  white-space: pre;
 }
 .twoLineName .nameArrow {
   display: block;

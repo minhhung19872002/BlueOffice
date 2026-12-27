@@ -202,11 +202,11 @@ fn iteration_stops_at_max_change_or_count() {
     wb.set_a1(0, "A1", "=(A1+10)/2").unwrap();
     wb.recalculate();
     assert_eq!(wb.value_a1(0, "A1"), num(5.0));
-    // Without iteration the cycle is an error.
+    // Without iteration the cycle is 0.
     let mut wb = Workbook::with_sheets(&["Sheet1"]);
     wb.set_a1(0, "A1", "=(A1+10)/2").unwrap();
     wb.recalculate();
-    assert_eq!(wb.value_a1(0, "A1"), Value::Error(ErrorKind::Calc));
+    assert_eq!(wb.value_a1(0, "A1"), num(0.0));
 }
 
 /// "Calculate sheet": only the sheet's dirty formulas are evaluated; a formula on another

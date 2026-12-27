@@ -62,7 +62,7 @@ pub struct DocProperties {
     pub modified: String,
     /// `cp:revision`, read only.
     pub revision: String,
-    /// `cp:lastPrinted` (Part 2 §11.1), read only.
+    /// `cp:lastPrinted` (Part 2 §11.1), set by printing.
     pub last_printed: String,
     /// Bytes of the file as it was opened; 0 for a new document. Read only.
     pub size: u64,
@@ -77,7 +77,7 @@ type Field = (
     &'static str,
 );
 
-const EDITABLE: [Field; 9] = [
+const EDITABLE: [Field; 10] = [
     (|p| &p.title, CORE_PART, NS_DC, "title", "dc"),
     (|p| &p.subject, CORE_PART, NS_DC, "subject", "dc"),
     (|p| &p.author, CORE_PART, NS_DC, "creator", "dc"),
@@ -85,6 +85,7 @@ const EDITABLE: [Field; 9] = [
     (|p| &p.comments, CORE_PART, NS_DC, "description", "dc"),
     (|p| &p.category, CORE_PART, NS_CP, "category", "cp"),
     (|p| &p.status, CORE_PART, NS_CP, "contentStatus", "cp"),
+    (|p| &p.last_printed, CORE_PART, NS_CP, "lastPrinted", "cp"),
     (|p| &p.company, APP_PART, NS_APP, "Company", ""),
     (|p| &p.manager, APP_PART, NS_APP, "Manager", ""),
 ];
@@ -151,6 +152,7 @@ impl DocProperties {
             status: t(&edit.status, &self.status),
             company: t(&edit.company, &self.company),
             manager: t(&edit.manager, &self.manager),
+            last_printed: t(&edit.last_printed, &self.last_printed),
             ..self.clone()
         }
     }
@@ -179,6 +181,8 @@ pub struct PropsEdit {
     pub company: Option<String>,
     /// New `manager`.
     pub manager: Option<String>,
+    /// When the document was printed (`xsd:dateTime`).
+    pub last_printed: Option<String>,
 }
 
 /// Properties of the open file: as read, and as edited.

@@ -1030,6 +1030,7 @@ impl PdfDocument {
                     vec![f.widget]
                 }
             };
+            self.edit.gone_parts.extend(&gone);
             // Out of the parents' kids and the AcroForm's fields.
             let mut holders: Vec<ObjectId> = gone
                 .iter()

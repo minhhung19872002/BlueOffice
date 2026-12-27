@@ -10,10 +10,11 @@ import styles from './draw.module.css';
 import { replayTimeline, visibleAt, type ReplayStroke } from './inkTools';
 
 export interface InkReplayProps {
-  backdrop: PageDisplayList;
+  /** Without its glyphs and pictures only its size counts: the ink runs over what is below. */
+  backdrop: Pick<PageDisplayList, 'width' | 'height'> & Partial<PageDisplayList>;
   objects: SlideInkObject[];
-  glyphs: GlyphStore;
-  images: ImageStore;
+  glyphs?: GlyphStore;
+  images?: ImageStore;
   /** Displayed width in CSS pixels. */
   width: number;
   onDone: () => void;
@@ -85,15 +86,17 @@ export function InkReplay({
 
   // The slide without ink, drawn once.
   useEffect(() => {
+    if (!glyphs || !images || !backdrop.commands) return undefined;
+    const list = backdrop as PageDisplayList;
     let cancelled = false;
     void (async () => {
-      await Promise.all([glyphs.ensure(backdrop), images.ensure(backdrop)]);
+      await Promise.all([glyphs.ensure(list), images.ensure(list)]);
       const c = base.current;
       const ctx = c?.getContext('2d');
       if (cancelled || !c || !ctx) return;
       c.width = Math.round(width * dpr);
       c.height = Math.round(height * dpr);
-      renderPage(ctx, backdrop, glyphs, scale, images);
+      renderPage(ctx, list, glyphs, scale, images);
     })().catch(() => {});
     return () => {
       cancelled = true;
@@ -133,7 +136,7 @@ export function InkReplay({
 
   return (
     <div
-      className={styles.replay}
+      className={`${styles.replay} ${glyphs ? '' : styles.replayOver}`}
       role="region"
       aria-label={labels.region}
       data-testid="ink-replay"

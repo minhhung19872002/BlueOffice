@@ -118,6 +118,14 @@ impl SheetEngine {
             .collect())
     }
 
+    /// Takes own number formats out of the workbook; cells that had one show their value in
+    /// the General format, as in the reference.
+    pub(super) fn drop_number_formats(&mut self, sheet: usize, codes: &[String]) -> Result<Value> {
+        self.edit(sheet, Recalc::No, |wb, _| {
+            Ok(json!({ "deleted": bo_sheet::cell_format::drop_number_formats(wb, codes) }))
+        })
+    }
+
     /// Everything Format Cells changes, as one step.
     pub(super) fn set_range_format(
         &mut self,

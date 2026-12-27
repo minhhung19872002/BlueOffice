@@ -51,8 +51,13 @@ fn loses_brackets(nodes: &[Node]) -> bool {
     matches!(nodes, [Node::Delim { open: Some('('), close: Some(')'), parts, .. }] if parts.len() == 1)
 }
 
+/// An empty argument, the place to fill it in (UTN #28 §3.20).
+pub(crate) const EMPTY: char = '⬚';
+
 fn operand(s: &mut String, nodes: &[Node]) {
-    if atomic(nodes) && !loses_brackets(nodes) {
+    if nodes.is_empty() {
+        s.push(EMPTY);
+    } else if atomic(nodes) && !loses_brackets(nodes) {
         s.push_str(&to_linear(nodes));
     } else {
         s.push('(');
@@ -64,7 +69,9 @@ fn operand(s: &mut String, nodes: &[Node]) {
 /// A script's base or a function's argument: parentheses around it would show, 〖 〗 only group
 /// (UTN #28).
 fn grouped(s: &mut String, nodes: &[Node]) {
-    if atomic(nodes) {
+    if nodes.is_empty() {
+        s.push(EMPTY);
+    } else if atomic(nodes) {
         s.push_str(&to_linear(nodes));
     } else {
         s.push('〖');
@@ -290,6 +297,10 @@ mod tests {
             "x=(-b±√(b^2-4ac))/2a",
             "∑_(k=1)^n k^2=(n(n+1)(2n+1))/6",
             "A=[■(a&b@c&d)]",
+            "⬚/⬚",
+            "⬚_⬚^⬚",
+            "√(⬚&⬚)",
+            "∑_⬚^⬚",
         ] {
             let lin = super::to_linear(&parse(src));
             assert_eq!(to_omml(&lin), to_omml(src), "{src} → {lin}");

@@ -1005,7 +1005,12 @@ impl PdfDocument {
             .get(b"Root")
             .and_then(Object::as_reference)
             .map_err(|e| e.to_string())?;
-        self.begin("delete fields");
+        // The marks left of a cross reference lead past the ones that go.
+        let mut refs = self.refs_of(&fields.iter().collect::<Vec<_>>());
+        for g in &mut refs {
+            g.marks.retain(|m| !fields.iter().any(|f| f.same_widget(m)));
+        }
+        let was = self.group_on12("delete fields");
         let mut r = Ok(());
         for f in fields {
             if let Err(e) = self.remove_annots(f.page, &[f.widget]) {
@@ -1067,7 +1072,10 @@ impl PdfDocument {
                 }
             }
         }
-        self.commit();
+        if let Err(e) = self.rejoin_refs(&refs) {
+            r = Err(e);
+        }
+        self.group_off12(was);
         r
     }
 }

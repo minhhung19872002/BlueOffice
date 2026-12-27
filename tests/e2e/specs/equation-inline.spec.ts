@@ -70,6 +70,7 @@ test('edits an equation in place', async ({ page }) => {
 
   // Into the equation (Equation tab): its box is shown; Esc leaves it.
   await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
+  await page.locator('button[data-menu="equation.menu"]').click();
   await cmd(page, 'equation.editInPlace').click();
   await expect(page.getByTestId('bo-math-zone')).toBeVisible();
   const zone = await box(page, 'bo-math-zone');
@@ -118,6 +119,7 @@ test('edits an equation in place', async ({ page }) => {
   await page.keyboard.press('Escape');
 
   // The equation dialog reads the edited equation back.
+  await page.getByRole('tab', { name: 'Chèn' }).click();
   await cmd(page, 'insert.equation').click();
   await expect(dialog.getByTestId('equation-input')).toHaveValue(/^a\/\((cb|bc)\)\+x\^2$/);
   const linear = await dialog.getByTestId('equation-input').inputValue();
@@ -167,6 +169,7 @@ test('with track changes an in-place edit is one revision; rejecting it restores
     'true',
   );
   await page.getByRole('tab', { name: 'Phương trình', exact: true }).click();
+  await page.locator('button[data-menu="equation.menu"]').click();
   await cmd(page, 'equation.editInPlace').click();
   await expect(page.getByTestId('bo-math-zone')).toBeVisible();
   await page.keyboard.type('+c');

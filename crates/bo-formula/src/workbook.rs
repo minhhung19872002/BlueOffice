@@ -27,7 +27,7 @@ use crate::format::format;
 use crate::functions::is_volatile_function;
 use crate::fxhash::{FxHashMap, FxHashSet};
 use crate::lookupindex::ExactIndex;
-use crate::parser::{parse_with, ParseError, ParseOptions};
+use crate::parser::{parse, parse_with, ParseError, ParseOptions};
 use crate::provider::{CellProvider, CubeCells, CubeSource, PivotInfo, TableInfo, WebProvider};
 use crate::rangeindex::RangeIndex;
 use crate::reference::{parse_a1_cell, MAX_COLS, MAX_ROWS};
@@ -75,10 +75,15 @@ impl Default for IterativeConfig {
 
 #[derive(Debug)]
 struct Formula {
-    expr: Expr,
+    /// The tree. A formula loaded with its saved result has none until it is evaluated or
+    /// rewritten: a tree takes ten times the memory of its text, and few of the formulas of
+    /// a big file are ever needed.
+    expr: std::sync::OnceLock<Box<Expr>>,
+    /// The text the tree is parsed from, for a formula without one.
+    source: Option<Box<str>>,
     /// Canonical text, formatted on first use (opening a file sets 100 000s of
     /// formulas whose text is rarely asked for).
-    text: std::sync::OnceLock<String>,
+    text: std::sync::OnceLock<Box<str>>,
     /// `(rows, columns)` of a legacy array formula: its result fills exactly that many
     /// cells (ECMA-376 Part 1, §18.17.2.4 array formulas; §18.3.1.40 `f` with
     /// `t="array"` and `ref`) instead of spilling.
@@ -89,16 +94,37 @@ struct Formula {
 
 impl Formula {
     fn new(expr: Expr, text: Option<String>) -> Formula {
-        let cell = std::sync::OnceLock::new();
-        if let Some(t) = text {
-            let _ = cell.set(t);
-        }
         Formula {
             simple: Program::compile(&expr),
-            expr,
-            text: cell,
+            expr: Box::new(expr).into(),
+            source: None,
+            text: text.map_or_else(std::sync::OnceLock::new, |t| t.into_boxed_str().into()),
             fixed: None,
         }
+    }
+
+    /// The formula of text `source`, which was parsed to `expr`. The tree is kept when asked
+    /// for, unless the formula runs as a [`Program`].
+    fn loaded(expr: Expr, source: &str, keep_tree: bool) -> Formula {
+        let simple = Program::compile(&expr);
+        if keep_tree && simple.is_none() {
+            return Formula::new(expr, None);
+        }
+        Formula {
+            simple,
+            expr: std::sync::OnceLock::new(),
+            source: Some(source.into()),
+            text: std::sync::OnceLock::new(),
+            fixed: None,
+        }
+    }
+
+    fn expr(&self) -> &Expr {
+        self.expr.get_or_init(|| {
+            // It was parsed before with success.
+            let tree = self.source.as_deref().and_then(|s| parse(s).ok());
+            Box::new(tree.unwrap_or(Expr::Error(ErrorKind::Name)))
+        })
     }
 
     fn with_fixed(mut self, fixed: Option<(u32, u32)>) -> Formula {
@@ -107,7 +133,8 @@ impl Formula {
     }
 
     fn text(&self) -> &str {
-        self.text.get_or_init(|| format!("={}", format(&self.expr)))
+        self.text
+            .get_or_init(|| format!("={}", format(self.expr())).into_boxed_str())
     }
 }
 
@@ -120,6 +147,16 @@ struct CellData {
     /// A legacy array formula (`Formula::fixed`), kept here so storing a result needs
     /// no look into the formula.
     fixed: bool,
+}
+
+/// A formula prepared for [`Workbook::load_parsed`] by [`Workbook::parse_formula`].
+#[derive(Debug)]
+pub struct ParsedFormula {
+    formula: Formula,
+    areas: Vec<Area>,
+    volatile: bool,
+    /// Calls `WEBSERVICE`.
+    web: bool,
 }
 
 /// Constant cells prepared for [`Workbook::load_values`]. Preparing them needs no
@@ -379,8 +416,8 @@ impl Workbook {
                 let Some(f) = &d.formula else {
                     continue;
                 };
-                let hit = expr_names_sheet(&f.expr, &hits)
-                    || (!names_hit.is_empty() && expr_uses_names(&f.expr, &names_hit));
+                let hit = expr_names_sheet(f.expr(), &hits)
+                    || (!names_hit.is_empty() && expr_uses_names(f.expr(), &names_hit));
                 if hit {
                     ids.push(CellId::new(si, r, c));
                 }
@@ -433,7 +470,7 @@ impl Workbook {
             for ((r, c), d) in s.cells.iter() {
                 if d.formula
                     .as_ref()
-                    .is_some_and(|f| expr_uses_names(&f.expr, &changed))
+                    .is_some_and(|f| expr_uses_names(f.expr(), &changed))
                 {
                     ids.push(CellId::new(si, r, c));
                 }
@@ -450,7 +487,7 @@ impl Workbook {
                 .get(id.sheet)
                 .and_then(|s| s.cells.get(&(id.row, id.col)))
                 .and_then(|d| d.formula.as_ref())
-                .map(|f| f.expr.clone())
+                .map(|f| f.expr().clone())
             else {
                 continue;
             };
@@ -709,33 +746,65 @@ impl Workbook {
         formula: &str,
         cached: Option<Value>,
     ) -> Result<(), ParseError> {
+        let parsed = self.parse_formula(sheet, row, col, formula, cached.is_none())?;
+        self.load_parsed(sheet, row, col, parsed, cached);
+        Ok(())
+    }
+
+    /// Parses a formula for [`Workbook::load_parsed`] and finds what it reads. Nothing
+    /// changes, so several threads can each take a part of a big sheet. `keep_tree`: the
+    /// formula is going to be evaluated, not only shown with its saved result.
+    ///
+    /// # Errors
+    /// The formula does not parse.
+    pub fn parse_formula(
+        &self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        formula: &str,
+        keep_tree: bool,
+    ) -> Result<ParsedFormula, ParseError> {
+        let expr = parse(formula)?;
+        let (mut areas, volatile) = self.collect_deps(&expr, CellId::new(sheet, row, col));
+        areas.shrink_to_fit();
+        Ok(ParsedFormula {
+            // Text formatted on first use, like `set_formula`.
+            formula: Formula::loaded(expr, formula, keep_tree),
+            areas,
+            volatile,
+            web: volatile && formula.to_ascii_uppercase().contains("WEBSERVICE"),
+        })
+    }
+
+    /// [`Workbook::load_formula`] of a formula parsed for this cell.
+    pub fn load_parsed(
+        &mut self,
+        sheet: usize,
+        row: u32,
+        col: u32,
+        parsed: ParsedFormula,
+        cached: Option<Value>,
+    ) {
         if sheet >= self.sheets.len() {
-            return Ok(());
+            return;
         }
-        let opts = ParseOptions {
-            origin_row: row,
-            origin_col: col,
-            ..ParseOptions::default()
-        };
-        let expr = parse_with(formula, &opts)?;
         let id = CellId::new(sheet, row, col);
         if self.sheets[sheet].cells.contains_key(&(row, col)) {
             self.remove_formula(id);
         }
-        let (areas, volatile) = self.collect_deps(&expr, id);
-        self.register(id, areas);
-        if volatile {
+        self.register(id, parsed.areas);
+        if parsed.volatile {
             self.volatile.insert(id);
         }
         let known = cached.is_some();
-        if known && volatile && formula.to_ascii_uppercase().contains("WEBSERVICE") {
+        if known && parsed.web {
             self.web_cached.insert(id);
         }
         self.sheets[sheet].cells.insert(
             (row, col),
             CellData {
-                // Text formatted on first use, like `set_formula`.
-                formula: Some(Arc::new(Formula::new(expr, None))),
+                formula: Some(Arc::new(parsed.formula)),
                 value: cached.unwrap_or_default(),
                 pending: false,
                 fixed: false,
@@ -745,7 +814,6 @@ impl Workbook {
         if !known {
             self.after_edit(id);
         }
-        Ok(())
     }
 
     /// Bulk loading: a constant cell. Unlike [`Workbook::set_value`] it does not
@@ -1150,7 +1218,7 @@ impl Workbook {
         if let Some(f) = &src.formula {
             let dr = i64::from(to.row) - i64::from(from.row);
             let dc = i64::from(to.col) - i64::from(from.col);
-            let expr = offset_relative(&f.expr, dr, dc);
+            let expr = offset_relative(f.expr(), dr, dc);
             self.set_formula_expr(to.sheet, to.row, to.col, expr, None, f.fixed);
         } else {
             let v = src.value.clone();
@@ -1202,7 +1270,7 @@ impl Workbook {
         for (si, s) in self.sheets.iter().enumerate() {
             for ((r, c), data) in s.cells.iter() {
                 if let Some(f) = &data.formula {
-                    let e = adjust_for_change(&f.expr, change, &s.name, &changed_name);
+                    let e = adjust_for_change(f.expr(), change, &s.name, &changed_name);
                     rewrites.push((si, r, c, e, f.fixed));
                 }
             }
@@ -1422,7 +1490,7 @@ impl Workbook {
         self.range_deps.clear();
         self.volatile.clear();
         for (id, f) in cells {
-            let (areas, volatile) = self.collect_deps(&f.expr, id);
+            let (areas, volatile) = self.collect_deps(f.expr(), id);
             self.register(id, areas);
             if volatile {
                 self.volatile.insert(id);
@@ -1474,7 +1542,7 @@ impl Workbook {
             .and_then(|c| c.formula.as_ref());
         match formula {
             Some(f) => self.clipped(&crate::trace::dynamic_references(
-                &f.expr,
+                f.expr(),
                 self,
                 id,
                 &self.config,
@@ -1535,7 +1603,7 @@ impl Workbook {
             .formula
             .clone()?;
         Some(crate::trace::trace_formula(
-            &f.expr,
+            f.expr(),
             self,
             sheet,
             row,
@@ -1906,7 +1974,7 @@ impl Workbook {
             }
         }
         let mut ctx = Ctx::new(view, id.sheet, id.row, id.col, &self.config, &self.rng);
-        let v = ctx.eval(&f.expr);
+        let v = ctx.eval(f.expr());
         if ctx.web_offline && self.web_cached.contains(&id) {
             // `WEBSERVICE` without a provider: keep the value saved with the file.
             if let Some(c) = self.sheets[id.sheet].cells.get(&(id.row, id.col)) {
@@ -2723,4 +2791,36 @@ fn fit_array(v: Value, rows: u32, cols: u32) -> Value {
         v => vec![v.clone(); rows * cols],
     };
     Value::Array(Arc::new(Array::new(rows, cols, data)))
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+
+    #[test]
+    fn a_formula_loaded_with_its_result_gets_its_tree_when_needed() {
+        let mut wb = Workbook::with_sheets(&["S"]);
+        wb.load_value(0, 0, 0, 2.0);
+        for (c, f, v) in [(1, "A1*2", 4.0), (2, "SUM(A1,B1)", 6.0), (3, "a1+1", 9.0)] {
+            wb.load_formula(0, 0, c, f, Some(Value::Number(v))).unwrap();
+        }
+        let has_tree = |wb: &Workbook, c| {
+            let cell = wb.sheets[0].cells.get(&(0, c)).unwrap();
+            cell.formula.as_ref().unwrap().expr.get().is_some()
+        };
+        wb.recalculate();
+        assert!((1..4).all(|c| !has_tree(&wb, c)), "only text is kept");
+        assert_eq!(wb.value(0, 0, 3), Value::Number(9.0), "the saved result");
+        assert_eq!(wb.formula(0, 0, 3), Some("=A1+1"), "canonical text");
+        wb.set_value(0, 0, 0, 5.0);
+        wb.recalculate();
+        assert_eq!(wb.value(0, 0, 1), Value::Number(10.0));
+        assert_eq!(wb.value(0, 0, 2), Value::Number(15.0));
+        assert_eq!(wb.value(0, 0, 3), Value::Number(6.0));
+        assert!(!has_tree(&wb, 1), "plain arithmetic runs without a tree");
+        assert!(has_tree(&wb, 2));
+        wb.apply_structural_change(0, StructuralChange::InsertRows { at: 0, count: 1 });
+        assert_eq!(wb.formula(0, 1, 1), Some("=A2*2"));
+        assert!(wb.load_formula(0, 5, 5, "SUM(", None).is_err());
+    }
 }

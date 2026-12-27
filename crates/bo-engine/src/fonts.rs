@@ -111,7 +111,12 @@ impl Engine {
         // Background lists must not close an active header, footer, or note editor.
         if matches!(
             cmd,
-            Command::Notes | Command::StyleList | Command::EquationTemplates | Command::FontList
+            Command::Notes
+                | Command::StyleList
+                | Command::EquationTemplates
+                | Command::MathStructures { .. }
+                | Command::MathLatex { .. }
+                | Command::FontList
         ) {
             return match cmd {
                 Command::Notes => {
@@ -131,6 +136,20 @@ impl Engine {
                     let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
                     r.templates = Some(crate::equation::templates(&mut self.fonts));
                     Ok(Some(r))
+                }
+                Command::MathStructures { gallery } => {
+                    let sections = self.math_structures(gallery);
+                    let mut r = self.edit_result(Vec::new(), (None, None, None), None)?;
+                    r.structures = Some(sections);
+                    Ok(Some(r))
+                }
+                Command::MathLatex { on } => {
+                    self.math_latex = *on;
+                    Ok(Some(self.edit_result(
+                        Vec::new(),
+                        (None, None, None),
+                        None,
+                    )?))
                 }
                 Command::FontList => {
                     let fonts = self.font_choices();

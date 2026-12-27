@@ -912,6 +912,7 @@ dependencies = [
  "hayro-jbig2",
  "hayro-jpeg2000",
  "lopdf",
+ "md-5",
  "miniz_oxide 0.8.9",
  "png",
  "stats_alloc",

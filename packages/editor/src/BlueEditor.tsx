@@ -278,6 +278,8 @@ import {
   tableLayoutTab,
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
+import { EquationFrame } from './EquationFrame';
+import { equationTab } from './EquationTab';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
 import {
   MoreColors,
@@ -1126,9 +1128,14 @@ function EditorInner({
     [platform, store, t, onDocumentOpened, slots, offerCopies],
   );
 
-  /** Show `file` in this window; the changes of the open document are already settled. */
+  /** Show `file` in this window; the changes of the open document are already settled. True when it is open. */
   const openHere = useCallback(
-    async (file: OpenedFile, doc?: StoredDocument, password?: string, editTemplate = false) => {
+    async (
+      file: OpenedFile,
+      doc?: StoredDocument,
+      password?: string,
+      editTemplate = false,
+    ): Promise<boolean> => {
       store.setState({ status: { kind: 'busy', key: 'status.loading' } });
       try {
         const { info, plan } = await slots.during(async () => {
@@ -1174,6 +1181,7 @@ function EditorInner({
             path: file.path,
             openedAt: Date.now(),
           });
+        return true;
       } catch (e) {
         // Encrypted file ([MS-OFFCRYPTO]): ask for the password and retry.
         const msg = e instanceof Error ? e.message : String(e);
@@ -1182,9 +1190,10 @@ function EditorInner({
             status: { kind: 'idle' },
             passwordPrompt: { file, doc: doc ?? null, wrong: msg.includes(WRONG_PASSWORD) },
           });
-          return;
+          return false;
         }
         fail('errors.open', e);
+        return false;
       }
     },
     [platform, store, fail, loaded, slots],
@@ -1202,9 +1211,8 @@ function EditorInner({
   // Asks about unsaved changes before another document takes the place of this one.
   const mayLeave = useRef<() => Promise<boolean>>(() => Promise.resolve(true));
   const openFile = useCallback(
-    async (...args: Parameters<typeof openHere>) => {
-      if (await mayLeave.current()) await openHere(...args);
-    },
+    async (...args: Parameters<typeof openHere>) =>
+      (await mayLeave.current()) && (await openHere(...args)),
     [openHere],
   );
 
@@ -3438,6 +3446,31 @@ function EditorInner({
       isEnabled: (s) => hasDoc(s) && !!s.edit?.equation?.isLinear,
       run: () => run({ cmd: 'equationFormat', linear: false }),
     });
+    // The same for every equation of the document (CORE-MATH-011).
+    for (const [id, linear] of [
+      ['equation.linearAll', true],
+      ['equation.professionalAll', false],
+    ] as const)
+      r.register({
+        id,
+        isEnabled: (s) => hasDoc(s) && !!s.edit?.equation,
+        run: () => run({ cmd: 'equationFormat', linear, all: true }),
+      });
+    // The linear form that is typed and written; ordinary text in the equation.
+    for (const [id, on] of [
+      ['equation.unicode', false],
+      ['equation.latex', true],
+    ] as const)
+      r.register({
+        id,
+        isEnabled: (s) => hasDoc(s) && !!s.edit?.equation,
+        run: () => run({ cmd: 'mathLatex', on }),
+      });
+    r.register({
+      id: 'equation.text',
+      isEnabled: (s) => hasDoc(s) && !!s.edit?.math,
+      run: (s) => run({ cmd: 'mathText', on: !s.edit?.math?.text }),
+    });
     // Put the caret into the equation to edit it in place (CORE-MATH-010).
     r.register({
       id: 'equation.editInPlace',
@@ -4090,7 +4123,8 @@ function EditorInner({
         // The copy: the current state saved, opened as a new untitled document, then rewritten.
         const bytes = await platform.engine.saveDocx();
         const name = translatedName(store.getState().doc?.name ?? 'document.docx', to);
-        await openFile({ bytes, name });
+        // Kept open (Cancel, or the copy failed): the original is not rewritten.
+        if (!(await openFile({ bytes, name }))) return;
         await controller.current?.run({ cmd: 'translationApply', segments });
         return i18nInstance.t('translate.done.document', { name, count: segments.length });
       },
@@ -5611,9 +5645,6 @@ function EditorInner({
       paneOpen: chartFormatOpen,
     },
   });
-  // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
-  // tab its preview also shows, so selecting an object activates it.
-  const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit));
   /** Quick Parts ▾ of the Insert and the Header & Footer tabs. */
   const quickParts = (iconOnly: boolean) => (
     <BlockGalleryMenu
@@ -5783,6 +5814,11 @@ function EditorInner({
   // The callbacks of the context read refs when a command runs, never while rendering.
   /* eslint-disable react-hooks/refs */
   const review = reviewTab(docRibbon);
+  // Equation and embedded object tabs (CORE-UI-008); the object tab comes before the picture
+  // tab its preview also shows, so selecting an object activates it.
+  const objectTabs = docObjectTabs(t, item, docObjectContexts(state.edit), () =>
+    equationTab(docRibbon),
+  );
   const docTabs = {
     design: designTab(docRibbon),
     layout: layoutTab(docRibbon, arrangeGroup(docRibbon, 'arrange', true)),
@@ -7328,6 +7364,15 @@ function EditorInner({
                 revision={state.layoutVersion}
                 query={queryCommand}
                 run={runInTable}
+              />
+            )}
+            {framesOn && state.edit?.math && pageBox && draw.state.tool === 'select' && (
+              <EquationFrame
+                box={pageBox}
+                math={state.edit.math}
+                equation={state.edit.equation}
+                run={runCommand}
+                onDone={focusDoc}
               />
             )}
             {draw.layer}

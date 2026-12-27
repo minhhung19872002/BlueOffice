@@ -1,0 +1,57 @@
+---
+source: crates/bo-engine/tests/slides.rs
+expression: summary(&page.commands)
+---
+path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
+transform [1.000 0.000 0.000 1.000 96.0 108.0]
+  path n=5 [6.4 4.4 249.6 171.1] fill=#e7ecf2ff
+  path n=5 [6.4 4.4 249.6 171.1] stroke=#1f6fb2ff w2.00
+  path n=4 [86.3 71.1 169.7 121.1] fill=#b4bfccff
+  path n=4 [86.3 71.1 169.7 121.1] stroke=#ffffffff w1.00
+  path n=6 [144.7 46.1 165.5 66.9] fill=#b4bfccff
+  path n=6 [144.7 46.1 165.5 66.9] stroke=#ffffffff w1.00
+  path n=5 [6.4 129.4 249.6 171.1] fill=#1f6fb2d9
+  path n=5 [6.4 129.4 249.6 171.1] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 6.4 129.4]
+    text 8.0pt 110.7,19.7 #ffffffff "Hà "
+    text 8.0pt 121.3,19.7 #ffffffff "Nội"
+    text 6.4pt 110.1,27.8 #ffffffff "• "
+    text 6.4pt 114.8,27.8 #ffffffff "Thủ "
+    text 6.4pt 126.2,27.8 #ffffffff "đô"
+  pop transform
+  path n=5 [262.4 4.4 505.6 171.1] fill=#e7ecf2ff
+  path n=5 [262.4 4.4 505.6 171.1] stroke=#1f6fb2ff w2.00
+  path n=4 [342.3 71.1 425.7 121.1] fill=#b4bfccff
+  path n=4 [342.3 71.1 425.7 121.1] stroke=#ffffffff w1.00
+  path n=6 [400.7 46.1 421.5 66.9] fill=#b4bfccff
+  path n=6 [400.7 46.1 421.5 66.9] stroke=#ffffffff w1.00
+  path n=5 [262.4 129.4 505.6 171.1] fill=#1f6fb2d9
+  path n=5 [262.4 129.4 505.6 171.1] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 262.4 129.4]
+    text 10.0pt 113.3,24.2 #ffffffff "Huế"
+  pop transform
+  path n=5 [518.4 4.4 761.6 171.1] fill=#e7ecf2ff
+  path n=5 [518.4 4.4 761.6 171.1] stroke=#1f6fb2ff w2.00
+  path n=4 [598.3 71.1 681.7 121.1] fill=#b4bfccff
+  path n=4 [598.3 71.1 681.7 121.1] stroke=#ffffffff w1.00
+  path n=6 [656.7 46.1 677.5 66.9] fill=#b4bfccff
+  path n=6 [656.7 46.1 677.5 66.9] stroke=#ffffffff w1.00
+  path n=5 [518.4 129.4 761.6 171.1] fill=#1f6fb2d9
+  path n=5 [518.4 129.4 761.6 171.1] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 518.4 129.4]
+    text 10.0pt 104.3,24.2 #ffffffff "Đà "
+    text 10.0pt 117.6,24.2 #ffffffff "Nẵng"
+  pop transform
+  path n=5 [6.4 179.9 249.6 346.6] fill=#e7ecf2ff
+  path n=5 [6.4 179.9 249.6 346.6] stroke=#1f6fb2ff w2.00
+  path n=4 [86.3 246.6 169.7 296.6] fill=#b4bfccff
+  path n=4 [86.3 246.6 169.7 296.6] stroke=#ffffffff w1.00
+  path n=6 [144.7 221.6 165.5 242.4] fill=#b4bfccff
+  path n=6 [144.7 221.6 165.5 242.4] stroke=#ffffffff w1.00
+  path n=5 [6.4 304.9 249.6 346.6] fill=#1f6fb2d9
+  path n=5 [6.4 304.9 249.6 346.6] stroke=#ffffffff w1.00
+  transform [1.000 0.000 0.000 1.000 6.4 304.9]
+    text 10.0pt 104.8,24.2 #ffffffff "Cần "
+    text 10.0pt 122.5,24.2 #ffffffff "Thơ"
+  pop transform
+pop transform

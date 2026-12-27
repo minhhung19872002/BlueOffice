@@ -18,6 +18,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
@@ -33,6 +34,8 @@ const { values: opt } = parseArgs({
     rounds: { type: 'string', default: '20' },
     phase: { type: 'string' },
     seed: { type: 'string', default: '1' },
+    file: { type: 'string' },
+    busy: { type: 'boolean', default: false },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -130,6 +133,16 @@ function appPid() {
   return Number(r.stdout.trim()) || null;
 }
 
+/** The most memory the app has used so far, in MB. */
+const peak = () =>
+  Number(
+    spawnSync(
+      'powershell',
+      ['-NoProfile', '-Command', `[int]((Get-Process -Id ${pid}).PeakWorkingSet64 / 1MB)`],
+      { encoding: 'utf8' },
+    ).stdout.trim(),
+  );
+
 async function start(file) {
   const [port, native] = await freePorts(2);
   base = `http://127.0.0.1:${port}`;
@@ -200,14 +213,30 @@ async function ownClipboard() {
   await exec(`const send = window.fetch;
     window.fetch = (url, init) => {
       const command = decodeURIComponent(String(url)).split('/').pop().split('?')[0];
+      if (command === 'clipboard_write') {
+        const { body } = init;
+        const text = typeof body === 'string' ? body : new TextDecoder().decode(body);
+        window.killWritten = JSON.parse(text).content;
+        return Promise.resolve(new Response('null', {
+          headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' },
+        }));
+      }
       return command === 'clipboard_read' || command === 'kill_probe'
         ? Promise.resolve(new Response(JSON.stringify(window.killClip ?? { own: [] }), {
             headers: { 'content-type': 'application/json', 'Tauri-Response': 'ok' },
           }))
         : send.call(window, url, init);
-    };`);
+    };
+    // The web view's own clipboard is that of the computer as well.
+    const none = () => Promise.reject(new Error('not in this test'));
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      readText: () => Promise.resolve(window.killClip?.text ?? ''),
+      read: none, write: none, writeText: none,
+    } });`);
   const probe = 'return window.__TAURI_INTERNALS__.invoke("kill_probe").then((r) => "own" in r);';
-  if ((await exec(probe)) !== true) throw new Error('the clipboard would be the real one');
+  const web = 'return navigator.clipboard.readText().then((t) => t === "");';
+  if ((await exec(probe)) !== true || (await exec(web)) !== true)
+    throw new Error('the clipboard would be the real one');
 }
 async function paste(token) {
   await exec(
@@ -227,6 +256,17 @@ async function paste(token) {
     (b?.matches('button') ? b : b?.querySelector('button'))?.click();
     return !!b;`);
   if (!pressed) throw new Error('no Paste button');
+  // The active cell is the first of the pasted ones.
+  if (opt.app === 'sheet')
+    await waitFor(
+      () =>
+        exec(
+          `return [...document.querySelectorAll('textarea, input')]
+            .some((i) => i.value === arguments[0] + ' row 0');`,
+          token,
+        ),
+      'what was pasted to be in the sheet',
+    );
 }
 
 /** The members of a zip, each checked; throws when the file is not whole. */
@@ -298,6 +338,7 @@ async function round(phase, n) {
         if (phase === 'pasting') await paste(token);
         else await put(token);
         sent = i;
+        r.first ??= Date.now();
         if (phase === 'saving') {
           await keys('\uE009s\uE000');
           await sleep(random() * 60);
@@ -318,6 +359,8 @@ async function round(phase, n) {
     r.left = readdirSync(dir).filter((f) => f.startsWith('~bo') || f.includes('(saved copy'));
     r.copy = Math.max(0, ...copies().map(last));
     if (r.disk < saved) r.bad = `the file has ${r.disk}, saved was ${saved}`;
+    if (r.first && r.killed - r.first > 3 * PHASES[phase] && !r.copy && !r.disk)
+      r.bad = 'nothing was kept though a copy was due';
     if (phase !== 'saving' && r.disk !== 0) r.bad = 'the file changed without a save';
     // The next start.
     await start(file);
@@ -445,7 +488,188 @@ async function trouble(name) {
   return r;
 }
 
+/** What one recovery copy of `--file` costs, and how long the window waits for the engine meanwhile. */
+async function cost() {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const file = join(dir, `kill${app.ext}`);
+  copyFileSync(opt.file, file);
+  try {
+    await start(file);
+    await put('K0001');
+    // The first change waits for the formula engine of a big workbook: not a part of the copy.
+    await sleep(8000);
+    const before = peak();
+    const [copy, waits, edit] = await exec(
+      `const { invoke } = window.__TAURI_INTERNALS__;
+      return (async (app) => {
+        const sheet = app === 'sheet';
+        const read = [], waits = [], edit = [];
+        const timed = async (f) => {
+          const at = performance.now();
+          await f();
+          return Math.round(performance.now() - at);
+        };
+        const ask = () => (sheet ? invoke('sheet_call', { method: 'info', args: [] }) : invoke('engine_init'));
+        const change = (i) => {
+          if (sheet) return invoke('sheet_call', { method: 'setInputs', args: [0, JSON.stringify([[2, 5, String(i)]])] });
+          if (app === 'doc') return invoke('engine_command', { json: JSON.stringify({ cmd: 'insertText', text: 'x' }) });
+          return invoke('engine_slide_command', { json: JSON.stringify({ cmd: 'duplicateSlide', index: 0 }) });
+        };
+        for (let i = 0; i < 5; i++) {
+          let going = true;
+          const bytes = timed(async () => {
+            // As the app does it: taken, then stored by the shell.
+            const id = await invoke('copy_take', {
+              kind: { sheet: 'xlsx', doc: 'docx', slide: 'pptx' }[app],
+            });
+            await invoke('copy_store', { id, key: 'kill.cost' });
+            going = false;
+          });
+          let most = 0;
+          // When the longest wait began, from the start of the copy.
+          let when = 0;
+          const begun = performance.now();
+          // The first two copies without a change, the others with one.
+          if (i > 1) edit.push(await timed(() => change(i)));
+          while (going) {
+            const at = Math.round(performance.now() - begun);
+            const wait = await timed(ask);
+            if (wait > most) [most, when] = [wait, at];
+            await new Promise((done) => setTimeout(done, 10));
+          }
+          waits.push(most + ' at ' + when);
+          read.push(await bytes);
+        }
+        return [read, waits, edit];
+      })(arguments[0]);`,
+      opt.app,
+    );
+    const line = { app: opt.app, file: basename(opt.file), copy, waits, edit };
+    // The engine is in the process of the app, not in those of the web view.
+    line.peakMb = [before, peak()];
+    console.log(JSON.stringify(line));
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+}
+
+/**
+ * Cells with a chart, one of them changed since the file was saved, go to another workbook: the
+ * chart shows and stores the new number. What the first window wrote to the clipboard is what
+ * the second one reads there; the clipboard of the computer is not used. Pictures in `--file`.
+ */
+async function chart() {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const [from, to] = ['kill-from.xlsx', 'kill-to.xlsx'].map((n) => join(dir, n));
+  copyFileSync(join(root, 'tests/corpus/sheet/charts-1.xlsx'), from);
+  copyFileSync(join(root, 'tests/corpus/sheet/cf-1.xlsx'), to);
+  const goTo = async (ref) => {
+    const box = await exec(`return [...document.querySelectorAll('input')]
+      .find((i) => /^(Hộp tên|Name [Bb]ox)$/.test(i.getAttribute('aria-label') ?? ''));`);
+    const at = `/element/${box[ELEMENT]}`;
+    await wd('POST', s(`${at}/click`), {});
+    await wd('POST', s(`${at}/value`), { text: `\uE009a\uE000${ref}\uE007` });
+    await sleep(300);
+  };
+  const shot = async (name) => {
+    await sleep(1000);
+    const png = Buffer.from(await wd('GET', s('/screenshot')), 'base64');
+    if (opt.file) writeFileSync(join(opt.file, `chart-${name}.png`), png);
+  };
+  const r = { app: 'sheet', chart: 'to another workbook' };
+  try {
+    await start(from);
+    await ownClipboard();
+    await goTo('B3');
+    await keys('45\uE007');
+    await goTo('A1:M18');
+    await keys('\uE009c\uE000');
+    const clip = await waitFor(() => exec('return window.killWritten;'), 'the copy');
+    await shot('from');
+    await stop();
+    await start(to);
+    await ownClipboard();
+    await exec('window.killClip = arguments[0];', clip);
+    await goTo('A1');
+    await keys('\uE009v\uE000');
+    await sleep(1500);
+    await shot('to');
+    await keys('\uE009s\uE000');
+    const xml = await waitFor(() => {
+      const part = [...unzip(to)].find(([n]) => /^xl\/charts\/chart\d+\.xml$/.test(n));
+      return part?.[1].toString('utf8');
+    }, 'the chart in the saved file');
+    r.values = [...xml.matchAll(/<c:v>([^<]*)/g)].map((m) => m[1]).join(' ');
+    r.reads = /<c:f>[^<]*/.exec(xml)?.[0];
+    if (!xml.includes('<c:v>45</c:v>')) r.bad = 'the chart has the old number';
+  } catch (e) {
+    r.bad = String(e.message).slice(0, 400);
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+  console.log(JSON.stringify(r));
+  return r;
+}
+
+/** Work without a pause: how old (s) the oldest change was that each of five copies brought. */
+async function busy() {
+  const after = [];
+  const putAt = [0];
+  let kept = 0;
+  let seen = 0;
+  while (after.length < 5) {
+    putAt.push(Date.now());
+    await put(`K${String(putAt.length - 1).padStart(4, '0')}`);
+    await sleep(2000);
+    const [copy] = copies();
+    const stored = copy ? statSync(copy).mtimeMs : 0;
+    if (stored !== seen) {
+      seen = stored;
+      const n = last(copy);
+      if (n > kept) after.push(Math.round((stored - putAt[kept + 1]) / 1000));
+      kept = n;
+    }
+    if (Date.now() - putAt[kept + 1] > 700_000) throw new Error(`no copy after ${kept}`);
+  }
+  return after;
+}
+
+/** When the copy of a change is there, with the times of the product. */
+async function soon() {
+  dir = mkdtempSync(join(tmpdir(), 'bo-kill-'));
+  for (const d of ['cache', 'out', 'local', 'roaming']) mkdirSync(join(dir, d));
+  const file = join(dir, `kill${app.ext}`);
+  copyFileSync(opt.file ?? join(root, 'tests/corpus', app.corpus), file);
+  const r = { app: opt.app, soon: basename(opt.file ?? app.corpus), after: [] };
+  try {
+    await start(file);
+    // Later than the first look at an unchanged document.
+    await sleep(8000);
+    if (opt.busy) r.after = await busy();
+    for (let i = 1; !opt.busy && i <= 3; i++) {
+      await put(`K000${i}`);
+      const at = Date.now();
+      await waitFor(() => copies().some((f) => last(f) === i), `copy ${i}`, 700_000);
+      r.after.push(Math.round((Date.now() - at) / 1000));
+    }
+  } catch (e) {
+    r.bad = String(e.message).slice(0, 400);
+  } finally {
+    await stop();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  }
+  console.log(JSON.stringify(r));
+  return r;
+}
+
 const all = [];
+if (opt.phase === 'soon') all.push(await soon());
+if (opt.phase === 'chart') all.push(await chart());
+if (opt.phase === 'cost') await cost();
 if (opt.phase === 'trouble')
   for (const name of ['locked', 'gone', 'windows']) all.push(await trouble(name));
 for (const phase of Object.keys(PHASES).filter((p) => !opt.phase || p === opt.phase))

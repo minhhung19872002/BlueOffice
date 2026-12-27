@@ -209,6 +209,20 @@ pub fn saves_over(path: &std::path::Path, own: &[&str]) -> bool {
         .is_some_and(|e| own.iter().any(|o| e.eq_ignore_ascii_case(o)))
 }
 
+/// Where Save As writes: `path`, with `ext` after it when it is not of the application's own
+/// format, so that a typed `letter.doc` keeps the old document. `None`: that file is there too.
+#[allow(dead_code)] // BlueDoc, BlueSheet and BlueSlide only.
+pub fn own_name(path: std::path::PathBuf, own: &[&str], ext: &str) -> Option<std::path::PathBuf> {
+    if saves_over(&path, own) {
+        return Some(path);
+    }
+    let mut name = path.into_os_string();
+    name.push(".");
+    name.push(ext);
+    let path = std::path::PathBuf::from(name);
+    (!path.exists()).then_some(path)
+}
+
 /// `WM_QUERYENDSESSION`: `safe` when nothing would be lost. Otherwise Windows shows the reason
 /// and waits for the user.
 pub(super) fn query_end_session(hwnd: HWND, safe: bool) -> LRESULT {
@@ -250,6 +264,14 @@ mod tests {
             "a.xlsx"
         );
         assert_eq!(document_name(None, "Book1"), "Book1");
+    }
+
+    #[test]
+    fn save_as_never_writes_over_another_format() {
+        let own = |p: &str| own_name(p.into(), &["docx", "docm"], "docx");
+        assert_eq!(own("a/letter.DOCX"), Some("a/letter.DOCX".into()));
+        assert_eq!(own("a/letter.doc"), Some("a/letter.doc.docx".into()));
+        assert_eq!(own("a/letter"), Some("a/letter.docx".into()));
     }
 
     /// An application that answers a close request with `leave`.

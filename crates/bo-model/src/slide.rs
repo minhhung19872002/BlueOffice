@@ -1129,6 +1129,34 @@ pub enum ColorMapOverride {
     Override(ColorMap),
 }
 
+/// §19.2.1.26 presentation@firstSlideNum: the number the first slide carries.
+const FIRST_SLIDE_NUM: &str = "firstSlideNum";
+
+impl Presentation {
+    /// Number of the first slide (§19.2.1.26 `firstSlideNum`, default 1).
+    #[must_use]
+    pub fn first_slide_number(&self) -> usize {
+        self.info
+            .root_attrs
+            .iter()
+            .find(|(k, _)| k == FIRST_SLIDE_NUM)
+            .and_then(|(_, v)| v.trim().parse::<u16>().ok())
+            .map_or(1, usize::from)
+    }
+
+    /// Set the number of the first slide, in place when the file names one.
+    pub fn set_first_slide_number(&mut self, n: usize) {
+        if n == self.first_slide_number() {
+            return;
+        }
+        let attrs = &mut self.info.root_attrs;
+        match attrs.iter_mut().find(|(k, _)| k == FIRST_SLIDE_NUM) {
+            Some((_, v)) => *v = n.to_string(),
+            None => attrs.push((FIRST_SLIDE_NUM.to_owned(), n.to_string())),
+        }
+    }
+}
+
 /// Data common to every slide-like part.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct PartInfo {

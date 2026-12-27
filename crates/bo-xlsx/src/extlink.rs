@@ -200,11 +200,11 @@ fn part_xml(link: &ExternalLink) -> (String, String) {
     if !link.names.is_empty() {
         s.push_str("<definedNames>");
         for (n, r) in &link.names {
-            s.push_str(&format!(
-                "<definedName name=\"{}\" refersTo=\"{}\"/>",
-                escape(n),
-                escape(r)
-            ));
+            s.push_str(&format!("<definedName name=\"{}\"", escape(n)));
+            if !r.is_empty() {
+                s.push_str(&format!(" refersTo=\"{}\"", escape(r)));
+            }
+            s.push_str("/>");
         }
         s.push_str("</definedNames>");
     }
@@ -311,6 +311,11 @@ pub fn add(wb: &mut Workbook, link: ExternalLink) -> usize {
         store(wb, i);
         return i;
     }
+    append(wb, link)
+}
+
+/// Adds `link` after the links the workbook has and gives its place (0-based).
+pub fn append(wb: &mut Workbook, link: ExternalLink) -> usize {
     let free = |taken: &dyn Fn(&str) -> bool, name: &dyn Fn(usize) -> String| {
         (1..=usize::MAX)
             .map(name)
@@ -460,6 +465,10 @@ mod tests {
             ..link(Vec::new())
         };
         assert_eq!(add(&mut wb, other), 1);
+        for (row, f) in ["SUM([1]P!A1:A2)", "[2]P!A1"].iter().enumerate() {
+            let cell = Cell::new(CellValue::Number(0.0)).with_formula(f);
+            wb.sheets[0].set_cell(u32::try_from(row).unwrap(), 0, cell);
+        }
         let back = crate::read_xlsx(&crate::write_xlsx(&wb).unwrap()).unwrap();
         let targets: Vec<&str> = (back.external_links.iter())
             .map(|l| l.target.as_str())

@@ -173,6 +173,12 @@ fn check(name: &str, had: &[u8], deleted: &[u8], undone: &[u8], bad: &mut Vec<St
     }
 }
 
+/// A recovery copy, written on another thread.
+fn aside(later: bo_engine::PendingSave) -> Vec<u8> {
+    let bytes = std::thread::spawn(move || later.write()).join();
+    bytes.unwrap().unwrap()
+}
+
 fn ok(r: &str) -> Value {
     let r: Value = serde_json::from_str(r).unwrap();
     assert!(r.get("error").is_none_or(Value::is_null), "{r}");
@@ -198,6 +204,7 @@ fn documents() {
         run(json!({"cmd":"selectAll"}));
         run(json!({"cmd":"deleteBackward"}));
         let deleted = e.save_docx().unwrap();
+        assert_eq!(aside(e.save_docx_later().unwrap()), deleted, "{name}");
         ok(&e.command_json(r#"{"cmd":"undo"}"#).unwrap());
         let undone = e.save_docx().unwrap();
         check(name, &had, &deleted, &undone, &mut bad);
@@ -232,6 +239,7 @@ fn presentations() {
             run(&mut e, r#"{"cmd":"deleteSlide","index":0}"#);
         }
         let deleted = e.save_pptx().unwrap();
+        assert_eq!(aside(e.save_pptx_later().unwrap()), deleted, "{name}");
         for _ in 0..=n {
             run(&mut e, r#"{"cmd":"undo"}"#);
         }
@@ -317,6 +325,7 @@ fn workbooks() {
             e.delete_sheet(at).unwrap();
         }
         let deleted = e.save("xlsx", 0).unwrap();
+        assert_eq!(aside(e.save_later().unwrap()), deleted, "{name}");
         while e.undo().unwrap() {}
         let undone = e.save("xlsx", 0).unwrap();
         check(name, &had, &deleted, &undone, &mut bad);
@@ -348,7 +357,7 @@ fn pictures_of_a_sheet() {
             all.filter(|n| n.starts_with("/xl/media/"))
                 .collect::<Vec<_>>()
         };
-        assert!(!media(&had).is_empty());
+        assert_ne!(media(&had), Vec::<String>::new());
         let mut e = SheetEngine::new();
         e.open(&corpus(name), "a.xlsx").unwrap();
         let mut n = 0;
@@ -463,22 +472,30 @@ fn layouts_and_masters() {
     ok(&e
         .slide_command_json(r#"{"cmd":"masterView","on":true}"#)
         .unwrap());
-    let mut steps = 0;
     // From the last item to the first; one that slides use is refused.
+    let mut refused = Vec::new();
     for i in (0..parts.len()).rev() {
         let r = e
             .slide_command_json(&json!({"cmd":"goTo","slide":i}).to_string())
             .unwrap();
         if serde_json::from_str::<Value>(&r).unwrap()["error"].is_string() {
+            refused.push(format!("{i}: {r}"));
             continue;
         }
         let r = e
             .slide_command_json(r#"{"cmd":"deleteMasterItem"}"#)
             .unwrap();
-        steps += usize::from(!serde_json::from_str::<Value>(&r).unwrap()["error"].is_string());
+        let error = serde_json::from_str::<Value>(&r).unwrap()["error"].clone();
+        refused.push(format!("{i} deleted: {error}"));
     }
+    ok(&e
+        .slide_command_json(r#"{"cmd":"masterView","on":false}"#)
+        .unwrap());
     let after = count(&e);
-    assert!(after.0 < before.0 && after.1 < before.1, "{after:?}");
+    assert!(
+        after.0 < before.0 && after.1 < before.1,
+        "{after:?} {refused:?}"
+    );
     let deleted = e.save_pptx().unwrap();
     sound(name, &deleted);
     let left = kept(&deleted);
@@ -488,8 +505,10 @@ fn layouts_and_masters() {
         after.0 + after.1,
         "{left:?}"
     );
-    for _ in 0..steps {
-        ok(&e.slide_command_json(r#"{"cmd":"undo"}"#).unwrap());
+    for _ in 0..parts.len() {
+        if count(&e) != before {
+            ok(&e.slide_command_json(r#"{"cmd":"undo"}"#).unwrap());
+        }
     }
     assert_eq!(count(&e), before);
     let undone = e.save_pptx().unwrap();
@@ -534,10 +553,19 @@ fn links_to_other_workbooks() {
     sound("name left", &saved);
     assert_eq!(links(&saved).len(), 1);
     assert!(text(&saved, "/xl/workbook.xml").contains("[1]Bảng giá"));
+    // Of the other file it keeps the value the name reads (B2), not the one only the sheet read.
+    let kept = |b: &[u8]| {
+        let e = open(b);
+        let link = &e.workbook().unwrap().external_links[0];
+        link.cells[0].iter().map(|c| (c.0, c.1)).collect::<Vec<_>>()
+    };
+    assert_eq!(kept(&bytes), [(1, 1), (2, 1)]);
+    assert_eq!(kept(&saved), [(1, 1)]);
     while e.undo().unwrap() {}
     let undone = e.save("xlsx", 0).unwrap();
     sound("undone", &undone);
     assert_eq!(links(&undone).len(), 2);
+    assert_eq!(kept(&undone), kept(&bytes));
 
     // Without the name nothing uses a link: no path and no value of the other files is left.
     let mut p = package(&bytes);

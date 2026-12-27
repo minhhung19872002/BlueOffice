@@ -1712,6 +1712,8 @@ pub struct Session {
     /// Version at which the text is known to hold no block-level control marks: kept up by
     /// [`Session::bump`], so that a key press does not walk the document.
     no_marks_at: std::cell::Cell<Option<u64>>,
+    /// Text that is deleted leaves its comments and bookmarks ([`Session::set_keep_marks`]).
+    keep_marks: bool,
     /// The same for tracked changes ([`Session::revisions`] is empty).
     no_revisions_at: std::cell::Cell<Option<u64>>,
     /// Track-changes mode (§17.13.5): new edits are recorded as revisions.
@@ -1816,6 +1818,7 @@ impl Session {
             version: 0,
             block_spans_at: std::cell::RefCell::new(None),
             no_marks_at: std::cell::Cell::new(None),
+            keep_marks: false,
             no_revisions_at: std::cell::Cell::new(None),
             track,
             author: DEFAULT_AUTHOR.to_owned(),
@@ -3726,6 +3729,12 @@ impl Session {
             self.typing = false;
         }
         self.undo.len()
+    }
+
+    /// Whether the comments and bookmarks of deleted text stay where it was: a template is filled
+    /// at its bookmarks more than once. Otherwise they go with it.
+    pub fn set_keep_marks(&mut self, on: bool) {
+        self.keep_marks = on;
     }
 
     /// Typed characters join one undo step across word boundaries until the caret moves or

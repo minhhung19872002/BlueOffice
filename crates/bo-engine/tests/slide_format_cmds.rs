@@ -354,6 +354,30 @@ fn the_picker_offers_theme_colours_and_patterns() {
 }
 
 #[test]
+fn layouts_are_shown_without_their_placeholders() {
+    let mut e = open();
+    let before = e.save_pptx().unwrap();
+    let state = run(&mut e, &json!({"cmd":"state"}));
+    let r = run(&mut e, &json!({"cmd":"layoutPreviews"}));
+    let shown = r["layoutPreviews"].as_array().unwrap();
+    assert_eq!(shown.len(), state["layouts"].as_array().unwrap().len());
+    assert_eq!(shown.iter().filter(|l| l["used"] == true).count(), 1);
+    let boxes = shown.iter().flat_map(|l| l["boxes"].as_array().unwrap());
+    let mut n = 0;
+    for b in boxes {
+        n += 1;
+        let kind = b["kind"].as_str();
+        assert!(!matches!(kind, Some("dt" | "ftr" | "sldNum")));
+        let w = b["rect"][2].as_f64().unwrap();
+        assert!(w > 0.0 && w <= 1.0, "{b}");
+    }
+    assert!(n > 0);
+    // The slides are what they were, and there is nothing to undo.
+    assert_eq!(e.save_pptx().unwrap(), before);
+    assert_eq!(r["canUndo"], state["canUndo"]);
+}
+
+#[test]
 fn an_object_goes_into_an_empty_placeholder() {
     let mut e = open();
     let r = run(&mut e, &json!({"cmd":"addSlide","after":0}));

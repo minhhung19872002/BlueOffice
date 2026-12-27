@@ -140,7 +140,7 @@ pub fn load_named(
             bo_odf::MIME_ODT => {
                 facts.format = "odt";
                 Loaded::Document {
-                    doc: bo_odf::read_odt(bytes)?,
+                    doc: bo_engine::read_odt(bytes)?,
                     source: None,
                 }
             }

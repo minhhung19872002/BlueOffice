@@ -1,5 +1,7 @@
 //! The application: document view, GPU page store and presentation (safe code only).
-use crate::win32::close::{self, document_name, saves_over, write_document, Leave, Question};
+use crate::win32::close::{
+    self, document_name, own_name, saves_over, write_document, Leave, Question,
+};
 use crate::win32::{self, Handler};
 use bo_engine::{Engine, SystemFontIndex};
 use bo_gpu_win::{Device, FontSpec, Frame, PageBitmap, TextRendering, WindowSurface};
@@ -520,6 +522,10 @@ impl Shell {
         let Some(path) = win32::file_dialog(true, &[("Word document (*.docx)", "*.docx")], &name)
         else {
             return false;
+        };
+        let Some(path) = own_name(path, &["docx", "docm", "dotx", "dotm"], "docx") else {
+            // `letter.doc.docx` is there too: another name.
+            return self.save_as();
         };
         if !self.save_to(&path) {
             return false;

@@ -15,7 +15,7 @@
 use crate::shape::{css_len, find_local};
 use bo_model::ole::{OleLink, OleObject};
 use bo_model::slide::XmlElement;
-use bo_model::{fingerprint, Emu, Image};
+use bo_model::{fingerprint, Anchor, Emu, Image, Wrap};
 use bo_opc::xml::escape;
 
 /// Office VML namespace (`o:`).
@@ -31,6 +31,8 @@ pub(crate) struct ReadObject {
     pub width: Emu,
     /// Shown size (EMU).
     pub height: Emu,
+    /// Where it floats (Part 4, §19.1.2.19 style `position:absolute`).
+    pub anchor: Option<Anchor>,
     /// Relationship id of the preview picture (`v:imagedata/@r:id`).
     pub preview_rid: String,
 }
@@ -124,26 +126,39 @@ pub(crate) fn read(
         ole,
         width: Emu(width),
         height: Emu(height),
+        anchor: crate::shape::vml_anchor(shape),
         preview_rid,
     })
 }
 
-/// Fingerprint the writer compares to decide whether the source XML still holds.
-pub(crate) fn object_fingerprint(img: &Image) -> u64 {
-    fingerprint(&(&img.ole, img.width, img.height, &img.media))
+/// Part 4, §19.3.2.3 w10:wrap
+fn wrap_xml(a: &Anchor) -> String {
+    let kind = match a.wrap {
+        Wrap::None => return String::new(),
+        Wrap::Square => "square",
+        Wrap::Tight => "tight",
+        Wrap::Through => "through",
+        Wrap::TopAndBottom => "topAndBottom",
+    };
+    format!(r#"<w10:wrap xmlns:w10="urn:schemas-microsoft-com:office:word" type="{kind}"/>"#)
 }
 
-/// Points with at most two decimals.
-fn pt(emu: i64) -> String {
-    let v = ((emu as f64 / 12_700.0) * 100.0).round() / 100.0;
-    let s = format!("{v:.2}");
-    s.trim_end_matches('0').trim_end_matches('.').to_owned()
+/// Fingerprint the writer compares to decide whether the source XML still holds.
+pub(crate) fn object_fingerprint(img: &Image) -> u64 {
+    fingerprint(&(&img.ole, img.width, img.height, &img.media, &img.anchor))
 }
 
 /// A new `w:object` for `img` (its [`Image::ole`]): `image_rid` is the preview picture's
 /// relationship, `object_rid` the embedded part's (or the linked file's) relationship,
 /// `n` the writer's object counter (mixed into the VML shape id).
-pub(crate) fn object_xml(img: &Image, image_rid: &str, object_rid: &str, n: u32) -> String {
+/// `place`: the style of its shape.
+pub(crate) fn object_xml(
+    img: &Image,
+    image_rid: &str,
+    object_rid: &str,
+    n: u32,
+    place: &str,
+) -> String {
     let Some(ole) = img.ole.as_deref() else {
         return String::new();
     };
@@ -153,11 +168,10 @@ pub(crate) fn object_xml(img: &Image, image_rid: &str, object_rid: &str, n: u32)
     let shape_id = format!("_x0000_i{n}");
     let mut x = format!(
         // §17.3.3.19 object; dxaOrig / dyaOrig in twips (1 twip = 635 EMU).
-        "<w:object w:dxaOrig=\"{}\" w:dyaOrig=\"{}\"><v:shape xmlns:v=\"{V_NS}\" xmlns:o=\"{O_NS}\" id=\"{shape_id}\" style=\"width:{}pt;height:{}pt\" o:ole=\"\"><v:imagedata r:id=\"{image_rid}\" o:title=\"\"/></v:shape>",
+        "<w:object w:dxaOrig=\"{}\" w:dyaOrig=\"{}\"><v:shape xmlns:v=\"{V_NS}\" xmlns:o=\"{O_NS}\" id=\"{shape_id}\" style=\"{place}\" o:ole=\"\"><v:imagedata r:id=\"{image_rid}\" o:title=\"\"/>{}</v:shape>",
         (img.width.0 / 635).max(1),
         (img.height.0 / 635).max(1),
-        pt(img.width.0),
-        pt(img.height.0),
+        img.anchor.as_ref().map_or(String::new(), wrap_xml),
     );
     let aspect = if ole.icon { "Icon" } else { "Content" };
     match &ole.link {
@@ -225,5 +239,32 @@ mod tests {
     fn object_without_preview_stays_opaque() {
         let xml = r#"<w:object xmlns:w="w"><v:shape xmlns:v="v" style="width:72pt;height:72pt"/></w:object>"#;
         assert!(read(xml, "/word/document.xml", &|_| None).is_none());
+    }
+
+    #[test]
+    fn an_object_beside_the_text_keeps_its_place() {
+        let xml = OBJ.replace(
+            "style=\"width:144pt;height:72pt\"",
+            "style=\"position:absolute;margin-left:10pt;margin-top:20pt;width:144pt;height:72pt;mso-position-horizontal-relative:page\"",
+        );
+        let xml = xml.replace(
+            "</v:shape>",
+            "<w10:wrap xmlns:w10=\"w\" type=\"square\"/></v:shape>",
+        );
+        let rel = |_: &str| Some(("/word/embeddings/a.bin".to_owned(), false));
+        let a = read(&xml, "/word/document.xml", &rel)
+            .unwrap()
+            .anchor
+            .unwrap();
+        assert_eq!(
+            (a.x, a.y, a.wrap),
+            (Emu(127_000), Emu(254_000), Wrap::Square)
+        );
+        assert_eq!(a.h_relative, "page");
+        assert!(wrap_xml(&a).contains("type=\"square\""));
+        assert!(read(OBJ, "/word/document.xml", &rel)
+            .unwrap()
+            .anchor
+            .is_none());
     }
 }

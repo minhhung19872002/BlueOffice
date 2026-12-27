@@ -6,8 +6,9 @@
 
 use crate::extlink::reference_ids;
 use crate::Result;
+use bo_model::sheet::{CellRange, CellRef, MAX_ROWS};
 use bo_opc::{resolve_target, Package, TargetMode};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 /// Parts whose text is no formula, or that are the other end of the link.
@@ -67,32 +68,28 @@ fn in_formula(xml: &str, at: usize) -> bool {
     !string
 }
 
-/// Whether `rest`, what stands behind `[n]`, goes on as `Sheet!`, `First:Last!` or `!`.
-fn names_a_sheet(rest: &str, quoted: bool) -> bool {
+/// Where the `!` is when `rest`, what stands behind `[n]`, goes on as `Sheet!`, `First:Last!`
+/// or `!`.
+fn names_a_sheet(all: &str, quoted: bool) -> Option<usize> {
     if !quoted {
-        let end = rest
+        let end = all
             .find(|c: char| c == '!' || c.is_whitespace() || "[]*?/\\<>\"'&+-^=(),;{}".contains(c));
-        return end.is_some_and(|e| rest[e..].starts_with('!'));
+        return end.filter(|e| all[*e..].starts_with('!'));
     }
-    let mut rest = rest;
+    let mut rest = all;
     loop {
         let raw = rest.find('\'').map(|i| (i, 1));
         let escaped = rest.find("&apos;").map(|i| (i, 6));
-        let Some((i, len)) = raw.into_iter().chain(escaped).min() else {
-            return false;
-        };
+        let (i, len) = raw.into_iter().chain(escaped).min()?;
         if rest[..i].contains(['[', ']', '<', '>', '"']) {
-            return false;
+            return None;
         }
         rest = &rest[i + len..];
         if rest.starts_with('!') {
-            return true;
+            return Some(all.len() - rest.len());
         }
         // A doubled apostrophe is one of the name.
-        let Some(r) = (rest.strip_prefix('\'')).or_else(|| rest.strip_prefix("&apos;")) else {
-            return false;
-        };
-        rest = r;
+        rest = (rest.strip_prefix('\'')).or_else(|| rest.strip_prefix("&apos;"))?;
     }
 }
 
@@ -112,7 +109,8 @@ fn numbers(xml: &str) -> Vec<(Range<usize>, usize)> {
         let quoted = before.ends_with('\'') || before.ends_with("&apos;");
         // `Table[1]` and `Table[[1]]` name columns.
         let column = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '[' | ']');
-        if !before.ends_with(column) && names_a_sheet(after, quoted) && in_formula(xml, i) {
+        if !before.ends_with(column) && names_a_sheet(after, quoted).is_some() && in_formula(xml, i)
+        {
             out.push((i + 1..i + 1 + len, n));
         }
     }
@@ -215,8 +213,11 @@ fn connected(pkg: &Package, id: &str, name: &str) -> bool {
     })
 }
 
-/// What [`leave_out`] has to know of the package as it was read: links nothing uses and
-/// connections something uses.
+/// Most cached values nothing reads that are kept in mind.
+const MAX_UNREAD: usize = 100_000;
+
+/// What [`leave_out`] has to know of the package as it was read: links and cached values nothing
+/// uses, and connections something uses.
 pub(crate) fn note(pkg: &Package, workbook: &str) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     let links = links(pkg, workbook)?;
@@ -225,6 +226,23 @@ pub(crate) fn note(pkg: &Package, workbook: &str) -> Result<BTreeSet<String>> {
         for (i, l) in links.iter().enumerate() {
             if !used.contains(&(i + 1)) {
                 out.insert(format!("link:{}", l.part));
+            }
+        }
+        let read = read(pkg);
+        for (i, l) in links.iter().enumerate() {
+            let xml = pkg
+                .part(&l.part)
+                .and_then(|p| std::str::from_utf8(&p.data).ok());
+            let of = read.get(&(i + 1));
+            let part = &l.part;
+            match xml.zip(of).and_then(|(x, of)| unread(x, of)) {
+                Some(list) if list.len() <= MAX_UNREAD => out.extend(
+                    (list.into_iter()).map(|(s, cell, _)| format!("value:{part}|{s}|{cell}")),
+                ),
+                // Not to be told: all of them stay.
+                _ => {
+                    out.insert(format!("values:{part}"));
+                }
             }
         }
     }
@@ -243,6 +261,191 @@ fn used(pkg: &Package) -> BTreeSet<usize> {
         .flat_map(|(_, xml)| numbers(xml))
         .map(|(_, n)| n)
         .collect()
+}
+
+/// The cells formulas read from one link: `None` when that cannot be told, else ranges by the
+/// lower-case name of the sheet.
+type Read = Option<HashMap<String, Vec<CellRange>>>;
+
+/// The range at the start of `text`, `None` when something else stands there.
+fn range_at(text: &str) -> Option<CellRange> {
+    let end = text.find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '$' | ':')));
+    let (it, rest) = text.split_at(end.unwrap_or(text.len()));
+    // A name, a function, or a spilled range goes on.
+    if rest.starts_with(['#', '(', '.', '_', '!']) || rest.starts_with(|c: char| c.is_alphabetic())
+    {
+        return None;
+    }
+    if let Some(r) = CellRange::parse(it) {
+        return Some(r);
+    }
+    // Whole columns or rows.
+    let (a, b) = it.split_once(':')?;
+    let row = |t: &str| t.trim_start_matches('$').parse::<u32>().is_ok();
+    if row(a) && row(b) {
+        CellRange::parse(&format!("A{a}:XFD{b}"))
+    } else {
+        CellRange::parse(&format!("{a}1:{b}{MAX_ROWS}"))
+    }
+}
+
+/// How far a shared formula, whose text has position `at`, goes beyond its first cell.
+fn shared(xml: &str, at: usize) -> (u32, u32) {
+    let tag = xml[..at].rfind('<').map_or("", |open| &xml[open..at]);
+    let tag = tag.split('>').next().unwrap_or_default();
+    let of = attribute(tag, "t").filter(|t| *t == "shared");
+    let range = of.and_then(|_| CellRange::parse(attribute(tag, "ref")?));
+    range.map_or((0, 0), |r| (r.rows() - 1, r.cols() - 1))
+}
+
+/// What the formulas read from each link, by its number.
+fn read(pkg: &Package) -> BTreeMap<usize, Read> {
+    let mut out: BTreeMap<usize, Read> = BTreeMap::new();
+    for (_, xml) in users(pkg) {
+        for (at, n) in numbers(xml) {
+            let entry = out.entry(n).or_insert_with(|| Some(HashMap::new()));
+            let Some(sheets) = entry else {
+                continue;
+            };
+            let after = &xml[at.end + 1..];
+            let before = &xml[..at.start - 1];
+            let quoted = before.ends_with('\'') || before.ends_with("&apos;");
+            let found = names_a_sheet(after, quoted).and_then(|bang| {
+                let name = bo_opc::xml::unescape(&after[..bang]);
+                let name = if quoted {
+                    name.strip_suffix('\'')?.replace("''", "'")
+                } else {
+                    name
+                };
+                let r = range_at(&after[bang + 1..])?;
+                (!name.is_empty() && !name.contains(':')).then(|| (name.to_lowercase(), r))
+            });
+            let Some((name, mut r)) = found else {
+                *entry = None;
+                continue;
+            };
+            let (rows, cols) = shared(xml, at.start);
+            r.last.row = r.last.row.saturating_add(rows);
+            r.last.col = r.last.col.saturating_add(cols);
+            let ranges = sheets.entry(name).or_default();
+            if ranges.last() != Some(&r) {
+                ranges.push(r);
+            }
+        }
+    }
+    out
+}
+
+/// The cached cells of a link part (§18.14.1 `cell`) that nothing in `read` reads: the index of
+/// the sheet, the cell and its place in `xml`. `None` when it cannot be told.
+fn unread(xml: &str, read: &Read) -> Option<Vec<(usize, CellRef, Range<usize>)>> {
+    /// With more ranges than this every value stays: each cell is compared with each of them.
+    const MAX_RANGES: usize = 500;
+    let read = read.as_ref()?;
+    let mut sheets: Vec<HashSet<CellRef>> = Vec::new();
+    let mut ranges: Vec<Vec<CellRange>> = Vec::new();
+    for (i, _) in xml.match_indices("sheetName ") {
+        let tag = xml[i..].split('>').next()?;
+        let name = bo_opc::xml::unescape(attribute(tag, "val")?).to_lowercase();
+        let of = read.get(&name).map_or(&[][..], Vec::as_slice);
+        sheets.push((of.iter().filter(|r| r.first == r.last).map(|r| r.first)).collect());
+        let mut wide: Vec<CellRange> = of.iter().filter(|r| r.first != r.last).copied().collect();
+        wide.sort_unstable_by_key(|r| (r.first, r.last));
+        wide.dedup();
+        if wide.len() > MAX_RANGES {
+            return None;
+        }
+        ranges.push(wide);
+    }
+    let mut out = Vec::new();
+    for (i, _) in xml.match_indices("sheetData ") {
+        let open = xml[..i].rfind('<')?;
+        let prefix = &xml[open + 1..i];
+        let tag = xml[i..].split('>').next()?;
+        if prefix.starts_with('/') || tag.ends_with('/') {
+            continue;
+        }
+        let sheet: usize = attribute(tag, "sheetId")?.parse().ok()?;
+        let (single, wide) = (sheets.get(sheet)?, &ranges[sheet]);
+        let end = i + xml[i..].find(&format!("</{prefix}sheetData>"))?;
+        let (start, close) = (format!("<{prefix}cell "), format!("</{prefix}cell>"));
+        let mut at = i;
+        while let Some(a) = xml[at..end].find(&start).map(|a| at + a) {
+            let tag_end = a + xml[a..end].find('>')? + 1;
+            let b = if xml[a..tag_end].ends_with("/>") {
+                tag_end
+            } else {
+                tag_end + xml[tag_end..end].find(&close)? + close.len()
+            };
+            let cell = CellRef::parse(attribute(&xml[a..tag_end], "r")?)?;
+            if !single.contains(&cell) && !wide.iter().any(|r| r.contains(cell)) {
+                out.push((sheet, cell, a..b));
+            }
+            at = b;
+        }
+    }
+    Some(out)
+}
+
+/// Remove the cached values that were read when the file was opened and are not any more.
+fn drop_values(was: &BTreeSet<String>, pkg: &mut Package, workbook: &str) -> Result<()> {
+    let links = links(pkg, workbook)?;
+    if links.is_empty() {
+        return Ok(());
+    }
+    let read = read(pkg);
+    for (i, l) in links.iter().enumerate() {
+        let part = &l.part;
+        // Values of a link nothing uses belong to one that was unused before.
+        let Some(of) = read
+            .get(&(i + 1))
+            .filter(|_| !was.contains(&format!("values:{part}")))
+        else {
+            continue;
+        };
+        let xml = pkg
+            .part(part)
+            .and_then(|p| std::str::from_utf8(&p.data).ok());
+        let Some(gone) = xml.and_then(|x| unread(x, of)) else {
+            continue;
+        };
+        let mut out = xml.unwrap_or_default().to_owned();
+        let mut changed = false;
+        for (sheet, cell, at) in gone.into_iter().rev() {
+            if !was.contains(&format!("value:{part}|{sheet}|{cell}")) {
+                out.replace_range(at, "");
+                changed = true;
+            }
+        }
+        if changed {
+            pkg.put_part(part, without_empty_rows(&out).into_bytes());
+        }
+    }
+    Ok(())
+}
+
+/// `xml` without `row` elements (§18.14.8) that have no cell.
+fn without_empty_rows(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len());
+    let mut rest = xml;
+    while let Some(i) = rest.find("row ") {
+        let (open, end) = (rest[..i].rfind('<'), rest[i..].find('>').map(|e| i + e + 1));
+        let (Some(open), Some(end)) = (open, end) else {
+            break;
+        };
+        let prefix = &rest[open + 1..i];
+        let close = format!("</{prefix}row>");
+        let named = prefix.is_empty() || prefix.ends_with(':') && !prefix.contains(['<', '>', ' ']);
+        if named && !rest[..end].ends_with("/>") && rest[end..].starts_with(&close) {
+            out.push_str(&rest[..open]);
+            rest = &rest[end + close.len()..];
+        } else {
+            out.push_str(&rest[..end]);
+            rest = &rest[end..];
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Remove `part`, its relationships and the relationship of the workbook to it.
@@ -277,6 +480,7 @@ pub(crate) fn leave_out(was: &BTreeSet<String>, pkg: &mut Package, workbook: &st
         if !gone.is_empty() {
             drop_links(pkg, workbook, &links, &gone)?;
         }
+        drop_values(was, pkg, workbook)?;
     }
     let Some((part, xml)) = connections_part(pkg, workbook)? else {
         return Ok(());
@@ -398,6 +602,40 @@ mod tests {
         ] {
             assert_eq!(of(xml), want, "{xml}");
         }
+    }
+
+    #[test]
+    fn ranges_formulas_read() {
+        for (text, want) in [
+            ("$B$2</definedName>", Some("B2")),
+            ("B2:B3)", Some("B2:B3")),
+            ("A:C,1)", Some("A1:C1048576")),
+            ("$2:$3</f>", Some("A2:XFD3")),
+            ("A1#</f>", None),
+            ("Total</f>", None),
+            ("A1.b</f>", None),
+        ] {
+            let got = range_at(text).map(|r| r.to_string());
+            assert_eq!(got.as_deref(), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn values_nothing_reads() {
+        let xml = "<e><sheetNames><sheetName val=\"A b\"/><sheetName val=\"C\"/></sheetNames><sheetDataSet><sheetData sheetId=\"0\"><row r=\"1\"><cell r=\"A1\"><v>1</v></cell><cell r=\"B1\"/></row><row r=\"2\"><cell r=\"A2\"><v>2</v></cell></row></sheetData><sheetData sheetId=\"1\"/></sheetDataSet></e>";
+        let one = CellRange::parse("A1").unwrap();
+        let read = Some(HashMap::from([("a b".to_owned(), vec![one])]));
+        let gone = unread(xml, &read).unwrap();
+        let cells: Vec<String> = gone.iter().map(|g| g.1.to_string()).collect();
+        assert_eq!(cells, ["B1", "A2"]);
+        let mut out = xml.to_owned();
+        for g in gone.into_iter().rev() {
+            out.replace_range(g.2, "");
+        }
+        assert!(without_empty_rows(&out).contains(
+            "<sheetData sheetId=\"0\"><row r=\"1\"><cell r=\"A1\"><v>1</v></cell></row></sheetData>"
+        ));
+        assert_eq!(unread(xml, &None), None);
     }
 
     #[test]

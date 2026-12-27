@@ -40,24 +40,37 @@ pub fn background_format(pres: &Presentation, slide: usize) -> Option<Background
     };
     let fill = match shown {
         Some(Background::Props { fill, .. }) => read_fill(Some(fill), &context(None)),
-        // §19.3.1.3 bgRef: 1001 is the theme's first §20.1.4.1.7 background fill.
-        Some(Background::Ref { idx, color }) => {
-            let ph = color.as_ref().map(|c| resolve(c, &context(None)));
-            let i = *idx as usize;
-            let f = theme
-                .map(|t| &t.formats)
-                .and_then(|f| match i.checked_sub(1001) {
-                    Some(i) => f.bg_fill_styles.get(i),
-                    None => f.fill_styles.get(i.checked_sub(1)?),
-                });
-            read_fill(f, &context(ph))
-        }
+        Some(bg @ Background::Ref { .. }) => ground_fill(bg, &context(None)),
         None => PaintFill::None,
     };
     Some(BackgroundFormat {
         fill,
         own: own.is_some(),
     })
+}
+
+/// The fill a §19.3.1.3 bgRef stands for: 1001 is the theme's first §20.1.4.1.7 background fill.
+pub(super) fn ground_fill(bg: &Background, cx: &ColorContext<'_>) -> PaintFill {
+    let Background::Ref { idx, color } = bg else {
+        return PaintFill::None;
+    };
+    let ph_clr = color.as_ref().map(|c| resolve(c, cx));
+    let i = *idx as usize;
+    let f = cx
+        .theme
+        .map(|t| &t.formats)
+        .and_then(|f| match i.checked_sub(1001) {
+            Some(i) => f.bg_fill_styles.get(i),
+            None => f.fill_styles.get(i.checked_sub(1)?),
+        });
+    read_fill(
+        f,
+        &ColorContext {
+            theme: cx.theme,
+            clr_map: cx.clr_map,
+            ph_clr,
+        },
+    )
 }
 
 /// `setBackgroundPaint`: `view` is the slide master view, `all` every slide.

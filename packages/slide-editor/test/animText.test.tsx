@@ -369,7 +369,6 @@ describe('animation pane: text and path options', () => {
           revision={0}
           run={run}
           onClose={() => {}}
-          previewToken={0}
           onDrawPath={onDrawPath}
           onEditPath={onEditPath}
         />

@@ -606,6 +606,7 @@ describe('BlueEditor digital signatures', () => {
     await waitFor(() =>
       expect(screen.getByTestId('signature-bar').dataset.state).toBe('untrusted'),
     );
+    expect(screen.getByTestId('signature-bar').textContent).toContain('gỡ các chữ ký');
     // The opened document is shown (engine results render just after).
     await waitFor(() => expect(screen.getByTestId('doc-name').textContent).toBe('a.docx'));
     fireEvent.click(screen.getByTestId('file-tab'));

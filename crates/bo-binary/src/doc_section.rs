@@ -415,10 +415,21 @@ fn password(dop: &[u8]) -> Vec<(String, String)> {
 }
 
 impl Reader {
-    /// The headers and footers of the sections of `doc`.
+    /// The headers and footers of the sections of `doc`, and what stands under a footnote that
+    /// goes on on the next page (§2.3.3: the third story).
     pub(crate) fn headers(&mut self, chars: &[(u16, u32)], doc: &mut Document) {
         let at = positions(self.part(fcl::PLCF_HDD));
         let from = self.main + self.ccp.footnotes as usize;
+        // The mark after the text of a story only guards it.
+        let end_of = |b: usize| b.min(self.ccp.headers as usize).saturating_sub(1);
+        if let (Some(&a), Some(&b)) = (at.get(2), at.get(3)) {
+            let end = end_of(b);
+            if a < end && from + end <= chars.len() {
+                let notice = self.story(chars, from + a..from + end);
+                let said = |b: &Block| b.as_paragraph().is_none_or(|p| !p.plain_text().is_empty());
+                doc.continuation_notice = Some(notice).filter(|n| n.iter().any(said));
+            }
+        }
         for (n, section) in doc.sections.iter_mut().enumerate() {
             let mut stories: [Option<Vec<Block>>; 6] = Default::default();
             for (k, story) in stories.iter_mut().enumerate() {
@@ -426,8 +437,7 @@ impl Reader {
                 let (Some(&a), Some(&b)) = (at.get(i), at.get(i + 1)) else {
                     return;
                 };
-                // The mark after the text only guards it.
-                let end = b.min(self.ccp.headers as usize).saturating_sub(1);
+                let end = end_of(b);
                 if a < end && from + end <= chars.len() {
                     *story = Some(self.story(chars, from + a..from + end));
                 }

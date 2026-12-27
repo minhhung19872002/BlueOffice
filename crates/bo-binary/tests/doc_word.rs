@@ -536,3 +536,28 @@ fn turned_and_mirrored_shapes() {
         assert!((at.x.0 - x).abs() < 1300, "{shown} {}", at.x.0);
     }
 }
+
+/// A paragraph made a heading while changes are tracked: it is one, and was none.
+#[test]
+fn a_style_given_as_a_tracked_change() {
+    let (doc, _) = open("doc-restyled");
+    let paras = Vec::from_iter(doc.paragraphs());
+    let heading = &paras[2].props;
+    assert_eq!(heading.style.as_deref(), Some("Heading1"));
+    let change = heading.change.as_ref().unwrap();
+    assert_ne!(change.old.style.as_deref(), Some("Heading1"));
+    assert_ne!(paras[3].props.style.as_deref(), Some("Heading1"));
+}
+
+/// What stands under a footnote that goes on on the next page.
+#[test]
+fn the_notice_of_a_footnote_that_goes_on() {
+    let (doc, _) = open("doc-notice");
+    let notice = doc.continuation_notice.as_ref().unwrap();
+    let p = notice[0].as_paragraph().unwrap();
+    assert_eq!(p.plain_text(), "(xem tiếp trang sau)");
+    assert_eq!(p.props.align, Some(Alignment::Right));
+    assert_eq!(p.runs[0].props.italic, Some(true));
+    // The usual one is empty.
+    assert!(open("doc-notes").0.continuation_notice.is_none());
+}

@@ -97,11 +97,12 @@ pub(crate) fn ppt_deck(deck: &PptDeck) -> DeckSpec {
         }
         let comments = crate::legacy_comments::threads(&objects::comments(slide), &mut out.authors);
         let timing = match (&slide.timing, &slide.newer_timing) {
-            (Some(t), _) => time::timing(t, &places),
+            (Some(t), _) => time::timing(t, &places, &shapes),
             (None, Some(xml)) => time::newer(xml, &places, &shapes),
             (None, None) => None,
         };
         out.slides.push(SlideSpec {
+            id: Some(slide.slide_id),
             comments,
             animations: objects::playing(&places, &shapes),
             layout: layout_for(&shapes),

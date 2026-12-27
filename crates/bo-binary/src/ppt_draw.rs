@@ -1417,6 +1417,7 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
     let mut turn = None;
     let mut number = 0;
     let mut table = false;
+    let mut own: Option<(Props, [i64; 4])> = None;
     for (i, (h, data)) in children(body).into_iter().enumerate() {
         if out.len() >= MAX_SHAPES {
             break;
@@ -1464,6 +1465,11 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
                         flags & 0x40 != 0,
                         flags & 0x80 != 0,
                     ));
+                    if rot == 0.0 && !table && flags & 0xC0 == 0 {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let emu = a.map(|v| (v * 914_400.0 / 576.0).round() as i64);
+                        own = Some((props, emu));
+                    }
                     let sx = if c[2].abs() > f64::EPSILON {
                         a[2] / c[2]
                     } else {
@@ -1498,6 +1504,20 @@ fn group(body: &[u8], map: Map, top: bool, depth: usize, env: &Env<'_>, out: &mu
         0 => u32::try_from(first).map_or(u32::MAX, |n| u32::MAX - 1 - n),
         n => n,
     };
+    let one = own.and_then(|(props, at)| {
+        let mut s = crate::ppt_own::whole(&props, at, out.get(first..)?)?;
+        s.id = id;
+        s.name = props.words(0x0380).unwrap_or_default();
+        s.alt = props.words(0x0381).unwrap_or_default();
+        s.link = link[0].clone().or(s.link);
+        s.hover = link[1].clone().or(s.hover);
+        Some(s)
+    });
+    if let Some(s) = one {
+        out.truncate(first);
+        out.push(s);
+        return;
+    }
     for s in &mut out[first..] {
         if let Some((middle, rot, flip_h, flip_v)) = turn {
             turned(s, middle, rot, flip_h, flip_v);
@@ -1662,9 +1682,7 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         line: edge,
         shadow: shadow(&props, env.scheme),
         picture: blip.flatten(),
-        stands_for: (spt == PICTURE_FRAME && blip.is_some())
-            .then(|| crate::ppt_own::stands_for(&props))
-            .flatten(),
+        stands_for: None,
         object,
         plays,
         crop: [0x0102, 0x0100, 0x0103, 0x0101].map(|id| {
@@ -1695,6 +1713,15 @@ fn shape(body: &[u8], map: &Map, env: &Env<'_>) -> Option<PptShape> {
         },
         warp: None,
     };
+    if spt == PICTURE_FRAME && blip.is_some() {
+        let exact = props
+            .complex(METRO_BLOB)
+            .and_then(|b| crate::ppt_own::exact(b, [out.x, out.y, cx, cy]));
+        out.stands_for = crate::ppt_own::stands_for(&props, exact.is_some_and(|e| e.larger));
+        if let Some(e) = exact.filter(|_| out.stands_for.is_some()) {
+            [out.x, out.y, out.cx, out.cy] = e.frame;
+        }
+    }
     if let Some(warp) = text_warp(spt) {
         word_art(&mut out, warp, &props);
     }

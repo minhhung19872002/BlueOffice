@@ -137,6 +137,8 @@ pub enum LayoutKind {
 /// One slide.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SlideSpec {
+    /// §19.2.1.33 sldId@id: 256 to 2147483647, each once; else the slide gets the next free one.
+    pub id: Option<u32>,
     /// Layout the slide is based on.
     pub layout: LayoutKind,
     /// Index of its master in [`DeckSpec::masters`].
@@ -1051,7 +1053,11 @@ fn link_elements(
 
 /// `p:cNvPr` (§20.1.2.2.8) of a shape with its links.
 fn c_nv_pr(id: u32, name: &str, s: &ShapeSpec, links: &Links) -> String {
-    let l = link_elements(s.link.as_ref(), s.hover.as_ref(), "a:hlinkHover", links);
+    let mut l = link_elements(s.link.as_ref(), s.hover.as_ref(), "a:hlinkHover", links);
+    if s.media.is_some() && s.link.is_none() {
+        // A click on a clip plays it.
+        l.insert_str(0, r#"<a:hlinkClick r:id="" action="ppaction://media"/>"#);
+    }
     let mut a = String::new();
     for (k, v) in ["title", "descr"].iter().zip(&s.alt) {
         if !v.is_empty() {
@@ -2296,6 +2302,24 @@ fn without_equations(s: &ShapeSpec) -> ShapeSpec {
     s
 }
 
+/// The identifiers of the slides (§19.2.1.33 sldId@id).
+fn slide_ids(deck: &DeckSpec) -> Vec<u32> {
+    let own: Vec<_> = deck
+        .slides
+        .iter()
+        .map(|s| s.id.filter(|v| (256..0x8000_0000).contains(v)))
+        .collect();
+    let mut used = std::collections::HashSet::new();
+    let kept: Vec<_> = own
+        .into_iter()
+        .map(|id| id.filter(|v| used.insert(*v)))
+        .collect();
+    let mut free = (256..).filter(|v| !used.contains(v));
+    kept.into_iter()
+        .map(|id| id.or_else(|| free.next()).unwrap_or(u32::MAX))
+        .collect()
+}
+
 /// Writes `deck` as a `.pptx` package.
 pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
     let w = deck.width.clamp(914_400, 51_206_400);
@@ -2354,9 +2378,10 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
     );
     let mut prels = vec![rel("rId1", "slideMaster", "slideMasters/slideMaster1.xml")];
     let mut sld_ids = String::new();
-    for i in 0..deck.slides.len() {
+    let ids = slide_ids(deck);
+    for (i, id) in ids.iter().enumerate() {
         let rid = format!("rId{}", i + 2);
-        let _ = write!(sld_ids, r#"<p:sldId id="{}" r:id="{rid}"/>"#, 256 + i);
+        let _ = write!(sld_ids, r#"<p:sldId id="{id}" r:id="{rid}"/>"#);
         prels.push((rid, "slide".into(), format!("slides/slide{}.xml", i + 1)));
     }
     let n = deck.slides.len() + 2;
@@ -2566,7 +2591,7 @@ pub fn build_pptx(deck: &DeckSpec) -> Result<Vec<u8>, bo_opc::OpcError> {
             .into_bytes(),
         );
         if !s.comments.is_empty() {
-            let id = u32::try_from(256 + i).unwrap_or(u32::MAX);
+            let id = ids[i];
             let file = format!("comments/modernComment_{id:X}_0.xml");
             let part = format!("/ppt/{file}");
             pkg.put_part(
@@ -2918,5 +2943,32 @@ mod tests {
         assert!(s.contains(r#"<a:buAutoNum type="alphaLcParenR" startAt="3"/>"#));
         assert!(s.contains(r#"<a:buAutoNum type="arabicPeriod"/>"#));
         assert!(s.contains(r#"marL="51206400" indent="-342900""#));
+    }
+
+    #[test]
+    fn slides_keep_their_numbers_and_clips_play() {
+        let slide = |id| SlideSpec {
+            id,
+            ..SlideSpec::default()
+        };
+        let deck = |ids: &[Option<u32>]| DeckSpec {
+            slides: ids.iter().map(|i| slide(*i)).collect(),
+            ..DeckSpec::default()
+        };
+        let d = deck(&[Some(256), Some(258), None, Some(258), Some(7)]);
+        assert_eq!(slide_ids(&d), [256, 258, 257, 259, 260]);
+        assert_eq!(slide_ids(&deck(&[None, None])), [256, 257]);
+
+        let mut clip = ShapeSpec {
+            media: Some(MediaSpec::default()),
+            ..ShapeSpec::default()
+        };
+        let xml = c_nv_pr(2, "C", &clip, &Links::new());
+        assert!(
+            xml.contains(r#"r:id="" action="ppaction://media""#),
+            "{xml}"
+        );
+        clip.link = Some("#1".into());
+        assert!(!c_nv_pr(2, "C", &clip, &Links::new()).contains("media"));
     }
 }

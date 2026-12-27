@@ -393,10 +393,11 @@ fn an_encrypted_workbook_is_read_only() {
     };
     let data =
         serde_json::json!({"categories": ["a", "b"], "series": [{"name": "S", "values": [1, 2]}]});
-    run(
+    let id = run(
         &mut e,
         serde_json::json!({"cmd": "insertChart", "kind": "column", "data": data}),
-    );
+    )["selection"][0]["id"]
+        .clone();
     let limits = bo_opc::Limits::default();
     let mut pkg = bo_opc::Package::read(&e.save_pptx().unwrap(), &limits).unwrap();
     let book = (pkg.parts().iter().map(|p| p.name.clone()))
@@ -409,20 +410,11 @@ fn an_encrypted_workbook_is_read_only() {
 
     let mut e = crate::Engine::with_bundled_fonts();
     e.open(&file, "a.pptx").unwrap();
-    let id = {
-        let r = run(&mut e, serde_json::json!({"cmd": "selectAll"}));
-        let ids = r["selection"]["ids"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        ids.last().cloned().unwrap()
-    };
-    let refused = run(
-        &mut e,
-        serde_json::json!({"cmd": "setChart", "id": id, "data":
-            {"categories": ["a", "b"], "series": [{"name": "S", "values": [1, 9]}]}}),
-    );
-    assert_eq!(refused["error"], LOCKED);
+    let new = serde_json::json!({"cmd": "setChart", "id": id, "data":
+        {"categories": ["a", "b"], "series": [{"name": "S", "values": [1, 9]}]}});
+    let refused = e.slide_command_json(&new.to_string());
+    let refused = refused.unwrap_or_else(|e| e.to_string());
+    assert!(refused.contains(LOCKED), "{refused}");
     for look in [
         serde_json::json!({"cmd": "setChart", "id": id, "title": "T"}),
         serde_json::json!({"cmd": "setChart", "id": id, "kind": "bar"}),

@@ -142,7 +142,7 @@ export const SLIDE_READ: ReadonlySet<string> = new Set([
 
 /** BlueSheet `exec` commands that leave no line in a recorded macro. */
 export const sheetCommandSilent = (cmd: SheetCommand): boolean =>
-  cmd.cmd === 'mergeHistory' || sheetCommandKind(cmd) === 'read';
+  cmd.cmd === 'mergeHistory' || cmd.cmd === 'setCellWatches' || sheetCommandKind(cmd) === 'read';
 
 export type RecorderEvent = { type: 'start' } | { type: 'stop'; source: string };
 

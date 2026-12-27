@@ -1165,3 +1165,62 @@ fn a_wireframe_has_no_folds() {
     // A side level with the end of a band belongs to the band above.
     assert_eq!(lines(1.0), [0, 4]);
 }
+
+/// A chart of 351.1 × 217.8 pt in a file that leaves out every size and style: the titles are Arial
+/// 18 and centred on the plot, which is laid out as in a formatted chart; axes that are hidden leave
+/// 11 pt around it.
+#[test]
+fn a_chart_without_sizes_stands_where_measured() {
+    let draw = |c: &Chart| {
+        let (mut out, mut texts) = (Vec::new(), Vec::new());
+        draw_chart(
+            &Workbook::default(),
+            0,
+            c,
+            351.1,
+            217.8,
+            &Locale::EN_US,
+            &mut |t, r, a, size, _, _| {
+                if r[2] - r[0] < MEASURE {
+                    texts.push((t.to_owned(), r, is_plain_title(c, t, a, size)));
+                }
+            },
+            &mut out,
+        );
+        (out, texts)
+    };
+    let mut c = chart(
+        "column",
+        &["Ha Noi", "Hue", "Da Nang"],
+        &[&[10.0, 20.0, 30.0], &[12.5, 25.0, 37.5]],
+    );
+    c.format = bo_model::chart_style::ChartFormat::default();
+    for (s, name) in c.plots[0].series.iter_mut().zip(["2024", "2025"]) {
+        s.name = Some(name.into());
+    }
+    (c.x_title, c.y_title) = (Some("Province".into()), Some("Billion".into()));
+    c.legend = Some("r".into());
+    let (out, texts) = draw(&c);
+    let of = |t: &str| texts.iter().find(|x| x.0 == t).unwrap();
+    // The plot from 55.7 to 296.9 across, from 40.8 to 163.0 down.
+    let ([l, _, r, _], plain) = (of("Province").1, of("Province").2);
+    near(&[l, r], &[55.7, 296.9], 1.6);
+    let half = of("Billion").1[2];
+    let turned = out.iter().find_map(|c| match c {
+        Command::PushTransform { m } => Some(f64::from(m[5])),
+        _ => None,
+    });
+    near(&[turned.unwrap(), half], &[101.9, 61.1], 1.6);
+    assert!(plain && of("Chart Title").2 && !of("2024").2);
+    // Text with a look of its own gives it to the titles as they are written.
+    c.format.text_color = Some(ChartColor::Rgb(0));
+    assert!(!draw(&c).1.iter().any(|t| t.2));
+
+    c.format.text_color = None;
+    (c.x_title, c.y_title, c.legend) = (None, None, None);
+    (c.axes.cat.deleted, c.axes.val.deleted) = (true, true);
+    let (out, _) = draw(&c);
+    let bars: Vec<[f64; 4]> = shapes(&out, PALETTE[0]);
+    let bottom = bars.iter().fold(0.0_f64, |m, b| m.max(b[3]));
+    near(&[bottom], &[206.8], 0.3);
+}

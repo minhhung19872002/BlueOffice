@@ -1218,6 +1218,8 @@ impl Renderer<'_> {
         });
         let regular = self.fonts.resolve(&name, false, false);
         let bold = self.fonts.resolve(&name, true, false).or(regular);
+        let mut plain = |b| self.fonts.resolve(crate::chart::PLAIN_FACE, b, false);
+        let plain = [plain(false).or(regular), plain(true).or(bold)];
         let locale = self.opts.locale;
         {
             let fonts = &mut *self.fonts;
@@ -1227,7 +1229,10 @@ impl Renderer<'_> {
                              size: f64,
                              color: Rgba,
                              out: &mut Vec<Command>| {
-                let face = if crate::chart::is_bold_title(chart, text, align, size) {
+                let heavy = crate::chart::is_bold_title(chart, text, align, size);
+                let face = if crate::chart::is_plain_title(chart, text, align, size) {
+                    plain[usize::from(heavy)]
+                } else if heavy {
                     bold
                 } else {
                     regular

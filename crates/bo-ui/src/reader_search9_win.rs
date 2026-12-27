@@ -640,6 +640,7 @@ impl ReaderWindow {
                 }
             }
         }
+        self.ask_veiled37();
         let _ = m;
     }
 

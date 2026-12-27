@@ -24,20 +24,34 @@ import {
   DialogTabs,
 } from '@blueoffice/ui';
 import { useEffect, useRef, useState } from 'react';
+import { colorTextName } from './DocColorPalette';
 import { ColorDrop } from './dialogControls';
 import own from './dialogControls.module.css';
 import { FONT_SIZES } from './FontControls';
-import { GO_TO_KINDS, goToTarget, type GoToKind, type GoToSources } from './goTo';
+import { GO_TO_KINDS, goToTarget, type GoTo, type GoToKind } from './goTo';
 
-/** Special characters of the Special list (`replaceOnly`: only in "Replace with"). */
-export const FIND_SPECIALS: { code: string; key: string; replaceOnly?: boolean }[] = [
+/** Special characters of the Special list (`replaceOnly`: only in "Replace with", `findOnly`: only in "Find what"). */
+export const FIND_SPECIALS: { code: string; key: string; replaceOnly?: true; findOnly?: true }[] = [
   { code: '^p', key: 'paragraph' },
   { code: '^t', key: 'tab' },
   { code: '^l', key: 'lineBreak' },
   { code: '^m', key: 'pageBreak' },
-  { code: '^#', key: 'digit' },
-  { code: '^$', key: 'letter' },
-  { code: '^?', key: 'anyChar' },
+  { code: '^n', key: 'columnBreak' },
+  { code: '^#', key: 'digit', findOnly: true },
+  { code: '^$', key: 'letter', findOnly: true },
+  { code: '^?', key: 'anyChar', findOnly: true },
+  { code: '^w', key: 'whiteSpace', findOnly: true },
+  { code: '^s', key: 'nbsp' },
+  { code: '^~', key: 'nbHyphen' },
+  { code: '^-', key: 'softHyphen' },
+  { code: '^+', key: 'emDash' },
+  { code: '^=', key: 'enDash' },
+  { code: '^%', key: 'sectionSign' },
+  { code: '^v', key: 'paragraphSign' },
+  { code: '^f', key: 'footnote', findOnly: true },
+  { code: '^e', key: 'endnote', findOnly: true },
+  { code: '^d', key: 'field', findOnly: true },
+  { code: '^g', key: 'graphic', findOnly: true },
   { code: '^^', key: 'caret' },
   { code: '^&', key: 'found', replaceOnly: true },
 ];
@@ -115,7 +129,7 @@ export function FindReplaceDialog({
   fonts?: string[];
   loadStyles?: () => Promise<DocStyleEntry[] | null>;
   /** Moves the caret to the place `target` finds; false when there is none. */
-  goTo?: { go: (target: (src: GoToSources) => Pos | null) => Promise<boolean> };
+  goTo?: { go: GoTo };
 }) {
   const { t } = useTranslation();
   const replace = tab === 'replace';
@@ -429,7 +443,9 @@ export function FindReplaceDialog({
                       }}
                     >
                       <option value="" />
-                      {FIND_SPECIALS.filter((s) => !s.replaceOnly || target === 'with').map((s) => (
+                      {FIND_SPECIALS.filter(
+                        (s) => !(target === 'with' ? s.findOnly : s.replaceOnly),
+                      ).map((s) => (
                         <option key={s.code} value={s.code}>
                           {t(`find.sp.${s.key}`)}
                         </option>
@@ -509,7 +525,7 @@ export function describeFormat(
         case 'size':
           return `${Number(v) / 2} pt`;
         case 'color':
-          return t('dlg.find.colorIs', { color: `#${v}` });
+          return t('dlg.find.colorIs', { color: colorTextName(String(v), t) });
         case 'align':
           return t(`dlg.para.align.${v}`);
         case 'style':
@@ -649,19 +665,13 @@ function FormatPick({
 }
 
 /** Go To: an item of the chosen kind by number or step, a bookmark also by name. */
-function GoToPage({
-  go: goTo,
-  onClose,
-}: {
-  go: (target: (src: GoToSources) => Pos | null) => Promise<boolean>;
-  onClose: () => void;
-}) {
+function GoToPage({ go: goTo, onClose }: { go: GoTo; onClose: () => void }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<GoToKind>('page');
   const [input, setInput] = useState('');
   const [missing, setMissing] = useState(false);
   const go = async (step: 1 | -1 | 0) => {
-    setMissing(!(await goTo((src) => goToTarget(kind, input, step, src))));
+    setMissing(!(await goTo(kind, (src) => goToTarget(kind, input, step, src))));
   };
   const empty = input.trim() === '';
   return (

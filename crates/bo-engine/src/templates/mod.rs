@@ -250,6 +250,7 @@ fn nil() -> Border {
         style: "nil".into(),
         size: 0,
         color: None,
+        theme: None,
         space: 0,
         shadow: false,
         frame: false,

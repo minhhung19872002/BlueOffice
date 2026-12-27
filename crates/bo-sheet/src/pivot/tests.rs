@@ -2713,7 +2713,7 @@ fn items_are_expanded_and_collapsed_by_their_label() {
     );
 
     let labels = PivotLabels::default();
-    let mut go = |wb: &mut Workbook, target, state| drill_pivot(wb, 1, 0, target, state, &labels);
+    let go = |wb: &mut Workbook, target, state| drill_pivot(wb, 1, 0, target, state, &labels);
     let item = drill::DrillTarget::Item { row: 1, col: 0 };
     assert_eq!(go(&mut wb, item, DrillState::Toggle), Ok(REGION));
     assert_eq!(text(&wb.sheets[1], "A3"), "Nam");

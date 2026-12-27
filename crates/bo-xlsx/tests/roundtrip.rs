@@ -720,7 +720,7 @@ fn a_filter_is_written_with_its_hidden_name() {
 
     // It follows the filter: a moved filter does not leave the old range behind.
     let mut back = bo_xlsx::read_xlsx(&bytes).unwrap();
-    assert!(back.defined_names.is_empty());
+    assert_eq!(back.defined_names, []);
     back.sheets[0].auto_filter.as_mut().unwrap().range.last.row = 19;
     let xml = text(&bo_xlsx::write_xlsx(&back).unwrap());
     assert_eq!(xml.matches("_FilterDatabase").count(), 1);

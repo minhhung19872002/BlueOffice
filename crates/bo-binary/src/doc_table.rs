@@ -719,7 +719,7 @@ fn row_cells(
                     2 => Some(CellVAlign::Bottom),
                     _ => None,
                 },
-                text_direction: text_flow(c.flow.into()),
+                text_direction: crate::doc_section::text_flow(c.flow.into()),
                 ..CellProps::default()
             },
             blocks,

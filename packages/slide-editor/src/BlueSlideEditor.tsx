@@ -3961,7 +3961,8 @@ function SlideEditorInner({
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
       id: 'insert.equation',
-      isEnabled: deck,
+      // Into the text of one shape, or a box of its own.
+      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
       run: async () => {
         const q = (await ctrl.query({ cmd: 'equation' }))?.equation;
         if (q) setEquationBox({ ...q, id: null, items: [] });

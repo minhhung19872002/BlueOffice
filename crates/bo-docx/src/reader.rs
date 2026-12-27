@@ -227,6 +227,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
             doc.design.borders_do_not_surround_footer,
         ),
         do_not_shade_form_data: doc.design.do_not_shade_form_data,
+        math: doc.design.math.clone(),
         protection: doc.protection.clone(),
         hyphenation: doc.hyphenation,
         track_revisions: doc.track_revisions,
@@ -390,6 +391,35 @@ fn on_off(e: &BytesStart<'_>) -> bool {
 /// An `ST_OnOff` attribute value (§17.17.4).
 fn on_off_value(v: &str) -> bool {
     !matches!(v, "0" | "false" | "off")
+}
+
+/// One child of §22.1.2.62 mathPr.
+fn math_setting(m: &mut bo_model::MathSettings, name: &[u8], e: &BytesStart<'_>) {
+    let word = |to: &mut String| {
+        if let Some(v) = attr(e, b"val") {
+            *to = v.to_string();
+        }
+    };
+    let length = |to: &mut Twips| {
+        if let Some(v) = twips(e, b"val") {
+            *to = v;
+        }
+    };
+    match name {
+        b"mathFont" => word(&mut m.font),
+        b"brkBin" => word(&mut m.break_bin),
+        b"brkBinSub" => word(&mut m.break_bin_sub),
+        b"smallFrac" => m.small_frac = on_off(e),
+        b"dispDef" => m.display_defaults = on_off(e),
+        b"lMargin" => length(&mut m.left_margin),
+        b"rMargin" => length(&mut m.right_margin),
+        b"defJc" => word(&mut m.justify),
+        b"wrapIndent" => length(&mut m.wrap_indent),
+        b"wrapRight" => m.wrap_right = on_off(e),
+        b"intLim" => word(&mut m.int_limits),
+        b"naryLim" => word(&mut m.nary_limits),
+        _ => {}
+    }
 }
 
 fn twips(e: &BytesStart<'_>, a: &[u8]) -> Option<Twips> {
@@ -821,6 +851,10 @@ fn read_settings(data: &[u8], part: &str, doc: &mut Document) -> Result<()> {
                 }
                 // §17.15.1 doNotShadeFormData (CT_OnOff)
                 b"doNotShadeFormData" => doc.design.do_not_shade_form_data = on_off(&e),
+                // §22.1.2.62 mathPr, its children.
+                n if e.name().prefix().is_some_and(|p| p.as_ref() == "m") => {
+                    math_setting(&mut doc.design.math, n, &e);
+                }
                 // §17.15.1.29 documentProtection
                 b"documentProtection" => {
                     doc.protection = Some(crate::forms::read_protection(&e));

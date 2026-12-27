@@ -658,7 +658,7 @@ impl crate::Engine {
             }
         }
         let single = text.chars().count() == 1;
-        if text == " " && m.text != Some(true) {
+        if text == " " && m.text != Some(true) && !self.math_by_hand {
             // A space builds up the linear text before it; nothing to build: a space.
             if let Some(p) = self.autobuild(&mut nodes, &pos) {
                 if let Some(s) = self.session.as_mut() {
@@ -675,11 +675,17 @@ impl crate::Engine {
     }
 
     fn autobuild(&self, nodes: &mut Vec<Node>, pos: &MathPos) -> Option<MathPos> {
-        if self.math_latex {
+        let at = if self.math_latex {
             me::autobuild_latex(nodes, pos)
         } else {
             me::autobuild(nodes, pos)
+        }?;
+        // §22.1.2.49 intLim, §22.1.2.71 naryLim: where the limits of what was built go.
+        if let Some(s) = self.session.as_ref() {
+            let set = &s.doc().design.math;
+            bo_math::omml::place_limits(nodes, &set.int_limits, &set.nary_limits);
         }
+        Some(at)
     }
 
     fn math_build(&mut self) -> crate::Result<EditResult> {
@@ -872,6 +878,8 @@ fn only_reads(cmd: &Command) -> bool {
             | Command::EquationTemplates
             | Command::MathStructures { .. }
             | Command::MathLatex { .. }
+            | Command::MathOptions
+            | Command::SetMathOptions { .. }
             | Command::StyleList
             | Command::FontList
             | Command::HistoryLen

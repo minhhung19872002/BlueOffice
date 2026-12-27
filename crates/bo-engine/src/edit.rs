@@ -935,6 +935,16 @@ pub enum Command {
         /// LaTeX.
         on: bool,
     },
+    /// Report the equation settings of the document (`mathOptions` of the result).
+    MathOptions,
+    /// Change them (Equation Options); `autoBuild`: typed equations are built up at a space.
+    SetMathOptions {
+        /// The settings of the document.
+        settings: Box<bo_model::MathSettings>,
+        /// Kept by the program, not the document.
+        #[serde(rename = "autoBuild")]
+        auto_build: bool,
+    },
     /// Report the selected equation (`equation` of the result; every result carries it).
     Equation,
     /// Show the selected equation in the linear form (`linear`) or build it up (professional form).
@@ -1678,6 +1688,9 @@ pub struct EditResult {
     /// The gallery of `mathStructures`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structures: Option<Vec<MathSection>>,
+    /// The equation settings of the document (`mathOptions`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub math_options: Option<crate::math_options::MathOptions>,
     /// Misspelt words (`spelling`, ignore / add-word commands).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub spelling: Option<Vec<crate::spell::SpellMark>>,
@@ -2406,6 +2419,8 @@ impl crate::Engine {
                     | Command::MathNew { .. }
                     | Command::MathText { .. }
                     | Command::MathLatex { .. }
+                    | Command::MathOptions
+                    | Command::SetMathOptions { .. }
                     // Outside an equation (handled by `math_command` inside one).
                     | Command::MathEnter { .. }
                     | Command::MathMove { .. }
@@ -3569,6 +3584,7 @@ impl crate::Engine {
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
             structures: None,
+            math_options: None,
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s

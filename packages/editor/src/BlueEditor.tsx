@@ -278,6 +278,7 @@ import {
   tableLayoutTab,
 } from './docContextTabs';
 import contextStyles from './ContextTabs.module.css';
+import { EquationOptionsDialog } from './EquationOptionsDialog';
 import { EquationFrame } from './EquationFrame';
 import { equationTab } from './EquationTab';
 import { EquationMenuPanel, SymbolMenuPanel } from './InsertMenus';
@@ -3441,6 +3442,11 @@ function EditorInner({
         );
         if (r && !r.error && !r.math && !leaving) store.setState({ dialog: 'equation' });
       },
+    });
+    r.register({
+      id: 'equation.options',
+      isEnabled: hasDoc,
+      run: () => store.setState({ dialog: 'equationOptions' }),
     });
     r.register({
       id: 'equation.dialog',
@@ -7765,6 +7771,14 @@ function EditorInner({
                     numbered: numbered && !replace ? t('equation.numberLabel') : undefined,
                   });
                 }}
+              />
+            )}
+            {state.dialog === 'equationOptions' && (
+              <EquationOptionsDialog
+                run={runCommand}
+                query={queryCommand}
+                language={state.language}
+                onClose={closeDialog}
               />
             )}
             {state.dialog === 'autoCorrect' && (

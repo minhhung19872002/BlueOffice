@@ -57,6 +57,11 @@ impl PhysRect {
     }
 }
 
+/// A text size of the system in percent, kept in the range Windows offers (100–225 %).
+pub fn text_percent(value: u32) -> u32 {
+    value.clamp(100, 225)
+}
+
 /// Smallest and largest device pixel ratio accepted from the web view (100 %–500 % scaling).
 const SCALE_RANGE: (f64, f64) = (0.5, 5.0);
 
@@ -112,6 +117,14 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn the_text_size_stays_in_the_range_of_windows() {
+        assert_eq!(
+            [0, 100, 110, 225, 900].map(text_percent),
+            [100, 100, 110, 225, 225]
+        );
     }
 
     #[test]

@@ -361,6 +361,7 @@ function fakePlatform() {
         // Settings and queries leave the deck as it is.
         case 'state':
         case 'setIdentity':
+        case 'setUiLanguage':
         case 'autoCorrect':
         case 'shapeBoxes':
         case 'slideOutline':

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
-import type { EngineHost, FormatMark } from '@blueoffice/platform';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setTextScale, type EngineHost, type FormatMark } from '@blueoffice/platform';
 import { DocumentView } from '../src/DocumentView';
 import { drawFormattingMarks, markSymbol, type MarkCanvas } from '../src/marks';
 
@@ -65,6 +65,8 @@ describe('formatting marks', () => {
 });
 
 describe('DocumentView page modes', () => {
+  afterEach(() => setTextScale(1));
+
   const info = {
     name: 'a.docx',
     kind: 'doc',
@@ -75,6 +77,29 @@ describe('DocumentView page modes', () => {
     ],
     wordCount: 0,
   } as Parameters<DocumentView['setDocument']>[0];
+
+  it('keeps pages at their size on screen whatever the text size of the system', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const v = new DocumentView(host, {} as EngineHost);
+    v.setDocument(info);
+    const width = () => parseFloat(host.querySelector<HTMLElement>('.bo-page')!.style.width);
+    const plain = width();
+    expect(plain).toBeCloseTo((595 * 96) / 72, 3);
+    for (const scale of [1.1, 1.5]) {
+      setTextScale(scale);
+      // A CSS pixel is `scale` times larger now.
+      expect(width() * scale).toBeCloseTo(plain, 3);
+      expect(v.pxPerPoint * scale).toBeCloseTo(96 / 72, 6);
+      expect(v.zoom).toBe(1);
+    }
+    v.setZoom(2);
+    expect(v.zoom).toBe(2);
+    expect(width() * 1.5).toBeCloseTo(2 * plain, 3);
+    v.dispose();
+    setTextScale(1.1);
+    expect(host.querySelector('.bo-page')).toBeNull();
+  });
 
   it('stacks pages without gaps in web and draft views, dashed page boundaries in draft', () => {
     const host = document.createElement('div');

@@ -81,6 +81,7 @@ mod mesh;
 mod navdata;
 mod note16;
 mod objects;
+mod ocr39;
 mod openaction;
 mod optimize;
 mod optimize10;
@@ -177,6 +178,7 @@ pub use media_edit::ShapeKind;
 pub use navdata::{Attachment, CommentState, LayerRow};
 pub use objects::redact34::{Leftover, Redacted};
 pub use objects::{image_size, text_lines, NewImage, ObjectKind, PageObject, TextLine};
+pub use ocr39::{GreyPage, OcrLine, OcrOutput, OcrWord, Suspect};
 pub use openaction::OpenFit;
 pub use optimize::{JpegEncoder, OptimizeOptions, OptimizeReport};
 pub use optimize10::{

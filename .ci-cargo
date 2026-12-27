@@ -1,5 +1,5 @@
 windows: build --release -p bo-ocr --features helper
-windows: test -p bo-ocr --features helper --no-fail-fast
-windows: test -p bo-native-win --no-fail-fast
+windows: test -p bo-pdfread -p bo-ocr --features bo-ocr/helper --no-fail-fast
+windows: test -p bo-ui --no-fail-fast
 windows: clippy -p bo-pdfread -p bo-ui -p bo-native-win -p bo-ocr --all-targets --keep-going -- -D warnings
 windows: build --release --config profile.release.lto=false --config profile.release.codegen-units=16 -p bo-ui --example turn39

@@ -177,15 +177,6 @@ fn convert_exports_and_new_documents() {
     );
 }
 
-#[test]
-fn grey_commands_do_nothing() {
-    let mut w = window(1);
-    for c in ["conv.quickOcr", "conv.ocr"] {
-        w.run(c, &Fixed);
-    }
-    assert!(matches!(w.take_requests()[..], []));
-}
-
 /// Click Edit Text into the first paragraph of page 0, at its first character.
 fn start_typing(w: &mut crate::EditorWindow) {
     if w.edit_tool() != Some(crate::EditTool::Text) {

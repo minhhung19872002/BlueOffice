@@ -96,11 +96,11 @@ fn shown(s: &mut Session, at: usize, target: &str, part: RefPart, position: bool
         .unwrap();
     let path = body_paragraphs(s.doc())[at].clone();
     let p = para_at(s.doc(), &path).unwrap();
-    let last = (p.runs.iter().flat_map(|r| &r.content)).filter_map(|c| match c {
+    let mut results = (p.runs.iter().flat_map(|r| &r.content)).filter_map(|c| match c {
         RunContent::Field { cached, .. } => Some(cached.clone()),
         _ => None,
     });
-    let text = last.last().unwrap();
+    let text = results.next_back().unwrap();
     s.undo();
     text
 }

@@ -75,7 +75,8 @@ pub use paragraph::equation_geometry;
 pub use paragraph::{FieldContext, LayoutCache};
 pub use sigline::signature_line_page;
 pub use style::{
-    author_color, auto_text_on, para_props, para_style_run, run_props, slot_families, ListCounters,
+    author_color, auto_text_on, next_label, para_props, para_style_run, run_props, slot_families,
+    ListCounters,
 };
 pub use types::{
     stacked, Carets, Fragment, GlyphPos, Layer, LayoutDocument, Line, LineRotation, LineSource,

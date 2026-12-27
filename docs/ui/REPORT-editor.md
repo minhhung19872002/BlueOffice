@@ -1227,3 +1227,47 @@ Xem trong ứng dụng (bản release), hộp thoại đo ở bản đối chi�
 
 Còn khác: menu Layers chưa có Import as Layer; cột Pages thiếu nút cuối (chưa rõ công dụng); chữ của lớp ẩn vẫn tìm thấy bằng Find; chưa mở thử tệp Certificate Protect
 bằng ứng dụng khác; chưa có Recognize Text, Quick Recognition, duyệt chung, Tracker.
+
+## Vòng 37 (2026-12-27): xoá là mất hẳn, Import as Layer, tệp chứng thư mở bằng ứng dụng khác
+
+Xem trong ứng dụng (bản release); ảnh `pdf37-*.png`.
+
+Nội dung đã xoá có còn trong tệp sau khi Save không (tìm trong tệp, kể cả luồng nén). Save và Save As dùng chung một đường ghi nên kết quả như nhau:
+
+| Đã xoá | Trước vòng 37 | Nay | Cách kiểm |
+| --- | --- | --- | --- |
+| Trang | không còn | không còn | cửa sổ, kiểm thử |
+| Tệp đính kèm, ghi chú, dấu trang | còn | không còn | cửa sổ, kiểm thử |
+| Trường biểu mẫu và giá trị, tiêu đề trong thuộc tính (cả bản XMP) | còn | không còn | kiểm thử |
+| Tên lớp đã xoá hoặc đã gộp | còn | không còn | cửa sổ, kiểm thử |
+| Ảnh thu nhỏ có sẵn trong tệp của trang đã sửa | còn | không còn | kiểm thử |
+| Tệp đã ký | còn | còn, ứng dụng báo rõ và chỉ cách bỏ hẳn | cửa sổ, kiểm thử |
+
+Bản đối chiếu ghi lại cả tệp khi Save: ghi chú đã xoá không còn (đo một loại).
+
+- Find tìm cả chữ trên lớp đang ẩn và hỏi có hiện lớp đó không, như bản đối chiếu.
+- Import as Layer: lớp mới, lớp có sẵn hoặc chép lớp của tệp nguồn; xoay, tỉ lệ, vị trí, độ mờ, trước/sau trang. Khoảng cách là điểm thật (bản đối chiếu dời gấp đôi số đã gõ).
+- Đã làm trọn trong cửa sổ: gộp lớp; áp chính sách rồi lưu (pypdf, PDFium, MuPDF chỉ mở được bằng đúng mật khẩu); lưu vào tệp bị khoá ghi thì báo, tệp cũ nguyên vẹn.
+- Certificate Protect: pyHanko mở được tệp bằng cả hai chứng thư thử, từ chối chứng thư khác; tệp do pyHanko bảo vệ mở được ở đây.
+- Tệp một trang: Delete, Reverse, Move, Swap, Reverse View, Continuous, Facing mờ. PDF Portfolio có menu. Trang được chọn ở cột Pages có dải xanh. Tên tệp trên thanh tiêu đề có dấu * khi có thay đổi.
+
+Lệnh theo từng thẻ so với Foxit PDF Editor (lệnh không nêu là giống):
+
+| Thẻ | Khác | Thiếu |
+| --- | --- | --- |
+| Home | | Quick Recognition; menu của From Scanner |
+| Convert | Form có thêm "Blank form" | Recognize Text, Quick Recognition, Suspect Results; To Word 97-2003; Manage presets |
+| Edit | | Draw New Image |
+| Organize | | |
+| Comment | hình dấu Stamp là của riêng; menu xem thêm hai dòng | |
+| View | | |
+| Form | Form to sheet có thêm CSV, xlsx; JavaScript thay bằng Actions không chạy kịch bản | |
+| Protect | | kết nối máy chủ quản lý quyền, Sensitivity |
+| Share | | duyệt chung, Tracker; dịch vụ trực tuyến (không làm) |
+| Accessibility | | |
+| Help | | Post Your Idea, Online Tutorial, Plug-Ins (không làm) |
+| Foxit eSign | | cả thẻ (trực tuyến, không làm) |
+
+Còn khác, lớn trước: nhận dạng chữ; duyệt chung và Tracker; xuất .doc; Draw New Image; Manage presets; ghi chú và trường của trang nguồn không đi theo Import as Layer; chữ trong đối tượng lồng bị lớp
+ẩn che chưa tìm thấy; Find tô mọi kết quả màu vàng (bản đối chiếu chỉ tô kết quả đang đứng); ô xem trước của Import as Layer giữ đúng tỉ lệ trang; xoay một trang ở tệp 756 trang mất 165 ms vì ghi lại cây trang.
+Chưa quét thử bằng máy quét thật.

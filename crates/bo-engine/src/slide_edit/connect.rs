@@ -127,7 +127,7 @@ pub fn sites(pres: &Presentation, slide: usize, p: &Placed, n: &ShapeNode) -> Ve
         return Vec::new();
     }
     let f = visual(p, flips(pres, slide, n));
-    bo_drawingml::handles::connection_sites(geometry(n), p.b.w, p.b.h)
+    bo_drawingml::handles::connection_sites_pt(geometry(n), p.b.w, p.b.h)
         .into_iter()
         .map(|s| to_slide(&p.b, f, s.x, s.y))
         .collect()
@@ -138,7 +138,7 @@ pub fn sites(pres: &Presentation, slide: usize, p: &Placed, n: &ShapeNode) -> Ve
 /// and rotation).
 pub fn site_angles(pres: &Presentation, slide: usize, p: &Placed, n: &ShapeNode) -> Vec<f64> {
     let f = visual(p, flips(pres, slide, n));
-    bo_drawingml::handles::connection_sites(geometry(n), p.b.w, p.b.h)
+    bo_drawingml::handles::connection_sites_pt(geometry(n), p.b.w, p.b.h)
         .into_iter()
         .map(|s| {
             let t = s.angle.to_radians();

@@ -653,7 +653,7 @@ fn normalise_series(c: &mut Chart) {
                 ChartKind::Radar if p.style.as_deref() == Some("marker") => {
                     Some(("circle", Some(5), None))
                 }
-                ChartKind::Line | ChartKind::Radar => Some(("none", None, None)),
+                ChartKind::Line | ChartKind::Radar | ChartKind::Stock => Some(("none", None, None)),
                 ChartKind::Scatter => Some(("circle", Some(5), None)),
                 _ => None,
             };
@@ -731,9 +731,18 @@ fn parse_plot(g: &Node) -> ChartPlot {
         .flatten()
         .and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok())
         .map(|v| v.clamp(1, 90));
+    let percent = |name: &str, max: u32| {
+        g.val_of(name)
+            .and_then(|v| v.trim().trim_end_matches('%').parse::<u32>().ok())
+            .map(|v| v.min(max))
+    };
     ChartPlot {
         overlap,
         hole_size,
+        // §21.2.2.21 bubbleScale, §21.2.2.193 sizeRepresents, §21.2.2.74 gapDepth.
+        bubble_scale: percent("bubbleScale", 300).filter(|v| *v != 100),
+        bubble_width: g.val_of("sizeRepresents").as_deref() == Some("w"),
+        gap_depth: percent("gapDepth", 500).filter(|v| *v != 150),
         of_pie,
         drop_lines: g.child("dropLines").is_some(),
         hi_low_lines: g.child("hiLowLines").is_some() && g.name != "stockChart",
@@ -748,7 +757,13 @@ fn parse_plot(g: &Node) -> ChartPlot {
             .or_else(|| g.val_of("ofPieType"))
             .or_else(|| g.val_of("shape")),
         // §21.2.2.218 upDownBars (stock), §21.2.2.230 wireframe (surface).
-        flag: g.child("upDownBars").is_some() || on("wireframe"),
+        // §21.2.2.19 bubble3D (bubbles: on the chart or its series).
+        flag: g.child("upDownBars").is_some()
+            || on("wireframe")
+            || (kind == ChartKind::Bubble
+                && std::iter::once(g)
+                    .chain(g.children.iter().filter(|s| s.name == "ser"))
+                    .any(|n| n.child("bubble3D").is_some() && flag(n, "bubble3D"))),
         kind,
         bar_dir: g.val_of("barDir"),
         grouping: g.val_of("grouping"),
@@ -933,44 +948,51 @@ fn parse_series(s: &Node, group: &str) -> ChartSeries {
             forward: num_of(t, "forward").filter(|v| *v > 0.0),
             backward: num_of(t, "backward").filter(|v| *v > 0.0),
             intercept: num_of(t, "intercept"),
+            plain: t.child("spPr").is_none(),
         });
     }
-    // §21.2.2.58 errBars: the value direction (no errDir, or y), else the X direction of an XY series.
+    // §21.2.2.58 errBars: the value direction (no errDir, or y); an XY series may have X bars too.
     let bars: Vec<&Node> = s.children.iter().filter(|c| c.name == "errBars").collect();
-    if let Some(e) = bars
-        .iter()
-        .find(|c| c.val_of("errDir").is_none_or(|d| d == "y"))
-        .or_else(|| bars.first())
-    {
-        let custom = |name: &str| -> (Option<String>, Vec<Option<f64>>) {
-            e.child(name).map_or((None, Vec::new()), |n| {
-                let (f, pts) = data_ref(n);
-                (
-                    f,
-                    pts.into_iter()
-                        .map(|p| p.and_then(|v| v.trim().parse::<f64>().ok()))
-                        .collect(),
-                )
-            })
-        };
-        let (plus_ref, plus) = custom("plus");
-        let (minus_ref, minus) = custom("minus");
-        out.err_bars = Some(bo_model::sheet::ErrorBars {
-            kind: e.val_of("errBarType").unwrap_or_else(|| "both".into()),
-            value_type: e.val_of("errValType").unwrap_or_else(|| "fixedVal".into()),
-            value: e
-                .val_of("val")
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(1.0),
-            no_end_cap: e.child("noEndCap").is_some() && flag(e, "noEndCap"),
-            dir: e.val_of("errDir").filter(|d| d == "x"),
-            plus,
-            minus,
-            plus_ref,
-            minus_ref,
-        });
-    }
+    let along_x = |c: &&&Node| c.val_of("errDir").is_some_and(|d| d == "x");
+    let of_y = bars.iter().find(|c| !along_x(c)).map(|c| error_bars(c));
+    let of_x = bars.iter().find(along_x).map(|c| error_bars(c));
+    (out.err_bars, out.err_bars_x) = if of_y.is_some() {
+        (of_y, of_x)
+    } else {
+        (of_x, None)
+    };
     out
+}
+
+/// One `c:errBars` element.
+fn error_bars(e: &Node) -> bo_model::sheet::ErrorBars {
+    let custom = |name: &str| -> (Option<String>, Vec<Option<f64>>) {
+        e.child(name).map_or((None, Vec::new()), |n| {
+            let (f, pts) = data_ref(n);
+            (
+                f,
+                pts.into_iter()
+                    .map(|p| p.and_then(|v| v.trim().parse::<f64>().ok()))
+                    .collect(),
+            )
+        })
+    };
+    let (plus_ref, plus) = custom("plus");
+    let (minus_ref, minus) = custom("minus");
+    bo_model::sheet::ErrorBars {
+        kind: e.val_of("errBarType").unwrap_or_else(|| "both".into()),
+        value_type: e.val_of("errValType").unwrap_or_else(|| "fixedVal".into()),
+        value: e
+            .val_of("val")
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(1.0),
+        no_end_cap: e.child("noEndCap").is_some() && flag(e, "noEndCap"),
+        dir: e.val_of("errDir").filter(|d| d == "x"),
+        plus,
+        minus,
+        plus_ref,
+        minus_ref,
+    }
 }
 
 /// The colour of a `a:solidFill` (§20.1.8.54): `a:srgbClr` or `a:schemeClr` with its transforms.

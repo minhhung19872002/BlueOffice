@@ -76,6 +76,25 @@ pub enum Lost {
 }
 
 impl Lost {
+    /// Every kind.
+    pub const ALL: [Lost; 15] = [
+        Lost::ConditionalFormats,
+        Lost::Validation,
+        Lost::Filters,
+        Lost::Protection,
+        Lost::Pictures,
+        Lost::Charts,
+        Lost::Shapes,
+        Lost::Controls,
+        Lost::PivotTables,
+        Lost::Tables,
+        Lost::Notes,
+        Lost::Sparklines,
+        Lost::Slicers,
+        Lost::Connections,
+        Lost::MacroSheets,
+    ];
+
     /// Its name for the user interface.
     pub fn key(self) -> &'static str {
         match self {

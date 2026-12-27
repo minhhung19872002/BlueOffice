@@ -590,6 +590,17 @@ fn write_full_rule(out: &mut String, r: &CfRule, id: &str) {
     out.push_str("</x14:cfRule>");
 }
 
+/// Whether `cf` is written as one of a pivot table (§18.3.1.18 `pivot`): the reference shows such
+/// rules only where a pivot table of the sheet names their priority (measured black-box), so
+/// without one they stay ordinary rules. A pivot table that is only kept is believed.
+pub(crate) fn of_a_pivot(ws: &Worksheet, cf: &ConditionalFormat) -> bool {
+    cf.pivot
+        && (ws.rels.iter().any(|r| {
+            r.rel_type.ends_with("/pivotTable") && ws.pivots.iter().all(|p| p.part != r.target)
+        }) || (ws.pivots.iter().flat_map(|p| &p.conditional_formats))
+            .any(|f| cf.rules.iter().any(|r| r.priority == f.priority)))
+}
+
 fn open_block(out: &mut String, cf: &ConditionalFormat) {
     out.push_str("<x14:conditionalFormatting");
     let _ = write!(out, " xmlns:xm=\"{XM_NS}\"");

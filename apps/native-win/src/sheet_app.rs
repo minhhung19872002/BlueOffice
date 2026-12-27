@@ -15,6 +15,9 @@ use std::time::Instant;
 /// Title of this application's message boxes.
 const APP: windows::core::PCWSTR = windows::core::w!("BlueSheet");
 
+/// Formats that are saved over the opened file.
+const OWN_FORMATS: [&str; 4] = ["xlsx", "xlsm", "xltx", "xltm"];
+
 /// Interface text size factor (the Windows text size setting), as `f32` bits.
 static TEXT_SCALE: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
@@ -186,6 +189,7 @@ pub fn run() -> Result<(), String> {
             dirty: true,
             pending_input: None,
             recovered: Instant::now(),
+            losses_accepted: false,
             last_frame: [std::time::Duration::ZERO; 3],
             gpu_ms: 0.0,
             gpu_grid_ms: 0.0,
@@ -530,6 +534,8 @@ struct Shell {
     pending_input: Option<PendingInput>,
     /// When AutoRecover information was last considered.
     recovered: Instant,
+    /// The user knows what a saved file leaves out of the opened one.
+    losses_accepted: bool,
     /// Last frame: grid image, interface paint, end of drawing + present.
     last_frame: [std::time::Duration; 3],
     /// GPU time after the last logged frame's present (BLUEOFFICE_NATIVE_GPU=1 waits for it).
@@ -614,7 +620,7 @@ impl Shell {
             .and_then(|p| p.file_stem())
             .map_or_else(|| "Book1".to_owned(), |n| n.to_string_lossy().into_owned());
         let sheet = self.view.view().sheet();
-        if let Ok(bytes) = self.view.view_mut().engine_mut().save("xlsx", sheet) {
+        if let Ok(bytes) = self.view.view_mut().engine_mut().save("recovery", sheet) {
             let _ = std::fs::create_dir_all(&dir);
             let _ = std::fs::write(dir.join(format!("{name} (AutoRecover).xlsx")), bytes);
         }
@@ -623,7 +629,9 @@ impl Shell {
     fn save(&mut self) -> bool {
         // Only the own format is written over the file: another one gets a new name.
         match self.file.clone() {
-            Some(path) if saves_over(&path, &OWN_FORMATS) => self.save_to(&path),
+            Some(path) if saves_over(&path, &OWN_FORMATS) => {
+                self.accepts_legacy_losses() && self.save_to(&path)
+            }
             _ => self.save_as(),
         }
     }
@@ -821,10 +829,10 @@ impl Shell {
         close::accept_losses(self.hwnd, APP, self.view.strings(), "odfLost", &names)
     }
 
-    /// Names what the opened `.xls` or `.xlsb` has that was not read and asks; true when nothing
-    /// is lost, and once the workbook has a file of its own format.
+    /// Names what the opened `.xls` or `.xlsb` (or the one a recovery copy is of) has that was
+    /// not read and asks, once; true when nothing is lost.
     fn accepts_legacy_losses(&mut self) -> bool {
-        if (self.file.as_ref()).is_none_or(|p| saves_over(p, &OWN_FORMATS)) {
+        if self.losses_accepted {
             return true;
         }
         let info = self.view.view_mut().engine_mut().info();
@@ -836,7 +844,9 @@ impl Shell {
                     .collect()
             },
         );
-        close::accept_losses(self.hwnd, APP, self.view.strings(), "legacy.lost", &names)
+        self.losses_accepted =
+            close::accept_losses(self.hwnd, APP, self.view.strings(), "legacy.lost", &names);
+        self.losses_accepted
     }
 
     fn browse_open() {

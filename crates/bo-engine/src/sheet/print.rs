@@ -1463,6 +1463,7 @@ impl SheetEngine {
         let n = printed(&frames);
         let mut opts = self.print_options(&st);
         opts.paper = !layout;
+        opts.pivot_buttons = layout.then_some(true);
         if layout && !st.gridlines {
             // §18.3.1.87 sheetView/@showGridLines decides, as in the normal view.
             opts.gridlines = None;
@@ -1576,6 +1577,7 @@ impl SheetEngine {
         let n = printed(&frames);
         let mut opts = self.print_options(&st);
         opts.paper = false;
+        opts.pivot_buttons = Some(true);
         if !st.gridlines {
             opts.gridlines = None;
         }

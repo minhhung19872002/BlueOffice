@@ -312,7 +312,13 @@ impl SheetWindow {
     fn anchor_rect(&self, from: [u32; 2], to: [u32; 2]) -> Option<[f32; 4]> {
         let a = self.view.cell_rect(from[0], from[1])?;
         let b = self.view.cell_rect(to[0], to[1])?;
-        Some([a[0], a[1], (b[0] - a[0]).max(8.0), (b[1] - a[1]).max(8.0)])
+        let h = (b[1] - a[1]).max(8.0);
+        if self.view.rtl() {
+            // Columns count from the right side of their cells.
+            let (l, r) = (b[0] + b[2], a[0] + a[2]);
+            return Some([l.min(r - 8.0), a[1], (r - l).max(8.0), h]);
+        }
+        Some([a[0], a[1], (b[0] - a[0]).max(8.0), h])
     }
 
     /// Handle centres of a chart rectangle, clockwise from the top-left.
@@ -433,6 +439,12 @@ impl SheetWindow {
                             6 => (false, false, true, false),
                             7 => (false, false, true, true),
                             _ => (false, false, false, true),
+                        };
+                        // The right side of a right-to-left sheet is where columns begin.
+                        let (left, right) = if self.view.rtl() {
+                            (right, left)
+                        } else {
+                            (left, right)
                         };
                         if top {
                             f[0] = mv(f[0], dr).min(t[0].saturating_sub(1));
@@ -563,8 +575,9 @@ impl SheetWindow {
             else {
                 continue;
             };
-            let (x, y) = (a[0], a[1]);
-            let (w, h) = (b[0] + b[2] - x, b[1] + b[3] - y);
+            let (x, y) = (a[0].min(b[0]), a[1]);
+            let w = (a[0] + a[2]).max(b[0] + b[2]) - x;
+            let h = b[1] + b[3] - y;
             p.fill_rect(x, y, w, h, Rgba(color.0, color.1, color.2, 26));
             let t = (2.0 * k).round().max(1.0);
             for (rx, ry, rw, rh) in [

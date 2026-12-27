@@ -296,6 +296,8 @@ export interface SheetView {
  */
 export type SheetSaveFormat =
   | 'xlsx'
+  /** An `.xlsx` that remembers what the opened `.xls` / `.xlsb` has more (AutoRecover). */
+  | 'recovery'
   | 'csv'
   | 'ods'
   | 'html'

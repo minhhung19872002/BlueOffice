@@ -283,7 +283,8 @@ impl SheetWindow {
             };
             // Measured on the reference: arrows join points 22 % into the cells (18 px of an
             // 80 px column at 125 %), at mid height.
-            let end = (to[0] + to[2] * 0.22, to[1] + to[3] / 2.0);
+            let into = if self.view.rtl() { 0.78 } else { 0.22 };
+            let end = (to[0] + to[2] * into, to[1] + to[3] / 2.0);
             let color = ARROW_BLUE;
             let start = if a.other_sheet {
                 // A small sheet mark above-left of the target.
@@ -311,8 +312,8 @@ impl SheetWindow {
                 };
                 if (r0, c0) != (r1, c1) {
                     // Box around a range precedent.
-                    let (x0, y0) = (a0[0], a0[1]);
-                    let (x1, y1) = (a1[0] + a1[2], a1[1] + a1[3]);
+                    let (x0, y0) = (a0[0].min(a1[0]), a0[1]);
+                    let (x1, y1) = ((a0[0] + a0[2]).max(a1[0] + a1[2]), a1[1] + a1[3]);
                     for (x, y, w, h) in [
                         (x0, y0, x1 - x0, 1.0),
                         (x0, y1 - 1.0, x1 - x0, 1.0),
@@ -322,7 +323,7 @@ impl SheetWindow {
                         p.fill_rect(x, y, w, h.max(k.round()), color);
                     }
                 }
-                (a0[0] + a0[2] * 0.22, a0[1] + a0[3] / 2.0)
+                (a0[0] + a0[2] * into, a0[1] + a0[3] / 2.0)
             };
             let w = k.round().max(1.0);
             p.path(

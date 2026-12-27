@@ -4195,3 +4195,6 @@ fn columns_of_all_ranges_get_the_same_width() {
     assert!(fit[0] < now[0] && fit[2] < now[2], "{fit:?}");
     assert!(same(fit[1], last[1]), "{fit:?}");
 }
+
+#[path = "sheet_rtl_tests.rs"]
+mod rtl;

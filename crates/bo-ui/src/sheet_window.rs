@@ -2310,12 +2310,18 @@ impl SheetWindow {
     fn paint_comment_marks(&self, p: &mut dyn Painter) {
         let s = self.px(5.6);
         for (r, c) in self.commented_cells() {
-            let Some([_, t, right, _]) = self.view.cell_box(r, c) else {
+            let Some([left, t, right, _]) = self.view.cell_box(r, c) else {
                 continue;
+            };
+            // The corner at the end of the cell.
+            let (right, s_x) = if self.view.rtl() {
+                (left + 1.0, -s)
+            } else {
+                (right, s)
             };
             p.path(
                 &[
-                    PathSeg::M(right - s, t + 1.0),
+                    PathSeg::M(right - s_x, t + 1.0),
                     PathSeg::L(right, t + 1.0),
                     PathSeg::L(right, t + 1.0 + s),
                     PathSeg::Z,

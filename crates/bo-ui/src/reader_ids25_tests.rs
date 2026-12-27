@@ -376,7 +376,7 @@ fn an_earlier_state_is_offered_and_asks_for_a_name() {
     enter(&mut w);
     assert_eq!(w.take_requests(), [ReaderRequest::SaveAs]);
     // What a signed file keeps is said once, and closing waits until it was read.
-    let title = w.strings.t("pdfKept37.title").to_owned();
+    let title = w.strings.get("pdfKept37.title").to_owned();
     w.kept_deleted(path);
     assert!(w.unsaved_told36() && texts(&mut w).contains(&title));
     enter(&mut w);

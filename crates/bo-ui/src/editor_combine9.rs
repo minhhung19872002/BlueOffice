@@ -568,7 +568,7 @@ impl EditorWindow {
                 );
                 let name = self.r.doc_tab_name(active).unwrap_or_default().to_owned();
                 let modified = self.r.view().is_some_and(crate::ReaderView::modified);
-                let label = if modified { format!("{name}*") } else { name };
+                let label = if modified { format!("{name} *") } else { name };
                 p.text(
                     &label,
                     r[0] + (8.0 * scale).round(),

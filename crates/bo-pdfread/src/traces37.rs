@@ -52,6 +52,23 @@ fn loses(was: &Object, now: &Object, fresh: &HashSet<ObjectId>, deep: usize) -> 
     }
 }
 
+/// The same for what is seen on a page: its content, its comments and fields.
+fn shown_loses(was: &Object, now: &Object, fresh: &HashSet<ObjectId>) -> bool {
+    match (was, now) {
+        (Object::Dictionary(a), Object::Dictionary(b)) if a.has_type(b"Page") => {
+            [b"Contents".as_slice(), b"Annots"].iter().any(|k| {
+                let entry = |d: &Dictionary| d.get(k).cloned().unwrap_or(Object::Null);
+                loses(&entry(a), &entry(b), fresh, DEPTH)
+            })
+        }
+        (Object::Dictionary(a), _) => a.has(b"Rect") && loses(was, now, fresh, DEPTH),
+        (Object::Stream(a), _) => !a.dict.has_type(b"Metadata") && loses(was, now, fresh, DEPTH),
+        // A list of comments or of contents.
+        (Object::Array(_), _) => loses(was, now, fresh, DEPTH),
+        _ => false,
+    }
+}
+
 /// Every object `o` refers to.
 fn refs(o: &Object, out: &mut Vec<ObjectId>) {
     match o {
@@ -64,21 +81,23 @@ fn refs(o: &Object, out: &mut Vec<ObjectId>) {
 }
 
 impl PdfDocument {
-    /// Look at what a finished step took out of the file.
-    pub(super) fn note_lost(&mut self, step: &Step) {
+    /// Look at what a finished step took out of the file; whether a page showed it.
+    pub(super) fn note_lost(&mut self, step: &Step) -> bool {
+        let mut shown = false;
         let e = &mut self.edit;
         e.fresh
             .extend(step.before.iter().filter(|b| b.1.is_none()).map(|b| b.0));
-        if e.lost {
-            return;
+        for (id, was) in &step.before {
+            let Some(was) = was.as_ref().filter(|_| !e.fresh.contains(id)) else {
+                continue;
+            };
+            let now = self.doc.objects.get(id).unwrap_or(&Object::Null);
+            if !e.lost {
+                e.lost = loses(was, now, &e.fresh, DEPTH);
+            }
+            shown = shown || shown_loses(was, now, &e.fresh);
         }
-        e.lost = step.before.iter().any(|(id, was)| {
-            !e.fresh.contains(id)
-                && was.as_ref().is_some_and(|was| {
-                    let now = self.doc.objects.get(id).unwrap_or(&Object::Null);
-                    loses(was, now, &e.fresh, DEPTH)
-                })
-        });
+        shown
     }
 
     /// Whether the next save writes the file anew because something was taken out of it.
@@ -137,6 +156,33 @@ impl PdfDocument {
             gone.remove(&f.widget);
         }
         gone
+    }
+
+    /// Whether pictures of the pages in the file show what was taken out.
+    pub(super) fn old_thumbs(&self) -> bool {
+        self.edit.seen || self.edit.undo.iter().any(|s| s.shown)
+    }
+
+    /// After a save such pictures do not come back, by a later save or by Undo.
+    pub(super) fn forget_thumbs(&mut self) {
+        if !self.old_thumbs() {
+            return;
+        }
+        for p in &self.pages {
+            if let Ok(d) = self.doc.get_dictionary_mut(p.id) {
+                d.remove(b"Thumb");
+            }
+        }
+        let e = &mut self.edit;
+        for s in e.undo.iter_mut().chain(&mut e.redo) {
+            s.shown = false;
+            for (_, was) in &mut s.before {
+                if let Some(Object::Dictionary(d)) = was {
+                    d.remove(b"Thumb");
+                }
+            }
+        }
+        e.seen = false;
     }
 
     /// Pictures of the pages kept in the file (§12.3.4) show them as they were.

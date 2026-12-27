@@ -13,6 +13,23 @@ fn drawn(w: &mut EditorWindow) -> Vec<usize> {
 }
 
 #[test]
+fn a_chosen_page_has_a_band_behind_it() {
+    let mut w = window(4);
+    w.run("panel.pages", &Fixed);
+    let bands = |w: &mut EditorWindow| {
+        let mut r = crate::editor_tests::Rec::default();
+        w.paint(&mut r);
+        let c = bo_render::Rgba(112, 179, 230, 255);
+        r.rects.iter().filter(|(_, x)| *x == c).count()
+    };
+    assert_eq!(bands(&mut w), 0);
+    w.r.choose_thumbs31([1]);
+    assert_eq!(bands(&mut w), 1);
+    w.r.choose_thumbs31([0, 1]);
+    assert_eq!(bands(&mut w), 2);
+}
+
+#[test]
 fn only_the_turned_page_is_drawn_again() {
     let mut w = window(4);
     w.run("panel.pages", &Fixed);
@@ -51,4 +68,15 @@ fn what_needs_two_pages_is_grey_with_one() {
     assert!(ids.iter().all(|id| !one.r.enabled(id)));
     let two = window(2);
     assert!(ids.iter().all(|id| two.r.enabled(id)));
+}
+
+#[test]
+fn a_portfolio_is_made_from_the_convert_tab() {
+    let mut w = window(1);
+    w.show_tab(1, &Fixed);
+    w.paint(&mut crate::editor_tests::Rec::default());
+    w.run("conv.portfolio", &Fixed);
+    let rows = w.r.menu_commands26();
+    let commands: Vec<&str> = rows.iter().map(|r| r.1.as_str()).collect();
+    assert_eq!(commands, ["folio28.files", "folio28.blank"]);
 }

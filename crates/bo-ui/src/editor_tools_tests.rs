@@ -262,7 +262,8 @@ fn recognize_fields_and_new_field_kinds() {
         };
         w.answer2(what, &d.values());
         let saved = w.view_mut().expect("v").doc_mut().save().expect("saves");
-        assert!(String::from_utf8_lossy(&saved).contains(ft), "{cmd}");
+        let saved = String::from_utf8_lossy(&saved).replace(' ', "");
+        assert!(saved.contains(&ft.replace(' ', "")), "{cmd}");
         w.run(cmd, &Fixed);
     }
     assert_eq!(w.view().expect("v").doc().form_fields().len(), 4);

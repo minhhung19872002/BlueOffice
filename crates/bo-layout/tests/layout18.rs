@@ -1176,3 +1176,38 @@ fn cell_text_flows_around_its_objects() {
         assert!(near(body.0, object.2 + 40.0) && near(last.0, body.0 + 12.0));
     }
 }
+
+/// From compatibility mode 15 on the text of a header flows around its own objects, which are
+/// placed from the top of the space before as in the body (layout round 19).
+#[test]
+fn header_text_flows_around_its_objects() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (wrap, mode, x, y) in [
+        (Wrap::None, 14, 0.0, 20.0),
+        (Wrap::None, 15, 0.0, 20.0),
+        (Wrap::Square, 14, 0.0, 20.0),
+        (Wrap::Square, 15, 60.0, 20.0),
+        (Wrap::TopAndBottom, 14, 0.0, 20.0),
+        (Wrap::TopAndBottom, 15, 0.0, 44.0),
+    ] {
+        let object = text_box((0.0, 0.0), (60.0, 24.0), wrap, false);
+        let mut sec = Section::new(vec![plain("body")]);
+        sec.page.header = Twips(720);
+        sec.page.margin_top = Twips(2880);
+        sec.headers.default = Some(vec![spaced(para("head", vec![object]), 20.0, 0.0)]);
+        let doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(mode),
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let head = l.pages[0]
+            .lines
+            .iter()
+            .find(|l| l.fragments.iter().any(|f| f.text.starts_with("head")))
+            .unwrap();
+        assert!(near(shape(&l).2, 36.0), "{wrap:?} {mode}");
+        assert!(near(head.fragments[0].x, left + x), "{wrap:?} {mode}");
+        assert!(near(head.top, 36.0 + y), "{wrap:?} {mode} {}", head.top);
+    }
+}

@@ -5651,6 +5651,8 @@ mod tests {
             }
         }
         d.source = None;
+        // Read from the default fonts.
+        d.no_east_asian_default = false;
         // A new document is written in compatibility mode 15.
         if d.compat_mode == Some(15) {
             d.compat_mode = None;

@@ -431,9 +431,9 @@ fn body_pictures_are_marked_apart_from_header_pictures() {
 
 #[test]
 fn vertical_text_box_columns_stand_further_apart_than_lines() {
-    // Measured on the reference word processor: columns of a vertical text box are 2.6 %
-    // further apart than the same lines laid horizontally (several fonts and sizes).
-    let height = |vert: Option<&str>| {
+    // Measured on the reference word processor: the font's height grows by 3.26 % of its size
+    // in vertical text (four fonts of 10 to 22 pt), an exact line height does not.
+    let height = |vert: Option<&str>, spacing: Option<bo_model::LineSpacing>| {
         let mut fm = fonts();
         let RunContent::Image(mut img) = text_box(
             Some(Anchor {
@@ -455,6 +455,14 @@ fn vertical_text_box_columns_stand_further_apart_than_lines() {
                 ..Default::default()
             })
         });
+        for b in img.shape.as_mut().unwrap().text.iter_mut().flatten() {
+            if let bo_model::Block::Paragraph(p) = b {
+                p.props.line_spacing = spacing;
+                for r in &mut p.runs {
+                    r.props.size = Some(bo_model::HalfPoints(44));
+                }
+            }
+        }
         let d = doc(vec![para(vec![Run {
             props: RunProps::default(),
             content: vec![RunContent::Image(img)],
@@ -467,8 +475,10 @@ fn vertical_text_box_columns_stand_further_apart_than_lines() {
             .unwrap()
             .height
     };
-    let (flat, up) = (height(None), height(Some("vert")));
-    assert!((up / flat - 1.026).abs() < 0.001, "{flat} {up}");
+    let (flat, up) = (height(None, None), height(Some("vert"), None));
+    assert!((up - flat - 0.717).abs() < 0.01, "{flat} {up}");
+    let exact = Some(bo_model::LineSpacing::Exact(bo_model::Twips(600)));
+    assert!((height(Some("vert"), exact) - 30.0).abs() < 0.01);
 }
 
 #[test]

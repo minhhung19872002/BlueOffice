@@ -1025,7 +1025,7 @@ impl PdfDocument {
             }
             if let Some(g) = names[usize::from(code)]
                 .as_deref()
-                .and_then(|n| face.glyph_index_by_name(n))
+                .and_then(|n| crate::font::face_named(&face, n))
             {
                 out.insert(g.0);
                 found = true;

@@ -295,6 +295,7 @@ pub fn measure_cell(
         .or_else(|| wb.styles.fonts.first())
         .cloned()
         .unwrap_or_default();
+    let own = font.clone();
     let size = font.size.unwrap_or(11.0);
     let name = font.name.unwrap_or_else(|| "Calibri".into());
     let face = fonts.resolve(&name, font.bold, font.italic);
@@ -325,14 +326,22 @@ pub fn measure_cell(
     if lines.is_empty() {
         lines.push(String::new());
     }
-    let w = lines.iter().map(|l| measure(l)).fold(0.0, f64::max);
-    let line_h = face.map_or(size * 1.3, |face| {
+    let mut w = lines.iter().map(|l| measure(l)).fold(0.0, f64::max);
+    let mut line_h = face.map_or(size * 1.3, |face| {
         let info = fonts.info(face);
         let upem = f64::from(info.units_per_em.max(1));
         let units =
             i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap.max(0));
         f64::from(units) * size / upem
     });
+    // A turned line with fonts of its own: all its parts, as high as the largest one.
+    let runs = match rotation {
+        Some(r) if r != 255 => crate::rich::runs(cell, &text, &own),
+        _ => None,
+    };
+    if let Some(runs) = runs {
+        (w, line_h) = turned_parts(&runs, &text, fonts);
+    }
     let px = |pt: f64| (pt / PT_PER_PX).ceil() * PT_PER_PX;
     let h = line_h * lines.len() as f64;
     match rotation.and_then(rotation_degrees) {
@@ -343,6 +352,28 @@ pub fn measure_cell(
         }
         None => (w + pad + indent, px(h) + 2.0 * PT_PER_PX),
     }
+}
+
+/// Width of the parts of a line beside each other, and the height of the highest one, in points.
+fn turned_parts(runs: &[crate::rich::Run], text: &str, fonts: &mut FontManager) -> (f64, f64) {
+    let (mut width, mut height) = (0.0, 0.0_f64);
+    for run in runs {
+        let f = &run.font;
+        let size = f.size.unwrap_or(11.0);
+        let name = f.name.as_deref().unwrap_or("Calibri");
+        let part = text[run.range.clone()].replace('\n', " ");
+        let Some(face) = fonts.resolve(name, f.bold, f.italic) else {
+            width += part.chars().count() as f64 * size * 0.55;
+            height = height.max(run.full * 1.3);
+            continue;
+        };
+        width += f64::from(fonts.measure(face, &part, size as f32));
+        let info = fonts.info(face);
+        let units =
+            i32::from(info.ascender) - i32::from(info.descender) + i32::from(info.line_gap.max(0));
+        height = height.max(f64::from(units) * run.full / f64::from(info.units_per_em.max(1)));
+    }
+    (width, height)
 }
 
 /// Render the visible cells of sheet `sheet` into one display-list page whose
@@ -664,9 +695,18 @@ impl Renderer<'_> {
             p.cols.clone(),
             &mut self.cf,
         );
+        let mut leaning = Vec::new();
         for &(at, cell) in &cells {
             let rect = Self::screen_rect(p, self.geom.cell_rect(at.row, at.col));
-            if self.cell_fill(cell, rect) {
+            if self.leaning(cell, p.rtl).is_some() {
+                leaning.push((at, cell, rect));
+            } else if self.cell_fill(cell, rect) {
+                self.filled.insert((at.row, at.col));
+            }
+        }
+        // Over the cells beside them.
+        for (at, cell, rect) in leaning {
+            if self.leaning_fill(cell, rect, p.rtl) {
                 self.filled.insert((at.row, at.col));
             }
         }
@@ -1733,6 +1773,75 @@ impl Renderer<'_> {
         }
     }
 
+    /// How far to the right the top of `cell` stands from its bottom, for one point of height:
+    /// the sides of a cell with slanted text lean with it once the cell has a border (measured
+    /// black-box: §18.8.1 textRotation 1–89 and 91–179, any of the four borders; a fill alone
+    /// stays upright).
+    fn leaning(&self, cell: &Cell, rtl: bool) -> Option<f64> {
+        let xf = self.xf(cell)?;
+        let r = xf.alignment.as_ref()?.text_rotation?;
+        if !matches!(r, 1..=89 | 91..=179) {
+            return None;
+        }
+        let b = self.wb.styles.borders.get(xf.border_id as usize)?;
+        let drawn = |e: &BorderEdge| e.style.as_deref().is_some_and(|s| s != "none");
+        if ![&b.top, &b.bottom, &b.left, &b.right]
+            .into_iter()
+            .any(drawn)
+        {
+            return None;
+        }
+        let deg = rotation_degrees(if rtl { mirrored_rotation(r) } else { r })?;
+        Some(1.0 / deg.to_radians().tan())
+    }
+
+    /// The fill of a cell whose sides lean; `false`: it has none.
+    fn leaning_fill(&mut self, cell: &Cell, r: Rect, rtl: bool) -> bool {
+        let Some(shift) = self.leaning(cell, rtl).map(|k| k * r.h) else {
+            return false;
+        };
+        let start = self.out.len();
+        if !self.cell_fill(cell, r) {
+            return false;
+        }
+        // One colour: that of a pattern's ground or of the start of a gradient.
+        let color = self.out.drain(start..).find_map(|c| match c {
+            Command::FillRect { color, .. } => Some(color),
+            Command::Path { fill, .. } => match fill? {
+                Paint::Solid { color } => Some(color),
+                Paint::Linear { stops, .. } | Paint::Radial { stops, .. } => {
+                    stops.first().map(|s| s.color)
+                }
+            },
+            _ => None,
+        });
+        let Some(color) = color else { return false };
+        let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
+        self.out.push(Command::Path {
+            segs: vec![
+                PathSeg::M((x0 + shift) as f32, y0 as f32),
+                PathSeg::L((x1 + shift) as f32, y0 as f32),
+                PathSeg::L(x1 as f32, y1 as f32),
+                PathSeg::L(x0 as f32, y1 as f32),
+                PathSeg::Z,
+            ],
+            fill: Some(Paint::Solid { color }),
+            stroke: None,
+        });
+        true
+    }
+
+    /// Whether the top border of the cell under `at` stands beside it, that cell's sides leaning.
+    fn top_moved_below(&self, at: CellRef, rtl: bool) -> bool {
+        let below = self.ws.cells.get(&(at.row + 1, at.col));
+        below.is_some_and(|c| {
+            self.leaning(c, rtl).is_some()
+                && (self.xf(c))
+                    .and_then(|x| self.wb.styles.borders.get(x.border_id as usize))
+                    .is_some_and(|b| b.top.style.as_deref().is_some_and(|s| s != "none"))
+        })
+    }
+
     /// The left and right borders change sides where the columns run right to left; the
     /// diagonals stay as they are.
     fn cell_borders(&mut self, at: CellRef, cell: &Cell, r: Rect, rtl: bool) {
@@ -1741,9 +1850,19 @@ impl Renderer<'_> {
             return;
         };
         let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
+        let (xl, xr) = if rtl { (x1, x0) } else { (x0, x1) };
+        if let Some(shift) = self.leaning(cell, rtl).map(|k| k * r.h) {
+            self.edge(&b.top, x0 + shift, y0, x1 + shift, y0, false);
+            // The line between two such cells is the top of the lower one.
+            if !self.top_moved_below(at, rtl) {
+                self.edge(&b.bottom, x0, y1, x1, y1, false);
+            }
+            self.edge(&b.left, xl + shift, y0, xl, y1, true);
+            self.edge(&b.right, xr + shift, y0, xr, y1, true);
+            return;
+        }
         self.edge(&b.top, x0, y0, x1, y0, false);
         self.edge(&b.bottom, x0, y1, x1, y1, false);
-        let (xl, xr) = if rtl { (x1, x0) } else { (x0, x1) };
         // None where a text runs from one cell into the next.
         if !self.open.contains(&(at.row, at.col)) {
             self.edge(&b.left, xl, y0, xl, y1, true);
@@ -2186,10 +2305,13 @@ impl Renderer<'_> {
             let pad = 2.0 * PT_PER_PX;
             let v = align.vertical.as_deref();
             let text = fmt.text.replace('\n', " ");
+            let leaning = self.leaning(cell, p.rtl);
+            // The text of a leaning cell is cut at its top and bottom alone.
+            let beside = leaning.map_or(0.0, |k| (k * rect.h).abs());
             self.out.push(Command::PushClip {
-                x: f(rect.x),
+                x: f(rect.x - beside),
                 y: f(rect.y),
-                w: f(rect.w),
+                w: f(rect.w + 2.0 * beside),
                 h: f(rect.h),
             });
             if rot == 255 {
@@ -2238,8 +2360,29 @@ impl Renderer<'_> {
                     Some("center" | "justify" | "distributed") => Place::Center,
                     _ => Place::End,
                 };
-                let geo =
-                    RotatedLine::new(rect, w, ascent, descent, deg, place_h, place_v, pad, indent);
+                let slanted = deg.abs() > 0.5 && deg.abs() < 89.5;
+                let geo = if slanted && (self.opts.paper || leaning.is_some()) {
+                    // The height of the line as Windows has it, whatever the font says besides.
+                    let mut tall = |face: FaceId, size: f32| {
+                        let i = self.fonts.info(face);
+                        let of = |v: u16| {
+                            f64::from(v) * f64::from(size) / f64::from(i.units_per_em.max(1))
+                        };
+                        (of(i.win_ascent), of(i.win_descent))
+                    };
+                    let win = match &parts {
+                        Some(parts) => (parts.iter().map(|p| tall(p.face, p.size)))
+                            .fold((0.0_f64, 0.0_f64), |a, b| (a.0.max(b.0), a.1.max(b.1))),
+                        None => tall(face, size),
+                    };
+                    let (ascent, descent) = if win.0 > 0.0 { win } else { (ascent, descent) };
+                    let leaning = leaning.is_some();
+                    RotatedLine::slanted(
+                        rect, w, ascent, descent, deg, place_h, place_v, indent, leaning,
+                    )
+                } else {
+                    RotatedLine::new(rect, w, ascent, descent, deg, place_h, place_v, pad, indent)
+                };
                 // Counter-clockwise on screen (y down): x' = cos·x + sin·y, y' = −sin·x + cos·y.
                 self.out.push(Command::PushTransform {
                     m: geo.matrix().map(f),
@@ -2894,7 +3037,7 @@ mod general_fit_tests {
 mod tests {
     use super::*;
     use crate::geometry::SheetMetrics;
-    use bo_model::sheet::{Border, CellAlignment, Stylesheet};
+    use bo_model::sheet::{Border, CellAlignment, RowInfo, Stylesheet};
 
     fn fonts() -> FontManager {
         let mut fm = FontManager::new();
@@ -3646,6 +3789,80 @@ mod tests {
         };
         let (ww, hw) = size("Hello world", wrapped, 50.0);
         assert!(ww < w && hw > 1.8 * h - 3.0, "{ww} {hw} {h}");
+    }
+
+    /// Cells with borders and slanted text, and one with a fill alone (measured black-box:
+    /// b.xlsx printed; 60.48 pt high, 50.17 pt wide, Calibri 11).
+    // source: ECMA-376 Part 1, §18.8.1 textRotation
+    #[test]
+    fn cells_with_borders_lean_with_their_slanted_text() {
+        let mut fm = fonts();
+        if fm.is_empty() {
+            return;
+        }
+        for (rotation, bordered, dx) in [
+            (45, true, 60.5),
+            (30, true, 104.8),
+            (105, true, -225.8),
+            (45, false, 0.0),
+        ] {
+            let mut wb = workbook();
+            let fill_id = wb.styles.add_fill(Fill::solid("FFFF00"));
+            let line = |on: bool| BorderEdge {
+                style: on.then(|| "thin".into()),
+                color: None,
+            };
+            let border_id = wb.styles.add_border(Border {
+                top: line(bordered),
+                bottom: line(bordered),
+                left: line(bordered),
+                right: line(bordered),
+                ..Border::default()
+            });
+            let xf = wb.styles.add_xf(CellXf {
+                fill_id,
+                border_id,
+                alignment: Some(CellAlignment {
+                    text_rotation: Some(rotation),
+                    ..CellAlignment::default()
+                }),
+                ..CellXf::default()
+            });
+            let ws = &mut wb.sheets[0];
+            ws.cells.clear();
+            let cell = Cell::new(CellValue::Text("Text3".into())).with_style(xf);
+            ws.cells.insert((0, 5), cell);
+            ws.rows.insert(
+                0,
+                RowInfo {
+                    height: Some(60.5),
+                    custom_height: true,
+                    ..RowInfo::default()
+                },
+            );
+            let geom = SheetGeometry::new(&wb.sheets[0], &wb.styles, &mut fm);
+            let vp = Viewport::new(600.0, 200.0);
+            let opts = RenderOptions::default();
+            let page = render_viewport(&wb, 0, &geom, &vp, &opts, &mut fm);
+            let lean = page.commands.iter().find_map(|c| match c {
+                Command::Path { segs, .. } if segs.len() == 5 => match (&segs[0], &segs[3]) {
+                    (PathSeg::M(x0, _), PathSeg::L(x1, _)) => Some(f64::from(x0 - x1)),
+                    _ => None,
+                },
+                _ => None,
+            });
+            assert_eq!(lean.is_some(), bordered, "{rotation}");
+            assert!(
+                (lean.unwrap_or(0.0) - dx).abs() < 1.0,
+                "{rotation}: {lean:?}"
+            );
+            let sides = page.commands.iter().filter(|c| {
+                matches!(c, Command::Line { x1, x2, y1, y2, .. }
+                    if (y1 - y2).abs() > 50.0 && f64::from(x1 - x2 ) - dx < 1.0
+                        && (x1 - x2).abs() > 1.0)
+            });
+            assert_eq!(sides.count(), if bordered { 2 } else { 0 }, "{rotation}");
+        }
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use super::super::tests::{button, reader, texts, Folder};
+use crate::editor_form8::Val;
 use crate::reader_tests::Fixed;
 use crate::{Input, Key, Mods, ReaderWindow};
 
@@ -68,4 +69,28 @@ fn words_on_a_hidden_layer_are_found_and_the_layer_is_offered() {
     assert!(v.selection().is_some());
     assert!(v.doc().layers().iter().all(|l| l.on));
     assert_eq!(marked(&w), [true]);
+}
+
+#[test]
+fn not_to_be_asked_again_is_kept() {
+    let folder = Folder::new("veil38");
+    let mut w = reader(sample(), &folder);
+    let ask = |w: &mut ReaderWindow| {
+        let v = w.view_mut().expect("view");
+        v.find_start("giraffe", false, false);
+        w.ask_veiled37();
+        asked(w)
+    };
+    assert!(ask(&mut w));
+    let (form, _) = w.ids25.dlg.last_mut().expect("asks");
+    form.set("never", Val::Pick(1));
+    button(&mut w, "cancel");
+    let kept = w.take_requests().into_iter().find_map(|r| match r {
+        crate::ReaderRequest::SavePreferences(t) => Some(t),
+        _ => None,
+    });
+    let kept = kept.expect("kept");
+    let mut w = reader(sample(), &folder);
+    w.set_preferences(&kept);
+    assert!(!ask(&mut w));
 }

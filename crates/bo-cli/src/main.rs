@@ -1372,7 +1372,7 @@ fn run_convert(
     let data: Vec<u8> = match (loaded, to) {
         (Loaded::Document { doc, .. }, "pdf") => {
             let mut engine = doc_engine();
-            engine.load(doc, &name)?;
+            engine.load_file(doc, &name)?;
             // Like a print, the export refreshes SEQ, REF, PAGEREF… (not tables of
             // contents), as the reference word processor's PDF export does.
             engine.command(bo_engine::Command::UpdateFields {

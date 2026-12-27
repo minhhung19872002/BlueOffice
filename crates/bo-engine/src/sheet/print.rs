@@ -419,48 +419,24 @@ fn print_areas(
         }
     }
     let mut r = ws.used_range();
-    // Charts, slicers and timelines: the cells under their anchors.
-    let frames = ws
-        .charts
-        .iter()
-        .filter(|c| c.in_group.is_none())
-        .map(|c| {
-            (
-                c.from,
-                c.to.map_or(CellRef::new(c.from.row + 15, c.from.col + 8), |t| {
-                    // The cell its edge is in, when it reaches into it.
-                    CellRef::new(
-                        t.row + u32::from(c.to_off.1 > 0),
-                        t.col + u32::from(c.to_off.0 > 0),
-                    )
-                }),
+    // Charts, slicers and timelines: the cells under their anchors. An edge exactly between two
+    // cells is in the second one (measured black-box: a chart that ends with column J needs the
+    // page of K, one 0.6 pt narrower does not).
+    let charts = ws.charts.iter().filter(|c| c.in_group.is_none());
+    let frames = (charts.map(|c| (c.from, c.to, (14, 7))))
+        .chain((ws.slicers.iter()).map(|s| (s.from, s.to, (9, 1))))
+        .chain((ws.timelines.iter()).map(|t| (t.from, t.to, (6, 5))))
+        .map(|(from, to, (rows, cols))| {
+            let to = to.unwrap_or(CellRef::new(from.row + rows, from.col + cols));
+            CellRange::new(
+                from,
+                CellRef::new(to.row.max(from.row), to.col.max(from.col)),
             )
-        })
-        .chain(ws.slicers.iter().map(|s| {
-            (
-                s.from,
-                s.to.unwrap_or(CellRef::new(s.from.row + 10, s.from.col + 2)),
-            )
-        }))
-        .chain(ws.timelines.iter().map(|t| {
-            (
-                t.from,
-                t.to.unwrap_or(CellRef::new(t.from.row + 7, t.from.col + 6)),
-            )
-        }));
-    let frames = frames.map(|(from, to)| {
-        CellRange::new(
-            from,
-            CellRef::new(
-                to.row.saturating_sub(1).max(from.row),
-                to.col.saturating_sub(1).max(from.col),
-            ),
-        )
-    });
+        });
     // Shapes and pictures: the cells they lie on, even in part (§20.5.2.33 twoCellAnchor).
     let shapes = ws.shape_groups.iter().filter(|s| !s.hidden).map(|s| {
         let b = bo_sheet::shapes::shape_box(s, geom);
-        let end = |from: f64, size: f64| (from + size - 0.01).max(from);
+        let end = |from: f64, size: f64| from + size.max(0.0) + 0.01;
         CellRange::new(
             CellRef::new(geom.rows.index_at(b.y), geom.cols.index_at(b.x)),
             CellRef::new(

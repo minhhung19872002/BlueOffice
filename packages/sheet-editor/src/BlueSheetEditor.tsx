@@ -3465,6 +3465,20 @@ function SheetEditorInner({
     async (choice: PasteChoice): Promise<void> => {
       if (!host) return;
       const r = rangeOf(selection);
+      if (choice.kind === 'picture' || choice.kind === 'linkedPicture') {
+        const shown = await host.exec<{ index: number } | null>({
+          cmd: 'pastePicture',
+          sheet,
+          row: r.r0,
+          col: r.c0,
+          linked: choice.kind === 'linkedPicture',
+          name: t('sheetEditor.shapeTools.picture'),
+        });
+        if (!shown) setStatus(t('sheetEditor.pasteSpecial.empty'));
+        await refreshInfo();
+        if (shown) selectShapes([shown.index]);
+        return;
+      }
       const got = await pasteChoice(host, choice, {
         sheet,
         row: r.r0,
@@ -3478,11 +3492,14 @@ function SheetEditorInner({
       setSelection(span({ row: got.r0, col: got.c0 }, { row: got.r1, col: got.c1 }));
       await refreshInfo();
     },
-    [host, selection, sheet, refreshInfo, t],
+    [host, selection, sheet, refreshInfo, selectShapes, t],
   );
 
   // They change with the selection and the scroll position; the commands are built once.
   const [gridLink] = useState(() => new GridLink());
+  /** Find and Replace beside the sheet, and what it looks for. */
+  const [finding, setFinding] = useState<{ replace: boolean } | null>(null);
+  const [findMemory] = useState(() => new FindMemory());
   const [functionLink] = useState(() => new FunctionLink());
   useEffect(() => {
     gridLink.attach({
@@ -3493,23 +3510,6 @@ function SheetEditorInner({
     });
   });
 
-  /** Paste our own copied cells, then offer the other paste modes. */
-  const ownPaste = useCallback(async (): Promise<boolean> => {
-    if (!host) return false;
-    const r = rangeOf(selection);
-  /** Find and Replace beside the sheet, and what it looks for. */
-  const [finding, setFinding] = useState<{ replace: boolean } | null>(null);
-  const [findMemory] = useState(() => new FindMemory());
-    const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
-    const res = await host.exec<{ range: SheetRange } | null>(sheetPasteCommand('all', base));
-    if (!res) return false;
-    const sel = span(
-      { row: res.range.r0, col: res.range.c0 },
-      { row: res.range.r1, col: res.range.c1 },
-    );
-    setSelection(sel);
-    await refreshInfo();
-    setPasteUi(lastCut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
   /** Where Find starts; several selected cells are searched alone. */
   const findPlace = useMemo(() => {
     const r = rangeOf(shownSelection(selection, merges));
@@ -3565,6 +3565,20 @@ function SheetEditorInner({
     });
   });
 
+  /** Paste our own copied cells, then offer the other paste modes. */
+  const ownPaste = useCallback(async (): Promise<boolean> => {
+    if (!host) return false;
+    const r = rangeOf(selection);
+    const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
+    const res = await host.exec<{ range: SheetRange } | null>(sheetPasteCommand('all', base));
+    if (!res) return false;
+    const sel = span(
+      { row: res.range.r0, col: res.range.c0 },
+      { row: res.range.r1, col: res.range.c1 },
+    );
+    setSelection(sel);
+    await refreshInfo();
+    setPasteUi(lastCut ? null : (old) => ({ n: (old?.n ?? 0) + 1, mode: 'all', base, sel }));
     // Cut cells move once: their mark ends with the paste (copied ones stay marked).
     if (lastCut) setCopyMark(null);
     return true;
@@ -5980,6 +5994,7 @@ function SheetEditorInner({
   }, [
     i18n,
     gridLink,
+    findMemory,
     functionLink,
     onLanguageChange,
     leaving,
@@ -5994,7 +6009,6 @@ function SheetEditorInner({
     shapePictures,
     wordArtHub,
     barShown,
-    findMemory,
     clearShape,
     selectShapes,
     shapeKey,
@@ -11735,6 +11749,7 @@ function SheetEditorInner({
             setFinding(null);
             focusInput();
           }}
+          onSelect={showFound}
         />
       )}
       {dialog?.kind === 'goto' && (
@@ -11749,7 +11764,6 @@ function SheetEditorInner({
             select(span({ row: g.r0, col: g.c0 }, { row: g.r1, col: g.c1 }));
           }}
         />
-          onSelect={showFound}
       )}
       {dialog?.kind === 'message' && (
         <MessageDialog title={dialog.title} message={dialog.message} onClose={common.onClose} />

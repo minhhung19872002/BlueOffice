@@ -217,6 +217,7 @@ export const SHEET_COMMAND_KINDS: Readonly<Record<SheetCommand['cmd'], SheetComm
   protectWorkbook: 'edit',
   protectedRanges: 'read',
   protection: 'read',
+  pastePicture: 'edit',
   putDrawing: 'edit',
   queryDelete: 'edit',
   queryProperties: 'edit',

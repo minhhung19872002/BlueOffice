@@ -20047,6 +20047,10 @@
         "goConstants": "Hằng số",
         "goFormulas": "Công thức",
         "goToSpecial": "Đi tới đặc biệt…",
+        "pasteLinkedPicture": "Hình ảnh liên kết",
+        "pastePicture": "Hình ảnh",
+        "pasteMergeRules": "Gộp định dạng có điều kiện",
+        "pasteSource": "Giữ định dạng nguồn",
         "pasteLink": "Liên kết tới ô",
         "pasteFormats": "Định dạng",
         "pasteValuesFormats": "Giá trị và định dạng",
@@ -23981,11 +23985,12 @@
         "formats": "Định &dạng",
         "comments": "G&hi chú và bình luận",
         "validation": "&Xác thực dữ liệu",
+        "sourceTheme": "Tất cả th&eo chủ đề nguồn",
         "noBorders": "Tất cả trừ &viền",
         "widths": "Độ &rộng cột",
         "formulasNumbers": "Công thức và định dạng số",
         "valuesNumbers": "Giá trị và định dạng số",
-        "valuesFormats": "Giá trị và mọi định dạng"
+        "mergeRules": "Tất cả, &gộp định dạng có điều kiện"
       },
       "operations": {
         "none": "&Không",

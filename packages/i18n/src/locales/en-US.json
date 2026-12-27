@@ -20047,6 +20047,10 @@
         "goConstants": "Constants",
         "goFormulas": "Formulas",
         "goToSpecial": "Go to special…",
+        "pasteLinkedPicture": "Linked picture",
+        "pastePicture": "Picture",
+        "pasteMergeRules": "Merge conditional formats",
+        "pasteSource": "Keep source formatting",
         "pasteLink": "Link to the cells",
         "pasteFormats": "Formats",
         "pasteValuesFormats": "Values and formats",
@@ -23981,11 +23985,12 @@
         "formats": "Forma&ts",
         "comments": "&Notes and comments",
         "validation": "Data validatio&n",
+        "sourceTheme": "Everything with the source t&heme",
         "noBorders": "Everything but borde&rs",
         "widths": "Column &widths",
         "formulasNumbers": "Formulas and number formats",
         "valuesNumbers": "Values and number formats",
-        "valuesFormats": "Values and all formats"
+        "mergeRules": "Everything, conditional formats mer&ged"
       },
       "operations": {
         "none": "N&one",

@@ -1631,8 +1631,20 @@ export type SheetCommand =
       colWidths?: boolean;
       /** Paste without cell borders. */
       noBorders?: boolean;
+      /** The conditional formats of the target stay beside those of the copied cells. */
+      mergeRules?: boolean;
       /** Paste Special › Operation with the destination cells. */
       operation?: 'none' | 'add' | 'subtract' | 'multiply' | 'divide';
+    }
+  | {
+      /** The copied cells as a picture: `{ index }`, `null` without copied cells. */
+      cmd: 'pastePicture';
+      sheet: number;
+      row: number;
+      col: number;
+      /** The picture shows the cells as they are later too. */
+      linked?: boolean;
+      name?: string;
     }
   | { cmd: 'pageSetup'; sheet: number }
   | { cmd: 'pivotSource'; sheet: number; range: SheetRange }

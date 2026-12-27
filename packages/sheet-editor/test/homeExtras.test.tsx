@@ -26,6 +26,9 @@ describe('Paste Special', () => {
       { cmd: 'paste', mode: 'values', operation: 'add', skipBlanks: true },
       { cmd: 'pasteAspect', aspect: 'numberFormats' },
     ]);
+    expect(pasteCommands({ kind: 'mergeRules' }, base)).toMatchObject([
+      { cmd: 'paste', mode: 'all', mergeRules: true },
+    ]);
     // Formats are not calculated with.
     expect(pasteCommands({ kind: 'formats', operation: 'add' }, base)[0]).not.toHaveProperty(
       'operation',
@@ -127,9 +130,6 @@ describe('Find and Replace', () => {
     await screen.findByTestId('find-notice');
     expect(calls[0]).toMatchObject({ cmd: 'replaceCells', with: 'b' });
   });
-});
-
-describe('Go To Special', () => {
 
   it('looks in the selected cells only, and keeps what was typed for the next time', async () => {
     const memory = new FindMemory();
@@ -144,6 +144,9 @@ describe('Go To Special', () => {
     open([], false, [], memory);
     expect((screen.getByTestId('find-query') as HTMLInputElement).value).toBe('x');
   });
+});
+
+describe('Go To Special', () => {
   it('asks for the kinds of result of formulas only', async () => {
     const onOk = vi.fn();
     wrap(<GoToSpecialDialog onClose={vi.fn()} onOk={onOk} />);

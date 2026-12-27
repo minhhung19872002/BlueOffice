@@ -209,6 +209,26 @@ pub struct Clip {
     pub notes: Vec<bo_model::sheet::Comment>,
 }
 
+impl Clip {
+    /// The rules of the copied cells, going to `to` of `sheet`.
+    pub(super) fn rules_to(
+        &self,
+        sheet: usize,
+        to: CellRange,
+        transpose: bool,
+        cut: bool,
+    ) -> bo_sheet::rule_copy::RuleCopy {
+        bo_sheet::rule_copy::RuleCopy {
+            from_sheet: self.sheet,
+            from: self.range,
+            to_sheet: sheet,
+            to,
+            transpose,
+            cut,
+        }
+    }
+}
+
 /// A cell address in any sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct At {
@@ -1599,10 +1619,28 @@ pub enum SheetCommand {
         /// Paste without cell borders (§18.8.4 border).
         #[serde(default)]
         no_borders: bool,
-
+        /// The conditional formats of the target stay and those of the copied cells join them.
+        #[serde(default)]
+        merge_rules: bool,
         /// Arithmetic with the destination (Paste Special › Operation).
         #[serde(default)]
         operation: super::paste_arith::PasteOp,
+    },
+    /// Pastes the copied cells as a picture over the cells: `{ index }`, `null` without
+    /// copied cells.
+    PastePicture {
+        /// 0-based sheet index of the destination.
+        sheet: usize,
+        /// Row of the picture's corner (0-based).
+        row: u32,
+        /// Column of the picture's corner (0-based).
+        col: u32,
+        /// The picture shows the cells as they are later too.
+        #[serde(default)]
+        linked: bool,
+        /// Name without its number (`Picture`).
+        #[serde(default)]
+        name: String,
     },
     /// Page setup of a sheet (orientation, paper, scale, margins, print area).
     PageSetup {
@@ -3524,6 +3562,7 @@ impl SheetEngine {
             | C::UngroupShapes { sheet, .. }
             | C::SetShapeProps { sheet, .. }
             | C::PutDrawing { sheet, .. }
+            | C::PastePicture { sheet, .. }
             | C::DeleteShape { sheet, .. }
             | C::SetNote { sheet, .. }
             | C::ClearComments { sheet, .. }
@@ -4619,9 +4658,20 @@ impl SheetEngine {
                 Ok(json!({ "ok": true }))
             }),
             C::PaintFormat { sheet, from, to } => self.edit(sheet, Recalc::No, |wb, _| {
-                bo_sheet::style::copy_formats(wb, sheet, from.range(), to.range())
-                    .then_some(json!({ "ok": true }))
-                    .ok_or_else(|| bad("range too large"))
+                let (from, to) = (from.range(), to.range());
+                if !bo_sheet::style::copy_formats(wb, sheet, from, to) {
+                    return Err(bad("range too large"));
+                }
+                bo_sheet::rule_copy::RuleCopy {
+                    from_sheet: sheet,
+                    from,
+                    to_sheet: sheet,
+                    to,
+                    transpose: false,
+                    cut: false,
+                }
+                .conditional_formats(wb, false);
+                Ok(json!({ "ok": true }))
             }),
             C::Resize {
                 sheet,
@@ -6024,6 +6074,13 @@ impl SheetEngine {
                 image.as_deref(),
                 &name,
             ),
+            C::PastePicture {
+                sheet,
+                row,
+                col,
+                linked,
+                name,
+            } => self.paste_picture(sheet, CellRef::new(row, col), linked, &name),
             C::DeleteShape { sheet, index } => self.delete_shapes(sheet, picks(&[index], &[])),
             C::DrawingOrder {
                 sheet,
@@ -6157,9 +6214,12 @@ impl SheetEngine {
                 range,
                 col_widths,
                 no_borders,
+                merge_rules,
                 operation,
             } => {
-                let extras = self.paste_extras(sheet, col, transpose, col_widths, no_borders)?;
+                let mut extras =
+                    self.paste_extras(sheet, col, transpose, col_widths, no_borders)?;
+                extras.merge_rules = merge_rules;
                 self.paste(
                     sheet,
                     row,
@@ -7254,6 +7314,14 @@ impl SheetEngine {
                     transpose,
                     skip_blanks,
                 );
+            }
+            // Formats include the conditional ones, everything also the validation rules.
+            if remerge {
+                let rules = clip.rules_to(sheet, target, transpose, cut);
+                rules.conditional_formats(wb, extras.merge_rules);
+                if mode == PasteMode::All {
+                    rules.validation(wb);
+                }
             }
             super::paste_opts::apply(wb, sheet, target, extras);
             Ok(json!({ "range": Rng::of(target) }))

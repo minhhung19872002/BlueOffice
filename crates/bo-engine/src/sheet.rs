@@ -25,6 +25,7 @@ use std::sync::Arc;
 mod analysis_cmd;
 mod audit_cmd;
 mod autosum_cmd;
+mod camera_cmd;
 mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
@@ -4766,6 +4767,7 @@ impl SheetEngine {
     /// Display list of the visible part of a sheet.
     pub fn render(&mut self, req: &ViewRequest) -> Result<PageList> {
         self.refresh_drawings();
+        let drawings = self.live_drawings();
         self.geometry(req.sheet)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
@@ -4776,7 +4778,7 @@ impl SheetEngine {
         let opts = RenderOptions {
             locale: self.locale,
             now: self.live.now(),
-            drawings: self.drawings.clone(),
+            drawings,
             images: self.web_images.states(),
             backdrop: look_cmd::backdrop(wb, req.sheet),
             ..RenderOptions::default()
@@ -4801,6 +4803,7 @@ impl SheetEngine {
         style: impl FnOnce(&mut RenderOptions),
     ) -> Result<PageList> {
         self.refresh_drawings();
+        let drawings = self.live_drawings();
         self.geometry(sheet)?;
         let wb = self.wb.as_deref().ok_or(EngineError::NoDocument)?;
         let geom = self
@@ -4811,7 +4814,7 @@ impl SheetEngine {
         let mut opts = RenderOptions {
             locale: self.locale,
             now: self.live.now(),
-            drawings: self.drawings.clone(),
+            drawings,
             images: self.web_images.states(),
             ..RenderOptions::default()
         };
@@ -5782,6 +5785,7 @@ impl SheetEngine {
     fn save_shown(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
         let locale = self.locale;
         if matches!(format, "xlsx" | "xml") {
+            self.store_linked_pictures();
             if let Some(wb) = self.wb.as_deref_mut() {
                 if wb
                     .sheets

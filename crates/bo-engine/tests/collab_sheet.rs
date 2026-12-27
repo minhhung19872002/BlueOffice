@@ -627,6 +627,34 @@ fn an_own_view_does_not_sort_the_cells_of_everybody() {
     assert_eq!(a.input_at(0, 0, 0), "a");
 }
 
+#[test]
+fn cells_of_another_workbook_reach_everybody() {
+    let mut src = SheetEngine::new();
+    src.set_locale("en-US");
+    src.new_workbook("source.xlsx").unwrap();
+    src.add_sheet(Some("Rates")).unwrap();
+    src.set_input(1, 0, 0, "7").unwrap();
+    src.set_input(0, 0, 0, "=Rates!$A$1*2").unwrap();
+    src.set_input(0, 0, 1, "=A1+1").unwrap();
+    let copy = r#"{"cmd":"copy","sheet":0,"range":{"r0":0,"c0":0,"r1":0,"c1":1}}"#;
+    src.exec_json(copy).unwrap();
+    let out = src
+        .exec_json(r#"{"cmd":"clipData","name":"source.xlsx"}"#)
+        .unwrap();
+    let data = serde_json::from_str::<serde_json::Value>(&out).unwrap()["data"].clone();
+
+    let (mut a, mut b) = pair(&[(0, 0, "1")]);
+    let take = serde_json::json!({ "cmd": "takeClip", "data": data });
+    a.engine.exec_json(&take.to_string()).unwrap();
+    a.exec(r#"{"cmd":"paste","sheet":0,"row":2,"col":2,"mode":"all"}"#);
+    settle(&mut a, &mut b);
+    assert_eq!(a.engine.cell(0, 2, 3).unwrap().display, "15");
+    assert_eq!(a.view(), b.view());
+    let links = |p: &Peer| p.engine.workbook().unwrap().external_links.clone();
+    assert_eq!(links(&b).len(), 1);
+    assert_eq!(links(&a), links(&b));
+}
+
 // ECMA-376 Part 1, §18.3.1.40: a shared formula of the opened file while two people edit.
 #[test]
 fn a_shared_formula_converges() {

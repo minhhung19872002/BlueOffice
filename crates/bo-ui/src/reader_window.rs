@@ -355,6 +355,13 @@ pub enum ReaderRequest {
         /// Its user or owner password.
         password: String,
     },
+    /// Open the state a file had before its last save, which is damaged.
+    OpenEarlier {
+        /// The file.
+        path: std::path::PathBuf,
+        /// Its password (empty: none).
+        password: String,
+    },
     /// Open a PDF made in memory (converted, new blank) in a new tab without a file yet.
     OpenDocument {
         /// Tab name.
@@ -1196,7 +1203,8 @@ impl ReaderWindow {
         if self.requests.iter().any(ReaderRequest::reads_document) {
             self.commit_typed20();
         }
-        std::mem::take(&mut self.requests)
+        let requests = std::mem::take(&mut self.requests);
+        self.ask_name36(requests)
     }
 
     /// Pointer shape: `3` arrow, `4` text, `5` link hand, `6` move.
@@ -1255,6 +1263,7 @@ impl ReaderWindow {
                 .file_name()
                 .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
             t.path = Some(path);
+            t.view.doc_mut().set_recovered(false);
         }
     }
 

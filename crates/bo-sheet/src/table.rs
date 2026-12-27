@@ -242,7 +242,7 @@ pub fn create_table(
 }
 
 /// A table or defined name other than table `except` (sheet, index) uses `name`.
-pub(crate) fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
+pub fn name_taken(wb: &Workbook, name: &str, except: Option<(usize, usize)>) -> bool {
     let lower = name.to_lowercase();
     wb.sheets.iter().enumerate().any(|(si, s)| {
         s.tables
@@ -609,7 +609,7 @@ fn write_totals(ws: &mut Worksheet, ti: usize) {
 }
 
 /// Keep the table's `autoFilter/@ref` on its header and data rows (§18.3.1.2).
-fn sync_filter(t: &mut Table) {
+pub(crate) fn sync_filter(t: &mut Table) {
     let last = t.range.last.row - u32::from(has_totals(t));
     let r = CellRange::new(t.range.first, CellRef::new(last, t.range.last.col));
     let Some(af) = t.auto_filter.as_mut() else {

@@ -454,6 +454,18 @@ impl Session {
         if let Some(end) = self.selected_object().map(|s| s.ordered().1) {
             self.selection = Selection::caret(end);
         }
+        // The anchor stands before the word it is drawn over: it would cut the word in two for
+        // the spelling check and for a search.
+        if self.selection.is_collapsed() {
+            let word = self.word_at(self.selection.focus);
+            let text = self.para_text(word.anchor.para).unwrap_or_default();
+            let inside = text.get(word.anchor.offset..word.focus.offset);
+            if inside.is_some_and(|w| w.chars().any(char::is_alphanumeric))
+                && self.selection.focus.offset < word.focus.offset
+            {
+                self.selection = Selection::caret(word.anchor);
+            }
+        }
         self.edit(|tx, sel| {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
@@ -536,6 +548,20 @@ mod tests {
         // Setting it was one step.
         s.undo();
         assert_ne!(fill(&mut s, "star5", false), Some(red));
+    }
+
+    #[test]
+    fn a_shape_is_anchored_before_the_word_not_in_it() {
+        for (caret, anchor) in [(6, 4), (4, 4), (8, 4), (9, 9), (3, 3), (0, 0)] {
+            let mut s = session("Xin chào");
+            s.set_selection(Selection::caret(Pos::new(0, caret)));
+            let spec = ShapeSpec {
+                preset: "rect".into(),
+                text_box: false,
+            };
+            let placed = s.insert_shape(&spec, 635_000, 635_000).unwrap();
+            assert_eq!(placed, (0, anchor), "caret {caret}");
+        }
     }
 
     #[test]

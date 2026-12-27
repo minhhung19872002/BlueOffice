@@ -8,11 +8,13 @@
 //! * [`geometry`] — column widths / row heights, offsets, hidden, merges, hit-testing.
 #![forbid(unsafe_code)]
 
+pub mod across;
 pub mod advfilter;
 pub mod analysis;
 pub mod band;
 pub mod calc;
 pub mod calcopts;
+pub mod camera;
 pub mod cell_format;
 pub mod cell_image;
 pub mod cell_layout;
@@ -47,6 +49,7 @@ pub mod own_view;
 pub mod pivot;
 pub mod render;
 pub mod rowcol;
+pub mod rule_copy;
 pub mod scenario;
 pub mod shapes;
 pub mod sheets;

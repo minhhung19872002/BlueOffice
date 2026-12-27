@@ -186,6 +186,9 @@ fn find_with_wildcards_order_and_format() {
     );
     let down = json!({ "query": "e", "byColumns": true });
     assert_eq!(found(&mut e, &down), ["A1", "A2", "A3", "B1"]);
+    // Only in the selected cells.
+    let part = json!({ "query": "e", "sheet": 0, "ranges": [rng("A2"), rng("B1:C1")] });
+    assert_eq!(found(&mut e, &part), ["B1", "A2"]);
     run(
         &mut e,
         json!({ "cmd": "format", "sheet": 0, "range": rng("A2"), "patch": { "bold": true } }),

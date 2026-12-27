@@ -12,38 +12,8 @@
 }
 
 .list {
-  height: 196px;
-  overflow-y: auto;
-  border: 1px solid var(--bo-gray-9);
-  background: var(--bo-surface);
-}
-
-.list:focus-visible {
-  outline: 2px solid var(--bo-focus);
-  outline-offset: -1px;
-}
-
-.option {
-  min-height: 24px;
-  box-sizing: border-box;
-  padding: 3px 8px;
-  cursor: default;
-  user-select: none;
-}
-
-.option:hover {
-  background: var(--bo-hover);
-}
-
-.option[aria-selected='true'] {
-  background: var(--bo-active);
-  font-weight: 600;
-}
-
-.empty {
-  margin: 0;
-  padding: 10px;
-  color: var(--bo-text-muted);
+  width: 100%;
+  padding: 0;
 }
 
 .about {

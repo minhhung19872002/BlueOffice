@@ -2689,6 +2689,29 @@ export interface SlideTextEdit {
   rev?: number;
 }
 
+/** The caret inside an equation of a slide (slide points). */
+export interface SlideMathState {
+  /** Shape id of the box. */
+  id: number;
+  /** Which equation of the box. */
+  index: number;
+  /** Slot path: `[structure, slot]` per level. */
+  path: [number, number][];
+  offset: number;
+  /** A structure is selected: the next Backspace removes it. */
+  selected: boolean;
+  /** What is typed is ordinary text. */
+  text: boolean;
+  /** The equation is shown in the linear form. */
+  linear: boolean;
+  /** Caret line `[x1, y1, x2, y2]`. */
+  caret: [number, number, number, number];
+  rects: SlideBox[];
+  zone: SlideBox;
+  /** Empty slots. */
+  placeholders: SlideBox[];
+}
+
 /** A line of the edited text as drawn (UTF-16 offsets). */
 export interface SlideTextLine {
   start: number;
@@ -3086,6 +3109,23 @@ export type SlideCommand =
     }
   /** New content of equation `index` of a box; its size and colour stay. */
   | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
+  /**
+   * The caret into an equation (`math`): the one at the point, else equation `index` of the box
+   * (default: the box being edited or selected). At a point without an equation nothing happens.
+   */
+  | { cmd: 'mathEnter'; id?: number; index?: number; end?: boolean; at?: [number, number] }
+  /** An empty equation with the caret in it. */
+  | { cmd: 'mathNew' }
+  | { cmd: 'mathMove'; motion: MathMotion }
+  | { cmd: 'mathInsert'; text: string }
+  | { cmd: 'mathDelete'; back?: boolean }
+  | { cmd: 'mathAutobuild' }
+  | { cmd: 'mathStructure'; id: string }
+  | { cmd: 'mathStructures'; gallery: string }
+  | { cmd: 'mathText'; on: boolean }
+  | { cmd: 'mathLatex'; on: boolean }
+  /** Linear or built-up form of the equation, or of all on the slide. */
+  | { cmd: 'mathFormat'; linear: boolean; all?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3847,6 +3887,10 @@ export interface SlideEditResult {
   docProperties?: import('./docProperties').DocProperties;
   /** Text editing inside a shape. */
   textEdit?: SlideTextEdit;
+  /** The caret inside an equation typed in place. */
+  math?: SlideMathState;
+  /** The gallery of `mathStructures`. */
+  structures?: MathSection[];
   /** Table being edited: anchor cells (merged cells once) and the selection. */
   table?: {
     id: number;

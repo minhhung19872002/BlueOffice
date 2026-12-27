@@ -349,7 +349,7 @@ impl SheetWindow {
 
     /// Window rectangle of a chart by its own edges, while one corner's row and one corner's
     /// column are shown.
-    fn chart_rect(&self, c: &ChartPlace) -> Option<[f32; 4]> {
+    pub(super) fn chart_rect(&self, c: &ChartPlace) -> Option<[f32; 4]> {
         let shown = |at: &((u32, u32), [f32; 2])| self.view.spot(at.0, at.1);
         let ((x0, y0), (x1, y1)) = (shown(&c.start), shown(&c.end));
         let corner = if x0.is_some() || y0.is_some() {

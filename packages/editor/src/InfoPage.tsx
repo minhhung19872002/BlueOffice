@@ -252,9 +252,15 @@ function Properties(p: InfoPageProps & { values: DocProperties }) {
 function date(v: string, lang: string): string {
   if (!v) return '';
   const d = new Date(v);
-  return Number.isNaN(d.getTime())
-    ? v
-    : d.toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' });
+  if (Number.isNaN(d.getTime())) return v;
+  // Today and yesterday by their names.
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const ago = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  if (ago !== 0 && ago !== 1)
+    return d.toLocaleString(lang, { dateStyle: 'short', timeStyle: 'short' });
+  const name = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' }).format(-ago, 'day');
+  const time = d.toLocaleTimeString(lang, { timeStyle: 'short' });
+  return `${name.charAt(0).toLocaleUpperCase(lang)}${name.slice(1)}, ${time}`;
 }
 
 /** Bytes as people read them; empty for none. */

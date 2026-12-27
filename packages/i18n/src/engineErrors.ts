@@ -70,6 +70,7 @@ const CODES = [
 const PHRASES: readonly (readonly [RegExp, string])[] = [
   [/^(no document is open|engine\.notInitialized|noDocument)$/, 'noDocument'],
   [/^unsupported file type\b/, 'fileType'],
+  [/^spreadsheet error: selection too large to copy$/, 'tooManyCells'],
   [/^(cannot read (document|presentation)|spreadsheet error)\b/, 'unreadable'],
   [/^page \d+ out of range$/, 'noPage'],
   [/^wrong password$/, 'wrongPassword'],

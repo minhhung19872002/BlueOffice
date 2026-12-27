@@ -1,5 +1,3 @@
-linux: test -p bo-engine --no-fail-fast
-windows: clippy -p bo-engine -p bo-desktop -p bo-ui --all-targets --keep-going -- -D warnings
-web: e2e save-while-typing.spec.ts unsaved.spec.ts
-web: --filter @blueoffice/editor --filter @blueoffice/slide-editor --filter @blueoffice/platform --filter @blueoffice/hosted --filter @blueoffice/sheet-editor test
+windows: clippy -p bo-formula -p bo-sheet -p bo-engine -p bo-ui --all-targets -- -D warnings
+linux: test -p bo-formula -p bo-sheet -p bo-engine
 web: typecheck

@@ -55,6 +55,7 @@ mod form_shading;
 pub mod forms;
 mod fxbake28;
 pub mod gallery;
+mod go_to;
 pub mod gridlines;
 mod guid;
 mod hf_marks;
@@ -110,6 +111,7 @@ pub mod textbox;
 pub mod theme_file;
 mod theme_parts15;
 pub mod translate;
+mod ui_language;
 pub mod undo_labels;
 pub mod variant;
 pub mod vba_view;
@@ -117,6 +119,7 @@ pub mod views;
 pub mod web_formats;
 pub mod word_count;
 
+pub use bo_sheet::numfmt::{set_interface_language, set_region, Region};
 /// Installed OS fonts (native hosts, see [`Engine::set_system_fonts`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub use bo_text::SystemFontIndex;

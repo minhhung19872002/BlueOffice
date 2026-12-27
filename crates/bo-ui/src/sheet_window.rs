@@ -1356,6 +1356,9 @@ impl SheetWindow {
             "file.options" => self.open_options(),
             "edit.copy" | "edit.cut" => {
                 let text = self.view.copy(id == "edit.cut");
+                if text.is_empty() {
+                    return true;
+                }
                 self.requests.push(Request::SetClipboard {
                     text,
                     html: String::new(),

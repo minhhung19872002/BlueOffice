@@ -25,10 +25,13 @@ const GRID_ROWS = 8;
 export function TableSizePicker({
   anchor,
   onPick,
+  onDraw,
   onClose,
 }: {
   anchor: { x: number; y: number } | null;
   onPick: (rows: number, cols: number) => void;
+  /** Draw Table: the table pen. */
+  onDraw?: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -137,6 +140,11 @@ export function TableSizePicker({
         >
           {t('slideFeel.table.insert')}
         </button>
+        {onDraw && (
+          <button type="button" data-testid="table-insert-draw" onClick={onDraw}>
+            {t('docRibbon.table.drawTable')}
+          </button>
+        )}
       </div>
     </div>
   );

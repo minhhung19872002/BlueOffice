@@ -110,6 +110,47 @@
   border-top: 0;
 }
 
+/* Their boxes: the text of the dialog, a thin line that turns blue with the focus. Any class of
+   a control is stronger. */
+:where(.content[data-dense])
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+    select,
+    textarea
+  ) {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--bo-gray-9);
+  border-radius: 2px;
+  background: var(--bo-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.content[data-dense]
+  :where(
+    input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']),
+    select,
+    textarea
+  ):where(:focus-visible) {
+  outline: 1px solid var(--bo-focus);
+  outline-offset: -1px;
+}
+
+/* No caret shows where a closed list has the focus. */
+.content[data-dense] :where(select:not([size])):where(:focus-visible) {
+  outline-width: 2px;
+}
+
+/* The chosen entry of a list: white on blue, with the focus elsewhere too. The browser paints
+   a grey of its own that only a picture and a text fill cover. */
+.content[data-dense] :where(select[size] option:checked) {
+  background-image: linear-gradient(#0067c0, #0067c0);
+  -webkit-text-fill-color: #fff;
+}
+
 /* Motion tokens drop to 0ms under prefers-reduced-motion (tokens.css). */
 @keyframes bo-dialog-fade {
   from {

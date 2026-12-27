@@ -25,6 +25,7 @@ import {
   type DocPasteRecord,
   type PasteDefaults,
 } from './clipboard/docPaste';
+import type { PasteClip, PasteForm } from './PasteSpecialDialog';
 
 /** What the controller needs from the view (DocumentView implements it). */
 export interface EditView {
@@ -87,6 +88,17 @@ export interface DocSteps {
   query(cmd: EditCommand): Promise<EditResult | null>;
   insertImage(bytes: Uint8Array, name: string): Promise<EditResult | null>;
 }
+
+/**
+ * What palettes and dialogs ask when they open. The answer tells about the main text: put on the
+ * screen, it would take the caret out of the text box or header being edited.
+ */
+const QUESTIONS: ReadonlySet<EditCommand['cmd']> = new Set([
+  'design',
+  'tocState',
+  'captionState',
+  'noteSetup',
+]);
 
 /** How far from a table line the eraser still takes it (points). */
 const ERASER_REACH = 5;
@@ -196,9 +208,24 @@ export class DocController {
     this.onResult(r);
   }
 
+  /** Generated texts follow the language of the interface; without a document only later ones. */
+  setUiLanguage(language: string): Promise<void> {
+    const p = this.queue.then(async () => {
+      try {
+        const r = await this.engine.command({ cmd: 'setUiLanguage', language });
+        if (r.dirty.length) this.external(r);
+      } catch {
+        // No document is open: there is nothing to draw again.
+      }
+    });
+    this.queue = p;
+    return p;
+  }
+
   /** Run a command after the previous ones (stamped with the host clock for revisions).
    * Any other edit or click ends the chance to change the last paste's mode. */
   run(cmd: EditCommand): Promise<EditResult | null> {
+    if (QUESTIONS.has(cmd.cmd)) return this.query(cmd);
     this.setPaste(null);
     this.repeats.record(cmd);
     return this.exec(cmd);
@@ -1220,6 +1247,22 @@ export class DocController {
       text: rec.text,
       mode,
     });
+  }
+
+  /** Paste Special: `clip` in the form chosen in the dialog. */
+  pasteSpecial(clip: PasteClip, form: PasteForm): Promise<EditResult | null> {
+    this.setPaste(null);
+    const mode = form === 'document' || form === 'html' ? 'keep' : form;
+    return this.pasteAs(
+      {
+        ...clip,
+        // The HTML of a copy made here instead of the content itself.
+        internal: form === 'html' ? '' : clip.internal,
+        source: clip.internal ? 'same' : clip.html ? 'other' : 'plain',
+        mode,
+      },
+      mode,
+    );
   }
 
   /**

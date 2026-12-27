@@ -148,7 +148,7 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
   await goTo(page, 'B2');
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
   await page.getByTestId('format.conditionalMenu-menu').click();
-  await cmd(page, 'format.conditionalManage').click();
+  await page.getByTestId('fly-cf-manage').click();
   await expect(page.getByTestId('cf-rule-0')).toBeVisible();
   await page.keyboard.press('Escape');
 
@@ -179,7 +179,7 @@ test('BlueSheet: Quick Analysis data bars, total row and recommended chart', asy
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Trang đầu' }).click();
   await page.getByTestId('format.conditionalMenu-menu').click();
-  await cmd(page, 'format.conditionalManage').click();
+  await page.getByTestId('fly-cf-manage').click();
   await expect(page.getByTestId('cf-rule-0')).toBeVisible();
   expect(errors).toEqual([]);
 });

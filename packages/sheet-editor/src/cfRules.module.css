@@ -27,6 +27,17 @@
   width: 9em;
 }
 
+.color {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.color > :last-child {
+  flex: none;
+  width: 130px;
+}
+
 .bandName {
   min-width: 5.5em;
   font-weight: 600;
@@ -39,7 +50,11 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 12px;
+}
+
+.table th {
+  font-weight: 400;
 }
 
 .table th,
@@ -59,7 +74,7 @@
 }
 
 .selected {
-  background: var(--bo-selection, #e3f1ef);
+  background: var(--bo-active);
 }
 
 .tag {
@@ -72,15 +87,52 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
 }
 
-.editPanel {
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--bo-border, #d0d7de);
+.list {
+  min-height: 200px;
+  max-height: 46vh;
+  margin-top: 8px;
+  background: var(--bo-surface);
+  overflow-y: auto;
+  border: 1px solid var(--bo-border);
+}
+
+.scope {
+  max-width: 180px;
+}
+
+.ruleName {
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.ruleName:focus-visible {
+  outline: 2px solid var(--bo-focus);
+}
+
+.reference {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+  min-width: 170px;
+}
+
+.scale {
+  display: block;
+  width: 120px;
+  height: 20px;
+  border: 1px solid var(--bo-border);
+}
+
+.icons {
+  display: flex;
+  gap: 2px;
 }

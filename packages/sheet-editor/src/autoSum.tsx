@@ -2,13 +2,9 @@
  * Auto total of BlueSheet (Σ, Alt+=). The engine works out where a total goes and what it adds
  * up (`autoSum`, read only: `bo_engine::sheet::autosum_cmd`); this module turns that plan into
  * the normal sheet commands — one `batch`, so one undo step that also travels through a
- * collaboration session — and holds the "More functions" list.
+ * collaboration session.
  */
-import { useTranslation } from '@blueoffice/i18n';
 import type { AutoSumFunction, AutoSumPlan, SheetCommand } from '@blueoffice/platform';
-import { Dialog } from '@blueoffice/ui';
-import { useEffect, useMemo, useState } from 'react';
-import css from './autoSum.module.css';
 
 /** The functions of the Σ menu, in its order. */
 export const AUTO_SUM_FUNCTIONS: readonly AutoSumFunction[] = [
@@ -118,111 +114,4 @@ export function filterFunctions(names: readonly string[], typed: string): string
   const starts = names.filter((n) => n.startsWith(q));
   const inside = names.filter((n) => !n.startsWith(q) && n.includes(q));
   return [...starts, ...inside];
-}
-
-/** "More functions…": a searchable list of the worksheet functions. */
-export function InsertFunctionDialog({
-  query,
-  onInsert,
-  onClose,
-}: {
-  /** Runs a read-only command. */
-  query: <T>(cmd: SheetCommand) => Promise<T | null>;
-  /** Start a formula with the chosen function in the active cell. */
-  onInsert: (name: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const [names, setNames] = useState<string[] | null>(null);
-  const [typed, setTyped] = useState('');
-  const [picked, setPicked] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    void query<{ names: string[] }>({ cmd: 'functionList' }).then((r) => {
-      if (live) setNames(r?.names ?? []);
-    });
-    return () => {
-      live = false;
-    };
-  }, [query]);
-  const shown = useMemo(() => filterFunctions(names ?? [], typed), [names, typed]);
-  const current = picked && shown.includes(picked) ? picked : (shown[0] ?? null);
-  const insert = (name: string | null) => {
-    if (!name) return;
-    onInsert(name);
-    onClose();
-  };
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t('autoSum.insertFunction.title')}
-      testId="insert-function-dialog"
-      width={360}
-      footer={
-        <>
-          <button type="button" onClick={onClose}>
-            {t('autoSum.insertFunction.cancel')}
-          </button>
-          <button
-            type="button"
-            data-testid="insert-function-ok"
-            disabled={!current}
-            onClick={() => insert(current)}
-          >
-            {t('autoSum.insertFunction.insert')}
-          </button>
-        </>
-      }
-    >
-      <input
-        className={css.search}
-        autoFocus
-        value={typed}
-        aria-label={t('autoSum.insertFunction.search')}
-        placeholder={t('autoSum.insertFunction.search')}
-        data-testid="insert-function-search"
-        onChange={(e) => setTyped(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            insert(current);
-          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            const i = current ? shown.indexOf(current) : -1;
-            const next =
-              shown[Math.max(0, Math.min(shown.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
-            if (next) setPicked(next);
-          }
-        }}
-      />
-      <div
-        className={css.list}
-        role="listbox"
-        aria-label={t('autoSum.insertFunction.title')}
-        data-testid="insert-function-list"
-      >
-        {names === null ? (
-          <p className={css.empty}>{t('autoSum.insertFunction.loading')}</p>
-        ) : shown.length === 0 ? (
-          <p className={css.empty}>{t('autoSum.insertFunction.none')}</p>
-        ) : (
-          shown.map((n) => (
-            <button
-              key={n}
-              type="button"
-              role="option"
-              aria-selected={n === current}
-              className={n === current ? css.optionActive : css.option}
-              data-function={n}
-              onClick={() => setPicked(n)}
-              onDoubleClick={() => insert(n)}
-            >
-              {n}
-            </button>
-          ))
-        )}
-      </div>
-    </Dialog>
-  );
 }

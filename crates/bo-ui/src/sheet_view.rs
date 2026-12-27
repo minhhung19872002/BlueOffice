@@ -452,6 +452,8 @@ pub struct SheetView {
     modified: bool,
     /// Copied range (dashed frame) while the clipboard holds it.
     copied: Option<(usize, CellRange)>,
+    /// The last copy failed: the clipboard still has the text of the one before.
+    copy_failed: bool,
     /// Text clipboard form of the last copy (recognises our own data when pasting).
     clip_text: String,
     error: Option<String>,
@@ -545,6 +547,7 @@ impl SheetView {
             stats: Stats::default(),
             modified: false,
             copied: None,
+            copy_failed: false,
             clip_text: String::new(),
             error: None,
             label_widths: std::collections::HashMap::new(),
@@ -1821,10 +1824,16 @@ impl SheetView {
     }
 
     /// Copy (or cut) the selection: engine clipboard plus the text form for other
-    /// applications (tab-separated displayed values), returned.
+    /// applications (tab-separated displayed values), returned; empty when it failed.
     pub fn copy(&mut self, cut: bool) -> String {
         let (r0, c0, r1, c1) = self.range_bounds();
-        let _ = self.run(json!({ "cmd": "copy", "range": self.rng(), "cut": cut }));
+        if !self.run(json!({ "cmd": "copy", "range": self.rng(), "cut": cut })) {
+            // `error` says why; the next paste brings nothing instead of the copy before.
+            self.copied = None;
+            self.copy_failed = true;
+            return String::new();
+        }
+        self.copy_failed = false;
         self.copied = Some((self.sheet, self.range()));
         let (lr, lc) = self
             .engine
@@ -1861,10 +1870,13 @@ impl SheetView {
     /// clipboard text (tab-separated rows) as typed input from the active cell.
     pub fn paste(&mut self, text: Option<String>) -> bool {
         let (r, c) = self.active;
-        let own = self.copied.is_some()
-            && text
-                .as_deref()
-                .is_none_or(|t| t.replace("\r\n", "\n") == self.clip_text.replace("\r\n", "\n"));
+        let ours = text
+            .as_deref()
+            .is_none_or(|t| t.replace("\r\n", "\n") == self.clip_text.replace("\r\n", "\n"));
+        if ours && self.copy_failed {
+            return false;
+        }
+        let own = self.copied.is_some() && ours;
         if own {
             let ok = self.run(json!({ "cmd": "paste", "row": r, "col": c, "range": self.rng() }));
             if ok {

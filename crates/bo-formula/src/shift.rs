@@ -200,7 +200,7 @@ fn map_kind(
 
 /// A spill reference (`A1#`) whose cells were removed becomes the error itself:
 /// `#REF!#` is not valid formula text, and the spill of an error is that error.
-fn collapse_spill_error(e: Expr) -> Expr {
+pub(crate) fn collapse_spill_error(e: Expr) -> Expr {
     match e {
         Expr::Unary(UnaryOp::SpillRange, inner) if matches!(*inner, Expr::Error(_)) => *inner,
         other => other,
@@ -432,93 +432,6 @@ pub fn offset_relative(expr: &Expr, d_row: i64, d_col: i64) -> Expr {
             match kind {
                 Some(kind) => Expr::Ref(Reference {
                     sheet: r.sheet,
-                    kind,
-                }),
-                None => Expr::Error(ErrorKind::Ref),
-            }
-        }
-        other => collapse_spill_error(other),
-    })
-}
-
-/// A block of cells moved by cut and paste: the rectangle
-/// (`first_row`, `first_col`)–(`last_row`, `last_col`) of sheet `from_sheet`,
-/// now at an offset of (`d_row`, `d_col`) on sheet `to_sheet`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MovedBlock {
-    /// Name of the sheet the block was cut from.
-    pub from_sheet: String,
-    /// Name of the sheet the block was pasted to.
-    pub to_sheet: String,
-    /// First row of the source block (0-based).
-    pub first_row: u32,
-    /// First column of the source block (0-based).
-    pub first_col: u32,
-    /// Last row of the source block (0-based, inclusive).
-    pub last_row: u32,
-    /// Last column of the source block (0-based, inclusive).
-    pub last_col: u32,
-    /// Row offset from the source to the destination.
-    pub d_row: i64,
-    /// Column offset from the source to the destination.
-    pub d_col: i64,
-}
-
-impl MovedBlock {
-    fn contains(&self, a: CellAddr) -> bool {
-        (self.first_row..=self.last_row).contains(&a.row)
-            && (self.first_col..=self.last_col).contains(&a.col)
-    }
-
-    fn shift(&self, a: CellAddr) -> Option<CellAddr> {
-        let r = i64::from(a.row) + self.d_row;
-        let c = i64::from(a.col) + self.d_col;
-        ((0..i64::from(MAX_ROWS)).contains(&r) && (0..i64::from(MAX_COLS)).contains(&c)).then_some(
-            CellAddr {
-                row: r as u32,
-                col: c as u32,
-                ..a
-            },
-        )
-    }
-}
-
-/// Re-point references to cells moved by cut and paste (the moved cells keep
-/// their identity): a cell reference inside the block, or a range whose both
-/// corners are inside it, follows the block — absolute or relative alike —
-/// and gets the destination sheet name when the block changed sheets.
-/// Other references (and 3-D references) are unchanged.
-pub fn adjust_for_move(expr: &Expr, formula_sheet: &str, block: &MovedBlock) -> Expr {
-    let target_sheet = |r: &Reference| -> Option<SheetRef> {
-        if same_name(&block.to_sheet, &block.from_sheet) {
-            r.sheet.clone()
-        } else if same_name(&block.to_sheet, formula_sheet) {
-            None
-        } else {
-            Some(SheetRef::single(block.to_sheet.clone()))
-        }
-    };
-    expr.map(&mut |e| match e {
-        Expr::Ref(r) => {
-            let sheet = match &r.sheet {
-                None => formula_sheet,
-                Some(s) if s.last.is_none() => s.first.as_str(),
-                Some(_) => return Expr::Ref(r),
-            };
-            if !same_name(sheet, &block.from_sheet) {
-                return Expr::Ref(r);
-            }
-            let kind = match r.kind {
-                RefKind::Cell(a) if block.contains(a) => block.shift(a).map(RefKind::Cell),
-                RefKind::Range(a, b) if block.contains(a) && block.contains(b) => block
-                    .shift(a)
-                    .zip(block.shift(b))
-                    .map(|(a, b)| RefKind::Range(a, b)),
-                _ => return Expr::Ref(r),
-            };
-            match kind {
-                Some(kind) => Expr::Ref(Reference {
-                    sheet: target_sheet(&r),
                     kind,
                 }),
                 None => Expr::Error(ErrorKind::Ref),

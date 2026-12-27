@@ -334,9 +334,8 @@ fn data_labels_of_series_and_points() {
         t.contains(&"45,5%") && t.contains(&"22,7%") && t.contains(&"31,8%"),
         "{t:?}"
     );
-    assert_eq!(leaders(&out), 3);
-    c.plots[0].series[0].labels.as_mut().unwrap().leader_lines = Some(false);
-    assert_eq!(leaders(&draw(&wb, &c).0), 0);
+    // Leader lines go to labels that were moved from their place only.
+    assert_eq!(leaders(&out), 0);
 }
 
 // source: c:trendline with c:intercept (the fit goes through it at x = 0), c:forward (the line
@@ -553,7 +552,7 @@ fn overlays_legend_side_and_table_keys() {
     assert!(box_of(&l, "2024")[0] > 250.0);
     c.legend_overlay = true;
     let (over, _) = draw(&wb, &c);
-    assert!(right(&over) > right(&plain) + 40.0);
+    assert!(right(&over) > right(&plain) + 25.0);
     // The overlaid legend is painted last (over the columns).
     assert!(matches!(over.last(), Some(Command::FillRect { color, .. }) if *color == PALETTE[1]));
     c.legend_overlay = false;

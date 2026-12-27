@@ -1755,6 +1755,10 @@ impl crate::Engine {
                 .ok_or(crate::EngineError::NoDocument)?;
             return Ok(crate::vba_view::answer(self.vba.as_deref()));
         }
+        if let Some(tag) = crate::ui_language::asked(&v) {
+            let r = self.doc_ui_language(tag)?;
+            return Ok(serde_json::to_string(&r).unwrap_or_default());
+        }
         // Document-open set-up in one call (CORE-MISC-003).
         if let Some(oc) = crate::open_setup::OpenSetup::parse(&v) {
             let r = self.doc_open_setup(oc, now.map(|ms| ms as i64))?;
@@ -3483,6 +3487,7 @@ impl crate::Engine {
             equation: s
                 .selected_equation()
                 .and_then(|(_, xml)| crate::equation::info(&xml, self.math_latex)),
+            structures: None,
             ruby: s.selected_ruby().map(|(_, r)| r),
             enclosed: None,
             control: s

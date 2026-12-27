@@ -32,7 +32,7 @@ enum Line {
 /// The open list.
 #[derive(Debug, Default)]
 pub(crate) struct Box30 {
-    rect: [f32; 4],
+    pub(super) rect: [f32; 4],
     lines: Vec<(Line, [f32; 4])>,
     /// The marked line.
     on: usize,
@@ -160,7 +160,7 @@ impl ReaderWindow {
         let enters = matches!(input, Input::Press { x, y, .. }
             if inside(self.search, *x, *y) && !self.modal_open());
         let open = self.search_focus || self.r15.box30.is_some() || enters;
-        if self.profile.is_some() || !open {
+        if self.profile.is_some() || !open || self.dialog_over34() {
             return None;
         }
         match input {

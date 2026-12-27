@@ -305,7 +305,7 @@ impl ReaderWindow {
 
     /// The File page or a dialog lies over the page and the side panels.
     pub(crate) fn behind24(&self) -> bool {
-        self.covered24() || self.tabs5.backstage.is_some()
+        self.dialog_over34() || self.tabs5.backstage.is_some()
     }
 
     /// Input for the additions first: `Some(redraw)` when handled.
@@ -313,7 +313,7 @@ impl ReaderWindow {
     pub(crate) fn route_extra(&mut self, input: &Input, m: &dyn TextMeasure) -> Option<bool> {
         // The File page and the dialogs lie over the page and the side panels, which get no
         // input while one is open.
-        let covered = self.covered24();
+        let covered = self.dialog_over34();
         if let Some(r) = self.route_own_keys32(input, m) {
             return Some(r);
         }
@@ -363,13 +363,13 @@ impl ReaderWindow {
             if let Some(r) = self.route_tabs4(input, m) {
                 return Some(r);
             }
-            if let Some(r) = self.route_view4(input, m) {
-                return Some(r);
-            }
-            if let Some(r) = self.route_viewx(input, m) {
-                return Some(r);
-            }
-            if self.extra.text.is_none() && self.menu.is_none() && self.dialog.is_none() {
+            if !self.modal_open() {
+                if let Some(r) = self.route_view4(input, m) {
+                    return Some(r);
+                }
+                if let Some(r) = self.route_viewx(input, m) {
+                    return Some(r);
+                }
                 // Pop-up notes, the selection toolbar (BlueReader round 10).
                 if let Some(r) = self.route_ten(input, m) {
                     return Some(r);

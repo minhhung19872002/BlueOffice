@@ -55,6 +55,24 @@ impl<'a> ModelCells<'a> {
         self.eval_expr(sheet, &expr, origin, row, col)
     }
 
+    /// The cells `formula` (without `=`, written for `origin`) stands for in (`row`, `col`):
+    /// a reference, a name, or a function giving one (`INDIRECT`, `OFFSET`).
+    pub fn area_at(
+        &self,
+        sheet: usize,
+        formula: &str,
+        origin: (u32, u32),
+        row: u32,
+        col: u32,
+    ) -> Option<(usize, CellRange)> {
+        let dr = i64::from(row) - i64::from(origin.0);
+        let dc = i64::from(col) - i64::from(origin.1);
+        let expr = offset_relative(&parse(formula).ok()?, dr, dc);
+        let a = bo_formula::evaluate_area(&expr, self, sheet, row, col, &self.config)?;
+        let at = bo_model::sheet::CellRef::new;
+        Some((a.sheet, CellRange::new(at(a.r1, a.c1), at(a.r2, a.c2))))
+    }
+
     /// [`ModelCells::eval_at`] for a parsed expression.
     pub fn eval_expr(
         &self,

@@ -674,8 +674,10 @@ dependencies = [
 name = "bo-edit"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bo-drawingml",
  "bo-encoding",
+ "bo-math",
  "bo-model",
  "proptest",
  "regex",

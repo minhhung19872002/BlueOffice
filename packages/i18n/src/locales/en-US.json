@@ -22701,6 +22701,7 @@
     "reading": "Reading the pages..."
   },
   "engineErrors": {
+    "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",

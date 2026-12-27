@@ -384,6 +384,10 @@ fn an_equation_is_typed_in_a_table_cell() {
         |c: usize| json!({"cmd": "textSelect", "id": id, "start": 0, "end": 0, "cell": [1, c]});
     run(&mut e, &cell(1));
     run(&mut e, &json!({"cmd": "setCellText", "text": "so "}));
+    run(
+        &mut e,
+        &json!({"cmd": "textSelect", "id": id, "start": 3, "end": 3, "cell": [1, 1]}),
+    );
     let plain = drawn(&mut e);
     let r = run(&mut e, &json!({"cmd": "mathNew"}));
     assert_eq!(r["math"]["cell"], json!([1, 1]));

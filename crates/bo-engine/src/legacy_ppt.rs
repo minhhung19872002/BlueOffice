@@ -311,6 +311,7 @@ impl Conv<'_> {
             color: r.color.filter(|c| Some(*c) != base.color).map(rgb),
             font: r.font.clone().filter(|f| Some(f) != base.font.as_ref()),
             link: r.link.clone(),
+            hover: r.hover.clone(),
             shadow: None,
             baseline: i32::from(r.position) * 1000,
             field: match r.field {
@@ -409,6 +410,7 @@ impl Conv<'_> {
             crop: s.crop,
             group: s.group.clone(),
             link: s.link.clone(),
+            hover: s.hover.clone(),
             ..ShapeSpec::default()
         }
     }

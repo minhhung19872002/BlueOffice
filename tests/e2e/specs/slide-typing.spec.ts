@@ -90,9 +90,10 @@ test('keys sent with a click wait for what it selects, in their order', async ({
   const second = (await boxes(page)).sort((a, z) => a[1]! - z[1]!)[1]!;
   await burst(empty, 'Tab', 'Tab');
   await expect.poll(() => boxes(page)).toEqual([second]);
-  // Into the text that was clicked: letters, a space, Backspace, Home.
-  await burst([0.5, 0.42], 'a', 'b', ' ', 'c', 'x', 'Backspace', 'Home', 'd');
-  await expect(editor(page)).toHaveValue('dab c');
+  // Into the text that was clicked: letters (a capital first, which AutoCorrect leaves as it
+  // is), a space, Backspace, Home.
+  await burst([0.5, 0.42], 'A', 'b', ' ', 'c', 'x', 'Backspace', 'Home', 'd');
+  await expect(editor(page)).toHaveValue('dAb c');
   await page.keyboard.press('Escape');
   await expect(editor(page)).toHaveCount(0);
   await burst(empty, 'Control+a', 'Delete');

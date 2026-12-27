@@ -30,6 +30,7 @@ pub mod clip_xfer;
 pub mod collab;
 pub mod comments;
 pub mod connect;
+mod copy_timing;
 mod cover;
 pub mod defaults;
 pub mod designer;
@@ -1398,7 +1399,7 @@ fn has_equation(n: &ShapeNode, cell: Option<(usize, usize)>) -> bool {
         (ShapeNode::Shape(s), _) => is_equation(s),
         (ShapeNode::Frame(f), Some(rc)) => match &f.content {
             bo_model::slide::GraphicContent::Table(t) => is_equation(&cell_shape(t, rc)),
-            _ => false,
+            bo_model::slide::GraphicContent::Other(_) => false,
         },
         _ => false,
     }
@@ -2723,16 +2724,25 @@ fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel, (dx, dy): (f64, f64)) -> R
     }
     let mut next = next_shape_id(tx.pres, sel.slide);
     let mut new_ids = Vec::new();
+    // What they do in the show goes with the copies.
+    let all: Vec<_> = (items.iter().rev())
+        .map(|p| node_clone(tx.pres, sel.slide, &p.path))
+        .collect::<Result<_, _>>()?;
+    let timing = copy_timing::take(tx.pres, sel.slide, &all);
+    let mut ids = Vec::new();
     for p in items.iter().rev() {
         let mut n = node_clone(tx.pres, sel.slide, &p.path)?;
         apply_box(tx.pres, sel.slide, &mut n, p, &p.b.translated(dx, dy));
         renumber(&mut n, &mut next);
+        ids.extend(copy_timing::ids_of(std::slice::from_ref(&n)));
         if let Some(nv) = n.nv() {
             new_ids.push(nv.id);
         }
         let (last, parent) = p.path.split_last().ok_or(OpError::NoContainer)?;
         tx.insert_nodes(sel.slide, parent, last + 1, vec![n])?;
     }
+    let ids: Vec<_> = copy_timing::ids_of(&all).into_iter().zip(ids).collect();
+    copy_timing::give(tx, sel.slide, &timing, &ids, &[])?;
     new_ids.reverse();
     sel.ids = new_ids;
     Ok(())
@@ -3823,6 +3833,7 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
         top.push(p.path[0]);
         nodes.push(n);
     }
+    let timing = copy_timing::take(pres, sel.slide, &nodes);
     let rels = clip::collect_rels(pres, sel.slide, &nodes);
     // Top-level shapes to draw for the clipboard picture.
     top.sort_unstable();
@@ -3846,6 +3857,7 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
                 slide: sel.slide,
                 nodes,
                 rels,
+                timing,
                 bounds: clip::bounds_of(&boxes),
             },
             pastes: 0,
@@ -3860,6 +3872,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         slide: from,
         nodes,
         rels,
+        timing,
         ..
     } = &c.kind
     else {
@@ -3965,7 +3978,10 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         .data
         .shapes
         .len();
+    let new = copy_timing::ids_of(&out);
     tx.insert_nodes(slide, &[], len, out)?;
+    let named: Vec<_> = copy_timing::ids_of(nodes).into_iter().zip(new).collect();
+    copy_timing::give(tx, slide, timing, &named, &map)?;
     sel.ids = ids;
     Ok(())
 }

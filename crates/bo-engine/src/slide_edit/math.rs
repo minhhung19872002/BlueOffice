@@ -150,7 +150,7 @@ pub(super) fn text_at<'a>(
         (ShapeNode::Shape(s), None) => Some(Cow::Borrowed(s)),
         (ShapeNode::Frame(f), Some(rc)) => match &f.content {
             GraphicContent::Table(t) => Some(Cow::Owned(cell_shape(t, rc))),
-            _ => None,
+            GraphicContent::Other(_) => None,
         },
         _ => None,
     }

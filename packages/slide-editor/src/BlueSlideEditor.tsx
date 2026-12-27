@@ -868,7 +868,6 @@ function SlideEditorInner({
   const [symbolsOpen, setSymbolsOpen] = useState(false);
   /** The linear form of equations is LaTeX rather than UnicodeMath. */
   const [mathLatex, setMathLatex] = useState(false);
-  const focusEquation = useCallback(() => focusMath(slideRef.current), []);
   /** The equation box is open on these equations (none: a new one). */
   const [equationBox, setEquationBox] = useState<Awaited<
     ReturnType<typeof selectedEquations>
@@ -4056,7 +4055,7 @@ function SlideEditorInner({
         if (q) setEquationBox(own ?? { ...q, id: null, items: [] });
       },
     });
-    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusEquation });
+    registerEquationCommands(reg, ctrl, { latex: setMathLatex, after: focusMath });
     reg.register({
       id: 'equation.edit',
       isEnabled: (s) => deck(s) && !!s.isEquation,
@@ -5678,7 +5677,7 @@ function SlideEditorInner({
           item: (id, label) => item(id, label, null),
           latex: mathLatex,
           math: edit?.math,
-          after: focusEquation,
+          after: focusMath,
         }),
       ),
       stacked(viewTab(rc, aids, colorMode, openWindows)),
@@ -5725,7 +5724,6 @@ function SlideEditorInner({
     masterId,
     openWindows,
     mathLatex,
-    focusEquation,
   ]);
 
   // Context menus (CORE-UI-003): shape, picture, table, chart, text, thumbnail, empty slide.

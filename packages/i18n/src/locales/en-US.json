@@ -22716,6 +22716,7 @@
     "noPlaceholder": "The slide has no matching placeholder.",
     "noComment": "The comment no longer exists.",
     "noClip": "There is nothing to paste.",
+    "clipMissingPart": "This object shows slides of the presentation it was copied from, so it cannot be pasted into another one.",
     "noSection": "The section no longer exists.",
     "noObject": "Select an object first.",
     "noChart": "Select a chart first.",

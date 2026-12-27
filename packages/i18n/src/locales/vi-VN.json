@@ -22716,6 +22716,7 @@
     "noPlaceholder": "Trang chiếu không có chỗ dành sẵn phù hợp.",
     "noComment": "Chú thích này không còn nữa.",
     "noClip": "Không có gì để dán.",
+    "clipMissingPart": "Đối tượng này hiển thị trang chiếu của bản trình bày gốc nên không dán được sang bản trình bày khác.",
     "noSection": "Mục này không còn nữa.",
     "noObject": "Hãy chọn một đối tượng trước.",
     "noChart": "Hãy chọn một biểu đồ trước.",

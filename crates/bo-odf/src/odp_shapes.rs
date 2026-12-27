@@ -473,9 +473,7 @@ fn spacing(v: &str) -> Option<OdpSpacing> {
     }
     // Twips.
     let t = parse_length(v)?.0;
-    (0..=31_680)
-        .contains(&t)
-        .then_some(OdpSpacing::Points(t * 5))
+    (0..=31_680).contains(&t).then(|| OdpSpacing::Points(t * 5))
 }
 
 /// How the text of a shape and the shape fit each other.

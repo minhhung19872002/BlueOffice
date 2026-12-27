@@ -1757,7 +1757,8 @@ impl EditorWindow {
                 if open {
                     self.command(cmd, &Estimate);
                 } else {
-                    self.r.set_status(&self.t("pdfRights35.wrong"));
+                    let (title, line) = (self.t("pdfRights35.title"), self.t("pdfRights35.wrong"));
+                    self.secret_dialog(title, line, Ask::Owner(cmd.clone()));
                 }
             }
             Ask::Password => {
@@ -1791,7 +1792,7 @@ impl EditorWindow {
         let needs = matches!(cmd, "prot.password" | "prot.removeSecurity")
             && self.view().is_some_and(|v| v.doc().owner_needed());
         if needs {
-            let title = self.t("pdfEditor.passwordProtected");
+            let title = self.t("pdfRights35.title");
             let label = self.t("pdfRights35.owner");
             self.secret_dialog(title, label, Ask::Owner(cmd.to_owned()));
         }

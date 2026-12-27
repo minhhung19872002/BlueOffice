@@ -22,6 +22,8 @@ pub(crate) struct Refs35 {
     /// Labels whose marks are not shown.
     closed: HashSet<String>,
     pub(crate) selected: Option<Ref35>,
+    /// Where the panel was pressed last (its menu opens there).
+    pub(crate) at: (f32, f32),
     by_label: bool,
     /// Steps the text is larger (or smaller) than usual.
     larger: i8,
@@ -60,7 +62,7 @@ impl ReaderWindow {
     }
 
     pub(super) fn paint_refs35(&mut self, p: &mut dyn Painter, r: [f32; 4]) {
-        self.refs35();
+        let any = !self.refs35().is_empty();
         let q = |s: &Self, v: f32| s.px(v / 1.25);
         let picked = self.refs35.selected.clone();
         let mark = picked.as_ref().is_some_and(|s| s.1.is_some());
@@ -71,9 +73,13 @@ impl ReaderWindow {
             ("ref35.new", "bmAdd26", free),
             ("ref35.delete", "bmDelete26", free && picked.is_some()),
             ("ref35.props", "props35", free && mark),
-            ("ref35.larger", "textLarger", self.refs35.larger < 4),
-            ("ref35.smaller", "textSmaller", self.refs35.larger > -2),
-            ("ref35.sort", "sort19", true),
+            ("ref35.larger", "textLarger", any && self.refs35.larger < 4),
+            (
+                "ref35.smaller",
+                "textSmaller",
+                any && self.refs35.larger > -2,
+            ),
+            ("ref35.sort", "sort19", any),
         ]
         .into_iter()
         .enumerate()
@@ -207,6 +213,7 @@ impl ReaderWindow {
         if y < self.panel_rect[1] + self.px(72.0 / 1.25) {
             return;
         }
+        self.refs35.at = (x, y);
         let boxes = &self.refs35.boxes;
         if let Some((_, label)) = boxes.iter().find(|(b, _)| inside(*b, x, y)) {
             let label = label.clone();
@@ -261,6 +268,13 @@ impl ReaderWindow {
             })
         });
         tools.chain(rows).collect()
+    }
+
+    /// The hint `line` is out of date.
+    pub(crate) fn drop_hint35(&mut self, line: &str) {
+        if self.status == line {
+            self.status.clear();
+        }
     }
 
     /// The panel is open.

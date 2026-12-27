@@ -22622,7 +22622,8 @@
     "denied": "The security of this document does not allow that.",
     "refused": "The security of this document does not allow this change; it was taken back.",
     "owner": "Permissions password:",
-    "wrong": "That is not the permissions password of this document."
+    "title": "Document Security",
+    "wrong": "That is not the permissions password. Try again:"
   },
   "pdfRefs35": {
     "none": "No cross references.",

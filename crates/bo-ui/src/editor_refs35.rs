@@ -29,6 +29,8 @@ pub(crate) struct Refs35Edit {
     width: f32,
     /// A press on the page or the label's box was used; so are its drag and release.
     held: bool,
+    /// The tool was chosen when last looked at.
+    chosen: bool,
     /// Looks saved with "Use Current Properties as New Defaults".
     look: Option<FieldProps>,
 }
@@ -200,8 +202,16 @@ impl EditorWindow {
 
     /// Another tool was chosen: what was placed stays.
     pub(crate) fn sync_refs35(&mut self) {
-        if !self.placing35() && !self.refs35.draft.is_empty() {
+        if self.placing35() {
+            self.refs35.chosen = true;
+            return;
+        }
+        if !self.refs35.draft.is_empty() {
             self.finish_refs35();
+        }
+        if std::mem::take(&mut self.refs35.chosen) {
+            let hint = self.t("pdfRefs35.hint");
+            self.r.drop_hint35(&hint);
         }
     }
 
@@ -317,7 +327,7 @@ impl EditorWindow {
             item("pdfEditor12.delete", "ref35.delete", true),
             item("pdfEditor12.defaults", "ref35.defaults", mark),
         ];
-        let (x, y) = self.pointer();
+        let (x, y) = self.r.refs35.at;
         self.menu_items(items, [x, y, 0.0, 0.0]);
     }
 

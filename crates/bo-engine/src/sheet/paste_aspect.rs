@@ -6,7 +6,6 @@ use super::cmd::{Clip, Recalc, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
 use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, Formula, Workbook, MAX_COLS, MAX_ROWS};
-use bo_sheet::validation::{cut_rules, origin, rebase};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -70,68 +69,6 @@ fn blocks(target: CellRange, h: u32, w: u32) -> Vec<CellRef> {
         .collect()
 }
 
-/// `r` of the copied range, in the block at `top`.
-fn moved(clip: CellRange, r: CellRange, top: CellRef, transpose: bool) -> CellRange {
-    let cell = |c: CellRef| {
-        let (dr, dc) = (c.row - clip.first.row, c.col - clip.first.col);
-        let (dr, dc) = if transpose { (dc, dr) } else { (dr, dc) };
-        CellRef::new(top.row + dr, top.col + dc)
-    };
-    CellRange::new(cell(r.first), cell(r.last))
-}
-
-fn common(a: CellRange, b: CellRange) -> Option<CellRange> {
-    let first = CellRef::new(a.first.row.max(b.first.row), a.first.col.max(b.first.col));
-    let last = CellRef::new(a.last.row.min(b.last.row), a.last.col.min(b.last.col));
-    (first.row <= last.row && first.col <= last.col).then(|| CellRange::new(first, last))
-}
-
-/// Gives `target` the validation rules of the copied cells, and only those.
-pub(super) fn paste_validation(
-    wb: &mut Workbook,
-    sheet: usize,
-    clip: &Clip,
-    target: CellRange,
-    (h, w): (u32, u32),
-    transpose: bool,
-) {
-    let Some(source) = wb.sheets.get(clip.sheet) else {
-        return;
-    };
-    let mut new = Vec::new();
-    for dv in &source.data_validations {
-        let parts: Vec<CellRange> = dv
-            .sqref
-            .iter()
-            .filter_map(|r| common(*r, clip.range))
-            .collect();
-        if parts.is_empty() {
-            continue;
-        }
-        let was = origin(dv);
-        let first = parts[0].first;
-        for top in blocks(target, h, w) {
-            let mut dv = dv.clone();
-            dv.sqref = parts
-                .iter()
-                .map(|p| moved(clip.range, *p, top, transpose))
-                .collect();
-            // The first cell keeps its place in the rule; the others follow it.
-            let at_first = moved(clip.range, CellRange::new(first, first), top, transpose).first;
-            for f in [&mut dv.formula1, &mut dv.formula2].into_iter().flatten() {
-                let here = rebase(f, was, (first.row, first.col));
-                *f = rebase(&here, (first.row, first.col), (at_first.row, at_first.col));
-            }
-            new.push(dv);
-        }
-    }
-    let Some(ws) = wb.sheets.get_mut(sheet) else {
-        return;
-    };
-    cut_rules(ws, &[target]);
-    ws.data_validations.extend(new);
-}
-
 impl SheetEngine {
     /// Pastes one aspect of the internal clipboard at `at`; `null` without a clipboard.
     pub(super) fn paste_aspect(
@@ -167,7 +104,8 @@ impl SheetEngine {
                     false,
                 ),
                 PasteAspect::Validation => {
-                    paste_validation(wb, sheet, &clip, target, (h, w), transpose);
+                    clip.rules_to(sheet, target, transpose, false)
+                        .validation(wb);
                 }
                 PasteAspect::NumberFormats => {
                     paste_number_formats(wb, sheet, &clip, target, (h, w), transpose);

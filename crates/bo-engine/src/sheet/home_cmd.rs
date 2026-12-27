@@ -113,6 +113,8 @@ pub struct FindSpec {
     pub by_columns: bool,
     /// One sheet; absent: the workbook.
     pub sheet: Option<usize>,
+    /// Only these cells of the sheet (a selection of several); empty: all.
+    pub ranges: Vec<Rng>,
     /// Formatting the cells must have.
     pub format: Option<StylePatch>,
 }
@@ -385,6 +387,7 @@ impl SheetEngine {
             .format
             .as_ref()
             .map(|p| FormatMatch::new(wb, p.clone()));
+        let within: Vec<CellRange> = spec.ranges.iter().copied().map(Rng::range).collect();
         let mut out = Vec::new();
         for (si, ws) in wb.sheets.iter().enumerate() {
             if spec.sheet.is_some_and(|s| s != si) {
@@ -393,7 +396,9 @@ impl SheetEngine {
             let mut found: BTreeSet<(u32, u32)> = BTreeSet::new();
             let mut take = |at: (u32, u32), text: Option<&str>| {
                 let hit = spec.query.is_empty() || text.is_some_and(|t| pattern.matches(t));
-                if !hit || bo_sheet::merged::covering(&ws.merges, at.0, at.1).is_some() {
+                let cell = CellRef::new(at.0, at.1);
+                let inside = within.is_empty() || within.iter().any(|r| r.contains(cell));
+                if !hit || !inside || bo_sheet::merged::covering(&ws.merges, at.0, at.1).is_some() {
                     return;
                 }
                 let style = bo_sheet::style_area::style_at(ws, at.0, at.1);

@@ -63,7 +63,8 @@ pub fn is_diagram(doc: &Document, img: &Image) -> bool {
             .is_some_and(|b| diagram::is_diagram_xml(b))
 }
 
-/// The parts of a diagram BlueOffice wrote into [`Document::media`] (new or edited diagrams).
+/// The parts of a diagram BlueOffice wrote into [`Document::media`] (new, edited or copied
+/// diagrams). The drawing part is not there when the media of `img` is the data model.
 #[must_use]
 pub fn own_parts(doc: &Document, img: &Image) -> Option<[String; 5]> {
     if img.src.is_some() || diagram::is_group_name(&img.media) {
@@ -72,7 +73,7 @@ pub fn own_parts(doc: &Document, img: &Image) -> Option<[String; 5]> {
     let names = DiagramPart::ALL.map(|k| diagram::sibling(&img.media, k).unwrap_or_default());
     names
         .iter()
-        .all(|n| doc.media.contains_key(n))
+        .all(|n| doc.media.contains_key(n) || *n == names[4] && img.media == names[0])
         .then_some(names)
 }
 

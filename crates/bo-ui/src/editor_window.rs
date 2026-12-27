@@ -545,6 +545,10 @@ pub struct EditorWindow {
     pub(crate) embed30: crate::editor_index30::Embed30,
     pub(crate) act28: crate::editor_action28::Actions28,
     pub(crate) ask_put29: crate::editor_ask29::Ask29,
+    pub(crate) policies36: crate::editor_policies36::Policies36,
+    pub(crate) scan36: crate::editor_scan36::Scan36,
+    /// The types of attachments were read (`editor_types36`).
+    pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
     pub(crate) perm8: (bool, bool, bool, bool),
     /// The Format pane shows a comment tool's properties (asked for with `cmt8.props`).
@@ -675,6 +679,9 @@ impl EditorWindow {
             embed30: crate::editor_index30::Embed30::default(),
             act28: crate::editor_action28::Actions28::default(),
             ask_put29: crate::editor_ask29::Ask29::default(),
+            policies36: crate::editor_policies36::Policies36::default(),
+            scan36: crate::editor_scan36::Scan36::default(),
+            types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
             format_open8: false,
@@ -729,6 +736,7 @@ impl EditorWindow {
 
     /// Open `doc` named `name` in a new tab.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
+        self.load_types36();
         // The portfolio of the tab left waits with the others.
         self.keep_folio29();
         self.r.open(doc, name, path);
@@ -764,7 +772,8 @@ impl EditorWindow {
             self.tw_commit();
             self.r.commit_typed20();
         }
-        std::mem::take(&mut self.requests)
+        let requests = std::mem::take(&mut self.requests);
+        self.r.ask_name36(requests)
     }
 
     /// Pointer shape (see [`ReaderWindow::cursor`]).
@@ -1400,6 +1409,8 @@ impl EditorWindow {
             || self.prot10_command(cmd)
             || self.share11_command(cmd)
             || self.edit10_command(cmd)
+            || self.scan36_command(cmd)
+            || self.layers36_command(cmd)
             || self.org9_command(cmd)
             || self.combine9_command(cmd)
             || self.folio29_command(cmd)
@@ -1680,7 +1691,9 @@ impl EditorWindow {
         if let Some(b) = done {
             if let Some((d, what)) = self.dialog.take() {
                 if b == DialogButton::Ok {
-                    self.answer(&what, &d.values());
+                    let values = d.values();
+                    self.answer(&what, &values);
+                    values.into_iter().for_each(crate::pdf_ids25::wipe);
                 }
             }
         }
@@ -1789,8 +1802,16 @@ impl EditorWindow {
 
     /// Changing the protection takes the permissions password: ask for it first.
     fn ask_owner35(&mut self, cmd: &str) -> bool {
-        let needs = matches!(cmd, "prot.password" | "prot.removeSecurity")
-            && self.view().is_some_and(|v| v.doc().owner_needed());
+        let needs = matches!(
+            cmd,
+            "prot.password" | "prot.removeSecurity" | "prot.certProtect" | "prot.policyApply"
+        ) && self.view().is_some_and(|v| v.doc().owner_needed());
+        if needs && self.view().is_some_and(|v| v.doc().for_certificates()) {
+            // No password opens what the certificate does not.
+            let s = self.t("pdfCert36.fixed");
+            self.set_status(&s);
+            return true;
+        }
         if needs {
             let title = self.t("pdfRights35.title");
             let label = self.t("pdfRights35.owner");
@@ -1801,6 +1822,9 @@ impl EditorWindow {
 
     /// A file needs a password to open: ask for it.
     pub fn password_needed(&mut self, path: &std::path::Path) {
+        if self.r.certified36(path) {
+            return;
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -1896,7 +1920,8 @@ impl EditorWindow {
             self.picture_picked(purpose, bytes);
             return;
         }
-        if self.org9_file_picked(purpose, bytes)
+        if self.scan36_picked(purpose, bytes)
+            || self.org9_file_picked(purpose, bytes)
             || self.combine9_file_picked(purpose, &name, bytes)
             || self.pages9_file_picked(purpose, &name, bytes)
         {
@@ -2114,8 +2139,9 @@ impl EditorWindow {
         {
             self.r.on.insert("ed.selectMenu");
         }
-        for id in ["ed.scanner", "ed.ocr"] {
-            self.r.enabled_override.insert(id, false);
+        self.r.enabled_override.insert("ed.ocr", false);
+        for id in ["ed.scanner", "conv.scanner"] {
+            self.r.enabled_override.insert(id, true);
         }
         if self.comb9.is_some() {
             for (id, _) in crate::editor_combine9::ribbon_items() {
@@ -2131,14 +2157,13 @@ impl EditorWindow {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
-        let reported = doc && self.c18_reported();
         let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),
             ("acc.check", doc),
-            ("acc.report", reported),
+            ("acc.report", doc),
             ("acc.order", doc),
             ("acc.alt", doc),
             ("acc.autotag", doc),

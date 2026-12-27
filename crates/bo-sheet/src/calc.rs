@@ -52,6 +52,9 @@ pub struct CellMove {
     pub d_rows: i64,
     /// Column offset from the cut block to its pasted position.
     pub d_cols: i64,
+    /// Only references to the cells themselves follow; ranges with other cells and
+    /// references to the cells written over stay (merging cells).
+    pub only_cells: bool,
 }
 
 /// Rewrites formula references after a structural change.
@@ -119,6 +122,13 @@ pub trait FormulaAdjuster {
     /// cut and pasted: references to them follow, or `None` to keep it.
     fn moved(&self, formula: &str, host_sheet: &str, mv: &CellMove) -> Option<String> {
         let _ = (formula, host_sheet, mv);
+        None
+    }
+
+    /// Text of `formula`, that of a cell of `mv` itself, on the sheet it was pasted on, or
+    /// `None` to keep it.
+    fn moved_formula(&self, formula: &str, mv: &CellMove) -> Option<String> {
+        let _ = (formula, mv);
         None
     }
 }

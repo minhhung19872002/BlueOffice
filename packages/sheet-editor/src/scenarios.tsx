@@ -19,6 +19,14 @@ import styles from './SheetEditor.module.css';
 /** Most input cells one scenario may have (engine limit). */
 const MAX_CELLS = 32;
 
+/** The text of a percentage as the number it stands for (values are kept without formats). */
+const bare = (input: string) => {
+  const n = /^-?[\d.,]+%$/.test(input) ? Number(input.slice(0, -1).replace(',', '.')) : NaN;
+  if (!Number.isFinite(n)) return input;
+  const text = String(Number((n / 100).toPrecision(15)));
+  return input.includes(',') ? text.replace('.', ',') : text;
+};
+
 /** Expand `B1:B3, D5` into its cells (A1); `null` when an address is invalid or too many. */
 export function expandCells(text: string): string[] | null {
   const out: string[] = [];
@@ -119,7 +127,7 @@ export function ScenarioDialog({
       const sel = parseA1(c);
       if (!sel) continue;
       const d = await host.cell(sheet, sel.active.row, sel.active.col);
-      out[c] = d.input.startsWith('=') ? d.display : d.input;
+      out[c] = d.input.startsWith('=') ? d.display : bare(d.input);
     }
     return out;
   };

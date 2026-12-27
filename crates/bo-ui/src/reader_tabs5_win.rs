@@ -272,6 +272,9 @@ impl ReaderWindow {
 
     /// A file needs a password to open: ask for it.
     pub(crate) fn password_needed25(&mut self, path: &std::path::Path) {
+        if self.certified36(path) {
+            return;
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -722,7 +725,9 @@ impl ReaderWindow {
             if let Some(b) = done {
                 if let Some((d, what)) = self.tabs5.dialog.take() {
                     if b == DialogButton::Ok {
-                        self.answer(what, &d.values());
+                        let values = d.values();
+                        self.answer(what, &values);
+                        values.into_iter().for_each(crate::pdf_ids25::wipe);
                     }
                 }
             }

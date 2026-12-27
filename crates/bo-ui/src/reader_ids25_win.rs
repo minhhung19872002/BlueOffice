@@ -13,6 +13,9 @@ use bo_render::{PathSeg, Rgba};
 use bo_sign::trust::{certificate_info, common_name, CertificateInfo};
 use std::path::{Path, PathBuf};
 
+#[path = "reader_cert36_win.rs"]
+mod cert36;
+pub(crate) use cert36::{CertPlan, Recipient};
 #[path = "reader_newid26_win.rs"]
 mod newid26;
 #[path = "reader_sign32_win.rs"]
@@ -91,6 +94,18 @@ pub(super) enum Dlg {
     Custom28,
     /// Fill & Sign › Manage Signatures (round 31).
     Sigs31,
+    /// The last save in the file is damaged: open the state before it (round 36)?
+    Earlier36(PathBuf, String),
+    /// The document could not be saved (round 36).
+    NotSaved36,
+    /// Certificate Protection: the recipients, and the one whose permissions show (round 36).
+    Cert36(Vec<cert36::Recipient>, usize),
+    /// Certificates of the user's digital IDs to add there.
+    CertPick36(Vec<Vec<u8>>),
+    /// None of the recipients is the user.
+    CertWarn36,
+    /// A file protected for certificates: its envelopes and the ID that opens one.
+    CertOpen36(PathBuf, Vec<Vec<u8>>, DigitalId),
 }
 
 /// One checked signature.
@@ -114,6 +129,11 @@ pub(crate) struct Ids25 {
     /// The user's file.
     file: Option<PathBuf>,
     store: IdStore,
+    /// Certificate Protection for the document (round 36).
+    ready36: Option<cert36::Ready36>,
+    /// The dialog makes a policy, and what it made (round 36).
+    planning36: bool,
+    plan36: Option<CertPlan>,
     pub(super) dlg: Vec<(Form, Dlg)>,
     caret: bool,
     /// First row shown and chosen row of the list dialogs.
@@ -143,7 +163,7 @@ fn keep<T: Clone>(list: &mut Vec<(RowKey, T)>, key: RowKey, value: &T) {
 }
 
 /// `YYYY.MM.DD hh:mm:ss +hh:mm` of Unix seconds in local time, as the reference writes dates.
-fn date_line(secs: u64) -> String {
+pub(crate) fn date_line(secs: u64) -> String {
     let ahead = super::panels8::UTC_OFFSET.load(std::sync::atomic::Ordering::Relaxed);
     date_line_in(secs, ahead)
 }
@@ -165,7 +185,7 @@ fn date_line_in(secs: u64, ahead: i32) -> String {
     )
 }
 
-fn now_secs() -> u64 {
+pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -420,6 +440,11 @@ impl ReaderWindow {
     pub(super) fn pop25(&mut self) -> Option<Dlg> {
         let (mut f, d) = self.ids25.dlg.pop()?;
         f.wipe_secrets();
+        if self.ids25.planning36 && matches!(d, Dlg::Cert36(..)) {
+            // Back to the policies, with the choices or without.
+            self.ids25.planning36 = false;
+            self.push_command36("prot.policies");
+        }
         Some(d)
     }
 
@@ -702,6 +727,7 @@ impl ReaderWindow {
         let new = match self.ids25.dlg.last() {
             Some((_, Dlg::Ids)) => self.ids_form25(sel),
             Some((_, Dlg::Trusted)) => self.trusted_form25(sel),
+            Some((_, Dlg::Cert36(..))) => return self.cert_row36(sel),
             Some((_, Dlg::Sign(..))) => {
                 // An ID was added from the Sign Document dialog: choose it.
                 return self.sign_again32(Some(sel), None);
@@ -945,6 +971,22 @@ impl ReaderWindow {
             (Dlg::Quick27, _) => self.quick_button27(id),
             (Dlg::Rename28, "ok") => self.rename28(),
             (Dlg::Custom28, "ok") => self.custom_ok28(),
+            (Dlg::Earlier36(path, password), "ok") => {
+                self.pop25();
+                self.requests
+                    .push(ReaderRequest::OpenEarlier { path, password });
+            }
+            (
+                what @ (Dlg::Cert36(..)
+                | Dlg::CertPick36(_)
+                | Dlg::CertWarn36
+                | Dlg::CertOpen36(..)),
+                _,
+            ) => self.press36(what, id),
+            (Dlg::NotSaved36, "ok") => {
+                self.pop25();
+                self.requests.push(ReaderRequest::SaveAs);
+            }
             (Dlg::Ids | Dlg::Trusted, "row") => self.relist25(sel),
             (Dlg::Ids, "refresh") => {
                 self.reload25();
@@ -1198,6 +1240,9 @@ impl ReaderWindow {
             }
             "ids25.created" => self.id_saved26(path),
             "ids25.module" => self.pick_token25(path),
+            "cert36.file" => {
+                self.add_recipients36(bo_sign::trust::certificates_in_file(bytes));
+            }
             "ids25.trust" => {
                 let mut certs = bo_sign::trust::certificates_in_file(bytes);
                 let none = certs.is_empty();
@@ -1222,6 +1267,57 @@ impl ReaderWindow {
     fn tell25(&mut self, key: &str) {
         let line = self.t(key);
         self.tell_text25(line);
+    }
+
+    /// The last save in the file at `path` is damaged and an earlier state of it opens: ask.
+    pub fn offer_earlier(&mut self, path: &Path, password: &str) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let mut f = Self::lines_form25(
+            self.t("pdfSound36.title"),
+            &[
+                self.strings.fmt("pdfSound36.damaged", &[("name", &name)]),
+                self.t("pdfSound36.earlier"),
+            ],
+            Vec::new(),
+            &[
+                ("ok", self.t("pdfSound36.open")),
+                ("cancel", self.t("pdfReader.cancel")),
+            ],
+        );
+        f.default = "ok";
+        self.push25(f, Dlg::Earlier36(path.to_path_buf(), password.to_owned()));
+    }
+
+    /// The document could not be saved: `error`. It can be saved elsewhere.
+    pub fn not_saved(&mut self, error: &str) {
+        let mut f = Self::lines_form25(
+            self.t("pdfSound36.notSaved"),
+            &[error.to_owned(), self.t("pdfSound36.elsewhere")],
+            Vec::new(),
+            &[
+                ("ok", self.t("pdfSound36.saveAs")),
+                ("cancel", self.t("pdfReader.cancel")),
+            ],
+        );
+        f.default = "ok";
+        self.push25(f, Dlg::NotSaved36);
+    }
+
+    /// The window says that the document could not be saved: closing waits for the answer.
+    pub(crate) fn unsaved_told36(&self) -> bool {
+        matches!(self.ids25.dlg.last(), Some((_, Dlg::NotSaved36)))
+    }
+
+    /// Save asks for a name when the document is an earlier state of its file.
+    pub(crate) fn ask_name36(&self, mut requests: Vec<ReaderRequest>) -> Vec<ReaderRequest> {
+        if self.view().is_some_and(|v| v.doc().recovered()) {
+            for r in &mut requests {
+                if *r == ReaderRequest::Save {
+                    *r = ReaderRequest::SaveAs;
+                }
+            }
+        }
+        requests
     }
 
     pub(super) fn tell_text25(&mut self, line: String) {
@@ -1571,7 +1667,7 @@ impl ReaderWindow {
         let list = match self.ids25.dlg.last() {
             Some((_, Dlg::Ids)) => Some((self.ids25.store.ids.len(), ID_ROWS)),
             Some((_, Dlg::Trusted)) => Some((self.ids25.store.trusted.len(), TRUST_ROWS)),
-            _ => None,
+            _ => self.cert_count36().map(|n| (n, cert36::ROWS)),
         };
         if let Some((n, shown)) = list.filter(|l| l.0 > 0) {
             let sel = self.chosen25();

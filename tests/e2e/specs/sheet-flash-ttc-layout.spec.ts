@@ -115,7 +115,7 @@ test('Text to Columns: fixed-width ruler and the question before replacing data'
   await dlg.getByTestId('split-ok').click();
   const ask = page.getByTestId('replace-warning');
   await expect(ask).toBeVisible();
-  await ask.getByRole('button', { name: 'Huỷ' }).click();
+  await ask.getByRole('button', { name: 'Hủy' }).click();
   await expect(ask).toBeHidden();
   await dlg.getByTestId('split-ok').click();
   await page.getByTestId('replace-warning-ok').click();
@@ -167,7 +167,7 @@ test('precision as displayed asks first; Shift+F9 calculates the sheet in manual
   await opts.getByTestId('calc-precision').click();
   const ask = page.getByTestId('calc-precision-confirm');
   await expect(ask).toBeVisible();
-  await ask.getByRole('button', { name: 'Huỷ' }).click();
+  await ask.getByRole('button', { name: 'Hủy' }).click();
   await expect(opts.getByTestId('calc-precision')).not.toBeChecked();
   await opts.getByTestId('calc-mode-manual').check();
   await opts.getByTestId('calc-ok').click();

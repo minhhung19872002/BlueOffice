@@ -1989,6 +1989,7 @@
       "reference": "Reference",
       "invalid": "Invalid reference"
     },
+    "pasteObjectsLeft": "The cells were pasted, but a picture or chart over them could not be copied.",
     "pasteSpecial": {
       "title": "Paste special",
       "empty": "Copy cells in BlueSheet first"
@@ -22629,6 +22630,7 @@
     "selectionHoldsTable": "The selection must not contain a table.",
     "insideTable": "This is not available inside a table.",
     "notRectangle": "The selected cells do not form a rectangle.",
+    "pasteOutside": "The copied cells do not fit there. For whole columns or rows, select the first cell of a column or row.",
     "tooManyCells": "The range has too many cells.",
     "other": "This action is not available here."
   },

@@ -31,7 +31,7 @@ fn bad(msg: &str) -> EngineError {
 /// An object on the clipboard.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Copied {
+pub(super) struct Copied {
     /// Its element; images by part name. Empty: a chart.
     xml: String,
     /// Left, top, width and height on its sheet (points).
@@ -170,7 +170,42 @@ fn free_step(there: &[Rect], r: Rect) -> f64 {
 }
 
 impl SheetEngine {
+    /// Copies of objects `picks` of `sheet` with the places `at` gives them (chart or not,
+    /// index).
+    pub(super) fn copies_at(
+        &mut self,
+        sheet: usize,
+        picks: Picks<'_>,
+        at: impl Fn(bool, usize) -> Option<Rect>,
+    ) -> Result<Vec<Copied>> {
+        let mut list = self.copied(sheet, picks)?;
+        for (_, i, copy) in &mut list {
+            if let Some(r) = at(copy.xml.is_empty(), *i) {
+                copy.rect = [r.x, r.y, r.w, r.h];
+            }
+        }
+        Ok(list.into_iter().map(|(_, _, copy)| copy).collect())
+    }
+
+    /// Puts copies on the sheet, each where its place says.
+    pub(super) fn put_copies(&mut self, sheet: usize, copies: &[Copied]) -> Result<()> {
+        self.add_copies(sheet, copies, [0.0, 0.0], false)
+            .map(|_| ())
+    }
+
     fn clip(&mut self, sheet: usize, picks: Picks<'_>) -> Result<Clip> {
+        let list = self.copied(sheet, picks)?;
+        Ok(Clip {
+            shapes: list.into_iter().map(|(_, _, copy)| copy).collect(),
+        })
+    }
+
+    /// The objects with their level and index, bottom first: copies keep their order.
+    fn copied(
+        &mut self,
+        sheet: usize,
+        picks: Picks<'_>,
+    ) -> Result<Vec<(Option<i64>, usize, Copied)>> {
         self.geometry(sheet)?;
         let geom = (self.geometry.get(sheet))
             .and_then(Option::as_ref)
@@ -213,11 +248,8 @@ impl SheetEngine {
         if list.is_empty() {
             return Err(bad("no such object"));
         }
-        // Bottom first: the copies keep their order.
         list.sort_by_key(|(z, i, _)| (z.is_none(), *z, *i));
-        Ok(Clip {
-            shapes: list.into_iter().map(|(_, _, copy)| copy).collect(),
-        })
+        Ok(list)
     }
 
     /// Objects `picks` as text for a clipboard; `cut` takes them away.

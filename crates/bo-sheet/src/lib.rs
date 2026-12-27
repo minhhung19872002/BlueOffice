@@ -41,6 +41,7 @@ pub mod geo;
 pub mod geometry;
 pub mod headerfooter;
 pub mod icons;
+pub mod line_copy;
 pub mod live;
 pub mod merged;
 pub mod numfmt;

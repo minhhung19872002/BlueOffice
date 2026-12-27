@@ -30,6 +30,8 @@ mod cell_media_cmd;
 pub(crate) mod chart_data_cmd;
 mod chart_design_cmd;
 mod clip_move;
+mod clip_objects;
+mod clip_places;
 mod cmd;
 pub(crate) mod collab;
 mod comments;

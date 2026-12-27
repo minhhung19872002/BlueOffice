@@ -3625,8 +3625,15 @@ function SheetEditorInner({
     if (!host) return false;
     const r = rangeOf(selection);
     const base: SheetPasteBase = { sheet, row: r.r0, col: r.c0, range: toRange(r) };
-    const res = await host.exec<{ range: SheetRange } | null>(sheetPasteCommand('all', base));
+    let res: { range: SheetRange; objectsLeft?: boolean } | null;
+    try {
+      res = await host.exec(sheetPasteCommand('all', base));
+    } catch (e) {
+      fail(e);
+      return true;
+    }
     if (!res) return false;
+    if (res.objectsLeft) setStatus(t('sheetEditor.pasteObjectsLeft'));
     const sel = span(
       { row: res.range.r0, col: res.range.c0 },
       { row: res.range.r1, col: res.range.c1 },
@@ -3637,7 +3644,7 @@ function SheetEditorInner({
     // Cut cells move once: their mark ends with the paste (copied ones stay marked).
     if (lastCut) setCopyMark(null);
     return true;
-  }, [host, selection, sheet, refreshInfo, lastCut]);
+  }, [host, selection, sheet, refreshInfo, lastCut, fail, t]);
 
   /** Redo the last paste in another mode: undo it, paste again (one undo step overall). */
   const switchPaste = useCallback(

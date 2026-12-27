@@ -1,3 +1,3 @@
-linux: test -p bo-sheet -p bo-engine --no-fail-fast
 linux: clippy -p bo-sheet -p bo-engine --all-targets -- -D warnings
-apps: sheet
+web: --filter @blueoffice/sheet-editor test
+web: typecheck

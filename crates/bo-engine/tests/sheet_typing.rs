@@ -1,6 +1,8 @@
 //! Typing in a large sheet: what the editor asks for with every cell typed must not hold the
 //! workbook, or the next change waits behind it.
 
+#![allow(clippy::unwrap_used)]
+
 use bo_engine::SheetEngine;
 use bo_model::sheet::{Cell, CellValue, Workbook};
 use serde_json::{json, Value};
@@ -16,7 +18,7 @@ fn book(rows: u32) -> SheetEngine {
         for c in 0..COLS {
             let cell = match c {
                 0 => Cell::new(CellValue::Text(format!("Khách {r} An"))),
-                9 if r % 10 == 0 => Cell::default().with_formula(format!("B{0}*2", r + 1)),
+                9 if r % 10 == 0 => Cell::default().with_formula(&format!("B{0}*2", r + 1)),
                 _ => Cell::new(CellValue::Number(f64::from((r * 31 + c * 7) % 1000))),
             };
             ws.cells.insert((r, c), cell);

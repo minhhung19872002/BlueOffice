@@ -404,13 +404,13 @@ export function transitionPlan(t: SlideTransitionInfo | null, seed = 0): Transit
       return plan(rectFrames(at, 2), null);
     }
     case 'comb': {
-      const n = 8;
+      // Seven rows, the first from the left; ten columns, the first from the bottom.
       const vert = dir === 'vert';
+      const n = vert ? 10 : 7;
       return plan(
         rectFrames((p) =>
           Array.from({ length: n }, (_, i): Rect => {
-            const even = i % 2 === 0;
-            const [a, b] = even ? [1 - p, 1] : [0, p];
+            const [a, b] = (i % 2 === 0) === vert ? [1 - p, 1] : [0, p];
             return vert ? [i / n, a, (i + 1) / n, b] : [a, i / n, b, (i + 1) / n];
           }),
         ),
@@ -493,10 +493,11 @@ export function transitionPlan(t: SlideTransitionInfo | null, seed = 0): Transit
       );
     }
     case 'strips': {
+      // `lu` moves to the top left: it starts in the corner across.
       const corner = dir || 'lu';
       const tri = (s: number): [number, number][] => {
-        const x = corner.includes('l') ? 0 : 1;
-        const y = corner.includes('u') ? 0 : 1;
+        const x = corner.includes('l') ? 1 : 0;
+        const y = corner.includes('u') ? 1 : 0;
         const dx = x === 0 ? s : -s;
         const dy = y === 0 ? s : -s;
         return [
@@ -510,27 +511,28 @@ export function transitionPlan(t: SlideTransitionInfo | null, seed = 0): Transit
     case 'newsflash':
       return plan(
         [
-          { transform: 'rotate(-720deg) scale(0)', opacity: 0 },
-          { transform: 'rotate(0deg) scale(1)', opacity: 1 },
+          { transform: 'rotate(-720deg) scale(0)', opacity: 0, offset: 0 },
+          { transform: 'rotate(-288deg) scale(0.6)', opacity: 1, offset: 0.6 },
+          { transform: 'rotate(0deg) scale(1)', opacity: 1, offset: 1 },
         ],
         null,
       );
     case 'zoom':
-      return dir === 'in'
-        ? plan(
-            [
-              { transform: 'scale(0.3)', opacity: 0 },
-              { transform: 'scale(1)', opacity: 1 },
-            ],
-            null,
-          )
-        : plan(
-            [
-              { transform: 'scale(1.6)', opacity: 0 },
-              { transform: 'scale(1)', opacity: 1 },
-            ],
-            null,
-          );
+      // A box: `in` closes from the edges to the middle, `out` opens from it.
+      return plan(
+        rectFrames((p) => {
+          const k = p / 2;
+          return dir === 'in'
+            ? [
+                [0, 0, 1, k],
+                [0, 1 - k, 1, 1],
+                [0, k, k, 1 - k],
+                [1 - k, k, 1, 1 - k],
+              ]
+            : [[0.5 - k, 0.5 - k, 0.5 + k, 0.5 + k]];
+        }),
+        null,
+      );
     case 'dissolve':
       return plan(cellFrames(16, 10, ranks(160, seed + 1), 16), null);
     case 'honeycomb': {

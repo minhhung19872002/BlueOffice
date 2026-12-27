@@ -1402,6 +1402,84 @@ describe('slide show playback', () => {
         }
       }
     }
+    // source: an exported video of the reference application (frames in the middle of each):
+    // what the new slide covers of these points (left, top, right, bottom) a quarter of the way.
+    const sides: [number, number][] = [
+      [0.02, 0.5],
+      [0.5, 0.02],
+      [0.98, 0.5],
+      [0.5, 0.98],
+    ];
+    const corners: [number, number][] = [
+      [0.02, 0.02],
+      [0.98, 0.02],
+      [0.98, 0.98],
+      [0.02, 0.98],
+    ];
+    const covered = (kind: string, dir: string, at: [number, number][], q = 0.25) => {
+      const f = transitionPlan(info(kind, dir)).incoming ?? [];
+      const read = (v: unknown) => (String(v).match(/-?[\d.]+(?=%)/g) ?? []).map((n) => +n / 100);
+      const [a, b] = [read(f[0]?.clipPath), read(f.at(-1)?.clipPath)];
+      const v = a.map((n, i) => n + ((b[i] ?? 0) - n) * q);
+      if (String(f[0]?.clipPath).startsWith('inset')) {
+        const [t = 0, r = 0, bot = 0, l = 0] = v;
+        return at.map(([x, y]) => (x > l && x < 1 - r && y > t && y < 1 - bot ? 1 : 0)).join('');
+      }
+      const inside = ([x, y]: [number, number]) => {
+        let on = false;
+        for (let i = 0, j = v.length - 2; i < v.length; j = i, i += 2) {
+          const [xi = 0, yi = 0, xj = 0, yj = 0] = [v[i], v[i + 1], v[j], v[j + 1]];
+          if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) on = !on;
+        }
+        return on ? 1 : 0;
+      };
+      return at.map(inside).join('');
+    };
+    for (const [dir, want] of [
+      ['l', '0010'],
+      ['u', '0001'],
+      ['r', '1000'],
+      ['d', '0100'],
+    ] as const)
+      expect(covered('wipe', dir, sides), `wipe ${dir}`).toBe(want);
+    for (const [dir, want] of [
+      ['lu', '0010'],
+      ['ru', '0001'],
+      ['rd', '1000'],
+      ['ld', '0100'],
+    ] as const)
+      expect(covered('strips', dir, corners), `strips ${dir}`).toBe(want);
+    expect(covered('zoom', 'in', sides)).toBe('1111');
+    expect(covered('zoom', 'in', [[0.5, 0.5]], 0.9)).toBe('0');
+    expect(covered('zoom', 'out', [...sides, [0.5, 0.5]])).toBe('00001');
+    // The first and second row, then the first and second column, at both ends.
+    const rows: [number, number][] = [
+      [0.02, 0.07],
+      [0.98, 0.07],
+      [0.02, 0.21],
+      [0.98, 0.21],
+    ];
+    expect(covered('comb', 'horz', rows)).toBe('1001');
+    const cols: [number, number][] = [
+      [0.05, 0.02],
+      [0.05, 0.98],
+      [0.15, 0.02],
+      [0.15, 0.98],
+    ];
+    expect(covered('comb', 'vert', cols)).toBe('0110');
+    // Push and Cover come from the side opposite to where they go; Uncover leaves that way.
+    for (const [dir, from, to] of [
+      ['l', 'translate(100%, 0%)', 'translate(-100%, 0%)'],
+      ['u', 'translate(0%, 100%)', 'translate(0%, -100%)'],
+      ['r', 'translate(-100%, 0%)', 'translate(100%, 0%)'],
+      ['d', 'translate(0%, -100%)', 'translate(0%, 100%)'],
+      ['lu', 'translate(100%, 100%)', 'translate(-100%, -100%)'],
+    ] as const) {
+      expect(transitionPlan(info('push', dir)).incoming?.[0]?.transform).toBe(from);
+      expect(transitionPlan(info('push', dir)).outgoing?.at(-1)?.transform).toBe(to);
+      expect(transitionPlan(info('cover', dir)).incoming?.[0]?.transform).toBe(from);
+      expect(transitionPlan(info('pull', dir)).outgoing?.at(-1)?.transform).toBe(to);
+    }
     // Pieces: six blinds grow from nothing to the whole slide.
     const blinds = transitionPlan(info('blinds', 'horz')).incoming ?? [];
     const strips = (p: number) =>

@@ -7,7 +7,8 @@
 use crate::table::{cell_at, table_of, CellAt};
 use crate::{EditError, Op, Pos, Result, Selection, Session};
 pub(crate) use bo_model::custom_xml::sections::{row_spans, RowSpan};
-use bo_model::{Block, ContentControl, ControlKind, Row, RunContent, Table};
+use bo_model::{Block, ContentControl, ControlKind, Document, Row, RunContent, Table};
+use std::collections::HashSet;
 
 /// Remove rows `r0..=r1` keeping the row-level controls balanced: controls opening and closing
 /// inside the range go with it; one opening inside and closing below opens again on the next
@@ -90,7 +91,7 @@ impl ControlIds {
         ControlIds { taken, last, seed }
     }
 
-    pub(crate) fn next(&mut self) -> i64 {
+    pub(crate) fn fresh(&mut self) -> i64 {
         let max = i64::from(i32::MAX);
         let mut id = match self.seed {
             Some(s) => (bo_model::fingerprint(&(s, self.last)) & 0x7FFF_FFFF) as i64,
@@ -117,7 +118,7 @@ pub(crate) fn renumber(blocks: &mut [Block], next: &mut ControlIds, bound: bool)
                 for r in &mut p.runs {
                     for c in &mut r.content {
                         if let RunContent::ControlStart(cc) = c {
-                            cc.id = Some(next.next());
+                            cc.id = Some(next.fresh());
                             if !bound {
                                 cc.data_binding = None;
                             }
@@ -138,14 +139,14 @@ pub(crate) fn renumber(blocks: &mut [Block], next: &mut ControlIds, bound: bool)
 
 fn renumber_row(row: &mut Row, next: &mut ControlIds, bound: bool) {
     for cc in &mut row.props.controls {
-        cc.id = Some(next.next());
+        cc.id = Some(next.fresh());
         if !bound {
             cc.data_binding = None;
         }
     }
     for c in &mut row.cells {
         for cc in &mut c.props.controls {
-            cc.id = Some(next.next());
+            cc.id = Some(next.fresh());
             if !bound {
                 cc.data_binding = None;
             }
@@ -422,6 +423,27 @@ mod tests {
     }
 
     /// Header row, a repeating section of two one-row items, a total row.
+    #[test]
+    fn ids_for_two_people_and_at_the_limit() {
+        let mut d = Document::default();
+        let ids = |d: &Document, seed| {
+            let mut ids = ControlIds::new(d, seed);
+            [ids.fresh(), ids.fresh()]
+        };
+        assert_eq!(ids(&d, None), [1, 2]);
+        let (a, b) = (ids(&d, Some(3)), ids(&d, Some(4)));
+        assert!(a.iter().all(|x| !b.contains(x)));
+        // Another program's id at the limit of what a file can hold.
+        let mut r = row("a");
+        let last = i64::from(i32::MAX);
+        r.props.controls = vec![cc(ControlKind::RichText, last)];
+        d.sections = vec![Section::new(vec![Block::Table(Table {
+            rows: vec![r],
+            ..Table::default()
+        })])];
+        assert_eq!(ids(&d, None), [1, 2]);
+    }
+
     fn doc() -> Document {
         let mut rows = vec![row("Đầu"), row("An"), row("Bình"), row("Cuối")];
         rows[1].props.controls = vec![

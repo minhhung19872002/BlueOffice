@@ -86,7 +86,8 @@ export function SlideScroller({
   useLayoutEffect(() => {
     latest.current = { current, onSlide };
   });
-  useEffect(() => {
+  // Placed with the slide, not after it: a timer that ends in between must not see the old place.
+  useLayoutEffect(() => {
     const el = bar.current;
     if (!el) return;
     const place = () => {

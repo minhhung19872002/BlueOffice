@@ -11,6 +11,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
+import type { SheetCommand } from '@blueoffice/platform';
+import { useCellPreview } from './cellPreview';
 import styles from './flyMenu.module.css';
 
 export interface FlyCommand {
@@ -29,6 +31,8 @@ export interface FlyGallery {
     label: string;
     picture: ReactNode;
     enabled?: boolean;
+    /** What the grid shows while the cell is pointed at. */
+    preview?: SheetCommand;
     run: () => void;
   }[];
 }
@@ -72,6 +76,7 @@ function Lines({
 }) {
   const [open, setOpen] = useState<{ id: string; byKey: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  const live = useCellPreview();
   useEffect(() => {
     if (focusFirst && box.current) buttonsOf(box.current)[0]?.focus();
   }, [focusFirst]);
@@ -138,6 +143,7 @@ function Lines({
                 data-columns={g.columns}
                 data-place={i}
                 onMouseDown={(e) => e.preventDefault()}
+                {...live(c.enabled === false ? null : c.preview)}
                 onClick={() => {
                   if (c.enabled === false) return;
                   close();

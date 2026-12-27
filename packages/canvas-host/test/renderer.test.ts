@@ -3,6 +3,7 @@ import type { GlyphOutline, PageDisplayList, PathSeg } from '@blueoffice/platfor
 import {
   GlyphStore,
   ImageStore,
+  missingText,
   renderPage,
   rgba,
   segsToSvg,
@@ -65,6 +66,69 @@ const page: PageDisplayList = {
     { op: 'popClip' },
   ],
 };
+
+describe('characters no loaded font has', () => {
+  const run = (text: string, glyphs: [number, number, number, number][]) =>
+    ({ op: 'glyphs', face: 0, size: 10, x: 5, y: 20, color: [0, 0, 0, 255], text, glyphs }) as const;
+
+  it('are found with their text and room', () => {
+    // Latin letters, then two Arabic words (two bytes a letter) with a space between.
+    const cmd = run('ab \u0645\u0631 \u0628', [
+      [36, 0, 0, 0],
+      [37, 5, 0, 1],
+      [3, 10, 0, 2],
+      [0, 13, 0, 3],
+      [0, 19, 0, 5],
+      [3, 25, 0, 7],
+      [0, 28, 0, 8],
+    ]);
+    expect(missingText({ ...cmd, glyphs: [...cmd.glyphs], color: [0, 0, 0, 255] })).toEqual([
+      { from: 3, to: 7, text: '\u0645\u0631 \u0628', x: 13, y: 0 },
+    ]);
+    const mixed = run('\u0645a', [
+      [0, 0, 0, 0],
+      [36, 6, 0, 2],
+    ]);
+    expect(missingText({ ...mixed, glyphs: [...mixed.glyphs], color: [0, 0, 0, 255] })).toEqual([
+      { from: 0, to: 1, text: '\u0645', x: 0, y: 0, room: 6 },
+    ]);
+  });
+
+  it('are drawn by the browser, the others as outlines', async () => {
+    const { ctx, ops } = recorder();
+    ctx.fillText = (t, x, y, w) => ops.push(`text ${t} ${x} ${y} ${w}`);
+    const list: PageDisplayList = {
+      width: 100,
+      height: 100,
+      commands: [
+        {
+          op: 'glyphs',
+          face: 0,
+          size: 10,
+          x: 5,
+          y: 20,
+          color: [0, 0, 0, 255],
+          text: '\u0645a',
+          glyphs: [
+            [0, 0, 0, 0],
+            [36, 6, 0, 2],
+          ],
+        },
+      ],
+    };
+    const store = new GlyphStore(
+      {
+        getGlyphOutlines: async (face, glyphs) =>
+          glyphs.map((g) => ({ face, glyph: g, unitsPerEm: 1000, path: `P${g}` })),
+      },
+      (d) => d,
+    );
+    await store.ensure(list);
+    renderPage(ctx, list, store, 1);
+    expect(ops.filter((o) => o.startsWith('text'))).toEqual(['text \u0645 5 20 6']);
+    expect(ops.filter((o) => o.startsWith('fill P'))).toEqual(['fill P36']);
+  });
+});
 
 describe('canvas renderer', () => {
   it('draws rules on whole pixels, their width rounded down', () => {

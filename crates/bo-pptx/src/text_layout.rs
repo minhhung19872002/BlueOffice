@@ -1630,6 +1630,19 @@ pub struct CaretLine {
     pub right: f64,
 }
 
+/// Where an equation of a text body is drawn.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MathPlace {
+    /// Its left edge, in points.
+    pub x: f64,
+    /// Its baseline, in points.
+    pub baseline: f64,
+    /// Font size, in points.
+    pub size: f64,
+    /// Face of the text around it.
+    pub face: FaceId,
+}
+
 /// Caret geometry of a text body (local points, like [`draw_text`]).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct TextGeometry {
@@ -1641,6 +1654,8 @@ pub struct TextGeometry {
     pub font_scale: f64,
     /// Line spacing reduction as a fraction (0.2 = 20 %).
     pub ln_spc_reduction: f64,
+    /// The equations in reading order, without those that cannot be laid out.
+    pub maths: Vec<MathPlace>,
 }
 
 impl TextGeometry {
@@ -1725,6 +1740,7 @@ pub fn text_geometry(
     // text in one box, hostile files — the rest takes the advances of each piece shaped
     // once, so the geometry stays linear in the text.
     let mut budget = GEOMETRY_MEASURES;
+    let mut maths = Vec::new();
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         let start = starts[pl.para][pl.line];
@@ -1732,6 +1748,14 @@ pub fn text_geometry(
         let mut xs = vec![pl.x_start; end - start + 1];
         let mut x = pl.x_start;
         for p in &line.pieces {
+            if p.math.is_some() {
+                maths.push(MathPlace {
+                    x,
+                    baseline: pl.baseline,
+                    size: p.style.size,
+                    face: p.style.face,
+                });
+            }
             let n = p.src.1.saturating_sub(p.src.0);
             let chars: Vec<(usize, char)> = p.text.char_indices().collect();
             let cum = if budget >= chars.len() {
@@ -1776,6 +1800,7 @@ pub fn text_geometry(
         content_height: a.content_h,
         font_scale: a.scale,
         ln_spc_reduction: a.reduction,
+        maths,
     }
 }
 

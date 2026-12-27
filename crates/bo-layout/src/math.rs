@@ -1900,6 +1900,22 @@ pub struct EquationGeometry {
     pub slots: Vec<MathSlotBox>,
 }
 
+impl EquationGeometry {
+    pub(crate) fn of(b: MathBox) -> EquationGeometry {
+        let n = b.slots.iter().map(|s| s.0 + 1).max().unwrap_or(0);
+        let mut slots = vec![MathSlotBox::default(); n];
+        for (id, g) in b.slots {
+            slots[id] = g;
+        }
+        EquationGeometry {
+            w: b.w,
+            asc: b.asc,
+            desc: b.desc,
+            slots,
+        }
+    }
+}
+
 /// A glyph run of an [`EquationGlyphs`]: position (x, y from the baseline), face, size, text and
 /// glyphs (id, x offset, y offset, cluster).
 pub type EquationRun = (f32, f32, FaceId, f32, String, Vec<(u16, f32, f32, u32)>);
@@ -1922,6 +1938,27 @@ pub struct EquationGlyphs {
     pub empty: Vec<[f32; 4]>,
 }
 
+fn box_of(xml: &str, size: f32, fonts: &mut FontManager, face: FaceId) -> Option<MathBox> {
+    let family = fonts.info(face).family.clone();
+    let upright = fonts.resolve(&family, false, false).unwrap_or(face);
+    let italic = fonts.resolve(&family, false, true).unwrap_or(upright);
+    let math = fonts
+        .resolve("cambria math", false, false)
+        .filter(|f| fonts.math_constants(*f).is_some());
+    let set = bo_model::MathSettings::default();
+    layout_math(xml, size, fonts, upright, italic, math, &set)
+}
+
+/// The slots of the equation [`layout_equation`] lays out, for a caret in it.
+pub fn layout_equation_slots(
+    xml: &str,
+    size: f32,
+    fonts: &mut FontManager,
+    face: FaceId,
+) -> Option<EquationGeometry> {
+    box_of(xml, size, fonts, face).map(EquationGeometry::of)
+}
+
 /// Lay out an OMML zone (`m:oMath` / `m:oMathPara`) at `size` points with the text face `face`
 /// (its family's italic for variables) and the math font (a face with a MATH table: Cambria
 /// Math or the bundled STIX Two Math).
@@ -1931,14 +1968,7 @@ pub fn layout_equation(
     fonts: &mut FontManager,
     face: FaceId,
 ) -> Option<EquationGlyphs> {
-    let family = fonts.info(face).family.clone();
-    let upright = fonts.resolve(&family, false, false).unwrap_or(face);
-    let italic = fonts.resolve(&family, false, true).unwrap_or(upright);
-    let math = fonts
-        .resolve("cambria math", false, false)
-        .filter(|f| fonts.math_constants(*f).is_some());
-    let set = bo_model::MathSettings::default();
-    let b = layout_math(xml, size, fonts, upright, italic, math, &set)?;
+    let b = box_of(xml, size, fonts, face)?;
     let empty = b
         .slots
         .iter()

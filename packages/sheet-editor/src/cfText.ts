@@ -1,5 +1,5 @@
 /** Conditional formatting in words: what a rule tests, and references for its boxes. */
-import type { CfRuleInfo, CfRuleSpec, SheetRange } from '@blueoffice/platform';
+import type { CfRuleInfo, CfRuleSpec, SheetCommand, SheetRange } from '@blueoffice/platform';
 import { colName } from './grid';
 
 type T = (key: string, values?: Record<string, unknown>) => string;
@@ -9,6 +9,16 @@ export function rangeName(r: SheetRange): string {
   const a = `${colName(r.c0)}${r.r0 + 1}`;
   const b = `${colName(r.c1)}${r.r1 + 1}`;
   return a === b ? a : `${a}:${b}`;
+}
+
+/** The command that puts a finished rule on the selection. */
+export function ruleOn(
+  sheet: number,
+  ranges: readonly SheetRange[],
+  rule: CfRuleSpec,
+): SheetCommand {
+  const all = ranges.map(({ r0, c0, r1, c1 }) => ({ r0, c0, r1, c1 }));
+  return { cmd: 'addCf', sheet, range: all[all.length - 1]!, more: all.slice(0, -1), rule };
 }
 
 const equals = (formula: string) => `=${formula.replace(/^=/, '')}`;

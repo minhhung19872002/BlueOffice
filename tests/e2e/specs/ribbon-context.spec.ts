@@ -188,7 +188,7 @@ test('slide: equation shape, inking and embedded object tabs', async ({ page }) 
   await clickSlide(page, 468, 302);
   await expect(equation).toContainText('Công cụ phương trình');
   await expect(activeTab(page)).toHaveText('Phương trình');
-  await expect(cmd(page, 'arrange.front')).toBeVisible();
+  await expect(cmd(page, 'equation.unicode')).toBeVisible();
   // The title holds no equation.
   await clickSlide(page, 100, 40);
   await expect(equation).toHaveCount(0);

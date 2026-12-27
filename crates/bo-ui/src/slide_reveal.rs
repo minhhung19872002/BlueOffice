@@ -84,12 +84,12 @@ impl Reveal {
         };
         let vert = sub.contains("vertical") || sub == "down";
         Some(match name {
-            // wipe(down) reveals from the top edge down.
+            // wipe(down) starts at the bottom edge, wipe(left) at the left one (measured).
             "wipe" => Reveal::Wipe(match sub {
-                "up" => 'u',
-                "left" => 'l',
-                "right" => 'r',
-                _ => 'd',
+                "up" => 'd',
+                "left" => 'r',
+                "right" => 'l',
+                _ => 'u',
             }),
             "blinds" => Reveal::Blinds { vert },
             "checkerboard" => Reveal::Checker {
@@ -388,7 +388,7 @@ mod tests {
             Some(Reveal::Circle { out: false })
         );
         assert_eq!(Reveal::from_filter("wheel(4)"), Some(Reveal::Wheel(4)));
-        assert_eq!(Reveal::from_filter("wipe(down)"), Some(Reveal::Wipe('d')));
+        assert_eq!(Reveal::from_filter("wipe(down)"), Some(Reveal::Wipe('u')));
         assert_eq!(Reveal::from_filter("fade"), None);
         assert_eq!(
             Reveal::from_transition("checker", Some("vert")),

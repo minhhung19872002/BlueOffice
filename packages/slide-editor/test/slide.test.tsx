@@ -24,6 +24,8 @@ import {
   BlueSlideEditor,
   crc32,
   effectFrames,
+  filterClip,
+  filterShape,
   effectsAt,
   fit,
   fromGrid,
@@ -1563,13 +1565,14 @@ describe('slide show playback', () => {
         -1,
       )?.transform,
     ).toBe('translate(0%, 0%) rotate(0deg) scale(1.5, 1.5)');
-    // Wipe up inside the shape box (x 0.4..0.5, y 0.4..0.5): nothing first, the whole box last.
+    // The wipe that starts from the top edge, `wipe(up)`, inside the shape box (x 0.4..0.5,
+    // y 0.4..0.5): nothing first, the whole box last.
     const wipe = playFrames(
       anim('entr', [show, { ...t, kind: 'filter', filter: 'wipe(up)', entering: true }]),
       W,
       H,
     )!;
-    expect(wipe[0]?.clipPath).toBe(rectsPolygon([[0.4, 0.5, 0.5, 0.5]]));
+    expect(wipe[0]?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.4]]));
     expect(wipe.at(-1)?.clipPath).toBe(rectsPolygon([[0.4, 0.4, 0.5, 0.5]]));
     // Every filter keeps one polygon shape from frame to frame.
     for (const f of [
@@ -1577,6 +1580,11 @@ describe('slide show playback', () => {
       'checkerboard(down)',
       'barn(inVertical)',
       'box(out)',
+      'circle(in)',
+      'diamond(out)',
+      'plus(in)',
+      'wedge',
+      'wheel(4)',
       'strips(upLeft)',
       'randombar(horizontal)',
       'dissolve',
@@ -1589,6 +1597,53 @@ describe('slide show playback', () => {
       )!;
       expect(new Set(fr.map((x) => String(x.clipPath).split(',').length)).size, f).toBe(1);
     }
+    // What a filter has brought in at a quarter of the way, by its area and whether the middle of
+    // the top edge, the left edge, the centre and the top left corner are in, as measured in the
+    // frames of an exported show.
+    const inside = (filter: string, x: number, y: number) =>
+      filterShape(filter, 0.25).filter((poly) =>
+        poly.reduce((odd, [x1, y1], i) => {
+          const [x0, y0] = poly.at(i - 1) ?? [0, 0];
+          return y1 > y !== y0 > y && x < ((x0 - x1) * (y - y1)) / (y0 - y1) + x1 ? !odd : odd;
+        }, false),
+      ).length %
+        2 ===
+      1;
+    const spots: [string, boolean, boolean, boolean, boolean][] = [
+      ['wipe(up)', true, false, false, true],
+      ['wipe(down)', false, false, false, false],
+      ['wipe(left)', false, true, false, true],
+      ['wipe(right)', false, false, false, false],
+      ['box(in)', true, true, false, true],
+      ['box(out)', false, false, true, false],
+      ['circle(in)', false, false, false, true],
+      ['circle(out)', false, false, true, false],
+      ['diamond(in)', false, false, false, true],
+      ['plus(in)', false, false, false, true],
+      ['plus(out)', true, true, true, false],
+      ['strips(downRight)', false, false, false, true],
+      ['strips(upLeft)', false, false, false, false],
+      ['barn(inVertical)', false, true, false, true],
+      ['barn(outVertical)', true, false, true, false],
+      ['wedge', true, false, false, false],
+    ];
+    for (const [f, top, left, centre, corner] of spots) {
+      expect(
+        [
+          inside(f, 0.49, 0.02),
+          inside(f, 0.02, 0.49),
+          inside(f, 0.49, 0.495),
+          inside(f, 0.02, 0.05),
+        ],
+        f,
+      ).toEqual([top, left, centre, corner]);
+    }
+    // An exit takes away the same part: the rest of the box stays.
+    const gone = filterClip('wipe(left)', 0.25, [0, 0, 1, 1], false);
+    expect(gone).toBe(
+      'polygon(evenodd, 0% 0%, 100% 0%, 100% 100%, 0% 100%, 0% 0%, ' +
+        '0% 0%, 25% 0%, 25% 100%, 0% 100%, 0% 0%, 0% 0%)',
+    );
     // No behaviours: the old frames.
     expect(playFrames({ ...anim('entr', []), play: undefined }, W, H)).toBeNull();
   });

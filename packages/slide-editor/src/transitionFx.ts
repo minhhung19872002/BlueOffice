@@ -103,21 +103,27 @@ type Rect = [number, number, number, number];
 const num = (v: number) => `${Math.round(v * 10000) / 100}%`;
 
 /**
- * One `clip-path` polygon covering rectangles `[x0, y0, x1, y1]` (0..1 of the slide): each rectangle
- * traced in turn, then back along the starting corners (zero-width seams). The same number of
- * rectangles always gives the same number of points, so frames interpolate.
+ * One `clip-path` polygon of several (points 0..1 of the slide): each traced in turn, then back
+ * along the starting corners (zero-width seams). The same number of polygons and points gives the
+ * same number of points, so frames interpolate. `holes`: what lies in two of them is left out.
  */
+export function polygonsClip(list: [number, number][][], holes = false): string {
+  const pt = (p: [number, number] | undefined) => (p ? [`${num(p[0])} ${num(p[1])}`] : []);
+  const pts = list.flatMap((poly) => [...poly.flatMap(pt), ...pt(poly[0])]);
+  for (let i = list.length - 2; i >= 0; i--) pts.push(...pt(list[i]?.[0]));
+  return `polygon(${holes ? 'evenodd, ' : ''}${pts.join(', ')})`;
+}
+
+/** [`polygonsClip`] of rectangles `[x0, y0, x1, y1]`. */
 export function rectsPolygon(rects: Rect[]): string {
-  const pts: string[] = [];
-  for (const [x0, y0, x1, y1] of rects) {
-    pts.push(`${num(x0)} ${num(y0)}`, `${num(x1)} ${num(y0)}`, `${num(x1)} ${num(y1)}`);
-    pts.push(`${num(x0)} ${num(y1)}`, `${num(x0)} ${num(y0)}`);
-  }
-  for (let i = rects.length - 2; i >= 0; i--) {
-    const [x0, y0] = rects[i] ?? [0, 0];
-    pts.push(`${num(x0)} ${num(y0)}`);
-  }
-  return `polygon(${pts.join(', ')})`;
+  return polygonsClip(
+    rects.map(([x0, y0, x1, y1]) => [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ]),
+  );
 }
 
 /** A polygon of points `[x, y]` (0..1). */

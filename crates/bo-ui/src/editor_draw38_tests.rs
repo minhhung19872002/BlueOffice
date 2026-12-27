@@ -117,3 +117,19 @@ fn a_new_picture_is_drawn_and_put_on_the_page() {
     assert_eq!(last.bbox.map(f32::round), [0.0, 0.0, 72.0, 36.0]);
     assert!(v.doc_mut().undo());
 }
+
+#[test]
+fn a_double_click_marks_the_number_of_a_box() {
+    let mut w = window(1);
+    w.run("ed.drawImage", &Fixed);
+    show(&mut w);
+    let f = &w.form8.last().expect("dialog").0;
+    let r = f.focus.and_then(|i| f.rect_of(i)).expect("box");
+    let (x, y, shift) = (r[0] + 8.0, r[1] + r[3] / 2.0, false);
+    for (count, want) in [(1, "3005"), (2, "5")] {
+        w.handle(Input::Press { x, y, count, shift }, &Fixed);
+        w.handle(Input::Release { x, y }, &Fixed);
+        w.handle(Input::Text("5".into()), &Fixed);
+        assert_eq!(w.form8.last().expect("dialog").0.text("w"), want);
+    }
+}

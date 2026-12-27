@@ -139,9 +139,7 @@ pub trait PdfWindow {
         true
     }
     /// Interface text `key` with `{{name}}` placeholders filled.
-    fn text(&self, key: &str, _args: &[(&str, &str)]) -> String {
-        key.to_owned()
-    }
+    fn text(&self, key: &str, args: &[(&str, &str)]) -> String;
     /// Reading aloud: the voice is at UTF-16 offset `pos` of the spoken text, a word `len`
     /// long (highlighted on the page); true when a new frame is needed.
     fn speech_word(&mut self, _pos: usize, _len: usize) -> bool {
@@ -389,6 +387,9 @@ impl PdfWindow for ReaderWindow {
 }
 
 impl PdfWindow for EditorWindow {
+    fn text(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.r.strings_fmt(key, args)
+    }
     fn unsaved_docs(&self) -> Vec<UnsavedDoc> {
         self.r.unsaved_docs38(&self.typing38())
     }

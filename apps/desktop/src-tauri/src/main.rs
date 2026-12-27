@@ -27,6 +27,7 @@ mod side_save;
 mod sign_cmds;
 mod slide_cmds;
 mod update;
+mod waiting;
 mod windows;
 
 use bo_engine::{DocInfo, SystemFontIndex};

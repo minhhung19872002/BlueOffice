@@ -600,7 +600,6 @@ fn gradient_paint(
         .collect();
     let mut stops = stops;
     stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
-    let stops = crate::gradient::eased(stops);
     match &g.shade {
         // §20.1.8.46 path gradient: approximated by a radial gradient.
         Some(bo_model::slide::GradientShade::Path { fill_to, .. }) => {

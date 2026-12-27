@@ -262,6 +262,7 @@ fn an_equation_is_typed_on_the_slide() {
 
     // What is typed has the look of equations.
     let xml = slide_xml(&e);
+    let xml = &xml[xml.rfind("<a14:m>").unwrap()..xml.rfind("</a14:m>").unwrap()];
     assert!(
         xml.contains("<m:f>") && xml.contains("Cambria Math"),
         "{xml}"

@@ -903,7 +903,7 @@ Two</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
                 .find_map(|c| match c {
                     bo_render::Command::Path {
                         stroke: Some(s), ..
-                    } => Some((s.cap.to_string(), s.dash.clone())),
+                    } => Some((s.cap.clone(), s.dash.clone())),
                     _ => None,
                 })
                 .expect("an outline")

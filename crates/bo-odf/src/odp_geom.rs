@@ -679,13 +679,16 @@ pub(crate) fn is_box(p: &[OdpPath], w: i64, h: i64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
 
     fn read(attrs: &str, equations: &[&str], w: i64, h: i64) -> Option<Vec<OdpPath>> {
-        let eq: String = equations
-            .iter()
-            .enumerate()
-            .map(|(i, f)| format!(r#"<draw:equation draw:name="f{i}" draw:formula="{f}"/>"#))
-            .collect();
+        let mut eq = String::new();
+        for (i, f) in equations.iter().enumerate() {
+            let _ = write!(
+                eq,
+                r#"<draw:equation draw:name="f{i}" draw:formula="{f}"/>"#
+            );
+        }
         let xml = format!(
             r#"<draw:enhanced-geometry xmlns:draw="{DRAW}" xmlns:svg="{SVG}" {attrs}>{eq}</draw:enhanced-geometry>"#
         );

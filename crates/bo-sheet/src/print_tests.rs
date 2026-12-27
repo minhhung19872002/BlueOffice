@@ -154,3 +154,31 @@ fn drawings_grow_with_their_rows_and_columns() {
     let screen = SheetGeometry::with_metrics(&wb.sheets[0], SheetMetrics::default());
     assert_eq!((screen.stretch(1), screen.stretch_row(1)), (1.0, 1.0));
 }
+
+// source: ECMA-376 Part 1, §18.3.1.13 col/@width; the widths as saved at 96 and at 120 dpi
+#[test]
+fn widths_tell_the_screen_of_the_rows() {
+    let mut fonts = fonts();
+    let mut wb = Workbook::new();
+    wb.styles = Stylesheet::default_styles();
+    for (width, dpi) in [
+        (Some(50.710_937_5), 96.0),
+        (Some(50.777_343_75), 120.0),
+        // Of no screen, of several, and none at all: the measured one.
+        (Some(50.3), 120.0),
+        (Some(20.0), 120.0),
+        (None, 120.0),
+    ] {
+        let ws = &mut wb.sheets[0];
+        ws.cols = (width.iter())
+            .map(|w| bo_model::sheet::ColInfo {
+                min: 0,
+                max: 0,
+                width: Some(*w),
+                ..Default::default()
+            })
+            .collect();
+        let ppp = crate::geometry::page_ppp(ws, &wb.styles, &mut fonts);
+        assert!((ppp - dpi / 72.0).abs() < 1e-9, "{width:?}: {ppp}");
+    }
+}

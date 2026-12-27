@@ -384,6 +384,69 @@ pub struct Rect {
     pub h: f64,
 }
 
+/// Pixels a point of the screen the widths of `ws` were set on, for a digit of `digit_pt` points.
+///
+/// Known (§18.3.1.13): a set width is whole pixels over the digit of the screen in whole pixels,
+/// cut to 1/256, so 88 px at 120 dpi (digit 9 px) are stored as 9.77734375 and 68 px at 96 dpi
+/// (7 px) as 9.7109375; the first of the usual scales that explains all widths is taken.
+/// Known too (black-box at 120 dpi): the reference counts offsets on the screen it runs on, so a
+/// file with widths of 96 dpi has them grow by 1.045 there as well, and its page hangs on the PC.
+/// Assumed: whoever saved a file prints it on the same screen, hence the scale of its widths
+/// (1.074 for 96 dpi, not measured), and 96 dpi where no scale explains them (other writers) or
+/// nothing is set. A default column has 48 pt at both, a wide one is up to 4 % off otherwise.
+fn saved_scale(ws: &Worksheet, digit_pt: f64) -> f64 {
+    const PLAIN: f64 = 96.0 / 72.0;
+    saved_scales(ws, digit_pt).next().unwrap_or(PLAIN)
+}
+
+/// The usual scales that explain all widths of `ws` ([`saved_scale`]); all of them without any.
+fn saved_scales(ws: &Worksheet, digit_pt: f64) -> impl Iterator<Item = f64> + '_ {
+    let explains = move |ppp: f64| {
+        let mdw = (digit_pt * ppp).round().max(1.0);
+        ws.cols
+            .iter()
+            .filter(|c| !c.hidden)
+            .filter_map(|c| c.width)
+            .chain(ws.format.default_col_width)
+            .all(|w| {
+                let cut = ((w * mdw).round() / mdw * 256.0 + 1e-6).floor() / 256.0;
+                (cut - w).abs() < 1e-6
+            })
+    };
+    [96.0, 120.0, 144.0, 168.0, 192.0]
+        .into_iter()
+        .map(|dpi| dpi / 72.0)
+        .filter(move |ppp| explains(*ppp))
+}
+
+/// Pixels a point to lay the rows of `ws` out in for pages where no screen is known. The
+/// reference takes the screen it runs on, so this is a choice, not a measurement: the scale the
+/// widths were set on, and the measured one ([`PAGE_PPP`]) where they fit it too or tell none.
+#[must_use]
+pub fn page_ppp(ws: &Worksheet, styles: &Stylesheet, fonts: &mut FontManager) -> f64 {
+    let f = styles.fonts.first();
+    let name = f.and_then(|f| f.name.as_deref()).unwrap_or("Calibri");
+    let size = f.and_then(|f| f.size).unwrap_or(11.0);
+    let digit_pt = widest_digit(name, size, fonts);
+    let mut scales = saved_scales(ws, digit_pt).peekable();
+    let first = scales.peek().copied().unwrap_or(PAGE_PPP);
+    if scales.any(|s| (s - PAGE_PPP).abs() < 1e-9) {
+        PAGE_PPP
+    } else {
+        first
+    }
+}
+
+/// Width of the widest digit of a font in points.
+fn widest_digit(name: &str, size: f64, fonts: &mut FontManager) -> f64 {
+    let Some(face) = fonts.resolve(name, false, false) else {
+        return size * 0.507;
+    };
+    (0..10)
+        .map(|d| f64::from(fonts.measure(face, &d.to_string(), size as f32)))
+        .fold(0.0, f64::max)
+}
+
 /// Geometry of one worksheet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SheetGeometry {
@@ -619,13 +682,7 @@ impl SheetGeometry {
             unit: (below + 8.0) / DOTS / below_px(name, size, fonts, ppp),
             less: 1.0 / DOTS,
         };
-        let digit_pt = fonts
-            .resolve(name, false, false)
-            .map_or(size * 0.507, |face| {
-                (0..10)
-                    .map(|d| f64::from(fonts.measure(face, &d.to_string(), size as f32)))
-                    .fold(0.0, f64::max)
-            });
+        let digit_pt = widest_digit(name, size, fonts);
         // The font has a whole number of dots, and so has its digit.
         let mdw = (digit_pt / size * (size * DOTS).round()).round().max(1.0);
         let screen_mdw = (digit_pt * PAGE_PPP).round().max(1.0);
@@ -639,18 +696,26 @@ impl SheetGeometry {
             1.0
         };
         let width = |chars: f64| (chars * mdw).max(0.0) / DOTS * widen;
-        // The same columns in whole pixels of that screen, which the offsets of drawings count in.
-        let on_screen = |chars: f64| {
-            let px = chars * screen_mdw + (128.0 / screen_mdw).trunc() / 256.0 * screen_mdw;
-            px.trunc().max(0.0) / PAGE_PPP * widen
-        };
         let default = ws.format.default_col_width.unwrap_or_else(|| {
             // §18.3.1.81 baseColWidth: the digits and the padding, up to a multiple of 8 px.
             let base = f64::from(ws.format.base_col_width.unwrap_or(8));
             let padding = 2.0 * (screen_mdw / 4.0).ceil() + 1.0;
             ((base * screen_mdw + padding) / 8.0).ceil() * 8.0 / screen_mdw
         });
-        let axis = |points: &dyn Fn(f64) -> f64| {
+        // The same columns on the screen the file was saved on, whose points the offsets of
+        // drawings count in.
+        let saved = saved_scale(ws, digit_pt);
+        let saved_mdw = (digit_pt * saved).round().max(1.0);
+        let on_screen = |chars: f64| {
+            let px = (chars + (128.0 / saved_mdw).trunc() / 256.0) * saved_mdw;
+            px.trunc().max(0.0) / saved * widen
+        };
+        let saved_default = ws.format.default_col_width.unwrap_or_else(|| {
+            let base = f64::from(ws.format.base_col_width.unwrap_or(8));
+            let padding = 2.0 * (saved_mdw / 4.0).ceil() + 1.0;
+            ((base * saved_mdw + padding) / 8.0).ceil() * 8.0 / saved_mdw
+        });
+        let axis = |default: f64, points: &dyn Fn(f64) -> f64| {
             let cols = ws
                 .cols
                 .iter()
@@ -666,8 +731,8 @@ impl SheetGeometry {
                 .collect();
             Axis::new(points(default), MAX_COLS, cols)
         };
-        self.cols = axis(&width);
-        self.unprinted = Some((axis(&on_screen), screen_rows));
+        self.cols = axis(default, &width);
+        self.unprinted = Some((axis(saved_default, &on_screen), screen_rows));
         self
     }
 
@@ -835,8 +900,8 @@ impl SheetGeometry {
     }
 
     /// How much wider column `col` is than on the screen, which the offsets of drawings in it count
-    /// in: on paper a drawing grows with its columns (measured: 240 pt become 252 over default
-    /// columns, which are 50.4 pt there instead of 48).
+    /// in: on paper a drawing grows with its columns (measured in the export: a default column
+    /// has 50.18 pt there instead of 48, and 50 pt of a drawing in a wide one 52.28).
     #[must_use]
     pub fn stretch(&self, col: u32) -> f64 {
         let screen = self.unprinted.as_ref().map(|(cols, _)| cols.size(col));
@@ -1017,23 +1082,31 @@ mod tests {
             let got = wide(&page, end);
             assert!((got - want).abs() < 0.4, "{got} for {want}");
         }
-        // Column B of 88 px at 120 dpi, 52.8 pt: 55.2 pt on the page (measured), whatever the
-        // width in points of another screen is.
-        let mut wider = Worksheet::default();
-        wider.cols.push(bo_model::sheet::ColInfo {
-            min: 1,
-            max: 1,
-            width: Some(9.777_343_75),
-            ..Default::default()
-        });
-        let g =
-            SheetGeometry::new(&wider, &styles, &mut fonts).for_print(&wider, &styles, &mut fonts);
-        assert!(
-            (g.stretch(1) - 55.2 / 52.8).abs() < 0.004,
-            "{}",
-            g.stretch(1)
-        );
-        assert!((g.stretch(0) - 1.05).abs() < 0.004, "{}", g.stretch(0));
+        // The offset counts on the screen the width was set on: 88 px at 120 dpi are 52.8 pt (55.2 pt
+        // on the page, measured), 68 px at 96 dpi 51 pt. A width no screen explains counts at 96 dpi.
+        let mut set = |width: f64| {
+            let mut ws = Worksheet::default();
+            ws.cols.push(bo_model::sheet::ColInfo {
+                min: 1,
+                max: 1,
+                width: Some(width),
+                ..Default::default()
+            });
+            let g = SheetGeometry::new(&ws, &styles, &mut fonts);
+            let g = g.for_print(&ws, &styles, &mut fonts);
+            assert!((g.stretch(0) - 1.0454).abs() < 0.003, "{}", g.stretch(0));
+            g.col_width(1) / g.stretch(1)
+        };
+        for (width, points) in [
+            (9.777_343_75, 52.8),
+            (9.710_937_5, 51.0),
+            (50.777_343_75, 274.2),
+            (50.710_937_5, 266.25),
+            (12.3, 64.5),
+        ] {
+            let got = set(width);
+            assert!((got - points).abs() < 0.01, "{width}: {got} for {points}");
+        }
         // The marker of a point is found again.
         let (cell, off) = crate::shapes::markers_of(
             &page,

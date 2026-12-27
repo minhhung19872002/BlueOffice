@@ -19,7 +19,7 @@ const TEXT: f32 = 11.0;
 /// From the frame to its content.
 const PAD: f64 = 6.75;
 /// Room kept in the header of a slicer for its two buttons, which are not printed.
-const HEAD_BUTTONS: f64 = 39.5;
+const HEAD_BUTTONS: f64 = 39.85;
 /// Between two buttons.
 const GAP: f64 = 2.25;
 /// Scroll bar of a slicer and the space before it.
@@ -833,7 +833,7 @@ mod tests {
         .commands
     }
 
-    // Slicers from 52.5 to 176 pt wide on paper in steps of 2.1: a caption fits with 53 pt beside
+    // Slicers from 52.5 to 176 pt wide on paper in steps of 2.1: a caption fits with 53.35 pt beside
     // it, a name with 13.3 pt in its button.
     #[test]
     fn names_are_shortened_as_measured() {
@@ -847,9 +847,9 @@ mod tests {
                 .collect()
         };
         for (w, caption) in [
-            (56.3, "."),
+            (56.4, "."),
             (69.3, "R..."),
-            (81.9, "Reg..."),
+            (81.5, "Reg..."),
             (86.1, "Region"),
         ] {
             let all = texts(w);

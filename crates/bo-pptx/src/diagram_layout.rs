@@ -1582,9 +1582,12 @@ fn src_rect(crop: &[i64; 4]) -> String {
 /// ([`crate::diagram::fit_drawing`]).
 pub(crate) const BODY: &str = r#"<a:bodyPr anchor="ctr" wrap="square" lIns="45720" rIns="45720" tIns="45720" bIns="45720"><a:normAutofit/></a:bodyPr>"#;
 
-/// Text size (pt) from the height of the box: about a quarter of it per line, 8–20 pt.
+/// Text size (pt) from the height of the box, 8–20 pt: a quarter of it for one line, and room for
+/// the smaller lines of sub-items below. Longer text gets smaller when the drawing is fitted
+/// ([`crate::diagram::fit_drawing`]).
 fn text_size(h: i64, lines: usize) -> i64 {
-    ((h / 12_700) / (3 * lines.max(1) as i64 + 1)).clamp(8, 20)
+    let more = lines.saturating_sub(1) as i64;
+    ((h / 12_700) * 5 / (20 + 6 * more)).clamp(8, 20)
 }
 
 /// The text of a node with its children's texts as further paragraphs (list and process layouts).
@@ -2025,10 +2028,11 @@ fn matrix_centered(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     let Some((first, rest)) = nodes.split_first() else {
         return;
     };
-    let side = ((rest.len() as f64).sqrt().ceil() as i64).max(2);
-    let (cw, ch) = (w / side, h / side);
+    // Two columns, whatever the number: the middle one of three would lie under the ellipse.
+    let rows = (rest.len().div_ceil(2) as i64).max(2);
+    let (cw, ch) = (w / 2, h / rows);
     for (k, node) in rest.iter().enumerate() {
-        let (r, c) = (k as i64 / side, k as i64 % side);
+        let (r, c) = (k as i64 / 2, k as i64 % 2);
         out.node(
             (
                 c * cw + cw / 40,
@@ -2043,6 +2047,8 @@ fn matrix_centered(out: &mut Out<'_>, nodes: &[DiagramNode], w: i64, h: i64) {
     }
     let (bw, bh) = if rest.is_empty() {
         (w * 8 / 10, h * 8 / 10)
+    } else if rest.len() > 4 {
+        (w / 4, h / 4)
     } else {
         (w / 3, h / 3)
     };

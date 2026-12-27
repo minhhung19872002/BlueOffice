@@ -84,6 +84,10 @@ export class FindMemory {
   };
   private step: ((back: boolean) => Promise<void>) | null = null;
 
+  keep(settings: FindSettings): void {
+    this.settings = settings;
+  }
+
   /** The search of now (it changes with the selection), for the command registry. */
   attach(step: (back: boolean) => Promise<void>): void {
     this.step = step;
@@ -160,7 +164,7 @@ export function FindReplaceDialog({
   const { format, newFormat } = settings;
   const set = (patch: Partial<FindSettings>) => setSettings((s) => ({ ...s, ...patch }));
   useLayoutEffect(() => {
-    memory.settings = settings;
+    memory.keep(settings);
   }, [memory, settings]);
   const queryRef = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState(request);

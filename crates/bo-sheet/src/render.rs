@@ -1243,6 +1243,8 @@ impl Renderer<'_> {
         });
         let regular = self.fonts.resolve(&name, false, false);
         let bold = self.fonts.resolve(&name, true, false).or(regular);
+        let mut plain = |b| self.fonts.resolve(crate::chart::PLAIN_FACE, b, false);
+        let plain = [plain(false).or(regular), plain(true).or(bold)];
         let locale = self.opts.locale;
         {
             let fonts = &mut *self.fonts;
@@ -1252,14 +1254,24 @@ impl Renderer<'_> {
                              size: f64,
                              color: Rgba,
                              out: &mut Vec<Command>| {
-                let face = if crate::chart::is_bold_title(chart, text, align, size) {
+                let heavy = crate::chart::is_bold_title(chart, text, align, size);
+                let face = if crate::chart::is_plain_title(chart, text, align, size) {
+                    plain[usize::from(heavy)]
+                } else if heavy {
                     bold
                 } else {
                     regular
                 };
                 let Some(face) = face else { return };
                 let size32 = size as f32;
-                let width = f64::from(fonts.measure(face, text, size32));
+                let kern = crate::chart::is_kerned(chart, size);
+                let mut width = 0f32;
+                for (range, fid) in fonts.itemize(face, text) {
+                    let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
+                    let shaped = fonts.shape_kern(fid, &text[range], kern);
+                    width += shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() * fscale;
+                }
+                let width = f64::from(width);
                 let info = fonts.info(face).clone();
                 let upem = f64::from(info.units_per_em.max(1));
                 let asc = f64::from(info.ascender) * size / upem;
@@ -1275,7 +1287,7 @@ impl Renderer<'_> {
                 for (range, fid) in fonts.itemize(face, text) {
                     let part = &text[range];
                     let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
-                    let shaped = fonts.shape(fid, part);
+                    let shaped = fonts.shape_kern(fid, part, kern);
                     let start = gx;
                     let glyphs: Vec<Glyph> = shaped
                         .iter()
@@ -2364,6 +2376,15 @@ impl Renderer<'_> {
         // sits on the cell's bottom edge with only the descent under its baseline, as on desktop
         // spreadsheets (measured black-box: Calibri 11 at 120 dpi, baseline 5 px above the
         // gridline).
+        // On a screen lines are as far apart as rows of one line are high, as the reference has
+        // them and as a row fitted to them has room for.
+        let line_h = match self.geom.screen {
+            Some(ppp) if !self.opts.paper && lines.len() > 1 => {
+                let name = font.name.as_deref().unwrap_or("Calibri");
+                crate::geometry::row_px(name, f64::from(size), self.fonts, ppp) / ppp
+            }
+            _ => line_h,
+        };
         let total_h = line_h * (lines.len().max(1) - 1) as f64 + ascent + descent;
         // §18.18.88 ST_VerticalAlignment (default bottom).
         let top = match align.vertical.as_deref() {

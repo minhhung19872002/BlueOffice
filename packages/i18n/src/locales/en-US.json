@@ -1535,7 +1535,7 @@
     },
     "tablePart": {
       "title": "Cells of a table",
-      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead."
+      "refused": "This would move only some of the cells of a table or a PivotTable. Select all of its columns (or rows), or insert and delete whole rows and columns instead. The header row of a table is deleted only together with the whole table."
     },
     "mergedCells": {
       "title": "Merged cells",
@@ -2914,6 +2914,12 @@
         "rows": "All rows on one page"
       }
     }
+  },
+  "odfLost": {
+    "prompt": "The OpenDocument copy cannot keep everything in this workbook. It will be without:",
+    "detail": "The open workbook stays as it is. Save the copy anyway?",
+    "save": "&Save",
+    "cancel": "Cancel"
   },
   "recovery": {
     "pane": "Document Recovery",
@@ -6915,7 +6921,11 @@
       "morph": "Morph transitions",
       "animations": "Animations",
       "sections": "Slide sections",
-      "models3d": "3D models"
+      "models3d": "3D models",
+      "formControls": "Form controls",
+      "queries": "Data queries",
+      "scenarios": "Scenarios",
+      "macros": "Macros"
     }
   },
   "sheetOutline": {
@@ -7154,6 +7164,7 @@
     "button": "Paste options",
     "menu": "Paste as",
     "keep": "Keep the original look",
+    "styles": "Use the styles of this document",
     "merge": "Match the surrounding text (keeps bold, italic, lists)",
     "text": "Plain text only",
     "picture": "As a picture",
@@ -8267,9 +8278,9 @@
     },
     "macroDropped": "The open file has macros. This file type cannot hold macros, so they will be left out when saving. Pick a type “with macros” to keep them.",
     "odfNote": {
-      "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes, comments, links, bookmarks, fields (page numbers and counts, word counts, author, title, file name, date, time and cross-references), shapes, text boxes and grouped shapes, paragraph and page borders, drop caps, text columns (also for sections on the same page), page numbering of each section (start number and format), line numbers (one setting for the whole document: sections with other intervals take the first one), and tracked insertions and deletions of text with their author and date; other tracked changes (formatting, paragraph marks, table rows, pictures, headers and footers) are saved as accepted.",
-      "ods": "Your organization's default format. An .ods file keeps values, text with mixed formatting, formulas, number formats, dates, cell styles (including borders, alignment, rotation and indents), conditional formats that compare values or test a formula, column widths, row heights, hidden rows and columns, row and column groups, merged cells, links, named ranges, tables (without the totals row and table style), data validation, filters, print areas, page setup, headers and footers, comments, frozen panes, zoom, gridlines, tab colors, right-to-left and hidden sheets, sheet, workbook and cell protection (with the password), pictures, shapes and groups of shapes with their text and colors, charts (column, bar, line, area, pie, doughnut, scatter, radar, bubble, stock and surface, with their titles, legend and series colors) and PivotTables (row, column, value and filter fields with the summary function and grand totals); newer chart types, PivotTable grouping, calculated fields and layout are not kept.",
-      "odp": "Your organization's default format. An .odp file keeps every slide as it shows: shapes (freeforms and connector routes as outlines, dashes, arrowheads and shadows), text, tables, SmartArt (as shapes), charts (as pictures), pictures, solid, gradient and pattern fills, embedded video and audio, backgrounds, transitions, animations (entrance, exit, emphasis, motion paths) and speaker notes; linked media files are not kept."
+      "odt": "Your organization's default format. An .odt file keeps paragraphs, text formatting, tables, pictures, lists, headers and footers, footnotes, comments, links, bookmarks, fields (page numbers and counts, word counts, author, title, file name, date, time and cross-references), shapes, text boxes and grouped shapes, paragraph and page borders, drop caps, text columns (also for sections on the same page), page numbering of each section (start number and format), line numbers (one setting for the whole document: sections with other intervals take the first one), and tracked insertions and deletions of text with their author and date; other tracked changes (formatting, paragraph marks, table rows, pictures, headers and footers) are saved as accepted. Equations, charts, SmartArt and ink are lost; phonetic guides and text effects are not kept.",
+      "ods": "Your organization's default format. An .ods file keeps values, text with mixed formatting, formulas, number formats, dates, cell styles (including borders, alignment, rotation and indents), conditional formats that compare values or test a formula, column widths, row heights, hidden rows and columns, row and column groups, merged cells, links, named ranges, tables (without the totals row and table style), data validation, filters, print areas, page setup, headers and footers, comments, frozen panes, zoom, gridlines, tab colors, right-to-left and hidden sheets, sheet, workbook and cell protection (with the password), pictures, shapes and groups of shapes with their text and colors, charts (column, bar, line, area, pie, doughnut, scatter, radar, bubble, stock and surface, with their titles, legend and series colors) and PivotTables (row, column, value and filter fields with the summary function and grand totals); newer chart types, PivotTable grouping, calculated fields and layout are not kept. Slicers, timelines, form controls, queries, scenarios and SmartArt are lost.",
+      "odp": "Your organization's default format. An .odp file keeps every slide as it shows: shapes (freeforms and connector routes as outlines, dashes, arrowheads and shadows), text, tables, SmartArt (as shapes), charts (as pictures), pictures, solid, gradient and pattern fills, embedded video and audio, backgrounds, transitions, animations (entrance, exit, emphasis, motion paths) and speaker notes; linked media files are not kept. Charts and SmartArt can no longer be edited as such; equations, ink, empty placeholders and the links of shapes are lost."
     },
     "fromTemplate": "A new document was created from the template “{{name}}”. Use “Edit template” to change the template file itself.",
     "editTemplate": "Edit template",
@@ -9546,7 +9557,6 @@
     "pageNumbers": "Format Page Numbers",
     "pagesFlattened": "Flattened: {count}",
     "tipOcr": "Text recognition (OCR) is not offered.",
-    "tipScanner": "Scanning is not offered.",
     "pagesField": "Pages",
     "beforePage": "Before page",
     "movePages": "Move Pages",
@@ -13625,6 +13635,7 @@
     "themeFiles": "Theme files (*.thmx)"
   },
   "pdfPanels": {
+    "options": "Options",
     "describe": "Edit Description",
     "delete": "Delete",
     "layers": "Layers",
@@ -22754,6 +22765,7 @@
   },
   "engineErrors": {
     "cutNotCopied": "The clipboard did not take the content, so the selection was left in place. Try again.",
+    "pasteIncomplete": "Some objects could not be pasted because their data was not in the clipboard. Copy them again from the original document.",
     "noSelection": "Select something first.",
     "noSlide": "There is no such slide.",
     "noText": "There is no text here.",
@@ -22883,9 +22895,102 @@
   "pdfSource36": {
     "gone": "This file can no longer be read: its drive is gone or another program changed it. Open it again."
   },
+  "pdfCert36": {
+    "title": "Certificate Protection",
+    "recipients": "Recipients",
+    "mine": "From My IDs...",
+    "file": "From File...",
+    "permissions": "Permissions of the Chosen Recipient",
+    "full": "Everything, changing the protection included",
+    "nobody": "Nobody can open the file yet: add a certificate.",
+    "left": "Certificates that expired, are not meant for encryption or are in the list already were left out.",
+    "noMore": "There is no other digital ID that is meant for encryption.",
+    "notMine": "Your own certificate is not among the recipients. Once this file is saved and closed, you will not be able to open it.",
+    "goOn": "Continue",
+    "certificates": "Certificates",
+    "openTitle": "Open Protected File",
+    "locked": "“{{name}}” is protected for the holders of certificates.",
+    "with": "Digital ID",
+    "noId": "None of your digital IDs opens this file. Add yours under Protect › Digital IDs if it was made for you.",
+    "broken": "The protection of this file is damaged.",
+    "fixed": "The certificate that opened this file does not allow changing its protection.",
+    "method": "Certificate Security"
+  },
+  "pdfLayers36": {
+    "all": "List Layers for All Pages",
+    "page": "List Layers for Visible Page",
+    "reset": "Reset to Initial Visibility",
+    "expand": "Expand All",
+    "collapse": "Collapse All",
+    "print": "Apply Print Overrides",
+    "export": "Apply Export Overrides",
+    "show": "Apply Layer Overrides",
+    "merge": "Merge Layers...",
+    "flatten": "Flatten Layers",
+    "delete": "Delete Layer",
+    "props": "Layer Properties...",
+    "mergeTitle": "Merge Layers",
+    "mergeLine": "Move everything on “{{name}}” to:",
+    "propsTitle": "Layer Properties",
+    "name": "Layer Name:",
+    "starts": "Shown when the document opens",
+    "locked": "Locked: it cannot be shown or hidden in the panel"
+  },
+  "pdfPolicies36": {
+    "title": "Manage Security Policies",
+    "policies": "Policies:",
+    "properties": "Policy properties",
+    "method": "Security Method:",
+    "name": "Policy Name:",
+    "note": "Description:",
+    "details": "Details",
+    "apply": "Apply to This Document",
+    "new": "New",
+    "copy": "Copy",
+    "edit": "Edit Details...",
+    "byPassword": "Password Protection",
+    "byCertificate": "Certificate Protection",
+    "parts": "Encrypted Components:",
+    "everything": "All document contents",
+    "allButMetadata": "All document contents except metadata",
+    "changed": "Modification Date:",
+    "openPassword": "User Password:",
+    "ownerPassword": "Owner Password:",
+    "required": "Required",
+    "notRequired": "Not required",
+    "recipients": "Recipients:",
+    "editTitle": "Edit Security Policy",
+    "newTitle": "New Security Policy",
+    "newName": "New policy",
+    "noPasswords": "Passwords are never kept in a policy: they are asked for when it is applied.",
+    "needOpen": "Ask for a password to open the document",
+    "needOwner": "Restrict the document, with a password to lift the restrictions"
+  },
+  "pdfScan36": {
+    "title": "From Scanner",
+    "count": "Pages scanned: {{n}}",
+    "more": "Scan More Pages",
+    "done": "Done",
+    "name": "Scan",
+    "none": "No scanner was found. Check that it is connected, switched on and set up in Windows.",
+    "unread": "A scanned picture could not be read and was left out."
+  },
+  "pdfTypes36": {
+    "title": "Attachment Settings",
+    "extension": "File extension:",
+    "add": "Add",
+    "type": "File Extension",
+    "what": "Strategy",
+    "settings": "For the chosen type",
+    "ask": "Ask me before opening file attachments of this type",
+    "always": "Always allow opening file attachments of this type",
+    "never": "Never allow opening file attachments of this type",
+    "onlySaved": "Programs, scripts and unknown types are never opened from a document, only saved.",
+    "refused": "Attachments of this type are not opened (options of the Attachments panel). You can save it."
+  },
   "pdfSound36": {
     "title": "Damaged Last Save",
-    "damaged": "The last save in “{name}” is damaged, so the newest changes in it cannot be read.",
+    "damaged": "The last save in “{{name}}” is damaged, so the newest changes in it cannot be read.",
     "earlier": "The file also holds an earlier state that can be opened. The file itself stays as it is; Save will ask for a name.",
     "open": "Open Earlier State",
     "notSaved": "Document Not Saved",

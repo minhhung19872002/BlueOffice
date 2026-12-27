@@ -60,6 +60,7 @@ mod look_cmd;
 pub mod model_cmd;
 mod names_cmd;
 mod notes_cmd;
+mod odf_lost;
 mod ods_cond;
 mod ods_extra;
 mod ole_cmd;
@@ -1012,6 +1013,13 @@ fn from_ods(src: &bo_odf::SpreadsheetDoc) -> Workbook {
                     text,
                     ..Formula::default()
                 });
+            // ODF has no error type: a formula with an error is a string that shows it.
+            if let (Some(_), O::String(t)) = (&cell.formula, &c.value) {
+                let e = bo_model::sheet::CellError::parse(t);
+                if !matches!(e, bo_model::sheet::CellError::Other(_)) {
+                    cell.value = CellValue::Error(e);
+                }
+            }
             if let Some(&xf) = c.style.as_deref().and_then(|n| xfs.get(n)) {
                 cell.style = xf;
             }
@@ -4448,6 +4456,7 @@ impl SheetEngine {
 
     fn open_plain(&mut self, bytes: &[u8], name: &str) -> Result<()> {
         let (mut wb, lost) = read_workbook_and_losses(bytes, name, &self.locale)?;
+        bo_sheet::table::repair_headers(&mut wb, &self.locale);
         wb.sheets.iter_mut().for_each(bo_sheet::formula::unshare);
         self.load_opened(wb, name);
         self.lost = lost;
@@ -5546,6 +5555,18 @@ impl SheetEngine {
         };
         let shift = bo_sheet::shift::RefShift::new(dim, at, count, !delete);
         structure_undo::check(&wb.sheets[sheet], shift.into())?;
+        // A table keeps one data row.
+        if let Some((kept, rest)) =
+            bo_sheet::band::Shift::from(shift).keep_data_row(&wb.sheets[sheet])
+        {
+            let depth = self.undo.len();
+            self.empty_cells(sheet, kept)?;
+            if rest.is_some() {
+                self.structural(sheet, true, at + 1, count - 1, true)?;
+            }
+            self.merge_history_since(depth);
+            return Ok(());
+        }
         let before = structure_undo::Before::new(wb, sheet, shift.into());
         let adj: &dyn FormulaAdjuster = &self.adjuster;
         match (rows, delete) {
@@ -6802,6 +6823,25 @@ mod tests {
             let mut back = SheetEngine::with_bundled_fonts();
             back.open(&ods, "a.ods").unwrap();
             assert_eq!(look(&back, cols), want, "{name}");
+        }
+    }
+
+    /// A formula whose result is an error stays one (Excel took the string for text).
+    #[test]
+    fn ods_keeps_errors_of_formulas() {
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.new_workbook("a.xlsx").unwrap();
+        e.set_input(0, 0, 0, "=1/0").unwrap();
+        e.set_input(0, 1, 0, "=NA()").unwrap();
+        let ods = e.save("ods", 0).unwrap();
+        let mut back = SheetEngine::with_bundled_fonts();
+        back.open(&ods, "a.ods").unwrap();
+        for engine in [&e, &back] {
+            let cells = &engine.workbook().unwrap().sheets[0].cells;
+            let kinds: Vec<bool> = (cells.values())
+                .map(|c| matches!(c.value, CellValue::Error(_)))
+                .collect();
+            assert_eq!(kinds, [true, true]);
         }
     }
 

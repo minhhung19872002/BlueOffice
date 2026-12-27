@@ -1535,7 +1535,7 @@
     },
     "tablePart": {
       "title": "Ô của bảng",
-      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột."
+      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột. Hàng tiêu đề của bảng chỉ xóa được cùng với cả bảng."
     },
     "mergedCells": {
       "title": "Ô đã gộp",
@@ -2914,6 +2914,12 @@
         "rows": "Mọi hàng trên một trang"
       }
     }
+  },
+  "odfLost": {
+    "prompt": "Bản sao OpenDocument không giữ được mọi thứ trong sổ tính này. Bản sao sẽ không có:",
+    "detail": "Sổ tính đang mở không thay đổi. Vẫn lưu bản sao?",
+    "save": "&Lưu",
+    "cancel": "Hủy"
   },
   "recovery": {
     "pane": "Khôi phục tài liệu",
@@ -6915,7 +6921,11 @@
       "morph": "Chuyển trang biến hình",
       "animations": "Hoạt ảnh",
       "sections": "Phần trang chiếu",
-      "models3d": "Mô hình 3D"
+      "models3d": "Mô hình 3D",
+      "formControls": "Điều khiển biểu mẫu",
+      "queries": "Truy vấn dữ liệu",
+      "scenarios": "Kịch bản",
+      "macros": "Macro"
     }
   },
   "sheetOutline": {
@@ -7154,6 +7164,7 @@
     "button": "Tùy chọn dán",
     "menu": "Dán dưới dạng",
     "keep": "Giữ nguyên định dạng gốc",
+    "styles": "Theo kiểu của tài liệu này",
     "merge": "Theo định dạng xung quanh (giữ đậm, nghiêng, danh sách)",
     "text": "Chỉ văn bản thuần",
     "picture": "Dạng ảnh",
@@ -8267,9 +8278,9 @@
     },
     "macroDropped": "Tệp đang mở có macro. Kiểu tệp này không chứa được macro nên macro sẽ bị bỏ khi lưu. Chọn kiểu “có macro” nếu muốn giữ lại.",
     "odfNote": {
-      "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, bình luận, liên kết, dấu trang, trường (số trang và tổng số trang, số từ, tác giả, tiêu đề, tên tệp, ngày, giờ và tham chiếu chéo), hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang, chữ hoa thả, chia cột (cả các section liền trang), đánh số trang từng section (số bắt đầu và kiểu số), đánh số dòng (một cấu hình cho cả tài liệu: section có bước số khác dùng cấu hình đầu tiên), chữ chèn và chữ xoá đang theo dõi kèm người sửa và thời điểm; các thay đổi theo dõi khác (định dạng, dấu đoạn, hàng bảng, ảnh, đầu trang/chân trang) được lưu ở trạng thái đã chấp nhận.",
-      "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, chữ nhiều định dạng trong ô, công thức, định dạng số, ngày giờ, kiểu ô (cả viền, căn lề, xoay chữ, thụt lề), định dạng có điều kiện dạng so sánh giá trị hoặc công thức, độ rộng cột, chiều cao hàng, hàng/cột ẩn, nhóm hàng/cột, ô gộp, liên kết, tên định nghĩa, bảng (không giữ hàng tổng và kiểu bảng), kiểm tra dữ liệu, bộ lọc, vùng in, thiết lập trang, đầu trang và chân trang, ghi chú, cố định hàng/cột, thu phóng, đường lưới, màu thẻ, hướng phải sang trái, trang tính ẩn, bảo vệ trang tính, sổ và ô (kèm mật khẩu), ảnh, hình vẽ và nhóm hình kèm chữ và màu, biểu đồ (cột, thanh, đường, vùng, tròn, vành khuyên, phân tán, radar, bong bóng, chứng khoán, bề mặt, kèm tiêu đề, chú giải và màu chuỗi) và bảng tổng hợp (trường hàng, cột, giá trị kèm hàm tổng hợp, bộ lọc và tổng chung); các loại biểu đồ mới hơn, nhóm mục, trường tính toán và bố cục của bảng tổng hợp không được giữ.",
-      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày; tệp đa phương tiện liên kết ngoài không được giữ."
+      "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, bình luận, liên kết, dấu trang, trường (số trang và tổng số trang, số từ, tác giả, tiêu đề, tên tệp, ngày, giờ và tham chiếu chéo), hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang, chữ hoa thả, chia cột (cả các section liền trang), đánh số trang từng section (số bắt đầu và kiểu số), đánh số dòng (một cấu hình cho cả tài liệu: section có bước số khác dùng cấu hình đầu tiên), chữ chèn và chữ xoá đang theo dõi kèm người sửa và thời điểm; các thay đổi theo dõi khác (định dạng, dấu đoạn, hàng bảng, ảnh, đầu trang/chân trang) được lưu ở trạng thái đã chấp nhận. Phương trình, biểu đồ, SmartArt và mực viết tay bị mất; hướng dẫn phiên âm và hiệu ứng chữ không được giữ.",
+      "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, chữ nhiều định dạng trong ô, công thức, định dạng số, ngày giờ, kiểu ô (cả viền, căn lề, xoay chữ, thụt lề), định dạng có điều kiện dạng so sánh giá trị hoặc công thức, độ rộng cột, chiều cao hàng, hàng/cột ẩn, nhóm hàng/cột, ô gộp, liên kết, tên định nghĩa, bảng (không giữ hàng tổng và kiểu bảng), kiểm tra dữ liệu, bộ lọc, vùng in, thiết lập trang, đầu trang và chân trang, ghi chú, cố định hàng/cột, thu phóng, đường lưới, màu thẻ, hướng phải sang trái, trang tính ẩn, bảo vệ trang tính, sổ và ô (kèm mật khẩu), ảnh, hình vẽ và nhóm hình kèm chữ và màu, biểu đồ (cột, thanh, đường, vùng, tròn, vành khuyên, phân tán, radar, bong bóng, chứng khoán, bề mặt, kèm tiêu đề, chú giải và màu chuỗi) và bảng tổng hợp (trường hàng, cột, giá trị kèm hàm tổng hợp, bộ lọc và tổng chung); các loại biểu đồ mới hơn, nhóm mục, trường tính toán và bố cục của bảng tổng hợp không được giữ. Slicer, dòng thời gian, điều khiển biểu mẫu, truy vấn, kịch bản và SmartArt bị mất.",
+      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày; tệp đa phương tiện liên kết ngoài không được giữ. Biểu đồ và SmartArt không còn sửa được như trước; phương trình, mực viết tay, chỗ dành sẵn còn trống và liên kết của hình bị mất."
     },
     "fromTemplate": "Đã tạo tài liệu mới từ mẫu “{{name}}”. Dùng “Sửa mẫu” nếu muốn chỉnh chính tệp mẫu.",
     "editTemplate": "Sửa mẫu",
@@ -9546,7 +9557,6 @@
     "pageNumbers": "Định dạng số trang",
     "pagesFlattened": "Đã làm phẳng: {count}",
     "tipOcr": "Chưa hỗ trợ nhận dạng chữ (OCR).",
-    "tipScanner": "Chưa hỗ trợ quét giấy.",
     "pagesField": "Trang",
     "beforePage": "Trước trang",
     "movePages": "Di chuyển trang",
@@ -13625,6 +13635,7 @@
     "themeFiles": "Tệp chủ đề (*.thmx)"
   },
   "pdfPanels": {
+    "options": "Tuỳ chọn",
     "describe": "Sửa mô tả",
     "delete": "Xoá",
     "layers": "Lớp",
@@ -22754,6 +22765,7 @@
   },
   "engineErrors": {
     "cutNotCopied": "Khay nhớ tạm không nhận nội dung nên phần đã chọn được giữ lại. Hãy thử lại.",
+    "pasteIncomplete": "Một số đối tượng không dán được vì khay nhớ tạm không có dữ liệu của chúng. Hãy sao chép lại từ tài liệu gốc.",
     "noSelection": "Hãy chọn đối tượng trước.",
     "noSlide": "Không có trang chiếu này.",
     "noText": "Không có văn bản ở đây.",
@@ -22883,9 +22895,102 @@
   "pdfSource36": {
     "gone": "Không đọc được tệp này nữa: ổ đĩa đã ngắt hoặc chương trình khác đã đổi tệp. Hãy mở lại tệp."
   },
+  "pdfCert36": {
+    "title": "Bảo vệ bằng chứng thư",
+    "recipients": "Người nhận",
+    "mine": "Từ ID của tôi...",
+    "file": "Từ tệp...",
+    "permissions": "Quyền của người nhận đang chọn",
+    "full": "Mọi quyền, kể cả đổi cách bảo vệ",
+    "nobody": "Chưa ai mở được tệp: hãy thêm một chứng thư.",
+    "left": "Đã bỏ qua chứng thư hết hạn, không dùng để mã hoá hoặc đã có trong danh sách.",
+    "noMore": "Không còn ID số nào khác dùng được để mã hoá.",
+    "notMine": "Chứng thư của bạn không có trong danh sách người nhận. Sau khi lưu và đóng, chính bạn cũng không mở được tệp này.",
+    "goOn": "Tiếp tục",
+    "certificates": "Chứng thư",
+    "openTitle": "Mở tệp được bảo vệ",
+    "locked": "“{{name}}” được bảo vệ cho người giữ chứng thư.",
+    "with": "ID số",
+    "noId": "Không ID số nào của bạn mở được tệp này. Nếu tệp được gửi cho bạn, hãy thêm ID của mình ở Bảo vệ › ID số.",
+    "broken": "Phần bảo vệ của tệp này bị hỏng.",
+    "fixed": "Chứng thư dùng để mở tệp này không cho phép đổi cách bảo vệ.",
+    "method": "Bảo mật bằng chứng thư"
+  },
+  "pdfLayers36": {
+    "all": "Liệt kê lớp của mọi trang",
+    "page": "Liệt kê lớp của trang đang xem",
+    "reset": "Trở lại trạng thái hiện ban đầu",
+    "expand": "Mở rộng tất cả",
+    "collapse": "Thu gọn tất cả",
+    "print": "Áp dụng trạng thái khi in",
+    "export": "Áp dụng trạng thái khi xuất",
+    "show": "Hiện mọi lớp",
+    "merge": "Gộp lớp...",
+    "flatten": "Làm phẳng các lớp",
+    "delete": "Xoá lớp",
+    "props": "Thuộc tính lớp...",
+    "mergeTitle": "Gộp lớp",
+    "mergeLine": "Chuyển mọi thứ trên “{{name}}” sang:",
+    "propsTitle": "Thuộc tính lớp",
+    "name": "Tên lớp:",
+    "starts": "Hiện khi mở tài liệu",
+    "locked": "Khoá: không ẩn hay hiện được trong ngăn này"
+  },
+  "pdfPolicies36": {
+    "title": "Quản lý chính sách bảo mật",
+    "policies": "Chính sách:",
+    "properties": "Thuộc tính chính sách",
+    "method": "Cách bảo vệ:",
+    "name": "Tên chính sách:",
+    "note": "Mô tả:",
+    "details": "Chi tiết",
+    "apply": "Áp dụng cho tài liệu này",
+    "new": "Mới",
+    "copy": "Sao chép",
+    "edit": "Sửa chi tiết...",
+    "byPassword": "Bảo vệ bằng mật khẩu",
+    "byCertificate": "Bảo vệ bằng chứng thư",
+    "parts": "Phần được mã hoá:",
+    "everything": "Toàn bộ nội dung tài liệu",
+    "allButMetadata": "Toàn bộ nội dung trừ siêu dữ liệu",
+    "changed": "Ngày sửa đổi:",
+    "openPassword": "Mật khẩu mở:",
+    "ownerPassword": "Mật khẩu quyền:",
+    "required": "Bắt buộc",
+    "notRequired": "Không cần",
+    "recipients": "Người nhận:",
+    "editTitle": "Sửa chính sách bảo mật",
+    "newTitle": "Chính sách bảo mật mới",
+    "newName": "Chính sách mới",
+    "noPasswords": "Mật khẩu không bao giờ được lưu trong chính sách: sẽ hỏi khi áp dụng.",
+    "needOpen": "Hỏi mật khẩu khi mở tài liệu",
+    "needOwner": "Hạn chế tài liệu, có mật khẩu để gỡ hạn chế"
+  },
+  "pdfScan36": {
+    "title": "Từ máy quét",
+    "count": "Số trang đã quét: {{n}}",
+    "more": "Quét thêm trang",
+    "done": "Xong",
+    "name": "Bản quét",
+    "none": "Không tìm thấy máy quét. Hãy kiểm tra máy đã nối, đã bật và đã cài trong Windows.",
+    "unread": "Có một ảnh quét không đọc được nên đã bỏ qua."
+  },
+  "pdfTypes36": {
+    "title": "Thiết đặt tệp đính kèm",
+    "extension": "Phần mở rộng:",
+    "add": "Thêm",
+    "type": "Phần mở rộng",
+    "what": "Cách xử lý",
+    "settings": "Với loại đang chọn",
+    "ask": "Hỏi trước khi mở tệp đính kèm loại này",
+    "always": "Luôn cho mở tệp đính kèm loại này",
+    "never": "Không bao giờ mở tệp đính kèm loại này",
+    "onlySaved": "Chương trình, kịch bản và loại không rõ không bao giờ được mở từ tài liệu, chỉ được lưu ra.",
+    "refused": "Loại tệp đính kèm này không được mở (tuỳ chọn của ngăn Tệp đính kèm). Bạn có thể lưu nó."
+  },
   "pdfSound36": {
     "title": "Lần lưu cuối bị hỏng",
-    "damaged": "Lần lưu cuối trong “{name}” bị hỏng nên không đọc được những thay đổi mới nhất.",
+    "damaged": "Lần lưu cuối trong “{{name}}” bị hỏng nên không đọc được những thay đổi mới nhất.",
     "earlier": "Trong tệp vẫn còn một trạng thái trước đó mở được. Tệp gốc được giữ nguyên; khi lưu sẽ hỏi tên tệp.",
     "open": "Mở trạng thái trước",
     "notSaved": "Chưa lưu được tài liệu",

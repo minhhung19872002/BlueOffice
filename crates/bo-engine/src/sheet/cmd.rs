@@ -3782,6 +3782,9 @@ impl SheetEngine {
                 self.live.update(wb, si, &cells);
             }
         }
+        if super::table_cmd::settle_headers(&before, wb, &self.locale) {
+            self.live.rebuild(wb);
+        }
         self.invalidate(Some(sheet));
         self.push_undo(UndoEntry::Workbook(before));
         Ok(out)
@@ -3895,7 +3898,7 @@ impl SheetEngine {
         let caches = wb.pivot_caches.clone();
         let out = self.edit_light(sheet, &areas, |wb, _, fx| {
             fx.caches = lu::CacheUndo::Whole(caches);
-            f(wb).map_err(bad)
+            super::slicer_cmd::drop_orphans(wb, f).map_err(bad)
         })?;
         self.invalidate(None);
         Ok(out)
@@ -6827,9 +6830,11 @@ impl SheetEngine {
                 };
                 let out = self.edit_light(sheet, &quadrants, |wb, _, fx| {
                     let mut prev = None;
-                    let res = bo_sheet::pivot::refresh_pivot_keeping(
-                        wb, sheet, index, &labels, &mut prev,
-                    );
+                    let res = super::slicer_cmd::drop_orphans(wb, |wb| {
+                        bo_sheet::pivot::refresh_pivot_keeping(
+                            wb, sheet, index, &labels, &mut prev,
+                        )
+                    });
                     if let Some(p) = prev {
                         fx.caches = super::light_undo::CacheUndo::Swap(vec![p]);
                     }

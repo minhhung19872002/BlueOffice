@@ -392,7 +392,7 @@ mod tests {
         let (Loaded::Workbook(a), Loaded::Workbook(b)) = (loaded, clear) else {
             panic!("expected workbooks");
         };
-        assert!(!b.sheets[0].cells.is_empty());
+        assert!(b.sheets[0].cells.len() > 1);
         assert_eq!(a.sheets, b.sheets);
     }
 

@@ -86,7 +86,7 @@ mod tests {
         for e in [&mut e, &mut copy] {
             let saved = e.save("xlsx", 0).unwrap();
             assert!(!has_list(&saved));
-            assert!(opened(&saved).info().unwrap().lost.is_empty());
+            assert_eq!(opened(&saved).info().unwrap().lost, [] as [&str; 0]);
         }
         e.set_save_password(Some("a"));
         let locked = e.save(FORMAT, 0).unwrap();

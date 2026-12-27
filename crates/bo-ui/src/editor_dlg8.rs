@@ -1350,7 +1350,7 @@ impl EditorWindow {
         let Some(v) = self.r.view() else { return };
         let mut files = Vec::new();
         for pages in &parts {
-            match v.doc().extract_pages(pages, SaveOptions::default()) {
+            match v.doc().extract_pages(pages, v.doc().file_style()) {
                 Ok(b) => files.push((
                     format!("{stem}-{}.pdf", crate::editor_dlg8::ranges_label(pages)),
                     b,
@@ -1529,7 +1529,7 @@ impl EditorWindow {
         let Some(v) = self.r.view() else { return };
         let mut files = Vec::new();
         for (i, g) in groups.iter().enumerate() {
-            match v.doc().extract_pages(g, SaveOptions::default()) {
+            match v.doc().extract_pages(g, v.doc().file_style()) {
                 // Round 12: named as Output Options says.
                 Ok(b) => files.push((self.f12.out.name(&stem, i + 1, None), b)),
                 Err(e) => {

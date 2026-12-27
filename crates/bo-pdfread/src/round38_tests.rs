@@ -279,3 +279,36 @@ fn a_map_of_millions_of_lines_is_drawn_to_its_end() {
     let page = d.render(0, RenderOptions::default()).expect("renders");
     assert_eq!(page.list.commands.len(), 2);
 }
+
+#[test]
+fn a_file_with_object_streams_keeps_them_when_it_is_saved() {
+    let packed = |b: &[u8]| b.windows(7).any(|w| w == b"/ObjStm");
+    let mut d = doc(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] >>",
+    ]);
+    assert!(!d.file_style().object_streams);
+    let opts = crate::SaveOptions {
+        object_streams: true,
+        ..crate::SaveOptions::default()
+    };
+    let file = d.save_full(opts).expect("saved");
+    let open = |b: &[u8]| PdfDocument::open(b.to_vec(), standard_fonts()).expect("opens");
+    let mut d = open(&file);
+    d.delete_pages(&[1]).expect("deleted");
+    let out = d.save().expect("saved");
+    assert!(packed(&out));
+    assert_eq!(open(&out).page_count(), 1);
+    // More saves of the same document, appended and whole.
+    for n in 1..4 {
+        note(&mut d, "An", &n.to_string());
+        let out = d.save().expect("saved");
+        assert_eq!(open(&out).annotations().len(), n, "save {n}");
+        d.insert_blank_page(1, 300.0, 200.0).expect("blank");
+        let out = d.save().expect("saved");
+        assert_eq!(open(&out).page_count(), n + 1, "save {n}");
+        assert!(packed(&out));
+    }
+}

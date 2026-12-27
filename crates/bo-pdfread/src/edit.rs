@@ -1000,6 +1000,17 @@ impl PdfDocument {
         self.doc.is_encrypted()
     }
 
+    /// How to write this document so that it stays about as small as it was: with object streams
+    /// (§7.5.7) when its file has them. A tagged form of 140 KB would grow to 460 KB without.
+    #[must_use]
+    pub fn file_style(&self) -> SaveOptions {
+        let kind = self.doc.trailer.get(b"Type").and_then(Object::as_name);
+        SaveOptions {
+            object_streams: kind.is_ok_and(|t| t == b"XRef") && !self.is_encrypted(),
+            ..SaveOptions::default()
+        }
+    }
+
     /// The whole document rewritten: no earlier revisions, unused objects dropped, streams
     /// compressed, encrypted again with the original security handler when it was encrypted.
     /// Afterwards the returned bytes are the document's original.

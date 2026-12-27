@@ -1565,7 +1565,7 @@ impl EditorWindow {
                 let pages = self.target_pages();
                 let name = format!("{}-{}.pdf", self.doc_name(), page_list_label(&pages));
                 let Some(v) = self.r.view() else { return };
-                match v.doc().extract_pages(&pages, SaveOptions::default()) {
+                match v.doc().extract_pages(&pages, v.doc().file_style()) {
                     Ok(bytes) => self.requests.push(ReaderRequest::SaveBytes { name, bytes }),
                     Err(e) => self.r.set_status(&e),
                 }
@@ -1754,7 +1754,7 @@ impl EditorWindow {
                     .unwrap_or(1);
                 let stem = self.doc_name();
                 let Some(v) = self.r.view() else { return };
-                match v.doc().split(every, SaveOptions::default()) {
+                match v.doc().split(every, v.doc().file_style()) {
                     Ok(parts) => {
                         let files = parts
                             .into_iter()

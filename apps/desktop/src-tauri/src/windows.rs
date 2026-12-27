@@ -59,6 +59,7 @@ impl Engines {
             .or_insert_with(|| {
                 Arc::new(LazyLock::new(Box::new(move || {
                     let mut e = crate::perf::timed("engine_create", Engine::with_bundled_fonts);
+                    e.set_utc_offset_minutes(crate::clock::utc_offset_minutes());
                     if let Some(f) = lock(&fonts).clone() {
                         e.set_system_fonts(f);
                     }

@@ -33,7 +33,10 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
     for (i, ls) in src.sheets.into_iter().enumerate() {
         let mut ws = Worksheet {
             name: ls.name,
-            sheet_id: u32::try_from(i + 1).unwrap_or(u32::MAX),
+            sheet_id: match ls.frame.sheet_id {
+                0 => u32::try_from(i + 1).unwrap_or(u32::MAX),
+                own => own,
+            },
             ..ls.frame
         };
         // One selected tab: the sheet that is shown first.
@@ -70,6 +73,13 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
             for f in [&mut c.calculated_formula, &mut c.totals_row_formula] {
                 *f = f.take().map(|f| bo_formula::from_storage(&f));
             }
+        }
+        let rules = ws.conditional_formats.iter_mut().flat_map(|f| &mut f.rules);
+        let checks = ws.data_validations.iter_mut();
+        for f in (rules.flat_map(|r| &mut r.formulas))
+            .chain(checks.flat_map(|v| v.formula1.iter_mut().chain(&mut v.formula2)))
+        {
+            *f = bo_formula::from_storage(f);
         }
         // The shown text is only kept when it is not that of the cell.
         for h in ws.hyperlinks.iter_mut().filter(|h| h.target.is_some()) {
@@ -125,6 +135,10 @@ pub(super) fn from_legacy(src: bo_binary::Workbook) -> Workbook {
     }
     let p = src.pivots;
     bo_xlsx::attach_pivots(&mut wb, p.parts, &p.caches, &p.tables);
+    let s = src.slicers;
+    if !s.caches.is_empty() || !s.gone.is_empty() {
+        bo_xlsx::attach_slicers(&mut wb, s.parts, &s.caches, &s.sheets, &s.gone);
+    }
     chart_caches(&mut wb, false);
     wb
 }

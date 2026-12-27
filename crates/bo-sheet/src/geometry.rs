@@ -398,6 +398,14 @@ pub struct SheetGeometry {
     pub screen: Option<f64>,
     pub(crate) under: Under,
     merges: Vec<CellRange>,
+    /// Columns and rows of the screen where `cols` and `rows` are those of a page
+    /// ([`SheetGeometry::for_print`]).
+    unprinted: Option<(Axis, Axis)>,
+}
+
+/// How many times `screen` a size on paper is; 1 for what is hidden or not printed.
+fn grown(paper: f64, screen: Option<f64>) -> f64 {
+    screen.filter(|s| *s > 0.0).map_or(1.0, |s| paper / s)
 }
 
 impl SheetGeometry {
@@ -459,6 +467,7 @@ impl SheetGeometry {
             screen: Some(crate::fit::PLAIN),
             under: Under::screen(crate::fit::PLAIN),
             merges: ws.merges.clone(),
+            unprinted: None,
         }
     }
 
@@ -480,6 +489,7 @@ impl SheetGeometry {
             _ => default_row_px(styles, fonts, ppp),
         } / ppp;
         g.rows = Axis::new(default, MAX_ROWS, screen_rows(ws, &g.metrics, ppp, default));
+        g.under = Under::screen(ppp);
         g
     }
 
@@ -595,13 +605,14 @@ impl SheetGeometry {
         let dots = (above + below + gap + 8.0) / px;
         // Whole dots; the reference drops a part of one.
         let row = |h: f64| ((h * ppp).round() * dots + 0.06).floor() / DOTS;
-        self.rows = Axis::new(
+        let rows = Axis::new(
             row(self.rows.default),
             MAX_ROWS,
             (self.rows.overrides.iter())
                 .map(|&(a, b, h)| (a, b, row(h)))
                 .collect(),
         );
+        let screen_rows = std::mem::replace(&mut self.rows, rows);
         self.metrics.default_row_height_pt = row(px / ppp);
         self.under = Under {
             ppp,
@@ -647,7 +658,8 @@ impl SheetGeometry {
                 (c.min, c.max, size)
             })
             .collect();
-        self.cols = Axis::new(default, MAX_COLS, cols);
+        let screen = std::mem::replace(&mut self.cols, Axis::new(default, MAX_COLS, cols));
+        self.unprinted.get_or_insert((screen, screen_rows));
         self
     }
 
@@ -814,6 +826,22 @@ impl SheetGeometry {
         self.cols.size(col)
     }
 
+    /// How much wider column `col` is than on the screen, which the offsets of drawings in it count
+    /// in: on paper a drawing grows with its columns (measured: 240 pt become 252 over default
+    /// columns, which are 50.4 pt there instead of 48).
+    #[must_use]
+    pub fn stretch(&self, col: u32) -> f64 {
+        let screen = self.unprinted.as_ref().map(|(cols, _)| cols.size(col));
+        grown(self.col_width(col), screen)
+    }
+
+    /// [`SheetGeometry::stretch`] of row `row`: a row of 14.4 pt has 14.52 pt on paper.
+    #[must_use]
+    pub fn stretch_row(&self, row: u32) -> f64 {
+        let screen = self.unprinted.as_ref().map(|(_, rows)| rows.size(row));
+        grown(self.row_height(row), screen)
+    }
+
     /// Row height in points (0 if hidden).
     pub fn row_height(&self, row: u32) -> f64 {
         self.rows.size(row)
@@ -961,6 +989,38 @@ mod tests {
     fn column_letters_reexported() {
         assert_eq!(col_to_letters(27), "AB");
         assert_eq!(letters_to_col("AB"), Some(27));
+    }
+
+    // Slicers from 50 to 68 pt wide, 12 pt into column B: the export has 52.3 to 71.2 pt.
+    #[test]
+    fn drawings_grow_with_the_columns_of_the_page() {
+        let mut fonts = FontManager::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        fonts.add_fonts_from_dir(&dir);
+        let (ws, styles) = (Worksheet::default(), Stylesheet::default());
+        let screen = SheetGeometry::new(&ws, &styles, &mut fonts);
+        let at = |g: &SheetGeometry, col, pt: i64| {
+            crate::shapes::marker(g, CellRef::new(0, col), (pt * 12_700, 0)).0
+        };
+        let wide = |g: &SheetGeometry, end: i64| at(g, 2, end) - at(g, 1, 12);
+        assert!((wide(&screen, 14) - 50.0).abs() < 0.01);
+        let page = screen.for_print(&ws, &styles, &mut fonts);
+        for (end, want) in [(14, 52.32), (22, 60.72), (32, 71.16)] {
+            let got = wide(&page, end);
+            assert!((got - want).abs() < 0.4, "{got} for {want}");
+        }
+        // The marker of a point is found again.
+        let (cell, off) = crate::shapes::markers_of(
+            &page,
+            Rect {
+                x: at(&page, 1, 12),
+                y: 0.0,
+                w: 10.0,
+                h: 10.0,
+            },
+        )
+        .0;
+        assert_eq!((cell.col, off.0 / 12_700), (1, 12));
     }
 
     /// Widths in points measured in the reference's page layout view at 125 % screen scale:

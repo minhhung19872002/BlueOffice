@@ -282,10 +282,16 @@ fn rule(n: &XNode, src: &str) -> CfRule {
                 });
             }
             "iconSet" => r.icon_set = Some(icon_set(c)),
-            other => r.unknown.push(RawXml {
-                after: other.to_owned(),
-                xml: src.get(c.start..c.end).unwrap_or_default().to_owned(),
-            }),
+            other => {
+                let xml = src.get(c.start..c.end).unwrap_or_default().to_owned();
+                if other == "dxf" {
+                    r.dxf = crate::styles::dxf_of(&xml).map(Box::new);
+                }
+                r.unknown.push(RawXml {
+                    after: other.to_owned(),
+                    xml,
+                });
+            }
         }
     }
     r

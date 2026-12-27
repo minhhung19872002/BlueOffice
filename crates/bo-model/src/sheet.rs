@@ -1251,11 +1251,21 @@ pub struct CfRule {
     /// from `cfRule/extLst/ext/x14:id` for rules that also have a 2010 extension.
     #[serde(default)]
     pub ext_id: Option<String>,
+    /// `x14:dxf` ([MS-XLSX] x14 `CT_CfRule`): the format of a rule kept in the extension, which
+    /// has it in itself. It is written from [`CfRule::unknown`].
+    #[serde(default)]
+    pub dxf: Option<Box<Dxf>>,
 }
 
 impl CfRule {
     /// Icon set names only defined by the 2010 extension ([MS-XLSX] x14 `ST_IconSetType`).
     pub const X14_ICON_SETS: [&'static str; 4] = ["3Stars", "3Triangles", "5Boxes", "NoIcons"];
+
+    /// The format of the cells the rule holds for: one of the workbook's or its own.
+    #[must_use]
+    pub fn format<'a>(&'a self, styles: &'a Stylesheet) -> Option<&'a Dxf> {
+        (self.dxf_id.and_then(|i| styles.dxfs.get(i as usize))).or(self.dxf.as_deref())
+    }
 
     /// The rule cannot be written as a 2006 `cfRule` (§18.3.1.10) and is stored only in
     /// the `x14:conditionalFormattings` extension: an icon set from the 2010 list,
@@ -2151,10 +2161,16 @@ pub struct Slicer {
     pub style: Option<String>,
     /// `slicer/@rowHeight` in EMU.
     pub row_height: Option<i64>,
+    /// `slicer/@showCaption="0"`: the header is hidden.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_caption: bool,
     /// Anchor cells of the drawing frame (§20.5.2.33).
     pub from: CellRef,
     /// End anchor cell.
     pub to: Option<CellRef>,
+    /// Offsets into the anchor cells, EMU: column and row of `from`, then of `to` (§20.5.2.33).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offsets: Option<[i64; 4]>,
     /// Absolute part name of the slicer cache definition (empty for a new slicer).
     pub cache_part: String,
     /// Absolute part name of the slicers part holding this slicer (empty for a new slicer).
@@ -2192,6 +2208,9 @@ pub struct Timeline {
     pub from: CellRef,
     /// End anchor cell.
     pub to: Option<CellRef>,
+    /// Offsets into the anchor cells, EMU: column and row of `from`, then of `to` (§20.5.2.33).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offsets: Option<[i64; 4]>,
     /// Absolute part name of the timeline cache definition.
     pub cache_part: String,
     /// Absolute part name of the timelines part.
@@ -2486,13 +2505,15 @@ impl ChartKind {
         )
     }
 
-    /// The gap between the bars of a new waterfall or box chart in percent of a bar ([MS-ODRAWXML]
-    /// cx:catScaling@gapWidth, there a share); `None` for the other types, whose gap is fixed.
+    /// The gap between the bars of a new extended chart in percent of a bar ([MS-ODRAWXML]
+    /// cx:catScaling@gapWidth, there a share); `None` for the types without bars.
     #[must_use]
     pub fn ex_gap(&self) -> Option<u32> {
         match self {
             ChartKind::Waterfall => Some(50),
             ChartKind::BoxWhisker => Some(100),
+            ChartKind::Funnel => Some(6),
+            ChartKind::Histogram | ChartKind::Pareto => Some(0),
             _ => None,
         }
     }

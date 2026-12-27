@@ -623,9 +623,7 @@ impl Shell {
     fn save(&mut self) -> bool {
         // Only the own format is written over the file: another one gets a new name.
         match self.file.clone() {
-            Some(path) if saves_over(&path, &["xlsx", "xlsm", "xltx", "xltm"]) => {
-                self.save_to(&path)
-            }
+            Some(path) if saves_over(&path, &OWN_FORMATS) => self.save_to(&path),
             _ => self.save_as(),
         }
     }
@@ -820,7 +818,25 @@ impl Shell {
                 Some(format!("inspect.feature.{}", key.as_str()?))
             })
             .collect();
-        close::accept_losses(self.hwnd, APP, self.view.strings(), &names)
+        close::accept_losses(self.hwnd, APP, self.view.strings(), "odfLost", &names)
+    }
+
+    /// Names what the opened `.xls` or `.xlsb` has that was not read and asks; true when nothing
+    /// is lost, and once the workbook has a file of its own format.
+    fn accepts_legacy_losses(&mut self) -> bool {
+        if (self.file.as_ref()).is_none_or(|p| saves_over(p, &OWN_FORMATS)) {
+            return true;
+        }
+        let info = self.view.view_mut().engine_mut().info();
+        let names: Vec<String> = info.map_or_else(
+            |_| Vec::new(),
+            |i| {
+                (i.lost.iter())
+                    .map(|k| format!("legacy.lost.{k}"))
+                    .collect()
+            },
+        );
+        close::accept_losses(self.hwnd, APP, self.view.strings(), "legacy.lost", &names)
     }
 
     fn browse_open() {
@@ -837,6 +853,9 @@ impl Shell {
     }
 
     fn save_as(&mut self) -> bool {
+        if !self.accepts_legacy_losses() {
+            return false;
+        }
         let name = self.file.as_ref().and_then(|p| p.file_stem()).map_or_else(
             || "Book1.xlsx".to_owned(),
             |n| format!("{}.xlsx", n.to_string_lossy()),

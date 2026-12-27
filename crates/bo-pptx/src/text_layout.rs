@@ -1635,6 +1635,15 @@ pub(crate) fn turned_body(
     (rect, out)
 }
 
+/// How text that shrinks on overflow (§21.1.2.1.3 normAutofit) gets its scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    /// The stored one, and no other: as the reference presentation app shows a slide.
+    Stored,
+    /// The one the text needs in this box.
+    Needed,
+}
+
 /// A laid-out text body (shared by drawing and caret geometry).
 struct Arranged {
     layout: Vec<ParaLayout>,
@@ -1653,7 +1662,7 @@ fn arrange(
     rect: [f64; 4],
     env: &TextEnv<'_>,
     fonts: &mut FontManager,
-    from_full_scale: bool,
+    fit: Fit,
 ) -> Arranged {
     let env = &TextEnv {
         stacked: stacks(bp),
@@ -1672,24 +1681,23 @@ fn arrange(
     let wrap = bp.wrap.as_deref() != Some("none");
     let box_h = (b - t).max(0.0);
 
-    let (mut scale, mut reduction, shrink) = match &bp.autofit {
-        Some(Autofit::Normal { .. }) if from_full_scale => (1.0, 0.0, true),
+    let (mut scale, mut reduction) = match &bp.autofit {
+        Some(Autofit::Normal { .. }) if fit == Fit::Needed => (1.0, 0.0),
         Some(Autofit::Normal {
             font_scale,
             ln_spc_reduction,
         }) => (
             f64::from(font_scale.unwrap_or(100_000)) / 100_000.0,
             f64::from(ln_spc_reduction.unwrap_or(0)) / 100_000.0,
-            true,
         ),
-        _ => (1.0, 0.0, false),
+        _ => (1.0, 0.0),
     };
 
     let mut layout = layout_all(body, stack, col_w, wrap, scale, reduction, env, fonts);
-    // §21.1.2.1.3 normAutofit: shrink further while the text overflows, in the reference
+    // §21.1.2.1.3 normAutofit: shrink while the text overflows, in the reference
     // presentation app's steps (measured): line spacing −10 % then −20 %, then the font in
     // 7.5 % steps (92.5, 85, 77.5, … %).
-    if shrink {
+    if fit == Fit::Needed && matches!(bp.autofit, Some(Autofit::Normal { .. })) {
         let mut guard = 0;
         while columns_needed(&layout, box_h + 0.5) > ncol && guard < 16 {
             if reduction < 0.2 - 1e-9 {
@@ -1830,7 +1838,7 @@ pub(crate) fn draw_text_fx(
     {
         return fx;
     }
-    let a = arrange(body, bp, stack, rect, env, fonts, false);
+    let a = arrange(body, bp, stack, rect, env, fonts, Fit::Stored);
     for pl in &a.lines {
         let line = &a.layout[pl.para].lines[pl.line];
         // Middle of a column of stacked letters, of all sizes on it.
@@ -1916,7 +1924,7 @@ pub struct TextGeometry {
     pub lines: Vec<CaretLine>,
     /// Text height plus top/bottom insets (what `spAutoFit` sizes the box to).
     pub content_height: f64,
-    /// Font scale and line-spacing reduction the box needs (normAutofit), from 100 %.
+    /// Font scale and line-spacing reduction of the text (normAutofit), as stored.
     pub font_scale: f64,
     /// Line spacing reduction as a fraction (0.2 = 20 %).
     pub ln_spc_reduction: f64,
@@ -1971,6 +1979,20 @@ impl TextGeometry {
 /// Characters of a text body whose caret positions are measured one by one.
 const GEOMETRY_MEASURES: usize = 20_000;
 
+/// Font scale and line spacing reduction (of 1) the text needs to stay in `rect`
+/// (§21.1.2.1.3 normAutofit).
+pub(crate) fn text_fit(
+    body: &TextBody,
+    bp: &BodyProps,
+    stack: &TextStyleStack,
+    rect: [f64; 4],
+    env: &TextEnv<'_>,
+    fonts: &mut FontManager,
+) -> (f64, f64) {
+    let a = arrange(body, bp, stack, rect, env, fonts, Fit::Needed);
+    (a.scale, a.reduction)
+}
+
 /// Lay out a text body and return caret positions instead of drawing.
 #[allow(clippy::too_many_arguments)]
 pub fn text_geometry(
@@ -1981,7 +2003,7 @@ pub fn text_geometry(
     env: &TextEnv<'_>,
     fonts: &mut FontManager,
 ) -> TextGeometry {
-    let a = arrange(body, bp, stack, rect, env, fonts, true);
+    let a = arrange(body, bp, stack, rect, env, fonts, Fit::Stored);
     // Global offset of each paragraph's first character.
     let mut base = Vec::with_capacity(body.paragraphs.len());
     let mut acc = 0;
@@ -2498,7 +2520,7 @@ fn line_cmd(x1: f64, y: f64, x2: f64, width: f64, color: Rgba) -> Command {
 #[cfg(test)]
 mod tests {
     use super::{
-        auto_number, cells, layout_all, measure, prefix_advances, push_piece, style_for,
+        auto_number, cells, draw_text, layout_all, measure, prefix_advances, push_piece, style_for,
         symbol_bullet, text_geometry, turned_body, CaretLine, Piece, Style, TextEnv, TextGeometry,
         WordCursor, GEOMETRY_MEASURES, LONG_WORD_CHARS,
     };
@@ -2754,6 +2776,10 @@ mod tests {
         };
         let (rect, bp) = turned_body(bp, [0.0, 0.0, 70.0, 240.0], (70.0, 240.0));
         let stack = TextStyleStack::default();
+        // Whatever has a place can be drawn.
+        let mut drawn = Vec::new();
+        draw_text(&body, &bp, &stack, rect, &env, &mut fm, &mut drawn);
+        assert!(!drawn.is_empty());
         text_geometry(&body, &bp, &stack, rect, &env, &mut fm)
     }
 
@@ -2875,6 +2901,14 @@ mod tests {
             .map(|c| c.at)
             .collect();
         assert_eq!(at, [0, 2, 4, 6]);
+        for vert in ["wordArtVert", "wordArtVertRtl"] {
+            let bp = BodyProps {
+                vert: Some(vert.into()),
+                ..BodyProps::default()
+            };
+            let g = shape_lines(&bp, None, &["שלום", "a שלום (1)"]);
+            assert!(g.lines.len() >= 2, "{vert}");
+        }
     }
 
     /// §21.1.2.1.1 wrap `none`: text wider than its box is centred over it (measured).

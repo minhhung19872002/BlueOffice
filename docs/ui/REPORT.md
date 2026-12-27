@@ -1803,7 +1803,9 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
     cột không vừa: từ chế độ 15 luôn thấy từ cột đầu, trước đó giữ theo neo (giữa hoặc cuối).
 22. **Khung nhiều cột trên trang chiếu** (§21.1.2.1.1 numCol, 22 đoạn văn × 16 chiều cao): chữ vừa thì lấp đầy từng cột; chữ quá
     dài cho mọi cột thì chia đều, tức lấy chiều cao cột nhỏ nhất để vừa số cột.
+23. **Chữ tự thu khi tràn khung** (§21.1.2.1.3 normAutofit): trang chiếu chỉ hiện tỉ lệ đã lưu trong tệp; tệp không có tỉ lệ thì chữ
+    hiện đủ cỡ và có thể tràn khung. Tỉ lệ được tính và ghi vào tệp khi sửa chữ, định dạng hoặc kích thước khung, trong cùng bước
+    hoàn tác. Tệp chuyển từ định dạng khác (.odp, .ppt) được ghi tỉ lệ ngay khi mở.
 
 Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15; ảnh trong hàng cao cố định chưa bị cắt;
-phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); bước thu chữ của bảng chọn cỡ khi mở tệp mà ứng
-dụng đối chiếu không tính lại; một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái cần từ điển.
+phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái cần từ điển.

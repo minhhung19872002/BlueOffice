@@ -578,7 +578,9 @@ impl Engine {
                 Some(spec) => {
                     let pptx = bo_pptx::build::build_pptx(&spec)
                         .map_err(|e| EngineError::Format(e.to_string()))?;
-                    self.open_pptx(&pptx, &deck_name)?;
+                    let mut pres = bo_pptx::read_pptx(&pptx)?;
+                    slide_edit::fit::store_missing(&mut pres, &mut self.fonts);
+                    self.load_presentation(pres, &deck_name)?;
                 }
             }
             self.macros = macros;

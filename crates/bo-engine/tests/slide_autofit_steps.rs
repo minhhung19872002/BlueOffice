@@ -136,3 +136,120 @@ fn shrink_on_overflow_takes_the_reference_steps() {
         );
     }
 }
+
+const BARE: Autofit = Autofit::Normal {
+    font_scale: None,
+    ln_spc_reduction: None,
+};
+
+/// The text box `id` of the open deck on `slide`.
+fn text_box(e: &Engine, slide: usize, id: u32) -> bo_model::slide::Shape {
+    let shapes = &e.presentation().unwrap().slides[slide].data.shapes;
+    shapes
+        .iter()
+        .find_map(|n| match n {
+            ShapeNode::Shape(s) if s.nv.id == id => Some((**s).clone()),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn stored(s: &bo_model::slide::Shape) -> Option<Autofit> {
+    s.text.as_ref().unwrap().body_pr.autofit.clone()
+}
+
+/// The scale the text is shown with.
+fn shown(e: &Engine, slide: usize, s: &bo_model::slide::Shape) -> f64 {
+    let mut fonts = bo_text::FontManager::default();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    assert!(fonts.add_fonts_from_dir(&dir) > 0);
+    bo_pptx::shape_text_geometry(e.presentation().unwrap(), slide, s, 300.0, 60.0, &mut fonts)
+        .unwrap()
+        .font_scale
+}
+
+/// A deck as another program writes it: ten lines in a box for two, no scale stored.
+/// (bytes, slide, shape)
+fn unscaled() -> (Vec<u8>, usize, u32) {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus/slide/slide-shapes-presets.pptx");
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&std::fs::read(p).unwrap(), "fit.pptx").unwrap();
+    let r = run(
+        &mut e,
+        r#"{"cmd":"insertTextBox","text":"1\n2\n3\n4\n5\n6\n7\n8\n9\n10","rect":{"x":66,"y":100,"w":300,"h":60}}"#,
+    );
+    let (slide, id) = (r.slide, r.selection[0].id);
+    for node in &mut e.presentation_mut().unwrap().slides[slide].data.shapes {
+        if let ShapeNode::Shape(s) = node {
+            if s.nv.id == id {
+                s.text.as_mut().unwrap().body_pr.autofit = Some(BARE);
+                s.props.xfrm.as_mut().unwrap().ext = Some((300 * 12_700, 60 * 12_700));
+            }
+        }
+    }
+    let bytes = bo_pptx::write_pptx(e.presentation().unwrap()).unwrap();
+    (bytes, slide, id)
+}
+
+#[test]
+fn text_without_a_scale_shrinks_when_it_is_edited() {
+    let (bytes, slide, id) = unscaled();
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&bytes, "deck.pptx").unwrap();
+    // Opening, selecting and moving leave the text at its full size.
+    let _ = run(&mut e, &format!(r#"{{"cmd":"goTo","slide":{slide}}}"#));
+    let _ = run(&mut e, &format!(r#"{{"cmd":"select","ids":[{id}]}}"#));
+    let _ = run(&mut e, r#"{"cmd":"move","dx":10,"dy":10}"#);
+    let s = text_box(&e, slide, id);
+    assert_eq!(stored(&s), Some(BARE));
+    assert!((shown(&e, slide, &s) - 1.0).abs() < 1e-9);
+    // Neither does a copy of it shrink.
+    let r = run(&mut e, r#"{"cmd":"duplicate"}"#);
+    assert_eq!(stored(&text_box(&e, slide, r.selection[0].id)), Some(BARE));
+    // A new character format does, and the scale goes into the file.
+    let _ = run(&mut e, &format!(r#"{{"cmd":"select","ids":[{id}]}}"#));
+    let _ = run(
+        &mut e,
+        r#"{"cmd":"formatText","format":{"kind":"size","points":20}}"#,
+    );
+    let s = text_box(&e, slide, id);
+    let fit = stored(&s);
+    assert!(
+        matches!(fit, Some(Autofit::Normal { font_scale: Some(v), .. }) if v < 60_000),
+        "{fit:?}"
+    );
+    assert!(shown(&e, slide, &s) < 0.6);
+    let saved = bo_pptx::write_pptx(e.presentation().unwrap()).unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&saved, "back.pptx").unwrap();
+    assert_eq!(stored(&text_box(&back, slide, id)), fit);
+    // One undo step takes back both.
+    let _ = run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(stored(&text_box(&e, slide, id)), Some(BARE));
+    let _ = run(&mut e, r#"{"cmd":"redo"}"#);
+    assert_eq!(stored(&text_box(&e, slide, id)), fit);
+}
+
+#[test]
+fn a_converted_deck_stores_its_scales() {
+    use base64::Engine as _;
+    let (bytes, slide, _) = unscaled();
+    let mut e = Engine::with_bundled_fonts();
+    e.open(&bytes, "deck.pptx").unwrap();
+    let r = run(&mut e, r#"{"cmd":"exportFile","format":"odp"}"#);
+    let odp = base64::engine::general_purpose::STANDARD
+        .decode(r.file.unwrap())
+        .unwrap();
+    let mut back = Engine::with_bundled_fonts();
+    back.open(&odp, "deck.odp").unwrap();
+    let shapes = &back.presentation().unwrap().slides[slide].data.shapes;
+    let fit = shapes.iter().find_map(|n| match n {
+        ShapeNode::Shape(s) if s.text.as_ref()?.paragraphs.len() == 10 => stored(s),
+        _ => None,
+    });
+    assert!(
+        matches!(fit, Some(Autofit::Normal { font_scale: Some(v), .. }) if v < 100_000),
+        "{fit:?}"
+    );
+}

@@ -27,6 +27,14 @@ async function type(page: Page, ref: string, text: string) {
   await page.keyboard.press('Enter');
 }
 
+/** Clicks a cell (`row` -1: the head of its column), with Ctrl to add it to the selection. */
+async function clickCell(page: Page, row: number, col: number, ctrl = false) {
+  const c = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  if (ctrl) await page.keyboard.down('Control');
+  await page.mouse.click(c.x + 40 + col * 64 + 32, c.y + 20 + row * 20 + 10);
+  if (ctrl) await page.keyboard.up('Control');
+}
+
 async function expectInput(page: Page, ref: string, input: string) {
   await goTo(page, ref);
   await expect(page.getByLabel('Thanh công thức')).toHaveValue(input);
@@ -84,7 +92,8 @@ test('a whole column is copied', async ({ page }) => {
   await type(page, 'A1', '1');
   await type(page, 'A3', '=A1+1');
   await type(page, 'D9', 'cũ');
-  await goTo(page, 'A:A');
+  await clickCell(page, -1, 0);
+  await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'A1:A1048576');
   await page.keyboard.press('Control+c');
   await expect(page.getByTestId('copy-mark')).toHaveCount(1);
   await goTo(page, 'D1');
@@ -98,7 +107,9 @@ test('several ranges are copied as one block, or not at all', async ({ page }) =
   const errors = await openSheet(page);
   await type(page, 'A1', '1');
   await type(page, 'C1', '=A1+2');
-  await goTo(page, 'A1,C1');
+  await clickCell(page, 0, 0);
+  await clickCell(page, 0, 2, true);
+  await expect(page.getByTestId('selection-extra')).toHaveCount(1);
   await page.keyboard.press('Control+c');
   await expect(page.getByTestId('copy-mark')).toHaveCount(2);
   await goTo(page, 'E5');
@@ -106,7 +117,9 @@ test('several ranges are copied as one block, or not at all', async ({ page }) =
   await expect(page.getByTestId('sheet-overlay')).toHaveAttribute('data-sel', 'E5:F5');
   await expectInput(page, 'F5', '3');
   // Not one block: said, and nothing is pasted.
-  await goTo(page, 'A1,C3');
+  await clickCell(page, 0, 0);
+  await clickCell(page, 2, 2, true);
+  await expect(page.getByTestId('selection-extra')).toHaveCount(1);
   await page.keyboard.press('Control+c');
   await expect(page.getByTestId('copy-mark')).toHaveCount(0);
   await goTo(page, 'H8');

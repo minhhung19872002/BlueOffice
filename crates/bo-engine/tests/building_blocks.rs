@@ -578,3 +578,58 @@ fn a_name_being_typed_suggests_its_block() {
         "noAutoText"
     );
 }
+
+/// Save Selection to Header Gallery: the text selected in the open header; a block of the
+/// watermarks joins the header that is there; Remove Header takes it all away, one step.
+#[test]
+fn a_header_is_saved_from_its_own_selection_and_removed() {
+    let mut e = engine(source_doc());
+    cmd(
+        &mut e,
+        &json!({"cmd":"editHeaderFooter","page":0,"header":true}),
+    );
+    cmd(&mut e, &json!({"cmd":"insertText","text":"Kept header"}));
+    cmd(&mut e, &json!({"cmd":"selectAll"}));
+    for (name, gallery) in [("Mine", "hdrs"), ("Behind", "watermarks")] {
+        let r = cmd(
+            &mut e,
+            &json!({"cmd":"saveBuildingBlock","store":"user","spec":spec(name, gallery, "p")}),
+        );
+        assert!(r["error"].is_null(), "{r}");
+    }
+    let header = |e: &Engine| -> Vec<String> {
+        let set = &e.document().unwrap().sections[0].headers;
+        (set.default.iter().flatten())
+            .filter_map(Block::as_paragraph)
+            .map(Paragraph::plain_text)
+            .filter(|t| !t.is_empty())
+            .collect()
+    };
+    let r = cmd(
+        &mut e,
+        &json!({"cmd":"removeHeaderFooter","page":0,"header":true}),
+    );
+    assert_eq!(r["story"]["kind"], "header");
+    assert!(header(&e).is_empty());
+    cmd(&mut e, &json!({"cmd":"closeHeaderFooter"}));
+    let r = cmd(&mut e, &json!({"cmd":"buildingBlocks"}));
+    let (mine, behind) = (key_of(&r, "Mine"), key_of(&r, "Behind"));
+    cmd(
+        &mut e,
+        &json!({"cmd":"insertBuildingBlock","key":mine,"page":0}),
+    );
+    assert_eq!(header(&e), ["Kept header"]);
+    cmd(
+        &mut e,
+        &json!({"cmd":"insertBuildingBlock","key":behind,"page":0}),
+    );
+    assert_eq!(header(&e).len(), 2);
+    let r = cmd(
+        &mut e,
+        &json!({"cmd":"removeHeaderFooter","page":0,"header":true}),
+    );
+    assert!(r["story"].is_null());
+    assert!(header(&e).is_empty());
+    cmd(&mut e, &json!({"cmd":"undo"}));
+    assert_eq!(header(&e).len(), 2);
+}

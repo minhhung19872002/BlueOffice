@@ -1,11 +1,13 @@
-import type {
-  ClipboardAccess,
-  ClipboardContent,
-  SheetClipData,
-  SheetHost,
+import {
+  CLIP_MIME,
+  ownForm,
+  type ClipboardAccess,
+  type ClipboardContent,
+  type SheetClipData,
+  type SheetHost,
 } from '@blueoffice/platform';
 
-/** Longest page looked at for a table. */
+/** Longest page or workbook looked at. */
 const MAX_HTML = 32 << 20;
 
 /**
@@ -27,7 +29,8 @@ export async function writeCells(
     }
   }
   if (more?.html && clipboard.writeItems) {
-    await clipboard.writeItems({ text, html: more.html, cells: more.data });
+    const own = more.data ? [{ mime: CLIP_MIME.sheet, data: more.data }] : [];
+    await clipboard.writeItems({ text, html: more.html, own });
     return !more.left;
   }
   await clipboard.writeText(text);
@@ -46,9 +49,12 @@ export async function takeCells(host: SheetHost, clipboard: ClipboardAccess): Pr
   } catch {
     return false; // not allowed, or nothing a page may read
   }
-  const { cells, html } = content;
+  const { html, xml } = content;
+  const cells = ownForm(content, CLIP_MIME.sheet);
   const forms = [
     cells ? { data: cells } : null,
+    // Another spreadsheet's values and formulas in full.
+    xml && xml.length <= MAX_HTML ? { xml: new TextDecoder().decode(xml) } : null,
     html && html.length <= MAX_HTML && /<table[\s>]/i.test(html) ? { html } : null,
   ];
   for (const form of forms) {

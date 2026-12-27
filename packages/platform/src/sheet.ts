@@ -918,6 +918,8 @@ export interface PivotLabels {
   grandTotal?: string;
   /** Header of the one value column in the classic layout. */
   total?: string;
+  /** Grand total of one of several value fields; `{value}` is replaced by its name. */
+  totalOf?: string;
   values?: string;
   all?: string;
   multiple?: string;
@@ -1641,7 +1643,7 @@ export type SheetCommand =
   /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
   | { cmd: 'clipData'; name: string }
   /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken }`. */
-  | { cmd: 'takeClip'; data?: string; html?: string }
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string }
   | {
       cmd: 'paste';
       sheet: number;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ClipboardAccess, SheetHost } from '@blueoffice/platform';
+import { CLIP_MIME, type ClipboardAccess, type SheetHost } from '@blueoffice/platform';
 import { takeCells, writeCells } from '../src/cellClipboard';
 
 const hostOf = (exec: (c: { cmd: string }) => unknown) =>
@@ -23,7 +23,11 @@ describe('cells on the system clipboard', () => {
     const clipboard = clipboardOf();
     const host = hostOf(() => ({ data: '{}', html: '<table>', left: false }));
     expect(await writeCells(host, clipboard, 'a', 'x.xlsx')).toBe(true);
-    expect(clipboard.writeItems).toHaveBeenCalledWith({ text: 'a', html: '<table>', cells: '{}' });
+    expect(clipboard.writeItems).toHaveBeenCalledWith({
+      text: 'a',
+      html: '<table>',
+      own: [{ mime: CLIP_MIME.sheet, data: '{}' }],
+    });
   });
 
   it('writes the text alone when the rest fails or is too much', async () => {
@@ -50,7 +54,10 @@ describe('cells on the system clipboard', () => {
       if ('data' in c) throw new Error('damaged');
       return { taken: true };
     });
-    const both = clipboardOf({ cells: 'x', html: '<TABLE><tr><td>1</table>' });
+    const both = clipboardOf({
+      own: [{ mime: CLIP_MIME.sheet, data: 'x' }],
+      html: '<TABLE><tr><td>1</table>',
+    });
     expect(await takeCells(host, both)).toBe(true);
     expect(seen).toEqual([
       { cmd: 'takeClip', data: 'x' },
@@ -59,5 +66,8 @@ describe('cells on the system clipboard', () => {
     expect(await takeCells(host, clipboardOf({ html: '<p>table</p>' }))).toBe(false);
     expect(await takeCells(host, clipboardOf())).toBe(false);
     expect(seen).toHaveLength(2);
+    const book = clipboardOf({ xml: new TextEncoder().encode('<Workbook/>'), html: '<table>' });
+    expect(await takeCells(host, book)).toBe(true);
+    expect(seen[2]).toEqual({ cmd: 'takeClip', xml: '<Workbook/>' });
   });
 });

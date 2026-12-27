@@ -172,6 +172,32 @@ pub struct ControlAnchor {
     pub to_off: (i64, i64),
 }
 
+/// Where the caption of a control stands: `x:TextHAlign` (Left, Center, Right) and
+/// `x:TextVAlign` (Top, Center, Bottom), ECMA-376 Part 4, §19.4.2.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TextPlace {
+    /// Left or top.
+    #[default]
+    Start,
+    /// In the middle.
+    Middle,
+    /// Right or bottom.
+    End,
+}
+
+impl TextPlace {
+    /// The place named by a VML value (left / top for anything else).
+    #[must_use]
+    pub fn parse(v: &str) -> TextPlace {
+        match v.trim().to_ascii_lowercase().as_str() {
+            "center" => TextPlace::Middle,
+            "right" | "bottom" => TextPlace::End,
+            _ => TextPlace::Start,
+        }
+    }
+}
+
 /// A form control (or ActiveX control) on a worksheet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -182,6 +208,14 @@ pub struct FormControl {
     pub name: String,
     /// Caption (VML `v:textbox`): button, check box, option button, group box, label.
     pub text: String,
+    /// Where the caption stands across the control (VML `x:TextHAlign`).
+    pub text_h: TextPlace,
+    /// Where the caption stands down the control (VML `x:TextVAlign`).
+    pub text_v: TextPlace,
+    /// Font of the caption (`font/@face` in the `v:textbox`).
+    pub text_font: Option<String>,
+    /// Size of the caption in twentieths of a point (`font/@size`).
+    pub text_size: Option<u32>,
     /// `checked` (check box, option button).
     pub checked: CheckState,
     /// `fmlaLink`: the linked cell (e.g. `$B$2` or `Sheet1!$B$2`).
@@ -243,6 +277,10 @@ impl Default for FormControl {
             kind: FormControlKind::Button,
             name: String::new(),
             text: String::new(),
+            text_h: TextPlace::Start,
+            text_v: TextPlace::Start,
+            text_font: None,
+            text_size: None,
             checked: CheckState::Unchecked,
             link: None,
             input_range: None,

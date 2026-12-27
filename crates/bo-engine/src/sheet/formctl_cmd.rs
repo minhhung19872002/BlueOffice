@@ -8,6 +8,7 @@
 use base64::Engine as _;
 use bo_model::sheet::{
     CellRef, CheckState, ControlAnchor, ControlPlacement, FormControl, FormControlKind, SelType,
+    TextPlace,
 };
 use bo_sheet::formctl::{self as fc, FormControlError};
 use serde::Deserialize;
@@ -226,6 +227,19 @@ impl SheetEngine {
                 kind,
                 name,
                 text,
+                text_h: if kind == FormControlKind::Button {
+                    TextPlace::Middle
+                } else {
+                    TextPlace::Start
+                },
+                text_v: match kind {
+                    FormControlKind::Button
+                    | FormControlKind::CheckBox
+                    | FormControlKind::OptionButton => TextPlace::Middle,
+                    _ => TextPlace::Start,
+                },
+                // Eight points, as the reference makes them; a button has the size of the cells.
+                text_size: (kind != FormControlKind::Button).then_some(160),
                 anchor: ControlAnchor {
                     from,
                     from_off: (0, 0),

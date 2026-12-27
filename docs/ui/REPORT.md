@@ -1806,6 +1806,8 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
 23. **Chữ tự thu khi tràn khung** (§21.1.2.1.3 normAutofit): trang chiếu chỉ hiện tỉ lệ đã lưu trong tệp; tệp không có tỉ lệ thì chữ
     hiện đủ cỡ và có thể tràn khung. Tỉ lệ được tính và ghi vào tệp khi sửa chữ, định dạng hoặc kích thước khung, trong cùng bước
     hoàn tác. Tệp chuyển từ định dạng khác (.odp, .ppt) được ghi tỉ lệ ngay khi mở.
+24. **Phương trình trên trang chiếu** ([MS-ODRAWXML] a14:m, 144 dòng, 14–48 pt): dòng cao ít nhất như dòng chữ cùng cỡ (0,973 trên và
+    0,227 dưới đường gốc); phân số và phần cao hơn được chừa thêm khoảng 0,15 cỡ chữ ở trên. Căn thức còn lệch tới 0,07 cỡ chữ.
 
 Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15; ảnh trong hàng cao cố định chưa bị cắt;
 phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái cần từ điển.

@@ -1168,7 +1168,7 @@ fn layout_paragraph(
             let mut size: f64 = 0.0;
             for p in &pieces {
                 let (a, d) = match &p.math {
-                    Some(g) => (f64::from(g.asc), f64::from(g.desc)),
+                    Some(g) => equation_line(g, p.style.size),
                     None => single_line(fonts, &p.style),
                 };
                 asc = asc.max(a);
@@ -1197,8 +1197,12 @@ fn layout_paragraph(
             // Fonts of one size share the line; closer lines lose their top, down to a
             // baseline at three quarters of the height, where wider lines have it, too.
             let single = natural * asc / (asc + desc).max(1e-6);
-            let baseline = if equation {
+            // What stands under a line of text (measured on equations at 80 and 150 %).
+            let below = desc - EQUATION_LINE.1 * size;
+            let baseline = if equation && (height - natural).abs() < 1e-6 {
                 height - desc
+            } else if equation && below > 1e-6 {
+                0.75 * height - 0.39 * below
             } else if (height - natural).abs() < 1e-6 {
                 single
             } else if height < natural {
@@ -1633,6 +1637,30 @@ pub(crate) fn turned_body(
     };
     [out.l_ins, out.t_ins, out.r_ins, out.b_ins] = sides;
     (rect, out)
+}
+
+/// Ascent and descent of a line of an equation no higher than text, against the size.
+const EQUATION_LINE: (f64, f64) = (0.973, 0.227);
+
+/// Ascent and descent an equation of `size` takes on its line. [MS-ODRAWXML] a14:m, measured on
+/// the reference presentation app's own pages (layout round 18, 144 lines at 14 to 48 pt): at
+/// least those of a line of text, which scripts and brackets of one line stay in; higher ones
+/// keep about a seventh of the size free above.
+fn equation_line(g: &bo_layout::EquationGlyphs, size: f64) -> (f64, f64) {
+    let (asc, desc) = (f64::from(g.asc), f64::from(g.desc));
+    let line = (EQUATION_LINE.0 * size, EQUATION_LINE.1 * size);
+    (
+        if asc > line.0 {
+            asc + 0.146 * size
+        } else {
+            line.0
+        },
+        if desc > line.1 + 0.1 * size {
+            desc
+        } else {
+            line.1
+        },
+    )
 }
 
 /// How text that shrinks on overflow (§21.1.2.1.3 normAutofit) gets its scale.
@@ -2686,6 +2714,25 @@ mod tests {
             .iter()
             .map(|l| (l.baseline, l.height))
             .collect()
+    }
+
+    /// a14:m: a low equation takes a line of text, a higher one has room above (measured).
+    #[test]
+    fn equations_stand_on_lines_of_text() {
+        let line = |asc: f32, desc: f32| {
+            let g = bo_layout::EquationGlyphs {
+                asc,
+                desc,
+                ..bo_layout::EquationGlyphs::default()
+            };
+            super::equation_line(&g, 20.0)
+        };
+        for low in [(14.0, 4.0), (17.2, 4.0), (17.8, 6.0)] {
+            assert_eq!(line(low.0, low.1), (0.973 * 20.0, 0.227 * 20.0));
+        }
+        // A fraction.
+        let (asc, desc) = line(24.7, 13.6);
+        assert!((asc - 27.62).abs() < 0.01 && (desc - 13.6).abs() < 0.01);
     }
 
     /// §21.1.2.2.5 lnSpc: single spacing is 1.2 × the size whatever the font; the baseline

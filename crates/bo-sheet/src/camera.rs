@@ -44,8 +44,8 @@ pub(crate) fn adjust(g: &mut SheetShapeGroup, adjust: &dyn Fn(&str) -> Option<St
         .and_then(|r| adjust(&r))
         .and_then(|r| with_range(&g.grp_sp, &r));
     if let Some(xml) = new {
+        // One of the file stays there: saving gives it the range.
         g.grp_sp = xml;
-        g.in_file = false;
     }
 }
 
@@ -66,10 +66,9 @@ mod tests {
             ..SheetShapeGroup::default()
         };
         adjust(&mut g, &|_| None);
-        assert!(g.in_file);
+        assert_eq!(range_of(&g.grp_sp).as_deref(), Some("'A & B'!$A$1:$C$4"));
         adjust(&mut g, &|r| Some(r.replace('4', "5")));
         assert_eq!(range_of(&g.grp_sp).as_deref(), Some("'A & B'!$A$1:$C$5"));
-        assert!(!g.in_file);
         assert_eq!(range_of("<xdr:pic/>"), None);
         assert_eq!(range_of("<a14:cameraTool"), None);
     }

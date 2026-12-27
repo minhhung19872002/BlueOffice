@@ -282,20 +282,20 @@ mod tests {
         }
         run(
             &mut e,
-            json!({ "cmd": "copy", "sheet": 0,
+            &json!({ "cmd": "copy", "sheet": 0,
             "range": { "r0": 0, "c0": 0, "r1": 1, "c1": 1 } }),
         );
         e
     }
 
-    fn run(e: &mut SheetEngine, cmd: Value) -> Value {
+    fn run(e: &mut SheetEngine, cmd: &Value) -> Value {
         serde_json::from_str(&e.exec_json(&cmd.to_string()).unwrap()).unwrap()
     }
 
     fn paste(e: &mut SheetEngine, linked: bool) -> Value {
         run(
             e,
-            json!({ "cmd": "pastePicture", "sheet": 0, "row": 3, "col": 4,
+            &json!({ "cmd": "pastePicture", "sheet": 0, "row": 3, "col": 4,
             "linked": linked, "name": "Picture" }),
         )
     }
@@ -332,7 +332,41 @@ mod tests {
         e.undo().unwrap();
         e.undo().unwrap();
         e.undo().unwrap();
-        assert!(e.workbook().unwrap().sheets[0].shape_groups.is_empty());
+        assert_eq!(e.workbook().unwrap().sheets[0].shape_groups.len(), 0);
+    }
+
+    /// A linked picture of a file, also in the alternate content the reference writes, is read,
+    /// drawn from its cells and stays one picture when its cells move.
+    #[test]
+    fn a_linked_picture_of_a_file_follows_its_cells() {
+        let mut e = engine();
+        paste(&mut e, true);
+        let plain = e.save("xlsx", 0).unwrap();
+        let mut pkg = bo_opc::Package::read(&plain, &bo_opc::Limits::default()).unwrap();
+        let name = "/xl/drawings/drawing1.xml";
+        let xml = String::from_utf8(pkg.part(name).unwrap().data.clone()).unwrap();
+        let wrapped = xml
+            .replace("<xdr:twoCellAnchor", r#"<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14"><xdr:twoCellAnchor"#)
+            .replace("</xdr:twoCellAnchor>", "</xdr:twoCellAnchor></mc:Choice><mc:Fallback/></mc:AlternateContent>");
+        assert_ne!(wrapped, xml);
+        pkg.put_part(name, wrapped.into_bytes());
+        for bytes in [plain, pkg.write().unwrap()] {
+            let mut e = SheetEngine::with_bundled_fonts();
+            e.open(&bytes, "a.xlsx").unwrap();
+            assert_eq!(drawn(&mut e, "111"), 2);
+            e.structural(0, true, 0, 2, false).unwrap();
+            let bytes = e.save("xlsx", 0).unwrap();
+            let mut back = SheetEngine::with_bundled_fonts();
+            back.open(&bytes, "a.xlsx").unwrap();
+            let groups = &back.workbook().unwrap().sheets[0].shape_groups;
+            assert_eq!(groups.len(), 1);
+            assert_eq!(groups[0].from.row, 5);
+            assert_eq!(
+                camera::range_of(&groups[0].grp_sp).as_deref(),
+                Some("Sheet1!$A$3:$B$4")
+            );
+            assert_eq!(drawn(&mut back, "111"), 2);
+        }
     }
 
     #[test]

@@ -169,7 +169,7 @@ fn a_bookmark_goes_where_its_name_is_free() {
     select(&mut s, 0, 14);
     let clip = s.copy();
     paste(&mut s, &clip.internal);
-    assert_eq!(names(&s), [was.clone()]);
+    assert_eq!(names(&s), std::slice::from_ref(&was));
     // Another document without it.
     let mut to = session(document(true), "b");
     paste(&mut to, &clip.internal);

@@ -2448,6 +2448,7 @@ impl crate::Engine {
                     | Command::MoveText { .. }
                     | Command::ExportFile { .. }
                     | Command::AutoCorrect { .. }
+                    | Command::ClipForms { .. }
                     | Command::Review
                     | Command::SetRevisionView { .. }
                     | Command::SetMarkup(_)

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { insertDocTable } from './docRibbon';
+import { engineAnswered, trackEngine } from './engineAnswers';
 
 // Everyday behaviour of BlueDoc, action by action, the way word processors of the OOXML family
 // behave (docs/parity/office-behaviour-doc.md). Every expected value below is the reference
@@ -13,6 +14,7 @@ const cmd = (page: Page, id: string) => page.locator(`[data-command="${id}"]`).f
 const mirror = (page: Page) => page.getByTestId('doc-a11y-mirror');
 
 async function newDocument(page: Page) {
+  await trackEngine(page);
   await page.goto('/doc');
   await page.getByTestId('new-document').click();
   await expect(page.getByTestId('caret')).toBeVisible();
@@ -70,7 +72,9 @@ async function typeParas(page: Page, lines: string[]) {
   await expectParas(page, lines);
 }
 
+/** The caret where the keys and clicks so far put it. */
 async function caretBox(page: Page) {
+  await engineAnswered(page);
   for (let i = 0; i < 40; i++) {
     const b = await page.getByTestId('caret').boundingBox();
     if (b) return b;

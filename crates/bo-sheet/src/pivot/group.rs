@@ -31,7 +31,9 @@ pub(crate) fn middle_count(r: &PivotRangeGroup, sys: DateSystem) -> usize {
             if r.interval <= 0.0 || r.end < r.start {
                 1
             } else {
-                (((r.end - r.start) / r.interval).floor() as usize).saturating_add(1)
+                // As many as reach the end; an end on a bound belongs to the last one (black-box
+                // measurement of 2026-12-27).
+                (((r.end - r.start) / r.interval - 1e-9).ceil().max(1.0)) as usize
             }
         }
         PivotGroupBy::Years => {
@@ -153,13 +155,17 @@ pub(crate) fn range_items(
     };
     match r.group_by {
         PivotGroupBy::Range => {
-            for i in 0..middle_count(r, sys) {
+            let n = middle_count(r, sys);
+            for i in 0..n {
                 let a = r.start + r.interval * i as f64;
-                // Whole numbers: "0-9"; otherwise the bounds touch: "0-0.5".
-                let b = if integers && r.interval.fract() == 0.0 {
-                    a + r.interval - 1.0
+                let next = a + r.interval;
+                // Whole numbers: "0-9"; otherwise the bounds touch: "0-0.5". The last group
+                // holds the end itself: "90-100".
+                let closed = i + 1 == n && (next - r.end).abs() < 1e-9;
+                let b = if integers && r.interval.fract() == 0.0 && !closed {
+                    next - 1.0
                 } else {
-                    a + r.interval
+                    next
                 };
                 out.push(text(format!("{}-{}", num_text(a), num_text(b))));
             }
@@ -206,7 +212,13 @@ pub(crate) fn range_items(
             }
         }
     }
-    out.push(text(format!(">{}", bound(r.end))));
+    // The numbers after the ranges start where the last one stops.
+    let end = if r.group_by == PivotGroupBy::Range && r.interval > 0.0 {
+        r.start + r.interval * middle_count(r, sys) as f64
+    } else {
+        r.end
+    };
+    out.push(text(format!(">{}", bound(end))));
     if blank {
         out.push(CellValue::Empty);
     }
@@ -332,16 +344,28 @@ mod tests {
             auto_end: false,
             dates: false,
         };
-        // 0-24, 25-49, 50-74, 75-99, 100-124.
+        // 0-24, 25-49, 50-74, 75-100: the end belongs to the last range.
         let items = range_items(&r, true, false, &labels(), sys);
-        assert_eq!(items.len(), 7);
+        assert_eq!(items.len(), 6);
         assert_eq!(items[1], CellValue::Text("0-24".into()));
-        assert_eq!(items[5], CellValue::Text("100-124".into()));
-        let b = |v: f64| bucket(&r, &CellValue::Number(v), 7, sys);
+        assert_eq!(items[4], CellValue::Text("75-100".into()));
+        let b = |v: f64| bucket(&r, &CellValue::Number(v), 6, sys);
         assert_eq!(
             (b(-1.0), b(0.0), b(24.9), b(25.0), b(100.0), b(101.0)),
-            (0, 1, 1, 2, 5, 6)
+            (0, 1, 1, 2, 4, 5)
         );
+        // An end between two bounds: the last range is whole, and what follows starts after it,
+        // although numbers above the end are not in it.
+        let past = PivotRangeGroup {
+            end: 110.0,
+            ..r.clone()
+        };
+        let items = range_items(&past, true, false, &labels(), sys);
+        assert_eq!(items.len(), 7);
+        assert_eq!(items[5], CellValue::Text("100-124".into()));
+        assert_eq!(items[6], CellValue::Text(">125".into()));
+        let b = |v: f64| bucket(&past, &CellValue::Number(v), 7, sys);
+        assert_eq!((b(100.0), b(110.0), b(111.0)), (5, 5, 6));
         let items = range_items(
             &PivotRangeGroup {
                 interval: 0.5,

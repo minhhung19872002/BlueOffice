@@ -26,6 +26,8 @@ mod filters;
 mod look;
 pub mod ppt;
 mod ppt_draw;
+mod ppt_geom;
+mod ppt_text;
 mod protect;
 mod rules;
 pub mod sheet;
@@ -46,10 +48,13 @@ mod xlsb_pivot;
 mod xlsb_table;
 
 pub use doc::{read_doc, read_doc_with, DocOptions};
-pub use ppt::{read_ppt, PptDeck, PptSlide, PptText, TextKind};
+pub use ppt::{read_ppt, PptDeck, PptMaster, PptSlide, PptText, TextKind};
 pub use ppt_draw::{
-    preset_for, PptParagraph, PptPicture, PptPlaceholder, PptRichText, PptRun, PptShape,
+    PptArrow, PptFill, PptLevel, PptLine, PptParagraph, PptPicture, PptPlaceholder, PptRichText,
+    PptRun, PptShadow, PptShape, PptSpacing,
 };
+pub use ppt_geom::{preset_for, PptPath, PptSeg};
+pub use ppt_text::PptField;
 pub use sheet::{Cell, CellValue, DefinedName, Lost, Note, NoteShape, Workbook, Worksheet};
 pub use vba::{
     has_macros, read_vba_from_file, read_vba_project, VbaModule, VbaModuleKind, VbaProject,

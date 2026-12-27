@@ -560,22 +560,38 @@ type Masters = std::collections::HashMap<u32, (u32, u32, bo_formula::Expr)>;
 /// changes the text of one cell at a time: with followers left, inserted rows would move the
 /// references of the first cell only, and deleting that cell would take the formulas of all.
 pub fn unshare(ws: &mut Worksheet) {
+    let shared = |cell: &Cell| {
+        (cell.formula.as_ref()).is_some_and(|f| matches!(f.kind, FormulaKind::Shared { .. }))
+    };
     let mut masters = Masters::new();
-    let mut any = false;
-    for (&at, cell) in &ws.cells {
-        note_master(&mut masters, at, cell);
-        any |=
-            (cell.formula.as_ref()).is_some_and(|f| matches!(f.kind, FormulaKind::Shared { .. }));
+    for part in in_parts(&ws.cells, |cells| {
+        (cells.filter(|(_, c)| shared(c)))
+            .filter(|(_, c)| c.formula.as_ref().is_some_and(|f| !f.text.is_empty()))
+            .map(|(k, c)| (*k, c.clone()))
+            .collect::<Vec<_>>()
+    }) {
+        for (at, cell) in part {
+            note_master(&mut masters, at, &cell);
+        }
     }
-    if !any {
+    if masters.is_empty() {
         return;
     }
-    for (&(r, c), cell) in &mut ws.cells {
-        let Some(f) = &mut cell.formula else { continue };
-        if !matches!(f.kind, FormulaKind::Shared { .. }) {
+    let texts = in_parts(&ws.cells, |cells| {
+        cells
+            .filter(|(_, c)| shared(c))
+            .filter_map(|(&(r, c), cell)| {
+                let text = formula_text(&masters, r, c, cell.formula.as_ref()?)?;
+                Some(((r, c), text.into_owned()))
+            })
+            .collect::<Vec<_>>()
+    });
+    let mut texts = texts.into_iter().flatten().peekable();
+    for (k, cell) in &mut ws.cells {
+        let Some((_, text)) = texts.next_if(|(at, _)| at == k) else {
             continue;
-        }
-        if let Some(text) = formula_text(&masters, r, c, f).map(std::borrow::Cow::into_owned) {
+        };
+        if let Some(f) = &mut cell.formula {
             f.text = text;
             f.kind = FormulaKind::Normal;
         }

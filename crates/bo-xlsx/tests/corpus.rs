@@ -4477,7 +4477,17 @@ fn corpus_pivot_features_round_trip() {
                         "{ctx}"
                     );
                     assert_eq!((&rd.rows, &rd.cols), (&pt.rows, &pt.cols), "{ctx}");
-                    assert_eq!(rd.values, pt.values, "{ctx}");
+                    // The name of a calculated field is always written.
+                    let mut values = pt.values.clone();
+                    for d in &mut values {
+                        let f = wb.pivot_caches.iter().find(|c| c.cache_id == pt.cache_id);
+                        let calculated = f.and_then(|c| {
+                            let own = c.fields.get(d.field as usize)?;
+                            own.formula.as_ref().map(|_| d.caption(c))
+                        });
+                        d.name = d.name.take().or(calculated);
+                    }
+                    assert_eq!(rd.values, values, "{ctx}");
                     assert_eq!(rd.field_filters, pt.field_filters, "{ctx}");
                     assert_eq!(rd.style, pt.style, "{ctx}");
                     assert_eq!(rd.row_items, pt.row_items, "{ctx}");

@@ -7,7 +7,7 @@
 //! it is not; stop when the result is within `tolerance` of the goal or after `max_iterations`.
 
 use bo_formula::Value;
-use bo_model::sheet::{CellRange, CellRef, Formula, FormulaKind, Workbook};
+use bo_model::sheet::{CellRange, CellRef, Formula, FormulaKind, Workbook, Worksheet};
 use serde::Serialize;
 
 use crate::formula::{load, to_cell_value, write_back};
@@ -180,6 +180,9 @@ impl DataTable {
         let FormulaKind::DataTable { range } = &f.kind else {
             return None;
         };
+        if on(attr(f, "del1")) || on(attr(f, "del2")) {
+            return None;
+        }
         Some(DataTable {
             range: CellRange::parse(range)?,
             two_d: on(attr(f, "dt2D")),
@@ -214,6 +217,36 @@ impl DataTable {
             calc_always: false,
             attrs,
             dynamic: false,
+        }
+    }
+}
+
+/// The range and the input cells of the data tables of `ws` (§18.3.1.40 `f`: `ref`, `r1`, `r2`)
+/// follow cells moved by `m`. A table whose input cell is deleted keeps its last results (`del1`,
+/// `del2`).
+pub(crate) fn move_data_tables(ws: &mut Worksheet, m: crate::band::Shift) {
+    for f in ws.cells.values_mut().filter_map(|c| c.formula.as_mut()) {
+        let FormulaKind::DataTable { range } = &mut f.kind else {
+            continue;
+        };
+        if let Some(r) = CellRange::parse(range).and_then(|r| m.range(r)) {
+            *range = r.to_string();
+        }
+        for (input, gone) in [("r1", "del1"), ("r2", "del2")] {
+            let Some(at) = attr(f, input).and_then(|r| CellRef::parse(&r.replace('$', ""))) else {
+                continue;
+            };
+            match m.cell(at) {
+                Some(new) => {
+                    for (_, v) in f.attrs.iter_mut().filter(|(k, _)| k == input) {
+                        *v = new.to_string();
+                    }
+                }
+                None => {
+                    f.attrs.retain(|(k, _)| k != input && k != gone);
+                    f.attrs.push((gone.into(), "1".into()));
+                }
+            }
         }
     }
 }
@@ -326,7 +359,7 @@ pub fn calculate_data_tables(fw: &mut bo_formula::Workbook, wb: &mut Workbook) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bo_model::sheet::{Cell, CellValue, Worksheet};
+    use bo_model::sheet::{Cell, CellValue};
 
     fn book(cells: &[(&str, &str)]) -> Workbook {
         let mut ws = Worksheet::new("S");
@@ -341,6 +374,41 @@ mod tests {
         let mut wb = Workbook::default();
         wb.sheets.push(ws);
         wb
+    }
+
+    // ECMA-376 Part 1, §18.3.1.40 f: ref, r1 and r2 are cells of the sheet.
+    #[test]
+    fn data_tables_follow_inserted_and_deleted_cells() {
+        let mut wb = book(&[("A1", "1"), ("B2", "=A1*10"), ("A3", "2"), ("A4", "3")]);
+        let t = DataTable {
+            range: CellRange::parse("B3:B4").unwrap(),
+            two_d: false,
+            row_input: false,
+            r1: CellRef::parse("A1").unwrap(),
+            r2: None,
+        };
+        let cell = Cell {
+            formula: Some(t.formula()),
+            ..Cell::new(CellValue::Number(20.0))
+        };
+        wb.sheets[0].set_cell(2, 1, cell);
+        let adj = crate::formula::BoFormula::new();
+        crate::ops::insert_rows(&mut wb, 0, 0, 2, &adj).unwrap();
+        crate::ops::insert_cols(&mut wb, 0, 0, 1, &adj).unwrap();
+        let found = tables(&wb);
+        assert_eq!(found[0].1.range.to_string(), "C5:C6");
+        assert_eq!(found[0].1.r1.to_string(), "B3");
+        // The input cell goes: the table keeps its results and is not calculated any more.
+        crate::ops::delete_rows(&mut wb, 0, 2, 1, &adj).unwrap();
+        assert!(tables(&wb).is_empty());
+        let cell = &wb.sheets[0].cells[&(3, 2)];
+        assert_eq!(cell.value, CellValue::Number(20.0));
+        assert!(on(attr(cell.formula.as_ref().unwrap(), "del1")));
+        // No row goes into the table.
+        let inside = crate::shift::RefShift::new(crate::calc::Dimension::Rows, 4, 1, true);
+        assert!(crate::band::Shift::from(inside)
+            .blocked(&wb.sheets[0])
+            .is_some());
     }
 
     #[test]

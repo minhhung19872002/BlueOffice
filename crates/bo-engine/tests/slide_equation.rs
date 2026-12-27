@@ -394,7 +394,8 @@ fn an_equation_takes_the_text_colour_of_the_table_style() {
         .collect();
     let text = colors.iter().find(|(t, _)| t == "so").unwrap().1;
     let letter = |t: &str| t.contains('x') || t.contains('𝑥');
-    let math = colors.iter().find(|(t, _)| letter(t)).unwrap().1;
+    // The deck has equations of its own; the table is in front of them.
+    let math = colors.iter().rfind(|(t, _)| letter(t)).unwrap().1;
     assert_ne!(text, bo_render::Rgba(0, 0, 0, 255), "a coloured header");
     assert_eq!(math, text, "{colors:?}");
 }

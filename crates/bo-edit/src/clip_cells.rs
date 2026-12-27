@@ -3,14 +3,11 @@
 //! selected cells are filled with the copy over and over; whole rows go above the row of the
 //! caret when that is in the first column.
 
-use crate::clip::unmark;
+use crate::clip::{unmark, MAX_COLS};
 use crate::table::{cell_at, mark_blocks_deleted, span, starts, table_of, CellAt};
 use crate::{EditError, Op, Pos, Result, Selection, Session, Tx};
 use bo_model::index::body_paragraphs;
 use bo_model::{Block, Cell, Paragraph, RevMark, Row, RowProps, Table, TableWidth, Twips, VMerge};
-
-/// Most columns of a table (the limit of desktop word processors).
-const MAX_COLS: usize = 63;
 
 /// The cells a paste goes to.
 struct Target {
@@ -26,7 +23,6 @@ fn empty_cell(like: Option<&Cell>, width: Twips) -> Cell {
     c.props.v_merge = None;
     c.props.width = Some(TableWidth::Dxa(width));
     c.props.controls.clear();
-    c.props.controls_end = 0;
     c.props.ins = None;
     c.props.del = None;
     c.blocks = vec![Block::Paragraph(Paragraph::default())];

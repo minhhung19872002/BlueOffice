@@ -22,7 +22,7 @@ use bo_model::{
 };
 
 /// Most columns of a table (the limit of desktop word processors).
-const MAX_COLS: usize = 63;
+pub(crate) const MAX_COLS: usize = 63;
 /// Deepest nesting of pasted tables.
 const MAX_DEPTH: usize = 20;
 /// Widest a pasted column gets, in twips (22 inches, the widest page).

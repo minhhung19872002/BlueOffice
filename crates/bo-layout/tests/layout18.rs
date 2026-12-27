@@ -1214,6 +1214,43 @@ fn header_text_flows_around_its_objects() {
     }
 }
 
+/// So it does around those placed from the page or the top margin (layout round 19).
+#[test]
+fn header_text_flows_around_objects_of_the_page() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (relative, y) in [("page", 40.0), ("topMargin", 40.0), ("margin", -104.0)] {
+        for (mode, x) in [(14, 0.0), (15, 60.0)] {
+            let mut object = text_box((0.0, y), (60.0, 24.0), Wrap::Square, false);
+            if let Some(a) = &mut object.anchor {
+                a.v_relative = relative.into();
+            }
+            let mut sec = Section::new(vec![plain("body")]);
+            sec.page.header = Twips(720);
+            sec.page.margin_top = Twips(2880);
+            sec.headers.default = Some(vec![
+                plain("head"),
+                Block::Paragraph(para("under", vec![object])),
+            ]);
+            let doc = Document {
+                sections: vec![sec],
+                compat_mode: Some(mode),
+                ..Document::default()
+            };
+            let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+            assert!(near(shape(&l).2, 40.0), "{relative} {mode}");
+            for (word, top) in [("head", 36.0), ("under", 48.0)] {
+                let line = l.pages[0]
+                    .lines
+                    .iter()
+                    .find(|l| l.fragments.iter().any(|f| f.text.starts_with(word)))
+                    .unwrap();
+                let at = (line.fragments[0].x, line.top);
+                assert!(near(at.0, left + x) && near(at.1, top), "{relative} {mode}");
+            }
+        }
+    }
+}
+
 /// At the top of a page: an object placed further down catches the lines of the paragraph the
 /// page starts with, and a line pushed below an object gets the space before the page top
 /// dropped (layout round 19).
@@ -1251,5 +1288,40 @@ fn objects_at_the_top_of_a_page() {
         let l = lay(blocks, mode);
         let at = starts(&l, "body")[0];
         assert!(at.0 == 1 && near(at.1, top + 65.0), "{mode} {at:?}");
+    }
+}
+
+/// Text pushed down by an object of a later paragraph takes the objects it does not flow
+/// around with it (layout round 19).
+#[test]
+fn objects_without_wrapping_follow_their_paragraph() {
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for mode in [14, 15] {
+        let band = text_box((0.0, -12.0), (100.0, 40.0), Wrap::TopAndBottom, false);
+        let free = text_box((0.0, 0.0), (100.0, 20.0), Wrap::None, false);
+        let l = lay(
+            vec![
+                plain("first"),
+                plain("above"),
+                Block::Paragraph(para("body", vec![band, free])),
+            ],
+            mode,
+        );
+        assert!(near(starts(&l, "above")[0].1, top + 52.0), "{mode}");
+        let body = starts(&l, "body")[0].1;
+        let mut tops: Vec<f32> = l.pages[0]
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                PageItem::Shape { y, .. } => Some(*y),
+                _ => None,
+            })
+            .collect();
+        tops.sort_by(f32::total_cmp);
+        assert!(near(tops[0], top + 12.0), "{mode} {tops:?}");
+        assert!(
+            tops.iter().any(|y| near(*y, body)),
+            "{mode} {tops:?} {body}"
+        );
     }
 }

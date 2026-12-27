@@ -203,7 +203,7 @@ test.describe('Window', () => {
     expect(Math.abs(sl.y + sl.height / 2 - (st.y + st.height / 2))).toBeLessThan(2);
     // The canvas behind the slide is grey, not white.
     const bg = await stage.evaluate((e) => {
-      let el: HTMLElement | null = e;
+      let el: Element | null = e;
       while (el) {
         const c = getComputedStyle(el).backgroundColor;
         if (c && c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent') return c;

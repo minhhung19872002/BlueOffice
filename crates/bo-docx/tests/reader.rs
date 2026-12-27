@@ -449,3 +449,13 @@ fn underline_color_round_trip() {
         "{xml}"
     );
 }
+
+/// A document without a theme part has the colours desktop word processors give it.
+#[test]
+fn shapes_without_a_theme_have_its_colours() {
+    let body = r#"<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="457200"/><wp:docPr id="1" name="S"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="457200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
+    let doc = read_docx(&docx(body)).unwrap();
+    let shown = format!("{:?}", doc.sections[0].blocks);
+    let blue = format!("{:?}", bo_model::Color::from_hex("4472C4").unwrap());
+    assert!(shown.contains(&blue), "{shown}");
+}

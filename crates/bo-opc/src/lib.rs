@@ -14,6 +14,7 @@ pub mod chart_style;
 mod content_types;
 pub mod custom;
 pub mod flat;
+pub mod links;
 pub mod namespaces;
 mod package;
 mod rels;

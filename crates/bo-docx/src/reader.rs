@@ -107,7 +107,9 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
     let main_part = pkg.part(&main).ok_or(DocxError::NoMainDocument)?;
     let mut ctx = Ctx::new(&pkg, &main)?;
     let mut doc = Document::default();
-    ctx.theme = read_theme(&pkg, &main, &mut doc);
+    // Without one, drawings have the colours the reference word processor gives them.
+    let theme = read_theme(&pkg, &main, &mut doc);
+    ctx.theme = Some(theme.unwrap_or_else(|| Arc::new(bo_drawingml::theme::plain_theme())));
     crate::textfx::set_theme(ctx.theme.clone());
     if let Some(p) = pkg
         .related_part(&main, REL_STYLES)?

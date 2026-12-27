@@ -137,6 +137,7 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
         ),
         None => (Package::new(), "/word/document.xml".to_owned()),
     };
+    let links = bo_opc::links::Links::of(&pkg);
     let existing = pkg.relationships(&main)?;
     let mut w = Writer {
         doc,
@@ -209,6 +210,10 @@ pub fn write_docx(doc: &Document) -> Result<Vec<u8>> {
     if w.rels.changed || doc.source.is_none() {
         let rels = w.rels.list.clone();
         w.pkg.set_relationships(&main, &rels);
+    }
+    // What was cut or deleted does not go along unseen.
+    if let Some(l) = links {
+        l.drop_unused(&mut w.pkg)?;
     }
     bo_opc::chart_style::complete(&mut w.pkg)?;
     let fixed: Vec<(String, String)> = (w.pkg.parts().iter())
@@ -3262,7 +3267,7 @@ impl Writer<'_> {
     }
 
     fn write_media(&mut self) -> Result<()> {
-        self.drop_removed_media();
+        self.drop_removed_ink();
         let mut ct = self.pkg.content_types()?;
         // Chart parts BlueOffice wrote (§21.2.2.29 chartSpace, [MS-ODRAWXML] chartex) with their
         // content types and the relationship to the embedded workbook (§21.2.2.63 externalData,
@@ -3376,11 +3381,10 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Pictures of the source package that the document no longer holds (replaced by
-    /// "Compress pictures" / "Change picture", CORE-PIC-001) are left out together
-    /// with the main part's relationships to them, unless the written main part or
-    /// another part still refers to them.
-    fn drop_removed_media(&mut self) {
+    /// Ink of the source package that was erased or edited is left out together with the main
+    /// part's relationships to it, before what replaces it is written, unless the written main
+    /// part or another part still refers to it. Other content: [`bo_opc::links`].
+    fn drop_removed_ink(&mut self) {
         if self.doc.source.is_none() {
             return;
         }
@@ -3389,11 +3393,7 @@ impl Writer<'_> {
             .parts()
             .iter()
             .map(|p| p.name.clone())
-            // Ink that was erased or edited does not stay behind in the file.
-            .filter(|n| {
-                (n.starts_with("/word/media/") && !self.doc.media.contains_key(n))
-                    || (bo_model::ink::is_ink_name(n) && !self.ink_parts.contains_key(n))
-            })
+            .filter(|n| bo_model::ink::is_ink_name(n) && !self.ink_parts.contains_key(n))
             .collect();
         for name in gone {
             let other = self

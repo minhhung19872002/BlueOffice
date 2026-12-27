@@ -13,6 +13,7 @@ pub mod image;
 pub mod linefmt;
 pub mod metafile;
 mod page_fill;
+pub mod pathgrad;
 mod textfx;
 
 pub use diff::{changed_region, Change};
@@ -682,6 +683,7 @@ fn styled_path_commands(
                 cy,
                 r,
                 stops: s,
+                ..
             }) => Some(Paint::Radial {
                 cx: x + cx,
                 cy: y + cy,
@@ -690,7 +692,30 @@ fn styled_path_commands(
             }),
             Some(PathPaint::Picture { .. } | PathPaint::Pattern { .. }) => None,
         });
-        if let (Some(PathPaint::Pattern { rect, tile, fg, bg }), Some(_)) = (&st.paint, p.fill) {
+        let rectangles = match (&st.paint, &fill) {
+            (Some(PathPaint::Radial { rect: Some(b), .. }), Some(Paint::Radial { stops, .. })) => {
+                let [w, h, l, t, r, b] = b.map(f64::from);
+                let (x, y) = (f64::from(x), f64::from(y));
+                let frame = pathgrad::Frame {
+                    corners: [(x, y), (x + w, y), (x, y + h)],
+                    inner: [l, t, r, b],
+                };
+                pathgrad::fill(&segs, &frame, stops)
+            }
+            _ => None,
+        };
+        if let Some(cmds) = rectangles {
+            out.extend(cmds);
+            if stroke.is_some() {
+                out.push(Command::Path {
+                    segs,
+                    fill: None,
+                    stroke,
+                });
+            }
+        } else if let (Some(PathPaint::Pattern { rect, tile, fg, bg }), Some(_)) =
+            (&st.paint, p.fill)
+        {
             // §20.1.8.47 pattFill: the pixels of the pattern inside the outline.
             let color = |(c, a): (bo_model::Color, f32)| with_alpha(c, a * st.fill_alpha);
             out.push(Command::PushClipPath { segs: segs.clone() });

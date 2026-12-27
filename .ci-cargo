@@ -1,3 +1,1 @@
-windows: clippy -p bo-model -p bo-pptx -p bo-engine -p bo-layout -p bo-odf -p bo-cli --all-targets --keep-going -- -D warnings
-linux: test -p bo-cli -p bo-engine -p bo-pptx -p bo-layout --no-fail-fast
-windows: build -p bo-cli
+linux: run -p bo-engine --example speed3

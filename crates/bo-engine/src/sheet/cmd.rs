@@ -3613,6 +3613,21 @@ fn pivot_at_of(wb: Option<&Workbook>, c: &bo_model::sheet::Chart) -> Option<[usi
     Some([si, pi])
 }
 
+/// Rows of `range` with text that can need more room follow it again, whatever height the file
+/// had for them; a height somebody set stays.
+fn follow_new_content(wb: &mut Workbook, sheet: usize, range: &CellRange) {
+    let Workbook { sheets, styles, .. } = wb;
+    let Some(ws) = sheets.get_mut(sheet) else {
+        return;
+    };
+    for (row, info) in ws.rows.range_mut(range.first.row..=range.last.row) {
+        let mut cells = ws.cells.range((*row, 0)..=(*row, MAX_COLS));
+        if cells.any(|(_, c)| super::may_be_tall(styles, c)) {
+            bo_sheet::geometry::follow_content(info);
+        }
+    }
+}
+
 impl SheetEngine {
     /// Runs a command given as JSON; returns the JSON result.
     pub fn exec_json(&mut self, json: &str) -> Result<String> {
@@ -3903,6 +3918,9 @@ impl SheetEngine {
         // Objects the edit added are above those that were there.
         for ws in &mut wb.sheets {
             ws.place_new_drawings();
+        }
+        if let Recalc::Range(si, r) = &recalc {
+            follow_new_content(wb, *si, r);
         }
         match recalc {
             Recalc::No => {}
@@ -4930,8 +4948,18 @@ impl SheetEngine {
                 range,
                 patch,
             } => self.edit(sheet, Recalc::No, |wb, _| {
-                bo_sheet::style::apply_patch(wb, sheet, range.range(), &patch)
-                    .then_some(json!({ "ok": true }))
+                let done = bo_sheet::style::apply_patch(wb, sheet, range.range(), &patch);
+                let taller = patch.wrap.is_some()
+                    || patch.rotation.is_some()
+                    || patch.font_size.is_some()
+                    || patch.font_name.is_some();
+                if taller && done {
+                    let r = range.range();
+                    for (_, info) in wb.sheets[sheet].rows.range_mut(r.first.row..=r.last.row) {
+                        bo_sheet::geometry::follow_content(info);
+                    }
+                }
+                done.then_some(json!({ "ok": true }))
                     .ok_or_else(|| bad("range too large"))
             }),
             C::Borders { sheet, range, spec } => self.edit(sheet, Recalc::No, |wb, _| {

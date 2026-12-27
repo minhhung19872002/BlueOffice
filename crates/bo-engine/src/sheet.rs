@@ -4182,6 +4182,34 @@ fn text_cell(text: &str, old: Option<&Cell>) -> Cell {
     }
 }
 
+/// Whether a text has lines of its own (Alt+Enter).
+fn has_lines(value: &CellValue) -> bool {
+    match value {
+        CellValue::Text(t) => t.contains('\n'),
+        CellValue::RichText(runs) => runs.iter().any(|r| r.text.contains('\n')),
+        _ => false,
+    }
+}
+
+/// Whether `cell` can make its row higher than the others.
+fn may_be_tall(styles: &bo_model::sheet::Stylesheet, cell: &Cell) -> bool {
+    matches!(cell.value, CellValue::RichText(_)) || bo_sheet::geometry::is_tall(styles, cell.style)
+}
+
+/// `style` with §18.8.1 `wrapText`: a cell that gets a line break shows its lines (measured
+/// black-box).
+fn wrapped_style(styles: &mut bo_model::sheet::Stylesheet, style: u32) -> u32 {
+    let mut xf = styles.xf(style).cloned().unwrap_or_default();
+    let mut align = xf.alignment.take().unwrap_or_default();
+    if align.wrap_text {
+        return style;
+    }
+    align.wrap_text = true;
+    xf.alignment = Some(align);
+    xf.apply_alignment = Some(true);
+    styles.add_xf(xf)
+}
+
 /// `style` with §18.8.45 `quotePrefix`: the text was typed after an apostrophe.
 fn quoted_style(styles: &mut bo_model::sheet::Stylesheet, style: u32) -> u32 {
     let xf = styles.xf(style).cloned().unwrap_or_default();
@@ -4756,7 +4784,15 @@ impl SheetEngine {
                 }
                 None => match self.screen_ppp {
                     Some(ppp) => {
-                        SheetGeometry::for_screen_rows(ws, &wb.styles, &mut self.fonts, ppp)
+                        let locale = self.locale;
+                        let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+                        SheetGeometry::for_screen_rows(
+                            ws,
+                            &wb.styles,
+                            &mut self.fonts,
+                            ppp,
+                            &text_of,
+                        )
                     }
                     None => SheetGeometry::new(ws, &wb.styles, &mut self.fonts),
                 },
@@ -4822,6 +4858,18 @@ impl SheetEngine {
             self.invalidate(None);
         }
         news
+    }
+
+    /// Fits the rows of `cells` after their text changed; the others keep their heights.
+    fn refit_rows(&mut self, sheet: usize, cells: &[(u32, u32)]) {
+        self.print_geometry.clear();
+        let rows: std::collections::BTreeSet<u32> = cells.iter().map(|c| c.0).collect();
+        let locale = self.locale;
+        let Some(wb) = self.wb.as_deref() else { return };
+        if let (Some(ws), Some(Some(g))) = (wb.sheets.get(sheet), self.geometry.get_mut(sheet)) {
+            let text_of = |c: &Cell| format_cell(wb, c, &locale).text;
+            g.refit(ws, &wb.styles, &mut self.fonts, &rows, &text_of);
+        }
     }
 
     fn invalidate(&mut self, sheet: Option<usize>) {
@@ -5460,6 +5508,7 @@ impl SheetEngine {
                     date_fmt = formula_number_format(styles, ws, &f.text).map(TypedFormat::Builtin);
                 }
             }
+            let mut tall = prev.as_ref().is_some_and(|c| may_be_tall(styles, c));
             match cell {
                 Some(mut c) => {
                     if let (Entry::Edited, CellValue::Text(text), Some(CellValue::RichText(runs))) =
@@ -5475,10 +5524,19 @@ impl SheetEngine {
                     if let Some(f) = &date_fmt {
                         c.style = date_style(styles, c.style, f, &locale);
                     }
+                    if has_lines(&c.value) && !prev.as_ref().is_some_and(|p| has_lines(&p.value)) {
+                        c.style = wrapped_style(styles, c.style);
+                    }
+                    tall |= may_be_tall(styles, &c);
                     ws.cells.insert((*row, *col), c);
                 }
                 None => {
                     ws.cells.remove(&(*row, *col));
+                }
+            }
+            if tall {
+                if let Some(info) = ws.rows.get_mut(row) {
+                    bo_sheet::geometry::follow_content(info);
                 }
             }
             old.push((*row, *col, prev));
@@ -5488,6 +5546,7 @@ impl SheetEngine {
         if let Some(slot) = self.wb.as_mut() {
             slot.restore_index(index, sheet, &coords);
         }
+        self.refit_rows(sheet, &coords);
         let depth = self.undo.len();
         self.push_undo(UndoEntry::Cells { sheet, cells: old });
         // Tables: header names, automatic expansion, calculated columns (SHEET-TABLE-001).
@@ -5719,7 +5778,10 @@ impl SheetEngine {
         };
         if let Some(wb) = self.wb.as_deref_mut() {
             match touched {
-                Some((sheet, cells)) => self.live.update(wb, sheet, &cells),
+                Some((sheet, cells)) => {
+                    self.live.update(wb, sheet, &cells);
+                    self.refit_rows(sheet, &cells);
+                }
                 None => self.live.rebuild(wb),
             }
         }

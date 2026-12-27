@@ -10,6 +10,7 @@
 use crate::cell_layout::{wrap_lines, wrap_ranges};
 use bo_model::sheet::{CellRange, CellRef, CellValue, Stylesheet, Worksheet, MAX_COLS, MAX_ROWS};
 use bo_text::FontManager;
+use std::collections::BTreeSet;
 
 pub use bo_model::sheet::{col_to_letters, letters_to_col};
 
@@ -169,6 +170,31 @@ fn fitted(attrs: &[bo_model::sheet::RawAttr]) -> bool {
     attrs.iter().any(|(name, _)| name.ends_with("dyDescent"))
 }
 
+/// Forgets the height the file has for row `row`, unless somebody set it: the row follows its
+/// content again. The reference does so with every change of a cell (measured black-box: lines
+/// more and fewer, contents cleared, wrapping off, a larger font), not when a column changes.
+pub fn follow_content(row: &mut bo_model::sheet::RowInfo) {
+    if !row.custom_height {
+        row.height = None;
+        row.attrs.retain(|(name, _)| !name.ends_with("dyDescent"));
+    }
+}
+
+/// Whether text of format `style` can make its row higher: wrapped, turned or larger than the
+/// default font.
+pub fn is_tall(styles: &Stylesheet, style: u32) -> bool {
+    let default_size = styles.fonts.first().and_then(|f| f.size).unwrap_or(11.0);
+    styles.cell_xfs.get(style as usize).is_some_and(|x| {
+        let a = x.alignment.as_ref();
+        a.is_some_and(|a| a.wrap_text || a.text_rotation.is_some_and(|r| r != 0))
+            || styles
+                .fonts
+                .get(x.font_id as usize)
+                .and_then(|f| f.size)
+                .is_some_and(|s| s > default_size)
+    })
+}
+
 /// Rows of their own height, or hidden, in whole pixels of a screen.
 ///
 /// The reference takes heights nobody set from the file only where they were fitted (rows and
@@ -180,12 +206,14 @@ fn screen_rows(
     metrics: &SheetMetrics,
     ppp: f64,
     default: f64,
+    only: Option<&BTreeSet<u32>>,
 ) -> Vec<(u32, u32, f64)> {
     let px = |h: f64| (h * ppp).round() / ppp;
     let file_default = ws.format.default_row_height;
     let kept = fitted(&ws.format.attrs);
     ws.rows
         .iter()
+        .filter(|(i, _)| only.is_none_or(|o| o.contains(i)))
         .filter_map(|(&i, r)| {
             let kept = kept && fitted(&r.attrs);
             let size = match r.height {
@@ -449,6 +477,8 @@ pub struct SheetGeometry {
     pub screen: Option<f64>,
     pub(crate) under: Under,
     merges: Vec<CellRange>,
+    /// Device pixels a point rows are fitted to their content at; `None`: they are not.
+    fitted_at: Option<f64>,
     /// Columns and rows of the screen where `cols` and `rows` are those of a page
     /// ([`SheetGeometry::for_print`]).
     unprinted: Option<(Axis, Axis)>,
@@ -519,17 +549,20 @@ impl SheetGeometry {
             under: Under::screen(crate::fit::PLAIN),
             merges: ws.merges.clone(),
             unprinted: None,
+            fitted_at: None,
         }
     }
 
     /// The file's geometry with rows in whole pixels of a screen of `ppp` device pixels a point
     /// at 100 % zoom: rows without a height of their own are as high as the reference has them
-    /// for the default font ([`ROW_PX`]), set heights are rounded. Columns stay as they are.
+    /// for the default font ([`ROW_PX`]) or their content needs, set heights are rounded.
+    /// Columns stay as they are.
     pub fn for_screen_rows(
         ws: &Worksheet,
         styles: &Stylesheet,
         fonts: &mut FontManager,
         ppp: f64,
+        text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
     ) -> SheetGeometry {
         let mut g = Self::new(ws, styles, fonts);
         if !(ppp.is_finite() && ppp > 0.0) || ws.format.zero_height {
@@ -539,9 +572,63 @@ impl SheetGeometry {
             Some(h) if ws.format.custom_height => (h * ppp).round(),
             _ => default_row_px(styles, fonts, ppp),
         } / ppp;
-        g.rows = Axis::new(default, MAX_ROWS, screen_rows(ws, &g.metrics, ppp, default));
         g.under = Under::screen(ppp);
+        g.fit_all(ws, styles, fonts, ppp, default, text_of);
         g
+    }
+
+    /// Every row as high as it was set or its content needs.
+    fn fit_all(
+        &mut self,
+        ws: &Worksheet,
+        styles: &Stylesheet,
+        fonts: &mut FontManager,
+        ppp: f64,
+        default: f64,
+        text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+    ) {
+        let mut rows = screen_rows(ws, &self.metrics, ppp, default, None);
+        rows.extend(Self::fit_rows(
+            ws, styles, fonts, self, ppp, default, text_of, None,
+        ));
+        self.rows = Axis::new(default, MAX_ROWS, rows);
+        self.fitted_at = Some(ppp);
+    }
+
+    /// Fits `rows` again after their cells changed.
+    pub fn refit(
+        &mut self,
+        ws: &Worksheet,
+        styles: &Stylesheet,
+        fonts: &mut FontManager,
+        rows: &BTreeSet<u32>,
+        text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+    ) {
+        let Some(ppp) = self.fitted_at else { return };
+        let default = self.rows.default;
+        let mut new = screen_rows(ws, &self.metrics, ppp, default, Some(rows));
+        new.extend(Self::fit_rows(
+            ws,
+            styles,
+            fonts,
+            self,
+            ppp,
+            default,
+            text_of,
+            Some(rows),
+        ));
+        let new = Axis::new(default, MAX_ROWS, new);
+        if rows
+            .iter()
+            .all(|r| (new.size(*r) - self.rows.size(*r)).abs() < 1e-9)
+        {
+            return;
+        }
+        // Every row with a height of its own is an entry of its own.
+        let mut all = std::mem::take(&mut self.rows.overrides);
+        all.retain(|(r, _, _)| !rows.contains(r));
+        all.extend(new.overrides);
+        self.rows = Axis::new(default, MAX_ROWS, all);
     }
 
     /// Geometry as a desktop spreadsheet shows the sheet at `ppp` device pixels per point:
@@ -619,10 +706,7 @@ impl SheetGeometry {
             Some(h) if ws.format.custom_height => (h * ppp).round() / ppp,
             _ => default_row_px(styles, fonts, ppp) / ppp,
         };
-        let mut rows = screen_rows(ws, &g.metrics, ppp, default);
-        let fitted = Self::fit_rows(ws, styles, fonts, &g, ppp, default, text_of);
-        rows.extend(fitted);
-        g.rows = Axis::new(default, MAX_ROWS, rows);
+        g.fit_all(ws, styles, fonts, ppp, default, text_of);
         g
     }
 
@@ -724,7 +808,8 @@ impl SheetGeometry {
         self
     }
 
-    /// Heights of rows without a stored height whose cells need more than `default`.
+    /// Heights of rows without a stored height (of `only`) whose cells need more than `default`.
+    #[allow(clippy::too_many_arguments)]
     fn fit_rows(
         ws: &Worksheet,
         styles: &Stylesheet,
@@ -733,21 +818,12 @@ impl SheetGeometry {
         ppp: f64,
         default: f64,
         text_of: &dyn Fn(&bo_model::sheet::Cell) -> String,
+        only: Option<&BTreeSet<u32>>,
     ) -> Vec<(u32, u32, f64)> {
         let default_size = styles.fonts.first().and_then(|f| f.size).unwrap_or(11.0);
         // Styles that can make a row taller; without any, nothing is scanned.
-        let tall: Vec<bool> = styles
-            .cell_xfs
-            .iter()
-            .map(|x| {
-                let a = x.alignment.as_ref();
-                a.is_some_and(|a| a.wrap_text || a.text_rotation.is_some_and(|r| r != 0))
-                    || styles
-                        .fonts
-                        .get(x.font_id as usize)
-                        .and_then(|f| f.size)
-                        .is_some_and(|s| s > default_size)
-            })
+        let tall: Vec<bool> = (0..styles.cell_xfs.len())
+            .map(|i| is_tall(styles, i as u32))
             .collect();
         // Text in several fonts can too, when a part is larger, raised or in another font.
         let base = styles.fonts.first().and_then(|f| f.name.as_deref());
@@ -761,12 +837,20 @@ impl SheetGeometry {
                     || (f.name.is_some() && f.name.as_deref() != base)
             })
         };
-        if !tall.iter().any(|t| *t) && !ws.cells.values().any(rich) {
+        if only.is_none() && !tall.iter().any(|t| *t) && !ws.cells.values().any(rich) {
             return Vec::new();
         }
         let mut out: Vec<(u32, u32, f64)> = Vec::new();
         let pad = 2.0 * PT_PER_PX;
-        for (&(r, c), cell) in &ws.cells {
+        type Cells<'a> = Box<dyn Iterator<Item = (&'a (u32, u32), &'a bo_model::sheet::Cell)> + 'a>;
+        let cells: Cells = match only {
+            Some(rows) => Box::new(
+                rows.iter()
+                    .flat_map(|r| ws.cells.range((*r, 0)..=(*r, u32::MAX))),
+            ),
+            None => Box::new(ws.cells.iter()),
+        };
+        for (&(r, c), cell) in cells {
             if !(tall.get(cell.style as usize).copied().unwrap_or(false) || rich(cell))
                 || ws
                     .rows
@@ -1196,7 +1280,8 @@ mod tests {
             for (default, custom) in [(None, false), (Some(15.0), false), (Some(18.0), false)] {
                 ws.format.default_row_height = default;
                 ws.format.custom_height = custom;
-                let g = SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k);
+                let g =
+                    SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k, &|_| String::new());
                 assert!(
                     (g.row_height(9) * k - px).abs() < 1e-6,
                     "{name} {size} {screen}"
@@ -1213,7 +1298,7 @@ mod tests {
             // A height set for all rows is theirs.
             ws.format.default_row_height = Some(30.0);
             ws.format.custom_height = true;
-            let g = SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k);
+            let g = SheetGeometry::for_screen_rows(&ws, &styles, &mut fonts, k, &|_| String::new());
             assert!((g.row_height(9) * k - (30.0 * k).round()).abs() < 1e-6);
         }
     }
@@ -1239,7 +1324,9 @@ mod tests {
                 };
                 ws.rows.insert(r, info);
             }
-            let g = SheetGeometry::for_screen_rows(&ws, &Stylesheet::default(), fonts, k);
+            let g = SheetGeometry::for_screen_rows(&ws, &Stylesheet::default(), fonts, k, &|_| {
+                String::new()
+            });
             [0, 1, 7].map(|r| (g.row_height(r) * k).round())
         };
         assert_eq!(rows(true, true, 12.75, &mut fonts), [21.0, 25.0, 24.0]);

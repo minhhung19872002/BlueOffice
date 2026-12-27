@@ -41,7 +41,7 @@ impl PdfDocument {
     fn mark_target(&self, f: &FormField) -> Option<(usize, f32)> {
         let d = self.doc.get_dictionary(f.widget).ok()?;
         let a = resolve(&self.doc, d.get(b"A").ok()?).as_dict().ok()?;
-        match action_target(&self.doc, a, &self.pages)? {
+        match action_target(&self.doc, a, &crate::places39::Places::new(&self.pages))? {
             LinkTarget::Page { index, top } => Some((index, top?)),
             LinkTarget::Uri(_) => None,
         }

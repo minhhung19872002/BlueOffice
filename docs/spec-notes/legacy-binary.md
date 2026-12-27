@@ -122,7 +122,7 @@ cả số trang, số dòng, chỗ bắt đầu từng trang và vị trí cuố
 không cho tách hàng, thiếu lưới trang và hướng chữ của section, thiếu tuỳ chọn tương thích (Copts). Bảng bit Copts đã thử bằng
 Word: 50 tuỳ chọn đổi đúng bit dự đoán, 14 tuỳ chọn còn lại Word luôn bật.
 
-Đếm lại 25 tệp còn khác bằng bản `e8bbeacd9`: cả 25 cùng số trang (66) và cùng số dòng ở trang cuối; 14 tệp vẫn khác ở số dòng
+Đếm lại 25 tệp còn khác bằng bản `e8bbeacd9`: cả 25 cùng số trang (66); 14 tệp vẫn khác ở số dòng
 (3 tệp), vị trí dòng cuối (7) hoặc chỗ bắt đầu trang (8). Từ đó đã sửa thêm: kiểu đoạn đặt khi đang theo dõi thay đổi
 (`sprmPIstd` sau `sprmPWall`) và dòng báo chú thích còn tiếp (truyện thứ ba của Plcfhdd). Còn lại, chưa sửa:
 

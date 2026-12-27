@@ -5292,7 +5292,7 @@ impl Engine {
                             return None;
                         };
                         let n = ShapeNode::Shape(s.clone());
-                        let b = rich::text_box(p, &n);
+                        let b = rich::text_box(pres, ed.sel.slide, p, &n);
                         let g = rich::geometry(pres, ed.sel.slide, s, &b, fonts)?;
                         Some((t, rich::offset_at(&g, &b, x, y)))
                     });
@@ -6587,7 +6587,7 @@ impl Engine {
                 if let Some(ShapeNode::Shape(s)) = ops::node_at(pres, slide, &p.path) {
                     format = Some(format_state_at(pres, slide, s, Some((t.start, t.end))));
                     let n = ShapeNode::Shape(s.clone());
-                    let b = rich::text_box(p, &n);
+                    let b = rich::text_box(pres, slide, p, &n);
                     let body = s.text.as_ref().map(text::body_text).unwrap_or_default();
                     let g = rich::geometry(pres, slide, s, &b, &mut self.fonts);
                     let (caret, rects) = g

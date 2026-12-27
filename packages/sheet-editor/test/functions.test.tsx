@@ -16,14 +16,19 @@ import {
 } from '../src/functionCall';
 import {
   argKind,
+  argumentWord,
   boxCount,
+  describe as about,
   describedFunctions,
   descriptionKey,
   functionInfo,
   helpKey,
+  keepUserFunctions,
   paramAt,
+  userFunctions,
 } from '../src/functionInfo';
-import { searchFunctions } from '../src/InsertFunctionDialog';
+import { InsertFunctionDialog, searchFunctions } from '../src/InsertFunctionDialog';
+import { argumentHint } from '../src/formulaEdit';
 
 afterEach(cleanup);
 const i18n = createI18n('en-US');
@@ -124,6 +129,60 @@ describe('arguments of a function', () => {
     const about: Record<string, string> = { AVERAGE: 'Trung bình cộng', SUM: 'Tổng', DSUM: '' };
     expect(searchFunctions(all, 'sum', (n) => about[n]!)).toEqual(['SUM', 'DSUM']);
     expect(searchFunctions(all, 'trung binh', (n) => about[n]!)).toEqual(['AVERAGE']);
+  });
+});
+
+describe('functions of the workbook', () => {
+  afterEach(() => keepUserFunctions([]));
+  it('are found whatever the case and keep the names of their parameters', () => {
+    keepUserFunctions([{ name: 'Diện_tích', args: ['number', 'cao'], text: 'Rộng nhân cao' }]);
+    const vi = createI18n('vi-VN');
+    const t = (k: string) => vi.t(k);
+    expect(userFunctions()).toEqual(['Diện_tích']);
+    expect(about(t, 'DIỆN_TÍCH')).toBe('Rộng nhân cao');
+    expect(callsOf('=1+diện_tích(2;3)').map((c) => [c.name, c.args])).toEqual([
+      ['DIỆN_TÍCH', ['2', '3']],
+    ]);
+    expect(argumentHint('diện_tích', 1)?.args.map((a) => a.current)).toEqual([false, true]);
+  });
+
+  it('have a category of their own when there are any', async () => {
+    const query = () => Promise.resolve({ names: ['ABS', 'SUM'] });
+    const show = () =>
+      render(
+        <I18nextProvider i18n={i18n}>
+          <InsertFunctionDialog query={query as never} onInsert={vi.fn()} onClose={vi.fn()} />
+        </I18nextProvider>,
+      );
+    const none = show();
+    expect(document.querySelector('option[value="user"]')).toBeNull();
+    none.unmount();
+    keepUserFunctions([{ name: 'Area', args: ['width', 'height'] }]);
+    show();
+    fireEvent.change(screen.getByTestId('insert-function-category'), {
+      target: { value: 'user' },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('insert-function-about').textContent).toContain(
+        'Area(width, height)',
+      ),
+    );
+  });
+
+  it('argument names follow the language, their brackets and numbers stay', () => {
+    const vi = createI18n('vi-VN');
+    const t = (k: string) => vi.t(k);
+    expect(['lookup_value', '[number2]', '…', 'a1_style'].map((w) => argumentWord(t, w))).toEqual([
+      'giá_trị_tra_cứu',
+      '[số2]',
+      '…',
+      'kiểu_A1',
+    ]);
+    for (const f of describedFunctions()) {
+      const words = [...f.fixed, ...f.tail].map((p) => argumentWord(t, p.name));
+      expect(new Set(words).size, f.name).toBe(words.length);
+      expect(words.join(), f.name).not.toContain('sheetFnHelp');
+    }
   });
 });
 

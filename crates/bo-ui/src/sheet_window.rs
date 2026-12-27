@@ -3166,6 +3166,20 @@ mod tests {
     }
 
     #[test]
+    fn digits_over_a_percentage_keep_the_sign() {
+        let mut w = window();
+        type_text(&mut w, "50%");
+        key(&mut w, Key::Enter);
+        for (typed, shown) in [("5", "5%"), ("-7", "-7%"), ("12%", "12%"), ("=1/4", "=1/4")] {
+            key(&mut w, Key::Up);
+            type_text(&mut w, typed);
+            key(&mut w, Key::Enter);
+            let input = w.view().engine().cell(0, 0, 0).expect("A1").input;
+            assert_eq!(input, shown);
+        }
+    }
+
+    #[test]
     fn escape_cancels_f2_edits_and_delete_clears() {
         let mut w = window();
         type_text(&mut w, "abc");

@@ -4,19 +4,19 @@ expression: summary(&page.commands)
 ---
 path n=5 [0.0 0.0 960.0 540.0] fill=#ffffffff
 transform [1.000 0.000 0.000 1.000 36.0 18.0]
-  text 28.0pt 7.2,30.3 #000000ff "Hình "
-  text 28.0pt 68.1,30.3 #000000ff "3D: "
-  text 28.0pt 114.0,30.3 #000000ff "đùn, "
-  text 28.0pt 173.5,30.3 #000000ff "vát "
-  text 28.0pt 216.0,30.3 #000000ff "cạnh, "
-  text 28.0pt 285.0,30.3 #000000ff "phối "
-  text 28.0pt 343.3,30.3 #000000ff "cảnh"
+  text 28.0pt 7.2,29.8 #000000ff "Hình "
+  text 28.0pt 68.1,29.8 #000000ff "3D: "
+  text 28.0pt 114.1,29.8 #000000ff "đùn, "
+  text 28.0pt 173.6,29.8 #000000ff "vát "
+  text 28.0pt 216.2,29.8 #000000ff "cạnh, "
+  text 28.0pt 285.2,29.8 #000000ff "phối "
+  text 28.0pt 343.5,29.8 #000000ff "cảnh"
 pop transform
 path n=5 [72.0 133.4 226.6 144.0] fill=#192d50ff stroke=#192d50ff w0.35
 path n=5 [216.0 133.4 226.6 288.0] fill=#04080eff stroke=#04080eff w0.35
 path n=5 [72.0 144.0 216.0 288.0] fill=#4877cdff stroke=#4877cdff w0.35
 transform [1.000 0.000 0.000 1.000 72.0 144.0]
-  text 18.0pt 7.2,78.2 #000000ff "Đùn"
+  text 18.0pt 7.2,78.0 #000000ff "Đùn"
 pop transform
 path n=5 [309.1 103.5 453.3 186.2] fill=#bd6427ff stroke=#bd6427ff w0.35
 path n=5 [410.9 161.9 453.3 304.2] fill=#211207ff stroke=#211207ff w0.35
@@ -41,7 +41,7 @@ path n=5 [405.3 188.3 407.3 304.5] fill=#562d12ff stroke=#562d12ff w0.35
 path n=5 [403.2 189.5 405.3 303.6] fill=#7d421aff stroke=#7d421aff w0.35
 path n=5 [309.1 127.8 410.9 304.2] stroke=#ffffffff w1.00
 transform [0.707 0.406 0.000 0.819 309.1 127.8]
-  text 18.0pt 7.2,78.2 #000000ff "Khối"
+  text 18.0pt 7.2,78.0 #000000ff "Khối"
 pop transform
 path n=5 [590.2 143.4 607.6 151.1] fill=#3b5a25ff stroke=#3b5a25ff w0.35
 path n=5 [516.9 261.0 531.6 272.9] fill=#345121ff stroke=#345121ff w0.35
@@ -312,5 +312,5 @@ path n=5 [527.5 177.2 534.0 185.6] fill=#88c85cff stroke=#88c85cff w0.35
 path n=5 [524.1 185.6 529.8 194.3] fill=#84c558ff stroke=#84c558ff w0.35
 path n=5 [522.9 184.9 528.6 193.7] fill=#75b44aff stroke=#75b44aff w0.35
 transform [0.866 -0.171 0.000 0.940 513.6 160.7]
-  text 18.0pt 28.3,78.2 #000000ff "Trụ"
+  text 18.0pt 28.3,78.0 #000000ff "Trụ"
 pop transform

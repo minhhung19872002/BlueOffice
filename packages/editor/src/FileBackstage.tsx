@@ -20,10 +20,15 @@ import {
 } from '@blueoffice/platform';
 import {
   Backstage,
+  BackstageBlank,
+  BackstageColumns,
   BackstageCommands,
   BackstageFiles,
   BackstageFormats,
   BackstageProperties,
+  BackstageTiles,
+  hasIcon,
+  Icon,
   setDensity,
   useDensity,
   setThemePref,
@@ -36,6 +41,7 @@ import {
   type BackstageSection,
   type SettingStore,
 } from '@blueoffice/ui';
+import { FilePlus, FolderOpen, House } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import styles from './Editor.module.css';
 import { clampMinutes, loadAutosavePref, saveAutosavePref } from './autosavePref';
@@ -93,6 +99,8 @@ export interface FileBackstageProps {
   /** Embedding host: Share / Close. */
   onShare?: () => void;
   onCloseDocument?: () => void;
+  /** Print settings and preview shown on the Print page (absent: the print commands). */
+  printPage?: ReactNode;
   /** The app's own settings under Options › Advanced. */
   advancedOptions?: ReactNode;
   /** Page shown when the screen opens. */
@@ -292,6 +300,7 @@ export function FileBackstage(p: FileBackstageProps) {
         id,
         label: t(COMMAND_LABELS[id] ?? id),
         description: i18n.exists(describeKey(id)) ? t(describeKey(id)) : undefined,
+        icon: hasIcon(id) ? <Icon name={id} size={24} /> : undefined,
         enabled: commands.enabled(id),
         onSelect: () => runAndClose(id),
       }));
@@ -360,7 +369,7 @@ export function FileBackstage(p: FileBackstageProps) {
     );
   };
   const readOnly: (keyof DocProperties)[] = ['lastModifiedBy', 'created', 'modified', 'revision'];
-  const infoPage = (
+  const infoProperties = (
     <>
       {properties && props && (
         <BackstageProperties
@@ -382,10 +391,26 @@ export function FileBackstage(p: FileBackstageProps) {
           onChange={saveProps}
         />
       )}
-      <BackstageCommands
-        title={t('backstage.info.manage')}
-        commands={list(BACKSTAGE_COMMANDS.info)}
-      />
+    </>
+  );
+  const infoPage = (
+    <BackstageColumns
+      main={
+        <BackstageTiles
+          title={t('backstage.info.manage')}
+          commands={list(BACKSTAGE_COMMANDS.info)}
+        />
+      }
+      side={infoProperties}
+    />
+  );
+  const ways = list(BACKSTAGE_COMMANDS.new);
+  const blank = ways.find((c) => c.id === 'file.new');
+  const moreWays = ways.filter((c) => c !== blank);
+  const newFile = (
+    <>
+      {blank && <BackstageBlank app={app} label={t(`backstage.blank.${app}`)} command={blank} />}
+      {moreWays.length > 0 && <BackstageCommands commands={moreWays} />}
     </>
   );
 
@@ -524,12 +549,11 @@ export function FileBackstage(p: FileBackstageProps) {
     {
       id: 'home',
       label: t('backstage.nav.home'),
+      icon: <House size={18} />,
       content: (
         <>
-          <BackstageCommands
-            title={t('backstage.nav.new')}
-            commands={list([...BACKSTAGE_COMMANDS.new, 'file.open'])}
-          />
+          {newFile}
+          <BackstageCommands commands={list(['file.open'])} />
           {recentFiles}
         </>
       ),
@@ -537,24 +561,30 @@ export function FileBackstage(p: FileBackstageProps) {
     {
       id: 'new',
       label: t('backstage.nav.new'),
-      content: <BackstageCommands commands={list(BACKSTAGE_COMMANDS.new)} />,
+      icon: <FilePlus size={18} />,
+      content: newFile,
     },
     {
       id: 'open',
       label: t('backstage.nav.open'),
+      icon: <FolderOpen size={18} />,
       content: (
-        <>
-          <BackstageCommands
-            title={t('backstage.open.browse')}
-            commands={list(BACKSTAGE_COMMANDS.browse)}
-          />
-          {recentFiles}
-        </>
+        <BackstageColumns
+          sideFirst
+          side={
+            <BackstageCommands
+              title={t('backstage.open.browse')}
+              commands={list(BACKSTAGE_COMMANDS.browse)}
+            />
+          }
+          main={recentFiles}
+        />
       ),
     },
     {
       id: 'info',
       label: t('backstage.nav.info'),
+      ruled: true,
       enabled: hasDocument,
       content: infoPage,
     },
@@ -594,7 +624,7 @@ export function FileBackstage(p: FileBackstageProps) {
       id: 'print',
       label: t('backstage.nav.print'),
       enabled: hasDocument,
-      content: <BackstageCommands commands={list(BACKSTAGE_COMMANDS.print)} />,
+      content: p.printPage ?? <BackstageCommands commands={list(BACKSTAGE_COMMANDS.print)} />,
     },
     {
       id: 'share',

@@ -997,6 +997,7 @@ function EditorInner({
     (c: EditCommand) => controller.current?.query(c) ?? Promise.resolve(null),
     [],
   );
+  const commentFocused = useCallback(() => store.setState({ writeComment: false }), [store]);
   /** The comment thread opened from its balloon. */
   const [balloon, setBalloon] = useState<BalloonAt | null>(null);
   const closeBalloon = useCallback((focus: boolean) => {
@@ -4612,13 +4613,20 @@ function EditorInner({
       id: 'review.newComment',
       shortcut: 'Ctrl+Alt+M',
       isEnabled: hasDoc,
-      run: (s) => store.setState({ taskPanes: togglePane(s.taskPanes, 'comments', true) }),
+      run: (s) =>
+        store.setState({
+          taskPanes: togglePane(s.taskPanes, 'comments', true),
+          writeComment: true,
+        }),
     });
     r.register({
       id: 'review.comments',
       isEnabled: hasDoc,
       isChecked: (s) => s.taskPanes.includes('comments'),
-      run: (s) => store.setState({ taskPanes: togglePane(s.taskPanes, 'comments') }),
+      run: (s) => {
+        const taskPanes = togglePane(s.taskPanes, 'comments');
+        store.setState({ taskPanes, writeComment: taskPanes.includes('comments') });
+      },
     });
     r.register({
       id: 'review.deleteComment',
@@ -7357,6 +7365,8 @@ function EditorInner({
             review={state.review}
             run={runCommand}
             language={state.language}
+            write={state.writeComment}
+            onWriting={commentFocused}
             onClose={() => {
               closeTaskPane(id);
               focusDoc();

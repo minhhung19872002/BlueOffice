@@ -16,6 +16,8 @@ pub(super) struct PasteExtras {
     no_borders: bool,
     /// The conditional formats of the target stay beside the pasted ones.
     pub(super) merge_rules: bool,
+    /// Pictures, charts and shapes over the copied cells stay behind.
+    pub(super) cells_only: bool,
 }
 
 impl SheetEngine {

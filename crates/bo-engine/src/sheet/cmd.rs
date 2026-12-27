@@ -1702,6 +1702,9 @@ pub enum SheetCommand {
         /// The conditional formats of the target stay and those of the copied cells join them.
         #[serde(default)]
         merge_rules: bool,
+        /// Leave the pictures, charts and shapes over the copied cells (Paste Special).
+        #[serde(default)]
+        cells_only: bool,
         /// Arithmetic with the destination (Paste Special › Operation).
         #[serde(default)]
         operation: super::paste_arith::PasteOp,
@@ -6360,11 +6363,13 @@ impl SheetEngine {
                 col_widths,
                 no_borders,
                 merge_rules,
+                cells_only,
                 operation,
             } => {
                 let mut extras =
                     self.paste_extras(col, transpose, col_widths, no_borders)?;
                 extras.merge_rules = merge_rules;
+                extras.cells_only = cells_only;
                 self.paste(
                     sheet,
                     row,
@@ -7373,6 +7378,7 @@ impl SheetEngine {
             && !skip_blanks
             && !extras.no_borders
             && !extras.merge_rules
+            && !extras.cells_only
         {
             self.objects_over(clip.sheet, clip.range)?
         } else {

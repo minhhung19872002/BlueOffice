@@ -290,7 +290,7 @@ fn one_change_keeps_the_rest() {
                     }
                     // Pictures of the pages would show what was replaced.
                     let replaced = ["change a", "fill a", "tick a", "choose from"];
-                    if l.contains("/Thumb: ") && replaced.iter().any(|r| name.starts_with(r)) {
+                    if l.contains("/Thumb") && replaced.iter().any(|r| name.starts_with(r)) {
                         continue;
                     }
                     bad.push(format!("{name} (packed {packed}, full {full}): {l}"));

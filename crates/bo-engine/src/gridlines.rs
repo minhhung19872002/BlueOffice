@@ -189,6 +189,10 @@ mod tests {
             .expect("table");
         // A new table has borders: no gridline on them.
         let with_borders = e.table_gridlines(0).len();
+        run(
+            &mut e,
+            r#"{"cmd":"tableEdit","edit":{"kind":"select","part":"table"}}"#,
+        );
         e.command(Command::TableEdit {
             edit: bo_edit::TableEdit::Borders {
                 preset: bo_edit::BorderPreset::None,
@@ -230,6 +234,10 @@ mod tests {
             "{r:?}"
         );
         assert_eq!(run(&mut e, &at(mid + 40.0)).rects.len(), 0);
+        run(
+            &mut e,
+            r#"{"cmd":"tableEdit","edit":{"kind":"select","part":"table"}}"#,
+        );
         run(
             &mut e,
             r#"{"cmd":"tableEdit","edit":{"kind":"borders","preset":"none"}}"#,

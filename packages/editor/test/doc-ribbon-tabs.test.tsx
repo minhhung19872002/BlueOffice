@@ -334,7 +334,7 @@ describe('Picture Format', () => {
     const none = arrangeGroup(context().c, 'a', true);
     const align = none.items.find((i) => i.id === 'picture.alignMenu')!;
     expect(align.enabled).toBe(true);
-    expect(align.menu?.at(-1)?.id).toBe('view.gridlines');
+    expect(align.menu?.slice(-2).map((m) => m.id)).toEqual(['view.gridlines', 'view.gridSettings']);
   });
 
   it('Group opens for picked objects or a group, which cannot be turned', () => {

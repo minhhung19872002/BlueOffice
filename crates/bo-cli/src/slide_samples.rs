@@ -2682,17 +2682,20 @@ fn equation_decks() -> Vec<(&'static str, Vec<u8>)> {
         fallback = fallback,
     );
     let plain = shape(5, 4 * IN, &math_para("y"));
-    let mut deck = build(
-        &[blank_slide("Phương trình", alt + &plain)],
-        &Vec::new(),
-        THEME_BLUE,
-    );
-    // The plain shape's `a14:m` needs the namespace on the slide root, ignorable.
+    let mut deck = build(&[blank_slide("Phương trình", alt)], &Vec::new(), THEME_BLUE);
+    // The plain shape's `a14:m` needs the namespace on the slide root, ignorable: declared before
+    // the shape comes, as the package declares by itself what is missing.
     deck = replace_in_part(
         &deck,
         "/ppt/slides/slide1.xml",
         "<p:sld ",
         &format!(r#"<p:sld xmlns:mc="{MC}" xmlns:a14="{A14}" mc:Ignorable="a14" "#),
+    );
+    deck = replace_in_part(
+        &deck,
+        "/ppt/slides/slide1.xml",
+        "</p:spTree>",
+        &(plain + "</p:spTree>"),
     );
     vec![("slide-equation.pptx", deck)]
 }

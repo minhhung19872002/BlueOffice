@@ -956,7 +956,9 @@ fn clip_of(book: Workbook, range: CellRange, rest: Rest) -> Option<Clip> {
         merges: (ws.merges.iter().filter(|m| inside(m)))
             .map(|m| CellRange::new(at(m.first), at(m.last)))
             .collect(),
-        notes: ws.comments.clone(),
+        notes: (ws.comments.iter().filter(|n| range.contains(n.cell)))
+            .cloned()
+            .collect(),
         lines: Lines::of(ws, &range),
         foreign: Some(Arc::new(Foreign {
             book,

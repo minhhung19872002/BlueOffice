@@ -1154,6 +1154,22 @@ fn review_tab_comments_and_sheet_protection() {
 }
 
 #[test]
+fn the_status_bar_names_a_circular_reference() {
+    let mut w = window();
+    let mut enter = |f: &str| {
+        w.view_mut().select((0, 1), (0, 1), (0, 1));
+        type_in(&mut w, f);
+        w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
+        (w.circular.clone(), shown(&w, 0, 1))
+    };
+    assert_eq!(
+        enter("=B1+A1"),
+        ("Circular Reference: B1".to_owned(), "0".to_owned())
+    );
+    assert_eq!(enter("=5"), (String::new(), "5".to_owned()));
+}
+
+#[test]
 fn manual_calculation_waits_for_f9() {
     let mut w = window();
     put(&mut w, &[(0, 0, "1"), (0, 1, "=A1+1")]);

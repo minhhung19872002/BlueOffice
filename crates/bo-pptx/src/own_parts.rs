@@ -13,7 +13,7 @@ fn kind(rel_type: &str) -> &str {
     rel_type.rsplit('/').next().unwrap_or(rel_type)
 }
 
-/// The relationship leads to a part that belongs to one chart or diagram frame.
+/// The relationship leads to a part that belongs to one chart, diagram or object frame.
 #[must_use]
 pub fn is_frame_part(rel: &Rel) -> bool {
     !rel.external
@@ -26,6 +26,9 @@ pub fn is_frame_part(rel: &Rel) -> bool {
                 | "diagramQuickStyle"
                 | "diagramColors"
                 | "diagramDrawing"
+                // An embedded object (§15.2.11 Embedded Package Part, §15.2.10).
+                | "package"
+                | "oleObject"
         )
 }
 
@@ -228,7 +231,9 @@ impl Copier<'_> {
 
     /// Relationships of a copied slide: the same ids, with parts of their own.
     pub fn slide(&mut self, owner: &str, rels: &mut [Rel]) {
-        for r in rels.iter_mut().filter(|r| is_frame_part(r)) {
+        // Its comments (§13.3.2) are its own as well.
+        let own = |r: &Rel| is_frame_part(r) || (kind(&r.rel_type) == "comments" && !r.external);
+        for r in rels.iter_mut().filter(|r| own(r)) {
             if let Some(n) = self.part(&bo_opc::resolve_target(owner, &r.target), 0) {
                 r.target = relative_target(owner, &n);
             }
@@ -279,7 +284,10 @@ fn repeated(
                     .filter(|r| {
                         ids.contains(&r.id)
                             && !r.external
-                            && matches!(kind(&r.rel_type), "chart" | "chartEx" | "diagramData")
+                            && matches!(
+                                kind(&r.rel_type),
+                                "chart" | "chartEx" | "diagramData" | "package" | "oleObject"
+                            )
                     })
                     .map(|r| bo_opc::resolve_target(owner, &r.target).to_ascii_lowercase())
                     .collect();

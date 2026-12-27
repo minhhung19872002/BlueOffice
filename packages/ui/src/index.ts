@@ -294,8 +294,11 @@ export {
   CROP_RATIOS,
   CROP_SHAPES,
   DUOTONES,
+  hasPreset,
+  TONE_PRESETS,
   LUM_PRESETS,
   RECOLOR_PRESETS,
+  RECOLOR_RESET,
   SATURATION_PRESETS,
   SHARPNESS_PRESETS,
   TRANSPARENCY_PRESETS,
@@ -364,6 +367,7 @@ export {
   WARP_PRESETS,
   allEffectIds,
   effectIds,
+  rotationThumb,
   effectOpOf,
   type EffectLabel,
   type EffectOp,
@@ -404,7 +408,6 @@ export {
 export {
   Backstage,
   BackstageCommands,
-  BackstageFiles,
   BackstageFormats,
   backstagePage,
   navTarget,
@@ -416,11 +419,13 @@ export {
   type BackstageSection,
 } from './Backstage';
 export {
-  BackstageBlank,
-  BackstageColumns,
-  BackstageTiles,
-  type BackstageTile,
-} from './BackstageTiles';
+  BackstageRecent,
+  type FolderList,
+  type RecentLabels,
+  type RecentRow,
+} from './BackstageRecent';
+export { BackstageMore, BackstageTemplates, type TemplateCard } from './BackstageTemplates';
+export { BackstageColumns, BackstageTiles, type BackstageTile } from './BackstageTiles';
 export {
   BackstageProperties,
   initials,
@@ -451,3 +456,4 @@ export const TitleBar = stableMemo(TitleBarView);
 export const QuickAccessBar = stableMemo(QuickAccessBarView);
 export * from './color';
 export { PRESET_SHAPES, SHAPE_GROUPS, shapeIconPath } from './shapeCatalog';
+export { darkRecolor, lightRecolor, themeRecolors, type RecolorTint } from './pictureRecolor';

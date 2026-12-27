@@ -5,6 +5,7 @@ import type {
   SlideTransitionInfo,
   SlideTransitionKind,
 } from '@blueoffice/platform';
+import { softFrames } from './softEdge';
 
 /**
  * Slide transitions in the slide show (ECMA-376 Part 1, §19.3.1.50 transition and its effects,
@@ -24,6 +25,8 @@ export interface TransitionPlan {
   outgoing: Frames | null;
   /** The outgoing slide is drawn over the incoming one (pull, page curl, …). */
   outgoingOnTop: boolean;
+  /** Pace of the whole transition (eased when left out). */
+  easing?: 'linear';
 }
 
 /** The transitions of the picker, in groups. */
@@ -131,21 +134,6 @@ function polygon(points: [number, number][]): string {
   return `polygon(${points.map(([x, y]) => `${num(x)} ${num(y)}`).join(', ')})`;
 }
 
-/** Fan polygons (pie sectors) around (cx, cy), each `[from, sweep]` in degrees clockwise from 12 o'clock. */
-function sectors(cx: number, cy: number, list: [number, number][], steps = 8): string {
-  const r = 1.5;
-  const pts: [number, number][] = [];
-  for (const [from, sweep] of list) {
-    pts.push([cx, cy]);
-    for (let k = 0; k <= steps; k++) {
-      const a = ((from + (sweep * k) / steps) * Math.PI) / 180;
-      pts.push([cx + Math.sin(a) * r, cy - Math.cos(a) * r]);
-    }
-    pts.push([cx, cy]);
-  }
-  return polygon(pts);
-}
-
 /** A deterministic permutation of 0..n (rank of each item), from `seed`. */
 function ranks(n: number, seed: number): number[] {
   const order = Array.from({ length: n }, (_, i) => i);
@@ -205,7 +193,6 @@ function offset(d: string, k: number): string {
   return `translate(${dx * 100}%, ${dy * 100}%)`;
 }
 
-const FULL = 'inset(0% 0% 0% 0%)';
 const fadeIn: Frames = [{ opacity: 0 }, { opacity: 1 }];
 
 /** Transitions `random` picks from (by the seed: the slide index). */
@@ -222,10 +209,15 @@ const RANDOM_POOL: SlideTransitionKind[] = [
 
 /**
  * Keyframes of a slide transition (§19.3.1.50; directions are where the motion goes). `seed` picks
- * the effect of `random` and the order of dissolving pieces. Effects BlueSlide does not know play as
+ * the effect of `random` and the order of dissolving pieces; `ratio` is the slide's width over its
+ * height. Effects BlueSlide does not know play as
  * a fade.
  */
-export function transitionPlan(t: SlideTransitionInfo | null, seed = 0): TransitionPlan {
+export function transitionPlan(
+  t: SlideTransitionInfo | null,
+  seed = 0,
+  ratio?: number,
+): TransitionPlan {
   const none: TransitionPlan = {
     duration: 0,
     incoming: null,
@@ -250,6 +242,8 @@ export function transitionPlan(t: SlideTransitionInfo | null, seed = 0): Transit
   const dir = t.dir ?? '';
   const sign = dir.startsWith('r') ? -1 : 1;
   const per = 'perspective(1600px)';
+  const soft = softFrames(kind, dir, duration, ratio);
+  if (soft) return { ...plan(soft, null), easing: 'linear' };
   switch (kind) {
     case 'morph':
       // The shapes move in the morph overlay (`morphLayers`); the slide itself shows at the end.
@@ -307,36 +301,6 @@ export function transitionPlan(t: SlideTransitionInfo | null, seed = 0): Transit
         [{ transform: 'translate(0%, 0%)' }, { transform: offset(dir || 'l', 1) }],
         true,
       );
-    case 'wipe': {
-      const start =
-        dir === 'r'
-          ? 'inset(0% 100% 0% 0%)'
-          : dir === 'u'
-            ? 'inset(100% 0% 0% 0%)'
-            : dir === 'd'
-              ? 'inset(0% 0% 100% 0%)'
-              : 'inset(0% 0% 0% 100%)';
-      return plan([{ clipPath: start }, { clipPath: FULL }], null);
-    }
-    case 'split': {
-      const vert = dir.startsWith('vert');
-      if (dir.endsWith('In')) {
-        // From the two edges towards the middle.
-        const at = (p: number): Rect[] =>
-          vert
-            ? [
-                [0, 0, p / 2, 1],
-                [1 - p / 2, 0, 1, 1],
-              ]
-            : [
-                [0, 0, 1, p / 2],
-                [0, 1 - p / 2, 1, 1],
-              ];
-        return plan(rectFrames(at), null);
-      }
-      const start = vert ? 'inset(0% 50% 0% 50%)' : 'inset(50% 0% 50% 0%)';
-      return plan([{ clipPath: start }, { clipPath: FULL }], null);
-    }
     case 'reveal': {
       const black = dir.endsWith('Black');
       const away = dir.startsWith('r') ? 'translate(8%, 0%)' : 'translate(-8%, 0%)';
@@ -416,97 +380,6 @@ export function transitionPlan(t: SlideTransitionInfo | null, seed = 0): Transit
         ),
         null,
       );
-    }
-    case 'circle':
-      return plan(
-        [{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(72% at 50% 50%)' }],
-        null,
-      );
-    case 'diamond':
-      return plan(
-        [
-          {
-            clipPath: polygon([
-              [0.5, 0.5],
-              [0.5, 0.5],
-              [0.5, 0.5],
-              [0.5, 0.5],
-            ]),
-          },
-          {
-            clipPath: polygon([
-              [0.5, -0.5],
-              [1.5, 0.5],
-              [0.5, 1.5],
-              [-0.5, 0.5],
-            ]),
-          },
-        ],
-        null,
-      );
-    case 'plus': {
-      const cross = (k: number): [number, number][] => {
-        const [a, b] = [0.5 - k, 0.5 + k];
-        const [o, e] = [0.5 - 2 * k, 0.5 + 2 * k];
-        return [
-          [a, o],
-          [b, o],
-          [b, a],
-          [e, a],
-          [e, b],
-          [b, b],
-          [b, e],
-          [a, e],
-          [a, b],
-          [o, b],
-          [o, a],
-          [a, a],
-        ];
-      };
-      return plan([{ clipPath: polygon(cross(0)) }, { clipPath: polygon(cross(0.5)) }], null);
-    }
-    case 'wedge':
-      return plan(
-        Array.from({ length: 5 }, (_, k) => ({
-          clipPath: sectors(0.5, 0.5, [[-(k / 4) * 180, (k / 4) * 360]], 16),
-          offset: k / 4,
-        })),
-        null,
-      );
-    case 'wheel':
-    case 'wheelReverse': {
-      const spokes = Math.max(1, Number(dir) || 4);
-      const cw = kind === 'wheel' ? 1 : -1;
-      return plan(
-        Array.from({ length: 9 }, (_, k) => ({
-          clipPath: sectors(
-            0.5,
-            0.5,
-            Array.from({ length: spokes }, (_, i): [number, number] => [
-              (i * 360) / spokes,
-              (cw * (k / 8) * 360) / spokes,
-            ]),
-          ),
-          offset: k / 8,
-        })),
-        null,
-      );
-    }
-    case 'strips': {
-      // `lu` moves to the top left: it starts in the corner across.
-      const corner = dir || 'lu';
-      const tri = (s: number): [number, number][] => {
-        const x = corner.includes('l') ? 1 : 0;
-        const y = corner.includes('u') ? 1 : 0;
-        const dx = x === 0 ? s : -s;
-        const dy = y === 0 ? s : -s;
-        return [
-          [x, y],
-          [x + dx, y],
-          [x, y + dy],
-        ];
-      };
-      return plan([{ clipPath: polygon(tri(0)) }, { clipPath: polygon(tri(2)) }], null);
     }
     case 'newsflash':
       return plan(

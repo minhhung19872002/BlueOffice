@@ -393,10 +393,10 @@ fn the_lines_of_the_text_as_drawn() {
         assert!(xs.windows(2).all(|w| w[0].as_f64() <= w[1].as_f64()));
     }
     assert_eq!(at(lines.last().unwrap(), "end"), n);
-    // Text running down has no such lines.
+    // Turned text has them too, across the page.
     let r = run(
         &mut e,
         &json!({"cmd": "formatText", "format": {"kind": "body", "vert": "vert"}}),
     );
-    assert!(r["textEdit"]["lines"].is_null());
+    assert_ne!(r["textEdit"]["lines"].as_array().unwrap().len(), 0);
 }

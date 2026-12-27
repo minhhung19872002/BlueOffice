@@ -3,7 +3,7 @@
 //! The records have no place for the indents of paragraphs that a shape sets itself, and know
 //! some presets only by their points; the reference application takes both from there.
 
-use crate::ppt_draw::{PptRichText, Props, METRO_BLOB};
+use crate::ppt_draw::{PptRichText, PptShape, Props, METRO_BLOB};
 use bo_opc::{Limits, Package};
 
 /// Gives the paragraphs of `text` the indents of the element in the `metroBlob`. Nothing is
@@ -74,6 +74,114 @@ pub(crate) fn preset(blob: &[u8]) -> Option<(String, Vec<(String, i64)>)> {
         })
         .collect();
     Some((value(tag, "prst")?, adjust))
+}
+
+/// Where the object of a `metroBlob` is without its effects, when the records place it larger: they
+/// have the box of all that is drawn, and `preciseEffectOffsets` of the package says by how much
+/// each side of `anchor` (EMU: x, y, width, height) lies outside, in parts of the object's size.
+/// `None`: nothing is told, or the object was moved since by a program that does not know it.
+pub(crate) fn exact(blob: &[u8], anchor: [i64; 4]) -> Option<Exact> {
+    let limits = Limits {
+        max_total_size: 64 << 20,
+        ..Limits::default()
+    };
+    let pkg = Package::read_parts(blob, &limits, |n| {
+        n.ends_with(".xml") || n.ends_with(".rels")
+    })
+    .ok()?;
+    let rels = pkg.relationships("/").ok()?;
+    let part = |kinds: &[&str]| {
+        let kind = |r: &&bo_opc::Relationship| {
+            let name = r.rel_type.rsplit('/').next();
+            name.is_some_and(|n| kinds.contains(&n))
+        };
+        let r = rels.iter().find(kind)?;
+        let p = pkg.part(&bo_opc::resolve_target("/", &r.target))?;
+        String::from_utf8(p.data.clone()).ok()
+    };
+    let told = part(&["downRev"])?;
+    let number = |xml: &str, tag: &str, name: &str| {
+        let own = xml.split(&format!("<a:{tag} ")).nth(1)?.split('>').next()?;
+        let v = own.split(&format!("{name}=\"")).nth(1)?;
+        v.split('"').next()?.parse::<i64>().ok()
+    };
+    let (_, sides) = told.split_once("<a:preciseEffectOffsets")?;
+    #[allow(clippy::cast_precision_loss)]
+    let side = |tag: &str| {
+        let d = number(sides, tag, "d").filter(|d| *d > 0)?;
+        Some(number(sides, tag, "n")? as f64 / d as f64)
+    };
+    let (l, t, r, b) = (side("l")?, side("t")?, side("r")?, side("b")?);
+    let main = part(&["shapeXml", "pictureXml", "graphicFrameDoc", "inkXml"])?;
+    let own = [
+        number(&main, "off", "x")?,
+        number(&main, "off", "y")?,
+        number(&main, "ext", "cx")?,
+        number(&main, "ext", "cy")?,
+    ];
+    // Two master units of 1/576 inch.
+    let near = |a: f64, b: i64| (a - b as f64).abs() <= 3_200.0;
+    let axis = |at: i64, size: i64, before: f64, after: f64, i: usize| {
+        let whole = 1.0 + after - before;
+        let len = size as f64 / whole;
+        whole > 0.0 && near(len, own[i + 2]) && near(at as f64 - before * len, own[i])
+    };
+    let same = axis(anchor[0], anchor[2], l, r, 0) && axis(anchor[1], anchor[3], t, b, 1);
+    same.then(|| Exact {
+        frame: own,
+        larger: !(0..4).all(|i| near(anchor[i] as f64, own[i])),
+        parted: told.contains("fHybridRaster=\"1\""),
+    })
+}
+
+/// What [`exact`] finds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Exact {
+    /// x, y, width, height in EMU.
+    pub frame: [i64; 4],
+    /// The box of the records differs from it.
+    pub larger: bool,
+    /// A shape kept as a group: a picture of it with its effects and a box with its text.
+    pub parted: bool,
+}
+
+/// A shape kept as a group for readers without its effects, as one shape again: `parts`, its
+/// picture and its text. `None`: it is an ordinary group.
+pub(crate) fn whole(props: &Props, anchor: [i64; 4], parts: &[PptShape]) -> Option<PptShape> {
+    let blob = props.complex(METRO_BLOB)?;
+    let at = exact(blob, anchor).filter(|e| e.parted)?;
+    let text = |s: &PptShape| s.text.as_ref().is_some_and(|t| !t.paragraphs.is_empty());
+    let (texts, pictures): (Vec<_>, Vec<_>) = parts.iter().partition(|s| s.picture.is_none());
+    if pictures.len() != 1 || texts.len() > 1 {
+        return None;
+    }
+    let mut s = texts
+        .iter()
+        .find(|s| text(s))
+        .or(pictures.first())
+        .copied()?
+        .clone();
+    [s.x, s.y, s.cx, s.cy] = at.frame;
+    s.stands_for = Some(blob.to_vec());
+    Some(s)
+}
+
+/// The package of a picture that was made for readers without the object it stands for: a shape,
+/// a diagram, ink or, when it has `effects` that are drawn into it, the picture itself (the copy
+/// of a plain picture says nothing new).
+pub(crate) fn stands_for(props: &Props, effects: bool) -> Option<Vec<u8>> {
+    let blob = props.complex(METRO_BLOB)?;
+    let pkg = Package::read_parts(blob, &Limits::default(), |n| n == "/_rels/.rels").ok()?;
+    pkg.relationships("/")
+        .ok()?
+        .iter()
+        .any(|r| {
+            matches!(
+                r.rel_type.rsplit('/').next(),
+                Some("shapeXml" | "graphicFrameDoc" | "inkXml")
+            ) || (effects && r.rel_type.ends_with("/pictureXml"))
+        })
+        .then(|| blob.to_vec())
 }
 
 /// The `p:sp` of the package.
@@ -210,5 +318,101 @@ mod tests {
         let mut t = text(&["x"]);
         indents(b"PK no package", &mut t);
         assert_eq!(t, text(&["x"]));
+    }
+
+    fn with_offsets(frame: [i64; 4], sides: [(i64, i64); 4], parted: bool) -> Vec<u8> {
+        let mut p = Package::new();
+        let [x, y, cx, cy] = frame;
+        p.put_part(
+            "/drs/shapexml.xml",
+            format!(r#"<p:sp xmlns:p="p"><a:xfrm xmlns:a="a"><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm></p:sp>"#)
+                .into_bytes(),
+        );
+        let sides: Vec<String> = ["l", "t", "r", "b"]
+            .iter()
+            .zip(sides)
+            .map(|(k, (n, d))| format!(r#"<a:{k} n="{n}" d="{d}"/>"#))
+            .collect();
+        let sides = sides.concat();
+        p.put_part(
+            "/drs/downrev.xml",
+            format!(r#"<a:downRevStg xmlns:a="a" fHybridRaster="{}"><a:preciseEffectOffsets>{sides}</a:preciseEffectOffsets></a:downRevStg>"#, u8::from(parted))
+                .into_bytes(),
+        );
+        p.put_part(
+            "/_rels/.rels",
+            br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="x/downRev" Target="drs/downrev.xml"/><Relationship Id="rId1" Type="x/shapeXml" Target="drs/shapexml.xml"/></Relationships>"#.to_vec(),
+        );
+        p.write().unwrap()
+    }
+
+    fn emu(v: [i64; 4]) -> [i64; 4] {
+        // top, left, right, bottom in master units.
+        let [t, l, r, b] = v.map(|v| v * 914_400 / 576);
+        [l, t, r - l, b - t]
+    }
+
+    // source: files the reference application wrote of our samples: the records' box, the place
+    // and the offsets of a picture with a shadow and of ink whose box is 100 times too large.
+    #[test]
+    fn the_place_without_effects() {
+        let frame = [4_572_000, 1_371_600, 2_743_200, 2_743_200];
+        let d = 2_743_200;
+        let sides = [(-115_887, d), (-128_587, d), (115_888, d), (103_188, d)];
+        let b = with_offsets(frame, sides, false);
+        let at = exact(&b, emu([783, 2807, 4681, 2657])).unwrap();
+        assert_eq!((at.frame, at.larger, at.parted), (frame, true, false));
+        // Moved since: the records say where it is.
+        assert_eq!(exact(&b, emu([783, 2907, 4781, 2657])), None);
+
+        let ink = [3_720_980, 1_346_080, 1_702_040, 355_601];
+        let (w, h) = (1_702_040, 355_601);
+        let sides = [
+            (-99_892, w),
+            (-175_666_280, h),
+            (98_305, w),
+            (175_310_919, h),
+        ];
+        let at = exact(
+            &with_offsets(ink, sides, false),
+            emu([-109_808, 2281, 3478, 111_504]),
+        );
+        assert_eq!(at.map(|e| e.frame), Some(ink));
+        assert_eq!(exact(&blob("<a:p/>"), emu([0, 0, 9, 9])), None);
+    }
+
+    #[test]
+    fn a_shape_kept_as_a_picture_and_its_text_is_one() {
+        let frame = [914_400, 1_828_800, 2_743_200, 1_371_600];
+        let sides = [-1, -1, 1, 1].map(|s| (s * 139_700, 0));
+        let sides = [2_743_200, 1_371_600, 2_743_200, 1_371_600]
+            .into_iter()
+            .zip(sides)
+            .map(|(d, (n, _))| (n, d))
+            .collect::<Vec<_>>();
+        let sides: [(i64, i64); 4] = sides.try_into().unwrap();
+        let mut props = Props::default();
+        let parts = [
+            PptShape {
+                picture: Some(0),
+                ..PptShape::default()
+            },
+            PptShape {
+                text: Some(text(&["Phát sáng"])),
+                ..PptShape::default()
+            },
+        ];
+        let anchor = emu([1064, 488, 2392, 2104]);
+        assert_eq!(whole(&props, anchor, &parts), None);
+        props.set_complex(METRO_BLOB, with_offsets(frame, sides, false));
+        assert_eq!(whole(&props, anchor, &parts), None);
+        props.set_complex(METRO_BLOB, with_offsets(frame, sides, true));
+        let s = whole(&props, anchor, &parts).unwrap();
+        assert_eq!([s.x, s.y, s.cx, s.cy], frame);
+        assert_eq!(s.text, Some(text(&["Phát sáng"])));
+        assert!(s.picture.is_none() && s.stands_for.is_some());
+        // Without text: its picture, for when the shape cannot be used.
+        assert_eq!(whole(&props, anchor, &parts[..1]).unwrap().picture, Some(0));
+        assert_eq!(whole(&props, anchor, &[]), None);
     }
 }

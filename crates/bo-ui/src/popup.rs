@@ -254,6 +254,13 @@ impl Menu {
     }
 
     /// The entries.
+    /// Grey the rows whose choice `f` says so of.
+    pub(crate) fn dim_where(&mut self, f: impl Fn(&Choice) -> bool) {
+        for i in &mut self.items {
+            i.dim = i.dim || f(&i.choice);
+        }
+    }
+
     pub(crate) fn items(&self) -> &[MenuItem] {
         &self.items
     }

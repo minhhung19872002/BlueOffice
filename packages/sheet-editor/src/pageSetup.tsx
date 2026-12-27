@@ -71,7 +71,7 @@ const HF_KEYS: HfKey[] = [
 ];
 
 /** Parses `A1:B5, D1:E5` into ranges; `null` when any part is invalid. */
-function parseAreas(text: string): SheetRange[] | null {
+export function parseAreas(text: string): SheetRange[] | null {
   const parts = text
     .split(/[,;]/)
     .map((p) => p.trim())

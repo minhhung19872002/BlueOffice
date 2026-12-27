@@ -151,10 +151,12 @@ pub(crate) fn sheet_call(
 ) -> Result<Value, String> {
     let mut e = state.0.lock().map_err(|e| e.to_string())?;
     crate::clock::tell(&mut e);
-    crate::perf::timed(&method, || dispatch(&mut e, &method, &args))
+    let json = args.first().and_then(Value::as_str).unwrap_or_default();
+    crate::perf::timed_of(&method, json, || dispatch(&mut e, &method, &args))
 }
 
 /// Binary results: `save` (format, sheet), `exportPdf` and `printPdf` (options JSON).
+/// A `.xlsx` is taken by `side_save` before it gets here.
 #[tauri::command]
 pub(crate) fn sheet_binary(
     state: SheetState,

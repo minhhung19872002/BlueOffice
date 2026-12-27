@@ -1830,3 +1830,29 @@ Còn lại: chú thích một dòng cuối trang bản đối chiếu dời sang
 vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15;
 phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái còn vài chỗ cuối
 dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu).
+
+## Dàn trang vòng 19: dấu đầu dòng, khoảng cách đoạn cạnh hình, chữ Đông Á không ghi ngôn ngữ
+
+1. **Dấu đầu dòng cao hơn chữ** (§17.3.1.33 spacing@line, 88 trường hợp, Times New Roman / Calibri 12 pt, Symbol, Courier New 20 pt, số
+   20 pt): nâng dòng một lượng không đổi ở mọi giãn dòng từ 0,8 đến 3; trước đây lượng này bị nhân với giãn dòng.
+2. **Khoảng cách đoạn và hình neo theo đoạn** (§20.4.2.11 positionV, §20.4.2.17, §20.4.2.19): gốc đo là cuối đoạn trên cộng khoảng sau của nó,
+   tức nằm trên phần khoảng trước vượt khoảng sau; trước đây ta đo từ dưới phần đó nên hình thấp hơn đúng bằng nó. Như nhau ở chế độ 14 và 15,
+   hình không bao, bao vuông, trên-và-dưới, trong ô bảng và đầu mục. Phần khoảng trước ấy thuộc dòng đầu của đoạn: hình chỉ chạm phần
+   này cũng đẩy hoặc thu hẹp dòng đầu, và dòng bị đẩy giữ nguyên khoảng ấy dưới hình. Trước chế độ 15, khoảng sau thuộc dòng cuối: hình bắt
+   đầu trong khoảng đó đứng cạnh dòng ấy, và dòng cùng khoảng sau phải vừa trang. Từ chế độ 15, hình có chữ chảy quanh không lên quá lề
+   trên. Trước chế độ 15, đoạn có "ngắt trang trước" giữ khoảng trước (trừ khoảng sau của đoạn trên) ở đầu trang.
+   Hình bao sát (đa giác) mới đo một phần. **Trong ô bảng** (78 ô): chữ chảy quanh hình neo trong ô, kể cả dòng phía trên đoạn neo; canh trái /
+   giữa / phải theo bề rộng chữ của ô, vị trí theo "trang" tính từ mép ô, hình có chữ chảy quanh không ra khỏi ô; hàng cao tới đáy hình, từ chế độ
+   15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Chưa làm: hình đặt ngoài ô
+   (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
+   Hình không bao đi theo chỗ cuối cùng của đoạn khi chữ bị hình khác đẩy xuống (r13-16: 26,9 pt).
+   **Trong đầu trang và chân trang** (168 trường hợp): gốc đo như trên; từ chế độ 15 chữ đầu trang chảy quanh hình của chính nó và hình trên-và-dưới làm đầu
+   trang cao thêm; ở chế độ 14 thì không. Đầu trang cũng chảy quanh hình đặt theo trang
+   hay lề trên. Chưa làm: chân trang quanh hình đặt theo trang.
+3. **Chữ Đông Á không ghi ngôn ngữ** (§17.3.2.20 lang@eastAsia, 135 dấu, 5 tệp): không dấu nào bị giữ ở đầu hay cuối dòng.
+4. **Kerning** (§17.3.2.19 kern, 112 dòng, 7 phông, 28 pt): khi bật kerning, chữ ghép dấu của Cambria được tách như phông quy định nên "Yế"
+   kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu
+   đối chiếu chỉ dùng bảng `kern` cũ khi phông có (14 phông, 22 cặp chữ, 40 pt, lệch dưới 5/1000 em): "kế" của Calibri Light không kern, còn
+   Segoe UI, Palatino Linotype, Garamond, Century kern khác với GPOS.
+   Bề rộng cả dòng, tính cả kern, được làm tròn lên bội của 1/8 pt trước khi so với chỗ có (1.800 hộp hẹp dần từng 0,03 pt, 30 dòng, 6 phông:
+   29 dòng đúng, Arial 16 pt lệch một nấc xuống).

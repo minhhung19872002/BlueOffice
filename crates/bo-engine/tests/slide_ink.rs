@@ -78,11 +78,11 @@ fn drawn_strokes_are_ink_parts() {
     let objs = r["objects"].as_array().unwrap();
     assert_eq!(objs.len(), n0 + 1);
     let o = &objs[n0];
-    // The frame is the ink's box: samples 100..200 × 100 plus the 2 pt margin
-    // (half the 4 pt width); 1 pt = 2540/72 raw units, rounded to 0.014 pt.
+    // The frame is the box of the samples, 100..200 × 100, whatever the pen;
+    // 1 pt = 2540/72 raw units, rounded to 0.014 pt.
     let rect = o["rect"].as_array().unwrap();
-    assert!(close(num(&rect[0]), 98.0, 0.02) && close(num(&rect[1]), 98.0, 0.02));
-    assert!(close(num(&rect[2]), 104.0, 0.03) && close(num(&rect[3]), 4.0, 0.03));
+    assert!(close(num(&rect[0]), 100.0, 0.02) && close(num(&rect[1]), 100.0, 0.02));
+    assert!(close(num(&rect[2]), 100.0, 0.03) && close(num(&rect[3]), 0.0, 0.03));
     let s = &o["strokes"][0];
     assert_eq!(s["color"], "1F77B4");
     assert_eq!(s["points"].as_array().unwrap().len(), 11);
@@ -181,6 +181,49 @@ fn drawn_strokes_are_ink_parts() {
     );
 }
 
+#[test]
+fn the_segment_eraser_stops_at_crossings() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    let line = |from: (f64, f64), to: (f64, f64)| {
+        let pts: Vec<[f64; 2]> = (0..=20)
+            .map(|i| f64::from(i) / 20.0)
+            .map(|k| [from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k])
+            .collect();
+        serde_json::json!({"cmd": "addInk",
+            "stroke": {"points": pts, "color": "FF0000", "width": 1.0}})
+        .to_string()
+    };
+    // A long line crossed at x = 145 and x = 255.
+    run(&mut e, &line((100.0, 100.0), (300.0, 100.0)));
+    run(&mut e, &line((145.0, 53.0), (145.0, 153.0)));
+    run(&mut e, &line((255.0, 53.0), (255.0, 153.0)));
+    let erase = r#"{"cmd":"eraseInk","points":[[200,100]],"radius":4,"mode":"segment"}"#;
+    let r = ink(&mut e, erase);
+    let strokes: Vec<&serde_json::Value> = (r["objects"].as_array().unwrap().iter())
+        .flat_map(|o| o["strokes"].as_array().unwrap())
+        .collect();
+    // The two crossing lines and the ends of the long one.
+    assert_eq!(strokes.len(), 4);
+    let ends: Vec<(f64, f64)> = (strokes[..2].iter())
+        .map(|s| {
+            let p = s["points"].as_array().unwrap();
+            (num(&p[0][0]), num(&p[p.len() - 1][0]))
+        })
+        .collect();
+    assert!(
+        close(ends[0].0, 100.0, 0.1) && close(ends[0].1, 140.0, 0.1),
+        "{ends:?}"
+    );
+    assert!(
+        close(ends[1].0, 260.0, 0.1) && close(ends[1].1, 300.0, 0.1),
+        "{ends:?}"
+    );
+    // One step back.
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    let r = ink(&mut e, r#"{"cmd":"inkInfo"}"#);
+    assert_eq!(r["objects"].as_array().unwrap().len(), 3);
+}
+
 /// Hand-written InkML (the bo-drawingml fixture's trace layout): pen 0.1 cm red,
 /// highlighter 2 × 4 mm yellow with transparency 51, an EMMA annotation.
 const INK: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
@@ -204,9 +247,7 @@ const INK: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
 </inkml:ink>"##;
 
 /// The deck with the ink placed at (1 cm, 1 cm) in its natural size: samples
-/// x 0..1.762 cm, y −0.5..2.508 cm plus margins 0.1 cm (half the widest brush
-/// width, 2 mm) and 0.2 cm (half the tallest, 4 mm): 1.962 × 3.408 cm =
-/// 706 320 × 1 226 880 EMU.
+/// x 0..1.762 cm, y −0.5..2.508 cm: 1.762 × 3.008 cm = 634 320 × 1 082 880 EMU.
 fn deck_with_ink() -> Vec<u8> {
     let mut pkg = Package::read(&deck("slide-edit-text.pptx"), &Limits::default()).unwrap();
     let slide = "/ppt/slides/slide1.xml";
@@ -230,9 +271,9 @@ fn deck_with_ink() -> Vec<u8> {
         r#"<mc:Choice xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" Requires="p14">"#,
         r#"<p:contentPart p14:bwMode="auto" r:id="rIdInk1"><p14:nvContentPartPr><p14:cNvPr id="900" name="Hand ink"/>"#,
         r#"<p14:cNvContentPartPr/><p14:nvPr/></p14:nvContentPartPr><p14:xfrm><a:off x="360000" y="360000"/>"#,
-        r#"<a:ext cx="706320" cy="1226880"/></p14:xfrm></p:contentPart></mc:Choice>"#,
+        r#"<a:ext cx="634320" cy="1082880"/></p14:xfrm></p:contentPart></mc:Choice>"#,
         r#"<mc:Fallback><p:sp><p:nvSpPr><p:cNvPr id="900" name="Hand ink"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>"#,
-        r#"<p:spPr><a:xfrm><a:off x="360000" y="360000"/><a:ext cx="706320" cy="1226880"/></a:xfrm>"#,
+        r#"<p:spPr><a:xfrm><a:off x="360000" y="360000"/><a:ext cx="634320" cy="1082880"/></a:xfrm>"#,
         r#"<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:sp></mc:Fallback></mc:AlternateContent>"#
     );
     let xml = String::from_utf8(pkg.part(slide).unwrap().data.clone()).unwrap();
@@ -253,14 +294,18 @@ fn ink_from_a_file_is_drawn_edited_and_kept() {
     assert_eq!(objs[0]["name"], "Hand ink");
     let st = objs[0]["strokes"].as_array().unwrap();
     assert_eq!(st.len(), 2);
-    // First sample (1 cm, 2 cm) → frame (1 − 0 + 0.1, 2 + 0.5 + 0.2) cm, plus the
-    // frame origin (1 cm, 1 cm): (2.1, 3.7) cm. Pressure 0 → half the 0.1 cm width.
+    // First sample (1 cm, 2 cm) → frame (1 − 0, 2 + 0.5) cm, plus the
+    // frame origin (1 cm, 1 cm): (2.0, 3.5) cm. Pressure 0 → half the 0.1 cm width.
     let p0 = &st[0]["points"][0];
-    assert!(close(num(&p0[0]), 2.1 * CM, 1e-6) && close(num(&p0[1]), 3.7 * CM, 1e-6));
+    assert!(close(num(&p0[0]), 2.0 * CM, 1e-6) && close(num(&p0[1]), 3.5 * CM, 1e-6));
     assert!(close(num(&p0[2]), 0.05 * CM, 1e-6));
     assert_eq!(st[0]["times"][2], 20.0);
     assert_eq!(st[1]["highlighter"], true);
     assert_eq!(st[1]["rectTip"], true);
+    let tip = st[1]["tip"].as_array().unwrap();
+    assert!((tip[1].as_f64().unwrap() - 1.0).abs() < 1e-9, "{tip:?}");
+    assert!(tip[0].as_f64().unwrap() < 1.0, "{tip:?}");
+    assert!(st[0].get("tip").is_none());
     assert!(close(num(&st[1]["opacity"]), 0.4, 1e-9));
     // The backdrop leaves the ink out; the slide itself draws it as two filled paths.
     let backdrop = r["backdrop"]["commands"].as_array().unwrap().len();
@@ -273,11 +318,11 @@ fn ink_from_a_file_is_drawn_edited_and_kept() {
         .map(|c| c["fill"]["color"].clone())
         .collect();
     assert!(fills.contains(&serde_json::json!([255, 0, 0, 255])));
-    // 0.4 · 255 = 102.
-    assert!(fills.contains(&serde_json::json!([255, 255, 0, 102])));
+    // The highlighter multiplies in its own transparency: 0.8 · 255 = 204.
+    assert!(fills.contains(&serde_json::json!([255, 255, 0, 204])));
     assert_eq!(
         page["commands"].as_array().unwrap().len(),
-        backdrop + 2,
+        backdrop + 4,
         "the fallback is not drawn"
     );
 
@@ -288,8 +333,8 @@ fn ink_from_a_file_is_drawn_edited_and_kept() {
 
     // Erase the highlighter stroke (through its second sample at (2.0, 1.2) cm
     // + frame offset): the pen trace and the EMMA annotation stay.
-    let x = (1.0 + 0.1 + 1.0) * CM;
-    let y = (-0.5 + 0.5 + 0.2 + 1.0) * CM;
+    let x = (1.0 + 1.0) * CM;
+    let y = (-0.5 + 0.5 + 1.0) * CM;
     let r = ink(
         &mut e,
         &format!(r#"{{"cmd":"eraseInk","points":[[{x},{y}]],"radius":1}}"#),
@@ -298,8 +343,8 @@ fn ink_from_a_file_is_drawn_edited_and_kept() {
     assert_eq!(st.len(), 1);
     assert_eq!(st[0]["color"], "FF0000");
     // The pen ink did not move.
-    assert!(close(num(&st[0]["points"][0][0]), 2.1 * CM, 1e-3));
-    assert!(close(num(&st[0]["points"][0][1]), 3.7 * CM, 1e-3));
+    assert!(close(num(&st[0]["points"][0][0]), 2.0 * CM, 1e-3));
+    assert!(close(num(&st[0]["points"][0][1]), 3.5 * CM, 1e-3));
     let saved = save(&e, "ink-file-edited.pptx");
     let pkg = Package::read(&saved, &Limits::default()).unwrap();
     let part = String::from_utf8(pkg.part("/ppt/ink/ink1.xml").unwrap().data.clone()).unwrap();
@@ -335,4 +380,39 @@ fn hide_ink_leaves_ink_out_of_the_slide() {
     let bytes = save(&e, "hide-ink.pptx");
     let e2 = open_bytes(&bytes);
     assert!(e2.slide_has_ink() && !e2.slide_hide_ink());
+}
+
+/// Hide Ink and Delete All Ink as commands of the editor.
+#[test]
+fn ink_is_hidden_and_deleted_by_commands() {
+    let mut e = open_bytes(&deck("slide-edit-text.pptx"));
+    let stroke = r#"{"cmd":"addInk","stroke":{"points":[[100,100],[200,120],[300,100]],"color":"ff0000","width":3}}"#;
+    run(&mut e, r#"{"cmd":"goTo","slide":0}"#);
+    let plain = e.slide(0).unwrap().commands.len();
+    run(&mut e, stroke);
+    run(&mut e, stroke);
+    let r = run(&mut e, r#"{"cmd":"goTo","slide":1}"#);
+    assert_eq!(r["hasInk"], true);
+    run(&mut e, stroke);
+    let r = run(&mut e, r#"{"cmd":"hideInk","hidden":true}"#);
+    assert_eq!(
+        (&r["hideInk"], &r["slidesChanged"]),
+        (&true.into(), &true.into())
+    );
+    assert_eq!(e.slide(0).unwrap().commands.len(), plain);
+    run(&mut e, r#"{"cmd":"hideInk","hidden":false}"#);
+    // Of this slide, then of all; each is one step.
+    let r = run(&mut e, r#"{"cmd":"deleteInk"}"#);
+    assert_eq!(r["hasInk"], true);
+    let r = run(&mut e, r#"{"cmd":"deleteInk","all":true}"#);
+    assert!(r["hasInk"].is_null());
+    let saved = save(&e, "ink-deleted.pptx");
+    let pkg = Package::read(&saved, &Limits::default()).unwrap();
+    assert!(pkg.part("/ppt/ink/ink1.xml").is_none());
+    run(&mut e, r#"{"cmd":"undo"}"#);
+    assert_eq!(e.presentation().unwrap().slides[0].data.shapes.len(), {
+        let mut plain = open_bytes(&deck("slide-edit-text.pptx"));
+        run(&mut plain, r#"{"cmd":"state"}"#);
+        plain.presentation().unwrap().slides[0].data.shapes.len() + 2
+    });
 }

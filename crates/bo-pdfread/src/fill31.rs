@@ -603,7 +603,7 @@ impl PdfDocument {
         // A place in the document, however it is written (§12.3.2).
         if raw.get(b"S").and_then(Object::as_name).ok() == Some(b"GoTo".as_slice()) {
             if let Some(LinkTarget::Page { index, top }) =
-                crate::action_target(&self.doc, &raw, &self.pages)
+                crate::action_target(&self.doc, &raw, &crate::places39::Places::new(&self.pages))
             {
                 return Some(Pressed::Page(index, top));
             }

@@ -1,2 +1,3 @@
-windows: clippy -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings
-windows: test -p bo-ui -p bo-native-win --no-fail-fast
+windows: clippy --keep-going -p bo-formula -p bo-html -p bo-xlsx -p bo-sheet -p bo-engine -p bo-ui -p bo-native-win --all-targets -- -D warnings
+windows: test -p bo-formula -p bo-html -p bo-xlsx -p bo-sheet -p bo-engine -p bo-ui -p bo-clipboard -p bo-native-win --no-fail-fast
+web: e2e --no-deps sheet-books-paste.spec.ts office-behaviour-sheet-nav-paste.spec.ts sheet-gallery-paste.spec.ts

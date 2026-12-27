@@ -2588,7 +2588,7 @@ fn paste_special_leaves_charts_behind() {
     w.paste_special_event(&form_impl::Event::Ok);
     assert_eq!(input(&w, 101, 0), "3");
     assert_eq!(charts(&w), 1, "everything of the cells, nothing over them");
-    assert!(w.view_mut().paste(None));
+    assert!(w.view_mut().paste(None, ""));
     assert_eq!(charts(&w), 2, "a plain paste brings the chart");
 }
 
@@ -3908,4 +3908,96 @@ fn ctrl_shift_enter_enters_an_array_formula_over_the_selection() {
     w.handle(Input::Text("5".into()), &Fixed);
     w.handle(Input::Key(Key::Enter, Mods::default()), &Fixed);
     assert_eq!(input(&w, 1, 2), "{=A1:A3*2+1}");
+}
+
+/// The other window, as a test sees it: whether it holds the cells, whether they leave it, and
+/// what it was told.
+struct Peer {
+    held: bool,
+    leaves: bool,
+    told: std::rc::Rc<std::cell::RefCell<Vec<(String, crate::CutPlace)>>>,
+}
+
+impl crate::CutLink for Peer {
+    fn name(&self) -> String {
+        "n1".into()
+    }
+    fn held(&self, _: &str) -> bool {
+        self.held
+    }
+    fn taken(&self, name: &str, place: &crate::CutPlace) -> bool {
+        self.told.borrow_mut().push((name.into(), place.clone()));
+        self.leaves
+    }
+}
+
+#[test]
+fn cut_cells_go_to_another_window() {
+    let forms = |w: &mut SheetWindow| {
+        w.take_requests().into_iter().find_map(|r| match r {
+            Request::SetClipboard {
+                text,
+                html: _,
+                internal,
+            } => Some((text, internal)),
+            _ => None,
+        })
+    };
+    for (held, leaves) in [(true, true), (true, false), (false, false)] {
+        let told = std::rc::Rc::default();
+        let peer = |told: &std::rc::Rc<_>| {
+            Box::new(Peer {
+                held,
+                leaves,
+                told: std::rc::Rc::clone(told),
+            })
+        };
+        let mut a = window();
+        a.view_mut().set_cut_link(peer(&told));
+        put(&mut a, &[(0, 0, "2"), (0, 1, "=A1*3"), (0, 3, "=B1+1")]);
+        a.view_mut().select((0, 0), (0, 1), (0, 0));
+        assert!(a.action("edit.cut", &Fixed));
+        let (text, cells) = forms(&mut a).expect("cut");
+        let mut b = window();
+        b.view_mut().set_cut_link(peer(&told));
+        b.view_mut().select((3, 3), (3, 3), (3, 3));
+        assert!(b.paste_forms(Some(&cells), None, None, Some(text)));
+        assert_eq!(input(&b, 3, 4), "=D4*3");
+        let told = told.borrow().clone();
+        assert_eq!(told.len(), usize::from(held));
+        assert_eq!(b.status.is_empty(), leaves);
+        // Moved cells are not there for a second paste, copied ones are.
+        assert_eq!(forms(&mut b).is_some(), held);
+        let Some((name, place)) = told.first() else {
+            continue;
+        };
+        assert_eq!((place.row, place.col), (3, 3));
+        // The window they were cut in.
+        assert_eq!(input(&a, 0, 1), "=A1*3");
+        assert!(!a.cut_taken("other", place));
+        assert!(a.view().cut_held(name));
+        assert!(a.cut_taken(name, place));
+        assert_eq!(
+            (input(&a, 0, 0), input(&a, 0, 1)),
+            (String::new(), String::new())
+        );
+        assert!(input(&a, 0, 3).ends_with("!E4+1"), "{}", input(&a, 0, 3));
+        assert!(!a.cut_taken(name, place));
+    }
+}
+
+#[test]
+fn copied_cells_stay_when_another_sheet_is_shown() {
+    let mut w = window();
+    w.view_mut()
+        .engine_mut()
+        .add_sheet(Some("Two"))
+        .expect("sheet");
+    put(&mut w, &[(0, 0, "2"), (0, 1, "=A1*3")]);
+    w.view_mut().select((0, 0), (0, 1), (0, 0));
+    assert!(w.action("edit.copy", &Fixed));
+    assert!(w.view_mut().set_sheet(1));
+    assert!(w.paste(None));
+    let cell = w.view().engine().cell(1, 0, 1).expect("B1");
+    assert_eq!(cell.input, "=A1*3");
 }

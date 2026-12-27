@@ -1134,6 +1134,7 @@ dependencies = [
  "bo-formula",
  "bo-layout",
  "bo-model",
+ "bo-ocr",
  "bo-opc",
  "bo-pdf",
  "bo-pdfread",

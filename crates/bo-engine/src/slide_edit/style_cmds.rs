@@ -611,6 +611,16 @@ fn word_art_run(rp: &mut RunProps, w: Option<&WordArt>) {
     }
 }
 
+/// Give text WordArt style `style` (`None`: cleared).
+pub(super) fn word_art_text(tb: &mut bo_model::slide::TextBody, style: Option<usize>) -> R<()> {
+    let w = match style {
+        Some(i) => Some(WORD_ART.get(i).ok_or(EditError::Refused("badPreset"))?),
+        None => None,
+    };
+    super::effects::each_rpr(tb, &mut |rp| word_art_run(rp, w));
+    Ok(())
+}
+
 fn word_art_node(n: &mut ShapeNode, w: Option<&WordArt>) -> bool {
     match n {
         ShapeNode::Shape(s) => {

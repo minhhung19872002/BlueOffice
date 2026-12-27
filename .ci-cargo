@@ -1,3 +1,3 @@
-linux: clippy -p bo-docx -p bo-formula -p bo-xlsx -p bo-cli --all-targets -- -D warnings
-linux: test -p bo-docx -p bo-formula -p bo-xlsx --no-fail-fast
-linux: test -p bo-engine --test sheet_charts --test chart_objects --no-fail-fast
+linux: test -p bo-docx -p bo-formula -p bo-xlsx -p bo-odf -p bo-cli --no-fail-fast
+linux: test -p bo-engine --no-fail-fast
+linux: clippy -p bo-engine -p bo-docx -p bo-formula -p bo-xlsx -p bo-odf -p bo-cli --all-targets -- -D warnings

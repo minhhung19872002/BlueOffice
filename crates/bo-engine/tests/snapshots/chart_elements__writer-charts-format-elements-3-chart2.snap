@@ -7,15 +7,21 @@ line 0.0,0.2 → 480.0,0.2 0.50 #898989ff
 line 0.0,287.8 → 480.0,287.8 0.50 #898989ff
 line 0.2,0.0 → 0.2,288.0 0.50 #898989ff
 line 479.8,0.0 → 479.8,288.0 0.50 #898989ff
-path 4segs M241.4,140.1 L241.4,45.1 C269.4,49.3 Z fill #2e6db4ff stroke none
-path 4segs M245.4,141.7 L273.4,50.9 C319.6,82.4 Z fill #f28c28ff stroke none
-path 4segs M249.3,147.4 L323.5,88.2 C341.9,168.5 Z fill #2fa36bff stroke none
-path 4segs M246.5,156.5 L339.1,177.6 C260.6,250.4 Z fill #d64545ff stroke none
-path 4segs M234.6,157.3 L248.8,251.3 C142.0,178.5 Z fill #7e57c2ff stroke none
-path 5segs M232.6,143.6 L140.0,164.7 C158.3,84.3 C232.6,48.6 Z fill #c9a227ff stroke none
-label 10.0pt 243.6,22.9 34.0x14.0 "4,8%"
-label 10.0pt 300.7,42.5 34.0x14.0 "9,5%"
-label 10.0pt 357.5,115.6 40.0x14.0 "14,3%"
-label 10.0pt 315.9,231.2 40.0x14.0 "19,0%"
-label 10.0pt 140.6,242.5 40.0x14.0 "23,8%"
-label 10.0pt 109.8,67.1 40.0x14.0 "28,6%"
+path 4segs M241.6,138.7 L241.6,29.1 C273.9,34.0 Z fill #2e6db4ff stroke none
+path 4segs M246.2,140.4 L278.5,35.8 C331.8,72.1 Z fill #f28c28ff stroke none
+path 4segs M250.7,147.1 L336.3,78.8 C357.5,171.4 Z fill #2fa36bff stroke none
+path 4segs M247.5,157.5 L354.2,181.9 C263.8,265.9 Z fill #d64545ff stroke none
+path 4segs M233.8,158.6 L250.2,266.9 C127.0,182.9 Z fill #7e57c2ff stroke none
+path 5segs M231.4,142.7 L124.6,167.0 C145.8,74.4 C231.4,33.1 Z fill #c9a227ff stroke none
+label 10.0pt 0.0,0.0 10000.0x20.0 "4,8%"
+label 10.0pt 247.6,12.9 34.0x14.0 "4,8%"
+label 10.0pt 0.0,0.0 10000.0x20.0 "9,5%"
+label 10.0pt 307.0,33.1 34.0x14.0 "9,5%"
+label 10.0pt 0.0,0.0 10000.0x20.0 "14,3%"
+label 10.0pt 357.8,112.6 40.0x14.0 "14,3%"
+label 10.0pt 0.0,0.0 10000.0x20.0 "19,0%"
+label 10.0pt 321.1,240.3 40.0x14.0 "19,0%"
+label 10.0pt 0.0,0.0 10000.0x20.0 "23,8%"
+label 10.0pt 133.5,251.9 40.0x14.0 "23,8%"
+label 10.0pt 0.0,0.0 10000.0x20.0 "28,6%"
+label 10.0pt 106.3,58.8 40.0x14.0 "28,6%"

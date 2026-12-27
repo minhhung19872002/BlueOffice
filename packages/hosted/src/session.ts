@@ -507,7 +507,9 @@ export function hostedPlatform(
     app: HostedApp;
     mode: SessionMode;
     fetchImpl: FetchLike;
-    onSaved?: (result: unknown) => void;
+    onSaved?: (result: unknown, bytes: Uint8Array) => void;
+    /** `bytes` are on their way to the host. */
+    onSaving?: (bytes: Uint8Array) => void;
     /** A save was refused by the server (shown to the host as an SDK `error`). */
     onSaveError?: (e: unknown) => void;
     /** Keep saves locally while the server is unreachable (desktop). */
@@ -538,6 +540,7 @@ export function hostedPlatform(
     // The mode can change during the session (edit permission revoked).
     if (!mode.editable) throw new Error('session.readOnly');
     if (offline?.isOffline()) return keepOffline(bytes);
+    opts.onSaving?.(bytes);
     let result: unknown;
     try {
       result = await checkpoint(api, session, bytes, fetchImpl);
@@ -548,7 +551,7 @@ export function hostedPlatform(
     }
     const v = (result as { version?: unknown } | null)?.version;
     if (typeof v === 'string') baseVersion = v;
-    opts.onSaved?.(result);
+    opts.onSaved?.(result, bytes);
     return result;
   };
   const audit = (action: AuditAction, detail: string) =>

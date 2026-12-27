@@ -8393,6 +8393,20 @@ mod tests {
     }
 
     #[test]
+    fn autofit_of_selected_cells_leaves_the_others_out() {
+        let mut e = engine();
+        e.set_input(0, 0, 0, "Một chuỗi văn bản khá dài để tự giãn cột")
+            .unwrap();
+        // Selected cells alone: what is above or below them does not count.
+        e.set_input(0, 1, 0, "7").unwrap();
+        let cells = json!({ "cmd": "autofit", "sheet": 0, "rows": false, "first": 0, "last": 0,
+            "within": [1, 1] });
+        run(&mut e, cells);
+        let w = e.geometry(0).unwrap().col_width(0);
+        assert!(w < 30.0, "autofit width of one cell {w}");
+    }
+
+    #[test]
     fn rows_columns_freeze_merge() {
         let mut e = engine();
         e.set_input(0, 0, 0, "Một chuỗi văn bản khá dài để tự giãn cột")
@@ -8403,13 +8417,6 @@ mod tests {
         );
         let w = e.geometry(0).unwrap().col_width(0);
         assert!(w > 150.0, "autofit width {w}");
-        // Selected cells alone: what is above or below them does not count.
-        e.set_input(0, 1, 0, "7").unwrap();
-        let cells = json!({ "cmd": "autofit", "sheet": 0, "rows": false, "first": 0, "last": 0,
-            "within": [1, 1] });
-        run(&mut e, cells);
-        let w = e.geometry(0).unwrap().col_width(0);
-        assert!(w < 30.0, "autofit width of one cell {w}");
         run(
             &mut e,
             json!({ "cmd": "resize", "sheet": 0, "rows": true, "first": 2, "last": 3, "size": 30 }),

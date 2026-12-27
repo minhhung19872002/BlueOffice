@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import { createEvent, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SlideScroller, slideAt, useSlideWheel, wheelSteps } from '../src/SlideScroller';
+
+afterEach(cleanup);
 
 describe('the scroll bar beside the slide', () => {
   it('adds small wheel steps up to whole notches', () => {

@@ -173,3 +173,62 @@ fn a_cell_takes_the_text_only() {
     assert_eq!(d.doc().sections.len(), 1);
     assert_eq!(d.para_text(0).as_deref(), Some("one one"));
 }
+
+/// A selection from a table of one section into a later one takes whole rows and the break.
+#[test]
+fn deleting_from_a_table_over_a_section_break() {
+    let table = || {
+        let mut t = bo_model::Table::simple(3, 1, Twips(5000));
+        for (r, x) in t.rows.iter_mut().zip(["a", "b", "c"]) {
+            r.cells[0].blocks = vec![para(x)];
+        }
+        Block::Table(t)
+    };
+    let shape = |s: &Session| -> Vec<Vec<String>> {
+        let one = |b: &Block| match b {
+            Block::Paragraph(p) => p.plain_text(),
+            Block::Table(t) => format!("{} rows", t.rows.len()),
+            Block::Opaque(_) => String::new(),
+        };
+        (s.doc().sections.iter())
+            .map(|x| x.blocks.iter().map(one).collect())
+            .collect()
+    };
+    // one | a / b / c | "" ‖ two | a / b / c | end
+    let start = || {
+        let mut one = section(&["one"], 100, "H1", SectionBreak::NextPage);
+        one.blocks.extend([table(), para("")]);
+        let mut two = section(&["two"], 50, "H2", SectionBreak::NextPage);
+        two.blocks.extend([table(), para("end")]);
+        Session::new(Document {
+            sections: vec![one, two],
+            ..Document::default()
+        })
+    };
+    for (a, b, want, caret) in [
+        (
+            (2, 0),
+            (5, 1),
+            vec!["one", "1 rows", "wo", "3 rows", "end"],
+            (2, 0),
+        ),
+        ((1, 0), (5, 0), vec!["one", "two", "3 rows", "end"], (1, 0)),
+        ((0, 1), (6, 1), vec!["o", "2 rows", "end"], (0, 1)),
+        (
+            (3, 0),
+            (7, 0),
+            vec!["one", "2 rows", "", "1 rows", "end"],
+            (3, 0),
+        ),
+    ] {
+        let mut s = start();
+        let original = s.doc().clone();
+        select(&mut s, a, b);
+        s.delete_forward().unwrap();
+        assert_eq!(shape(&s), [want], "{a:?}..{b:?}");
+        assert_eq!(s.doc().sections[0].page.margin_left, Twips(50));
+        assert_eq!(s.selection().focus, Pos::new(caret.0, caret.1));
+        s.undo();
+        assert_eq!(s.doc(), &original);
+    }
+}

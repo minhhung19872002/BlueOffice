@@ -396,6 +396,7 @@ pub fn text_atoms(text: &str, props: &RunProps) -> Vec<Atom> {
             '\u{2028}' | '\u{000B}' => Some(RunContent::LineBreak),
             '\u{000C}' => Some(RunContent::PageBreak),
             '\u{2011}' => Some(RunContent::NoBreakHyphen),
+            '\u{00AD}' => Some(RunContent::SoftHyphen),
             '\r' | '\n' => None,
             _ => {
                 buf.push(c);

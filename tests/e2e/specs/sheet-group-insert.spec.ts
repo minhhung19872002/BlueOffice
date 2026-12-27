@@ -145,12 +145,13 @@ test('an equation over the cells is typed in place', async ({ page }) => {
   // A double click puts the caret back; the box has what was typed.
   const at = (await frame.boundingBox())!;
   await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
-  await expect(page.getByTestId('sheet-math-caret')).toBeVisible();
+  // An upright line has no width: Playwright calls it hidden.
+  await expect(page.getByTestId('sheet-math-caret')).toHaveCount(1);
   await page.keyboard.press('End');
   await page.keyboard.type('+d', { delay: 30 });
   await expect.poll(async () => (await frame.boundingBox())!.width).toBeGreaterThan(at.width);
   await page.keyboard.press('Control+z');
-  await expect(page.getByTestId('sheet-math-caret')).toBeVisible();
+  await expect(page.getByTestId('sheet-math-caret')).toHaveCount(1);
 
   // Left empty, the box goes.
   await page.keyboard.press('Escape');

@@ -223,6 +223,19 @@ test('shapes are aligned to each other, the page and the margins; guides stop a 
   await undo(page);
   await expect.poll(lefts).toEqual([150, 150]);
 
+  // Both dragged to the margin at once: one frame around them, the guide, and both stop there.
+  const both = (1701 / 20) * k;
+  await page.mouse.move(c.x + 200, c.y + 240);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 200 + both - 150 + 3, c.y + 240, { steps: 4 });
+  await expect(page.getByTestId('align-guide-x')).toHaveCount(1);
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await lefts()).map((x) => Math.abs(x - both) < 1))
+    .toEqual([true, true]);
+  await undo(page);
+  await expect.poll(lefts).toEqual([150, 150]);
+
   // One shape dragged near the left margin stops there.
   await page.keyboard.press('Escape');
   await page.mouse.click(c.x + 500, c.y + 700);

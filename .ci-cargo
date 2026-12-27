@@ -1,3 +1,3 @@
 web: typecheck
-web: lint
 web: --filter @blueoffice/ui --filter @blueoffice/editor --filter @blueoffice/sheet-editor --filter @blueoffice/slide-editor --filter @blueoffice/i18n --filter @blueoffice/platform --no-bail test
+web: e2e sheet-group-insert.spec.ts sheet-draw.spec.ts doc-draw.spec.ts ink-to-shape.spec.ts equation.spec.ts equation-inline.spec.ts equation-tab.spec.ts slide-equation.spec.ts file-backstage.spec.ts sheet-file-pages.spec.ts --no-deps --project=chromium

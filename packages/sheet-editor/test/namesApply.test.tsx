@@ -86,7 +86,7 @@ describe('Outline Settings', () => {
         {...seen}
       />,
     );
-    const below = screen.getByTestId<HTMLInputElement>('outline-below');
+    const below = await screen.findByTestId<HTMLInputElement>('outline-below');
     await waitFor(() => expect(below.checked).toBe(true));
     fireEvent.click(below);
     fireEvent.click(screen.getByTestId('outline-apply'));

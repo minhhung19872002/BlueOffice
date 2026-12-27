@@ -126,10 +126,10 @@ fn a_review_goes_through_a_shared_folder() {
     let mut two = joined(&file, "Bo", "aaaa0002");
     comment(&mut one, "from one");
     one.run("review38.publish", &Fixed);
-    assert!(told(&mut one).contains("1 comments"));
+    assert!(told(&mut one).contains("published: 1"));
     host(&mut one);
     two.run("review38.check", &Fixed);
-    assert!(told(&mut two).contains("1 new"));
+    assert!(told(&mut two).contains("comments: 1,"));
     let said = two.view().expect("view").doc().annotations();
     assert_eq!(said[0].contents, "from one");
     comment(&mut two, "from two");
@@ -138,7 +138,7 @@ fn a_review_goes_through_a_shared_folder() {
     host(&mut two);
     assert_eq!(sheets(&folder.0.join("a_review.comments")).len(), 2);
     one.run("review38.check", &Fixed);
-    assert!(told(&mut one).contains("1 new"));
+    assert!(told(&mut one).contains("comments: 1,"));
 
     // The Tracker of the one who sent it; an ended review takes no more comments.
     an.run("share.tracker", &Fixed);

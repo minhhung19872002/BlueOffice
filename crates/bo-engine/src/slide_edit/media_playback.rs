@@ -388,7 +388,7 @@ fn is_video(pic: &Picture) -> Option<bool> {
 // ---------------------------------------------------------------------------
 
 /// Does `el` target shape `id` (§19.5.72 spTgt)?
-fn targets(el: &XmlElement, id: u32) -> bool {
+pub(super) fn targets(el: &XmlElement, id: u32) -> bool {
     let mut all = Vec::new();
     descendants(el, &mut all);
     all.iter()

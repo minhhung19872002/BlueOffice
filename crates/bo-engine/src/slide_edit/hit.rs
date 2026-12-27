@@ -24,7 +24,8 @@ pub fn zones(pres: &Presentation, slide: usize, p: &Placed, fonts: &mut FontMana
         return Zones::default();
     };
     // An equation is content without a character of its own.
-    let empty = s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node);
+    let empty =
+        s.text.as_ref().is_none_or(|t| t.text().is_empty()) && !super::has_equation(node, None);
     let text = if empty {
         s.nv.placeholder.is_some().then_some(p.b)
     } else {

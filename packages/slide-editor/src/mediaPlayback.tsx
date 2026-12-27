@@ -11,26 +11,13 @@ import {
   type SlideMediaStart,
 } from '@blueoffice/platform';
 import { Dialog, toBase64, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
-import {
-  Bookmark,
-  Captions,
-  CaptionsOff,
-  EyeOff,
-  Film,
-  ImagePlus,
-  Layers,
-  Maximize,
-  Repeat,
-  Rewind,
-  Scissors,
-  VolumeX,
-} from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { canPlay, useClipUrl } from './MediaLayer';
 import { MediaController, parseVtt } from './mediaControl';
 import { DEFAULT_PLAYBACK } from './showMedia';
 import styles from './SlideEditor.module.css';
 import own from './mediaPlayback.module.css';
+import { TimeField } from './timeField';
 
 /**
  * The "Playback" and "Video format" contextual tabs of a selected clip (SLIDE-MEDIA-001):
@@ -41,10 +28,12 @@ import own from './mediaPlayback.module.css';
 
 /** Registry command ids of the media tabs. */
 export const MEDIA_COMMANDS = [
+  'media.play',
   'media.trim',
   'media.bookmarks',
   'media.captionsInsert',
   'media.captionsManage',
+  'media.captionsRemove',
   'media.loop',
   'media.rewind',
   'media.hide',
@@ -62,6 +51,9 @@ export const MEDIA_COMMANDS = [
   'media.volume.100',
   'media.posterFrame',
   'media.posterFile',
+  'media.noStyle',
+  'media.background',
+  'media.save',
 ] as const;
 
 export type MediaCommandId = (typeof MEDIA_COMMANDS)[number];
@@ -108,6 +100,15 @@ export function secondsToMs(v: string): number | null {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 1000) : null;
 }
 
+/** The name a clip is saved under: its own, with the ending of its part in the file. */
+export function mediaFileName(name: string, part: string): string {
+  const file = part.split('/').pop() ?? 'media';
+  const ending = /\.[^.]+$/.exec(file)?.[0] ?? '';
+  const base = name.replace(/[\\/:*?"<>|]/g, ' ').trim();
+  if (!base) return file;
+  return base.toLowerCase().endsWith(ending.toLowerCase()) ? base : `${base}${ending}`;
+}
+
 export interface MediaToolsHost {
   engine: EngineHost;
   /** The selected clip, if exactly one clip is selected. */
@@ -117,6 +118,10 @@ export interface MediaToolsHost {
   run: (cmd: SlideCommand) => Promise<SlideEditResult | null>;
   pickFile: (accept: string[]) => Promise<{ bytes: Uint8Array; name: string } | null>;
   hub: MediaActionsHub;
+  /** The clip plays on the slide. */
+  playing?: boolean;
+  onPlay?: () => void;
+  saveFile?: (bytes: Uint8Array, name: string, mime: string) => Promise<unknown>;
 }
 
 type Open =
@@ -678,44 +683,6 @@ function CaptionAddDialog({
   );
 }
 
-/** A seconds field committed on blur / Enter (fade durations). */
-function SecondsField({
-  testId,
-  label,
-  ms,
-  onCommit,
-}: {
-  testId: string;
-  label: string;
-  ms: number;
-  onCommit: (ms: number) => void;
-}) {
-  // Keyed on `ms` by the caller: a new value starts a fresh field.
-  const [text, setText] = useState(String(ms / 1000));
-  const commit = () => {
-    const v = secondsToMs(text);
-    if (v === null) setText(String(ms / 1000));
-    else if (v !== ms) onCommit(v);
-  };
-  return (
-    <label className={own.field}>
-      <span>{label}</span>
-      <input
-        type="number"
-        data-testid={testId}
-        min={0}
-        step={0.25}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit();
-        }}
-      />
-    </label>
-  );
-}
-
 /** The media tabs, their dialogs and the actions behind the `media.*` commands. */
 export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialogs: ReactNode } {
   const { t } = useTranslation();
@@ -733,9 +700,28 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
   };
   const start = (s: SlideMediaStart | 'none') => set({ start: s });
   const actions: MediaActions = {
+    'media.play': () => hostRef.current.onPlay?.(),
+    // A sound under the whole show: at once, over the slides, again and again, its icon hidden.
+    'media.background': () =>
+      set({ start: 'auto', slides: MEDIA_ACROSS_SLIDES, loop: true, hideWhenStopped: true }),
+    'media.noStyle': () => set({ start: 'seq', slides: 1, loop: false, hideWhenStopped: false }),
+    'media.save': () => {
+      const { clip: c, engine: e, saveFile } = hostRef.current;
+      const part = c?.part;
+      if (!c || !part || !saveFile) return;
+      void e
+        .getMedia(part)
+        .then((bytes) => saveFile(bytes, mediaFileName(c.name, part), c.mime ?? ''))
+        .then(() => setError(''))
+        .catch((x: unknown) => setError(x instanceof Error ? x.message : String(x)));
+    },
     'media.trim': () => setOpen({ kind: 'trim' }),
     'media.bookmarks': () => setOpen({ kind: 'bookmarks' }),
     'media.captionsManage': () => setOpen({ kind: 'captions' }),
+    'media.captionsRemove': () => {
+      const c = hostRef.current.clip;
+      if (c) void hostRef.current.run({ cmd: 'mediaCaptionRemove', id: c.id });
+    },
     'media.captionsInsert': () => {
       void (async () => {
         const f = await hostRef.current.pickFile(['.vtt']);
@@ -789,161 +775,213 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
   ): RibbonItem => ({ id, label, icon, checked, size: 'small', onSelect: exec(id) });
   const startValue = pb.start ?? 'none';
   const video = clip.kind === 'video';
+  const named = (id: MediaCommandId, label: string, iconName: string): RibbonItem => ({
+    ...button(id, label, undefined),
+    iconName,
+    size: 'large',
+  });
+  const check = (id: MediaCommandId, label: string, on: boolean): RibbonItem => ({
+    ...button(id, label, undefined, on),
+    labelled: true,
+    checkbox: true,
+  });
+  const field = (id: string, label: string, render: ReactNode): RibbonItem => ({
+    id,
+    label,
+    size: 'small',
+    onSelect: () => undefined,
+    render,
+  });
+  const background =
+    pb.start === 'auto' && pb.slides > 1 && pb.loop && pb.hideWhenStopped && !pb.fullScreen;
   const playback: RibbonTab = {
     id: 'mediaPlayback',
     context: 'media',
     label: t('slideMedia.tab'),
     groups: [
       {
-        id: 'mediaBookmarks',
-        label: t('slideMedia.groupBookmarks'),
+        id: 'mediaPreview',
+        label: t('slideEditor.groupPreview'),
         items: [
           {
-            ...button('media.bookmarks', t('slideMedia.bookmarks'), <Bookmark size={18} />),
-            size: 'large',
+            ...named(
+              'media.play',
+              t(host.playing ? 'slideMedia.stop' : 'slideMedia.play'),
+              'media.play',
+            ),
+            checked: !!host.playing,
           },
         ],
+      },
+      {
+        id: 'mediaBookmarks',
+        label: t('slideMedia.groupBookmarks'),
+        items: [named('media.bookmarks', t('slideMedia.bookmarks'), 'media.bookmarks')],
       },
       {
         id: 'mediaEditing',
         label: t('slideMedia.groupEditing'),
+        smallColumns: true,
         items: [
-          {
-            ...button('media.trim', t('slideMedia.trim'), <Scissors size={18} />),
-            size: 'large',
-          },
-          {
-            id: 'media.fadeIn',
-            label: t('slideMedia.fadeIn'),
-            onSelect: () => {},
-            render: (
-              <SecondsField
-                key={pb.fadeInMs}
-                testId="media-fade-in"
-                label={t('slideMedia.fadeIn')}
-                ms={pb.fadeInMs}
-                onCommit={(ms) => set({ fadeInMs: ms })}
-              />
-            ),
-          },
-          {
-            id: 'media.fadeOut',
-            label: t('slideMedia.fadeOut'),
-            onSelect: () => {},
-            render: (
-              <SecondsField
-                key={pb.fadeOutMs}
-                testId="media-fade-out"
-                label={t('slideMedia.fadeOut')}
-                ms={pb.fadeOutMs}
-                onCommit={(ms) => set({ fadeOutMs: ms })}
-              />
-            ),
-          },
+          named('media.trim', t('slideMedia.trim'), 'media.trim'),
+          field(
+            'media.fade',
+            t('slideMedia.fadeDuration'),
+            <span className={own.caption}>{t('slideMedia.fadeDuration')}</span>,
+          ),
+          field(
+            'media.fadeIn',
+            t('slideMedia.fadeIn'),
+            <TimeField
+              id="media-fade-in"
+              label={t('slideMedia.fadeIn')}
+              ms={pb.fadeInMs}
+              min={0}
+              disabled={false}
+              onChange={(ms) => set({ fadeInMs: ms })}
+            />,
+          ),
+          field(
+            'media.fadeOut',
+            t('slideMedia.fadeOut'),
+            <TimeField
+              id="media-fade-out"
+              label={t('slideMedia.fadeOut')}
+              ms={pb.fadeOutMs}
+              min={0}
+              disabled={false}
+              onChange={(ms) => set({ fadeOutMs: ms })}
+            />,
+          ),
         ],
       },
       {
         id: 'mediaOptions',
-        label: t('slideMedia.groupOptions'),
+        label: t(video ? 'slideMedia.videoOptions' : 'slideMedia.audioOptions'),
+        smallColumns: true,
         items: [
           {
             id: 'media.volume',
             label: t('slideMedia.volume'),
-            onSelect: () => {},
-            render: (
-              <label className={own.field}>
-                <span>{t('slideMedia.volume')}</span>
-                <select
-                  data-testid="media-volume"
-                  value={String(pb.volume)}
-                  onChange={(e) => set({ volume: Number(e.target.value) })}
-                >
-                  {!(VOLUMES as readonly number[]).includes(pb.volume) && (
-                    <option value={String(pb.volume)}>
-                      {t('slideMedia.volumeLevel', { n: pb.volume })}
-                    </option>
-                  )}
-                  {VOLUMES.map((v) => (
-                    <option key={v} value={String(v)}>
-                      {t('slideMedia.volumeLevel', { n: v })}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ),
+            iconName: 'media.volume',
+            size: 'large',
+            menuOnly: true,
+            onSelect: () => undefined,
+            menu: [
+              ...VOLUMES.filter((v) => v > 0)
+                .reverse()
+                .map((v) => ({
+                  ...button(
+                    `media.volume.${v}` as MediaCommandId,
+                    t('slideMedia.volumeLevel', { n: v }),
+                    undefined,
+                    !pb.mute && pb.volume === v,
+                  ),
+                  iconName: '',
+                })),
+              { ...button('media.mute', t('slideMedia.mute'), undefined, pb.mute), iconName: '' },
+            ],
           },
-          {
-            id: 'media.start',
-            label: t('slideMedia.start'),
-            onSelect: () => {},
-            render: (
-              <label className={own.field}>
-                <span>{t('slideMedia.start')}</span>
-                <select
-                  data-testid="media-start"
-                  value={startValue}
-                  onChange={(e) => actions[`media.start.${e.target.value}` as MediaCommandId]()}
-                >
-                  {STARTS.map(([s, key]) => (
-                    <option key={s} value={s}>
-                      {t(key)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ),
-          },
-          button('media.mute', t('slideMedia.mute'), <VolumeX size={16} />, pb.mute),
-          button(
-            'media.acrossSlides',
-            t('slideMedia.acrossSlides'),
-            <Layers size={16} />,
-            pb.slides > 1,
+          field(
+            'media.start',
+            t('slideMedia.start'),
+            <label className={own.field}>
+              <span>{t('slideMedia.start')}</span>
+              <select
+                data-testid="media-start"
+                value={startValue}
+                onChange={(e) => actions[`media.start.${e.target.value}` as MediaCommandId]()}
+              >
+                {STARTS.map(([s, key]) => (
+                  <option key={s} value={s}>
+                    {t(key)}
+                  </option>
+                ))}
+              </select>
+            </label>,
           ),
-          button('media.loop', t('slideMedia.loop'), <Repeat size={16} />, pb.loop),
-          button('media.rewind', t('slideMedia.rewind'), <Rewind size={16} />, pb.rewind),
-          button('media.hide', t('slideMedia.hide'), <EyeOff size={16} />, pb.hideWhenStopped),
           ...(video
-            ? [
-                button(
-                  'media.fullScreen',
-                  t('slideMedia.fullScreen'),
-                  <Maximize size={16} />,
-                  pb.fullScreen,
-                ),
-              ]
+            ? [check('media.fullScreen', t('slideMedia.fullScreen'), pb.fullScreen)]
+            : [check('media.acrossSlides', t('slideMedia.acrossSlides'), pb.slides > 1)]),
+          ...(video ? [check('media.hide', t('slideMedia.hide'), pb.hideWhenStopped)] : []),
+          check('media.loop', t('slideMedia.loop'), pb.loop),
+          ...(video ? [] : [check('media.hide', t('slideMedia.hide'), pb.hideWhenStopped)]),
+          check('media.rewind', t('slideMedia.rewind'), pb.rewind),
+          ...(video
+            ? [check('media.acrossSlides', t('slideMedia.acrossSlides'), pb.slides > 1)]
             : []),
         ],
       },
+      ...(video
+        ? []
+        : [
+            {
+              id: 'mediaStyles',
+              label: t('slideMedia.audioStyles'),
+              items: [
+                {
+                  ...named('media.noStyle', t('slideMedia.noStyle'), 'media.noStyle'),
+                  checked: !background,
+                },
+                {
+                  ...named('media.background', t('slideMedia.background'), 'media.background'),
+                  checked: background,
+                },
+              ],
+            },
+          ]),
       {
         id: 'mediaCaptions',
         label: t('slideMedia.groupCaptions'),
         items: [
-          button('media.captionsInsert', t('slideMedia.captionsInsert'), <Captions size={16} />),
-          button('media.captionsManage', t('slideMedia.captionsManage'), <CaptionsOff size={16} />),
+          {
+            ...named('media.captionsInsert', t('slideMedia.captionsInsert'), 'media.captions'),
+            menuOnly: true,
+            menu: [
+              {
+                ...button('media.captionsInsert', t('slideMedia.captionsInsert'), undefined),
+                iconName: 'media.captions',
+              },
+              {
+                ...button('media.captionsManage', t('slideMedia.captionsManage'), undefined),
+                iconName: 'media.captions',
+              },
+              {
+                ...button('media.captionsRemove', t('slideMenus.removeCaptions'), undefined),
+                enabled: pb.captions.length > 0,
+              },
+            ],
+          },
         ],
       },
+      ...(host.saveFile && clip.part
+        ? [
+            {
+              id: 'mediaSave',
+              label: t('slideMedia.groupSave'),
+              items: [named('media.save', t('slideMedia.saveAs'), 'media.save')],
+            },
+          ]
+        : []),
     ],
   };
   const format: RibbonTab = {
     id: 'mediaFormat',
     context: 'media',
-    label: t('slideMedia.formatTab'),
+    label: t(video ? 'slideMedia.formatTab' : 'slideMedia.audioFormatTab'),
     groups: [
-      {
-        id: 'mediaPoster',
-        label: t('slideMedia.groupPoster'),
-        items: [
-          {
-            ...button('media.posterFrame', t('slideMedia.posterFrame'), <Film size={18} />),
-            size: 'large',
-          },
-          {
-            ...button('media.posterFile', t('slideMedia.posterFile'), <ImagePlus size={18} />),
-            size: 'large',
-          },
-        ],
-      },
+      ...(video
+        ? [
+            {
+              id: 'mediaPoster',
+              label: t('slideMedia.groupPoster'),
+              items: [
+                named('media.posterFrame', t('slideMedia.posterFrame'), 'media.posterFrame'),
+                named('media.posterFile', t('slideMedia.posterFile'), 'doc.changePicture'),
+              ],
+            },
+          ]
+        : []),
     ],
   };
   const close = () => setOpen(null);
@@ -978,5 +1016,5 @@ export function useMediaTools(host: MediaToolsHost): { tabs: RibbonTab[]; dialog
       )}
     </>
   );
-  return { tabs: video ? [playback, format] : [playback], dialogs };
+  return { tabs: [playback, format], dialogs };
 }

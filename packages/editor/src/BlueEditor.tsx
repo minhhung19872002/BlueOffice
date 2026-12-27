@@ -5434,8 +5434,9 @@ function EditorInner({
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     // A query: its answer is not an edit result to apply to the view.
-    async (colors, style) =>
-      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style }))?.previews ?? [],
+    async (colors, style, one) =>
+      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style, ...one }))
+        ?.previews ?? [],
     [],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -5580,6 +5581,7 @@ function EditorInner({
           c
             .query({
               cmd: 'smartArtPreviews',
+              layout,
               items: docSmart.items,
               colors: patch.colors ?? docSmart.colors,
               style: patch.style ?? docSmart.style,
@@ -5777,8 +5779,6 @@ function EditorInner({
                 label,
                 tooltip: label,
               }),
-              enabled: (id) => registry.isEnabled(id, state),
-              icon: ICON,
             }),
             {
               id: 'smartartEdit',

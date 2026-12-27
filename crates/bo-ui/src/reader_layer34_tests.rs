@@ -246,7 +246,7 @@ fn nothing_over_the_page_lets_a_click_through_in_the_reader() {
         ("signature", WIDE, false, |w| w.open_sig_dialog11(false)),
         ("signatures", WIDE, false, ReaderWindow::open_sigs31),
         ("comment filter", WIDE, false, |w| {
-            w.panel_command8("cm.filter", &Fixed);
+            w.run_command("cm.filter", &Fixed);
         }),
         ("web link", WIDE, false, |w| {
             w.confirm_url("https://example.com".into(), &Fixed);

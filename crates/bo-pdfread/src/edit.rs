@@ -1039,7 +1039,7 @@ fn file_key() -> Result<[u8; 32], String> {
 }
 
 /// A new file identifier (§14.4): 16 bytes from the clock and `salt`. Not a secret.
-fn new_file_id(salt: usize) -> Vec<u8> {
+pub(crate) fn new_file_id(salt: usize) -> Vec<u8> {
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos())

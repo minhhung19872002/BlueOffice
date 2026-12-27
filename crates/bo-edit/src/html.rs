@@ -6,13 +6,14 @@ use crate::table::{span, starts};
 use crate::{effective_para, effective_run};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use bo_model::field_marks::{field_steps, mark_of, FieldStep};
 use bo_model::index::is_math_xml;
 use bo_model::{
-    Alignment, Block, Border, CellVAlign, Comment, Document, Emu, Image, Level, LineSpacing,
-    NumFormat, NumRef, ParaProps, Paragraph, RunContent, RunProps, Table, Twips, Underline, VMerge,
-    VertAlign,
+    Alignment, Anchor, Block, Border, CellVAlign, Comment, Document, Emu, Image, Level,
+    LineSpacing, NumFormat, NumRef, ParaProps, Paragraph, RunContent, RunProps, Table, Twips,
+    Underline, VMerge, VertAlign, Wrap, WrapText,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -107,6 +108,14 @@ struct Page<'a> {
     /// The note being written.
     in_note: Option<(bool, usize)>,
     math: bool,
+    /// Pictures that float, for word processors.
+    floats: usize,
+    /// What the field marks to come in this text do.
+    steps: VecDeque<FieldStep>,
+    /// For each open field: it is in the code of another one.
+    fields: Vec<bool>,
+    /// The code of a field, which browsers must not show, is being written.
+    in_code: bool,
 }
 
 impl<'a> Page<'a> {
@@ -123,6 +132,10 @@ impl<'a> Page<'a> {
             open: Vec::new(),
             in_note: None,
             math: false,
+            floats: 0,
+            steps: VecDeque::new(),
+            fields: Vec::new(),
+            in_code: false,
         }
     }
 
@@ -134,6 +147,7 @@ impl<'a> Page<'a> {
         if let [Block::Paragraph(p)] = blocks {
             // Text that joins other text.
             body.push_str("<span>");
+            self.steps = field_steps(blocks).into();
             self.runs(p, &mut body);
             body.push_str("</span>");
         } else {
@@ -145,17 +159,18 @@ impl<'a> Page<'a> {
         self.write_notes(&mut body);
         self.write_comments(&mut body);
         let mut out = String::new();
-        if self.math {
-            // Word processors take the prefix of an equation from here only.
-            out.push_str(&format!("<html {}><head>", bo_html::omml::NS));
+        // Word processors take the prefixes of equations and floating pictures from here only.
+        let whole = self.math || self.floats > 0;
+        if whole {
+            out.push_str(&format!("<html {} {VML_NS}><head>", bo_html::omml::NS));
         }
         out.push_str("<meta charset=\"utf-8\">");
         self.list_styles(&mut out);
-        if self.math {
+        if whole {
             out.push_str("</head><body>");
         }
         out.push_str(&body);
-        if self.math {
+        if whole {
             out.push_str("</body></html>");
         }
         out
@@ -375,6 +390,7 @@ impl<'a> Page<'a> {
     }
 
     fn blocks(&mut self, blocks: &[Block], out: &mut String) {
+        let around = std::mem::replace(&mut self.steps, field_steps(blocks).into());
         // Lists open here: `ol` or `ul` for each level.
         let mut open: Vec<&str> = Vec::new();
         let mut open_num = 0;
@@ -408,6 +424,7 @@ impl<'a> Page<'a> {
         while let Some(e) = open.pop() {
             out.push_str(&format!("</{e}>"));
         }
+        self.steps = around;
     }
 
     /// Open lists down to the level of an item, and count it.
@@ -485,7 +502,26 @@ impl<'a> Page<'a> {
                     RunContent::Tab => inner.push_str("<span style=\"white-space:pre\">\t</span>"),
                     RunContent::LineBreak => inner.push_str("<br>"),
                     RunContent::NoBreakHyphen => inner.push('\u{2011}'),
-                    RunContent::Field { cached, .. } => inner.push_str(&esc(cached)),
+                    RunContent::Field { instr, cached, .. } => {
+                        self.styled(&eff, &std::mem::take(&mut inner), out);
+                        self.field_step(&FieldStep::Open, out);
+                        self.styled(&eff, &esc(&format!(" {instr} ")), out);
+                        self.field_step(&FieldStep::Result, out);
+                        self.styled(&eff, &esc(cached), out);
+                        let end = FieldStep::Close {
+                            result: true,
+                            across: false,
+                        };
+                        self.field_step(&end, out);
+                    }
+                    c if mark_of(c).is_some() => {
+                        self.styled(&eff, &std::mem::take(&mut inner), out);
+                        match self.steps.pop_front() {
+                            Some(FieldStep::Code(t)) => self.styled(&eff, &esc(&t), out),
+                            Some(s) => self.field_step(&s, out),
+                            None => {}
+                        }
+                    }
                     RunContent::Image(i) => self.picture(i, &mut inner),
                     RunContent::Markup(m) if is_math_xml(&m.xml) => {
                         self.math = true;
@@ -533,9 +569,46 @@ impl<'a> Page<'a> {
         }
     }
 
+    /// The start of a field, of its result or its end, as word processors read them; browsers see
+    /// the result alone.
+    fn field_step(&mut self, step: &FieldStep, out: &mut String) {
+        const FROM: &str = "<!--[if supportFields]>";
+        const TO: &str = "<![endif]-->";
+        let mark = |kind: &str| format!("<span style=\"mso-element:field-{kind}\"></span>");
+        match step {
+            FieldStep::Open => {
+                if !self.in_code {
+                    out.push_str(FROM);
+                }
+                out.push_str(&mark("begin"));
+                self.fields.push(self.in_code);
+                self.in_code = true;
+            }
+            FieldStep::Result => {
+                out.push_str(&mark("separator"));
+                self.in_code = self.fields.last().copied().unwrap_or(false);
+                if !self.in_code {
+                    out.push_str(TO);
+                }
+            }
+            FieldStep::Close { result, .. } => {
+                let outer = self.fields.pop().unwrap_or(false);
+                if *result && !outer {
+                    out.push_str(FROM);
+                }
+                out.push_str(&mark("end"));
+                if !outer {
+                    out.push_str(TO);
+                }
+                self.in_code = outer;
+            }
+            FieldStep::Code(_) | FieldStep::Nothing => {}
+        }
+    }
+
     /// A picture as data of the page itself, when browsers can show its kind, else the one that
     /// was drawn for it.
-    fn picture(&self, i: &Image, out: &mut String) {
+    fn picture(&mut self, i: &Image, out: &mut String) {
         let own = || {
             let bytes = self
                 .doc
@@ -553,14 +626,33 @@ impl<'a> Page<'a> {
         };
         // 9525 EMU are a pixel of 1/96 inch.
         let px = |v: Emu| (v.0 / 9525).max(1);
-        out.push_str(&format!(
-            "<img src=\"data:image/{};base64,{}\" width=\"{}\" height=\"{}\" alt=\"{}\">",
+        let data = format!(
+            "data:image/{};base64,{}",
             web_kind(bytes).unwrap_or("png"),
-            STANDARD.encode(bytes.as_slice()),
+            STANDARD.encode(bytes.as_slice())
+        );
+        let mut shape = String::new();
+        // Not in a comment of its own there: the code of a field.
+        let floats = i.anchor.as_ref().filter(|_| !self.in_code);
+        if let Some(style) = floats
+            .filter(|_| data.len() <= MAX_FLOAT)
+            .map(|a| float_style(a, (i.width, i.height), (width, height)))
+        {
+            self.floats += 1;
+            let n = self.floats;
+            let wrap = i.anchor.as_ref().map(wrap_of).unwrap_or_default();
+            out.push_str(&format!("<!--[if gte vml 1]><v:shape id=\"bo_{n}\" type=\"#_x0000_t75\" alt=\"{}\" style=\"{style}\"><v:imagedata src=\"{data}\" o:title=\"\"/>{wrap}</v:shape><![endif]--><![if !vml]>", esc(&i.description)));
+            shape = format!(" v:shapes=\"bo_{n}\"");
+        }
+        out.push_str(&format!(
+            "<img src=\"{data}\" width=\"{}\" height=\"{}\" alt=\"{}\"{shape}>",
             px(width),
             px(height),
             esc(&i.description)
         ));
+        if !shape.is_empty() {
+            out.push_str("<![endif]>");
+        }
     }
 
     /// `inner` with the look of a run.
@@ -689,6 +781,84 @@ impl<'a> Page<'a> {
         }
         out.push_str("</table>");
     }
+}
+
+/// Prefix of a floating picture; the others are those of equations.
+const VML_NS: &str = "xmlns:v=\"urn:schemas-microsoft-com:vml\"";
+/// Largest picture (as base64) that is in a page twice: for browsers, and floating for word
+/// processors.
+const MAX_FLOAT: usize = 8 << 20;
+
+/// Place and size of a floating picture (ECMA-376 Part 4, §19.1.2.19 shape `style`). `own` is
+/// the size of the object, `shown` that of its picture, which has the same middle.
+fn float_style(a: &Anchor, own: (Emu, Emu), shown: (Emu, Emu)) -> String {
+    let pt = |v: i64| (v as f64 / 12_700.0 * 100.0).round() / 100.0;
+    let mut css = format!(
+        "position:absolute;margin-left:{}pt;margin-top:{}pt;width:{}pt;height:{}pt;z-index:{}",
+        pt(a.x.0 - (shown.0 .0 - own.0 .0) / 2),
+        pt(a.y.0 - (shown.1 .0 - own.1 .0) / 2),
+        pt(shown.0 .0),
+        pt(shown.1 .0),
+        if a.behind { "-1" } else { "1" }
+    );
+    let known = |v: &Option<String>, all: &[&str]| v.clone().filter(|v| all.contains(&v.as_str()));
+    if let Some(h) = known(
+        &a.h_align,
+        &["left", "center", "right", "inside", "outside"],
+    ) {
+        css.push_str(&format!(";mso-position-horizontal:{h}"));
+    }
+    if let Some(v) = known(
+        &a.v_align,
+        &["top", "center", "bottom", "inside", "outside"],
+    ) {
+        css.push_str(&format!(";mso-position-vertical:{v}"));
+    }
+    let h = match a.h_relative.as_str() {
+        "page" => "page",
+        "margin" => "margin",
+        "character" => "char",
+        "leftMargin" => "left-margin-area",
+        "rightMargin" => "right-margin-area",
+        "insideMargin" => "inner-margin-area",
+        "outsideMargin" => "outer-margin-area",
+        _ => "text",
+    };
+    let v = match a.v_relative.as_str() {
+        "page" => "page",
+        "margin" => "margin",
+        "line" => "line",
+        "topMargin" => "top-margin-area",
+        "bottomMargin" => "bottom-margin-area",
+        "insideMargin" => "inner-margin-area",
+        "outsideMargin" => "outer-margin-area",
+        _ => "text",
+    };
+    css.push_str(&format!(
+        ";mso-position-horizontal-relative:{h};mso-position-vertical-relative:{v}"
+    ));
+    for (side, d) in ["top", "bottom", "left", "right"].iter().zip(a.dist) {
+        css.push_str(&format!(";mso-wrap-distance-{side}:{}pt", pt(d.0)));
+    }
+    css
+}
+
+/// How text goes around a floating picture (ECMA-376 Part 4, §19.3.2.6 wrap).
+fn wrap_of(a: &Anchor) -> String {
+    let kind = match a.wrap {
+        Wrap::None => return String::new(),
+        Wrap::Square => "square",
+        Wrap::Tight => "tight",
+        Wrap::Through => "through",
+        Wrap::TopAndBottom => "topAndBottom",
+    };
+    let side = match a.wrap_text {
+        WrapText::BothSides => "",
+        WrapText::Left => " side=\"left\"",
+        WrapText::Right => " side=\"right\"",
+        WrapText::Largest => " side=\"largest\"",
+    };
+    format!("<w:wrap type=\"{kind}\"{side}/>")
 }
 
 /// The initials of the author of `c`, letters and digits only.
@@ -983,6 +1153,96 @@ mod tests {
 
     fn para(runs: Vec<bo_model::Run>) -> Block {
         Block::Paragraph(Paragraph::new(ParaProps::default(), runs))
+    }
+
+    #[test]
+    fn fields_are_fields_for_word_processors_and_text_for_browsers() {
+        let raw = |x: &str| holds(RunContent::Opaque(bo_model::Raw::new(x, 0)));
+        let field = |instr: &str, cached: &str| {
+            holds(RunContent::Field {
+                instr: instr.into(),
+                cached: cached.into(),
+                locked: false,
+                codes: false,
+            })
+        };
+        let begin = "<w:fldChar w:fldCharType=\"begin\"/>";
+        let separate = "<w:fldChar w:fldCharType=\"separate\"/>";
+        let end = "<w:fldChar w:fldCharType=\"end\"/>";
+        let blocks = [
+            para(vec![
+                text("Trang "),
+                field("PAGE", "1"),
+                raw(begin),
+                raw("<w:instrText> IF </w:instrText>"),
+                field("PAGE", "8"),
+                raw(separate),
+                text("nội"),
+            ]),
+            para(vec![text("dung"), raw(end), text(" x")]),
+            para(vec![raw(begin), text("lẻ")]),
+        ];
+        let h = to_html(&Document::default(), &blocks);
+        // What browsers show: nothing of the comments.
+        let mut shown = String::new();
+        let mut rest = h.as_str();
+        while let Some((a, b)) = rest.split_once("<!--") {
+            shown.push_str(a);
+            rest = b.split_once("-->").unwrap().1;
+        }
+        shown.push_str(rest);
+        assert!(!shown.contains("PAGE") && !shown.contains(">8<") && !shown.contains("endif"));
+        for (kind, n) in [("begin", 3), ("separator", 3), ("end", 3)] {
+            assert_eq!(h.matches(&format!("field-{kind}\"")).count(), n, "{h}");
+        }
+        let back = from_own_html(&h);
+        let first = back.sections[0].blocks[0].as_paragraph().unwrap();
+        assert_eq!(first.plain_text(), "Trang 1nội");
+    }
+
+    #[test]
+    fn a_floating_picture_floats_in_word_processors() {
+        let mut doc = Document::default();
+        let gif = STANDARD.decode("R0lGODlhAQABAAAAACwAAAAAAQABAAA=").unwrap();
+        doc.media.insert("/a.gif".into(), std::sync::Arc::new(gif));
+        let mut i = Image {
+            media: "/a.gif".into(),
+            width: Emu::from_pt(30.0),
+            height: Emu::from_pt(20.0),
+            anchor: None,
+            crop: None,
+            rotation: 0,
+            description: String::new(),
+            shape: None,
+            format: None,
+            ole: None,
+            label: None,
+            src: None,
+        };
+        let page = |i: &Image| {
+            let run = holds(RunContent::Image(Box::new(i.clone())));
+            to_html(&doc, &[para(vec![text("a"), run])])
+        };
+        assert!(!page(&i).contains("vml"));
+        i.anchor = Some(Anchor {
+            h_relative: "page".into(),
+            v_relative: "paragraph".into(),
+            x: Emu::from_pt(100.0),
+            wrap: Wrap::Square,
+            ..Anchor::default()
+        });
+        let h = page(&i);
+        for part in [
+            "xmlns:v=",
+            "margin-left:100pt;margin-top:0pt;width:30pt;height:20pt",
+            "mso-position-horizontal-relative:page;mso-position-vertical-relative:text",
+            "<w:wrap type=\"square\"/>",
+            "v:shapes=\"bo_1\"",
+        ] {
+            assert!(h.contains(part), "{part}: {h}");
+        }
+        // One picture for all others.
+        assert_eq!(from_own_html(&h).media.len(), 1);
     }
 
     #[test]

@@ -27,51 +27,7 @@ pub struct FieldUpdate {
     pub count: usize,
 }
 
-/// Complex-field structure marks (§17.16.18 fldChar, §17.16.23 instrText).
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Mark {
-    Begin,
-    Separate,
-    End,
-    Instr(String),
-}
-
-pub(crate) fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
-}
-
-pub(crate) fn mark_of(c: &RunContent) -> Option<Mark> {
-    let RunContent::Opaque(raw) = c else {
-        return None;
-    };
-    let x = &raw.xml;
-    if x.contains("fldChar") {
-        let has = |k: &str| x.contains(&format!("\"{k}\"")) || x.contains(&format!("'{k}'"));
-        if has("begin") {
-            Some(Mark::Begin)
-        } else if has("separate") {
-            Some(Mark::Separate)
-        } else if has("end") {
-            Some(Mark::End)
-        } else {
-            None
-        }
-    } else if x.contains("instrText") {
-        let gt = x.find('>')?;
-        let rest = &x[gt + 1..];
-        if x[..gt].ends_with('/') {
-            return Some(Mark::Instr(String::new()));
-        }
-        let end = rest.rfind("</").unwrap_or(rest.len());
-        Some(Mark::Instr(unescape(&rest[..end])))
-    } else {
-        None
-    }
-}
+pub(crate) use bo_model::field_marks::{mark_of, unescape, FieldMark as Mark};
 
 /// Fields of a paragraph's atoms in order: (instruction, first atom, last atom). Both forms
 /// count: simple fields (one [`RunContent::Field`] atom) and complex fields

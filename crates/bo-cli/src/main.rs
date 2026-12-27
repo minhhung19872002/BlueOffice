@@ -1408,7 +1408,7 @@ fn run_convert(
             engine.load(doc, &name)?;
             let doc = &*engine.document_with_pictures()?;
             match to {
-                "odt" => bo_odf::write_odt(doc)?,
+                "odt" => engine.export_as("odt")?,
                 "html" => bo_html::write_html(doc, title).into_bytes(),
                 _ => bo_html::write_mht(doc, title),
             }

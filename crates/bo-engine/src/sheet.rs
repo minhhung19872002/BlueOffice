@@ -2424,7 +2424,7 @@ fn frame_to_ods(
 }
 
 /// ODF `chart:class` of a plot (`None`: a kind ODF 1.3 has no class for).
-fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
+pub(crate) fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
     use bo_model::sheet::ChartKind as K;
     Some(match p.kind {
         K::Bar => "bar",
@@ -2440,6 +2440,18 @@ fn ods_chart_class(p: &bo_model::sheet::ChartPlot) -> Option<&'static str> {
         K::Surface => "surface",
         _ => return None,
     })
+}
+
+/// §21.2.2.94 legendPos → chart:legend-position.
+pub(crate) fn ods_legend(pos: &str) -> String {
+    match pos {
+        "l" => "start",
+        "t" => "top",
+        "b" => "bottom",
+        "tr" => "top-end",
+        _ => "end",
+    }
+    .to_owned()
 }
 
 /// Sheet charts (§21.2 DrawingML charts) → ODF chart objects (ODF 1.3 Part 3, §11) over the
@@ -2518,17 +2530,7 @@ fn charts_to_ods(wb: &Workbook, si: usize, sheet: &mut bo_odf::Sheet) {
             percentage: grouping == Some("percentStacked"),
             three_d: first.three_d,
             title: c.title.clone(),
-            // §21.2.2.94 legendPos → chart:legend-position.
-            legend: c.legend.as_deref().map(|l| {
-                match l {
-                    "l" => "start",
-                    "t" => "top",
-                    "b" => "bottom",
-                    "tr" => "top-end",
-                    _ => "end",
-                }
-                .to_owned()
-            }),
+            legend: c.legend.as_deref().map(ods_legend),
             x_title: c.x_title.clone(),
             y_title: c.y_title.clone(),
             categories: if xy {

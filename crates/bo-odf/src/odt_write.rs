@@ -10,7 +10,7 @@ use bo_model::{
     RunProps, StyleKind, TabAlign, TabLeader, TabStop, Table, TableWidth, ThemeFonts, Underline,
     VertAlign,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Namespace declarations shared by the XML streams we write.
 pub(crate) const XMLNS: &str = concat!(
@@ -910,7 +910,7 @@ enum Atom<'a> {
 /// Pictures written to the package (`Pictures/…`) and the frames' graphic styles.
 #[derive(Default)]
 pub(crate) struct Pictures<'a> {
-    media: Option<&'a std::collections::BTreeMap<String, std::sync::Arc<Vec<u8>>>>,
+    media: Option<&'a BTreeMap<String, std::sync::Arc<Vec<u8>>>>,
     /// Media part name → (package path, media type).
     written: HashMap<String, (String, &'static str)>,
     /// Package entries in write order.
@@ -920,8 +920,10 @@ pub(crate) struct Pictures<'a> {
     /// `style:style` elements of the graphic family.
     xml: String,
     frames: usize,
-    /// Formula objects written (`Object 1/`…).
+    /// Formula and chart objects written (`Object 1/`…).
     objects: usize,
+    /// Charts by the media part of their frame.
+    charts: Option<&'a BTreeMap<String, crate::OdpChart>>,
     /// Prefix of the style names (`M` for headers and footers, in styles.xml).
     prefix: &'static str,
 }
@@ -1124,6 +1126,22 @@ impl Pictures<'_> {
         ));
     }
 
+    /// A chart as an object of the package; its `draw:object`.
+    fn chart(&mut self, c: &crate::OdpChart) -> String {
+        self.objects += 1;
+        let dir = format!("Object {}", self.objects);
+        self.files
+            .push((format!("{dir}/"), crate::ods_chart::MIME_CHART, Vec::new()));
+        self.files.push((
+            format!("{dir}/content.xml"),
+            "text/xml",
+            crate::ods_chart::own_chart_xml(c).into_bytes(),
+        ));
+        format!(
+            r#"<draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
+        )
+    }
+
     /// A phonetic guide (§6.4 text:ruby).
     fn ruby(&mut self, out: &mut String, r: &crate::odt_objects::Ruby) {
         let key = format!("ruby {} {}", r.align, r.size);
@@ -1173,8 +1191,14 @@ impl Pictures<'_> {
         }
         let emu = |v: bo_model::Emu| format!("{}pt", fmt_num(v.0 as f64 / 12_700.0, 3));
         let style = self.graphic_style(g);
+        // §10.4.6 draw:object: the chart itself, its picture after it for who draws none.
+        let object = self
+            .charts
+            .and_then(|c| c.get(&img.media))
+            .map(|c| self.chart(c))
+            .unwrap_or_default();
         out.push_str(&format!(
-            r#"<draw:frame draw:style-name="{style}" draw:name="Image{}"{place} svg:width="{}" svg:height="{}" draw:z-index="{}"><draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
+            r#"<draw:frame draw:style-name="{style}" draw:name="Image{}"{place} svg:width="{}" svg:height="{}" draw:z-index="{}">{object}<draw:image xlink:href="{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
             self.frames,
             emu(img.width),
             emu(img.height),
@@ -3709,7 +3733,16 @@ fn default_hyphenation(doc: &Document) -> String {
 
 /// Serialize `doc` as an `.odt` package.
 pub fn write_odt(doc: &Document) -> Result<Vec<u8>> {
+    write_odt_with(doc, &BTreeMap::new())
+}
+
+/// [`write_odt`] with the charts that the pictures of these media parts stand for (§11).
+pub fn write_odt_with(
+    doc: &Document,
+    charts: &BTreeMap<String, crate::OdpChart>,
+) -> Result<Vec<u8>> {
     let mut ctx = Ctx::new(doc, "");
+    ctx.pictures.charts = Some(charts);
     let default_run = with_real_fonts(&doc.default_run, &doc.theme_fonts);
     ctx.add_fonts(&default_run);
     for s in &doc.styles.styles {

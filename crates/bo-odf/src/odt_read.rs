@@ -1739,6 +1739,8 @@ struct Media {
     parts: BTreeMap<String, Arc<Vec<u8>>>,
     /// Package path → media part name (a picture used twice is stored once).
     by_path: HashMap<String, String>,
+    /// The charts that pictures stand for, by media part name (`None`: not asked for).
+    charts: Option<BTreeMap<String, crate::OdpChart>>,
 }
 
 struct Reader<'a> {
@@ -2195,7 +2197,7 @@ impl Reader<'_> {
                         let img = if let Some(tb) = e.child(crate::ns::DRAW, "text-box") {
                             self.shape(e, "rect", Some(tb), depth)
                         } else {
-                            self.picture(e)
+                            self.chart(e).or_else(|| self.picture(e))
                         };
                         if let Some(img) = img {
                             b.last_space = false;
@@ -2411,6 +2413,38 @@ impl Reader<'_> {
         let dir = href.strip_prefix("./").unwrap_or(href);
         let part = format!("{}/content.xml", dir.trim_end_matches('/'));
         bo_math::mathml::from_mathml(self.pkg.file(&part)?)
+    }
+
+    /// A frame with a chart object (§10.4.6 draw:object, §11 Charts).
+    fn chart(&self, frame: &Element) -> Option<Image> {
+        self.media.borrow().charts.as_ref()?;
+        let href = frame
+            .child(crate::ns::DRAW, "object")?
+            .attr(crate::ns::XLINK, "href")?;
+        let dir = href.strip_prefix("./").unwrap_or(href);
+        let part = format!("{}/content.xml", dir.trim_end_matches('/'));
+        let xml = dom::parse(self.pkg.file(&part)?, &part).ok()?;
+        let chart = crate::ods_chart::own_chart(&xml)?;
+        let img = self.picture(frame).unwrap_or_else(|| {
+            let (width, height, anchor, rotation) = self.placement(frame);
+            Image {
+                label: None,
+                media: format!("/word/charts/{}.xml", part.replace(['/', ' '], "-")),
+                width,
+                height,
+                anchor,
+                crop: None,
+                rotation,
+                description: description(frame),
+                shape: None,
+                format: None,
+                ole: None,
+                src: None,
+            }
+        });
+        let mut media = self.media.borrow_mut();
+        media.charts.as_mut()?.insert(img.media.clone(), chart);
+        Some(img)
     }
 
     /// A phonetic guide (§6.4 text:ruby) in text formatted as `around`.
@@ -3484,6 +3518,16 @@ fn cell_props(cs: TableBits) -> CellProps {
 
 /// Read an `.odt` package.
 pub fn read_odt(bytes: &[u8]) -> Result<Document> {
+    read(bytes, false).map(|r| r.0)
+}
+
+/// [`read_odt`] with the charts of the document by the media part of their frame; a chart
+/// without a picture has a part name without bytes.
+pub fn read_odt_with_charts(bytes: &[u8]) -> Result<(Document, BTreeMap<String, crate::OdpChart>)> {
+    read(bytes, true)
+}
+
+fn read(bytes: &[u8], charts: bool) -> Result<(Document, BTreeMap<String, crate::OdpChart>)> {
     let pkg = OdfPackage::read(bytes)?;
     pkg.expect_mimetype(MIME_ODT)?;
     let content = dom::parse(pkg.require("content.xml")?, "content.xml")?;
@@ -3548,7 +3592,10 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         count: 0,
         line_restarts: Vec::new(),
         pkg: &pkg,
-        media: RefCell::new(Media::default()),
+        media: RefCell::new(Media {
+            charts: charts.then(BTreeMap::new),
+            ..Media::default()
+        }),
     };
     reader.block(text, 0);
     // Comment ranges whose office:annotation-end is missing end with the body.
@@ -3718,8 +3765,9 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         }
     }
     link_threads(&mut reader.comments, &reader.threads);
+    let media = reader.media.into_inner();
     let mut doc = Document {
-        media: reader.media.into_inner().parts,
+        media: media.parts,
         numbering: reader.numbering,
         even_and_odd_headers: even_and_odd,
         footnotes: reader.footnotes,
@@ -3745,7 +3793,7 @@ pub fn read_odt(bytes: &[u8]) -> Result<Document> {
         ..Document::default()
     };
     own_scripts(&mut doc);
-    Ok(doc)
+    Ok((doc, media.charts.unwrap_or_default()))
 }
 
 /// Comments of a thread know each other by the id of their last paragraph (`w14:paraId`,

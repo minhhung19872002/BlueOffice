@@ -234,6 +234,24 @@ fn png_of(bytes: &[u8], size: (i64, i64), fonts: &bo_text::FontManager) -> Optio
     bo_raster::render_page_png_with(&page, fonts, 3.0, &none).ok()
 }
 
+/// [`retain_images`] over the body, the headers and footers and the notes of `doc`.
+pub(crate) fn retain_all_images(doc: &mut Document, f: &mut dyn FnMut(&mut Image) -> bool) {
+    for s in &mut doc.sections {
+        retain_images(&mut s.blocks, f);
+        for set in [&mut s.headers, &mut s.footers] {
+            for b in [&mut set.default, &mut set.first, &mut set.even]
+                .into_iter()
+                .flatten()
+            {
+                retain_images(b, f);
+            }
+        }
+    }
+    for b in doc.footnotes.values_mut().chain(doc.endnotes.values_mut()) {
+        retain_images(b, f);
+    }
+}
+
 /// Call `f` for every drawing object of `blocks`; the object goes when it says no.
 fn retain_images(blocks: &mut [Block], f: &mut dyn FnMut(&mut Image) -> bool) {
     for b in blocks {
@@ -1223,14 +1241,26 @@ impl crate::Engine {
     /// The document with its ink, drawing canvases, charts and SmartArt as pictures, for the
     /// formats that know none of them; hidden ink is left out.
     pub fn document_with_pictures(&self) -> Result<Cow<'_, Document>> {
+        Ok(self.document_with_charts()?.0)
+    }
+
+    /// [`Self::document_with_pictures`] and the charts behind its pictures, by media part.
+    pub(crate) fn document_with_charts(
+        &self,
+    ) -> Result<(
+        Cow<'_, Document>,
+        std::collections::BTreeMap<String, bo_odf::OdpChart>,
+    )> {
+        let mut charts = std::collections::BTreeMap::new();
         let doc = self.document().ok_or(EngineError::NoDocument)?;
         if !doc.media.iter().any(|(k, b)| {
             bo_model::ink::is_ink_name(k)
                 || (bo_model::diagram::is_group_name(k) && bo_docx::is_canvas(b))
                 || self.smartart_png.get(k).is_some()
         }) {
-            return Ok(Cow::Borrowed(doc));
+            return Ok((Cow::Borrowed(doc), charts));
         }
+        let accents = self.doc_accents();
         let mut out = doc.clone();
         let mut pictures = std::collections::BTreeMap::new();
         let mut f = |i: &mut Image| {
@@ -1258,7 +1288,18 @@ impl crate::Engine {
                     .flatten();
                 if let Some(png) = png {
                     let name = i.media.trim_start_matches("/word/").replace('/', "-");
-                    i.media = format!("/word/media/{}.png", name.trim_end_matches(".xml"));
+                    let name = format!("/word/media/{}.png", name.trim_end_matches(".xml"));
+                    let pt = |v: bo_model::Emu| v.0 as f64 / 12_700.0;
+                    let size = (pt(i.width), pt(i.height));
+                    let chart = doc
+                        .media
+                        .get(&i.media)
+                        .filter(|_| bo_model::chart_part::is_chart_name(&i.media))
+                        .and_then(|b| crate::odf_chart::of_part(b, &i.media, size, &accents));
+                    if let Some(c) = chart {
+                        charts.insert(name.clone(), c);
+                    }
+                    i.media = name;
                     i.src = None;
                     pictures.insert(i.media.clone(), Arc::new(png.to_vec()));
                 }
@@ -1279,22 +1320,9 @@ impl crate::Engine {
             pictures.insert(i.media.clone(), Arc::new(png));
             true
         };
-        for s in &mut out.sections {
-            retain_images(&mut s.blocks, &mut f);
-            for set in [&mut s.headers, &mut s.footers] {
-                for b in [&mut set.default, &mut set.first, &mut set.even]
-                    .into_iter()
-                    .flatten()
-                {
-                    retain_images(b, &mut f);
-                }
-            }
-        }
-        for b in out.footnotes.values_mut().chain(out.endnotes.values_mut()) {
-            retain_images(b, &mut f);
-        }
+        retain_all_images(&mut out, &mut f);
         out.media.extend(pictures);
-        Ok(Cow::Owned(out))
+        Ok((Cow::Owned(out), charts))
     }
 
     /// The display list of a page without its ink.

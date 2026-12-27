@@ -76,6 +76,7 @@ pub mod merge_rules_view;
 pub mod merge_sources;
 pub mod nav;
 mod notes;
+mod odf_chart;
 pub mod ole;
 mod ole_icon;
 pub mod open_setup;
@@ -98,6 +99,7 @@ pub mod security;
 mod security_cmd;
 pub mod sheet;
 pub mod sigline;
+pub use odf_chart::read_odt;
 mod signed_file;
 pub mod slide_compare;
 pub mod slide_edit;
@@ -604,7 +606,7 @@ impl Engine {
             return self.info();
         }
         let doc = if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
-            bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
+            odf_chart::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
         } else if is_zip {
             let mut d = bo_docx::read_docx(bytes)?;
             media::convert_media(&mut d, &mut self.fonts);
@@ -1683,7 +1685,7 @@ pub fn plain_text_document(text: &str) -> Document {
 pub(crate) fn word_document(bytes: &[u8], name: &str) -> Result<Document> {
     let is_zip = bytes.starts_with(b"PK");
     if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
-        return bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()));
+        return odf_chart::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()));
     }
     if is_zip {
         return Ok(bo_docx::read_docx(bytes)?);

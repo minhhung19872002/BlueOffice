@@ -126,6 +126,8 @@ export interface CalcState {
   needsCalc: boolean;
   /** Cells in circular references. */
   circular: (AuditCell & { label: string })[];
+  /** Iterative calculation ended before all its rounds (very large arrays). */
+  cutShort?: boolean;
 }
 
 /** Answer of `checkFormula`: does the text parse and are its functions known. */

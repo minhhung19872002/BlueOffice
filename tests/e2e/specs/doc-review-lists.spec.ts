@@ -101,7 +101,8 @@ test('print: only the selected text', async ({ page }) => {
   await page.keyboard.press('Control+p');
   const count = page.getByTestId('print-preview-count');
   await expect(count).toContainText('2');
-  await page.getByTestId('print-pages').selectOption('selection');
+  await page.getByTestId('print-pages').click();
+  await page.getByTestId('print-pages-selection').click();
   await expect(count).not.toContainText('2');
   await expect(page.getByTestId('print-preview-canvas')).toBeVisible();
 });

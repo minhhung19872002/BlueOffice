@@ -480,13 +480,13 @@ fn read_cell(
                     let kind = match ft.as_deref() {
                         Some("shared") => FormulaKind::Shared {
                             index: si.unwrap_or(0),
-                            range,
+                            range: range.map(Into::into),
                         },
                         Some("array") => FormulaKind::Array {
-                            range: range.unwrap_or_default(),
+                            range: range.unwrap_or_default().into(),
                         },
                         Some("dataTable") => FormulaKind::DataTable {
-                            range: range.unwrap_or_default(),
+                            range: range.unwrap_or_default().into(),
                         },
                         _ => {
                             if let Some(rg) = range {
@@ -510,7 +510,7 @@ fn read_cell(
                             text,
                             kind,
                             calc_always: ca,
-                            attrs: fa,
+                            attrs: fa.into(),
                             dynamic: false,
                         });
                     }

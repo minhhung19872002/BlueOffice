@@ -5,7 +5,7 @@ use super::{lock33, ReaderWindow};
 use bo_pdfread::Rights;
 
 /// Whether `r` allows the command `id`.
-fn allowed(r: &Rights, id: &str) -> bool {
+fn allowed(r: Rights, id: &str) -> bool {
     let group = |of: &[&str]| of.iter().any(|p| id.starts_with(p));
     match id {
         "file.print" => r.print,
@@ -13,7 +13,7 @@ fn allowed(r: &Rights, id: &str) -> bool {
         | "conv.exportImages" | "conv.html" | "conv.officeMenu" | "conv.imageMenu"
         | "conv.otherMenu" => r.copy,
         "conv.quickOcr" => r.copy && r.modify,
-        "org.extract" | "org.split" | "org.flatten" => *r == Rights::ALL,
+        "org.extract" | "org.split" | "org.flatten" => r == Rights::ALL,
         "ed.crossRef" | "view.transitions" | "prot.whiteout" | "prot.hiddenMenu" => {
             r.annotate && r.modify
         }
@@ -39,7 +39,7 @@ impl ReaderWindow {
 
     /// The protection of the document shown does not allow `id`.
     pub(crate) fn denied35(&self, id: &str) -> bool {
-        self.showing_doc() && !allowed(&self.rights35(), id)
+        self.showing_doc() && !allowed(self.rights35(), id)
     }
 
     /// The name of document tab `i` as shown: a protected one is marked.
@@ -167,11 +167,11 @@ mod tests {
         ];
         for (r, grey, on) in cases {
             for id in grey {
-                assert!(!allowed(&r, id), "{id} with {r:?}");
-                assert!(allowed(&Rights::ALL, id), "{id}");
+                assert!(!allowed(r, id), "{id} with {r:?}");
+                assert!(allowed(Rights::ALL, id), "{id}");
             }
             for id in on {
-                assert!(allowed(&r, id), "{id} with {r:?}");
+                assert!(allowed(r, id), "{id} with {r:?}");
             }
         }
     }

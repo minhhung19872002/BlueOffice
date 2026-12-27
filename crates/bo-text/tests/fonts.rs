@@ -468,6 +468,7 @@ fn emoji_and_small_forms_on_this_machine() {
 
 /// `font` under other names: `family` (`name` id 1), `typographic` (id 16) and a weight
 /// (`OS/2` usWeightClass). OpenType "Font File", "name" and "OS/2" tables.
+#[allow(clippy::unwrap_used)]
 fn renamed(font: &[u8], family: &str, typographic: &str, weight: u16) -> Vec<u8> {
     let mut out = font.to_vec();
     let strings: Vec<Vec<u8>> = [family, typographic]

@@ -1808,6 +1808,7 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
     hoàn tác. Tệp chuyển từ định dạng khác (.odp, .ppt) được ghi tỉ lệ ngay khi mở. Phần hình vẽ
     của sơ đồ do ta xếp ghi sẵn cỡ chữ cuối cùng (point nguyên) và giãn dòng, không ghi tự thu, như tệp của ứng dụng đối chiếu;
     phần hình vẽ có sẵn trong tệp thì giữ nguyên.
+    Tính lại tỉ lệ khi đổi chủ đề, cỡ trang chiếu hoặc bố cục là giả định, chưa đo được trên ứng dụng đối chiếu.
 24. **Phương trình trên trang chiếu** ([MS-ODRAWXML] a14:m, 144 dòng, 14–48 pt): dòng cao ít nhất như dòng chữ cùng cỡ (0,973 trên và
     0,227 dưới đường gốc); phân số và phần cao hơn được chừa thêm khoảng 0,15 cỡ chữ ở trên. Căn thức còn lệch tới 0,07 cỡ chữ.
 

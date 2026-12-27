@@ -1,0 +1,1 @@
+windows: build --release -p bo-cli

@@ -35,6 +35,8 @@ pub(crate) struct TextEnv<'a> {
     pub followed: &'a [String],
     /// The letters stand upright below each other ([`stacks`]); set by [`arrange`].
     pub stacked: bool,
+    /// Letters of East Asia stand upright in lines running down ([`east`]); set by [`arrange`].
+    pub east: bool,
     /// The text is bent or turned as a whole, and so is its reflection: none for each line.
     pub whole: bool,
 }
@@ -144,6 +146,8 @@ struct Style {
     kern: bool,
     /// Upright letters below each other ([`Cell`]).
     stacked: bool,
+    /// Upright letters of East Asia in lines running down.
+    east: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -367,6 +371,7 @@ fn style_for(
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
         kern,
         stacked: env.stacked,
+        east: env.east,
     })
 }
 
@@ -1577,6 +1582,43 @@ fn stacks(bp: &BodyProps) -> bool {
     matches!(bp.vert.as_deref(), Some("wordArtVert" | "wordArtVertRtl"))
 }
 
+/// Whether letters of East Asia stand upright and all others lie on their side (§20.1.10.83
+/// eaVert, mongolianVert).
+fn east(bp: &BodyProps) -> bool {
+    matches!(bp.vert.as_deref(), Some("eaVert" | "mongolianVert"))
+}
+
+/// Letters standing upright in a line running down among others that lie: ideographs, kana,
+/// Hangul and full-width forms (UAX #50, vertical orientation `U`), without the marks that turn.
+fn stands(c: char) -> bool {
+    matches!(
+        c,
+        '\u{1100}'..='\u{11FF}'
+            | '\u{2E80}'..='\u{A4CF}'
+            | '\u{A960}'..='\u{A97F}'
+            | '\u{AC00}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FE30}'..='\u{FE4F}'
+            | '\u{FF01}'..='\u{FF60}'
+            | '\u{FFE0}'..='\u{FFE7}'
+            | '\u{1F300}'..='\u{1FAFF}'
+            | '\u{20000}'..='\u{3FFFD}'
+    ) && !lies(c)
+}
+
+/// `text` cut where upright letters begin and end.
+fn directions(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
+    let mut out: Vec<(std::ops::Range<usize>, bool)> = Vec::new();
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        match out.last_mut() {
+            Some((r, up)) if *up == stands(c) => r.end = end,
+            _ => out.push((i..end, stands(c))),
+        }
+    }
+    out
+}
+
 /// Whether the lines running down follow each other from the left to the right (§20.1.10.83
 /// mongolianVert, wordArtVert).
 pub(crate) fn from_left(vert: Option<&str>) -> bool {
@@ -1639,6 +1681,7 @@ fn arrange(
 ) -> Arranged {
     let env = &TextEnv {
         stacked: stacks(bp),
+        east: east(bp),
         ..env.clone()
     };
     // §21.1.2.1.1 bodyPr insets (defaults 0.1" left/right, 0.05" top/bottom).
@@ -2209,7 +2252,24 @@ fn emit(
     }
     let y = baseline - st.baseline;
     let mut gx = 0.0_f64;
-    for (range, face) in fonts.itemize(st.face, text) {
+    let parts = if st.east {
+        directions(text)
+            .into_iter()
+            .flat_map(|(r, up)| {
+                let runs = fonts.itemize(st.face, &text[r.clone()]);
+                runs.into_iter()
+                    .map(move |(x, face)| (r.start + x.start..r.start + x.end, face, up))
+            })
+            .collect::<Vec<_>>()
+    } else {
+        let runs = fonts.itemize(st.face, text);
+        runs.into_iter().map(|(r, face)| (r, face, false)).collect()
+    };
+    for (range, face, up) in parts {
+        if up {
+            gx += emit_east(fonts, st, (face, &text[range]), (x + gx, y), out, fx);
+            continue;
+        }
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
@@ -2355,6 +2415,55 @@ fn draw_glyphs(
             out.push(Command::PopTransform);
         }
     }
+}
+
+/// Space above the baseline in the square of an East Asian letter, against its size (JIS X 4051:
+/// 0.88 above, 0.12 below).
+const EAST_ASCENT: f64 = 0.88;
+
+/// Draws letters of East Asia upright in a line running down, from (`x`, `y`) on its baseline;
+/// answers how far the line went on. Each fills its square: the middle of the letters is over
+/// that of the squares the line has for them when they lie.
+fn emit_east(
+    fonts: &mut FontManager,
+    st: &Style,
+    (face, sub): (FaceId, &str),
+    (x, y): (f64, f64),
+    out: &mut Vec<Command>,
+    fx: &mut Vec<TextFx>,
+) -> f64 {
+    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+    let mid = y - (EAST_ASCENT - 0.5) * st.size;
+    let shaped = shaped(fonts, st, face, sub);
+    let mut gone = 0.0;
+    let mut i = 0;
+    while i < shaped.len() {
+        let at = shaped[i].0.cluster;
+        let n = shaped[i..]
+            .iter()
+            .take_while(|(g, _)| g.cluster == at)
+            .count();
+        let end = shaped
+            .get(i + n)
+            .map_or(sub.len(), |(g, _)| g.cluster as usize);
+        let mut width = 0.0;
+        let mut glyphs = Vec::with_capacity(n);
+        for (g, advance) in &shaped[i..i + n] {
+            glyphs.push(Glyph(
+                g.glyph_id,
+                (width + f64::from(g.x_offset) * k) as f32,
+                (-f64::from(g.y_offset) * k) as f32,
+                0,
+            ));
+            width += advance;
+        }
+        let letter = sub.get(at as usize..end).unwrap_or_default();
+        let place = (-mid - width / 2.0, x + gone + EAST_ASCENT * st.size, width);
+        draw_glyphs(fonts, st, (face, letter), place, glyphs, true, out, fx);
+        gone += width + st.track;
+        i += n;
+    }
+    gone
 }
 
 /// A segment of an upright letter in the directions of the turned text around it.
@@ -2513,6 +2622,7 @@ mod tests {
             track: 0.0,
             kern: false,
             stacked: false,
+            east: false,
         };
         (fm, st)
     }
@@ -2640,6 +2750,7 @@ mod tests {
             rels: &[],
             followed: &[],
             stacked: false,
+            east: false,
             whole: false,
         };
         let rect = [0.0, 0.0, 300.0, 200.0];
@@ -2686,6 +2797,7 @@ mod tests {
             rels: &[],
             followed: &[],
             stacked: false,
+            east: false,
             whole: false,
         };
         let paragraph = |t: &&str| Paragraph {
@@ -2807,6 +2919,7 @@ mod tests {
             rels: &[],
             followed: &[],
             stacked: false,
+            east: false,
             whole: false,
         };
         let body = TextBody {
@@ -2924,6 +3037,7 @@ mod tests {
             rels: &[],
             followed: &[],
             stacked: false,
+            east: false,
             whole: false,
         };
         let t = std::time::Instant::now();
@@ -2972,6 +3086,7 @@ mod tests {
             rels: &[],
             followed: &[],
             stacked: false,
+            east: false,
             whole: false,
         };
         let rect = [0.0, 0.0, 300.0, 400.0];

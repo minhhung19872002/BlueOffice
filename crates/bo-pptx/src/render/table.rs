@@ -168,6 +168,7 @@ pub fn table_cell_text_geometry(
         rels: &[],
         followed: &[],
         stacked: false,
+        east: false,
         whole: false,
     };
     let turn = text_turn(&bp);
@@ -502,6 +503,7 @@ pub(super) fn draw_table(
         rels: cx.rels,
         followed: &cx.opts.followed,
         stacked: false,
+        east: false,
         whole: false,
     };
     let stack = table_text_stack(cx.pres, cx.level);

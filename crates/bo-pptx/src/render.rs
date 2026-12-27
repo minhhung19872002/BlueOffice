@@ -5,6 +5,7 @@ use crate::inherit::{
     TextStyleStack,
 };
 use crate::text_layout::{draw_text, draw_text_fx, text_turn, turn_matrix, turned_body, TextEnv};
+use crate::text_pose::text_pose;
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
@@ -1794,12 +1795,7 @@ fn draw_node(
                 if let Some(tb) = &s.text {
                     // Text follows the shape rotation but is never mirrored: a vertical
                     // flip turns it upside down, a horizontal flip leaves it as is.
-                    let text_rot = x.rot.unwrap_or(0)
-                        + if x.flip_v == Some(true) {
-                            10_800_000
-                        } else {
-                            0
-                        };
+                    let text_rot = text_rotation(Some(&x));
                     let text_aff = frame
                         .aff
                         .then(Aff::translate(r.0, r.1))
@@ -1816,7 +1812,8 @@ fn draw_node(
                         None => text_aff,
                     };
                     let size = (r.2, r.3);
-                    draw_shape_text(cx, &ch, tb, (&geom, size), text_aff, fonts, images, out);
+                    let of = (&geom, size, text_rot);
+                    draw_shape_text(cx, &ch, tb, of, text_aff, fonts, images, out);
                 }
             }
             if let Some(rf) = &reflection {
@@ -1978,21 +1975,37 @@ fn draw_ink(
     true
 }
 
+/// How far the text turns with its shape, 60,000ths of a degree (§20.1.7.6 xfrm).
+pub fn text_rotation(x: Option<&bo_model::slide::Xfrm>) -> i32 {
+    x.map_or(0, |x| {
+        let flipped = if x.flip_v == Some(true) {
+            10_800_000
+        } else {
+            0
+        };
+        x.rot.unwrap_or(0) + flipped
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_shape_text(
     cx: &Ctx<'_>,
     ch: &[&bo_model::slide::Shape],
     tb: &TextBody,
-    (geom, (w, h)): (&Evaluated, (f64, f64)),
+    (geom, shape, rot): (&Evaluated, (f64, f64), i32),
     aff: Aff,
     fonts: &mut FontManager,
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
     let bp = effective_body(ch);
+    // §21.1.2.1.1 bodyPr@rot, @upright: the box of the text against the shape.
+    let pose = text_pose(&bp, rot);
+    let (w, h) = pose.size(shape);
+    let aff = pose.matrix(shape).map_or(aff, |m| aff.then(Aff(m)));
     // §21.1.2.1.1 bodyPr@vert: laid out in the box turned with the text.
     let turn = text_turn(&bp);
-    let (rect, bp) = turned_body(&bp, geom.text_rect, (w, h));
+    let (rect, bp) = turned_body(&bp, pose.rect(geom.text_rect, shape), (w, h));
     let aff = aff.then_turn(turn, (w, h));
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
@@ -2012,10 +2025,10 @@ fn draw_shape_text(
         rels: cx.rels,
         followed: &cx.opts.followed,
         stacked: false,
+        east: false,
         whole: warp.is_some() || solid.is_some(),
     };
     let mut cmds = Vec::new();
-    // Text rotation follows the shape unless bodyPr@upright is set.
     let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
     bullet_pictures(cx, &mut cmds, images);
     let whole = env.whole;
@@ -2079,7 +2092,8 @@ fn draw_shape_text(
 /// Caret geometry of a slide shape's text laid out in a `w × h` box (local
 /// points, origin at the box's top-left corner, before rotation) — exactly as
 /// [`render_slide`] draws it (§21.1.2 text body, inherited styles and body properties).
-/// Turned text ([`text_turn`]) is measured in the box turned with it, `h` wide and `w` high.
+/// Turned text ([`text_turn`]) is measured in the box turned with it, `h` wide and `w` high;
+/// the box itself lies in the shape as [`text_pose`] says.
 pub fn shape_text_geometry(
     pres: &Presentation,
     slide: usize,
@@ -2095,7 +2109,13 @@ pub fn shape_text_geometry(
     let props = effective_props(&ch);
     let mut warnings = Vec::new();
     let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
-    let (rect, bp) = turned_body(&effective_body(&ch), geom.text_rect, (w, h));
+    let bp = effective_body(&ch);
+    let pose = text_pose(
+        &bp,
+        text_rotation(crate::inherit::effective_xfrm(&ch).as_ref()),
+    );
+    let rect = pose.rect(geom.text_rect, (w, h));
+    let (rect, bp) = turned_body(&bp, rect, pose.size((w, h)));
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
     let env = TextEnv {
@@ -2111,6 +2131,7 @@ pub fn shape_text_geometry(
         rels: &[],
         followed: &[],
         stacked: false,
+        east: false,
         whole: false,
     };
     Some(crate::text_layout::text_geometry(
@@ -2375,6 +2396,7 @@ fn draw_chart_frame(
         rels: cx.rels,
         followed: &cx.opts.followed,
         stacked: false,
+        east: false,
         whole: false,
     };
     let stack = TextStyleStack::default();
@@ -2616,6 +2638,7 @@ pub fn notes_text(
         rels: &notes.info.rels,
         followed: &[],
         stacked: false,
+        east: false,
         whole: false,
     };
     let rect = [0.0, 0.0, width.max(1.0), 1.0e7];

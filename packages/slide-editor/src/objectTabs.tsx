@@ -322,7 +322,7 @@ export function pictureTab(
       arrangeGroup(c, 'pictureArrange', true),
       sizeGroup(c, 'pictureSize', o, [
         {
-          ...item('picture.cropOnSlide', t('pictureTools.crop'), null, o.cropping),
+          ...item('picture.cropOnSlide', t('pictureTools.crop'), null, 'large', o.cropping),
           iconName: 'doc.crop',
           menu: [entry('picture.customCrop', 'pictureTools.customCrop')],
           menuContent: (close) => <CropMenu c={c} send={send} close={close} />,

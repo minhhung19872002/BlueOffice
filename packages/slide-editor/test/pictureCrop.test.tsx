@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { SlideCommand, SlideEditResult } from '@blueoffice/platform';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createRef, type RefObject } from 'react';
+import { type MutableRefObject } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CropOverlay, dragCrop, intoPicture, type Crop } from '../src/cropOverlay';
 import { CropMenu } from '../src/pictureMenus';
@@ -56,7 +56,7 @@ const show = () => {
     return Promise.resolve((answers[cmd.cmd] ?? {}) as SlideEditResult);
   });
   const onExit = vi.fn();
-  const leaveRef = createRef<(() => void) | null>() as RefObject<(() => void) | null>;
+  const leaveRef: MutableRefObject<(() => void) | null> = { current: null };
   render(
     <CropOverlay
       scale={2}
@@ -76,6 +76,18 @@ describe('cropping on the slide', () => {
     // 90 pt are 90 % of the picture: 200 px wide, 20 px of them left of the frame.
     expect(o.style.width).toBe('200px');
     expect(o.style.left).toBe('180px');
+  });
+
+  it('moves the edge whose handle is dragged', async () => {
+    const { sent } = show();
+    const o = await screen.findByTestId('crop-overlay');
+    const handle = screen.getByRole('button', { name: 's' });
+    fireEvent.pointerDown(handle, { button: 0, clientX: 0, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 5, clientY: 88, pointerId: 1 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    fireEvent.keyDown(o, { key: 'Escape' });
+    // 12 of 120 px.
+    expect(sent.at(-1)).toEqual({ cmd: 'pictureCrop', crop: [10_000, 0, 0, 10_000] });
   });
 
   it('crops once, when it ends', async () => {

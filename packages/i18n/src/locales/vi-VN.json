@@ -702,6 +702,7 @@
       "recoverUnsaved": "Khôi phục tài liệu chưa lưu",
       "open": "Mở tệp",
       "openSample": "Tài liệu mẫu",
+      "close": "Đóng",
       "exportPdf": "Xuất PDF",
       "print": "In",
       "new": "Mới",
@@ -5960,7 +5961,8 @@
     "failed": "Không kiểm tra được cập nhật: {{message}}",
     "notConfigured": "Bản cài đặt này chưa được cấu hình máy chủ cập nhật.",
     "disabled": "Bản này không có cập nhật tự động.",
-    "installFailed": "Không cài được bản cập nhật: {{message}}"
+    "installFailed": "Không cài được bản cập nhật: {{message}}",
+    "postponed": "Chưa cài bản cập nhật: một cửa sổ còn thay đổi chưa lưu vẫn mở."
   },
   "spell": {
     "title": "Chính tả",
@@ -22858,6 +22860,7 @@
     "format": "&Kiểu số:"
   },
   "unsaved": {
+    "endSession": "Tài liệu có thay đổi chưa lưu.",
     "title": "Thay đổi chưa lưu",
     "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
     "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",

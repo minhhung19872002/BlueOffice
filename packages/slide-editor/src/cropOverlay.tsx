@@ -11,7 +11,7 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-  type RefObject,
+  type MutableRefObject,
 } from 'react';
 import styles from './cropOverlay.module.css';
 
@@ -76,7 +76,7 @@ export interface CropOverlayProps {
   run: (cmd: SlideCommand) => Promise<SlideEditResult | null>;
   onExit: () => void;
   /** Ends the cropping from outside (the Crop button), keeping it. */
-  leaveRef: RefObject<(() => void) | null>;
+  leaveRef: MutableRefObject<(() => void) | null>;
   labels: { overlay: string; handle: (h: CropHandle) => string };
 }
 
@@ -163,10 +163,13 @@ export function CropOverlay({ scale, run, onExit, leaveRef, labels }: CropOverla
     h: (frame.h * scale) / Math.max(LEAST, 1 - was[1] - was[3]),
   };
   const [flipX, flipY] = loaded.flip;
-  const start = (handle: CropHandle | 'move') => (e: ReactPointerEvent<HTMLElement>) => {
+  /** On the frame; a handle inside it names itself. */
+  const start = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const on = e.target as HTMLElement;
+    on.setPointerCapture?.(e.pointerId);
+    const handle = (on.dataset.handle as CropHandle | undefined) ?? 'move';
     drag.current = { x: e.clientX, y: e.clientY, from: crop, handle };
   };
   const move = (e: ReactPointerEvent<HTMLElement>) => {
@@ -178,12 +181,6 @@ export function CropOverlay({ scale, run, onExit, leaveRef, labels }: CropOverla
   const end = () => {
     drag.current = null;
   };
-  const drags = (handle: CropHandle | 'move') => ({
-    onPointerDown: start(handle),
-    onPointerMove: move,
-    onPointerUp: end,
-    onPointerCancel: end,
-  });
   const nudge = (handle: CropHandle | 'move') => (e: ReactKeyboardEvent) => {
     const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
       e.key
@@ -238,7 +235,14 @@ export function CropOverlay({ scale, run, onExit, leaveRef, labels }: CropOverla
       >
         <img src={`data:image/png;base64,${loaded.image}`} alt="" draggable={false} />
         <div className={styles.shade} style={{ clipPath: outside(crop) }} />
-        <div className={styles.frame} style={inner} {...drags('move')}>
+        <div
+          className={styles.frame}
+          style={inner}
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerCancel={end}
+        >
           {HANDLES.map(([h]) => (
             <button
               key={h}
@@ -246,7 +250,6 @@ export function CropOverlay({ scale, run, onExit, leaveRef, labels }: CropOverla
               className={styles.handle}
               data-handle={h}
               aria-label={labels.handle(h)}
-              {...drags(h)}
               onKeyDown={nudge(h)}
             />
           ))}

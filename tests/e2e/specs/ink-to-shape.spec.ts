@@ -98,7 +98,7 @@ test('rough ink becomes a rectangle and a circle', async ({ page }) => {
   await expect(page.locator('[data-command="draw.inkToText"]').first()).toBeDisabled();
   await expect(page.locator('[data-command="draw.inkToMath"]').first()).toBeDisabled();
 
-  await page.locator('[data-command="draw.pen"]').first().click();
+  await page.locator('[data-pen="1"]').click();
   await expect(page.getByTestId('draw-layer')).toBeVisible();
   await scribble(page, rect(0.1, 0.55, 0.3, 0.25));
   await scribble(page, circle(0.7, 0.68, 0.1));

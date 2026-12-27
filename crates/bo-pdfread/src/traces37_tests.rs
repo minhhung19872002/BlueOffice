@@ -83,7 +83,7 @@ type Case = (&'static str, &'static [&'static str], fn(&mut PdfDocument));
 
 const CASES: [Case; 9] = [
     ("page", &["PAGESECRET"], |d| {
-        d.delete_pages(&[1]).expect("page")
+        d.delete_pages(&[1]).expect("page");
     }),
     ("comment", &["NOTESECRET"], |d| {
         let a = d.annotations();
@@ -207,6 +207,9 @@ fn a_typeface_left_out_comes_back_with_the_text_that_needs_it() {
         contents: "Ầ".into(),
     })
     .expect("text box");
+    let a = d.annotations();
+    let a = a.iter().find(|a| a.contents == "Ầ").expect("box");
+    d.set_annotation_contents(a, "Ầ").expect("written");
     let out = open(d.save().expect("saves"));
     let faces = out.doc.objects.values().filter(|o| {
         o.as_dict()
@@ -226,5 +229,5 @@ fn properties_in_metadata_are_replaced_or_taken_out() {
         with_property(x, "pdf:Keywords", "", ""),
         "<a  n=\"1\"><dc:title>\n<b>T</b></dc:title><dc:title/><dc:titles>s</dc:titles></a>"
     );
-    assert_eq!(with_property("<dc:title", "dc:title", "", ""), "<dc:title");
+    assert_eq!(with_property("<a/><dc:title", "dc:title", "", ""), "<a/>");
 }

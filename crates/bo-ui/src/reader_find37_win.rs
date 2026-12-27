@@ -27,7 +27,7 @@ impl ReaderWindow {
 
     /// The place a search went to is on a hidden layer: ask whether to show it.
     pub(crate) fn ask_veiled37(&mut self) {
-        let at = self.view().and_then(|v| v.selection());
+        let at = self.view().and_then(crate::ReaderView::selection);
         let Some(at) = at.filter(|s| self.veil37(*s).is_some()) else {
             return;
         };

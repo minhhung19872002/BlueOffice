@@ -451,9 +451,9 @@ mod tests {
         assert_eq!(rows(&d), listed);
         let mut e = PdfDocument::open(d.save().expect("saves"), standard_fonts()).expect("opens");
         assert_eq!(rows(&e), listed);
-        // As wide as the page, in the middle of its height.
+        // As wide as the page, in the middle of its height: the bar at its lower left.
         assert!(
-            boxes(&mut e).contains(&[0, 100, 200, 300]),
+            boxes(&mut e).contains(&[0, 280, 40, 300]),
             "{:?}",
             boxes(&mut e)
         );

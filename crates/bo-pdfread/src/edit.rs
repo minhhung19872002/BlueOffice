@@ -130,6 +130,8 @@ pub(crate) struct EditState {
     pub gone_parts: HashSet<ObjectId>,
     /// Something of the file was taken out or replaced since the last save.
     pub lost: bool,
+    /// Of it, something a page showed: pictures of the pages in the file may show it.
+    pub seen: bool,
     /// Objects made since the last save.
     pub fresh: HashSet<ObjectId>,
     /// Objects the file does not have since it was written anew: nothing referred to them.
@@ -1037,7 +1039,7 @@ impl PdfDocument {
     /// missing from the new file too.
     fn sound_doc(&self) -> Result<Document, String> {
         let mut d = self.clean_doc();
-        if self.edit.lost {
+        if self.edit.seen {
             self.drop_thumbs(&mut d);
         }
         self.fault().map_or(Ok(d), |e| Err(e.to_owned()))
@@ -1065,6 +1067,7 @@ impl PdfDocument {
         self.changed.clear();
         self.edit.structural = false;
         self.edit.lost = false;
+        self.edit.seen = false;
         self.edit.fresh.clear();
         self.edit.counted += std::mem::take(&mut self.edit.edits);
         // What a saved redaction took out cannot come back into the file.

@@ -52,6 +52,23 @@ fn loses(was: &Object, now: &Object, fresh: &HashSet<ObjectId>, deep: usize) -> 
     }
 }
 
+/// The same for what is seen on a page: its content, its comments and fields.
+fn shown_loses(was: &Object, now: &Object, fresh: &HashSet<ObjectId>) -> bool {
+    match (was, now) {
+        (Object::Dictionary(a), Object::Dictionary(b)) if a.has_type(b"Page") => {
+            [b"Contents".as_slice(), b"Annots"].iter().any(|k| {
+                let entry = |d: &Dictionary| d.get(k).cloned().unwrap_or(Object::Null);
+                loses(&entry(a), &entry(b), fresh, DEPTH)
+            })
+        }
+        (Object::Dictionary(a), _) => a.has(b"Rect") && loses(was, now, fresh, DEPTH),
+        (Object::Stream(a), _) => !a.dict.has_type(b"Metadata") && loses(was, now, fresh, DEPTH),
+        // A list of comments or of contents.
+        (Object::Array(_), _) => loses(was, now, fresh, DEPTH),
+        _ => false,
+    }
+}
+
 /// Every object `o` refers to.
 fn refs(o: &Object, out: &mut Vec<ObjectId>) {
     match o {
@@ -69,16 +86,16 @@ impl PdfDocument {
         let e = &mut self.edit;
         e.fresh
             .extend(step.before.iter().filter(|b| b.1.is_none()).map(|b| b.0));
-        if e.lost {
-            return;
+        for (id, was) in &step.before {
+            let Some(was) = was.as_ref().filter(|_| !e.fresh.contains(id)) else {
+                continue;
+            };
+            let now = self.doc.objects.get(id).unwrap_or(&Object::Null);
+            if !e.lost {
+                e.lost = loses(was, now, &e.fresh, DEPTH);
+            }
+            e.seen = e.seen || shown_loses(was, now, &e.fresh);
         }
-        e.lost = step.before.iter().any(|(id, was)| {
-            !e.fresh.contains(id)
-                && was.as_ref().is_some_and(|was| {
-                    let now = self.doc.objects.get(id).unwrap_or(&Object::Null);
-                    loses(was, now, &e.fresh, DEPTH)
-                })
-        });
     }
 
     /// Whether the next save writes the file anew because something was taken out of it.

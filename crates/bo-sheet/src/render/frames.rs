@@ -18,6 +18,8 @@ const LINE: f64 = 0.75;
 const TEXT: f32 = 11.0;
 /// From the frame to its content.
 const PAD: f64 = 6.75;
+/// Room kept in the header of a slicer for its two buttons, which are not printed.
+const HEAD_BUTTONS: f64 = 36.0;
 /// Between two buttons.
 const GAP: f64 = 2.25;
 /// Scroll bar of a slicer and the space before it.
@@ -255,7 +257,7 @@ impl Renderer<'_> {
         });
     }
 
-    /// `text`, shortened with dots to `room`.
+    /// `text`, shortened with dots to `room`; where three dots do not fit, fewer of them.
     fn shortened(&mut self, face: FaceId, text: &str, size: f32, room: f64) -> String {
         if self.measure(face, text, size) <= room {
             return text.to_owned();
@@ -265,6 +267,11 @@ impl Renderer<'_> {
             let s = format!("{out}...");
             if self.measure(face, &s, size) <= room {
                 return s;
+            }
+        }
+        for s in ["..", "."] {
+            if self.measure(face, s, size) <= room {
+                return s.to_owned();
             }
         }
         String::new()
@@ -404,7 +411,7 @@ impl Renderer<'_> {
             if let Some(c) = look.header {
                 self.fill_rect(Rect { x, y, w, h: head }, c);
             }
-            let caption = self.shortened(bold, &s.caption, TEXT, w - 2.0 * PAD);
+            let caption = self.shortened(bold, &s.caption, TEXT, w - 2.0 * PAD - HEAD_BUTTONS);
             self.emit_text(bold, &caption, TEXT, x + PAD, y + 13.6, look.caption);
             self.line(x + PAD, y + head, x + w - PAD, y + head, LINE, look.rule);
             top = y + 24.0;
@@ -461,7 +468,12 @@ impl Renderer<'_> {
                     c,
                 );
             }
-            let label = self.shortened(face, &item.label, TEXT, cell - 2.0 * PAD);
+            // A whole text may come nearer to the edge than a shortened one.
+            let label = if self.measure(face, &item.label, TEXT) <= cell - 9.5 {
+                item.label.clone()
+            } else {
+                self.shortened(face, &item.label, TEXT, cell - 10.5)
+            };
             let base = y + high / 2.0 + 0.35 * f64::from(TEXT);
             self.emit_text(face, &label, TEXT, x + PAD, base, b.text);
         }
@@ -755,6 +767,11 @@ mod tests {
 
     /// Region and channel of four rows, both columns with a slicer: North only, Phone left out.
     fn sliced(style: &str) -> Vec<Command> {
+        sliced_in(style, None)
+    }
+
+    /// The same with frames `width` points wide and the name of the column as caption.
+    fn sliced_in(style: &str, width: Option<f64>) -> Vec<Command> {
         let mut ws = Worksheet::new("S");
         for (r, row) in [
             ["Region", "Channel"],
@@ -784,7 +801,10 @@ mod tests {
         });
         for (column, keep, at) in [(1, vec!["North"], 3), (2, vec!["Online", "Shop"], 6)] {
             ws.slicers.push(Slicer {
-                caption: format!("Caption {column}"),
+                caption: match width {
+                    Some(_) => ["Region", "Channel"][column as usize - 1].into(),
+                    None => format!("Caption {column}"),
+                },
                 source: SlicerSource::Table {
                     table_id: 1,
                     column,
@@ -792,7 +812,9 @@ mod tests {
                 },
                 style: Some(style.into()),
                 from: CellRef::new(0, at),
-                to: Some(CellRef::new(10, at + 2)),
+                to: Some(CellRef::new(10, at + if width.is_some() { 1 } else { 2 })),
+                // A column is 48 pt wide.
+                offsets: width.map(|w| [0, 0, ((w - 48.0) * 12_700.0) as i64, 0]),
                 ..Slicer::default()
             });
         }
@@ -817,6 +839,31 @@ mod tests {
             &mut fonts,
         )
         .commands
+    }
+
+    // Slicers from 50 to 168 pt wide in steps of two: the caption leaves 36 pt for the buttons of
+    // the header, the texts of the items may come nearer to the edge.
+    #[test]
+    fn names_are_shortened_as_measured() {
+        let texts = |w: f64| -> Vec<String> {
+            sliced_in("SlicerStyleLight1", Some(w))
+                .into_iter()
+                .filter_map(|c| match c {
+                    Command::Glyphs { text, .. } => Some(text),
+                    _ => None,
+                })
+                .collect()
+        };
+        for (w, caption) in [
+            (54.0, "."),
+            (66.0, "R..."),
+            (78.0, "Reg..."),
+            (82.0, "Region"),
+        ] {
+            let all = texts(w);
+            assert!(all.iter().any(|t| t == caption), "{w}: {all:?}");
+            assert!(all.iter().any(|t| t == "Online"), "{w}: {all:?}");
+        }
     }
 
     // Exports of SlicerStyleLight1 and Dark1: fill and text of every state, a button 18.5 pt high

@@ -461,6 +461,10 @@ fn paint(
     line: Option<(Rgba, f64)>,
     out: &mut Vec<Command>,
 ) {
+    if let (Some(flat), None) = (fill.flat(c), line) {
+        out.push(rect(x, y, w, h, flat));
+        return;
+    }
     let segs = box_path([x, y, w, h]);
     fill.draw(segs, [x, y, x + w, y + h], c, line, out);
 }

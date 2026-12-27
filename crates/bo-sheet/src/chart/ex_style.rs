@@ -127,7 +127,7 @@ impl ExFill {
     }
 
     /// The one colour of the fill on a part of colour `own`.
-    fn flat(&self, own: Rgba) -> Option<Rgba> {
+    pub(crate) fn flat(&self, own: Rgba) -> Option<Rgba> {
         match self {
             ExFill::Solid(c) => Some(c.on(own)),
             _ => None,

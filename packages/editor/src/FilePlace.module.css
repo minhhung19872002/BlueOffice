@@ -1,0 +1,48 @@
+.place {
+  margin-bottom: 32px;
+}
+
+.place h2 {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+  font-family: var(--bo-font-display, inherit);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 30px;
+  color: var(--bo-app-accent-text, inherit);
+}
+
+.place p {
+  margin: 0 0 14px;
+  overflow-wrap: anywhere;
+  color: var(--bo-text-muted);
+}
+
+.place div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.place button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  font: inherit;
+  color: inherit;
+  background: var(--bo-surface, #fff);
+  border: 1px solid var(--bo-border-strong, #8f99a8);
+  cursor: pointer;
+}
+
+.place button:hover {
+  background: var(--bo-hover, #eef2f8);
+}
+
+.place button:focus-visible {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+  outline-offset: 1px;
+}

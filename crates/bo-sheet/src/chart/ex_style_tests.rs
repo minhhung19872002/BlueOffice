@@ -125,7 +125,7 @@ fn a_funnel_leaves_negative_values_out() {
         ..PartStyle::default()
     };
     let (cmds, texts) = drawn(&chart(ChartKind::Funnel, &[34.0, -12.0, 41.0], style));
-    let bars = |c: &&Command| matches!(c, Command::Path { fill: Some(Paint::Solid { color }), .. } if *color == ACCENT);
+    let bars = |c: &&Command| matches!(c, Command::FillRect { color, .. } if *color == ACCENT);
     assert_eq!(cmds.iter().filter(bars).count(), 2);
     let texts: Vec<&str> = texts.iter().map(|t| t.0.as_str()).collect();
     assert!(texts.contains(&"N1") && texts.contains(&"41"));
@@ -276,11 +276,22 @@ fn the_axis_line_is_below_negative_values() {
     c.format.part_style = None;
     c.format.data_labels = None;
     let (cmds, _) = drawn(&c);
-    let lowest = |c: &Command| match c {
-        Command::Line { y1, y2, .. } => Some(y1.max(*y2)),
-        _ => None,
-    };
-    let bottom = cmds.iter().filter_map(lowest).fold(0.0_f32, f32::max);
-    let on_it = |c: &&Command| matches!(c, Command::Line { x1, x2, y1, .. } if (*y1 - bottom).abs() < 0.01 && x2 - x1 > 200.0);
-    assert_eq!(cmds.iter().filter(on_it).count(), 1);
+    // The long lines inside the chart: those of the grid, then the axis.
+    let across: Vec<f32> = cmds
+        .iter()
+        .filter_map(|c| match c {
+            Command::Line { x1, x2, y1, y2, .. }
+                if y1 == y2 && (x2 - x1).abs() > 200.0 && (1.0..210.0).contains(y1) =>
+            {
+                Some(*y1)
+            }
+            _ => None,
+        })
+        .collect();
+    let lowest = across.iter().copied().fold(0.0_f32, f32::max);
+    assert!(across.len() > 2, "{across:?}");
+    assert!(
+        (across[across.len() - 1] - lowest).abs() < 0.01,
+        "{across:?}"
+    );
 }

@@ -304,6 +304,35 @@
   margin: 0 0 12px;
 }
 
+.recoveryBar {
+  flex: none;
+  background: var(--bo-warning-bg, #fff4ce);
+  color: var(--bo-warning-text, #4a3800);
+  border-bottom: 1px solid var(--bo-border);
+}
+
+.recoveryBar > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 4px 16px;
+}
+
+.recoveryBar span {
+  overflow-wrap: anywhere;
+}
+
+.recoveryBar button {
+  min-height: 24px;
+  padding: 2px 10px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
 .recoveryCopy + .recoveryCopy {
   margin-top: 12px;
   padding-top: 12px;
@@ -467,33 +496,6 @@
   border: 1px solid var(--bo-border);
 }
 
-.palette {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.paletteRow {
-  display: flex;
-  gap: 4px;
-}
-
-.swatch {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid rgb(0 0 0 / 18%);
-  border-radius: 4px;
-  cursor: pointer;
-}
-
-.swatch[aria-pressed='true'] {
-  outline: 2px solid var(--bo-accent);
-  outline-offset: 1px;
-}
-
-.paletteWide,
-.customColor button,
 .menu button,
 .dialogButton,
 .dialogPrimary,
@@ -513,20 +515,6 @@
   color: var(--bo-brand-contrast);
 }
 
-.customColor {
-  display: flex;
-  gap: 4px;
-}
-
-.customColor input {
-  width: 90px;
-  padding: 3px 6px;
-  border: 1px solid var(--bo-border);
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-}
-
 .menu {
   display: flex;
   flex-direction: column;
@@ -537,6 +525,32 @@
 .menu button {
   text-align: left;
   border-color: transparent;
+}
+
+.menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Borders ▾: a drawing of each line beside its name. */
+.borderMenu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 2px 12px 2px 6px;
+}
+
+.borderMenu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.borderMenu hr {
+  width: calc(100% - 30px);
+  margin: 2px 0 2px 30px;
+  border: 0;
+  border-top: 1px solid var(--bo-border);
 }
 
 /* Borders and Shading (paragraphs): settings, line choices, preview with edge toggles. */
@@ -597,46 +611,6 @@
   border-radius: 4px;
   background: transparent;
   color: inherit;
-}
-
-.effectsGrid {
-  display: grid;
-  grid-template-columns: repeat(6, 32px);
-  gap: 4px;
-  padding: 4px;
-}
-
-.effectsGrid button {
-  min-width: 32px;
-  min-height: 32px;
-  text-align: center;
-}
-
-.effectsSample {
-  font:
-    700 20px/1 Georgia,
-    serif;
-}
-
-.effectsRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 0 4px 4px;
-}
-
-.effectsRow button {
-  min-width: 24px;
-  min-height: 24px;
-}
-
-.effectsSwatch {
-  display: inline-block;
-  width: 16px;
-  height: 16px;
-  border: 1px solid var(--bo-border);
-  border-radius: 2px;
-  vertical-align: middle;
 }
 
 .underlineSample {
@@ -762,7 +736,7 @@
   justify-content: space-between;
   gap: 4px;
   box-sizing: border-box;
-  min-width: 100px;
+  min-width: 92px;
   height: 24px;
   padding: 0 4px;
   border: 1px solid var(--bo-border);
@@ -774,6 +748,30 @@
   align-items: center;
   gap: 8px;
   min-height: 24px;
+}
+
+.penPresets {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+}
+
+.penPresets button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.penPresets button:hover,
+.penPresets button:focus-visible {
+  border-color: var(--bo-app-accent);
+  background: var(--bo-hover);
 }
 
 .penCaption {
@@ -850,6 +848,28 @@
   gap: 4px;
   min-height: 24px;
   white-space: nowrap;
+}
+
+/* The check boxes of the ribbon (Ruler, Gridlines): an outline and a tick, no fill. */
+.lookOptions input {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  appearance: none;
+  border: 1px solid currentColor;
+  background: var(--bo-surface);
+}
+
+.lookOptions input:checked::before {
+  content: '';
+  width: 7px;
+  height: 3px;
+  border: solid currentColor;
+  border-width: 0 0 1.5px 1.5px;
+  transform: translateY(-1px) rotate(-45deg);
 }
 
 .tabStops {
@@ -943,6 +963,11 @@
 
 .layoutField > span:first-child {
   min-width: 44px;
+}
+
+/* In a narrow window the icons say it alone; the boxes keep their names for screen readers. */
+[data-level='compact'] .layoutField > span:not(.layoutBox) {
+  display: none;
 }
 
 /* One box: the number, its unit, and the arrows at the right edge. */
@@ -1042,26 +1067,46 @@
 
 .library {
   display: grid;
-  grid-template-columns: repeat(3, 64px);
+  grid-template-columns: repeat(3, 76px);
   gap: 6px;
-  padding: 4px;
+  padding: 4px 10px 8px;
 }
 
-.libraryTile {
+/* Change List Level: the nine levels in a row. */
+.menu .listLevels {
+  display: flex;
+  padding: 0 10px 4px;
+}
+
+.menu .listLevels button {
+  flex: 1;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  text-align: center;
+}
+
+.menu .listLevels button[aria-checked='true'] {
+  background: var(--bo-hover);
+  font-weight: 600;
+}
+
+.menu .libraryTile {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  min-height: 64px;
+  gap: 6px;
+  min-height: 68px;
   padding: 6px;
+  overflow: hidden;
   border: 1px solid var(--bo-border);
   border-radius: 4px;
   background: var(--bo-surface);
   color: var(--bo-text);
 }
 
-.libraryTile:hover,
-.libraryTile:focus-visible {
+.menu .libraryTile:hover,
+.menu .libraryTile:focus-visible {
   border-color: var(--bo-app-accent);
 }
 
@@ -1070,6 +1115,14 @@
   align-items: center;
   gap: 4px;
   font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* A bullet by itself. */
+.libraryMark {
+  margin: auto;
+  font-size: 20px;
   line-height: 1;
 }
 
@@ -1472,4 +1525,8 @@
   border-radius: 4px;
   font-size: 12px;
   cursor: pointer;
+}
+
+.underlineColors {
+  padding: 2px 6px 6px;
 }

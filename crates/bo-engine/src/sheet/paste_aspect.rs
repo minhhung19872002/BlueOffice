@@ -5,8 +5,9 @@
 use super::cmd::{Clip, Recalc, Rng};
 use super::SheetEngine;
 use crate::{EngineError, Result};
-use bo_model::sheet::{Cell, CellRange, CellRef, CellValue, Formula, Workbook, MAX_COLS, MAX_ROWS};
-use bo_sheet::validation::{cut_rules, origin, rebase};
+use bo_model::sheet::{
+    Cell, CellRange, CellRef, CellValue, ColInfo, Formula, Workbook, MAX_COLS, MAX_ROWS,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -38,6 +39,17 @@ fn target_of(
     } else {
         (clip.range.rows(), clip.range.cols())
     };
+    // A row or column of the selection alone stands for the block's height or width.
+    let selected = selected.map(|t| {
+        let last = |first: u32, n: u32, size: u32| first + if n == 1 { size } else { n } - 1;
+        CellRange::new(
+            t.first,
+            CellRef::new(
+                last(t.first.row, t.rows(), h),
+                last(t.first.col, t.cols(), w),
+            ),
+        )
+    });
     let fits = |t: &CellRange| {
         t.first == at && t.rows().is_multiple_of(h) && t.cols().is_multiple_of(w) && !clip.cut
     };
@@ -68,68 +80,6 @@ fn blocks(target: CellRange, h: u32, w: u32) -> Vec<CellRef> {
                 .map(move |c| CellRef::new(r, c))
         })
         .collect()
-}
-
-/// `r` of the copied range, in the block at `top`.
-fn moved(clip: CellRange, r: CellRange, top: CellRef, transpose: bool) -> CellRange {
-    let cell = |c: CellRef| {
-        let (dr, dc) = (c.row - clip.first.row, c.col - clip.first.col);
-        let (dr, dc) = if transpose { (dc, dr) } else { (dr, dc) };
-        CellRef::new(top.row + dr, top.col + dc)
-    };
-    CellRange::new(cell(r.first), cell(r.last))
-}
-
-fn common(a: CellRange, b: CellRange) -> Option<CellRange> {
-    let first = CellRef::new(a.first.row.max(b.first.row), a.first.col.max(b.first.col));
-    let last = CellRef::new(a.last.row.min(b.last.row), a.last.col.min(b.last.col));
-    (first.row <= last.row && first.col <= last.col).then(|| CellRange::new(first, last))
-}
-
-/// Gives `target` the validation rules of the copied cells, and only those.
-pub(super) fn paste_validation(
-    wb: &mut Workbook,
-    sheet: usize,
-    clip: &Clip,
-    target: CellRange,
-    (h, w): (u32, u32),
-    transpose: bool,
-) {
-    let Some(source) = wb.sheets.get(clip.sheet) else {
-        return;
-    };
-    let mut new = Vec::new();
-    for dv in &source.data_validations {
-        let parts: Vec<CellRange> = dv
-            .sqref
-            .iter()
-            .filter_map(|r| common(*r, clip.range))
-            .collect();
-        if parts.is_empty() {
-            continue;
-        }
-        let was = origin(dv);
-        let first = parts[0].first;
-        for top in blocks(target, h, w) {
-            let mut dv = dv.clone();
-            dv.sqref = parts
-                .iter()
-                .map(|p| moved(clip.range, *p, top, transpose))
-                .collect();
-            // The first cell keeps its place in the rule; the others follow it.
-            let at_first = moved(clip.range, CellRange::new(first, first), top, transpose).first;
-            for f in [&mut dv.formula1, &mut dv.formula2].into_iter().flatten() {
-                let here = rebase(f, was, (first.row, first.col));
-                *f = rebase(&here, (first.row, first.col), (at_first.row, at_first.col));
-            }
-            new.push(dv);
-        }
-    }
-    let Some(ws) = wb.sheets.get_mut(sheet) else {
-        return;
-    };
-    cut_rules(ws, &[target]);
-    ws.data_validations.extend(new);
 }
 
 impl SheetEngine {
@@ -167,7 +117,9 @@ impl SheetEngine {
                     false,
                 ),
                 PasteAspect::Validation => {
-                    paste_validation(wb, sheet, &clip, target, (h, w), transpose);
+                    for rules in clip.rules_for(sheet, target, transpose, false) {
+                        rules.validation(wb);
+                    }
                 }
                 PasteAspect::NumberFormats => {
                     paste_number_formats(wb, sheet, &clip, target, (h, w), transpose);
@@ -182,15 +134,29 @@ impl SheetEngine {
     /// Every column of the target takes the width of the copied one, the standard width too.
     fn paste_widths(&mut self, sheet: usize, clip: &Clip, target: CellRange) -> Result<Value> {
         let n = clip.range.cols();
-        let g = self.geometry(clip.sheet)?;
-        let widths: Vec<f64> = (0..n)
-            .map(|c| g.col_width(clip.range.first.col + c))
+        let from = self.sheet(clip.sheet)?;
+        // Columns without a width of their own have the standard one of their sheet.
+        let standard = |ws: &bo_model::sheet::Worksheet| {
+            (ws.format.default_col_width, ws.format.base_col_width)
+        };
+        let width = (standard(from) != standard(self.sheet(sheet)?))
+            .then_some(from.format.default_col_width)
+            .flatten();
+        let widths: Vec<ColInfo> = (0..n)
+            .map(|c| {
+                let c = clip.source(0, c).col;
+                let own = from.cols.iter().find(|x| x.min <= c && c <= x.max);
+                let own = own.cloned().unwrap_or_default();
+                ColInfo {
+                    width: own.width.or(width),
+                    ..own
+                }
+            })
             .collect();
-        let metrics = self.geometry(sheet)?.metrics;
         self.edit(sheet, Recalc::No, |wb, _| {
             for c in target.first.col..=target.last.col {
-                let pt = widths[((c - target.first.col) % n) as usize];
-                bo_sheet::rowcol::set_col_width(&mut wb.sheets[sheet], &metrics, c, c, pt);
+                let own = &widths[((c - target.first.col) % n) as usize];
+                bo_sheet::line_copy::set_width(&mut wb.sheets[sheet], c, own);
             }
             Ok(json!({ "range": Rng::of(target) }))
         })
@@ -270,7 +236,7 @@ fn link_cells(
     let single = clip.range.first == clip.range.last;
     let ws = &mut wb.sheets[sheet];
     each_cell(target, size, transpose, |(dr, dc), at| {
-        let (row, col) = (clip.range.first.row + dr, clip.range.first.col + dc);
+        let CellRef { row, col } = clip.source(dr, dc);
         let letters = bo_model::sheet::col_to_letters(col);
         let text = if single {
             format!("{prefix}${letters}${}", row + 1)

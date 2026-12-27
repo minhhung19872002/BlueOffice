@@ -20,6 +20,8 @@ use std::sync::atomic::{AtomicI32, AtomicI64, Ordering};
 
 #[path = "reader_cards33_win.rs"]
 mod cards33;
+#[path = "reader_layers36_win.rs"]
+mod layers36;
 
 /// Group bands of the comment list and the separator rule.
 const BAND: Rgba = Rgba(230, 233, 240, 255);
@@ -51,10 +53,19 @@ pub(crate) static UTC_OFFSET: AtomicI32 = AtomicI32::new(0);
 
 /// File types an attachment may be opened as without saving it first (documents and pictures;
 /// programs and scripts are only saved).
-const SAFE_TYPES: [&str; 22] = [
+pub(crate) const SAFE_TYPES: [&str; 22] = [
     "txt", "csv", "tsv", "log", "md", "json", "xml", "png", "jpg", "jpeg", "gif", "bmp", "tif",
     "tiff", "docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "pdf",
 ];
+
+/// What a type of attachment is set to (round 36, `editor_types36`); [`SAFE_TYPES`] not set are
+/// asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Opening36 {
+    Ask,
+    Always,
+    Never,
+}
 
 /// Sort orders of the comment list (the reference's Sort menu).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -122,7 +133,10 @@ pub(crate) enum Hit {
     SendReply,
     /// The box that marks the selected comment (BlueEditor).
     Mark,
+    /// The box of a layer, its name, and the triangle of row `.0` (round 36).
     Layer(usize),
+    LayerName(usize),
+    LayerFold(usize),
     Attachment(usize),
     /// An article thread (round 25).
     Article(usize),
@@ -152,6 +166,8 @@ pub(crate) struct Panels8 {
     pub(crate) rows: Vec<([f32; 4], Hit)>,
     attach_selected: Option<usize>,
     layer_selected: Option<usize>,
+    layers36: layers36::List36,
+    opening36: std::collections::BTreeMap<String, Opening36>,
     search: String,
     pub(crate) search_focus: bool,
     search_box: [f32; 4],
@@ -448,6 +464,20 @@ impl ReaderWindow {
         self.px(v125 / 1.25)
     }
 
+    /// The file selected in the Attachments panel, by its place in the document's list.
+    pub(crate) fn attachment_picked35(&self) -> Option<usize> {
+        self.panels8.attach_selected
+    }
+
+    pub(crate) fn drop_attachment35(&mut self) {
+        self.panels8.attach_selected = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn attachment_row35(&self, i: usize) -> Option<[f32; 4]> {
+        self.panels8.rows.get(i).map(|r| r.0)
+    }
+
     /// Whether the round 8 panels draw `panel`.
     pub(crate) fn panel8(panel: Panel) -> bool {
         matches!(
@@ -457,6 +487,7 @@ impl ReaderWindow {
                 | Panel::Attachments
                 | Panel::Security
                 | Panel::Fields
+                | Panel::Refs
                 | Panel::Articles
         )
     }
@@ -558,7 +589,14 @@ impl ReaderWindow {
         }
     }
 
-    fn tool8(&mut self, p: &mut dyn Painter, id: &'static str, icon: &str, b: [f32; 4], on: bool) {
+    pub(super) fn tool8(
+        &mut self,
+        p: &mut dyn Painter,
+        id: &'static str,
+        icon: &str,
+        b: [f32; 4],
+        on: bool,
+    ) {
         if on && self.panels8.hover == Some(id) {
             p.path(&rounded(b[0], b[1], b[2], b[3], 2.0), Some(BAND), None);
         }
@@ -598,7 +636,7 @@ impl ReaderWindow {
     }
 
     /// The selected navigation icon as the reference draws it (125 %): a tab 56 px high from
-    /// x 15 in the panel's colour, framed left / top / bottom in 199, 204, 217 and open
+    /// x 6 in the panel's colour, framed left / top / bottom in 199, 204, 217 and open
     /// towards the panel.
     pub(crate) fn paint_nav_tab8(&self, p: &mut dyn Painter, r: [f32; 4]) {
         let t = self.nav_tab8(r);
@@ -617,8 +655,8 @@ impl ReaderWindow {
 
     fn nav_tab8(&self, r: [f32; 4]) -> [f32; 4] {
         let cy = r[1] + r[3] / 2.0;
-        let x = self.q(15.0);
-        let top = (cy - self.q(25.0)).round();
+        let x = self.nav_rect[0] + self.q(6.0);
+        let top = (cy - self.q(28.0)).round();
         let right = self.nav_rect[0] + self.nav_rect[2];
         [x, top, right - x, self.q(56.0)]
     }
@@ -642,9 +680,6 @@ impl ReaderWindow {
 
     /// The panel's left edge (1 px, 199, 204, 217) except where the selected tab joins it.
     pub(crate) fn paint_panel_edge8(&self, p: &mut dyn Painter) {
-        if self.profile.is_some() {
-            return;
-        }
         let r = self.panel_rect;
         let open = self.panel_open();
         let t = self
@@ -758,6 +793,7 @@ impl ReaderWindow {
             Panel::Attachments => self.paint_attachments8(p, r),
             Panel::Security => self.paint_security19(p, r),
             Panel::Articles => self.paint_articles25(p, r),
+            Panel::Refs => self.paint_refs35(p, r),
             Panel::Fields => {
                 let is = self.q(22.0);
                 let cy = (r[1] + self.q(52.5) - is / 2.0).round();
@@ -781,17 +817,29 @@ impl ReaderWindow {
         let Some(t) = self.tabs.get(self.active) else {
             return;
         };
-        let rows = t.view.doc().layers();
+        let all = t.view.doc().layers();
         let scroll = t.panel_scroll;
-        let top = r[1] + self.q(57.0);
+        let rows = self.layer_rows36();
+        let is = self.q(22.0);
+        let tool = [
+            (r[0] + self.q(20.5) - is / 2.0).round(),
+            (r[1] + self.q(52.5) - is / 2.0).round(),
+            is,
+            is,
+        ];
+        self.tool8(p, "layers36.menu", "listMenu36", tool, true);
+        let top = r[1] + self.q(72.0);
         p.fill_rect(r[0] + self.q(10.0), top, r[2] - self.q(19.0), 1.0, BAND);
         let list_top = top + 1.0;
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));
         let body = self.style(13.0, false);
         let pitch = self.q(24.0);
-        let mut y = r[1] + self.q(66.0) - scroll;
-        for row in rows {
-            let x = r[0] + self.q(8.0) + self.q(22.0) * row.depth as f32;
+        let mut y = r[1] + self.q(81.0) - scroll;
+        // Room for the triangles where a layer has others under it.
+        let folds = (0..all.len()).any(|i| layers36::parent(&all, i));
+        let room = if folds { self.q(16.0) } else { 0.0 };
+        for (at, row) in rows {
+            let x = r[0] + self.q(8.0) + room + self.q(22.0) * row.depth as f32;
             let cy = y + pitch / 2.0;
             let b = [r[0], y, r[2], pitch];
             if let Some(g) = row.group {
@@ -825,10 +873,34 @@ impl ReaderWindow {
                 let label = row.label.clone();
                 let c = if row.locked { DIM } else { TEXT };
                 self.line8(p, &label, x + s + self.q(8.0), cy, body, c);
-                self.panels8.rows.push((b, Hit::Layer(g)));
+                let split = x + s + self.q(4.0) - b[0];
+                self.panels8
+                    .rows
+                    .push(([b[0], b[1], split, b[3]], Hit::Layer(g)));
+                let name = [b[0] + split, b[1], b[2] - split, b[3]];
+                self.panels8.rows.push((name, Hit::LayerName(g)));
             } else {
                 let label = row.label.clone();
                 self.line8(p, &label, x, cy, self.style(13.0, true), TEXT);
+            }
+            if layers36::parent(&all, at) {
+                let s = self.q(10.0);
+                let icon = if self.layer_closed36(at) {
+                    "chevronRight"
+                } else {
+                    "chevronDown"
+                };
+                let tx = (x - self.q(14.0)).round();
+                let ink = Ink {
+                    ink: SOFT,
+                    accent: SOFT,
+                };
+                reader_icons::draw(p, icon, tx, (cy - s / 2.0).round(), s, ink);
+                let b = [tx - self.q(3.0), y, s + self.q(5.0), pitch];
+                // Before the box of the layer, which reaches to the edge of the panel.
+                let n = self.panels8.rows.len();
+                let here = n.saturating_sub(if row.group.is_some() { 2 } else { 0 });
+                self.panels8.rows.insert(here, (b, Hit::LayerFold(at)));
             }
             y += pitch;
         }
@@ -842,15 +914,22 @@ impl ReaderWindow {
         let list = t.view.doc().attachments();
         let scroll = t.panel_scroll;
         let sel = self.panels8.attach_selected.filter(|i| *i < list.len());
-        // Tools: open, save (enabled with a selection), add.
+        let sel_embedded = sel.is_some_and(|i| list[i].page.is_none());
+        let changes = !self.locked33("ed.link");
+        // Tools: open, save (enabled with a selection), add, describe, delete.
         let is = self.q(22.0);
         let cy = r[1] + self.q(52.5);
         for (k, (id, icon, on)) in [
             ("att.open", "open", sel.is_some()),
             ("att.save", "save", sel.is_some()),
             ("att.add", "attachAdd", true),
+            ("att.describe", "attachEdit35", changes && sel_embedded),
+            ("att36.types", "attachSet36", true),
+            ("att.delete", "trash35", changes && sel.is_some()),
         ]
         .into_iter()
+        // Changing them is the editor's.
+        .take(if self.profile.is_some() { 6 } else { 3 })
         .enumerate()
         {
             let cx = r[0] + self.q(20.5 + 32.0 * k as f32);
@@ -866,13 +945,18 @@ impl ReaderWindow {
         );
         // Column header band.
         let hy = r[1] + self.q(90.0);
-        let hh = self.q(24.0);
-        p.fill_rect(r[0], hy, r[2], hh, HEADER);
+        let hh = self.q(27.0);
+        // The editor's band is grey with grey names, the reader's as light as the panel.
+        let (band, names) = match self.profile {
+            Some(_) => (Rgba(240, 240, 240, 255), Rgba(110, 110, 110, 255)),
+            None => (HEADER, TEXT),
+        };
+        p.fill_rect(r[0], hy, r[2], hh, band);
         let col = self.q(125.0);
         for k in 1..=2 {
             p.fill_rect(r[0] + col * k as f32, hy, 1.0, hh, FRAME);
         }
-        let hs = self.style(14.0, false);
+        let hs = self.style(15.5, false);
         let hc = hy + hh / 2.0;
         for (k, key) in ["pdfPanels.name", "pdfPanels.description", "pdfPanels.size"]
             .into_iter()
@@ -880,7 +964,7 @@ impl ReaderWindow {
         {
             let label = self.t(key);
             let x = r[0] + col * k as f32 + self.q(if k == 0 { 8.0 } else { 7.0 });
-            self.line8(p, &label, x, hc, hs, TEXT);
+            self.line8(p, &label, x, hc, hs, names);
         }
         let list_top = hy + hh;
         p.push_clip(r[0], list_top, r[2], r[3] - (list_top - r[1]));
@@ -1461,7 +1545,7 @@ impl ReaderWindow {
             }
             return Some(true);
         }
-        if self.covered24() {
+        if self.dialog_over34() {
             return None;
         }
         let panel = self.panel_open().filter(|p| Self::panel8(*p));
@@ -1495,13 +1579,17 @@ impl ReaderWindow {
                 if let Some(t) = self.panels8.tools.iter().find(|t| inside(t.1, x, y)) {
                     let (id, on) = (t.0, t.2);
                     let b = t.1;
-                    if on && !self.panel_tool19(id, b) {
+                    if on && !self.panel_tool19(id, b) && !self.ref_tool35(id, b) {
                         self.panel_command8(id, m);
                     }
                     return Some(true);
                 }
                 if matches!(panel, Panel::Security | Panel::Fields) {
                     self.panel_press19(x, y, false);
+                    return Some(true);
+                }
+                if panel == Panel::Refs {
+                    self.ref_press35(x, y, false);
                     return Some(true);
                 }
                 if panel == Panel::Comments {
@@ -1523,9 +1611,8 @@ impl ReaderWindow {
                     .find(|(b, _)| inside(*b, x, y))
                     .map(|r| r.1.clone());
                 match hit {
-                    Some(Hit::Layer(g)) => {
-                        self.panels8.layer_selected = Some(g);
-                        self.toggle_layer(g);
+                    Some(ref h @ (Hit::Layer(_) | Hit::LayerName(_) | Hit::LayerFold(_))) => {
+                        self.press_layer36(h);
                     }
                     Some(Hit::Attachment(i)) => {
                         self.panels8.attach_selected = Some(i);
@@ -1564,6 +1651,10 @@ impl ReaderWindow {
             Input::Context { x, y } if inside(self.panel_rect, *x, *y) => {
                 if matches!(panel, Panel::Security | Panel::Fields) {
                     self.panel_press19(*x, *y, true);
+                    return Some(true);
+                }
+                if panel == Panel::Refs {
+                    self.ref_press35(*x, *y, true);
                     return Some(true);
                 }
                 let hit = self
@@ -1778,7 +1869,7 @@ impl ReaderWindow {
                 self.set_state8("Marked", if marked { "Unmarked" } else { "Marked" });
             }
             "cm.filter" => self.open_filter_dialog(m),
-            _ => return false,
+            c => return self.layer_command36(c),
         }
         true
     }
@@ -1813,6 +1904,7 @@ impl ReaderWindow {
                     .map_or([0.0; 4], |t| t.1);
                 self.menu_at(items, b, "sort");
             }
+            c if self.layer_command36(c) => {}
             "att.open" => {
                 if let Some(i) = self.panels8.attach_selected {
                     self.ask_open_attachment(i, m);
@@ -1828,6 +1920,9 @@ impl ReaderWindow {
                 self.requests.push(ReaderRequest::Command("cm.file".into()));
             }
             "att.add" => self.command("comment.file", m),
+            "att.describe" | "att.delete" | "att36.types" => {
+                self.requests.push(ReaderRequest::Command(id.to_owned()));
+            }
             // Open the selected comment's text (the sixth tool of the reference's row).
             "cm.notes" => self.command("comment.edit", m),
             _ => {}
@@ -1935,7 +2030,14 @@ impl ReaderWindow {
             .rsplit_once('.')
             .map(|(_, e)| e.to_lowercase())
             .unwrap_or_default();
-        if ext == "pdf" {
+        let set = self.panels8.opening36.get(&ext).copied();
+        if set == Some(Opening36::Never) && SAFE_TYPES.contains(&ext.as_str()) {
+            self.status = self.t("pdfTypes36.refused");
+            return;
+        }
+        let ask = set == Some(Opening36::Ask);
+        let open = set == Some(Opening36::Always) && SAFE_TYPES.contains(&ext.as_str());
+        if (ext == "pdf" && !ask) || open {
             self.open_attachment(i, true);
             return;
         }
@@ -1956,6 +2058,11 @@ impl ReaderWindow {
         );
         d.layout(m, self.size, self.scale);
         self.panels8.confirm = Some((d, i));
+    }
+
+    /// What is done with each type of attachment.
+    pub(crate) fn opening36(&mut self) -> &mut std::collections::BTreeMap<String, Opening36> {
+        &mut self.panels8.opening36
     }
 
     fn open_attachment(&mut self, i: usize, confirmed: bool) {

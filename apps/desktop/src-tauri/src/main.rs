@@ -10,12 +10,15 @@
 
 mod automation;
 mod chrome_cmds;
+mod clip_cmds;
 mod collab_cmds;
 mod files;
 mod gpu_cmds;
+mod leave;
 mod oidc_cmds;
 mod perf;
 mod print;
+mod printer_cmds;
 mod query_cmds;
 mod sheet_cmds;
 mod shell;
@@ -430,25 +433,44 @@ fn update_check() -> update::UpdateStatus {
     update::UpdateStatus::Disabled
 }
 
-/// Downloads, verifies (minisign signature) and installs the update, then restarts.
+/// Downloads and verifies (minisign signature) the update, asks every window about unsaved
+/// changes, then installs it and restarts. `false`: a window stays, nothing was installed.
 #[cfg(feature = "updater")]
 #[tauri::command]
-async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+async fn update_install(app: tauri::AppHandle) -> Result<bool, String> {
     let u = updater_for(&app)?.ok_or("updates are not configured")?;
     let Some(found) = u.check().await.map_err(|e| e.to_string())? else {
         return Err("no update available".into());
     };
-    found
-        .download_and_install(|_, _| {}, || {})
+    let bytes = found
+        .download(|_, _| {}, || {})
         .await
         .map_err(|e| e.to_string())?;
+    if !leave::all_may_leave(app.clone()).await {
+        return Ok(false);
+    }
+    // On Windows the installer ends this process itself.
+    if let Err(e) = found.install(bytes) {
+        leave::stay(&app);
+        return Err(e.to_string());
+    }
     app.restart()
 }
 
 #[cfg(not(feature = "updater"))]
 #[tauri::command]
-fn update_install() -> Result<(), String> {
+fn update_install() -> Result<bool, String> {
     Err("updates are disabled in this build".into())
+}
+
+/// The question of [`update_install`] alone, for the desktop E2E (never in shipped builds).
+#[tauri::command]
+async fn automation_all_may_leave(app: tauri::AppHandle) -> Result<bool, String> {
+    if cfg!(feature = "webdriver") {
+        Ok(leave::all_may_leave(app).await)
+    } else {
+        Err("webdriver builds only".into())
+    }
 }
 
 /// The updater for the configured (or `BLUEOFFICE_UPDATE_URL`) endpoints; `None` if not configured.
@@ -472,17 +494,22 @@ fn updater_for(app: &tauri::AppHandle) -> Result<Option<tauri_plugin_updater::Up
     b.build().map(Some).map_err(|e| e.to_string())
 }
 
+/// The folder of the font list; automation keeps out of the user's, as in [`cache_path`].
+fn font_list_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    #[cfg(feature = "webdriver")]
+    if let Some(dir) = std::env::var_os("BLUEOFFICE_E2E_CACHE_DIR").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
+    app.path().app_cache_dir().ok()
+}
+
 /// Installed OS fonts for documents (off with `BLUEOFFICE_SYSTEM_FONTS=0`); the
 /// index is cached in the app cache folder (`system-fonts.txt`).
 fn system_fonts(app: &tauri::AppHandle) -> Option<SystemFontIndex> {
     if !shell::system_fonts_enabled(std::env::var(shell::SYSTEM_FONTS_ENV).ok().as_deref()) {
         return None;
     }
-    let cache = app
-        .path()
-        .app_cache_dir()
-        .ok()
-        .map(|d| d.join("system-fonts.txt"));
+    let cache = font_list_dir(app).map(|d| d.join("system-fonts.txt"));
     Some(SystemFontIndex::scan_cached(
         &SystemFontIndex::default_dirs(),
         cache.as_deref(),
@@ -790,10 +817,21 @@ fn dispatch_requests(app: &tauri::AppHandle, requests: Vec<LaunchRequest>) {
     }
 }
 
-/// View › Arrange All: tiles the visible document windows over the monitor of the calling
-/// window (a strip is left for the task bar). Returns how many windows were placed.
+/// How many document windows are open (File › Close: the last one stays).
 #[tauri::command]
-fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Result<usize, String> {
+fn document_windows(windows: State<'_, DocWindows>) -> usize {
+    windows.all().len()
+}
+
+/// View › Arrange All: tiles the visible document windows over the monitor of the calling
+/// window (a strip is left for the task bar); `cascade`: one over the other, a step apart
+/// (View › Cascade). Returns how many windows were placed.
+#[tauri::command]
+fn arrange_windows(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+    cascade: Option<bool>,
+) -> Result<usize, String> {
     /// Height kept free for the task bar / dock (logical pixels).
     const BAR: f64 = 48.0;
     let monitor = window
@@ -807,7 +845,15 @@ fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resul
         .filter(|(label, w)| shell::is_document_window(label) && w.is_visible().unwrap_or(false))
         .collect();
     wins.sort_by(|a, b| a.0.cmp(&b.0));
-    let rects = shell::tile_windows(wins.len(), (x, y, w, (h - BAR).max(240.0)));
+    let area = (x, y, w, (h - BAR).max(240.0));
+    let cascade = cascade.unwrap_or(false);
+    let rects = if cascade {
+        // The calling window last: on top.
+        wins.sort_by_key(|(label, _)| label == window.label());
+        shell::cascade_windows(wins.len(), area)
+    } else {
+        shell::tile_windows(wins.len(), area)
+    };
     for ((_, win), (left, top, width, height)) in wins.iter().zip(rects) {
         let _ = win.unminimize();
         let _ = win.unmaximize();
@@ -815,6 +861,9 @@ fn arrange_windows(app: tauri::AppHandle, window: tauri::WebviewWindow) -> Resul
             .map_err(|e| e.to_string())?;
         win.set_size(tauri::LogicalSize::new(width, height))
             .map_err(|e| e.to_string())?;
+        if cascade {
+            let _ = win.set_focus();
+        }
     }
     Ok(wins.len())
 }
@@ -837,6 +886,7 @@ fn set_title(window: tauri::WebviewWindow, title: String) -> Result<(), String> 
 
 fn main() {
     perf::mark("process-main", None);
+    chrome_cmds::follow_region();
     let builder = tauri::Builder::default();
     // Must be the first plugin: a second launch forwards its args here. A measured run
     // (BLUEOFFICE_PERF_LOG) is its own instance, so a copy already open elsewhere on the
@@ -867,6 +917,7 @@ fn main() {
             WindowEvent::Destroyed => {
                 w.state::<DocWindows>().remove(w.label());
                 w.state::<Engines>().remove(w.label());
+                w.state::<leave::LeaveRequests>().closed(w.label());
                 w.state::<KnownFiles>().remove_window(w.label());
             }
             _ => {}
@@ -882,8 +933,10 @@ fn main() {
             perf::mark("setup", None);
             app.manage(Engines::default());
             app.manage(DocWindows::default());
+            app.manage(leave::LeaveRequests::default());
             app.manage(KnownFiles::default());
             app.manage(PrintJobs::default());
+            app.manage(printer_cmds::PrinterSettings::default());
             app.manage(FontsReady::default());
             #[cfg(feature = "webdriver")]
             automation::create_main(app)?;
@@ -937,6 +990,9 @@ fn main() {
             chrome_cmds::chrome_set_backdrop,
             chrome_cmds::chrome_set_max_button,
             chrome_cmds::chrome_system_menu,
+            chrome_cmds::session_hold,
+            clip_cmds::clipboard_write,
+            clip_cmds::clipboard_read,
             automation_cache_isolated,
             automation_heap_stats,
             engine_init,
@@ -981,6 +1037,11 @@ fn main() {
             save_file,
             replace_file,
             print_pdf,
+            printer_cmds::printers,
+            printer_cmds::printer_properties,
+            printer_cmds::engine_print_to,
+            printer_cmds::sheet_print_to,
+            printer_cmds::reveal_file,
             startup_file,
             startup_link,
             server_url,
@@ -993,9 +1054,12 @@ fn main() {
             list_displays,
             open_window_on,
             arrange_windows,
+            document_windows,
             set_window_visible,
             update_check,
             update_install,
+            leave::leave_answer,
+            automation_all_may_leave,
             sheet_cmds::sheet_open,
             sheet_cmds::sheet_call,
             sheet_cmds::sheet_binary,

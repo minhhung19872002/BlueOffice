@@ -130,6 +130,10 @@ pub enum PasteMode {
     /// Keep the source formatting (internal format or HTML).
     #[default]
     Keep,
+    /// Take the destination's definition of the styles both documents have, keep the rest: what
+    /// the desktop word processor does with content of another document unless asked otherwise.
+    /// The same as [`PasteMode::Keep`] within a document.
+    Styles,
     /// Take the destination's formatting, keep bold/italic/underline/strike/sub/sup.
     Merge,
     /// Unformatted text.
@@ -318,33 +322,6 @@ pub fn note_refs(blocks: &[Block], out: &mut Vec<(bool, i32)>) {
     }
 }
 
-/// Point references to note `from` at note `to`.
-pub(crate) fn renumber_note_ref(blocks: &mut [Block], endnote: bool, from: i32, to: i32) {
-    for b in blocks {
-        match b {
-            Block::Paragraph(p) => {
-                for r in &mut p.runs {
-                    for c in &mut r.content {
-                        match c {
-                            RunContent::FootnoteRef(id) if !endnote && *id == from => *id = to,
-                            RunContent::EndnoteRef(id) if endnote && *id == from => *id = to,
-                            _ => {}
-                        }
-                    }
-                }
-            }
-            Block::Table(t) => {
-                for row in &mut t.rows {
-                    for cell in &mut row.cells {
-                        renumber_note_ref(&mut cell.blocks, endnote, from, to);
-                    }
-                }
-            }
-            Block::Opaque(_) => {}
-        }
-    }
-}
-
 /// Text of note blocks without the note mark.
 fn note_text(blocks: &[Block]) -> String {
     blocks
@@ -442,6 +419,22 @@ impl Session {
             even_and_odd: self.doc.even_and_odd_headers,
             footnote_restart: self.doc.footnote_props(si).restart,
             footnote_pos: self.doc.footnote_props(si).pos,
+        }
+    }
+
+    /// Numbering and placement of the footnotes and endnotes at the caret.
+    #[must_use]
+    pub fn note_setup(&self) -> crate::NoteSetup {
+        let si = self.section_state().index;
+        let of = |p: NoteProps| NoteOptions {
+            pos: p.pos,
+            fmt: p.fmt.map(|f| f.as_str().to_owned()),
+            start: p.start,
+            restart: p.restart,
+        };
+        crate::NoteSetup {
+            footnotes: of(self.doc.footnote_props(si)),
+            endnotes: of(self.doc.endnote_props(si)),
         }
     }
 
@@ -968,10 +961,11 @@ impl Session {
                 let (path, p, mut atoms) = tx.atoms(id)?;
                 if s < e {
                     para::format(&mut atoms, s, e, &|r| {
-                        let link = r.link.take();
+                        let (link, link_extra) = (r.link.take(), r.link_extra.take());
                         let (ins, del) = (r.ins.take(), r.del.take());
                         *r = RunProps {
                             link,
+                            link_extra,
                             ins,
                             del,
                             ..RunProps::default()
@@ -1051,9 +1045,11 @@ impl Session {
                 let (path, p, mut atoms) = tx.atoms(id)?;
                 if s < e {
                     para::format(&mut atoms, s, e, &|r| {
+                        let extra = r.link_extra.take();
                         let keep = (r.link.take(), r.ins.take(), r.del.take());
                         *r = picked.run.clone();
                         (r.link, r.ins, r.del) = keep;
+                        r.link_extra = extra;
                     });
                 }
                 let mut q = para::with_atoms(&p, atoms);
@@ -1091,80 +1087,87 @@ impl Session {
         if mode == PasteMode::Text {
             let t = match (text.filter(|t| !t.is_empty()), html_src, internal) {
                 (Some(t), _, _) => t.to_owned(),
-                (None, Some(h), _) => blocks_plain(&html::from_html(h)),
+                (None, Some(h), _) => html::from_html(h).plain_text(),
                 (None, None, Some(j)) => blocks_plain(&crate::paste::clip_blocks(j)?),
                 _ => String::new(),
             };
             return self.paste_text(&t);
         }
-        let blocks: Vec<Block> = match (internal, html_src) {
-            // Our own copy, with the notes it references.
-            (Some(j), _) if mode == PasteMode::Keep => return self.paste_internal(j),
-            (Some(j), _) => crate::paste::clip_blocks(j)?,
-            (None, Some(h)) => html::from_html(h),
-            (None, None) => return self.paste_text(text.unwrap_or("")),
-        };
-        if mode == PasteMode::Keep {
-            return self.paste_blocks(blocks);
+        match (internal, html_src) {
+            // Our own copy, with what it needs.
+            (Some(j), _) => {
+                let depth = self.undo.len();
+                let sel = self.paste_clip(j, Some(mode))?;
+                self.link_paste_to_cut(j, depth)?;
+                Ok(sel)
+            }
+            // What a page declares is direct formatting: it is kept with the styles here.
+            (None, Some(h)) => {
+                let merge = (mode == PasteMode::Merge).then_some(mode);
+                self.paste_content(self.clip_of_page(&html::from_html(h)), merge)
+            }
+            (None, None) => self.paste_text(text.unwrap_or("")),
         }
-        // Merge: destination formatting with the source's emphasis (§17.3.2.1 b, i, u, strike, vertAlign).
+    }
+
+    /// Paste `blocks`; with `merge` their text takes the destination's formatting and keeps its
+    /// emphasis (§17.3.2.1 b, i, u, strike, vertAlign). Tables stay tables.
+    pub(crate) fn paste_as(
+        &mut self,
+        mut blocks: Vec<Block>,
+        merge: bool,
+        how: crate::clip_cells::How,
+    ) -> Result<Selection> {
+        if !merge {
+            return self.paste_blocks_inner(blocks, false, how);
+        }
         let dest = self.caret_direct_props();
         let doc = &self.doc;
-        let blocks = blocks
-            .into_iter()
-            .filter_map(|b| match b {
-                Block::Paragraph(p) => {
-                    let atoms: Vec<Atom> = para::flatten(&p)
-                        .into_iter()
-                        .map(|(r, c)| {
-                            let src = effective_run(doc, &p, &r);
-                            let mut n = dest.clone();
-                            n.bold = src.bold.filter(|b| *b).or(n.bold);
-                            n.italic = src.italic.filter(|b| *b).or(n.italic);
-                            n.underline = src
-                                .underline
-                                .filter(|u| *u != Underline::None)
-                                .or(n.underline);
-                            n.strike = src.strike.filter(|b| *b).or(n.strike);
-                            n.vert_align = src
-                                .vert_align
-                                .filter(|v| *v != VertAlign::Baseline)
-                                .or(n.vert_align);
-                            (n, c)
-                        })
-                        .collect();
-                    // Lists stay lists (§17.3.1.19 numPr) when the destination knows them.
-                    let num = p
-                        .props
-                        .num
-                        .filter(|n| doc.numbering.nums.iter().any(|x| x.id == n.num_id));
-                    Some(Block::Paragraph(Paragraph::new(
-                        ParaProps {
-                            num,
-                            ..ParaProps::default()
-                        },
-                        para::rebuild(atoms),
-                    )))
-                }
-                _ => None,
-            })
-            .collect();
-        let depth = self.undo.len();
-        let sel = self.paste_blocks_inner(blocks, true)?;
-        if let Some(j) = internal {
-            self.link_paste_to_cut(j, depth)?;
-        }
-        Ok(sel)
+        crate::clip::each_paragraph(&mut blocks, false, &mut |p, in_table| {
+            let atoms: Vec<Atom> = para::flatten(p)
+                .into_iter()
+                .map(|(r, c)| {
+                    let src = effective_run(doc, p, &r);
+                    let mut n = dest.clone();
+                    n.bold = src.bold.filter(|b| *b).or(n.bold);
+                    n.italic = src.italic.filter(|b| *b).or(n.italic);
+                    n.underline = src
+                        .underline
+                        .filter(|u| *u != Underline::None)
+                        .or(n.underline);
+                    n.strike = src.strike.filter(|b| *b).or(n.strike);
+                    n.vert_align = src
+                        .vert_align
+                        .filter(|v| *v != VertAlign::Baseline)
+                        .or(n.vert_align);
+                    // What was deleted stays deleted: it is not pasted.
+                    n.del = r.del;
+                    // A note mark looks like one.
+                    if matches!(c, RunContent::FootnoteRef(_) | RunContent::EndnoteRef(_)) {
+                        n.style = r.style;
+                        n.vert_align = r.vert_align;
+                    }
+                    (n, c)
+                })
+                .collect();
+            // Lists stay lists (§17.3.1.19 numPr) when the destination knows them.
+            let num = p
+                .props
+                .num
+                .filter(|n| doc.numbering.nums.iter().any(|x| x.id == n.num_id));
+            // The paragraphs of a table keep their alignment and spacing in the cells.
+            let base = if in_table {
+                p.props.clone()
+            } else {
+                ParaProps::default()
+            };
+            *p = Paragraph::new(ParaProps { num, ..base }, para::rebuild(atoms));
+        });
+        self.paste_blocks_inner(blocks, true, how)
     }
 }
 
 /// Plain text of blocks (paragraphs joined by `\n`).
 fn blocks_plain(blocks: &[Block]) -> String {
-    blocks
-        .iter()
-        .filter_map(Block::as_paragraph)
-        .map(Paragraph::plain_text)
-        .collect::<Vec<_>>()
-        .join("\n")
-        .replace('\u{FFFC}', "")
+    crate::clip::plain(blocks)
 }

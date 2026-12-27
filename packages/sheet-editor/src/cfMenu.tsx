@@ -1,6 +1,6 @@
 /** Home › Conditional Formatting: ready rules, galleries, new rule, clear and manage. */
 import { useTranslation } from '@blueoffice/i18n';
-import type { CfRuleSpec, SheetHost } from '@blueoffice/platform';
+import type { CfRuleSpec, SheetCommand, SheetHost } from '@blueoffice/platform';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   BAR_COLORS,
@@ -88,6 +88,7 @@ export function CfMenu({
   inPivot,
   onQuick,
   onRule,
+  preview,
   onNew,
   onClear,
   onManage,
@@ -100,6 +101,8 @@ export function CfMenu({
   onQuick: (rule: QuickRule) => void;
   /** Applies a finished rule. */
   onRule: (rule: CfRuleSpec) => void;
+  /** The command that applies it, for the live preview. */
+  preview?: (rule: CfRuleSpec) => SheetCommand;
   onNew: (start?: CfRuleSpec) => void;
   onClear: (scope: ClearScope) => void;
   onManage: () => void;
@@ -116,6 +119,8 @@ export function CfMenu({
     'separator',
     { id: 'cf-more', label: t('sheetDlg.cf.moreRules'), run: () => onNew(start) },
   ];
+  /** A finished rule of a gallery. */
+  const ready = (rule: CfRuleSpec) => ({ preview: preview?.(rule), run: () => onRule(rule) });
   const bars = (gradient: boolean) => ({
     title: t(`sheetDlg.cf.${gradient ? 'gradientFill' : 'solidFill'}`),
     columns: 3,
@@ -123,7 +128,7 @@ export function CfMenu({
       id: `cf-bar-${id}-${gradient ? 'gradient' : 'solid'}`,
       label: t('sheetDlg.cf.barName', { color: t(`sheetDlg.cf.colors.${id}`) }),
       picture: <BarPicture color={color} gradient={gradient} />,
-      run: () => onRule(barRule(color, gradient)),
+      ...ready(barRule(color, gradient)),
     })),
   });
   const iconRule = (set: string): CfRuleSpec => ({
@@ -173,7 +178,7 @@ export function CfMenu({
             id: `cf-scale-${id}`,
             label: t(`sheetDlg.cf.scaleNames.${id}`),
             picture: <ScalePicture id={id} />,
-            run: () => onRule(scaleRule(id)),
+            ...ready(scaleRule(id)),
           })),
         },
       ],
@@ -198,7 +203,7 @@ export function CfMenu({
               ))}
             </span>
           ),
-          run: () => onRule(iconRule(set)),
+          ...ready(iconRule(set)),
         })),
       })),
       items: more(iconRule('3TrafficLights1')),

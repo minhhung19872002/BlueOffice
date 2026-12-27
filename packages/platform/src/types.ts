@@ -293,11 +293,15 @@ export interface FormatState {
   themeFont?: string;
   sizeHalfPoints: number | null;
   color: string | null;
+  /** Theme colour of `color`: `accent1`, `accent1+33` (w:themeTint), `text1-BF` (w:themeShade). */
+  colorTheme?: string;
   highlight: string | null;
   align: Alignment;
   style: string | null;
   bullets: boolean;
   numbering: boolean;
+  /** List level of the paragraph (zero-based), in a list. */
+  listLevel?: number;
   canUndo: boolean;
   canRedo: boolean;
   /** Effective paragraph indents and spacing (twips); `firstLine` < 0 = hanging. */
@@ -309,6 +313,8 @@ export interface FormatState {
   lineSpacing?: { rule: LineRule; value: number };
   tabs?: TabSpec[];
   shading?: string | null;
+  /** Theme colour of `shading`, as `colorTheme`. */
+  shadingTheme?: string;
   section?: SectionState;
   table?: TableState | null;
   /** Floating picture at the selection (mirrors `bo_edit::picture::PictureState`). */
@@ -346,6 +352,8 @@ export interface FormatState {
   advanced?: CharAdvanced;
   /** Target of the hyperlink at the caret (§17.16.22 hyperlink). */
   link?: string;
+  /** Its screen tip and target frame. */
+  linkExtra?: { tip?: string; frame?: string };
 }
 
 /** Position of a floating picture in points (§20.4.2.10 positionH / §20.4.2.11 positionV). */
@@ -415,12 +423,16 @@ export type PageSetupSpec = Omit<SectionState, 'index' | 'count' | 'titlePage' |
 
 /** The table holding the caret (mirrors `bo_edit::TableState`). */
 export interface TableState {
+  /** Diagonals of the caret's cell (§17.4.80 tl2br, §17.4.79 tr2bl), when it has one. */
+  cellDiagonals?: [object | null, object | null];
   rows: number;
   cols: number;
   row: number;
   col: number;
   headerRow: boolean;
   shading: string | null;
+  /** Theme colour of `shading`, as `FormatState.colorTheme`. */
+  shadingTheme?: string;
   align: Alignment;
   widthPct: number | null;
   width: number;
@@ -476,11 +488,25 @@ export interface TableState {
 /** §17.18.93 ST_TextDirection (transitional names). */
 export type TextDirection = 'lrTb' | 'tbRl' | 'btLr' | 'lrTbV' | 'tbRlV' | 'tbLrV';
 
+/** Sort Text (mirrors `bo_edit::sort_text::TextSort`). */
+export interface TextSort {
+  /** Up to three; `field` (0-based) of the paragraph, else all of it. */
+  keys: { field?: number; by: 'text' | 'number' | 'date'; descending: boolean }[];
+  /** Between the fields: a tab when empty. */
+  separator?: string;
+  /** The first paragraph stays. */
+  header?: boolean;
+  caseSensitive?: boolean;
+  dayFirst?: boolean;
+  /** Letters with marks count as their base letter (English order). */
+  plainLetters?: boolean;
+}
+
 /** One level of a table sort (mirrors `bo_edit::table_tools::SortKey`). */
 export interface TableSortKey {
   /** Grid column, 0-based. */
   column: number;
-  kind: 'text' | 'number' | 'date';
+  kind: 'text' | 'textCase' | 'number' | 'date';
   descending: boolean;
 }
 
@@ -655,6 +681,25 @@ export type NotePos = 'pageBottom' | 'beneathText' | 'sectEnd' | 'docEnd';
 /** §17.18.74 note numbering restart. */
 export type NoteRestart = 'continuous' | 'eachSect' | 'eachPage';
 
+/** Numbering and placement of footnotes or endnotes (§17.11.11, §17.11.4). */
+export interface NoteOptions {
+  pos?: NotePos | null;
+  /** §17.18.59 ST_NumberFormat. */
+  fmt?: string | null;
+  start?: number | null;
+  restart?: NoteRestart | null;
+}
+
+/** Number format of captions (§17.16.4.3.1). */
+export type CaptionFormat = 'ARABIC' | 'alphabetic' | 'ALPHABETIC' | 'roman' | 'ROMAN';
+
+/** A kind of caption: SEQ identifier, next number at the caret, format. */
+export interface CaptionSeq {
+  seq: string;
+  next: number;
+  format: CaptionFormat;
+}
+
 /**
  * Open header/footer or footnote/endnote editor, edited in place on the page
  * (mirrors `bo_engine::story::StoryState`).
@@ -723,8 +768,8 @@ export interface DocStyleEntry {
   };
 }
 
-/** Paste modes of BlueDoc: `link` pastes a URL / e-mail address as a hyperlink. */
-export type DocPasteMode = 'keep' | 'merge' | 'text' | 'link';
+/** Paste modes of BlueDoc: `styles` takes this document's definition of styles both have, `link` pastes a URL / e-mail address as a hyperlink. */
+export type DocPasteMode = 'keep' | 'styles' | 'merge' | 'text' | 'link';
 
 export interface FindOptions {
   matchCase?: boolean;
@@ -784,6 +829,8 @@ export type CharFormat =
 export type ParaFormat =
   | { kind: 'align'; align: Alignment }
   | { kind: 'increaseIndent' | 'decreaseIndent' | 'bullets' | 'numbering' | 'clear' | 'reset' }
+  /** §17.9.3 ilvl of the listed paragraphs (0–8); null takes them out of the list. */
+  | { kind: 'listLevel'; level: number | null }
   | { kind: 'lineSpacing'; value: number }
   | { kind: 'lineSpacingRule'; rule: LineRule; value: number }
   | {
@@ -1081,6 +1128,8 @@ export type EditCommand =
   | DocSmartArtCommand
   | DocChartCommand
   | { cmd: 'state' | 'selectAll' | 'deleteBackward' | 'deleteForward' | 'splitParagraph' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   | { cmd: 'insertStyleSeparator' | 'autoFormatDocument' }
   | { cmd: 'undo' | 'redo' | 'insertPageBreak' | 'insertColumnBreak' | 'copy' | 'cut' }
   /** Insert › Cover Page: the cover at the document's start (replaces the current one). */
@@ -1114,6 +1163,17 @@ export type EditCommand =
   | { cmd: 'deleteWordBackward' }
   | { cmd: 'deleteWordForward' }
   | { cmd: 'setLink'; target: string; display?: string }
+  /** Link dialog: to `target` or to the heading in paragraph `heading` (mirrors `LinkSpec`). */
+  | {
+      cmd: 'setLinkWith';
+      target?: string;
+      heading?: number;
+      display?: string;
+      /** Shown when nothing is selected and `display` is empty. */
+      name?: string;
+      tip?: string;
+      frame?: string;
+    }
   | {
       cmd: 'changeCase';
       mode: 'sentence' | 'lower' | 'upper' | 'title' | 'toggle' | 'cycle';
@@ -1126,6 +1186,7 @@ export type EditCommand =
       by?: 'text' | 'number' | 'date';
       dayFirst?: boolean;
     }
+  | ({ cmd: 'sortText' } & TextSort)
   | { cmd: 'move'; motion: Motion; extend?: boolean }
   | { cmd: 'insertText'; text: string }
   | { cmd: 'formatText'; format: CharFormat }
@@ -1160,6 +1221,9 @@ export type EditCommand =
       replaceFormat?: FindFormat;
     }
   | { cmd: 'paste'; internal?: string; html?: string; text?: string; mode?: DocPasteMode }
+  /** Query → `clip`: `internal` as RTF, or RTF (base64) of another program as `internal`, or
+   * `html` of the same copy with the pictures it only names filled in. */
+  | { cmd: 'clipForms'; internal?: string; rtf?: string; html?: string }
   | { cmd: 'tab'; back?: boolean }
   | { cmd: 'tableEdit'; edit: TableEdit }
   /** Move the floating picture at the selection (points from its position references). */
@@ -1173,13 +1237,8 @@ export type EditCommand =
   | {
       cmd: 'setNoteOptions';
       endnote?: boolean;
-      options: {
-        pos?: NotePos;
-        fmt?: string;
-        start?: number;
-        restart?: NoteRestart;
-      };
-      scope?: 'section' | 'document';
+      options: NoteOptions;
+      scope?: 'section' | 'document' | 'forward';
     }
   | { cmd: 'editHeaderFooter'; page: number; header: boolean }
   /** Spelling as you type (CORE-SPELL-004): marks, word at a point, ignore / add, on-off. */
@@ -1210,11 +1269,28 @@ export type EditCommand =
   | { cmd: 'insertRuby'; ruby: RubySpec; replace?: boolean }
   | { cmd: 'equationTemplates' }
   | { cmd: 'equation' }
-  | { cmd: 'equationFormat'; linear: boolean }
+  | { cmd: 'equationFormat'; linear: boolean; all?: boolean }
   /** Edit an equation in place (CORE-MATH-010): enter it, move / type / delete inside it, build up. */
   | { cmd: 'mathEnter'; end?: boolean }
   | { cmd: 'mathMove'; motion: MathMotion }
   | { cmd: 'mathInsert'; text: string }
+  /** The selected equation on a line of its own, or in the text. */
+  | { cmd: 'equationDisplay'; display: boolean; justify?: EquationJustify }
+  /** A gallery of the Equation tab, in `structures`. */
+  | { cmd: 'mathStructures'; gallery: string }
+  /** Insert a structure (`MathStructureItem.id`) into the equation, or as a new one. */
+  | { cmd: 'mathStructure'; id: string }
+  /** The equation settings of the document, in `mathOptions`. */
+  | { cmd: 'mathOptions' }
+  | { cmd: 'setMathOptions'; settings: MathSettings; autoBuild: boolean }
+  /** A new equation that shows `prompt` until something is typed; in an equation: leave it. */
+  | { cmd: 'mathNew'; prompt: string }
+  /** Select the whole equation the caret is in. */
+  | { cmd: 'mathSelect' }
+  /** What is typed next in the equation is ordinary text. */
+  | { cmd: 'mathText'; on: boolean }
+  /** The linear form is LaTeX rather than UnicodeMath. */
+  | { cmd: 'mathLatex'; on: boolean }
   | { cmd: 'mathDelete'; back?: boolean }
   | { cmd: 'mathAutobuild' }
   /** Grammar and style as you type (CORE-GRAM-001). */
@@ -1222,6 +1298,8 @@ export type EditCommand =
   | { cmd: 'grammarIgnore'; rule: string; text: string }
   /** End the editing of a shape's text; the shape stays selected. */
   | { cmd: 'closeTextBox' }
+  /** Opens the text of the shape at this anchor, the caret at its end. */
+  | { cmd: 'editTextBox'; para: number; at: number }
   | { cmd: 'closeHeaderFooter' | 'notes' | 'clearFormatting' | 'fontList' | 'styleList' }
   | { cmd: 'pickFormat' | 'applyFormat' | 'cancelFormat' }
   | { cmd: 'insertField'; instr: string }
@@ -1301,7 +1379,26 @@ export type EditCommand =
   | { cmd: 'deleteComments'; ids: number[] }
   | { cmd: 'mergeUpdateLabels' }
   | { cmd: 'nextComment'; forward: boolean }
-  | { cmd: 'insertToc' | 'crossReferenceTargets' }
+  | { cmd: 'crossReferenceTargets' }
+  /**
+   * References › Table of Contents (TOC, §17.16.5.68): the usual one without choices. `control`:
+   * a table of the gallery, in its content control; `replace`: in place of the one there is;
+   * `manual`: entries typed by hand instead of a field, the text of each level.
+   */
+  | {
+      cmd: 'insertToc';
+      spec?: Partial<TocSpec> & { format?: string };
+      title?: string;
+      control?: boolean;
+      replace?: boolean;
+      manual?: string[];
+    }
+  /** The document's table of contents for the dialogs (`toc`). */
+  | { cmd: 'tocState' }
+  /** Update the table of contents: only its page numbers (`pages`) or all of it. */
+  | { cmd: 'updateToc'; pages?: boolean }
+  /** Mark an entry of the table of contents after the selection (TC, §17.16.5.66). */
+  | { cmd: 'markTocEntry'; text: string; level: number }
   /** References › Table of Contents › Remove Table of Contents. */
   | { cmd: 'removeToc' }
   /**
@@ -1393,6 +1490,23 @@ export type EditCommand =
   /** Stop the editing restriction (the password must match). */
   | { cmd: 'unprotectDocument'; password?: string | null }
   | { cmd: 'insertCaption'; label: string; text: string }
+  /** The Caption dialog: `text` follows the number as typed; `format` for all of the label. */
+  | {
+      cmd: 'insertCaptionWith';
+      label: string;
+      text?: string;
+      above?: boolean;
+      excludeLabel?: boolean;
+      format?: CaptionFormat;
+    }
+  /** The kinds of captions in the document (`captions`). */
+  | { cmd: 'captionState' }
+  /** Numbering and placement of the notes at the caret (`noteSetup`). */
+  | { cmd: 'noteSetup' }
+  /** Shift+F5: the caret goes to the place of the edit before. */
+  | { cmd: 'goToLastEdit' }
+  /** Where Go To can move (`places`). */
+  | { cmd: 'goToPlaces'; kind: 'line' | 'table' | 'field' | 'equation' }
   /** Insert a table of figures (`TOC \c`), an index (`INDEX`) or a table of authorities (`TOA`). */
   | {
       cmd: 'insertReferenceTable';
@@ -1601,9 +1715,45 @@ export interface WatermarkSpec {
   washout?: boolean;
 }
 
+/** Leader before the right-aligned page numbers of a table (§17.18.85 ST_TabTlc). */
+export type TocLeader = 'none' | 'dot' | 'hyphen' | 'underscore';
+
+/** The choices of the Table of Contents dialog (mirrors `bo_edit::toc::TocSpec`). */
+export interface TocSpec {
+  /** Heading levels shown, 1 to this one. */
+  levels: number;
+  /** Built from the headings (`\o`), from other styles (`\t`), outline levels (`\u`), TC fields. */
+  headings: boolean;
+  styles: { style: string; level: number }[];
+  outline: boolean;
+  entries: boolean;
+  pageNumbers: boolean;
+  rightAlign: boolean;
+  leader: TocLeader;
+  links: boolean;
+}
+
+/** The document's table of contents (mirrors `bo_edit::toc::TocState`). */
+export interface TocState {
+  exists: boolean;
+  atCaret: boolean;
+  /** The choices of the one at the caret, else of the first, else the usual ones. */
+  spec: TocSpec;
+  /** Paragraph styles by name; `level`: that of a heading. */
+  styles: { name: string; level?: number }[];
+}
+
 /** Design tab state (mirrors `bo_engine::design::DesignState`). */
 export interface DesignState {
   pageColor: string | null;
+  /** Theme colour of `pageColor`, as `FormatState.colorTheme`. */
+  pageColorTheme?: string;
+  /**
+   * Colours of the document's theme by `ST_ThemeColor` value (§17.18.97): background 1, text 1,
+   * background 2, text 2, accents 1 to 6. A colour in a command is `RRGGBB` or, for a theme
+   * colour, `RRGGBB@accent1` with `+TT` (tint) or `-SS` (shade).
+   */
+  themeColors?: [name: string, hex: string][];
   /** Families of the theme fonts `+Headings` and `+Body`. */
   headingFont?: string;
   bodyFont?: string;
@@ -1639,6 +1789,8 @@ export interface ClipPayload {
   internal: string;
   /** Picture of the copied content as laid out (PNG, base64; paste as picture). */
   png?: string;
+  /** Rich Text Format, base64 (`clipForms`). */
+  rtf?: string;
 }
 
 /**
@@ -1816,16 +1968,62 @@ export interface EquationTemplate {
   id: string;
   /** UnicodeMath. */
   linear: string;
-  /** Built up, for menus: points around a baseline at y = 0. */
-  picture?: {
-    w: number;
-    asc: number;
-    desc: number;
-    /** x, y, scale and the outline in font units. */
-    glyphs: [number, number, number, string][];
-    /** x1, y1, x2, y2, width. */
-    rules: [number, number, number, number, number][];
-  };
+  picture?: EquationPicture;
+}
+
+/** An equation built up, for menus: points around a baseline at y = 0. */
+export interface EquationPicture {
+  w: number;
+  asc: number;
+  desc: number;
+  /** x, y, scale and the outline in font units. */
+  glyphs: [number, number, number, string][];
+  /** x1, y1, x2, y2, width. */
+  rules: [number, number, number, number, number][];
+  /** Empty arguments: left, top, width, height. */
+  empty?: [number, number, number, number][];
+}
+
+type LimitsAt = 'subSup' | 'undOvr';
+
+/** Document-wide equation settings (ECMA-376 Part 1, §22.1.2.62 mathPr); lengths in twips. */
+export interface MathSettings {
+  font: string;
+  breakBin: 'before' | 'after' | 'repeat';
+  breakBinSub: '--' | '+-' | '-+';
+  /** Fractions in fractions of display equations are smaller. */
+  smallFrac: boolean;
+  /** Margins and justification below apply. */
+  displayDefaults: boolean;
+  leftMargin: number;
+  rightMargin: number;
+  justify: EquationJustify;
+  wrapIndent: number;
+  wrapRight: boolean;
+  intLimits: LimitsAt;
+  naryLimits: LimitsAt;
+}
+
+export interface MathOptions {
+  settings: MathSettings;
+  /** Typed equations are built up at a space. */
+  autoBuild: boolean;
+  /** Math fonts to choose from. */
+  fonts: string[];
+}
+
+/** A titled part of a gallery of the Equation tab (`mathStructures`). */
+export interface MathSection {
+  id: string;
+  items: MathStructureItem[];
+}
+
+export interface MathStructureItem {
+  id: string;
+  /** Key of its name; `what` the operator, function or brackets it is about. */
+  name: string;
+  what: string;
+  picture?: EquationPicture;
 }
 
 export interface EditResult {
@@ -1870,6 +2068,10 @@ export interface EditResult {
   highlights?: SelRect[];
   count?: number;
   clip?: ClipPayload;
+  /** `paste` brought content copied in another document. */
+  pastedOther?: boolean;
+  /** Objects `paste` left out, because what they show did not come along. */
+  leftOut?: number;
   error?: string;
   /** `exportFile`: the file, base64. */
   file?: string;
@@ -1919,6 +2121,14 @@ export interface EditResult {
   control?: ControlInfo;
   /** ASK / FILLIN questions of `fieldPrompts`. */
   fieldPrompts?: import('./mailMerge').MergePrompt[];
+  /** Kinds of captions in the document (`captionState`). */
+  captions?: CaptionSeq[];
+  /** Footnote and endnote options at the caret (`noteSetup`). */
+  noteSetup?: { footnotes: NoteOptions; endnotes: NoteOptions };
+  /** Places Go To can move to (`goToPlaces`). */
+  places?: Pos[];
+  /** The table of contents (`tocState`). */
+  toc?: TocState;
   /** The field the selection covers or the caret touches. */
   field?: FieldAtCaret;
   /** The legacy form field at the caret. */
@@ -1929,6 +2139,10 @@ export interface EditResult {
   autoTextTip?: import('./buildingBlocks').BlockInfo | null;
   /** The document's editing restriction, when it has one. */
   protection?: ProtectionInfo;
+  /** The gallery of `mathStructures`. */
+  structures?: MathSection[];
+  /** The equation settings of the document (`mathOptions`). */
+  mathOptions?: MathOptions;
   /** Equation templates (`equationTemplates`). */
   templates?: EquationTemplate[];
   /** Current AutoCorrect options (`autoCorrect`). */
@@ -2237,11 +2451,16 @@ export interface MathState {
   offset: number;
   /** A structure is selected (the next Backspace / Delete removes it). */
   selected: boolean;
+  /** What is typed is ordinary text. */
+  text?: boolean;
   /** Box of the whole equation. */
   zone: SelRect;
   /** Empty slots (drawn as placeholders). */
   placeholders: SelRect[];
 }
+
+/** Where a display equation stands on its line. */
+export type EquationJustify = 'left' | 'right' | 'center' | 'centerGroup';
 
 export interface EquationInfo {
   /** UnicodeMath linear form. */
@@ -2250,6 +2469,10 @@ export interface EquationInfo {
   display: boolean;
   /** Currently shown in the linear form. */
   isLinear: boolean;
+  /** The linear form that is typed and written is LaTeX. */
+  latex?: boolean;
+  /** Where a display equation stands, when it says so (default `centerGroup`). */
+  justify?: EquationJustify;
 }
 
 /** A misspelt word: wavy line on `page` from `x` to `x + w` at `y` (points). */
@@ -2474,6 +2697,8 @@ export interface SlideFormatState {
   align: SlideAlign | null;
   bullets: boolean;
   numbering: boolean;
+  /** The bullet of the first selected paragraph. */
+  bullet?: import('./slideTable').SlideBulletFormat;
   /** List level, 0-based. */
   level: number;
   /** Line spacing multiple (`null` = single / exact points). */
@@ -2516,6 +2741,31 @@ export interface SlideTextEdit {
   lines?: SlideTextLine[];
   /** Number of AutoCorrect corrections made so far. */
   rev?: number;
+}
+
+/** The caret inside an equation of a slide (slide points). */
+export interface SlideMathState {
+  /** Shape id of the box. */
+  id: number;
+  /** The table cell `[row, col]` it stands in. */
+  cell?: [number, number];
+  /** Which equation of the box. */
+  index: number;
+  /** Slot path: `[structure, slot]` per level. */
+  path: [number, number][];
+  offset: number;
+  /** A structure is selected: the next Backspace removes it. */
+  selected: boolean;
+  /** What is typed is ordinary text. */
+  text: boolean;
+  /** The equation is shown in the linear form. */
+  linear: boolean;
+  /** Caret line `[x1, y1, x2, y2]`. */
+  caret: [number, number, number, number];
+  rects: SlideBox[];
+  zone: SlideBox;
+  /** Empty slots. */
+  placeholders: SlideBox[];
 }
 
 /** A line of the edited text as drawn (UTF-16 offsets). */
@@ -2572,6 +2822,8 @@ export type SlideTextFormat =
         lineExact: number | null;
       };
     }
+  /** Bullet or number: its look, size, colour, first number. */
+  | { kind: 'bullet'; bullet: import('./slideTable').SlideBulletFormat }
   /** The tab stops, replacing those there are. */
   | { kind: 'tabs'; values: SlideTabs }
   /** Proofing language (BCP 47); `null` = do not check spelling. */
@@ -2730,6 +2982,8 @@ export type SlideCommand =
   /** Reuse slides of another deck (SLIDE-ALBUM-001) → `reuse`. */
   | import('./slideReuse').SlideReuseCommand
   | { cmd: 'state' | 'selectAll' | 'delete' | 'duplicate' | 'group' | 'ungroup' }
+  /** Language of the texts charts generate: drawn only, never stored in the file. */
+  | { cmd: 'setUiLanguage'; language: string }
   /** File › Info document properties (CORE-UI-002) → `docProperties`. */
   | import('./docProperties').DocPropertiesCommand
   /** Check document (CORE-INSPECT-001) → `inspection`. */
@@ -2770,6 +3024,26 @@ export type SlideCommand =
   /** Format painter: take the formatting of the selection / apply it to the selection. */
   | { cmd: 'copyFormat' | 'pasteFormat' }
   | { cmd: 'headerFooterInfo' }
+  /** Every thread of the current slide, or of the deck. */
+  | { cmd: 'deleteComments'; deck?: boolean }
+  /** Query: the threads of all slides → `commentList`. */
+  | { cmd: 'commentList' }
+  /** A line or connector from one point to another; ends near a connection site are glued. */
+  | {
+      cmd: 'insertLine';
+      preset: string;
+      from: [number, number];
+      to: [number, number];
+      head?: boolean;
+      tail?: boolean;
+      tolerance?: number;
+    }
+  /** An outline drawn point by point. */
+  | { cmd: 'insertFreeform'; points: [number, number][]; closed?: boolean; smooth?: boolean }
+  /** The selected object's look is the default of new ones of its kind in this theme. */
+  | { cmd: 'setShapeDefault' }
+  /** Query: the selected objects as a PNG → `clipboard.png`. */
+  | { cmd: 'selectionPicture' }
   | { cmd: 'headerFooter'; spec: SlideHfSpec; slides?: number[]; all?: boolean }
   | {
       cmd: 'transform';
@@ -2837,7 +3111,7 @@ export type SlideCommand =
       cmd: 'tableDeleteRows' | 'tableDeleteCols' | 'tableMerge' | 'tableSplit' | 'tableExit';
     }
   | { cmd: 'tableFill'; color: string | null }
-  | { cmd: 'tableOptions'; firstRow?: boolean; bandRow?: boolean }
+  | import('./slideTable').SlideTableCommand
   | { cmd: 'setFill'; color: string | null }
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
@@ -2880,6 +3154,34 @@ export type SlideCommand =
     }
   /** Chart Design gallery of the selected chart (answer in `chartGallery`). */
   | { cmd: 'chartGallery'; id?: number; width?: number; height?: number }
+  /** The equations of a box in the linear format and the templates of new ones (`equation`). */
+  | { cmd: 'equation'; id?: number }
+  /** A box with an equation typed as UnicodeMath or LaTeX. */
+  | {
+      cmd: 'insertEquation';
+      text: string;
+      latex?: boolean;
+      rect?: { x: number; y: number; w: number; h: number };
+    }
+  /** New content of equation `index` of a box; its size and colour stay. */
+  | { cmd: 'setEquation'; id?: number; index?: number; text: string; latex?: boolean }
+  /**
+   * The caret into an equation (`math`): the one at the point, else equation `index` of the box
+   * (default: the box being edited or selected). At a point without an equation nothing happens.
+   */
+  | { cmd: 'mathEnter'; id?: number; index?: number; end?: boolean; at?: [number, number] }
+  /** An empty equation with the caret in it. */
+  | { cmd: 'mathNew' }
+  | { cmd: 'mathMove'; motion: MathMotion }
+  | { cmd: 'mathInsert'; text: string }
+  | { cmd: 'mathDelete'; back?: boolean }
+  | { cmd: 'mathAutobuild' }
+  | { cmd: 'mathStructure'; id: string }
+  | { cmd: 'mathStructures'; gallery: string }
+  | { cmd: 'mathText'; on: boolean }
+  | { cmd: 'mathLatex'; on: boolean }
+  /** Linear or built-up form of the equation, or of all on the slide. */
+  | { cmd: 'mathFormat'; linear: boolean; all?: boolean }
   /** Cells of the embedded workbook the chart plots, or would plot over `range` (`chartSource`). */
   | { cmd: 'chartSource'; id?: number; range?: string; byRow?: boolean }
   /** Plot other cells; nothing given = read the present ones again (Refresh Data). */
@@ -3578,6 +3880,12 @@ export interface SlideThreadInfo {
   done: boolean;
   /** First comment, then the replies. */
   comments: import('./people').ThreadCommentInfo[];
+  /** Where its marker sits on the slide (points), when the file says. */
+  pos?: [number, number];
+  /** Shape the thread is anchored to. */
+  shape?: number;
+  /** A comment of an older file format: shown, not edited. */
+  legacy?: boolean;
 }
 
 export interface SlideEditResult {
@@ -3627,12 +3935,18 @@ export interface SlideEditResult {
   collab?: { change: CollabChange; shape?: string; slide?: string };
   /** Comment threads of the current slide. */
   comments?: SlideThreadInfo[];
+  /** Slide and id of every comment thread (`commentList`). */
+  commentList?: { slide: number; id: string }[];
   /** Check document report (`inspect` and the inspector commands). */
   inspection?: InspectReport;
   /** Document properties (`docProperties`, `setDocProperties`). */
   docProperties?: import('./docProperties').DocProperties;
   /** Text editing inside a shape. */
   textEdit?: SlideTextEdit;
+  /** The caret inside an equation typed in place. */
+  math?: SlideMathState;
+  /** The gallery of `mathStructures`. */
+  structures?: MathSection[];
   /** Table being edited: anchor cells (merged cells once) and the selection. */
   table?: {
     id: number;
@@ -3653,6 +3967,12 @@ export interface SlideEditResult {
     /** Text of the first selected cell. */
     text: string;
   };
+  /** The selected table (its frame or cells of it). */
+  tableFormat?: import('./slideTable').SlideTableFormat;
+  /** Answer of `tableStyles`. */
+  tableStyles?: import('./slideTable').SlideTableStyle[];
+  /** Lines of the tables of the slide. */
+  tableGrids?: import('./slideTable').SlideTableGrid[];
   /** Adjust handles of the selected preset shape (§20.1.9.5 avLst). */
   adjust: { index: number; x: number; y: number }[];
   /** The selected connector: ends and whether each is attached to a shape. */
@@ -3681,6 +4001,8 @@ export interface SlideEditResult {
   chartGallery?: import('./chartDesign').ChartGallery;
   /** SVG picture (`chartPreview`). */
   chartPreview?: string;
+  /** Answer of `equation`: `null` items are equations the linear format cannot hold. */
+  equation?: { id: number | null; items: (EquationInfo | null)[]; templates: EquationTemplate[] };
   /** Answer of `chartSource`. */
   chartSource?: {
     range: string | null;
@@ -4024,22 +4346,48 @@ export interface DocumentStorage {
   saveAs(name: string, bytes: Uint8Array): Promise<StoredDocument | null>;
 }
 
-/** What the system clipboard holds (each format when present). */
+/** A format of the apps' own on the clipboard, named by its media type. */
+export interface ClipboardOwn {
+  mime: string;
+  data: string;
+}
+
+/** What the system clipboard holds (each format when present). Any program may have put it there. */
 export interface ClipboardContent {
   text?: string;
+  /** Desktop: the whole page with the styles in its head; web: what the browser hands out. */
   html?: string;
   /** PNG picture. */
   image?: Uint8Array;
+  /** Rich Text Format (desktop). */
+  rtf?: Uint8Array;
+  /** A workbook as XML, "XML Spreadsheet" (desktop). */
+  xml?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}). */
+  own?: ClipboardOwn[];
+}
+
+/** A copy in all its forms. */
+export interface ClipboardItems {
+  text: string;
+  html?: string;
+  png?: Uint8Array;
+  /** Rich Text Format; only the desktop can write it. */
+  rtf?: Uint8Array;
+  /** Formats of the apps' own ({@link CLIP_MIME}); left out where the browser has none. */
+  own?: ClipboardOwn[];
 }
 
 export interface ClipboardAccess {
+  /** `read` never asks the user and gives more than a `paste` event does (desktop). */
+  readonly direct?: boolean;
   readText(): Promise<string>;
   writeText(text: string): Promise<void>;
   /** Write rich content (HTML + plain-text fallback). */
   writeHtml(html: string, text: string): Promise<void>;
-  /** Write several formats at once (plain text, HTML, a PNG picture). */
-  writeItems?(items: { text: string; html?: string; png?: Uint8Array }): Promise<void>;
-  /** Read text, HTML and a PNG picture (may ask the user for permission). */
+  /** Write several formats at once; rejects when nothing was written. */
+  writeItems?(items: ClipboardItems): Promise<void>;
+  /** Read all formats (may ask the user for permission). */
   read?(): Promise<ClipboardContent>;
   /** HTML on the clipboard ('' when none or not readable; Paste Special). */
   readHtml?(): Promise<string>;
@@ -4059,6 +4407,34 @@ export interface FontSource {
 export interface PrintService {
   /** Print a PDF produced by the engine. */
   printPdf(pdf: Uint8Array, title: string): Promise<void>;
+  /** Printers a job can be sent to without the system's dialog; none: only through it. */
+  printers?(): Promise<PrinterInfo[]>;
+  /** The printer's own settings; `false` when they were left as they are. */
+  printerProperties?(printer: string): Promise<boolean>;
+  /** Prints a job of the open document on one of {@link printers}. */
+  printTo?(
+    app: 'doc' | 'slide' | 'sheet',
+    options: import('./print').PrintOptions,
+    to: PrintTarget,
+  ): Promise<void>;
+}
+
+/** A printer of this computer. */
+export interface PrinterInfo {
+  name: string;
+  default: boolean;
+  offline: boolean;
+  /** Prints on both sides of the paper by itself. */
+  bothSides: boolean;
+}
+
+/** Where a job goes. */
+export interface PrintTarget {
+  printer: string;
+  /** Name of the job. */
+  title: string;
+  /** Absent: as the printer is set. */
+  sides?: 'one' | 'longEdge' | 'shortEdge';
 }
 
 /** Figures of a piece of text (`wordCount`). */
@@ -4145,10 +4521,17 @@ export interface WindowManager {
    * Absent where the platform cannot move windows (browser tabs).
    */
   arrangeAll?(): Promise<number>;
+  /** The same windows one over the other, a step apart (View › Cascade). */
+  cascade?(): Promise<number>;
   /** Brings this window to the front (View › Switch Windows); best effort in browsers. */
   focus?(): Promise<void>;
   /** Hides or shows this window (View › Hide); absent where a page cannot (browser tabs). */
   setVisible?(visible: boolean): Promise<void>;
+  /**
+   * File › Close, after the question about unsaved changes: the window goes when others are
+   * open, else it stays without a document. Set by the shell; absent where a host decides.
+   */
+  closeDocument?(): Promise<void>;
   /** Asks before unsaved work is lost; one per window (absent: the editor keeps its own). */
   readonly leave?: import('./unsaved').LeaveGuard;
   /**
@@ -4239,6 +4622,8 @@ export interface ScreenRecorder {
 export interface ShellIntegration {
   recentFiles(): Promise<RecentFile[]>;
   addRecentFile(file: RecentFile): Promise<void>;
+  /** Shows a file in the file manager (desktop). */
+  revealFile?(path: string): Promise<void>;
   /** Register a handler for local files opened by the OS (file association, second instance). */
   onOpenRequest(handler: (file: OpenedFile) => void): () => void;
   /** Register a handler for host-file deep links (desktop only; web: never fires). */
@@ -4418,8 +4803,11 @@ export type UpdateStatus =
 /** Application updates (desktop only). */
 export interface UpdateService {
   check(): Promise<UpdateStatus>;
-  /** Downloads, verifies and installs the announced update, then restarts the app. */
-  install(): Promise<void>;
+  /**
+   * Downloads and verifies the announced update, asks every window about unsaved changes,
+   * installs and restarts the app. `false`: a window stays open, nothing was installed.
+   */
+  install(): Promise<boolean>;
 }
 
 /**

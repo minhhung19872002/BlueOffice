@@ -24,11 +24,12 @@ export const PASTE_KINDS = [
   'formats',
   'comments',
   'validation',
+  'sourceTheme',
   'noBorders',
   'widths',
   'formulasNumbers',
   'valuesNumbers',
-  'valuesFormats',
+  'mergeRules',
 ] as const;
 export type PasteKind = (typeof PASTE_KINDS)[number];
 
@@ -36,10 +37,13 @@ export const PASTE_OPERATIONS = ['none', 'add', 'subtract', 'multiply', 'divide'
 export type PasteOperation = (typeof PASTE_OPERATIONS)[number];
 
 export interface PasteChoice {
-  kind: PasteKind | 'link';
+  /** The Paste menu has more: links, values with all formats, pictures of the cells. */
+  kind: PasteKind | 'link' | 'valuesFormats' | 'picture' | 'linkedPicture';
   operation?: PasteOperation;
   skipBlanks?: boolean;
   transpose?: boolean;
+  /** Chosen in the dialog: no pictures, charts and shapes come along (the menu brings them). */
+  cellsOnly?: boolean;
 }
 
 const ASPECTS: Partial<Record<PasteChoice['kind'], PasteAspect>> = {
@@ -65,6 +69,8 @@ export function pasteCommands(choice: PasteChoice, base: SheetPasteBase): SheetC
     transpose,
     skipBlanks,
     noBorders: kind === 'noBorders',
+    mergeRules: kind === 'mergeRules',
+    ...(choice.cellsOnly ? { cellsOnly: true } : {}),
     ...(operation === 'none' || mode === 'formats' ? {} : { operation }),
   });
   switch (kind) {
@@ -113,7 +119,15 @@ export function PasteSpecialDialog({
       footer={
         <DialogButtons
           testId="paste-special-ok"
-          onOk={() => done({ kind, operation: plain ? 'none' : operation, skipBlanks, transpose })}
+          onOk={() =>
+            done({
+              kind,
+              operation: plain ? 'none' : operation,
+              skipBlanks,
+              transpose,
+              cellsOnly: true,
+            })
+          }
           onCancel={onClose}
           ok={t('sheetDlg.ok')}
           cancel={t('sheetDlg.cancel')}

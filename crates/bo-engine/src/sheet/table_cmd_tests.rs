@@ -217,6 +217,139 @@ fn header_edit_renames_the_column_and_its_references() {
     assert_eq!(input(&e, 0, 4), "=SUM(Bảng1[Giá])");
 }
 
+// Workbooks of earlier versions with a damaged header row are put right when they are opened.
+#[test]
+fn damaged_headers_are_repaired_on_opening() {
+    use bo_model::sheet::{Cell, CellValue};
+    let mut e = engine();
+    e.set_input(0, 0, 4, "=SUM(Bảng1[Giá])").unwrap();
+    let good = e.workbook().unwrap().clone();
+    let reopen = |change: &dyn Fn(&mut bo_model::sheet::Workbook)| {
+        let mut wb = good.clone();
+        change(&mut wb);
+        let mut e = SheetEngine::with_bundled_fonts();
+        e.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "a.xlsx")
+            .unwrap();
+        e
+    };
+    let text = |s: &str| Cell::new(CellValue::Text(s.into()));
+    let mut e = reopen(&|_| ());
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá"]);
+    // Another text over a header; an emptied header; a line break is no damage.
+    let mut e = reopen(&|wb| {
+        wb.sheets[0].cells.insert((0, 1), text("Mặt hàng"));
+    });
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Mặt hàng2"]);
+    assert_eq!(input(&e, 0, 4), "=SUM(Bảng1[Mặt hàng2])");
+    let mut e = reopen(&|wb| {
+        wb.sheets[0].cells.remove(&(0, 1));
+    });
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá"]);
+    let mut e = reopen(&|wb| {
+        wb.sheets[0].cells.insert((0, 1), text("Giá\nbán"));
+        wb.sheets[0].tables[0].columns[1].name = "Giá\nbán".into();
+    });
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá\nbán"]);
+    // The header row was deleted: the table has none, and its rows stay.
+    let e = reopen(&|wb| {
+        let ws = &mut wb.sheets[0];
+        ws.cells.insert((0, 0), text("bút"));
+        ws.cells.insert((0, 1), Cell::new(CellValue::Number(10.0)));
+    });
+    let t = &e.workbook().unwrap().sheets[0].tables[0];
+    assert_eq!((t.header_row_count, &t.auto_filter), (Some(0), &None));
+    assert_eq!(shown(&e, 0, 1), "10");
+}
+
+/// Names of the columns and the texts of the header row, which must be the same.
+fn headers(e: &mut SheetEngine) -> Vec<String> {
+    let t = table(e);
+    let names: Vec<String> = (t["tables"][0]["columns"].as_array().unwrap().iter())
+        .map(|c| c["name"].as_str().unwrap().to_owned())
+        .collect();
+    let cells: Vec<String> = (0..names.len())
+        .map(|c| shown(e, 0, u32::try_from(c).unwrap()))
+        .collect();
+    assert_eq!(names, cells);
+    names
+}
+
+// ECMA-376 Part 1, §18.5.1.3 tableColumn: the names are the texts of the header cells.
+#[test]
+fn filled_pasted_and_cleared_headers_name_their_columns() {
+    let mut e = engine();
+    e.set_input(0, 0, 4, "=SUM(Bảng1[Giá])").unwrap();
+    let a1 = json!({ "r0": 0, "c0": 0, "r1": 0, "c1": 0 });
+    run(
+        &mut e,
+        json!({ "cmd": "autofill", "sheet": 0, "source": a1, "target": { "r0": 0, "c0": 0, "r1": 0, "c1": 1 } }),
+    );
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Mặt hàng2"]);
+    assert_eq!(input(&e, 0, 4), "=SUM(Bảng1[Mặt hàng2])");
+    e.undo().unwrap();
+    assert_eq!(headers(&mut e), ["Mặt hàng", "Giá"]);
+    // A pasted number becomes a text.
+    run(
+        &mut e,
+        json!({ "cmd": "copy", "sheet": 0, "range": { "r0": 1, "c0": 1, "r1": 1, "c1": 1 }, "cut": false }),
+    );
+    run(
+        &mut e,
+        json!({ "cmd": "paste", "sheet": 0, "row": 0, "col": 1, "mode": "all", "transpose": false, "skipBlanks": false }),
+    );
+    assert_eq!(headers(&mut e), ["Mặt hàng", "10"]);
+}
+
+// ECMA-376 Part 1, §18.5.1.2 table: ref, totalsRowCount, autoFilter; the rules of the desktop
+// spreadsheet for deleted rows, measured.
+#[test]
+fn deleted_and_inserted_rows_and_columns_keep_the_table_whole() {
+    let range = |e: &SheetEngine| {
+        let t = &e.workbook().unwrap().sheets[0].tables[0];
+        let filter = (t.auto_filter.as_deref()).and_then(bo_xlsx::parse_auto_filter_xml);
+        let filter = filter.map(|f| f.range.to_string());
+        (t.range.to_string(), filter, t.totals_row_count.unwrap_or(0))
+    };
+    let mut e = engine();
+    let whole = range(&e);
+    // The header row alone stays; the whole table can go.
+    for n in [1, 2] {
+        let err = e.structural(0, true, 0, n, true).unwrap_err();
+        assert!(err.to_string().contains("part of a table"), "{err}");
+    }
+    assert_eq!(range(&e), whole);
+    e.structural(0, true, 0, 4, true).unwrap();
+    assert_eq!(e.workbook().unwrap().sheets[0].tables.len(), 0);
+    e.undo().unwrap();
+    // The filter grows with the table; a new column has its name in the header cell.
+    e.structural(0, true, 2, 2, false).unwrap();
+    assert_eq!(range(&e), ("A1:B6".into(), Some("A1:B6".into()), 0));
+    e.structural(0, false, 1, 1, false).unwrap();
+    assert_eq!(headers(&mut e).len(), 3);
+    assert_eq!(range(&e).1.as_deref(), Some("A1:C6"));
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert_eq!(range(&e), whole);
+    // Without its data rows the table keeps an empty one, in one undo step.
+    e.set_input(0, 5, 0, "below").unwrap();
+    e.structural(0, true, 1, 3, true).unwrap();
+    assert_eq!(range(&e).0, "A1:B2");
+    assert_eq!(
+        (shown(&e, 1, 0), shown(&e, 3, 0)),
+        (String::new(), "below".into())
+    );
+    e.undo().unwrap();
+    assert_eq!((range(&e), shown(&e, 3, 1)), (whole, "30".into()));
+    // A deleted totals row is no longer the table's.
+    run(
+        &mut e,
+        json!({ "cmd": "tableUpdate", "sheet": 0, "table": 0, "totalsRow": true }),
+    );
+    assert_eq!(range(&e).2, 1);
+    e.structural(0, true, 4, 1, true).unwrap();
+    assert_eq!((range(&e).0.as_str(), range(&e).2), ("A1:B4", 0));
+}
+
 #[test]
 fn totals_row_functions_and_round_trip() {
     let mut e = engine();
@@ -393,4 +526,73 @@ fn a_table_is_listed_with_the_names_and_resolves_to_its_data() {
         json!({ "cmd": "resolve", "sheet": 0, "text": name }),
     );
     assert_eq!(at["range"], json!({ "r0": 1, "c0": 0, "r1": 3, "c1": 1 }));
+    let listed = names.as_array().unwrap();
+    assert_eq!(listed.last().unwrap()["at"], at);
+}
+
+/// The Name Box shows a name for its cells: only a fixed range has some, and a name of one
+/// sheet only on that sheet.
+#[test]
+fn names_say_which_cells_they_name() {
+    let mut e = engine();
+    e.add_sheet(Some("Khác")).unwrap();
+    for (name, refers_to, scope) in [
+        ("Lãi", "=Sheet1!$B$2:$B$4", None),
+        ("Thuế", "=0,1", None),
+        ("Động", "=OFFSET(Sheet1!$A$1,1,0)", None),
+        ("Riêng", "=Sheet1!$A$1", Some(0)),
+        ("Lạc", "=Sheet1!$A$1", Some(1)),
+    ] {
+        run(
+            &mut e,
+            json!({ "cmd": "defineName", "name": name, "refersTo": refers_to, "scope": scope }),
+        );
+    }
+    let names = run(&mut e, json!({ "cmd": "names" }));
+    let at = |name: &str| {
+        let n = names.as_array().unwrap().iter();
+        n.clone().find(|n| n["name"] == name).unwrap()["at"].clone()
+    };
+    let cells = |r0: u32, c0: u32, r1: u32, c1: u32| json!({ "sheet": 0, "range": { "r0": r0, "c0": c0, "r1": r1, "c1": c1 } });
+    assert_eq!(at("Lãi"), cells(1, 1, 3, 1));
+    assert_eq!(at("Riêng"), cells(0, 0, 0, 0));
+    for other in ["Thuế", "Động", "Lạc"] {
+        assert_eq!(at(other), Value::Null, "{other}");
+    }
+}
+
+// ECMA-376 Part 1, §18.3.1.40: only the first cell of a shared formula has its text in the file.
+#[test]
+fn cells_of_a_shared_formula_are_edited_like_others() {
+    use bo_model::sheet::{Cell, CellValue, Formula, FormulaKind, Workbook};
+    let mut wb = Workbook::new();
+    for r in 0..6u32 {
+        let v = CellValue::Number(f64::from(r + 1));
+        wb.sheets[0].cells.insert((r, 0), Cell::new(v.clone()));
+        if r > 0 {
+            let mut cell = Cell::new(v);
+            cell.formula = Some(Formula {
+                text: if r == 1 { "A1*10" } else { "" }.into(),
+                kind: FormulaKind::Shared {
+                    index: 0,
+                    range: (r == 1).then(|| "B2:B6".into()),
+                },
+                ..Formula::default()
+            });
+            wb.sheets[0].cells.insert((r, 1), cell);
+        }
+    }
+    let mut e = SheetEngine::with_bundled_fonts();
+    e.open(&bo_xlsx::write_xlsx(&wb).unwrap(), "a.xlsx")
+        .unwrap();
+    e.structural(0, true, 3, 1, false).unwrap();
+    let text = |e: &SheetEngine, r: u32| {
+        let ws = &e.workbook().unwrap().sheets[0];
+        ws.cells[&(r, 1)].formula.as_ref().unwrap().text.clone()
+    };
+    // B4 read A3, which stayed where it was.
+    assert_eq!(text(&e, 4), "A3*10");
+    e.structural(0, true, 1, 1, true).unwrap();
+    assert_eq!(text(&e, 1), "#REF!*10");
+    assert_eq!(text(&e, 3), "A2*10");
 }

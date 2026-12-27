@@ -86,6 +86,7 @@ impl TypingCache {
         self.drawn.as_ref().map(|d| Out {
             commands: d.3.commands.clone(),
             images: d.3.images.clone(),
+            sharp_to: d.3.sharp_to,
             chars: d.3.chars.clone(),
             tags: d.3.tags.clone(),
             artifacts: d.3.artifacts.clone(),

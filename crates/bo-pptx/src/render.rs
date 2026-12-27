@@ -4,7 +4,7 @@ use crate::inherit::{
     chain, clr_map_of, effective_body, effective_props, show_master_shapes, theme_of, Level,
     TextStyleStack,
 };
-use crate::text_layout::{draw_text, draw_text_fx, TextEnv};
+use crate::text_layout::{draw_text, draw_text_fx, text_turn, turned_body, TextEnv};
 use crate::{PptxError, Result};
 use bo_drawingml::color::{resolve, ColorContext};
 use bo_drawingml::geom::{evaluate_pt, rect_geometry, Evaluated, FillMode, Seg};
@@ -12,8 +12,8 @@ use bo_drawingml::props::parse_effects;
 use bo_layout::{end_size, ArrowDeco, LineDeco, PathPaint, ARROW_MIN_LINE};
 use bo_model::slide::{
     Background, BlipFill, Color, CommonSlideData, Effect, Fill, GradientFill, GraphicContent,
-    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, Table, TextBody,
-    Theme, Xfrm,
+    GraphicFrame, Line, OuterShadow, Presentation, Rel, ShapeNode, ShapeStyle, TextBody, Theme,
+    Xfrm,
 };
 use bo_render::{Command, GradientStop, PageList, Paint, PathSeg, Rgba, Stroke};
 use bo_text::FontManager;
@@ -23,6 +23,9 @@ const EMU_PT: f64 = 12_700.0;
 
 pub mod flat;
 mod picture;
+pub mod table;
+
+use table::{draw_table, styled_text};
 
 /// Options for [`render_slide`].
 #[derive(Debug, Clone, Default)]
@@ -634,6 +637,12 @@ fn gradient_paint(
     }
 }
 
+/// Fill and line of a shape, each with the colour its style puts in.
+type ShapePaint<'a> = (
+    Option<(&'a Fill, Option<bo_drawingml::Rgba>)>,
+    Option<(&'a Line, Option<bo_drawingml::Rgba>)>,
+);
+
 #[allow(clippy::too_many_arguments)]
 fn paint_fill(
     cx: &Ctx<'_>,
@@ -1033,8 +1042,12 @@ fn effective_line(
             if o.cmpd.is_some() {
                 b.cmpd.clone_from(&o.cmpd);
             }
-            if o.dash.is_some() {
+            // A line has a preset dash or one of its own.
+            let own_dash = o.extra.iter().find(|e| e.xml.name == "a:custDash");
+            if o.dash.is_some() || own_dash.is_some() {
                 b.dash.clone_from(&o.dash);
+                b.extra.retain(|e| e.xml.name != "a:custDash");
+                b.extra.extend(own_dash.cloned());
             }
             if o.cap.is_some() {
                 b.cap.clone_from(&o.cap);
@@ -1053,6 +1066,53 @@ fn effective_line(
     }
 }
 
+/// §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
+const PRESET_DASHES: [(&str, &[f64]); 10] = [
+    ("dot", &[1.0, 3.0]),
+    ("dash", &[4.0, 3.0]),
+    ("lgDash", &[8.0, 3.0]),
+    ("dashDot", &[4.0, 3.0, 1.0, 3.0]),
+    ("lgDashDot", &[8.0, 3.0, 1.0, 3.0]),
+    ("lgDashDotDot", &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0]),
+    ("sysDash", &[3.0, 1.0]),
+    ("sysDot", &[1.0, 1.0]),
+    ("sysDashDot", &[3.0, 1.0, 1.0, 1.0]),
+    ("sysDashDotDot", &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
+];
+
+/// The preset dash of a line, or the one nearest to its own dashes.
+fn dash_name(l: &Line) -> Option<String> {
+    if l.dash.is_some() {
+        return l.dash.clone().filter(|d| d != "solid");
+    }
+    let own = custom_dash(l)?;
+    let far = |p: &[f64]| -> f64 {
+        let pairs = p.iter().zip(&own).map(|(a, b)| (a - b).abs()).sum::<f64>();
+        pairs + 100.0 * p.len().abs_diff(own.len()) as f64
+    };
+    PRESET_DASHES
+        .iter()
+        .min_by(|a, b| far(a.1).total_cmp(&far(b.1)))
+        .map(|p| p.0.to_owned())
+}
+
+/// §20.1.8.21 custDash: lengths of the dashes and gaps (§20.1.8.22 ds@d, ds@sp) in line widths.
+fn custom_dash(l: &Line) -> Option<Vec<f64>> {
+    let own = &l.extra.iter().find(|e| e.xml.name == "a:custDash")?.xml;
+    let part = |v: &str| -> Option<f64> {
+        let v = match v.strip_suffix('%') {
+            Some(p) => p.trim().parse::<f64>().ok()? / 100.0,
+            None => v.trim().parse::<f64>().ok()? / 100_000.0,
+        };
+        v.is_finite().then(|| v.clamp(0.0, 1000.0))
+    };
+    let mut out = Vec::new();
+    for ds in own.elements().filter(|e| e.name == "a:ds").take(64) {
+        out.extend([part(ds.attr("d")?)?, part(ds.attr("sp")?)?]);
+    }
+    (out.iter().sum::<f64>() > 0.05).then_some(out)
+}
+
 fn make_stroke(
     cx: &Ctx<'_>,
     l: &Line,
@@ -1066,27 +1126,31 @@ fn make_stroke(
         _ => return None,
     };
     let width = (l.w.unwrap_or(9_525) as f64 / EMU_PT * scale).max(0.25);
-    // §20.1.10.48 ST_PresetLineDashVal, lengths in multiples of the line width.
-    let pattern: &[f64] = match l.dash.as_deref() {
-        Some("dot") => &[1.0, 3.0],
-        Some("dash") => &[4.0, 3.0],
-        Some("lgDash") => &[8.0, 3.0],
-        Some("dashDot") => &[4.0, 3.0, 1.0, 3.0],
-        Some("lgDashDot") => &[8.0, 3.0, 1.0, 3.0],
-        Some("lgDashDotDot") => &[8.0, 3.0, 1.0, 3.0, 1.0, 3.0],
-        Some("sysDash") => &[3.0, 1.0],
-        Some("sysDot") => &[1.0, 1.0],
-        Some("sysDashDot") => &[3.0, 1.0, 1.0, 1.0],
-        Some("sysDashDotDot") => &[3.0, 1.0, 1.0, 1.0, 1.0, 1.0],
-        _ => &[],
-    };
+    let preset = l.dash.as_deref();
+    let pattern = PRESET_DASHES
+        .iter()
+        .find(|p| Some(p.0) == preset)
+        .map_or(&[][..], |p| p.1);
+    let own = custom_dash(l).filter(|_| l.dash.is_none());
+    let pattern = own.as_deref().unwrap_or(pattern);
+    // §20.1.10.31 ST_LineCap: a dash keeps its length, whatever the cap of the line (measured):
+    // the round ends stand inside it (a dot is a circle) and square ones add nothing.
+    let round = l.cap.as_deref() == Some("rnd") && !pattern.is_empty();
+    let dashes = pattern.iter().enumerate().map(|(i, v)| {
+        let ends = f64::from(u8::from(round));
+        if i % 2 == 0 {
+            (v - ends).max(0.01)
+        } else {
+            v + ends
+        }
+    });
     Some(Stroke {
         width: width as f32,
         color,
-        dash: pattern.iter().map(|v| (v * width) as f32).collect(),
+        dash: dashes.map(|v| (v * width) as f32).collect(),
         cap: match l.cap.as_deref() {
             Some("rnd") => "round",
-            Some("sq") => "square",
+            Some("sq") if pattern.is_empty() => "square",
             _ => "butt",
         }
         .into(),
@@ -1235,7 +1299,27 @@ fn draw_glow(
 /// §20.1.8.45 outerShdw: the shape scaled and leaning about its `algn` point, moved by `dist`
 /// along `dir` and blurred by `blurRad`. `rotWithShape` (on by default) says whether the shadow
 /// turns and flips with the shape or falls the same way on the page.
-fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &mut Vec<Command>) {
+/// A see-through fill lets as much through in its shadow, where the outline is then seen
+/// (measured).
+fn draw_shadow(
+    cx: &Ctx<'_>,
+    s: &OuterShadow,
+    geom: &Evaluated,
+    aff: Aff,
+    (fill, line): ShapePaint<'_>,
+    out: &mut Vec<Command>,
+) {
+    let seen = match fill {
+        Some((Fill::Solid(c), ph)) => cx.color(c, ph).3,
+        _ => 255,
+    };
+    let edge = line
+        .filter(|_| seen < 255)
+        .and_then(|(l, ph)| make_stroke(cx, l, ph, 1.0));
+    let through = |c: Rgba, a: u8| {
+        let a = (u16::from(c.3) * u16::from(a) + 127) / 255;
+        Rgba(c.0, c.1, c.2, u8::try_from(a).unwrap_or(255))
+    };
     let dist = s.dist.unwrap_or(0) as f64 / EMU_PT;
     let (dy, dx) = (f64::from(s.dir.unwrap_or(0)) / 60_000.0)
         .to_radians()
@@ -1297,6 +1381,11 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
         let off = place(far);
         for p in geom.paths.iter().filter(|p| p.fill != FillMode::None) {
             let segs = to_segs(&p.segs, off);
+            let stroke = edge.as_ref().filter(|_| p.stroke).map(|e| Stroke {
+                color: through(color, e.color.3),
+                ..e.clone()
+            });
+            let color = through(color, seen);
             out.push(if blur > 0.0 {
                 Command::BlurPath {
                     segs,
@@ -1308,7 +1397,7 @@ fn draw_shadow(cx: &Ctx<'_>, s: &OuterShadow, geom: &Evaluated, aff: Aff, out: &
                 Command::Path {
                     segs,
                     fill: Some(Paint::Solid { color }),
-                    stroke: None,
+                    stroke,
                 }
             });
         }
@@ -1570,7 +1659,7 @@ fn draw_geometry(
 ) {
     let has_fill = fill.is_some_and(|(f, _)| !matches!(f, Fill::None | Fill::Group));
     if let (Some(s), true) = (shadow, has_fill) {
-        draw_shadow(cx, s, geom, aff, out);
+        draw_shadow(cx, s, geom, aff, (fill, line), out);
     }
     let stroke = line.and_then(|(l, ph)| make_stroke(cx, l, ph, 1.0));
     let mut deco = line
@@ -1643,6 +1732,10 @@ fn draw_node(
             let shadow = shadow_of(cx, props.effects.as_ref(), style);
             let glow = glow_of(cx, props.effects.as_ref(), style);
             draw_glow(cx, glow.as_ref(), &geom, aff, out);
+            let paint: ShapePaint<'_> = (
+                fill.as_ref().map(|f| (f, fph)),
+                line.as_ref().map(|l| (l, lph)),
+            );
             // §20.1.5 3-D: shadow, then the solid (sides, face, bevel, contour).
             let solid = crate::three_d::solid_of(&props.extra);
             let light = crate::three_d::light_of(&props.extra);
@@ -1652,7 +1745,7 @@ fn draw_node(
                         .as_ref()
                         .is_some_and(|f| !matches!(f, Fill::None | Fill::Group));
                     if let (Some(sh), true) = (shadow.as_ref(), has_fill) {
-                        draw_shadow(cx, sh, &geom, aff, out);
+                        draw_shadow(cx, sh, &geom, aff, paint, out);
                     }
                     let fill = fill.as_ref().map(|f| (f, fph));
                     let edge = line
@@ -1696,7 +1789,7 @@ fn draw_node(
                             .as_ref()
                             .is_some_and(|f| !matches!(f, Fill::None | Fill::Group));
                         if let (Some(sh), true) = (shadow.as_ref(), has_fill) {
-                            draw_shadow(cx, sh, &geom, aff, out);
+                            draw_shadow(cx, sh, &geom, aff, paint, out);
                         }
                         let mut flat = Vec::new();
                         draw_geometry(
@@ -1714,7 +1807,7 @@ fn draw_node(
                         soft_edged(rad, &geom, aff, (r.2, r.3), flat, out);
                     } else {
                         if let (Some(sh), true) = (shadow.as_ref(), filled) {
-                            draw_shadow(cx, sh, &geom, aff, out);
+                            draw_shadow(cx, sh, &geom, aff, paint, out);
                         }
                         let first = out.len();
                         draw_geometry(
@@ -1757,7 +1850,8 @@ fn draw_node(
                         }
                         None => text_aff,
                     };
-                    draw_shape_text(cx, &ch, tb, &geom, text_aff, fonts, images, out);
+                    let size = (r.2, r.3);
+                    draw_shape_text(cx, &ch, tb, (&geom, size), text_aff, fonts, images, out);
                 }
             }
             if let Some(rf) = &reflection {
@@ -1904,6 +1998,7 @@ fn draw_ink(
             min: frame.ch,
             margin: (0.0, 0.0),
             scale: frame.scale,
+            pen: frame.scale,
         },
     ));
     for p in paint(&traces, &place) {
@@ -1924,13 +2019,20 @@ fn draw_shape_text(
     cx: &Ctx<'_>,
     ch: &[&bo_model::slide::Shape],
     tb: &TextBody,
-    geom: &Evaluated,
+    (geom, (w, h)): (&Evaluated, (f64, f64)),
     aff: Aff,
     fonts: &mut FontManager,
     images: &mut BTreeMap<String, Vec<u8>>,
     out: &mut Vec<Command>,
 ) {
     let bp = effective_body(ch);
+    // §21.1.2.1.1 bodyPr@vert: laid out in the box turned with the text.
+    let (rect, bp) = turned_body(&bp, geom.text_rect, (w, h));
+    let aff = match text_turn(&bp) {
+        90.0 => aff.then(Aff([0.0, 1.0, -1.0, 0.0, w, 0.0])),
+        270.0 => aff.then(Aff([0.0, -1.0, 1.0, 0.0, 0.0, h])),
+        _ => aff,
+    };
     let stack = TextStyleStack::new(cx.pres, cx.level, ch);
     let env = TextEnv {
         theme: cx.theme,
@@ -1942,7 +2044,8 @@ fn draw_shape_text(
     };
     let mut cmds = Vec::new();
     // Text rotation follows the shape unless bodyPr@upright is set.
-    let fx = draw_text_fx(tb, &bp, &stack, geom.text_rect, &env, fonts, &mut cmds);
+    let fx = draw_text_fx(tb, &bp, &stack, rect, &env, fonts, &mut cmds);
+    bullet_pictures(cx, &mut cmds, images);
     // §20.1.9.19 prstTxWarp: WordArt transform over the text box.
     // (bodyPr children are not merged by `effective_body`: the nearest one wins.)
     let warp = ch.iter().find_map(|s| {
@@ -1951,7 +2054,7 @@ fn draw_shape_text(
             .and_then(|t| crate::wordart::warp_of(&t.body_pr))
     });
     if let Some(w) = warp {
-        let bx = crate::wordart::inner_box(geom.text_rect, &bp);
+        let bx = crate::wordart::inner_box(rect, &bp);
         crate::wordart::apply_warp(&mut cmds, fonts, bx, &w);
     }
     // §21.1.2.3.9 rPr ln / gradFill / pattFill / blipFill of WordArt runs.
@@ -1998,6 +2101,7 @@ fn draw_shape_text(
 /// Caret geometry of a slide shape's text laid out in a `w × h` box (local
 /// points, origin at the box's top-left corner, before rotation) — exactly as
 /// [`render_slide`] draws it (§21.1.2 text body, inherited styles and body properties).
+/// Turned text ([`text_turn`]) is measured in the box turned with it, `h` wide and `w` high.
 pub fn shape_text_geometry(
     pres: &Presentation,
     slide: usize,
@@ -2013,7 +2117,7 @@ pub fn shape_text_geometry(
     let props = effective_props(&ch);
     let mut warnings = Vec::new();
     let geom = evaluate_pt(props.geometry.as_ref(), w, h, &mut warnings);
-    let bp = effective_body(&ch);
+    let (rect, bp) = turned_body(&effective_body(&ch), geom.text_rect, (w, h));
     let stack = TextStyleStack::new(pres, level, &ch);
     let clr_map = clr_map_of(pres, level);
     let env = TextEnv {
@@ -2030,12 +2134,7 @@ pub fn shape_text_geometry(
         followed: &[],
     };
     Some(crate::text_layout::text_geometry(
-        tb,
-        &bp,
-        &stack,
-        geom.text_rect,
-        &env,
-        fonts,
+        tb, &bp, &stack, rect, &env, fonts,
     ))
 }
 
@@ -2059,97 +2158,30 @@ fn table_text_stack(pres: &Presentation, level: Level) -> TextStyleStack {
     }
 }
 
-/// Cell text with the table style's text colour/bold/italic and its body properties
-/// with the cell margins and anchor (§21.1.3.17 tcPr), as drawn by [`draw_table`].
-fn cell_text_body(
-    pres: &Presentation,
-    t: &Table,
-    ri: usize,
-    ci: usize,
-) -> Option<(TextBody, bo_model::slide::BodyProps)> {
-    let rows = t.rows.len();
-    let cols = t.grid.len();
-    let cell = t.rows.get(ri)?.cells.get(ci)?;
-    let mut props = cell.props.clone().unwrap_or_default();
-    let (flags, style_id) = crate::table_style::table_props(t.props.as_ref());
-    let style = style_id
-        .as_deref()
-        .filter(|id| !id.is_empty())
-        .map(|id| crate::table_style::resolve(pres, id));
-    let mut text_style = (None, None, None);
-    if let Some(st) = &style {
-        let (fill, color, bold, italic, _) =
-            crate::table_style::cell_style(st, flags, ri, ci, rows, cols);
-        if props.fill.is_none() {
-            props.fill = fill;
+/// Pictures named by the bullets in `cmds` (§21.1.2.4.2 buBlip): their bytes are added to
+/// `images` and their proportions kept.
+fn bullet_pictures(cx: &Ctx<'_>, cmds: &mut [Command], images: &mut BTreeMap<String, Vec<u8>>) {
+    for c in cmds {
+        let Command::Image { y, w, h, image, .. } = c else {
+            continue;
+        };
+        if !images.contains_key(image) {
+            let Some(data) = cx.pres.part_data(image) else {
+                continue;
+            };
+            images.insert(image.clone(), data.to_vec());
         }
-        text_style = (color, bold, italic);
+        if let Some((pw, ph)) = images.get(image).and_then(|d| image_pixels(d)) {
+            let k = pw as f32 / (ph as f32).max(1.0);
+            if k > 1.0 {
+                let side = *h;
+                *h = side / k;
+                *y += side - *h;
+            } else {
+                *w *= k;
+            }
+        }
     }
-    let empty = TextBody::default();
-    let tb = cell.text.as_ref().unwrap_or(&empty);
-    let tb = if text_style == (None, None, None) {
-        tb.clone()
-    } else {
-        styled_text(tb, &text_style)
-    };
-    let mut bp = tb.body_pr.clone();
-    bp.l_ins = Some(props.mar_l.unwrap_or(91_440));
-    bp.r_ins = Some(props.mar_r.unwrap_or(91_440));
-    bp.t_ins = Some(props.mar_t.unwrap_or(45_720));
-    bp.b_ins = Some(props.mar_b.unwrap_or(45_720));
-    bp.anchor.clone_from(&props.anchor);
-    Some((tb, bp))
-}
-
-/// Caret geometry of the text of table cell (`row`, `col`) (its merge anchor) and
-/// the cell's box `[x, y, w, h]` in points from the table's top-left corner; the
-/// geometry is relative to that box (same layout as the rendered cell).
-pub fn table_cell_text_geometry(
-    pres: &Presentation,
-    slide: usize,
-    t: &Table,
-    row: usize,
-    col: usize,
-    fonts: &mut FontManager,
-) -> Option<(crate::text_layout::TextGeometry, [f64; 4])> {
-    let level = Level::Slide(slide);
-    let cols: Vec<f64> = t.grid.iter().map(|c| c.w as f64 / EMU_PT).collect();
-    let mut col_x = vec![0.0];
-    for w in &cols {
-        col_x.push(col_x.last().copied().unwrap_or(0.0) + w);
-    }
-    let rows: Vec<f64> = t.rows.iter().map(|r| r.h as f64 / EMU_PT).collect();
-    let mut row_y = vec![0.0];
-    for h in &rows {
-        row_y.push(row_y.last().copied().unwrap_or(0.0) + h);
-    }
-    let cell = t.rows.get(row)?.cells.get(col)?;
-    if col >= cols.len() {
-        return None;
-    }
-    let span = cell.grid_span.unwrap_or(1).max(1) as usize;
-    let rspan = cell.row_span.unwrap_or(1).max(1) as usize;
-    let (x0, x1) = (col_x[col], col_x[(col + span).min(cols.len())]);
-    let (y0, y1) = (row_y[row], row_y[(row + rspan).min(rows.len())]);
-    let (w, h) = (x1 - x0, y1 - y0);
-    let (tb, bp) = cell_text_body(pres, t, row, col)?;
-    let stack = table_text_stack(pres, level);
-    let clr_map = clr_map_of(pres, level);
-    let env = TextEnv {
-        theme: theme_of(pres, level),
-        colors: ColorContext {
-            theme: theme_of(pres, level),
-            clr_map: &clr_map,
-            ph_clr: None,
-        },
-        slide_number: slide + 1,
-        // Geometry only: link colours do not move the text.
-        part: "",
-        rels: &[],
-        followed: &[],
-    };
-    let g = crate::text_layout::text_geometry(&tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts);
-    Some((g, [x0, y0, w, h]))
 }
 
 fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
@@ -2159,6 +2191,18 @@ fn wrap_transform(aff: Aff, cmds: Vec<Command>, out: &mut Vec<Command>) {
     out.push(Command::PushTransform { m: aff.to_f32() });
     out.extend(cmds);
     out.push(Command::PopTransform);
+}
+
+/// The chart of a chart part, with the lines its style part gives it.
+fn chart_of(pres: &Presentation, part: &str) -> Option<bo_model::sheet::Chart> {
+    let rels = || {
+        let name = bo_opc::rels_part_name(part);
+        let data = pres.part_data(&name);
+        data.and_then(|d| bo_opc::parse_relationships(d, &name).ok())
+            .unwrap_or_default()
+    };
+    let get = |n: &str| pres.part_data(n);
+    bo_xlsx::chart_write::parse_styled_chart(pres.part_data(part)?, part, rels, get)
 }
 
 fn draw_frame(
@@ -2175,17 +2219,14 @@ fn draw_frame(
     let aff = frame.shape_aff(&f.xfrm, r);
     let mut cmds = Vec::new();
     match &f.content {
-        GraphicContent::Table(t) => draw_table(cx, t, fonts, &mut cmds),
+        GraphicContent::Table(t) => draw_table(cx, t, fonts, images, &mut cmds),
         // §21.2.2.27 chart reference → chart part (cached values).
         GraphicContent::Other(gd)
             if f.uri == bo_drawingml::chart::URI_CHART || f.uri == bo_xlsx::chartex::CX_NS =>
         {
             let chart = bo_drawingml::chart::chart_rel_id(gd)
                 .and_then(|rid| cx.image_part(rid))
-                .and_then(|part| {
-                    let data = cx.pres.part_data(&part)?;
-                    bo_xlsx::chart_write::parse_chart_part(data, &part)
-                });
+                .and_then(|part| chart_of(cx.pres, &part));
             if let Some(chart) = chart {
                 let mask = match &cx.opts.element_mask {
                     Some((id, ElementMask::ChartPoints(pts))) if *id == f.nv.id => Some(pts),
@@ -2440,12 +2481,23 @@ fn draw_chart_frame(
                     props: RunProps {
                         sz: Some((size * 100.0) as i32),
                         b: bo_sheet::chart::is_bold_title(chart, text, align, size).then_some(true),
-                        latin: latin.clone(),
+                        latin: if bo_sheet::chart::is_plain_title(chart, text, align, size) {
+                            Some(bo_model::slide::TextFont {
+                                typeface: bo_sheet::chart::PLAIN_FACE.into(),
+                                ..Default::default()
+                            })
+                        } else {
+                            latin.clone()
+                        },
                         fill: Some(Fill::Solid(Color::srgb(
                             (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
                         ))),
                         line: line.clone(),
                         extra: shadow.iter().cloned().collect(),
+                        attrs: {
+                            let kern = bo_sheet::chart::is_kerned(chart, size);
+                            vec![("kern".into(), if kern { "1200" } else { "0" }.into())]
+                        },
                         ..RunProps::default()
                     },
                     text: text.to_owned(),
@@ -2504,172 +2556,6 @@ fn text_shadow() -> bo_model::slide::Extra {
         key: 0,
         xml: el("a:effectLst", &[], vec![shadow]),
     }
-}
-
-/// §21.1.3 table: cell fills, borders and text, with the table style (§20.1.4.2.26).
-fn draw_table(cx: &Ctx<'_>, t: &Table, fonts: &mut FontManager, out: &mut Vec<Command>) {
-    let cols: Vec<f64> = t.grid.iter().map(|c| c.w as f64 / EMU_PT).collect();
-    let mut col_x = vec![0.0];
-    for w in &cols {
-        col_x.push(col_x.last().copied().unwrap_or(0.0) + w);
-    }
-    let rows: Vec<f64> = t.rows.iter().map(|r| r.h as f64 / EMU_PT).collect();
-    let mut row_y = vec![0.0];
-    for h in &rows {
-        row_y.push(row_y.last().copied().unwrap_or(0.0) + h);
-    }
-    let env = TextEnv {
-        theme: cx.theme,
-        colors: cx.colors(None),
-        slide_number: cx.slide_number,
-        part: cx.part,
-        rels: cx.rels,
-        followed: &cx.opts.followed,
-    };
-    let stack = TextStyleStack {
-        layers: cx
-            .pres
-            .default_text_style
-            .as_deref()
-            .into_iter()
-            .cloned()
-            .chain(
-                crate::inherit::master_of(cx.pres, cx.level)
-                    .and_then(|m| cx.pres.masters.get(m))
-                    .and_then(|m| m.text_styles.other.clone()),
-            )
-            .collect(),
-        font_ref: None,
-        master_layers: 0,
-    };
-    let mut images = BTreeMap::new();
-    // §21.1.3.15 tblPr: table style (tableStyleId) and banding flags.
-    let (flags, style_id) = crate::table_style::table_props(t.props.as_ref());
-    let style = style_id
-        .as_deref()
-        .filter(|id| !id.is_empty())
-        .map(|id| crate::table_style::resolve(cx.pres, id));
-    for (ri, row) in t.rows.iter().enumerate() {
-        for (this, cell) in row.cells.iter().enumerate() {
-            let span = cell.grid_span.unwrap_or(1).max(1) as usize;
-            let rspan = cell.row_span.unwrap_or(1).max(1) as usize;
-            if cell.h_merge == Some(true) || cell.v_merge == Some(true) || this >= cols.len() {
-                continue;
-            }
-            let x0 = col_x[this];
-            let x1 = col_x[(this + span).min(cols.len())];
-            let y0 = row_y[ri];
-            let y1 = row_y[(ri + rspan).min(rows.len())];
-            let (w, h) = (x1 - x0, y1 - y0);
-            let aff = Aff::translate(x0, y0);
-            let mut props = cell.props.clone().unwrap_or_default();
-            // Style values fill in what the cell does not set itself.
-            let mut text_style = (None, None, None);
-            if let Some(st) = &style {
-                let (fill, color, bold, italic, b) =
-                    crate::table_style::cell_style(st, flags, ri, this, rows.len(), cols.len());
-                if props.fill.is_none() {
-                    props.fill = fill;
-                }
-                let [l, r, tp, bt] = b;
-                props.ln_l = props.ln_l.or(l);
-                props.ln_r = props.ln_r.or(r);
-                props.ln_t = props.ln_t.or(tp);
-                props.ln_b = props.ln_b.or(bt);
-                text_style = (color, bold, italic);
-            }
-            if let Some(fill) = &props.fill {
-                let segs = rect_segs(aff, w, h);
-                paint_fill(
-                    cx,
-                    fill,
-                    None,
-                    &segs,
-                    aff,
-                    (w, h),
-                    FillMode::Norm,
-                    &mut images,
-                    out,
-                );
-            }
-            let edges = [
-                (&props.ln_l, (0.0, 0.0), (0.0, h)),
-                (&props.ln_r, (w, 0.0), (w, h)),
-                (&props.ln_t, (0.0, 0.0), (w, 0.0)),
-                (&props.ln_b, (0.0, h), (w, h)),
-            ];
-            for (ln, a, b) in edges {
-                if let Some(s) = ln.as_ref().and_then(|l| make_stroke(cx, l, None, 1.0)) {
-                    let (ax, ay) = aff.apply(a.0, a.1);
-                    let (bx, by) = aff.apply(b.0, b.1);
-                    out.push(Command::Path {
-                        segs: vec![
-                            PathSeg::M(ax as f32, ay as f32),
-                            PathSeg::L(bx as f32, by as f32),
-                        ],
-                        fill: None,
-                        stroke: Some(s),
-                    });
-                }
-            }
-            if let Some(tb) = &cell.text {
-                let styled;
-                let tb = if text_style == (None, None, None) {
-                    tb
-                } else {
-                    styled = styled_text(tb, &text_style);
-                    &styled
-                };
-                // §21.1.3.17 tcPr margins (defaults 0.1" / 0.05").
-                let mut bp = tb.body_pr.clone();
-                bp.l_ins = Some(props.mar_l.unwrap_or(91_440));
-                bp.r_ins = Some(props.mar_r.unwrap_or(91_440));
-                bp.t_ins = Some(props.mar_t.unwrap_or(45_720));
-                bp.b_ins = Some(props.mar_b.unwrap_or(45_720));
-                bp.anchor.clone_from(&props.anchor);
-                let mut cmds = Vec::new();
-                draw_text(tb, &bp, &stack, [0.0, 0.0, w, h], &env, fonts, &mut cmds);
-                wrap_transform(aff, cmds, out);
-            }
-        }
-    }
-}
-
-/// Apply a table style's text colour / bold / italic (tcTxStyle) to runs that
-/// do not set them.
-fn styled_text(
-    tb: &TextBody,
-    (color, bold, italic): &(Option<Color>, Option<bool>, Option<bool>),
-) -> TextBody {
-    use bo_model::slide::{RunProps, TextRun};
-    let apply = |p: &mut RunProps| {
-        if p.fill.is_none() {
-            if let Some(c) = color {
-                p.fill = Some(Fill::Solid(c.clone()));
-            }
-        }
-        if p.b.is_none() {
-            p.b = *bold;
-        }
-        if p.i.is_none() {
-            p.i = *italic;
-        }
-    };
-    let mut out = tb.clone();
-    for para in &mut out.paragraphs {
-        for r in &mut para.runs {
-            match r {
-                TextRun::Run { props, .. }
-                | TextRun::Break { props }
-                | TextRun::Field { props, .. } => apply(props),
-                TextRun::Other(_) => {}
-            }
-        }
-        if let Some(p) = &mut para.end_props {
-            apply(p);
-        }
-    }
-    out
 }
 
 /// Speaker notes laid out for a notes page (ECMA-376 Part 1, §19.3.1.26 notes:

@@ -29,6 +29,8 @@ pub(crate) struct MathRun {
     /// (glyph id, x offset from `x`, y offset from `y`, cluster).
     pub glyphs: Vec<(u16, f32, f32, u32)>,
     pub width: f32,
+    /// §17.3.2.6 color of the run (`None`: the equation's).
+    pub color: Option<bo_model::Color>,
 }
 
 /// A laid-out math expression: `asc` above and `desc` below its baseline.
@@ -136,6 +138,10 @@ pub(crate) struct MathCtx<'a> {
     pub math: Option<(FaceId, MathConstants)>,
     /// Display style (`m:oMathPara`): full-size fractions, large operators.
     pub display: bool,
+    /// In a part of a display fraction: fractions there keep their size.
+    pub nested: bool,
+    /// §22.1.2.107 smallFrac.
+    pub small_frac: bool,
     /// Slot elements (by address) and their pre-order id ([`slot_ids`]).
     pub slot_ids: HashMap<usize, usize>,
     /// Size of the equation's base text: smaller runs are scripts, limits or text-style
@@ -200,9 +206,10 @@ impl MathCtx<'_> {
 
     /// Runs `f` in text style (inside fractions, scripts and limits).
     fn text_style<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let saved = std::mem::replace(&mut self.display, false);
+        let saved = (self.display, self.nested);
+        (self.display, self.nested) = (false, false);
         let r = f(self);
-        self.display = saved;
+        (self.display, self.nested) = saved;
         r
     }
 
@@ -239,6 +246,7 @@ impl MathCtx<'_> {
                 text: piece.to_owned(),
                 glyphs,
                 width: gx,
+                color: None,
             });
             x += gx;
         }
@@ -290,6 +298,7 @@ impl MathCtx<'_> {
             text: c.to_owned(),
             glyphs,
             width,
+            color: None,
         });
         out.w = width;
         (out, ic)
@@ -339,6 +348,7 @@ impl MathCtx<'_> {
                     text: piece.to_owned(),
                     glyphs,
                     width: gx,
+                    color: None,
                 });
                 // Glyph boxes of math text: the font's typical heights, not the line gap.
                 out.asc = out.asc.max(asc * 0.8);
@@ -466,7 +476,15 @@ impl MathCtx<'_> {
             .and_then(|p| p.kid("sty"))
             .and_then(|s| s.val());
         let nor = el.kid("rPr").and_then(|p| p.kid("nor")).is_some();
-        let upright = nor || matches!(sty, Some("p" | "b"));
+        let wpr = el
+            .elements()
+            .find(|e| e.local() == "rPr" && e.name.starts_with("w:"));
+        // The prompt of an empty equation is set upright.
+        let upright = nor
+            || matches!(sty, Some("p" | "b"))
+            || wpr
+                .and_then(|p| p.kid("rStyle"))
+                .is_some_and(|s| s.val() == Some("PlaceholderText"));
         // Operators get a little room (thick spaces around relations, §22.1.2 spacing) —
         // not in scripts, limits and text-style fractions (smaller than the base: the
         // reference sets "ax²+b" over "c" and "aₜ−aₜ₋₁" tight).
@@ -493,7 +511,15 @@ impl MathCtx<'_> {
                 spaced.push(c);
             }
         }
-        self.text(&spaced, size, upright)
+        let mut b = self.text(&spaced, size, upright);
+        // §17.3.2.6 color of the run.
+        let color = wpr
+            .and_then(|p| p.kid("color"))
+            .and_then(|c| bo_model::Color::from_hex(c.val()?));
+        for r in &mut b.runs {
+            r.color = color;
+        }
+        b
     }
 
     fn arg(&mut self, el: &XmlElement, name: &str, size: f32) -> MathBox {
@@ -530,6 +556,12 @@ impl MathCtx<'_> {
                 let den = self.arg(el, "den", size * 0.9);
                 if ty == "lin" || ty == "skw" {
                     let slash = self.text("/", size, true);
+                    // A skewed fraction (§22.1.3.12 skw): the numerator raised, the denominator lowered.
+                    let (num, den) = if ty == "skw" {
+                        (num.shifted(0.0, -size * 0.35), den.shifted(0.0, size * 0.2))
+                    } else {
+                        (num, den)
+                    };
                     return Some(MathBox::row(vec![num, slash, den]));
                 }
                 let w = num.w.max(den.w) + size * 0.2;
@@ -854,6 +886,24 @@ impl MathCtx<'_> {
                 out.desc = d;
                 out
             }
+            // §22.1.2.13 box, its base larger or smaller (§22.1.2.6 argSz).
+            "box" => {
+                let step = el
+                    .kid("e")
+                    .and_then(|e| Self::prop(e, "argPr", "argSz"))
+                    .and_then(|v| v.trim().parse::<i8>().ok())
+                    .unwrap_or(0)
+                    .clamp(-2, 2);
+                let mut part = size;
+                for _ in 0..step.unsigned_abs() {
+                    part = if step < 0 {
+                        self.script_size(part)
+                    } else {
+                        part / SCRIPT
+                    };
+                }
+                self.arg(el, "e", part)
+            }
             // §22.1.2.81 phant: invisible base (keeps its size unless zeroed).
             "phant" => {
                 let mut e = self.arg(el, "e", size);
@@ -886,9 +936,14 @@ impl MathCtx<'_> {
             // §22.1.2.36 f (bar fractions; linear and skewed ones take the generic path).
             "f" if !matches!(Self::prop(el, "fPr", "type"), Some("lin" | "skw")) => {
                 let no_bar = Self::prop(el, "fPr", "type") == Some("noBar");
-                let part = if display { size } else { small };
-                let (num, den) =
-                    self.text_style(|s| (s.arg(el, "num", part), s.arg(el, "den", part)));
+                // A fraction in a part of a display fraction keeps its size (black-box: the "a/b"
+                // of "(a/b)/c" is as large as the "c") unless §22.1.2.107 smallFrac says otherwise.
+                let full = display || (self.nested && !self.small_frac);
+                let part = if full { size } else { small };
+                let (num, den) = self.text_style(|s| {
+                    s.nested = full;
+                    (s.arg(el, "num", part), s.arg(el, "den", part))
+                });
                 let t = if no_bar {
                     0.0
                 } else {
@@ -1366,7 +1421,7 @@ fn flag(el: &XmlElement, pr: &str, name: &str) -> bool {
 /// The slot elements of a zone by address, numbered in pre-order: the zone (`m:oMath`, the first one of
 /// an `m:oMathPara`) and the shown arguments of its structures in reading order — the slots of the
 /// tree `bo_math::from_omml` reads (`bo_math::edit::all_slots`). Hidden radical degrees and n-ary
-/// limits (degHide, subHide / supHide of radPr and naryPr, §22.1.2) and empty ones are not slots.
+/// limits (degHide, subHide / supHide of radPr and naryPr, §22.1.2) are not slots.
 pub(crate) fn slot_ids(root: &XmlElement) -> HashMap<usize, usize> {
     fn slot(el: &XmlElement, ids: &mut HashMap<usize, usize>) {
         let n = ids.len();
@@ -1374,9 +1429,6 @@ pub(crate) fn slot_ids(root: &XmlElement) -> HashMap<usize, usize> {
         for c in el.elements() {
             node(c, ids);
         }
-    }
-    fn shown(el: &XmlElement) -> bool {
-        el.elements().any(|c| !c.local().ends_with("Pr"))
     }
     fn args(el: &XmlElement, names: &[&str], ids: &mut HashMap<usize, usize>) {
         for name in names {
@@ -1391,20 +1443,14 @@ pub(crate) fn slot_ids(root: &XmlElement) -> HashMap<usize, usize> {
             "f" => args(el, &["num", "den"], ids),
             "sSup" | "sSub" | "sSubSup" => args(el, &["e", "sub", "sup"], ids),
             "rad" => {
-                if let Some(d) = el
-                    .kid("deg")
-                    .filter(|d| !flag(el, "radPr", "degHide") && shown(d))
-                {
+                if let Some(d) = el.kid("deg").filter(|_| !flag(el, "radPr", "degHide")) {
                     slot(d, ids);
                 }
                 args(el, &["e"], ids);
             }
             "nary" => {
                 for (name, hide) in [("sub", "subHide"), ("sup", "supHide")] {
-                    if let Some(d) = el
-                        .kid(name)
-                        .filter(|d| !flag(el, "naryPr", hide) && shown(d))
-                    {
+                    if let Some(d) = el.kid(name).filter(|_| !flag(el, "naryPr", hide)) {
                         slot(d, ids);
                     }
                 }
@@ -1461,7 +1507,12 @@ fn text_of(el: &XmlElement) -> String {
 /// Alignment of a display equation: `Some` for an `m:oMathPara` (ECMA-376 Part 1, §22.1.2.78 oMathPara,
 /// §22.1.2.79 oMathParaPr, §22.1.2.51 jc: left / right / center / centerGroup — the default, centred as a
 /// group), `None` for an inline `m:oMath`.
-pub(crate) fn display_alignment(xml: &str) -> Option<bo_model::Alignment> {
+///
+/// Without `m:jc` the document's setting (§22.1.2.25 defJc) applies.
+pub(crate) fn display_alignment(
+    xml: &str,
+    set: &bo_model::MathSettings,
+) -> Option<bo_model::Alignment> {
     let el = bo_drawingml::dom::parse(xml.as_bytes(), "/word/document.xml").ok()?;
     if el.local() != "oMathPara" {
         return None;
@@ -1469,7 +1520,8 @@ pub(crate) fn display_alignment(xml: &str) -> Option<bo_model::Alignment> {
     let jc = el
         .kid("oMathParaPr")
         .and_then(|p| p.kid("jc"))
-        .and_then(|j| j.val());
+        .and_then(|j| j.val())
+        .or_else(|| set.display_defaults.then_some(set.justify.as_str()));
     Some(match jc {
         Some("left") => bo_model::Alignment::Left,
         Some("right") => bo_model::Alignment::Right,
@@ -1495,6 +1547,7 @@ pub(crate) fn layout_math(
     upright: FaceId,
     italic: FaceId,
     math: Option<FaceId>,
+    set: &bo_model::MathSettings,
 ) -> Option<MathBox> {
     let el = bo_drawingml::dom::parse(xml.as_bytes(), "/word/document.xml").ok()?;
     let math = math.and_then(|f| fonts.math_constants(f).map(|c| (f, c)));
@@ -1506,6 +1559,8 @@ pub(crate) fn layout_math(
         italic,
         math,
         display,
+        nested: false,
+        small_frac: set.small_frac,
         slot_ids: ids,
         base: size,
         lead: true,
@@ -1539,7 +1594,8 @@ mod tests {
     }
 
     fn lay(fm: &mut FontManager, text: FaceId, math: FaceId, xml: &str) -> MathBox {
-        layout_math(xml, 20.0, fm, text, text, Some(math)).unwrap()
+        let set = bo_model::MathSettings::default();
+        layout_math(xml, 20.0, fm, text, text, Some(math), &set).unwrap()
     }
 
     /// The MATH table read straight from the bundled font file (the values the layout must honour).
@@ -1580,6 +1636,30 @@ mod tests {
     }
 
     // source: OpenType MATH constants of STIX Two Math (read from the font file) — CORE-MATH-003.
+    // Black-box: "(a/b)/c" on its own line is set in one size; §22.1.2.107 smallFrac makes "a/b" small.
+    #[test]
+    fn nested_display_fractions_keep_their_size() {
+        let (mut fm, text, math) = fonts();
+        let r = |t: &str| format!("<m:r><m:t>{t}</m:t></m:r>");
+        let xml = format!(
+            "<m:oMathPara {M}><m:oMath><m:f><m:num><m:f><m:num>{}</m:num><m:den>{}</m:den></m:f></m:num><m:den>{}</m:den></m:f></m:oMath></m:oMathPara>",
+            r("a"),
+            r("b"),
+            r("c")
+        );
+        let mut sizes = |small_frac| -> Vec<f32> {
+            let set = bo_model::MathSettings {
+                small_frac,
+                ..Default::default()
+            };
+            let b = layout_math(&xml, 20.0, &mut fm, text, text, Some(math), &set).unwrap();
+            b.runs.iter().map(|r| r.size).collect()
+        };
+        assert_eq!(sizes(false), [20.0, 20.0, 20.0]);
+        let s = sizes(true);
+        assert!(s[0] < 20.0 && s[1] < 20.0 && s[2] == 20.0, "{s:?}");
+    }
+
     #[test]
     fn display_fraction_uses_the_math_constants() {
         let (mut fm, text, math) = fonts();
@@ -1820,6 +1900,22 @@ pub struct EquationGeometry {
     pub slots: Vec<MathSlotBox>,
 }
 
+impl EquationGeometry {
+    pub(crate) fn of(b: MathBox) -> EquationGeometry {
+        let n = b.slots.iter().map(|s| s.0 + 1).max().unwrap_or(0);
+        let mut slots = vec![MathSlotBox::default(); n];
+        for (id, g) in b.slots {
+            slots[id] = g;
+        }
+        EquationGeometry {
+            w: b.w,
+            asc: b.asc,
+            desc: b.desc,
+            slots,
+        }
+    }
+}
+
 /// A glyph run of an [`EquationGlyphs`]: position (x, y from the baseline), face, size, text and
 /// glyphs (id, x offset, y offset, cluster).
 pub type EquationRun = (f32, f32, FaceId, f32, String, Vec<(u16, f32, f32, u32)>);
@@ -1838,6 +1934,29 @@ pub struct EquationGlyphs {
     pub runs: Vec<EquationRun>,
     /// Rules (x1, y1, x2, y2, width).
     pub rules: Vec<(f32, f32, f32, f32, f32)>,
+    /// Boxes of the empty arguments (left, top, width, height), for a picture that shows them.
+    pub empty: Vec<[f32; 4]>,
+}
+
+fn box_of(xml: &str, size: f32, fonts: &mut FontManager, face: FaceId) -> Option<MathBox> {
+    let family = fonts.info(face).family.clone();
+    let upright = fonts.resolve(&family, false, false).unwrap_or(face);
+    let italic = fonts.resolve(&family, false, true).unwrap_or(upright);
+    let math = fonts
+        .resolve("cambria math", false, false)
+        .filter(|f| fonts.math_constants(*f).is_some());
+    let set = bo_model::MathSettings::default();
+    layout_math(xml, size, fonts, upright, italic, math, &set)
+}
+
+/// The slots of the equation [`layout_equation`] lays out, for a caret in it.
+pub fn layout_equation_slots(
+    xml: &str,
+    size: f32,
+    fonts: &mut FontManager,
+    face: FaceId,
+) -> Option<EquationGeometry> {
+    box_of(xml, size, fonts, face).map(EquationGeometry::of)
 }
 
 /// Lay out an OMML zone (`m:oMath` / `m:oMathPara`) at `size` points with the text face `face`
@@ -1849,14 +1968,15 @@ pub fn layout_equation(
     fonts: &mut FontManager,
     face: FaceId,
 ) -> Option<EquationGlyphs> {
-    let family = fonts.info(face).family.clone();
-    let upright = fonts.resolve(&family, false, false).unwrap_or(face);
-    let italic = fonts.resolve(&family, false, true).unwrap_or(upright);
-    let math = fonts
-        .resolve("cambria math", false, false)
-        .filter(|f| fonts.math_constants(*f).is_some());
-    let b = layout_math(xml, size, fonts, upright, italic, math)?;
+    let b = box_of(xml, size, fonts, face)?;
+    let empty = b
+        .slots
+        .iter()
+        .filter(|(_, s)| s.stops.len() == 1)
+        .map(|(_, s)| [s.x, s.top, s.w, s.bottom - s.top])
+        .collect();
     Some(EquationGlyphs {
+        empty,
         w: b.w,
         asc: b.asc,
         desc: b.desc,

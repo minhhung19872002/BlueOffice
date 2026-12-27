@@ -506,6 +506,13 @@ async function standalone(): Promise<void> {
     const w = await joinWindowSession({ platform, app, id: windowId }).catch(() => null);
     if (w) platform = w.platform;
   }
+  // File › Close: the app without a document, as it starts.
+  const shown = platform.window;
+  shown.closeDocument = async () => {
+    // Answered already: the browser does not ask again.
+    shown.leave?.handOver();
+    window.location.assign(window.location.pathname);
+  };
   root.render(
     <StrictMode>
       {notice ? <Notice text={notice} /> : null}

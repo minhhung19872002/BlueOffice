@@ -106,6 +106,12 @@ fn to_rels(source: &str, opaque: &[OpaqueRel]) -> Vec<Relationship> {
         .collect()
 }
 
+/// Part 1, §15.2.12.3 extended properties part.
+const REL_EXTENDED_PROPERTIES: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties";
+const CT_EXTENDED_PROPERTIES: &str =
+    "application/vnd.openxmlformats-officedocument.extended-properties+xml";
+
 /// Generates part names that do not collide with preserved parts.
 pub(crate) struct Names {
     used: HashSet<String>,
@@ -130,6 +136,12 @@ impl Names {
 /// unchanged; workbook, sheets, styles, shared strings, tables and comments are
 /// regenerated from the model. The calculation chain is not written.
 pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
+    write_xlsx_with_app(wb, None)
+}
+
+/// [`write_xlsx`] with `app` as the content of the extended properties part (ECMA-376 Part 1,
+/// §15.2.12.3), added when the workbook has none; `None` keeps the part as it is.
+pub fn write_xlsx_with_app(wb: &Workbook, app: Option<Vec<u8>>) -> Result<Vec<u8>> {
     let mut names = Names {
         used: wb
             .opaque
@@ -165,6 +177,29 @@ pub fn write_xlsx(wb: &Workbook) -> Result<Vec<u8>> {
             mode: TargetMode::Internal,
         },
     );
+
+    if let Some(xml) = app {
+        let rel = (wb.opaque.package_rels.iter())
+            .find(|r| r.rel_type.ends_with("/extended-properties") && !r.external);
+        let part = rel.and_then(|r| {
+            (wb.opaque.parts.iter()).find(|p| p.name.eq_ignore_ascii_case(&r.target))
+        });
+        if let Some(p) = part {
+            overrides.insert(p.name.clone(), xml);
+        } else if rel.is_none() {
+            let name = names.fresh(|n| match n {
+                1 => "/docProps/app.xml".into(),
+                n => format!("/docProps/app{n}.xml"),
+            });
+            pkg_rels.push(Relationship {
+                id: pkg_ids.alloc(),
+                rel_type: REL_EXTENDED_PROPERTIES.into(),
+                target: name.trim_start_matches('/').into(),
+                mode: TargetMode::Internal,
+            });
+            out_parts.push((name, Some(CT_EXTENDED_PROPERTIES.into()), xml));
+        }
+    }
 
     // Workbook relationships.
     let mut wb_ids = RelIds::new(&wb.opaque.workbook_rels);
@@ -975,7 +1010,7 @@ fn write_pivot_caches(
             put(
                 def.clone(),
                 CT_PIVOT_CACHE_DEFINITION,
-                cache_definition_xml(c, "rId1", wb.date1904).into_bytes(),
+                cache_definition_xml(c, "rId1", &wb.styles, wb.date1904).into_bytes(),
                 out_parts,
             );
             put(
@@ -1107,17 +1142,10 @@ fn write_pivot_tables(
             // a header line our own older files gave wrongly (see `read_pivot_table`); the rest
             // of the part is kept.
             let (place, header) = (pt.location.to_string(), pt.first_header_row.to_string());
-            let mut patches = vec![
-                ("location", "ref", place.as_str()),
-                ("location", "firstHeaderRow", header.as_str()),
-            ];
-            if !pt.options.grid_drop_zones {
-                patches.push(("pivotTableDefinition", "gridDropZones", "0"));
-            }
             let mut data: Option<Vec<u8>> = None;
-            for (element, attr, value) in patches {
+            for (attr, value) in [("ref", &place), ("firstHeaderRow", &header)] {
                 let now = data.as_deref().unwrap_or(&p.data);
-                if let Some(x) = patch_attr(now, element, attr, value) {
+                if let Some(x) = patch_attr(now, "location", attr, value) {
                     data = Some(x);
                 }
             }
@@ -1320,7 +1348,12 @@ fn sheet_xml(
                     .unwrap_or_else(|| CellRange::single(CellRef::new(0, 0)));
                 let _ = write!(out, "<dimension ref=\"{dim}\"/>");
             }
-            "sheetViews" if !ws.views.is_empty() => write_views(out, ws),
+            // A sheet without a view opens in the reference with its set row heights shrunk by
+            // the scale of the screen (15 pt become 12 at 125 %, measured), so one is always there.
+            "sheetViews" if ws.views.is_empty() => {
+                out.push_str("<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>");
+            }
+            "sheetViews" => write_views(out, ws),
             "sheetFormatPr" => write_format(out, ws),
             // §18.3.1.26 customSheetViews
             "customSheetViews" => {
@@ -1906,7 +1939,9 @@ fn table_xml(t: &Table) -> String {
             for c in &t.columns {
                 out.push_str("<tableColumn");
                 a(out, "id", &c.id.to_string());
-                a(out, "name", &c.name);
+                // §18.5.1.3: an ST_Xstring; a line break of the header cell is escaped.
+                let name = xstring_encode(&c.name).replace('\n', "_x000a_");
+                let _ = write!(out, " name=\"{name}\"");
                 a_opt(out, "totalsRowFunction", c.totals_row_function.as_ref());
                 a_opt(out, "totalsRowLabel", c.totals_row_label.as_ref());
                 a_raw(out, &c.attrs);
@@ -1988,7 +2023,16 @@ fn table_xml(t: &Table) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::relative_target;
+    use super::{relative_target, sheet_xml, SharedStrings};
+
+    /// §18.3.1.88: a sheet always has a view, see `sheet_xml`.
+    #[test]
+    fn a_sheet_without_views_is_written_with_one() {
+        let ws = bo_model::sheet::Worksheet::default();
+        let xml = sheet_xml(&ws, &mut SharedStrings::default(), &[], &[], None);
+        let view = "<sheetViews><sheetView workbookViewId=\"0\"/></sheetViews>";
+        assert!(xml.contains(view), "{xml}");
+    }
 
     #[test]
     fn relative_targets() {

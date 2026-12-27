@@ -477,7 +477,7 @@ mod tests {
         let image = render(vec![
             Command::PushGroup {
                 blend: None,
-                mask: Some(Box::new(SoftMask {
+                mask: Some(std::sync::Arc::new(SoftMask {
                     luminosity: true,
                     backdrop: Rgba(0, 0, 0, 255),
                     commands: vec![rect(0.0, 16.0, Rgba(255, 255, 255, 255))],

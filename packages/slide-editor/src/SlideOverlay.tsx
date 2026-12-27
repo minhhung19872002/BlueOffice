@@ -22,7 +22,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { SlideController } from './controller';
-import { HeldKeys, pressKey } from './heldKeys';
+import { MathEditor } from './mathEditor';
+import { HeldKeys, pressKey, type HeldKey } from './heldKeys';
 import {
   boxHandles,
   constrainMove,
@@ -41,6 +42,7 @@ import { CoverMasks, coverMask } from './covers';
 import { PlaceholderPrompts, type PromptInsert } from './prompts';
 import shapeStyles from './shapeFormat.module.css';
 import styles from './SlideEditor.module.css';
+import { gridMove } from './viewTools';
 
 /** Text being edited inside a shape. */
 export interface TextEditing {
@@ -98,6 +100,10 @@ export interface SlideOverlayProps {
   ) => void;
   /** Double-click on an embedded / linked object (CORE-EMBED-001). */
   onActivateObject?: () => void;
+  /** A click on an equation (a point of the slide), a double click or a key on its box. */
+  onEditEquation?: (id: number, at?: { x: number; y: number }) => Promise<boolean> | void;
+  /** A key took the caret out of an equation (the engine's answer). */
+  onLeaveEquation?: (r: SlideEditResult) => void;
   /** A plain click selected shapes (the engine's answer and the point, slide points). */
   onClicked?: (r: SlideEditResult, at: { x: number; y: number }) => void;
   /** Leave text editing (Escape, click outside the shape). */
@@ -135,7 +141,7 @@ export interface SlideOverlayProps {
   painting?: boolean;
   onPaint?: () => void;
   /** Gridlines shown every `step` points; drawn objects snap to them. */
-  grid?: { show: boolean; step: number } | null;
+  grid?: { show: boolean; step: number; snap?: boolean; smart?: boolean } | null;
   /** Drawing guides (vertical lines at `x`, horizontal at `y`, slide points); draggable. */
   guides?: { x: number[]; y: number[] } | null;
   /** A guide was dragged (`to` null: dragged off the slide, removed). */
@@ -184,6 +190,13 @@ function boxRect(b: SlideBox, className: string | undefined, key?: string | numb
 }
 
 /**
+ * A box with nothing but an equation has no text to put a caret in; in a placeholder text can
+ * be written around it.
+ */
+export const onlyEquation = (s: SlideShapeInfo) =>
+  !!s.equation && s.kind !== 'table' && !s.placeholder && !s.text?.trim();
+
+/**
  * Selection layer over the main slide canvas: outlines, resize/rotation
  * handles, drag previews with smart-guide lines and the text editor. All
  * geometry comes from the engine (slide points); the SVG viewBox is the slide.
@@ -198,6 +211,8 @@ export function SlideOverlay({
   editing,
   onStartEdit,
   onActivateObject,
+  onEditEquation,
+  onLeaveEquation,
   onClicked,
   onPress,
   onExitEdit,
@@ -253,6 +268,18 @@ export function SlideOverlay({
   useEffect(() => {
     editingNow.current = !!editing;
   }, [editing]);
+  // The slide goes away with a press unanswered: the keys do not wait for it.
+  const pressEnds = useRef(onPress);
+  useEffect(() => {
+    pressEnds.current = onPress;
+  }, [onPress]);
+  useEffect(
+    () => () => {
+      if (pressing.current) pressEnds.current?.(false);
+      pressing.current = null;
+    },
+    [],
+  );
   // Live drags of adjust handles / connector ends: one command in flight, latest wins.
   const live = useRef<{ busy: boolean; pending: SlideCommand | null; active: boolean }>({
     busy: false,
@@ -318,12 +345,14 @@ export function SlideOverlay({
     editing && edit?.textEdit?.id === editing.id && sameCell(edit.textEdit.cell, editing.cell)
       ? edit.textEdit
       : null;
-  /** Edit the text of the table cell at a slide point. */
+  /** Edit the text of the table cell at a slide point, or the equation there. */
   const editCellAt = (x: number, y: number) => {
     onPress?.(true);
-    void controller.run({ cmd: 'cellTextHit', x, y }).then((r) => {
+    void controller.run({ cmd: 'cellTextHit', x, y }).then(async (r) => {
       const te = r?.textEdit;
-      if (te?.cell) onStartCellEdit?.(te);
+      const equation = te?.cell && r?.selection.some((s) => s.id === te.id && s.equation);
+      const went = equation && (await onEditEquation?.(te.id, { x, y }));
+      if (te?.cell && !went) onStartCellEdit?.(te);
       onPress?.(false);
     });
   };
@@ -339,8 +368,12 @@ export function SlideOverlay({
     };
   };
 
+  /** Smart guides: on unless turned off, or while Alt is held. */
+  const guided = (e: { altKey: boolean }) => !e.altKey && grid?.smart !== false;
+
   /** A drawn point snapped to the grid (snap to grid is on by default, as in the reference). */
   const snapped = (q: { x: number; y: number }) => {
+    if (grid?.snap === false) return q;
     const step = grid?.step ?? 6;
     return { x: snapTo(q.x, step, step / 2), y: snapTo(q.y, step, step / 2) };
   };
@@ -349,7 +382,7 @@ export function SlideOverlay({
     d: Drag,
     x: number,
     y: number,
-    { shiftKey: shift, ctrlKey, metaKey }: ReactPointerEvent,
+    { shiftKey: shift, ctrlKey, metaKey, altKey }: ReactPointerEvent,
   ): SlideTransform => {
     if (d.mode === 'rotate') return { kind: 'rotate', x, y, step: shift };
     if (d.mode === 'resize') {
@@ -364,7 +397,11 @@ export function SlideOverlay({
       };
     }
     // Shift keeps the move on one axis.
-    return { kind: 'move', ...constrainMove(x - d.sx, y - d.sy, shift) };
+    const by = constrainMove(x - d.sx, y - d.sy, shift);
+    const b = edit?.bounds;
+    if (!b || !grid || grid.snap === false || altKey) return { kind: 'move', ...by };
+    // The top left corner lands on the grid.
+    return { kind: 'move', ...gridMove({ x: b.cx - b.w / 2, y: b.cy - b.h / 2 }, by, grid.step) };
   };
 
   /** Ctrl+drag: a copy of the selection lands at the drop point, as one undo step. */
@@ -423,6 +460,13 @@ export function SlideOverlay({
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
+    const inMath = !editing && !drawing && !painting && onEditEquation ? edit?.math : undefined;
+    if (inMath && inside(inMath.zone, toPt(e).x, toPt(e).y, -EDGE)) {
+      // Another place in the equation with the caret.
+      e.preventDefault();
+      void onEditEquation?.(inMath.id, toPt(e));
+      return;
+    }
     // Keyboard focus to the slide (shortcuts act on shapes, not on the slide panel).
     if (!editing) (svgRef.current?.closest('[tabindex]') as HTMLElement | null)?.focus();
     const p = toPt(e);
@@ -436,7 +480,19 @@ export function SlideOverlay({
         e.preventDefault();
         svgRef.current?.setPointerCapture?.(e.pointerId);
         textDrag.current = { busy: false, pending: null, from: p };
-        hitText(p.x, p.y, e.shiftKey);
+        const shift = e.shiftKey;
+        if (
+          onEditEquation &&
+          !shift &&
+          edit?.selection.some((s) => s.id === editing.id && s.equation)
+        ) {
+          // On an equation in the text: the caret goes into it.
+          void Promise.resolve(onEditEquation(editing.id, p)).then((went) => {
+            if (!went) hitText(p.x, p.y, false);
+          });
+          return;
+        }
+        hitText(p.x, p.y, shift);
         return;
       }
       if (!grip && editing.cell && tableFrame && inBox(tableFrame, p.x, p.y)) {
@@ -532,8 +588,11 @@ export function SlideOverlay({
       own.double?.();
       onPress?.(false);
     };
+    const before = pressing.current;
     pressing.current = waits ? own : null;
     if (waits) onPress?.(true);
+    // This press only adds to the selection: nobody else answers for the keys any more.
+    else if (before) void controller.idle().then(() => !pressing.current && onPress?.(false));
     const press = (known: SlideShapeBoxes) => {
       // The hit test runs here: the selection is drawn on this mouse-down, the engine's
       // answer confirms it a moment later.
@@ -566,7 +625,8 @@ export function SlideOverlay({
           const r = await controller.run({ cmd: 'select', ids: [hit] });
           setOpt(null);
           const one = r?.selection.length === 1 ? r.selection[0] : undefined;
-          if (one?.id === hit && one.editableText && pressing.current === own) {
+          const opens = one?.editableText && !(onEditEquation && onlyEquation(one));
+          if (one?.id === hit && opens && pressing.current === own) {
             // Also when the press before this one opened the text meanwhile: selecting the shape
             // has closed it again.
             // Where the caret goes is known before the editor opens: keys typed at once land there.
@@ -588,7 +648,11 @@ export function SlideOverlay({
             own.double = null;
             opened.current = presses.current;
             onStartEdit(one, undefined, sel);
-          } else if (pressing.current === own) textDrag.current = null;
+          } else {
+            if (pressing.current === own) textDrag.current = null;
+            // On an equation: the caret goes into it.
+            if (one?.id === hit && onEditEquation && onlyEquation(one)) onEditEquation(one.id, p);
+          }
           settled();
         })();
         return;
@@ -765,7 +829,7 @@ export function SlideOverlay({
       return;
     }
     d.last = transformOf(d, p.x, p.y, e);
-    controller.preview(d.last, !e.altKey, SNAP_PX / scale);
+    controller.preview(d.last, guided(e), SNAP_PX / scale);
   };
 
   const onPointerUp = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -845,12 +909,12 @@ export function SlideOverlay({
     const t = d.ready ? transformOf(d, p.x, p.y, e) : d.last;
     controller.cancelPreview();
     if (t && d.mode === 'move' && (e.ctrlKey || e.metaKey)) {
-      void dropCopy(t, !e.altKey);
+      void dropCopy(t, guided(e));
     } else if (t) {
       void controller.run({
         cmd: 'transform',
         transform: t,
-        snap: !e.altKey,
+        snap: guided(e),
         tolerance: SNAP_PX / scale,
       });
     }
@@ -896,6 +960,10 @@ export function SlideOverlay({
       onActivateObject?.();
       return;
     }
+    if (onEditEquation && onlyEquation(one)) {
+      onEditEquation(one.id, p);
+      return;
+    }
     if (one.kind === 'group') {
       void controller.run({ cmd: 'click', x: p.x, y: p.y, deep: true });
     } else if (one.editableText || one.kind === 'smartart') {
@@ -930,7 +998,8 @@ export function SlideOverlay({
   const showHandles = !preview && !table && (opt ? !!optBox : !!edit?.bounds);
   // Before the engine answered a click: the handles of the box drawn here.
   const handles = opt ? (optBox ? boxHandles(optBox, opt.upright) : []) : (edit?.handles ?? []);
-  const caret = textEdit?.caret;
+  const math = editing || preview || opt ? undefined : edit?.math;
+  const caret = textEdit?.caret ?? math?.caret;
   const rotHandle = handles.find((h) => h.kind === 'rot');
   const topCenter = handles.find((h) => h.kind === 'n');
 
@@ -1065,6 +1134,15 @@ export function SlideOverlay({
             },
           );
         })}
+        {math && (
+          <g data-testid="slide-math" pointerEvents="none">
+            {boxRect(math.zone, styles.mathZone, 'mz', { 'data-testid': 'slide-math-zone' })}
+            {math.placeholders.map((b, i) =>
+              boxRect(b, styles.mathSlot, `mp${i}`, { 'data-testid': 'slide-math-slot' }),
+            )}
+            {math.rects.map((b, i) => boxRect(b, styles.textSel, `mr${i}`))}
+          </g>
+        )}
         {textEdit?.rects.map((b, i) =>
           boxRect(b, styles.textSel, `ts${i}`, { 'data-testid': 'text-selection' }),
         )}
@@ -1230,6 +1308,17 @@ export function SlideOverlay({
           ),
         )}
       </svg>
+      {math && (
+        <MathEditor
+          key={`math-${math.id}/${math.cell?.join(',') ?? ''}/${math.index}`}
+          math={math}
+          scale={scale}
+          label={editorLabel}
+          controller={controller}
+          onLeave={onLeaveEquation}
+          onShortcut={onTextShortcut}
+        />
+      )}
       {editing && (
         <TextEditor
           key={`${editing.id}/${editing.cell?.join(',') ?? ''}/${editing.opening ?? 0}`}
@@ -1423,47 +1512,6 @@ export function TextEditor({
     }
   };
 
-  // Before the next key can arrive: one typed between the mount and a later effect would find an
-  // editor without the focus and be lost.
-  useLayoutEffect(() => {
-    const ta = ref.current;
-    if (!ta) return;
-    ta.focus();
-    if (editing.cell) {
-      // The engine already placed the caret (or selected the cell's text).
-      const [a, z] = editing.sel ?? [ta.value.length, ta.value.length];
-      ta.setSelectionRange(a, z);
-      if (editing.insert) {
-        ta.setRangeText(editing.insert, a, z, 'end');
-        sendText();
-      }
-      return;
-    }
-    const n = ta.value.length;
-    const [start, end] = editing.sel ?? [editing.selectAll ? 0 : n, n];
-    ta.setSelectionRange(start, end);
-    void controller.run({ cmd: 'textSelect', id: editing.id, start, end });
-    if (editing.insert) {
-      // The keys that started the editing: typed at the caret, else at the end of the text
-      // (over the selection when the text was opened with all of it selected).
-      ta.setRangeText(editing.insert, start, end, 'end');
-      sendText();
-    }
-    if (editing.at) {
-      void controller.run({ cmd: 'textHit', x: editing.at.x, y: editing.at.y }).then((r) => {
-        const te = r?.textEdit;
-        if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
-      });
-    }
-    // Runs once per opening (the component is keyed by the shape and the opening).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // The engine changed the text (undo, redo, formatting): follow it.
-  useEffect(() => {
-    if (textEdit) follow(textEdit);
-  }, [textEdit]);
-
   /** Up / Down by the lines the engine drew; false when it has not answered the last key yet. */
   const lineMove = (by: 1 | -1, extend: boolean): boolean => {
     const ta = ref.current;
@@ -1494,7 +1542,21 @@ export function TextEditor({
     return true;
   };
 
-  /** Does the keys typed while a click was on its way, in their order. */
+  /** The next / previous cell of the table, its text selected; what is typed meanwhile waits. */
+  const nextCell = (back: boolean, rest?: HeldKey[]) => {
+    held.leaveCell(rest);
+    void controller.run({ cmd: 'cellNext', back }).then((r) => {
+      if (closed.current) return;
+      const te = r?.textEdit;
+      if (te?.cell && onCell && !sameCell(te.cell, editing.cell)) onCell(te);
+      else {
+        held.inCell();
+        replay();
+      }
+    });
+  };
+
+  /** Does the keys typed while a click or a Tab was on its way, in their order. */
   const replay = () => {
     const ta = ref.current;
     const keys = held.take();
@@ -1513,12 +1575,67 @@ export function TextEditor({
         });
         return;
       }
+      if (k.key === 'Tab' && !insertsTab(ta, false, k.shift, !!editing.cell)) {
+        if (typed) sendText();
+        typed = false;
+        if (editing.cell) {
+          nextCell(k.shift, keys.slice(i + 1));
+          return;
+        }
+        const delta = k.shift ? -1 : 1;
+        void controller.run({ cmd: 'formatText', format: { kind: 'level', delta } });
+        continue;
+      }
       if (k.key === 'Backspace' && takesBullet(ta)) continue;
-      typed = pressKey(ta, k) || typed;
+      typed = pressKey(ta, k.key === 'Tab' ? { ...k, key: '\t' } : k) || typed;
     }
     if (typed) sendText();
     else sendSelect();
   };
+
+  // Before the next key can arrive: one typed between the mount and a later effect would find an
+  // editor without the focus and be lost.
+  useLayoutEffect(() => {
+    const ta = ref.current;
+    if (!ta) return;
+    ta.focus();
+    if (editing.cell) {
+      // The engine already placed the caret (or selected the cell's text).
+      const [a, z] = editing.sel ?? [ta.value.length, ta.value.length];
+      ta.setSelectionRange(a, z);
+      if (editing.insert) {
+        ta.setRangeText(editing.insert, a, z, 'end');
+        sendText();
+      }
+      // Typed after the Tab that led here.
+      held.inCell();
+      replay();
+      return;
+    }
+    const n = ta.value.length;
+    const [start, end] = editing.sel ?? [editing.selectAll ? 0 : n, n];
+    ta.setSelectionRange(start, end);
+    void controller.run({ cmd: 'textSelect', id: editing.id, start, end });
+    if (editing.insert) {
+      // The keys that started the editing: typed at the caret, else at the end of the text
+      // (over the selection when the text was opened with all of it selected).
+      ta.setRangeText(editing.insert, start, end, 'end');
+      sendText();
+    }
+    if (editing.at) {
+      void controller.run({ cmd: 'textHit', x: editing.at.x, y: editing.at.y }).then((r) => {
+        const te = r?.textEdit;
+        if (te && ref.current && !touched.current) ref.current.setSelectionRange(te.start, te.end);
+      });
+    }
+    // Runs once per opening (the component is keyed by the shape and the opening).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // The engine changed the text (undo, redo, formatting): follow it.
+  useEffect(() => {
+    if (textEdit) follow(textEdit);
+  }, [textEdit]);
 
   // A pointer placed the caret on the canvas.
   useEffect(() => {
@@ -1595,12 +1712,9 @@ export function TextEditor({
       return;
     }
     if (e.key === 'Tab' && editing.cell) {
-      // Tab / Shift+Tab in a table: next / previous cell, its text selected.
+      // Tab / Shift+Tab in a table: next / previous cell.
       e.preventDefault();
-      void controller.run({ cmd: 'cellNext', back: e.shiftKey }).then((r) => {
-        const te = r?.textEdit;
-        if (te?.cell) onCell?.(te);
-      });
+      nextCell(e.shiftKey);
       return;
     }
     if (e.key === 'Tab') {

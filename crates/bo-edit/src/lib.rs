@@ -14,8 +14,13 @@ pub mod autocorrect;
 mod bind_controls;
 pub mod blocks;
 pub mod bookmarks17;
+pub mod captions;
+mod cell_borders;
 pub mod charfx;
 pub mod cite;
+mod clip;
+mod clip_cells;
+mod clip_sections;
 mod collate;
 pub mod comments;
 pub mod compare;
@@ -32,8 +37,10 @@ pub mod include;
 pub mod ink;
 mod inspect;
 mod labels16;
+pub mod link;
 mod list_change;
 pub mod lists;
+mod marks;
 pub mod merge;
 mod moves;
 pub mod ole;
@@ -41,6 +48,8 @@ mod ops;
 pub mod outline;
 pub mod page_layout;
 pub mod para;
+mod parcel;
+mod parts;
 mod paste;
 pub mod picture;
 pub mod picture_tools;
@@ -49,18 +58,22 @@ mod range_doc;
 pub mod refs;
 pub mod revisions;
 mod row_controls;
+pub mod rtf;
 pub mod section;
 pub mod shapes;
 pub mod sigline;
 pub mod smartart;
 pub mod sort_by;
+pub mod sort_text;
 pub mod styles;
 pub mod stylesep27;
 pub mod table;
 pub mod table_look;
+mod table_sets;
 pub mod table_style_edit;
 pub mod table_tools;
 mod text_moves;
+pub mod toc;
 pub mod translate;
 
 pub use autocorrect::{AutoCorrectOptions, Replacement};
@@ -78,9 +91,10 @@ pub use table::{BorderPen, BorderPreset, CellEdge, PatternSpec, TableCells, Tabl
 use bo_model::change::BlockChanges;
 use bo_model::index::{blocks_at, body_paragraphs, para_at, ParaPath};
 use bo_model::{
-    Alignment, Block, Color, ContentControl, ControlKind, Document, HalfPoints, Image, LineSpacing,
-    NumRef, ParaProps, Paragraph, RevMark, RunContent, RunProps, Section, SectionBreak, StyleKind,
-    TabAlign, TabLeader, TabStop, Table, Twips, Underline, VertAlign,
+    theme_color::ColorSpec, Alignment, Block, Color, ContentControl, ControlKind, Document,
+    HalfPoints, Image, LineSpacing, NumRef, ParaProps, Paragraph, RevMark, RunContent, RunProps,
+    Section, SectionBreak, StyleKind, TabAlign, TabLeader, TabStop, Table, Twips, Underline,
+    VertAlign,
 };
 use para::Atom;
 use serde::{Deserialize, Serialize};
@@ -340,6 +354,11 @@ pub enum ParaFormat {
     Bullets,
     /// Toggle a numbered list (`w:numPr`).
     Numbering,
+    /// List level of the listed paragraphs (§17.9.3 ilvl); no level takes them out of the list.
+    ListLevel {
+        /// Zero-based level, 0–8.
+        level: Option<u8>,
+    },
     /// Apply a paragraph style (`w:pStyle`).
     Style {
         /// Style id (`w:styleId`).
@@ -592,6 +611,16 @@ pub struct SectionState {
     pub footnote_pos: Option<bo_model::NotePos>,
 }
 
+/// Numbering and placement of the notes at the caret, for the Footnote and Endnote dialog.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteSetup {
+    /// §17.11.11 footnotePr of the section, else of the document.
+    pub footnotes: section::NoteOptions,
+    /// §17.11.4 endnotePr.
+    pub endnotes: section::NoteOptions,
+}
+
 /// The table holding the caret.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -608,6 +637,9 @@ pub struct TableState {
     pub header_row: bool,
     /// Fill of the caret's cell (§17.4.33 shd).
     pub shading: Option<String>,
+    /// Theme colour of that fill ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<String>,
     /// Table alignment on the page (§17.4.28 jc).
     pub align: Alignment,
     /// Preferred width: `pct` in percent, else `dxa` twips (0 = auto) (§17.4.63 tblW).
@@ -663,9 +695,10 @@ pub struct TableState {
     /// The table's style (§17.4.62 tblStyle).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
-    /// The quick look whose style the table has (one of `table_tools::LOOKS`), or empty.
-    #[serde(skip_serializing_if = "str::is_empty")]
-    pub look: &'static str,
+    /// The quick look whose style the table has (one of `table_tools::LOOKS` or of the themed
+    /// designs, as `banner-accent1`), or empty.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub look: String,
     /// The parts of its style the table shows (§17.4.56 tblLook).
     pub look_options: table_tools::LookOptions,
     /// Floating position when the text wraps around the table (§17.4.58 tblpPr).
@@ -700,6 +733,9 @@ pub struct FormatState {
     pub size_half_points: Option<u32>,
     /// Text colour `RRGGBB`, `None` = automatic.
     pub color: Option<String>,
+    /// Theme colour it comes from ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color_theme: Option<String>,
     /// Highlight colour `RRGGBB`, if any.
     pub highlight: Option<String>,
     /// Proofing language of Latin text (§17.3.2.20 lang `@w:val`), `None` when not set anywhere.
@@ -714,6 +750,9 @@ pub struct FormatState {
     pub bullets: bool,
     /// The paragraph is in a numbered list.
     pub numbering: bool,
+    /// List level of the paragraph (zero-based), in a list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_level: Option<u8>,
     /// There is an edit to undo.
     pub can_undo: bool,
     /// There is an edit to redo.
@@ -734,6 +773,9 @@ pub struct FormatState {
     pub tabs: Vec<TabSpec>,
     /// Paragraph shading.
     pub shading: Option<String>,
+    /// Theme colour of the shading ([`bo_model::ThemeColorRef::text`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shading_theme: Option<String>,
     /// Effective paragraph borders (§17.3.1.24 pBdr).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub para_borders: Option<Box<bo_model::Borders>>,
@@ -769,10 +811,13 @@ pub struct FormatState {
     /// Target of the hyperlink at the caret (§17.16.22 hyperlink), if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
+    /// Its screen tip and target frame.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_extra: Option<Box<bo_model::LinkExtra>>,
 }
 
 /// Content copied to the clipboard.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Clip {
     /// Plain-text rendering.
     pub text: String,
@@ -842,12 +887,44 @@ fn blocks_use_media(blocks: &[Block], name: &str) -> bool {
 
 /// Internal clipboard content with the footnotes/endnotes its blocks reference.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct ClipBlocks {
-    blocks: Vec<Block>,
+pub struct ClipBlocks {
+    /// The content.
+    pub blocks: Vec<Block>,
     #[serde(default)]
     footnotes: std::collections::BTreeMap<i32, Vec<Block>>,
     #[serde(default)]
     endnotes: std::collections::BTreeMap<i32, Vec<Block>>,
+    /// Comments on all of a range in it, with their replies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    comments: Vec<bo_model::Comment>,
+    /// The last paragraph was copied from its start to its end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    whole: bool,
+    /// The content is some columns of a table, not whole rows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    cells: bool,
+    /// Section breaks in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sections: Vec<clip_sections::ClipSection>,
+    /// What it needs in another document.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parcel: Option<Box<parcel::Parcel>>,
+}
+
+impl ClipBlocks {
+    /// Its plain text: a line per paragraph and table row.
+    pub fn text(&self) -> String {
+        clip::plain(&self.blocks)
+    }
+
+    /// Take over the notes and comments of `next`, another copy of the same document, and return its blocks.
+    pub fn join(&mut self, next: ClipBlocks) -> Vec<Block> {
+        self.footnotes.extend(next.footnotes);
+        self.endnotes.extend(next.endnotes);
+        self.comments.extend(next.comments);
+        self.whole = next.whole;
+        next.blocks
+    }
 }
 
 /// Mime type used for the internal clipboard format.
@@ -1240,6 +1317,12 @@ impl Tx<'_> {
             })?;
             return Ok(a);
         }
+        if pa.len() == 2 && pb.len() == 2 && pa[0] < pb[0] {
+            return clip_sections::delete_across(self, a, &pa, b, &pb);
+        }
+        if let Some(at) = self.delete_leaving_tables(a, b, &pa, &pb)? {
+            return Ok(at);
+        }
         // Range across containers (e.g. table cells): clear the text, keep the structure.
         let paths = self.paths();
         for id in a.para..=b.para {
@@ -1253,6 +1336,78 @@ impl Tx<'_> {
             self.replace_para(&path, para::with_atoms(&p, atoms))?;
         }
         Ok(a)
+    }
+
+    /// Delete a range that starts or ends in a table and leaves it: the rows it touches go as a
+    /// whole, with the text beside the table (black-box: Delete, Backspace and typing over such a
+    /// selection agree). `None`: both ends are in the same table, or in different sections.
+    fn delete_leaving_tables(
+        &mut self,
+        a: Pos,
+        b: Pos,
+        pa: &[usize],
+        pb: &[usize],
+    ) -> Result<Option<Pos>> {
+        // Depth of the innermost block list that holds both ends (`table, row, cell` a step).
+        let mut d = 1;
+        while pa.len() > d + 3 && pb.len() > d + 3 && pa[d..d + 3] == pb[d..d + 3] {
+            d += 3;
+        }
+        let (ia, ib) = (pa[d], pb[d]);
+        if pa[..d] != pb[..d] || ia >= ib {
+            return Ok(None);
+        }
+        let container = pa[..d].to_vec();
+        let blocks = blocks_at(self.doc, &container).ok_or(EditError::BadPath)?;
+        // What remains of the block at one end.
+        let rest = |path: &[usize], head: bool| -> Result<Option<Block>> {
+            match blocks.get(path[d]) {
+                Some(Block::Table(t)) => {
+                    let row = *path.get(d + 1).ok_or(EditError::BadPath)?;
+                    let last = t.rows.len().saturating_sub(1);
+                    let (r0, r1) = if head { (row, last) } else { (0, row) };
+                    Ok(table::without_rows(t, r0, r1).map(Block::Table))
+                }
+                Some(Block::Paragraph(p)) => {
+                    let mut atoms = para::flatten(p);
+                    let (from, to) = if head {
+                        (a.offset, para::len(&atoms))
+                    } else {
+                        (0, b.offset)
+                    };
+                    para::delete(&mut atoms, from, to);
+                    Ok(Some(Block::Paragraph(para::with_atoms(p, atoms))))
+                }
+                _ => Err(EditError::BadPath),
+            }
+        };
+        let (first, last) = (rest(pa, true)?, rest(pb, false)?);
+        let is_para = |x: &Option<Block>| matches!(x, Some(Block::Paragraph(_)));
+        let mut insert: Vec<Block> = Vec::new();
+        // The caret goes to the paragraph that remains, or to an empty one between the tables.
+        let at = if is_para(&first) {
+            0
+        } else {
+            usize::from(first.is_some())
+        };
+        let between = !is_para(&first) && !is_para(&last);
+        insert.extend(first);
+        if between {
+            insert.push(Block::Paragraph(Paragraph::default()));
+        }
+        insert.extend(last);
+        let remove = blocks[ia..=ib].to_vec();
+        self.push(Op::Blocks {
+            path: container.clone(),
+            index: ia,
+            remove,
+            insert,
+        })?;
+        let mut path = container;
+        path.push(ia + at);
+        let id = id_of(self.doc, &path).ok_or(EditError::BadPath)?;
+        let offset = if pa.len() == d + 1 { a.offset } else { 0 };
+        Ok(Some(Pos::new(id, offset)))
     }
 
     /// New content never inherits revision marks from its neighbours; in
@@ -1389,6 +1544,7 @@ impl Tx<'_> {
                     },
                     _ => RunProps {
                         link: props.link.clone(),
+                        link_extra: props.link_extra.clone(),
                         ..RunProps::default()
                     },
                 };
@@ -1634,6 +1790,20 @@ pub struct Session {
     field_env: fields::FieldEnv,
     /// The last cut made in track-changes mode: pasting it makes a tracked move.
     last_cut: Option<text_moves::TrackedCut>,
+    /// Names the document in its copies ([`Session::set_clip_key`]).
+    clip_key: String,
+    /// The bookmark names of the document a story session belongs to.
+    main_names: Option<std::collections::BTreeSet<String>>,
+    /// The file of the document a story session belongs to.
+    file: Option<Arc<bo_model::SourcePackage>>,
+    /// The last paste brought content of another document.
+    pasted_other: std::cell::Cell<bool>,
+    /// Objects the last paste left out: what they show did not come along.
+    left_out: std::cell::Cell<usize>,
+    /// Length of the history before an open story added parts ([`Session::take_story`]).
+    story_from: Option<usize>,
+    /// Copies stay in the document: they leave the parts of their drawings where they are.
+    pub copies_stay: bool,
 }
 
 /// Smallest id ≥ `candidate` that is ≡ `seed` (mod 65 536); `candidate` itself
@@ -1710,6 +1880,13 @@ impl Session {
                 ..fields::FieldEnv::default()
             },
             last_cut: None,
+            clip_key: String::new(),
+            main_names: None,
+            file: None,
+            pasted_other: std::cell::Cell::new(false),
+            left_out: std::cell::Cell::new(0),
+            story_from: None,
+            copies_stay: false,
         }
     }
 
@@ -2389,107 +2566,21 @@ impl Session {
     /// Insert a table of contents (`TOC \o "1-3" \h \z \u`, §17.16.5.68) at the caret
     /// and fill it.
     pub fn insert_toc(&mut self, pages_of: &mut dyn FnMut(&Document) -> Vec<u32>) -> Result<usize> {
-        let mut n = 0;
-        let env = self.fields_now();
-        self.leave_floating_object();
-        self.edit(|tx, sel| {
-            let (a, b) = sel.ordered();
-            let at = tx.delete_range(a, b)?;
-            let paths = tx.paths();
-            let path = path_of(tx.doc, &paths, at.para)?;
-            if path.len() != 2 {
-                return Err(EditError::Unsupported(
-                    "table of contents inside a table".into(),
-                ));
-            }
-            let p = para_clone(tx.doc, &path)?;
-            let len = para_len(&p);
-            let (prefix, index) = split_path(&path);
-            let insert_at = if at.offset == 0 {
-                index
-            } else {
-                if at.offset < len {
-                    tx.split(at)?;
-                }
-                index + 1
-            };
-            let toc = fields::new_toc_paragraph("TOC \\o \"1-3\" \\h \\z \\u");
-            tx.insert_blocks(prefix, insert_at, vec![Block::Paragraph(toc)])?;
-            n = tx.update_fields(pages_of, &env)?;
-            let caret = Pos::new(at.para.min(tx.paths().len().saturating_sub(1)), 0);
-            Ok(Selection::caret(caret))
-        })?;
-        self.fix_selection();
-        Ok(n)
-    }
-
-    /// Remove the first table of contents of the body (§17.16.5.68 TOC field with its result
-    /// paragraphs) in one undo step; `false` when the body has none.
-    pub fn remove_toc(&mut self) -> Result<bool> {
-        let found = self.doc.sections.iter().enumerate().find_map(|(si, s)| {
-            fields::toc_ranges(&s.blocks)
-                .into_iter()
-                .find(|t| fields::field_kind(t.instr()) == "TOC")
-                .map(|t| (si, t.first, t.last, s.blocks.len()))
-        });
-        let Some((si, first, last, len)) = found else {
-            return Ok(false);
-        };
-        self.edit(|tx, _| {
-            let remove = tx.doc.sections[si].blocks[first..=last].to_vec();
-            // A section keeps at least one paragraph.
-            let insert = if remove.len() == len {
-                vec![Block::Paragraph(Paragraph::new(
-                    ParaProps::default(),
-                    Vec::new(),
-                ))]
-            } else {
-                Vec::new()
-            };
-            tx.push(Op::Blocks {
-                path: vec![si],
-                index: first,
-                remove,
-                insert,
-            })?;
-            let paths = tx.paths();
-            let at = paths
-                .iter()
-                .position(|p| p.len() == 2 && p[0] == si && p[1] >= first)
-                .unwrap_or(paths.len().saturating_sub(1));
-            Ok(Selection::caret(Pos::new(at, 0)))
-        })?;
-        self.fix_selection();
-        Ok(true)
+        self.insert_toc_with(&toc::TocInsert::default(), pages_of)
     }
 
     /// Insert a caption paragraph after the caret's paragraph: `label n: text` with a
     /// `SEQ label` field (§17.16.5.56).
     pub fn insert_caption(&mut self, label: &str, text: &str) -> Result<Selection> {
-        let label = label.trim();
-        if label.is_empty() || label.contains(char::is_whitespace) {
-            return Err(EditError::Unsupported("caption label".into()));
-        }
-        let at = self.selection.ordered().1;
-        let n = fields::next_seq(&self.doc, label, at.para);
-        let cap = fields::caption_paragraph(label, n, text);
-        let need = fields::ensure_styles(&self.doc.styles, &["Caption".to_owned()]);
-        self.edit(|tx, _| {
-            if let Some(new) = need {
-                tx.push(Op::Styles {
-                    old: Box::new(tx.doc.styles.clone()),
-                    new: Box::new(new),
-                })?;
-            }
-            let paths = tx.paths();
-            let path = path_of(tx.doc, &paths, at.para)?;
-            let (prefix, index) = split_path(&path);
-            let mut cap = cap;
-            tx.new_mark(&mut cap.props);
-            cap.runs = para::rebuild(tx.mark_new(&[], 0, para::flatten(&cap)));
-            let len = para_len(&cap);
-            tx.insert_blocks(prefix, index + 1, vec![Block::Paragraph(cap)])?;
-            Ok(Selection::caret(Pos::new(at.para + 1, len)))
+        let text = text.trim();
+        self.insert_caption_with(&captions::CaptionSpec {
+            label: label.to_owned(),
+            text: if text.is_empty() {
+                String::new()
+            } else {
+                format!(": {text}")
+            },
+            ..captions::CaptionSpec::default()
         })
     }
 
@@ -2889,6 +2980,64 @@ impl Session {
         })
     }
 
+    /// Insert the empty equation `xml` (its prompt) at the caret, in a content control that goes away
+    /// with the first edit (§17.5.2.31 sdt, §17.5.2.43 temporary, §17.5.2.39 showingPlcHdr).
+    pub fn insert_equation_prompt(&mut self, xml: &str) -> Result<Selection> {
+        let math = RunContent::Markup(bo_model::Raw::new(xml, 0));
+        let id = 1 + max_control_id(&self.doc);
+        let cc = ContentControl {
+            id: Some(id),
+            alias: None,
+            tag: None,
+            kind: ControlKind::Other,
+            lock: None,
+            placeholder: true,
+            block: false,
+            props_xml: Some(format!(
+                "<w:sdtPr><w:id w:val=\"{id}\"/><w:temporary/><w:showingPlcHdr/><w:equation/></w:sdtPr>"
+            )),
+            data_binding: None,
+            appearance: None,
+            color: None,
+            temporary: true,
+        };
+        self.leave_floating_object();
+        self.edit(|tx, sel| {
+            let (a, b) = sel.ordered();
+            let at = tx.delete_range(a, b)?;
+            let (_, _, atoms) = tx.atoms(at.para)?;
+            let props = para::props_at(&atoms, at.offset);
+            let len = para::atom_len(&math);
+            tx.insert_atoms(
+                at,
+                vec![
+                    (RunProps::default(), RunContent::ControlStart(Box::new(cc))),
+                    (props, math.clone()),
+                    (RunProps::default(), RunContent::ControlEnd(false)),
+                ],
+            )?;
+            Ok(Selection {
+                anchor: at,
+                focus: Pos::new(at.para, at.offset + len),
+            })
+        })
+    }
+
+    /// Delete the equation that starts at `at` with the control of its prompt; the caret goes there.
+    pub fn delete_equation(&mut self, at: Pos) -> Result<()> {
+        self.edit(|tx, _| {
+            let (path, p, mut atoms) = tx.atoms(at.para)?;
+            if let Some(i) = para::equation_atom(&atoms, at.offset) {
+                if para::drop_prompt_control(&mut atoms, i).is_some() {
+                    tx.replace_para(&path, para::with_atoms(&p, atoms))?;
+                }
+            }
+            tx.delete_range(at, Pos::new(at.para, at.offset + '\u{FFFC}'.len_utf8()))?;
+            Ok(Selection::caret(at))
+        })?;
+        Ok(())
+    }
+
     /// Replace the Office Math zone that starts at `at` with `xml` (an equation edited in place,
     /// CORE-MATH-010; ECMA-376 Part 1, §22.1.2.77 oMath): its run formatting is kept and the caret
     /// is left just after it. With `group`, the change joins the previous one when that was a grouped
@@ -2906,21 +3055,14 @@ impl Session {
         let mut new_at = at;
         self.edit(|tx, _| {
             let (path, p, mut atoms) = tx.atoms(at.para)?;
-            let mut off = 0;
-            let mut found = None;
-            for (i, a) in atoms.iter().enumerate() {
-                if off == at.offset
-                    && matches!(&a.1, RunContent::Markup(r) if bo_model::index::is_math_xml(&r.xml))
-                {
-                    found = Some(i);
-                    break;
-                }
-                off += para::atom_len(&a.1);
-            }
-            let i = found.ok_or(EditError::BadPosition)?;
+            let mut i = para::equation_atom(&atoms, at.offset).ok_or(EditError::BadPosition)?;
             // A deleted equation is not edited.
             if atoms[i].0.del.is_some() {
                 return Err(EditError::BadPosition);
+            }
+            // The control of a prompt goes with the first edit (§17.5.2.43 temporary).
+            if let Some(k) = para::drop_prompt_control(&mut atoms, i) {
+                i = k;
             }
             let len = para::atom_len(&math);
             match tx.track.as_mut() {
@@ -2950,6 +3092,63 @@ impl Session {
         }
         self.math_group = group.then_some(new_at);
         Ok(new_at)
+    }
+
+    /// Every equation of the body that is not a tracked deletion: where it starts, its OMML.
+    #[must_use]
+    pub fn equations(&self) -> Vec<(Pos, String)> {
+        let mut out = Vec::new();
+        for (id, path) in bo_model::index::body_paragraphs(&self.doc)
+            .iter()
+            .enumerate()
+        {
+            let Some(p) = bo_model::index::para_at(&self.doc, path) else {
+                continue;
+            };
+            let mut off = 0;
+            for (props, c) in para::flatten(p) {
+                if let RunContent::Markup(raw) = &c {
+                    if props.del.is_none() && bo_model::index::is_math_xml(&raw.xml) {
+                        out.push((Pos::new(id, off), raw.xml.to_string()));
+                    }
+                }
+                off += para::atom_len(&c);
+            }
+        }
+        out
+    }
+
+    /// Show equations in another form (linear or built up): one undo step, no revisions, the
+    /// selection stays.
+    pub fn reformat_equations(&mut self, new: &[(Pos, String)]) -> Result<()> {
+        if new.is_empty() {
+            return Ok(());
+        }
+        self.edit(|tx, sel| {
+            let mut i = 0;
+            while i < new.len() {
+                let para_id = new[i].0.para;
+                let (path, p, mut atoms) = tx.atoms(para_id)?;
+                let mut off = 0;
+                for a in &mut atoms {
+                    let len = para::atom_len(&a.1);
+                    if i < new.len()
+                        && new[i].0 == Pos::new(para_id, off)
+                        && matches!(a.1, RunContent::Markup(_))
+                    {
+                        a.1 = RunContent::Markup(bo_model::Raw::new(new[i].1.as_str(), 0));
+                        i += 1;
+                    }
+                    off += len;
+                }
+                if i < new.len() && new[i].0.para == para_id {
+                    return Err(EditError::BadPosition);
+                }
+                tx.replace_para(&path, para::with_atoms(&p, atoms))?;
+            }
+            Ok(sel)
+        })?;
+        Ok(())
     }
 
     /// The next in-place equation edit starts a new undo step.
@@ -3696,7 +3895,7 @@ impl Session {
             let (_, _, atoms) = tx.atoms(at.para)?;
             let props = pending
                 .or(replaced)
-                .unwrap_or_else(|| para::props_at(&atoms, at.offset));
+                .unwrap_or_else(|| para::typed_props(&atoms, at.offset));
             let mut caret = at;
             for (i, line) in text.split('\n').enumerate() {
                 if i > 0 {
@@ -3839,6 +4038,7 @@ impl Session {
         if self.para_text(r.focus.para).is_some_and(|t| t.is_empty()) {
             let mut c = carry;
             c.link = None;
+            c.link_extra = None;
             c.ins = None;
             c.del = None;
             c.change = None;
@@ -4033,11 +4233,11 @@ impl Session {
                 Box::new(move |r| r.size = Some(HalfPoints(v)))
             }
             CharFormat::Color { hex } => {
-                let c = hex.as_deref().and_then(Color::from_hex);
                 // A colour chosen replaces the theme colour too (§17.3.2.6).
+                let (c, theme) = ColorSpec::split(hex.as_deref());
                 Box::new(move |r| {
                     r.color = c;
-                    r.theme_color = None;
+                    r.theme_color.clone_from(&theme);
                 })
             }
             CharFormat::Highlight { hex } => {
@@ -4061,9 +4261,10 @@ impl Session {
                 Box::new(move |r| patch.apply(r))
             }
             CharFormat::Clear => Box::new(|r| {
-                let link = r.link.take();
+                let (link, link_extra) = (r.link.take(), r.link_extra.take());
                 *r = RunProps {
                     link,
+                    link_extra,
                     ..RunProps::default()
                 };
             }),
@@ -4116,7 +4317,7 @@ impl Session {
         paths
             .get(at.para)
             .and_then(|p| para_at(&self.doc, p))
-            .map(|p| para::props_at(&para::flatten(p), at.offset))
+            .map(|p| para::typed_props(&para::flatten(p), at.offset))
             .unwrap_or_default()
     }
 
@@ -4126,15 +4327,14 @@ impl Session {
             return self.doc.default_run.clone();
         };
         // With a selection, report the formatting of its first character.
-        let probe = if self.selection.is_collapsed() {
-            at.offset
-        } else {
-            at.offset + 1
-        };
-        let direct = self
-            .pending
-            .clone()
-            .unwrap_or_else(|| para::props_at(&para::flatten(p), probe));
+        let atoms = para::flatten(p);
+        let direct = self.pending.clone().unwrap_or_else(|| {
+            if self.selection.is_collapsed() {
+                para::typed_props(&atoms, at.offset)
+            } else {
+                para::props_at(&atoms, at.offset + 1)
+            }
+        });
         effective_run(&self.doc, p, &direct)
     }
 
@@ -4208,6 +4408,23 @@ impl Session {
                     ParaFormat::Bullets | ParaFormat::Numbering => {
                         pr.num = list_num.flatten();
                     }
+                    ParaFormat::ListLevel { level } => {
+                        let Some(n) = lists::effective_num(tx.doc, &p) else {
+                            continue;
+                        };
+                        pr.num = if let Some(l) = level {
+                            Some(NumRef {
+                                ilvl: (*l).min(8),
+                                ..n
+                            })
+                        } else {
+                            // Numbered through its style: `numId` 0 says "not here" (§17.9.18).
+                            let mut bare = p.clone();
+                            bare.props.num = None;
+                            lists::effective_num(tx.doc, &bare)
+                                .map(|_| NumRef { num_id: 0, ilvl: 0 })
+                        };
+                    }
                     ParaFormat::Style { id } => pr.style = Some(id.clone()),
                     ParaFormat::IndentRight { twips } => pr.indent_right = Some(Twips(*twips)),
                     ParaFormat::Indents {
@@ -4243,7 +4460,7 @@ impl Session {
                     }
                     ParaFormat::Shading { hex, pattern } => {
                         pr.shading_pattern = pattern.as_ref().and_then(table::PatternSpec::model);
-                        pr.shading = hex.as_deref().and_then(Color::from_hex);
+                        (pr.shading, pr.shading_theme) = ColorSpec::split(hex.as_deref());
                     }
                     ParaFormat::SetBorders { edges, space } => {
                         let table::BorderEdges {
@@ -4486,7 +4703,8 @@ impl Session {
                 if heading { "+Headings" } else { "+Body" }.to_owned()
             }),
             size_half_points: r.size.map(|s| s.0),
-            color: r.color.map(Color::to_hex),
+            color: doc.run_color(&r).map(Color::to_hex),
+            color_theme: r.theme_color.as_ref().map(bo_model::ThemeColorRef::text),
             highlight: r.highlight.map(Color::to_hex),
             lang: r.lang.as_ref().and_then(|l| l.val.clone()),
             no_proof: r.no_proof.unwrap_or(false),
@@ -4494,6 +4712,7 @@ impl Session {
             style,
             bullets: list(true),
             numbering: list(false),
+            list_level: pp.num.filter(|n| n.num_id != 0).map(|n| n.ilvl),
             can_undo: self.can_undo(),
             can_redo: self.can_redo(),
             indent_left: eff.indent_left.map_or(0, |t| t.0),
@@ -4522,6 +4741,10 @@ impl Session {
                 .filter_map(|t| TabSpec::from_model(*t))
                 .collect(),
             shading: eff.shading.map(Color::to_hex),
+            shading_theme: eff
+                .shading_theme
+                .as_ref()
+                .map(bo_model::ThemeColorRef::text),
             para_borders: eff.borders.clone().map(Box::new),
             section: self.section_state(),
             table: self.table_state(),
@@ -4541,6 +4764,7 @@ impl Session {
             ole: self.ole_at_selection().is_some(),
             advanced: charfx::CharAdvanced::of(&r),
             link: self.link_at_selection(),
+            link_extra: self.link_extra_at_selection(),
         }
     }
 
@@ -4560,6 +4784,7 @@ impl Session {
                 Twips(s.page.width.0 - s.page.margin_left.0 - s.page.margin_right.0)
             });
             let mut table = Table::simple(rows, cols, width);
+            table_tools::keep_cell_margins(&tx.doc.styles, &mut table);
             if let Some(tr) = tx.track.as_mut() {
                 // §17.13.5.19: a tracked new table is a set of inserted rows.
                 let m = tr.mark();
@@ -4972,57 +5197,70 @@ impl Session {
         out
     }
 
-    /// Copy the selection.
+    /// Copy the selection; without one the clip is empty.
     pub fn copy(&self) -> Clip {
-        let blocks = self.selected_blocks();
-        let text = blocks
-            .iter()
-            .filter_map(Block::as_paragraph)
-            .map(Paragraph::plain_text)
-            .collect::<Vec<_>>()
-            .join("\n")
-            .replace('\u{FFFC}', "");
+        self.clip_of(self.copied())
+    }
+
+    /// The selected content with the notes it references and its comments.
+    pub fn copied(&self) -> ClipBlocks {
+        let mut out = ClipBlocks::default();
+        if !self.selection.is_collapsed() {
+            out.blocks = self.clip_content(self.selection);
+        }
         let mut refs = Vec::new();
-        section::note_refs(&blocks, &mut refs);
-        let internal = if refs.is_empty() {
-            serde_json::to_string(&blocks).unwrap_or_default()
-        } else {
-            // Blocks with the notes they reference (pasted as new notes).
-            let pick = |endnote: bool| -> std::collections::BTreeMap<i32, Vec<Block>> {
-                let map = if endnote {
-                    &self.doc.endnotes
-                } else {
-                    &self.doc.footnotes
-                };
-                refs.iter()
-                    .filter(|k| k.0 == endnote)
-                    .filter_map(|k| map.get(&k.1).map(|b| (k.1, b.clone())))
-                    .collect()
+        section::note_refs(&out.blocks, &mut refs);
+        for (endnote, id) in refs {
+            let (from, to) = if endnote {
+                (&self.doc.endnotes, &mut out.endnotes)
+            } else {
+                (&self.doc.footnotes, &mut out.footnotes)
             };
-            serde_json::to_string(&ClipBlocks {
-                blocks: blocks.clone(),
-                footnotes: pick(false),
-                endnotes: pick(true),
-            })
-            .unwrap_or_default()
-        };
+            if let Some(b) = from.get(&id) {
+                to.insert(id, b.clone());
+            }
+        }
+        self.copy_marks(&mut out);
+        self.copy_sections(&mut out);
+        let (a, b) = self.selection.ordered();
+        let end = self.para_text(b.para).map_or(0, |t| t.len());
+        out.whole = b.offset == end && end > 0 && (a.para < b.para || a.offset == 0);
+        out.cells = matches!(out.blocks.as_slice(), [Block::Table(_)]) && self.part_of_rows();
+        out
+    }
+
+    /// `c`, content of this document, in all its clipboard forms.
+    pub fn clip_of(&self, mut c: ClipBlocks) -> Clip {
+        if c.blocks.is_empty() {
+            return Clip::default();
+        }
+        let text = c.text();
+        let html = html::to_html(&self.doc, &c.blocks);
+        self.pack(&mut c);
         Clip {
-            html: html::to_html(&self.doc, &blocks),
-            internal,
             text,
+            html,
+            internal: serde_json::to_string(&c).unwrap_or_default(),
         }
     }
 
     /// Cut = copy + delete.
     pub fn cut(&mut self) -> Result<Clip> {
-        let c = self.copy();
+        let content = self.copied();
+        let c = self.clip_of(content.clone());
         if !self.selection.is_collapsed() {
             let before = if self.track {
                 revisions::max_id(&self.doc).max(self.id_floor)
             } else {
                 0
             };
+            let depth = self.undo.len();
+            if !self.track {
+                self.drop_cut_marks()?;
+                self.cut_marks(content)?;
+            }
             self.delete_backward()?;
+            self.merge_history_since(depth);
             self.remember_cut(&c.internal, before);
         }
         Ok(c)
@@ -5032,42 +5270,73 @@ impl Session {
     /// track-changes mode is a tracked move.
     pub fn paste_internal(&mut self, json: &str) -> Result<Selection> {
         let depth = self.undo.len();
-        let sel = self.paste_clip(json)?;
+        let sel = self.paste_clip(json, None)?;
         self.link_paste_to_cut(json, depth)?;
         Ok(sel)
     }
 
-    fn paste_clip(&mut self, json: &str) -> Result<Selection> {
-        let clip: ClipBlocks = match serde_json::from_str::<Vec<Block>>(json) {
-            Ok(blocks) => ClipBlocks {
-                blocks,
-                ..ClipBlocks::default()
-            },
-            Err(_) => {
-                serde_json::from_str(json).map_err(|e| EditError::Clipboard(e.to_string()))?
-            }
+    /// Paste internal content with the notes, styles, lists and parts it needs. Text from another
+    /// document takes the styles of this one where both have them (`mode` `None`), or looks as
+    /// it did; with [`PasteMode::Merge`] it takes the formatting at the caret and keeps the
+    /// emphasis it has.
+    pub(crate) fn paste_clip(
+        &mut self,
+        json: &str,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
+        self.paste_content(paste::parse_clip(json)?, mode)
+    }
+
+    /// As [`Self::paste_clip`].
+    pub(crate) fn paste_content(
+        &mut self,
+        mut clip: ClipBlocks,
+        mode: Option<section::PasteMode>,
+    ) -> Result<Selection> {
+        let added = self.unpack(&mut clip, mode == Some(section::PasteMode::Keep));
+        let merge = mode == Some(section::PasteMode::Merge);
+        // Copied notes become new notes with fresh ids, then the blocks are pasted; both are one
+        // undo step. Every reference gets a note of its own: two that name one note make a file
+        // desktop word processors call damaged.
+        clip::tidy(&mut clip.blocks);
+        let comments = self.own_marks(&mut clip);
+        let how = clip_cells::How {
+            whole: clip.whole,
+            cells: clip.cells,
         };
-        if clip.footnotes.is_empty() && clip.endnotes.is_empty() {
-            return self.paste_blocks(clip.blocks);
-        }
-        // Copied notes become new notes with fresh ids, then the blocks are pasted;
-        // both are one undo step.
         let mut blocks = clip.blocks;
         let mut maps = [self.doc.footnotes.clone(), self.doc.endnotes.clone()];
-        for (endnote, src) in [(false, &clip.footnotes), (true, &clip.endnotes)] {
+        let seed = self.id_seed;
+        clip::own_notes(&mut blocks, &mut |endnote, old_id| {
+            let src = if endnote {
+                &clip.endnotes
+            } else {
+                &clip.footnotes
+            };
+            let mut content = src.get(&old_id)?.clone();
+            clip::tidy_note(&mut content);
             let map = &mut maps[usize::from(endnote)];
-            for (old_id, content) in src {
-                let id = seeded_id(
-                    map.keys().copied().max().unwrap_or(0).max(1) + 1,
-                    self.id_seed,
-                );
-                map.insert(id, content.clone());
-                section::renumber_note_ref(&mut blocks, endnote, *old_id, id);
-            }
+            let id = seeded_id(map.keys().copied().max().unwrap_or(0).max(1) + 1, seed);
+            map.insert(id, content);
+            Some(id)
+        });
+        if maps[0] == self.doc.footnotes
+            && maps[1] == self.doc.endnotes
+            && comments.is_none()
+            && added.media.is_empty()
+            && added.styles.is_none()
+            && added.numbering.is_none()
+        {
+            return self.paste_sections(blocks, clip.sections, merge, how);
         }
         let [foot, end] = maps;
         let before = self.undo.len();
         self.edit(|tx, sel| {
+            added.push(tx)?;
+            if let Some(new) = comments {
+                let old = tx.doc.comments.clone();
+                tx.push(Op::Comments { old, new })?;
+            }
             for (endnote, new) in [(false, foot), (true, end)] {
                 let old = if endnote {
                     tx.doc.endnotes.clone()
@@ -5080,7 +5349,7 @@ impl Session {
             }
             Ok(sel)
         })?;
-        let res = self.paste_blocks(blocks);
+        let res = self.paste_sections(blocks, clip.sections, merge, how);
         if res.is_err() {
             if self.undo.len() > before {
                 self.undo();
@@ -5099,7 +5368,7 @@ impl Session {
 
     /// Paste HTML (from browsers and other applications).
     pub fn paste_html(&mut self, html: &str) -> Result<Selection> {
-        self.paste_blocks(html::from_html(html))
+        self.paste_content(self.clip_of_page(&html::from_html(html)), None)
     }
 
     /// Paste plain text (one paragraph per line).
@@ -5133,18 +5402,31 @@ impl Session {
                 other => other,
             })
             .collect();
-        self.paste_blocks_inner(blocks, true)
+        self.paste_blocks_inner(blocks, true, clip_cells::How::default())
     }
 
-    fn paste_blocks(&mut self, blocks: Vec<Block>) -> Result<Selection> {
-        self.paste_blocks_inner(blocks, false)
-    }
-
+    /// Paste `blocks` at the selection. Paragraph formatting goes with the paragraph's mark: all
+    /// but the last pasted paragraph bring theirs, the last one joins the paragraph at the caret,
+    /// unless it was copied whole and nothing follows it here. With `keep_para_props` all of
+    /// them are formatted as the paragraph at the caret.
     pub(crate) fn paste_blocks_inner(
         &mut self,
         blocks: Vec<Block>,
         keep_para_props: bool,
+        how: clip_cells::How,
     ) -> Result<Selection> {
+        let blocks = self.ready_to_paste(blocks);
+        if let Some(done) = self.paste_in_cells(&blocks, how, keep_para_props) {
+            return done;
+        }
+        if !clip::flows(&blocks) {
+            self.leave_floating_object();
+            return self.edit(|tx, sel| {
+                let (a, b) = sel.ordered();
+                let at = tx.delete_range(a, b)?;
+                clip::insert(tx, at, blocks, keep_para_props, how)
+            });
+        }
         let paras: Vec<Paragraph> = blocks
             .into_iter()
             .filter_map(|b| match b {
@@ -5163,7 +5445,21 @@ impl Session {
             let (a, b) = sel.ordered();
             let at = tx.delete_range(a, b)?;
             if paras.len() == 1 {
-                let atoms = para::flatten(&paras[0]);
+                let q = &paras[0];
+                let own = how.whole && !keep_para_props && q.props != ParaProps::default();
+                if own && tx.track.is_none() {
+                    // In an empty paragraph it is what it was.
+                    let (path, p, atoms) = tx.atoms(at.para)?;
+                    if para::len(&atoms) == 0 {
+                        let props = ParaProps {
+                            num: q.props.num.or(p.props.num),
+                            style: q.props.style.clone().or(p.props.style.clone()),
+                            ..q.props.clone()
+                        };
+                        tx.replace_para(&path, Paragraph { props, ..p })?;
+                    }
+                }
+                let atoms = para::flatten(q);
                 return Ok(Selection::caret(tx.insert_atoms(at, atoms)?));
             }
             let (path, p, mut atoms) = tx.atoms(at.para)?;
@@ -5175,6 +5471,9 @@ impl Session {
             let pasted = tx.mark_new(&first, at.offset, para::flatten(&paras[0]));
             first.extend(pasted);
             let mut first = para::with_atoms(&p, first);
+            if !keep_para_props {
+                first.props = paras[0].props.clone();
+            }
             tx.new_mark(&mut first.props);
             out.push(Block::Paragraph(first));
             for q in &paras[1..n - 1] {
@@ -5193,16 +5492,18 @@ impl Session {
             let last_src = &paras[n - 1];
             let mut last = tx.mark_new(&[], 0, para::flatten(last_src));
             let caret = para::len(&last);
-            last.extend(right);
             let last_props = if keep_para_props {
                 ParaProps {
                     unknown: Vec::new(),
                     num: last_src.props.num.or(p.props.num),
                     ..p.props.clone()
                 }
-            } else {
+            } else if how.whole && para::len(&right) == 0 {
                 last_src.props.clone()
+            } else {
+                p.props.clone()
             };
+            last.extend(right);
             out.push(Block::Paragraph(Paragraph {
                 props: last_props,
                 runs: para::rebuild(last),

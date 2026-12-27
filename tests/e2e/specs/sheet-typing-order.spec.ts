@@ -115,3 +115,20 @@ test('letters right after a double click stay together', async ({ page }) => {
   await expect(page.getByLabel('Thanh công thức')).toHaveValue(/^a?b?c?d?e?f?12345a?b?c?d?e?f?$/);
   await expect(page.getByLabel('Thanh công thức')).toHaveValue(/^.{11}$/);
 });
+
+test('letters right after a click on a cell go into that cell', async ({ page }) => {
+  const cdp = await slowSheet(page);
+  const grid = (await page.getByTestId('sheet-canvas').boundingBox())!;
+  const at = { x: grid.x + 60, y: grid.y + 30 };
+  const mouse = (type: 'mousePressed' | 'mouseReleased') =>
+    cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  for (let i = 1; i <= ROUNDS; i++) {
+    await goTo(page, 'C5');
+    await Promise.all([
+      mouse('mousePressed'),
+      mouse('mouseReleased'),
+      burst(cdp, `word ${i}{Enter}`),
+    ]);
+    await expectInput(page, 'A1', `word ${i}`);
+  }
+});

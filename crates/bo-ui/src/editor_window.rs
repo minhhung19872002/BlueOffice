@@ -481,6 +481,8 @@ pub(crate) enum Ask {
     Split,
     Password,
     OpenPassword(std::path::PathBuf),
+    /// The permissions password, for the command that needs it.
+    Owner(String),
 }
 
 /// Window contents of BlueEditor.
@@ -519,7 +521,7 @@ pub struct EditorWindow {
     /// Round 20: the outline dialog and the reading-order areas.
     pub(crate) t20: crate::editor_tags20::Tags20,
     pub(crate) report20: crate::editor_report20::Report20,
-    pub(crate) xrefs31: crate::editor_xrefs31::Xrefs31,
+    pub(crate) refs35: crate::editor_refs35::Refs35Edit,
     pub(crate) clip31: Option<crate::editor_clip31::Clip31>,
     pub(crate) boxes20: crate::editor_tags20::Boxes20,
     pub(crate) area20: crate::editor_area20::Areas20,
@@ -543,6 +545,10 @@ pub struct EditorWindow {
     pub(crate) embed30: crate::editor_index30::Embed30,
     pub(crate) act28: crate::editor_action28::Actions28,
     pub(crate) ask_put29: crate::editor_ask29::Ask29,
+    pub(crate) policies36: crate::editor_policies36::Policies36,
+    pub(crate) scan36: crate::editor_scan36::Scan36,
+    /// The types of attachments were read (`editor_types36`).
+    pub(crate) types_read36: bool,
     /// Password Protection permissions: print, copy, change, comment.
     pub(crate) perm8: (bool, bool, bool, bool),
     /// The Format pane shows a comment tool's properties (asked for with `cmt8.props`).
@@ -673,6 +679,9 @@ impl EditorWindow {
             embed30: crate::editor_index30::Embed30::default(),
             act28: crate::editor_action28::Actions28::default(),
             ask_put29: crate::editor_ask29::Ask29::default(),
+            policies36: crate::editor_policies36::Policies36::default(),
+            scan36: crate::editor_scan36::Scan36::default(),
+            types_read36: false,
             perm8: (true, true, true, true),
             comment_pane8: false,
             format_open8: false,
@@ -696,7 +705,7 @@ impl EditorWindow {
             c18: crate::editor_check18::Check18::default(),
             t20: crate::editor_tags20::Tags20::default(),
             report20: crate::editor_report20::Report20::default(),
-            xrefs31: crate::editor_xrefs31::Xrefs31::default(),
+            refs35: crate::editor_refs35::Refs35Edit::default(),
             clip31: None,
             boxes20: crate::editor_tags20::Boxes20::default(),
             area20: crate::editor_area20::Areas20::default(),
@@ -727,6 +736,7 @@ impl EditorWindow {
 
     /// Open `doc` named `name` in a new tab.
     pub fn open(&mut self, doc: PdfDocument, name: &str, path: Option<std::path::PathBuf>) {
+        self.load_types36();
         // The portfolio of the tab left waits with the others.
         self.keep_folio29();
         self.r.open(doc, name, path);
@@ -762,7 +772,8 @@ impl EditorWindow {
             self.tw_commit();
             self.r.commit_typed20();
         }
-        std::mem::take(&mut self.requests)
+        let requests = std::mem::take(&mut self.requests);
+        self.r.ask_name36(requests)
     }
 
     /// Pointer shape (see [`ReaderWindow::cursor`]).
@@ -1016,14 +1027,23 @@ impl EditorWindow {
             return redraw;
         }
         // Signing and its dialogs belong to the reader window (round 25).
-        if self.form8.is_empty() && !self.bs.open && self.r.wants25(&input) {
+        let over = crate::reader_window::pointer34(&input) && self.covered34(&input);
+        if self.form8.is_empty()
+            && !self.bs.open
+            && (!over || self.r.dialog_open25())
+            && self.r.wants25(&input)
+        {
             let redraw = self.r.handle(input, m) | self.drain(m);
             self.sync();
             self.r.sync_signatures25();
             return self.r.sync_nav20(m) | redraw;
         }
         // The Fill & Sign tools and their dialogs too (round 33).
-        if self.form8.is_empty() && !self.bs.open && self.r.wants_fill33(&input) {
+        if self.form8.is_empty()
+            && !self.bs.open
+            && (!over || self.r.dialog_over34())
+            && self.r.wants_fill33(&input)
+        {
             let redraw = self.r.handle(input, m) | self.drain(m);
             self.sync();
             return redraw;
@@ -1041,17 +1061,18 @@ impl EditorWindow {
             || self.trans_input(&input)
             || self.form8_input(&input)
             || self.colors17_input(&input)
-            || self.rot8_input(&input)
+            || (!over && self.rot8_input(&input))
             || self.input18(&input)
             || self.pop_input16(&input)
             || self.tint31_input(&input)
+            || (!over && self.refs35_input(&input, m))
         {
             self.close_next25();
             self.r.sync_nav20(m);
             return true;
         }
         // The document tab groups: the one under the pointer gets the focus first.
-        if !self.bs.open {
+        if !self.bs.open && !over {
             let moves = self.r.moves25(&input).is_some();
             if moves {
                 self.tw_commit();
@@ -1064,7 +1085,7 @@ impl EditorWindow {
                 self.sync();
             }
         }
-        if self.tw_input(&input, m) {
+        if !over && self.tw_input(&input, m) {
             return true;
         }
         // Keys the user chose; those of the text being typed stay its own.
@@ -1085,11 +1106,11 @@ impl EditorWindow {
                 return true;
             }
         }
-        if self.portfolio_input(&input) {
+        if !over && self.portfolio_input(&input) {
             self.sync();
             return true;
         }
-        if self.combine9_input(&input, m) {
+        if !over && self.combine9_input(&input, m) {
             self.sync();
             return true;
         }
@@ -1101,7 +1122,12 @@ impl EditorWindow {
         if self.backstage_input(&input) {
             return true;
         }
-        if let Some(redraw) = self.notes27_input(&input, m) {
+        let note = if over {
+            None
+        } else {
+            self.notes27_input(&input, m)
+        };
+        if let Some(redraw) = note {
             let redraw = redraw | self.drain(m);
             self.sync();
             return redraw;
@@ -1176,7 +1202,7 @@ impl EditorWindow {
         } else {
             // The page's right-click menus (round 26) are for the hand and the select tools.
             self.r.busy26 = !self.idle17();
-            if let (Input::Context { x, y }, false) = (&input, self.r.busy26) {
+            if let (Input::Context { x, y }, false) = (&input, self.r.busy26 || over) {
                 self.m17.sel = self.r.comment_at(*x, *y).into_iter().collect();
             }
             redraw |= self.r.handle(input, m);
@@ -1299,7 +1325,6 @@ impl EditorWindow {
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
         self.portfolio_refresh28();
-        self.stale_xrefs31();
     }
 
     /// Commands from the reader window that it does not know.
@@ -1367,6 +1392,13 @@ impl EditorWindow {
             }
             return;
         }
+        if self.r.denied35(cmd) {
+            self.r.set_status(&self.t("pdfRights35.denied"));
+            return;
+        }
+        if self.ask_owner35(cmd) {
+            return;
+        }
         let cmd = self.thumb_command26(cmd);
         self.area20_leave(cmd);
         if self.menus26_command(cmd)
@@ -1377,6 +1409,8 @@ impl EditorWindow {
             || self.prot10_command(cmd)
             || self.share11_command(cmd)
             || self.edit10_command(cmd)
+            || self.scan36_command(cmd)
+            || self.layers36_command(cmd)
             || self.org9_command(cmd)
             || self.combine9_command(cmd)
             || self.folio29_command(cmd)
@@ -1657,7 +1691,9 @@ impl EditorWindow {
         if let Some(b) = done {
             if let Some((d, what)) = self.dialog.take() {
                 if b == DialogButton::Ok {
-                    self.answer(&what, &d.values());
+                    let values = d.values();
+                    self.answer(&what, &values);
+                    values.into_iter().for_each(crate::pdf_ids25::wipe);
                 }
             }
         }
@@ -1728,6 +1764,16 @@ impl EditorWindow {
                     password: values.first().cloned().unwrap_or_default(),
                 });
             }
+            Ask::Owner(cmd) => {
+                let given = values.first().map_or("", String::as_str);
+                let open = (self.r.view_mut()).is_some_and(|v| v.doc_mut().unlock_rights(given));
+                if open {
+                    self.command(cmd, &Estimate);
+                } else {
+                    let (title, line) = (self.t("pdfRights35.title"), self.t("pdfRights35.wrong"));
+                    self.secret_dialog(title, line, Ask::Owner(cmd.clone()));
+                }
+            }
             Ask::Password => {
                 let user = values.first().cloned().unwrap_or_default();
                 let mut owner = values.get(1).cloned().unwrap_or_default();
@@ -1754,15 +1800,45 @@ impl EditorWindow {
         }
     }
 
+    /// Changing the protection takes the permissions password: ask for it first.
+    fn ask_owner35(&mut self, cmd: &str) -> bool {
+        let needs = matches!(
+            cmd,
+            "prot.password" | "prot.removeSecurity" | "prot.certProtect" | "prot.policyApply"
+        ) && self.view().is_some_and(|v| v.doc().owner_needed());
+        if needs && self.view().is_some_and(|v| v.doc().for_certificates()) {
+            // No password opens what the certificate does not.
+            let s = self.t("pdfCert36.fixed");
+            self.set_status(&s);
+            return true;
+        }
+        if needs {
+            let title = self.t("pdfRights35.title");
+            let label = self.t("pdfRights35.owner");
+            self.secret_dialog(title, label, Ask::Owner(cmd.to_owned()));
+        }
+        needs
+    }
+
     /// A file needs a password to open: ask for it.
     pub fn password_needed(&mut self, path: &std::path::Path) {
+        if self.r.certified36(path) {
+            return;
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let title = format!("{name}: {}", self.t("pdfEditor.passwordProtected"));
+        let label = self.t("pdfEditor.enterPassword");
+        self.secret_dialog(title, label, Ask::OpenPassword(path.to_path_buf()));
+    }
+
+    /// Ask for one password.
+    fn secret_dialog(&mut self, title: String, label: String, what: Ask) {
         let mut d = Dialog::new(
             DialogKind::Comment,
-            format!("{name}: {}", self.t("pdfEditor.passwordProtected")),
-            vec![(self.t("pdfEditor.enterPassword"), String::new())],
+            title,
+            vec![(label, String::new())],
             vec![
                 (self.t("pdfReader.ok"), DialogButton::Ok),
                 (self.t("pdfReader.cancel"), DialogButton::Cancel),
@@ -1775,7 +1851,7 @@ impl EditorWindow {
             self.r.window_size(),
             self.r.ui_scale(),
         );
-        self.dialog = Some((d, Ask::OpenPassword(path.to_path_buf())));
+        self.dialog = Some((d, what));
     }
 
     /// Pages rendered as PNG for `purpose` (`images`: one file per page).
@@ -1844,7 +1920,8 @@ impl EditorWindow {
             self.picture_picked(purpose, bytes);
             return;
         }
-        if self.org9_file_picked(purpose, bytes)
+        if self.scan36_picked(purpose, bytes)
+            || self.org9_file_picked(purpose, bytes)
             || self.combine9_file_picked(purpose, &name, bytes)
             || self.pages9_file_picked(purpose, &name, bytes)
         {
@@ -2019,6 +2096,7 @@ impl EditorWindow {
     /// Keep the reader window's pressed / enabled states and the page grid in step.
     pub(crate) fn sync(&mut self) {
         self.follow33();
+        self.sync_refs35();
         let organize = self.organize_on();
         if organize != self.r.doc_hidden {
             self.r.doc_hidden = organize;
@@ -2061,8 +2139,9 @@ impl EditorWindow {
         {
             self.r.on.insert("ed.selectMenu");
         }
-        for id in ["ed.scanner", "ed.ocr"] {
-            self.r.enabled_override.insert(id, false);
+        self.r.enabled_override.insert("ed.ocr", false);
+        for id in ["ed.scanner", "conv.scanner"] {
+            self.r.enabled_override.insert(id, true);
         }
         if self.comb9.is_some() {
             for (id, _) in crate::editor_combine9::ribbon_items() {
@@ -2078,14 +2157,13 @@ impl EditorWindow {
             self.r.enabled_override.insert(*id, false);
         }
         self.r.enabled_override.insert("prot.timestamp", doc);
-        let reported = doc && self.c18_reported();
         let (areas, fields) = (self.areas20(), doc && self.fields_untagged20());
         for (id, on) in [
             ("conv.web", true),
             ("conv.form", true),
             ("conv.preflight", doc),
             ("acc.check", doc),
-            ("acc.report", reported),
+            ("acc.report", doc),
             ("acc.order", doc),
             ("acc.alt", doc),
             ("acc.autotag", doc),
@@ -2353,7 +2431,7 @@ impl EditorWindow {
         self.paint_tags20(p);
         self.paint_figure20(p);
         self.paint_report20(p);
-        self.paint_xrefs31(p);
+        self.paint_refs35(p);
         self.paint_clip31(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.

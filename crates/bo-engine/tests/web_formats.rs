@@ -656,11 +656,22 @@ fn linked_and_grouped_deck() -> Vec<u8> {
     let slide = SlideSpec {
         shapes: vec![
             ShapeSpec {
-                text: text(&[("See ", None), ("the page", link), (".", None)]),
+                text: text(&[
+                    ("See ", None),
+                    ("the page", link),
+                    (".", None),
+                    ("two", Some("#2")),
+                ]),
                 ..shape(300_000, 0, &[])
             },
-            shape(2_000_000, 0, &[7]),
-            shape(4_000_000, 2_700_000, &[7, 9]),
+            ShapeSpec {
+                link: Some("#2".into()),
+                ..shape(2_000_000, 0, &[7])
+            },
+            ShapeSpec {
+                link: Some("ppaction://hlinkshowjump?jump=lastslide".into()),
+                ..shape(4_000_000, 2_700_000, &[7, 9])
+            },
             shape(6_000_000, 0, &[7, 9]),
             ShapeSpec {
                 table: Some(TableSpec {
@@ -672,6 +683,7 @@ fn linked_and_grouped_deck() -> Vec<u8> {
                             ..CellSpec::default()
                         }],
                     }],
+                    ..TableSpec::default()
                 }),
                 ..shape(300_000, 0, &[])
             },
@@ -712,6 +724,7 @@ fn linked_and_grouped_deck() -> Vec<u8> {
             },
         ],
         title: None,
+        ..DeckSpec::default()
     })
     .unwrap()
 }
@@ -785,8 +798,19 @@ fn assert_links_groups_and_hidden(e: &Engine, from: &str) {
         links,
         [
             ("the page", "https://example.com/?a=1&b=2"),
+            ("two", "#2"),
             ("cell", "mailto:a@example.com"),
         ],
+        "{from}"
+    );
+    let clicks: Vec<_> = flat
+        .shapes
+        .iter()
+        .filter_map(|s| Some((s.group.len(), s.link.as_deref()?)))
+        .collect();
+    assert_eq!(
+        clicks,
+        [(1, "#2"), (2, "ppaction://hlinkshowjump?jump=lastslide")],
         "{from}"
     );
 }
@@ -827,7 +851,9 @@ fn deck_tables_export_to_odp_and_open_again() {
     assert!(t.rows[0].cells[1].covered);
     assert_eq!(t.rows[1].cells[0].row_span, 2);
     assert!(t.rows[2].cells[0].covered);
-    assert!(matches!(t.rows[0].cells[2].fill, bo_odf::Paint::Solid(_)));
+    // Its own colour stays; the style of the deck (no style, no grid) gives none.
+    assert!(matches!(t.rows[0].cells[0].fill, bo_odf::Paint::Solid(_)));
+    assert!(!matches!(t.rows[0].cells[2].fill, bo_odf::Paint::Solid(_)));
     assert_eq!(t.rows[1].cells[1].paragraphs[0].runs[0].text, "B2");
     let mut back = Engine::with_bundled_fonts();
     back.open(&odp, "t.odp").unwrap();

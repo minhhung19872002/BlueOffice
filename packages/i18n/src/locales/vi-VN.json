@@ -56,7 +56,10 @@
       "blueGoldGlow": "Xanh, phát sáng vàng",
       "greyReflection": "Xám, đổ bóng, phản chiếu",
       "sunsetGradient": "Cam sang vàng",
-      "seaGradient": "Xanh dương sang lục, đổ bóng"
+      "seaGradient": "Xanh dương sang lục, đổ bóng",
+      "greenReflection": "Xanh lá, phản chiếu",
+      "greyWhiteLine": "Xám, viền trắng, đổ bóng",
+      "navyBlueGlow": "Xanh đậm, phát sáng xanh"
     },
     "textShadow": {
       "offsetBottomRight": "Dưới phải",
@@ -206,7 +209,7 @@
     "none": "Không"
   },
   "textLink": {
-    "pick": "Bấm vào một hộp văn bản trống để chữ chảy tiếp sang đó. Nhấn Esc để huỷ.",
+    "pick": "Bấm vào một hộp văn bản trống để chữ chảy tiếp sang đó. Nhấn Esc để hủy.",
     "textLinkBox": "Đối tượng này không có chữ để chảy tiếp.",
     "textLinkEmpty": "Chọn một hộp văn bản trống chưa được liên kết.",
     "textLinkUsed": "Hộp văn bản này đã chảy tiếp sang hộp khác.",
@@ -378,7 +381,9 @@
       "new": "Trang chiếu mới",
       "layout": "Bố cục",
       "duplicate": "Nhân bản trang chiếu",
-      "delete": "Xoá trang chiếu"
+      "delete": "Xoá trang chiếu",
+      "pasteKeep": "Dán, giữ kiểu gốc",
+      "reset": "Đặt lại trang"
     },
     "show": {
       "fromStart": "Từ đầu",
@@ -700,6 +705,7 @@
       "recoverUnsaved": "Khôi phục tài liệu chưa lưu",
       "open": "Mở tệp",
       "openSample": "Tài liệu mẫu",
+      "close": "Đóng",
       "exportPdf": "Xuất PDF",
       "print": "In",
       "new": "Mới",
@@ -732,7 +738,9 @@
       "dictatePause": "Tạm dừng hoặc tiếp tục đọc chính tả",
       "dictateStop": "Dừng đọc chính tả",
       "selectObjects": "Chọn đối tượng",
-      "selectSimilar": "Chọn văn bản cùng định dạng"
+      "selectSimilar": "Chọn văn bản cùng định dạng",
+      "lastEdit": "Về chỗ sửa trước",
+      "lastEditBack": "Trở lại chỗ sửa trước"
     },
     "format": {
       "autoFormat": "Tự định dạng ngay",
@@ -790,6 +798,8 @@
       "lineSpacing1": "Giãn dòng đơn",
       "lineSpacing15": "Giãn dòng 1,5",
       "lineSpacing2": "Giãn dòng đôi",
+      "horizontalLine": "Đường kẻ ngang",
+      "bordersDialog": "Viền và tô nền…",
       "spaceBefore12": "Thêm / bỏ 12 pt trước đoạn",
       "indentKey": "Thụt lề trái thêm một nấc",
       "outdentKey": "Thụt lề trái bớt một nấc",
@@ -815,7 +825,10 @@
       "copyFormat": "Sao chép định dạng",
       "pasteFormat": "Dán định dạng",
       "fontSettings": "Thiết lập phông chữ",
-      "paragraphSettings": "Thiết lập đoạn văn"
+      "paragraphSettings": "Thiết lập đoạn văn",
+      "objectPane": "Định dạng đối tượng…",
+      "sizePane": "Kích thước và vị trí…",
+      "textPane": "Định dạng hiệu ứng chữ…"
     },
     "insert": {
       "alignTab": "Chèn tab căn chỉnh",
@@ -877,7 +890,10 @@
       "wordArt": "Chữ nghệ thuật",
       "dateTime": "Ngày & giờ",
       "bookmark": "Dấu trang",
-      "tableDialog": "Chèn bảng…"
+      "tableDialog": "Chèn bảng…",
+      "copyrightSign": "Chèn ©",
+      "registeredSign": "Chèn ®",
+      "trademarkSign": "Chèn ™"
     },
     "layout": {
       "margins": "Lề",
@@ -933,7 +949,8 @@
       "pageMovementVertical": "Dọc",
       "pageMovementSide": "Sang ngang",
       "zoomDialog": "Thu phóng…",
-      "pageWidth": "Vừa chiều rộng trang"
+      "pageWidth": "Vừa chiều rộng trang",
+      "gridSettings": "Lưới và đường dóng…"
     },
     "review": {
       "deleteAllComments": "Xoá mọi chú thích",
@@ -997,7 +1014,8 @@
       "translateCellsInPlace": "Dịch ô chọn tại chỗ",
       "translateDeck": "Dịch bản trình chiếu",
       "translateShapes": "Dịch các hình đã chọn",
-      "wordCount": "Đếm từ"
+      "wordCount": "Đếm từ",
+      "deleteSlideComments": "Xoá mọi bình luận trên trang này"
     },
     "references": {
       "removeToc": "Xoá mục lục",
@@ -1019,7 +1037,10 @@
       "citationStyle": "Kiểu trích dẫn",
       "insertBibliography": "Tài liệu tham khảo",
       "convertNotes": "Chuyển đổi chú thích",
-      "toc": "Mục lục"
+      "toc": "Mục lục",
+      "customToc": "Mục lục tùy chỉnh…",
+      "markTocEntry": "Đánh dấu mục cho mục lục",
+      "noteDialog": "Chú thích và chú thích cuối…"
     },
     "mailings": {
       "highlightFields": "Tô nền trường trộn",
@@ -1085,12 +1106,11 @@
       "fromText": "Đổi văn bản thành bảng…",
       "draw": "Vẽ bảng",
       "textDirection": "Xoay chữ",
-      "wrap": "Cho chữ bao quanh bảng"
+      "wrap": "Cho chữ bao quanh bảng",
+      "modifyStyle": "Sửa kiểu bảng",
+      "newStyle": "Kiểu bảng mới"
     },
     "chart": {
-      "changeType": "Đổi kiểu biểu đồ…",
-      "saveTemplate": "Lưu thành mẫu…",
-      "format": "Định dạng biểu đồ…",
       "edit": "Sửa dữ liệu biểu đồ",
       "type": {
         "column": "Đổi thành biểu đồ cột",
@@ -1106,7 +1126,10 @@
         "topAndBottom": "Chữ trên và dưới",
         "behind": "Biểu đồ sau chữ",
         "inFront": "Biểu đồ trước chữ"
-      }
+      },
+      "changeType": "Đổi kiểu biểu đồ…",
+      "saveTemplate": "Lưu thành mẫu…",
+      "format": "Định dạng biểu đồ…"
     },
     "picture": {
       "wrapText": "Ngắt dòng quanh",
@@ -1118,7 +1141,14 @@
     "equation": {
       "linear": "Dạng tuyến tính",
       "professional": "Dạng chuyên nghiệp",
-      "editInPlace": "Sửa phương trình tại chỗ"
+      "editInPlace": "Sửa phương trình tại chỗ",
+      "dialog": "Phương trình từ văn bản…",
+      "save": "Lưu vùng chọn vào thư viện phương trình…",
+      "unicode": "Unicode",
+      "latex": "LaTeX",
+      "text": "Văn bản",
+      "linearAll": "Mọi phương trình: dạng tuyến tính",
+      "professionalAll": "Mọi phương trình: dạng chuyên nghiệp"
     },
     "fields": {
       "toggleCodes": "Hiện mã trường (Alt+F9)",
@@ -1159,7 +1189,9 @@
       "split": "Tách",
       "sideBySide": "Xem song song",
       "syncScroll": "Cuộn đồng bộ",
-      "resetPosition": "Đặt lại vị trí cửa sổ"
+      "resetPosition": "Đặt lại vị trí cửa sổ",
+      "cascade": "Xếp tầng",
+      "moveSplit": "Di chuyển đường chia"
     },
     "controls": {
       "properties": "Thuộc tính điều khiển nội dung",
@@ -1175,7 +1207,10 @@
     "shape": {
       "createLink": "Tạo hoặc ngắt liên kết hộp văn bản",
       "editText": "Sửa chữ",
-      "styleMore": "Thêm kiểu hình"
+      "styleMore": "Thêm kiểu hình",
+      "savePicture": "Lưu thành ảnh…",
+      "setDefault": "Đặt làm mặc định",
+      "editPoints": "Sửa điểm"
     }
   },
   "status": {
@@ -1296,6 +1331,12 @@
     "invalid": "Tên không hợp lệ."
   },
   "sheetEditor": {
+    "separators": {
+      "system": "Dùng dấu phân cách của hệ thống",
+      "decimal": "Dấu thập phân:",
+      "thousands": "Dấu phân cách hàng nghìn:",
+      "invalid": "Nhập mỗi ô một ký tự, hai ký tự khác nhau và không phải chữ, số hay dấu phép tính."
+    },
     "stepLost": {
       "undo": "Không hoàn tác được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó.",
       "redo": "Không làm lại được thay đổi này nữa: sổ tính dùng chung đã đổi từ lúc đó."
@@ -1365,7 +1406,7 @@
     },
     "tabs": "Trang tính",
     "nameBox": "Hộp tên",
-    "cancelEntry": "Huỷ",
+    "cancelEntry": "Hủy",
     "enterEntry": "Nhập",
     "insertFn": "Chèn hàm",
     "nameList": "Các tên",
@@ -1395,14 +1436,6 @@
     "deleteSheet": "Xoá trang tính",
     "moveSheetLeft": "Chuyển trang tính sang trái",
     "moveSheetRight": "Chuyển trang tính sang phải",
-    "sheets": {
-      "moveCopyTitle": "Di chuyển hoặc sao chép",
-      "before": "Trước trang tính:",
-      "toEnd": "(chuyển đến cuối)",
-      "createCopy": "Tạo bản sao",
-      "hide": "Ẩn trang tính",
-      "unhide": "Bỏ ẩn trang tính…"
-    },
     "zoomIn": "Phóng to",
     "zoomOut": "Thu nhỏ",
     "groupFile": "Tệp",
@@ -1452,7 +1485,7 @@
     "clearConditional": "Xoá quy tắc điều kiện",
     "clearFormats": "Xoá định dạng",
     "painter": "Sao chép định dạng",
-    "painterActive": "Chọn vùng để dán định dạng (Esc để huỷ)",
+    "painterActive": "Chọn vùng để dán định dạng (Esc để hủy)",
     "copied": "Đã sao chép",
     "cutDone": "Đã cắt — dán để di chuyển",
     "autofitCol": "Tự giãn cột",
@@ -1507,7 +1540,7 @@
     },
     "tablePart": {
       "title": "Ô của bảng",
-      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột."
+      "refused": "Thao tác này chỉ dời một phần các ô của bảng hoặc PivotTable. Hãy chọn đủ các cột (hoặc hàng) của bảng, hoặc chèn và xóa cả hàng, cả cột. Hàng tiêu đề của bảng chỉ xóa được cùng với cả bảng."
     },
     "mergedCells": {
       "title": "Ô đã gộp",
@@ -1540,7 +1573,7 @@
     "groupFreeze": "Cố định",
     "dlg": {
       "ok": "Đồng ý",
-      "cancel": "Huỷ"
+      "cancel": "Hủy"
     },
     "fmt": {
       "title": "Định dạng ô",
@@ -1968,6 +2001,11 @@
       "reference": "Tham chiếu",
       "invalid": "Tham chiếu không hợp lệ"
     },
+    "copiedPart": "Đã chép. Quá nhiều để dán trọn vẹn sang cửa sổ khác: hình lớn, hoặc mọi thứ ngoài văn bản, sẽ không đi theo.",
+    "cutLeft": "Các ô đã cắt giờ nằm ở sổ tính kia.",
+    "cutCopied": "Đã dán một bản sao: cửa sổ nơi cắt không trả lời nên các ô vẫn còn ở đó.",
+    "cutKept": "Đã dán, nhưng các ô vẫn còn ở cửa sổ nơi cắt: ở đó chúng đã bị sửa, được bảo vệ, hoặc có ô khác đọc bảng của chúng.",
+    "pasteObjectsLeft": "Đã dán các ô, nhưng không chép được một hình hoặc biểu đồ nằm trên chúng.",
     "pasteSpecial": {
       "title": "Dán đặc biệt",
       "empty": "Hãy sao chép ô trong BlueSheet trước"
@@ -2125,6 +2163,7 @@
       "labels": {
         "grandTotal": "Tổng cộng",
         "total": "Tổng",
+        "totalOf": "Tổng {value}",
         "values": "Giá trị",
         "all": "(Tất cả)",
         "multiple": "(Nhiều mục)",
@@ -2347,9 +2386,6 @@
     },
     "tabColorNone": "Không màu",
     "protection": {
-      "unshareTitle": "Bỏ chia sẻ sổ làm việc",
-      "unshareText": "Sổ làm việc sẽ không còn được chia sẻ. Lịch sử thay đổi lưu kèm bị xoá, và người đang mở tệp không lưu thay đổi của họ vào tệp được nữa.",
-      "unshareOk": "Bỏ chia sẻ",
       "group": "Bảo vệ",
       "protectSheet": "Bảo vệ trang tính",
       "unprotectSheet": "Bỏ bảo vệ trang tính",
@@ -2379,7 +2415,10 @@
         "autoFilter": "Dùng Lọc tự động",
         "pivotTables": "Dùng bảng tổng hợp",
         "objects": "Sửa đối tượng (biểu đồ)"
-      }
+      },
+      "unshareTitle": "Bỏ chia sẻ sổ làm việc",
+      "unshareText": "Sổ làm việc sẽ không còn được chia sẻ. Lịch sử thay đổi lưu kèm bị xoá, và người đang mở tệp không lưu thay đổi của họ vào tệp được nữa.",
+      "unshareOk": "Bỏ chia sẻ"
     },
     "dataTools": {
       "columnN": "Cột {{name}}",
@@ -2477,8 +2516,8 @@
         "errors": {
           "noColumns": "Hãy chọn ít nhất một cột để tính tổng phụ.",
           "noData": "Danh sách không có hàng nào dưới tiêu đề.",
-          "tooManyRows": "Các hàng tổng sẽ đẩy cuối danh sách vượt quá hàng cuối của trang tính.",
-          "badColumn": "Các cột đã chọn nằm ngoài danh sách."
+          "badColumn": "Các cột đã chọn nằm ngoài danh sách.",
+          "tooManyRows": "Các hàng tổng sẽ đẩy cuối danh sách vượt quá hàng cuối của trang tính."
         }
       },
       "outline": {
@@ -2852,16 +2891,44 @@
       "change": "Đổi hình dạng",
       "draw": "Kéo trên các ô để vẽ hình",
       "formatPicture": "Định dạng hình ảnh"
-    }
+    },
+    "sheets": {
+      "moveCopyTitle": "Di chuyển hoặc sao chép",
+      "before": "Trước trang tính:",
+      "toEnd": "(chuyển đến cuối)",
+      "createCopy": "Tạo bản sao",
+      "hide": "Ẩn trang tính",
+      "unhide": "Bỏ ẩn trang tính…"
+    },
+    "editOptions": {
+      "enterMoves": "Di chuyển vùng chọn khi nhấn Enter",
+      "enterWay": "Hướng di chuyển:",
+      "autoPercent": "Tự thêm dấu phần trăm khi gõ vào ô phần trăm",
+      "autoComplete": "Tự hoàn tất nội dung ô khi gõ",
+      "ways": {
+        "down": "Xuống",
+        "right": "Sang phải",
+        "up": "Lên",
+        "left": "Sang trái"
+      }
+    },
+    "printLayout": {
+      "other": "Tùy chỉnh",
+      "scaling": "Co giãn",
+      "fit": {
+        "none": "Kích thước thật",
+        "sheet": "Cả trang tính trên một trang",
+        "columns": "Mọi cột trên một trang",
+        "rows": "Mọi hàng trên một trang"
+      }
+    },
+    "groupTitle": "{{name}}  –  Nhóm"
   },
-  "unsaved": {
-    "title": "Thay đổi chưa lưu",
-    "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
-    "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
+  "odfLost": {
+    "prompt": "Bản sao OpenDocument không giữ được mọi thứ trong sổ tính này. Bản sao sẽ không có:",
+    "detail": "Sổ tính đang mở không thay đổi. Vẫn lưu bản sao?",
     "save": "&Lưu",
-    "dontSave": "&Không lưu",
-    "cancel": "Huỷ",
-    "failed": "Chưa lưu được tệp “{{name}}”: {{error}}"
+    "cancel": "Hủy"
   },
   "recovery": {
     "pane": "Khôi phục tài liệu",
@@ -2901,7 +2968,20 @@
       "letter": "Chữ cái bất kỳ (^$)",
       "anyChar": "Ký tự bất kỳ (^?)",
       "caret": "Dấu mũ (^^)",
-      "found": "Văn bản tìm được (^&)"
+      "found": "Văn bản tìm được (^&)",
+      "columnBreak": "Ngắt cột (^n)",
+      "whiteSpace": "Khoảng trắng (^w)",
+      "nbsp": "Dấu cách không ngắt (^s)",
+      "nbHyphen": "Gạch nối không ngắt (^~)",
+      "softHyphen": "Gạch nối tùy chọn (^-)",
+      "emDash": "Gạch dài (^+)",
+      "enDash": "Gạch ngắn (^=)",
+      "sectionSign": "Dấu mục § (^%)",
+      "paragraphSign": "Ký hiệu đoạn ¶ (^v)",
+      "footnote": "Dấu chú thích (^f)",
+      "endnote": "Dấu chú thích cuối (^e)",
+      "field": "Trường (^d)",
+      "graphic": "Đối tượng hoặc hình (^g)"
     }
   },
   "slideExport": {
@@ -3118,7 +3198,7 @@
     "displayPresentation": "Màn hình trình chiếu do trình duyệt chọn",
     "findScreens": "Tìm màn hình",
     "displayHint": "Dạng xem người thuyết trình ở màn hình này, khán giả xem ở màn hình đã chọn.",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "ok": "Đồng ý",
     "err": {
       "emptyName": "Hãy đặt tên cho trình chiếu tuỳ chỉnh.",
@@ -3301,7 +3381,7 @@
     "hfNotTitle": "Không hiện trên trang tiêu đề",
     "apply": "Áp dụng",
     "applyAll": "Áp dụng cho tất cả",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "close": "Đóng",
     "notFound": "Không tìm thấy nội dung cần tìm.",
     "slideSize": "Kích thước trang chiếu",
@@ -3955,9 +4035,9 @@
     "videoNoAudio": "Trình duyệt không mã hoá được âm thanh: video được tạo không có lời thuyết minh (vẫn giữ hình camera).",
     "videoLoop": "Lặp lại ảnh động",
     "videoProgress": "Khung hình {{done}}/{{total}}",
-    "videoCancelled": "Đã huỷ xuất",
+    "videoCancelled": "Đã hủy xuất",
     "videoExported": "Đã xuất video",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "ok": "Đồng ý",
     "close": "Đóng",
     "chart": "Biểu đồ",
@@ -4122,17 +4202,6 @@
     "chartTab": "Biểu đồ",
     "groupChartData": "Dữ liệu",
     "editChart": "Sửa biểu đồ",
-    "chartYValues": "Giá trị Y",
-    "chartSize": "Kích thước",
-    "chartMoreKinds": "Hình dạng khác",
-    "chartRecentHint": "Mục này gồm các biểu đồ dùng gần đây.",
-    "chartRecentEmpty": "Biểu đồ đã chèn hoặc đã đổi sang sẽ có ở đây.",
-    "comboHint": "Chọn kiểu biểu đồ và trục cho từng chuỗi dữ liệu:",
-    "comboSeriesName": "Tên chuỗi",
-    "comboType": "Kiểu biểu đồ",
-    "comboSecondaryAxis": "Trục phụ",
-    "comboTypeOf": "Kiểu biểu đồ của {{name}}",
-    "comboSecondaryOf": "{{name}} trên trục phụ",
     "insertChart": "Chèn biểu đồ",
     "chartType": "Loại biểu đồ",
     "chartGroups": {
@@ -4493,7 +4562,7 @@
     "lockPath": "Khoá đường",
     "editPathPoints": "Sửa điểm đường",
     "drawPath": "Vẽ đường chuyển động",
-    "drawPathHint": "Bấm để thêm điểm, kéo để vẽ tự do; bấm đúp hoặc Enter để kết thúc, Esc để huỷ.",
+    "drawPathHint": "Bấm để thêm điểm, kéo để vẽ tự do; bấm đúp hoặc Enter để kết thúc, Esc để hủy.",
     "motionPath": "Đường chuyển động của {{name}}",
     "pathPoint": "Điểm {{n}} của đường chuyển động",
     "painterPick": "Chọn đối tượng nhận hiệu ứng…",
@@ -4803,7 +4872,18 @@
       "diagram": "Chèn sơ đồ thông minh",
       "icon": "Chèn biểu tượng",
       "video": "Chèn video"
-    }
+    },
+    "chartYValues": "Giá trị Y",
+    "chartSize": "Kích thước",
+    "chartMoreKinds": "Hình dạng khác",
+    "chartRecentHint": "Mục này gồm các biểu đồ dùng gần đây.",
+    "chartRecentEmpty": "Biểu đồ đã chèn hoặc đã đổi sang sẽ có ở đây.",
+    "comboHint": "Chọn kiểu biểu đồ và trục cho từng chuỗi dữ liệu:",
+    "comboSeriesName": "Tên chuỗi",
+    "comboType": "Kiểu biểu đồ",
+    "comboSecondaryAxis": "Trục phụ",
+    "comboTypeOf": "Kiểu biểu đồ của {{name}}",
+    "comboSecondaryOf": "{{name}} trên trục phụ"
   },
   "review": {
     "title": "Xem lại",
@@ -4872,7 +4952,7 @@
       "mismatch": "Hai mật khẩu không giống nhau.",
       "start": "Khoá",
       "stop": "Mở khoá",
-      "cancel": "Huỷ",
+      "cancel": "Hủy",
       "lockedError": "Theo dõi thay đổi đang bị khoá. Hãy mở khoá (Xem lại › Khoá theo dõi thay đổi) để tắt theo dõi hoặc chấp nhận, từ chối thay đổi."
     }
   },
@@ -4888,7 +4968,7 @@
     "resolved": "Đã xử lý",
     "none": "Chưa có chú thích",
     "count": "{{count}} chú thích",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "assignTo": "Giao cho",
     "noMatches": "Không tìm thấy người phù hợp",
     "people": "Người để nhắc tên",
@@ -4903,7 +4983,7 @@
     "equation": "Công thức",
     "captionText": "Nội dung",
     "insert": "Chèn",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "crossRefTitle": "Tham chiếu chéo",
     "target": "Tham chiếu tới",
     "refText": "Nội dung",
@@ -5015,7 +5095,7 @@
     "passwordPrompt": "“{{name}}” được bảo vệ bằng mật khẩu. Nhập mật khẩu để mở.",
     "password": "Mật khẩu",
     "open": "Mở",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "wrongPassword": "Sai mật khẩu, hãy thử lại.",
     "savePasswordTitle": "Lưu kèm mật khẩu",
     "savePasswordHint": "Để trống để lưu không có mật khẩu.",
@@ -5087,7 +5167,22 @@
       "a5": "A5 (14,8 × 21 cm)",
       "letter": "Letter (21,59 × 27,94 cm)",
       "legal": "Legal (21,59 × 35,56 cm)",
-      "custom": "Tuỳ chỉnh"
+      "custom": "Tuỳ chỉnh",
+      "a3": "A3 (29,7 × 42 cm)",
+      "a6": "A6 (10,5 × 14,8 cm)",
+      "b4": "B4 (JIS) (25,7 × 36,4 cm)",
+      "b5": "B5 (JIS) (18,2 × 25,7 cm)",
+      "executive": "Executive (18,4 × 26,7 cm)",
+      "tabloid": "Tabloid (27,9 × 43,2 cm)",
+      "statement": "Statement (14 × 21,6 cm)",
+      "folio": "Folio (21,6 × 33 cm)",
+      "postcard": "Bưu thiếp (10 × 14,8 cm)",
+      "envelope10": "Phong bì số 10 (10,5 × 24,1 cm)",
+      "envelopeMonarch": "Phong bì Monarch (9,8 × 19 cm)",
+      "envelopeDL": "Phong bì DL (11 × 22 cm)",
+      "envelopeC5": "Phong bì C5 (16,2 × 22,9 cm)",
+      "envelopeC6": "Phong bì C6 (11,4 × 16,2 cm)",
+      "envelopeB5": "Phong bì B5 (17,6 × 25 cm)"
     },
     "orientation": "Hướng giấy",
     "portrait": "Dọc",
@@ -5119,22 +5214,55 @@
   "docLink": {
     "title": "Chèn liên kết",
     "edit": "Sửa liên kết…",
-    "display": "Văn bản hiển thị",
     "displayPlaceholder": "(phần đang chọn)",
-    "address": "Địa chỉ (trang web, thư điện tử, #dấu trang)",
-    "remove": "Gỡ liên kết",
-    "ok": "Đồng ý"
+    "displayText": "&Văn bản hiển thị:",
+    "removeLink": "&Gỡ liên kết",
+    "screenTip": "&Chú giải…",
+    "linkTo": "Liên kết tới",
+    "pages": {
+      "web": "Trang web hoặc tệp",
+      "place": "Vị trí trong tài liệu",
+      "mail": "Địa chỉ thư điện tử"
+    },
+    "webAddress": "Đị&a chỉ:",
+    "selectPlace": "Chọn &vị trí trong tài liệu:",
+    "top": "Đầu tài liệu",
+    "headings": "Đề mục",
+    "bookmarks": "Dấu trang",
+    "mailAddress": "Địa chỉ &thư:",
+    "subject": "Tiêu đề t&hư:",
+    "frame": "&Mở trong:",
+    "frames": {
+      "default": "Mặc định (không)",
+      "blank": "Cửa sổ mới",
+      "self": "Khung hiện tại",
+      "parent": "Khung cha",
+      "top": "Cả trang"
+    },
+    "tipTitle": "Đặt chú giải cho liên kết",
+    "tipText": "&Nội dung chú giải:"
   },
   "paste": {
     "title": "Dán đặc biệt",
-    "ok": "Dán",
-    "as": "Dán dưới dạng",
-    "html": "Văn bản có định dạng (HTML)",
-    "text": "Văn bản không định dạng",
-    "formatting": "Định dạng",
-    "keep": "Giữ định dạng nguồn",
-    "merge": "Hợp nhất với định dạng đích",
-    "empty": "Bộ nhớ tạm không có nội dung có thể dán (hoặc trình duyệt chưa cho phép đọc)."
+    "empty": "Bộ nhớ tạm không có nội dung có thể dán (hoặc trình duyệt chưa cho phép đọc).",
+    "asList": "&Dán dưới dạng:",
+    "result": "Kết quả",
+    "forms": {
+      "document": "Nội dung BlueDoc",
+      "html": "Dạng HTML",
+      "merge": "Văn bản theo định dạng nơi dán",
+      "text": "Văn bản không định dạng",
+      "link": "Liên kết",
+      "picture": "Hình (PNG)"
+    },
+    "about": {
+      "document": "Chèn nội dung đã sao chép với văn bản, định dạng, bảng và hình.",
+      "html": "Chèn nội dung bảng tạm dưới dạng văn bản có định dạng của trang web.",
+      "merge": "Chèn văn bản theo phông của nơi dán; giữ đậm, nghiêng và gạch chân.",
+      "text": "Chèn văn bản không kèm định dạng.",
+      "link": "Chèn địa chỉ thành một liên kết mở được.",
+      "picture": "Chèn nội dung bảng tạm dưới dạng hình."
+    }
   },
   "table": {
     "properties": "Thuộc tính bảng",
@@ -5167,7 +5295,8 @@
     "sepComma": "Dấu phẩy",
     "sepParagraph": "Mỗi đoạn văn",
     "sepOther": "Ký tự khác",
-    "columns": "Số cột"
+    "columns": "Số cột",
+    "caseSensitive": "Phân biệt hoa thường"
   },
   "chartDesign": {
     "groupLayouts": "Bố cục biểu đồ",
@@ -5194,7 +5323,6 @@
     "xTitleText": "Tiêu đề trục",
     "yTitleText": "Tiêu đề trục",
     "style": {
-      "standard": "Chuẩn",
       "clean": "Gọn gàng",
       "crisp": "Sắc nét",
       "soft": "Dịu nhẹ",
@@ -5206,7 +5334,8 @@
       "slate": "Đá phiến",
       "night": "Ban đêm",
       "blueprint": "Bản vẽ",
-      "minimal": "Tối giản"
+      "minimal": "Tối giản",
+      "standard": "Chuẩn"
     },
     "palette": {
       "colorful": "Nhiều màu (chủ đề)",
@@ -5431,7 +5560,7 @@
     "textHint": "Không gửi kèm ảnh, tệp hay nhật ký thiết bị. Tối đa {{max}} ký tự.",
     "contact": "Cho phép quản trị viên liên hệ tôi về góp ý này",
     "send": "Gửi",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "sending": "Đang gửi…",
     "sent": "Đã gửi góp ý. Cảm ơn bạn!",
     "failed": "Chưa gửi được góp ý: {{message}}"
@@ -5795,7 +5924,7 @@
     "reason": "Lý do",
     "location": "Nơi ký",
     "sign": "Ký",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "close": "Đóng",
     "needFile": "Hãy chọn file chứng thư.",
     "needPassword": "Hãy nhập mật khẩu chứng thư.",
@@ -5877,7 +6006,8 @@
     "failed": "Không kiểm tra được cập nhật: {{message}}",
     "notConfigured": "Bản cài đặt này chưa được cấu hình máy chủ cập nhật.",
     "disabled": "Bản này không có cập nhật tự động.",
-    "installFailed": "Không cài được bản cập nhật: {{message}}"
+    "installFailed": "Không cài được bản cập nhật: {{message}}",
+    "postponed": "Chưa cài bản cập nhật: một cửa sổ còn thay đổi chưa lưu vẫn mở."
   },
   "spell": {
     "title": "Chính tả",
@@ -5925,7 +6055,7 @@
     "noProof": "Không soát đoạn văn bản này",
     "autoLanguage": "Tự đoán ngôn ngữ khi gõ",
     "ok": "Đồng ý",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "statusLanguage": "Ngôn ngữ soát lỗi: {{lang}} (bấm để đổi)",
     "lang": {
       "none": "Chưa đặt ngôn ngữ",
@@ -5965,6 +6095,168 @@
     "toneStyle": "Vị trí dấu thanh khác kiểu với phần còn lại của tài liệu"
   },
   "equation": {
+    "which": "Phương trình trong hộp này:",
+    "frame": {
+      "select": "Chọn phương trình",
+      "save": "Lưu thành phương trình mới…",
+      "options": "Tùy chọn phương trình",
+      "professional": "Chuyên nghiệp",
+      "linear": "Tuyến tính",
+      "inline": "Đổi thành nằm trong dòng",
+      "display": "Đổi thành dòng riêng",
+      "justify": "Căn chỉnh",
+      "justification": {
+        "left": "Trái",
+        "right": "Phải",
+        "center": "Giữa",
+        "centerGroup": "Giữa theo nhóm"
+      }
+    },
+    "groups": {
+      "tools": "Công cụ",
+      "conversions": "Chuyển đổi",
+      "structures": "Cấu trúc"
+    },
+    "convert": {
+      "professional": "Hiện tại - Chuyên nghiệp",
+      "linear": "Hiện tại - Tuyến tính",
+      "professionalAll": "Tất cả - Chuyên nghiệp",
+      "linearAll": "Tất cả - Tuyến tính"
+    },
+    "symbols": "Ký hiệu",
+    "symbolSet": "Bộ ký hiệu",
+    "symbolSets": {
+      "basicMath": "Toán cơ bản",
+      "greek": "Chữ Hy Lạp",
+      "letterLike": "Ký hiệu dạng chữ",
+      "operators": "Toán tử",
+      "arrows": "Mũi tên",
+      "negatedRelations": "Quan hệ phủ định",
+      "scripts": "Chữ viết tay",
+      "geometry": "Hình học"
+    },
+    "galleries": {
+      "fraction": "Phân số",
+      "script": "Chỉ số",
+      "radical": "Căn thức",
+      "integral": "Tích phân",
+      "largeOperator": "Toán tử lớn",
+      "bracket": "Dấu ngoặc",
+      "function": "Hàm số",
+      "accent": "Dấu trên",
+      "limitLog": "Giới hạn và log",
+      "operator": "Toán tử",
+      "matrix": "Ma trận"
+    },
+    "sections": {
+      "fractions": "Phân số",
+      "commonFractions": "Phân số thường dùng",
+      "scripts": "Chỉ số trên và dưới",
+      "commonScripts": "Chỉ số thường dùng",
+      "radicals": "Căn thức",
+      "commonRadicals": "Căn thức thường dùng",
+      "integrals": "Tích phân",
+      "contourIntegrals": "Tích phân đường",
+      "differentials": "Vi phân",
+      "summations": "Tổng",
+      "products": "Tích và đối tích",
+      "unions": "Hợp và giao",
+      "otherOperators": "Toán tử lớn khác",
+      "commonOperators": "Toán tử lớn thường dùng",
+      "brackets": "Dấu ngoặc",
+      "separators": "Dấu ngoặc có vạch ngăn",
+      "singleBrackets": "Ngoặc một bên",
+      "cases": "Trường hợp và xếp chồng",
+      "commonBrackets": "Dấu ngoặc thường dùng",
+      "trigonometric": "Hàm lượng giác",
+      "inverse": "Hàm ngược",
+      "hyperbolic": "Hàm hyperbolic",
+      "inverseHyperbolic": "Hàm hyperbolic ngược",
+      "commonFunctions": "Hàm thường dùng",
+      "accents": "Dấu trên",
+      "boxed": "Công thức đóng khung",
+      "bars": "Gạch trên và gạch dưới",
+      "commonAccents": "Dấu thường dùng",
+      "functions": "Hàm số",
+      "commonLimits": "Hàm thường dùng",
+      "basicOperators": "Toán tử cơ bản",
+      "arrowOperators": "Cấu trúc toán tử",
+      "emptyMatrices": "Ma trận trống",
+      "dots": "Dấu chấm",
+      "identityMatrices": "Ma trận đơn vị",
+      "bracketMatrices": "Ma trận có ngoặc",
+      "sparseMatrices": "Ma trận thưa"
+    },
+    "structures": {
+      "formula": "{{what}}",
+      "stacked": "Phân số xếp chồng",
+      "skewed": "Phân số nghiêng",
+      "linearFraction": "Phân số một dòng",
+      "smallFraction": "Phân số nhỏ",
+      "noBar": "Xếp chồng không gạch",
+      "superscript": "Chỉ số trên",
+      "subscript": "Chỉ số dưới",
+      "subSuperscript": "Chỉ số dưới và trên",
+      "leftSubSuperscript": "Chỉ số dưới và trên ở bên trái",
+      "squareRoot": "Căn bậc hai",
+      "rootWithDegree": "Căn có bậc",
+      "rootOfDegree": "Căn bậc {{what}}",
+      "operator": "{{what}} không có cận",
+      "limitsBeside": "{{what}} có cận bên cạnh",
+      "limitsStacked": "{{what}} có cận trên và dưới",
+      "limitBelow": "{{what}} có cận dưới",
+      "limitBelowBeside": "{{what}} có cận dưới ở bên cạnh",
+      "brackets": "Dấu ngoặc {{what}}",
+      "singleBracket": "Ngoặc một bên {{what}}",
+      "cases": "Trường hợp, {{what}} dòng",
+      "binomial": "Hệ số nhị thức",
+      "function": "Hàm {{what}}",
+      "accent": "Dấu {{what}}",
+      "braceAbove": "Ngoặc nhọn ở trên",
+      "braceBelow": "Ngoặc nhọn ở dưới",
+      "braceTextAbove": "Ngoặc nhọn có chữ ở trên",
+      "braceTextBelow": "Ngoặc nhọn có chữ ở dưới",
+      "borderBox": "Công thức đóng khung",
+      "overbar": "Gạch trên",
+      "underbar": "Gạch dưới",
+      "logBase": "Logarit có cơ số",
+      "limit": "{{what}} có giới hạn ở dưới",
+      "textAbove": "{{what}} có chữ ở trên",
+      "textBelow": "{{what}} có chữ ở dưới",
+      "emptyMatrix": "Ma trận {{what}}",
+      "identity": "Ma trận đơn vị {{what}}",
+      "identityBlank": "Ma trận đơn vị {{what}}, bỏ trống số 0",
+      "bracketMatrix": "Ma trận 2×2 trong {{what}}",
+      "sparse": "Ma trận thưa trong {{what}}"
+    },
+    "prompt": "Nhập phương trình tại đây.",
+    "optionsDialog": {
+      "title": "Tùy chọn phương trình",
+      "general": "Chung",
+      "font": "Phông mặc định cho vùng toán:",
+      "autoBuild": "Tự động chuyển biểu thức sang dạng chuyên nghiệp",
+      "smallFrac": "Thu nhỏ phân số lồng nhau trong phương trình riêng dòng",
+      "subtraction": "Lặp toán tử của phép trừ thành:",
+      "before": "Trước",
+      "after": "Sau",
+      "duplicate": "Lặp lại",
+      "display": "Phương trình riêng dòng",
+      "integrals": "Khi dựng tích phân,",
+      "integralsSide": "Đặt cận tích phân ở bên cạnh",
+      "integralsAbove": "Đặt cận tích phân ở giữa phía trên và dưới",
+      "nary": "Khi dựng toán tử nhiều ngôi khác,",
+      "narySide": "Đặt cận ở bên cạnh",
+      "naryAbove": "Đặt cận ngay phía trên và dưới",
+      "ownLine": "Dùng các thiết đặt sau cho phương trình riêng dòng.",
+      "left": "Lề trái:",
+      "right": "Lề phải:",
+      "justify": "Căn chỉnh:",
+      "wrap": "Với phương trình xuống dòng:",
+      "wrapIndent": "Thụt các dòng tiếp theo",
+      "wrapRight": "Căn phải các dòng tiếp theo",
+      "indentBy": "Thụt vào:",
+      "break": "Ngắt dòng tại toán tử hai ngôi và quan hệ:"
+    },
     "title": "Chèn phương trình",
     "editTitle": "Sửa phương trình",
     "inPlaceUnsupported": "Phương trình này có định dạng mà chế độ sửa tại chỗ không giữ được. Nhấp đúp hoặc nhấn Enter để sửa trong hộp phương trình.",
@@ -6097,7 +6389,10 @@
       "nwCell": "Ô trên bên trái",
       "seCell": "Ô dưới bên phải",
       "swCell": "Ô dưới bên trái"
-    }
+    },
+    "newTitle": "Kiểu bảng mới",
+    "name": "Tên",
+    "basedOn": "Bắt đầu từ: {{name}}"
   },
   "fieldDialog": {
     "title": "Chèn trường",
@@ -6266,7 +6561,7 @@
     "capsExceptions": "Giữ nguyên hai chữ hoa đầu cho các từ (mỗi dòng một mục)",
     "reset": "Khôi phục mặc định",
     "ok": "Đồng ý",
-    "cancel": "Huỷ"
+    "cancel": "Hủy"
   },
   "iconLibrary": {
     "title": "Chèn biểu tượng",
@@ -6501,7 +6796,7 @@
       "sawtooth": "Răng cưa"
     },
     "ok": "Đồng ý",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "effects": {
       "flat": "Phẳng",
       "soft": "Mềm",
@@ -6665,7 +6960,11 @@
       "morph": "Chuyển trang biến hình",
       "animations": "Hoạt ảnh",
       "sections": "Phần trang chiếu",
-      "models3d": "Mô hình 3D"
+      "models3d": "Mô hình 3D",
+      "formControls": "Điều khiển biểu mẫu",
+      "queries": "Truy vấn dữ liệu",
+      "scenarios": "Kịch bản",
+      "macros": "Macro"
     }
   },
   "sheetOutline": {
@@ -6871,7 +7170,7 @@
     "helpText": "Trợ giúp khi người dùng hỏi",
     "macros": "Macro gắn kèm được giữ nguyên nhưng không bao giờ chạy (khi vào: {{entry}}, khi rời: {{exit}}).",
     "ok": "Đồng ý",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "bar": {
       "label": "Trường biểu mẫu",
       "toggle": "Đánh dấu / bỏ dấu",
@@ -6904,6 +7203,7 @@
     "button": "Tùy chọn dán",
     "menu": "Dán dưới dạng",
     "keep": "Giữ nguyên định dạng gốc",
+    "styles": "Theo kiểu của tài liệu này",
     "merge": "Theo định dạng xung quanh (giữ đậm, nghiêng, danh sách)",
     "text": "Chỉ văn bản thuần",
     "picture": "Dạng ảnh",
@@ -7000,7 +7300,7 @@
   },
   "layout": {
     "ok": "Áp dụng",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "applyTo": "Áp dụng cho",
     "thisSection": "Section này",
     "wholeDocument": "Mọi section",
@@ -7301,7 +7601,7 @@
       "readOnly": "Tài liệu ở chế độ chỉ đọc.",
       "failed": "Không thực hiện được lệnh."
     },
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "close": "Đóng",
     "back": "Quay lại",
     "save": "Lưu",
@@ -7355,7 +7655,7 @@
   },
   "refDialogs": {
     "ok": "Đồng ý",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "figuresTitle": "Mục lục hình/bảng",
     "captionLabel": "Nhãn tiêu đề",
     "includeLabel": "Kèm nhãn và số thứ tự",
@@ -7626,7 +7926,7 @@
     "markKeep": "Đánh dấu vùng giữ lại",
     "markRemove": "Đánh dấu vùng xoá bỏ",
     "undoMark": "Bỏ dấu vừa vẽ",
-    "discardChanges": "Huỷ thay đổi",
+    "discardChanges": "Hủy thay đổi",
     "keepChanges": "Giữ thay đổi",
     "computing": "Đang tách nền…",
     "kept": "Giữ lại {{percent}}% ảnh; phần tô màu tím sẽ bị xoá",
@@ -7714,7 +8014,7 @@
     "setDefault": "Đặt làm mặc định",
     "title": "Hiệu ứng và giãn cách ký tự",
     "ok": "Áp dụng",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "none": "Không",
     "preview": "Xem trước",
     "tabs": {
@@ -7991,7 +8291,6 @@
   },
   "fileVariants": {
     "changedElsewhere": "Tệp đã bị chương trình khác thay đổi sau khi mở. Hãy lưu bản của bạn với tên khác.",
-    "savedInPlace": "Đã lưu “{{name}}”. Thư mục này không cho thay thế tệp nên tệp được ghi trực tiếp; nếu bị gián đoạn khi đang lưu, tệp có thể hỏng.",
     "cannotReplace": "Không ghi được vào tệp (chỉ đọc, đang mở ở chương trình khác, hoặc đã bị chuyển đi). Hãy chọn nơi lưu.",
     "saveAsTitle": "Lưu thành",
     "type": "Kiểu tệp",
@@ -8018,9 +8317,9 @@
     },
     "macroDropped": "Tệp đang mở có macro. Kiểu tệp này không chứa được macro nên macro sẽ bị bỏ khi lưu. Chọn kiểu “có macro” nếu muốn giữ lại.",
     "odfNote": {
-      "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, bình luận, liên kết, dấu trang, trường (số trang và tổng số trang, số từ, tác giả, tiêu đề, tên tệp, ngày, giờ và tham chiếu chéo), hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang, chữ hoa thả, chia cột (cả các section liền trang), đánh số trang từng section (số bắt đầu và kiểu số), đánh số dòng (một cấu hình cho cả tài liệu: section có bước số khác dùng cấu hình đầu tiên), chữ chèn và chữ xoá đang theo dõi kèm người sửa và thời điểm; các thay đổi theo dõi khác (định dạng, dấu đoạn, hàng bảng, ảnh, đầu trang/chân trang) được lưu ở trạng thái đã chấp nhận.",
-      "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, chữ nhiều định dạng trong ô, công thức, định dạng số, ngày giờ, kiểu ô (cả viền, căn lề, xoay chữ, thụt lề), định dạng có điều kiện dạng so sánh giá trị hoặc công thức, độ rộng cột, chiều cao hàng, hàng/cột ẩn, nhóm hàng/cột, ô gộp, liên kết, tên định nghĩa, bảng (không giữ hàng tổng và kiểu bảng), kiểm tra dữ liệu, bộ lọc, vùng in, thiết lập trang, đầu trang và chân trang, ghi chú, cố định hàng/cột, thu phóng, đường lưới, màu thẻ, hướng phải sang trái, trang tính ẩn, bảo vệ trang tính, sổ và ô (kèm mật khẩu), ảnh, hình vẽ và nhóm hình kèm chữ và màu, biểu đồ (cột, thanh, đường, vùng, tròn, vành khuyên, phân tán, radar, bong bóng, chứng khoán, bề mặt, kèm tiêu đề, chú giải và màu chuỗi) và bảng tổng hợp (trường hàng, cột, giá trị kèm hàm tổng hợp, bộ lọc và tổng chung); các loại biểu đồ mới hơn, nhóm mục, trường tính toán và bố cục của bảng tổng hợp không được giữ.",
-      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày; tệp đa phương tiện liên kết ngoài không được giữ."
+      "odt": "Định dạng mặc định của tổ chức. Tệp .odt giữ đoạn văn, định dạng chữ, bảng, ảnh, danh sách, đầu trang/chân trang, chú thích, bình luận, liên kết, dấu trang, trường (số trang và tổng số trang, số từ, tác giả, tiêu đề, tên tệp, ngày, giờ và tham chiếu chéo), hình vẽ, hộp văn bản và nhóm hình, viền đoạn và viền trang, chữ hoa thả, chia cột (cả các section liền trang), đánh số trang từng section (số bắt đầu và kiểu số), đánh số dòng (một cấu hình cho cả tài liệu: section có bước số khác dùng cấu hình đầu tiên), chữ chèn và chữ xoá đang theo dõi kèm người sửa và thời điểm; các thay đổi theo dõi khác (định dạng, dấu đoạn, hàng bảng, ảnh, đầu trang/chân trang) được lưu ở trạng thái đã chấp nhận. Phương trình, biểu đồ, SmartArt và mực viết tay bị mất; hướng dẫn phiên âm và hiệu ứng chữ không được giữ.",
+      "ods": "Định dạng mặc định của tổ chức. Tệp .ods giữ giá trị, chữ nhiều định dạng trong ô, công thức, định dạng số, ngày giờ, kiểu ô (cả viền, căn lề, xoay chữ, thụt lề), định dạng có điều kiện dạng so sánh giá trị hoặc công thức, độ rộng cột, chiều cao hàng, hàng/cột ẩn, nhóm hàng/cột, ô gộp, liên kết, tên định nghĩa, bảng (không giữ hàng tổng và kiểu bảng), kiểm tra dữ liệu, bộ lọc, vùng in, thiết lập trang, đầu trang và chân trang, ghi chú, cố định hàng/cột, thu phóng, đường lưới, màu thẻ, hướng phải sang trái, trang tính ẩn, bảo vệ trang tính, sổ và ô (kèm mật khẩu), ảnh, hình vẽ và nhóm hình kèm chữ và màu, biểu đồ (cột, thanh, đường, vùng, tròn, vành khuyên, phân tán, radar, bong bóng, chứng khoán, bề mặt, kèm tiêu đề, chú giải và màu chuỗi) và bảng tổng hợp (trường hàng, cột, giá trị kèm hàm tổng hợp, bộ lọc và tổng chung); các loại biểu đồ mới hơn, nhóm mục, trường tính toán và bố cục của bảng tổng hợp không được giữ. Slicer, dòng thời gian, điều khiển biểu mẫu, truy vấn, kịch bản và SmartArt bị mất.",
+      "odp": "Định dạng mặc định của tổ chức. Tệp .odp giữ mọi trang chiếu như đang hiển thị: hình vẽ (hình tự do và đường đi của connector thành đường viền, nét đứt, đầu mũi tên, bóng đổ), chữ, bảng, SmartArt (thành các hình), biểu đồ (thành ảnh), ảnh, tô màu đặc, chuyển sắc và hoa văn, video và âm thanh nhúng, nền, trang chiếu cái (mỗi bố cục thành một trang cái), chuyển trang, hiệu ứng động (xuất hiện, biến mất, nhấn mạnh, đường chuyển động) và ghi chú người trình bày. Không giữ: bình luận, văn bản thay thế, tô bằng ảnh và tô trong suốt, hiệu ứng khác bóng đổ thường, gạch ngang chữ, chữ hoa nhỏ, tô sáng chữ, chia cột chữ và tệp đa phương tiện liên kết ngoài. Biểu đồ và SmartArt không còn sửa được như trước; phương trình, mực viết tay, chỗ dành sẵn còn trống và liên kết của hình bị mất."
     },
     "fromTemplate": "Đã tạo tài liệu mới từ mẫu “{{name}}”. Dùng “Sửa mẫu” nếu muốn chỉnh chính tệp mẫu.",
     "editTemplate": "Sửa mẫu",
@@ -8028,7 +8327,8 @@
     "saveThemeFile": "Lưu chủ đề…",
     "themeSaved": "Đã lưu chủ đề vào “{{name}}”.",
     "themeApplied": "Đã áp dụng chủ đề từ “{{name}}”.",
-    "noTheme": "Tệp này không có chủ đề để dùng."
+    "noTheme": "Tệp này không có chủ đề để dùng.",
+    "savedInPlace": "Đã lưu “{{name}}”. Thư mục này không cho thay thế tệp nên tệp được ghi trực tiếp; nếu bị gián đoạn khi đang lưu, tệp có thể hỏng."
   },
   "macroViewer": {
     "title": "Macro (VBA) — chỉ xem",
@@ -8200,21 +8500,11 @@
     }
   },
   "print": {
-    "title": "In",
     "print": "In",
-    "cancel": "Huỷ",
     "copies": "Số bản",
-    "collate": "In theo từng bộ",
+    "collate": "Thứ tự các bản in",
     "reverse": "In ngược thứ tự",
-    "whatTitle": "Nội dung in",
     "pages": "Trang",
-    "pageChoice": {
-      "all": "Tất cả",
-      "current": "Trang hiện tại",
-      "selection": "Phần đang chọn",
-      "range": "Trang tuỳ chọn"
-    },
-    "range": "Các trang",
     "rangeHint": "Ví dụ: 1-3, 5, 8-",
     "rangeHintDoc": "Ví dụ: 1-3, 5, 8- hoặc p1s2",
     "rangeError": "Không đọc được dãy trang. Dùng số trang, dấu gạch nối và dấu phẩy, ví dụ 1-3, 5.",
@@ -8224,9 +8514,8 @@
       "odd": "Chỉ trang lẻ",
       "even": "Chỉ trang chẵn"
     },
-    "layoutTitle": "Bố trí trên giấy",
     "perSheet": "Số trang mỗi tờ",
-    "perSheetN": "{{n}} trang",
+    "perSheetN": "Số trang mỗi tờ: {{n}}",
     "order": "Thứ tự",
     "orders": {
       "across": "Theo hàng ngang trước",
@@ -8249,10 +8538,9 @@
       "blackWhite": "Đen trắng"
     },
     "frame": "Viền mảnh quanh mỗi trang",
-    "prev": "Trước",
-    "next": "Sau",
+    "prev": "Trang trước",
+    "next": "Trang sau",
     "nothing": "Không có trang nào để in",
-    "sheetOf": "Tờ {{sheet}}/{{sheets}} · {{copies}} bản",
     "previewLabel": "Xem trước bản in",
     "doc": {
       "markup": "In sửa đổi và bình luận",
@@ -8277,6 +8565,18 @@
       "balloon": {
         "deleted": "Đã xoá",
         "moved": "Đã chuyển"
+      },
+      "pages": {
+        "all": "Tất cả các trang",
+        "selection": "Phần đang chọn",
+        "current": "Trang hiện tại",
+        "range": "Các trang tự chọn"
+      },
+      "pagesDetail": {
+        "all": "Toàn bộ tài liệu",
+        "selection": "Chỉ phần đang được chọn",
+        "current": "Chỉ trang có con trỏ",
+        "range": "Gõ số trang hoặc phần ở ô bên dưới"
       }
     },
     "slide": {
@@ -8289,7 +8589,27 @@
       },
       "perPage": "Số trang chiếu mỗi trang",
       "hidden": "In cả trang chiếu ẩn",
-      "frame": "Đóng khung trang chiếu"
+      "frame": "Đóng khung trang chiếu",
+      "range": "Trang chiếu:",
+      "pages": {
+        "all": "Tất cả trang chiếu",
+        "selection": "Trang chiếu đang chọn",
+        "current": "Trang chiếu hiện tại",
+        "range": "Các trang chiếu tự chọn"
+      },
+      "pagesDetail": {
+        "all": "Toàn bộ bài trình chiếu",
+        "selection": "Chỉ các trang chiếu đang chọn",
+        "current": "Chỉ trang chiếu đang hiện",
+        "range": "Gõ số trang chiếu ở ô bên dưới"
+      },
+      "layoutsDetail": {
+        "slides": "Mỗi trang giấy một trang chiếu",
+        "notes": "Trang chiếu kèm ghi chú",
+        "outline": "Phần chữ của các trang chiếu",
+        "handouts": "Nhiều trang chiếu trên một trang"
+      },
+      "headerFooter": "Sửa đầu trang và chân trang"
     },
     "sheet": {
       "scope": "Phạm vi",
@@ -8298,7 +8618,6 @@
         "workbook": "Toàn bộ sổ làm việc",
         "selection": "Vùng ô đang chọn"
       },
-      "noSelection": "Chưa chọn vùng ô: in theo vùng in của trang tính.",
       "gridlines": "Đường lưới",
       "headings": "Tiêu đề hàng và cột",
       "tri": {
@@ -8308,8 +8627,60 @@
       },
       "titleRows": "Hàng lặp lại",
       "titleCols": "Cột lặp lại",
-      "ignorePrintArea": "Bỏ qua vùng in"
-    }
+      "ignorePrintArea": "Bỏ qua vùng in",
+      "scopesDetail": {
+        "active": "Chỉ trang tính đang hiện",
+        "workbook": "Mọi trang tính không bị ẩn",
+        "selection": "Chỉ các ô đang chọn"
+      }
+    },
+    "settings": "Thiết đặt",
+    "collated": "In trọn từng bản",
+    "grouped": "In dồn từng trang",
+    "more": "Thiết đặt khác",
+    "pagesFrom": "Trang:",
+    "pagesTo": "đến",
+    "of": "trên {{sheets}}",
+    "go": "Trang đang xem",
+    "whole": "Thu trang vừa cửa sổ",
+    "printer": {
+      "title": "Máy in",
+      "default": "Máy in mặc định",
+      "offline": "Ngoại tuyến",
+      "system": "Máy in khác…",
+      "systemDetail": "Chọn trong cửa sổ in",
+      "asked": "Máy in được chọn ở bước kế tiếp.",
+      "properties": "Thuộc tính máy in"
+    },
+    "sides": {
+      "title": "Mặt giấy",
+      "one": "In một mặt",
+      "oneDetail": "Mặt sau để trống",
+      "longEdge": "In hai mặt",
+      "longEdgeDetail": "Lật giấy theo cạnh dài",
+      "shortEdge": "In hai mặt, cạnh ngắn",
+      "shortEdgeDetail": "Lật giấy theo cạnh ngắn"
+    },
+    "layout": {
+      "orientation": {
+        "portrait": "Hướng dọc",
+        "landscape": "Hướng ngang"
+      },
+      "fitDetail": {
+        "none": "Mỗi trang tính đúng kích thước thật",
+        "sheet": "Thu cả trang tính vào một trang giấy",
+        "columns": "Thu cho mọi cột vừa bề ngang một trang",
+        "rows": "Thu cho mọi hàng vừa chiều cao một trang"
+      },
+      "marginsDetail": "Trên {{top}}, dưới {{bottom}}, trái {{left}}, phải {{right}}",
+      "otherMargins": "Lề tự đặt",
+      "moreMargins": "Lề khác…",
+      "morePapers": "Khổ giấy khác…",
+      "moreScaling": "Tỉ lệ khác…",
+      "otherScale": "Theo tỉ lệ {{scale}}%",
+      "otherFit": "Vừa {{wide}} × {{tall}} trang"
+    },
+    "copiesLabel": "Số bản:"
   },
   "objectTools": {
     "insertTitle": "Chèn đối tượng sổ làm việc",
@@ -8364,7 +8735,7 @@
     "restore": "Khôi phục",
     "restoreConfirm": "Đặt phiên bản {{version}} làm phiên bản hiện tại?",
     "restoreYes": "Khôi phục",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "comparing": "Đang so sánh…",
     "error": "So sánh không thành công.",
     "changes": "Thay đổi",
@@ -8507,7 +8878,7 @@
     "bookmarks": "Tạo dấu trang từ đề mục",
     "note1b": "PDF/A-1b không cho phép trong suốt: độ mờ được trộn lên nền trắng, bóng mờ bị bỏ.",
     "export": "Xuất",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "bookmarksSlides": "Tạo dấu trang từ tiêu đề trang chiếu",
     "bookmarksSheets": "Tạo dấu trang từ tên trang tính"
   },
@@ -9295,7 +9666,6 @@
     "pageNumbers": "Định dạng số trang",
     "pagesFlattened": "Đã làm phẳng: {count}",
     "tipOcr": "Chưa hỗ trợ nhận dạng chữ (OCR).",
-    "tipScanner": "Chưa hỗ trợ quét giấy.",
     "pagesField": "Trang",
     "beforePage": "Trước trang",
     "movePages": "Di chuyển trang",
@@ -9636,22 +10006,81 @@
     },
     "info": {
       "properties": "Thuộc tính",
-      "manage": "Bảo vệ, kiểm tra và phiên bản"
+      "actions": "Bảo vệ, kiểm tra và phiên bản",
+      "add": "Bấm để thêm",
+      "notSaved": "Chưa lưu",
+      "never": "Chưa in",
+      "dates": "Ngày liên quan",
+      "people": "Người liên quan",
+      "documents": "Tài liệu liên quan",
+      "showAll": "Hiện mọi thuộc tính",
+      "showFewer": "Hiện ít thuộc tính hơn",
+      "protect": {
+        "label": {
+          "doc": "Bảo vệ tài liệu",
+          "sheet": "Bảo vệ sổ tính",
+          "slide": "Bảo vệ bài trình chiếu"
+        },
+        "heading": {
+          "doc": "Bảo vệ tài liệu",
+          "sheet": "Bảo vệ sổ tính",
+          "slide": "Bảo vệ bài trình chiếu"
+        },
+        "text": "Chọn ai mở được tệp này và họ được sửa những gì."
+      },
+      "check": {
+        "label": "Kiểm tra vấn đề",
+        "heading": {
+          "doc": "Rà lại tài liệu",
+          "sheet": "Rà lại sổ tính",
+          "slide": "Rà lại bài trình chiếu"
+        },
+        "contains": "Trước khi phát hành tệp này, lưu ý tệp có chứa:",
+        "none": "Không thấy nội dung nào bạn có thể không muốn chia sẻ.",
+        "hardToRead": "Nội dung khó đọc với người khuyết tật",
+        "inspector": "Rà soát nội dung",
+        "accessibility": "Kiểm tra trợ năng",
+        "compatibility": "Kiểm tra tương thích",
+        "about": {
+          "accessibility": "Tìm nội dung trình đọc màn hình không đọc được hoặc khó nhìn.",
+          "compatibility": "Tìm nội dung mà định dạng tệp khác không giữ được."
+        }
+      },
+      "manage": {
+        "label": {
+          "doc": "Quản lý tài liệu",
+          "sheet": "Quản lý sổ tính",
+          "slide": "Quản lý bài trình chiếu"
+        },
+        "heading": {
+          "doc": "Các phiên bản của tài liệu",
+          "sheet": "Các phiên bản của sổ tính",
+          "slide": "Các phiên bản của bài trình chiếu"
+        },
+        "kept": "Các bản chưa được lưu:",
+        "none": "Không có bản chưa lưu nào được giữ.",
+        "open": "Mở bản của “{{name}}”"
+      }
     },
     "props": {
       "title": "Tiêu đề",
       "subject": "Chủ đề",
       "author": "Tác giả",
-      "keywords": "Từ khóa",
+      "keywords": "Thẻ",
       "comments": "Ghi chú",
       "category": "Thể loại",
       "status": "Trạng thái",
       "company": "Đơn vị",
       "manager": "Người quản lý",
-      "lastModifiedBy": "Người lưu gần nhất",
+      "lastModifiedBy": "Người sửa cuối",
       "created": "Ngày tạo",
-      "modified": "Ngày sửa",
-      "revision": "Số lần sửa"
+      "modified": "Sửa lần cuối",
+      "revision": "Số lần sửa",
+      "lastPrinted": "In lần cuối",
+      "size": "Dung lượng",
+      "pages": "Số trang",
+      "words": "Số từ",
+      "slides": "Số trang chiếu"
     },
     "saveAs": {
       "types": "Kiểu tài liệu",
@@ -9733,7 +10162,24 @@
       "review_checkDocument": "Tìm thông tin cá nhân, nội dung ẩn, vấn đề trợ năng và tương thích.",
       "review_versions": "Xem, so sánh và khôi phục các phiên bản trước.",
       "file_print": "Chọn trang, số bản, máy in và xem trước.",
-      "file_exportPdf": "Lưu một bản PDF với thiết lập mặc định."
+      "file_exportPdf": "Lưu một bản PDF với thiết lập mặc định.",
+      "file_savePassword": "Không có mật khẩu thì không mở được tệp.",
+      "review_savePassword": "Không có mật khẩu thì không mở được tệp.",
+      "review_protectSheet": "Chọn những gì người khác được sửa trên trang tính này.",
+      "review_protectWorkbook": "Không thêm, di chuyển, đổi tên hay xoá trang tính được."
+    },
+    "blank": {
+      "doc": "Tài liệu trống",
+      "sheet": "Bảng tính trống",
+      "slide": "Bản trình chiếu trống"
+    },
+    "place": {
+      "title": "Vị trí tệp",
+      "copy": "Sao chép đường dẫn",
+      "open": "Mở vị trí tệp",
+      "copied": "Đã sao chép đường dẫn",
+      "notCopied": "Không sao chép được đường dẫn.",
+      "notOpened": "Tệp không còn ở vị trí này."
     }
   },
   "ai": {
@@ -9895,13 +10341,13 @@
       "shapes": "Dịch các hình đã chọn (tại chỗ)"
     },
     "done": {
-      "moved": "Trang chiếu hoặc văn bản đã thay đổi trong lúc dịch: không thay gì cả.",
-      "left": "Đã dịch {{count}} hình; {{left}} hình đã thay đổi trong lúc dịch nên được giữ nguyên.",
       "document": "Đã mở bản dịch “{{name}}” ({{count}} đoạn văn bản). Tài liệu gốc không thay đổi.",
       "cells": "Đã dịch {{count}} ô.",
       "deck": "Đã mở bản dịch “{{name}}” ({{count}} khối văn bản). Bản trình chiếu gốc không thay đổi.",
       "nothing": "Không có văn bản nào cần dịch.",
-      "shapes": "Đã dịch {{count}} hình."
+      "shapes": "Đã dịch {{count}} hình.",
+      "moved": "Trang chiếu hoặc văn bản đã thay đổi trong lúc dịch: không thay gì cả.",
+      "left": "Đã dịch {{count}} hình; {{left}} hình đã thay đổi trong lúc dịch nên được giữ nguyên."
     },
     "errors": {
       "unavailable": "Chưa có dịch vụ dịch (quản trị viên chưa cấu hình).",
@@ -9918,7 +10364,35 @@
   "contextMenu": {
     "label": "Menu ngữ cảnh",
     "tabColor": "Màu tab…",
-    "spelling": "Gợi ý chính tả"
+    "spelling": "Gợi ý chính tả",
+    "menu_tableInsert": "Chèn",
+    "menu_tableDelete": "Xoá",
+    "menu_autoFit": "Tự động khít",
+    "menu_front": "Đưa lên trước",
+    "menu_back": "Đưa ra sau",
+    "menu_group": "Nhóm",
+    "menu_wrap": "Ngắt dòng quanh đối tượng",
+    "editLink": "Sửa liên kết…",
+    "insert_link": "Liên kết…",
+    "format_fontDialog": "Phông chữ…",
+    "format_paragraphDialog": "Đoạn văn…",
+    "table_insertColumnLeft": "Chèn cột vào bên trái",
+    "table_insertColumnRight": "Chèn cột vào bên phải",
+    "table_insertRowAbove": "Chèn hàng ở trên",
+    "table_insertRowBelow": "Chèn hàng ở dưới",
+    "table_distributeRows": "Chia đều chiều cao hàng",
+    "table_distributeColumns": "Chia đều chiều rộng cột",
+    "table_splitCell": "Tách ô…",
+    "table_mergeCells": "Gộp ô",
+    "table_bordersDialog": "Viền và tô nền…",
+    "table_properties": "Thuộc tính bảng…",
+    "references_insertCaption": "Chèn chú thích…",
+    "picture_altText": "Sửa văn bản thay thế…",
+    "picture_sizeDialog": "Kích thước và vị trí…",
+    "picture_adjust": "Định dạng ảnh…",
+    "references_updateFields": "Cập nhật trường",
+    "fields_toggleOne": "Bật/tắt mã trường",
+    "references_noteDialog": "Tuỳ chọn chú thích…"
   },
   "miniToolbar": {
     "label": "Thanh định dạng nổi",
@@ -9936,7 +10410,7 @@
     "resetAll": "Khôi phục tất cả",
     "assign": "Gán",
     "reassign": "Vẫn gán",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "close": "Đóng",
     "custom": "(đã đổi)",
     "pressKeys": "Nhấn tổ hợp phím mới cho {{command}}",
@@ -9988,16 +10462,6 @@
       "edit": "Sửa",
       "delete": "Xoá",
       "lostValues": "{{name}}: đã bỏ {{count}} giá trị hoặc ghi chú bạn thêm cạnh các dòng không còn trong nguồn. Hoàn tác để lấy lại."
-    },
-    "properties": {
-      "title": "Thuộc tính truy vấn",
-      "name": "Tên",
-      "description": "Mô tả",
-      "taken": "Một truy vấn khác đã có tên này.",
-      "source": "Nguồn",
-      "every": "Làm mới mỗi",
-      "minutes": "phút",
-      "everyHint": "Khi tệp đang mở, và chỉ sau khi dữ liệu đã được nạp hoặc làm mới trong phiên này."
     },
     "kinds": {
       "csv": "CSV/văn bản",
@@ -10316,6 +10780,16 @@
       "value": "Giá trị (để trống: ô trống)",
       "noneIsAll": "Cột (không chọn: tất cả)",
       "wholeNumber": "Nhập số nguyên trong khoảng cho phép."
+    },
+    "properties": {
+      "title": "Thuộc tính truy vấn",
+      "name": "Tên",
+      "description": "Mô tả",
+      "taken": "Một truy vấn khác đã có tên này.",
+      "source": "Nguồn",
+      "every": "Làm mới mỗi",
+      "minutes": "phút",
+      "everyHint": "Khi tệp đang mở, và chỉ sau khi dữ liệu đã được nạp hoặc làm mới trong phiên này."
     }
   },
   "showRecord": {
@@ -10341,7 +10815,7 @@
     "noDevices": "Không ghi được âm thanh và hình ở đây: chỉ ghi thời gian và nét vẽ.",
     "hint": "Mỗi slide giữ bản ghi riêng; quay lại một slide sẽ ghi lại slide đó.",
     "start": "Bắt đầu ghi",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "recording": "Đang ghi",
     "paused": "Đã tạm dừng ghi",
     "pause": "Tạm dừng",
@@ -10380,7 +10854,7 @@
     "rename": "Đổi tên…",
     "renameLabel": "Tên mới",
     "ok": "OK",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "up": "Chuyển lên",
     "down": "Chuyển xuống",
     "expand": "Mở rộng / thu gọn",
@@ -10484,7 +10958,7 @@
     "buttonsTitle": "Nút hành động",
     "buttonsHint": "Nút được chèn kèm hành động thường dùng của nó; đổi hành động trong Chèn › Hành động.",
     "ok": "OK",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "open": "Mở",
     "linkTo": "Liên kết tới",
     "scopeText": "Áp dụng cho đoạn chữ đang chọn: “{{text}}”",
@@ -10655,7 +11129,7 @@
       "preview": "Xem trước",
       "previewText": "Văn bản mẫu để xem trước kiểu. The quick brown fox.",
       "ok": "Đồng ý",
-      "cancel": "Huỷ"
+      "cancel": "Hủy"
     },
     "inspector": {
       "title": "Trình kiểm tra kiểu",
@@ -10802,7 +11276,6 @@
     "views": "Chế độ xem",
     "zoomSlider": "Thu phóng",
     "zoomPercent": "Thu phóng {{value}}% (nhấp để về 100%)",
-    "zoomPercentFit": "Thu phóng {{value}}% (nhấp để vừa cửa sổ)",
     "enter": "Nhập",
     "numericalCount": "Số ô chứa số",
     "min": "Nhỏ nhất",
@@ -10979,6 +11452,7 @@
       }
     },
     "groups": {
+      "equation": "Phương trình",
       "quickParts": "Khối dựng sẵn và văn bản tự động",
       "header": "Đầu trang",
       "footer": "Chân trang",
@@ -11346,7 +11820,7 @@
   },
   "slideFeel": {
     "ok": "OK",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "table": {
       "title": "Kích thước bảng",
       "size": "Bảng {{cols}} × {{rows}}",
@@ -11677,7 +12151,7 @@
     "category": "Loại:",
     "sample": "Mẫu",
     "decimals": "Số chữ số thập phân:",
-    "separator": "Dùng dấu phân cách hàng nghìn",
+    "separator": "Nhóm hàng nghìn",
     "symbol": "Ký hiệu:",
     "negative": "Số âm:",
     "type": "Kiểu:",
@@ -11696,7 +12170,7 @@
     "vBottom": "Dưới",
     "vJustify": "Căn đều",
     "vDistributed": "Phân bố",
-    "justifyDistributed": "Căn đều phân bố",
+    "justifyDistributed": "Căn đều cả dòng cuối",
     "textControl": "Điều khiển văn bản",
     "rtl": "Phải sang trái",
     "direction": "Hướng văn bản:",
@@ -11722,31 +12196,31 @@
     "normalFont": "Phông thường",
     "effects": "Hiệu ứng",
     "preview": "Xem trước",
-    "fontNote": "Phông TrueType: cùng một phông được dùng khi in và trên màn hình.",
+    "fontNote": "Phông này trông giống nhau trên màn hình và trên giấy.",
     "line": "Đường kẻ",
     "style": "Kiểu:",
     "presets": "Mẫu sẵn",
     "border": "Viền",
-    "borderNote": "Áp dụng kiểu viền đã chọn bằng cách bấm mẫu sẵn, hình xem trước hoặc các nút ở trên.",
+    "borderNote": "Chọn kiểu đường trước, rồi chọn mẫu có sẵn, nút hoặc cạnh trong hình.",
     "background": "Màu nền:",
     "noColor": "Không màu",
     "fillEffects": "Hiệu ứng tô...",
     "moreColors": "Màu khác...",
     "patternColor": "Màu hoa văn:",
     "patternStyle": "Kiểu hoa văn:",
-    "protectionNote": "Khóa ô hoặc ẩn công thức chỉ có tác dụng khi trang tính được bảo vệ (tab Xem lại, nút Bảo vệ trang tính).",
-    "descGeneral": "Ô định dạng Chung không có định dạng số riêng.",
-    "descNumber": "Số dùng để hiển thị số thông thường. Tiền tệ và Kế toán có định dạng riêng cho giá trị tiền.",
-    "descCurrency": "Định dạng Tiền tệ dùng cho giá trị tiền nói chung. Dùng Kế toán để thẳng hàng dấu thập phân trong cột.",
-    "descAccounting": "Định dạng Kế toán xếp thẳng ký hiệu tiền tệ và dấu thập phân trong cột.",
-    "descDate": "Định dạng Ngày hiển thị số sê-ri ngày giờ dưới dạng ngày.",
-    "descTime": "Định dạng Giờ hiển thị số sê-ri ngày giờ dưới dạng giờ.",
-    "descPercentage": "Định dạng Phần trăm nhân giá trị ô với 100 và hiển thị kèm ký hiệu phần trăm.",
-    "descFraction": "Định dạng Phân số hiển thị số dưới dạng phân số.",
-    "descScientific": "Định dạng Khoa học hiển thị số dưới dạng lũy thừa.",
-    "descText": "Ô định dạng Văn bản được coi là văn bản kể cả khi chứa số; ô hiển thị đúng như đã nhập.",
-    "descSpecial": "Định dạng Đặc biệt hữu ích cho mã số và danh sách.",
-    "descCustom": "Nhập mã định dạng số, có thể bắt đầu từ một mã có sẵn.",
+    "protectionNote": "Hai thiết đặt này có tác dụng khi trang tính được bảo vệ (Xem lại › Bảo vệ trang tính).",
+    "descGeneral": "Giá trị hiện như khi nhập, không có định dạng riêng.",
+    "descNumber": "Dùng cho số thông thường. Tiền có định dạng riêng: Tiền tệ và Kế toán.",
+    "descCurrency": "Dùng cho số tiền. Định dạng Kế toán còn canh thẳng ký hiệu và phần thập phân trong cột.",
+    "descAccounting": "Ký hiệu và phần thập phân trong cột thẳng hàng với nhau; số 0 hiện là dấu gạch.",
+    "descDate": "Hiện ngày mà con số biểu thị. Định dạng có dấu * theo thiết đặt ngày của hệ thống.",
+    "descTime": "Hiện giờ mà con số biểu thị. Định dạng có dấu * theo thiết đặt của hệ thống.",
+    "descPercentage": "Hiện giá trị nhân 100, kèm dấu phần trăm.",
+    "descFraction": "Hiện phần sau dấu thập phân dưới dạng phân số.",
+    "descScientific": "Hiện một số từ 1 đến 10 và luỹ thừa của 10 nhân với nó.",
+    "descText": "Mọi thứ nhập vào đều là văn bản, kể cả số và công thức.",
+    "descSpecial": "Dùng cho các số để định danh: mã số và số điện thoại.",
+    "descCustom": "Chọn một mã làm gốc rồi sửa. Phần mẫu cho thấy kết quả.",
     "text": "Chữ",
     "none": "Không",
     "outline": "Viền ngoài",
@@ -11770,10 +12244,10 @@
     "close": "Đóng"
   },
   "sheetDv": {
-    "inCellDropdown": "Danh sách thả xuống trong ô",
-    "applyAll": "Áp dụng thay đổi cho mọi ô khác có cùng thiết đặt",
-    "whenSelected": "Khi chọn ô, hiện thông báo nhập sau:",
-    "whenInvalid": "Khi người dùng nhập dữ liệu không hợp lệ, hiện cảnh báo lỗi sau:",
+    "inCellDropdown": "Hiện danh sách ngay trong ô",
+    "applyAll": "Sửa luôn các ô khác đang có quy tắc này",
+    "whenSelected": "Hiện cạnh ô đang chọn:",
+    "whenInvalid": "Hiện khi giá trị nhập trái quy tắc:",
     "startDate": "Ngày bắt đầu:",
     "endDate": "Ngày kết thúc:",
     "dateLabel": "Ngày:",
@@ -11781,11 +12255,11 @@
     "endTime": "Giờ kết thúc:",
     "timeLabel": "Giờ:",
     "length": "Độ dài:",
-    "menuDialog": "Xác thực dữ liệu...",
-    "circleInvalid": "Khoanh dữ liệu không hợp lệ",
-    "clearCircles": "Xoá vòng khoanh xác thực",
-    "noInvalid": "Không có dữ liệu không hợp lệ.",
-    "any": "Mọi giá trị",
+    "menuDialog": "Xác thực dữ liệu…",
+    "circleInvalid": "Khoanh ô trái quy tắc",
+    "clearCircles": "Bỏ vòng khoanh",
+    "noInvalid": "Mọi ô đều đúng quy tắc.",
+    "any": "Giá trị bất kỳ",
     "whole": "Số nguyên",
     "decimal": "Số thập phân",
     "list": "Danh sách",
@@ -11793,34 +12267,34 @@
     "time": "Giờ",
     "textLength": "Độ dài văn bản",
     "custom": "Tùy chỉnh",
-    "between": "nằm giữa",
-    "notBetween": "không nằm giữa",
+    "between": "trong khoảng",
+    "notBetween": "ngoài khoảng",
     "equal": "bằng",
     "notEqual": "khác",
     "greater": "lớn hơn",
     "less": "nhỏ hơn",
-    "greaterEqual": "lớn hơn hoặc bằng",
-    "lessEqual": "nhỏ hơn hoặc bằng",
-    "settings": "Thiết lập",
+    "greaterEqual": "từ … trở lên",
+    "lessEqual": "từ … trở xuống",
+    "settings": "Thiết đặt",
     "inputMessage": "Thông báo nhập",
     "errorAlert": "Cảnh báo lỗi",
-    "title": "Kiểm tra dữ liệu",
-    "criteria": "Tiêu chí kiểm tra",
+    "title": "Xác thực dữ liệu",
+    "criteria": "Nội dung được nhập",
     "allow": "Cho phép:",
-    "ignoreBlank": "Bỏ qua ô trống",
+    "ignoreBlank": "Cho phép để trống",
     "data": "Dữ liệu:",
     "minimum": "Tối thiểu:",
     "maximum": "Tối đa:",
-    "showInput": "Hiện thông báo nhập khi chọn ô",
+    "showInput": "Hiện thông báo khi ô được chọn",
     "titleLabel": "Tiêu đề:",
-    "message": "Thông báo nhập:",
-    "showError": "Hiện cảnh báo lỗi khi nhập dữ liệu không hợp lệ",
+    "message": "Nội dung:",
+    "showError": "Cảnh báo khi giá trị nhập trái quy tắc",
     "style": "Kiểu:",
     "stop": "Dừng",
     "warning": "Cảnh báo",
     "information": "Thông tin",
-    "errorMessage": "Thông báo lỗi:",
-    "clearAll": "Xóa tất cả",
+    "errorMessage": "Nội dung:",
+    "clearAll": "Xóa hết",
     "source": "Nguồn:",
     "formula": "Công thức:",
     "value": "Giá trị:"
@@ -13328,27 +13802,27 @@
   },
   "sheetPaste": {
     "title": "Dán đặc biệt",
-    "paste": "Dán",
+    "paste": "Phần cần dán",
     "all": "Tất cả",
     "formulas": "Công thức",
     "values": "Giá trị",
     "formats": "Định dạng",
-    "comments": "Chú thích và ghi chú",
-    "validation": "Xác thực",
+    "comments": "Ghi chú và bình luận",
+    "validation": "Quy tắc nhập liệu",
     "theme": "Tất cả theo chủ đề nguồn",
     "noBorders": "Tất cả trừ viền",
     "widths": "Độ rộng cột",
-    "formulasNum": "Công thức và định dạng số",
-    "valuesNum": "Giá trị và định dạng số",
-    "mergeCf": "Tất cả, gộp định dạng có điều kiện",
-    "operation": "Phép toán",
+    "formulasNum": "Công thức, định dạng số",
+    "valuesNum": "Giá trị, định dạng số",
+    "mergeCf": "Tất cả, gộp quy tắc định dạng",
+    "operation": "Tính với ô đã có",
     "none": "Không",
     "add": "Cộng",
     "subtract": "Trừ",
     "multiply": "Nhân",
     "divide": "Chia",
     "skipBlanks": "Bỏ qua ô trống",
-    "transpose": "Đổi hàng/cột",
+    "transpose": "Đổi dòng thành cột",
     "pasteLink": "Dán liên kết"
   },
   "sheetTheme": {
@@ -13357,6 +13831,9 @@
     "themeFiles": "Tệp chủ đề (*.thmx)"
   },
   "pdfPanels": {
+    "options": "Tuỳ chọn",
+    "describe": "Sửa mô tả",
+    "delete": "Xoá",
     "layers": "Lớp",
     "attachments": "Tệp đính kèm",
     "name": "Tên",
@@ -13376,7 +13853,7 @@
     "stateNone": "Không",
     "stateAccepted": "Chấp nhận",
     "stateRejected": "Từ chối",
-    "stateCancelled": "Huỷ",
+    "stateCancelled": "Hủy",
     "stateCompleted": "Hoàn tất",
     "checked": "Đã đánh dấu",
     "unchecked": "Chưa đánh dấu",
@@ -13534,6 +14011,13 @@
     "properties": "Thuộc tính..."
   },
   "pdfTip": {
+    "nav.refs35": "Tham chiếu chéo",
+    "ref35.new": "Thêm tham chiếu chéo",
+    "ref35.delete": "Xoá",
+    "ref35.props": "Thuộc tính",
+    "ref35.larger": "Chữ lớn hơn",
+    "ref35.smaller": "Chữ nhỏ hơn",
+    "ref35.sort": "Sắp xếp",
     "menu.touch19": "Chế độ cảm ứng/chuột",
     "menu.create19": "Tạo PDF",
     "menu.findKind19": "Công cụ tìm kiếm",
@@ -13652,6 +14136,30 @@
     "minimize": "Thu nhỏ",
     "maximize": "Phóng to",
     "close": "Đóng"
+  },
+  "drawGrid": {
+    "title": "Lưới và đường gióng",
+    "guidesTitle": "Đường gióng",
+    "guides": "Hiện đường gióng",
+    "pageGuides": "Theo trang",
+    "marginGuides": "Theo lề",
+    "gridTitle": "Khoảng cách lưới",
+    "dx": "Khoảng cách ngang",
+    "dy": "Khoảng cách dọc",
+    "originTitle": "Gốc của lưới",
+    "fromMargins": "Bắt đầu từ lề",
+    "x": "Gốc ngang",
+    "y": "Gốc dọc",
+    "showTitle": "Hiện lưới",
+    "show": "Hiện đường lưới trên màn hình",
+    "everyX": "Đường dọc, cách",
+    "everyY": "Đường ngang, cách",
+    "snapHidden": "Bám lưới cả khi không hiện đường lưới",
+    "toPage": "Căn theo trang",
+    "toMargin": "Căn theo lề",
+    "toObjects": "Căn các đối tượng đã chọn với nhau",
+    "useGuides": "Dùng đường gióng",
+    "settings": "Thiết lập lưới..."
   },
   "docR3": {
     "aboveBelow": "Gồm trên/dưới",
@@ -14919,7 +15427,7 @@
     "altLabel": "Văn bản thay thế:",
     "decorative": "Hình trang trí",
     "saveClose": "Lưu và đóng",
-    "finishFirst": "Hãy áp dụng hoặc huỷ các thẻ đã sửa trước.",
+    "finishFirst": "Hãy áp dụng hoặc hủy các thẻ đã sửa trước.",
     "absent": "Không áp dụng",
     "introDoc": "Đề xuất từ bố cục trang. Hãy sửa loại và thứ tự trước khi áp dụng.",
     "introDoc2": "Có thẻ chưa có nghĩa là tệp đạt chuẩn trợ năng.",
@@ -15208,7 +15716,6 @@
     "sendTo": "Gửi tới"
   },
   "pdfRound19": {
-    "commandLineIntro": "BlueEditor chạy được từ dòng lệnh:",
     "create": "Tạo PDF",
     "fromPicture": "Từ ảnh…",
     "fromClipboard": "Từ bảng tạm",
@@ -16202,7 +16709,7 @@
     "ssn": "Số an sinh xã hội",
     "tabColumn": "Thứ tự Tab theo cột",
     "tabManual": "Thứ tự Tab tự đặt",
-    "tabManualHint": "Bấm các trường theo thứ tự Tab rồi nhấn Enter (Esc để huỷ)",
+    "tabManualHint": "Bấm các trường theo thứ tự Tab rồi nhấn Enter (Esc để hủy)",
     "tabRow": "Thứ tự Tab theo hàng",
     "tabStructure": "Thứ tự Tab theo cấu trúc",
     "text": "Chữ",
@@ -18971,7 +19478,7 @@
     "inkErase": "Xoá",
     "inkClear": "Xoá hết",
     "inkInsert": "Chèn",
-    "inkCancel": "Huỷ",
+    "inkCancel": "Hủy",
     "cutCopyPaste": "Cắt, sao chép và dán",
     "insOvertype": "Dùng phím Insert để bật/tắt chế độ ghi đè",
     "overtype": "Dùng chế độ ghi đè",
@@ -19063,6 +19570,12 @@
   "listLibrary": {
     "bullets": "Thư viện dấu đầu dòng",
     "numbering": "Thư viện đánh số",
+    "multilevel": "Thư viện danh sách",
+    "none": "Không",
+    "changeLevel": "Đổi cấp danh sách",
+    "level": "Cấp {{n}}",
+    "heading": "Đề mục {{n}}",
+    "chapter": "Chương",
     "item": "Danh sách: {{sample}}"
   },
   "paragraphBorders": {
@@ -19187,6 +19700,7 @@
     "fill": "Tô nền"
   },
   "underlineMenu": {
+    "more": "Kiểu gạch chân khác…",
     "color": "Màu gạch chân",
     "automatic": "Tự động",
     "label": "Kiểu gạch chân",
@@ -19205,10 +19719,6 @@
   "textEffects": {
     "label": "Hiệu ứng chữ và kiểu chữ",
     "none": "Không",
-    "outer": "Bên ngoài",
-    "tight": "Sát",
-    "half": "Một nửa",
-    "full": "Toàn bộ",
     "outline": "Viền chữ",
     "shadow": "Đổ bóng",
     "reflection": "Phản chiếu",
@@ -19216,18 +19726,13 @@
     "numberStyles": "Kiểu chữ số",
     "ligatures": "Chữ ghép",
     "stylisticSets": "Bộ kiểu chữ",
-    "presets": {
-      "outlineBlue": "Viền xanh, nền trắng",
-      "gradientSea": "Chuyển màu xanh sang ngọc",
-      "shadowSoft": "Bóng mờ",
-      "glowGold": "Phát sáng vàng",
-      "reflection": "Phản chiếu một nửa",
-      "clear": "Xoá hiệu ứng chữ"
-    },
+    "clear": "Xoá hiệu ứng chữ",
     "numForms": {
       "default": "Mặc định",
       "lining": "Thẳng hàng",
-      "oldStyle": "Kiểu cổ"
+      "oldStyle": "Kiểu cổ",
+      "proportional": "Tỉ lệ",
+      "tabular": "Thẳng cột"
     },
     "ligatureKinds": {
       "none": "Không",
@@ -19261,7 +19766,7 @@
   },
   "sortText": {
     "title": "Sắp xếp văn bản",
-    "sortBy": "Sắp theo:",
+    "sortBy": "&Sắp xếp theo",
     "paragraphs": "Đoạn văn",
     "type": "Kiểu:",
     "text": "Văn bản",
@@ -19270,7 +19775,28 @@
     "order": "Thứ tự",
     "ascending": "Tăng dần",
     "descending": "Giảm dần",
-    "dayFirst": "Ngày trước tháng (31/12)"
+    "dayFirst": "Ngày trước tháng (31/12)",
+    "thenBy": "Rồi theo",
+    "none": "(không)",
+    "field": "Trường {{n}}",
+    "list": "Danh sách",
+    "header": "&Đoạn đầu là tiêu đề, giữ nguyên chỗ",
+    "options": "&Tùy chọn…",
+    "optionsTitle": "Tùy chọn sắp xếp",
+    "separator": "Tách trường tại",
+    "separators": {
+      "tab": "&Tab",
+      "comma": "Dấu &phẩy",
+      "other": "&Khác:"
+    },
+    "otherText": "Ký tự tách",
+    "sortOptions": "Tùy chọn sắp xếp",
+    "caseSensitive": "Phân &biệt hoa thường",
+    "language": "&Ngôn ngữ:",
+    "languages": {
+      "vi": "Tiếng Việt",
+      "en": "Tiếng Anh"
+    }
   },
   "bookmark": {
     "title": "Dấu trang",
@@ -19305,7 +19831,11 @@
       "footnote": "Chú thích",
       "endnote": "Chú thích cuối",
       "graphic": "Hình",
-      "object": "Đối tượng nhúng"
+      "object": "Đối tượng nhúng",
+      "line": "Dòng",
+      "field": "Trường",
+      "table": "Bảng",
+      "equation": "Phương trình"
     }
   },
   "nextNote": {
@@ -19359,6 +19889,34 @@
       "listBlue": "Danh sách xanh dương",
       "gridGreen": "Lưới xanh lá",
       "gridOrange": "Lưới cam"
+    },
+    "groups": {
+      "own": "Trong tài liệu này",
+      "basic": "Bảng đơn giản",
+      "theme": "Màu chủ đề"
+    },
+    "setName": "{{design}}, {{color}}",
+    "modify": "Sửa kiểu bảng…",
+    "clear": "Xoá kiểu",
+    "new": "Kiểu bảng mới…",
+    "colors": {
+      "text1": "Màu chữ",
+      "accent1": "Màu nhấn 1",
+      "accent2": "Màu nhấn 2",
+      "accent3": "Màu nhấn 3",
+      "accent4": "Màu nhấn 4",
+      "accent5": "Màu nhấn 5",
+      "accent6": "Màu nhấn 6"
+    },
+    "designs": {
+      "rules": "Kẻ đầu cuối",
+      "ledger": "Sổ cái",
+      "frame": "Khung",
+      "mesh": "Lưới màu",
+      "soft": "Nhạt",
+      "banner": "Dải tiêu đề",
+      "block": "Khối",
+      "night": "Nền tối"
     }
   },
   "tableBorders": {
@@ -19377,7 +19935,9 @@
       "outside": "Viền ngoài",
       "inside": "Viền trong",
       "insideH": "Viền ngang bên trong",
-      "insideV": "Viền dọc bên trong"
+      "insideV": "Viền dọc bên trong",
+      "diagonalDown": "Viền chéo xuống",
+      "diagonalUp": "Viền chéo lên"
     }
   },
   "screenClip": {
@@ -19683,7 +20243,13 @@
       "arrange": "Sắp xếp",
       "help": "Trợ giúp",
       "insertShapes": "Chèn hình",
-      "notes": "Ghi chú"
+      "notes": "Ghi chú",
+      "undo": "Hoàn tác",
+      "drawTools": "Công cụ vẽ",
+      "drawColors": "Màu nét vẽ",
+      "drawWidths": "Độ dày",
+      "drawConvert": "Chuyển đổi",
+      "ink": "Nét vẽ"
     },
     "cmd": {
       "insert": {
@@ -19717,7 +20283,9 @@
         },
         "pictureOverCells": "Hình ảnh trên ô",
         "now": "Giờ hiện tại",
-        "today": "Ngày hôm nay"
+        "today": "Ngày hôm nay",
+        "screenshot": "Ảnh chụp màn hình",
+        "equation": "Phương trình"
       },
       "cell": {
         "pictureAltText": "Văn bản thay thế của ảnh",
@@ -19729,6 +20297,8 @@
         "options": "Tuỳ chọn",
         "fieldSettings": "Cài đặt trường",
         "showDetails": "Hiện chi tiết",
+        "expandField": "Mở rộng trường",
+        "collapseField": "Thu gọn trường",
         "groupSelection": "Nhóm mục đã chọn",
         "ungroupSelection": "Bỏ nhóm",
         "refresh": "Làm mới",
@@ -19890,10 +20460,10 @@
         "sortFilterMenu": "Sắp xếp & lọc",
         "fromTable": "Từ bảng/vùng",
         "recentSources": "Nguồn gần đây",
-        "properties": "Thuộc tính",
         "connections": "Kết nối hiện có",
         "reapply": "Áp dụng lại",
-        "forecastSheet": "Trang dự báo"
+        "forecastSheet": "Trang dự báo",
+        "properties": "Thuộc tính"
       },
       "review": {
         "spellingDialog": "Soát chính tả và ngữ pháp…",
@@ -19909,7 +20479,6 @@
         "protectSheet": "Bảo vệ trang tính",
         "protectWorkbook": "Bảo vệ sổ tính",
         "allowEditRanges": "Vùng được phép sửa",
-        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc",
         "savePassword": "Lưu kèm mật khẩu",
         "readAloud": "Đọc to",
         "newComment": "Bình luận mới",
@@ -19921,7 +20490,10 @@
         "showNote": "Hiện/ẩn ghi chú",
         "showAllNotes": "Hiện mọi ghi chú",
         "prevNote": "Ghi chú trước",
-        "nextNote": "Ghi chú sau"
+        "nextNote": "Ghi chú sau",
+        "unshareWorkbook": "Bỏ chia sẻ sổ làm việc",
+        "hideInk": "Ẩn nét vẽ",
+        "deleteInk": "Xoá mọi nét vẽ trên trang tính"
       },
       "format": {
         "lockCell": "Khoá ô",
@@ -20027,6 +20599,8 @@
         "fillSeries": "Chuỗi…",
         "clearMenu": "Xóa",
         "findMenu": "Tìm & chọn",
+        "findNext": "Tìm tiếp",
+        "findPrevious": "Tìm lùi lại",
         "find": "Tìm",
         "replace": "Tìm và thay thế",
         "goto": "Đi tới",
@@ -20045,6 +20619,10 @@
         "goConstants": "Hằng số",
         "goFormulas": "Công thức",
         "goToSpecial": "Đi tới đặc biệt…",
+        "pasteLinkedPicture": "Hình ảnh liên kết",
+        "pastePicture": "Hình ảnh",
+        "pasteMergeRules": "Gộp định dạng có điều kiện",
+        "pasteSource": "Giữ định dạng nguồn",
         "pasteLink": "Liên kết tới ô",
         "pasteFormats": "Định dạng",
         "pasteValuesFormats": "Giá trị và định dạng",
@@ -20054,7 +20632,12 @@
         "pasteWidths": "Độ rộng cột",
         "pasteNoBorders": "Không viền",
         "pasteFormulasNumbers": "Công thức và định dạng số",
-        "pasteFormulas": "Công thức"
+        "pasteFormulas": "Công thức",
+        "goPrecedents": "Đi tới các ô mà công thức đọc",
+        "goPrecedentsAll": "Đi tới mọi ô mà công thức phụ thuộc",
+        "goDependents": "Đi tới các công thức đọc ô này",
+        "goDependentsAll": "Đi tới mọi công thức phụ thuộc ô này",
+        "selectObjects": "Chọn đối tượng"
       },
       "cells": {
         "insert": "Chèn",
@@ -20116,7 +20699,9 @@
         "flip": {
           "vertical": "Lật dọc",
           "horizontal": "Lật ngang"
-        }
+        },
+        "snapGrid": "Bám theo lưới",
+        "snapShape": "Bám theo hình"
       },
       "help": {
         "search": "Trợ giúp",
@@ -20141,6 +20726,24 @@
         "fontColor": "Theo màu chữ của ô",
         "cellColor": "Theo màu của ô",
         "cellValue": "Theo giá trị của ô"
+      },
+      "equation": {
+        "edit": "Sửa phương trình…"
+      },
+      "sheet": {
+        "selectAll": "Chọn tất cả trang tính",
+        "ungroup": "Bỏ nhóm trang tính",
+        "viewCode": "Xem mã"
+      },
+      "draw": {
+        "select": "Chọn",
+        "lasso": "Vòng chọn",
+        "eraserStroke": "Tẩy",
+        "eraserPoint": "Tẩy từng điểm",
+        "pen": "Bút",
+        "highlighter": "Bút dạ quang",
+        "inkToShape": "Nét vẽ thành hình",
+        "autoShape": "Chuyển ngay khi vẽ"
       }
     },
     "view": "Xem",
@@ -20225,6 +20828,7 @@
     "designIdeas": "Gợi ý thiết kế"
   },
   "docRibbon": {
+    "moreRotation": "Tuỳ chọn xoay khác…",
     "advancedFind": "Tìm nâng cao…",
     "goTo": "Đi tới…",
     "select": "Chọn",
@@ -20270,6 +20874,7 @@
       "continuous": "Liên tục",
       "newPage": "Bắt đầu lại mỗi trang",
       "newSection": "Bắt đầu lại mỗi phần",
+      "suppress": "Bỏ qua đoạn hiện tại",
       "options": "Tuỳ chọn số dòng…"
     },
     "hyphenation": {
@@ -21119,7 +21724,7 @@
     },
     "noObjects": "Tài liệu này chưa có ảnh, hình hay hộp văn bản.",
     "altHint": "Mô tả ảnh cho người không nhìn thấy",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "show": "Hiện {{name}}",
     "hide": "Ẩn {{name}}",
     "showAll": "Hiện tất cả",
@@ -22410,6 +23015,8 @@
     "reading": "Đang đọc các trang..."
   },
   "engineErrors": {
+    "cutNotCopied": "Khay nhớ tạm không nhận nội dung nên phần đã chọn được giữ lại. Hãy thử lại.",
+    "pasteIncomplete": "Một số đối tượng không dán được vì khay nhớ tạm không có dữ liệu của chúng. Hãy sao chép lại từ tài liệu gốc.",
     "noSelection": "Hãy chọn đối tượng trước.",
     "noSlide": "Không có trang chiếu này.",
     "noText": "Không có văn bản ở đây.",
@@ -22424,6 +23031,7 @@
     "noPlaceholder": "Trang chiếu không có chỗ dành sẵn phù hợp.",
     "noComment": "Chú thích này không còn nữa.",
     "noClip": "Không có gì để dán.",
+    "clipMissingPart": "Đối tượng này hiển thị trang chiếu của bản trình bày gốc nên không dán được sang bản trình bày khác.",
     "noSection": "Mục này không còn nữa.",
     "noObject": "Hãy chọn một đối tượng trước.",
     "noChart": "Hãy chọn một biểu đồ trước.",
@@ -22485,6 +23093,8 @@
     "selectionHoldsTable": "Vùng chọn không được chứa bảng.",
     "insideTable": "Không dùng được bên trong bảng.",
     "notRectangle": "Các ô đã chọn không tạo thành hình chữ nhật.",
+    "severalAreas": "Không làm được với các vùng rời này. Hãy chọn một vùng, hoặc các vùng cùng hàng hay cùng cột.",
+    "pasteOutside": "Các ô đã chép không vừa ở đó. Với cả cột hoặc cả hàng, hãy chọn ô đầu tiên của cột hoặc hàng.",
     "tooManyCells": "Vùng có quá nhiều ô.",
     "other": "Không thực hiện được thao tác này ở đây."
   },
@@ -22526,64 +23136,6 @@
     "mouseNote": "Khoảng cách thường giữa các lệnh",
     "touchNote": "Các lệnh cách xa hơn, dễ chạm bằng ngón tay"
   },
-  "pdfRound32": {
-    "info": "Thông tin...",
-    "preview": "Xem trước chữ ký",
-    "look": "Kiểu hiển thị",
-    "create": "Tạo...",
-    "edit": "Sửa...",
-    "standard": "Kiểu chuẩn",
-    "textOnly": "Chỉ có chữ",
-    "nameOnly": "Chỉ có tên",
-    "invisible": "Chữ ký này không hiển thị trên trang.",
-    "text": "Nội dung khi ký",
-    "noReason": "(Không ghi lý do)",
-    "reason1": "Tôi là người soạn tài liệu này",
-    "reason2": "Tôi đã đọc tài liệu này",
-    "reason3": "Tôi phê duyệt tài liệu này",
-    "reason4": "Tôi đồng ý với nội dung tài liệu này",
-    "reason5": "Tôi xác nhận tài liệu này là đúng",
-    "otherReason": "Lý do khác...",
-    "yourReason": "Lý do của bạn",
-    "range": "Phạm vi trang",
-    "all": "Tất cả các trang",
-    "pages": "Trang:",
-    "of": "trên {{n}}",
-    "sample": "Ví dụ: 1,5-9,12",
-    "subset": "Tập con:",
-    "lock": "Khóa tài liệu sau khi ký",
-    "multiple": "Áp dụng cho nhiều tệp...",
-    "noPages": "Không có trang nào của tài liệu nằm trong phạm vi này.",
-    "lookTitle": "Kiểu hiển thị chữ ký",
-    "lookName": "Tên kiểu",
-    "graphic": "Hình hoặc tên",
-    "gNothing": "Không có",
-    "gName": "Tên người ký",
-    "gPicture": "Hình:",
-    "lines": "Chữ",
-    "l_name": "Tên",
-    "l_date": "Ngày",
-    "l_reason": "Lý do",
-    "l_location": "Địa điểm",
-    "l_subject": "Chủ thể chứng thư",
-    "labels": "Ghi nhãn trước nội dung",
-    "needLook": "Hãy nhập tên cho kiểu này.",
-    "lookTaken": "Đã có kiểu mang tên này.",
-    "badPicture": "Không đọc được hình: {{error}}",
-    "yourName": "Tên của bạn",
-    "filesTitle": "Ký nhiều tệp",
-    "filesNote": "Các tệp được ký ở cùng vị trí, với cùng thiết lập. Bản đã ký được lưu trong thư mục này; các tệp gốc không thay đổi.",
-    "addFiles": "Thêm tệp...",
-    "removeFile": "Bỏ",
-    "folder": "Lưu vào",
-    "needFiles": "Hãy thêm các tệp cần ký.",
-    "needFolder": "Hãy chọn thư mục cho các bản đã ký.",
-    "signedMany": "Đã ký: {{n}} trên {{total}} tệp.",
-    "savedIn": "Đã lưu trong {{folder}}",
-    "locked": "Tài liệu này đã bị khóa khi ký. Không thể sửa đổi; thay đổi vừa rồi đã được hoàn lại.",
-    "lockedState": "Không được phép thay đổi sau chữ ký này.",
-    "needPassword": "Không dùng được danh tính số hoặc mật khẩu cho các tệp này."
-  },
   "pdfFill31": {
     "title": "Trường biểu mẫu",
     "format": "\"{{name}}\" không nhận giá trị này. Giá trị phải có dạng: {{example}}",
@@ -22592,13 +23144,133 @@
     "atMost": "\"{{name}}\" nhận số từ {{high}} trở xuống.",
     "notRun": "Nút này chạy kịch bản hoặc chương trình khác, chưa được hỗ trợ."
   },
+  "pdfSource36": {
+    "gone": "Không đọc được tệp này nữa: ổ đĩa đã ngắt hoặc chương trình khác đã đổi tệp. Hãy mở lại tệp."
+  },
+  "pdfCert36": {
+    "title": "Bảo vệ bằng chứng thư",
+    "recipients": "Người nhận",
+    "mine": "Từ ID của tôi...",
+    "file": "Từ tệp...",
+    "permissions": "Quyền của người nhận đang chọn",
+    "full": "Mọi quyền, kể cả đổi cách bảo vệ",
+    "nobody": "Chưa ai mở được tệp: hãy thêm một chứng thư.",
+    "left": "Đã bỏ qua chứng thư hết hạn, không dùng để mã hoá hoặc đã có trong danh sách.",
+    "noMore": "Không còn ID số nào khác dùng được để mã hoá.",
+    "notMine": "Chứng thư của bạn không có trong danh sách người nhận. Sau khi lưu và đóng, chính bạn cũng không mở được tệp này.",
+    "goOn": "Tiếp tục",
+    "certificates": "Chứng thư",
+    "openTitle": "Mở tệp được bảo vệ",
+    "locked": "“{{name}}” được bảo vệ cho người giữ chứng thư.",
+    "with": "ID số",
+    "noId": "Không ID số nào của bạn mở được tệp này. Nếu tệp được gửi cho bạn, hãy thêm ID của mình ở Bảo vệ › ID số.",
+    "broken": "Phần bảo vệ của tệp này bị hỏng.",
+    "fixed": "Chứng thư dùng để mở tệp này không cho phép đổi cách bảo vệ.",
+    "method": "Bảo mật bằng chứng thư"
+  },
+  "pdfLayers36": {
+    "all": "Liệt kê lớp của mọi trang",
+    "page": "Liệt kê lớp của trang đang xem",
+    "reset": "Trở lại trạng thái hiện ban đầu",
+    "expand": "Mở rộng tất cả",
+    "collapse": "Thu gọn tất cả",
+    "print": "Áp dụng trạng thái khi in",
+    "export": "Áp dụng trạng thái khi xuất",
+    "show": "Hiện mọi lớp",
+    "merge": "Gộp lớp...",
+    "flatten": "Làm phẳng các lớp",
+    "delete": "Xoá lớp",
+    "props": "Thuộc tính lớp...",
+    "mergeTitle": "Gộp lớp",
+    "mergeLine": "Chuyển mọi thứ trên “{{name}}” sang:",
+    "propsTitle": "Thuộc tính lớp",
+    "name": "Tên lớp:",
+    "starts": "Hiện khi mở tài liệu",
+    "locked": "Khoá: không ẩn hay hiện được trong ngăn này"
+  },
+  "pdfPolicies36": {
+    "title": "Quản lý chính sách bảo mật",
+    "policies": "Chính sách:",
+    "properties": "Thuộc tính chính sách",
+    "method": "Cách bảo vệ:",
+    "name": "Tên chính sách:",
+    "note": "Mô tả:",
+    "details": "Chi tiết",
+    "apply": "Áp dụng cho tài liệu này",
+    "new": "Mới",
+    "copy": "Sao chép",
+    "edit": "Sửa chi tiết...",
+    "byPassword": "Bảo vệ bằng mật khẩu",
+    "byCertificate": "Bảo vệ bằng chứng thư",
+    "parts": "Phần được mã hoá:",
+    "everything": "Toàn bộ nội dung tài liệu",
+    "allButMetadata": "Toàn bộ nội dung trừ siêu dữ liệu",
+    "changed": "Ngày sửa đổi:",
+    "openPassword": "Mật khẩu mở:",
+    "ownerPassword": "Mật khẩu quyền:",
+    "required": "Bắt buộc",
+    "notRequired": "Không cần",
+    "recipients": "Người nhận:",
+    "editTitle": "Sửa chính sách bảo mật",
+    "newTitle": "Chính sách bảo mật mới",
+    "newName": "Chính sách mới",
+    "noPasswords": "Mật khẩu không bao giờ được lưu trong chính sách: sẽ hỏi khi áp dụng.",
+    "needOpen": "Hỏi mật khẩu khi mở tài liệu",
+    "needOwner": "Hạn chế tài liệu, có mật khẩu để gỡ hạn chế"
+  },
+  "pdfScan36": {
+    "title": "Từ máy quét",
+    "count": "Số trang đã quét: {{n}}",
+    "more": "Quét thêm trang",
+    "done": "Xong",
+    "name": "Bản quét",
+    "none": "Không tìm thấy máy quét. Hãy kiểm tra máy đã nối, đã bật và đã cài trong Windows.",
+    "unread": "Có một ảnh quét không đọc được nên đã bỏ qua."
+  },
+  "pdfTypes36": {
+    "title": "Thiết đặt tệp đính kèm",
+    "extension": "Phần mở rộng:",
+    "add": "Thêm",
+    "type": "Phần mở rộng",
+    "what": "Cách xử lý",
+    "settings": "Với loại đang chọn",
+    "ask": "Hỏi trước khi mở tệp đính kèm loại này",
+    "always": "Luôn cho mở tệp đính kèm loại này",
+    "never": "Không bao giờ mở tệp đính kèm loại này",
+    "onlySaved": "Chương trình, kịch bản và loại không rõ không bao giờ được mở từ tài liệu, chỉ được lưu ra.",
+    "refused": "Loại tệp đính kèm này không được mở (tuỳ chọn của ngăn Tệp đính kèm). Bạn có thể lưu nó."
+  },
+  "pdfSound36": {
+    "title": "Lần lưu cuối bị hỏng",
+    "damaged": "Lần lưu cuối trong “{{name}}” bị hỏng nên không đọc được những thay đổi mới nhất.",
+    "earlier": "Trong tệp vẫn còn một trạng thái trước đó mở được. Tệp gốc được giữ nguyên; khi lưu sẽ hỏi tên tệp.",
+    "open": "Mở trạng thái trước",
+    "notSaved": "Chưa lưu được tài liệu",
+    "elsewhere": "Các thay đổi của bạn vẫn đang mở ở đây. Bạn có thể lưu với tên khác hoặc vào thư mục khác.",
+    "saveAs": "Lưu thành…"
+  },
+  "pdfRights35": {
+    "secured": "(ĐƯỢC BẢO VỆ)",
+    "denied": "Bảo mật của tài liệu này không cho phép thao tác đó.",
+    "refused": "Bảo mật của tài liệu này không cho phép thay đổi đó; thay đổi đã được hoàn lại.",
+    "owner": "Mật khẩu quyền hạn:",
+    "title": "Bảo mật tài liệu",
+    "wrong": "Đó không phải mật khẩu quyền hạn. Hãy thử lại:"
+  },
+  "pdfRefs35": {
+    "none": "Chưa có tham chiếu chéo.",
+    "hint": "Bấm để đặt các dấu cùng một nhãn; nhấp đúp hoặc nhấn Enter để kết thúc.",
+    "label": "Nhãn:",
+    "rename": "Đổi tên tham chiếu chéo",
+    "renameMenu": "Đổi tên...",
+    "done": "Hoàn tất",
+    "cancel": "Hủy",
+    "byLabel": "Xếp theo nhãn",
+    "byOrder": "Xếp theo thứ tự tạo",
+    "mark": "{{label}}, trang {{page}}"
+  },
   "pdfEditor31": {
     "xrefTitle": "Tham chiếu chéo",
-    "xrefEmpty": "Không có liên kết tới trang nào của tài liệu.",
-    "xrefLink": "Liên kết",
-    "xrefTo": "Trang {{page}} tới trang {{to}}",
-    "xrefGone": "Trang {{page}}: nơi trỏ tới không có trong tài liệu",
-    "xrefMore": "Còn {{count}} liên kết chưa liệt kê",
     "clipDraw": "Cắt theo khung...",
     "clipRemove": "Bỏ khung cắt",
     "clipHint": "Kéo một khung: đối tượng đang chọn chỉ hiện bên trong khung.",
@@ -22665,6 +23337,181 @@
       "point": "Dấu thập phân"
     }
   },
+  "toc": {
+    "contents": "Mục lục",
+    "builtIn": "Có sẵn",
+    "sample": "Đề mục {{n}}",
+    "typeHere": "Nhập tiêu đề cấp {{n}}",
+    "designs": {
+      "dotted": "Dẫn chấm",
+      "ruled": "Chương có đường kẻ",
+      "accent": "Màu nhấn",
+      "report": "Báo cáo",
+      "chapters": "Chỉ các chương",
+      "manual": "Tự nhập (không theo đề mục)"
+    },
+    "title": "Mục lục",
+    "printPreview": "Xem trước bản in",
+    "webPreview": "Xem trước dạng web",
+    "pageNumbers": "Hiện &số trang",
+    "rightAlign": "Canh &phải số trang",
+    "leader": "Dấu &dẫn:",
+    "leaders": {
+      "none": "(không)",
+      "dot": "Chấm ……",
+      "hyphen": "Gạch - - -",
+      "underscore": "Đường kẻ ____"
+    },
+    "links": "Trên &web dùng liên kết thay cho số trang",
+    "general": "Chung",
+    "formats": "Kiể&u dáng:",
+    "formatNames": {
+      "template": "Theo mẫu",
+      "clear": "Rõ ràng",
+      "ruled": "Có đường kẻ",
+      "compact": "Gọn",
+      "accent": "Màu nhấn",
+      "report": "Báo cáo"
+    },
+    "showLevels": "Số &cấp:",
+    "options": "Tù&y chọn…",
+    "modify": "Sử&a kiểu…",
+    "optionsTitle": "Tùy chọn mục lục",
+    "buildFrom": "Dựng mục lục từ:",
+    "fromStyles": "&Kiểu",
+    "fromOutline": "Cấp &dàn bài",
+    "fromEntries": "Các &mục đã đánh dấu",
+    "availableStyles": "Các kiểu",
+    "level": "Cấp",
+    "levelOf": "Cấp của {{style}}",
+    "reset": "Đặt &lại",
+    "stylesTitle": "Kiểu của mục lục",
+    "styles": "&Kiểu:",
+    "styleN": "Mục lục cấp {{n}}",
+    "replaceQuestion": "Thay mục lục đang có trong tài liệu?",
+    "yes": "&Có",
+    "no": "&Không",
+    "updateTitle": "Cập nhật mục lục",
+    "updateHint": "Cập nhật phần nào của mục lục?",
+    "updatePages": "Chỉ số &trang",
+    "updateAll": "Toàn &bộ mục lục",
+    "entryTitle": "Đánh dấu mục cho mục lục",
+    "entry": "&Mục:",
+    "mark": "Đánh &dấu"
+  },
+  "noteDialog": {
+    "title": "Chú thích và chú thích cuối",
+    "location": "Vị trí",
+    "footnotes": "&Chú thích:",
+    "endnotes": "Chú thích cu&ối:",
+    "footnotePlace": "Vị trí của chú thích",
+    "endnotePlace": "Vị trí của chú thích cuối",
+    "places": {
+      "pageBottom": "Cuối trang",
+      "beneathText": "Dưới văn bản",
+      "sectEnd": "Cuối phần",
+      "docEnd": "Cuối tài liệu"
+    },
+    "convert": "Ch&uyển đổi…",
+    "format": "Định dạng",
+    "numberFormat": "&Kiểu số:",
+    "startAt": "&Bắt đầu từ:",
+    "numbering": "Đánh &số:",
+    "applyGroup": "Áp dụng thay đổi",
+    "applyTo": "Áp dụng &cho:",
+    "scopes": {
+      "section": "Phần này",
+      "forward": "Phần này về sau",
+      "document": "Cả tài liệu"
+    },
+    "insert": "Chèn",
+    "apply": "Áp &dụng"
+  },
+  "captionDialog": {
+    "title": "Chú thích hình, bảng",
+    "caption": "&Chú thích:",
+    "after": "Văn bản sau {{lead}}",
+    "options": "Tùy chọn",
+    "label": "&Nhãn:",
+    "position": "&Vị trí:",
+    "above": "Trên mục đang chọn",
+    "below": "Dưới mục đang chọn",
+    "exclude": "&Bỏ nhãn khỏi chú thích",
+    "newLabel": "Nhãn &mới…",
+    "deleteLabel": "&Xóa nhãn",
+    "numbering": "Đánh &số…",
+    "newLabelTitle": "Nhãn mới",
+    "numberingTitle": "Đánh số chú thích",
+    "format": "&Kiểu số:"
+  },
+  "unsaved": {
+    "endSession": "Tài liệu có thay đổi chưa lưu.",
+    "title": "Thay đổi chưa lưu",
+    "prompt": "Bạn có muốn lưu các thay đổi trong “{{name}}” không?",
+    "detail": "Các thay đổi sẽ mất nếu bạn không lưu.",
+    "save": "&Lưu",
+    "dontSave": "&Không lưu",
+    "cancel": "Hủy",
+    "failed": "Chưa lưu được tệp “{{name}}”: {{error}}"
+  },
+  "pdfRound32": {
+    "info": "Thông tin...",
+    "preview": "Xem trước chữ ký",
+    "look": "Kiểu hiển thị",
+    "create": "Tạo...",
+    "edit": "Sửa...",
+    "standard": "Kiểu chuẩn",
+    "textOnly": "Chỉ có chữ",
+    "nameOnly": "Chỉ có tên",
+    "invisible": "Chữ ký này không hiển thị trên trang.",
+    "text": "Nội dung khi ký",
+    "noReason": "(Không ghi lý do)",
+    "reason1": "Tôi là người soạn tài liệu này",
+    "reason2": "Tôi đã đọc tài liệu này",
+    "reason3": "Tôi phê duyệt tài liệu này",
+    "reason4": "Tôi đồng ý với nội dung tài liệu này",
+    "reason5": "Tôi xác nhận tài liệu này là đúng",
+    "otherReason": "Lý do khác...",
+    "yourReason": "Lý do của bạn",
+    "range": "Phạm vi trang",
+    "all": "Tất cả các trang",
+    "pages": "Trang:",
+    "of": "trên {{n}}",
+    "sample": "Ví dụ: 1,5-9,12",
+    "subset": "Tập con:",
+    "lock": "Khóa tài liệu sau khi ký",
+    "multiple": "Áp dụng cho nhiều tệp...",
+    "noPages": "Không có trang nào của tài liệu nằm trong phạm vi này.",
+    "lookTitle": "Kiểu hiển thị chữ ký",
+    "lookName": "Tên kiểu",
+    "graphic": "Hình hoặc tên",
+    "gNothing": "Không có",
+    "gName": "Tên người ký",
+    "gPicture": "Hình:",
+    "lines": "Chữ",
+    "l_name": "Tên",
+    "l_date": "Ngày",
+    "l_reason": "Lý do",
+    "l_location": "Địa điểm",
+    "l_subject": "Chủ thể chứng thư",
+    "labels": "Ghi nhãn trước nội dung",
+    "needLook": "Hãy nhập tên cho kiểu này.",
+    "lookTaken": "Đã có kiểu mang tên này.",
+    "badPicture": "Không đọc được hình: {{error}}",
+    "yourName": "Tên của bạn",
+    "filesTitle": "Ký nhiều tệp",
+    "filesNote": "Các tệp được ký ở cùng vị trí, với cùng thiết lập. Bản đã ký được lưu trong thư mục này; các tệp gốc không thay đổi.",
+    "addFiles": "Thêm tệp...",
+    "removeFile": "Bỏ",
+    "folder": "Lưu vào",
+    "needFiles": "Hãy thêm các tệp cần ký.",
+    "needFolder": "Hãy chọn thư mục cho các bản đã ký.",
+    "signedMany": "Đã ký: {{n}} trên {{total}} tệp.",
+    "savedIn": "Đã lưu trong {{folder}}",
+    "locked": "Tài liệu này đã bị khóa khi ký. Không thể sửa đổi; thay đổi vừa rồi đã được hoàn lại.",
+    "lockedState": "Không được phép thay đổi sau chữ ký này.",
+    "needPassword": "Không dùng được danh tính số hoặc mật khẩu cho các tệp này."
+  },
   "pdfRedact34": {
     "title": "Áp dụng che nội dung",
     "left": "Các từ đã che có thể vẫn còn ở những chỗ sau. Hãy kiểm tra trước khi gửi tệp:",
@@ -22694,6 +23541,147 @@
     "rangeList": "Đặt dấu phẩy giữa các trang và khoảng trang: 1,5-9,12",
     "rangeOpen": "Khoảng không ghi trang cuối thì tới trang cuối: 10-",
     "rangeLabels": "Có thể gõ nhãn trang của tài liệu: i-iv"
+  },
+  "slideTable": {
+    "look": {
+      "plain": "Trơn",
+      "grid": "Lưới",
+      "themed": "Theo chủ đề {{n}}",
+      "light": "Nhạt {{n}}",
+      "medium": "Vừa {{n}}",
+      "dark": "Đậm {{n}}"
+    },
+    "withAccent": "{{name}}, màu nhấn {{n}}",
+    "group": {
+      "custom": "Trong bài này",
+      "document": "Theo chủ đề",
+      "light": "Nhạt",
+      "medium": "Vừa",
+      "dark": "Đậm"
+    },
+    "apply": "Áp dụng, xoá định dạng ô",
+    "applyKeep": "Áp dụng, giữ định dạng ô",
+    "clear": "Xoá kiểu bảng",
+    "picture": "Hình ảnh…",
+    "gradient": "Chuyển màu",
+    "gradientOf": "Màu nhấn {{n}}, {{way}}",
+    "way": {
+      "down": "từ trên xuống",
+      "right": "sang phải",
+      "downRight": "xuống góc phải",
+      "upRight": "lên góc phải",
+      "centre": "từ giữa ra"
+    },
+    "background": "Nền bảng",
+    "noBackground": "Không có nền",
+    "penStyle": "Kiểu bút",
+    "penWeight": "Độ dày bút",
+    "drawBorders": "Vẽ viền",
+    "border": {
+      "none": "Không viền",
+      "all": "Tất cả viền",
+      "outside": "Viền ngoài",
+      "inside": "Viền trong",
+      "top": "Viền trên",
+      "bottom": "Viền dưới",
+      "left": "Viền trái",
+      "right": "Viền phải",
+      "insideH": "Viền ngang bên trong",
+      "insideV": "Viền dọc bên trong",
+      "diagDown": "Viền chéo xuống",
+      "diagUp": "Viền chéo lên"
+    },
+    "deleteColumns": "Xoá cột",
+    "deleteRows": "Xoá hàng",
+    "deleteTable": "Xoá bảng",
+    "rowHeight": "Chiều cao hàng",
+    "colWidth": "Chiều rộng cột",
+    "distributeRows": "Chia đều hàng",
+    "distributeColumns": "Chia đều cột",
+    "alignLeft": "Căn trái",
+    "alignCenter": "Căn giữa",
+    "alignRight": "Căn phải",
+    "alignTop": "Căn trên",
+    "alignMiddle": "Căn giữa theo chiều dọc",
+    "alignBottom": "Căn dưới",
+    "anchorTop": "Trên",
+    "anchorMiddle": "Giữa",
+    "anchorBottom": "Dưới",
+    "vert": {
+      "horz": "Ngang",
+      "vert": "Xoay chữ 90°",
+      "vert270": "Xoay chữ 270°",
+      "wordArtVert": "Xếp chồng"
+    },
+    "margin": {
+      "normal": "Bình thường",
+      "none": "Không",
+      "narrow": "Hẹp",
+      "wide": "Rộng",
+      "custom": "Lề tuỳ chỉnh…"
+    },
+    "tableSize": "Kích thước bảng",
+    "lockAspect": "Khoá tỉ lệ",
+    "cellText": "Bố cục chữ trong ô",
+    "textLayout": "Bố cục chữ",
+    "vertical": "Căn theo chiều dọc",
+    "innerMargin": "Lề trong",
+    "drawHint": "Bút bảng: kéo dọc theo đường kẻ để tô viền, kéo ngang qua ô để tách ô. Nhấn Escape để thôi.",
+    "eraseHint": "Tẩy: bấm vào đường kẻ giữa hai ô để gộp chúng. Nhấn Escape để thôi."
+  },
+  "slideBullets": {
+    "none": "Không",
+    "more": "Dấu đầu dòng và đánh số…",
+    "title": "Dấu đầu dòng và đánh số",
+    "size": "Cỡ (% cỡ chữ)",
+    "startAt": "Bắt đầu từ",
+    "picture": "Hình ảnh…",
+    "customize": "Ký tự khác…",
+    "pictureChosen": "Hình đã chọn",
+    "use": "Dùng"
+  },
+  "slideView": {
+    "fit": "Vừa khung",
+    "gridTitle": "Lưới và đường dóng",
+    "snapTo": "Bắt dính",
+    "snapGrid": "Bắt dính đối tượng vào lưới",
+    "grid": "Thiết lập lưới",
+    "spacing": "Khoảng cách:",
+    "spacingValue": "Giá trị:",
+    "cm": "{{value}} cm",
+    "inch": "{{value}} inch",
+    "custom": "Tuỳ chỉnh",
+    "showGrid": "Hiện lưới trên màn hình",
+    "guides": "Đường dóng",
+    "showGuides": "Hiện đường dóng vẽ trên màn hình",
+    "smart": "Hiện đường dóng thông minh khi đối tượng thẳng hàng",
+    "reset": "Khôi phục mặc định",
+    "switchWindows": "Chuyển cửa sổ",
+    "pasteOptions": "Tuỳ chọn dán",
+    "deleteComments": "Xoá",
+    "previous": "Trước",
+    "next": "Tiếp",
+    "commentsPane": "Ngăn bình luận",
+    "showMarkup": "Hiện đánh dấu",
+    "marker": "Bình luận của {{author}}: {{text}}",
+    "picture": "Ảnh",
+    "zoomStatus": "Thu phóng {{value}}% (nhấp để mở hộp thoại)",
+    "draw": {
+      "recent": "Dùng gần đây",
+      "curve": "Đường cong",
+      "freeform": "Vẽ tự do: hình",
+      "scribble": "Vẽ tự do: nét tay",
+      "layer": "Vùng vẽ",
+      "lineHint": "Kéo trên trang để vẽ đường (Esc để dừng).",
+      "pathHint": "Nhấp từng điểm hoặc kéo để vẽ tay; nhấp đúp hay nhấn Enter để xong, nhấp điểm đầu để khép kín."
+    },
+    "variants": "Biến thể",
+    "variant": {
+      "light": "Nền sáng",
+      "tint": "Nền nhạt màu",
+      "deep": "Nền màu đậm",
+      "dark": "Nền tối"
+    }
   },
   "sheetFnHelp": {
     "fn": {
@@ -23465,11 +24453,271 @@
       "year": "Năm, bốn chữ số.",
       "yield": "Lợi suất năm.",
       "z": "Khoảng cách đến trung bình, tính bằng độ lệch chuẩn."
+    },
+    "name": {
+      "a1_style": "kiểu_A1",
+      "absolute": "cố_định",
+      "actual_range": "vùng_quan_sát",
+      "aggregation": "cách_gộp",
+      "all": "toàn_bộ",
+      "alpha": "alpha",
+      "alt_text": "chữ_thay_thế",
+      "angle": "góc",
+      "approximate": "gần_đúng",
+      "argument": "đối_số",
+      "array": "mảng",
+      "array_x": "mảng_x",
+      "array_y": "mảng_y",
+      "average_range": "vùng_trung_bình",
+      "base": "cơ_số",
+      "basis": "cách_đếm_ngày",
+      "beta": "beta",
+      "bins": "các_mốc",
+      "bits": "số_bit",
+      "bottom": "nhỏ_nhất",
+      "by_array": "mảng_sắp_theo",
+      "by_column": "theo_cột",
+      "bytes": "số_byte",
+      "calculation": "phép_tính",
+      "case": "trường_hợp",
+      "chosen": "số_chọn",
+      "coefficients": "các_hệ_số",
+      "column": "cột",
+      "column_delimiter": "dấu_tách_cột",
+      "column_fields": "trường_cột",
+      "column_index": "cột_thứ",
+      "column_sort": "sắp_xếp_cột",
+      "column_totals": "tổng_cột",
+      "columns": "số_cột",
+      "completion": "bù_khuyết",
+      "complex": "số_phức",
+      "confidence": "độ_tin_cậy",
+      "constant": "hằng_số",
+      "cost": "nguyên_giá",
+      "count": "số_lượng",
+      "coupon": "lãi_suất_phiếu",
+      "criteria": "điều_kiện",
+      "criteria_range": "vùng_điều_kiện",
+      "cumulative": "tích_lũy",
+      "data": "dữ_liệu",
+      "data_field": "trường_dữ_liệu",
+      "database": "cơ_sở_dữ_liệu",
+      "date": "ngày",
+      "date_text": "chữ_ngày",
+      "dates": "các_ngày",
+      "day": "ngày_trong_tháng",
+      "days": "số_ngày",
+      "decimal_price": "giá_thập_phân",
+      "decimal_separator": "dấu_thập_phân",
+      "decimals": "số_chữ_số_lẻ",
+      "degrees": "bậc_tự_do",
+      "delimiter": "dấu_tách",
+      "denominator": "mẫu_số",
+      "deviation": "độ_lệch",
+      "digits": "số_chữ_số",
+      "dimension": "cỡ_ma_trận",
+      "discount": "chiết_khấu",
+      "divisor": "số_chia",
+      "effective_rate": "lãi_suất_thực",
+      "end_date": "ngày_cuối",
+      "end_period": "kỳ_cuối",
+      "error": "lỗi",
+      "exactly_once": "đúng_một_lần",
+      "expected_range": "vùng_kỳ_vọng",
+      "expression": "biểu_thức",
+      "factor": "hệ_số",
+      "failures": "số_thất_bại",
+      "field": "trường",
+      "filter": "bộ_lọc",
+      "finance_rate": "lãi_suất_vay",
+      "find_text": "chữ_cần_tìm",
+      "first_coupon": "ngày_phiếu_đầu",
+      "first_interest": "ngày_lãi_đầu",
+      "first_months": "số_tháng_năm_đầu",
+      "first_period": "cuối_kỳ_đầu",
+      "form": "dạng",
+      "format": "định_dạng",
+      "fraction": "mẫu_phân_số",
+      "fractional_price": "giá_phân_số",
+      "frequency": "số_lần_mỗi_năm",
+      "friendly_name": "chữ_hiển_thị",
+      "from_issue": "từ_ngày_phát_hành",
+      "from_unit": "từ_đơn_vị",
+      "function": "hàm",
+      "function_number": "số_của_hàm",
+      "future_value": "giá_trị_tương_lai",
+      "group_separator": "dấu_nhóm",
+      "guess": "ước_đoán",
+      "headers": "tiêu_đề",
+      "height": "chiều_cao",
+      "holidays": "ngày_nghỉ",
+      "hour": "giờ",
+      "if_empty": "nếu_trống",
+      "if_not_found": "nếu_không_thấy",
+      "ignore": "bỏ_qua",
+      "ignore_case": "bỏ_qua_hoa_thường",
+      "ignore_empty": "bỏ_ô_trống",
+      "imaginary": "phần_ảo",
+      "include": "điều_kiện_giữ",
+      "index": "thứ_tự",
+      "info_type": "loại_thông_tin",
+      "initial": "giá_trị_đầu",
+      "investment": "vốn_đầu_tư",
+      "issue": "ngày_phát_hành",
+      "item": "mục",
+      "k": "k",
+      "known_xs": "các_x_đã_biết",
+      "known_ys": "các_y_đã_biết",
+      "lambda": "lambda",
+      "last_interest": "ngày_lãi_cuối",
+      "life": "thời_gian_dùng",
+      "link": "liên_kết",
+      "lookup_array": "mảng_tra_cứu",
+      "lookup_value": "giá_trị_tra_cứu",
+      "lookup_vector": "vectơ_tra_cứu",
+      "lower": "cận_dưới",
+      "match_end": "khớp_cuối",
+      "match_mode": "cách_khớp",
+      "match_type": "kiểu_khớp",
+      "maturity": "ngày_đáo_hạn",
+      "max": "tối_đa",
+      "max_range": "vùng_lớn_nhất",
+      "mean": "trung_bình",
+      "method": "cách_tính",
+      "min": "tối_thiểu",
+      "min_length": "độ_dài_tối_thiểu",
+      "min_range": "vùng_nhỏ_nhất",
+      "minute": "phút",
+      "mode": "chế_độ",
+      "month": "tháng",
+      "months": "số_tháng",
+      "multiple": "bội_số",
+      "name": "tên",
+      "name_value": "giá_trị_tên",
+      "new_text": "chữ_mới",
+      "new_xs": "các_x_mới",
+      "no_separator": "không_dấu_nhóm",
+      "no_switch": "không_chuyển",
+      "nominal_rate": "lãi_suất_danh_nghĩa",
+      "number": "số",
+      "numerator": "tử_số",
+      "occurrence": "lần_xuất_hiện",
+      "old_text": "chữ_cũ",
+      "options": "tùy_chọn",
+      "order": "thứ_bậc",
+      "pad_with": "giá_trị_bù",
+      "par": "mệnh_giá",
+      "parameter": "tham_số",
+      "pattern": "mẫu_chữ",
+      "payment": "khoản_trả",
+      "period": "kỳ",
+      "periods": "số_kỳ",
+      "pivot_table": "bảng_tổng_hợp",
+      "places": "số_vị_trí",
+      "power": "số_mũ",
+      "present_value": "giá_trị_hiện_tại",
+      "price": "giá",
+      "principal": "vốn_gốc",
+      "probability": "xác_suất",
+      "probability_range": "vùng_xác_suất",
+      "program": "chương_trình",
+      "purchase_date": "ngày_mua",
+      "quart": "tứ_phân_vị",
+      "radix": "hệ_đếm",
+      "range": "vùng",
+      "rate": "lãi_suất",
+      "real": "phần_thực",
+      "redemption": "giá_hoàn_trả",
+      "ref": "vùng_ô",
+      "ref_text": "chữ_địa_chỉ",
+      "reference": "tham_chiếu",
+      "reinvest_rate": "lãi_suất_tái_đầu_tư",
+      "relative_to": "so_với",
+      "replacement": "chữ_thay",
+      "result": "kết_quả",
+      "result_vector": "vectơ_kết_quả",
+      "return_array": "mảng_trả_về",
+      "roman_text": "số_La_Mã",
+      "row": "hàng",
+      "row_delimiter": "dấu_tách_hàng",
+      "row_fields": "trường_hàng",
+      "row_index": "hàng_thứ",
+      "row_sort": "sắp_xếp_hàng",
+      "row_totals": "tổng_hàng",
+      "rows": "số_hàng",
+      "salvage": "giá_trị_còn_lại",
+      "sample_size": "cỡ_mẫu",
+      "sample_successes": "số_đạt_trong_mẫu",
+      "schedule": "bảng_lãi_suất",
+      "search_mode": "cách_tìm",
+      "seasonality": "chu_kỳ_mùa",
+      "second": "giây",
+      "server": "máy_chủ",
+      "settlement": "ngày_thanh_toán",
+      "share": "tỷ_lệ_bỏ",
+      "sheet": "trang_tính",
+      "sigma": "sigma",
+      "size": "cỡ_tổng_thể",
+      "sizing": "cách_co_giãn",
+      "sort_index": "chỉ_mục_sắp_xếp",
+      "sort_order": "chiều_sắp_xếp",
+      "source": "nguồn",
+      "start": "bắt_đầu",
+      "start_date": "ngày_đầu",
+      "start_period": "kỳ_đầu",
+      "statistic": "số_thống_kê",
+      "statistics": "thêm_thống_kê",
+      "step": "bước",
+      "subset": "phần_con",
+      "successes": "số_thành_công",
+      "successes_to": "đến_số_thành_công",
+      "suffix": "hậu_tố",
+      "sum_range": "vùng_tính_tổng",
+      "table": "bảng",
+      "tails": "số_phía",
+      "target_date": "ngày_dự_báo",
+      "test": "phép_thử",
+      "text": "chữ",
+      "time": "giờ_phút",
+      "time_text": "chữ_giờ",
+      "timeline": "dòng_thời_gian",
+      "times": "số_lần",
+      "to_unit": "sang_đơn_vị",
+      "top": "lớn_nhất",
+      "topic": "chủ_đề",
+      "totals": "tổng",
+      "trials": "số_phép_thử",
+      "trim_columns": "cắt_cột",
+      "trim_rows": "cắt_hàng",
+      "type": "loại",
+      "unit": "đơn_vị",
+      "upper": "cận_trên",
+      "url": "địa_chỉ_web",
+      "value": "giá_trị",
+      "value_if_error": "giá_trị_nếu_lỗi",
+      "value_if_false": "giá_trị_nếu_sai",
+      "value_if_na": "giá_trị_nếu_NA",
+      "value_if_true": "giá_trị_nếu_đúng",
+      "values": "các_giá_trị",
+      "vector": "vectơ",
+      "weekend": "cuối_tuần",
+      "when": "thời_điểm",
+      "whole": "số_nguyên",
+      "width": "chiều_rộng",
+      "within_text": "chữ_chứa",
+      "x": "x",
+      "x_range": "vùng_x",
+      "xml": "xml",
+      "xpath": "xpath",
+      "y": "y",
+      "year": "năm",
+      "yield": "lợi_suất",
+      "z": "z"
     }
   },
   "sheetDlg": {
     "ok": "OK",
-    "cancel": "Huỷ",
+    "cancel": "Hủy",
     "yes": "&Có",
     "no": "&Không",
     "pickRange": "Chọn vùng trên trang tính",
@@ -23483,7 +24731,7 @@
         "input": "Thông báo nhập",
         "error": "Cảnh báo lỗi"
       },
-      "criteria": "Điều kiện xác thực",
+      "criteria": "Nội dung được nhập",
       "allow": "Cho &phép:",
       "data": "&Dữ liệu:",
       "kinds": {
@@ -23506,8 +24754,8 @@
         "greaterThanOrEqual": "lớn hơn hoặc bằng",
         "lessThanOrEqual": "nhỏ hơn hoặc bằng"
       },
-      "blank": "&Bỏ qua ô trống",
-      "dropdown": "Danh sách thả &xuống trong ô",
+      "blank": "Cho phép để &trống",
+      "dropdown": "H&iện danh sách ngay trong ô",
       "min": "&Tối thiểu:",
       "max": "Tối đ&a:",
       "value": "&Giá trị:",
@@ -23521,12 +24769,12 @@
       "time": "&Giờ:",
       "length": "Độ &dài:",
       "sourceHint": "Các mục cách nhau bằng “{{sep}}”, hoặc một vùng như =$A$1:$A$5",
-      "same": "Á&p dụng cho mọi ô khác có cùng thiết đặt",
-      "showInput": "&Hiện thông báo khi chọn ô",
+      "same": "Sửa &luôn các ô khác đang có quy tắc này",
+      "showInput": "&Hiện thông báo khi ô được chọn",
       "whenSelected": "Hiện cạnh ô đang chọn:",
       "inputTitle": "&Tiêu đề:",
       "inputText": "&Nội dung thông báo:",
-      "showError": "&Hiện cảnh báo khi nhập dữ liệu không hợp lệ",
+      "showError": "&Cảnh báo khi giá trị nhập trái quy tắc",
       "whenInvalid": "Hiện khi giá trị nhập trái quy tắc:",
       "style": "&Kiểu:",
       "styles": {
@@ -23569,6 +24817,7 @@
       "vietnamese": "Tiếng Việt",
       "english": "Tiếng Anh (Hoa Kỳ)",
       "codes": "Mã định dạng",
+      "delete": "&Xóa",
       "badCode": "Không đọc được mã định dạng này. Hãy đặt chữ trong dấu ngoặc kép và đóng mọi dấu ngoặc.",
       "types": {
         "digit1": "Một chữ số (1/4)",
@@ -23708,7 +24957,8 @@
         "info": "Thông tin",
         "eng": "Kỹ thuật",
         "compat": "Tương thích",
-        "web": "Web"
+        "web": "Web",
+        "user": "Của sổ tính này"
       },
       "argsTitle": "Đối số của hàm",
       "path": "Các hàm bao quanh",
@@ -23731,7 +24981,8 @@
       "required": "bắt buộc",
       "optional": "không bắt buộc",
       "unknown": "Chưa có mô tả cho hàm này.",
-      "badFormula": "Không đọc được công thức. Hãy kiểm tra các đối số bị đánh dấu không hợp lệ."
+      "badFormula": "Không đọc được công thức. Hãy kiểm tra các đối số bị đánh dấu không hợp lệ.",
+      "userText": "Hàm được tạo trong sổ tính này. Ghi chú của tên sẽ hiện ở đây."
     },
     "cf": {
       "menu": "Định dạng có điều kiện",
@@ -23931,7 +25182,6 @@
     },
     "special": {
       "title": "Đi tới đặc biệt",
-      "open": "Đặc biệt…",
       "select": "Chọn",
       "values": "Kết quả thuộc loại",
       "which": "Những ô nào",
@@ -23979,11 +25229,12 @@
         "formats": "Định &dạng",
         "comments": "G&hi chú và bình luận",
         "validation": "&Xác thực dữ liệu",
+        "sourceTheme": "Tất cả th&eo chủ đề nguồn",
         "noBorders": "Tất cả trừ &viền",
         "widths": "Độ &rộng cột",
         "formulasNumbers": "Công thức và định dạng số",
         "valuesNumbers": "Giá trị và định dạng số",
-        "valuesFormats": "Giá trị và mọi định dạng"
+        "mergeRules": "Tất cả, &gộp định dạng có điều kiện"
       },
       "operations": {
         "none": "&Không",
@@ -24097,6 +25348,17 @@
         "number": "Lọc số",
         "date": "Lọc ngày"
       }
+    },
+    "go": {
+      "title": "Đi tới",
+      "list": "Đ&i tới:",
+      "reference": "&Tham chiếu:",
+      "special": "Đặ&c biệt…",
+      "not": {
+        "valid": "Không có ô nào ứng với nội dung này. Hãy nhập địa chỉ như B7, A:A hoặc Sheet2!B5, hoặc một tên của sổ tính.",
+        "hidden": "Các ô này nằm trên trang tính đang ẩn. Hãy hiện trang tính trước.",
+        "cells": "Tên này không ứng với ô nào."
+      }
     }
   },
   "colorPicker": {
@@ -24160,5 +25422,11 @@
     "new": "Mới",
     "current": "Hiện tại",
     "sample": "{{what}}: {{name}} ({{code}})"
+  },
+  "sheetDraw": {
+    "layer": "Vùng vẽ nét mực trên các ô",
+    "shape": "Hình",
+    "noInk": "Trang tính này chưa có nét vẽ nào.",
+    "nothingInLasso": "Không có nét vẽ nào trong vòng chọn."
   }
 }

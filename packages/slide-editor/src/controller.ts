@@ -80,11 +80,42 @@ export class SlideController {
   }
 
   /**
+   * Runs a command that depends on the objects as they are by then: it is made when it is its
+   * turn. Two quick presses of a key that turns an object turn it twice.
+   */
+  runLate(
+    make: (last: SlideEditResult | null) => SlideCommand | null,
+  ): Promise<SlideEditResult | null> {
+    this.sendTyped();
+    return this.enqueue(() => {
+      const cmd = make(this.last) ?? { cmd: 'state' as const };
+      this.repeats.record(cmd);
+      return this.engine.slideCommand(cmd);
+    });
+  }
+
+  /**
    * A query after the queued commands whose answer is not reported as the editor's latest
    * result (it changes nothing; the shape boxes of a hit test in the editor, a dialog's state).
    */
   query(cmd: SlideCommand): Promise<SlideEditResult | null> {
     const p = this.queue.then(() => this.engine.slideCommand(cmd).catch(() => null));
+    this.queue = p;
+    return p;
+  }
+
+  /** Generated texts follow the language of the interface; without a deck only later ones. */
+  setUiLanguage(language: string): Promise<void> {
+    const p = this.queue.then(async () => {
+      try {
+        const r = await this.engine.slideCommand({ cmd: 'setUiLanguage', language });
+        if (!r.dirty.length) return;
+        this.last = r;
+        this.onResult(r);
+      } catch {
+        // No deck is open: there is nothing to draw again.
+      }
+    });
     this.queue = p;
     return p;
   }

@@ -233,6 +233,8 @@ pub struct Layout {
     pub first_data_row: u32,
     /// Body column of the first value column (after the row labels).
     pub first_data_col: u32,
+    /// Tabular form: outer labels stand beside the items on their lines.
+    pub tabular: bool,
     /// Body rows drawn bold (headers, subtotals, grand total).
     pub bold_rows: Vec<u32>,
     /// Body columns holding values: `(col, value index)`.
@@ -412,6 +414,8 @@ pub(crate) struct Engine<'a> {
     cells: Cells,
     row_children: HashMap<Vec<u32>, Vec<u32>>,
     col_children: HashMap<Vec<u32>, Vec<u32>>,
+    /// Collapsed items (`item/@sd`) by cache field.
+    collapsed: HashMap<u32, HashSet<u32>>,
     /// Data model measures (a pivot table over the workbook data model).
     model: Option<&'a dyn MeasureSource>,
 }
@@ -546,6 +550,7 @@ impl<'a> Engine<'a> {
             cells: HashMap::new(),
             row_children: HashMap::new(),
             col_children: HashMap::new(),
+            collapsed: HashMap::new(),
             model,
         })
     }
@@ -1403,6 +1408,39 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// The collapsed items of the fields that have others below them.
+    fn collapsed_items(&self) -> HashMap<u32, HashSet<u32>> {
+        let outer = |axis: &[u32]| axis.split_last().map_or(Vec::new(), |(_, o)| o.to_vec());
+        let mut out = HashMap::new();
+        for f in outer(&self.spec.rows)
+            .into_iter()
+            .chain(outer(&self.spec.cols))
+        {
+            let keys: HashSet<PivotItemKey> = self
+                .spec
+                .field(f)
+                .collapsed
+                .iter()
+                .map(PivotItemKey::of)
+                .collect();
+            if keys.is_empty() {
+                continue;
+            }
+            let items = (0u32..)
+                .zip(self.items(f))
+                .filter(|(_, v)| keys.contains(&PivotItemKey::of(v)))
+                .map(|(i, _)| i)
+                .collect();
+            out.insert(f, items);
+        }
+        out
+    }
+
+    /// Item `x` of the outer field `f` shows only its own line (§18.10.1.45 `item/@sd`).
+    fn closed(&self, f: u32, x: u32) -> bool {
+        self.collapsed.get(&f).is_some_and(|s| s.contains(&x))
+    }
+
     /// Lines of the row axis in display order.
     fn row_lines(&self) -> Vec<Line> {
         let mut out = Vec::new();
@@ -1425,8 +1463,20 @@ impl<'a> Engine<'a> {
                     key: prefix.clone(),
                     values: true,
                 });
+            } else if self.closed(f, x) {
+                // The item's own line with the values of all below it, whatever its subtotals.
+                out.push(Line {
+                    kind: if self.spec.layout == PivotLayout::Tabular {
+                        RowKind::Data
+                    } else {
+                        RowKind::Group
+                    },
+                    key: prefix.clone(),
+                    values: true,
+                });
             } else {
-                let top = opts.subtotal && opts.subtotal_top;
+                // With the values on the rows subtotals follow the group in every form.
+                let top = opts.subtotal && opts.subtotal_top && !self.data_rows();
                 match self.spec.layout {
                     PivotLayout::Tabular => {
                         self.emit_rows(prefix, out);
@@ -1482,7 +1532,7 @@ impl<'a> Engine<'a> {
         let items = self.siblings(Axis::Col, prefix).to_vec();
         for x in items {
             prefix.push(x);
-            if level + 1 == n {
+            if level + 1 == n || self.closed(f, x) {
                 out.push((ColKind::Data, prefix.clone()));
             } else {
                 self.emit_cols(prefix, out);
@@ -1492,6 +1542,17 @@ impl<'a> Engine<'a> {
             }
             prefix.pop();
         }
+    }
+
+    /// Several value fields listed down the rows (`dataOnRows`).
+    fn data_rows(&self) -> bool {
+        self.spec.data_on_rows && self.spec.values.len() > 1
+    }
+
+    /// Subtotal caption of one of several value fields: the item and the value field.
+    fn total_value_caption(&self, f: u32, x: u32, name: &str) -> CellValue {
+        let item = super::value_text(&self.label(f, x));
+        CellValue::Text(format!("{item} {name}"))
     }
 
     /// "<item> Total" caption.
@@ -1537,6 +1598,7 @@ impl<'a> Engine<'a> {
         self.aggregate(&paths, &kept);
         self.row_children = self.children(Axis::Row);
         self.col_children = self.children(Axis::Col);
+        self.collapsed = self.collapsed_items();
         let spec = self.spec;
         let labels = self.labels;
         let k = spec.values.len();
@@ -1545,7 +1607,9 @@ impl<'a> Engine<'a> {
         let compact = spec.layout == PivotLayout::Compact;
         // `dataOnRows` (§18.10.1.73): the values pseudo-field is the innermost
         // row field — every line with values is repeated once per value field.
-        let data_rows = spec.data_on_rows && k > 1;
+        let data_rows = self.data_rows();
+        // Several value columns per column item.
+        let side = k > 1 && !data_rows;
         let names: Vec<String> = spec
             .values
             .iter()
@@ -1558,7 +1622,7 @@ impl<'a> Engine<'a> {
         };
         // Label columns (one more for the value names, except in compact form).
         let lc = if m == 0 {
-            u32::from(n > 0 || data_rows)
+            u32::from((n > 0 && k == 1) || data_rows)
         } else if compact {
             1
         } else {
@@ -1614,9 +1678,11 @@ impl<'a> Engine<'a> {
                 rows.push((line, None, true));
                 continue;
             }
-            let lead = compact && m > 0;
+            let lead = spec.layout != PivotLayout::Tabular
+                && m > 0
+                && matches!(line.kind, RowKind::Data | RowKind::Group);
             if lead {
-                // Compact form: the item line, then the value names below it.
+                // Compact and outline form: the item line, then the value names below it.
                 rows.push((
                     Line {
                         values: false,
@@ -1626,6 +1692,11 @@ impl<'a> Engine<'a> {
                     true,
                 ));
             }
+            // The value lines of a collapsed item look like those of any item.
+            let line = Line {
+                kind: if lead { RowKind::Data } else { line.kind },
+                ..line
+            };
             for vi in 0..k {
                 rows.push((line.clone(), Some(vi), vi == 0 && !lead));
             }
@@ -1670,37 +1741,51 @@ impl<'a> Engine<'a> {
         let field_name = |f: u32| CellValue::Text(self.field_caption(f));
         // Header rows.
         if n > 0 {
-            put(&mut out, 0, 0, CellValue::Text(caption.clone()));
-            let head = if compact {
-                CellValue::Text(labels.col_labels.clone())
+            if k == 1 && m > 0 {
+                put(&mut out, 0, 0, CellValue::Text(caption.clone()));
+            }
+            if compact {
+                put(&mut out, 0, lc, CellValue::Text(labels.col_labels.clone()));
             } else {
-                field_name(spec.cols[0])
-            };
-            put(&mut out, 0, lc, head);
+                // One name per column field, then the values, as far as the report goes.
+                let mut heads: Vec<CellValue> = spec.cols.iter().map(|f| field_name(*f)).collect();
+                if side {
+                    heads.push(CellValue::Text(labels.values.clone()));
+                }
+                for (col, head) in (lc..width).zip(heads) {
+                    put(&mut out, 0, col, head);
+                }
+            }
             let mut prev: Option<&Vec<u32>> = None;
             for (x, (e, vi)) in columns.iter().enumerate() {
                 let col = lc + x as u32;
-                if *vi != 0 {
+                let (kind, key) = &entries[*e];
+                // Each value field has its own total column.
+                if *vi != 0 && *kind == ColKind::Data {
                     continue;
                 }
-                let (kind, key) = &entries[*e];
                 match kind {
                     ColKind::Grand => {
-                        put(
-                            &mut out,
-                            1,
-                            col,
-                            CellValue::Text(labels.grand_total.clone()),
-                        );
+                        let v = if side {
+                            labels.total_of.replace("{value}", &names[*vi])
+                        } else {
+                            labels.grand_total.clone()
+                        };
+                        put(&mut out, 1, col, CellValue::Text(v));
                     }
                     ColKind::Subtotal => {
                         let l = key.len() - 1;
-                        let v = self.total_caption(spec.cols[l], key[l]);
+                        let v = if side {
+                            self.total_value_caption(spec.cols[l], key[l], &names[*vi])
+                        } else {
+                            self.total_caption(spec.cols[l], key[l])
+                        };
                         put(&mut out, 1 + l as u32, col, v);
                     }
                     ColKind::Data => {
-                        for (j, f) in spec.cols.iter().enumerate() {
-                            let first = prev.is_none_or(|p| p[..=j] != key[..=j]);
+                        // A collapsed item has no labels below its own.
+                        for (j, f) in spec.cols.iter().enumerate().take(key.len()) {
+                            let first = prev.is_none_or(|p| p.get(..=j) != key.get(..=j));
                             if first {
                                 put(&mut out, 1 + j as u32, col, self.label(*f, key[j]));
                                 out.label_fields.push((1 + j as u32, col, *f));
@@ -1710,8 +1795,11 @@ impl<'a> Engine<'a> {
                     }
                 }
             }
-            if k > 1 && !data_rows {
-                for (x, (_, vi)) in columns.iter().enumerate() {
+            if side {
+                for (x, (e, vi)) in columns.iter().enumerate() {
+                    if entries[*e].0 != ColKind::Data {
+                        continue;
+                    }
                     put(
                         &mut out,
                         n + 1,
@@ -1748,7 +1836,7 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        if data_rows && !compact {
+        if data_rows && (!compact || m == 0) {
             put(
                 &mut out,
                 hr - 1,
@@ -1756,6 +1844,7 @@ impl<'a> Engine<'a> {
                 CellValue::Text(labels.values.clone()),
             );
         }
+        out.tabular = spec.layout == PivotLayout::Tabular;
         out.bold_rows.extend(0..hr);
         out.row_kinds.extend((0..hr).map(|_| RowKind::Header));
         // Body.
@@ -1775,21 +1864,36 @@ impl<'a> Engine<'a> {
                     out.label_fields.push((row, col, f));
                 }
             };
-            if let Some(vi) = line_vi {
+            // The total lines name the value field in the caption, one line per field.
+            let total = line_vi.filter(|_| matches!(line.kind, RowKind::Subtotal | RowKind::Grand));
+            if let Some(vi) = line_vi.filter(|_| total.is_none()) {
                 // The value field's name in its label column.
-                let (col, indent) = if compact {
-                    (0, if m == 0 { 0 } else { line.key.len() as u32 + 1 })
-                } else {
-                    (lc - 1, 0)
-                };
-                put(&mut out, row, col, CellValue::Text(names[*vi].clone()));
-                if indent > 0 && line.kind != RowKind::Grand {
+                let (col, indent) = if compact { (0, m) } else { (lc - 1, 0) };
+                put(&mut out, row, col, CellValue::Text(names[vi].clone()));
+                if indent > 0 {
                     out.indents.push((row, col, indent));
-                } else if compact && line.kind == RowKind::Grand && m > 0 {
-                    out.indents.push((row, col, 1));
                 }
             }
-            if *first {
+            // Outer labels repeated on a line that does not start its item.
+            let repeat = |out: &mut Layout, levels: usize| {
+                for l in 0..levels {
+                    let f = spec.rows[l];
+                    if !compact && spec.field(f).repeat_labels {
+                        label(out, l, self.label(f, line.key[l]), Some(f));
+                    }
+                }
+            };
+            if let Some(vi) = total {
+                if line.kind == RowKind::Grand {
+                    let v = labels.total_of.replace("{value}", &names[vi]);
+                    label(&mut out, 0, CellValue::Text(v), None);
+                } else {
+                    repeat(&mut out, level);
+                    let v = self.total_value_caption(spec.rows[level], line.key[level], &names[vi]);
+                    label(&mut out, level, v, None);
+                }
+                out.bold_rows.push(row);
+            } else if *first {
                 match line.kind {
                     RowKind::Grand => {
                         label(
@@ -1819,7 +1923,9 @@ impl<'a> Engine<'a> {
                                 let f = spec.rows[l];
                                 let first = line.kind == RowKind::Data
                                     && own_from == 0
-                                    && prev_data.as_ref().is_none_or(|p| p[..=l] != line.key[..=l]);
+                                    && prev_data
+                                        .as_ref()
+                                        .is_none_or(|p| p.get(..=l) != line.key.get(..=l));
                                 if first || spec.field(f).repeat_labels {
                                     label(&mut out, l, self.label(f, line.key[l]), Some(f));
                                 }
@@ -1845,8 +1951,8 @@ impl<'a> Engine<'a> {
                         }
                     }
                 }
-            } else if matches!(line.kind, RowKind::Subtotal | RowKind::Grand) {
-                out.bold_rows.push(row);
+            } else if m > 0 {
+                repeat(&mut out, line.key.len());
             }
             if !line.values {
                 continue;
@@ -1878,12 +1984,11 @@ impl<'a> Engine<'a> {
                 } else {
                     l.key.clone()
                 };
-                if let Some(vi) = vi {
-                    if l.kind == RowKind::Grand {
-                        items = vec![*vi as u32];
-                    } else {
-                        items.push(*vi as u32);
-                    }
+                // A total line names its value field in `i` only.
+                if let Some(vi) = vi.filter(|_| l.kind == RowKind::Data) {
+                    // The levels a collapsed item leaves out keep their places.
+                    items.resize(m as usize, super::drill::NO_ITEM);
+                    items.push(vi as u32);
                 }
                 PivotAxisItem {
                     kind: match l.kind {
@@ -1909,12 +2014,9 @@ impl<'a> Engine<'a> {
                 } else {
                     key.clone()
                 };
-                if k > 1 && !data_rows {
-                    if *kind == ColKind::Grand {
-                        items = vec![*vi as u32];
-                    } else {
-                        items.push(*vi as u32);
-                    }
+                if side && *kind == ColKind::Data {
+                    items.resize(n as usize, super::drill::NO_ITEM);
+                    items.push(*vi as u32);
                 }
                 PivotAxisItem {
                     kind: match kind {

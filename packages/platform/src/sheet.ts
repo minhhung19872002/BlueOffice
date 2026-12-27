@@ -9,6 +9,8 @@ import type { PictureCommand } from './picture';
 import type { SparklineCommand } from './sparkline';
 import type { TableCommand } from './sheetTable';
 import type {
+  EquationInfo,
+  EquationTemplate,
   GlyphOutline,
   PageDisplayList,
   SheetPeer,
@@ -409,7 +411,7 @@ export interface RangeFormat {
   hasRows: boolean;
   hasCols: boolean;
   edges: Record<EdgeName, EdgeLine | null>;
-  normalFont: [string, number];
+  normalFont: [string, number, string?];
   customFormats: string[];
 }
 
@@ -439,6 +441,9 @@ export interface CellFormatState {
   underline: string;
   strike: boolean;
   fontColor: string;
+  /** The colours as a patch takes them: `RRGGBB@index,tint` for one of the theme. */
+  fontColorText?: string;
+  fillColorText?: string;
   fillColor: string;
   hAlign: string;
   vAlign: string;
@@ -572,6 +577,8 @@ export interface SpecialCells {
   ranges: SheetRange[];
   /** More separate ranges than a selection holds. */
   tooMany: boolean;
+  /** Precedents and dependents of another sheet. */
+  sheet?: number;
 }
 
 /** A search with everything the Find dialog offers. `query`: `*`, `?` and `~`. */
@@ -583,6 +590,8 @@ export interface FindSpec {
   byColumns?: boolean;
   /** One sheet; left out: the workbook. */
   sheet?: number | null;
+  /** Only these cells of the sheet; empty: all. */
+  ranges?: SheetRange[];
   /** Formatting the cells must have. */
   format?: StylePatch | null;
 }
@@ -779,6 +788,8 @@ export interface PivotFieldOptions {
   sortBy: number | null;
   /** Hidden item indices. */
   hidden: number[];
+  /** Collapsed item indices; left out in an update, they stay as they are. */
+  collapsed?: number[];
 }
 
 /** ECMA-376 `ST_PivotFilterType` values used by label, value and top-N filters. */
@@ -916,6 +927,8 @@ export interface PivotLabels {
   grandTotal?: string;
   /** Header of the one value column in the classic layout. */
   total?: string;
+  /** Grand total of one of several value fields; `{value}` is replaced by its name. */
+  totalOf?: string;
   values?: string;
   all?: string;
   multiple?: string;
@@ -960,6 +973,11 @@ export interface PivotInfo {
   name: string;
   /** Other pivot tables on the same cache (shared groupings and calculated fields). */
   sharedWith?: { sheet: number; sheetName: string; name: string }[];
+  /**
+   * The + / − buttons in front of the outer items: row, column and the left edge of the button
+   * in points from the edge of the cell where the text starts.
+   */
+  drill?: [number, number, number][];
   /** The value cells of the report (`null` without value fields). */
   dataArea?: SheetRange | null;
   location: SheetRange;
@@ -1008,6 +1026,15 @@ export interface PivotInfo {
   /** Calculated items (`calculatedItems`). */
   calcItems: { field: number; name: string; formula: string }[];
 }
+
+/**
+ * Cells named by a text (`goTo`), or why it names none: `known` = a name nothing has yet,
+ * `valid` = neither cells nor a name, `hidden` = on a hidden sheet, `cells` = a name of
+ * something else.
+ */
+export type SheetTarget =
+  | { sheet: number; ranges: SheetRange[]; not?: undefined }
+  | { not: 'known' | 'valid' | 'hidden' | 'cells' };
 
 export interface CellAt {
   sheet: number;
@@ -1068,6 +1095,10 @@ export interface SheetDrawing {
   turns?: boolean;
   /** A shape that may have text. */
   takesText?: boolean;
+  /** A shape with an equation: a double click edits it. */
+  equation?: boolean;
+  /** Hand drawing. */
+  ink?: boolean;
   /** Sizing from a corner keeps the proportions. */
   lockAspect?: boolean;
   /** Box on the drawn grid in points, when a view was given (`null`: not on it). */
@@ -1085,6 +1116,12 @@ export type SheetObjects = {
 export type SheetShapeAlign =
   'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'distributeH' | 'distributeV';
 
+/** Equations of a shape (`equation`): `null` is one the linear format cannot hold. */
+export interface SheetEquations {
+  items: (EquationInfo | null)[];
+  templates: EquationTemplate[];
+}
+
 /** Text of a shape and how it is drawn (`shapeText`); points. */
 export interface SheetShapeText {
   text: string;
@@ -1101,6 +1138,14 @@ export interface SheetShapeText {
   wrap: boolean;
   /** Degrees. */
   rotation: number;
+}
+
+/** Copied cells as they go to other windows (`data`) and programs (`html`). */
+export interface SheetClipData {
+  data?: string;
+  html?: string;
+  /** Too much of it for more than text, or without its pictures. */
+  left: boolean;
 }
 
 /** A sheet editing command (`bo_engine::sheet::SheetCommand`). */
@@ -1122,6 +1167,8 @@ export type SheetCommand =
   /** Workbook views (SHEET-VIEW-001). */
   | import('./sheetViews').SheetViewCommand
   | import('./sheetLooks').SheetLookCommand
+  /** Hand drawing over the cells (CORE-INK-001). */
+  | import('./sheetInk').SheetInkCommand
   | { cmd: 'presets' }
   /** File › Info document properties (CORE-UI-002) → `DocProperties`. */
   | import('./docProperties').DocPropertiesCommand
@@ -1147,9 +1194,19 @@ export type SheetCommand =
     }
   /**
    * Language of the interface: names of new tables and of their unnamed columns, labels of
-   * reports; `numbers`: the separators and date patterns follow it too.
+   * reports; `numbers`: the separators and date patterns are those of the region, or follow the
+   * language where the host has none; `separators`: the person's own ones instead. Answer:
+   * `{ ok, decimal, system: { decimal, thousands } }`, the decimal separator in use and the
+   * region's separators.
    */
-  | { cmd: 'setUiLanguage'; language: string; numbers?: boolean }
+  | {
+      cmd: 'setUiLanguage';
+      language: string;
+      numbers?: boolean;
+      separators?: { decimal: string; thousands: string };
+    }
+  /** Draws the cells as after `edit` (their look), nothing is changed: `{ shown }`. */
+  | { cmd: 'preview'; edit: SheetCommand | null }
   /** TCVN3 / VNI text → Unicode (legacy Vietnamese fonts); one undo step. */
   | { cmd: 'convertLegacyText' }
   /** Threaded comments of a sheet ([MS-XLSX] threaded comments) → `SheetThreadInfo[]`. */
@@ -1319,6 +1376,8 @@ export type SheetCommand =
       values?: Partial<Record<ValueKind, boolean>>;
       /** Only the cells sharing the rule of the active cell; only direct links. */
       same?: boolean;
+      /** Precedents and dependents: on the sheet the first link leads to. */
+      first?: boolean;
     }
   /** Every cell a search finds → {@link FoundCells}. */
   | { cmd: 'findCells'; spec: FindSpec }
@@ -1381,6 +1440,8 @@ export type SheetCommand =
       items: { code: string; value?: number }[];
     }
   /** Format Cells in one step → `{ ok }`. */
+  /** Own number formats leave the workbook, cells that had one show General. */
+  | { cmd: 'dropNumberFormats'; sheet: number; codes: string[] }
   | {
       cmd: 'setRangeFormat';
       sheet: number;
@@ -1512,6 +1573,27 @@ export type SheetCommand =
   | { cmd: 'pasteShapes'; sheet: number; data: string; at?: [number, number] }
   /** Copies beside the objects, or `by` points away (answer: `SheetObjects`). */
   | ({ cmd: 'duplicateShapes'; sheet: number; by?: [number, number] } & SheetObjects)
+  /** Answer: `SheetEquations`; without `index` the ready-made ones only. */
+  | { cmd: 'equation'; sheet: number; index?: number }
+  /** A text box with an equation at the corner of a cell: `{ index }`. */
+  | {
+      cmd: 'insertEquation';
+      sheet: number;
+      cell: [number, number];
+      text: string;
+      latex?: boolean;
+      /** Name without its number. */
+      name: string;
+    }
+  | {
+      cmd: 'setEquation';
+      sheet: number;
+      index: number;
+      /** Place among the equations of the shape. */
+      item?: number;
+      text: string;
+      latex?: boolean;
+    }
   /** Answer: `SheetShapeText`, `null` for an object without text. */
   | { cmd: 'shapeText'; sheet: number; index: number }
   | { cmd: 'setShapeText'; sheet: number; index: number; text: string }
@@ -1613,8 +1695,19 @@ export type SheetCommand =
       at?: CellAt | null;
     }
   | { cmd: 'names' }
+  /** The fonts the lists offer → {@link FontChoice}s. */
+  | { cmd: 'fontList' }
   | { cmd: 'resolve'; sheet: number; text: string }
-  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean }
+  /** What a text of the name box or of Go To stands for (`SheetTarget`). */
+  | { cmd: 'goTo'; sheet: number; text: string; row: number; col: number }
+  /** `areas`: the other selected ranges, copied as one block with `range`. */
+  | { cmd: 'copy'; sheet: number; range: SheetRange; cut?: boolean; areas?: SheetRange[] }
+  /** The copied cells for other windows and programs, right after `copy`: {@link SheetClipData}. */
+  | { cmd: 'clipData'; name: string; cut?: string }
+  /** Cells another window (`data`) or program (`html`) copied, as the copied ones: `{ taken, cut? }`. */
+  | { cmd: 'takeClip'; data?: string; html?: string; xml?: string; copy?: boolean }
+  /** The cells cut here are in another workbook now: they leave this one, `{ removed }`. */
+  | { cmd: 'cutTaken'; book: string; to: string; row: number; col: number }
   | {
       cmd: 'paste';
       sheet: number;
@@ -1629,8 +1722,22 @@ export type SheetCommand =
       colWidths?: boolean;
       /** Paste without cell borders. */
       noBorders?: boolean;
+      /** The conditional formats of the target stay beside those of the copied cells. */
+      mergeRules?: boolean;
+      /** Pictures, charts and shapes over the copied cells stay behind. */
+      cellsOnly?: boolean;
       /** Paste Special › Operation with the destination cells. */
       operation?: 'none' | 'add' | 'subtract' | 'multiply' | 'divide';
+    }
+  | {
+      /** The copied cells as a picture: `{ index }`, `null` without copied cells. */
+      cmd: 'pastePicture';
+      sheet: number;
+      row: number;
+      col: number;
+      /** The picture shows the cells as they are later too. */
+      linked?: boolean;
+      name?: string;
     }
   | { cmd: 'pageSetup'; sheet: number }
   | { cmd: 'pivotSource'; sheet: number; range: SheetRange }
@@ -1642,6 +1749,8 @@ export type SheetCommand =
       dest?: CellAt | null;
       labels?: PivotLabels;
     } & Partial<PivotAreas>)
+  /** Rows in whole pixels of a screen of `ppp` device pixels a point at 100 % zoom → `{ changed }`. */
+  | { cmd: 'displayScale'; ppp?: number }
   | { cmd: 'pivots'; sheet: number }
   /** Styles of the PivotTable gallery with preview colours → `TableStyleEntry[]`. */
   | { cmd: 'pivotStyles' }
@@ -1889,6 +1998,16 @@ export type SheetCommand =
       col: number;
       /** Base name of the new sheet. */
       name?: string;
+      labels?: PivotLabels;
+    }
+  /** Expand or collapse the outer pivot item with its label in a cell, or a whole `field`. */
+  | {
+      cmd: 'pivotDrill';
+      sheet: number;
+      row: number;
+      col: number;
+      field?: number;
+      state?: 'expand' | 'collapse' | 'toggle';
       labels?: PivotLabels;
     }
   /** Hide items of a pivot field (a report filter: show the others), by item index. */

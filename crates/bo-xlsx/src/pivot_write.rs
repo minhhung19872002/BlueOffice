@@ -9,12 +9,13 @@
 //! the Office 2010 schema (`fillDownLabels`, the newer "show values as"
 //! calculations) are written as `x14` extensions ([MS-XLSX] `CT_PivotFieldExtension`, `CT_DataField` x14).
 
-use crate::pivot::serial_to_iso_in;
+use crate::pivot::{date_field, iso_to_serial_in, serial_to_iso_in};
 use crate::styles::SML_NS;
 use crate::xml::{a, fmt_f64};
 use bo_model::sheet::{
     CellValue, PivotAxisItem, PivotCache, PivotCacheField, PivotFieldFilter, PivotFieldGroup,
     PivotFilterType, PivotGroupBy, PivotItemKey, PivotLayout, PivotShowAs, PivotSort, PivotTable,
+    Stylesheet,
 };
 use bo_opc::xml::escape;
 use std::collections::HashMap;
@@ -87,16 +88,37 @@ fn item_xml(out: &mut String, v: &CellValue, calculated: bool) {
     }
 }
 
-/// Items of a date-grouped base field as dates (`d`, §18.10.1.21); serials are
-/// in the workbook's date system (§18.17.4.1).
-fn as_dates(items: &[CellValue], date1904: bool) -> Vec<CellValue> {
-    items
+/// Items of a date field as dates (`d`, §18.10.1.21); serials are in the workbook's date
+/// system (§18.17.4.1). `None`: not all are dates (or blank) a file can hold. Unless `grouped`,
+/// each must come back as the same number (a file keeps whole seconds), as items are told apart
+/// by their value.
+fn as_dates(items: &[CellValue], date1904: bool, grouped: bool) -> Option<Vec<CellValue>> {
+    // From 1900-03-01, where the two date systems agree, or a time alone.
+    let days = if date1904 {
+        0.0..2_957_004.0
+    } else {
+        61.0..2_958_466.0
+    };
+    let date = |v: &CellValue| match v {
+        CellValue::Number(_) if grouped => true,
+        CellValue::Number(n) => {
+            (days.contains(n) || (0.0..1.0).contains(n))
+                && iso_to_serial_in(&serial_to_iso_in(*n, date1904), date1904) == Some(*n)
+        }
+        CellValue::Date(_) | CellValue::Empty => true,
+        _ => false,
+    };
+    if !items.iter().all(date) && !grouped {
+        return None;
+    }
+    let dates = items
         .iter()
         .map(|v| match v {
             CellValue::Number(n) => CellValue::Date(serial_to_iso_in(*n, date1904)),
             o => o.clone(),
         })
-        .collect()
+        .collect();
+    Some(dates)
 }
 
 /// `sharedItems` (§18.10.1.90) with the type flags of its items.
@@ -140,17 +162,26 @@ fn shared_items_xml(out: &mut String, items: &[CellValue], calculated: &[PivotIt
         a(out, "containsString", "0");
         a(out, "minDate", &min_d);
         a(out, "maxDate", &max_d);
+    } else if dates > 0 {
+        // Dates with other values (written as Excel does): numbers are not mentioned.
+        if !text && !other {
+            if !blank {
+                a(out, "containsSemiMixedTypes", "0");
+            }
+            a(out, "containsString", "0");
+        }
+        a(out, "containsDate", "1");
+        a(out, "containsMixedTypes", "1");
+        a(out, "minDate", &min_d);
+        a(out, "maxDate", &max_d);
     } else if numbers > 0 {
         // Numbers only (plus blanks): not "semi-mixed" unless text is present.
-        if !text && !other && dates == 0 {
+        if !text && !other {
             a(out, "containsSemiMixedTypes", if blank { "1" } else { "0" });
             a(out, "containsString", "0");
         }
-        if text || other || dates > 0 {
+        if text || other {
             a(out, "containsMixedTypes", "1");
-        }
-        if dates > 0 {
-            a(out, "containsDate", "1");
         }
         a(out, "containsNumber", "1");
         if integers {
@@ -158,9 +189,8 @@ fn shared_items_xml(out: &mut String, items: &[CellValue], calculated: &[PivotIt
         }
         a(out, "minValue", &fmt_f64(min));
         a(out, "maxValue", &fmt_f64(max));
-    } else if !text && other {
-        a(out, "containsString", "0");
     }
+    // Logical values and errors count as text here: containsString="0" is refused with them.
     if blank {
         a(out, "containsBlank", "1");
     }
@@ -228,13 +258,6 @@ fn field_group_xml(out: &mut String, g: &PivotFieldGroup, date1904: bool) {
     out.push_str("</fieldGroup>");
 }
 
-/// Whether `f` (at index `i`) is a date-grouped base field.
-fn date_base(f: &PivotCacheField, i: usize) -> bool {
-    f.group.as_ref().is_some_and(|g| {
-        g.base.is_none_or(|b| b as usize == i) && g.range.as_ref().is_some_and(|r| r.dates)
-    })
-}
-
 /// Version of a pivot table and its cache (§18.10.1.67, §18.10.1.73 `createdVersion`): the
 /// desktop spreadsheet drops slicers of a table older than 4 and timelines of one older than 5
 /// without a word.
@@ -243,13 +266,23 @@ pub(crate) const VERSION: &str = "6";
 /// The `pivotCacheDefinition` part; `records_rid` is the relationship id of the
 /// records part. `date1904`: the workbook's date system (`workbookPr/@date1904`),
 /// in which the serials of the cache are counted.
-pub fn cache_definition_xml(cache: &PivotCache, records_rid: &str, date1904: bool) -> String {
+pub fn cache_definition_xml(
+    cache: &PivotCache,
+    records_rid: &str,
+    styles: &Stylesheet,
+    date1904: bool,
+) -> String {
     let mut out = String::from(XML_DECL);
     out.push_str("<pivotCacheDefinition");
     a(&mut out, "xmlns", SML_NS);
     a(&mut out, "xmlns:r", R_NS);
     a(&mut out, "r:id", records_rid);
-    if !cache.model {
+    if cache.model {
+        // §18.10.1.67 enableRefresh: the fields of a data model report are columns of several
+        // tables. Another program knows the one source table only, finds none of the fields
+        // in it and would leave an empty report.
+        a(&mut out, "enableRefresh", "0");
+    } else {
         a(&mut out, "refreshOnLoad", "1");
     }
     a(&mut out, "createdVersion", VERSION);
@@ -288,11 +321,15 @@ pub fn cache_definition_xml(cache: &PivotCache, records_rid: &str, date1904: boo
                 .filter(|c| c.field as usize == i)
                 .map(|c| PivotItemKey::of(&CellValue::Text(c.name.clone())))
                 .collect();
-            if date_base(f, i) {
-                shared_items_xml(&mut out, &as_dates(&f.items, date1904), &calculated);
-            } else {
-                shared_items_xml(&mut out, &f.items, &calculated);
-            }
+            let dates = date_field(styles, f, i).then(|| {
+                as_dates(
+                    &f.items,
+                    date1904,
+                    f.group.as_ref().is_some_and(|g| g.range.is_some()),
+                )
+            });
+            let dates = dates.flatten();
+            shared_items_xml(&mut out, dates.as_ref().unwrap_or(&f.items), &calculated);
         }
         if let Some(g) = &f.group {
             field_group_xml(&mut out, g, date1904);
@@ -581,10 +618,12 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
     if pt.data_on_rows {
         a(&mut out, "dataOnRows", "1");
     }
-    if !pt.row_grand_totals {
+    // The attributes name the line that is shown, not what it totals: the reference writes
+    // rowGrandTotals="0" for no total row, colGrandTotals="0" for no total column.
+    if !pt.col_grand_totals {
         a(&mut out, "rowGrandTotals", "0");
     }
-    if !pt.col_grand_totals {
+    if !pt.row_grand_totals {
         a(&mut out, "colGrandTotals", "0");
     }
     a(&mut out, "updatedVersion", VERSION);
@@ -751,6 +790,8 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
             } else {
                 opts.hidden.iter().map(PivotItemKey::of).collect()
             };
+            let collapsed: Vec<PivotItemKey> =
+                opts.collapsed.iter().map(PivotItemKey::of).collect();
             // Page fields have the default item too: without it the report is "repaired".
             let subtotal = opts.subtotal;
             let n = values.len() + usize::from(subtotal);
@@ -763,10 +804,16 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
                     c.field == i && PivotItemKey::of(&CellValue::Text(c.name.clone())) == key
                 });
                 let f_attr = if calc { " f=\"1\"" } else { "" };
-                if (!shown.is_empty() && !shown.contains(&key)) || hidden.contains(&key) {
-                    let _ = write!(out, "<item h=\"1\"{f_attr} x=\"{x}\"/>");
+                // §18.10.1.45 item/@sd: a collapsed item.
+                let sd = if collapsed.contains(&key) {
+                    " sd=\"0\""
                 } else {
-                    let _ = write!(out, "<item{f_attr} x=\"{x}\"/>");
+                    ""
+                };
+                if (!shown.is_empty() && !shown.contains(&key)) || hidden.contains(&key) {
+                    let _ = write!(out, "<item h=\"1\"{sd}{f_attr} x=\"{x}\"/>");
+                } else {
+                    let _ = write!(out, "<item{sd}{f_attr} x=\"{x}\"/>");
                 }
             }
             if subtotal {
@@ -844,7 +891,11 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
         for d in &pt.values {
             // §18.10.1.21 dataField
             out.push_str("<dataField");
-            if let Some(n) = &d.name {
+            // The reference leaves the header of a calculated field empty when it has no name.
+            let calculated = (cache.fields.get(d.field as usize))
+                .filter(|f| f.formula.is_some())
+                .map(|_| d.caption(cache));
+            if let Some(n) = d.name.as_ref().or(calculated.as_ref()) {
                 a(&mut out, "name", n);
             }
             a(&mut out, "fld", &d.field.to_string());
@@ -915,20 +966,21 @@ pub fn pivot_table_xml(pt: &PivotTable, cache: &PivotCache) -> String {
         }
         out.push_str("</filters>");
     }
-    if !o.alt_text.is_empty() || !o.alt_text_summary.is_empty() {
-        // [MS-XLSX] 2.6.1 x14:pivotTableDefinition alternative text.
-        let _ = write!(
-            out,
-            "<extLst><ext uri=\"{EXT_PIVOT_TABLE}\" xmlns:x14=\"{X14_NS}\"><x14:pivotTableDefinition"
-        );
-        if !o.alt_text.is_empty() {
-            a(&mut out, "altText", &o.alt_text);
-        }
-        if !o.alt_text_summary.is_empty() {
-            a(&mut out, "altTextSummary", &o.alt_text_summary);
-        }
-        out.push_str("/></ext></extLst>");
+    // [MS-XLSX] 2.6.1 x14:pivotTableDefinition: alternative text, and no line for the "Values"
+    // caption. Our reports have none; without the switch the reference adds it on refresh when
+    // several value columns stand side by side, over the cells below.
+    let _ = write!(
+        out,
+        "<extLst><ext uri=\"{EXT_PIVOT_TABLE}\" xmlns:x14=\"{X14_NS}\"><x14:pivotTableDefinition"
+    );
+    if !o.alt_text.is_empty() {
+        a(&mut out, "altText", &o.alt_text);
     }
+    if !o.alt_text_summary.is_empty() {
+        a(&mut out, "altTextSummary", &o.alt_text_summary);
+    }
+    a(&mut out, "hideValuesRow", "1");
+    out.push_str("/></ext></extLst>");
     out.push_str("</pivotTableDefinition>");
     out
 }
@@ -939,4 +991,36 @@ pub fn single_rels_xml(rel_type: &str, target: &str) -> String {
         "{XML_DECL}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{rel_type}\" Target=\"{}\"/></Relationships>",
         escape(target)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // §18.10.1.90 sharedItems: the flags the reference takes for each mix of items.
+    #[test]
+    fn flags_of_mixed_shared_items() {
+        let date = CellValue::Date("2026-01-15T00:00:00".into());
+        let text = CellValue::Text("x".into());
+        let xml = |items: &[CellValue]| {
+            let mut out = String::new();
+            shared_items_xml(&mut out, items, &[]);
+            out[..=out.find('>').unwrap_or(0)].to_owned()
+        };
+        assert_eq!(xml(&[CellValue::Bool(true)]), r#"<sharedItems count="1">"#);
+        assert_eq!(
+            xml(&[date.clone(), text.clone()]),
+            r#"<sharedItems containsDate="1" containsMixedTypes="1" minDate="2026-01-15T00:00:00" maxDate="2026-01-15T00:00:00" count="2">"#
+        );
+        // Numbers beside dates stay numbers.
+        let number = CellValue::Number(7.123_456_789);
+        assert_eq!(
+            xml(&[date.clone(), number.clone()]),
+            r#"<sharedItems containsSemiMixedTypes="0" containsString="0" containsDate="1" containsMixedTypes="1" minDate="2026-01-15T00:00:00" maxDate="2026-01-15T00:00:00" count="2">"#
+        );
+        assert_eq!(
+            xml(&[date, number, text]),
+            r#"<sharedItems containsDate="1" containsMixedTypes="1" minDate="2026-01-15T00:00:00" maxDate="2026-01-15T00:00:00" count="3">"#
+        );
+    }
 }

@@ -160,6 +160,34 @@ impl SheetWindow {
         (x >= right - size - 2.0).then_some((sheet, index, field))
     }
 
+    /// The cell whose + / − button of a pivot item is under (`x`, `y`).
+    pub(super) fn drill_button_at(&self, x: f32, y: f32) -> Option<(u32, u32)> {
+        let (r, c) = self.view.cell_under(x, y)?;
+        let wb = self.view.engine().workbook()?;
+        let ws = wb.sheets.get(self.view.sheet())?;
+        let pt = ws.pivots.iter().find(|p| {
+            let l = p.location;
+            (l.first.row..=l.last.row).contains(&r) && (l.first.col..=l.last.col).contains(&c)
+        })?;
+        let cache = wb.pivot_caches.iter().find(|k| k.cache_id == pt.cache_id)?;
+        let left = bo_sheet::pivot::drill::buttons(pt, cache, usize::MAX)
+            .into_iter()
+            .find(|b| (b.0, b.1) == (r, c))?
+            .2 as f32;
+        let from = self.view.cell_box(r, c)?[0];
+        // The button is 6.6 pt wide; a little beside it counts too.
+        let point = self.scale * self.view.zoom() * 96.0 / 72.0;
+        let at = (x - from) / point;
+        (at >= left - 1.8 && at <= left + 8.4).then_some((r, c))
+    }
+
+    /// Expands or collapses the pivot item labelled at a cell.
+    pub(super) fn drill_press(&mut self, (row, col): (u32, u32)) -> bool {
+        let labels = self.pivot_labels();
+        self.view
+            .run(json!({ "cmd": "pivotDrill", "row": row, "col": col, "labels": labels }))
+    }
+
     fn pivot_info_at(&mut self, sheet: usize, index: usize) -> Option<Value> {
         self.view
             .query(json!({ "cmd": "pivots", "sheet": sheet }))?

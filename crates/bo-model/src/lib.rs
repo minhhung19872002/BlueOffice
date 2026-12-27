@@ -20,6 +20,7 @@ pub mod form;
 pub mod glossary;
 pub mod index;
 pub mod ink;
+pub mod math_settings;
 pub mod mention;
 pub mod ole;
 pub mod picture;
@@ -32,10 +33,12 @@ pub mod sigline;
 pub mod slide;
 pub mod table_style;
 pub mod theme_color;
+pub mod theme_refresh;
 pub mod units;
 pub mod write;
 
 pub use form::{DocProtection, FormField, FormFieldKind};
+pub use math_settings::MathSettings;
 pub use sigline::{SignatureLine, SignedLine};
 pub use theme_color::ThemeColorRef;
 pub use units::{Emu, HalfPoints, Twips};
@@ -44,14 +47,14 @@ pub use write::{
     Borders, Cell, CellMerge, CellPlace, CellProps, CellPropsChange, CellVAlign, Color, ColumnDef,
     Columns, Comment, ContentControl, ControlKind, DocDesign, Document, DropCap, FloatingFrame,
     FrameProps, GridChange, HeaderFooter, HeightRule, HfParts, Hyphenation, Image, Lang, Level,
-    LineNumberRestart, LineNumbering, LineSpacing, NotePos, NoteProps, NoteRestart, Num, NumFormat,
-    NumRef, NumStyleLink, Numbering, ObjectLabel, PageBorder, PageBorderDisplay, PageBorders,
-    PageSetup, ParaProps, ParaPropsChange, Paragraph, Raw, RevMark, RevisionInfo, Row, RowProps,
-    RowPropsChange, Run, RunContent, RunProps, RunPropsChange, Section, SectionBreak,
-    SectionChange, Shape, ShapeArt, ShapeLine, SourcePackage, Style, StyleKind, StyleSheet,
-    TabAlign, TabLeader, TabStop, Table, TableFloat, TableGeometry, TableProps, TablePropsChange,
-    TableView, TableWidth, TextAnchor, TextBoxLink, TextDirection, TextPath, ThemeFonts, Underline,
-    VMerge, VertAlign, Wrap, WrapText,
+    LineNumberRestart, LineNumbering, LineSpacing, LinkExtra, NotePos, NoteProps, NoteRestart, Num,
+    NumFormat, NumRef, NumStyleLink, Numbering, ObjectLabel, PageBorder, PageBorderDisplay,
+    PageBorders, PageSetup, ParaProps, ParaPropsChange, Paragraph, PictureBullet, Raw, RevMark,
+    RevisionInfo, Row, RowProps, RowPropsChange, Run, RunContent, RunProps, RunPropsChange,
+    Section, SectionBreak, SectionChange, Shape, ShapeArt, ShapeLine, SourcePackage, Style,
+    StyleKind, StyleSheet, TabAlign, TabLeader, TabStop, Table, TableFloat, TableGeometry,
+    TableProps, TablePropsChange, TableView, TableWidth, TextAnchor, TextBoxLink, TextDirection,
+    TextPath, ThemeFonts, Underline, VMerge, VertAlign, Wrap, WrapText,
 };
 pub use write::{
     DocGrid, DocGridType, PageFill, PageFillKind, PageNumberFormat, PageVAlign, PagesSettings,

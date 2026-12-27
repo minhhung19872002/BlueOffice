@@ -22,6 +22,7 @@ mod date;
 pub mod dbnum;
 pub mod input;
 mod locale;
+mod region;
 
 pub use builtin::builtin_format;
 pub use date::{
@@ -32,6 +33,7 @@ pub use input::{
     TypedNumber,
 };
 pub use locale::{format_code_from_windows, set_interface_language, Locale};
+pub use region::{region_locale, region_paper, set_region, set_region_paper, Region};
 
 use calendar::Calendar;
 
@@ -698,6 +700,44 @@ impl NumberFormat {
     /// Is this a date/time format (first section)?
     pub fn is_date(&self) -> bool {
         self.sections.first().is_some_and(|s| s.kind == Kind::Date)
+    }
+
+    /// Is this a percentage (first section, §18.8.31 `%`)?
+    #[must_use]
+    pub fn is_percent(&self) -> bool {
+        self.sections
+            .first()
+            .is_some_and(|s| s.kind == Kind::Number && s.toks.contains(&Tok::Percent))
+    }
+
+    /// Does the first section show a part of the day (hours, minutes, seconds)?
+    #[must_use]
+    pub fn has_time(&self) -> bool {
+        self.sections.first().is_some_and(|s| {
+            s.toks.iter().any(|t| {
+                matches!(
+                    t,
+                    Tok::Hour(_)
+                        | Tok::Minute(_)
+                        | Tok::Second(_)
+                        | Tok::SubSec(_)
+                        | Tok::Elapsed(..)
+                )
+            })
+        })
+    }
+
+    /// Does the first section show a part of the date (year, month, day)?
+    #[must_use]
+    pub fn has_day(&self) -> bool {
+        self.sections.first().is_some_and(|s| {
+            s.toks.iter().any(|t| {
+                matches!(
+                    t,
+                    Tok::Year(_) | Tok::Buddhist(_) | Tok::Month(_) | Tok::Day(_) | Tok::Era(_)
+                )
+            })
+        })
     }
 
     /// Format a cell value.

@@ -23,11 +23,17 @@ export interface LeaveDocument {
   save: () => Promise<unknown>;
   /** The changes are given up. */
   discard?: () => Promise<unknown> | void;
+  /** Writes a recovery copy of what is unsaved. */
+  keep?: () => Promise<unknown>;
 }
 
 export interface LeaveTools {
   /** Whether the open document may be replaced; asks when it has unsaved changes. */
   mayLeave: () => Promise<boolean>;
+  /** File › Close: asks, then the shell ends the document. */
+  close: () => Promise<void>;
+  /** The question is open: the document is not saved, whatever its flag says. */
+  asking: boolean;
   /** The question (render it once). */
   dialog: ReactNode;
 }
@@ -58,6 +64,7 @@ export function useLeave(
         idle: () => latest.current.idle?.() ?? Promise.resolve(),
         save: () => latest.current.save(),
         discard: () => latest.current.discard?.(),
+        keep: () => latest.current.keep?.() ?? Promise.resolve(),
         ask: (name) =>
           new Promise<LeaveAnswer>((resolve) => {
             open = (a) => {
@@ -75,8 +82,13 @@ export function useLeave(
       open?.('cancel');
     };
   }, [guard, edits]);
+  const { window: win } = platform;
   return {
     mayLeave: useCallback(() => guard.mayLeave(), [guard]),
+    close: useCallback(async () => {
+      if (await guard.mayLeave()) await win.closeDocument?.();
+    }, [guard, win]),
+    asking: !!question,
     dialog: question && (
       <UnsavedDialog
         labels={{

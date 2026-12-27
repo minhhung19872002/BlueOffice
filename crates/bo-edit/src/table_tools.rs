@@ -35,6 +35,8 @@ pub enum SortKind {
     /// Text in Vietnamese dictionary order.
     #[default]
     Text,
+    /// The same, upper case before lower case of the same word.
+    TextCase,
     /// The first number of the cell.
     Number,
     /// A date written day first (`dd/mm/yyyy`) or ISO (`yyyy-mm-dd`).
@@ -360,6 +362,7 @@ pub(crate) fn parse_date(s: &str) -> Option<(i32, u32, u32)> {
 #[derive(Debug, Clone, PartialEq)]
 enum Value {
     Text(String),
+    TextCase(String),
     Num(f64),
     Date((i32, u32, u32)),
 }
@@ -370,6 +373,7 @@ fn value(text: &str, kind: SortKind) -> Option<Value> {
     }
     match kind {
         SortKind::Text => Some(Value::Text(text.to_owned())),
+        SortKind::TextCase => Some(Value::TextCase(text.to_owned())),
         SortKind::Number => first_number(text).map(Value::Num),
         SortKind::Date => parse_date(text).map(Value::Date),
     }
@@ -378,6 +382,7 @@ fn value(text: &str, kind: SortKind) -> Option<Value> {
 fn cmp_values(a: &Value, b: &Value) -> Ordering {
     match (a, b) {
         (Value::Text(x), Value::Text(y)) => vi_cmp(x, y),
+        (Value::TextCase(x), Value::TextCase(y)) => crate::collate::text_cmp(x, y, false, true),
         (Value::Num(x), Value::Num(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
         (Value::Date(x), Value::Date(y)) => x.cmp(y),
         _ => Ordering::Equal,
@@ -762,6 +767,14 @@ fn split_runs(p: &Paragraph, sep: &str) -> Vec<Vec<Run>> {
         flush(&mut cur, &mut cells, false);
     }
     cells
+}
+
+/// Write the usual side margins (§17.4.42 tblCellMar, 0.075") into a new table of a document
+/// without a default table style: desktop word processors take no margin there as zero.
+pub(crate) fn keep_cell_margins(styles: &bo_model::StyleSheet, t: &mut Table) {
+    if styles.default_of(bo_model::StyleKind::Table).is_none() {
+        t.props.cell_margin.get_or_insert((Twips(108), Twips(108)));
+    }
 }
 
 /// A table made of `paras`: one row per paragraph with cells split at `sep`, or with

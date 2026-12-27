@@ -3,7 +3,7 @@
 //! about 100 ms. The view asks for the pictures of the page it will need next and draws that
 //! page once they are ready.
 use crate::color::ColorSpace;
-use crate::image::{self, Image, Params};
+use crate::image::{self, Cut, Params};
 use crate::store::Document;
 use crate::{inherited, page_content, resolve, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
@@ -17,7 +17,7 @@ const MOST: usize = 3;
 const MOST_PARTS: usize = 64;
 
 /// A picture being decoded.
-pub(crate) type Pending = JoinHandle<Option<Image>>;
+pub(crate) type Pending = JoinHandle<Option<Cut>>;
 
 /// Entries of an image dictionary that decoding does not read (the colour space is resolved by
 /// the caller).
@@ -63,13 +63,13 @@ fn alone(doc: &Document, s: &Stream) -> Option<(lopdf::Document, Stream)> {
             return None;
         }
         let o = match doc.get_object(id).ok()? {
-            Object::Stream(s) => Object::Stream(without_unread(s)),
+            Object::Stream(s) => Object::Stream(doc.whole_stream(&without_unread(s)).ok()?),
             o => o.clone(),
         };
         references(&o, &mut todo);
         out.objects.insert(id, o);
     }
-    Some((out, own))
+    Some((out, doc.whole_stream(&own).ok()?))
 }
 
 /// Whether the page content draws the XObject `name` (`/name Do`).
@@ -136,19 +136,27 @@ fn large(doc: &Document, page: &Dictionary) -> Vec<Large> {
 }
 
 impl PdfDocument {
-    /// Decode the large pictures of page `index` ahead; `true` while one is not ready. Rendering
-    /// the page takes what is ready and waits for the rest.
-    pub fn pictures_pending(&mut self, index: usize) -> bool {
+    /// Decode the large pictures of page `index` ahead, to be drawn at `scale` device pixels per
+    /// point (0: at full size); `true` while one is not ready. Rendering the page takes what is
+    /// ready and waits for the rest.
+    pub fn pictures_pending(&mut self, index: usize, scale: f32) -> bool {
         let Some(info) = self.pages.get(index) else {
             return false;
         };
+        // A scan fills its page.
+        let (w, h) = if info.rotate % 180 == 0 {
+            (info.width, info.height)
+        } else {
+            (info.height, info.width)
+        };
+        let want = (scale > 0.0).then_some((w * scale, h * scale));
         let doc = &self.doc;
         let Ok(page) = doc.get_dictionary(info.id) else {
             return false;
         };
         let images = &mut self.images;
         let mut list = large(doc, page);
-        list.retain(|l| !images.has(&l.key));
+        list.retain(|l| !images.has(&l.key, want));
         let known =
             |p: &std::collections::HashMap<String, Pending>, l: &Large| p.contains_key(&l.key);
         if list.iter().any(|l| !known(&images.pending, l)) {
@@ -166,7 +174,7 @@ impl PdfDocument {
                 if images.pending.len() >= MOST {
                     return true;
                 }
-                let Some(h) = start(doc, l.id, l.space) else {
+                let Some(h) = start(doc, l.id, l.space, want) else {
                     continue;
                 };
                 images.pending.insert(l.key.clone(), h);
@@ -184,7 +192,12 @@ impl PdfDocument {
 }
 
 /// Start decoding; `None` where threads are not available (the page decodes it then).
-fn start(doc: &Document, id: ObjectId, space: Option<ColorSpace>) -> Option<Pending> {
+fn start(
+    doc: &Document,
+    id: ObjectId,
+    space: Option<ColorSpace>,
+    want: Option<(f32, f32)>,
+) -> Option<Pending> {
     let Ok(Object::Stream(s)) = doc.get_object(id) else {
         return None;
     };
@@ -199,6 +212,7 @@ fn start(doc: &Document, id: ObjectId, space: Option<ColorSpace>) -> Option<Pend
                 space,
                 fill: [0.0; 3],
             })
+            .map(|i| Cut::new(i, want))
         })
         .ok()
 }

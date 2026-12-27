@@ -20,6 +20,8 @@ pub struct FaceInfo {
     pub italic: bool,
     /// Font units per em.
     pub units_per_em: u16,
+    /// `OS/2.xAvgCharWidth`: mean width of the characters (0 without an `OS/2` table).
+    pub avg_width: u16,
     /// Ascender (positive, above the baseline).
     pub ascender: i16,
     /// Descender (negative, below the baseline).
@@ -323,6 +325,7 @@ impl FontManager {
                 bold: face.is_bold() || face.weight().to_number() >= 600,
                 italic: face.is_italic() || face.is_oblique(),
                 units_per_em: face.units_per_em(),
+                avg_width: os2_u16(&face, 2),
                 ascender: face.ascender(),
                 descender: face.descender(),
                 line_gap: face.line_gap(),
@@ -930,7 +933,8 @@ fn append_item(
 
 /// Text only in Latin, Greek, Cyrillic, their combining marks and common punctuation /
 /// symbols (no script that needs `ccmp` to be drawn).
-fn is_simple_script(text: &str) -> bool {
+#[must_use]
+pub fn is_simple_script(text: &str) -> bool {
     text.chars().all(|c| {
         matches!(c as u32,
             0..=0x058F | 0x1D00..=0x1EFF | 0x2000..=0x20CF | 0x2100..=0x2BFF | 0x2C60..=0x2C7F

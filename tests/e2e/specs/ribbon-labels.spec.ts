@@ -149,7 +149,7 @@ test('Home paragraph sort, shading and borders change the document', async ({ pa
   await page.getByTestId('paragraph-shading').click();
   await page.locator('[data-color]:not([data-color="auto"])').first().click();
   await page.getByTestId('paragraph-borders').click();
-  await expect(page.locator('[data-border]')).toHaveCount(10);
+  await expect(page.locator('[data-border]')).toHaveCount(16);
   await page.locator('[data-border="outside"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   const marks = page.locator('[data-command="view.formattingMarks"]').first();
@@ -424,7 +424,7 @@ test('Borders and Shading dialog sets paragraph borders and fill', async ({ page
   await expect(dialog.getByTestId('pb-setting-custom')).toBeChecked();
   await expect(dialog.getByTestId('pb-preview')).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
   await dialog.getByTestId('pb-tab-shading').click();
-  await pickColor(dialog, 'pb-fill', 'EBD86A');
+  await pickColor(dialog, 'pb-fill', 'FFFF00');
   await dialog.getByTestId('paragraph-borders-ok').click();
   await expect(dialog).toHaveCount(0);
   await expect(undo).toHaveAttribute('aria-disabled', 'false');
@@ -454,12 +454,12 @@ test('Borders and Shading starts from the paragraph and sends only what changed'
   // No border yet: None.
   await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
   await dialog.getByTestId('pb-tab-shading').click();
-  await pickColor(dialog, 'pb-fill', 'EBD86A');
+  await pickColor(dialog, 'pb-fill', 'FFFF00');
   await dialog.getByTestId('paragraph-borders-ok').click();
   dialog = await open();
   await expect(dialog.getByTestId('pb-setting-none')).toBeChecked();
   await dialog.getByTestId('pb-tab-shading').click();
-  await expect(dialog.getByTestId('pb-fill')).toHaveAttribute('data-value', 'EBD86A');
+  await expect(dialog.getByTestId('pb-fill')).toHaveAttribute('data-value', 'FFFF00');
   // A double box is shown as such next time.
   await dialog.getByTestId('pb-tab-borders').click();
   await dialog.getByTestId('pb-setting-box').check();
@@ -482,7 +482,7 @@ test('Underline styles menu applies a double underline and removes it', async ({
   const underline = page.locator('[data-command="format.underline"]').first();
   await expect(underline).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('underline-styles').first().click();
-  await expect(page.locator('[data-underline]')).toHaveCount(9);
+  await expect(page.locator('[data-underline]')).toHaveCount(10);
   await page.locator('[data-underline="double"]').click();
   await expect(underline).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('underline-styles').first().click();
@@ -504,12 +504,13 @@ test('Text effects menu applies a preset and clears it', async ({ page }) => {
   const canvas = page.locator('canvas').first();
   const plain = await canvas.screenshot();
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="preset-glowGold"]').click();
+  await page.locator('[data-choice="look-blueGoldGlow"]').click();
   await expect.poll(async () => (await canvas.screenshot()).equals(plain)).toBe(false);
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="ligatures-all"]').click();
+  await page.locator('[data-part="ligatures"]').click();
+  await page.locator('[data-choice="ligatures-all"]').click();
   await page.getByTestId('text-effects').click();
-  await page.locator('[data-effect="preset-clear"]').click();
+  await page.locator('[data-choice="clear-all"]').click();
   await expect(page.locator('[role="menu"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -744,8 +745,7 @@ test('Underline color underlines the selection in a colour', async ({ page }) =>
   await page.keyboard.insertText('Coloured line');
   await page.keyboard.press('Control+a');
   await page.getByTestId('underline-styles').click();
-  await expect(page.locator('[data-underline-color]')).toHaveCount(9);
-  await page.locator('[data-underline-color="red"]').click();
+  await page.getByTestId('underline-color-palette').locator('[data-color="FF0000"]').click();
   await expect(page.locator('[data-command="format.underline"]').first()).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -879,7 +879,7 @@ test('Table styles and style options restyle the table', async ({ page }) => {
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table-styles').click();
-  await expect(page.locator('[data-table-look]')).toHaveCount(8);
+  await expect(page.locator('[data-table-look]')).toHaveCount(64);
   await expect(page.locator('[data-table-look]').first()).toHaveAttribute(
     'data-table-look',
     'grid',
@@ -911,14 +911,14 @@ test('Table border pen draws the border presets', async ({ page }) => {
   await page.getByTestId('table-pen-size').click();
   await page.getByTestId('table-pen-size-panel').locator('[data-choice="12"]').click();
   await page.getByTestId('table-pen-color').click();
-  await page.getByTestId('table-pen-color-panel').locator('[data-color="C62828"]').click();
+  await page.getByTestId('table-pen-color-panel').locator('[data-color="C00000"]').click();
   const canvas = page.locator('canvas').first();
   // The caret is hidden (not masked): a mask would move with it.
   await page.addStyleTag({ content: STILL });
   const shot = () => canvas.screenshot();
   const before = await shot();
   await page.getByTestId('table.bordersMenu-menu').click();
-  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(10);
+  await expect(page.locator('[role="dialog"] [data-command^="table.borders."]')).toHaveCount(12);
   await page.locator('[data-command="table.borders.outside"]').click();
   await expect.poll(async () => (await shot()).equals(before)).toBe(false);
   await page.screenshot({ path: 'test-results/table-pen.png' });
@@ -1165,6 +1165,7 @@ test('Recover unsaved documents opens the autosaved copy', async ({ page, contex
   const recover = async () => {
     await page.getByTestId('file-tab').click();
     await page.locator('[data-testid="backstage"] [data-section="info"]').click();
+    await page.getByTestId('info-manage').click();
     await page.locator('[data-testid="backstage"] [data-command="file.recoverUnsaved"]').click();
   };
   await recover();
@@ -1684,7 +1685,8 @@ test('Remove TOC and delete all comments', async ({ page }) => {
   // Table of contents in, then out.
   await page.getByRole('tab', { name: 'References', exact: true }).click();
   await page.keyboard.press('Control+Home');
-  await page.locator('[data-command="references.insertToc"]').first().click();
+  await openDocMenu(page, 'references.insertToc', 'toc');
+  await page.locator('[data-toc-design="dotted"]').click();
   await page.getByRole('tab', { name: 'View', exact: true }).click();
   await page.locator('[data-command="view.focusedReader"]').first().click();
   const reader = page.getByTestId('reader-text');
@@ -1974,7 +1976,7 @@ test('Shape format fills, outlines and changes the shape', async ({ page }) => {
   };
   await changes(async () => {
     await page.getByTestId('shape.fill-menu').click();
-    await page.locator('[data-color="C62828"]').first().click();
+    await page.locator('[data-color="C00000"]').first().click();
   });
   await changes(async () => {
     await page.getByTestId('shape.outline-menu').click();

@@ -256,7 +256,12 @@
 }
 /* Names of two or more words: the arrow below, or on the desktop at the end of the second line. */
 .twoLineName {
+  min-width: 48px;
   text-align: center;
+}
+/* A long word (Recommended Charts) widens its button instead of reaching over the next one. */
+.button:has(> .twoLineName) {
+  min-width: min-content;
 }
 .twoLineName .nameArrow {
   display: block;
@@ -303,6 +308,13 @@
   opacity: 0.4;
   cursor: default;
 }
+/* Between the groups of a menu; the lines start after the icons, as in desktop menus. */
+.menuSeparator {
+  height: 1px;
+  margin: 3px 0 3px 8px;
+  background: var(--bo-border);
+}
+
 .menuHeading {
   padding: 4px 8px 2px;
   font-size: 11px;

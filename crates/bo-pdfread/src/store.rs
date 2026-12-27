@@ -15,10 +15,13 @@
 //! cross-reference information cannot be read are loaded in full at open.
 use crate::crypt;
 use crate::lexer::{Lexer, Tok};
+use crate::source::Bytes;
 use lopdf::encryption::decrypt_object;
 use lopdf::xref::{Xref, XrefEntry, XrefType};
 use lopdf::{Dictionary, EncryptionState, Object, ObjectId, Stream};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -40,6 +43,25 @@ const MAX_REPEATED: usize = 50_000;
 /// Most bytes of object streams unpacked for one file.
 pub(crate) const MAX_UNPACKED: usize = 1 << 30;
 
+/// Streams from this size on stay in a file that is read piece by piece ([`Document::data`]).
+const LARGE: usize = 64 * 1024;
+/// First piece of such a file read for an object.
+const PIECE: usize = 16 * 1024;
+
+/// Set in the `start_position` of a stream whose data was left in the file; the rest of it is
+/// where the data starts.
+const LEFT: usize = 1 << (usize::BITS - 1);
+
+/// Whether `o` is a stream whose data was left in the file; it cannot be written like that.
+pub(crate) fn unread_data(o: &Object) -> bool {
+    matches!(o, Object::Stream(s) if is_left(s))
+}
+
+/// Whether the data of `s` is not in it.
+fn is_left(s: &Stream) -> bool {
+    s.content.is_empty() && s.start_position.is_some_and(|p| p & LEFT != 0)
+}
+
 type Res<T> = lopdf::Result<T>;
 
 /// A PDF document whose objects load on demand (see the module documentation).
@@ -52,6 +74,9 @@ pub(crate) struct Document {
     pub(crate) fields: Mutex<Option<Arc<crate::forms::FieldList>>>,
     /// The on-demand reader; `None` once the full document replaced it for writing.
     lazy: Option<Arc<Lazy>>,
+    /// The reader of a large file after the first edit: a stream copied before it may have left
+    /// its data there.
+    origin: Option<Arc<Lazy>>,
 }
 
 /// How [`Document::open_lazy`] went.
@@ -66,8 +91,17 @@ pub(crate) enum Opened {
 /// The whole document, and the objects of the file that are missing from it.
 type Whole = (lopdf::Document, Vec<ObjectId>);
 
+/// Where the data of a stream that was left in the file is.
+#[derive(Clone)]
+struct Left {
+    range: Range<usize>,
+    id: ObjectId,
+}
+
 struct Lazy {
-    bytes: Arc<Vec<u8>>,
+    bytes: Bytes,
+    /// Streams left in the file, by their `start_position`.
+    left: Mutex<HashMap<usize, Left>>,
     /// The key of an encrypted file, and its encryption dictionary.
     lock: Option<(EncryptionState, ObjectId)>,
     /// Where `%PDF-` starts (offsets in the file count from there, as lopdf).
@@ -75,6 +109,8 @@ struct Lazy {
     version: String,
     trailer: Dictionary,
     xref: Xref,
+    /// Object streams whose number a later section of the file gave to something else.
+    replaced: Vec<u32>,
     /// Parsed objects by object number, with the id their header gave.
     slots: Vec<OnceLock<Option<(ObjectId, Object)>>>,
     /// Decoded object streams by container object number.
@@ -92,6 +128,7 @@ impl Clone for Document {
         match self.full.get() {
             Some(d) => Self {
                 unread: self.unread.clone(),
+                origin: self.origin.clone().or_else(|| self.lazy.clone()),
                 ..Self::from(d.clone())
             },
             None => Self {
@@ -99,6 +136,7 @@ impl Clone for Document {
                 unread: OnceLock::new(),
                 fields: Mutex::default(),
                 lazy: self.lazy.clone(),
+                origin: None,
             },
         }
     }
@@ -119,6 +157,7 @@ impl From<lopdf::Document> for Document {
             unread: OnceLock::new(),
             fields: Mutex::default(),
             lazy: None,
+            origin: None,
         }
     }
 }
@@ -138,7 +177,10 @@ impl std::ops::DerefMut for Document {
             let _ = self.full.set(d);
         }
         // Edits change objects: the on-demand reader of the original bytes is stale from now.
-        self.lazy = None;
+        if let Some(l) = self.lazy.take() {
+            // Files in memory leave nothing behind.
+            self.origin = matches!(l.bytes, Bytes::Pieces(_)).then_some(l);
+        }
         *self
             .fields
             .get_mut()
@@ -153,7 +195,7 @@ impl std::ops::DerefMut for Document {
 impl Document {
     /// Read the cross-reference information of `bytes[base..]` (from `%PDF-`), and find the key
     /// of an encrypted file with `password`.
-    pub(crate) fn open_lazy(bytes: &Arc<Vec<u8>>, base: usize, password: &str) -> Opened {
+    pub(crate) fn open_lazy(bytes: &Bytes, base: usize, password: &str) -> Opened {
         let Some(mut lazy) = Lazy::open(bytes, base) else {
             return Opened::Whole;
         };
@@ -169,7 +211,40 @@ impl Document {
             unread: OnceLock::new(),
             fields: Mutex::default(),
             lazy: Some(Arc::new(lazy)),
+            origin: None,
         }))
+    }
+
+    /// The encryption dictionary of a file, whose key is not known yet.
+    pub(crate) fn encryption_of(bytes: &Bytes, base: usize) -> Option<Dictionary> {
+        Lazy::open(bytes, base)?.encryption()
+    }
+
+    /// [`Document::open_lazy`] for a file just made, whose key is known.
+    pub(crate) fn open_known(
+        bytes: &Bytes,
+        base: usize,
+        state: Option<EncryptionState>,
+    ) -> Option<Self> {
+        let mut lazy = Lazy::open(bytes, base)?;
+        if let Ok(e) = lazy.trailer.get(b"Encrypt") {
+            // One written into the trailer has no number.
+            lazy.lock = Some((state?, e.as_reference().unwrap_or_default()));
+        }
+        Some(Self {
+            full: OnceLock::new(),
+            unread: OnceLock::new(),
+            fields: Mutex::default(),
+            lazy: Some(Arc::new(lazy)),
+            origin: None,
+        })
+    }
+
+    /// Whether objects of the file are lost because the object stream they are in was replaced
+    /// by another object in a later save.
+    pub(crate) fn torn(&self) -> bool {
+        (self.lazy.as_deref())
+            .is_some_and(|l| l.replaced.iter().any(|&n| l.container(n, 0).is_none()))
     }
 
     /// Whether the whole document has been loaded.
@@ -220,12 +295,78 @@ impl Document {
         let Some(l) = self.lazy.as_ref().filter(|_| !self.is_materialized()) else {
             return;
         };
+        // Not a large file: most are never edited.
+        if l.bytes.memory().is_none() {
+            return;
+        }
         let Ok(mut w) = l.warm.lock() else { return };
         if w.is_none() {
             let l = Arc::clone(l);
             let b = std::thread::Builder::new().name("pdf-load".into());
             *w = b.spawn(move || l.whole()).ok();
         }
+    }
+
+    /// The data of stream `s` as it stands in the file, decrypted. Large streams of a large
+    /// file are not in `s.content`: everything that reads objects on demand asks here.
+    pub(crate) fn data<'a>(&'a self, s: &'a Stream) -> Result<Cow<'a, [u8]>, String> {
+        if !is_left(s) {
+            return Ok(Cow::Borrowed(&s.content));
+        }
+        // Never an empty stream in place of one that is not at hand.
+        let l = self.reader().ok_or("the stream was not read")?;
+        l.fetch(s).map(Cow::Owned)
+    }
+
+    fn reader(&self) -> Option<&Lazy> {
+        self.lazy.as_deref().or(self.origin.as_deref())
+    }
+
+    /// The bytes a stream left in the file has there, to be copied into a new file as object
+    /// `id`: an encrypted one only when it is written with the same key (`state`) and number.
+    pub(crate) fn as_it_stands(
+        &self,
+        s: &Stream,
+        id: ObjectId,
+        state: Option<&EncryptionState>,
+    ) -> Option<(&Bytes, Range<usize>)> {
+        let l = self.reader().filter(|_| is_left(s))?;
+        let left = l.left_of(s)?;
+        let same = match (&l.lock, state) {
+            (None, None) => true,
+            (Some((own, _)), Some(new)) => {
+                left.id == id
+                    && own.file_encryption_key() == new.file_encryption_key()
+                    && crate::pubkey36::dictionary(own).ok()?
+                        == crate::pubkey36::dictionary(new).ok()?
+            }
+            _ => false,
+        };
+        same.then_some((&l.bytes, left.range))
+    }
+
+    /// `o` with its data, when that was left in the file.
+    pub(crate) fn whole_object<'a>(&self, o: &'a Object) -> Result<Cow<'a, Object>, String> {
+        match o {
+            Object::Stream(s) if is_left(s) => {
+                Ok(Cow::Owned(Object::Stream(self.whole_stream(s)?)))
+            }
+            o => Ok(Cow::Borrowed(o)),
+        }
+    }
+
+    /// Size of what [`Self::data`] gives, without reading it (a little more for encrypted data).
+    pub(crate) fn data_len(&self, s: &Stream) -> usize {
+        let left = is_left(s).then(|| self.reader()?.left_of(s)).flatten();
+        left.map_or(s.content.len(), |l| l.range.len())
+    }
+
+    /// A copy of `s` that has its data, for another document.
+    pub(crate) fn whole_stream(&self, s: &Stream) -> Result<Stream, String> {
+        if !is_left(s) {
+            return Ok(s.clone());
+        }
+        Ok(Stream::new(s.dict.clone(), self.data(s)?.into_owned()))
     }
 
     /// The trailer dictionary (the newest one).
@@ -367,9 +508,11 @@ impl Lazy {
         if unread.is_empty() && missing.len() <= all / 50 {
             return (own, unread);
         }
+        let buf = self.bytes.whole().ok();
+        let buf = buf.and_then(|b| b.get(self.base..)).unwrap_or_default();
         let other = match &self.lock {
-            Some((state, _)) => crypt::load_with(self.buf(), state.clone()).ok(),
-            None => load_whole(self.buf()).ok(),
+            Some((state, _)) => crypt::load_with(buf, state.clone()).ok(),
+            None => load_whole(buf).ok(),
         };
         if let Some(mut other) = other {
             for id in &missing {
@@ -407,21 +550,77 @@ impl Lazy {
         missing.iter().copied().filter(|id| here(id)).collect()
     }
 
-    fn buf(&self) -> &[u8] {
-        self.bytes.get(self.base..).unwrap_or_default()
+    /// At most `n` bytes at `at` (counted from `%PDF-`), and whether the file ends there.
+    fn window(&self, at: usize, n: usize) -> Option<(Cow<'_, [u8]>, bool)> {
+        let at = self.base.checked_add(at)?;
+        if at > self.bytes.len() {
+            return None;
+        }
+        let w = self.bytes.window(at, n).ok()?;
+        let end = at + w.len() == self.bytes.len();
+        Some((w, end))
     }
 
-    fn open(bytes: &Arc<Vec<u8>>, base: usize) -> Option<Self> {
-        let buf = bytes.get(base..)?;
-        let version = header_version(buf)?;
-        let start = startxref(buf)?;
+    /// What `read` makes of the bytes at `at`. It says how far it looked: when that was to the
+    /// end of the piece read, it gets a longer one.
+    fn read_on<T>(&self, at: usize, read: impl Fn(&[u8]) -> (Option<T>, usize)) -> Option<T> {
+        let mut n = PIECE;
+        loop {
+            let (w, end) = self.window(at, n)?;
+            let (v, seen) = read(&w);
+            // The word after the last one was looked at too.
+            if end || seen + 64 < w.len() {
+                return v;
+            }
+            n = n.checked_mul(4)?;
+        }
+    }
+
+    fn left_of(&self, s: &Stream) -> Option<Left> {
+        let at = s.start_position? & !LEFT;
+        let left = self.left.lock();
+        let left = left.unwrap_or_else(std::sync::PoisonError::into_inner);
+        left.get(&at).cloned()
+    }
+
+    /// The data of a stream left in the file.
+    fn fetch(&self, s: &Stream) -> Result<Vec<u8>, String> {
+        let l = self.left_of(s).ok_or("the stream was not read")?;
+        let data = self.bytes.get(l.range)?.into_owned();
+        let Some((state, _)) = self.lock.as_ref().filter(|k| k.1 != l.id) else {
+            return Ok(data);
+        };
+        // Names say how it is encrypted; the strings were decrypted before.
+        let mut d = Dictionary::new();
+        for k in [&b"Type"[..], b"Filter", b"DecodeParms"] {
+            if let Ok(o) = s.dict.get(k) {
+                d.set(k, o.clone());
+            }
+        }
+        let mut o = Object::Stream(Stream::new(d, data));
+        let _ = decrypt_object(state, l.id, &mut o);
+        match o {
+            Object::Stream(s) => Ok(s.content),
+            _ => Ok(Vec::new()),
+        }
+    }
+
+    fn open(bytes: &Bytes, base: usize) -> Option<Self> {
+        let version = header_version(&bytes.window(base, 64).ok()?)?;
+        let from = bytes.len().saturating_sub(1024).max(base);
+        let start = startxref(&bytes.window(from, 1024).ok()?)?;
+        if start >= bytes.len() - base {
+            return None;
+        }
         let mut me = Self {
             bytes: bytes.clone(),
+            left: Mutex::default(),
             lock: None,
             base,
             version,
             trailer: Dictionary::new(),
             xref: Xref::new(0, XrefType::CrossReferenceTable),
+            replaced: Vec::new(),
             slots: Vec::new(),
             containers: Mutex::new(HashMap::new()),
             unpacked: AtomicUsize::new(0),
@@ -452,6 +651,15 @@ impl Lazy {
                 break;
             }
             let (x, t) = me.section(at)?;
+            for (n, e) in &x.entries {
+                let XrefEntry::Compressed { container, .. } = *e else {
+                    continue;
+                };
+                let newer = merged.get(*n).is_none() && merged.get(container).is_some();
+                if newer && me.replaced.last() != Some(&container) {
+                    me.replaced.push(container);
+                }
+            }
             merged.merge(x);
             pending.extend(t.get(b"XRefStm").and_then(Object::as_i64));
             prev = t.get(b"Prev").and_then(Object::as_i64).ok();
@@ -467,10 +675,23 @@ impl Lazy {
         Some(me)
     }
 
+    /// The encryption dictionary, without references.
+    fn encryption(&self) -> Option<Dictionary> {
+        let get = |r: ObjectId| self.get(r, 0);
+        let e = self.trailer.get(b"Encrypt").ok()?;
+        match crate::pubkey36::inlined(e, &get, 0) {
+            Object::Dictionary(d) => Some(d),
+            _ => None,
+        }
+    }
+
     /// The key `password` gives (`None`: a dictionary written into the trailer, or none).
     fn unlock(&self, password: &str) -> Option<Result<(EncryptionState, ObjectId), String>> {
         let id = self.trailer.get(b"Encrypt").and_then(Object::as_reference);
         let id = id.ok()?;
+        if let Some(d) = self.encryption().filter(crate::pubkey36::is_ours) {
+            return Some(crate::pubkey36::unlock(&d, password).map(|s| (s, id)));
+        }
         let mut d = lopdf::Document::new();
         d.trailer = self.trailer.clone();
         if let Ok(Object::Reference(r)) = self.trailer.get(b"ID") {
@@ -482,12 +703,19 @@ impl Lazy {
 
     /// One cross-reference section at `at`: a table with its trailer, or a stream.
     fn section(&self, at: usize) -> Option<(Xref, Dictionary)> {
-        let buf = self.buf();
-        let mut lx = Lexer::at(buf, at);
-        lx.skip_white();
-        if buf.get(lx.pos()..)?.starts_with(b"xref") {
+        // `Some(None)`: no table here.
+        let read = |buf: &[u8]| {
+            let mut lx = Lexer::new(buf);
+            lx.skip_white();
+            if !buf.get(lx.pos()..).is_some_and(|b| b.starts_with(b"xref")) {
+                return (Some(None), lx.pos());
+            }
             lx.seek(lx.pos() + 4);
-            return table(&mut lx);
+            let t = table(&mut lx).map(Some);
+            (t, lx.pos())
+        };
+        if let Some(t) = self.read_on(at, read)? {
+            return Some(t);
         }
         let (_, obj) = self.parse_at(at, 0)?;
         match obj {
@@ -503,7 +731,7 @@ impl Lazy {
             if chain > MAX_CHAIN {
                 return None;
             }
-            let v = self.load(id.0, chain);
+            let v = self.load(id.0, chain, true);
             let _ = slot.set(v);
         }
         match slot.get()? {
@@ -512,19 +740,33 @@ impl Lazy {
         }
     }
 
-    fn load(&self, n: u32, chain: u32) -> Option<(ObjectId, Object)> {
+    /// Object number `n`; `leave`: large streams stay in the file.
+    fn load(&self, n: u32, chain: u32, leave: bool) -> Option<(ObjectId, Object)> {
         match *self.xref.get(n)? {
             XrefEntry::Normal { offset, generation } => {
                 let id = (n, generation);
                 let (i, mut o) = self
-                    .parse_at(offset as usize, chain)
+                    .parse_with(offset as usize, chain, leave)
                     .filter(|(i, _)| *i == id)
                     .or_else(|| {
                         let at = *self.headers().get(&id)?;
-                        self.parse_at(at, chain)
+                        self.parse_with(at, chain, leave)
                     })?;
                 if let Some((state, _)) = self.lock.as_ref().filter(|l| l.1 != i) {
-                    let _ = decrypt_object(state, i, &mut o);
+                    match o {
+                        // Its data is decrypted when it is read.
+                        Object::Stream(mut s) if is_left(&s) => {
+                            let mut d = Object::Dictionary(std::mem::take(&mut s.dict));
+                            let _ = decrypt_object(state, i, &mut d);
+                            if let Object::Dictionary(d) = d {
+                                s.dict = d;
+                            }
+                            o = Object::Stream(s);
+                        }
+                        ref mut o => {
+                            let _ = decrypt_object(state, i, o);
+                        }
+                    }
                 }
                 Some((i, o))
             }
@@ -561,14 +803,28 @@ impl Lazy {
     /// Every `n g obj` header in the file.
     fn headers(&self) -> &HashMap<ObjectId, usize> {
         self.headers.get_or_init(|| {
-            let buf = self.buf();
+            // Pieces with the end of the one before, where a header may have begun.
+            const BACK: usize = 64;
             let mut out = HashMap::new();
-            let mut i = 0;
-            while let Some(p) = find(buf, b"obj", i) {
-                i = p + 3;
-                if let Some((id, start)) = header_before(buf, p) {
-                    out.insert(id, start);
+            let mut at = 0;
+            while let Some((buf, end)) = self.window(at, 1 << 20) {
+                let mut i = 0;
+                while let Some(p) = find(&buf, b"obj", i) {
+                    i = p + 3;
+                    // The next piece has it whole.
+                    if !end && p + 4 > buf.len() {
+                        break;
+                    }
+                    if let Some((id, start)) = header_before(&buf, p) {
+                        if start > 0 || at == 0 {
+                            out.insert(id, at + start);
+                        }
+                    }
                 }
+                if end {
+                    break;
+                }
+                at += buf.len() - BACK;
             }
             out
         })
@@ -576,11 +832,61 @@ impl Lazy {
 
     /// The indirect object whose header starts at `at` (§7.3.10).
     fn parse_at(&self, at: usize, chain: u32) -> Option<(ObjectId, Object)> {
-        let length = |r: ObjectId| self.get(r, chain + 1).and_then(|o| o.as_i64().ok());
-        object_at(self.buf(), at, &length)
+        self.parse_with(at, chain, false)
     }
 
-    /// Every object the cross-reference information lists, read on several threads.
+    fn parse_with(&self, at: usize, chain: u32, leave: bool) -> Option<(ObjectId, Object)> {
+        let length = |r: ObjectId| self.get(r, chain + 1).and_then(|o| o.as_i64().ok());
+        if let Some(buf) = self.bytes.memory() {
+            return object_at(buf.get(self.base..)?, at, &length);
+        }
+        let head = self.read_on(at, |buf| {
+            let mut lx = Lexer::new(buf);
+            let h = head_at(buf, &mut lx);
+            let seen = match &h {
+                Some(Head::Stream(.., start)) => lx.pos().max(*start),
+                _ => lx.pos(),
+            };
+            (h, seen)
+        })?;
+        let (id, dict, start) = match head {
+            Head::Plain(id, o) => return Some((id, o)),
+            Head::Stream(id, dict, start) => (id, dict, self.base + at + start),
+        };
+        let size = self.bytes.len();
+        // `endstream` stands at `end`, after white space.
+        let ends_at = |end: usize| {
+            self.bytes.window(end, PIECE).is_ok_and(|w| {
+                let k = w.iter().take_while(|c| c.is_ascii_whitespace()).count();
+                w[k..].starts_with(b"endstream")
+            })
+        };
+        let end = declared(&dict, &length)
+            .and_then(|l| start.checked_add(l))
+            .filter(|&e| e <= size && ends_at(e))
+            .or_else(|| {
+                let e = self.bytes.find(b"endstream", start).ok()??;
+                let back = self.bytes.get(e.saturating_sub(2).max(start)..e).ok()?;
+                Some(e - end_of_line(&back))
+            })?;
+        // What the reader itself needs is read now.
+        let own = dict.has_type(b"ObjStm") || dict.has_type(b"XRef");
+        if !leave || own || end - start < LARGE {
+            let data = self.bytes.get(start..end).ok()?.into_owned();
+            return Some((id, Object::Stream(Stream::new(dict, data))));
+        }
+        let mut s = Stream::new(dict, Vec::new());
+        s.dict.set("Length", i64::try_from(end - start).ok()?);
+        s.start_position = Some(start | LEFT);
+        let left = self.left.lock();
+        let mut left = left.unwrap_or_else(std::sync::PoisonError::into_inner);
+        let range = start..end;
+        left.insert(start, Left { range, id });
+        Some((id, Object::Stream(s)))
+    }
+
+    /// Every object the cross-reference information lists, read on several threads. The large
+    /// streams of a large file stay where they are.
     fn everything(&self) -> lopdf::Document {
         let mut d = lopdf::Document::new();
         d.version.clone_from(&self.version);
@@ -592,7 +898,7 @@ impl Lazy {
         let read = &|part: &[u32]| -> Vec<(ObjectId, Object)> {
             let one = |&n: &u32| match self.slots.get(n as usize)?.get() {
                 Some(o) => o.clone(),
-                None => self.load(n, 0),
+                None => self.load(n, 0, true),
             };
             part.iter().filter_map(one).collect()
         };
@@ -617,14 +923,15 @@ impl Lazy {
     }
 }
 
-/// The indirect object whose header starts at `at` of `buf` (§7.3.10); `length_of` reads an
-/// indirect stream length.
-fn object_at(
-    buf: &[u8],
-    at: usize,
-    length_of: &dyn Fn(ObjectId) -> Option<i64>,
-) -> Option<(ObjectId, Object)> {
-    let mut lx = Lexer::at(buf, at);
+/// An indirect object without its stream data.
+enum Head {
+    Plain(ObjectId, Object),
+    /// The dictionary, and where the data starts.
+    Stream(ObjectId, Dictionary, usize),
+}
+
+/// The object whose header `lx` stands at in `buf` (§7.3.10).
+fn head_at(buf: &[u8], lx: &mut Lexer) -> Option<Head> {
     let Some(Tok::Obj(Object::Integer(n))) = lx.token() else {
         return None;
     };
@@ -636,18 +943,14 @@ fn object_at(
     }
     let id = (u32::try_from(n).ok()?, u16::try_from(g).ok()?);
     let first = lx.token()?;
-    let obj = value(&mut lx, first, 0)?;
+    let obj = value(lx, first, 0)?;
     let Object::Dictionary(dict) = obj else {
-        return Some((id, obj));
+        return Some(Head::Plain(id, obj));
     };
     // A stream follows its dictionary (§7.3.8).
-    let after = lx.pos();
     match lx.token() {
         Some(Tok::Op(w)) if w == b"stream" => {}
-        _ => {
-            lx.seek(after);
-            return Some((id, Object::Dictionary(dict)));
-        }
+        _ => return Some(Head::Plain(id, Object::Dictionary(dict))),
     }
     let mut start = lx.pos();
     while matches!(buf.get(start), Some(b' ' | b'\t')) {
@@ -658,10 +961,47 @@ fn object_at(
     } else if matches!(buf.get(start), Some(b'\n' | b'\r')) {
         start += 1;
     }
+    Some(Head::Stream(id, dict, start))
+}
+
+/// The `/Length` of a stream; `length_of` reads an indirect one.
+fn declared(dict: &Dictionary, length_of: &dyn Fn(ObjectId) -> Option<i64>) -> Option<usize> {
     let length = match dict.get(b"Length") {
         Ok(Object::Reference(r)) => length_of(*r),
         Ok(o) => o.as_i64().ok(),
         Err(_) => None,
+    };
+    length.and_then(|l| usize::try_from(l).ok())
+}
+
+/// Length of the end-of-line marker `b` ends with.
+fn end_of_line(b: &[u8]) -> usize {
+    if b.ends_with(b"\r\n") {
+        2
+    } else {
+        usize::from(matches!(b.last(), Some(b'\r' | b'\n')))
+    }
+}
+
+/// The dictionary written in `text`.
+pub(crate) fn dictionary_of(text: &[u8]) -> Option<Dictionary> {
+    let all = [b"1 0 obj ", text, b" endobj"].concat();
+    match object_at(&all, 0, &|_| None)?.1 {
+        Object::Dictionary(d) => Some(d),
+        _ => None,
+    }
+}
+
+/// The indirect object whose header starts at `at` of `buf` (§7.3.10); `length_of` reads an
+/// indirect stream length.
+fn object_at(
+    buf: &[u8],
+    at: usize,
+    length_of: &dyn Fn(ObjectId) -> Option<i64>,
+) -> Option<(ObjectId, Object)> {
+    let (id, dict, start) = match head_at(buf, &mut Lexer::at(buf, at))? {
+        Head::Plain(id, o) => return Some((id, o)),
+        Head::Stream(id, dict, start) => (id, dict, start),
     };
     let ends_at = |end: usize| {
         let mut e = end;
@@ -670,20 +1010,13 @@ fn object_at(
         }
         buf.get(e..).is_some_and(|r| r.starts_with(b"endstream"))
     };
-    let end = length
-        .and_then(|l| usize::try_from(l).ok())
+    let end = declared(&dict, length_of)
         .and_then(|l| start.checked_add(l))
         .filter(|&e| e <= buf.len() && ends_at(e))
         .or_else(|| {
             // Wrong /Length: the data ends at `endstream`, less its end-of-line marker.
-            let mut e = find(buf, b"endstream", start)?;
-            if buf.get(e.wrapping_sub(1)) == Some(&b'\n') {
-                e -= 1;
-            }
-            if e > start && buf.get(e - 1) == Some(&b'\r') {
-                e -= 1;
-            }
-            Some(e.max(start))
+            let e = find(buf, b"endstream", start)?;
+            Some(e - end_of_line(&buf[start..e]))
         })?;
     let data = buf.get(start..end)?.to_vec();
     Some((id, Object::Stream(Stream::new(dict, data))))
@@ -915,12 +1248,13 @@ fn xref_stream(s: &Stream) -> Option<(Xref, Dictionary)> {
 pub(crate) fn read_any(bytes: Vec<u8>) -> Result<Document, String> {
     let base = bytes.windows(5).take(1024).position(|w| w == b"%PDF-");
     let base = base.ok_or("not a PDF file")?;
-    let bytes = Arc::new(bytes);
-    if let Opened::Ready(d) = Document::open_lazy(&bytes, base, "") {
+    let shared = Bytes::from(bytes);
+    let bytes = shared.whole()?;
+    if let Opened::Ready(d) = Document::open_lazy(&shared, base, "") {
         return Ok(*d);
     }
     if let Some(b) = crate::repair::rebuild(&bytes[base..]) {
-        if let Opened::Ready(d) = Document::open_lazy(&Arc::new(b), 0, "") {
+        if let Opened::Ready(d) = Document::open_lazy(&b.into(), 0, "") {
             return Ok(*d);
         }
     }
@@ -1041,7 +1375,7 @@ fn startxref(buf: &[u8]) -> Option<usize> {
     let at = rfind(buf, b"startxref", tail)?;
     let mut lx = Lexer::at(buf, at + 9);
     match lx.token()? {
-        Tok::Obj(Object::Integer(v)) => usize::try_from(v).ok().filter(|&v| v < buf.len()),
+        Tok::Obj(Object::Integer(v)) => usize::try_from(v).ok(),
         _ => None,
     }
 }
@@ -1089,7 +1423,7 @@ mod tests {
     use super::*;
 
     fn ready(f: Vec<u8>) -> Option<Document> {
-        match Document::open_lazy(&Arc::new(f), 0, "") {
+        match Document::open_lazy(&f.into(), 0, "") {
             Opened::Ready(d) => Some(*d),
             _ => None,
         }

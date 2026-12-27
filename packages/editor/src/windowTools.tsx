@@ -62,6 +62,7 @@ export interface WindowTools {
   shared: boolean;
   newWindow: () => Promise<void>;
   arrangeAll: () => Promise<void>;
+  cascade: () => Promise<void>;
   /** Toggle View Side by Side. */
   sideBySide: () => void;
   toggleSynchronous: () => void;
@@ -168,6 +169,16 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
       return;
     }
     const n = await p.window.arrangeAll();
+    notify(t('windows.arranged', { count: n }));
+  }, [t]);
+
+  const cascade = useCallback(async () => {
+    const { platform: p, notify } = opts.current;
+    if (!p.window.cascade) {
+      notify(t('windows.arrangeHint'));
+      return;
+    }
+    const n = await p.window.cascade();
     notify(t('windows.arranged', { count: n }));
   }, [t]);
 
@@ -316,6 +327,7 @@ export function useWindowTools(o: WindowToolsOptions): WindowTools {
     shared,
     newWindow,
     arrangeAll,
+    cascade,
     sideBySide,
     toggleSynchronous,
     resetPosition,

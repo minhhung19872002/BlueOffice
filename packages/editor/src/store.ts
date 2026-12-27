@@ -1,3 +1,4 @@
+import { savedGrid, type AlignTo, type DrawGrid } from './objectAlign';
 import type { Language } from '@blueoffice/i18n';
 import type {
   SpellInfo,
@@ -74,7 +75,6 @@ export interface EditorState {
     | 'symbols'
     | 'icons'
     | 'review'
-    | 'caption'
     | 'crossref'
     | 'merge'
     | 'savePassword'
@@ -112,11 +112,15 @@ export interface EditorState {
   dialog:
     | 'pageSetup'
     | 'link'
+    | 'tableStyleModify'
+    | 'tableStyleNew'
     | 'onlineVideo'
     | 'pasteSpecial'
     | 'tableProperties'
     | 'insertTable'
     | 'tableSort'
+    | 'caption'
+    | 'footnotes'
     | 'tableFormula'
     | 'textToTable'
     | 'tableToText'
@@ -125,6 +129,9 @@ export interface EditorState {
     | 'drawingWrap'
     | 'templates'
     | 'equation'
+    | 'equationOptions'
+    | 'saveEquation'
+    | 'drawGrid'
     | 'field'
     | 'fieldCode'
     | 'control'
@@ -219,6 +226,10 @@ export interface EditorState {
   showMarks: boolean;
   /** View › Gridlines (display only). */
   gridlines: boolean;
+  /** Grid and Guides: the drawing grid and what dragged objects stop at. */
+  drawGrid: DrawGrid;
+  /** What Arrange › Align aligns to. */
+  alignTo: AlignTo;
   /** View › Page Movement › Side to Side. */
   sideToSide: boolean;
   /** Document outline (outline view, navigation pane headings). */
@@ -279,6 +290,8 @@ export const initialState = (language: Language, theme: ThemeSetting): EditorSta
   taskPanes: [],
   showMarks: false,
   gridlines: false,
+  drawGrid: savedGrid(),
+  alignTo: null,
   sideToSide: false,
   outline: null,
   layoutVersion: 0,

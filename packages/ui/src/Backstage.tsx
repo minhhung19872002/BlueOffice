@@ -28,6 +28,8 @@ export interface BackstageSection {
   enabled?: boolean;
   /** Shown after a separator, at the bottom of the column (Options, Account…). */
   bottom?: boolean;
+  /** A line is drawn above the entry. */
+  ruled?: boolean;
   /** Command id for tests / KeyTips (`file.save`). */
   command?: string;
 }
@@ -142,7 +144,7 @@ export function Backstage({
     buttons[next]?.focus();
   };
   const entry = (s: BackstageSection) => (
-    <li key={s.id}>
+    <li key={s.id} className={s.ruled ? styles.ruled : undefined}>
       <button
         type="button"
         className={styles.navItem}
@@ -250,107 +252,6 @@ export function BackstageCommands({
         ))}
       </ul>
     </div>
-  );
-}
-
-/** One field of the properties form. */
-export interface BackstageField {
-  id: string;
-  label: string;
-  value: string;
-  /** Shown as text (dates, revision, last saved by). */
-  readOnly?: boolean;
-  multiline?: boolean;
-}
-
-/**
- * Document properties: a text box per editable field, committed on blur / Enter
- * (`onChange` with the field and its new value), read-only values as text.
- */
-export function BackstageProperties({
-  title,
-  fields,
-  onChange,
-  disabled,
-}: {
-  title: string;
-  fields: BackstageField[];
-  onChange: (id: string, value: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className={styles.block}>
-      <h2 className={styles.blockTitle}>{title}</h2>
-      <dl className={styles.props}>
-        {fields.map((f) => (
-          <PropertyRow key={f.id} field={f} onChange={onChange} disabled={disabled} />
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-function PropertyRow({
-  field,
-  onChange,
-  disabled,
-}: {
-  field: BackstageField;
-  onChange: (id: string, value: string) => void;
-  disabled?: boolean;
-}) {
-  const [draft, setDraft] = useState(field.value);
-  // A new value from the engine replaces the draft.
-  const [shown, setShown] = useState(field.value);
-  if (shown !== field.value) {
-    setShown(field.value);
-    setDraft(field.value);
-  }
-  const id = useId();
-  const commit = () => {
-    if (draft !== field.value) onChange(field.id, draft);
-  };
-  if (field.readOnly) {
-    return (
-      <>
-        <dt className={styles.propLabel}>{field.label}</dt>
-        <dd className={styles.propValue} data-testid={`prop-${field.id}`}>
-          {field.value || '—'}
-        </dd>
-      </>
-    );
-  }
-  const common = {
-    id,
-    className: styles.propInput,
-    value: draft,
-    disabled,
-    'data-testid': `prop-${field.id}`,
-    onChange: (e: { target: { value: string } }) => setDraft(e.target.value),
-    onBlur: commit,
-  };
-  return (
-    <>
-      <dt className={styles.propLabel}>
-        <label htmlFor={id}>{field.label}</label>
-      </dt>
-      <dd className={styles.propValue}>
-        {field.multiline ? (
-          <textarea {...common} rows={2} />
-        ) : (
-          <input
-            {...common}
-            type="text"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                commit();
-              }
-            }}
-          />
-        )}
-      </dd>
-    </>
   );
 }
 

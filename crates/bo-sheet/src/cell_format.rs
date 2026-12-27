@@ -147,8 +147,8 @@ pub struct RangeFormat {
     pub has_cols: bool,
     /// The lines.
     pub edges: EdgesState,
-    /// Font of the workbook's Normal style: name and size.
-    pub normal_font: (String, f64),
+    /// Font of the workbook's Normal style: name, size and colour (`RRGGBB`, empty: none).
+    pub normal_font: (String, f64, String),
     /// The workbook's own number formats.
     pub custom_formats: Vec<String>,
 }
@@ -469,6 +469,7 @@ pub fn range_format(
         normal_font: (
             normal.name.unwrap_or_else(|| "Calibri".into()),
             normal.size.unwrap_or(11.0),
+            hex_of(normal.color.as_ref(), theme),
         ),
         custom_formats: styles.num_fmts.iter().map(|f| f.code.clone()).collect(),
     }
@@ -614,6 +615,24 @@ pub fn set_edges(wb: &mut Workbook, sheet: usize, range: CellRange, specs: &[Edg
         set_lines(wb, sheet, cells, &edges, |_, _| lines);
     }
     true
+}
+
+/// Deletes the own number formats (§18.8.30 `numFmt`) with these codes: cells and styles that
+/// used one go back to General (id 0). How many there were.
+pub fn drop_number_formats(wb: &mut Workbook, codes: &[String]) -> usize {
+    let styles = &mut wb.styles;
+    let ids: Vec<u32> = styles
+        .num_fmts
+        .iter()
+        .filter(|f| codes.contains(&f.code))
+        .map(|f| f.id)
+        .collect();
+    styles.num_fmts.retain(|f| !ids.contains(&f.id));
+    let used = styles.cell_xfs.iter_mut().chain(&mut styles.cell_style_xfs);
+    for xf in used.filter(|x| ids.contains(&x.num_fmt_id)) {
+        xf.num_fmt_id = 0;
+    }
+    ids.len()
 }
 
 #[cfg(test)]

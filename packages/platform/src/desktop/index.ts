@@ -6,7 +6,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { BrowserClipboard, FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
+import { DesktopClipboard } from '../clipboard';
+import { FileAccessStorage, LocalPreferences, LocalRecentFiles } from '../shared';
 import type { ReplaceResult } from '../saveTarget';
 import { DesktopDisplays } from './displays';
 import type {
@@ -31,7 +32,9 @@ import type {
   SlideBox,
   TimedCommand,
   Platform,
+  PrinterInfo,
   PrintService,
+  PrintTarget,
   RecentFile,
   ShellIntegration,
   SignatureReport,
@@ -52,6 +55,8 @@ import type { PrintOptions, PrintPreview } from '../print';
 import { DesktopAuth, type DesktopScheme } from './auth';
 import { initWindowChrome, type ChromeInfo } from './chrome';
 import { interceptClose } from './closing';
+import { answerRestart } from './restart';
+import { watchSession } from './session';
 import { LeaveGuard } from '../unsaved';
 import { WebCodecsVideo } from '../webcodecs';
 import { FetchRemoteImages } from '../remoteImages';
@@ -393,6 +398,22 @@ export class DesktopPrint implements PrintService {
       headers: { 'x-file-name': encodeURIComponent(title) },
     });
   }
+  printers(): Promise<PrinterInfo[]> {
+    return this.call<PrinterInfo[]>('printers');
+  }
+  printerProperties(printer: string): Promise<boolean> {
+    return this.call<boolean>('printer_properties', { printer });
+  }
+  async printTo(
+    app: 'doc' | 'slide' | 'sheet',
+    options: PrintOptions,
+    to: PrintTarget,
+  ): Promise<void> {
+    await this.call<null>(app === 'sheet' ? 'sheet_print_to' : 'engine_print_to', {
+      json: JSON.stringify(options),
+      to,
+    });
+  }
 }
 
 /** Auto-update through the Tauri updater (apps/desktop/src-tauri/src/update.rs). */
@@ -405,8 +426,8 @@ export class DesktopUpdates implements UpdateService {
       return { state: 'failed', message: e instanceof Error ? e.message : String(e) };
     }
   }
-  async install(): Promise<void> {
-    await this.call('update_install');
+  install(): Promise<boolean> {
+    return this.call<boolean>('update_install');
   }
 }
 
@@ -440,6 +461,7 @@ async function listenHere<T>(event: string, handler: (payload: T) => void): Prom
 class DesktopWindow implements WindowManager {
   /** Set by {@link DesktopPlatform.initChrome} where the app title bar is the caption. */
   chrome?: WindowChrome;
+  closeDocument?: () => Promise<void>;
   readonly leave = new LeaveGuard();
   constructor(private readonly call: Invoke) {}
   setTitle(title: string): void {
@@ -458,6 +480,10 @@ class DesktopWindow implements WindowManager {
 
   arrangeAll(): Promise<number> {
     return this.call<number>('arrange_windows');
+  }
+  /** Puts them one over the other, a step apart (View › Cascade). */
+  cascade(): Promise<number> {
+    return this.call<number>('arrange_windows', { cascade: true });
   }
   /** Restores and focuses this window (View › Switch Windows). */
   async focus(): Promise<void> {
@@ -494,6 +520,9 @@ class DesktopShell implements ShellIntegration {
   }
   async addRecentFile(file: RecentFile): Promise<void> {
     this.recent.add(file);
+  }
+  async revealFile(path: string): Promise<void> {
+    await this.call<null>('reveal_file', { path });
   }
   onOpenLink(handler: (link: HostFileLink) => void): () => void {
     let disposed = false;
@@ -644,6 +673,10 @@ export interface DesktopPlatformOptions {
   baseUrl?: string;
   /** Last work before the window closes (a hosted session saves its version). */
   closing?: () => Promise<unknown> | undefined;
+  /** What Windows shows when unsaved changes hold back a sign-out or shutdown. */
+  unsavedReason?: () => string;
+  /** Ends the document of the only window: the Start screen takes its place. */
+  startScreen?: () => void;
 }
 
 /** The desktop platform; `auth` is configured with the BlueOffice server once known. */
@@ -665,15 +698,46 @@ export function createDesktopPlatform(opts: DesktopPlatformOptions = {}): Deskto
   const engine = new NativeEngineHost(call);
   let sheetReady: Promise<void> | undefined;
   const windows = new DesktopWindow(call);
+  const { startScreen } = opts;
+  if (startScreen)
+    windows.closeDocument = async () => {
+      if ((await call<number>('document_windows').catch(() => 1)) < 2) return startScreen();
+      // Answered already: the close request does not ask again.
+      windows.leave.handOver();
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      await getCurrentWindow().close();
+    };
   return {
     kind: 'desktop',
     initChrome: () => {
       void interceptClose(windows.leave, opts.closing).catch(() => {});
+      void answerRestart({
+        guard: windows.leave,
+        listen: listenHere,
+        answer: (answer) => call('leave_answer', { answer }),
+        show: () => windows.focus(),
+        closing: opts.closing,
+        accept: (input) => {
+          document.body.inert = !input;
+        },
+      }).catch(() => {});
+      void watchSession({
+        guard: windows.leave,
+        listen: listenHere,
+        hold: (unsaved) =>
+          call('session_hold', {
+            reason: unsaved ? (opts.unsavedReason?.() ?? 'Unsaved changes') : null,
+          }),
+        close: async () => {
+          const { getCurrentWindow } = await import('@tauri-apps/api/window');
+          await getCurrentWindow().close();
+        },
+      }).catch(() => {});
       return initWindowChrome(windows, call as Parameters<typeof initWindowChrome>[1]);
     },
     files,
     storage: opts.storage ? opts.storage(files) : new FileAccessStorage(files),
-    clipboard: new BrowserClipboard(),
+    clipboard: new DesktopClipboard(call),
     fonts: new NativeFontSource(call),
     print: new DesktopPrint(call),
     engine,

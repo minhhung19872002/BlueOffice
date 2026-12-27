@@ -78,12 +78,18 @@ export function putText(
   });
 }
 
+/** Sets the value as typing does: past the setter React watches, so that it sees a change. */
+function setValue(el: HTMLTextAreaElement, value: string): void {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(el, value);
+}
+
 /** What the browser does with a key nobody handled, in a text box. */
 function defaultAction(el: HTMLTextAreaElement, k: HeldKey): void {
   const a = el.selectionStart ?? el.value.length;
   const b = el.selectionEnd ?? a;
   const input = (start: number, end: number, text: string, inputType: string) => {
-    el.setRangeText(text, start, end, 'end');
+    setValue(el, el.value.slice(0, start) + text + el.value.slice(end));
+    el.setSelectionRange(start + text.length, start + text.length);
     el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data: text || null }));
   };
   const move = (to: number) =>

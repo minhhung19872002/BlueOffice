@@ -5,6 +5,7 @@
 //! Hosts send one [`SheetCommand`] as JSON (`{"cmd": "format", …}`) and get a
 //! JSON value back. Every command that changes the workbook is one undo step.
 
+use super::clip_places::{Place, Places};
 use super::flash_cmd;
 use super::pivot_cmd::{
     data_field, group_request, pivot_json, updated_spec, PivotFilterSpec, PivotSettings,
@@ -12,7 +13,8 @@ use super::pivot_cmd::{
 };
 use super::shape_arrange::Picks;
 use super::shapes_cmd::DrawingView;
-use super::{date_input, input_to_cell, number_input, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
+use super::{edit_text, input_to_cell, SheetEngine, UndoEntry, MAX_COLS, MAX_ROWS};
+use crate::slide_edit::ink::{EraseMode, InkStrokeIn};
 use crate::{EngineError, Result};
 use bo_model::sheet::{
     AutoFilter, Cell, CellRange, CellRef, CellValue, ColumnFilter, CustomFilter, FilterColumn,
@@ -21,6 +23,7 @@ use bo_model::sheet::{
 use bo_model::sheet::{DrawingKind, DrawingMove, DrawingRef, PivotFilter};
 use bo_sheet::calc::FormulaAdjuster;
 use bo_sheet::cf::CfRuleSpec;
+use bo_sheet::line_copy::Lines;
 use bo_sheet::pivot::{PivotLabels, PivotSpec};
 use bo_sheet::style::{BorderSpec, StylePatch};
 use bo_sheet::validation::ValidationSpec;
@@ -207,6 +210,53 @@ pub struct Clip {
     pub merges: Vec<CellRange>,
     /// Notes of the copied cells, where they were.
     pub notes: Vec<bo_model::sheet::Comment>,
+    /// The whole columns or rows that were copied; `cells` are then the used ones only.
+    pub lines: Option<Lines>,
+    /// The block is of another workbook: `sheet` is none of this one.
+    pub foreign: Option<std::sync::Arc<super::clip_data::Foreign>>,
+    /// Where the cells were when they are not `range` itself: rows left out, several areas.
+    pub parts: Vec<super::clip_parts::Part>,
+    /// Several areas were copied.
+    pub areas: bool,
+}
+
+/// Cells of a block that are copied and pasted one by one; of larger ones only those with
+/// something in them.
+const MAX_DENSE_CELLS: u64 = 1_000_000;
+/// Most cells with something in them on the clipboard, and written by one paste.
+pub(super) const MAX_CLIP_CELLS: usize = 4_000_000;
+
+impl Clip {
+    /// `formula` of a copied cell of sheet `from` where the copy at `to` has rows and columns
+    /// swapped.
+    pub(super) fn transposed(&self, formula: &str, from: &str, to: (u32, u32)) -> Option<String> {
+        let r = &self.range;
+        let t = bo_formula::Transposed {
+            sheet: from,
+            rows: (r.first.row, r.last.row),
+            cols: (r.first.col, r.last.col),
+            to,
+        };
+        bo_sheet::formula::transposed(formula, &t)
+    }
+
+    /// The rules of the copied cells, going to `to` of `sheet`.
+    pub(super) fn rules_to(
+        &self,
+        sheet: usize,
+        to: CellRange,
+        transpose: bool,
+        cut: bool,
+    ) -> bo_sheet::rule_copy::RuleCopy {
+        bo_sheet::rule_copy::RuleCopy {
+            from_sheet: self.sheet,
+            from: self.range,
+            to_sheet: sheet,
+            to,
+            transpose,
+            cut,
+        }
+    }
 }
 
 /// A cell address in any sheet.
@@ -232,6 +282,15 @@ pub struct SolverConstraint {
     /// Right side: a number or a cell / range address (absent for `int` / `bin` / `dif`).
     #[serde(default)]
     pub rhs: Option<String>,
+}
+
+/// The person's own number separators, one character each.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct OwnSeparators {
+    /// Decimal separator.
+    pub decimal: String,
+    /// Thousands separator.
+    pub thousands: String,
 }
 
 /// A sheet editing command.
@@ -263,15 +322,27 @@ pub enum SheetCommand {
         /// Inspector categories.
         categories: Vec<crate::inspect::Category>,
     },
+    /// Draws the cells as after `edit`, a change of their look, until the next edit; without
+    /// `edit` as they are. Nothing is changed. `{ shown }`.
+    Preview {
+        /// The change to show.
+        #[serde(default)]
+        edit: Option<Box<SheetCommand>>,
+    },
     /// Language of the interface (`en-US`, `vi-VN`): the names given to new tables and to
     /// their columns without a header, the labels of reports. Not part of the workbook.
     SetUiLanguage {
         /// Language tag.
         language: String,
-        /// The separators and date patterns follow the language too (hosts that do not
-        /// pass the regional settings of the system).
+        /// The separators and date patterns are those of the region ([`crate::set_region`]), or
+        /// follow the language where a host sets no region. The answer names the decimal
+        /// separator.
         #[serde(default)]
         numbers: bool,
+        /// The person's own separators instead of the region's (File › Options › Advanced); only
+        /// with `numbers`.
+        #[serde(default)]
+        separators: Option<OwnSeparators>,
     },
     /// Choices of the next PDF exports (CORE-FMT-002): PDF/A part (`"1b"`,
     /// `"2b"`, `"3b"`), tagged PDF and bookmarks. Returns the choices.
@@ -860,6 +931,10 @@ pub enum SheetCommand {
         /// direct links (precedents, dependents).
         #[serde(default)]
         same: bool,
+        /// Precedents and dependents: of the sheet the first link leads to, instead of this one
+        /// when it has any.
+        #[serde(default)]
+        first: bool,
     },
     /// Every cell a search finds, with what it shows and holds (read only).
     FindCells {
@@ -971,6 +1046,13 @@ pub enum SheetCommand {
         col: u32,
         /// The formats, with a number to show instead of the cell's value.
         items: Vec<super::format_cmd::NumberSample>,
+    },
+    /// Takes own number formats out of the workbook; cells that had one show General.
+    DropNumberFormats {
+        /// 0-based sheet index the command comes from.
+        sheet: usize,
+        /// Format codes (§18.8.30 `numFmt/@formatCode`); built-in ones stay.
+        codes: Vec<String>,
     },
     /// Formats a selection from the Format Cells dialog in one step: only what is given
     /// changes.
@@ -1304,6 +1386,102 @@ pub enum SheetCommand {
         #[serde(default)]
         by: Option<[f64; 2]>,
     },
+    /// The equations of a shape in the linear format and the ready-made ones:
+    /// `{ items, templates }`.
+    Equation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes; `None`: the ready-made ones only.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// A text box with an equation at the corner of a cell: `{ index }`.
+    InsertEquation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The cell, `[row, col]`.
+        cell: [u32; 2],
+        /// The equation in the linear format, or in LaTeX.
+        text: String,
+        /// `text` is LaTeX.
+        #[serde(default)]
+        latex: bool,
+        /// Name without its number.
+        name: String,
+    },
+    /// Changes an equation of a shape.
+    SetEquation {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based index in the sheet's list of shapes.
+        index: usize,
+        /// 0-based place among the equations of the shape.
+        #[serde(default)]
+        item: usize,
+        /// The equation in the linear format, or in LaTeX.
+        text: String,
+        /// `text` is LaTeX.
+        #[serde(default)]
+        latex: bool,
+    },
+    /// The hand drawing of a sheet: `{ objects, hidden }`, in points of the view or of the sheet.
+    Ink {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+    },
+    /// Draws a stroke over the cells: `{ index }`, and `shape` for one that became a shape.
+    AddInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in; without it they are points of the sheet.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// The stroke.
+        stroke: InkStrokeIn,
+        /// Name of the ink without its number.
+        name: String,
+        /// A stroke that looks like a shape becomes one with this name.
+        #[serde(default)]
+        auto_shape: Option<String>,
+    },
+    /// Erases ink along a path: `{ changed }`.
+    EraseInk {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// The viewport the points are in.
+        #[serde(default)]
+        view: Option<DrawingView>,
+        /// Path of the eraser.
+        points: Vec<[f64; 2]>,
+        /// Radius of the eraser (points).
+        radius: f64,
+        /// Whole strokes or only the points under the eraser.
+        #[serde(default)]
+        mode: EraseMode,
+    },
+    /// Deletes all ink of a sheet: `{ count }`.
+    DeleteInk {
+        /// 0-based sheet index.
+        sheet: usize,
+    },
+    /// Turns strokes that look like shapes into shapes: `{ shapes, kept }`.
+    InkToShapes {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based indexes in the sheet's list of shapes; none: all ink of the sheet.
+        #[serde(default)]
+        indexes: Vec<usize>,
+        /// Name of the shapes without their number.
+        name: String,
+    },
+    /// Hides ink or shows it again; a view setting, not saved.
+    HideInk {
+        /// Hidden.
+        hidden: bool,
+    },
     /// The text of a shape and how it is set (`null`: the object takes no text).
     ShapeText {
         /// 0-based sheet index.
@@ -1552,6 +1730,21 @@ pub enum SheetCommand {
         #[serde(default)]
         at: Option<At>,
     },
+    /// What a text of the name box or of Go To stands for, typed with the active cell (`row`,
+    /// `col`): `{ sheet, ranges }`, else `{ not }`: `known` (a name to give), `valid`,
+    /// `hidden` (its sheet) or `cells` (a name of something else).
+    GoTo {
+        /// The active sheet.
+        sheet: usize,
+        /// What was typed.
+        text: String,
+        /// Row of the active cell.
+        row: u32,
+        /// Column of the active cell.
+        col: u32,
+    },
+    /// The fonts the lists offer (read only).
+    FontList,
     /// Defined names (Go To list).
     Names,
     /// Resolves `B7`, `Sheet2!A1:C3` or a defined name (Go To).
@@ -1570,6 +1763,48 @@ pub enum SheetCommand {
         /// Cut instead of copy.
         #[serde(default)]
         cut: bool,
+        /// The other selected ranges, copied as one block with `range`.
+        #[serde(default)]
+        areas: Vec<Rng>,
+    },
+    /// The copied cells for other windows and programs, right after [`SheetCommand::Copy`]:
+    /// `{ data?, html?, left }`.
+    ClipData {
+        /// Name or path of the file they are of.
+        #[serde(default)]
+        name: String,
+        /// Cut cells: what the window that pastes them names them by, in
+        /// [`SheetCommand::TakeClip`]. Without it they are copied there.
+        #[serde(default)]
+        cut: Option<String>,
+    },
+    /// The cells cut here were pasted in another workbook: they leave this one and what reads
+    /// them reads them there, `{ removed }`. Not when they changed since.
+    CutTaken {
+        /// Name or path of that file.
+        book: String,
+        /// Its sheet.
+        to: String,
+        /// Where they are there: top-left row (0-based).
+        row: u32,
+        /// Top-left column (0-based).
+        col: u32,
+    },
+    /// Takes the cells another window (`data`) or program (`html`) copied as the copied ones:
+    /// `{ taken, cut? }`, `cut` as in [`SheetCommand::ClipData`].
+    TakeClip {
+        /// The `data` of [`SheetCommand::ClipData`].
+        #[serde(default)]
+        data: Option<String>,
+        /// An HTML page or fragment with a table.
+        #[serde(default)]
+        html: Option<String>,
+        /// A workbook as XML (SpreadsheetML 2003), its first sheet.
+        #[serde(default)]
+        xml: Option<String>,
+        /// Cut cells are copied: the other window keeps them.
+        #[serde(default)]
+        copy: bool,
     },
     /// Pastes the internal clipboard at a cell.
     Paste {
@@ -1599,10 +1834,31 @@ pub enum SheetCommand {
         /// Paste without cell borders (§18.8.4 border).
         #[serde(default)]
         no_borders: bool,
-
+        /// The conditional formats of the target stay and those of the copied cells join them.
+        #[serde(default)]
+        merge_rules: bool,
+        /// Leave the pictures, charts and shapes over the copied cells (Paste Special).
+        #[serde(default)]
+        cells_only: bool,
         /// Arithmetic with the destination (Paste Special › Operation).
         #[serde(default)]
         operation: super::paste_arith::PasteOp,
+    },
+    /// Pastes the copied cells as a picture over the cells: `{ index }`, `null` without
+    /// copied cells.
+    PastePicture {
+        /// 0-based sheet index of the destination.
+        sheet: usize,
+        /// Row of the picture's corner (0-based).
+        row: u32,
+        /// Column of the picture's corner (0-based).
+        col: u32,
+        /// The picture shows the cells as they are later too.
+        #[serde(default)]
+        linked: bool,
+        /// Name without its number (`Picture`).
+        #[serde(default)]
+        name: String,
     },
     /// Page setup of a sheet (orientation, paper, scale, margins, print area).
     PageSetup {
@@ -1662,6 +1918,13 @@ pub enum SheetCommand {
         /// Localized labels (Grand Total, …) for the generated cells.
         #[serde(default)]
         labels: Option<PivotLabels>,
+    },
+    /// Rows in whole pixels of the editor's screen ([`SheetEngine::set_screen_scale`]); the
+    /// result says whether they changed: `{ changed }`.
+    DisplayScale {
+        /// Device pixels a point at 100 % zoom; none: the heights of the file.
+        #[serde(default)]
+        ppp: Option<f64>,
     },
     /// Pivot tables of a sheet with their field lists.
     Pivots {
@@ -2574,6 +2837,25 @@ pub enum SheetCommand {
         #[serde(default)]
         labels: Option<PivotLabels>,
     },
+    /// Expand or collapse a pivot item (§18.10.1.45 `item/@sd`): the outer item with its label
+    /// in the cell, or every item of an outer field.
+    PivotDrill {
+        /// 0-based sheet index.
+        sheet: usize,
+        /// 0-based row of a cell of the report.
+        row: u32,
+        /// 0-based column of that cell.
+        col: u32,
+        /// Every item of this cache field instead of the one at the cell.
+        #[serde(default)]
+        field: Option<u32>,
+        /// `expand`, `collapse` or (default) `toggle`.
+        #[serde(default)]
+        state: bo_sheet::pivot::DrillState,
+        /// Labels for the re-rendered pivot table.
+        #[serde(default)]
+        labels: Option<PivotLabels>,
+    },
     /// Hide items of a pivot field (a report filter: show the others), by item index.
     PivotFieldItems {
         /// 0-based sheet index.
@@ -2938,6 +3220,11 @@ fn picks<'a>(shapes: &'a [usize], charts: &'a [usize]) -> Picks<'a> {
     Picks { shapes, charts }
 }
 
+/// Where a name leads, for the `names` list.
+fn name_at((sheet, range): (usize, CellRange)) -> Value {
+    json!({ "sheet": sheet, "range": Rng::of(range) })
+}
+
 fn bad(msg: impl Into<String>) -> EngineError {
     EngineError::Sheet(msg.into())
 }
@@ -3035,6 +3322,8 @@ fn follow_merged_values(
             last_col: from.col,
             d_rows: i64::from(to.row) - i64::from(from.row),
             d_cols: i64::from(to.col) - i64::from(from.col),
+            // The value goes to the cell that shows it: ranges over the merged cells stay.
+            only_cells: true,
         };
         for ws in &mut wb.sheets {
             let host = ws.name.clone();
@@ -3226,7 +3515,7 @@ pub(crate) fn column_entries(ws: &Worksheet, row: u32, col: u32) -> Vec<String> 
     out
 }
 
-fn tsv_field(s: &str) -> String {
+pub(super) fn tsv_field(s: &str) -> String {
     if s.contains(['\t', '\n', '\r', '"']) {
         format!("\"{}\"", s.replace('"', "\"\""))
     } else {
@@ -3428,6 +3717,7 @@ impl SheetEngine {
             } => wb.sheets.iter().try_for_each(|s| check(s, A::FormatCells)),
             C::Format { sheet, .. }
             | C::SetRangeFormat { sheet, .. }
+            | C::DropNumberFormats { sheet, .. }
             | C::Borders { sheet, .. }
             | C::CellStyle { sheet, .. }
             | C::ClearFormats { sheet, .. }
@@ -3518,12 +3808,19 @@ impl SheetEngine {
             | C::PasteShapes { sheet, .. }
             | C::DuplicateShapes { sheet, .. }
             | C::SetShapeText { sheet, .. }
+            | C::InsertEquation { sheet, .. }
+            | C::SetEquation { sheet, .. }
+            | C::AddInk { sheet, .. }
+            | C::EraseInk { sheet, .. }
+            | C::DeleteInk { sheet }
+            | C::InkToShapes { sheet, .. }
             | C::AlignShapes { sheet, .. }
             | C::TurnShapes { sheet, .. }
             | C::GroupShapes { sheet, .. }
             | C::UngroupShapes { sheet, .. }
             | C::SetShapeProps { sheet, .. }
             | C::PutDrawing { sheet, .. }
+            | C::PastePicture { sheet, .. }
             | C::DeleteShape { sheet, .. }
             | C::SetNote { sheet, .. }
             | C::ClearComments { sheet, .. }
@@ -3537,6 +3834,7 @@ impl SheetEngine {
                 super::protect::check_structure(wb)
             }
             C::PivotFieldItems { sheet, .. }
+            | C::PivotDrill { sheet, .. }
             | C::PivotCreate { sheet, .. }
             | C::PivotUpdate { sheet, .. }
             | C::PivotGroup { sheet, .. }
@@ -3603,6 +3901,9 @@ impl SheetEngine {
                     .collect();
                 self.live.update(wb, si, &cells);
             }
+        }
+        if super::table_cmd::settle_headers(&before, wb, &self.locale) {
+            self.live.rebuild(wb);
         }
         self.invalidate(Some(sheet));
         self.push_undo(UndoEntry::Workbook(before));
@@ -3717,7 +4018,7 @@ impl SheetEngine {
         let caches = wb.pivot_caches.clone();
         let out = self.edit_light(sheet, &areas, |wb, _, fx| {
             fx.caches = lu::CacheUndo::Whole(caches);
-            f(wb).map_err(bad)
+            super::slicer_cmd::drop_orphans(wb, f).map_err(bad)
         })?;
         self.invalidate(None);
         Ok(out)
@@ -3729,13 +4030,42 @@ impl SheetEngine {
         use SheetCommand as C;
         let locale = self.locale;
         self.guard(&cmd)?;
+        let paste = matches!(
+            cmd,
+            C::Paste { .. } | C::PasteAspect { .. } | C::PastePicture { .. }
+        );
+        if paste && self.clip.as_ref().is_some_and(|c| c.foreign.is_some()) {
+            return self.paste_foreign(cmd);
+        }
         match cmd {
-            C::SetUiLanguage { language, numbers } => {
-                if numbers {
+            C::ClipData { name, cut } => self.clip_data(&name, cut),
+            C::CutTaken { book, to, row, col } => self.cut_taken(&book, &to, (row, col)),
+            C::TakeClip {
+                data,
+                html,
+                xml,
+                copy,
+            } => self.take_clip(data.as_deref(), html.as_deref(), xml.as_deref(), copy),
+            C::Preview { edit } => self.preview_edit(edit.map(|c| *c)),
+            C::SetUiLanguage {
+                language,
+                numbers,
+                separators,
+            } => {
+                if numbers && !self.follow_region() {
                     self.set_locale(&language);
                 }
                 self.set_ui_language(&language);
-                Ok(json!({ "ok": true }))
+                let system = self.locale;
+                if let Some(own) = separators.filter(|_| numbers) {
+                    self.locale =
+                        system.with_separators(Some(&own.decimal), Some(&own.thousands), None);
+                }
+                Ok(json!({
+                    "ok": true,
+                    "decimal": self.locale.decimal,
+                    "system": { "decimal": system.decimal, "thousands": system.thousands },
+                }))
             }
             C::SetPdfExport {
                 pdfa,
@@ -4277,6 +4607,14 @@ impl SheetEngine {
                 name,
                 labels,
             } => self.pivot_drill_down(sheet, row, col, name, labels),
+            C::PivotDrill {
+                sheet,
+                row,
+                col,
+                field,
+                state,
+                labels,
+            } => self.pivot_drill(At { sheet, row, col }, field, state, labels),
             C::PivotFieldItems {
                 sheet,
                 index,
@@ -4619,9 +4957,20 @@ impl SheetEngine {
                 Ok(json!({ "ok": true }))
             }),
             C::PaintFormat { sheet, from, to } => self.edit(sheet, Recalc::No, |wb, _| {
-                bo_sheet::style::copy_formats(wb, sheet, from.range(), to.range())
-                    .then_some(json!({ "ok": true }))
-                    .ok_or_else(|| bad("range too large"))
+                let (from, to) = (from.range(), to.range());
+                if !bo_sheet::style::copy_formats(wb, sheet, from, to) {
+                    return Err(bad("range too large"));
+                }
+                bo_sheet::rule_copy::RuleCopy {
+                    from_sheet: sheet,
+                    from,
+                    to_sheet: sheet,
+                    to,
+                    transpose: false,
+                    cut: false,
+                }
+                .conditional_formats(wb, false);
+                Ok(json!({ "ok": true }))
             }),
             C::Resize {
                 sheet,
@@ -5456,7 +5805,11 @@ impl SheetEngine {
                 kind,
                 values,
                 same,
-            } => self.special_cells(sheet, &ranges, CellRef::new(row, col), kind, values, same),
+                first,
+            } => {
+                let at = CellRef::new(row, col);
+                self.special_cells(sheet, &ranges, at, kind, values, (same, first))
+            }
             C::FindCells { spec } => self.find_cells(&spec),
             C::ReplaceCells {
                 spec,
@@ -5497,6 +5850,7 @@ impl SheetEngine {
                 col,
                 items,
             } => self.number_samples(sheet, row, col, &items),
+            C::DropNumberFormats { sheet, codes } => self.drop_number_formats(sheet, &codes),
             C::SetRangeFormat {
                 sheet,
                 ranges,
@@ -5950,6 +6304,43 @@ impl SheetEngine {
                 charts,
                 by,
             } => self.duplicate_shapes(sheet, picks(&indexes, &charts), by),
+            C::Equation { sheet, index } => self.equations(sheet, index),
+            C::InsertEquation {
+                sheet,
+                cell,
+                text,
+                latex,
+                name,
+            } => self.insert_equation(sheet, cell, &text, latex, &name),
+            C::SetEquation {
+                sheet,
+                index,
+                item,
+                text,
+                latex,
+            } => self.set_equation(sheet, index, item, &text, latex),
+            C::Ink { sheet, view } => self.ink_list(sheet, view),
+            C::AddInk {
+                sheet,
+                view,
+                stroke,
+                name,
+                auto_shape,
+            } => self.add_ink(sheet, view, &stroke, &name, auto_shape.as_deref()),
+            C::EraseInk {
+                sheet,
+                view,
+                points,
+                radius,
+                mode,
+            } => self.erase_ink(sheet, view, &points, radius, mode),
+            C::DeleteInk { sheet } => self.delete_ink(sheet),
+            C::InkToShapes {
+                sheet,
+                indexes,
+                name,
+            } => self.ink_to_shapes(sheet, &indexes, &name),
+            C::HideInk { hidden } => Ok(self.hide_ink(hidden)),
             C::ShapeText { sheet, index } => self.shape_text(sheet, index),
             C::SetShapeText { sheet, index, text } => self.set_shape_text(sheet, index, &text),
             C::TypeInShape { sheet, index } => self.type_in_shape(sheet, index),
@@ -6024,6 +6415,13 @@ impl SheetEngine {
                 image.as_deref(),
                 &name,
             ),
+            C::PastePicture {
+                sheet,
+                row,
+                col,
+                linked,
+                name,
+            } => self.paste_picture(sheet, CellRef::new(row, col), linked, &name),
             C::DeleteShape { sheet, index } => self.delete_shapes(sheet, picks(&[index], &[])),
             C::DrawingOrder {
                 sheet,
@@ -6118,17 +6516,40 @@ impl SheetEngine {
                 sheet,
                 at,
             } => self.replace(&query, &with, match_case, whole_cell, sheet, at),
+            C::FontList => Ok(json!(crate::fonts::choices(&mut self.fonts))),
             C::Names => {
                 let wb = self.wb()?;
                 Ok(Value::Array(
                     wb.defined_names
                         .iter()
                         .filter(|d| !d.hidden && !d.name.starts_with("_xlnm."))
-                        .map(|d| json!({ "name": d.name, "ref": d.formula }))
-                        .chain(wb.sheets.iter().flat_map(|ws| {
-                            ws.tables.iter().map(|t| {
+                        .map(|d| {
+                            // The cells the Name Box shows it for: a fixed range, and a name
+                            // of one sheet only there.
+                            let at = d
+                                .formula
+                                .contains('$')
+                                .then(|| bo_sheet::cells::resolve_ref(wb, 0, &d.formula))
+                                .flatten()
+                                .filter(|(si, _)| {
+                                    d.local_sheet.is_none_or(|l| usize::try_from(l) == Ok(*si))
+                                });
+                            let mut row =
+                                json!({ "name": d.name, "ref": d.formula, "at": at.map(name_at) });
+                            if let Some(args) = super::names_cmd::parameters(&d.formula) {
+                                row["args"] = json!(args);
+                                let text = d.attrs.iter().find(|(k, v)| k == "comment" && !v.is_empty());
+                                if let Some((_, text)) = text {
+                                    row["text"] = json!(text);
+                                }
+                            }
+                            row
+                        })
+                        .chain(wb.sheets.iter().enumerate().flat_map(|(si, ws)| {
+                            ws.tables.iter().map(move |t| {
                                 json!({
                                     "name": t.display_name,
+                                    "at": name_at((si, bo_sheet::cells::table_body(t))),
                                     "ref": bo_sheet::cells::abs_ref(
                                         &ws.name,
                                         bo_sheet::cells::table_body(t),
@@ -6139,6 +6560,28 @@ impl SheetEngine {
                         .collect(),
                 ))
             }
+            C::GoTo {
+                sheet,
+                text,
+                row,
+                col,
+            } => {
+                use bo_sheet::go::{target, Target};
+                let wb = self.wb()?;
+                let at = CellRef::new(row, col);
+                Ok(match target(wb, sheet, &text, at, self.live.now()) {
+                    Target::Cells(s, ranges) => json!({
+                        "sheet": s,
+                        "ranges": ranges.into_iter().map(Rng::of).collect::<Vec<_>>(),
+                    }),
+                    Target::Hidden => json!({ "not": "hidden" }),
+                    Target::NotCells => json!({ "not": "cells" }),
+                    Target::Unknown if super::names_cmd::valid_name(text.trim()) => {
+                        json!({ "not": "known" })
+                    }
+                    Target::Unknown => json!({ "not": "valid" }),
+                })
+            }
             C::Resolve { sheet, text } => {
                 let wb = self.wb()?;
                 Ok(match bo_sheet::cells::resolve_ref(wb, sheet, &text) {
@@ -6146,7 +6589,25 @@ impl SheetEngine {
                     None => Value::Null,
                 })
             }
-            C::Copy { sheet, range, cut } => self.copy(sheet, range.range(), cut),
+            C::Copy {
+                sheet,
+                range,
+                cut,
+                areas,
+            } => {
+                let copied = if areas.is_empty() {
+                    self.copy(sheet, range.range(), cut)
+                } else {
+                    let all = areas.iter().copied().chain([range]);
+                    let all: Vec<CellRange> = all.map(Rng::range).collect();
+                    self.copy_areas(sheet, &all, cut)
+                };
+                if copied.is_err() {
+                    // The next paste must not bring what was copied before.
+                    self.clip = None;
+                }
+                copied
+            }
             C::Paste {
                 sheet,
                 row,
@@ -6157,9 +6618,14 @@ impl SheetEngine {
                 range,
                 col_widths,
                 no_borders,
+                merge_rules,
+                cells_only,
                 operation,
             } => {
-                let extras = self.paste_extras(sheet, col, transpose, col_widths, no_borders)?;
+                let mut extras =
+                    self.paste_extras(col, transpose, col_widths, no_borders)?;
+                extras.merge_rules = merge_rules;
+                extras.cells_only = cells_only;
                 self.paste(
                     sheet,
                     row,
@@ -6181,7 +6647,7 @@ impl SheetEngine {
                     .map_or((None, None), super::print::parse_titles);
                 Ok(json!({
                     "orientation": p.orientation.clone().unwrap_or_else(|| "portrait".into()),
-                    "paperSize": p.paper_size.or(self.default_paper).unwrap_or(9),
+                    "paperSize": p.paper_size.or(self.paper_unless_set()).unwrap_or(9),
                     "scale": p.scale.unwrap_or(100),
                     "fit": (ws.props.fit_to_page == Some(true))
                         .then(|| [p.fit_to_width.unwrap_or(1), p.fit_to_height.unwrap_or(1)]),
@@ -6348,6 +6814,7 @@ impl SheetEngine {
                 self.invalidate(None);
                 Ok(out)
             }
+            C::DisplayScale { ppp } => Ok(json!({ "changed": self.set_screen_scale(ppp) })),
             C::Pivots { sheet } => {
                 let wb = self.wb()?;
                 let ws = self.sheet(sheet)?;
@@ -6526,9 +6993,11 @@ impl SheetEngine {
                 };
                 let out = self.edit_light(sheet, &quadrants, |wb, _, fx| {
                     let mut prev = None;
-                    let res = bo_sheet::pivot::refresh_pivot_keeping(
-                        wb, sheet, index, &labels, &mut prev,
-                    );
+                    let res = super::slicer_cmd::drop_orphans(wb, |wb| {
+                        bo_sheet::pivot::refresh_pivot_keeping(
+                            wb, sheet, index, &labels, &mut prev,
+                        )
+                    });
                     if let Some(p) = prev {
                         fx.caches = super::light_undo::CacheUndo::Swap(vec![p]);
                     }
@@ -6702,6 +7171,7 @@ impl SheetEngine {
         // Rows without a height are all as high as each other in such a sheet, and where no
         // display scale is set: the number is kept.
         let own_default = ws.format.custom_height || self.display_ppp.is_none();
+        let follow = self.screen_ppp.is_some() && !ws.format.custom_height;
         let mut sizes: Vec<(u32, f64)> = Vec::new();
         let in_merge = |r: u32, c: u32| ws.merge_at(CellRef::new(r, c)).is_some();
         if rows {
@@ -6709,7 +7179,13 @@ impl SheetEngine {
                 let mut h: f64 = 0.0;
                 for (&(rr, cc), cell) in ws.cells.range((r, 0)..=(r, MAX_COLS)) {
                     if non_empty(cell) && !in_merge(rr, cc) {
-                        let width = geom.col_width(cc);
+                        let width = bo_sheet::across::wrap_width(
+                            ws,
+                            &wb.styles,
+                            &ws.merges,
+                            CellRef::new(rr, cc),
+                            &|c| geom.col_width(c),
+                        );
                         let fonts = &mut self.fonts;
                         h = h.max(
                             bo_sheet::render::measure_cell(
@@ -6733,12 +7209,31 @@ impl SheetEngine {
             }
         } else {
             let mut widths = std::collections::HashMap::<u32, f64>::new();
+            // Pivot items with room for a + / − button take it too.
+            let drill: std::collections::HashMap<(u32, u32), f64> =
+                bo_sheet::pivot::drill::sheet_labels(
+                    wb,
+                    sheet,
+                    &(0..MAX_ROWS),
+                    &(first..last.saturating_add(1)),
+                    true,
+                )
+                .into_iter()
+                .map(|l| ((l.row, l.col), l.shift))
+                .collect();
             for (&(rr, cc), cell) in &ws.cells {
-                if cc >= first && cc <= last && non_empty(cell) && !in_merge(rr, cc) {
+                let over = |at| bo_sheet::across::is_centred_over(ws, &wb.styles, &ws.merges, at);
+                if cc >= first
+                    && cc <= last
+                    && non_empty(cell)
+                    && !in_merge(rr, cc)
+                    && !over(CellRef::new(rr, cc))
+                {
                     let width = geom.col_width(cc);
                     let fonts = &mut self.fonts;
                     let w =
-                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0;
+                        bo_sheet::render::measure_cell(wb, cell, fonts, &locale, metrics, width).0
+                            + drill.get(&(rr, cc)).copied().unwrap_or(0.0);
                     let e = widths.entry(cc).or_insert(0.0);
                     *e = e.max(w);
                 }
@@ -6761,7 +7256,10 @@ impl SheetEngine {
         self.edit(sheet, Recalc::No, |wb, _| {
             bo_sheet::shapes::keeping_sizes(&mut wb.sheets[sheet], metrics, |ws| {
                 for (i, s) in &sizes {
-                    if rows && own_default {
+                    if rows && follow && *s <= metrics.default_row_height_pt + 1e-6 {
+                        // No more than any row has: it stays as high as those on every screen.
+                        bo_sheet::rowcol::free_row_height(ws, *i, *i);
+                    } else if rows && own_default {
                         bo_sheet::rowcol::set_row_height(ws, *i, *i, *s);
                     } else if !rows {
                         bo_sheet::rowcol::set_col_width(ws, &metrics, *i, *i, *s);
@@ -6780,14 +7278,13 @@ impl SheetEngine {
     pub(super) fn input_of(&self, cell: &Cell) -> String {
         match (&cell.formula, &cell.value) {
             (Some(f), _) if !f.text.is_empty() => format!("={}", f.text),
-            (_, CellValue::Number(n)) => self
-                .wb
-                .as_deref()
-                .and_then(|wb| {
+            (_, CellValue::Number(n)) => match self.wb.as_deref() {
+                Some(wb) => {
                     let fmt_id = wb.styles.xf(cell.style).map_or(0, |x| x.num_fmt_id);
-                    date_input(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
-                })
-                .unwrap_or_else(|| number_input(*n, &self.locale)),
+                    edit_text::number(*n, &wb.styles, fmt_id, &self.locale, wb.date1904)
+                }
+                None => edit_text::plain(*n, &self.locale),
+            },
             (_, CellValue::Bool(b)) => if *b { "TRUE" } else { "FALSE" }.to_owned(),
             (_, CellValue::Error(e)) => e.as_str().to_owned(),
             (_, v) => v.as_text().unwrap_or_default(),
@@ -6893,14 +7390,17 @@ impl SheetEngine {
         Ok(json!({ "count": count }))
     }
 
-    fn copy(&mut self, sheet: usize, range: CellRange, cut: bool) -> Result<Value> {
-        let ws = self.sheet(sheet)?;
-        if u64::from(range.rows()) * u64::from(range.cols()) > 1_000_000 {
-            return Err(bad("selection too large to copy"));
-        }
+    pub(super) fn copy(&mut self, sheet: usize, range: CellRange, cut: bool) -> Result<Value> {
+        let too_large = || bad("selection too large to copy");
         let wb = self.wb()?;
-        // Rows a filter hides are left out of a copy (manually hidden rows are copied):
-        // the rows below move up, their formulas as if they had been copied from there.
+        let ws = self.sheet(sheet)?;
+        // Whole columns and rows, and blocks beyond a limit, are copied as far as they are
+        // used; the rest is empty cells, in whole lines with the format of these.
+        let lines = Lines::of(ws, &range);
+        let area = u64::from(range.rows()) * u64::from(range.cols());
+        let all = lines.is_none() && area <= MAX_DENSE_CELLS;
+        // Rows a filter hides are left out of a copy (manually hidden rows are copied): the
+        // rows below move up, and values take the place of formulas.
         let spans = if cut {
             Vec::new()
         } else {
@@ -6910,49 +7410,76 @@ impl SheetEngine {
             spans.iter().any(|&(a, b)| r >= a && r <= b)
                 && ws.rows.get(&r).is_some_and(|i| i.hidden)
         };
-        let mut cells = Vec::new();
-        let mut lines = Vec::with_capacity(range.rows() as usize);
+        let used = ws
+            .cells
+            .range((range.first.row, 0)..=(range.last.row, u32::MAX))
+            .filter(|((_, c), _)| (range.first.col..=range.last.col).contains(c));
+        let (mut last_row, mut last_col, mut count) = (range.first.row, range.first.col, 0usize);
+        for (&(r, c), _) in used {
+            (last_row, last_col, count) = (last_row.max(r), last_col.max(c), count + 1);
+        }
+        if count > MAX_CLIP_CELLS {
+            return Err(too_large());
+        }
+        if all {
+            (last_row, last_col) = (range.last.row, range.last.col);
+        }
+        let hides = (range.first.row..=last_row).any(filtered);
+        let mut cells = Vec::with_capacity(count);
+        let mut text = Vec::with_capacity((last_row - range.first.row + 1) as usize);
         let mut skipped = 0u32;
-        for r in range.first.row..=range.last.row {
+        for r in range.first.row..=last_row {
             if filtered(r) {
                 skipped += 1;
                 continue;
             }
-            let mut line = Vec::with_capacity(range.cols() as usize);
-            for c in range.first.col..=range.last.col {
-                match ws.cell(r, c) {
-                    Some(src) => {
-                        let text = if src.formula.is_some() {
-                            bo_sheet::render::format_cell(wb, src, &self.locale).text
-                        } else {
-                            self.input_of(src)
-                        };
-                        line.push(tsv_field(&text));
-                        let mut cell = src.clone();
-                        if skipped > 0 {
-                            if let Some(f) = cell.formula.as_mut().filter(|f| !f.text.is_empty()) {
-                                if let Some(t) =
-                                    self.adjuster.translate(&f.text, -i64::from(skipped), 0)
-                                {
-                                    f.text = t;
-                                }
-                            }
-                        }
-                        cells.push((r - skipped - range.first.row, c - range.first.col, cell));
-                    }
-                    None => line.push(String::new()),
+            let mut line = String::new();
+            let mut at = range.first.col;
+            for (&(_, c), src) in ws.cells.range((r, range.first.col)..=(r, last_col)) {
+                line.extend(std::iter::repeat_n('\t', (c - at) as usize));
+                at = c;
+                let shown = if src.formula.is_some() {
+                    bo_sheet::render::format_cell(wb, src, &self.locale).text
+                } else {
+                    self.input_of(src)
+                };
+                line.push_str(&tsv_field(&shown));
+                let mut cell = src.clone();
+                if hides {
+                    cell.formula = None;
                 }
+                cells.push((r - skipped - range.first.row, c - range.first.col, cell));
             }
-            lines.push(line.join("\t"));
+            line.extend(std::iter::repeat_n('\t', (last_col - at) as usize));
+            text.push(line);
         }
-        let text = lines.join("\r\n");
+        let text = text.join("\r\n");
+        // Empty cells look like their row or column: they do so where they are pasted, too.
+        let (cols, rows) = bo_sheet::line_copy::whole(&range);
+        if !hides {
+            let blanks =
+                bo_sheet::line_copy::styled_blanks(ws, &range, !cols, !rows, MAX_CLIP_CELLS)
+                    .ok_or_else(too_large)?;
+            cells.extend(blanks.into_iter().map(|(r, c, style)| {
+                let cell = Cell {
+                    style,
+                    ..Cell::default()
+                };
+                (r - range.first.row, c - range.first.col, cell)
+            }));
+        }
+        // The visible rows of whole columns are a block of cells.
+        let lines = lines.filter(|_| !hides);
+        let last = if hides { last_row } else { range.last.row };
+        let parts = if hides {
+            super::clip_parts::shown(&range, last_row, filtered)
+        } else {
+            Vec::new()
+        };
         // The block pasted is the visible rows only.
         let range = CellRange::new(
             range.first,
-            CellRef::new(
-                (range.last.row - skipped).max(range.first.row),
-                range.last.col,
-            ),
+            CellRef::new((last - skipped).max(range.first.row), range.last.col),
         );
         // Merged cells come along (not when rows are left out: they would be cut).
         let merges = if skipped == 0 {
@@ -6970,7 +7497,12 @@ impl SheetEngine {
         } else {
             Vec::new()
         };
-        let notes = super::notes_cmd::notes_in(self.sheet(sheet)?, &range);
+        let ws = self.sheet(sheet)?;
+        let notes = if hides {
+            super::clip_parts::notes(ws, &parts, range.first)
+        } else {
+            super::notes_cmd::notes_in(ws, &range)
+        };
         self.clip = Some(super::Clip {
             sheet,
             range,
@@ -6978,6 +7510,10 @@ impl SheetEngine {
             cut,
             merges,
             notes,
+            lines,
+            foreign: None,
+            parts,
+            areas: false,
         });
         Ok(json!({ "text": text }))
     }
@@ -6994,9 +7530,15 @@ impl SheetEngine {
         target: Option<Rng>,
         extras: &super::paste_opts::PasteExtras,
     ) -> Result<Value> {
-        let Some(clip) = self.clip.clone() else {
+        let Some(mut clip) = self.clip.clone() else {
             return Ok(Value::Null);
         };
+        if op == super::paste_arith::PasteOp::None
+            && !transpose
+            && matches!(mode, PasteMode::All | PasteMode::Formulas)
+        {
+            super::clip_arrays::without_spilled(&mut clip);
+        }
         // One cell pasted on one merged cell goes into it; the merge stays.
         let one = clip.range.rows() == 1 && clip.range.cols() == 1 && !clip.cut;
         let into = self
@@ -7013,13 +7555,24 @@ impl SheetEngine {
         } else {
             (clip.range.rows(), clip.range.cols())
         };
-        // A copy fills a larger selection whose size is a multiple of the block (one
-        // merged cell is not larger).
+        // A row or column of the selection alone stands for the block's height or width.
+        let grown = |t: CellRange| {
+            let last = |first: u32, n: u32, size: u32| first + if n == 1 { size } else { n } - 1;
+            CellRange::new(
+                t.first,
+                CellRef::new(
+                    last(t.first.row, t.rows(), h),
+                    last(t.first.col, t.cols(), w),
+                ),
+            )
+        };
         let one_merged = |t: &CellRange| {
             self.sheet(sheet)
                 .is_ok_and(|ws| ws.merge_at(t.first) == Some(t))
         };
-        let (tiles_r, tiles_c) = match target.map(Rng::range) {
+        // A copy fills a larger selection whose size is a multiple of the block (one
+        // merged cell is not larger).
+        let (tiles_r, tiles_c) = match target.map(|t| grown(t.range())) {
             Some(t)
                 if !clip.cut
                     && !one_merged(&t)
@@ -7031,9 +7584,9 @@ impl SheetEngine {
             }
             _ => (1, 1),
         };
-        if u64::from(tiles_r) * u64::from(tiles_c) * u64::from(h) * u64::from(w) > 4_000_000 {
-            return Err(bad("paste area too large"));
-        }
+        let area = u64::from(tiles_r) * u64::from(tiles_c) * u64::from(h) * u64::from(w);
+        // Only the cells with something in them, on one side or the other.
+        let sparse = clip.lines.is_some() || area > MAX_DENSE_CELLS;
         let last_r = u64::from(row) + u64::from(h) * u64::from(tiles_r) - 1;
         let last_c = u64::from(col) + u64::from(w) * u64::from(tiles_c) - 1;
         if last_r >= u64::from(MAX_ROWS) || last_c >= u64::from(MAX_COLS) {
@@ -7053,25 +7606,84 @@ impl SheetEngine {
         if remerge && !cut && there.iter().any(|m| !bo_sheet::merged::within(m, &target)) {
             return Err(bad(super::MERGED_PART));
         }
-        let recalc = if cut {
-            // References elsewhere follow the moved cells.
+        if mode != PasteMode::Formats {
+            let part = |s: usize, r: &CellRange| -> Result<bool> {
+                let arrays = (self.wb.as_ref())
+                    .map(|w| w.arrays_of(s))
+                    .unwrap_or_default();
+                Ok(super::clip_arrays::cuts_array(&arrays, self.sheet(s)?, r))
+            };
+            if part(sheet, &target)? || (cut && part(clip.sheet, &clip.range)?) {
+                return Err(bad(super::ARRAY_PART));
+            }
+        }
+        // Whole tables are copied as tables.
+        let tables = !cut
+            && !transpose
+            && !skip_blanks
+            && remerge
+            && mode == PasteMode::All
+            && (tiles_r, tiles_c) == (1, 1)
+            && !clip.in_parts()
+            && (self.sheet(clip.sheet)?.tables.iter())
+                .any(|t| bo_sheet::merged::within(&t.range, &clip.range));
+        let recalc = if cut || sparse || tables {
+            // References elsewhere follow the moved cells; a large copy is not a list of cells.
             Recalc::All
         } else {
             Recalc::Range(sheet, target)
         };
-        let out = self.edit(sheet, recalc, |wb, adj| {
+        // The cells that move: references follow them, and their own formulas read what they
+        // read before.
+        let moved = (cut && !transpose).then(|| bo_sheet::block_move::BlockMove {
+            from_sheet: clip.sheet,
+            from: clip.range,
+            to_sheet: sheet,
+            to: CellRef::new(row, col),
+        });
+        let mv = moved.map(|m| self.wb().map(|wb| m.cell_move(wb)));
+        let mv = mv.transpose()?;
+        // What lies over the cells goes with them, in the same undo step.
+        let objects = if into.is_none()
+            && mode == PasteMode::All
+            && remerge
+            && !transpose
+            && !clip.in_parts()
+            // The reference brings none with these.
+            && !skip_blanks
+            && !extras.no_borders
+            && !extras.merge_rules
+            && !extras.cells_only
+        {
+            self.objects_over(clip.sheet, clip.range)?
+        } else {
+            super::clip_objects::Objects::default()
+        };
+        let history = self.undo.len();
+        let from_name = self.sheet(clip.sheet)?.name.clone();
+        let mut out = self.edit(sheet, recalc, |wb, adj| {
             // Cut: clear the source first (cells under the target are written again).
             if cut {
                 if let Some(src) = wb.sheets.get_mut(clip.sheet) {
+                    if let Some(lines) = &clip.lines {
+                        lines.reset(src, &clip.range);
+                    }
                     for (dr, dc, _) in &clip.cells {
-                        src.cells
-                            .remove(&(clip.range.first.row + dr, clip.range.first.col + dc));
+                        let (r, c) = (clip.range.first.row + dr, clip.range.first.col + dc);
+                        src.cells.remove(&(r, c));
+                        // The format went with the cell, that of its row or column too.
+                        if bo_sheet::line_copy::line_style(src, r, c) != 0 {
+                            src.cells.insert((r, c), Cell::default());
+                        }
                     }
                     if remerge {
                         src.merges
                             .retain(|m| !bo_sheet::merged::within(m, &clip.range));
                     }
                 }
+            }
+            if let Some(block) = &moved {
+                super::clip_move::follow(wb, adj, block, &clip, remerge, mode == PasteMode::All);
             }
             if remerge {
                 wb.sheets[sheet]
@@ -7083,129 +7695,132 @@ impl SheetEngine {
                 .iter()
                 .map(|(r, c, cell)| ((*r, *c), cell))
                 .collect();
-            for ti in 0..tiles_r {
-                for tj in 0..tiles_c {
-                    let (row, col) = (row + ti * h, col + tj * w);
-                    let ws = &mut wb.sheets[sheet];
-                    for dr in 0..clip.range.rows() {
-                        for dc in 0..clip.range.cols() {
-                            let (tr, tc) = if transpose {
-                                (row + dc, col + dr)
-                            } else {
-                                (row + dr, col + dc)
-                            };
-                            let src = by_pos.get(&(dr, dc)).copied();
-                            if skip_blanks && src.is_none_or(|c| !non_empty(c)) {
-                                continue;
-                            }
-                            if !remerge && bo_sheet::merged::covering(&there, tr, tc).is_some() {
-                                if src.is_some_and(non_empty) && mode != PasteMode::Formats {
-                                    return Err(bad(super::MERGED_PART));
-                                }
-                                continue;
-                            }
-                            let old = ws.cells.get(&(tr, tc)).cloned();
-                            let moved_formula = |c: &Cell| {
-                                c.formula.as_ref().map(|f| {
-                                    let mut f = f.clone();
-                                    // A cut keeps its formulas; references are
-                                    // re-pointed below. A copy shifts relative ones.
-                                    if !cut {
-                                        let d_r =
-                                            i64::from(tr) - i64::from(clip.range.first.row + dr);
-                                        let d_c =
-                                            i64::from(tc) - i64::from(clip.range.first.col + dc);
-                                        if let Some(t) = adj.translate(&f.text, d_r, d_c) {
-                                            f.text = t;
-                                        }
-                                    }
-                                    f.kind = bo_model::sheet::FormulaKind::Normal;
-                                    f
-                                })
-                            };
-                            let new = match (mode, src) {
-                                (PasteMode::All, Some(c)) => Some(Cell {
-                                    formula: moved_formula(c),
-                                    ..c.clone()
-                                }),
-                                (PasteMode::All, None) => None,
-                                (PasteMode::Values, s) => {
-                                    let mut n = old.clone().unwrap_or_default();
-                                    n.formula = None;
-                                    n.value = s.map_or(CellValue::Empty, |c| c.value.clone());
-                                    Some(n)
-                                }
-                                (PasteMode::Formulas, s) => {
-                                    let mut n = old.clone().unwrap_or_default();
-                                    n.formula = s.and_then(moved_formula);
-                                    n.value = s.map_or(CellValue::Empty, |c| c.value.clone());
-                                    Some(n)
-                                }
-                                (PasteMode::Formats, s) => {
-                                    let mut n = old.clone().unwrap_or_default();
-                                    n.style = s.map_or(0, |c| c.style);
-                                    Some(n)
-                                }
-                            };
-                            // Paste Special › Operation (formats are never combined).
-                            let new = if op == super::paste_arith::PasteOp::None
-                                || mode == PasteMode::Formats
-                            {
-                                new
-                            } else {
-                                let kept = old.as_ref().map_or(0, |c| c.style);
-                                let (style, formula) = match mode {
-                                    PasteMode::All => (
-                                        src.map_or(kept, |c| c.style),
-                                        src.and_then(moved_formula).map(|f| f.text),
-                                    ),
-                                    PasteMode::Formulas => {
-                                        (kept, src.and_then(moved_formula).map(|f| f.text))
-                                    }
-                                    _ => (kept, None),
-                                };
-                                super::paste_arith::combine(op, old.as_ref(), src, formula, style)
-                            };
-                            match new {
-                                Some(c) if non_empty(&c) || c.style != 0 => {
-                                    ws.cells.insert((tr, tc), c);
-                                }
-                                _ => {
-                                    ws.cells.remove(&(tr, tc));
-                                }
-                            }
-                        }
-                    }
-                }
+            let lines = clip
+                .lines
+                .as_ref()
+                .filter(|_| remerge && !skip_blanks && !transpose);
+            if let Some(lines) = lines {
+                let formats = mode == PasteMode::Formats;
+                lines.paste(&mut wb.sheets[sheet], &target, (h, w), formats);
             }
-            if cut && !transpose {
-                let mv = bo_sheet::calc::CellMove {
-                    from_sheet: wb
-                        .sheets
-                        .get(clip.sheet)
-                        .map(|s| s.name.clone())
-                        .unwrap_or_default(),
-                    to_sheet: wb.sheets[sheet].name.clone(),
-                    first_row: clip.range.first.row,
-                    first_col: clip.range.first.col,
-                    last_row: clip.range.last.row,
-                    last_col: clip.range.last.col,
-                    d_rows: i64::from(row) - i64::from(clip.range.first.row),
-                    d_cols: i64::from(col) - i64::from(clip.range.first.col),
-                };
-                for ws in &mut wb.sheets {
-                    let name = ws.name.clone();
-                    for cell in ws.cells.values_mut() {
-                        if let Some(f) = cell.formula.as_mut().filter(|f| !f.text.is_empty()) {
-                            if let Some(t) = adj.moved(&f.text, &name, &mv) {
+            let ws = &mut wb.sheets[sheet];
+            let places = Places {
+                at: (row, col),
+                from: (clip.range.rows(), clip.range.cols()),
+                tiles: (tiles_r, tiles_c),
+                transpose,
+            };
+            let looks = remerge && !skip_blanks;
+            let cells: Box<dyn Iterator<Item = Place>> = if sparse {
+                let list = places.used(ws, &clip, &target, (looks, lines.is_some()))?;
+                Box::new(list.into_iter())
+            } else {
+                Box::new(places.all())
+            };
+            let blank = |dr: u32, dc: u32| lines.map_or(0, |l| l.style(dr, dc));
+            for Place { from, tile, to } in cells {
+                let ((dr, dc), (row, col), (tr, tc)) = (from, tile, to);
+                let src = by_pos.get(&(dr, dc)).copied();
+                if skip_blanks && src.is_none_or(|c| !non_empty(c)) {
+                    continue;
+                }
+                if !remerge && bo_sheet::merged::covering(&there, tr, tc).is_some() {
+                    if src.is_some_and(non_empty) && mode != PasteMode::Formats {
+                        return Err(bad(super::MERGED_PART));
+                    }
+                    continue;
+                }
+                // A cell without a record looks like its row or column.
+                let line = bo_sheet::line_copy::line_style(ws, tr, tc);
+                let old = ws.cells.get(&(tr, tc)).cloned().or_else(|| {
+                    (line != 0).then(|| Cell {
+                        style: line,
+                        ..Cell::default()
+                    })
+                });
+                let moved_formula = |c: &Cell| {
+                    c.formula.as_ref().and_then(|f| {
+                        let kind = super::clip_arrays::kind_at(
+                            f,
+                            &clip.range,
+                            CellRef::new(clip.range.first.row + dr, clip.range.first.col + dc),
+                            CellRef::new(tr, tc),
+                            transpose,
+                        )?;
+                        let mut f = f.clone();
+                        // A copy shifts relative references.
+                        if let Some(mv) = &mv {
+                            let t = if mv.from_sheet == mv.to_sheet {
+                                adj.moved(&f.text, &mv.from_sheet, mv)
+                            } else {
+                                adj.moved_formula(&f.text, mv)
+                            };
+                            if let Some(t) = t {
+                                f.text = t;
+                            }
+                        } else if transpose {
+                            if let Some(t) = clip.transposed(&f.text, &from_name, (row, col)) {
+                                f.text = t;
+                            }
+                        } else {
+                            let d_r = i64::from(tr) - i64::from(clip.range.first.row + dr);
+                            let d_c = i64::from(tc) - i64::from(clip.range.first.col + dc);
+                            if let Some(t) = adj.translate(&f.text, d_r, d_c) {
                                 f.text = t;
                             }
                         }
+                        f.kind = kind;
+                        Some(f)
+                    })
+                };
+                let new = match (mode, src) {
+                    (PasteMode::All, Some(c)) => Some(Cell {
+                        formula: moved_formula(c),
+                        ..c.clone()
+                    }),
+                    (PasteMode::All, None) => Some(Cell {
+                        style: blank(dr, dc),
+                        ..Cell::default()
+                    }),
+                    (PasteMode::Values, s) => {
+                        let mut n = old.clone().unwrap_or_default();
+                        n.formula = None;
+                        n.value = s.map_or(CellValue::Empty, |c| c.value.clone());
+                        Some(n)
                     }
-                }
-                for d in &mut wb.defined_names {
-                    if let Some(t) = adj.moved(&d.formula, "", &mv) {
-                        d.formula = t;
+                    (PasteMode::Formulas, s) => {
+                        let mut n = old.clone().unwrap_or_default();
+                        n.formula = s.and_then(moved_formula);
+                        n.value = s.map_or(CellValue::Empty, |c| c.value.clone());
+                        Some(n)
+                    }
+                    (PasteMode::Formats, s) => {
+                        let mut n = old.clone().unwrap_or_default();
+                        n.style = s.map_or_else(|| blank(dr, dc), |c| c.style);
+                        Some(n)
+                    }
+                };
+                // Paste Special › Operation (formats are never combined).
+                let new = if op == super::paste_arith::PasteOp::None || mode == PasteMode::Formats {
+                    new
+                } else {
+                    let kept = old.as_ref().map_or(0, |c| c.style);
+                    let (style, formula) = match mode {
+                        PasteMode::All => (
+                            src.map_or(kept, |c| c.style),
+                            src.and_then(moved_formula).map(|f| f.text),
+                        ),
+                        PasteMode::Formulas => (kept, src.and_then(moved_formula).map(|f| f.text)),
+                        _ => (kept, None),
+                    };
+                    super::paste_arith::combine(op, old.as_ref(), src, formula, style)
+                };
+                match new {
+                    Some(c) if non_empty(&c) || c.style != line => {
+                        ws.cells.insert((tr, tc), c);
+                    }
+                    _ => {
+                        ws.cells.remove(&(tr, tc));
                     }
                 }
             }
@@ -7232,7 +7847,16 @@ impl SheetEngine {
                     }
                 }
             }
-            if remerge && mode == PasteMode::All {
+            // Skipped blank cells do not stay under a merged one.
+            if remerge && skip_blanks {
+                let ws = &mut wb.sheets[sheet];
+                let own = bo_sheet::merged::touching(ws, &target);
+                for m in own.iter().filter(|_| !clip.merges.is_empty()) {
+                    bo_sheet::merged::clear_covered(ws, m);
+                }
+            }
+            let whole = into.is_none() && mode == PasteMode::All;
+            if whole {
                 super::notes_cmd::paste_notes(
                     wb,
                     sheet,
@@ -7243,6 +7867,33 @@ impl SheetEngine {
                     skip_blanks,
                 );
             }
+            // Formats include the conditional ones, everything also the validation rules.
+            let merge = extras.merge_rules || skip_blanks;
+            for rules in clip.rules_for(sheet, target, transpose, cut) {
+                if (remerge || whole) && moved.is_none() {
+                    rules.conditional_formats(wb, merge);
+                    if whole {
+                        rules.validation(wb);
+                    }
+                }
+                if whole {
+                    rules.hyperlinks(wb, skip_blanks);
+                    if moved.is_none() {
+                        rules.sparklines(wb);
+                    }
+                }
+            }
+            if tables {
+                // The sheet of cells from another workbook is gone after this.
+                let keep = wb.sheets[clip.sheet].name.starts_with('[');
+                bo_sheet::table_copy::copy_tables(
+                    wb,
+                    (clip.sheet, clip.range),
+                    (sheet, target.first),
+                    keep,
+                    adj,
+                );
+            }
             super::paste_opts::apply(wb, sheet, target, extras);
             Ok(json!({ "range": Rng::of(target) }))
         })?;
@@ -7250,12 +7901,18 @@ impl SheetEngine {
             // A cut is pasted once.
             self.clip = None;
         }
+        let placed = self.paste_objects(sheet, target.first, &objects, cut);
+        self.merge_history_since(history);
         // Tables: a paste next to a table expands it, pasted headers rename columns.
         if u64::from(target.rows()) * u64::from(target.cols()) <= 100_000 {
             let cells: Vec<(u32, u32)> = (target.first.row..=target.last.row)
                 .flat_map(|r| (target.first.col..=target.last.col).map(move |c| (r, c)))
                 .collect();
             self.tables_after_input(sheet, &cells);
+        }
+        // The cells are pasted: an object that cannot be copied does not take them back.
+        if placed.is_err() {
+            out["objectsLeft"] = json!(true);
         }
         Ok(out)
     }
@@ -7475,9 +8132,10 @@ mod tests {
             json!({ "cmd": "format", "sheet": 0, "range": rng(5, 0, 5, 0), "patch": { "numFmt": "d mmm yyyy" } }),
         );
         e.set_input(0, 5, 0, "45351,5").unwrap();
-        assert_eq!(e.cell(0, 5, 0).unwrap().input, "29/02/2024 12:00:00");
+        assert_eq!(e.cell(0, 5, 0).unwrap().input, "29/02/2024  12:00:00");
         e.set_input(0, 5, 0, "0,25").unwrap();
-        assert_eq!(e.cell(0, 5, 0).unwrap().input, "6:00:00");
+        // A date format names the day of a part of a day too.
+        assert_eq!(e.cell(0, 5, 0).unwrap().input, "00/01/1900  06:00:00");
     }
 
     #[test]
@@ -7518,7 +8176,8 @@ mod tests {
             json!({ "cmd": "paste", "sheet": 0, "row": 10, "col": 0 }),
         );
         assert_eq!(e.cell(0, 12, 0).unwrap().input, "Châu");
-        assert_eq!(e.cell(0, 12, 2).unwrap().input, "=B13*2");
+        // The rows left out are none for a formula: the values.
+        assert_eq!(e.cell(0, 12, 2).unwrap().input, "16");
         assert_eq!(e.cell(0, 13, 0).unwrap().input, "");
     }
 
@@ -7601,7 +8260,7 @@ mod tests {
             (d.display.as_str(), d.input.as_str()),
             ("29/02/2024", "29/02/2024")
         );
-        assert_eq!(e.cell(0, 1, 0).unwrap().input, "29/02/2024 18:00:00");
+        assert_eq!(e.cell(0, 1, 0).unwrap().input, "29/02/2024  18:00:00");
         // Re-confirming the formula-bar text keeps the value and format.
         e.set_input(0, 1, 0, "29/02/2024 18:00:00").unwrap();
         assert_eq!(

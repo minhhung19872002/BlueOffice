@@ -28,7 +28,8 @@ const NS_CP: &str = "http://schemas.openxmlformats.org/package/2006/metadata/cor
 const NS_DC: &str = "http://purl.org/dc/elements/1.1/";
 const NS_DCTERMS: &str = "http://purl.org/dc/terms/";
 /// Part 1 §22.2 namespace.
-const NS_APP: &str = "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
+pub(crate) const NS_APP: &str =
+    "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties";
 
 /// Document properties shown and edited on the Info page (Part 2 §11 core
 /// properties, Part 1 §22.2 extended properties). Empty = not set.
@@ -61,6 +62,10 @@ pub struct DocProperties {
     pub modified: String,
     /// `cp:revision`, read only.
     pub revision: String,
+    /// `cp:lastPrinted` (Part 2 §11.1), read only.
+    pub last_printed: String,
+    /// Bytes of the file as it was opened; 0 for a new document. Read only.
+    pub size: u64,
 }
 
 /// An editable property: (field, part, namespace, local name, fallback prefix).
@@ -93,7 +98,10 @@ impl DocProperties {
                 .any(|p| n.eq_ignore_ascii_case(p))
         };
         let Ok(pkg) = Package::read_parts(bytes, &Limits::default(), wanted) else {
-            return DocProperties::default();
+            return DocProperties {
+                size: bytes.len() as u64,
+                ..DocProperties::default()
+            };
         };
         let text = |part: &str| {
             pkg.part(part)
@@ -121,6 +129,8 @@ impl DocProperties {
             created: get(&core, "created"),
             modified: get(&core, "modified"),
             revision: get(&core, "revision"),
+            last_printed: get(&core, "lastPrinted"),
+            size: bytes.len() as u64,
         }
     }
 
@@ -359,7 +369,13 @@ fn prefix_of(root: &str, ns: &str) -> Option<String> {
 
 /// `xml` with the first element `local_name` (any prefix) holding `value`:
 /// replaced, removed when `value` is empty, or added at the end of the root.
-fn set_element(xml: &str, ns: &str, local_name: &str, fallback: &str, value: &str) -> String {
+pub(crate) fn set_element(
+    xml: &str,
+    ns: &str,
+    local_name: &str,
+    fallback: &str,
+    value: &str,
+) -> String {
     let all: Vec<Tag<'_>> = tags(xml).collect();
     let text = bo_opc::xml::escape(value);
     if let Some(i) = all

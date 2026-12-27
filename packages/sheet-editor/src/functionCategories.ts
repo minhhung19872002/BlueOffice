@@ -3,6 +3,8 @@
  * functions people reach for by subject. "Insert function" lists every one.
  * ECMA-376 Part 1, §18.17.7 (functions); newer names from [MS-XLSX] §2.2.2 (future functions).
  */
+import type { FunctionCategoryId } from './InsertFunctionDialog';
+
 export type FunctionCategory =
   'financial' | 'logical' | 'text' | 'date' | 'lookup' | 'math' | 'more';
 
@@ -55,6 +57,16 @@ export const FUNCTION_CATEGORIES: Readonly<Record<FunctionCategory, readonly str
 const STARTERS = ['SUM', 'AVERAGE', 'IF', 'COUNT', 'MAX', 'VLOOKUP', 'SUMIF', 'ROUND'];
 const RECENT_KEY = 'blueoffice.sheet.recentFunctions';
 const RECENT_MAX = 10;
+
+/** The category Insert Function opens with: the one chosen last, at first the recent ones. */
+class FunctionChoice {
+  category: FunctionCategoryId = 'recent';
+
+  keep(category: FunctionCategoryId): void {
+    this.category = category;
+  }
+}
+export const functionChoice = new FunctionChoice();
 
 /** The functions inserted last on this device, then the starters. */
 export function recentFunctions(): string[] {

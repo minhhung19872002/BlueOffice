@@ -33,6 +33,7 @@ bo-raster.workspace = true
 bo-ui = { path = "../../crates/bo-ui" }
 bo-pdfread = { path = "../../crates/bo-pdfread" }
 bo-opc.workspace = true
+bo-clipboard = { path = "../../crates/bo-clipboard" }
 bo-savefile = { path = "../../crates/bo-savefile" }
 bo-text.workspace = true
 png.workspace = true
@@ -44,10 +45,12 @@ bo-gpu-win = { path = "../../crates/bo-gpu-win" }
 # `#[implement]` of BlueReader's UI Automation provider names this crate (already in the tree).
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
+  "Win32_Devices_ImageAcquisition",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Graphics_Printing",
   "Win32_Media_Speech",
+  "Win32_Storage_FileSystem",
   "Win32_Storage_Xps",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",

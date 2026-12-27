@@ -53,6 +53,9 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   // What dialogs, galleries and panes read when they open.
   'buildingBlockPreview',
   'equationTemplates',
+  'mathStructures',
+  'mathLatex',
+  'mathOptions',
   'pageLayout',
   'pictureArtisticPreviews',
   'revealFormatting',
@@ -67,9 +70,17 @@ export const DOC_QUERY_COMMANDS: readonly string[] = [
   'encloseInfo',
   'inkInfo',
   // Results of Find, the table line under the pointer, more dialogs.
+  'clipForms',
   'findResults',
   'tableLineAt',
   'design',
+  // What dialogs ask when they open.
+  'tocState',
+  'captionState',
+  'noteSetup',
+  'goToPlaces',
   'equation',
   'signatureLines',
+  // Draws generated chart texts in the language of the interface.
+  'setUiLanguage',
 ];

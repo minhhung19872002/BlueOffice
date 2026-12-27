@@ -4438,6 +4438,48 @@ fn corpus_pivots_are_summarized() {
     }
 }
 
+/// §18.10.1.45 `item/@sd`: collapsed items survive write → read.
+#[test]
+fn collapsed_pivot_items_round_trip() {
+    let mut seen = 0;
+    for (_, _, f) in WRITER_FEATURES
+        .iter()
+        .filter(|(n, _, _)| n.starts_with("writer-pivot"))
+    {
+        let mut wb = f(1);
+        for ws in &mut wb.sheets {
+            for pt in &mut ws.pivots {
+                let Some(first) = pt.rows.first().copied().filter(|_| pt.rows.len() > 1) else {
+                    continue;
+                };
+                let cache = wb.pivot_caches.iter().find(|c| c.cache_id == pt.cache_id);
+                let field = &cache.unwrap().fields[first as usize];
+                let item = shown_items(field)[0].clone();
+                pt.field_mut(first).collapsed = vec![item];
+                pt.dirty = true;
+                seen += 1;
+            }
+        }
+        let back = read_xlsx(&write_xlsx(&wb).unwrap()).unwrap();
+        for (ws, rd) in wb.sheets.iter().zip(&back.sheets) {
+            for (pt, rp) in ws.pivots.iter().zip(&rd.pivots) {
+                for f in &pt.rows {
+                    assert_eq!(rp.field(*f).collapsed, pt.field(*f).collapsed);
+                }
+            }
+        }
+    }
+    assert!(seen > 0);
+}
+
+/// Items of a field as an axis shows them.
+fn shown_items(f: &m::PivotCacheField) -> &[m::CellValue] {
+    match &f.group {
+        Some(g) if g.range.is_some() || !g.discrete.is_empty() => &g.items,
+        _ => &f.items,
+    }
+}
+
 /// The report settings of the generated pivots survive write → read: layout,
 /// totals, field settings, data fields ("show values as", number formats),
 /// filters, style, `rowItems` / `colItems`, groups and calculated fields.
@@ -4477,7 +4519,17 @@ fn corpus_pivot_features_round_trip() {
                         "{ctx}"
                     );
                     assert_eq!((&rd.rows, &rd.cols), (&pt.rows, &pt.cols), "{ctx}");
-                    assert_eq!(rd.values, pt.values, "{ctx}");
+                    // The name of a calculated field is always written.
+                    let mut values = pt.values.clone();
+                    for d in &mut values {
+                        let f = wb.pivot_caches.iter().find(|c| c.cache_id == pt.cache_id);
+                        let calculated = f.and_then(|c| {
+                            let own = c.fields.get(d.field as usize)?;
+                            own.formula.as_ref().map(|_| d.caption(c))
+                        });
+                        d.name = d.name.take().or(calculated);
+                    }
+                    assert_eq!(rd.values, values, "{ctx}");
                     assert_eq!(rd.field_filters, pt.field_filters, "{ctx}");
                     assert_eq!(rd.style, pt.style, "{ctx}");
                     assert_eq!(rd.row_items, pt.row_items, "{ctx}");
@@ -4704,6 +4756,8 @@ fn new_chart_types_round_trip() {
                 "writer-chartex-format" => {
                     let mut want = a.format.clone();
                     want.palette.clear();
+                    // The line around the parts of a tree comes from the style part now there.
+                    want.part_line.clone_from(&b.format.part_line);
                     assert_eq!(b.format, want, "{ctx}");
                     let (sa, sb) = (&a.plots[0].series[0], &b.plots[0].series[0]);
                     assert_eq!(sb.point_fills, sa.point_fills, "{ctx}");

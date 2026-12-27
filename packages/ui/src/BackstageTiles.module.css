@@ -1,0 +1,194 @@
+/* Pages of the File screen: large buttons, the blank file, two columns. */
+.tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 34px;
+}
+
+.row {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.tile,
+.blank {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: var(--bo-surface, #fff);
+  border: 1px solid var(--bo-border-strong, #8f99a8);
+}
+
+.tile {
+  flex: none;
+  box-sizing: border-box;
+  width: 112px;
+  min-height: 100px;
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.blank {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 10px;
+  margin-bottom: 24px;
+  font-weight: 600;
+  background: transparent;
+  border-color: transparent;
+}
+
+.picture {
+  display: block;
+  line-height: 0;
+  border: 1px solid var(--bo-border, #d7dde7);
+}
+
+.tile:hover:not(:disabled),
+.blank:hover:not(:disabled) {
+  background: var(--bo-hover, #eef2f8);
+}
+
+.tile:focus-visible,
+.blank:focus-visible {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+  outline-offset: 1px;
+}
+
+.tile:disabled,
+.blank:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.tileBox {
+  position: relative;
+  flex: none;
+}
+
+.tile > span > svg:first-child:last-child {
+  width: 40px;
+  height: 40px;
+}
+
+.more {
+  margin-inline-start: 4px;
+  vertical-align: -1px;
+}
+
+.menu {
+  position: absolute;
+  inset: 100% auto auto 0;
+  z-index: 3;
+  width: 320px;
+  padding: 2px;
+  background: var(--bo-surface, #fff);
+  border: 1px solid var(--bo-border-strong, #8f99a8);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 22%);
+}
+
+.entry {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.entry:hover:not(:disabled) {
+  background: var(--bo-hover, #eef2f8);
+}
+
+.entry:focus-visible {
+  outline: 2px solid var(--bo-focus, #1f6feb);
+  outline-offset: -2px;
+}
+
+.entry:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.entryIcon {
+  flex: none;
+  width: 32px;
+}
+
+.entryLabel,
+.entryText {
+  display: block;
+}
+
+.entryLabel {
+  font-weight: 600;
+}
+
+.entryText {
+  margin-top: 2px;
+  color: var(--bo-text-muted, #5b6575);
+}
+
+.about {
+  max-width: 440px;
+  line-height: 1.5;
+}
+
+.about h2 {
+  margin: 0 0 4px;
+  font-family: var(--bo-font-display, inherit);
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 28px;
+}
+
+.about ul {
+  margin: 4px 0 0;
+  padding-inline-start: 20px;
+  list-style: square;
+}
+
+.about li::marker {
+  color: var(--bo-text-muted, #5b6575);
+}
+
+.sideFirst,
+.sideLast {
+  display: grid;
+  gap: 48px;
+  align-items: start;
+}
+
+.sideFirst {
+  grid-template-columns: 260px minmax(0, 760px);
+}
+
+.sideLast {
+  grid-template-columns: minmax(0, 720px) minmax(280px, 400px);
+}
+
+@media (width <= 1000px) {
+  .sideFirst,
+  .sideLast {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}

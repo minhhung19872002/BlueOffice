@@ -144,6 +144,7 @@ fn command(c: &Command, mode: ColorMode) -> Command {
             }
         }
         Command::PushGroup { mask: Some(m), .. } => {
+            let m = std::sync::Arc::make_mut(m);
             m.commands = m.commands.iter().map(|c| command(c, mode)).collect();
         }
         _ => {}

@@ -17,7 +17,9 @@ use bo_render::Rgba;
 /// Thumbnail sizes (fractions of the measured width), the default at index 2.
 const THUMB_STEPS: [f32; 7] = [0.6, 0.8, 1.0, 1.25, 1.5, 2.0, 2.5];
 /// Pages panel: list top under the panel top (logical px, the reference's 95 device px at 125 %).
-pub(crate) const THUMB_TOP: f32 = 76.0;
+/// The line under the tools of a panel.
+const RULE: Rgba = Rgba(222, 222, 222, 255);
+pub(crate) const THUMB_TOP: f32 = 72.0;
 /// Visible area mark on the current thumbnail (the reference's red).
 const VIEW_MARK: Rgba = Rgba(226, 0, 26, 255);
 
@@ -423,6 +425,9 @@ impl ReaderWindow {
                         .find(|t| inside(t.1, *x, *y))
                         .copied()
                     {
+                        if !self.thumb_tool_on36(id) {
+                            return Some(true);
+                        }
                         if !self.thumb_tool26(id, b) {
                             self.command_marks9(id);
                         }
@@ -492,23 +497,33 @@ impl ReaderWindow {
                 is + 4.0,
                 is + 4.0,
             ];
-            if inside(b, self.pointer.0, self.pointer.1) {
+            let on = self.thumb_tool_on36(id);
+            if on && inside(b, self.pointer.0, self.pointer.1) {
                 p.fill_rect(b[0], b[1], b[2], b[3], self.look.hover);
             }
-            reader_icons::draw(
-                p,
-                icon,
-                b[0] + 2.0,
-                b[1] + 2.0,
-                is,
-                Ink {
-                    ink: TEXT,
-                    accent: TEXT,
-                },
-            );
+            let ink = if on { TEXT } else { super::panels8::DIM };
+            let ink = Ink { ink, accent: ink };
+            reader_icons::draw(p, icon, b[0] + 2.0, b[1] + 2.0, is, ink);
             self.marks9.tools.push((id, b));
         }
+        self.panel_rule35(p, r, 58.8);
         self.px(THUMB_TOP)
+    }
+
+    /// Left edge of the page thumbnails, `tw` wide: in the middle of what the scroll bar leaves.
+    pub(super) fn thumb_x35(&self, tw: f32) -> f32 {
+        let r = self.panel_rect;
+        let bar = match self.r15.panel_bar30 {
+            Some(_) => self.px(15.2) + 1.0,
+            None => 0.0,
+        };
+        (r[0] + (r[2] - bar - tw) / 2.0).round()
+    }
+
+    /// The rule under a panel's tools, `at` logical px below its top.
+    pub(super) fn panel_rule35(&self, p: &mut dyn Painter, r: [f32; 4], at: f32) {
+        let (x, y) = (r[0] + self.px(8.0), r[1] + self.px(at));
+        p.fill_rect(x, y.round(), r[2] - self.px(15.2), 1.0, RULE);
     }
 
     /// Over the panels: the rename box, the drop line, the visible area on the thumbnail.
@@ -591,7 +606,7 @@ impl ReaderWindow {
         }
         let tw = self.px(self.thumb_w9());
         let k = tw / pr[2].max(1.0);
-        let tx = (r[0] + (r[2] - tw) / 2.0).round();
+        let tx = self.thumb_x35(tw);
         let b = [
             tx + (x0 - pr[0]) * k,
             ry + (y0 - pr[1]) * k,

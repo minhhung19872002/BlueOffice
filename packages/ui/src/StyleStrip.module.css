@@ -30,6 +30,7 @@
 }
 
 .tall .choice {
+  width: 79px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -43,6 +44,13 @@
 .choice[aria-pressed='true'] {
   border-color: var(--bo-accent);
   background: var(--bo-hover);
+}
+
+/* The current one in a grey frame, as table styles show it on the desktop. */
+.tall .choice[aria-pressed='true'] {
+  border-color: transparent;
+  background: var(--bo-surface);
+  box-shadow: inset 0 0 0 3px var(--bo-text-muted);
 }
 
 .choice:disabled {

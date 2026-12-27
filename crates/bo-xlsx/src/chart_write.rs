@@ -56,8 +56,14 @@ const VAL_AX2: u32 = 50_050;
 /// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point. The text of a title does not take
 /// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
 /// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
-fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &ChartFormat) {
-    let look = cf::has_text_look(fmt);
+fn rich_sized(
+    out: &mut String,
+    text: &str,
+    bold: bool,
+    sz: Option<u32>,
+    (fmt, plain): (&ChartFormat, Option<bool>),
+) {
+    let look = plain.map_or_else(|| fmt.has_text_look(), |p| !p);
     // Beside default run properties what is left out comes from the chart, not plain 18 pt.
     let sz = sz.or(look.then_some(1_800));
     let attrs = match (bold, sz) {
@@ -98,10 +104,10 @@ fn title(
     bold: bool,
     sz: Option<u32>,
     overlay: bool,
-    fmt: &ChartFormat,
+    look: (&ChartFormat, Option<bool>),
 ) {
     out.push_str("<c:title>");
-    rich_sized(out, text, bold, sz, fmt);
+    rich_sized(out, text, bold, sz, look);
     let _ = write!(out, "<c:overlay val=\"{}\"/></c:title>", u8::from(overlay));
 }
 
@@ -313,12 +319,7 @@ fn series(
     }
     // §21.2.2.49 dLbls of the series (its own settings, the labels of single points).
     if *kind != ChartKind::Stock {
-        out.push_str(&cf::labels_xml(
-            s.labels.as_ref(),
-            &s.point_labels,
-            kind,
-            p.grouping.as_deref(),
-        ));
+        out.push_str(&cf::labels_xml(s.labels.as_ref(), &s.point_labels, p));
     }
     // §21.2.2.211 trendline*, §21.2.2.58 errBars (after dPt / dLbls, before the data).
     if matches!(
@@ -582,6 +583,22 @@ fn plot_3d(out: &mut String, p: &ChartPlot, sers: &str, (gap, vary): (u32, u8)) 
     Some(true)
 }
 
+/// §21.2.2.203 surfaceChart: a surface seen from straight above.
+pub(crate) fn seen_from_above(p: &ChartPlot) -> bool {
+    p.kind == ChartKind::Surface && !p.three_d
+}
+
+/// §21.2.2.13 bandFmts: the colours of a surface by the divisions of its value axis. Without them the
+/// reference spreadsheet paints the whole surface in the colour of the first series.
+fn band_fmts(out: &mut String, p: &ChartPlot, fmt: &ChartFormat) {
+    out.push_str("<c:bandFmts>");
+    for i in 0..15 {
+        let pr = cf::series_sp_pr_w(&auto_color(fmt, i), fmt, p.flag, Some(9_525), false);
+        let _ = write!(out, "<c:bandFmt><c:idx val=\"{i}\"/>{pr}</c:bandFmt>");
+    }
+    out.push_str("</c:bandFmts>");
+}
+
 /// §21.2.2.74 gapDepth, when it is not the default.
 fn gap_depth(out: &mut String, p: &ChartPlot) {
     if let Some(v) = p.gap_depth {
@@ -606,7 +623,10 @@ fn plot(
     }
     let vary = u8::from(p.vary_colors);
     // §21.2.2.49 dLbls follows the series in every chart group that has it.
-    sers.push_str(&cf::data_labels(fmt, &p.kind, grouping));
+    sers.push_str(&cf::data_labels(fmt, p));
+    if p.kind == ChartKind::Surface {
+        band_fmts(&mut sers, p, fmt);
+    }
     let gap = fmt.gap_width.unwrap_or(150).min(500);
     if p.three_d {
         if let Some(axes) = plot_3d(out, p, &sers, (gap, vary)) {
@@ -726,12 +746,29 @@ fn plot(
         }
         // §21.2.2.198 stockChart with high-low lines (§21.2.2.80) and up/down bars (§21.2.2.218).
         ChartKind::Stock => {
-            let _ = write!(out, "<c:stockChart>{sers}<c:hiLowLines/>");
+            // It has three or four series (CT_StockChart); fewer or more look the same as lines
+            // that are not drawn, with the same high-low lines (§21.2.2.97 lineChart).
+            let stock = (3..=4).contains(&p.series.len());
+            if stock {
+                let _ = write!(out, "<c:stockChart>{sers}<c:hiLowLines/>");
+            } else {
+                let _ = write!(
+                    out,
+                    "<c:lineChart><c:grouping val=\"standard\"/><c:varyColors val=\"0\"/>{sers}<c:hiLowLines/>"
+                );
+            }
             if p.flag {
                 out.push_str("<c:upDownBars><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>");
             }
+            if !stock {
+                out.push_str("<c:marker val=\"1\"/>");
+            }
             group_axis_ids(out, secondary);
-            out.push_str("</c:stockChart>");
+            out.push_str(if stock {
+                "</c:stockChart>"
+            } else {
+                "</c:lineChart>"
+            });
         }
         // §21.2.2.203 surfaceChart (wireframe §21.2.2.230).
         ChartKind::Surface => {
@@ -851,7 +888,14 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         }
     }
     if let Some(t) = a.title.filter(|t| !t.is_empty()) {
-        title(out, t, o.title_bold, o.title_size, false, a.fmt);
+        title(
+            out,
+            t,
+            o.title_bold,
+            o.title_size,
+            false,
+            (a.fmt, o.title_plain),
+        );
     }
     // numFmt: the axis' own format, else linked to the source for a value axis.
     if let Some(code) = o.num_fmt.as_deref().filter(|c| !c.is_empty()) {
@@ -945,6 +989,28 @@ pub fn parse_chart_part(data: &[u8], part: &str) -> Option<Chart> {
     crate::chart::parse_chart_space(data, part)
 }
 
+/// [`parse_chart_part`] of an extended chart with what its style part (`rels`: the relationships of
+/// `part`, `get`: the parts of the package) says about lines the chart leaves open.
+pub fn parse_styled_chart<'a>(
+    data: &[u8],
+    part: &str,
+    rels: impl FnOnce() -> Vec<bo_opc::Relationship>,
+    get: impl FnOnce(&str) -> Option<&'a [u8]>,
+) -> Option<Chart> {
+    let mut chart = parse_chart_part(data, part)?;
+    let tree = |p: &ChartPlot| matches!(p.kind, ChartKind::Treemap | ChartKind::Sunburst);
+    if chart.format.part_line.is_none() && chart.plots.iter().any(tree) {
+        chart.format.part_line = rels()
+            .iter()
+            .find(|r| r.rel_type == bo_opc::chart_style::REL_STYLE)
+            .and_then(|r| {
+                let name = bo_opc::resolve_target(part, &r.target);
+                crate::chartex::style_line(get(&name)?, &name)
+            });
+    }
+    Some(chart)
+}
+
 /// The `c:chartSpace` part of `chart` (§21.2.2.29).
 pub fn chart_space_xml(chart: &Chart) -> String {
     chart_space_xml_with(chart, None)
@@ -991,7 +1057,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt.title_bold,
                 fmt.title_size,
                 chart.title_overlay,
-                fmt,
+                (fmt, fmt.title_plain),
             );
             out.push_str("<c:autoTitleDeleted val=\"0\"/>");
         }
@@ -1119,6 +1185,11 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt,
             },
         );
+        // A surface seen from above has no room for the values: the reference apps write none.
+        let mut val = ax.val.clone();
+        if chart.plots.first().is_some_and(seen_from_above) {
+            val.label_pos.get_or_insert_with(|| "none".into());
+        }
         axis(
             &mut out,
             &AxisSpec {
@@ -1129,7 +1200,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 title: val_title,
                 grid: if fmt.hide_val_grid { "" } else { &grid },
                 scale: (ax.log_base, ax.min, ax.max),
-                opts: &ax.val,
+                opts: &val,
                 sp_pr: &val_sp,
                 crosses: "autoZero",
                 fmt,
@@ -1856,6 +1927,35 @@ pub fn add_chart_parts(wb: &mut Workbook, parts: &ChartParts) -> Option<String> 
 mod tests {
     use super::*;
     use bo_model::sheet::CellRef;
+
+    /// §21.2.2.198 stockChart holds three or four series; other numbers are a line chart with
+    /// high-low lines, which looks the same.
+    #[test]
+    fn stock_charts_of_few_series_are_line_charts() {
+        for n in 1..=5 {
+            let p = ChartPlot {
+                kind: ChartKind::Stock,
+                series: vec![ChartSeries::default(); n],
+                flag: true,
+                ..ChartPlot::default()
+            };
+            let mut out = String::new();
+            plot(&mut out, &p, 0, &ChartFormat::default(), false, false, None);
+            let stock = n == 3 || n == 4;
+            assert_eq!(out.contains("<c:stockChart>"), stock, "{n}: {out}");
+            assert_eq!(out.ends_with("</c:lineChart>"), !stock, "{n}: {out}");
+            assert!(out.contains("<c:hiLowLines/><c:upDownBars>"), "{n}: {out}");
+            // It is read again as the stock chart it is.
+            let chart = Chart {
+                plots: vec![p],
+                ..Chart::default()
+            };
+            let xml = chart_space_xml(&chart);
+            let read = parse_chart_part(xml.as_bytes(), "/xl/charts/chart1.xml").unwrap();
+            assert_eq!(read.plots[0].kind, ChartKind::Stock, "{n}: {xml}");
+            assert_eq!(read.plots[0].series.len(), n);
+        }
+    }
 
     // source: [MS-XLSX] sle:slicer / tsle:timeslicer frames; ECMA-376 Part 1, §20.5.2.33
     #[test]

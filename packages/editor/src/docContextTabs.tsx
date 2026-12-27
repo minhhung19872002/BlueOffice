@@ -5,11 +5,12 @@ import type {
   TableEdit,
   TableState,
 } from '@blueoffice/platform';
-import { ColorPalette } from './FontControls';
+import { ColorPalette, withTheme } from './DocColorPalette';
 import { StyleStrip, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
 import { useId, type ReactNode } from 'react';
 import { useTranslation } from '@blueoffice/i18n';
-import { arrangeGroup, kit, type DocRibbonContext } from './docRibbonTabs';
+import { arrangeGroup, borderCommands, kit, type DocRibbonContext } from './docRibbonTabs';
+import { BORDER_GROUPS, BorderChoices, cellBorder, type BorderChoice } from './ParagraphBorders';
 import { Field, lengthUnit } from './LayoutParagraph';
 import { PictureSize } from './PictureFormat';
 import { PictureEffectsPanel } from './PictureStyles';
@@ -34,7 +35,7 @@ import {
 } from './shapeFormat/panels';
 import { EditShapeEntries } from './shapeFormat/EditShapeEntries';
 import { ShapesGallery } from './shapeFormat/ShapesGallery';
-import { PEN_PRESETS, PRESETS, TablePenControls, type TablePen } from './TableBorderPen';
+import { PenPresets, TablePenControls, type TablePen } from './TableBorderPen';
 import {
   LookPreview,
   lookEdit,
@@ -43,6 +44,7 @@ import {
   type LookOptions,
   type TableLookChoice,
 } from './TableStyles';
+import { markedLook, OwnStylePreview, TableStyleGallery, stripLooks } from './TableSets';
 import editorStyles from './Editor.module.css';
 import styles from './ContextTabs.module.css';
 
@@ -51,49 +53,6 @@ import styles from './ContextTabs.module.css';
  * Format, Header & Footer. Groups, order and sizes follow black-box measurements of the desktop
  * word processor (1600 px wide at 125 %), as docRibbonTabs.tsx.
  */
-
-/** Two columns of names in a menu are made of this row. */
-function Rows({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className={editorStyles.menu} role="menu" aria-label={label}>
-      {children}
-    </div>
-  );
-}
-
-function Row({
-  data,
-  onPick,
-  children,
-}: {
-  data: string;
-  onPick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="menuitem"
-      data-choice={data}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onPick}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** A line `weight` points thick with a §20.1.10.49 dash pattern. */
-const Line = ({ weight, dash, color }: { weight: number; dash?: string; color?: string }) => (
-  <svg width="70" height="10" aria-hidden="true">
-    <path
-      d="M0 5h70"
-      stroke={color ?? 'currentColor'}
-      strokeWidth={Math.max(0.6, weight)}
-      strokeDasharray={dash}
-    />
-  </svg>
-);
 
 // ---------------------------------------------------------------------------- Table Design
 
@@ -111,6 +70,8 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
   const { big, drop, choice, control } = kit(c);
   const noDoc = !state.doc;
   const edit = (e: TableEdit) => void c.runFocus({ cmd: 'tableEdit', edit: e });
+  const border = (b: BorderChoice) =>
+    edit(cellBorder(b, pen, state.edit?.format.table?.cellDiagonals));
   const { pen } = tools;
   const table = state.edit?.format.table;
   // A table with a style shows its own look and options.
@@ -121,8 +82,9 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
   };
   const setLook = (preset: string, options: LookOptions) => {
     // No preset: only the options of a table with another style.
+    const kept = preset === 'clear' || preset.startsWith('style:') ? '' : preset;
     tools.onLook(
-      { preset, options },
+      { preset: kept, options },
       c.runFocus({ cmd: 'tableEdit', edit: lookEdit(preset, options) }),
     );
   };
@@ -131,6 +93,17 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
     label: t(`tableStyles.looks.${l.id}`),
     preview: <LookPreview look={l} o={look.options} />,
   }));
+  // A style from the file that is none of ours comes first in the strip.
+  const marked = markedLook(table?.style, table?.look);
+  const own = marked.startsWith('style:')
+    ? [
+        {
+          id: marked,
+          label: table?.style ?? '',
+          preview: <OwnStylePreview id={marked.slice(6)} query={c.query} />,
+        },
+      ]
+    : [];
   return {
     id: 'tableDesign',
     context: 'table',
@@ -153,6 +126,8 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
       },
       {
         id: 'tableStyles',
+        compactFirst: true,
+        keepLarge: true,
         label: t('ribbon.groups.tableStyles'),
         items: [
           {
@@ -163,36 +138,28 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
                 label={t('tableStyles.label')}
                 testId="table-styles"
                 tall
-                choices={looks}
-                current={look.preset}
+                choices={stripLooks(t, look.options, own, looks)}
+                current={marked}
                 count={6}
                 disabled={noDoc}
                 onPick={(id) => setLook(id, look.options)}
               >
                 {(close) => (
-                  <div
-                    className={editorStyles.lookGrid}
-                    role="menu"
-                    aria-label={t('tableStyles.label')}
-                  >
-                    {looks.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        role="menuitem"
-                        data-table-look={l.id}
-                        aria-label={l.label}
-                        title={l.label}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          close();
-                          setLook(l.id, look.options);
-                        }}
-                      >
-                        {l.preview}
-                      </button>
-                    ))}
-                  </div>
+                  <TableStyleGallery
+                    basic={looks}
+                    current={marked}
+                    style={table?.style}
+                    options={look.options}
+                    query={c.query}
+                    onPick={(id) => {
+                      close();
+                      setLook(id, look.options);
+                    }}
+                    onDialog={(which) => {
+                      close();
+                      c.exec(which === 'new' ? 'table.newStyle' : 'table.modifyStyle');
+                    }}
+                  />
                 )}
               </StyleStrip>,
             ),
@@ -202,7 +169,10 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
             menuContent: (close) => (
               <ColorPalette
                 kind="shading"
-                value={state.edit?.format.table?.shading ?? null}
+                value={withTheme(
+                  state.edit?.format.table?.shading,
+                  state.edit?.format.table?.shadingTheme,
+                )}
                 testId="cell-shading"
                 onPick={(hex) => {
                   close();
@@ -222,26 +192,16 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
           onSelect: () => c.exec('table.bordersDialog'),
           enabled: !!state.edit?.format.table,
         },
-        // Icons beside the three rows of the pen: in two rows the group would be higher.
-        compactColumns: true,
+        keepLarge: true,
         items: [
           drop('table.borderStyles', 'docRibbon.table.borderStyles', 'doc.borderStyles', [], {
             menuContent: (close) => (
-              <Rows label={t('docRibbon.table.borderStyles')}>
-                {PEN_PRESETS.map((p) => (
-                  <Row
-                    key={`${p.size}${p.color ?? ''}${p.style}`}
-                    data={`${p.style}:${p.size}:${p.color ?? 'auto'}`}
-                    onPick={() => {
-                      close();
-                      tools.onPen(p);
-                    }}
-                  >
-                    <Line weight={p.size / 8} color={p.color ? `#${p.color}` : undefined} />
-                    <span>{t('docRibbon.table.points', { n: p.size / 8 })}</span>
-                  </Row>
-                ))}
-              </Rows>
+              <PenPresets
+                onPick={(p) => {
+                  close();
+                  tools.onPen(p);
+                }}
+              />
             ),
           }),
           {
@@ -256,15 +216,20 @@ export function tableDesignTab(c: DocRibbonContext, tools: DocTableTools): Ribbo
             'table.bordersMenu',
             'docRibbon.table.borders',
             'doc.tableBorders',
-            PRESETS.map((preset) =>
-              choice(`table.borders.${preset}`, t(`tableBorders.presets.${preset}`), () =>
-                edit(
-                  preset === 'none'
-                    ? { kind: 'borders', preset }
-                    : { kind: 'borders', preset, pen },
-                ),
-              ),
+            BORDER_GROUPS.flat().map((b) =>
+              choice(`table.borders.${b}`, t(`tableBorders.presets.${b}`), () => border(b)),
             ),
+            {
+              menuContent: (close) => (
+                <BorderChoices
+                  label={t('docRibbon.table.borders')}
+                  close={close}
+                  cells
+                  onPick={border}
+                  commands={borderCommands(c.item)}
+                />
+              ),
+            },
           ),
           big('table.borderPainter', 'docRibbon.table.borderPainter', 'doc.borderPainter'),
         ],
@@ -390,6 +355,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
     groups: [
       {
         id: 'tableTable',
+        keepLarge: true,
         label: t('ribbon.tabs.table'),
         smallColumns: true,
         threeRows: true,
@@ -414,6 +380,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'tableDraw',
+        collapseFirst: true,
         label: t('docRibbon.table.draw'),
         smallColumns: true,
         threeRows: true,
@@ -424,6 +391,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'rowsCols',
+        keepLarge: true,
         label: t('docRibbon.table.rowsColumns'),
         smallColumns: true,
         launcher: {
@@ -447,6 +415,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'merge',
+        collapseFirst: true,
         label: t('ribbon.groups.merge'),
         smallColumns: true,
         threeRows: true,
@@ -458,6 +427,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'cellSize',
+        collapseFirst: true,
         label: t('docRibbon.table.cellSize'),
         launcher: {
           id: 'table.properties',
@@ -499,6 +469,7 @@ export function tableLayoutTab(c: DocRibbonContext): RibbonTab {
       },
       {
         id: 'cellAlignment',
+        collapseFirst: true,
         label: t('docRibbon.table.alignment'),
         items: [
           control(
@@ -673,6 +644,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
     groups: [
       {
         id: 'insertShapes',
+        keepLarge: true,
         label: t('docRibbon.shape.insert'),
         smallColumns: true,
         items: [
@@ -710,6 +682,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'shapeStyles',
+        keepLarge: true,
         label: t('shapeFormat.styles'),
         smallColumns: true,
         items: [
@@ -776,6 +749,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'wordArtStyles',
+        keepLarge: true,
         label: t('docRibbon.shape.wordArt'),
         smallColumns: true,
         items: [
@@ -804,6 +778,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'shapeText',
+        keepLarge: true,
         label: t('ribbon.groups.text'),
         smallColumns: true,
         items: [
@@ -826,6 +801,7 @@ export function shapeTab(c: DocRibbonContext, tools: DocShapeTools): RibbonTab {
       },
       {
         id: 'shapeAccessibility',
+        keepLarge: true,
         label: t('docRibbon.groups.accessibility'),
         items: [big('picture.altText', 'docRibbon.altText', 'doc.altText')],
       },
@@ -920,12 +896,14 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
     groups: [
       {
         id: 'hfInsert',
+        keepLarge: true,
         label: t('ribbon.groups.headerFooter'),
         stacked: true,
         items: tools.galleries,
       },
       {
         id: 'hfContent',
+        keepLarge: true,
         label: t('ribbon.tabs.insert'),
         smallColumns: true,
         items: [
@@ -948,6 +926,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
       },
       {
         id: 'hfNavigation',
+        keepLarge: true,
         label: t('hf.navigation'),
         smallColumns: true,
         items: [
@@ -972,6 +951,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
       },
       {
         id: 'hfOptions',
+        keepLarge: true,
         label: t('hf.options'),
         smallColumns: true,
         threeRows: true,
@@ -999,6 +979,7 @@ export function headerFooterTab(c: DocRibbonContext, tools: DocHeaderTools): Rib
       },
       {
         id: 'hfClose',
+        keepLarge: true,
         label: t('docRibbon.hf.closeGroup'),
         items: [big('hf.close', 'docRibbon.hf.close', 'doc.hfClose')],
       },
@@ -1030,6 +1011,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
   const groups: RibbonGroup[] = [
     {
       id: 'mergeCreate',
+      compactNamed: true,
       label: t('ribbon.groups.mergeCreate'),
       items: [
         big('mailings.envelopes', 'commands.mailings.envelopes', 'doc.envelope'),
@@ -1038,6 +1020,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
     },
     {
       id: 'mergeData',
+      compactNamed: true,
       label: t(mail('start')),
       items: [
         drop('mailings.start', mail('start'), 'doc.startMerge', [
@@ -1054,10 +1037,14 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
     },
     {
       id: 'mergeWrite',
+      compactNamed: true,
       label: t(mail('write')),
       smallColumns: true,
       items: [
-        big('mailings.highlightFields', mail('highlightFields'), 'doc.highlightFields'),
+        {
+          ...big('mailings.highlightFields', mail('highlightFields'), 'doc.highlightFields'),
+          compactAs: 'large',
+        },
         big('mailings.addressBlock', mail('addressBlock'), 'doc.addressBlock'),
         big('mailings.greetingLine', mail('greetingLine'), 'doc.greetingLine'),
         split(big('mailings.insertField', mail('insertField'), 'doc.mergeField'), [
@@ -1076,14 +1063,21 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
             ...tools.rules.map((k) => entry(`mailings.rule.${k}`, `mailMerge.rule.${k}`)),
             entry('mailings.showRules', 'mailMerge.rulesList.menu'),
           ],
-          { ...small, ...data },
+          { ...small, ...data, compactAs: 'icon' },
         ),
-        named('mailings.matchFields', mail('matchFields'), 'doc.matchFields'),
-        named('mailings.updateLabels', mail('updateLabels'), 'doc.updateLabels'),
+        {
+          ...named('mailings.matchFields', mail('matchFields'), 'doc.matchFields'),
+          compactAs: 'icon',
+        },
+        {
+          ...named('mailings.updateLabels', mail('updateLabels'), 'doc.updateLabels'),
+          compactAs: 'icon',
+        },
       ],
     },
     {
       id: 'mergePreview',
+      keepLarge: true,
       label: t(mail('preview')),
       smallColumns: true,
       items: [
@@ -1095,6 +1089,7 @@ export function mailingsTab(c: DocRibbonContext, tools: DocMailTools): RibbonTab
     },
     {
       id: 'mergeFinish',
+      keepLarge: true,
       label: t(mail('finishGroup')),
       items: [
         drop(

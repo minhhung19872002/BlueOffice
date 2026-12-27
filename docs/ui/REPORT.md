@@ -1668,3 +1668,118 @@ cỡ lưới (chiếm nhiều ô); gạch nối theo trọng âm; ngắt dòng t
 Kiểm tra vòng 15: bo-layout toàn bộ (gồm `PROPTEST_CASES=512` `incremental`, insta không đổi), bo-render, bo-pdf
 (`to_unicode`), bo-text (`fonts`: NFD, Cambria hệ thống, phông CJK thay MS Mincho), bo-engine `pdf_text`, `edit_layout14`,
 `incremental`, `print_job`, `markup`; clippy sạch (bo-text, bo-pdf, bo-layout, bo-engine, bo-cli).
+
+## Dàn trang vòng 17: chỗ xuống dòng và sang trang so từng dòng với bản đối chiếu
+
+Cách đo: bản sao của tệp mở chỉ đọc trong bản đối chiếu, đọc từng dòng (chữ, trang, vị trí) qua giao diện tự động hoá;
+BlueDoc in cùng dạng bằng `cargo run -p bo-layout --example breaks -- --system <thư mục> *.docx` (phông hệ thống: hai bên
+dùng cùng tệp phông). Hai chuỗi chữ được so bằng diff; một dòng khớp khi hai bên bắt đầu ở cùng một chữ, một trang khớp khi
+chữ đầu trang nằm đầu một trang của BlueDoc. Tệp: 186 tệp của `tests/corpus/doc` và ba bộ tự sinh (30, 20 và 20 tệp; bộ
+cuối chỉ độc lập ở đợt sửa đầu: 96,90 → 98,19 % số dòng; sau đó cũng được xem để tìm quy tắc).
+
+| Bộ tệp | Dòng khớp trước | Dòng khớp sau | Đầu trang khớp trước | sau |
+|---|---|---|---|---|
+| tự sinh 1 (30) | 4217 / 4273 = 98,69 % | 4269 = 99,91 % | 125 / 136 | 132 |
+| tự sinh 2 (20) | 3328 / 3439 = 96,77 % | 3411 = 99,19 % | 62 / 112 | 92 |
+| tự sinh 3 (20) | 3314 / 3420 = 96,90 % | 3386 = 99,01 % | 66 / 107 | 93 |
+| `tests/corpus/doc` (186) | 7885 / 8112 = 97,20 % | 7994 = 98,55 % | 351 / 362 | 352 |
+
+Hàng bảng tách qua trang không so được bằng cách trên (bản đối chiếu đọc lần lượt từng ô); so theo chữ của từng trang trong
+PDF: năm tệp bảng khớp 36 / 37 trang.
+
+Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout17.rs`, `word_fidelity.rs`, `char_props.rs`, `src/breaks.rs`):
+
+1. **Chỗ được xuống dòng** (§17.3.1.45 wordWrap): chữ La-tinh, Hy Lạp, Ki-rin chỉ xuống dòng sau dấu cách và sau dấu
+   gạch nối / gạch ngang, không sau "/", "?", "%", ")" hay giữa số và đơn vị. Từ dài hơn một dòng bắt đầu ở dòng mới và bị cắt
+   ở chỗ đầy dòng.
+2. **Dấu tab** (§17.3.1.37): xuống dòng trước tab, không giữa tab và chữ sau nó; tab không có chữ theo sau không làm xuống
+   dòng; điểm dừng phải / giữa / thập phân nằm ngoài lề phải căn tại thụt lề phải.
+3. **Chữ ghép**: không ghép "ti", "ft", "fi" khi tệp không có `w14:ligatures` (Calibri: dòng dài thêm).
+4. **Chữ hoa nhỏ** (§17.3.2.33): chữ thường và dấu cách vẽ ở 0,8 cỡ chữ, làm tròn nửa point; chiều cao dòng theo cỡ gốc.
+5. **Nâng / hạ chữ** (§17.3.2.24 position): cả ô chữ dời đi nên dòng cao thêm đúng số đó, không nhân theo giãn dòng.
+6. **Giữ với đoạn sau** (§17.3.1.14 keepNext, 46 ca + 320 vị trí đoạn nhiều dòng mỗi chế độ): cả chuỗi sang trang cùng nhau,
+   kể cả chuỗi dài hơn một trang; đoạn hay bảng cao hơn một trang kết thúc chuỗi. Đoạn nhiều dòng để lại những dòng nó để
+   lại được: từ chế độ tương thích 15 chỉ hai dòng cuối (một dòng khi tắt widowControl) đi theo khối sau. Hàng bảng thuộc
+   chuỗi khi đoạn đầu của ô đầu có keepNext. Hàng tiêu đề giữ với hàng sau, và chuỗi của bảng xét riêng, chỉ từ chế độ 15.
+   Dòng cuối phải ở lại trang chỉ cần chỗ cho chữ, không cần phần giãn dòng bên dưới (360 vị trí).
+7. **Chú thích cuối trang** (§17.11, 73 vị trí): chú thích theo widowControl: mỗi bên ngắt có ít nhất hai dòng, chú thích ba
+   dòng không tách; không đủ chỗ thì dòng mang số chú thích sang trang. Hai chú thích trên một dòng: chú thích cuối phải bắt
+   đầu trên trang; trước chế độ 15 chỉ cần chú thích đầu.
+8. **Mục nhiều cột bắt đầu giữa trang** (§17.18.77 continuous, 70 ca): khi phần đầu không vừa, mục sang trang mới, không sang
+   cột bên. Cột cân bằng giữ keepNext, keepLines và widowControl (18 ca).
+9. **Hàng bảng tách qua trang** (§17.4.6, 110 + 242 + 432 vị trí): chỉ tách khi ô nào cũng hiện ít nhất một dòng (ô có ảnh
+   không vừa: cả hàng sang trang). Dòng cuối của một đoạn chỉ ở lại khi khoảng cách sau đoạn cũng vừa, và phần sau của
+   hàng tính cả khoảng cách đó. widowControl trong ô chỉ có từ chế độ tương thích 15.
+10. **Bề rộng bảng** (§17.4.63 tblW, §17.18.90): phần trăm tính trên bề rộng chữ trừ đường viền.
+11. **Tab thập phân** (§17.18.84): số trong ô có điểm dừng thập phân căn theo điểm đó không cần ký tự tab; phần trước dấu
+    thập phân không vừa thì xuống dòng (office-38: "9." rồi "876.543.210"). Đo trên máy có dấu thập phân là "." theo vùng
+    của Windows. Ngoài trường hợp này, các dấu ". , / :" không cho xuống dòng trong số hay từ.
+12. **U+00AD trong chữ** là dấu gạch nối thấy được; chỉ `w:softHyphen` (§17.3.3.29) là gạch nối tuỳ chọn. Đọc HTML và .doc
+    đổi U+00AD / 0x1F thành gạch nối tuỳ chọn. Lỗi cũ đã sửa: từ ngắt ở `w:softHyphen` không hiện dấu gạch nối và không tính
+   bề rộng của nó.
+13. **Đoạn trống sau bảng lồng** ở cuối ô không chiếm chỗ.
+14. **contextualSpacing** (§17.3.1.9): bỏ đúng phần khoảng cách của đoạn mang thuộc tính.
+15. **Cạnh ảnh chữ chảy quanh** (§20.4.2.17, 314 ca): thụt lề tính từ mép ảnh khi ảnh đẩy dòng; đoạn rời trang có ảnh được
+    dàn lại đủ bề rộng.
+16. **Tab cuối dòng** (160 ca): tab chỉ còn điểm dừng mặc định ngoài lề phải mở dòng mới.
+17. **Trước chế độ 15**: phần giãn dòng dưới dòng cuối trang được lấn vào vùng chú thích và lề dưới.
+18. **Gạch nối tiếng Anh**: quy tắc, số đo và quyết định ở ADR-0011, bổ sung vòng 17. Trong dòng căn đều, phần dài hơn của từ
+    được giữ khi dấu cách thu lại không quá 1/4 và không quá nửa khoảng hở mà phần ngắn hơn để lại (960 dòng).
+    hyphenationZone (§17.15.1.52) không có tác dụng từ chế độ 15; trước đó vùng tính sau dấu cách cuối (432 dòng).
+
+Còn lại: vị trí dấu câu / số cuối dòng ở đoạn phải sang trái (r14-10, r14-21: thứ tự hiển thị của "₪" và "(1)");
+ngắt dòng tiếng Thái (cần từ điển); một tệp (chế độ 14) mà bản đối chiếu giữ dòng mang số chú thích và để cả chú thích sang
+trang sau; vài dòng đơn lẻ chưa rõ nguyên nhân; từ tiếng Anh mà quy tắc chia khác. Phần lớn dòng lệch của corpus là do cách
+so: phương trình, biểu đồ, SmartArt, thứ tự ký tự phải sang trái, chữ đã xoá có theo dõi.
+
+## Dàn trang vòng 18: khung chữ, danh sách ảnh, ô gộp, chữ Đông Á, chữ trên trang chiếu
+
+Cách đo: hai bên xuất PDF với cùng phông hệ thống, so từng hàng chữ nhìn thấy (cùng chữ và cùng trang). Các bộ tệp tự sinh
+được chạy một lần và ghi số trước khi xem chi tiết; bộ thứ hai chỉ mở sau khi sửa xong.
+
+| Bộ tài liệu tự sinh | tệp | dòng | trước | sau |
+|---|---:|---:|---:|---:|
+| Văn bản, bộ dùng để tìm quy tắc | 39 | 10 697 | 91,32 % | 99,30 % |
+| Văn bản, bộ chưa xem (chạy một lần) | 39 | 9 666 | 92,49 % | 98,70 % |
+| Trang chiếu, bộ dùng để tìm quy tắc | 15 | 5 911 | 90,44 % | 99,05 % |
+| Trang chiếu, bộ chưa xem (chạy một lần) | 15 | 6 109 | 90,70 % | 98,92 % |
+
+Tỉ lệ: dòng có cùng chữ trên cùng trang. Bộ chưa xem theo loại, trước → sau: khung chữ 89,88 → 95,72; đầu/chân trang
+95,23 → 95,23; ô gộp dọc 98,32 → 99,74; danh sách ký hiệu ảnh 50,00 → 100; chữ Đông Á 66,22 → 96,79; quyết định 100 → 100;
+hợp đồng 98,13 → 100; biên bản 98,35 → 98,35 (hàng chấm dẫn, chỉ khác khi đọc PDF); hồ sơ thầu 99,67 → 99,67.
+
+Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`, `src/breaks.rs`, `src/bidi.rs`,
+`bo-pptx/src/text_layout.rs`):
+
+1. **Khung chữ và hình có chữ chảy quanh** (§20.4.2.17–19, 960 + 600 vị trí): vật vượt cuối vùng chữ được nâng lên cho vừa;
+   khi đó nó nằm cạnh dòng đầu của đoạn thì cả đoạn sang trang. Trước chế độ tương thích 15 nó ở lại, chỉ cần nằm trong
+   trang. Vật kiểu trên-và-dưới sang trang cùng đoạn khi không còn chỗ cho dòng bên dưới; dòng ở trên nó cần cả phần giãn
+   dòng. Vật không ra ngoài hai mép trang. Khung vừa chữ (§21.1.2.1.4 spAutoFit) lấy chiều cao của chữ, không theo số lưu
+   trong tệp. Đoạn phía trên chảy quanh vật rồi đẩy đoạn neo sang trang: vật đi theo, đoạn trên trở lại như cũ.
+2. **Dấu đầu dòng bằng ảnh** (§17.9.10 lvlPicBulletId, §17.9.21 numPicBullet): đọc, giữ khi lưu, vẽ. Chiều cao = số ghi trong
+   tệp × (cỡ chữ − 2 pt) / cỡ gốc.
+3. **Danh sách nhiều cấp**: cấp bị nhảy qua được tính là đã dùng (15 danh sách).
+4. **Ô gộp dọc qua trang** (§17.4.84 vMerge, 640 ca): chữ tiếp tục ở trang sau, phần của mỗi trang căn theo vAlign trong phần
+   đó; hàng cuối chỉ cao thêm theo chữ còn lại. Hàng cuối bị tách thì phần đầu cũng cao thêm theo chữ gộp.
+5. **Hàng cuối trang** (287 ca mỗi chế độ, viền 0 / 0,5 / 1,5 / 3 pt): hàng nào cũng cần chỗ cho đường viền dưới, không chỉ
+   hàng cuối bảng.
+6. **Khoảng cách giữa chữ Đông Á và chữ khác** (§17.3.1.2 autoSpaceDE, §17.3.1.3 autoSpaceDN, 76 cặp × 5 phông): 1/4 cỡ chữ
+   sau ký tự Đông Á, nửa bề rộng trung bình của phông sau chữ La-tinh hay số. Dòng căn đều thu khoảng này tối đa một nửa,
+   và không quá nửa phần mà mỗi khoảng sẽ giãn ra nếu từ cuối xuống dòng.
+7. **Chỗ xuống dòng Đông Á** (§17.3.1.16 kinsoku, §17.3.1.21 overflowPunct, 110 dấu): theo ngôn ngữ `w:lang@eastAsia`: danh sách
+   riêng cho ja, zh-CN, zh-TW; ko chỉ xuống dòng ở dấu cách và gạch nối. Dấu câu được treo ngoài lề: từ chế độ 15 chỉ ở đoạn
+   căn đều.
+8. **Căn đều chữ Đông Á**: dòng không có dấu cách giãn đều giữa các ký tự; có dấu cách hay khoảng ở mục 6 thì chỉ giãn các
+   khoảng đó, theo cùng tỉ lệ.
+9. **Phải sang trái** (UAX #9): chữ số, dấu tiền và ngoặc theo cấp của run (`w:rtl`): 1108 / 1108 thứ tự khớp; ngoặc 3544 / 3564 và
+   2926 / 3564, phần còn lại là lỗi hiển thị của bản đối chiếu, không làm theo.
+10. **Chữ trên trang chiếu**: bề rộng mỗi ký tự làm tròn 1/576 inch, kerning chỉ khi `a:rPr@kern` cho phép (762 / 762 chỗ xuống
+    dòng của 168 khung); dòng cao 1,2 × cỡ chữ với mọi phông (181 khung, 26 phông); chữ tự thu theo cỡ nguyên point; khoảng
+    cách đoạn theo phần trăm tính trên dòng gần nhất; dòng được kết thúc ở chỗ hai run gặp nhau (lỗi cũ); đoạn cấp cao hơn
+    làm danh sách số ở cấp dưới đếm lại từ đầu.
+11. **Chữ xoay trong khung trang chiếu** (§20.1.10.83: `vert`, `vert270`, `eaVert`, `mongolianVert`): lề giữ nguyên cạnh của
+    khung; `mongolianVert` xếp cột từ trái sang; khung tự co giãn theo bề rộng, cạnh ở phía neo đứng yên (18 khung).
+    Chữ không ngắt dòng (`wrap="none"`) rộng hơn khung thì tràn đều hai bên khi căn giữa, tràn trái khi căn phải.
+
+Còn lại: chữ xếp đứng từng ký tự (`wordArtVert`) trong khung trang chiếu; khung chữ có cạnh gần chữ và một tệp đầu trang của bộ chưa xem; phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); chữ dọc tràn khung; bước thu chữ của bảng chọn cỡ
+khi mở tệp mà ứng dụng đối chiếu không tính lại; một tệp chú thích ở chế độ 14; vài dòng đơn lẻ; tiếng Thái cần từ điển.

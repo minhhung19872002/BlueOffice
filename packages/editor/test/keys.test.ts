@@ -235,9 +235,10 @@ describe('DocController', () => {
     expect(sent.at(-1)).toEqual({
       cmd: 'paste',
       internal: '[1]',
-      html: '',
+      html: '<b>x</b>',
       text: 'x',
-      mode: 'keep',
+      // The engine takes this as "keep" for a copy of the same document.
+      mode: 'styles',
     });
   });
 });

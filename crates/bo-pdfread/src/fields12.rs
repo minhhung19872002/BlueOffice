@@ -487,7 +487,7 @@ impl PdfDocument {
     }
 
     /// Open one undo step that inner steps join; whether a group was open already.
-    fn group_on12(&mut self, label: &str) -> bool {
+    pub(crate) fn group_on12(&mut self, label: &str) -> bool {
         let was = self.edit.group;
         self.begin(label);
         self.edit.group = true;
@@ -495,7 +495,7 @@ impl PdfDocument {
     }
 
     /// Close the step of [`Self::group_on12`].
-    fn group_off12(&mut self, was: bool) {
+    pub(crate) fn group_off12(&mut self, was: bool) {
         self.edit.group = was;
         if !was {
             self.commit();

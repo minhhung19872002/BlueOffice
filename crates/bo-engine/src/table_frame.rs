@@ -99,7 +99,7 @@ impl Engine {
             .map_or([5.4, 5.4], |(l, r)| [l.to_pt(), r.to_pt()]);
         let mut cells: Vec<FrameCell> = Vec::with_capacity(found.len());
         for (row, r) in t.table.rows.iter().enumerate() {
-            let mut from = 0;
+            let mut from = r.props.before.cols as usize;
             for (ci, c) in r.cells.iter().enumerate() {
                 let to = from + c.props.grid_span.max(1) as usize;
                 if let Some([x, y, w, h]) = found.get(&(row, ci)).copied() {
@@ -148,7 +148,7 @@ impl Engine {
 fn rows_below(t: &bo_model::Table, c: &FrameCell) -> usize {
     let mut last = c.row;
     while let Some(r) = t.rows.get(last + 1) {
-        let mut g = 0;
+        let mut g = r.props.before.cols as usize;
         let joined = r.cells.iter().any(|x| {
             let at = g;
             g += x.props.grid_span.max(1) as usize;

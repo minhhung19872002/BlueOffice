@@ -11,11 +11,15 @@ import type { DocSteps } from './controller';
 export const GO_TO_KINDS = [
   'page',
   'section',
+  'line',
   'bookmark',
   'comment',
   'footnote',
   'endnote',
+  'field',
+  'table',
   'graphic',
+  'equation',
   'object',
   'heading',
 ] as const;
@@ -28,9 +32,21 @@ export interface GoToSources {
   bookmarks?: BookmarkInfo[];
   notes?: NoteInfo[];
   objects?: DocObject[];
+  /** Lines, tables, fields or equations: the places of the kind gone to. */
+  places?: Pos[];
   /** Paragraph of the caret. */
   para: number;
+  /** The caret in that paragraph (several lines or fields of one paragraph). */
+  offset?: number;
 }
+
+/** Go To of the dialog: moves the caret to the place found; false when there is none. */
+export type GoTo = (kind: GoToKind, target: (src: GoToSources) => Pos | null) => Promise<boolean>;
+
+/** Kinds the engine lists on request (`goToPlaces`). */
+export const PLACE_KINDS = ['line', 'field', 'table', 'equation'] as const;
+export const isPlaceKind = (k: GoToKind): k is (typeof PLACE_KINDS)[number] =>
+  (PLACE_KINDS as readonly string[]).includes(k);
 
 /**
  * Go To as one operation of the editor's queue: what is typed right after it (the window closed
@@ -43,12 +59,17 @@ export async function goToPlace(
     review: { comments: CommentInfo[] } | null;
     edit: { selection: { focus: Pos } } | null;
   },
+  kind?: GoToKind,
 ): Promise<boolean> {
   const outline = (await steps.query({ cmd: 'outline' }))?.outline ?? [];
   const review = (await steps.query({ cmd: 'review' }))?.review;
   const bookmarks = (await steps.query({ cmd: 'bookmarkList' }))?.bookmarks;
   const notes = (await steps.query({ cmd: 'notes' }))?.notes;
   const objects = (await steps.query({ cmd: 'docObjects' }))?.objects;
+  const places =
+    kind && isPlaceKind(kind)
+      ? (await steps.query({ cmd: 'goToPlaces', kind }))?.places
+      : undefined;
   const now = state();
   const pos = target({
     outline,
@@ -56,7 +77,9 @@ export async function goToPlace(
     bookmarks,
     notes,
     objects,
+    places,
     para: now.edit?.selection.focus.p ?? 0,
+    offset: now.edit?.selection.focus.o,
   });
   if (!pos) return false;
   await steps.run({ cmd: 'setSelection', selection: { anchor: pos, focus: pos } });
@@ -102,6 +125,8 @@ export function goToTarget(
       last = firsts.get(k) ?? last;
       list.push(at(last));
     }
+  } else if (isPlaceKind(kind)) {
+    list = src.places ?? [];
   } else if (kind === 'heading') {
     list = src.outline.filter((i) => i.level !== null).map((i) => at(i.para));
   } else if (kind === 'bookmark') {
@@ -122,9 +147,10 @@ export function goToTarget(
     list = anchoredComments(src.comments).map((c) => c.pos);
   }
   if (list.length === 0) return null;
+  const offset = isPlaceKind(kind) ? (src.offset ?? 0) : Infinity;
   let current = -1;
   list.forEach((pos, i) => {
-    if (pos.p <= src.para) current = i;
+    if (pos.p < src.para || (pos.p === src.para && pos.o <= offset)) current = i;
   });
   const text = input.trim();
   let index: number;
@@ -132,7 +158,13 @@ export function goToTarget(
   else if (/^\d+$/.test(text)) index = Number(text) - 1;
   else if (text === '' && step !== 0) {
     // Next from before the first target is the first one.
-    index = step > 0 ? current + 1 : current - (list[current]?.p === src.para ? 1 : 0);
+    index =
+      step > 0
+        ? current + 1
+        : current -
+          (list[current]?.p === src.para && (offset === Infinity || list[current]?.o === offset)
+            ? 1
+            : 0);
     if (step < 0 && current < 0) index = -1;
   } else return null;
   return list[index] ?? null;

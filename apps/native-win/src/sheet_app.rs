@@ -39,19 +39,16 @@ pub fn run() -> Result<(), String> {
     let mut engine = SheetEngine::with_bundled_fonts();
     // Interface language: English by default; BLUEOFFICE_LOCALE selects another one.
     let locale = std::env::var("BLUEOFFICE_LOCALE").unwrap_or_else(|_| "en-US".into());
-    // Numbers are typed and shown in the Vietnamese format (decimal comma) like the other
-    // BlueSheet editions; BLUEOFFICE_SHEET_LOCALE=en-US selects a decimal point.
-    let numbers = std::env::var("BLUEOFFICE_SHEET_LOCALE").unwrap_or_else(|_| "vi-VN".into());
-    engine.set_locale(&numbers);
+    // Numbers and dates are typed and shown as the Windows region settings say;
+    // BLUEOFFICE_SHEET_LOCALE=vi-VN | en-US selects fixed ones.
+    if let Ok(numbers) = std::env::var("BLUEOFFICE_SHEET_LOCALE") {
+        engine.set_locale(&numbers);
+    } else {
+        win32::follow_region();
+        engine.follow_region();
+    }
     // New tables and their columns are named in the interface language, whatever the numbers.
     engine.set_ui_language(&locale);
-    // Dates as the Windows region shows them (BLUEOFFICE_SHEET_LOCALE keeps the locale's own).
-    if std::env::var_os("BLUEOFFICE_SHEET_LOCALE").is_none() {
-        engine.set_region_dates(
-            win32::region_value("sShortDate").as_deref(),
-            win32::region_value("sTimeFormat").as_deref(),
-        );
-    }
     // Formulas are calculated when a file opens, as the reference spreadsheet does with
     // files another application saved (BLUEOFFICE_SHEET_RECALC=0 keeps the saved results).
     // Sheets without a paper size print on the region's paper (iPaperSize: 1 Letter,
@@ -776,6 +773,9 @@ impl Shell {
         else {
             return false;
         };
+        if ext == "ods" && !self.accepts_ods_losses() {
+            return false;
+        }
         let sheet = self.view.view().sheet();
         let engine = self.view.view_mut().engine_mut();
         let bytes = if ext == "pdf" {
@@ -804,6 +804,22 @@ impl Shell {
                 false
             }
         }
+    }
+
+    /// Names what an OpenDocument copy would leave out and asks; true when nothing is lost.
+    fn accepts_ods_losses(&mut self) -> bool {
+        let Ok(lost) = self.view.view_mut().engine_mut().lost_as_ods() else {
+            // The save itself tells what is wrong.
+            return true;
+        };
+        let names: Vec<String> = lost
+            .iter()
+            .filter_map(|f| {
+                let key = serde_json::to_value(f.feature).ok()?;
+                Some(format!("inspect.feature.{}", key.as_str()?))
+            })
+            .collect();
+        close::accept_losses(self.hwnd, APP, self.view.strings(), &names)
     }
 
     fn browse_open() {
@@ -849,10 +865,17 @@ impl Shell {
                     text,
                     html,
                     internal,
-                } => win32::set_clipboard(&text, &html, &internal),
+                } => crate::sheet_clip::set_cells(&text, &html, &internal),
                 Request::Paste => {
-                    let (_, _, text) = win32::read_clipboard();
-                    redraw |= self.view.paste(text);
+                    let (cells, there) = crate::sheet_clip::read_cells();
+                    redraw |= self.view.paste_forms(
+                        cells.as_deref(),
+                        there.xml.as_deref(),
+                        there.html.as_deref(),
+                        there.text,
+                    );
+                    // Moved cells are not pasted again.
+                    redraw |= self.handle_requests();
                 }
                 Request::New => spawn_self(None),
                 Request::Open => {
@@ -976,6 +999,7 @@ impl Handler for Shell {
     fn created(&mut self, hwnd: isize, width: u32, height: u32, scale: f32) -> Result<(), String> {
         refresh_text_scale();
         self.hwnd = hwnd;
+        (self.view.view_mut()).set_cut_link(Box::new(crate::sheet_cut::Windows(hwnd)));
         let device = Device::new()?;
         if let Some(f) = self.perf.as_mut() {
             let _ = writeln!(f, r#"{{"input":"driver","name":"{:?}"}}"#, device.driver());
@@ -1095,6 +1119,21 @@ impl Handler for Shell {
         }
     }
 
+    fn message(&mut self, kind: usize, data: &str) -> bool {
+        use crate::sheet_cut::{taken, HELD, TAKEN};
+        match kind {
+            HELD => self.view.view_mut().cut_held(data),
+            TAKEN => {
+                let Some((name, place)) = taken(data) else {
+                    return false;
+                };
+                self.dirty = true;
+                self.view.cut_taken(&name, &place)
+            }
+            _ => false,
+        }
+    }
+
     fn text_scale_changed(&mut self) {
         refresh_text_scale();
     }
@@ -1186,6 +1225,11 @@ impl Handler for Shell {
         self.dirty = false;
         if let Err(e) = self.render() {
             eprintln!("render: {e}");
+        }
+        // The file is on the screen: its formula engine is built before the first edit.
+        let engine = self.view.view_mut().engine_mut();
+        if engine.calculation_waits() {
+            engine.prepare_calculation();
         }
         if self.perf.is_some() && std::env::var_os("BLUEOFFICE_NATIVE_GPU").is_some() {
             self.gpu_ms = self.gpu.as_ref().map_or(0.0, |g| g.device.wait_gpu_ms());

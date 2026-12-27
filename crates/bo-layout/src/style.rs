@@ -91,7 +91,7 @@ pub struct RunStyle {
     pub complex: bool,
     /// Pair kerning applies (§17.3.2.19 kern: font size ≥ the threshold).
     pub kern: bool,
-    /// Effective glyph size (after super/subscript and small caps scaling).
+    /// Effective glyph size (after super/subscript scaling).
     pub size: f32,
     /// Baseline shift (points, positive = down).
     pub shift: f32,
@@ -135,6 +135,10 @@ pub struct RunStyle {
     /// not make the line taller for it (measured black-box, docs/ui/REPORT.md "Dàn trang
     /// vòng 3", cal-30).
     pub script: Option<(f32, f32)>,
+    /// Small caps (§17.3.2.33): the size of its lower-case letters.
+    pub small: Option<f32>,
+    /// The style of those letters ([`small_caps_style`]).
+    pub is_small: bool,
 }
 
 /// Effective paragraph properties of `p`.
@@ -193,6 +197,13 @@ fn script_size(size: f32) -> f32 {
     ((size * 0.65 * 2.0).round() / 2.0).max(0.5)
 }
 
+/// Size of the lower-case letters of a small caps run (§17.3.2.33 smallCaps): 0.8 × the size
+/// rounded to the nearest half point (measured, layout round 17: every size from 6 to 22 pt,
+/// 24–36 pt, and with superscript or subscript: 6 → 5, 11 → 9, 12 → 9.5, 36 → 29 pt).
+fn small_caps_size(size: f32) -> f32 {
+    ((size * 0.8 * 2.0).round() / 2.0).max(0.5)
+}
+
 /// Turn effective run properties into a layout style.
 pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Option<RunStyle> {
     let (bold, italic) = (rp.bold.unwrap_or(false), rp.italic.unwrap_or(false));
@@ -235,10 +246,9 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
     if let Some(pos) = rp.position {
         shift -= pos as f32 / 2.0;
     }
+    // §17.3.2.33 smallCaps, without effect beside §17.3.2.5 caps.
     let small_caps = rp.small_caps.unwrap_or(false);
-    if small_caps && !rp.caps.unwrap_or(false) {
-        size *= 0.8;
-    }
+    let small = (small_caps && !rp.caps.unwrap_or(false)).then(|| small_caps_size(size));
     Some(RunStyle {
         face,
         faces,
@@ -279,6 +289,22 @@ pub fn run_style(doc: &Document, fonts: &mut FontManager, rp: &RunProps) -> Opti
         },
         label: false,
         script,
+        small,
+        is_small: false,
+    })
+}
+
+/// The style of the lower-case letters of a small caps run ([`RunStyle::small`]): the line
+/// keeps the height of the run's own size (measured, layout round 17: 13.4 pt lines of
+/// 11 pt Calibri with or without the property).
+pub fn small_caps_style(st: &RunStyle) -> Option<RunStyle> {
+    let size = st.small?;
+    Some(RunStyle {
+        size,
+        script: st.script.or(Some((st.size, 0.0))),
+        small: None,
+        is_small: true,
+        ..st.clone()
     })
 }
 
@@ -621,6 +647,24 @@ impl ListCounters {
                 }
             }
         }
+        // Upper levels passed over count as used: "1.1.1" as the first number of a list is
+        // followed by "1.2" (measured, layout round 18: 15 lists of numbers, letters and
+        // bullets).
+        for (k, v) in entry
+            .iter_mut()
+            .enumerate()
+            .take(il)
+            .filter(|(_, v)| **v == 0)
+        {
+            let set = num
+                .start_overrides
+                .iter()
+                .find(|(l, _)| usize::from(*l) == k);
+            *v = match set {
+                Some((_, start)) => *start,
+                None => level_of(k as u8).map_or(1, |l| l.start),
+            };
+        }
         if entry[il] == 0 {
             // §17.9.26 startOverride, else the level's §17.9.25 start.
             entry[il] = num
@@ -673,6 +717,40 @@ impl ListCounters {
         let label = symbol_font_text(&label, level.rpr.font.as_deref());
         Some((label, level.rpr.clone(), level.suffix.clone()))
     }
+}
+
+/// The picture a list level shows instead of its text (§17.9.9 lvlPicBulletId), for a label
+/// in `size` pt text. Measured (layout round 18, 14 pictures at 7 sizes): one that has its
+/// natural size in the file is `size` − 2 pt high; another stated size scales it.
+pub(crate) fn label_picture(doc: &Document, n: NumRef, size: f32) -> Option<bo_model::Image> {
+    let num = doc.numbering.nums.iter().find(|x| x.id == n.num_id)?;
+    let list = doc.numbering.abstracts.iter();
+    let list = list.clone().find(|a| a.id == num.abstract_id)?;
+    let p = list.levels.iter().find(|l| l.ilvl == n.ilvl)?;
+    let p = p.picture.as_deref()?;
+    let (w, h) = (p.width.to_pt(), p.height.to_pt());
+    let data = doc.media.get(&p.media)?;
+    let natural = crate::page_fill::image_points(data).map_or(h, |s| s.1);
+    let scale = (size - 2.0) / natural;
+    if !scale.is_finite() || scale <= 0.0 || w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    // A picture stated far too large for its data stays drawable (1584 pt: the largest page).
+    let scale = scale.min(1584.0 / w.max(h));
+    Some(bo_model::Image {
+        media: p.media.clone(),
+        width: bo_model::Emu::from_pt(w * scale),
+        height: bo_model::Emu::from_pt(h * scale),
+        anchor: None,
+        crop: None,
+        rotation: 0,
+        description: String::new(),
+        shape: None,
+        format: None,
+        ole: None,
+        label: None,
+        src: None,
+    })
 }
 
 /// Bullets written in a symbol font's private-use range (U+F020–U+F0FF, ECMA-376 Part 1

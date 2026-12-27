@@ -13,6 +13,10 @@
 //! platform. The Win32 part ([`win32`]) only exists on Windows.
 
 #[cfg(windows)]
+pub mod printer;
+#[cfg(windows)]
+pub mod session;
+#[cfg(windows)]
 pub mod win32;
 
 /// A rectangle in CSS pixels of the web view (as `getBoundingClientRect` returns it).
@@ -55,6 +59,11 @@ impl PhysRect {
     pub fn contains(&self, x: i32, y: i32) -> bool {
         x >= self.left && x < self.right && y >= self.top && y < self.bottom
     }
+}
+
+/// A text size of the system in percent, kept in the range Windows offers (100–225 %).
+pub fn text_percent(value: u32) -> u32 {
+    value.clamp(100, 225)
 }
 
 /// Smallest and largest device pixel ratio accepted from the web view (100 %–500 % scaling).
@@ -112,6 +121,14 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn the_text_size_stays_in_the_range_of_windows() {
+        assert_eq!(
+            [0, 100, 110, 225, 900].map(text_percent),
+            [100, 100, 110, 225, 225]
+        );
     }
 
     #[test]

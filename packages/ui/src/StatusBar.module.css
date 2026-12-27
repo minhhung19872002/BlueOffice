@@ -24,9 +24,19 @@
   min-width: 0;
 }
 
+/* What does not fit goes as a whole: it wraps to a row below the one that shows. */
 .left {
-  gap: 16px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 24px 16px;
+  height: 20px;
   overflow: hidden;
+}
+
+.left > * {
+  flex: none;
+  max-width: 100%;
+  line-height: 20px;
 }
 
 .right {

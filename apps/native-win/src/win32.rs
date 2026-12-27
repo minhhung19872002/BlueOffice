@@ -8,9 +8,10 @@ use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::Graphics::Gdi::{ValidateRect, HBRUSH};
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
-    RegisterClipboardFormatW, SetClipboardData,
+    RegisterClipboardFormatW, SetClipboardData, COPYDATASTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{
@@ -52,8 +53,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
     NCCALCSIZE_PARAMS, PM_REMOVE, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
     SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, WM_CLOSE,
-    WM_ENDSESSION, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE,
-    WM_NCMOUSEMOVE, WM_QUERYENDSESSION, WM_QUIT, WM_RBUTTONUP,
+    WM_COPYDATA, WM_ENDSESSION, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP,
+    WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NULL, WM_QUERYENDSESSION, WM_QUIT, WM_RBUTTONUP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{SetWindowTextW, IDC_HAND, IDC_SIZEALL};
 
@@ -122,6 +123,10 @@ pub trait Handler {
     }
     /// The wait on [`Handler::frame_waitable`] succeeded: the next frame need not wait again.
     fn frame_waited(&mut self) {}
+    /// Another window of the application asks something ([`WM_COPYDATA`]): the answer.
+    fn message(&mut self, _kind: usize, _data: &str) -> bool {
+        false
+    }
     /// Window `hwnd` of this process was destroyed (BlueDoc round 18: one process shows
     /// several windows; [`current_window`] tells which one each call is for).
     fn destroyed(&mut self, _hwnd: isize) {}
@@ -160,6 +165,8 @@ thread_local! {
 /// WM_MOUSELEAVE (WinUser.h); not exported by this module of the bindings.
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const BLINK_TIMER: usize = 1;
+/// Longest message of another window in bytes.
+const LONGEST_MESSAGE: u32 = 64 << 10;
 const TICK_TIMER: usize = 2;
 
 /// Show an error and exit.
@@ -276,6 +283,24 @@ pub fn text_scale_factor() -> f32 {
     }
 }
 
+/// Whether `path` (absolute) is on a drive that stays: not a network share, a USB stick or a
+/// disc.
+#[allow(dead_code)] // the PDF windows only (each window is its own binary)
+pub fn fixed_drive(path: &std::path::Path) -> bool {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(p)) = path.components().next() else {
+        return false;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = p.kind() else {
+        return false;
+    };
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: `root` is a string that ends with a zero.
+    let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(root.as_ptr())) };
+    // DRIVE_FIXED, DRIVE_RAMDISK (fileapi.h).
+    matches!(kind, 3 | 6)
+}
+
 /// Whether apps are shown dark (Settings › Personalization › Colors).
 #[allow(dead_code)] // the PDF windows only (each window is its own binary)
 pub fn dark_apps() -> bool {
@@ -312,9 +337,24 @@ pub fn keyboard_cues() -> bool {
     on.as_bool()
 }
 
+/// Numbers and dates drawn from number formats follow the Windows region settings of the user.
+#[allow(dead_code)] // not in the PDF apps (each window is its own binary)
+pub fn follow_region() {
+    bo_engine::set_region(&bo_engine::Region {
+        language: region_value("LocaleName").unwrap_or_default(),
+        decimal: region_value("sDecimal"),
+        thousands: region_value("sThousand"),
+        list: region_value("sList"),
+        short_date: region_value("sShortDate"),
+        long_date: region_value("sLongDate"),
+        long_time: region_value("sTimeFormat"),
+        paper: region_value("iPaperSize").and_then(|v| v.trim().parse().ok()),
+    });
+}
+
 /// A value of the user's region settings (`HKCU\Control Panel\International`), such as
 /// `sShortDate` (`M/d/yyyy`) or `sDecimal`.
-#[allow(dead_code)] // BlueSheet only (each window is its own binary)
+#[allow(dead_code)] // not in the PDF apps (each window is its own binary)
 pub fn region_value(name: &str) -> Option<String> {
     let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
     let mut buf = [0_u16; 128];
@@ -1283,6 +1323,22 @@ fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESUL
             close::end_session(hwnd);
             LRESULT(0)
         }
+        WM_COPYDATA if lparam.0 != 0 => {
+            // SAFETY: the system copied the structure and its data for this call.
+            let (kind, data) = unsafe {
+                let d = &*(lparam.0 as *const COPYDATASTRUCT);
+                if d.lpData.is_null() || d.cbData > LONGEST_MESSAGE {
+                    return LRESULT(0);
+                }
+                let bytes = std::slice::from_raw_parts(d.lpData.cast::<u8>(), d.cbData as usize);
+                (d.dwData, String::from_utf8_lossy(bytes).into_owned())
+            };
+            let yes = with_handler(|h| h.message(kind, &data)) == Some(true);
+            // Wakes the message loop, which draws what changed.
+            // SAFETY: a message to this thread's window.
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)) };
+            LRESULT(isize::from(yes))
+        }
         WM_DESTROY => {
             with_handler(|h| h.destroyed(hwnd.0 as isize));
             // The last window of the process ends this thread's message loop.
@@ -1711,6 +1767,55 @@ pub fn file_dialog_in(
 }
 
 /// Show the system's open dialog for several files; the chosen ones, none when cancelled.
+/// The system's own window to choose a scanner and scan; the pictures land in `folder`. False
+/// when there is no scanner.
+#[allow(dead_code)] // BlueEditor only.
+pub fn scan(hwnd: isize, folder: &std::path::Path) -> Result<bool, String> {
+    use windows::core::BSTR;
+    use windows::Win32::Devices::ImageAcquisition::{IWiaDevMgr2, WiaDevMgr2};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_LOCAL_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    // wiadef.h: no scanner is there, or none is on.
+    const NO_DEVICE: u32 = 0x8021_0015;
+    const OFFLINE: u32 = 0x8021_0005;
+    let folder = BSTR::from(folder.to_string_lossy().as_ref());
+    let (mut count, mut paths, mut item) = (0i32, std::ptr::null_mut::<BSTR>(), None);
+    // SAFETY: plain COM on the window's own thread; the out pointers are locals that outlive the
+    // call, and the array of paths is ours to free, each string and then the array.
+    let r = unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let r = CoCreateInstance::<_, IWiaDevMgr2>(&WiaDevMgr2, None, CLSCTX_LOCAL_SERVER)
+            .and_then(|m| {
+                m.GetImageDlg(
+                    0,
+                    &BSTR::new(),
+                    HWND(hwnd as *mut _),
+                    &folder,
+                    &BSTR::from("Scan"),
+                    &raw mut count,
+                    &raw mut paths,
+                    &raw mut item,
+                )
+            });
+        if !paths.is_null() {
+            for i in 0..usize::try_from(count).unwrap_or(0) {
+                drop(std::ptr::read(paths.add(i)));
+            }
+            CoTaskMemFree(Some(paths.cast_const().cast()));
+        }
+        r
+    };
+    drop(item);
+    match r {
+        Ok(()) => Ok(true),
+        Err(e) if [NO_DEVICE, OFFLINE].contains(&(e.code().0 as u32)) => Ok(false),
+        Err(e) => Err(e.message()),
+    }
+}
+
 #[allow(dead_code)] // BlueReader / BlueEditor only.
 pub fn files_dialog(filters: &[(&str, &str)]) -> Vec<std::path::PathBuf> {
     use windows::Win32::System::Com::{

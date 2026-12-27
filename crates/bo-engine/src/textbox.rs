@@ -131,7 +131,8 @@ fn puts_content(cmd: &Command) -> bool {
             | Command::InsertEmptyField
             | Command::Enclose { .. }
             | Command::InsertFormField { .. }
-            | Command::InsertToc
+            | Command::InsertToc(_)
+            | Command::MarkTocEntry { .. }
             | Command::InsertReferenceTable { .. }
             | Command::InsertCrossReference { .. }
             | Command::InsertEquation { .. }
@@ -410,6 +411,7 @@ impl Engine {
             blocks.push(Block::Paragraph(Paragraph::default()));
         }
         let mut sub = Session::new(box_doc(s.doc(), blocks));
+        sub.set_story_of(s);
         crate::story::sync_tracking(&mut sub, s);
         if let Some(sel) = s.drawing_selection(para, at) {
             s.set_selection(sel);
@@ -448,6 +450,7 @@ impl Engine {
             s.set_text_box(story_para, story_at, blocks)
                 .map_err(|e| EngineError::BadCommand(e.to_string()))?;
         }
+        s.end_story(changed);
         self.relayout()?;
         Ok(true)
     }
@@ -704,6 +707,30 @@ impl Engine {
         }
     }
 
+    /// What palettes and dialogs ask when they open (the theme, the table of contents, captions,
+    /// notes): the header, note or text box being edited stays open. `None`: another command.
+    pub(crate) fn dialog_question(&mut self, cmd: &Command) -> Result<Option<EditResult>> {
+        if !matches!(
+            cmd,
+            Command::Design | Command::TocState | Command::CaptionState | Command::NoteSetup
+        ) {
+            return Ok(None);
+        }
+        let mut r = if self.textbox.is_some() {
+            self.box_result(Vec::new(), None)?
+        } else {
+            self.query_result()?
+        };
+        let s = self.session.as_ref().ok_or(EngineError::NoDocument)?;
+        match cmd {
+            Command::Design => r.design = self.design_state().map(Box::new),
+            Command::TocState => r.toc = Some(Box::new(s.toc_state())),
+            Command::CaptionState => r.captions = Some(s.caption_seqs()),
+            _ => r.note_setup = Some(Box::new(s.note_setup())),
+        }
+        Ok(Some(r))
+    }
+
     /// Run `cmd` in the open text box (`None`: not a story command; the box is closed).
     fn text_box_command(&mut self, cmd: &Command) -> Result<Option<EditResult>> {
         let Some(mut be) = self.textbox.take() else {
@@ -758,6 +785,7 @@ impl Engine {
             let blocks = sub_blocks(&be.sub);
             if let Some(s) = self.session.as_mut() {
                 let (story_para, story_at) = be.content_address();
+                crate::story::take_story(s, &be.sub)?;
                 s.preview_text_box(story_para, story_at, Some(blocks));
             }
             dirty = self.relayout()?;
@@ -766,6 +794,11 @@ impl Engine {
         let mut r = self.box_result(dirty, error)?;
         r.corrected = corrected;
         r.clip = clip;
+        r.pasted_other = self
+            .textbox
+            .as_ref()
+            .is_some_and(|o| o.sub.take_pasted_other());
+        r.left_out = (self.textbox.as_ref()).and_then(|o| crate::edit::left_out(&o.sub));
         Ok(Some(r))
     }
 
@@ -863,6 +896,33 @@ mod tests {
         assert_eq!(shape_text(&e, 4).as_deref(), Some("abc"));
         e.command(Command::Undo).unwrap();
         assert_eq!(shape_text(&e, 4), None);
+    }
+
+    // A colour palette asks for the theme when it opens: the text of the shape stays open.
+    #[test]
+    fn questions_of_dialogs_leave_the_open_text_alone() {
+        let mut e = Engine::with_bundled_fonts();
+        e.new_document("a.docx").unwrap();
+        draw(&mut e, "rect");
+        typed(&mut e, "ab");
+        let r = e.command(Command::Design).unwrap();
+        assert!(r.design.is_some() && r.story.is_some() && r.format.shape_tools);
+        let r = e.command(Command::TocState).unwrap();
+        assert!(r.toc.is_some() && r.story.is_some());
+        let r = e.command(Command::CaptionState).unwrap();
+        assert!(r.captions.is_some() && r.story.is_some());
+        let r = e.command(Command::NoteSetup).unwrap();
+        assert!(r.note_setup.is_some() && r.story.is_some());
+        typed(&mut e, "c");
+        assert_eq!(shape_text(&e, 0).as_deref(), Some("abc"));
+        e.command(Command::CloseTextBox).unwrap();
+        e.command(Command::EditHeaderFooter {
+            page: 0,
+            header: true,
+        })
+        .unwrap();
+        let r = e.command(Command::Design).unwrap();
+        assert!(r.design.is_some() && r.story.is_some());
     }
 
     #[test]

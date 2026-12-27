@@ -1189,5 +1189,41 @@ Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf33-*.
 - Nút trên ribbon bấm được khi công cụ Redact, Polygon hoặc Cloud đang bật.
 
 Còn khác: menu đối tượng chưa có Arrange, Size, Shear, Edit Using và Set Current Properties as Default; Clip Path chỉ có hình chữ nhật (bản đối chiếu có thêm elip,
-đa giác, đường cong, vẽ tay); Cross References liệt kê liên kết trong tệp, bản đối chiếu dùng cột đó cho tham chiếu giữa các tệp; câu trả lời
+đa giác, đường cong, vẽ tay); Cross References liệt kê liên kết trong tệp (sai so với bản đối chiếu, làm lại ở vòng 35); câu trả lời
 không chọn riêng được trong thẻ; Margins của Multiple Pages có ô đánh dấu. Chưa có From Scanner, Recognize Text, Tracker và duyệt chung.
+
+## Vòng 35 (2026-12-27): cột Cross References, tệp có mật khẩu quyền hạn, tên tệp mới, tệp lớn
+
+Xem trong ứng dụng (bản dev), cạnh bản đối chiếu; ảnh `pdf35-*.png` (mọi thẻ ribbon và các cột bên, trừ cột chữ ký).
+
+- Cross References làm lại theo bản đối chiếu. Đính chính vòng 33: đó không phải tham chiếu giữa các tệp mà là các dấu cùng nhãn trong một tệp, bấm một dấu thì
+  tới dấu kế tiếp. Công cụ đặt nhiều dấu cho một nhãn, nhấp đúp hoặc Enter thì xong; cột bên có cây nhãn và dấu, đổi tên, xoá, thuộc tính, cỡ chữ, sắp xếp. Lưu
+  rồi mở bằng Foxit Reader: bấm dấu thứ nhất, cả hai ứng dụng cùng tới dấu thứ hai, lệch vài điểm ảnh.
+- Tệp cấm một số quyền (in, sửa, chép, chú thích, điền, ghép trang): lệnh mờ theo đúng quyền bị cấm, đo ở bản đối chiếu với từng quyền một; tên có "(SECURED)".
+  Password Protect và Remove Security hỏi mật khẩu quyền hạn, sai thì hỏi lại. Trước đây sửa được các tệp này như tệp thường.
+- Combine: lưu tệp ghép đề nghị tên "Combined.pdf" (trước đây "document.pdf"). Hộp hỏi ghi đè của Windows: No giữ nguyên tệp cũ, Yes thay bằng tệp ghép.
+- Help có User Manual, Help Center và Command Line Help là tài liệu của chính ứng dụng, có dấu trang. Cột Attachments có sửa mô tả và xoá.
+
+Còn khác, lớn trước: chưa có From Scanner, Recognize Text, Quick Recognition, duyệt chung, Tracker; không làm Evernote, OneNote, SharePoint, iManage, eDOCS, ký điện
+tử trực tuyến và AI; Certificate Protect, Security Policies mờ; Accessibility Report mờ tới khi đã chạy Full Check; cột Pages thiếu nút cuối và Rotate, Delete không mờ khi
+chưa chọn trang; cột Layers và Attachments thiếu nút tuỳ chọn; chữ cột Security nhỏ hơn một chút; vài nhóm của thẻ Comment lệch 2–9 điểm ảnh; hình biểu tượng là của riêng.
+Tốc độ với tệp lớn: xem `REPORT-reader.md`, vòng 35.
+
+## Vòng 36 (2026-12-27): Certificate Protect, Security Policies, From Scanner, tuỳ chọn các cột bên, tệp quét lớn
+
+Xem trong ứng dụng (bản release), hộp thoại đo ở bản đối chiếu; ảnh `pdf36-*.png`. Chứng thư thử tự sinh, chỉ nằm trong hồ sơ thử.
+
+- Certificate Protect: người nhận lấy từ Digital ID hoặc tệp chứng thư, quyền riêng cho từng người, AES 256 hoặc 128 bit. Mở tệp thì hỏi mật khẩu của Digital ID;
+  chỉ các lệnh được phép là bấm được, Remove Security bị từ chối kèm lý do. Đối chiếu độc lập: OpenSSL và Python giải mã được mọi luồng của tệp bằng cả hai chứng thư thử.
+- Security Policies: tạo, sửa, chép, xoá, áp vào tài liệu; "Save the settings as a new policy" của Password Protect. Chính sách không bao giờ giữ mật khẩu.
+- From Scanner (Home, Convert, Insert, Combine): hộp quét của Windows, quét thêm trang, thành tệp PDF hoặc trang chèn. Chưa thử với máy quét thật.
+- Accessibility Report mở được khi chưa chạy Full Check.
+- Cột Layers có menu: liệt kê theo trang, về trạng thái ban đầu, mở/gập nhóm, trạng thái khi in/xuất, gộp, làm phẳng, xoá, thuộc tính. Bấm tên là chọn, bấm ô là ẩn/hiện.
+  Lớp đã xoá không còn trong tệp lưu ra; đã lưu thì Undo không đưa trở lại.
+- Cột Attachments có thiết đặt theo phần mở rộng: hỏi, luôn mở, không bao giờ mở. Chương trình và kịch bản luôn chỉ được lưu ra. Cột Pages: Rotate, Delete mờ tới khi chọn trang.
+- Lỗi mất dữ liệu đã sửa: Reduce File Size, sửa tiếp rồi Save cho ra tệp không mở được. Mỗi lần Save nay được đọc lại trước khi thay tệp cũ; tệp hỏng ở lần lưu cuối thì hỏi
+  có mở trạng thái trước đó không, tệp trên đĩa giữ nguyên.
+- Tệp quét lớn: xem `REPORT-reader.md`, vòng 36.
+
+Còn khác: menu Layers chưa có Import as Layer; cột Pages thiếu nút cuối (chưa rõ công dụng); chữ của lớp ẩn vẫn tìm thấy bằng Find; chưa mở thử tệp Certificate Protect
+bằng ứng dụng khác; chưa có Recognize Text, Quick Recognition, duyệt chung, Tracker.

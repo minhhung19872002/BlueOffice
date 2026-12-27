@@ -29,7 +29,7 @@
 //! document (property-tested in `tests/incremental.rs`).
 
 use crate::blocks::{stack_header_footer, Ctx, Stack};
-use crate::flow::{float_item, hf_blocks, CachedPara, Checkpoint, Flow};
+use crate::flow::{float_item, hf_blocks, CachedPara, Checkpoint, FloatRoom, Flow};
 use crate::style::ListCounters;
 use crate::types::{LayoutDocument, NoteKey, Page};
 use crate::{content_width, number_notes, FieldContext, LayoutCache, LayoutError, LayoutOptions};
@@ -261,7 +261,8 @@ fn decorate(
             page.items.extend(b.items);
         }
         for (top, img) in &st.floats {
-            let (mut items, flines, _) = float_item(img, &setup, left, y0 + top);
+            let (mut items, flines, _) =
+                float_item(img, &setup, left, y0 + top, FloatRoom::default());
             // The header story lies under the body: a picture of it that reaches into the text
             // area never covers the text, `behindDoc` or not (§20.4.2.3; reference).
             let body = (
@@ -426,6 +427,7 @@ fn new_ctx<'a>(
         textbox: None,
         story_zones: None,
         background: None,
+        in_cell: false,
         line_grid: None,
         char_grid: crate::paragraph::CharGrid::None,
     }

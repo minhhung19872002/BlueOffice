@@ -55,6 +55,9 @@ pub struct FaceInfo {
     /// A Chinese / Japanese / Korean font: `OS/2.ulCodePageRange1` bits 17–21 (JIS,
     /// simplified and traditional Chinese, Korean Wansung / Johab).
     pub east_asian: bool,
+    /// Latin text kerns by the older `kern` table only, not by `GPOS` (OpenType `kern`
+    /// feature).
+    pub kern_table_only: bool,
 }
 
 /// Faces bundled as metric-compatible stand-ins whose own vertical metrics differ from
@@ -360,6 +363,7 @@ impl FontManager {
                 // ulCodePageRange1 (OS/2 version 1+, offset 78): bits 17–21 are bits 1–5 of
                 // its high word.
                 east_asian: os2_u16(&face, 0) >= 1 && os2_u16(&face, 78) & 0b11_1110 != 0,
+                kern_table_only: face.tables().kern.is_some() && !kerns_latin(&face),
                 family,
             };
             let id = FaceId(self.faces.len() as u32);
@@ -959,6 +963,32 @@ impl FontManager {
         glyphs
     }
 
+    /// Kerning after each of `glyphs` by the older `kern` table alone (OpenType `kern` table,
+    /// horizontal pairs), in font units; `None` for a face without one.
+    pub fn table_kerning(&self, id: FaceId, glyphs: &[ShapedGlyph]) -> Option<Vec<i32>> {
+        let f = &self.faces[id.0 as usize];
+        let face = ttf_parser::Face::parse(&f.data, f.index).ok()?;
+        let table = face.tables().kern?;
+        let pair = |a: u16, b: u16| -> i32 {
+            let (a, b) = (ttf_parser::GlyphId(a), ttf_parser::GlyphId(b));
+            table
+                .subtables
+                .into_iter()
+                .filter(|t| t.horizontal && !t.variable && !t.has_cross_stream)
+                .filter_map(|t| t.glyphs_kerning(a, b))
+                .map(i32::from)
+                .sum()
+        };
+        let next = glyphs.iter().skip(1).map(|g| Some(g.glyph_id));
+        Some(
+            glyphs
+                .iter()
+                .zip(next.chain([None]))
+                .map(|(g, next)| next.map_or(0, |n| pair(g.glyph_id, n)))
+                .collect(),
+        )
+    }
+
     /// Advance width of a shaped text in points at `size_pt`.
     pub fn measure(&mut self, id: FaceId, text: &str, size_pt: f32) -> f32 {
         let upem = f32::from(self.info(id).units_per_em);
@@ -1002,6 +1032,26 @@ fn is_emoji(c: char) -> bool {
 
 fn is_mark(c: char) -> bool {
     matches!(c as u32, 0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F)
+}
+
+/// Whether the `GPOS` table kerns the Latin script by default (OpenType `kern` feature):
+/// Tahoma's kerns Arabic only.
+fn kerns_latin(face: &ttf_parser::Face<'_>) -> bool {
+    let tag = ttf_parser::Tag::from_bytes;
+    let Some(gpos) = face.tables().gpos else {
+        return false;
+    };
+    [b"latn", b"DFLT"]
+        .into_iter()
+        .find_map(|script| gpos.scripts.find(tag(script)))
+        .and_then(|script| script.default_language)
+        .is_some_and(|language| {
+            language
+                .feature_indices
+                .into_iter()
+                .filter_map(|i| gpos.features.get(i))
+                .any(|feature| feature.tag == tag(b"kern"))
+        })
 }
 
 fn family_name(face: &ttf_parser::Face<'_>) -> Option<String> {

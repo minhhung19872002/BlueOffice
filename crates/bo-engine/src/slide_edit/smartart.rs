@@ -45,6 +45,13 @@ pub struct SmartItem {
     /// An assistant of its parent (organisation charts; ignored on a top-level node).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub assistant: bool,
+    /// How the children of a node of an organisation chart hang: `both`, `left` or `right` of the
+    /// line down from it; nothing: side by side.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// What is cut off the picture: left, top, right, bottom in 1000ths of a percent of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[i32; 4]>,
 }
 
 /// The selected SmartArt as the text pane shows it.
@@ -280,7 +287,10 @@ pub fn cmd_insert_smartart(
 ) -> R<()> {
     let cat = Layout::parse(layout).ok_or(EditError::Refused("badSmartArt"))?;
     let lk = look(Look::default(), colors, style).map_err(EditError::Refused)?;
-    if items.iter().all(|i| i.text.trim().is_empty()) {
+    if items
+        .iter()
+        .all(|i| i.text.trim().is_empty() && i.picture.is_none())
+    {
         return Err(EditError::Refused("badSmartArt"));
     }
     let (nodes, pictures) = nodes_of(tx, items, &Vec::new())?;

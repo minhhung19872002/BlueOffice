@@ -93,9 +93,13 @@ impl Brush {
     pub fn is_highlighter(&self) -> bool {
         self.raster_op == "maskPen"
     }
-    /// Opacity of the ink (transparency, halved for a highlighter).
+    /// Opacity of the ink by its transparency alone.
+    pub fn density(&self) -> f64 {
+        1.0 - f64::from(self.transparency) / 255.0
+    }
+    /// Opacity of the ink as plain paint (transparency, halved for a highlighter).
     pub fn opacity(&self) -> f64 {
-        let a = 1.0 - f64::from(self.transparency) / 255.0;
+        let a = self.density();
         if self.is_highlighter() {
             a * HIGHLIGHTER_OPACITY
         } else {
@@ -968,85 +972,58 @@ pub fn bounds(traces: &[Trace]) -> Option<[f64; 4]> {
     }))
 }
 
-/// Half the largest brush width / height (the margin around the samples).
-pub fn margin(traces: &[Trace]) -> (f64, f64) {
-    traces.iter().fold((0.0f64, 0.0f64), |m, t| {
-        (m.0.max(t.brush.width / 2.0), m.1.max(t.brush.height / 2.0))
-    })
-}
-
-/// Maps ink space (points) into a frame: `(p − min + margin) · scale`.
+/// Maps ink space (points) into a frame: `(p − min) · scale`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Placement {
     /// Top-left sample position.
     pub min: (f64, f64),
-    /// Margin added before scaling.
-    pub margin: (f64, f64),
     /// Scale factors.
     pub scale: (f64, f64),
     /// Scale factors of the pen.
     pub pen: (f64, f64),
 }
 
+/// The smallest side of a frame, points: a level line and a dot have one of 360 EMU, so that no
+/// reader takes the frame for an empty one.
+const MIN_SIDE: f64 = 360.0 / 12_700.0;
+
 impl Placement {
-    /// Unscaled placement and the frame size it needs (samples + margins).
-    pub fn natural(traces: &[Trace]) -> Option<(Placement, (f64, f64))> {
-        let b = bounds(traces)?;
-        let m = margin(traces);
-        Some((
-            Placement {
-                min: (b[0], b[1]),
-                margin: m,
-                scale: (1.0, 1.0),
-                pen: (1.0, 1.0),
-            },
-            (b[2] - b[0] + 2.0 * m.0, b[3] - b[1] + 2.0 * m.1),
-        ))
-    }
-
-    /// Fit the ink (samples + margins) into a `w × h` frame — the frame of the
-    /// content part (`p14:xfrm`) is the ink's box; a resized frame scales the ink.
-    pub fn fit(traces: &[Trace], w: f64, h: f64) -> Option<Placement> {
-        let (mut p, (nw, nh)) = Placement::natural(traces)?;
-        p.scale = (
-            if nw > 1e-9 { w / nw } else { 1.0 },
-            if nh > 1e-9 { h / nh } else { 1.0 },
-        );
-        p.pen = p.scale;
-        Some(p)
-    }
-
     /// The box of the samples alone, without the width of the pen, and its size.
-    pub fn natural_points(traces: &[Trace]) -> Option<(Placement, (f64, f64))> {
+    pub fn natural(traces: &[Trace]) -> Option<(Placement, (f64, f64))> {
         let b = bounds(traces)?;
         let place = Placement {
             min: (b[0], b[1]),
-            margin: (0.0, 0.0),
             scale: (1.0, 1.0),
             pen: (1.0, 1.0),
         };
-        Some((place, (b[2] - b[0], b[3] - b[1])))
+        let side = |v: f64| v.max(MIN_SIDE);
+        Some((place, (side(b[2] - b[0]), side(b[3] - b[1]))))
     }
 
-    /// Fit the samples alone into a `w × h` frame, as the reference spreadsheet places the ink
-    /// of a content part ([MS-ODRAWXML] `xdr14:xfrm`; measured on files with one trace in frames
-    /// of several sizes): the pen is drawn around them and keeps its width in a resized frame.
-    pub fn fit_points(traces: &[Trace], w: f64, h: f64) -> Option<Placement> {
-        let (mut p, (nw, nh)) = Placement::natural_points(traces)?;
-        p.scale = (
-            if nw > 1e-9 { w / nw } else { 1.0 },
-            if nh > 1e-9 { h / nh } else { 1.0 },
-        );
+    /// Fit the samples alone into a `w × h` frame, as the reference applications place the ink
+    /// of a content part ([MS-ODRAWXML] `xdr14:xfrm`, `p14:xfrm`, `wp:extent`; measured on files
+    /// with one trace in frames of several sizes): the pen is drawn around them and keeps its
+    /// width in a resized frame.
+    pub fn fit(traces: &[Trace], w: f64, h: f64) -> Option<Placement> {
+        let (mut p, (nw, nh)) = Placement::natural(traces)?;
+        p.scale = (w / nw, h / nh);
         Some(p)
     }
 
     /// Frame coordinates of an ink-space point.
     pub fn map(&self, x: f64, y: f64) -> (f64, f64) {
         (
-            (x - self.min.0 + self.margin.0) * self.scale.0,
-            (y - self.min.1 + self.margin.1) * self.scale.1,
+            (x - self.min.0) * self.scale.0,
+            (y - self.min.1) * self.scale.1,
         )
     }
+}
+
+/// Points the pen reaches beyond the samples at most.
+pub fn reach(traces: &[Trace]) -> f64 {
+    traces.iter().fold(0.0, |m: f64, t| {
+        m.max(pressure_width(t.brush.width.max(t.brush.height), Some(1.0)) / 2.0)
+    })
 }
 
 /// One stroke ready to fill (nonzero rule).
@@ -1056,8 +1033,11 @@ pub struct InkPaint {
     pub segs: Vec<Seg>,
     /// Ink colour.
     pub color: [u8; 3],
-    /// Opacity 0..=1.
+    /// Opacity 0..=1, as plain paint.
     pub opacity: f64,
+    /// Opacity of a highlighter whose colour multiplies with what is below, as `rasterOp`
+    /// `maskPen` combines them; `None` for a pen.
+    pub multiply: Option<f64>,
 }
 
 /// A stroke sample in frame coordinates with the tip's half extents.
@@ -1098,6 +1078,7 @@ pub fn paint(traces: &[Trace], place: &Placement) -> Vec<InkPaint> {
             segs: stroke_outline(&tips(t, place), t.brush.tip),
             color: t.brush.color,
             opacity: t.brush.opacity(),
+            multiply: (t.brush.is_highlighter()).then(|| t.brush.density()),
         })
         .collect()
 }
@@ -1215,6 +1196,47 @@ pub enum EraseMode {
     Stroke,
     /// The samples under it (strokes are split).
     Point,
+    /// The part of a stroke it touches, up to where the stroke crosses another or itself.
+    Segment,
+}
+
+type Line = Vec<(f64, f64)>;
+
+/// Do the segments `a`–`b` and `c`–`d` cross?
+fn segs_cross(a: (f64, f64), b: (f64, f64), c: (f64, f64), d: (f64, f64)) -> bool {
+    let side = |p: (f64, f64), q: (f64, f64), r: (f64, f64)| {
+        (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
+    };
+    side(a, b, c) * side(a, b, d) <= 0.0
+        && side(c, d, a) * side(c, d, b) <= 0.0
+        // On one line: no crossing.
+        && (side(a, b, c) != 0.0 || side(a, b, d) != 0.0)
+}
+
+/// Clears `keep` from every sample already cleared to the next crossing of `line` with one of
+/// `lines` (`own`: which of them is the line itself) on both sides, or to its end.
+fn spread_to_crossings(keep: &mut [bool], line: &[(f64, f64)], lines: &[Line], own: usize) {
+    let cuts: Vec<bool> = line
+        .windows(2)
+        .enumerate()
+        .map(|(k, w)| {
+            lines.iter().enumerate().any(|(n, other)| {
+                other.windows(2).enumerate().any(|(m, v)| {
+                    (n != own || m.abs_diff(k) > 1) && segs_cross(w[0], w[1], v[0], v[1])
+                })
+            })
+        })
+        .collect();
+    for i in 1..keep.len() {
+        if !keep[i - 1] && !cuts[i - 1] {
+            keep[i] = false;
+        }
+    }
+    for i in (1..keep.len()).rev() {
+        if !keep[i] && !cuts[i - 1] {
+            keep[i - 1] = false;
+        }
+    }
 }
 
 /// Distance from `p` to the segment `a`–`b`.
@@ -1251,6 +1273,19 @@ impl InkDoc {
         radius: f64,
         mode: EraseMode,
     ) -> Option<InkDoc> {
+        self.erased_among(tips, path, radius, mode, &[])
+    }
+
+    /// [`InkDoc::erased`] with the strokes of the other ink around (`others`), which end what
+    /// [`EraseMode::Segment`] takes.
+    pub fn erased_among(
+        &self,
+        tips: &[Vec<TipAt>],
+        path: &[(f64, f64)],
+        radius: f64,
+        mode: EraseMode,
+        others: &[Vec<(f64, f64)>],
+    ) -> Option<InkDoc> {
         let mut doc = self.clone();
         let mut changed = false;
         match mode {
@@ -1272,15 +1307,24 @@ impl InkDoc {
                     changed = true;
                 }
             }
-            EraseMode::Point => {
+            EraseMode::Point | EraseMode::Segment => {
+                let lines: Vec<Line> = if mode == EraseMode::Segment {
+                    let own = tips.iter().map(|t| t.iter().map(|p| (p.x, p.y)).collect());
+                    own.chain(others.iter().cloned()).collect()
+                } else {
+                    Vec::new()
+                };
                 // Later traces first: splitting one shifts the indices after it.
                 for (i, tips) in tips.iter().enumerate().rev() {
-                    let keep: Vec<bool> = tips
+                    let mut keep: Vec<bool> = tips
                         .iter()
                         .map(|p| path_dist((p.x, p.y), path) > radius + p.rx.max(p.ry))
                         .collect();
                     if keep.iter().all(|k| *k) {
                         continue;
+                    }
+                    if let Some(line) = lines.get(i) {
+                        spread_to_crossings(&mut keep, line, &lines, i);
                     }
                     let mut runs = Vec::new();
                     let mut start = None;
@@ -1532,8 +1576,7 @@ mod tests {
 
     #[test]
     fn placement_fits_frame() {
-        // Samples (10,20)–(30,40), pen 4 pt wide → margin 2 → natural 24 × 24;
-        // a 48 × 12 frame scales by (2, 0.5).
+        // Samples (10,20)–(30,40): 20 × 20 whatever the pen; a 40 × 10 frame scales by (2, 0.5).
         let t = Trace {
             brush: Brush {
                 width: 4.0,
@@ -1556,13 +1599,13 @@ mod tests {
             ],
         };
         let (_, size) = Placement::natural(std::slice::from_ref(&t)).unwrap();
-        assert_eq!(size, (24.0, 24.0));
-        let p = Placement::fit(std::slice::from_ref(&t), 48.0, 12.0).unwrap();
-        assert_eq!(p.map(10.0, 20.0), (4.0, 1.0));
-        assert_eq!(p.map(30.0, 40.0), (44.0, 11.0));
+        assert_eq!(size, (20.0, 20.0));
+        let p = Placement::fit(std::slice::from_ref(&t), 40.0, 10.0).unwrap();
+        assert_eq!(p.map(10.0, 20.0), (0.0, 0.0));
+        assert_eq!(p.map(30.0, 40.0), (40.0, 10.0));
         let tips = tips(&t, &p);
-        // Half width 2 · 2 at f = 0.5; half height 2 · 0.5.
-        assert_eq!((tips[0].rx, tips[0].ry), (4.0, 1.0));
+        // The pen keeps its width.
+        assert_eq!((tips[0].rx, tips[0].ry), (2.0, 2.0));
     }
 
     #[test]

@@ -124,14 +124,16 @@ export interface MediaButtonsProps {
   media: SlideMediaInfo[];
   scale: number;
   labels: { play: string; stop: string; unsupported: string };
+  /** The clip playing (Playback › Play starts it too). */
+  playing: number | null;
+  onPlay: (id: number | null) => void;
 }
 
 /**
  * Normal view: a play button on each clip of the slide; playing shows the clip
  * over its frame (the shape stays selectable once it is stopped).
  */
-export function MediaButtons({ engine, media, scale, labels }: MediaButtonsProps) {
-  const [playing, setPlaying] = useState<number | null>(null);
+export function MediaButtons({ engine, media, scale, labels, playing, onPlay }: MediaButtonsProps) {
   const ref = useRef<HTMLDivElement>(null);
   // A clip that left the slide stops.
   const active = media.some((m) => m.id === playing) ? playing : null;
@@ -155,7 +157,7 @@ export function MediaButtons({ engine, media, scale, labels }: MediaButtonsProps
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                setPlaying(on ? null : m.id);
+                onPlay(on ? null : m.id);
               }}
             >
               {on ? <Pause size={14} /> : <Play size={14} />}

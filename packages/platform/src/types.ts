@@ -1891,6 +1891,10 @@ export type DocSmartArtCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     };
 
 /** The SmartArt at the selection of a document (mirrors `bo_engine::doc_smartart::DocSmartArt`). */
@@ -2740,6 +2744,8 @@ export interface SlideShapeInfo {
   editableText: boolean;
   /** It holds an equation (`a14:m`), CORE-UI-008. */
   equation?: boolean;
+  /** A line with two ends: arrow heads can be drawn on it. */
+  openLine?: boolean;
 }
 
 export type SlideAlign = 'left' | 'center' | 'right' | 'justify' | 'distribute';
@@ -2809,7 +2815,7 @@ export interface SlideTextEdit {
   text: string;
   /** Table cell `[row, col]` being edited (`rect` is the cell's box). */
   cell?: [number, number];
-  /** The lines as drawn (none for vertical or very long text). */
+  /** The lines as drawn (none for very long text). */
   lines?: SlideTextLine[];
   /** Number of AutoCorrect corrections made so far. */
   rev?: number;
@@ -3127,6 +3133,13 @@ export type SlideCommand =
   | { cmd: 'zOrder'; to: 'front' | 'back' | 'forward' | 'backward' }
   | { cmd: 'align'; to: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' }
   | { cmd: 'distribute'; axis: 'horizontal' | 'vertical' }
+  /** The same by the slide, for several shapes too. */
+  | { cmd: 'alignOnSlide'; to: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' }
+  | { cmd: 'distributeOnSlide'; axis: 'horizontal' | 'vertical' }
+  /** Groups the shapes of the group taken apart last again (`canRegroup` of the answer). */
+  | { cmd: 'regroup' }
+  /** The selected connectors take the shortest way between their shapes. */
+  | { cmd: 'rerouteConnectors' }
   | { cmd: 'insertShape'; preset: string; rect?: SlideRect }
   | { cmd: 'insertTextBox'; text?: string; rect?: SlideRect }
   | { cmd: 'insertTable'; rows: number; cols: number; rect?: SlideRect }
@@ -3184,6 +3197,8 @@ export type SlideCommand =
     }
   | { cmd: 'tableFill'; color: string | null }
   | import('./slideTable').SlideTableCommand
+  /** Grid and guides of the file (`viewProps` of the answer). */
+  | ({ cmd: 'setViewProps' } & import('./slideView').SetSlideViewProps)
   | { cmd: 'setFill'; color: string | null }
   | { cmd: 'setLine'; color: string | null; width?: number }
   | { cmd: 'addSlide'; after?: number; layout?: number }
@@ -3304,6 +3319,10 @@ export type SlideCommand =
       /** Draw this outline instead of sample nodes (live preview of a layout). */
       items?: SlideSmartArtItem[];
       rtl?: boolean;
+      /** Only this layout. */
+      layout?: SlideSmartArtLayout;
+      /** This layout in every colouring or look: `layout` of an answer is its name then. */
+      of?: 'colors' | 'styles';
     }
   | ({
       cmd: 'setChart';
@@ -3879,15 +3898,49 @@ export type SlideSmartArtLayout =
   | 'matrixCentered'
   | 'pyramidInverted'
   | 'relationshipTarget'
-  | 'pictureStrip';
+  | 'pictureStrip'
+  | 'listColumns'
+  | 'processSteps'
+  | 'processTimeline'
+  | 'cycleBlocks'
+  | 'hierarchyTable'
+  | 'matrixTitled'
+  | 'pyramidList'
+  | 'relationshipResult'
+  | 'pictureCaption'
+  | 'pictureCircles';
 
 /**
  * SmartArt colours and look: BlueOffice palettes, or `file` — the colour / quick style definition
  * part another application wrote into the file (kept and used until a BlueOffice one is chosen).
  */
 export type SlideSmartArtColors =
-  'colorful' | 'blue' | 'green' | 'orange' | 'purple' | 'gray' | 'file';
-export type SlideSmartArtStyle = 'fill' | 'outline' | 'file';
+  'colorful' | 'blue' | 'green' | 'orange' | 'purple' | 'gray' | 'file' | SmartArtThemeColors;
+type SmartArtAccent = `accent${1 | 2 | 3 | 4 | 5 | 6}`;
+/** Colourings in the colours of the theme (`bo_pptx::diagram_layout::ThemePalette`). */
+export type SmartArtThemeColors =
+  | 'dark1Lines'
+  | 'dark2Lines'
+  | 'dark2'
+  | `accents${'' | '23' | '34' | '45' | '56'}`
+  | `${SmartArtAccent}${'' | 'Lines' | 'Range' | 'Cycle' | 'Clear'}`;
+export type SlideSmartArtStyle =
+  | 'fill'
+  | 'outline'
+  | 'flat'
+  | 'soft'
+  | 'gradient'
+  | 'deep'
+  | 'bevel'
+  | 'sunken'
+  | 'ridge'
+  | 'matte'
+  | 'block'
+  | 'slab'
+  | 'metal'
+  | 'well'
+  | 'tilt'
+  | 'file';
 
 /** A thumbnail of a layout of the library (`smartArtPreviews`): an SVG document. */
 export interface SmartArtPreview {
@@ -3920,7 +3973,14 @@ export interface SlideSmartArtItem {
   picture?: string;
   /** An assistant of its parent (organisation charts; ignored on a top-level node). */
   assistant?: boolean;
+  /** How the children of a node of an organisation chart hang (absent: side by side). */
+  branch?: SmartArtBranch;
+  /** What is cut off the picture: left, top, right, bottom in 1000ths of a percent of it. */
+  crop?: number[];
 }
+
+/** Children below each other: both sides of the line down from their parent, left or right. */
+export type SmartArtBranch = 'both' | 'left' | 'right';
 
 /** The selected SmartArt. */
 export interface SlideSmartArtInfo {
@@ -4019,6 +4079,8 @@ export interface SlideEditResult {
   collab?: { change: CollabChange; shape?: string; slide?: string };
   /** Comment threads of the current slide. */
   comments?: SlideThreadInfo[];
+  /** Any slide has a comment. */
+  deckComments?: boolean;
   /** Slide and id of every comment thread (`commentList`). */
   commentList?: { slide: number; id: string }[];
   /** Check document report (`inspect` and the inspector commands). */
@@ -4053,6 +4115,9 @@ export interface SlideEditResult {
   };
   /** The selected table (its frame or cells of it). */
   tableFormat?: import('./slideTable').SlideTableFormat;
+  /** Grid and guides of the file; left out while it has none. */
+  viewProps?: import('./slideView').SlideViewProps;
+  canRegroup?: boolean;
   /** Answer of `tableStyles`. */
   tableStyles?: import('./slideTable').SlideTableStyle[];
   /** Lines of the tables of the slide. */
@@ -4156,6 +4221,11 @@ export interface SlideEditResult {
   shapeFormat?: import('./slideStyles').SlideShapeFormat;
   /** Answer of `paintPalette`. */
   paintPalette?: import('./slidePaint').SlidePaintPalette;
+  /** The presentation has ink; it is left out of the slides (`hideInk`). */
+  hasInk?: boolean;
+  hideInk?: boolean;
+  /** Answer of `layoutPreviews`. */
+  layoutPreviews?: import('./slideStyles').SlideLayoutPreview[];
   /** Answer of `backgroundFormat`. */
   backgroundFormat?: import('./slidePaint').SlideBackgroundFormat;
   /** Answer of `textures`. */
@@ -4704,6 +4774,21 @@ export interface HostFileLink {
   token?: string;
 }
 
+/** What {@link ShellIntegration.listFolder} answers. */
+export interface FolderContents {
+  path: string;
+  /** The folder it lies in; null at the top. */
+  up: string | null;
+  folders: { name: string; path: string }[];
+  files: { name: string; path: string; modified: number | null }[];
+}
+
+/** What {@link ShellIntegration.fileTimes} answers. */
+export interface FileTimes {
+  modified: number | null;
+  created: number | null;
+}
+
 /** How a {@link ShellIntegration.shareFile} ended. */
 export type ShareOutcome = 'shared' | 'cancelled' | 'unsupported';
 
@@ -4721,6 +4806,10 @@ export interface ShellIntegration {
   addRecentFile(file: RecentFile): Promise<void>;
   /** Shows a file in the file manager (desktop). */
   revealFile?(path: string): Promise<void>;
+  /** When the file was made and last written (ms since 1970), as the file system says. */
+  fileTimes?(path: string): Promise<FileTimes>;
+  /** Folders and files in a folder (desktop); `''`: the user's documents. */
+  listFolder?(path: string, extensions: readonly string[]): Promise<FolderContents>;
   /** Register a handler for local files opened by the OS (file association, second instance). */
   onOpenRequest(handler: (file: OpenedFile) => void): () => void;
   /** Register a handler for host-file deep links (desktop only; web: never fires). */
@@ -4760,6 +4849,11 @@ export interface ShellIntegration {
    * `stop` or until they end the sharing; null when cancelled. Absent where it cannot be done.
    */
   recordScreen?(): Promise<ScreenRecorder | null>;
+  /**
+   * The eyedropper of the colour menus: a colour (`RRGGBB`) picked anywhere on the screen; null
+   * when cancelled. Absent where the browser has none.
+   */
+  pickScreenColor?(): Promise<string | null>;
   /** Language of the keyboard typed with (`en-US`); null or absent: not known. */
   inputLanguage?(): Promise<string | null>;
   /** Sign-in redirects to the app (`bluedoc://auth?code=…&state=…`). */

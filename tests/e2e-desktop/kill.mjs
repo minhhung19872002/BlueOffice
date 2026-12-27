@@ -36,8 +36,8 @@ const { values: opt } = parseArgs({
     seed: { type: 'string', default: '1' },
     file: { type: 'string' },
     busy: { type: 'boolean', default: false },
-    // Killed this much later (ms): a copy of a large file takes its time.
-    later: { type: 'string', default: '0' },
+    // Killed this long (ms) after the first input instead of at random: for large files.
+    at: { type: 'string' },
   },
 });
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -332,16 +332,21 @@ async function round(phase, n) {
     );
     if (phase === 'pasting') await ownClipboard();
     const own = pid;
-    r.after = Math.round(1500 + Number(opt.later) + random() * (phase === 'typing' ? 7000 : 4000));
-    const timer = setTimeout(() => {
+    r.after = Math.round(1500 + random() * (phase === 'typing' ? 7000 : 4000));
+    if (opt.at) r.after = Number(opt.at);
+    const end = () => {
       r.killed = Date.now();
       process.kill(own);
-    }, r.after);
+    };
+    let timer = opt.at ? null : setTimeout(end, r.after);
+    const begun = [0];
     let sent = 0;
     let saved = 0;
     try {
       for (let i = 1; i < 2000; i++) {
         const token = `K${String(i).padStart(4, '0')}`;
+        begun.push(Date.now());
+        timer ??= setTimeout(end, r.after);
         if (phase === 'pasting') await paste(token);
         else await put(token);
         sent = i;
@@ -368,7 +373,11 @@ async function round(phase, n) {
     // What a copy cut off while it was written has left.
     r.cut = readdirSync(join(dir, 'cache')).filter((f) => f.startsWith('~bo')).length;
     if (r.disk < saved) r.bad = `the file has ${r.disk}, saved was ${saved}`;
-    if (r.first && r.killed - r.first > 3 * PHASES[phase] + Number(opt.later) && !r.copy && !r.disk)
+    // How long the oldest input was there that is not kept (s).
+    const next = begun[Math.max(r.disk, r.copy) + 1];
+    r.age = next ? Math.max(0, r.killed - next) / 1000 : 0;
+    // With `--at` the table says how old the copy is.
+    if (!opt.at && r.first && r.killed - r.first > 3 * PHASES[phase] && !r.copy && !r.disk)
       r.bad = 'nothing was kept though a copy was due';
     if (phase !== 'saving' && r.disk !== 0) r.bad = 'the file changed without a save';
     // The next start.

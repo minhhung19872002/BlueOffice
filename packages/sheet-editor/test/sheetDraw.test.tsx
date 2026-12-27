@@ -193,4 +193,14 @@ describe('Draw tab over the cells', () => {
     await all.run('review.deleteInk');
     expect(all.notes.at(-1)).toBe('This sheet has no ink.');
   });
+
+  it('puts a ruler over the cells to draw along', async () => {
+    const { run } = setup();
+    await run('draw.ruler');
+    // It is there to draw along: with the pen.
+    expect(screen.getByTestId('tool').textContent).toBe('pen false');
+    expect(screen.getByRole('slider', { name: /ruler/i })).toBeTruthy();
+    await run('draw.ruler');
+    expect(screen.queryByRole('slider', { name: /ruler/i })).toBeNull();
+  });
 });

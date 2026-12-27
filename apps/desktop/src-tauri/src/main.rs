@@ -27,6 +27,7 @@ mod side_save;
 mod sign_cmds;
 mod slide_cmds;
 mod update;
+mod waiting;
 mod windows;
 
 use bo_engine::{DocInfo, SystemFontIndex};
@@ -150,7 +151,7 @@ fn engine_command(state: EngineState, json: String) -> Result<String, String> {
     if measuring {
         e.set_layout_timing(true);
     }
-    let result = perf::timed("engine_command", || e.command_json(&json));
+    let result = perf::timed_of("engine_command", &json, || e.command_json(&json));
     if measuring {
         if let Some(elapsed) = e.take_layout_time() {
             perf::mark(
@@ -1037,6 +1038,8 @@ fn main() {
             printer_cmds::engine_print_to,
             printer_cmds::sheet_print_to,
             printer_cmds::reveal_file,
+            printer_cmds::file_times,
+            printer_cmds::list_folder,
             startup_file,
             startup_link,
             server_url,

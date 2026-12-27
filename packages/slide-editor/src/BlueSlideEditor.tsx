@@ -4131,11 +4131,6 @@ function SlideEditorInner({
     reg.register({ id: 'insert.symbol', isEnabled: deck, run: async () => setSymbolsOpen(true) });
     reg.register({ id: 'insert.icon', isEnabled: deck, run: async () => setIconsOpen({}) });
     reg.register({
-      id: 'insert.equation',
-      isEnabled: (s) => deck(s) && !s.multi && !s.hasTable,
-      run: newEquation,
-    });
-    reg.register({
       id: 'equation.dialog',
       isEnabled: deck,
       run: async () => {
@@ -4866,6 +4861,15 @@ function SlideEditorInner({
     [registry, run, setEditingPoints],
   );
   useEffect(() => registerShapeEffects(registry, run), [registry, run]);
+  useEffect(
+    () =>
+      registry.register({
+        id: 'insert.equation',
+        isEnabled: (s) => s.hasDeck && !s.multi && !s.hasTable,
+        run: newEquation,
+      }),
+    [registry, newEquation],
+  );
   useEffect(
     () =>
       registerPictureMenus(registry, () => ({

@@ -4521,8 +4521,10 @@ pub struct FrameStyleParts {
 pub struct TableStyleParts {
     /// Style name (`tableStyleInfo/@name`).
     pub name: String,
-    /// `pivot` (a PivotTable style; `table` is then 0).
+    /// `pivot`: usable for PivotTable reports.
     pub pivot: bool,
+    /// `table` is 0: a style for reports alone, not one of tables.
+    pub pivot_only: bool,
     /// §18.8.85 `tableStyleElement`s.
     pub elements: Vec<TableStyleElementParts>,
 }

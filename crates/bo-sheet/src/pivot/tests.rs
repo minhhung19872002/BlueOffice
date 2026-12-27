@@ -1417,6 +1417,137 @@ fn a_report_read_from_a_file_looks_like_one_made_here() {
     }
 }
 
+// source: ECMA-376 Part 1, §18.8.40 tableStyle, §18.18.83; own_style.txt measured black-box
+#[test]
+fn a_style_of_the_workbook_is_drawn_over_the_report() {
+    use crate::table_style::Look;
+    use bo_model::sheet::{
+        Dxf, Fill, PatternFill, SheetColor, TableStyleElementParts, TableStyleParts,
+    };
+    let mut wb = Workbook::new();
+    let ws = &mut wb.sheets[0];
+    ws.name = "Data".into();
+    let put = |ws: &mut Worksheet, r: u32, c: u32, v: CellValue| {
+        ws.cells.insert((r, c), Cell::new(v));
+    };
+    for (c, h) in ["A", "B", "C", "D", "E", "P", "N"].iter().enumerate() {
+        put(ws, 0, c as u32, CellValue::Text((*h).into()));
+    }
+    for i in 0..32_u32 {
+        for (c, name) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+            let n = (i >> (4 - c)) % 2 + 1;
+            put(ws, i + 1, c as u32, CellValue::Text(format!("{name}{n}")));
+        }
+        put(ws, i + 1, 5, CellValue::Text("p".into()));
+        put(ws, i + 1, 6, CellValue::Number(f64::from(i + 1)));
+    }
+    let mut kinds: Vec<(u32, &str)> = vec![
+        (0, "wholeTable"),
+        (1, "headerRow"),
+        (2, "totalRow"),
+        (3, "firstColumn"),
+        (4, "lastColumn"),
+        (5, "firstRowStripe"),
+        (6, "secondRowStripe"),
+        (7, "firstColumnStripe"),
+        (8, "secondColumnStripe"),
+        (9, "firstHeaderCell"),
+        (19, "blankRow"),
+        (26, "pageFieldLabels"),
+        (27, "pageFieldValues"),
+    ];
+    kinds.extend((13..).zip(style::COLUMN_TOTALS));
+    kinds.extend((16..).zip(style::ROW_TOTALS));
+    kinds.extend((20..).zip(style::COLUMN_HEADS));
+    kinds.extend((23..).zip(style::ROW_HEADS));
+    let element = |(id, kind): &(u32, &str)| TableStyleElementParts {
+        kind: (*kind).to_owned(),
+        size: 1,
+        dxf: Some(Dxf {
+            fill: Some(Fill::Pattern(PatternFill {
+                bg: Some(SheetColor {
+                    rgb: Some(format!("FF0000{id:02X}")),
+                    ..SheetColor::default()
+                }),
+                ..PatternFill::default()
+            })),
+            ..Dxf::default()
+        }),
+    };
+    let mut fields = vec![PivotFieldOptions::default(); 7];
+    fields[0].blank_row = true;
+    let i = create_pivot(
+        &mut wb,
+        0,
+        CellRange::parse("A1:G33").unwrap(),
+        1,
+        CellRef::new(0, 0),
+        &PivotSpec {
+            rows: vec![0, 1, 2],
+            cols: vec![3, 4],
+            filters: vec![PivotFilter {
+                field: 5,
+                ..PivotFilter::default()
+            }],
+            values: vec![sum_of(6, PivotFunction::Sum)],
+            fields,
+            layout: PivotLayout::Compact,
+            style: Some(PivotStyleInfo {
+                name: "Của tôi".into(),
+                show_row_stripes: true,
+                show_col_stripes: true,
+                show_last_column: true,
+                ..default_style()
+            }),
+            ..PivotSpec::default()
+        },
+        &PivotLabels::default(),
+    )
+    .unwrap();
+    assert_eq!(wb.sheets[1].pivots[i].location.to_string(), "A3:H22");
+    let mut seen = 0;
+    let measured = include_str!("own_style.txt").lines();
+    for line in measured.filter(|l| !l.starts_with('#')) {
+        let (what, cells) = line.split_once(' ').unwrap();
+        let of = |k: &&(u32, &str)| what == "all" || k.0.to_string() == what;
+        wb.styles.table_styles = vec![TableStyleParts {
+            name: "của Tôi".into(),
+            pivot: true,
+            pivot_only: true,
+            elements: kinds.iter().filter(of).map(element).collect(),
+        }];
+        assert!(!wb.styles.table_styles[0].elements.is_empty(), "{what}");
+        let looks = style::looks(&wb, 1, &(0..100), &(0..50));
+        for (r, row) in cells.split(" / ").enumerate() {
+            let row: Vec<String> = if what == "all" {
+                row.split(' ').map(str::to_owned).collect()
+            } else {
+                row.chars().map(String::from).collect()
+            };
+            for (c, want) in row.iter().enumerate() {
+                let at = |l: &&(u32, u32, Look)| (l.0, l.1) == (r as u32, c as u32);
+                let got = looks.iter().find(at).and_then(|l| l.2.fill.clone());
+                let got = got.map_or(".".to_owned(), |f| {
+                    if what == "all" {
+                        u32::from_str_radix(&f, 16).unwrap().to_string()
+                    } else {
+                        "#".to_owned()
+                    }
+                });
+                assert_eq!(&got, want, "element {what}, line {r}, column {c}");
+                seen += 1;
+            }
+        }
+    }
+    assert_eq!(seen, 26 * 22 * 8);
+    // Nothing of it is in the cells: another program draws the style itself.
+    refresh_pivot(&mut wb, 1, i, &PivotLabels::default()).unwrap();
+    assert!(wb.sheets[1]
+        .cells
+        .values()
+        .all(|c| { crate::color::cell_fill_rgb(&wb, c).is_none() }));
+}
+
 // source: black-box measurement of the 84 built-in styles
 #[test]
 fn total_columns_follow_the_style() {

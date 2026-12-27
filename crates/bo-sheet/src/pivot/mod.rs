@@ -845,8 +845,9 @@ fn render(
             },
         );
     }
-    // Report filter names in bold.
-    if lay.page_rows > 0 {
+    // Report filter names in bold, where no style of the workbook says how they look.
+    let own = (style_info.as_ref()).is_some_and(|i| style::own_style(wb, i).is_some());
+    if lay.page_rows > 0 && !own {
         crate::style::apply_patch(
             wb,
             sheet,

@@ -527,6 +527,11 @@
   border-color: transparent;
 }
 
+.menu button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* Borders ▾: a drawing of each line beside its name. */
 .borderMenu button {
   display: flex;
@@ -757,6 +762,16 @@
   justify-content: center;
   height: 28px;
   padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.penPresets button:hover,
+.penPresets button:focus-visible {
+  border-color: var(--bo-app-accent);
+  background: var(--bo-hover);
 }
 
 .penCaption {
@@ -1052,9 +1067,9 @@
 
 .library {
   display: grid;
-  grid-template-columns: repeat(3, 64px);
+  grid-template-columns: repeat(3, 76px);
   gap: 6px;
-  padding: 4px;
+  padding: 4px 10px 8px;
 }
 
 /* Change List Level: the nine levels in a row. */
@@ -1071,25 +1086,27 @@
   text-align: center;
 }
 
-.library .libraryTile {
-  overflow: hidden;
+.menu .listLevels button[aria-checked='true'] {
+  background: var(--bo-hover);
+  font-weight: 600;
 }
 
-.libraryTile {
+.menu .libraryTile {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 4px;
-  min-height: 64px;
+  gap: 6px;
+  min-height: 68px;
   padding: 6px;
+  overflow: hidden;
   border: 1px solid var(--bo-border);
   border-radius: 4px;
   background: var(--bo-surface);
   color: var(--bo-text);
 }
 
-.libraryTile:hover,
-.libraryTile:focus-visible {
+.menu .libraryTile:hover,
+.menu .libraryTile:focus-visible {
   border-color: var(--bo-app-accent);
 }
 
@@ -1098,6 +1115,14 @@
   align-items: center;
   gap: 4px;
   font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* A bullet by itself. */
+.libraryMark {
+  margin: auto;
+  font-size: 20px;
   line-height: 1;
 }
 

@@ -482,7 +482,7 @@ test('Underline styles menu applies a double underline and removes it', async ({
   const underline = page.locator('[data-command="format.underline"]').first();
   await expect(underline).toHaveAttribute('aria-pressed', 'false');
   await page.getByTestId('underline-styles').first().click();
-  await expect(page.locator('[data-underline]')).toHaveCount(9);
+  await expect(page.locator('[data-underline]')).toHaveCount(10);
   await page.locator('[data-underline="double"]').click();
   await expect(underline).toHaveAttribute('aria-pressed', 'true');
   await page.getByTestId('underline-styles').first().click();

@@ -1,0 +1,3 @@
+windows: build -p bo-cli
+linux: test -p bo-sheet
+linux: clippy -p bo-sheet --all-targets -- -D warnings

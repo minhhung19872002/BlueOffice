@@ -6,7 +6,7 @@
 //! (§2.9.271 STSH) and font table (§2.9.272 SttbfFfn) → sections (§2.9.255
 //! PlcfSed, §2.9.252 Sepx).
 
-use crate::bytes::{i16_at, i32_at, slice, u16_at, u32_at, u8_at};
+use crate::bytes::{i16_at, slice, u16_at, u32_at, u8_at};
 use crate::doc_fields::is_mark;
 use crate::doc_format::{apply_chp, apply_pap, Chp, Mark, Pap};
 use crate::doc_lists::{beside_level, Lists};
@@ -61,7 +61,7 @@ pub fn read_doc_lost(bytes: &[u8]) -> Result<(Document, BTreeSet<DocLost>)> {
 fn read(bytes: &[u8], opts: &DocOptions) -> Result<(Document, BTreeSet<DocLost>)> {
     let mut cfb = Cfb::open(bytes)?;
     let word = cfb.read("/WordDocument")?;
-    let mut fib = Fib::parse(&word)?;
+    let fib = Fib::parse(&word)?;
     let table_name = if fib.which_table {
         "/1Table"
     } else {
@@ -615,7 +615,7 @@ impl Reader {
         let direct = direct.as_slice();
         let mut pap = self.resolve_para(istd, direct);
         // sprmPPropRMark: the formats before the change are those before sprmPWall.
-        let changed = sprms(direct).iter().rev().find(|(s, _)| *s == 0xC66F);
+        let changed = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0xC66F);
         let changed = changed.and_then(|(_, op)| prop_mark(op));
         if let (Some(who), Some(old)) = (changed, before_wall(direct, 0x2664)) {
             let old = self.resolve_para(istd, old).props;
@@ -627,7 +627,7 @@ impl Reader {
         if depth > 0 && pap.end == Mark::Row {
             let mut look = RowLook::default();
             // sprmTIstd: the properties of the table style come first.
-            let style = sprms(direct).iter().rev().find(|(s, _)| *s == 0x563A);
+            let style = sprms(direct).into_iter().rev().find(|(s, _)| *s == 0x563A);
             if let Some(istd) = style.and_then(|(_, op)| u16_at(op, 0).ok()) {
                 self.styles.tapx(istd, &mut look);
                 look.style = self.styles.id(istd, StyleKind::Table);
@@ -682,7 +682,7 @@ impl Reader {
 
     fn resolve_run(&mut self, grpprl: &[u8], para_chp: &RunProps) -> Chp {
         // sprmCIstd: the character style sits between the paragraph style and the rest.
-        let istd = sprms(grpprl).iter().rev().find(|(s, _)| *s == 0x4A30);
+        let istd = sprms(grpprl).into_iter().rev().find(|(s, _)| *s == 0x4A30);
         let istd = istd.and_then(|(_, op)| u16_at(op, 0).ok());
         let id = istd.and_then(|i| self.styles.id(i, StyleKind::Character));
         let base = match istd.filter(|_| id.is_some()) {

@@ -106,12 +106,15 @@ pub struct ShowSetup {
     /// `loop`: start again after the last slide (default false).
     #[serde(rename = "loop")]
     pub looped: bool,
-    /// `showNarration` (default false).
+    /// `showNarration`: the schema's default inside `showPr` is false, a deck without a
+    /// `showPr` plays its narrations.
     pub narration: bool,
     /// `showAnimation` (default true).
     pub animation: bool,
     /// `useTimings`: advance after the slides' `advTm` (default true).
     pub use_timings: bool,
+    /// Players show their controls ([MS-PPTX] p14:showMediaCtrls; default true).
+    pub media_controls: bool,
     /// Slides to play.
     pub range: SlideRange,
     /// `penClr` as `RRGGBB` when it is an sRGB colour.
@@ -125,9 +128,10 @@ impl Default for ShowSetup {
             scrollbar: true,
             restart_ms: DEFAULT_RESTART_MS,
             looped: false,
-            narration: false,
+            narration: true,
             animation: true,
             use_timings: true,
+            media_controls: true,
             range: SlideRange::All,
             pen_color: None,
         }
@@ -347,6 +351,46 @@ fn pen_color(el: &XmlElement) -> Option<String> {
         .map(str::to_ascii_uppercase)
 }
 
+/// Extension of the show properties saying whether players show their controls.
+const MEDIA_CTRLS: &str = "{2FDB2607-1784-4EEB-B798-7EB5836EED8A}";
+const NS_P14: &str = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+
+/// The `p14:showMediaCtrls` of an `ext`.
+fn media_ctrls(ext: &XmlElement) -> Option<&XmlElement> {
+    ext.elements().find(|c| c.local() == "showMediaCtrls")
+}
+
+/// The extension list of the show with the media controls on or off; the default is written
+/// only where the file already says something.
+fn with_media_ctrls(ext: Option<XmlElement>, on: bool, prefix: &str) -> Option<XmlElement> {
+    let mut list = match ext {
+        None if on => return None,
+        e => e.unwrap_or_else(|| el(&format!("{prefix}extLst"), &[])),
+    };
+    let value = if on { "1" } else { "0" }.to_owned();
+    for n in &mut list.children {
+        let XmlNode::Element(ext) = n else { continue };
+        for c in &mut ext.children {
+            if let XmlNode::Element(c) = c {
+                if c.local() == "showMediaCtrls" {
+                    set_attr(c, "val", Some(value));
+                    return Some(list);
+                }
+            }
+        }
+    }
+    if !on {
+        let ctrls = el(
+            "p14:showMediaCtrls",
+            &[("xmlns:p14", NS_P14.to_owned()), ("val", value)],
+        );
+        let mut ext = el(&format!("{prefix}ext"), &[("uri", MEDIA_CTRLS.to_owned())]);
+        ext.children.push(XmlNode::Element(ctrls));
+        list.children.push(XmlNode::Element(ext));
+    }
+    Some(list)
+}
+
 /// §19.2.1.30 showPr → [`ShowSetup`].
 pub fn parse_setup(sp: &XmlElement) -> ShowSetup {
     let mut s = ShowSetup {
@@ -390,6 +434,11 @@ pub fn parse_setup(sp: &XmlElement) -> ShowSetup {
             }
             // §19.2.1.25 penClr
             "penClr" => s.pen_color = pen_color(c),
+            "extLst" => {
+                if let Some(m) = c.elements().find_map(media_ctrls) {
+                    s.media_controls = bool_attr(m, "val", true);
+                }
+            }
             _ => {}
         }
     }
@@ -403,6 +452,11 @@ pub fn show_setup(pres: &Presentation) -> ShowSetup {
         .and_then(show_pr)
         .map(parse_setup)
         .unwrap_or_default()
+}
+
+/// The deck has a §19.2.1.30 showPr.
+pub(super) fn has_show_pr(pres: &Presentation) -> bool {
+    pres_props_root(pres).as_ref().and_then(show_pr).is_some()
 }
 
 /// Everything the Slide Show tab needs.
@@ -721,7 +775,7 @@ fn build_show_pr(
         }
         _ => {}
     }
-    if let Some(e) = ext {
+    if let Some(e) = with_media_ctrls(ext, s.media_controls, prefix) {
         kids.push(e);
     }
     sp.children = kids.into_iter().map(XmlNode::Element).collect();
@@ -999,9 +1053,34 @@ mod tests {
     }
 
     #[test]
+    fn media_controls_are_an_extension() {
+        let sp = dom::parse(br#"<p:showPr xmlns:p="p"/>"#, "t").unwrap();
+        let mut s = parse_setup(&sp);
+        assert!(s.media_controls);
+        assert!(build_show_pr(Some(&sp), &s, "p:", true)
+            .elements()
+            .all(|c| c.local() != "extLst"));
+        s.media_controls = false;
+        let off = build_show_pr(Some(&sp), &s, "p:", true);
+        assert_eq!(parse_setup(&off), s);
+        let ext = off.elements().last().unwrap().elements().next().unwrap();
+        assert_eq!(ext.attr("uri"), Some(MEDIA_CTRLS));
+        // On again: the same element says so.
+        s.media_controls = true;
+        let on = build_show_pr(Some(&off), &s, "p:", true);
+        assert_eq!(parse_setup(&on), s);
+        assert_eq!(on.elements().filter(|c| c.local() == "extLst").count(), 1);
+    }
+
+    #[test]
     fn schema_defaults_without_attributes() {
         let sp = dom::parse(br#"<p:showPr xmlns:p="p"/>"#, "t").unwrap();
-        assert_eq!(parse_setup(&sp), ShowSetup::default());
+        // Narrations are off in a showPr that says nothing, on in a deck without one.
+        let silent = ShowSetup {
+            narration: false,
+            ..ShowSetup::default()
+        };
+        assert_eq!(parse_setup(&sp), silent);
         let b = dom::parse(br#"<p:showPr xmlns:p="p"><p:browse showScrollbar="0"/><p:custShow id="3"/></p:showPr>"#, "t").unwrap();
         let s = parse_setup(&b);
         assert_eq!(s.show_type, ShowType::Browse);

@@ -1,0 +1,74 @@
+.setup {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 24px;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.way {
+  display: grid;
+  gap: 2px;
+  margin: 0 0 6px;
+  border: 0;
+  padding: 0;
+}
+
+.way label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+}
+
+.ask {
+  margin: 0 0 12px;
+}
+
+.fits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.fit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  height: auto;
+  padding: 12px;
+  text-align: center;
+  white-space: normal;
+}
+
+/* A slide with a picture that goes past its edges, or is wholly on it. */
+.page {
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 60px;
+  border: 1px solid var(--bo-text-muted);
+  background: var(--bo-surface);
+}
+
+.page span {
+  width: 100px;
+  height: 56px;
+  border-radius: 3px;
+  background: var(--bo-slide-accent, var(--bo-accent));
+  opacity: 0.55;
+}
+
+.page[data-mode='fit'] span {
+  width: 72px;
+  height: 41px;
+}

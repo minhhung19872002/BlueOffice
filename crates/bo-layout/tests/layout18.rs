@@ -926,3 +926,330 @@ fn pushed_lines_are_broken_where_they_stand() {
     assert!(near(left, page.margin_left.to_pt()), "{left}");
     assert!(near(top, page.margin_top.to_pt() + 80.0), "{top}");
 }
+
+fn spaced(mut p: Paragraph, before: f32, after: f32) -> Block {
+    p.props.space_before = Some(Twips((before * 20.0) as i32));
+    p.props.space_after = Some(Twips((after * 20.0) as i32));
+    Block::Paragraph(p)
+}
+
+/// An object is placed from the space after the paragraph above; the last line there stands
+/// beside it when they meet, before compatibility mode 15 also when it starts in that space
+/// (layout round 19).
+#[test]
+fn object_in_the_spacing_catches_the_line_above() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (mode, after, before, y, caught) in [
+        (14, 10.0, 0.0, -1.0, true),
+        (14, 10.0, 0.0, 1.0, false),
+        (14, 4.0, 10.0, -1.0, true),
+        (15, 10.0, 0.0, -5.0, false),
+        (15, 0.0, 10.0, -1.0, true),
+        (15, 6.0, 6.0, -3.0, false),
+        (15, 4.0, 10.0, -5.0, true),
+        (15, 4.0, 10.0, -3.0, false),
+    ] {
+        let object = text_box((0.0, y), (100.0, 40.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                plain("first"),
+                spaced(para("above", Vec::new()), 0.0, after),
+                spaced(para("body", vec![object]), before, 0.0),
+            ],
+            mode,
+        );
+        let x = |w: &str| starts(&l, w)[0].2;
+        assert!(near(x("first"), left) && near(x("body"), left + 100.0));
+        let at = if caught { left + 100.0 } else { left };
+        assert!(near(x("above"), at), "{mode} {after} {before} {y}");
+        let above = starts(&l, "above")[0].1;
+        let top = shape(&l).2;
+        // Its own area does not push it aside.
+        assert!(near(shape(&l).1, left), "{mode} {after} {before} {y}");
+        assert!(
+            near(top, above + 12.0 + after + y),
+            "{mode} {after} {before} {y}"
+        );
+    }
+}
+
+/// The space before that exceeds the space after above belongs to the first line: an object
+/// beside that space stands beside the line, one text does not flow beside takes the line
+/// with the space below itself (layout round 19).
+#[test]
+fn space_before_belongs_to_the_first_line() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for mode in [14, 15] {
+        // The object belongs to the line above (12 pt high) and ends `y` + 8 below its top.
+        for (after, before, y, beside) in [
+            (0.0, 12.0, 3.0, false),
+            (0.0, 12.0, 5.0, true),
+            (12.0, 0.0, 15.0, false),
+            (6.0, 12.0, 9.0, false),
+            (6.0, 12.0, 11.0, true),
+        ] {
+            let object = text_box((0.0, y), (100.0, 8.0), Wrap::Square, false);
+            let l = lay(
+                vec![
+                    plain("first"),
+                    spaced(para("above", vec![object]), 0.0, after),
+                    spaced(para("body", Vec::new()), before, 0.0),
+                    plain("next"),
+                ],
+                mode,
+            );
+            let at = if beside { left + 100.0 } else { left };
+            let got = starts(&l, "body")[0].2;
+            assert!(near(got, at), "{mode} {after} {before} {y}");
+            assert!(near(starts(&l, "next")[0].2, left));
+        }
+        for y in [8.0, 16.0, 24.0, 32.0] {
+            let object = text_box((0.0, y), (100.0, 8.0), Wrap::TopAndBottom, false);
+            let l = lay(
+                vec![
+                    plain("above"),
+                    spaced(para("body", vec![object]), 40.0, 0.0),
+                    plain("next"),
+                ],
+                mode,
+            );
+            let above = starts(&l, "above")[0].1;
+            let body = starts(&l, "body")[0].1;
+            assert!(near(shape(&l).2, above + 12.0 + y), "{mode} {y}");
+            assert!(near(body, above + 12.0 + y + 8.0 + 40.0), "{mode} {y}");
+            assert!(near(starts(&l, "next")[0].1, body + 12.0));
+        }
+    }
+}
+
+/// Before compatibility mode 15 a paragraph keeps its space before after its own page break,
+/// less the space after above; from then on wrapped objects stay below the top margin
+/// (layout round 19).
+#[test]
+fn page_top_by_compatibility_mode() {
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for (mode, space, y) in [(14, 12.0, -10.0), (15, 0.0, 0.0)] {
+        let mut body = para("body", Vec::new());
+        body.props.page_break_before = Some(true);
+        let l = lay(
+            vec![
+                spaced(para("above", Vec::new()), 0.0, 8.0),
+                spaced(body, 20.0, 0.0),
+            ],
+            mode,
+        );
+        let (page, at, _) = starts(&l, "body")[0];
+        assert!(page == 1 && near(at, top + space), "{mode} {at}");
+        let object = text_box((0.0, -10.0), (100.0, 30.0), Wrap::Square, false);
+        let l = lay(vec![Block::Paragraph(para("body", vec![object]))], mode);
+        assert!(near(shape(&l).2, top + y), "{mode}");
+        let object = text_box((0.0, -10.0), (100.0, 30.0), Wrap::None, false);
+        let l = lay(vec![Block::Paragraph(para("body", vec![object]))], mode);
+        assert!(near(shape(&l).2, top - 10.0), "{mode}");
+    }
+}
+
+/// An object goes to the next page with its paragraph (layout round 19).
+#[test]
+fn object_goes_with_its_paragraph() {
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    let (n, _) = page_lines();
+    for mode in [14, 15] {
+        for wrap in [Wrap::None, Wrap::Square] {
+            let mut blocks: Vec<Block> = (0..n).map(|_| plain("pppp")).collect();
+            let object = text_box((0.0, 5.0), (100.0, 40.0), wrap, false);
+            blocks.push(spaced(para("body", vec![object]), 20.0, 0.0));
+            let l = lay(blocks, mode);
+            assert_eq!(starts(&l, "body")[0].0, 1, "{mode}");
+            let s = shape(&l);
+            assert!(s.0 == 1 && near(s.2, top + 5.0), "{mode} {s:?}");
+        }
+    }
+}
+
+/// Before compatibility mode 15 the space after belongs to a paragraph's last line beside an
+/// object: the line stands beside what starts in it, and both must fit on the page (layout
+/// round 19).
+#[test]
+fn space_after_belongs_to_the_last_line_beside_an_object() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (mode, y, beside) in [(14, 14.0, true), (14, 23.0, false), (15, 14.0, false)] {
+        let object = text_box((0.0, y), (100.0, 40.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                spaced(para("body", vec![object]), 0.0, 10.0),
+                plain("next"),
+                plain("next"),
+            ],
+            mode,
+        );
+        let at = if beside { left + 100.0 } else { left };
+        assert!(near(starts(&l, "body")[0].2, at), "{mode} {y}");
+    }
+    let (n, rest) = page_lines();
+    for (mode, height, page) in [
+        (14, n as f32 * 12.0, 1),
+        (14, 24.0, 0),
+        (15, n as f32 * 12.0, 0),
+    ] {
+        let object = text_box((0.0, 0.0), (100.0, height), Wrap::Square, false);
+        let mut blocks = vec![Block::Paragraph(para("pppp", vec![object]))];
+        blocks.extend((2..n).map(|_| plain("pppp")));
+        blocks.push(spaced(para("last", Vec::new()), 0.0, rest + 5.0));
+        blocks.push(plain("next"));
+        let l = lay(blocks, mode);
+        assert_eq!(starts(&l, "last")[0].0, page, "{mode} {height}");
+    }
+}
+
+/// A one-cell table 200 pt wide without cell margins.
+fn one_cell(blocks: Vec<Block>) -> Block {
+    Block::Table(bo_model::Table {
+        grid: vec![Twips(4000)],
+        rows: vec![bo_model::Row {
+            cells: vec![bo_model::Cell {
+                blocks,
+                ..bo_model::Cell::default()
+            }],
+            ..bo_model::Row::default()
+        }],
+        props: bo_model::TableProps {
+            fixed_layout: true,
+            cell_margin: Some((Twips(0), Twips(0))),
+            ..bo_model::TableProps::default()
+        },
+        ..bo_model::Table::default()
+    })
+}
+
+/// The text of a table cell flows around the objects anchored in it, also above the anchor;
+/// the row holds them (layout round 19).
+#[test]
+fn cell_text_flows_around_its_objects() {
+    for mode in [14, 15] {
+        let lay_cell = |wrap: Wrap, align: Option<&str>, y: f32| {
+            let mut object = text_box((0.0, y), (60.0, 40.0), wrap, false);
+            if let Some(a) = &mut object.anchor {
+                a.h_align = align.map(Into::into);
+            }
+            let l = lay(
+                vec![
+                    one_cell(vec![
+                        plain("first"),
+                        Block::Paragraph(para("body", vec![object])),
+                        plain("last"),
+                    ]),
+                    plain("after"),
+                ],
+                mode,
+            );
+            let at = |w: &str| {
+                let s = starts(&l, w)[0];
+                (s.1, s.2)
+            };
+            (at("first"), at("body"), at("last"), at("after"), shape(&l))
+        };
+        let (first, body, last, after, object) = lay_cell(Wrap::None, None, 0.0);
+        let left = first.1;
+        assert!(near(body.1, left) && near(last.1, left) && near(object.2, body.0));
+        assert!(near(after.0, last.0 + 12.0), "no room for it in the row");
+
+        let (first, body, last, after, object) = lay_cell(Wrap::Square, None, 0.0);
+        assert!(near(first.1, left), "{mode}");
+        assert!(near(body.1, left + 60.0) && near(last.1, left + 60.0));
+        assert!(
+            near(after.0, object.2 + 40.0),
+            "{mode} {after:?} {object:?}"
+        );
+
+        // Six points up: the line above stands beside it too.
+        let (first, body, _, _, object) = lay_cell(Wrap::Square, None, -6.0);
+        assert!(near(first.1, left + 60.0) && near(body.1, left + 60.0));
+        assert!(near(object.2, body.0 - 6.0), "{mode}");
+
+        let (_, body, _, _, object) = lay_cell(Wrap::Square, Some("right"), 0.0);
+        assert!(
+            near(body.1, left) && near(object.1, left + 140.0),
+            "{mode} {object:?}"
+        );
+
+        let (first, body, last, _, object) = lay_cell(Wrap::TopAndBottom, None, 0.0);
+        assert!(near(object.2, first.0 + 12.0));
+        assert!(near(body.0, object.2 + 40.0) && near(last.0, body.0 + 12.0));
+    }
+}
+
+/// From compatibility mode 15 on the text of a header flows around its own objects, which are
+/// placed from the top of the space before as in the body (layout round 19).
+#[test]
+fn header_text_flows_around_its_objects() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    for (wrap, mode, x, y) in [
+        (Wrap::None, 14, 0.0, 20.0),
+        (Wrap::None, 15, 0.0, 20.0),
+        (Wrap::Square, 14, 0.0, 20.0),
+        (Wrap::Square, 15, 60.0, 20.0),
+        (Wrap::TopAndBottom, 14, 0.0, 20.0),
+        (Wrap::TopAndBottom, 15, 0.0, 44.0),
+    ] {
+        let object = text_box((0.0, 0.0), (60.0, 24.0), wrap, false);
+        let mut sec = Section::new(vec![plain("body")]);
+        sec.page.header = Twips(720);
+        sec.page.margin_top = Twips(2880);
+        sec.headers.default = Some(vec![spaced(para("head", vec![object]), 20.0, 0.0)]);
+        let doc = Document {
+            sections: vec![sec],
+            compat_mode: Some(mode),
+            ..Document::default()
+        };
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let head = l.pages[0]
+            .lines
+            .iter()
+            .find(|l| l.fragments.iter().any(|f| f.text.starts_with("head")))
+            .unwrap();
+        assert!(near(shape(&l).2, 36.0), "{wrap:?} {mode}");
+        assert!(near(head.fragments[0].x, left + x), "{wrap:?} {mode}");
+        assert!(near(head.top, 36.0 + y), "{wrap:?} {mode} {}", head.top);
+    }
+}
+
+/// At the top of a page: an object placed further down catches the lines of the paragraph the
+/// page starts with, and a line pushed below an object gets the space before the page top
+/// dropped (layout round 19).
+#[test]
+fn objects_at_the_top_of_a_page() {
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    for mode in [14, 15] {
+        let mut first = para("first", Vec::new());
+        first.props.page_break_before = Some(true);
+        let object = text_box((0.0, -12.0), (100.0, 30.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                plain("before"),
+                Block::Paragraph(first),
+                Block::Paragraph(para("body", vec![object])),
+            ],
+            mode,
+        );
+        let s = shape(&l);
+        assert!(
+            s.0 == 1 && near(s.1, left) && near(s.2, top),
+            "{mode} {s:?}"
+        );
+        for w in ["first", "body"] {
+            let at = starts(&l, w)[0];
+            assert!(at.0 == 1 && near(at.2, left + 100.0), "{mode} {w} {at:?}");
+        }
+        assert!(near(starts(&l, "before")[0].2, left));
+
+        let (n, _) = page_lines();
+        let mut blocks: Vec<Block> = (0..n).map(|_| plain("pppp")).collect();
+        let object = text_box((0.0, 5.0), (100.0, 40.0), Wrap::TopAndBottom, false);
+        blocks.push(spaced(para("body", vec![object]), 20.0, 0.0));
+        let l = lay(blocks, mode);
+        let at = starts(&l, "body")[0];
+        assert!(at.0 == 1 && near(at.1, top + 65.0), "{mode} {at:?}");
+    }
+}

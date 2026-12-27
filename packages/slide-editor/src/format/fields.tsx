@@ -369,6 +369,7 @@ export function ColorPalette({
   standard = STANDARD,
   onPick,
   onMore,
+  more = true,
 }: {
   palette: SlidePaintPalette | null;
   value: SlidePaintColor | null;
@@ -377,6 +378,8 @@ export function ColorPalette({
   onPick: (c: SlidePaintColor) => void;
   /** More Colours… opens the caller's picker (one that outlives a menu). */
   onMore?: () => void;
+  /** The caller has its own entry for any other colour. */
+  more?: boolean;
 }) {
   const { t } = useTranslation();
   const own = useRef<HTMLInputElement>(null);
@@ -417,7 +420,7 @@ export function ColorPalette({
       </div>
       <div className={styles.heading}>{t('slideFormat.standardColors')}</div>
       <div className={styles.swatches}>{standard.map((c) => swatch(plain(c), `#${c}`))}</div>
-      {onMore ? (
+      {!more ? null : onMore ? (
         <button
           type="button"
           className={styles.moreButton}

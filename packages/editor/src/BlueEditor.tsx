@@ -1267,7 +1267,7 @@ function EditorInner({
     if (!s.doc) return;
     await controller.current?.idle();
     if (!store.getState().edit?.modified) return;
-    await slots.write(s.doc.name, await platform.engine.saveDocx());
+    await slots.write(s.doc.name, await slots.take(() => platform.engine.saveDocx()));
   }, [platform, store, slots]);
 
   // Asks about unsaved changes before another document takes the place of this one.
@@ -2007,12 +2007,13 @@ function EditorInner({
       if (!slots.steady) return;
       const slot = slots.current;
       const { name } = s.doc;
-      void platform.engine
-        .saveDocx()
-        .then(async (bytes) => {
+      void slots
+        .take(() => platform.engine.saveDocx())
+        .then(async (copy) => {
           // Another document was opened, or this one saved, in the meantime.
-          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified) return;
-          await slots.write(name, bytes);
+          if (!slots.steady || slots.current !== slot || !store.getState().edit?.modified)
+            return slots.forget(copy);
+          await slots.write(name, copy);
           store.setState({
             status: {
               kind: 'info',
@@ -5434,8 +5435,9 @@ function EditorInner({
   // The dialog of diagrams: layout thumbnails from the engine, node pictures from a file.
   const loadSmartArtPreviews = useCallback<SmartArtPreviewLoader>(
     // A query: its answer is not an edit result to apply to the view.
-    async (colors, style) =>
-      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style }))?.previews ?? [],
+    async (colors, style, one) =>
+      (await controller.current?.query({ cmd: 'smartArtPreviews', colors, style, ...one }))
+        ?.previews ?? [],
     [],
   );
   const pickSmartArtPicture = useMemo(() => smartArtPicturePicker(platform.files), [platform]);
@@ -5580,6 +5582,7 @@ function EditorInner({
           c
             .query({
               cmd: 'smartArtPreviews',
+              layout,
               items: docSmart.items,
               colors: patch.colors ?? docSmart.colors,
               style: patch.style ?? docSmart.style,
@@ -5777,8 +5780,6 @@ function EditorInner({
                 label,
                 tooltip: label,
               }),
-              enabled: (id) => registry.isEnabled(id, state),
-              icon: ICON,
             }),
             {
               id: 'smartartEdit',

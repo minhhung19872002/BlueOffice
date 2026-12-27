@@ -63,6 +63,7 @@ mod guid;
 mod hf_marks;
 pub mod include_file;
 pub mod inspect;
+mod later_save;
 mod legacy_comments;
 mod legacy_odp;
 mod legacy_ppt;
@@ -135,6 +136,7 @@ pub use bo_sheet::numfmt::{set_interface_language, set_region, set_region_paper,
 pub use bo_text::SystemFontIndex;
 pub use collab::{CollabChange, CollabOut, TextOp};
 pub use edit::{Command, EditResult};
+pub use later_save::PendingSave;
 pub use sheet::SheetEngine;
 pub use slide_edit::{SlideCommand, SlideEditResult};
 
@@ -233,7 +235,7 @@ pub struct DocInfo {
     /// carried into the new file type and is left out when saving.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vba_signature_dropped: bool,
-    /// What the opened `.doc` has and the document has not (keys of `legacy.lost`).
+    /// What the opened `.doc` or `.ppt` has and the document has not (keys of `legacy.lost`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lost: Vec<&'static str>,
 }
@@ -1187,6 +1189,14 @@ impl Engine {
         &self,
         links: &std::collections::BTreeMap<String, String>,
     ) -> Result<Vec<u8>> {
+        let pres = self.slides_to_save(links)?;
+        self.packing().finish(bo_pptx::write_pptx(&pres)?)
+    }
+
+    pub(crate) fn slides_to_save(
+        &self,
+        links: &std::collections::BTreeMap<String, String>,
+    ) -> Result<std::borrow::Cow<'_, bo_model::slide::Presentation>> {
         let pres = self.pres.as_ref().ok_or(EngineError::NoDocument)?;
         // While the master view is open the deck's slides are set aside.
         let mut assembled = slide_edit::master::assemble(pres, &self.slides)
@@ -1208,11 +1218,7 @@ impl Engine {
                 }
             }
         }
-        let bytes = bo_pptx::write_pptx(assembled.as_ref().unwrap_or(pres))?;
-        let bytes = self.apply_variant(bytes)?;
-        let bytes = self.props.apply(bytes)?;
-        let bytes = inspect::package::scrub(&bytes, &self.scrub)?;
-        signed_file::settle(self.sec.apply(bytes)?, self.signed.as_ref())
+        Ok(assembled.map_or(std::borrow::Cow::Borrowed(pres), std::borrow::Cow::Owned))
     }
 
     /// Image sources for backends: the document's media parts, then slide images.
@@ -1569,24 +1575,19 @@ impl Engine {
 
     /// The `.docx` package of the open document, not encrypted.
     pub(crate) fn docx_package(&self) -> Result<Vec<u8>> {
-        let doc = self.document().ok_or(EngineError::NoDocument)?;
+        let doc = self.document_to_save()?;
+        self.packing().document(&doc)
+    }
+
+    pub(crate) fn document_to_save(&self) -> Result<std::borrow::Cow<'_, Document>> {
         // §17.15.1.89 trackRevisions follows the session's track-changes mode.
-        let tracked = self
-            .session
-            .as_ref()
-            .map(bo_edit::Session::doc_with_track_setting);
-        let doc = tracked.as_deref().unwrap_or(doc);
-        // Round 28: copies drawn with baked picture effects, as the reference saves them.
-        let baked = crate::fxbake28::with_copies(doc);
-        let doc = baked.as_ref().unwrap_or(doc);
-        let bytes = bo_docx::write_docx(doc)?;
-        let bytes = self.apply_variant(bytes)?;
-        let bytes = self.props.apply(bytes)?;
-        // Inspector removals of package parts (comment parts only once the comments are gone).
-        let mut scrub = self.scrub.clone();
-        scrub.comments &= doc.comments.is_empty();
-        let bytes = inspect::package::scrub(&bytes, &scrub)?;
-        signed_file::settle(self.sec.apply(bytes)?, self.signed.as_ref())
+        match &self.session {
+            Some(s) => Ok(s.doc_with_track_setting()),
+            None => self
+                .document()
+                .map(std::borrow::Cow::Borrowed)
+                .ok_or(EngineError::NoDocument),
+        }
     }
 }
 
@@ -1629,26 +1630,6 @@ impl Engine {
             if !self.name.is_empty() {
                 self.name = with_ext(&self.name, enabled.ext());
             }
-        }
-    }
-
-    /// Writer output re-typed as the chosen variant (CORE-FMT-001).
-    fn apply_variant(&self, bytes: Vec<u8>) -> Result<Vec<u8>> {
-        // A project from a legacy file: the writer's package has none; add it to a
-        // macro-enabled target, then re-type the package as the target.
-        if let Some(p) = &self.legacy_vba {
-            if let Some(v) = self.save_variant.or(self.file_variant) {
-                let bytes = if v.macros() {
-                    variant::attach_vba(&bytes, &p.bin)?
-                } else {
-                    bytes
-                };
-                return Ok(variant::convert(&bytes, v)?.bytes);
-            }
-        }
-        match self.save_variant {
-            Some(v) if Some(v) != self.file_variant => Ok(variant::convert(&bytes, v)?.bytes),
-            _ => Ok(bytes),
         }
     }
 }

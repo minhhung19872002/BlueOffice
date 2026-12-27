@@ -1,3 +1,3 @@
-linux: build -p bo-wasm --target wasm32-unknown-unknown --release
-linux: test -p bo-engine --no-fail-fast
-linux: clippy --workspace --exclude bo-desktop --all-targets --keep-going -- -D warnings
+web: typecheck
+windows: clippy -p bo-desktop -p bo-native-win --all-targets --keep-going -- -D warnings
+web: e2e perf.spec.ts sheet.spec.ts sheet-array-links.spec.ts sheet-binary.spec.ts sheet-datamodel.spec.ts sheet-query.spec.ts sheet-pivot.spec.ts sheet-whatif.spec.ts sheet-data-more.spec.ts office-behaviour-sheet-data.spec.ts

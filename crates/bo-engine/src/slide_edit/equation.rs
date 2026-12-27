@@ -29,7 +29,7 @@ fn zones(s: &Shape) -> impl Iterator<Item = &XmlElement> {
 }
 
 /// The math zone of an `a14:m` as XML.
-fn omml(m: &XmlElement) -> Option<String> {
+pub(crate) fn omml(m: &XmlElement) -> Option<String> {
     let zone = m
         .elements()
         .find(|e| matches!(e.local(), "oMathPara" | "oMath"))?;
@@ -60,17 +60,18 @@ pub(super) fn describe(
     })
 }
 
-/// Run properties of a new equation (§21.1.2.3.9 rPr): the math font, letters in italic.
-fn new_props() -> Option<XmlElement> {
+/// Run properties of a new equation (§21.1.2.3.9 rPr) of `size` points: the math font, letters
+/// in italic.
+pub(crate) fn new_props(size: f32) -> Option<XmlElement> {
     build::parse(&format!(
         r#"<a:rPr lang="{}" sz="{}" i="1" dirty="0"><a:latin typeface="Cambria Math"/></a:rPr>"#,
         build::LANG,
-        (SIZE * 100.0) as i32,
+        (size * 100.0) as i32,
     ))
 }
 
 /// The DrawingML run properties of the first run of a zone: its size, colour and language.
-fn props_of(e: &XmlElement) -> Option<XmlElement> {
+pub(crate) fn props_of(e: &XmlElement) -> Option<XmlElement> {
     e.elements().find_map(|c| {
         if e.local() == "r" && c.name == "a:rPr" {
             Some(c.clone())
@@ -100,7 +101,12 @@ fn stamp(e: &mut XmlElement, props: &XmlElement) {
 }
 
 /// `text` as the math zone of a slide, its runs with `props`.
-fn zone(text: &str, latex: bool, display: bool, props: Option<&XmlElement>) -> R<XmlElement> {
+pub(crate) fn zone(
+    text: &str,
+    latex: bool,
+    display: bool,
+    props: Option<&XmlElement>,
+) -> R<XmlElement> {
     let text = text.trim();
     if text.is_empty() || text.len() > MAX_TEXT {
         return Err(EditError::Refused("badText"));
@@ -217,17 +223,27 @@ pub(super) fn cmd_set(
 
 /// Width and height of a new equation box, its insets (§21.1.2.1.1 bodyPr) included.
 pub(super) fn size(text: &str, latex: bool, fonts: &mut bo_text::FontManager) -> (f64, f64) {
+    let (w, h) = extent(text, latex, SIZE, fonts);
+    ((w + 14.4).max(28.8), (h + 7.2).max(28.8))
+}
+
+/// Width and height of the equation `text` in letters of `size` points.
+pub(crate) fn extent(
+    text: &str,
+    latex: bool,
+    size: f32,
+    fonts: &mut bo_text::FontManager,
+) -> (f64, f64) {
     let face = fonts
         .resolve("cambria", false, false)
         .unwrap_or(bo_text::FaceId(0));
-    let g = bo_layout::layout_equation(&eq::build(text, latex, true), SIZE, fonts, face);
-    let (w, h) = g.map_or((0.0, 0.0), |g| (f64::from(g.w), f64::from(g.asc + g.desc)));
-    ((w + 14.4).max(28.8), (h + 7.2).max(28.8))
+    let g = bo_layout::layout_equation(&eq::build(text, latex, true), size, fonts, face);
+    g.map_or((0.0, 0.0), |g| (f64::from(g.w), f64::from(g.asc + g.desc)))
 }
 
 /// A box with one display equation at `rect` (x, y, width, height in points).
 pub(super) fn node(id: u32, text: &str, latex: bool, [x, y, w, h]: [f64; 4]) -> R<ShapeNode> {
-    let z = zone(text, latex, true, new_props().as_ref())?;
+    let z = zone(text, latex, true, new_props(SIZE).as_ref())?;
     let mut xml = String::new();
     bo_drawingml::dom::write_element(&z, &mut xml);
     let emu = |pt: f64| (pt * 12_700.0).round() as i64;

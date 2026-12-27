@@ -2909,7 +2909,8 @@
         "columns": "Mọi cột trên một trang",
         "rows": "Mọi hàng trên một trang"
       }
-    }
+    },
+    "groupTitle": "{{name}}  –  Nhóm"
   },
   "recovery": {
     "pane": "Khôi phục tài liệu",
@@ -8446,21 +8447,11 @@
     }
   },
   "print": {
-    "title": "In",
     "print": "In",
-    "cancel": "Hủy",
     "copies": "Số bản",
-    "collate": "In theo từng bộ",
+    "collate": "Thứ tự các bản in",
     "reverse": "In ngược thứ tự",
-    "whatTitle": "Nội dung in",
     "pages": "Trang",
-    "pageChoice": {
-      "all": "Tất cả",
-      "current": "Trang hiện tại",
-      "selection": "Phần đang chọn",
-      "range": "Trang tuỳ chọn"
-    },
-    "range": "Các trang",
     "rangeHint": "Ví dụ: 1-3, 5, 8-",
     "rangeHintDoc": "Ví dụ: 1-3, 5, 8- hoặc p1s2",
     "rangeError": "Không đọc được dãy trang. Dùng số trang, dấu gạch nối và dấu phẩy, ví dụ 1-3, 5.",
@@ -8470,9 +8461,8 @@
       "odd": "Chỉ trang lẻ",
       "even": "Chỉ trang chẵn"
     },
-    "layoutTitle": "Bố trí trên giấy",
     "perSheet": "Số trang mỗi tờ",
-    "perSheetN": "{{n}} trang",
+    "perSheetN": "Số trang mỗi tờ: {{n}}",
     "order": "Thứ tự",
     "orders": {
       "across": "Theo hàng ngang trước",
@@ -8495,10 +8485,9 @@
       "blackWhite": "Đen trắng"
     },
     "frame": "Viền mảnh quanh mỗi trang",
-    "prev": "Trước",
-    "next": "Sau",
+    "prev": "Trang trước",
+    "next": "Trang sau",
     "nothing": "Không có trang nào để in",
-    "sheetOf": "Tờ {{sheet}}/{{sheets}} · {{copies}} bản",
     "previewLabel": "Xem trước bản in",
     "doc": {
       "markup": "In sửa đổi và bình luận",
@@ -8523,6 +8512,18 @@
       "balloon": {
         "deleted": "Đã xoá",
         "moved": "Đã chuyển"
+      },
+      "pages": {
+        "all": "Tất cả các trang",
+        "selection": "Phần đang chọn",
+        "current": "Trang hiện tại",
+        "range": "Các trang tự chọn"
+      },
+      "pagesDetail": {
+        "all": "Toàn bộ tài liệu",
+        "selection": "Chỉ phần đang được chọn",
+        "current": "Chỉ trang có con trỏ",
+        "range": "Gõ số trang hoặc phần ở ô bên dưới"
       }
     },
     "slide": {
@@ -8535,7 +8536,27 @@
       },
       "perPage": "Số trang chiếu mỗi trang",
       "hidden": "In cả trang chiếu ẩn",
-      "frame": "Đóng khung trang chiếu"
+      "frame": "Đóng khung trang chiếu",
+      "range": "Trang chiếu:",
+      "pages": {
+        "all": "Tất cả trang chiếu",
+        "selection": "Trang chiếu đang chọn",
+        "current": "Trang chiếu hiện tại",
+        "range": "Các trang chiếu tự chọn"
+      },
+      "pagesDetail": {
+        "all": "Toàn bộ bài trình chiếu",
+        "selection": "Chỉ các trang chiếu đang chọn",
+        "current": "Chỉ trang chiếu đang hiện",
+        "range": "Gõ số trang chiếu ở ô bên dưới"
+      },
+      "layoutsDetail": {
+        "slides": "Mỗi trang giấy một trang chiếu",
+        "notes": "Trang chiếu kèm ghi chú",
+        "outline": "Phần chữ của các trang chiếu",
+        "handouts": "Nhiều trang chiếu trên một trang"
+      },
+      "headerFooter": "Sửa đầu trang và chân trang"
     },
     "sheet": {
       "scope": "Phạm vi",
@@ -8544,7 +8565,6 @@
         "workbook": "Toàn bộ sổ làm việc",
         "selection": "Vùng ô đang chọn"
       },
-      "noSelection": "Chưa chọn vùng ô: in theo vùng in của trang tính.",
       "gridlines": "Đường lưới",
       "headings": "Tiêu đề hàng và cột",
       "tri": {
@@ -8554,9 +8574,59 @@
       },
       "titleRows": "Hàng lặp lại",
       "titleCols": "Cột lặp lại",
-      "ignorePrintArea": "Bỏ qua vùng in"
+      "ignorePrintArea": "Bỏ qua vùng in",
+      "scopesDetail": {
+        "active": "Chỉ trang tính đang hiện",
+        "workbook": "Mọi trang tính không bị ẩn",
+        "selection": "Chỉ các ô đang chọn"
+      }
     },
-    "setup": "Thiết lập trang"
+    "settings": "Thiết đặt",
+    "collated": "In trọn từng bản",
+    "grouped": "In dồn từng trang",
+    "more": "Thiết đặt khác",
+    "pagesFrom": "Trang:",
+    "pagesTo": "đến",
+    "of": "trên {{sheets}}",
+    "go": "Trang đang xem",
+    "whole": "Thu trang vừa cửa sổ",
+    "printer": {
+      "title": "Máy in",
+      "default": "Máy in mặc định",
+      "offline": "Ngoại tuyến",
+      "system": "Máy in khác…",
+      "systemDetail": "Chọn trong cửa sổ in",
+      "asked": "Máy in được chọn ở bước kế tiếp.",
+      "properties": "Thuộc tính máy in"
+    },
+    "sides": {
+      "title": "Mặt giấy",
+      "one": "In một mặt",
+      "oneDetail": "Mặt sau để trống",
+      "longEdge": "In hai mặt",
+      "longEdgeDetail": "Lật giấy theo cạnh dài",
+      "shortEdge": "In hai mặt, cạnh ngắn",
+      "shortEdgeDetail": "Lật giấy theo cạnh ngắn"
+    },
+    "layout": {
+      "orientation": {
+        "portrait": "Hướng dọc",
+        "landscape": "Hướng ngang"
+      },
+      "fitDetail": {
+        "none": "Mỗi trang tính đúng kích thước thật",
+        "sheet": "Thu cả trang tính vào một trang giấy",
+        "columns": "Thu cho mọi cột vừa bề ngang một trang",
+        "rows": "Thu cho mọi hàng vừa chiều cao một trang"
+      },
+      "marginsDetail": "Trên {{top}}, dưới {{bottom}}, trái {{left}}, phải {{right}}",
+      "otherMargins": "Lề tự đặt",
+      "moreMargins": "Lề khác…",
+      "morePapers": "Khổ giấy khác…",
+      "moreScaling": "Tỉ lệ khác…",
+      "otherScale": "Theo tỉ lệ {{scale}}%",
+      "otherFit": "Vừa {{wide}} × {{tall}} trang"
+    }
   },
   "objectTools": {
     "insertTitle": "Chèn đối tượng sổ làm việc",
@@ -9988,6 +10058,14 @@
       "doc": "Tài liệu trống",
       "sheet": "Bảng tính trống",
       "slide": "Bản trình chiếu trống"
+    },
+    "place": {
+      "title": "Vị trí tệp",
+      "copy": "Sao chép đường dẫn",
+      "open": "Mở vị trí tệp",
+      "copied": "Đã sao chép đường dẫn",
+      "notCopied": "Không sao chép được đường dẫn.",
+      "notOpened": "Tệp không còn ở vị trí này."
     }
   },
   "ai": {
@@ -20031,7 +20109,9 @@
         },
         "pictureOverCells": "Hình ảnh trên ô",
         "now": "Giờ hiện tại",
-        "today": "Ngày hôm nay"
+        "today": "Ngày hôm nay",
+        "screenshot": "Ảnh chụp màn hình",
+        "equation": "Phương trình"
       },
       "cell": {
         "pictureAltText": "Văn bản thay thế của ảnh",
@@ -20441,7 +20521,9 @@
         "flip": {
           "vertical": "Lật dọc",
           "horizontal": "Lật ngang"
-        }
+        },
+        "snapGrid": "Bám theo lưới",
+        "snapShape": "Bám theo hình"
       },
       "help": {
         "search": "Trợ giúp",
@@ -20466,6 +20548,14 @@
         "fontColor": "Theo màu chữ của ô",
         "cellColor": "Theo màu của ô",
         "cellValue": "Theo giá trị của ô"
+      },
+      "equation": {
+        "edit": "Sửa phương trình…"
+      },
+      "sheet": {
+        "selectAll": "Chọn tất cả trang tính",
+        "ungroup": "Bỏ nhóm trang tính",
+        "viewCode": "Xem mã"
       }
     },
     "view": "Xem",

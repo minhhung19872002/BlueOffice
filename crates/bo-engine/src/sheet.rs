@@ -38,6 +38,7 @@ mod datatools_cmd;
 mod deferred_tests;
 mod drawing_insert;
 mod edit_text;
+mod equation_cmd;
 mod flash_cmd;
 mod forecast_cmd;
 mod format_cmd;
@@ -4332,6 +4333,7 @@ impl SheetEngine {
             return false;
         };
         self.locale = region.with_names_of(&self.locale);
+        self.default_paper = self.default_paper.or_else(bo_sheet::numfmt::region_paper);
         true
     }
 

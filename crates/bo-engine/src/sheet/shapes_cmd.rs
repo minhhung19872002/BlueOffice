@@ -227,6 +227,7 @@ impl SheetEngine {
                 // A chart does not turn, nor does a group with one.
                 v["turns"] = json!(!holds_chart(&g.grp_sp));
                 v["takesText"] = json!(super::shape_text_cmd::takes_text(&g.grp_sp));
+                v["equation"] = json!(bo_xlsx::equation::is_equation(&g.grp_sp));
                 // §20.1.2.2.31 picLocks, §20.1.2.2.34 spLocks: noChangeAspect.
                 let own = g.grp_sp.split("<xdr:spPr").next().unwrap_or_default();
                 v["lockAspect"] = json!(own.contains(" noChangeAspect=\"1\""));

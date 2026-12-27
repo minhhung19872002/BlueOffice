@@ -19,10 +19,11 @@ pub(super) fn silent(element: &str) -> String {
     done.unwrap_or_else(|| element.to_owned())
 }
 
-/// Whether `element` takes text.
+/// Whether `element` takes text; a box with an equation is edited as one.
 pub(super) fn takes_text(element: &str) -> bool {
     let kind = element.trim_start_matches("<xdr:");
     (kind.starts_with("sp") || kind.starts_with("grpSp"))
+        && !bo_xlsx::equation::is_equation(element)
         && shape_xml::parse(element).is_some_and(|e| shape_xml::takes_text(&e))
 }
 

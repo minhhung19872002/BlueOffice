@@ -37,6 +37,8 @@ function tabs(patch: Partial<TabContext> = {}, language: 'en-US' | 'vi-VN' = 'en
     goToCell: () => undefined,
     shapes: { id: 'insert.shapes', label: 'Shapes', onSelect: () => undefined },
     wordArt: { id: 'insert.wordArtMenu', label: 'WordArt', icon: 'A', onSelect: () => undefined },
+    capture: true,
+    equation: (button) => button,
     ...patch,
   });
 }
@@ -277,5 +279,16 @@ describe('recently used functions', () => {
     expect(recentFunctions()[0]).toBe('SUM');
     localStorage.setItem('blueoffice.sheet.recentFunctions', '["=HACK(",3]');
     expect(recentFunctions()[0]).toBe('SUM');
+  });
+});
+
+describe('Insert', () => {
+  const ids = (patch?: Partial<TabContext>) =>
+    tabs(patch)
+      .find((x) => x.id === 'insert')!
+      .groups.flatMap((g) => g.items.map((i) => i.id));
+  it('has equations, and pictures of the screen only where it can be captured', () => {
+    expect(ids()).toEqual(expect.arrayContaining(['insert.equation', 'insert.screenshot']));
+    expect(ids({ capture: false })).not.toContain('insert.screenshot');
   });
 });

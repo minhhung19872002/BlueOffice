@@ -338,18 +338,24 @@ export function pictureTab(
             labelled: true,
             menuContent: (close) => <EffectsMenu c={c} of="picture" close={close} />,
           }),
-          drop('picture.toDiagramMenu', t('slideMenus.pictureLayout'), 'slide.toDiagram', diagrams, {
-            ...small,
-            labelled: true,
-            menuContent: (close) => (
-              <ToDiagramPanel
-                t={t}
-                items={new Map(diagrams.map((i) => [i.id.split('.').at(-1) ?? '', i]))}
-                load={c.diagrams ?? (() => Promise.resolve([]))}
-                close={close}
-              />
-            ),
-          }),
+          drop(
+            'picture.toDiagramMenu',
+            t('slideMenus.pictureLayout'),
+            'slide.toDiagram',
+            diagrams,
+            {
+              ...small,
+              labelled: true,
+              menuContent: (close) => (
+                <ToDiagramPanel
+                  t={t}
+                  items={new Map(diagrams.map((i) => [i.id.split('.').at(-1) ?? '', i]))}
+                  load={c.diagrams ?? (() => Promise.resolve([]))}
+                  close={close}
+                />
+              ),
+            },
+          ),
         ],
       },
       accessibilityGroup(c, 'pictureAccessibility'),

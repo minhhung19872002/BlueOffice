@@ -7,11 +7,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   RenameDialog,
-  SlideSizeDialog,
   masterState,
   registerDesignChoices,
   registerMasterCommands,
-  sizeFromCm,
   toBase64,
   type MasterState,
 } from '../src/masterView';
@@ -77,16 +75,6 @@ function viewResult(slide: number): SlideEditResult {
 }
 
 describe('BlueSlide master view helpers', () => {
-  it('converts custom sizes from cm to EMU within §19.2.1.39 limits', () => {
-    // 25.4 cm · 360 000 = 9 144 000 EMU; 19.05 cm · 360 000 = 6 858 000 EMU.
-    expect(sizeFromCm(25.4, 19.05)).toEqual({ cx: 9_144_000, cy: 6_858_000 });
-    // 2.54 cm = 914 400 EMU (the minimum), 142.24 cm = 51 206 400 EMU (the maximum).
-    expect(sizeFromCm(2.54, 142.24)).toEqual({ cx: 914_400, cy: 51_206_400 });
-    expect(sizeFromCm(2.5, 10)).toBeNull();
-    expect(sizeFromCm(150, 10)).toBeNull();
-    expect(sizeFromCm(Number.NaN, 10)).toBeNull();
-  });
-
   it('encodes theme files as base64', () => {
     // RFC 4648 §4: 00 01 02 FF → "AAEC/w==".
     expect(toBase64(new Uint8Array([0, 1, 2, 255]))).toBe('AAEC/w==');
@@ -138,7 +126,10 @@ describe('BlueSlide master commands', () => {
     expect(reg.isEnabled('master.insertLayout', normal)).toBe(false);
     expect(reg.isEnabled('master.placeholder.picture', master)).toBe(false);
     expect(reg.isEnabled('master.placeholder.picture', layout)).toBe(true);
-    expect(reg.isEnabled('design.slideSize', layout)).toBe(false);
+    // The Slide Master tab has a Size group of its own.
+    expect(reg.isEnabled('design.slideSize', layout)).toBe(true);
+    expect(reg.isEnabled('master.elements', layout)).toBe(false);
+    expect(reg.isEnabled('master.elements', master)).toBe(true);
     await reg.execute('view.slideMaster', normal);
     await reg.execute('master.insertLayout', layout);
     await reg.execute('master.insertMaster', master);
@@ -151,8 +142,9 @@ describe('BlueSlide master commands', () => {
     await reg.execute('design.themeFile', normal);
     await reg.execute('master.close', layout);
     await reg.execute('design.slideSize', normal);
+    await reg.execute('design.size.standard', normal);
     await reg.execute('master.rename', layout);
-    expect(openSize).toHaveBeenCalledOnce();
+    expect(openSize.mock.calls).toEqual([[], ['standard']]);
     expect(openRename).toHaveBeenCalledOnce();
     expect(sent).toEqual([
       { cmd: 'masterView', on: true },
@@ -259,50 +251,6 @@ describe('BlueSlide slide size and rename dialogs', () => {
     fireEvent.click(screen.getByTestId('master-element-date'));
     fireEvent.click(screen.getByTestId('master-layout-ok'));
     expect(onApply).toHaveBeenCalledWith({ cmd: 'masterElements', ...has, date: true });
-  });
-
-  it('sends a preset size with "fit"', () => {
-    const onApply = vi.fn();
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SlideSizeDialog open cx={12_192_000} cy={6_858_000} onClose={() => {}} onApply={onApply} />
-      </I18nextProvider>,
-    );
-    fireEvent.click(screen.getByTestId('slide-size-standard'));
-    fireEvent.click(screen.getByTestId('slide-size-fit'));
-    fireEvent.click(screen.getByTestId('slide-size-ok'));
-    expect(onApply).toHaveBeenCalledWith({
-      cmd: 'setSlideSize',
-      cx: 9_144_000,
-      cy: 6_858_000,
-      kind: 'screen4x3',
-      mode: 'fit',
-    });
-  });
-
-  it('sends a custom size with "scale" and refuses sizes out of range', () => {
-    const onApply = vi.fn();
-    render(
-      <I18nextProvider i18n={i18n}>
-        <SlideSizeDialog open cx={12_192_000} cy={6_858_000} onClose={() => {}} onApply={onApply} />
-      </I18nextProvider>,
-    );
-    fireEvent.click(screen.getByTestId('slide-size-custom'));
-    fireEvent.change(screen.getByTestId('slide-size-width'), { target: { value: '1' } });
-    expect((screen.getByTestId('slide-size-ok') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole('alert').textContent).toContain('2,54');
-    // 20 cm = 7 200 000 EMU, 10 cm = 3 600 000 EMU.
-    fireEvent.change(screen.getByTestId('slide-size-width'), { target: { value: '20' } });
-    fireEvent.change(screen.getByTestId('slide-size-height'), { target: { value: '10' } });
-    fireEvent.click(screen.getByTestId('slide-size-scale'));
-    fireEvent.click(screen.getByTestId('slide-size-ok'));
-    expect(onApply).toHaveBeenCalledWith({
-      cmd: 'setSlideSize',
-      cx: 7_200_000,
-      cy: 3_600_000,
-      kind: 'custom',
-      mode: 'scale',
-    });
   });
 
   it('renames the current master or layout', () => {

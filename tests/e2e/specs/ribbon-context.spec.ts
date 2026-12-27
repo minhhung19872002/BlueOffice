@@ -195,18 +195,14 @@ test('slide: equation shape, inking and embedded object tabs', async ({ page }) 
   await clickSlide(page, 100, 40);
   await expect(equation).toHaveCount(0);
 
-  // Inking from the Draw tab shows the Ink tab (the Draw tab stays active).
+  // Inking happens on the Draw tab itself: it holds the pens, no tab is added.
   await page.getByRole('tab', { name: 'Vẽ', exact: true }).click();
   await page.locator('[data-pen="1"]').click();
-  const ink = ribbon(page).locator('[data-context-group="ink"]');
-  await expect(ink).toContainText('Công cụ mực');
+  await expect(page.locator('[data-pen="1"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(activeTab(page)).toHaveText('Vẽ');
-  await ink.getByRole('tab', { name: 'Mực' }).click();
-  await expect(cmd(page, 'draw.pen')).toHaveAttribute('aria-pressed', 'true');
-  await cmd(page, 'draw.eraserStroke').click();
-  await expect(cmd(page, 'draw.eraserStroke')).toHaveAttribute('aria-pressed', 'true');
+  await expect(ribbon(page).locator('[data-context-group="ink"]')).toHaveCount(0);
   await cmd(page, 'draw.select').click();
-  await expect(ink).toHaveCount(0);
+  await expect(page.locator('[data-pen="1"]')).toHaveAttribute('aria-pressed', 'false');
 
   // A new embedded workbook is selected: the Object tab activates.
   await page.getByRole('tab', { name: 'Chèn' }).click();

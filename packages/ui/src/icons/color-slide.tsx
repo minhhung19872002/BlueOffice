@@ -517,6 +517,20 @@ export const SLIDE_COLOR_ICONS: Record<string, IconSpec> = {
       <rect x="2.5" y="5" width="19" height="14" rx="1" />
     </>,
   ),
+  'design.size.standard': own(
+    'Standard',
+    <>
+      <rect x="4" y="5" width="16" height="12.5" rx="1" fill={PAGE} />
+      {line('M7 9h10M7 12h7', BLUE)}
+    </>,
+  ),
+  'design.size.widescreen': own(
+    'Widescreen',
+    <>
+      <rect x="2" y="6" width="20" height="11.3" rx="1" fill={PAGE} />
+      {line('M5 10h14M5 13h9', BLUE)}
+    </>,
+  ),
   'design.slideSize': own(
     'Size',
     <>

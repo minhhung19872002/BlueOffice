@@ -129,8 +129,8 @@ test('rough ink becomes a rectangle and a circle', async ({ page }) => {
   const slide = parts.get('ppt/slides/slide1.xml')!.toString('utf8');
   expect(slide.match(/<a:prstGeom prst="rect">/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
   expect(slide).toContain('<a:prstGeom prst="ellipse">');
-  // The pen's colour (black preset) and width (3 pt) are kept, and no ink is left.
-  expect(slide).toContain('<a:ln w="38100" cap="rnd"><a:solidFill><a:srgbClr val="1B1B1B"/>');
+  // The pen's colour (the first of the box) and width (0.35 mm) are kept, and no ink is left.
+  expect(slide).toContain('<a:ln w="12573" cap="rnd"><a:solidFill><a:srgbClr val="1B1B1B"/>');
   expect([...parts.keys()].some((k) => k.startsWith('ppt/ink/'))).toBe(false);
   expect(errors).toEqual([]);
 });

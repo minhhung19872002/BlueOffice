@@ -385,7 +385,7 @@ fn captions_are_inserted_and_removed() {
     ok(&mut e, r#"{"cmd":"mediaCaptionRemove"}"#);
     assert!(playback(&mut e).captions.is_empty());
     assert_eq!(
-        run(&mut e, r#"{"cmd":"mediaCaptionRemove"}"#)
+        media(&mut e, r#"{"cmd":"mediaCaptionRemove"}"#)
             .error
             .as_deref(),
         Some("noCaptions")

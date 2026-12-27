@@ -6,6 +6,7 @@ import type {
   SlideDesignChoice,
   SlideEditResult,
 } from '@blueoffice/platform';
+import { SLIDE_SIZES } from '@blueoffice/platform';
 import { PasteMenu, TextBoxMenu } from './homeMenus';
 import { LayoutGallery } from './layoutGallery';
 import { Icon, Popover, type RibbonGroup, type RibbonItem, type RibbonTab } from '@blueoffice/ui';
@@ -1160,7 +1161,10 @@ export function homeTab(c: RibbonContext, o: HomeOptions): RibbonTab {
       },
     ],
   };
-  return { ...tab, groups: tab.groups.map(iconOnly) };
+  return {
+    ...tab,
+    groups: tab.groups.map((g) => ({ ...iconOnly(g), smallColumns: g.id === 'drawing' })),
+  };
 }
 
 function fileItems({ t, item }: RibbonContext): RibbonItem[] {
@@ -1243,21 +1247,27 @@ export function screenshotMenu({ t, item }: RibbonContext, size: 'large' | 'smal
   };
 }
 
+/** Audio ▾: from a file or recorded. */
+export function audioItem(c: RibbonContext, host: { microphone?: boolean }): RibbonItem {
+  const { t, item } = c;
+  const audio = t('recordTab.audio');
+  return host.microphone
+    ? kit(c).drop('insert.audioMenu', audio, 'slide.audio', [
+        item('insert.audio', t('slideMenus.audioFile'), null),
+        item('insert.recordAudio', t('slideMenus.recordAudio'), null),
+      ])
+    : item('insert.audio', audio, null);
+}
+
 /** Video, Audio ▾ and Screen Recording. */
 export function mediaItems(
   c: RibbonContext,
   host: { record?: boolean; microphone?: boolean },
 ): RibbonItem[] {
   const { t, item } = c;
-  const audio = t('recordTab.audio');
   return [
     item('insert.video', t('recordTab.video'), null),
-    host.microphone
-      ? kit(c).drop('insert.audioMenu', audio, 'slide.audio', [
-          item('insert.audio', t('slideMenus.audioFile'), null),
-          item('insert.recordAudio', t('slideMenus.recordAudio'), null),
-        ])
-      : item('insert.audio', audio, null),
+    audioItem(c, host),
     ...(host.record ? [item('insert.screenRecording', t('recordTab.screen'), null)] : []),
   ];
 }
@@ -1282,7 +1292,7 @@ export function insertTab(
       {
         id: 'tables',
         label: t('ribbon.groups.tables'),
-        items: [item('insert.table', t('slideEditor.table'), null)],
+        items: [{ ...item('insert.table', t('slideEditor.table'), null), opensPanel: true }],
       },
       {
         id: 'images',
@@ -1364,6 +1374,32 @@ export function insertTab(
 const THEMES_SHOWN = 6;
 
 /** The Design tab: themes, colours, fonts, background, layout, slide size, design ideas. */
+/** Slide Size ▾: Standard, Widescreen, Custom… */
+export function slideSizeMenu(c: RibbonContext): RibbonItem {
+  const { t, item, edit } = c;
+  const now = edit?.design;
+  const preset = (id: 'standard' | 'widescreen') => ({
+    ...item(
+      `design.size.${id}`,
+      t(`slideSize.${id}`),
+      null,
+      'large',
+      now?.cx === SLIDE_SIZES[id].cx && now.cy === SLIDE_SIZES[id].cy,
+    ),
+    iconName: `design.size.${id}`,
+  });
+  return kit(c).drop(
+    'design.slideSizeMenu',
+    t('slideEditor.design.slideSize'),
+    'design.slideSize',
+    [
+      preset('standard'),
+      preset('widescreen'),
+      item('design.slideSize', t('slideSize.custom'), null),
+    ],
+  );
+}
+
 export function designTab(c: RibbonContext): RibbonTab {
   const { t, item, state, edit, run } = c;
   const { drop } = kit(c);
@@ -1523,10 +1559,7 @@ export function designTab(c: RibbonContext): RibbonTab {
       {
         id: 'designSlides',
         label: t('slideEditor.groupSlides'),
-        items: [
-          ...(state.masterView ? [] : [layoutMenu(c, 'large')]),
-          item('design.slideSize', t('slideEditor.design.slideSize'), null),
-        ],
+        items: [...(state.masterView ? [] : [layoutMenu(c, 'large')]), slideSizeMenu(c)],
       },
       ...(state.masterView
         ? []
@@ -1963,6 +1996,11 @@ export function animationsTab(c: RibbonContext): RibbonTab {
 export function reviewTab(c: RibbonContext): RibbonTab {
   const { t, item } = c;
   const { split, drop } = kit(c);
+  const deletes = [
+    item('review.deleteComment', t('commands.review.deleteComment'), null),
+    item('review.deleteSlideComments', t('commands.review.deleteSlideComments'), null),
+    item('review.deleteAllComments', t('commands.review.deleteAllComments'), null),
+  ];
   return {
     id: 'review',
     label: t('ribbon.tabs.review'),
@@ -2019,11 +2057,9 @@ export function reviewTab(c: RibbonContext): RibbonTab {
         label: t('slideEditor.comments.title'),
         items: [
           item('review.newComment', t('slideRibbon.newComment'), null),
-          drop('review.deleteMenu', t('slideView.deleteComments'), 'doc.commentDelete', [
-            item('review.deleteComment', t('commands.review.deleteComment'), null),
-            item('review.deleteSlideComments', t('commands.review.deleteSlideComments'), null),
-            item('review.deleteAllComments', t('commands.review.deleteAllComments'), null),
-          ]),
+          drop('review.deleteMenu', t('slideView.deleteComments'), 'doc.commentDelete', deletes, {
+            enabled: deletes.some((i) => i.enabled),
+          }),
           item('review.previousComment', t('slideView.previous'), null),
           item('review.nextComment', t('slideView.next'), null),
           split('review.comments', t('slideRibbon.showComments'), [

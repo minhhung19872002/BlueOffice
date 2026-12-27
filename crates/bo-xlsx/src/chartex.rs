@@ -393,8 +393,11 @@ fn style_entry(e: &Node) -> StyleEntry {
 pub(crate) fn part_style(style: &[u8], name: &str) -> Option<PartStyle> {
     let dom = crate::chart::parse_dom(style, name).filter(|d| d.name == "chartStyle")?;
     let entry = |n: &str| dom.child(n).map(style_entry).unwrap_or_default();
+    let mods = dom.child("chartArea").and_then(|a| a.attr("mods"));
+    let may = |m: &str| mods.is_some_and(|l| l.split_whitespace().any(|x| x == m));
     Some(PartStyle {
         area: entry("chartArea"),
+        area_optional: (may("allowNoFillOverride"), may("allowNoLineOverride")),
         point: entry("dataPoint"),
         point_line: entry("dataPointLine"),
         title: entry("title"),
@@ -971,6 +974,18 @@ mod tests {
         let xml = chartex_space_xml(&c);
         let white = |w| Some((StyleFill::Solid(ChartColor::Scheme("lt1".into())), w));
         let of_style = |line: &str| read(&xml, line).part_style.unwrap().point.line;
+        let area = |mods: &str| {
+            let style =
+                format!("<cs:chartStyle xmlns:cs=\"urn:c\"><cs:chartArea{mods}/></cs:chartStyle>");
+            part_style(style.as_bytes(), "/style1.xml")
+                .unwrap()
+                .area_optional
+        };
+        assert_eq!(area(""), (false, false));
+        assert_eq!(
+            area(" mods=\"allowNoFillOverride allowNoLineOverride\""),
+            (true, true)
+        );
         let fill = "<a:solidFill><a:schemeClr val=\"lt1\"/></a:solidFill></a:ln>";
         assert_eq!(
             of_style(&format!("<a:ln w=\"19050\">{fill}")),

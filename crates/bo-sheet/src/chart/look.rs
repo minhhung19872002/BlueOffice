@@ -3,7 +3,7 @@
 //! the renderer uses them, and the painting of filled series shapes.
 
 use super::ex_style::{self, ExStyle, Tone, Words};
-use super::{fmt_num, Align, ColorFn, LabelFn, AXIS, GRID};
+use super::{fmt_num, Align, ColorFn, LabelFn, Place, AXIS, GRID};
 use crate::numfmt::Locale;
 use bo_model::chart_style::{ChartFormat, DataLabels, SeriesFill};
 use bo_model::sheet::ChartColor;
@@ -209,15 +209,19 @@ impl Look {
     pub(crate) fn extended(
         &mut self,
         f: &ChartFormat,
-        (framed, tree): (bool, bool),
+        (place, tree): (Place, bool),
         color: &ColorFn<'_>,
     ) {
+        let framed = place == Place::Sheet;
         let own = f
             .part_line
             .as_ref()
             .map(|(c, w)| PartLine::told(c.as_ref(), *w, color));
         if let Some(s) = &f.part_style {
-            let ex = ExStyle::new(s, self.font, color);
+            let mut ex = ExStyle::new(s, self.font, color);
+            if place == Place::Slide {
+                ex.leave_out(s.area_optional);
+            }
             self.part_line = ex_style::part_line(own, s, color);
             self.title_font
                 .get_or_insert(ex_style::size(Some(&ex), Words::Title, 14.0));

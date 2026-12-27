@@ -19,7 +19,7 @@ const TEXT: f32 = 11.0;
 /// From the frame to its content.
 const PAD: f64 = 6.75;
 /// Room kept in the header of a slicer for its two buttons, which are not printed.
-const HEAD_BUTTONS: f64 = 37.3;
+const HEAD_BUTTONS: f64 = 37.5;
 /// Names are fitted by their width on the screen, which is less than the printed one.
 const ON_SCREEN: f64 = 0.96;
 /// Between two buttons.
@@ -839,7 +839,7 @@ mod tests {
     }
 
     // Slicers from 50 to 168 pt wide in steps of two: a caption fits when 0.96 of its width and
-    // 50.8 pt do, a name when 0.96 of its width and 11.4 pt fit its button.
+    // 51 pt do, a name when 0.96 of its width and 11.4 pt fit its button.
     #[test]
     fn names_are_shortened_as_measured() {
         let texts = |w: f64| -> Vec<String> {

@@ -105,6 +105,9 @@ pub struct StyleEntry {
 pub struct PartStyle {
     /// cs:chartArea.
     pub area: StyleEntry,
+    /// cs:chartArea@mods `allowNoFillOverride` and `allowNoLineOverride`: an application may leave out
+    /// the fill, the line. On slides they are (measured), on sheets not.
+    pub area_optional: (bool, bool),
     /// cs:dataPoint.
     pub point: StyleEntry,
     /// cs:dataPointLine.

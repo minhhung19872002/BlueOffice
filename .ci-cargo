@@ -1,1 +1,1 @@
-linux: clippy -p bo-engine -p bo-docx -p bo-edit -p bo-layout -p bo-formula -p bo-xlsx -p bo-odf -p bo-opc -p bo-pptx -p bo-sheet -p bo-cli --all-targets -- -D warnings
+linux: clippy --keep-going -p bo-engine -p bo-docx -p bo-edit -p bo-layout -p bo-formula -p bo-xlsx -p bo-odf -p bo-opc -p bo-pptx -p bo-sheet -p bo-cli --all-targets -- -D warnings

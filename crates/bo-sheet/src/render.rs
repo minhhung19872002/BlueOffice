@@ -1244,11 +1244,11 @@ impl Renderer<'_> {
                 };
                 let Some(face) = face else { return };
                 let size32 = size as f32;
-                // Set without pair kerning (measured: "TP.HCM" is 32.7 pt wide at 10 pt, not 31.4).
+                let kern = crate::chart::is_kerned(chart, size);
                 let mut width = 0f32;
                 for (range, fid) in fonts.itemize(face, text) {
                     let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
-                    let shaped = fonts.shape_kern(fid, &text[range], false);
+                    let shaped = fonts.shape_kern(fid, &text[range], kern);
                     width += shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() * fscale;
                 }
                 let width = f64::from(width);
@@ -1267,7 +1267,7 @@ impl Renderer<'_> {
                 for (range, fid) in fonts.itemize(face, text) {
                     let part = &text[range];
                     let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
-                    let shaped = fonts.shape_kern(fid, part, false);
+                    let shaped = fonts.shape_kern(fid, part, kern);
                     let start = gx;
                     let glyphs: Vec<Glyph> = shaped
                         .iter()

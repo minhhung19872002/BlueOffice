@@ -2436,6 +2436,11 @@ fn draw_chart_frame(
                         ))),
                         line: line.clone(),
                         extra: shadow.iter().cloned().collect(),
+                        attrs: if bo_sheet::chart::is_kerned(chart, size) {
+                            Vec::new()
+                        } else {
+                            vec![("kern".into(), "0".into())]
+                        },
                         ..RunProps::default()
                     },
                     text: text.to_owned(),

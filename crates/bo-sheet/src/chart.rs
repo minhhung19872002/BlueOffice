@@ -1753,6 +1753,13 @@ fn plain_axis_title(chart: &Chart, o: &bo_model::sheet::AxisOptions) -> bool {
     o.title_plain.unwrap_or(!chart.format.has_text_look())
 }
 
+/// Is text of `size` points in this chart set with pair kerning (§21.1.2.3.9 rPr@kern)? From 12 pt up,
+/// the same in the spreadsheet, the presentations and the documents of the reference suite (measured
+/// at 10, 12, 14 and 18 pt); never in extended charts.
+pub fn is_kerned(chart: &Chart, size: f64) -> bool {
+    size > 11.99 && !chart.plots.iter().any(|p| p.kind.is_ex())
+}
+
 /// The typeface of titles of plain text.
 pub const PLAIN_FACE: &str = "Arial";
 

@@ -1,7 +1,7 @@
 //! What a shape of a `.ppt` says of itself in newer terms: its `metroBlob` ([MS-ODRAW]
 //! §2.3.2.12) is a small package with the `p:sp` element the older records were made from.
-//! The records have no place for the indents of paragraphs that a shape sets itself; the
-//! reference application takes them from there.
+//! The records have no place for the indents of paragraphs that a shape sets itself, and know
+//! some presets only by their points; the reference application takes both from there.
 
 use crate::ppt_draw::PptRichText;
 use bo_opc::{Limits, Package};
@@ -38,6 +38,35 @@ pub(crate) fn indents(blob: &[u8], text: &mut PptRichText) {
             p.indent = Some(v);
         }
     }
+}
+
+/// The preset geometry of the element (ECMA-376 Part 1, §20.1.9.18 prstGeom) with its adjust
+/// values (§20.1.9.11 gd, always `val` and a number).
+pub(crate) fn preset(blob: &[u8]) -> Option<(String, Vec<(String, i64)>)> {
+    let xml = element(blob)?;
+    let value = |tag: &str, name: &str| -> Option<String> {
+        let (_, r) = tag.split_once(&format!(" {name}=\""))?;
+        Some(r.split_once('"')?.0.to_owned())
+    };
+    let (_, own) = xml.split_once("<a:prstGeom")?;
+    let (tag, inside) = own.split_once('>')?;
+    let guides = if tag.ends_with('/') {
+        ""
+    } else {
+        inside.split_once("</a:prstGeom>")?.0
+    };
+    let adjust = guides
+        .split("<a:gd")
+        .skip(1)
+        .filter_map(|g| {
+            let v = value(g, "fmla")?;
+            Some((
+                value(g, "name")?,
+                v.strip_prefix("val ")?.trim().parse().ok()?,
+            ))
+        })
+        .collect();
+    Some((value(tag, "prst")?, adjust))
 }
 
 /// The `p:sp` of the package.
@@ -139,6 +168,22 @@ mod tests {
         let of = |i: usize| (t.paragraphs[i].margin_left, t.paragraphs[i].indent);
         assert_eq!(of(0), (Some(342_900), Some(-342_900)));
         assert_eq!(of(1), (None, None));
+    }
+
+    #[test]
+    fn the_preset_of_the_shape_itself_is_taken() {
+        let of = |geometry: &str| preset(&blob(geometry));
+        assert_eq!(
+            of(
+                r#"<a:prstGeom prst="star5"><a:avLst><a:gd name="adj" fmla="val 30000"/></a:avLst></a:prstGeom>"#
+            ),
+            Some(("star5".to_owned(), vec![("adj".to_owned(), 30_000)]))
+        );
+        assert_eq!(
+            of(r#"<a:prstGeom prst="heart"/>"#),
+            Some(("heart".to_owned(), Vec::new()))
+        );
+        assert_eq!(of("<a:custGeom/>"), None);
     }
 
     #[test]

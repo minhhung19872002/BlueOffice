@@ -10,9 +10,14 @@ publish = false
 
 [target.'cfg(windows)'.dependencies]
 # MIT OR Apache-2.0 (microsoft/windows-rs); the version bo-winchrome uses.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+] }
 
-# The workspace forbids `unsafe_code`; ReplaceFileW needs it, confined to `src/win32.rs`
+# The workspace forbids `unsafe_code`; the Win32 calls need it, confined to `src/win32.rs`
 # (as in bo-winchrome, ADR-0016). Everything else matches [workspace.lints].
 [lints.rust]
 unsafe_code = "deny"

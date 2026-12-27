@@ -23401,6 +23401,17 @@
     "signed": "This document is signed, and its signatures allow only additions to the file. What you deleted or replaced is no longer shown, but it can still be found in the earlier part of the file.",
     "how": "To leave it out for good, clear the signatures and save again."
   },
+  "pdfRecover38": {
+    "changed": "The file was changed by another window or program since it was opened. Saving over it would lose those changes.",
+    "title": "Recovered Documents",
+    "kept": "The program ended last time before these documents were saved. Copies with the changes were kept:",
+    "more": "… and {{n}} more",
+    "how": "They open as changed documents, and Save asks for a name. The original files stay as they are.",
+    "open": "Open",
+    "delete": "Delete",
+    "later": "Not Now",
+    "failed": "The recovery copy could not be written: {{error}}"
+  },
   "pdfSound36": {
     "title": "Damaged Last Save",
     "damaged": "The last save in “{{name}}” is damaged, so the newest changes in it cannot be read.",

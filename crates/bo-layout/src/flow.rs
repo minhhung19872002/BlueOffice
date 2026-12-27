@@ -2344,7 +2344,7 @@ impl Flow {
         let mut zones: Vec<_> = self
             .zones_here()
             .into_iter()
-            .filter(|z| z.top < h - EPS && z.bottom > EPS)
+            .filter(|z| z.top < h - EPS && z.bottom > EPS && !z.is_band())
             .collect();
         zones.sort_by(|a, b| a.left.total_cmp(&b.left));
         zones.iter().fold(0.0, |x, z| {
@@ -2546,7 +2546,8 @@ impl Flow {
     /// The wrapped pictures beside a paragraph that starts at the current position.
     fn zones_here(&self) -> Vec<WrapZone> {
         let (top, cx) = (self.y, self.col_x());
-        self.sides
+        let mut zones: Vec<WrapZone> = self
+            .sides
             .iter()
             .filter(|z| z.y1 > top)
             .map(|z| WrapZone {
@@ -2557,7 +2558,13 @@ impl Flow {
                 side: z.side,
                 outline: z.outline.as_ref().map(|o| o.offset(cx, top)),
             })
-            .collect()
+            .collect();
+        if !zones.is_empty() {
+            // The lines go around the objects where these leave them.
+            let bands = self.excl.iter().filter(|b| b.1 > top);
+            zones.extend(bands.map(|&(a, b)| WrapZone::band(a - top, b - top)));
+        }
+        zones
     }
 
     /// How many of `lines` fit from the current position.

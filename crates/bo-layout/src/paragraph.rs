@@ -73,6 +73,22 @@ pub(crate) struct WrapZone {
 }
 
 impl WrapZone {
+    /// The whole width kept free of text (§20.4.2.18 wrapTopAndBottom): lines start below it.
+    pub fn band(top: f32, bottom: f32) -> WrapZone {
+        WrapZone {
+            top,
+            bottom,
+            left: f32::NEG_INFINITY,
+            right: f32::INFINITY,
+            side: WrapText::BothSides,
+            outline: None,
+        }
+    }
+
+    pub fn is_band(&self) -> bool {
+        self.left == f32::NEG_INFINITY && self.right == f32::INFINITY
+    }
+
     /// The zone seen from the right edge of a content box `width` wide.
     fn mirrored(&self, width: f32) -> Self {
         Self {
@@ -96,10 +112,16 @@ impl WrapZone {
 pub(crate) const MIN_SEGMENT: f32 = 18.0;
 
 /// Text segments `(start x, width)` of a line spanning `y..y + h` between `x0` and
-/// `x1`, left to right, around the zones it overlaps.
-fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f32)> {
+/// `x1`, left to right, around the zones it overlaps. `modern`: compatibility mode 15 or later.
+fn segments(
+    zones: &[WrapZone],
+    (x0, x1): (f32, f32),
+    y: f32,
+    h: f32,
+    modern: bool,
+) -> Vec<(f32, f32)> {
     let mut segs = vec![(x0, x1)];
-    for z in zones {
+    for z in zones.iter().filter(|z| !z.is_band()) {
         if y >= z.bottom || y + h <= z.top + 0.05 {
             continue;
         }
@@ -110,6 +132,14 @@ fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f
             },
             None => (z.left, z.right),
         };
+        // The larger side is that of the whole line from compatibility mode 15 on, before it
+        // that of what other objects leave of it (measured, layout round 18: 32 pairs of
+        // objects in each mode).
+        let side = match z.side {
+            WrapText::Largest if modern && x1 - zr > zl - x0 => WrapText::Right,
+            WrapText::Largest if modern => WrapText::Left,
+            side => side,
+        };
         let mut next = Vec::with_capacity(segs.len() + 1);
         // §20.4.3.7 ST_WrapText: text on one side only also leaves the other side of
         // the object empty where it is already cut by another object (measured
@@ -117,7 +147,7 @@ fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f
         for &(a, b) in &segs {
             if zr <= a || zl >= b {
                 let right_of = zr <= a;
-                let keep = match z.side {
+                let keep = match side {
                     WrapText::BothSides | WrapText::Largest => true,
                     WrapText::Left => !right_of,
                     WrapText::Right => right_of,
@@ -131,7 +161,7 @@ fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f
             let right = (zr.max(a), b);
             let wl = left.1 - left.0;
             let wr = right.1 - right.0;
-            match z.side {
+            match side {
                 WrapText::BothSides => {
                     next.push(left);
                     next.push(right);
@@ -184,7 +214,7 @@ fn indented_segments(
     let hung = ind.left + ind.first;
     let (lo, hi) = (hung.min(ind.left).min(0.0), width.max(ind.right));
     let mut out = Vec::new();
-    for (a, b) in segments(zones, lo, hi, y, h) {
+    for (a, b) in segments(zones, (lo, hi), y, h, ind.modern) {
         let pushed = a > lo + 0.01;
         let start = if !out.is_empty() {
             a.max(ind.left)
@@ -1864,6 +1894,12 @@ fn layout_uncached(
                     LineSpacing::Auto(m) if ind.modern && m > 240 => h * 240.0 / m as f32,
                     _ => h,
                 };
+                while let Some(z) = wrap
+                    .iter()
+                    .find(|z| z.is_band() && y < z.bottom - 0.01 && y + inked > z.top + 0.01)
+                {
+                    y = z.bottom;
+                }
                 row = indented_segments(wrap, &ind, inp.width, y, inked);
                 cur_segs = vec![(0, row[0].0, row[0].1)];
             }

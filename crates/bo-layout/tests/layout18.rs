@@ -831,3 +831,43 @@ fn text_of_a_row_of_exact_height_is_cut_off() {
         }
     }
 }
+
+/// §20.4.3.7 `largest`: from compatibility mode 15 on the larger side is that of the whole
+/// line, before it that of what the other objects leave (64 pairs of objects measured).
+#[test]
+fn the_larger_side_counts_the_whole_line() {
+    let width = {
+        let p = bo_model::PageSetup::default();
+        p.width.to_pt() - p.margin_left.to_pt() - p.margin_right.to_pt()
+    };
+    // The first gap (40 pt) is narrower than the one on the right (more than 60 pt), the
+    // left side of the second object wider than its right one.
+    let second = (width - 100.0) / 2.0 + 20.0;
+    let start = |mode| {
+        let mut objects = vec![
+            text_box((0.0, 0.0), (second - 40.0, 60.0), Wrap::Square, false),
+            text_box((second, 0.0), (100.0, 60.0), Wrap::Square, false),
+        ];
+        objects[1].anchor.as_mut().unwrap().wrap_text = WrapText::Largest;
+        let l = lay(vec![Block::Paragraph(para("aa bb cc", objects))], mode);
+        let left = bo_model::PageSetup::default().margin_left.to_pt();
+        starts(&l, "aa")[0].2 - left
+    };
+    assert!(near(start(15), second - 40.0), "{}", start(15));
+    assert!(near(start(14), second + 100.0), "{}", start(14));
+}
+
+/// Lines pushed down by an object with text only above and below it are broken for the
+/// place they get, not for the one beside the object they left.
+#[test]
+fn pushed_lines_are_broken_where_they_stand() {
+    let objects = vec![
+        text_box((0.0, 0.0), (200.0, 40.0), Wrap::Square, false),
+        text_box((250.0, 0.0), (100.0, 80.0), Wrap::TopAndBottom, false),
+    ];
+    let l = lay(vec![Block::Paragraph(para("aa bb cc", objects))], 15);
+    let page = bo_model::PageSetup::default();
+    let (_, top, left) = starts(&l, "aa")[0];
+    assert!(near(left, page.margin_left.to_pt()), "{left}");
+    assert!(near(top, page.margin_top.to_pt() + 80.0), "{top}");
+}

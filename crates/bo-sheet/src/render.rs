@@ -1244,7 +1244,14 @@ impl Renderer<'_> {
                 };
                 let Some(face) = face else { return };
                 let size32 = size as f32;
-                let width = f64::from(fonts.measure(face, text, size32));
+                // Set without pair kerning (measured: "TP.HCM" is 32.7 pt wide at 10 pt, not 31.4).
+                let mut width = 0f32;
+                for (range, fid) in fonts.itemize(face, text) {
+                    let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
+                    let shaped = fonts.shape_kern(fid, &text[range], false);
+                    width += shaped.iter().map(|g| g.x_advance as f32).sum::<f32>() * fscale;
+                }
+                let width = f64::from(width);
                 let info = fonts.info(face).clone();
                 let upem = f64::from(info.units_per_em.max(1));
                 let asc = f64::from(info.ascender) * size / upem;
@@ -1260,7 +1267,7 @@ impl Renderer<'_> {
                 for (range, fid) in fonts.itemize(face, text) {
                     let part = &text[range];
                     let fscale = size32 / f32::from(fonts.info(fid).units_per_em.max(1));
-                    let shaped = fonts.shape(fid, part);
+                    let shaped = fonts.shape_kern(fid, part, false);
                     let start = gx;
                     let glyphs: Vec<Glyph> = shaped
                         .iter()

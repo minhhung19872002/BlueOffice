@@ -21,6 +21,7 @@ mod auto_layout;
 #[cfg(test)]
 mod automatic_tests;
 mod cat_axis;
+mod data_table;
 mod date_axis;
 mod dense;
 mod elements;
@@ -2500,30 +2501,38 @@ fn draw_body(
         return;
     }
     // §21.2.2.54 dTable: a table of the values under the plot.
-    let table_rows = if chart.axes.data_table {
-        plots.iter().map(|(_, s)| s.len()).sum::<usize>() + 1
-    } else {
-        0
-    };
-    let table_h = table_rows as f64 * font * 1.6;
-    let plot_bottom = bottom - table_h;
+    let horizontal = plots
+        .iter()
+        .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
+    let table = chart.axes.data_table.then(|| {
+        let room = [left, right, bottom, h];
+        data_table::set(&plots, room, chart, font, look, locale, label)
+    });
+    let mut under = chart.axes.clone();
+    let mut tabled = look.clone();
+    let mut plot_bottom = bottom;
+    if let Some(t) = &table {
+        plot_bottom = t.plot_bottom;
+        tabled.plot_left = t.plot_left;
+        // The names stand in the head of the table, but for bars that lie.
+        if !horizontal {
+            under.cat.label_pos = Some("none".into());
+        }
+    }
     let geo = draw_xy(
         &plots,
         [left, top, right, plot_bottom],
         font,
         locale,
-        &chart.axes,
-        look,
+        &under,
+        &tabled,
         label,
         out,
     );
     let plot = geo.map_or([left, top, right, plot_bottom], |(plot, _)| plot);
     axis_titles(&titles, plot, label, out);
-    if let Some(([pl, _, pr, _], n)) = geo.filter(|_| table_rows > 0) {
+    if let (Some(([pl, _, pr, _], n)), Some(t)) = (geo, &table) {
         // A reversed category axis reverses the table's columns with it.
-        let horizontal = plots
-            .iter()
-            .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
         let m = elements::Mirror {
             x: (chart.axes.cat.reverse && !horizontal).then_some(left + right),
             y: None,
@@ -2534,15 +2543,7 @@ fn draw_body(
             (pl, pr)
         };
         mirrored(m, label, out, &mut |label, out| {
-            data_table(
-                &plots,
-                [left, plot_bottom, right, bottom],
-                (pl, pr, n),
-                (font, !chart.axes.table_no_keys),
-                locale,
-                label,
-                out,
-            );
+            t.draw((pl, pr, n), (look, font, locale), label, out);
         });
     }
 }
@@ -2623,67 +2624,6 @@ fn mirrored(
     }
     if let Some(cmds) = out.get_mut(start..) {
         m.apply(cmds, &spans);
-    }
-}
-
-/// §21.2.2.54 dTable: one row per series under the categories, with grid lines.
-#[allow(clippy::too_many_arguments)]
-fn data_table(
-    plots: &[(&ChartPlot, Vec<Ser>)],
-    [l, t, _r, b]: [f64; 4],
-    (pl, pr, n): (f64, f64, usize),
-    (font, keys): (f64, bool),
-    locale: &Locale,
-    label: &mut LabelFn<'_>,
-    out: &mut Vec<Command>,
-) {
-    let row = font * 1.6;
-    let slot = (pr - pl) / n.max(1) as f64;
-    let series: Vec<&Ser> = plots.iter().flat_map(|(_, s)| s.iter()).collect();
-    let mut y = t + row;
-    out.push(hline(l, pr, y, GRID, 0.5));
-    for s in series {
-        // showKeys: the legend key beside the series name.
-        if keys {
-            out.push(rect(
-                l + 2.0,
-                y + row * 0.3,
-                font * 0.8,
-                font * 0.8,
-                s.color,
-            ));
-        }
-        label(
-            &s.name,
-            [
-                l + if keys { font * 1.1 } else { 2.0 },
-                y,
-                pl - 2.0,
-                y + row,
-            ],
-            Align::Left,
-            font,
-            TEXT,
-            out,
-        );
-        for i in 0..n {
-            if let Some(v) = s.vals.get(i).copied().flatten() {
-                let x = pl + i as f64 * slot;
-                label(
-                    &fmt_num(v, locale),
-                    [x, y, x + slot, y + row],
-                    Align::Center,
-                    font,
-                    TEXT,
-                    out,
-                );
-            }
-        }
-        y += row;
-        out.push(hline(l, pr, y.min(b), GRID, 0.5));
-    }
-    for i in 0..=n {
-        out.push(vline(pl + i as f64 * slot, t, y.min(b), GRID, 0.5));
     }
 }
 
@@ -3365,6 +3305,14 @@ fn draw_xy_plain(
                 .map(|t| elements::fmt_tick(s.untf(t), o, locale));
             widest(label, &mut texts)
         };
+    // dispUnitsLbl: turned beside the value labels, 3 pt from the margin and 7 from them.
+    let unit = elements::unit_label(&axes.val, locale.vietnamese_names()).filter(|_| val_labels);
+    let unit_beside = unit.is_some() && page && !horizontal && !val_high;
+    let unit_room = if unit_beside {
+        auto_layout::line(font) + 10.1
+    } else {
+        0.0
+    };
     let page_plot = page.then(|| {
         let gap = auto_layout::label_gap(font);
         let vals = if val_labels {
@@ -3385,7 +3333,7 @@ fn draw_xy_plain(
             let right = r - vals / 2.0;
             let below = if val_labels { level } else { 0.0 };
             return (
-                right - beside_labels(right - l, names, names_at),
+                (right - beside_labels(right - l, names, names_at)).max(look.plot_left),
                 t,
                 right,
                 b - below,
@@ -3393,7 +3341,7 @@ fn draw_xy_plain(
         }
         let (left, mut right) = match (val_labels, val_high) {
             (true, true) => (0.0, vals + gap),
-            (true, false) => (vals + gap, 0.0),
+            (true, false) => (vals + gap + unit_room, 0.0),
             (false, _) => (0.0, 0.0),
         };
         let val2 = &axes.val2;
@@ -3409,7 +3357,7 @@ fn draw_xy_plain(
         }
         let below = if cat_labels { room } else { 0.0 };
         let (top, right) = (t + half_label, r - right);
-        let mut from = right - beside_labels(right - l, left, vals_at);
+        let mut from = (right - beside_labels(right - l, left, vals_at)).max(look.plot_left);
         if let Some(n) = names.as_ref().filter(|n| n.left > 0.0) {
             // A turned name starts within the chart.
             let part = 0.5 / places as f64;
@@ -3577,10 +3525,21 @@ fn draw_xy_plain(
         }
     }
     own_axis(&axes.val, look.own_axes[0], look, out, val_from);
-    // dispUnitsLbl: the unit of the value labels, in the corner of the plot.
-    if let Some(unit) = elements::unit_label(&axes.val).filter(|_| val_labels) {
+    if let Some(unit) = unit.as_ref().filter(|_| unit_beside) {
+        // It ends under the top of the plot (measured: 1.4 em from the labels to its middle).
+        let x = pl - auto_layout::label_gap(font) - ticks(label, &scale1, &axes.val) - 1.4 * font;
+        let half = text_width(label, unit, font) / 2.0;
+        let y = pt + 2.5 + half;
+        out.push(Command::PushTransform {
+            m: [0.0, -1.0, 1.0, 0.0, x as f32, y as f32],
+        });
+        let place = [-half - font, -label_h / 2.0, half + font, label_h / 2.0];
+        label(unit, place, Align::Center, font, TEXT, out);
+        out.push(Command::PopTransform);
+    } else if let Some(unit) = &unit {
+        // Elsewhere in the corner of the plot.
         label(
-            &unit,
+            unit,
             [pl + 2.0, pt, pl + label_w * 1.5, pt + label_h],
             Align::Left,
             font,
@@ -6257,7 +6216,7 @@ mod tests {
         assert!(labels.iter().any(|(t, r)| t == "3000" && r[0] < 100.0));
         let right: Vec<&str> = labels
             .iter()
-            .filter(|(_, r)| r[0] > 250.0 && r[2] < 370.0)
+            .filter(|(_, r)| r[0] > 250.0 && r[0] < 360.0)
             .map(|(t, _)| t.as_str())
             .collect();
         assert!(

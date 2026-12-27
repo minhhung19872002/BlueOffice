@@ -56,8 +56,14 @@ const VAL_AX2: u32 = 50_050;
 /// The run's size: §21.1.2.3.9 `rPr@sz`, hundredths of a point. The text of a title does not take
 /// the look of the chart's `c:txPr` (black Arial in the reference app), so the paragraph carries it
 /// (§21.1.2.2.7 pPr, §21.1.2.3.2 defRPr).
-fn rich_sized(out: &mut String, text: &str, bold: bool, sz: Option<u32>, fmt: &ChartFormat) {
-    let look = fmt.has_text_look();
+fn rich_sized(
+    out: &mut String,
+    text: &str,
+    bold: bool,
+    sz: Option<u32>,
+    (fmt, plain): (&ChartFormat, Option<bool>),
+) {
+    let look = plain.map_or_else(|| fmt.has_text_look(), |p| !p);
     // Beside default run properties what is left out comes from the chart, not plain 18 pt.
     let sz = sz.or(look.then_some(1_800));
     let attrs = match (bold, sz) {
@@ -98,10 +104,10 @@ fn title(
     bold: bool,
     sz: Option<u32>,
     overlay: bool,
-    fmt: &ChartFormat,
+    look: (&ChartFormat, Option<bool>),
 ) {
     out.push_str("<c:title>");
-    rich_sized(out, text, bold, sz, fmt);
+    rich_sized(out, text, bold, sz, look);
     let _ = write!(out, "<c:overlay val=\"{}\"/></c:title>", u8::from(overlay));
 }
 
@@ -851,7 +857,14 @@ fn axis(out: &mut String, a: &AxisSpec<'_>) {
         }
     }
     if let Some(t) = a.title.filter(|t| !t.is_empty()) {
-        title(out, t, o.title_bold, o.title_size, false, a.fmt);
+        title(
+            out,
+            t,
+            o.title_bold,
+            o.title_size,
+            false,
+            (a.fmt, o.title_plain),
+        );
     }
     // numFmt: the axis' own format, else linked to the source for a value axis.
     if let Some(code) = o.num_fmt.as_deref().filter(|c| !c.is_empty()) {
@@ -991,7 +1004,7 @@ pub fn chart_space_xml_with(chart: &Chart, external: Option<&str>) -> String {
                 fmt.title_bold,
                 fmt.title_size,
                 chart.title_overlay,
-                fmt,
+                (fmt, fmt.title_plain),
             );
             out.push_str("<c:autoTitleDeleted val=\"0\"/>");
         }

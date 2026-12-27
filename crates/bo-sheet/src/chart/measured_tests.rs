@@ -30,6 +30,8 @@ fn chart(kind: &str, cats: &[&str], values: &[&[f64]]) -> Chart {
     view_for_type(&mut c);
     c.format.font_size = Some(900);
     c.format.title_size = Some(1400);
+    // As the reference app writes it.
+    c.format.title_plain = Some(false);
     c
 }
 
@@ -1275,4 +1277,66 @@ fn legends_of_extended_charts_stand_as_measured() {
     let usual = width(&c);
     c.format.gap_width = Some(200);
     near(&[width(&c)], &[usual / 2.0], 0.1);
+}
+
+/// A data table under columns, with keys: 72 pt for the names, rows of 14.35 pt under a head of 13.9
+/// that ends the plot at 180.1; the unit of the axis stands turned beside its labels.
+#[test]
+fn a_data_table_stands_where_measured() {
+    let mut c = chart(
+        "column",
+        &["Quarter 1", "Quarter 2", "Quarter 3", "Quarter 4"],
+        &[
+            &[15.5, 5.5, 12.5, 19.5],
+            &[3.5, 10.5, 17.5, 7.5],
+            &[8.5, 15.5, 5.5, 12.5],
+        ],
+    );
+    let names = ["North", "Southern region", "West"];
+    for (s, n) in c.plots[0].series.iter_mut().zip(names) {
+        s.name = Some(n.into());
+    }
+    c.axes.data_table = true;
+    let draw = |c: &Chart| {
+        let (mut out, mut texts) = (Vec::new(), Vec::new());
+        draw_chart_with(
+            &Workbook::default(),
+            0,
+            c,
+            418.0,
+            242.0,
+            &Locale::EN_US,
+            &default_color,
+            false,
+            &mut |t, r, _, _, _, _| {
+                if r[0] < 1e6 && r[2] - r[0] < MEASURE {
+                    texts.push((t.to_owned(), r));
+                }
+            },
+            &mut out,
+        );
+        (out, texts)
+    };
+    let (_, texts) = draw(&c);
+    let (x, y) = middle(&texts, "Quarter 1");
+    near(&[x, y], &[128.7, 187.4], 1.5);
+    let row = |t: &str| texts.iter().find(|x| x.0 == t).unwrap().1;
+    near(&[row("North")[0], row("West")[0]], &[27.3, 27.3], 0.2);
+    let mid = |t: &str| middle(&texts, t).1;
+    near(
+        &[mid("North"), mid("Southern region"), mid("West")],
+        &[201.3, 215.6, 229.9],
+        0.8,
+    );
+    near(&[middle(&texts, "19.5").0], &[367.2], 1.5);
+
+    c.axes.data_table = false;
+    c.axes.val.disp_unit = Some("hundreds".into());
+    c.axes.val.disp_unit_label = true;
+    let (out, _) = draw(&c);
+    let turned = out.iter().find_map(|c| match c {
+        Command::PushTransform { m } => Some([f64::from(m[4]), f64::from(m[5])]),
+        _ => None,
+    });
+    near(&turned.unwrap(), &[19.5, 59.9], 1.5);
 }

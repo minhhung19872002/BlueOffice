@@ -1,0 +1,211 @@
+//! §21.2.2.54 dTable: a table of the values under the plot, measured in the reference spreadsheet on
+//! ten charts of 418 × 242 and 338 × 282 pt.
+
+use super::{
+    auto_layout, elements, fmt_num, hline, legend, text_width, vline, Align, LabelFn, Look, Ser,
+    GRID, TEXT,
+};
+use crate::numfmt::Locale;
+use bo_model::sheet::{Chart, ChartKind, ChartPlot};
+use bo_render::{Command, Rgba};
+
+/// What a row is higher than its line of text.
+const ROW: f64 = 3.35;
+/// The same of the head, once however many lines it has.
+const HEAD: f64 = 2.87;
+/// From the plot of bars that lie to the table, beside the room for the numbers under the plot.
+const UNDER_NUMBERS: f64 = 18.1;
+/// Lines and sides of columns without a look.
+const PLAIN_LINE: Rgba = Rgba(0x8A, 0x8A, 0x8A, 255);
+
+/// A data table with its place under a plot.
+pub(super) struct Table<'a> {
+    /// Lines of the names over the columns.
+    head: Vec<Vec<String>>,
+    /// Series with their keys in the legend, from the top down.
+    rows: Vec<(&'a Ser, Option<legend::Entry<'a>>)>,
+    /// Width of the column of the series' names.
+    names: f64,
+    /// Where the names start in it.
+    indent: f64,
+    /// Top and bottom.
+    span: (f64, f64),
+    /// The lowest the plot (with the numbers of bars that lie) reaches.
+    pub plot_bottom: f64,
+    /// The leftmost the plot starts.
+    pub plot_left: f64,
+}
+
+/// Lays the table out in a chart `h` points high whose plot may reach from `left` to `right` and down
+/// to `bottom`.
+pub(super) fn set<'a>(
+    plots: &'a [(&'a ChartPlot, Vec<Ser>)],
+    [left, right, bottom, h]: [f64; 4],
+    chart: &Chart,
+    font: f64,
+    look: &Look,
+    locale: &Locale,
+    label: &mut LabelFn<'_>,
+) -> Table<'a> {
+    let lies = plots
+        .iter()
+        .all(|(p, _)| p.kind == ChartKind::Bar && p.bar_dir.as_deref() == Some("bar"));
+    let mut series: Vec<&Ser> = plots.iter().flat_map(|(_, s)| s.iter()).collect();
+    let keys = !chart.axes.table_no_keys;
+    let on: Vec<(&ChartPlot, &Vec<Ser>)> = plots.iter().map(|(p, s)| (*p, s)).collect();
+    let entries = legend::series(&on, None, look);
+    // Bars that lie are listed from the top down.
+    if let [(p, _)] = plots {
+        if lies && !super::stacked(p) {
+            series.reverse();
+        }
+    }
+    let lines = keys && entries.iter().any(|e| e.line.is_some());
+    let indent = match (keys, lines) {
+        (false, _) => 1.9,
+        (true, false) => 10.3,
+        (true, true) => 24.4,
+    };
+    let widest = series
+        .iter()
+        .fold(0.0_f64, |w, s| w.max(text_width(label, &s.name, font)));
+    let names = (indent + widest + 2.2).min((right - left) / 2.0);
+    // 5 pt from the edge of the chart, 11 with the numbers of bars that lie over it.
+    let free = (h - bottom - auto_layout::MARGIN).abs() < 0.1;
+    let out = auto_layout::MARGIN - 5.0;
+    let foot = if free && !lies { bottom + out } else { bottom };
+    let plot_left = left + names + if lies { 0.0 } else { out };
+    let n = series.iter().map(|s| s.vals.len()).max().unwrap_or(0);
+    let slot = (right - plot_left).max(1.0) / n.max(1) as f64;
+    let own = chart.axes.cat.num_fmt.as_deref().filter(|f| !f.is_empty());
+    let head: Vec<Vec<String>> = (0..n)
+        .map(|i| {
+            let mut named = series.iter().filter_map(|s| s.cats.get(i));
+            let name = named.find(|c| !c.is_empty()).cloned();
+            let name = name.unwrap_or_else(|| (i + 1).to_string());
+            let name = match (own, name.trim().parse::<f64>(), &look.dates) {
+                (Some(code), Ok(v), _) => elements::fmt_code(v, Some(code), locale),
+                (_, _, Some(d)) => (d.at.get(i).and_then(|k| d.names.get(*k)))
+                    .cloned()
+                    .unwrap_or(name),
+                _ => name,
+            };
+            broken(&name, slot - 4.0, font, label)
+        })
+        .collect();
+    let line = auto_layout::line(font);
+    let deep = head.iter().map(Vec::len).max().unwrap_or(1).max(1) as f64;
+    let head_h = deep * line + if lies { 0.0 } else { HEAD };
+    let top = foot - series.len() as f64 * (line + ROW) - head_h;
+    let mut entries = if keys && entries.len() == series.len() {
+        entries
+    } else {
+        Vec::new()
+    }
+    .into_iter();
+    Table {
+        head,
+        rows: series.into_iter().map(|s| (s, entries.next())).collect(),
+        names,
+        indent,
+        span: (top, foot),
+        plot_bottom: if lies { top - UNDER_NUMBERS } else { top },
+        plot_left,
+    }
+}
+
+/// `text` in lines at most `room` wide, broken between words, long words anywhere.
+fn broken(text: &str, room: f64, font: f64, label: &mut LabelFn<'_>) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let joined = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
+        if text_width(label, &joined, font) <= room {
+            line = joined;
+            continue;
+        }
+        if !line.is_empty() {
+            lines.push(std::mem::take(&mut line));
+        }
+        for c in word.chars() {
+            line.push(c);
+            if line.chars().count() > 1 && text_width(label, &line, font) > room {
+                line.pop();
+                lines.push(std::mem::replace(&mut line, c.to_string()));
+            }
+        }
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+impl Table<'_> {
+    /// Draws it under a plot from `pl` to `pr` with `n` categories.
+    pub(super) fn draw(
+        &self,
+        (pl, pr, n): (f64, f64, usize),
+        (look, font, locale): (&Look, f64, &Locale),
+        label: &mut LabelFn<'_>,
+        out: &mut Vec<Command>,
+    ) {
+        let (color, width) = if look.axis_auto {
+            (PLAIN_LINE, 0.5)
+        } else {
+            (GRID, 0.75)
+        };
+        let (top, foot) = self.span;
+        let line = auto_layout::line(font);
+        let row = line + ROW;
+        let slot = (pr - pl) / n.max(1) as f64;
+        let left = pl - self.names;
+        let body = foot - self.rows.len() as f64 * row;
+        let mut text = |t: &str, x: f64, w: f64, mid: f64, a: Align, out: &mut Vec<Command>| {
+            let y = mid - auto_layout::LIFT * font;
+            let place = [x, y - 0.8 * font, x + w, y + 0.8 * font];
+            label(t, place, a, font, TEXT, out);
+        };
+        if self.plot_bottom < top {
+            out.push(hline(pl, pr, top, color, width));
+        }
+        for (i, lines) in self.head.iter().enumerate().take(n) {
+            let x = pl + i as f64 * slot;
+            for (k, t) in lines.iter().enumerate() {
+                let mid = top + 1.8 + (k as f64 + 0.5) * line;
+                text(t, x, slot, mid, Align::Center, out);
+            }
+        }
+        for (k, (s, key)) in self.rows.iter().enumerate() {
+            let y = body + k as f64 * row;
+            let mid = y + row / 2.0;
+            out.push(hline(left, pr, y, color, width));
+            if let Some(e) = key {
+                let at = (left + 3.2, mid);
+                legend::key(e, at, (0.549 * font, false), (look, font), out);
+            }
+            let room = self.names - self.indent + font;
+            text(&s.name, left + self.indent, room, mid, Align::Left, out);
+            for i in 0..n {
+                let Some(v) = s.vals.get(i).copied().flatten() else {
+                    continue;
+                };
+                let v = match s.opts.labels.as_ref().and_then(|l| l.num_fmt.as_deref()) {
+                    Some(f) => elements::fmt_code(v, Some(f), locale),
+                    None => fmt_num(v, locale),
+                };
+                let x = pl + i as f64 * slot;
+                text(&v, x, slot, mid, Align::Center, out);
+            }
+        }
+        out.push(hline(left, pr, foot, color, width));
+        out.push(vline(left, body, foot, color, width));
+        for i in 0..=n {
+            out.push(vline(pl + i as f64 * slot, top, foot, color, width));
+        }
+    }
+}

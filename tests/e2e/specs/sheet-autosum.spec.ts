@@ -283,11 +283,13 @@ test('BlueSheet: the Σ menu averages, and More functions starts a formula', asy
   await expect(dialog.locator('[data-function]')).toHaveText(['MEDIAN']);
   await page.getByTestId('insert-function-ok').click();
   await expect(dialog).toHaveCount(0);
-  const editor = page.getByLabel('Ô đang nhập');
-  await expect(editor).toHaveValue('=MEDIAN()');
-  await expect(editor).toBeFocused();
-  await page.keyboard.type('C2:C4');
-  await page.keyboard.press('Enter');
+  // Its arguments, with their values while they are typed.
+  const args = page.getByTestId('function-arguments');
+  await expect(args).toBeVisible();
+  await page.getByTestId('function-arg-0').fill('C2:C4');
+  await expect(page.getByTestId('function-result')).toContainText('25');
+  await page.getByTestId('function-arguments-ok').click();
+  await expect(args).toHaveCount(0);
   await expectCell(page, 'E2', '=MEDIAN(C2:C4)', '25');
   expect(errors).toEqual([]);
 });

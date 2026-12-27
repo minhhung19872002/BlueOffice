@@ -100,6 +100,7 @@ fn open_pdf(path: &std::path::Path) -> Result<PdfDocument, String> {
 /// A large file on a drive of this computer is not read into memory.
 fn open_with(path: &std::path::Path, password: &str) -> Result<PdfDocument, String> {
     let here = win32::fixed_drive(path);
+    stamp38::seen(path);
     PdfDocument::open_file(path, bo_pdfread::standard_fonts(), password, here)
 }
 
@@ -225,6 +226,7 @@ pub fn run(editor: bool) -> Result<(), String> {
             Err(e) => window.set_status(&e),
         }
     }
+    recover38::start(window.as_mut());
     boot_step("opened");
     save_recent(app, window.recent());
     let title = window.title();
@@ -258,6 +260,7 @@ pub fn run(editor: bool) -> Result<(), String> {
         }),
     );
     temp36::close();
+    recover38::close();
     ended
 }
 
@@ -640,6 +643,7 @@ impl Shell {
         match written {
             Ok(how) => {
                 temp36::saved();
+                stamp38::seen(path);
                 if how == bo_savefile::Written::InPlace {
                     self.window
                         .set_status(&format!("{}: written in place", path.display()));
@@ -759,7 +763,12 @@ impl Shell {
                 }
                 ReaderRequest::Save if self.window.path().is_some() => {
                     if let Some(path) = self.window.path().map(std::path::Path::to_path_buf) {
-                        self.save_to(&path);
+                        if stamp38::changed(&path) {
+                            let text = self.window.text("pdfRecover38.changed", &[]);
+                            self.window.not_saved(&text);
+                        } else {
+                            self.save_to(&path);
+                        }
                     }
                 }
                 // A new document has no file yet: Save asks for one.
@@ -1048,7 +1057,20 @@ impl Shell {
                     Ok(pngs) => self.window.pages_rendered(&purpose, pngs),
                     Err(e) => self.window.set_status(&e),
                 },
+                ReaderRequest::Recover(open) => {
+                    let m = Measure(self.gpu.as_ref().map(|g| &g.device));
+                    recover38::answer(open, self.window.as_mut(), &m);
+                }
                 ReaderRequest::OpenWithPassword { path, password } => {
+                    let m = Measure(self.gpu.as_ref().map(|g| &g.device));
+                    let copy = recover38::unlock(&path, &password, self.window.as_mut(), &m);
+                    if let Some(done) = copy {
+                        if let Err(e) = done {
+                            self.window.set_status(&e);
+                        }
+                        bo_ui::pdf_ids25::wipe(password);
+                        continue;
+                    }
                     match open_with(&path, &password) {
                         Ok(doc) => {
                             let name = path
@@ -1213,6 +1235,11 @@ impl Handler for Shell {
                 self.more = true;
             }
         }
+        match input {
+            Input::Tick => recover38::tick(self.window.as_mut()),
+            Input::Blink | Input::Move { .. } => {}
+            _ => recover38::used(),
+        }
         // A second after the last frame, with nothing left to draw, the driver gives back the
         // memory it kept while drawing (`BO_READER_IDLE_TRIM=0` turns it off for measuring).
         if matches!(input, Input::Tick) && !self.more {
@@ -1344,6 +1371,11 @@ impl Handler for Shell {
         ok
     }
 
+    fn unsaved(&mut self) -> bool {
+        recover38::flush(self.window.as_mut());
+        !self.close_requested()
+    }
+
     fn frame(&mut self) {
         self.dirty = false;
         if let Err(e) = self.render() {
@@ -1404,6 +1436,10 @@ mod papers31;
 #[path = "reader_print.rs"]
 #[allow(unsafe_code)]
 mod print;
+#[path = "reader_recover38.rs"]
+mod recover38;
+#[path = "reader_stamp38.rs"]
+mod stamp38;
 #[path = "reader_temp36.rs"]
 mod temp36;
 use paper32::{page_image, paper_image, printed_page};

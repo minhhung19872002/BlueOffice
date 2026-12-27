@@ -565,3 +565,30 @@ fn a_line_above_an_object_needs_its_spacing_too() {
         );
     }
 }
+
+/// §17.6.17: the empty paragraph that only holds a section break stays on a full page
+/// (measured in modes 11 to 15); one with text goes on to the next.
+#[test]
+fn a_section_mark_never_starts_a_page() {
+    let pages = |lines: usize, mark: &str, mode: u16| {
+        let mut blocks = vec![plain("x"); lines];
+        blocks.push(plain(mark));
+        let doc = Document {
+            sections: vec![Section::new(blocks), Section::new(vec![plain("next")])],
+            compat_mode: Some(mode),
+            ..Document::default()
+        };
+        layout_document(&doc, &mut fonts(), &mut LayoutCache::new())
+            .unwrap()
+            .pages
+            .len()
+    };
+    let full = (1..200)
+        .find(|n| lay(vec![plain("x"); n + 1], 15).pages.len() == 2)
+        .unwrap();
+    for mode in [11, 14, 15] {
+        assert_eq!(pages(full - 1, "mark", mode), 2);
+        assert_eq!(pages(full, "mark", mode), 3);
+        assert_eq!(pages(full, "", mode), 2, "mode {mode}");
+    }
+}

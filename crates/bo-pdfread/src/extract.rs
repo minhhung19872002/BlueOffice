@@ -128,12 +128,12 @@ impl PdfDocument {
             && !d.has(b"Mask")
             && !d.has(b"Decode");
         if filter == b"DCTDecode" && plain {
-            return Some((s.content.clone(), "jpg"));
+            return Some((self.doc.data(s).ok()?.into_owned(), "jpg"));
         }
         let img = crate::image::decode(&crate::image::Params {
             doc: &self.doc,
             dict: d,
-            data: &s.content,
+            data: &self.doc.data(s).ok()?,
             space,
             fill: [0.0; 3],
         })?;

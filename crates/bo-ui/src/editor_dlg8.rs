@@ -859,7 +859,7 @@ impl EditorWindow {
         let t = |k: &str| self.t(k);
         let (size, path) = self.r.view().map_or((0, String::new()), |v| {
             (
-                v.doc().bytes().len(),
+                v.doc().byte_len(),
                 self.r
                     .path()
                     .and_then(|p| p.parent())

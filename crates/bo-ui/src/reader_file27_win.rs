@@ -836,7 +836,7 @@ impl ReaderWindow {
             .and_then(Path::parent)
             .map(|d| d.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let bytes = self.view().map_or(0, |v| v.doc().bytes().len());
+        let bytes = self.view().map_or(0, |v| v.doc().byte_len());
         vec![
             (self.t("pdfEditor12.location"), dir),
             (

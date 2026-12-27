@@ -8348,6 +8348,12 @@
     }
   },
   "slideMedia": {
+    "bar": "Player",
+    "pause": "Pause",
+    "stepBack": "Back 0.25 seconds",
+    "stepForward": "Forward 0.25 seconds",
+    "bookmarkNew": "Add Bookmark",
+    "bookmarkDelete": "Remove Bookmark",
     "play": "Play",
     "stop": "Stop",
     "fadeDuration": "Fade Duration",
@@ -23409,6 +23415,7 @@
     "noSection": "The section no longer exists.",
     "noObject": "Select an object first.",
     "noChart": "Select a chart first.",
+    "chartDataLocked": "The workbook of this chart is protected by a password or has another format. Its data can only be read here, so that nothing in it is lost.",
     "noStyle": "The style no longer exists.",
     "noTheme": "The document has no theme.",
     "noDocument": "No document is open.",

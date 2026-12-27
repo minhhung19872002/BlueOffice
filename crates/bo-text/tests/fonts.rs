@@ -537,3 +537,22 @@ fn light_family_asked_first_keeps_the_regular_face() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// OpenType `kern` table: pairs of glyphs, one value after each glyph.
+#[test]
+fn kerning_of_the_older_table_alone() {
+    let mut fm = manager();
+    let sans = fm.resolve("Arial", false, false).unwrap();
+    let glyphs = fm.shape_features(sans, "AVTo", false, &[]);
+    assert_eq!(
+        fm.table_kerning(sans, &glyphs),
+        Some(vec![-152, 0, -227, 0])
+    );
+    // The table has no pair for this letter, the `GPOS` table may have one.
+    let glyphs = fm.shape_features(sans, "T\u{1ebf}", false, &[]);
+    assert_eq!(fm.table_kerning(sans, &glyphs), Some(vec![0, 0]));
+    assert_eq!(fm.table_kerning(sans, &[]), Some(vec![]));
+    let carlito = fm.resolve("Calibri", false, false).unwrap();
+    let glyphs = fm.shape_features(carlito, "AV", false, &[]);
+    assert_eq!(fm.table_kerning(carlito, &glyphs), None);
+}

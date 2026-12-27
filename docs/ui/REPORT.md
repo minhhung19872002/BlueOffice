@@ -1845,9 +1845,12 @@ dòng (r14-11 65/67 dòng, r14-23 26/30 dòng, so theo chữ không tính dấu)
    giữa / phải theo bề rộng chữ của ô, vị trí theo "trang" tính từ mép ô, hình có chữ chảy quanh không ra khỏi ô; hàng cao tới đáy hình, từ chế độ
    15 cộng thêm khoảng cách dưới của hình. Hình không bao không làm hàng cao thêm. Chưa làm: hình đặt ngoài ô
    (`layoutInCell` tắt) trước chế độ 15 đẩy cả bảng xuống.
-   **Trong đầu trang** (66 trường hợp): gốc đo như trên; từ chế độ 15 chữ đầu trang chảy quanh hình của chính nó và hình trên-và-dưới làm đầu
-   trang cao thêm; ở chế độ 14 thì không. Mới đo hình neo theo đoạn; chân trang dùng cùng quy tắc, chưa đo.
+   Hình không bao đi theo chỗ cuối cùng của đoạn khi chữ bị hình khác đẩy xuống (r13-16: 26,9 pt).
+   **Trong đầu trang và chân trang** (168 trường hợp): gốc đo như trên; từ chế độ 15 chữ đầu trang chảy quanh hình của chính nó và hình trên-và-dưới làm đầu
+   trang cao thêm; ở chế độ 14 thì không. Đầu trang cũng chảy quanh hình đặt theo trang
+   hay lề trên. Chưa làm: chân trang quanh hình đặt theo trang.
 3. **Chữ Đông Á không ghi ngôn ngữ** (§17.3.2.20 lang@eastAsia, 135 dấu, 5 tệp): không dấu nào bị giữ ở đầu hay cuối dòng.
 4. **Kerning** (§17.3.2.19 kern, 112 dòng, 7 phông, 28 pt): khi bật kerning, chữ ghép dấu của Cambria được tách như phông quy định nên "Yế"
    kern như "Ye"; khi bật chữ ghép (`w14:ligatures`), bảng `kern` cũ không còn tác dụng ở phông không kern chữ Latinh qua GPOS (Tahoma). Ứng dụng trình chiếu
-   đối chiếu thì chỉ dùng bảng `kern` cũ khi phông có: "kế" của Calibri Light không kern; chưa làm trong `bo-pptx`.
+   đối chiếu chỉ dùng bảng `kern` cũ khi phông có (14 phông, 22 cặp chữ, 40 pt, lệch dưới 5/1000 em): "kế" của Calibri Light không kern, còn
+   Segoe UI, Palatino Linotype, Garamond, Century kern khác với GPOS.

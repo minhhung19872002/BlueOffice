@@ -2552,7 +2552,31 @@ export interface SlicerInfo {
   /** Anchor cells [row, col]: top-left and bottom-right. */
   from: [number, number];
   to: [number, number];
-  items: { label: string; selected: boolean }[];
+  /** In the order shown; `noData`: no row has the item under the other filters. */
+  items: { label: string; selected: boolean; noData?: boolean }[];
+  /** The colours the page is drawn with (`bo_sheet::slicer::SlicerColors`). */
+  look?: SlicerLook;
+}
+
+/** A slicer button in one state; `fillEnd`: the bottom of a shaded fill. */
+export interface SlicerButtonColors {
+  fill: string;
+  fillEnd?: string;
+  line?: string;
+  text: string;
+}
+
+/** The colours of a slicer in every state of its buttons. */
+export interface SlicerLook {
+  back: string;
+  header?: string;
+  caption: string;
+  border: string;
+  rule: string;
+  on: SlicerButtonColors;
+  off: SlicerButtonColors;
+  onEmpty: SlicerButtonColors;
+  offEmpty: SlicerButtonColors;
 }
 
 /**

@@ -8348,6 +8348,12 @@
     }
   },
   "slideMedia": {
+    "bar": "Trình phát",
+    "pause": "Tạm dừng",
+    "stepBack": "Lùi 0,25 giây",
+    "stepForward": "Tiến 0,25 giây",
+    "bookmarkNew": "Thêm dấu mốc",
+    "bookmarkDelete": "Xóa dấu mốc",
     "play": "Phát",
     "stop": "Dừng",
     "fadeDuration": "Thời lượng mờ dần",
@@ -23409,6 +23415,7 @@
     "noSection": "Mục này không còn nữa.",
     "noObject": "Hãy chọn một đối tượng trước.",
     "noChart": "Hãy chọn một biểu đồ trước.",
+    "chartDataLocked": "Sổ tính của biểu đồ này có mật khẩu hoặc thuộc định dạng khác. Ở đây chỉ xem được dữ liệu, để không mất gì trong sổ tính đó.",
     "noStyle": "Kiểu này không còn nữa.",
     "noTheme": "Tài liệu không có chủ đề.",
     "noDocument": "Chưa mở tài liệu nào.",

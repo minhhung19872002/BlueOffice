@@ -7,8 +7,9 @@
 //! cache's `tabular/items/i` elements.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
-use bo_model::sheet::{CellRef, Slicer, SlicerSource, Table};
+use bo_model::sheet::{CellRef, Slicer, SlicerCrossFilter, SlicerOrder, SlicerSource, Table};
 use bo_opc::{resolve_target, Package, Relationship, TargetMode};
 
 use crate::chart::{anchor_cell, anchor_offset, parse_dom, Node};
@@ -83,6 +84,19 @@ fn caches(pkg: &Package, wb_part: &str, tables: &[&Table]) -> HashMap<String, Ca
                 .and_then(|t| t.attr("pivotCacheId"))
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(0);
+            let order = SlicerOrder {
+                descending: tabular.and_then(|t| t.attr("sortOrder")) == Some("descending"),
+                cross_filter: match tabular.and_then(|t| t.attr("crossFilter")) {
+                    Some("none") => SlicerCrossFilter::None,
+                    Some("showItemsWithNoData") => SlicerCrossFilter::ShowItemsWithNoData,
+                    _ => SlicerCrossFilter::default(),
+                },
+            };
+            let empty = (tabular.and_then(|t| t.child("items")).into_iter())
+                .flat_map(|items| &items.children)
+                .filter(|i| i.name == "i" && matches!(i.attr("nd"), Some("1" | "true")))
+                .filter_map(|i| i.attr("x")?.parse().ok())
+                .collect();
             let items = tabular
                 .and_then(|t| t.child("items"))
                 .map(|items| {
@@ -104,6 +118,8 @@ fn caches(pkg: &Package, wb_part: &str, tables: &[&Table]) -> HashMap<String, Ca
                 pivots,
                 cache_id,
                 items,
+                empty,
+                order,
             }
         };
         out.insert(name, Cache { part, source });
@@ -128,12 +144,14 @@ pub fn table_shown(t: &Table, column: u32) -> Option<Vec<String>> {
         .iter()
         .find(|c| c.name == "filterColumn" && c.attr("colId") == Some(&index.to_string()))?;
     let filters = fc.child("filters")?;
+    let blank = matches!(filters.attr("blank"), Some("1" | "true")).then(String::new);
     Some(
         filters
             .children
             .iter()
             .filter(|f| f.name == "filter")
             .filter_map(|f| f.attr("val").map(str::to_owned))
+            .chain(blank)
             .collect(),
     )
 }
@@ -228,10 +246,10 @@ pub(crate) fn read_slicers(
     out
 }
 
-/// The cache part with its `tabular/items/i` selection flags set from `items` (by shared item
-/// index); other attributes and content are kept.
+/// The cache part with `items` (shared item index and selection, in the order they are shown) as
+/// its `tabular/items`, those of `empty` without data; everything else is kept.
 #[must_use]
-pub fn patch_cache_items(xml: &str, items: &[(u32, bool)]) -> Option<String> {
+pub fn patch_cache_items(xml: &str, items: &[(u32, bool)], empty: &[u32]) -> Option<String> {
     let tab = xml.find("tabular")?;
     let open = tab + xml[tab..].find("items")?;
     // Start of the `<…items` tag and the end of its element.
@@ -239,42 +257,16 @@ pub fn patch_cache_items(xml: &str, items: &[(u32, bool)]) -> Option<String> {
     let prefix = &xml[tag_start + 1..open];
     let close_tag = format!("</{prefix}items>");
     let end = open + xml[open..].find(&close_tag)? + close_tag.len();
-    let selected: HashMap<u32, bool> = items.iter().copied().collect();
-    let body_start = open + xml[open..].find('>')? + 1;
     let mut out = String::with_capacity(xml.len());
-    out.push_str(&xml[..body_start]);
-    // Rewrite each `<{prefix}i …/>` keeping x and nd, setting s.
-    let mut rest = &xml[body_start..end - close_tag.len()];
-    let open_i = format!("<{prefix}i ");
-    while let Some(k) = rest.find(&open_i) {
-        out.push_str(&rest[..k]);
-        let tag_end = k + rest[k..].find("/>")? + 2;
-        let tag = &rest[k..tag_end];
-        let attr = |name: &str| {
-            let key = format!(" {name}=\"");
-            tag.find(&key).and_then(|p| {
-                let v = &tag[p + key.len()..];
-                v.find('"').map(|q| v[..q].to_owned())
-            })
-        };
-        let x = attr("x").unwrap_or_default();
-        let nd = attr("nd");
-        let s = x
-            .parse::<u32>()
-            .ok()
-            .and_then(|x| selected.get(&x).copied())
-            .unwrap_or(false);
-        out.push_str(&format!("<{prefix}i x=\"{x}\""));
-        if s {
-            out.push_str(" s=\"1\"");
-        }
-        if let Some(nd) = nd {
-            out.push_str(&format!(" nd=\"{nd}\""));
-        }
-        out.push_str("/>");
-        rest = &rest[tag_end..];
+    out.push_str(&xml[..tag_start]);
+    let _ = write!(out, "<{prefix}items count=\"{}\">", items.len());
+    // Nothing chosen is stored as every item selected.
+    let all = items.iter().all(|(_, sel)| !sel);
+    for (x, sel) in items {
+        let s = if *sel || all { " s=\"1\"" } else { "" };
+        let nd = if empty.contains(x) { " nd=\"1\"" } else { "" };
+        let _ = write!(out, "<{prefix}i x=\"{x}\"{s}{nd}/>");
     }
-    out.push_str(rest);
     out.push_str(&close_tag);
     out.push_str(&xml[end..]);
     Some(out)
@@ -373,7 +365,7 @@ fn pivot_cache_xml(
     s: &Slicer,
     field: &str,
     pivots: &[String],
-    items: &[(u32, bool)],
+    (items, empty): (&[(u32, bool)], &[u32]),
     refs: &PivotRefs<'_>,
 ) -> String {
     let mut out = format!(
@@ -394,6 +386,9 @@ fn pivot_cache_xml(
             out.push_str(&format!("<i x=\"{x}\""));
             if *sel || all {
                 out.push_str(" s=\"1\"");
+            }
+            if empty.contains(x) {
+                out.push_str(" nd=\"1\"");
             }
             out.push_str("/>");
         }
@@ -539,8 +534,12 @@ pub(crate) fn write_new(
                 field,
                 pivots,
                 items,
+                empty,
                 ..
-            } => (pivot_cache_xml(s, field, pivots, items, refs), false),
+            } => (
+                pivot_cache_xml(s, field, pivots, (items, empty), refs),
+                false,
+            ),
         };
         let path = fresh("/xl/slicerCaches/slicerCache");
         out_parts.push((path.clone(), Some(CT_SLICER_CACHE.into()), xml.into_bytes()));
@@ -1002,13 +1001,13 @@ mod tests {
     #[test]
     fn patches_selection_flags() {
         let xml = r#"<slicerCacheDefinition name="S"><data><tabular pivotCacheId="1"><items count="3"><i x="0" s="1"/><i x="1" s="1"/><i x="2" s="1" nd="1"/></items></tabular></data></slicerCacheDefinition>"#;
-        let out = patch_cache_items(xml, &[(0, true), (1, false), (2, true)]).unwrap();
+        let out = patch_cache_items(xml, &[(0, true), (1, false), (2, true)], &[2]).unwrap();
         assert_eq!(
             out,
             r#"<slicerCacheDefinition name="S"><data><tabular pivotCacheId="1"><items count="3"><i x="0" s="1"/><i x="1"/><i x="2" s="1" nd="1"/></items></tabular></data></slicerCacheDefinition>"#
         );
         let pre = r#"<x14:slicerCacheDefinition><x14:data><x14:tabular><x14:items count="1"><x14:i x="0"/></x14:items></x14:tabular></x14:data></x14:slicerCacheDefinition>"#;
-        assert!(patch_cache_items(pre, &[(0, true)])
+        assert!(patch_cache_items(pre, &[(0, true)], &[])
             .unwrap()
             .contains(r#"<x14:i x="0" s="1"/>"#));
     }

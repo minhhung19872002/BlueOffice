@@ -12,6 +12,7 @@ import type {
 import { MEDIA_ACROSS_SLIDES } from '@blueoffice/platform';
 import { Ribbon } from '@blueoffice/ui';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MEDIA_COMMANDS,
@@ -22,6 +23,7 @@ import {
   useMediaTools,
   type MediaToolsHost,
 } from '../src/mediaPlayback';
+import { barPlace, type MediaPlayerLink } from '../src/mediaBar';
 import { DEFAULT_PLAYBACK } from '../src/showMedia';
 
 afterEach(cleanup);
@@ -179,6 +181,70 @@ describe('media playback tab', () => {
       { cmd: 'mediaBookmarkRemove', id: 4, name: 'Mốc 1' },
     ]);
     expect(dialog).toBeTruthy();
+  });
+
+  it('adds a bookmark where the player stands and removes the chosen one', async () => {
+    const added = playback({
+      bookmarks: [
+        { name: 'Mốc 1', timeMs: 3000 },
+        { name: 'Bookmark 2', timeMs: 4250 },
+      ],
+    });
+    const sent: SlideCommand[] = [];
+    let link: MediaPlayerLink | null = null;
+    function Tabs() {
+      const [clip, setClip] = useState(clipOf('video'));
+      const tools = useMediaTools({
+        engine: {} as EngineHost,
+        clip,
+        animations: anims,
+        run: async (c) => {
+          sent.push(c);
+          const next = {
+            ...clip,
+            playback: c.cmd === 'mediaBookmarkAdd' ? added : playback(),
+          };
+          setClip(next);
+          return { media: [next] } as unknown as SlideEditResult;
+        },
+        pickFile: async () => null,
+        hub: new MediaActionsHub(),
+      });
+      useEffect(() => {
+        link = tools.link;
+      });
+      return <Ribbon tabs={tools.tabs} value={tools.tabs[0]?.id} />;
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <Tabs />
+      </I18nextProvider>,
+    );
+    const now = () => link as unknown as MediaPlayerLink;
+    const add = () => cmd('media.bookmarkAdd');
+    const remove = () => cmd('media.bookmarkRemove');
+    const off = () => [add(), remove()].map((b) => b.getAttribute('aria-disabled') === 'true');
+    expect(off()).toEqual([false, true]);
+    now().position.set(4, 4250.4);
+    fireEvent.click(add());
+    // The new one is chosen: it can be removed, and no second one goes on the same place.
+    await waitFor(() => expect(off()).toEqual([true, false]));
+    expect(now().mark).toEqual({ clip: 4, name: 'Bookmark 2' });
+    fireEvent.click(remove());
+    await waitFor(() => expect(off()).toEqual([false, true]));
+    expect(sent).toEqual([
+      { cmd: 'mediaBookmarkAdd', id: 4, timeMs: 4250 },
+      { cmd: 'mediaBookmarkRemove', id: 4, name: 'Bookmark 2' },
+    ]);
+  });
+
+  it('keeps the player on the slide', () => {
+    const slide = { width: 960, height: 540 };
+    expect(barPlace([300, 100, 300, 200], 300, slide)).toEqual({ left: 300, top: 304 });
+    // A small icon in the corner: above it, inside the right edge.
+    expect(barPlace([880, 480, 50, 50], 260, slide)).toEqual({ left: 700, top: 414 });
+    // A film over the whole slide: on its foot.
+    expect(barPlace([0, 0, 960, 540], 960, slide)).toEqual({ left: 0, top: 506 });
   });
 
   it('trims with typed times when the clip cannot be previewed', async () => {

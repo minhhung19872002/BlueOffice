@@ -282,6 +282,7 @@ impl SheetEngine {
                     "columns": s.columns.max(1),
                     "style": s.style,
                     "colors": bo_sheet::slicer::frame_colors(wb, s.style.as_deref()),
+                    "look": bo_sheet::slicer::slicer_colors(wb, s.style.as_deref()),
                     "customStyles": custom_styles(wb, false),
                     "from": [s.from.row, s.from.col],
                     "to": [to.row, to.col],

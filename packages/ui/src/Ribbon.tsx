@@ -68,6 +68,10 @@ export interface RibbonItem {
   row?: 1 | 2 | 3;
   /** Row of the item while the group is compact (e.g. the decimal buttons under the others). */
   compactRow?: 1 | 2 | 3;
+  /** Compact level: place in its row, after the items with a lower number (default 0). */
+  compactOrder?: number;
+  /** In a compact group with `compactNamed`: large as before, or without its name. */
+  compactAs?: 'large' | 'icon';
   /**
    * A small button that shows its name beside the icon while the group has room (e.g.
    * Insert Endnote, Line Numbers); hidden with the other labels when the group compacts.
@@ -676,7 +680,7 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
   // The names of the small buttons wait for room.
   const short = level === 'full' && !!group.namesGrow && growth < 1;
   const levelOf = (i: RibbonItem): CollapseLevel => {
-    if (named) return 'full';
+    if (named) return i.compactAs === 'icon' ? 'compact' : 'full';
     if (short) return i.size === 'small' ? 'compact' : 'full';
     return kept && i.size !== 'small' ? 'full' : level;
   };
@@ -689,7 +693,9 @@ function RibbonGroupView({ group, level }: { group: RibbonGroup; level: Collapse
     compact || named
       ? group.items.map((i) =>
           // A control as high as the group (three rows of its own) keeps a column for itself.
-          i.render && i.size === 'large' ? i : { ...i, size: 'small', labelled: true },
+          (i.render && i.size === 'large') || (named && i.compactAs === 'large')
+            ? i
+            : { ...i, size: 'small', labelled: true },
         )
       : group.items;
   return (
@@ -754,7 +760,10 @@ function itemRows(items: RibbonItem[], level: CollapseLevel) {
     .filter((row) => row < 3 || items.some((i) => rowOf(i) === row))
     .map((row) => (
       <div key={row} className={styles.itemRow}>
-        {items.filter((i) => rowOf(i) === row).map((i) => groupItem(i, level))}
+        {items
+          .filter((i) => rowOf(i) === row)
+          .sort((a, b) => (level === 'compact' ? (a.compactOrder ?? 0) - (b.compactOrder ?? 0) : 0))
+          .map((i) => groupItem(i, level))}
       </div>
     ));
 }

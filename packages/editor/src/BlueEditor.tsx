@@ -5475,6 +5475,17 @@ function EditorInner({
   /** Lay a group out in two rows: the first `top` items on top, the rest below. */
   const twoRows = <T extends object>(top: number, items: T[]) =>
     items.map((it, i) => ({ ...it, row: (i < top ? 1 : 2) as 1 | 2 }));
+  /** In a narrower window the group has three rows: the ids of each, in their order. */
+  const narrowRows = <T extends { id: string }>(rows: [string[], string[], string[]], items: T[]) =>
+    items.map((it) => {
+      const row = rows.findIndex((ids) => ids.includes(it.id));
+      if (row < 0) return it;
+      return {
+        ...it,
+        compactRow: (row + 1) as 1 | 2 | 3,
+        compactOrder: rows[row]?.indexOf(it.id),
+      };
+    });
   /** A custom ribbon control (combobox, colour picker). */
   const custom = (id: string, render: ReactNode) => ({ id, label: id, onSelect: () => {}, render });
   /** A checkable registry command shown in a review markup menu. */
@@ -6260,75 +6271,98 @@ function EditorInner({
           // character formats, effects, highlight and colour below.
           // Phonetic Guide and Combine Characters (East Asian typography) are in Find a
           // command, as desktop word processors show them only with an East Asian language.
-          items: twoRows(6, [
-            custom(
-              'format.fontFamily',
-              <FontFamilyPicker
-                format={fs}
-                fonts={state.fonts}
-                run={runCommand}
-                disabled={noDoc}
-                onDone={focusDoc}
-              />,
-            ),
-            custom(
-              'format.fontSize',
-              <FontSizeBox format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
-            ),
-            s('format.growStep', 'commands.format.growStep', <AArrowUp size={SMALL} />),
-            s('format.shrinkStep', 'commands.format.shrinkStep', <AArrowDown size={SMALL} />),
-            s('format.changeCase', 'commands.format.changeCase', <CaseSensitive size={SMALL} />),
-            s('format.clear', 'commands.format.clear', <RemoveFormatting size={SMALL} />),
-            s('format.bold', 'commands.format.bold', <Bold size={SMALL} />),
-            s('format.italic', 'commands.format.italic', <Italic size={SMALL} />),
-            s('format.underline', 'commands.format.underline', <Underline size={SMALL} />),
-            custom(
-              'format.underlineStyles',
-              <UnderlineMenu
-                disabled={noDoc}
-                underlined={!!state.edit?.format?.underline}
-                onMore={() => void registry.execute('format.fontDialog', store.getState())}
-                color={fs?.advanced?.underlineColor}
-                onPick={(format) => void runFocus({ cmd: 'formatText', format })}
-              />,
-            ),
-            s('format.strike', 'commands.format.strike', <Strikethrough size={SMALL} />),
-            s('format.subscript', 'commands.format.subscript', <Subscript size={SMALL} />),
-            s('format.superscript', 'commands.format.superscript', <Superscript size={SMALL} />),
-            custom(
-              'format.textEffects',
-              <TextEffectsMenu
-                disabled={noDoc}
-                onPick={(cmds) => void runSteps(cmds).then(focusDoc)}
-              />,
-            ),
-            custom(
-              'format.highlight',
-              <ColorPicker
-                kind="highlight"
-                label={t('commands.format.highlight')}
-                testId="highlight-color"
-                value={fs?.highlight}
-                disabled={noDoc}
-                onPick={(hex) =>
-                  void runFocus({ cmd: 'formatText', format: { kind: 'highlight', hex } })
-                }
-              />,
-            ),
-            custom(
-              'format.color',
-              <ColorPicker
-                kind="color"
-                label={t('commands.format.color')}
-                testId="text-color"
-                value={fs ? textColorOf(fs) : undefined}
-                disabled={noDoc}
-                onPick={(hex) =>
-                  void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
-                }
-              />,
-            ),
-          ]),
+          items: narrowRows(
+            [
+              ['format.fontFamily', 'format.fontSize'],
+              [
+                'format.bold',
+                'format.italic',
+                'format.underline',
+                'format.underlineStyles',
+                'format.strike',
+                'format.subscript',
+                'format.superscript',
+                'format.clear',
+              ],
+              [
+                'format.textEffects',
+                'format.highlight',
+                'format.color',
+                'format.changeCase',
+                'format.growStep',
+                'format.shrinkStep',
+              ],
+            ],
+            twoRows(6, [
+              custom(
+                'format.fontFamily',
+                <FontFamilyPicker
+                  format={fs}
+                  fonts={state.fonts}
+                  run={runCommand}
+                  disabled={noDoc}
+                  onDone={focusDoc}
+                />,
+              ),
+              custom(
+                'format.fontSize',
+                <FontSizeBox format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
+              ),
+              s('format.growStep', 'commands.format.growStep', <AArrowUp size={SMALL} />),
+              s('format.shrinkStep', 'commands.format.shrinkStep', <AArrowDown size={SMALL} />),
+              s('format.changeCase', 'commands.format.changeCase', <CaseSensitive size={SMALL} />),
+              s('format.clear', 'commands.format.clear', <RemoveFormatting size={SMALL} />),
+              s('format.bold', 'commands.format.bold', <Bold size={SMALL} />),
+              s('format.italic', 'commands.format.italic', <Italic size={SMALL} />),
+              s('format.underline', 'commands.format.underline', <Underline size={SMALL} />),
+              custom(
+                'format.underlineStyles',
+                <UnderlineMenu
+                  disabled={noDoc}
+                  underlined={!!state.edit?.format?.underline}
+                  onMore={() => void registry.execute('format.fontDialog', store.getState())}
+                  color={fs?.advanced?.underlineColor}
+                  onPick={(format) => void runFocus({ cmd: 'formatText', format })}
+                />,
+              ),
+              s('format.strike', 'commands.format.strike', <Strikethrough size={SMALL} />),
+              s('format.subscript', 'commands.format.subscript', <Subscript size={SMALL} />),
+              s('format.superscript', 'commands.format.superscript', <Superscript size={SMALL} />),
+              custom(
+                'format.textEffects',
+                <TextEffectsMenu
+                  disabled={noDoc}
+                  onPick={(cmds) => void runSteps(cmds).then(focusDoc)}
+                />,
+              ),
+              custom(
+                'format.highlight',
+                <ColorPicker
+                  kind="highlight"
+                  label={t('commands.format.highlight')}
+                  testId="highlight-color"
+                  value={fs?.highlight}
+                  disabled={noDoc}
+                  onPick={(hex) =>
+                    void runFocus({ cmd: 'formatText', format: { kind: 'highlight', hex } })
+                  }
+                />,
+              ),
+              custom(
+                'format.color',
+                <ColorPicker
+                  kind="color"
+                  label={t('commands.format.color')}
+                  testId="text-color"
+                  value={fs ? textColorOf(fs) : undefined}
+                  disabled={noDoc}
+                  onPick={(hex) =>
+                    void runFocus({ cmd: 'formatText', format: { kind: 'color', hex } })
+                  }
+                />,
+              ),
+            ]),
+          ),
         },
         {
           id: 'paragraph',
@@ -6339,92 +6373,113 @@ function EditorInner({
             onSelect: () => void registry.execute('format.paragraphDialog', store.getState()),
           },
           // Two rows as in word processors: lists and indents on top, alignment below.
-          items: twoRows(9, [
-            s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
-            // ▾ beside the list buttons: the bullet / numbering libraries.
-            custom(
-              'format.bulletLibrary',
-              <ListLibrary
-                kind="bullet"
-                disabled={noDoc}
-                level={fs?.listLevel}
-                onLevel={setListLevel}
-                entries={listEntries(['format.defineList'])}
-                onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
-              />,
-            ),
-            s('format.numbering', 'commands.format.numbering', <ListOrdered size={SMALL} />),
-            custom(
-              'format.numberingLibrary',
-              <ListLibrary
-                kind="numbering"
-                disabled={noDoc}
-                level={fs?.listLevel}
-                onLevel={setListLevel}
-                entries={listEntries(['format.defineList', 'format.setNumberingValue'])}
-                onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
-              />,
-            ),
-            custom(
-              'format.multilevel',
-              <MultilevelMenu
-                disabled={noDoc}
-                level={fs?.listLevel}
-                onLevel={setListLevel}
-                onPick={(levels) => void runFocus({ cmd: 'defineList', levels })}
-                entries={listEntries([
-                  'format.defineList',
-                  'format.setNumberingValue',
-                  'format.restartNumbering',
-                  'format.continueNumbering',
-                ])}
-              />,
-            ),
-            s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),
-            s('format.indent', 'commands.format.indent', <ListIndentIncrease size={SMALL} />),
-            s('format.sort', 'commands.format.sort', <ArrowDownAZ size={SMALL} />),
-            s('view.formattingMarks', 'commands.view.formattingMarks', <Pilcrow size={SMALL} />),
-            s('format.alignLeft', 'commands.format.alignLeft', <AlignLeft size={SMALL} />),
-            s('format.alignCenter', 'commands.format.alignCenter', <AlignCenter size={SMALL} />),
-            s('format.alignRight', 'commands.format.alignRight', <AlignRight size={SMALL} />),
-            s('format.justify', 'commands.format.justify', <AlignJustify size={SMALL} />),
-            custom(
-              'format.spacing',
-              <SpacingMenu format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
-            ),
-            custom(
-              'format.shading',
-              <ColorPicker
-                kind="shading"
-                label={t('commands.format.shading')}
-                testId="paragraph-shading"
-                value={fs ? withTheme(fs.shading, fs.shadingTheme) : undefined}
-                disabled={noDoc}
-                onPick={(hex) =>
-                  void runFocus({ cmd: 'formatParagraph', format: { kind: 'shading', hex } })
-                }
-              />,
-            ),
-            custom(
-              'format.borders',
-              <ParagraphBordersMenu
-                disabled={noDoc}
-                cells={!!fs?.table}
-                onPick={(choice) => {
-                  if (fs?.table)
-                    void runFocus({
-                      cmd: 'tableEdit',
-                      edit: cellBorder(choice, tablePen.current, fs.table.cellDiagonals),
-                    });
-                  else {
-                    const format = paragraphBorder(choice);
-                    if (format) void runFocus({ cmd: 'formatParagraph', format });
+          items: narrowRows(
+            [
+              [
+                'format.bullets',
+                'format.bulletLibrary',
+                'format.numbering',
+                'format.numberingLibrary',
+                'format.multilevel',
+                'format.outdent',
+                'format.indent',
+              ],
+              [
+                'format.alignLeft',
+                'format.alignCenter',
+                'format.alignRight',
+                'format.justify',
+                'format.spacing',
+              ],
+              ['format.shading', 'format.borders', 'format.sort', 'view.formattingMarks'],
+            ],
+            twoRows(9, [
+              s('format.bullets', 'commands.format.bullets', <List size={SMALL} />),
+              // ▾ beside the list buttons: the bullet / numbering libraries.
+              custom(
+                'format.bulletLibrary',
+                <ListLibrary
+                  kind="bullet"
+                  disabled={noDoc}
+                  level={fs?.listLevel}
+                  onLevel={setListLevel}
+                  entries={listEntries(['format.defineList'])}
+                  onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
+                />,
+              ),
+              s('format.numbering', 'commands.format.numbering', <ListOrdered size={SMALL} />),
+              custom(
+                'format.numberingLibrary',
+                <ListLibrary
+                  kind="numbering"
+                  disabled={noDoc}
+                  level={fs?.listLevel}
+                  onLevel={setListLevel}
+                  entries={listEntries(['format.defineList', 'format.setNumberingValue'])}
+                  onPick={(level) => void runFocus({ cmd: 'defineList', levels: [level] })}
+                />,
+              ),
+              custom(
+                'format.multilevel',
+                <MultilevelMenu
+                  disabled={noDoc}
+                  level={fs?.listLevel}
+                  onLevel={setListLevel}
+                  onPick={(levels) => void runFocus({ cmd: 'defineList', levels })}
+                  entries={listEntries([
+                    'format.defineList',
+                    'format.setNumberingValue',
+                    'format.restartNumbering',
+                    'format.continueNumbering',
+                  ])}
+                />,
+              ),
+              s('format.outdent', 'commands.format.outdent', <ListIndentDecrease size={SMALL} />),
+              s('format.indent', 'commands.format.indent', <ListIndentIncrease size={SMALL} />),
+              s('format.sort', 'commands.format.sort', <ArrowDownAZ size={SMALL} />),
+              s('view.formattingMarks', 'commands.view.formattingMarks', <Pilcrow size={SMALL} />),
+              s('format.alignLeft', 'commands.format.alignLeft', <AlignLeft size={SMALL} />),
+              s('format.alignCenter', 'commands.format.alignCenter', <AlignCenter size={SMALL} />),
+              s('format.alignRight', 'commands.format.alignRight', <AlignRight size={SMALL} />),
+              s('format.justify', 'commands.format.justify', <AlignJustify size={SMALL} />),
+              custom(
+                'format.spacing',
+                <SpacingMenu format={fs} run={runCommand} disabled={noDoc} onDone={focusDoc} />,
+              ),
+              custom(
+                'format.shading',
+                <ColorPicker
+                  kind="shading"
+                  label={t('commands.format.shading')}
+                  testId="paragraph-shading"
+                  value={fs ? withTheme(fs.shading, fs.shadingTheme) : undefined}
+                  disabled={noDoc}
+                  onPick={(hex) =>
+                    void runFocus({ cmd: 'formatParagraph', format: { kind: 'shading', hex } })
                   }
-                }}
-                commands={borderCommands(item)}
-              />,
-            ),
-          ]),
+                />,
+              ),
+              custom(
+                'format.borders',
+                <ParagraphBordersMenu
+                  disabled={noDoc}
+                  cells={!!fs?.table}
+                  onPick={(choice) => {
+                    if (fs?.table)
+                      void runFocus({
+                        cmd: 'tableEdit',
+                        edit: cellBorder(choice, tablePen.current, fs.table.cellDiagonals),
+                      });
+                    else {
+                      const format = paragraphBorder(choice);
+                      if (format) void runFocus({ cmd: 'formatParagraph', format });
+                    }
+                  }}
+                  commands={borderCommands(item)}
+                />,
+              ),
+            ]),
+          ),
         },
         {
           id: 'styles',
@@ -6468,6 +6523,8 @@ function EditorInner({
           id: 'editing',
           label: t('ribbon.groups.editing'),
           smallColumns: true,
+          // The first to fold in a narrower window: the styles stay longer.
+          collapseFirst: true,
           items: [
             // Find ▾, Replace and Select ▾ with their names, as desktop word processors show them.
             {
@@ -6579,6 +6636,7 @@ function EditorInner({
         },
         {
           id: 'illustrations',
+          keepLarge: true,
           label: t('ribbon.groups.illustrations'),
           items: [
             {
@@ -6628,6 +6686,7 @@ function EditorInner({
         },
         {
           id: 'media',
+          keepLarge: true,
           label: t('ribbon.groups.media'),
           items: [item('insert.onlineVideo', 'commands.insert.onlineVideo', <Film size={ICON} />)],
         },
@@ -6649,6 +6708,7 @@ function EditorInner({
         {
           // Insert › Comments, as word processors offer it beside Review › Comments.
           id: 'insertComments',
+          keepLarge: true,
           label: t('ribbon.groups.comments'),
           items: [
             item('review.newComment', 'docRibbon.comment', <MessageSquarePlus size={ICON} />),
@@ -6664,6 +6724,7 @@ function EditorInner({
           // Text box, then building blocks, WordArt, drop cap; signature line, date, object;
           // fields and controls — small buttons in columns as word processors group them.
           id: 'text',
+          keepLarge: true,
           label: t('ribbon.groups.text'),
           items: [
             {
@@ -6727,6 +6788,7 @@ function EditorInner({
           // Equation ▾ and Symbol ▾ stacked as word processors show them; the equation tools
           // live on the Equation tab that shows while the caret is in an equation.
           id: 'symbols',
+          collapseFirst: true,
           stacked: true,
           label: t('ribbon.groups.symbols'),
           items: [

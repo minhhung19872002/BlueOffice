@@ -37,6 +37,7 @@ mod duplicate;
 pub mod effects;
 mod equation;
 mod fill_placeholder;
+pub(crate) mod fit;
 mod font_scale;
 pub mod freeform;
 pub mod geom;
@@ -97,6 +98,7 @@ mod zoom_summary;
 use crate::{DocInfo, Engine, EngineError};
 use bo_model::slide::{Fill, Presentation, Rel, RunProps, ShapeNode, TextBody, TextRun, Xfrm};
 use bo_pptx::inherit::{chain, clr_map_of, theme_of, Level, TextStyleStack};
+use bo_pptx::own_parts::{is_frame_part, Copier};
 use geom::{
     find, handles, hit_test, map_box, node_xfrm, place_slide, pointer_angle, resize_box, BoxR,
     Handle, HandleKind, Placed, Rect, EMU_PT,
@@ -1709,6 +1711,8 @@ pub struct SlideEditor {
     undo: Vec<Txn>,
     redo: Vec<Txn>,
     next_txn: u64,
+    /// Text of edits up to here has the scale it needs.
+    fit_seen: fit::Seen,
     saved: u64,
     /// The state being written to a file.
     saving: Option<SlidePoint>,
@@ -1820,6 +1824,8 @@ struct Outcome {
     /// A preserved part changed (a diagram's or chart's parts: what the current slide shows may
     /// have changed although no shape did).
     parts: bool,
+    /// The command only brought copies of shapes: their text keeps the scale it has.
+    copies: bool,
     preview: Option<Preview>,
     hits: Option<Vec<u32>>,
     shape_boxes: Option<ShapeBoxes>,
@@ -2706,6 +2712,59 @@ fn cmd_delete(tx: &mut Tx<'_>, sel: &mut SlideSel) -> R<()> {
     Ok(())
 }
 
+/// `n`, a copy of a shape of the same slide, with chart and diagram parts of its own.
+fn with_own_parts(tx: &mut Tx<'_>, slide: usize, n: ShapeNode) -> R<ShapeNode> {
+    let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
+    let from = &s.info.rels;
+    if !from.iter().any(is_frame_part) {
+        return Ok(n);
+    }
+    let owner = s.info.part_name.as_str();
+    let mut rels = from.clone();
+    let mut taken = Vec::new();
+    let mut copier = Copier {
+        parts: &tx.pres.parts,
+        name: &mut |old| clip::part_like(tx.pres, &mut taken, old),
+        new: Vec::new(),
+    };
+    let map = copier.frames(&clip::rel_ids(&n), (owner, from), owner, &mut rels);
+    let new = copier.new;
+    if map.is_empty() {
+        return Ok(n);
+    }
+    add_parts(tx, new)?;
+    tx.fields(slide, |f| f.rels = rels)?;
+    Ok(clip::remap_rels(&n, &map))
+}
+
+/// Adds parts to the package.
+fn add_parts(tx: &mut Tx<'_>, insert: Vec<bo_model::slide::RawPart>) -> R<()> {
+    if insert.is_empty() {
+        return Ok(());
+    }
+    tx.op(SlideOp::Parts {
+        index: tx.pres.parts.len(),
+        remove: vec![],
+        insert,
+    })?;
+    Ok(())
+}
+
+/// A copy of slide `s` of this deck, with chart and diagram parts of its own.
+fn copied_slide(tx: &mut Tx<'_>, s: &bo_model::slide::Slide) -> R<bo_model::slide::Slide> {
+    let mut copy = build::duplicate_slide(tx.pres, s);
+    let mut taken = Vec::new();
+    let mut copier = Copier {
+        parts: &tx.pres.parts,
+        name: &mut |old| clip::part_like(tx.pres, &mut taken, old),
+        new: Vec::new(),
+    };
+    copier.slide(&s.info.part_name, &mut copy.info.rels);
+    let new = copier.new;
+    add_parts(tx, new)?;
+    Ok(copy)
+}
+
 fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel, (dx, dy): (f64, f64)) -> R<()> {
     let placed = place_slide(tx.pres, sel.slide);
     let items: Vec<Placed> = selected(&placed, &sel.ids).into_iter().cloned().collect();
@@ -2715,7 +2774,8 @@ fn cmd_duplicate(tx: &mut Tx<'_>, sel: &mut SlideSel, (dx, dy): (f64, f64)) -> R
     let mut next = next_shape_id(tx.pres, sel.slide);
     let mut new_ids = Vec::new();
     for p in items.iter().rev() {
-        let mut n = node_clone(tx.pres, sel.slide, &p.path)?;
+        let n = node_clone(tx.pres, sel.slide, &p.path)?;
+        let mut n = with_own_parts(tx, sel.slide, n)?;
         apply_box(tx.pres, sel.slide, &mut n, p, &p.b.translated(dx, dy));
         renumber(&mut n, &mut next);
         if let Some(nv) = n.nv() {
@@ -3070,7 +3130,7 @@ fn cmd_set_text(
         ..TextBody::default()
     });
     typed_lang::set_text(tb, value, keyboard);
-    // §21.1.2.1.2 spAutoFit / §21.1.2.1.3 normAutofit while typing.
+    // §21.1.2.1.2 spAutoFit while typing.
     let fitted = p
         .as_ref()
         .and_then(|p| rich::autofit(tx.pres, sel.slide, s, &p.b, fonts));
@@ -3108,7 +3168,7 @@ fn custom_prompt(pres: &Presentation, slide: usize, ph: &bo_model::slide::Placeh
 
 /// Fit the text of shapes `ids` again after their box or text format changed, as the
 /// reference app does on resize and on a new font size: `spAutoFit` (§21.1.2.1.2) snaps the
-/// height to the text, `normAutofit` (§21.1.2.1.3) stores the new font scale.
+/// height to the text ([`fit`] stores the new font scale of `normAutofit`, §21.1.2.1.3).
 fn refit_shapes(
     tx: &mut Tx<'_>,
     slide: usize,
@@ -3125,20 +3185,7 @@ fn refit_shapes(
         if s.text.is_none() {
             continue;
         }
-        let had = s.text.as_ref().and_then(|t| t.body_pr.autofit.clone());
-        let fitted = rich::autofit(tx.pres, slide, s, &p.b, fonts);
-        if let Some(tb) = s.text.as_mut().filter(|_| had.is_none()) {
-            // Inherited shrink that still fits at 100 %: keep inheriting (no new XML).
-            if tb.body_pr.autofit
-                == Some(bo_model::slide::Autofit::Normal {
-                    font_scale: None,
-                    ln_spc_reduction: None,
-                })
-            {
-                tb.body_pr.autofit = None;
-            }
-        }
-        if let Some(b) = fitted {
+        if let Some(b) = rich::autofit(tx.pres, slide, s, &p.b, fonts) {
             apply_box(tx.pres, slide, &mut n, p, &b);
         }
         if n != n0 {
@@ -3432,8 +3479,8 @@ fn cmd_delete_slide(tx: &mut Tx<'_>, sel: &mut SlideSel, index: Option<usize>) -
 
 fn cmd_duplicate_slide(tx: &mut Tx<'_>, sel: &mut SlideSel, index: Option<usize>) -> R<()> {
     let i = index.unwrap_or(sel.slide);
-    let s = tx.pres.slides.get(i).ok_or(OpError::NoSlide(i))?;
-    let copy = build::duplicate_slide(tx.pres, s);
+    let s = (tx.pres.slides.get(i).cloned()).ok_or(OpError::NoSlide(i))?;
+    let copy = copied_slide(tx, &s)?;
     tx.op(SlideOp::Slides {
         index: i + 1,
         remove: vec![],
@@ -3472,6 +3519,29 @@ fn cmd_move_slide(tx: &mut Tx<'_>, sel: &mut SlideSel, from: usize, to: usize) -
     Ok(())
 }
 
+/// The part of the notes master (§19.3.1.27); a deck without one gets one.
+fn notes_master(tx: &mut Tx<'_>) -> R<String> {
+    if let Some(m) = build::notes_master(tx.pres) {
+        return Ok(m);
+    }
+    let nm = build::new_notes_master(tx.pres).ok_or(EditError::Refused("build"))?;
+    let at = tx.pres.parts.len();
+    tx.op(SlideOp::Parts {
+        index: at,
+        remove: vec![],
+        insert: nm.parts,
+    })?;
+    let before = ops::PresFields::of(tx.pres);
+    let mut after = before.clone();
+    after.rels.push(nm.rel);
+    after.extra.push(bo_pptx::presentation_extra(nm.id_list));
+    tx.op(SlideOp::Pres {
+        before: Box::new(before),
+        after: Box::new(after),
+    })?;
+    Ok(nm.master)
+}
+
 fn cmd_set_notes(tx: &mut Tx<'_>, slide: usize, value: &str) -> R<()> {
     let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
     if let Some(notes) = &s.notes {
@@ -3495,26 +3565,7 @@ fn cmd_set_notes(tx: &mut Tx<'_>, slide: usize, value: &str) -> R<()> {
     if value.is_empty() {
         return Ok(());
     }
-    let master = if let Some(m) = build::notes_master(tx.pres) {
-        m
-    } else {
-        let nm = build::new_notes_master(tx.pres).ok_or(EditError::Refused("build"))?;
-        let at = tx.pres.parts.len();
-        tx.op(SlideOp::Parts {
-            index: at,
-            remove: vec![],
-            insert: nm.parts,
-        })?;
-        let before = ops::PresFields::of(tx.pres);
-        let mut after = before.clone();
-        after.rels.push(nm.rel);
-        after.extra.push(bo_pptx::presentation_extra(nm.id_list));
-        tx.op(SlideOp::Pres {
-            before: Box::new(before),
-            after: Box::new(after),
-        })?;
-        nm.master
-    };
+    let master = notes_master(tx)?;
     let notes = build::notes(tx.pres, &master, value).ok_or(EditError::Refused("build"))?;
     tx.fields(slide, |f| f.notes = Some(notes))?;
     Ok(())
@@ -3814,7 +3865,7 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
         top.push(p.path[0]);
         nodes.push(n);
     }
-    let rels = clip::collect_rels(pres, sel.slide, &nodes);
+    let (rels, frame_parts) = clip::collect_rels(pres, sel.slide, &nodes);
     // Top-level shapes to draw for the clipboard picture.
     top.sort_unstable();
     top.dedup();
@@ -3837,6 +3888,7 @@ fn copy_shapes(pres: &Presentation, sel: &SlideSel, deck: u64) -> R<(clip::Clip,
                 slide: sel.slide,
                 nodes,
                 rels,
+                frame_parts,
                 bounds: clip::bounds_of(&boxes),
             },
             pastes: 0,
@@ -3851,6 +3903,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         slide: from,
         nodes,
         rels,
+        frame_parts,
         ..
     } = &c.kind
     else {
@@ -3860,19 +3913,38 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     let s = tx.pres.slides.get(slide).ok_or(OpError::NoSlide(slide))?;
     let part_name = s.info.part_name.clone();
     let mut slide_rels = s.info.rels.clone();
-    let mut map = Vec::new();
-    let mut new_parts = Vec::new();
+    // A pasted chart or diagram has parts of its own.
+    let source: Vec<Rel> = rels.iter().map(|c| c.rel.clone()).collect();
+    let ids: Vec<String> = nodes.iter().flat_map(clip::rel_ids).collect();
+    let mut taken = Vec::new();
+    let mut copier = Copier {
+        parts: frame_parts,
+        name: &mut |old| clip::part_like(tx.pres, &mut taken, old),
+        new: Vec::new(),
+    };
+    let mut map = copier.frames(&ids, (&part_name, &source), &part_name, &mut slide_rels);
+    let mut new_parts = copier.new;
+    let mut dropped = Vec::new();
     for cr in rels {
+        if is_frame_part(&cr.rel) {
+            continue;
+        }
         let mut rel = cr.rel.clone();
         if !rel.external {
             let same_deck = c.deck == deck;
             let exists = clip::rel_part(&part_name, &rel).is_some_and(|name| {
-                tx.pres
-                    .parts
-                    .iter()
-                    .any(|p| p.name.eq_ignore_ascii_case(&name))
+                let parts = tx.pres.parts.iter().map(|p| &p.name);
+                let slides = tx.pres.slides.iter().map(|s| &s.info.part_name);
+                parts.chain(slides).any(|n| n.eq_ignore_ascii_case(&name))
             });
             if !(same_deck && exists) {
+                // A link to a slide (§21.1.2.3.5 hlinkClick) the deck does not have is left
+                // out, as for whole slides; a zoom is nothing without its slide.
+                let links_only = nodes.iter().all(|n| bo_pptx::zoom::node_zoom(n).is_none());
+                if rel.rel_type.ends_with("/slide") && links_only {
+                    dropped.push(rel.id);
+                    continue;
+                }
                 // Another deck: bring the part along under a new name.
                 let Some(part) = &cr.part else {
                     return refuse("clipMissingPart");
@@ -3917,14 +3989,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
         };
         map.push((cr.rel.id.clone(), id));
     }
-    if !new_parts.is_empty() {
-        let at = tx.pres.parts.len();
-        tx.op(SlideOp::Parts {
-            index: at,
-            remove: vec![],
-            insert: new_parts,
-        })?;
-    }
+    add_parts(tx, new_parts)?;
     tx.fields(slide, |f| f.rels = slide_rels)?;
     // Pasted where they came from: offset so the copies are visible.
     let offset = if c.deck == deck && *from == slide {
@@ -3937,7 +4002,7 @@ fn paste_shapes(tx: &mut Tx<'_>, sel: &mut SlideSel, c: &mut clip::Clip, deck: u
     let mut ids = Vec::new();
     let mut out = Vec::new();
     for n in nodes {
-        let mut n = clip::remap_rels(n, &map);
+        let mut n = clip::remap_rels(&clip::strip_rel_refs(n, &dropped), &map);
         if let Some(look) = &c.look {
             n = keep_source::apply_look(&n, look);
         }
@@ -3997,7 +4062,7 @@ fn paste_slides(
         if s.layout >= tx.pres.layouts.len() {
             return refuse("noLayout");
         }
-        let copy = build::duplicate_slide(tx.pres, s);
+        let copy = copied_slide(tx, s)?;
         tx.op(SlideOp::Slides {
             index: at,
             remove: vec![],
@@ -4124,12 +4189,7 @@ struct PartCarrier<'a> {
 
 impl PartCarrier<'_> {
     fn unique(&mut self, pres: &Presentation, name: &str) -> String {
-        let (dir, file) = name.rsplit_once('/').unwrap_or(("/ppt/media", name));
-        let (stem, ext) = file.rsplit_once('.').unwrap_or((file, "bin"));
-        let stem = stem.trim_end_matches(|c: char| c.is_ascii_digit());
-        let n = build::unique_part_except(pres, &format!("{dir}/{stem}"), ext, &self.taken);
-        self.taken.push(n.clone());
-        n
+        clip::part_like(pres, &mut self.taken, name)
     }
 
     /// Copy source part `old` under a new name (once), with the parts its own
@@ -4284,6 +4344,12 @@ fn paste_slides_from(
     if slides.is_empty() {
         return refuse("noSlide");
     }
+    // Speaker notes go with their slide.
+    let notes_master = if slides.iter().any(|s| s.notes.is_some()) {
+        Some(notes_master(tx)?)
+    } else {
+        None
+    };
     let before = ops::PresFields::of(tx.pres);
     let mut after = before.clone();
     let mut carrier = PartCarrier {
@@ -4296,7 +4362,6 @@ fn paste_slides_from(
     let mut layouts: Vec<(usize, usize)> = Vec::new();
     let mut masters: Vec<(usize, usize)> = Vec::new();
     let mut themes: Vec<(usize, usize)> = Vec::new();
-    let notes_master = build::notes_master(tx.pres);
     // New part names of the pasted slides (slide → slide hyperlinks among them).
     let slide_names: Vec<(String, String)> = slides
         .iter()
@@ -4405,7 +4470,7 @@ fn paste_slides_from(
         d.layout = layout;
         d.slide_id = 0;
         d.pres_rel_id = String::new();
-        // Notes: kept when the deck has a notes master (§19.3.1.28), linked to it.
+        // Notes (§19.3.1.26) are linked to the notes master of this deck.
         d.notes = match (&d.notes, &notes_master) {
             (Some(n), Some(nm)) => {
                 let mut n = n.clone();
@@ -4732,6 +4797,13 @@ impl Engine {
                 SlideCommand::Undo | SlideCommand::Redo | SlideCommand::MergeHistory { .. }
             );
             let mark = ed.history_mark();
+            out.copies = matches!(
+                cmd,
+                SlideCommand::Paste { .. }
+                    | SlideCommand::Duplicate
+                    | SlideCommand::DuplicateSlide { .. }
+                    | SlideCommand::ReuseSlides { .. }
+            );
             let cmd = if ed.in_any_master_view() && cmd.blocked_in_master_view(clipboard.as_ref()) {
                 out.error = Some("masterView".into());
                 SlideCommand::State
@@ -5911,6 +5983,10 @@ impl Engine {
                     out.history = Some(ed.merge_history_since(since));
                 }
             }
+            if history {
+                ed.fit_seen_now();
+            }
+            ed.fit_sync(pres, &mut out, fonts);
             ed.master_sync(pres, &mut out, mark, history);
             ed.sections_sync(pres, mark, history);
             ed.zoom_sync(pres, &mut out, mark, history, fonts);
@@ -6460,7 +6536,10 @@ impl Engine {
         Ok(())
     }
 
-    fn finish_slide_command(&mut self, out: Outcome) -> crate::Result<SlideEditResult> {
+    fn finish_slide_command(&mut self, mut out: Outcome) -> crate::Result<SlideEditResult> {
+        if let Some(pres) = self.pres.as_mut() {
+            self.slides.fit_sync(pres, &mut out, &mut self.fonts);
+        }
         let count = self.slide_count();
         let dirty: Vec<usize> = if out.all {
             self.rerender_slides()?;

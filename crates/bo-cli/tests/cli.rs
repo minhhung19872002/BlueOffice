@@ -846,3 +846,58 @@ fn script_run_edits_saves_and_reports() {
     assert_eq!(r["error"]["kind"], "timeout", "{r}");
     assert!(!failed.exists());
 }
+
+/// `commands`: edits given as JSON lines, saved and read back; an error does not end the session.
+#[test]
+fn commands_edit_and_save_files() {
+    use std::io::Write as _;
+    let dir = scratch("commands");
+    let steps = [
+        serde_json::json!({"do": "open", "file": corpus("doc/phase1-sample.docx")}),
+        serde_json::json!({"cmd": "insertText", "text": "Dòng đầu "}),
+        serde_json::json!({"cmd": "noSuchCommand"}),
+        serde_json::json!({"do": "render"}),
+        serde_json::json!({"do": "save", "file": dir.join("a.docx")}),
+        serde_json::json!({"do": "open", "file": corpus("sheet/values-1.xlsx")}),
+        serde_json::json!({"do": "save", "file": dir.join("b.xlsx")}),
+    ];
+    let mut child = bin()
+        .arg("commands")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    for s in &steps {
+        writeln!(stdin, "{s}").unwrap();
+    }
+    drop(stdin);
+    let text = stdout(&child.wait_with_output().unwrap());
+    let answers: Vec<serde_json::Value> = text
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(answers.len(), steps.len(), "{text}");
+    let failed: Vec<usize> = (0..answers.len())
+        .filter(|i| !answers[*i]["error"].is_null() && answers[*i]["error"].is_string())
+        .collect();
+    assert_eq!(failed, [2], "{text}");
+    let doc = bo_docx::read_docx(&std::fs::read(dir.join("a.docx")).unwrap()).unwrap();
+    assert!(doc.plain_text().starts_with("Dòng đầu "));
+    assert!(dir.join("b.xlsx").exists());
+}
+
+#[test]
+fn the_picture_of_an_embedded_object_is_in_the_pdf() {
+    let dir = scratch("ole-pdf");
+    let pdf = dir.join("sheet.pdf");
+    // Its preview is a metafile ([MS-EMF]).
+    run(bin()
+        .arg("convert")
+        .arg(corpus("doc/r14-19-ole-embedded-sheet.docx"))
+        .args(["--to", "pdf", "--out"])
+        .arg(&pdf));
+    let bytes = std::fs::read(&pdf).unwrap();
+    let image = b"/Subtype /Image";
+    assert!(bytes.windows(image.len()).any(|w| w == image));
+}

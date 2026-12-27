@@ -6,6 +6,7 @@
 //! which remembers the object's previous value in the open undo step, so undo restores objects
 //! exactly. The page tree is rewritten flat (one `/Pages` node) with each page's inherited
 //! attributes copied onto it (§7.7.3.4), which keeps every later reorder a simple list edit.
+use crate::source::{Bytes, Parts};
 use crate::store::Document;
 use crate::{resolve, PdfDocument};
 use lopdf::{Dictionary, Object, ObjectId, Stream};
@@ -63,7 +64,7 @@ impl Default for Permissions {
 }
 
 impl Permissions {
-    fn flags(self) -> lopdf::Permissions {
+    pub(crate) fn flags(self) -> lopdf::Permissions {
         use lopdf::Permissions as P;
         let mut p = P::COPYABLE_FOR_ACCESSIBILITY;
         if self.print {
@@ -107,6 +108,8 @@ pub(crate) struct EditState {
     open: Option<Step>,
     /// Page tree edits since the last save: the next save rewrites the file.
     pub structural: bool,
+    /// The document is an earlier state of its file ([`PdfDocument::recovered`]).
+    pub recovered: bool,
     /// Edits since the last save.
     pub edits: u32,
     /// Edits before the last save.
@@ -130,7 +133,7 @@ pub(crate) struct EditState {
     /// An edit of a locked document was taken back.
     refused: bool,
     /// The `/P` permissions while the permissions password is not given (`rights35`).
-    held: Option<i32>,
+    pub held: Option<i32>,
 }
 
 #[path = "rights35.rs"]
@@ -303,8 +306,6 @@ impl PdfDocument {
         let Some(step) = self.edit.open.take() else {
             return;
         };
-        // Streams copied before the document was loaded; saving reports what is missing.
-        let _ = self.doc.settle();
         if step.before.is_empty() && step.id.is_none() {
             return;
         }
@@ -931,7 +932,7 @@ impl PdfDocument {
         };
         crate::pagerefs27::apply(&mut doc, changed);
         crate::pagerefs27::drop_pages(&mut doc, &gone);
-        write_document(doc, opts, true).map(|w| w.0)
+        write_document(doc, opts, true)?.0.into_vec()
     }
 
     /// Split into files of `every` pages each.
@@ -967,7 +968,15 @@ impl PdfDocument {
     /// compressed, encrypted again with the original security handler when it was encrypted.
     /// Afterwards the returned bytes are the document's original.
     pub fn save_full(&mut self, opts: SaveOptions) -> Result<Vec<u8>, String> {
+        self.save_full_parts(opts)?.into_vec()
+    }
+
+    /// [`PdfDocument::save_full`] without reading what is copied from a large file.
+    pub fn save_full_parts(&mut self, opts: SaveOptions) -> Result<Parts, String> {
         let (out, encrypt) = write_document(self.sound_doc()?, opts, true)?;
+        if !self.sound(&out) {
+            return Err(UNSOUND.into());
+        }
         // Later incremental saves name the encryption dictionary the file now has.
         if let Some((id, dict)) = encrypt {
             if let Ok(old) = self
@@ -982,16 +991,20 @@ impl PdfDocument {
             self.doc.trailer.set("Encrypt", Object::Reference(id));
             self.doc.max_id = self.doc.max_id.max(id.0);
         }
-        self.saved(out.clone());
-        // The object streams of the file have numbers this document does not know: an object
-        // added later could take one of them. So the next save writes the whole file again.
-        self.edit.structural = opts.object_streams;
+        let bytes = Bytes::from_parts(out.clone());
+        if opts.object_streams {
+            // The object streams took numbers of their own: an object added later with one of
+            // them would stand in its place, and everything in the stream would be gone.
+            let top = crate::write::highest(&bytes)?;
+            self.doc.max_id = self.doc.max_id.max(top);
+        }
+        self.saved(bytes);
         Ok(out)
     }
 
     /// The bytes [`PdfDocument::save_full`] would write, for a copy: the document stays as it is.
     pub fn snapshot_full(&self, opts: SaveOptions) -> Result<Vec<u8>, String> {
-        Ok(write_document(self.sound_doc()?, opts, true)?.0)
+        write_document(self.sound_doc()?, opts, true)?.0.into_vec()
     }
 
     /// The document to write, when all of its file could be read: what is missing would be
@@ -1018,8 +1031,8 @@ impl PdfDocument {
         }
     }
 
-    pub(crate) fn saved(&mut self, bytes: Vec<u8>) {
-        self.bytes = bytes.into();
+    pub(crate) fn saved(&mut self, bytes: Bytes) {
+        self.bytes = bytes;
         self.changed.clear();
         self.edit.structural = false;
         self.edit.counted += std::mem::take(&mut self.edit.edits);
@@ -1030,6 +1043,10 @@ impl PdfDocument {
     }
 }
 
+/// The error for a new file that does not open again: it is not written.
+pub(crate) const UNSOUND: &str =
+    "the new file could not be opened again, so it was not written; the old file is unchanged";
+
 /// A new file encryption key (ISO 32000-2 §7.6.4.4.7), from the operating system: it must not
 /// be guessed from anything the file shows, as [`new_file_id`] can be.
 fn file_key() -> Result<[u8; 32], String> {
@@ -1039,7 +1056,7 @@ fn file_key() -> Result<[u8; 32], String> {
 }
 
 /// A new file identifier (§14.4): 16 bytes from the clock and `salt`. Not a secret.
-pub(crate) fn new_file_id(salt: usize) -> Vec<u8> {
+fn new_file_id(salt: usize) -> Vec<u8> {
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos())
@@ -1056,7 +1073,7 @@ pub(crate) fn new_file_id(salt: usize) -> Vec<u8> {
 }
 
 /// The written file, and the encryption dictionary it got (id and object) when encrypted.
-type Written = (Vec<u8>, Option<(ObjectId, Object)>);
+type Written = (Parts, Option<(ObjectId, Object)>);
 
 /// Write a whole document. `keep_encryption`: encrypt again with the state it was opened with.
 pub(crate) fn write_document(
@@ -1064,9 +1081,6 @@ pub(crate) fn write_document(
     opts: SaveOptions,
     keep_encryption: bool,
 ) -> Result<Written, String> {
-    if doc.objects.values().any(crate::store::unread_data) {
-        return Err("a stream of the document was not read".into());
-    }
     let state = doc.encryption_state.take();
     if doc.is_encrypted() && state.is_none() {
         return Err("the document is protected by a password".into());
@@ -1113,10 +1127,13 @@ pub(crate) fn write_document(
     }
     doc.max_id = doc.objects.keys().map(|k| k.0).max().unwrap_or(0);
     let encrypt = keep_encryption.then_some(state).flatten();
+    if doc.objects.values().any(crate::store::unread_data) {
+        return crate::write::whole(&doc, encrypt.as_ref(), opts.object_streams);
+    }
     let mut out = Vec::new();
     let mut dict = None;
     if let Some(state) = encrypt {
-        doc.encrypt(&state).map_err(|e| format!("encrypt: {e}"))?;
+        crate::pubkey36::encrypt(&mut doc, &state)?;
         dict = doc
             .trailer
             .get(b"Encrypt")
@@ -1133,7 +1150,7 @@ pub(crate) fn write_document(
         doc.reference_table.cross_reference_type = lopdf::xref::XrefType::CrossReferenceTable;
         doc.save_to(&mut out).map_err(|e| e.to_string())?;
     }
-    Ok((out, dict))
+    Ok((out.into(), dict))
 }
 
 /// Objects in `doc` keyed by id (for tests comparing revisions).

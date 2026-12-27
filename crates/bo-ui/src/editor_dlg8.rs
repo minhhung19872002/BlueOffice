@@ -76,6 +76,8 @@ pub(crate) enum FormWhat {
     D28(crate::editor_multi28::Dlg28),
     /// Round 29 dialogs (`editor_ask29`).
     D29(crate::editor_ask29::Dlg29),
+    /// Security Policies (round 36, `editor_policies36`).
+    D36(crate::editor_policies36::Dlg36),
     /// Round 12 dialogs (`editor_fields12`).
     R12(crate::editor_fields12::Dlg12),
 }
@@ -114,7 +116,7 @@ pub(crate) fn page_groups(s: &str, n: usize) -> Vec<Vec<usize>> {
 }
 
 impl EditorWindow {
-    fn ok_cancel(&self, y: f32, ok_x: f32) -> Vec<Ctl> {
+    pub(crate) fn ok_cancel(&self, y: f32, ok_x: f32) -> Vec<Ctl> {
         vec![
             button(
                 "ok",
@@ -976,7 +978,7 @@ impl EditorWindow {
 
     // --- Password Protection ---------------------------------------------------------
 
-    fn open_password(&mut self) {
+    pub(crate) fn open_password(&mut self) {
         let t = |k: &str| self.t(k);
         let (p, cp, m, a) = self.perm8;
         let yes = |b: bool| {
@@ -1166,6 +1168,7 @@ impl EditorWindow {
         let meta = f.pick("meta") != 1;
         if f.pick("policy") == 1 {
             self.keep_policy(f);
+            self.add_policy36(f, allow);
         }
         match self.doc_edit(|d| d.set_protection_with(&user, &owner, allow, cipher, meta)) {
             Ok(()) => {
@@ -1175,6 +1178,8 @@ impl EditorWindow {
             }
             Err(e) => self.set_status(&e),
         }
+        crate::pdf_ids25::wipe(user);
+        crate::pdf_ids25::wipe(owner);
         true
     }
 
@@ -1639,6 +1644,7 @@ impl EditorWindow {
         if self.capture_button28(id)
             || self.d28_button(id)
             || self.d29_button(id)
+            || self.d36_button(id)
             || (id == "row" && self.conv_settings9_row())
             || self.fprops11_button(id)
             || self.crop9_button(id)
@@ -1654,7 +1660,9 @@ impl EditorWindow {
         };
         match (id, &*what) {
             ("cancel", _) => {
-                self.form8.pop();
+                if let Some((mut f, _)) = self.form8.pop() {
+                    f.wipe_secrets();
+                }
             }
             ("insert", FormWhat::HeaderFooter) => {
                 let macro_text = match f.pick("macro") {
@@ -1679,7 +1687,7 @@ impl EditorWindow {
             }
             ("perm", FormWhat::Password) => self.open_permissions(),
             ("ok", _) => {
-                let Some((f, what)) = self.form8.pop() else {
+                let Some((mut f, what)) = self.form8.pop() else {
                     return;
                 };
                 if !f
@@ -1698,7 +1706,9 @@ impl EditorWindow {
                     FormWhat::BatesFiles => self.open_bates_options(),
                     FormWhat::BatesOptions => self.bates_ok(&f),
                     FormWhat::Password => {
-                        if !self.password_ok(&f) {
+                        if self.password_ok(&f) {
+                            f.wipe_secrets();
+                        } else {
                             self.form8.push((f, FormWhat::Password));
                         }
                     }
@@ -1741,6 +1751,7 @@ impl EditorWindow {
                     FormWhat::FieldProps11
                     | FormWhat::D28(_)
                     | FormWhat::D29(_)
+                    | FormWhat::D36(_)
                     | FormWhat::Script11(_)
                     | FormWhat::Pick11(_)
                     | FormWhat::Action11(..) => {}

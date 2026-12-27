@@ -248,9 +248,24 @@ struct Extents {
     descent: f32,
     /// Top and descent of the text as if none of it were raised or lowered.
     flat: (f32, f32),
+    /// Added above and below the text, against its size ([`VERTICAL_ROOM`]).
+    extra: f32,
 }
 
+/// Room vertical text has more above and below its line than horizontal text, against the
+/// font size. It belongs to the font's height: multiples of single spacing scale it, exact and
+/// minimum heights and the space between paragraphs do not (measured, layout round 18: 84
+/// boxes, four fonts of 10 to 22 pt).
+const VERTICAL_ROOM: f32 = 0.0163;
+
 impl Extents {
+    fn new(vertical: bool) -> Self {
+        Extents {
+            extra: if vertical { VERTICAL_ROOM } else { 0.0 },
+            ..Extents::default()
+        }
+    }
+
     /// Add a run: its own font's extents, not those of a fallback face that only
     /// supplies missing glyphs (Cambria lines keep Cambria's height where our
     /// stand-in lacks Vietnamese glyphs).
@@ -265,6 +280,7 @@ impl Extents {
             Some(f) if f == st.faces[2] && f != st.face => st.line_ea,
             _ => st.line,
         };
+        let (a, d) = (a + self.extra, d + self.extra);
         let (size, shift) = match st.script {
             Some((base, s)) => (base, st.shift - s),
             None => (st.size, st.shift),
@@ -297,7 +313,7 @@ impl Extents {
             top + descent
         } else {
             let (a, d, g) = mark.line;
-            (a + d + g) * mark.size
+            (a + d + g + 2.0 * self.extra) * mark.size
         }
     }
 }
@@ -311,9 +327,14 @@ fn needs_mark_extents(pieces: &[Piece], styles: &[RunStyle]) -> bool {
     })
 }
 
-/// Height of a line made of `pieces` (same rules as the positioning pass, §17.3.1.33).
-fn row_height(pieces: &[Piece], styles: &[RunStyle], mark: &RunStyle, spacing: LineSpacing) -> f32 {
-    let mut ext = Extents::default();
+/// Height of a line made of `pieces`, `ext` a line without any (same rules as the positioning pass, §17.3.1.33).
+fn row_height(
+    mut ext: Extents,
+    pieces: &[Piece],
+    styles: &[RunStyle],
+    mark: &RunStyle,
+    spacing: LineSpacing,
+) -> f32 {
     let mut obj = 0.0f32;
     let mut obj_depth = 0.0f32;
     for p in pieces {
@@ -372,6 +393,8 @@ pub(crate) struct ParaInput<'a> {
     pub default_tab: f32,
     /// The paragraph is in a table cell.
     pub in_cell: bool,
+    /// Vertical text of a box or a cell.
+    pub vertical: bool,
     /// Note numbering: (endnote?, id) → displayed number.
     pub note_numbers: &'a HashMap<NoteKey, String>,
     /// Number shown by a `footnoteRef` mark inside a note's own text.
@@ -698,6 +721,7 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     inp.char_grid.bits().hash(&mut h);
     inp.default_tab.to_bits().hash(&mut h);
     inp.in_cell.hash(&mut h);
+    inp.vertical.hash(&mut h);
     inp.doc.default_run.hash(&mut h);
     inp.doc.theme_fonts.hash(&mut h);
     inp.doc.hyphenation.hash(&mut h);
@@ -1252,6 +1276,7 @@ fn drawing_of(
         story_zones: None,
         background: None,
         in_cell: false,
+        vertical: inp.vertical,
         line_grid: None,
         char_grid: CharGrid::None,
     };
@@ -1345,6 +1370,7 @@ fn layout_uncached(
         None => base_run.clone(),
     };
     let mark_style = run_style(doc, fonts, &mark_rp).ok_or(LayoutError::NoFonts)?;
+    let no_text = Extents::new(inp.vertical);
     if styles.is_empty() {
         styles.push(mark_style.clone());
     }
@@ -1883,8 +1909,9 @@ fn layout_uncached(
             }
             let is_first = lines.is_empty();
             if row.is_empty() {
-                let h = prev_h
-                    .unwrap_or_else(|| row_height(&word.pieces, &styles, &mark_style, spacing));
+                let h = prev_h.unwrap_or_else(|| {
+                    row_height(no_text, &word.pieces, &styles, &mark_style, spacing)
+                });
                 let ind = LineIndent {
                     left: indent_left,
                     first: if is_first { first } else { 0.0 },
@@ -1942,8 +1969,9 @@ fn layout_uncached(
                 let x0 = indent_left + if is_first { first } else { 0.0 };
                 let narrowed = row.len() > 1 || row[0].1 < x1 - x0 - 0.01;
                 if narrowed && ink - start_x <= x1 - x0 + 0.01 {
-                    let h = prev_h
-                        .unwrap_or_else(|| row_height(&word.pieces, &styles, &mark_style, spacing));
+                    let h = prev_h.unwrap_or_else(|| {
+                        row_height(no_text, &word.pieces, &styles, &mark_style, spacing)
+                    });
                     // Down to the bottom of the nearest object beside the line.
                     let gap = wrap
                         .iter()
@@ -2038,7 +2066,7 @@ fn layout_uncached(
                 brk.map(Some)
             };
             if let Some(brk) = end {
-                let h = row_height(&cur, &styles, &mark_style, spacing);
+                let h = row_height(no_text, &cur, &styles, &mark_style, spacing);
                 lines.push(std::mem::take(&mut cur));
                 line_breaks.push(brk);
                 segs.push(std::mem::take(&mut cur_segs));
@@ -2212,7 +2240,7 @@ fn layout_uncached(
                     .flatten()
             })
             .unwrap_or(align);
-        let mut ext = Extents::default();
+        let mut ext = no_text;
         let mut obj_ascent = 0.0f32;
         let mut obj_descent = 0.0f32;
         let mut frags: Vec<Draft> = Vec::new();

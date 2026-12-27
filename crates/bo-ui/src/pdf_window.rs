@@ -67,6 +67,15 @@ pub trait PdfWindow {
             path.display()
         ));
     }
+    /// The last save in the file is damaged and an earlier state of it opens: ask (then
+    /// [`ReaderRequest::OpenEarlier`]).
+    fn offer_earlier(&mut self, _path: &Path, _password: &str) {
+        self.set_status(bo_pdfread::EARLIER);
+    }
+    /// The document could not be saved.
+    fn not_saved(&mut self, error: &str) {
+        self.set_status(error);
+    }
     /// Text caret in window pixels (for the input method window), when editing text.
     fn caret(&self) -> Option<[f32; 4]> {
         None
@@ -253,6 +262,12 @@ impl PdfWindow for ReaderWindow {
     fn password_needed(&mut self, path: &Path) {
         ReaderWindow::password_needed25(self, path);
     }
+    fn offer_earlier(&mut self, path: &Path, password: &str) {
+        ReaderWindow::offer_earlier(self, path, password);
+    }
+    fn not_saved(&mut self, error: &str) {
+        ReaderWindow::not_saved(self, error);
+    }
     fn set_ids_file(&mut self, file: PathBuf) {
         ReaderWindow::set_ids_file(self, file);
     }
@@ -422,6 +437,12 @@ impl PdfWindow for EditorWindow {
     }
     fn password_needed(&mut self, path: &Path) {
         EditorWindow::password_needed(self, path);
+    }
+    fn offer_earlier(&mut self, path: &Path, password: &str) {
+        self.r.offer_earlier(path, password);
+    }
+    fn not_saved(&mut self, error: &str) {
+        self.r.not_saved(error);
     }
     fn caret(&self) -> Option<[f32; 4]> {
         EditorWindow::caret(self)

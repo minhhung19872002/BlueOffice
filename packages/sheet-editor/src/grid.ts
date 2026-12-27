@@ -20,6 +20,8 @@ export interface Selection {
   anchor: CellPos;
   focus: CellPos;
   active: CellPos;
+  /** Whole columns or rows (chosen by their headers); `focus` is where the grid shows an end. */
+  whole?: 'columns' | 'rows';
 }
 
 export interface Range {
@@ -28,6 +30,43 @@ export interface Range {
   r1: number;
   c1: number;
 }
+
+/** Whole columns or rows `from`..`to`, shown as far as the data (`last`) and the first screens. */
+export function wholeSpan(
+  whole: 'columns' | 'rows',
+  from: number,
+  to: number,
+  last?: { lastRow: number | null; lastCol: number | null },
+): Selection {
+  const row = Math.max(last?.lastRow ?? 0, 999);
+  const col = Math.max(last?.lastCol ?? 0, 25);
+  const [anchor, focus] =
+    whole === 'columns'
+      ? [
+          { row: 0, col: from },
+          { row, col: to },
+        ]
+      : [
+          { row: from, col: 0 },
+          { row: to, col },
+        ];
+  return { anchor, focus, active: anchor, whole };
+}
+
+/** The cells a copy takes: whole columns and rows to their real end. */
+export function copiedRange(s: Selection): Range {
+  const r = rangeOf(s);
+  if (s.whole === 'columns') return { ...r, r0: 0, r1: MAX_ROW };
+  if (s.whole === 'rows') return { ...r, c0: 0, c1: MAX_COL };
+  return r;
+}
+
+/** `s` up to `focus`. */
+export const extendTo = (s: Selection, focus: CellPos): Selection => ({
+  anchor: s.anchor,
+  focus,
+  active: s.active,
+});
 
 export const clampPos = (p: CellPos): CellPos => ({
   row: Math.min(MAX_ROW, Math.max(0, p.row)),

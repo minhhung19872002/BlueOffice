@@ -68,6 +68,7 @@ mod forms11;
 mod function;
 mod image;
 mod interp;
+mod layers36;
 mod layout20;
 mod lexer;
 mod links_edit;
@@ -97,12 +98,14 @@ mod prefetch28_tests;
 mod preflight20;
 #[cfg(test)]
 mod preflight20_tests;
+mod pubkey36;
 mod repair;
 mod sanitize;
 mod security10;
 mod sfnt;
 mod shapes11;
 mod sigappear;
+mod sound36;
 mod source;
 mod stamps12;
 mod store;
@@ -164,6 +167,7 @@ pub use forms11::{
     SignatureInk,
 };
 pub use image::Image;
+pub use layers36::{LayerInfo, LayerStates};
 pub use links_edit::{find_web_addresses, FoundLink};
 pub use markup::{Markup, MarkupKind};
 pub use media_edit::ShapeKind;
@@ -182,13 +186,16 @@ pub use pagetags20::{PageTags, TagItem, BLOCK_TAGS};
 pub use paragraph::{text_blocks, Align, BlockEdit, BlockState, RunStyle, StyleChange, TextBlock};
 pub use paragraph_push::PushMode;
 pub use place33::PagePlace;
+pub use pubkey36::{certificate_password, certificate_secret, Secret};
 pub use sanitize::{ButtonAction, HiddenCounts, HiddenData};
 pub use security10::SecurityInfo;
 pub use shapes11::ShapeStyle;
 pub use sigappear::{picture_rgb, signature_appearance, SignatureLook};
+use sound36::scanned;
+pub use sound36::EARLIER;
 #[cfg(not(target_arch = "wasm32"))]
 pub use source::FileSource;
-pub use source::{Source, LARGE_FILE};
+pub use source::{Parts, Source, LARGE_FILE};
 pub use stamps12::StampLook;
 pub use tape14::TapeLine;
 pub use templates::EmbeddedFile;
@@ -254,6 +261,10 @@ pub struct RenderExtra {
     /// The widget drawn without a background: the check box with the keyboard
     /// ([`FormField::widget_number`], round 31).
     pub plain_widget: Option<(u32, u16)>,
+    /// Device pixels per point the page is drawn at: large pictures come no larger than they
+    /// are shown ([`Page::sharp_to`]). 0 gives them at full size, a negative number leaves
+    /// them out (for the text of the page).
+    pub picture_scale: f32,
 }
 
 /// Parts of a page printed (the reference reader's Print What choices).
@@ -332,6 +343,9 @@ pub struct Page {
     pub list: PageList,
     /// Pictures referenced by the list's `Image` commands.
     pub images: HashMap<String, Arc<Image>>,
+    /// Device pixels per point up to which `images` are good, when some were made smaller
+    /// ([`RenderExtra::picture_scale`]): drawn larger, the page has to be rendered again.
+    pub sharp_to: Option<f32>,
     /// Shown characters in content order.
     pub chars: Vec<TextChar>,
     /// Link areas.
@@ -676,11 +690,13 @@ struct Read {
     pages: Vec<PageInfo>,
     labelled: bool,
     repaired: bool,
+    /// A state before the last save.
+    earlier: bool,
 }
 
 /// Every object of the PDF file `bytes`, which needs no password.
 pub(crate) fn whole_document(bytes: &[u8]) -> Result<Document, String> {
-    let mut doc = PdfDocument::read(bytes.to_vec().into(), "")?.doc;
+    let mut doc = PdfDocument::read(bytes.to_vec().into(), "", false)?.doc;
     // Written to by the callers: the on-demand reader goes.
     let _ = &mut *doc;
     Ok(doc)
@@ -758,13 +774,24 @@ impl PdfDocument {
         fonts: FontManager,
         password: &str,
     ) -> Result<Self, String> {
+        Self::open_state(bytes, fonts, password, false)
+    }
+
+    /// `earlier`: when the last save is damaged, the state before it instead of an error.
+    fn open_state(
+        bytes: Bytes,
+        fonts: FontManager,
+        password: &str,
+        earlier: bool,
+    ) -> Result<Self, String> {
         let Read {
             doc,
             bytes,
             pages,
             labelled,
             repaired,
-        } = Self::read(bytes, password)?;
+            earlier,
+        } = Self::read(bytes, password, earlier)?;
         if pages.is_empty() {
             return Err("the document has no pages".into());
         }
@@ -784,19 +811,15 @@ impl PdfDocument {
             // save writes the whole file.
             edit: edit::EditState::whole_file(repaired),
         };
+        me.edit.recovered = earlier;
         me.hold_rights(password);
         Ok(me)
     }
 
     /// The objects and pages of a file, read on demand where its cross-reference information
     /// allows, through a rebuilt table otherwise.
-    fn read(mut bytes: Bytes, password: &str) -> Result<Read, String> {
-        let start = bytes
-            .window(0, 1028)?
-            .windows(5)
-            .take(1024)
-            .position(|w| w == b"%PDF-")
-            .ok_or("not a PDF file")?;
+    fn read(mut bytes: Bytes, password: &str, earlier: bool) -> Result<Read, String> {
+        let start = sound36::header(&bytes)?;
         // Read objects on demand when the cross-reference information allows (store.rs);
         // damaged files load in full as before.
         let lazy = match store::Document::open_lazy(&bytes, start, password) {
@@ -805,11 +828,15 @@ impl PdfDocument {
             store::Opened::Locked => return Err(crypt::WRONG.into()),
             store::Opened::Whole => None,
         };
-        let scanned = |d: store::Document| {
-            let scan = scan_pages(&d);
-            (!scan.0.is_empty()).then_some((d, scan))
-        };
+        let torn = lazy.as_ref().is_some_and(store::Document::torn);
         let mut found = lazy.and_then(scanned);
+        if torn {
+            // The last save took objects away that are still in the file.
+            let pages = found.as_ref().map_or(0, |f| f.1 .0.len());
+            if let Some(was) = Self::read_earlier(&bytes, start, password, pages, earlier)? {
+                return Ok(was);
+            }
+        }
         let mut repaired = false;
         // What follows is for damaged files, which are read in full.
         if found.is_none() && bytes.whole()?.windows(8).any(|w| w == b"/Encrypt") {
@@ -844,6 +871,8 @@ impl PdfDocument {
         }
         let (doc, (pages, labelled)) = if let Some(found) = found {
             found
+        } else if let Some(was) = Self::read_earlier(&bytes, start, password, 1, earlier)? {
+            return Ok(was);
         } else {
             let d = Self::load_full(&bytes.whole()?[start..], password)?;
             let scan = scan_pages(&d);
@@ -855,7 +884,35 @@ impl PdfDocument {
             pages,
             labelled,
             repaired,
+            earlier: false,
         })
+    }
+
+    /// The state before the damaged last save, when there is one: read if `wanted`, else the
+    /// error that tells of it.
+    fn read_earlier(
+        bytes: &Bytes,
+        start: usize,
+        password: &str,
+        pages: usize,
+        wanted: bool,
+    ) -> Result<Option<Read>, String> {
+        let was = sound36::earlier(bytes, start, password, pages);
+        let Some((bytes, (doc, (pages, labelled)))) = was.and_then(|(b, d)| Some((b, scanned(d)?)))
+        else {
+            return Ok(None);
+        };
+        if !wanted {
+            return Err(EARLIER.into());
+        }
+        Ok(Some(Read {
+            doc,
+            bytes,
+            pages,
+            labelled,
+            repaired: false,
+            earlier: true,
+        }))
     }
 
     /// The whole file through lopdf, decrypted with `password` when it is encrypted.
@@ -993,6 +1050,7 @@ impl PdfDocument {
         } else {
             None
         };
+        self.images.scale = extra.picture_scale;
         let mut shared = Shared {
             doc,
             fonts: &mut self.fonts,
@@ -1185,6 +1243,7 @@ impl PdfDocument {
                 commands: out.commands,
             },
             images: out.images,
+            sharp_to: out.sharp_to,
             chars: out.chars,
             links,
             tags: out.tags,

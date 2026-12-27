@@ -73,6 +73,15 @@ struct Field {
     secret: bool,
 }
 
+impl Drop for Field {
+    fn drop(&mut self) {
+        if self.secret {
+            self.value.fill('\0');
+            std::hint::black_box(&self.value);
+        }
+    }
+}
+
 impl Field {
     /// The first `n` characters as shown.
     fn shown(&self, n: usize) -> String {
@@ -188,6 +197,8 @@ impl Dialog {
         for i in fields {
             if let Some(f) = self.fields.get_mut(*i) {
                 f.secret = true;
+                // Not moved while it is typed: that would leave copies behind.
+                f.value.reserve(256);
             }
         }
         self

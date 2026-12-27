@@ -1781,5 +1781,33 @@ Quy tắc đo được và đã làm (test: `crates/bo-layout/tests/layout18.rs`
     khung; `mongolianVert` xếp cột từ trái sang; khung tự co giãn theo bề rộng, cạnh ở phía neo đứng yên (18 khung).
     Chữ không ngắt dòng (`wrap="none"`) rộng hơn khung thì tràn đều hai bên khi căn giữa, tràn trái khi căn phải.
 
-Còn lại: chữ xếp đứng từng ký tự (`wordArtVert`) trong khung trang chiếu; khung chữ có cạnh gần chữ và một tệp đầu trang của bộ chưa xem; phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); chữ dọc tràn khung; bước thu chữ của bảng chọn cỡ
-khi mở tệp mà ứng dụng đối chiếu không tính lại; một tệp chú thích ở chế độ 14; vài dòng đơn lẻ; tiếng Thái cần từ điển.
+12. **Chữ xếp đứng từng ký tự** (`wordArtVert`, `wordArtVertRtl`): mỗi ký tự một ô, xếp từ trên xuống (1096 ký tự
+    trong 65 khung); cột `wordArtVert` đi từ trái sang; ngoặc, mũi tên và dấu … nằm nghiêng như chữ xoay; chữ Do Thái, Ả Rập theo thứ tự đọc. Dấu 。 và 、 chưa đứng đúng góc ô của chữ dọc.
+13. **Chữ nâng / hạ trên trang chiếu**: ngưỡng kerning (§21.1.2.3.9 `kern`) so với cỡ đầy đủ của chữ, không phải cỡ nhỏ
+    của chỉ số trên / dưới; chữ tự thu thì so với cỡ sau khi thu (395 từ, sai 28 → 4).
+14. **Nét mảnh và nét thường**: phông mảnh cùng họ (Calibri Light trong họ Calibri) được hỏi trước không còn thay cho nét thường.
+15. **Chú thích trong mục nhiều cột** (§17.11, 260 cặp mục ở các chế độ 11, 12, 14, 15): từ chế độ 15 mọi chú thích của trang dùng số
+    cột của mục có chú thích đầu tiên; trước đó mỗi cột có vùng chú thích riêng dưới chân, và mục liền trang có chú thích thì
+    kết thúc trang. Mục kiểu nextColumn chỉ ở lại trang khi số cột bằng nhau.
+16. **Đầu và chân trang**: chữ thân trang tránh cả vật của đầu / chân trang (48 ca × 3 chế độ). Trang trống chèn trước mục trang
+    lẻ / chẵn không có đầu và chân trang. Đoạn trống chỉ mang dấu ngắt mục không mở trang mới.
+17. **Hàng cao cố định và ô gộp ở cuối trang**: chữ thừa của hàng `exact` bị cắt; ô gộp dọc có đường đóng ở cuối trang.
+18. **Dòng có dấu đầu dòng bằng ảnh** cao theo phông của chữ, không theo phông của cấp danh sách.
+19. **Nhiều vật cạnh nhau** (§20.4.3.7 `largest`, 32 cặp × 2 chế độ): từ chế độ 15 bên rộng hơn tính trên cả dòng, trước đó tính trên
+    khoảng mà vật khác chừa lại. Dòng bị vật trên-và-dưới đẩy xuống được ngắt theo chỗ mới, không theo chỗ cũ.
+20. **Phông Đông Á mặc định của tệp** (§17.7.5.1 docDefaults, §17.8.3.2 charset, 47 tệp): khi đó không phải phông chủ đề, không phải
+    phông Đông Á quen tên và bảng phông không ghi bộ ký tự Đông Á, thì không có khoảng cách ở mục 6 và không treo dấu câu.
+    Kiểu đoạn và phông của run không ảnh hưởng.
+21. **Chữ dọc trong khung và ô** (84 khung về bước cột; 54 khung và 30 ô mỗi chế độ về chỗ đặt): chiều cao của phông tăng 1,63 % cỡ
+    chữ ở mỗi phía, giãn dòng theo hệ số nhân cả phần này; dòng cao cố định, cao tối thiểu và khoảng cách đoạn không đổi. Khi
+    cột không vừa: từ chế độ 15 luôn thấy từ cột đầu, trước đó giữ theo neo (giữa hoặc cuối).
+22. **Khung nhiều cột trên trang chiếu** (§21.1.2.1.1 numCol, 22 đoạn văn × 16 chiều cao): chữ vừa thì lấp đầy từng cột; chữ quá
+    dài cho mọi cột thì chia đều, tức lấy chiều cao cột nhỏ nhất để vừa số cột.
+23. **Chữ tự thu khi tràn khung** (§21.1.2.1.3 normAutofit): trang chiếu chỉ hiện tỉ lệ đã lưu trong tệp; tệp không có tỉ lệ thì chữ
+    hiện đủ cỡ và có thể tràn khung. Tỉ lệ được tính và ghi vào tệp khi sửa chữ, định dạng hoặc kích thước khung, trong cùng bước
+    hoàn tác. Tệp chuyển từ định dạng khác (.odp, .ppt) được ghi tỉ lệ ngay khi mở.
+24. **Phương trình trên trang chiếu** ([MS-ODRAWXML] a14:m, 144 dòng, 14–48 pt): dòng cao ít nhất như dòng chữ cùng cỡ (0,973 trên và
+    0,227 dưới đường gốc); phân số và phần cao hơn được chừa thêm khoảng 0,15 cỡ chữ ở trên. Căn thức còn lệch tới 0,07 cỡ chữ.
+
+Còn lại: vật trên-và-dưới trong đầu trang chưa đẩy chữ của chính đầu trang ở chế độ 15; ảnh trong hàng cao cố định chưa bị cắt;
+phông thay thế khi phông Đông Á thiếu chữ (dòng cao khác); một mục hai cột ở chế độ 15 không được chia đều; vài dòng đơn lẻ; tiếng Thái cần từ điển.

@@ -311,3 +311,27 @@ fn pane_layouts_from_the_gear_menu() {
     assert!(w.pivot_gear_command("az"));
     assert_eq!(info(&mut w)["options"]["fieldListSortAscending"], true);
 }
+
+#[test]
+fn the_button_of_an_item_collapses_it() {
+    let mut w = book(1);
+    // Region above Date: every region has a button.
+    assert!(w.pivot_update_settings(&json!({ "rows": [1, 0] })));
+    let at = first_item(&mut w);
+    let before = column(&w, 0).len();
+    let b = w.view().cell_box(at.0, at.1).expect("cell");
+    let point = w.scale * w.view().zoom() * 96.0 / 72.0;
+    let (x, y) = (b[0] + 7.0 * point, f32::midpoint(b[1], b[3]));
+    assert_eq!(w.drill_button_at(x, y), Some(at));
+    assert_eq!(w.drill_button_at(b[2] - 2.0, y), None);
+    let below = w.view().cell_box(at.0 + 1, at.1).expect("cell");
+    assert_eq!(
+        w.drill_button_at(x, f32::midpoint(below[1], below[3])),
+        None,
+        "an innermost item has none"
+    );
+    assert!(w.drill_press(at), "{}", w.status);
+    assert!(column(&w, 0).len() < before);
+    assert!(w.drill_press(at));
+    assert_eq!(column(&w, 0).len(), before);
+}

@@ -578,7 +578,9 @@ impl Engine {
                 Some(spec) => {
                     let pptx = bo_pptx::build::build_pptx(&spec)
                         .map_err(|e| EngineError::Format(e.to_string()))?;
-                    self.open_pptx(&pptx, &deck_name)?;
+                    let mut pres = bo_pptx::read_pptx(&pptx)?;
+                    slide_edit::fit::store_missing(&mut pres, &mut self.fonts);
+                    self.load_presentation(pres, &deck_name)?;
                 }
             }
             self.macros = macros;
@@ -599,9 +601,7 @@ impl Engine {
         let doc = if is_zip && bo_odf::detect_mimetype(bytes).as_deref() == Some(bo_odf::MIME_ODT) {
             bo_odf::read_odt(bytes).map_err(|e| EngineError::Format(e.to_string()))?
         } else if is_zip {
-            let mut d = bo_docx::read_docx(bytes)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            bo_docx::read_docx(bytes)?
         } else if bytes.starts_with(CFB_SIGNATURE) {
             match bo_binary::detect(bytes) {
                 Some(bo_binary::LegacyKind::Doc) => {
@@ -614,9 +614,7 @@ impl Engine {
             pdf_import::read_pdf(bytes)?
         } else if let Some(kind) = web_formats::detect(bytes, name) {
             // HTML and MHTML (CORE-FMT-003): scripts are dropped, nothing is fetched.
-            let mut d = web_formats::read_web_document(bytes, kind)?;
-            media::convert_media(&mut d, &mut self.fonts);
-            d
+            web_formats::read_web_document(bytes, kind)?
         } else if lower.ends_with(".txt")
             || lower.ends_with(".md")
             || std::str::from_utf8(bytes).is_ok()
@@ -633,7 +631,7 @@ impl Engine {
             Some((_, "xml")) if from_flat => with_ext(name, "docx"),
             _ => name.to_owned(),
         };
-        self.load(doc, &name)?;
+        self.load_file(doc, &name)?;
         // Pictures of signed signature lines (CORE-SIGLINE-001).
         self.register_signature_images();
         // Fields read the document properties (§17.16.5: AUTHOR, TITLE, SAVEDATE, …).
@@ -678,6 +676,13 @@ impl Engine {
         self.save_password = password.filter(|p| !p.is_empty()).map(str::to_owned);
     }
 
+    /// Load a document read from a file: its pictures of kinds that are not drawn as they are
+    /// (metafiles, TIFF, …) are converted first.
+    pub fn load_file(&mut self, mut doc: Document, name: &str) -> Result<DocInfo> {
+        media::convert_media(&mut doc, &mut self.fonts);
+        self.load(doc, name)
+    }
+
     /// Load an in-memory document model.
     pub fn load(&mut self, doc: Document, name: &str) -> Result<DocInfo> {
         let opts = self.options();
@@ -705,6 +710,7 @@ impl Engine {
         self.saving = None;
         let mut session = bo_edit::Session::new(doc);
         session.take_changes();
+        session.set_clip_key(&clip_key());
         if let Some(a) = &self.author {
             session.set_author(a);
         }
@@ -1572,6 +1578,18 @@ impl Engine {
             _ => Ok(bytes),
         }
     }
+}
+
+/// A random key for the copies made in a document that is opened (`Session::set_clip_key`).
+fn clip_key() -> String {
+    static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut b = [0u8; 16];
+    if bo_crypto::os_random(&mut b).is_err() {
+        // Different at least among the documents of this process.
+        let n = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return format!("n{n}");
+    }
+    format!("{:032x}", u128::from_be_bytes(b))
 }
 
 /// `name` with its extension replaced by `ext`.

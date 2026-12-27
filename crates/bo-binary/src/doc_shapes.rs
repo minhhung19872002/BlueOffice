@@ -947,7 +947,7 @@ fn paragraphs(blocks: &[Block], each: &mut dyn FnMut(&Paragraph)) {
                     paragraphs(&c.blocks, each);
                 }
             }
-            _ => {}
+            Block::Opaque(_) => {}
         }
     }
 }

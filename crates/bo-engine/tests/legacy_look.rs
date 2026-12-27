@@ -876,14 +876,8 @@ fn what_is_not_read_is_told() {
     for ext in ["xls", "xlsb"] {
         let e = opened(&format!("parts.{ext}"));
         assert_eq!(e.info().unwrap().lost, NOTHING, "{ext}");
-        // A pivot table is kept from one of them.
         let mut e = opened(&format!("lost.{ext}"));
-        let lost: &[&str] = if ext == "xls" {
-            &["pivotTables"]
-        } else {
-            &NOTHING
-        };
-        assert_eq!(e.info().unwrap().lost, lost, "{ext}");
+        assert_eq!(e.info().unwrap().lost, NOTHING, "{ext}");
         // The next workbook starts anew.
         e.new_workbook("new.xlsx").unwrap();
         assert_eq!(e.info().unwrap().lost, NOTHING);

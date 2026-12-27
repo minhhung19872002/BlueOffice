@@ -915,14 +915,20 @@ mod tests {
     #[test]
     fn a_doc_file_tells_what_is_missing_and_stays_editable() {
         let mut engine = bo_engine::Engine::with_bundled_fonts();
-        let bytes = include_bytes!("../../bo-binary/tests/data/doc-shapes.doc");
-        engine.open(bytes, "a.doc").expect("open");
+        // The storage of its objects has another name: they are not found.
+        let mut bytes = include_bytes!("../../bo-binary/tests/data/doc-objects.doc").to_vec();
+        let name: Vec<u8> = "ObjectPool".bytes().flat_map(|b| [b, 0]).collect();
+        let at = (bytes.windows(name.len()))
+            .position(|w| w == name)
+            .expect("the storage");
+        bytes[at + name.len() - 2] = b'k';
+        engine.open(&bytes, "a.doc").expect("open");
         let mut w = DocWindow::new(DocView::new(engine).expect("view"), "en-US", "a.doc");
         let m = Fixed;
         let (width, height) = (1200.0, 800.0);
         w.handle(Input::Resize { width, height }, &m);
         assert!(w.chrome_bottom() > w.ribbon.bottom() + 20.0);
-        assert!(w.r21_lost_text().contains("shapes"));
+        assert!(w.r21_lost_text().contains("objects"));
         w.handle(Input::Text("abc".into()), &m);
         assert!(w.view.modified());
         let r = w.r21.enable_rect;

@@ -2217,9 +2217,6 @@ impl crate::Engine {
         );
         let mut targets = None;
         let mut field_prompts = None;
-        let mut toc_state = None;
-        let mut note_setup = None;
-        let mut captions = None;
         let mut new_note = None;
         let mut corrected = None;
         {
@@ -2386,6 +2383,9 @@ impl crate::Engine {
                     | Command::CloseTextBox
                     | Command::StyleList
                     | Command::Design
+                    | Command::TocState
+                    | Command::CaptionState
+                    | Command::NoteSetup
                     | Command::SetPageColor { .. }
                     | Command::SetPageFill { .. }
                     | Command::SetPageBorders { .. }
@@ -3086,7 +3086,6 @@ impl crate::Engine {
                     Command::InsertToc(toc) => {
                         extra.1 = Some(s.insert_toc_with(&toc, &mut pages_of)?);
                     }
-                    Command::TocState => toc_state = Some(Box::new(s.toc_state())),
                     Command::UpdateToc { pages } => {
                         let n = s.update_toc(pages, &mut pages_of)?;
                         extra.1 =
@@ -3135,8 +3134,6 @@ impl crate::Engine {
                     Command::InsertCaptionWith(spec) => {
                         s.insert_caption_with(&spec)?;
                     }
-                    Command::CaptionState => captions = Some(s.caption_seqs()),
-                    Command::NoteSetup => note_setup = Some(Box::new(s.note_setup())),
                     Command::CrossReferenceTargets => targets = Some(s.ref_targets()),
                     Command::InsertCrossReference { target, page } => {
                         s.insert_cross_reference(&target, page, &mut pages_of)?;
@@ -3288,9 +3285,6 @@ impl crate::Engine {
         }
         r.targets = targets;
         r.field_prompts = field_prompts;
-        r.toc = toc_state;
-        r.note_setup = note_setup;
-        r.captions = captions;
         r.corrected = corrected;
         if note_cmd {
             r.notes = self.session.as_ref().map(bo_edit::Session::notes);

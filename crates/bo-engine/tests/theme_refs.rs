@@ -28,10 +28,10 @@ fn themed() -> Engine {
         r#"{"cmd":"insertText","text":"Màu chủ đề"}"#,
         r#"{"cmd":"selectAll"}"#,
         r#"{"cmd":"formatText","format":{"kind":"color","hex":"1F6FB2@accent1"}}"#,
-        r#"{"cmd":"formatText","format":{"kind":"advanced","patch":{"underline":"single","underlineColor":"2BA3A0@accent2","shading":"FCECD8@accent3+33"}}}"#,
+        r#"{"cmd":"formatText","format":{"kind":"advanced","patch":{"underline":"single","underlineColor":"2BA3A0@accent2","shading":"FCEDD9@accent3+33"}}}"#,
         r#"{"cmd":"formatParagraph","format":{"kind":"shading","hex":"F2F2F2@background1-F2"}}"#,
         r#"{"cmd":"formatParagraph","format":{"kind":"setBorders","bottom":{"style":"single","size":8,"color":"1F6FB2@accent1"}}}"#,
-        r#"{"cmd":"setPageColor","color":"D0E3F4@accent1+33"}"#,
+        r#"{"cmd":"setPageColor","color":"CBE2F6@accent1+33"}"#,
     ] {
         cmd(&mut e, c);
     }
@@ -49,7 +49,7 @@ fn themed_colours_are_references_in_the_file() {
         r#"w:themeFill="accent3" w:themeFillTint="33"/>"#,
         r#"w:fill="F2F2F2" w:themeFill="background1" w:themeFillShade="F2"/>"#,
         r#"w:color="1F6FB2" w:themeColor="accent1"/>"#,
-        r#"<w:background w:color="D0E3F4" w:themeColor="accent1" w:themeTint="33"/>"#,
+        r#"<w:background w:color="CBE2F6" w:themeColor="accent1" w:themeTint="33"/>"#,
     ] {
         assert!(xml.contains(want), "{want}\n{xml}");
     }

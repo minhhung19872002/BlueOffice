@@ -191,6 +191,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
             slide.master.and_then(|m| deck.masters.get(m)),
         );
         out.slides.push(SlideSpec {
+            id: None,
             comments: crate::legacy_comments::threads(&slide.comments, &mut out.authors),
             layout: layout_for(&shapes),
             shapes,

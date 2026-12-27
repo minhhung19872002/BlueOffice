@@ -44,8 +44,7 @@ fn turn(w: &mut dyn PdfWindow) {
 fn turned(path: &Path) -> u16 {
     let bytes = fs::read(path).expect("there");
     let doc = PdfDocument::open(bytes, bo_pdfread::standard_fonts()).expect("opens");
-    let turn = doc.page_info(0).expect("page").rotate;
-    u16::try_from(turn).expect("angle")
+    doc.page_info(0).expect("page").rotate
 }
 
 /// An edit and Save reach the file.

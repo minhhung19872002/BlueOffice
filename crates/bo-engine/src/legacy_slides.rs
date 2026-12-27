@@ -64,6 +64,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                         && s.table.is_none()
                         && s.math.is_none())
             });
+            let chart = s.chart.as_ref().and_then(legacy_odp::chart_spec);
             let paint = |p: &bo_odf::Paint| match p {
                 bo_odf::Paint::Inherit => None,
                 bo_odf::Paint::None => Some(Paint::None),
@@ -127,7 +128,10 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 rot: s.rotation,
                 flip_h: s.flip_h,
                 flip_v: s.flip_v,
-                geometry: known_preset(&s.geometry),
+                geometry: match &*s.geometry {
+                    "chart" if chart.is_none() => "rect".to_owned(),
+                    name => known_preset(name),
+                },
                 adjust: s.adjust.clone(),
                 fill,
                 line,
@@ -153,6 +157,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                     .image
                     .as_ref()
                     .filter(|_| s.math.is_none() || legacy_odp::equation(s).is_none())
+                    .filter(|_| chart.is_none())
                     .map(|(data, ext)| Picture {
                         data: data.clone(),
                         ext: ext.clone(),
@@ -178,7 +183,7 @@ pub(crate) fn odp_deck(deck: &bo_odf::OdpDeck) -> DeckSpec {
                 insets: s.insets,
                 no_wrap: s.no_wrap,
                 crop: s.crop,
-                chart: s.chart.as_ref().and_then(legacy_odp::chart_spec),
+                chart,
                 ..ShapeSpec::default()
             });
         }
@@ -1571,6 +1576,11 @@ fn odp_shape(f: &bo_pptx::FlatShape) -> bo_odf::OdpShape {
         insets: f.insets,
         no_wrap: f.no_wrap,
         crop: f.crop,
+        chart: f.chart.as_ref().and_then(|c| {
+            #[allow(clippy::cast_precision_loss)]
+            let size = (f.cx as f64 / 12_700.0, f.cy as f64 / 12_700.0);
+            crate::odf_chart::to_odf(&c.0, size, &c.1)
+        }),
         ..bo_odf::OdpShape::default()
     }
 }

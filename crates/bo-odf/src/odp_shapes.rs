@@ -2193,6 +2193,9 @@ impl Ctx<'_> {
                 } else if let Some(c) = e.child(DRAW, "object").and_then(|o| self.chart(o)) {
                     s.geometry = "chart".into();
                     s.chart = Some(c);
+                    // What it looks like, for a kind the reader has no chart for.
+                    let href = e.child(DRAW, "image").and_then(|i| i.attr(XLINK, "href"));
+                    s.image = href.and_then(|h| self.picture(h));
                 } else if let Some(m) = e.child(DRAW, "object").and_then(|o| self.formula(o)) {
                     s.math = Some(m);
                 } else if let Some(img) = e.child(DRAW, "image") {

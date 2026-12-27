@@ -843,6 +843,7 @@ fn write_paragraphs(out: &mut String, styles: &mut Styles, paras: &[OdpParagraph
 struct Pictures {
     files: Vec<(String, &'static str, Vec<u8>)>,
     formulas: usize,
+    charts: usize,
 }
 
 impl Pictures {
@@ -869,11 +870,23 @@ impl Pictures {
         const MIME: &str = "application/vnd.oasis.opendocument.formula";
         self.formulas += 1;
         let dir = format!("Formula {}", self.formulas);
-        self.files.push((format!("{dir}/"), MIME, Vec::new()));
+        self.add_object(dir, MIME, mathml)
+    }
+
+    /// A chart as an object of the package (§11); its folder.
+    fn add_chart(&mut self, c: &crate::OdpChart) -> String {
+        self.charts += 1;
+        let dir = format!("Chart {}", self.charts);
+        let xml = crate::ods_chart::own_chart_xml(c);
+        self.add_object(dir, crate::ods_chart::MIME_CHART, &xml)
+    }
+
+    fn add_object(&mut self, dir: String, mime: &'static str, content: &str) -> String {
+        self.files.push((format!("{dir}/"), mime, Vec::new()));
         self.files.push((
             format!("{dir}/content.xml"),
             "text/xml",
-            mathml.as_bytes().to_vec(),
+            content.as_bytes().to_vec(),
         ));
         dir
     }
@@ -1085,11 +1098,12 @@ fn write_drawing(
     let place = position(s);
     if let Some((data, ext)) = &s.image {
         let path = pics.add(data, ext);
-        // §10.4.6 draw:object: the formula, the image after it for who does not know it.
-        let object = s.math.as_deref().map_or_else(String::new, |m| {
+        // §10.4.6 draw:object: the formula or chart, the image after it for who does not know it.
+        let object = (s.math.as_deref().map(|m| pics.add_formula(m)))
+            .or_else(|| s.chart.as_ref().map(|c| pics.add_chart(c)));
+        let object = object.map_or_else(String::new, |dir| {
             format!(
-                r#"<draw:object xlink:href="./{}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#,
-                pics.add_formula(m)
+                r#"<draw:object xlink:href="./{dir}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#
             )
         });
         // §10.4.7 draw:plugin plays the clip; the image after it is the poster other

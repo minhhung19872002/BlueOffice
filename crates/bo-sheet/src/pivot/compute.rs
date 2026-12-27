@@ -1517,20 +1517,18 @@ impl<'a> Engine<'a> {
                 RowKind::Group
             };
             if level + 1 == m {
-                if !below {
-                    out.push(line(RowKind::Data, true));
-                } else {
+                if below {
                     // Compact and outline form: the item line, then the value names below it.
                     if !tabular {
                         out.push(line(RowKind::Data, false));
                     }
                     self.emit_rows(path, key, value, out);
+                } else {
+                    out.push(line(RowKind::Data, true));
                 }
             } else if self.closed(f, x) {
                 // The item's own line with the values of all below it, whatever its subtotals.
-                if !below {
-                    out.push(line(group, true));
-                } else {
+                if below {
                     if !tabular {
                         out.push(line(group, false));
                     }
@@ -1544,6 +1542,8 @@ impl<'a> Engine<'a> {
                             ..line(RowKind::Data, true)
                         });
                     }
+                } else {
+                    out.push(line(group, true));
                 }
             } else {
                 // Totals of several value fields follow the group in every form.
@@ -1925,12 +1925,11 @@ impl<'a> Engine<'a> {
             };
             let item = |out: &mut Layout, l: usize| {
                 let x = line.path[l];
-                match field_at(l) {
-                    Some(f) => label(out, l, self.label(f, x), Some(f)),
-                    None => {
-                        let name = names.get(x as usize).cloned().unwrap_or_default();
-                        label(out, l, CellValue::Text(name), None);
-                    }
+                if let Some(f) = field_at(l) {
+                    label(out, l, self.label(f, x), Some(f));
+                } else {
+                    let name = names.get(x as usize).cloned().unwrap_or_default();
+                    label(out, l, CellValue::Text(name), None);
                 }
             };
             match line.kind {
@@ -1982,10 +1981,10 @@ impl<'a> Engine<'a> {
                         }
                         _ => item(&mut out, level),
                     }
-                    if line.kind != RowKind::Data {
-                        out.bold_rows.push(row);
-                    } else {
+                    if line.kind == RowKind::Data {
                         prev_data = Some(line.path.clone());
+                    } else {
+                        out.bold_rows.push(row);
                     }
                 }
             }

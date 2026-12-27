@@ -219,7 +219,7 @@ impl SheetEngine {
 
     /// Puts copies on the sheet, each where its place says.
     pub(super) fn put_copies(&mut self, sheet: usize, copies: &[Copied]) -> Result<()> {
-        self.add_copies(sheet, copies, [0.0, 0.0], false)
+        self.add_copies(sheet, copies, [0.0, 0.0], false, None)
             .map(|_| ())
     }
 

@@ -76,11 +76,11 @@ mod preview_cmd;
 mod print;
 mod print_cmd;
 mod print_job;
-mod recovery;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
 mod quick_pivot;
+mod recovery;
 #[cfg(test)]
 mod rich_edit_tests;
 #[cfg(test)]

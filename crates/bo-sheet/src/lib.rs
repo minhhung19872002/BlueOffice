@@ -51,10 +51,10 @@ pub mod ops;
 pub mod outline;
 pub mod own_view;
 pub mod pivot;
-pub mod render;
-pub mod rich;
 #[cfg(test)]
 mod print_tests;
+pub mod render;
+pub mod rich;
 #[cfg(test)]
 mod rich_tests;
 pub mod rowcol;

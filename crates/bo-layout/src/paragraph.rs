@@ -100,7 +100,7 @@ pub(crate) const MIN_SEGMENT: f32 = 18.0;
 fn segments(zones: &[WrapZone], x0: f32, x1: f32, y: f32, h: f32) -> Vec<(f32, f32)> {
     let mut segs = vec![(x0, x1)];
     for z in zones {
-        if y >= z.bottom || y + h <= z.top {
+        if y >= z.bottom || y + h <= z.top + 0.05 {
             continue;
         }
         let (zl, zr) = match &z.outline {
@@ -544,6 +544,8 @@ struct Piece {
     /// Object depth below the baseline (equations).
     obj_d: f32,
     note: Option<NoteKey>,
+    /// Part of `width` that keeps East Asian and other text apart ([`space_scripts`]).
+    auto: f32,
     /// Bidirectional embedding level (UAX #9; odd = right to left).
     level: u8,
     /// Font slot (§17.3.2.26) of its characters: what they are on a character grid.
@@ -573,6 +575,7 @@ impl Piece {
             obj_h: self.obj_h,
             obj_d: self.obj_d,
             note: self.note,
+            auto: self.auto,
             level: self.level,
             slot: self.slot,
         }
@@ -658,6 +661,9 @@ fn hash_inputs(inp: &ParaInput<'_>) -> u64 {
     }
     inp.props.hash(&mut h);
     inp.label.hash(&mut h);
+    if let Some(n) = inp.props.num.filter(|_| inp.label.is_some()) {
+        crate::style::label_picture(inp.doc, n, 12.0).hash(&mut h);
+    }
     inp.width.to_bits().hash(&mut h);
     inp.char_grid.bits().hash(&mut h);
     inp.default_tab.to_bits().hash(&mut h);
@@ -967,7 +973,8 @@ fn label_pieces(
     styles: &[RunStyle],
     fonts: &mut FontManager,
 ) -> Vec<Piece> {
-    let Some(levels) = bidi_levels(label, rtl, &[]) else {
+    let own = [0..if rtl { label.len() } else { 0 }];
+    let Some(levels) = bidi_levels(label, rtl, &own) else {
         return text_pieces(label, &[], style, styles, fonts, true);
     };
     let mut out = Vec::new();
@@ -1427,8 +1434,22 @@ fn layout_uncached(
                 // hidden object (§20.4.2.5 docPr), which leaves its place to the text
                 // (measured: the text flows as without it).
                 if !styles[style].hidden && !img.is_hidden() {
+                    let mut img = (**img).clone();
+                    // Text wraps around a box at the size its text gives it.
+                    let fitted = img
+                        .shape
+                        .as_ref()
+                        .and_then(|s| s.style.as_ref())
+                        .is_some_and(|s| s.auto_fit);
+                    if let (true, Some(PageItem::Shape { h, .. })) =
+                        (fitted, drawing.as_ref().and_then(|d| d.items.first()))
+                    {
+                        if (h - img.height.to_pt()).abs() > 0.01 {
+                            img.height = bo_model::Emu::from_pt(*h);
+                        }
+                    }
                     floats.push(Float {
-                        img: (**img).clone(),
+                        img,
                         drawing,
                         para: None,
                     });
@@ -1549,9 +1570,22 @@ fn layout_uncached(
         let mut lstyle =
             run_style(doc, fonts, &lrp.inherit(&base_run)).ok_or(LayoutError::NoFonts)?;
         lstyle.label = true;
+        let picture = props
+            .num
+            .and_then(|n| crate::style::label_picture(doc, n, lstyle.size));
         let si = push_style(&mut styles, lstyle);
         let mut pieces = Vec::new();
-        if !label.is_empty() {
+        if let Some(img) = picture {
+            pieces.push(Piece {
+                kind: Kind::Object,
+                text: "\u{FFFC}".into(),
+                width: img.width.to_pt(),
+                obj_h: img.height.to_pt(),
+                image: Some(Box::new(img)),
+                level: u8::from(rtl),
+                ..special_piece(Kind::Tab, si, &styles, 0, true)
+            });
+        } else if !label.is_empty() {
             pieces.extend(label_pieces(label, rtl, si, &styles, fonts));
         }
         match suffix.as_str() {
@@ -1620,6 +1654,13 @@ fn layout_uncached(
             }
         }
         prev = idx;
+    }
+
+    // U+3000 and above start with these bytes.
+    if snap.is_none() && index_text.bytes().any(|b| b >= 0xE3) {
+        let on = |v: Option<bool>| v.unwrap_or(true);
+        let kinds = (on(props.auto_space_de), on(props.auto_space_dn));
+        space_scripts(&mut words, kinds, &styles, fonts);
     }
 
     // A display equation takes a line of its own: virtual line breaks end the text before it and the
@@ -1788,7 +1829,13 @@ fn layout_uncached(
                     right: x1,
                     modern: doc.modern_layout(),
                 };
-                row = indented_segments(wrap, &ind, inp.width, y, h);
+                // From compatibility mode 15 on, the extra room of multiple line spacing
+                // (§17.3.1.33) may lie over an object (measured, layout round 18).
+                let inked = match spacing {
+                    LineSpacing::Auto(m) if ind.modern && m > 240 => h * 240.0 / m as f32,
+                    _ => h,
+                };
+                row = indented_segments(wrap, &ind, inp.width, y, inked);
                 cur_segs = vec![(0, row[0].0, row[0].1)];
             }
             let seg = cur_segs.len() - 1;
@@ -2187,6 +2234,13 @@ fn layout_uncached(
                 pieces.len()
             };
             let mut extra = 0.0f32;
+            // A line kept by narrowing the space between scripts (see `squeeze_room`).
+            let auto: f32 = pieces.iter().map(|p| p.auto).sum();
+            let tighten = if squeezed && auto > 0.0 && space_count == 0 {
+                (slack / auto).max(-1.0)
+            } else {
+                0.0
+            };
             // UAX #9: the pieces in visual order, `x0` / `x_next` from their widths.
             let visual = levels.as_ref().map(|_| {
                 let lv: Vec<u8> = pieces.iter().map(|p| p.level).collect();
@@ -2288,6 +2342,7 @@ fn layout_uncached(
                 if stretch_here {
                     extra += per_space * p.text.chars().count() as f32;
                 }
+                extra += tighten * p.auto;
                 if let Some(h) = st.highlight.filter(|_| !trailing) {
                     highlights.push((x0, gx, h, st.shade));
                 }
@@ -2576,6 +2631,7 @@ fn hyphen_piece(p: &Piece, styles: &[RunStyle], fonts: &mut FontManager) -> Piec
         image: None,
         drawing: None,
         note: None,
+        auto: 0.0,
         ..p.clone_shallow()
     }
 }
@@ -2816,6 +2872,7 @@ fn fit_split(word: &Word, room: f32, force: bool) -> Option<(Word, Word)> {
                 .collect(),
             width: head_w,
             offsets: p.offsets[..=ci].to_vec(),
+            auto: 0.0,
             ..p.clone_shallow()
         });
         let mut tail = vec![Piece {
@@ -3229,7 +3286,7 @@ fn position(pieces: &[Piece], start_x: f32, t: &TabCtx<'_>) -> (Vec<f32>, f32) {
             Kind::Space => x += p.width,
             Kind::Text | Kind::Object => {
                 x += p.width;
-                ink = ink.max(x);
+                ink = ink.max(x - p.auto);
             }
         }
     }
@@ -3449,13 +3506,126 @@ fn is_inner_space(pieces: &[Piece], i: usize) -> bool {
 /// Round 14 (`jc-*`: Times New Roman, Arial, Calibri 10–14 pt, 4 455 breaks): c in
 /// [0.49994, 0.5003) for every font and size, so c = ½; widths are those of the nominal
 /// size (the PDF export draws at sizes rounded to 1/600 in, which do not fit the breaks).
+///
+/// Round 18: the space between East Asian and other text gives up half of itself, the one
+/// after the line's last character too, which is not part of the line (measured: 8 lines
+/// at 57 widths).
 fn squeeze_room(pieces: &[Piece], last: f32) -> f32 {
     const C: f32 = 0.5;
+    let auto = pieces.iter().map(|p| p.auto).sum::<f32>() * 0.5;
     let (n, spaces) = inner_spaces(pieces);
     if n < 1.0 {
-        return 0.0;
+        return auto;
     }
-    (spaces * 0.25).min(C * last * n / ((n - 1.0) + C * n))
+    auto + (spaces * 0.25).min(C * last * n / ((n - 1.0) + C * n))
+}
+
+/// Script a character counts as for the space between East Asian and other text
+/// (§17.3.1.2 autoSpaceDE, §17.3.1.3 autoSpaceDN).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Script {
+    EastAsian,
+    Letter,
+    Digit,
+    Other,
+}
+
+/// Measured (layout round 18, 76 pairs in five fonts): Han, kana, hangul and bopomofo letters
+/// against Latin, Greek and Cyrillic letters and digits. Signs, the length mark, the
+/// iteration mark and full- and half-width forms take no space.
+fn script_of(c: char) -> Script {
+    match c {
+        '0'..='9' => Script::Digit,
+        'a'..='z' | 'A'..='Z' => Script::Letter,
+        '\u{3041}'..='\u{3096}'
+        | '\u{30A1}'..='\u{30FA}'
+        | '\u{3105}'..='\u{312F}'
+        | '\u{3131}'..='\u{318E}'
+        | '\u{31F0}'..='\u{31FF}'
+        | '\u{3400}'..='\u{4DBF}'
+        | '\u{4E00}'..='\u{9FFF}'
+        | '\u{AC00}'..='\u{D7A3}'
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{20000}'..='\u{3FFFF}' => Script::EastAsian,
+        '\u{00C0}'..='\u{052F}' | '\u{1E00}'..='\u{1FFF}' if c.is_alphabetic() => Script::Letter,
+        _ => Script::Other,
+    }
+}
+
+/// `range` of `text` cut where East Asian text meets letters or digits.
+fn split_scripts(
+    text: &str,
+    range: std::ops::Range<usize>,
+) -> impl Iterator<Item = std::ops::Range<usize>> {
+    let part = &text[range.clone()];
+    let mut cuts = vec![range.start];
+    if part.bytes().any(|b| b >= 0xE3) {
+        let mut before = Script::Other;
+        for (i, c) in part.char_indices() {
+            if is_combining(c) {
+                continue;
+            }
+            let now = script_of(c);
+            let meet = (before == Script::EastAsian) != (now == Script::EastAsian);
+            if meet && before != Script::Other && now != Script::Other {
+                cuts.push(range.start + i);
+            }
+            before = now;
+        }
+    }
+    let ends: Vec<usize> = cuts.iter().skip(1).copied().chain([range.end]).collect();
+    cuts.into_iter().zip(ends).map(|(a, b)| a..b)
+}
+
+/// Keeps East Asian text and the letters (`kinds.0`, §17.3.1.2 autoSpaceDE) and digits
+/// (`kinds.1`, §17.3.1.3 autoSpaceDN) next to it apart.
+///
+/// Measured (layout round 18, five fonts at 8 to 20 pt): an East Asian character is
+/// followed by a quarter of its size, another by half the mean character width of its font
+/// (`OS/2.xAvgCharWidth`), in an East Asian font by a quarter of its size as well.
+fn space_scripts(
+    words: &mut [Word],
+    kinds: (bool, bool),
+    styles: &[RunStyle],
+    fonts: &FontManager,
+) {
+    let mut before: Option<(usize, usize, Script)> = None;
+    for w in 0..words.len() {
+        for i in 0..words[w].pieces.len() {
+            let p = &words[w].pieces[i];
+            if p.kind != Kind::Text || p.virtual_ || p.image.is_some() {
+                before = None;
+                continue;
+            }
+            let mut chars = p.text.chars().filter(|c| !is_combining(*c));
+            let first = chars.next().map_or(Script::Other, script_of);
+            let last = chars.next_back().map_or(first, script_of);
+            if let Some((bw, bi, script)) = before {
+                let other = match (script, first) {
+                    (Script::EastAsian, s) | (s, Script::EastAsian) => s,
+                    _ => Script::Other,
+                };
+                let apart = match other {
+                    Script::Letter => kinds.0,
+                    Script::Digit => kinds.1,
+                    _ => false,
+                };
+                if apart {
+                    let b = &mut words[bw].pieces[bi];
+                    let st = &styles[b.style];
+                    let info = fonts.info(b.face);
+                    let em = if script == Script::EastAsian || info.east_asian {
+                        0.25
+                    } else {
+                        f32::from(info.avg_width) / f32::from(info.units_per_em) / 2.0
+                    };
+                    b.auto = em * st.size;
+                    b.width += b.auto;
+                }
+            }
+            before = Some((w, i, last));
+        }
+    }
 }
 
 /// Number and total width of the spaces a justified line may narrow.
@@ -3482,6 +3652,7 @@ fn special_piece(kind: Kind, style: usize, styles: &[RunStyle], at: u32, virtual
         obj_h: 0.0,
         obj_d: 0.0,
         note: None,
+        auto: 0.0,
     }
 }
 
@@ -3667,6 +3838,9 @@ fn plain_pieces(
                     .collect::<Vec<_>>()
             })
             .collect();
+        let items = items.into_iter().flat_map(|(r, face, primary)| {
+            split_scripts(group, r).map(move |r| (r, face, primary))
+        });
         for (r, face, primary) in items {
             let t = &group[r];
             let nc = t.chars().count();
@@ -3694,6 +3868,7 @@ fn plain_pieces(
                 obj_h: 0.0,
                 obj_d: 0.0,
                 note: None,
+                auto: 0.0,
             });
             cursor += nc;
         }
@@ -3858,6 +4033,7 @@ fn word_pieces(
                         + crate::picstyle::extent_pt(img)[3],
                     obj_d: at.obj_d,
                     note: None,
+                    auto: 0.0,
                 });
                 continue;
             }

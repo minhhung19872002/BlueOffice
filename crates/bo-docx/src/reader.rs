@@ -118,6 +118,7 @@ pub fn read_docx(bytes: &[u8]) -> Result<Document> {
         .and_then(|n| pkg.part(&n))
     {
         doc.numbering = read_numbering(&p.data, &p.name)?;
+        bullet_pictures(&pkg, &p.name, &mut doc)?;
     }
     if let Some(p) = pkg
         .related_part(&main, REL_SETTINGS)?
@@ -614,12 +615,47 @@ pub(crate) fn reread_table_part(xml: &str) -> Option<(TablePart, Vec<(String, St
 
 // ---------------------------------------------------------------- numbering
 
+/// Names the media of the picture bullets (read as relationship ids of the numbering part)
+/// and keeps their data; a bullet without its picture shows its text.
+fn bullet_pictures(pkg: &Package, part: &str, doc: &mut Document) -> Result<()> {
+    let levels = doc
+        .numbering
+        .abstracts
+        .iter_mut()
+        .flat_map(|a| &mut a.levels);
+    let mut levels = levels.filter(|l| l.picture.is_some()).peekable();
+    if levels.peek().is_none() {
+        return Ok(());
+    }
+    let rels = pkg.relationships(part)?;
+    for l in levels {
+        let found = l.picture.as_ref().and_then(|p| {
+            let r = rels.iter().find(|r| r.id == p.media)?;
+            let name = (r.mode == TargetMode::Internal)
+                .then(|| bo_opc::resolve_target(part, &r.target))?;
+            Some((pkg.part(&name)?.data.clone(), name))
+        });
+        match (found, l.picture.as_mut()) {
+            (Some((data, name)), Some(p)) => {
+                doc.media
+                    .entry(name.clone())
+                    .or_insert_with(|| Arc::new(data));
+                p.media = name;
+            }
+            _ => l.picture = None,
+        }
+    }
+    Ok(())
+}
+
 /// ECMA-376 Part 1, §17.9 Numbering.
 fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
     let mut r = XmlReader::new(data, part);
     let mut n = Numbering::default();
     let mut links: Vec<NumStyleLink> = Vec::new();
+    let mut pictures: HashMap<i64, Box<bo_model::PictureBullet>> = HashMap::new();
     loop {
+        let at = r.pos();
         match r.read()? {
             Event::Start(e) => match name(&e) {
                 // §17.9.1 abstractNum
@@ -628,7 +664,7 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
                     let mut levels = Vec::new();
                     children(&mut r, |r, e, s, _| {
                         if s && name(e) == b"lvl" {
-                            levels.push(read_level(r, e)?);
+                            levels.push(read_level(r, e, &pictures)?);
                             return Ok(true);
                         }
                         // §17.9.27 styleLink, §17.9.21 numStyleLink.
@@ -674,6 +710,19 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
                         start_overrides: overrides,
                     });
                 }
+                // §17.9.20 numPicBullet (before the abstract definitions).
+                b"numPicBullet" => {
+                    let id = int(&e, b"numPicBulletId").unwrap_or(0);
+                    let raw = capture(&mut r, true, at)?;
+                    if let Some((media, w, h)) = crate::ole::bullet_picture(&raw.xml, part) {
+                        let picture = bo_model::PictureBullet {
+                            media,
+                            width: Emu(w),
+                            height: Emu(h),
+                        };
+                        pictures.insert(id, Box::new(picture));
+                    }
+                }
                 b"numbering" => {}
                 _ => r.skip_element()?,
             },
@@ -703,7 +752,11 @@ fn read_numbering(data: &[u8], part: &str) -> Result<Numbering> {
 }
 
 /// §17.9.6 lvl
-fn read_level<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>) -> Result<Level> {
+fn read_level<'a>(
+    r: &mut XmlReader<'a>,
+    e: &BytesStart<'a>,
+    pictures: &HashMap<i64, Box<bo_model::PictureBullet>>,
+) -> Result<Level> {
     let mut l = Level {
         ilvl: int(e, b"ilvl").unwrap_or(0).clamp(0, 8) as u8,
         start: 1,
@@ -716,11 +769,16 @@ fn read_level<'a>(r: &mut XmlReader<'a>, e: &BytesStart<'a>) -> Result<Level> {
         suffix: "tab".into(),
         pstyle: None,
         is_lgl: false,
+        picture: None,
     };
     children(r, |r, e, s, _| {
         match name(e) {
             b"start" => l.start = first_number(e),
             b"numFmt" => l.format = NumFormat::parse(&attr(e, b"val").unwrap_or_default()),
+            // §17.9.9 lvlPicBulletId.
+            b"lvlPicBulletId" => {
+                l.picture = int(e, b"val").and_then(|id| pictures.get(&id)).cloned();
+            }
             b"lvlText" => l.text = attr(e, b"val").unwrap_or_default(),
             b"lvlJc" => l.align = align(attr(e, b"val").as_deref()).unwrap_or_default(),
             // ECMA-376 Part 1, §17.9.10 lvlRestart.
@@ -2603,6 +2661,9 @@ fn read_ppr(r: &mut XmlReader<'_>, mut sect: Option<SectCtx<'_, '_>>) -> Result<
             b"keepLines" => p.keep_lines = Some(on_off(e)),
             b"pageBreakBefore" => p.page_break_before = Some(on_off(e)), // §17.3.1.23
             b"widowControl" => p.widow_control = Some(on_off(e)),
+            // §17.3.1.2 autoSpaceDE, §17.3.1.3 autoSpaceDN.
+            b"autoSpaceDE" => p.auto_space_de = Some(on_off(e)),
+            b"autoSpaceDN" => p.auto_space_dn = Some(on_off(e)),
             b"contextualSpacing" => p.contextual_spacing = Some(on_off(e)),
             // §17.3.1.18 mirrorIndents
             b"mirrorIndents" => p.mirror_indents = Some(on_off(e)),

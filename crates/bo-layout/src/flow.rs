@@ -2,9 +2,9 @@
 //! control, tables split across pages, anchored pictures and footnotes.
 
 use crate::blocks::{
-    auto_frame_width, build_para, deco_items_joined, layout_table, regroup, rewrap_para, row_band,
-    row_notes, split_row, stack_blocks, stack_note, Band, Brk, Ctx, Deco, Joined, ParaBlock, Stack,
-    TableBox,
+    auto_frame_width, build_para, cut_cell, deco_items_joined, grow_rows, layout_table, regroup,
+    rewrap_para, row_band, row_notes, split_row, stack_blocks, stack_note, Band, Brk, CellBox, Ctx,
+    Deco, Joined, ParaBlock, RowBox, Stack, TableBox,
 };
 use crate::drawing::Float;
 use crate::page::page_frame;
@@ -13,9 +13,10 @@ use crate::style::ListCounters;
 use crate::types::{Layer, Line, LineRotation, LineSource, NoteKey, Page, PageItem};
 use crate::LayoutError;
 use bo_model::{
-    Block, Color, Document, DropCap, Emu, FrameProps, LineNumberRestart, LineNumbering, NotePos,
-    PageSetup, Paragraph, Section, SectionBreak, Twips, Wrap, WrapText,
+    Block, CellVAlign, Color, Document, DropCap, Emu, FrameProps, LineNumberRestart, LineNumbering,
+    NotePos, PageSetup, Paragraph, Section, SectionBreak, Twips, Wrap, WrapText,
 };
+use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
@@ -590,12 +591,39 @@ pub(crate) fn vertical_setup(
     (v, r)
 }
 
+/// What the place of an object text flows around depends on besides its anchor.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct FloatRoom {
+    /// Lowest place of its bottom edge: that of the text area, before compatibility mode 15
+    /// that of the page.
+    bottom: Option<f32>,
+    /// Where the first line of its paragraph starts beside the objects of earlier paragraphs:
+    /// before compatibility mode 15 offsets from the column count from there.
+    pushed: f32,
+}
+
+impl FloatRoom {
+    /// Offset of the anchor `a` from the top `y` of its paragraph for an object `h` high,
+    /// moved up to end inside the room (measured, layout round 18: 960 places near the page
+    /// end). An offset from another place, or an object higher than the room, stays.
+    fn lifted(self, a: &bo_model::Anchor, y: f32, h: f32) -> f32 {
+        let own = a.y.to_pt();
+        match self.bottom {
+            Some(b) if a.wrap != Wrap::None && a.v_relative == "paragraph" && own + h <= b => {
+                own.min((b - h - y).max(-y))
+            }
+            _ => own,
+        }
+    }
+}
+
 /// Position of an anchored picture (§20.4.2.3 anchor, §20.4.2.10 positionH, §20.4.2.11 positionV).
 pub(crate) fn float_item(
     f: &Float,
     setup: &PageSetup,
     col_x: f32,
     para_top: f32,
+    room: FloatRoom,
 ) -> (Vec<PageItem>, Vec<Line>, Option<Excl>) {
     let img = &f.img;
     let w = img.width.to_pt();
@@ -647,11 +675,19 @@ pub(crate) fn float_item(
     };
     let x = match &a.h_align {
         Some(al) => aligned(al, href, w),
+        None if a.h_relative == "column" => href.0 + room.pushed + a.x.to_pt(),
         None => href.0 + a.x.to_pt(),
+    };
+    // An object text flows around stays between the side edges of the page (measured,
+    // layout round 18: offsets from -120 to 480 pt; one without wrapping goes past them).
+    let x = if a.wrap == Wrap::None {
+        x
+    } else {
+        x.min(page_w - w).max(0.0)
     };
     let y = match &a.v_align {
         Some(al) => aligned(al, vref, h),
-        None => vref.0 + a.y.to_pt(),
+        None => vref.0 + room.lifted(a, para_top, h),
     };
     let (mut items, lines) = draw(x, y, if a.behind { Layer::Back } else { Layer::Front });
     // §20.4.2.3 relativeHeight: the stacking order among floating objects.
@@ -2174,6 +2210,50 @@ impl Flow {
         y
     }
 
+    /// Where a line `h` high at the current position starts beside the wrapped objects
+    /// already on the page, from the column's left edge.
+    fn pushed_start(&self, h: f32) -> f32 {
+        let mut zones: Vec<_> = self
+            .zones_here()
+            .into_iter()
+            .filter(|z| z.top < h - EPS && z.bottom > EPS)
+            .collect();
+        zones.sort_by(|a, b| a.left.total_cmp(&b.left));
+        zones.iter().fold(0.0, |x, z| {
+            if z.left - x < MIN_SEGMENT && z.right > x {
+                z.right
+            } else {
+                x
+            }
+        })
+    }
+
+    /// Whether the picture of anchor `a`, from `at` to `below` the top of its paragraph `pb`,
+    /// leaves no room under it for the lines the paragraph starts with: §20.4.2.19
+    /// wrapTopAndBottom over the first line. The picture then goes to the next page with its
+    /// text. Its distance from the text above may push the last line there under it as well
+    /// (measured, layout round 18: 600 places).
+    fn pushes_text_off(&self, pb: &ParaBlock, a: &bo_model::Anchor, at: f32, below: f32) -> bool {
+        let above = at - a.dist[0].to_pt() - a.effect[1].to_pt();
+        if a.wrap != bo_model::Wrap::TopAndBottom
+            || pb.lines.first().is_none_or(|l| above >= l.text_h)
+        {
+            return false;
+        }
+        let top = self.y + below + a.dist[1].to_pt() + a.effect[3].to_pt();
+        let caught = |l: &&Line| {
+            matches!(l.source, LineSource::Body(_))
+                && l.top < self.y - EPS
+                && l.top + l.height > self.y + above + EPS
+        };
+        let over: f32 = match self.pages.last() {
+            Some(p) if above < -0.5 => p.lines.iter().filter(caught).map(|l| l.height).sum(),
+            _ => 0.0,
+        };
+        let head = kept_head(pb, false) + over;
+        head + below <= self.full_height() && !self.fits(top, head, 0.0, self.foot_slack)
+    }
+
     /// Emit a band at (current column x, `y`).
     fn put(&mut self, ctx: &mut Ctx<'_>, band: &Band, y: f32) -> Result<(), LayoutError> {
         self.register_notes(ctx, &band.notes)?;
@@ -2499,20 +2579,36 @@ impl Flow {
         }
 
         // A wrapped picture placed relative to the paragraph that would run below the
-        // bottom margin takes its paragraph to the next page (measured black-box in the
-        // reference word processor, gen-16: an 81 pt square-wrapped picture 1 pt too low
-        // moves its paragraph; docs/ui/REPORT.md "Dàn trang vòng 6").
+        // bottom margin is lifted to end there, unless it then stands beside the first line:
+        // that takes its paragraph to the next page (measured black-box in the reference
+        // word processor, gen-16: an 81 pt square-wrapped picture 1 pt too low moves its
+        // paragraph; docs/ui/REPORT.md "Dàn trang vòng 6", "vòng 18"). Before compatibility
+        // mode 15 it stays, inside the page.
+        let modern = ctx.doc.modern_layout();
+        let room = FloatRoom {
+            bottom: Some(if modern {
+                self.bottom - self.foot_h
+            } else {
+                self.setup.height.to_pt()
+            }),
+            pushed: 0.0,
+        };
         if self.room_ahead() && !pb.page_break_before {
             let full = self.full_height();
             let overflows = pb.floats.iter().any(|f| {
                 f.img.anchor.as_ref().is_some_and(|a| {
-                    let below = a.y.to_pt() + f.img.height.to_pt();
+                    let h = f.img.height.to_pt();
+                    let at = room.lifted(a, self.y, h);
+                    let below = at + h;
+                    let first = pb.lines.first().map_or(0.0, |l| l.text_h);
+                    let beside = at - a.dist[0].to_pt() - a.effect[1].to_pt() < first - EPS;
                     a.v_relative == "paragraph"
                         && a.v_align.is_none()
                         && !a.behind
                         && a.wrap != bo_model::Wrap::None
                         && below <= full
-                        && self.y + below > self.bottom - self.foot_h + 0.01
+                        && (modern && beside && at + 0.01 < a.y.to_pt()
+                            || self.pushes_text_off(pb, a, at, below))
                 })
             });
             if overflows {
@@ -2525,6 +2621,15 @@ impl Flow {
         // Anchored pictures are positioned relative to the paragraph's first line.
         let mut float_items = Vec::new();
         let mut float_lines = Vec::new();
+        let first_h = pb.lines.first().map_or(0.0, |l| l.h);
+        let room = FloatRoom {
+            pushed: if modern {
+                0.0
+            } else {
+                self.pushed_start(first_h)
+            },
+            ..room
+        };
         for (fi, img) in pb.floats.iter().enumerate() {
             let key = (self.id_base, fi);
             let page = self.pages.len().saturating_sub(1);
@@ -2537,7 +2642,7 @@ impl Flow {
                 .find(|(p, k, _)| *p == page && *k == key)
                 .map(|&(_, _, y)| y);
             let top = pinned.unwrap_or(self.y);
-            let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top);
+            let (items, lines, excl) = float_item(img, &self.setup, self.col_x(), top, room);
             self.placed_floats.push((page, key, top));
             if pinned.is_none() {
                 if let Some(e) = &excl {
@@ -2593,6 +2698,7 @@ impl Flow {
             page.lines.extend(float_lines);
         }
         // Lines beside square/tight-wrapped pictures are laid out again around them.
+        let mut around: Vec<WrapZone> = Vec::new();
         let rewrapped;
         let pb = match src {
             Some(p)
@@ -2609,6 +2715,7 @@ impl Flow {
                 } else {
                     rewrap_para(ctx, p, pb, self.col_w(), &zones)?
                 };
+                around = zones;
                 &rewrapped
             }
             _ => pb,
@@ -2727,7 +2834,46 @@ impl Flow {
                     self.col_break = true;
                     self.next_column();
                 }
-                Brk::None if i < n => self.next_column(),
+                Brk::None if i < n => {
+                    self.next_column();
+                    // The lines that go on in the next column no longer stand beside the
+                    // pictures of this one (measured, layout round 18).
+                    let cur = owned.as_ref().unwrap_or(first);
+                    let from: f32 = cur.lines[..i].iter().map(|b| b.h).sum();
+                    let same = (self.col_w() - part_w).abs() <= 0.01;
+                    if let Some(p) = src.filter(|_| same && around.iter().any(|z| z.bottom > from))
+                    {
+                        let mut zones: Vec<WrapZone> = around
+                            .iter()
+                            .filter(|z| z.top < from - 0.01)
+                            .map(|z| WrapZone {
+                                bottom: z.bottom.min(from - 0.01),
+                                ..z.clone()
+                            })
+                            .collect();
+                        zones.extend(self.zones_here().into_iter().map(|z| WrapZone {
+                            top: z.top.max(0.0) + from,
+                            bottom: z.bottom + from,
+                            outline: z.outline.as_ref().map(|o| o.offset(0.0, -from)),
+                            ..z
+                        }));
+                        let again = rewrap_para(ctx, p, cur, part_w, &zones)?;
+                        let end = |b: &ParaBlock| {
+                            let l = b.lines.get(i - 1).and_then(|l| l.lines.last());
+                            l.map(|l| l.end)
+                        };
+                        if again.lines.len() > i && end(&again) == end(cur) {
+                            let again = if joined_above || joined_below {
+                                regroup(&again, joined_above, joined_below)
+                            } else {
+                                again
+                            };
+                            n = again.lines.len();
+                            owned = Some(again);
+                            around = zones;
+                        }
+                    }
+                }
                 Brk::None => {}
             }
         }
@@ -2798,31 +2944,109 @@ impl Flow {
         self.put(ctx, &band, y)
     }
 
-    /// `row` (row `idx` of `tb`, about to be placed at the current position) with each
-    /// vertically merged cell (§17.4.85 vMerge) that runs on past this page measured over
-    /// the rows that still fit here: its content is aligned (§17.4.83 vAlign) within the
-    /// part on this page, as the reference word processor's export shows (office-32,
-    /// docs/ui/REPORT.md "Dàn trang vòng 8").
-    fn merged_part_on_page(
+    /// Fits the vertically merged cells (§17.4.84 vMerge) of row `idx` of `tb`, about to be
+    /// placed at the current position, to the rows and the part of a row that still stand
+    /// on this page: they show the lines that fit there, aligned (§17.4.83 vAlign) within
+    /// that part; the rest is put in `carries` for the next page. The rows measured on this
+    /// page start with `start`.
+    ///
+    /// Measured in the reference word processor (layout round 18: 640 merges of 3 and 5
+    /// rows over a page end, 2 to 26 lines).
+    fn cut_merged(
         &self,
-        tb: &TableBox,
-        idx: usize,
-        mut row: crate::blocks::RowBox,
-    ) -> crate::blocks::RowBox {
+        tb: &mut Cow<'_, TableBox>,
+        (start, idx): (usize, usize),
+        row: &mut RowBox,
+        carries: &mut Vec<Carry>,
+    ) {
+        let mut cut = false;
         for c in &mut row.cells {
             if c.rows_spanned < 2 || c.span_below <= 0.0 {
                 continue;
             }
+            let end = (idx + c.rows_spanned - 1).min(tb.rows.len() - 1);
             let mut below = 0.0f32;
-            for r in tb.rows.iter().skip(idx + 1).take(c.rows_spanned - 1) {
-                if !self.fits(self.y + row.h + below, r.h, 0.0, 0.0) {
-                    break;
+            let mut whole = true;
+            for (k, r) in tb.rows.iter().enumerate().take(end + 1).skip(idx + 1) {
+                let y = self.y + row.h + below;
+                if self.fits(y, r.h, 0.0, 0.0) {
+                    below += r.h;
+                    continue;
                 }
-                below += r.h;
+                whole = false;
+                let avail = self.bottom - self.foot_h - y;
+                if k == end && self.fits(y, r.own_h, 0.0, 0.0) {
+                    // The last row fits, the merged text does not: it takes the room left.
+                    let limit = row.h + below + avail - c.margins[2] - c.margins[3];
+                    let shown = cut_cell(c, limit).0;
+                    let mut part = c.clone();
+                    part.set_part(shown, c.v_align);
+                    below += (part.need() - row.h - below).max(r.own_h);
+                } else if !r.cant_split && avail > 6.0 {
+                    below += split_row(r, avail).map_or(0.0, |(a, _)| a.h);
+                }
+                break;
             }
-            c.span_below = c.span_below.min(below);
+            if whole {
+                continue;
+            }
+            let (a, b) = cut_cell(c, row.h + below - c.margins[2] - c.margins[3]);
+            if !b.is_empty() {
+                let mut rest = c.clone();
+                rest.set_part(b, CellVAlign::Top);
+                carries.push(Carry { end, cell: rest });
+                c.set_part(a, c.v_align);
+                cut = true;
+            }
+            c.span_below = below;
         }
-        row
+        if cut {
+            let to = merge_end(&tb.rows, idx);
+            let rows = &mut tb.to_mut().rows;
+            rows[idx] = row.clone();
+            grow_rows(rows, start, idx + 1, to);
+        }
+    }
+
+    /// Row `idx` of `tb`, or the `row` left of it, goes on in the next column: it takes the
+    /// rest of the vertically merged cells it continues, and the rows they end in are
+    /// measured from here on.
+    fn resume_merged(
+        tb: &mut Cow<'_, TableBox>,
+        idx: usize,
+        row: &mut RowBox,
+        carries: &mut Vec<Carry>,
+    ) {
+        let part = row.h < tb.rows[idx].h - 0.01;
+        let linked = |c: &CellBox| c.continued || (part && c.rows_spanned > 1);
+        if carries.is_empty() && !row.cells.iter().any(linked) {
+            return;
+        }
+        for carry in std::mem::take(carries) {
+            let place = row
+                .cells
+                .iter_mut()
+                .find(|c| c.continued && (c.x - carry.cell.x).abs() < 0.05);
+            let (Some(c), true) = (place, carry.end >= idx) else {
+                carries.push(carry);
+                continue;
+            };
+            let Carry { end, cell } = carry;
+            c.margins = cell.margins;
+            c.set_part(cell.content, CellVAlign::Top);
+            c.continued = false;
+            c.rows_spanned = end - idx + 1;
+            if end == idx {
+                row.own_h = row
+                    .own_h
+                    .max(cell.content_h + cell.margins[2] + cell.margins[3]);
+            }
+        }
+        let to = merge_end(&tb.rows, idx);
+        let rows = &mut tb.to_mut().rows;
+        rows[idx] = row.clone();
+        grow_rows(rows, idx, idx, to);
+        *row = rows[idx].clone();
     }
 
     /// Place a table row by row; rows split across pages unless `cantSplit`, and
@@ -2840,6 +3064,11 @@ impl Flow {
             return self.place_floating_table(ctx, tb, f);
         }
         let header_count = tb.rows.iter().take_while(|r| r.header).count();
+        let mut tb = Cow::Borrowed(tb);
+        // What the merged cells cut at the end of this column show in the next one, and the
+        // first row of the table in this column.
+        let mut carries: Vec<Carry> = Vec::new();
+        let mut start = 0;
         let mut idx = 0;
         while idx < tb.rows.len() {
             let mut row = tb.rows[idx].clone();
@@ -2854,14 +3083,16 @@ impl Flow {
             // looks again at the table alone (measured, layout round 17: a caption and a
             // table longer than a page stay on one page only before compatibility mode 15).
             let starts = match idx.checked_sub(1) {
-                Some(above) => !row_keeps(ctx.doc, tb, above),
+                Some(above) => !row_keeps(ctx.doc, &tb, above),
                 None => !chained || ctx.doc.modern_layout(),
             };
-            if starts && self.room_ahead() && row_keeps(ctx.doc, tb, idx) {
-                let need = rows_need(ctx.doc, tb, idx, tail, self.full_height());
+            if starts && self.room_ahead() && row_keeps(ctx.doc, &tb, idx) {
+                let need = rows_need(ctx.doc, &tb, idx, tail, self.full_height());
                 if !self.fits(self.y, need, 0.0, self.foot_slack) {
                     self.next_room();
-                    self.repeat_headers(ctx, tb, header_count, idx, &row)?;
+                    start = idx;
+                    Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
+                    self.repeat_headers(ctx, &tb, header_count, idx, &row)?;
                     continuation = idx > 0;
                 }
             }
@@ -2870,16 +3101,34 @@ impl Flow {
                 let (add, slack) = self.notes_need(ctx, &notes)?;
                 self.y = self.skip_excl(self.y, row.h);
                 if self.fits(self.y, row.h, add, slack) {
-                    let row = self.merged_part_on_page(tb, idx, row);
+                    self.cut_merged(&mut tb, (start, idx), &mut row, &mut carries);
                     self.place_row(ctx, row_band(&row, row.h, tb.x, continuation, false), false)?;
-                    break;
+                    // The merged text the last row left no room for goes on alone.
+                    if !carries.iter().any(|c| c.end == idx) {
+                        break;
+                    }
+                    for c in &mut row.cells {
+                        c.set_part(Vec::new(), CellVAlign::Top);
+                        c.continued = true;
+                    }
+                    row.own_h = 1.0;
+                    row.h = 1.0;
+                    self.next_column();
+                    start = idx;
+                    Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
+                    self.repeat_headers(ctx, &tb, header_count, idx, &row)?;
+                    continuation = true;
+                    moved = true;
+                    continue;
                 }
                 let avail = self.bottom - self.foot_h - add + slack - self.y;
                 if !row.cant_split && avail > 6.0 {
-                    if let Some((a, b)) = split_row(&row, avail) {
+                    if let Some((a, mut b)) = split_row(&row, avail) {
                         self.place_row(ctx, row_band(&a, a.h, tb.x, continuation, true), false)?;
                         self.next_column();
-                        self.repeat_headers(ctx, tb, header_count, idx, &b)?;
+                        start = idx;
+                        Self::resume_merged(&mut tb, idx, &mut b, &mut carries);
+                        self.repeat_headers(ctx, &tb, header_count, idx, &b)?;
                         row = b;
                         continuation = true;
                         moved = true;
@@ -2899,7 +3148,9 @@ impl Flow {
                 }
                 short = short.saturating_sub(usize::from(pass));
                 self.next_column();
-                self.repeat_headers(ctx, tb, header_count, idx, &row)?;
+                start = idx;
+                Self::resume_merged(&mut tb, idx, &mut row, &mut carries);
+                self.repeat_headers(ctx, &tb, header_count, idx, &row)?;
                 moved = true;
                 continuation = continuation || idx > 0;
             }
@@ -3052,8 +3303,13 @@ impl Flow {
                 // 20 pt / 20 pt put it at (92, 20) for a frame without `w:y` and at
                 // (92, 92) for `w:y` 1440, over the text beside the frame).
                 let frame_y = frame.y.map_or(0.0, Twips::to_pt);
-                let (mut items, mut lines, _) =
-                    float_item(image, &self.setup, self.col_x(), frame_y);
+                let (mut items, mut lines, _) = float_item(
+                    image,
+                    &self.setup,
+                    self.col_x(),
+                    frame_y,
+                    FloatRoom::default(),
+                );
                 for item in &mut items {
                     if let Some(source) = item.source_mut() {
                         source.rebase(*base);
@@ -3959,6 +4215,21 @@ fn keeps_next(doc: &Document, b: &Block) -> bool {
         }
         Block::Opaque(_) => false,
     }
+}
+
+/// The rest of a vertically merged cell that goes on in the next column, and the last row of
+/// the merge.
+struct Carry {
+    end: usize,
+    cell: CellBox,
+}
+
+/// The last of the rows joined to row `idx` by vertically merged cells (§17.4.84 vMerge).
+fn merge_end(rows: &[RowBox], idx: usize) -> usize {
+    let joined = rows[idx..]
+        .iter()
+        .take_while(|r| r.cells.iter().any(|c| c.merged_below));
+    (idx + joined.count()).min(rows.len() - 1)
 }
 
 /// Whether row `i` stays on the page of the row after it: the first paragraph of its first

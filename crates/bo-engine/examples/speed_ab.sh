@@ -4,7 +4,7 @@ NEW=$PWD; OLD=/tmp/old; BASE=33e5ffd1
 lscpu | grep -i 'model name'
 git fetch -q --depth 1 origin "$(cat .speed-base)"; git worktree add -q $OLD FETCH_HEAD; git -C $OLD log --oneline -1
 cp crates/bo-engine/examples/speed.rs $OLD/crates/bo-engine/examples/
-for d in $NEW $OLD; do (cd $d; cargo build -q --release -p bo-engine --example speed -p bo-cli; cargo bench -q -p bo-layout --no-run; cargo bench -q -p bo-engine --bench doc_typing --no-run); done
+for d in $NEW $OLD; do (cd $d; cargo build -q --release -p bo-engine --example speed; cargo build -q --release -p bo-cli; cargo bench -q -p bo-layout --no-run; cargo bench -q -p bo-engine --bench doc_typing --no-run); done
 target/release/bo-cli sample-big /tmp/big-1000.docx --pages 1000 --rich
 F="/tmp/big-1000.docx"; for n in layout-02-line-numbers-hyphenation office-01-cong-van office-38-bao-cao-tai-chinh office-08-anh-trong-bang r13-12-ba-cot-can-bang r13-13-anh-bao-vuong-cuoi-trang r13-18-bang-dai-lap-tieu-de-tach-hang r14-05-hyphenation-auto-zone r14-15-footnotes-two-columns; do F="$F $NEW/tests/corpus/doc/$n.docx"; done
 for i in 1 2 3 4 5 6; do

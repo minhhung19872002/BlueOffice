@@ -1,0 +1,437 @@
+//! Layout round 18 (docs/ui/REPORT.md "Dàn trang vòng 18"): objects text flows around,
+//! measured against the reference word processor.
+// Integration tests may unwrap.
+#![allow(clippy::unwrap_used)]
+
+use bo_layout::{layout_document, LayoutCache, LayoutDocument, Line, LineSource, PageItem};
+use bo_model::shape_style::ShapeStyle;
+use bo_model::{
+    Anchor, Block, Color, Document, Emu, HalfPoints, Image, LineSpacing, ParaProps, Paragraph, Run,
+    RunContent, RunProps, Section, Shape, TextAnchor, Twips, Wrap, WrapText,
+};
+use bo_text::FontManager;
+
+fn fonts() -> FontManager {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let mut fm = FontManager::new();
+    fm.add_fonts_from_dir(&dir);
+    fm
+}
+
+fn lay(blocks: Vec<Block>, mode: u16) -> LayoutDocument {
+    let doc = Document {
+        sections: vec![Section::new(blocks)],
+        compat_mode: Some(mode),
+        ..Document::default()
+    };
+    layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap()
+}
+
+/// Lines of exactly 12 pt of 10 pt Courier New: every character is 6 pt wide.
+fn para(text: &str, objects: Vec<Image>) -> Paragraph {
+    let props = RunProps {
+        font: Some("Courier New".into()),
+        size: Some(HalfPoints(20)),
+        ..RunProps::default()
+    };
+    let mut runs: Vec<Run> = objects
+        .into_iter()
+        .map(|i| Run {
+            props: props.clone(),
+            content: vec![RunContent::Image(Box::new(i))],
+        })
+        .collect();
+    runs.push(Run::text(text, props));
+    Paragraph::new(
+        ParaProps {
+            line_spacing: Some(LineSpacing::Exact(Twips(240))),
+            space_before: Some(Twips(0)),
+            space_after: Some(Twips(0)),
+            ..ParaProps::default()
+        },
+        runs,
+    )
+}
+
+fn plain(text: &str) -> Block {
+    Block::Paragraph(para(text, Vec::new()))
+}
+
+/// A text box of `w` × `h` pt at (`x`, `y`) from its column and paragraph, without
+/// distances and insets.
+fn text_box(at: (f32, f32), size: (f32, f32), wrap: Wrap, fit: bool) -> Image {
+    Image {
+        media: String::new(),
+        width: Emu::from_pt(size.0),
+        height: Emu::from_pt(size.1),
+        anchor: Some(Anchor {
+            h_relative: "column".into(),
+            v_relative: "paragraph".into(),
+            x: Emu::from_pt(at.0),
+            y: Emu::from_pt(at.1),
+            wrap,
+            behind: false,
+            wrap_text: WrapText::BothSides,
+            dist: [Emu(0); 4],
+            effect: [Emu(0); 4],
+            polygon: None,
+            polygon_points: Vec::new(),
+            h_align: None,
+            v_align: None,
+            relative_height: 1,
+            flags: bo_model::AnchorFlags::default(),
+            percent: None,
+        }),
+        crop: None,
+        rotation: 0,
+        description: String::new(),
+        shape: Some(Box::new(Shape {
+            preset: "rect".into(),
+            adjust: Vec::new(),
+            fill: Some(Color {
+                r: 255,
+                g: 255,
+                b: 255,
+            }),
+            line: None,
+            flip_h: false,
+            flip_v: false,
+            text: Some(vec![plain("Q"), plain("Q"), plain("Q")]),
+            text_link: None,
+            insets: [Emu(0); 4],
+            anchor: TextAnchor::Top,
+            vml: false,
+            art: None,
+            style: Some(Box::new(ShapeStyle {
+                auto_fit: fit,
+                ..ShapeStyle::default()
+            })),
+        })),
+        format: None,
+        ole: None,
+        label: None,
+        src: None,
+    }
+}
+
+/// The body lines starting with `word`: (page, top, left).
+fn starts(l: &LayoutDocument, word: &str) -> Vec<(usize, f32, f32)> {
+    let text = |l: &Line| -> String { l.fragments.iter().map(|f| f.text.as_str()).collect() };
+    l.pages
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| p.lines.iter().map(move |l| (i, l)))
+        .filter(|(_, l)| matches!(l.source, LineSource::Body(_)) && text(l).starts_with(word))
+        .map(|(i, l)| (i, l.top, l.fragments[0].x))
+        .collect()
+}
+
+/// The first shape: (page, x, y, height).
+fn shape(l: &LayoutDocument) -> (usize, f32, f32, f32) {
+    l.pages
+        .iter()
+        .enumerate()
+        .flat_map(|(i, p)| p.items.iter().map(move |it| (i, it)))
+        .find_map(|(i, it)| match it {
+            PageItem::Shape { x, y, h, .. } => Some((i, *x, *y, *h)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.1
+}
+
+/// Room for lines of 12 pt on the default page, and what is left of it.
+fn page_lines() -> (usize, f32) {
+    let s = bo_model::PageSetup::default();
+    let room = s.height.to_pt() - s.margin_top.to_pt() - s.margin_bottom.to_pt();
+    let n = (room / 12.0).floor();
+    (n as usize, room - n * 12.0)
+}
+
+/// `n` one-line paragraphs, then `text` with the objects.
+fn after(n: usize, text: &str, object: Image) -> Vec<Block> {
+    let mut v: Vec<Block> = (0..n).map(|_| plain("pppp")).collect();
+    v.push(Block::Paragraph(para(text, vec![object])));
+    v
+}
+
+/// §21.1.2.1.4 spAutoFit: a box stored higher or lower than its text takes its height, and
+/// the text around it follows.
+#[test]
+fn box_that_fits_its_text_gives_the_wrap_its_height() {
+    for stored in [10.0, 200.0] {
+        let b = text_box((0.0, 0.0), (100.0, stored), Wrap::TopAndBottom, true);
+        let l = lay(after(0, "body", b), 15);
+        let (_, _, y, h) = shape(&l);
+        assert!(near(h, 36.0), "{h}");
+        assert!(near(starts(&l, "body")[0].1, y + 36.0));
+    }
+    let b = text_box((0.0, 0.0), (100.0, 200.0), Wrap::TopAndBottom, false);
+    assert!(near(shape(&lay(after(0, "body", b), 15)).3, 200.0));
+}
+
+/// An object text flows around stays between the side edges of the page.
+#[test]
+fn wrapped_object_stays_on_the_page_sideways() {
+    let s = bo_model::PageSetup::default();
+    let (left, page) = (s.margin_left.to_pt(), s.width.to_pt());
+    for (x, wrap, at) in [
+        (page, Wrap::Square, page - 180.0),
+        (-page, Wrap::TopAndBottom, 0.0),
+        (page - left - 90.0, Wrap::None, page - 90.0),
+    ] {
+        let b = text_box((x, 14.0), (180.0, 50.0), wrap, false);
+        assert!(near(shape(&lay(after(0, "body", b), 15)).1, at));
+    }
+}
+
+/// Near the page end: the object is lifted to the end of the text area; when it then stands
+/// beside the first line, the paragraph moves. Before compatibility mode 15 it stays.
+#[test]
+fn wrapped_object_near_the_page_end() {
+    let (n, rest) = page_lines();
+    let s = bo_model::PageSetup::default();
+    let end = s.height.to_pt() - s.margin_bottom.to_pt();
+    let object = |y: f32, h: f32| text_box((0.0, y), (140.0, h), Wrap::Square, false);
+    // Four lines of room: 48 pt and the rest.
+    let room = 48.0 + rest;
+    let l = lay(after(n - 4, "body", object(30.0, room - 14.0)), 15);
+    let (page, _, y, h) = shape(&l);
+    assert!(page == 0 && near(y + h, end), "{page} {y} {h}");
+    assert_eq!(starts(&l, "body")[0].0, 0);
+    let l = lay(after(n - 4, "body", object(0.0, room + 1.0)), 15);
+    assert_eq!((shape(&l).0, starts(&l, "body")[0].0), (1, 1));
+    let l = lay(after(n - 4, "body", object(0.0, room + 1.0)), 14);
+    assert_eq!((shape(&l).0, starts(&l, "body")[0].0), (0, 0));
+}
+
+/// §20.4.2.19 wrapTopAndBottom: the object goes to the next page with the text it leaves no
+/// room for; its distance above pushes the line there under it as well.
+#[test]
+fn object_above_its_text_moves_with_it() {
+    let (n, rest) = page_lines();
+    let room = 120.0 + rest;
+    for (dist, h, page) in [
+        (0.0, room - 12.1, 0),
+        (0.0, room - 11.0, 1),
+        (3.0, room - 24.1, 0),
+        (3.0, room - 23.0, 1),
+    ] {
+        let mut b = text_box((0.0, 0.0), (140.0, h), Wrap::TopAndBottom, false);
+        b.anchor.as_mut().unwrap().dist[0] = Emu::from_pt(dist);
+        let l = lay(after(n - 10, "body", b), 15);
+        assert_eq!(
+            (shape(&l).0, starts(&l, "body")[0].0),
+            (page, page),
+            "{dist} {h}"
+        );
+    }
+}
+
+/// Offsets from the column count from where the first line starts beside the objects above,
+/// before compatibility mode 15.
+#[test]
+fn older_offsets_start_beside_the_objects_above() {
+    let s = bo_model::PageSetup::default();
+    let left = s.margin_left.to_pt();
+    for (mode, x) in [(15, left + 200.0), (14, left + 300.0)] {
+        let first = text_box((0.0, 0.0), (100.0, 100.0), Wrap::Square, false);
+        let second = text_box((200.0, 14.0), (60.0, 40.0), Wrap::Square, false);
+        let l = lay(
+            vec![
+                Block::Paragraph(para("one", vec![first])),
+                Block::Paragraph(para("two", vec![second])),
+            ],
+            mode,
+        );
+        let xs: Vec<f32> = l.pages[0]
+            .items
+            .iter()
+            .filter_map(|i| match i {
+                PageItem::Shape { x, .. } => Some(*x),
+                _ => None,
+            })
+            .collect();
+        assert!(near(xs[1], x), "{mode} {xs:?}");
+    }
+}
+
+/// Lines that go on on the next page leave the object of the page before.
+#[test]
+fn next_page_forgets_the_object_beside_the_text() {
+    let (n, _) = page_lines();
+    let b = text_box((0.0, 0.0), (140.0, 72.0), Wrap::Square, false);
+    let l = lay(after(n - 6, &"body ".repeat(200), b), 14);
+    let lines = starts(&l, "body");
+    let left = bo_model::PageSetup::default().margin_left.to_pt();
+    assert!(lines.iter().any(|l| l.0 == 0 && near(l.2, left + 140.0)));
+    assert!(lines.iter().any(|l| l.0 == 1));
+    assert!(lines.iter().filter(|l| l.0 == 1).all(|l| near(l.2, left)));
+}
+
+/// §17.9.9 lvlPicBulletId: the picture stands on the baseline, 2 pt lower than the number's
+/// font size when the file gives it its natural size; another size scales it.
+#[test]
+fn picture_bullets_follow_the_number_size() {
+    // The start of a PNG file (ISO/IEC 15948): 16 × 32 pixels, at 96 dpi 12 × 24 pt.
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend([0, 0, 0, 16, 0, 0, 0, 32, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    for (stated, drawn) in [
+        ((12.0, 24.0), (4.0, 8.0)),
+        ((12.0, 12.0), (4.0, 4.0)),
+        ((96.0, 48.0), (32.0, 16.0)),
+    ] {
+        let mut doc = Document {
+            sections: vec![Section::new(vec![plain("item")])],
+            ..Document::default()
+        };
+        let num_id = doc.numbering.add_simple_list(true);
+        let level = &mut doc.numbering.abstracts[0].levels[0];
+        level.rpr.size = Some(HalfPoints(20));
+        level.picture = Some(Box::new(bo_model::PictureBullet {
+            media: "/word/media/b.png".into(),
+            width: Emu::from_pt(stated.0),
+            height: Emu::from_pt(stated.1),
+        }));
+        doc.media
+            .insert("/word/media/b.png".into(), std::sync::Arc::new(png.clone()));
+        if let Block::Paragraph(p) = &mut doc.sections[0].blocks[0] {
+            p.props.num = Some(bo_model::NumRef { num_id, ilvl: 0 });
+        }
+        let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+        let line = &l.pages[0].lines[0];
+        let at = l.pages[0].items.iter().find_map(|i| match i {
+            PageItem::Image { x, y, w, h, .. } => Some((*x, *y, *w, *h)),
+            _ => None,
+        });
+        let (x, y, w, h) = at.unwrap();
+        assert!(near(w, drawn.0) && near(h, drawn.1), "{w} {h}");
+        assert!(near(y + h, line.baseline), "{y} {}", line.baseline);
+        assert!(x + w < line.fragments[0].x + 0.1);
+        assert_eq!(line.fragments.len(), 1);
+    }
+}
+
+/// Measured (15 lists): a level passed over counts as used.
+#[test]
+fn passed_over_list_levels_count() {
+    let mut doc = Document::default();
+    let num_id = doc.numbering.add_simple_list(false);
+    let level = |ilvl: u8| {
+        let mut p = para("item", Vec::new());
+        p.props.num = Some(bo_model::NumRef { num_id, ilvl });
+        Block::Paragraph(p)
+    };
+    doc.sections = vec![Section::new([2, 1, 0, 2, 2, 1].map(level).to_vec())];
+    let l = layout_document(&doc, &mut fonts(), &mut LayoutCache::new()).unwrap();
+    let labels: Vec<&str> = l.pages[0]
+        .lines
+        .iter()
+        .map(|l| l.fragments[0].text.as_str())
+        .collect();
+    assert_eq!(labels, ["i.", "b.", "2.", "i.", "ii.", "b."]);
+}
+
+/// A table of a cell with `merged` lines beside `rows` rows of `lines` lines, after `n`
+/// one-line paragraphs, and a last row. Every line is a paragraph of its own.
+fn merged_table(n: usize, merged: usize, rows: usize, lines: usize) -> Vec<Block> {
+    use bo_model::{Cell, CellProps, Row, RowProps, Table, VMerge};
+    let texts = |name: &str, n: usize| (1..=n).map(|i| plain(&format!("{name}{i}"))).collect();
+    let cell = |blocks: Vec<Block>, v_merge| Cell {
+        props: CellProps {
+            v_merge,
+            ..CellProps::default()
+        },
+        blocks,
+    };
+    let row = |cells| Row {
+        props: RowProps::default(),
+        cells,
+    };
+    let mut all: Vec<Row> = (0..rows)
+        .map(|r| {
+            let first = match r {
+                0 => cell(texts("M", merged), Some(VMerge::Restart)),
+                _ => cell(vec![plain("")], Some(VMerge::Continue)),
+            };
+            row(vec![first, cell(texts(&format!("R{r}."), lines), None)])
+        })
+        .collect();
+    all.push(row(vec![
+        cell(vec![plain("E")], None),
+        cell(vec![plain("E")], None),
+    ]));
+    let mut v: Vec<Block> = (0..n).map(|_| plain("pppp")).collect();
+    v.push(Block::Table(Table {
+        grid: vec![Twips(2000), Twips(3000)],
+        rows: all,
+        ..Table::default()
+    }));
+    v
+}
+
+/// §17.4.84 vMerge over a page end: the merged text goes on on the next page, and the row the
+/// merge ends in only grows by what is left there.
+#[test]
+fn merged_cells_go_on_on_the_next_page() {
+    let (n, _) = page_lines();
+    let top = bo_model::PageSetup::default().margin_top.to_pt();
+    // Lines free on the page, merged lines, rows, their lines; merged lines on the first page,
+    // lines above the row after the merge on the second.
+    for (free, merged, rows, lines, shown, end) in [
+        (8, 5, 5, 3, 5, 7),
+        (8, 16, 5, 3, 8, 8),
+        (8, 26, 5, 3, 8, 18),
+        (4, 9, 5, 1, 4, 5),
+        (3, 9, 3, 6, 3, 15),
+        (3, 20, 3, 6, 3, 17),
+        (5, 5, 3, 1, 5, 0),
+        (4, 5, 3, 1, 4, 1),
+        (4, 20, 3, 1, 4, 16),
+    ] {
+        let l = lay(merged_table(n - free, merged, rows, lines), 15);
+        let case = format!("{free} {merged} {rows} {lines}");
+        let m = starts(&l, "M");
+        assert_eq!(m.len(), merged, "{case}");
+        assert_eq!(m.iter().filter(|l| l.0 == 0).count(), shown, "{case}");
+        let e = starts(&l, "E")[0];
+        assert_eq!(e.0, 1, "{case}");
+        assert!(near(e.1, top + 12.0 * end as f32), "{case}: {}", e.1);
+        // Nothing stands on another line of its cell.
+        for w in m.windows(2) {
+            assert!(w[1].0 > w[0].0 || near(w[1].1, w[0].1 + 12.0), "{case}");
+        }
+    }
+}
+
+/// §17.3.1.2 autoSpaceDE, §17.3.1.3 autoSpaceDN: a quarter of the size after an East Asian
+/// character, half the mean character width of the font after the other one.
+#[test]
+fn east_asian_text_keeps_apart_from_letters_and_digits() {
+    let at = |text: &str, de: Option<bool>, dn: Option<bool>| -> Vec<f32> {
+        let mut p = para(text, Vec::new());
+        p.props.auto_space_de = de;
+        p.props.auto_space_dn = dn;
+        let l = lay(vec![Block::Paragraph(p)], 15);
+        let line = &l.pages[0].lines[0];
+        line.carets.iter().map(|c| c.1 - line.carets[0].1).collect()
+    };
+    for (text, letter) in [("重5重", false), ("重A重", true), ("あéか", true)] {
+        let (none, both) = (at(text, Some(false), Some(false)), at(text, None, None));
+        let own = if letter {
+            at(text, None, Some(false))
+        } else {
+            at(text, Some(false), None)
+        };
+        assert_eq!(own, both, "{text}");
+        let more: Vec<f32> = both.iter().zip(&none).map(|(a, b)| a - b).collect();
+        assert!(near(*more.last().unwrap(), 2.5 + 3.0), "{text} {more:?}");
+    }
+    // Signs, full-width forms and the iteration mark take none.
+    for text in ["重(A)重", "重、5", "Ａ5", "々5", "重%重"] {
+        assert_eq!(at(text, None, None), at(text, Some(false), Some(false)));
+    }
+}

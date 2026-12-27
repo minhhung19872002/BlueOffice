@@ -1450,6 +1450,8 @@ pub(crate) fn cell_highlight(p: &bo_model::CellProps, marks: &crate::MarkFilter)
 #[derive(Debug, Clone)]
 pub(crate) struct RowBox {
     pub h: f32,
+    /// `h` without what a vertical merge ending in this row adds to it.
+    pub own_h: f32,
     /// The part of `h` its borders take, which a set height leaves out (§17.4.81 trHeight).
     pub borders: f32,
     pub cells: Vec<CellBox>,
@@ -2581,6 +2583,7 @@ pub(crate) fn layout_table(
         };
         rows.push(RowBox {
             h: if hidden { 0.0 } else { h.max(1.0) },
+            own_h: if hidden { 0.0 } else { h.max(1.0) },
             borders: match row.props.height {
                 _ if hidden => 0.0,
                 Some((_, HeightRule::Exact)) => 0.0,
@@ -2954,21 +2957,13 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
     let mut any_first = false;
     let mut any_rest = false;
     let mut rest_h = 0.0f32;
-    let height = |bands: &[(f32, Band)]| {
-        bands
-            .iter()
-            .map(|(t, band)| t + band.h + band.after)
-            .fold(0.0f32, f32::max)
-    };
-    for (ci, c) in row.cells.iter().enumerate() {
+    let mut first_h = 0.0f32;
+    // A cell merged with those of the rows below (§17.4.84 vMerge) takes what the others
+    // leave it (measured, layout round 18: 640 cases).
+    let merged = |c: &CellBox| c.rows_spanned > 1;
+    for (ci, c) in row.cells.iter().enumerate().filter(|(_, c)| !merged(c)) {
         let [_, _, mt, mb] = c.margins;
-        let limit = avail - mt - mb;
-        let (a, b): (Vec<_>, Vec<_>) = c
-            .content
-            .iter()
-            .cloned()
-            .partition(|(top, band)| top + band.h + band.after <= limit + 0.01);
-        let (a, b) = keep_widow_lines(a, b);
+        let (a, b) = cut_cell(c, avail - mt - mb);
         // A cell that would show nothing before the break (its first line or picture is too
         // tall, or widow control takes its lines along) moves the whole row on (measured
         // black-box, layout round 17: 55 rows beside a 100 pt line, 3 and 4 line paragraphs).
@@ -2977,34 +2972,93 @@ pub(crate) fn split_row(row: &RowBox, avail: f32) -> Option<(RowBox, RowBox)> {
         {
             return None;
         }
-        let base = b.iter().map(|(t, _)| *t).fold(f32::INFINITY, f32::min);
-        let b: Vec<(f32, Band)> = b.into_iter().map(|(t, band)| (t - base, band)).collect();
-        let bh = height(&b);
         any_first |= !a.is_empty();
         any_rest |= !b.is_empty();
-        rest_h = rest_h.max(bh + mt + mb);
-        let fc = &mut first.cells[ci];
-        fc.content_h = height(&a);
-        fc.content = a;
-        fc.v_align = CellVAlign::Top;
-        fc.span_below = 0.0;
-        let rc = &mut rest.cells[ci];
-        rc.content_h = bh;
-        rc.content = b;
-        rc.v_align = CellVAlign::Top;
-        rc.span_below = 0.0;
+        first_h = first_h.max(bands_height(&a) + mt + mb);
+        rest_h = rest_h.max(bands_height(&b) + mt + mb);
+        first.cells[ci].set_part(a, CellVAlign::Top);
+        rest.cells[ci].set_part(b, CellVAlign::Top);
     }
     if !any_first || !any_rest {
         return None;
     }
     // The part before the break ends below its last line (its bottom border drawn
     // there, as in the reference word processor), not at the page bottom.
-    first.h = first
-        .cells
-        .iter()
-        .map(|c| c.content_h + c.margins[2] + c.margins[3])
-        .fold(0.0f32, f32::max)
-        .min(avail);
+    first.h = first_h.min(avail);
     rest.h = rest_h.max(1.0);
+    first.own_h = first.h;
+    rest.own_h = rest.h;
+    for (ci, c) in row.cells.iter().enumerate().filter(|(_, c)| merged(c)) {
+        let (a, b) = cut_cell(c, first.h - c.margins[2] - c.margins[3]);
+        first.cells[ci].set_part(a, c.v_align);
+        rest.cells[ci].set_part(b, CellVAlign::Top);
+    }
     Some((first, rest))
+}
+
+/// Height of the content `bands` of a cell.
+fn bands_height(bands: &[(f32, Band)]) -> f32 {
+    bands
+        .iter()
+        .map(|(t, band)| t + band.h + band.after)
+        .fold(0.0f32, f32::max)
+}
+
+/// The content of a cell that ends above `limit`, and the rest from 0 on.
+pub(crate) fn cut_cell(c: &CellBox, limit: f32) -> (Bands, Bands) {
+    let (a, b): (Bands, Bands) = c
+        .content
+        .iter()
+        .cloned()
+        .partition(|(top, band)| top + band.h + band.after <= limit + 0.01);
+    let (a, b) = keep_widow_lines(a, b);
+    let base = b.iter().map(|(t, _)| *t).fold(f32::INFINITY, f32::min);
+    let b = b.into_iter().map(|(t, band)| (t - base, band)).collect();
+    (a, b)
+}
+
+impl CellBox {
+    /// Shows only the part `content` of its content.
+    pub(crate) fn set_part(&mut self, content: Bands, v_align: CellVAlign) {
+        self.content_h = bands_height(&content);
+        self.content = content;
+        self.v_align = v_align;
+        self.span_below = 0.0;
+    }
+
+    /// Height its content needs.
+    pub(crate) fn need(&self) -> f32 {
+        self.content_h + self.margins[2] + self.margins[3]
+    }
+}
+
+/// Measures the rows `from..=to` again: each has its own height, and the last row of a
+/// vertical merge starting in `start..` grows by what the merged content needs more.
+pub(crate) fn grow_rows(rows: &mut [RowBox], start: usize, from: usize, to: usize) {
+    let to = to.min(rows.len().saturating_sub(1));
+    for r in rows.iter_mut().take(to + 1).skip(from) {
+        r.h = r.own_h;
+    }
+    let merges = |rows: &[RowBox], s: usize| -> Vec<(usize, usize, f32)> {
+        rows.get(s).map_or(Vec::new(), |r| {
+            let cells = r.cells.iter().enumerate();
+            cells
+                .filter(|(_, c)| c.rows_spanned > 1)
+                .map(|(ci, c)| (ci, (s + c.rows_spanned - 1).min(to), c.need()))
+                .collect()
+        })
+    };
+    for s in start..=to {
+        for (_, end, need) in merges(rows, s) {
+            let have: f32 = rows[s..=end].iter().map(|r| r.h).sum();
+            if end >= from && need > have {
+                rows[end].h += need - have;
+            }
+        }
+    }
+    for s in from..=to {
+        for (ci, end, _) in merges(rows, s) {
+            rows[s].cells[ci].span_below = rows[s + 1..=end].iter().map(|r| r.h).sum();
+        }
+    }
 }

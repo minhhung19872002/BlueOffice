@@ -133,6 +133,8 @@ struct Style {
     synth_bold: bool,
     /// Space after each character, points (§21.1.2.3.9 rPr@spc, distributed lines).
     track: f64,
+    /// Pair kerning: from the size of §21.1.2.3.9 rPr@kern up.
+    kern: bool,
 }
 
 /// Advance factor of simulated bold. Black-box measurement of the reference presentation
@@ -329,20 +331,34 @@ fn style_for(
     let face = fonts.resolve(family, bold, italic)?;
     let synth_bold = bold && !fonts.info(face).bold;
     let base = f64::from(rp.sz.unwrap_or(1800)) / 100.0;
+    // Autofit text (§21.1.2.1.3 fontScale) takes whole points, halves up: 18 pt at 92.5,
+    // 90 and 85 % is 17, 16 and 15 pt (measured, 33 sizes).
+    let base = if scale < 1.0 {
+        (base * scale + 0.5 + 1e-6).floor()
+    } else {
+        base * scale
+    };
     let baseline = f64::from(rp.baseline.unwrap_or(0)) / 100_000.0;
     // §21.1.2.3.9: super/subscript text is drawn smaller.
     let size = if baseline == 0.0 {
         base
     } else {
         base * 2.0 / 3.0
-    } * scale;
+    };
+    // Kerned from this size up; without the attribute, and at 0, not at all (measured).
+    let kern = rp
+        .attrs
+        .iter()
+        .find(|(k, _)| k == "kern")
+        .and_then(|(_, v)| v.parse::<f64>().ok())
+        .is_some_and(|k| k > 0.0 && size * 100.0 >= k);
     Some(Style {
         face,
         size: size.max(1.0),
         color: run_color(rp, env),
         underline: rp.u.as_deref().is_some_and(|u| u != "none"),
         strike: rp.strike.as_deref().is_some_and(|s| s != "noStrike"),
-        baseline: baseline * base * scale,
+        baseline: baseline * base,
         fx: run_fx(rp),
         highlight: rp
             .highlight
@@ -351,6 +367,7 @@ fn style_for(
         shadow: run_shadow(rp, scale, env),
         synth_bold,
         track: f64::from(rp.spc.unwrap_or(0)) / 100.0 * scale,
+        kern,
     })
 }
 
@@ -381,9 +398,11 @@ fn metrics(fonts: &FontManager, st: &Style) -> (f64, f64) {
 fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
     let mut w = 0.0;
     for (range, face) in fonts.itemize(st.face, text) {
-        w += f64::from(fonts.measure(face, &text[range], st.size as f32));
+        w += shaped(fonts, st, face, &text[range])
+            .iter()
+            .map(|(_, a)| a)
+            .sum::<f64>();
     }
-    w *= st.adv();
     if st.track != 0.0 {
         w += st.track * clusters(fonts, st, text) as f64;
     }
@@ -392,12 +411,35 @@ fn measure(fonts: &mut FontManager, st: &Style, text: &str) -> f64 {
 
 /// `text` in glyphs. Slides have no ligatures: the reference app draws the "ti" of a title as two
 /// letters where the font would join them (measured), and there is no setting for it.
+///
+/// Each glyph comes with its advance in points. The reference app rounds the width of every
+/// character to 1/576 inch (1/8 pt) and adds kerning to that; all 762 line ends of 168 boxes
+/// in six fonts from 10.5 to 24 pt follow from it (measured, layout round 18), 13 of them do
+/// not from the exact widths.
 fn shaped(
     fonts: &mut FontManager,
+    st: &Style,
     face: bo_text::FaceId,
     text: &str,
-) -> std::sync::Arc<[bo_text::ShapedGlyph]> {
-    fonts.shape_features(face, text, true, &[(*b"liga", 0), (*b"clig", 0)])
+) -> Vec<(bo_text::ShapedGlyph, f64)> {
+    const NO_LIGATURES: [([u8; 4], u32); 2] = [(*b"liga", 0), (*b"clig", 0)];
+    let k = st.size / f64::from(fonts.info(face).units_per_em.max(1)) * st.adv();
+    let step = |units: i32| (f64::from(units) * k * 8.0 + 0.5).floor() / 8.0;
+    let plain = fonts.shape_features(face, text, false, &NO_LIGATURES);
+    if st.kern {
+        let kerned = fonts.shape_features(face, text, true, &NO_LIGATURES);
+        if kerned.len() == plain.len() {
+            return kerned
+                .iter()
+                .zip(plain.iter())
+                .map(|(g, p)| {
+                    let kern = f64::from(g.x_advance - p.x_advance) * k;
+                    (*g, step(p.x_advance) + kern)
+                })
+                .collect();
+        }
+    }
+    plain.iter().map(|g| (*g, step(g.x_advance))).collect()
 }
 
 /// Characters of `text` as shaped (a letter and its marks count once): what
@@ -406,7 +448,7 @@ fn clusters(fonts: &mut FontManager, st: &Style, text: &str) -> usize {
     let mut n = 0;
     for (range, face) in fonts.itemize(st.face, text) {
         let mut last = None;
-        for g in shaped(fonts, face, &text[range]).iter() {
+        for (g, _) in shaped(fonts, st, face, &text[range]) {
             if last != Some(g.cluster) {
                 n += 1;
                 last = Some(g.cluster);
@@ -1185,13 +1227,11 @@ fn prefix_advances(fonts: &mut FontManager, st: &Style, text: &str) -> Vec<f64> 
     let mut per_char = vec![0.0f64; starts.len()];
     let mut last = None;
     for (range, face) in fonts.itemize(st.face, text) {
-        let upem = f64::from(fonts.info(face).units_per_em.max(1));
-        let k = st.size / upem * st.adv();
-        for g in shaped(fonts, face, &text[range.clone()]).iter() {
+        for (g, advance) in shaped(fonts, st, face, &text[range.clone()]) {
             let byte = range.start + g.cluster as usize;
             let ci = starts.partition_point(|&b| b <= byte).saturating_sub(1);
             if let Some(w) = per_char.get_mut(ci) {
-                *w += f64::from(g.x_advance) * k;
+                *w += advance;
                 if last != Some(byte) {
                     *w += st.track;
                     last = Some(byte);
@@ -1912,24 +1952,24 @@ fn emit(
         let sub = &text[range.clone()];
         let upem = f64::from(fonts.info(face).units_per_em.max(1));
         let k = st.size / upem * st.adv();
-        let shaped = shaped(fonts, face, sub);
+        let shaped = shaped(fonts, st, face, sub);
         let mut glyphs = Vec::with_capacity(shaped.len());
         let mut adv = 0.0_f64;
         // Letter spacing so far.
         let mut gap = 0.0_f64;
         let mut last = None;
-        for g in shaped.iter() {
+        for (g, advance) in shaped {
             if last.is_some_and(|c| c != g.cluster) {
                 gap += st.track;
             }
             last = Some(g.cluster);
             glyphs.push(Glyph(
                 g.glyph_id,
-                ((adv + f64::from(g.x_offset)) * k + gap) as f32,
+                (adv + f64::from(g.x_offset) * k + gap) as f32,
                 (-f64::from(g.y_offset) * k) as f32,
                 g.cluster,
             ));
-            adv += f64::from(g.x_advance);
+            adv += advance;
         }
         let filled = st.color.3 > 0 || st.fx.as_ref().is_some_and(|f| f.fill.is_some());
         if let (Some(sh), true, false) = (st.shadow, filled, sub.trim().is_empty()) {
@@ -1988,7 +2028,7 @@ fn emit(
                 glyphs,
             });
         }
-        gx += adv * k + gap + if last.is_some() { st.track } else { 0.0 };
+        gx += adv + gap + if last.is_some() { st.track } else { 0.0 };
     }
     let info = fonts.info(st.face);
     let upem = f64::from(info.units_per_em.max(1));
@@ -2048,6 +2088,7 @@ mod tests {
             synth_bold: false,
             highlight: None,
             track: 0.0,
+            kern: false,
         };
         (fm, st)
     }
@@ -2115,6 +2156,26 @@ mod tests {
             lines.iter().map(|l| l.text.as_str()).collect::<String>(),
             text
         );
+    }
+
+    /// §21.1.2.3.9 rPr@kern and the 1/576 inch the widths of characters are rounded to.
+    #[test]
+    fn widths_are_whole_eighths_and_kerning_comes_on_top() {
+        let (mut fm, mut st) = fonts_and_style();
+        for size in [10.5, 12.0, 17.0, 20.0] {
+            st.size = size;
+            st.kern = false;
+            for text in ["n", "To", "Quy trình", "AVA y,"] {
+                let w = measure(&mut fm, &st, text) * 8.0;
+                assert!((w - w.round()).abs() < 1e-6, "{text} {size}: {w}");
+            }
+        }
+        let loose = measure(&mut fm, &st, "AVAVAV");
+        st.kern = true;
+        let tight = measure(&mut fm, &st, "AVAVAV");
+        assert!(tight < loose - 1.0, "{tight} {loose}");
+        let cum = prefix_advances(&mut fm, &st, "AVAVAV");
+        assert!((cum[6] - tight).abs() < 1e-6);
     }
 
     /// One text box holding a run of megabytes without a break opportunity (hostile

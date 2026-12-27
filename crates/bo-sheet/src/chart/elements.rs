@@ -178,7 +178,8 @@ pub(crate) fn val_scale(
     let (lo, hi, step) = if log.is_some() {
         let lo = match min.filter(|m| *m > 0.0) {
             Some(m) => s.tf(m),
-            None if positive_min < f64::MAX => s.tf(positive_min).floor(),
+            // From 1 or a power under it, never from a higher one (measured: 20 … 60 runs from 1).
+            None if positive_min < f64::MAX => s.tf(positive_min).floor().min(0.0),
             None => 0.0,
         };
         let hi = match max.filter(|m| *m > 0.0) {

@@ -16,6 +16,8 @@ pub struct Locale {
     pub decimal: char,
     /// Thousands (grouping) separator.
     pub thousands: char,
+    /// Separator of lists: fields of CSV text, arguments of a typed formula.
+    pub list: char,
     /// Full month names (`mmmm`).
     pub months: [&'static str; 12],
     /// Abbreviated month names (`mmm`).
@@ -54,6 +56,7 @@ impl Locale {
         lcid: 0x42A,
         decimal: ',',
         thousands: '.',
+        list: ';',
         months: [
             "Tháng Một",
             "Tháng Hai",
@@ -100,6 +103,7 @@ impl Locale {
         lcid: 0x409,
         decimal: '.',
         thousands: ',',
+        list: ',',
         months: [
             "January",
             "February",
@@ -187,14 +191,14 @@ pub fn set_interface_language(tag: &str) {
 }
 
 impl Locale {
-    /// The default separators with the generated names of the interface's language
+    /// The separators of the region ([`Locale::of_region`]) with the generated names of the interface's language
     /// ([`set_interface_language`]).
     #[must_use]
     pub fn of_interface() -> Self {
         if ENGLISH.load(Ordering::Relaxed) {
-            Locale::default().with_names_of(&Locale::EN_US)
+            Locale::of_region().with_names_of(&Locale::EN_US)
         } else {
-            Locale::default()
+            Locale::of_region().with_names_of(&Locale::VI_VN)
         }
     }
 }

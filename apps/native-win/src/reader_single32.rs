@@ -5,7 +5,7 @@
 //! instances" in Preferences, or `BLUEOFFICE_MULTI=1`, gives every start its own window.
 //! Win32 calls only; the window procedure is subclassed like in `reader_autoscroll.rs`.
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::Mutex;
 use windows::core::{BOOL, PCWSTR};
 use windows::Win32::Foundation::WAIT_ABANDONED;
@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AllowSetForegroundWindow, CallWindowProcW, EnumWindows, GetPropW, GetWindowThreadProcessId,
     IsIconic, PostMessageW, RemovePropW, SendMessageTimeoutW, SetForegroundWindow, SetPropW,
     SetWindowLongPtrW, ShowWindow, GWLP_WNDPROC, SMTO_ABORTIFHUNG, SW_RESTORE, WM_COPYDATA,
-    WM_DROPFILES, WM_NCDESTROY, WM_TIMER, WNDPROC,
+    WM_DROPFILES, WM_NCACTIVATE, WM_NCDESTROY, WM_TIMER, WNDPROC,
 };
 
 /// Marks our messages ("BP32").
@@ -36,6 +36,13 @@ static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
 /// The mutex held until the window can be found.
 static STARTING: AtomicIsize = AtomicIsize::new(0);
 static COMING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+/// The window is the active one.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the window is the active one.
+pub(crate) fn active() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+}
 
 /// Name of the window property for `app` with the data folder `home`.
 fn key(app: &str, home: &str) -> String {
@@ -257,6 +264,11 @@ extern "system" fn proc_(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -
             }
             come(hwnd, unpack(&text));
             return LRESULT(1);
+        }
+        WM_NCACTIVATE => {
+            ACTIVE.store(wparam.0 != 0, Ordering::Relaxed);
+            // The title is drawn again on the next tick.
+            come(hwnd, Vec::new());
         }
         WM_NCDESTROY => {
             if let Ok(k) = KEY.lock() {

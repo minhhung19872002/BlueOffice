@@ -5,6 +5,7 @@
  * title bar and ribbon on Windows 11. macOS and Linux keep their native frame; every desktop
  * gets its system UI font through `<html data-os>` (theme.css).
  */
+import { setTextScale } from '../textScale';
 import type {
   MaximizeButtonState,
   WindowBackdrop,
@@ -19,6 +20,8 @@ export interface ChromeInfo {
   build: number;
   custom: boolean;
   mica: boolean;
+  /** Text size of the system in percent. */
+  textScale?: number;
 }
 
 /** The window operations the chrome needs (Tauri's current window; tests inject a fake). */
@@ -157,6 +160,25 @@ async function tauriWindowApi(): Promise<ChromeWindowApi> {
 }
 
 /**
+ * The web view takes a new system text size at once: its pixel ratio changes. The shell then
+ * knows the size; it says the same as before when only the display changed.
+ */
+function watchTextScale(call: Call): void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  const query = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+  query.addEventListener(
+    'change',
+    () => {
+      watchTextScale(call);
+      void call<ChromeInfo>('chrome_info')
+        .then((i) => setTextScale((i.textScale ?? 100) / 100))
+        .catch(() => {});
+    },
+    { once: true },
+  );
+}
+
+/**
  * Asks the shell about the window chrome, tags `<html>` (`data-os`; `data-chrome="custom"` when
  * the app title bar is the caption) and gives `window` its {@link WindowChrome}. Call once
  * before the first render; failures leave the native frame and the web title bar as they are.
@@ -170,6 +192,8 @@ export async function initWindowChrome(
   const info = await call<ChromeInfo>('chrome_info').catch(() => null);
   if (!info) return null;
   root?.setAttribute('data-os', info.os);
+  setTextScale((info.textScale ?? 100) / 100);
+  watchTextScale(call);
   if (info.custom) {
     root?.setAttribute('data-chrome', 'custom');
     root?.setAttribute('data-backdrop', 'none');

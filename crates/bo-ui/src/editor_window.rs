@@ -481,6 +481,8 @@ pub(crate) enum Ask {
     Split,
     Password,
     OpenPassword(std::path::PathBuf),
+    /// The permissions password, for the command that needs it.
+    Owner(String),
 }
 
 /// Window contents of BlueEditor.
@@ -519,7 +521,7 @@ pub struct EditorWindow {
     /// Round 20: the outline dialog and the reading-order areas.
     pub(crate) t20: crate::editor_tags20::Tags20,
     pub(crate) report20: crate::editor_report20::Report20,
-    pub(crate) xrefs31: crate::editor_xrefs31::Xrefs31,
+    pub(crate) refs35: crate::editor_refs35::Refs35Edit,
     pub(crate) clip31: Option<crate::editor_clip31::Clip31>,
     pub(crate) boxes20: crate::editor_tags20::Boxes20,
     pub(crate) area20: crate::editor_area20::Areas20,
@@ -696,7 +698,7 @@ impl EditorWindow {
             c18: crate::editor_check18::Check18::default(),
             t20: crate::editor_tags20::Tags20::default(),
             report20: crate::editor_report20::Report20::default(),
-            xrefs31: crate::editor_xrefs31::Xrefs31::default(),
+            refs35: crate::editor_refs35::Refs35Edit::default(),
             clip31: None,
             boxes20: crate::editor_tags20::Boxes20::default(),
             area20: crate::editor_area20::Areas20::default(),
@@ -1054,6 +1056,7 @@ impl EditorWindow {
             || self.input18(&input)
             || self.pop_input16(&input)
             || self.tint31_input(&input)
+            || (!over && self.refs35_input(&input, m))
         {
             self.close_next25();
             self.r.sync_nav20(m);
@@ -1313,7 +1316,6 @@ impl EditorWindow {
         let n = self.r.view().map_or(0, ReaderView::page_count);
         self.org.clamp(n);
         self.portfolio_refresh28();
-        self.stale_xrefs31();
     }
 
     /// Commands from the reader window that it does not know.
@@ -1379,6 +1381,13 @@ impl EditorWindow {
             } else {
                 self.open_backstage();
             }
+            return;
+        }
+        if self.r.denied35(cmd) {
+            self.r.set_status(&self.t("pdfRights35.denied"));
+            return;
+        }
+        if self.ask_owner35(cmd) {
             return;
         }
         let cmd = self.thumb_command26(cmd);
@@ -1742,6 +1751,15 @@ impl EditorWindow {
                     password: values.first().cloned().unwrap_or_default(),
                 });
             }
+            Ask::Owner(cmd) => {
+                let given = values.first().map_or("", String::as_str);
+                let open = (self.r.view_mut()).is_some_and(|v| v.doc_mut().unlock_rights(given));
+                if open {
+                    self.command(cmd, &Estimate);
+                } else {
+                    self.r.set_status(&self.t("pdfRights35.wrong"));
+                }
+            }
             Ask::Password => {
                 let user = values.first().cloned().unwrap_or_default();
                 let mut owner = values.get(1).cloned().unwrap_or_default();
@@ -1768,15 +1786,34 @@ impl EditorWindow {
         }
     }
 
+    /// Changing the protection takes the permissions password: ask for it first.
+    fn ask_owner35(&mut self, cmd: &str) -> bool {
+        let needs = matches!(cmd, "prot.password" | "prot.removeSecurity")
+            && self.view().is_some_and(|v| v.doc().owner_needed());
+        if needs {
+            let title = self.t("pdfEditor.passwordProtected");
+            let label = self.t("pdfRights35.owner");
+            self.secret_dialog(title, label, Ask::Owner(cmd.to_owned()));
+        }
+        needs
+    }
+
     /// A file needs a password to open: ask for it.
     pub fn password_needed(&mut self, path: &std::path::Path) {
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let title = format!("{name}: {}", self.t("pdfEditor.passwordProtected"));
+        let label = self.t("pdfEditor.enterPassword");
+        self.secret_dialog(title, label, Ask::OpenPassword(path.to_path_buf()));
+    }
+
+    /// Ask for one password.
+    fn secret_dialog(&mut self, title: String, label: String, what: Ask) {
         let mut d = Dialog::new(
             DialogKind::Comment,
-            format!("{name}: {}", self.t("pdfEditor.passwordProtected")),
-            vec![(self.t("pdfEditor.enterPassword"), String::new())],
+            title,
+            vec![(label, String::new())],
             vec![
                 (self.t("pdfReader.ok"), DialogButton::Ok),
                 (self.t("pdfReader.cancel"), DialogButton::Cancel),
@@ -1789,7 +1826,7 @@ impl EditorWindow {
             self.r.window_size(),
             self.r.ui_scale(),
         );
-        self.dialog = Some((d, Ask::OpenPassword(path.to_path_buf())));
+        self.dialog = Some((d, what));
     }
 
     /// Pages rendered as PNG for `purpose` (`images`: one file per page).
@@ -2033,6 +2070,7 @@ impl EditorWindow {
     /// Keep the reader window's pressed / enabled states and the page grid in step.
     pub(crate) fn sync(&mut self) {
         self.follow33();
+        self.sync_refs35();
         let organize = self.organize_on();
         if organize != self.r.doc_hidden {
             self.r.doc_hidden = organize;
@@ -2367,7 +2405,7 @@ impl EditorWindow {
         self.paint_tags20(p);
         self.paint_figure20(p);
         self.paint_report20(p);
-        self.paint_xrefs31(p);
+        self.paint_refs35(p);
         self.paint_clip31(p);
         self.paint_format(p);
         // The pane is drawn over the reader window: an open menu shows over it.

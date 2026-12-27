@@ -129,10 +129,15 @@ pub(crate) struct EditState {
     seal: Option<bool>,
     /// An edit of a locked document was taken back.
     refused: bool,
+    /// The `/P` permissions while the permissions password is not given (`rights35`).
+    held: Option<i32>,
 }
 
+#[path = "rights35.rs"]
+mod rights35;
 #[path = "seal32.rs"]
 mod seal32;
+pub use rights35::Rights;
 
 impl EditState {
     /// A document just opened; `structural`: its next save rewrites the file.
@@ -301,7 +306,7 @@ impl PdfDocument {
         if step.before.is_empty() && step.id.is_none() {
             return;
         }
-        if self.edit.seal == Some(true) {
+        if self.edit.seal == Some(true) || !self.allows(&step) {
             self.refuse(step);
             return;
         }
@@ -619,6 +624,8 @@ impl PdfDocument {
         }
         self.doc.trailer.remove(b"Encrypt");
         self.doc.encryption_state = None;
+        // Whoever sets the protection holds its password.
+        self.edit.held = None;
         if !owner.is_empty() {
             if !self.doc.trailer.has(b"ID") {
                 let id = Object::String(

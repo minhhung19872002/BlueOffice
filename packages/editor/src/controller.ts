@@ -196,6 +196,20 @@ export class DocController {
     this.onResult(r);
   }
 
+  /** Generated texts follow the language of the interface; without a document only later ones. */
+  setUiLanguage(language: string): Promise<void> {
+    const p = this.queue.then(async () => {
+      try {
+        const r = await this.engine.command({ cmd: 'setUiLanguage', language });
+        if (r.dirty.length) this.external(r);
+      } catch {
+        // No document is open: there is nothing to draw again.
+      }
+    });
+    this.queue = p;
+    return p;
+  }
+
   /** Run a command after the previous ones (stamped with the host clock for revisions).
    * Any other edit or click ends the chance to change the last paste's mode. */
   run(cmd: EditCommand): Promise<EditResult | null> {

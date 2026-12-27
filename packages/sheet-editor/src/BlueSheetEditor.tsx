@@ -12,6 +12,7 @@ import {
 import { LastCopy } from './lastCopy';
 import { takeCells, writeCells } from './cellClipboard';
 import { CUT_CHANNEL, CutDesk } from './cutLink';
+import { fitColumns, hideLines, linesAtEdge } from './edgeLines';
 import {
   registerShapeFormat,
   shapeLabel,
@@ -4317,15 +4318,6 @@ function SheetEditorInner({
     document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus();
   }, []);
 
-  /** Column (or row) span of the selection when it covers whole columns (rows). */
-  const axisSpan = useCallback(
-    (rows: boolean): [number, number] => {
-      const r = rangeOf(selection);
-      return rows ? [r.r0, r.r1] : [r.c0, r.c1];
-    },
-    [selection],
-  );
-
   const anchorOf = (id: string): { x: number; y: number } => {
     const el = document.querySelector(`[data-command="${id}"]`);
     const b = el?.getBoundingClientRect();
@@ -5152,40 +5144,16 @@ function SheetEditorInner({
     };
     add('cells.colWidth', sizeDialog(false));
     add('cells.rowHeight', sizeDialog(true));
-    const axis = (rows: boolean) => {
-      const [first, last] = axisSpan(rows);
-      return { rows, first, last };
-    };
-    add('cells.autofitCol', (s) => exec({ cmd: 'autofit', sheet: s.sheet, ...axis(false) }));
-    add('cells.autofitRow', (s) => exec({ cmd: 'autofit', sheet: s.sheet, ...axis(true) }));
-    add('cells.hideRows', (s) =>
-      exec({ cmd: 'hide', sheet: s.sheet, ...axis(true), hidden: true }),
+    const hide = (rows: boolean, hidden: boolean) => (s: SheetEditorState) =>
+      onAllRanges((r) => hideLines(s.sheet, r, rows, hidden));
+    add('cells.autofitCol', (s) => onAllRanges((r) => fitColumns(s.sheet, r)));
+    add('cells.autofitRow', (s) =>
+      onAllRanges((r) => ({ cmd: 'autofit', sheet: s.sheet, rows: true, first: r.r0, last: r.r1 })),
     );
-    add('cells.unhideRows', (s) => {
-      const [a, b] = axisSpan(true);
-      return exec({
-        cmd: 'hide',
-        sheet: s.sheet,
-        rows: true,
-        first: Math.max(0, a - 1),
-        last: b + 1,
-        hidden: false,
-      });
-    });
-    add('cells.hideCols', (s) =>
-      exec({ cmd: 'hide', sheet: s.sheet, ...axis(false), hidden: true }),
-    );
-    add('cells.unhideCols', (s) => {
-      const [a, b] = axisSpan(false);
-      return exec({
-        cmd: 'hide',
-        sheet: s.sheet,
-        rows: false,
-        first: Math.max(0, a - 1),
-        last: b + 1,
-        hidden: false,
-      });
-    });
+    add('cells.hideRows', hide(true, true));
+    add('cells.unhideRows', hide(true, false));
+    add('cells.hideCols', hide(false, true));
+    add('cells.unhideCols', hide(false, false));
 
     // Sheets
     // A new sheet goes after the active one (+ button), or before it (Shift+F11), as one
@@ -6770,7 +6738,7 @@ function SheetEditorInner({
     setPickingObjects,
     painter,
     summary,
-    axisSpan,
+    onAllRanges,
     pivotLabels,
     pivotPanel,
     commentsOpen,
@@ -8035,7 +8003,8 @@ function SheetEditorInner({
     // Ctrl+click / Ctrl+drag starts another range of a multi-range selection.
     if (multi && (hit.kind === 'cell' || hit.kind === 'columnHeader' || hit.kind === 'rowHeader'))
       setExtra((x) => [...x, rangeOf(selection)]);
-    else if (!e.shiftKey) setExtra([]);
+    // The edge of a header sizes what is selected.
+    else if (!e.shiftKey && hit.kind !== 'columnEdge' && hit.kind !== 'rowEdge') setExtra([]);
     if (hit.kind === 'cell' && !multi && !e.shiftKey && onDrill(e, hit)) {
       // The + / − button of a pivot item (the selection stays where it was, as in the
       // reference).
@@ -8466,15 +8435,19 @@ function SheetEditorInner({
       const delta =
         (((d.rows ? e.clientY : e.clientX) - d.start) / scale) * (!d.rows && rtl ? -1 : 1);
       const sizePt = Math.max(0, d.size + delta);
-      const r = rangeOf(selection);
-      const whole = d.rows ? r.c0 === 0 && r.c1 >= 25 : r.r0 === 0 && r.r1 >= 999;
-      const inSel = d.rows
-        ? d.index >= r.r0 && d.index <= r.r1
-        : d.index >= r.c0 && d.index <= r.c1;
-      const [first, last] =
-        whole && inSel ? (d.rows ? [r.r0, r.r1] : [r.c0, r.c1]) : [d.index, d.index];
       if (Math.abs(delta) > 0.5)
-        void exec({ cmd: 'resize', sheet, rows: d.rows, first, last, size: sizePt });
+        void exec(
+          oneStep(
+            linesAtEdge(allRanges, d.rows, d.index).map(([first, last]) => ({
+              cmd: 'resize',
+              sheet,
+              rows: d.rows,
+              first,
+              last,
+              size: sizePt,
+            })),
+          ),
+        );
     } else if (d.kind === 'frame') {
       const target = frameTarget.current;
       frameTarget.current = null;
@@ -8585,9 +8558,17 @@ function SheetEditorInner({
     if (hit.kind === 'columnEdge' || hit.kind === 'rowEdge') {
       const rows = hit.kind === 'rowEdge';
       const index = rows ? hit.row : hit.col;
-      const [a, b] = axisSpan(rows);
-      const [first, last] = index >= a && index <= b ? [a, b] : [index, index];
-      void exec({ cmd: 'autofit', sheet, rows, first, last });
+      void exec(
+        oneStep(
+          linesAtEdge(allRanges, rows, index).map(([first, last]) => ({
+            cmd: 'autofit',
+            sheet,
+            rows,
+            first,
+            last,
+          })),
+        ),
+      );
     } else if (hit.kind === 'chart') {
       setDialog({ kind: 'chart', index: hit.index });
     } else if (hit.kind === 'shape') {

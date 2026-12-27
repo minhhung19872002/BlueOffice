@@ -674,10 +674,10 @@ async fn cache_put(app: tauri::AppHandle, request: Request<'_>) -> Result<(), St
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    // Write then rename: a crash never leaves a half-written save.
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, raw_body(&request)?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    // Flushed, then put in place: neither a crash nor a power cut leaves a half-written save.
+    bo_savefile::write(&path, &raw_body(&request)?)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -939,6 +939,10 @@ fn main() {
             app.manage(PrintJobs::default());
             app.manage(printer_cmds::PrinterSettings::default());
             app.manage(FontsReady::default());
+            // Temporary files of saves a crash broke off.
+            if let Ok(any) = cache_path(app.handle(), "any") {
+                std::thread::spawn(move || any.parent().map(bo_savefile::clean));
+            }
             #[cfg(feature = "webdriver")]
             automation::create_main(app)?;
             // The configs turn the system frame off for the Windows caption (ADR-0016); the

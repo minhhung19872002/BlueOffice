@@ -1351,6 +1351,105 @@ fn pivot_style_formats_headers_and_totals() {
     assert_ne!(fill(&wb, "B2"), fill(&wb, "B3"));
 }
 
+/// Report cells as the reference writes them: without the formatting of the style.
+fn bare(wb: &mut Workbook) {
+    for cell in wb.sheets[1].cells.values_mut() {
+        cell.style = 0;
+    }
+}
+
+// source: ECMA-376 Part 1, §18.10.1 pivotTableStyleInfo; looks measured black-box
+#[test]
+fn a_report_read_from_a_file_looks_like_one_made_here() {
+    for layout in [
+        PivotLayout::Compact,
+        PivotLayout::Outline,
+        PivotLayout::Tabular,
+    ] {
+        for name in ["PivotStyleLight16", "PivotStyleMedium15", "PivotStyleDark2"] {
+            let mut wb = sales();
+            let spec = PivotSpec {
+                rows: vec![0, 1],
+                values: vec![
+                    sum_of(2, PivotFunction::Sum),
+                    sum_of(2, PivotFunction::Count),
+                ],
+                layout,
+                style: Some(PivotStyleInfo {
+                    name: name.into(),
+                    show_row_stripes: true,
+                    ..default_style()
+                }),
+                ..PivotSpec::default()
+            };
+            let i = pivot_on(&mut wb, &spec);
+            let area = wb.sheets[1].pivots[i].location;
+            let look = |wb: &Workbook, r: u32, c: u32| {
+                let cell = wb.sheets[1].cell(r, c).cloned().unwrap_or_default();
+                let xf = wb.styles.xf(cell.style).unwrap().clone();
+                (
+                    crate::color::cell_fill_rgb(wb, &cell).map(crate::color::hex),
+                    wb.styles.fonts[xf.font_id as usize].bold,
+                )
+            };
+            let places: Vec<CellRef> = (area.first.row..=area.last.row)
+                .flat_map(|r| (area.first.col..=area.last.col).map(move |c| CellRef::new(r, c)))
+                .collect();
+            let made: Vec<_> = places.iter().map(|at| look(&wb, at.row, at.col)).collect();
+            bare(&mut wb);
+            // Whole, and from the middle on: the bands stay where they are.
+            for from in [0, area.first.row + 3, area.first.row + 4] {
+                let seen = style::looks(&wb, 1, &(from..100), &(0..50));
+                for (at, want) in places.iter().zip(&made) {
+                    let l = seen.iter().find(|l| (l.0, l.1) == (at.row, at.col));
+                    let got = l.map(|l| (l.2.fill.clone(), l.2.bold)).unwrap_or_default();
+                    if at.row >= from {
+                        assert_eq!(&got, want, "{layout:?} {name} {at:?} from {from}");
+                    } else {
+                        assert!(l.is_none());
+                    }
+                }
+            }
+            // No style, no look; lines that do not fit the report neither.
+            wb.sheets[1].pivots[i].row_items.pop();
+            assert!(style::looks(&wb, 1, &(0..100), &(0..50)).is_empty());
+        }
+    }
+}
+
+// source: black-box measurement of the 84 built-in styles
+#[test]
+fn total_columns_follow_the_style() {
+    let look = |name: &str| {
+        let mut wb = sales();
+        let spec = PivotSpec {
+            rows: vec![0],
+            cols: vec![1],
+            values: vec![sum_of(2, PivotFunction::Sum)],
+            style: Some(PivotStyleInfo {
+                name: name.into(),
+                ..default_style()
+            }),
+            ..PivotSpec::default()
+        };
+        let i = pivot_on(&mut wb, &spec);
+        // The column of B stands for a subtotal.
+        wb.sheets[1].pivots[i].col_items[1].kind = "default".into();
+        let l = style::looks(&wb, 1, &(0..100), &(0..50));
+        let at = |c: u32| {
+            let row = wb.sheets[1].pivots[i].location.first.row + 2;
+            let x = l.iter().find(|l| (l.0, l.1) == (row, c)).map(|l| &l.2);
+            x.map(|x| (x.fill.clone(), x.bold)).unwrap_or_default()
+        };
+        (at(2), at(3))
+    };
+    let fill = |s: &str| (Some(s.to_owned()), false);
+    let none = (None, false);
+    assert_eq!(look("PivotStyleLight16"), (fill("D9D9D9"), none.clone()));
+    assert_eq!(look("PivotStyleMedium9"), ((None, true), none.clone()));
+    assert_eq!(look("PivotStyleLight2"), (none.clone(), none));
+}
+
 // ------------------------------------------- calculated items, manual groups
 
 fn pivot_on(wb: &mut Workbook, spec: &PivotSpec) -> usize {

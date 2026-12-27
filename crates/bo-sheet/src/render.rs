@@ -963,25 +963,22 @@ impl Renderer<'_> {
                 continue;
             }
             let at = pt.location.first;
-            // A funnel when the first row field has hidden items or a label / value filter.
-            let filtered = |f: Option<&u32>| {
-                f.is_some_and(|f| {
+            // A funnel when a field of the axis has hidden items or a label / value filter:
+            // its fields share the one button.
+            let filtered = |fields: &[u32]| {
+                fields.iter().any(|f| {
                     !pt.field(*f).hidden.is_empty()
                         || pt.field_filters.iter().any(|x| x.field == *f)
                 })
             };
             if !pt.rows.is_empty() && pt.first_data_row > 0 {
-                buttons.push((
-                    at.row + pt.first_data_row - 1,
-                    at.col,
-                    filtered(pt.rows.first()),
-                ));
+                buttons.push((at.row + pt.first_data_row - 1, at.col, filtered(&pt.rows)));
             }
             if !pt.cols.is_empty() && pt.first_header_row > 0 {
                 buttons.push((
                     at.row + pt.first_header_row - 1,
                     at.col + pt.first_data_col,
-                    filtered(pt.cols.first()),
+                    filtered(&pt.cols),
                 ));
             }
         }

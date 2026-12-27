@@ -194,9 +194,20 @@ fn engine_save_pptx(state: EngineState) -> Result<Response, String> {
     e.save_pptx().map(Response::new).map_err(|e| e.to_string())
 }
 
+/// The current state goes into a file now; the number is for `engine_mark_saved`.
 #[tauri::command]
-fn engine_mark_saved(state: EngineState) -> Result<(), String> {
-    state.0.lock().map_err(|e| e.to_string())?.mark_saved();
+fn engine_begin_save(state: EngineState) -> Result<u32, String> {
+    Ok(state.0.lock().map_err(|e| e.to_string())?.begin_save())
+}
+
+/// With `save`: the state of that `engine_begin_save` is stored, later edits stay unsaved.
+#[tauri::command]
+fn engine_mark_saved(state: EngineState, save: Option<u32>) -> Result<(), String> {
+    let mut e = state.0.lock().map_err(|e| e.to_string())?;
+    match save {
+        Some(id) => e.finish_save(id),
+        None => e.mark_saved(),
+    }
     Ok(())
 }
 
@@ -942,6 +953,7 @@ fn main() {
             engine_save_docx,
             engine_slide_notes,
             engine_save_pptx,
+            engine_begin_save,
             engine_mark_saved,
             slide_cmds::engine_slide_command,
             slide_cmds::engine_slide_insert_picture,

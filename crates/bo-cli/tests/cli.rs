@@ -303,24 +303,6 @@ fn convert_to_variants_and_theme_files() {
         let info = stdout(&run(bin().arg("inspect").arg(&again)));
         assert!(info.contains(&format!("variant: {to}")), "{info}");
     }
-    // A plain target holds no macros: they go, and the type is the plain one.
-    for (src, to) in [
-        ("macro/macro-legacy.xls", "xlsx"),
-        ("macro/macro-vba.xlsm", "xlsx"),
-        ("macro/macro-vba.docm", "docx"),
-        ("macro/macro-vba.pptm", "pptx"),
-    ] {
-        let out = dir.join(format!("plain.{to}"));
-        run(bin()
-            .arg("convert")
-            .arg(corpus(src))
-            .args(["--to", to])
-            .arg("--out")
-            .arg(&out));
-        let info = stdout(&run(bin().arg("inspect").arg(&out)));
-        assert!(info.contains(&format!("variant: {to}")), "{src}: {info}");
-        assert!(info.contains("macros: false"), "{src}: {info}");
-    }
     // A deck's theme as a theme file, applied nowhere but readable as one.
     let thmx = dir.join("theme.thmx");
     run(bin()
@@ -342,6 +324,45 @@ fn convert_to_variants_and_theme_files() {
         .output()
         .unwrap();
     assert!(!bad.status.success());
+}
+
+/// A template or a macro-enabled file converted to `.docx` / `.xlsx` / `.pptx` has the type of
+/// its new name, without the macros: the reference applications refuse any other.
+#[test]
+fn convert_and_edit_give_the_type_of_the_name() {
+    let dir = scratch("type-of-name");
+    let check = |out: &Path, to: &str| {
+        let info = stdout(&run(bin().arg("inspect").arg(out)));
+        assert!(info.contains(&format!("variant: {to}")), "{info}");
+        let bytes = std::fs::read(out).unwrap();
+        assert!(!bo_binary::has_macros(&bytes), "{}", out.display());
+    };
+    for (src, to) in [
+        ("macro/macro-vba.docm", "docx"),
+        ("macro/macro-vba.xlsm", "xlsx"),
+        ("macro/macro-vba.pptm", "pptx"),
+        ("macro/macro-legacy.xls", "xlsx"),
+    ] {
+        let out = dir.join(format!("{}.{to}", src.replace(['/', '.'], "-")));
+        run(bin()
+            .arg("convert")
+            .arg(corpus(src))
+            .args(["--to", to])
+            .arg("--out")
+            .arg(&out));
+        check(&out, to);
+    }
+    let edits = dir.join("edits.json");
+    std::fs::write(&edits, "[]").unwrap();
+    let out = dir.join("filled.docx");
+    run(bin()
+        .arg("edit")
+        .arg(corpus("macro/macro-vba.docm"))
+        .arg("--edits")
+        .arg(&edits)
+        .arg("--out")
+        .arg(&out));
+    check(&out, "docx");
 }
 
 #[test]

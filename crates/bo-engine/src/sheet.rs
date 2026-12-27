@@ -76,6 +76,7 @@ mod preview_cmd;
 mod print;
 mod print_cmd;
 mod print_job;
+mod recovery;
 pub mod protect;
 pub mod query_cmd;
 mod quick_cmd;
@@ -838,7 +839,7 @@ fn read_workbook_and_losses(
         lost = wb.lost.iter().map(|l| l.key()).collect();
         legacy::from_legacy(wb)
     };
-    let wb = if lower.ends_with(".csv") {
+    let mut wb = if lower.ends_with(".csv") {
         let opts = csv_options(locale);
         let ws = bo_xlsx::read_csv(bytes, &opts).map_err(|e| EngineError::Sheet(e.to_string()))?;
         let mut wb = Workbook::new();
@@ -882,6 +883,9 @@ fn read_workbook_and_losses(
             None => return Err(EngineError::Unsupported(name.to_owned())),
         }
     };
+    if lost.is_empty() {
+        lost = recovery::take(&mut wb);
+    }
     Ok((wb, lost))
 }
 
@@ -5886,6 +5890,9 @@ impl SheetEngine {
     ///
     /// A file has the shared sheet, not what somebody filters in a view of their own.
     pub fn save(&mut self, format: &str, sheet: usize) -> Result<Vec<u8>> {
+        if format == recovery::FORMAT {
+            return self.save_recovery(sheet);
+        }
         let own = self.wb.as_deref().is_some_and(bo_sheet::own_view::any);
         if !own {
             return self.save_shown(format, sheet);

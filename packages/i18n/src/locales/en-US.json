@@ -5884,6 +5884,8 @@
       "notice": "This workbook has parts BlueSheet cannot show yet: {{parts}}.",
       "title": "Save without some parts",
       "message": "The saved file will not have these parts of the original: {{parts}}. Keep the original file if you need them.",
+      "prompt": "The saved workbook will not have these parts of the original:",
+      "detail": "The original file stays as it is. Save anyway?",
       "conditionalFormats": "conditional formatting",
       "validation": "data validation",
       "filters": "filters",
@@ -5895,7 +5897,10 @@
       "pivotTables": "pivot tables",
       "tables": "tables",
       "notes": "notes",
-      "macroSheets": "macro sheets"
+      "macroSheets": "macro sheets",
+      "sparklines": "sparklines",
+      "slicers": "slicers",
+      "connections": "data connections"
     }
   },
   "sign": {

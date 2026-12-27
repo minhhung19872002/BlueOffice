@@ -657,6 +657,25 @@ fn read_dxf(r: &mut XmlReader<'_>) -> Result<Dxf> {
     Ok(d)
 }
 
+/// The format of a `dxf` element on its own.
+pub(crate) fn dxf_of(xml: &str) -> Option<Dxf> {
+    let mut r = XmlReader::new(xml.as_bytes(), "dxf");
+    match root(&mut r) {
+        Ok((_, false)) => read_dxf(&mut r).ok(),
+        _ => None,
+    }
+}
+
+/// The `dxf` element of `d` with `prefix` before its name (`x14:`), as rules of the 2010
+/// extension hold it ([MS-XLSX] x14 `CT_CfRule`).
+#[must_use]
+pub fn dxf_xml(d: &Dxf, prefix: &str) -> String {
+    let mut out = String::new();
+    write_dxf(&mut out, d);
+    let inner = out.trim_start_matches("<dxf>").trim_end_matches("</dxf>");
+    format!("<{prefix}dxf>{inner}</{prefix}dxf>")
+}
+
 fn write_dxf(out: &mut String, d: &Dxf) {
     out.push_str("<dxf>");
     if let Some(f) = &d.font {

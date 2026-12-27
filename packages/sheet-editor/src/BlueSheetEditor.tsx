@@ -4284,7 +4284,8 @@ function SheetEditorInner({
       changed: () => saveState.changes.changed,
       bytes: async () => {
         if (!host) throw new Error('no workbook');
-        return host.save('xlsx', sheet);
+        // Remembers what the opened file has that is not in the copy.
+        return host.save('recovery', sheet);
       },
       mayLeave: leaving.ask,
       // As the workbook it was, a template included.

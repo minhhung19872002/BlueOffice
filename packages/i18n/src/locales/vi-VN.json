@@ -5884,6 +5884,8 @@
       "notice": "Sổ tính này có phần BlueSheet chưa hiển thị được: {{parts}}.",
       "title": "Lưu thiếu một số phần",
       "message": "Tệp lưu ra sẽ không còn các phần này của bản gốc: {{parts}}. Hãy giữ tệp gốc nếu còn cần.",
+      "prompt": "Tệp lưu ra sẽ không có các phần sau của tệp gốc:",
+      "detail": "Tệp gốc giữ nguyên. Vẫn lưu?",
       "conditionalFormats": "định dạng có điều kiện",
       "validation": "kiểm tra dữ liệu nhập",
       "filters": "bộ lọc",
@@ -5895,7 +5897,10 @@
       "pivotTables": "bảng tổng hợp",
       "tables": "bảng",
       "notes": "ghi chú",
-      "macroSheets": "trang macro"
+      "macroSheets": "trang macro",
+      "sparklines": "biểu đồ thu nhỏ",
+      "slicers": "slicer",
+      "connections": "kết nối dữ liệu"
     }
   },
   "sign": {

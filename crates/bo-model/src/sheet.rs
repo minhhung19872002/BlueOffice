@@ -1251,11 +1251,21 @@ pub struct CfRule {
     /// from `cfRule/extLst/ext/x14:id` for rules that also have a 2010 extension.
     #[serde(default)]
     pub ext_id: Option<String>,
+    /// `x14:dxf` ([MS-XLSX] x14 `CT_CfRule`): the format of a rule kept in the extension, which
+    /// has it in itself. It is written from [`CfRule::unknown`].
+    #[serde(default)]
+    pub dxf: Option<Box<Dxf>>,
 }
 
 impl CfRule {
     /// Icon set names only defined by the 2010 extension ([MS-XLSX] x14 `ST_IconSetType`).
     pub const X14_ICON_SETS: [&'static str; 4] = ["3Stars", "3Triangles", "5Boxes", "NoIcons"];
+
+    /// The format of the cells the rule holds for: one of the workbook's or its own.
+    #[must_use]
+    pub fn format<'a>(&'a self, styles: &'a Stylesheet) -> Option<&'a Dxf> {
+        (self.dxf_id.and_then(|i| styles.dxfs.get(i as usize))).or(self.dxf.as_deref())
+    }
 
     /// The rule cannot be written as a 2006 `cfRule` (§18.3.1.10) and is stored only in
     /// the `x14:conditionalFormattings` extension: an icon set from the 2010 list,

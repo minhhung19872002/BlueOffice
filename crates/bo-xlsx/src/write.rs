@@ -1411,7 +1411,7 @@ fn sheet_xml(
                         continue;
                     }
                     out.push_str("<conditionalFormatting");
-                    a_true(out, "pivot", cf.pivot);
+                    a_true(out, "pivot", crate::cf_ext::of_a_pivot(ws, cf));
                     a(out, "sqref", &sqref_to_string(&cf.sqref));
                     out.push('>');
                     for (ri, r) in rules {

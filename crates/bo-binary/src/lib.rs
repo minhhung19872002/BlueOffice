@@ -44,9 +44,12 @@ pub mod xls_formula;
 mod xls_look;
 pub mod xlsb;
 pub mod xlsb_edit;
+mod xlsb_ext;
 mod xlsb_look;
 mod xlsb_parts;
 mod xlsb_pivot;
+mod xlsb_rule;
+mod xlsb_slicer;
 mod xlsb_table;
 
 pub use doc::{read_doc, read_doc_with, DocOptions};
@@ -65,6 +68,7 @@ pub use xls::read_xls;
 pub use xls_draw::{Drawn, Object};
 pub use xlsb::{read_xlsb, read_xlsb_package};
 pub use xlsb_pivot::Pivots;
+pub use xlsb_slicer::Slicers;
 
 use std::io::{Cursor, Read};
 

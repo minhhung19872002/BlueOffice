@@ -208,6 +208,94 @@ fn every_edit_treats_a_shared_formula_like_others() {
     }
 }
 
+/// Array formulas and data tables (`t="array"`, `t="dataTable"`) move whole; no row or column goes
+/// into them or out of them.
+#[test]
+fn arrays_and_data_tables_move_whole() {
+    let mut wb = Workbook::new();
+    let mut set = |a: &str, v: f64, formula: Option<Formula>| {
+        let at = CellRef::parse(a).unwrap();
+        let cell = Cell {
+            formula,
+            ..Cell::new(CellValue::Number(v))
+        };
+        wb.sheets[0].cells.insert((at.row, at.col), cell);
+    };
+    for (a, v) in [
+        ("A1", 1.0),
+        ("A3", 2.0),
+        ("A4", 3.0),
+        ("E1", 4.0),
+        ("E2", 5.0),
+    ] {
+        set(a, v, None);
+    }
+    set("B2", 10.0, Some(Formula::normal("A1*10")));
+    let table = Formula {
+        kind: FormulaKind::DataTable {
+            range: "B3:B4".into(),
+        },
+        attrs: [("dt2D", "0"), ("dtr", "0"), ("r1", "A1")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .to_vec(),
+        ..Formula::default()
+    };
+    set("B3", 20.0, Some(table));
+    set("B4", 30.0, None);
+    let array = Formula {
+        kind: FormulaKind::Array {
+            range: "G1:G2".into(),
+        },
+        ..Formula::normal("E1:E2*2")
+    };
+    set("G1", 8.0, Some(array));
+    set("G2", 10.0, None);
+    let mut e = open(&bo_xlsx::write_xlsx(&wb).unwrap());
+    let all = |e: &SheetEngine| -> BTreeMap<(u32, u32), String> {
+        (e.workbook().unwrap().sheets[0].cells.iter())
+            .map(|(k, c)| (*k, format!("{:?} {:?}", c.formula, c.value)))
+            .collect()
+    };
+    let before = all(&e);
+    // Into the array, between the table and its values, into the table.
+    for (rows, at) in [(true, 1), (true, 2), (true, 3)] {
+        assert!(e.structural(0, rows, at, 1, false).is_err(), "{at}");
+        assert_eq!(all(&e), before);
+    }
+    e.structural(0, true, 0, 1, false).unwrap();
+    e.structural(0, false, 0, 1, false).unwrap();
+    let after = all(&e);
+    let kind = |e: &SheetEngine, r: u32, c: u32| {
+        let cell = &e.workbook().unwrap().sheets[0].cells[&(r, c)];
+        cell.formula.clone().unwrap()
+    };
+    assert_eq!(
+        kind(&e, 3, 2).kind,
+        FormulaKind::DataTable {
+            range: "C4:C5".into()
+        }
+    );
+    assert!(kind(&e, 3, 2).attrs.contains(&("r1".into(), "B2".into())));
+    assert_eq!(
+        kind(&e, 1, 7).kind,
+        FormulaKind::Array {
+            range: "H2:H3".into()
+        }
+    );
+    // The input cell feeds the moved table.
+    e.set_input(0, 3, 1, "7").unwrap();
+    assert_eq!(e.cell(0, 3, 2).unwrap().display, "70");
+    e.undo().unwrap();
+    assert_eq!(all(&e), after);
+    assert_eq!(all(&open(&e.save("xlsx", 0).unwrap())), after);
+    e.undo().unwrap();
+    e.undo().unwrap();
+    assert_eq!(all(&e), before);
+    e.redo().unwrap();
+    e.redo().unwrap();
+    assert_eq!(all(&e), after);
+}
+
 /// Functions whose result says where cells are or how many there are, or changes by itself.
 const ABOUT_PLACES: &[&str] = &[
     "ROW",
